@@ -242,19 +242,22 @@ pub fn hurt_mob(world: &mut World, target: Entity, hit: Hit) -> f32 {
 }
 
 /// Kill `mob` as `/kill` does ([`Hit::kill`]); returns whether it died. A boat
-/// or minecart falls apart, and an end crystal goes off.
+/// or minecart falls apart, and an end crystal is gone without an explosion
+/// (BDS 1.26.51, `docs/research/dimensions-bds-1.26.51.md`, Q21).
 pub(crate) fn kill_mob(world: &mut World, mob: Entity) -> bool {
     if world.get::<Vehicle>(mob).is_some() {
         vehicle::damage::shatter(world, mob, true);
         return true;
     }
+    if world.get::<end_crystal::EndCrystal>(mob).is_some() {
+        return world.despawn(mob);
+    }
     let Some(health) = world.get::<Health>(mob).map(|health| health.current) else {
         return false;
     };
     let hit = Hit::kill(health);
-    let explodes = world.get::<end_crystal::EndCrystal>(mob).is_some();
     hurt_mob_with(world, mob, hit, WeaponHit::default(), Manner::Whole) > 0.0
-        && (explodes || world.get::<Dead>(mob).is_some())
+        && world.get::<Dead>(mob).is_some()
 }
 
 /// [`hurt_mob`] with what the attacker's weapon adds.

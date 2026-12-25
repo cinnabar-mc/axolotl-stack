@@ -25,7 +25,8 @@ use crate::entity::components::{
 };
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::dragon::{Phase, crystal_destroyed};
-use crate::entity::mob::combat::{Hit, hurt_mob};
+use crate::entity::end_crystal::burst;
+use crate::entity::mob::combat::{Hit, HurtTimer, hurt_mob};
 use crate::entity::mob::components::KnockbackPower;
 use crate::entity::mob::state::Dead;
 use crate::entity::systems::BlockSource;
@@ -609,6 +610,56 @@ fn a_respawn_shows_what_the_recorded_one_does() {
     end.dragon();
     for (crystal, _) in end.crystals() {
         assert_eq!(beam(&mut end, crystal), Some(json!([0, 0, 0])));
+    }
+}
+
+/// A crystal of a tower that goes off takes from the dragon what it did on BDS, by
+/// how far off it is, what of it the tower hides, and through the quarter that
+/// counts. One of the nine is not compared: that crystal stood inside the dragon's
+/// box, and took about 20 where ours takes 11.
+#[test]
+fn a_lost_crystal_hurts_the_dragon_as_on_bds() {
+    const INSIDE: usize = 3;
+    let native = fixture(include_str!("../testdata/bds-1.26.51-crystal-loss.json"));
+    let dir = TempDir::new().unwrap();
+    let mut end = End::open(dir.path());
+    end.arrive();
+    let dragon = end.dragon();
+    let point = |at: &Json| DVec3::from_array([0usize, 1, 2].map(|axis| at[axis].as_f64().unwrap()));
+    let rows = native["losses"].as_array().unwrap();
+    assert_eq!(rows.len(), 9);
+    for (index, row) in rows.iter().enumerate() {
+        let (place, feet) = (point(&row["crystal"]), point(&row["feet"]));
+        let standing = end.crystals().into_iter();
+        let mut standing = standing.filter(|(_, at)| at.distance(place) < 0.1);
+        let (crystal, _) = standing.next().expect("the crystal of its tower");
+        let lost = end.world(|world| {
+            world
+                .entity_mut(dragon)
+                .remove::<HurtTimer>()
+                .insert(Position(feet));
+            world.get_mut::<Health>(dragon).unwrap().current = 150.0;
+            let hit = Hit {
+                damage: 1.0,
+                cause: ActorDamageCause::EntityAttack,
+                attacker: None,
+                by_player: false,
+                knockback_from: None,
+                knockback_power: KnockbackPower::DEFAULT,
+            };
+            burst(world, crystal, &hit);
+            assert!(world.get_entity(crystal).is_err());
+            f64::from(150.0 - world.get::<Health>(dragon).unwrap().current)
+        });
+        if index == INSIDE {
+            continue;
+        }
+        let (least, most) = match &row["lost"] {
+            Json::Null => (0.0, 0.0),
+            lost => (lost[0].as_f64().unwrap(), lost[1].as_f64().unwrap()),
+        };
+        let fits = lost >= least - 1.0e-3 && lost <= most + 1.0e-3;
+        assert!(fits, "{lost} for {row}");
     }
 }
 

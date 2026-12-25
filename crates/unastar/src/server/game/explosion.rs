@@ -505,6 +505,13 @@ fn targets(world: &mut World, blast: &Blast) -> Vec<Target> {
     for (entity, position, body) in mobs.iter(world) {
         out.push(Target::mob(entity, position.0, body));
     }
+    // Actors are only looked for in a cube around the blast (one block over its
+    // reach: Java Edition's). A dragon is so wide that its feet less half its width
+    // can be in reach and its box far above that: BDS 1.26.51 does not hurt it then
+    // (`entity/dragon/testdata/bds-1.26.51-crystal-loss.json`).
+    let cube = DVec3::splat(blast.reach() + 1.0);
+    let cube = Aabb::new(blast.damage_centre - cube, blast.damage_centre + cube);
+    out.retain(|target| cube.intersects(&target.aabb));
     let source = blast.source.map(|source| source.entity);
     out.retain(|target| {
         source != Some(target.entity)
@@ -647,7 +654,6 @@ fn hurt_actors(world: &mut World, blast: &Blast) {
             }
             hurt::worn_knockback_resistance(world, target.entity)
         } else {
-            crate::entity::dragon::aim_blast(world, target.entity, blast.centre);
             hurt_mob(world, target.entity, hit);
             worn_knockback_resistance(world, target.entity)
         };

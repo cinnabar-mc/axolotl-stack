@@ -32,9 +32,9 @@ use tracing::{info, warn};
 use unastar_data::actor_identifiers::ActorType;
 
 use self::respawn::Respawn;
-use super::flight::heading;
 use super::{
     Dragon, FIRST_EXPERIENCE, HealsDragons, LATER_EXPERIENCE, Stage, crystals, draw, enter, ground,
+    heard_ahead,
 };
 use crate::command::exec::MobEvents;
 use crate::dimension::{Dimension, worlds};
@@ -65,8 +65,6 @@ const MISSING_TICKS: u32 = 1_200;
 /// The version BDS writes for a fight it loaded; a new one's is 0.
 const LOADED_VERSION: i8 = 1;
 const SPAWN_SOUND: &str = "spawn";
-/// Where it is heard: at the dragon's head, this far up and ahead (measured).
-const SPAWN_HEARD: (f64, f64) = (1.0, 5.6875);
 
 /// The fight of an End.
 #[derive(Resource, Debug)]
@@ -433,8 +431,7 @@ fn bring_dragon(world: &mut World, id: Option<i64>) {
     if let Some(stage) = fight.stage() {
         enter(world, dragon, stage);
     }
-    let (up, ahead) = SPAWN_HEARD;
-    let head = places::DRAGON + DVec3::Y * up + heading(0.0) * ahead;
+    let head = heard_ahead(places::DRAGON, 0.0);
     play_level_sound(world, Some(dragon), head, SPAWN_SOUND, -1);
 }
 

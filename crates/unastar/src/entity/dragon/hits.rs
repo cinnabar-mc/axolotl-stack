@@ -3,13 +3,15 @@
 //! A hit on the head counts in full, one anywhere else a quarter and one point
 //! more at most. Only players and explosions hurt it; what players shoot does not
 //! while it perches. After a quarter of its health in damage it leaves its perch.
-//! All of it is provisional: Java Edition's rules, which public references give
-//! for Bedrock too.
+//! BDS 1.26.51 shows the quarter, for blows, arrows and explosions, and the arrows
+//! that do nothing to a perched dragon, wherever they hit it. The head and the
+//! leaving are provisional: Java Edition's rules, which public references give for
+//! Bedrock too.
 //!
 //! The hit does not say which part it met. Whoever deals it notes that first
-//! ([`aim_blow`], [`aim_shot`], [`aim_blast`]), worked out here from where the
-//! attacker stands and looks, not from what a client says; without a note it is
-//! the body.
+//! ([`aim_blow`], [`aim_shot`]), worked out here from where the attacker stands and
+//! looks, not from what a client says; without a note it is the body. An explosion
+//! never meets the head.
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
@@ -81,12 +83,6 @@ pub(crate) fn aim_shot(world: &mut World, target: Entity, at: DVec3) {
     {
         state.struck = Some(nearest(&parts, at).0);
     }
-}
-
-/// An explosion at `centre` is about to hurt `target`: it hits the part nearest
-/// to it.
-pub(crate) fn aim_blast(world: &mut World, target: Entity, centre: DVec3) {
-    aim_shot(world, target, centre);
 }
 
 /// What `hit` comes to on `target`; `None` when it does nothing. Hits on

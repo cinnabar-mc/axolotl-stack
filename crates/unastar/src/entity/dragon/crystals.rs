@@ -1,21 +1,19 @@
-//! End crystals, as far as the dragon is concerned: they heal it, count for how
-//! it flies, and hurt it as they go. The crystal itself, its item and its
-//! explosion are not here; whoever destroys one says so to [`crystal_destroyed`].
+//! End crystals, as far as the dragon is concerned: they heal it and count for how
+//! it flies. The crystal itself, its item and its explosion are not here; whoever
+//! destroys one says so to [`crystal_destroyed`]. The dragon it was healing loses
+//! nothing by that but what the explosion does to it, as on BDS 1.26.51
+//! (`testdata/bds-1.26.51-crystal-loss.json`).
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 use jolyne::valentine::{actor_data_i_ds as ids, actor_flags};
-use unastar_data::actor_components::body::ActorDamageCause;
 
-use super::parts::Part;
 use super::phases::Phase;
 use super::{Dragon, fight, one_in};
 use crate::ecs::TickCounter;
 use crate::entity::components::{Health, Player, Position};
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::ai::set_flag;
-use crate::entity::mob::combat::{Hit, hurt_mob};
-use crate::entity::mob::components::KnockbackPower;
 
 /// A crystal this near the dragon heals it, one point every so many ticks: BDS
 /// 1.26.51 healed one at 24 to 33 blocks and not at 34 to 37.
@@ -23,8 +21,6 @@ const HEAL_RANGE: f64 = 33.5;
 const HEAL_TICKS: u64 = 10;
 /// One tick in this many it looks for the nearest crystal.
 const LOOK: usize = 10;
-/// What the dragon loses with the crystal that heals it.
-const LOSS: f32 = 10.0;
 
 /// An actor whose nearness heals dragons. Every end crystal has it.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
@@ -100,33 +96,17 @@ pub(super) fn heal(world: &mut World, dragon: Entity, state: &mut Dragon, feet: 
 }
 
 /// `crystal` is destroyed, by `by` if an actor did it (call it before the crystal
-/// is removed): the dragon it was healing is hurt, on the head, and a dragon
-/// flying its rounds turns on the player who did it. A dragon it was calling back
-/// does not come.
+/// is removed): a dragon flying its rounds turns on the player who did it, and one
+/// it was calling back does not come.
 pub fn crystal_destroyed(world: &mut World, crystal: Entity, by: Option<Entity>) {
     fight::crystal_lost(world, crystal);
-    let mut dragons = world.query::<(Entity, &mut Dragon)>();
-    let player = by.filter(|&by| world.get::<Player>(by).is_some());
-    let mut healed = Vec::new();
-    for (dragon, mut state) in dragons.iter_mut(world) {
-        if state.phase == Phase::Circling && player.is_some() {
-            state.provoked = player;
+    let Some(player) = by.filter(|&by| world.get::<Player>(by).is_some()) else {
+        return;
+    };
+    let mut dragons = world.query::<&mut Dragon>();
+    for mut state in dragons.iter_mut(world) {
+        if state.phase == Phase::Circling {
+            state.provoked = Some(player);
         }
-        if state.healer == Some(crystal) {
-            state.healer = None;
-            state.struck = Some(Part::Head);
-            healed.push(dragon);
-        }
-    }
-    for dragon in healed {
-        let hit = Hit {
-            damage: LOSS,
-            cause: ActorDamageCause::EntityExplosion,
-            attacker: by,
-            by_player: player.is_some(),
-            knockback_from: None,
-            knockback_power: KnockbackPower::DEFAULT,
-        };
-        hurt_mob(world, dragon, hit);
     }
 }

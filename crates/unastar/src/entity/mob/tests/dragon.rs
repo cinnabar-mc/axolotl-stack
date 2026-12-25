@@ -2,8 +2,9 @@
 //! `AddActor`, its rounds and landings, its breath and fireballs, what hurts and
 //! heals it, what it breaks, its death; and the dragon egg. The `AddActor` and the
 //! death are compared with BDS 1.26.51's, the rest is checked against the
-//! definition's groups and the published numbers of its goals. How it steers and
-//! where its parts are has tests next to the code.
+//! definition's groups and the published numbers of its goals; its perch goes tick by
+//! tick as BDS's does. How it steers and where its parts are has tests next to the
+//! code.
 
 use std::collections::HashSet;
 
@@ -194,28 +195,104 @@ fn a_dragon_flies_rounds_perches_and_leaves_again() {
     assert!(feet.distance(CENTRE) > 9.0, "{feet}");
 }
 
-/// `behavior.dragonflaming`: with a player near its perch it breathes four times,
-/// ten seconds apart, and takes off. Each breath leaves a cloud that harms who is
-/// in it, not the dragon, and that fills a bottle.
+/// What a dragon that has just perched shows until it leaves, as
+/// `bds-1.26.51-perch.json` has it: in ticks after the last move of its landing.
+fn perch_rows(a: &mut Arena, dragon: Entity) -> Vec<(i64, String)> {
+    let perch = a.feet(dragon);
+    let mut known: HashSet<Entity> = all(a, CLOUD).into_iter().collect();
+    let mut rows = Vec::new();
+    let mut target = 0;
+    a.packets();
+    // The first tick in which it stood still is over.
+    for tick in 2..1200 {
+        a.ticks(1);
+        let mut shown = |what: &str| rows.push((tick, what.to_owned()));
+        for packet in a.packets() {
+            match packet {
+                McpePacketData::LevelSoundEventPacket(sound) => match &*sound.sound_event {
+                    "mob.warning" => shown("warning"),
+                    "mad" => shown("growl"),
+                    _ => {}
+                },
+                McpePacketData::ActorEventPacket(event)
+                    if event.event_id == EnumsActorEvent::Puke =>
+                {
+                    shown("puff");
+                }
+                _ => {}
+            }
+        }
+        for cloud in all(a, CLOUD) {
+            if known.insert(cloud) {
+                shown("cloud");
+                let away = (a.feet(cloud) - perch).with_y(0.0).length();
+                assert!((8.3..8.7).contains(&away), "{away}");
+            }
+        }
+        let metadata = a.world().get::<EntityMetadata>(dragon).unwrap();
+        let now = match metadata.get(ids::TARGET) {
+            Some(DataItemEntryPayload::DataItemInt64Payload(id)) => id.value,
+            other => panic!("{other:?}"),
+        };
+        if now != target {
+            target = now;
+            shown(if now == 0 { "no target" } else { "target" });
+        }
+        if a.feet(dragon) != perch {
+            shown("off");
+            break;
+        }
+    }
+    rows.sort();
+    rows
+}
+
+/// `behavior.dragonscanning`, `behavior.dragonflaming`, `behavior.dragontakeoff`: a
+/// perch goes tick for tick as on BDS, with a player beside it and with one too far
+/// off to breathe at.
+#[test]
+fn a_perch_goes_tick_by_tick_as_on_bds() {
+    let native: serde_json::Value =
+        serde_json::from_str(include_str!("../../dragon/testdata/bds-1.26.51-perch.json")).unwrap();
+    for (run, away) in [("near", 13.0), ("far", 24.0)] {
+        let mut a = island(17, GameMode::Survival);
+        a.move_player(CENTRE + DVec3::X * away);
+        let dragon = perched(&mut a);
+        let ours = perch_rows(&mut a, dragon);
+        let rows = native[run].as_array().unwrap().iter();
+        let mut rows: Vec<(i64, String)> = rows
+            .map(|row| {
+                (
+                    row[0].as_i64().unwrap(),
+                    row[1].as_str().unwrap().to_owned(),
+                )
+            })
+            .collect();
+        rows.sort();
+        assert_eq!(ours, rows, "{run}");
+    }
+}
+
+/// `behavior.dragonflaming`: with a player near its perch it breathes four times
+/// and takes off. Each breath leaves a cloud that harms who is in it, not the
+/// dragon, and that fills a bottle.
 #[test]
 fn a_perched_dragon_breathes_four_clouds_that_can_be_bottled() {
     let mut a = island(3, GameMode::Survival);
     a.move_player(CENTRE + DVec3::X * 14.0);
     let dragon = perched(&mut a);
-    a.packets();
     // Its fireballs left some on the way.
     let before = all(&mut a, CLOUD);
-    let mut clouds: Vec<(Entity, u32)> = Vec::new();
+    let mut clouds: Vec<Entity> = Vec::new();
     let mut cow = None;
     let mut harmed = false;
-    for tick in 0..1200 {
+    for _ in 0..1200 {
         a.ticks(1);
         for cloud in all(&mut a, CLOUD) {
-            let known = clouds.iter().any(|(known, _)| *known == cloud);
-            if known || before.contains(&cloud) {
+            if clouds.contains(&cloud) || before.contains(&cloud) {
                 continue;
             }
-            clouds.push((cloud, tick));
+            clouds.push(cloud);
             assert_eq!(radius(&mut a, cloud), 5.0);
             if cow.is_none() {
                 let at = a.feet(cloud);
@@ -232,19 +309,6 @@ fn a_perched_dragon_breathes_four_clouds_that_can_be_bottled() {
         }
     }
     assert_eq!(clouds.len(), 4, "{clouds:?}");
-    for pair in clouds.windows(2) {
-        let apart = pair[1].1 - pair[0].1;
-        assert!((200..=240).contains(&apart), "{clouds:?}");
-    }
-    let puffs = a
-        .packets()
-        .into_iter()
-        .filter(|packet| {
-            matches!(packet, McpePacketData::ActorEventPacket(event)
-                if event.event_id == EnumsActorEvent::Puke)
-        })
-        .count();
-    assert_eq!(puffs, 4);
     assert!(harmed, "the cloud harms who is in it");
     assert_eq!(health(&mut a, dragon), 200.0);
 }
@@ -287,18 +351,32 @@ fn a_bottle_takes_breath_from_a_dragons_cloud() {
 }
 
 /// `behavior.dragonstrafeplayer`, `shooter` and `dragon_fireball`'s `projectile`:
-/// it spits a fireball at a player, which breaks into a cloud of its breath.
+/// it spits a fireball at a player, from where BDS's start, which breaks into a
+/// cloud of its breath.
 #[test]
 fn a_dragon_spits_fireballs_that_leave_clouds() {
     let mut a = island(5, GameMode::Survival);
     let dragon = a.adult(DRAGON, CENTRE + DVec3::Y * 20.0);
     let mut fireball = None;
+    let (mut before, mut feet) = (DVec3::ZERO, DVec3::ZERO);
     let spat = until(&mut a, |a| {
+        (before, feet) = (feet, a.feet(dragon));
         fireball = all(a, FIREBALL).first().copied();
         fireball.is_some()
     });
     assert!(spat, "{:?}", phase(&mut a, dragon));
     let fireball = fireball.unwrap();
+    let native: serde_json::Value =
+        serde_json::from_str(include_str!("../../dragon/testdata/bds-1.26.51-perch.json")).unwrap();
+    let muzzle = [0usize, 1].map(|at| native["muzzles"][0][at].as_f64().unwrap());
+    // It may have flown on in its first tick.
+    let flown = a.world().get::<Velocity>(fireball).unwrap().0;
+    let now = a.feet(fireball);
+    let started = [0.0, 1.0].into_iter().any(|ticks| {
+        let from = now - flown * ticks - before;
+        (from.y - muzzle[0]).abs() < 0.05 && (from.with_y(0.0).length() - muzzle[1]).abs() < 0.05
+    });
+    assert!(started, "{now} by {flown}, the dragon at {before}");
     let flight = *a.world().get::<ProjectileFlight>(fireball).unwrap();
     assert_eq!(flight.owner, Some(dragon));
     let speed = a.world().get::<Velocity>(fireball).unwrap().0.length();
@@ -420,10 +498,10 @@ fn a_perched_dragon_shrugs_off_arrows_and_is_driven_off_by_blows() {
     assert_eq!(combat::hurt_mob(a.world(), dragon, arrow), 6.0);
 }
 
-/// Crystals near it heal a dragon, a point every half second; the one that does
-/// takes ten with it when it is destroyed, and the player who did it is next.
+/// Crystals near it heal a dragon, a point every half second. The end of the one
+/// that does takes nothing by itself, but the player who destroyed it is next.
 #[test]
-fn crystals_heal_a_dragon_and_hurt_it_as_they_go() {
+fn crystals_heal_a_dragon_that_turns_on_who_destroys_one() {
     let mut a = island(9, GameMode::Survival);
     let player = a.player;
     let dragon = a.adult(DRAGON, CENTRE + DVec3::Y * 20.0);
@@ -450,7 +528,7 @@ fn crystals_heal_a_dragon_and_hurt_it_as_they_go() {
     let world = a.world();
     dragon::crystal_destroyed(world, crystal, Some(player));
     world.despawn(crystal);
-    assert_eq!(before - health(&mut a, dragon), 10.0);
+    assert_eq!(health(&mut a, dragon), before);
     a.ticks(1);
     let after = phase(&mut a, dragon);
     assert!(

@@ -224,6 +224,7 @@ impl Flight {
         let to = aim - feet;
         let across = to.with_y(0.0).length();
         let climb = if across > 0.0 { to.y / across } else { to.y };
+        let left = self.motion;
         self.motion.y += climb.clamp(-pace.climb, pace.climb) * LIFT;
         let nose = (heading(self.yaw) + DVec3::Y * self.motion.y).normalize();
         let facing = ((nose.dot(to.normalize_or_zero()) + 0.5) / 1.5).max(0.0);
@@ -238,10 +239,10 @@ impl Flight {
         self.motion += heading(self.yaw) * (THRUST * (facing * close + (1.0 - close)));
         let along = (self.motion.normalize_or_zero().dot(nose) + 1.0) / 2.0;
         let level = AIR * (DRAG.0 + (DRAG.1 - DRAG.0) * along);
-        let kept = self.motion * DVec3::new(level, AIR, level);
-        // BDS moves it twice a tick: by its motion, and by what is left of it.
-        let step = self.motion + kept;
-        self.motion = kept;
+        // BDS moves it twice a tick: by what the air left of its last motion, and
+        // by the new one.
+        let step = left + self.motion;
+        self.motion *= DVec3::new(level, AIR, level);
         if braked { step * BRAKED } else { step }
     }
 }

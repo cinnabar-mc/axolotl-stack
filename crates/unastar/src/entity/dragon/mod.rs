@@ -37,11 +37,12 @@ use jolyne::valentine::actor_data_i_ds as ids;
 use unastar_data::actor_components::body::ActorDamageCause;
 use unastar_data::actor_identifiers::ActorType;
 
-use self::flight::Flight;
+use self::flight::{Flight, heading};
 use self::parts::{Part, Parts, Pose, Trail};
 use crate::entity::EntityRandom;
 use crate::entity::components::{Position, Rotation, Velocity};
 use crate::entity::definition::metadata::EntityMetadata;
+use crate::entity::mob::ai::wire_actor_id;
 use crate::entity::mob::net::network::MobNetState;
 use crate::entity::mob::net::sound::play_level_sound;
 use crate::entity::mob::state::{Dead, LastHurt};
@@ -52,7 +53,7 @@ use crate::world::ecs::{ChunkData, ChunkManager, world_to_chunk_coords, world_to
 pub use crystals::{HealsDragons, crystal_destroyed};
 pub use phases::Phase;
 
-pub(crate) use hits::{aim_blast, aim_blow, aim_shot, meets, taken, wounded};
+pub(crate) use hits::{aim_blow, aim_shot, meets, taken, wounded};
 
 /// The experience of a dragon: a world's first, and every other.
 pub const FIRST_EXPERIENCE: u32 = 12_000;
@@ -62,8 +63,8 @@ pub const LATER_EXPERIENCE: u32 = 500;
 /// safety cap of ours: one dragon looks at up to 250.
 const CELLS_PER_TICK: usize = 4096;
 
-/// Ticks before its first growl (BDS 1.26.51: the 101st is the one), then between
-/// two in flight, with a draw on top.
+/// Ticks before its first growl, then between two in flight, with a draw on top
+/// (BDS 1.26.51: the first in the 101st, then 204 to 399 apart).
 const FIRST_GROWL: u32 = 100;
 const GROWL: (u32, u32) = (200, 200);
 /// Wing beats a tick: perched, and in flight at no speed.
@@ -74,6 +75,12 @@ const BEAT_HEARD: f64 = -0.3;
 const FLAP_SOUND: &str = "flap";
 /// Its growl, in flight and before it breathes.
 const GROWL_SOUND: &str = "mad";
+/// How it warns whom it sets its eyes on.
+const WARNING_SOUND: &str = "mob.warning";
+/// Where BDS 1.26.51 has its sounds come from: from its head, this far up and
+/// ahead, or from the middle of its box.
+const HEAD_HEARD: (f64, f64) = (1.0, 5.6875);
+const MIDDLE_HEARD: f64 = 2.0;
 
 /// Where a dragon fights, and what it leaves.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -101,6 +108,10 @@ pub struct Dragon {
     struck: Option<Part>,
     /// It was told to die, not struck down: it does not fly to its centre first.
     killed: bool,
+    /// Whom it has its eyes on, as its viewers are told.
+    target: Option<Entity>,
+    /// It has since the last tick, and warns them in this one.
+    warns: bool,
     /// Who destroyed a crystal: it turns on them.
     provoked: Option<Entity>,
     /// It is in something it cannot break.
@@ -170,6 +181,16 @@ fn facing(world: &World, dragon: Entity) -> f64 {
     world
         .get::<Rotation>(dragon)
         .map_or(0.0, |rotation| f64::from(rotation.yaw))
+}
+
+/// Where the head of a dragon with its feet there is heard, and its middle.
+fn heard_ahead(feet: DVec3, yaw: f64) -> DVec3 {
+    let (up, ahead) = HEAD_HEARD;
+    feet + DVec3::Y * up + heading(yaw) * ahead
+}
+
+fn heard(feet: DVec3) -> DVec3 {
+    feet + DVec3::Y * MIDDLE_HEARD
 }
 
 /// The dragon's health is gone. Its body stays for a death of its own
@@ -257,12 +278,19 @@ fn tick(world: &mut World, dragon: Entity, cells: &mut usize) -> Option<Parts> {
     phases::think(world, dragon, &mut state, feet);
     // Its death may be over.
     world.get_entity(dragon).ok()?;
-    let feet = fly(world, dragon, &mut state, feet);
+    let from = feet;
+    let feet = fly(world, dragon, &mut state, from);
+    let target = state
+        .target
+        .map_or(0, |target| wire_actor_id(world, target));
+    if let Some(mut metadata) = world.get_mut::<EntityMetadata>(dragon) {
+        metadata.set_long(ids::TARGET, target);
+    }
     let parts = world.get::<Dead>(dragon).is_none().then(|| {
         let parts = state.pose(feet).parts();
         state.braked = contact::crush(world, &parts, cells);
         crystals::heal(world, dragon, &mut state, feet);
-        be_heard(world, dragon, &mut state, feet);
+        be_heard(world, dragon, &mut state, (from, feet));
         parts
     });
     *world.get_mut::<Dragon>(dragon)? = state;
@@ -295,8 +323,8 @@ fn fly(world: &mut World, dragon: Entity, state: &mut Dragon, feet: DVec3) -> DV
     feet
 }
 
-/// Its wings and its growl.
-fn be_heard(world: &mut World, dragon: Entity, state: &mut Dragon, feet: DVec3) {
+/// Its wings and its growl, as it moves from one place to another.
+fn be_heard(world: &mut World, dragon: Entity, state: &mut Dragon, (from, to): (DVec3, DVec3)) {
     let perched = state.phase.perched();
     let beat = if perched {
         PERCHED_BEAT
@@ -308,7 +336,9 @@ fn be_heard(world: &mut World, dragon: Entity, state: &mut Dragon, feet: DVec3) 
     let height = |beat: f64| (beat * std::f64::consts::TAU).cos();
     let next = (state.beat + beat).fract();
     if height(next) <= BEAT_HEARD && height(state.beat) > BEAT_HEARD {
-        play_level_sound(world, Some(dragon), feet, FLAP_SOUND, -1);
+        // BDS sends the wings between its two moves of a tick.
+        let at = heard(from.midpoint(to));
+        play_level_sound(world, Some(dragon), at, FLAP_SOUND, -1);
     }
     state.beat = next;
     if perched {
@@ -320,5 +350,6 @@ fn be_heard(world: &mut World, dragon: Entity, state: &mut Dragon, feet: DVec3) 
     }
     let (least, spread) = GROWL;
     state.growl_in = least + (draw(world) * f64::from(spread)) as u32;
-    play_level_sound(world, Some(dragon), feet, GROWL_SOUND, -1);
+    let at = heard_ahead(from, state.flight.yaw);
+    play_level_sound(world, Some(dragon), at, GROWL_SOUND, -1);
 }

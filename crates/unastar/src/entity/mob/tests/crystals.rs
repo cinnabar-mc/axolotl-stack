@@ -1,6 +1,6 @@
 //! End crystals: their summon against BDS 1.26.51's, placing them through the
-//! block click, what sets them off and how a row of them goes. No capture shows
-//! one explode; see `entity::end_crystal`.
+//! block click, what sets them off and how a row of them goes. What one that goes off
+//! does to the dragon is compared with BDS in `entity::dragon::fight`.
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
@@ -248,10 +248,10 @@ fn overlapping_crystals_push_each_other_apart() {
     assert!(apart > 0.6, "{apart}");
 }
 
-/// A crystal that goes off takes ten health of the dragon it was healing, out of
-/// reach of its explosion too.
+/// A crystal that goes off takes nothing from the dragon it was healing but by its
+/// explosion: out of its reach nothing at all.
 #[test]
-fn a_crystal_that_goes_off_hurts_the_dragon_it_heals() {
+fn a_crystal_that_goes_off_far_away_costs_the_dragon_nothing() {
     let mut a = quiet(8, GameMode::Creative);
     let player = a.player;
     let dragon = a.adult("minecraft:ender_dragon", GROUND + DVec3::Y * 20.0);
@@ -279,7 +279,22 @@ fn a_crystal_that_goes_off_hurts_the_dragon_it_heals() {
     combat::hurt_mob(a.world(), healer, blow);
     a.ticks(1);
     assert!(a.world().get_entity(healer).is_err());
-    // It may have healed once more in that tick.
-    let taken = before - health(&mut a);
-    assert!((9.0..=10.0).contains(&taken), "{taken}");
+    assert!(health(&mut a) >= before, "it only ever healed");
+}
+
+/// `/kill` takes a crystal without setting it off, as on BDS.
+#[test]
+fn a_killed_crystal_goes_without_an_explosion() {
+    let native: serde_json::Value = serde_json::from_str(include_str!(
+        "../../dragon/testdata/bds-1.26.51-crystal-loss.json"
+    ))
+    .unwrap();
+    assert_eq!(native["killed"], serde_json::json!([2, 0]));
+    let mut a = quiet(9, GameMode::Creative);
+    let mob = crystal(&mut a, GROUND);
+    a.ticks(2);
+    explosions(&mut a);
+    assert!(combat::kill_mob(a.world(), mob));
+    a.ticks(3);
+    assert!(crystals(&mut a).is_empty() && explosions(&mut a).is_empty());
 }

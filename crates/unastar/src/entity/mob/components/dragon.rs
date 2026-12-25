@@ -85,9 +85,9 @@ pub struct DragonStrafe {
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
 pub struct DragonFlaming {
     pub roar: u32,
-    /// Ticks from the roar's end to the cloud.
+    /// Ticks from the roar's end to the cloud, the last of the roar included.
     pub flame: u32,
-    /// Ticks from one roar's start to the next one's.
+    /// Ticks from the roar's end until it looks around again, or leaves.
     pub cycle: u32,
     /// Breaths before it takes off.
     pub count: u32,

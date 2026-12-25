@@ -92,7 +92,8 @@ pub(crate) fn burst_crystals(
     }
 }
 
-fn burst(world: &mut World, crystal: Entity, hit: &Hit) {
+/// `crystal` goes off for `hit`.
+pub(crate) fn burst(world: &mut World, crystal: Entity, hit: &Hit) {
     let Ok(mut entity) = world.get_entity_mut(crystal) else {
         return;
     };

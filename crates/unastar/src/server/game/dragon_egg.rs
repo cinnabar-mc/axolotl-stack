@@ -1,9 +1,11 @@
 //! The dragon egg: a click or a survival player's hit makes it teleport.
 //!
-//! It goes to a random air block up to 15 blocks away across and 7 up or down
-//! (nearer ones are likelier), and falls from there if nothing holds it. The
-//! places are Java Edition's; that a hit in creative breaks it instead, and what
-//! the level event says, are public references for Bedrock. Not measured.
+//! It goes to a random air block up to 15 blocks away across and 7 up (nearer ones
+//! are likelier), and falls from there if nothing holds it. A hit in creative
+//! breaks it instead. As on BDS 1.26.51 in 241 moves
+//! (`docs/research/dimensions-bds-1.26.51.md`, Q21): never down, and more than
+//! half of them on the same level. That a place is drawn again until it is air, up
+//! to [`TRIES`] times, is Java Edition's.
 
 use bevy_ecs::prelude::*;
 use glam::IVec3;
@@ -19,7 +21,7 @@ use crate::world::chunk::blocks::AIR;
 
 /// Places it tries.
 const TRIES: u32 = 1000;
-/// How far it goes: less than this across, and up or down.
+/// How far it goes: less than this across, and up.
 const ACROSS: i32 = 16;
 const UP: i32 = 8;
 /// `LevelEvent` of its particles, with how far it went as [`trail`] packs it.
@@ -50,7 +52,7 @@ fn teleport(world: &mut World, from: IVec3, egg: u32) -> bool {
     let to = (0..TRIES).find_map(|_| {
         let rng = &mut world.get_resource_or_init::<EntityRandom>().0;
         let mut far = |most: i32| rng.gen_range(0..most) - rng.gen_range(0..most);
-        let to = from + IVec3::new(far(ACROSS), far(UP), far(ACROSS));
+        let to = from + IVec3::new(far(ACROSS), far(UP).max(0), far(ACROSS));
         (block_at(world, (to.x, to.y, to.z)) == Some(*AIR)).then_some(to)
     });
     let Some(to) = to else {
