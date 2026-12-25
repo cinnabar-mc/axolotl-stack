@@ -210,6 +210,7 @@ fn a_command_comes_before_an_input_sent_ahead_of_it_like_on_bds() {
     assert!(is_input(start));
 
     let mut h = Harness::new();
+    let air = h.mined_block();
     h.route(start);
     let on_air = h.tick();
 
@@ -217,7 +218,9 @@ fn a_command_comes_before_an_input_sent_ahead_of_it_like_on_bds() {
         let mut h = Harness::new();
         h.route(first);
         h.route(second);
-        h.tick()
+        let starts = h.tick();
+        assert_ne!(h.mined_block(), air, "the command ran in the same tick");
+        starts
     };
     let in_order = starts(command, start);
     assert_eq!(starts(start, command), in_order);
