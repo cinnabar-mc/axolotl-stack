@@ -14,8 +14,8 @@ the first tick in which each saw a change; a change lies between the last that m
 
 1. The script callback (where the probe reads).
 2. Console commands and what players sent: clicks, breaks, drops [`order_player`].
-3. **The chunks, one after the other.** Each chunk does all of its own work before the next one starts
-   [`order`, `order_redstone`, `order_ticks`]:
+3. **The chunks, one after the other.** Each chunk does all of its own work before the next one starts,
+   as in [`order`, `order_redstone`, `order_ticks`]:
    1. random ticks;
    2. repeating command blocks;
    3. scheduled ticks: sand looking down, water, coral;
@@ -116,8 +116,8 @@ Ours: ticking areas load and tick without a player as well; no test compares the
 ## L6. Random ticks
 
 Per chunk and tick BDS picks **`randomtickspeed` × floor(2.5 × (n + 1))** random blocks, where `n` is the index of the highest
-sub-chunk that holds a block (0 is y -64 to -49). The picks spread evenly over the height from the bottom to that sub-chunk
-[`random_ticks`, ten heights, 1,000 ticks at speed 40 on bare farmland, which dries by one a pick]:
+sub-chunk that holds a block (0 is y -64 to -49). The picks spread evenly over the height from the bottom to that sub-chunk,
+as in [`random_ticks`, ten heights, 1,000 ticks at speed 40 on bare farmland, which dries by one a pick]:
 
 | Highest sub-chunk | 0 | 1 | 2 | 3 | 4 | 5 | 7 | 10 | 15 | 22 |
 |---|---|---|---|---|---|---|---|---|---|---|
