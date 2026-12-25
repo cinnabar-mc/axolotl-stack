@@ -69,8 +69,8 @@ player's RakNet session still holds, plus answers queued in the last 45 ms,
 stay within 512 KiB (half the session's 1 MiB limit, past which RakNet
 disconnects with `QueueTooLong`); the rest of the request waits for the next
 tick, and no new columns are sent while the queue is at the budget. The view
-is the disk `dx² + dz² <= (r + 1)²` around the player's chunk, the column
-count BDS streams. Sealed batches stay under 256 KiB and
+is what BDS streams around the player's chunk: no farther than `r` along
+either axis, with the corners cut off (`dx² + dz² <= (r + 1.25)²`). Sealed batches stay under 256 KiB and
 sub-chunk answers are split between columns at 128 KiB, because a RakNet peer
 drops messages of more than 512 split parts, which stalls the ordered channel
 for good.

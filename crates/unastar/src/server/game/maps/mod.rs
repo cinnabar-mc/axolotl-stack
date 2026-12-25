@@ -235,6 +235,23 @@ pub(crate) fn make(world: &mut World, player: Entity, new: NewMap) {
     }
 }
 
+/// Start the map a crafter made. `false` when it is made from one that is gone, or when
+/// all crafters together started too many lately: nobody is known who did it, and each
+/// map is a record that stays.
+pub(crate) fn make_in_crafter(world: &mut World, new: NewMap) -> bool {
+    /// The account of all crafters in [`NewMaps`]; no player has it.
+    const CRAFTERS: uuid::Uuid = uuid::Uuid::max();
+    let made = world.get_resource::<Maps>().and_then(|maps| new.data(maps));
+    let Some((id, map)) = made else {
+        return false;
+    };
+    let tick = now(world);
+    if !world.get_resource_or_init::<NewMaps>().take(CRAFTERS, tick) {
+        return false;
+    }
+    begin(world, None, id, map).is_some()
+}
+
 /// `who` started too many maps lately.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct TooMany;
