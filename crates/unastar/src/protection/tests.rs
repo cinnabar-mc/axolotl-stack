@@ -233,6 +233,8 @@ const DISTANCES: &[(&str, &str, Option<Exploit>)] = &[
         "REACH",
         Some(Exploit::DistantUse),
     ),
+    // Where a rider is saved, not what a client may reach.
+    ("entity/riding/mod.rs", "SAVED_GROUND_REACH", None),
     (
         "server/game/blocks.rs",
         "BLOCK_REACH",
@@ -243,6 +245,7 @@ const DISTANCES: &[(&str, &str, Option<Exploit>)] = &[
         "CREATIVE_BLOCK_REACH",
         Some(Exploit::DistantBlocks),
     ),
+    ("server/game/boots.rs", "FROST_REACH", None),
     ("server/game/containers/actors.rs", "ITEM_REACH", None),
     (
         "server/game/containers/crafter.rs",
@@ -273,6 +276,10 @@ const DISTANCES: &[(&str, &str, Option<Exploit>)] = &[
     ("server/game/item_use/fishing.rs", "SPLASH_DISTANCE", None),
     ("server/game/items.rs", "PICKUP_REACH", None),
     ("server/game/maps/draw.rs", "REACH", None),
+    ("server/game/power/beacon.rs", "REACH", None),
+    ("server/game/power/conduit.rs", "ATTACK_REACH", None),
+    ("server/game/power/conduit.rs", "REACH", None),
+    ("server/game/sculk/catalyst.rs", "REACH", None),
     ("server/game/utility/beehive.rs", "SMOKE_REACH", None),
     (
         "server/game/utility/mod.rs",
