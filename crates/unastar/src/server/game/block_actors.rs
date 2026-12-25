@@ -142,14 +142,23 @@ pub(crate) fn paste(
     };
     let state_at =
         |world: &World, pos: IVec3| super::blocks::block_at(world, (pos.x, pos.y, pos.z));
-    // A block that stays loses its own actor first: a double chest is taken
-    // apart before the halves that replace it are put together.
+    // What stands there goes first: a double chest is taken apart before the
+    // halves that replace it are put together, and open windows close. A block
+    // of the same kind would keep its actor, so it is taken away.
     let here = in_box(world, min, max);
     if !here.is_empty() {
         let new: HashMap<IVec3, u32> = blocks.iter().copied().collect();
         for (pos, _) in here {
-            if new.get(&pos).copied() == state_at(world, pos) {
+            let Some((old, new)) = state_at(world, pos).zip(new.get(&pos).copied()) else {
+                continue;
+            };
+            let same_kind = world
+                .get_resource::<super::types::BlockRegistryResource>()
+                .is_some_and(|registry| registry.0.block_id(old) == registry.0.block_id(new));
+            if same_kind {
                 take_away(world, pos);
+            } else {
+                super::containers::moving(world, pos);
             }
         }
     }

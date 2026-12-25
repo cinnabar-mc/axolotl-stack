@@ -290,6 +290,8 @@ fn a_chain_follows_its_conditions() {
     // `/say` answers nothing and still counts as a success.
     chain(&mut bench, "say hello", &links);
     bench.tick(1);
+    assert_eq!(bench.score("a"), -1);
+    bench.tick(1);
     for (holder, runs) in [("a", 1), ("after_failure", -1), ("still", -1), ("b", 1)] {
         assert_eq!(bench.score(holder), runs, "{holder}");
     }
@@ -357,7 +359,8 @@ fn a_delayed_chain_block_goes_on_later() {
         tick_delay: 8,
         ..always(edit(first, CHAIN, &count("first")), false)
     });
-    bench.tick(8);
+    // The head runs in the second tick.
+    bench.tick(9);
     assert_eq!((bench.score("first"), bench.score("second")), (-1, -1));
     bench.tick(1);
     assert_eq!((bench.score("first"), bench.score("second")), (1, 1));

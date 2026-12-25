@@ -197,12 +197,14 @@ impl CommandBlock {
         self.auto || self.powered
     }
 
-    /// The ticks an impulse or chain block waits before it runs.
+    /// The ticks a chain block waits before it runs: none, or its delay.
     pub(super) fn delay(&self) -> u64 {
         u64::try_from(self.tick_delay).unwrap_or(0)
     }
 
-    /// The ticks between two runs of a repeating block.
+    /// The ticks from the power to an impulse block's run, and between two runs
+    /// of a repeating one: a delay of 0 is the same as 1 for both
+    /// (minecraft.wiki, "Command Block").
     pub(super) fn period(&self) -> u64 {
         self.delay().max(1)
     }

@@ -1,7 +1,7 @@
 //! When stored commands run, and as whom.
 //!
-//! - An **impulse** block runs once when power reaches it, after its delay; an
-//!   always active one once after each edit.
+//! - An **impulse** block runs once when power reaches it, after its delay (a
+//!   tick at least); an always active one once after each edit.
 //! - A **repeating** block runs while it is active: every tick, or every
 //!   `tick_delay` ticks.
 //! - After a block ran, or did not because its condition failed, the **chain**
@@ -15,8 +15,9 @@
 //! `maxCommandChainLength` steps, and a block is reached once a tick at most,
 //! so a chain that bites its own tail ends.
 //!
-//! The order of the blocks due in a tick (by position), the tick after power
-//! arrives and the place a command runs from (the block's centre) are ours:
+//! What the delays mean and that a failed condition passes the chain on follow
+//! minecraft.wiki ("Command Block"). The order of the blocks due in a tick (by
+//! position) and the place a command runs from (the block's centre) are ours:
 //! BDS was not measured.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -277,7 +278,7 @@ pub(super) fn edit(world: &mut World, pos: IVec3, state: u32, edit: Edit) {
     let mut known = world.resource_mut::<CommandBlocks>();
     known.forget(pos);
     match edit.mode {
-        Mode::Impulse if block.auto && runs => known.schedule(pos, block.delay()),
+        Mode::Impulse if block.auto && runs => known.schedule(pos, block.period()),
         Mode::Repeating if block.active() => known.schedule(pos, block.first_wait()),
         Mode::Impulse | Mode::Repeating | Mode::Chain => {}
     }
@@ -319,7 +320,7 @@ pub(super) fn powered(world: &mut World, pos: IVec3, on: bool) {
     }
     block.powered = on;
     let wait = match mode {
-        Mode::Impulse => runs.then(|| block.delay()),
+        Mode::Impulse => runs.then(|| block.period()),
         Mode::Repeating => Some(block.first_wait()),
         Mode::Chain => None,
     };

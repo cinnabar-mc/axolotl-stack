@@ -9,6 +9,7 @@ use zuri_nbt::{NBTTag, tag};
 
 use super::template::{StructureTemplate, VOID};
 use super::turn::Turn;
+use crate::entity::EntityRandom;
 use crate::entity::components::Position;
 use crate::entity::mob::MobKind;
 use crate::entity::mob::persistence::{copy_record, spawn_copy};
@@ -34,7 +35,7 @@ pub(crate) struct Placement {
     pub contents: Contents,
     /// The share of blocks placed, in percent.
     pub integrity: f32,
-    /// The seed of the blocks left out.
+    /// The seed of the blocks left out; 0 draws one.
     pub seed: u64,
 }
 
@@ -132,7 +133,14 @@ fn place_blocks(
 ) {
     let (size, turn) = (template.size, placement.turn);
     let registry = BlockRegistry::vanilla();
-    let mut random = rand::rngs::StdRng::seed_from_u64(placement.seed);
+    let seed = match placement.seed {
+        0 if placement.integrity < 100.0 => {
+            let mut random = world.get_resource_or_insert_with(EntityRandom::default);
+            random.0.gen_range(1..=u64::MAX)
+        }
+        seed => seed,
+    };
+    let mut random = rand::rngs::StdRng::seed_from_u64(seed);
     let mut turned: HashMap<u32, u32> = HashMap::new();
     let (mut blocks, mut liquids, mut actors) = (Vec::new(), Vec::new(), Vec::new());
     for x in 0..size.x {

@@ -15,8 +15,8 @@
 //!
 //! Block entity data (container contents, sign text, a command block's
 //! command) goes with its block; `move` leaves none behind and drops nothing.
-//! That it is copied is public knowledge about both editions (maps refill
-//! chests this way); no capture clones a block that has any.
+//! Unsettled: no capture clones a block that has any, and public references
+//! do not say what Bedrock does; to be asked of BDS.
 
 use super::setblock::{BlockSpec, volume};
 use crate::command::prelude::*;
@@ -332,8 +332,16 @@ mod tests {
         assert!(moved.is_success());
         assert_eq!(first_slot(&mut h, IVec3::new(5, 63, 5)), diamonds);
         assert_eq!(block(&mut h, 2, 63, 2), *AIR);
-        // An empty chest over a full one empties it.
-        place(&mut h, 2, 63, 2, "minecraft:chest");
+        // An empty chest over a full one empties it, whichever way it faces.
+        let chest = crate::registry::BlockRegistry::vanilla()
+            .get_by_name("minecraft:chest")
+            .unwrap();
+        let west = unastar_data::blocks::StateValue::Str("west");
+        let west = chest
+            .with_state_value(chest.default_state_id, "minecraft:cardinal_direction", west)
+            .unwrap();
+        assert_ne!(west, chest.default_state_id);
+        crate::server::game::blocks::set_block(h.world(), IVec3::new(2, 63, 2), west, false);
         assert!(h.run(op, "/clone 2 63 2 2 63 2 5 63 5").is_success());
         assert_eq!(first_slot(&mut h, IVec3::new(5, 63, 5)), None);
         assert_eq!(drops(&mut h), []);

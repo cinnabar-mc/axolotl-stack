@@ -61,7 +61,7 @@ router's last arm and change nothing ([packets.rs:301](../../crates/unastar/src/
 |---|---|---|
 | Ask for operator, custom with the operator bit, for oneself, the operator, nobody or id -1 | `permissions_requested` | T: `no_permission_request_of_a_player_changes_anybody` |
 | Get operator from an operator's client | no packet gives an operator ability; `/op` is the console's | T: `an_operators_client_makes_no_operator` |
-| Send what only a server sends (`UpdateAbilities`, `UpdateAdventureSettings`, `GameRulesChanged`, `UpdatePlayerGameType`), or a command in another packet (`SettingsCommand`, `CommandBlockUpdate`, `NpcRequest`, `StructureBlockUpdate`, `ScriptMessage`) | not handled | T: `packets_that_claim_rights_change_nothing` |
+| Send what only a server sends (`UpdateAbilities`, `UpdateAdventureSettings`, `GameRulesChanged`, `UpdatePlayerGameType`), or a command in another packet (`NpcRequest`, `ScriptMessage`; `SettingsCommand`, `CommandBlockUpdate`, `StructureBlockUpdate`: section 3a) | not handled, or refused | T: `packets_that_claim_rights_change_nothing` |
 | Claim to be the console, a command block or another player in a command's origin | the source is the session's player | T: `a_command_request_runs_with_its_senders_rights` |
 | Any overload or alias of any command above `any` | one check before every executor | T: `players_run_no_overload_above_their_level` |
 
@@ -72,7 +72,7 @@ router's last arm and change nothing ([packets.rs:301](../../crates/unastar/src/
 | `/execute as <operator or anybody> run …` | the context keeps the caller's rights; the command is checked again | [execute.rs:351](../../crates/unastar/src/command/exec/execute.rs#L351) | T: `operators_borrow_no_rights_above_their_own` |
 | `/function` with console commands in the file | each line runs with the caller's rights | [function.rs:141](../../crates/unastar/src/command/exec/function.rs#L141) | T: `operators_borrow_no_rights_above_their_own` |
 | `/schedule` a function, then leave, be demoted, or let the actor that ran it vanish | the rights its player has left, never the console's | [context.rs:124](../../crates/unastar/src/command/context.rs#L124), [function.rs:518](../../crates/unastar/src/command/exec/function.rs#L518) | T: `a_scheduled_function_keeps_no_rights_its_operator_lost` |
-| Functions that run every tick, entity events with commands, command blocks and their minecarts, NPC buttons | none of them runs commands yet: see "When one of these is built" | [packets.rs:301](../../crates/unastar/src/server/game/packets.rs#L301) | T: `packets_that_claim_rights_change_nothing` |
+| Functions that run every tick, entity events with commands, minecarts with a command block, NPC buttons | none of them runs commands yet: see "When one of these is built" | [packets.rs:301](../../crates/unastar/src/server/game/packets.rs#L301) | T: `packets_that_claim_rights_change_nothing` |
 | Take a command block with a stored command from the creative inventory | the list has none, and a client names an entry, not a stack | [packets.rs:167](../../crates/unastar/src/server/game/packets.rs#L167) | T: `the_creative_inventory_has_nothing_that_runs_commands` |
 | `/op @a` | the console only; there it is the administrator's word | [op.rs:177](../../crates/unastar/src/command/exec/op.rs#L177) | `operators_cannot_op_like_bds` [op.rs:472](../../crates/unastar/src/command/exec/op.rs#L472) |
 | Plugins | the plugin interface has no call that runs a command or changes a level | [host.wit](../../crates/unastar-api/wit/host.wit), [types.wit](../../crates/unastar-api/wit/types.wit) | none: there is nothing to call |
@@ -80,6 +80,31 @@ router's last arm and change nothing ([packets.rs:301](../../crates/unastar/src/
 | Command lines in chat | chat never reaches the command parser | [commands.rs:245](../../crates/unastar/src/server/game/commands.rs#L245) | T: `chat_is_never_a_command` |
 | A player name that reads like a selector or ends an argument | the server builds no command line from a name; quoted, it is a name | [parser.rs:761](../../crates/unastar/src/command/parser.rs#L761) | `a_players_name_is_never_command_text` [op.rs:620](../../crates/unastar/src/command/exec/op.rs#L620) |
 | Signs, books and item names with commands | they are stored and shown as text | [signs.rs:356](../../crates/unastar/src/server/game/signs.rs#L356) | none of its own: nothing reads them as commands |
+
+## 3a. Operator blocks
+
+Command blocks and structure blocks ([game/operator_blocks](../../crates/unastar/src/server/game/operator_blocks/mod.rs),
+[decision 0124](../decisions/0124-give-stored-commands-a-level-of-their-own.md)). `H:` tests are in
+[operator_blocks/tests/hostile.rs](../../crates/unastar/src/server/game/operator_blocks/tests/hostile.rs), `S:` tests in `tests/structures.rs`
+beside it.
+
+| Way in | What checks it | Test |
+|---|---|---|
+| Write a command (`CommandBlockUpdate`) as a member, a custom player with operator commands, an operator in survival or adventure, a kicked or dead one | `may_use`, when the packet is handled | H: `outsiders_write_no_command` |
+| Name a block out of reach, another block or an actor, a mode that does not exist, a negative delay, text no save can hold | `target`, then each field | H: `an_edit_names_a_command_block_in_reach_and_keeps_its_bounds`, `each_packet_edits_its_own_block` |
+| Repeat edits to flood viewers and the save | the relay budget, by size | H: `edits_have_a_rate` |
+| Edit, save or load with a structure block (`StructureBlockUpdate`) | the same checks; sizes, offsets, numbers and names are bounded | S: `bad_edits_are_refused`, `a_doctored_block_is_held_to_the_bounds` |
+| Read a structure (`StructureTemplateDataRequest`) | nobody is answered | S: `a_structures_contents_are_not_sent` |
+| Have a block run `/op`, `/permission`, `/stop` or any command above `gamedirectors`, alone, through `/execute as`, a function or `/schedule` | `runner::run_stored` lowers every source to `gamedirectors` and calls `CommandSource::resumed` | H: `stored_commands_have_no_console_rights`, `a_command_block_makes_no_operator` |
+| Place a block whose item carries a command, or place one at all without the right to | the placed block starts blank; `may_place`, at the click and again when it is committed | H: `an_item_never_carries_a_command` |
+| Pick a block "with its data" | the picked item has none | H: `a_picked_block_leaves_its_command_behind` |
+| `/structure load`, `/clone`, `/setblock`, `/fill`, `/give` as a member | their level, `gamedirectors` | H: `members_reach_no_command_that_copies_blocks` |
+| Keep the editor open while the rights go | the window closes, and an edit is checked again | H: `an_open_editor_gives_no_rights` |
+| Stall the server with a chain that bites its tail, or a long one | a block is reached once a tick; all chains of a tick share `maxCommandChainLength` steps | `a_chain_that_bites_its_tail_ends`, `a_chain_stops_at_the_rule` in `operator_blocks/tests.rs` |
+| Change a rule or the default game mode from the settings screen (`SettingsCommand`, `SetDefaultGameType`) | a typed command's rights and length; the operator-commands ability | `a_settings_command_has_its_senders_rights`, `only_an_operator_changes_the_default_game_mode` in [settings.rs](../../crates/unastar/src/server/game/client_packets/settings.rs) |
+
+Open: the block actor, command included, is sent to every player who sees the block, as other block actors are. It gives no right,
+but a modified client can read it.
 
 ## 4. Moments
 
@@ -116,7 +141,7 @@ router's last arm and change nothing ([packets.rs:301](../../crates/unastar/src/
 
 ## When one of these is built
 
-- **Command blocks, minecarts with one, NPC buttons, entity events, tick functions**: a source of its own with level
+- **Minecarts with a command block, NPC buttons, entity events, tick functions**: a source of its own with level
   `gamedirectors` at most and no player behind it, never `CommandSource::server`. Only operators in creative may write or
   place a stored command (`CommandBlockUpdate`, item data from the client, `/give` with block data).
 - **Anything that keeps a `CommandSource`** calls `CommandSource::resumed` before it runs it.
