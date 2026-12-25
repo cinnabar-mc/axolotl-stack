@@ -381,12 +381,13 @@ neither, both times**: one village, and the second bed and its villager in none.
 born with nothing. The first came 330 to 940 ticks after the bread. **There is no long rest**: the second came 330 and about 400 ticks after the first, hardly longer than one courting takes. In an earlier session whose four pens BDS had made into two
 villages a couple with 2 beds of its own had a child too: free beds count for the whole village.
 
-**A village of ours in BDS** [`tools/bds-sweep/village_world.py`: our server (batch 7) saved a flat world with ten villagers, their beds, job sites and a bell, a golem, a cat, one trade tier and three blows, and 200 blocks east of it a village of one villager and one bed; BDS opened copies of it for 200 and 6,000 ticks]
+**A village of ours in BDS** [`village_takeover`, made by `tools/bds-sweep/village_world.py`: our server (batch 7) saved a flat world with ten villagers, their beds, job sites and a bell, a golem, a cat, one trade tier and three blows, and 200 blocks east of it a village of one villager and one bed; BDS opened copies of it for 200 and 6,000 ticks]
 
 - **BDS takes our village records only if the actors say where they live.** Each villager, golem and cat BDS saves has `DwellingUniqueID`, the id of its village as text; ours have none. With that one field written into the 13 actors, BDS kept both villages under their ids, every bed, all ten job sites with their professions, the bell, the golem and the cat, and
   the villagers went to work at once. **Without it** the ten villagers were taken in anew by the first village: other beds, no job site (none after 6,000 ticks either; BDS's next start gave them out again, to other villagers than before), and the village of one was deleted, its villager without a home for good. BDS opening its own save keeps all of it.
 - Our ids, the villages' as well as the actors', are taken as they are. Trade tier, experience, offers and professions stay. Our own tags (`Unastar...`) are dropped with BDS's first save.
 - BDS adds what ours leaves out: `last_worked` of who has worked, `RewardPlayersOnFirstFounding`, `PreferredProfession` and some fifty more.
+- BDS moves the bounds as it takes the village over: still 65 by 65 blocks, but 6 blocks further east and 2 to 4 further south than ours had them, and by 3 and 2 more at its next start. By which rule is open: neither the middle of the beds nor that of all claims fits all of them.
 - An actor is stored under another key and ours cannot read about half of the actors BDS saves: see `differences-found.md`.
 
 **How a standing changes by itself** [the same world with eleven invented players in the record, `BDTime` and `GDTime` set before or after now; one look each]

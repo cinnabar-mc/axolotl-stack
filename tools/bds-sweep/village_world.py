@@ -7,6 +7,7 @@
     python tools/bds-sweep/village_world.py dump WORLD                               every `VILLAGE_` record and every villager, golem and cat, a leaf a line
     python tools/bds-sweep/village_world.py diff WORLD WORLD                         what the second one has of the first: by record, leaf by leaf
     python tools/bds-sweep/village_world.py sum WORLD WORLD                          the same by kind of record and name of leaf, with how often and one example
+    python tools/bds-sweep/village_world.py commit FOLDER COPY [COPY ...]            the villages of these worlds as `measured/technical/village_takeover.json`
 
 `FOLDER` is one outside the repository. `make` and `native`: a flat world with 20 beds, 10 villagers, 10 job sites and a bell, and 200 blocks east of it a second village of one villager and one bed. The first
 villager has the only job site for a while and becomes a fletcher; a player sells it sticks up to its second tier, hits another villager three times, and then stands
@@ -207,8 +208,17 @@ def settle(server: Ours | Theirs, address: str, log: Path, y: int, minutes: floa
         # The fletcher alone first, so that it takes this table.
         server.say(*bed(-14, y, -9), f'setblock 4 {y} -8 {JOBS[0]}', villager('v0', -12, -6))
         present(server, 'v0')
-        time.sleep(38)
-        server.say(*[f'replaceitem entity {PLAYER} slot.inventory {n} stick 64' for n in range(4)], order('select 4'), f'tp {PLAYER} @e[name=v0]')
+        server.say(order('select 4'))
+        # Until it has its work: a villager without any opens no screen.
+        until = time.monotonic() + 300
+        while not technical_wire.dump(log, 'UpdateTrade', PLAYER):
+            if time.monotonic() > until:
+                raise RuntimeError('the first villager took no work in five minutes')
+            time.sleep(8)
+            server.say(f'tp {PLAYER} @e[name=v0]', order('interact-named v0'))
+            time.sleep(2)
+            server.say(order('close-inventory'))
+        server.say(*[f'replaceitem entity {PLAYER} slot.inventory {n} stick 64' for n in range(4)], f'tp {PLAYER} @e[name=v0]')
         time.sleep(2)
         # Eight trades, one a click: BDS refuses two at once, and so does ours. A trade is worth 2 and the second tier begins at 10.
         for screen in range(4):
@@ -412,10 +422,51 @@ def named(records: dict[str, list[str]]) -> dict[str, dict[str, str]]:
     return out
 
 
+def villages(world: Path) -> dict:
+    """The villages of a world and who lives there, by name: what each villager claims, what the village thinks of players, and its times from the tick it was saved at.
+    Of an actor that two servers saved, the record a chunk lists counts; `unlisted` is how many no chunk lists."""
+    records = leveldb_read.read_db(world / 'db')
+    listed = {value[at:at + 8] for key, value in records.items() if key.startswith(b'digp') for at in range(0, len(value), 8)}
+    actors = {key[11:]: le_nbt.plain(le_nbt.read(value)[1]) for key, value in records.items() if key.startswith(b'actorprefix')}
+    here = {actor['UniqueID']: actor for key, actor in actors.items() if key in listed}
+    name = lambda number: here[number].get('CustomName') or here[number]['identifier'][10:] if number in here else 'not listed'  # noqa: E731
+    found: dict[str, dict] = {}
+    for key, value in records.items():
+        if key.startswith(b'VILLAGE_'):
+            *_, number, about = key.decode().split('_')
+            found.setdefault(number, {})[about] = le_nbt.plain(le_nbt.read(value)[1])
+    spot = lambda instance: None if instance['Skip'] else [instance['Name'], instance['X'], instance['Y'], instance['Z']]  # noqa: E731
+    out = {}
+    for number, about in sorted(found.items(), key=lambda pair: pair[1]['INFO']['X0']):
+        info = about['INFO']
+        homes = {name(actor['ID']): here.get(actor['ID'], {}).get('DwellingUniqueID') == number for role in about['DWELLERS']['Dwellers'] for actor in role['actors']}
+        out[f'village {len(out)}'] = {
+            'bounds': [info[axis] for axis in ('X0', 'Y0', 'Z0', 'X1', 'Y1', 'Z1')], 'BDTime ahead': info['BDTime'] - info['Tick'], 'GDTime ahead': info['GDTime'] - info['Tick'],
+            'standings': [player['S'] for player in about['PLAYERS']['Players']],
+            'dwellers by role': [sorted(name(actor['ID']) for actor in role['actors']) for role in about['DWELLERS']['Dwellers']],
+            'name their village themselves': sum(homes.values()),
+            'bed, bell, job site': {name(entry['VillagerID']): [spot(instance) for instance in entry['instances']] for entry in about['POI']['POI']},
+        }
+    everybody = [actor for actor in here.values() if actor['identifier'] in ('minecraft:villager_v2', 'minecraft:iron_golem', 'minecraft:cat')]
+    kinds = {kind: sum(actor['identifier'] == f'minecraft:{kind}' for actor in everybody) for kind in ('villager_v2', 'iron_golem', 'cat')}
+    return {**out, 'in the world': kinds, 'actor records': len(actors), 'unlisted': len(actors) - len(here)}
+
+
+def commit(folder: Path, copies: list[str]) -> None:
+    import backlog_tables
+    table = {copy: villages(folder / 'worlds' / copy) for copy in copies}
+    text = '{\n' + ',\n'.join(f' {json.dumps(copy)}: {json.dumps(row)}' for copy, row in table.items()) + '\n}\n'
+    backlog_tables.commit('technical_village_takeover', 'technical/village_takeover.json', text, len(table), [folder / 'worlds' / copy for copy in copies],
+                          'tools/bds-sweep/village_world.py: two villages our server made and saved (`village-world`), and what copies of that world hold after BDS 1.26.51 had them open for 200 ticks (`copy200`; '
+                          '`copy200again`: a second time) or 6,000 (`copy6000`). `p_dwelling`: with the village\'s id written into each of its actors first; `p_bad`, `p_future`, `p_good`: that, and eleven players with standings '
+                          'from -30 to 30, with `BDTime` or `GDTime` past or to come. `native...`: BDS made the village itself, `...-ours`: our server had it open last')
+    print(text)
+
+
 def main() -> None:
     sys.stdout.reconfigure(encoding='utf-8', errors='backslashreplace')
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('command', choices=['make', 'native', 'bds', 'ours', 'dump', 'diff', 'sum'])
+    parser.add_argument('command', choices=['make', 'native', 'bds', 'ours', 'dump', 'diff', 'sum', 'commit'])
     parser.add_argument('what', nargs='+')
     parser.add_argument('--minutes', type=float, default=21)
     parser.add_argument('--ticks', type=int, default=200)
@@ -430,6 +481,8 @@ def main() -> None:
         bds(Path(args.what[0]).resolve(), args.what[1], args.ticks, args.of, args.patch)
     elif args.command == 'ours':
         ours(Path(args.what[0]).resolve(), Path(args.what[1]).resolve(), args.what[2])
+    elif args.command == 'commit':
+        commit(Path(args.what[0]).resolve(), args.what[1:])
     elif args.command == 'dump':
         for key, leaves in dump(Path(args.what[0])).items():
             print(key, *leaves, sep='\n  ')
