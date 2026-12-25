@@ -287,10 +287,10 @@ impl PropertyLayout {
 
 /// Frozen schemas and cached join descriptors. Built-in packet order comes
 /// from the retained native sequence; addon-only rows follow identifier order.
-#[derive(Debug, Resource)]
+#[derive(Debug, Clone, Resource)]
 pub struct ActorPropertyRegistry {
-    layouts: BTreeMap<Arc<str>, Arc<PropertyLayout>>,
-    packets: Vec<SyncActorPropertyPacket>,
+    layouts: Arc<BTreeMap<Arc<str>, Arc<PropertyLayout>>>,
+    packets: Arc<[SyncActorPropertyPacket]>,
 }
 
 impl ActorPropertyRegistry {
@@ -314,7 +314,10 @@ impl ActorPropertyRegistry {
             }
         }
         packets.extend(descriptors.into_values());
-        Ok(Self { layouts, packets })
+        Ok(Self {
+            layouts: Arc::new(layouts),
+            packets: packets.into(),
+        })
     }
 
     /// Whether [`Self::compile`] takes this definition.

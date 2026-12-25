@@ -59,7 +59,7 @@ fn has(world: &World, actor: Entity, effect: EffectType) -> bool {
 fn is(world: &World, actor: Entity, kind: ActorType) -> bool {
     world
         .get::<MobKind>(actor)
-        .is_some_and(|mob| mob.0.actor_type == kind)
+        .is_some_and(|mob| mob.0.actor_type == Some(kind))
 }
 
 /// The middle of `actor`'s box.

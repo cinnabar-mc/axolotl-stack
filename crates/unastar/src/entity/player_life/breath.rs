@@ -102,7 +102,10 @@ impl PlayerBreath {
             }
             Breath::Bubbles => self.air = rules.max_air,
             Breath::Breathe if self.air < 0 => self.air = 0,
-            Breath::Breathe => self.air = (self.air + rules.inhale_per_tick).min(rules.max_air),
+            Breath::Breathe => {
+                let air = self.air.saturating_add(rules.inhale_per_tick);
+                self.air = air.min(rules.max_air);
+            }
         }
         false
     }

@@ -271,6 +271,10 @@ pub enum SpawnClass {
 }
 
 impl NativeTraits {
+    /// Those of a mob of no native class: a painting is none that has any trait
+    /// of its own.
+    pub const PLAIN: Self = Self::of(ActorType::Painting);
+
     pub const fn of(actor_type: ActorType) -> Self {
         let spawn_class = SpawnClass::of(actor_type);
         let immune_to_wither = matches!(actor_type, ActorType::WitherSkeleton | ActorType::Wither);

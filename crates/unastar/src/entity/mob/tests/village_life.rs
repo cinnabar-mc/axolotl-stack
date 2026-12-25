@@ -101,8 +101,7 @@ fn blow(attacker: Entity) -> combat::Hit {
     hit(1.0, ActorDamageCause::EntityAttack, Some(attacker))
 }
 
-/// The first villager to claim a bed founds a village, which earns the players
-/// in it something; the next joins it, a golem of a village standing there too.
+/// The first villager to claim a bed founds a village; the next joins it, a golem of a village standing there too.
 /// With its last claim it is gone and nothing of it is left.
 #[test]
 fn a_village_lives_as_long_as_somebody_claims_a_place_in_it() {
@@ -113,7 +112,9 @@ fn a_village_lives_as_long_as_somebody_claims_a_place_in_it() {
     let founder = villager(&mut a, UNSKILLED, GROUND);
     look(&mut a, founder);
     let id = village_of(&mut a, founder).expect("a village");
-    assert_eq!(standing(&mut a, id), 5, "first_founding_reward");
+    let villages = a.world().resource::<Villages>();
+    let known = villages.get(id).unwrap().standings.iter().count();
+    assert_eq!(known, 0, "founding it earns nobody anything");
     let other = villager(&mut a, UNSKILLED, GROUND + DVec3::X * 3.0);
     look(&mut a, other);
     assert!(claims(&mut a, other).bed.is_some());
@@ -131,7 +132,8 @@ fn a_village_lives_as_long_as_somebody_claims_a_place_in_it() {
 
     a.world().despawn(founder);
     a.ticks(1);
-    assert_eq!(standing(&mut a, id), 5, "it goes on with the other bed");
+    let villages = a.world().resource::<Villages>();
+    assert!(villages.get(id).is_some(), "it goes on with the other bed");
     a.world().despawn(other);
     a.ticks(1);
     assert_eq!(a.world().resource::<Villages>().len(), (0, 0));
@@ -187,61 +189,64 @@ fn a_village_remembers_a_player_over_a_reload() {
     assert_eq!(standing(&mut a, id), before - 6);
 }
 
-/// As seen on BDS 1.26.51: a blow at a grown villager costs 1 and one at a child 3,
-/// the deadly one 2 for either and nothing on top; -30 is the least. The death of a
-/// golem that somebody summoned costs nothing.
+/// What the village BDS 1.26.51 saved thought of players who each did one thing to a
+/// villager, a child or a summoned golem, or nothing.
 #[test]
-fn blows_and_deaths_cost_what_they_do_on_bds() {
+fn a_village_thinks_of_players_as_on_bds() {
+    use serde_json::Value;
+    let recording: Value = serde_json::from_str(include_str!(
+        "../../../../../unastar-data/data/measured/technical/village_standings.json"
+    ))
+    .unwrap();
     let mut a = village(59, WORK);
     let player = steve(&mut a);
     put_bed(&mut a, BED);
-    let founder = villager(&mut a, UNSKILLED, GROUND);
+    let founder = villager(&mut a, UNSKILLED, GROUND - DVec3::X * 3.0);
     look(&mut a, founder);
     let id = village_of(&mut a, founder).unwrap();
-    let deadly = combat::Hit {
-        damage: 1000.0,
-        ..blow(player)
-    };
-    for (index, (child, kills, costs)) in [
-        (false, false, 1),
-        (true, false, 3),
-        (false, true, 2),
-        (true, true, 2),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let feet = GROUND + DVec3::new(index as f64 * 2.0, 0.0, 4.0);
-        let mob = a.spawn(VILLAGER, feet, child);
-        look(&mut a, mob);
-        assert_eq!(village_of(&mut a, mob), Some(id));
-        let before = standing(&mut a, id);
-        let hit = if kills { deadly } else { blow(player) };
-        hurt_mob(a.world(), mob, hit);
-        assert_eq!(a.world().get::<Dead>(mob).is_some(), kills);
-        let cost = before - standing(&mut a, id);
-        assert_eq!(cost, costs, "child: {child}, killed: {kills}");
+    let cases = recording["standings"].as_object().unwrap();
+    assert!(cases.len() >= 16);
+    for (number, (deed, seen)) in (100..).zip(cases) {
+        let uuid = Uuid::from_u128(number);
+        a.world().entity_mut(player).insert(PlayerUuid(uuid));
+        if deed != "nothing" {
+            let (blows, whom) = deed.split_once(" at a ").unwrap();
+            let blows: u32 = blows.parse().unwrap();
+            let (whom, last) = whom.split_once(", ").unwrap_or((whom, ""));
+            let feet = GROUND + DVec3::X * 4.0;
+            let victim = match whom {
+                "summoned golem" => summon(&mut a, GOLEM, "minecraft:from_player", feet, 0.0),
+                _ => a.spawn(VILLAGER, feet, whom == "child"),
+            };
+            a.world().entity_mut(victim).insert(NextLook(0));
+            a.ticks(3);
+            for number in 1..=blows {
+                let deadly = number == blows && last == "the last one deadly";
+                let damage = if deadly { 1000.0 } else { 1.0 };
+                let hit = combat::Hit {
+                    damage,
+                    ..blow(player)
+                };
+                hurt_mob(a.world(), victim, hit);
+                assert_eq!(a.world().get::<Dead>(victim).is_some(), deadly);
+                if !deadly {
+                    a.world().get_mut::<Health>(victim).unwrap().current = 20.0;
+                    a.ticks(11);
+                }
+            }
+            a.world().despawn(victim);
+        }
+        let villages = a.world().resource::<Villages>();
+        let mut standings = villages.get(id).unwrap().standings.iter();
+        let ours = standings.find(|one| one.player == uuid);
+        let ours = ours.map(|one| i64::from(one.value));
+        // The same 40 seconds and more than four minutes later.
+        for later in seen.as_object().unwrap().values() {
+            for value in later.as_array().unwrap() {
+                assert_eq!(ours, value.as_i64(), "{deed}");
+            }
+        }
     }
-    let before = standing(&mut a, id);
-    let golem = summon(
-        &mut a,
-        GOLEM,
-        "minecraft:from_player",
-        GROUND - DVec3::Z * 5.0,
-        0.0,
-    );
-    a.world().entity_mut(golem).insert(NextLook(0));
-    a.ticks(2);
-    assert_eq!(village_of(&mut a, golem), None);
-    hurt_mob(a.world(), golem, deadly);
-    assert!(a.world().get::<Dead>(golem).is_some());
-    assert_eq!(standing(&mut a, id), before);
-    for _ in 0..40 {
-        hurt_mob(a.world(), founder, blow(player));
-        a.world().get_mut::<Health>(founder).unwrap().current = 20.0;
-        a.ticks(11);
-    }
-    assert_eq!(standing(&mut a, id), -30);
 }
 
 /// `behavior.defend_village_target`: the golem a village made turns on who
@@ -256,12 +261,12 @@ fn village_golems_defend_their_village() {
     for (event, hurts, standing_change, (mode, difficulty), attacks) in [
         (FROM_VILLAGE, true, 0, SURVIVAL, true),
         ("minecraft:from_player", true, 0, SURVIVAL, false),
-        (FROM_VILLAGE, false, HOSTILE - 5, SURVIVAL, true),
-        (FROM_VILLAGE, false, HOSTILE - 5 + 1, SURVIVAL, false),
+        (FROM_VILLAGE, false, HOSTILE, SURVIVAL, true),
+        (FROM_VILLAGE, false, HOSTILE + 1, SURVIVAL, false),
         // BDS: a golem nobody's village made goes for no one, not even at -30.
         ("minecraft:from_player", false, -60, SURVIVAL, false),
-        (FROM_VILLAGE, true, HOSTILE - 5, CREATIVE, false),
-        (FROM_VILLAGE, true, HOSTILE - 5, PEACEFUL, false),
+        (FROM_VILLAGE, true, HOSTILE, CREATIVE, false),
+        (FROM_VILLAGE, true, HOSTILE, PEACEFUL, false),
     ] {
         let mut a = village(43, WORK);
         let player = steve(&mut a);
@@ -272,7 +277,6 @@ fn village_golems_defend_their_village() {
         let mob = villager(&mut a, UNSKILLED, GROUND);
         look(&mut a, mob);
         let id = village_of(&mut a, mob).unwrap();
-        // Founding the village earned 5.
         let villages = &mut a.world().resource_mut::<Villages>();
         let standings = &mut villages.get_mut(id).unwrap().standings;
         standings.change(STEVE, standing_change);

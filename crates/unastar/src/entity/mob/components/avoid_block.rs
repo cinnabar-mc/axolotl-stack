@@ -15,6 +15,9 @@ use super::hostile::controls;
 use crate::entity::definition::{ComponentError, ComponentKindsBuilder, DefinitionError};
 use crate::entity::goal_selector::GoalControls;
 
+/// The furthest it looks for blocks, every cell of a box (ours; vanilla's is 8).
+const MAX_SEARCH: i32 = 16;
+
 /// Why a `minecraft:behavior.avoid_block` body cannot be compiled.
 #[derive(Debug, Error)]
 pub enum AvoidBlockError {
@@ -121,8 +124,8 @@ fn compile(b: body::BehaviorAvoidBlock) -> Result<AvoidBlockGoal, AvoidBlockErro
         priority: b.priority,
         controls: controls(&b.control_flags, GoalControls::MOVE),
         tick_interval: b.tick_interval.max(1) as u64,
-        search_range: b.search_range.max(0),
-        search_height: b.search_height.max(0),
+        search_range: b.search_range.clamp(0, MAX_SEARCH),
+        search_height: b.search_height.clamp(0, MAX_SEARCH),
         walk_speed: b.walk_speed_modifier,
         sprint_speed: b.sprint_speed_modifier,
         blocks: blocks.into(),

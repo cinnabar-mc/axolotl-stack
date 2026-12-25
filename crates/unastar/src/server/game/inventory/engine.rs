@@ -2102,7 +2102,8 @@ mod regressions {
 
         /// A client sees 60 planks and crafts 4 onto them; a pickup has just made it 62,
         /// which keeps the stack's ID. Two would fit and two would be gone: refused, and
-        /// the log is still there. Onto the 60 it is done.
+        /// the log is still there. Onto the 60 it is done: planks that were crafted stack
+        /// with planks from anywhere else.
         #[test]
         fn a_craft_onto_a_stack_that_grew_loses_nothing() {
             for (there, left) in [(60, 0), (62, 1), (64, 1)] {
@@ -2298,10 +2299,7 @@ mod regressions {
             assert_eq!(actual.item().unwrap().network_id(), expected.id);
             assert_eq!(u32::try_from(actual.damage).unwrap(), expected.auxvalue);
             assert_eq!(actual.runtime_id, expected.block_runtime_id);
-            assert_eq!(
-                actual.nbt().map(|b| &b[..]),
-                Some(expected.user_data_buffer.as_ref())
-            );
+            assert_eq!(actual.user_data(), expected.user_data_buffer);
             assert_eq!(u16::from(actual.count), expected.stacksize);
             assert_eq!(actual.damage, 15);
             assert!(!expected.user_data_buffer.is_empty());

@@ -161,9 +161,10 @@ fn a_new_entity_with_a_vanilla_class_is_listed_and_summoned() {
         .iter()
         .map(|vanilla| vanilla.rid)
         .max();
-    assert_eq!(Some(listed.runtime_id - 1), highest);
+    // After `ours:classless`, by name.
+    assert_eq!(Some(listed.runtime_id - 2), highest);
     assert!(listed.is_summonable);
-    assert!(entities.get_by_name("ours:classless").is_none());
+    assert!(entities.get_by_name("ours:classless").is_some());
     let sent = &world.resource::<ServerWorldTemplate>().0.available_entities;
     let sent = &sent.identifier_list.0;
     assert!(sent.windows(8).any(|name| name == b"ours:cow"));
@@ -325,7 +326,7 @@ fn broken_documents_are_named_and_left_out() {
     for parts in [
         &["recipes/unknown.json", "ours:nothing"][..],
         &["recipes/empty.json"],
-        &["entities/player.json", "not supported"],
+        &["entities/player.json", "minecraft:breathable"],
         &["entities/name.json"],
         &["p/entities/class.json", "ours:a", "ours:b"],
         &[
@@ -591,12 +592,226 @@ fn a_new_entity_has_a_spawn_egg() {
     assert_eq!(numbers.len(), creative.entries.len(), "each its own");
 }
 
+/// An entity that names no vanilla class is what its definition says and nothing
+/// more: it lives, thinks and is saved.
+#[test]
+fn an_entity_without_a_vanilla_class_lives_by_its_definition() {
+    use crate::entity::components::{Health, PhysicsBody};
+    use crate::entity::definition::attributes::ActorAttributes;
+    use crate::entity::mob::persistence::{encode_for_tests, restore_mob};
+    use crate::entity::mob::{MobKind, ai::MobBrain};
+    let blob = |identifier: &str| {
+        json!({"format_version": "1.21.100", "minecraft:entity": {
+            "description": {"identifier": identifier, "is_spawnable": true, "is_summonable": true},
+            "components": {
+                "minecraft:physics": {},
+                "minecraft:collision_box": {"width": 0.5, "height": 0.75},
+                "minecraft:health": {"value": 7, "max": 7},
+                "minecraft:movement": {"value": 0.125},
+                "minecraft:movement.basic": {},
+                "minecraft:navigation.walk": {},
+                "minecraft:behavior.random_stroll": {"priority": 1}}}})
+    };
+    let documents = [
+        ("entities/a.json", blob("ours:blob")),
+        ("entities/b.json", blob("ours:other")),
+    ];
+    let addons = Addons::read(vec![pack("p", &documents)]);
+    assert_eq!(addons.problems(), Vec::<String>::new());
+    let mut server = server(addons);
+    let world = server.ecs.world_mut();
+    let egg = world.resource::<ItemRegistryResource>().0.clone();
+    assert!(egg.get_by_name("ours:blob_spawn_egg").is_some());
+    let at = glam::DVec3::new(0.5, 17.0, 0.5);
+    let [mob, other, cow] = ["ours:blob", "ours:other", "minecraft:cow"]
+        .map(|name| spawn_mob(world, name, at, 0.0, SpawnCause::Spawned).unwrap());
+    let kind =
+        |world: &bevy_ecs::prelude::World, mob| Arc::clone(&world.get::<MobKind>(mob).unwrap().0);
+    let blob = kind(world, mob);
+    assert_eq!(blob.actor_type, None);
+    assert!(blob.is_same_kind(&blob));
+    assert!(!blob.is_same_kind(&kind(world, other)));
+    assert!(!blob.is_same_kind(&kind(world, cow)));
+    assert!(world.get::<ActorAttributes>(mob).is_some() && world.get::<MobBrain>(mob).is_some());
+    assert_eq!(blob.attributes.names().len(), 9);
+
+    let record = encode_for_tests(world, mob);
+    world.despawn(mob);
+    let back = restore_mob(world, &record).unwrap();
+    assert_eq!(&*kind(world, back).identifier, "ours:blob");
+    assert_eq!(world.get::<Health>(back).unwrap().max, 7.0);
+    let body = world.get::<PhysicsBody>(back).unwrap();
+    assert_eq!((body.width, body.height), (0.5, 0.75));
+    for _ in 0..20 {
+        server.tick();
+    }
+}
+
+/// What the server follows of a pack's player counts; the rest is named and stays
+/// vanilla.
+#[test]
+fn a_packs_player_is_followed_in_part() {
+    use crate::entity::mob::combat::enchant::Strike;
+    use crate::entity::player_life::{PlayerRules, pvp::Swing};
+    use crate::server::game::hunger::ExhaustionValues;
+    let mut document = actor_definitions::get(PLAYER).unwrap().to_json();
+    let entity = &mut document["minecraft:entity"];
+    let components = entity["components"].as_object_mut().unwrap();
+    components["minecraft:attack"] = json!({"damage": 5});
+    components["minecraft:breathable"]["total_supply"] = 30.into();
+    components["minecraft:exhaustion_values"]["jump"] = 1.5.into();
+    components.remove("minecraft:insomnia");
+    components.insert("minecraft:health".into(), json!({"value": 40, "max": 40}));
+    components["minecraft:movement"] = json!({"value": 0.5});
+    entity["component_groups"]["ours:big"] = json!({"minecraft:scale": {"value": 2}});
+    let read = |document: &Value| {
+        let documents = [("entities/player.json", document.clone())];
+        Addons::read(vec![pack("p", &documents)])
+    };
+    let addons = read(&document);
+    let ignored = "nothing with minecraft:health, minecraft:movement, component_groups";
+    problem(&addons, &["p/entities/player.json", ignored]);
+    assert_eq!(addons.problems().len(), 1);
+    let mut server = server(addons);
+    let world = server.ecs.world_mut();
+    let rules = world.resource::<PlayerRules>();
+    assert_eq!((rules.attack, rules.breath.max_air), (5.0, 600));
+    assert_eq!((rules.insomnia, rules.height), (None, 1.8_f32 as f64));
+    assert_eq!(world.resource::<ExhaustionValues>().jump, 1.5);
+    let at = glam::DVec3::new(0.5, 17.0, 0.5);
+    let cow = spawn_mob(world, "minecraft:cow", at, 0.0, SpawnCause::Spawned).unwrap();
+    let hits = |held: Option<&crate::item::ItemStack>| {
+        Strike::of(world, cow, cow, held, Swing::default()).damage
+    };
+    let sword = crate::item::test_support::stack("minecraft:diamond_sword", 1);
+    assert_eq!((hits(None), hits(Some(&sword))), (5.0, 12.0));
+
+    // Who has more air than vanilla knows is saved with what a record can have.
+    let (outbound_tx, _packets) = tokio::sync::mpsc::channel(1024);
+    let uuid = uuid::Uuid::from_u128(5);
+    let player = server
+        .spawn_player(crate::server::game::types::PlayerSpawnData {
+            session_id: 5,
+            display_name: "diver".into(),
+            xuid: None,
+            uuid: Some(uuid.to_string()),
+            runtime_id: 5,
+            position: at,
+            outbound_tx,
+            saved_data: None,
+            chunk_radius: 0,
+        })
+        .unwrap();
+    let mut breath = server.ecs.world_mut().entity_mut(player);
+    let mut breath = breath
+        .get_mut::<crate::entity::player_life::breath::PlayerBreath>()
+        .unwrap();
+    assert_eq!(breath.air, 600);
+    breath.air = 599;
+    let saved = crate::server::game::player_record(server.ecs.world(), player).unwrap();
+    assert_eq!(saved.1.air, 300);
+    saved.1.validate(uuid).expect("it can join again");
+
+    // One the server cannot play leaves the vanilla player.
+    for (component, body) in [
+        ("minecraft:attack", json!({"damage": 1e30})),
+        ("minecraft:attack", json!({"damage": [1, 5]})),
+        ("minecraft:breathable", json!({"total_supply": -1})),
+        ("minecraft:exhaustion_values", json!({"jump": -1})),
+        ("minecraft:rideable", json!([])),
+    ] {
+        let mut broken = document.clone();
+        broken["minecraft:entity"]["components"][component] = body;
+        let mut addons = read(&broken);
+        problem(&addons, &["p/entities/player.json", component]);
+        let vanilla = actor_definitions::get(PLAYER).unwrap();
+        assert_eq!(&*addons.player(), &**vanilla, "{component}");
+    }
+}
+
+/// An egg takes no vanilla item's place, and one of an entity that was left out is
+/// not offered.
+#[test]
+fn eggs_that_would_hatch_nothing_are_not_offered() {
+    // Vanilla's evoker is `minecraft:evocation_illager`, its egg is not.
+    let mut document = cow("minecraft:evoker", None, 10);
+    document["minecraft:entity"]["description"]["is_spawnable"] = true.into();
+    let mut broken = cow("ours:broken", None, 10);
+    broken["minecraft:entity"]["description"]["is_spawnable"] = true.into();
+    broken["minecraft:entity"]["components"]["minecraft:loot"] =
+        json!({"table": "loot_tables/nothing.json"});
+    let documents = [("entities/a.json", document), ("entities/b.json", broken)];
+    let mut addons = Addons::read(vec![pack("p", &documents)]);
+    problem(&addons, &["p/entities/a.json", "minecraft namespace"]);
+    let tables = addons.tables();
+    let items = Arc::new(addons.items(crate::server::game::check_station_rules));
+    let vanilla = unastar_data::items::vanilla().iter();
+    let native = vanilla.filter(|item| item.identifier == "minecraft:evoker_spawn_egg");
+    let native: Vec<i32> = native.map(|item| item.network_id).collect();
+    let egg = items.get_by_name("minecraft:evoker_spawn_egg").unwrap();
+    assert_eq!([egg.network_id()], native[..]);
+    let offered = |addons: &Addons| {
+        addons
+            .shown
+            .iter()
+            .any(|s| s.item == "ours:broken_spawn_egg")
+    };
+    assert!(offered(&addons));
+    let (_, _, mobs) = addons.mobs(&items, tables);
+    assert!(mobs.get("ours:broken").is_none() && !offered(&addons));
+}
+
+/// No box is so large that looking at its cells holds up a tick, whatever scale
+/// comes with it, from the start or later.
+#[test]
+fn entities_are_no_larger_than_the_server_can_move() {
+    use crate::entity::components::PhysicsBody;
+    use crate::entity::definition::components::{LARGEST_BODY, RawCollisionBox, ScaleConfig};
+    let sized = |identifier: &str, width: f32, scale: f32| {
+        let mut document = cow(identifier, None, 10);
+        let entity = &mut document["minecraft:entity"];
+        entity["components"]["minecraft:collision_box"] = json!({"width": width, "height": 1});
+        entity["component_groups"]["ours:grown"] = json!({"minecraft:scale": {"value": scale}});
+        document
+    };
+    let documents = [
+        ("entities/a.json", sized("ours:wide", 1e6, 1.0)),
+        ("entities/b.json", sized("ours:grown", 10.0, 4.0)),
+        ("entities/c.json", sized("ours:scaled", 1.0, 1e30)),
+        ("entities/d.json", sized("ours:large", 10.0, 3.0)),
+    ];
+    let mut addons = Addons::read(vec![pack("p", &documents)]);
+    let tables = addons.tables();
+    let items = Arc::new(addons.items(crate::server::game::check_station_rules));
+    let (_, _, mobs) = addons.mobs(&items, tables);
+    for (file, name) in [("a", "wide"), ("b", "grown"), ("c", "scaled")] {
+        assert!(mobs.get(&format!("ours:{name}")).is_none(), "{name}");
+        let file = format!("p/entities/{file}.json");
+        problem(&addons, &[file.as_str(), "32"]);
+    }
+    assert!(mobs.get("ours:large").is_some());
+
+    let documents = [("entities/d.json", sized("ours:large", 10.0, 3.0))];
+    let mut server = server(Addons::read(vec![pack("p", &documents)]));
+    let world = server.ecs.world_mut();
+    let at = glam::DVec3::new(0.5, 17.0, 0.5);
+    let mob = spawn_mob(world, "ours:large", at, 0.0, SpawnCause::Spawned).unwrap();
+    assert_eq!(world.get::<PhysicsBody>(mob).unwrap().width, 10.0);
+    // However it came to that.
+    let mut raw = world.get_mut::<RawCollisionBox>(mob).unwrap();
+    raw.width = 30.0;
+    world.entity_mut(mob).insert(ScaleConfig { value: 1e6 });
+    crate::entity::mob::derive::derive_entity(world, mob);
+    let body = world.get::<PhysicsBody>(mob).unwrap();
+    assert_eq!(body.width, f64::from(LARGEST_BODY));
+}
+
 /// An axe is repaired with an ingot, whose name comes later. A third document
 /// that is broken makes the pack be read piece by piece.
 #[test]
 fn what_needs_a_later_document_is_taken_beside_a_broken_one() {
     let repaired = |with: &str| {
-        let rows = json!({"repair_items": [{"items": [with], "repair_amount": 10}]});
+        let rows = json!({"repair_items": [{"items": [with], "repair_amount": "10"}]});
         json!({"minecraft:repairable": rows, "minecraft:durability": {"max_durability": 100}})
     };
     let mut addons = Addons::read(vec![pack(

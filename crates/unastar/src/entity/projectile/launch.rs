@@ -105,7 +105,7 @@ pub(crate) fn derive_projectile(world: &mut World, entity: Entity) {
     metadata.set_float(ids::RESERVED_054, height * scale);
     if world
         .get::<crate::entity::mob::MobKind>(id)
-        .is_some_and(|kind| kind.0.actor_type == ActorType::FireworksRocket)
+        .is_some_and(|kind| kind.0.actor_type == Some(ActorType::FireworksRocket))
     {
         super::firework::fit_summoned(world, id);
     }

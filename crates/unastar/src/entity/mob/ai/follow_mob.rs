@@ -20,6 +20,7 @@ use super::targeting::Candidate;
 use crate::entity::components::Player;
 use crate::entity::goal_selector::{GoalKind, GoalSpec};
 use crate::entity::mob::MobKind;
+use crate::entity::mob::archetype::MobArchetype;
 use crate::entity::mob::components::FollowMobGoal;
 use crate::entity::mob::constants::{PET_HEAD_TURN, PET_REPATH_TICKS};
 use crate::entity::mob::events::MobFacts;
@@ -49,21 +50,22 @@ pub(super) fn goal_specs(entity: EntityRef<'_>, out: &mut Vec<GoalSpec>) {
 }
 
 /// The published default: no player, no water animal, none of `own` kind.
-fn follows_by_default(world: &World, own: ActorType, other: Entity) -> bool {
+fn follows_by_default(world: &World, own: &MobArchetype, other: Entity) -> bool {
     use ActorType as A;
     world.get::<MobKind>(other).is_some_and(|kind| {
-        let kind = kind.0.actor_type;
-        kind != own
+        !kind.0.is_same_kind(own)
             && !matches!(
-                kind,
-                A::Squid
-                    | A::GlowSquid
-                    | A::Cod
-                    | A::Salmon
-                    | A::Pufferfish
-                    | A::Tropicalfish
-                    | A::Tadpole
-                    | A::Dolphin
+                kind.0.actor_type,
+                Some(
+                    A::Squid
+                        | A::GlowSquid
+                        | A::Cod
+                        | A::Salmon
+                        | A::Pufferfish
+                        | A::Tropicalfish
+                        | A::Tadpole
+                        | A::Dolphin
+                )
             )
     })
 }
@@ -77,7 +79,7 @@ impl GoalContext<'_> {
                 entity: self.entity,
                 other: Some(other),
             }),
-            None => follows_by_default(self.world, self.archetype.actor_type, other),
+            None => follows_by_default(self.world, self.archetype, other),
         }
     }
 
