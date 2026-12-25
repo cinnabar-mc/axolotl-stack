@@ -57,17 +57,22 @@ pub fn stored_user_data(item_id: &str, buffer: &[u8]) -> Option<Bytes> {
 /// The most bytes of user data an item may have that is shown to other players
 /// or copied (ours). A book with 50 full pages of Latin text has about 40 KB.
 pub const MAX_SHOWN_BYTES: usize = 64 * 1024;
-/// How deep its NBT may nest: an item in a container in an item needs about
-/// ten levels.
-const MAX_DEPTH: usize = 32;
+/// How deep an item's NBT may nest (ours). Each item inside another adds about
+/// three levels, and bundles go some 16 items deep.
+const MAX_DEPTH: usize = 64;
+/// How many tags it may have (ours). Read, a tag takes over a hundred bytes
+/// and an entry of a list of bytes is one. A shulker box of full written books
+/// has about 5,000.
+const MAX_TAGS: usize = 65_536;
 
 /// Whether a user-data `buffer` has at most `max_bytes` bytes and NBT that is
-/// whole and nests at most [`MAX_DEPTH`] deep. Walks the bytes without
-/// recursion, so it can judge data before a recursive reader sees it.
+/// whole, nests at most [`MAX_DEPTH`] deep and has at most [`MAX_TAGS`] tags.
+/// Walks the bytes without recursion and without keeping them, so it can judge
+/// data before a reader that does both sees it.
 pub fn fits(buffer: &[u8], max_bytes: usize) -> bool {
     buffer.len() <= max_bytes
         && match buffer {
-            [0xff, 0xff, 1, nbt @ ..] => nests_within_limit(nbt).is_some(),
+            [0xff, 0xff, 1, nbt @ ..] => within_limits(nbt).is_some(),
             _ => true,
         }
 }
@@ -129,8 +134,9 @@ fn payload(input: &mut &[u8], kind: u8) -> Option<Option<Open>> {
     Some(None)
 }
 
-fn nests_within_limit(mut nbt: &[u8]) -> Option<()> {
+fn within_limits(mut nbt: &[u8]) -> Option<()> {
     let input = &mut nbt;
+    let mut tags = 1;
     let root = byte(input)?;
     string(input)?;
     let mut open = Vec::new();
@@ -156,6 +162,10 @@ fn nests_within_limit(mut nbt: &[u8]) -> Option<()> {
                 *kind
             }
         };
+        tags += 1;
+        if tags > MAX_TAGS {
+            return None;
+        }
         if let Some(inner) = payload(input, kind)? {
             if open.len() == MAX_DEPTH {
                 return None;
@@ -194,6 +204,15 @@ mod tests {
         assert!(fits(&long));
         long.resize(MAX_SHOWN_BYTES + 1, 0);
         assert!(!fits(&long));
+        // Flat, but millions of tags to keep.
+        let flat = |entries: usize| {
+            let mut data = vec![0xff, 0xff, 1, 10, 0, 0, 9, 1, 0, b'l', 1];
+            data.extend((entries as i32).to_le_bytes());
+            data.extend(vec![0; entries + 9]);
+            data
+        };
+        assert!(super::fits(&flat(MAX_TAGS - 2), usize::MAX));
+        assert!(!super::fits(&flat(MAX_TAGS - 1), usize::MAX));
         // Cut short, and a list that claims more entries than there are.
         assert!(!fits(&nested(2)[..14]));
         let liar = [0xff, 0xff, 1, 9, 0, 0, 1, 0xff, 0xff, 0xff, 0x7f, 0];
