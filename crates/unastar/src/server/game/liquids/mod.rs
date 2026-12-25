@@ -55,7 +55,7 @@ pub(crate) mod live;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use live::{note_change, place_source, take_source, tick_liquids};
+pub(crate) use live::{note_change, place_source, send_layer, take_source, tick_liquids};
 
 /// Game ticks from a water wake to its tick.
 pub(crate) const WATER_DELAY: u64 = 5;
@@ -317,7 +317,8 @@ impl Liquids {
             .push(pos);
     }
 
-    /// The liquid at `pos`: the block itself, or water in its liquid layer.
+    /// The liquid at `pos`: the block itself, water in its liquid layer, or the
+    /// water a plant of an old world stands in ([`Self::plant_in_water`]).
     fn fluid<T: LiquidTarget + ?Sized>(target: &T, pos: IVec3) -> Option<Fluid> {
         let registry = target.registry();
         let state = target.block_at(pos)?;
@@ -328,12 +329,48 @@ impl Liquids {
                 layer: Layer::Block,
             });
         }
-        let layer = target.layer_at(pos)?;
-        registry.liquid_state(layer).map(|liquid| Fluid {
-            kind: liquid.kind,
-            depth: liquid.depth,
+        if let Some(liquid) = registry.liquid_state(target.layer_at(pos)?) {
+            return Some(Fluid {
+                kind: liquid.kind,
+                depth: liquid.depth,
+                layer: Layer::Liquid,
+            });
+        }
+        Self::plant_in_water(target, pos, state).then_some(Fluid {
+            kind: LiquidKind::Water,
+            depth: 0,
             layer: Layer::Liquid,
         })
+    }
+
+    /// Whether the plant `state` at `pos` stands in water though its liquid
+    /// layer is empty: a live coral plant or a small dripleaf where still water
+    /// would stand without it, under a source or between two. The Bedrock-style
+    /// generator wrote them so, and water that comes to a dry one breaks it
+    /// (`liquids/blocks.json`): one change would wash a whole reef away.
+    fn plant_in_water<T: LiquidTarget + ?Sized>(target: &T, pos: IVec3, state: u32) -> bool {
+        let registry = target.registry();
+        let is_plant = matches!(
+            registry.block_id(state),
+            Some(
+                BlockId::TUBE_CORAL
+                    | BlockId::BRAIN_CORAL
+                    | BlockId::BUBBLE_CORAL
+                    | BlockId::FIRE_CORAL
+                    | BlockId::HORN_CORAL
+                    | BlockId::SMALL_DRIPLEAF_BLOCK
+            )
+        );
+        let still = |at: IVec3| {
+            [target.block_at(at), target.layer_at(at)]
+                .into_iter()
+                .flatten()
+                .filter_map(|state| registry.liquid_state(state))
+                .any(|liquid| liquid.kind == LiquidKind::Water && liquid.depth == 0)
+        };
+        is_plant
+            && (still(pos + IVec3::Y)
+                || SIDES.iter().filter(|side| still(pos + **side)).count() >= 2)
     }
 
     /// What a liquid of `kind` meets at `pos`.
@@ -754,8 +791,9 @@ impl Liquids {
 
 /// Which storage a block set at a position keeps for the water there: a
 /// block that holds water keeps a water source in its liquid layer; air
-/// set over a block holding water leaves that water as the block; anything
-/// else clears the liquid layer. Returns `(block, liquid layer)`.
+/// set over a block holding water leaves that water as the block; a block that
+/// brings its own water ([`brings_water`]) has a source wherever it is set;
+/// anything else clears the liquid layer. Returns `(block, liquid layer)`.
 pub(crate) fn stored(
     registry: &BlockRegistry,
     old_block: u32,
@@ -768,23 +806,62 @@ pub(crate) fn stored(
             .liquid_state(state)
             .is_some_and(|l| l.kind == LiquidKind::Water && l.depth == 0)
     };
-    let water = if registry.liquid_state(old_layer).is_some() {
+    let held = if registry.liquid_state(old_layer).is_some() {
         Some(old_layer)
-    } else if source(old_block) {
-        Some(old_block)
+    } else if stood_in_water(registry, old_block, new_block) {
+        Some(*crate::world::chunk::blocks::WATER)
     } else {
         None
     };
+    let water = held.or_else(|| source(old_block).then_some(old_block));
     let Some(water) = water else {
-        return (new_block, air);
+        let own = if brings_water(registry, new_block) {
+            *crate::world::chunk::blocks::WATER
+        } else {
+            air
+        };
+        return (new_block, own);
     };
-    if new_block == air && registry.liquid_state(old_layer).is_some() {
-        return (old_layer, air);
+    if new_block == air
+        && let Some(held) = held
+    {
+        return (held, air);
     }
     if holds_water(registry, new_block) {
         return (new_block, water);
     }
     (new_block, air)
+}
+
+/// Whether BDS 1.26.51 puts a water source into the block `state` when it is
+/// set into the open: live coral fans, kelp, seagrass and live sea pickles, the
+/// blocks that leave water behind when they go (`block_updates/support.json`;
+/// the layer itself is in the packets of `liquids/liquids_logged.json`). A
+/// player's click never sets one out of water.
+pub(crate) fn brings_water(registry: &BlockRegistry, state: u32) -> bool {
+    let Some(entry) = registry.get_by_runtime_id(state) else {
+        return false;
+    };
+    match entry.block_id() {
+        BlockId::KELP | BlockId::SEAGRASS => true,
+        BlockId::SEA_PICKLE => entry.state_value(state, "dead_bit") == Some(StateValue::Byte(0)),
+        _ => {
+            let id = entry.string_id.as_str();
+            (id.ends_with("_coral_fan") || id.ends_with("_coral_wall_fan"))
+                && !id.starts_with("minecraft:dead_")
+        }
+    }
+}
+
+/// Whether the block `old`, whose liquid layer is empty, stood in water that
+/// the block `new` finds. Worlds from the Bedrock-style generator have no liquid
+/// layer under their water plants. Kelp and seagrass never stand dry; a fan or a
+/// pickle does once a bucket took its water, so that is given back only when
+/// nothing takes its place.
+fn stood_in_water(registry: &BlockRegistry, old: u32, new: u32) -> bool {
+    registry.is(old, BlockId::KELP)
+        || registry.is(old, BlockId::SEAGRASS)
+        || new == *crate::world::chunk::blocks::AIR && brings_water(registry, old)
 }
 
 /// The measured liquid facts of the block `state` (`liquids/blocks.json`).

@@ -82,6 +82,7 @@ documents and still appear in code comments and research docs; the table maps th
 | [0075](0075-draw-enchanting-offers-from-the-players-seed.md) | Draw enchanting offers from the player's saved seed with the game's generator | 2026-12-24 | proposed | |
 | [0076](0076-light-a-sub-chunk-when-someone-reads-near-it.md) | Light a sub-chunk when someone reads near it, and follow writes from a log | 2026-12-24 | proposed | |
 | [0089](0089-bound-what-a-dropped-shulker-box-carries.md) | Bound what a dropped shulker box carries, and spill the rest | 2026-12-24 | proposed | |
+| [0094](0094-spawn-actors-without-a-living-body-as-projectiles.md) | Spawn actors without a living body the way projectiles are spawned | 2026-12-24 | proposed | |
 | [0096](0096-show-viewers-the-servers-view-of-a-player.md) | Show viewers the server's view of a player, when its client reports a change | 2026-12-24 | accepted | |
 
 Proposed records await the owner's approval; their work is an open OpenSpec change anyone can pick up.

@@ -36,84 +36,20 @@ use crate::registry::block::BlockId;
 use crate::registry::block::{BlockEntry, StateValue};
 
 /// Block changes waiting for their tick (of [`ScheduledBlocks::now`]):
-/// buttons popping back up, coral blocks checking for water.
+/// buttons popping back up, coral checking for water, scaffolding checking
+/// what holds it.
 #[derive(Resource, Debug, Default)]
 pub(crate) struct ScheduledBlocks {
     now: u64,
     due: BTreeMap<u64, Vec<IVec3>>,
 }
 
-fn schedule(world: &mut World, pos: IVec3, ticks: u64) {
+/// Look at the block at `pos` again in `ticks` ticks
+/// ([`tick_scheduled_blocks`]).
+pub(crate) fn schedule(world: &mut World, pos: IVec3, ticks: u64) {
     let mut scheduled = world.get_resource_or_insert_with(ScheduledBlocks::default);
     let due = scheduled.now + ticks;
     scheduled.due.entry(due).or_default().push(pos);
-}
-
-/// Ticks after a live coral block is placed out of water (by a player, set
-/// with a block update or by `/setblock`) until BDS 1.26.51 checks it: 45 in
-/// all 23 tick-by-tick cells (`block_updates/coral_timing.json`).
-pub(crate) const CORAL_PLACED_TICKS: u64 = 45;
-
-/// Ticks after a neighbour of a live coral block changes, leaving it with no
-/// water, until it is checked: BDS 1.26.51 killed a coral block whose water
-/// was removed 54 to 184 ticks later (15 tick-by-tick cells,
-/// `block_updates/coral_timing.json`; 10 more read every 10 ticks,
-/// `coral_water.json`). The draw is uniform over that range: the cells do
-/// not pin down BDS's own distribution.
-pub(crate) const CORAL_DRY_TICKS: std::ops::RangeInclusive<u64> = 54..=184;
-
-/// Whether a live coral block is at `pos` (runs on every block change: no
-/// entry clones).
-fn live_coral_block(world: &World, pos: IVec3) -> bool {
-    let Some(state) = super::blocks::block_at(world, (pos.x, pos.y, pos.z)) else {
-        return false;
-    };
-    world
-        .get_resource::<BlockRegistryResource>()
-        .and_then(|registry| registry.0.get_by_runtime_id(state))
-        .is_some_and(|entry| {
-            entry.string_id.ends_with("_coral_block")
-                && !entry.string_id.starts_with("minecraft:dead_")
-        })
-}
-
-/// A block at `pos` changed (`placed`: a block was set there). A live coral
-/// block placed there with no water touching it is checked
-/// [`CORAL_PLACED_TICKS`] later; a live coral block beside the change with no
-/// water touching it is checked after a draw from [`CORAL_DRY_TICKS`]. A
-/// check finding no water kills it (`tick_scheduled_blocks`). A coral block
-/// placed beside water is not checked until a neighbour changes (BDS 1.26.51,
-/// `block_updates/coral_water.json`).
-pub(crate) fn coral_changed(world: &mut World, pos: IVec3, placed: bool) {
-    if placed && live_coral_block(world, pos) && !touches_water(world, pos) {
-        schedule(world, pos, CORAL_PLACED_TICKS);
-    }
-    for offset in super::block_update::NEIGHBOURS {
-        let at = pos + offset;
-        if live_coral_block(world, at) && !touches_water(world, at) {
-            use rand::Rng;
-            let ticks = world
-                .get_resource_or_init::<crate::entity::EntityRandom>()
-                .0
-                .gen_range(CORAL_DRY_TICKS);
-            schedule(world, at, ticks);
-        }
-    }
-}
-
-/// Water beside `pos`: a water block, or water in a block's liquid layer.
-fn touches_water(world: &World, pos: IVec3) -> bool {
-    super::block_update::NEIGHBOURS.iter().any(|offset| {
-        let at = pos + *offset;
-        let water = |state: u32| {
-            world
-                .get_resource::<BlockRegistryResource>()
-                .and_then(|registry| registry.0.liquid_state(state))
-                .is_some_and(|liquid| liquid.kind == crate::registry::block::LiquidKind::Water)
-        };
-        super::blocks::block_at(world, (at.x, at.y, at.z)).is_some_and(water)
-            || super::blocks::layer_at(world, at).is_some_and(water)
-    })
 }
 
 fn entry_at(world: &World, pos: IVec3) -> Option<(BlockEntry, u32)> {
@@ -437,9 +373,57 @@ pub(crate) fn used(world: &mut World, player: Entity, pos: IVec3) -> Option<bool
     None
 }
 
-/// Pops pressed buttons back up when their time is up and kills the coral
-/// blocks whose check finds no water (exclusive: edits chunks). Runs once
-/// per server tick.
+/// A burst of wind from `source` reached `pos`: a door (by its lower half),
+/// trapdoor or fence gate opens or closes, a button is pressed, a lever is
+/// thrown and a lit candle goes out, each as a click does it, except that a
+/// gate never turns. Iron doors and trapdoors stay. Which blocks a burst works
+/// is a public reference (Java Edition's wind charge), not measured on BDS.
+pub(crate) fn blown(world: &mut World, source: Entity, pos: IVec3) {
+    let Some((entry, state)) = entry_at(world, pos) else {
+        return;
+    };
+    let has = |property| entry.state_value(state, property).is_some();
+    if has("in_wall_bit") {
+        let open = byte(&entry, state, "open_bit") == Some(true);
+        let next = with_byte(&entry, state, "open_bit", !open);
+        super::blocks::set_block(world, pos, next, false);
+        let name = if open {
+            "fence_gate.close"
+        } else {
+            "fence_gate.open"
+        };
+        sound(world, pos, name, next);
+        return;
+    }
+    let id = entry.string_id.as_str();
+    let door = has("door_hinge_bit") && byte(&entry, state, "upper_block_bit") != Some(true);
+    let lit_candle = (id.ends_with("candle") || id.ends_with("candle_cake"))
+        && byte(&entry, state, "lit") == Some(true);
+    if door
+        || lit_candle
+        || id.ends_with("trapdoor")
+        || id.ends_with("_button")
+        || entry.block_id() == BlockId::LEVER
+    {
+        used(world, source, pos);
+    }
+}
+
+/// Whether the block at `pos` waits for a tick. Goes through everything that
+/// waits: for rare questions.
+pub(crate) fn is_scheduled(world: &World, pos: IVec3) -> bool {
+    world
+        .get_resource::<ScheduledBlocks>()
+        .is_some_and(|scheduled| scheduled.due.values().any(|due| due.contains(&pos)))
+}
+
+/// Most scaffolding checked in one tick. Each may leave an item or a falling
+/// block, so a large scaffold coming down is spread over the ticks after it.
+const MAX_SCAFFOLD_CHECKS: usize = 256;
+
+/// Pops pressed buttons back up when their time is up and runs the due checks
+/// of coral and scaffolding (exclusive: edits chunks). Runs once per server
+/// tick.
 pub(crate) fn tick_scheduled_blocks(world: &mut World) {
     let due = {
         let mut scheduled = world.get_resource_or_insert_with(ScheduledBlocks::default);
@@ -448,21 +432,21 @@ pub(crate) fn tick_scheduled_blocks(world: &mut World) {
         let later = scheduled.due.split_off(&(now + 1));
         std::mem::replace(&mut scheduled.due, later)
     };
+    let mut scaffolds = std::collections::HashSet::new();
     for pos in due.into_values().flatten() {
         let Some((entry, state)) = entry_at(world, pos) else {
             continue;
         };
-        let name = entry.string_id.clone();
-        if name.ends_with("_coral_block") && !name.starts_with("minecraft:dead_") {
-            if !touches_water(world, pos) {
-                let dead = name.replacen("minecraft:", "minecraft:dead_", 1);
-                if let Some(dead) = world
-                    .get_resource::<BlockRegistryResource>()
-                    .and_then(|registry| registry.0.default_state_id_by_name(&dead))
-                {
-                    super::blocks::set_block(world, pos, dead, false);
-                }
+        if entry.block_id() == BlockId::SCAFFOLDING {
+            if !scaffolds.insert(pos) {
+                continue;
             }
+            if scaffolds.len() > MAX_SCAFFOLD_CHECKS {
+                schedule(world, pos, 1);
+                continue;
+            }
+        }
+        if super::block_update::check_due(world, pos, &entry, state) {
             continue;
         }
         if byte(&entry, state, "button_pressed_bit") != Some(true) {

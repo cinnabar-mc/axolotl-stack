@@ -46,7 +46,7 @@ struct Scenario {
     inputs: std::ops::Range<u64>,
 }
 
-const SCENARIOS: [Scenario; 5] = [
+const SCENARIOS: [Scenario; 6] = [
     Scenario {
         name: "snowballs and an egg",
         inputs: 38..165,
@@ -66,6 +66,11 @@ const SCENARIOS: [Scenario; 5] = [
     Scenario {
         name: "a splash potion in creative",
         inputs: 1030..1075,
+    },
+    // Last, because it moves the player.
+    Scenario {
+        name: "an ender pearl in creative",
+        inputs: 994..1030,
     },
 ];
 
@@ -89,8 +94,9 @@ fn step(h: &mut Replay, input: u64) {
         610 | 650 | 690 | 730 | 775 => {
             crate::server::game::effects::clear_effects(h.world(), player);
         }
-        970 | 1030 => *h.world().get_mut::<GameMode>(player).unwrap() = GameMode::Creative,
+        970 | 994 | 1030 => *h.world().get_mut::<GameMode>(player).unwrap() = GameMode::Creative,
         975 => h.put(0, stack("minecraft:snowball", 2)),
+        995 => h.put(0, stack("minecraft:ender_pearl", 2)),
         _ => {}
     }
 }
@@ -185,7 +191,9 @@ fn event(packet: &McpePacketData, player: u64, orbs: &mut Vec<u32>) -> Option<Ev
                 potion,
             ))
         }
-        McpePacketData::LevelEventPacket(level) if matches!(level.event_id, 2002 | 2009) => {
+        McpePacketData::LevelEventPacket(level)
+            if matches!(level.event_id, 1032 | 2002 | 2009 | 2013) =>
+        {
             let p = &level.position;
             Some(Event::Level(
                 level.event_id,

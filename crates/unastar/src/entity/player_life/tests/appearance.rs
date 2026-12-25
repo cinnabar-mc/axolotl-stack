@@ -1518,3 +1518,40 @@ fn a_visitors_splash_potion_reaches_nobody_else() {
         assert_eq!(hurt(&mut h, viewer.entity), reaches, "{level}: Alex");
     }
 }
+
+/// A visitor's wind charge pushes the visitor alone.
+#[test]
+fn a_visitors_wind_charge_pushes_nobody_else() {
+    for (level, pushes) in [
+        (PermissionLevel::Visitor, false),
+        (PermissionLevel::Member, true),
+    ] {
+        let mut h = harness(Difficulty::Normal);
+        let mut viewer = h.viewer();
+        let player = h.player;
+        set_access(h.world(), player, level.into());
+        h.hold(0, stack("minecraft:wind_charge", 1));
+        // At the thrower's own feet, a block from Alex.
+        *h.world()
+            .get_mut::<crate::entity::components::Rotation>(player)
+            .unwrap() = crate::entity::components::Rotation::new(0.0, 90.0);
+        h.route(InventoryTransactionPacket {
+            transaction: InventoryTransactionPacketTransaction::ItemUseInventoryTransaction(
+                Box::new(ItemUseInventoryTransaction {
+                    action_type: EnumsItemUseInventoryTransactionActionType::Use,
+                    ..Default::default()
+                }),
+            ),
+            ..Default::default()
+        });
+        h.ticks(10);
+        let pushed = |packets: &[McpePacketData], of: u64| {
+            packets.iter().any(|packet| {
+                matches!(packet, McpePacketData::SetActorMotionPacket(motion)
+                    if motion.target_runtime_id.actor_runtime_id == of)
+            })
+        };
+        assert!(pushed(&h.drain(), SESSION), "{level}: the thrower");
+        assert_eq!(pushed(&drain(&mut viewer), VIEWER), pushes, "{level}: Alex");
+    }
+}

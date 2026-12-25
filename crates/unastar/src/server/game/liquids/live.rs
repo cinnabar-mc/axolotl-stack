@@ -21,7 +21,7 @@ use super::{LiquidStates, LiquidTarget, Liquids};
 use crate::entity::components::PlayerSession;
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
-use crate::registry::block::LiquidKind;
+use crate::registry::block::{BlockId, LiquidKind};
 use crate::server::game::block_update::UpdateTarget;
 use crate::server::game::blocks;
 use crate::server::game::types::BlockRegistryResource;
@@ -112,6 +112,10 @@ impl BlockSource for Live<'_> {
     fn registry(&self) -> &BlockRegistry {
         self.0.registry()
     }
+
+    fn brightness_at(&self, pos: IVec3) -> Option<u8> {
+        self.0.brightness_at(pos)
+    }
 }
 
 impl UpdateTarget for Live<'_> {
@@ -132,11 +136,12 @@ impl UpdateTarget for Live<'_> {
                 state,
             });
         }
-        crate::server::game::block_use::coral_changed(self.0, pos, false);
+        crate::server::game::block_update::coral::changed(self.0, pos, false);
     }
 
     fn pop(&mut self, pos: IVec3, state: u32) {
-        blocks::pop_block(self.0, pos, state);
+        blocks::pop_unheld_block(self.0, pos, state);
+        crate::server::game::block_update::settle(self.0, pos, false);
     }
 }
 
@@ -161,7 +166,7 @@ impl LiquidTarget for Live<'_> {
     fn wash(&mut self, pos: IVec3, state: u32, kind: LiquidKind) {
         match kind {
             // Water breaks the block as if it had lost its support: it drops
-            // what it drops by hand, but for a snow layer (`liquids/blocks.json`
+            // what it then drops, but for a snow layer (`liquids/blocks.json`
             // lists the items).
             LiquidKind::Water => blocks::wash_block(self.0, pos, state),
             // Lava burns it: nothing drops.
@@ -256,7 +261,7 @@ pub(crate) fn place_source(world: &mut World, pos: IVec3, kind: LiquidKind) -> b
             block: state,
             layer: Some(source_state),
         };
-        send_layer_only(world, &stored, pos);
+        send_layer(world, &stored, pos);
         crate::server::game::block_update::world_changed(world, pos, false);
     } else {
         let replaceable = state == air
@@ -297,6 +302,10 @@ pub(crate) fn take_source(world: &mut World, pos: IVec3) -> Option<LiquidKind> {
         blocks::set_block(world, pos, air, false);
         return Some(liquid.kind);
     }
+    // A bucket gets no water out of kelp and seagrass (Java Edition).
+    if registry.is(state, BlockId::KELP) || registry.is(state, BlockId::SEAGRASS) {
+        return None;
+    }
     let layer = blocks::layer_at(world, pos)?;
     let liquid = registry.liquid_state(layer)?;
     if liquid.depth != 0 {
@@ -308,7 +317,7 @@ pub(crate) fn take_source(world: &mut World, pos: IVec3) -> Option<LiquidKind> {
         block: state,
         layer: Some(air),
     };
-    send_layer_only(world, &stored, pos);
+    send_layer(world, &stored, pos);
     crate::server::game::block_update::world_changed(world, pos, false);
     Some(liquid.kind)
 }
@@ -327,7 +336,9 @@ fn wake_placed(world: &mut World, pos: IVec3) {
     flush(world);
 }
 
-fn send_layer_only(world: &World, stored: &blocks::Stored, pos: IVec3) {
+/// Send the liquid layer of `stored` at `pos`, without its block, to the chunk's
+/// viewers.
+pub(crate) fn send_layer(world: &World, stored: &blocks::Stored, pos: IVec3) {
     let Some(layer) = stored.layer else {
         return;
     };

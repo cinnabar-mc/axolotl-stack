@@ -16,11 +16,15 @@
 //! candles, end rods, chains and hanging signs fixed to a wall never fall in
 //! BDS when the block holding them goes. Attached blocks in an orientation no
 //! sweep measured (a lever or amethyst bud under a ceiling, a hanging bell)
-//! need only some block on that side.
+//! need only some block on that side. Blocks with a rule of their own are in
+//! [`super::plants`].
 
 use glam::IVec3;
-use unastar_data::block_updates::{HolderRule, plant_soil_states, plant_soils, support_holders};
+use unastar_data::block_updates::{
+    HolderRule, full_face_holders, plant_soil_states, plant_soils, support_holders,
+};
 
+use super::plants::{Rule, rule};
 use crate::entity::systems::BlockSource;
 use crate::registry::block::BlockId;
 use crate::registry::block::{BlockEntry, StateValue};
@@ -117,6 +121,8 @@ pub(crate) enum Needs {
     /// (BDS 1.26.51 pops a rail rising east when the block east of it goes;
     /// `support.json`).
     Rail { slope: Option<Face> },
+    /// A rule of the block's own, looked at like a plant's soil.
+    Own(Rule),
 }
 
 fn int(entry: &BlockEntry, state: u32, property: &str) -> Option<i32> {
@@ -261,6 +267,9 @@ fn soil_plant(id: &str) -> Option<&'static str> {
 
 /// What `state` of `entry` needs to stay.
 pub(crate) fn needs(entry: &BlockEntry, state: u32) -> Needs {
+    if let Some(rule) = rule(entry, state) {
+        return Needs::Own(rule);
+    }
     if entry.data.falling {
         return Needs::Nothing;
     }
@@ -355,9 +364,7 @@ pub(crate) fn needs(entry: &BlockEntry, state: u32) -> Needs {
             None,
         );
     }
-    if id.starts_with("minecraft:dead_")
-        && let Some(direction) = int(entry, state, "coral_direction")
-    {
+    if let Some(direction) = int(entry, state, "coral_direction") {
         let face = [Face::East, Face::West, Face::South, Face::North]
             .get(usize::try_from(direction).unwrap_or(usize::MAX))
             .copied();
@@ -416,16 +423,12 @@ pub(crate) fn needs(entry: &BlockEntry, state: u32) -> Needs {
         BlockId::SEA_PICKLE => Some("minecraft:sea_pickle/down"),
         BlockId::LEAF_LITTER => Some("minecraft:leaf_litter/down"),
 
-        _ if id.ends_with("_carpet") && entry.block_id() != BlockId::PALE_MOSS_CARPET => {
-            Some("minecraft:white_carpet/down")
-        }
+        _ if id.ends_with("_carpet") => Some("minecraft:white_carpet/down"),
         _ if id.ends_with("_pressure_plate") => Some("minecraft:stone_pressure_plate/down"),
 
         _ if id.ends_with("standing_sign") => Some("minecraft:standing_sign/down"),
         _ if id.ends_with("candle_cake") => Some("minecraft:cake/down"),
-        _ if id.starts_with("minecraft:dead_") && id.ends_with("_coral_fan") => {
-            Some("minecraft:dead_brain_coral_fan/down")
-        }
+        _ if id.ends_with("_coral_fan") => Some("minecraft:dead_brain_coral_fan/down"),
         _ => None,
     };
     if let Some(entry_kind) = super::rails::rail_kind(entry).map(|_| entry) {
@@ -451,16 +454,8 @@ pub(crate) fn needs(entry: &BlockEntry, state: u32) -> Needs {
         BlockId::CAVE_VINES
         | BlockId::CAVE_VINES_BODY_WITH_BERRIES
         | BlockId::CAVE_VINES_HEAD_WITH_BERRIES
-        | BlockId::WEEPING_VINES
         | BlockId::PALE_HANGING_MOSS => return class_on(Face::Up, None, None, None),
-        _ if id.starts_with("minecraft:dead_") && id.ends_with("_coral") => {
-            return class_on(Face::Down, None, None, None);
-        }
         _ => {}
-    }
-    // A hanging mangrove propagule hangs from leaves, which no sweep covered.
-    if byte(entry, state, "hanging") == Some(true) {
-        return Needs::Nothing;
     }
     soil_plant(id).map_or(Needs::Nothing, |plant| Needs::Soil { plant })
 }
@@ -547,6 +542,7 @@ pub(crate) fn stays_after(
             from == Face::Down || Some(from) == slope
         }
         (Check::Placed, _) => false,
+        (Check::Neighbour(from), Needs::Own(rule)) => rule.watches(from),
         // ... and are checked whichever neighbour changes (a stone set beside
         // dust on a bottom slab pops it, `redstone_dust.json` climb rows; a
         // plate or repeater on a fence gate drops when a block is set on it,
@@ -600,6 +596,7 @@ pub(crate) fn stays(blocks: &impl BlockSource, pos: IVec3, entry: &BlockEntry, s
             .block_at(pos + face.offset())
             .is_none_or(|holder| holds(blocks, holder, face.opposite(), class)),
         Needs::Soil { plant } => soil(plant),
+        Needs::Own(rule) => rule.holds(blocks, pos, entry, state),
         Needs::Rail { slope } => [Some(Face::Down), slope].into_iter().flatten().all(|face| {
             blocks
                 .block_at(pos + face.offset())
@@ -624,7 +621,7 @@ pub(crate) fn stays(blocks: &impl BlockSource, pos: IVec3, entry: &BlockEntry, s
 /// Whether `plant` stays on the block `below`: a soil all of whose measured
 /// states hold it, or one of the measured states that do (a lily pad on a
 /// water source).
-fn soil_holds(blocks: &impl BlockSource, plant: &str, below: u32) -> bool {
+pub(crate) fn soil_holds(blocks: &impl BlockSource, plant: &str, below: u32) -> bool {
     let Some(entry) = blocks.registry().get_by_runtime_id(below) else {
         return false;
     };
@@ -679,13 +676,42 @@ pub(crate) fn holds(
     match class.rule {
         HolderRule::Present => entry.block_id() != BlockId::AIR,
         HolderRule::Collision => block_collision_aabbs(holder).next().is_some(),
-        HolderRule::FaceFull => face_covered(holder, face, [0.0, 1.0, 0.0, 1.0]),
-        HolderRule::FaceCentre => face_covered(
-            holder,
-            face,
-            [7.0 / 16.0, 9.0 / 16.0, 7.0 / 16.0, 9.0 / 16.0],
-        ),
+        HolderRule::FaceFull => {
+            is_scaffold_top(entry, face) || face_covered(holder, face, [0.0, 1.0, 0.0, 1.0])
+        }
+        HolderRule::FaceCentre => {
+            is_scaffold_top(entry, face)
+                || face_covered(
+                    holder,
+                    face,
+                    [7.0 / 16.0, 9.0 / 16.0, 7.0 / 16.0, 9.0 / 16.0],
+                )
+        }
     }
+}
+
+/// The top of scaffolding holds what needs a face, though it has no collision
+/// box (`surfaces.json`: torches, rails, lanterns, dust, not cakes or signs).
+fn is_scaffold_top(entry: &BlockEntry, face: Face) -> bool {
+    face == Face::Up && entry.block_id() == BlockId::SCAFFOLDING
+}
+
+/// Whether `holder` holds what needs the whole of its `face`: its box covers
+/// that, or BDS holds every such block there all the same
+/// ([`full_face_holders`]: mud, soul sand, ...).
+pub(crate) fn full_face_holds(blocks: &impl BlockSource, holder: u32, face: Face) -> bool {
+    let side = match face {
+        Face::Up => "down",
+        Face::Down => "up",
+        _ => "east",
+    };
+    face_covered(holder, face, [0.0, 1.0, 0.0, 1.0])
+        || blocks
+            .registry()
+            .get_by_runtime_id(holder)
+            .is_some_and(|entry| {
+                is_scaffold_top(entry, face) || full_face_holders(side).contains(&entry.string_id)
+            })
 }
 
 /// Whether `state` of `entry` has every measured property value of `states`

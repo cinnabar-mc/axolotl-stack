@@ -768,7 +768,7 @@ fn placed_coral_blocks_die_within_the_measured_ticks() {
         });
     }
     assert_eq!(deaths.len(), 12);
-    let check = super::block_use::CORAL_PLACED_TICKS;
+    let check = super::block_update::coral::PLACED_TICKS;
     assert!(deaths.iter().all(|&(after, _)| after <= 60), "{deaths:?}");
     // Alive at a read before the check, dead at a read after it.
     let early = deaths.iter().filter(|&&(_, by)| by <= 10).count();
@@ -841,13 +841,13 @@ fn coral_blocks_die_at_the_measured_ticks() {
         assert!(
             found
                 .iter()
-                .all(|&delay| delay == super::block_use::CORAL_PLACED_TICKS),
+                .all(|&delay| delay == super::block_update::coral::PLACED_TICKS),
             "{cell}: {found:?}"
         );
     }
     let dry = delays("block_water_goes");
     assert_eq!(dry.len(), 15);
-    let range = super::block_use::CORAL_DRY_TICKS;
+    let range = super::block_update::coral::DRY_TICKS;
     assert_eq!(
         (dry.iter().min().copied(), dry.iter().max().copied()),
         (Some(*range.start()), Some(*range.end()))
@@ -885,7 +885,7 @@ fn replay_coral_deaths() {
         ticks += 1;
     }
     assert_eq!(arena.world().block_at(at), Some(dead));
-    assert_eq!(ticks, super::block_use::CORAL_PLACED_TICKS);
+    assert_eq!(ticks, super::block_update::coral::PLACED_TICKS);
 
     // Beside walled-in water it lives; with the water gone it dies within
     // the measured spread.
@@ -915,7 +915,7 @@ fn replay_coral_deaths() {
     }
     assert_eq!(arena.world().block_at(at), Some(dead));
     assert!(
-        super::block_use::CORAL_DRY_TICKS.contains(&ticks),
+        super::block_update::coral::DRY_TICKS.contains(&ticks),
         "{ticks}"
     );
 }

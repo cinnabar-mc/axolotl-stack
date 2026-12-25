@@ -233,8 +233,8 @@ fn set_layers(a: &mut Arena, pos: IVec3, state: u32, kept: u32) {
 }
 
 /// Water that a block keeps is water to a mob's breath, in the second layer
-/// or, for the kelp and seagrass the Bedrock-style generator stores without
-/// it, the plant itself: a cow holds its breath there and a mob with the
+/// or, for the kelp and seagrass older Bedrock-style worlds have without it,
+/// the plant itself: a cow holds its breath there and a mob with the
 /// cod's `minecraft:breathable` breathes. In the same slab without water it
 /// is the other way round. (The cod itself cannot spawn yet.)
 #[test]

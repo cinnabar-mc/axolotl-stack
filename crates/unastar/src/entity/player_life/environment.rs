@@ -312,10 +312,12 @@ pub fn land_players(
     }
     let table = table.get_or_insert_with(|| LandingTable::new(world.registry()));
     super::actor_data::enter_player_tick(world);
-    for (player, feet, from, distance) in due.drain(..) {
+    for (player, feet, from, fallen) in due.drain(..) {
         if !hurtable(world, player) {
             continue;
         }
+        let distance =
+            crate::entity::projectile::wind::fall_after_burst(world, player, feet, fallen);
         let Some(outcome) = resolve_landing(world, table, player, feet, distance) else {
             continue;
         };
@@ -323,7 +325,8 @@ pub fn land_players(
             send_player_event(world, player, EnumsActorEvent::GroundDust);
         }
         if outcome.damage <= 0.0 {
-            if distance >= LAND_SOUND_FALL {
+            // Heard however much of the fall a burst spares.
+            if fallen >= LAND_SOUND_FALL {
                 play_harmless_landing(world, player, from, outcome.block);
             }
             continue;

@@ -85,11 +85,23 @@ pub(super) fn on_hit(
         emit_particles(world, projectile, particle, at, target);
     }
     removed |= rules.remove_on_hit;
+    if let Some(cloud) = rules.cloud {
+        super::cloud::leave(world, projectile, owner, cloud, at);
+    }
     if let Some(spawn) = &rules.spawn_chance {
         spawn_on_hit(world, projectile, spawn, at);
     }
+    if rules.teleport_owner
+        && let Some(owner) = owner
+    {
+        super::pearl::teleport_owner(world, owner, at);
+    }
     if rules.thrown_potion_effect {
         super::potion::splash(world, projectile, owner, at, target);
+    }
+    if rules.wind_burst {
+        super::wind::burst(world, projectile, owner, at);
+        removed = true;
     }
     let sound = match target {
         Target::Actor(actor) => rules
