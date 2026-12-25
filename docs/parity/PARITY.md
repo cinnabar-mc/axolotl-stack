@@ -13,7 +13,7 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | Domain | Rows | Missing | Partial | Done | Verified | N/A | Done+verified |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | [Entities](#entities): actor rows (summon and replication) | 137 | 91 | 2 | 3 | 37 | 4 | 30.1% |
-| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 792 | 2288 | 782 | 174 | 46 | 23.7% |
+| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 792 | 2289 | 781 | 174 | 46 | 23.7% |
 | [Blocks](#blocks) | 1477 | 0 | 284 | 594 | 432 | 167 | 78.3% |
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 69 | 241 | 1075 | 787 | 175 | 85.7% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 2076 | 0 | 0 | 100.0% |
@@ -216,13 +216,17 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a dead or spectating owner is not followed: `minecraft:cat/behavior.follow_owner`, `minecraft:wolf/behavior.follow_owner`
 - a hurt pet is healed before the same food ages or breeds it: `minecraft:wolf/healable`
 - a hurt pet stands up: `minecraft:cat/sittable`, `minecraft:wolf/sittable`
+- a lamb's wool is the dye its parents' two colours craft into, else a random parent's: `minecraft:sheep/offspring`
 - a pet 12 or more blocks away teleports instead of walking: `minecraft:cat/behavior.follow_owner`, `minecraft:wolf/behavior.follow_owner`
 - a pet joins a fight within 60 ticks of the hit, once per hit: `minecraft:wolf/behavior.owner_hurt_by_target`, `minecraft:wolf/behavior.owner_hurt_target`
 - a pet never fights its owner or its owner's other pets: `minecraft:wolf/behavior.hurt_by_target`
+- a pet's kill does not count as a player's for the drop chance of worn equipment: `minecraft:wolf/is_tamed`
+- a pet's kill gives its victim's experience: its hit counts like its owner's, for 100 ticks: `minecraft:wolf/is_tamed`
 - a player's eye counts at its standing height in every pose, so a zombie does not see, and does not hit, one that crawls or swims right under a ceiling: `minecraft:zombie/behavior.melee_box_attack`
 - a tamed mob sits down at once: `minecraft:cat/tameable`, `minecraft:wolf/tameable`
 - a target is hit while its position is within the mob's width times reach_multiplier: `minecraft:cat/behavior.ocelotattack`, `minecraft:ocelot/behavior.ocelotattack`
 - an enderman tries 64 places to dodge a projectile (BDS: at least about 5): `minecraft:enderman/teleport`
+- another player's pet is left alone, unless it is a wolf: `minecraft:wolf/behavior.owner_hurt_by_target`, `minecraft:wolf/behavior.owner_hurt_target`
 - any player may dye the collar, not only the owner: `minecraft:cat/is_dyeable`, `minecraft:wolf/is_dyeable`
 - clownfish means tropical_fish (the other legacy names are measured): `minecraft:wolf/healable`
 - creepers and ghasts are left alone: `minecraft:wolf/behavior.owner_hurt_by_target`, `minecraft:wolf/behavior.owner_hurt_target`

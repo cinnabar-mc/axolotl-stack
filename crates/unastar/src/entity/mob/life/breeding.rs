@@ -3,8 +3,8 @@
 //! The breed goal raises a [`MateRequest`] when two partners in love touch;
 //! [`tick_breeding`] re-checks the pair, spawns the offspring at the first
 //! parent through the `entity_born` path, copies the inherited properties
-//! from a random parent and the owner, colours and variant of a pet
-//! ([`super::pets`]), clears love mode on both, starts their
+//! from a random parent, passes on a coat, a pet's owner and mixed colours
+//! ([`pets`]), clears love mode on both, starts their
 //! `breed_cooldown` and spawns the `experience_reward.on_bred` experience.
 //! Love mode ends [`constants::LOVE_TICKS`] after feeding. Both timers are
 //! deadlines on `TickCounter::current`; only love expiry has a visible
@@ -14,15 +14,18 @@ use bevy_ecs::message::{MessageCursor, Messages};
 use bevy_ecs::prelude::*;
 use rand::Rng;
 use tracing::warn;
+use unastar_data::actor_components::ActorComponent;
 
 use crate::ecs::resources::TickCounter;
 use crate::entity::EntityRandom;
 use crate::entity::components::Position;
+use crate::entity::definition::DefinitionState;
 use crate::entity::definition::properties::ActorProperties;
 use crate::entity::mob::components::{BreedableConfig, ExperienceRewardConfig, OffspringConfig};
 use crate::entity::mob::interaction::interact::set_love_flag;
+use crate::entity::mob::life::pets;
 use crate::entity::mob::state::{BreedCooldown, Dead, InLove, MateRequest};
-use crate::entity::mob::{MobKind, SpawnCause, constants, spawn_mob};
+use crate::entity::mob::{MobKind, constants};
 
 /// System (exclusive, `EntityLogicSet`): end expired love mode, then mate
 /// the requested pairs. This is the only reader of [`MateRequest`] and
@@ -93,14 +96,11 @@ fn mate(world: &mut World, MateRequest { a, b }: MateRequest, now: u64) {
         return;
     };
 
-    let owner = super::pets::owner_for_baby(world, a, b);
+    let owner = pets::owner_for_baby(world, a, b);
     let extra = world.resource_mut::<EntityRandom>().0.r#gen::<f32>() < extra_baby_chance;
     for _ in 0..1 + usize::from(extra) {
-        let born = match owner {
-            Some(owner) => super::pets::spawn_owned_baby(world, &baby_id, position, owner),
-            None => spawn_mob(world, &baby_id, position, 0.0, SpawnCause::Born),
-        };
-        let baby = match born {
+        let coat = inherited_variant(world, [a, b]);
+        let baby = match pets::spawn_baby(world, &baby_id, position, coat.as_deref(), owner) {
             Ok(baby) => baby,
             Err(error) => {
                 warn!(baby = %baby_id, %error, "offspring could not be spawned");
@@ -113,7 +113,7 @@ fn mate(world: &mut World, MateRequest { a, b }: MateRequest, now: u64) {
             b
         };
         inherit_properties(world, parent, baby, &inherited);
-        super::pets::inherit_looks(world, a, b, baby);
+        pets::inherit_colour(world, [a, b], baby);
     }
     for (parent, cooldown) in [a, b].into_iter().zip(cooldowns) {
         world
@@ -131,6 +131,37 @@ fn mate(world: &mut World, MateRequest { a, b }: MateRequest, now: u64) {
         let amount = crate::entity::mob::combat::death::experience_reward(world, a, &expr);
         crate::entity::xp_orb::spawn_experience(world, position, amount);
     }
+}
+
+/// The component group a baby takes its `minecraft:variant` from: the one a
+/// random parent wears. The baby wears it before `entity_born`.
+fn inherited_variant(world: &mut World, parents: [Entity; 2]) -> Option<std::sync::Arc<str>> {
+    let groups = parents.map(|parent| variant_group(world, parent));
+    if groups.iter().all(Option::is_none) {
+        return None;
+    }
+    let [a, b] = groups;
+    if world.resource_mut::<EntityRandom>().0.gen_bool(0.5) {
+        a
+    } else {
+        b
+    }
+}
+
+/// The latest component group `mob` was given that sets its variant.
+fn variant_group(world: &World, mob: Entity) -> Option<std::sync::Arc<str>> {
+    let groups = &world.get::<MobKind>(mob)?.0.source.component_groups;
+    world
+        .get::<DefinitionState>(mob)?
+        .group_history()
+        .filter(|&(group, added)| {
+            added
+                && groups
+                    .get(group)
+                    .is_some_and(|body| body.contains_key(ActorComponent::Variant.name()))
+        })
+        .last()
+        .map(|(group, _)| std::sync::Arc::from(group))
 }
 
 /// Copy the named properties from `parent` to `baby` (both must declare

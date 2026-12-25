@@ -8,9 +8,8 @@
 //! - An interaction by the owner that did nothing else makes a
 //!   `minecraft:sittable` pet sit down or stand up.
 //!
-//! All of them need the player's eyes within [`constants::MELEE_REACH`] of
-//! the mob's box: the client names the mob, the server decides whether the
-//! player can touch it.
+//! Called only by [`super::interact::player_interact`], which decides whether
+//! the player can touch the mob at all.
 
 use bevy_ecs::prelude::*;
 use jolyne::valentine::types::EnumsActorEvent;
@@ -18,32 +17,14 @@ use rand::Rng;
 
 use super::interact::{broadcast_actor_event, feed_event, use_held_item};
 use crate::entity::EntityRandom;
-use crate::entity::components::{Health, PhysicsBody, Position};
+use crate::entity::components::Health;
 use crate::entity::mob::components::tame::Persuasion;
 use crate::entity::mob::components::{
     HealableConfig, SittableConfig, TameableConfig, TrustingConfig,
 };
-use crate::entity::mob::constants;
 use crate::entity::mob::events::MobFacts;
 use crate::entity::mob::life::pets;
 use crate::item::ItemStack;
-use crate::registry::collision::Aabb;
-
-/// Whether `player` is alive with its eyes within reach of `mob`'s box.
-fn within_reach(world: &World, player: Entity, mob: Entity) -> bool {
-    if world.get::<Health>(player).is_some_and(Health::is_dead) {
-        return false;
-    }
-    let (Some(eye), Some(feet), Some(body)) = (
-        world.get::<Position>(player).map(|p| p.0),
-        world.get::<Position>(mob).map(|p| p.0),
-        world.get::<PhysicsBody>(mob),
-    ) else {
-        return false;
-    };
-    let aabb = Aabb::from_feet(feet, body.width, body.height);
-    eye.distance(eye.clamp(aabb.min, aabb.max)) <= constants::MELEE_REACH
-}
 
 /// Use one `held` item on a mob that `persuasion` may win over: `None` when
 /// the item is not one of its items, else whether it worked. Viewers see
@@ -79,9 +60,6 @@ pub(super) fn use_pet_item(
     mob: Entity,
     held: &ItemStack,
 ) -> bool {
-    if !within_reach(world, player, mob) {
-        return false;
-    }
     if let Some(TameableConfig(taming)) = world.get::<TameableConfig>(mob).cloned()
         && !pets::is_tamed(world, mob)
         // A player without a UUID could never be found as the owner again.
@@ -141,10 +119,7 @@ fn heal(world: &mut World, player: Entity, mob: Entity, held: &ItemStack) -> boo
 
 /// The owner of a pet tells it to sit down, or to stand up again.
 pub(super) fn command_pet(world: &mut World, player: Entity, mob: Entity) {
-    if world.get::<SittableConfig>(mob).is_none()
-        || !pets::owns(world, player, mob)
-        || !within_reach(world, player, mob)
-    {
+    if world.get::<SittableConfig>(mob).is_none() || !pets::owns(world, player, mob) {
         return;
     }
     let sit = world.get::<pets::Sitting>(mob).is_none();

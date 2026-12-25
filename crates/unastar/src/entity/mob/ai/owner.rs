@@ -18,7 +18,7 @@
 //! - The owner-hurt goals take the actor that hurt the owner, or that the
 //!   owner hurt, within the memory window of `behavior.hurt_by_target`, once
 //!   per hurt. A pet spares its owner, the owner's other pets
-//!   ([`spares`]) and [`PET_NEVER_ATTACKS`].
+//!   ([`spares`]), other players' pets but wolves, and [`PET_NEVER_ATTACKS`].
 //!
 //! No BDS capture has a tamed mob: the timings, the teleport's distance and
 //! places and the spared mobs follow Java Edition.
@@ -40,7 +40,7 @@ use crate::entity::mob::components::{
     StayWhileSittingGoal, TeleportToOwnerGoal,
 };
 use crate::entity::mob::constants::{
-    HURT_BY_TARGET_MEMORY_TICKS, PET_HEAD_TURN, PET_NEVER_ATTACKS, PET_REPATH_TICKS,
+    HURT_BY_TARGET_MEMORY_TICKS, PET_FAIR_GAME, PET_HEAD_TURN, PET_NEVER_ATTACKS, PET_REPATH_TICKS,
     PET_TELEPORT_ATTEMPTS, PET_TELEPORT_DISTANCE,
 };
 use crate::entity::mob::events::MobFacts;
@@ -183,6 +183,12 @@ impl GoalContext<'_> {
         self.world.get::<Sitting>(self.entity).is_some()
     }
 
+    /// Whether something keeps the pet where it is, so that it neither walks
+    /// nor teleports to its owner.
+    fn held_back(&self) -> bool {
+        self.sitting()
+    }
+
     /// The owner's feet and eyes while the owner is there to be followed.
     fn owner(&self) -> Option<(DVec3, DVec3)> {
         let owner = pets::present_owner(self.world, self.entity)?;
@@ -223,7 +229,7 @@ impl GoalContext<'_> {
         let Some(goal) = self.config::<FollowOwnerGoal>() else {
             return false;
         };
-        let Some((feet, _)) = self.owner().filter(|_| !self.sitting()) else {
+        let Some((feet, _)) = self.owner().filter(|_| !self.held_back()) else {
             return false;
         };
         let distance = feet.distance(self.body.feet);
@@ -234,7 +240,7 @@ impl GoalContext<'_> {
         let Some(goal) = self.config::<FollowOwnerGoal>() else {
             return false;
         };
-        !self.sitting()
+        !self.held_back()
             && self
                 .owner()
                 .is_some_and(|(feet, _)| feet.distance(self.body.feet) > goal.stop_distance)
@@ -275,7 +281,7 @@ impl GoalContext<'_> {
         let Some(goal) = self.config::<TeleportToOwnerGoal>() else {
             return false;
         };
-        if self.tick < self.states.owner.teleport_ready || self.sitting() {
+        if self.tick < self.states.owner.teleport_ready || self.held_back() {
             return false;
         }
         let Some((feet, _)) = self.owner() else {
@@ -323,10 +329,12 @@ impl GoalContext<'_> {
                 .get_resource::<GameRules>()
                 .is_none_or(|rules| rules.pvp);
         }
-        !self
-            .world
-            .get::<MobKind>(target)
-            .is_some_and(|kind| PET_NEVER_ATTACKS.contains(&kind.0.actor_type))
+        let Some(kind) = self.world.get::<MobKind>(target).map(|k| k.0.actor_type) else {
+            return false;
+        };
+        // Another player's pet is left alone, unless it is a wolf.
+        !PET_NEVER_ATTACKS.contains(&kind)
+            && (kind == PET_FAIR_GAME || !pets::is_tamed(self.world, target))
     }
 
     fn recent(&self, tick: u64) -> bool {

@@ -36,7 +36,7 @@ use crate::entity::mob::components::{
     DamageOverTime, HurtCondition, HurtOnConditionConfig, KnockbackPower, KnockbackRules,
 };
 use crate::entity::mob::events::{MobFacts, held_item};
-use crate::entity::mob::state::{Dead, LastHurt};
+use crate::entity::mob::state::{Dead, LastHurt, LastPlayerHit};
 use crate::entity::mob::{MobKind, constants};
 use crate::item::ItemStack;
 use crate::registry::collision::Aabb;
@@ -257,15 +257,15 @@ fn hurt_mob_with(world: &mut World, target: Entity, hit: Hit, animate: bool) -> 
                 by_player: hit.by_player,
             },
         ));
+        if hit.by_player {
+            entity.insert(LastPlayerHit { tick: now });
+        }
         let mut health = entity.get_mut::<Health>().expect("health checked above");
         health.damage(to_health);
         health.is_dead()
     };
     crate::entity::mob::ai::roost::wake_hurt(world, target);
-    crate::entity::mob::life::pets::stand_up_hurt(world, target);
-    if hit.by_player {
-        crate::entity::mob::life::pets::owner_hurt(world, hit.attacker, target);
-    }
+    crate::entity::mob::life::pets::after_hit(world, target, &hit);
     // BDS sends the teleport before the hurt animation, in the same batch.
     if !dead {
         crate::entity::mob::life::teleport::teleport_on_hurt(world, target);

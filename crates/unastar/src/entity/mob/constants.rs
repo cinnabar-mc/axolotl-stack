@@ -1107,6 +1107,10 @@ pub const PET_REPATH_TICKS: u32 = 10;
 /// Head turn of a pet looking at its owner or at food, degrees per tick
 /// (Java Edition: 10).
 pub const PET_HEAD_TURN: f32 = 10.0;
+/// The one tamed mob of another player a pet fights for its owner (Java
+/// Edition: a wolf attacks no tamed animal but wolves).
+pub const PET_FAIR_GAME: unastar_data::actor_identifiers::ActorType =
+    unastar_data::actor_identifiers::ActorType::Wolf;
 /// Mobs a pet leaves alone although its owner fights them (Java Edition and
 /// the Minecraft Wiki).
 pub const PET_NEVER_ATTACKS: [unastar_data::actor_identifiers::ActorType; 2] = [

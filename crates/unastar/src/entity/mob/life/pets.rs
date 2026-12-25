@@ -20,7 +20,6 @@ use glam::DVec3;
 use jolyne::valentine::{actor_data_i_ds as ids, actor_flags};
 use rand::Rng;
 use tracing::warn;
-use unastar_data::actor_components::ActorComponent;
 use unastar_data::recipes::{Ingredient, RecipeKind};
 use uuid::Uuid;
 use zuri_nbt::{NBTTag, tag};
@@ -30,12 +29,12 @@ use crate::entity::EntityRandom;
 use crate::entity::components::{GameMode, Health, Player, PlayerUuid};
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
-use crate::entity::definition::{
-    DefinitionState, GroupChange, apply_pending_definitions, queue_group_change,
-};
+use crate::entity::definition::{GroupChange, apply_pending_definitions, queue_group_change};
+use crate::entity::mob::combat::Hit;
+use crate::entity::mob::combat::death::Dying;
 use crate::entity::mob::components::color::{ActorColor, color_of, set_color};
 use crate::entity::mob::components::{BreedableConfig, OffspringConfig, SelfEvent, SittableConfig};
-use crate::entity::mob::constants::DYE_ITEMS;
+use crate::entity::mob::constants::{DEATH_TICKS, DYE_ITEMS, LAST_HIT_BY_PLAYER_TICKS};
 use crate::entity::mob::events::fire_event;
 use crate::entity::mob::state::{Dead, LastAttack, Persistent};
 use crate::entity::mob::{MobKind, MobSpawnError, SpawnCause, ai, derive_entity, spawn_mob};
@@ -213,17 +212,33 @@ pub(super) fn owner_for_baby(world: &World, a: Entity, b: Entity) -> Option<PetO
         .flatten()
 }
 
-/// Spawn the baby of a pet: it has its owner before `minecraft:entity_born`
-/// fires, whose `is_tamed` filters pick the tamed baby's groups.
-pub(super) fn spawn_owned_baby(
+/// Spawn a baby with what it has from its parents before
+/// `minecraft:entity_born` fires, whose filters may ask for it: `coat`, the
+/// component group of its variant, and `owner` (`is_tamed` picks a pet's
+/// groups). Without either it is a plain birth.
+pub(super) fn spawn_baby(
     world: &mut World,
     identifier: &str,
     position: DVec3,
-    owner: PetOwner,
+    coat: Option<&str>,
+    owner: Option<PetOwner>,
 ) -> Result<Entity, MobSpawnError> {
+    if coat.is_none() && owner.is_none() {
+        return spawn_mob(world, identifier, position, 0.0, SpawnCause::Born);
+    }
     let baby = spawn_mob(world, identifier, position, 0.0, SpawnCause::Event)?;
-    world.entity_mut(baby).insert((owner, Persistent));
-    show_owner(world, baby, owner.online);
+    let coat = world
+        .get::<MobKind>(baby)
+        .and_then(|kind| kind.0.definition.group(coat?));
+    if let Some(coat) = coat {
+        queue_group_change(world, baby, GroupChange::Add(coat))
+            .expect("the group comes from the baby's own definition");
+        apply_pending_definitions(world);
+    }
+    if let Some(owner) = owner {
+        world.entity_mut(baby).insert((owner, Persistent));
+        show_owner(world, baby, owner.online);
+    }
     let born = world
         .get::<MobKind>(baby)
         .and_then(|kind| kind.0.lifecycle.born.clone());
@@ -238,10 +253,9 @@ pub(super) fn spawn_owned_baby(
     Ok(baby)
 }
 
-/// What a baby looks like after its parents: their colours mixed
-/// (`combine_parent_colors`), and one parent's `minecraft:variant` group
-/// when its own birth gave it none.
-pub(super) fn inherit_looks(world: &mut World, a: Entity, b: Entity, baby: Entity) {
+/// `combine_parent_colors`: a baby's colour is its parents' mixed, or one
+/// parent's when no two dyes of theirs mix.
+pub(super) fn inherit_colour(world: &mut World, [a, b]: [Entity; 2], baby: Entity) {
     let combine = world
         .get::<OffspringConfig>(a)
         .is_some_and(|config| config.combine_parent_colors);
@@ -252,50 +266,6 @@ pub(super) fn inherit_looks(world: &mut World, a: Entity, b: Entity, baby: Entit
         });
         set_color(&mut world.entity_mut(baby), ActorColor(colour));
     }
-    let varies = |world: &World, mob: Entity| {
-        world
-            .get::<DefinitionState>(mob)
-            .is_some_and(|state| state.has_actor_component(ActorComponent::Variant))
-    };
-    if varies(world, baby) || !(varies(world, a) || varies(world, b)) {
-        return;
-    }
-    let parents = if world.resource_mut::<EntityRandom>().0.gen_bool(0.5) {
-        [a, b]
-    } else {
-        [b, a]
-    };
-    let Some(group) = parents
-        .into_iter()
-        .find_map(|parent| variant_group(world, parent))
-    else {
-        return;
-    };
-    let handle = world
-        .get::<MobKind>(baby)
-        .and_then(|kind| kind.0.definition.group(&group));
-    if let Some(handle) = handle {
-        queue_group_change(world, baby, GroupChange::Add(handle))
-            .expect("the group comes from the baby's own definition");
-        apply_pending_definitions(world);
-        derive_entity(world, baby);
-    }
-}
-
-/// The active component group that gives `mob` its `minecraft:variant`.
-fn variant_group(world: &World, mob: Entity) -> Option<String> {
-    let groups = &world.get::<MobKind>(mob)?.0.source.component_groups;
-    world
-        .get::<DefinitionState>(mob)?
-        .group_history()
-        .filter(|(group, added)| {
-            *added
-                && groups
-                    .get(*group)
-                    .is_some_and(|body| body.contains_key(ActorComponent::Variant.name()))
-        })
-        .last()
-        .map(|(group, _)| group.to_owned())
 }
 
 /// The colour two dyes make together, from the vanilla shapeless recipes
@@ -421,24 +391,47 @@ pub fn restore(
 }
 
 /// A hurt pet stands up (provisional: Java Edition's rule).
-pub(crate) fn stand_up_hurt(world: &mut World, mob: Entity) {
+fn stand_up_hurt(world: &mut World, mob: Entity) {
     if world.get::<Sitting>(mob).is_some() && world.get::<Dead>(mob).is_none() {
         set_sitting(world, mob, false);
     }
 }
 
-/// `player` hurt `target`: its pets may join in.
-pub(crate) fn owner_hurt(world: &mut World, player: Option<Entity>, target: Entity) {
+/// The last time a pet hurt the mob, next to
+/// [`crate::entity::mob::state::LastPlayerHit`]: the packs tell the two apart
+/// (`killed_by_player` and `killed_by_player_or_pets`).
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+#[component(storage = "SparseSet")]
+pub struct LastPetHit {
+    pub tick: u64,
+}
+
+/// `hit` hurt `target`: a pet stands up, a player's pets may join in, and a
+/// pet's hit is remembered on its victim.
+pub(crate) fn after_hit(world: &mut World, target: Entity, hit: &Hit) {
+    stand_up_hurt(world, target);
+    let Some(attacker) = hit.attacker.filter(|attacker| *attacker != target) else {
+        return;
+    };
     let tick = world.resource::<TickCounter>().current;
-    if let Some(player) = player.filter(|player| *player != target)
-        && let Ok(mut player) = world.get_entity_mut(player)
-    {
-        player.insert(LastAttack { tick, target });
+    if hit.by_player {
+        if let Ok(mut player) = world.get_entity_mut(attacker) {
+            player.insert(LastAttack { tick, target });
+        }
+    } else if world.get::<PetOwner>(attacker).is_some() {
+        world.entity_mut(target).insert(LastPetHit { tick });
     }
 }
 
-/// Whether `killer` is a living mob a player owns
-/// (`killed_by_player_or_pets`).
-pub fn is_players_pet(world: &World, killer: Entity) -> bool {
-    world.get::<Dead>(killer).is_none() && world.get::<PetOwner>(killer).is_some()
+/// Whether a player's pet hurt `mob` within the window a player's own hit
+/// counts for ([`LAST_HIT_BY_PLAYER_TICKS`]); for a dying mob, before its
+/// death began.
+pub fn last_hit_by_pet(world: &World, mob: Entity) -> bool {
+    let at = world.get::<Dying>(mob).map_or_else(
+        || world.resource::<TickCounter>().current,
+        |dying| dying.remove_at_tick - u64::from(DEATH_TICKS),
+    );
+    world
+        .get::<LastPetHit>(mob)
+        .is_some_and(|hit| at.saturating_sub(hit.tick) < LAST_HIT_BY_PLAYER_TICKS)
 }

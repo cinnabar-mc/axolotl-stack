@@ -19,10 +19,10 @@ use crate::entity::components::{
     GameMode, Health, HeldSlot, MainInventory, Player, PlayerSession, PlayerUuid, Position,
     Rotation, RuntimeEntityId,
 };
-use crate::entity::definition::apply_pending_definitions;
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::definition::properties::ActorProperties;
+use crate::entity::definition::{GroupChange, apply_pending_definitions, queue_group_change};
 use crate::entity::mob::ai::MobBrain;
 use crate::entity::mob::components::color::color_of;
 use crate::entity::mob::components::variant::appearance_id;
@@ -33,7 +33,7 @@ use crate::entity::mob::components::{
 use crate::entity::mob::life::ageing::BabyAge;
 use crate::entity::mob::life::pets::{self, PetOwner, Sitting};
 use crate::entity::mob::persistence::{RestoreError, encode_for_tests, restore_mob};
-use crate::entity::mob::state::{AttackTarget, BreedCooldown, InLove, Persistent};
+use crate::entity::mob::state::{AttackTarget, BreedCooldown, InLove, MateRequest, Persistent};
 use crate::entity::mob::*;
 use crate::entity::player_life::hurt_player;
 use crate::entity::systems::BlockSource;
@@ -319,34 +319,20 @@ fn bones_tame_a_wolf() {
     assert!((25..=110).contains(&tries), "{tries} bones for 20 wolves");
 }
 
-/// A client may name any mob; the server tames, heals and commands only for
-/// a living player who stands beside it and can be found again.
+/// A player the server could never find again as the owner (no UUID) tames
+/// nothing and loses no bone.
 #[test]
-fn a_far_dead_or_unidentified_player_cannot_tame_or_command() {
+fn a_player_without_an_identity_cannot_tame() {
     let mut a = yard(2, GameMode::Survival);
     let wolf = a.adult(WOLF, GROUND);
     let player = a.player;
-    a.hold("minecraft:bone", 64);
-    let refused = |a: &mut Arena, why: &str| {
-        for _ in 0..40 {
-            a.interact(wolf);
-        }
-        assert_eq!(held_count(a), 64, "{why}: a bone was used");
-        assert!(!pets::is_tamed(a.world(), wolf), "{why}");
-    };
-    a.move_player(GROUND + DVec3::X * 8.0);
-    refused(&mut a, "eight blocks away");
-    a.move_player(GROUND + DVec3::X * 2.0);
-    a.world().get_mut::<Health>(player).unwrap().current = 0.0;
-    refused(&mut a, "dead");
-    a.world().get_mut::<Health>(player).unwrap().current = 20.0;
     a.world().entity_mut(player).remove::<PlayerUuid>();
-    refused(&mut a, "without an identity");
-    a.world().entity_mut(player).insert(PlayerUuid(OWNER));
-    tame(&mut a, wolf, "minecraft:bone");
-    a.move_player(GROUND + DVec3::X * 8.0);
-    a.interact(wolf);
-    assert!(flag(&mut a, wolf, actor_flags::SITTING), "told from afar");
+    a.hold("minecraft:bone", 64);
+    for _ in 0..40 {
+        a.interact(wolf);
+    }
+    assert_eq!(held_count(&mut a), 64);
+    assert!(!pets::is_tamed(a.world(), wolf));
 }
 
 /// `sittable`: only the owner makes a pet sit and stand.
@@ -521,6 +507,31 @@ fn a_wolf_attacks_what_its_owner_hits() {
             joined |= target(&mut a, wolf) == Some(victim);
         }
         assert_eq!(joined, joins, "{identifier}, sitting {sits}");
+    }
+}
+
+/// `behavior.owner_hurt_target`: hitting another player's cat does not set
+/// the wolf on it; hitting another player's wolf does.
+#[test]
+fn a_wolf_leaves_other_players_pets_alone_but_not_their_wolves() {
+    for (identifier, treat, joins) in [
+        ("minecraft:cat", "minecraft:cod", false),
+        (WOLF, "minecraft:bone", true),
+    ] {
+        let mut a = yard(26, GameMode::Creative);
+        let player = a.player;
+        let theirs = still(&mut a, identifier, GROUND + DVec3::X * 5.0);
+        a.world().entity_mut(player).insert(PlayerUuid(STRANGER));
+        tame(&mut a, theirs, treat);
+        a.world().entity_mut(player).insert(PlayerUuid(OWNER));
+        let wolf = pet_wolf(&mut a, GROUND);
+        punch(&mut a, theirs);
+        let mut joined = false;
+        for _ in 0..40 {
+            a.ticks(1);
+            joined |= target(&mut a, wolf) == Some(theirs);
+        }
+        assert_eq!(joined, joins, "{identifier}");
     }
 }
 
@@ -801,6 +812,56 @@ fn a_pup_has_its_parents_owner_coat_and_mixed_collar() {
     }
 }
 
+/// `offspring` of other mobs: a lamb's wool is its parents' two colours mixed
+/// (`combine_parent_colors`), and a mooshroom calf has a parent's colour.
+#[test]
+fn lambs_mix_their_parents_wool_and_calves_keep_their_colour() {
+    let born = |a: &mut Arena, parents: [Entity; 2]| {
+        for parent in parents {
+            a.hold("minecraft:wheat", 1);
+            a.interact(parent);
+            assert!(a.world().get::<InLove>(parent).is_some());
+        }
+        let world = a.world();
+        world.write_message(MateRequest {
+            a: parents[0],
+            b: parents[1],
+        });
+        a.ticks(1);
+        let world = a.world();
+        let mut query = world.query_filtered::<Entity, With<MobKind>>();
+        let babies: Vec<Entity> = query
+            .iter(world)
+            .filter(|mob| !parents.contains(mob))
+            .collect();
+        assert_eq!(babies.len(), 1);
+        babies[0]
+    };
+    let spots = [GROUND, GROUND + DVec3::Z * 2.0];
+
+    let mut a = yard(27, GameMode::Survival);
+    let sheep = spots.map(|feet| a.adult("minecraft:sheep", feet));
+    for (mob, dye) in sheep.into_iter().zip(["red", "yellow"]) {
+        a.hold(&format!("minecraft:{dye}_dye"), 1);
+        a.interact(mob);
+    }
+    let lamb = born(&mut a, sheep);
+    assert_eq!(color_of(a.world(), lamb), Some(1), "an orange lamb");
+
+    let mut a = yard(28, GameMode::Survival);
+    let brown = spots.map(|feet| {
+        let mob = a.adult("minecraft:mooshroom", feet);
+        let world = a.world();
+        let definition = &world.get::<MobKind>(mob).unwrap().0.definition;
+        let group = definition.group("minecraft:mooshroom_brown").unwrap();
+        queue_group_change(world, mob, GroupChange::Add(group)).unwrap();
+        apply_pending_definitions(world);
+        mob
+    });
+    let calf = born(&mut a, brown);
+    assert_eq!(variant(a.world(), calf), Some(1), "a brown calf");
+}
+
 /// `ageable`: meat brings a pup's adulthood a tenth of its youth closer, and
 /// a pup that grew up is an adult of full size.
 #[test]
@@ -856,6 +917,62 @@ fn the_biome_picks_a_wolfs_coat() {
             .set_biome(id);
         let wolf = a.adult(WOLF, GROUND);
         assert_eq!(variant(a.world(), wolf), Some(coat), "{biome}");
+    }
+}
+
+/// `experience_reward`, `killed_by_player`: the owner's hit counts for five
+/// seconds, whoever bites last. A pet's kill gives the experience by itself,
+/// but not what the spider's table keeps for players; a wild wolf's gives
+/// neither.
+#[test]
+fn an_owners_hit_counts_although_the_pet_bites_last() {
+    // The owner hits, ticks until the last bite, a pet bites; eyes, points.
+    for (owner_hits, ticks, tamed, eyes, points) in [
+        (true, 1, true, true, 5),
+        (true, 1, false, true, 5),
+        (true, 101, false, false, 0),
+        (false, 1, true, false, 5),
+        (false, 1, false, false, 0),
+    ] {
+        let case = format!("owner {owner_hits}, {ticks} ticks before, pet {tamed}");
+        let mut a = yard(25, GameMode::Creative);
+        let wolf = if tamed {
+            pet_wolf(&mut a, GROUND)
+        } else {
+            a.adult(WOLF, GROUND)
+        };
+        let player = a.player;
+        let kill = |a: &mut Arena| {
+            let spider = a.adult("minecraft:spider", GROUND + DVec3::X * 8.0);
+            let world = a.world();
+            if owner_hits {
+                let by_player = combat::Hit {
+                    by_player: true,
+                    ..hit(player, 1.0)
+                };
+                assert_eq!(combat::hurt_mob(world, spider, by_player), 1.0);
+            }
+            world.resource_mut::<crate::ecs::TickCounter>().current += ticks;
+            combat::hurt_mob(world, spider, hit(wolf, 1000.0));
+            spider
+        };
+        let mut found = 0;
+        for _ in 0..30 {
+            let spider = kill(&mut a);
+            found += a
+                .take_drops()
+                .iter()
+                .filter(|(item, _)| item == "minecraft:spider_eye")
+                .count();
+            a.world().despawn(spider);
+        }
+        assert_eq!(found > 0, eyes, "{case}: {found} eyes of 30 spiders");
+        kill(&mut a);
+        a.ticks(u64::from(constants::DEATH_TICKS) + 1);
+        let world = a.world();
+        let mut orbs = world.query::<&crate::entity::xp_orb::XpOrb>();
+        let given: u32 = orbs.iter(world).map(|orb| orb.value).sum();
+        assert_eq!(given, points, "{case}");
     }
 }
 

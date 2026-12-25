@@ -28,7 +28,8 @@ use crate::entity::definition::flags::ActorFlags;
 use crate::entity::mob::combat::send_actor_event;
 use crate::entity::mob::components::{ExperienceRewardConfig, LootConfig};
 use crate::entity::mob::events::{held_item, is_family};
-use crate::entity::mob::state::{Dead, LastHurt};
+use crate::entity::mob::life::pets::last_hit_by_pet;
+use crate::entity::mob::state::{Dead, LastHurt, LastPlayerHit};
 use crate::entity::mob::{MobKind, constants};
 use crate::entity::xp_orb::spawn_experience;
 use crate::entity::{EntityRandom, spawn_item_drop};
@@ -41,15 +42,28 @@ use crate::server::game::{LootContext, LootLevel, loot_stacks};
 #[component(storage = "SparseSet")]
 pub struct Dying {
     pub remove_at_tick: u64,
+    /// Whether the death was a player's kill, settled when it began: the
+    /// experience comes at the end of the animation, when the player's hit
+    /// may be too long ago to count.
+    pub killed_by_player: bool,
 }
 
-/// Whether the last hit on `mob` came from a player recently enough to
-/// count as a player kill ([`constants::LAST_HIT_BY_PLAYER_TICKS`]).
+/// Whether a player hit `mob` recently enough to count as a player kill
+/// ([`constants::LAST_HIT_BY_PLAYER_TICKS`]), whatever hurt it since (its
+/// burning after a Fire Aspect hit). For a dying mob, whether it did when the
+/// death began.
 pub fn last_hit_by_player(world: &World, mob: Entity) -> bool {
+    if let Some(dying) = world.get::<Dying>(mob) {
+        return dying.killed_by_player;
+    }
     let now = world.resource::<TickCounter>().current;
-    world.get::<LastHurt>(mob).is_some_and(|hurt| {
-        hurt.by_player && now.saturating_sub(hurt.tick) < constants::LAST_HIT_BY_PLAYER_TICKS
-    })
+    let recent = |tick: u64| now.saturating_sub(tick) < constants::LAST_HIT_BY_PLAYER_TICKS;
+    world
+        .get::<LastHurt>(mob)
+        .is_some_and(|hurt| hurt.by_player && recent(hurt.tick))
+        || world
+            .get::<LastPlayerHit>(mob)
+            .is_some_and(|hit| recent(hit.tick))
 }
 
 /// Start the death of `mob`: mark it, tell viewers and drop its loot.
@@ -58,15 +72,16 @@ pub fn begin_death(world: &mut World, mob: Entity) {
         return;
     }
     let now = world.resource::<TickCounter>().current;
+    let killed_by_player = last_hit_by_player(world, mob);
     world.entity_mut(mob).insert((
         Dead,
         Dying {
             remove_at_tick: now + u64::from(constants::DEATH_TICKS),
+            killed_by_player,
         },
     ));
     send_actor_event(world, mob, EnumsActorEvent::Death, 0);
     drop_loot(world, mob);
-    let killed_by_player = last_hit_by_player(world, mob);
     crate::entity::mob::gear::drops::drop_equipment(world, mob, killed_by_player);
 }
 
@@ -113,10 +128,7 @@ fn drop_loot(world: &mut World, mob: Entity) {
         tool: tool.as_ref(),
         block: None,
         killed_by_player,
-        killed_by_pet: world
-            .get::<LastHurt>(mob)
-            .and_then(|hurt| hurt.attacker)
-            .is_some_and(|killer| crate::entity::mob::life::pets::is_players_pet(world, killer)),
+        killed_by_pet: last_hit_by_pet(world, mob),
         looting: tool
             .as_ref()
             .map_or(0, |tool| tool.enchantment_level(Enchantment::Looting)),
@@ -165,7 +177,8 @@ pub fn experience_reward(world: &mut World, mob: Entity, expr: &Expr) -> u32 {
     let mut ctx = RewardMolang {
         world,
         mob,
-        last_hit_by_player: last_hit_by_player(world, mob),
+        // A pet's bite counts for the experience as its owner's hit does.
+        last_hit_by_player: last_hit_by_player(world, mob) || last_hit_by_pet(world, mob),
         rng: StdRng::seed_from_u64(seed),
     };
     match evaluate_num(expr, &mut ctx) {

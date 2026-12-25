@@ -24,6 +24,17 @@ pub struct LastHurt {
     pub by_player: bool,
 }
 
+/// The last time a player hurt the mob. [`LastHurt`] names the last hit of
+/// any kind, so a mob that burns to death after a player's Fire Aspect hit
+/// would lose who set it alight. Written by combat; read by death handling
+/// (loot and experience of a player kill).
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+#[component(storage = "SparseSet")]
+pub struct LastPlayerHit {
+    /// Server tick (`TickCounter::current`) of the hit.
+    pub tick: u64,
+}
+
 /// The last melee hit the mob dealt that hurt its target. Written by
 /// `mob::combat::melee`; read by anger (`broadcast_anger_on_attack`). A
 /// player carries the last actor it hurt in any way (`mob::life::pets`),
