@@ -187,6 +187,43 @@ fn a_loaded_chunk_brings_its_lodestones_back() {
     assert_eq!(tracked(&slot(&mut h, 0)), handle);
 }
 
+/// Where a lodestone is, a player is told only of those whose compass it has
+/// or had when it asked.
+#[test]
+fn only_a_player_with_its_compass_is_told_where_a_lodestone_is() {
+    let mut h = beside_a_lodestone(1);
+    click(&mut h, LODESTONE);
+    let compass = slot(&mut h, 0);
+    let handle = tracked(&compass);
+    let player = h.player;
+    h.clear();
+    h.drain();
+    let asked = |h: &mut Replay| {
+        ask(h, handle);
+        told(h).pop().expect("an answer").0
+    };
+    assert_eq!(asked(&mut h), Action::Notfound);
+
+    // In a chest: only while it is open.
+    let chest = IVec3::new(3, -60, 1);
+    h.set(chest, "minecraft:chest");
+    let set = containers::command_set_container_slot(h.world(), chest, 4, compass.clone());
+    assert!(set);
+    assert_eq!(asked(&mut h), Action::Notfound);
+    assert!(containers::open(h.world(), player, chest));
+    assert_eq!(asked(&mut h), Action::Update);
+    // It asked with the compass before it, so it stays told.
+    let set = containers::command_set_container_slot(h.world(), chest, 4, ItemStack::empty());
+    assert!(set);
+    assert_eq!(asked(&mut h), Action::Update);
+
+    // Who never had one hears nothing when the lodestone goes.
+    h.world().entity_mut(player).remove::<Asked>();
+    h.set(LODESTONE, "minecraft:air");
+    h.tick();
+    assert!(told(&mut h).is_empty());
+}
+
 #[test]
 fn a_client_that_keeps_asking_is_answered_so_often_a_tick() {
     let mut h = beside_a_lodestone(1);

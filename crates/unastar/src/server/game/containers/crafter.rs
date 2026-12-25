@@ -33,6 +33,7 @@ use crate::entity::components::{ContainerWindows, Inventory, ScreenKind};
 use crate::entity::mob::net::sound::play_level_sound;
 use crate::item::ItemStack;
 use crate::registry::block::StateValue;
+use crate::world::block_entity::BlockEntity;
 
 /// The slots of a crafter.
 const SLOTS: usize = 9;
@@ -214,11 +215,7 @@ pub(super) fn craft(world: &mut World, pos: IVec3) {
     show_crafting(world, pos, CRAFTING_TICKS);
     let mut containers = world.resource_mut::<BlockContainers>();
     let done = containers.tick + u64::from(CRAFTING_TICKS);
-    containers
-        .crafting
-        .entry(done)
-        .or_default()
-        .insert(pos.to_array());
+    containers.show_crafting_until(done, pos.to_array());
     let shot = Shot::new(world, pos);
     for stack in made {
         put_out(world, &shot, stack);
@@ -257,6 +254,18 @@ fn show_crafting(world: &mut World, pos: IVec3, ticks: u8) {
         super::super::blocks::write_block(world, pos, next, false);
     }
     show(world, pos);
+}
+
+/// How long a crafter saved as `actor` still shows that it crafted, `None`
+/// when it does not: its chunk was unloaded meanwhile.
+pub(super) fn ticks_left(actor: &BlockEntity) -> Option<u64> {
+    let fields = actor.bedrock_compound()?.ok()?;
+    match fields.0.get("crafting_ticks_remaining") {
+        Some(NBTTag::Int(ticks)) if ticks.0 > 0 => {
+            Some(u64::from(ticks.0.unsigned_abs()).min(u64::from(CRAFTING_TICKS)))
+        }
+        _ => None,
+    }
 }
 
 /// The crafters that crafted [`CRAFTING_TICKS`] before `tick` are done.

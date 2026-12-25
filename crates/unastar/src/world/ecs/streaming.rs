@@ -274,6 +274,19 @@ pub struct ChunkNetCache {
 }
 
 impl ChunkNetCache {
+    /// Whether sub-chunk `sub_y` of `chunk` is known to be the blob `id`
+    /// still. `false` as well while its encoding is not current.
+    pub fn still_is(&self, chunk: &Chunk, sub_y: i32, id: u64) -> bool {
+        self.encoded
+            .as_ref()
+            .filter(|encoded| encoded.is_current(chunk))
+            .and_then(|encoded| {
+                let index = usize::try_from(sub_y - LOWEST_SUBCHUNK).ok()?;
+                encoded.subchunks.get(index)?.payload.as_ref()
+            })
+            .is_some_and(|blob| blob.id == id)
+    }
+
     pub fn new(encoded: Arc<EncodedColumn>) -> Self {
         Self {
             encoded: Some(encoded),

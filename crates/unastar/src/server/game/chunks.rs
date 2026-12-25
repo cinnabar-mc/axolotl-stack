@@ -281,19 +281,25 @@ fn first_offsets(
         .collect()
 }
 
-/// Whether `entries` may be sent by the ids of their blobs, which `cache`
-/// then remembers. An answer without terrain names none.
-fn by_id(entries: &[SubChunkPacketPayloadSubChunkPacketData], cache: &mut BlobCache) -> bool {
-    let blobs: Vec<Blob> = entries
+/// Whether `entries`, sub-chunks around `center`, may be sent by the ids of
+/// their blobs, which `cache` then remembers. An answer without terrain names
+/// none.
+fn by_id(
+    center: &SubChunkPos,
+    entries: &[SubChunkPacketPayloadSubChunkPacketData],
+    cache: &mut BlobCache,
+) -> bool {
+    let blobs: Vec<(Blob, [i32; 3])> = entries
         .iter()
         .filter_map(|entry| {
-            Some(Blob {
+            let blob = Blob {
                 id: entry.blob_id?,
                 data: entry.serialized_sub_chunk.clone()?,
-            })
+            };
+            Some((blob, absolute(center, &entry.sub_chunk_pos_offset)))
         })
         .collect();
-    !blobs.is_empty() && cache.offer(&blobs, Instant::now())
+    !blobs.is_empty() && cache.offer_sub_chunks(&blobs, Instant::now())
 }
 
 /// Sends `entries` as answers to `req`: the terrain itself or, to a client
@@ -307,7 +313,7 @@ fn send_answer(
     for mut sub_chunk_data in split_answer(entries) {
         let cache_enabled = cache
             .as_deref_mut()
-            .is_some_and(|cache| by_id(&sub_chunk_data, cache));
+            .is_some_and(|cache| by_id(&req.center_pos, &sub_chunk_data, cache));
         for entry in &mut sub_chunk_data {
             if !cache_enabled {
                 entry.blob_id = None;

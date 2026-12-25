@@ -407,8 +407,7 @@ fn send_column(
     dimension: i32,
     now: Instant,
 ) -> bool {
-    let by_id =
-        cache.is_some_and(|cache| cache.offer(std::slice::from_ref(encoded.biome_blob()), now));
+    let by_id = cache.is_some_and(|cache| cache.offer(encoded.biome_blob(), now));
     let packet = if by_id {
         encoded.cached_level_chunk(pos.0, pos.1, dimension)
     } else {

@@ -5,7 +5,9 @@
 //! same number in its block actor (both tags as public documentation lists
 //! them). A client that shows such a compass asks for the number
 //! (`PositionTrackingDBClientRequest`) and is told where the lodestone is, or
-//! that there is none ([`answer`]); when one goes, every player hears it.
+//! that there is none ([`answer`]); when one comes or goes, those who know its
+//! number hear it. Where a lodestone is, only a player with its compass is
+//! told ([`knows`]): the numbers of a BDS world count from 1.
 //! The answer's fields are those public server software sends.
 //!
 //! BDS counts the numbers up and keeps the list in the world's own records.
@@ -13,7 +15,7 @@
 //! drawn at random ([`Lodestones::fresh_handle`]), so that a new lodestone never takes the
 //! number of one whose chunk has not been loaded since the server started.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
@@ -28,10 +30,14 @@ use jolyne::valentine::{
 use zuri_nbt::{NBTTag, encoding::NetworkLittleEndian, tag};
 
 use super::block_actors::{self, byte, int, string};
+use super::containers;
 use super::item_use::{give_or_drop, set_slot};
 use super::types::BlockRegistryResource;
 use crate::ecs::TickCounter;
-use crate::entity::components::{GameMode, PlayerSession};
+use crate::entity::components::{
+    ContainerWindows, GameMode, Inventory, MainInventory, OffhandSlot, PlayerSession, PlayerUi,
+    ScreenKind,
+};
 use crate::entity::mob::net::sound::play_level_sound;
 use crate::entity::systems::BlockSource;
 use crate::item::ItemStack;
@@ -56,6 +62,10 @@ const FIRST_HANDLE: i32 = 1 << 30;
 /// Requests of one player answered in a tick: more than the compasses a
 /// client can come to see at once (its inventory and a double chest).
 const MAX_REQUESTS: u16 = 128;
+
+/// Numbers remembered of the compasses a player asked for; the oldest goes
+/// first.
+const MAX_ASKED: usize = 256;
 
 /// The `status` of a lodestone that is there and of one that is not.
 const STATUS_FOUND: u8 = 0;
@@ -104,6 +114,11 @@ struct Requests {
     count: u16,
 }
 
+/// The numbers a player asked for while it had their compass: its client goes
+/// on showing them.
+#[derive(Component, Debug, Default)]
+struct Asked(VecDeque<i32>);
+
 /// Add what lodestones need to a server's world.
 pub(crate) fn install(world: &mut World) {
     world.init_resource::<Lodestones>();
@@ -138,7 +153,7 @@ fn note_loaded(
             && lodestones.note(handle.0, pos)
         {
             let handle = handle.0;
-            commands.queue(move |world: &mut World| tell_all(world, Action::Update, handle, pos));
+            commands.queue(move |world: &mut World| tell(world, Action::Update, handle, pos));
         }
     }
 }
@@ -159,7 +174,7 @@ fn note_replaced(
         return;
     }
     if let Some(handle) = lodestones.forget(pos) {
-        commands.queue(move |world: &mut World| tell_all(world, Action::Destroy, handle, pos));
+        commands.queue(move |world: &mut World| tell(world, Action::Destroy, handle, pos));
     }
 }
 
@@ -227,9 +242,11 @@ pub(crate) fn answer(
         return;
     }
     let handle = request.id.value;
-    let found = world
-        .get_resource::<Lodestones>()
+    let found = knows(world, player, handle)
+        .then(|| world.get_resource::<Lodestones>())
+        .flatten()
         .and_then(|lodestones| lodestones.blocks.get(&handle).copied());
+    // One it may not know of is as one that is not there.
     let packet = match found {
         Some(pos) => broadcast_packet(world, Action::Update, handle, pos),
         None => broadcast_packet(world, Action::Notfound, handle, IVec3::ZERO),
@@ -237,6 +254,63 @@ pub(crate) fn answer(
     if let Some(packet) = packet {
         block_actors::send(world, player, packet);
     }
+}
+
+/// Whether `player` may know where the lodestone `handle` is: it has a
+/// compass with the number, in its inventory or the container it has open, or
+/// asked for the number when it had one. That is remembered here.
+fn knows(world: &mut World, player: Entity, handle: i32) -> bool {
+    let asked = |asked: &Asked| asked.0.contains(&handle);
+    if world.get::<Asked>(player).is_some_and(asked) {
+        return true;
+    }
+    if !has_compass(world, player, handle) {
+        return false;
+    }
+    let Ok(mut player) = world.get_entity_mut(player) else {
+        return false;
+    };
+    if !player.contains::<Asked>() {
+        player.insert(Asked::default());
+    }
+    if let Some(mut asked) = player.get_mut::<Asked>() {
+        if asked.0.len() >= MAX_ASKED {
+            asked.0.pop_front();
+        }
+        asked.0.push_back(handle);
+    }
+    true
+}
+
+/// Whether `player` sees a compass with the number `handle` in a slot of its
+/// own or of the container it has open.
+fn has_compass(world: &mut World, player: Entity, handle: i32) -> bool {
+    let points_there = |stack: &ItemStack| {
+        stack.item_id() == LODESTONE_COMPASS
+            && item_tag(stack).is_some_and(|fields| {
+                matches!(fields.0.get(TRACKING_HANDLE), Some(NBTTag::Int(there)) if there.0 == handle)
+            })
+    };
+    let in_slots = |slots: &Inventory| slots.slots().iter().any(points_there);
+    let carried = world
+        .get::<MainInventory>(player)
+        .is_some_and(|main| in_slots(&main.0))
+        || world
+            .get::<OffhandSlot>(player)
+            .is_some_and(|offhand| points_there(&offhand.0))
+        || world
+            .get::<PlayerUi>(player)
+            .is_some_and(|ui| in_slots(&ui.0));
+    if carried {
+        return true;
+    }
+    let screen = world
+        .get::<ContainerWindows>(player)
+        .map(ContainerWindows::screen);
+    let Some(ScreenKind::Block(screen)) = screen else {
+        return false;
+    };
+    containers::window_slots(world, player, screen).is_some_and(|slots| in_slots(&slots))
 }
 
 /// Counts a request of `player`: whether it is still answered this tick.
@@ -261,14 +335,17 @@ fn may_ask(world: &mut World, player: Entity) -> bool {
     true
 }
 
-/// Tell every player what became of the lodestone at `pos`.
-fn tell_all(world: &mut World, action: Action, handle: i32, pos: IVec3) {
+/// Tell the players who know the lodestone at `pos` what became of it.
+fn tell(world: &mut World, action: Action, handle: i32, pos: IVec3) {
     let Some(packet) = broadcast_packet(world, action, handle, pos) else {
         return;
     };
-    let mut sessions = world.query::<&PlayerSession>();
-    for session in sessions.iter(world) {
-        let _ = session.send(packet.clone());
+    let mut sessions = world.query_filtered::<Entity, With<PlayerSession>>();
+    let players: Vec<Entity> = sessions.iter(world).collect();
+    for player in players {
+        if knows(world, player, handle) {
+            block_actors::send(world, player, packet.clone());
+        }
     }
 }
 

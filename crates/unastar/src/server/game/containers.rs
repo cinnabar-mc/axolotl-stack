@@ -106,6 +106,13 @@ pub struct BlockContainers {
     crafting: BTreeMap<u64, BTreeSet<[i32; 3]>>,
 }
 
+impl BlockContainers {
+    /// The crafter at `pos` stops showing that it crafted in tick `done`.
+    fn show_crafting_until(&mut self, done: u64, pos: [i32; 3]) {
+        self.crafting.entry(done).or_default().insert(pos);
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 struct DueSound {
     due: u64,
@@ -1277,6 +1284,12 @@ pub fn register_chunk_tickers(
             .and_then(|entry| ContainerKind::from_block(&entry.string_id));
         if kind.is_some_and(ContainerKind::ticks) {
             containers.ticking.insert([x, y, z]);
+        }
+        if kind == Some(ContainerKind::Crafter)
+            && let Some(ticks) = crafter::ticks_left(actor)
+        {
+            let done = containers.tick + ticks;
+            containers.show_crafting_until(done, [x, y, z]);
         }
     }
 }

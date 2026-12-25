@@ -1102,6 +1102,7 @@ impl GameServer {
                 appearance::equipment::show_reported_hands,
                 crate::server::player_view::sync_player_viewers,
                 broadcast_block_updates,
+                client_packets::send_owed_blobs,
                 sync_actor_viewers,
                 crate::entity::mob::leash::knot::sync_knot_viewers,
                 crate::entity::painting::sync_viewers,

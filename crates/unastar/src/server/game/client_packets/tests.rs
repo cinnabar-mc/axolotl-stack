@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::entity::components::{Position, SpatialChunk};
+use crate::registry::BlockRegistry;
 use crate::server::broadcast::EntityGrid;
 use crate::server::game::capture_replay::{FEET, Replay};
 use crate::server::game::packet_queues::{ChunkAction, ChunkPacketQueue};
@@ -347,7 +348,9 @@ fn missing_blobs_are_sent_like_bds() {
     blob_cache_claimed(&mut world, sender, &claim(true));
     let offer = |world: &mut World| {
         let mut cache = world.get_mut::<BlobCache>(sender).unwrap();
-        assert!(cache.offer(&blobs, std::time::Instant::now()));
+        for blob in &blobs {
+            assert!(cache.offer(blob, std::time::Instant::now()));
+        }
     };
     offer(&mut world);
     // Claiming again forgets nothing.
@@ -386,7 +389,9 @@ fn many_missing_blobs_are_split_between_packets() {
     };
     blob_cache_claimed(&mut world, sender, &claim);
     let mut cache = world.get_mut::<BlobCache>(sender).unwrap();
-    assert!(cache.offer(&blobs, std::time::Instant::now()));
+    for blob in &blobs {
+        assert!(cache.offer(blob, std::time::Instant::now()));
+    }
     let status = ClientCacheBlobStatusPacket {
         missing_ids: blobs.iter().map(|blob| blob.id).collect(),
         found_ids: Vec::new(),
@@ -507,6 +512,141 @@ fn a_client_with_a_cache_is_sent_ids_and_then_what_it_lacks() {
         Some(&sent[0].blob_data),
         plain.serialized_sub_chunk.as_ref()
     );
+}
+
+/// A block that changes after its sub-chunk was offered and before the client
+/// asks for the blob: the client is sent the old terrain and then what became
+/// of it, both layers and the block actors.
+#[test]
+fn what_changed_since_the_offer_follows_the_blob() {
+    use crate::server::game::blocks::{set_block, store_layer};
+    let (later, breaks, wets, barrel) = (
+        IVec3::new(1, -61, 1),
+        IVec3::new(1, -61, 0),
+        IVec3::new(2, -61, 0),
+        IVec3::new(3, -61, 0),
+    );
+    let mut h = Replay::new();
+    let player = h.player;
+    let claim = ClientCacheStatusPacket {
+        iscachesupported: true,
+    };
+    blob_cache_claimed(h.world(), player, &claim);
+    let state = |name: &str| {
+        BlockRegistry::vanilla()
+            .default_state_id_by_name(name)
+            .unwrap()
+    };
+    let offer = |world: &mut World| {
+        let chunk = world
+            .resource::<ChunkManager>()
+            .get_by_coords(0, 0)
+            .unwrap();
+        let ids = block_network_ids(world);
+        let chunk = &world.get::<ChunkData>(chunk).unwrap().inner;
+        let blob = Blob::new(chunk.encode_subchunk(-4, ids).unwrap().into());
+        let id = blob.id;
+        let mut cache = world.get_mut::<BlobCache>(player).unwrap();
+        assert!(cache.offer_sub_chunks(&[(blob, [0, -4, 0])], Instant::now()));
+        id
+    };
+    let missing = |id| ClientCacheBlobStatusPacket {
+        missing_ids: vec![id],
+        found_ids: Vec::new(),
+    };
+
+    let id = offer(h.world());
+    set_block(h.world(), breaks, state("minecraft:air"), false);
+    store_layer(h.world(), wets, state("minecraft:water")).unwrap();
+    let fields = crate::server::game::block_actors::header("Barrel", barrel);
+    crate::server::game::block_actors::write(h.world(), barrel, zuri_nbt::tag::Compound(fields))
+        .unwrap();
+    h.tick();
+    h.drain();
+    answer_blob_status(h.world(), player, &missing(id));
+    let ids = block_network_ids(h.world());
+    let sent = h.drain();
+    let [
+        McpePacketData::ClientCacheMissResponsePacket(blobs),
+        McpePacketData::UpdateSubChunkBlocksPacket(changes),
+        McpePacketData::BlockActorDataPacket(actor),
+    ] = &sent[..]
+    else {
+        panic!("the blob, the blocks and the actor: {sent:?}");
+    };
+    assert_eq!(blobs.missing_blobs[0].blob_id, id);
+    let places = |list: &[jolyne::valentine::types::UpdateSubChunkNetworkBlockInfo]| {
+        list.iter()
+            .map(|block| {
+                let pos = &block.pos;
+                (IVec3::new(pos.x, pos.y, pos.z), block.runtime_id)
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        places(&changes.blocks_changed.blocks_changed_standards),
+        [(breaks, ids.to_wire(state("minecraft:air")))]
+    );
+    assert_eq!(
+        places(&changes.blocks_changed.blocks_changed_extras),
+        [(wets, ids.to_wire(state("minecraft:water")))]
+    );
+    let at = &actor.block_position;
+    assert_eq!(IVec3::new(at.x, at.y, at.z), barrel);
+
+    // Nothing changed: nothing follows. Only the asked-for terrain does.
+    let id = offer(h.world());
+    answer_blob_status(h.world(), player, &missing(id));
+    assert_eq!(h.drain().len(), 1);
+
+    // A client that had the blob saw the changes in their order.
+    let id = offer(h.world());
+    set_block(h.world(), later, state("minecraft:dirt"), false);
+    h.tick();
+    h.drain();
+    let found = ClientCacheBlobStatusPacket {
+        missing_ids: Vec::new(),
+        found_ids: vec![id],
+    };
+    answer_blob_status(h.world(), player, &found);
+    assert_eq!(h.drain().len(), 1);
+}
+
+/// A full queue takes no blob: it stays owed and goes out later, once.
+#[test]
+fn a_blob_that_did_not_fit_the_queue_is_sent_later() {
+    use bevy_ecs::system::RunSystemOnce;
+    let (mut world, player, _own, _) = pair(1);
+    let (tx, mut own) = mpsc::channel(1);
+    world.get_mut::<PlayerSession>(player).unwrap().outbound_tx = tx;
+    let claim = ClientCacheStatusPacket {
+        iscachesupported: true,
+    };
+    blob_cache_claimed(&mut world, player, &claim);
+    let blob = Blob::new(vec![7; 100].into());
+    let mut cache = world.get_mut::<BlobCache>(player).unwrap();
+    assert!(cache.offer(&blob, Instant::now()));
+    let filler = || McpePacket::from(claim.clone());
+    assert!(world.get::<PlayerSession>(player).unwrap().send(filler()));
+    let status = ClientCacheBlobStatusPacket {
+        missing_ids: vec![blob.id],
+        found_ids: Vec::new(),
+    };
+    answer_blob_status(&mut world, player, &status);
+    world.run_system_once(send_owed_blobs).unwrap();
+    assert!(matches!(
+        own.try_recv().unwrap().data,
+        McpePacketData::ClientCacheStatusPacket(_)
+    ));
+    assert!(own.try_recv().is_err());
+
+    world.run_system_once(send_owed_blobs).unwrap();
+    let McpePacketData::ClientCacheMissResponsePacket(sent) = own.try_recv().unwrap().data else {
+        panic!("a miss response");
+    };
+    assert_eq!(sent.missing_blobs[0].blob_data, blob.data);
+    world.run_system_once(send_owed_blobs).unwrap();
+    assert!(own.try_recv().is_err());
 }
 
 #[test]

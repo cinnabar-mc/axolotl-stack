@@ -503,6 +503,14 @@ impl SecondaryStorage {
     }
 }
 
+/// What [`Chunk::changes_since`] found.
+#[derive(Debug, Default)]
+pub struct SectionChanges<'a> {
+    /// World position, layer (1: the liquid) and state.
+    pub blocks: Vec<([i32; 3], u8, u32)>,
+    pub actors: Vec<&'a BlockEntity>,
+}
+
 /// A single 16x16x16 sub-chunk.
 ///
 /// Like Java's `LevelChunkSection`, it counts primary cells that are not air in
@@ -1226,6 +1234,59 @@ impl Chunk {
             }
         }
         Some(out)
+    }
+
+    /// What is different in section `y_index` now from `sent`, what
+    /// [`Self::encode_subchunk`] made of it earlier with the same `ids`: the
+    /// blocks of both layers, and the actors as they are now if one of them
+    /// or a block changed (a block sent again takes its actor from a client).
+    pub fn changes_since(
+        &self,
+        y_index: i32,
+        ids: crate::registry::block::BlockNetworkIds,
+        sent: &[u8],
+    ) -> Result<SectionChanges<'_>, String> {
+        let mut changes = SectionChanges::default();
+        let now = self
+            .encode_subchunk(y_index, ids)
+            .ok_or_else(|| format!("no section {y_index}"))?;
+        if now == sent {
+            return Ok(changes);
+        }
+        let storages = usize::from(*sent.get(1).ok_or("no storage count")?);
+        let mut offset = 3;
+        let mut before = Vec::with_capacity(storages);
+        for _ in 0..storages {
+            let rest = sent.get(offset..).ok_or("truncated storages")?;
+            let (storage, used) = PalettedStorage::decode_runtime(rest)?;
+            before.push(storage);
+            offset += used;
+        }
+        let air = ids.to_wire(*blocks::AIR);
+        let base = [self.x * 16, y_index * 16, self.z * 16];
+        for layer in 0..=1u8 {
+            let before = before.get(usize::from(layer));
+            for cell in 0..BLOCKS_PER_SUBCHUNK {
+                let [x, z, y] = [cell >> 8, (cell >> 4) & 15, cell & 15];
+                let position = [base[0] + x as i32, base[1] + y as i32, base[2] + z as i32];
+                let state = self.get_block_layer(x as u8, position[1] as i16, z as u8, layer);
+                let was = before.map_or(air, |storage| storage.get_block(x, y, z));
+                if ids.to_wire(state) != was {
+                    changes.blocks.push((position, layer, state));
+                }
+            }
+        }
+        let actors: Vec<&BlockEntity> = self
+            .block_entities
+            .iter()
+            .filter(|actor| actor.position()[1] >> 4 == y_index)
+            .collect();
+        let actors_now = actors.iter().map(|actor| actor.network_nbt().0.len());
+        let actor_bytes: usize = actors_now.sum();
+        if !changes.blocks.is_empty() || now[now.len() - actor_bytes..] != sent[offset..] {
+            changes.actors = actors;
+        }
+        Ok(changes)
     }
 
     /// The first block state in this chunk's saved storages (both layers of

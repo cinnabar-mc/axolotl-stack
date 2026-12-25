@@ -227,6 +227,72 @@ fn dyeing_a_shulker_box_does_not_empty_it() {
     });
 }
 
+/// Two boxes with different contents become two boxes, each with its own.
+#[test]
+fn two_different_shulker_boxes_are_dyed_apart() {
+    with_world(GameMode::Survival, |h| {
+        crafter(h, &[(1, "minecraft:red_dye", 2)]);
+        h.place(FRONT, "minecraft:chest", &[north()]);
+        let contents = |kept: i32| {
+            let mut fields = zuri_nbt::tag::Compound::default();
+            let kept = zuri_nbt::NBTTag::Int(zuri_nbt::tag::Int(kept));
+            fields.0.insert("Kept".into(), kept);
+            fields
+        };
+        for kept in [3, 4] {
+            let full = crate::item::enchant::with_item_tag(
+                &stack("minecraft:undyed_shulker_box", 1),
+                contents(kept),
+            );
+            let full = full.into_slot();
+            assert!(command_set_container_slot(h.world(), AT, 0, full));
+            power(h);
+        }
+        let chest = h.saved(FRONT);
+        for (slot, kept) in [3, 4].into_iter().enumerate() {
+            let dyed = chest.items.item(slot).unwrap();
+            assert_eq!(
+                (dyed.item_id(), dyed.count),
+                ("minecraft:red_shulker_box", 1)
+            );
+            let fields = crate::item::enchant::item_tag(dyed);
+            assert_eq!(fields, Some(contents(kept)));
+        }
+        assert!(chest.items.item(2).unwrap().is_empty());
+        assert!(held(h, AT).is_empty());
+    });
+}
+
+/// A crafter unloaded while it showed that it crafted is done with that a few
+/// ticks after it is loaded again.
+#[test]
+fn a_crafter_that_loads_while_crafting_is_soon_done() {
+    with_world(GameMode::Survival, |h| {
+        let pos = IVec3::new(20, 64, 3);
+        let state = h.state("minecraft:crafter", &[("crafting", StateValue::Byte(1))]);
+        let mut saved = BlockContainer::new(ContainerKind::Crafter, pos);
+        saved.crafting_ticks = 6;
+        let mut chunk = Chunk::new(1, 0);
+        chunk.set_block(4, 64, 3, state);
+        assert!(
+            chunk.set_block_entity(BlockEntity::from_bedrock_compound(saved.encode()).unwrap())
+        );
+        let world = h.world();
+        let entity = world
+            .spawn((ChunkData::new(chunk), ChunkStateFlags::default()))
+            .id();
+        world
+            .resource_mut::<ChunkManager>()
+            .insert(ChunkPosition::new(1, 0), entity);
+        let crafting = |h: &mut Harness| state_value(h.world(), pos, "crafting");
+        h.tick(5);
+        assert_eq!(crafting(h), Some(StateValue::Byte(1)));
+        h.tick(1);
+        assert_eq!(crafting(h), Some(StateValue::Byte(0)));
+        assert_eq!(container(h.world(), pos).unwrap().crafting_ticks, 0);
+    });
+}
+
 #[test]
 fn a_player_switches_the_empty_slots_of_the_crafter_it_has_open() {
     with_world(GameMode::Survival, |h| {

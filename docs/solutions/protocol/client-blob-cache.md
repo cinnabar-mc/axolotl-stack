@@ -39,13 +39,21 @@ does for `LevelChunk` and, for sub-chunks, what Mojang's sub-chunk notes say
   still go out whole.
 - `EncodedColumn` hashes its biomes (without the border byte) and each sub-chunk once per chunk
   revision, away from the tick.
-- An id is only sent when its blob fits what the client may owe an answer for (1 MiB, 4096 blobs);
+- An id is only sent when its blob fits what the client may owe an answer for (1 MiB, 4096 blobs and as
+  many sub-chunks);
   otherwise that packet carries the terrain. So nothing is thrown away that a client may still ask
   for, and one that never answers costs a bounded amount and falls back to whole chunks.
 - The bound also keeps a client that asks for everything at once below the transport's queue limit:
   a blob's bytes leave outside the send window, which charged them when the id was sent.
-- Duplicate ids are normal (flat biomes, equal sections). A blob is forgotten when it is first
-  answered for; a second request for it gets nothing, as public servers do.
+- Duplicate ids are normal (flat biomes, equal sections). A blob is forgotten when the client has it
+  or was sent it; a second request for it gets nothing, as public servers do.
+- **A blob is as old as its offer.** A block that changes between the offer and the client's answer
+  goes out as an `UpdateBlock` first and the old terrain after it: a ghost block. So the cache keeps
+  which sub-chunks a blob stood for, and after sending it the server compares it with the sub-chunk
+  as it is now and sends the blocks of both layers and the block actors that differ
+  (`Chunk::changes_since`).
+- **A full outbound queue refuses packets** (`PlayerSession::send` returns `false`). A blob stays owed
+  until its packet was taken and is tried again each tick; forgetting it first left a hole for good.
 
 Still to measure on BDS: a cached `SubChunk` answer. Add `SubChunkRequest` to the extractor's input
 stream and rerun `cache-miss`; compare `cache_enabled`, `blob_id`, the payload beside it, and what

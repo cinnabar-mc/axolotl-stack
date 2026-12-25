@@ -35,7 +35,10 @@ number is in the lodestone's block actor, where BDS has it too.
 ### Consequences
 
 - Good, because no two lodestones share a number, also across restarts.
-- Good, because a client cannot find lodestones by asking for number after number.
+- Neutral, because the numbers are no protection: those of a world BDS saved count from 1, and a client can
+  ask for any. So the position of a lodestone is told only to a player with its compass, in the inventory
+  or the open container, or one that asked for the number when it had the compass. Every other number is
+  answered as if there were no such lodestone.
 - Bad, because the numbers differ from the ones BDS would give.
 - Bad, because after a restart a compass points nowhere until its lodestone's chunk was loaded once. That
   is the parity gap of the two `PositionTrackingDB` packets, and counting like BDS can replace this once
@@ -44,4 +47,5 @@ number is in the lodestone's block actor, where BDS has it too.
 ### Confirmation
 
 `crates/unastar/src/server/game/lodestone/tests.rs`
-(`numbers_are_drawn_above_those_of_bds_and_kept`, `a_loaded_chunk_brings_its_lodestones_back`).
+(`numbers_are_drawn_above_those_of_bds_and_kept`, `a_loaded_chunk_brings_its_lodestones_back`,
+`only_a_player_with_its_compass_is_told_where_a_lodestone_is`).
