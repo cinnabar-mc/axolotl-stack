@@ -25,14 +25,14 @@
     "--timeout",
     "120",
     "--capture-dir",
-    "open2\\cheats\\guest-back",
+    "open3\\cheats\\guest-back",
     "--log",
     "info",
     "--commands",
-    "open2\\cheats\\guest-back-commands.txt",
+    "open3\\cheats\\guest-back-commands.txt",
     "--settle",
     "3",
     "--input"
   ],
-  "started_unix": 1798223857.791
+  "started_unix": 1798224951.051
 }
