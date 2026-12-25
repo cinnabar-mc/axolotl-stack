@@ -16,10 +16,17 @@ const FENCE = [0, 0, 3];
 const scenes = [];
 const scene = (name, build, acts) => scenes.push({ name, build, acts });
 // The player is put so far from a mob it leads, once, and stands there.
-for (const kind of ['cow', 'wolf', 'camel', 'happy_ghast', 'cod'])
-  for (const far of kind === 'cow' ? [4, 6, 7, 8, 10, 10.5, 11, 11.5, 12, 12.5, 13, 14, 16] : [6, 8, 10, 12, 14, 16])
+for (const kind of ['cow', 'wolf', 'camel', 'happy_ghast'])
+  for (const far of kind === 'cow' ? [4, 6, 7, 7.5, 8, 9, 10, 10.5, 10.75, 11, 11.25, 11.5, 12, 12.5, 13, 14, 16] : [6, 8, 10, 11, 11.5, 12, 14, 16])
     scene(`${kind}, holder ${far} away`, (c, p) => (hold(c, p), (c.one = spawn(c, kind, 0.5, 3.5, false)), lead(c, p, c.one)), {
       10: (c, p) => c.run(`tp ${p} ${c.at([0, 0, 0]).x + 0.5} ${c.origin.y} ${c.origin.z + 3.5 - far}`),
+    });
+// The holder above it, on a block of its own.
+for (const kind of ['cow', 'wolf'])
+  for (const [far, up] of [[0, 8], [0, 10], [4, 8], [6, 6], [8, 4]])
+    scene(`${kind}, holder ${far} away and ${up} up`, (c, p) => (hold(c, p), c.set([0, up - 1, 3 - far], 'stone'), (c.one = spawn(c, kind, 0.5, 3.5, false)), lead(c, p, c.one)), {
+      10: (c, p) => c.run(`tp ${p} ${c.at([0, 0, 0]).x + 0.5} ${c.origin.y + up} ${c.origin.z + 3.5 - far}`),
+      80: (c) => c.set([0, up - 1, 3 - far], 'air'),
     });
 const fence = (tick) => ({ [tick]: (c, p) => c.order(p, `use-on ${c.text(FENCE)} 2`) });
 const knot = (c) => c.dimension.getEntities({ type: 'minecraft:leash_knot', location: c.at([0.5, 0.5, 3.5]), maxDistance: 2 })[0];
@@ -60,7 +67,10 @@ scene('the led cow gets a rider', (c, p) => (hold(c, p), (c.one = spawn(c, 'pig'
 const watch = (name) => (c, player, say) => {
   for (const [mob, one] of c.mobs) {
     say(`${mob} is held by`, held(one));
-    if (one.isValid && name.includes('holder') && name.includes('away')) say(mob, [one.location.x - c.origin.x, one.location.y - c.origin.y, one.location.z - c.origin.z].map(round));
+    if (!one.isValid || !name.includes('holder') || !name.includes('away')) continue;
+    say(mob, [one.location.x - c.origin.x, one.location.y - c.origin.y, one.location.z - c.origin.z].map(round));
+    const { x, y, z } = one.getVelocity();
+    say(`${mob} speed`, [x, y, z].map(round));
   }
   say('knots', c.dimension.getEntities({ type: 'minecraft:leash_knot', location: c.at([0.5, 0.5, 3.5]), maxDistance: 2 }).length);
   say('carried', c.carried(player));

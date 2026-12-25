@@ -6,7 +6,12 @@ import { aim, options, shifts } from './clicks.js';
 export { options };
 export const round = (n) => Math.round(n * 1e3) / 1e3;
 export const spawn = (c, kind, x, z, { still = true, event } = {}) => {
-  const one = c.dimension.spawnEntity(`minecraft:${kind}`, c.at([x, 0, z]), event ? { spawnEvent: event } : undefined);
+  let one = c.dimension.spawnEntity(`minecraft:${kind}`, c.at([x, 0, z]), event ? { spawnEvent: event } : undefined);
+  // One in twenty or ten is born small: a scene that did not ask for a young one gets a grown one.
+  for (let i = 0; !event && one.hasComponent('minecraft:is_baby') && i < 40; i++) {
+    one.remove();
+    one = c.dimension.spawnEntity(`minecraft:${kind}`, c.at([x, 0, z]));
+  }
   if (still) one.addEffect('slowness', 20000, { amplifier: 255, showParticles: false });
   c.mobs.push([`${kind} ${c.mobs.length}`, one]);
   return one;

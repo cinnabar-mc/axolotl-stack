@@ -5,13 +5,8 @@ reads the fixture and passes. "Ours" is the code on `join/wave-3` or the pull re
 
 | Row | BDS | Ours | Fixture (`crates/unastar-data/data/measured/`) |
 |---|---|---|---|
-| `mobs.raids` (systems) | the first wave comes 300 ticks after the raid began | 600 (#204) | `technical/raid_normal.json` |
-| `mobs.raids` | the victory bar is sent for 600 ticks | 200 (#204) | `technical/raid_normal.json` |
-| `minecraft:ravager/break_blocks` | breaks what is less than 0.1 from its box, standing still too | 0.2 (#214) | `technical/trample.json` |
-| `minecraft:ravager/behavior.delayed_attack` | `attack.strong` sounds as the swing begins; the hit, 6 ticks later, has the actor event `StartAttacking` and the sound `attack` | no actor event, one sound, with the hit (#214) | `technical/ravager.json` |
-| `minecraft:ravager/ravager_blocked` | a block that stuns the ravager pushes the player 0.6, any other 1.2 | always 1.2 (#214) | `technical/ravager.json` |
-| minecarts of every kind (#172, `vehicle/damage.rs`) | a blow takes 8 a point of damage; mends 1 a tick only under 20 of 40 | 10 a point, mends up to 40, like boats | `technical/vehicle_sums.json` |
-| `minecraft:tnt_minecart/explode` (#172) | a fall sets it off from 4 blocks on, a crash never | from 3 blocks | `technical/tnt_carts.json` |
-| boats (#172, decision 0101) | moved by the server from the keys, by the step in `tools/bds-sweep/boat_model.py`; a reported place counts only within 0.1 | the client's report is taken within a speed bound; 0.04 a tick, 0.9 kept; the client's yaw | `technical/boats.json`, `technical/boat_reports.json` |
-| `minecraft:beacon` (#211, `power/beacon.rs`) | reaches 21 blocks (51 on four layers) from its corner to all four sides; an illegal second power is taken as paid and never given | 20 (50) to the north and west; refused | `technical/beacons.json` |
-| Frost Walker (#211, `boots.rs`) | freezes a square, 2 blocks and one a level to each side | a circle of that radius | `technical/frost.json` |
+| a walk reported short of its inputs, with a false `pos_delta` (`player_life/authority.rs`, `slowed` and `trusted`) | pulls its own copy to the reported place, 0.005 an input, and ignores the `pos_delta`: its speed stays 0.2159, no correction | takes both at once: the copy's speed becomes the claimed one, up to 4 blocks a tick on each axis, and the next input may then be reported anywhere up to that far ahead and still counts as slower (read in the code, not run) | `technical/claims.json` |
+| `ItemStackRequestPacket` (`inventory/engine.rs`) | a take, place or drop of 0 or more than 64 ends the connection (`PacketViolationWarning`, terminating) | the request is refused, the player stays | seen by the random lists (`technical/scenarios/conservation.js`), three times |
+| crafting requests (`inventory/engine.rs`, D15) | a craft whose result is taken in part or not at all is `Success`, and the rest is gone | refused, nothing changes. A loss for the player only: whether to copy it is a choice (decision 0111) | `technical/crafts.json` |
+| `SwapActionData` with an empty slot | refused: `Failedtovalidatedstslot`, or `Failedtovalidatesrcslot` if the first is empty | swapped | `technical/crafts.json` |
+| screens that close with something in the grid or on the cursor (`inventory/mod.rs`, `return_ui_items`) | it stays in the hidden slots until that screen is opened again; `/clear` empties the cursor, not the grids | goes back to the inventory | `technical/crafts.json` |

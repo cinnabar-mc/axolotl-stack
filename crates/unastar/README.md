@@ -1215,11 +1215,13 @@ minecart runs no command yet. They come from their definitions as mobs do, but h
 physics.
 
 - A boat floats, sinks over a downward bubble column by its definition's own events, carries two, and is
-  steered by the first player in it, who takes the first seat from a mob. That client reports where the boat is; the server takes the report only where a
-  boat could be, and otherwise corrects it ([decision 0101](../../docs/decisions/0101-bound-what-a-steering-client-reports-of-its-boat.md)).
+  steered by the first player in it, who takes the first seat from a mob. The server rows it from that player's keys by BDS's own step
+  (`unastar_rules::boat`) and takes the place its client reports only within 0.1 of that
+  ([decision 0148](../../docs/decisions/0148-row-a-boat-on-the-server-from-its-drivers-keys.md)).
 - Minecarts are moved by the server alone, on every rail shape. Powered rails drive and brake them, activator
   rails throw riders out and light TNT, detector rails feel them.
-- A vehicle has structural integrity instead of health and breaks into its item and what it holds.
+- A vehicle has structural integrity instead of health and breaks into its item and what it holds. A minecart bears
+  a little more than a boat and mends only half way.
 - The chest of a minecart or boat is the inventory of a mount (`src/entity/mob/mounts/{storage,screen}.rs`),
   opened as a plain container. Hoppers, droppers and comparators reach it, and a hopper minecart fills itself
   (`src/server/game/containers/actors.rs`).

@@ -8,4 +8,4 @@ from summons import ALONE, kinds  # noqa: E402
 
 
 def extras() -> dict:
-    return {'shared': {'kinds': [*kinds(ALONE), *([] if len(kinds(ALONE)) < 90 else ['item', 'painting'])]}}
+    return {'shared': {'kinds': [*kinds(ALONE), *([] if len(kinds(ALONE)) < 90 else ['item'])]}}

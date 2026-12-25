@@ -337,7 +337,7 @@ def thin(rows: list) -> list:
     return kept
 
 
-def fixture(group: str, one: Path, two: Path, whole: bool, method: str) -> None:
+def fixture(group: str, one: Path, two: Path, whole: bool, method: str, leave_out: str = '') -> None:
     """Commits two runs of a group and lists them in the manifest of the measured tables."""
     import summarize
     first, second = (json.loads(path.read_text(encoding='utf-8')) for path in (one, two))
@@ -345,9 +345,12 @@ def fixture(group: str, one: Path, two: Path, whole: bool, method: str) -> None:
         raise SystemExit('the runs hold different scenarios')
     if broken := [key for run in (first, second) for key, case in run.items() if case.get('errors')]:
         raise SystemExit(f'scenarios with refused commands: {sorted(set(broken))}')
+    if leave_out:
+        for case in (case for run in (first, second) for case in run.values()):
+            case['rows'] = [row for row in case['rows'] if not re.fullmatch(leave_out, row[1])]
     cases = {}
     for key in first:
-        a, b = (run[key]['rows'] if whole or key.startswith('corrections: ') else thin(run[key]['rows']) for run in (first, second))
+        a, b = (run[key]['rows'] if whole or key.startswith(('corrections: ', 'wire: ')) else thin(run[key]['rows']) for run in (first, second))
         shared = {json.dumps(row) for row in a} & {json.dumps(row) for row in b}
         rest = [[row for row in rows if json.dumps(row) not in shared] for rows in (a, b)]
         cases[key] = {'rows': [row for row in a if json.dumps(row) in shared],
@@ -395,6 +398,7 @@ def main() -> None:
     p.add_argument('group')
     p.add_argument('files', nargs='*', type=Path, help='two runs (the last two without it)')
     p.add_argument('--whole', action='store_true', help='keep every tick of moving entities')
+    p.add_argument('--leave-out', default='', help='rows of these names (a regular expression) stay out of the fixture')
     p.add_argument('--method', default='', help='what the group plays, for the manifest')
     args = parser.parse_args()
     if args.action == 'show':
@@ -402,7 +406,7 @@ def main() -> None:
     elif args.action == 'fixture':
         runs = [path for path in (bds_runtime.RUNTIME / 'captures' / 'technical').glob(f'{args.group}-*.json')
                 if re.fullmatch(rf'{args.group}-\d{{8}}T\d{{6}}Z', path.stem)]
-        fixture(args.group, *(args.files or sorted(runs)[-2:]), args.whole, args.method)
+        fixture(args.group, *(args.files or sorted(runs)[-2:]), args.whole, args.method, args.leave_out)
     else:
         for group in args.groups:
             files = [play(group, args.timeout, dict(p.split('=', 1) for p in args.property), args.label) for _ in range(args.repeat)]

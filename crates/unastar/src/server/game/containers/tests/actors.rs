@@ -309,7 +309,8 @@ fn a_hopper_minecart_takes_from_above_and_from_the_ground() {
         let stones = stack(STONE, 3).into_slot();
         assert!(command_set_container_slot(h.world(), chest, 0, stones));
         let cart = carrier(h, HOPPER_CART, feet);
-        for (ticks, count) in [(1, 1), (7, 1), (1, 2), (8, 3), (8, 3)] {
+        // One each second tick, as on BDS.
+        for (ticks, count) in [(1, 1), (1, 1), (1, 2), (1, 2), (1, 3), (8, 3)] {
             h.tick(ticks);
             assert_eq!(carried(h, cart, STONE), count);
             assert_eq!(stored(h, chest, STONE), 3 - count);

@@ -45,7 +45,7 @@ use crate::entity::mob::life::suspicion;
 use crate::entity::mob::state::{Dead, LastHurt, LastPlayerHit};
 use crate::entity::mob::{MobKind, constants};
 use crate::entity::player_life::pvp::Swing;
-use crate::entity::vehicle::{self, Vehicle};
+use crate::entity::vehicle::{self, Vehicle, VehicleClass};
 use crate::item::ItemStack;
 use crate::protection::{Exploit, Protection, report};
 use crate::registry::collision::Aabb;
@@ -259,13 +259,15 @@ pub fn hurt_mob(world: &mut World, target: Entity, hit: Hit) -> f32 {
 }
 
 /// Kill `mob` as `/kill` does ([`Hit::kill`]); returns whether it died. A
-/// boat or minecart has no health: it breaks and leaves its item. An armor
-/// stand is gone within a tick and leaves none, and an end crystal is gone
-/// without an explosion (BDS 1.26.51,
-/// `docs/research/dimensions-bds-1.26.51.md`, Q21).
+/// boat or minecart has no health: it breaks, and a minecart leaves its item.
+/// An armor stand is gone within a tick and leaves none, and an end crystal is
+/// gone without an explosion (BDS 1.26.51,
+/// `docs/research/dimensions-bds-1.26.51.md`, Q21; boats and minecarts:
+/// `unastar-data/data/measured/technical/vehicle_spawns.json`).
 pub(crate) fn kill_mob(world: &mut World, mob: Entity) -> bool {
-    if world.get::<Vehicle>(mob).is_some() {
-        vehicle::damage::shatter(world, mob, true);
+    if let Some(class) = world.get::<Vehicle>(mob).map(|vehicle| vehicle.class) {
+        let leaves_item = class == VehicleClass::Minecart;
+        vehicle::damage::shatter(world, mob, leaves_item);
         return true;
     }
     if world.get::<ArmorStand>(mob).is_some() {

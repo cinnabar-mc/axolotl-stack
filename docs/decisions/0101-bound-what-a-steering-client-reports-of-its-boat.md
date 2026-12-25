@@ -1,10 +1,13 @@
 ---
-status: proposed
+status: superseded by 0148
 date: 2026-12-24
 decision-makers: [Jviguy]
 ---
 
 # Bound what a steering client reports of its boat, and move minecarts on the server alone
+
+> Superseded by [0148](0148-row-a-boat-on-the-server-from-its-drivers-keys.md) once BDS was measured: the server rows the
+> boat from the keys. What this record says of minecarts, walls, time and the one driver still holds.
 
 ## Context and Problem Statement
 

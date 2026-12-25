@@ -441,6 +441,51 @@ def living() -> None:
     print(len(table), 'mobs')
 
 
+def met(path: list, told: list) -> dict:
+    """What one mob did beside a player: how far off it was, how fast, its blows."""
+    at = lambda tick: next(place for place in reversed(path) if place[0] <= tick)  # noqa: E731
+    steps = [round(((b[1] - a[1]) ** 2 + (b[3] - a[3]) ** 2) ** 0.5, 3) for a, b in zip(path, path[1:]) if b[0] == a[0] + 1 and a[2] == b[2]]
+    steps = [step for step in steps if step > 0.004]
+    said = {
+        'far at 60, 120, 240': [round(at(tick)[5], 1) for tick in (60, 120, 240)],
+        'nearest': min(place[5] for place in path),
+        'speed': max(sorted(set(steps)), key=steps.count) if steps else 0,
+    }
+    if gone := next((tick for tick, what, _ in told if what == 'gone'), None):
+        said['gone'] = gone
+    blows: dict[str, list] = {}
+    for tick, what, value in told:
+        if what == 'hurts the player':
+            damage, cause, by, thrown = value
+            blows.setdefault(' '.join(filter(None, (cause, by, thrown))), []).append((tick, damage))
+    for by, hits in blows.items():
+        gaps = sorted(b[0] - a[0] for a, b in zip(hits, hits[1:]))
+        said.setdefault('hurts', {})[by] = {'first': hits[0][0], 'times': len(hits), 'damage': sorted({damage for _, damage in hits}),
+                                            **({'every': gaps[len(gaps) // 2]} if gaps else {})}
+    return said
+
+
+def meeting() -> None:
+    table: dict[str, dict] = {}
+    sources = runs('meeting')
+    for path in sources:
+        for case in json.loads(path.read_text(encoding='utf-8')).values():
+            for _, name, value in case['rows']:
+                if isinstance(value, dict) and value.get('path'):
+                    kind, way = name.split(', ')
+                    table.setdefault(way, {}).setdefault(kind, []).append({**({'holds': value['holds']} if 'holds' in value else {}), **met(value['path'], value['told'])})
+    for mobs in table.values():
+        for kind, minutes in mobs.items():
+            if len(minutes) == 2 and minutes[0] == minutes[1]:
+                mobs[kind] = minutes[:1]
+    text = '{\n' + ',\n'.join(lines(way, dict(sorted(mobs.items()))) for way, mobs in sorted(table.items())) + '\n}\n'
+    commit('mob_meetings', 'mobs/meetings.json', text, sum(map(len, table.values())), sources,
+           'every mob six blocks in front of a survival player at night, for 300 to 400 ticks: one that stands there, one that hit it once, one that holds the '
+           'first item of its tempt goal; how far off it was after 60, 120 and 240 ticks, the nearest it came, the step most ticks have, and what hurt the '
+           'player, when first, how often and how much; two runs, one entry where they agree')
+    print({way: len(mobs) for way, mobs in table.items()})
+
+
 def surroundings() -> None:
     """Every mob in every surrounding: what hurts it, from when on, how often, and how it ends."""
     table: dict[str, dict] = {}
@@ -592,9 +637,9 @@ def pushed() -> None:
         for name in first:
             kind, how = name.split(split, 1)
             one, two = (answer(how, run[name]['rows']) for run in (first, second))
-            table.setdefault(kind, {})[how] = one if one == two else [one, two]
+            table.setdefault(kind, {})[how] = one if one == two else {'runs': [one, two]}
         tables.append(lines(group, table))
-        print(group, len(table), 'kinds,', sum(isinstance(v, list) and len(v) == 2 and not isinstance(v[0], float) for t in table.values() for v in t.values()), 'cells differ between the runs')
+        print(group, len(table), 'kinds,', sum(isinstance(v, dict) and 'runs' in v for t in table.values() for v in t.values()), 'cells differ between the runs')
 
     def way(start: object, end: object) -> object:
         if not isinstance(start, list) or not isinstance(end, list):
@@ -665,4 +710,4 @@ def handled() -> None:
 
 
 if __name__ == '__main__':
-    {'stack-sizes': stack_sizes, 'creative': creative, 'clicks': clicks, 'block-surroundings': block_surroundings, 'picks': picks, 'breaks': breaks, 'holders': holders, 'living': living, 'surroundings': surroundings, 'mobs': mobs, 'pushed': pushed, 'handled': handled}[sys.argv[1]]()
+    {'stack-sizes': stack_sizes, 'creative': creative, 'clicks': clicks, 'block-surroundings': block_surroundings, 'picks': picks, 'breaks': breaks, 'holders': holders, 'living': living, 'meeting': meeting, 'surroundings': surroundings, 'mobs': mobs, 'pushed': pushed, 'handled': handled}[sys.argv[1]]()

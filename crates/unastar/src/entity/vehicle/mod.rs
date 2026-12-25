@@ -8,7 +8,7 @@
 //!
 //! - [`boat`]: how a boat floats, slides and falls.
 //! - [`steer`]: what a player steering a boat reports, and how far it is
-//!   believed (decision 0101).
+//!   believed (decisions 0148 and, for the rest, 0101).
 //! - [`cart`]: minecarts on and off rails, and what activator rails do.
 //! - [`push`]: vehicles and other actors pushing each other, and mobs getting
 //!   in.
