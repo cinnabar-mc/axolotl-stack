@@ -27,7 +27,12 @@ what is in it, and no two bundles can share a number: the stack ID is unique on 
   itself moves, and when it ends.
 - A player's view (`ShownBundles`) holds which bundles its client was shown and the stack IDs inside. A request into a
   bundle that has changed since is refused, and the inside is sent again.
-- What is inside is not part of the item that is sent, so players nearby do not get it.
+- A view is only as good as the stack IDs in it. A bundle that a request opened and that is out of reach afterwards (in
+  another bundle, thrown) loses its view: equal data can come back with other stacks in it. An ID that two reachable stacks
+  have opens neither.
+- What is inside is not part of the item that is sent, so players nearby do not get it from a bundle that somebody holds or
+  that lies on the ground. A block that shows an item (a shelf, a pot, an item frame) is sent as it is saved, with the
+  bundle's whole data: whether BDS leaves the list out there is not known.
 - Bounds of ours: 64 KiB of user data for a bundle, nesting by weight (16 deep) and by the depth limit of item NBT, 8
   bundles in a request, 1,024 shown to a player, 64 KiB of bundled items sent to a player in a tick.
 

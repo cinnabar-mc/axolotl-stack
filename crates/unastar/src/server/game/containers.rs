@@ -390,6 +390,7 @@ fn unpack_loot(world: &mut World, pos: IVec3) {
     let Some(mut slots) = container(world, pos).map(|container| container.items.clone()) else {
         return;
     };
+    let seed = loot_seed(world, seed);
     roll_loot(world, &path, seed, pos, &mut slots);
     if let Some(mut container) = container_mut(world, pos) {
         container.items = slots;
@@ -401,6 +402,17 @@ fn unpack_loot(world: &mut World, pos: IVec3) {
 fn loot_name(path: &str) -> &str {
     let name = path.strip_prefix("loot_tables/").unwrap_or(path);
     name.strip_suffix(".json").unwrap_or(name)
+}
+
+/// The seed a loot table is rolled with: the saved one, or a new one where none was
+/// saved. A saved 0 is none too, as in Java Edition: every such chest would have
+/// the same in it.
+pub(super) fn loot_seed(world: &mut World, saved: i64) -> i64 {
+    if saved != 0 {
+        return saved;
+    }
+    let rng = &mut world.get_resource_or_init::<EntityRandom>().0;
+    rng.r#gen()
 }
 
 /// Roll the loot table `path` with `seed` for a container at `pos` and spread

@@ -69,6 +69,12 @@ impl ShownBundles {
         (view.data.as_ref() == bundle.nbt()).then_some(view)
     }
 
+    /// The client is shown the inside of the bundle `id` anew before it can work
+    /// in it again.
+    pub fn forget(&mut self, id: i32) {
+        self.views.remove(&id);
+    }
+
     /// The client knows `slots` to be in `bundle`.
     pub fn remember(&mut self, bundle: &ItemStack, slots: Option<Vec<ItemStack>>) {
         let data = bundle.nbt().cloned();
