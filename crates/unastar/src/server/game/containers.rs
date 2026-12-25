@@ -54,6 +54,9 @@ use jolyne::valentine::{
 use rand::Rng;
 use tracing::warn;
 
+use unastar_data::added::ChestBelow;
+
+use crate::entity::systems::BlockSource;
 use crate::block_entity::{BlockContainer, ContainerKind, Pair, burn_ticks, is_shulker_box};
 use crate::entity::components::{
     BlockScreen, ContainerWindows, EnderChestInventory, Experience, Inventory, ItemEntityStack,
@@ -737,6 +740,31 @@ fn set_lid(world: &mut World, kind: ContainerKind, lid: IVec3, open: bool) {
 
 // ── Windows ─────────────────────────────────────────────────────────────────
 
+/// Whether a block of a pack on the chest at `pos`, or on its other half, keeps the lid
+/// down (`minecraft:chest_obstruction`).
+fn held_shut(world: &mut World, pos: IVec3, kind: ContainerKind) -> bool {
+    let shuts = |world: &World, pos: IVec3| {
+        let state = BlockSource::block_at(world, pos + IVec3::Y);
+        let facts = state.and_then(|state| Some(unastar_data::added::of(state)?.facts(state)));
+        facts.is_some_and(|facts| match facts.chest {
+            ChestBelow::Opens => false,
+            ChestBelow::Stays => true,
+            // The lid opens into the lower half of the block.
+            ChestBelow::ByShape => facts.collision.iter().any(|side| side[1] < 0.5),
+        })
+    };
+    if kind != ContainerKind::EnderChest && !kind.pairs() {
+        return false;
+    }
+    if shuts(world, pos) {
+        return true;
+    }
+    let halves = kind.pairs().then(|| halves(world, pos)).flatten();
+    halves.is_some_and(|(lead, other)| {
+        shuts(world, lead) || other.is_some_and(|other| shuts(world, other))
+    })
+}
+
 /// Open the container block at `clicked` for `player`. Returns whether the
 /// click was a container use (consumed even when nothing could open).
 pub(crate) fn open(world: &mut World, player: Entity, clicked: IVec3) -> bool {
@@ -747,6 +775,9 @@ pub(crate) fn open(world: &mut World, player: Entity, clicked: IVec3) -> bool {
         .get::<ContainerWindows>(player)
         .is_none_or(|windows| windows.open_id().is_some())
     {
+        return true;
+    }
+    if held_shut(world, clicked, kind) {
         return true;
     }
     let slots = if kind == ContainerKind::EnderChest {

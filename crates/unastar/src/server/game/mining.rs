@@ -22,6 +22,7 @@
 //! stay airborne within reach) and the underwater divisor (the sweep's water
 //! ran off the player's head between trials).
 
+use unastar_data::added::Asked;
 use unastar_rules::ids::Enchantment;
 
 use crate::entity::components::{EffectType, Effects};
@@ -182,20 +183,36 @@ impl MiningConditions {
     }
 }
 
+/// What a pack's block says of mining it with `tool` (`item_specific_speeds`), in the
+/// place of its hardness and of the tool's speed.
+fn own_seconds(block: &BlockEntry, tool: Option<&ItemStack>) -> Option<f32> {
+    let all = &unastar_data::added::of(block.min_state_id)?.item_seconds;
+    let item = tool.filter(|tool| !tool.is_empty())?.item()?;
+    let found = all.iter().find(|(asked, _)| match asked {
+        Asked::Name(name) => name == item.identifier(),
+        Asked::Tags(tags) => tags.holds(|tag| item.has_tag(tag)),
+    });
+    found.map(|(_, seconds)| *seconds)
+}
+
 /// Fraction of the block destroyed per tick.
 pub fn destroy_progress(
     block: &BlockEntry,
     tool: Option<&ItemStack>,
     conditions: MiningConditions,
 ) -> f64 {
-    let hardness = f64::from(block.hardness);
+    let own = own_seconds(block, tool);
+    let hardness = f64::from(own.unwrap_or(block.hardness));
     if hardness < 0.0 {
         return 0.0;
     }
     if hardness == 0.0 || breaks_at_once(tool, block) {
         return 1.0;
     }
-    let mut speed = f64::from(item_destroy_speed(tool, block));
+    let mut speed = match own {
+        Some(_) => 1.0,
+        None => f64::from(item_destroy_speed(tool, block)),
+    };
     // Both effects compound: BDS 1.26.51 hand and tool breaks fit only these
     // (Haste I-III x1.44, x2.016, x2.765; Mining Fatigue I-II x0.21, x0.0441).
     if conditions.haste > 0 {

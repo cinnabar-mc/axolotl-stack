@@ -545,7 +545,7 @@ fn blocks_that_cannot_be_are_left_out() {
         ("blocks/c.json", marble(false)),
     ];
     let mut addons = Addons::read(vec![pack("p", &documents)]);
-    let blocks = addons.blocks(BlockNetworkIds::Hashed, Tables::vanilla());
+    let blocks = addons.blocks(Tables::vanilla());
     assert!(blocks.get_by_name("ours:broken").is_none());
     assert!(blocks.get_by_name("ours:marble").is_some());
     problem(
@@ -557,23 +557,16 @@ fn blocks_that_cannot_be_are_left_out() {
 
     // What it says and nobody here does is named, in a permutation too.
     let mut idle = marble(false);
-    idle["minecraft:block"]["components"]["minecraft:movable"] =
-        json!({"movement_type": "push_pull", "sticky": "same"});
-    idle["minecraft:block"]["permutations"][0]["components"]["minecraft:support"] =
-        json!({"shape": "fence"});
-    idle["minecraft:block"]["components"]["minecraft:instrument_sound"] = json!({"up": "note.bit"});
+    let snow = json!({"precipitation_behavior": "snowlogging"});
+    idle["minecraft:block"]["permutations"][0]["components"]["minecraft:precipitation_interactions"] =
+        snow;
     let mut addons = Addons::read(vec![pack("p", &[("blocks/d.json", idle)])]);
-    addons.blocks(BlockNetworkIds::Hashed, Tables::vanilla());
+    addons.blocks(Tables::vanilla());
     let all = [
         "p/blocks/d.json",
-        "does nothing with minecraft:instrument_sound, minecraft:support, sticky of",
+        "does nothing with snowlogging of",
     ];
     problem(&addons, &all);
-
-    let mut addons = Addons::read(vec![pack("p", &documents[2..])]);
-    let blocks = addons.blocks(BlockNetworkIds::Sequential, Tables::vanilla());
-    assert!(blocks.get_by_name("ours:marble").is_none());
-    problem(&addons, &["hashed"]);
 }
 
 /// An egg for a new entity that wants one, in the menu, and it is of that entity.
@@ -895,4 +888,25 @@ fn cameras_of_a_pack_are_told_to_who_joins() {
     let known = &commands.schema().syntax().soft_enums;
     let known = known.iter().find(|known| known.name == "CameraPresets");
     assert!(known.unwrap().values.contains(&"ours:drone".to_owned()));
+}
+
+/// A client that numbers its blocks one after the other is told of a pack's too, in the
+/// numbers it works out.
+#[test]
+fn blocks_of_packs_work_with_sequential_numbers() {
+    let config = ServerConfig {
+        world: WorldConfig::void_spawn_platform(1),
+        block_network_ids: BlockNetworkIds::Sequential,
+        ..ServerConfig::default()
+    };
+    let server = GameServer::with_addons(config, with_marble(false));
+    let world = server.ecs.world();
+    let template = &world.resource::<ServerWorldTemplate>().0;
+    assert!(!template.start_game_template.block_network_ids_are_hashes);
+    let ids = crate::server::game::types::block_network_ids(world);
+    let marble = blocks_of(&server).default_state_id_by_name("ours:marble").unwrap();
+    let wire = ids.to_wire(marble);
+    assert!(wire < unastar_data::added::FIRST_STATE + 2);
+    let items = &world.resource::<ItemRegistryResource>().0;
+    assert_eq!(items.block_from_wire(ids, wire), Some(marble));
 }

@@ -237,15 +237,19 @@ pub(crate) struct Facts {
 pub(crate) enum Glue {
     Slime,
     Honey,
+    /// A block of a pack that says so (`minecraft:movable`).
+    Pack,
 }
 
 impl Glue {
-    /// Slime and honey stick to every block but each other.
+    /// Slime and honey stick to every block but each other, and a pack's sticky blocks
+    /// to every one but others of their kind.
     pub(crate) fn sticks_to(a: Option<Glue>, b: Option<Glue>) -> bool {
         match (a, b) {
             (Some(Glue::Slime), Some(Glue::Honey)) | (Some(Glue::Honey), Some(Glue::Slime)) => {
                 false
             }
+            (Some(Glue::Pack), Some(Glue::Pack)) => false,
             (a, b) => a.is_some() || b.is_some(),
         }
     }
@@ -751,6 +755,7 @@ impl Table {
                 // A pack's block that conducts also cuts the dust below it, as nearly
                 // all measured ones do (provisional).
                 let redstone = added.map(|added| added.redstone);
+                let glue = glue.or_else(|| added?.sticky.then_some(Glue::Pack));
                 let conductor = redstone.map_or(conductor, |redstone| redstone.conductor);
                 let cuts = redstone.map_or(cuts, |redstone| redstone.conductor);
                 let climb_down = redstone.map_or(climb.1, |redstone| redstone.steps_down);

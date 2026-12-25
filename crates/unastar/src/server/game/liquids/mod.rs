@@ -44,6 +44,7 @@ use std::collections::HashSet;
 
 use bevy_ecs::prelude::Resource;
 use glam::IVec3;
+use unastar_data::added;
 use unastar_data::dimensions::LavaRule;
 use unastar_data::liquids::{Holds, LiquidBlock, Reaction};
 
@@ -752,10 +753,13 @@ impl Liquids {
             self.rewrote(target, below);
             return;
         }
-        if Self::can_enter(target, below, kind) {
+        // A block that keeps its water in below, or keeps this one out above.
+        let shut = fluid.layer == Layer::Liquid && stops_at(target, pos, BELOW_BIT)
+            || stops_at(target, below, ABOVE_BIT);
+        if !shut && Self::can_enter(target, below, kind) {
             let depth = if level >= 8 { level } else { level + 8 };
             self.flow_into(target, below, kind, depth as u8);
-        } else if level == 0 || Self::blocks_flow(target, below, kind) {
+        } else if level == 0 || shut || Self::blocks_flow(target, below, kind) {
             let next = if level >= 8 { 1 } else { level + step };
             if next >= 8 {
                 return;
@@ -763,7 +767,8 @@ impl Liquids {
             let ways = Self::directions(target, pos, kind);
             let exits = Self::exits(target, pos, fluid);
             for (i, offset) in SIDES.iter().enumerate() {
-                if ways[i] && exits[i] {
+                let open = !stops_at(target, pos + *offset, SIDE_BITS[i ^ 1]);
+                if ways[i] && exits[i] && open {
                     self.flow_into(target, pos + *offset, kind, next as u8);
                 }
             }
@@ -881,7 +886,23 @@ fn stood_in_water(registry: &BlockRegistry, old: u32, new: u32) -> bool {
 /// The measured liquid facts of the block `state` (`liquids/blocks.json`).
 fn facts(registry: &BlockRegistry, state: u32) -> Option<&'static LiquidBlock> {
     let entry = registry.get_by_runtime_id(state)?;
-    unastar_data::liquids::blocks().get(&entry.string_id)
+    let measured = unastar_data::liquids::blocks().get(&entry.string_id);
+    measured.or_else(|| added::of(state)?.facts(state).liquid.as_ref())
+}
+
+/// The sides of [`SIDES`] and the ones above and below, as the bits a pack's block stops
+/// liquids by.
+const SIDE_BITS: [u8; 4] = [4, 5, 2, 3];
+const BELOW_BIT: u8 = 0;
+const ABOVE_BIT: u8 = 1;
+
+/// Whether the block at `pos` lets no liquid through its side `bit`: only one of a pack
+/// says so.
+fn stops_at<T: LiquidTarget + ?Sized>(target: &T, pos: IVec3, bit: u8) -> bool {
+    let state = target.block_at(pos);
+    state
+        .and_then(|state| Some(added::of(state)?.facts(state).liquid_stops))
+        .is_some_and(|stops| stops & (1 << bit) != 0)
 }
 
 /// What a liquid of `kind` spreading beside it does to the block `state`.

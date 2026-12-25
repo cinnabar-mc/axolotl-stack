@@ -6,6 +6,7 @@
 //! `build/block_fire.rs`). The packs only say how the blocks they define
 //! burn (`minecraft:flammable`); the test compares those with the table.
 
+use crate::added::Rain;
 use std::sync::LazyLock;
 
 use crate::blocks::{ALL_BLOCKS, get};
@@ -57,7 +58,14 @@ static COVERED: LazyLock<Vec<bool>> = LazyLock::new(|| {
 #[inline]
 pub fn stops_rain(state: u32) -> bool {
     COVERED.get(state as usize).copied().unwrap_or_else(|| {
-        crate::added::of(state).is_some_and(|added| !added.facts(state).collision.is_empty())
+        crate::added::of(state).is_some_and(|added| {
+            let facts = added.facts(state);
+            match facts.rain {
+                Rain::ByShape => !facts.collision.is_empty(),
+                Rain::Stops { .. } => true,
+                Rain::Passes => false,
+            }
+        })
     })
 }
 

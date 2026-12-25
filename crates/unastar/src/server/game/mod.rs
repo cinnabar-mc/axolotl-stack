@@ -74,6 +74,8 @@ mod packets;
 mod place_sounds;
 pub(crate) mod placement;
 #[cfg(test)]
+mod pack_block_tests;
+#[cfg(test)]
 mod placement_capture_tests;
 #[cfg(test)]
 mod placement_item_tests;
@@ -489,8 +491,9 @@ impl GameServer {
     }
 
     /// A server whose data are the vanilla ones with `addons` laid over them.
-    pub fn with_addons(config: ServerConfig, mut addons: Addons) -> Self {
+    pub fn with_addons(mut config: ServerConfig, mut addons: Addons) -> Self {
         let content = Content::of(&mut addons, config.block_network_ids);
+        config.block_network_ids = content.network_ids;
         for problem in addons.problems() {
             warn!("Behaviour pack: {problem}");
         }

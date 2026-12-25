@@ -19,6 +19,7 @@ use crate::blocks::ALL_BLOCKS;
 use crate::blocks::{BlockData, BlockProperty, StateValue};
 use crate::fire::Flammability;
 use crate::light::BlockLight;
+use crate::liquids::LiquidBlock;
 use crate::map_colors::Paint;
 use crate::pistons::Movement;
 use crate::shapes::ShapeBox;
@@ -60,6 +61,113 @@ pub struct StateFacts {
     /// Another block may be placed in its place.
     pub replaceable: bool,
     pub redstone: Conductivity,
+    /// What water does to it; without a rule no liquid enters.
+    pub liquid: Option<LiquidBlock>,
+    /// Water that breaks it leaves nothing of it.
+    pub washed_away: bool,
+    /// The sides (a bit each: down, up, north, south, west, east) no liquid passes.
+    pub liquid_stops: u8,
+    pub rain: Rain,
+    /// The vanilla state that holds what is fixed to it as this one does.
+    pub holds_as: Option<u32>,
+    /// Which fences, walls and panes meet it, instead of what its shape says.
+    pub connects: Option<Connects>,
+    pub notes: Notes,
+    pub chest: ChestBelow,
+    /// A piston moves what is beside it along.
+    pub sticky: bool,
+}
+
+/// What rain and snow do on a block (`minecraft:precipitation_interactions`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Rain {
+    /// It has no rule: one with a collision box stops both, and snow lies on it.
+    #[default]
+    ByShape,
+    /// It stops both; whether snow lies on it.
+    Stops { snow: bool },
+    /// Both fall through.
+    Passes,
+}
+
+impl Rain {
+    /// Whether snow may lie on it.
+    pub fn takes_snow(self) -> bool {
+        !matches!(self, Self::Passes | Self::Stops { snow: false })
+    }
+}
+
+/// Which blocks connect to one (`minecraft:connection_rule`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Connects {
+    /// North, east, south and west.
+    pub sides: [bool; 4],
+    /// Fences but the nether brick one, and nothing else.
+    pub only_fences: bool,
+}
+
+/// What a note block plays on and under a block (`minecraft:instrument_sound`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Notes {
+    /// The instrument of a note block on it: `None` is as without a rule, and
+    /// `Some(None)` no sound.
+    pub on: Option<Option<u8>>,
+    /// Of one under it, which without this is silent.
+    pub under: Option<u8>,
+}
+
+/// Whether the lid of a chest opens under a block (`minecraft:chest_obstruction`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ChestBelow {
+    /// By its collision box.
+    #[default]
+    ByShape,
+    Opens,
+    Stays,
+}
+
+/// The items a descriptor asks for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Asked {
+    Name(String),
+    Tags(AskedTags),
+}
+
+/// `q.any_tag('a', 'b')` or `q.all_tags('a', 'b')`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AskedTags {
+    all: bool,
+    tags: Vec<String>,
+}
+
+impl AskedTags {
+    /// `None` for any other expression.
+    pub fn parse(source: &str) -> Option<Self> {
+        let source = source.trim();
+        let query = source
+            .strip_prefix("query.")
+            .or_else(|| source.strip_prefix("q."))?;
+        let (all, tags) = match query.strip_prefix("all_tags") {
+            Some(tags) => (true, tags),
+            None => (false, query.strip_prefix("any_tag")?),
+        };
+        let tags = tags.trim().strip_prefix('(')?.strip_suffix(')')?;
+        let quoted = |tag: &str| {
+            let tag = tag.trim().strip_prefix('\'')?.strip_suffix('\'')?;
+            (!tag.contains('\'')).then(|| tag.to_owned())
+        };
+        let tags = tags.split(',').map(quoted).collect::<Option<_>>()?;
+        Some(Self { all, tags })
+    }
+
+    /// Whether what has the tags `has` accepts is asked for.
+    pub fn holds(&self, has: impl Fn(&str) -> bool) -> bool {
+        if self.all {
+            self.tags.iter().all(|tag| has(tag))
+        } else {
+            self.tags.iter().any(|tag| has(tag))
+        }
+    }
 }
 
 /// What a block is to redstone beside it (`minecraft:redstone_conductivity`).
@@ -103,6 +211,8 @@ pub struct NewBlock {
     /// What `StartGame` sends about it.
     pub definition: Vec<u8>,
     pub placement: PlacementTraits,
+    /// Seconds to mine it with these items, the first that fits; negative: never.
+    pub item_seconds: Vec<(Asked, f32)>,
 }
 
 /// An added block.
@@ -111,6 +221,7 @@ pub struct Added {
     pub data: BlockData,
     states: &'static [StateFacts],
     pub placement: PlacementTraits,
+    pub item_seconds: Vec<(Asked, f32)>,
     /// Nobody defines it: it stands for what a saved world has.
     pub is_placeholder: bool,
 }
@@ -275,6 +386,7 @@ pub fn placeholder(name: &str, states: SavedStates) -> Result<u32, AddError> {
         friction: unknown.friction,
         definition: Vec::new(),
         placement: PlacementTraits::default(),
+        item_seconds: Vec::new(),
     };
     let added = used.insert(block, true)?;
     used.placeholders.insert(key, added.data.min_state_id);
@@ -368,6 +480,7 @@ impl Used {
             },
             states,
             placement: block.placement,
+            item_seconds: block.item_seconds,
             is_placeholder,
         }));
         for slot in slots {
@@ -427,6 +540,7 @@ mod tests {
             friction: 0.4,
             definition: vec![10, 0, 0],
             placement: PlacementTraits::default(),
+            item_seconds: Vec::new(),
         }
     }
 
@@ -521,5 +635,25 @@ mod tests {
         block.properties = vec![("test:n".into(), values.collect())];
         block.states = vec![StateFacts::default(); MAX_BLOCK_STATES + 1];
         assert!(matches!(add(block), Err(AddError::TooManyStates(_))));
+    }
+
+    #[test]
+    fn only_tag_queries_ask_for_tags() {
+        let asked = |source| AskedTags::parse(source);
+        let any = asked("q.any_tag('minecraft:is_pickaxe', 'b')").unwrap();
+        assert!(any.holds(|tag| tag == "b") && !any.holds(|_| false));
+        let all = asked(" query.all_tags( 'a' ,'b') ").unwrap();
+        assert!(!all.holds(|tag| tag == "b") && all.holds(|_| true));
+        for other in [
+            "",
+            "q.any_tag",
+            "q.any_tag()",
+            "q.any_tag('a') || 1",
+            "q.any_tag('a' || 'b')",
+            "q.any_tag(a)",
+            "v.any_tag('a')",
+        ] {
+            assert_eq!(asked(other), None, "{other}");
+        }
     }
 }

@@ -64,6 +64,8 @@ pub(super) struct Content {
     circuits: redstone::CircuitTable,
     /// Compiled, and a copy per server: tests narrow them.
     spawn_rules: NaturalSpawnRules,
+    /// How the blocks are numbered on the wire.
+    pub network_ids: BlockNetworkIds,
     packets: Packets,
 }
 
@@ -93,13 +95,14 @@ impl Content {
         }
         match ids {
             BlockNetworkIds::Hashed => HASHED.clone(),
-            BlockNetworkIds::Sequential => SEQUENTIAL.clone(),
+            BlockNetworkIds::Sequential | BlockNetworkIds::Mixed(_) => SEQUENTIAL.clone(),
         }
     }
 
     fn compile(addons: &mut Addons, ids: BlockNetworkIds) -> Self {
         let tables = addons.tables();
-        let blocks = addons.blocks(ids, tables);
+        let blocks = addons.blocks(tables);
+        let ids = ids.with_blocks_of(&blocks);
         let mut items = addons.items(check_station_rules);
         let new_blocks: Vec<String> = blocks
             .iter()
@@ -158,6 +161,7 @@ impl Content {
                     .expect("the vanilla registry has every block a circuit writes"),
             )),
             spawn_rules,
+            network_ids: ids,
             packets: Packets {
                 items: Arc::new(items.to_packet()),
                 biomes: Arc::new(biomes.to_packet()),

@@ -45,14 +45,26 @@ pub(super) fn used(world: &mut World, click: &Click) -> Option<bool> {
 /// Play the note of the note block at `pos`, to players and to the mobs that
 /// listen.
 pub(crate) fn play(world: &mut World, pos: IVec3) {
-    if world.block_at(pos + IVec3::Y) != Some(*blocks::AIR) {
-        return;
-    }
-    let instrument = at(world, pos - IVec3::Y).map_or(0, |(below, _)| {
-        unastar_data::utility_blocks::instrument(&below.string_id, below.data.material, |tag| {
-            below.has_tag(tag)
+    let notes = |state: u32| Some(unastar_data::added::of(state)?.facts(state).notes);
+    let above = world.block_at(pos + IVec3::Y);
+    let instrument = if above == Some(*blocks::AIR) {
+        at(world, pos - IVec3::Y).map_or(Some(0), |(below, state)| {
+            // A pack's block says what it is, or plays the harp ("If either face is
+            // undefined, or the component is omitted").
+            if let Some(notes) = notes(state) {
+                return notes.on.unwrap_or(Some(0));
+            }
+            let (name, material) = (&below.string_id, below.data.material);
+            let has_tag = |tag: &str| below.has_tag(tag);
+            Some(unastar_data::utility_blocks::instrument(name, material, has_tag))
         })
-    });
+    } else {
+        // One of a pack may sound above a note block, as mob heads do.
+        above.and_then(notes).and_then(|notes| notes.under)
+    };
+    let Some(instrument) = instrument else {
+        return;
+    };
     let note = note(world, pos);
     let event = McpePacket::from(BlockEventPacket {
         block_position: block_actors::block_pos(pos),

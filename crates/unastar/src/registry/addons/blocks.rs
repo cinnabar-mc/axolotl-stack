@@ -23,6 +23,8 @@ use unastar_packs::nbt::{Tag, encode_network_fields};
 use unastar_rules::molang::eval::{self, MolangContext, Value as Answer};
 use unastar_rules::molang::{self, BuiltinQuery, Expr, QueryContext, QueryId, QueryRegistry};
 
+mod touch;
+
 use super::items::{compound, creative_category, flag, text, texts};
 
 /// The Molang of the definitions BDS 1.26.51 sends.
@@ -52,16 +54,6 @@ const UNTOLD: [&str; 8] = [
     "movable",
     "instrument_sound",
     "chest_obstruction",
-];
-
-/// Components this server does nothing with, whether clients are told or not.
-const WITHOUT_EFFECT: [&str; 6] = [
-    "chest_obstruction",
-    "connection_rule",
-    "instrument_sound",
-    "liquid_detection",
-    "precipitation_interactions",
-    "support",
 ];
 
 /// A block a pack defines.
@@ -258,7 +250,11 @@ impl PackBlock {
         let mut first = None;
         for index in 0..count {
             let components = self.components_of(&properties, index)?;
-            states.push(facts(&components)?);
+            let mut facts = facts(&components)?;
+            touch::add(&mut facts, &components, &|state| {
+                self.value_of(&properties, index, state)
+            })?;
+            states.push(facts);
             first.get_or_insert(components);
         }
         let first = first.expect("a block has a state");
@@ -277,7 +273,28 @@ impl PackBlock {
             properties,
             states,
             placement,
+            item_seconds: touch::item_seconds(&first)?,
         })
+    }
+
+    /// The word the state `name` has at `index`.
+    fn value_of<'a>(
+        &self,
+        properties: &'a Properties,
+        index: usize,
+        name: &str,
+    ) -> Option<&'a str> {
+        let mut rest = index;
+        for (known, all) in properties.iter().rev() {
+            if known == name {
+                return match &all[rest % all.len()] {
+                    OwnedValue::Str(word) => Some(word),
+                    _ => None,
+                };
+            }
+            rest /= all.len();
+        }
+        None
     }
 
     /// The components of the state `index`: its own, and over them those of
@@ -390,6 +407,11 @@ impl PackBlock {
     pub fn untold(&self) -> Vec<String> {
         let all = self.permutations.iter().map(|p| &p.components);
         let names = all.chain([&self.components]).flat_map(|c| c.keys());
+        // Their form was never seen.
+        let speeds = |components: &Map<String, Value>| {
+            let mining = component(components, "destructible_by_mining");
+            mining.is_some_and(|mining| mining.get("item_specific_speeds").is_some())
+        };
         let mut untold: Vec<String> = names
             .filter(|name| {
                 let short = name.trim_start_matches("minecraft:");
@@ -398,6 +420,9 @@ impl PackBlock {
             })
             .cloned()
             .collect();
+        if speeds(&self.components) {
+            untold.push("telling clients of item_specific_speeds".into());
+        }
         untold.sort();
         untold.dedup();
         untold
@@ -410,17 +435,7 @@ impl PackBlock {
         for components in all.chain([&self.components]) {
             for (name, value) in components {
                 let short = name.trim_start_matches("minecraft:");
-                if WITHOUT_EFFECT.contains(&short) {
-                    found.push(name.clone());
-                }
-                let member = match short {
-                    "movable" => "sticky",
-                    "destructible_by_mining" => "item_specific_speeds",
-                    _ => continue,
-                };
-                if value.get(member).is_some_and(|value| value != "none") {
-                    found.push(format!("{member} of {name}"));
-                }
+                found.extend(touch::without_effect(short, value));
             }
         }
         found.sort();
@@ -656,6 +671,7 @@ fn facts(components: &Map<String, Value>) -> Result<StateFacts, String> {
         paint,
         movement,
         loot,
+        ..StateFacts::default()
     })
 }
 
@@ -747,7 +763,10 @@ fn tell(name: &str, value: &Value) -> Result<Option<Tag>, String> {
             }
         },
         "connection_rule" => {
-            let sides = ["south", "north", "east", "west"].map(text).to_vec();
+            let on = touch::enabled_directions(value)?;
+            let sides = ["south", "north", "east", "west"];
+            let sides = sides.into_iter().filter(|side| on.contains(side));
+            let sides = sides.map(text).collect();
             compound([
                 (
                     "accepts_connections_from",

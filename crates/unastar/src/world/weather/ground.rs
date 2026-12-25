@@ -182,7 +182,10 @@ fn lay_snow(world: &mut World, pos: IVec3) {
     let (Some(state), Some(ground)) = (world.block_at(pos), world.block_at(pos - IVec3::Y)) else {
         return;
     };
-    if block_light(world, pos) >= SETTLE_LIGHT {
+    let refuses = |added: &unastar_data::added::Added| !added.facts(ground).rain.takes_snow();
+    if block_light(world, pos) >= SETTLE_LIGHT
+        || unastar_data::added::of(ground).is_some_and(refuses)
+    {
         return;
     }
     let registry = world.registry();

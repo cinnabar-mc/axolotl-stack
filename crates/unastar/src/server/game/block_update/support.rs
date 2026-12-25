@@ -874,6 +874,14 @@ fn is_air(blocks: &impl BlockSource, state: u32) -> bool {
         .is_none_or(|entry| entry.block_id() == BlockId::AIR)
 }
 
+/// The vanilla state that holds what is fixed to it as `holder`, a block of a pack, does
+/// (`minecraft:support`); any other is itself.
+fn holds_as(holder: u32) -> u32 {
+    unastar_data::added::of(holder)
+        .and_then(|added| added.facts(holder).holds_as)
+        .unwrap_or(holder)
+}
+
 /// Whether `holder` holds an attached block of `class` fixed to its `face`.
 pub(crate) fn holds(
     blocks: &impl BlockSource,
@@ -881,6 +889,7 @@ pub(crate) fn holds(
     face: Face,
     class: Option<&str>,
 ) -> bool {
+    let holder = holds_as(holder);
     let Some(entry) = blocks.registry().get_by_runtime_id(holder) else {
         return false;
     };
@@ -936,6 +945,7 @@ pub(crate) fn full_face_holds(blocks: &impl BlockSource, holder: u32, face: Face
         Face::Down => "up",
         _ => "east",
     };
+    let holder = holds_as(holder);
     face_covered(holder, face, [0.0, 1.0, 0.0, 1.0])
         || blocks
             .registry()

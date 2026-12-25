@@ -257,7 +257,11 @@ impl LiquidTarget for Live<'_> {
     }
 
     fn wash(&mut self, pos: IVec3, state: u32, kind: LiquidKind) {
+        let gone = |added: &unastar_data::added::Added| added.facts(state).washed_away;
         match kind {
+            LiquidKind::Water if unastar_data::added::of(state).is_some_and(gone) => {
+                blocks::write_block(self.0, pos, *crate::world::chunk::blocks::AIR, false);
+            }
             // Water breaks the block as if it had lost its support: it drops
             // what it then drops, but for a snow layer (`liquids/blocks.json`
             // lists the items).

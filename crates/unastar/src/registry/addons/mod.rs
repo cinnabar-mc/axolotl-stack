@@ -313,14 +313,9 @@ impl Addons {
 
     /// The blocks with those of the packs. Clients number the states of blocks
     /// they learn of only by hash, so another numbering has none.
-    pub fn blocks(&mut self, ids: BlockNetworkIds, tables: Tables) -> Arc<BlockRegistry> {
+    pub fn blocks(&mut self, tables: Tables) -> Arc<BlockRegistry> {
         let packs = std::mem::take(&mut self.blocks);
         if packs.is_empty() {
-            return BlockRegistry::shared_vanilla();
-        }
-        if !ids.is_hashed() {
-            let problem = "blocks of packs need `server.block_network_ids = \"hashed\"`";
-            self.problems.push(problem.into());
             return BlockRegistry::shared_vanilla();
         }
         let mut registry = BlockRegistry::vanilla().clone();

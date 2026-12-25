@@ -266,12 +266,86 @@ pub enum BlockNetworkIds {
     /// plus the blocks `StartGame` defines, so this requires
     /// [`BlockRegistry::to_block_properties`] to define every data-driven block.
     Sequential,
+    /// [`Self::Sequential`] on a server whose packs bring blocks, which no
+    /// configuration names: see [`Self::with_blocks_of`].
+    #[serde(skip)]
+    Mixed(&'static Numbering),
+}
+
+/// The numbers of all states of a server with blocks of packs, one after the other. The
+/// palette is in the order of the names' 64-bit FNV-1 hash: the test shows that all 1,477
+/// vanilla blocks are. So a pack's block stands among them and moves all that follow.
+/// Provisional: that clients put them there too, and the order of a block's states.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Numbering {
+    /// By vanilla state.
+    vanilla: Box<[u32]>,
+    /// First and last state of each block of a pack and the number of the first, by state.
+    added: Box<[(u32, u32, u32)]>,
+    /// The state of each number.
+    states: Box<[u32]>,
+}
+
+impl Numbering {
+    fn of(registry: &BlockRegistry) -> Self {
+        let mut blocks: Vec<&BlockEntry> = registry.iter().collect();
+        blocks.sort_by_cached_key(|block| name_hash(&block.string_id));
+        let mut vanilla = vec![0; added::FIRST_STATE as usize];
+        let mut own = Vec::new();
+        let mut states = Vec::new();
+        for block in blocks {
+            let first = states.len() as u32;
+            if block.min_state_id >= added::FIRST_STATE {
+                own.push((block.min_state_id, block.max_state_id, first));
+            }
+            for state in block.min_state_id..=block.max_state_id {
+                if let Some(number) = vanilla.get_mut(state as usize) {
+                    *number = states.len() as u32;
+                }
+                states.push(state);
+            }
+        }
+        own.sort_unstable();
+        Self {
+            vanilla: vanilla.into(),
+            added: own.into(),
+            states: states.into(),
+        }
+    }
+
+    /// The number of `state`; `None` for one no pack of this server defines.
+    fn number(&self, state: u32) -> Option<u32> {
+        if let Some(number) = self.vanilla.get(state as usize) {
+            return Some(*number);
+        }
+        let after = self.added.partition_point(|(first, ..)| *first <= state);
+        let (first, last, number) = self.added.get(after.checked_sub(1)?)?;
+        (state <= *last).then(|| number + (state - first))
+    }
+}
+
+/// FNV-1 with 64 bits, by which the palette is ordered.
+fn name_hash(name: &str) -> u64 {
+    name.bytes().fold(0xcbf2_9ce4_8422_2325, |hash: u64, byte| {
+        hash.wrapping_mul(0x0100_0000_01b3) ^ u64::from(byte)
+    })
 }
 
 impl BlockNetworkIds {
     /// `StartGame.block_network_ids_are_hashes`.
     pub fn is_hashed(self) -> bool {
         self == Self::Hashed
+    }
+
+    /// This numbering on a server with the blocks of `registry`. The table of one
+    /// with blocks of packs is made once and stays for the rest of the process.
+    pub fn with_blocks_of(self, registry: &BlockRegistry) -> Self {
+        match self {
+            Self::Sequential if registry.has_added() => {
+                Self::Mixed(Box::leak(Box::new(Numbering::of(registry))))
+            }
+            other => other,
+        }
     }
 
     /// Wire id of a canonical runtime state of the vanilla palette.
@@ -282,9 +356,14 @@ impl BlockNetworkIds {
     pub fn to_wire(self, runtime_id: u32) -> u32 {
         match self {
             // Clients number only what they know. No pack brings blocks to a server
-            // with this numbering, so an added state is one nobody defines.
+            // with this numbering, so an added state is one nobody defines. The same
+            // state shows such a one among a pack's.
             Self::Sequential if added::of(runtime_id).is_some() => BlockId::UNKNOWN.0,
             Self::Sequential => runtime_id,
+            Self::Mixed(numbers) => numbers
+                .number(runtime_id)
+                .or_else(|| numbers.number(BlockId::UNKNOWN.0))
+                .expect("minecraft:unknown is a vanilla block"),
             Self::Hashed => BlockRegistry::vanilla()
                 .network_hash(runtime_id)
                 .unwrap_or_else(|| {
@@ -300,6 +379,7 @@ impl BlockNetworkIds {
         let registry = BlockRegistry::vanilla();
         match self {
             Self::Sequential => registry.get_by_runtime_id(wire_id).map(|_| wire_id),
+            Self::Mixed(numbers) => numbers.states.get(wire_id as usize).copied(),
             Self::Hashed => registry.runtime_by_hash.get(&wire_id).copied(),
         }
     }
@@ -694,6 +774,62 @@ impl BlockRegistry {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The palette's order is that of the names' hashes, and a pack's block takes its
+    /// place there: every number names one state, and vanilla's keep their order.
+    #[test]
+    fn a_packs_block_takes_its_place_in_the_palette() {
+        let vanilla = BlockRegistry::vanilla();
+        let hashes: Vec<u64> = vanilla.iter().map(|b| name_hash(&b.string_id)).collect();
+        assert_eq!(hashes.len(), 1477);
+        assert!(hashes.is_sorted());
+        let plain = BlockNetworkIds::Sequential;
+        assert_eq!(plain.with_blocks_of(vanilla), plain);
+
+        let new = |name: &str, count: i32| unastar_data::added::NewBlock {
+            identifier: name.into(),
+            tags: Vec::new(),
+            properties: vec![(
+                "test:n".into(),
+                (0..count).map(unastar_data::added::OwnedValue::Int).collect(),
+            )],
+            states: vec![Default::default(); count as usize],
+            hardness: 1.0,
+            resistance: 1.0,
+            friction: 0.6,
+            definition: Vec::new(),
+            placement: Default::default(),
+            item_seconds: Vec::new(),
+        };
+        let mut registry = vanilla.clone();
+        for block in [new("test:numbered", 3), new("test:numbered_too", 2)] {
+            registry.add_block(added::add(block).unwrap()).unwrap();
+        }
+        let hashed = BlockNetworkIds::Hashed;
+        assert_eq!(hashed.with_blocks_of(&registry), hashed);
+        let mixed = plain.with_blocks_of(&registry);
+        assert!(!mixed.is_hashed());
+        let mut last = None;
+        for number in 0..added::FIRST_STATE + 5 {
+            let state = mixed.from_wire(number).unwrap();
+            assert_eq!(mixed.to_wire(state), number);
+            if state < added::FIRST_STATE {
+                assert!(last.is_none_or(|last| last < state));
+                last = Some(state);
+            }
+        }
+        assert_eq!(mixed.from_wire(added::FIRST_STATE + 5), None);
+        let own = registry.get_by_name("test:numbered").unwrap();
+        let place = mixed.to_wire(own.min_state_id);
+        assert_eq!(mixed.to_wire(own.max_state_id), place + 2);
+        let hash = name_hash("test:numbered");
+        let before = mixed.from_wire(place - 1).unwrap();
+        let before = &registry.get_by_runtime_id(before).unwrap().string_id;
+        assert!(name_hash(before) < hash);
+        // One that is only kept is shown as what vanilla has for it.
+        let kept = added::placeholder("test:gone", Vec::new()).unwrap();
+        assert_eq!(mixed.to_wire(kept), mixed.to_wire(BlockId::UNKNOWN.0));
+    }
 
     /// Ordinal 0 is a real block state, so a hashed client must receive the
     /// block item's hash (as BDS 1.26.51's CraftingData does), while a

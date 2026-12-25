@@ -375,6 +375,8 @@ struct ConnectionState {
     /// Faces (bit per [`Side`]) a fence, pane, bars or wall connects to: the
     /// collision-covered faces, overridden by the measured BDS table.
     connecting_faces: u8,
+    /// Only fences meet it, and not the nether brick one (a pack's rule).
+    only_fences: bool,
     gate_spans_x: Option<bool>,
     /// As the block above a wall: the arms (bit per [`Side`]) and the post
     /// (bit 4) its outline overlaps on the floor.
@@ -508,14 +510,20 @@ impl ConnectionCache {
                     cache.doors.push(half);
                     cache.doors.len() as u32 - 1
                 });
+                let own = unastar_data::added::of(state)
+                    .and_then(|added| added.facts(state).connects);
                 let collision = collision_shape(state);
                 let outline = outline_shape(state);
                 cache.states[state as usize] = Some(ConnectionState {
                     kind,
                     connecting_faces: Side::ALL.into_iter().fold(0, |mask, side| {
-                        let connects = verdict.unwrap_or_else(|| covers_face(collision, side));
+                        let connects = own
+                            .map(|own| own.sides[side as usize])
+                            .or(verdict)
+                            .unwrap_or_else(|| covers_face(collision, side));
                         mask | (u8::from(connects) << side as u8)
                     }),
+                    only_fences: own.is_some_and(|own| own.only_fences),
                     gate_spans_x: gate.then(|| {
                         matches!(
                             entry.state_value(state, "minecraft:cardinal_direction"),
@@ -587,7 +595,11 @@ impl ConnectionCache {
         if let Some(spans_x) = neighbour.gate_spans_x {
             return kind != Connectable::Thin && spans_x == side.along_x();
         }
-        neighbour.connecting_faces & (1 << side.opposite() as u8) != 0
+        let wooden = Connectable::Fence {
+            nether_brick: false,
+        };
+        (!neighbour.only_fences || kind == wooden)
+            && neighbour.connecting_faces & (1 << side.opposite() as u8) != 0
     }
 }
 
