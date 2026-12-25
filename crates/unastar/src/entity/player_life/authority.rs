@@ -178,7 +178,7 @@ impl<B: LayeredBlocks> WorldTerrain<'_, B> {
         let swept = collision_box(
             &Aabb::from_feet(from, WIDTH, height)
                 .expand(offset(from, to))
-                .inflate([-1.0e-5; 3]),
+                .inflate(to.map(|v| -sim::slack(v))),
         );
         let mut boxes = Vec::new();
         collect_block_boxes(&Reproduced(self), swept, &mut boxes);
