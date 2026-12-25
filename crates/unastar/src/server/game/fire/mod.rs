@@ -156,6 +156,34 @@ impl FireTicks {
     }
 }
 
+/// The fires that wait for their tick, and the ticks until it (`super::waits`).
+pub(super) fn left(world: &World) -> Vec<(IVec3, u64)> {
+    let (Some(ticks), Some(now)) = (
+        world.get_resource::<FireTicks>(),
+        world.get_resource::<TickCounter>(),
+    ) else {
+        return Vec::new();
+    };
+    let due = ticks.due.iter().flat_map(|(at, fires)| {
+        let left = at.saturating_sub(now.current);
+        fires.iter().map(move |pos| (*pos, left))
+    });
+    let asleep = ticks.asleep.values().flatten().map(|pos| (*pos, 1));
+    due.chain(asleep).collect()
+}
+
+/// Have the fires of a chunk that loaded tick once those ticks are over.
+pub(super) fn resume(world: &mut World, waiting: &[(IVec3, u64)]) {
+    let Some(now) = world.get_resource::<TickCounter>().map(|now| now.current) else {
+        return;
+    };
+    if let Some(mut fires) = world.get_resource_mut::<FireTicks>() {
+        for &(pos, ticks) in waiting {
+            fires.schedule(pos, now + ticks);
+        }
+    }
+}
+
 /// Whether the chunk `column` ticks; `None` when it is not loaded.
 fn chunk_ticks(world: &World, (x, z): (i32, i32)) -> Option<bool> {
     let chunk = world.get_resource::<ChunkManager>()?.get_by_coords(x, z)?;
