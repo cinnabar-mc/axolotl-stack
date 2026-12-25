@@ -186,6 +186,34 @@ fn a_pot_shatters_into_its_sherds() {
     }
 }
 
+/// A plant taken out of a flower pot and the candle of an eaten cake name their block,
+/// as any other stack of theirs.
+#[test]
+fn what_a_pot_and_a_cake_give_back_names_its_block() {
+    let block = |arena: &mut Arena, item: &str| {
+        let stack = crate::server::game::world_stack(arena.world(), item, 1).unwrap();
+        assert_ne!(stack.runtime_id, 0);
+        stack.runtime_id
+    };
+    let mut arena = Arena::with("minecraft:flower_pot");
+    arena.hold("minecraft:poppy", 1);
+    arena.click(AT, TOP);
+    assert!(arena.held().is_none());
+    arena.click(AT, TOP);
+    let poppy = arena.held().unwrap();
+    assert_eq!(poppy.item_id(), "minecraft:poppy");
+    assert_eq!(poppy.runtime_id, block(&mut arena, "minecraft:poppy"));
+
+    let mut arena = Arena::with("minecraft:candle_cake");
+    arena.click(AT, TOP);
+    let dropped = arena.dropped();
+    let [(candle, _)] = &dropped[..] else {
+        panic!("{dropped:?}");
+    };
+    assert_eq!(candle.item_id(), "minecraft:candle");
+    assert_eq!(candle.runtime_id, block(&mut arena, "minecraft:candle"));
+}
+
 #[test]
 fn frog_spawn_is_heard_as_it_breaks() {
     let mut arena = Arena::with(AIR);
