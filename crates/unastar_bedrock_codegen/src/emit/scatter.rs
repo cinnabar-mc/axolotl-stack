@@ -7,8 +7,9 @@
 //! - `project_input_to_floor` moves the base of the y offset to the heightmap
 //!   of the column computed so far;
 //! - `scatter_chance` is rolled once per scatter, before any iteration;
-//! - grid distributions advance like an odometer over the iteration index, the
-//!   first grid axis in evaluation order fastest.
+//! - grid distributions advance like an odometer: the first grid axis in
+//!   evaluation order takes the iteration index, and each later one the
+//!   number of times the one before it wrapped.
 
 use super::Emitter;
 use crate::error::Result;
@@ -114,21 +115,18 @@ pub fn emit(
         if !passed { return None; }
     };
 
-    // Grid axes in evaluation order, for the odometer.
-    let grid_axes: Vec<Axis> = s
-        .order
-        .iter()
-        .copied()
-        .filter(|a| {
-            matches!(
-                coord_of(s, *a),
-                Coord::Dist {
-                    kind: DistKind::FixedGrid | DistKind::JitteredGrid,
-                    ..
-                }
-            )
-        })
-        .collect();
+    let is_grid = |c: &&Coord| {
+        matches!(
+            c,
+            Coord::Dist {
+                kind: DistKind::FixedGrid | DistKind::JitteredGrid,
+                ..
+            }
+        )
+    };
+    // Grid axes still to come; only a later one needs the wraps of this one.
+    let grids = s.coords.iter().filter(is_grid).count();
+    let mut grids_left = grids;
 
     // Each computed axis becomes `let wN = value;` in evaluation order. An axis
     // that is never computed, or that an earlier value reads (`variable.worldx`,
@@ -146,7 +144,6 @@ pub fn emit(
             });
         }
     };
-    let mut grid_divisor = quote!(1i32);
     for axis in s.order {
         let (var, base, index) = match axis {
             Axis::X => (quote!(wx), quote!(origin.x), 0),
@@ -197,20 +194,29 @@ pub fn emit(
                 let a = int_expr(origin_doc, &env, &extent[0])?;
                 let b = int_expr(origin_doc, &env, &extent[1])?;
                 // Bind the extent first: it may query `ctx` while the sample borrows `ctx.rng`.
+                let mut grid = |sampler: TokenStream| {
+                    grids_left -= 1;
+                    if grids_left == 0 {
+                        quote!(#sampler.0)
+                    } else {
+                        quote!({
+                            let (offset, wraps) = #sampler;
+                            grid = wraps;
+                            offset
+                        })
+                    }
+                };
                 let sample = match kind {
                     DistKind::Uniform => quote!(scatter::uniform(ctx.rng, lo, hi)),
                     DistKind::Triangle => quote!(scatter::triangle(ctx.rng, lo, hi)),
                     DistKind::Gaussian => quote!(scatter::gaussian(ctx.rng, lo, hi)),
                     DistKind::InverseGaussian => quote!(scatter::inverse_gaussian(ctx.rng, lo, hi)),
-                    DistKind::FixedGrid | DistKind::JitteredGrid => {
-                        let index = quote!((i / (#grid_divisor)));
-                        grid_divisor = quote!((#grid_divisor) * scatter::grid_cells(#a, #b, #step_size, #grid_offset));
-                        if *kind == DistKind::FixedGrid {
-                            quote!(scatter::fixed_grid(lo, hi, #step_size, #grid_offset, #index))
-                        } else {
-                            quote!(scatter::jittered_grid(ctx.rng, lo, hi, #step_size, #grid_offset, #index))
-                        }
+                    DistKind::FixedGrid => {
+                        grid(quote!(scatter::fixed_grid(lo, hi, #step_size, #grid_offset, grid)))
                     }
+                    DistKind::JitteredGrid => grid(
+                        quote!(scatter::jittered_grid(ctx.rng, lo, hi, #step_size, #grid_offset, grid)),
+                    ),
                 };
                 quote!({ let lo = #a; let hi = #b; #base + #sample })
             }
@@ -231,16 +237,17 @@ pub fn emit(
             quote!((#e).floor() as i32)
         }
     };
-    let loop_var = if grid_axes.is_empty() {
-        quote!(_)
-    } else {
-        quote!(i)
+    let (loop_var, grid_start) = match grids {
+        0 => (quote!(_), quote!()),
+        1 => (quote!(grid), quote!()),
+        _ => (quote!(i), quote!(let mut grid: i32 = i;)),
     };
     let place = place(quote!(BlockPos::new(wx, wy, wz)));
     Ok(quote! {{
         #chance
         let mut last = None;
         for #loop_var in 0..#iterations {
+            #grid_start
             #(#prelude)*
             #(#steps)*
             if let Some(p) = #place {

@@ -21,7 +21,7 @@
 //! [`melee`] is the melee damage rule (Sharpness), and [`movement`] simulates
 //! a player's movement and judges the positions its client reports the way
 //! BDS does, for the server and for the sweep client that measures BDS with
-//! it.
+//! it. [`plants`] pairs the plants that share their ground.
 //!
 //! Parse rules follow the parser-fidelity requirement of the entities research
 //! (`docs/research/2026-10-24-data-driven-entities.md` §4.7): what a
@@ -37,6 +37,7 @@ pub mod math;
 pub mod melee;
 pub mod molang;
 pub mod movement;
+pub mod plants;
 pub mod trade;
 
 use std::fmt;

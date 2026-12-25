@@ -408,7 +408,54 @@ def tnt_edge() -> list[dict]:
     return items
 
 
-ROUND2 = {'tnt_knock': tnt_knock, 'tnt_player': tnt_player, 'tnt_water': tnt_water, 'tnt_logged': tnt_logged,
+def blown(charged: bool) -> list:
+    """Events of a creeper held still at the cell origin and set off by its own
+    spawn event at tick 10 (`become_charged` first: after it, the fuse that
+    already burns is gone); it explodes 30 ticks later."""
+    events = held('creeper', HERE)[:2]
+    if charged:
+        events.append([4, ['cmd', f'event entity {sel("creeper")} minecraft:become_charged', HERE]])
+    return events + [[10, ['cmd', f'event entity {sel("creeper")} minecraft:start_exploding_forced', HERE]]]
+
+
+def creeper_hits() -> list[dict]:
+    """A creeper's damage and push on pigs held still 1 to 6 blocks east and
+    2 or 3 blocks off on the diagonal, normal and charged, three times each;
+    a TNT over the same pigs (without its hop: primed, it still slides up to
+    0.2 blocks) is the control."""
+    fam = 'creeper_hits'
+    items = []
+    for source in ('creeper', 'charged', 'tnt'):
+        for spot in [at(d) for d in range(1, 7)] + [at(2, 0, 2), at(3, 0, 3)]:
+            for n in range(3):
+                if source == 'tnt':
+                    row = item(fam, [source, spot, n], [(at(0), TNT, {'explode_bit': False})], 100,
+                               held('pig', spot) + [[4, put(at(0, 0, -1), RB)]], [at(0)])
+                else:
+                    row = item(fam, [source, spot, n], [], 100, blown(source == 'charged') + held('pig', spot),
+                               [at(0)])
+                row['steps'].insert(0, ['cmd', 'difficulty easy', HERE])
+                items.append(row)
+    return items
+
+
+def creeper_player() -> list[dict]:
+    """The scripted player (alone in its cell) east of a creeper: 1 to 6
+    blocks at normal, 3 blocks at easy and hard, normal and charged; three
+    times each at normal, once at the other difficulties."""
+    fam = 'creeper_player'
+    items = []
+    spots = [(d, 'normal', n) for d in range(1, 7) for n in range(3)] + [(3, level, 0) for level in ('easy', 'hard')]
+    for charged in (False, True):
+        for d, level, n in spots:
+            events = player_events(at(d)) + blown(charged) + player_end(60)
+            row = item(fam, ['charged' if charged else 'creeper', d, level, n], [], 60, events, [at(0)])
+            row['steps'].insert(0, ['cmd', f'difficulty {level}', HERE])
+            items.append({**row, 'solo': True})
+    return items
+
+
+ROUND2 = {'creeper_hits': creeper_hits, 'creeper_player': creeper_player, 'tnt_knock': tnt_knock, 'tnt_player': tnt_player, 'tnt_water': tnt_water, 'tnt_logged': tnt_logged,
           'tnt_drops': tnt_drops, 'tnt_chain': tnt_chain, 'tnt_decay': tnt_decay, 'tnt_lit': tnt_lit, 'tnt_anchor': tnt_anchor,
           'tnt_raised': tnt_raised, 'tnt_edge': tnt_edge}
 FAMILIES.update(ROUND2)

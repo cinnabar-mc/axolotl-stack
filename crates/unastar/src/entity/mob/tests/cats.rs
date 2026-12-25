@@ -294,7 +294,7 @@ fn cats_and_ocelots_take_no_fall_damage() {
 fn some_ocelots_arrive_with_two_kittens() {
     let mut a = yard(48, GameMode::Creative);
     a.move_player(DVec3::new(-14.5, SURFACE, -14.5));
-    let adults = 60;
+    let adults = 60_i32;
     for index in 0..adults {
         let x = f64::from(index % 10) * 2.5;
         let z = f64::from(index / 10) * 2.5;

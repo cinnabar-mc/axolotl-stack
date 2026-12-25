@@ -115,6 +115,12 @@ pub trait BlockWorld {
     /// `query.above_top_solid`: y of the first block above the highest solid
     /// block (palette `solid` flag) at column `(x, z)`.
     fn above_top_solid(&mut self, x: i32, z: i32) -> i32;
+    /// The feature `identifier` just placed something, its parts reported
+    /// before it. Generation ignores this; tests see which parts ran.
+    #[inline]
+    fn placed(&mut self, identifier: &'static str) {
+        let _ = identifier;
+    }
 }
 
 /// World-seeded noise for Molang `query.noise(x, z)`.
@@ -132,6 +138,20 @@ pub struct Ctx<'a, W: BlockWorld> {
 }
 
 impl<W: BlockWorld> Ctx<'_, W> {
+    /// Tell the world when the feature `identifier` placed something, and pass
+    /// its output position on.
+    #[inline]
+    pub fn report(
+        &mut self,
+        identifier: &'static str,
+        output: Option<BlockPos>,
+    ) -> Option<BlockPos> {
+        if output.is_some() {
+            self.world.placed(identifier);
+        }
+        output
+    }
+
     #[inline]
     pub fn get(&self, pos: BlockPos) -> u32 {
         self.world.get(pos)
