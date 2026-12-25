@@ -781,7 +781,7 @@ Ours (#211) spreads it alike.
 
 Asked for batch 8 (decision 0045, `openspec/changes/ordered-packet-apply`). Three scripted players in one process (`order_probe`) decide the order and the batches of what they send within one tick; `tools/bds-sweep/pvp_race.py`, cases `switch-hit`,
 `switch-other`, `breaks`, `silent` and `step`; read with `packet_order_table.py`. Two sessions, 8 or 10 trials a variant, each variant with one outcome only (stalls of BDS aside); what has one session so far says so. The packets of one trial of each variant and all
-outcomes: `crates/unastar/src/server/game/testdata/pvp-race-{switch-attack,switch-attack-cow,switch-use,switch-break,switch-stack,command-after-input,break-time,silent,step,step-cow}.jsonl`.
+outcomes: `crates/unastar/src/server/game/testdata/pvp-race-{switch-attack,switch-attack-cow,switch-use,switch-place,switch-break,switch-stack,command-after-input,break-time,silent,step,step-cow}.jsonl`.
 
 **One queue a player: a switch of the hotbar slot (`MobEquipment`), an attack and what else the player does wait for its next `PlayerAuthInput` and then happen in the order they were sent, before that input.** On lines of their own or in one batch,
 whatever stands between them, it is the same.
@@ -797,7 +797,7 @@ whatever stands between them, it is the same.
 | the right slot with another slot's item, or the other way round | no hit |
 
 - So an attack must name the slot **and** the item the player holds when its turn comes. The input may stand anywhere between them: only the order of the switch and the attack counts. A cow is the same as a player.
-- **A use in the air and a placement stand in the same queue, but the slot they name decides, not the one held** [`switch-use`; `switch-place`, one session so far]: the named slot's item is thrown or placed and used up, in every order, also while
+- **A use in the air and a placement stand in the same queue, but the slot they name decides, not the one held** [`switch-use`, `switch-place`]: the named slot's item is thrown or placed and used up, in every order, also while
   another slot is held. A switch before or after changes only what viewers see in the hand.
   - **A placement that names another block than the one clicked is refused**: a sheep had eaten the grass, the packet still said grass, and nothing was placed 21 of 21 times. Nor was it with a chicken in the cell.
 - **A break in the input** [`switch-break`] is done with what is held after everything sent before that input: switch to shears, then the input that starts and ends the break of leaves: broken at once, and the leaves drop; the input first: that
