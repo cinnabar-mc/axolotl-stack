@@ -390,6 +390,20 @@ impl FilterContext for MobFacts<'_> {
             BuiltinTest::IsPersistent => {
                 Fact::Bool(self.world.get::<super::state::Persistent>(entity).is_some())
             }
+            BuiltinTest::IsLeashed => {
+                Fact::Bool(self.world.get::<super::leash::Leashed>(entity).is_some())
+            }
+            // Whether the subject is on a lead this actor holds.
+            BuiltinTest::IsLeashedTo => Fact::Bool(
+                self.world
+                    .get::<super::leash::Leashed>(entity)
+                    .is_some_and(|lead| lead.holder == Some(self.entity)),
+            ),
+            BuiltinTest::HasNametag => Fact::Bool(
+                self.world
+                    .get::<super::interaction::naming::CustomName>(entity)
+                    .is_some(),
+            ),
             BuiltinTest::DistanceToNearestPlayer => {
                 Fact::Number(self.distance_to_nearest_player(entity)?)
             }

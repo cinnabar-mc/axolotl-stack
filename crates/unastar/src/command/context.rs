@@ -452,6 +452,12 @@ pub fn actor_type(world: &World, entity: Entity) -> Option<String> {
     if world.get::<crate::entity::xp_orb::XpOrb>(entity).is_some() {
         return Some("minecraft:xp_orb".into());
     }
+    if world
+        .get::<crate::entity::mob::leash::knot::LeashKnot>(entity)
+        .is_some()
+    {
+        return Some(crate::entity::mob::leash::knot::IDENTIFIER.into());
+    }
     None
 }
 

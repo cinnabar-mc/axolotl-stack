@@ -2,7 +2,8 @@
 //! mode and authored `minecraft:interact` rows (milking, shearing, saddling,
 //! feeding a mooshroom flowers).
 //!
-//! [`player_interact`] tries, in order: a dye on a `minecraft:is_dyeable`
+//! [`player_interact`] tries, in order: leads ([`super::leash`], also with an
+//! empty hand), a name tag ([`super::naming`]), a dye on a `minecraft:is_dyeable`
 //! mob of another colour (recolours it), the mob's own spawn egg on a mob
 //! with `minecraft:spawn_egg_interaction` (spawns a baby), `minecraft:ageable`
 //! items on a baby (feed, pause, resume), `minecraft:breedable` items on an
@@ -24,8 +25,8 @@ use tracing::warn;
 use crate::ecs::resources::TickCounter;
 use crate::entity::EntityRandom;
 use crate::entity::components::{
-    ActorViewers, GameMode, HeldSlot, MainInventory, PlayerSession, Position, RuntimeEntityId,
-    RuntimeId,
+    ActorViewers, GameMode, Health, HeldSlot, MainInventory, PhysicsBody, PlayerSession, Position,
+    RuntimeEntityId, RuntimeId,
 };
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
@@ -38,6 +39,7 @@ use crate::entity::mob::life::ageing::BabyAge;
 use crate::entity::mob::state::{BreedCooldown, Dead, InLove, Persistent};
 use crate::entity::mob::{MobKind, SpawnCause, constants, spawn_mob};
 use crate::item::ItemStack;
+use crate::registry::collision::Aabb;
 use crate::server::game::types::ItemRegistryResource;
 use crate::server::game::{send_slot, world_stack};
 
@@ -64,10 +66,15 @@ pub fn player_interact(
         resend_held(world, player);
         return;
     }
-    let Some(held) = held_item(world, player).cloned() else {
+    let held = held_item(world, player).cloned();
+    if super::leash::interact(world, player, target, held.as_ref()) {
+        return;
+    }
+    let Some(held) = held else {
         return;
     };
-    let used = apply_dye(world, player, target, &held)
+    let used = super::naming::apply_name_tag(world, player, target, &held)
+        || apply_dye(world, player, target, &held)
         || spawn_baby_from_egg(world, player, target, &held)
         || ageable_interaction(world, player, target, &held)
         || fall_in_love(world, player, target, &held)
@@ -75,6 +82,25 @@ pub fn player_interact(
     if used {
         world.entity_mut(target).insert(Persistent);
     }
+}
+
+/// Whether `player` is alive and its eye within
+/// [`constants::MELEE_REACH`] of `target`'s box (its position, for an actor
+/// without one): how far a lead or a name tag reaches. The client only says
+/// which actor it means.
+pub(super) fn within_reach(world: &World, player: Entity, target: Entity) -> bool {
+    let (Some(eye), Some(feet)) = (
+        world.get::<Position>(player).map(|position| position.0),
+        world.get::<Position>(target).map(|position| position.0),
+    ) else {
+        return false;
+    };
+    let nearest = world.get::<PhysicsBody>(target).map_or(feet, |body| {
+        let aabb = Aabb::from_feet(feet, body.width, body.height);
+        eye.clamp(aabb.min, aabb.max)
+    });
+    !world.get::<Health>(player).is_some_and(Health::is_dead)
+        && eye.distance_squared(nearest) <= constants::MELEE_REACH * constants::MELEE_REACH
 }
 
 /// `minecraft:is_dyeable`: a dye recolours the actor to the dye's colour and
@@ -545,7 +571,7 @@ fn is_baby(world: &World, entity: Entity) -> bool {
 }
 
 /// Use one of the held item (kept in creative).
-fn use_held_item(world: &mut World, player: Entity, result: Option<ItemStack>) {
+pub(super) fn use_held_item(world: &mut World, player: Entity, result: Option<ItemStack>) {
     use_held_item_with(world, player, true, result.into_iter().collect());
 }
 

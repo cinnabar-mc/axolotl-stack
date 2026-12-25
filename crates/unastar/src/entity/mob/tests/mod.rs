@@ -2,7 +2,8 @@
 //! AddActor wire form ([`spawn`]), the chicken and its egg ([`chicken`]),
 //! the bat replayed against BDS sweeps ([`bat`]),
 //! the creeper's fuse sensor replayed against BDS sweeps ([`creeper`]),
-//! player interactions ([`interaction`]), the other passive mobs
+//! player interactions ([`interaction`]), leads and name tags replayed
+//! against a BDS recording ([`leads`]), the other passive mobs
 //! ([`passive`]), the zombie ([`zombie`]), the other hostile mobs
 //! ([`hostile`]), door breaking ([`doors`]), environment sensors and
 //! timers ([`sensors`]), anger replayed against BDS captures ([`anger`]),
@@ -26,6 +27,7 @@ mod enderman;
 mod facets;
 mod hostile;
 mod interaction;
+mod leads;
 mod passive;
 mod polar_bear;
 mod projectiles;

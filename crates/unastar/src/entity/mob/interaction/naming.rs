@@ -1,0 +1,80 @@
+//! Names of mobs: name tags, and names a command gives.
+//!
+//! A name tag renamed in an anvil names the mob it is used on when its
+//! `minecraft:nameable` allows renaming. As on BDS 1.26.51
+//! (`mob/testdata/bds-1.26.51-lead-name-tag.jsonl`) the mob's actor data
+//! `NAME` becomes the name and its `CAN_SHOW_NAME` flag is set, which is what
+//! makes clients draw it; the player gets the naming interaction event and
+//! its arm swings. One tag is used up outside creative. A tag without a name
+//! does nothing at all.
+//!
+//! A named mob never despawns naturally (every successful interaction makes
+//! its mob persistent), and the name is saved with it (`CustomName`).
+
+use bevy_ecs::prelude::*;
+use bevy_ecs::world::EntityWorldMut;
+use jolyne::valentine::types::EnumsMinecraftEventingInteractionType;
+use jolyne::valentine::{actor_data_i_ds as ids, actor_flags};
+
+use super::fire_self_event;
+use super::interact::{swing_arm, use_held_item, within_reach};
+use super::leash::interaction_event;
+use crate::entity::definition::metadata::EntityMetadata;
+use crate::entity::mob::ai::set_flag;
+use crate::entity::mob::components::NameableConfig;
+use crate::item::ItemStack;
+use crate::item::enchant::custom_name;
+
+/// The item a name tag is.
+pub const NAME_TAG: &str = "minecraft:name_tag";
+
+/// The name a name tag or a command gave the actor.
+#[derive(Component, Debug, Clone, PartialEq, Eq)]
+pub struct CustomName(pub String);
+
+/// Name the mob `name` and show it. An empty name changes nothing.
+pub fn set_custom_name(mob: &mut EntityWorldMut<'_>, name: &str) {
+    if name.is_empty() {
+        return;
+    }
+    if let Some(mut metadata) = mob.get_mut::<EntityMetadata>() {
+        metadata.set_string(ids::NAME, name.to_owned());
+    }
+    set_flag(mob, actor_flags::CAN_SHOW_NAME, true);
+    mob.insert(CustomName(name.to_owned()));
+}
+
+/// A name tag used on `target`: whether it named the mob.
+pub(super) fn apply_name_tag(
+    world: &mut World,
+    player: Entity,
+    target: Entity,
+    held: &ItemStack,
+) -> bool {
+    if held.item_id() != NAME_TAG || !within_reach(world, player, target) {
+        return false;
+    }
+    let Some(name) = custom_name(held).filter(|name| !name.is_empty()) else {
+        return false;
+    };
+    let Some(config) = world
+        .get::<NameableConfig>(target)
+        .filter(|config| config.allow_name_tag_renaming)
+    else {
+        return false;
+    };
+    let event = config.event(&name).cloned();
+    interaction_event(
+        world,
+        player,
+        target,
+        EnumsMinecraftEventingInteractionType::Naming,
+    );
+    swing_arm(world, player, "interact");
+    set_custom_name(&mut world.entity_mut(target), &name);
+    use_held_item(world, player, None);
+    if let Some(event) = event {
+        fire_self_event(world, target, &event, Some(player));
+    }
+    true
+}

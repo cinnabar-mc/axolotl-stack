@@ -38,8 +38,6 @@ pub enum SpawnEntityError {
     ActorReference(#[from] crate::entity::mob::ActorReferenceError),
     #[error("a spawn_event trigger with a target or filters is not implemented")]
     SpawnEventTrigger,
-    #[error("leashing spawned actors is not implemented")]
-    Leash,
     #[error("unknown spawn item {0}")]
     UnknownItem(String),
     #[error("spawn_item_event {0} targets another actor; only self is implemented")]
@@ -65,6 +63,8 @@ pub struct SpawnRule {
     pub sound: Arc<str>,
     pub count: u32,
     pub single_use: bool,
+    /// The mob leads the actors it spawns (`mob::leash`).
+    pub leash: bool,
     /// Event fired on the mob after the items dropped.
     pub item_event: Option<Arc<str>>,
 }
@@ -251,9 +251,6 @@ fn compile(
 }
 
 fn compile_rule(items: &ItemRegistry, f: RuleFields) -> Result<SpawnRule, SpawnEntityError> {
-    if f.should_leash {
-        return Err(SpawnEntityError::Leash);
-    }
     let spawns = match f.spawn_entity.filter(|actor| !actor.is_empty()) {
         Some(actor) => {
             // An event in the reference (`id<event>`) wins over `spawn_event`.
@@ -301,6 +298,7 @@ fn compile_rule(items: &ItemRegistry, f: RuleFields) -> Result<SpawnRule, SpawnE
         sound: Arc::from(f.spawn_sound.as_str()),
         count: f.num_to_spawn.max(0) as u32,
         single_use: f.single_use,
+        leash: f.should_leash,
         item_event,
     })
 }

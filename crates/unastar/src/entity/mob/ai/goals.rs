@@ -21,7 +21,7 @@ use crate::entity::mob::components::{
     AvoidMobTypeGoal, BreedGoal, BreedableConfig, ChargeAttackGoal, EatBlockGoal, EquipItemGoal,
     FleeSunGoal, FloatGoal, FloatWanderGoal, FollowParentGoal, HopAttackGoal, HopFloatGoal,
     HopKeepJumpingGoal, HopRandomDirectionGoal, HurtByTargetGoal, LeapAtTargetGoal,
-    LookAtEntityGoal, LookAtPlayerGoal, MeleeAttackGoal, MergeWithStoneGoal,
+    LeashableConfig, LookAtEntityGoal, LookAtPlayerGoal, MeleeAttackGoal, MergeWithStoneGoal,
     NearestAttackableTargetGoal, PanicGoal, PickupItemsGoal, PlaceBlockGoal, RandomLookAroundGoal,
     RandomStrollGoal, RangedAttackGoal, SwellGoal, TakeBlockGoal, TemptGoal, WakeUpFriendsGoal,
     WalkNavigationConfig,
@@ -74,10 +74,12 @@ pub enum Goal {
     LeapAtTarget,
     TakeBlock,
     PlaceBlock,
+    /// Native: walk to the holder of the lead (`super::leash`).
+    Leash,
 }
 
 impl Goal {
-    const ALL: [Goal; 30] = [
+    const ALL: [Goal; 31] = [
         Goal::Float,
         Goal::Panic,
         Goal::Breed,
@@ -108,6 +110,7 @@ impl Goal {
         Goal::LeapAtTarget,
         Goal::TakeBlock,
         Goal::PlaceBlock,
+        Goal::Leash,
     ];
 
     pub fn id(self) -> GoalId {
@@ -125,7 +128,7 @@ impl Goal {
     fn controls(self) -> GoalControls {
         match self {
             Goal::Float => GoalControls::JUMP,
-            Goal::Panic | Goal::FollowParent | Goal::RandomStroll | Goal::FleeSun => {
+            Goal::Panic | Goal::FollowParent | Goal::RandomStroll | Goal::FleeSun | Goal::Leash => {
                 GoalControls::MOVE
             }
             Goal::Breed | Goal::Tempt | Goal::RandomLookAround => {
@@ -319,6 +322,14 @@ pub fn goal_specs(world: &World, entity: Entity, out: &mut Vec<GoalSpec>) {
             controls: Goal::PlaceBlock.controls(),
         });
     }
+    if entity.contains::<LeashableConfig>() {
+        out.push(GoalSpec {
+            id: Goal::Leash.id(),
+            kind: GoalKind::Normal,
+            priority: super::leash::LEASH_GOAL_PRIORITY,
+            controls: Goal::Leash.controls(),
+        });
+    }
     if let Some(goal) = entity.get::<LeapAtTargetGoal>() {
         out.push(GoalSpec {
             id: Goal::LeapAtTarget.id(),
@@ -463,6 +474,7 @@ pub struct GoalStates {
     pub(super) hop: super::hop::HopState,
     pub(super) fly: super::fly::FlyState,
     pub(super) charge: super::vex::ChargeState,
+    pub(super) leash: super::leash::LeashWalk,
     /// Ticks the swell goal has run.
     swell_ticks: u32,
 }
@@ -949,6 +961,7 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::FloatWander => self.float_wander_can_start(),
             Goal::ChargeAttack => self.charge_can_start(),
             Goal::LeapAtTarget => self.leap_can_start(),
+            Goal::Leash => self.leash_can_start(),
             Goal::TakeBlock => self.take_can_start(),
             Goal::PlaceBlock => self.place_can_start(),
         }
@@ -969,6 +982,7 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::FloatWander => self.float_wander_can_start(),
             Goal::ChargeAttack => self.charge_can_continue(),
             Goal::LeapAtTarget => !self.body.on_ground,
+            Goal::Leash => self.leash_can_continue(),
             // Taking and placing are done the tick they start.
             Goal::TakeBlock | Goal::PlaceBlock => false,
             Goal::Tempt => {
@@ -1120,6 +1134,7 @@ impl GoalCallbacks for GoalContext<'_> {
                 self.states.swell_ticks = 0;
             }
             Goal::LeapAtTarget => self.leap_start(),
+            Goal::Leash => self.leash_start(),
             Goal::TakeBlock | Goal::PlaceBlock => {}
         }
     }
@@ -1127,9 +1142,11 @@ impl GoalCallbacks for GoalContext<'_> {
     fn stop(&mut self, id: GoalId) {
         match Goal::from_id(id) {
             Goal::Float => {}
-            Goal::Panic | Goal::RandomStroll | Goal::FleeSun | Goal::MergeWithStone => {
-                self.nav.stop(self.movement)
-            }
+            Goal::Panic
+            | Goal::RandomStroll
+            | Goal::FleeSun
+            | Goal::MergeWithStone
+            | Goal::Leash => self.nav.stop(self.movement),
             Goal::WakeUpFriends
             | Goal::Swell
             | Goal::HopFloat
@@ -1202,6 +1219,7 @@ impl GoalCallbacks for GoalContext<'_> {
             | Goal::TakeBlock
             | Goal::PlaceBlock => {}
             Goal::WakeUpFriends => self.wake_tick(),
+            Goal::Leash => self.leash_tick(),
             Goal::Swell => {
                 self.nav.stop(self.movement);
                 self.states.swell_ticks += 1;

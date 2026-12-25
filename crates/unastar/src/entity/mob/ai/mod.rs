@@ -20,6 +20,7 @@ pub mod fly;
 mod goals;
 pub mod hop;
 mod leap;
+mod leash;
 mod melee;
 mod nearby;
 mod path;

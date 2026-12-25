@@ -5,8 +5,9 @@
 
 use crate::command::prelude::*;
 use crate::command::selector::normalize_type;
-use crate::entity::EntityMetadata;
 use crate::entity::geometry::yaw_towards;
+use crate::entity::mob::interaction::naming::set_custom_name;
+use crate::entity::mob::leash::knot;
 use crate::entity::mob::{MobRegistry, MobSpawnError, SpawnCause, spawn_mob};
 
 overloads! {
@@ -114,6 +115,10 @@ pub fn run(ctx: &mut CommandContext<'_>, args: SummonArgs) -> CommandResult {
     if ctx.source.dimension != crate::command::Dimension::Overworld {
         return failure!("commands.summon.failed");
     }
+    if identifier == knot::IDENTIFIER {
+        knot::spawn(ctx.world, position);
+        return success!("commands.summon.success");
+    }
     let entity =
         spawn_mob(ctx.world, &identifier, position, yaw, cause).map_err(|error| match error {
             MobSpawnError::Unsupported { identifier, reason } => {
@@ -126,11 +131,8 @@ pub fn run(ctx: &mut CommandContext<'_>, args: SummonArgs) -> CommandResult {
             .map_err(|_| CommandOutput::failure("commands.summon.failed", vec![]))?;
         crate::entity::definition::apply_pending_definitions(ctx.world);
     }
-    if let Some(name) = name
-        && let Some(mut metadata) = ctx.world.get_mut::<EntityMetadata>(entity)
-    {
-        let tagged = std::mem::take(&mut *metadata).with_nametag(&name);
-        *metadata = tagged;
+    if let Some(name) = name {
+        set_custom_name(&mut ctx.world.entity_mut(entity), &name);
     }
     success!("commands.summon.success")
 }

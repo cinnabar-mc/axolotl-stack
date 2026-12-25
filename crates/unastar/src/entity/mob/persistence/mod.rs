@@ -24,6 +24,9 @@
 //! | `Armor` | List of 4 item Compounds | head, chest, legs, feet |
 //! | `SlotDropChances` | List of Compound | authored drop chances: `Slot` (String: `mainhand`, `offhand`, `head`, `chest`, `legs`, `feet`) and `DropChance` (Float) |
 //! | `canPickupItems`, `hasSetCanPickupItems` | Byte | the `pickup_based_on_chance` roll, once made |
+//! | `CustomName` | String | the name a name tag or a command gave the mob, when named |
+//! | `CustomNameVisible` | Byte | the name shows from afar (`minecraft:nameable` `always_show`), with `CustomName` |
+//! | `LeasherID` | Long | the `UniqueID` of the holder of the lead it is on ([`super::leash`]), when leashed |
 //! | `Tags` | List of String | the `/tag` tags in the order they were added, when any |
 //!
 //! Restoring spawns the mob without its lifecycle event, replays the saved
@@ -52,6 +55,7 @@ use save::encode_mob;
 
 use crate::entity::components::Position;
 use crate::entity::mob::MobKind;
+use crate::entity::mob::leash::knot::LeashKnot;
 use crate::entity::mob::state::Dead;
 use crate::storage::{ChunkColumn, StoredActor};
 use crate::world::ChunkPos;
@@ -112,7 +116,7 @@ fn unique_id_replaced(mut world: DeferredWorld<'_>, context: HookContext) {
 /// The mob's unique ID, assigning a fresh one on first use. IDs are drawn
 /// from the operating system's randomness (not the seeded gameplay RNG), so
 /// they do not collide with actors stored in other, unloaded chunks.
-fn unique_id(world: &mut World, mob: Entity) -> i64 {
+pub(super) fn unique_id(world: &mut World, mob: Entity) -> i64 {
     if let Some(id) = world.get::<MobUniqueId>(mob) {
         return id.0;
     }
@@ -207,7 +211,7 @@ pub fn snapshot_chunks(
     // their flight state (owner, ticks in flight) has no saved form here, so
     // they stay in memory, frozen until their chunk loads again.
     let mut mobs = world.query_filtered::<(Entity, &Position, Has<Dead>, Option<&MobUniqueId>), (
-        With<MobKind>,
+        Or<(With<MobKind>, With<LeashKnot>)>,
         Without<crate::entity::components::Projectile>,
     )>();
     for (mob, position, dead, id) in mobs.iter(world) {
@@ -237,7 +241,11 @@ pub fn snapshot_chunks(
                 continue;
             }
             let unique_id = unique_id(world, mob);
-            let nbt = encode_mob(world, mob, unique_id);
+            let nbt = if world.get::<LeashKnot>(mob).is_some() {
+                super::leash::knot::encode(world, mob, unique_id)
+            } else {
+                encode_mob(world, mob, unique_id)
+            };
             actors.push(StoredActor { unique_id, nbt });
         }
         let (stored, dirty) = {
