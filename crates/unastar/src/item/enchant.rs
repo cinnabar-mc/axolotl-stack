@@ -14,7 +14,6 @@
 
 use std::io::Cursor;
 
-use jolyne::valentine::bedrock::codec::Nbt;
 use unastar_rules::enchanting::EnchantmentInstance;
 use unastar_rules::ids::{Enchantment, Enchantments};
 use zuri_nbt::encoding::LittleEndian;
@@ -33,12 +32,11 @@ fn split_user_data(buffer: &[u8]) -> Option<(Option<tag::Compound>, &[u8])> {
     if marker != NBT_PRESENT {
         return Some((None, buffer.get(2..)?));
     }
-    if *buffer.get(2)? != NBT_VERSION {
+    // The reader below follows nested tags by recursion: a client's item could
+    // nest them until the stack ends.
+    if *buffer.get(2)? != NBT_VERSION || !super::user_data::fits(buffer, usize::MAX) {
         return None;
     }
-    // The reader below recurses into nested tags and a client may have made
-    // this buffer: the protocol's own scan refuses one nested too deep.
-    Nbt::decode_little_endian(&mut buffer.get(3..)?).ok()?;
     let mut cursor = Cursor::new(buffer.get(3..)?);
     let NBTTag::Compound(compound) = NBTTag::read(&mut cursor, LittleEndian).ok()? else {
         return None;
@@ -336,23 +334,6 @@ pub fn with_enchantments<E: Into<EnchantmentInstance>>(
 mod tests {
     use super::*;
 
-    /// A client can nest its user data deeper than a recursive reader's stack.
-    #[test]
-    fn user_data_nested_too_deep_is_not_read() {
-        let nested = |depth: usize| {
-            let mut buffer = NBT_PRESENT.to_le_bytes().to_vec();
-            buffer.push(NBT_VERSION);
-            // An unnamed compound in an unnamed compound, `depth` times.
-            for _ in 0..depth {
-                buffer.extend([10, 0, 0]);
-            }
-            buffer.extend(vec![0; depth + 8]);
-            crate::item::test_support::stack("minecraft:stone", 1).with_nbt(buffer)
-        };
-        assert!(item_tag(&nested(100)).is_some());
-        assert!(item_tag(&nested(200_000)).is_none());
-    }
-
     /// Provenance rule: comments name no scope-qualified engine type (an
     /// Outer::Inner pair of type names in backticks), even one that appears
     /// in a public changelog.
@@ -374,6 +355,17 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn endlessly_nested_user_data_reads_as_none() {
+        let mut nested = vec![0xff, 0xff, 1, 10, 0, 0, 9, 0, 0];
+        for _ in 0..1_000_000 {
+            nested.extend([9, 1, 0, 0, 0]);
+        }
+        nested.extend([0; 14]);
+        assert!(split_user_data(&nested).is_none());
+        assert!(decode_levels(&nested).is_empty());
     }
 
     #[test]
