@@ -420,11 +420,11 @@ impl Room {
         mob: Entity,
         action_type: jolyne::valentine::types::EnumsItemUseOnActorInventoryTransactionActionType,
     ) {
-        let (slot, _) = self.held(seat);
+        let (slot, stack) = self.held(seat);
         let Some(id) = self.world().get::<RuntimeId>(mob).map(|id| id.0) else {
             return;
         };
-        let use_on = ItemUseOnActorInventoryTransaction {
+        let mut use_on = ItemUseOnActorInventoryTransaction {
             runtime_id: jolyne::valentine::ActorRuntimeId {
                 actor_runtime_id: id as u64,
             },
@@ -432,6 +432,8 @@ impl Room {
             slot: i32::from(slot),
             ..Default::default()
         };
+        // A hit that names another item than the held one does nothing.
+        use_on.item.id = stack.item().map_or(0, |item| item.network_id() as i16);
         self.transact(
             seat,
             InventoryTransactionPacketTransaction::ItemUseOnActorInventoryTransaction(use_on),
