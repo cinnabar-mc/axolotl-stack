@@ -610,3 +610,7 @@ An end crystal on each side of the exit portal, by a player's click, the world b
 
 **The second death** goes like the first one but for: **500 points** (ten times 40, orbs of 37 and 3, then 100), **no egg** (the old one had been taken away),
 and the next gateway of the list, number 11, at (-91, 75, -29), 5 ticks after the dragon was gone (13 the first time).
+
+**A server stopped in the middle of it** (stopped with the fourth pillar up, `IsRespawning` 1 and nothing else new in the record) **starts again from tick 0** as soon as the End is
+loaded: the four crystals on the exit portal are there, growls, then all ten pillars from the first one on, and the dragon 602 ticks later. A pillar crystal that
+was already there is replaced.

@@ -32,8 +32,7 @@ def main() -> int:
     for stage, note in STAGES.items():
         runs = sorted(Path(sys.argv[1]).glob(f'dimensions-record-{stage}-*'))
         if not runs or not (runs[-1] / 'world').exists():
-            print(stage, 'missing')
-            continue
+            raise SystemExit(f'no saved run of the stage {stage} in {sys.argv[1]}')
         world = runs[-1] / 'world'
         db = leveldb_read.read_db(world / 'db')
         value = db.get(KEY)
