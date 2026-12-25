@@ -108,7 +108,8 @@ pub(super) fn tick_bamboo<T: LitTarget>(world: &mut T, pos: IVec3, state: u32, r
         return;
     }
     let height = run(world, pos, IVec3::NEG_Y, BlockId::BAMBOO, BAMBOO_HEIGHT) + 1;
-    if bamboo_grows(world, pos, state, height) && world.light_at(pos + IVec3::Y) >= CROP_MIN_LIGHT {
+    if bamboo_grows(world, pos, state, height) && world.light_now(pos + IVec3::Y) >= CROP_MIN_LIGHT
+    {
         raise_bamboo(world, pos, state, height, rng);
     }
 }
@@ -181,7 +182,7 @@ fn raise_bamboo<T: UpdateTarget>(
 }
 
 pub(super) fn tick_bamboo_shoot<T: LitTarget>(world: &mut T, pos: IVec3, rng: &mut impl Rng) {
-    if one_in(rng, 3) && world.light_at(pos + IVec3::Y) >= CROP_MIN_LIGHT {
+    if one_in(rng, 3) && world.light_now(pos + IVec3::Y) >= CROP_MIN_LIGHT {
         grow_bamboo_shoot(world, pos);
     }
 }

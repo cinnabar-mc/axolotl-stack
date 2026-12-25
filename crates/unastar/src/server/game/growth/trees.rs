@@ -406,7 +406,7 @@ pub(super) fn tick_sapling<T: LitTarget>(
     sapling: Sapling,
     rng: &mut impl Rng,
 ) {
-    if !one_in(rng, SAPLING_ONE_IN) || world.light_at(pos) < CROP_MIN_LIGHT {
+    if !one_in(rng, SAPLING_ONE_IN) || world.light_now(pos) < CROP_MIN_LIGHT {
         return;
     }
     // Getting ready is one write; only a ready sapling tries a tree.

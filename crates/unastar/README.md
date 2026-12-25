@@ -1183,15 +1183,16 @@ chunk gets `2 x randomtickspeed` random positions per game tick (a block is tick
 farmland around them, sugar cane ages and grows to three blocks, farmland dries away from
 water and turns to dirt, grass spreads to dirt, leaves with no log within four steps through
 leaves decay, and copper oxidises (a door's halves together), held back by younger copper
-near it. Crops grow and grass spreads only in light; the levels are ours, not measured.
+near it. Crops grow and grass spreads only at a light of 9 (measured); crops by the light of the
+hour, so at night only beside a light.
 
 The other plants grow in `server/game/growth/`, by random ticks and by bone meal: saplings,
 stems and the small crops, cacti with their flowers (measured like the crops), bamboo, kelp,
-the climbing vines, chorus, mushrooms, sea pickles and budding amethyst. Their rates and light
-levels follow public references. Trees, huge mushrooms and fungi are features of the
-Java-style generator, run on an overlay of the live blocks: they appear whole through the
-normal block writes, or not at all when they do not fit or reach a chunk that is not loaded
-(decision [0087](../../docs/decisions/0087-grow-saplings-with-the-java-style-tree-features.md)).
+the climbing vines, chorus, mushrooms, sea pickles and budding amethyst. Their rates follow public
+references; saplings, stems, berries and bamboo need the light measured for wheat. Trees, huge
+mushrooms and fungi are features of the Java-style generator, run on an overlay of the live blocks:
+they appear whole through the normal block writes, or not at all when they do not fit or reach a
+chunk that is not loaded (decision [0087](../../docs/decisions/0087-grow-saplings-with-the-java-style-tree-features.md)).
 Random ticks try at most four trees in a game tick (`TREES_PER_TICK`); the other saplings try
 again later. Liquids and coral beside a plant react to it as to any other block.
 Not modelled: poplar saplings, bee nests, ice and snow, fire, coral and eggs.

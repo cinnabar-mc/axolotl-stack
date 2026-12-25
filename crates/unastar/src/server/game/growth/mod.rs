@@ -4,9 +4,10 @@
 //! Wheat, carrots, potatoes, beetroots, sugar cane, grass, leaves and copper
 //! are measured on BDS 1.26.51 and live in [`super::random_ticks`]. Here,
 //! only the cactus is: its field (`random_ticks/random_cane.json`) is
-//! replayed by distribution. The other rates, light levels and bone meal
-//! chances follow public references of both editions; `docs/parity` lists
-//! them as provisional.
+//! replayed by distribution. The other rates and bone meal chances follow
+//! public references of both editions, and saplings, stems, berries, bamboo,
+//! torchflowers and pitcher crops need the light measured for wheat;
+//! `docs/parity` lists them as provisional.
 //!
 //! Growth reads and writes loaded chunks only: a cell that is not loaded is
 //! never empty, and a tree or chorus flower that would look at one does not

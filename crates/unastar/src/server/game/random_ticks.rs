@@ -27,8 +27,8 @@
 //! - Every other plant grows by [`super::growth`].
 //!
 //! Crops grow and grass spreads only in light ([`CROP_MIN_LIGHT`],
-//! [`GRASS_SPREAD_MIN_LIGHT`]). BDS's fields were measured under the open sky
-//! only, so those two levels are ours, not BDS's.
+//! [`GRASS_SPREAD_MIN_LIGHT`]): crops by the light of the hour, so not under
+//! the night sky alone.
 
 use std::sync::LazyLock;
 
@@ -56,17 +56,25 @@ const MAX_PICKS: u32 = 16 * 16 * 16;
 /// 57,000 ready saplings to reach it, at 4096 a small tree farm.
 pub(super) const TREES_PER_TICK: u32 = 4;
 
-/// Least light a crop needs at its own block to grow, and least light a grass
-/// block needs above it to spread. Not measured on BDS 1.26.51: both levels,
-/// where the light is read and that the sky counts undarkened (crops grow at
-/// night under the open sky) are provisional.
+/// Least light a crop needs at its own block to grow, now
+/// ([`LitTarget::light_now`]). Measured on BDS 1.26.51 with wheat: in a closed
+/// cell it grows at a block light of 9 and not at 8, under the open sky at noon
+/// (8 of 8 cells) and not at midnight (0 of 8).
 pub(super) const CROP_MIN_LIGHT: u8 = 9;
+/// Least light a grass block needs above it to spread; the dirt it spreads to
+/// needs none (BDS 1.26.51: at a block light of 9 and not at 8, onto dirt with
+/// 0 above it). That the sky counts as by day ([`LitTarget::light_at`]) is not
+/// measured.
 const GRASS_SPREAD_MIN_LIGHT: u8 = 9;
 
 /// A world random ticks run in: one that also knows its light.
 pub(crate) trait LitTarget: UpdateTarget {
-    /// The brighter of the block light and the undarkened sky light at `pos`.
+    /// The brighter of the block light at `pos` and its sky light by day,
+    /// whatever the hour.
     fn light_at(&self, pos: IVec3) -> u8;
+
+    /// [`Self::light_at`] with the sky as dark as the time of day makes it.
+    fn light_now(&self, pos: IVec3) -> u8;
 
     /// Whether a random tick may try to grow a tree: `true` uses up one of the
     /// game tick's [`TREES_PER_TICK`]. Only the live world counts them.
@@ -264,7 +272,7 @@ fn crop<T: LitTarget>(world: &mut T, pos: IVec3, state: u32, rng: &mut impl Rng)
     let Some(growth) = int(world, state, "growth") else {
         return;
     };
-    if growth >= 7 || world.light_at(pos) < CROP_MIN_LIGHT {
+    if growth >= 7 || world.light_now(pos) < CROP_MIN_LIGHT {
         return;
     }
     let Some(crop) = block_id(world, pos) else {
@@ -556,6 +564,10 @@ impl UpdateTarget for Live<'_> {
 impl LitTarget for Live<'_> {
     fn light_at(&self, pos: IVec3) -> u8 {
         crate::world::light::brightness_with_darken(self.0, pos, 0)
+    }
+
+    fn light_now(&self, pos: IVec3) -> u8 {
+        crate::world::light::brightness(self.0, pos)
     }
 
     fn try_tree(&mut self) -> bool {

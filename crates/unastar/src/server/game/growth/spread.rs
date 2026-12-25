@@ -36,7 +36,7 @@ fn crowded(world: &impl BlockSource, pos: IVec3, block: BlockId, most: usize) ->
 const MOST_NEARBY: usize = 5;
 
 /// Whether a mushroom can stand at `pos`: on the blocks it likes, or on any
-/// opaque block out of the light.
+/// opaque block out of the light: under the open sky not at night either.
 fn mushroom_stays(world: &impl LitTarget, pos: IVec3) -> bool {
     let Some(soil) = world
         .block_at(pos - IVec3::Y)

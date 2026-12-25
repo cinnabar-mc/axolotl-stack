@@ -40,7 +40,7 @@ const TALL_PITCHER_GROWTH: i32 = 3;
 /// The growth roll of a crop: enough light, then the chance the measured
 /// crops have.
 fn rolls(world: &impl LitTarget, pos: IVec3, rng: &mut impl Rng) -> bool {
-    if world.light_at(pos) < CROP_MIN_LIGHT {
+    if world.light_now(pos) < CROP_MIN_LIGHT {
         return false;
     }
     let Some(crop) = block_id(world, pos) else {
@@ -145,7 +145,7 @@ pub(super) fn tick_berry_bush<T: LitTarget>(
     state: u32,
     rng: &mut impl Rng,
 ) {
-    if one_in(rng, 5) && world.light_at(pos) >= CROP_MIN_LIGHT {
+    if one_in(rng, 5) && world.light_now(pos) >= CROP_MIN_LIGHT {
         advance(world, pos, state, "growth", RIPE_BERRY_GROWTH);
     }
 }

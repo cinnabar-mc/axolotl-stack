@@ -223,6 +223,10 @@ impl LitTarget for Edge {
     fn light_at(&self, pos: IVec3) -> u8 {
         self.field.light_at(pos)
     }
+
+    fn light_now(&self, pos: IVec3) -> u8 {
+        self.field.light_now(pos)
+    }
 }
 
 /// A tree whose leaves would reach a chunk that is not loaded does not grow,

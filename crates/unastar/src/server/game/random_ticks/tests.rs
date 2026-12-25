@@ -111,6 +111,10 @@ impl LitTarget for Field {
     fn light_at(&self, _pos: IVec3) -> u8 {
         self.light
     }
+
+    fn light_now(&self, _pos: IVec3) -> u8 {
+        self.light
+    }
 }
 
 fn rows(family: &str) -> Vec<Value> {
@@ -578,6 +582,10 @@ impl UpdateTarget for Foreign {
 impl LitTarget for Foreign {
     fn light_at(&self, pos: IVec3) -> u8 {
         self.0.light_at(pos)
+    }
+
+    fn light_now(&self, pos: IVec3) -> u8 {
+        self.0.light_now(pos)
     }
 }
 

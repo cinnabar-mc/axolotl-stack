@@ -25,10 +25,13 @@ use crate::server::game::capture_replay::Replay;
 use crate::server::game::random_ticks::tests::Mix;
 use crate::server::game::random_ticks::{Live, RandomTickRandom, TREES_PER_TICK, random_tick};
 use crate::server::game::types::block_network_ids;
-use crate::world::rules::GameRules;
+use crate::world::rules::{GameRules, WorldTime};
 
 /// On the replay's stone floor, in reach of the player.
 const SPOT: IVec3 = IVec3::new(2, -60, 0);
+
+const NOON: i64 = 6_000;
+const MIDNIGHT: i64 = 18_000;
 
 fn replay(tick_speed: i32) -> Replay {
     let mut h = Replay::new();
@@ -39,6 +42,7 @@ fn replay(tick_speed: i32) -> Replay {
         .expect("randomtickspeed is a game rule");
     h.world()
         .insert_resource(RandomTickRandom(StdRng::seed_from_u64(41)));
+    h.world().resource_mut::<WorldTime>().ticks = NOON;
     h
 }
 
@@ -126,6 +130,61 @@ fn a_planted_sapling_becomes_a_tree_by_itself() {
         shows(&mut h, &sent, SPOT, trunk()),
         "the player is not shown the trunk"
     );
+}
+
+/// Under the open sky plants grow by day, and at night only by a block's light,
+/// as wheat does on BDS 1.26.51.
+#[test]
+fn plants_do_not_grow_by_the_night_sky() {
+    let mut h = replay(0);
+    // On the world's platform.
+    let spot = IVec3::new(2, 16, 2);
+    for (plant, soil) in [
+        ("wheat", "minecraft:farmland"),
+        ("melon_stem", "minecraft:farmland"),
+        ("torchflower_crop", "minecraft:farmland"),
+        ("pitcher_crop", "minecraft:farmland"),
+        ("sweet_berry_bush", "minecraft:dirt"),
+        ("birch_sapling", "minecraft:dirt"),
+        ("bamboo_sapling", "minecraft:dirt"),
+        ("bamboo", "minecraft:dirt"),
+    ] {
+        let planted = state(plant, &[]);
+        let grown = |world: &Live<'_>| {
+            world.block_at(spot) != Some(planted) || name(world, spot + IVec3::Y) != "air"
+        };
+        for (time, beside, grows) in [
+            (MIDNIGHT, "minecraft:air", false),
+            (NOON, "minecraft:air", true),
+            (MIDNIGHT, "minecraft:glowstone", true),
+        ] {
+            h.world().resource_mut::<WorldTime>().ticks = time;
+            h.set(spot + IVec3::Y, "minecraft:air");
+            h.set(spot - IVec3::Y, soil);
+            h.set(spot + IVec3::X, beside);
+            set_block(h.world(), spot, planted, false);
+            assert_eq!(
+                tick_until(&mut Live(h.world()), spot, grown),
+                grows,
+                "{plant} at {time} beside {beside}"
+            );
+        }
+    }
+}
+
+/// The night does not make open ground dark enough for mushrooms.
+#[test]
+fn mushrooms_do_not_spread_over_open_stone_at_night() {
+    let mut h = replay(0);
+    h.world().resource_mut::<WorldTime>().ticks = MIDNIGHT;
+    let spot = IVec3::new(2, 16, 2);
+    h.set(spot, "minecraft:brown_mushroom");
+    tick_until(&mut Live(h.world()), spot, |_| false);
+    let mushrooms = (-5..=5)
+        .flat_map(|x: i32| (-5..=5).map(move |z: i32| spot + IVec3::new(x, 0, z)))
+        .filter(|&at| name(h.world(), at) == "brown_mushroom")
+        .count();
+    assert_eq!(mushrooms, 1);
 }
 
 /// However many saplings are ready, a game tick tries a few trees only; the
