@@ -780,3 +780,24 @@ regions lie on the lane machine in `C:/Users/jvigu/bds/runtime-1.26.51/captures/
    seeds like the bastions'. Of 21 end cities looked at, this one alone showed a dragon head and an elytra; four more showed a brewing stand, so their ships may have been cut off by the 8 x 8 chunks looked at. No mobs are in the files.
 5. **The End, seed 12345**, both areas whole in `bds_1_26_51_seed_12345_end_outer.json`: `chorus`, chunks 68..75 x 10..17 (2,129 chorus plants, 273 flowers, all of them `age` 5), and
    `islands`, chunks 72..79 x -10..-3, where only 3,828 end stone blocks stand; 53 of the 128 chunks are empty.
+
+## The structures BDS saves with a chunk (tag 119)
+
+Read from copies of 72 worlds plain BDS 1.26.51 saved. None has a record of tag 57,
+the spawn areas of older versions. Some chunks with a structure have one of tag 119
+instead; saving an edited chunk of a flat world deletes that key. The layout is in
+[bds_structures.rs](../../crates/unastar/src/storage/bds_structures.rs), and every
+one of about two thousand records fitted it.
+
+- Listed: `minecraft:fortress`, `minecraft:pillager_outpost`, `minecraft:trail_ruins`,
+  `minecraft:trial_chambers` and the abandoned camps. No record names another kind:
+  no mineshaft, shipwreck, ocean ruin, village, monument or swamp hut. Whether the
+  saved chunks had any of those was not checked.
+- A record has the box around the structure and the boxes of its pieces, all cut to the
+  chunk. A chunk that only the box around it reaches has a record without pieces.
+- 24 boxes are inside out (the greatest corner below the least) and hold nothing.
+
+Not known: whether BDS spawns by the record or by the seed. **To measure:** copy the
+record of a fortress chunk to a chunk of nether brick floor far from any fortress, delete
+it from a real one, and count wither skeletons at both. If it goes by the record, ours
+should write it too.
