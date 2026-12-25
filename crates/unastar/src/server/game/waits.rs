@@ -42,7 +42,7 @@ const ID: &str = "unastar:waits";
 /// go on by a random tick or a change beside them.
 const MAX_RECORDS: usize = 4096;
 /// Overdue ticks a chunk that loads does in one tick (a safety limit).
-const OVERDUE_PER_TICK: usize = 256;
+const OVERDUE_PER_TICK: u64 = 256;
 /// Nothing here waits longer than a day.
 const LONGEST: i64 = 24_000;
 
@@ -271,15 +271,16 @@ fn take_out(chunk: &mut Chunk, waiting: &mut Vec<Waiting>) -> bool {
                 && found <= MAX_RECORDS
             {
                 let pos = IVec3::from_array(actor.position());
-                waiting.extend(KEYS.iter().filter_map(|&(wait, key)| {
-                    match record.0.get(key)? {
-                        NBTTag::Int(ticks) => {
-                            let ticks = i64::from(ticks.0).clamp(0, LONGEST);
-                            Some((pos, wait, ticks as u64))
-                        }
-                        _ => None,
-                    }
-                }));
+                waiting.extend(
+                    KEYS.iter()
+                        .filter_map(|&(wait, key)| match record.0.get(key)? {
+                            NBTTag::Int(ticks) => {
+                                let ticks = i64::from(ticks.0).clamp(0, LONGEST);
+                                Some((pos, wait, ticks as u64))
+                            }
+                            _ => None,
+                        }),
+                );
             }
             if !alone && let Ok(whole) = BlockEntity::from_bedrock_compound(whole) {
                 *actor = whole;
@@ -298,7 +299,7 @@ fn take_pending(chunk: &mut Chunk, waiting: &mut Vec<Waiting>) -> Option<Unused>
         return None;
     }
     let registry = BlockRegistry::vanilla();
-    let mut overdue = 0;
+    let mut overdue: u64 = 0;
     let mut unused = Unused::default();
     let lists = [
         (pending.queued, &mut unused.0.queued),
@@ -323,9 +324,7 @@ fn take_pending(chunk: &mut Chunk, waiting: &mut Vec<Waiting>) -> Option<Unused>
             }
             let wait = match registry.get_by_runtime_id(here) {
                 _ if liquid.is_some() => Wait::Liquid,
-                Some(block) if fire::is_fire(here) || block.block_id() == BlockId::SOUL_FIRE => {
-                    Wait::Fire
-                }
+                Some(_) if fire::is_fire(here) => Wait::Fire,
                 Some(block) if falling::falls(block) => Wait::Fall,
                 Some(block) if grows_by_chance(block) => {
                     unused.push(tick);
@@ -337,7 +336,7 @@ fn take_pending(chunk: &mut Chunk, waiting: &mut Vec<Waiting>) -> Option<Unused>
                 tick.ticks.min(LONGEST) as u64
             } else {
                 overdue += 1;
-                1 + (overdue - 1) as u64 / OVERDUE_PER_TICK as u64
+                1 + (overdue - 1) / OVERDUE_PER_TICK
             };
             waiting.push((tick.pos, wait, ticks));
         }

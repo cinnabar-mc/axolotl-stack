@@ -311,7 +311,8 @@ impl WorldProvider for LevelDBWorldProvider {
 
                     let mut waits = [Vec::new(), Vec::new()];
                     for (key, waits) in keys::pending_ticks_keys(pos, dim).iter().zip(&mut waits) {
-                        if let Some(data) = db.get(key, &read_opts).map_err(StorageError::Database)?
+                        if let Some(data) =
+                            db.get(key, &read_opts).map_err(StorageError::Database)?
                         {
                             *waits = waiting(&data, pos);
                         }
@@ -749,6 +750,43 @@ mod tests {
             provider.save_column(pos, 0, &loaded).await?;
             let record = provider.db.get(&keys::bds_structures_key(pos, 0));
             assert_eq!(record.unwrap(), None);
+        }
+        Ok(())
+    }
+
+    /// What waits is written under BDS's keys and read from there, one that waits no more
+    /// is gone with the next save, and an unreadable record costs nothing but the waits.
+    #[tokio::test]
+    async fn waiting_ticks_have_the_keys_of_bds() -> StorageResult<()> {
+        let directory = tempfile::tempdir().unwrap();
+        let provider = LevelDBWorldProvider::open(directory.path())?;
+        let pos = ChunkPos::new(-2, 3);
+        for dim in [0, 1] {
+            let mut column = ChunkColumn::new(Chunk::new(pos.x, pos.z));
+            let tick = |y, ticks| PendingTick {
+                pos: glam::IVec3::new(-20, y, 50),
+                state: *crate::world::chunk::blocks::LAVA,
+                ticks,
+            };
+            let waits = PendingTicks {
+                queued: vec![tick(5, 3), tick(6, 30)],
+                random: vec![tick(7, 8)],
+            };
+            column.chunk.set_pending_ticks(waits.clone());
+            provider.save_column(pos, dim, &column).await?;
+            let loaded = provider.load_column(pos, dim).await?.unwrap();
+            assert_eq!(loaded.chunk.pending_ticks(), &waits);
+            let [queued, random] = keys::pending_ticks_keys(pos, dim);
+            assert!(queued.ends_with(&[0x33]) && random.ends_with(&[0x3a]));
+            put(&provider, &queued, &[10, 0, 0]);
+            let loaded = provider.load_column(pos, dim).await?.unwrap();
+            assert_eq!(loaded.chunk.pending_ticks().random, waits.random);
+            assert!(loaded.chunk.pending_ticks().queued.is_empty());
+            column.chunk.set_pending_ticks(PendingTicks::default());
+            provider.save_column(pos, dim, &column).await?;
+            for key in [queued, random] {
+                assert_eq!(provider.db.get(&key).unwrap(), None);
+            }
         }
         Ok(())
     }

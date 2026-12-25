@@ -382,6 +382,7 @@ ask = [
   "^blocks:minecraft:(oak|birch|cherry)_sapling \\| .*bee nest",
   "^blocks:minecraft:(bed|straw_bed|flowing_lava) \\|",
   "^systems:world\\.random_ticks \\| (a huge randomtickspeed|leaves and farmland beside)",
+  "^systems:world\\.block_updates \\|",
 ]
 
 [[session]]

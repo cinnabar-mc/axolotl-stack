@@ -338,6 +338,7 @@ What `feat/blocks-rest` built after public references; every scene settles the `
   - Large ferns and tall grass, 400 each, whose lower half water breaks, and 400 whose upper half does: the seeds of each.
   - Border blocks: a member and an operator, survival and creative, a cow, a boat, an arrow, an item and a piston cross them at their height, 1, 10 and 100 above and below; the `LevelChunk` of a chunk with none, one and three columns of them, byte for byte.
   - A geyser over magma and over lava under 1 to 6 blocks of water: the height each tick of a cow, an item, a boat and a player over it.
+  - A stop while a button is pressed, coral dies, an observer pulses, a lamp goes out, a dripleaf tilts and ice frosts: which of the records 0x33 and 0x3a has them, with what time (`leveldb_read.py`).
   - A world of ours opened by BDS and by the client, whose chunks hold block actors with an id BDS does not know (`unastar:waits`) and known actors with a key it does not know, some of them beside blocks that have no actor: does it load, warn, keep or drop them, and does the block beside go on?
   - A stop of the server in the 5th tick of a wooden and a stone button, a tilting leaf, frosted ice, a struck lightning rod and a cut tripwire: when each goes on.
   - Torches clicked under a block with a wall on the north, the south and on all sides, and at a top and a side that do not hold them.

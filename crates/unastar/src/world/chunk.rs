@@ -9,11 +9,11 @@ use std::ops::Range;
 pub mod pending_ticks;
 mod persistent;
 
+use self::pending_ticks::PendingTicks;
 use crate::registry::BlockRegistry;
 use crate::world::block_entity::BlockEntity;
 use crate::world::generator::{NativeBiome, QuartBiomes};
 use crate::world::inhabitants::Inhabitant;
-use self::pending_ticks::PendingTicks;
 use crate::world::known_structures::{Known, KnownStructure};
 use crate::world::light::LightLog;
 use unastar_data::light::BlockLight;
