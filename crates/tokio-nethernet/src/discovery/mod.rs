@@ -22,6 +22,7 @@
 //! discovery replies, so spam cannot suspend reception while awaiting a consumer.
 
 mod crypto;
+mod on_link;
 /// Public encrypted/HMAC packet codec (`encode_*` / `decode`), usable without
 /// a socket, e.g. by custom transports and benchmarks.
 pub mod packet;
@@ -38,7 +39,9 @@ use tokio::net::UdpSocket;
 use tokio::sync::{RwLock, mpsc};
 use tracing::{debug, trace, warn};
 
-use crate::signaling::{Signal, Signaling, SignalingChannel};
+use crate::peers::{MAX_OFFERS_PER_ADDRESS, Peers};
+use crate::signaling::{OfferSource, Signal, Signaling, SignalingChannel};
+use on_link::OnLink;
 
 /// Upstream `discovery/listener.go:ListenConfig.Listen` (`DefaultPort`).
 pub const DEFAULT_PORT: u16 = 7551;
@@ -102,6 +105,43 @@ pub struct DiscoveryListenerConfig {
     pub address_timeout: Duration,
     /// Discovered-server expiry; default 5 s, the client's server list.
     pub response_timeout: Duration,
+    /// Whom a server listens to; `None` for anybody. The source of a datagram can be
+    /// forged, and what answers it goes to that address, so a server that others than its
+    /// neighbours can reach sets this.
+    pub guard: Option<LanGuard>,
+}
+
+/// Takes datagrams from the machine's own networks alone, and from each address (an IPv6
+/// /64) at most 120 requests and `max_offers` offers in 30 s. Local resource policy.
+#[derive(Debug, Clone)]
+pub struct LanGuard {
+    /// The address of the one interface whose network counts; `None` for all of them.
+    pub interface: Option<IpAddr>,
+    pub max_offers: usize,
+}
+
+impl Default for LanGuard {
+    fn default() -> Self {
+        Self {
+            interface: None,
+            max_offers: MAX_OFFERS_PER_ADDRESS,
+        }
+    }
+}
+
+/// A [`LanGuard`] at work.
+struct Guard {
+    on_link: OnLink,
+    peers: Arc<Peers>,
+}
+
+impl Guard {
+    fn new(guard: &LanGuard) -> Self {
+        Self {
+            on_link: OnLink::new(guard.interface),
+            peers: Peers::new(guard.max_offers),
+        }
+    }
 }
 
 impl Default for DiscoveryListenerConfig {
@@ -112,6 +152,7 @@ impl Default for DiscoveryListenerConfig {
             broadcast_interval: Duration::from_secs(2),
             address_timeout: Duration::from_secs(60),
             response_timeout: Duration::from_secs(5),
+            guard: None,
         }
     }
 }
@@ -202,6 +243,7 @@ pub struct DiscoveryListener {
     signal_rx: RwLock<Option<mpsc::Receiver<Signal>>>,
     /// Reused wire-text buffer for outgoing signals; held only while encoding.
     signal_text: parking_lot::Mutex<String>,
+    guard: Option<Guard>,
 }
 
 impl DiscoveryListener {
@@ -230,6 +272,7 @@ impl DiscoveryListener {
 
         let listener = Arc::new(Self {
             socket,
+            guard: config.guard.as_ref().map(Guard::new),
             config,
             addresses: RwLock::new(HashMap::new()),
             responses: RwLock::new(HashMap::new()),
@@ -348,6 +391,9 @@ impl DiscoveryListener {
             interval.tick().await;
 
             self.expire_peers(Instant::now()).await;
+            if let Some(guard) = &self.guard {
+                guard.on_link.refresh();
+            }
 
             if self.pong_data.read().is_some() {
                 continue;
@@ -403,14 +449,33 @@ impl DiscoveryListener {
     }
 
     async fn handle_packet(&self, data: &[u8], addr: SocketAddr) -> anyhow::Result<()> {
+        if let Some(guard) = &self.guard
+            && !guard.on_link.contains(addr.ip())
+        {
+            return Ok(());
+        }
         let (pkt, sender_id) = packet::decode(data).map_err(|e| anyhow::anyhow!("{}", e))?;
 
         if sender_id == self.config.network_id {
             return Ok(());
         }
+        if let Some(guard) = &self.guard {
+            let offer = matches!(&pkt, packet::Packet::Message(message)
+                if message.data.starts_with("CONNECTREQUEST"));
+            let allowed = if offer {
+                guard.peers.may_offer(addr.ip())
+            } else {
+                guard.peers.may_ask(addr.ip())
+            };
+            if !allowed {
+                return Ok(());
+            }
+        }
         let now = Instant::now();
 
         match pkt {
+            // Whoever announces looks for nobody.
+            packet::Packet::Response(_) if self.pong_data.read().is_some() => {}
             // Requests are answered at their source but teach no address
             // (the client's peer database learns from responses and messages).
             packet::Packet::Request => {
@@ -501,6 +566,15 @@ impl Signaling for DiscoveryListener {
         true
     }
 
+    async fn offer_source(&self, offer: &Signal) -> OfferSource {
+        let Ok(id) = offer.network_id.parse::<u64>() else {
+            return OfferSource::Gone;
+        };
+        let addresses = self.addresses.read().await;
+        let from = addresses.get(&id).map(|entry| entry.addr.ip());
+        from.map_or(OfferSource::Gone, OfferSource::Address)
+    }
+
     /// Vanilla LAN peers need no `a=identity`: BDS 1.26.51 answers LAN offers
     /// without one and accepts identityless LAN offers (its HTTP signaling
     /// rejects them with 37). Present identities are still verified.
@@ -560,7 +634,74 @@ mod tests {
             signal_tx,
             signal_rx: RwLock::new(Some(signal_rx)),
             signal_text: parking_lot::Mutex::new(String::new()),
+            guard: None,
         }
+    }
+
+    /// A server with an open port hears strangers too. It keeps nothing of them, answers
+    /// nothing, and a neighbour has a number of offers.
+    #[tokio::test]
+    async fn a_guarded_server_takes_a_number_of_offers_from_neighbours() {
+        let mut listener = listener().await;
+        listener.guard = Some(Guard::new(&LanGuard {
+            interface: Some("127.0.0.1".parse().unwrap()),
+            max_offers: 2,
+        }));
+        let mut signals = listener.take_signal_receiver().await.unwrap();
+        let offer = |id| packet::encode_message(id, 42, "CONNECTREQUEST 1 v=0");
+        let stranger = "192.0.2.1:7551".parse().unwrap();
+        listener.handle_packet(&offer(1), stranger).await.unwrap();
+        assert!(signals.try_recv().is_err());
+        assert!(listener.addresses.read().await.is_empty());
+        // Another name each time, from one address.
+        let neighbour = "127.0.0.1:12345".parse().unwrap();
+        for id in 1..=5 {
+            listener.handle_packet(&offer(id), neighbour).await.unwrap();
+        }
+        let first = signals.try_recv().unwrap();
+        assert_eq!(
+            listener.offer_source(&first).await,
+            OfferSource::Address("127.0.0.1".parse().unwrap())
+        );
+        assert!(signals.try_recv().is_ok());
+        assert!(signals.try_recv().is_err());
+        assert_eq!(listener.addresses.read().await.len(), 2);
+    }
+
+    /// 200 requests in a moment get 120 answers.
+    #[tokio::test]
+    async fn a_guarded_server_answers_a_number_of_requests() {
+        let mut listener = listener().await;
+        listener.guard = Some(Guard::new(&LanGuard::default()));
+        listener.set_server_data(ServerData::default()).await;
+        listener.socket.writable().await.unwrap();
+        let requester = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let from = requester.local_addr().unwrap();
+        let mut reply = vec![0; MAX_UDP_PACKET_SIZE];
+        for asked in 1..=200 {
+            let request = packet::encode_request(7);
+            listener.handle_packet(&request, from).await.unwrap();
+            if asked <= 120 {
+                let answer = requester.recv(&mut reply);
+                let answer = tokio::time::timeout(Duration::from_secs(5), answer).await;
+                answer.expect("an answer").unwrap();
+            }
+        }
+        // It would have been sent before this one.
+        listener.send_server_data_to(from).await.unwrap();
+        requester.recv(&mut reply).await.unwrap();
+        assert!(requester.try_recv(&mut reply).is_err(), "no other answer");
+    }
+
+    #[tokio::test]
+    async fn an_announcing_server_keeps_no_responses() {
+        let listener = listener().await;
+        listener.set_server_data(ServerData::default()).await;
+        let from = "127.0.0.1:12345".parse().unwrap();
+        let response = packet::encode_response(7, b"data");
+        listener.handle_packet(&response, from).await.unwrap();
+        assert!(listener.addresses.read().await.is_empty());
+        assert!(listener.responses.read().await.is_empty());
     }
 
     #[tokio::test]
