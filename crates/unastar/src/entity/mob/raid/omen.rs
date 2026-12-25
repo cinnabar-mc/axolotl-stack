@@ -34,8 +34,9 @@ type Omens = (
     Option<&'static Looming>,
 );
 
+/// What a player's omens do this tick.
 #[derive(Debug, Clone, Copy)]
-enum Turn {
+pub enum Turn {
     /// Bad Omen turns into Raid Omen.
     Looms,
     Left(u32),

@@ -343,5 +343,12 @@ fn a_trader_visits_unless_it_is_turned_off() {
             let next = a.world().resource::<TraderVisits>().next;
             assert_eq!(next, 24_000, "the next day");
         }
+        // No second one while the first is here.
+        let more = if comes { 300 } else { 0 };
+        for _ in 0..more {
+            a.world().resource_mut::<TraderVisits>().next = 0;
+            a.world().run_system_once(send_traders).unwrap();
+        }
+        assert_eq!(traders(&mut a).len(), usize::from(comes));
     }
 }

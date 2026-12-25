@@ -49,12 +49,20 @@ pub struct FarmState {
 }
 
 impl FarmState {
-    fn shun(&mut self, block: IVec3, now: u64) {
-        if self.shunned.len() == MAX_SHUNNED {
+    /// Leave `block` alone for a while and try the next soon, or after `rest`
+    /// ticks once there are too many to remember.
+    fn shun(&mut self, block: IVec3, now: u64, rest: u64) {
+        let full = self.shunned.len() == MAX_SHUNNED;
+        if full {
             self.shunned.remove(0);
         }
         self.shunned.push((block, now + SHUN_TICKS));
-        self.next = Some(now + TRY_NEXT_TICKS);
+        let wait = if full {
+            rest.max(TRY_NEXT_TICKS)
+        } else {
+            TRY_NEXT_TICKS
+        };
+        self.next = Some(now + wait);
     }
 }
 
@@ -193,7 +201,8 @@ impl GoalContext<'_> {
             return false;
         };
         if !self.reaches(&goal.search, block) {
-            self.states.harvest.shun(block, tick);
+            let rest = goal.search.cooldown_ticks;
+            self.states.harvest.shun(block, tick, rest);
             return false;
         }
         self.states.harvest.block = Some(block);
@@ -233,12 +242,15 @@ impl GoalContext<'_> {
         if let Some(goal) = self.config::<HarvestFarmGoal>() {
             self.states.harvest.next = Some(self.tick + goal.rest_ticks);
         }
+        let rest = self
+            .config::<HarvestFarmGoal>()
+            .map_or(SHUN_TICKS, |goal| goal.search.cooldown_ticks);
         let state = &mut self.states.harvest;
         // The walk took too long: something is in the way.
         if let Some(block) = state.block.take()
             && state.walked >= WALK_TICKS
         {
-            state.shun(block, self.tick);
+            state.shun(block, self.tick, rest);
         }
     }
 
@@ -303,5 +315,22 @@ impl GoalContext<'_> {
     pub(super) fn fertilize_stop(&mut self) {
         self.nav.stop(self.movement);
         self.states.fertilize.block = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_farmer_with_too_many_blocks_out_of_reach_rests() {
+        let mut state = FarmState::default();
+        for x in 0..MAX_SHUNNED as i32 {
+            state.shun(IVec3::new(x, 64, 0), 100, 600);
+            assert_eq!(state.next, Some(100 + TRY_NEXT_TICKS), "after {x}");
+        }
+        state.shun(IVec3::new(99, 64, 0), 100, 600);
+        assert_eq!(state.next, Some(700));
+        assert_eq!(state.shunned.len(), MAX_SHUNNED);
     }
 }

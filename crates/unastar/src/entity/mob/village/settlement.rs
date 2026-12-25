@@ -9,7 +9,8 @@
 //! border: 97 blocks from bed to bed sideways, 77 up. A place in between
 //! belongs to no village until one grows near it or another ends.
 //!
-//! Villages that grow may overlap. A bed counts for one of them only
+//! That distance is asked for when a village is founded only: villages that
+//! grow may come nearer and overlap. A bed counts for one of them only
 //! ([`Villages::owner_of_bed`]).
 //!
 //! Nothing here looks at blocks. Places come and go with the
@@ -169,7 +170,7 @@ fn left(mut world: DeferredWorld<'_>, context: HookContext) {
 
 /// The unique id of `mob` if it is unloaded with its chunk, whose blocks an
 /// unload takes out before the mobs.
-fn unloading(world: &DeferredWorld<'_>, mob: Entity) -> Option<i64> {
+pub(in crate::entity::mob) fn unloading(world: &DeferredWorld<'_>, mob: Entity) -> Option<i64> {
     let feet = world.get::<Position>(mob)?.0.floor().as_ivec3();
     let (x, z) = world_to_chunk_coords(feet.x, feet.z);
     let chunk = world.get_resource::<ChunkManager>()?.get_by_coords(x, z)?;

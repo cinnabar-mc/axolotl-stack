@@ -36,8 +36,9 @@ own actor id, because a raid is no actor.
 
 - Good, because the village knows nothing of raids, and a raid leaves nothing behind.
 - Good, because each limit is one constant: 7 waves, 14 raiders at a time, 48,000 ticks, 64 raids.
-- Bad, because a restart, or unloading the village, ends a raid. Its raiders stay and belong to nothing.
-- Bad, because a raider that is unloaded counts as fallen. It earns nobody the title: only kills do.
+- Bad, because a restart, or unloading the village, ends a raid. Its raiders are let go when they load
+  (`minecraft:raid_expired`), so they may despawn.
+- A raider that is unloaded still counts, by its unique id, until it is back or the raid is over.
 
 ### Confirmation
 

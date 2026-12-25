@@ -95,15 +95,10 @@ type Boss = (
     &'static ActorViewers,
 );
 
-/// Tell `viewer` about the bar of a raid (`mob::raid`): red, and hung on the
-/// viewer's own id, as a raid is no actor. Provisional like the rest.
-pub fn send_raid_bar(
-    world: &World,
-    viewer: Entity,
-    event: EnumsBossEventUpdateType,
-    name: &str,
-    share: f32,
-) {
+/// Send `viewer` the whole bar of a raid (`mob::raid`), in the form BDS 1.26.51
+/// sends a boss's: always `Add`, with an empty filtered name. Provisional: that
+/// it is red and hangs on the viewer's own id, as a raid is no actor.
+pub fn send_raid_bar(world: &World, viewer: Entity, name: &str, share: f32) {
     let Some(session) = world.get::<PlayerSession>(viewer) else {
         return;
     };
@@ -111,9 +106,9 @@ pub fn send_raid_bar(
         target_actor_id: ActorUniqueId {
             actor_unique_id: crate::entity::mob::ai::wire_actor_id(world, viewer),
         },
-        event_type: event,
+        event_type: EnumsBossEventUpdateType::Add,
         name: name.into(),
-        filtered_name: name.into(),
+        filtered_name: "".into(),
         health_percent: share,
         color: EnumsBossBarColor::Red,
         overlay: EnumsBossBarOverlay::Progress,

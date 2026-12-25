@@ -22,11 +22,13 @@ use crate::entity::effects;
 use crate::entity::mob::combat::hurt_mob;
 use crate::entity::mob::components::NearestAttackableTargetGoal;
 use crate::entity::mob::components::raider::{CelebrateGoal, MoveToVillageGoal};
+use crate::entity::mob::persistence::{encode_for_tests, restore_mob};
 use crate::entity::mob::raid::omen::RAID_OMEN_TICKS;
 use crate::entity::mob::raid::{End, PAUSE_TICKS, Phase, Raider, Raids, begin};
 use crate::entity::mob::state::Persistent;
 use crate::entity::mob::village::settlement::{Member, VillageId};
 use crate::entity::mob::*;
+use crate::world::ecs::{ChunkData, ChunkManager, world_to_chunk_coords};
 use crate::world::rules::Difficulty;
 
 const BED: IVec3 = IVec3::new(2, 64, 2);
@@ -143,19 +145,66 @@ fn a_village_that_beats_every_wave_has_a_hero() {
     }
     a.ticks(250);
     assert_eq!(phase(&mut a, village), None, "it is over");
-    let bar: Vec<BarEvent> = a
+    // The whole bar once a second, and nothing that takes it away.
+    let bar: Vec<_> = a
         .packets()
         .into_iter()
         .filter_map(|packet| match packet {
-            McpePacketData::BossEventPacket(packet) => Some(packet.event_type),
+            McpePacketData::BossEventPacket(packet) => Some(packet),
             _ => None,
         })
         .collect();
-    let count = |event: BarEvent| bar.iter().filter(|sent| **sent == event).count();
-    assert_eq!(bar.first(), Some(&BarEvent::Add));
-    assert_eq!(bar.last(), Some(&BarEvent::Remove));
-    assert_eq!((count(BarEvent::Add), count(BarEvent::Remove)), (1, 1));
-    assert!(count(BarEvent::UpdatePercent) > 3);
+    assert!(bar.iter().all(|bar| bar.event_type == BarEvent::Add));
+    assert!((11..=14).contains(&bar.len()), "{} bars", bar.len());
+    assert_eq!(&*bar[0].name, "%raid.name");
+    assert_eq!(&*bar.last().unwrap().name, "%raid.name - %raid.victory");
+    assert!(bar.iter().any(|bar| bar.health_percent > 0.0));
+}
+
+/// A raider that is unloaded with its chunk still counts for its raid and is in
+/// it again when it is back. One that comes back to no raid may despawn.
+#[test]
+fn a_raider_that_unloads_stays_in_its_raid() {
+    let (mut a, village, _) = village(75, GameMode::Creative);
+    assert!(begin(a.world(), BED));
+    let raiders = next_wave(&mut a, village);
+    for &raider in &raiders {
+        without::<NearestAttackableTargetGoal>(&mut a, raider);
+    }
+    let (&last, others) = raiders.split_last().unwrap();
+    for &other in others {
+        a.world().despawn(other);
+    }
+    let record = encode_for_tests(a.world(), last);
+    let feet = a.feet(last).floor().as_ivec3();
+    let (x, z) = world_to_chunk_coords(feet.x, feet.z);
+    let world = a.world();
+    let chunk = world
+        .resource::<ChunkManager>()
+        .get_by_coords(x, z)
+        .unwrap();
+    // An unload takes out the blocks and then the mobs.
+    let blocks = world.entity_mut(chunk).take::<ChunkData>().unwrap();
+    world.despawn(last);
+    world.entity_mut(chunk).insert(blocks);
+    a.ticks(3);
+    assert_eq!(phase(&mut a, village), Some(Phase::Fighting), "not beaten");
+    let back = restore_mob(a.world(), &record).unwrap();
+    a.ticks(2);
+    let raids = a.world().resource::<Raids>();
+    assert_eq!(raids.on(village).unwrap().raiders(), [back]);
+    assert!(a.world().get::<Raider>(back).is_some());
+    assert!(a.world().get::<Persistent>(back).is_some());
+
+    a.world().despawn(back);
+    a.world().insert_resource(Raids::default());
+    let forgotten = restore_mob(a.world(), &record).unwrap();
+    // Beside a player it does not despawn once it may.
+    let there = a.feet(forgotten);
+    a.move_player(there + DVec3::X * 3.0);
+    a.ticks(2);
+    assert!(a.world().get::<Raider>(forgotten).is_none());
+    assert!(a.world().get::<Persistent>(forgotten).is_none());
 }
 
 /// A raid ends in defeat with the last villager: the raiders cheer for 30

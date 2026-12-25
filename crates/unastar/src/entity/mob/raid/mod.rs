@@ -16,8 +16,12 @@
 //! - After 48,000 ticks, or when a wave finds no place, the raid is over without
 //!   either (`minecraft:raid_expired`).
 //!
-//! Players around the village see its bar. Nothing of a raid is saved: after a
-//! restart its raiders are there and belong to nothing.
+//! Players around the village get its bar once a second, as BDS sends a boss's.
+//!
+//! A raider that is unloaded with its chunk still counts, by its unique id, until
+//! it is back ([`returned`]). A raid is not saved. A raider that is loaded and
+//! has no raid any more, after a restart or because the raid ended meanwhile, is
+//! let go like those of an expired raid, so that it may despawn.
 //!
 //! Provisional, no raid of BDS is captured: the waves, times, distances and
 //! ends are the Minecraft Wiki's for Bedrock; the level and length of Hero of
@@ -26,11 +30,12 @@
 
 pub mod omen;
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 
+use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
+use bevy_ecs::world::DeferredWorld;
 use glam::{DVec3, IVec3};
-use jolyne::valentine::types::EnumsBossEventUpdateType;
 use rand::Rng;
 use tracing::warn;
 use uuid::Uuid;
@@ -38,11 +43,12 @@ use uuid::Uuid;
 use super::boss::bar::send_raid_bar;
 use super::combat::Hit;
 use super::components::SelfEvent;
+use super::components::raider::MoveToVillageGoal;
 use super::events::fire_named;
 use super::net::sound::play_level_sound;
 use super::state::Dead;
 use super::village::census::highest_floor;
-use super::village::settlement::{Bounds, VillageId, Villages};
+use super::village::settlement::{Bounds, VillageId, Villages, unloading};
 use super::{ActorReference, SpawnCause, spawn_mob_as};
 use crate::ecs::resources::TickCounter;
 use crate::entity::components::{
@@ -108,6 +114,9 @@ const MOST_RAIDS: usize = 64;
 const MOST_HEROES: usize = 64;
 /// Hero of the Village: 40 minutes of its first level.
 const HERO_TICKS: u32 = 48_000;
+/// Ticks between two sends of the bar.
+const BEAT_TICKS: u32 = 20;
+const EXPIRED: &str = "minecraft:raid_expired";
 const HORN: &str = "raid.horn";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -115,8 +124,36 @@ pub struct RaidId(u32);
 
 /// The mob is part of a raid (the `is_raider` filter).
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
-#[component(storage = "SparseSet")]
+#[component(storage = "SparseSet", on_replace = left)]
 pub struct Raider(pub RaidId);
+
+/// A raider that unloads stays in its raid.
+fn left(mut world: DeferredWorld<'_>, context: HookContext) {
+    let raider = world.get::<Raider>(context.entity).copied();
+    if let (Some(raider), Some(id)) = (raider, unloading(&world, context.entity)) {
+        let health = health_of(&world, context.entity);
+        if let Some(mut raids) = world.get_resource_mut::<Raids>()
+            && raids.raids.contains_key(&raider.0)
+        {
+            raids.away.insert(id, (raider.0, health));
+        }
+    }
+}
+
+/// `mob`, whose record names it `id`, is loaded: it goes on with its raid, or is
+/// let go if it was in one that is over or forgotten.
+pub fn returned(world: &mut World, mob: Entity, id: i64) {
+    let raid = world.get_resource_mut::<Raids>().and_then(|mut raids| {
+        let (raid, _) = raids.away.remove(&id)?;
+        raids.raids.get_mut(&raid)?.raiders.push(mob);
+        Some(raid)
+    });
+    if let Some(raid) = raid {
+        world.entity_mut(mob).insert(Raider(raid));
+    } else if world.get::<MoveToVillageGoal>(mob).is_some() {
+        fire_named(world, mob, &SelfEvent(EXPIRED.into()), None, "raid");
+    }
+}
 
 /// How a raid ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -140,14 +177,6 @@ pub enum Phase {
     },
 }
 
-/// The bar as its viewers were last told.
-#[derive(Debug, Default)]
-struct Bar {
-    name: String,
-    share: f32,
-    viewers: HashSet<Entity>,
-}
-
 #[derive(Debug)]
 pub struct Raid {
     village: VillageId,
@@ -160,17 +189,22 @@ pub struct Raid {
     began: u64,
     tries: u32,
     raiders: Vec<Entity>,
+    /// How many of its raiders are unloaded, and their health.
+    away: (usize, f32),
     /// The health the wave came with.
     strength: f32,
     /// Players who killed a raider.
     heroes: Vec<Uuid>,
-    bar: Bar,
+    /// Ticks until the bar is sent again.
+    beat: u32,
 }
 
 /// The raids of this world.
 #[derive(Resource, Debug, Default)]
 pub struct Raids {
     raids: BTreeMap<RaidId, Raid>,
+    /// The raiders that are unloaded, by unique id: their raid and health.
+    away: HashMap<i64, (RaidId, f32)>,
     next: u32,
 }
 
@@ -189,6 +223,10 @@ impl Raids {
 impl Raid {
     pub fn raiders(&self) -> &[Entity] {
         &self.raiders
+    }
+
+    fn is_over(&self) -> bool {
+        matches!(self.phase, Phase::Over { .. })
     }
 }
 
@@ -226,9 +264,10 @@ pub fn begin(world: &mut World, feet: IVec3) -> bool {
         began,
         tries: 0,
         raiders: Vec::new(),
+        away: (0, 0.0),
         strength: 0.0,
         heroes: Vec::new(),
-        bar: Bar::default(),
+        beat: 0,
     };
     raids.raids.insert(id, raid);
     true
@@ -263,11 +302,16 @@ pub fn tick_raids(world: &mut World) {
         return;
     }
     world.resource_scope(|world, mut raids: Mut<Raids>| {
-        raids.raids.retain(|id, raid| {
-            let goes_on = raid.step(world, *id);
-            raid.show(world, goes_on);
-            goes_on
+        let Raids { raids, away, .. } = &mut *raids;
+        raids.retain(|id, raid| {
+            let far = away.values().filter(|(raid, _)| raid == id);
+            raid.away = far.fold((0, 0.0), |(count, sum), (_, health)| {
+                (count + 1, sum + *health)
+            });
+            raid.show(world);
+            raid.step(world, *id)
         });
+        away.retain(|_, (id, _)| raids.get(id).is_some_and(|raid| !raid.is_over()));
     });
 }
 
@@ -311,7 +355,7 @@ impl Raid {
             }
             Phase::Fighting => {
                 self.muster(world, id);
-                let cleared = self.raiders.is_empty();
+                let cleared = self.raiders.is_empty() && self.away.0 == 0;
                 if cleared && self.wave < self.waves {
                     self.phase = Phase::Gathering {
                         left: PAUSE_TICKS,
@@ -382,7 +426,7 @@ impl Raid {
         };
         let event = match end {
             End::Defeat => "minecraft:start_celebrating",
-            End::Victory | End::Expired => "minecraft:raid_expired",
+            End::Victory | End::Expired => EXPIRED,
         };
         for raider in std::mem::take(&mut self.raiders) {
             if world.get::<Raider>(raider).is_some() {
@@ -415,15 +459,11 @@ impl Raid {
     fn bar(&self, world: &World) -> (String, f32) {
         const NAME: &str = "%raid.name";
         match self.phase {
-            Phase::Gathering { left, of } => {
-                // A step a second and a half of the longest wait is smooth enough.
-                let steps = 20.0;
-                let full = 1.0 - left as f32 / of.max(1) as f32;
-                (NAME.into(), (full * steps).floor() / steps)
-            }
+            Phase::Gathering { left, of } => (NAME.into(), 1.0 - left as f32 / of.max(1) as f32),
             Phase::Fighting => {
-                let share = self.health(world) / self.strength.max(f32::MIN_POSITIVE);
-                let name = match self.raiders.len() {
+                let share =
+                    (self.health(world) + self.away.1) / self.strength.max(f32::MIN_POSITIVE);
+                let name = match self.raiders.len() + self.away.0 {
                     few @ 1..=2 => format!("{NAME} - %raid.progress {few}"),
                     _ => NAME.into(),
                 };
@@ -437,50 +477,29 @@ impl Raid {
         }
     }
 
-    /// Tell the players around the village what changed; when the raid does not
-    /// go on, that the bar is gone.
-    fn show(&mut self, world: &mut World, goes_on: bool) {
+    /// Send the players around the village the bar when it is due.
+    fn show(&mut self, world: &mut World) {
+        if self.beat > 0 {
+            self.beat -= 1;
+            return;
+        }
+        self.beat = BEAT_TICKS - 1;
         let centre = self.bounds.centre();
         let mut players =
             world.query_filtered::<(Entity, &Position), (With<Player>, With<PlayerSession>)>();
-        let viewers: HashSet<Entity> = players
+        let viewers: Vec<Entity> = players
             .iter(world)
             .filter(|(_, eyes)| {
                 let feet = eyes.0 - DVec3::Y * PLAYER_EYE_HEIGHT;
                 let block = feet.floor().as_ivec3();
                 (block - centre).abs().cmple(BAR_REACH).all() || self.bounds.contains(block)
             })
-            .filter(|_| goes_on)
             .map(|(player, _)| player)
             .collect();
         let (name, share) = self.bar(world);
-        for &viewer in viewers.difference(&self.bar.viewers) {
-            send_raid_bar(world, viewer, EnumsBossEventUpdateType::Add, &name, share);
+        for viewer in viewers {
+            send_raid_bar(world, viewer, &name, share);
         }
-        for &viewer in viewers.intersection(&self.bar.viewers) {
-            if name != self.bar.name {
-                let event = EnumsBossEventUpdateType::UpdateName;
-                send_raid_bar(world, viewer, event, &name, share);
-            }
-            if share.to_bits() != self.bar.share.to_bits() {
-                let event = EnumsBossEventUpdateType::UpdatePercent;
-                send_raid_bar(world, viewer, event, &name, share);
-            }
-        }
-        for &viewer in self.bar.viewers.difference(&viewers) {
-            send_raid_bar(
-                world,
-                viewer,
-                EnumsBossEventUpdateType::Remove,
-                &name,
-                share,
-            );
-        }
-        self.bar = Bar {
-            name,
-            share,
-            viewers,
-        };
     }
 }
 

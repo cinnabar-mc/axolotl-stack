@@ -188,6 +188,7 @@ pub fn restore_mob(world: &mut World, nbt: &[u8]) -> Result<Entity, RestoreError
                 .entity_mut(mob)
                 .remove::<super::Restoring>()
                 .insert(MobUniqueId(unique_id));
+            crate::entity::mob::raid::returned(world, mob, unique_id);
             // Viewers first see the restored state, not the spawn defaults.
             crate::entity::mob::net::network::record_spawn_state(world, mob, None);
             Ok(mob)
