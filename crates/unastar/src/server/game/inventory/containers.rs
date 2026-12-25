@@ -450,13 +450,12 @@ impl ScreenKind {
                 | ScreenKind::Station(_)
                 | ScreenKind::Mount(_)
                 | ScreenKind::Trade(_)
-                | ScreenKind::Editor(_)
         )
     }
 
     /// Destroy is only legal on the inventory and crafting-table screens.
     pub fn allows_destroy(self) -> bool {
-        !self.has_own_slots() && self.policy().destroy
+        !self.has_own_slots() && !matches!(self, ScreenKind::Editor(_)) && self.policy().destroy
     }
 }
 
