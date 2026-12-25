@@ -3,13 +3,17 @@
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+use std::sync::mpsc::{Receiver, Sender, channel};
 
 use bevy_ecs::prelude::Resource;
 use parking_lot::Mutex;
+use tokio::runtime::RuntimeFlavor;
 
 use super::record::StoredMap;
-use crate::storage::level::RawRecord;
 use crate::storage::level::nbt::Compound;
+use crate::storage::maps::MapStore;
+use crate::storage::{StorageError, StorageResult};
+use crate::world::ecs::manager::block_on_storage;
 
 /// Pixels along each side of a map.
 pub const SIDE: usize = 128;
@@ -174,69 +178,144 @@ pub(super) fn pixels_or_blank(pixels: &[u32]) -> &[u32] {
     if pixels.is_empty() { &BLANK } else { pixels }
 }
 
-/// The revision each map was last written in.
+/// The revision each map was last written in. It outlives the map in memory, so
+/// that a map read again goes on from there and nobody is sent it anew.
 type Written = Arc<Mutex<HashMap<i64, u64>>>;
 
-/// Every map of the world, by its id.
+/// Ticks a map stays in memory after it was last wanted.
+const KEPT_TICKS: u64 = 200;
+/// Maps read from storage at once.
+const MOST_LOADS: usize = 64;
+/// Ids without a map that are remembered, so that an item that names one does
+/// not have storage asked again and again.
+const MOST_ABSENT: usize = 1024;
+/// Maps encoded and written together: 1 MB.
+const BATCH: usize = 16;
+
+/// The storage of the maps, and what comes from it.
+struct Shelf {
+    store: Arc<dyn MapStore>,
+    /// Reads run here; without one (tools, tests) they are waited for.
+    runtime: Option<tokio::runtime::Handle>,
+    sender: Sender<Read>,
+    read: Mutex<Receiver<Read>>,
+}
+
+type Read = (i64, Result<Option<MapData>, String>);
+
+impl Shelf {
+    fn read(&self, id: i64) {
+        let (store, sender) = (self.store.clone(), self.sender.clone());
+        let work = async move {
+            let map = match store.load_map(id).await {
+                Ok(Some(record)) => StoredMap::decode(id, &record)
+                    .map(Some)
+                    .map_err(|error| error.to_string()),
+                Ok(None) => Ok(None),
+                Err(error) => Err(error.to_string()),
+            };
+            let _ = sender.send((id, map));
+        };
+        match &self.runtime {
+            Some(runtime) => {
+                runtime.spawn(work);
+            }
+            None => block_on_storage(work),
+        }
+    }
+}
+
+struct Kept {
+    map: MapData,
+    /// The tick it was last wanted in.
+    wanted: u64,
+}
+
+/// The maps of the world that someone uses, by id.
 ///
-/// All of them stay in memory, 64 KB each once drawn on: the level records they
-/// are saved with are read together when the world opens.
-#[derive(Resource, Debug, Default)]
+/// A map is read when an item that shows it is seen ([`Self::want`]) and leaves
+/// memory when nobody wants it any more and it is saved ([`Self::tidy`]). In a
+/// world without storage all of them stay.
+#[derive(Resource, Default)]
 pub struct Maps {
-    by_id: HashMap<i64, MapData>,
+    by_id: HashMap<i64, Kept>,
+    shelf: Option<Shelf>,
+    /// Being read.
+    awaited: HashSet<i64>,
+    /// Ids storage has no map for.
+    absent: HashSet<i64>,
     /// Ids whose record could not be read. Nothing is drawn or saved under
     /// them, so the record stays as it is.
     unreadable: HashSet<i64>,
     written: Written,
+    /// Maps started since the server did.
+    started: i32,
 }
 
 impl Maps {
+    /// Keep the maps in `store` from now on.
+    pub fn keep_in(&mut self, store: Arc<dyn MapStore>) {
+        let runtime = tokio::runtime::Handle::try_current()
+            .ok()
+            .filter(|runtime| runtime.runtime_flavor() == RuntimeFlavor::MultiThread);
+        let (sender, read) = channel();
+        self.shelf = Some(Shelf {
+            store,
+            runtime,
+            sender,
+            read: Mutex::new(read),
+        });
+    }
+
     pub fn get(&self, id: i64) -> Option<&MapData> {
-        self.by_id.get(&id)
+        self.by_id.get(&id).map(|kept| &kept.map)
     }
 
     pub fn get_mut(&mut self, id: i64) -> Option<&mut MapData> {
-        self.by_id.get_mut(&id)
+        self.by_id.get_mut(&id).map(|kept| &mut kept.map)
     }
 
-    /// Whether a map could be started under `id`.
-    pub fn is_free(&self, id: i64) -> bool {
-        // -1 is the invalid actor id, which map ids share their type with.
-        id != 0 && id != -1 && !self.by_id.contains_key(&id) && !self.unreadable.contains(&id)
-    }
-
-    /// An id for a new map. As for actors, it is drawn from the operating
-    /// system's randomness, not from the seeded gameplay one.
-    pub fn free_id(&self) -> i64 {
-        loop {
-            let id = rand::random();
-            if self.is_free(id) {
-                return id;
-            }
+    /// Someone uses map `id` in tick `now`: whether it is here or being read.
+    /// `false` for an id without a map; an item that names one starts none.
+    pub fn want(&mut self, id: i64, now: u64) -> bool {
+        if let Some(kept) = self.by_id.get_mut(&id) {
+            kept.wanted = now;
+            return true;
         }
-    }
-
-    pub fn insert(&mut self, id: i64, map: MapData) {
-        if self.is_free(id) {
-            self.by_id.insert(id, map);
+        if self.awaited.contains(&id) {
+            return true;
         }
+        if !self.is_free(id) || self.absent.contains(&id) || self.awaited.len() >= MOST_LOADS {
+            return false;
+        }
+        let Some(shelf) = &self.shelf else {
+            return false;
+        };
+        shelf.read(id);
+        self.awaited.insert(id);
+        true
     }
 
-    pub fn count(&self) -> usize {
-        self.by_id.len()
-    }
-
-    /// Take in the maps of a world that opens; each is saved already.
-    pub fn load(&mut self, records: Vec<RawRecord>) {
-        for (key, value) in records {
-            let Some(id) = StoredMap::id(&key) else {
-                tracing::warn!(key = %String::from_utf8_lossy(&key), "Map record without an id");
-                continue;
-            };
-            match StoredMap::decode(id, &value) {
-                Ok(map) => {
-                    self.written.lock().insert(id, map.revision());
-                    self.by_id.insert(id, map);
+    /// Take in the maps that were read since the last tick.
+    pub fn arrive(&mut self, now: u64) {
+        let Some(shelf) = &mut self.shelf else {
+            return;
+        };
+        let read: Vec<Read> = shelf.read.get_mut().try_iter().collect();
+        for (id, map) in read {
+            self.awaited.remove(&id);
+            match map {
+                Ok(Some(mut map)) => {
+                    let written = *self.written.lock().entry(id).or_insert(map.revision);
+                    map.revision = written;
+                    map.columns = [written; SIDE];
+                    self.by_id.insert(id, Kept { map, wanted: now });
+                }
+                Ok(None) => {
+                    if self.absent.len() >= MOST_ABSENT {
+                        self.absent.clear();
+                    }
+                    self.absent.insert(id);
                 }
                 Err(error) => {
                     tracing::warn!(id, %error, "Map record is unreadable; leaving it as it is");
@@ -246,43 +325,112 @@ impl Maps {
         }
     }
 
+    /// Forget the maps nobody wanted lately that storage has as they are.
+    pub fn tidy(&mut self, now: u64) {
+        if self.shelf.is_none() {
+            return;
+        }
+        let written = self.written.lock();
+        self.by_id.retain(|id, kept| {
+            now.saturating_sub(kept.wanted) < KEPT_TICKS
+                || written.get(id) != Some(&kept.map.revision)
+        });
+    }
+
+    /// Whether a map could be started under `id`.
+    fn is_free(&self, id: i64) -> bool {
+        // -1 is the invalid actor id, which map ids share their type with.
+        id != 0 && id != -1 && !self.by_id.contains_key(&id) && !self.unreadable.contains(&id)
+    }
+
+    /// An id for a new map. As for actors, it is drawn from the operating
+    /// system's randomness, not from the seeded gameplay one, so it does not
+    /// meet the id of a map that is not in memory.
+    pub fn free_id(&self) -> i64 {
+        loop {
+            let id = rand::random();
+            if self.is_free(id) {
+                return id;
+            }
+        }
+    }
+
+    /// Start a map under an id of [`Self::free_id`]. Which one it is since the
+    /// server started.
+    pub fn insert(&mut self, id: i64, map: MapData, now: u64) -> i32 {
+        if self.is_free(id) {
+            self.absent.remove(&id);
+            self.by_id.insert(id, Kept { map, wanted: now });
+            self.started = self.started.saturating_add(1);
+        }
+        self.started
+    }
+
+    /// Maps in memory.
+    pub fn count(&self) -> usize {
+        self.by_id.len()
+    }
+
     /// The maps that changed since they were last written.
     pub fn unsaved(&self) -> UnsavedMaps {
+        let Some(shelf) = &self.shelf else {
+            return UnsavedMaps::default();
+        };
         let written = self.written.lock();
         let maps = self
             .by_id
             .iter()
-            .filter(|(id, map)| written.get(*id) != Some(&map.revision()))
-            .map(|(id, map)| StoredMap::of(*id, map))
+            .filter(|(id, kept)| written.get(*id) != Some(&kept.map.revision))
+            .map(|(id, kept)| StoredMap::of(*id, &kept.map))
             .collect();
         UnsavedMaps {
             maps,
+            store: Some(shelf.store.clone()),
             written: self.written.clone(),
         }
     }
 }
 
-/// Maps taken for a save. They count as written only once [`Self::saved`]
-/// says so, so the next save takes them again when this one fails.
+/// Maps taken for a save. They count as written only once they are, so the next
+/// save takes them again when this one fails.
 #[derive(Default)]
 pub struct UnsavedMaps {
     maps: Vec<StoredMap>,
+    store: Option<Arc<dyn MapStore>>,
     written: Written,
 }
 
 impl UnsavedMaps {
-    pub fn records(&self) -> Vec<RawRecord> {
-        self.maps.iter().map(StoredMap::encode).collect()
+    /// Encode and write them, [`BATCH`] at a time.
+    pub async fn write(mut self) -> StorageResult<()> {
+        let Some(store) = self.store else {
+            return Ok(());
+        };
+        while !self.maps.is_empty() {
+            let rest = self.maps.len().saturating_sub(BATCH);
+            let batch = self.maps.split_off(rest);
+            let revisions: Vec<_> = batch.iter().map(|map| (map.id, map.revision)).collect();
+            let records: Vec<(i64, Vec<u8>)> = tokio::task::spawn_blocking(move || {
+                batch.iter().map(|map| (map.id, map.encode())).collect()
+            })
+            .await
+            .map_err(|error| StorageError::Database(format!("Join error: {error}")))?;
+            store.save_maps(records).await?;
+            self.written.lock().extend(revisions);
+        }
+        Ok(())
     }
 
-    pub fn saved(self) {
-        let mut written = self.written.lock();
-        written.extend(self.maps.iter().map(|map| (map.id, map.revision)));
+    #[cfg(test)]
+    pub fn len(&self) -> usize {
+        self.maps.len()
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
     use super::*;
 
     #[test]
@@ -329,17 +477,94 @@ mod tests {
         assert_eq!(locked.pixels(), map.pixels());
     }
 
-    #[test]
-    fn a_save_that_fails_is_taken_again() {
-        let mut maps = Maps::default();
-        maps.insert(4, MapData::around(0, 0, 0, 0));
-        assert_eq!(maps.unsaved().records().len(), 1);
-        maps.unsaved().saved();
-        assert!(maps.unsaved().records().is_empty());
+    /// Storage that can be told to fail.
+    #[derive(Default)]
+    struct Drawer {
+        maps: Mutex<HashMap<i64, Vec<u8>>>,
+        fails: AtomicBool,
+    }
+
+    #[async_trait::async_trait]
+    impl MapStore for Drawer {
+        async fn load_map(&self, id: i64) -> StorageResult<Option<Vec<u8>>> {
+            Ok(self.maps.lock().get(&id).cloned())
+        }
+
+        async fn save_maps(&self, maps: Vec<(i64, Vec<u8>)>) -> StorageResult<()> {
+            if self.fails.load(Ordering::Relaxed) {
+                return Err(StorageError::Database("full".into()));
+            }
+            assert!(maps.len() <= BATCH);
+            self.maps.lock().extend(maps);
+            Ok(())
+        }
+    }
+
+    fn stored() -> (Maps, Arc<Drawer>) {
+        let (mut maps, drawer) = (Maps::default(), Arc::new(Drawer::default()));
+        maps.keep_in(drawer.clone());
+        (maps, drawer)
+    }
+
+    #[tokio::test]
+    async fn a_save_that_fails_is_taken_again() {
+        let (mut maps, drawer) = stored();
+        for id in 1..=40 {
+            maps.insert(id, MapData::around(0, 0, 0, 0), 0);
+        }
+        drawer.fails.store(true, Ordering::Relaxed);
+        assert!(maps.unsaved().write().await.is_err());
+        assert_eq!(maps.unsaved().len(), 40);
+        drawer.fails.store(false, Ordering::Relaxed);
+        maps.unsaved().write().await.unwrap();
+        assert_eq!(maps.unsaved().len(), 0);
+        assert_eq!(drawer.maps.lock().len(), 40);
+        // Drawn on while an older state is written.
+        let map = maps.get_mut(4).unwrap();
+        map.draw(0, &[Some(1); SIDE]);
         let save = maps.unsaved();
-        maps.get_mut(4).unwrap().draw(0, &[Some(1); SIDE]);
-        // Drawn on while an older state was written.
-        save.saved();
-        assert_eq!(maps.unsaved().records().len(), 1);
+        maps.get_mut(4).unwrap().draw(1, &[Some(1); SIDE]);
+        save.write().await.unwrap();
+        assert_eq!(maps.unsaved().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_map_nobody_wants_leaves_memory_and_comes_back_as_it_was() {
+        let (mut maps, _drawer) = stored();
+        maps.insert(4, MapData::around(0, 0, 0, 0), 0);
+        maps.get_mut(4).unwrap().draw(7, &[Some(1); SIDE]);
+        let drawn = maps.get(4).unwrap().clone();
+        maps.tidy(1000);
+        assert_eq!(maps.count(), 1, "not saved yet");
+        maps.unsaved().write().await.unwrap();
+        maps.tidy(KEPT_TICKS - 1);
+        assert_eq!(maps.count(), 1, "wanted lately");
+        maps.tidy(1000);
+        assert_eq!(maps.count(), 0);
+
+        assert!(maps.want(4, 1000));
+        maps.arrive(1000);
+        let back = maps.get(4).expect("read again");
+        assert!(back.pixels() == drawn.pixels());
+        // Whoever was sent all of it needs nothing more.
+        assert_eq!(back.revision(), drawn.revision());
+        assert_eq!(maps.unsaved().len(), 0);
+    }
+
+    #[tokio::test]
+    async fn an_id_without_a_map_starts_none_and_is_asked_for_once() {
+        let (mut maps, drawer) = stored();
+        drawer.maps.lock().insert(9, vec![1, 2, 3]);
+        for id in [5, 9] {
+            assert!(maps.want(id, 0), "it may be there");
+            maps.arrive(0);
+            assert!(!maps.want(id, 0), "{id}");
+        }
+        assert_eq!(maps.count(), 0);
+        assert!(!maps.is_free(9), "the damaged record is left alone");
+        assert_eq!(maps.unsaved().len(), 0);
+        // One client cannot have all of storage read.
+        let asked = (100..1000).filter(|id| maps.want(*id, 0)).count();
+        assert_eq!(asked, MOST_LOADS);
     }
 }

@@ -32,8 +32,10 @@ pub struct StationContext<'a> {
     pub levels: i32,
     /// The enchanting offers the player was last shown.
     pub offered: Option<&'a Offered>,
-    /// The maps of the world, for the cartography table.
+    /// The maps in use, for the cartography table.
     pub maps: Option<&'a Maps>,
+    /// New maps the player may make.
+    pub new_maps: u32,
 }
 
 /// Inputs that make nothing, and anvil work the player cannot pay for.
@@ -267,6 +269,7 @@ impl Request<'_, '_> {
         let (output, new) = station
             .maps
             .and_then(|maps| station.rules.maps.worked(map, material, maps))
+            .filter(|(_, new)| new.is_none() || station.new_maps > 0)
             .ok_or(MAKES_NOTHING)?;
         let count = output
             .count

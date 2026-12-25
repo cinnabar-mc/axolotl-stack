@@ -41,6 +41,7 @@ use crate::entity::mob::gear::{GearSlot, MobEquipment};
 use crate::entity::mob::life::anger::head;
 use crate::entity::mob::net::sound::{body_centre, queue_synced_sound};
 use crate::item::ItemStack;
+use crate::server::game::maps;
 use glam::DVec3;
 
 arg_enum! {
@@ -126,7 +127,7 @@ struct Item {
 }
 
 fn item(
-    ctx: &CommandContext<'_>,
+    ctx: &mut CommandContext<'_>,
     name: &str,
     amount: Option<i32>,
     data: Option<i32>,
@@ -145,6 +146,7 @@ fn item(
     if amount > max {
         return failure!("commands.generic.num.tooBig", amount, max);
     }
+    maps::start_given(ctx.world, ctx.source.authority, &stack, ctx.source.position);
     Ok(Item {
         name: names::item_name(&stack),
         stack: stack.with_count(amount as u8),

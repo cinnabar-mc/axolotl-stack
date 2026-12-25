@@ -1,7 +1,7 @@
-//! Which item frames of the loaded chunks show which map, so that a map finds
-//! the players who see it on a wall without a search through chunks.
+//! Which item frames of the loaded chunks show which map, so that a player finds
+//! the maps on the walls around it without a search through chunks.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use bevy_ecs::prelude::*;
 use glam::IVec3;
@@ -46,6 +46,8 @@ pub struct FramedMaps {
     chunks: HashMap<(i32, i32), BTreeMap<[i32; 3], Framed>>,
     /// By the id of the map.
     maps: HashMap<i64, BTreeMap<(i32, i32), InChunk>>,
+    /// Maps that show players and whose frames changed.
+    pub(super) moved: HashSet<i64>,
 }
 
 impl FramedMaps {
@@ -74,6 +76,7 @@ impl FramedMaps {
         here.frames = change(here.frames);
         if framed.shown.players {
             here.with_players = change(here.with_players);
+            self.moved.insert(id);
         }
         if here.frames == 0 {
             chunks.remove(&chunk);
@@ -98,6 +101,26 @@ impl FramedMaps {
             })
             .map(|(_, here)| here.with_players > 0)
             .reduce(|one, other| one || other)
+    }
+
+    /// The maps in the frames of the chunks `player` has in view.
+    pub fn in_view(&self, world: &World, player: Entity) -> HashMap<i64, bool> {
+        let mut seen = HashMap::new();
+        let Some(chunks) = world.get_resource::<ChunkManager>() else {
+            return seen;
+        };
+        for ((x, z), frames) in &self.chunks {
+            let viewed = chunks
+                .get_by_coords(*x, *z)
+                .and_then(|chunk| world.get::<ChunkViewers>(chunk))
+                .is_some_and(|viewers| viewers.contains(player));
+            if viewed {
+                for framed in frames.values() {
+                    *seen.entry(framed.shown.id).or_default() |= framed.shown.players;
+                }
+            }
+        }
+        seen
     }
 
     /// The marks of the frames that hold `map`, called `id`.

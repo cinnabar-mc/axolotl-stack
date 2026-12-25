@@ -76,17 +76,12 @@ pub enum NewMap {
 }
 
 impl NewMap {
-    /// Start the map, unless the one it is made from is gone.
-    pub fn make(self, maps: &mut Maps) {
-        let make =
-            |from: i64, of: fn(&MapData, i64) -> MapData| maps.get(from).map(|map| of(map, from));
-        let (id, map) = match self {
-            Self::ZoomedOut { from, id } => (id, make(from, MapData::zoomed_out)),
-            Self::Locked { from, id } => (id, make(from, MapData::locked_copy)),
-        };
-        if let Some(map) = map {
-            maps.insert(id, map);
-        }
+    /// The map and its id, unless the one it is made from is gone.
+    pub fn data(self, maps: &Maps) -> Option<(i64, MapData)> {
+        Some(match self {
+            Self::ZoomedOut { from, id } => (id, maps.get(from)?.zoomed_out(from)),
+            Self::Locked { from, id } => (id, maps.get(from)?.locked_copy(from)),
+        })
     }
 }
 
@@ -107,9 +102,9 @@ impl MapItems {
         is(stack, &self.empty)
     }
 
-    /// The filled map an `empty` one becomes: the `index`th of the world.
-    pub fn started(&self, empty: &ItemStack, id: i64, index: usize) -> ItemStack {
-        let index = i32::try_from(index).unwrap_or(i32::MAX);
+    /// The filled map an `empty` one becomes: the `index`th since the server
+    /// started.
+    pub fn started(&self, empty: &ItemStack, id: i64, index: i32) -> ItemStack {
         let map = with(
             &with_map(&ItemStack::new(self.filled.clone(), 1), id),
             NAME_INDEX,

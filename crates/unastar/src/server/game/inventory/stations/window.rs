@@ -26,7 +26,6 @@ use crate::entity::components::{
 };
 use crate::entity::player_life::Dead;
 use crate::server::game::blocks::{block_at, set_block};
-use crate::server::game::maps::Maps;
 use crate::server::game::types::{BlockRegistryResource, block_network_ids};
 
 /// `LevelEvent` of anvil work.
@@ -181,7 +180,7 @@ pub(in crate::server::game::inventory) fn before_response(
         StationUse::Smithing | StationUse::Crafted => AfterResponse::Nothing,
         StationUse::Map(new) => {
             if let Some(new) = new {
-                new.make(&mut world.get_resource_or_init::<Maps>());
+                crate::server::game::maps::make(world, player, new);
             }
             AfterResponse::ShowInventory
         }

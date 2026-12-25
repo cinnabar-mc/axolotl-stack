@@ -847,19 +847,20 @@ fn powder_set_or_landing_beside_water_hardens() {
     assert_eq!(landed, Some(concrete), "never seen as powder");
 }
 
-/// Water flowing or poured onto a snow layer leaves no snowball and of a chorus
-/// flower nothing either, where a torch it breaks drops (BDS 1.26.51
+/// Water flowing onto a snow layer leaves no snowball and of a chorus flower
+/// nothing either, where a torch it breaks drops. Water poured into a snow
+/// layer stays in it, as in any block that holds water (BDS 1.26.51
 /// `liquids/blocks.json`).
 #[test]
 fn water_leaves_nothing_of_a_snow_layer() {
     use crate::entity::components::ItemEntityStack;
     let at = IVec3::new(8, 64, 8);
-    for (block, poured, dropped) in [
-        ("minecraft:snow_layer", false, 0),
-        ("minecraft:snow_layer", true, 0),
-        ("minecraft:chorus_flower", false, 0),
-        ("minecraft:chorus_flower", true, 0),
-        ("minecraft:torch", false, 1),
+    for (block, poured, stays, dropped) in [
+        ("minecraft:snow_layer", false, false, 0),
+        ("minecraft:snow_layer", true, true, 0),
+        ("minecraft:chorus_flower", false, false, 0),
+        ("minecraft:chorus_flower", true, false, 0),
+        ("minecraft:torch", false, false, 1),
     ] {
         let (mut server, _rx) = running_server();
         server.tick();
@@ -868,23 +869,30 @@ fn water_leaves_nothing_of_a_snow_layer() {
         let floor = at - IVec3::Y;
         crate::server::game::blocks::set_block(world, floor, id("minecraft:end_stone"), false);
         crate::server::game::blocks::set_block(world, at, id(block), false);
-        assert_ne!(world.block_at(at), Some(id("minecraft:air")), "{block}");
+        let set = world.block_at(at);
+        assert_ne!(set, Some(id("minecraft:air")), "{block}");
         let source = if poured { at } else { at + IVec3::X };
         assert!(super::place_source(world, source, LiquidKind::Water));
         let mut wet = false;
         for _ in 0..200 {
             server.tick();
             let world = server.ecs.world();
-            wet = world
-                .block_at(at)
-                .and_then(|state| world.registry().liquid_state(state))
-                .is_some_and(|liquid| liquid.kind == LiquidKind::Water);
+            let layers = [
+                world.block_at(at),
+                crate::server::game::blocks::layer_at(world, at),
+            ];
+            wet = layers
+                .into_iter()
+                .flatten()
+                .filter_map(|state| world.registry().liquid_state(state))
+                .any(|liquid| liquid.kind == LiquidKind::Water);
             if wet {
                 break;
             }
         }
         assert!(wet, "water never reached {block}");
         let world = server.ecs.world_mut();
+        assert_eq!(world.block_at(at) == set, stays, "{block} {poured}");
         let mut items = world.query::<&ItemEntityStack>();
         assert_eq!(items.iter(world).count(), dropped, "{block} {poured}");
     }

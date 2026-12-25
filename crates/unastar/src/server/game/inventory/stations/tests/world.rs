@@ -342,14 +342,13 @@ fn a_cartography_table_copies_zooms_out_marks_and_locks_a_map() {
         h.open("minecraft:cartography_table", StationKind::CartographyTable);
         let mut drawn = MapData::around(0, 0, 0, 0);
         drawn.draw(9, &[Some(1); SIDE]);
-        h.world().resource_mut::<Maps>().insert(5, drawn.clone());
+        h.world().resource_mut::<Maps>().insert(5, drawn.clone(), 0);
         let map = with_map(&stack("minecraft:filled_map", 1), 5);
         let id = |stack: &ItemStack| shown(stack).unwrap().id;
         let ok = [Status::Success];
 
-        // Two copies of one map for the two items the table took, however many
-        // the client wants.
-        let (results, copies) = work_map(h, &map, ("minecraft:empty_map", 1), 64);
+        // Two copies of one map for the two items the table took.
+        let (results, copies) = work_map(h, &map, ("minecraft:empty_map", 1), 2);
         assert_eq!((&results[..], copies.count, id(&copies)), (&ok[..], 2, 5));
         assert!(h.ui_is_empty());
         assert_eq!(h.world().resource::<Maps>().count(), 1);
@@ -373,7 +372,8 @@ fn a_cartography_table_copies_zooms_out_marks_and_locks_a_map() {
         // A locked map is only copied; a map that is not there and one that is
         // furthest out make nothing.
         let made = |h: &mut Harness, map: &ItemStack, material| {
-            let (results, taken) = work_map(h, map, (material, 1), 2);
+            let copies = 1 + u8::from(material == "minecraft:empty_map");
+            let (results, taken) = work_map(h, map, (material, 1), copies);
             (results == ok, taken.count)
         };
         assert_eq!(made(h, &locked, "minecraft:empty_map"), (true, 2));
@@ -383,10 +383,43 @@ fn a_cartography_table_copies_zooms_out_marks_and_locks_a_map() {
         let unknown = with_map(&map, 404);
         assert_eq!(made(h, &unknown, "minecraft:empty_map"), (false, 0));
         let far = MapData::around(0, 0, MAX_SCALE, 0);
-        h.world().resource_mut::<Maps>().insert(6, far);
+        h.world().resource_mut::<Maps>().insert(6, far, 0);
         let far = with_map(&map, 6);
         assert_eq!(made(h, &far, "minecraft:paper"), (false, 0));
         assert_eq!(h.world().resource::<Maps>().count(), 4);
+    });
+}
+
+/// Each locked map is a record of its own, so one packet cannot lock a stack.
+#[test]
+fn a_player_locks_few_maps_at_once() {
+    const AT_ONCE: usize = 8;
+    with_world(GameMode::Survival, |h| {
+        h.open("minecraft:cartography_table", StationKind::CartographyTable);
+        let blank = MapData::around(0, 0, 0, 0);
+        h.world().resource_mut::<Maps>().insert(5, blank, 0);
+        let map = with_map(&stack("minecraft:filled_map", 64), 5);
+        let (map, pane) = (h.put(12, map), h.put(13, stack("minecraft:glass_pane", 64)));
+        let recipe = map_recipe();
+        let requests: Vec<Box<dyn Fn(i32) -> Vec<Action>>> = (0..=AT_ONCE as u8)
+            .map(|to| -> Box<dyn Fn(i32) -> Vec<Action>> {
+                Box::new(move |id| {
+                    vec![
+                        craft(recipe, 1),
+                        consume(Name::Cartographyinputcontainer, 12, map, 1),
+                        consume(Name::Cartographyadditionalcontainer, 13, pane, 1),
+                        take_output(id, 1, to),
+                    ]
+                })
+            })
+            .collect();
+        h.request(&[], requests);
+        // The ninth took nothing.
+        assert_eq!(h.world().resource::<Maps>().count(), 1 + AT_ONCE);
+        assert_eq!(h.carried().len(), AT_ONCE);
+        let ui = h.get::<PlayerUi>().0;
+        let left = [12, 13].map(|slot| usize::from(ui.item(slot).unwrap().count));
+        assert_eq!(left, [64 - AT_ONCE; 2]);
     });
 }
 
@@ -395,7 +428,7 @@ fn a_map_is_not_copied_for_less_than_the_table_needs() {
     with_world(GameMode::Creative, |h| {
         h.open("minecraft:cartography_table", StationKind::CartographyTable);
         let blank = MapData::around(0, 0, 0, 0);
-        h.world().resource_mut::<Maps>().insert(5, blank);
+        h.world().resource_mut::<Maps>().insert(5, blank, 0);
         let map = with_map(&stack("minecraft:filled_map", 1), 5);
         let recipe = map_recipe();
         let (map, empty) = (h.put(12, map), h.put(13, stack("minecraft:empty_map", 1)));
