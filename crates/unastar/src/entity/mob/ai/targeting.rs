@@ -785,14 +785,15 @@ impl TargetStates {
 }
 
 /// A player the native rules never target: invulnerable (creative,
-/// spectator) or the world is peaceful.
+/// spectator), still arriving from another dimension, or the world is peaceful.
 pub(crate) fn untargetable_player(world: &World, player: Entity) -> bool {
     matches!(
         world.get::<GameMode>(player),
         Some(GameMode::Creative | GameMode::Spectator)
-    ) || world
-        .get_resource::<Difficulty>()
-        .copied()
-        .unwrap_or_default()
-        == Difficulty::Peaceful
+    ) || crate::dimension::travel::exchange::protected(world, player)
+        || world
+            .get_resource::<Difficulty>()
+            .copied()
+            .unwrap_or_default()
+            == Difficulty::Peaceful
 }

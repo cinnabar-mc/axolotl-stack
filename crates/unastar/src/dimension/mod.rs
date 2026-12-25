@@ -12,16 +12,20 @@
 //!   not: two worlds hand out equal ones.
 //! - [`broadcast`] reaches every player, wherever it is. A query reaches the
 //!   players of one dimension.
+//! - [`travel`] takes an actor from one dimension to another.
 //! - Between ticks the *home* world is the current one: the Overworld, or the
 //!   one dimension of a server configured to run only that.
 
 mod online;
 mod rules;
 mod scope;
+pub mod travel;
 mod worlds;
 
 #[cfg(test)]
 mod bench;
+#[cfg(test)]
+mod command_tests;
 #[cfg(test)]
 mod scope_tests;
 #[cfg(test)]
@@ -34,9 +38,10 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::world::EntityRef;
 
 pub use online::OnlinePlayers;
-pub use rules::{DimensionRules, build_range};
+pub use rules::{DimensionRules, NETHER_SCALE, build_range};
 pub use worlds::{
-    Everyone, ParkedWorlds, at_home, awake, broadcast, each_world, is_home, within, worlds,
+    Everyone, ParkedWorlds, at_home, awake, broadcast, each_world, home, is_home, opened, runs,
+    within, worlds,
 };
 pub(crate) use worlds::{Home, enter};
 
@@ -64,6 +69,14 @@ impl Dimension {
             Self::Overworld => 0,
             Self::Nether => 1,
             Self::TheEnd => 2,
+        }
+    }
+
+    /// Blocks of the Overworld to one of this dimension, on x and z.
+    pub const fn scale(self) -> f64 {
+        match self {
+            Self::Nether => NETHER_SCALE as f64,
+            Self::Overworld | Self::TheEnd => 1.0,
         }
     }
 
@@ -152,6 +165,15 @@ impl ActorRef {
     /// The actor's components, wherever it is; `None` when it is gone.
     pub fn get(self, world: &World) -> Option<EntityRef<'_>> {
         self.world(world)?.get_entity(self.entity).ok()
+    }
+
+    /// The actor's components to change, wherever it is; `None` when it is
+    /// gone. Its world does not become the current one, so a hook of these
+    /// components finds nothing server-wide.
+    pub fn get_mut(self, world: &mut World) -> Option<EntityWorldMut<'_>> {
+        worlds::world_mut(world, self.dimension)?
+            .get_entity_mut(self.entity)
+            .ok()
     }
 
     /// Runs `f` in the actor's dimension ([`within`]); `None` when the actor

@@ -163,6 +163,7 @@ fn incoming_damage(world: &World, player: Entity, hit: &Hit) -> Option<f32> {
     if hit.damage < 0.0
         || world.get::<Player>(player).is_none()
         || world.get::<Dead>(player).is_some()
+        || crate::dimension::travel::exchange::protected(world, player)
     {
         return None;
     }

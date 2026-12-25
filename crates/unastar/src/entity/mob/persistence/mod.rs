@@ -417,8 +417,14 @@ pub fn snapshot_chunks(
         }
     }
     world.init_resource::<ActorIds>();
-    let mut stores = world.query::<&ChunkActorStore>();
-    world.resource_scope(|world, mut ids: Mut<ActorIds>| ids.prune(stores.iter(world)));
+    world.resource_scope(|world, mut ids: Mut<ActorIds>| {
+        // The set has the dead of every dimension.
+        let listed = crate::dimension::worlds(world).flat_map(|world| {
+            let stores = world.try_query::<&ChunkActorStore>();
+            stores.map_or_else(Vec::new, |mut stores| stores.iter(world).collect())
+        });
+        ids.prune(listed);
+    });
     let mut mobs_by_chunk = vec![Vec::new(); chunks.len()];
     let mut dying = HashSet::new();
     let mut mobs = world.query_filtered::<(

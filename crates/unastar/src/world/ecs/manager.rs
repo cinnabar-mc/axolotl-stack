@@ -11,6 +11,7 @@ use super::components::{
 };
 use super::generation_worker::{ChunkGenerationWorker, ColumnSource, generation_threads};
 use super::streaming::{ChunkNetCache, ColumnLoads, HeldColumn};
+use crate::dimension::Dimension;
 use crate::storage::{ChunkColumn, StorageResult, WorldProvider};
 use crate::world::generator::ChunkPipeline;
 use crate::world::{Chunk, ChunkPos, WorldConfig};
@@ -203,10 +204,10 @@ impl ChunkManager {
         }
     }
 
-    /// The chunk manager of another dimension of the same server, with
-    /// `world_config` for its generator: it reads the same storage and shares
-    /// the generation pool, and has no chunks yet.
-    pub fn sibling(&self, world_config: WorldConfig) -> Self {
+    /// The chunk manager of `dimension` beside this one's, with its
+    /// `world_config` ([`WorldConfig::beside`]): it reads the same storage and
+    /// shares the generation pool, and has no chunks yet.
+    pub fn sibling(&self, dimension: Dimension, world_config: WorldConfig) -> Self {
         let pool = || {
             self.generation_worker.clone().unwrap_or_else(|| {
                 ChunkGenerationWorker::spawn(generation_threads(world_config.generation_threads))
@@ -215,7 +216,9 @@ impl ChunkManager {
         Self {
             chunks: HashMap::new(),
             provider: self.provider.clone(),
-            pipeline: Arc::new(ChunkPipeline::new(world_config.generator.build())),
+            pipeline: Arc::new(ChunkPipeline::new(
+                world_config.generator.build_in(dimension),
+            )),
             pending_viewers: HashMap::new(),
             generation_worker: world_config.generator.uses_generation_pool().then(pool),
             build: Chunk::STORAGE,
@@ -392,7 +395,7 @@ impl ChunkManager {
             let provider = provider.clone();
             let column = block_on_storage(async move { provider.load_column(pos, dim).await })?;
             if let Some(mut column) = column {
-                column.chunk.confine(&self.build);
+                super::streaming::cut_stored(&mut column.chunk, &self.build);
                 return Ok((column, true));
             }
         }

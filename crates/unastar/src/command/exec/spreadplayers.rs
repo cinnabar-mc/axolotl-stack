@@ -111,11 +111,11 @@ pub fn run(ctx: &mut CommandContext<'_>, args: SpreadPlayersArgs) -> CommandResu
         let feet_y = surface(ctx.world, bx, bz, ceiling) + 2;
         let feet = DVec3::new(f64::from(bx) + 0.5, f64::from(feet_y), f64::from(bz) + 0.5);
         let rotation = ctx
-            .world
             .get::<crate::entity::components::transform::Rotation>(target)
             .copied()
             .unwrap_or_default();
-        super::teleport::move_entity_as(ctx.world, target, feet, rotation.yaw, rotation.pitch, 0);
+        let to = ctx.source.dimension;
+        super::teleport::send(ctx, target, to, feet, (rotation.yaw, rotation.pitch), 0)?;
     }
     Ok(CommandOutput::success(
         "commands.spreadplayers.success.players",

@@ -12,6 +12,7 @@ use super::summon::refused;
 use crate::command::prelude::*;
 use crate::command::selector::normalize_type;
 use crate::entity::components::Rotation;
+use crate::entity::geometry::feet_position;
 use crate::entity::mob::components::RideableConfig;
 use crate::entity::mob::interaction::naming::name_mob;
 use crate::entity::mob::{ActorReference, MobKind, SpawnCause, spawn_mob_as};
@@ -95,12 +96,17 @@ pub fn run(ctx: &mut CommandContext<'_>, args: RideArgs) -> CommandResult {
         }
         RideArgs::Stop { riders, .. } => {
             let mut stopped = ctx.entities(Some(&riders))?;
-            stopped.retain(|rider| riding::dismount(ctx.world, *rider, Leave::Unseated));
+            stopped.retain(|&rider| {
+                let off = ctx.at(rider, |world, rider| {
+                    riding::dismount(world, rider, Leave::Unseated)
+                });
+                off == Some(true)
+            });
             Ok(listed(ctx, "commands.ride.stopRiding.success", &stopped))
         }
         RideArgs::Evict { rides, .. } => {
             let mut emptied = ctx.entities(Some(&rides))?;
-            emptied.retain(|ride| riding::let_off(ctx.world, *ride));
+            emptied.retain(|&ride| ctx.at(ride, riding::let_off) == Some(true));
             Ok(listed(ctx, "commands.ride.evictRiders.success", &emptied))
         }
         RideArgs::SummonRider {
@@ -140,17 +146,17 @@ fn reference(entity_type: &str, event: Option<Text>) -> ActorReference {
     }
 }
 
-/// `key [names]` counting `entities`, or no answer for none.
-fn listed(ctx: &CommandContext<'_>, key: &str, entities: &[Entity]) -> CommandOutput {
+/// `key [names]` counting `actors`, or no answer for none.
+fn listed(ctx: &CommandContext<'_>, key: &str, actors: &[ActorRef]) -> CommandOutput {
     let mut output = CommandOutput::default();
-    list(ctx, &mut output, key, entities);
+    list(ctx, &mut output, key, actors);
     output
 }
 
-fn list(ctx: &CommandContext<'_>, output: &mut CommandOutput, key: &str, entities: &[Entity]) {
-    if !entities.is_empty() {
-        output.add_message(key, vec![ctx.names(entities)]);
-        output.success_count += entities.len() as u32;
+fn list(ctx: &CommandContext<'_>, output: &mut CommandOutput, key: &str, actors: &[ActorRef]) {
+    if !actors.is_empty() {
+        output.add_message(key, vec![ctx.names(actors)]);
+        output.success_count += actors.len() as u32;
     }
 }
 
@@ -158,10 +164,10 @@ fn list_failed(
     ctx: &CommandContext<'_>,
     output: &mut CommandOutput,
     key: &str,
-    entities: &[Entity],
+    actors: &[ActorRef],
 ) {
-    if !entities.is_empty() {
-        output.add_failure(key, vec![ctx.names(entities)]);
+    if !actors.is_empty() {
+        output.add_failure(key, vec![ctx.names(actors)]);
     }
 }
 
@@ -176,8 +182,8 @@ fn answer(output: CommandOutput) -> CommandResult {
 
 fn start(
     ctx: &mut CommandContext<'_>,
-    riders: &[Entity],
-    ride: Entity,
+    riders: &[ActorRef],
+    ride: ActorRef,
     teleport: TeleportRules,
     fill: FillType,
 ) -> CommandResult {
@@ -185,13 +191,13 @@ fn start(
         return failure!("commands.ride.startRiding.tooManyRiders");
     }
     let Some(seats) = ctx
-        .world
         .get::<RideableConfig>(ride)
         .map(|config| config.seat_count)
     else {
         return failure!("commands.ride.startRiding.notRideable");
     };
-    let free = seats.saturating_sub(riding::riders_of(ctx.world, ride).len());
+    let ridden = ctx.at(ride, |world, ride| riding::riders_of(world, ride).len());
+    let free = seats.saturating_sub(ridden.unwrap_or(0));
     if free == 0 {
         return failure!("commands.ride.startRiding.rideFull");
     }
@@ -200,21 +206,22 @@ fn start(
     }
     let (mut seated, mut refused, mut left) = (Vec::new(), Vec::new(), false);
     for &rider in riders {
-        if teleport == TeleportRules::Ride
-            && riding::can_ride(ctx.world, rider, ride).is_ok()
-            && let Some(feet) = ctx.feet(rider)
-        {
-            let turn = ctx
-                .world
-                .get::<Rotation>(rider)
-                .copied()
-                .unwrap_or_default();
-            super::move_entity(ctx.world, ride, feet, turn.yaw, 0.0);
-        }
-        match riding::mount(ctx.world, rider, ride, Boarding::Placed) {
-            Ok(()) => seated.push(rider),
-            Err(Refusal::Full) => left = true,
-            Err(_) => refused.push(rider),
+        let mounted = ctx.at(ride, |world, ride| {
+            // Nobody mounts across dimensions.
+            let rider = rider.entity_in(world)?;
+            if teleport == TeleportRules::Ride
+                && riding::can_ride(world, rider, ride).is_ok()
+                && let Some(feet) = feet_position(world, rider)
+            {
+                let turn = world.get::<Rotation>(rider).copied().unwrap_or_default();
+                super::move_entity(world, ride, feet, turn.yaw, 0.0);
+            }
+            Some(riding::mount(world, rider, ride, Boarding::Placed))
+        });
+        match mounted.flatten() {
+            Some(Ok(())) => seated.push(rider),
+            Some(Err(Refusal::Full)) => left = true,
+            Some(Err(_)) | None => refused.push(rider),
         }
     }
     let mut output = listed(ctx, "commands.ride.startRiding.success", &seated);
@@ -232,43 +239,60 @@ fn start(
 
 /// Spawn `reference` at `at`'s feet, facing its way.
 fn summon(
-    ctx: &mut CommandContext<'_>,
+    world: &mut World,
     at: Entity,
     reference: &ActorReference,
     name: Option<&Text>,
 ) -> Result<Entity, CommandOutput> {
-    let feet = ctx.feet(at).unwrap_or(ctx.source.position);
-    let yaw = ctx.world.get::<Rotation>(at).map_or(0.0, |turn| turn.yaw);
-    let mob =
-        spawn_mob_as(ctx.world, reference, feet, yaw, SpawnCause::Spawned).map_err(refused)?;
+    let feet = feet_position(world, at).ok_or_else(CommandOutput::no_targets)?;
+    let yaw = world.get::<Rotation>(at).map_or(0.0, |turn| turn.yaw);
+    let mob = spawn_mob_as(world, reference, feet, yaw, SpawnCause::Spawned).map_err(refused)?;
     if let Some(name) = name {
-        name_mob(ctx.world, mob, name, None);
-        crate::entity::definition::apply_pending_definitions(ctx.world);
+        name_mob(world, mob, name, None);
+        crate::entity::definition::apply_pending_definitions(world);
     }
     Ok(mob)
 }
 
+/// Which list of the answer an actor goes on.
+enum Outcome {
+    Done,
+    Skipped,
+    Full,
+    NotRideable,
+    Failed(ActorRef),
+    /// The mount the rider kept: it is on no list.
+    Unchanged,
+}
+
 fn summon_riders(
     ctx: &mut CommandContext<'_>,
-    rides: &[Entity],
+    rides: &[ActorRef],
     reference: &ActorReference,
     name: Option<Text>,
 ) -> CommandResult {
     let (mut done, mut full, mut not_rideable, mut failed) =
         (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for &ride in rides {
-        let Some(config) = ctx.world.get::<RideableConfig>(ride) else {
-            not_rideable.push(ride);
-            continue;
-        };
-        if riding::riders_of(ctx.world, ride).len() >= config.seat_count {
-            full.push(ride);
-            continue;
-        }
-        let rider = summon(ctx, ride, reference, name.as_ref())?;
-        match riding::mount(ctx.world, rider, ride, Boarding::Placed) {
-            Ok(()) => done.push(ride),
-            Err(_) => failed.push(rider),
+        let outcome = ctx.at(ride, |world, ride| -> Result<Outcome, CommandOutput> {
+            let Some(config) = world.get::<RideableConfig>(ride) else {
+                return Ok(Outcome::NotRideable);
+            };
+            if riding::riders_of(world, ride).len() >= config.seat_count {
+                return Ok(Outcome::Full);
+            }
+            let rider = summon(world, ride, reference, name.as_ref())?;
+            Ok(match riding::mount(world, rider, ride, Boarding::Placed) {
+                Ok(()) => Outcome::Done,
+                Err(_) => Outcome::Failed(ActorRef::of(world, rider)),
+            })
+        });
+        match outcome.transpose()? {
+            Some(Outcome::Done) => done.push(ride),
+            Some(Outcome::Full) => full.push(ride),
+            Some(Outcome::NotRideable) => not_rideable.push(ride),
+            Some(Outcome::Failed(rider)) => failed.push(rider),
+            Some(Outcome::Skipped | Outcome::Unchanged) | None => {}
         }
     }
     let mut output = listed(ctx, "commands.ride.summonRider.success", &done);
@@ -287,33 +311,39 @@ fn summon_riders(
 
 fn summon_rides(
     ctx: &mut CommandContext<'_>,
-    riders: &[Entity],
+    riders: &[ActorRef],
     reference: &ActorReference,
     rules: RideRules,
     name: Option<Text>,
 ) -> CommandResult {
     let (mut done, mut skipped, mut failed) = (Vec::new(), Vec::new(), Vec::new());
     for &rider in riders {
-        let rides_already = riding::mount_of(ctx.world, rider).is_some();
-        if rides_already && rules == RideRules::Skip {
-            skipped.push(rider);
-            continue;
-        }
-        let ride = summon(ctx, rider, reference, name.as_ref())?;
-        // As BDS does, before the groups of the spawn event count.
-        let rideable = ctx
-            .world
-            .get::<MobKind>(ride)
-            .is_some_and(|kind| kind.0.source.components.contains_key("minecraft:rideable"));
-        if !rideable {
-            return failure!("commands.ride.summonRide.notRideable");
-        }
-        if rides_already && rules == RideRules::NoRideChange {
-            continue;
-        }
-        match riding::mount(ctx.world, rider, ride, Boarding::Placed) {
-            Ok(()) => done.push(rider),
-            Err(_) => failed.push(rider),
+        let outcome = ctx.at(rider, |world, rider| -> Result<Outcome, CommandOutput> {
+            let rides_already = riding::mount_of(world, rider).is_some();
+            if rides_already && rules == RideRules::Skip {
+                return Ok(Outcome::Skipped);
+            }
+            let ride = summon(world, rider, reference, name.as_ref())?;
+            // As BDS does, before the groups of the spawn event count.
+            let rideable = world
+                .get::<MobKind>(ride)
+                .is_some_and(|kind| kind.0.source.components.contains_key("minecraft:rideable"));
+            if !rideable {
+                return failure!("commands.ride.summonRide.notRideable");
+            }
+            if rides_already && rules == RideRules::NoRideChange {
+                return Ok(Outcome::Unchanged);
+            }
+            Ok(match riding::mount(world, rider, ride, Boarding::Placed) {
+                Ok(()) => Outcome::Done,
+                Err(_) => Outcome::Failed(ActorRef::of(world, rider)),
+            })
+        });
+        match outcome.transpose()? {
+            Some(Outcome::Done) => done.push(rider),
+            Some(Outcome::Skipped) => skipped.push(rider),
+            Some(Outcome::Failed(rider)) => failed.push(rider),
+            Some(Outcome::Full | Outcome::NotRideable | Outcome::Unchanged) | None => {}
         }
     }
     let mut output = listed(ctx, "commands.ride.summonRide.success", &done);

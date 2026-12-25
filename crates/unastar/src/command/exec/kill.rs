@@ -26,19 +26,22 @@ pub fn run(ctx: &mut CommandContext<'_>, args: KillArgs) -> CommandResult {
     let mut killed = Vec::new();
     for target in targets {
         let name = ctx.name(target);
-        let died = if ctx.world.get::<Player>(target).is_some() {
-            if ctx.world.get::<GameMode>(target) == Some(&GameMode::Creative) {
-                output.add_message("commands.kill.attemptKillPlayerCreative", vec![]);
-                continue;
+        if ctx.get::<Player>(target).is_some()
+            && ctx.get::<GameMode>(target) == Some(&GameMode::Creative)
+        {
+            output.add_message("commands.kill.attemptKillPlayerCreative", vec![]);
+            continue;
+        }
+        let died = ctx.at(target, |world, target| {
+            if world.get::<Player>(target).is_some() {
+                crate::entity::player_life::kill_player(world, target)
+            } else if world.get::<MobKind>(target).is_some() {
+                kill_mob(world, target)
+            } else {
+                world.despawn(target)
             }
-            crate::entity::player_life::kill_player(ctx.world, target)
-        } else if ctx.world.get::<MobKind>(target).is_some() {
-            kill_mob(ctx.world, target)
-        } else {
-            ctx.world.despawn(target);
-            true
-        };
-        if died {
+        });
+        if died == Some(true) {
             killed.push(name);
         }
     }

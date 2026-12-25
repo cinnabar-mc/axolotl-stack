@@ -1158,6 +1158,21 @@ pub(crate) fn generate_inline(
         .map_err(|error| LoadFailure::Generation(error.to_string()))
 }
 
+/// Cuts a stored chunk to the heights `build` of its dimension, and says so,
+/// once, when one had something outside. That stays in storage.
+pub(super) fn cut_stored(chunk: &mut Chunk, build: &Range<i32>) {
+    static SAID: std::sync::Once = std::sync::Once::new();
+    if chunk.confine_stored(build) {
+        SAID.call_once(|| {
+            warn!(
+                chunk = ?(chunk.x, chunk.z),
+                ?build,
+                "Stored columns have blocks outside their dimension's heights: saved, not shown"
+            );
+        });
+    }
+}
+
 /// Encodes `column`, cut to the heights `build` of its dimension, on the
 /// blocking pool and wraps it as a finished load.
 async fn ready(
@@ -1170,7 +1185,11 @@ async fn ready(
 ) -> LoadEvent {
     let encoded = tokio::task::spawn_blocking(move || {
         let started = Instant::now();
-        column.chunk.confine(&build);
+        if stored {
+            cut_stored(&mut column.chunk, &build);
+        } else {
+            column.chunk.confine(&build);
+        }
         let encoded = EncodedColumn::encode(&column.chunk, ids);
         stats.encoded.record(started.elapsed());
         (column, encoded)

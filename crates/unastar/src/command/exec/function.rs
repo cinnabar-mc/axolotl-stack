@@ -31,6 +31,7 @@
 use super::tickingarea::{Shape, TickingAreas, chunk_bounds};
 use crate::command::CommandSource;
 use crate::command::prelude::*;
+use crate::dimension::{self, Dimension};
 use crate::ecs::resources::TickCounter;
 use crate::world::ecs::{ChunkManager, PendingActorRestore};
 use bevy_ecs::prelude::Resource;
@@ -121,6 +122,18 @@ pub struct FunctionSchedule {
     on_area: Vec<OnArea>,
 }
 
+impl FunctionSchedule {
+    /// `old` changed dimension and is `new` now: what it scheduled is still
+    /// its own, with the rights it has when that runs.
+    pub(crate) fn follow(&mut self, old: ActorRef, new: ActorRef) {
+        let delayed = self.delayed.iter_mut().map(|queued| &mut queued.source);
+        let on_area = self.on_area.iter_mut().map(|queued| &mut queued.source);
+        for source in delayed.chain(on_area) {
+            source.follow(old, new);
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 struct Delayed {
     function: String,
@@ -132,6 +145,8 @@ struct Delayed {
 struct OnArea {
     function: String,
     area: AwaitedArea,
+    /// Where the area is.
+    dimension: Dimension,
     source: CommandSource,
 }
 
@@ -144,23 +159,27 @@ enum AwaitedArea {
 }
 
 impl AwaitedArea {
-    /// Whether every chunk of the area is in the world, its mobs included.
-    fn is_loaded(&self, world: &World) -> bool {
-        let Some(manager) = world.get_resource::<ChunkManager>() else {
+    /// Whether every chunk of the area is in the world of `dimension`, its
+    /// mobs included.
+    fn is_loaded(&self, world: &World, dimension: Dimension) -> bool {
+        let here = dimension::worlds(world).find(|world| Dimension::of(world) == dimension);
+        let Some((here, manager)) =
+            here.and_then(|here| Some((here, here.get_resource::<ChunkManager>()?)))
+        else {
             return false;
         };
         let shape = match self {
             Self::Chunks(shape) => Some(shape),
             Self::TickingArea(name) => world
                 .get_resource::<TickingAreas>()
-                .and_then(|areas| areas.named(name, manager.dimension())),
+                .and_then(|areas| areas.named(name, dimension.wire())),
         };
         // Stops at the first missing chunk, however large the area.
         shape.is_some_and(|shape| {
             shape.chunks().all(|(x, z)| {
                 manager
                     .get_by_coords(x, z)
-                    .is_some_and(|chunk| world.get::<PendingActorRestore>(chunk).is_none())
+                    .is_some_and(|chunk| here.get::<PendingActorRestore>(chunk).is_none())
             })
         })
     }
@@ -506,12 +525,14 @@ fn queue_on_area(ctx: &mut CommandContext<'_>, function: &str, area: AwaitedArea
         return Err(not_found(function));
     }
     let source = ctx.source.clone();
+    let dimension = Dimension::of(ctx.world);
     ctx.world
         .get_resource_or_insert_with(FunctionSchedule::default)
         .on_area
         .push(OnArea {
             function: function.to_owned(),
             area,
+            dimension,
             source,
         });
     success!("commands.schedule.functionQueued")
@@ -549,7 +570,7 @@ pub fn run_due(world: &mut World) {
         }
     });
     schedule.on_area.retain(|queued| {
-        if !queued.area.is_loaded(world) {
+        if !queued.area.is_loaded(world, queued.dimension) {
             return true;
         }
         due.push((queued.function.clone(), queued.source.clone()));

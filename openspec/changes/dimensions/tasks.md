@@ -61,18 +61,20 @@ Files: `dimension/travel/{mod,player,exchange}.rs` (new), `entity/bundles.rs`, `
 `server/connect.rs`, `entity/player_life/respawn.rs`, `command/{mod,context}.rs`, `command/exec/*`, `storage/provider.rs`
 (two fields), `world/mod.rs`, `config/`, `unastar.toml`. Depends on: 1. Needs: Q1, Q2, Q3; Q10 and Q16 for the last gaps.
 
-- [ ] 2.1 Claims for the lane's rows
-- [ ] 2.2 `WorldGenerator::for_dimension` with the table of design.md, 10; the cut to the build range; `[world.nether]` and `[world.the_end]`; the Java-style Nether and End chunk hashes of three seeds go into `worldgen_output_hash`; an old config file loads
-- [ ] 2.3 `Departing`, `Arrival::{At, Respawn}`, `begin`, `run`: loading, resolving, moving, giving up after 400 ticks; tests for each row of design.md, 7
-- [ ] 2.4 `PlayerLifeBundle`; `leave_world` shared with `despawn_player`; take out and put in without `..`; test `a_travelling_player_loses_nothing` with a player that has every optional component
-- [ ] 2.5 `exchange.rs` and `Arriving` from the Q1 capture, committed as a fixture under `dimension/travel/testdata/`, replayed packet by packet for the player and both observers
-- [ ] 2.6 Hostile clients: each row of design.md, 8 that names a client has a test
-- [ ] 2.7 Commands run in their source's dimension; targets are `ActorRef`; `/tp` across; `RUN_IN_EMPTY_DIMENSIONS` goes; the replays of the committed command capture pass; new tests for `/execute in nether run` with `setblock`, `summon`, `kill @e[type=cow]`, `tp`
-- [ ] 2.8 Records and joins: `PlayerData::dimension` honoured at the join (lane 1 saves it from the player's world), `spawn_dimension` and `spawn_anchor`, `StartGame` per join; `save_all_players`, `save_all_chunks` and the final save visit every dimension; test: leave in the Nether, restart, join there
-- [ ] 2.9 Death elsewhere: `Arrival::Respawn`; test: a player dies in the Nether and respawns at its Overworld bed with `ChangeDimension`
-- [ ] 2.10 Loopback test over the network: join, `/tp` to the Nether and the End and back, blocks of each arrive, disconnect on the loading screen, rejoin
-- [ ] 2.11 README sections "World", "Commands", "Persistence"; the memory of three Java-style sessions after a 10-minute flight in each is in the PR
-- [ ] 2.12 A column cut to its dimension's heights keeps what was cut: `ChunkColumn` carries those sections and block entities and both providers write them back; test: a column with blocks and a full chest at y -10 in dimension 1, saved after an actor walked on it, still has both
+- [x] 2.1 Claims for the lane's rows
+- [x] 2.2 `WorldGenerator::of_the_others` with the table of design.md, 10; the cut to the build range; `[world.nether]` and `[world.the_end]`; an old config file loads
+- [ ] 2.2b The Java-style Nether and End chunk hashes of three seeds go into `worldgen_output_hash` (needs a run with `java-worldgen`)
+- [x] 2.3 `Departing`, `Arrival::{At, Respawn}`, `begin`, `run`: loading, resolving, moving, giving up after 400 ticks; tests for each row of design.md, 7
+- [x] 2.4 `leave_world`; the lists of what goes along and what stays, and a check that nothing is on neither; test `a_travelling_player_loses_nothing` with a player that has every optional component
+- [x] 2.5 `exchange.rs` and `Arriving` from the Q1 capture, committed as a fixture under `dimension/travel/testdata/`, replayed packet by packet for the player and both observers
+- [x] 2.6 Hostile clients: each row of design.md, 8 that names a client has a test
+- [x] 2.7 Commands run in their source's dimension; targets are `ActorRef`; `/tp` across; the replays of the committed command capture pass; new tests for `/execute in nether run` with `setblock`, `summon`, `kill @e[type=cow]`, `tp`
+- [x] 2.8 Records and joins: `PlayerData::dimension` honoured at the join (lane 1 saves it from the player's world), `StartGame` per join; `save_all_players`, `save_all_chunks` and the final save visit every dimension; test: leave in the Nether, restart, join there
+- [x] 2.9 Death elsewhere: `Arrival::Respawn`; test: a player dies in the Nether and respawns at its Overworld bed with `ChangeDimension`
+- [x] 2.10 Loopback test over the network: join, `/tp` to the Nether and the End and back, blocks of each arrive, disconnect on the loading screen, rejoin
+- [x] 2.11 README sections "Dimensions", "Commands", "Persistence"
+- [ ] 2.11b The memory of three Java-style sessions after a 10-minute flight in each, measured (needs a run)
+- [x] 2.12 A column cut to its dimension's heights keeps what was cut: `ChunkColumn` carries those sections and block entities and both providers write them back; test: a column with blocks and a full chest at y -10 in dimension 1, saved after an actor walked on it, still has both
 
 ## 3. Saving
 
@@ -81,9 +83,9 @@ Depends on: 1, and #145 and #146 merged. Needs: Q19; the form of the `portals` r
 
 - [ ] 3.1 Claims for the lane's rows
 - [ ] 3.2 Biome records by the dimension's range, the old 24-section form read and rewritten; tests with BDS's Nether and End columns (`tests/fixtures/bds_1_26_51_subchunks.json` has the blocks; add their Data3D) and with a column an older unastar wrote; one log line when a stored column has blocks outside its dimension
-- [ ] 3.3 One autosave pass over all dimensions: chunks as `ActorRef`, one budget, one closing tick, the final-save order of decision 0073 over all worlds; the crash test of `server/autosave/tests.rs` runs with players in two dimensions
-- [ ] 3.4 `/save hold` pauses the unload writes of every dimension; test with a chunk unloading in the Nether
-- [ ] 3.5 Ticking areas load in their dimension at start and through `/execute in`; test: an area in the Nether keeps a repeater clock running with everyone in the Overworld (Q19)
+- [ ] 3.3 (Built with the merge of #145; left is the crash test in two dimensions.) One autosave pass over all dimensions: chunks as `ActorRef`, one budget, one closing tick, the final-save order of decision 0073 over all worlds; the crash test of `server/autosave/tests.rs` runs with players in two dimensions
+- [ ] 3.4 (Built with the merge of #145; left is the test.) `/save hold` pauses the unload writes of every dimension; test with a chunk unloading in the Nether
+- [ ] 3.5 (An area keeps its dimension awake since the merge of #146; left are `/execute in` and the clock.) Ticking areas load in their dimension at start and through `/execute in`; test: an area in the Nether keeps a repeater clock running with everyone in the Overworld (Q19)
 - [ ] 3.6 BlazeDB and LevelDB both pass `tests/persistence.rs` with one column in each dimension at the same coordinates; a world saved before this change opens and closes without a changed Overworld record
 
 ## 4. Nether portals
@@ -177,7 +179,7 @@ Depends on: 1; the anchor's respawn on 2. Needs: Q8 to Q15.
 - [ ] 11.2 Every field of `DimensionRules` from the measured file, with its evidence or a `provisional` entry; an unknown field fails the start
 - [ ] 11.3 Water evaporates from every source of it (bucket, dispenser, ice, command as measured); wet sponges dry; `Liquids::nether` from the rules, tested by the existing Nether lava replay in a real Nether world
 - [ ] 11.4 No sky: no daylight, burning, rain, snow, lightning or sleeping weather there; the brightness ramp per dimension
-- [ ] 11.5 Beds explode; anchors set a spawn point, are used up by respawns and explode elsewhere; replay Q9 and Q10
+- [ ] 11.5 Beds explode; anchors set a spawn point (`spawn_dimension` and `spawn_anchor` in the player record), are used up by respawns and explode elsewhere; replay Q9 and Q10
 - [ ] 11.6 Who counts for the night skip with players elsewhere (Q15); clock and weather packets elsewhere (Q12)
 - [ ] 11.7 Lodestone and recovery compasses with their position-tracking packets; a client may ask only for ids its inventory holds
 

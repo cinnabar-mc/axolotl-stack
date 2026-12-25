@@ -49,10 +49,11 @@ use crate::crafting::unlocks;
 use crate::ecs::resources as ticks;
 use crate::entity::definition::properties;
 use crate::entity::mob;
-use crate::entity::mob::ai;
+use crate::entity::mob::{ai, persistence};
 use crate::entity::player_life::{authority, respawn, rules as player_rules, sleep};
 use crate::entity::spawning;
 use crate::registry::entity as actors;
+use crate::server::autosave;
 use crate::server::game;
 use crate::server::game::appearance::skin;
 use crate::server::game::{books, hunger, liquids, redstone, roster, types};
@@ -111,11 +112,16 @@ server_wide! {
     rules::StartGameWorldState,
     rules::WorldTime,
     scoreboard::Scoreboard,
+    // Saving: one pass and one hold for all dimensions.
+    autosave::Autosave,
+    chunks::UnloadWritesPaused,
     ticks::TickCounter,
     weather::Weather,
     weather::WeatherLevels,
     // Ids that no two actors of the server share.
+    persistence::ActorIds,
     types::ItemEntityIdCounter,
+    exchange::LoadingScreens,
     // Who is online, and administration.
     commands::ConsoleNotes,
     exec::Allowlist,
@@ -133,6 +139,7 @@ server_wide! {
 }
 
 use super::online;
+use super::travel::exchange;
 
 /// The resources every dimension has for itself. Only for the test: whatever
 /// is not server-wide is per dimension, listed or not.
@@ -147,7 +154,6 @@ pub(super) const PER_DIMENSION: &[&str] = &[
     // Chunks, blocks and block timers.
     "Batch",
     "BlockContainers",
-    "Autosave",
     "Campfires",
     "ChunkManager",
     "ChunkTickingState",
@@ -171,13 +177,10 @@ pub(super) const PER_DIMENSION: &[&str] = &[
     "ScheduledBlocks",
     "TreesLeft",
     "Turns",
-    "UnloadWritesPaused",
     "Unseen",
     "WorldLight",
-    // Actors, and what players asked for this tick. The ids of the dead are
-    // compared with the lists of the world's own chunks.
+    // Actors, and what players asked for this tick.
     "ActionQueue",
-    "ActorIds",
     "BlockPacketQueue",
     "ChatEvents",
     "ChatPacketQueue",

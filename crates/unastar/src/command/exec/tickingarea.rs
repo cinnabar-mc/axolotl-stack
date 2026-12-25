@@ -22,9 +22,11 @@
 //!
 //! Areas are saved with the world, one `tickingarea_<uuid>` record each
 //! (`crate::world::level_data`); after a restart BDS lists them in the order
-//! of those keys, and so does unastar. Commands manage the areas of the
-//! dimension the world runs; areas of other dimensions (from a world BDS
-//! saved) are kept, counted and listed with `all-dimensions`.
+//! of those keys, and so does unastar. A command manages the areas of the
+//! dimension it runs in; the others count towards the limit and are listed
+//! with `all-dimensions`. An area keeps its dimension running with nobody
+//! there; one of a dimension this server does not run is kept, and loads
+//! nothing.
 //!
 //! The chunks of the world's areas load without a player, stay loaded and
 //! tick like chunks near a player ([`TickingAreas::kept_chunks`];
@@ -308,7 +310,7 @@ overloads! {
 }
 
 pub fn run(ctx: &mut CommandContext<'_>, args: TickingAreaArgs) -> CommandResult {
-    // The one dimension the world runs, whose areas load.
+    // The dimension the command runs in.
     let dimension = ctx.world.resource::<ChunkManager>().dimension();
     let here = move |area: &TickingArea| area.dimension == dimension;
     let mut areas = ctx

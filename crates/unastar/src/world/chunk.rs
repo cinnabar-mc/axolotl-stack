@@ -461,6 +461,19 @@ pub struct Chunk {
     /// Cells whose light changed, for `world::light`; off until the chunk is
     /// loaded into the world.
     light_log: LightLog,
+    /// What its stored record has outside `bounds` ([`Self::confine_stored`]).
+    outside: Option<Box<Outside>>,
+}
+
+/// What a column was stored with outside the heights its dimension has blocks
+/// at: from a world that once ran that dimension alone, with the Overworld's
+/// heights. No client can be shown it, so nothing in the game sees it, but it is
+/// saved again as it was.
+#[derive(Debug, Clone)]
+struct Outside {
+    /// The records of the sections, by y index.
+    sections: Vec<(i8, Vec<u8>)>,
+    block_entities: Vec<BlockEntity>,
 }
 
 /// A section's liquid storage (Bedrock's second block layer).
@@ -682,6 +695,7 @@ impl Chunk {
             recalculate_height_map: false,
             revision: RevisionCounter::new(),
             light_log: LightLog::default(),
+            outside: None,
         }
     }
 
@@ -751,6 +765,7 @@ impl Chunk {
             recalculate_height_map: false,
             revision: RevisionCounter::new(),
             light_log: LightLog::default(),
+            outside: None,
         }
     }
 
@@ -798,11 +813,54 @@ impl Chunk {
     }
 
     /// Leaves only the heights `build` of the dimension the chunk is in, as
-    /// it is loaded or generated: blocks and block entities outside go.
+    /// it is generated: blocks and block entities outside go.
     pub fn confine(&mut self, build: &Range<i32>) {
         if self.bounds != *build {
             self.set_block_bounds(build.clone());
         }
+    }
+
+    /// [`Self::confine`] for a chunk that was stored: what goes is kept aside,
+    /// for its next save ([`Self::stored_sections`],
+    /// [`Self::stored_block_entities`]). Whether there was anything.
+    pub fn confine_stored(&mut self, build: &Range<i32>) -> bool {
+        let sections: Vec<_> = self
+            .section_y_indices()
+            .filter(|y| !build.contains(&(i32::from(*y) * 16)))
+            .filter_map(|y| Some((y, self.encode_subchunk_disk(i32::from(y))?)))
+            .collect();
+        let block_entities: Vec<_> = self
+            .block_entities
+            .iter()
+            .filter(|entity| !build.contains(&entity.position()[1]))
+            .cloned()
+            .collect();
+        self.confine(build);
+        if sections.is_empty() && block_entities.is_empty() {
+            return false;
+        }
+        self.outside = Some(Box::new(Outside {
+            sections,
+            block_entities,
+        }));
+        true
+    }
+
+    /// The record of each section this chunk is saved with, `None` for one
+    /// of air, which has none.
+    pub fn stored_sections(&self) -> impl Iterator<Item = (i8, Option<Vec<u8>>)> + '_ {
+        let outside = self.outside.iter().flat_map(|outside| &outside.sections);
+        self.section_y_indices()
+            .map(|y| (y, self.encode_subchunk_disk(i32::from(y))))
+            .chain(outside.map(|(y, record)| (*y, Some(record.clone()))))
+    }
+
+    /// The block entities this chunk is saved with.
+    pub fn stored_block_entities(&self) -> impl Iterator<Item = &BlockEntity> {
+        let outside = self.outside.iter();
+        self.block_entities
+            .iter()
+            .chain(outside.flat_map(|outside| &outside.block_entities))
     }
 
     /// Adopt a generator's build bounds without reallocating or copying blocks.

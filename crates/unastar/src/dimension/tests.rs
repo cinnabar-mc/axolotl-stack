@@ -31,6 +31,7 @@ use crate::server::game::explosion::prime_tnt;
 use crate::server::game::test_support::{tick_until_loaded, tick_until_viewed};
 use crate::server::{GameServer, PlayerSpawnData, ServerConfig};
 use crate::world::chunk::blocks;
+use crate::world::ecs::ChunkStateFlags;
 use crate::world::rules::WorldTime;
 use crate::world::scoreboard::{ScoreHolder, Scoreboard};
 use crate::world::weather::{LEVEL_EVENT_START_RAIN, Weather};
@@ -39,15 +40,15 @@ use crate::world::{ChunkManager, WorldConfig};
 use super::Dimension::{Nether, Overworld, TheEnd};
 
 /// Where players stand on the void platform, stone up to y 15.
-const HOME: DVec3 = DVec3::new(4.5, 16.0, 8.5);
+pub(super) const HOME: DVec3 = DVec3::new(4.5, 16.0, 8.5);
 
-struct Joined {
-    actor: ActorRef,
+pub(super) struct Joined {
+    pub(super) actor: ActorRef,
     rx: Receiver<McpePacket>,
 }
 
 impl Joined {
-    fn drain(&mut self) -> Vec<McpePacketData> {
+    pub(super) fn drain(&mut self) -> Vec<McpePacketData> {
         std::iter::from_fn(|| self.rx.try_recv().ok().map(|packet| packet.data)).collect()
     }
 
@@ -58,7 +59,7 @@ impl Joined {
 }
 
 /// A server whose dimensions are platforms in the void.
-fn server() -> GameServer {
+pub(super) fn server() -> GameServer {
     GameServer::with_config(ServerConfig {
         world: WorldConfig::void_spawn_platform(1),
         ..ServerConfig::default()
@@ -66,7 +67,7 @@ fn server() -> GameServer {
 }
 
 /// A player joins in `dimension`, sees the platform and heard of its join.
-fn join(server: &mut GameServer, session: u64, dimension: Dimension) -> Joined {
+pub(super) fn join(server: &mut GameServer, session: u64, dimension: Dimension) -> Joined {
     join_as(server, session, dimension, None)
 }
 
@@ -110,21 +111,22 @@ fn join_as(
 }
 
 /// Runs a console command in `dimension`.
-fn command(server: &mut GameServer, dimension: Dimension, line: &str) -> CommandOutput {
-    within(server.ecs.world_mut(), dimension, |world| {
-        crate::command::execute(world, CommandSource::server(), line)
-    })
-    .expect("the server runs it")
+pub(super) fn command(server: &mut GameServer, dimension: Dimension, line: &str) -> CommandOutput {
+    let source = CommandSource {
+        dimension,
+        ..CommandSource::server()
+    };
+    crate::command::execute(server.ecs.world_mut(), source, line)
 }
 
 /// [`command`], which has to succeed.
-fn succeed(server: &mut GameServer, dimension: Dimension, line: &str) {
+pub(super) fn succeed(server: &mut GameServer, dimension: Dimension, line: &str) {
     let output = command(server, dimension, line);
     assert!(output.is_success(), "{dimension} {line}: {output:?}");
 }
 
 /// `packet` as the network hands it over: encoded, then decoded borrowed.
-fn inbound(packet: impl Into<McpePacket>) -> InboundPacket {
+pub(super) fn inbound(packet: impl Into<McpePacket>) -> InboundPacket {
     let packet: McpePacket = packet.into();
     let mut buf = BytesMut::new();
     packet.data.encode_inner(&mut buf, 0, 0).unwrap();
@@ -143,7 +145,11 @@ fn health(server: &GameServer, actor: ActorRef) -> Option<f32> {
 }
 
 /// Runs ticks until `done`.
-fn tick_until(server: &mut GameServer, what: &str, mut done: impl FnMut(&mut GameServer) -> bool) {
+pub(super) fn tick_until(
+    server: &mut GameServer,
+    what: &str,
+    mut done: impl FnMut(&mut GameServer) -> bool,
+) {
     let deadline = Instant::now() + Duration::from_secs(30);
     while !done(server) {
         assert!(Instant::now() < deadline, "{what} never happened");
@@ -361,6 +367,34 @@ fn a_dimension_without_players_and_chunks_sleeps() {
     }
     let age = still.get(server.ecs.world()).unwrap().get::<Age>();
     assert_eq!(age.unwrap().0, 0);
+}
+
+/// A ticking area keeps its dimension running with nobody there, from the
+/// first tick on, and lets it sleep when it is removed.
+#[test]
+fn a_ticking_area_keeps_its_dimension_awake() {
+    let mut server = server();
+    succeed(
+        &mut server,
+        Nether,
+        "tickingarea add 0 0 0 15 0 15 machines",
+    );
+    let ticks = |server: &GameServer| {
+        let world = worlds(server.ecs.world()).find(|world| Dimension::of(world) == Nether);
+        world.is_some_and(|world| {
+            let chunk = world.resource::<ChunkManager>().get_by_coords(0, 0);
+            let flags = chunk.and_then(|chunk| world.get::<ChunkStateFlags>(chunk));
+            flags.is_some_and(ChunkStateFlags::is_ticking)
+        })
+    };
+    tick_until(&mut server, "the area's ticking", |server| ticks(server));
+    assert_eq!(awake(server.ecs.world()), [Overworld, Nether]);
+    let home = server.ecs.world().resource::<ChunkManager>();
+    assert!(home.area_chunks().is_empty(), "an area of the Nether");
+    succeed(&mut server, Nether, "tickingarea remove machines");
+    tick_until(&mut server, "the Nether's sleep", |server| {
+        awake(server.ecs.world()) == [Overworld]
+    });
 }
 
 /// The Nether has no blocks from y 128 on, and its players see none.

@@ -5,6 +5,7 @@ use bevy_ecs::system::SystemParam;
 use jolyne::valentine::McpePacket;
 
 use super::{Dimension, scope};
+use crate::command::exec::TickingAreas;
 use crate::entity::components::{Player, PlayerSession};
 use crate::world::ecs::{ChunkManager, ColumnLoads};
 
@@ -69,6 +70,22 @@ pub fn is_home(world: &World) -> bool {
     world.contains_resource::<Home>() || !world.contains_resource::<ParkedWorlds>()
 }
 
+/// The server's home dimension.
+pub fn home(world: &World) -> Dimension {
+    world
+        .get_resource::<ParkedWorlds>()
+        .and_then(|parked| parked.runs.first().copied())
+        .unwrap_or_else(|| Dimension::of(world))
+}
+
+/// Whether the server runs `dimension`.
+pub fn runs(world: &World, dimension: Dimension) -> bool {
+    world.get_resource::<ParkedWorlds>().map_or_else(
+        || Dimension::of(world) == dimension,
+        |parked| parked.runs.contains(&dimension),
+    )
+}
+
 /// Every world there is: the current one, then the others.
 ///
 /// For reading components. The others hold no server-wide resource.
@@ -86,6 +103,22 @@ pub fn each_world(world: &mut World, mut f: impl FnMut(&mut World)) {
             f(world);
         }
     }
+}
+
+/// The world of `dimension` where it lies, if there is one by now. As with
+/// [`each_world`], it does not become the current one.
+pub(super) fn world_mut(world: &mut World, dimension: Dimension) -> Option<&mut World> {
+    if Dimension::of(world) == dimension {
+        return Some(world);
+    }
+    let parked = world.get_resource_mut::<ParkedWorlds>()?.into_inner();
+    let mut worlds = parked.worlds.iter_mut();
+    worlds.find(|world| Dimension::of(world) == dimension)
+}
+
+/// The dimensions there is a world for by now, the current one first.
+pub fn opened(world: &World) -> Vec<Dimension> {
+    worlds(world).map(Dimension::of).collect()
 }
 
 /// Sends `packet` to every player of the server, in every dimension.
@@ -106,21 +139,27 @@ fn send_all(world: &World, packet: &McpePacket) {
 }
 
 /// The dimensions that have something to simulate, in tick order: the home
-/// always and first, another one while it holds a player or a chunk, or loads
-/// or writes one.
+/// always and first, another one while it holds a player or a chunk, loads or
+/// writes one, or has a ticking area (BDS 1.26.51 runs those without a player,
+/// `docs/research/dimensions-bds-1.26.51.md`, Q19).
 pub fn awake(world: &World) -> Vec<Dimension> {
-    let home = world
+    let here = [Dimension::of(world)];
+    let runs = world
         .get_resource::<ParkedWorlds>()
-        .and_then(|parked| parked.runs.first().copied())
-        .unwrap_or_else(|| Dimension::of(world));
-    let mut others: Vec<Dimension> = worlds(world)
+        .map_or(here.as_slice(), |parked| parked.runs.as_slice());
+    let stirring: Vec<Dimension> = worlds(world)
         .filter(|world| stirs(world))
         .map(Dimension::of)
-        .filter(|&dimension| dimension != home)
         .collect();
-    others.sort_unstable();
-    others.insert(0, home);
-    others
+    let areas = world.get_resource::<TickingAreas>();
+    let kept = |dimension: Dimension| {
+        areas.is_some_and(|areas| areas.kept_chunks(dimension.wire()).next().is_some())
+    };
+    let home = runs[0];
+    runs.iter()
+        .copied()
+        .filter(|&dimension| dimension == home || stirring.contains(&dimension) || kept(dimension))
+        .collect()
 }
 
 /// Whether anything in `world` changes by itself.
@@ -184,11 +223,7 @@ pub(crate) fn enter(world: &mut World, dimension: Dimension) -> Option<Dimension
     if left == dimension {
         return Some(left);
     }
-    if !world
-        .get_resource::<ParkedWorlds>()?
-        .runs
-        .contains(&dimension)
-    {
+    if !runs(world, dimension) {
         return None;
     }
     // Commands that hooks and observers queued belong to the world they ran in.

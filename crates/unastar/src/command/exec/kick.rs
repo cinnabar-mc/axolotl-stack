@@ -58,17 +58,18 @@ pub fn run(ctx: &mut CommandContext<'_>, args: KickArgs) -> CommandResult {
         }
     };
     let names = ctx.names(&players);
-    let kicks_source = ctx.source.entity().is_some_and(|s| players.contains(&s));
+    let kicks_source = ctx.source.actor().is_some_and(|s| players.contains(&s));
     for &player in &players {
-        kick_player(
-            ctx.world,
-            player,
+        let (kicked, message) = (
             EnumsConnectionDisconnectFailReason::Kicked,
             DisconnectPacketMessages {
                 message: reason.0.as_str().into(),
                 filtered_message: "".into(),
             },
         );
+        ctx.at(player, |world, player| {
+            kick_player(world, player, kicked, message)
+        });
     }
     // Measured: a player who kicks itself gets no answer (it is gone).
     if kicks_source {

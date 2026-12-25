@@ -344,13 +344,20 @@ pub struct Tally {
 }
 
 impl Tally {
-    /// The players of every dimension. Whether those outside the Overworld
-    /// count is not measured (question Q15 of the change `dimensions`).
+    /// The players of every dimension. Only those in the Overworld count
+    /// (BDS 1.26.51 with one player there and one in the Nether:
+    /// `docs/research/dimensions-bds-1.26.51.md`, Q15).
     fn of(world: &World, leaving: Option<Entity>) -> Self {
+        let home = crate::dimension::home(world);
         crate::dimension::worlds(world)
             .enumerate()
             // `leaving` is a player of the current world, the first one.
-            .flat_map(|(index, world)| players(world, leaving.filter(|_| index == 0)))
+            .flat_map(|(index, world)| {
+                let at_home = crate::dimension::Dimension::of(world) == home;
+                players(world, leaving.filter(|_| index == 0))
+                    .into_iter()
+                    .map(move |(player, counts, sleeping)| (player, counts && at_home, sleeping))
+            })
             .fold(Self::default(), |tally, (_, counts, sleeping)| Self {
                 uncounted: tally.uncounted + usize::from(!counts),
                 sleeping: tally.sleeping + usize::from(sleeping),

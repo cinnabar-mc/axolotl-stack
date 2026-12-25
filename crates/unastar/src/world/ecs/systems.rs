@@ -185,7 +185,12 @@ pub fn send_chunk_publisher_updates(
             &ChunkLoader,
             &mut LastPublisherState,
         ),
-        With<Player>,
+        // One that has just changed dimension is sent its old view once more
+        // instead (`dimension::travel::exchange`).
+        (
+            With<Player>,
+            Without<crate::dimension::travel::exchange::Landing>,
+        ),
     >,
 ) {
     for (player_entity, position, session, loader, mut publisher_state) in players.iter_mut() {
@@ -863,7 +868,8 @@ impl HeldChunkReport {
 /// those behind in a minute.
 #[derive(Resource, Debug, Default)]
 pub struct UnloadWritesPaused {
-    /// Expired chunks kept in memory by the pause as of the last tick.
+    /// Expired chunks kept in memory by the pause as of the last tick, over
+    /// all dimensions.
     pub waiting: usize,
 }
 
@@ -919,7 +925,10 @@ pub fn process_chunk_unloads(world: &mut World) {
         let before = expired.len();
         expired.retain(|chunk| !unsaved.contains(chunk));
         let waiting = before - expired.len();
-        world.insert_resource(UnloadWritesPaused { waiting });
+        // The home ticks first; the other dimensions add theirs.
+        let counts_first = crate::dimension::is_home(world);
+        let mut pause = world.resource_mut::<UnloadWritesPaused>();
+        pause.waiting = waiting + if counts_first { 0 } else { pause.waiting };
     }
     for batch in expired.chunks(UNLOAD_BATCH) {
         if started.elapsed() >= UNLOAD_BUDGET

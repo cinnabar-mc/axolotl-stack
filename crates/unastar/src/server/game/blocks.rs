@@ -548,6 +548,14 @@ fn broadcast_level_event(
     }
 }
 
+/// Whether the chunk of `block` is loaded.
+pub(crate) fn chunk_loaded(world: &World, block: IVec3) -> bool {
+    let (cx, cz) = world_to_chunk_coords(block.x, block.z);
+    world
+        .get_resource::<ChunkManager>()
+        .is_some_and(|chunks| chunks.contains_coords(cx, cz))
+}
+
 /// Runtime id of the block at `position`; `None` outside the world or an unloaded chunk.
 pub(crate) fn block_at(world: &World, position: (i32, i32, i32)) -> Option<u32> {
     let (x, y, z) = position;
