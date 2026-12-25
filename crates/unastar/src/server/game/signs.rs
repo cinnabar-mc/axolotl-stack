@@ -387,6 +387,10 @@ pub(crate) fn client_edit(world: &mut World, player: Entity, pos: IVec3, nbt: &N
         return;
     };
     if !text_fits(&front) || !text_fits(&back) {
+        // Dropped as BDS does, and over: each edit is read once an editor.
+        if let Some(mut open) = world.get_resource_mut::<OpenSigns>() {
+            open.0.remove(&player);
+        }
         return;
     }
     for (is_front, text) in [(true, front), (false, back)] {
