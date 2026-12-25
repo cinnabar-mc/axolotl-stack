@@ -369,6 +369,39 @@ fn a_falling_block_goes_through() {
     assert_eq!(lying + dropped, 1, "{lying} lie, {dropped} dropped");
 }
 
+/// The tip of a spike, and an anvil, hurt who they land on behind a portal as hard as they
+/// would have here.
+#[test]
+fn what_falls_through_still_hurts() {
+    use crate::entity::components::FallingBlock;
+    use crate::registry::block::BlockId;
+    use crate::server::game::falling::impact::Impact;
+    use crate::server::game::falling::spawn_falling;
+    let mut room = Room::of_both(server());
+    room.portal(Overworld);
+    room.portal(Nether);
+    let from = CORNER[0] + IVec3::Y * 9;
+    let tip = Impact::of_spike(3, from);
+    room.here(Overworld, |world| {
+        let spike = world.registry().get(BlockId::POINTED_DRIPSTONE.0).unwrap();
+        let spike = spike.default_state_id;
+        let tip = spawn_falling(world, CORNER[0] + IVec3::Y, spike, Some(tip));
+        world.entity_mut(tip).insert(Velocity::default());
+    });
+    room.turn();
+    room.turn();
+    let [falling] = room.all::<FallingBlock>()[..] else {
+        panic!("one falling block");
+    };
+    assert_eq!(falling.dimension(), Nether);
+    let falling = falling.get(room.server.ecs.world()).unwrap();
+    let (height, per_block) = falling.get::<Impact>().unwrap().saved();
+    assert_eq!(per_block, tip.saved().1);
+    let fell = height - falling.get::<Position>().unwrap().0.y;
+    // Eight blocks before, and what it fell in the ticks of the way.
+    assert!((8.0..10.0).contains(&fell), "{fell}");
+}
+
 /// What stays in the portal it came out of is not sent back; it goes back once
 /// it was outside and came in again.
 #[test]

@@ -148,6 +148,47 @@ fn new_actor(gate: IVec3) -> tag::Compound {
     tag::Compound(fields)
 }
 
+/// The ticks the beam of a gateway with this `actor`, or with none yet, still shows; `None`
+/// when it is over.
+fn beam_left(actor: Option<&tag::Compound>) -> Option<u64> {
+    let age = match actor.and_then(|actor| actor.0.get("Age")) {
+        Some(NBTTag::Int(age)) => u64::try_from(age.0).unwrap_or(0),
+        _ => 0,
+    };
+    BEAM.checked_sub(age).filter(|left| *left > 0)
+}
+
+/// Observer: the gateways of a chunk that loads whose beam was not over when they were
+/// saved, or that a server saved which never counted.
+pub(crate) fn note_loaded(
+    added: On<Add, ChunkData>,
+    chunks: Query<&ChunkData>,
+    ticks: Option<Res<TickCounter>>,
+    gateways: Option<ResMut<Gateways>>,
+) {
+    let (Ok(chunk), Some(ticks), Some(mut gateways)) = (chunks.get(added.entity), ticks, gateways)
+    else {
+        return;
+    };
+    for actor in chunk.inner.block_entities() {
+        let named = actor
+            .bedrock_bytes()
+            .is_some_and(|nbt| nbt.windows(ID.len()).any(|bytes| bytes == ID.as_bytes()));
+        if !named {
+            continue;
+        }
+        let Some(Ok(actor_data)) = actor.bedrock_compound() else {
+            continue;
+        };
+        let gate = matches!(actor_data.0.get("id"), Some(NBTTag::String(id)) if id.0 == ID);
+        if let Some(left) = beam_left(Some(&actor_data)).filter(|_| gate) {
+            let until = ticks.current + left;
+            let pos = IVec3::from_array(actor.position());
+            gateways.young.entry(pos).or_insert(until);
+        }
+    }
+}
+
 /// The beams that are over: who sees such a gateway for the first time from now on
 /// is shown none.
 fn grow_up(world: &mut World) {
@@ -174,9 +215,10 @@ fn grow_up(world: &mut World) {
 /// it says stays.
 fn lead_to(world: &mut World, gate: IVec3, exit: IVec3) {
     let known = block_actors::read(world, gate);
-    if known.is_none() {
-        let until = world.resource::<TickCounter>().current + BEAM;
-        world.resource_mut::<Gateways>().young.insert(gate, until);
+    if let Some(left) = beam_left(known.as_ref()) {
+        let until = world.resource::<TickCounter>().current + left;
+        let mut gateways = world.resource_mut::<Gateways>();
+        gateways.young.entry(gate).or_insert(until);
     }
     let mut compound = known.unwrap_or_else(|| new_actor(gate));
     let place = exit.to_array().map(block_actors::int);

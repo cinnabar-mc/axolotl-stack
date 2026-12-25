@@ -470,9 +470,9 @@ pub(super) fn loaded(world: &mut World, pos: IVec3) -> bool {
     if !is_jukebox(world, pos) {
         return false;
     }
-    if load(world, pos).plays() {
-        super::redstone::give_out(world, pos, POWER);
-    }
+    // Also when it is silent: it may stand in the place of one that played.
+    let power = if load(world, pos).plays() { POWER } else { 0 };
+    super::redstone::give_out(world, pos, power);
     true
 }
 
