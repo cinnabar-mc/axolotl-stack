@@ -34,9 +34,9 @@ use super::packet_queues::{
 use crate::ecs::events::ServerEvent;
 use crate::entity::components::transform::{Position, Rotation};
 use crate::entity::components::{
-    ArmourInventory, Effects, GameMode, HeldSlot, MainInventory, PlayerInput, PlayerSession,
-    PlayerState,
+    ArmourInventory, Effects, GameMode, PlayerInput, PlayerSession, PlayerState,
 };
+use crate::entity::mob::environment::exposure::Freezing;
 use crate::entity::player_life::authority::{
     LoadedBlocks, MAX_TRUSTED_MOVE, MotionTable, Outcome, PlayerMotion, Situation, WorldTerrain,
     movement_effects_of, movement_gear_of,
@@ -59,10 +59,10 @@ use jolyne::valentine::{CorrectPlayerMovePredictionPacket, McpePacket};
 pub(crate) struct Condition {
     mode: &'static GameMode,
     effects: Option<&'static Effects>,
+    /// The cold of powder snow slows it.
+    freezing: Option<&'static Freezing>,
     /// An elytra, movement enchantments.
     armour: Option<&'static ArmourInventory>,
-    /// The held item (a riptide trident).
-    hand: Option<(&'static MainInventory, &'static HeldSlot)>,
 }
 
 /// The player state the movement packets write.
@@ -483,9 +483,12 @@ fn moment_of(
     let (position, _, _, _, _, _, motion, condition) = players.get(entity).ok()?;
     Some(Moment {
         eye: position.0,
-        pushed: motion.is_some_and(|motion| motion.push.is_some() || motion.authority.resting()),
+        pushed: motion.is_some_and(|motion| {
+            motion.push.is_some() || motion.just_pushed() || motion.authority.resting()
+        }),
         riding: world.riders.contains(entity),
-        effects: movement_effects_of(condition.and_then(|condition| condition.effects)),
+        // Not the cold, which changes with every tick and only a little.
+        effects: movement_effects_of(condition.and_then(|condition| condition.effects), None),
         blocks: world
             .terrain_parts()
             .map_or_else(Nearby::none, |(blocks, _)| {
@@ -540,13 +543,8 @@ fn situation_of(condition: &ConditionItem<'_, '_>, flying: bool) -> Situation {
     Situation {
         flight: flying || *condition.mode == GameMode::Spectator,
         glide: condition.armour.is_some_and(has_elytra),
-        effects: movement_effects_of(condition.effects),
-        gear: movement_gear_of(
-            condition.armour,
-            condition
-                .hand
-                .and_then(|(inventory, held)| inventory.hotbar(held.0)),
-        ),
+        effects: movement_effects_of(condition.effects, condition.freezing),
+        gear: movement_gear_of(condition.armour),
     }
 }
 

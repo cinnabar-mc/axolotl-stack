@@ -33,7 +33,8 @@ const GROWN: i32 = 2;
 const GROUND: DVec3 = DVec3::new(0.5, SURFACE, 0.5);
 /// Beside a cube at [`GROUND`], in reach of it.
 const BESIDE: DVec3 = DVec3::new(-1.5, SURFACE, 0.5);
-const FAR: DVec3 = DVec3::new(-24.5, SURFACE, -24.5);
+/// Within the 32 blocks of [`GROUND`] beyond which a mob despawns by chance.
+const FAR: DVec3 = DVec3::new(-20.5, SURFACE, -20.5);
 
 /// A block of each archetype.
 const BLOCKS: [(&str, &str); 12] = [
@@ -402,8 +403,9 @@ fn redstone_lights_a_cube_of_tnt() {
 #[test]
 fn a_cube_of_magma_burns_who_touches_it() {
     let mut a = quiet(11, GameMode::Survival, |_| None);
-    filled(&mut a, GROUND, "minecraft:magma");
+    // The other has its block before it touches magma: an empty cube burns.
     let other = filled(&mut a, GROUND + DVec3::X * 1.2, "minecraft:clay");
+    filled(&mut a, GROUND, "minecraft:magma");
     let cow = a.adult("minecraft:cow", GROUND + DVec3::Z * 1.2);
     a.world().entity_mut(cow).remove::<ai::MobBrain>();
     a.ticks(5);

@@ -20,10 +20,10 @@
 //! orientations, the empty corners and the place the golem appears are Java
 //! Edition's (see the parity rows of the two pumpkins).
 //!
-//! Only a pumpkin a player places builds. One that reaches a finished body
+//! Of the others only a pumpkin a player places builds. One that reaches a finished body
 //! another way does not: set by `/setblock`, moved by a piston, or carved
-//! there with shears. Whether BDS builds then is not measured. Dispensers do
-//! not dispense yet.
+//! there with shears. Whether BDS builds then is not measured. A dispenser builds
+//! with a carved pumpkin where that finishes a golem ([`pumpkin_dispensed`]).
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
@@ -147,17 +147,19 @@ const IRON_GOLEM: &str = "minecraft:iron_golem<minecraft:from_player>";
 
 /// The golem whose head is the pumpkin at `head`, if its body stands.
 fn built_at(blocks: &impl BlockSource, ids: &GolemBlocks, head: IVec3) -> Option<Built> {
+    blocks
+        .block_at(head)
+        .filter(|&state| ids.is_head(state))
+        .and_then(|_| body_of(blocks, ids, head))
+}
+
+/// The golem that a pumpkin at `head` would finish.
+fn body_of(blocks: &impl BlockSource, ids: &GolemBlocks, head: IVec3) -> Option<Built> {
     let is = |pos: IVec3, range| {
         blocks
             .block_at(pos)
             .is_some_and(|state| holds(range, state))
     };
-    if !blocks
-        .block_at(head)
-        .is_some_and(|state| ids.is_head(state))
-    {
-        return None;
-    }
     for down in DIRECTIONS {
         let (chest, legs) = (head + down, head + down * 2);
         if is(chest, ids.snow) && is(legs, ids.snow) {
@@ -239,6 +241,26 @@ pub(super) fn block_placed(world: &mut World, pos: IVec3) {
         set_block(world, at, turned.unwrap_or(chest), false);
         super::containers::placed(world, at, None);
     }
+}
+
+/// A dispenser fires a carved pumpkin into the air at `pos`: where it finishes a
+/// golem it does so and is used up.
+pub(super) fn pumpkin_dispensed(world: &mut World, pos: IVec3) -> bool {
+    let Some(ids) = GolemBlocks::of(world) else {
+        return false;
+    };
+    if world.block_at(pos) != Some(ids.air) || body_of(&*world, &ids, pos).is_none() {
+        return false;
+    }
+    let Some(pumpkin) = world
+        .registry()
+        .default_state_id_by_name("minecraft:carved_pumpkin")
+    else {
+        return false;
+    };
+    set_block(world, pos, pumpkin, false);
+    block_placed(world, pos);
+    true
 }
 
 /// The blocks a mob was built of go without drops, their particles showing.

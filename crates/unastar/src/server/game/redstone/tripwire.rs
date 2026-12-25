@@ -61,6 +61,11 @@ fn with_byte(entry: &BlockEntry, state: u32, name: &str, on: bool) -> u32 {
 /// The facing of the hook at `pos`, if a hook is there.
 pub(crate) fn hook_facing(blocks: &impl BlockSource, pos: IVec3) -> Option<IVec3> {
     let (entry, state) = entry_at(blocks, pos)?;
+    facing_of(entry, state)
+}
+
+/// The facing of the hook `state` of `entry`, if it is one.
+fn facing_of(entry: &BlockEntry, state: u32) -> Option<IVec3> {
     if entry.string_id != HOOK {
         return None;
     }
@@ -120,6 +125,51 @@ fn hooks_of(blocks: &impl BlockSource, pos: IVec3) -> Vec<(IVec3, IVec3)> {
     hooks
 }
 
+/// The hooks of the whole line that string at `pos` was part of until now, each
+/// as it is while the line is pulled.
+pub(crate) fn pulled(blocks: &impl BlockSource, pos: IVec3) -> Vec<(IVec3, u32)> {
+    let hooks = hooks_of(blocks, pos).into_iter();
+    hooks
+        .filter_map(|(hook, _)| {
+            let (entry, state) = entry_at(blocks, hook)?;
+            byte(entry, state, "attached_bit")
+                .then(|| (hook, with_byte(entry, state, "powered_bit", true)))
+        })
+        .collect()
+}
+
+/// The writes that take the line of the hook `state`, gone from `pos`, apart:
+/// the far hook and the string between let go. BDS 1.26.51 is not measured
+/// here.
+pub(crate) fn without_hook(blocks: &impl BlockSource, pos: IVec3, state: u32) -> Vec<(IVec3, u32)> {
+    let Some(entry) = blocks.registry().get_by_runtime_id(state) else {
+        return Vec::new();
+    };
+    let Some(dir) = facing_of(entry, state).filter(|_| byte(entry, state, "attached_bit")) else {
+        return Vec::new();
+    };
+    let (between, end) = line(blocks, pos, dir);
+    let Some(end) = end else {
+        return Vec::new();
+    };
+    between
+        .into_iter()
+        .chain([end])
+        .filter_map(|at| {
+            let (entry, state) = entry_at(blocks, at)?;
+            let hook = entry.string_id == HOOK;
+            if !hook && entry.string_id != TRIPWIRE {
+                return None;
+            }
+            let mut next = with_byte(entry, state, "attached_bit", false);
+            if hook {
+                next = with_byte(entry, next, "powered_bit", false);
+            }
+            (next != state).then_some((at, next))
+        })
+        .collect()
+}
+
 /// The writes that bring the lines of `changed` (hooks and string just
 /// placed, or string whose power changed) up to date. A line with string
 /// all the way to the far hook is attached (both hooks and the string),
@@ -156,7 +206,8 @@ pub(crate) fn update_lines(blocks: &impl BlockSource, changed: &[IVec3]) -> Vec<
                 .copied()
                 .filter(|at| is_string(blocks, *at))
                 .collect();
-            let complete = end.is_some() && strings.len() == between.len();
+            // Two hooks need string between them (Java Edition; not measured).
+            let complete = end.is_some() && !strings.is_empty() && strings.len() == between.len();
             let powered = complete
                 && strings.iter().any(|at| {
                     entry_at(blocks, *at)

@@ -6,7 +6,8 @@
 //! - Every tick, a plate an actor's box touches (the plate's area: the
 //!   block less a sixteenth on each side, a quarter high) reads what is on
 //!   it: wooden plates count every actor, stone and polished blackstone
-//!   plates every actor but items, weighted plates every actor (a stack of
+//!   plates only living ones (measured: not items; that arrows, minecarts and
+//!   boats do not press them either follows public references), weighted plates every actor (a stack of
 //!   items is one actor; light: 1 per actor up to 15, heavy: 1 per 10
 //!   actors, rounded up). An unpressed plate presses at once; a pressed
 //!   weighted plate follows its count at once while actors touch it.
@@ -124,13 +125,13 @@ impl PlateKind {
         }
     }
 
-    /// The `redstone_signal` the plate stores with `actors` on it (items
-    /// counted in `items`, minecarts in `carts`).
-    pub(crate) fn signal(self, actors: usize, items: usize, carts: usize) -> u8 {
+    /// The `redstone_signal` the plate stores with `actors` on it (those
+    /// that do not live counted in `lifeless`, minecarts in `carts`).
+    pub(crate) fn signal(self, actors: usize, lifeless: usize, carts: usize) -> u8 {
         let count = |n: usize| u8::try_from(n.min(15)).unwrap_or(15);
         match self {
             Self::Wooden | Self::Tripwire => u8::from(actors > 0),
-            Self::Mobs => u8::from(actors > items),
+            Self::Mobs => u8::from(actors > lifeless),
             Self::DetectorRail => u8::from(carts > 0),
             Self::Light => count(actors),
             Self::Heavy => count(actors.div_ceil(10)),
@@ -138,12 +139,12 @@ impl PlateKind {
     }
 }
 
-/// An actor that may press a plate: its box, and whether it is an item or a
-/// minecart.
+/// An actor that may press a plate: its box, whether it is no living thing (an
+/// item, a projectile, a vehicle, ...), and whether it is a minecart.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Presser {
     pub aabb: Aabb,
-    pub item: bool,
+    pub lifeless: bool,
     pub cart: bool,
 }
 
@@ -184,7 +185,7 @@ pub(crate) fn reading(kind: PlateKind, pos: IVec3, pressers: &[Presser]) -> u8 {
     let count = |test: fn(&Presser) -> bool| on.iter().filter(|presser| test(presser)).count();
     kind.signal(
         on.len(),
-        count(|presser| presser.item),
+        count(|presser| presser.lifeless),
         count(|presser| presser.cart),
     )
 }

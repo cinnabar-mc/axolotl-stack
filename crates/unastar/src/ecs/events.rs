@@ -25,6 +25,16 @@ pub enum PluginAction {
         position: (i32, i32, i32),
         block_id: u32,
     },
+    /// Shown when the plugin's call returned (`server::game::forms`).
+    ShowForm {
+        entity: Entity,
+        plugin_id: crate::plugin::PluginId,
+        form_id: u32,
+        form: crate::server::game::forms::Form,
+    },
+    CloseForms {
+        entity: Entity,
+    },
 }
 
 impl PluginAction {
@@ -34,7 +44,9 @@ impl PluginAction {
             Self::SendMessage { entity, .. }
             | Self::Teleport { entity, .. }
             | Self::GiveItem { entity, .. }
-            | Self::Kick { entity, .. } => Some(entity),
+            | Self::Kick { entity, .. }
+            | Self::ShowForm { entity, .. }
+            | Self::CloseForms { entity } => Some(entity),
             Self::SetBlock { .. } => None,
         }
     }
@@ -60,6 +72,7 @@ pub enum EventKind {
     PlayerInteractBlock,
     PlayerItemUse,
     PlayerSwing,
+    FormResponse,
 }
 
 /// Internal event representation carrying Entity references.
@@ -139,6 +152,14 @@ pub enum ServerEvent {
     PlayerSwing {
         entity: Entity,
     },
+    /// What became of a form a player was shown. Delivered only to
+    /// `plugin_id`, the plugin that showed it.
+    FormResponse {
+        entity: Entity,
+        plugin_id: crate::plugin::PluginId,
+        form_id: u32,
+        answer: crate::server::game::forms::Answer,
+    },
 }
 
 impl ServerEvent {
@@ -160,6 +181,7 @@ impl ServerEvent {
             ServerEvent::PlayerInteractBlock { .. } => EventKind::PlayerInteractBlock,
             ServerEvent::PlayerItemUse { .. } => EventKind::PlayerItemUse,
             ServerEvent::PlayerSwing { .. } => EventKind::PlayerSwing,
+            ServerEvent::FormResponse { .. } => EventKind::FormResponse,
         }
     }
 }

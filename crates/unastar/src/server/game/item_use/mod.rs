@@ -10,6 +10,7 @@
 //! has in the selected hotbar slot; the client's item description is not
 //! trusted.
 
+mod bundle;
 pub mod fish_bucket;
 pub mod fishing;
 pub mod food;
@@ -83,6 +84,8 @@ pub enum UseKind {
     EnderEye,
     /// The fishing rod: cast the hook, or reel it in ([`fishing::use_rod`]).
     Fish,
+    /// A bundle: throw what went in last ([`bundle::empty`]).
+    Empty,
     /// An empty map: `maps::start`.
     EmptyMap,
     /// An empty bottle: fill it from a dragon's breath
@@ -111,6 +114,9 @@ pub fn use_kind(stack: &ItemStack, books: &super::books::BookItems) -> Option<Us
         "minecraft:empty_map" => return Some(UseKind::EmptyMap),
         "minecraft:glass_bottle" => return Some(UseKind::Bottle),
         _ => {}
+    }
+    if crate::item::bundle::is_bundle(stack) {
+        return Some(UseKind::Empty);
     }
     if fishing::is_rod(stack) {
         return Some(UseKind::Fish);
@@ -224,6 +230,7 @@ pub fn start_using(world: &mut World, player: Entity, slot: u8, item: u32) {
 /// Stop using whatever the player uses.
 pub fn stop_using(world: &mut World, player: Entity) {
     if world.entity_mut(player).take::<ItemUsing>().is_some() {
+        crate::entity::projectile::trident::disarm(world, player);
         broadcast_using(world, player);
     }
 }
@@ -317,6 +324,7 @@ fn handle(world: &mut World, player: Entity, request: UseRequest) {
         }
         (Some(UseKind::Throw), UseRequest::UseAir, _) => ranged::throw(world, player),
         (Some(UseKind::Fish), UseRequest::UseAir, _) => fishing::use_rod(world, player, &stack),
+        (Some(UseKind::Empty), UseRequest::UseAir, _) => bundle::empty(world, player, slot, &stack),
         (Some(UseKind::EmptyMap), UseRequest::UseAir, _) => {
             super::maps::start(world, player, slot, &stack)
         }
@@ -435,6 +443,9 @@ fn attack_air(world: &mut World, player: Entity, stack: Option<ItemStack>) {
         return;
     }
     crate::item::cooldown::start(world, player, &cooldown);
+    if let Some(stack) = &stack {
+        crate::entity::mob::combat::spear::lunge(world, player, stack);
+    }
     if let (Some(sound), Some(at)) = (miss_sound(stack.as_ref()), swing_sound_at(world, player)) {
         crate::entity::mob::net::sound::play_level_sound(world, Some(player), at, &sound, -1);
     }

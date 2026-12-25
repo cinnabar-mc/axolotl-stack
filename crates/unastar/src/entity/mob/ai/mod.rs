@@ -83,11 +83,12 @@ pub mod silverfish;
 pub(crate) mod sit;
 mod skip;
 mod soar;
+mod spear;
 pub(crate) mod spell;
 mod swim;
 mod swim_flock;
 pub(crate) mod swim_squid;
-mod targeting;
+pub(crate) mod targeting;
 mod timer_flags;
 pub(crate) mod transport;
 mod turns;
@@ -291,6 +292,8 @@ struct Deferred {
     interests: Vec<(Entity, interest::InterestWork)>,
     /// Crossbows being loaded.
     crossbows: Vec<(Entity, crossbow::CrossbowWork)>,
+    /// Spears raised and lowered.
+    spears: Vec<(Entity, spear::SpearWork)>,
     /// The skulls of withers and the shots goals aim themselves.
     skulls: Vec<(Entity, wither::SkullShot)>,
     aimed: Vec<(Entity, breeze::AimedShot)>,
@@ -328,7 +331,12 @@ struct Deferred {
     transport: Vec<(Entity, transport::TransportWork)>,
 }
 
-type BrainQuery = (Entity, Ref<'static, DefinitionState>, Has<Dead>);
+type BrainQuery = (
+    Entity,
+    Ref<'static, DefinitionState>,
+    Ref<'static, MobBrain>,
+    Has<Dead>,
+);
 type ViewQuery = (
     Entity,
     &'static Position,
@@ -342,7 +350,7 @@ type ViewQuery = (
 #[allow(clippy::type_complexity)]
 pub fn tick_mob_ai(
     world: &mut World,
-    brains: &mut QueryState<BrainQuery, (With<MobKind>, With<MobBrain>)>,
+    brains: &mut QueryState<BrainQuery, With<MobKind>>,
     views: &mut QueryState<ViewQuery, With<MobKind>>,
     players: &mut QueryState<(Entity, &Position, &Rotation), With<Player>>,
     items: &mut QueryState<(Entity, &Position), With<DroppedItem>>,
@@ -352,11 +360,12 @@ pub fn tick_mob_ai(
     scratch.mobs.clear();
     scratch
         .mobs
-        .extend(brains.iter(world).map(|(entity, definition, dead)| {
+        .extend(brains.iter(world).map(|(entity, definition, brain, dead)| {
             let turn = if dead {
                 Turn::Die
             } else {
-                Turn::Think(definition.is_changed())
+                // A brain given later knows none of its goals yet either.
+                Turn::Think(definition.is_changed() || brain.is_added())
             };
             (entity, turn)
         }));
@@ -489,6 +498,9 @@ pub fn tick_mob_ai(
     }
     for (entity, work) in deferred.crossbows.drain(..) {
         crossbow::finish(world, entity, work);
+    }
+    for (entity, work) in deferred.spears.drain(..) {
+        spear::finish(world, entity, work);
     }
     for (entity, work) in deferred.spells.drain(..) {
         spell::finish(world, entity, work);
@@ -1378,6 +1390,9 @@ fn apply(world: &mut World, entity: Entity, output: Output, deferred: &mut Defer
     deferred
         .crossbows
         .extend(effects.crossbow.map(|work| (entity, work)));
+    deferred
+        .spears
+        .extend(effects.spear.map(|work| (entity, work)));
     deferred
         .spells
         .extend(effects.spells.into_iter().map(|work| (entity, work)));

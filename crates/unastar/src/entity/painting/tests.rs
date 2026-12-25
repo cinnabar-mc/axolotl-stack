@@ -377,7 +377,7 @@ fn a_painting_survives_a_reload() {
     let (entity, painting, _) = the_painting(&mut h);
     let world = h.world();
     assert!(
-        unsaved_chunks(world).contains(&(chunk, Unsaved::Edited)),
+        unsaved_chunks(world).contains(&(chunk, Unsaved::Exchanged)),
         "its chunk is written with the player that used the item up"
     );
     let snapshot = snapshot_chunks(world, &[chunk], false).remove(0);

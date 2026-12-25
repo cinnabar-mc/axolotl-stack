@@ -50,6 +50,8 @@ fn a_client_travels_and_joins_again_where_it_left() {
     config.server.max_chunk_radius = 2;
     config.world = unastar::world::WorldConfig::void_spawn_platform(1);
     config.players.data_dir = players.clone();
+    // Who leaves is written by the next saving pass; the default is a minute away.
+    config.autosave.interval_seconds = 1;
     config.validate().expect("test config is valid");
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
@@ -81,7 +83,7 @@ fn a_client_travels_and_joins_again_where_it_left() {
             send_to(&mut client, &console, "nether").await;
             client.close().await.unwrap();
 
-            // The server has written where the player is once it is gone.
+            // A saving pass has written where the player is once it is gone.
             while !left_in_the_nether(&players) {
                 tokio::time::sleep(Duration::from_millis(20)).await;
             }

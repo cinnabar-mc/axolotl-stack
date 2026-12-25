@@ -6,12 +6,15 @@ use glam::{IVec3, Vec3};
 use zuri_nbt::tag;
 
 use super::kinds::{Kind, Table};
+use super::pistons::Unfinished;
 use super::plates::{Plates, Presser};
 use super::power::{self, View};
-use super::{Circuit, Redstone};
+use super::{Circuit, Redstone, tripwire};
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
+use crate::registry::block::{BlockEntry, BlockId};
 use crate::server::game::block_update::support::Face;
+use crate::server::game::blocks::together::{apart, in_order, tell};
 use crate::server::game::types::BlockRegistryResource;
 use crate::world::ecs::ChunkData;
 
@@ -60,6 +63,10 @@ impl View for Settled<'_> {
     fn sensor(&self, pos: IVec3) -> u8 {
         crate::server::game::sculk::power(self.world, pos)
     }
+
+    fn told(&self, pos: IVec3) -> u8 {
+        self.redstone.told.get(&pos).copied().unwrap_or(0)
+    }
 }
 
 /// The redstone strength at `pos` between two updates (the
@@ -84,9 +91,14 @@ impl Circuit for Live<'_> {
         crate::server::game::blocks::write_circuit_block(self.0, pos, state);
     }
 
+    fn land(&mut self, pos: IVec3, state: u32) {
+        crate::server::game::blocks::land_circuit_block(self.0, pos, state);
+    }
+
     fn container_signal(&mut self, pos: IVec3) -> Option<u8> {
         crate::server::game::containers::comparator_signal(self.0, pos)
             .or_else(|| crate::server::game::utility::comparator_signal(self.0, pos))
+            .or_else(|| crate::server::game::golem_statue::comparator_signal(self.0, pos))
             .or_else(|| crate::server::game::operator_blocks::comparator_signal(self.0, pos))
             .or_else(|| crate::server::game::containers::carried_signal(self.0, pos))
             .or_else(|| crate::server::game::sculk::comparator_signal(self.0, pos))
@@ -96,20 +108,40 @@ impl Circuit for Live<'_> {
         crate::server::game::sculk::power(self.0, pos)
     }
 
+    fn head(&mut self, pos: IVec3, powered: bool) {
+        tell(self.0);
+        crate::server::game::block_actors::animate_head(self.0, pos, powered);
+    }
+
     fn note_block(&mut self, pos: IVec3) {
+        tell(self.0);
         crate::server::game::utility::play_note_block(self.0, pos);
     }
 
     fn bell(&mut self, pos: IVec3) {
+        tell(self.0);
         crate::server::game::utility::ring_powered_bell(self.0, pos);
     }
 
+    fn shelf(&mut self, pos: IVec3, powered: bool) {
+        use crate::server::game::utility::{shelf_powered, shelf_unpowered};
+        if powered {
+            shelf_powered(self.0, pos);
+        } else {
+            shelf_unpowered(self.0, pos);
+        }
+    }
+
     fn operator_block(&mut self, pos: IVec3, powered: bool) {
-        crate::server::game::operator_blocks::powered(self.0, pos, powered);
+        apart(self.0, |world| {
+            crate::server::game::operator_blocks::powered(world, pos, powered);
+        });
     }
 
     fn triggered(&mut self, pos: IVec3) {
-        crate::server::game::containers::triggered(self.0, pos);
+        apart(self.0, |world| {
+            crate::server::game::containers::triggered(world, pos);
+        });
     }
 
     fn break_block(&mut self, pos: IVec3) {
@@ -134,15 +166,28 @@ impl Circuit for Live<'_> {
         let Some(stored) = block_actors::write(self.0, pos, actor) else {
             return;
         };
+        // The client needs the block before what it holds.
+        tell(self.0);
         if !containers::announce(self.0, pos) {
             block_actors::broadcast(self.0, pos, &block_actors::data_packet(pos, &stored), None);
         }
+    }
+
+    fn coin(&mut self) -> bool {
+        use rand::Rng;
+        let random = self
+            .0
+            .get_resource_or_init::<crate::entity::item_drop::EntityRandom>();
+        random.into_inner().0.r#gen()
     }
 
     fn tnt_explodes(&self) -> bool {
         crate::server::game::explosion::tnt_explodes(self.0)
     }
 
+    /// The fuse is heard before the block goes (BDS 1.26.51,
+    /// `testdata/bds-placements-tnt.json`): that is told when the circuit is
+    /// done, and the actor comes with the tick's new actors.
     fn prime_tnt(&mut self, pos: IVec3) {
         crate::server::game::explosion::prime_tnt(self.0, pos, None);
     }
@@ -150,6 +195,7 @@ impl Circuit for Live<'_> {
     fn sound(&mut self, sound: &str, pos: Vec3) {
         use crate::server::game::vibration::{GameEvent, at_block};
         use jolyne::valentine::{LevelSoundEventPacket, McpePacket};
+        tell(self.0);
         // Only pistons sound here.
         let event = if sound == "piston.out" {
             GameEvent::BlockActivate
@@ -175,10 +221,62 @@ impl Circuit for Live<'_> {
     }
 }
 
+/// The piston moves chunks were saved in the middle of, from their loading to the
+/// next step.
+#[derive(Resource, Default)]
+struct UnfinishedMoves(Vec<Unfinished>);
+
+/// Finish the piston moves of saved chunks when they load.
+pub(crate) fn install(world: &mut World) {
+    world.init_resource::<UnfinishedMoves>();
+    world.add_observer(find_unfinished);
+}
+
+/// Observer: the piston moves that a loaded chunk was saved in the middle of.
+fn find_unfinished(
+    added: On<Add, ChunkData>,
+    chunks: Query<&ChunkData>,
+    blocks: Option<Res<BlockRegistryResource>>,
+    mut moves: ResMut<UnfinishedMoves>,
+) {
+    let (Ok(chunk), Some(blocks)) = (chunks.get(added.entity), blocks) else {
+        return;
+    };
+    for actor in chunk.inner.block_entities() {
+        let pos = IVec3::from_array(actor.position());
+        if let Some(Ok(actor)) = actor.bedrock_compound() {
+            moves.0.extend(Unfinished::read(&blocks.0, pos, &actor));
+        }
+    }
+}
+
 /// Outside changes made while the circuit steps (block updates its own
 /// changes caused), handed to it when the step ends.
 #[derive(Resource, Default)]
-struct Deferred(Vec<(IVec3, u32)>);
+struct Deferred {
+    changes: Vec<(IVec3, u32)>,
+    /// What [`give_out`] was told meanwhile.
+    told: Vec<(IVec3, u8)>,
+}
+
+/// Whether `world` has its circuit at hand, which starts with the first change
+/// or tick: what is built before the first tick belongs to it too. There is
+/// none in a world without a circuit table (no server loaded it), and it is out
+/// of the world while it steps.
+fn has_circuit(world: &mut World) -> bool {
+    if world.contains_resource::<Redstone>() {
+        return true;
+    }
+    if world.contains_resource::<Deferred>() {
+        return false;
+    }
+    let Some(table) = world.get_resource::<super::CircuitTable>() else {
+        return false;
+    };
+    let redstone = Redstone::new(table.0.clone());
+    world.insert_resource(redstone);
+    true
+}
 
 /// A block at `pos` changed from `old` outside the circuit (no-op in a world
 /// without one). The circuit's own writes are not noted
@@ -189,18 +287,18 @@ pub(crate) fn note_change(world: &mut World, pos: IVec3, old: u32, new: u32) {
     if old == new {
         return;
     }
-    if let Some(mut redstone) = world.get_resource_mut::<Redstone>() {
-        redstone.outside_change(pos, old);
+    if has_circuit(world) {
+        world.resource_mut::<Redstone>().outside_change(pos, old);
     } else if let Some(mut deferred) = world.get_resource_mut::<Deferred>() {
-        deferred.0.push((pos, old));
+        deferred.changes.push((pos, old));
     }
 }
 
 /// A block actor that keeps whether its block is powered was put at `pos`: the
 /// circuit tells it anew.
 pub(crate) fn look_again(world: &mut World, pos: IVec3) {
-    if let Some(mut redstone) = world.get_resource_mut::<Redstone>() {
-        redstone.look_again(pos);
+    if has_circuit(world) {
+        world.resource_mut::<Redstone>().look_again(pos);
     }
 }
 
@@ -214,21 +312,35 @@ pub(crate) fn signal_into(world: &mut World, pos: IVec3, from: Face) -> u8 {
     })
 }
 
+/// The target or trapped chest at `pos` gives `power` from now on.
+pub(crate) fn give_out(world: &mut World, pos: IVec3, power: u8) {
+    if has_circuit(world) {
+        world.resource_mut::<Redstone>().give_out(pos, power);
+    } else if let Some(mut deferred) = world.get_resource_mut::<Deferred>() {
+        deferred.told.push((pos, power));
+    }
+}
+
 /// Step the circuit one game tick (exclusive: edits chunks).
 pub(crate) fn tick_redstone(world: &mut World) {
+    in_order(world, step_circuit);
+}
+
+fn step_circuit(world: &mut World) {
     let Some(registry) = world
         .get_resource::<BlockRegistryResource>()
         .map(|registry| registry.0.clone())
     else {
         return;
     };
-    if !world.contains_resource::<Redstone>() {
-        // A world without a circuit table (no server loaded it) has no circuit.
-        let Some(table) = world.get_resource::<super::CircuitTable>() else {
-            return;
-        };
-        let redstone = Redstone::new(table.0.clone());
-        world.insert_resource(redstone);
+    if !has_circuit(world) {
+        return;
+    }
+    if let Some(mut moves) = world.get_resource_mut::<UnfinishedMoves>()
+        && !moves.0.is_empty()
+    {
+        let moves = std::mem::take(&mut moves.0);
+        world.resource_mut::<Redstone>().finish_moves(moves);
     }
     // The block updates of the circuit's changes of the last tick run now,
     // as outside changes (a dust on a trapdoor the circuit opened pops).
@@ -242,8 +354,11 @@ pub(crate) fn tick_redstone(world: &mut World) {
         // Anything else written during the step is an outside change of
         // this tick.
         if let Some(deferred) = world.remove_resource::<Deferred>() {
-            for (pos, old) in deferred.0 {
+            for (pos, old) in deferred.changes {
                 redstone.outside_change(pos, old);
+            }
+            for (pos, power) in deferred.told {
+                redstone.give_out(pos, power);
             }
         }
     });
@@ -267,10 +382,14 @@ pub(crate) fn signal_at(world: &World, pos: IVec3) -> Option<u8> {
     Some(power::power(&view, &dust, pos))
 }
 
-/// The actors that can press plates: mobs (dying ones too), items and
-/// players that are not spectating.
+/// The actors that can press plates: every one with a body (dying mobs too),
+/// projectiles, and players that are not spectating.
 fn pressers(world: &mut World) -> Vec<Presser> {
-    use crate::entity::components::{DroppedItem, GameMode, PhysicsBody, Player, Position};
+    use crate::entity::components::{
+        DroppedItem, GameMode, Health, PhysicsBody, Player, Position, Projectile,
+    };
+    use crate::entity::definition::components::RawCollisionBox;
+    use crate::entity::projectile::ProjectileConfig;
     use crate::entity::vehicle::{Vehicle, VehicleClass};
     use crate::registry::collision::Aabb;
     let mut out = Vec::new();
@@ -278,13 +397,27 @@ fn pressers(world: &mut World) -> Vec<Presser> {
         &Position,
         &PhysicsBody,
         Has<DroppedItem>,
+        Has<Health>,
         Option<&Vehicle>,
     ), Without<Player>>();
-    for (position, body, item, vehicle) in actors.iter(world) {
+    for (position, body, item, lives, vehicle) in actors.iter(world) {
         out.push(Presser {
             aabb: Aabb::from_feet(position.0, body.width, body.height),
-            item,
+            lifeless: item || !lives || vehicle.is_some(),
             cart: vehicle.is_some_and(|vehicle| vehicle.class == VehicleClass::Minecart),
+        });
+    }
+    // Projectiles fly without a body.
+    let mut projectiles = world.query_filtered::<(&Position, &RawCollisionBox), (With<Projectile>, With<ProjectileConfig>)>();
+    for (position, size) in projectiles.iter(world) {
+        out.push(Presser {
+            aabb: Aabb::from_feet(
+                position.0,
+                f64::from(size.width.clamp(0.0, 1.0)),
+                f64::from(size.height.clamp(0.0, 1.0)),
+            ),
+            lifeless: true,
+            cart: false,
         });
     }
     let mut players = world.query_filtered::<(&Position, Option<&GameMode>), With<Player>>();
@@ -299,7 +432,7 @@ fn pressers(world: &mut World) -> Vec<Presser> {
                 crate::entity::mob::constants::PLAYER_BOX_WIDTH,
                 crate::entity::mob::constants::PLAYER_BOX_HEIGHT,
             ),
-            item: false,
+            lifeless: false,
             cart: false,
         });
     }
@@ -381,6 +514,9 @@ pub(crate) fn push_actors(world: &mut World) {
 /// Press and release the pressure plates actors touch (`super::plates`),
 /// before the circuit steps: a plate's change is an outside change.
 pub(crate) fn press_plates(world: &mut World) {
+    // In the first tick the circuit has not stepped yet, and would never hear
+    // of a plate that is pressed in it.
+    has_circuit(world);
     let now = world
         .get_resource::<crate::ecs::resources::TickCounter>()
         .map_or(0, |ticks| ticks.current);
@@ -417,6 +553,50 @@ pub(crate) fn press_plates(world: &mut World) {
 fn changed_by_actors(world: &mut World, pos: IVec3, state: u32) {
     crate::server::game::blocks::write_block(world, pos, state, false);
     crate::server::game::block_update::world_changed(world, pos, false);
+}
+
+/// Ticks from a player cutting string to its hooks letting go of the line
+/// (Java Edition; not measured on BDS).
+const CUT_TICKS: u64 = 10;
+
+/// Bring the line of the hook at `pos` up to date: the tick due there. Whether
+/// `entry` is a hook.
+pub(super) fn hook_due(world: &mut World, pos: IVec3, entry: &BlockEntry) -> bool {
+    if entry.string_id != tripwire::HOOK {
+        return false;
+    }
+    for (at, next) in tripwire::update_lines(&*world, &[pos]) {
+        changed_by_actors(world, at, next);
+    }
+    true
+}
+
+/// A player broke the block `state` at `pos`, `sheared` with shears. String of a
+/// line that was whole gives a pulse as it goes, unless it is sheared, and the
+/// line comes apart a moment later.
+pub(crate) fn string_cut(world: &mut World, pos: IVec3, state: u32, sheared: bool) {
+    if !world.contains_resource::<BlockRegistryResource>() {
+        return;
+    }
+    if !world.registry().is(state, BlockId::TRIP_WIRE) {
+        return;
+    }
+    for (hook, next) in tripwire::pulled(&*world, pos) {
+        if !sheared {
+            changed_by_actors(world, hook, next);
+        }
+        crate::server::game::scheduled::schedule(world, hook, CUT_TICKS);
+    }
+}
+
+/// The block `state` at `pos` broke: what a hook held comes apart.
+pub(crate) fn hook_gone(world: &mut World, pos: IVec3, state: u32) {
+    if !world.registry().is(state, BlockId::TRIPWIRE_HOOK) {
+        return;
+    }
+    for (at, next) in tripwire::without_hook(&*world, pos, state) {
+        changed_by_actors(world, at, next);
+    }
 }
 
 #[cfg(test)]

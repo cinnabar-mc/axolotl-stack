@@ -22,7 +22,7 @@ use jolyne::valentine::{
     UpdateTradePacket, actor_data_i_ds as ids,
 };
 use unastar_data::actor_components::body::ActorDamageCause;
-use zuri_nbt::{NBTTag, encoding::NetworkLittleEndian};
+use zuri_nbt::NBTTag;
 
 use super::raiders::hit;
 use crate::entity::PLAYER_EYE_HEIGHT;
@@ -351,7 +351,9 @@ type Recipe = std::collections::HashMap<String, NBTTag>;
 /// The offers a trade screen shows.
 fn recipes(packet: &UpdateTradePacket) -> Vec<Recipe> {
     let mut data: &[u8] = &packet.data.0;
-    let NBTTag::Compound(root) = NBTTag::read(&mut data, NetworkLittleEndian).unwrap() else {
+    let NBTTag::Compound(root) =
+        NBTTag::read(&mut data, crate::world::block_entity::NetworkReader).unwrap()
+    else {
         panic!("the offers are a compound");
     };
     let Some(NBTTag::List(recipes)) = root.0.get("Recipes") else {

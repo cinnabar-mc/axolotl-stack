@@ -22,7 +22,8 @@ use crate::entity::xp_orb::XpOrb;
 
 const SNIFFER: &str = "minecraft:sniffer";
 const GROUND: DVec3 = DVec3::new(0.5, SURFACE, 0.5);
-const FAR: DVec3 = DVec3::new(-24.5, SURFACE, -24.5);
+/// Within the 32 blocks of [`GROUND`] beyond which a mob despawns by chance.
+const FAR: DVec3 = DVec3::new(-20.5, SURFACE, -20.5);
 const SEEDS: [&str; 2] = ["minecraft:torchflower_seeds", "minecraft:pitcher_pod"];
 
 fn quiet(seed: u64, build: impl Fn(IVec3) -> Option<u32>) -> Arena {

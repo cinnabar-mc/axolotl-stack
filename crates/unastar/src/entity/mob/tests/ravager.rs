@@ -116,7 +116,9 @@ fn a_shield_stuns_a_ravager_and_it_roars() {
     let mob = ravager(&mut a);
     let world = a.world();
     let shield = world_stack(world, "minecraft:shield", 1).unwrap();
-    world.get_mut::<OffhandSlot>(player).unwrap().0 = shield;
+    world
+        .entity_mut(player)
+        .insert((OffhandSlot(shield), PlayerState::default()));
     let place = GROUND + DVec3::X * 2.2;
     let mut stunned = false;
     for _ in 0..600 {
@@ -324,6 +326,8 @@ fn a_ravager_lives_and_dies_by_its_definition() {
     assert_eq!(world.get::<MovementConfig>(mob).unwrap().value, 0.4);
     combat::hurt_mob(world, mob, hit(99.0, ActorDamageCause::Override, None));
     assert!(world.get::<Dead>(mob).is_none());
+    // The punch would be nothing beside a hit of 99 it was just dealt.
+    a.ticks(u64::from(constants::HURT_TICKS));
     a.kill_by_player(mob);
     a.ticks(25);
     let drops = a.take_drops();

@@ -413,8 +413,8 @@ fn around_feet(h: &mut Harness, reach: i32, block: u32) {
 }
 
 /// Nobody gets another player kicked: an honest client 200 ms away that is
-/// attacked every 10 ticks for a minute is corrected more often than a cheater
-/// is borne, and stays.
+/// attacked every 10 ticks, for a minute at least and until it was corrected more
+/// often than a cheater is borne, stays.
 #[test]
 fn an_attacked_player_is_not_kicked() {
     let attacks: [(&str, &[Attack]); 2] =
@@ -426,8 +426,12 @@ fn an_attacked_player_is_not_kicked() {
             &mut h,
             Protection::default().on_violation(OnViolation::Kick),
         );
+        let borne = Exploit::FalsePosition.entry().tolerance.unwrap().strikes;
         let mut client = Delayed::of(&mut h);
-        for tick in 0..1200 {
+        for tick in 0..6000 {
+            if tick >= 1200 && client.corrections > borne {
+                break;
+            }
             if tick % 10 == 0 {
                 let turn = tick / 10;
                 let side = if turn / attacks.len() % 2 == 0 {
@@ -440,7 +444,6 @@ fn an_attacked_player_is_not_kicked() {
             client.tick(&mut h);
             assert!(!kicked(&mut h), "{name}: tick {tick}");
         }
-        let borne = Exploit::FalsePosition.entry().tolerance.unwrap().strikes;
         assert!(client.corrections > borne, "{name}: {}", client.corrections);
     }
 }

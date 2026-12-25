@@ -43,6 +43,9 @@ pub(super) fn on_hit(
 ) -> bool {
     let mut removed = false;
     let broke = target == Target::Block && super::breaks::strike(world, projectile, owner, at);
+    if target == Target::Block && !broke {
+        super::breaks::touch(world, projectile, at, at - origin);
+    }
     if let (Target::Block, Some(lights)) = (target, rules.lights_blocks) {
         super::incendiary::light_block(world, owner, lights, at, at - origin);
     }
@@ -122,6 +125,7 @@ pub(super) fn on_hit(
         (None, Target::Block) => queue_synced_sound(world, None, at, "undefined", -1),
         (None, Target::Actor(_)) => {}
     }
+    super::trident::landed(world, projectile, rules, (origin, at), target);
     if let Some(event) = &rules.hit_event {
         removed |= super::incendiary::hit_event(world, projectile, owner, event, at, target);
     }
@@ -264,6 +268,7 @@ fn impact_damage(
     } else {
         impact.min
     };
+    let damage = damage + super::trident::bonus(world, projectile, actor);
     let owner = owner.filter(|owner| world.get_entity(*owner).is_ok());
     // A player who may not hit this actor does not hurt it from afar either.
     if owner.is_some_and(|owner| !may_hurt(world, owner, actor)) {

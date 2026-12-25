@@ -340,6 +340,19 @@ pub fn give(
     Some(given)
 }
 
+/// Plays the picture of `effect` over `player`'s screen
+/// (`OnScreenTextureAnimation`). BDS 1.26.51 sends it with Raid Omen, after the
+/// effect, and with Hero of the Village, before it; not with Bad Omen
+/// (`mob/raid/testdata/bds-raid-omens.json`).
+pub(crate) fn show_on_screen(world: &World, player: Entity, effect: EffectType) {
+    if let Some(session) = world.get::<crate::entity::components::PlayerSession>(player) {
+        let picture = jolyne::valentine::OnScreenTextureAnimationPacket {
+            effect_id: u32::from(effect.0),
+        };
+        let _ = session.send(McpePacket::from(picture));
+    }
+}
+
 /// Give `entity` an effect from an item it used (a potion, a food). Instant
 /// health and instant damage act at once and are never listed: the target's
 /// client sees `MobEffect` `Add` with a duration of 1 tick and `Remove` with
@@ -641,7 +654,9 @@ fn derive_effect_attributes(
     }
 }
 
-/// How many modifiers were added, removed or changed between two lists.
+/// How many modifiers were added, removed or changed between two lists. A saved
+/// one that changed counts twice: BDS 1.26.51 lists the movement of a freezing
+/// player once when the cold begins and twice for every change of it.
 pub(crate) fn modifier_changes(before: &[WireModifier], after: &[WireModifier]) -> usize {
     let removed = before
         .iter()
@@ -651,7 +666,12 @@ pub(crate) fn modifier_changes(before: &[WireModifier], after: &[WireModifier]) 
         .iter()
         .filter(|modifier| !before.contains(modifier))
         .count();
-    removed + added_or_changed
+    let saved_ones_changed = after
+        .iter()
+        .filter(|modifier| modifier.serializable && !before.contains(modifier))
+        .filter(|modifier| before.iter().any(|other| other.name == modifier.name))
+        .count();
+    removed + added_or_changed + saved_ones_changed
 }
 
 /// Fire resistance's `FIRE_IMMUNE` and invisibility's `INVISIBLE` on a mob.

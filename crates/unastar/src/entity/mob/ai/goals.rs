@@ -37,8 +37,8 @@ use crate::entity::mob::components::{
     NearestAttackableTargetGoal, PanicGoal, PickupItemsGoal, PlaceBlockGoal, PlayerSteeredGoal,
     PrioritizedTargetGoal, RaidGardenGoal, RamAttackGoal, RandomFlyGoal, RandomHoverGoal,
     RandomLookAroundGoal, RandomStrollGoal, RangedAttackGoal, SelfEvent, SendEventGoal,
-    SummonEntityGoal, SwellGoal, TakeBlockGoal, TargetWhenPushedGoal, TemptGoal, WakeUpFriendsGoal,
-    WalkNavigationConfig, WitherSkullsGoal,
+    SummonEntityGoal, SwellGoal, TakeBlockGoal, TargetWhenPushedGoal, TemptGoal,
+    UseKineticWeaponGoal, WakeUpFriendsGoal, WalkNavigationConfig, WitherSkullsGoal,
 };
 use crate::entity::mob::constants::{
     BREED_CHECK_TICKS, BREED_HEAD_TURN, BREED_MAX_PARTNER_DIST, BREED_SEARCH, BREED_TOUCH_DIST,
@@ -207,10 +207,11 @@ pub enum Goal {
     TakeFlower,
     OfferFlower,
     SitOnBlock,
+    UseKineticWeapon,
 }
 
 impl Goal {
-    const ALL: [Goal; 144] = [
+    const ALL: [Goal; 145] = [
         Goal::Float,
         Goal::Panic,
         Goal::Breed,
@@ -355,6 +356,7 @@ impl Goal {
         Goal::TakeFlower,
         Goal::OfferFlower,
         Goal::SitOnBlock,
+        Goal::UseKineticWeapon,
     ];
 
     /// Its number is its place in [`Goal::ALL`] (checked below).
@@ -497,7 +499,9 @@ impl Goal {
             | Goal::RandomFly
             | Goal::CircleAnchor
             | Goal::Swoop => GoalControls::MOVE,
-            Goal::GuardianAttack | Goal::AquaticCharge => GoalControls::MOVE | GoalControls::LOOK,
+            Goal::GuardianAttack | Goal::AquaticCharge | Goal::UseKineticWeapon => {
+                GoalControls::MOVE | GoalControls::LOOK
+            }
             // These carry their controls (`goal_specs` of their modules).
             Goal::RiseToLiquidLevel
             | Goal::MoveToLiquid
@@ -865,6 +869,12 @@ pub fn goal_specs(world: &World, entity: Entity, out: &mut Vec<GoalSpec>) {
                 .get::<AquaticChargeGoal>()
                 .map(|g| (g.priority, g.controls)),
         ),
+        (
+            Goal::UseKineticWeapon,
+            entity
+                .get::<UseKineticWeaponGoal>()
+                .map(|g| (g.priority, g.controls)),
+        ),
     ];
     let flags = super::timer_flags::authored(entity)
         .map(|flag| flag.map(|config| (config.priority, config.controls)));
@@ -1079,6 +1089,8 @@ pub struct Effects {
     pub interest: Option<super::interest::InterestWork>,
     /// A crossbow being loaded (`super::crossbow`).
     pub crossbow: Option<super::crossbow::CrossbowWork>,
+    /// A spear raised or lowered (`super::spear`).
+    pub spear: Option<super::spear::SpearWork>,
     /// What a spell being cast does this tick (`super::spell`).
     pub spells: Vec<super::spell::SpellWork>,
     /// What a wither's heads shoot and look at (`super::wither`).
@@ -1240,6 +1252,7 @@ pub struct GoalStates {
     pub(super) home_search: u64,
     pub(super) beam: super::guardian::BeamState,
     pub(super) dash: super::aquatic_charge::ChargeState,
+    pub(super) spear: super::spear::SpearState,
 }
 
 /// Everything a goal reads and writes during one mob's tick.
@@ -1898,6 +1911,7 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::Investigate => self.investigate_can_start(),
             Goal::Sniff => self.sniff_can_start(),
             Goal::FollowMob => self.follow_mob_can_start(),
+            Goal::UseKineticWeapon => self.spear_can_start(),
             Goal::NearestPrioritizedTarget => self.prioritized_can_start(),
             Goal::TradeWithPlayer | Goal::LookAtTradingPlayer => self.trading(),
             goal @ (Goal::Sleep | Goal::Work | Goal::Mingle | Goal::Hide) => {
@@ -1970,6 +1984,7 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::Investigate => self.investigate_can_continue(),
             Goal::Sniff => self.sniff_can_continue(),
             Goal::FollowMob => self.follow_mob_can_continue(),
+            Goal::UseKineticWeapon => self.spear_can_continue(),
             Goal::NearestPrioritizedTarget => self.prioritized_can_continue(),
             Goal::TradeWithPlayer | Goal::LookAtTradingPlayer => self.trading(),
             goal @ (Goal::Sleep | Goal::Work | Goal::Mingle | Goal::Hide) => {
@@ -2301,6 +2316,7 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::Investigate => self.investigate_start(),
             Goal::Sniff => self.sniff_start(),
             Goal::FollowMob => self.follow_mob_start(),
+            Goal::UseKineticWeapon => self.spear_start(),
             Goal::NearestPrioritizedTarget => self.prioritized_start(),
             Goal::TradeWithPlayer => self.nav.stop(self.movement),
             Goal::LookAtTradingPlayer => {}
@@ -2417,6 +2433,7 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::GuardianAttack => self.beam_stop(),
             Goal::AquaticCharge => self.aquatic_charge_stop(),
             Goal::FollowMob => self.follow_mob_stop(),
+            Goal::UseKineticWeapon => self.spear_stop(),
             goal @ (Goal::Nap
             | Goal::FindCover
             | Goal::Pounce
@@ -2572,6 +2589,7 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::GiveToNoteBlock => self.give_tick(Recipient::NoteBlock),
             Goal::StayNearNoteBlock => self.stay_near_tick(),
             Goal::FollowMob => self.follow_mob_tick(),
+            Goal::UseKineticWeapon => self.spear_tick(),
             goal @ (Goal::Nap
             | Goal::FindCover
             | Goal::Pounce

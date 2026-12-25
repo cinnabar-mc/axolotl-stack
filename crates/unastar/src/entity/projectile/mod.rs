@@ -88,6 +88,8 @@ pub mod pearl;
 pub mod pickup;
 pub mod potion;
 pub mod reflect;
+pub mod riptide;
+pub mod trident;
 pub mod wind;
 
 use bevy_ecs::prelude::*;

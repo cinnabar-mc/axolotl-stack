@@ -21,6 +21,7 @@ use rand::Rng;
 use unastar_rules::ids::Enchantment;
 
 use super::blocks::set_block;
+use super::blocks::together::together;
 use super::durability::wear_armour_piece;
 use crate::entity::components::{
     ArmourInventory, DroppedItem, GameMode, PhysicsBody, Player, Position,
@@ -138,18 +139,20 @@ fn bodies_in_the_world(world: &mut World) -> Vec<Aabb> {
 fn freeze_water(world: &mut World, feet: DVec3, level: u8, bodies: &[Aabb]) {
     let reach = FROST_REACH + i32::from(level.min(MAX_FROST_LEVEL));
     let under = feet.floor().as_ivec3() - IVec3::Y;
-    for x in -reach..=reach {
-        for z in -reach..=reach {
-            let cell = under + IVec3::new(x, 0, z);
-            if !is_still_water(world, cell) || !is_air(world, cell + IVec3::Y) {
-                continue;
-            }
-            let ice = Aabb::new(cell.as_dvec3(), cell.as_dvec3() + DVec3::ONE);
-            if !bodies.iter().any(|body| body.intersects(&ice)) {
-                set_block(world, cell, BlockId::FROSTED_ICE.0, false);
+    together(world, |world| {
+        for x in -reach..=reach {
+            for z in -reach..=reach {
+                let cell = under + IVec3::new(x, 0, z);
+                if !is_still_water(world, cell) || !is_air(world, cell + IVec3::Y) {
+                    continue;
+                }
+                let ice = Aabb::new(cell.as_dvec3(), cell.as_dvec3() + DVec3::ONE);
+                if !bodies.iter().any(|body| body.intersects(&ice)) {
+                    set_block(world, cell, BlockId::FROSTED_ICE.0, false);
+                }
             }
         }
-    }
+    });
 }
 
 fn is_air(world: &World, pos: IVec3) -> bool {

@@ -1098,6 +1098,8 @@ fn a_polar_bear_strolls_at_its_authored_speed() {
     let mut a = floor(122, Difficulty::Normal, GameMode::Creative);
     a.move_player(DVec3::new(-14.5, SURFACE, -14.5));
     let bear = a.adult(POLAR_BEAR, GROUND);
+    // It may stroll more than 32 blocks away from the player.
+    a.world().entity_mut(bear).insert(Persistent);
     let (mut fastest, mut before) = (0.0f64, GROUND);
     for _ in 0..2400 {
         a.ticks(1);
@@ -2259,6 +2261,8 @@ fn far_viewers_get_each_actors_moves_at_its_own_cadence() {
         a.move_player(DVec3::new(-20.5, SURFACE, 0.5));
         let base = DVec3::new(23.5, SURFACE, 0.5);
         let actor = still(&mut a, identifier, base);
+        // The nautiluses despawn past 40 blocks.
+        a.world().entity_mut(actor).insert(Persistent);
         // A projectile would break on the floor.
         let lift = if a.world().get::<PhysicsBody>(actor).is_some() {
             0.0
@@ -2320,7 +2324,9 @@ fn spawn_eggs_spawn_their_mob_on_the_clicked_block() {
         "cat",
         "cave_spider",
         "creaking",
+        "copper_golem",
         "creeper",
+        "donkey",
         "drowned",
         "ender_dragon",
         "endermite",
@@ -2328,11 +2334,13 @@ fn spawn_eggs_spawn_their_mob_on_the_clicked_block() {
         "ghast",
         "happy_ghast",
         "hoglin",
+        "horse",
         "husk",
         "iron_golem",
         "llama",
         "magma_cube",
         "mooshroom",
+        "mule",
         "npc",
         "parched",
         "parrot",
@@ -2345,6 +2353,7 @@ fn spawn_eggs_spawn_their_mob_on_the_clicked_block() {
         "shulker",
         "silverfish",
         "skeleton",
+        "skeleton_horse",
         "slime",
         "snow_golem",
         "spider",
@@ -2360,6 +2369,7 @@ fn spawn_eggs_spawn_their_mob_on_the_clicked_block() {
         "wither_skeleton",
         "wolf",
         "zoglin",
+        "zombie_horse",
         "zombie_pigman",
         "zombie_villager",
     ] {
@@ -2388,11 +2398,15 @@ fn spawn_eggs_spawn_their_mob_on_the_clicked_block() {
             .push((player, BlockAction::BlockClick(click)));
         a.ticks(1);
         let world = a.world();
-        let spawned: Vec<(String, DVec3)> = world
+        let mut spawned: Vec<(String, DVec3)> = world
             .query::<(&MobKind, &Position)>()
             .iter(world)
             .map(|(kind, position)| (kind.0.identifier.to_string(), position.0))
             .collect();
+        if name == "wandering_trader" {
+            // The two it brings (`super::wanderer`).
+            spawned.retain(|(identifier, _)| identifier != "minecraft:trader_llama");
+        }
         // Both villagers name the actor BDS spawns as a `_v2`.
         let actor = match name {
             "villager" | "zombie_villager" => format!("minecraft:{name}_v2"),

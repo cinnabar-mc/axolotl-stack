@@ -128,7 +128,7 @@ A block built high above a farm changes the farm's speed: from 1/2048 a block an
 between 1/1755 and 1/1638 elsewhere. Fields in sub-chunk 5 grow as fast as fields in sub-chunk 0 of the same chunk.
 Every chunk that ticks gets them, at every distance from the player (`distance`).
 
-Ours: the same number, spread the same way (`random_ticks.rs`, `picks_in_chunk`).
+Ours: the same number, spread the same way (`random_ticks.rs`, `picks`).
 
 ## A flying machine that works
 

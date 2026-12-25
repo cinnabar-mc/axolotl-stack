@@ -95,8 +95,9 @@ pub fn is_fish_bucket(item: &str) -> bool {
     FISH_BUCKETS.iter().any(|bucket| bucket.item == item)
 }
 
-/// A bucket's sound, at the player's feet.
-fn play(world: &World, player: Entity, verb: &str, bucket: &FishBucket) {
+/// A bucket's sound, at the player's feet, after the water it took or left.
+fn play(world: &mut World, player: Entity, verb: &str, bucket: &FishBucket) {
+    crate::server::game::blocks::together::tell(world);
     if let Some(contents) = bucket.contents
         && let Some(eye) = world.get::<Position>(player).map(|p| p.0)
     {

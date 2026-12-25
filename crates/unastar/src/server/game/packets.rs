@@ -314,6 +314,15 @@ impl GameServer {
             McpePacketData::SetDefaultGameTypePacket(pk) => {
                 super::client_packets::settings::default_game_type_requested(world, entity, &pk);
             }
+            McpePacketData::ModalFormResponsePacket(pk) => {
+                super::forms::answered(world, entity, &pk);
+            }
+            McpePacketData::SetPlayerInventoryOptionsPacket(pk) => {
+                super::client_packets::screens::inventory_changed(world, entity, &pk);
+            }
+            McpePacketData::SetPlayerFurnaceOptionsPacket(pk) => {
+                super::client_packets::screens::furnace_changed(world, entity, &pk);
+            }
             McpePacketData::SettingsCommandPacket(pk) => {
                 super::commands::settings_command(world, entity, pk);
             }
@@ -374,6 +383,20 @@ impl GameServer {
             | McpePacketData::ResourcePacksReadyForValidationPacket(_)
             | McpePacketData::ServerboundDataStorePacket(_)
             | McpePacketData::PartyDestinationCookieResponsePacket(_) => {}
+            // Nothing here depends on them, and none may change anything: they
+            // ask for commands to be switched on, a second login on this
+            // connection, scripts, pack settings or aim assist
+            // (docs/research/unsent-packets-bds-1.26.51.md).
+            McpePacketData::SimpleEventPacket(_)
+            | McpePacketData::SubClientLoginPacket(_)
+            | McpePacketData::AutomationClientConnectPacket(_)
+            | McpePacketData::ServerSettingsRequestPacket(_)
+            | McpePacketData::StructureTemplateDataResponsePacket(_)
+            | McpePacketData::ScriptMessagePacket(_)
+            | McpePacketData::ClientCameraAimAssistPacket(_)
+            | McpePacketData::ClientMovementPredictionSyncPacket(_)
+            | McpePacketData::UpdateClientOptionsPacket(_)
+            | McpePacketData::ServerboundPackSettingChangePacket(_) => {}
             McpePacketData::BlockActorDataPacket(pk) => {
                 let pos = glam::IVec3::new(
                     pk.block_position.x,

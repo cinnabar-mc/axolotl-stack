@@ -21,6 +21,7 @@ use tokio::sync::mpsc::Receiver;
 
 mod actors;
 mod brewing;
+mod bundles;
 mod copper;
 mod crafter;
 mod dispenser;

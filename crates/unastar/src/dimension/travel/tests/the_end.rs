@@ -17,6 +17,7 @@ use crate::entity::projectile::launch;
 use crate::entity::systems::BlockSource;
 use crate::registry::block::BlockId;
 use crate::server::game::block_actors;
+use crate::server::game::blocks::set_block;
 
 /// A place on the platform every dimension of the test has, and where the feet
 /// are in it.
@@ -40,6 +41,16 @@ impl Room {
         self.run(&format!(
             "execute in {dimension} run setblock {x} {y} {z} {block}"
         ));
+    }
+
+    /// A gateway at [`GATE`], without its actor. No command names the block: it is
+    /// not in the `Block` enum BDS sends.
+    fn gateway(&mut self) {
+        self.end(|world| {
+            let gateway = world.registry().get(BlockId::END_GATEWAY.0).unwrap();
+            let state = gateway.default_state_id;
+            set_block(world, GATE, state, false);
+        });
     }
 
     /// Puts the player's feet somewhere in its world, without a journey.
@@ -339,7 +350,7 @@ fn a_gateway_makes_its_exit_and_the_way_back() {
     room.join(1, "Steve", HOME);
     room.go(1, TheEnd);
     room.settle();
-    room.set(TheEnd, GATE, "end_gateway");
+    room.gateway();
     room.put(1, feet_in(GATE));
     room.got(1);
     room.until("the way through the gateway", |room| room.feet(1).x > 500.0);
@@ -393,7 +404,7 @@ fn a_pearl_pulls_its_thrower_into_a_gateway() {
     room.join(1, "Steve", HOME);
     room.go(1, TheEnd);
     room.settle();
-    room.set(TheEnd, GATE, "end_gateway");
+    room.gateway();
     room.lead([2, 16, 2]);
     // East of the gateway, so that only the way through brings it west.
     room.put(1, DVec3::new(12.5, 16.0, 8.5));
@@ -462,7 +473,7 @@ fn a_gateway_gives_up_where_the_terrain_cannot_be_read() {
     room.join(1, "Steve", HOME);
     room.go(1, TheEnd);
     room.settle();
-    room.set(TheEnd, GATE, "end_gateway");
+    room.gateway();
     room.put(1, feet_in(GATE));
     let searching = |room: &Room| {
         let end = worlds(room.server.ecs.world()).find(|world| Dimension::of(world) == TheEnd);
@@ -485,7 +496,7 @@ fn a_saved_exit_is_read_as_bds_means_it() {
     room.join(1, "Steve", HOME);
     room.go(1, TheEnd);
     room.settle();
-    room.set(TheEnd, GATE, "end_gateway");
+    room.gateway();
     // The floor of the platform is under y 16.
     room.lead([2, 15, 2]);
     room.put(1, feet_in(GATE));

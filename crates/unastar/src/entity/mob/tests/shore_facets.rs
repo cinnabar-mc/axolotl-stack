@@ -383,6 +383,10 @@ fn a_dolphin_fights_back() {
     let dolphin = calm_adult(&mut a, DOLPHIN, MIDDLE);
     a.ticks(2);
     punch(&mut a, dolphin);
+    // A swimmer goes to the bottom of the block its target's feet are in, and
+    // its bite reaches no higher than its back: feet at the top of a block are
+    // out of its reach (what BDS does there is not measured).
+    a.move_player(MIDDLE - DVec3::X * 2.0 - DVec3::Y * 0.7);
     let player = a.player;
     a.world().get_mut::<Health>(player).unwrap().current = 20.0;
     let bitten = (0..300).any(|_| {

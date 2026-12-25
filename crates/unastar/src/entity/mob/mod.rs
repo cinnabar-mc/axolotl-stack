@@ -68,8 +68,8 @@ pub use derive::derive_mob_state;
 pub use events::EventError;
 
 use crate::entity::components::{
-    ActorViewers, Age, FallDistance, Living, Mob, OnGround, PhysicsBody, PhysicsModel, Position,
-    Rotation, RuntimeId, Velocity,
+    ActorViewers, Age, FallDistance, Health, Living, Mob, OnGround, PhysicsBody, PhysicsModel,
+    Position, Rotation, RuntimeId, Velocity,
 };
 use crate::entity::definition::attributes::ActorAttributes;
 use crate::entity::definition::flags::ActorFlags;
@@ -80,6 +80,7 @@ use crate::entity::definition::{
 };
 use crate::entity::end_crystal;
 use crate::entity::item_drop::next_actor_id;
+use crate::entity::projectile::config::namespaced;
 use crate::entity::vehicle::Vehicle;
 
 /// Why [`spawn_mob`] could not create a mob.
@@ -108,7 +109,8 @@ pub enum MobSpawnError {
 
 /// An actor to spawn, as definitions name one: `minecraft:drowned`, or
 /// `minecraft:drowned<minecraft:as_adult>` with the event fired on it
-/// instead of its lifecycle event.
+/// instead of its lifecycle event. The `minecraft:` may be left out (the
+/// wandering trader's `trader_llama`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ActorReference {
     pub identifier: Arc<str>,
@@ -139,7 +141,7 @@ impl std::str::FromStr for ActorReference {
             return Err(malformed());
         }
         Ok(Self {
-            identifier: Arc::from(identifier),
+            identifier: Arc::from(&*namespaced(identifier)),
             event,
         })
     }
@@ -457,6 +459,15 @@ fn spawn_unattached(
         archetype.attribute_seed.clone(),
     )
     .expect("an archetype's attribute seed is built with its layout");
+    // The native health, for a definition without `minecraft:health` (the
+    // NPC's); the component replaces it.
+    let native_health = archetype.health_attribute.as_ref().map(|id| {
+        let health = attributes.get(id).expect("archetype attribute layout");
+        Health {
+            current: health.current,
+            max: health.max,
+        }
+    });
     let mut flags = ActorFlags::default();
     if archetype.legacy_friction {
         flags
@@ -532,6 +543,13 @@ fn spawn_unattached(
         if archetype.native.witch.is_some() {
             metadata.set_byte(jolyne::valentine::actor_data_i_ds::USING_ITEM, 0);
         }
+        if archetype.actor_type == ActorType::Warden {
+            // Of the living mobs' summons only the warden's carries it, at 0.
+            metadata.set_int(jolyne::valentine::actor_data_i_ds::HURT, 0);
+        }
+        if archetype.native.rears {
+            mounts::actor_data(&mut metadata);
+        }
         if archetype.native.shell {
             life::shulker::actor_data(&mut metadata, position);
         }
@@ -598,6 +616,9 @@ fn spawn_unattached(
             crate::entity::components::WallClimbing::default(),
             crate::entity::systems::physics::contact::BlockContact::default(),
         ));
+        if let Some(health) = native_health {
+            entity.insert(health);
+        }
         if stand {
             entity.insert(armor_stand::ArmorStand::default());
         } else if archetype.actor_type != ActorType::EnderDragon {

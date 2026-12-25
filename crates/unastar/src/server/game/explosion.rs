@@ -46,6 +46,8 @@ use unastar_data::actor_components::body::ActorDamageCause;
 use unastar_data::actor_identifiers::ActorType;
 
 use super::block_drops::{as_own, pop_resource, popped_drops};
+use super::blocks::together::together;
+use super::client_packets::permissions::may_hurt;
 use super::containers;
 use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::{GameMode, PhysicsBody, Player, Position, Velocity};
@@ -575,7 +577,9 @@ pub(crate) fn explode(world: &mut World, blast: &Blast) {
     take_paintings_down(world, blast);
     viewers::explosion(world, blast, &blocks);
     if let Some(ids) = ids {
-        break_blocks(world, &ids, blast, &blocks, &reached);
+        together(world, |world| {
+            break_blocks(world, &ids, blast, &blocks, &reached);
+        });
     }
 }
 
@@ -653,6 +657,11 @@ fn hurt_actors(world: &mut World, blast: &Blast) {
     for (target, seen) in targets.into_iter().zip(exposures) {
         let distance = target.distance(blast.damage_centre);
         let (hit, impact) = hit_for(world, blast, distance, seen);
+        // It spares whom the player who lit it may not hurt.
+        let lit = hit.attacker.filter(|_| hit.by_player);
+        if lit.is_some_and(|igniter| !may_hurt(world, igniter, target.entity)) {
+            continue;
+        }
         let resistance = if target.player {
             if !spares_players {
                 if hit.attacker == Some(target.entity) {
@@ -879,6 +888,26 @@ pub(crate) fn light_tnt(world: &mut World, pos: IVec3, igniter: Entity) -> bool 
     }
     crate::server::game::block_update::world_changed(world, pos, false);
     true
+}
+
+/// Whether the TNT `state` goes off when a survival player breaks it: its
+/// `explode_bit` is set (Java Edition's unstable TNT; not measured on BDS).
+pub(crate) fn goes_off_broken(world: &mut World, state: u32) -> bool {
+    use crate::registry::block::StateValue;
+    ExplosionBlocks::of(world).is_some_and(|ids| ids.is_tnt(state))
+        && tnt_explodes(world)
+        && world
+            .registry()
+            .get_by_runtime_id(state)
+            .and_then(|tnt| tnt.state_value(state, "explode_bit"))
+            == Some(StateValue::Byte(1))
+}
+
+/// Prime the TNT `player` just broke at `pos`.
+pub(crate) fn prime_broken(world: &mut World, pos: IVec3, player: Entity) {
+    if let Some(tnt) = prime_tnt(world, pos, None) {
+        world.entity_mut(tnt).insert(Igniter(player));
+    }
 }
 
 /// Spawn a primed TNT at the bottom centre of `pos` (the TNT block there is

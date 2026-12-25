@@ -25,9 +25,10 @@ use crate::entity::projectile::firework::{self, Rocket};
 use crate::entity::projectile::launch::set_potion;
 use crate::entity::projectile::{
     ArrowPotion, LaunchSpec, ProjectileItem, ProjectilePotion, Stuck, launch, launch_with, pickup,
+    trident,
 };
 use crate::entity::spawn_item_drop;
-use crate::item::enchant::{with_block_lists, with_custom_name, with_item_tag};
+use crate::item::enchant::{with_block_lists, with_custom_name, with_enchantments, with_item_tag};
 use crate::registry::BlockRegistry;
 use crate::server::game::capture_replay::{FEET, Replay, SESSION};
 use crate::server::game::{GameServer, PlayerSpawnData, ServerConfig, blocks, world_stack};
@@ -36,6 +37,7 @@ use crate::world::ecs::systems::restore_loaded_chunk_actors;
 use crate::world::ecs::{ChunkActorStore, ChunkManagerWorldExt, PendingActorRestore};
 use jolyne::valentine::actor_flags;
 use unastar_data::actor_identifiers::ActorType;
+use unastar_rules::ids::Enchantment;
 
 /// What BDS writes for every actor whatever it is, and what it has for these
 /// that this server does not track.
@@ -316,6 +318,30 @@ fn every_kind_keeps_its_state() {
             assert_eq!(flag(actor_flags::CRITICAL), critical, "{kind}");
             assert_eq!(flag(actor_flags::LINGERING), kind == "lingering potion");
         }
+    }
+}
+
+/// A trident comes back with its enchantments and does not hurt twice, a creative
+/// player's too, which nobody picks up.
+#[test]
+fn a_thrown_trident_keeps_what_its_enchantments_do() {
+    let mut h = running();
+    let player = h.player;
+    let world = h.world();
+    let loyal = world_stack(world, "minecraft:trident", 1).unwrap();
+    let loyal = with_enchantments(&loyal, [(Enchantment::Loyalty, 3)]);
+    for (given_back, spent) in [(true, false), (true, true), (false, true)] {
+        let spec = LaunchSpec {
+            item: given_back.then(|| loyal.clone()),
+            ..LaunchSpec::default()
+        };
+        let thrown = launch_with(world, player, ActorType::ThrownTrident, None, spec).unwrap();
+        trident::restore(world, thrown, loyal.clone(), spent);
+        let thrown = reload(world, thrown);
+        let (item, now_spent) = trident::saved(world, thrown).unwrap();
+        assert_eq!(item.enchantment_level(Enchantment::Loyalty), 3);
+        assert_eq!(now_spent, spent);
+        assert_eq!(world.get::<ProjectileItem>(thrown).is_some(), given_back);
     }
 }
 

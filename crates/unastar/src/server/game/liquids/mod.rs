@@ -32,10 +32,13 @@
 //!   holds water keeps the water it is set into in its liquid layer, and that
 //!   water spreads out of it (not through a stair's full side).
 //! - Ticks are kept per chunk. A tick due in the same game tick as another
-//!   runs in the order it was scheduled. A liquid tick scheduled into
-//!   another chunk lands a tick early when that chunk has not ticked yet in
-//!   the current game tick; BDS ticks chunks in an order that changes from
-//!   tick to tick, so the engine draws a random chunk order every tick.
+//!   runs in the order it was scheduled. BDS has an order of its own that is no
+//!   rule: the same scene repeats it at one place and has another elsewhere
+//!   (`liquids_order2.json`, the entries of its packets).
+//! - A liquid tick scheduled into another chunk lands a tick early when that
+//!   chunk has not ticked yet in the current game tick. The chunks around a player
+//!   tick in a random order that BDS draws anew every [`ORDER_KEPT`] ticks
+//!   (measured on 1.26.51).
 //! - Changes are sent once per tick, batched per subchunk: one change as
 //!   `UpdateBlock`, several as `UpdateSubChunkBlocks` ([`live`]).
 
@@ -60,7 +63,7 @@ pub(crate) mod live;
 mod tests;
 
 pub(crate) use live::{
-    Poured, note_change, place_source, send_layer, soak_powder, soaked_state, stops_falling,
+    Poured, drain, note_change, place_source, send_layer, soak_powder, soaked_state, stops_falling,
     take_source, tick_liquids,
 };
 
@@ -69,6 +72,8 @@ pub(crate) const WATER_DELAY: u64 = 5;
 /// Game ticks from the change beside concrete powder that brought it water to
 /// its hardening.
 pub(crate) const POWDER_DELAY: u64 = 1;
+/// Game ticks for which the chunks keep the order they tick in.
+const ORDER_KEPT: u64 = 20;
 /// How far past the first block water looks for a drop (it turns toward a
 /// drop up to 5 blocks away).
 pub(crate) const WATER_SLOPE: i32 = 4;
@@ -110,6 +115,8 @@ pub(crate) trait LiquidTarget: UpdateTarget {
     /// A liquid flowing in breaks the block `state` at `pos` (water drops what
     /// it drops; lava burns it). The block becomes air.
     fn wash(&mut self, pos: IVec3, state: u32, kind: LiquidKind);
+    /// Lava at `pos` hardened: it hisses.
+    fn hiss(&mut self, pos: IVec3);
 }
 
 /// Why the liquid engine cannot run on a block registry.
@@ -255,9 +262,10 @@ pub(crate) struct Liquids {
     queue: HashMap<(i32, i32), BTreeMap<u64, Vec<IVec3>>>,
     /// Positions with a pending tick, and when it is due.
     pending: HashMap<IVec3, u64>,
-    /// While a game tick runs: each chunk's place in this tick's random
-    /// chunk order (drawn when first needed) and the chunk being ticked.
+    /// Each chunk's place in the random chunk order of these [`ORDER_KEPT`] ticks,
+    /// drawn when first needed.
     ranks: HashMap<(i32, i32), u32>,
+    /// While a game tick runs: the chunk being ticked.
     ticking: Option<(i32, i32)>,
     rng: StdRng,
     /// How lava flows in this dimension.
@@ -477,6 +485,7 @@ impl Liquids {
             && let Some(next) = self.hardened(target, pos, fluid)
         {
             target.write(pos, next);
+            target.hiss(pos);
             return true;
         }
         let delay = self.delay(fluid.kind);
@@ -755,8 +764,9 @@ impl Liquids {
         }
         let below = pos + IVec3::NEG_Y;
         // Still water beside powder hardens it once woken (BDS), though the
-        // water itself does not change.
-        if kind == LiquidKind::Water {
+        // water itself does not change. Water inside a block does not: powder
+        // that other water reached in this tick waits for its own.
+        if kind == LiquidKind::Water && fluid.layer == Layer::Block {
             self.soak(target, below);
             for offset in SIDES {
                 self.soak(target, pos + offset);
@@ -766,6 +776,7 @@ impl Liquids {
             && Self::fluid(target, below).is_some_and(|f| f.kind == LiquidKind::Water)
         {
             target.write(below, self.states.stone);
+            target.hiss(below);
             self.rewrote(target, below);
             return;
         }
@@ -791,7 +802,9 @@ impl Liquids {
     /// due ticks in the order they were scheduled.
     pub(crate) fn step<T: LiquidTarget>(&mut self, target: &mut T) {
         self.now += 1;
-        self.ranks.clear();
+        if self.now.is_multiple_of(ORDER_KEPT) {
+            self.ranks.clear();
+        }
         let mut chunks: Vec<(i32, i32)> = self
             .queue
             .iter()

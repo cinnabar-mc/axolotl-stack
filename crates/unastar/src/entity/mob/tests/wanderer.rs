@@ -5,6 +5,8 @@
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::RunSystemOnce;
 use glam::DVec3;
+use jolyne::valentine::McpePacketData;
+use jolyne::valentine::types::EnumsActorEvent;
 use unastar_data::actor_components::body::ActorDamageCause;
 
 use super::drowned::summon;
@@ -155,6 +157,22 @@ fn a_trader_hides_from_raiders_and_drinks_milk_by_day() {
         }
         assert_eq!(milk, time == DAY, "milk at {time}");
         assert_eq!(hidden(&mut a, trader), time != DAY, "at {time}");
+        let seen: Vec<EnumsActorEvent> = a
+            .packets()
+            .into_iter()
+            .filter_map(|packet| match packet {
+                McpePacketData::ActorEventPacket(event) => Some(event.event_id),
+                _ => None,
+            })
+            .filter(|event| {
+                matches!(
+                    event,
+                    EnumsActorEvent::DrinkPotion | EnumsActorEvent::DrinkMilk
+                )
+            })
+            .collect();
+        let drinks = [EnumsActorEvent::DrinkPotion, EnumsActorEvent::DrinkMilk];
+        assert_eq!(seen, drinks[..if milk { 2 } else { 1 }], "at {time}");
         assert_eq!(held(&mut a, trader), None, "its hand is empty");
     }
 }
@@ -228,8 +246,8 @@ fn shown(a: &mut Arena, mob: Entity) -> ItemStack {
 }
 
 /// `behavior.trade_interest`: a trader or villager holds up what it sells for
-/// the emerald a player within 6 blocks holds, one thing after the other, and
-/// puts it away when the emerald is gone. The mob never has the item: nothing to
+/// the emerald a player within 6 blocks holds, one thing after the other (a new
+/// fletcher has only one, its arrows or its flint), and puts it away when the emerald is gone. The mob never has the item: nothing to
 /// drop, and nothing in its record.
 #[test]
 fn a_trader_shows_what_an_emerald_buys() {
@@ -256,7 +274,8 @@ fn a_trader_shows_what_an_emerald_buys() {
                 seen.push(item.item_id().to_owned());
             }
         }
-        assert!(seen.len() >= 2, "one after the other: {seen:?}");
+        let least = if villagers { 1 } else { 2 };
+        assert!(seen.len() >= least, "one after the other: {seen:?}");
         let trades = a.world().get::<Trades>(trader).unwrap();
         for item in &seen {
             let sells = trades.offers.iter().any(|offer| {

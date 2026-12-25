@@ -362,8 +362,12 @@ fn respawn_positions_are_reported_like_bds() {
 #[test]
 fn respawns_at_the_world_spawn_spread_by_the_rule() {
     let mut h = harness(Difficulty::Normal);
-    let spawn = super::super::respawn::feet_block(world_spawn(&mut h));
-    assert_eq!(f64::from(spawn.y), GROUND);
+    // On the platform: a headless server's own is where its template says.
+    let spawn = IVec3::new(0, 16, 0);
+    let place = super::super::respawn::standing_in(spawn);
+    h.world()
+        .insert_resource(super::super::respawn::WorldSpawn(place));
+    assert_eq!(standing(spawn).y, GROUND);
     let water = crate::registry::BlockRegistry::vanilla()
         .default_state_id_by_name("minecraft:water")
         .unwrap();

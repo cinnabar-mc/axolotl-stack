@@ -593,11 +593,9 @@ fn unmodelled_support(block: &str) -> Option<&'static str> {
     let name = block.strip_prefix("minecraft:").unwrap();
     Some(match name {
         "unlit_redstone_torch" | "lit_redstone_lamp" | "powered_repeater" => "redstone",
-        "farmland" | "grass_path" => "turns to dirt under a block",
         "brown_mushroom" | "red_mushroom" => "the light comes in as the shell opens",
         "cocoa" => "looked at only when its log's side changes (`plants::Rule::watches`)",
-        "cactus" | "reeds" | "frog_spawn" | "pitcher_crop" | "bed" | "straw_bed" | "grindstone"
-        | "wall_banner" | "chalkboard" => "not modelled",
+        "frog_spawn" | "bed" | "straw_bed" | "wall_banner" | "chalkboard" => "not modelled",
         // `live_tests` replays the death of coral.
         _ if name.ends_with("_coral") => "goes or dies five ticks after a change",
         _ => return None,
@@ -629,7 +627,7 @@ fn blocks_fall_off_when_their_support_goes_like_bds() {
         // Bells fixed to one or two walls and the technical `unknown` torch
         // are not modelled.
         let attachment = row[1]["attachment"].as_str();
-        if matches!(attachment, Some("side" | "multiple"))
+        if block == "minecraft:bell" && matches!(attachment, Some("side" | "multiple"))
             || row[1]["torch_facing_direction"] == "unknown"
         {
             *skipped.entry("bell on a wall, unknown torch").or_default() += 1;
@@ -1071,16 +1069,16 @@ fn spikes_take_their_thickness_from_their_column() {
         .get_by_name("minecraft:sulfur_spike")
         .unwrap();
     let thickness = |cell: &Cell, y: i32| value_str(cell.get(IVec3::Y * y), "dripstone_thickness");
-    let place = |cell: &mut Cell, y: i32, pitch: f32| {
+    let place = |cell: &mut Cell, y: i32, under: bool| {
         let at = IVec3::Y * y;
-        let placed = spikes::placed(cell, at, entry, entry.default_state_id, pitch);
+        let placed = spikes::placed(cell, at, entry, entry.default_state_id, under);
         cell.set(at, placed.expect("a spike goes there"), true);
     };
     let mut cell = Cell::new();
     cell.set(IVec3::Y * 4, default_state("minecraft:stone"), true);
-    place(&mut cell, 3, -30.0);
+    place(&mut cell, 3, true);
     for y in 0..3 {
-        place(&mut cell, y, 30.0);
+        place(&mut cell, y, false);
     }
     let column = |cell: &Cell| [0, 1, 2, 3].map(|y| thickness(cell, y));
     assert_eq!(column(&cell), ["base", "frustum", "merge", "merge"]);

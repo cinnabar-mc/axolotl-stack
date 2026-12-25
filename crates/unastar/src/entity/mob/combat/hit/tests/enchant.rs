@@ -356,6 +356,36 @@ fn a_mace_turns_the_fall_into_damage_once() {
     assert_eq!(counted(&mut h, 5.0), 5.0, "but not a deeper one");
 }
 
+/// A smash pushes who stands beside its target, away from it and up, a pig four
+/// blocks off not at all; a plain hit pushes nobody else.
+#[test]
+fn a_smash_pushes_those_around_its_target() {
+    let mut h = harness(47);
+    let cow = h.dummy("minecraft:cow");
+    let mut beside = |away: f64| {
+        let pig = h.dummy("minecraft:pig");
+        let world = h.world();
+        world.get_mut::<Position>(pig).unwrap().0 = AT + DVec3::X * away;
+        world.get_mut::<Velocity>(pig).unwrap().0 = DVec3::ZERO;
+        pig
+    };
+    let (near, far) = (beside(2.0), beside(4.0));
+    let speed = |h: &mut Harness, pig| h.world().get::<Velocity>(pig).unwrap().0;
+    h.hold_stack(stack("minecraft:mace", 1));
+    h.falling(0.5);
+    h.attack(cow);
+    assert_eq!(speed(&mut h, near), DVec3::ZERO);
+    h.world().entity_mut(cow).remove::<HurtTimer>();
+    h.falling(3.0);
+    h.attack(cow);
+    let pushed = speed(&mut h, near);
+    assert!(
+        (pushed - DVec3::new(1.05, 0.7, 0.0)).length() < 1e-6,
+        "{pushed}"
+    );
+    assert_eq!(speed(&mut h, far), DVec3::ZERO);
+}
+
 #[test]
 fn a_mobs_thorns_strike_the_player_back() {
     let mut h = harness(47);

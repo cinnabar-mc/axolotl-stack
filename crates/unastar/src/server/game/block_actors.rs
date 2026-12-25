@@ -364,9 +364,37 @@ pub(crate) fn placed(world: &mut World, player: Entity, pos: IVec3) {
     {
         super::utility::dress_banner(&mut compound, &held);
     }
+    if entry.block_id() == BlockId::DECORATED_POT
+        && let Some((_, held)) = super::item_use::held(world, player)
+    {
+        super::utility::dress_pot(&mut compound, &held);
+    }
+    super::golem_statue::dress(world, player, &entry, &mut compound);
     if let Some(stored) = write(world, pos, compound) {
         broadcast(world, pos, &data_packet(pos, &stored), None);
     }
+}
+
+/// Whether the block `state` may have an actor whose data is sent once it is in
+/// place.
+pub(crate) fn may_have_one(world: &World, state: u32) -> bool {
+    world
+        .get_resource::<super::types::BlockRegistryResource>()
+        .and_then(|registry| registry.0.get_by_runtime_id(state))
+        .is_some_and(|entry| {
+            crate::block_entity::ContainerKind::from_block(&entry.string_id).is_some()
+                || super::signs::actor_id(entry).is_some()
+                || unastar_data::block_updates::block_actor_default(&entry.string_id).is_some()
+                || super::operator_blocks::OperatorBlock::of(entry.block_id()).is_some()
+                || matches!(
+                    entry.block_id(),
+                    BlockId::BEACON
+                        | BlockId::CONDUIT
+                        | BlockId::BEEHIVE
+                        | BlockId::BEE_NEST
+                        | BlockId::JUKEBOX
+                )
+        })
 }
 
 /// Give the block at `pos`, which no player placed, the actor it has when one
@@ -388,9 +416,39 @@ pub(crate) fn give_default(world: &mut World, pos: IVec3) {
     }
 }
 
+/// Power reached or left the dragon or piglin head at `pos`: its viewers see it
+/// move or stop. `DoingAnimation` is in the actor BDS gives a new head; that power
+/// sets it follows public reference.
+pub(crate) fn animate_head(world: &mut World, pos: IVec3, powered: bool) {
+    let Some(state) = super::blocks::block_at(world, (pos.x, pos.y, pos.z)) else {
+        return;
+    };
+    let name = world
+        .get_resource::<super::types::BlockRegistryResource>()
+        .and_then(|registry| registry.0.get_by_runtime_id(state))
+        .map(|entry| entry.string_id.clone());
+    let actor = read(world, pos).or_else(|| default_compound(&name?, pos));
+    let Some(mut actor) = actor else {
+        return;
+    };
+    actor
+        .0
+        .insert("DoingAnimation".into(), byte(u8::from(powered)));
+    if let Some(stored) = write(world, pos, actor) {
+        broadcast(world, pos, &data_packet(pos, &stored), None);
+    }
+}
+
 /// The actor BDS gives `block` when a player places it
 /// (`block_actor_defaults.json`), at `pos`.
 pub(crate) fn default_compound(block: &str, pos: IVec3) -> Option<tag::Compound> {
+    // One wood was measured.
+    let block = if super::utility::is_shelf(block) {
+        "minecraft:oak_shelf"
+    } else {
+        block
+    };
+    let block = super::golem_statue::recorded_as(block);
     let template = unastar_data::block_updates::block_actor_default(block)?;
     let template = jolyne::valentine::bedrock::codec::Nbt(template.to_vec().into());
     let Ok(mut compound) = BlockEntity::from_network_nbt(template)
@@ -449,6 +507,38 @@ pub(crate) fn block_tag(entry: &crate::registry::block::BlockEntry, state: u32) 
     compound.insert("states".to_owned(), NBTTag::Compound(tag::Compound(states)));
     compound.insert("version".to_owned(), int(BLOCK_VERSION));
     NBTTag::Compound(tag::Compound(compound))
+}
+
+/// The runtime id of the block state in `tag` ([`block_tag`]).
+pub(crate) fn state_of(
+    registry: &crate::registry::BlockRegistry,
+    tag: &NBTTag,
+) -> Result<u32, String> {
+    use crate::registry::block::SavedStateValue;
+    let NBTTag::Compound(tag) = tag else {
+        return Err("not a block state".to_owned());
+    };
+    let (Some(NBTTag::String(name)), Some(NBTTag::Compound(states))) =
+        (tag.0.get("name"), tag.0.get("states"))
+    else {
+        return Err("a block state without a name or states".to_owned());
+    };
+    let states = states
+        .0
+        .iter()
+        .map(|(key, value)| {
+            let value = match value {
+                NBTTag::Byte(value) => SavedStateValue::Byte(value.0),
+                NBTTag::Int(value) => SavedStateValue::Int(value.0),
+                NBTTag::String(value) => SavedStateValue::Str(&value.0),
+                _ => return Err(format!("{key} has a value no block state has")),
+            };
+            Ok((key.as_str(), value))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    registry
+        .state_by_properties(&name.0, &states)
+        .map_err(|error| error.to_string())
 }
 
 pub(crate) fn string(value: &str) -> NBTTag {

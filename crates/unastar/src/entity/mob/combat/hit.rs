@@ -221,6 +221,9 @@ pub fn player_attack(
     }
     if let Some(cooldown) = cooldown.filter(|_| alive) {
         crate::item::cooldown::start(world, player, &cooldown);
+        if let Some(held) = &held {
+            super::spear::lunge(world, player, held);
+        }
     }
     // The attacker pays food and, for a hit that landed, weapon durability.
     crate::server::game::hunger::exhaust_player(world, player, |values| values.attack);

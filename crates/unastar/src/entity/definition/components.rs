@@ -24,7 +24,7 @@ pub enum CoreComponentError {
     Randomised(&'static str),
     #[error("the range of `{0}` is empty")]
     EmptyRange(&'static str),
-    #[error("authored movement `max` bound is not implemented")]
+    #[error("a movement `max` bound other than 0 over a speed of 0 is not implemented")]
     MovementMax,
     #[error("movement requires `value`")]
     MovementValue,
@@ -219,11 +219,16 @@ fn apply_health(spec: &HealthSpec, entity: &mut EntityWorldMut<'_>) {
 }
 
 fn compile_movement(b: body::Movement) -> Result<Drawn<f32>, ComponentCompileError> {
-    if b.max.is_some() {
+    let value = b.value.as_ref().ok_or(CoreComponentError::MovementValue)?;
+    let speed = Drawn::compile(value, "value")?;
+    // The shulker's 0 over 0, the only bound the packs author, holds nothing
+    // back. Its attribute's own maximum is 0 as well, in its native summon.
+    if b.max
+        .is_some_and(|max| max != 0.0 || speed != Drawn::Fixed(0.0))
+    {
         return Err(CoreComponentError::MovementMax.into());
     }
-    let value = b.value.as_ref().ok_or(CoreComponentError::MovementValue)?;
-    Ok(Drawn::compile(value, "value")?)
+    Ok(speed)
 }
 
 fn apply_movement(speed: &Drawn<f32>, entity: &mut EntityWorldMut<'_>) {
@@ -382,10 +387,45 @@ mod tests {
             let _ = compile_error(json!({"minecraft:health": body}));
         }
         for component in ["minecraft:movement", "minecraft:scale"] {
-            let _ = compile_error(json!({(component): {"value": [0.5, 1.0]}}));
             let _ = compile_error(json!({(component): {"value": 1, "max": 2}}));
         }
+        let _ = compile_error(json!({"minecraft:movement": {"value": 1, "max": 0}}));
+        let _ = compile_error(json!({"minecraft:scale": {"value": [0.5, 1.0]}}));
+        // A range is empty the wrong way round.
+        for component in ["minecraft:movement", "minecraft:health"] {
+            let _ = compile_error(json!({(component): {"value": [4, 1]}}));
+        }
         let _ = compile_error(json!({"minecraft:physics": {"has_gravity": null}}));
+    }
+
+    #[test]
+    fn a_range_of_health_or_movement_is_drawn_and_remembered() {
+        let definition = CompiledDefinition::compile(
+            &source(
+                json!({
+                    "minecraft:health": {"value": {"range_min": 15, "range_max": 30}},
+                    "minecraft:movement": {"value": [0.5, 1.0]}
+                }),
+                json!({}),
+            ),
+            kinds(),
+        )
+        .unwrap();
+        let mut world = World::new();
+        let speeds: Vec<f32> = (0..20)
+            .map(|_| {
+                let actor = spawn(&mut world, Arc::clone(&definition));
+                let health = world.get::<Health>(actor).unwrap();
+                assert!((15.0..=30.0).contains(&health.current));
+                assert_eq!(health.max, health.current);
+                let ranges = world.get::<StatRanges>(actor).unwrap();
+                assert_eq!(ranges.health, Some((15.0, 30.0)));
+                assert_eq!(ranges.movement, Some((0.5, 1.0)));
+                world.get::<MovementConfig>(actor).unwrap().value
+            })
+            .collect();
+        assert!(speeds.iter().all(|speed| (0.5..=1.0).contains(speed)));
+        assert!(speeds.iter().any(|speed| *speed != speeds[0]));
     }
 
     #[test]

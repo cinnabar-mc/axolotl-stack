@@ -3,7 +3,7 @@
 > The plugin host **contract** (what the host guarantees) is [openspec/specs/plugin-host/spec.md](../../openspec/specs/plugin-host/spec.md). This guide is the how-to: building, installing and verifying a plugin.
 
 Unastar loads WebAssembly components with Wasmtime. Plugins implement the
-[`unastar:plugin@0.2.0` WIT world](../../crates/unastar-api/wit/world.wit); Rust compiler
+[`unastar:plugin@0.3.0` WIT world](../../crates/unastar-api/wit/world.wit); Rust compiler
 layout and native dynamic-library ABIs do not cross the host boundary.
 
 ## API and Registration
@@ -48,7 +48,7 @@ Install each plugin in its own directory beneath the server working directory's
 `crates/example-plugin/plugin.toml` and
 `target/wasm32-wasip2/debug/example_plugin.wasm`. Its manifest subscriptions select
 which exported callbacks receive server events. The current WIT package version
-is `0.2.0`. The manifest's `api_version` is checked at load with Cargo's caret
+is `0.3.0`. The manifest's `api_version` is checked at load with Cargo's caret
 rule: while the major version is 0 the minor must match, and a plugin needing a
 newer patch than the server provides is rejected. An incompatible or malformed
 `api_version` skips that plugin with an error.
@@ -76,6 +76,12 @@ The attachment is cleared on return and unwind; callbacks cannot retain a World
 reference. Host queries read current ECS state. Player mutation requests become
 `PluginAction` entries in the ECS action queue, processed by the server's plugin
 action system rather than exposing mutable ECS references to guests.
+
+`player.show-form(json)` shows a form in the JSON Bedrock clients read (`form`, `modal`, `custom_form`) and returns
+its id; subscribe to `form_response` for the answer. The host checked it: `on-form-response` gets the place of a
+button the form has, `true` or `false`, or one value per line of a `custom_form`; `closed` when the player closed
+the form or its client sent anything else; `busy` when another screen was open. A form shown from a chat callback meets
+the chat still open, so show it again on `busy`, as the example plugin's `!warp` does. A player that leaves answers nothing (`on-player-quit` comes instead).
 
 `get-tps` reports ticks per second measured over the last 100 server ticks,
 capped at the nominal 20; before two ticks have run it reports 20. `get-game-mode`

@@ -2,9 +2,11 @@
 //! and how it melts, and the wear of Soul Speed.
 
 use unastar_rules::ids::Enchantment;
+use unastar_rules::movement::Controls;
 
 use super::*;
 use crate::entity::components::ArmourInventory;
+use crate::entity::player_life::authority::PlayerMotion;
 use crate::item::enchant::{durability_damage, with_enchantments};
 use crate::item::test_support::stack;
 use crate::registry::BlockRegistry;
@@ -27,6 +29,13 @@ fn wear(h: &mut Harness, enchantment: Enchantment, level: u8) {
     armour.set_slot(3, boots).unwrap();
 }
 
+/// The player stands: the first input of one that joined or was put somewhere
+/// starts at rest and only then falls onto the ground, as a client's does.
+fn stand(h: &mut Harness) {
+    h.idle();
+    assert!(h.idle(), "it stands");
+}
+
 /// A pond let into the platform beside the player, its first and last cell on x.
 const POND: (i32, i32) = (5, 9);
 
@@ -41,6 +50,7 @@ fn beside_a_pond() -> Harness {
             h.set_block(IVec3::new(x, 15, z), id("minecraft:water"));
         }
     }
+    stand(&mut h);
     h
 }
 
@@ -150,12 +160,25 @@ fn frost_walker_freezes_what_it_freezes_on_bds() {
 /// In the air nobody freezes water, whatever the client says of the ground.
 #[test]
 fn frost_walker_needs_the_ground() {
+    use EnumsPlayerAuthInputPacketPayloadInputData::Verticalcollision;
     let mut h = beside_a_pond();
+    h.put(HOME + DVec3::Y * 0.9);
+    h.idle();
+    h.idle();
     wear(&mut h, Enchantment::FrostWalker, 2);
-    // Its feet are still in the cell over the water's level.
-    let above = DVec3::new(4.5, GROUND + 0.5, 4.5);
-    h.step(above, true);
+    // It falls, its feet still in the cell over the water's level.
+    let player = h.player;
+    let mut body = h.world().get::<PlayerMotion>(player).unwrap().body;
+    let mut input = h.predict(&mut body, &Controls::default(), 0);
+    assert!(!input.input_data.contains(&Verticalcollision));
+    input.input_data.push(Verticalcollision);
+    h.route(input);
+    h.tick();
+    let feet = h.feet().y;
+    assert!((GROUND + 0.2..GROUND + 0.9).contains(&feet), "at {feet}");
     assert!(frozen(&mut h).is_empty());
+    assert!((0..20).any(|_| h.idle()), "it lands");
+    assert_eq!(frozen(&mut h), [5, 6, 7]);
 }
 
 #[test]
@@ -191,7 +214,7 @@ fn soul_speed_wears_the_boots_on_soul_ground_only() {
         wear(&mut h, Enchantment::SoulSpeed, 3);
         for step in 0..200 {
             h.put(HOME - DVec3::X * f64::from(step % 2));
-            h.idle();
+            stand(&mut h);
         }
         let player = h.player;
         let armour = h.world().get::<ArmourInventory>(player).unwrap();
