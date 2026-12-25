@@ -210,11 +210,15 @@ use jolyne::valentine::UpdateBlockPacket;
 /// by chunk entity, and sends batched `UpdateBlockPacket`s to viewers.
 /// This reduces network overhead when multiple blocks change in the same tick.
 ///
+/// What goes out is the block the chunk holds now, not the one the event was
+/// written for: a later write of the same tick may have been sent on its own
+/// (`game::block_batch`), and an older block after it would stay on the clients.
+///
 /// Note: This system focuses on `UpdateBlockPacket` only. Particles and sounds
 /// are still sent directly by `break_block`/`place_block` for now.
 pub fn broadcast_block_updates(
     mut events: MessageReader<BlockBroadcastEvent>,
-    chunks: Query<&ChunkViewers>,
+    chunks: Query<(&ChunkViewers, &crate::world::ecs::ChunkData)>,
     sessions: Query<&PlayerSession>,
     config: Res<crate::server::game::types::ServerConfigResource>,
 ) {
@@ -237,8 +241,12 @@ pub fn broadcast_block_updates(
 
     // Send batched updates to viewers
     for (chunk_entity, updates) in updates_by_chunk {
-        let Ok(viewers) = chunks.get(chunk_entity) else {
+        let Ok((viewers, chunk)) = chunks.get(chunk_entity) else {
             continue;
+        };
+        let stored = |pos: glam::IVec3| {
+            let (x, y, z) = crate::world::ecs::world_to_local_coords(pos.x, pos.y, pos.z);
+            chunk.inner.get_block(x, y, z)
         };
 
         // Build packets for all updates in this chunk
@@ -250,7 +258,7 @@ pub fn broadcast_block_updates(
                     y: update.block_pos.y,
                     z: update.block_pos.z,
                 },
-                block_runtime_id: config.0.block_network_ids.to_wire(update.new_block),
+                block_runtime_id: config.0.block_network_ids.to_wire(stored(update.block_pos)),
                 flags: BLOCK_UPDATE_NEIGHBOURS | BLOCK_UPDATE_NETWORK,
                 layer: 0,
             })

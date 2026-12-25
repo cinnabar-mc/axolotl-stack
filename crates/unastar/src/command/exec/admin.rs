@@ -314,17 +314,31 @@ pub struct PlayerLimit {
     pub gate: Arc<tokio::sync::Semaphore>,
     /// The listener's player count and limit, which the server list shows.
     pub slots: jolyne::listener::PlayerSlots,
+    /// Permits a lower maximum still has to take away: connections that are
+    /// joining held them, and players who have not joined yet do not count as
+    /// online.
+    owed: usize,
 }
 
 impl PlayerLimit {
-    /// Lets `value` players in instead of `previous`; the caller keeps
-    /// `value` at or above the players online, so the permits taken away are
-    /// free ones.
-    fn resize(&self, previous: usize, value: usize) {
+    pub fn new(gate: Arc<tokio::sync::Semaphore>, slots: jolyne::listener::PlayerSlots) -> Self {
+        Self {
+            gate,
+            slots,
+            owed: 0,
+        }
+    }
+
+    /// Lets `value` players in instead of `previous`. Only free permits can be
+    /// taken away; the next change settles the rest first.
+    fn resize(&mut self, previous: usize, value: usize) {
         if value > previous {
-            self.gate.add_permits(value - previous);
+            let settled = self.owed.min(value - previous);
+            self.owed -= settled;
+            self.gate.add_permits(value - previous - settled);
         } else {
-            self.gate.forget_permits(previous - value);
+            let wanted = previous - value + self.owed;
+            self.owed = wanted - self.gate.forget_permits(wanted);
         }
         // 0 would lift the listener's limit; the empty gate lets nobody in.
         self.slots.set_max(value.max(1));
@@ -362,7 +376,7 @@ pub fn run_setmaxplayers(ctx: &mut CommandContext<'_>, args: SetMaxPlayersArgs) 
     if let Some(mut config) = ctx.world.get_resource_mut::<ServerConfigResource>() {
         config.0.max_players = value as u32;
     }
-    if let Some(limit) = ctx.world.get_resource::<PlayerLimit>() {
+    if let Some(mut limit) = ctx.world.get_resource_mut::<PlayerLimit>() {
         limit.resize(previous as usize, value as usize);
     }
     let mut output =
@@ -672,10 +686,10 @@ mod tests {
             .resource_mut::<ServerConfigResource>()
             .0
             .max_players = 2;
-        let limit = PlayerLimit {
-            gate: Arc::new(tokio::sync::Semaphore::new(2)),
-            slots: jolyne::listener::PlayerSlots::new(2),
-        };
+        let limit = PlayerLimit::new(
+            Arc::new(tokio::sync::Semaphore::new(2)),
+            jolyne::listener::PlayerSlots::new(2),
+        );
         h.world().insert_resource(limit.clone());
         for (command, players) in [("setmaxplayers 5", 5), ("setmaxplayers 3", 3)] {
             let output = execute(h.world(), CommandSource::server(), command);
@@ -683,6 +697,14 @@ mod tests {
             assert_eq!(limit.gate.available_permits(), players, "{command}");
             assert_eq!(limit.slots.max(), players, "{command}");
         }
+        // Two connections are joining: only one permit is free to take away,
+        // and the one still owed is not handed out again.
+        let joining = limit.gate.clone().try_acquire_many_owned(2).unwrap();
+        for command in ["setmaxplayers 1", "setmaxplayers 4"] {
+            assert!(execute(h.world(), CommandSource::server(), command).is_success());
+        }
+        drop(joining);
+        assert_eq!(limit.gate.available_permits(), 4);
     }
 
     #[test]

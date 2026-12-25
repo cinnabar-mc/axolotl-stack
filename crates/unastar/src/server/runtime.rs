@@ -299,10 +299,10 @@ impl UnastarServer {
         self.server
             .ecs
             .world_mut()
-            .insert_resource(crate::command::exec::PlayerLimit {
-                gate: connection_gate.clone(),
-                slots: listener.player_slots(),
-            });
+            .insert_resource(crate::command::exec::PlayerLimit::new(
+                connection_gate.clone(),
+                listener.player_slots(),
+            ));
 
         // Before any player can join and before the server is reported ready: a
         // stop signal nobody listens for would end the process unsaved. Alive

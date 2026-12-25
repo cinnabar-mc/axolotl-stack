@@ -320,6 +320,54 @@ mod tests {
         assert_eq!(drops(&mut h), [dirt.clone(), dirt]);
     }
 
+    /// A block written twice in a tick, the second time by a fill, ends on the
+    /// clients as the server has it: the tick's own block updates do not bring
+    /// the first one back.
+    #[test]
+    fn no_older_block_reaches_the_client_after_a_fill() {
+        use crate::command::exec::FunctionRegistry;
+        use jolyne::valentine::McpePacketData;
+        use std::collections::HashMap;
+
+        let mut h = Harness::new();
+        let op = h.player("Op", true);
+        h.view_chunk(op);
+        let mut registry = FunctionRegistry::default();
+        registry.insert("twice", "setblock 9 63 9 air\nfill 9 63 9 10 63 9 stone");
+        h.world().insert_resource(registry);
+        // The torch falls when the dirt under it breaks, before it is filled.
+        place(&mut h, 5, 63, 5, "minecraft:dirt");
+        place(&mut h, 5, 64, 5, "minecraft:torch");
+        place(&mut h, 9, 63, 9, "minecraft:dirt");
+        h.server.tick();
+        h.sent(op);
+        assert!(h.run(op, "/fill 5 63 5 5 64 5 stone destroy").is_success());
+        assert!(h.run(op, "/function twice").is_success());
+        h.server.tick();
+        // What the client shows: the last block it was sent for each place.
+        let mut shown = HashMap::new();
+        for packet in h.sent(op) {
+            match packet {
+                McpePacketData::UpdateBlockPacket(p) if p.layer == 0 => {
+                    let pos = p.block_position;
+                    shown.insert((pos.x, pos.y, pos.z), p.block_runtime_id);
+                }
+                McpePacketData::UpdateSubChunkBlocksPacket(p) => {
+                    for b in p.blocks_changed.blocks_changed_standards {
+                        shown.insert((b.pos.x, b.pos.y, b.pos.z), b.runtime_id);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let stone = crate::server::game::types::block_network_ids(h.world())
+            .to_wire(state("minecraft:stone"));
+        for pos in [(5, 63, 5), (5, 64, 5), (9, 63, 9), (10, 63, 9)] {
+            assert_eq!(block(&mut h, pos.0, pos.1, pos.2), state("minecraft:stone"));
+            assert_eq!(shown.get(&pos), Some(&stone), "{pos:?}");
+        }
+    }
+
     /// Blocks filled into water are sent without the liquid layer, as BDS
     /// sends them (`tools/bds-sweep/scripts/liquid-layer-writes.txt`), and
     /// the tick's own block updates do not repeat them.

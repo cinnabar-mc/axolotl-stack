@@ -863,7 +863,11 @@ mod tests {
             .find(|c| c.type_id == "minecraft:cow")
             .expect("the cow")
             .entity;
-        let id = crate::entity::mob::persistence::unique_id(h.world(), cow);
+        let id = h
+            .world()
+            .get::<crate::entity::mob::persistence::MobUniqueId>(cow)
+            .expect("a scored mob has a unique id")
+            .0;
         assert!(h.run(op, "/kill @e[type=cow]").is_success());
         for _ in 0..200 {
             if h.world().get_entity(cow).is_err() {

@@ -32,6 +32,8 @@ old names) or the recipe identities (83 data values). Commands read the one tabl
 
 - Good, because a rule written from the names is wrong: `tallgrass` is `short_grass`, not `tall_grass`.
 - Good, because a new version of the dump is one run of the tool.
+- Bad, because a dump can be odd: every version makes `spawn_egg` 130 an `axolotl_bucket`, which we keep until BDS is asked.
+  Where the item dump skips a data value (`tallgrass` 1), the block dump fills it.
 - Bad, because the states a name accepts are those of the last version that had it, and what BDS answers to a state or a
   data value that never existed is ours; both are in the rows' `provisional` until a session on BDS answers them.
 

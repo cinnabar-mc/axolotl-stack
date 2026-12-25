@@ -127,6 +127,7 @@ mod tests {
         assert_eq!(table.item("wool", 14), Some(("red_wool", 0)));
         assert_eq!(table.item("log2", 1), Some(("dark_oak_log", 0)));
         assert_eq!(table.item("wool", 99), None);
+        assert_eq!(table.item("tallgrass", 1), Some(("short_grass", 0)));
         // A renamed item keeps its data values.
         assert_eq!(table.item("stone_slab", 3), Some(("cobblestone_slab", 0)));
         assert_eq!(table.item("reeds", 5), Some(("sugar_cane", 5)));

@@ -137,6 +137,16 @@ def main():
         for name, values in items["complex"].items()
     }
 
+    native = {
+        short(i["identifier"]) for i in json.loads(Path("src/items.json").read_text("utf-8"))
+    }
+    # A data value the item map skips is the item of what the block became.
+    for (name, data), (block, _) in newest.items():
+        values = data_items.get(name, {})
+        if data not in values and data < max(values, default=0) and block != name:
+            assert block in native, (name, data, block)
+            values[data] = block
+
     # Only for names no source has: a spelling without underscores.
     unspaced = {name.replace("_", ""): name for name in blocks}
     legacy = sorted(enums["Block"] - set(blocks))
@@ -190,9 +200,6 @@ def main():
         measured = given.get(f"minecraft:{name}")
         assert measured is None or short(measured["item"]) == variants[0]["block"], name
 
-    native = {
-        short(i["identifier"]) for i in json.loads(Path("src/items.json").read_text("utf-8"))
-    }
     renamed_items = {k: v for k, v in renamed_items.items() if k in enums["Item"]}
     assert enums["Item"] <= native | set(renamed_items) | set(data_items)
     assert set(renamed_items.values()) <= native

@@ -174,7 +174,9 @@ pub fn run(ctx: &mut CommandContext<'_>, args: CloneArgs) -> CommandResult {
     }
     for &(offset, state, layer) in &cloned {
         let pos = dest_min + offset;
-        batch.list(pos, 0, state, COPIED);
+        // What is stored: air over a waterlogged block leaves its water.
+        let stored = block_at(ctx.world, (pos.x, pos.y, pos.z)).unwrap_or(state);
+        batch.list(pos, 0, stored, COPIED);
         if let Some(layer) = layer
             && batch.write_layer(ctx.world, pos, layer, COPIED)
         {
@@ -220,6 +222,36 @@ mod tests {
         assert!(logged(&mut h, 8), "masked leaves the water alone");
         assert!(h.run(op, "/clone 4 63 3 4 63 3 8 63 3").is_success());
         assert!(!logged(&mut h, 8));
+    }
+
+    /// Air cloned over a waterlogged block leaves its water, and the clients
+    /// are told of the water, not of air.
+    #[test]
+    fn air_over_a_waterlogged_block_shows_the_water_left() {
+        use jolyne::valentine::McpePacketData;
+        let mut h = Harness::new();
+        let op = h.player("Op", true);
+        h.view_chunk(op);
+        place(&mut h, 8, 63, 3, "minecraft:water");
+        place(&mut h, 8, 63, 3, "minecraft:oak_fence");
+        h.sent(op);
+        assert!(h.run(op, "/clone 4 63 3 4 63 3 8 63 3").is_success());
+        let stored = block(&mut h, 8, 63, 3);
+        assert_eq!(stored, state("minecraft:water"));
+        let stored = crate::server::game::types::block_network_ids(h.world()).to_wire(stored);
+        let shown: Vec<u32> = h
+            .sent(op)
+            .into_iter()
+            .filter_map(|packet| match packet {
+                McpePacketData::UpdateSubChunkBlocksPacket(p) => {
+                    Some(p.blocks_changed.blocks_changed_standards)
+                }
+                _ => None,
+            })
+            .flatten()
+            .map(|b| b.runtime_id)
+            .collect();
+        assert_eq!(shown, [stored, stored], "written, then copied");
     }
 
     /// A 2×1×2 floor under the player at (3, 63, 3): stone, dirt / glass, air.

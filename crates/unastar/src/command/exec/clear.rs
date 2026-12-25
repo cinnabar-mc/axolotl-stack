@@ -7,7 +7,9 @@
 //! `commands.clear.failure.no.items [player]`. `maxCount` caps the removal;
 //! `0` only counts (`commands.clear.testing [player, count]`) and, finding
 //! nothing, sends no command output at all (`/clear @s wool 0 0`). `data`
-//! `-1` or omitted matches every data value.
+//! `-1` or omitted matches every data value. An old name is the item it became
+//! ([`crate::command::legacy`]): `/clear @s wool` leaves red wool alone
+//! (measured). [INFERENCE] It takes white wool, and `wool 14` red wool.
 
 use crate::command::prelude::*;
 use crate::entity::components::{ArmourInventory, MainInventory, OffhandSlot, PlayerUi};
@@ -74,9 +76,14 @@ pub fn run(ctx: &mut CommandContext<'_>, args: ClearArgs) -> CommandResult {
     let filter = match item_name {
         None => Filter::Everything,
         Some(name) => {
+            let data = data.filter(|&data| data != -1);
+            let (name, data) = match crate::command::legacy::item(&name, data.unwrap_or(0)) {
+                Some((current, left)) => (current, data.map(|_| left)),
+                None => (&*name, data),
+            };
             let spelled = match data {
-                Some(data) if data != -1 => format!("{}:{data}", &*name),
-                _ => name.to_string(),
+                Some(data) => format!("{name}:{data}"),
+                None => name.to_owned(),
             };
             match ctx
                 .world
@@ -253,6 +260,25 @@ mod tests {
                 vec!["BDSExtractor".into()]
             )
         );
+    }
+
+    #[test]
+    fn old_names_clear_what_they_became() {
+        let mut h = Harness::new();
+        let op = h.player("BDSExtractor", true);
+        for item in ["white_wool 2", "red_wool 3", "sugar_cane 4"] {
+            assert!(h.run(op, &format!("/give @s {item}")).is_success());
+        }
+        for (item, count) in [("wool", "2"), ("wool 14", "3"), ("reeds", "4")] {
+            assert_eq!(
+                h.run(op, &format!("/clear @s {item}")),
+                CommandOutput::success(
+                    "commands.clear.success",
+                    vec!["BDSExtractor".into(), count.into()]
+                ),
+                "{item}"
+            );
+        }
     }
 
     #[test]
