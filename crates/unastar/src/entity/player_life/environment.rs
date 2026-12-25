@@ -130,13 +130,14 @@ pub fn end_fall(world: &mut World, player: Entity) {
 /// `player`'s fall ends on something that is no block (a mount it sits down
 /// on): it lands there, after what it fell.
 pub fn land_fall(world: &mut World, player: Entity) {
-    let Some(PlayerFall { fall, landing }) = world.get::<PlayerFall>(player).copied() else {
+    let Some(before) = world.get::<PlayerFall>(player).copied() else {
         return;
     };
     end_fall(world, player);
-    let now = (fall.distance > 0.0).then_some(fall.distance);
+    let now = (before.fall.distance > 0.0).then_some(before.fall.distance);
     if let Some(mut fall) = world.get_mut::<PlayerFall>(player) {
-        fall.landing = landing.into_iter().chain(now).reduce(f64::max);
+        fall.landing = before.landing.into_iter().chain(now).reduce(f64::max);
+        fall.landed_from = before.landed_from;
     }
 }
 
