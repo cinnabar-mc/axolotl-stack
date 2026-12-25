@@ -9,7 +9,8 @@
 //!
 //! Provisional: which side of the bed that is (a player's), and that it also gets
 //! up when the bed is gone, a player lies in it or clicks it, or it is hurt; then
-//! it does not heal. A nitwit lies until its schedule ends, two hours later.
+//! it does not heal. A click at a sleeping trader wakes it and opens no screen
+//! (`measured/technical/trade_asleep.json`). A nitwit lies until its schedule ends, two hours later.
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
