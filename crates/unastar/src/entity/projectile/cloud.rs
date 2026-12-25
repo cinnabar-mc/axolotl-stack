@@ -3,9 +3,10 @@
 //! Measured on BDS 1.26.51 (a lingering potion thrown at the thrower's feet,
 //! `item_use/testdata/bds-lingering-cloud.jsonl`, and the clouds of
 //! `bds-throwables.jsonl`, both replayed by the item use tests): the potion
-//! breaks with `LevelEvent` 2002 in its colour, and the cloud appears half a
-//! block above the hit with the potion, its colour, the radius and the
-//! duration in its actor data. An actor inside gets the potion at a quarter
+//! breaks with `LevelEvent` 2002 in its colour, and the cloud appears in the
+//! middle of the block space it broke in (one that broke on the floor at
+//! x 6.21 left its cloud at 6.5) with the potion, its colour, the radius and
+//! the duration in its actor data. An actor inside gets the potion at a quarter
 //! of its drunk duration, first 6 ticks after the hit and then every
 //! `reapplication_delay` ticks. Each use changes the radius by
 //! `radius_on_use`, and a use that would leave no radius does not happen: a
@@ -34,7 +35,7 @@ use super::{ProjectileFlight, ProjectilePotion};
 use crate::ecs::resources::TickCounter;
 use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::{
-    ActiveEffect, EffectType, GameMode, Health, PhysicsBody, Player, Position, Rotation,
+    ActiveEffect, EffectType, GameMode, Health, PhysicsBody, Player, Position, Rotation, Velocity,
 };
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
@@ -48,8 +49,9 @@ use crate::entity::mob::{MobKind, SpawnCause, spawn_mob};
 use crate::server::game::client_packets::permissions::may_hurt;
 use crate::server::game::item_use::food::potion_effects;
 
-/// How far above the hit the cloud is.
-const CLOUD_LIFT: f64 = 0.5;
+/// How far back along its flight a potion looks for the block space in front of
+/// the face it broke on.
+const BEFORE_FACE: f64 = 1.0e-3;
 /// Ticks between two looks for actors inside.
 const CHECK_INTERVAL: u64 = 5;
 /// A drunk effect lasts this many times as long as the cloud's.
@@ -160,12 +162,16 @@ pub(super) fn leave(
     let colour = splash_colour(potion);
     level_event(world, at, POTION_SPLASH_LEVEL_EVENT, colour);
     make_room(world, owner);
+    let flight = world
+        .get::<Velocity>(projectile)
+        .map_or(DVec3::ZERO, |v| v.0.normalize_or_zero());
+    let middle = (at - flight * BEFORE_FACE).floor() + DVec3::splat(0.5);
     // It faces the way the potion flew.
     let yaw = world.get::<Rotation>(projectile).map_or(0.0, |r| r.yaw);
     let cloud = match spawn_mob(
         world,
         ActorType::AreaEffectCloud.name(),
-        at + DVec3::Y * CLOUD_LIFT,
+        middle,
         yaw,
         SpawnCause::Spawned,
     ) {
