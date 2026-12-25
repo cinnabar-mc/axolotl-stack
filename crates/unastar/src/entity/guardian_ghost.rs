@@ -72,10 +72,12 @@ pub fn spawn(world: &mut World, position: DVec3, yaw: f32) -> Entity {
 fn metadata() -> EntityMetadata {
     let mut flags = ActorFlags::default();
     flags
-        .update(actor_flags::USES_LEGACY_FRICTION, true)
+        .update(actor_flags::ELDER, true)
         .expect("catalogue flag index");
     let words = flags.snapshot();
-    let mut metadata = EntityMetadata::actor_base();
+    let mut metadata = EntityMetadata::living_base();
+    metadata.set_byte(ids::NAMETAG_ALWAYS_SHOW, -1);
+    metadata.set_float(ids::AMBIENT_SOUND_INTERVAL, 8.0);
     metadata.set_long(ids::RESERVED_0, words.words()[0] as i64);
     metadata.set_long(ids::RESERVED_092, words.words()[1] as i64);
     metadata.set_float(ids::RESERVED_053, BODY.width as f32);

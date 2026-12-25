@@ -105,10 +105,7 @@ pub(crate) fn used(world: &mut World, player: Entity, pos: IVec3, face: u8) -> O
             super::blocks::click_corrections(world, player, pos, face);
             actor.0.remove("PlantBlock");
             set_pot(world, pos, pot, state, false, actor);
-            if let Some(stack) = world
-                .get_resource::<super::types::ItemRegistryResource>()
-                .and_then(|items| items.0.stack(&name, 1))
-            {
+            if let Some(stack) = super::items::world_stack(world, &name, 1) {
                 super::item_use::give_or_drop(world, player, stack);
             }
         }

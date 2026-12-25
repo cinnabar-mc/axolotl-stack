@@ -276,6 +276,8 @@ pub struct Motion {
     /// The jump key was pressed, once or an odd number of times, in inputs that were
     /// not played ([`Motion::hold`]): what it does to an elytra is still to come.
     held_press: bool,
+    /// A glide of the copy ended since [`Motion::take_closed`] was asked.
+    closed: bool,
 }
 
 /// The copy as it would be without the last knockback, for a client that has not
@@ -305,10 +307,16 @@ fn offset(from: [f32; 3], to: [f32; 3]) -> [f32; 3] {
     [0, 1, 2].map(|axis| to[axis] - from[axis])
 }
 
+/// The length of the way `parts`, by operations that every system rounds alike, which
+/// the C library's `hypot` need not.
+fn length<const N: usize>(parts: [f32; N]) -> f32 {
+    let squares = parts.map(|part| f64::from(part) * f64::from(part));
+    squares.iter().sum::<f64>().sqrt() as f32
+}
+
 /// How fast `velocity` is in all.
 fn speed(velocity: [f32; 3]) -> f32 {
-    let [x, y, z] = velocity;
-    x.hypot(y).hypot(z)
+    length(velocity)
 }
 
 /// The distance between `a` and `b`.
@@ -318,7 +326,7 @@ fn distance(a: [f32; 3], b: [f32; 3]) -> f32 {
 
 /// The horizontal distance between `a` and `b`.
 fn horizontal(a: [f32; 3], b: [f32; 3]) -> f32 {
-    (a[0] - b[0]).hypot(a[2] - b[2])
+    length([a[0] - b[0], a[2] - b[2]])
 }
 
 /// Whether `test` holds for every block position of `area`, reaching `below`
@@ -519,6 +527,7 @@ impl Motion {
             spare: 0.0,
             settling: true,
             held_press: false,
+            closed: false,
         }
     }
 
@@ -563,9 +572,16 @@ impl Motion {
         self.held_press = false;
     }
 
+    /// Whether a glide of the copy ended since this was last asked, once a server tick:
+    /// more than one input can come in one, and a later one can have begun another.
+    pub fn take_closed(&mut self) -> bool {
+        std::mem::take(&mut self.closed)
+    }
+
     /// The server ended the player's glide (its elytra is worn out or off, or it
     /// never took the start): the copy falls from the next input on.
     pub fn end_glide(&mut self) {
+        self.closed |= self.body.gliding;
         self.body.gliding = false;
         if let Some(unheard) = &mut self.unheard {
             unheard.body.gliding = false;
@@ -621,7 +637,9 @@ impl Motion {
             controls: input.controls.in_range(),
             ..*input
         };
+        let glided = self.body.gliding;
         let outcome = self.take(input, terrain, situation);
+        self.closed |= glided && !self.body.gliding;
         // The rocket burns on through inputs that are not simulated.
         self.rocket = self.rocket.saturating_sub(1);
         self.last = Some(outcome.judgement);
@@ -636,6 +654,9 @@ impl Motion {
     pub fn hold(&mut self, input: &Input) -> Outcome {
         self.held_press ^= input.controls.jump && !self.body.jump_held;
         self.body.jump_held = input.controls.jump;
+        if let Some(unheard) = &mut self.unheard {
+            unheard.body.jump_held = input.controls.jump;
+        }
         let verdict = self.authority.hold(self.body.feet, input.feet);
         let judgement = Judgement::Judged(verdict);
         let corrected = verdict == Verdict::Correct;
@@ -1172,7 +1193,7 @@ impl Motion {
         if flags.start_swimming {
             body.swimming = true;
         }
-        if flags.stop_gliding {
+        if flags.stop_gliding || elytra == Elytra::None {
             body.gliding = false;
         } else if flags.start_gliding && elytra == Elytra::Fit {
             body.gliding = true;
@@ -1222,7 +1243,7 @@ fn let_go(controls: &Controls) -> Controls {
 
 /// `velocity` no faster sideways than `most`, in its own direction.
 fn slower(velocity: [f32; 3], most: f32) -> [f32; 3] {
-    let speed = velocity[0].hypot(velocity[2]);
+    let speed = length([velocity[0], velocity[2]]);
     if speed <= most {
         return velocity;
     }
@@ -1424,7 +1445,7 @@ impl Way {
             super::step(&mut kept, &still, terrain);
             kept.velocity
         };
-        let fast = |velocity: [f32; 3]| velocity[0].hypot(velocity[2]);
+        let fast = |velocity: [f32; 3]| length([velocity[0], velocity[2]]);
         let velocity = if allowance.claims_velocity {
             input.velocity
         } else {

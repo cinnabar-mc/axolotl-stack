@@ -4,21 +4,25 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use jolyne::valentine::McpePacketData;
+
 use super::machines::{Offset, Scene, cases};
 use super::*;
 use crate::command::Operator;
 use crate::command::exec::{Kicked, ServerSettings, StopRequested};
-use crate::entity::components::Position;
+use crate::entity::components::{PlayerSession, Position};
 use crate::entity::player_life::Dead;
 use crate::entity::systems::BlockSource;
 use crate::protection::Protection;
 use crate::registry::BlockRegistry;
-use crate::registry::block::StateValue;
+use crate::registry::block::{LiquidKind, StateValue};
 use crate::server::game::blocks::set_block;
+use crate::server::game::liquids::{Poured, place_source};
 use crate::server::game::operator_blocks::stored;
+use crate::server::game::types::block_network_ids;
 use crate::server::game::{containers, world_stack};
 use crate::world::chunk::Chunk;
-use crate::world::ecs::ChunkPosition;
+use crate::world::ecs::{ChunkPosition, ChunkViewers};
 
 const FLOOR: i32 = 69;
 
@@ -51,6 +55,13 @@ fn put(world: &mut World, spot: Offset, state: u32) {
     set_block(world, at(spot), state, false);
 }
 
+/// Water as from a bucket, which flows: water set as a block lies still until something
+/// beside it changes.
+fn pour(world: &mut World, spot: Offset) {
+    let poured = place_source(world, at(spot), LiquidKind::Water);
+    assert_eq!(poured, Some(Poured::Placed));
+}
+
 /// Load an empty chunk at `column`.
 fn load(world: &mut World, column: Column) {
     let chunk = world
@@ -75,7 +86,7 @@ fn busy_scene() -> Scene {
     put(world, [1, 0, 1], state("chest", &[]));
     put(world, [1, 1, 1], state("hopper", &[]));
     put(world, [3, 0, 1], state("furnace", &[]));
-    put(world, [5, 0, 1], state("water", &[]));
+    pour(world, [5, 0, 1]);
     put(world, [8, 5, 1], state("sand", &[]));
     put(world, [10, 0, 1], state("fire", &[]));
     put(world, [2, 0, 6], state("piston", &up));
@@ -276,4 +287,72 @@ fn a_command_stops_nothing_in_the_middle_of_a_turn() {
         assert!(world.get::<Operator>(player).is_none(), "{command}");
         assert!(hopper_moved(world), "{command}");
     }
+}
+
+/// Water flows into a cell in the turn of its chunk, and a command block of a later chunk
+/// clears the cell in the same tick: who watches is told of the air last, not of the
+/// water that was held back until all chunks were done.
+#[test]
+fn water_a_command_took_away_is_not_told_after_it() {
+    let mut scene = Scene::new(1);
+    let world = scene.world();
+    load(world, (1, 0));
+    // Wide enough that the water finds no edge to run to.
+    for x in 0..16 {
+        for z in 0..16 {
+            put(world, [x, -1, z], state("netherrack", &[]));
+        }
+    }
+    // It watches and is no player: without one the chunks have their turns by x.
+    let (tx, mut rx) = tokio::sync::mpsc::channel(4096);
+    let viewer = world
+        .spawn(PlayerSession::new(1, "viewer".into(), None, None, tx))
+        .id();
+    let mut viewers = ChunkViewers::default();
+    viewers.insert(viewer);
+    let chunk = world.resource::<ChunkManager>().get_by_coords(0, 0);
+    world.entity_mut(chunk.unwrap()).insert(viewers);
+    let cell = at([9, 0, 8]);
+    let [x, y, z] = cell.to_array();
+    stored(
+        world,
+        at([20, 0, 8]),
+        &format!("setblock {x} {y} {z} air"),
+        0,
+    );
+    scene.settle();
+    while rx.try_recv().is_ok() {}
+    pour(scene.world(), [8, 0, 8]);
+
+    let mut told = 0;
+    for tick in 0..18 {
+        scene.tick();
+        let world = scene.world();
+        let is = block_network_ids(world).to_wire(world.block_at(cell).unwrap());
+        let mut last = None;
+        while let Ok(packet) = rx.try_recv() {
+            match packet.data {
+                McpePacketData::UpdateBlockPacket(update) => {
+                    let p = &update.block_position;
+                    if update.layer == 0 && [p.x, p.y, p.z] == cell.to_array() {
+                        last = Some(update.block_runtime_id);
+                    }
+                }
+                McpePacketData::UpdateSubChunkBlocksPacket(batch) => {
+                    for block in &batch.blocks_changed.blocks_changed_standards {
+                        let p = &block.pos;
+                        if [p.x, p.y, p.z] == cell.to_array() {
+                            last = Some(block.runtime_id);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        if let Some(last) = last {
+            assert_eq!(last, is, "tick {tick}");
+            told += 1;
+        }
+    }
+    assert!(told > 0, "the water came and was taken away");
 }

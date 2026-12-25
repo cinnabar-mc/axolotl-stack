@@ -65,6 +65,46 @@ impl Arena {
     }
 }
 
+/// A vault that is awake shows something of its table and whom it sees; asleep it shows
+/// nothing. None of it is stored, nor sent with what it still has to throw out.
+#[test]
+fn a_vault_shows_what_it_may_give() {
+    let shown = |packets: &[McpePacketData]| -> Vec<(bool, usize)> {
+        let actors = packets.iter().filter_map(|packet| match packet {
+            McpePacketData::BlockActorDataPacket(data) => match actor_tag(data) {
+                NBTTag::Compound(actor) => Some(actor),
+                _ => None,
+            },
+            _ => None,
+        });
+        actors
+            .filter_map(|actor| {
+                let Some(NBTTag::Compound(item)) = actor.0.get("display_item") else {
+                    return None;
+                };
+                assert!(!actor.0.contains_key("items_to_eject"));
+                let seen = match actor.0.get("connected_players") {
+                    Some(NBTTag::List(ids)) => ids.0.len(),
+                    _ => 0,
+                };
+                Some((item.0.contains_key("Name"), seen))
+            })
+            .collect()
+    };
+    let mut arena = Arena::vault(0, KEY);
+    arena.0.drain();
+    arena.ticks(60);
+    assert_eq!(shown(&arena.0.drain()), [(true, 1); 3]);
+    let stored = block_actors::read(arena.world(), HERE);
+    assert!(stored.is_none_or(|actor| !actor.0.contains_key("display_item")));
+    let player = arena.0.player;
+    *arena.world().get_mut::<GameMode>(player).unwrap() = GameMode::Spectator;
+    arena.ticks(60);
+    let packets = arena.0.drain();
+    assert_eq!(shown(&packets), [(false, 0)]);
+    assert!(level_events(&packets).contains(&9812));
+}
+
 /// A key is used up and gives all that the table rolled, stack by stack, once; the
 /// vault then sleeps for this player and takes no key of it again.
 #[test]

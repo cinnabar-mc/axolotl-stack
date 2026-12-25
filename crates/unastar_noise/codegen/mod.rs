@@ -4,6 +4,7 @@
 //! `analyzer` (density-function graph analysis), `emitter` (IR -> Rust modules).
 
 pub mod analyzer;
+pub mod bds_templates;
 pub mod data;
 pub mod emitter;
 pub mod jar;

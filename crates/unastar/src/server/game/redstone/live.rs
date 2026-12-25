@@ -115,6 +115,8 @@ impl Circuit for Live<'_> {
         crate::server::game::containers::comparator_signal(self.0, pos)
             .or_else(|| crate::server::game::utility::comparator_signal(self.0, pos))
             .or_else(|| crate::server::game::golem_statue::comparator_signal(self.0, pos))
+            .or_else(|| crate::server::game::jukebox::comparator_signal(self.0, pos))
+            .or_else(|| crate::server::game::creaking_heart::comparator_signal(self.0, pos))
             .or_else(|| crate::server::game::operator_blocks::comparator_signal(self.0, pos))
             .or_else(|| crate::server::game::containers::carried_signal(self.0, pos))
             .or_else(|| crate::server::game::sculk::comparator_signal(self.0, pos))
@@ -405,8 +407,25 @@ pub(crate) fn signal_into(world: &mut World, pos: IVec3, from: Face) -> u8 {
     })
 }
 
-/// The target or trapped chest at `pos` gives `power` from now on.
+/// Have the circuit forget the chunks that were unloaded. Before anything new is said
+/// of them: one may be back within the tick.
+fn forget_gone(world: &mut World) {
+    if !world.contains_resource::<Redstone>() {
+        return;
+    }
+    let Some(mut moves) = world.get_resource_mut::<UnfinishedMoves>() else {
+        return;
+    };
+    if moves.gone.is_empty() {
+        return;
+    }
+    let gone = std::mem::take(&mut moves.gone);
+    world.resource_mut::<Redstone>().forget(&gone);
+}
+
+/// The target, trapped chest or jukebox at `pos` gives `power` from now on.
 pub(crate) fn give_out(world: &mut World, pos: IVec3, power: u8) {
+    forget_gone(world);
     if has_circuit(world) {
         world.resource_mut::<Redstone>().give_out(pos, power);
     } else if let Some(mut deferred) = world.get_resource_mut::<Deferred>() {
@@ -446,20 +465,18 @@ pub(crate) fn begin(world: &mut World) {
     if !world.contains_resource::<BlockRegistryResource>() || !has_circuit(world) {
         return;
     }
+    forget_gone(world);
     if let Some(mut moves) = world.get_resource_mut::<UnfinishedMoves>()
-        && (moves.loaded || !moves.gone.is_empty())
+        && moves.loaded
     {
         let UnfinishedMoves {
             moves,
             mut parts,
             waiting,
             loaded: _,
-            gone,
+            gone: _,
         } = std::mem::take(&mut *moves);
         world.resource_scope(|world, mut redstone: Mut<Redstone>| {
-            if !gone.is_empty() {
-                redstone.forget(&gone);
-            }
             let news = waiting.iter().filter(|(_, wait, _)| *wait == Wait::Power);
             parts.extend(news.map(|(pos, ..)| *pos));
             redstone.finish_moves(moves);

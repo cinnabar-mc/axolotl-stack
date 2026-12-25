@@ -871,8 +871,16 @@ impl Scenario {
 
     /// Whether it opens: one with a single use left does not.
     pub fn elytra(&self, tick: u32) -> bool {
-        let used_up = |gear: &Gear| gear.slot == GearSlot::Chest && gear.damage >= 431;
-        self.wears_elytra(tick) && !self.start.gear.iter().any(used_up)
+        self.wears_elytra(tick) && !self.elytra_wear().used_up()
+    }
+
+    /// The use its elytra has at the start.
+    pub fn elytra_wear(&self) -> ElytraWear {
+        let chest = |gear: &&Gear| gear.slot == GearSlot::Chest;
+        ElytraWear {
+            damage: self.start.gear.iter().find(chest).map_or(0, |g| g.damage),
+            glided: 0,
+        }
     }
 
     /// The body at the start, at rest and on the ground: BDS's `/tp` leaves
@@ -890,6 +898,34 @@ impl Scenario {
         body.enchantments = self.enchantments(0);
         body.follow_speed();
         body
+    }
+}
+
+/// An elytra worn as the server wears it: by a point every 20 of its ticks in a glide
+/// (one an input here), and the point that leaves a single use ends the glide (BDS
+/// 1.26.51, `worn_*` of `corpus-glide.json`).
+#[derive(Debug, Clone, Copy)]
+pub struct ElytraWear {
+    damage: i32,
+    /// Ticks of the glide that goes on, the one that opened it counted.
+    glided: u32,
+}
+
+impl ElytraWear {
+    /// Whether it has a single use left, with which it does not open.
+    pub fn used_up(&self) -> bool {
+        self.damage >= 431
+    }
+
+    /// Before an input of a player that came into it `gliding`: whether the wear of
+    /// its tick ends the glide.
+    pub fn ends_glide(&mut self, gliding: bool) -> bool {
+        self.glided = if gliding { self.glided.max(1) + 1 } else { 0 };
+        if self.glided == 0 || !self.glided.is_multiple_of(20) {
+            return false;
+        }
+        self.damage += 1;
+        self.used_up()
     }
 }
 
@@ -1218,6 +1254,7 @@ pub fn simulate(scenario: &Scenario) -> Result<ScenarioTrace> {
     // The input BDS rests after the start teleport.
     physics::rest(&mut body, &world);
     let mut trace = ScenarioTrace::default();
+    let mut wear = scenario.elytra_wear();
     for (tick, input) in (1u32..).zip(scenario.read_inputs()) {
         if let Some(velocity) = scenario.velocity_after(tick - 1) {
             body.velocity = velocity;
@@ -1228,8 +1265,8 @@ pub fn simulate(scenario: &Scenario) -> Result<ScenarioTrace> {
             continue;
         }
         body.enchantments = scenario.enchantments(tick);
-        body.elytra = scenario.elytra(tick);
-        body.gliding &= scenario.wears_elytra(tick);
+        body.gliding &= scenario.wears_elytra(tick) && !wear.ends_glide(body.gliding);
+        body.elytra = scenario.elytra(tick) && !wear.used_up();
         let changes = physics::step(&mut body, &input.controls, &world);
         freeze(&mut body, &world);
         if changes.frozen {

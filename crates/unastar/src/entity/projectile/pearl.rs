@@ -77,7 +77,7 @@ pub(super) fn cooldown() -> Cooldown {
     }
 }
 
-/// How much faster bubbles over soul sand make a pearl rise each tick, gravity
+/// How much faster bubbles over soul sand make a projectile rise each tick, gravity
 /// included, and how fast it rises at most.
 const BUBBLES_LIFT: f64 = 0.05;
 const BUBBLES_RISE: f64 = 0.7;
@@ -166,8 +166,9 @@ pub(super) fn waits(world: &mut World, projectile: Entity, loaded: bool) -> bool
     waited <= WAITS
 }
 
-/// The vertical speed of a pearl at `at` that moved by `moved` and would go on
-/// with `next`: bubbles change it, still water does not.
+/// The vertical speed of a projectile at `at` that moved by `moved` and would go on
+/// with `next`: bubbles change it, still water does not. Measured for pearls; that the
+/// others are carried as fast is not.
 pub(super) fn lift(blocks: &impl BlockSource, at: DVec3, moved: f64, next: f64) -> f64 {
     let kind = blocks
         .block_at(at.floor().as_ivec3())
@@ -309,6 +310,39 @@ mod tests {
         for height in [-1.0e-9, 0.0, 1.0e-9] {
             assert!(land(height) < -1.7, "{height}");
         }
+    }
+
+    /// Bubbles over soul sand carry a snowball up, still water lets it sink.
+    #[test]
+    fn bubbles_carry_other_projectiles_too() {
+        use crate::entity::components::Velocity;
+        use unastar_data::actor_identifiers::ActorType;
+        let rise = |floor: &str| {
+            let mut h = Replay::new();
+            let bottom = IVec3::new(5, -60, 0);
+            for up in 0..5 {
+                let at = bottom + IVec3::Y * up;
+                for side in [IVec3::X, IVec3::NEG_X, IVec3::Z, IVec3::NEG_Z] {
+                    h.set(at + side, "minecraft:glass");
+                }
+            }
+            for up in 0..5 {
+                h.set(bottom + IVec3::Y * up, "minecraft:water");
+            }
+            h.set(bottom - IVec3::Y, floor);
+            let player = h.player;
+            let ball = super::super::launch(h.world(), player, ActorType::Snowball, None).unwrap();
+            let start = bottom.as_dvec3() + DVec3::new(0.5, 2.0, 0.5);
+            h.world()
+                .entity_mut(ball)
+                .insert((Position(start), Velocity(DVec3::ZERO)));
+            for _ in 0..12 {
+                h.tick();
+            }
+            h.world().get::<Position>(ball).map(|at| at.0.y - start.y)
+        };
+        assert!(rise("minecraft:soul_sand").unwrap() > 0.5);
+        assert!(rise("minecraft:stone").is_none_or(|rise| rise < 0.0));
     }
 
     /// A thousand pearls in one pool keep one chunk, and somebody else's pearl

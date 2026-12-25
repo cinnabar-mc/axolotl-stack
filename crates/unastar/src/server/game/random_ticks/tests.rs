@@ -12,7 +12,7 @@ use glam::IVec3;
 use rand::RngCore;
 use serde_json::{Map, Value};
 
-use super::{LitTarget, tick_subchunk};
+use super::{LitTarget, farmland, near_log, tick_subchunk};
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
 use crate::registry::block::StateValue;
@@ -119,6 +119,68 @@ impl LitTarget for Field {
     fn light_now(&self, _pos: IVec3) -> u8 {
         self.light
     }
+}
+
+/// Leaves and farmland beside a chunk that is not loaded wait: a log or water may be in
+/// it. With all of it loaded they decay and dry.
+#[test]
+fn nothing_dies_for_what_is_not_loaded() {
+    struct Edge {
+        blocks: HashMap<IVec3, u32>,
+        /// Nothing is loaded from this x on.
+        ends: i32,
+    }
+    impl BlockSource for Edge {
+        fn block_at(&self, pos: IVec3) -> Option<u32> {
+            let there = self.blocks.get(&pos).copied();
+            (pos.x < self.ends).then(|| there.unwrap_or_else(|| id("minecraft:air")))
+        }
+        fn registry(&self) -> &BlockRegistry {
+            registry()
+        }
+    }
+    impl UpdateTarget for Edge {
+        fn write(&mut self, pos: IVec3, state: u32) {
+            self.blocks.insert(pos, state);
+        }
+        fn pop(&mut self, pos: IVec3, _state: u32) {
+            self.blocks.remove(&pos);
+        }
+    }
+    impl LitTarget for Edge {
+        fn light_at(&self, _pos: IVec3) -> u8 {
+            15
+        }
+        fn light_now(&self, _pos: IVec3) -> u8 {
+            15
+        }
+    }
+    // Moist farmland that sees no water: it dries unless there may be some.
+    let soil = registry().get_by_name("minecraft:farmland").unwrap();
+    let moist = |amount| {
+        let amount = StateValue::Int(amount);
+        soil.with_state_value(soil.default_state_id, "moisturized_amount", amount)
+    };
+    for (ends, left) in [(5, 2), (4, 3)] {
+        let mut field = Edge {
+            blocks: HashMap::from([(IVec3::ZERO, moist(3).unwrap())]),
+            ends,
+        };
+        farmland(&mut field, IVec3::ZERO, moist(3).unwrap());
+        assert_eq!(field.block_at(IVec3::ZERO), moist(left), "{ends}");
+    }
+
+    let leaves = id("minecraft:oak_leaves");
+    let row = |ends| Edge {
+        blocks: (0..3).map(|x| (IVec3::X * x, leaves)).collect(),
+        ends,
+    };
+    assert_eq!(near_log(&row(100), IVec3::ZERO), Some(false));
+    assert_eq!(near_log(&row(3), IVec3::ZERO), None);
+    let mut with_log = row(3);
+    let log = id("minecraft:oak_log");
+    with_log.blocks.insert(IVec3::NEG_X, log);
+    assert_eq!(near_log(&with_log, IVec3::ZERO), Some(true));
 }
 
 fn rows(family: &str) -> Vec<Value> {

@@ -234,6 +234,84 @@ fn a_trial_is_won_rewarded_and_rests() {
     }
 }
 
+/// The zombies of an ominous trial wield the pack's gear, and the clients are shown what
+/// happens.
+#[test]
+fn an_ominous_trial_arms_its_mobs() {
+    use crate::entity::mob::gear::{GearSlot, MobEquipment};
+    use jolyne::valentine::McpePacketData;
+    let (mut server, mut rx) = trial(1, 96);
+    let world = server.ecs.world_mut();
+    hold(world, CAGE, "minecraft:zombie");
+    for _ in 0..200 {
+        tick(&mut server, &mut rx, 1);
+        if !mobs(&mut server).is_empty() {
+            break;
+        }
+    }
+    let before: Vec<Entity> = mobs(&mut server).into_iter().map(|(mob, ..)| mob).collect();
+    assert!(!before.is_empty() && !is_ominous(&mut server));
+
+    let world = server.ecs.world_mut();
+    let mut players = world.query_filtered::<Entity, With<Player>>();
+    let player = players.single(world).unwrap();
+    let [bad, trial_omen] =
+        ["bad_omen", "trial_omen"].map(|name| EffectType::from_name(name).unwrap());
+    if world.get::<Effects>(player).is_none() {
+        world.entity_mut(player).insert(Effects::new());
+    }
+    crate::entity::effects::give(world, player, bad, ActiveEffect::new(1, 120_000));
+    while rx.try_recv().is_ok() {}
+    let mut events = Vec::new();
+    let (mut came, mut armed) = (0, 0);
+    for _ in 0..1_200 {
+        server.tick();
+        events.extend(
+            std::iter::from_fn(|| rx.try_recv().ok()).filter_map(|packet| match packet.data {
+                McpePacketData::LevelEventPacket(event) => Some(event.event_id),
+                _ => None,
+            }),
+        );
+        let world = server.ecs.world_mut();
+        // Whatever falls on the player does it no harm here.
+        if let Some(mut health) = world.get_mut::<crate::entity::components::Health>(player) {
+            health.current = health.max;
+        }
+        if !is_ominous(&mut server) {
+            continue;
+        }
+        for (mob, name, ..) in mobs(&mut server) {
+            assert!(!before.contains(&mob), "the old ones are gone");
+            if name == "minecraft:zombie" {
+                let world = server.ecs.world_mut();
+                let gear = world.get::<MobEquipment>(mob);
+                let sword = gear.map(|gear| gear.get(GearSlot::Mainhand).item_id().to_owned());
+                came += 1;
+                armed += usize::from(sword.is_some_and(|sword| sword.ends_with("_sword")));
+                world.despawn(mob);
+            }
+        }
+        if state(&mut server) == 5 {
+            break;
+        }
+    }
+    let world = server.ecs.world_mut();
+    let effects = world.get::<Effects>(player).unwrap();
+    assert!(effects.has(trial_omen) && !effects.has(bad));
+    assert_eq!((came, armed), (6, 6));
+    for event in [3616, 3612, 3613] {
+        assert!(events.contains(&event), "{event} of {events:?}");
+    }
+    assert_eq!(state(&mut server), 5);
+    assert!(is_ominous(&mut server));
+    // The omen is over by then.
+    let world = server.ecs.world_mut();
+    crate::entity::effects::take(world, player, trial_omen);
+    world.resource_mut::<TickCounter>().current += 36_000;
+    tick(&mut server, &mut rx, 25);
+    assert!(!is_ominous(&mut server));
+}
+
 /// While nobody beats them two blazes are there at once, three for two players.
 #[test]
 fn a_trial_brings_so_many_at_once() {

@@ -351,6 +351,7 @@ pub(crate) fn placed(
     let compound = match entry.block_id() {
         BlockId::BEACON => Some(super::power::beacon::actor(pos, None)),
         BlockId::CONDUIT => Some(super::power::conduit::actor(pos)),
+        BlockId::JUKEBOX => Some(super::jukebox::new_actor(pos)),
         _ => default_compound(&entry.string_id, pos),
     };
     let Some(mut compound) = compound else {

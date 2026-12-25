@@ -75,8 +75,9 @@ fn play(world: &mut World, pos: IVec3, sound: &str) {
     play_level_sound(world, None, centre, sound, -1);
 }
 
-/// A player set down what is at `pos`: turtle eggs on sand glitter, at the corner of
-/// their block (BDS 1.26.51, `holders`).
+/// A player set down what is at `pos`: a turtle's first egg on sand glitters, at the
+/// corner of its block (BDS 1.26.51, `holders`), and one put to it does not
+/// (`turtle_egg_onto_turtle_egg`).
 pub(super) fn placed(world: &World, pos: IVec3) {
     const GLITTER: i32 = 2034;
     let Some(state) = world.block_at(pos).filter(|_| clutch_at(world, pos)) else {
@@ -91,7 +92,7 @@ pub(super) fn placed(world: &World, pos: IVec3) {
                 "minecraft:sand" | "minecraft:red_sand" | "minecraft:suspicious_sand"
             )
         });
-    if on_sand {
+    if on_sand && step(world, state, COUNT, &COUNTS) == Some(0) {
         let data = super::types::block_network_ids(world).to_wire(state) as i32;
         crate::entity::mob::net::sound::level_event(world, pos.as_dvec3(), GLITTER, data);
     }

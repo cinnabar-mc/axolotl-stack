@@ -20,11 +20,13 @@ use super::{Fields, MAX_NAME_CHARS, OperatorBlock, Refusal, at, bounded};
 use crate::command::exec::structure::{
     self, Animation, Contents, MAX_ANIMATION_SECONDS, MAX_SIZE, Placement, Steps, Turn,
 };
-use crate::registry::block::StateValue;
+use crate::registry::BlockRegistry;
+use crate::registry::block::{BlockId, StateValue};
 use crate::server::game::block_actors::{byte, header, int, long, string};
 use crate::server::game::types::BlockRegistryResource;
 use crate::server::game::{block_actors, blocks};
 use crate::world::block_entity::BlockEntity;
+use crate::world::ecs::BlockChanged;
 
 const ACTOR_ID: &str = "StructureBlock";
 /// How far from its block a structure may start along each axis (ours: the
@@ -307,6 +309,41 @@ impl StructureBlock {
             out.insert(name.to_owned(), value);
         }
         block_actors::write(world, pos, tag::Compound(out))
+    }
+}
+
+/// The state a new structure block takes that a command or a script puts down as `state`:
+/// one that is `data` saves, as BDS 1.26.51 has it (`measured/pistons/pistons_blocks.json`).
+/// `None` when it stays as it is.
+fn new_state(blocks: &BlockRegistry, state: u32) -> Option<u32> {
+    let block = blocks.get_by_runtime_id(state)?;
+    (block.state_value(state, MODE) == Some(StateValue::Str("data")))
+        .then(|| block.with_state_value(state, MODE, StateValue::Str("save")))?
+}
+
+/// Observer: a structure block that a command or a plugin puts down and that has no
+/// actor takes the state of a new one ([`new_state`]). One a player places has its actor
+/// by then and stays `data`, as BDS shows it (`every_block_item_places_what_bds_shows`).
+pub(super) fn watch_new(
+    changed: On<BlockChanged>,
+    blocks: Option<Res<BlockRegistryResource>>,
+    mut commands: Commands,
+) {
+    let (event, Some(blocks)) = (changed.event(), blocks) else {
+        return;
+    };
+    let is_one = |state: u32| blocks.0.block_id(state) == Some(BlockId::STRUCTURE_BLOCK);
+    if !is_one(event.new_block) || is_one(event.old_block) {
+        return;
+    }
+    let (pos, state) = (event.block_pos, event.new_block);
+    if let Some(saves) = new_state(&blocks.0, state) {
+        commands.queue(move |world: &mut World| {
+            let still = blocks::block_at(world, (pos.x, pos.y, pos.z)) == Some(state);
+            if still && block_actors::read(world, pos).is_none() {
+                blocks::write_block(world, pos, saves, false);
+            }
+        });
     }
 }
 

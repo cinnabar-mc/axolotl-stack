@@ -5,9 +5,10 @@
 //! is: who lands somewhere without room comes out on the highest block beside.
 //!
 //! One without an exit, as the dragon leaves them, gets one when somebody first
-//! goes in ([`Search`]): the edge of the outer islands is looked for 1,024
-//! blocks out, a chunk at a time, and a second gateway is built there that leads
-//! back. BDS had both in the world 25 seconds after the dragon's death.
+//! goes in, one the dragon leaves as soon as it opens ([`opened`], [`Search`]): the
+//! edge of the outer islands is looked for 1,024 blocks out, a chunk at a time, and
+//! a second gateway is built there that leads back. BDS had both in the world 25
+//! seconds after the dragon's death.
 //!
 //! Nobody is between two places: until the exit is in memory a traveller stands
 //! in the gateway, and then one call moves it. What a stop interrupts begins
@@ -63,6 +64,9 @@ const ISLAND_Y: i32 = 75;
 const REST: u64 = 40;
 /// Ticks until one asks again whose search came to a chunk that cannot be read.
 const UNREADABLE_REST: u64 = 400;
+/// Ticks a new gateway shows its beam. A client counts them from the actor's `Age`,
+/// so that is brought up to date once they are over.
+const BEAM: u64 = 200;
 /// Exits looked for at once; the others wait.
 const SEARCHES: usize = 8;
 /// The exits farther out than this are nobody's.
@@ -92,6 +96,8 @@ pub struct Gateways {
     searches: HashMap<IVec3, Search>,
     /// Until which tick each rests.
     resting: HashMap<IVec3, u64>,
+    /// The new ones, until their beam is over.
+    young: HashMap<IVec3, u64>,
 }
 
 #[cfg(test)]
@@ -123,16 +129,98 @@ fn exit_of(world: &World, gate: IVec3) -> Option<IVec3> {
     (level && near(exit.x) && near(exit.z)).then_some(exit)
 }
 
+/// The dragon left a gateway at `gate`: its exit is looked for at once.
+pub(crate) fn opened(world: &mut World, gate: IVec3) {
+    let Some(mut gateways) = world.get_resource_mut::<Gateways>() else {
+        return;
+    };
+    if gateways.searches.len() < SEARCHES {
+        gateways.searches.entry(gate).or_insert(Search::Back(0));
+    }
+}
+
+/// The actor of a gateway that is new.
+fn new_actor(gate: IVec3) -> tag::Compound {
+    let mut fields = block_actors::header(ID, gate);
+    fields.insert("Age".into(), block_actors::int(0));
+    fields.insert("BlockEntityVersion".into(), block_actors::int(0));
+    fields.insert("EndGatewayBadPosChecked".into(), block_actors::byte(1));
+    tag::Compound(fields)
+}
+
+/// The ticks the beam of a gateway with this `actor`, or with none yet, still shows; `None`
+/// when it is over.
+fn beam_left(actor: Option<&tag::Compound>) -> Option<u64> {
+    let age = match actor.and_then(|actor| actor.0.get("Age")) {
+        Some(NBTTag::Int(age)) => u64::try_from(age.0).unwrap_or(0),
+        _ => 0,
+    };
+    BEAM.checked_sub(age).filter(|left| *left > 0)
+}
+
+/// Observer: the gateways of a chunk that loads whose beam was not over when they were
+/// saved, or that a server saved which never counted.
+pub(crate) fn note_loaded(
+    added: On<Add, ChunkData>,
+    chunks: Query<&ChunkData>,
+    ticks: Option<Res<TickCounter>>,
+    gateways: Option<ResMut<Gateways>>,
+) {
+    let (Ok(chunk), Some(ticks), Some(mut gateways)) = (chunks.get(added.entity), ticks, gateways)
+    else {
+        return;
+    };
+    for actor in chunk.inner.block_entities() {
+        let named = actor
+            .bedrock_bytes()
+            .is_some_and(|nbt| nbt.windows(ID.len()).any(|bytes| bytes == ID.as_bytes()));
+        if !named {
+            continue;
+        }
+        let Some(Ok(actor_data)) = actor.bedrock_compound() else {
+            continue;
+        };
+        let gate = matches!(actor_data.0.get("id"), Some(NBTTag::String(id)) if id.0 == ID);
+        if let Some(left) = beam_left(Some(&actor_data)).filter(|_| gate) {
+            let until = ticks.current + left;
+            let pos = IVec3::from_array(actor.position());
+            gateways.young.entry(pos).or_insert(until);
+        }
+    }
+}
+
+/// The beams that are over: who sees such a gateway for the first time from now on
+/// is shown none.
+fn grow_up(world: &mut World) {
+    let now = world.resource::<TickCounter>().current;
+    let young = &world.resource::<Gateways>().young;
+    // One whose chunk is away waits for it.
+    let grown: Vec<IVec3> = young
+        .iter()
+        .filter(|(gate, until)| now >= **until && world.block_at(**gate).is_some())
+        .map(|(gate, _)| *gate)
+        .collect();
+    for gate in grown {
+        world.resource_mut::<Gateways>().young.remove(&gate);
+        if is_gateway(world, gate)
+            && let Some(mut actor) = block_actors::read(world, gate)
+        {
+            actor.0.insert("Age".into(), block_actors::int(BEAM as i32));
+            block_actors::write(world, gate, actor);
+        }
+    }
+}
+
 /// Says in the actor of the gateway at `gate` that it leads to `exit`. What else
 /// it says stays.
 fn lead_to(world: &mut World, gate: IVec3, exit: IVec3) {
-    let mut compound = block_actors::read(world, gate).unwrap_or_else(|| {
-        let mut fields = block_actors::header(ID, gate);
-        fields.insert("Age".into(), block_actors::int(0));
-        fields.insert("BlockEntityVersion".into(), block_actors::int(0));
-        fields.insert("EndGatewayBadPosChecked".into(), block_actors::byte(1));
-        tag::Compound(fields)
-    });
+    let known = block_actors::read(world, gate);
+    if let Some(left) = beam_left(known.as_ref()) {
+        let until = world.resource::<TickCounter>().current + left;
+        let mut gateways = world.resource_mut::<Gateways>();
+        gateways.young.entry(gate).or_insert(until);
+    }
+    let mut compound = known.unwrap_or_else(|| new_actor(gate));
     let place = exit.to_array().map(block_actors::int);
     compound
         .0
@@ -345,6 +433,9 @@ fn top_of(world: &World, x: i32, z: i32) -> i32 {
 /// System (exclusive, after [`super::end::tick`]): goes on with the exits that
 /// are looked for, a chunk each, and builds one at most.
 pub fn search(world: &mut World) {
+    if !world.resource::<Gateways>().young.is_empty() {
+        grow_up(world);
+    }
     let searches: Vec<(IVec3, Search)> = {
         let gateways = world.resource::<Gateways>();
         let searches = gateways.searches.iter();

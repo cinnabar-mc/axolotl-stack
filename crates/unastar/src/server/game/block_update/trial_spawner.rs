@@ -15,6 +15,12 @@
 //!   an ordinary one again.
 //! - During an ominous fight an item hangs up over a mob or a player every
 //!   [`BETWEEN_ITEMS`] ticks and comes down on it (`entity::projectile::ominous`).
+//! - The zombies and skeletons of an ominous one wear and wield what the pack's tables
+//!   of the trial chambers give ([`arm`]).
+//! - The clients show the mob in the cage and what happens to it: `spawn_data` in the
+//!   actor and the `LevelEvent`s [`DETECTED`] to [`BECAME_OMINOUS`]. Their numbers are
+//!   the public protocol's; where they stand and what they carry is what a public
+//!   translator between the editions sends (Geyser).
 //!
 //! The states and the tables are the game's own data. Everything else, the order of
 //! the states included, follows public reference (minecraft.wiki "Trial Spawner",
@@ -40,11 +46,15 @@ use crate::entity::components::{
     ActiveEffect, EffectType, Effects, GameMode, PhysicsBody, Player, Position,
 };
 use crate::entity::effects;
+use crate::entity::mob::MobKind;
 use crate::entity::mob::ai::sensing::{Sight, first_hit};
+use crate::entity::mob::components::EquipmentConfig;
 use crate::entity::mob::constants::PLAYER_BOX_HEIGHT;
+use crate::entity::mob::gear::GearSlot;
 use crate::entity::mob::gear::drops::drop_equipment;
+use crate::entity::mob::gear::spawn::equip_from_table;
 use crate::entity::mob::leash;
-use crate::entity::mob::net::sound::play_level_sound;
+use crate::entity::mob::net::sound::{level_event, play_level_sound};
 use crate::entity::mob::persistence::{MobUniqueId, unique_id};
 use crate::entity::mob::raid::omen::hear_omen;
 use crate::entity::mob::state::Dead;
@@ -60,6 +70,7 @@ use crate::server::game::blocks::write_block;
 use crate::server::game::containers;
 use crate::server::game::placement::placed_boxes;
 use crate::server::game::scheduled::{is_scheduled, schedule};
+use crate::world::block_entity::BlockEntity;
 use crate::world::ecs::{
     ChunkManager, ColumnRequest, PendingActorRestore, request_column, world_to_chunk_coords,
 };
@@ -94,6 +105,18 @@ const BETWEEN_ITEMS: i64 = 160;
 const HANGS: (f64, i32) = (2.0, 3);
 /// How long Trial Omen lasts for each level of the Bad Omen it comes from.
 const TRIAL_OMEN: u32 = 18_000;
+/// What the mobs of an ominous one carry.
+const MELEE: &str = "equipment/trial_chamber_melee";
+const RANGED: &str = "equipment/trial_chamber_ranged";
+
+/// `LevelEvent`s: players were seen, a mob came, a reward came out, players were seen by
+/// an ominous one, one became ominous.
+const DETECTED: i32 = 3611;
+const SPAWNED: i32 = 3612;
+const EJECTED: i32 = 3613;
+const DETECTED_BY_OMINOUS: i32 = 3615;
+const BECAME_OMINOUS: i32 = 3616;
+
 /// Players it remembers (ours; it bounds the mobs too).
 const MOST_PLAYERS: usize = 16;
 
@@ -226,10 +249,19 @@ pub(super) fn changed(world: &mut World, pos: IVec3) {
 /// The trial spawner at `pos` holds `mob` from now on. Its rest and who it remembers
 /// stay: an egg wins no second reward.
 pub(crate) fn hold(world: &mut World, pos: IVec3, mob: &str) {
-    let actor = read(world, pos);
+    let mut actor = read(world, pos);
     let mut trial = Trial::of(&actor);
     trial.mob = ActorType::from_name(mob);
+    // The client shows the mob in the cage by this.
+    let mut shown = tag::Compound::default();
+    shown.0.insert("TypeId".into(), string(mob));
+    shown.0.insert("Weight".into(), int(1));
+    actor.0.insert("spawn_data".into(), NBTTag::Compound(shown));
     trial.keep(world, pos, actor);
+    if let Some(Ok(stored)) = block_actors::read(world, pos).map(BlockEntity::from_bedrock_compound)
+    {
+        block_actors::broadcast(world, pos, &block_actors::data_packet(pos, &stored), None);
+    }
     changed(world, pos);
 }
 
@@ -285,6 +317,13 @@ pub(super) fn check(world: &mut World, pos: IVec3, entry: &BlockEntry, state: u3
             (!trial.players.is_empty() && !peaceful).then(|| {
                 (trial.alive, trial.came, trial.next) = (Vec::new(), 0, now);
                 sound(world, pos, "trial_spawner.detect_player");
+                let seen = if ominous {
+                    DETECTED_BY_OMINOUS
+                } else {
+                    DETECTED
+                };
+                let count = trial.players.len() as i32;
+                level_event(world, pos.as_dvec3(), seen, count);
                 ACTIVE
             })
         }
@@ -292,7 +331,7 @@ pub(super) fn check(world: &mut World, pos: IVec3, entry: &BlockEntry, state: u3
             if ominous {
                 trial.hang_item(world, pos, now);
             }
-            trial.fight(world, pos, now).then_some(WON)
+            trial.fight(world, pos, now, ominous).then_some(WON)
         }
         WON => (now >= trial.next).then(|| {
             sound(world, pos, "trial_spawner.open_shutter");
@@ -380,7 +419,8 @@ fn turn_omen(world: &mut World, player: Entity) {
 }
 
 impl Trial {
-    /// The fight begins anew, against an ominous spawner: its mobs vanish, and who is near is remembered beside who was.
+    /// The fight begins anew, against an ominous spawner: its mobs vanish, and who is near
+    /// is remembered beside who was.
     fn begin_ominous(&mut self, world: &mut World, pos: IVec3, now: i64) {
         let mut mobs = world.query_filtered::<(Entity, &MobUniqueId), Without<Dead>>();
         let old: Vec<Entity> = mobs
@@ -401,6 +441,7 @@ impl Trial {
         self.rested = now + BETWEEN_ITEMS;
         self.remember(near(world, pos));
         sound(world, pos, "trial_spawner.charge_activate");
+        level_event(world, pos.as_dvec3(), BECAME_OMINOUS, 0);
     }
 
     /// Whether all its mobs are to be seen, or none that is not can be in a chunk that
@@ -460,7 +501,7 @@ impl Trial {
     }
 
     /// A look during the fight; whether it is won.
-    fn fight(&mut self, world: &mut World, pos: IVec3, now: i64) -> bool {
+    fn fight(&mut self, world: &mut World, pos: IVec3, now: i64, ominous: bool) -> bool {
         self.remember(near(world, pos));
         let middle = pos.as_dvec3() + 0.5;
         let mut mobs = world.query_filtered::<(&MobUniqueId, &Position), Without<Dead>>();
@@ -488,10 +529,17 @@ impl Trial {
             && now >= self.next
             && let Some(mob) = self.mob.and_then(|mob| bring_one(world, mob, pos, RANGE))
         {
+            if ominous {
+                arm(world, mob);
+            }
             self.alive.push(unique_id(world, mob));
             self.came += 1;
             self.next = now + BETWEEN_MOBS;
             sound(world, pos, "trial_spawner.spawn_mob");
+            let feet = world.get::<Position>(mob).map(|at| at.0);
+            for at in [Some(middle), feet].into_iter().flatten() {
+                level_event(world, at, SPAWNED, i32::from(ominous));
+            }
         }
         false
     }
@@ -553,6 +601,23 @@ fn surroundings_are_here(world: &mut World, pos: IVec3) -> bool {
     here
 }
 
+/// The mob of an ominous spawner gets the gear of its kind; it drops none of it.
+fn arm(world: &mut World, mob: Entity) {
+    let Some(kind) = world.get::<MobKind>(mob).and_then(|kind| kind.0.actor_type) else {
+        return;
+    };
+    let table = match kind {
+        ActorType::Zombie | ActorType::Husk => MELEE,
+        ActorType::Skeleton | ActorType::Stray | ActorType::Bogged => RANGED,
+        _ => return,
+    };
+    let config = EquipmentConfig {
+        table: Some(table.into()),
+        drop_chances: [Some(0.0); GearSlot::COUNT],
+    };
+    equip_from_table(world, mob, &config, true);
+}
+
 /// The players near enough to `pos` who fight, with their unique ids.
 fn near(world: &mut World, pos: IVec3) -> Vec<(Entity, i64)> {
     let middle = pos.as_dvec3() + 0.5;
@@ -592,6 +657,7 @@ fn reward(world: &mut World, pos: IVec3, ominous: bool) {
         pop_resource(world, pos + IVec3::Y, stack);
     }
     sound(world, pos, "trial_spawner.eject_item");
+    level_event(world, pos.as_dvec3() + 0.5, EJECTED, 0);
 }
 
 fn sound(world: &World, pos: IVec3, name: &str) {

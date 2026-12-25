@@ -824,8 +824,48 @@ fn the_copy_glides_only_while_the_player_does() {
     h.world().get_mut::<PlayerState>(player).unwrap().gliding = false;
     assert_eq!(send(&mut h, false), (false, false));
     assert_eq!(send(&mut h, true), (true, true));
-    assert_eq!(send(&mut h, false), (true, true));
+    // Not at once: a press up to ten inputs after the opening does nothing.
+    for _ in 0..10 {
+        assert_eq!(send(&mut h, false), (true, true));
+    }
     assert_eq!(send(&mut h, true), (false, false), "and closes it");
+}
+
+/// A client that sprints without saying that it starts to pays as much as one that says
+/// so: the player sprints as the server's copy of it does.
+#[test]
+fn a_sprint_nobody_named_costs_as_much() {
+    use crate::entity::components::Hunger;
+    use unastar_rules::movement::Controls;
+    let run = |named: bool| {
+        let mut h = harness_sized(Difficulty::Easy, 4, 4);
+        let player = h.player;
+        let start = h.feet();
+        h.put(start);
+        let mut client = h.world().get::<PlayerMotion>(player).unwrap().body;
+        for tick in 1..=40 {
+            let ahead = Controls {
+                forward: 1.0,
+                sprint: true,
+                jump: tick > 20,
+                ..Controls::default()
+            };
+            let mut input = h.predict(&mut client, &ahead, tick);
+            if !named {
+                input
+                    .input_data
+                    .retain(|flag| *flag != Flag::Startsprinting);
+            }
+            h.route(input);
+            h.tick();
+        }
+        let state = h.world().get::<PlayerState>(player).unwrap();
+        assert!(state.sprinting, "named: {named}");
+        h.world().get::<Hunger>(player).unwrap().exhaustion
+    };
+    let named = run(true);
+    assert!(named > 0.5, "{named}");
+    assert_eq!(run(false), named);
 }
 
 /// Put an elytra with `left` durability on `h`'s player.
@@ -876,26 +916,46 @@ fn a_worn_out_elytra_glides_nowhere() {
 }
 
 /// No word about a glide takes the damage of a fall away: not one said with the
-/// jump, which starts none, and not a glide begun just above the ground, which does
-/// not slow the fall down (BDS 1.26.51, `late_15_*`).
+/// jump, which starts none, and not a glide begun just above the ground, which lands
+/// with the input it does on BDS 1.26.51 and costs as much (`fall_15` and `late_15_*` of
+/// `corpus-glide.json`, the elytra opened so many inputs before the one that would land):
+/// all of the fall up to 4 inputs before it, and nothing from 6 on.
 #[test]
 fn no_word_about_a_glide_spares_a_fall() {
     use unastar_rules::movement::Controls;
-    let still = Controls::default();
-    // The inputs of the fall that hold the jump key, after one on the ground.
-    let run = |on_the_ground: bool, says: std::ops::Range<u64>| {
-        let mut h = harness(Difficulty::Easy);
+    let recorded: Value = serde_json::from_str(include_str!(
+        "../../../../../bds-sweep/testdata/bds-1.26.51-movement-glide.json"
+    ))
+    .unwrap();
+    // The input that landed on BDS and what it took, of 20 health and 16 absorption.
+    let on_bds = |name: &str| {
+        let scenario = &recorded["scenarios"][name];
+        let mut inputs = scenario["ticks"].as_array().unwrap().iter().skip(5);
+        let landed = inputs.find(|input| input["on_ground"] == true).unwrap();
+        let harm = scenario["harm"].as_object().into_iter().flatten();
+        let left = |what: &Value| what.as_f64().unwrap() as f32;
+        // The first input's is the healing.
+        let lost = harm
+            .filter(|(input, _)| *input != "0")
+            .map(|(_, harm)| 36.0 - left(&harm["health"]) - left(&harm["absorption"]))
+            .next();
+        (landed["tick"].as_u64().unwrap(), lost.unwrap_or(0.0))
+    };
+    // The jump key pressed for one input: with one on the ground before the fall, or
+    // in the fall.
+    let run = |on_the_ground: bool, opens: Option<u64>| {
+        let mut h = harness_sized(Difficulty::Easy, 4, 4);
         h.rules().natural_regeneration = false;
         let player = h.player;
         wear_elytra(&mut h, 400);
         let start = h.feet();
         h.put(start);
-        let jump = Controls {
-            jump: on_the_ground,
-            ..still
+        let keys = |jump| Controls {
+            jump,
+            ..Controls::default()
         };
         let mut client = h.world().get::<PlayerMotion>(player).unwrap().body;
-        let mut input = h.predict(&mut client, &jump, 0);
+        let mut input = h.predict(&mut client, &keys(on_the_ground), 0);
         if on_the_ground {
             input.input_data.push(Flag::Startgliding);
         }
@@ -906,23 +966,26 @@ fn no_word_about_a_glide_spares_a_fall() {
         h.put(start + DVec3::Y * 15.0);
         let mut client = h.world().get::<PlayerMotion>(player).unwrap().body;
         for tick in 1..80 {
-            // The jump key pressed, and held.
-            let keys = Controls {
-                jump: says.contains(&tick),
-                ..still
-            };
-            let input = h.predict(&mut client, &keys, tick);
+            let input = h.predict(&mut client, &keys(opens == Some(tick)), tick);
             h.route(input);
             h.tick();
+            let glides = h.world().get::<PlayerState>(player).unwrap().gliding;
+            assert_eq!(glides, client.gliding, "{opens:?}, input {tick}");
+            // Put there at rest it stands for one input.
+            if tick > 1 && client.on_ground {
+                h.tick();
+                return (tick, 20.0 - h.health());
+            }
         }
-        assert!(client.on_ground);
-        20.0 - h.health()
+        panic!("{opens:?}: no landing");
     };
-    // 15 blocks take 22 inputs.
-    let plain = run(false, 0..0);
-    assert!((10.0..=13.0).contains(&plain), "{plain}");
-    assert_eq!(run(true, 0..0), plain, "said with the jump");
-    assert!(run(false, 19..80) >= plain - 1.0, "opened above the ground");
+    let fall = on_bds("fall_15");
+    assert_eq!(run(false, None), fall);
+    assert_eq!(run(true, None), fall, "said with the jump");
+    for early in [1, 2, 3, 4, 6, 8] {
+        let name = format!("late_15_{early}");
+        assert_eq!(run(false, Some(fall.0 - early)), on_bds(&name), "{name}");
+    }
 }
 
 /// Give `h`'s player a riptide trident in hand and still water beside it.

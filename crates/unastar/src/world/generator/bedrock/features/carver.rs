@@ -85,7 +85,7 @@ pub enum Kind {
     /// `minecraft:underwater_cave_carver_feature`: flooded caves, carved only
     /// where they connect to existing water.
     UnderwaterCave,
-    /// `minecraft:nether_cave_carver_feature`: nether replaceables, taller
+    /// `minecraft:nether_cave_carver_feature`: nether replaceables, wider
     /// tunnels, never breaches a liquid.
     NetherCave,
 }
@@ -114,11 +114,13 @@ impl Kind {
         }
     }
 
-    /// Vertical/horizontal radius ratio of main tunnels (vanilla: 1, nether
-    /// 5, which makes nether caves tall). Side branches always use 1.
+    /// Vertical/horizontal radius ratio of main tunnels. Side branches always
+    /// use 1. The Nether's are flat, as before Java 1.13: the caves of the 100
+    /// BDS chunks in `bds_1_26_51_seed_12345_nether.json` are about 10 blocks wide
+    /// and at most 6 high.
     fn tunnel_y_scale(self) -> f64 {
         match self {
-            Kind::NetherCave => 5.0,
+            Kind::NetherCave => 0.5,
             Kind::Cave | Kind::UnderwaterCave => 1.0,
         }
     }
@@ -187,7 +189,7 @@ pub fn place<W: BlockWorld>(
         max_y: ctx.world.max_y(),
     };
     let (chunk_x, chunk_z) = (pos.x >> 4, pos.z >> 4);
-    let level_seed = ctx.seed as u32 ^ (ctx.seed >> 32) as u32;
+    let level_seed = super::super::level_seed(ctx.seed);
     let mut multipliers = BedrockRandom::new(level_seed);
     let mul_x = multipliers.next_non_negative_int() as u32 | 1;
     let mul_z = multipliers.next_non_negative_int() as u32 | 1;
@@ -452,8 +454,12 @@ impl Carver<'_> {
         };
         // Never the bottom layer (vanilla keeps `min_y` intact). Heights are
         // tested at `y - 0.5`, i.e. a centred test around `cy + 1`.
-        let Some((y_lo, y_hi)) = clip_span(cy + 1.0, vertical, self.min_y + 1, self.max_y - 1)
-        else {
+        // BDS carves nothing above y 120 of the Nether's 128 blocks.
+        let top = match self.params.kind {
+            Kind::NetherCave => self.max_y - 8,
+            Kind::Cave | Kind::UnderwaterCave => self.max_y - 1,
+        };
+        let Some((y_lo, y_hi)) = clip_span(cy + 1.0, vertical, self.min_y + 1, top) else {
             return false;
         };
         if self.params.kind == Kind::UnderwaterCave

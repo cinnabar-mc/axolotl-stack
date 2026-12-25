@@ -754,7 +754,33 @@ pub struct Biome {
     pub subsurface: Option<SurfaceBuilder>,
     pub adjustments: Vec<MaterialAdjustment>,
     pub mountain: Option<MountainParameters>,
+    pub climate_point: Option<ClimatePoint>,
     pub source: String,
+}
+
+/// `minecraft:multinoise_generation_rules`: where a biome lies in the climate
+/// noises of a dimension that places its biomes by them (the Nether).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ClimatePoint {
+    pub temperature: f32,
+    pub humidity: f32,
+    pub altitude: f32,
+    pub weirdness: f32,
+    /// Added to the biome's distance, so that a biome with more of it is rarer.
+    pub weight: f32,
+}
+
+fn climate_point(origin: &str, v: &Value) -> Result<ClimatePoint> {
+    let o = Obj::new(origin, v)?;
+    let point = ClimatePoint {
+        temperature: o.f32("target_temperature")?,
+        humidity: o.f32("target_humidity")?,
+        altitude: o.f32("target_altitude")?,
+        weirdness: o.f32("target_weirdness")?,
+        weight: o.f32("weight")?,
+    };
+    o.finish()?;
+    Ok(point)
 }
 
 fn materials(palette: &BlockPalette, o: &Obj<'_>) -> Result<Materials> {
@@ -902,6 +928,10 @@ impl Biome {
             .opt("minecraft:mountain_parameters")
             .map(|m| mountain_parameters(palette, origin, m))
             .transpose()?;
+        let climate_point = c
+            .opt("minecraft:multinoise_generation_rules")
+            .map(|v| climate_point(origin, v))
+            .transpose()?;
         // Components that do not affect block generation in the overworld pipeline
         // (climate → biome placement is the Java parameter table, see
         // docs/research/2026-10-24-data-driven-world.md §2.4), plus
@@ -909,7 +939,6 @@ impl Biome {
         c.ignore(&[
             "minecraft:overworld_height",
             "minecraft:overworld_generation_rules",
-            "minecraft:multinoise_generation_rules",
             "minecraft:village_type",
             "minecraft:map_tints",
             "minecraft:creature_spawn_probability",
@@ -931,6 +960,7 @@ impl Biome {
             subsurface,
             adjustments,
             mountain,
+            climate_point,
             source: doc.source.clone(),
         })
     }

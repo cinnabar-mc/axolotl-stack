@@ -1,0 +1,25 @@
+{
+"source": "BDS 1.26.51, tools/bds-sweep/dimensions.py pillars",
+"seed": -7,
+"dimension": "the_end",
+"height": 256,
+"wide": false,
+"palette": ["minecraft:air|", "minecraft:end_stone|", "minecraft:glass|"],
+"chunks": [
+{"area":"island","x":3,"z":-1,"blocks":"eNrt3DsWgzAUQ0HB/hedOp2h4kjDDiYf/K5Nkvxd14MrBdcd/pf+8PPz8/OX+bPrz/j7z8/Pz89v/tG/3n9+fn5+6/+OP+v9b/+Dn5+fn9/8x8/Pz89v/ePX/018/tf7H/H95+dv84ff/MvPz89v/efnH+ufw1eh2W//g9/+x6R/vn/Db/7n5zf/8/Ob/5x/6n/+Gf/pTaC1//j5+Yf7/3QG0n/8+o9f//HzF/m3z/9OPwX8vfM/Pz8/v/2PNb/+5dc//Pz8nv+e7d+Mz7/8/Pz8/PzmP35+fn5+fs8/m3/4+cv94edf9off/MfPz8/PP7X+XfP9q//N/+Zffn7+UX/4zb/8/Pz8/v/X79/0v/7X//qHn59f//Kb//n5+fVv1f1f/+t//a//9Q8/P7/+5dc//Pz6d+D+5/xb/+t//cuvf/j5+fUvv/7Tf/z61/m3/tW//PqXX//w8/PrX379x8+v/xvuf/pf/3r+Xf/y6x9+fv3Hz6//+PWv82/9y6//9b/+5dd//Pz6j59f/+pf/av/+PUvv/7Xv/z6j59f//Hzf9P/A6DqJ5I="},
+{"area":"island","x":3,"z":0,"blocks":"eNrt2jGOwkAQRNFq7n9oJCQCZCGbDHc9h2RvWM/0Hzb5fObykw3P4/AJPz8/P3/DAvB3vwD8/Pz8/Py/LoD5l5+fn5+/8Pxv95v/+Pn5+fn1L7/5l59f//Dz8/Pzm//5+fn1Hz+/85+fn5+fn5+fn59f/+offn7+v/Gne//P8PObf/j5+fn5+Z3//Pz6l7+h/9P9/tf77f/8/OZ/fn5++x8/Pz+/379L+v/KEiSL/eX3H3H/4/7H+cfPr399//z8/PzmP/6S/j9fhNX9zz/87j/s/+Yffn5+fn5+5z8/f0f/p7z/+fn5K/3T7X/rmv3nfwLL/S9gd/+0+/Wv/uHn56/7/2/9w9/uDz9/sz+19z9zYQFW+4e/4wXg//r+l8//5f0z/Pz6X//qH35+/VvoDz8/P3/l/Mvf3T/Rf/z8+oefX//ym//5+fn5+d1/8Lv/4df/+o+fX/+af/n5+fn5+fn1Pz+//td//PqX3/zDz8/Pfx9/+Pn5+fn1Hz+//uU3//Pzm3/4+fn5+fm3+qP/+PUfv/7h5zf/8PPzm//5+fn5b+9/AofVJKE="},
+{"area":"island","x":3,"z":1,"blocks":"eNrt2rFxAzEQBMGl8g+aAcgQi2/pppFBv4Odwm+/zuvDswPnZ/z8/N98AP6j/vG3/eNv+1f3f/IFbvv//gb81/3j1z/8/PqPn1//6j9+/VvYv/n+n/7X//qXX//x6x9+fv2r//j1r/71/h3Y//qfX//y61/9w8+vf/n1r/7l1//evwP7X//rP35+/cPPz69/9a/+49e/3r+9f+tffv3Hz69/+Pn1r/7Vf/qPX/9e2H/ev/W//uHn59d//PpX/+pf/af/+PWv92/9a//z81/2j/80X//qX/2rf/Wv/tN//PpX/+offv5y//HH/fpX/+pf/av/9J//n/n1D7/+0z/8/PwJf2P+87fz50n/8bf79/79V/ev7t/L/uPn56/6x89v//PrH379p//49a/9b//x8/Pz8/PrH/3Dr3/49R+//rV/+Pn5+fn5+e1/fn79w6//+N3//8k/fn5+fv6mf/z2Pz+//uHXf/z2Hz8/v/3Pz3/fv7p/d/kP9j8/f7l/+O1ffn77l5+fv9Z/y/hX96/un/7TP/z8+pefv3X/6x9+/Rfe//pX/8b7d3X/rvrfVisgoA=="},
+{"area":"island","x":4,"z":-1,"blocks":"eNrt2jFuw0AQBMGx//9ohwYEwyIUbhdDZXWieNs8ba/X17NrJ67vPz6r+1f3r+4ff9s//rZ//G3/+PnL/vHz61/9q3/59S+//uXXv/z6j5+fX//yd/t3l79/fv3Hr//49R8/P7/+4+fXv/zOP+/37/j5y/7x63/9w8/Pr//4+fn1v/M//cev//j54/M/P7/+5efXf/z8/Kn+O7L9fzz/8+s/fv3Dz8/Pz8/v/Yf+4+fXf/zXn//8/Pz8/Pz6j5+fn58/0//2f35+fn5+fn5+fn5+fn5+/uPvP/j5+T3/+Pn5+flT/vHz8/PzX+2f6T9+/uzvn5+f3/zD7/7n5+fn5z/G/7T/+fn5Pf/5+e3//Pz8/PyR+Y8/4N9t+Wd+/cfPz2//4zf/8rv/+XP+tf3p/on3X6l/d16v//n5ywOA+Y+fn1//8D9dgPb8q/+6/XcvAP/1r92/rwuwtfz6z/9f+Pn5+fn138UxSP/pP/2n//Tf2wVY2r/1/PH5j5+fn7/af4uf/y3ef4v//1X/6b/rAaj/2gH41r/T+fvAv67f/M/Pz69/k+ef+f6b/tN/+q98/rl6/5b753cBxs9/0v8DdHYeWA=="},
+{"area":"island","x":4,"z":0,"blocks":"eNrt20FypDAQAMHG/3/0nnB4I5gNi9t2JUfdkhGgEszMx+P65zErjq/hf3cC+Nf7h7/tH/62f/j5+fmr/uHn17/8+pdf//LrX37rf35+639+fn7+nf5L/+tf/cev//j1Dz+/9S8/P3/IP/z6X//rf/3Lr3/59R+/9T8/P3+w/77H+Bv+eZr2+l//63/9y69/9R8/f6V/voe6/tT6/3nWZ/uP/x5t9i//Pbrdf+l//a9/9S+//vvBbvun2n9/r/mi/fdzuO2fZv/NtuOwf/j5a/5p+hP5//77h8L8r/un7n84AdP232OV59/1/PXb5PyLmudN/83S42T/I+lffgJO+qfuv5r+4efP+Rv5/7r/E/O/7p9H+Ko7wWH/3oNR/z3aef5d9f7Rv/xl/9T9E9//2X0CDvqv7q/uf62eAF/t/D/v/7k6/ff8w4f698O87/Tf1sv+vH+jz3/9r38X83/bv2H/1Pt/+Nv7HxPf/5j4/kfT/7H8V52KF/07Gf/s3ffRv8f9m9z/1b/6V/9N2T/86fm/egLw/7L/6v7y/sc0/Zvf+7/r39z817/e/+pf3//qv/T6jz/tH35+fv6uv7n/sT7/jvo33X/V/T/96/+f+tf6h5+fn5+fn59f/7X8+i96/V/+/5j//s/zj5+fn5+fn5+fX//pv8T89/7T96/u//z8/Pz8/Pz8/Pz6L9J/3n+6/vn5+fn5+fn5+fn5+Qv9G//99S8/Pz8/Pz8/Pz8/Pz///+7/A8SkD0o="},
+{"area":"island","x":4,"z":1,"blocks":"eNrt3DFuwzAQAMFj/v/oIDBgF7EDyHF1O+xSDgVJtzSUmb/XebVmxfoa/vc2gL/hH35+fv6qf/jb/qn7n+5Ayj91/9T9o3/4+c2//Pzmf35+fv3bmP+P/tV//Gn/6L8b2/zPz2/+5efn59e//PpX/+k//s3+0T93dtxv/uPn5zf/8/Pz61/9q//49e9m/5h/H+q4P9s/zj/Mv/z8/Pyd+e/oX/3Lr3/1L/8i/tX+mW2L/80NqM6/wfMP/cPv+1/9q3/59a/+1X/8qf75tQXV/luXv/zX7nvnH3H/uf+t//Rf5/3Pr3/1r/7Vf/zl/r1tQ2z+XbyuzP/88f6v+id+/jPx8x/9q//0r/7Vv/qPP9+/wfmHX//zt/u3fP+3z39m0xcP/+rf7vtP//LrX/3Hr3/1Hz+//mv1H3+6/+LPv7rf++9s/AzG77/8+l//X9sG7z9+fv5S/7Wvv/5z//Pzp/2n7T/R//+rf/XvYwrMnv95/vPz8+s/15+fn5+fP9c/k+0f/f/D9vu35x8/Pz8/Pz8/Pz8/P7/+df35+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fk/4P8G9fkLvQ=="}
+],
+"biome_ids": [9],
+"biomes": [
+{"x":3,"z":-1,"ids":"eNpjYBjZAAABAAAB"},
+{"x":3,"z":0,"ids":"eNpjYBjZAAABAAAB"},
+{"x":3,"z":1,"ids":"eNpjYBjZAAABAAAB"},
+{"x":4,"z":-1,"ids":"eNpjYBjZAAABAAAB"},
+{"x":4,"z":0,"ids":"eNpjYBjZAAABAAAB"},
+{"x":4,"z":1,"ids":"eNpjYBjZAAABAAAB"}
+]
+}

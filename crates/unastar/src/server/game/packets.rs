@@ -392,12 +392,13 @@ impl GameServer {
             McpePacketData::ScriptMessagePacket(pk) => {
                 super::shown::script_said(world, entity, &pk);
             }
+            McpePacketData::SimpleEventPacket(pk) => {
+                super::client_packets::settings::commands_asked(world, entity, &pk);
+            }
             // Nothing here depends on them, and none may change anything: they
-            // ask for commands to be switched on, a second login on this
-            // connection, pack settings or aim assist
-            // (docs/research/unsent-packets-bds-1.26.51.md).
-            McpePacketData::SimpleEventPacket(_)
-            | McpePacketData::SubClientLoginPacket(_)
+            // ask for a second login on this connection, pack settings or aim
+            // assist (docs/research/unsent-packets-bds-1.26.51.md).
+            McpePacketData::SubClientLoginPacket(_)
             | McpePacketData::AutomationClientConnectPacket(_)
             | McpePacketData::ServerSettingsRequestPacket(_)
             | McpePacketData::StructureTemplateDataResponsePacket(_)

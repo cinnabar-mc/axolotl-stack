@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::entity::definition::metadata::EntityMetadata;
+use crate::entity::mob::components::SpawnEntityConfig;
 
 const WATER_MOBS: [&str; 8] = [
     "minecraft:cod",
@@ -507,8 +508,13 @@ fn a_rare_group_of_drowned_brings_a_zombie_nautilus() {
             identifier == "minecraft:drowned"
         };
         plain += fresh.iter().filter(drowned).count();
-        for (mob, ..) in fresh {
-            world.despawn(mob);
+        // The rider's nautilus comes a tick after it, and takes it up another later.
+        for (mob, identifier, ..) in fresh {
+            let waits = world.get::<SpawnEntityConfig>(mob).is_some()
+                || identifier == "minecraft:zombie_nautilus";
+            if !waits {
+                world.despawn(mob);
+            }
         }
         rides
     });

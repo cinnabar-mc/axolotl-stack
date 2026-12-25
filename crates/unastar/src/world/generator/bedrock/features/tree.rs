@@ -42,7 +42,10 @@
 //!   `100.0`), except `poplar_canopy.side_hole_chance`, which is a
 //!   probability in `[0, 1]` (`0.15`).
 //!
-//! Geometry and random draw order are unmeasured: to confirm by BDS fixture.
+//! - Of the poplars' ranges only `trunk_height` is `[a, b)`; canopy height (5 and
+//!   6) and stubs (1 to 4) reach their maximum in BDS.
+//!
+//! Geometry (but for the poplars') and random draw order are unmeasured: to confirm by BDS fixture.
 
 use super::super::generated::{bb, props};
 use super::super::rng::BedrockRandom;
@@ -598,16 +601,15 @@ pub struct CherryCanopy {
 /// `poplar_canopy`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PoplarCanopy {
-    /// Weighted `(value, weight)` cross-section sizes: a cell belongs to a
-    /// full layer when `dx² + dz² <= value`.
+    /// Weighted `(value, weight)`: one more than the reach of the widest layer.
     pub radius: &'static [(i32, i32)],
-    /// Full-width layers.
+    /// Layers above the one around the trunk's stubs.
     pub height: IntRange,
-    /// Probability to drop an outer leaf of a full layer.
+    /// Probability to drop an outer leaf of a layer.
     pub side_hole: f32,
     /// Leaf block.
     pub leaf: u32,
-    /// Log of the foliage support stubs.
+    /// Log of the stubs and of the arms inside a wide crown.
     pub branch: Log,
 }
 
@@ -1597,8 +1599,8 @@ fn cherry_branch(
 /// Poplar trunk: a column whose logs all receive `log_decoration_feature`,
 /// with `amount_of_foliage_support_branches` one-log stubs in distinct
 /// directions at `remaining_trunk_height_above_branches` below the top,
-/// holding the bottom of the column canopy (stub length is not in the data;
-/// one log keeps them inside the crown).
+/// holding the bottom of the canopy: one log long, one to four of them, as on the
+/// 45 poplars BDS saved.
 fn poplar(
     rng: &mut BedrockRandom,
     p: &Params,
@@ -2162,63 +2164,68 @@ fn cherry_row<W: BlockWorld>(
     }
 }
 
-/// Poplar cross-section membership: `dx² + dz² <= size`. The pack's
-/// `radius` values (5..8) are read as this squared-distance bound, which
-/// gives the narrow 5-wide column of a poplar crown (5: rounded, 8: full
-/// square); the exact BDS shape is not observable from data.
+/// Whether a cell is in a poplar's layer of reach `r`: a diamond, one cell
+/// wider towards north-west and south-east.
 #[inline]
-fn poplar_layer(ax: i32, az: i32, size: i32) -> bool {
-    ax * ax + az * az <= size
+fn poplar_layer(dx: i32, dz: i32, r: i32) -> bool {
+    let sum = dx.abs() + dz.abs();
+    dx.abs().max(dz.abs()) <= r && (sum <= r || (dx * dz > 0 && sum == r + 1))
 }
 
-/// Whether a cross-section cell is on the outside (a 4-neighbour outward
-/// leaves the section).
+/// Reach of the layer `depth` below the top of a poplar crown with `height + 1`
+/// layers: it widens to `widest` in the fourth layer, keeps that but for the last
+/// two, and ends in a layer of 2 around the stubs of the trunk.
 #[inline]
-fn poplar_side(ax: i32, az: i32, size: i32) -> bool {
-    !poplar_layer(ax + 1, az, size) || !poplar_layer(ax, az + 1, size)
+fn poplar_reach(depth: i32, height: i32, widest: i32) -> i32 {
+    match height - depth {
+        0 => 2,
+        1 => widest - 1,
+        _ => widest - (3 - depth).max(0),
+    }
 }
 
-/// Poplar column: a tip leaf above the attachment, a narrow cap at the
-/// attachment, `height` full layers below it (outer leaves dropped with
-/// `side_hole_chance`) and a narrow bottom layer.
+/// Poplar crown: `height + 1` layers, the lowest five blocks below the
+/// attachment. Leaves on the outside of a layer are dropped with
+/// `side_hole_chance`. A wide crown is held by four arms of logs in its fourth
+/// layer.
+///
+/// Fitted to the 47 poplars of 18 chunks BDS saved. The order of the draws is
+/// not known.
 fn poplar_canopy<W: BlockWorld>(
     ctx: &mut Ctx<'_, W>,
     sink: &mut LeafSink,
     c: &PoplarCanopy,
     at: BlockPos,
 ) {
-    let size = pick(c.radius, ctx.rng).unwrap_or(0);
-    let h = c.height.sample(ctx.rng).max(1);
-    let reach = (size.max(0) as f32).sqrt() as i32;
-    let narrow = size / 2;
-    let side_hole = c.side_hole;
-    sink.put(ctx, at.above(), c.leaf);
-    layer(ctx, sink, at, 1, reach, c.leaf, |_, ax, az| {
-        poplar_layer(ax, az, narrow)
-    });
-    for d in 1..=h {
-        layer(
-            ctx,
-            sink,
-            at.offset(0, -d, 0),
-            1,
-            reach,
-            c.leaf,
-            |rng, ax, az| {
-                poplar_layer(ax, az, size)
-                    && !(poplar_side(ax, az, size) && rng.probability(side_hole))
-            },
-        );
+    const BELOW: i32 = 5;
+    const ARMS_DEPTH: i32 = 3;
+    let widest = pick(c.radius, ctx.rng).unwrap_or(0) - 1;
+    let height = c.height.sample(ctx.rng).max(1);
+    let top = at.offset(0, height - BELOW, 0);
+    for dir in Direction::ALL {
+        let (dx, dz) = dir.delta();
+        for i in 1..=widest - 4 {
+            let arm = top.offset(dx * i, -ARMS_DEPTH, dz * i);
+            sink.put(ctx, arm, c.branch.along(horizontal_axis(dir)));
+        }
     }
-    layer(
-        ctx,
-        sink,
-        at.offset(0, -h - 1, 0),
-        1,
-        reach,
-        c.leaf,
-        |_, ax, az| poplar_layer(ax, az, narrow),
-    );
+    for depth in 0..=height {
+        let r = poplar_reach(depth, height, widest);
+        for dx in -r..=r {
+            for dz in -r..=r {
+                if !poplar_layer(dx, dz, r) {
+                    continue;
+                }
+                let outside = Direction::ALL.into_iter().any(|dir| {
+                    let (x, z) = dir.delta();
+                    !poplar_layer(dx + x, dz + z, r)
+                });
+                if !(outside && ctx.rng.probability(c.side_hole)) {
+                    sink.put(ctx, top.offset(dx, -depth, dz), c.leaf);
+                }
+            }
+        }
+    }
 }
 
 /// Vines and hanging blocks on the leaves of `canopy` inside `bounds` (the
@@ -2449,16 +2456,33 @@ mod tests {
         assert!(!cherry_skip(&mut rng, &c, 2, 1, 1, 1));
     }
 
+    /// The poplar at (-492, -253) of BDS's seed-1 world, from its top down:
+    /// cells per layer and the rows of the widest.
     #[test]
-    fn poplar_sections_form_a_narrow_column() {
-        assert_eq!(count(1, 2, |ax, az| poplar_layer(ax, az, 5)), 21);
-        assert_eq!(count(1, 2, |ax, az| poplar_layer(ax, az, 8)), 25);
-        assert!(
-            poplar_side(2, 0, 5)
-                && poplar_side(1, 2, 5)
-                && !poplar_side(1, 1, 5)
-                && !poplar_side(0, 0, 5)
-        );
+    fn poplar_layers_are_those_of_bds() {
+        let reaches = |height, widest| -> Vec<i32> {
+            (0..=height)
+                .map(|depth| poplar_reach(depth, height, widest))
+                .collect()
+        };
+        assert_eq!(reaches(5, 4), [1, 2, 3, 4, 3, 2]);
+        assert_eq!(reaches(6, 7), [4, 5, 6, 7, 7, 6, 2]);
+        let row = |dz, r| (-6..=6).filter(move |&dx| poplar_layer(dx, dz, r));
+        let rows: Vec<_> = (-4..=4)
+            .map(|dz| (row(dz, 4).min().unwrap(), row(dz, 4).max().unwrap()))
+            .collect();
+        let bds = [
+            (-1, 0),
+            (-2, 1),
+            (-3, 2),
+            (-4, 3),
+            (-4, 4),
+            (-3, 4),
+            (-2, 3),
+            (-1, 2),
+            (0, 1),
+        ];
+        assert_eq!(rows, bds);
     }
 
     #[test]

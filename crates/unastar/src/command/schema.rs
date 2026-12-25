@@ -148,6 +148,16 @@ impl CommandSchema {
         self.by_name.get(&name.to_ascii_lowercase()).copied()
     }
 
+    /// Every command [`Self::command`] finds, each once, by name: those that are not
+    /// advertised too.
+    #[cfg(test)]
+    pub fn commands(&self) -> Vec<&'static CommandDefinition> {
+        let mut commands: Vec<_> = self.by_name.values().copied().collect();
+        commands.sort_unstable_by_key(|command| command.name.as_str());
+        commands.dedup_by_key(|command| command.name.as_str());
+        commands
+    }
+
     /// The names a command is known by: its name, then its other aliases.
     pub fn names(&self, command: &CommandDefinition) -> Vec<&'static str> {
         let mut names = Vec::new();

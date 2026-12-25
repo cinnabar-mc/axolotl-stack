@@ -21,6 +21,11 @@ impl EndIslands {
         }
     }
 
+    /// The islands of a generator that draws the noise from a random of its own.
+    pub fn from_noise(island_noise: SimplexNoise) -> Self {
+        Self { island_noise }
+    }
+
     /// Sample at Java block coordinates. The native density is independent of Y.
     ///
     /// Both coordinate divisions truncate toward zero, including at negative block
