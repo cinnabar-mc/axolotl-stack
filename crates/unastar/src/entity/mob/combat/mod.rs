@@ -28,6 +28,7 @@ mod bds_knockback;
 #[cfg(test)]
 mod bds_ranged;
 
+pub(crate) use hit::kill_mob;
 pub use hit::{
     DamageOverTimeClock, Hit, HurtTimer, damage_over_time, fire_immune, hurt_mob, hurt_mob_quietly,
     hurt_on_condition, knockback_power_of, knockback_velocity, player_attack, send_actor_event,

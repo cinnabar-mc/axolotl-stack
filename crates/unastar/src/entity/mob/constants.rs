@@ -124,11 +124,11 @@ pub const WING_FLAP_VERTICAL_DRAG: f64 = 0.4;
 /// native adult chicken summon carries 0 where the cow's carries 1, so a
 /// chicken's fall damage is always 0 before its damage sensor is consulted.
 pub const CHICKEN_FALL_DAMAGE_MULTIPLIER: f32 = 0.0;
-/// `AMBIENT_SOUND_INTERVAL` actor data (seconds) of a mob without
 /// Ticks of a mob's life between two looks for the name of its ambient sound,
 /// the first one this long after it spawned. Measured on BDS 1.26.51 for the
 /// drowned under water; that it is a period, and that babies wait too, is ours.
 pub const AMBIENT_NAME_TICKS: u64 = 80;
+/// `AMBIENT_SOUND_INTERVAL` actor data (seconds) of a mob without
 /// `minecraft:ambient_sound_interval`: the native animal classes start at
 /// 6, every other class at 8 (measured from the retained 1.26.51 summons).
 pub const ANIMAL_AMBIENT_SOUND_INTERVAL: f32 = 6.0;

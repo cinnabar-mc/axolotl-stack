@@ -87,6 +87,30 @@ fn creepers_hurt_pigs_like_bds() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// A creeper in water hurts a player for nothing, still knocking it back and
+/// pushing it, as BDS's TNT does (`tnt_water.json`), at every difficulty but
+/// peaceful. That no damage is to scale is no reason to drop the hit.
+#[test]
+fn a_creeper_in_water_knocks_a_player_back() {
+    for difficulty in [Difficulty::Easy, Difficulty::Normal, Difficulty::Hard] {
+        let mut h = server(difficulty);
+        let player = h.player;
+        let feet = FEET - DVec3::X * 3.0;
+        h.set(feet.floor().as_ivec3(), "minecraft:water");
+        h.drain();
+        assert!(in_water(h.world(), feet));
+        let creeper = blow_up(&mut h, feet, false);
+        assert_eq!(lost(&mut h), 0.0, "{difficulty:?}");
+        let hurt = h.world().get::<LastHurt>(player).expect("hurt");
+        assert_eq!(hurt.cause, ActorDamageCause::EntityExplosion);
+        assert_eq!(hurt.attacker, Some(creeper));
+        let motions = motions(&mut h);
+        assert_eq!(motions.len(), 2, "{difficulty:?}: {motions:?}");
+        assert!(motions[0].x > 0.39, "knocked back: {motions:?}");
+        assert!(motions[1].x > motions[0].x + 0.1, "pushed: {motions:?}");
+    }
+}
+
 /// A player beside a creeper takes BDS's damage, scaled by the difficulty as a
 /// mob's hit is, is sent BDS's motions, and the creeper is its attacker.
 #[test]
