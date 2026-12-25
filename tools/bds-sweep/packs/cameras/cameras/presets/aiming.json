@@ -1,0 +1,16 @@
+{
+  "format_version": "1.21.90",
+  "minecraft:camera_preset": {
+    "identifier": "things:aiming",
+    "inherit_from": "minecraft:follow_orbit",
+    "aim_assist": {
+      "preset": "things:aim",
+      "target_mode": "distance",
+      "angle": [
+        15,
+        20
+      ],
+      "distance": 4
+    }
+  }
+}
