@@ -302,6 +302,8 @@ def play(group: str, timeout: float, overrides: dict | None = None, label: str =
         else:
             serve(properties, log, more, r'"(done|failed)":', timeout, name, stamp)
             gather(cases, log)
+            if hook := more.get('after'):
+                cases['world'] = {'rows': [[0, what, value] for what, value in hook(world).items()]}
     finally:
         shutil.rmtree(world, ignore_errors=True)
     file = out / f'{name}-{stamp}.json'

@@ -1,6 +1,7 @@
 """The records BDS 1.26.51 saves with a chunk for its structures (tag 119), kind by kind.
 
     python tools/bds-sweep/structure_records.py [--seed 12345] [--out FILE] [KIND ...]
+    python tools/bds-sweep/structure_records.py fixture FILE ...
 
 One start of BDS on a fresh world: the console asks `/locate structure` for each kind, a ticking area makes it generate the chunks around
 the answer, and after the stop the records are read out of the saved world, raw. A kind none of whose chunks has a record is listed with
@@ -146,5 +147,65 @@ def db_values(db: dict, near: set) -> list[bytes]:
     return [value for key, value in db.items() if chunk_of(key) in near]
 
 
+def parts(record: bytes) -> dict:
+    """A record taken apart: names, boxes `[id, least corner, greatest corner]`, `[box, name, whole]` of the packs' structures, `[box, name, kind, whole]` of those built in code."""
+    at = 0
+
+    def ints(count: int) -> list[int]:
+        nonlocal at
+        out = list(struct.unpack_from(f'<{count}i', record, at))
+        at += 4 * count
+        return out
+
+    version, count = ints(2)
+    names = {}
+    for _ in range(count):
+        number, = ints(1)
+        length, = struct.unpack_from('<H', record, at)
+        names[number] = record[at + 2:at + 2 + length].decode()
+        at += 2 + length
+    out = {'names': names, 'boxes': [ints(7) for _ in range(ints(1)[0])], 'packs': [ints(3) for _ in range(ints(1)[0])], 'code': [ints(4) for _ in range(ints(1)[0])]}
+    if version != 1 or at != len(record):
+        raise ValueError('another layout')
+    return out
+
+
+def fixture(files: list[Path], most: int = 4) -> None:
+    """`structure_records.json`: up to `most` raw records of every kind found in the runs, the ones with most boxes first, and the kinds that had none."""
+    import hashlib
+
+    import summarize
+
+    kinds: dict[str, dict] = {}
+    for file in files:
+        for name, place in json.loads(file.read_text(encoding='utf-8'))['structures'].items():
+            if 'at' not in place:
+                continue
+            dimension, kind = name.split('/')
+            # Another structure may reach into the same chunks.
+            own = {at: record for at, record in place['records'].items() if f'minecraft:{kind}'.encode().hex() in record}
+            row = kinds.setdefault(name, {'dimension': NUMBER[dimension], 'at': place['at'], 'chunks with it': f"{len(own)} of {place['chunks saved']} read", 'records': {}})
+            row.setdefault('blocks seen', place['blocks seen'])
+            if not row['records']:
+                row['records'] = dict(sorted(own.items(), key=lambda one: -len(one[1]))[:most])
+    lines = ',\n'.join(f'  {json.dumps(name)}: {json.dumps(row)}' for name, row in sorted(kinds.items(), key=lambda one: (not one[1]['records'], one[0])))
+    text = f'{{\n "structures": {{\n{lines}\n }}\n}}\n'
+    path = 'structure_records.json'
+    (summarize.MEASURED / path).write_bytes(text.encode())
+    summarize.update_manifest('structure_records', {
+        'source': 'bds_sweep', 'bds_version': summarize.BDS_VERSION, 'harness': f'tools/bds-sweep (structure_records.py) at {summarize.harness_revision()}',
+        'sweeps': [{'dir': file.stem, 'items': len(kinds)} for file in files], 'files': [{'path': path, 'rows': len(kinds), 'sha256': hashlib.sha256(text.encode()).hexdigest()}],
+        'method': 'plain worlds of seed 12345: /locate of every kind, its chunks made by a ticking area, the records of tag 119 of the saved chunks as hex, by chunk',
+    })
+    for name, row in kinds.items():
+        for record in list(row['records'].values())[:1]:
+            print(name, row['chunks with it'], parts(bytes.fromhex(record)))
+        if not row['records']:
+            print(name, 'none,', row['chunks with it'], row['blocks seen'])
+
+
 if __name__ == '__main__':
-    main()
+    if sys.argv[1:2] == ['fixture']:
+        fixture([Path(one) for one in sys.argv[2:]])
+    else:
+        main()

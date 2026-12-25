@@ -538,7 +538,7 @@ the same, minecarts, pigs and armor stands stand where they were asked to.
 
 What the record is and how it is laid out: `dimensions-bds-1.26.51.md`. Whether BDS goes by it was asked by changing it while the server was down [`structure_record`; `mobs/structure_record.json`: two creative
 players in the Nether of seed 12345, one on a plain floor of nether brick 1,200 blocks from any known fortress, one in a real fortress; every mob taken away as it came. The control, the seed and
-the quarters runs back each other up; each case was played once or twice].
+the quarters runs back each other up; the records that keep BDS out were played twice].
 
 - **BDS spawns by the record.** The floor without one had 2,200 mobs in 2,400 ticks and not one blaze or wither skeleton; with a fortress's record written onto its chunks 298, and in 6,000 ticks 795.
 - **It goes by the pieces.** Where the record had only the box around the structure nothing of a fortress came (0 against 188 in the same run), and what came stood in the middle column of the piece. The floor may be anything: netherrack 99,
@@ -551,13 +551,26 @@ the quarters runs back each other up; each case was played once or twice].
 
 | Given to a saved chunk | After one session | After two |
 |---|---|---|
-| nothing (14 chunks) | 5 have a fortress | the same 5 |
-| a record that names nothing: version 1, four counts of 0 (13; 53 in another run) | none has one, but 11 of 13 and 46 of 53 records are deleted | 4 have a fortress |
-| a name and no box (14) | none has one, 11 records are deleted | 3 have a fortress |
-| **a name with one box that is inside out** (11) | all 11 as given | all 11 as given |
+| nothing (14 chunks) | 5 and 5 have a fortress | the same |
+| a record that names nothing: version 1, four counts of 0 (13; 53 in another run) | none has one, but 11 and 10 of 13 and 46 of 53 records are deleted | 4 and 4 have a fortress |
+| a name and no box (14) | none has one, 11 and 12 records are deleted | 3 and 4 have a fortress |
+| **a name with one box that is inside out** (11) | all 11 as given, twice | all 11 as given, twice |
 
   The last one, for any chunk: `0100000001000000 00000000 1200 "minecraft:fortress" 01000000 00000000 010000000100000001000000 000000000000000000000000 00000000 01000000 00000000000000000000000001000000`. BDS has records with such
   boxes of its own. Not tried: whether it also holds back the structures of the Overworld, and whether a name BDS does not know does the same.
+- **Which kinds have one** [`structure_records.json`: raw records of each, seed 12345; for every kind without one the blocks that show it stands in the saved chunks]:
+
+| Kind | List | Its boxes |
+|---|---|---|
+| `minecraft:fortress` | built in code, kind 0 | the whole and every piece, cut to the chunk |
+| `minecraft:monument` | code, kind 0 | the whole and one piece of the same size, 58 x 58, y 39 to 61 |
+| `minecraft:swamp_hut` | code, kind **-3** | the whole and one piece of the same size (7 x 7 x 9) |
+| `minecraft:pillager_outpost` | code, kind **-3** | the whole, y 63 to 319, and the pieces |
+| `minecraft:desert_pyramid`, `minecraft:jungle_pyramid`, `minecraft:igloo` | code, kind 0 | the whole and one piece of the same size, but the piece where it was built and the whole still at y 64: a jungle pyramid's at 73 to 82 and 64 to 73 |
+| `minecraft:trail_ruins`, `minecraft:trial_chambers`, the abandoned camps | of the packs | the whole and the pieces |
+| **none**: village, mansion, mineshaft, stronghold, ancient city, shipwreck, ocean ruins, buried treasure, ruined portal, bastion remnant, end city | | |
+
+  `/locate` knows the hut, both pyramids and the igloo only as `temple`.
 - When BDS saves a record it did not change, the boxes and the parts come in the reverse order, every time (23 of 23). Compare what a record says, not its bytes.
 
 ## Raids, ravagers and bells (for #204 and #214)

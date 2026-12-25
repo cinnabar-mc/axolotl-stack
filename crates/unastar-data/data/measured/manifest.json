@@ -7878,6 +7878,33 @@
     }
    ]
   },
+  "structure_records": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "structure_records.json",
+     "rows": 21,
+     "sha256": "74c2433605ed3a8ce1b955ba4cae235f8b7bfa8b14e8c72be5c8051186351cb0"
+    }
+   ],
+   "harness": "tools/bds-sweep (structure_records.py) at 01203b7f7f0c84f4ad45b71d16d08de559885080",
+   "method": "plain worlds of seed 12345: /locate of every kind, its chunks made by a ticking area, the records of tag 119 of the saved chunks as hex, by chunk",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "kinds",
+     "items": 21
+    },
+    {
+     "dir": "kinds2",
+     "items": 21
+    },
+    {
+     "dir": "kinds3",
+     "items": 21
+    }
+   ]
+  },
   "technical": {
    "bds_version": "1.26.51",
    "files": [
