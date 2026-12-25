@@ -231,6 +231,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a bee that goes into its hive in love comes out without it; the wait until it may breed again stands still indoors: `minecraft:bee/breedable`
 - a bell is heard up to 32 blocks away (BDS was seen to send one home from 32; no farther one was tried): `minecraft:villager_v2/behavior.hide`
 - a bite shows the block's destroy particles: `minecraft:rabbit/behavior.raid_garden`
+- a block set around a pearl (the lid of a stasis chamber) lands its thrower on top of it: `minecraft:ender_pearl`
 - a block that stops rain (native blocksPrecipitation) over a mob keeps it off: `minecraft:enderman/hurt_on_condition`
 - a block without a way is left alone for 2,400 ticks, at most 64 of them: `minecraft:villager_v2/behavior.harvest_farm_block`
 - a blocked axis comes back with this share of its speed, or stops below 0.1 a tick: `minecraft:sulfur_cube/bounciness`
