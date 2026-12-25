@@ -53,3 +53,4 @@ pub use systems::{
     on_block_changed, register_chunk_systems, request_column, world_to_chunk_coords,
     world_to_local_coords,
 };
+pub(crate) use systems::{ByItself, by_itself};

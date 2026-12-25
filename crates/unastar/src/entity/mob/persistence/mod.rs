@@ -115,7 +115,7 @@ pub struct Restoring;
 /// The actor gave or took something since it was last copied: an item, or
 /// itself in place of one. So did a loose actor that was never copied: it was in
 /// an inventory, a block or a mob before. Its chunk then counts as changed
-/// ([`Unsaved::Edited`]), so that a save copies it in the same tick as the
+/// ([`Unsaved::Exchanged`]), so that a save copies it in the same tick as the
 /// players. Otherwise a crash could leave the item on both sides, or on none.
 /// Set by [`mark_exchanged`], and by [`note_exchanges`] for what a mob holds,
 /// wears and carries and for loose actors.
@@ -360,8 +360,13 @@ pub fn restore_some_actors(world: &mut World, chunk: Entity, most: usize) {
 /// Why a loaded chunk has something to write.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unsaved {
-    /// It changed since it was last written, an actor stored with it died, or
-    /// one in it exchanged something ([`Exchanged`]).
+    /// Something in it may have come from a player or gone to one since it was
+    /// last written: a block or container changed that does not change by
+    /// itself, an actor stored with it died, or one in it exchanged something
+    /// ([`Exchanged`]). It is written in one tick with the players.
+    Exchanged,
+    /// It only changed by itself since it was last written: something grew,
+    /// flowed or burned.
     Edited,
     /// Mobs stand in it or storage lists actors for it. Only a copy tells
     /// whether they changed.
@@ -389,10 +394,12 @@ pub fn unsaved_chunks(world: &mut World) -> Vec<(Entity, Unsaved)> {
         .iter(world)
         .filter_map(|(chunk, pos, flags, store)| {
             let inside = occupied.get(&pos.as_tuple());
-            let unsaved = if flags.is_dirty() && !flags.is_untouched()
+            let unsaved = if flags.is_exchanged()
                 || inside == Some(&true)
                 || store.is_some_and(|store| store.stored.iter().any(died))
             {
+                Unsaved::Exchanged
+            } else if flags.is_dirty() && !flags.is_untouched() {
                 Unsaved::Edited
             } else if inside.is_some() || store.is_some_and(|store| !store.is_empty()) {
                 Unsaved::Actors
@@ -420,9 +427,10 @@ fn occupied_chunks(world: &mut World) -> HashMap<(i32, i32), bool> {
     occupied
 }
 
-/// Which of `chunks` hold something that a save without the players would tear
-/// from them: an actor that exchanged something ([`Exchanged`]), or the record
-/// of one that is gone, whose items a player may have.
+/// Which of `chunks` a save without the players would tear from them: blocks or
+/// containers changed there and not by themselves, an actor in it exchanged
+/// something ([`Exchanged`]), or it has the record of one that is gone, whose
+/// items a player may have.
 pub fn chunks_with_exchanges(world: &mut World, chunks: &[Entity]) -> Vec<Entity> {
     if chunks.is_empty() {
         return Vec::new();
@@ -437,13 +445,18 @@ pub fn chunks_with_exchanges(world: &mut World, chunks: &[Entity]) -> Vec<Entity
     let mut held = chunks.to_vec();
     held.retain(|&chunk| {
         let position = world.get::<ChunkPosition>(chunk);
+        let changed = world
+            .get::<ChunkStateFlags>(chunk)
+            .is_some_and(ChunkStateFlags::is_exchanged);
         let lists_gone = || {
             let store = world.get::<ChunkActorStore>(chunk);
             store
                 .zip(gone)
                 .is_some_and(|(store, gone)| store.stored.iter().any(|id| gone.contains(id)))
         };
-        position.is_some_and(|position| exchanged.contains(&position.as_tuple())) || lists_gone()
+        changed
+            || position.is_some_and(|position| exchanged.contains(&position.as_tuple()))
+            || lists_gone()
     });
     held
 }

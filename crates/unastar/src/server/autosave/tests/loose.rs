@@ -2,11 +2,17 @@
 //! merged while a pass runs, a chunk unloads or the server stops, storage has
 //! every item once.
 
+use zuri_nbt::tag;
+
 use super::*;
+use crate::block_entity::item_to_nbt;
 use crate::entity::components::{DroppedItem, ItemEntityStack, MainInventory, Velocity};
 use crate::entity::spawn_item_drop;
 use crate::item::ItemStack;
-use crate::server::game::world_stack;
+use crate::server::connect::player_data;
+use crate::server::game::roster::AccountLease;
+use crate::server::game::{PlayerSpawnData, block_actors, world_stack};
+use crate::world::ecs::ChunkData;
 
 const DIAMOND: &str = "minecraft:diamond";
 
@@ -17,12 +23,8 @@ fn field<'a>(record: &'a NBTTag, name: &str) -> Option<&'a NBTTag> {
     }
 }
 
-/// The diamonds a stored actor's record holds as an item: their count and
-/// damage.
-fn diamonds_in(actor: &StoredActor) -> Option<(u8, i16)> {
-    let mut nbt = actor.nbt.as_slice();
-    let record = NBTTag::read(&mut nbt, zuri_nbt::encoding::LittleEndian).unwrap();
-    let item = field(&record, "Item")?;
+/// The diamonds in an item compound: their count and damage.
+fn diamonds_of(item: &NBTTag) -> Option<(u8, i16)> {
     match (
         field(item, "Name"),
         field(item, "Count"),
@@ -37,19 +39,65 @@ fn diamonds_in(actor: &StoredActor) -> Option<(u8, i16)> {
     }
 }
 
-/// The diamonds stored on the ground of `chunks` and with the player, each
-/// actor once however many chunks list it: count and damage of each stack.
-fn stored_diamonds(
-    store: &TestWorld,
-    players: &TestPlayers,
-    chunks: &[(i32, i32)],
-) -> Vec<(u8, i16)> {
+/// The diamonds a stored actor's record holds as an item.
+fn diamonds_in(actor: &StoredActor) -> Option<(u8, i16)> {
+    let mut nbt = actor.nbt.as_slice();
+    let record = NBTTag::read(&mut nbt, zuri_nbt::encoding::LittleEndian).unwrap();
+    diamonds_of(field(&record, "Item")?)
+}
+
+/// The diamonds in the block actors of a chunk.
+fn diamonds_in_blocks(chunk: &Chunk) -> Vec<(u8, i16)> {
+    let mut found = Vec::new();
+    for actor in chunk.block_entities() {
+        let Some(Ok(compound)) = actor.bedrock_compound() else {
+            continue;
+        };
+        if let Some(NBTTag::List(items)) = compound.0.get("Items") {
+            found.extend(items.0.iter().filter_map(diamonds_of));
+        }
+    }
+    found
+}
+
+/// Fills or empties the block actor at `at`, as a container is saved.
+fn put_into_block(world: &mut World, at: IVec3, stack: Option<&ItemStack>) {
+    let items = stack.map(|stack| NBTTag::Compound(item_to_nbt(stack)));
+    let chest = tag::Compound::builder()
+        .with_string("id", "Chest")
+        .with_int("x", at.x)
+        .with_int("y", at.y)
+        .with_int("z", at.z)
+        .with_list("Items", tag::List(items.into_iter().collect()))
+        .build();
+    block_actors::write(world, at, chest).expect("a loaded chunk");
+}
+
+/// The diamonds stored on the ground and in the blocks of `chunks`, each actor
+/// once however many chunks list it: count and damage of each stack.
+fn stored_in_chunks(store: &TestWorld, chunks: &[(i32, i32)]) -> Vec<(u8, i16)> {
     let on_ground: HashMap<i64, StoredActor> = chunks
         .iter()
         .flat_map(|&chunk| store.actors(chunk))
         .map(|actor| (actor.unique_id, actor))
         .collect();
     let mut found: Vec<(u8, i16)> = on_ground.values().filter_map(diamonds_in).collect();
+    let stored = store.stored.lock();
+    for chunk in chunks {
+        if let Some((chunk, _)) = stored.chunks.get(chunk) {
+            found.extend(diamonds_in_blocks(chunk));
+        }
+    }
+    found
+}
+
+/// The diamonds stored in `chunks` ([`stored_in_chunks`]) and with the player.
+fn stored_diamonds(
+    store: &TestWorld,
+    players: &TestPlayers,
+    chunks: &[(i32, i32)],
+) -> Vec<(u8, i16)> {
+    let mut found = stored_in_chunks(store, chunks);
     if let Some(record) = players.records.lock().get(&player_uuid()) {
         let held = record.inventory.iter();
         let held = held.filter(|stack| stack.item_id == DIAMOND && stack.count > 0);
@@ -214,33 +262,85 @@ fn a_chunk_with_a_thrown_item_unloads_after_the_next_pass() {
     });
 }
 
-/// Without a pass to come a chunk does not wait for one.
+/// Without an interval no pass would come, so the chunk asks for one.
 #[test]
-fn a_chunk_that_no_pass_will_save_unloads_at_once() {
+fn without_an_interval_a_chunk_that_waits_asks_for_a_pass() {
     on_big_stack(|| async {
         let store = Arc::new(TestWorld::default());
         let mut live = Live::new(store.clone());
         live.autosave().interval = None;
+        live.autosave().wait = None;
         let chunk = live.load_chunk(0, 0);
         let stack = diamonds(live.world(), 1, 0);
         drop_at(live.world(), middle((0, 0)), stack);
-        live.unload(chunk);
-        live.world().resource_mut::<ColumnLoads>().wait_for_saves();
+        live.expire(chunk);
+        live.tick_until("the chunk unloads", |live| {
+            live.world().get_entity(chunk).is_err()
+        })
+        .await;
         assert_eq!(store.actors((0, 0)).len(), 1);
+        live.finish_pass().await;
+        assert_eq!(live.autosave().wait, None);
     });
 }
 
-/// Diamonds told apart by their damage, held by a player or lying about on a few
-/// chunks, and when each last moved.
+/// What dropped because something burned or grew may be gone again before a save
+/// copied it, with the player who took it. Its chunk still tells.
+#[test]
+fn a_chunk_something_dropped_in_waits_for_the_pass_without_it() {
+    on_big_stack(|| async {
+        let mut live = Live::new(Arc::new(TestWorld::default()));
+        let chunk = live.load_chunk(0, 0);
+        only_autosave(live.world());
+        live.grow(1, "minecraft:diamond_block");
+        let waits = |live: &mut Live| !wait_for_pass(live.world(), &[chunk]).is_empty();
+        assert!(!waits(&mut live), "nobody has anything to do with that");
+        let stack = diamonds(live.world(), 1, 0);
+        let item = by_itself_drop(live.world(), stack);
+        live.world().despawn(item);
+        assert!(waits(&mut live));
+        only_autosave(live.world());
+        assert!(!waits(&mut live));
+    });
+}
+
+fn by_itself_drop(world: &mut World, stack: ItemStack) -> Entity {
+    let mut item = None;
+    by_itself(world, |world| {
+        item = Some(drop_at(world, middle((0, 0)), stack));
+    });
+    item.unwrap()
+}
+
+/// Where the player with the diamonds is.
+enum Seat {
+    Playing(Entity),
+    /// Its connection has the account and read its record. The game does not
+    /// know of it yet.
+    Joining(AccountLease, Option<PlayerData>),
+    Gone,
+}
+
+/// Where a diamond is in the world.
+#[derive(Debug, Clone, Copy)]
+enum Place {
+    Held,
+    Ground(Entity),
+    Block(IVec3),
+}
+
+/// Diamonds told apart by their damage, held by a player, lying about or in
+/// blocks on a few chunks, and when each last moved.
 struct Hoard {
     live: Live,
     store: Arc<TestWorld>,
     players: Arc<TestPlayers>,
-    player: Entity,
+    seat: Seat,
+    session: SessionId,
     random: StdRng,
     /// Steps so far.
     now: u64,
-    /// When each diamond last went from the player to the ground or back.
+    /// When each diamond last went from the player into the world or back.
     exchanged: BTreeMap<i16, u64>,
     /// When each last went into another chunk on the ground.
     drifted: BTreeMap<i16, u64>,
@@ -256,24 +356,83 @@ impl Hoard {
     const DIAMONDS: i16 = 8;
 
     async fn new(seed: u64) -> Self {
-        let (mut live, store, players, player) = with_player().await;
-        for damage in 0..Self::DIAMONDS {
-            let stack = diamonds(live.world(), 1, damage);
-            hold(live.world(), player, damage as usize, stack);
-        }
+        let store = Arc::new(TestWorld::default());
         let all = || (0..Self::DIAMONDS).map(|damage| (damage, 0)).collect();
-        Self {
-            live,
+        let mut hoard = Self {
+            live: Live::new(store.clone()),
             store,
-            players,
-            player,
+            players: Arc::new(TestPlayers::default()),
+            seat: Seat::Gone,
+            session: 0,
             random: StdRng::seed_from_u64(seed),
             now: 0,
             exchanged: all(),
             drifted: all(),
             pass: None,
             saved: None,
+        };
+        hoard.start().await;
+        for damage in 0..Self::DIAMONDS {
+            hoard.put(damage, Place::Held);
         }
+        hoard
+    }
+
+    /// Another server on what the last one left in storage, with the player and
+    /// every chunk in it.
+    async fn start(&mut self) {
+        self.seat = Seat::Gone;
+        self.live = Live::new(self.store.clone());
+        self.live
+            .world()
+            .insert_resource(PlayerProviderResource(self.players.clone()));
+        self.live.autosave().saves_per_tick = 1;
+        self.live.load_chunk(0, 0);
+        self.connect().await;
+        self.enter();
+        for (x, z) in Self::CHUNKS {
+            self.live.load_chunk(x, z);
+        }
+        self.pass = None;
+    }
+
+    /// The account logs in, as `accept_join_sequence` lets it.
+    async fn connect(&mut self) {
+        self.session += 1;
+        let roster = self.live.world().resource::<OnlineRoster>().clone();
+        let lease = roster.lease(self.session, player_uuid());
+        let lease = lease.expect("no other session has the account");
+        let record = self.record(&lease).await;
+        self.seat = Seat::Joining(lease, record);
+    }
+
+    async fn record(&self, lease: &AccountLease) -> Option<PlayerData> {
+        let left = lease.left_behind();
+        player_data(left.as_deref(), Some(&*self.players), player_uuid())
+            .await
+            .expect("a whole record")
+    }
+
+    /// The game loop spawns the player that logged in.
+    fn enter(&mut self) {
+        let Seat::Joining(lease, saved_data) = std::mem::replace(&mut self.seat, Seat::Gone) else {
+            panic!("nobody logged in");
+        };
+        let (outbound_tx, outbound) = mpsc::channel(4096);
+        self.live.outbound.push(outbound);
+        let player = self.live.server.spawn_player(PlayerSpawnData {
+            session_id: self.session,
+            display_name: "hoarder".into(),
+            xuid: None,
+            uuid: Some(player_uuid().to_string()),
+            runtime_id: self.session as i64,
+            position: DVec3::new(0.5, 17.7, 0.5),
+            outbound_tx,
+            saved_data,
+            chunk_radius: 0,
+        });
+        lease.keep();
+        self.seat = Seat::Playing(player.expect("the player joins"));
     }
 
     fn loaded(&mut self, loaded: bool) -> Vec<(i32, i32)> {
@@ -283,12 +442,66 @@ impl Hoard {
         chunks
     }
 
-    fn held(&mut self) -> Vec<i16> {
-        let player = self.player;
-        let inventory = self.live.world().get::<MainInventory>(player).unwrap();
-        let stacks = inventory.0.slots().iter();
-        let stacks = stacks.filter(|stack| stack.item_id() == DIAMOND);
-        stacks.map(|stack| stack.damage).collect()
+    /// Each diamond has a block of its own in every chunk.
+    fn block_of((x, z): (i32, i32), damage: i16) -> IVec3 {
+        IVec3::new(x * 16 + i32::from(damage), 30, z * 16)
+    }
+
+    /// The diamonds in the world and what the player has in it.
+    fn places(&mut self) -> Vec<(i16, Place)> {
+        let mut places = Vec::new();
+        if let Seat::Playing(player) = self.seat {
+            let inventory = self.live.world().get::<MainInventory>(player).unwrap();
+            let stacks = inventory.0.slots().iter();
+            let diamonds = stacks.filter(|stack| stack.item_id() == DIAMOND);
+            places.extend(diamonds.map(|stack| (stack.damage, Place::Held)));
+        }
+        let lying = on_ground(self.live.world()).into_iter();
+        places.extend(lying.map(|(item, stack)| (stack.damage, Place::Ground(item))));
+        for chunk in self.loaded(true) {
+            let entity = self.live.load_chunk(chunk.0, chunk.1);
+            let data = self.live.world().get::<ChunkData>(entity).unwrap();
+            let inside = diamonds_in_blocks(&data.inner).into_iter();
+            places.extend(inside.map(|(_, damage)| {
+                let block = Self::block_of(chunk, damage);
+                (damage, Place::Block(block))
+            }));
+        }
+        places
+    }
+
+    /// Puts diamond `damage` there, or on the ground where that item lies.
+    fn put(&mut self, damage: i16, to: Place) {
+        let stack = diamonds(self.live.world(), 1, damage);
+        match (to, &self.seat) {
+            (Place::Held, Seat::Playing(player)) => {
+                let player = *player;
+                hold(self.live.world(), player, damage as usize, stack);
+            }
+            (Place::Held, _) => panic!("nobody is there to hold it"),
+            (Place::Ground(item), _) => {
+                self.live
+                    .world()
+                    .entity_mut(item)
+                    .insert(ItemEntityStack(stack));
+            }
+            (Place::Block(at), _) => put_into_block(self.live.world(), at, Some(&stack)),
+        }
+    }
+
+    fn take(&mut self, damage: i16, from: Place) {
+        match (from, &self.seat) {
+            (Place::Held, Seat::Playing(player)) => {
+                let player = *player;
+                let nothing = ItemStack::empty();
+                hold(self.live.world(), player, damage as usize, nothing);
+            }
+            (Place::Held, _) => {}
+            (Place::Ground(item), _) => {
+                self.live.world().despawn(item);
+            }
+            (Place::Block(at), _) => put_into_block(self.live.world(), at, None),
+        }
     }
 
     /// One thing happens, then the server's own work of a tick, without the
@@ -296,54 +509,75 @@ impl Hoard {
     async fn step(&mut self) {
         self.now += 1;
         let (loaded, unloaded) = (self.loaded(true), self.loaded(false));
-        let lying = on_ground(self.live.world());
         let to = loaded.choose(&mut self.random).copied();
-        let any = lying.choose(&mut self.random).cloned();
+        let plays = matches!(self.seat, Seat::Playing(_));
+        let (held, elsewhere): (Vec<_>, Vec<_>) = self
+            .places()
+            .into_iter()
+            .partition(|(_, place)| matches!(place, Place::Held));
+        let held = held.choose(&mut self.random).map(|(damage, _)| *damage);
+        let elsewhere = elsewhere.choose(&mut self.random).copied();
         match self.random.gen_range(0..100) {
-            0..25 => {
-                let held = self.held();
-                if let (Some(&damage), Some(to)) = (held.choose(&mut self.random), to) {
-                    hold(
-                        self.live.world(),
-                        self.player,
-                        damage as usize,
-                        ItemStack::empty(),
-                    );
-                    let stack = diamonds(self.live.world(), 1, damage);
-                    drop_at(self.live.world(), middle(to), stack);
+            roll @ 0..24 => {
+                if let (Some(damage), Some(to)) = (held, to) {
+                    self.take(damage, Place::Held);
+                    if roll < 12 {
+                        let stack = diamonds(self.live.world(), 1, damage);
+                        drop_at(self.live.world(), middle(to), stack);
+                    } else {
+                        self.put(damage, Place::Block(Self::block_of(to, damage)));
+                    }
                     self.exchanged.insert(damage, self.now);
                 }
             }
-            25..45 => {
-                if let Some((item, stack)) = any {
-                    self.live.world().despawn(item);
-                    let damage = stack.damage;
-                    hold(self.live.world(), self.player, damage as usize, stack);
+            24..44 if plays => {
+                if let Some((damage, place)) = elsewhere {
+                    self.take(damage, place);
+                    self.put(damage, Place::Held);
                     self.exchanged.insert(damage, self.now);
                 }
             }
-            45..55 => {
-                if let (Some((item, stack)), Some(to)) = (any, to) {
+            44..50 => {
+                if let (Some((damage, Place::Ground(item))), Some(to)) = (elsewhere, to) {
                     self.live.walk(item, to);
-                    self.drifted.insert(stack.damage, self.now);
+                    self.drifted.insert(damage, self.now);
                 }
             }
-            55..70 => {
+            50..64 => {
                 if let Some(&(x, z)) = unloaded.choose(&mut self.random) {
                     self.live.load_chunk(x, z);
                 }
             }
-            70..80 => {
+            64..74 => {
                 if let Some((x, z)) = to {
                     let chunk = self.live.load_chunk(x, z);
                     self.live.expire(chunk);
                 }
             }
-            80..90 => {
+            74..79 => {
+                // Something grows. The chunk may be written on its own.
+                if let Some((x, z)) = to {
+                    let chunk = self.live.load_chunk(x, z);
+                    let mut flags = self.live.world().get_mut::<ChunkStateFlags>(chunk);
+                    flags.as_mut().unwrap().mark_changed_by_itself();
+                }
+            }
+            79..87 => {
                 if self.live.autosave().pass.is_none() {
                     self.live.autosave().wait = Some(0);
                 }
             }
+            roll @ 87..100 => match self.seat {
+                Seat::Playing(_) if roll < 93 => {
+                    self.live.server.player_leaves(self.session).await;
+                    self.seat = Seat::Gone;
+                }
+                Seat::Playing(_) => {}
+                Seat::Gone => self.connect().await,
+                // The connection breaks before the game knows of it.
+                Seat::Joining(..) if roll < 90 => self.seat = Seat::Gone,
+                Seat::Joining(..) => self.enter(),
+            },
             _ => {}
         }
         let refuse = self.random.gen_bool(0.04);
@@ -353,6 +587,7 @@ impl Hoard {
     /// A tick whose writes all end within it, or all fail with `refuse`.
     async fn tick(&mut self, refuse: bool) {
         self.store.refuse(refuse);
+        self.players.refusing.store(refuse, Ordering::SeqCst);
         let world = self.live.world();
         // Passes only when the steps ask for one.
         if world.resource::<Autosave>().wait != Some(0) {
@@ -378,6 +613,7 @@ impl Hoard {
             self.saved = self.pass.take().or(self.saved);
         }
         self.store.refuse(false);
+        self.players.refusing.store(false, Ordering::SeqCst);
     }
 
     /// Ends the pass under way and runs another one in which nothing fails.
@@ -394,15 +630,30 @@ impl Hoard {
         assert_eq!(self.saved, Some(self.now));
     }
 
-    /// Every diamond is in one place: with the player, in the world or in a
-    /// chunk that is not loaded.
-    fn check(&mut self) {
-        let mut found = self.held();
-        let lying = on_ground(self.live.world());
-        found.extend(lying.iter().map(|(_, stack)| stack.damage));
+    /// Every diamond is in one place: in the world, in a chunk that is not
+    /// loaded, or with the player, who may have left with it.
+    async fn check(&mut self) {
+        let mut found: Vec<i16> = self
+            .places()
+            .into_iter()
+            .map(|(damage, _)| damage)
+            .collect();
+        let away = match &self.seat {
+            Seat::Playing(_) => None,
+            Seat::Joining(_, record) => record.clone(),
+            Seat::Gone => {
+                // What the next login would find.
+                let roster = self.live.world().resource::<OnlineRoster>().clone();
+                let lease = roster.lease(SessionId::MAX, player_uuid());
+                self.record(&lease.expect("it left")).await
+            }
+        };
+        let carried = away.into_iter().flat_map(|record| record.inventory);
+        let carried = carried.filter(|stack| stack.item_id == DIAMOND);
+        found.extend(carried.map(|stack| stack.damage));
         for chunk in self.loaded(false) {
-            let stored = self.store.actors(chunk);
-            found.extend(stored.iter().filter_map(diamonds_in).map(|(_, d)| d));
+            let stored = stored_in_chunks(&self.store, &[chunk]).into_iter();
+            found.extend(stored.map(|(_, damage)| damage));
         }
         found.sort_unstable();
         assert!(found.into_iter().eq(0..Self::DIAMONDS), "in the server");
@@ -419,9 +670,9 @@ impl Hoard {
     }
 
     /// Kills the server and starts another one on its storage. Between two
-    /// passes storage has every diamond once, whoever had it then, but for
-    /// what went into another chunk since: decision 0073. During a pass, some
-    /// chunks are newer than the player.
+    /// passes storage has every diamond once, whoever had it then and wherever
+    /// that one went, but for what went into another chunk since: decision 0073.
+    /// During a pass, some chunks are newer than the player.
     async fn crash(&mut self) {
         let between = self.live.autosave().pass.is_none();
         let times = self.stored();
@@ -438,22 +689,17 @@ impl Hoard {
         self.start().await;
         // What was lost or doubled is put right, so that the next crash is
         // checked too.
+        let found = self.places();
         for (damage, times) in times {
-            let lying = on_ground(self.live.world()).into_iter();
-            let mut lying: Vec<Entity> = lying
-                .filter(|(_, stack)| stack.damage == damage)
-                .map(|(item, _)| item)
-                .collect();
-            let held = self.held().contains(&damage);
-            assert_eq!(lying.len() + usize::from(held), times, "diamond {damage}");
-            if held || lying.len() > 1 {
-                let kept = usize::from(!held);
-                for item in lying.drain(kept..) {
-                    self.live.world().despawn(item);
-                }
-            } else if lying.is_empty() {
-                let stack = diamonds(self.live.world(), 1, damage);
-                hold(self.live.world(), self.player, damage as usize, stack);
+            let mut places = found.iter().filter(|(found, _)| *found == damage);
+            let first = places.next().copied();
+            let others: Vec<Place> = places.map(|(_, place)| *place).collect();
+            assert_eq!(usize::from(first.is_some()) + others.len(), times);
+            for place in others {
+                self.take(damage, place);
+            }
+            if first.is_none() {
+                self.put(damage, Place::Held);
             }
         }
         self.saved = None;
@@ -468,37 +714,16 @@ impl Hoard {
         self.start().await;
         self.saved = Some(self.now);
     }
-
-    /// Another server on what the last one left in storage, everything loaded.
-    async fn start(&mut self) {
-        let mut live = Live::new(self.store.clone());
-        live.world()
-            .insert_resource(PlayerProviderResource(self.players.clone()));
-        live.load_chunk(0, 0);
-        self.player = live.join().await;
-        live.autosave().saves_per_tick = 1;
-        let record = self.players.records.lock().get(&player_uuid()).cloned();
-        for stack in record.into_iter().flat_map(|record| record.inventory) {
-            if stack.item_id == DIAMOND {
-                let diamond = diamonds(live.world(), stack.count, stack.damage);
-                hold(live.world(), self.player, stack.damage as usize, diamond);
-            }
-        }
-        for (x, z) in Self::CHUNKS {
-            live.load_chunk(x, z);
-        }
-        self.live = live;
-        self.pass = None;
-    }
 }
 
-/// Diamonds are thrown, picked up and carried off while chunks unload and load,
-/// passes run and fail, and the server stops or crashes. After every step each
-/// is in one place, and a crash loses or doubles only what decision 0073 says.
+/// Diamonds are thrown, picked up, put into blocks and carried off while their
+/// player leaves and joins again, chunks unload and load, passes run and fail,
+/// and the server stops or crashes. After every step each is in one place, and a
+/// crash loses or doubles only what decision 0073 says.
 /// The same seed replays a failure.
 #[test]
 fn items_survive_every_order_of_throws_pickups_saves_and_unloads() {
-    const STEPS: usize = 300;
+    const STEPS: usize = 400;
     const STOP_EVERY: usize = 25;
     let hoard = |seed: u64| {
         move || {
@@ -507,7 +732,7 @@ fn items_survive_every_order_of_throws_pickups_saves_and_unloads() {
                 for step in 1..=STEPS {
                     println!("seed {seed}, step {step}");
                     hoard.step().await;
-                    hoard.check();
+                    hoard.check().await;
                     if step % (4 * STOP_EVERY) == 0 {
                         hoard.restart().await;
                     } else if step % STOP_EVERY == 0 {
@@ -521,7 +746,7 @@ fn items_survive_every_order_of_throws_pickups_saves_and_unloads() {
                         hoard.crash().await;
                     }
                     if step % STOP_EVERY == 0 {
-                        hoard.check();
+                        hoard.check().await;
                     }
                 }
                 assert!(!hoard.store.overlapped.load(Ordering::SeqCst));

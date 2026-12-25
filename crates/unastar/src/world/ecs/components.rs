@@ -35,6 +35,11 @@ bitflags! {
         /// makes the same terrain again. Only the world-generation spawn
         /// pass (`NEEDS_POPULATION`) then runs again as well.
         const UNTOUCHED = 1 << 4;
+
+        /// The chunk changed since it was last copied for saving, and not only
+        /// by itself ([`ChunkStateFlags::mark_changed_by_itself`]): an item may
+        /// have come from a player or gone to one.
+        const EXCHANGED = 1 << 5;
     }
 }
 
@@ -59,10 +64,24 @@ impl ChunkStateFlags {
         self.flags.contains(ChunkFlags::DIRTY)
     }
 
-    /// The chunk changed: the next save has to write it.
+    /// The chunk changed: the next save has to write it. Whoever did it may
+    /// have placed a block, filled a chest or taken something, so it is written
+    /// together with the players (`server::autosave`).
     pub fn mark_dirty(&mut self) {
+        self.flags.insert(ChunkFlags::DIRTY | ChunkFlags::EXCHANGED);
+        self.flags.remove(ChunkFlags::UNTOUCHED);
+    }
+
+    /// The chunk changed without anybody's doing: something grew, flowed or
+    /// burned. The next save has to write it, at any time.
+    pub fn mark_changed_by_itself(&mut self) {
         self.flags.insert(ChunkFlags::DIRTY);
         self.flags.remove(ChunkFlags::UNTOUCHED);
+    }
+
+    /// See [`ChunkFlags::EXCHANGED`].
+    pub fn is_exchanged(&self) -> bool {
+        self.flags.contains(ChunkFlags::EXCHANGED)
     }
 
     /// The chunk is as the generator made it and not saved.
@@ -76,7 +95,8 @@ impl ChunkStateFlags {
     }
 
     pub fn clear_dirty(&mut self) {
-        self.flags.remove(ChunkFlags::DIRTY | ChunkFlags::UNTOUCHED);
+        self.flags
+            .remove(ChunkFlags::DIRTY | ChunkFlags::UNTOUCHED | ChunkFlags::EXCHANGED);
     }
 
     pub fn needs_rebroadcast(&self) -> bool {

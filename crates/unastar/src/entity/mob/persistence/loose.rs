@@ -55,6 +55,7 @@ use crate::server::game::block_actors::block_tag;
 use crate::server::game::falling::impact::Impact;
 use crate::server::game::falling::spawn_falling;
 use crate::server::game::types::{BlockRegistryResource, ItemRegistryResource};
+use crate::world::ecs::{ChunkManager, ChunkStateFlags};
 use crate::world::scoreboard::PlayerUniqueId;
 
 const ITEM: &str = "minecraft:item";
@@ -96,6 +97,22 @@ pub fn remember_owner(world: &mut World, actor: Entity, owner: Entity) {
     if let Some(id) = id {
         let awaited = false;
         world.entity_mut(actor).insert(SavedOwner { id, awaited });
+    }
+}
+
+/// An item came into the world at `feet`. Its chunk has to be saved together
+/// with the players even if somebody takes the item before a save copied it and
+/// nothing else is left to tell: what it dropped from is gone.
+pub(crate) fn mark_dropped_at(world: &mut World, feet: DVec3) {
+    let Some(chunks) = world.get_resource::<ChunkManager>() else {
+        return;
+    };
+    let (x, z) = super::home_chunk(Some(chunks), &Position(feet));
+    let Some(chunk) = chunks.get_by_coords(x, z) else {
+        return;
+    };
+    if let Some(mut flags) = world.get_mut::<ChunkStateFlags>(chunk) {
+        flags.mark_dirty();
     }
 }
 

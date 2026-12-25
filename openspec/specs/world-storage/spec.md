@@ -422,18 +422,35 @@ A player record that cannot be read, fails to parse or fails `PlayerData::valida
 
 Evidence: crates/unastar/src/storage/provider.rs (`PlayerData::validate`, `StoredItemStack::restore`, test `air_outside_the_supply_is_invalid`), crates/unastar/src/server/connect.rs (`load_player_data`, `accept_join_sequence`, `JoinError::SavedPlayerData`, test `the_unreadable_record_disconnect_points_to_the_operator`), crates/unastar/src/server/runtime.rs (`Rejecting player with invalid saved data`, test `join_with_unresolvable_saved_items_is_rejected`), crates/unastar/tests/persistence.rs (`corrupt_player_record_is_an_error_and_is_kept`)
 
-### Requirement: Player saves use one snapshot on disconnect and shutdown
-A player SHALL be saved on disconnect when `players.save_on_disconnect` is true, and every connected player MUST be saved by each autosave pass and on shutdown, all with the same `PlayerData` snapshot. An older autosave copy MUST NOT land after the save on disconnect. When `players.save_previous_position` is true the save MUST also write `<players.data_dir>/<uuid>.toml` with the dimension and position used by spawn rules. A save is reported successful only if every configured store succeeds.
+### Requirement: Player saves use one snapshot
+Every player in the world SHALL be saved by each autosave pass and on shutdown, with the same `PlayerData` snapshot. When `players.save_previous_position` is true the save MUST also write `<players.data_dir>/<uuid>.toml` with the dimension and position used by spawn rules. A save is reported successful only if every configured store succeeds.
 
 #### Scenario: Last position file
 - **WHEN** a player at (33.25, 75, -8.5) with yaw 123 and pitch -12 is saved
 - **THEN** both the LevelDB record and the per-player TOML hold that position and rotation
 
+Evidence: crates/unastar/src/server/game/mod.rs (`player_record`, `save_all_players`), crates/unastar/src/server/game/types.rs (`PlayerStores::save`), crates/unastar/src/config/mod.rs (`PlayerDataStore`), crates/unastar/tests/persistence.rs (`disconnect_reconnect_restores_inventory_and_player_state`), crates/unastar/src/entity/player_life/tests/respawn.rs
+
+### Requirement: A leaving player is saved with the world
+The record of a player who leaves SHALL NOT be written on its own. It MUST be written by the next autosave pass in its closing tick, with the chunks that have what the player gave or took, or by the final save. Until storage has it, the record MUST be kept in memory, and a login of the account MUST get it instead of the stored one. `players.save_on_disconnect = false` MUST only cause a warning.
+
+#### Scenario: Leave, then a kill
+- **WHEN** a player puts diamonds into a chest, or takes them out, leaves, and the server is killed before the next pass
+- **THEN** storage has them once, where they were at the last pass
+
 #### Scenario: Leaving during an autosave
 - **WHEN** a player leaves while an autosave is still writing an older copy of it
-- **THEN** storage keeps the state it left with
+- **THEN** the next pass writes the state it left with
 
-Evidence: crates/unastar/src/server/game/mod.rs (`save_player`, `save_all_players`), crates/unastar/src/server/game/types.rs (`PlayerStores::save`), crates/unastar/src/server/runtime.rs (`network_tick`, `shutdown`), crates/unastar/src/config/mod.rs (`PlayerDataStore`), crates/unastar/tests/persistence.rs (`disconnect_reconnect_restores_inventory_and_player_state`), crates/unastar/src/entity/player_life/tests/respawn.rs, crates/unastar/src/server/autosave/tests.rs (`a_leaving_players_last_state_is_what_storage_keeps`)
+#### Scenario: Back before the pass
+- **WHEN** a player leaves with hotbar slot 5 selected and the account logs in before the next pass, or while the disk is full
+- **THEN** it has slot 5 selected again
+
+#### Scenario: Left twice
+- **WHEN** the account joins and leaves again while what it left with first is still being written
+- **THEN** the end of that write does not drop the second record, and the pass after it writes that
+
+Evidence: crates/unastar/src/server/autosave.rs (`player_left`, `Autosave::save_players`), crates/unastar/src/server/game/roster.rs (`OnlineRoster::leave_behind`, `AccountLease::left_behind`), crates/unastar/src/server/connect.rs (`player_data`), crates/unastar/src/server/game/mod.rs (`player_leaves`, `save_all_players`), crates/unastar/src/server/autosave/tests/leave.rs, crates/unastar/src/server/autosave/tests.rs (`what_a_leaver_put_away_or_took_is_stored_once_after_a_kill_at_once`, `a_leaving_players_last_state_is_what_storage_keeps`), crates/unastar/tests/account_lease.rs
 
 ### Requirement: Level data uses BDS's layout
 The world's level data SHALL be stored as BDS 1.26.51 stores it: `level.dat` in the world directory (an `i32` storage version 10, an `i32` length of the rest, one rooted little-endian NBT compound with keys in byte order) and the records `scoreboard`, `mobevents`, `WorldClocks`, `tickingarea_<uuid>` and `structuretemplate_<name>` in the world database. Fields and records the server does not use MUST be written back unchanged.
@@ -566,16 +583,33 @@ An item a mob took and has not put on yet, and a trade it owes, SHALL be saved w
 Evidence: crates/unastar/src/entity/mob/gear/persist.rs, crates/unastar/src/entity/mob/persistence/tests.rs (`an_item_in_a_mobs_care_survives_a_reload`)
 
 ### Requirement: A chunk with an unsaved exchange waits for the next pass
-While periodic passes run, a chunk whose grace period is over SHALL stay loaded until the next pass has copied it when an actor in it gave or took something since its last copy, or when an actor stored with it died or was picked up. At most 256 chunks MUST wait at once; the others unload with a write of their own. The generated chunks written between passes MUST leave out one with such an exchange.
+A chunk whose grace period is over SHALL stay loaded until a pass has copied it when, since its last copy, a block or container in it changed, an actor in it gave or took something, something dropped in it, or an actor stored with it died or was picked up. A chunk that only changed by itself (random ticks, liquids, fire, weather) MUST unload with a write of its own. The generated chunks written between passes MUST leave out one with such an exchange.
 
 #### Scenario: Player who throws an item and walks away
 - **WHEN** five diamonds are thrown into a chunk, or picked up from it, and its grace period runs out before the next pass
 - **THEN** it does not unload and storage has the five diamonds where they were at the last pass, and after the next pass it unloads
 
-Evidence: crates/unastar/src/server/autosave.rs (`wait_for_pass`, `MAX_UNLOADS_WAITING`, `Autosave::save_untouched`), crates/unastar/src/entity/mob/persistence/mod.rs (`chunks_with_exchanges`), crates/unastar/src/server/autosave/tests/loose.rs (`a_chunk_with_a_thrown_item_unloads_after_the_next_pass`, `a_chunk_that_no_pass_will_save_unloads_at_once`)
+#### Scenario: Chest of a player who left
+- **WHEN** a player fills a chest and leaves, and nobody keeps the chunk loaded
+- **THEN** the chunk unloads only after the pass that writes both
+
+#### Scenario: Flowing water
+- **WHEN** water flows in a chunk that is otherwise saved, and its grace period runs out
+- **THEN** it is written and unloads at once
+
+Evidence: crates/unastar/src/server/autosave.rs (`wait_for_pass`, `Autosave::save_untouched`), crates/unastar/src/world/ecs/components.rs (`ChunkFlags::EXCHANGED`), crates/unastar/src/world/ecs/systems.rs (`by_itself`), crates/unastar/src/entity/mob/persistence/mod.rs (`chunks_with_exchanges`), crates/unastar/src/server/autosave/tests/loose.rs (`a_chunk_with_a_thrown_item_unloads_after_the_next_pass`, `a_chunk_something_dropped_in_waits_for_the_pass_without_it`), crates/unastar/src/server/autosave/tests/leave.rs (`a_chest_a_leaver_used_waits_for_the_pass`, `a_chunk_that_changed_by_itself_does_not_wait`)
+
+### Requirement: Who waits for a pass gets one
+When more than 256 chunks or more than 256 records of players who left wait for a pass, or any while `autosave.interval_seconds` is 0, a pass SHALL start at once, or right after the one that runs. After a failed pass it MUST NOT start before the next is due, 10 seconds later without an interval.
+
+#### Scenario: No interval
+- **WHEN** the interval is 0 and a player leaves, or a chunk that somebody threw an item into runs out of its grace period
+- **THEN** a pass writes it, and no other pass follows
+
+Evidence: crates/unastar/src/server/autosave.rs (`Autosave::ask`, `MANY_WAITING`), crates/unastar/src/server/autosave/tests/leave.rs (`a_leaver_asks_for_a_pass_when_none_is_due`), crates/unastar/src/server/autosave/tests/loose.rs (`without_an_interval_a_chunk_that_waits_asks_for_a_pass`)
 
 ### Requirement: The closing tick is bounded
-The closing tick SHALL copy at most 64 changed chunks, plus the chunks their mobs walked into. While more changed, the pass MUST copy them within the budget first, up to 8 times, and after that it closes without the rest.
+The closing tick SHALL copy at most 64 of the chunks in which something may have changed hands, plus the chunks their mobs walked into. While more changed, the pass MUST copy them within the budget first, up to 8 times, and after that it closes without the rest.
 
 #### Scenario: More chunks change than one tick may copy
 - **WHEN** 70 chunks change on every tick
@@ -637,7 +671,7 @@ After `/save hold` the server SHALL run a pass that covers every change made bef
 Evidence: crates/unastar/src/command/exec/admin.rs (`run_save`, `SaveState`), crates/unastar/src/server/autosave.rs (`Autosave::follow_state`, `Autosave::end`), crates/unastar/src/server/autosave/tests.rs (`a_hold_saves_what_changed_then_blocks_writes_until_the_resume`, `a_hold_covers_a_change_the_running_pass_missed`)
 
 ### Requirement: Nothing writes to the world's files during a hold
-From `/save hold` to `/save resume` a chunk that changed or that has mobs or stored actors SHALL stay loaded. A generated chunk nobody touched MUST unload without a write. The hold's pass MUST wait for the unload writes in flight. Players who leave are still saved, to the player database, which is not among the world's files.
+From `/save hold` to `/save resume` a chunk that changed or that has mobs or stored actors SHALL stay loaded. A generated chunk nobody touched MUST unload without a write. The hold's pass MUST wait for the unload writes in flight. Players who leave MUST wait in memory like the chunks, and count with them towards the end of the hold.
 
 #### Scenario: Hold during an unload write
 - **WHEN** the save is held while an unloaded chunk is being written

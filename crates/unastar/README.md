@@ -75,7 +75,7 @@ still had queued beyond that tick's budget is dropped (the count is logged at de
 since the client has gone and there is no prediction left to keep in step.
 
 An account plays in one session at a time. A join leases the account before it reads the player's record, and the
-tick loop gives it back once the leaving player is saved and despawned. Until then another login with that account
+tick loop gives it back once the leaving player is despawned and its record kept for the next save. Until then another login with that account
 is refused with a `Disconnect` (reason `Loggedinotherlocation`), also right after a lost connection
 ([decision 0113](../../docs/decisions/0113-lease-an-account-to-one-session.md)).
 
@@ -1607,11 +1607,14 @@ While the server runs, an autosave pass (`src/server/autosave.rs`) starts every
 `autosave.interval_seconds` (60 by default, 0 turns it off; both settings are
 unastar's own, not BDS's). It writes the loaded chunks that changed, then the
 ones with mobs, `autosave.saves_per_tick` (4) per tick. One last tick copies
-every player together with up to 64 chunks that changed meanwhile, so an item
-that moved between a player and a chest is stored once. A mob that gave or took
-an item, or died, counts as a change of its chunk, and so does something thrown,
-dropped or picked up. Until the next pass has copied such a chunk with the
-players, it doesn't unload (at most 256 wait). Then follows the level
+every player together with up to 64 chunks in which something changed hands
+meanwhile, so an item that moved between a player and a chest is stored once.
+That counts for blocks and containers, for mobs that gave or took an item or
+died, and for things thrown, dropped or picked up. Until a pass has copied such
+a chunk with the players, it doesn't unload, and a player who leaves is written
+by the next pass too: its record waits in memory, also for the player itself if
+it joins again. When more than 256 wait, a pass starts at once. A chunk that
+only changed by itself (plants, water, fire) unloads as before. Then follows the level
 data. The writes run in the background, so slow storage delays the save and not
 the game. Generated chunks nobody touched are written between the passes. A
 crash or a kill loses what changed since the last pass; what a crash can still
@@ -1621,15 +1624,15 @@ is retried on the next pass; each cause is logged once until a pass succeeds.
 is done, and nothing changes them until `/save resume`, not even LevelDB's own
 background work, which is suspended meanwhile. Until then chunks with
 changes or mobs don't unload, and generated chunks nobody touched unload
-unsaved; players who leave are saved, to their own database. A
+unsaved; players who leave wait in memory as well. A
 warning every 5 minutes reminds of a hold, and it ends by itself, with an error
-in the log, once 4096 chunks wait in memory to be written: a copy of the files
+in the log, once 4096 chunks and players wait in memory to be written: a copy of the files
 that is still running may then be damaged.
 
 Shutdown (`/stop`, Ctrl+C; SIGTERM and SIGHUP on Unix, the latter unless the
 server runs under `nohup`; Ctrl+Break, closing the console and system shutdown
-on Windows) saves the chunks that changed, then every player, the level data,
-the other chunks with mobs and last the generated chunks nobody touched, then
+on Windows) saves the chunks in which something changed hands, then every player
+(those who just left included), the level data, the other chunks and last the generated chunks nobody touched, then
 closes the world and player databases so queued writes reach
 disk. Windows ends the process a few seconds after the console closes or the
 system shuts down, and `docker stop` after 10 seconds: in a large world that
@@ -1640,7 +1643,7 @@ naming how many saves failed.
 
 Player state is loaded through the configured player provider before StartGame
 and restored before initial inventory, abilities, and attributes are sent.
-The autosave, disconnect and shutdown use the same snapshot: position/rotation, dimension,
+The autosave and shutdown use the same snapshot, also for players who left: position/rotation, dimension,
 gamemode, main inventory, armour, offhand, cursor, the stacks in an open
 crafting grid or station (given back at the next join), held slot, health, hunger,
 experience and air supply (BDS keeps it across a rejoin; the join packet still

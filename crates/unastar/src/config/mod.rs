@@ -295,7 +295,8 @@ pub struct PlayerStorageConfig {
     pub save_previous_position: bool,
     /// Enable LevelDB-based player persistence.
     pub leveldb_enabled: bool,
-    /// Save player data on disconnect (via LevelDB).
+    /// Ignored: a player who leaves is always saved, with the next autosave
+    /// pass (docs/decisions/0073-autosave-in-budgeted-passes.md).
     pub save_on_disconnect: bool,
 }
 

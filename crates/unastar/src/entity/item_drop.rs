@@ -12,7 +12,7 @@ use rand::{Rng, SeedableRng};
 
 use super::bundles::ItemBundle;
 use super::components::*;
-use super::mob::persistence::loose::remember_owner;
+use super::mob::persistence::loose::{mark_dropped_at, remember_owner};
 use crate::item::ItemStack;
 use crate::server::game::types::ItemEntityIdCounter;
 
@@ -155,6 +155,7 @@ pub fn spawn_item_drop(
     if let Some(thrower) = thrower {
         remember_owner(world, item, thrower);
     }
+    mark_dropped_at(world, feet);
     Some(item)
 }
 
