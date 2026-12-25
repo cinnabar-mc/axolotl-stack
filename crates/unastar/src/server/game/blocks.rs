@@ -1763,6 +1763,16 @@ pub(crate) fn set_block(world: &mut World, pos: IVec3, block_runtime_id: u32, pl
     });
 }
 
+/// The block at `pos` goes to another of its states: its neighbours look at it,
+/// but it does not look for its own hold again as a block set there does. BDS
+/// 1.26.51 switches a lever that hangs on nothing, and it stays.
+pub(crate) fn switch_block(world: &mut World, pos: IVec3, state: u32) {
+    together::together(world, |world| {
+        write_block(world, pos, state, false);
+        super::block_update::world_changed(world, pos, false);
+    });
+}
+
 /// [`set_block`] over whatever is there: what a block gone this way held (a
 /// chest, a furnace, a lectern) falls as items, the block itself drops nothing.
 pub(crate) fn replace_block(world: &mut World, pos: IVec3, block_runtime_id: u32) {
