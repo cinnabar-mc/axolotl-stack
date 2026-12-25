@@ -23,11 +23,16 @@
 //! the biome in rings of 32 blocks; what BDS does past its first candidate, and
 //! which corner of a structure it names, is not measured.
 //!
-//! unastar does not place jigsaw structures, features or feature rules on
-//! command; those answer the not-implemented failure.
+//! `place feature` puts the features the Java-style generator has too into the
+//! world ([`crate::server::game::growth::place_feature`]), at once and only
+//! where every block they look at is loaded. Its answers are the ones BDS's
+//! language file has for these cases; no capture has them. Jigsaw structures,
+//! feature rules and other features answer the not-implemented failure.
 
+use super::setblock::in_height;
 use crate::command::prelude::*;
 use crate::command::{Asker, Dimension, answer_late};
+use crate::server::game::growth::{NotBuilt, place_feature};
 use crate::world::ecs::ChunkManager;
 use crate::world::search::{self, Reach, Survey};
 
@@ -76,10 +81,29 @@ fn soft_enum_has(soft_enum: &str, name: &str) -> bool {
         .is_some_and(|e| e.values.contains(&full))
 }
 
-pub fn run_place(_ctx: &mut CommandContext<'_>, args: PlaceArgs) -> CommandResult {
+pub fn run_place(ctx: &mut CommandContext<'_>, args: PlaceArgs) -> CommandResult {
     match args {
         PlaceArgs::Structure { structure, .. } if !soft_enum_has("JigsawStructure", &structure) => {
             failure!("commands.place.invalidstructure.error")
+        }
+        PlaceArgs::Feature {
+            feature, position, ..
+        } => {
+            let at = ctx.block_position(position);
+            if !in_height(at.y) {
+                return failure!("commands.place.invalidposition.error");
+            }
+            if ctx.block_at(at).is_none() {
+                return failure!("commands.place.chunknotloaded.error");
+            }
+            match place_feature(ctx.world, &feature, at) {
+                Some(Ok(())) => success!("commands.place.success"),
+                Some(Err(NotBuilt::NoRoom)) => failure!("commands.place.invalidposition.error"),
+                Some(Err(NotBuilt::NotLoaded)) => {
+                    failure!("commands.place.chunknotloaded.error")
+                }
+                None => Err(CommandOutput::not_implemented("place")),
+            }
         }
         _ => Err(CommandOutput::not_implemented("place")),
     }
@@ -228,6 +252,53 @@ mod tests {
             let output = probe.h.run(player, command);
             assert_eq!(output.messages, captured_player(command), "{command}");
         }
+    }
+
+    /// A vein of coal goes into stone, all of it or nothing.
+    #[test]
+    fn place_feature_builds_in_loaded_chunks_only() {
+        use crate::command::exec::test_support::Harness;
+        use crate::registry::BlockRegistry;
+        use crate::server::game::blocks::block_at;
+        let mut h = Harness::new();
+        let mut run = |line: &str| {
+            let output = execute(h.world(), CommandSource::server(), line);
+            let coal = BlockRegistry::vanilla()
+                .get_by_name("minecraft:coal_ore")
+                .unwrap()
+                .default_state_id;
+            let cells = (0..16 * 16 * 16).map(|i| (i % 16, 60 + i / 16 % 16, i / 256));
+            let vein = cells.filter(|at| block_at(h.world(), *at) == Some(coal));
+            (output.messages[0].key.clone(), vein.count())
+        };
+        assert_eq!(run("fill 0 60 0 15 75 15 stone").1, 0);
+        for (line, answer) in [
+            (
+                "feature minecraft:coal_ore_feature 8 400 8",
+                "invalidposition.error",
+            ),
+            (
+                "feature minecraft:coal_ore_feature 8 200 8",
+                "invalidposition.error",
+            ),
+            (
+                "feature minecraft:coal_ore_feature 800 68 8",
+                "chunknotloaded.error",
+            ),
+            // The vein would reach into the chunk beside.
+            (
+                "feature minecraft:coal_ore_feature 0 68 0",
+                "chunknotloaded.error",
+            ),
+        ] {
+            let answer = format!("commands.place.{answer}");
+            assert_eq!(run(&format!("place {line}")), (answer, 0), "{line}");
+        }
+        let (answer, blocks) = run("place feature minecraft:coal_ore_feature 8 68 8");
+        assert_eq!(answer, "commands.place.success");
+        assert!((1..100).contains(&blocks), "{blocks}");
+        let (answer, _) = run("place feature minecraft:bush_feature 8 76 8");
+        assert_eq!(answer, "/place is not implemented in unastar yet");
     }
 
     /// Every `locate biome minecraft:plains` of the probe, from where its
