@@ -26,6 +26,7 @@ Chosen option: a record, `unastar_generators`, beside the level data in the worl
 - It is written at the first start, before the first chunk, and counts before the config. A start whose config asks for something else
   says so in the log.
 - The version goes up when the output changes on purpose. The code keeps what older versions made for as long as it can.
+  Which changes need a new version is in [0163](0163-raise-a-generators-version-when-a-border-would-show.md).
 - A world without the record is new (no `level.dat`), BDS's (it has the record `AutonomousEntities`, as all 68 worlds recorded of BDS
   1.26.51 in the captures of `tools/bds-sweep/dimensions.py`, and unastar writes none) or from before the record. New worlds get the newest versions. Worlds of BDS get the Bedrock-style generators with the seed of
   their `level.dat`, a flat one keeps its flat Overworld. Old worlds keep what they had: version 1 of the Bedrock-style Overworld, and
