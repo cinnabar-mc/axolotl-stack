@@ -260,3 +260,24 @@ answer to a request]:
 - A trade pays 3 to 6 experience as an orb, more when it reaches a tier (19 trades and 2 tiers gave 94 and 104).
 - A price paid with nothing taken is a `Success`: the sticks are gone, the use counts, and nobody has the emerald.
 - An amount above 64 in any action is a malformed packet, and BDS drops the player.
+
+## Rights (for #180)
+
+Two clients without an XUID on a server with `online-mode=false`; every try is a command of the player's own that sets a block
+[`rights`]. BDS says "Missing id, won't persist permissions on disk" at every `/op` of such a player.
+
+| Way | BDS |
+|---|---|
+| **An operator sends `RequestPermissions` with level operator for a member** | **works**: the member runs operator commands at once |
+| the same with level custom and every ability | works as well: operator commands run |
+| the same with level member | takes them away again |
+| a member asks for operator for itself | nothing changes |
+| an operator types `/op` for another player | refused, as measured before |
+| a scheduled function of an operator that is deopped before it is due | **runs**: its `setblock` stands |
+| a scheduled function of an operator that has left | **runs** |
+| a function scheduled by a player that is no operator | not scheduled |
+| whose rights and place it has | nobody's: `execute as @s` and `execute at @s` do nothing in it, also when the player stays |
+| an operator without XUID leaves, another client joins under its name | no operator |
+| the operator itself comes back, same identity | no operator either: the right was only in memory |
+
+Ours (#180) refuses the first two and stops the scheduled ones, on purpose (decision 0111, point 2).

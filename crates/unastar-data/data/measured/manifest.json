@@ -7839,10 +7839,15 @@
      "path": "technical/trading.json",
      "rows": 3,
      "sha256": "a07a85a2d82a3672e35f4d6a2280a56eb0080d93dac7ca65375cd26455b08e54"
+    },
+    {
+     "path": "technical/village_player.json",
+     "rows": 12,
+     "sha256": "94dee211d4aebc46356179d4a4034455f3220d9f3e3f02b808e033957f685cdb"
     }
    ],
-   "harness": "tools/bds-sweep (technical.py) at 62c262e1c3d6b2821076f17343864c9bc677e6cf",
-   "method": "areas: the same in ticking areas without a player, in each dimension // away: a place with every kind of timed work whose player leaves at tick 130 (to 9 or 60 chunks away, or not at all) and is back at 330 // border: a hopper line, a minecart, an item and a flying machine crossing out of the chunks that tick at x 16; the far side joins at tick 350 // chunks: the order of command blocks in 5 x 5 chunks of a ticking area, each tick // chunks_player: the same in 7 x 7 chunks around a player, who moves two chunks at tick 80 // distance: the first tick each kind of work showed in a chunk, by its distance from the player (simulation distance 4) // entities: the order of command block minecarts, while others are made, killed, moved and leave the area // flyers: a one-way flying machine in six directions, slime and honey, both phases // hoppers: hoppers over, under, beside and facing containers, blocks and minecarts, locked at ten phases // order: seven instruments at different points of a tick (script, tick function, command blocks in three chunks, command block minecarts) note the first tick they see each change; values are the script's tick counter // order_player: the same instruments watch what a player places, breaks, drops and opens // order_redstone: the same instruments watch redstone components; each gives a circuit its input on both phases of the clock // order_ticks: still water woken for the tick a cell beside it is cleared by a piston (block actor) or by TNT a circuit lights // races: two pistons pushing a stone and a dirt into one gap in the same tick, by axis, building order and power order // random_ticks: what 16 x 16 bare farmland lost in moisture (and cells turned to dirt) in 100 ticks at speed 40, by the chunk's highest sub-chunk and the field's own // restart: the same place as away, the server stopped at tick 63 of the first session and started again // riders: mobs put on mounts with the ride component: the seat, whether the mount took them, their feet against the mount's; wire: the seat a viewer is sent (actor data key 56) // shape: the chunks that tick around a player as rows dz: first..last dx, at six simulation distances (one session each), from the middle and the corner of its chunk and one chunk further // trading: a fletcher and one customer: every trade screen (UpdateTrade data) and every answer to a request, what the customer carries, its experience",
+   "harness": "tools/bds-sweep (technical.py) at c091c6c1b71d09c8718dff36c8c2b7e264f2f437",
+   "method": "areas: the same in ticking areas without a player, in each dimension // away: a place with every kind of timed work whose player leaves at tick 130 (to 9 or 60 chunks away, or not at all) and is back at 330 // border: a hopper line, a minecart, an item and a flying machine crossing out of the chunks that tick at x 16; the far side joins at tick 350 // chunks: the order of command blocks in 5 x 5 chunks of a ticking area, each tick // chunks_player: the same in 7 x 7 chunks around a player, who moves two chunks at tick 80 // distance: the first tick each kind of work showed in a chunk, by its distance from the player (simulation distance 4) // entities: the order of command block minecarts, while others are made, killed, moved and leave the area // flyers: a one-way flying machine in six directions, slime and honey, both phases // hoppers: hoppers over, under, beside and facing containers, blocks and minecarts, locked at ten phases // order: seven instruments at different points of a tick (script, tick function, command blocks in three chunks, command block minecarts) note the first tick they see each change; values are the script's tick counter // order_player: the same instruments watch what a player places, breaks, drops and opens // order_redstone: the same instruments watch redstone components; each gives a circuit its input on both phases of the clock // order_ticks: still water woken for the tick a cell beside it is cleared by a piston (block actor) or by TNT a circuit lights // races: two pistons pushing a stone and a dirt into one gap in the same tick, by axis, building order and power order // random_ticks: what 16 x 16 bare farmland lost in moisture (and cells turned to dirt) in 100 ticks at speed 40, by the chunk's highest sub-chunk and the field's own // restart: the same place as away, the server stopped at tick 63 of the first session and started again // riders: mobs put on mounts with the ride component: the seat, whether the mount took them, their feet against the mount's; wire: the seat a viewer is sent (actor data key 56) // shape: the chunks that tick around a player as rows dz: first..last dx, at six simulation distances (one session each), from the middle and the corner of its chunk and one chunk further // trading: a fletcher and one customer: every trade screen (UpdateTrade data) and every answer to a request, what the customer carries, its experience // village_player: whether a villager with a bed and a fletching table beside it takes the trade (profession 4), by how far away the player stands; four villages a session",
    "source": "bds_sweep",
    "sweeps": [
     {
@@ -7916,6 +7921,14 @@
     {
      "dir": "hoppers-20261225T054743Z",
      "items": 59
+    },
+    {
+     "dir": "merged-village_player-0",
+     "items": 12
+    },
+    {
+     "dir": "merged-village_player-1",
+     "items": 12
     },
     {
      "dir": "order-20261225T044823Z",
