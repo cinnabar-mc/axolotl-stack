@@ -42,7 +42,7 @@ fn actor_records(provider: &LevelDBWorldProvider) -> Records {
 /// and its biomes under the old keys and its actors in one record, the actors of the
 /// other are under our former keys.
 fn make_old(directory: &Path) {
-    let provider = LevelDBWorldProvider::open(directory.join("db")).unwrap();
+    let provider = when_released(|| LevelDBWorldProvider::open(directory.join("db")));
     let db = provider.database();
     let records: BTreeMap<Vec<u8>, Vec<u8>> = actor_records(&provider).into_iter().collect();
     let mut batch = WriteBatch::new();
@@ -125,7 +125,7 @@ fn cows(live: &mut Live) -> Vec<i64> {
 
 #[test]
 fn worlds_of_before_come_back_whole() {
-    on_big_stack(async {
+    on_big_stack(|| async {
         let directory = tempfile::tempdir().unwrap();
         let mut live = open(directory.path()).await;
         live.run("fill 0 19 0 31 19 15 stone");
