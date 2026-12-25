@@ -9156,6 +9156,29 @@
     }
    ]
   },
+  "technical_village_natives": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "technical/village_natives.json",
+     "rows": 20,
+     "sha256": "7e1648cb4159ba456a9e708cef09a8316957885a91fe53e3d1ab5c9390944639"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 332e853e96ae5e1b6698e2d18020db034dd2d796",
+   "method": "tools/bds-sweep/village_natives.py: ten generated villages a seed, each made by a ticking area of four chunks around it without a player ever near: its beds and bells within 80 blocks, who lives there, and one villager as it was saved. A village larger than the area has beds whose villagers were not made",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "natives",
+     "items": 20
+    },
+    {
+     "dir": "natives2",
+     "items": 20
+    }
+   ]
+  },
   "technical_village_standings": {
    "bds_version": "1.26.51",
    "files": [

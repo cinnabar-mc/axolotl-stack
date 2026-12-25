@@ -1,6 +1,6 @@
 """When a world sends its wandering trader, and what its record holds after each look (session M13, "Sent by the world").
 
-    python tools/bds-sweep/trader_visits.py --out FILE [--looks DAYS,COMING,ONLINE,TIMES_...] [--stay SECONDS] [--near bell|bed|village]
+    python tools/bds-sweep/trader_visits.py --out FILE [--looks DAYS,COMING,ONLINE,TIMES_...] [--stay SECONDS] [--near bell|bed|home|village|'far bell']
 
 A world looks for a trader once in 24,000 ticks. Its record `schedulerWT` says when (`nextWTSpawnCheckTick`), how many days it counted (`daysSinceLastWTSpawn`) and
 whether one is on its way (`isSpawningWT`). Here every look is a copy of the same flat world with that record written so that the look comes a few seconds after the
@@ -78,7 +78,10 @@ NEAR = {
     'bell': ['setblock 6 -60 6 bell'],
     'bed': ['setblock 6 -60 6 bed ["direction"=3,"head_piece_bit"=false]', 'setblock 7 -60 6 bed ["direction"=3,"head_piece_bit"=true]'],
 }
-NEAR['village'] = NEAR['bed'] + ['setblock 9 -60 6 bell', 'summon villager 5 -60 8']
+NEAR['home'] = NEAR['bed'] + ['summon villager 5 -60 8']
+# The bell beside the bed, and far from it: where does the trader come then?
+NEAR['village'] = NEAR['home'] + ['setblock 9 -60 6 bell']
+NEAR['far bell'] = NEAR['home'] + ['setblock 36 -60 6 bell']
 
 
 def look(base: Path, world: Path, log: Path, days: int, coming: int, online: int, stay: float, near: str) -> dict:

@@ -1,6 +1,7 @@
 """Who lives in the villages BDS generates: the actors and beds of each one, as BDS saves them before a player ever comes near.
 
     python tools/bds-sweep/village_natives.py [--seed 12345] [--out FILE]
+    python tools/bds-sweep/village_natives.py --commit FILE ...     writes crates/unastar-data/data/measured/technical/village_natives.json
 
 `/locate` finds the villages around seventeen places, a ticking area makes each of them, and the saved world is read after the stop. No player is there, so nothing spawns by
 itself meanwhile, so what is there came with the village (or, animals above all, with the chunks).
@@ -33,11 +34,26 @@ def compounds(data: bytes) -> list[dict]:
     return [le_nbt.plain(tag) for _, tag in le_nbt.read_all(data)] if data else []
 
 
+def commit(files: list[Path]) -> None:
+    import backlog_tables
+    found = [json.loads(file.read_text(encoding='utf-8')) for file in files]
+    whole = {name: value for name, value in found[0]['one villager'].items() if name != 'internalComponents'}
+    text = '{\n' + ',\n'.join(f' "seed {one["seed"]}": [\n' + ',\n'.join('  ' + json.dumps(village) for village in one['villages']) + '\n ]' for one in found) + ',\n "one villager": ' + json.dumps(whole) + '\n}\n'
+    backlog_tables.commit('technical_village_natives', 'technical/village_natives.json', text, sum(len(one['villages']) for one in found), files,
+                          'tools/bds-sweep/village_natives.py: ten generated villages a seed, each made by a ticking area of four chunks around it without a player ever near: its beds and bells within 80 blocks, '
+                          'who lives there, and one villager as it was saved. A village larger than the area has beds whose villagers were not made')
+    print(len(text) // 1024, 'KB')
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--seed', default='12345')
     parser.add_argument('--out', type=Path)
+    parser.add_argument('--commit', type=Path, nargs='+')
     args = parser.parse_args()
+    if args.commit:
+        commit(args.commit)
+        return
     world = bds_runtime.SERVER / 'worlds' / LEVEL
     out = bds_runtime.RUNTIME / 'captures' / f'village-natives-{time.strftime("%Y%m%dT%H%M%S")}'
     out.mkdir(parents=True)

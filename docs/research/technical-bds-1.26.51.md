@@ -954,3 +954,14 @@ From two worlds BDS saved with three players in it, once stopped with all of the
   number as it is when it saves, and the pet stays tame.
 - **Animals that spawned by themselves, when a world is opened again** (`animals_kept.py`, 18 of them at 100 to 317 blocks from the world's spawn point): with nobody on the server all 18 were still in the save after 12 seconds. When the first player joined at the spawn point, the seven around it, 100 to 123 blocks away, were never
   seen in the game (two sessions) and were gone from the save (the two sessions where it was compared); why, although they are closer than 128 blocks, is open. The others went as the player came near enough for their chunks to load while it was still more than 128 blocks away from them: two were seen for half a second, 152 and 155 blocks away.
+
+## Who lives in a village BDS generates
+
+[`village_natives`: ten villages each of the seeds 12345 and 777, made by a ticking area of four chunks around each, no player ever near, and read from the save]
+
+- **One iron golem in every village** (20 of 20).
+- **As many villagers as beds** where the whole village was made: 13 of 20. In the other seven the village was larger than the ticking area, and there are fewer.
+- Of 175 villagers 16 are nitwits (9 %) and 11 children (6 %), no child is both. **None has a profession yet**, though the village's record is there already (`DwellingUniqueID`): without a player nobody takes work.
+- **2 to 8 cats** (4.2 on average), of all colours but the swamp hut's black one.
+- All villagers of a village wear the clothes of one biome in 17 of 20; in three the village stands on a border and has two kinds.
+- The one villager read whole has `Persistent` 1. There is no wandering trader and nobody else but animals, and minecarts of a mineshaft below.
