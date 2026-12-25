@@ -447,7 +447,9 @@ impl BlockKind {
 
     /// Whether BDS runs confirmed how this family moves a player, bit for
     /// bit (the movement differential's scenarios, `tools/movement-diff`):
-    /// powder snow (the freezing slowdown) is simulated but not yet BDS's.
+    /// powder snow is simulated but not yet BDS's. The slower walk of a frozen
+    /// player is the speed BDS sends it; no recording has a player walk while it
+    /// is frozen.
     pub fn confirmed(self) -> bool {
         self != Self::PowderSnow
     }
