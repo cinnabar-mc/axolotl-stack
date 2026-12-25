@@ -130,7 +130,7 @@ pub fn awake(world: &World) -> Vec<Dimension> {
     let here = [Dimension::of(world)];
     let runs = world
         .get_resource::<ParkedWorlds>()
-        .map_or(&here[..], |parked| &parked.runs);
+        .map_or(here.as_slice(), |parked| parked.runs.as_slice());
     let stirring: Vec<Dimension> = worlds(world)
         .filter(|world| stirs(world))
         .map(Dimension::of)
