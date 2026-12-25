@@ -1563,6 +1563,67 @@ def dragon(args: argparse.Namespace) -> None:
         time.sleep(5)
 
 
+def perch(args: argparse.Namespace) -> None:
+    """A dragon on its perch (Q21): full-draw arrows at both its ends, its
+    middle and its wings, and three bottles from one breath cloud."""
+    run, stand = IN['the_end'], (16.5, 70, 16.5)
+    here = f'execute as {PLAYER} in the_end run tp @s'
+    with Session('perch', args.out, difficulty='normal') as s:
+        s.cmd(*QUIET, 'gamerule naturalregeneration false')
+        s.join(PLAYER)
+        s.order(PLAYER, 'loading-screen off')  # BDS asks for none after a death
+        s.cmd(f'effect {PLAYER} resistance 100000 4 true')
+        s.load('the_end', 0, 0, 4)
+        s.cmd(f'{here} 16.5 80 16.5')
+        time.sleep(1)
+        # Bedrock: the dragon breaks what is softer.
+        s.cmd(f'{run}fill 15 69 15 18 69 18 bedrock', f'{run}fill 5 65 5 9 65 9 bedrock', f'{run}fill 5 66 5 9 70 9 air')
+        bow = [f'clear {PLAYER}', f'give {PLAYER} bow', f'give {PLAYER} arrow 192']
+        s.cmd(*bow, f'{here} 16.5 70 16.5 135 0')
+        s.order(PLAYER, 'select 0')
+        eye = (stand[0], stand[1] + 1.62, stand[2])
+        perches, shot, clouds, deadline, resting = 0, 0, 0, time.monotonic() + args.minutes * 60, False
+        while time.monotonic() < deadline and (shot < 15 or clouds < 2):
+            if not (place_ := pose(s, BOSS)):
+                break
+            now = math.hypot(place_[1], place_[3]) < 3 and place_[2] < 72
+            if now and not resting:
+                perches += 1
+                s.mark(f'perch-{perches}')
+                if perches % 2 == 0:
+                    # Near enough for it to breathe at.
+                    s.cmd(f'clear {PLAYER}', f'give {PLAYER} glass_bottle 5', f'{here} 7.5 66 7.5 135 -20')
+            elif resting and not now:
+                s.mark(f'off-{perches}')
+                s.cmd(*bow, f'{here} 16.5 70 16.5 135 0')
+            resting = now
+            if not now:
+                time.sleep(0.3)
+                continue
+            if perches % 2:
+                name, along, across, height = PARTS[shot % len(PARTS)]
+                yaw = math.radians(place_[4])
+                fx, fz = -math.sin(yaw), math.cos(yaw)
+                s.cmd(f'{here} {stand[0]} {stand[1]} {stand[2]}')
+                s.mark(f'perched-{shot}-{name}')
+                shoot(s, eye, (place_[1] + fx * along + fz * across, place_[2] + height, place_[3] + fz * along - fx * across))
+                shot += 1
+                continue
+            cloud = pose(s, '@e[type=area_effect_cloud,c=1]')
+            if cloud and math.hypot(cloud[1], cloud[3]) < 14 and cloud[2] < 68:
+                clouds += 1
+                time.sleep(0.5)
+                s.cmd(f'{here} {cloud[1]:.2f} {cloud[2]:.2f} {cloud[3]:.2f} 0 60')
+                time.sleep(0.8)
+                for bottle in range(1, 5):
+                    s.mark(f'cloud-{clouds}-bottle-{bottle}')
+                    s.order(PLAYER, 'use')
+                    time.sleep(0.7)
+                while (cloud := pose(s, '@e[type=area_effect_cloud]')) and pose(s, BOSS)[2] < 72:
+                    time.sleep(1)
+        print('perches', perches, 'shots', shot, 'clouds', clouds, flush=True)
+
+
 def crystals(args: argparse.Namespace) -> None:
     """The End's crystals (Q21): whether they come with doMobSpawning on while
     the island is generated, where they stand, how fast they heal the dragon, and
@@ -2199,7 +2260,7 @@ def main() -> int:
                       'links': links, 'kept': kept, 'builds': builds, 'forced': forced, 'places': places,
                       'waits': waits, 'bubbles': bubbles, 'stasis': stasis, 'pearl-chunk': pearl_chunk, 'pearl': pearl,
                       'rules': rules, 'water': water,
-                      'elsewhere': elsewhere, 'spawning': spawning, 'end': end, 'dragon': dragon, 'crystals': crystals, 'dragon-far': dragon_far, 'egg': egg, 'breeze': breeze,
+                      'elsewhere': elsewhere, 'spawning': spawning, 'end': end, 'dragon': dragon, 'perch': perch, 'crystals': crystals, 'dragon-far': dragon_far, 'egg': egg, 'breeze': breeze,
                       'fight-record': fight_record, 'gateway': gateway, 'shulker': shulker,
                       'compass': compass, 'beds': beds, 'deaths': deaths, 'idle': idle}.items():
         command = commands.add_parser(name, help=run.__doc__)
@@ -2214,6 +2275,8 @@ def main() -> int:
             command.add_argument('--wait', type=float, default=8, help='seconds from the last crystal to the stop')
         if run in (end, dragon):
             command.add_argument('--old', action='store_true', help='a client that skips refused sub-chunks')
+        if run is perch:
+            command.add_argument('--minutes', type=float, default=7)
         if run is spawning:
             command.add_argument('--minutes', type=float, default=10)
         if run is pearl:
