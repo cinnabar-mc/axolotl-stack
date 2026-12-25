@@ -229,6 +229,36 @@ fn fires_keep_the_pace_of_the_random_tick_speed_like_bds() {
     assert!(distance < critical, "{distance} >= {critical}: {out:?}");
 }
 
+/// A fire lit where another went out has its first turn at once too, and only
+/// one turn at a time: 64 relit in the middle of the wait age by BDS's third.
+#[test]
+fn a_fire_lit_again_does_not_wait_for_the_old_ones_turn() {
+    let mut h = field(16);
+    let world = h.world();
+    let fires: Vec<IVec3> = (0..64)
+        .map(|i| IVec3::new(i % 16, FLOOR + 1, i / 16))
+        .collect();
+    let light = |world: &mut World, name: &str| {
+        for pos in &fires {
+            put(world, *pos, name);
+        }
+    };
+    light(world, "fire");
+    burn_until(world, 5, |_, _| false);
+    light(world, "air");
+    light(world, "fire");
+    burn_until(world, 1, |_, _| false);
+    let aged = |world: &World| {
+        let old = |pos: &&IVec3| world.block_at(**pos).and_then(age_of) != Some(0);
+        fires.iter().filter(old).count()
+    };
+    let first = aged(world);
+    assert!((8..=36).contains(&first), "{first} of 64");
+    // The old turns, 30 to 39 ticks after the first tick, are not theirs.
+    burn_until(world, 29, |_, _| false);
+    assert_eq!(aged(world), first);
+}
+
 /// At `randomTickSpeed` 0 no fire ages or spreads, though `doFireTick` is on.
 #[test]
 fn without_random_ticks_fire_only_stays() {

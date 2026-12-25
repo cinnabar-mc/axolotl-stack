@@ -713,6 +713,18 @@ impl Default for TreesLeft {
     }
 }
 
+/// The `randomTickSpeed` rule, which also sets the pace of fire ([`super::fire`]).
+pub(super) fn tick_speed(world: &bevy_ecs::prelude::World) -> u32 {
+    use unastar_data::game_rules::GameRuleValue;
+    world
+        .get_resource::<crate::world::rules::GameRules>()
+        .and_then(|rules| rules.value("randomtickspeed"))
+        .map_or(1, |(_, value)| match value {
+            GameRuleValue::Int(speed) => speed.max(0) as u32,
+            _ => 1,
+        })
+}
+
 /// Give every ticking chunk its random ticks
 /// (exclusive: edits chunks). Runs once per game tick.
 pub(crate) fn tick_random_blocks(world: &mut bevy_ecs::prelude::World) {
