@@ -23,6 +23,11 @@ pub struct BuoyantConfig {
     pub on_lava: bool,
     /// How strongly the liquid lifts the mob.
     pub base_buoyancy: f64,
+    /// Gravity pulls while it floats (boats; the mobs author `false`).
+    pub gravity: bool,
+    /// Blocks a tick it is pulled down by when it loses the component (a boat
+    /// over a bubble column).
+    pub drag_down: f64,
     /// The `BUOYANCY_DATA` clients get.
     data: Arc<str>,
 }
@@ -63,6 +68,8 @@ fn compile_buoyant(b: &body::Buoyant) -> Result<BuoyantConfig, UnknownBlock> {
         on_water: false,
         on_lava: false,
         base_buoyancy: f64::from(b.base_buoyancy),
+        gravity: b.apply_gravity,
+        drag_down: f64::from(b.drag_down_on_buoyancy_removed),
         data: Arc::from(buoyancy_data(b)),
     };
     let registry = BlockRegistry::vanilla();
@@ -116,21 +123,56 @@ fn buoyancy_data(b: &body::Buoyant) -> String {
 mod tests {
     use super::*;
 
-    /// The actor data of `crates/bds-extractor/captures/1.26.51/operator/summons/horse.bin`.
-    const BDS_HORSE: &str = concat!(
-        "{\"apply_gravity\":false,\"base_buoyancy\":1.0,",
-        "\"big_wave_probability\":0.02999999932944775,\"big_wave_speed\":10.0,",
-        "\"can_auto_step_from_liquid\":true,\"drag_down_on_buoyancy_removed\":0.0,",
-        "\"liquid_blocks\":[\"minecraft:water\",\"minecraft:flowing_water\",",
-        "\"minecraft:lava\",\"minecraft:flowing_lava\"],\"movement_type\":\"bobbing\"}\n"
-    );
+    const COMPONENT: &str = "minecraft:buoyant";
 
+    fn compiled(body: &serde_json::Value) -> BuoyantConfig {
+        compile_buoyant(&serde_json::from_value(body.clone()).unwrap()).unwrap()
+    }
+
+    /// The horse and the boat carry the text their native summons carry, and
+    /// float on what they name.
     #[test]
-    fn the_horses_buoyancy_text_is_the_captured_one() {
-        let horse = unastar_data::actor_definitions::get("minecraft:horse").unwrap();
-        let body = horse.components["minecraft:buoyant"].clone();
-        let config = compile_buoyant(&serde_json::from_value(body).unwrap()).unwrap();
-        assert_eq!(&*config.data, BDS_HORSE);
-        assert!(config.floats_on(LiquidKind::Water) && config.floats_on(LiquidKind::Lava));
+    fn the_buoyancy_text_is_the_captured_one() {
+        let horse: &[u8] = include_bytes!(
+            "../../../../../bds-extractor/captures/1.26.51/operator/summons/horse.bin"
+        );
+        let boat: &[u8] = include_bytes!(
+            "../../../../../bds-extractor/captures/1.26.51/operator/summons/boat.bin"
+        );
+        for (identifier, capture, on_lava, gravity) in [
+            ("minecraft:horse", horse, true, false),
+            ("minecraft:boat", boat, false, true),
+        ] {
+            let actor = unastar_data::actor_definitions::get(identifier).unwrap();
+            let config = compiled(&actor.components[COMPONENT]);
+            let text = config.data.as_bytes();
+            let sent = capture.windows(text.len()).any(|part| part == text);
+            assert!(sent, "{identifier}: {}", config.data);
+            assert!(config.floats_on(LiquidKind::Water));
+            assert_eq!(config.floats_on(LiquidKind::Lava), on_lava);
+            assert_eq!(config.gravity, gravity);
+        }
+    }
+
+    /// Every body the packs ship compiles: the mobs', the boats' (also over a
+    /// bubble column, which pulls them down), the sulfur cubes' and the
+    /// experience orb's.
+    #[test]
+    fn every_shipped_body_compiles() {
+        let mut dragged = 0;
+        let mut seen = 0;
+        for actor in unastar_data::actor_definitions::vanilla() {
+            let groups = actor.component_groups.values();
+            let bodies = groups.filter_map(|group| group.get(COMPONENT));
+            for body in bodies.chain(actor.components.get(COMPONENT)) {
+                seen += 1;
+                dragged += usize::from(compiled(body).drag_down > 0.0);
+            }
+        }
+        assert!(seen > 10, "{seen}");
+        assert_eq!(
+            dragged, 4,
+            "two columns each for the boat and the chest boat"
+        );
     }
 }
