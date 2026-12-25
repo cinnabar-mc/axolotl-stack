@@ -21,7 +21,7 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 419 | 1657 | 0 | 100.0% | 2069 | 99.7% |
 | [Commands](#commands) | 82 | 0 | 4 | 39 | 38 | 1 | 95.1% | 38 | 46.9% |
 | [Protocol](#protocol) | 231 | 6 | 11 | 131 | 45 | 38 | 91.2% | 45 | 23.3% |
-| [World generation](#world-generation) | 1275 | 0 | 75 | 1007 | 84 | 109 | 93.6% | 84 | 7.2% |
+| [World generation](#world-generation) | 1275 | 0 | 75 | 671 | 420 | 109 | 93.6% | 420 | 36.0% |
 | [Gameplay systems](#gameplay-systems) | 72 | 0 | 18 | 52 | 1 | 1 | 74.6% | 1 | 1.4% |
 
 ## Where to help
@@ -2070,21 +2070,21 @@ One row per worldgen element (biome, feature, structure, carver, surface rule) p
 | bedrock/structure_set | 2 | 0 | 0 | 0 | 2 | 0 | 100.0% | 2 | 100.0% |
 | bedrock/unmatched/carver | 1 | 0 | 0 | 0 | 0 | 1 | n/a | 0 | n/a |
 | bedrock/unmatched/feature_rule | 54 | 0 | 0 | 0 | 0 | 54 | n/a | 0 | n/a |
-| java/end/biome | 5 | 0 | 0 | 5 | 0 | 0 | 100.0% | 0 | 0.0% |
-| java/end/feature | 5 | 0 | 0 | 5 | 0 | 0 | 100.0% | 0 | 0.0% |
-| java/end/structure | 1 | 0 | 0 | 1 | 0 | 0 | 100.0% | 0 | 0.0% |
-| java/end/surface_rule | 1 | 0 | 0 | 1 | 0 | 0 | 100.0% | 0 | 0.0% |
-| java/nether/biome | 5 | 0 | 0 | 5 | 0 | 0 | 100.0% | 0 | 0.0% |
+| java/end/biome | 5 | 0 | 0 | 0 | 5 | 0 | 100.0% | 5 | 100.0% |
+| java/end/feature | 5 | 0 | 0 | 3 | 2 | 0 | 100.0% | 2 | 40.0% |
+| java/end/structure | 1 | 0 | 0 | 0 | 1 | 0 | 100.0% | 1 | 100.0% |
+| java/end/surface_rule | 1 | 0 | 0 | 0 | 1 | 0 | 100.0% | 1 | 100.0% |
+| java/nether/biome | 5 | 0 | 0 | 0 | 5 | 0 | 100.0% | 5 | 100.0% |
 | java/nether/carver | 1 | 0 | 0 | 0 | 1 | 0 | 100.0% | 1 | 100.0% |
-| java/nether/feature | 40 | 0 | 0 | 39 | 1 | 0 | 100.0% | 1 | 2.5% |
-| java/nether/structure | 4 | 0 | 0 | 4 | 0 | 0 | 100.0% | 0 | 0.0% |
-| java/nether/surface_rule | 22 | 0 | 0 | 22 | 0 | 0 | 100.0% | 0 | 0.0% |
-| java/overworld/biome | 54 | 0 | 0 | 48 | 6 | 0 | 100.0% | 6 | 11.1% |
-| java/overworld/carver | 3 | 0 | 0 | 3 | 0 | 0 | 100.0% | 0 | 0.0% |
-| java/overworld/feature | 173 | 0 | 2 | 170 | 1 | 0 | 98.8% | 1 | 0.6% |
-| java/overworld/structure | 29 | 0 | 0 | 29 | 0 | 0 | 100.0% | 0 | 0.0% |
-| java/overworld/surface_rule | 102 | 0 | 0 | 102 | 0 | 0 | 100.0% | 0 | 0.0% |
-| java/pool/feature | 10 | 0 | 0 | 10 | 0 | 0 | 100.0% | 0 | 0.0% |
+| java/nether/feature | 40 | 0 | 0 | 7 | 33 | 0 | 100.0% | 33 | 82.5% |
+| java/nether/structure | 4 | 0 | 0 | 1 | 3 | 0 | 100.0% | 3 | 75.0% |
+| java/nether/surface_rule | 22 | 0 | 0 | 5 | 17 | 0 | 100.0% | 17 | 77.3% |
+| java/overworld/biome | 54 | 0 | 0 | 1 | 53 | 0 | 100.0% | 53 | 98.1% |
+| java/overworld/carver | 3 | 0 | 0 | 0 | 3 | 0 | 100.0% | 3 | 100.0% |
+| java/overworld/feature | 173 | 0 | 2 | 28 | 143 | 0 | 98.8% | 143 | 82.7% |
+| java/overworld/structure | 29 | 0 | 0 | 22 | 7 | 0 | 100.0% | 7 | 24.1% |
+| java/overworld/surface_rule | 102 | 0 | 0 | 34 | 68 | 0 | 100.0% | 68 | 66.7% |
+| java/pool/feature | 10 | 0 | 0 | 7 | 3 | 0 | 100.0% | 3 | 30.0% |
 
 ### World generation gaps
 

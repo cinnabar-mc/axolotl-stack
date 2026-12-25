@@ -22,12 +22,14 @@ worlds, and open-source projects (cubiomes, MIT). Bedrock quirks live in
 | Spring fluid | `spring_feature.state` is a fluid state; the placed block is its legacy block (source = level 0). | `codegen/emitter/feature.rs` |
 | Table sine | `Mth.sin`/`Mth.cos` widen the float angle to double before scaling by the double table factor; a float product selects a neighbouring table entry for some angles (one extra carved voxel, seed 5823730942511315655 chunk 14,14). | `carver.rs` |
 | Iceberg ellipses | A zero ellipse axis makes the distance NaN; Java's `d < 0` test treats NaN as outside, so nothing is placed or cut there. | `features/kinds/ice.rs` |
+| Mushrooms in the dark | A chunk's light storage is made after its features and filled only when its neighbours have theirs. Features of a neighbour decorated in between read sky light 0 up to the section above the chunk's highest block, so mushrooms grow there in full daylight. Which chunks these are depends on when the light engine runs; `generate_native` makes the storage right after each chunk's features. | `pipeline/native.rs` (`light`) |
+| Underwater magma | Magma needs a block that covers the whole face below it and on its four sides: a cave vine under it is as bad as air. | `features/kinds/underwater_magma.rs` |
 
 ## Approximations
 
 | Area | Java | unastar | Effect |
 |---|---|---|---|
-| Light during decoration | Light is not computed until after features; Java reads the (missing) light data. | Mushroom survival treats positions at or above `WORLD_SURFACE` as sky-lit (15), others as dark; snow/ice block light is 0. | Mushroom placement next to overhangs may differ. |
+| Light during decoration | Once a chunk is lit, its light also spreads into the unfilled storage of neighbours. | That storage reads 0 throughout. | Mushrooms within a block or two of a lit chunk; none of 1,877 decorated overworld chunks of the official server shows one. |
 | `isSolidRender` | Occlusion shapes per state. | Full-cube collision minus see-through families (leaves, glass, ice, ...). | Chest orientation, tree `place_on_ground`, mushroom support. |
 | Solid flag | `BlockBehaviour` collision bounds rule plus per-block force flags. | Collision bounds rule from collision shapes; signs, banners and pressure plates forced solid. | Other force flags are not modelled. |
 | Neighbour shape updates | Template structures without a known shape update connection states (fences, panes, walls) at their edges. | Not reproduced; jigsaw pieces use a known shape in Java too. | Edge connection states of legacy template structures. |

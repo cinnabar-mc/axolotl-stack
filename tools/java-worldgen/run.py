@@ -1,0 +1,91 @@
+"""run.py <name> <seed> <bare|full> <plan.json>: one headless world of the official Java server, see README.md."""
+import json, os, pathlib, re, subprocess, sys, threading, time, queue, zipfile
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+WORK = pathlib.Path(os.environ.get("JAVA_WORLDS", ROOT / ".cache/java"))
+INNER = pathlib.Path(os.environ["UNASTAR_JAVA_SERVER_JAR"])   # versions/1.21.11/server-1.21.11.jar
+JAR = INNER.parents[2] / "server.jar"
+name, seed, kind, plan = sys.argv[1:5]
+W = WORK / "worlds" / name
+if W.exists(): sys.exit(f"{W} exists already")
+W.mkdir(parents=True)
+(W / "eula.txt").write_text("eula=true\n")
+bare = kind == "bare"
+(W / "server.properties").write_text("\n".join([f"level-seed={seed}", "level-name=world", "server-ip=127.0.0.1", "server-port=25590",
+    "enable-query=false", "enable-rcon=false", "online-mode=false", "spawn-protection=0", "view-distance=2", "simulation-distance=2",
+    f"generate-structures={'false' if bare else 'true'}", "sync-chunk-writes=false", "max-players=1", "enable-status=false",
+    "pause-when-empty-seconds=0", "max-tick-time=-1"] + (["initial-enabled-packs=vanilla,file/nofeatures"] if bare else [])) + "\n")
+if bare:
+    pack = W / "world/datapacks/nofeatures"
+    with zipfile.ZipFile(INNER) as jar:
+        for n in jar.namelist():
+            if re.fullmatch(r"data/minecraft/worldgen/biome/\w+\.json", n):
+                biome = json.loads(jar.read(n)); biome["features"] = []
+                (pack / n).parent.mkdir(parents=True, exist_ok=True); (pack / n).write_text(json.dumps(biome))
+    (pack / "pack.mcmeta").write_text(json.dumps({"pack": {"description": "no features", "min_format": [94, 1], "max_format": [94, 1]}}))
+def memory():
+    """GB that can still be committed, and GB all compilers hold."""
+    ask = "(Get-CimInstance Win32_OperatingSystem).FreeVirtualMemory/1MB; [double](Get-Process rustc,clippy-driver -EA SilentlyContinue | Measure-Object PrivateMemorySize64 -Sum).Sum/1GB"
+    return [float(v.replace(",", ".")) for v in subprocess.run(["powershell", "-NoProfile", "-Command", ask], capture_output=True, text=True).stdout.split()]
+waited = time.time()
+while (m := memory())[0] < 6 or m[1] >= 3:      # builds of others run on this machine
+    if time.time() - waited > 3600: W.rename(W.with_name(f"unstarted_{name}_{int(waited)}")); sys.exit("no memory for a server within an hour")
+    time.sleep(10)
+proc = subprocess.Popen(["java", "-Xmx1500m", "-Xms512M", "-XX:ActiveProcessorCount=2", "-XX:+UseSerialGC", "-jar", str(JAR), "--nogui", "--jfrProfile"], cwd=W,
+    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
+    creationflags=subprocess.BELOW_NORMAL_PRIORITY_CLASS)
+lines = queue.Queue()
+log = open(W / "console.txt", "w", encoding="utf-8")
+def pump():
+    for l in proc.stdout: log.write(l); log.flush(); lines.put(l.rstrip())
+threading.Thread(target=pump, daemon=True).start()
+def say(c): proc.stdin.write(c + "\n"); proc.stdin.flush()
+def wait(pattern, limit=600):
+    end = time.time() + limit
+    while time.time() < end:
+        try: l = lines.get(timeout=1)
+        except queue.Empty:
+            if proc.poll() is not None: raise SystemExit("server ended")
+            continue
+        m = re.search(pattern, l)
+        if m: return m
+    raise TimeoutError(pattern)
+def ask(c, pattern, limit=600): say(c); return wait(pattern, limit)
+start = time.time()
+try:
+    wait(r"Done \(", 900)
+    for c in ["tick freeze", "gamerule random_tick_speed 0", "gamerule spawn_mobs false", "gamerule advance_weather false", "gamerule advance_time false"]: say(c)
+    ask("list", "There are"); print("ready", round(time.time() - start), "s", flush=True)
+    P = json.loads(pathlib.Path(plan).read_text())
+    places = []
+    for dim, what, ident, ox, oz in P["locate"]:
+        m = ask(f"execute in {dim} positioned {ox} 64 {oz} run locate {what} {ident}", r"nearest .* is at \[(-?\d+), (-?\d+|~), (-?\d+)\]|(Could not find .*|There is no .*|Can't find .*)")
+        if m[4]: print("none:", dim, ident, ox, oz, flush=True); continue
+        places.append([dim, what, ident, int(m[1]) >> 4, int(m[3]) >> 4])
+        if deep := P.get("inside"):     # the nearest place is an edge: go on in the same direction
+            dx, dz = int(m[1]) - ox, int(m[3]) - oz; far = max(1.0, (dx * dx + dz * dz) ** 0.5)
+            for n in deep: places.append([dim, what, ident, (int(m[1]) >> 4) + round(dx / far * n), (int(m[3]) >> 4) + round(dz / far * n)])
+    places += [[d, "chunk", "", x, z] for d, x, z in P.get("chunks", [])]
+    print("located", len(places), round(time.time() - start), "s", flush=True)
+    (W / "places.json").write_text(json.dumps(places))
+    done = set()
+    for n, (dim, what, ident, cx, cz) in enumerate(places):
+        if (dim, cx, cz) in done: continue
+        done.add((dim, cx, cz))
+        if (W / "stop").exists() or (n % 5 == 0 and memory()[0] < 3):   # what is generated by now is whole
+            print("stopped early before", n, "of", len(places), flush=True); break
+        x, z = cx * 16 + 8, cz * 16 + 8
+        say(f"execute in {dim} run forceload add {x} {z}")
+        while True:     # a frozen world still loads chunks: ask until this one is there
+            say(f"execute in {dim} if loaded {x} 64 {z} run say L{n}"); say(f"say E{n}")
+            m = wait(rf"\] L{n}$|\] E{n}$", 300)
+            if m[0].endswith(f"L{n}"): break
+            time.sleep(0.2)
+        say(f"execute in {dim} run forceload remove {x} {z}")
+        if n % 20 == 0: print(n, "of", len(places), round(time.time() - start), "s", flush=True)
+    say("save-all flush"); wait("Saved the game", 600)
+finally:
+    if proc.poll() is None:
+        say("stop")
+        try: proc.wait(300)
+        except subprocess.TimeoutExpired: proc.kill(); print("KILLED")
+print("ended", proc.returncode, round(time.time() - start), "s"); 

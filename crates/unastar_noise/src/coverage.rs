@@ -45,10 +45,13 @@ mod imp {
     use std::collections::{BTreeSet, HashSet};
     use std::sync::{LazyLock, Mutex};
 
+    /// A target chunk and an entry that wrote into it.
+    pub type ChunkHit = ((i32, i32), Kind, &'static str);
+
     #[derive(Default)]
     struct Hits {
         targets: HashSet<(i32, i32)>,
-        hits: BTreeSet<(Kind, &'static str)>,
+        hits: BTreeSet<ChunkHit>,
     }
 
     static HITS: LazyLock<Mutex<Hits>> = LazyLock::new(Default::default);
@@ -92,7 +95,14 @@ mod imp {
         if !hits.targets.contains(&(chunk_x, chunk_z)) {
             return;
         }
-        STACK.with(|stack| hits.hits.extend(stack.borrow().iter().copied()));
+        STACK.with(|stack| {
+            let stack = stack.borrow();
+            hits.hits.extend(
+                stack
+                    .iter()
+                    .map(|&(kind, name)| ((chunk_x, chunk_z), kind, name)),
+            );
+        });
     }
 
     pub fn surface_rule(leaf: &'static str) {
@@ -101,7 +111,7 @@ mod imp {
         };
         let mut hits = HITS.lock().expect("coverage state poisoned");
         if hits.targets.contains(&chunk) {
-            hits.hits.insert((Kind::SurfaceRule, leaf));
+            hits.hits.insert((chunk, Kind::SurfaceRule, leaf));
         }
     }
 
@@ -112,6 +122,15 @@ mod imp {
     }
 
     pub fn take_hits() -> Vec<(Kind, &'static str)> {
+        let entries: BTreeSet<_> = take_chunk_hits()
+            .into_iter()
+            .map(|(_, kind, name)| (kind, name))
+            .collect();
+        entries.into_iter().collect()
+    }
+
+    /// The hits of each target chunk.
+    pub fn take_chunk_hits() -> Vec<ChunkHit> {
         let mut hits = HITS.lock().expect("coverage state poisoned");
         std::mem::take(&mut hits.hits).into_iter().collect()
     }
