@@ -9302,6 +9302,29 @@
     }
    ]
   },
+  "technical_lead_pull": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "technical/lead_pull.json",
+     "rows": 23,
+     "sha256": "f9d5667364725d9c801592b526bf4068f760b4fe49fe79487ae41322b7339870"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 5a9e3fe5d2b388cd6145e9aa96ff99acd51505eb",
+   "method": "a mob that stands at yaw 0 (+z), its holder put so many blocks to -z of it, feet to feet, and so many up; the speed of the mob in the next tick, blocks a tick on x, y and z, one entry a session in which it still stood",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "leads-20261225T173131Z",
+     "items": 23
+    },
+    {
+     "dir": "leads-20261225T173240Z",
+     "items": 23
+    }
+   ]
+  },
   "technical_tnt_race": {
    "bds_version": "1.26.51",
    "files": [
