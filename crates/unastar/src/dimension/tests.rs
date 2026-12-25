@@ -423,8 +423,10 @@ fn a_mob_falls_out_of_the_end_below_its_lowest_block() {
     assert!(other < -64.0, "{other}");
 }
 
-/// What stands at the same place in two dimensions.
-const SCENE: [&str; 7] = [
+/// What stands at the same place in two dimensions; the pen is a cow's, so
+/// that it stays out of the fire.
+const SCENE: [&str; 8] = [
+    "fill 5 16 9 7 19 11 glass hollow",
     "setblock 4 16 4 chest",
     "replaceitem block 4 16 4 slot.container 3 diamond 5",
     "setblock 6 15 4 water",
@@ -470,13 +472,13 @@ fn block_code_never_leaves_its_dimension() {
     ] {
         succeed(&mut server, Overworld, &format!("gamerule {rule}"));
     }
-    let at = DVec3::new(6.5, 16.0, 6.5);
+    let pen = DVec3::new(6.5, 17.0, 10.5);
     let cows = [Overworld, Nether].map(|dimension| {
         for line in SCENE {
             succeed(&mut server, dimension, line);
         }
         within(server.ecs.world_mut(), dimension, |world| {
-            let cow = spawn_mob(world, "minecraft:cow", at, 0.0, SpawnCause::Spawned);
+            let cow = spawn_mob(world, "minecraft:cow", pen, 0.0, SpawnCause::Spawned);
             ActorRef::of(world, cow.expect("a cow"))
         })
         .unwrap()
@@ -491,7 +493,7 @@ fn block_code_never_leaves_its_dimension() {
     let full = health(&server, cows[0]);
     assert!(full.is_some());
 
-    // A potion of harming at the feet of the Nether's player, next to the cow.
+    // A potion of harming at the feet of the Nether's player, its cow beside it.
     let cow = cows[1];
     within(server.ecs.world_mut(), Nether, |world| {
         use crate::entity::projectile::{ProjectilePotion, launch};
