@@ -5,13 +5,15 @@
 use async_trait::async_trait;
 use bleveldb::options::Compression;
 use bleveldb::{DB, Options, ReadOptions, WriteBatch};
+use parking_lot::Mutex;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::path::Path;
 use std::sync::Arc;
 use tokio::task;
 
 use crate::dimension::{Dimension, DimensionRules};
-use crate::item::nbt::DiskNbt;
+use crate::item::nbt::{DiskNbt, unique_id_of, without_storage_keys};
 use crate::storage::leveldb::Database;
 use crate::storage::provider::{
     ChunkColumn, StorageError, StorageResult, StoredActor, WorldProvider,
@@ -21,7 +23,7 @@ use crate::world::block_entity::BlockEntity;
 use crate::world::chunk::DATA3D_HEIGHTMAP_LEN;
 use crate::world::chunk::pending_ticks::{self, PendingTick, PendingTicks};
 use crate::world::known_structures::{Known, KnownStructure};
-use crate::world::{Chunk, ChunkPos, known_structures};
+use crate::world::{Chunk, ChunkPos, WorldBounds, known_structures};
 use zuri_nbt::NBTTag;
 
 /// LevelDB-based world provider.
@@ -30,7 +32,15 @@ use zuri_nbt::NBTTag;
 /// dimension shares the database; keys carry the dimension passed to each call.
 pub struct LevelDBWorldProvider {
     db: Arc<Database>,
+    other_keys: Arc<OtherKeys>,
 }
+
+/// The records of actors read from this world that are not under the key BDS
+/// stores the actor under, by its unique ID: this server had a key of its own
+/// before. Whatever chunk the actor is saved with next takes them away in the
+/// same write as its record comes under the right key, so that a stop at any
+/// moment leaves it once.
+type OtherKeys = Mutex<HashMap<i64, Vec<[u8; 8]>>>;
 
 fn options() -> Options {
     let options = Options::new();
@@ -47,7 +57,10 @@ impl LevelDBWorldProvider {
     /// * `path` - Path to the `db` directory (e.g., `worlds/main/db`)
     pub fn open<P: AsRef<Path>>(path: P) -> StorageResult<Self> {
         let db = Database::open(path.as_ref(), options)?;
-        Ok(Self { db: Arc::new(db) })
+        Ok(Self {
+            db: Arc::new(db),
+            other_keys: Arc::default(),
+        })
     }
 
     /// The database handle, for the level records (`storage::level`).
@@ -125,6 +138,89 @@ fn old_actors(mut data: &[u8]) -> Result<Vec<StoredActor>, String> {
         });
     }
     Ok(actors)
+}
+
+/// The actors a chunk lists.
+#[derive(Default)]
+struct Listed {
+    actors: Vec<StoredActor>,
+    /// Where else than under the key of BDS they have records, by their unique IDs.
+    elsewhere: Vec<(i64, [u8; 8])>,
+}
+
+/// The actors in the list `digest` of a chunk, in its order. BDS's lists and ours name
+/// the keys of the records, not the IDs.
+fn listed_actors(
+    get: impl Fn(Vec<u8>) -> StorageResult<Option<Vec<u8>>>,
+    pos: ChunkPos,
+    digest: &[u8],
+) -> StorageResult<Listed> {
+    let mut listed = Listed::default();
+    let mut seen = HashSet::new();
+    for key in digest.chunks_exact(8) {
+        let key: [u8; 8] = key.try_into().expect("8 bytes");
+        let mut record = get(keys::entity_data_key(key))?;
+        if record.is_none() {
+            // An actor of this list that was saved with another chunk since took
+            // its former key away, and may have come back: the server stopped before
+            // this list was written again.
+            let unique_id = keys::actor_of_former_key(key);
+            record = get(keys::entity_data_key(keys::actor_key(unique_id)))?
+                .filter(|nbt| unique_id_of(nbt) == Some(unique_id));
+            if record.is_some() && seen.contains(&unique_id) {
+                continue;
+            }
+        }
+        let Some(nbt) = record else {
+            tracing::warn!(
+                chunk = ?(pos.x, pos.z),
+                key = %format_args!("{:016x}", u64::from_be_bytes(key)),
+                "Actor listed by the chunk digest has no record; skipping it"
+            );
+            continue;
+        };
+        // One that cannot be read at all keeps its key.
+        let unique_id = unique_id_of(&nbt).unwrap_or_else(|| keys::actor_of_key(key));
+        let right = keys::actor_key(unique_id);
+        if key != right {
+            listed.elsewhere.push((unique_id, key));
+        }
+        // What this server left behind when BDS saved the actor since.
+        let former = keys::former_actor_key(unique_id);
+        if former != key && former != right && is_of(&get, former, unique_id)? {
+            listed.elsewhere.push((unique_id, former));
+        }
+        if seen.insert(unique_id) {
+            listed.actors.push(StoredActor { unique_id, nbt });
+        }
+    }
+    Ok(listed)
+}
+
+/// Where else the actors `written` have records.
+fn keys_to_leave(other_keys: &OtherKeys, written: &[i64]) -> Vec<(i64, [u8; 8])> {
+    let other_keys = other_keys.lock();
+    if other_keys.is_empty() {
+        return Vec::new();
+    }
+    written
+        .iter()
+        .filter_map(|id| Some((*id, other_keys.get(id)?)))
+        .flat_map(|(id, keys)| keys.iter().map(move |key| (id, *key)))
+        .collect()
+}
+
+/// Whether the record under `key` is one of the actor `unique_id`.
+fn is_of(
+    get: impl Fn(Vec<u8>) -> StorageResult<Option<Vec<u8>>>,
+    key: [u8; 8],
+    unique_id: i64,
+) -> StorageResult<bool> {
+    let record = get(keys::entity_data_key(key))?;
+    Ok(
+        record
+            .is_some_and(|nbt| unique_id_of(&nbt).unwrap_or(keys::actor_of_key(key)) == unique_id),
+    )
 }
 
 /// Whether the chunk at `pos` is stored with a version we never wrote. So a chunk of a
@@ -268,6 +364,7 @@ fn waiting(record: &[u8], pos: ChunkPos) -> Vec<PendingTick> {
 impl WorldProvider for LevelDBWorldProvider {
     async fn load_column(&self, pos: ChunkPos, dim: i32) -> StorageResult<Option<ChunkColumn>> {
         let db = self.db.clone();
+        let other_keys = self.other_keys.clone();
 
         let read = move |db: &DB| -> StorageResult<Option<ChunkColumn>> {
             let read_opts = ReadOptions::new();
@@ -341,7 +438,9 @@ impl WorldProvider for LevelDBWorldProvider {
                         .get(&keys::block_entities_key(pos, dim), &read_opts)
                         .map_err(StorageError::Database)?
                     {
-                        let mut input = data.as_slice();
+                        // A hive has the records of its bees in it.
+                        let data = without_storage_keys(&data);
+                        let mut input = &data[..];
                         while !input.is_empty() {
                             let entity = BlockEntity::read_disk_nbt(&mut input).map_err(|e| {
                                 StorageError::Deserialization(format!(
@@ -375,32 +474,27 @@ impl WorldProvider for LevelDBWorldProvider {
                     chunk.set_pending_ticks(PendingTicks { queued, random });
 
                     let mut column = ChunkColumn::new(chunk);
-                    // Actors live under `actorprefix<id>` records listed by the
-                    // chunk's `digp` digest of concatenated 8-byte IDs.
+                    // Actors live under `actorprefix<key>` records listed by the
+                    // chunk's `digp` digest of concatenated 8-byte keys.
                     if let Some(digest) = db
                         .get(&keys::entity_ids_key(pos, dim), &read_opts)
                         .map_err(StorageError::Database)?
                     {
                         if digest.len() % 8 != 0 {
                             return Err(StorageError::Deserialization(format!(
-                                "chunk ({}, {}) actor digest is {} bytes, not a list of 8-byte IDs",
+                                "chunk ({}, {}) actor digest is {} bytes, not a list of 8-byte keys",
                                 pos.x,
                                 pos.z,
                                 digest.len()
                             )));
                         }
-                        for id in digest.chunks_exact(8) {
-                            let unique_id = i64::from_le_bytes(id.try_into().expect("8 bytes"));
-                            match db
-                                .get(&keys::entity_data_key(unique_id), &read_opts)
-                                .map_err(StorageError::Database)?
-                            {
-                                Some(nbt) => column.actors.push(StoredActor { unique_id, nbt }),
-                                None => tracing::warn!(
-                                    chunk = ?(pos.x, pos.z),
-                                    unique_id,
-                                    "Actor listed by the chunk digest has no record; skipping it"
-                                ),
+                        let listed = listed_actors(get, pos, &digest)?;
+                        column.actors = listed.actors;
+                        let mut other_keys = other_keys.lock();
+                        for (unique_id, key) in listed.elsewhere {
+                            let keys = other_keys.entry(unique_id).or_default();
+                            if !keys.contains(&key) {
+                                keys.push(key);
                             }
                         }
                     }
@@ -430,6 +524,31 @@ impl WorldProvider for LevelDBWorldProvider {
             .map_err(|e| StorageError::Database(format!("Join error: {e}")))?
     }
 
+    async fn some_columns(
+        &self,
+        dim: i32,
+        bounds: WorldBounds,
+        most: usize,
+    ) -> StorageResult<Vec<ChunkPos>> {
+        let find = move |db: &DB| {
+            let read = ReadOptions::new();
+            let mut entries = db.iter(&read);
+            entries.seek_to_first();
+            let mut found = Vec::new();
+            while found.len() < most && entries.valid() {
+                let key = entries.key();
+                let chunk = key.and_then(|key| keys::chunk_of_version_key(&key, dim));
+                found.extend(chunk.filter(|pos| bounds.contains(*pos)));
+                entries.next_native();
+            }
+            Ok(found)
+        };
+        let db = self.db.clone();
+        task::spawn_blocking(move || db.read(find))
+            .await
+            .map_err(|e| StorageError::Database(format!("Join error: {e}")))?
+    }
+
     async fn save_column(&self, pos: ChunkPos, dim: i32, col: &ChunkColumn) -> StorageResult<()> {
         if let Some(state) = col.chunk.unknown_block_state() {
             return Err(StorageError::Serialization(format!(
@@ -449,14 +568,23 @@ impl WorldProvider for LevelDBWorldProvider {
         let mut actor_digest = Vec::with_capacity(col.actors.len() * 8);
         let mut actor_records = Vec::with_capacity(col.actors.len());
         for actor in &col.actors {
-            actor_digest.extend_from_slice(&actor.unique_id.to_le_bytes());
-            actor_records.push((keys::entity_data_key(actor.unique_id), actor.nbt.clone()));
+            let key = keys::actor_key(actor.unique_id);
+            actor_digest.extend_from_slice(&key);
+            actor_records.push((keys::entity_data_key(key), actor.nbt.clone()));
         }
         let removed_actor_keys: Vec<Vec<u8>> = col
             .removed_actors
             .iter()
-            .map(|&id| keys::entity_data_key(id))
+            .map(|&id| keys::entity_data_key(keys::actor_key(id)))
             .collect();
+        // Their records under another key go with this write.
+        let written: Vec<i64> = col
+            .actors
+            .iter()
+            .map(|actor| actor.unique_id)
+            .chain(col.removed_actors.iter().copied())
+            .collect();
+        let other_keys = self.other_keys.clone();
         let mut block_entities = Vec::new();
         for entity in col.chunk.stored_block_entities() {
             let [x, _, z] = entity.position();
@@ -544,6 +672,12 @@ impl WorldProvider for LevelDBWorldProvider {
             for key in &removed_actor_keys {
                 batch.delete(key);
             }
+            for (unique_id, key) in keys_to_leave(&other_keys, &written) {
+                // Another actor may have its record there since.
+                if is_of(|key| db.get(&key), key, unique_id)? {
+                    batch.delete(&keys::entity_data_key(key));
+                }
+            }
             if actor_digest.is_empty() {
                 batch.delete(&actor_digest_key);
             } else {
@@ -553,7 +687,12 @@ impl WorldProvider for LevelDBWorldProvider {
                 batch.put(key, nbt);
             }
 
-            db.write(&batch)
+            db.write(&batch)?;
+            let mut other_keys = other_keys.lock();
+            for unique_id in &written {
+                other_keys.remove(unique_id);
+            }
+            Ok(())
         })
         .await
     }
@@ -666,8 +805,8 @@ mod tests {
             .get(&keys::entity_ids_key(pos, 0))
             .unwrap()
             .expect("digp record");
-        let mut expected = (-4294967295i64).to_le_bytes().to_vec();
-        expected.extend_from_slice(&7i64.to_le_bytes());
+        let mut expected = keys::actor_key(-4294967295).to_vec();
+        expected.extend_from_slice(&keys::actor_key(7));
         assert_eq!(digest, expected);
         let loaded = provider.load_column(pos, 0).await.unwrap().unwrap();
         assert_eq!(loaded.actors, column.actors);
@@ -680,7 +819,7 @@ mod tests {
         assert!(
             provider
                 .db
-                .get(&keys::entity_data_key(-4294967295))
+                .get(&keys::entity_data_key(keys::actor_key(-4294967295)))
                 .unwrap()
                 .is_none()
         );
@@ -697,6 +836,192 @@ mod tests {
         );
         drop(provider);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The record of a cow with the unique ID `unique_id`.
+    fn cow(unique_id: i64) -> StoredActor {
+        let cow: NBTTag = zuri_nbt::tag::Compound::builder()
+            .with_string("identifier", "minecraft:cow")
+            .with_long("UniqueID", unique_id)
+            .build()
+            .into();
+        let mut nbt = Vec::new();
+        cow.write(&mut nbt, DiskNbt).unwrap();
+        StoredActor { unique_id, nbt }
+    }
+
+    fn column_of(pos: ChunkPos, actors: &[StoredActor]) -> ChunkColumn {
+        let mut column = ChunkColumn::new(Chunk::new(pos.x, pos.z));
+        column.actors = actors.to_vec();
+        column
+    }
+
+    /// The chunk at `pos` with `actors` as this server stored them before it used
+    /// BDS's keys.
+    async fn put_former(provider: &LevelDBWorldProvider, pos: ChunkPos, actors: &[StoredActor]) {
+        let empty = column_of(pos, &[]);
+        provider.save_column(pos, 0, &empty).await.unwrap();
+        let mut list = Vec::new();
+        for actor in actors {
+            let key = keys::former_actor_key(actor.unique_id);
+            put(provider, &keys::entity_data_key(key), &actor.nbt);
+            list.extend(key);
+        }
+        put(provider, &keys::entity_ids_key(pos, 0), &list);
+    }
+
+    fn has(provider: &LevelDBWorldProvider, key: [u8; 8]) -> bool {
+        let record = provider.db.get(&keys::entity_data_key(key)).unwrap();
+        record.is_some()
+    }
+
+    /// One whose former key a list names, and who is dead since, does not come back.
+    #[tokio::test]
+    async fn a_dead_actor_an_old_list_names_stays_dead() -> StorageResult<()> {
+        let directory = tempfile::tempdir().unwrap();
+        let provider = LevelDBWorldProvider::open(directory.path())?;
+        let (home, away) = (ChunkPos::new(0, 0), ChunkPos::new(1, 0));
+        let cow = cow(IDS[0]);
+        put_former(&provider, home, std::slice::from_ref(&cow)).await;
+        provider.load_column(home, 0).await?;
+        let mut column = column_of(away, std::slice::from_ref(&cow));
+        provider.save_column(away, 0, &column).await?;
+        column.actors.clear();
+        column.removed_actors = vec![cow.unique_id];
+        provider.save_column(away, 0, &column).await?;
+        assert!(
+            provider
+                .load_column(home, 0)
+                .await?
+                .unwrap()
+                .actors
+                .is_empty()
+        );
+        Ok(())
+    }
+
+    const IDS: [i64; 4] = [1_721_553_966_012_522_895, -7, 5, -8_589_934_392];
+
+    /// A world of ours from before: read whole, and moved to BDS's keys by the save.
+    #[tokio::test]
+    async fn actors_under_our_former_keys_move_with_their_next_save() -> StorageResult<()> {
+        let directory = tempfile::tempdir().unwrap();
+        let provider = LevelDBWorldProvider::open(directory.path())?;
+        let pos = ChunkPos::new(3, -9);
+        let cows = IDS.map(cow);
+        put_former(&provider, pos, &cows).await;
+        let loaded = provider.load_column(pos, 0).await?.unwrap();
+        assert_eq!(loaded.actors, cows);
+        // Reading changes nothing.
+        for id in IDS {
+            assert!(has(&provider, keys::former_actor_key(id)));
+            assert!(!has(&provider, keys::actor_key(id)));
+        }
+        // One died before it was ever saved again.
+        let mut column = column_of(pos, &cows[1..]);
+        column.removed_actors = vec![IDS[0]];
+        provider.save_column(pos, 0, &column).await?;
+        for (id, lives) in IDS.into_iter().zip([false, true, true, true]) {
+            assert!(!has(&provider, keys::former_actor_key(id)), "{id}");
+            assert_eq!(has(&provider, keys::actor_key(id)), lives, "{id}");
+        }
+        assert!(provider.other_keys.lock().is_empty());
+        let loaded = provider.load_column(pos, 0).await?.unwrap();
+        assert_eq!(loaded.actors, cows[1..]);
+        Ok(())
+    }
+
+    /// An actor under a former key walked into another chunk. Whichever of the two is
+    /// written first, and also when the server stops after the first, there is never
+    /// a second copy of it, and its record stays until the new one is there.
+    #[tokio::test]
+    async fn an_actor_that_changes_its_chunk_is_stored_once() -> StorageResult<()> {
+        for left_first in [true, false] {
+            let directory = tempfile::tempdir().unwrap();
+            let provider = LevelDBWorldProvider::open(directory.path())?;
+            let (left, entered) = (ChunkPos::new(0, 0), ChunkPos::new(1, 0));
+            let cow = cow(IDS[0]);
+            put_former(&provider, left, std::slice::from_ref(&cow)).await;
+            provider.load_column(left, 0).await?;
+            let former = keys::former_actor_key(cow.unique_id);
+            let right = keys::actor_key(cow.unique_id);
+            if left_first {
+                provider.save_column(left, 0, &column_of(left, &[])).await?;
+                assert!(has(&provider, former), "nobody has written it yet");
+            }
+            let column = column_of(entered, std::slice::from_ref(&cow));
+            provider.save_column(entered, 0, &column).await?;
+            assert!(!has(&provider, former) && has(&provider, right));
+            // The server stops here and starts again.
+            drop(provider);
+            let provider = LevelDBWorldProvider::open(directory.path())?;
+            let mut found = Vec::new();
+            for pos in [left, entered] {
+                found.extend(provider.load_column(pos, 0).await?.unwrap().actors);
+            }
+            // Both lists may name it, as they may in every world after a stop: whoever
+            // is in the world is not loaded a second time. It is one record.
+            assert_eq!(found.len(), if left_first { 1 } else { 2 });
+            assert!(found.iter().all(|actor| *actor == cow), "{left_first}");
+        }
+        Ok(())
+    }
+
+    /// The same, but it comes back before the chunk it left was written, and the one
+    /// it had entered is written without it. Then the server stops: only the old list
+    /// names it, by the key that is gone.
+    #[tokio::test]
+    async fn an_actor_that_comes_back_before_a_stop_is_found_by_its_old_list() -> StorageResult<()>
+    {
+        let directory = tempfile::tempdir().unwrap();
+        let provider = LevelDBWorldProvider::open(directory.path())?;
+        let (home, away) = (ChunkPos::new(0, 0), ChunkPos::new(1, 0));
+        let cow = cow(IDS[0]);
+        put_former(&provider, home, std::slice::from_ref(&cow)).await;
+        provider.load_column(home, 0).await?;
+        let with_it = column_of(away, std::slice::from_ref(&cow));
+        provider.save_column(away, 0, &with_it).await?;
+        provider.save_column(away, 0, &column_of(away, &[])).await?;
+        drop(provider);
+
+        let provider = LevelDBWorldProvider::open(directory.path())?;
+        assert!(
+            provider
+                .load_column(away, 0)
+                .await?
+                .unwrap()
+                .actors
+                .is_empty()
+        );
+        let loaded = provider.load_column(home, 0).await?.unwrap();
+        assert_eq!(loaded.actors, std::slice::from_ref(&cow));
+        // Its next save puts the list right.
+        provider.save_column(home, 0, &loaded).await?;
+        let list = provider.db.get(&keys::entity_ids_key(home, 0))?;
+        assert_eq!(list, Some(keys::actor_key(cow.unique_id).to_vec()));
+        Ok(())
+    }
+
+    /// A key that another actor's record is under by now is not deleted.
+    #[tokio::test]
+    async fn a_former_key_taken_by_another_actor_stays() -> StorageResult<()> {
+        let directory = tempfile::tempdir().unwrap();
+        let provider = LevelDBWorldProvider::open(directory.path())?;
+        let pos = ChunkPos::new(0, 0);
+        let old = cow(IDS[0]);
+        put_former(&provider, pos, std::slice::from_ref(&old)).await;
+        provider.load_column(pos, 0).await?;
+        let former = keys::former_actor_key(old.unique_id);
+        let other = cow(keys::actor_of_key(former));
+        let elsewhere = ChunkPos::new(8, 8);
+        let column = column_of(elsewhere, std::slice::from_ref(&other));
+        provider.save_column(elsewhere, 0, &column).await?;
+        provider
+            .save_column(pos, 0, &column_of(pos, std::slice::from_ref(&old)))
+            .await?;
+        let loaded = provider.load_column(elsewhere, 0).await?.unwrap();
+        assert_eq!(loaded.actors, [other]);
+        Ok(())
     }
 
     /// A chunk a BDS from before 1.16.100 saved, as its records are: the version under

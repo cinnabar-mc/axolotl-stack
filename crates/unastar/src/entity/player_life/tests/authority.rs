@@ -868,6 +868,65 @@ fn a_sprint_nobody_named_costs_as_much() {
     assert_eq!(run(false), named);
 }
 
+/// Boats carry a player and minecarts do not (BDS 1.26.51, `on_*` of
+/// `corpus-moved.json`): the server's copy stands where its client does, uncorrected.
+#[test]
+fn a_boat_carries_a_player_without_corrections() {
+    use crate::entity::mob::{SpawnCause, spawn_mob};
+    for (actor, top) in [
+        ("minecraft:boat", 0.455),
+        ("minecraft:chest_boat", 0.455),
+        ("minecraft:minecart", 0.0),
+    ] {
+        let mut h = harness(Difficulty::Easy);
+        let floor = h.feet();
+        spawn_mob(h.world(), actor, floor, 0.0, SpawnCause::Spawned).unwrap();
+        h.put(floor + DVec3::Y * 1.8);
+        h.drain();
+        for _ in 0..30 {
+            h.idle();
+        }
+        let stands = h.feet().y - floor.y;
+        assert!((stands - top).abs() < 0.01, "{actor}: {stands}");
+        assert!(corrections(h.drain()).is_empty(), "{actor}");
+    }
+}
+
+/// Something moves a player (a piston): it is there for everybody at once, as far as
+/// there is room, and its client is not corrected for coming a few inputs later.
+#[test]
+fn a_moved_player_is_where_the_server_puts_it() {
+    use crate::entity::player_life::authority::move_player;
+    use unastar_rules::movement::Controls;
+    let mut h = harness(Difficulty::Easy);
+    let player = h.player;
+    let start = h.feet();
+    h.put(start);
+    h.idle();
+    h.idle();
+    h.drain();
+    let mut client = h.world().get::<PlayerMotion>(player).unwrap().body;
+    // A wall a block and a half ahead of its middle.
+    let wall = (start + DVec3::Z * 2.0).floor().as_ivec3();
+    let stone = crate::world::chunk::blocks::get_block_id("minecraft:stone");
+    h.set_block(wall, stone);
+    move_player(h.world(), player, DVec3::Z * 0.8, None);
+    assert!((h.feet() - start - DVec3::Z * 0.8).length() < 1.0e-3);
+    for tick in 10..20 {
+        if tick == 15 {
+            client.moved_by([0.0, 0.0, 0.8]);
+        }
+        let input = h.predict(&mut client, &Controls::default(), tick);
+        h.route(input);
+        h.tick();
+        assert!((h.feet() - start - DVec3::Z * 0.8).length() < 0.01);
+    }
+    move_player(h.world(), player, DVec3::Z * 3.0, None);
+    let ahead = f64::from(wall.z) - h.feet().z;
+    assert!((ahead - 0.3).abs() < 1.0e-3, "{ahead} from the wall");
+    assert!(corrections(h.drain()).is_empty());
+}
+
 /// Put an elytra with `left` durability on `h`'s player.
 fn wear_elytra(h: &mut Harness, left: i32) {
     use crate::entity::components::ArmourInventory;

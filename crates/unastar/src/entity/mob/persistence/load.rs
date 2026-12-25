@@ -19,7 +19,7 @@ use crate::entity::mob::life::ageing::BabyAge;
 use crate::entity::mob::state::{BreedCooldown, InLove, Persistent};
 use crate::entity::mob::{MobKind, MobSpawnError, SpawnCause, derive_entity, spawn_mob};
 use crate::entity::painting;
-use crate::item::nbt::DiskNbt;
+use crate::item::nbt::{DiskNbt, without_storage_keys};
 use crate::server::game::unpack_carried;
 
 use super::loose::kept::Ages;
@@ -271,7 +271,8 @@ fn restore_in(
     nbt: &[u8],
     only: Option<Dimension>,
 ) -> Result<Entity, RestoreError> {
-    let mut input = nbt;
+    let nbt = without_storage_keys(nbt);
+    let mut input = &nbt[..];
     let root = NBTTag::read(&mut input, DiskNbt).map_err(ActorDecodeError::from)?;
     if !input.is_empty() {
         return Err(ActorDecodeError::TrailingBytes.into());

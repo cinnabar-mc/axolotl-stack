@@ -39,4 +39,7 @@ are villagers.
 - Good: villages, their owners' beds and job sites and the standings pass both ways between BDS and us.
 - Good: golems and cats that are not loaded still count when their village comes back.
 - Bad: a villager's places are saved twice.
+- Every dweller also names its village in its own record (`DwellingUniqueID`). Without it BDS 1.26.51 took over a
+  village of ours and handed its beds out anew, forgot all job sites and deleted a second one with a single bed;
+  with it both stayed as they were (`tools/bds-sweep/village_world.py`, patched copies).
 - Raids are not part of it: how BDS saves one is not known.

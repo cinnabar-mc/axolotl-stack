@@ -875,6 +875,17 @@ impl Redstone {
         self.pistons.queued()
     }
 
+    /// What is solid to players of the piston moves under way, and whether only its top
+    /// is.
+    pub(crate) fn moving_solids(&self) -> Vec<(crate::registry::collision::Aabb, bool)> {
+        self.pistons.solids(self.now)
+    }
+
+    /// Where the heads of the piston moves under way come to stand.
+    pub(crate) fn moving_heads(&self) -> Vec<IVec3> {
+        self.pistons.moving_heads()
+    }
+
     /// What the piston moves of the last step do to actors.
     pub(crate) fn actor_pushes(&self) -> Vec<piston_actors::ActorPush> {
         self.pistons.actor_pushes(self.now)

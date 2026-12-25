@@ -140,9 +140,14 @@ impl WorldBounds {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum WorldGenerator {
-    /// Superflat world: classic Minecraft superflat (1 bedrock, 2 dirt, 1 grass at Y=0-3).
+    /// The flat world of BDS: 1 bedrock, 2 dirt, 1 grass from Y=-64, so one stands
+    /// at -60.
     #[serde(deserialize_with = "crate::config::deserialize_empty_variant")]
     SuperFlat,
+    /// The first version of it, from Y=0. No config names it: a world made with it
+    /// keeps it ([`made_by`]).
+    #[serde(skip)]
+    RaisedFlat,
     /// A 3x3 (or larger) stone platform in an otherwise-void world.
     VoidSpawnPlatform { platform_radius_chunks: u32 },
     /// Java-style terrain (Java Edition 1.21.11 parity target).
@@ -179,7 +184,8 @@ impl WorldGenerator {
     /// Instantiate the generator this config selects.
     pub fn build(&self) -> std::sync::Arc<dyn generator::Generator> {
         match *self {
-            Self::SuperFlat => std::sync::Arc::new(generator::FlatGenerator),
+            Self::SuperFlat => std::sync::Arc::new(generator::FlatGenerator::BDS),
+            Self::RaisedFlat => std::sync::Arc::new(generator::FlatGenerator::RAISED),
             Self::VoidSpawnPlatform {
                 platform_radius_chunks,
             } => std::sync::Arc::new(generator::VoidGenerator {
@@ -211,18 +217,22 @@ impl WorldGenerator {
     /// a world from before them keeps the Java-style ones ([`made_by`]).
     pub fn of_the_others(self) -> Self {
         match self {
-            Self::SuperFlat => Self::Java { seed: 0 },
+            Self::SuperFlat | Self::RaisedFlat => Self::Java { seed: 0 },
             Self::VoidSpawnPlatform { .. } | Self::Java { .. } | Self::Bedrock { .. } => self,
         }
     }
 
     /// Instantiate the generator for the Nether or the End beside an
     /// Overworld. Without the structure templates, which come from the Java
-    /// server jar, their terrain has no structures.
+    /// server jar, their terrain has no structures. A flat one lies on the
+    /// lowest blocks of these two, at 0.
     pub fn build_in(&self, dimension: Dimension) -> std::sync::Arc<dyn generator::Generator> {
         #[cfg(feature = "bedrock-worldgen")]
         if let Self::Bedrock { seed, .. } = *self {
             return generator::bedrock::for_dimension(seed, dimension.into());
+        }
+        if *self == Self::SuperFlat {
+            return Self::RaisedFlat.build();
         }
         let Self::Java { seed } = *self else {
             return self.build();
@@ -239,8 +249,17 @@ impl WorldGenerator {
     /// inline on the ECS thread.
     pub fn uses_generation_pool(&self) -> bool {
         match self {
-            Self::SuperFlat | Self::VoidSpawnPlatform { .. } => false,
+            Self::SuperFlat | Self::RaisedFlat | Self::VoidSpawnPlatform { .. } => false,
             Self::Java { .. } | Self::Bedrock { .. } => true,
+        }
+    }
+
+    /// Where one stands in a flat world, in every column; `None` in the others.
+    pub fn flat_surface(&self) -> Option<i32> {
+        match self {
+            Self::SuperFlat => Some(generator::FlatGenerator::BDS.surface_y()),
+            Self::RaisedFlat => Some(generator::FlatGenerator::RAISED.surface_y()),
+            Self::VoidSpawnPlatform { .. } | Self::Java { .. } | Self::Bedrock { .. } => None,
         }
     }
 
