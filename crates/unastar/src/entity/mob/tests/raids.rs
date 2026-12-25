@@ -463,7 +463,7 @@ fn villagers_hide_from_a_raid_and_celebrate_its_end() {
     assert!(rockets > 0, "no fireworks");
 }
 
-/// `can_join_raid`: an illager that comes into a village under attack is of the
+/// `can_join_raid`: a raider of any kind that comes into a village under attack is of the
 /// raid, one outside is not, and nobody joins before the first wave.
 #[test]
 fn illagers_near_a_raid_join_it() {
@@ -471,6 +471,13 @@ fn illagers_near_a_raid_join_it() {
     let near = still(&mut a, "minecraft:vindicator", GROUND + DVec3::X * 10.0);
     let far = still(&mut a, "minecraft:vindicator", GROUND + DVec3::X * 50.0);
     let cow = still(&mut a, "minecraft:cow", GROUND + DVec3::X * 12.0);
+    let others = [
+        ("minecraft:pillager", DVec3::NEG_X),
+        ("minecraft:evocation_illager", DVec3::Z),
+        ("minecraft:witch", DVec3::NEG_Z),
+        ("minecraft:ravager", DVec3::new(-1.0, 0.0, -1.0)),
+    ]
+    .map(|(raider, way)| still(&mut a, raider, GROUND + way * 10.0));
     assert!(begin(a.world(), BED));
     a.ticks(30);
     assert!(a.world().get::<Raider>(near).is_none(), "not yet");
@@ -478,12 +485,16 @@ fn illagers_near_a_raid_join_it() {
     a.ticks(25);
     let raids = a.world().resource::<Raids>();
     let raiders = raids.on(village).unwrap().raiders().to_vec();
-    assert_eq!(raiders.len(), 5);
+    assert_eq!(raiders.len(), 4 + 5);
     for (mob, joins) in [(near, true), (far, false), (cow, false)] {
         assert_eq!(raiders.contains(&mob), joins);
         assert_eq!(a.world().get::<Raider>(mob).is_some(), joins);
     }
-    assert!(a.world().get::<Persistent>(near).is_some());
+    for mob in others.into_iter().chain([near]) {
+        assert!(raiders.contains(&mob));
+        assert!(a.world().get::<Raider>(mob).is_some());
+        assert!(a.world().get::<Persistent>(mob).is_some());
+    }
 }
 
 /// A saved raid waits until its village is there again and goes on with its

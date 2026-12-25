@@ -459,12 +459,15 @@ fn wing_beats_are_heard() {
         ("minecraft:chicken", true),
         ("minecraft:parrot", true),
         ("minecraft:phantom", true),
+        ("minecraft:ender_dragon", true),
         ("minecraft:cow", false),
         ("minecraft:vex", false),
     ] {
         let mut a = with_sensor(711, block("minecraft:sculk_sensor"));
         let mob = a.adult(identifier, DVec3::new(-4.0, 66.0, 2.5));
-        a.world().entity_mut(mob).remove::<ai::MobBrain>();
+        a.world()
+            .entity_mut(mob)
+            .remove::<(ai::MobBrain, crate::entity::dragon::Dragon)>();
         let mut went_off = false;
         for tick in 0..32 {
             let at = DVec3::new(-4.0 + 0.25 * f64::from(tick), 66.0, 2.5);
