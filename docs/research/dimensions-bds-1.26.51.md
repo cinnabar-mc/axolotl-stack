@@ -611,6 +611,18 @@ regions lie on the lane machine in `C:/Users/jvigu/bds/runtime-1.26.51/captures/
 2. **The Nether, seeds 0 and 1**, the same 16 x 16 chunks: raw `seed_0_nether_-8_-8_7_7.json` and `seed_1_nether_-8_-8_7_7.json`; the 64 chunks -4..3 x -4..3 of each are
    in the repository, `bds_1_26_51_seed_0_nether.json` and `bds_1_26_51_seed_1_nether.json`. BDS takes a `level-seed` of 0 as 0 (`level.dat` says so). No block entities.
 3. **Positions**: the `/locate` section above.
+4. **Buildings, seed 12345.** The kind of a bastion is told by the loot tables of its chests (`bastion_treasure`, `bastion_hoglin_stable`, `bastion_bridge`; housing has `bastion_other` only). Block
+   entities hold the chests' `LootTable` and `LootTableSeed` and the spawners' settings. In the repository: every chunk with a part of the building and a rim of one, `bds_1_26_51_seed_12345_bastion_<kind>.json`;
+   raw: 12 x 12 chunks, `seed_12345_bastion_<kind>_12x12.json`.
+
+   | | `/locate` says | chunks it stands in | block entities |
+   |---|---|---|---|
+   | treasure | (-312, -424) | -23..-20 x -30..-25 | 9 chests, a magma cube spawner |
+   | hoglin stable | (392, 968) | 22..25 x 57..60 | 10 chests |
+   | bridge | (-360, -1096) | -25..-22 x -70..-67 | 7 chests |
+   | housing | (-552, 24) | -35..-32 x -2..2 | 11 chests |
+
+   The fortress at (288, -240) and an end city with a ship at (1032, 1400): being generated with a wider margin.
 5. **The End, seed 12345**, both areas whole in `bds_1_26_51_seed_12345_end_outer.json`: `chorus`, chunks 68..75 x 10..17 (2,129 chorus plants, 273 flowers, all of them `age` 5), and
    `islands`, chunks 72..79 x -10..-3, where only 3,828 end stone blocks stand; 53 of the 128 chunks are empty.
 
