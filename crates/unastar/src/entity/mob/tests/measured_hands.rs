@@ -893,7 +893,17 @@ fn the_young_eat_what_they_eat_on_bds() {
         "/../unastar-data/data/measured/mobs/census.json"
     )))
     .expect("the census reads");
+    // Who gets the click first was not asked: a wild kitten's fish tames it, and
+    // a wither rose hurts a bee.
+    const NOT_ASKED: [(&str, &str); 3] = [
+        ("cat", "minecraft:fish"),
+        ("cat", "minecraft:salmon"),
+        ("bee", "minecraft:wither_rose"),
+    ];
     let mut h = Replay::new();
+    // Who builds keeps what they feed.
+    let player = h.player;
+    h.world().entity_mut(player).insert(GameMode::Survival);
     let mut found = Vec::new();
     let mut kinds = 0;
     for (kind, how) in census.mobs {
@@ -906,6 +916,9 @@ fn the_young_eat_what_they_eat_on_bds() {
         kinds += usize::from(!foods.is_empty());
         let foods = foods.iter().filter_map(serde_json::Value::as_str);
         for food in foods.chain(["minecraft:stick"]) {
+            if NOT_ASKED.contains(&(&*kind, food)) {
+                continue;
+            }
             // The definitions name some by what they were once called.
             let item = match food {
                 "minecraft:fish" => "minecraft:cod",
@@ -948,7 +961,6 @@ fn the_young_eat_what_they_eat_on_bds() {
                     false
                 }
             };
-            let player = h.player;
             let world = h.world();
             let kept = world
                 .get::<MainInventory>(player)
