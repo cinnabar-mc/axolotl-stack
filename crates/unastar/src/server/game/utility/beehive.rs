@@ -18,13 +18,12 @@
 //! campfire smokes the hive ([`smoked`]); a player's break does so over a
 //! campfire too. Broken with silk touch the bees stay in the item, and move in
 //! where it is placed. A dispenser disturbs nobody, and with a hive that a
-//! command or an explosion takes the bees are gone. Fire beside it drives them
-//! out.
+//! command or an explosion takes the bees are gone. Fire beside it does not
+//! drive them out.
 //!
-//! Measured on BDS 1.26.51 (`technical.py hives` and `stings`): all of that but
-//! the fire, how many live in one, the stays and that a bee brings one level.
-//! Provisional: the rare second level, the reach of the smoke and the fire,
-//! Java Edition's; three bees in a fresh nest is the number the Bedrock edition
+//! Measured on BDS 1.26.51 (`technical.py hives` and `stings`): all of that, how
+//! many live in one, the stays and that a bee brings one level. Provisional: the
+//! rare second level and the reach of the smoke, Java Edition's; three bees in a fresh nest is the number the Bedrock edition
 //! is documented with.
 
 use std::collections::BTreeMap;
@@ -67,8 +66,6 @@ const DOUBLE_HONEY_CHANCE: f64 = 0.01;
 const WORK_CHANCE: f64 = 0.005;
 /// Blocks below a hive from which a campfire smokes it.
 const SMOKE_REACH: i32 = 5;
-/// Ticks between two looks for fire beside a hive.
-const FIRE_CHECK_TICKS: u64 = 20;
 /// Ticks between two writes of the running stays to the chunk's actor; a reload
 /// takes a stay back by less than this. Bees that come and go are written at
 /// once, and stays that are over not again, so a hive at rest leaves its chunk
@@ -176,7 +173,6 @@ pub(super) fn phase(pos: IVec3) -> u64 {
 enum Exit {
     Calm,
     Disturbed,
-    Fire,
 }
 
 impl Exit {
@@ -185,7 +181,6 @@ impl Exit {
         match self {
             Self::Calm => "minecraft:exited_hive",
             Self::Disturbed => "minecraft:exited_disturbed_hive",
-            Self::Fire => "minecraft:exited_hive_on_fire",
         }
     }
 }
@@ -332,8 +327,8 @@ fn is_open(world: &World, pos: IVec3) -> bool {
     solid(world, pos) == Some(false)
 }
 
-/// Let every bee out of the hive at `pos`, on whichever side is open.
-fn evacuate(world: &mut World, pos: IVec3, exit: Exit) {
+/// Let every bee out of the hive at `pos`, on whichever side is open, angry.
+fn evacuate(world: &mut World, pos: IVec3) {
     let Some((block, state)) = hive_at(world, pos) else {
         return;
     };
@@ -356,7 +351,7 @@ fn evacuate(world: &mut World, pos: IVec3, exit: Exit) {
     let feet = doorstep(pos, step);
     let kept = bees
         .into_iter()
-        .filter(|bee| !let_out(world, pos, feet, bee, exit))
+        .filter(|bee| !let_out(world, pos, feet, bee, Exit::Disturbed))
         .collect();
     house(world, pos, kept);
 }
@@ -377,22 +372,6 @@ fn smoked(world: &World, pos: IVec3) -> bool {
         }
     }
     false
-}
-
-/// Whether fire burns in a cell around the hive at `pos`.
-fn fire_near(world: &World, pos: IVec3) -> bool {
-    (-1..=1).any(|x| {
-        (-1..=1).any(|y| {
-            (-1..=1).any(|z| {
-                let block = world
-                    .block_at(pos + IVec3::new(x, y, z))
-                    .and_then(|state| world.registry().get_by_runtime_id(state));
-                block.is_some_and(|block| {
-                    matches!(block.block_id(), BlockId::FIRE | BlockId::SOUL_FIRE)
-                })
-            })
-        })
-    })
 }
 
 /// Three honeycombs pop out of the hive at `pos`.
@@ -429,7 +408,7 @@ pub(super) fn used(world: &mut World, click: &Click) -> Option<bool> {
     };
     harvested(world, click.pos, heard);
     if !smoked(world, click.pos) {
-        evacuate(world, click.pos, Exit::Disturbed);
+        evacuate(world, click.pos);
     }
     Some(true)
 }
@@ -506,10 +485,6 @@ fn tend(world: &mut World, pos: IVec3, now: u64, asleep: bool) {
         return;
     };
     let now = now + phase(pos);
-    if now.is_multiple_of(FIRE_CHECK_TICKS) && fire_near(world, pos) {
-        evacuate(world, pos, Exit::Fire);
-        return;
-    }
     if world
         .get_resource_or_init::<EntityRandom>()
         .0

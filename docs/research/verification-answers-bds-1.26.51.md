@@ -226,11 +226,11 @@ Tests: `crates/unastar/src/entity/mob/tests/measured_records.rs`.
   drag of 0.91 (ours took the movement speed for one of the two and flew at 0.49 and 0.11; mended). A parrot is much of the time on the ground and as fast as 0.21.
 - **Hives** hold three bees; a fourth waits outside. They stay 600 ticks, 2,400 with nectar, and each load is one level of honey (30 of 30).
 - **Who disturbs them:** a player who shears or bottles without a campfire below, or breaks the hive by hand, is stung about 25 ticks later. The campfire calms a harvest and not a break (ours calmed both; mended). A dispenser disturbs
-  nobody, and with a hive that a command or an explosion takes the bees are gone (ours let them out; mended). With silk touch they stay in the item.
+  nobody, and with a hive that a command or an explosion takes the bees are gone (ours let them out; mended). With silk touch they stay in the item. Fire beside the hive drives nobody out (`--label hives_fire`; ours did; mended).
 - **Pollen** is good for ten stages: three bees grew 30, each right under a bee.
 - **Allays** dance up to 9 blocks below a jukebox and not at 10, are duplicated by an amethyst shard only then, heal 1 every 10 ticks, and throw what they bring one item a tick.
-- **Phantoms** (one session) dive some 40 ticks after they came, deal 6, and dive at a player under glass or stone too: then they sit on the roof.
-- **Not asked:** parrots on shoulders, note blocks, how a phantom circles, fire beside a hive (the scene had fire ticks off).
+- **Phantoms** dive some 50 ticks after they came, 24 blocks up, deal 6, and dive at a player under glass or stone too: then most sit on the roof (nine flights).
+- **Not asked:** parrots on shoulders, note blocks, how a phantom circles.
 
 ## M14. Golems, fire and wind
 
