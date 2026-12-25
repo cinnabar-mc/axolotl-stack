@@ -61,6 +61,50 @@ pub struct PlayerProviderResource(pub Arc<dyn crate::storage::PlayerProvider>);
 #[derive(Resource)]
 pub struct PlayerDataStoreResource(pub Arc<crate::config::PlayerDataStore>);
 
+/// The stores a player is saved to. Every save of a player, whatever asks for
+/// it, writes through [`Self::save`].
+#[derive(Clone)]
+pub(crate) struct PlayerStores {
+    records: Option<Arc<dyn crate::storage::PlayerProvider>>,
+    positions: Option<Arc<crate::config::PlayerDataStore>>,
+}
+
+impl PlayerStores {
+    /// The configured stores; `None` when there is none.
+    pub fn of(world: &World) -> Option<Self> {
+        let stores = Self {
+            records: world
+                .get_resource::<PlayerProviderResource>()
+                .map(|resource| resource.0.clone()),
+            positions: world
+                .get_resource::<PlayerDataStoreResource>()
+                .map(|resource| resource.0.clone()),
+        };
+        (stores.records.is_some() || stores.positions.is_some()).then_some(stores)
+    }
+
+    /// Writes `data` to every store, also when one of them fails; the error
+    /// is the first failure.
+    pub async fn save(
+        &self,
+        uuid: uuid::Uuid,
+        data: &crate::storage::PlayerData,
+    ) -> Result<(), String> {
+        let record = match &self.records {
+            Some(records) => records.save(uuid, data).await.map_err(|e| e.to_string()),
+            None => Ok(()),
+        };
+        let position = match &self.positions {
+            Some(positions) => positions
+                .save_last_position(&uuid.to_string(), &PlayerLastPosition::from(data))
+                .await
+                .map_err(|e| e.to_string()),
+            None => Ok(()),
+        };
+        record.and(position)
+    }
+}
+
 /// Data needed to spawn a player entity.
 pub struct PlayerSpawnData {
     pub session_id: SessionId,

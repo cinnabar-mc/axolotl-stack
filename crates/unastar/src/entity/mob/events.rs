@@ -78,7 +78,9 @@ pub fn fire_named(
         .get::<MobKind>(mob)
         .and_then(|kind| kind.0.events.event(&event.0))
     else {
-        tracing::warn!(event = %event.0, source, "a component names an event the mob does not define");
+        // Not worth a warning every tick: the vanilla bee's feeding groups
+        // end on two events it defines under another name.
+        tracing::debug!(event = %event.0, source, "a component names an event the mob does not define");
         return;
     };
     if let Err(error) = fire_event(world, mob, &handle, other) {
@@ -179,6 +181,19 @@ impl MobFacts<'_> {
         Some(
             crate::entity::systems::physics::living_liquid(self.world, aabb)
                 == Some(crate::registry::block::LiquidKind::Water)
+                || self.rained_on(entity).unwrap_or(false),
+        )
+    }
+
+    /// `in_water_or_rain`: the actor's feet are in water, also water that a
+    /// block keeps (an axolotl in seagrass does not dry out), or rain falls on
+    /// it.
+    pub(crate) fn soaked(&self, entity: Entity) -> Option<bool> {
+        use crate::registry::block::LiquidKind;
+        let feet = self.feet(entity)?.floor().as_ivec3();
+        let liquid = crate::entity::systems::physics::cell_liquid(self.world, feet);
+        Some(
+            liquid.is_some_and(|liquid| liquid.kind == LiquidKind::Water)
                 || self.rained_on(entity).unwrap_or(false),
         )
     }
@@ -440,6 +455,7 @@ impl FilterContext for MobFacts<'_> {
             BuiltinTest::InWater => Fact::Bool(self.in_liquid(entity, false)?),
             BuiltinTest::IsUnderwater => Fact::Bool(self.under_water(entity)?),
             BuiltinTest::InContactWithWater => Fact::Bool(self.touches_water(entity)?),
+            BuiltinTest::InWaterOrRain => Fact::Bool(self.soaked(entity)?),
             BuiltinTest::IsVehicleFamily => {
                 let want = test.value.as_str()?;
                 Fact::Matches(
@@ -537,6 +553,9 @@ impl FilterContext for MobFacts<'_> {
             ),
             BuiltinTest::IsOwner => {
                 Fact::Bool(super::life::pets::owns(self.world, entity, self.entity))
+            }
+            BuiltinTest::Trusts => {
+                Fact::Bool(super::life::trust::trusts(self.world, self.entity, entity))
             }
             // Unanswered (false) while the owner is offline or dead.
             BuiltinTest::OwnerDistance => {

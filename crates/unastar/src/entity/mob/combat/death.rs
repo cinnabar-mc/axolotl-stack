@@ -91,6 +91,7 @@ pub fn begin_death(world: &mut World, mob: Entity) {
     // What an event of this tick changed counts: a pig or sheep sheared right
     // before the blow already gave its saddle or wool.
     apply_pending_definition(world, mob);
+    super::regeneration::reward_killer(world, mob);
     drop_loot(world, mob);
     crate::entity::mob::gear::drops::drop_equipment(world, mob, killed_by_player);
     crate::entity::mob::gear::inventory::drop_inventory(world, mob, true);

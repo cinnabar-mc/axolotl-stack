@@ -13,8 +13,8 @@
 //!   **roars**, breathes ([`Phase::Flaming`]) and looks again; after the breaths
 //!   its goal counts, or a quarter of its health in damage, it **takes off**. If
 //!   nobody comes it takes off and **charges** at the nearest player.
-//! - **Dying**: it flies to its centre, unless it was perched, and there **fades**
-//!   for ten seconds, rising slowly, and leaves its experience.
+//! - **Fading**: without health it stays where it is for ten seconds, and leaves
+//!   its experience.
 
 use std::collections::VecDeque;
 
@@ -27,6 +27,7 @@ use super::flight::{self, Pace, Turning, heading, wrap, yaw_along};
 use super::{Dragon, GROWL_SOUND, LATER_EXPERIENCE, Stage, crystals, draw, ground, one_in, perch};
 use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::{Health, Player, Position, Rotation};
+use crate::entity::definition::apply_pending_definition;
 use crate::entity::mob::ai::sensing::can_see;
 use crate::entity::mob::ai::{set_flag, target_centre, untargetable_player};
 use crate::entity::mob::combat::ranged::shoot_from;
@@ -66,13 +67,12 @@ const PLAYER_RANGE: f64 = 150.0;
 const MERCY: f64 = 2.0;
 const NEARNESS: f64 = 512.0;
 
-/// The steepest climb as it comes down, and as it flies to its death.
+/// The steepest climb as it comes down.
 const LANDING_CLIMB: f64 = 1.5;
-const DYING_CLIMB: f64 = 3.0;
 /// It has landed this near its perch.
 const LANDED: f64 = 1.0;
-/// It gives up a landing, or the flight to its death, after this many ticks. A
-/// bound of ours: neither takes half as long.
+/// It gives up a landing after this many ticks. A bound of ours: none takes half
+/// as long.
 const LOST: u32 = 600;
 /// On its perch it sees players this near, and no higher or lower than half of
 /// that.
@@ -86,16 +86,19 @@ const SCAN_TURN: f64 = 100.0;
 /// A cloud lies on the ground at most this far below the dragon.
 const BREATH_DROP: i32 = 32;
 
-/// Ticks it fades for, and how fast it rises.
+/// Ticks it fades for.
 const FADING: u32 = 200;
-const RISE: f64 = 0.1;
 /// After this tick every fifth leaves 8% of its experience, and the last one 20%
-/// more.
+/// more, as orbs of their own.
 const PAID_FROM: u32 = 150;
 const PAID_EVERY: u32 = 5;
 const PAID: (u32, u32) = (8, 20);
 
+/// It is heard dying this many ticks after its death began, as far above its
+/// feet.
 const DEATH_SOUND: &str = "death";
+const DEATH_HEARD: u32 = 2;
+const DEATH_HEARD_AT: f64 = 2.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub enum Phase {
@@ -121,7 +124,7 @@ pub enum Phase {
         /// Ticks since it was out of the zone it charges in.
         past: u32,
     },
-    Dying(u32),
+    /// Dying, for so many ticks.
     Fading(u32),
 }
 
@@ -131,10 +134,6 @@ impl Phase {
             self,
             Self::Scanning(_) | Self::Roaring(_) | Self::Flaming(_)
         )
-    }
-
-    pub fn dying(self) -> bool {
-        matches!(self, Self::Dying(_) | Self::Fading(_))
     }
 }
 
@@ -163,17 +162,20 @@ pub(super) fn pace(world: &World, dragon: Entity, phase: Phase) -> Option<Pace> 
             climb: LANDING_CLIMB,
             turn: Turning::Tight,
         }),
-        Phase::Dying(_) => wide(DYING_CLIMB, TURN),
         _ => None,
     }
 }
 
-/// How the dragon moves in a `phase` it does not fly in.
-pub(super) fn drift(phase: Phase) -> DVec3 {
-    if matches!(phase, Phase::Fading(_)) {
-        DVec3::Y * RISE
-    } else {
-        DVec3::ZERO
+/// Nothing is loaded where the dragon was about to fly: it leaves off what it was
+/// at and makes for its centre.
+pub(super) fn turn_back(state: &mut Dragon) {
+    state.flight.motion = DVec3::ZERO;
+    if let Some(stage) = state.stage {
+        state.flight.aim = Some(stage.centre + DVec3::Y * LOWEST);
+        state.flight.set_off(VecDeque::new());
+    }
+    if !matches!(state.phase, Phase::Landing(_)) {
+        state.phase = Phase::Circling;
     }
 }
 
@@ -182,8 +184,9 @@ pub(super) fn think(world: &mut World, dragon: Entity, state: &mut Dragon, feet:
     if state.phase == Phase::Waking {
         wake(world, dragon, state, feet);
     }
-    if world.get::<Dead>(dragon).is_some() && !state.phase.dying() {
-        die(world, dragon, state, feet);
+    if world.get::<Dead>(dragon).is_some() && !matches!(state.phase, Phase::Fading(_)) {
+        die(world, dragon, state);
+        return;
     }
     let Some(stage) = state.stage else {
         return;
@@ -205,17 +208,9 @@ pub(super) fn think(world: &mut World, dragon: Entity, state: &mut Dragon, feet:
         Phase::Flaming(ticks) => flame(world, dragon, state, feet, ticks + 1),
         Phase::TakingOff { charge } => take_off(world, dragon, state, stage, (feet, charge)),
         Phase::Charging { past } => charge(world, dragon, state, feet, past),
-        Phase::Dying(ticks) => {
-            let there = perch(world, stage.centre).distance(feet) < ZONE.0;
-            if there || ticks >= LOST {
-                fade(world, dragon, state, feet);
-            } else {
-                state.phase = Phase::Dying(ticks + 1);
-            }
-        }
         Phase::Fading(ticks) => {
             state.phase = Phase::Fading(ticks + 1);
-            if pay(world, dragon, stage, feet, ticks + 1) {
+            if fade(world, dragon, stage, feet, ticks + 1) {
                 world.despawn(dragon);
             }
         }
@@ -643,45 +638,42 @@ fn charge(world: &mut World, dragon: Entity, state: &mut Dragon, feet: DVec3, pa
 }
 
 /// Its health is gone.
-fn die(world: &mut World, dragon: Entity, state: &mut Dragon, feet: DVec3) {
+fn die(world: &mut World, dragon: Entity, state: &mut Dragon) {
+    state.phase = Phase::Fading(0);
+    send_actor_event(world, dragon, EnumsActorEvent::Death, 0);
     let death = world.get::<OnDeath>(dragon).map(|on| on.0.clone());
     if let Some(death) = death {
         on_hurt::run(world, dragon, &death, None);
+        // The next tick asks for its death goal.
+        apply_pending_definition(world, dragon);
     }
-    let perched = state.phase.perched();
-    let centre = state.stage.map_or(feet, |stage| stage.centre);
-    state.flight.straight_to(perch(world, centre));
-    if perched {
-        fade(world, dragon, state, feet);
-    } else {
-        state.phase = Phase::Dying(0);
-    }
+    sit(world, dragon, false);
 }
 
-fn fade(world: &mut World, dragon: Entity, state: &mut Dragon, feet: DVec3) {
-    state.phase = Phase::Fading(0);
-    send_actor_event(world, dragon, EnumsActorEvent::DragonStartDeathAnim, 0);
-    play_level_sound(world, Some(dragon), feet, DEATH_SOUND, -1);
-}
-
-/// The experience of this tick of its fading; whether it was the last.
-fn pay(world: &mut World, dragon: Entity, stage: Stage, feet: DVec3, ticks: u32) -> bool {
+/// The tick `ticks` of its fading; whether it was the last.
+fn fade(world: &mut World, dragon: Entity, stage: Stage, feet: DVec3, ticks: u32) -> bool {
+    if ticks == DEATH_HEARD {
+        let at = feet + DVec3::Y * DEATH_HEARD_AT;
+        play_level_sound(world, Some(dragon), at, DEATH_SOUND, -1);
+    }
     let shown = world.get::<DragonDeath>(dragon).is_some();
-    let share = if !shown {
+    let shares: &[u32] = if !shown {
         // Without its goal there is no show.
-        100
+        &[100]
     } else if ticks >= FADING {
-        PAID.0 + PAID.1
+        &[PAID.0, PAID.1]
     } else if ticks > PAID_FROM && ticks.is_multiple_of(PAID_EVERY) {
-        PAID.0
+        &[PAID.0]
     } else {
-        0
+        &[]
     };
     let pays = world
         .get_resource::<GameRules>()
         .is_none_or(|rules| rules.do_mob_loot);
-    if share > 0 && pays {
-        spawn_experience(world, feet, stage.experience * share / 100);
+    if pays {
+        for share in shares {
+            spawn_experience(world, feet, stage.experience * share / 100);
+        }
     }
     !shown || ticks >= FADING
 }

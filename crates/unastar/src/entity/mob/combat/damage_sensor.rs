@@ -3,7 +3,8 @@
 //!
 //! Native rule: the triggers are scanned in authored order and the first one
 //! whose cause matches (the damage's own cause, `all`, or unset) and whose
-//! filters pass (`other` is the attacker) decides alone. Self-destruct damage
+//! filters pass (`other` is the attacker, `block` the block that hurt the mob)
+//! decides alone. Self-destruct damage
 //! bypasses the sensor. A matching trigger adjusts the damage
 //! (`(damage + damage_modifier) * damage_multiplier`: BDS 1.26.51's goats,
 //! modifier -10, took 3 from a fall of 16 blocks and 11 from 24); with
@@ -19,8 +20,11 @@ use unastar_data::actor_components::body::ActorDamageCause;
 
 use super::Hit;
 use crate::entity::mob::MobKind;
+use crate::entity::mob::components::block_filter::BlockFacts;
 use crate::entity::mob::components::{DamageSensorConfig, DealsDamageRule, SensorTrigger};
 use crate::entity::mob::events::{MobFacts, fire_event};
+use crate::entity::systems::physics::contact::BlockContact;
+use crate::registry::block::BlockId;
 
 /// The sensor's verdict on one hit.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -42,10 +46,13 @@ pub fn sense(world: &mut World, target: Entity, hit: Hit) -> Sensed {
     let Some(index) = config.triggers.iter().position(|trigger| {
         trigger.cause.is_none_or(|cause| cause == hit.cause)
             && trigger.filter.as_ref().is_none_or(|filter| {
-                filter.evaluate(&MobFacts {
-                    world,
-                    entity: target,
-                    other: hit.attacker,
+                filter.evaluate(&BlockFacts {
+                    mob: MobFacts {
+                        world,
+                        entity: target,
+                        other: hit.attacker,
+                    },
+                    block: hurting_block(world, target, hit.cause),
                 })
             })
     }) else {
@@ -70,6 +77,15 @@ pub fn sense(world: &mut World, target: Entity, hit: Hit) -> Sensed {
             }
         }
     }
+}
+
+/// The block that hurts `mob` with `cause`, as far as mobs are told: the
+/// sweet berry bush it moves through.
+fn hurting_block(world: &World, mob: Entity, cause: ActorDamageCause) -> Option<u32> {
+    let pricked = world
+        .get::<BlockContact>(mob)
+        .is_some_and(|contact| contact.pricked);
+    (cause == ActorDamageCause::Contact && pricked).then_some(BlockId::SWEET_BERRY_BUSH.0)
 }
 
 /// Fire the `on_damage` event and sound of trigger `index` after a hit that

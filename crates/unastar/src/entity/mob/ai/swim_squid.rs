@@ -105,7 +105,7 @@ impl SquidState {
 }
 
 impl GoalContext<'_> {
-    fn in_water(&self) -> bool {
+    pub(super) fn in_water(&self) -> bool {
         self.body.liquid == Some(crate::registry::block::LiquidKind::Water)
     }
 

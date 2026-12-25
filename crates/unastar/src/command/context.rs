@@ -12,7 +12,7 @@ use crate::dimension::{self, ActorRef};
 use crate::entity::components::transform::{Position, Rotation};
 use crate::entity::components::{
     ArmourInventory, Experience, GameMode, InputLocks, MainInventory, OffhandSlot, Player,
-    PlayerName, PlayerSession, Tags,
+    PlayerName, PlayerSession, RuntimeEntityId, Tags,
 };
 use crate::entity::geometry::feet_position;
 use crate::entity::item_drop::{EntityRandom, PLAYER_EYE_HEIGHT};
@@ -383,12 +383,19 @@ pub fn game_type_id(mode: GameMode) -> i32 {
     }
 }
 
-/// Every entity a selector can see.
+/// Every entity a selector can see: the players in the order they joined, as
+/// BDS 1.26.51 lists them (`@a` with a second player online), whatever
+/// components each has; then the other actors.
 pub fn candidates(world: &mut World) -> Vec<Candidate> {
     let mut out = Vec::new();
-    let mut players = world.query_filtered::<Entity, With<Player>>();
-    let player_entities: Vec<Entity> = players.iter(world).collect();
-    for entity in player_entities {
+    let mut players = world.query_filtered::<(Entity, Option<&RuntimeEntityId>), With<Player>>();
+    let mut joined: Vec<(Option<i64>, Entity)> = players
+        .iter(world)
+        .map(|(entity, id)| (id.map(|id| id.0), entity))
+        .collect();
+    // Ids are handed out as players join.
+    joined.sort_unstable();
+    for (_, entity) in joined {
         let Some(feet) = feet_position(world, entity) else {
             continue;
         };

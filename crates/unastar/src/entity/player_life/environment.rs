@@ -340,7 +340,9 @@ pub fn land_players(
         let feet = crate::entity::riding::falls::landing_feet(world, player).unwrap_or(feet);
         let distance =
             crate::entity::projectile::wind::fall_after_burst(world, player, feet, fallen);
-        let Some(outcome) = resolve_landing(world, table, player, feet, distance) else {
+        let outcome = resolve_landing(world, table, player, feet, distance);
+        crate::server::game::eggs::land(world, player, feet);
+        let Some(outcome) = outcome else {
             continue;
         };
         if outcome.dust {

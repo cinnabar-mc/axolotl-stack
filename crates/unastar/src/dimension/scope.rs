@@ -49,7 +49,7 @@ use crate::crafting::unlocks;
 use crate::ecs::resources as ticks;
 use crate::entity::definition::properties;
 use crate::entity::mob;
-use crate::entity::mob::{ai, persistence};
+use crate::entity::mob::ai;
 use crate::entity::player_life::{authority, respawn, rules as player_rules, sleep};
 use crate::entity::spawning;
 use crate::registry::entity as actors;
@@ -115,7 +115,6 @@ server_wide! {
     weather::Weather,
     weather::WeatherLevels,
     // Ids that no two actors of the server share.
-    persistence::LoadedActorIds,
     types::ItemEntityIdCounter,
     // Who is online, and administration.
     commands::ConsoleNotes,
@@ -148,14 +147,18 @@ pub(super) const PER_DIMENSION: &[&str] = &[
     // Chunks, blocks and block timers.
     "Batch",
     "BlockContainers",
+    "Autosave",
     "Campfires",
     "ChunkManager",
     "ChunkTickingState",
     "ColumnLoads",
+    "CreakingHearts",
     "Deferred",
+    "EggTicks",
     "FireTicks",
     "GravityChecks",
     "HeldChunkReport",
+    "Hives",
     "Jukeboxes",
     "Liquids",
     "Loaded",
@@ -168,10 +171,13 @@ pub(super) const PER_DIMENSION: &[&str] = &[
     "ScheduledBlocks",
     "TreesLeft",
     "Turns",
+    "UnloadWritesPaused",
     "Unseen",
     "WorldLight",
-    // Actors, and what players asked for this tick.
+    // Actors, and what players asked for this tick. The ids of the dead are
+    // compared with the lists of the world's own chunks.
     "ActionQueue",
+    "ActorIds",
     "BlockPacketQueue",
     "ChatEvents",
     "ChatPacketQueue",
@@ -180,7 +186,9 @@ pub(super) const PER_DIMENSION: &[&str] = &[
     "DefinitionApplyQueue",
     "EntityGrid",
     "EventBuffer",
+    "FlightBudget",
     "HitSounds",
+    "InsomniaClock",
     "InventoryEvents",
     "InventoryPacketQueue",
     "ItemUseQueue",

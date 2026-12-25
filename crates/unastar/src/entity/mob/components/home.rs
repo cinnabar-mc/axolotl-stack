@@ -1,10 +1,11 @@
-//! `minecraft:home` and `minecraft:behavior.go_home` (run by
+//! `minecraft:home`, `minecraft:behavior.go_home` and
+//! `minecraft:behavior.move_towards_home_restriction` (run by
 //! `mob::ai::go_home`): the place a mob belongs to, how far from it the mob
-//! may walk (`GoalContext::within_home`) and its walks back.
+//! may go (`GoalContext::within_home`) and its ways back.
 //!
 //! A mob's home is where it stands when it gains the component; the creaking's
-//! is its heart (`server::game::creaking_heart`). It is saved
-//! (`mob::life::home`).
+//! is its heart (`server::game::creaking_heart`), a bee's the hive it last came
+//! out of (`server::game::utility::beehive`). It is saved (`mob::life::home`).
 
 use std::sync::Arc;
 
@@ -14,7 +15,10 @@ use thiserror::Error;
 use unastar_data::actor_components::body::{self, RestrictionType};
 
 use super::avoid_block::self_events;
-use super::common::{SelfEvent, SelfEventError, UnknownBlock, block_entry, insert};
+use super::block_trigger::{BlockTrigger, BlockTriggerError, block_triggers};
+use super::common::{
+    SelfEvent, SelfEventError, UnknownBlock, block_entry, insert, insert_infallible,
+};
 use super::hostile::controls;
 use crate::entity::components::Position;
 use crate::entity::definition::{ComponentError, ComponentKindsBuilder, DefinitionError};
@@ -27,6 +31,8 @@ pub enum HomeError {
     Block(#[from] UnknownBlock),
     #[error(transparent)]
     Event(#[from] SelfEventError),
+    #[error(transparent)]
+    Trigger(#[from] BlockTriggerError),
 }
 
 impl ComponentError for HomeError {}
@@ -35,7 +41,7 @@ impl ComponentError for HomeError {}
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
 pub struct Home(pub DVec3);
 
-/// How far from its [`Home`] the mob walks: a point farther off is refused
+/// How far from its [`Home`] the mob goes: a point farther off is refused
 /// unless it is nearer home than the mob is.
 #[derive(Component, Debug, Clone, PartialEq)]
 pub struct HomeRange {
@@ -46,6 +52,15 @@ pub struct HomeRange {
     /// Every walk is held (`all_movement`), not only strolls
     /// (`random_movement`).
     pub every_walk: bool,
+}
+
+/// `minecraft:behavior.move_towards_home_restriction`: back within the
+/// [`HomeRange`].
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+pub struct HomeRestrictionGoal {
+    pub priority: i32,
+    pub(crate) controls: GoalControls,
+    pub speed_multiplier: f32,
 }
 
 /// `minecraft:behavior.go_home`.
@@ -61,7 +76,7 @@ pub struct GoHomeGoal {
     /// This close to the end of its path the mob makes the next one.
     pub new_path_radius: f64,
     pub on_failed: Arc<[SelfEvent]>,
-    pub on_home: Arc<[SelfEvent]>,
+    pub on_home: Arc<[BlockTrigger]>,
 }
 
 fn compile(b: &body::Home) -> Result<Option<HomeRange>, HomeError> {
@@ -102,6 +117,13 @@ pub fn register_component_kinds(
             entity.remove::<(Home, HomeRange)>();
         },
     )?;
+    insert_infallible(builder, |b: body::BehaviorMoveTowardsHomeRestriction| {
+        HomeRestrictionGoal {
+            priority: b.priority,
+            controls: controls(&b.control_flags, GoalControls::MOVE),
+            speed_multiplier: b.speed_multiplier,
+        }
+    })?;
     insert(builder, |b: body::BehaviorGoHome| {
         Ok::<_, HomeError>(GoHomeGoal {
             priority: b.priority,
@@ -111,7 +133,7 @@ pub fn register_component_kinds(
             goal_radius: f64::from(b.goal_radius),
             new_path_radius: f64::from(b.calculate_new_path_radius),
             on_failed: self_events(&b.on_failed)?,
-            on_home: self_events(&b.on_home)?,
+            on_home: block_triggers(&b.on_home)?,
         })
     })
 }

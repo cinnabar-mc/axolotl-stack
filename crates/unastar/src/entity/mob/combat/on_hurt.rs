@@ -24,12 +24,7 @@ pub fn fire(world: &mut World, mob: Entity, hit: &Hit) {
 }
 
 /// Fire `trigger`'s event on `mob`, if `other` passes its filter.
-pub(crate) fn run(
-    world: &mut World,
-    mob: Entity,
-    trigger: &TargetTrigger,
-    other: Option<Entity>,
-) {
+pub(crate) fn run(world: &mut World, mob: Entity, trigger: &TargetTrigger, other: Option<Entity>) {
     let passes = trigger.filter.as_ref().is_none_or(|filter| {
         filter.evaluate(&MobFacts {
             world,
