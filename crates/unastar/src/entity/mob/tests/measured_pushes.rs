@@ -15,6 +15,8 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use super::facets::{Arena, SURFACE, arena, block, floor};
+use super::vehicles::rail;
+use crate::ecs::TickCounter;
 use crate::entity::components::{GameMode, Health, Position, Projectile, Velocity};
 use crate::entity::definition::apply_pending_definitions;
 use crate::entity::mob::ai::MobBrain;
@@ -22,7 +24,7 @@ use crate::entity::mob::components::{
     SpawnEntityConfig, SpawnEntityTimers, TeleportConfig, TrailConfig,
 };
 use crate::entity::mob::{SpawnCause, spawn_mob};
-use crate::entity::projectile::Stuck;
+use crate::entity::projectile::{ProjectileFlight, Stuck};
 use crate::entity::riding::mount_of;
 use crate::entity::spawn_item_drop;
 use crate::entity::systems::BlockSource;
@@ -31,7 +33,7 @@ use crate::registry::BlockRegistry;
 use crate::registry::block::StateValue;
 use crate::server::game::blocks::set_block;
 use crate::server::game::world_stack;
-use crate::world::rules::Difficulty;
+use crate::world::rules::{Difficulty, GameRules};
 
 /// `<actor>: <what>` of every difference that waits for its lane; each is told
 /// in `docs/research/differences-found.md`.
@@ -93,6 +95,13 @@ fn settle(found: Vec<String>, what: &str) {
         mended.is_empty(),
         "no longer differ, take them out: {mended:#?}"
     );
+}
+
+/// The plain floor where no mob comes by itself.
+fn quiet(seed: u64) -> Arena {
+    let mut a = floor(seed, Difficulty::Normal, GameMode::Creative);
+    a.world().resource_mut::<GameRules>().do_mob_spawning = false;
+    a
 }
 
 /// A grown `kind` that only moves when something moves it.
@@ -301,11 +310,10 @@ fn slime_flings_every_actor_as_on_bds() {
 fn a_cow_and_every_actor_push_each_other_as_on_bds() {
     let mut found = Vec::new();
     for (kind, bds) in pushed().shoves {
-        // Thrown things are not mobs: `shooters::nobody_pushes_a_projectile`.
-        // A boat, a cart and a shulker do more than push: they seat the cow or
-        // are solid.
+        // Thrown things are not mobs: the next test has them.
+        // A boat and a cart do more than push: they seat the cow.
         if NO_MOBS.contains(&kind.as_str())
-            || ["boat", "chest_boat", "minecart", "shulker"].contains(&kind.as_str())
+            || ["boat", "chest_boat", "minecart"].contains(&kind.as_str())
         {
             continue;
         }
@@ -342,6 +350,120 @@ fn a_cow_and_every_actor_push_each_other_as_on_bds() {
         }
     }
     settle(found, "shoved");
+}
+
+/// `pushable_by_entity` of what flies: a cow half in it pushes it and is pushed back,
+/// each once a tick while they touch, but for arrows and wind charges.
+#[test]
+fn a_cow_and_what_flies_push_each_other_as_on_bds() {
+    let mut found = Vec::new();
+    let mut flew = BTreeSet::new();
+    for (kind, bds) in pushed().shoves {
+        // A hook takes hold of the cow, and an eye flies its own way at once.
+        if NO_MOBS.contains(&kind.as_str())
+            || ["fishing_hook", "eye_of_ender_signal"].contains(&kind.as_str())
+        {
+            continue;
+        }
+        let mut a = quiet(408);
+        let at = |x: f64, y: f64| DVec3::new(8.0 + x, SURFACE + y, 8.5);
+        let cow = still(&mut a, "cow", at(0.0, 0.0)).expect("a cow");
+        let world = a.world();
+        let identifier = format!("minecraft:{kind}");
+        let Ok(one) = spawn_mob(world, &identifier, at(0.5, 0.6), 0.0, SpawnCause::Spawned) else {
+            continue;
+        };
+        apply_pending_definitions(world);
+        if world.get::<Projectile>(one).is_none() {
+            continue;
+        }
+        let rocket = kind == "fireworks_rocket";
+        if !rocket {
+            world.get_mut::<Velocity>(one).unwrap().0 = DVec3::ZERO;
+        }
+        // BDS's had no thrower and did not hit the cow it began in.
+        let launched_tick = world.resource::<TickCounter>().current;
+        world.entity_mut(one).insert(ProjectileFlight {
+            owner: None,
+            bounced_off: Some(cow),
+            launched_tick,
+            critical: false,
+        });
+        world.get_mut::<Velocity>(cow).unwrap().0 = DVec3::ZERO;
+        flew.insert(kind.clone());
+        let (theirs, cows) = (numbers(bds.get("it")), numbers(bds.get("cow")));
+        // BDS's cow and rocket moved before they were pushed, all else after it. The
+        // charges burst in the fourth tick.
+        for tick in 1..=if kind.contains("wind_charge") { 2 } else { 5 } {
+            a.ticks(1);
+            let ours = a.world().get::<Position>(one).map(|at| at.0.x - 8.0);
+            let cow = a.feet(cow).x - 8.0;
+            let theirs = theirs.get(if rocket { tick } else { tick - 1 });
+            let off = |ours: f64, bds: f64| (ours - bds).abs() > 2.5e-3;
+            if ours.zip(theirs).is_some_and(|(ours, bds)| off(ours, *bds)) || off(cow, cows[tick]) {
+                found.push(format!(
+                    "{kind}: brushed to {ours:.3?} and {cow:.3} in tick {tick}, BDS {theirs:?} and {}",
+                    cows[tick]
+                ));
+                break;
+            }
+        }
+    }
+    assert!(flew.len() >= 15, "{flew:?}");
+    settle(found, "brushed");
+}
+
+/// `pushable_by_entity` and `is_stackable`: a minecart with a chest that comes at its top
+/// speed into every vehicle. It stops at a boat, and neither moves again; it stops at a
+/// cart, and they part; one with a command block goes on with it.
+#[test]
+fn a_minecart_runs_into_every_vehicle_as_on_bds() {
+    // The table's rails go from -6 to 3 along x.
+    const EAST: i32 = 16;
+    let mut found = Vec::new();
+    for (kind, bds) in pushed().shoves {
+        let (theirs, carts) = (numbers(bds.get("run into")), numbers(bds.get("the cart")));
+        if !(kind.contains("minecart") || kind.contains("boat")) || carts.is_empty() {
+            continue;
+        }
+        let mut a = quiet(409);
+        a.set_block(IVec3::new(EAST - 7, 64, 8), "minecraft:stone");
+        for x in -6..=3 {
+            let name = if x < -3 { "golden_rail" } else { "rail" };
+            let name = format!("minecraft:{name}");
+            rail(&mut a, IVec3::new(EAST + x, 64, 8), &name, 1, true);
+        }
+        let at = |x: f64| DVec3::new(f64::from(EAST) + x, SURFACE + 0.15, 8.5);
+        let one = still(&mut a, &kind, at(theirs[0])).expect("a vehicle");
+        let cart = still(&mut a, "chest_minecart", at(-5.5)).expect("a cart");
+        let x = |a: &mut Arena, actor| a.feet(actor).x - f64::from(EAST);
+        let comes = (0..60).any(|_| {
+            a.ticks(1);
+            (x(&mut a, cart) - carts[0]).abs() < 3e-3
+        });
+        if !comes {
+            found.push(format!("{kind}: met: the cart is at {}", x(&mut a, cart)));
+            continue;
+        }
+        // Later the two brush each other in the grass beyond the rails.
+        let rows = if kind == "command_block_minecart" {
+            10
+        } else {
+            carts.len()
+        };
+        for row in 1..rows {
+            a.ticks(3);
+            let ours = [one, cart].map(|actor| x(&mut a, actor));
+            let bds = [theirs[row], carts[row]];
+            if (0..2).any(|i| (ours[i] - bds[i]).abs() > 3e-3) {
+                found.push(format!(
+                    "{kind}: met, then at {ours:.3?} in row {row}, BDS {bds:?}"
+                ));
+                break;
+            }
+        }
+    }
+    settle(found, "met");
 }
 
 /// `rideable.pull_in_entities`: whom an empty minecart and an empty boat take
@@ -410,6 +532,57 @@ fn vehicles_rest_on_what_they_rest_on_on_bds() {
         }
     }
     settle(found, "rests");
+}
+
+/// `is_collidable`: what lives and comes down on a boat lies on it and is not taken in,
+/// and falls through every other actor, a happy ghast too. A shulker stops a cow at its
+/// side.
+#[test]
+fn who_lives_lies_on_boats_and_stops_at_shulkers_as_on_bds() {
+    let mut found = Vec::new();
+    let feet = DVec3::new(8.5, SURFACE, 8.5);
+    for (below, table) in pushed().rests {
+        // An empty minecart takes them in.
+        if below == "minecart" {
+            continue;
+        }
+        for above in ["cow", "zombie", "armor_stand"] {
+            let Some(bds) = table.get(above).and_then(Value::as_f64) else {
+                continue;
+            };
+            let mut a = quiet(410);
+            let up = if below == "happy_ghast" { 4.6 } else { 2.2 };
+            if still(&mut a, &below, feet).is_none() {
+                continue;
+            }
+            let upper = still(&mut a, above, feet + DVec3::Y * up).expect(above);
+            a.ticks(68);
+            let ours = a.feet(upper).y - SURFACE;
+            if (ours - bds).abs() > 6e-3 || mount_of(a.world(), upper).is_some() {
+                found.push(format!(
+                    "{above}: lies on a {below} at {ours:.3}, BDS {bds}"
+                ));
+            }
+        }
+    }
+    let side = &pushed().rests["shulker"]["a cow against its side"];
+    let side = numbers(Some(side));
+    let stop = side.iter().copied().fold(f64::MIN, f64::max);
+    let mut a = quiet(411);
+    still(&mut a, "shulker", feet).expect("a shulker");
+    let cow = still(&mut a, "cow", feet - DVec3::X * 2.5).expect("a cow");
+    let mut nearest = f64::MIN;
+    for _ in 0..20 {
+        a.world().get_mut::<Velocity>(cow).unwrap().0.x += 0.1;
+        a.ticks(1);
+        nearest = nearest.max(a.feet(cow).x - 8.0);
+    }
+    if (nearest - stop).abs() > 6e-3 {
+        found.push(format!(
+            "cow: lies against a shulker at {nearest}, BDS {stop}"
+        ));
+    }
+    settle(found, "lies");
 }
 
 /// No crowd hurts anybody: fifty in one block lose nothing in a minute, where

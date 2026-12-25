@@ -1111,8 +1111,8 @@ ridden like a horse (`mob::mounts::steer`): `mob::ai::soar` turns the driver's k
 and view into one push a tick, so its speed and height are the server's. Its harness
 is on its body (`mob::gear::body`), which is a slot of its own beside the armour. The
 entity sensor of its definition makes it stand still, solid and squared up under
-players; the server's copy of a player does not know that ground yet
-(`minecraft:happy_ghast/is_collidable` in the catalog). Its young come of a dried
+players, who stand on it as on boats and shulkers (`entity::solid`); mobs lie on
+those two and fall through it, as on BDS. Its young come of a dried
 ghast in water (`server::game::dried_ghast`).
 
 What actors and blocks do can be heard (`server::game::vibration`). A call site says

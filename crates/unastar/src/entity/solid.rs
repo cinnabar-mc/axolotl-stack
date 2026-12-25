@@ -6,6 +6,10 @@
 //! BDS 1.26.51 (`tools/movement-diff/corpus-moved.json`): a boat and a shulker carry a
 //! player and stop one that runs into their side, a boat no higher than a step; a happy
 //! ghast carries one and stops none; a minecart does neither.
+//!
+//! What lives lies on boats and shulkers too and stops at their sides, but goes through
+//! a happy ghast, top and sides, as items and lit TNT go through all of them
+//! ([`Obstacles`]; `unastar-data/data/measured/mobs/pushed.json`).
 
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
@@ -76,6 +80,77 @@ pub(crate) fn carries(all: &[Solid], feet: DVec3, width: f64) -> bool {
             |axis: usize| feet[axis] + half > aabb.min[axis] && feet[axis] - half < aabb.max[axis];
         (feet.y - aabb.max[1]).abs() < 0.01 && beside(0) && beside(2)
     })
+}
+
+/// A boat or a shulker, as what lives meets it.
+pub(crate) type Obstacle = (
+    Entity,
+    &'static Position,
+    &'static PhysicsBody,
+    Option<&'static Shell>,
+);
+pub(crate) type ObstacleFilter = (
+    With<Collidable>,
+    Without<HappyGhast>,
+    Without<Dead>,
+    Without<PlayerState>,
+);
+
+/// The actors that stop what lives, where they are before it moves, sorted along x.
+#[derive(Debug, Default)]
+pub(crate) struct Obstacles {
+    boxes: Vec<(Entity, collision::Aabb)>,
+    widest: f64,
+}
+
+impl Obstacles {
+    pub(crate) fn collect(&mut self, actors: &Query<Obstacle, ObstacleFilter>) {
+        self.boxes.clear();
+        self.boxes
+            .extend(actors.iter().map(|(actor, position, body, shell)| {
+                let aabb = shell.map_or_else(
+                    || collision::Aabb::from_feet(position.0, body.width, body.height),
+                    |shell| {
+                        let aabb = shell.solid_box(position.0);
+                        let corner = |corner: [f32; 3]| glam::Vec3::from(corner).as_dvec3();
+                        collision::Aabb::new(corner(aabb.min), corner(aabb.max))
+                    },
+                );
+                (actor, aabb)
+            }));
+        self.boxes.sort_by(|a, b| a.1.min.x.total_cmp(&b.1.min.x));
+        let width = |(_, aabb): &(Entity, collision::Aabb)| aabb.max.x - aabb.min.x;
+        self.widest = self.boxes.iter().map(width).fold(0.0, f64::max);
+    }
+
+    /// Those `mover` can meet within `area`.
+    pub(crate) fn within(
+        &self,
+        mover: Entity,
+        area: collision::Aabb,
+        out: &mut Vec<collision::Aabb>,
+    ) {
+        out.clear();
+        let first = area.min.x - self.widest;
+        let from = self.boxes.partition_point(|(_, aabb)| aabb.min.x < first);
+        out.extend(
+            self.boxes[from..]
+                .iter()
+                .take_while(|(_, aabb)| aabb.min.x < area.max.x)
+                .filter(|(actor, aabb)| *actor != mover && area.intersects(aabb))
+                .map(|(_, aabb)| *aabb),
+        );
+    }
+}
+
+/// The shortest way for `body` out of `filled`, to a side or up onto it. BDS 1.26.51
+/// put a cow that stood half in a shulker beside it within a tick.
+pub(crate) fn shortest_way_out(body: &collision::Aabb, filled: &collision::Aabb) -> DVec3 {
+    [DVec3::X, DVec3::NEG_X, DVec3::Z, DVec3::NEG_Z, DVec3::Y]
+        .map(|step| way_out(body, filled, step))
+        .into_iter()
+        .min_by(|a, b| a.length_squared().total_cmp(&b.length_squared()))
+        .unwrap_or(DVec3::ZERO)
 }
 
 /// How far `body` has to go along `step` to be out of `filled`.

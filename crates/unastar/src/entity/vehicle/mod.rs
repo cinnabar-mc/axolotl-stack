@@ -186,6 +186,7 @@ pub fn tick_vehicles(
     actors: &mut QueryState<push::ActorQuery, push::ActorFilter>,
     players: &mut QueryState<push::PlayerQuery, push::PlayerFilter>,
     mut due: Local<Vec<(Entity, VehicleClass)>>,
+    mut moved: Local<Vec<Entity>>,
     mut nearby: Local<push::Nearby>,
 ) {
     let mut reports = world
@@ -213,6 +214,10 @@ pub fn tick_vehicles(
             VehicleClass::Minecart => cart::tick(world, vehicle, &nearby),
         }
         notice_blocks(world, vehicle);
+        moved.push(vehicle);
+    }
+    // Once all have moved: two carts that meet push each other from where both are.
+    for vehicle in moved.drain(..) {
         push::around(world, vehicle, &nearby, now);
     }
 }
