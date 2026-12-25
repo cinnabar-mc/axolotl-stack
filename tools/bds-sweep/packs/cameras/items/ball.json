@@ -1,0 +1,20 @@
+{
+  "format_version": "1.21.100",
+  "minecraft:item": {
+    "description": {
+      "identifier": "things:ball",
+      "menu_category": {
+        "category": "items"
+      }
+    },
+    "components": {
+      "minecraft:icon": "apple",
+      "minecraft:throwable": {
+        "launch_power_scale": 1
+      },
+      "minecraft:projectile": {
+        "projectile_entity": "minecraft:snowball"
+      }
+    }
+  }
+}

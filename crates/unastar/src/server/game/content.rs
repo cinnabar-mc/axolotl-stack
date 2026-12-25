@@ -33,6 +33,7 @@ use crate::entity::player_life::authority::MotionTable;
 use crate::entity::spawning::{self, NaturalSpawnRules};
 use crate::registry::addons::Addons;
 use crate::registry::block::BlockNetworkIds;
+use crate::registry::cameras::Cameras;
 use crate::registry::entity::{ActorDefinitionRegistry, EntityRegistryResource};
 use crate::registry::tables::Tables;
 use crate::registry::{BiomeRegistry, BlockRegistry, EntityRegistry, ItemRegistry};
@@ -47,6 +48,7 @@ pub(super) struct Content {
     items: Arc<ItemRegistry>,
     blocks: Arc<BlockRegistry>,
     commands: CommandRegistry,
+    cameras: Cameras,
     recipes: Arc<RecipeRegistry>,
     catalog: CraftingCatalog,
     executor: Arc<CraftingExecutor>,
@@ -116,7 +118,13 @@ impl Content {
             .filter(|item| item.is_new())
             .map(|item| item.identifier().to_owned())
             .collect();
-        let commands = CommandRegistry::with_names(&new_items, &new_entities, &new_blocks);
+        let cameras = addons.cameras();
+        let commands = CommandRegistry::with_names(
+            &new_items,
+            &new_entities,
+            &new_blocks,
+            &cameras.new_presets(),
+        );
         let mut biomes = BiomeRegistry::new();
         biomes.load_vanilla();
         let (recipes, catalog, executor) = addons.recipes(&items, &blocks, |catalog| {
@@ -126,6 +134,8 @@ impl Content {
         });
         let mut creative = GameServer::build_creative_content(&items, &blocks, ids);
         addons.show(&mut creative, &items, &blocks, ids);
+        let spawn_rules = spawning::compile(&addons.spawn_rules(), &mobs, &blocks);
+        addons.check_spawn_rules(&spawn_rules);
         Self {
             unlocks: unlocks::compile(&catalog, &items)
                 .expect("vanilla unlock conditions compile, and checked ones of packs"),
@@ -147,7 +157,7 @@ impl Content {
                 redstone::kinds::Table::build(&blocks)
                     .expect("the vanilla registry has every block a circuit writes"),
             )),
-            spawn_rules: spawning::compile(&addons.spawn_rules(), &mobs, &blocks),
+            spawn_rules,
             packets: Packets {
                 items: Arc::new(items.to_packet()),
                 biomes: Arc::new(biomes.to_packet()),
@@ -164,6 +174,7 @@ impl Content {
             items,
             blocks,
             commands,
+            cameras,
             recipes: Arc::new(recipes),
             catalog,
             executor: Arc::new(executor),
@@ -190,6 +201,7 @@ impl Content {
         world.insert_resource(self.mobs);
         world.insert_resource(EntityRegistryResource(self.entities));
         world.insert_resource(self.commands);
+        world.insert_resource(self.cameras);
         world.insert_resource(types::RecipeRegistryResource(self.recipes));
         world.insert_resource(types::CraftingCatalogResource(self.catalog));
         world.insert_resource(types::CraftingExecutorResource(self.executor));

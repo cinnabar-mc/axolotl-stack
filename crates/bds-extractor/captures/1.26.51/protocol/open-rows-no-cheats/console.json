@@ -1,0 +1,10 @@
+[
+ {
+  "unix": 1798224322.363,
+  "command": "deop BDSExtractor2"
+ },
+ {
+  "unix": 1798224322.363,
+  "command": "permission list"
+ }
+]

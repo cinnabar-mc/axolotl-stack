@@ -1,0 +1,202 @@
+[
+  {
+    "index": 0,
+    "kind": "player",
+    "line": "/gamerule domobspawning false",
+    "seq": 1369,
+    "t_ms": 7313.0
+  },
+  {
+    "index": 1,
+    "kind": "player",
+    "line": "/gamerule dodaylightcycle false",
+    "seq": 1476,
+    "t_ms": 8824.0
+  },
+  {
+    "index": 2,
+    "kind": "player",
+    "line": "/gamerule doweathercycle false",
+    "seq": 1579,
+    "t_ms": 10326.0
+  },
+  {
+    "index": 3,
+    "kind": "player",
+    "line": "/gamerule randomtickspeed 0",
+    "seq": 1659,
+    "t_ms": 11843.0
+  },
+  {
+    "index": 4,
+    "kind": "player",
+    "line": "/kill @e[type=!player]",
+    "seq": 1741,
+    "t_ms": 13351.0
+  },
+  {
+    "index": 5,
+    "kind": "player",
+    "line": "/replaceitem entity @s slot.hotbar 0 writable_book",
+    "seq": 1848,
+    "t_ms": 14857.0
+  },
+  {
+    "index": 6,
+    "kind": "action",
+    "line": "!wait 1000",
+    "seq": 1894,
+    "t_ms": 16372.0
+  },
+  {
+    "index": 7,
+    "kind": "action",
+    "line": "!equip 0",
+    "seq": 1914,
+    "t_ms": 17385.0,
+    "packet": "MobEquipmentPacket"
+  },
+  {
+    "index": 8,
+    "kind": "action",
+    "line": "!use-item 0",
+    "seq": 1946,
+    "t_ms": 18903.0,
+    "packet": "InventoryTransactionPacket"
+  },
+  {
+    "index": 9,
+    "kind": "action",
+    "line": "!book 0 replace 0 first page",
+    "seq": 1991,
+    "t_ms": 20407.0,
+    "packet": "BookEditPacket"
+  },
+  {
+    "index": 10,
+    "kind": "action",
+    "line": "!book 0 add 1 second page",
+    "seq": 2023,
+    "t_ms": 21917.0,
+    "packet": "BookEditPacket"
+  },
+  {
+    "index": 11,
+    "kind": "player",
+    "line": "/replaceitem entity @s slot.hotbar 8 stone",
+    "seq": 2055,
+    "t_ms": 23427.0
+  },
+  {
+    "index": 12,
+    "kind": "action",
+    "line": "!book 0 replace 3 fourth page",
+    "seq": 2095,
+    "t_ms": 24929.0,
+    "packet": "BookEditPacket"
+  },
+  {
+    "index": 13,
+    "kind": "player",
+    "line": "/replaceitem entity @s slot.hotbar 8 dirt",
+    "seq": 2128,
+    "t_ms": 26442.0
+  },
+  {
+    "index": 14,
+    "kind": "action",
+    "line": "!book 0 add 6 far page",
+    "seq": 2166,
+    "t_ms": 27948.0,
+    "packet": "BookEditPacket"
+  },
+  {
+    "index": 15,
+    "kind": "player",
+    "line": "/replaceitem entity @s slot.hotbar 8 stone",
+    "seq": 2200,
+    "t_ms": 29460.0
+  },
+  {
+    "index": 16,
+    "kind": "action",
+    "line": "!book 0 swap 0 1",
+    "seq": 2238,
+    "t_ms": 30965.0,
+    "packet": "BookEditPacket"
+  },
+  {
+    "index": 17,
+    "kind": "player",
+    "line": "/replaceitem entity @s slot.hotbar 8 dirt",
+    "seq": 2271,
+    "t_ms": 32481.0
+  },
+  {
+    "index": 18,
+    "kind": "action",
+    "line": "!book 0 delete 1",
+    "seq": 2309,
+    "t_ms": 33996.0,
+    "packet": "BookEditPacket"
+  },
+  {
+    "index": 19,
+    "kind": "player",
+    "line": "/replaceitem entity @s slot.hotbar 8 stone",
+    "seq": 2342,
+    "t_ms": 35511.0
+  },
+  {
+    "index": 20,
+    "kind": "action",
+    "line": "!book 3 replace 0 no book here",
+    "seq": 2381,
+    "t_ms": 37023.0,
+    "packet": "BookEditPacket"
+  },
+  {
+    "index": 21,
+    "kind": "player",
+    "line": "/replaceitem entity @s slot.hotbar 8 dirt",
+    "seq": 2412,
+    "t_ms": 38528.0
+  },
+  {
+    "index": 22,
+    "kind": "action",
+    "line": "!book 0 sign ProbeTitle ProbeAuthor",
+    "seq": 2451,
+    "t_ms": 40042.0,
+    "packet": "BookEditPacket"
+  },
+  {
+    "index": 23,
+    "kind": "player",
+    "line": "/replaceitem entity @s slot.hotbar 8 stone",
+    "seq": 2485,
+    "t_ms": 41546.0
+  },
+  {
+    "index": 24,
+    "kind": "action",
+    "line": "!book 0 replace 0 after signing",
+    "seq": 2524,
+    "t_ms": 43059.0,
+    "packet": "BookEditPacket"
+  },
+  {
+    "index": 25,
+    "kind": "player",
+    "line": "/replaceitem entity @s slot.hotbar 8 dirt",
+    "seq": 2556,
+    "t_ms": 44574.0
+  },
+  {
+    "index": 26,
+    "kind": "action",
+    "line": "!wait 1000",
+    "seq": 2594,
+    "t_ms": 46090.0
+  }
+]

@@ -16,9 +16,11 @@
 //! **What a stored command may do.** It runs from a source of its own at the
 //! level `gamedirectors` ([`runner::run_stored`]).
 //!
-//! No BDS capture has these blocks but for when in a tick a repeating one runs.
-//! The packets are the published protocol's, the actors' fields those of public
-//! descriptions of saved worlds; what is ours is listed in the blocks' parity rows.
+//! When in a tick command blocks run, their delays and the way of a chain are measured
+//! on BDS 1.26.51 (`unastar-data/data/measured/technical/order_commands_*.json`). No
+//! capture has their packets or structure blocks: the packets are the published
+//! protocol's, the actors' fields those of public descriptions of saved worlds; what is
+//! ours is listed in the blocks' parity rows.
 
 mod command_block;
 pub(crate) mod minecart;
@@ -384,10 +386,27 @@ pub(super) fn copied(world: &mut World, pos: IVec3) {
 #[cfg(test)]
 pub(crate) fn stored(world: &mut World, pos: IVec3, command: &str, delay: i32) {
     let repeating = Mode::Repeating.block().0;
-    super::blocks::set_block(world, pos, repeating, false);
+    stored_in(world, pos, repeating, command, (true, delay, true));
+}
+
+/// A command block of the state `block` at `pos` that runs `command`: whether it is always
+/// active, its delay, and whether it executes on the first tick.
+#[cfg(test)]
+pub(crate) fn stored_in(
+    world: &mut World,
+    pos: IVec3,
+    block: u32,
+    command: &str,
+    (auto, delay, first): (bool, i32, bool),
+) {
+    super::blocks::set_block(world, pos, block, false);
     let mut actor = block_actors::header("CommandBlock", pos);
     actor.insert("Command".into(), block_actors::string(command));
-    actor.insert("auto".into(), block_actors::byte(1));
+    actor.insert("auto".into(), block_actors::byte(u8::from(auto)));
+    actor.insert(
+        "ExecuteOnFirstTick".into(),
+        block_actors::byte(u8::from(first)),
+    );
     actor.insert("TickDelay".into(), block_actors::int(delay));
     actor.insert("TrackOutput".into(), block_actors::byte(1));
     block_actors::write(world, pos, zuri_nbt::tag::Compound(actor)).expect("a loaded chunk");

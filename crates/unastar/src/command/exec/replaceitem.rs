@@ -313,14 +313,17 @@ fn replace_entity(
         let name = ctx.name(target);
         let placed = ctx.at(target, |world, target| {
             if world.get::<Player>(target).is_some() {
-                replace_player(world, target, slot, id, mode, &item)
+                replace_player(world, target, slot, id, mode, &item).map(Some)
             } else if world.get::<MobKind>(target).is_some() {
                 Ok(replace_mob(world, target, slot, id, mode, &item))
             } else {
-                Ok(false)
+                Ok(Some(false))
             }
         });
-        let placed = placed.transpose()?.unwrap_or(false);
+        let Some(placed) = placed.transpose()?.unwrap_or(Some(false)) else {
+            output.add_failure("commands.generic.exception", vec![]);
+            continue;
+        };
         let params = vec![slot_name.to_owned(), id.to_string()];
         if placed {
             let mut params = params;
@@ -464,7 +467,7 @@ fn replace_mob(
     id: i32,
     mode: ReplaceMode,
     item: &Item,
-) -> bool {
+) -> Option<bool> {
     let gear = match slot {
         EntitySlot::Mainhand => GearSlot::Mainhand,
         EntitySlot::Offhand => GearSlot::Offhand,
@@ -479,19 +482,20 @@ fn replace_mob(
     }
     let mut equipment = world.get_mut::<MobEquipment>(mob).expect("inserted above");
     if mode == ReplaceMode::Keep && !equipment.get(gear).is_empty() {
-        return false;
+        return Some(false);
     }
     let changed = equipment.get(gear) != &item.stack;
     equipment.set(gear, item.stack.clone(), false);
     if changed && gear != GearSlot::Mainhand {
         play_equip_sound(world, mob, gear, &item.stack);
     }
-    true
+    Some(true)
 }
 
 /// Put a chest on `mob`, as a player does by hand: what its definition can take one on
-/// has the event for it. The chest it has stays, with what is in it. Provisional.
-fn put_chest_on(world: &mut World, mob: Entity, id: i32, item: &Item) -> bool {
+/// has the event for it. The chest it has stays, with what is in it. A wild one takes none
+/// (BDS 1.26.51, `open-rows`, `open-rows-last`); the rest is provisional.
+fn put_chest_on(world: &mut World, mob: Entity, id: i32, item: &Item) -> Option<bool> {
     use crate::entity::definition::flags::ActorFlags;
     use crate::entity::mob::components::SelfEvent;
     const TAKES_CHEST: &str = "minecraft:on_chest";
@@ -504,20 +508,22 @@ fn put_chest_on(world: &mut World, mob: Entity, id: i32, item: &Item) -> bool {
             .unwrap_or(false)
     });
     let chest = item.stack.item_id() == "minecraft:chest";
-    if id != 0 || !takes || chested || !chest {
-        return false;
+    let tamed = crate::entity::mob::life::pets::is_tamed(world, mob);
+    if id != 0 || !takes || !tamed || chested || !chest {
+        return None;
     }
     let event = SelfEvent(TAKES_CHEST.into());
     crate::entity::mob::interaction::fire_self_event(world, mob, &event, None);
     // Now, not at the end of the tick: the next command of this tick finds the chest.
     crate::entity::definition::apply_pending_definitions(world);
-    true
+    Some(true)
 }
 
 /// A slot of what `mob` carries (`minecraft:inventory`): its saddle, its armour,
 /// one of its equipment slots by number, or a slot of its chest. Provisional, by
 /// the slots' published names: an equipment slot takes one of what it accepts,
-/// a chest slot anything; the rest is refused.
+/// a chest slot anything. `None` for the rest and for a slot `mob` has not, which BDS
+/// 1.26.51 answers with an exception: a wild horse or donkey has none (`open-rows-last`).
 fn replace_carried(
     world: &mut World,
     mob: Entity,
@@ -525,7 +531,7 @@ fn replace_carried(
     id: i32,
     mode: ReplaceMode,
     item: &Item,
-) -> bool {
+) -> Option<bool> {
     use crate::entity::mob::components::EquippableConfig;
     use crate::entity::mob::gear::inventory::MobInventory;
     use crate::entity::mob::mounts::{screen::MountSlots, storage};
@@ -544,27 +550,23 @@ fn replace_carried(
             .and_then(|id| id.checked_add(equipment.map_or(0, |config| config.0.len()))),
         _ => None,
     };
-    let Some((place, current)) = place.and_then(|place| {
-        let current = world.get::<MobInventory>(mob)?.slots().get(place)?;
-        Some((place, current.clone()))
-    }) else {
-        return false;
-    };
+    let place = place?;
+    let current = world.get::<MobInventory>(mob)?.slots().get(place)?;
     if mode == ReplaceMode::Keep && !current.is_empty() {
-        return false;
+        return Some(false);
     }
     let slots = MountSlots::of(world, mob);
     let mut stack = item.stack.clone();
     if !stack.is_empty() {
         if !slots.accepts(place, &stack) {
-            return false;
+            return None;
         }
         stack.count = stack.count.min(slots.set_count(place, &stack));
     }
     storage::change(world, mob, None, |inventory| {
         inventory.set(place, stack);
     });
-    true
+    Some(true)
 }
 
 #[cfg(test)]

@@ -338,7 +338,9 @@ impl GameServer {
             }
             // The server plays the sounds itself; a client's would let it
             // play any sound anywhere (`client_packets`).
-            McpePacketData::LevelSoundEventPacket(_) => {}
+            McpePacketData::LevelSoundEventPacket(_) => {
+                super::client_packets::throw_out(world, entity);
+            }
             // Relayed or answered as BDS does (`client_packets`).
             McpePacketData::EmotePacket(pk) => {
                 super::client_packets::relay_emote(world, entity, &pk);
@@ -366,7 +368,9 @@ impl GameServer {
             }
             // The server makes the locked map when the table is used, under an
             // id of its own (`maps`).
-            McpePacketData::MapCreateLockedCopyPacket(_) => {}
+            McpePacketData::MapCreateLockedCopyPacket(pk) => {
+                super::maps::locked_copy_asked(world, entity, &pk);
+            }
             McpePacketData::ShowCreditsPacket(pk) => {
                 crate::dimension::portal::end::credits_over(world, entity, &pk);
             }
@@ -392,17 +396,19 @@ impl GameServer {
             McpePacketData::ScriptMessagePacket(pk) => {
                 super::shown::script_said(world, entity, &pk);
             }
+            McpePacketData::ClientCameraAimAssistPacket(pk) => {
+                crate::command::exec::camera_reported(world, entity, &pk);
+            }
             McpePacketData::SimpleEventPacket(pk) => {
                 super::client_packets::settings::commands_asked(world, entity, &pk);
             }
             // Nothing here depends on them, and none may change anything: they
-            // ask for a second login on this connection, pack settings or aim
-            // assist (docs/research/unsent-packets-bds-1.26.51.md).
+            // ask for a second login on this connection or pack settings
+            // (docs/research/unsent-packets-bds-1.26.51.md).
             McpePacketData::SubClientLoginPacket(_)
             | McpePacketData::AutomationClientConnectPacket(_)
             | McpePacketData::ServerSettingsRequestPacket(_)
             | McpePacketData::StructureTemplateDataResponsePacket(_)
-            | McpePacketData::ClientCameraAimAssistPacket(_)
             | McpePacketData::ClientMovementPredictionSyncPacket(_)
             | McpePacketData::UpdateClientOptionsPacket(_)
             | McpePacketData::ServerboundPackSettingChangePacket(_) => {}
