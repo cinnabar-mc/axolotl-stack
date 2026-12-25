@@ -67,7 +67,8 @@ pub use admin::{
     Allowlist, PlayerLimit, SaveState, ServerFiles, ServerIdentity, ServerSettings, WorldFiles,
     load_identity,
 };
-pub use camera::{CameraState, join_packets as camera_join_packets};
+pub use camera::CameraState;
+pub(crate) use camera::camera_reported;
 pub(crate) use difficulty::set_difficulty;
 pub(crate) use function::RunningFunction;
 pub use function::{FunctionRegistry, FunctionSchedule, run_due as run_scheduled_functions};

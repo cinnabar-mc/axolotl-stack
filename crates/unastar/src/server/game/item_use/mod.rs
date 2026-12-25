@@ -110,7 +110,9 @@ pub fn use_kind(stack: &ItemStack, books: &super::books::BookItems) -> Option<Us
     if let Some(drawn) = ranged::drawn(entry.identifier()) {
         return Some(UseKind::Draw(drawn));
     }
-    if ranged::thrown(entry.identifier()).is_some() {
+    if ranged::thrown(entry.identifier()).is_some()
+        || crate::entity::projectile::thrown_by_pack_item(entry).is_some()
+    {
         return Some(UseKind::Throw);
     }
     match entry.identifier() {
@@ -605,6 +607,8 @@ mod drink_tests;
 mod flint_tests;
 #[cfg(test)]
 mod food_tests;
+#[cfg(test)]
+mod pack_tests;
 #[cfg(test)]
 mod shield_totem_tests;
 #[cfg(test)]
