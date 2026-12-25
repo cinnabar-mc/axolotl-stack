@@ -383,11 +383,8 @@ pub fn tick_mob_ai(
         return;
     }
     // Who got no path search in the last tick has the first now.
-    let first = world
-        .get_resource::<WalkBudget>()
-        .and_then(WalkBudget::take_first_refused);
-    if let Some(at) = first.and_then(|first| scratch.mobs.iter().position(|mob| mob.0 == first)) {
-        scratch.mobs.rotate_left(at);
+    if let Some(budget) = world.get_resource::<WalkBudget>() {
+        budget.order(&mut scratch.mobs, |mob| mob.0);
     }
     let tick = world.resource::<TickCounter>().current;
     scratch.nearby.rebuild(
