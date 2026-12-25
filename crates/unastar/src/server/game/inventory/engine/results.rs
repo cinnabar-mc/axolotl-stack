@@ -38,9 +38,8 @@ pub(super) fn counted<'a>(
                 .ok()
                 .filter(|count| *count != 0)
                 .ok_or_else(|| GridCraftError::UnrepresentableOutput.status())?;
-            // Preserve the packet's aux, exact block state, NBT and registered
-            // item handle.
-            Ok(output.template.clone().with_count(count))
+            // With the packet's aux, exact block state, NBT and registered item handle.
+            Ok(output.stack(count))
         })
         .collect()
 }

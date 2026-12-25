@@ -299,6 +299,27 @@ fn place(id: i32, count: u8, to: u8) -> Action {
     })
 }
 
+/// What the recipe book makes stacks with what the player found.
+#[test]
+fn a_recipe_book_craft_goes_onto_found_items() {
+    let mut bench = Bench::grid(ScreenKind::Inventory);
+    let log = bench.carry(3, stack("minecraft:oak_log", 1));
+    let found = bench.carry(8, stack("minecraft:oak_planks", 60));
+    bench.succeed(&[], |id| {
+        vec![
+            from_book(recipe_id("minecraft:oak_planks"), 1, Vec::new()),
+            consume(MAIN, 3, log, 1),
+            take(
+                4,
+                slot(Name::Createdoutputcontainer, 50, id),
+                slot(MAIN, 8, found),
+            ),
+        ]
+    });
+    assert_eq!(bench.main.item(8).unwrap().count, 64);
+    assert!(bench.main.item(3).unwrap().is_empty());
+}
+
 /// A cake's ingredients in the crafting table's grid, or in the inventory's
 /// first slots, and the actions that take them.
 fn cake_inputs(bench: &mut Bench, container: Name) -> Vec<Action> {
