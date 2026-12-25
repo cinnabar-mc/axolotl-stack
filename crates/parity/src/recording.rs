@@ -9,7 +9,7 @@ use std::path::Path;
 use anyhow::Context as _;
 use serde::Deserialize;
 use unastar_data::recipes::{self, RecipeKind};
-use unastar_data::{actor_picks, blocks, creative, item_blocks};
+use unastar_data::{actor_picks, blocks, item_blocks};
 
 use crate::catalog::{Domain, DomainRows, Row};
 use crate::check::TestFiles;
@@ -18,6 +18,9 @@ use crate::status::{Entry, Status, StatusFile};
 
 const DROPS: &str = "crates/unastar-data/data/measured/block_drops";
 const PICKS: &str = "crates/unastar-data/data/measured/block_picks.json";
+/// What BDS sends, not the table our server sends: that one is of another
+/// source, with items BDS hides.
+const CREATIVE: &str = "crates/unastar-data/data/measured/creative_inventory.json";
 
 /// Items a player makes in the world, which no table names: a book and quill
 /// becomes a written book when it is signed.
@@ -84,10 +87,7 @@ pub fn unobtainable(root: &Path) -> anyhow::Result<HashSet<String>> {
             .values()
             .map(|pick| pick.item.clone()),
     );
-    for (_, groups) in creative::CreativeInventoryData::load().all_groups_ordered() {
-        let items = groups.iter().flat_map(|group| group.items);
-        found.extend(items.map(|item| item.name.to_owned()));
-    }
+    found.extend(creative_items(root)?);
     for recipe in recipes::decode_vanilla()? {
         match recipe.kind {
             RecipeKind::Shaped { results, .. } | RecipeKind::Shapeless { results, .. } => {
@@ -116,6 +116,26 @@ pub fn unobtainable(root: &Path) -> anyhow::Result<HashSet<String>> {
         .collect())
 }
 
+fn read<T: serde::de::DeserializeOwned>(path: &Path) -> anyhow::Result<T> {
+    let text =
+        std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+    serde_json::from_str(&text).with_context(|| format!("parsing {}", path.display()))
+}
+
+/// The items of the creative inventory BDS sends a joining player.
+fn creative_items(root: &Path) -> anyhow::Result<Vec<String>> {
+    #[derive(Deserialize)]
+    struct Inventory {
+        items: Vec<Item>,
+    }
+    #[derive(Deserialize)]
+    struct Item {
+        item: String,
+    }
+    let inventory: Inventory = read(&root.join(CREATIVE))?;
+    Ok(inventory.items.into_iter().map(|item| item.item).collect())
+}
+
 /// What a creative player's pick of a placed block gave on BDS.
 #[derive(Deserialize)]
 struct BlockPicks {
@@ -136,10 +156,7 @@ struct Picked {
 
 impl BlockPicks {
     fn read(root: &Path) -> anyhow::Result<Self> {
-        let path = root.join(PICKS);
-        let text = std::fs::read_to_string(&path)
-            .with_context(|| format!("reading {}", path.display()))?;
-        serde_json::from_str(&text).with_context(|| format!("parsing {}", path.display()))
+        read(&root.join(PICKS))
     }
 
     fn asked(&self, block: &str) -> bool {
@@ -184,11 +201,7 @@ fn dropped(dir: &Path, picks: &BlockPicks) -> anyhow::Result<HashSet<String>> {
     let mut items = HashSet::new();
     let files = std::fs::read_dir(dir).with_context(|| format!("reading {}", dir.display()))?;
     for file in files {
-        let path = file?.path();
-        let text = std::fs::read_to_string(&path)
-            .with_context(|| format!("reading {}", path.display()))?;
-        let table: Table =
-            serde_json::from_str(&text).with_context(|| format!("parsing {}", path.display()))?;
+        let table: Table = read(&file?.path())?;
         if picks.only_by_script(&table.block) {
             continue;
         }

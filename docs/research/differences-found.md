@@ -17,3 +17,14 @@ reads the fixture and passes. "Ours" is the code on `join/wave-3` or the pull re
 | creative block picks (`inventory/pick.rs`) | wall signs, double slabs, crops, lit blocks and the like give their ordinary item; with data, a block with a block actor gives its item with the lore `(+DATA)` | nothing in both cases | `block_picks.json` |
 | `minecraft:beacon` (#211, `power/beacon.rs`) | reaches 21 blocks (51 on four layers) from its corner to all four sides; an illegal second power is taken as paid and never given | 20 (50) to the north and west; refused | `technical/beacons.json` |
 | Frost Walker (#211, `boots.rs`) | freezes a square, 2 blocks and one a level to each side | a circle of that radius | `technical/frost.json` |
+| creative inventory (`crates/unastar-data/output/creative.kdl`, from PMMP) | 1,980 items in 124 groups | 2,084 in 127: 137 of BDS's are missing (poplar, cinnabar, sulfur, wool and concrete stairs and slabs, ...), 241 are more (elements, hard glass, chemistry, ...) | `creative_inventory.json` |
+| piston, sticky piston, observer, dispenser, dropper, barrel (`placement.rs`, `look_facing`) | a steep look (85 degrees) two blocks away does not turn them up or down | faces by the pitch alone from 45 degrees on | `block_clicks.json` |
+| all candles, turtle egg (`placement.rs`, `support::needs`) | refused on a wall or under a block with air below | placed in the air | `block_clicks.json` |
+| coral blocks, dead ones too, conduit | refused on a wall or under a block with air below | placed | `block_clicks.json` |
+| snow layer | refused on a wall or under a block with air below | placed, and falls | `block_clicks.json` |
+| quartz block, chiseled and smooth quartz, purpur block (`placement.rs`, `pillar_axis`) | always `y` | turned by the clicked face | `block_clicks.json` |
+| allow, deny and border block, survival player (`operator_blocks`) | refused | placed | `block_clicks.json` |
+| jigsaw, survival player (`placement.rs`) | placed, `facing_direction` toward the player | always 0 (down) | `block_clicks.json` |
+| scaffolding on a wall or under a block over air (`scaffold.rs`, `placed`) | placed, and falls | refused | `block_clicks.json` |
+| daylight detector | has its signal (15 at noon, 14 under a block) within 4 ticks | keeps 0: nothing measures the daylight | `block_clicks.json` |
+| vault | `active` within 4 ticks beside a survival player | stays `inactive` | `block_clicks.json` |

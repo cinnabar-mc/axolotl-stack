@@ -97,7 +97,7 @@ finished, when it is
 
 | `no_recording` | Claims | `parity check` wants |
 |---|---|---|
-| `ungiven` | nobody can get or make the item on BDS | an items row whose item is in `not_given` of the measured `item_blocks.json`, whose block, if it has one, was picked on BDS (`block_picks.json`), and which neither the creative inventory, a recipe, a measured drop or pick of a block, a pick from an actor nor signing a book gives |
+| `ungiven` | nobody can get or make the item on BDS | an items row whose item is in `not_given` of the measured `item_blocks.json`, whose block, if it has one, was picked on BDS (`block_picks.json`), and which neither the creative inventory BDS sends (`creative_inventory.json`), a recipe, a measured drop or pick of a block, a pick from an actor nor signing a book gives |
 | `java_edition` | the row is Java Edition's generator, and frames of Java Edition are its recording | a `java/` row of worldgen whose `evidence` is a tracked file of Java Edition 1.21.11 (`1_21_11` in its name) that one of its tests reads |
 
 `parity ungiven` lists the items the first reason holds for. The drops and picks of a block count as a way to an item only when

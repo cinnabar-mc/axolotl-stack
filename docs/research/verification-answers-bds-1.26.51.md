@@ -24,12 +24,12 @@ stone, ...). The size measured for them is that item's. Our table says 64 for th
 ## Creative block picks
 
 `tools/bds-sweep/technical.py run picks --repeat 2`, then `backlog_tables.py picks`: a creative player with an empty inventory picks every block whose own name
-`/give` refuses (376 of them, two of which `/give` spells otherwise) and five it knows, two blocks away, without the block's data and with it. Fixture:
+`/give` refuses (376 of them, two of which `/give` spells otherwise), the 15 behind the hidden items `item.<block>`, and five it knows, two blocks away, without the block's data and with it. Fixture:
 `crates/unastar-data/data/measured/block_picks.json`. Both runs agree on all.
 
 | Blocks | |
 |---|---|
-| give an item | 368 |
+| give an item | 383 |
 | give nothing | 8: air, water, fire, soul fire, lava, both portals, the end gateway |
 | cannot be there | 5: a bubble column alone, moving blocks and chalkboards are air a tick later, flowing water and lava are still ones |
 
@@ -37,12 +37,28 @@ stone, ...). The size measured for them is that item's. Our table says 64 for th
   seeds, and so on. The one is `daylight_detector_inverted`, which gives itself.
 - 212 of the refused blocks are unknown to `/setblock` as well (elements, hard glass, coloured torches, concrete and wool double slabs, the chemistry
   tables): only the script API places them. **Picked, 177 of them give themselves**, items `/give` refuses, the camera an
-  `item.camera`, and the concrete and wool double slabs their slabs. In the table they carry `by: script`. A check that asks whether a player can ever hold such an item has to say whether a script counts.
+  `item.camera`, and the concrete and wool double slabs their slabs. In the table they carry `by: script`. A script can hand out any item anyway, so `parity ungiven` does not count them:
+  412 of the 415 refused items are out of every player's reach. The other three are the inverted daylight detector, the NPC spawn egg (picked from an NPC) and the written book.
 - With data, a block with a block actor gives its item with the lore line `(+DATA)`; for one that has none the data makes no difference.
 - `minecraft:unknown` is sent to clients under the network hash `0xfffffffe`, which is not the hash of its name (147887818 in our table).
 
 Ours (`inventory/pick.rs`) hands out only items of the creative inventory, so wall signs other than through their standing sign, double slabs, crops and lit
 blocks give nothing, and a pick with data of a block with a block actor gives nothing either.
+
+## The creative inventory
+
+`backlog_tables.py creative` cuts it out of the logins of the pick runs: 1,980 items in 124 groups, the same both times (`creative_inventory.json`).
+None of the items `/give` refuses is among them. Ours, from PMMP's data, lacks 137 of the 1,980 (everything of poplar, cinnabar and sulfur, the wool and
+concrete stairs and slabs, ...) and offers 241 others.
+
+## B2. Block items clicked on stone
+
+`run placing --repeat 2`: 1,111 items a survival player can hold, clicked 17 ways. The two worlds agree on all but 79 of 18,887 clicks; those items were
+clicked three times more, and three of the five runs always agree. Fixture: `block_clicks.json`; test:
+`every_block_item_clicked_on_stone_places_what_bds_places` (`crates/unastar/src/server/game/placement_item_tests/clicked.rs`).
+
+1,064 items come out as our code says, 47 do not: they stand in [differences-found.md](differences-found.md) and in the test's `DIFFERS`. A live coral
+block out of water dies after a random time; the table has them alive.
 
 ## B2 and B3: written and tried, not played whole
 

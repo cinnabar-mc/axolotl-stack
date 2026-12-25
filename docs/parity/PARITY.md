@@ -17,8 +17,8 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | [Entities](#entities): actor rows (summon and replication) | 137 | 15 | 9 | 42 | 67 | 4 | 82.0% | 67 | 50.4% |
 | Entities: behaviour sub-rows (components, spawn rules) | 4082 | 217 | 535 | 2854 | 386 | 90 | 81.2% | 386 | 9.7% |
 | [Blocks](#blocks) | 1477 | 0 | 181 | 674 | 455 | 167 | 86.2% | 455 | 34.7% |
-| [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 30 | 161 | 1192 | 789 | 175 | 91.2% | 789 | 36.3% |
-| Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 418 | 1658 | 0 | 100.0% | 1671 | 80.5% |
+| [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 30 | 59 | 1294 | 789 | 175 | 95.9% | 1014 | 46.7% |
+| Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 418 | 1658 | 0 | 100.0% | 2070 | 99.7% |
 | [Commands](#commands) | 82 | 0 | 21 | 22 | 38 | 1 | 74.1% | 38 | 46.9% |
 | [Protocol](#protocol) | 231 | 43 | 41 | 72 | 42 | 33 | 57.6% | 42 | 21.2% |
 | [World generation](#world-generation) | 1275 | 29 | 206 | 924 | 9 | 107 | 79.9% | 9 | 0.8% |
@@ -67,11 +67,11 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 | Liquids: water and lava flow, mixing, the liquid layer | lane LIQUIDS | 2026-11-11 | 5 |
 | Workstation blocks | lane ITEMS | 2026-10-29 | 1 |
 
-**Items**: 0 open rows free, 191 claimed.
+**Items**: 0 open rows free, 89 claimed.
 
 | Claimed area | Claimed by | Since | Open |
 |---|---|---|---:|
-| Item use | lane ITEMS | 2026-10-29 | 191 |
+| Item use | lane ITEMS | 2026-10-29 | 89 |
 
 **Commands**: 0 open rows free, 21 claimed.
 
@@ -1131,7 +1131,7 @@ The family table and gaps below count sub-rows; top-level rows are counted in th
 | Family | Rows | Missing | Partial | Done | Verified | N/A | Done+verified | Checked | Checked % |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | armour_wearables | 90 | 0 | 1 | 2 | 87 | 0 | 98.9% | 87 | 96.7% |
-| block_items | 1568 | 0 | 113 | 1075 | 334 | 46 | 92.6% | 334 | 21.9% |
+| block_items | 1568 | 0 | 11 | 1177 | 334 | 46 | 99.3% | 559 | 36.7% |
 | buckets | 9 | 0 | 2 | 3 | 4 | 0 | 77.8% | 4 | 44.4% |
 | education | 121 | 0 | 0 | 0 | 0 | 121 | n/a | 0 | n/a |
 | entity_placers | 57 | 2 | 0 | 29 | 24 | 2 | 96.4% | 24 | 43.6% |
@@ -1149,9 +1149,9 @@ Sub-rows by facet, most incomplete first (25 of 25):
 
 | Facet | Rows | Missing | Partial | Done | Verified | N/A | Done+verified | Checked | Checked % |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| block_placer | 1504 | 0 | 113 | 1081 | 143 | 167 | 91.5% | 143 | 10.7% |
 | bundle | 17 | 17 | 0 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
 | spawn_egg | 91 | 0 | 17 | 69 | 4 | 1 | 81.1% | 4 | 4.4% |
+| block_placer | 1504 | 0 | 11 | 1183 | 143 | 167 | 99.2% | 368 | 27.5% |
 | durability | 83 | 0 | 11 | 3 | 67 | 2 | 86.4% | 67 | 82.7% |
 | kinetic_weapon | 7 | 0 | 7 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
 | piercing_weapon | 7 | 0 | 7 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
@@ -1183,8 +1183,8 @@ Sub-rows by facet, most incomplete first (25 of 25):
 
 **block_items**
 
-- `minecraft:acacia_standing_sign/block_placer`, `minecraft:acacia_wall_sign/block_placer`, `minecraft:bamboo_sapling/block_placer`, `minecraft:bamboo_standing_sign/block_placer`, `minecraft:bamboo_wall_sign/block_placer`, `minecraft:birch_standing_sign/block_placer`, `minecraft:birch_wall_sign/block_placer`, `minecraft:black_candle_cake/block_placer`, `minecraft:blue_candle_cake/block_placer`, `minecraft:brain_coral_wall_fan/block_placer`, `minecraft:brown_candle_cake/block_placer`, `minecraft:bubble_column/block_placer` and 91 more: BDS 1.26.51 does not give this item (`not_given` in crates/unastar-data/data/measured/item_blocks.json), so no click with it can be captured and what it would place is not known
 - `minecraft:copper_torch/block_placer`, `minecraft:redstone_torch/block_placer`, `minecraft:soul_torch/block_placer`, `minecraft:torch/block_placer`: only clicks on stone are captured (a click under a block is refused): what BDS does with a torch clicked on a face that cannot hold it is not measured, ours is refused
+- `minecraft:daylight_detector_inverted/block_placer`: BDS 1.26.51 does not give this item (`not_given` in crates/unastar-data/data/measured/item_blocks.json), so no click with it can be captured and what it would place is not known
 - `minecraft:jigsaw/block_placer`: always stored facing down without rotation, the state BDS describes its stack with; which way a click turns it and who may place it is not captured
 - `minecraft:mangrove_propagule/block_placer`: not placed hanging under mangrove leaves (no such click is captured)
 - `minecraft:pale_moss_carpet/block_placer`: never places the upper part that climbs a wall

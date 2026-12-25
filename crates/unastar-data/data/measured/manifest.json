@@ -168,6 +168,41 @@
     }
    ]
   },
+  "block_clicks": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "block_clicks.json",
+     "rows": 1111,
+     "sha256": "8be02feb3e835604b832101e78c72bb22cbf33f2c148d95a19bd8bae4d0553f5"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 7feb215588af8978d2450bef4e2bc2da8b9b8083",
+   "method": "what a survival player places: every block item clicked seventeen ways on stone, by cell from the one at the clicked face. Where two runs differ, what most of five say",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "placing-20261225T075244Z",
+     "items": 1111
+    },
+    {
+     "dir": "placing-20261225T080436Z",
+     "items": 1111
+    },
+    {
+     "dir": "again-20261225T081714Z",
+     "items": 1111
+    },
+    {
+     "dir": "again-20261225T081805Z",
+     "items": 1111
+    },
+    {
+     "dir": "again-20261225T081853Z",
+     "items": 1111
+    }
+   ]
+  },
   "block_drops": {
    "bds_version": "1.26.51",
    "files": [
@@ -6160,21 +6195,21 @@
    "files": [
     {
      "path": "block_picks.json",
-     "rows": 381,
-     "sha256": "48c08a790340fdf10a1d8bfffabe093924eebf09b9056202fb0fa1ccd9a9e6d7"
+     "rows": 396,
+     "sha256": "230ede9da56979528acca27b6564777754a39d3375374a9c270cdce400042487"
     }
    ],
-   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at dad9733a39d41dadca5961778658b9bc17f4732c",
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 7feb215588af8978d2450bef4e2bc2da8b9b8083",
    "method": "every block whose own name /give refuses (and a few it knows), set by /setblock (or by the script API where it does not know the name) with its default states two blocks from a creative player with an empty inventory, and picked (BlockPickRequest) without and then with data: what is in the inventory four ticks later. no_item: nothing came of either pick. not_placed: the name is refused, or the block is another one a tick later, so it could not be picked.",
    "source": "bds_sweep",
    "sweeps": [
     {
-     "dir": "picks-20261225T074329Z",
-     "items": 381
+     "dir": "picks-20261225T081941Z",
+     "items": 396
     },
     {
-     "dir": "picks-20261225T074432Z",
-     "items": 381
+     "dir": "picks-20261225T082046Z",
+     "items": 396
     }
    ]
   },
@@ -6451,6 +6486,29 @@
        "status": "done"
       }
      ]
+    }
+   ]
+  },
+  "creative_inventory": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "creative_inventory.json",
+     "rows": 1980,
+     "sha256": "fe0f35a7229592cba1cc79fb9e2d31c19c77661f863ba295eeb8ffbf72fd41af"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 7feb215588af8978d2450bef4e2bc2da8b9b8083",
+   "method": "the CreativeContent packet BDS sends a joining player: its groups and its items in order, with the data value, the block state and the user data (hex) where there are any",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "picks-20261225T081941Z",
+     "items": 1980
+    },
+    {
+     "dir": "picks-20261225T082046Z",
+     "items": 1980
     }
    ]
   },

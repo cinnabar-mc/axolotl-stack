@@ -1,6 +1,6 @@
 """The `situations` group (backlog B2): block items on every kind of support, and beside, in and on other blocks.
 `SITUATIONS=holders` clicks the tops, `hangers` the undersides and sides of the supports, `scenes` plays the single
-scenes, `dark` the ones that care for light, in a closed hall."""
+scenes, `dark` the ones that care for light, in a closed hall, `facing` the blocks that may face up and down, from near and far."""
 
 import os
 
@@ -63,6 +63,18 @@ def dark() -> list[dict]:
                 # The cell over the floor gets one less than the light over it.
                 light = [([0, 2, 3], f'light_block_{level + 1}')] if 0 < level < 15 else [([0, 1, 4], 'glowstone'), ([0, 2, 3], 'light_block_15')] if level else []
                 out.append(trial(f'{item} on {floor}, light {level}', item, [(HERE, floor), *light], HERE, 1))
+    return out
+
+
+def facing() -> list[dict]:
+    """Which way a block faces by where it stands from the player (feet at 0 0 0, eyes 1.62 up) and the pitch."""
+    out = []
+    for item in ('piston', 'dispenser', 'barrel', 'observer', 'jigsaw'):
+        for x in (0, 1, 2):
+            for y in (-1, 0, 1, 2, 3):
+                for z in (1, 2, 3):
+                    under = [([x, y, z], 'air'), ([x, y - 1, z], 'stone')]
+                    out += [trial(f'{item} at {x} {y} {z}, pitch {pitch}', item, under, [x, y - 1, z], 1, pitch=pitch) for pitch in (-85, 0, 85)]
     return out
 
 
@@ -205,13 +217,13 @@ def scenes() -> list[dict]:
 
 def extras() -> dict:
     kind = os.environ.get('SITUATIONS', 'scenes')
-    trials = {'holders': holders, 'hangers': hangers, 'dark': dark, 'scenes': scenes}[kind]()
+    trials = {'holders': holders, 'hangers': hangers, 'dark': dark, 'facing': facing, 'scenes': scenes}[kind]()
     part, parts = map(int, os.environ.get('PART', '0/1').split('/'))
     return {'players': ['BDSSweep', *(f'Placer{n}' for n in range(1, 8))],
             'shared': {'trials': trials[part::parts], **({'dark': True} if kind == 'dark' else {})}}
 
 
 if __name__ == '__main__':
-    for kind in (holders, hangers, dark, scenes):
+    for kind in (holders, hangers, dark, facing, scenes):
         names = [t['name'] for t in kind()]
         print(kind.__name__, len(names), len(set(names)))

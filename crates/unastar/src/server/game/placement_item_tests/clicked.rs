@@ -11,9 +11,86 @@ use serde::Deserialize;
 
 use super::*;
 
-/// Items that do not answer as BDS yet, and how; their rows name the same gap.
+/// How ours answers otherwise than BDS, and for which items; their rows name the
+/// same gap.
 /// An item that answers like BDS must leave the list.
-const DIFFERS: &[(&str, &str)] = &[];
+const DIFFERS: &[(&str, &[&str])] = &[
+    (
+        "is placed by a survival player; BDS refuses it",
+        &["allow", "border_block", "deny"],
+    ),
+    (
+        "a steep look turns it up or down from two blocks away; on BDS not",
+        &[
+            "barrel",
+            "dispenser",
+            "dropper",
+            "observer",
+            "piston",
+            "sticky_piston",
+        ],
+    ),
+    (
+        "goes onto a wall or under a block over air; BDS wants a block below",
+        &[
+            "black_candle",
+            "blue_candle",
+            "brain_coral_block",
+            "brown_candle",
+            "bubble_coral_block",
+            "candle",
+            "conduit",
+            "cyan_candle",
+            "dead_brain_coral_block",
+            "dead_bubble_coral_block",
+            "dead_fire_coral_block",
+            "dead_horn_coral_block",
+            "dead_tube_coral_block",
+            "fire_coral_block",
+            "gray_candle",
+            "green_candle",
+            "horn_coral_block",
+            "light_blue_candle",
+            "light_gray_candle",
+            "lime_candle",
+            "magenta_candle",
+            "orange_candle",
+            "pink_candle",
+            "purple_candle",
+            "red_candle",
+            "tube_coral_block",
+            "turtle_egg",
+            "white_candle",
+            "yellow_candle",
+        ],
+    ),
+    (
+        "turns its axis with the clicked face; BDS leaves it at y",
+        &[
+            "chiseled_quartz_block",
+            "purpur_block",
+            "quartz_block",
+            "smooth_quartz",
+        ],
+    ),
+    (
+        "keeps signal 0; BDS sets it from the sky at once",
+        &["daylight_detector"],
+    ),
+    ("always faces down; on BDS it faces the player", &["jigsaw"]),
+    (
+        "is refused on a wall over air; BDS places it, and it falls",
+        &["scaffolding"],
+    ),
+    (
+        "is placed over air and falls; BDS refuses it there",
+        &["snow_layer"],
+    ),
+    (
+        "stays inactive; on BDS a player beside it wakes it",
+        &["vault"],
+    ),
+];
 
 /// States BDS draws at random, `any` in the fixture.
 const RANDOM: &[&str] = &[
@@ -150,7 +227,16 @@ impl Arena {
             if now != before {
                 let offset = at - cell;
                 let key = format!("{} {} {}", offset.x, offset.y, offset.z);
-                ours.insert(key, written(now));
+                let mut block = written(now);
+                // Out of water a live coral block dies after a random time; the
+                // table has them alive.
+                if block.ends_with("_coral_block")
+                    && let Some(live) = block.strip_prefix("dead_")
+                    && live == bare(item)
+                {
+                    block = live.to_owned();
+                }
+                ours.insert(key, block);
             }
         }
         let falling = world.query::<&FallingBlock>().iter(world).count();
@@ -222,7 +308,7 @@ fn every_block_item_clicked_on_stone_places_what_bds_places() {
             .collect()
     });
     answers.sort();
-    let known = |item: &str| DIFFERS.iter().any(|(name, _)| *name == bare(item));
+    let known = |item: &str| DIFFERS.iter().any(|(_, items)| items.contains(&bare(item)));
     let wrong: Vec<&str> = answers
         .iter()
         .filter(|(item, _)| !known(item))
