@@ -5,7 +5,8 @@ a body meets (`sweep.py door-halves`), for the per-tick `effects` job.
 survival player stand still less than 0.8 blocks apart, so the mob hits once
 a second. The blocks under test are put between them on the ticks of `PLACED`
 for `HELD` ticks and taken away again: every trial holds its own control, and a
-mob that hits again right after the block goes had not lost its target. The
+mob that hits again right after the block goes had not lost its target. Every
+mob but the zombie is provoked first and before each spell. The
 mob is put back every 5 ticks, the player every 10 (a hit knocks it out of
 reach), behind barriers so that it cannot fly further.
 
@@ -81,6 +82,11 @@ def item(player: str, mob: str, key: str, spot, stand, put: list[str], take: lis
     home = f'tp {player} {stand[0]:.4f} {GROUND} {stand[1]:.4f} 90 0'
     for t in range(4, TICKS, 10):
         by_tick.setdefault(t, []).append(home)
+    # Spiders and silverfish may take seconds to turn on the player by
+    # themselves: a hit in its name provokes the mob before every spell.
+    if mob != 'zombie':
+        for t in (3, *(placed - 22 for placed in PLACED)):
+            by_tick.setdefault(t, []).append(f'damage @e[type={mob}] 1 entity_attack entity {player}')
     for t in PLACED:
         by_tick.setdefault(t, []).extend(put)
         by_tick.setdefault(t + HELD, []).extend(take)

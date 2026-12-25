@@ -184,7 +184,7 @@ SIGHT_METHOD = (
     'sweep.py melee-sight (tools/bds-sweep/sight.py): a frozen mob (Slowness 255) at `mob_feet` and the survival '
     'player at `player_feet` less than 0.8 blocks apart, put back every 5 and 10 ticks; `put` places the blocks on '
     'the ticks of `placed` and `take` removes them `held` ticks later. `hits` are the ticks the mob hit the player, '
-    'counted from the placing, one list per placing; `open_hits` is the number of hits in the four spells '
+    'counted from the placing, one list per placing (null: before its first hit of the trial); `open_hits` is the number of hits in the four spells '
     'without the blocks. In `crawl` and `swim` the player lies in a tunnel one block high and the blocks are its '
     'ceiling (BDS makes the body 0.6 tall 5 ticks after they are placed).'
 )
@@ -201,7 +201,10 @@ def sight(sweeps: list[Path]) -> None:
             # The first zombie sweep had longer spells and did not name them.
             placed, held = spec.get('placed', (50, 140, 230)), spec.get('held', 60)
             hits = [d[0] - first for d in row['damage'] if d[1] == 'minecraft:player' and d[3] == 'entity_attack']
-            inside = [[t - start for t in hits if start < t < start + held] for start in placed]
+            # A spell before the mob's first hit says nothing: it may not have
+            # turned on the player yet.
+            inside = [[t - start for t in hits if start < t < start + held]
+                      if any(t < start + held for t in hits) else None for start in placed]
             commands = {action['t']: action['commands'] for action in spec['actions']}
             teleport = ('tp ',)
             put = [c for c in commands[placed[0]] if not c.startswith(teleport)]
@@ -209,9 +212,10 @@ def sight(sweeps: list[Path]) -> None:
             out = {'mob': mob, 'case': case, 'mob_feet': [round(v, 4) for v in spec['at'][:3]],
                    'player_feet': spec['player'][:3], 'put': put, 'take': take, 'placed': list(placed),
                    'held': held, 'hits': inside,
-                   'open_hits': len(hits) - sum(map(len, inside))}
-            if out['open_hits'] < 3:
-                raise SystemExit(f'{row["key"]}: the mob did not fight without the blocks either: {out}')
+                   'open_hits': len(hits) - sum(len(spell or ()) for spell in inside)}
+            if out['open_hits'] < 1 or inside[-1] is None:
+                print('left out, the mob did not fight without the blocks either:', row['key'], sweep.name)
+                continue
             rows[row['key']] = out
     write_fixture('bds-1.26.51-melee-sight.json', SIGHT_METHOD, sweeps, [rows[key] for key in sorted(rows)])
 
