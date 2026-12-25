@@ -2,7 +2,6 @@
 //! for what they give: a squid has a jump and swims in strokes. The same mob goes
 //! the same way with quite another value of them.
 
-use bevy_ecs::prelude::*;
 use bevy_ecs::world::EntityWorldMut;
 use glam::DVec3;
 
@@ -62,7 +61,6 @@ fn what_swims_or_flies_never_jumps() {
         ("minecraft:ghast", false),
         ("minecraft:happy_ghast", false),
         ("minecraft:vex", false),
-        ("minecraft:wither", false),
     ] {
         let own = course(identifier, in_water, |mob| {
             assert!(mob.contains::<JumpConfig>(), "{identifier}");

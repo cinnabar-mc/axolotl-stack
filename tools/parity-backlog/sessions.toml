@@ -63,7 +63,7 @@ ask = ["^blocks:minecraft:(un)?powered_comparator \\|", "^blocks:minecraft:(deny
 id = "B13"
 title = "Vaults"
 work = 1
-ask = ["^blocks:minecraft:trial_spawner \\|", "^blocks:minecraft:vault \\|", "^systems:player\\.status_effects .*Trial Omen"]
+ask = ["^blocks:minecraft:trial_spawner \\|", "^blocks:minecraft:vault \\|", "^entities:minecraft:ominous_item_spawner \\|", "^systems:player\\.status_effects .*Trial Omen"]
 
 [[session]]
 id = "B12"
@@ -338,7 +338,7 @@ ask = [
   "choice that does not exist", "no recorded client chose", "area with preload loads is told", "waits 200 ticks at most",
   "whose point a bed set gets",
 ]
-gaps = ["^protocol:(BookEdit|SetScoreboardIdentity)Packet"]
+gaps = ["^protocol:(BookEdit|SetScoreboardIdentity|RecordStarted|AutomationClientConnect)Packet"]
 
 [[session]]
 id = "K1"
@@ -380,6 +380,8 @@ ask = [
   "^blocks:minecraft:(allow|deny|border_block|slime|honey_block|web|powder_snow|torch|soul_torch|copper_torch) \\|",
   "^blocks:minecraft:(mob_spawner|bubble_column|structure_void|stonecutter) \\|", "^blocks:minecraft:\\w*copper_door \\|",
   "^blocks:minecraft:(oak|birch|cherry)_sapling \\| .*bee nest",
+  "^blocks:minecraft:(bed|straw_bed|flowing_lava) \\|",
+  "^systems:world\\.random_ticks \\| (a huge randomtickspeed|leaves and farmland beside)",
 ]
 
 [[session]]

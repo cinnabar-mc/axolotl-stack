@@ -73,6 +73,10 @@ const LONELY_AGE: i32 = 3;
 /// Burning a neighbour is drawn against these: sideways, and up and down.
 const BURN_SIDE: i32 = 300;
 const BURN_VERTICAL: i32 = 250;
+/// The downfall above which a biome is humid (Java Edition's), and what fire's chance
+/// to spread is divided by there (Minecraft Wiki, "Fire").
+const HUMID_DOWNFALL: f32 = 0.85;
+const HUMID_SPREAD: i32 = 2;
 
 /// The states of the blocks fire deals with (vanilla registry ids).
 struct Blocks {
@@ -223,6 +227,13 @@ pub(crate) struct FireRandom(pub(crate) StdRng);
 impl Default for FireRandom {
     fn default() -> Self {
         Self(StdRng::from_entropy())
+    }
+}
+
+#[cfg(test)]
+impl FireRandom {
+    pub(crate) fn seeded(seed: u64) -> Self {
+        Self(StdRng::seed_from_u64(seed))
     }
 }
 
@@ -471,6 +482,23 @@ fn store_age(world: &mut World, pos: IVec3, state: u32) {
     }
 }
 
+/// Whether the biome at `pos` is humid, where fire spreads half as often: it says so
+/// itself (`minecraft:humidity`), or it has more than [`HUMID_DOWNFALL`] of rain.
+fn is_humid(world: &World, pos: IVec3) -> bool {
+    let Some(biome) = sky::biome_at(world, pos) else {
+        return false;
+    };
+    let says = biome
+        .components
+        .get("minecraft:humidity")
+        .and_then(|humidity| humidity.get("is_humid")?.as_bool());
+    says.unwrap_or_else(|| {
+        biome
+            .climate
+            .is_some_and(|climate| climate.downfall > HUMID_DOWNFALL)
+    })
+}
+
 /// Fire of `age` beside `pos` may burn the block there away, leaving fire a
 /// little older or air. TNT is primed instead, and stays while `tntExplodes`
 /// is off. Campfires are left alone.
@@ -534,6 +562,11 @@ fn spread(world: &mut World, pos: IVec3, age: i32, difficulty: i32, rng: &mut im
             }
         }
     }
+    let slower = if is_humid(world, pos) {
+        HUMID_SPREAD
+    } else {
+        1
+    };
     for x in LOW.x..=HIGH.x {
         for z in LOW.z..=HIGH.z {
             for y in LOW.y..=HIGH.y {
@@ -546,7 +579,7 @@ fn spread(world: &mut World, pos: IVec3, age: i32, difficulty: i32, rng: &mut im
                 if !cells[index(at)].1 || catch == 0 {
                     continue;
                 }
-                let chance = (catch + 40 + difficulty * 7) / (age + 30);
+                let chance = (catch + 40 + difficulty * 7) / (age + 30) / slower;
                 let bound = if y > 1 { y * 100 } else { 100 };
                 if chance == 0 || rng.gen_range(0..bound) > chance || rained_on(world, pos + at) {
                     continue;

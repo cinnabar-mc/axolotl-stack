@@ -1,5 +1,6 @@
 //! Where riders sit: every tick, after the mounts moved, each rider is put on
-//! its seat, turned with the mount as far as the seat locks it, and at rest.
+//! its seat, turned with the mount as far as the seat or its own
+//! `minecraft:rotation_locked_to_vehicle` locks it, and at rest.
 //! Plugins hear of a player's move from here, as its inputs move nothing.
 
 use bevy_ecs::prelude::*;
@@ -281,9 +282,20 @@ fn sit(
     {
         ground.0 = false;
     }
+    // `minecraft:rotation_locked_to_vehicle`: it faces as its mount does,
+    // whatever its seat allows.
+    let locked = rider
+        .get::<ActorFlags>()
+        .and_then(|flags| flags.get(actor_flags::ROTATION_LOCKED_TO_VEHICLE).ok())
+        .unwrap_or(false);
+    let lock = if locked {
+        Some(0.0)
+    } else {
+        seat.and_then(|seat| seat.lock_degrees)
+    };
     // A player's view is its own; its client keeps to the lock it is sent.
     if !player
-        && let Some(lock) = seat.and_then(|seat| seat.lock_degrees)
+        && let Some(lock) = lock
         && let Some(mut rotation) = rider.get_mut::<Rotation>()
     {
         let ahead = place.yaw + turn;

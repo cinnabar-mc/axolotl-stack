@@ -23,6 +23,9 @@ const MAGIC_CHANCE: f64 = 7.5e-4;
 /// `LevelEvent` of the bubbles a mob under water breathes out, and its data.
 const BUBBLES: i32 = 2015;
 const BUBBLE_COUNT: i32 = 8;
+/// The most mobs of a dimension whose bubbles are shown in a tick. A limit of ours: the
+/// others take turns.
+const MOST_BUBBLING: usize = 16;
 /// How far before a mob's middle its bubbles rise, in widths of its body. Recorded for
 /// a cow: 0.76 blocks.
 const MOUTH: f64 = 0.85;
@@ -46,7 +49,7 @@ pub fn glitter(
     world.get_resource_or_init::<Flair>();
     world.resource_scope(|world, mut random: Mut<Flair>| {
         for (witch, kind, net) in witches.iter(world) {
-            if kind.0.actor_type == ActorType::Witch
+            if kind.0.actor_type == Some(ActorType::Witch)
                 && !net.is_some_and(MobNetState::in_spawn_tick)
                 && random.0.gen_bool(MAGIC_CHANCE)
             {
@@ -74,7 +77,7 @@ fn cracks(share: f32) -> u8 {
 pub fn cracked(world: &World, target: Entity, before: f32) {
     let golem = world
         .get::<MobKind>(target)
-        .is_some_and(|kind| kind.0.actor_type == ActorType::IronGolem);
+        .is_some_and(|kind| kind.0.actor_type == Some(ActorType::IronGolem));
     let Some(health) = world.get::<Health>(target).filter(|_| golem) else {
         return;
     };
@@ -85,7 +88,17 @@ pub fn cracked(world: &World, target: Entity, before: f32) {
     }
 }
 
-/// `mob` lost air under water: bubbles before its mouth, every tick.
+/// Whether the mob at `place` among the `bubbling` ones shows its bubbles in `tick`.
+pub fn bubbles_now(place: usize, bubbling: usize, tick: u64) -> bool {
+    if bubbling <= MOST_BUBBLING {
+        return true;
+    }
+    let (all, most) = (bubbling as u64, MOST_BUBBLING as u64);
+    let first = (tick % all) * most % all;
+    (place as u64 + all - first) % all < most
+}
+
+/// `mob` lost air under water: bubbles before its mouth.
 pub fn bubble(world: &World, mob: Entity) {
     let (Some(feet), Some(body)) = (world.get::<Position>(mob), world.get::<PhysicsBody>(mob))
     else {
@@ -175,6 +188,58 @@ mod tests {
             (from_feet - DVec3::new(0.0, 1.1, 0.76)).length() < 0.02,
             "{from_feet}"
         );
+    }
+
+    /// However many mobs drown, 16 show it in a tick, and each has its turn.
+    #[test]
+    fn drowning_mobs_take_turns_to_bubble() {
+        for bubbling in [1, 16, 17, 40, 1_000] {
+            let mut shown = vec![0; bubbling];
+            for tick in 0..bubbling as u64 {
+                let now = (0..bubbling).filter(|place| bubbles_now(*place, bubbling, tick));
+                let mut count = 0;
+                for place in now {
+                    shown[place] += 1;
+                    count += 1;
+                }
+                assert_eq!(count, bubbling.min(16));
+            }
+            assert!(shown.iter().all(|turns| *turns == bubbling.min(16)));
+        }
+    }
+
+    /// A cow that comes down on slime is heard from its middle; on stone it is not.
+    #[test]
+    fn a_mob_is_heard_as_it_bounces() {
+        for (floor, bounces) in [("minecraft:slime", true), ("minecraft:stone", false)] {
+            let mut h = Replay::new();
+            for (x, z) in (2..=5).flat_map(|x| (2..=4).map(move |z| (x, z))) {
+                h.set(glam::IVec3::new(x, -61, z), floor);
+            }
+            let high = AT + DVec3::Y * 3.0;
+            let cow =
+                spawn_mob(h.world(), "minecraft:cow", high, 0.0, SpawnCause::Spawned).unwrap();
+            h.world()
+                .entity_mut(cow)
+                .remove::<crate::entity::mob::ai::MobBrain>();
+            h.drain();
+            let mut heard = Vec::new();
+            for _ in 0..25 {
+                h.tick();
+                heard.extend(h.drain().into_iter().filter_map(|packet| match packet {
+                    McpePacketData::LevelSoundEventPacket(sound)
+                        if sound.sound_event == "bounce" =>
+                    {
+                        Some((f64::from(sound.position.y) - AT.y, sound.data))
+                    }
+                    _ => None,
+                }));
+            }
+            assert_eq!(!heard.is_empty(), bounces, "{floor}: {heard:?}");
+            for (up, data) in heard {
+                assert!((0.6..0.8).contains(&up) && data == -1, "{up}, {data}");
+            }
+        }
     }
 
     /// Magic glitters over a witch at random and over nobody else.

@@ -34,11 +34,9 @@ anyhow.workspace = true
 base64.workspace = true
 
 # Packet capture mode
+bytes.workspace = true
 client-diff = { path = "../client-diff" }
 hex.workspace = true
 sha2.workspace = true
 uuid.workspace = true
 zuri_nbt.workspace = true
-
-[dev-dependencies]
-bytes.workspace = true

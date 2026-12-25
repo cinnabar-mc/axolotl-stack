@@ -14,15 +14,15 @@ Each domain's first line is its headline: the rows its family table, gap list an
 
 | Domain | Rows | Missing | Partial | Done | Verified | N/A | Done+verified | Checked | Checked % |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| [Entities](#entities): actor rows (summon and replication) | 137 | 1 | 1 | 60 | 71 | 4 | 98.5% | 71 | 53.4% |
-| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 0 | 11 | 3483 | 443 | 145 | 99.7% | 443 | 11.3% |
-| [Blocks](#blocks) | 1477 | 0 | 36 | 821 | 453 | 167 | 97.3% | 453 | 34.6% |
+| [Entities](#entities): actor rows (summon and replication) | 137 | 0 | 2 | 60 | 71 | 4 | 98.5% | 71 | 53.4% |
+| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 0 | 11 | 3479 | 447 | 145 | 99.7% | 447 | 11.4% |
+| [Blocks](#blocks) | 1477 | 0 | 5 | 564 | 741 | 167 | 99.6% | 741 | 56.6% |
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 0 | 0 | 453 | 1718 | 176 | 100.0% | 1943 | 89.5% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 419 | 1657 | 0 | 100.0% | 2069 | 99.7% |
 | [Commands](#commands) | 82 | 0 | 4 | 39 | 38 | 1 | 95.1% | 38 | 46.9% |
-| [Protocol](#protocol) | 231 | 3 | 11 | 131 | 45 | 41 | 92.6% | 45 | 23.7% |
+| [Protocol](#protocol) | 231 | 6 | 11 | 131 | 45 | 38 | 91.2% | 45 | 23.3% |
 | [World generation](#world-generation) | 1275 | 29 | 206 | 924 | 9 | 107 | 79.9% | 9 | 0.8% |
-| [Gameplay systems](#gameplay-systems) | 72 | 0 | 20 | 50 | 1 | 1 | 71.8% | 1 | 1.4% |
+| [Gameplay systems](#gameplay-systems) | 72 | 0 | 18 | 52 | 1 | 1 | 74.6% | 1 | 1.4% |
 
 ## Where to help
 
@@ -36,30 +36,27 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 
 | Free family | Open | Missing | Partial |
 |---|---:|---:|---:|
-| object | 1 | 1 | 0 |
+| object | 1 | 0 | 1 |
 | projectile | 1 | 0 | 1 |
 
 | Claimed area | Claimed by | Since | Open |
 |---|---|---|---:|
 | Mobs: hostile, tameable and aquatic (with dolphins, turtles, axolotls and bats) | lane ENT | 2026-10-29 | 0 |
 
-**Blocks**: 21 open rows free, 15 claimed.
+**Blocks**: 3 open rows free, 2 claimed.
 
 | Free family | Open | Missing | Partial |
 |---|---:|---:|---:|
-| functional (part claimed) | 8 | 0 | 8 |
-| building_blocks | 6 | 0 | 6 |
-| surface_dynamic (part claimed) | 3 | 0 | 3 |
-| technical | 3 | 0 | 3 |
+| technical | 2 | 0 | 2 |
 | saplings | 1 | 0 | 1 |
 
 | Claimed area | Claimed by | Since | Open |
 |---|---|---|---:|
-| Block behaviour families, gravity, fire, redstone and random ticks | lane BLOCKS | 2026-10-29 | 9 |
-| Respawn anchors and candles | lane BLOCKS | 2026-11-17 | 1 |
-| Liquids: water and lava flow, mixing, the liquid layer | lane LIQUIDS | 2026-11-11 | 4 |
+| Block behaviour families, gravity, fire, redstone and random ticks | lane BLOCKS | 2026-10-29 | 2 |
+| Respawn anchors and candles | lane BLOCKS | 2026-11-17 | 0 |
+| Liquids: water and lava flow, mixing, the liquid layer | lane LIQUIDS | 2026-11-11 | 0 |
 | Workstation blocks | lane ITEMS | 2026-10-29 | 0 |
-| The Nether in play: ice, sponges, magma, spawners ([`dimensions`](../../openspec/changes/dimensions/proposal.md)) | lane DIM-7 | 2026-12-25 | 1 |
+| The Nether in play: ice, sponges, magma, spawners ([`dimensions`](../../openspec/changes/dimensions/proposal.md)) | lane DIM-7 | 2026-12-25 | 0 |
 
 **Items**: 0 open rows free, 0 claimed.
 
@@ -73,12 +70,12 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 |---|---|---|---:|
 | Commands | lane COMMANDS | 2026-10-29 | 4 |
 
-**Protocol**: 14 open rows free, 0 claimed.
+**Protocol**: 17 open rows free, 0 claimed.
 
 | Free family | Open | Missing | Partial |
 |---|---:|---:|---:|
-| clientbound | 9 | 2 | 7 |
-| bidirectional | 5 | 1 | 4 |
+| clientbound | 11 | 4 | 7 |
+| bidirectional | 6 | 2 | 4 |
 
 Nothing in this domain is claimed.
 
@@ -89,7 +86,7 @@ Nothing in this domain is claimed.
 | Bedrock world generation | lane BED | 2026-10-29 | 233 |
 | Java world generation | lane JAVA | 2026-10-29 | 2 |
 
-**Gameplay systems**: 13 open rows free, 7 claimed.
+**Gameplay systems**: 13 open rows free, 5 claimed.
 
 | Free family | Open | Missing | Partial |
 |---|---:|---:|---:|
@@ -102,7 +99,7 @@ Nothing in this domain is claimed.
 
 | Claimed area | Claimed by | Since | Open |
 |---|---|---|---:|
-| Gravity, fire, redstone, explosions, block updates and random ticks | lane BLOCKS | 2026-10-29 | 4 |
+| Gravity, fire, redstone, explosions, block updates and random ticks | lane BLOCKS | 2026-10-29 | 2 |
 | Liquids: water and lava flow, mixing, the liquid layer | lane LIQUIDS | 2026-11-11 | 1 |
 | Workstations: crafting, smelting, anvil, grindstone, smithing, brewing, enchanting | lane ITEMS | 2026-10-29 | 0 |
 | Sleeping in beds, the night skip and respawning | lane SYSTEMS | 2026-11-17 | 0 |
@@ -121,7 +118,7 @@ One row per vanilla actor (`minecraft:cow`): it can be spawned/summoned and is r
 | boss | 2 | 0 | 0 | 2 | 0 | 0 | 100.0% | 0 | 0.0% |
 | built_in | 9 | 0 | 0 | 3 | 3 | 3 | 100.0% | 3 | 50.0% |
 | hostile | 38 | 0 | 0 | 8 | 30 | 0 | 100.0% | 30 | 78.9% |
-| object | 18 | 1 | 0 | 14 | 2 | 1 | 94.1% | 2 | 11.8% |
+| object | 18 | 0 | 1 | 14 | 2 | 1 | 94.1% | 2 | 11.8% |
 | passive | 39 | 0 | 0 | 9 | 30 | 0 | 100.0% | 30 | 76.9% |
 | player | 1 | 0 | 0 | 1 | 0 | 0 | 100.0% | 0 | 0.0% |
 | projectile | 18 | 0 | 1 | 13 | 4 | 0 | 94.4% | 4 | 22.2% |
@@ -168,7 +165,7 @@ Top-level rows only; sub-row gaps are in the status file and rolled up by facet 
 
 **object**
 
-- missing: `minecraft:ominous_item_spawner`
+- `minecraft:ominous_item_spawner`: players do not see which item hangs there: how BDS tells its clients is not recorded; no particles
 
 **projectile**
 
@@ -229,7 +226,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a cat or ocelot within 16 blocks keeps it from diving and ends a dive (looked for every 5 ticks); it does not flee from one otherwise: `minecraft:phantom/behavior.avoid_mob_type`
 - a charge grows 1 a tick while the target is seen in range and falls 1 otherwise, is shown (CHARGED) from charge_shoot_trigger and fires at charge_shoot_trigger + charge_charged_trigger, 60 ticks: `minecraft:ghast/behavior.ranged_attack`, `minecraft:llama/behavior.ranged_attack`, `minecraft:trader_llama/behavior.ranged_attack`
 - a charge grows 1 a tick while the target is seen in range and falls 1 otherwise, is shown (CHARGED) from charge_shoot_trigger and fires at twice charge_shoot_trigger, 160 ticks, also before the first burst: `minecraft:blaze/behavior.ranged_attack`
-- a chest has 3 slots a point of strength behind the carpet; the inventory of 16 is there without one, and takes nothing (decision 0109): `minecraft:llama/inventory`, `minecraft:trader_llama/inventory`
 - a chest one block above to two below its feet, within 1.6 blocks (Minecraft Wiki): `minecraft:copper_golem/behavior.transport_items`
 - a chested mount that dies drops its chest (Minecraft Wiki); its loot table does not name it: `minecraft:donkey/is_chested`, `minecraft:mule/is_chested`
 - a chew every 5 ticks: `minecraft:panda/behavior.snacking`
@@ -263,7 +259,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a flight to a point farther off is refused unless the point is nearer home than the bee: `minecraft:bee/home`
 - a flyer slows down where it is going and holds its place there: `minecraft:allay/flying_speed`, `minecraft:allay/movement.hover`, `minecraft:bee/flying_speed`, `minecraft:bee/movement.hover`, `minecraft:happy_ghast/movement.hover`, `minecraft:parrot/movement.fly`
 - a foal's stat lies around its parents' mean, spread by their difference and 0.3 of the range (Java Edition): `minecraft:donkey/offspring`, `minecraft:horse/offspring`
-- a fox falls 5 blocks unhurt (Minecraft Wiki): `minecraft:fox/behavior.stalk_and_pounce_on_target`
+- a fox that comes down from its pounce falls 5 blocks unhurt (Minecraft Wiki); without one it is hurt like others, which is measured: `minecraft:fox/behavior.stalk_and_pounce_on_target`
 - a full jump with the forward key held adds a push of 0.4 blocks a tick ahead (Java Edition): `minecraft:donkey/can_power_jump`, `minecraft:horse/can_power_jump`, `minecraft:mule/can_power_jump`, `minecraft:skeleton_horse/can_power_jump`, `minecraft:zombie_horse/can_power_jump`
 - a golem belongs to the village it stands in until it is 16 blocks outside it: `minecraft:iron_golem/dweller`
 - a guardian that is not swimming has its spikes out and hurts who hits it by hand by 2, on Hard by 3 (the Minecraft Wiki); while it swims it shows MOVING and does not: `minecraft:elder_guardian`, `minecraft:guardian`
@@ -393,7 +389,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a vex saves whose it is under a name of ours (UnastarSummoner): `minecraft:evocation_illager/behavior.summon_entity`
 - a village lives with a player within 136 blocks (villagers take jobs): BDS's took one with a player 128 blocks away and none with one 144 away: `minecraft:villager_v2/dweller`
 - a villager looks at the clock every 10 ticks and follows a new hour between min_delay_secs and max_delay_secs later, evenly drawn: `minecraft:villager_v2/scheduler`
-- a villager looks for a mate one tick in 500, within 8 blocks and 3 up or down, and they stay together for 300 ticks (Java Edition 1.13): `minecraft:villager_v2/behavior.make_love`
+- a villager looks for a mate one tick in 500, within 8 blocks and 3 up or down (Java Edition 1.13): `minecraft:villager_v2/behavior.make_love`
 - a villager needs a bed before it takes a job site: `minecraft:villager_v2/dweller`
 - a villager walks to its bed (its bell or job site without one) once it is outside the bounds of its village: `minecraft:villager_v2/behavior.move_towards_dwelling_restriction`
 - a villager without a bed goes to the nearest place of its village: `minecraft:villager_v2/behavior.hide`
@@ -492,7 +488,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - fired as it turns down onto the perch, not when it touches it: `minecraft:ender_dragon/on_start_landing`
 - fired in the tick after its health ran out, with the Death event: `minecraft:ender_dragon/on_death`
 - first_founding_reward is not read: on BDS the players in a new village had no standing for it (village_standings.json); what else it may give is not known: `minecraft:villager_v2/dweller`
-- flowing water does not carry a boat: `minecraft:boat/buoyant`, `minecraft:chest_boat/buoyant`
+- flowing water carries a boat no player is in with the push it gives a dropped item, and one with a player in it not at all: `minecraft:boat/buoyant`, `minecraft:chest_boat/buoyant`
 - food goes to its hand; the published description names its inventory: `minecraft:panda/giveable`
 - food that calms a wild mount heals it with the same item: `minecraft:donkey/healable`, `minecraft:horse/healable`, `minecraft:mule/healable`, `minecraft:zombie_horse/healable`
 - from any distance, and Regeneration the killer already has is not lengthened: `minecraft:axolotl/combat_regeneration`
@@ -503,7 +499,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - held, the jump key counts as half of the forward key, up (Java Edition; the authored 0.5): `minecraft:happy_ghast/vertical_movement_action`
 - hit_direction: from where the look meets the box through its middle, the lift doubled from right below, none from right above: `minecraft:player/apply_knockback_rules`
 - hoppers and droppers reach it in every block its box is in, one item each 8 ticks: `minecraft:chest_boat/inventory`, `minecraft:chest_minecart/inventory`, `minecraft:hopper_minecart/inventory`
-- horizontal_momentum is a multiple of the camel's speed (20 x 0.09 blocks a tick) and vertical_momentum a speed, both added to its motion: Java Edition's camel dash: `minecraft:camel/dash_action`, `minecraft:camel_husk/dash_action`
 - horn data 0 to 3 from a goat that does not scream, 4 to 7 from one that does, at random each time: `minecraft:goat/behavior.ram_attack`
 - horn_break is played as a horn falls: `minecraft:goat/behavior.ram_attack`
 - horse armour gives the points and toughness the Minecraft Wiki lists: `minecraft:horse/equippable`, `minecraft:zombie_horse/equippable`
@@ -538,6 +533,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - it comes to rest with half its height under the surface: `minecraft:donkey/buoyant`, `minecraft:horse/buoyant`, `minecraft:mule/buoyant`, `minecraft:zombie_horse/buoyant`
 - it dances only to a disc put in within 3 blocks of it (Minecraft Wiki): `minecraft:parrot`
 - it dances within 10 blocks of a playing jukebox (Java Edition): `minecraft:allay`
+- it dashes as the camel does, which is measured (technical/camel.json): `minecraft:camel_husk/dash_action`
 - it digs the block it chose, within goal_radius of its feet; target_dig_position_offset, 2.25 blocks ahead of them, is that same block when it walks straight up to it and is not read otherwise: `minecraft:sniffer/behavior.random_search_and_dig`
 - it dives at a target it does not see: whether BDS asks for a clear line is not measured: `minecraft:phantom/behavior.swoop_attack`
 - it does not fall although its summon says it has gravity: `minecraft:ender_crystal`, `minecraft:ender_crystal/physics`
@@ -579,6 +575,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - it hovers 5 blocks over its target until it is armoured, then level with it, and comes no nearer than 3 blocks across, at 0.3 blocks a tick: `minecraft:wither`
 - it hurts with its magic and, in the same tick, with the attack damage plus that magic, of which the hurt window lets the larger count; that gives the wiki's 4, 6 and 9 health on Easy, Normal and Hard: `minecraft:guardian/behavior.guardian_attack`
 - it hurts with its magic and, in the same tick, with the attack damage plus that magic, of which the hurt window lets the larger count; that gives the wiki's 5, 8 and 12 health on Easy, Normal and Hard: `minecraft:elder_guardian/behavior.guardian_attack`
+- it is announced without attributes and with the common actor data: no capture shows one: `minecraft:ominous_item_spawner`
 - it is hung and taken down with the level events of an item frame (1042, 1041): `minecraft:painting`
 - it is laid on the top of the clicked block alone, where nothing is in the way, in quarter turns so that who sits on it looks as its owner did: `minecraft:cushion`
 - it is never restocked: `minecraft:wandering_trader/economy_trade_table`
@@ -587,6 +584,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - it launches from the middle of the clicked face, just clear of a side or bottom face: `minecraft:fireworks_rocket`
 - it leaps only with 6 blocks of open water ahead, so that it does not strand itself: `minecraft:dolphin/behavior.random_breach`
 - it leaves the water at jump.static's 0.6 up and Java Edition's 0.6 forward: `minecraft:dolphin/behavior.random_breach`
+- it lets go after 60 to 120 ticks and is heard 36 ticks before (Java Edition): `minecraft:ominous_item_spawner`
 - it lets go when it is within `stop_distance`, so the next companion may be another: `minecraft:happy_ghast/behavior.follow_mob`, `minecraft:parrot/behavior.follow_mob`
 - it lies on the foot of the bed with the LAYING_DOWN flag, and sees its owner sleep 16 blocks away at most: `minecraft:cat/behavior.pet_sleep_with_owner`
 - it looks at 80 random blocks a tick; the pack gives no search_count: `minecraft:frog/behavior.lay_egg`, `minecraft:turtle/behavior.lay_egg`
@@ -659,6 +657,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - its actor data beyond the definition's box and flags: `minecraft:eye_of_ender_signal`
 - its anger holds its target at any distance: `minecraft:warden/follow_range`
 - its angry filter also refuses a mob in its attack cooldown; here that only keeps the anger from spreading, because ending it would leave every fresh piglin harmless: which of the two BDS does is not measured: `minecraft:piglin/angry`
+- its body faces exactly as its mount does, on every seat (Mojang's text for the component); its head turns by itself: `minecraft:drowned/rotation_locked_to_vehicle`, `minecraft:husk/rotation_locked_to_vehicle`, `minecraft:skeleton/rotation_locked_to_vehicle`, `minecraft:zombie/rotation_locked_to_vehicle`
 - its broadcast_filters' is_leashed_to is read as: the llama is on the trader's lead: `minecraft:wandering_trader/angry`
 - its button reads action.interact.opencontainer: `minecraft:chest_boat/inventory`, `minecraft:chest_minecart/inventory`, `minecraft:hopper_minecart/inventory`
 - its carpet is slot 1 for the client and the first slot of its inventory (decision 0109); to ask BDS: record the InventoryContent of the screen of a tame llama with a carpet and a chest: `minecraft:llama/equippable`, `minecraft:trader_llama/equippable`
@@ -693,6 +692,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - its shot plays shoot, the sound its class has among the sound events: `minecraft:shulker/shooter`
 - its shots come at the pace measured on skeletons, with its own intervals: `minecraft:shulker/behavior.ranged_attack`
 - its side is saved as AttachFace (0 down to 5 east); BDS's name for it is not known: `minecraft:shulker`
+- its slots are a llama's, which are measured: `minecraft:trader_llama/inventory`
 - its sound comes 25 ticks after it starts, and only a whole roar gives it a target (Java Edition): `minecraft:warden/behavior.roar`
 - its stars hurt within 5 blocks where they see an actor: (5 + 2 a star) x sqrt(1 - distance / 5), the gliding player in full: `minecraft:fireworks_rocket`
 - its temper starts anywhere from min_temper to max_temper: `minecraft:donkey/tamemount`, `minecraft:horse/tamemount`, `minecraft:mule/tamemount`, `minecraft:zombie_horse/tamemount`
@@ -742,7 +742,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - nothing but the void and /kill hurts it on a shoulder (Minecraft Wiki): `minecraft:player/rideable`
 - nothing calls it back once it digs, and nothing hurts it (Java Edition): `minecraft:warden/behavior.dig`
 - nothing hurts it while it emerges but the void and `/kill`, and it hears nothing (Java Edition): `minecraft:warden/behavior.emerge`
-- nothing it jumps for: without a target it keeps 0.6 of its rise a tick (Java Edition's wither), so a jump would end under a block's height: `minecraft:wither/jump.static`
 - nothing makes it jump: it flies without gravity: `minecraft:vex/jump.static`
 - nothing pulls it down while it is ridden so: `minecraft:nautilus/free_camera_controlled`, `minecraft:zombie_nautilus/free_camera_controlled`
 - of several note blocks it keeps to the first it hears until 30 seconds pass without a note (Minecraft Wiki): `minecraft:allay/behavior.stay_near_noteblock`
@@ -797,7 +796,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - rain ends for mobs with /weather clear when our rain level says so: `minecraft:enderman/hurt_on_condition`
 - random_swim, tried first, starts on every tick a fish could idle, so one idles only where it finds no way: `minecraft:cod/behavior.swim_idle`, `minecraft:salmon/behavior.swim_idle`, `minecraft:tropicalfish/behavior.swim_idle`
 - read from a BDS 1.26.51 sweep whose recording is not committed (docs/research/tadpole-and-vex-bds-1.26.51.md): 34 ticks from RAM_ATTACK to the hit, 20 of them standing, 1.05 blocks a tick, a push of 2 blocks a tick and 0.4 up, a cooldown before the first ram, at most one ram in 600 ticks: `minecraft:goat/behavior.ram_attack`
-- read from a BDS 1.26.51 sweep whose recording is not committed (docs/research/tadpole-and-vex-bds-1.26.51.md): damage_modifier is added to the damage (falls of 8, 12, 16 and 24 blocks dealt 0, 0, 3 and 11): `minecraft:goat/damage_sensor`
 - read from a BDS 1.26.51 sweep whose recording is not committed (docs/research/tadpole-and-vex-bds-1.26.51.md): the cooldown before the first jump and flights of 24 and 27 ticks: `minecraft:goat/behavior.jump_to_block`
 - remove_child_entities takes the mobs it leads, not one that was let go: `minecraft:wandering_trader/despawn`
 - removed once it leaves the loaded chunks: `minecraft:shulker_bullet`
@@ -833,7 +831,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - target_dist (0.3) changes nothing: `minecraft:ocelot/behavior.leap_at_target`
 - target_distance is measured to a player's eyes (it explains no weakness potion in 18 throws from 3 blocks): `minecraft:witch/shooter`
 - ten random places within 10 blocks sideways and 3 up or down, at most every 20 ticks: the search of behavior.flee_sun: `minecraft:fox/behavior.find_cover`
-- ten ticks of the held key charge a full jump, a tap gives 0.4 of it, and a key held longer keeps it full (Java Edition): `minecraft:donkey/can_power_jump`, `minecraft:horse/can_power_jump`, `minecraft:mule/can_power_jump`, `minecraft:skeleton_horse/can_power_jump`, `minecraft:zombie_horse/can_power_jump`
 - that BDS moves a projectile by the rule it moves mobs, items and armour stands by, instead of breaking it: `minecraft:eye_of_ender_signal/pushable_by_block`, `minecraft:fireworks_rocket/pushable_by_block`, `minecraft:arrow/pushable_by_block`, `minecraft:breeze_wind_charge_projectile/pushable_by_block`, `minecraft:dragon_fireball/pushable_by_block`, `minecraft:egg/pushable_by_block`, `minecraft:ender_pearl/pushable_by_block`, `minecraft:fireball/pushable_by_block`, `minecraft:fishing_hook/pushable_by_block`, `minecraft:lingering_potion/pushable_by_block`, `minecraft:llama_spit/pushable_by_block`, `minecraft:small_fireball/pushable_by_block` and 7 more
 - that a player can open the chest under a sitting cat, which then gets up: `minecraft:cat/behavior.ocelot_sit_on_block`
 - that a spawn egg reads the pair a mob has with its own kind, the only use of it for a mob that does not bear young by mating: `minecraft:glow_squid/offspring`, `minecraft:squid/offspring`, `minecraft:dolphin/offspring`, `minecraft:frog/offspring`, `minecraft:mule/offspring`, `minecraft:skeleton_horse/offspring`, `minecraft:sniffer/offspring`, `minecraft:turtle/offspring`, `minecraft:zombie_horse/offspring`
@@ -888,7 +885,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the class's native spawn check: feet in water, no light rule: `minecraft:cod/spawn_rules`, `minecraft:glow_squid/spawn_rules`, `minecraft:pufferfish/spawn_rules`, `minecraft:salmon/spawn_rules`, `minecraft:squid/spawn_rules`, `minecraft:tropicalfish/spawn_rules`
 - the cloud lies 8.5 blocks ahead of it (BDS: 8.4 to 8.6 in four landings); it takes off after ground_flame_count breaths, which was seen with the default 4 only: `minecraft:ender_dragon/behavior.dragonflaming`
 - the cloud looks for actors every 5 ticks (fits the first use, 6 ticks after the hit): `minecraft:area_effect_cloud`
-- the courted villager stands still and looks at the other for up to 450 ticks: `minecraft:villager_v2/behavior.receive_love`
+- the courted villager stands still and looks at the other for up to 480 ticks: `minecraft:villager_v2/behavior.receive_love`
 - the cow a sheared mooshroom turns into does not keep its name: `minecraft:mooshroom/nameable`
 - the crumbling particle goes out as LevelEvent 2009 with the number the public protocol documentation gives it: `minecraft:creaking`
 - the curse reaches the client as the actor event guardian mining fatigue about the player, sent to that player only: `minecraft:elder_guardian`
@@ -909,7 +906,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the first dive comes 10 ticks after it finds a target, the next `delay_range` seconds after the last began: `minecraft:phantom/behavior.swoop_attack`
 - the first projectile near it counts `default_projectile_annoyingness`, another within 100 ticks counts in full (Java Edition): `minecraft:warden/anger_level`
 - the fish is used up and shown as fed: `minecraft:dolphin/bribeable`
-- the flag is shown to clients and changes nothing here: the seat alone limits the rider's turn: `minecraft:drowned/rotation_locked_to_vehicle`, `minecraft:husk/rotation_locked_to_vehicle`, `minecraft:skeleton/rotation_locked_to_vehicle`, `minecraft:zombie/rotation_locked_to_vehicle`
 - the flight ends at least search_range from the block, at a random point within 16 blocks, sprinting within 7: `minecraft:piglin/behavior.avoid_block`, `minecraft:hoglin/behavior.avoid_block`
 - the flop jump (0.4 up, 0.05 aside) is Java Edition's; BDS's flop sound and its place are captured: `minecraft:cod`, `minecraft:pufferfish`, `minecraft:salmon`, `minecraft:tadpole`, `minecraft:tropicalfish`
 - the free beds are those with two free blocks above them, and homeless villagers need one too: `minecraft:villager_v2/behavior.make_love`
@@ -923,6 +919,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the harness is saved as a fifth entry of `Armor`: no BDS record of a mob with something on its body is committed: `minecraft:happy_ghast/interact`
 - the head it breathes with is at 0.85 of the box height: `minecraft:cod/breathable`, `minecraft:glow_squid/breathable`, `minecraft:nautilus/breathable`, `minecraft:pufferfish/breathable`, `minecraft:salmon/breathable`, `minecraft:squid/breathable`, `minecraft:tadpole/breathable`, `minecraft:tropicalfish/breathable`, `minecraft:bogged/breathable`, `minecraft:cave_spider/breathable`, `minecraft:creeper/breathable`, `minecraft:drowned/breathable` and 48 more
 - the heal its cure names is dropped: the cured mob is not healed: `minecraft:zombie_villager_v2/spell_effects`
+- the held key charges the jump as it does a horse's, which is measured (technical/camel.json): `minecraft:donkey/can_power_jump`, `minecraft:mule/can_power_jump`, `minecraft:skeleton_horse/can_power_jump`, `minecraft:zombie_horse/can_power_jump`
 - the home of a bee is the hive it last came out of, else where it spawned: `minecraft:bee/home`
 - the ink is the SquidFleeing actor event on the tick of the hit; what BDS sends is not captured: `minecraft:glow_squid`, `minecraft:squid`
 - the interval is worked out anew whenever its anger changes: `minecraft:warden/heartbeat`
@@ -930,7 +927,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the item is held in the off hand: `minecraft:piglin/admire_item`
 - the items leave the eyes at 0.3 blocks a tick toward the nearest player within 16 blocks, else ahead (Java Edition): `minecraft:piglin/behavior.barter`
 - the jitter of a teleport toward a far target, and its fallback to a random attempt: `minecraft:enderman/teleport`
-- the jump key charges it: 10 ticks for the full one, two fifths for a tap (Java Edition): `minecraft:nautilus/dash_action`, `minecraft:zombie_nautilus/dash_action`, `minecraft:camel/dash_action`, `minecraft:camel_husk/dash_action`
+- the jump key charges it as it does a camel's dash, which is measured (technical/camel.json): `minecraft:nautilus/dash_action`, `minecraft:zombie_nautilus/dash_action`
 - the keys move it as a rider on foot would be moved at its own speed, half as fast sideways and a quarter backwards: Java Edition: `minecraft:camel/behavior.player_ride_tamed`, `minecraft:camel/input_ground_controlled`, `minecraft:camel_husk/behavior.player_ride_tamed`, `minecraft:camel_husk/input_ground_controlled`
 - the last 20 blocks it took an item from are not dug again (Minecraft Wiki); saved as DugBlocks, a tag of ours: `minecraft:sniffer/behavior.random_search_and_dig`
 - the lead breaks past 12 blocks, the published default; the distances are measured feet to feet: `minecraft:glow_squid/leashable`, `minecraft:squid/leashable`, `minecraft:zoglin/leashable`, `minecraft:allay/leashable`, `minecraft:armadillo/leashable`, `minecraft:bee/leashable`, `minecraft:camel/leashable`, `minecraft:camel_husk/leashable`, `minecraft:cat/leashable`, `minecraft:chicken/leashable`, `minecraft:cow/leashable`, `minecraft:donkey/leashable` and 22 more
@@ -1043,6 +1040,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - water, a target or a hurt gets it up: `minecraft:panda/behavior.random_sitting`
 - weather_at_position follows the biome at the feet and ignores what covers them: `minecraft:fox/environment_sensor`
 - wet means its feet in water, also water a block keeps, or rain on it, as in our in_water_or_rain filter: `minecraft:axolotl/drying_out_timer`, `minecraft:dolphin/drying_out_timer`
+- what a dispenser throws is thrown straight down as from one, anything else falls as an item (Java Edition): `minecraft:ominous_item_spawner`
 - what a look will come to shows at its start, the items move at its end: `minecraft:copper_golem/behavior.transport_items`
 - what blocks_to_avoid names is neither walked on nor through: `minecraft:breeze/navigation.walk`
 - what hides it from a camera is any collision box: `minecraft:creaking/looked_at`
@@ -1064,6 +1062,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - with prefer_water it flees to the nearest water within 5 blocks, 4 up or down, as in Java Edition, else as any mob: `minecraft:turtle/behavior.panic`
 - with use_self_as_damage_source false nobody is blamed and nothing is knocked back: `minecraft:sulfur_cube/area_attack`
 - without a chest its screen still shows all sixteen slots, which take nothing: `minecraft:donkey/inventory`, `minecraft:mule/inventory`
+- without a target it jumps at a block in its way and gets up none, at a step or out of a pit one deep: it keeps 0.6 of its rise a tick (Java Edition's wither), so the jump ends about 0.7 up: `minecraft:wither/jump.static`
 
 ### Entities limits of ours
 
@@ -1078,6 +1077,7 @@ Limits and storage rules of our own server, on purpose. BDS is not asked about t
 - at most 8 crystals go off in a tick, the oldest first; the rest wait: `minecraft:ender_crystal/explode`
 - it ends after 1200 ticks of flight, a safety cap of ours: `minecraft:shulker_bullet/projectile`
 - it keeps at most 64 nuisances: `minecraft:warden/anger_level`
+- one that hangs when its chunk unloads or the server stops is gone, with its item: `minecraft:ominous_item_spawner`
 - one thrower has 64 clouds at most: a limit of ours, more than a full inventory of potions leaves at once: `minecraft:area_effect_cloud`
 - pearls keep at most 1024 chunks of a dimension in memory; one whose chunk has not loaded after 400 ticks is gone; the chunks they keep already go first: `minecraft:ender_pearl`
 - who writes its command: an operator in creative within reach, as for command blocks; it runs with no more than the rights of gamedirectors: `minecraft:command_block_minecart`
@@ -1091,24 +1091,24 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 | air | 1 | 0 | 0 | 1 | 0 | 0 | 100.0% | 0 | 0.0% |
 | attached_lights | 25 | 0 | 0 | 22 | 3 | 0 | 100.0% | 3 | 12.0% |
 | banners | 2 | 0 | 0 | 2 | 0 | 0 | 100.0% | 0 | 0.0% |
-| beds | 2 | 0 | 2 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
-| building_blocks | 230 | 0 | 6 | 214 | 10 | 0 | 97.4% | 10 | 4.3% |
+| beds | 2 | 0 | 0 | 2 | 0 | 0 | 100.0% | 0 | 0.0% |
+| building_blocks | 230 | 0 | 0 | 29 | 201 | 0 | 100.0% | 201 | 87.4% |
 | buttons | 15 | 0 | 0 | 0 | 15 | 0 | 100.0% | 15 | 100.0% |
 | candles | 34 | 0 | 0 | 0 | 34 | 0 | 100.0% | 34 | 100.0% |
 | carpets | 18 | 0 | 0 | 1 | 17 | 0 | 100.0% | 17 | 94.4% |
 | copper_oxidising | 51 | 0 | 0 | 51 | 0 | 0 | 100.0% | 0 | 0.0% |
 | coral | 40 | 0 | 0 | 25 | 15 | 0 | 100.0% | 15 | 37.5% |
-| crops_growing | 32 | 0 | 1 | 31 | 0 | 0 | 96.9% | 0 | 0.0% |
-| doors | 22 | 0 | 1 | 7 | 14 | 0 | 95.5% | 14 | 63.6% |
+| crops_growing | 32 | 0 | 0 | 32 | 0 | 0 | 100.0% | 0 | 0.0% |
+| doors | 22 | 0 | 0 | 8 | 14 | 0 | 100.0% | 14 | 63.6% |
 | education | 166 | 0 | 0 | 0 | 0 | 166 | n/a | 0 | n/a |
-| falling | 5 | 0 | 2 | 3 | 0 | 0 | 60.0% | 0 | 0.0% |
+| falling | 5 | 0 | 0 | 5 | 0 | 0 | 100.0% | 0 | 0.0% |
 | fence_gates | 13 | 0 | 0 | 0 | 13 | 0 | 100.0% | 13 | 100.0% |
 | fences | 14 | 0 | 0 | 0 | 14 | 0 | 100.0% | 14 | 100.0% |
-| functional | 83 | 0 | 10 | 67 | 6 | 0 | 88.0% | 6 | 7.2% |
+| functional | 83 | 0 | 0 | 77 | 6 | 0 | 100.0% | 6 | 7.2% |
 | leaves | 14 | 0 | 0 | 14 | 0 | 0 | 100.0% | 0 | 0.0% |
-| liquids | 5 | 0 | 4 | 1 | 0 | 0 | 20.0% | 0 | 0.0% |
+| liquids | 5 | 0 | 0 | 5 | 0 | 0 | 100.0% | 0 | 0.0% |
 | logs_stems | 51 | 0 | 0 | 49 | 2 | 0 | 100.0% | 2 | 3.9% |
-| ores | 19 | 0 | 0 | 9 | 10 | 0 | 100.0% | 10 | 52.6% |
+| ores | 19 | 0 | 0 | 4 | 15 | 0 | 100.0% | 15 | 78.9% |
 | panes_bars | 26 | 0 | 0 | 4 | 22 | 0 | 100.0% | 22 | 84.6% |
 | plants | 54 | 0 | 0 | 36 | 18 | 0 | 100.0% | 18 | 33.3% |
 | pressure_plates | 17 | 0 | 0 | 17 | 0 | 0 | 100.0% | 0 | 0.0% |
@@ -1116,56 +1116,14 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 | redstone | 39 | 0 | 2 | 20 | 17 | 0 | 94.9% | 17 | 43.6% |
 | saplings | 10 | 0 | 1 | 9 | 0 | 0 | 90.0% | 0 | 0.0% |
 | signs | 39 | 0 | 0 | 23 | 16 | 0 | 100.0% | 16 | 41.0% |
-| slabs | 202 | 0 | 0 | 136 | 66 | 0 | 100.0% | 66 | 32.7% |
+| slabs | 202 | 0 | 0 | 44 | 158 | 0 | 100.0% | 158 | 78.2% |
 | stairs | 97 | 0 | 0 | 4 | 93 | 0 | 100.0% | 93 | 95.9% |
-| surface_dynamic | 62 | 0 | 4 | 41 | 17 | 0 | 93.5% | 17 | 27.4% |
-| technical | 31 | 0 | 3 | 27 | 0 | 1 | 90.0% | 0 | 0.0% |
+| surface_dynamic | 62 | 0 | 0 | 45 | 17 | 0 | 100.0% | 17 | 27.4% |
+| technical | 31 | 0 | 2 | 28 | 0 | 1 | 93.3% | 0 | 0.0% |
 | trapdoors | 22 | 0 | 0 | 4 | 18 | 0 | 100.0% | 18 | 81.8% |
 | walls | 32 | 0 | 0 | 0 | 32 | 0 | 100.0% | 32 | 100.0% |
 
 ### Blocks gaps
-
-**beds**
-
-- `minecraft:bed`: sleeping and the spawn point are player.sleeping and player.death_respawn (partial); the LevelEvent (2021) BDS sends before a bed explodes is not sent
-- `minecraft:straw_bed`: no sleeping, spawn point or explosion outside the Overworld
-
-**building_blocks**
-
-- `minecraft:deprecated_purpur_block_1`, `minecraft:deprecated_purpur_block_2`: a legacy block: it is loaded and saved as itself; whether BDS turns it into another when it loads is not measured
-- `minecraft:creaking_heart`: comparators do not read how near its creaking is, a natural heart gives no experience, resin is not put into water, no trail shows between the heart and a creaking that was hit, and no block actor is saved for it (BDS saves a CreakingHeart)
-- `minecraft:netherreactor`: no reactor activation
-- `minecraft:potent_sulfur`: a geyser pushes nobody (nothing says how fast it lifts); the gas makes only players sick; it is worked out for the water straight above, not for all water beside it
-- `minecraft:structure_block`: the save and load modes work from the button and from power, with rotation, mirror, integrity, seed, animation and waterlogging; data blocks do nothing, players are not saved; BDS turns one set as `data` without an actor into `save` (`measured/pistons/pistons_blocks.json`), ours stays
-
-**crops_growing**
-
-- `minecraft:pointed_dripstone`: no drops are seen or heard falling, but for the sound at the cauldron; a check still waiting when the server stops is lost: the rest of a hanging column of more than 64 blocks that was falling floats until something above or below it changes
-
-**doors**
-
-- `minecraft:weathered_copper_door`: BDS sent no block update when a click opened one set with /setblock, this server sends both halves
-
-**falling**
-
-- `minecraft:deprecated_anvil`: legacy anvil: no anvil menu; landing does not damage entities or the anvil
-- `minecraft:sulfur_spike`: what else a sulfur spike does over time is not measured; a check still waiting when the chunk unloads or the server stops is lost: the rest of a hanging column of more than 64 blocks that was falling floats until something above or below it changes
-
-**functional**
-
-- `minecraft:bee_nest`, `minecraft:beehive`: honey does not drip from a full one (particles and sound); an explosion or a command that breaks one lets its bees out disturbed, not compared with BDS; like every block use here it asks for reach, game mode and permission, not for a clear line
-- `minecraft:campfire`, `minecraft:soul_campfire`: does not crackle (BDS played block.campfire.crackle 16 times in about 610 lit ticks); rain does not put it out (whether it does on BDS is not measured); /setblock over a filled one loses what it holds (BDS drops nothing from a chest replaced so; not measured for this block); like every block use here it asks for reach, game mode and permission, not for a clear line
-- `minecraft:decorated_pot`: it does not wobble
-- `minecraft:jukebox`: no redstone output, no comparator reading and no hoppers: how long each disc plays and what a comparator reads for it are not measured; placing one does not announce its block actor as BDS does
-- `minecraft:mob_spawner`: the countdown is not saved; no particles are sent when mobs come
-- 3 more partial rows with other gaps (see [blocks.toml](blocks.toml))
-
-**liquids**
-
-- `minecraft:bubble_column`: carries no projectiles but ender pearls; water a bucket or a flow brings on top of a column does not join it
-- `minecraft:flowing_lava`: BDS never places it (flowing lava is lava with liquid_depth); the engine ticks it like lava when a world holds it, untested
-- `minecraft:flowing_water`: BDS never places it in the block layer (flowing water is water with liquid_depth) but shows it in the liquid layer of seagrass, kelp and coral fans; unastar stores water there
-- `minecraft:water`: the order of ticks due in the same game tick is ours, the one they were scheduled in: BDS repeats an order at one place and has another for the same scene elsewhere (liquids_order2.json), so there is no rule to copy (see world.liquids)
 
 **redstone**
 
@@ -1173,32 +1131,27 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 
 **saplings**
 
-- `minecraft:poplar_sapling`: does not grow (random ticks or bone meal): no tree data for poplar in a default build
-
-**surface_dynamic**
-
-- `minecraft:end_gateway`: its Age does not count and its beam is not shown; BDS moves the exit a block after the first use, ours stays; BDS has the exit and the way back soon after the dragon dies, ours come with the first who goes in
-- `minecraft:fire`: slower fire in humid biomes and what fire does to a campfire it burns (world.fire)
-- `minecraft:portal`: no portal sounds; falling blocks and evoker fangs do not go through; what a traveller was after, its anger, its home and who lit a TNT are lost; of 81 places where BDS built a portal its choice was matched exactly in 46; when the middle block of the east column of a 2 x 3 portal is replaced by stone, BDS leaves the west column's middle block standing alone, here all go
-- `minecraft:powder_snow`: a freezing player is not slowed
+- `minecraft:poplar_sapling`: does not grow (random ticks or bone meal): neither the packs nor a generator of ours has a poplar tree. Its trees have to be recorded on BDS, or built after pictures, before it can
 
 **technical**
 
-- `minecraft:border_block`: does not stop players or mobs crossing it
-- `minecraft:jigsaw`: no jigsaw menu or block actor: neither is recorded, and no packet of the protocol is one block's edit alone (BDS keeps `facing_direction` toward the player, as here)
-- `minecraft:unknown`: a saved block of a name the server does not know is an error, on purpose, and does not become this block
+- `minecraft:border_block`: does not stop players or mobs crossing it: a player's client has to stop at it too, so it needs a wall without end in the movement rules both sides compute, and in the paths of mobs; which client data announces a border was never recorded
+- `minecraft:jigsaw`: no jigsaw menu and no block actor (BDS keeps `facing_direction` toward the player, as here): what the editor of a client sends back was never recorded, so a real client has to press its buttons against BDS first; then it is an operator block like the structure block
 
 ### Blocks provisional values
 
 Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it and clears the way to `verified`.
 
+- /setblock over a filled one drops nothing: BDS drops nothing from a chest replaced so: `minecraft:campfire`, `minecraft:soul_campfire`
 - 1 a hit under the hurt timer, spared by sneaking and Frost Walker (Minecraft Wiki): `minecraft:magma`
 - 15 in the middle of the face, one less for each fifteenth of the way to its edge, at least 1; 20 ticks for an arrow or trident, 8 for any other projectile; a second hit meanwhile changes nothing (Java Edition): `minecraft:target`
 - 20 minutes in three equal cracks, 10 on moss and pale moss, plus up to 15 seconds a crack (Minecraft Wiki and Java Edition; no time is published for Bedrock Edition): `minecraft:sniffer_egg`
 - 260 ticks of darkness within 40 blocks (Java Edition): `minecraft:sculk_shrieker`
 - 90 ticks of shriek, warnings at least 200 ticks apart that fade by one in 12,000, shared within 16 blocks; no warning with a warden within 24 (Java Edition): `minecraft:sculk_shrieker`
 - LecternUpdate names a page from 0 and pages the book lacks are refused: `minecraft:lectern`
+- LevelEvent 2028 at the tip for each drop that falls by a random tick (the public protocol's number, sent when Java Edition sends its own); the drops seen in between are the client's: `minecraft:pointed_dripstone`
 - LevelEvents 1040, 1043 and 1044 at the block's corner: `minecraft:frame`, `minecraft:glow_frame`
+- LevelEvents 3611 to 3616 for players seen, mobs that came, rewards and the omen, and `spawn_data` in the actor for the mob in the cage: the public protocol's numbers, placed as a public translator does (Geyser): `minecraft:trial_spawner`
 - TNT is primed in the block in front: `minecraft:dispenser`
 - Wither I for 2 seconds, given again after one, not on peaceful (Minecraft Wiki): `minecraft:wither_rose`
 - `doMobSpawning` rules the wardens (Minecraft Wiki): `minecraft:sculk_shrieker`
@@ -1210,7 +1163,9 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a bucket takes no water out of it (Java Edition): `minecraft:kelp`, `minecraft:seagrass`
 - a cauldron takes its colour off for one of the six levels of its water: `minecraft:black_shulker_box`, `minecraft:blue_shulker_box`, `minecraft:brown_shulker_box`, `minecraft:cyan_shulker_box`, `minecraft:gray_shulker_box`, `minecraft:green_shulker_box`, `minecraft:light_blue_shulker_box`, `minecraft:light_gray_shulker_box`, `minecraft:lime_shulker_box`, `minecraft:magenta_shulker_box`, `minecraft:orange_shulker_box`, `minecraft:pink_shulker_box` and 4 more
 - a chain runs at once behind the block that began it, whatever chunk it leads to: `minecraft:chain_command_block`
+- a click asks for reach, game mode and permission, not for a clear line: `minecraft:bee_nest`, `minecraft:beehive`, `minecraft:campfire`, `minecraft:soul_campfire`
 - a click changes it between comparing and subtracting, whatever the hand holds (public reference); no click on one is recorded: `minecraft:powered_comparator`, `minecraft:unpowered_comparator`
+- a click makes it wobble by the `animation` of its actor, 1 when the item went in and 2 when not, sent and not stored; BDS writes the key as 0 in a new one: `minecraft:decorated_pot`
 - a click puts one item in, whatever the hand, and nothing comes out by hand (Minecraft Wiki): `minecraft:decorated_pot`
 - a click there still works doors, trapdoors, gates, buttons, levers, repeaters, comparators, containers, stations, jukeboxes, signs, beds, bells, candles, cakes, leads on fences, vaults, statues and a lectern with a book: `minecraft:border_block`, `minecraft:deny`
 - a click turns it into its other kind, without a sound: `minecraft:daylight_detector`, `minecraft:daylight_detector_inverted`
@@ -1221,21 +1176,27 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a comparator reads 1 to 6 for the place used last: `minecraft:chiseled_bookshelf`
 - a comparator reads 1 to 8 by the turn, 0 when empty (minecraft.wiki): `minecraft:frame`, `minecraft:glow_frame`
 - a comparator reads 1, 2 and 4 for the filled thirds; hoppers and droppers neither fill nor empty a shelf: `minecraft:acacia_shelf`, `minecraft:bamboo_shelf`, `minecraft:birch_shelf`, `minecraft:cherry_shelf`, `minecraft:crimson_shelf`, `minecraft:dark_oak_shelf`, `minecraft:jungle_shelf`, `minecraft:mangrove_shelf`, `minecraft:oak_shelf`, `minecraft:pale_oak_shelf`, `minecraft:poplar_shelf`, `minecraft:spruce_shelf` and 1 more
+- a comparator reads 15 less one for every 32/15 blocks its creaking is away, 0 without one (Java Edition): `minecraft:creaking_heart`
 - a comparator reads the slots that are filled or off: `minecraft:crafter`
 - a copper golem stands in the pumpkin's place and the copper block becomes a copper chest of its age that faces as the pumpkin did, unwaxed either way (Minecraft Wiki): `minecraft:carved_pumpkin`, `minecraft:lit_pumpkin`
 - a creative player eats it as a survival one does, and flint and steel or a fire charge eats a slice: `minecraft:cake`
+- a data block does nothing by itself, and players are not saved with a structure: `minecraft:structure_block`
 - a death within 8 blocks, whoever caused it, gives the nearest catalyst the experience a player's kill would drop (Minecraft Wiki): `minecraft:sculk_catalyst`
-- a disc plays for its length in the Minecraft Wiki: BDS sends nothing when it ends, and the mobs that dance to it stop then: `minecraft:jukebox`
+- a disc plays a second longer than its length in the Minecraft Wiki, as "11" does on BDS (technical/order_rest.json), and the mobs that dance to it stop then: `minecraft:jukebox`
 - a dispenser lets the bees out without angering them: `minecraft:bee_nest`, `minecraft:beehive`
 - a dispenser places it lid up, or away from the dispenser with nothing below (Java Edition): `minecraft:black_shulker_box`, `minecraft:blue_shulker_box`, `minecraft:brown_shulker_box`, `minecraft:cyan_shulker_box`, `minecraft:gray_shulker_box`, `minecraft:green_shulker_box`, `minecraft:light_blue_shulker_box`, `minecraft:light_gray_shulker_box`, `minecraft:lime_shulker_box`, `minecraft:magenta_shulker_box`, `minecraft:orange_shulker_box`, `minecraft:pink_shulker_box` and 5 more
 - a drop of water fills two of the six levels of a cauldron, one of lava all six: `minecraft:pointed_dripstone`
 - a fall tramples it with a chance of its height less 0.5: by a player in any mode but spectator, or, with mobGriefing on, a mob of more than 0.512 cubic blocks (Java Edition): `minecraft:farmland`
+- a falling block goes through and falls on; evoker fangs, which stand for a second, do not: `minecraft:portal`
 - a filled box always drops when a creative player or an explosion breaks it: `minecraft:black_shulker_box`, `minecraft:blue_shulker_box`, `minecraft:brown_shulker_box`, `minecraft:cyan_shulker_box`, `minecraft:gray_shulker_box`, `minecraft:green_shulker_box`, `minecraft:light_blue_shulker_box`, `minecraft:light_gray_shulker_box`, `minecraft:lime_shulker_box`, `minecraft:magenta_shulker_box`, `minecraft:orange_shulker_box`, `minecraft:pink_shulker_box` and 5 more
 - a fire charge flies straight ahead at the power of a blaze's fireball: `minecraft:dispenser`
 - a firework rocket leaves the middle of the face and flies straight up, with the LevelEvent 1002 of a launch: `minecraft:dispenser`
 - a frame with a filled map has item_frame_map_bit set, and a map that shows players marks its frame: `minecraft:frame`, `minecraft:glow_frame`
+- a freezing player walks slower the colder it is (Java Edition): `minecraft:powder_snow`
+- a full one drips honey at the client alone: full hives stood in the recording and no packet came: `minecraft:bee_nest`, `minecraft:beehive`
 - a full top face, mud, soul sand, honey, a hopper or scaffolding below holds it (BDS: stone and grass do, redstone dust and a wall do not): `minecraft:scaffolding`
 - a geyser over magma rests 15 to 30 seconds and 10 more for each block of water after the first, and erupts for 1 or 2 and one more for each; which, by where it is: `minecraft:potent_sulfur`
+- a geyser reaches 5 blocks up for each block of water, to the first block that stops a body, and lifts what has its feet in it (Minecraft Wiki); mobs and items as fast as a bubble column, players thrown up at 0.9 twice a second: how fast is not known: `minecraft:potent_sulfur`
 - a golem may be built upright, lying or upside down: `minecraft:carved_pumpkin`, `minecraft:lit_pumpkin`
 - a half that water breaks gives at most one seed, as one broken by hand; the one capture with two is taken for a seed of each half: `minecraft:large_fern`
 - a hanging column falls when it loses its hold; its tip deals 6 a block after the first, or its length if longer, at most 40 (Java Edition), less what armour takes (public references): `minecraft:pointed_dripstone`, `minecraft:sulfur_spike`
@@ -1243,6 +1204,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a hit takes the book, in creative too; it drops above the lectern: `minecraft:lectern`
 - a hook looks at most 40 strings along: `minecraft:trip_wire`, `minecraft:tripwire_hook`
 - a leaf a restart left tilted goes on when it is touched, a flat one also at a change beside it: `minecraft:big_dripleaf`
+- a legacy block that is loaded and saved as itself; whether BDS turns it into another when it loads is not measured: `minecraft:deprecated_purpur_block_1`, `minecraft:deprecated_purpur_block_2`
 - a lit campfire deals 1 damage a hit and a soul campfire 2, without setting alight (minecraft.wiki): `minecraft:campfire`, `minecraft:soul_campfire`
 - a lit campfire within 5 blocks below, nothing solid between, keeps them calm at a harvest or a break; fire in a cell around the hive drives them out: `minecraft:bee_nest`, `minecraft:beehive`
 - a loss of power is not noticed while a known part of the circuit is in a chunk that is not loaded (a clock or lever of such a circuit does nothing meanwhile), nor until its repeaters and torches could have carried the power back: `minecraft:structure_block`, `minecraft:chain_command_block`, `minecraft:command_block`, `minecraft:repeating_command_block`
@@ -1258,6 +1220,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a new block saves 5 x 5 x 5 blocks from the block below it: `minecraft:structure_block`
 - a new block saves no Version, and a delay that is running is lost when the chunk unloads: `minecraft:chain_command_block`, `minecraft:command_block`, `minecraft:repeating_command_block`
 - a new chain block is always active; all chains of a tick share maxCommandChainLength steps, and a block is reached once a tick: `minecraft:chain_command_block`
+- a new portal takes the nearest free place by the rule that gives BDS's in 46 of 81 cases; what decides the others is not known: `minecraft:portal`
 - a place that is not air is drawn again, 1000 times at most (Java Edition): `minecraft:dragon_egg`
 - a planted one grows on one random tick in 7, in one step and in any light; 85 in 100 are tall: `minecraft:mangrove_propagule`
 - a player cannot hang one under leaves (Java Edition): `minecraft:mangrove_propagule`
@@ -1285,6 +1248,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a side with nothing beside it stays while the vine above has the same side: `minecraft:vine`
 - a silk-touched cap is sent with data value 0, as BDS sends /give's: the drop sweep shows the state this stack describes, not its data value on the wire: `minecraft:brown_mushroom_block`, `minecraft:red_mushroom_block`
 - a snow layer melts in a block light over 11 without drops (Java Edition): `minecraft:snow_layer`
+- a soul campfire crackles as often as a campfire, in one tick of 50 (measured/technical/order_campfire.json has the campfire's): `minecraft:campfire`, `minecraft:soul_campfire`
 - a spawn egg gives it its mob and is used up, whoever may build there uses it: `minecraft:mob_spawner`
 - a spawn egg gives it its mob and is used up; its rest and who it remembers stay: `minecraft:trial_spawner`
 - a statue with a pose or a golem drops as an item that has both under the actor's keys Pose and Actor, whatever breaks it, and a comparator reads the pose as 1 to 4 (Minecraft Wiki): `minecraft:copper_golem_statue`, `minecraft:exposed_copper_golem_statue`, `minecraft:oxidized_copper_golem_statue`, `minecraft:waxed_copper_golem_statue`, `minecraft:waxed_exposed_copper_golem_statue`, `minecraft:waxed_oxidized_copper_golem_statue`, `minecraft:waxed_weathered_copper_golem_statue`, `minecraft:weathered_copper_golem_statue`
@@ -1292,6 +1256,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a strike on a rod takes all oxidation off the copper it stands on and a stage off copper on 3 to 5 random walks around it (Java Edition): `minecraft:exposed_lightning_rod`, `minecraft:oxidized_lightning_rod`, `minecraft:weathered_lightning_rod`, `minecraft:lightning_rod`
 - a struck rod is powered for 8 ticks (Java Edition): `minecraft:exposed_lightning_rod`, `minecraft:oxidized_lightning_rod`, `minecraft:waxed_exposed_lightning_rod`, `minecraft:waxed_lightning_rod`, `minecraft:waxed_oxidized_lightning_rod`, `minecraft:waxed_weathered_lightning_rod`, `minecraft:weathered_lightning_rod`, `minecraft:lightning_rod`
 - a structure starts at most 384 blocks away and is at most 64 x 384 x 64: `minecraft:structure_block`
+- a trail of 20 particles runs from the creaking to the heart at each oozing, with block.creaking_heart.trail: `minecraft:creaking_heart`
 - a trial key, for an ominous vault an ominous one, opens it once for each of the last 128 players; it rolls the reward table of its kind, unlocks for 14 ticks and throws out a stack every 20 (Minecraft Wiki): `minecraft:vault`
 - a trident faster than 0.6 blocks a tick breaks it (Java Edition): `minecraft:pointed_dripstone`
 - a turned page powers the lectern for 2 ticks, strongly into the block below: `minecraft:lectern`
@@ -1310,6 +1275,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - an empty block, or an item that cannot act where it points, only plays block.click.fail: `minecraft:dispenser`
 - an empty hand turns it to its next pose; an axe scrapes it, honeycomb waxes it, and an axe on the clean unwaxed one gives the golem back (Minecraft Wiki): `minecraft:copper_golem_statue`, `minecraft:exposed_copper_golem_statue`, `minecraft:oxidized_copper_golem_statue`, `minecraft:waxed_copper_golem_statue`, `minecraft:waxed_exposed_copper_golem_statue`, `minecraft:waxed_oxidized_copper_golem_statue`, `minecraft:waxed_weathered_copper_golem_statue`, `minecraft:weathered_copper_golem_statue`
 - an exit over nothing gets a round island of end stone 4 blocks wide, at y 75: `minecraft:end_gateway`
+- an explosion or a command that breaks one lets its bees out disturbed: `minecraft:bee_nest`, `minecraft:beehive`
 - an impulse block runs in the turn of its chunk where a repeating one does, so a tick after the circuit gave it power: `minecraft:command_block`
 - an item on it keeps 0.4 of its speed a tick: `minecraft:honey_block`
 - an item the container in front does not take stays in the dropper: `minecraft:dropper`
@@ -1357,10 +1323,14 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - dust points at it as at a component (public references): `minecraft:target`
 - dyeing or washing leather armour, a banner's top pattern and a shulker box take one level each, with the events 3502, 3503 and 3509 (a box 3503): `minecraft:cauldron`
 - either half of a double chest can age, and takes the other with it: `minecraft:copper_chest`, `minecraft:exposed_copper_chest`, `minecraft:oxidized_copper_chest`, `minecraft:waxed_copper_chest`, `minecraft:waxed_exposed_copper_chest`, `minecraft:waxed_oxidized_copper_chest`, `minecraft:waxed_weathered_copper_chest`, `minecraft:weathered_copper_chest`
+- every projectile is carried as fast as BDS carries an ender pearl: `minecraft:bubble_column`
 - every solid, opaque block on it turns it to dirt (BDS is measured with stone): `minecraft:grass_path`
 - finding corner blocks is left to the client, because no message of the protocol asks for it; not seen on BDS: `minecraft:structure_block`
+- fire beside it does not burn it away (Minecraft Wiki), though BDS gives it burn odds: `minecraft:campfire`, `minecraft:soul_campfire`
+- fire leaves a campfire alone (Minecraft Wiki), though BDS gives it burn odds: `minecraft:fire`
+- fire spreads half as often in a humid biome (Minecraft Wiki): one the packs call so (`minecraft:humidity`) or with a downfall over 0.85 (Java Edition): `minecraft:fire`
 - frames that do not all face the middle open nothing; BDS was asked with all twelve turned outwards only: `minecraft:end_portal_frame`
-- gas gets through one to four sources with air above, and gives 4 seconds of nausea to players in water within 3 blocks: `minecraft:potent_sulfur`
+- gas gets through one to four sources with air above, and gives 4 seconds of nausea to players and mobs in water within 3 blocks of the one straight above: `minecraft:potent_sulfur`
 - glowstone from a dispenser charges it: `minecraft:respawn_anchor`
 - goes dark at its first random tick (Java Edition): `minecraft:lit_deepslate_redstone_ore`, `minecraft:lit_redstone_ore`
 - grown, it puts a fruit on a random side with the same chance, on any dirt-like block or farmland with room above: `minecraft:melon_stem`, `minecraft:pumpkin_stem`
@@ -1390,6 +1360,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - how catalysts spread it (minecraft:sculk_catalyst): `minecraft:sculk`, `minecraft:sculk_vein`
 - how charge wanders, what it costs and which blocks turn into sculk (Java Edition): `minecraft:sculk_catalyst`
 - ice melts to water in a block light over 11 less the 3 it takes itself (Java Edition): `minecraft:ice`
+- in an ominous fight an item hangs up over one of its mobs or players every 160 ticks, 2 to 5 blocks over the head or under the block that is over it; which items is the same for all spawners within 30 by 20 by 30 blocks (Java Edition): `minecraft:trial_spawner`
 - in such a column a click fills, turns or tunes no flower pot, frame, decorated pot, composter, cauldron, campfire, shelf, bookshelf, hive, note block or empty lectern, and sends no dragon egg away; an egg from elsewhere does not go into one: `minecraft:border_block`, `minecraft:deny`
 - it attacks monsters in water or rain within 8 blocks (Minecraft Wiki; BDS struck two in water at 3 and 4 blocks): `minecraft:conduit`
 - it blooms for 8 ticks (Java Edition): `minecraft:sculk_catalyst`
@@ -1399,9 +1370,14 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - it dies under a block that lets no light through: `minecraft:grass_block`
 - it does not open while a block is in the half block its lid opens into (Java Edition): `minecraft:black_shulker_box`, `minecraft:blue_shulker_box`, `minecraft:brown_shulker_box`, `minecraft:cyan_shulker_box`, `minecraft:gray_shulker_box`, `minecraft:green_shulker_box`, `minecraft:light_blue_shulker_box`, `minecraft:light_gray_shulker_box`, `minecraft:lime_shulker_box`, `minecraft:magenta_shulker_box`, `minecraft:orange_shulker_box`, `minecraft:pink_shulker_box` and 5 more
 - it does not wake for a player it paid; any other key, and a second one, only plays vault.insert_item_fail: `minecraft:vault`
+- it does nothing over time: it neither drips nor grows: `minecraft:sulfur_spike`
+- it gives power 15 to every side while it plays (Minecraft Wiki): the lock of the hopper below fits the two ticks BDS takes longer: `minecraft:jukebox`
+- it has no block actor: BDS saves a CreakingHeart, what is in it is not recorded; a creaking finds its heart by its own record: `minecraft:creaking_heart`
 - it hurts a player reaching into its block for 1 a hit (Minecraft Wiki): `minecraft:cactus`
+- it is slept in like a bed, sets no respawn point and is gone without a drop once its sleeper gets up; outside the Overworld a click ends it without a blast (Minecraft Wiki): `minecraft:straw_bed`
 - it looks at itself every 20 ticks: awake from 12600 to 23400 with a pale oak log or wood, stripped or not, along its axis on both ends: `minecraft:creaking_heart`
 - it makes what has no fixed pattern too (repairs, fireworks, pots, copies, maps); a book or banner that is copied stays in its slot; all crafters together start as many new maps as one player may: `minecraft:crafter`
+- it opens the anvil's menu, hurts what it lands on and is gone the first time it wears: BDS calls its damage "broken": `minecraft:deprecated_anvil`
 - it plays block.eyeblossom.open or close, the long one for the first: `minecraft:closed_eyeblossom`, `minecraft:open_eyeblossom`
 - it powers its neighbours and the block below, as a plate does: `minecraft:detector_rail`
 - it powers the block under it strongly: `minecraft:calibrated_sculk_sensor`, `minecraft:sculk_sensor`
@@ -1409,13 +1385,16 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - it reaches six blocks out, and one set a step farther falls (Java Edition): `minecraft:scaffolding`
 - it rests 40 ticks after it took somebody (Java Edition): `minecraft:end_gateway`
 - it rules players alone, as the game's own text says: explosions, pistons, liquids and mobs go on: `minecraft:allow`, `minecraft:deny`
+- it shows the particles of a broken block when it goes: `minecraft:straw_bed`
 - it stands on dirt of any kind but farmland, and on sand (Java Edition; BDS is measured on sand, stone, grass and dust), with water or flowing water beside that; ice and waterlogged blocks do not count: `minecraft:reeds`
 - it takes up to 64 blocks of water within 6 steps, a tick after it was set or water came beside it, and breaks kelp and seagrass in it (Java Edition): `minecraft:sponge`
 - it turns at a random tick when the time is not its own, at the hours of the creaking heart; the others within 3 blocks, 2 up or down, follow after 5 to 10 ticks a block (Java Edition): `minecraft:closed_eyeblossom`, `minecraft:open_eyeblossom`
 - it wakes for a player within 4 blocks and sleeps beyond 4.5, looking once a second (Java Edition); BDS is only seen active beside a survival player: `minecraft:vault`
+- its Age is written once, when the 200 ticks of its beam are over: a client counts from it: `minecraft:end_gateway`
 - its actor keeps `items_to_eject`, `rewarded_players` and `state_updating_resumes_at`: `minecraft:vault`
 - its block actor is that of the clean statue, the only one recorded: `minecraft:exposed_copper_golem_statue`, `minecraft:oxidized_copper_golem_statue`, `minecraft:waxed_copper_golem_statue`, `minecraft:waxed_exposed_copper_golem_statue`, `minecraft:waxed_oxidized_copper_golem_statue`, `minecraft:waxed_weathered_copper_golem_statue`, `minecraft:weathered_copper_golem_statue`
 - its block actor, command included, is sent to every player who sees it: `minecraft:chain_command_block`, `minecraft:command_block`, `minecraft:repeating_command_block`
+- its countdown is the `Delay` of its actor: `minecraft:mob_spawner`
 - its light: a level of 9 at its own block, counting the sky as the time of day darkens it (measured for wheat only): `minecraft:beetroot`, `minecraft:carrots`, `minecraft:potatoes`
 - its root drips water on 17.6 % and lava on 5.9 % of its random ticks, from a source over the block that holds it, through at most 11 segments and into a cauldron at most 10 blocks below (Java Edition): `minecraft:pointed_dripstone`
 - its third stage goes anywhere but on farmland (BDS: on stone; on farmland and other soils not measured), its first on grass: `minecraft:pitcher_crop`
@@ -1427,7 +1406,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - lightning leaves a waxed statue as it is (Java Edition): `minecraft:waxed_copper_golem_statue`, `minecraft:waxed_exposed_copper_golem_statue`, `minecraft:waxed_oxidized_copper_golem_statue`, `minecraft:waxed_weathered_copper_golem_statue`
 - lightning takes all the oxidation off the statue it strikes, which keeps its pose and its golem (Java Edition): `minecraft:copper_golem_statue`, `minecraft:exposed_copper_golem_statue`, `minecraft:oxidized_copper_golem_statue`, `minecraft:weathered_copper_golem_statue`
 - lights when a player hits or clicks it, or a mob or a player who does not sneak walks on it (Java Edition): `minecraft:deepslate_redstone_ore`, `minecraft:redstone_ore`
-- looked at after 60 to 120 ticks and then every 20 to 40; one look in three, and every one with fewer than four frosted neighbours, ages it in light over 11 less its age and its own dampening, and after age 3 it is water; one that melts takes neighbours with it that have fewer than two left (Java Edition): `minecraft:frosted_ice`
 - mined without Silk Touch, not in creative, it leaves water over ground or a liquid (Java Edition): `minecraft:frosted_ice`
 - mobs and items are pushed as BDS pushes a player: `minecraft:bubble_column`
 - mud over it dries to clay as often as water drips: `minecraft:pointed_dripstone`
@@ -1440,11 +1418,16 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - of the pages a player asks for in one tick only the last is turned: `minecraft:lectern`
 - on a side face it stands on the floor whatever the pitch, if there is one (one BDS pilot), and hangs from a block clicked from below: `minecraft:pointed_dripstone`, `minecraft:sulfur_spike`
 - one a player places climbs each wall two blocks high beside it with even chance (Java Edition): `minecraft:pale_moss_carpet`
+- one a world holds runs and burns out like lava: `minecraft:flowing_lava`
 - one in twenty grown within two blocks of a flower has a bee nest with two or three bees under its leaves, open to the south (Java Edition): `minecraft:birch_sapling`, `minecraft:cherry_sapling`, `minecraft:oak_sapling`
 - one in twenty oaks, birches and cherries grown within two blocks of a flower has one with two or three bees under its leaves, open to the south (Java Edition): `minecraft:bee_nest`
+- one look in three, and every one with fewer than four frosted neighbours, ages it in light over 11 less its age and its own dampening; one that melts takes neighbours with it that have fewer than two left (Java Edition; BDS's fields and single blocks agree in kind): `minecraft:frosted_ice`
 - one oak in ten is a large one: `minecraft:oak_sapling`
+- one of a world BDS saved keeps its state and record and does nothing until a spawn egg gives it a mob: how BDS keeps them is not recorded: `minecraft:trial_spawner`
 - one powered shelf swaps with the last three hotbar slots, two joined with six, three with nine (Minecraft Wiki): `minecraft:acacia_shelf`, `minecraft:bamboo_shelf`, `minecraft:birch_shelf`, `minecraft:cherry_shelf`, `minecraft:crimson_shelf`, `minecraft:dark_oak_shelf`, `minecraft:jungle_shelf`, `minecraft:mangrove_shelf`, `minecraft:oak_shelf`, `minecraft:pale_oak_shelf`, `minecraft:poplar_shelf`, `minecraft:spruce_shelf` and 1 more
-- only an operator in creative mode places it (BDS refuses a survival player) or breaks it (not measured): `minecraft:allow`, `minecraft:border_block`, `minecraft:deny`
+- one that is awake shows an item its table rolls, another each second, by `display_item`, `connected_players` and `connected_particle_range` in the actor sent, and LevelEvents 9812 and 9813 when it sleeps and throws: the public protocol's names, as a public translator sends them (Geyser); 9811 when it wakes is recorded: `minecraft:vault`
+- one the world grew gives 20 to 24 experience (Minecraft Wiki): `minecraft:creaking_heart`
+- only an operator in creative mode places or breaks it: BDS refuses a survival player both, an operator was not tried: `minecraft:allow`, `minecraft:border_block`, `minecraft:deny`
 - only level operator in creative may place, open, edit or break one (minecraft.wiki: an operator in creative); others click it like stone and get no message: `minecraft:chain_command_block`, `minecraft:command_block`, `minecraft:repeating_command_block`
 - only pearls stop at its side; other projectiles pass: `minecraft:end_gateway`
 - opens toward the clicked face: `minecraft:black_shulker_box`, `minecraft:blue_shulker_box`, `minecraft:brown_shulker_box`, `minecraft:cyan_shulker_box`, `minecraft:gray_shulker_box`, `minecraft:green_shulker_box`, `minecraft:light_blue_shulker_box`, `minecraft:light_gray_shulker_box`, `minecraft:lime_shulker_box`, `minecraft:magenta_shulker_box`, `minecraft:orange_shulker_box`, `minecraft:pink_shulker_box` and 5 more
@@ -1457,6 +1440,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - power sets DoingAnimation in its block actor, and its absence clears it (Minecraft Wiki): `minecraft:dragon_head`, `minecraft:piglin_head`
 - puts out what burns in it and melts under it, under a mob only with the mobgriefing rule (Java Edition): `minecraft:powder_snow`
 - rain adds nothing to a potion or dyed water: `minecraft:cauldron`
+- rain does not put it out (Minecraft Wiki): `minecraft:campfire`, `minecraft:soul_campfire`
 - rain on it makes farmland fully moist at its random tick: `minecraft:farmland`
 - rain puts fire out with a chance of 0.2 + 0.03 per age at each of its ticks (Java Edition): `minecraft:fire`
 - refused where the clicked face does not hold it: that BDS tries no other face is measured for the underside of a block only: `minecraft:copper_torch`, `minecraft:soul_torch`
@@ -1480,6 +1464,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - stores the light of the sky by the height of the sun every 20 ticks (Java Edition, whose table the Minecraft Wiki gives for Bedrock but for a tick; BDS shows 15 at noon within ten ticks of being set): `minecraft:daylight_detector`
 - string a player breaks powers its hooks for 10 ticks before the line comes apart, sheared string does not (Java Edition): `minecraft:trip_wire`
 - ten strokes, ten ticks apart, free the item; after 40 ticks without one two strokes are lost every 4 ticks (Minecraft Wiki): `minecraft:suspicious_gravel`, `minecraft:suspicious_sand`
+- the LevelEvent (2021) before a bed explodes stands in the middle of the half that was not clicked and carries its block, as it does for a door a zombie breaks: `minecraft:bed`
 - the actor keeps `Occupants` (`ActorIdentifier`, `SaveData`, `TicksLeftToStay`) and `ShouldSpawnBees`, the names of the public level format description: `minecraft:bee_nest`, `minecraft:beehive`
 - the actor keys Active and Target, and the sounds conduit.activate, ambient, deactivate and attack: `minecraft:conduit`
 - the actor keys primary and secondary, and the sounds beacon.activate, ambient, deactivate and power: `minecraft:beacon`
@@ -1489,8 +1474,10 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the chances of every item but wheat seeds follow minecraft.wiki; the capture shows seeds used up on a failed roll, not the rate: `minecraft:composter`
 - the damage of freezing: `minecraft:powder_snow`
 - the delay after losing its water is drawn evenly over the 54 to 184 ticks BDS showed: `minecraft:brain_coral_block`, `minecraft:bubble_coral_block`, `minecraft:fire_coral_block`, `minecraft:horn_coral_block`, `minecraft:tube_coral_block`
+- the dragon's gateway looks for its exit as soon as it opens; BDS had both 25 seconds after the death: `minecraft:end_gateway`
 - the end of the credits takes a player home that stands in the exit portal or left it at most 100 ticks ago; BDS was asked only with a player that stayed in it: `minecraft:end_portal`
 - the exit is looked for as in Java Edition: from 1,024 blocks out in the direction of the gateway, up to 16 steps of 16 blocks back while there is land, then up to 16 outwards until there is, and there on the highest block within 16; the one exit BDS was seen to choose, 1,041 blocks out, fits: `minecraft:end_gateway`
+- the exit stays where it was made: BDS named another place after the first use, (+1, -1, +1) from the first gateway and (0, -1, -1) from its partner, one pair each and no rule known: `minecraft:end_gateway`
 - the four corners beside an iron golem's head and legs must be air: `minecraft:carved_pumpkin`, `minecraft:lit_pumpkin`
 - the ghastling keeps the direction of the block and never despawns: `minecraft:dried_ghast`
 - the golem appears at the end of its body, away from the pumpkin: `minecraft:carved_pumpkin`, `minecraft:lit_pumpkin`
@@ -1513,6 +1500,8 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the plant falls beside the pot when anything breaks it (Minecraft Wiki): `minecraft:flower_pot`
 - the plants bone meal grows and where are Java Edition 1.21.11's: `minecraft:crimson_nylium`, `minecraft:warped_nylium`
 - the ranges (8, calibrated 16), the frequency table and the power 15 to 1 over the range (Minecraft Wiki, Java Edition): `minecraft:calibrated_sculk_sensor`, `minecraft:sculk_sensor`
+- the resin also comes into source water around the logs, and stands in it: `minecraft:creaking_heart`
+- the server sends no sound for a portal or a journey: whether BDS sends any was not looked for in the recordings: `minecraft:portal`
 - the shelf's sounds are named as in the resource pack: `minecraft:acacia_shelf`, `minecraft:bamboo_shelf`, `minecraft:birch_shelf`, `minecraft:cherry_shelf`, `minecraft:crimson_shelf`, `minecraft:dark_oak_shelf`, `minecraft:jungle_shelf`, `minecraft:mangrove_shelf`, `minecraft:oak_shelf`, `minecraft:pale_oak_shelf`, `minecraft:poplar_shelf`, `minecraft:spruce_shelf` and 1 more
 - the sherds are under the key sherds in the item and the actor: `minecraft:decorated_pot`
 - the shutter opens 40 ticks after the last mob, a reward for each player every 30 ticks, then 36,000 ticks of rest: `minecraft:trial_spawner`
@@ -1529,6 +1518,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the whole block takes a player who reaches into it: `minecraft:end_portal`
 - the window is container type 13 with one slot, the payment lies in UI slot 27, and the request names two effect ids and destroys one ingot or gem, in creative too (public protocol descriptions and other servers): `minecraft:beacon`
 - the window shows no result: `minecraft:crafter`
+- the zombies and skeletons of an ominous one carry what loot_tables/equipment/trial_chamber_melee and _ranged roll, and drop none of it: `minecraft:trial_spawner`
 - those who have its compass, in the inventory or the open container, or asked for its number with one, are told of a lodestone and when it comes or goes; any other number is answered as one that is not there: `minecraft:lodestone`
 - three bees live in a hive, 600 ticks each and 2400 with nectar, and come out by day in dry weather; one with nectar leaves one level of honey, one time in a hundred two: `minecraft:bee_nest`, `minecraft:beehive`
 - tilt_down.big_dripleaf sounds at half and full tilt, tilt_up.big_dripleaf as it comes up: `minecraft:big_dripleaf`
@@ -1542,11 +1532,14 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - water inside a neighbouring block, and ice, keep it alive like a block of water: `minecraft:brain_coral_block`, `minecraft:bubble_coral_block`, `minecraft:fire_coral_block`, `minecraft:horn_coral_block`, `minecraft:tube_coral_block`
 - water or ice in the plant or beside it keeps it alive, as water beside a coral block is measured to: `minecraft:brain_coral`, `minecraft:bubble_coral`, `minecraft:fire_coral`, `minecraft:horn_coral`, `minecraft:tube_coral`
 - water poured into it and a water potion put it out, with the sound of the shovel, and what lies on it stays; a flaming arrow or a fireball lights it (Java Edition): `minecraft:campfire`, `minecraft:soul_campfire`
+- water put on top of a column stays water, as water put in over soul sand does on BDS: `minecraft:bubble_column`
 - wears with a chance of 5 % and 5 % more for each of those blocks (Java Edition): `minecraft:anvil`, `minecraft:chipped_anvil`, `minecraft:damaged_anvil`
 - wet under water, dormant or erupting over magma, continuous over lava (Minecraft Wiki): `minecraft:potent_sulfur`
 - what `LevelEventGeneric` 2027 carries: `minecraft:calibrated_sculk_sensor`, `minecraft:sculk_sensor`
 - what `LevelEventGeneric` 2035 carries: `minecraft:sculk_shrieker`
+- what a comparator reads for each disc (Minecraft Wiki); BDS is only seen to read "11": `minecraft:jukebox`
 - what a stop of the server left unchecked comes down at the next change beside it: `minecraft:scaffolding`
+- what a traveller was after, its anger, its home and who lit a TNT are left behind: `minecraft:portal`
 - what grows by a catalyst cannot summon (Java Edition): `minecraft:sculk_catalyst`
 - what is under the egg counts when a crack begins: `minecraft:sniffer_egg`
 - whatever is no player comes out of the exit portal at the world spawn: `minecraft:end_portal`
@@ -1561,6 +1554,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - with a player within 32 blocks it calls its creaking within 16 blocks across and 8 up or down, five tries a look: `minecraft:creaking_heart`
 - with an empty liquid layer it stands in water where still water would stand without it, under a source or between two: worlds of the Bedrock-style generator: `minecraft:brain_coral`, `minecraft:bubble_coral`, `minecraft:fire_coral`, `minecraft:horn_coral`, `minecraft:tube_coral`
 - with explode_bit set it goes off when a survival player breaks it, and drops nothing (Java Edition): `minecraft:tnt`
+- with the respawnBlocksExplode game rule off a click does nothing: measured in the End, taken over for the Overworld: `minecraft:respawn_anchor`
 - with the tntExplodes game rule off the block stays, whatever would light it: `minecraft:tnt`
 - without power it halves a cart's speed each tick, and stops it below 0.03: `minecraft:golden_rail`
 - zombified piglins come out in the Overworld only, 1, 2 or 3 in 2000 random ticks by difficulty (Java Edition): `minecraft:portal`
@@ -1569,12 +1563,16 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 
 Limits and storage rules of our own server, on purpose. BDS is not asked about them, and they keep no row from `verified`.
 
+- a click on one that /setblock put there sends both halves, as for every other door; BDS once sent nothing for it: `minecraft:weathered_copper_door`
 - a command of up to 32767 bytes and a name of up to 256 characters are taken: `minecraft:chain_command_block`, `minecraft:command_block`, `minecraft:repeating_command_block`
 - a dropped box carries at most 256 KiB of contents, the rest falls beside it (decision 0089): `minecraft:black_shulker_box`, `minecraft:blue_shulker_box`, `minecraft:brown_shulker_box`, `minecraft:cyan_shulker_box`, `minecraft:gray_shulker_box`, `minecraft:green_shulker_box`, `minecraft:light_blue_shulker_box`, `minecraft:light_gray_shulker_box`, `minecraft:lime_shulker_box`, `minecraft:magenta_shulker_box`, `minecraft:orange_shulker_box`, `minecraft:pink_shulker_box` and 5 more
 - a new lodestone gets a random number above 2^30 where BDS counts up: `minecraft:lodestone`
 - a player gets 128 answers a tick about lodestones: `minecraft:lodestone`
 - a reload takes the stay of a bee indoors back by less than 30 seconds: `minecraft:bee_nest`, `minecraft:beehive`
+- a restart takes a disc back by less than 5 seconds: `minecraft:jukebox`
+- a restart takes its countdown back by less than 5 seconds: `minecraft:mob_spawner`
 - a running brew is saved every 100 ticks, so a reload may take it back by up to 5 seconds: `minecraft:brewing_stand`
+- a saved block of a name the server does not know is an error and does not become this block: nothing of a world is lost silently: `minecraft:unknown`
 - a shot that waited in a world another server saved is lost: only the triggered_bit is there, which also stands while the power lasts: `minecraft:crafter`, `minecraft:dispenser`, `minecraft:dropper`
 - an item with more than 64 KB of user data, or NBT nested over 32 deep, is refused (a campfire: 16 KB); changed actors leave a chunk at 8 KB a tick: `minecraft:campfire`, `minecraft:frame`, `minecraft:glow_frame`, `minecraft:lectern`, `minecraft:soul_campfire`
 - at most 10,000 blocks start in a tick; the rest go first in the next: `minecraft:chain_command_block`, `minecraft:command_block`, `minecraft:repeating_command_block`
@@ -1583,7 +1581,9 @@ Limits and storage rules of our own server, on purpose. BDS is not asked about t
 - broken while it pays, it drops the rest: the key is spent: `minecraft:vault`
 - in a world BDS saved, a lodestone is known once its chunk was loaded here: the list of BDS has a layout nobody recorded, ours is a record of our own: `minecraft:lodestone`
 - it remembers 16 players at most: `minecraft:trial_spawner`
+- of the ticks due in one game tick the one scheduled first comes first: BDS repeats an order at one place and has another for the same scene elsewhere (liquids_order2.json), which is no rule to copy: `minecraft:water`
 - one new portal is built per tick on the whole server: `minecraft:portal`
+- the liquid layer of seagrass, kelp and coral fans holds `water` where BDS names `flowing_water` there: the same liquid of the same depth under another name; what a world of BDS holds stays as it is: `minecraft:flowing_water`
 - what it is at is kept in a compound of ours in its actor (`unastar:trial`), which BDS does not know: `minecraft:trial_spawner`
 - while a mob of it is not to be seen, it waits until all chunks within 47 blocks are loaded with their actors, and asks for them; one that cannot be read holds nobody: `minecraft:trial_spawner`
 
@@ -1688,7 +1688,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - every click of the client counts as a stroke once ten ticks are over; whether BDS brushes on between clicks is not known: `minecraft:brush/brush`
 - filled from dragon's breath within 2 blocks of the player's box, which takes half a block off the cloud's radius (Java Edition): `minecraft:glass_bottle`
 - in the Nether a player's bucket is emptied and its water gone with a fizz, as measured for a dispenser: `minecraft:water_bucket/bucket`
-- in which of the 20 ticks a glide's wear falls: ours is within two ticks of the capture's: `minecraft:elytra/durability`
 - instant effects act at half strength: `minecraft:lingering_potion/drink`
 - it faces the player like a dispenser, as in Java Edition: `minecraft:chain_command_block/block_placer`, `minecraft:command_block/block_placer`, `minecraft:repeating_command_block/block_placer`
 - it goes in the middle of the clicked block, along the player's view, and off a wall beside it: `minecraft:acacia_boat/entity_placer`, `minecraft:acacia_chest_boat/entity_placer`, `minecraft:bamboo_chest_raft/entity_placer`, `minecraft:bamboo_raft/entity_placer`, `minecraft:birch_boat/entity_placer`, `minecraft:birch_chest_boat/entity_placer`, `minecraft:cherry_boat/entity_placer`, `minecraft:cherry_chest_boat/entity_placer`, `minecraft:dark_oak_boat/entity_placer`, `minecraft:dark_oak_chest_boat/entity_placer`, `minecraft:jungle_boat/entity_placer`, `minecraft:jungle_chest_boat/entity_placer` and 10 more
@@ -1859,8 +1858,8 @@ One row per 1.26.51 packet: inbound packets are handled, outbound packets are se
 
 | Family | Rows | Missing | Partial | Done | Verified | N/A | Done+verified | Checked | Checked % |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| bidirectional | 80 | 1 | 4 | 56 | 4 | 15 | 92.3% | 4 | 6.2% |
-| clientbound | 146 | 2 | 7 | 75 | 36 | 26 | 92.5% | 36 | 30.0% |
+| bidirectional | 80 | 2 | 4 | 56 | 4 | 14 | 90.9% | 4 | 6.1% |
+| clientbound | 146 | 4 | 7 | 75 | 36 | 24 | 91.0% | 36 | 29.5% |
 | serverbound | 5 | 0 | 0 | 0 | 5 | 0 | 100.0% | 5 | 100.0% |
 
 ### Protocol gaps
@@ -1871,7 +1870,7 @@ One row per 1.26.51 packet: inbound packets are handled, outbound packets are se
 - `ClientCameraAimAssistPacket`: taken without effect: no camera preset gives aim assist
 - `LevelSoundEventPacket`: of the 145 sounds BDS sent in 869 recordings of BDS 1.26.51 (31.6 million packets; docs/research/unsent-packets-bds-1.26.51.md) two are known not to be sent: a dying wither's (death.min.volume a tick after its death, death.mid.volume 7 seconds later), as ours is gone after 20 ticks and BDS's fades for about ten seconds
 - `PlayerAuthInputPacket`: the keys and rotation are simulated and the position judged as BDS judges it (BDS authority capture), and the sneak, sprint, swim and glide toggles and the jump are read and answered as in the BDS movement capture; where the simulation does not reproduce vanilla yet the position is trusted (systems player.movement); item interactions in the input are ignored
-- missing: `SubClientLoginPacket`
+- missing: `AutomationClientConnectPacket`, `SubClientLoginPacket`
 
 **clientbound**
 
@@ -1881,7 +1880,7 @@ One row per 1.26.51 packet: inbound packets are handled, outbound packets are se
 - `LegacyTelemetryEventPacket`: no achievement is told: BDS sent 580 for four of the 82 the protocol names, and what earns the others is not recorded; nor is the use of a cauldron (303 events whose content is not understood: contents -8192)
 - `MovementEffectPacket`: sent for the push a firework rocket gives a glide (its lifetime and the player's input tick, as BDS 1.26.51 sends it); the dolphin and geyser boosts are not: neither was recorded, and the server's own simulation would have to know them (systems:player.movement)
 - 2 more partial rows with other gaps (see [protocol.toml](protocol.toml))
-- missing: `CameraAimAssistActorPriorityPacket`, `SetScoreboardIdentityPacket`
+- missing: `AwardAchievementPacket`, `CameraAimAssistActorPriorityPacket`, `RecordStartedPacket`, `SetScoreboardIdentityPacket`
 
 ### Protocol provisional values
 
@@ -1896,11 +1895,11 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a button is named by its place in the whole list of actions, and a look by its variant: `NpcRequestPacket`
 - a change of a script's sound stands in all seven places of the packet, as public server software sends it: `ClientboundUpdateSoundDataPacket`
 - a choice that does not exist changes nothing: `SetPlayerFurnaceOptionsPacket`, `SetPlayerInventoryOptionsPacket`
-- a client that asks to switch commands on or off or to unlock template settings is ignored, whoever it is: commands are always on here: `SimpleEventPacket`
 - a client that may run /difficulty changes it from its settings screen, any other is sent the difficulty that stays: `SetDifficultyPacket`
 - a client that may run /gamemode changes its own mode from its settings screen, any other is sent the mode it has: `SetPlayerGameTypePacket`
 - a client's bite (event 57) is relayed with the eaten item as data, network id above 16 bits of data value, as public server software does: `ActorEventPacket`
 - a client's own sounds are dropped; whether BDS relays them is not measured: `LevelSoundEventPacket`
+- a creaking that crumbles brings none; no recording has one: `SpawnParticleEffectPacket`
 - a death by /damage with the cause override is told as one by /kill: `LegacyTelemetryEventPacket`
 - a fraction of a health point is cut off (BDS was recorded at 20): `SetHealthPacket`
 - a head is under water when the eyes are, by the rule of the breath; a move of 8 blocks in a tick is a teleport: `LevelSoundEventPacket`
@@ -1916,6 +1915,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a player's armour is sent whole after AddPlayer when it wears any, and on every change: `MobArmorEquipmentPacket`
 - a player's off hand is sent when it changes, as slot 1 of window 119 like a mob's: `MobEquipmentPacket`
 - a position is sent again past 4 degrees as the viewer sees it (recorded between 3.945 and 4.118); that walking straight towards or away sends nothing follows from that and is not recorded: `LocatorBarPacket`
+- a pot that a tool breaks, into sherds or plain bricks, has the other sound of its kind (shatter_pot); recorded is one that stays whole (break_pot): `LevelSoundEventPacket`
 - a pressure plate let go clicks too, and slime throws a mob up as loudly as a bed: `LevelSoundEventPacket`
 - a rawtext in a dialogue file is sent as its JSON: `NpcDialoguePacket`
 - a refused edit gets no message; the client is shown the block again when the target or a value was wrong: `CommandBlockUpdatePacket`
@@ -1929,6 +1929,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a sub-chunk is one blob with its block actors, sent as an id beside an empty payload and its height maps (Mojang's sub-chunk notes; not recorded): `ClientCacheStatusPacket`
 - a trader's drink sends its event two ticks before its effects (each recorded once): `ActorEventPacket`
 - a transaction that is refused is answered with the slots or the blocks as they are, which was compared for books and for clicks on blocks (bds-placements*.json) only: `InventoryTransactionPacket`
+- a warden's sonic boom shows a particle at each block of its way and a sculk catalyst one as it blooms: BDS sent none in 869 recordings, but no warden boomed and no catalyst bloomed in them: `SpawnParticleEffectPacket`
 - a witch's magic comes with Java Edition's chance of 0.00075 a tick, which makes 15 of what BDS sent 12 of in 1,020 seconds of witches: `ActorEventPacket`
 - an NPC's commands run at the level gamedirectors, as the NPC: `NpcRequestPacket`
 - an answer needs the NPC within reach if the player used it, in the player's send range if a command opened it: `NpcRequestPacket`
@@ -1942,6 +1943,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - custom abilities last until the player leaves; how BDS stores them is not measured: `RequestPermissionsPacket`
 - each opened dialogue runs its opening commands, one button and its closing commands once: `NpcRequestPacket`
 - every fifth level is heard with the number of BDS (recorded for 5, 10 and 30): `LevelSoundEventPacket`
+- every mob that holds its breath under water, a dolphin too, has bubbles in each tick, 0.85 of its width before it; recorded for a cow only: `LevelEventPacket`
 - every player that joins while an area with preload loads is told; BDS told the first one after a start: `TickingAreasLoadStatusPacket`
 - every spawner's flames have the data of the blazes': `LevelEventPacket`
 - everyone else online gets the change, with empty skin names: `PlayerSkinPacket`
@@ -1959,7 +1961,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - no recording has this packet; the action list is the JSON public server software writes: `NpcDialoguePacket`
 - nobody is answered: the published protocol notes say the exchange "is completely disabled and does nothing"; not recorded on BDS: `StructureTemplateDataRequestPacket`
 - nobody is told what a player shot to kill a mob: `LegacyTelemetryEventPacket`
-- of the others, a mob's arrow is named as the arrow, everybody who sees a raid's bar is told of its waves, a piglin's trade is told to the player it throws to, and a birth names the mob that asked: `LegacyTelemetryEventPacket`
+- of the others, a mob's arrow is named as the arrow, everybody who sees a raid's bar is told of its waves, a piglin's trade is told to the player it throws to (within 16 blocks, no spectator), and a birth names the mob that asked: `LegacyTelemetryEventPacket`
 - only a player at operator level may send it, not about itself; a refused sender is shown the abilities the target keeps: `RequestPermissionsPacket`
 - only the player that has the crafter open, from 8 blocks at most, switches a slot, and not one with an item in it: `PlayerToggleCrafterSlotRequestPacket`
 - players who follow the default change with it; it lasts until the server stops; a refused request is answered with the mode that stays: `SetDefaultGameTypePacket`
@@ -1969,13 +1971,13 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - sent at the end of the tick in which a bundle left what the player sees: `ContainerRegistryCleanupPacket`
 - sent for /dialogue open, and when a player with a scene of its own uses the NPC; an NPC without one is drawn by the client from the actor data: `NpcDialoguePacket`
 - spectators do not see each other on the bar; the Minecraft Wiki says they do: `LocatorBarPacket`
+- that BDS answers so, and what it does about template settings, follows Mojang's protocol docs; no recording has one: `SimpleEventPacket`
 - that sneaking, invisible and head- or pumpkin-wearing players are hidden is from Mojang's changelog of Bedrock 1.21.90; that they are hidden with the same packets as spectators is assumed: `LocatorBarPacket`, `PlayerLocationPacket`
 - the PlayFab id and the trusted flag are those BDS sent for self-signed logins: `PlayerListPacket`
 - the amounts of the other actions (consume, destroy) refuse the request and keep the client: `ItemStackRequestPacket`
 - the answer's fields, and status 2 for a lodestone that is gone, are those of public server software: `PositionTrackingDBServerBroadcastPacket`
 - the bar goes out every 20 ticks; BDS waits a second of real time, 20 or 21 ticks: `BossEventPacket`
 - the blocks of an explosion's particles (2026) are chosen at random: `LevelEventGenericPacket`
-- the bubbles of a mob without air rise 0.85 of its width before it, as a cow's: `LevelEventPacket`
 - the chorus fruit cools down for the 20 of its document in ticks, under the category chorusfruit without a namespace, and is not eaten meanwhile: `PlayerStartItemCooldownPacket`
 - the components of a script's volume are written as its definition in a pack has them: `AddVolumeEntityPacket`
 - the custom abilities are the low eight bits in the order of UpdateAbilities: `RequestPermissionsPacket`
@@ -2027,6 +2029,9 @@ Limits and storage rules of our own server, on purpose. BDS is not asked about t
 - an answer over 64 KiB (about 1,400 pack names) ends the join: `ResourcePackClientResponsePacket`
 - an emote without a UUID, longer than 5 minutes or with more than 256 bytes of texts is dropped, and an XUID in it is the sender's: `EmotePacket`
 - an operator cannot make another player an operator or give it operator abilities (decision 0112): `RequestPermissionsPacket`
+- an operator is answered from the budget of relayed actions, 40 at once and 2 more a tick: `SimpleEventPacket`
+- asking changes nothing, whoever does: whether cheats are on is the owner's setting, or /changesetting's (decision 0111): `SimpleEventPacket`
+- at most 16 mobs of a dimension show their bubbles in a tick; when more hold their breath they take turns: `LevelEventPacket`
 - at most 16384 first answers a tick; the rest waits: `SubChunkRequestPacket`
 - at most 2 MiB, images at most 4096 a side, 65,536 values in a geometry: over that a change is dropped without an answer (a packet over 2 MiB ends the connection), and a player that logs in with such a skin is shown whole in plain grey: `PlayerSkinPacket`
 - edits take from the budget of relayed packets: `CommandBlockUpdatePacket`
@@ -2036,7 +2041,7 @@ Limits and storage rules of our own server, on purpose. BDS is not asked about t
 - names and labels of up to 256 characters are taken; an edit out of bounds is refused whole: `StructureBlockUpdatePacket`
 - one change every 10 seconds for each 64 KiB of the skin, the newest; 1 MiB of skins a tick for the server, one receiver after the other: `PlayerSkinPacket`
 - switches count against a player's relayed actions (40 at once, 2 more a tick): `PlayerToggleCrafterSlotRequestPacket`
-- the device id is left empty: BDS tells everybody nearby each player's, which no client shows: `AddPlayerPacket`
+- the device id is left empty, on purpose: `AddPlayerPacket`
 
 ## World generation
 
@@ -2168,7 +2173,7 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 | performance | 2 | 0 | 2 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
 | platform | 6 | 0 | 2 | 4 | 0 | 0 | 66.7% | 0 | 0.0% |
 | player | 17 | 0 | 5 | 12 | 0 | 0 | 70.6% | 0 | 0.0% |
-| world | 19 | 0 | 7 | 11 | 0 | 1 | 61.1% | 0 | 0.0% |
+| world | 19 | 0 | 5 | 13 | 0 | 1 | 72.2% | 0 | 0.0% |
 
 ### Gameplay systems gaps
 
@@ -2192,7 +2197,7 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 
 **platform**
 
-- `platform.addons`: behaviour packs replace and add loot tables, trade tables, recipes, entities and items, add blocks, and replace spawn rules (docs/guides/packs.md); no `minecraft:player` of packs, no entities without a vanilla `runtime_identifier`, no spawn rules for new entities, no blocks of packs with sequential network numbers, no camera presets or splines, no scripts; of a new item clients are told of block_placer, camera, max_damage, piercing_weapon, projectile and throwable, but the server does nothing with them (the log says so); of a new block the server does nothing with chest_obstruction, connection_rule, instrument_sound, liquid_detection, precipitation_interactions, redstone_conductivity, replaceable, support, sticky and item_specific_speeds (the log says so)
+- `platform.addons`: behaviour packs replace and add loot tables, trade tables, recipes, entities and items, add blocks, and replace spawn rules (docs/guides/packs.md); of a pack's player only attack, breathable, exhaustion_values, experience_reward, hurt_on_condition, insomnia and rideable count, no spawn rules for new entities, no blocks of packs with sequential network numbers, no camera presets or splines, no scripts; of a new item clients are told of block_placer, camera, max_damage, piercing_weapon, projectile and throwable, but the server does nothing with them (the log says so); of a new block the server does nothing with chest_obstruction, connection_rule, instrument_sound, liquid_detection, precipitation_interactions, redstone_conductivity, replaceable, support, sticky and item_specific_speeds (the log says so)
 - `platform.server_config`: server.properties is read, but the server listens only with RakNet on one address: transport=nethernet, server-portv6 and enable-lan-visibility (a second pair of sockets on the default ports) have no effect
 
 **player**
@@ -2201,16 +2206,15 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 - `player.combat`: unastar applies every input of a tick before every attack, with the attacker's state from before its first input, and attacks in arrival order: an attack sent after its own input, different players' attacks in one tick, and the victim moving between two hits of a tick follow BDS only once packets are applied in BDS's order (decision 0045; ignored tests)
 - `player.damage_sources`: in a fire block BDS's hurts alternate between fire (6) and fire_tick (7) with its input timing where unastar's are fire
 - `player.fishing`: the swell a floating hook rides (within 0.025 blocks) and the using flag while casting are not copied. The swell is a fixed rule, no chance: all five casts into water float at the same heights in the same ticks. Known of it: the hook lands with no speed; the first tick moves it twice by 0.04 x 0.92 down, as in the air; the second needs a lift of 0.024, what a hook of five slices with four under water gets in Java Edition's older rule; no order of its steps that was tried follows the recording for more than three ticks
-- `player.movement`: the shared simulation matches BDS 1.26.51 bit for bit, tick by tick, in 408 of the 412 scenarios of the movement corpus (tools/movement-diff: walking, strafing, sprinting, sneaking and its timing, letting go of a sneak (the input is still slowed) and under a ceiling (crouched until there is room, pushed out of a block less than 0.01 deep), sprint starts and stops (0.7071 forward of a move vector no longer than 1, so every diagonal sprints; before the move), double-tap sprints, sprints ended by walls, the sprinter's 0.025999999 air acceleration, jumps, falls, steps, stairs and stair corners, slabs, carpets, snow layers, trapdoors, doors, gates, fences, walls, chains, bars and panes, ledges and sneaking off them, chunk borders, ice, soul sand, honey's side and its wall slide, slime and bed bounces (the fall hits the block partway through the tick, the block returns the speed, 0.75 of it for a bed, and gravity acts for the rest of the tick), cobwebs, sweet berry bushes, ladders, vines and the climbing plants, scaffolding, powder snow landings, knockback on ground, in the air and in water, speed, slowness, jump boost, slow falling, levitation, water and surface sprints, swimmers coming up to the surface (steering while the block 0.4 over the feet holds water, then holding the height or ending the swim by their speed), landing on the floor under water, lava, bubble columns (one push per column block touched, after the drag, up to 40 blocks tall, side by side and under other blocks), water currents (the flows of the water blocks the box reaches into, summed and normalised, times 0.014, while the body is in water), gliding; the sines and cosines are the Windows C runtime's that BDS uses, one ULP off the correctly rounded ones on one angle in 15,000, and its sine table is the sine of each index over 10430.378; two known-answer scenarios check the measuring path), and the replay test lists the rest with the tick they first differ at (the cold of powder snow, which grows by the server's clock; a swimmer that breaks the surface and falls back in, whose swim BDS starts again later; a sprint jump at a trapdoor's edge; a jump from a sneak let go against a block); a fresh randomised batch played on BDS with the final simulation matches in 115 of 119 valid seeds, 96.6 % (round 6: 207 of 230; round 5: 10 of 102); the harness checks every BDS run against the corpus (world, effects, inputs, relays, knockbacks) and other runs against the committed one (tools/movement-diff/README.md, Harness validation); the server simulates every input on its own copy of the player (the simulation the sweep client runs on BDS) and judges the reported position with BDS's rules, input by input as in the BDS authority capture: positions within a tenth of a block are taken, others pull the copy towards the client, and positions out of reach, too fast, through walls, hovering or claiming the ground are corrected with BDS's CorrectPlayerMovePrediction; the input after a teleport rests at the destination, so no input sent before the client saw it undoes it, and the input after a respawn is simulated from the spawn point; the copy is what viewers see and what falls, MOVING and exhaustion follow; the sneak, sprint, swim, glide and crawl changes and their refusals, MOVING (a pushed player too) and the movement attribute reach the player and its viewers as in the BDS movement capture; inputs the simulation does not reproduce, or no BDS run has confirmed, are trusted: flying in a game mode that can fly or in spectator (a survival client's StartFlying is ignored) as reported, up to 64 blocks, beyond which the input is rejected whole, and at most 4 a tick; near falling water, flowing lava and powder snow, and in a crawl space (simulated as low as a swimmer, so its roof holds), the copy simulates the input and follows the client only as far as it could have come itself with that, along a way its box fits through, its velocity and ground contact bounded the same way (decision 0135), and the rest is judged; a knockback keeps half of the copy's velocity; where the simulation does not know or not yet follow BDS's rule for a height, the input is judged after the copy has followed the client's height and vertical velocity as far as the rules in question can take them: a swimmer holding the jump key, a swimmer at the surface whatever its speed and look, and one that has fallen back in after breaking the surface; a tick that works out a position or velocity that is no finite number is logged as an error and leaves the copy its last one, and a saved record never holds such a number; a client only slower than the copy's simulation of its keys (an item in use) is taken where it is, while a knockback plays out only by what its keys can make up; the speed it claims is not read; BDS judges such a client too: it pulls its copy 0.005 an input towards a place reported 0.01 short, and corrects one that falls 0.01 farther behind with every input, where unastar takes both places; depth strider in water, soul speed on soul sand and soil, swift sneak and weaving in cobwebs move the copy as on BDS, bit for bit in 240 of 241 scenarios (corpus-gear.json; in the other the cold of powder snow, which grows by the server's clock, skipped an input), and soul speed is sent in the movement attribute as BDS sends it; a sprint starts by the client's Sprinting flag alone, as on BDS; a riptide throw is a velocity the server gives the copy, never the client's word, and nothing given is faster than 4 blocks a tick on an axis; a press of the jump key in the air opens an elytra that has 2 durability left and the next closes it, whatever the client says it starts or stops, as on BDS (corpus-glide.json, 112 of 118 scenarios bit for bit; in three the fall kills the player and in three the server's wear ends the glide), and the player is shown gliding while its copy does; a player's inputs are held to real time, on foot, on a mount and from one dimension to another, 20 a second and up to 100 at once after a silence, and one past that is not played (no move, fall, food or break progress) and is answered with a correction (BDS answers a burst of 15 at once, so the limit is ours); the first input after joining or respawning within 2 blocks of the spawn point is taken; BDS starts a double-tap sprint on its own, as the simulation does, and a client's StartSprinting is followed as the sprint key; a firework rocket's push on a glide is an impulse the copy takes before each boosted input (movement/impulse.rs, which follows BDS's boosted glide within 0.0001 blocks a tick); a close horizontal position is taken however far off the reported height is, as BDS takes it (BDS split probe); inside the threshold BDS judges a height off differently (it takes a position 0.3 above and lets its copy fall back, and never takes one 0.05 above), not modelled: unastar takes a height within 0.1 and pulls a farther one; BDS sometimes keeps its own copy of a client drifting under a tenth of a block a tick, hovering 0.09 up or stopped on a step where unastar takes the client's position, so a knocked-back player's MOVING ends a tick later than BDS's and the copy follows a sprint-swim stop 0.016 off; BDS repeats the movement attribute in one update when it refuses a sprint start (three times) and ends a swimmer's sprint (twice), unastar sends it once; a riding player's own inputs move nothing, its mount carries it (mobs.riding); a rotation that is no number is rejected; BDS 1.26.51 takes a pitch beyond 90 degrees as sent, steers a swimmer by its sine and has a glide at -320 gain speed from nothing; the server brings a pitch into -90 to 90 by its sine before anything reads it, so it corrects no such swimmer, and such a glide on purpose; known differences from BDS 1.26.51 that the measurement corpus shows and are not fixed yet (docs/research/player-movement-measurements-bds-1.26.51.md; each scenario in tools/movement-diff/report-measure.md): BDS moves a player by the analog move vector, or by the direction keys when that is zero, and never by the move vector the server reads; a swimmer's jump key replaces its steering, here it adds to it; a swimmer at the surface stops by its look two inputs earlier (from 32.77 degrees up), here by its speed (0.1046 a tick), and dives at once when it looks down, here it holds; after a breach a swimmer that looked up two inputs earlier swims again only about 1.9 blocks under, here once its eyes are under; falling water beside a wall pushes a player 0.014 down an input and flowing lava 0.0035 along its flow, here neither pushes; with a sign or an open fence gate beside it a current is not pulled towards water under them, here it is; slime under water still bounces, here it stops the fall; crawling is only as low as a swimmer, at no speed of its own
+- `player.movement`: the shared simulation matches BDS 1.26.51 bit for bit, tick by tick, in 408 of the 412 scenarios of the movement corpus (tools/movement-diff: walking, strafing, sprinting, sneaking and its timing, letting go of a sneak (the input is still slowed) and under a ceiling (crouched until there is room, pushed out of a block less than 0.01 deep), sprint starts and stops (0.7071 forward of a move vector no longer than 1, so every diagonal sprints; before the move), double-tap sprints, sprints ended by walls, the sprinter's 0.025999999 air acceleration, jumps, falls, steps, stairs and stair corners, slabs, carpets, snow layers, trapdoors, doors, gates, fences, walls, chains, bars and panes, ledges and sneaking off them, chunk borders, ice, soul sand, honey's side and its wall slide, slime and bed bounces (the fall hits the block partway through the tick, the block returns the speed, 0.75 of it for a bed, and gravity acts for the rest of the tick), cobwebs, sweet berry bushes, ladders, vines and the climbing plants, scaffolding, powder snow landings, knockback on ground, in the air and in water, speed, slowness, jump boost, slow falling, levitation, water and surface sprints, swimmers coming up to the surface (steering while the block 0.4 over the feet holds water, then holding the height or ending the swim by their speed), landing on the floor under water, lava, bubble columns (one push per column block touched, after the drag, up to 40 blocks tall, side by side and under other blocks), water currents (the flows of the water blocks the box reaches into, summed and normalised, times 0.014, while the body is in water), gliding; the sines and cosines are the Windows C runtime's that BDS uses, one ULP off the correctly rounded ones on one angle in 15,000, and its sine table is the sine of each index over 10430.378; two known-answer scenarios check the measuring path), and the replay test lists the rest with the tick they first differ at (the cold of powder snow, which grows by the server's clock; a swimmer that breaks the surface and falls back in, whose swim BDS starts again later; a sprint jump at a trapdoor's edge; a jump from a sneak let go against a block); a fresh randomised batch played on BDS with the final simulation matches in 115 of 119 valid seeds, 96.6 % (round 6: 207 of 230; round 5: 10 of 102); the harness checks every BDS run against the corpus (world, effects, inputs, relays, knockbacks) and other runs against the committed one (tools/movement-diff/README.md, Harness validation); the server simulates every input on its own copy of the player (the simulation the sweep client runs on BDS) and judges the reported position with BDS's rules, input by input as in the BDS authority capture: positions within a tenth of a block are taken, others pull the copy towards the client, and positions out of reach, too fast, through walls, hovering or claiming the ground are corrected with BDS's CorrectPlayerMovePrediction; the input after a teleport rests at the destination, so no input sent before the client saw it undoes it, and the input after a respawn is simulated from the spawn point; the copy is what viewers see and what falls, MOVING and exhaustion follow; the sneak, sprint, swim, glide and crawl changes and their refusals, MOVING (a pushed player too) and the movement attribute reach the player and its viewers as in the BDS movement capture; inputs the simulation does not reproduce, or no BDS run has confirmed, are trusted: flying in a game mode that can fly or in spectator (a survival client's StartFlying is ignored) as reported, up to 64 blocks, beyond which the input is rejected whole, and at most 4 a tick; near falling water, flowing lava and powder snow, and in a crawl space (simulated as low as a swimmer, so its roof holds), the copy simulates the input and follows the client only as far as it could have come itself with that, along a way its box fits through, its velocity and ground contact bounded the same way (decision 0135), and the rest is judged; a knockback keeps half of the copy's velocity; where the simulation does not know or not yet follow BDS's rule for a height, the input is judged after the copy has followed the client's height and vertical velocity as far as the rules in question can take them: a swimmer holding the jump key, a swimmer at the surface whatever its speed and look, and one that has fallen back in after breaking the surface; a tick that works out a position or velocity that is no finite number is logged as an error and leaves the copy its last one, and a saved record never holds such a number; a client only slower than the copy's simulation of its keys (an item in use) is taken where it is, while a knockback plays out only by what its keys can make up; the speed it claims is not read; BDS judges such a client too: it pulls its copy 0.005 an input towards a place reported 0.01 short, and corrects one that falls 0.01 farther behind with every input, where unastar takes both places; depth strider in water, soul speed on soul sand and soil, swift sneak and weaving in cobwebs move the copy as on BDS, bit for bit in 240 of 241 scenarios (corpus-gear.json; in the other the cold of powder snow, which grows by the server's clock, skipped an input), and soul speed is sent in the movement attribute as BDS sends it; a sprint starts by the client's Sprinting flag alone, as on BDS; a riptide throw is a velocity the server gives the copy, never the client's word, and nothing given is faster than 4 blocks a tick on an axis; a press of the jump key in the air opens an elytra that has 2 durability left and the next closes it, whatever the client says it starts or stops, as on BDS (corpus-glide.json, 112 of 118 scenarios bit for bit; in three the fall kills the player and in three the server's wear ends the glide), and the player is shown gliding while its copy does; a player's inputs are held to real time, on foot, on a mount and from one dimension to another, 20 a second and up to 100 at once after a silence, and one past that is not played (no move, fall, food or break progress) and is answered with a correction (BDS answers a burst of 15 at once, so the limit is ours); the first input after joining or respawning within 2 blocks of the spawn point is taken; BDS starts a double-tap sprint on its own, as the simulation does, and a client's StartSprinting is followed as the sprint key; a firework rocket's push on a glide is an impulse the copy takes before each boosted input (movement/impulse.rs, which follows BDS's boosted glide within 0.0001 blocks a tick); a close horizontal position is taken however far off the reported height is, as BDS takes it (BDS split probe); inside the threshold BDS judges a height off differently (it takes a position 0.3 above and lets its copy fall back, and never takes one 0.05 above), not modelled: unastar takes a height within 0.1 and pulls a farther one; BDS sometimes keeps its own copy of a client drifting under a tenth of a block a tick, hovering 0.09 up or stopped on a step where unastar takes the client's position, so a knocked-back player's MOVING ends a tick later than BDS's and the copy follows a sprint-swim stop 0.016 off; BDS repeats the movement attribute in one update when it refuses a sprint start (three times) and ends a swimmer's sprint (twice), unastar sends it once; a riding player's own inputs move nothing, its mount carries it (mobs.riding); a rotation that is no number is rejected; BDS 1.26.51 takes a pitch beyond 90 degrees as sent, steers a swimmer by its sine and has a glide at -320 gain speed from nothing; the server brings a pitch into -90 to 90 by its sine before anything reads it, so it corrects no such swimmer, and such a glide on purpose; known differences from BDS 1.26.51 that the measurement corpus shows and are not fixed yet (docs/research/player-movement-measurements-bds-1.26.51.md; each scenario in tools/movement-diff/report-measure.md): BDS moves a player by the analog move vector, or by the direction keys when that is zero, and never by the move vector the server reads; a swimmer's jump key replaces its steering, here it adds to it; a swimmer at the surface stops by its look two inputs earlier (from 32.77 degrees up), here by its speed (0.1046 a tick), and dives at once when it looks down, here it holds; after a breach a swimmer that looked up two inputs earlier swims again only about 1.9 blocks under, here once its eyes are under; falling water beside a wall pushes a player 0.014 down an input and flowing lava 0.0035 along its flow, here neither pushes; with a sign or an open fence gate beside it a current is not pulled towards water under them, here it is; slime under water still bounces, here it stops the fall; crawling is only as low as a swimmer, at no speed of its own; a glide whose yaw jumps goes a few millionths of a block beside BDS's from the next input on (`wear_*`), which corrects nobody; a creative flight ends when the client says so (`StopFlying`), on BDS by the double tap of the jump key alone, whatever it says (`fly_stop_claimed`, `fly_stop_tap`, `fly_double_unclaimed`)
 
 **world**
 
-- `world.block_updates`: neighbour updates, survival checks and shapes follow BDS; any block can wait for a tick (server::game::scheduled: buttons, coral, scaffolding, big dripleaves, long falling spikes, frosted ice, targets, daylight detectors, cut tripwire, sponges, eyeblossoms and potent sulfur do), and a wait is saved with its chunk and goes on with what was left of it, as on BDS; those of a world BDS saved are not read, where pressed buttons, tilting leaves, frosted ice, daylight detectors and struck lightning rods wait anew and the others go on at a random tick or a change beside them; fire, liquids, redstone and gravity have queues of their own; what is overdue in a chunk that did not tick comes in its first tick back
-- `world.fire`: fire ages, goes out, burns blocks away and spreads, follows doFireTick and the difficulty, burns on over netherrack and magma, turns to soul fire on its blocks, primes TNT, is put out by rain and a punch, and lava lights fires; missing: slower fire in humid biomes, what fire does to a campfire it burns (left alone here); the ticks that fires wait for in a world BDS saved are not read, where a random tick starts them again
-- `world.liquids`: the liquid layer always stores water, never the flowing form BDS shows in seagrass and kelp; BDS's settling of freshly generated terrain is not copied; the order of the chunks is drawn every tick, BDS keeps one for 20 ticks; waiting liquid ticks are not saved, BDS goes on with the ticks that were left; ticks due in the same game tick run in the order scheduled; BDS's order is no rule that could be copied, it repeats at one place and differs for the same scene elsewhere (receding spreads and sources made between two sources can differ)
+- `world.block_updates`: the ticks that blocks wait for in a world BDS saved are not read (it keeps them beside the chunk): pressed buttons, tilting leaves, frosted ice, daylight detectors and struck lightning rods wait anew there, and fire and the others go on at a random tick or a change beside them. The reader belongs into storage, whose record of ours has a place for each of them
+- `world.liquids`: BDS's settling of freshly generated terrain is not copied: which liquids it lets run while it makes a chunk was recorded for whole worlds only, not step by step
 - `world.persistence`: chunks, block entities, actors, players and level data save to LevelDB, while the server runs, on unload and at shutdown; sub-chunks load from and save to the form BDS 1.26.51 saves, byte for byte (block names and states in every palette width, both layers, all dimensions, palettes compacted as BDS compacts them when a chunk unloads); block names from older Bedrock versions are not upgraded; the column's version record is 41 where BDS writes 42, and the per-chunk records BDS adds on save (0x3f, 0x40, 0x41) are not written; the structures BDS saves with a chunk (0x77) are read, kept and written for chunks of ours, but only the kinds seen in BDS's records (fortress, monument, outpost, swamp hut, pyramids, igloo, camps, trail ruins, trial chambers; an igloo's whole is at y 90 where BDS has it at 64); a chunk without any gets the record that keeps BDS from adding those of its seed, measured with fortresses in the Nether and trial chambers in the Overworld; the other kinds were added to no saved chunk, with or without it, at one place each; BDS loads unastar's columns; the `Block` tag BDS writes beside a block item's name is not written; whether BDS keeps the running pickup delay of an item, how long an arrow has been stuck and from where a block fell is not measured, and no BDS record of a falling block, trident, thrown potion, firework rocket or eye of ender was read
 - `world.pistons`: players are not pushed or carried yet: their client moves them, and the server's copy of the player does not know the move. Recorded (bds-1.26.51-movement-moved.json of parity/measure-technical: 60 scenes in two sessions; a head from the side 0.3 then 0.5, a stone from the side 0.8 at once, slime and honey, on BDS's own tick and not with the player's inputs); the movement lane builds the push of the copy, from what actors get already (redstone/piston_actors.rs)
-- 2 more partial rows with other gaps (see [systems.toml](systems.toml))
+- `world.structures_hardcoded`: a Java-style world, the default, has all 17 kinds by Java Edition's rules (their rows are java/*/structure/*), so at other places and built otherwise than on BDS; the Bedrock-style generator makes only the data-driven jigsaw structures (crates/unastar/src/world/generator/bedrock/structures.rs). To give it the others takes BDS's own grids and draws for each kind, measured with /locate and saved chunks, and a port of each builder: a lane of its own
 
 ### Gameplay systems provisional values
 
@@ -2227,7 +2231,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - Raid Omen has no level, as the player definition gives it none: `mobs.raids`
 - SetActorLink: one per ride and client, the first rider as riding, the others as passengers, immediate never set; an AddActor lists the links to its riders and to its mount: `mobs.riding`
 - `tile.bed.notValid` comes between the search at the lost bed and the one at the world spawn: `player.death_respawn`
-- a bed 97 blocks from an only bed, 65 outside the bounds, belongs to no village: BDS's did so in one session, whether always is still being measured: `mobs.villages`
 - a bed marked occupied with nobody in it is freed by the next click: `player.sleeping`
 - a bite lasts 20 to 40 ticks: `player.fishing`
 - a blast leaves a block that a piston is moving, which lands with what it holds: `world.explosions`
@@ -2267,6 +2270,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a head is under water when the eyes are, by the rule of the breath; a move of 8 blocks in a tick is a teleport: `interface.sounds_particles`
 - a hit that absorption takes whole hurt all the same: its sound, its enchantments and the wear of weapon and armour follow, and it costs the victim food, and an arrow is used up instead of bouncing: `player.combat`
 - a hook that gets into deeper water than the capture's three blocks, or is cast under water, comes up to the surface at once, 16 blocks at most: `player.fishing`
+- a huge randomtickspeed is not measured: `world.random_ticks`
 - a landing sounds from a fall of 0.8 blocks on (the shortest one captured is 0.84): `interface.sounds_particles`
 - a lead breaks past 12 blocks, pulls past 7 and is slack inside 4 without a preset: published defaults, only the 4 is measured (BDS walks a cow tied at 4.48 blocks): `mobs.leads`
 - a lead is not put on, nor handed over, when it would break at once: `mobs.leads`
@@ -2286,6 +2290,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a mob on a quad_dampened lead past the hard distance turns a tenth of the way to where its holder faces a tick, plus rotation_adjustment: `mobs.leads`
 - a mob that floats (the happy ghast) does not walk to its holder and is only pulled: `mobs.leads`
 - a mob that no spawn rule names counts toward the cap of the spawn_category in its definition: creature as animal, monster, ambient, the water ones as water animal, misc toward none: `mobs.natural_spawning`
+- a mob without a vanilla class carries the nine attributes every living vanilla mob but the horses carries: `platform.addons`
 - a mob's armour does not wear from Thorns, a mob that wears Frost Walker freezes nothing, and a killing hit with Fire Aspect does not cook the drop: `crafting.enchantments`
 - a mob's enchanted bow gives its arrows what a player's gives, as its crossbow does: `crafting.enchantments`
 - a mob's enchanted weapon adds what it adds in a player's hand: `crafting.enchantments`
@@ -2313,6 +2318,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a player without the ability to use doors and switches uses no lead and no knot, and lets go of the mobs it leads when it loses that ability; hitting a knot takes the ability to attack mobs: `mobs.leads`
 - a player's feet are 0.4 below its seat (actor data key 56 is the seat + 1.22001), as public BDS 1.26.51 captures send it for a horse and a donkey: `mobs.riding`
 - a predicting client gets CorrectPlayerMovePrediction for the vehicle when it has its mount more than 0.5 blocks and three ticks of its speed from the server's, at most every 10 ticks, and no moves of its own mount until it stops predicting it, when one update says everything: `mobs.riding`
+- a projectile without a vanilla class carries no attributes: `platform.addons`
 - a pulled actor gets a tenth of the way to its owner and a lift fitted to one captured cow: `player.fishing`
 - a raid goes on with a player within 136 blocks of its middle: BDS's stood still with the player 600 blocks away, the distance is that of villagers taking jobs, itself only known to be between 128 and 144: `mobs.raids`
 - a raid stands still while the middle of its village or all its villagers are not loaded, is saved under a name of ours (`unastar_raids`), and is lost if the village is no village 60 seconds after it is loaded again: `mobs.raids`
@@ -2358,6 +2364,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - an enchanted book becomes a plain book that keeps its name: `crafting.grindstone`
 - an enchanted book in the hand hits like the empty hand, whatever it stores, but Fortune and Silk Touch act on blocks and Fire Aspect lights them (Minecraft Wiki): `crafting.enchantments`
 - an enchantment of selection weight 1 costs 8 levels a level, and books of weights 2 and 1 half their price: `crafting.anvil`
+- an entity without a vanilla class has no native behaviour at all: `platform.addons`
 - an explorer map has 4 blocks a pixel, starts with an outline of oceans and rivers, shows its players and is not zoomed out; the buried treasure is a white cross: `player.maps`
 - an explorer map leads to the nearest structure in a chunk that is neither loaded nor saved, looked for when a player first sees the map, from where that player is; if there is none it becomes a plain map of that place: `player.maps`
 - an explosion sees the whole collision box of a fence, 1.5 blocks tall, where a mob sees over its first block: `world.explosions`
@@ -2407,6 +2414,8 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - files whose name starts with a dot are left out of a pack in a folder: `platform.resource_packs`
 - fire aspect burns 80 ticks a level, flame 100 (Minecraft Wiki): `crafting.enchantments`
 - fire in a chunk that does not tick sleeps and has its next turn 30 to 39 ticks (by the random tick speed) after the chunk ticks again, looked for every 20 ticks: `world.fire`
+- fire leaves a campfire alone (Minecraft Wiki), though BDS gives it burn odds: `world.fire`
+- fire spreads half as often in a humid biome (Minecraft Wiki): one the packs call so (`minecraft:humidity`) or with a downfall over 0.85 (Java Edition): `world.fire`
 - fire, blast and projectile protection take 8 % a level (measured at the cap of 80 % only: level IV on four pieces): `crafting.enchantments`
 - freezing through deals 1 every 40 ticks, a cactus, thorns and magma 1 a hit, a wall 1 each half second and none in the first; leather armour keeps warm, sneaking and Frost Walker spare from magma, a wither rose withers for 2 seconds (Minecraft Wiki; the first half second is ours): `player.damage_sources`
 - hoppers put ingredients in from above and blaze powder and potions in from a side, and take bottles brewed or not from below: `crafting.brewing`
@@ -2422,6 +2431,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - lava climbs up to two blocks to light air beside what it ignites (Java Edition's rule): `world.fire`
 - lava sets a player alight for 15 seconds: `player.damage_sources`
 - leather, chainmail and turtle armour, elytra, mace, shield and wolf armour are repaired by the materials minecraft.wiki names, a quarter of their durability a unit as the packs say for the spears: `crafting.anvil`
+- leaves and farmland beside a chunk that is not loaded wait until it is: `world.random_ticks`
 - lunge throws a jabbing player 0.458 blocks a tick per level ahead over the ground, from 7 food points on, for food and a point of wear, not in water, riding or gliding (Minecraft Wiki, Java Edition's strength): `crafting.enchantments`
 - map ids are random; map_name_index counts the maps started since the server did: `player.maps`
 - maps are drawn 128 blocks around the holder, at most 16 blocks looked at for a pixel, 8 columns a tick: `player.maps`
@@ -2529,6 +2539,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - what a player drops that dies on a mount falls no lower than from the feet of the mount: `player.death_respawn`
 - what a player sets off from afar (a projectile, a potion, its death by Weaving, lightning it calls) changes a block where it could place or break there itself, in survival or creative; a player that has left the server changes nothing, what a mob shot follows mobGriefing also when the mob is gone: `player.abilities_permissions`
 - what a village thinks of a player does not fade: BDS's had not after four minutes, but its records name a time 12,000 and one 120,000 ticks after the village began: `mobs.villages`
+- what an item's minecraft:damage says is added to the hand damage of a pack's player: `platform.addons`
 - what bone meal grows, and how often, follows public references (each plant's row in blocks): `player.block_placing`
 - what keeps a player from player-idle-timeout: turning, its own movement keys, jumping, sneaking; the message of that kick: `platform.server_config`
 - what lies in the table when its window closes stays in its slots until a table is opened again: measured for the sword, not for the lapis; it is given back when the player leaves: `crafting.enchanting`
@@ -2563,6 +2574,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 
 Limits and storage rules of our own server, on purpose. BDS is not asked about them, and they keep no row from `verified`.
 
+- 100,000 experience for one death: `platform.addons`
 - 20,000 documents of all packs, 4 MiB for one and 128 MiB for a pack: `platform.addons`
 - 4,096 rolls in one evaluation of a loot table, and 4,096 items for one roll: `platform.addons`
 - 43,000 block states of all packs and 100,000 saved ones that stand for some, 4,096 of a block, 16 values of a state, 200 bytes of a state name or text, 1,024 permutations: `platform.addons`
@@ -2583,9 +2595,11 @@ Limits and storage rules of our own server, on purpose. BDS is not asked about t
 - a tick of a save encodes at most 256 actors, and the age of items and orbs on the ground is saved by every tenth save, at an unload and at a stop: ours: `world.persistence`
 - a village is at most 257 blocks wide and remembers 32 players: limits of ours: `mobs.villages`
 - after a crash what is built and who is there decides which of record and chunks is right: ours; decision 0132 lists the windows that stay: `mobs.end_fight`
+- an entity 32 blocks wide and high, its largest scale counted; 16 blocks for behavior.avoid_block: `platform.addons`
 - at most 128 fires tick in one server tick (our safety limit): `world.fire`
 - at most 128 stored actors of a chunk come into the world a tick: ours: `world.persistence`
 - at most 32 raiders with those that joined or ride: `mobs.raids`
+- at most 4,096 picks for each sub-chunk in a tick: `world.random_ticks`
 - at most 64 actors change dimension in a tick: `world.dimensions`
 - at most 64 raids at a time and 64 heroes of one: limits of ours: `mobs.raids`
 - client-side-chunk-generation-enabled stays off, and server-build-radius-ratio with it: a client would draw the terrain of BDS around ours: `platform.server_config`
@@ -2594,12 +2608,16 @@ Limits and storage rules of our own server, on purpose. BDS is not asked about t
 - numbers of a loot or trade table lie between -1,000,000 and 1,000,000: `platform.addons`
 - of a tick at most 4096 events are kept; for wool a listener looks towards 8 blocks, the listeners of a chunk 64 times and all of them 4096 times: bounds of ours: `mobs.game_events`
 - pixels go out at 64 columns a tick to a player and 1,024 to all; 128 map requests at once and one more a tick, a map in full again after 100 ticks; 8 new maps of an account at once and one more a second, whatever makes them; a command that would make a ninth fails: `player.maps`
+- plugins get no event when something grows: `world.random_ticks`
+- random ticks are off when the block registry is not the vanilla one: `world.random_ticks`
 - random ticks try to grow at most 4 trees in a game tick, all chunks together, as a safety limit; the other saplings try again later: `world.random_ticks`
 - server-port changes only the port: the address stays 127.0.0.1 until unastar.toml names another, where BDS listens on every address (docs/guides/server-properties.md): `platform.server_config`
 - spawning loaded columns, restoring their actors and unloading take at most 4 ms of a tick each; sending is paced by acknowledgements and the queue of the transport: `world.chunk_ticking`
 - the autosave budget (4 chunks copied per tick, every player and up to 64 changed chunks in the last tick of a save, 32 writes at once) is ours: `world.persistence`
 - the autosave interval (60 s from the end of one save to the start of the next) is ours: `world.persistence`
 - the content log is always our log; the keys of scripts, their debugger, diagnostics and error reports have nothing to act on, because plugins are WebAssembly here: `platform.server_config`
+- the liquid layer holds `water` where BDS names `flowing_water` in seagrass, kelp and coral fans: the same liquid of the same depth: `world.liquids`
 - the strict and threshold settings of the authority are the protection levels of unastar.toml (docs/guides/protection.md): `platform.server_config`
+- ticks due in one game tick run in the order scheduled: BDS repeats an order at one place and has another for the same scene elsewhere, so receding spreads and sources made between two sources can differ: `world.liquids`
 - what a player says takes from its relay budget by its size with the names in, and is refused with commands.generic.too.many.requests when that is spent; over 16 selectors or 8 KiB of text are refused with commands.generic.invalidMessage: `interface.chat`
 

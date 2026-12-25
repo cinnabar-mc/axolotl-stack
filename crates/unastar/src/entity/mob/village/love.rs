@@ -40,8 +40,10 @@ const FOOD: [(&str, u32); 4] = [
 ];
 /// What makes a villager willing.
 const MEAL: u32 = 12;
-/// How long a courted villager waits for the other one.
-pub const COURT_TICKS: u64 = 300;
+/// How long two villagers are together before the birth. BDS 1.26.51's have no child
+/// sooner than 320 ticks after they got bread or after the last one, and nothing else
+/// but the food keeps them from the next.
+pub const COURT_TICKS: u64 = 320;
 /// How close the two must be for a child.
 const TOUCH: f64 = 3.0;
 

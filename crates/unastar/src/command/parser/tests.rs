@@ -74,11 +74,11 @@ pub(crate) struct OverloadLine {
     pub text: String,
 }
 
-/// Every overload of every captured command, with its required parameters
-/// and with all of them.
+/// Every overload of every command the schema knows, `/help` too, with its required
+/// parameters and with all of them.
 pub(crate) fn every_overload(schema: &CommandSchema) -> Vec<OverloadLine> {
     let mut lines = Vec::new();
-    for command in &schema.syntax().commands {
+    for command in schema.commands() {
         for (index, overload) in command.overloads.iter().enumerate() {
             let required = overload.params.iter().take_while(|p| !p.optional).count();
             let mut counts = vec![required, overload.params.len()];

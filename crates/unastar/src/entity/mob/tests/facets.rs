@@ -9,6 +9,8 @@ use glam::{DVec3, IVec3};
 use jolyne::valentine::actor_flags;
 use jolyne::valentine::types::EnumsActorEvent;
 use jolyne::valentine::{McpePacket, McpePacketData};
+use rand::SeedableRng;
+use rand::rngs::StdRng;
 use tokio::sync::mpsc;
 use unastar_data::actor_components::body::ActorDamageCause;
 
@@ -33,6 +35,9 @@ use crate::entity::systems::physics::collides_with_blocks;
 use crate::entity::xp_orb::XpOrb;
 use crate::registry::BlockRegistry;
 use crate::registry::collision::Aabb;
+use crate::server::game::explosion::ExplosionRandom;
+use crate::server::game::fire::FireRandom;
+use crate::server::game::random_ticks::RandomTickRandom;
 use crate::server::game::{GameServer, ServerConfig, world_stack};
 use crate::world::chunk::Chunk;
 use crate::world::ecs::{ChunkData, ChunkManager, ChunkPosition, ChunkViewers};
@@ -106,7 +111,11 @@ pub(super) fn arena_of(
         ..ServerConfig::default()
     });
     let world = server.ecs.world_mut();
+    // Every source a mob's doings draw from: two arenas of one seed go alike.
     world.insert_resource(EntityRandom::seeded(seed));
+    world.insert_resource(ExplosionRandom::seeded(seed));
+    world.insert_resource(FireRandom::seeded(seed));
+    world.insert_resource(RandomTickRandom(StdRng::seed_from_u64(seed)));
     *world.resource_mut::<Difficulty>() = difficulty;
     crate::world::clock::set_time(world, MIDNIGHT);
     let (tx, rx) = mpsc::channel(1 << 16);
@@ -328,6 +337,11 @@ impl Arena {
     /// The player, two blocks west of `mob`, punches it with less health left
     /// than a punch deals through any armour.
     pub(super) fn kill_by_player(&mut self, mob: Entity) {
+        assert!(self.last_blow_by_player(mob), "it dies");
+    }
+
+    /// The blow of [`Self::kill_by_player`]; whether it killed.
+    pub(super) fn last_blow_by_player(&mut self, mob: Entity) -> bool {
         let player = self.player;
         let world = self.world();
         world.get_mut::<Health>(mob).unwrap().current = 0.1;
@@ -335,7 +349,7 @@ impl Arena {
         world.get_mut::<Position>(player).unwrap().0 =
             feet + DVec3::new(-2.0, crate::entity::PLAYER_EYE_HEIGHT, 0.0);
         combat::player_attack(world, player, mob, &Default::default());
-        assert!(world.get::<Dead>(mob).is_some());
+        world.get_entity(mob).is_err() || world.get::<Dead>(mob).is_some()
     }
 }
 

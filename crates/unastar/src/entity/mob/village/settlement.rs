@@ -705,12 +705,12 @@ mod tests {
         for near in [bed(joins + 1, 64), bed(0, 129), bed(0, 140)] {
             assert_eq!(settle(&mut villages, near), None, "{near}");
             assert_eq!(villages.of_place(near), None, "{near}");
-            villages.release(near);
+            villages.release(near, false);
         }
         assert!(settle(&mut villages, bed(0, 141)).is_some(), "53 above");
         let off = joins + 1;
         assert_eq!(settle(&mut villages, bed(off, 64)), None);
-        villages.release(bed(0, 64));
+        villages.release(bed(0, 64), false);
         villages.forget_empty();
         assert!(villages.get(first).is_none());
         let second = villages.found(bed(off, 64)).expect("room now");
@@ -760,12 +760,12 @@ mod tests {
         // A bell two villagers claim.
         villages.claim(bed(5, 64));
         villages.claim(bed(5, 64));
-        villages.release(bed(0, 64));
-        villages.release(bed(5, 64));
+        villages.release(bed(0, 64), false);
+        villages.release(bed(5, 64), false);
         villages.forget_empty();
         assert_eq!(villages.len(), (1, 1));
-        villages.release(bed(5, 64));
-        villages.release(bed(5, 64));
+        villages.release(bed(5, 64), false);
+        villages.release(bed(5, 64), false);
         villages.forget_empty();
         assert_eq!(villages.len(), (0, 0));
         assert!(villages.away.is_empty());
@@ -796,7 +796,7 @@ mod tests {
             }
             assert_eq!(size(&villages, id)[0], MAX_SPAN + 1);
             for x in [0, -64, -96] {
-                villages.release(bed(x * side, 64));
+                villages.release(bed(x * side, 64), false);
             }
             assert_eq!(size(&villages, id), [MAX_SPAN + 1, 25, 65]);
             let bounds = villages.get(id).unwrap().bounds();

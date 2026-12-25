@@ -13,6 +13,10 @@
 //!   near, unless the world is peaceful or `doMobSpawning` is off.
 //! - A player's hit on the creaking makes the heart ooze: two or three resin
 //!   clumps on the logs around it, once in [`QUIET_TICKS`].
+//!   Its clients see a trail from the one to the other ([`trail`]).
+//! - A comparator reads how near its creaking is: 15 beside it, 0 without one or 32
+//!   blocks away. One the world grew itself gives 20 to 24 experience when it is broken
+//!   (`block_drops`).
 //! - A broken heart's creaking twitches and falls apart.
 //!
 //! A heart has one creaking at most. The creaking remembers its heart (its
@@ -21,7 +25,8 @@
 //! after the heart called another is not bound and crumbles.
 //!
 //! Not measured. The hours, the 34 blocks and what ends the creaking are the
-//! vanilla definition's; the places, times and counts are Java Edition's.
+//! vanilla definition's; the places, times and counts are Java Edition's. The trail's
+//! fields are those public servers and translators send.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -31,16 +36,17 @@ use glam::{DVec3, IVec3};
 use rand::Rng;
 use rand::seq::SliceRandom;
 use unastar_data::actor_identifiers::ActorType;
+use zuri_nbt::{NBTTag, tag};
 
 use super::block_update::support::{Face, multiface_bits};
-use super::blocks::set_block;
+use super::blocks::{layer_at, set_block, show_layer, store_layer};
 use super::types::{BlockRegistryResource, block_network_ids};
 use crate::ecs::TickCounter;
 use crate::entity::EntityRandom;
 use crate::entity::components::{GameMode, Player, Position};
 use crate::entity::mob::components::{Home, SelfEvent};
 use crate::entity::mob::events::fire_named;
-use crate::entity::mob::net::sound::{body_centre, play_level_sound};
+use crate::entity::mob::net::sound::{body_centre, level_event_generic, play_level_sound};
 use crate::entity::mob::state::Dead;
 use crate::entity::mob::{ActorReference, MobKind, SpawnCause, spawn_mob_as};
 use crate::entity::systems::BlockSource;
@@ -48,6 +54,7 @@ use crate::entity::systems::physics::collides_with_blocks;
 use crate::registry::block::{BlockId, StateValue};
 use crate::registry::collision::Aabb;
 use crate::world::Chunk;
+use crate::world::chunk::blocks::WATER;
 use crate::world::ecs::{BlockChanged, ChunkData};
 use crate::world::rules::{Difficulty, GameRules, WorldTime};
 
@@ -74,6 +81,12 @@ const QUIET_TICKS: u64 = 100;
 const CLUMPS: (u32, u32) = (2, 3);
 const OOZE_STEPS: u32 = 2;
 const OOZE_LOGS: usize = 64;
+
+/// How far a creaking is heard by a comparator.
+const HEARD: f64 = 32.0;
+/// `LevelEvent` of the trail between a heart and its creaking, and its particles.
+const TRAIL: i32 = 9816;
+const TRAIL_PARTICLES: i32 = 20;
 
 const CREAKING: &str = "minecraft:creaking";
 const CALLED: &str = "minecraft:entity_spawned_by_creaking_heart";
@@ -198,7 +211,7 @@ fn watch_chunks(
 fn heart_of(world: &World, creaking: Entity) -> Option<IVec3> {
     let kind = world.get::<MobKind>(creaking)?;
     let home = world.get::<Home>(creaking)?;
-    (kind.0.actor_type == ActorType::Creaking).then(|| home.0.floor().as_ivec3())
+    (kind.0.actor_type == Some(ActorType::Creaking)).then(|| home.0.floor().as_ivec3())
 }
 
 /// `is_bound_to_creaking_heart`: the heart `creaking` came from still stands and
@@ -236,10 +249,49 @@ pub(crate) fn home_event(world: &mut World, creaking: Entity, event: HeartEvent)
         HeartEvent::Crumbling => heart.creaking = None,
         HeartEvent::HurtByPlayer if now >= heart.oozes_from => {
             heart.oozes_from = now + QUIET_TICKS;
+            trail(world, creaking, pos);
             ooze(world, pos);
         }
         HeartEvent::HurtByPlayer => {}
     }
+}
+
+/// What a comparator reads from the heart at `pos`; `None` for another block.
+pub(crate) fn comparator_signal(world: &World, pos: IVec3) -> Option<u8> {
+    let heart = world
+        .get_resource::<CreakingHearts>()?
+        .hearts
+        .get(&pos)?
+        .creaking;
+    let near = heart
+        .and_then(|creaking| world.get::<Position>(creaking))
+        .map_or(HEARD, |at| at.0.distance(pos.as_dvec3() + 0.5).min(HEARD));
+    Some(15 - (near / HEARD * 15.0).floor() as u8)
+}
+
+/// Particles go from `creaking`, which was hit, to its heart at `pos`.
+fn trail(world: &World, creaking: Entity, pos: IVec3) {
+    let Some(at) = body_centre(world, creaking) else {
+        return;
+    };
+    let heart = pos.as_dvec3() + 0.5;
+    let mut fields = tag::Compound::default();
+    for (key, amount) in [("CreakingAmount", 0), ("HeartAmount", TRAIL_PARTICLES)] {
+        fields.0.insert(key.into(), NBTTag::Int(tag::Int(amount)));
+    }
+    for (key, place) in [
+        ("CreakingX", at.x),
+        ("CreakingY", at.y),
+        ("CreakingZ", at.z),
+        ("HeartX", heart.x),
+        ("HeartY", heart.y),
+        ("HeartZ", heart.z),
+    ] {
+        let place = NBTTag::Float(tag::Float(place as f32));
+        fields.0.insert(key.into(), place);
+    }
+    level_event_generic(world, at, TRAIL, fields);
+    play_level_sound(world, None, heart, "block.creaking_heart.trail", -1);
 }
 
 type Creakings = (Entity, &'static Home, &'static MobKind);
@@ -259,7 +311,7 @@ pub(crate) fn tick_hearts(world: &mut World, creakings: &mut QueryState<Creaking
     }
     let owned: HashMap<Entity, IVec3> = creakings
         .iter(world)
-        .filter(|(_, _, kind)| kind.0.actor_type == ActorType::Creaking)
+        .filter(|(_, _, kind)| kind.0.actor_type == Some(ActorType::Creaking))
         .map(|(creaking, home, _)| (creaking, home.0.floor().as_ivec3()))
         .collect();
     let now = world.resource::<TickCounter>().current;
@@ -424,7 +476,13 @@ fn ooze(world: &mut World, pos: IVec3) {
         let Some((at, clump)) = clump_place(world, pos) else {
             return;
         };
+        let is_source = |state| state == Some(*WATER);
+        let wet = is_source(world.block_at(at)) || is_source(layer_at(world, at));
         set_block(world, at, clump, false);
+        // The water it came into stays around it.
+        if wet && let Some(chunk) = store_layer(world, at, *WATER) {
+            show_layer(world, chunk, at);
+        }
         let block = block_network_ids(world).to_wire(clump) as i32;
         let centre = at.as_dvec3() + DVec3::splat(0.5);
         play_level_sound(world, None, centre, "place", block);
@@ -474,6 +532,7 @@ fn clump_on(world: &World, cell: IVec3, holder: Face) -> Option<u32> {
     let (_, bit) = bits.iter().find(|(face, _)| *face == holder)?;
     let has = match block.block_id() {
         BlockId::AIR => 0,
+        _ if state == *WATER => 0,
         BlockId::RESIN_CLUMP => match resin.state_value(state, property)? {
             StateValue::Int(has) => has,
             _ => return None,

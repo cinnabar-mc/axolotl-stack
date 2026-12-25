@@ -167,7 +167,7 @@ pub fn register_component_kinds(
             // The command block minecart shows its command block's.
             let (container_type, size) = entity
                 .get::<MobKind>()
-                .and_then(|kind| container_data(kind.0.actor_type))
+                .and_then(|kind| container_data(kind.0.actor_type?))
                 .unwrap_or((config.screen.wire_type(), config.size as i32));
             show_container(entity, container_type, size);
             // On BDS 1.26.51's villager and panda summons, not on the piglin's.

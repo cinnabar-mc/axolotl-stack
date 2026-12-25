@@ -4,7 +4,8 @@
 //!
 //! The range, the second between two looks and that spectators do not count are
 //! Java Edition's, not measured. What a key
-//! does, and that a vault does not wake for those it paid, is in `utility::vault`. A vault waits for
+//! does, that a vault does not wake for those it paid, and what one that is awake
+//! shows, is in `utility::vault`. A vault waits for
 //! its next look with a scheduled block tick; one whose wait a restart forgot
 //! goes on when a block beside it changes.
 
@@ -13,13 +14,15 @@ use glam::{DVec3, IVec3};
 
 use super::NEIGHBOURS;
 use crate::entity::PLAYER_EYE_HEIGHT;
-use crate::entity::components::{GameMode, Health, Player, Position};
+use crate::entity::components::{GameMode, Health, Player, Position, RuntimeEntityId};
 use crate::entity::mob::net::sound::level_event;
 use crate::entity::systems::BlockSource;
 use crate::registry::block::{BlockEntry, BlockId, StateValue};
 use crate::server::game::blocks::write_block;
 use crate::server::game::scheduled::{is_scheduled, schedule};
-use crate::server::game::utility::{pay_from_vault, rewarded_by_vault};
+use crate::server::game::utility::{
+    pay_from_vault, put_vault_to_sleep, rewarded_by_vault, show_vault,
+};
 use crate::world::scoreboard::PlayerUniqueId;
 
 const EVERY: u64 = 20;
@@ -65,33 +68,45 @@ pub(super) fn check(world: &mut World, pos: IVec3, entry: &BlockEntry, state: u3
         _ => return true,
     };
     let paid = rewarded_by_vault(world, pos);
-    let near = player_within(world, pos.as_dvec3() + 0.5, range, &paid);
-    if near == (turned == "active")
+    let near = players_within(world, pos.as_dvec3() + 0.5, range, &paid);
+    if near.is_empty() != (turned == "active")
         && let Some(next) = entry.with_state_value(state, STATE, StateValue::Str(turned))
     {
         if turned == "active" {
             level_event(world, pos.as_dvec3(), WAKING, 0);
         }
         write_block(world, pos, next, false);
+        if turned == "inactive" {
+            put_vault_to_sleep(world, pos);
+        }
+    }
+    if !near.is_empty() {
+        show_vault(world, pos, entry, state, &near);
     }
     true
 }
 
-/// Whether a player other than those of `but` is within `range` of `middle`.
-fn player_within(world: &mut World, middle: DVec3, range: f64, but: &[i64]) -> bool {
+/// The players other than those of `but` within `range` of `middle`, by the ids their
+/// clients know them by.
+fn players_within(world: &mut World, middle: DVec3, range: f64, but: &[i64]) -> Vec<i64> {
     let mut players = world.query_filtered::<(
         &Position,
         &GameMode,
         &Health,
         Option<&PlayerUniqueId>,
+        Option<&RuntimeEntityId>,
     ), bevy_ecs::prelude::With<Player>>();
-    players.iter(world).any(|(at, mode, health, id)| {
-        let feet = at.0 - DVec3::Y * PLAYER_EYE_HEIGHT;
-        *mode != GameMode::Spectator
-            && !id.is_some_and(|id| but.contains(&id.0))
-            && health.current > 0.0
-            && feet.distance_squared(middle) <= range * range
-    })
+    players
+        .iter(world)
+        .filter(|(at, mode, health, id, _)| {
+            let feet = at.0 - DVec3::Y * PLAYER_EYE_HEIGHT;
+            **mode != GameMode::Spectator
+                && !id.is_some_and(|id| but.contains(&id.0))
+                && health.current > 0.0
+                && feet.distance_squared(middle) <= range * range
+        })
+        .map(|(.., id)| id.map_or(0, |id| id.0))
+        .collect()
 }
 
 #[cfg(test)]
@@ -101,6 +116,7 @@ mod tests {
     use crate::registry::BlockRegistry;
     use crate::server::game::blocks::set_block;
     use crate::server::game::chunk_work::tick_chunks;
+    use jolyne::valentine::McpePacketData;
 
     /// A vault sleeps while nobody is near, wakes for a player that comes and
     /// sleeps again when it goes, but not for a spectator.
@@ -108,6 +124,7 @@ mod tests {
     fn a_vault_wakes_for_a_player_near_it() {
         let mut h = Harness::new();
         let player = h.player("Visitor", false);
+        h.view_chunk(player);
         let world = h.world();
         let at = IVec3::new(3, 64, 3);
         let vault = BlockRegistry::vanilla()
@@ -138,5 +155,18 @@ mod tests {
         assert_eq!(state_with(GameMode::Survival, 3.9), awake);
         assert_eq!(state_with(GameMode::Survival, 4.4), awake);
         assert_eq!(state_with(GameMode::Survival, 4.6), asleep);
+        // It woke once, seen at its corner.
+        let woke: Vec<_> = h
+            .sent(player)
+            .into_iter()
+            .filter_map(|packet| match packet {
+                McpePacketData::LevelEventPacket(event) if event.event_id == WAKING => {
+                    let corner = [event.position.x, event.position.y, event.position.z];
+                    Some((corner, event.data))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(woke, [([3.0, 64.0, 3.0], 0)]);
     }
 }

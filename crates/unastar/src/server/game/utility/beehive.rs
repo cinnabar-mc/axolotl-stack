@@ -247,7 +247,7 @@ fn house(world: &mut World, pos: IVec3, bees: Vec<Occupant>) {
 pub(super) fn returned(world: &mut World, bee: Entity, pos: IVec3) {
     let is_bee = world
         .get::<MobKind>(bee)
-        .is_some_and(|kind| kind.0.actor_type == ActorType::Bee);
+        .is_some_and(|kind| kind.0.actor_type == Some(ActorType::Bee));
     if !is_bee || world.get::<Dead>(bee).is_some() || hive_at(world, pos).is_none() {
         return;
     }

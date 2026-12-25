@@ -12,8 +12,9 @@
 //! glides' measured lengths disagree with any single phase by up to two
 //! ticks. So each glide is replayed through [`tick_gliding`] for every length
 //! within two ticks of the measured one, and one of them must end with BDS's
-//! damage; the glide that BDS stopped must stop within two ticks of BDS's
-//! stamp, at the same damage.
+//! damage. The glide BDS ended itself must end at the same damage, but not in as many
+//! ticks as the capture has inputs (239): that session's server stood still for a
+//! second, and it is its ticks that count. [`GLIDES_LEFT`] has the ticks.
 
 use bevy_ecs::prelude::*;
 use jolyne::valentine::McpePacketData;
@@ -119,7 +120,7 @@ fn glide(damage: i32, ticks: u64) -> (i32, Option<u64>) {
             },
         ))
         .id();
-    let mut players = world.query::<(Entity, &PlayerState)>();
+    let mut players = world.query::<Gliders>();
     let mut stopped = None;
     for tick in 1..=ticks {
         tick_gliding(&mut world, &mut players);
@@ -153,15 +154,65 @@ fn gliding_wears_the_elytra_like_bds() {
             Some(stop) => {
                 let (ours, stopped) = glide(damage, LANDINGS[index] - start);
                 assert_eq!(ours, bds_damage, "the stopped glide's damage");
-                let stopped = stopped.expect("the glide stops by itself") as i64;
-                assert!(
-                    (stopped - (stop - start) as i64).abs() <= 2,
-                    "stopped after {stopped} ticks, BDS after {}",
-                    stop - start
-                );
+                let stopped = stopped.expect("the glide stops by itself");
+                assert!(stopped <= stop - start, "stopped after {stopped} ticks");
             }
         }
     }
+}
+
+/// The damage of an elytra out of 432, and how many inputs a glide with it lasts, the
+/// one that opens it counted: `worn_*` of
+/// `crates/bds-sweep/testdata/bds-1.26.51-movement-glide.json`, two sessions alike.
+const GLIDES_LEFT: [(i32, u64); 4] = [(420, 219), (428, 59), (429, 39), (430, 19)];
+
+#[test]
+fn the_wear_that_leaves_one_use_ends_the_glide() {
+    for (damage, inputs) in GLIDES_LEFT {
+        assert_eq!(glide(damage, 300), (431, Some(inputs)), "{damage}");
+    }
+}
+
+/// An elytra closed before its 20 ticks are over is not worn, however often it opens
+/// again (BDS 1.26.51, `corpus-elytra.json`: ten glides of 15 inputs cost nothing, and
+/// each of 19 a point), also when it opens again within the same tick.
+#[test]
+fn closing_an_elytra_starts_its_wear_anew() {
+    let run = |glide: u32, closed: u32| {
+        let mut world = World::new();
+        world.insert_resource(crate::entity::EntityRandom::seeded(3));
+        let mut armour = ArmourInventory::default();
+        armour
+            .set_chestplate(crate::item::test_support::stack(ELYTRA, 1))
+            .unwrap();
+        let player = world
+            .spawn((
+                armour,
+                GameMode::Survival,
+                PlayerState::default(),
+                PlayerMotion::spawned(glam::DVec3::new(0.5, 100.0, 0.5)),
+            ))
+            .id();
+        let mut players = world.query::<Gliders>();
+        for _ in 0..10 {
+            let mut motion = world.get_mut::<PlayerMotion>(player).unwrap();
+            // The glide before this one closed.
+            motion.body.gliding = true;
+            motion.end_glide();
+            motion.body.gliding = true;
+            for tick in 0..glide + closed {
+                let mut state = world.get_mut::<PlayerState>(player).unwrap();
+                state.gliding = tick < glide;
+                tick_gliding(&mut world, &mut players);
+            }
+        }
+        let armour = world.get::<ArmourInventory>(player).unwrap();
+        durability_damage(armour.chestplate())
+    };
+    assert_eq!(run(15, 3), 0);
+    assert_eq!(run(15, 2), 0);
+    assert_eq!(run(15, 0), 0);
+    assert_eq!(run(19, 2), 10);
 }
 
 /// The glider hears of each wear (Unbreaking sweep: the points a glide wore
@@ -179,7 +230,7 @@ fn gliding_reports_the_worn_elytra() {
         .set_chestplate(with_durability_damage(&elytra, 7))
         .unwrap();
     world.get_mut::<PlayerState>(player).unwrap().gliding = true;
-    let mut players = world.query::<(Entity, &PlayerState)>();
+    let mut players = world.query::<Gliders>();
     for _ in 0..2 * WEAR_INTERVAL {
         tick_gliding(world, &mut players);
     }
@@ -224,7 +275,7 @@ fn no_glide_without_an_elytra_with_two_durability_left() {
                 },
             ))
             .id();
-        let mut players = world.query::<(Entity, &PlayerState)>();
+        let mut players = world.query::<Gliders>();
         tick_gliding(&mut world, &mut players);
         assert_eq!(
             world.get::<PlayerState>(player).unwrap().gliding,

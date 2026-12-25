@@ -336,3 +336,66 @@ fn hoppers_keep_the_clock_of_bds() {
         assert_eq!(ours, bds, "{name}");
     }
 }
+
+/// A hopper puts disc 11 into a jukebox and the one below gets it 1,442 ticks later;
+/// a comparator beside reads it for as long.
+#[test]
+fn a_hopper_takes_a_disc_when_it_ended_as_on_bds() {
+    let cases = cases("order_rest");
+    let recorded: Vec<[u64; 2]> = (cases.iter())
+        .filter(|(name, _)| name.starts_with("jukebox"))
+        .map(|(_, case)| {
+            let rows = case["rows"].as_array().unwrap();
+            let discs = |what: &str, held: usize| {
+                (rows.iter().rev())
+                    .find(|row| {
+                        row[1] == what && row[2].as_array().is_some_and(|d| d.len() == held)
+                    })
+                    .and_then(|row| row[0].as_u64())
+                    .unwrap()
+            };
+            let reads: Vec<u64> = (rows.iter())
+                .filter(|row| row[1] == "comparator")
+                .map(|row| row[0].as_u64().unwrap())
+                .collect();
+            // From when the hopper above is empty again.
+            [
+                discs("in hopper", 1) - discs("in above", 0),
+                reads[2] - reads[1],
+            ]
+        })
+        .collect();
+    assert!(recorded.len() >= 8);
+    assert!(recorded.iter().all(|times| *times == [1442, 1442]));
+
+    let mut scene = Scene::new(1);
+    scene.set([0, 0, 0], "hopper", Some(0));
+    scene.set([0, 1, 0], "jukebox", None);
+    scene.set([0, 2, 0], "hopper", Some(0));
+    let jukebox = ORIGIN + IVec3::Y;
+    for _ in 0..20 {
+        scene.server_tick();
+    }
+    scene.put([0, 2, 0], "music_disc_11", 1);
+    let read = |scene: &mut Scene| {
+        crate::server::game::jukebox::comparator_signal(scene.world(), jukebox).unwrap()
+    };
+    let (mut went_in, mut came_out) = (None, None);
+    for tick in 0..1_500u64 {
+        scene.server_tick();
+        let discs = scene.items([0, 0, 0]).unwrap() + scene.items([0, 2, 0]).unwrap();
+        let inside = read(&mut scene);
+        assert_eq!(
+            discs + u64::from(inside == 11),
+            1,
+            "none lost, none doubled"
+        );
+        if inside == 11 {
+            went_in.get_or_insert(tick);
+        } else if went_in.is_some() {
+            came_out.get_or_insert(tick);
+        }
+    }
+    assert_eq!(scene.items([0, 0, 0]), Some(1));
+    assert_eq!(came_out.unwrap() - went_in.unwrap(), 1442);
+}

@@ -6,8 +6,9 @@
 //! do not break it. How a player rows it is `unastar_rules::boat`, with the
 //! share of its speed water and each block leave it; how deep it floats is
 //! from `unastar-data/data/measured/technical/boats.json`. Provisional: how
-//! an empty boat slows down and how fast water lifts one. Waves are missing:
-//! BDS's boats bob by about 0.035, ours lie still.
+//! an empty boat slows down, how fast water lifts one, and that flowing water
+//! carries one no player is in as it carries a dropped item. Waves are
+//! missing: BDS's boats bob by about 0.035, ours lie still.
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
@@ -22,7 +23,9 @@ use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::components::BuoyantConfig;
 use crate::entity::mob::components::vehicle::{OutOfControl, Stackable};
 use crate::entity::riding::place::facing;
-use crate::entity::systems::physics::{LayeredBlocks, cell_liquid, move_aabb_among};
+use crate::entity::systems::physics::{
+    LayeredBlocks, cell_liquid, liquid_current, move_aabb_among,
+};
 use crate::registry::collision::Aabb;
 
 /// Share of its vertical speed a boat keeps in the air (measured).
@@ -283,6 +286,11 @@ pub(super) fn tick(world: &mut World, boat: Entity, reports: &mut SteerReports, 
         has_driver: driver.is_some(),
         adrift: world.get::<OutOfControl>(boat).is_some(),
     };
+    // The formula of a rowed boat is BDS's on still water; what a current adds
+    // to it is not measured, so its driver's client is not contradicted.
+    if driver.is_none() && hull.medium(&*world, feet, on_ground).surface.is_some() {
+        from.velocity += liquid_current(&*world, hull.aabb(feet)).with_y(0.0);
+    }
     let turn = steer::take(&*world, &hull, from, &mut helm, &reports, &steered);
     if let Some(player) = driver {
         steer::send_corrections(world, player, &turn.corrections);

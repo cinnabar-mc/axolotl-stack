@@ -333,7 +333,11 @@ pub(crate) fn player_record(world: &World, entity: Entity) -> Option<(uuid::Uuid
         air: world
             .get::<crate::entity::player_life::breath::PlayerBreath>(entity)
             .filter(|_| !dead)
-            .map_or(crate::storage::default_air(), |breath| breath.air),
+            .map_or(crate::storage::default_air(), |breath| {
+                // A pack's player can have more; the record keeps vanilla's.
+                let (least, most) = (crate::storage::LOWEST_AIR, crate::storage::default_air());
+                breath.air.clamp(least, most)
+            }),
         inventory: inventory
             .map(|inventory| inventory.0.slots().iter().map(Into::into).collect())
             .unwrap_or_default(),
@@ -558,14 +562,12 @@ impl GameServer {
         ecs.world_mut().insert_resource(ItemEntityIdCounter(100000));
         maps::install(ecs.world_mut());
         ecs.world_mut().init_resource::<StreamStats>();
-        ecs.world_mut().init_resource::<hunger::ExhaustionValues>();
         // Player damage, death and respawn; players respawn where the
         // template spawns them until the runtime resolves the world spawn.
         crate::entity::player_life::install(
             ecs.world_mut(),
             crate::server::connect::spawn_to_dvec3(&world_template.start_game_template.position),
-        )
-        .expect("vanilla player definition");
+        );
 
         // A server configured to run another dimension runs only that one.
         let rules = if home == Dimension::Overworld {
@@ -761,12 +763,12 @@ impl GameServer {
                 .before(inventory::apply_inventory)
                 .before(blocks::apply_block_actions),
         );
-        // Gliding needs a usable elytra and wears it, right after the input
-        // that started or continued the glide.
+        // Gliding needs a usable elytra and wears it, before the tick's input moves
+        // the player: the one whose wear ends the glide already falls.
         ecs.schedule_mut().add_systems(
             elytra::tick_gliding
                 .in_set(PacketApplySet)
-                .after(movement::apply_movement),
+                .before(movement::apply_movement),
         );
         // The sneak a shield needs counts this tick's input before any hit
         // of the tick: players' attacks and `/damage` (`run_commands`, after
@@ -951,6 +953,7 @@ impl GameServer {
                 crate::entity::projectile::cloud::tick_clouds,
                 crate::entity::projectile::firework::tick_rockets,
                 crate::entity::projectile::eye::tick_eyes,
+                crate::entity::projectile::ominous::tick_item_spawners,
             )
                 .chain()
                 .in_set(PhysicsSet)
@@ -1066,6 +1069,7 @@ impl GameServer {
                 containers::begin_tick,
                 utility::begin_tick,
                 chunk_work::tick_chunks,
+                nature::lift_by_geysers,
                 crackle::crackle,
             )
                 .chain()
@@ -1124,8 +1128,11 @@ impl GameServer {
                 .after(containers::end_tick),
         );
         // Jukeboxes: ticks playing and the actor data changed last tick.
-        ecs.schedule_mut()
-            .add_systems(jukebox::tick_jukeboxes.in_set(EntityLogicSet));
+        ecs.schedule_mut().add_systems(
+            jukebox::tick_jukeboxes
+                .in_set(EntityLogicSet)
+                .before(redstone::decide),
+        );
         // Mobs dancing to them, and allays healing.
         ecs.schedule_mut().add_systems(
             (

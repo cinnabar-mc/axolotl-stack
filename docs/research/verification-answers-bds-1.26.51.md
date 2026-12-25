@@ -143,5 +143,5 @@ Fixture: `crates/unastar-data/data/measured/mobs/census.json` (`technical.py run
 - **What they leave**: 24 kills by the player's blow, 4 by a fall and 4 by `/kill` for 112 kinds: items with how many kills gave them, and the experience of each kill.
   Orbs of one kill can be paid with the next, so single numbers of experience are not exact, their range is.
 
-Ours, read and not run: the seven horses and llamas, the camels, the frog and the goat have no rule of their own (`mob/native.rs`), so they would lose what
-others lose. Everything else waits for the test.
+Ours: the camels, the frog and the goat are spared by the `damage_modifier` of their `minecraft:damage_sensor` (-4, -5 and -10), the seven horses and llamas by a rule of
+their class (`mob/native.rs`). The fox falls like the others; its five safe blocks of the Minecraft Wiki are not BDS's.

@@ -1,7 +1,8 @@
 //! The player's behaviour-pack facts the life systems use, compiled once from
-//! the vanilla `minecraft:player` definition: its collision box, its
+//! the `minecraft:player` definition, vanilla or of a pack ([`of_pack`]): its collision box, its
 //! `minecraft:hurt_on_condition` rows (lava), its `minecraft:breathable` air
-//! supply, its `minecraft:experience_reward` death payout and the shoulders its
+//! supply, its `minecraft:attack` and `minecraft:insomnia`, its
+//! `minecraft:experience_reward` death payout and the shoulders its
 //! `minecraft:rideable` lets parrots sit on.
 
 use std::sync::Arc;
@@ -19,6 +20,8 @@ use crate::entity::mob::components::hurt_on_condition::{
 };
 use crate::entity::mob::components::loot::{self, RewardError};
 use crate::entity::mob::components::riding::{self, RideableConfig, RidingError};
+use crate::server::game::hunger::ExhaustionValues;
+use crate::world::rules::WorldTime;
 
 /// Why the player definition cannot drive the life systems.
 #[derive(Debug, Error)]
@@ -44,6 +47,11 @@ pub enum PlayerRulesError {
     UnsupportedQuery(Arc<str>),
     #[error("player minecraft:breathable: {0}")]
     UnsupportedBreathable(&'static str),
+    #[error(
+        "player minecraft:attack: damage is not a number from 0 to {}",
+        MOST_DAMAGE
+    )]
+    UnsupportedAttack,
 }
 
 /// Compiled player facts (a resource inserted by `player_life::install`).
@@ -59,6 +67,11 @@ pub struct PlayerRules {
     /// `minecraft:experience_reward` `on_death`: the experience a dying
     /// player drops.
     pub experience_on_death: Option<Arc<Expr>>,
+    /// `minecraft:attack`: what a bare hand deals.
+    pub attack: f32,
+    /// `minecraft:insomnia`: the ticks awake from which phantoms come; `None`
+    /// without the component.
+    pub insomnia: Option<u32>,
     /// `minecraft:rideable`, which every player carries as a component.
     pub shoulders: RideableConfig,
 }
@@ -121,7 +134,67 @@ impl BreathRules {
     }
 }
 
+const ATTACK: &str = "minecraft:attack";
+const INSOMNIA: &str = "minecraft:insomnia";
+/// The most a bare hand deals (ours), as an item's `minecraft:damage`.
+const MOST_DAMAGE: f64 = 32_767.0;
+
+/// The components of a player definition this server follows.
+const FOLLOWED: [&str; 7] = [
+    ATTACK,
+    "minecraft:breathable",
+    "minecraft:exhaustion_values",
+    "minecraft:experience_reward",
+    "minecraft:hurt_on_condition",
+    INSOMNIA,
+    "minecraft:rideable",
+];
+
+/// The player definition of a pack as this server plays it: the vanilla one with
+/// the pack's [`FOLLOWED`] components, and what else the pack changes, which has no
+/// effect. An error when what is followed cannot be.
+pub(crate) fn of_pack(pack: &ActorDefinition) -> Result<(ActorDefinition, Vec<String>), String> {
+    let name = ActorType::Player.name();
+    let vanilla = unastar_data::actor_definitions::get(name)
+        .ok_or(PlayerRulesError::MissingDefinition(name))
+        .map_err(|error| error.to_string())?;
+    let mut played = ActorDefinition::clone(vanilla);
+    for name in FOLLOWED {
+        match pack.components.get(name) {
+            Some(body) => played.components.insert(name.to_owned(), body.clone()),
+            None => played.components.remove(name),
+        };
+    }
+    PlayerRules::compile(&played).map_err(|error| error.to_string())?;
+    ExhaustionValues::of(&played)?;
+    let names = pack.components.keys().chain(vanilla.components.keys());
+    let mut ignored: Vec<String> = names
+        .filter(|name| pack.components.get(*name) != played.components.get(*name))
+        .cloned()
+        .collect();
+    ignored.sort_unstable();
+    ignored.dedup();
+    if pack.component_groups != vanilla.component_groups {
+        ignored.push("component_groups".into());
+    }
+    if pack.events != vanilla.events {
+        ignored.push("events".into());
+    }
+    if pack.description.properties != vanilla.description.properties {
+        ignored.push("properties".into());
+    }
+    Ok((played, ignored))
+}
+
 impl PlayerRules {
+    /// What a player's bare hand deals in `world`.
+    pub fn hand(world: &World) -> f32 {
+        world.get_resource::<Self>().map_or_else(
+            || unastar_data::melee::attack_damage(None),
+            |rules| rules.attack,
+        )
+    }
+
     /// Compile the vanilla player definition.
     pub fn vanilla() -> Result<Self, PlayerRulesError> {
         let name = ActorType::Player.name();
@@ -141,7 +214,23 @@ impl PlayerRules {
         if let Some(expr) = &reward.on_death {
             check_queries(expr)?;
         }
+        let attack = definition
+            .components
+            .get(ATTACK)
+            .ok_or(PlayerRulesError::MissingComponent(ATTACK))?;
+        let attack = attack.get("damage").and_then(|damage| damage.as_f64());
+        let attack = attack.filter(|damage| (0.0..=MOST_DAMAGE).contains(damage));
+        let insomnia = definition.components.contains_key(INSOMNIA);
+        let insomnia = insomnia
+            .then(|| component::<body::Insomnia>(definition))
+            .transpose()?
+            .map(|insomnia| {
+                let days = insomnia.days_until_insomnia.max(0.0);
+                (days * WorldTime::DAY_TICKS as f32) as u32
+            });
         Ok(Self {
+            attack: attack.ok_or(PlayerRulesError::UnsupportedAttack)? as f32,
+            insomnia,
             width: f64::from(collision.width.max(0.0)),
             height: f64::from(collision.height.max(0.0)),
             hurt_conditions: hurt.conditions,
@@ -222,6 +311,8 @@ mod tests {
             }
         );
         assert!(rules.experience_on_death.is_some());
+        assert_eq!(rules.attack, unastar_data::melee::attack_damage(None));
+        assert_eq!(rules.insomnia, Some(72_000));
         // One parrot sits on the left shoulder, a second on the right one.
         let shoulders = &rules.shoulders;
         assert_eq!((shoulders.seat_count, shoulders.pulls_in), (2, true));

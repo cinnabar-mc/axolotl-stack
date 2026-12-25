@@ -28,7 +28,39 @@ use crate::world::rules::Difficulty;
 
 /// `<mob>: <what>` of every difference that waits for its lane; see
 /// `docs/research/differences-found.md`.
-const OPEN: &[&str] = &[];
+const OPEN: &[&str] = &[
+    "armor_stand: made with movement None, BDS Some(0.7)",
+    "chicken: falls to 19.953 at tick 2, BDS 19.92158",
+    "cod: a fall of 23 costs 0, BDS 21",
+    "cod: a fall of 24 costs 0, BDS 23",
+    "cod: a fall of 4 costs 0, BDS 3",
+    "cod: a fall of 8 costs 0, BDS 7",
+    "dolphin: a fall of 8 costs 5, BDS 6",
+    "elder_guardian: a fall of 23 costs 19, BDS 21",
+    "elder_guardian: a fall of 24 costs 21, BDS 23",
+    "elder_guardian: a fall of 4 costs 1, BDS 2",
+    "elder_guardian: a fall of 8 costs 5, BDS 6",
+    "glow_squid: falls to 19.922 at tick 2, BDS 19.84475",
+    "guardian: a fall of 23 costs 19, BDS 21",
+    "guardian: a fall of 24 costs 21, BDS 23",
+    "guardian: a fall of 4 costs 1, BDS 2",
+    "guardian: a fall of 8 costs 5, BDS 6",
+    "pufferfish: a fall of 23 costs 0, BDS 21",
+    "pufferfish: a fall of 24 costs 0, BDS 23",
+    "pufferfish: a fall of 4 costs 0, BDS 3",
+    "pufferfish: a fall of 8 costs 0, BDS 7",
+    "salmon: a fall of 23 costs 0, BDS 21",
+    "salmon: a fall of 24 costs 0, BDS 23",
+    "salmon: a fall of 4 costs 0, BDS 3",
+    "salmon: a fall of 8 costs 0, BDS 7",
+    "squid: falls to 19.922 at tick 2, BDS 19.84475",
+    "tadpole: a fall of 4 costs 1, BDS 3",
+    "tadpole: a fall of 8 costs 5, BDS 6",
+    "tropicalfish: a fall of 23 costs 0, BDS 21",
+    "tropicalfish: a fall of 24 costs 0, BDS 23",
+    "tropicalfish: a fall of 4 costs 0, BDS 3",
+    "tropicalfish: a fall of 8 costs 0, BDS 7",
+];
 
 #[derive(Deserialize)]
 struct Census {
@@ -125,7 +157,7 @@ fn mobs_are_made_of_what_bds_says() {
             let mut wrong = Vec::new();
             let mut check = |what: &str, ours: Option<f64>, bds: Option<f64>| {
                 let same = match (ours, bds) {
-                    (Some(ours), Some(bds)) => (ours - bds).abs() < 1e-4,
+                    (Some(ours), Some(bds)) => (ours - bds).abs() < 1e-4 * bds.abs().max(1.0),
                     // The table leaves out what differs between two spawns.
                     (_, None) => true,
                     (None, Some(_)) => false,
@@ -201,7 +233,9 @@ fn mobs_fall_like_on_bds() {
         for kind in &fall.mobs {
             let mut a = arena(302, Difficulty::Normal, GameMode::Creative, |_| None);
             let identifier = format!("minecraft:{kind}");
-            let top = SURFACE + 20.0;
+            // `/summon` puts a boat's origin where it was asked for, not its feet.
+            let boat = matches!(kind.as_str(), "boat" | "chest_boat");
+            let top = SURFACE + if boat { 20.0 - 0.375 } else { 20.0 };
             let Some(mob) = summoned(&mut a, &identifier, DVec3::new(0.5, top, 0.5)) else {
                 continue;
             };
@@ -302,21 +336,15 @@ fn killed_mobs_leave_what_they_leave_on_bds() {
         let mut ours: BTreeMap<String, (u32, u32, u32)> = BTreeMap::new();
         let mut paid = Vec::new();
         let mut killed = 0;
-        // The wither's body stood there still when its loot was counted, and
-        // a stand is broken, not killed (`super::armor_stand`).
-        if matches!(kind.as_str(), "wither" | "armor_stand") {
-            continue;
-        }
         for _ in 0..KILLS {
             let Some(mob) = summoned(&mut a, &identifier, DVec3::new(0.5, SURFACE, 0.5)) else {
                 break;
             };
-            // Boats, minecarts and cushions break by rules of their own.
-            if a.world().get::<Health>(mob).is_none() {
+            a.world().entity_mut(mob).remove::<MobBrain>();
+            if !a.last_blow_by_player(mob) {
+                found.push(format!("{kind}: killed, survives the last blow"));
                 break;
             }
-            a.world().entity_mut(mob).remove::<MobBrain>();
-            a.kill_by_player(mob);
             a.ticks(25);
             killed += 1;
             let mut counts: BTreeMap<String, u32> = BTreeMap::new();

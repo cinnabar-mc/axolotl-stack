@@ -87,7 +87,9 @@ fn a_pot_holds_one_kind_and_drops_it() {
     assert_eq!(sounds(&packets, "block.decorated_pot.insert_fail").len(), 1);
     assert_eq!(arena.held().unwrap().count, 1);
     arena.0.put(0, ItemStack::empty());
+    arena.0.drain();
     arena.break_block(AT);
+    assert_eq!(sounds(&arena.0.drain(), "break_pot").len(), 1);
     let expected = ["decorated_pot", "stone"].map(|item| (format!("minecraft:{item}"), 1));
     assert_eq!(arena.dropped_names(), expected);
 }
@@ -119,6 +121,43 @@ fn a_block_for_world_builders_is_refused_with_a_word() {
 
 /// A pot keeps its sherds in the world; a pickaxe gives them back, and one that a
 /// client made up of anything else is a plain pot.
+/// A click makes the pot wobble before those who see it, once a tick; what is stored
+/// stands still.
+#[test]
+fn a_clicked_pot_wobbles() {
+    let how = |packets: &[McpePacketData]| -> Vec<u8> {
+        (packets.iter())
+            .filter_map(|packet| {
+                let McpePacketData::BlockActorDataPacket(data) = packet else {
+                    return None;
+                };
+                let NBTTag::Compound(actor) = actor_tag(data) else {
+                    return None;
+                };
+                match actor.0.get("animation") {
+                    Some(NBTTag::Byte(how)) => Some(how.0),
+                    _ => None,
+                }
+            })
+            .collect()
+    };
+    let mut arena = Arena::with("minecraft:decorated_pot");
+    arena.0.drain();
+    for (item, wobble) in [("minecraft:stone", 1), ("minecraft:diamond", 2)] {
+        arena.hold(item, 5);
+        arena.click(AT, TOP);
+        assert_eq!(how(&arena.0.drain()), [wobble], "{item}");
+        let stored = block_actors::read(arena.world(), AT).unwrap();
+        let still = stored.0.get("animation");
+        assert!(matches!(still, None | Some(NBTTag::Byte(tag::Byte(0)))));
+    }
+    for _ in 0..20 {
+        arena.send_click(AT, TOP);
+    }
+    arena.ticks(1);
+    assert_eq!(how(&arena.0.drain()), [2]);
+}
+
 #[test]
 fn a_pot_shatters_into_its_sherds() {
     const SHERD: &str = "minecraft:angler_pottery_sherd";
@@ -136,12 +175,59 @@ fn a_pot_shatters_into_its_sherds() {
         arena.click(AT - IVec3::Y, TOP);
         assert_eq!(arena.block(AT), "minecraft:decorated_pot");
         arena.hold("minecraft:diamond_pickaxe", 1);
+        arena.0.drain();
         arena.break_block(AT);
+        assert_eq!(sounds(&arena.0.drain(), "shatter_pot").len(), 1);
         let mut dropped = Vec::new();
         for (item, count) in arena.dropped_names() {
             dropped.extend(std::iter::repeat_n(item, usize::from(count)));
         }
         assert_eq!(dropped, expected);
+    }
+}
+
+#[test]
+fn frog_spawn_is_heard_as_it_breaks() {
+    let mut arena = Arena::with(AIR);
+    arena.0.set(AT, "minecraft:frog_spawn");
+    arena.0.drain();
+    arena.break_block(AT);
+    let packets = arena.0.drain();
+    assert_eq!(sounds(&packets, "block.frog_spawn.break").len(), 1);
+}
+
+/// Turtle eggs that a player sets down on sand glitter at the corner of their block, and
+/// on stone they do not.
+#[test]
+fn turtle_eggs_glitter_on_sand() {
+    for (ground, glitters) in [("minecraft:sand", true), ("minecraft:stone", false)] {
+        let mut arena = Arena::with(AIR);
+        arena.0.set(AT - IVec3::Y * 2, "minecraft:stone");
+        arena.0.set(AT - IVec3::Y, ground);
+        arena.hold("minecraft:turtle_egg", 1);
+        arena.0.drain();
+        arena.click(AT - IVec3::Y, TOP);
+        assert_eq!(arena.block(AT), "minecraft:turtle_egg");
+        let shown: Vec<_> = arena
+            .0
+            .drain()
+            .into_iter()
+            .filter_map(|packet| match packet {
+                McpePacketData::LevelEventPacket(event) if event.event_id == 2034 => {
+                    let at = event.position;
+                    Some((
+                        DVec3::new(at.x.into(), at.y.into(), at.z.into()),
+                        event.data,
+                    ))
+                }
+                _ => None,
+            })
+            .collect();
+        let world = arena.world();
+        let eggs = at(world, AT).unwrap().1;
+        let data = crate::server::game::types::block_network_ids(world).to_wire(eggs) as i32;
+        let expected = glitters.then_some((AT.as_dvec3(), data));
+        assert_eq!(shown, Vec::from_iter(expected), "{ground}");
     }
 }
 

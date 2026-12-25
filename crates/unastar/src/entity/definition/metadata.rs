@@ -14,7 +14,7 @@ use jolyne::valentine::types::{
 use jolyne::valentine::{actor_data_i_ds as actor_data_ids, actor_flags};
 
 /// Per-actor wire values. No hand-maintained duplicate of the protocol union.
-#[derive(Component, Debug, Default)]
+#[derive(Component, Debug, Default, Clone)]
 pub struct EntityMetadata {
     data: Vec<DataItemEntry>,
     dirty: Vec<u32>,

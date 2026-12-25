@@ -58,8 +58,8 @@ Only a double tap starts without it.
 
 **Ours:** a sprint starts and lasts from a diagonal's forward (0.7071) on, as on BDS. It used to need 0.8, which
 came from our own scripted client: it claimed a sprint only from there on, and `random_14` and `random_a30`, which
-the rule was fitted on, have half a forward vector. **Ours differs** in what starts one: the server takes `Sprinting`,
-the held key or `StartSprinting`, each alone, where BDS goes by `Sprinting`; and it reads `move_vector`.
+the rule was fitted on, have half a forward vector. Since #274 the server goes by `Sprinting` as BDS does, and by nothing
+else a client says of its sprint (`controls` in `entity/player_life/authority.rs`); it reads `move_vector`.
 
 **What the game client sends is not proven.** No capture in this repository has a real client's
 `PlayerAuthInput` with two keys held. All 15,736 committed ones come from scripted clients and none has both

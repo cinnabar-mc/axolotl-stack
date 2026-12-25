@@ -35,6 +35,8 @@
 //! the zoglin's angry sound plays on its first angry tick and then every
 //! 41 to 101 ticks while it stays angry, target or not.
 
+use std::sync::Arc;
+
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::EntityWorldMut;
 use glam::DVec3;
@@ -327,7 +329,7 @@ fn broadcast(world: &mut World, mob: Entity, config: &AngryConfig, receivers: &m
         return;
     }
     let (Some(kind), Some(feet), Some(body)) = (
-        world.get::<MobKind>(mob).map(|kind| kind.0.actor_type),
+        world.get::<MobKind>(mob).map(|kind| Arc::clone(&kind.0)),
         world.get::<Position>(mob).map(|p| p.0),
         world
             .get::<PhysicsBody>(mob)
@@ -349,7 +351,7 @@ fn broadcast(world: &mut World, mob: Entity, config: &AngryConfig, receivers: &m
                         other_body.height,
                     ))
                     && (if config.broadcast_targets.is_empty() {
-                        other_kind.0.actor_type == kind
+                        other_kind.0.is_same_kind(&kind)
                     } else {
                         true
                     })
