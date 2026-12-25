@@ -50,7 +50,7 @@ Modelled in round 10 (`mob::ai::vex`, decision 0070); the full blocker list was
 `behavior.charge_attack`, `behavior.look_at_entity` and `damage_over_time`. `sweep.py vex`
 ran `idle` (twice, 400 ticks), `charge` (six times, 300 ticks), `look` (a frozen cow beside
 the vex, twice) and `decay` (the player teleported over the vex every 40 ticks, twice, 2,800
-ticks). The evoker cannot spawn yet (`look_at_entity` with filters, `send_event`,
+ticks). The evoker could not spawn then (`look_at_entity` with filters, `send_event`,
 `summon_entity`, raids), so the vex was summoned.
 
 - **Flight.** No gravity, no block collision, 0.91 drag on every axis. A move control holds

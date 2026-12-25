@@ -597,6 +597,27 @@ fn a_vex_with_a_damage_timer_starts_decaying_in_its_range() {
     assert!((30 * 20 + 20..=119 * 20 + 20).contains(&first), "{first}");
 }
 
+/// Saved and loaded again a vex goes on with the damage timer it had: the
+/// time left, its span and whether it fired are kept, not drawn again.
+#[test]
+fn a_reloaded_vex_keeps_its_damage_timer() {
+    use crate::entity::mob::components::Timer;
+    use crate::entity::mob::persistence::{encode_for_tests, restore_mob};
+    for fired in [false, true] {
+        let mut a = floor(8, Difficulty::Normal, GameMode::Creative);
+        let event = "minecraft:add_damage_timer";
+        let vex = super::drowned::summon(&mut a, VEX, event, DVec3::new(8.5, 72.0, 8.5), 0.0);
+        a.ticks(100);
+        let world = a.world();
+        world.get_mut::<Timer>(vex).unwrap().fired = fired;
+        let before = world.get::<Timer>(vex).unwrap().clone();
+        let nbt = encode_for_tests(world, vex);
+        world.despawn(vex);
+        let vex = restore_mob(world, &nbt).unwrap();
+        assert_eq!(world.get::<Timer>(vex), Some(&before), "fired: {fired}");
+    }
+}
+
 /// `has_collision: false` moves the vex through blocks: flying at a point
 /// outside a closed glass box, it leaves the box through its wall and never
 /// stands on anything, as BDS's vex left its glass room.

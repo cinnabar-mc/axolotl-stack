@@ -452,6 +452,12 @@ pub fn actor_type(world: &World, entity: Entity) -> Option<String> {
     if world.get::<crate::entity::xp_orb::XpOrb>(entity).is_some() {
         return Some("minecraft:xp_orb".into());
     }
+    if world
+        .get::<crate::entity::evocation_fang::EvocationFang>(entity)
+        .is_some()
+    {
+        return Some("minecraft:evocation_fang".into());
+    }
     None
 }
 

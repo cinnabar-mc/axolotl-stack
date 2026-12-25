@@ -164,6 +164,7 @@ pub(super) fn name_mob(world: &mut World, mob: Entity, name: &str) {
     if let Some(mut metadata) = world.get_mut::<EntityMetadata>(mob) {
         let tagged = std::mem::take(&mut *metadata).with_nametag(name);
         *metadata = tagged;
+        crate::entity::mob::life::naming::named(world, mob, name);
     }
 }
 

@@ -11,6 +11,7 @@ use zuri_nbt::{NBTTag, encoding::LittleEndian};
 use crate::entity::components::{Health, OnGround, Rotation, Tags, Velocity};
 use crate::entity::definition::properties::{ActorProperties, NamedPropertyValue, PropertyError};
 use crate::entity::definition::{GroupChange, apply_pending_definitions, queue_group_change};
+use crate::entity::mob::components::Timer;
 use crate::entity::mob::components::spawn_entity::SpawnEntityTimers;
 use crate::entity::mob::life::ageing::BabyAge;
 use crate::entity::mob::state::{BreedCooldown, InLove, Persistent};
@@ -19,7 +20,7 @@ use crate::entity::mob::{MobKind, MobSpawnError, SpawnCause, derive_entity, spaw
 use super::save::current_tick;
 use super::{
     FOLLOW_RANGE_ATTRIBUTE, HEALTH_ATTRIBUTE, KNOCKBACK_RESISTANCE_ATTRIBUTE, LoadedActorIds,
-    MobUniqueId, SPAWN_BONUS_MODIFIER,
+    MobUniqueId, SPAWN_BONUS_MODIFIER, TIMER_FIRED, TIMER_REMAINING, TIMER_SPAN,
 };
 use crate::entity::mob::attributes::{FollowRange, KnockbackResistance};
 
@@ -333,6 +334,11 @@ fn restore_state(
     let age = fields.int("Age")?;
     let growth_paused = fields.flag("GrowthPaused")?;
     let on_ground = fields.flag("OnGround")?;
+    let timer = fields
+        .int(TIMER_REMAINING)?
+        .zip(fields.int(TIMER_SPAN)?)
+        .filter(|(remaining, _)| *remaining >= 0);
+    let timer_fired = fields.flag(TIMER_FIRED)?;
     let color = match fields.0.get("Color") {
         None => None,
         Some(NBTTag::Byte(value)) => Some((i32::from(value.0) & 0xf) as u8),
@@ -432,6 +438,14 @@ fn restore_state(
                 grow_tick: now + remaining,
             }
         });
+    }
+    // The composition started its timer afresh; go on with the saved one.
+    if let Some((remaining, span_ticks)) = timer
+        && let Some(mut timer) = world.get_mut::<Timer>(mob)
+    {
+        timer.deadline = now + u64::from(remaining.unsigned_abs());
+        timer.span_ticks = span_ticks;
+        timer.fired = timer_fired;
     }
     if let Some(mut timers) = world.get_mut::<SpawnEntityTimers>(mob) {
         let legacy = match fields.0.get("SpawnTimer") {

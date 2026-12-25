@@ -110,10 +110,20 @@ fn apply_dye(world: &mut World, player: Entity, target: Entity, held: &ItemStack
 }
 
 /// The actor a spawn egg item creates: `minecraft:cow_spawn_egg` →
-/// `minecraft:cow`.
+/// `minecraft:cow`. An egg not named after its actor (the evoker's) is the
+/// one BDS gives for picking that actor.
 pub fn spawn_egg_actor(item_id: &str) -> Option<&str> {
+    use unastar_data::{actor_identifiers::ActorType, actor_picks};
     let actor = item_id.strip_suffix("_spawn_egg")?;
     let (namespace, name) = actor.split_once(':')?;
+    if ActorType::from_name(actor).is_none()
+        && let Some((picked, _)) = actor_picks::vanilla()
+            .items
+            .iter()
+            .find(|(_, pick)| pick.item == item_id)
+    {
+        return Some(picked.name());
+    }
     (!namespace.is_empty() && !name.is_empty()).then_some(actor)
 }
 

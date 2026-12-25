@@ -1,10 +1,18 @@
 # The witch on BDS 1.26.51: first measurements
 
 Measured on 2026-11-12 with `sweep.py witch --items all --client-capture` (one run, 17 items, slot 2,
-laptop otherwise lightly loaded). The witch is not spawnable in unastar yet: `behavior.drink_potion`,
-the shooter's conditional `projectiles`, and the splash potion actor (items round 3, not on this
-branch) are missing. These are the facts the implementation should replay; the raw sweep is kept
-out of the repository, so rerun the sweep to rebuild a fixture.
+laptop otherwise lightly loaded). The witch follows these facts (`mob::ai::potion`,
+`mob::combat::ranged`, tests in `mob/tests/witch.rs`); the raw sweep is kept out of the repository,
+so rerun the sweep to rebuild a fixture.
+
+Two readings of the tables that the implementation relies on and nobody has asked BDS about:
+
+- **Distances run to the player's eyes.** From 3 blocks away the eyes are 3.4 blocks from the
+  witch's feet, so the weakness entry (`target_distance` at most 3, chance 0.25) never applies, and
+  from 10 blocks they are 10.1 away, past `max_dist`.
+- **It looks for a potion every 6 ticks.** Every first drink below (17, 23, 29 and 191) is 5 more
+  than a multiple of 6. Rolling the chances every tick would make first drinks under water as late
+  as 23 and 29 ticks about a 1 in 3,000 case.
 
 Setup: a witch frozen with hidden Slowness 255, the survival player in a barrier pen open towards it,
 kept alive by Health Boost X and Regeneration V (no Resistance).
@@ -27,6 +35,10 @@ kept alive by Health Boost X and Regeneration V (no Resistance).
 - A target exactly 10 blocks away is never acquired (`max_dist` 10 is exclusive).
 - The splash hits the player 2 to 10 ticks after the throw; poison then does 1 magic damage every
   25 ticks, harming 6.
+- Counted the same way, from the tick the potion is there to the tick it breaks, ours takes 2, 6 and
+  11 ticks over 3, 6 and 9 blocks, aimed like an arrow at the middle of the player's box. An aim 0.3
+  to 0.75 above the feet would take 10 over 9 blocks. How high BDS aims a potion is not measured: it
+  needs the thrown potion's first velocity.
 
 ## Drinking
 

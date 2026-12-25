@@ -517,6 +517,20 @@ pub const SPELL_EFFECTS_AMPLIFIER: i32 = 0;
 
 /// ML `minecraftcomponent_shooter`: `aux_val` -1 (no aux value).
 pub const SHOOTER_AUX_VAL: i32 = -1;
+/// No form publishes `projectiles` entries: without a `chance` an entry is
+/// always taken (the witch's slowness and poison, BDS 1.26.51).
+pub const SHOOTER_PROJECTILE_CHANCE: f32 = 1.0;
+
+// minecraft:behavior.send_event (Mojang form `minecraft_behavior_send_event.form.json`,
+// which publishes no defaults for its choices)
+
+/// The default of the sibling `behavior.summon_entity` spell.
+pub const SEND_EVENT_MAX_ACTIVATION_RANGE: f32 = 32.0;
+
+// minecraft:behavior.follow_target_captain
+
+/// The default every published goal gives `speed_multiplier`.
+pub const FOLLOW_TARGET_CAPTAIN_SPEED_MULTIPLIER: f32 = 1.0;
 
 // minecraft:trail (Mojang form `minecraft_trail.form.json`)
 

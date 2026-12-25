@@ -12,6 +12,7 @@ pub(crate) mod de;
 mod dynamic;
 pub mod provisional;
 mod range;
+mod sound_names;
 
 mod generated {
     include!(concat!(env!("OUT_DIR"), "/actor_components.rs"));
