@@ -219,15 +219,12 @@ fn a_statue_keeps_its_golem_as_an_item() {
     assert_eq!(kept.count, 1);
 
     let (statue, _) = statue_at(h.world(), SPOT).unwrap();
-    let player = h.player;
-    let dressed = |h: &mut Replay, held: ItemStack| {
-        h.put(0, held);
-        h.select(0);
+    let dressed = |held: &ItemStack| {
         let mut actor = default_compound(&statue.string_id, SPOT).unwrap();
-        dress(h.world(), player, statue, &mut actor);
+        dress(Some(held), statue, &mut actor);
         actor
     };
-    let actor = dressed(&mut h, kept);
+    let actor = dressed(&kept);
     assert_eq!(pose(&actor), 2);
     let saved = saved_golem(&actor).expect("the golem");
     assert!(matches!(saved.0.get("CustomName"), Some(NBTTag::String(name)) if name.0 == "Bolt"));
@@ -239,7 +236,7 @@ fn a_statue_keeps_its_golem_as_an_item() {
         ("Items".to_owned(), int(1)),
     ]);
     let made_up = try_with_item_tag(&plain, &tag::Compound(made_up)).unwrap();
-    let actor = dressed(&mut h, made_up);
+    let actor = dressed(&made_up);
     assert_eq!(pose(&actor), 3);
     assert!(saved_golem(&actor).is_none() && !actor.0.contains_key("Items"));
 }
