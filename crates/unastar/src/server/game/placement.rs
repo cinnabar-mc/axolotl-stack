@@ -40,6 +40,7 @@
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
+use unastar_data::added::AskedTags;
 
 use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::{DroppedItem, PhysicsBody, Player, Position};
@@ -380,34 +381,66 @@ pub fn placed_by_pack_item<'a>(
     registry.get_by_name(&block)
 }
 
-/// Whether a pack's item may be placed against a block of the name `clicked`: one its
-/// `use_on` names, any without that list. An entry with states or tags matches none.
-pub fn may_be_used_on(item: &ItemEntry, clicked: Option<&str>) -> bool {
-    let placer = item.components().block_placer.as_ref();
-    placer.is_none_or(|placer| {
-        placer.use_on.is_empty()
-            || !item.is_new()
-            || placer
-                .use_on
-                .iter()
-                .filter_map(described_by_name)
-                .any(|name| Some(&*namespaced(name)) == clicked)
-    })
+/// Whether a pack's item may be placed against `clicked` in its state: a block its
+/// `use_on` describes, any without that list.
+pub fn may_be_used_on(item: &ItemEntry, clicked: Option<(&BlockEntry, u32)>) -> bool {
+    let Some(placer) = item.components().block_placer.as_ref() else {
+        return true;
+    };
+    placer.use_on.is_empty()
+        || !item.is_new()
+        || clicked.is_some_and(|(block, state)| {
+            let mut all = placer.use_on.iter().filter_map(Described::parse);
+            all.any(|described| described.fits(block, state))
+        })
 }
 
-/// The name of a block descriptor that asks for nothing else.
-pub(crate) fn described_by_name(descriptor: &serde_json::Value) -> Option<&str> {
-    let is_empty = |name: &str| {
-        descriptor.get(name).is_none_or(|value| {
-            value.as_object().is_some_and(serde_json::Map::is_empty) || value.as_str() == Some("")
-        })
-    };
-    let name = descriptor.as_str().or_else(|| {
-        (is_empty("states") && is_empty("tags"))
-            .then(|| descriptor.get("name")?.as_str())
-            .flatten()
-    });
-    name.filter(|name| !name.is_empty())
+/// A block descriptor: a name, a tag query, states, or some of them together.
+pub(crate) struct Described<'a> {
+    name: Option<&'a str>,
+    tags: Option<AskedTags>,
+    states: Option<&'a serde_json::Map<String, serde_json::Value>>,
+}
+
+impl<'a> Described<'a> {
+    /// `None` for one that asks for something else, or for nothing.
+    pub(crate) fn parse(descriptor: &'a serde_json::Value) -> Option<Self> {
+        let text = |name: &str| {
+            let text = descriptor.get(name).and_then(serde_json::Value::as_str);
+            text.filter(|text| !text.is_empty())
+        };
+        let tags = match text("tags") {
+            Some(tags) => Some(AskedTags::parse(tags)?),
+            None => None,
+        };
+        let states = descriptor
+            .get("states")
+            .and_then(serde_json::Value::as_object);
+        let name = descriptor.as_str().or_else(|| text("name"));
+        (name.is_some() || tags.is_some()).then_some(Self { name, tags, states })
+    }
+
+    fn fits(&self, block: &BlockEntry, state: u32) -> bool {
+        self.name
+            .is_none_or(|name| *namespaced(name) == *block.string_id)
+            && self
+                .tags
+                .as_ref()
+                .is_none_or(|tags| tags.holds(|tag| block.has_tag(tag)))
+            && self.states.is_none_or(|states| {
+                states.iter().all(|(property, value)| {
+                    match (block.state_value(state, property), value) {
+                        (Some(StateValue::Byte(is)), serde_json::Value::Bool(want)) => {
+                            (is != 0) == *want
+                        }
+                        (Some(StateValue::Byte(is)), want) => want.as_i64() == Some(is.into()),
+                        (Some(StateValue::Int(is)), want) => want.as_i64() == Some(is.into()),
+                        (Some(StateValue::Str(is)), want) => want.as_str() == Some(is),
+                        (None, _) => false,
+                    }
+                })
+            })
+    }
 }
 
 /// Whether a click with `held` builds over `state`. BDS 1.26.51 builds beside hanging

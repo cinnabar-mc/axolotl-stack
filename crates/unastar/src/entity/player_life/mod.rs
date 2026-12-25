@@ -59,7 +59,7 @@ pub use crate::entity::mob::state::Dead;
 pub use death::kill_player;
 pub use hurt::hurt_player;
 pub(crate) use rules::of_pack;
-pub use rules::{PlayerRules, PlayerRulesError};
+pub use rules::{HEALTH_OF_VANILLA, PlayerRules, PlayerRulesError};
 
 use crate::entity::components::{ActorViewers, PlayerSession};
 

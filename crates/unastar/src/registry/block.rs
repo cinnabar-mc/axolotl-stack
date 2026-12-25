@@ -791,7 +791,9 @@ mod tests {
             tags: Vec::new(),
             properties: vec![(
                 "test:n".into(),
-                (0..count).map(unastar_data::added::OwnedValue::Int).collect(),
+                (0..count)
+                    .map(unastar_data::added::OwnedValue::Int)
+                    .collect(),
             )],
             states: vec![Default::default(); count as usize],
             hardness: 1.0,

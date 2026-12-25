@@ -1267,7 +1267,7 @@ pub(crate) fn send_window(
 }
 
 /// Correct client prediction after a rejected gameplay inventory mutation.
-pub(super) fn resync_inventory(world: &World, entity: Entity) {
+pub(crate) fn resync_inventory(world: &World, entity: Entity) {
     if let (Some(inv), Some(session)) = (
         world.get::<MainInventory>(entity),
         world.get::<PlayerSession>(entity),

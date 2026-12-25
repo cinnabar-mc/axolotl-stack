@@ -26,13 +26,18 @@ fn server(component: &str, says: Value) -> (Replay, u32, u32) {
     let block = |name: &str| {
         let mut block = marble(false);
         block["minecraft:block"]["description"]["identifier"] = name.into();
-        let components = block["minecraft:block"]["components"].as_object_mut().unwrap();
+        let components = block["minecraft:block"]["components"]
+            .as_object_mut()
+            .unwrap();
         components.remove("minecraft:loot");
         block
     };
     let mut own = block("ours:own");
     own["minecraft:block"]["components"][format!("minecraft:{component}")] = says;
-    let documents = [("blocks/a.json", block("ours:plain")), ("blocks/b.json", own)];
+    let documents = [
+        ("blocks/a.json", block("ours:plain")),
+        ("blocks/b.json", own),
+    ];
     let addons = Addons::read(vec![pack("p", &documents)]);
     let mut h = Replay::with_addons(addons);
     let [plain, own] = ["ours:plain", "ours:own"].map(|name| {
@@ -119,15 +124,23 @@ fn a_packs_block_keeps_water_where_it_says_so() {
 
 #[test]
 fn fences_meet_a_packs_block_where_it_lets_them() {
-    let rule = |from: &str| json!({"accepts_connections_from": from, "enabled_directions": ["west"]});
+    let rule =
+        |from: &str| json!({"accepts_connections_from": from, "enabled_directions": ["west"]});
     let meets = |h: &mut Replay, block: u32, fence: &str, side: IVec3, property: &str| {
         let blocks = h.world().registry();
         let state = blocks.default_state_id_by_name(fence).unwrap();
         // The fence stands on `side` of the block.
         let met = connected_state(blocks, side, state, |at| {
-            Some(if at == IVec3::ZERO { block } else { vanilla("minecraft:air") })
+            Some(if at == IVec3::ZERO {
+                block
+            } else {
+                vanilla("minecraft:air")
+            })
         });
-        blocks.get_by_runtime_id(met).unwrap().state_value(met, property)
+        blocks
+            .get_by_runtime_id(met)
+            .unwrap()
+            .state_value(met, property)
             == Some(StateValue::Byte(1))
     };
     let (east, west) = ("minecraft:connection_east", "minecraft:connection_west");
@@ -253,7 +266,9 @@ fn a_piston_moves_what_sticks_to_a_packs_block() {
             }
         }
         let facing = super::redstone::kinds::piston_facing_value(Face::East);
-        let piston = BlockRegistry::vanilla().get_by_name("minecraft:piston").unwrap();
+        let piston = BlockRegistry::vanilla()
+            .get_by_name("minecraft:piston")
+            .unwrap();
         let piston = piston
             .with_state_value(
                 piston.default_state_id,

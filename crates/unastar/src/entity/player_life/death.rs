@@ -131,6 +131,7 @@ pub(super) fn die(world: &mut World, player: Entity, cause: DeathCause) {
     if !rules.keep_inventory {
         drop_everything(world, player);
     }
+    leave_loot(world, player);
     crate::entity::effects::parting::died(world, player);
     super::actor_data::died(world, player);
     super::sleep::player_died(world, player);
@@ -271,6 +272,40 @@ fn broadcast_death_message(world: &World, message: &DeathMessage) {
         filtered_message: None,
     });
     crate::dimension::broadcast(world, &packet);
+}
+
+/// What the loot table of a pack's player gives, at its feet, whatever it keeps.
+fn leave_loot(world: &mut World, player: Entity) {
+    let Some(name) = world.resource::<PlayerRules>().loot.clone() else {
+        return;
+    };
+    let Some(position) = world.get::<Position>(player).map(|position| position.0) else {
+        return;
+    };
+    let tables = crate::registry::tables::Tables::of(world);
+    let Some(table) = tables.loot_table(&name) else {
+        warn!(table = %name, "The player's loot table is not there");
+        return;
+    };
+    let seed = world.get_resource_or_init::<EntityRandom>().0.r#gen();
+    let mut rng = StdRng::seed_from_u64(seed);
+    let items = world.get_resource::<crate::server::game::types::ItemRegistryResource>();
+    let context = crate::server::game::LootContext {
+        level: crate::server::game::LootLevel::of(world),
+        items: items.map(|items| &*items.0),
+        ..Default::default()
+    };
+    let drops = match unastar_rules::loot::roll(tables.loot, table, &context, &mut rng) {
+        Ok(drops) => drops,
+        Err(error) => {
+            warn!(%error, table = %name, "The player's loot table cannot be rolled");
+            return;
+        }
+    };
+    let feet = position - glam::DVec3::Y * PLAYER_EYE_HEIGHT;
+    for stack in crate::server::game::loot_stacks(world, drops) {
+        spawn_item_drop(world, feet, stack, None);
+    }
 }
 
 /// Scatter every item `player` carries at its feet, drop its experience and

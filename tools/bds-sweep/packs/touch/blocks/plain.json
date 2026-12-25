@@ -1,0 +1,23 @@
+{
+  "format_version": "1.26.20",
+  "minecraft:block": {
+    "description": {
+      "identifier": "touch:plain",
+      "menu_category": {
+        "category": "construction"
+      },
+      "states": {
+        "touch:n": [
+          0,
+          1,
+          2
+        ],
+        "touch:a": [
+          "x",
+          "y"
+        ]
+      }
+    },
+    "components": {}
+  }
+}

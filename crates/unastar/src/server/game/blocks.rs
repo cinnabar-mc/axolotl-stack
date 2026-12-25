@@ -1516,8 +1516,7 @@ fn handle_block_click(
                 .get_resource::<super::types::BlockRegistryResource>()?
                 .0;
             let against = block_at(world, clicked)
-                .and_then(|state| registry.get_by_runtime_id(state))
-                .map(|block| block.string_id.as_str());
+                .and_then(|state| Some((registry.get_by_runtime_id(state)?, state)));
             if !super::placement::may_be_used_on(stack.item()?, against) {
                 return None;
             }

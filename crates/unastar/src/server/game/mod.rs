@@ -67,14 +67,14 @@ pub(crate) mod operator_blocks;
 mod packet_domains;
 // The measured BDS packet order; the schedule does not use it until the
 // `ordered-packet-apply` change (decision 0045) wires it in.
+#[cfg(test)]
+mod pack_block_tests;
 #[cfg_attr(not(test), allow(dead_code))]
 mod packet_order;
 pub(crate) mod packet_queues;
 mod packets;
 mod place_sounds;
 pub(crate) mod placement;
-#[cfg(test)]
-mod pack_block_tests;
 #[cfg(test)]
 mod placement_capture_tests;
 #[cfg(test)]
@@ -295,6 +295,11 @@ pub(crate) fn player_record(world: &World, entity: Entity) -> Option<(uuid::Uuid
     if dead {
         health.current = health.max;
     }
+    // What a pack gives the player beyond vanilla is not kept: see where it is read.
+    let rules = world.get_resource::<crate::entity::player_life::PlayerRules>();
+    let vanilla = crate::entity::player_life::HEALTH_OF_VANILLA;
+    let own_health = rules.map_or(vanilla, |rules| rules.health);
+    let max_health = (health.max - own_health + vanilla).max(1.0);
     let experience = world.get::<Experience>(entity).cloned().unwrap_or_default();
     let anchor = crate::entity::player_life::anchor_spawn::AnchorSpawn::of(world, entity);
     let inventory = world.get::<MainInventory>(entity);
@@ -305,8 +310,8 @@ pub(crate) fn player_record(world: &World, entity: Entity) -> Option<(uuid::Uuid
         rotation: [rotation.yaw, rotation.pitch],
         dimension: dimension.wire(),
         game_mode: stored_game_mode(world, entity)?,
-        health: health.current,
-        max_health: health.max,
+        health: (health.current / (own_health / vanilla)).min(max_health),
+        max_health,
         food: hunger.food_level,
         saturation: hunger.saturation,
         exhaustion: hunger.exhaustion,
@@ -1997,7 +2002,12 @@ impl GameServer {
             ),
         };
         let mut held_slot = HeldSlot::default();
-        let mut health = crate::entity::components::Health::default();
+        let own_health = self
+            .ecs
+            .world()
+            .resource::<crate::entity::player_life::PlayerRules>()
+            .health;
+        let mut health = crate::entity::components::Health::new(own_health);
         let mut hunger = crate::entity::components::Hunger::default();
         let mut experience = crate::entity::components::Experience::default();
         let enchanting_seed = saved_data
@@ -2027,8 +2037,10 @@ impl GameServer {
             rotation = Rotation::new(saved.rotation[0], saved.rotation[1]);
             own_game_mode = join::own_game_mode(saved.game_mode);
             held_slot.0 = saved.held_slot;
-            health.current = saved.health;
-            health.max = saved.max_health;
+            // Kept as if vanilla's player had it, so that a pack may come and go.
+            let vanilla = crate::entity::player_life::HEALTH_OF_VANILLA;
+            health.max = (saved.max_health - vanilla + own_health).max(1.0);
+            health.current = (saved.health * (own_health / vanilla)).min(health.max);
             hunger.food_level = saved.food;
             hunger.saturation = saved.saturation;
             hunger.exhaustion = saved.exhaustion;

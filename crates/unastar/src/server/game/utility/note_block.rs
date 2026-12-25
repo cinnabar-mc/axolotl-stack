@@ -56,7 +56,9 @@ pub(crate) fn play(world: &mut World, pos: IVec3) {
             }
             let (name, material) = (&below.string_id, below.data.material);
             let has_tag = |tag: &str| below.has_tag(tag);
-            Some(unastar_data::utility_blocks::instrument(name, material, has_tag))
+            Some(unastar_data::utility_blocks::instrument(
+                name, material, has_tag,
+            ))
         })
     } else {
         // One of a pack may sound above a note block, as mob heads do.

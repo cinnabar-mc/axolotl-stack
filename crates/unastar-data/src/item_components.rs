@@ -96,6 +96,7 @@ pub struct ItemComponents {
     pub repairable: Option<Repairable>,
     /// Legacy `minecraft:seed`.
     pub seed: Option<Seed>,
+    pub shooter: Option<Shooter>,
     pub stacked_by_data: Option<bool>,
     pub storage_item: Option<StorageItem>,
     pub storage_weight_limit: Option<StorageWeightLimit>,
@@ -283,6 +284,46 @@ pub struct Projectile {
     pub projectile_entity: String,
     #[serde(default)]
     pub minimum_critical_power: Option<f32>,
+}
+
+/// An item that shoots others.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct Shooter {
+    #[serde(default)]
+    pub ammunition: Vec<Ammunition>,
+    #[serde(default)]
+    pub charge_on_draw: bool,
+    /// Seconds.
+    #[serde(default)]
+    pub max_draw_duration: f32,
+    #[serde(default)]
+    pub scale_power_by_draw_duration: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct Ammunition {
+    pub item: AmmunitionItem,
+    #[serde(default)]
+    pub use_offhand: bool,
+    #[serde(default)]
+    pub search_inventory: bool,
+    #[serde(default)]
+    pub use_in_creative: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(untagged)]
+pub enum AmmunitionItem {
+    Name(String),
+    Item { name: String },
+}
+
+impl AmmunitionItem {
+    pub fn name(&self) -> &str {
+        match self {
+            Self::Name(name) | Self::Item { name } => name,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -509,6 +550,7 @@ fn apply_component(
         "projectile" => c.projectile = Some(typed(origin, name, value)?),
         "repairable" => c.repairable = Some(typed(origin, name, value)?),
         "seed" => c.seed = Some(typed(origin, name, value)?),
+        "shooter" => c.shooter = Some(typed(origin, name, value)?),
         "stacked_by_data" => c.stacked_by_data = Some(bare_or_value(origin, name, value)?),
         "storage_item" => c.storage_item = Some(typed(origin, name, value)?),
         "storage_weight_limit" => c.storage_weight_limit = Some(typed(origin, name, value)?),

@@ -8,10 +8,11 @@ use jolyne::valentine::{actor_data_i_ds as ids, actor_flags};
 use thiserror::Error;
 use tracing::warn;
 use unastar_data::actor_identifiers::ActorType;
+use unastar_data::item_components::Ammunition;
 
 use super::{ProjectileConfig, ProjectileFlight, ThrowQueue};
 use crate::entity::components::{
-    GameMode, Health, HeldSlot, MainInventory, Position, Rotation, Velocity,
+    GameMode, Health, HeldSlot, MainInventory, OffhandSlot, Position, Rotation, Velocity,
 };
 use crate::entity::definition::components::{PhysicsConfig, RawCollisionBox, ScaleConfig};
 use crate::entity::definition::flags::ActorFlags;
@@ -134,7 +135,7 @@ fn throw_held(world: &mut World, player: Entity) {
         return;
     };
     let Some((actor, climate)) = thrown_by(stack.item_id()) else {
-        throw_pack_item(world, player, &stack);
+        throw_pack_item(world, player, &stack, 1.0);
         return;
     };
     let mode = world.get::<GameMode>(player).copied().unwrap_or_default();
@@ -211,6 +212,11 @@ fn use_one_up(world: &mut World, player: Entity, mode: GameMode) {
     }
 }
 
+/// The arrow, as an item and as an entity.
+const ARROW: &str = "minecraft:arrow";
+/// What a bow drawn whole shoots with, in blocks per tick.
+pub(crate) const BOW_SPEED: f64 = 3.0;
+
 /// The entity an item of a pack throws: that of its `minecraft:projectile`, if it has
 /// `minecraft:throwable` too.
 pub fn thrown_by_pack_item(item: &ItemEntry) -> Option<&str> {
@@ -222,20 +228,15 @@ pub fn thrown_by_pack_item(item: &ItemEntry) -> Option<&str> {
 
 /// [`throw_held`] for an item of a pack. It flies as the wind charge does, the one
 /// measured item that is thrown by its components (provisional). The item is kept when
-/// nothing comes of it.
-fn throw_pack_item(world: &mut World, player: Entity, stack: &crate::item::ItemStack) {
+/// nothing comes of it. `drawn` is the share of its power it is thrown with.
+fn throw_pack_item(world: &mut World, player: Entity, stack: &crate::item::ItemStack, drawn: f64) {
     let Some(item) = stack.item() else { return };
     let Some(reference) = thrown_by_pack_item(item)
         .and_then(|name| name.parse::<crate::entity::mob::ActorReference>().ok())
     else {
         return;
     };
-    let flies = world
-        .get_resource::<crate::entity::mob::MobRegistry>()
-        .and_then(|registry| registry.get(&reference.identifier))
-        .is_some_and(|archetype| archetype.projectile);
-    // It may be a pearl by its definition.
-    if !flies || super::pearl::has_enough(world, player) {
+    if !may_fly(world, player, &reference.identifier) {
         return;
     }
     let mode = world.get::<GameMode>(player).copied().unwrap_or_default();
@@ -262,9 +263,188 @@ fn throw_pack_item(world: &mut World, player: Entity, stack: &crate::item::ItemS
     }
     use_one_up(world, player, mode);
     if let Some(throwable) = &item.components().throwable {
-        super::wind::throw(world, projectile, throwable, super::wind::HAND_DROP);
+        let power = throwable.launch_power_scale.unwrap_or(1.0) * drawn as f32;
+        let most = throwable.max_launch_power.unwrap_or(f32::INFINITY);
+        let throwable = unastar_data::item_components::Throwable {
+            launch_power_scale: Some(power.min(most).max(0.0)),
+            ..throwable.clone()
+        };
+        super::wind::throw(world, projectile, &throwable, super::wind::HAND_DROP);
         name_thrower(world, projectile, player);
     }
+}
+
+/// Whether `name` is a projectile, and `player` may have one more out: it may be a pearl
+/// by its definition.
+fn may_fly(world: &World, player: Entity, name: &str) -> bool {
+    let registry = world.get_resource::<crate::entity::mob::MobRegistry>();
+    let archetype = registry.and_then(|registry| registry.get(name));
+    archetype.is_some_and(|archetype| archetype.projectile)
+        && !super::pearl::has_enough(world, player)
+}
+
+/// How an item of a pack is drawn: seconds until it does anything and until it is drawn
+/// whole, and whether its power grows until then.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Draw {
+    least: f32,
+    whole: f32,
+    grows: bool,
+}
+
+/// `None` for an item that is not drawn: not of a pack, thrown at once, or none that
+/// throws or shoots.
+fn draw_of(item: &ItemEntry) -> Option<Draw> {
+    let components = item.components();
+    let draw = match (&components.shooter, &components.throwable) {
+        (Some(shooter), _) if !shooter.charge_on_draw => Draw {
+            least: 0.0,
+            whole: shooter.max_draw_duration,
+            grows: shooter.scale_power_by_draw_duration,
+        },
+        (None, Some(throwable)) if components.projectile.is_some() => Draw {
+            least: throwable.min_draw_duration.unwrap_or(0.0),
+            whole: throwable.max_draw_duration.unwrap_or(0.0),
+            grows: throwable.scale_power_by_draw_duration.unwrap_or(false),
+        },
+        _ => return None,
+    };
+    let drawn = components.shooter.is_some() || draw.least > 0.0 || draw.whole > 0.0;
+    (drawn && item.is_new()).then_some(draw)
+}
+
+/// Whether an item of a pack is drawn, and thrown or shot when it is let go.
+pub(crate) fn is_drawn(item: &ItemEntry) -> bool {
+    draw_of(item).is_some()
+}
+
+/// `player` lets go of an item of a pack it drew for `ticks`: it is thrown, or shoots
+/// the first ammunition the player has. Nothing is used up when nothing flies.
+/// Provisional but for what the components are said to mean: that the power grows evenly,
+/// and that ammunition flies with the power of its own definition, an arrow with a bow's.
+pub(crate) fn let_go(
+    world: &mut World,
+    player: Entity,
+    stack: &crate::item::ItemStack,
+    ticks: u64,
+) {
+    let Some((item, draw)) = stack.item().and_then(|item| Some((item, draw_of(item)?))) else {
+        return;
+    };
+    let seconds = ticks as f32 / crate::entity::mob::constants::TICKS_PER_SECOND;
+    if seconds < draw.least {
+        return;
+    }
+    let share = if draw.whole > 0.0 {
+        (seconds / draw.whole).min(1.0)
+    } else {
+        1.0
+    };
+    let power = if draw.grows { f64::from(share) } else { 1.0 };
+    let Some(shooter) = &item.components().shooter else {
+        throw_pack_item(world, player, stack, power);
+        return;
+    };
+    let mode = world.get::<GameMode>(player).copied().unwrap_or_default();
+    let creative = mode == GameMode::Creative;
+    let found = shooter
+        .ammunition
+        .iter()
+        .find_map(|kind| ammunition(world, player, kind, creative));
+    let Some((slot, ammo)) = found else { return };
+    let Some(ammo_item) = ammo.item() else { return };
+    let is_arrow = ammo.item_id() == ARROW;
+    let projectile = ammo_item.components().projectile.as_ref();
+    let name = match projectile {
+        Some(projectile) => projectile.projectile_entity.clone(),
+        None if is_arrow => ARROW.to_owned(),
+        None => return,
+    };
+    let Ok(reference) = name.parse::<crate::entity::mob::ActorReference>() else {
+        return;
+    };
+    if !may_fly(world, player, &reference.identifier) {
+        return;
+    }
+    let least = projectile.and_then(|projectile| projectile.minimum_critical_power);
+    let spec = LaunchSpec {
+        speed: is_arrow.then_some(BOW_SPEED * power),
+        critical: f64::from(least.unwrap_or(1.0)) <= power && (is_arrow || least.is_some()),
+        // As a bow's arrow: what was used up can be picked up again.
+        item: (is_arrow && !creative).then(|| ammo.clone().with_count(1).with_net_id(0)),
+        throw_sound: false,
+        ..LaunchSpec::default()
+    };
+    let shot = match launch_named(world, player, &reference.identifier, None, spec) {
+        Ok(shot) => shot,
+        Err(error) => {
+            tracing::debug!(%error, item = stack.item_id(), "Shooting an item of a pack failed");
+            return;
+        }
+    };
+    if !is_arrow && let Some(mut velocity) = world.get_mut::<Velocity>(shot) {
+        velocity.0 *= power;
+    }
+    if creative {
+        return;
+    }
+    match slot {
+        AmmunitionSlot::Offhand => {
+            if let Some(mut offhand) = world.get_mut::<OffhandSlot>(player) {
+                offhand.0 = offhand.0.grow(-1);
+            }
+            crate::server::game::inventory::resync_inventory(world, player);
+        }
+        AmmunitionSlot::Main(slot) => {
+            let left = world
+                .get_mut::<MainInventory>(player)
+                .and_then(|mut inventory| {
+                    let held = inventory.0.item_mut(slot)?;
+                    *held = held.grow(-1);
+                    Some(held.clone())
+                });
+            if let Some(left) = left {
+                send_slot(world, player, slot, &left);
+            }
+        }
+        AmmunitionSlot::None => {}
+    }
+}
+
+/// Where ammunition is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AmmunitionSlot {
+    Offhand,
+    Main(usize),
+    /// Creative players need none.
+    None,
+}
+
+/// The first stack of `kind` `player` has where it may be taken from.
+fn ammunition(
+    world: &World,
+    player: Entity,
+    kind: &Ammunition,
+    creative: bool,
+) -> Option<(AmmunitionSlot, crate::item::ItemStack)> {
+    let name = super::config::namespaced(kind.item.name());
+    let is_it = |stack: &&crate::item::ItemStack| !stack.is_empty() && stack.item_id() == &*name;
+    let offhand = world.get::<OffhandSlot>(player).map(|offhand| &offhand.0);
+    if let Some(stack) = offhand.filter(is_it).filter(|_| kind.use_offhand) {
+        return Some((AmmunitionSlot::Offhand, stack.clone()));
+    }
+    if kind.search_inventory
+        && let Some(inventory) = world.get::<MainInventory>(player)
+    {
+        let mut stacks = inventory.0.slots().iter().enumerate();
+        if let Some((slot, stack)) = stacks.find(|(_, stack)| is_it(stack)) {
+            return Some((AmmunitionSlot::Main(slot), stack.clone()));
+        }
+    }
+    let made = (creative && kind.use_in_creative)
+        .then(|| crate::server::game::world_stack(world, &name, 1))
+        .flatten()?;
+    Some((AmmunitionSlot::None, made))
 }
 
 /// The potion a thrown potion carries: its aux value actor data.

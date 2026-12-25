@@ -36,7 +36,7 @@ An item of a pack SHALL be registered with a network number no vanilla item has 
 - **THEN** it equals what BDS 1.26.51 sends, byte for byte
 
 ### Requirement: Blocks of a pack
-A block of a pack outside the `minecraft` namespace SHALL be registered with all its states, and each state MUST have the components its permutations give it. Clients MUST be sent its definition in the form BDS 1.26.51 sends, and the hashed network number of each state. It MUST have an item, unless the pack has one of that name. With sequential network numbers the blocks are left out with a line in the log. Vanilla blocks MUST behave as without packs.
+A block of a pack outside the `minecraft` namespace SHALL be registered with all its states, and each state MUST have the components its permutations give it. Clients MUST be sent its definition in the form BDS 1.26.51 sends, and the hashed network number of each state. It MUST have an item, unless the pack has one of that name. With sequential network numbers its states MUST be numbered in the place its name's 64-bit FNV-1 hash has among all blocks. Vanilla blocks MUST behave as without packs.
 
 #### Scenario: The form of the definition
 - **WHEN** the definitions of the 98 data-driven vanilla blocks are made from their pack documents
@@ -77,11 +77,11 @@ New items and the items of new blocks SHALL be listed in the creative inventory,
 - **THEN** `ours:cow_spawn_egg` is listed and makes an `ours:cow`
 
 ### Requirement: A pack's player
-Of a pack's `minecraft:player` the server SHALL follow `attack`, `breathable`, `exhaustion_values`, `experience_reward`, `hurt_on_condition`, `insomnia` and `rideable`. Everything else MUST stay vanilla, and the log MUST name what the pack changes of it. A player definition with one of these that cannot be followed MUST be left out as a whole.
+Of a pack's `minecraft:player` the server SHALL follow `attack`, `breathable`, `exhaustion_values`, `experience_reward`, `health`, `hurt_on_condition`, `insomnia`, `loot` and `rideable`. Everything else MUST stay vanilla, and the log MUST name what the pack changes of it. A player definition with one of these that cannot be followed MUST be left out as a whole.
 
 #### Scenario: Stronger hands and more health
-- **WHEN** a pack's player has `attack` 5 and `health` 40
-- **THEN** a bare hand deals 5 and a diamond sword 12, health stays 20, and the log names `minecraft:health`
+- **WHEN** a pack's player has `attack` 5, `health` 40 and `movement` 0.5
+- **THEN** a bare hand deals 5 and a diamond sword 12, the player has 40 health, and the log names `minecraft:movement`
 
 ### Requirement: Rewards are bounded
 A death SHALL give at most 100,000 experience, whatever its definition's expression comes to.
@@ -128,3 +128,14 @@ An item of a pack SHALL place the block of its `block_placer` on the blocks `use
 #### Scenario: A cow is no projectile
 - **WHEN** a player throws an item whose `projectile_entity` is `minecraft:cow`
 - **THEN** no cow appears and the item stays
+
+### Requirement: Blocks of a pack act by their components
+A block of a pack SHALL treat water, rain and snow, fences and walls, what is fixed to it, note blocks, chests, pistons and the items that mine it as its components say. A word none of them has MUST leave the block out with a line in the log. Vanilla blocks MUST behave as without packs.
+
+#### Scenario: Water beside it
+- **WHEN** water flows to a block whose `on_liquid_touches` is `popped`
+- **THEN** the block drops and the water takes its place
+
+#### Scenario: A note block over it
+- **WHEN** a note block stands on a block whose `instrument_sound` has `up` as `note.pling`
+- **THEN** it plays that instrument

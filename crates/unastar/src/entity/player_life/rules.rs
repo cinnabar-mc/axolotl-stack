@@ -52,11 +52,19 @@ pub enum PlayerRulesError {
         MOST_DAMAGE
     )]
     UnsupportedAttack,
+    #[error("player minecraft:health is not a number from 1 to {}", MOST_HEALTH)]
+    UnsupportedHealth,
+    #[error("player minecraft:loot names no table")]
+    UnsupportedLoot,
 }
 
 /// Compiled player facts (a resource inserted by `player_life::install`).
 #[derive(Resource, Debug, Clone)]
 pub struct PlayerRules {
+    /// The health of a player without effects.
+    pub health: f32,
+    /// What a dead player leaves beside what it carried; `None` in vanilla.
+    pub loot: Option<Arc<str>>,
     /// Collision box width and height in blocks.
     pub width: f64,
     pub height: f64,
@@ -135,18 +143,26 @@ impl BreathRules {
 }
 
 const ATTACK: &str = "minecraft:attack";
+const HEALTH: &str = "minecraft:health";
+const LOOT: &str = "minecraft:loot";
 const INSOMNIA: &str = "minecraft:insomnia";
+/// A player's health in vanilla, whose definition does not name it.
+pub const HEALTH_OF_VANILLA: f32 = 20.0;
+/// The most a player has (ours).
+const MOST_HEALTH: f64 = 1024.0;
 /// The most a bare hand deals (ours), as an item's `minecraft:damage`.
 const MOST_DAMAGE: f64 = 32_767.0;
 
 /// The components of a player definition this server follows.
-const FOLLOWED: [&str; 7] = [
+const FOLLOWED: [&str; 9] = [
     ATTACK,
     "minecraft:breathable",
     "minecraft:exhaustion_values",
     "minecraft:experience_reward",
+    HEALTH,
     "minecraft:hurt_on_condition",
     INSOMNIA,
+    LOOT,
     "minecraft:rideable",
 ];
 
@@ -220,6 +236,22 @@ impl PlayerRules {
             .ok_or(PlayerRulesError::MissingComponent(ATTACK))?;
         let attack = attack.get("damage").and_then(|damage| damage.as_f64());
         let attack = attack.filter(|damage| (0.0..=MOST_DAMAGE).contains(damage));
+        // The most it says is what the player has when it is whole.
+        let health = definition.components.get(HEALTH).map(|health| {
+            let number = |name: &str| health.get(name).and_then(|number| number.as_f64());
+            number("max")
+                .or_else(|| number("value"))
+                .filter(|health| (1.0..=MOST_HEALTH).contains(health))
+                .ok_or(PlayerRulesError::UnsupportedHealth)
+        });
+        let loot = definition.components.get(LOOT).map(|loot| {
+            let table = loot.get("table").and_then(|table| table.as_str());
+            table.ok_or(PlayerRulesError::UnsupportedLoot)
+        });
+        let loot = loot.transpose()?.map(|table| {
+            let table = table.strip_prefix("loot_tables/").unwrap_or(table);
+            table.trim_end_matches(".json")
+        });
         let insomnia = definition.components.contains_key(INSOMNIA);
         let insomnia = insomnia
             .then(|| component::<body::Insomnia>(definition))
@@ -230,6 +262,10 @@ impl PlayerRules {
             });
         Ok(Self {
             attack: attack.ok_or(PlayerRulesError::UnsupportedAttack)? as f32,
+            health: health
+                .transpose()?
+                .map_or(HEALTH_OF_VANILLA, |health| health as f32),
+            loot: loot.filter(|table| *table != "empty").map(Arc::from),
             insomnia,
             width: f64::from(collision.width.max(0.0)),
             height: f64::from(collision.height.max(0.0)),
@@ -313,6 +349,7 @@ mod tests {
         assert!(rules.experience_on_death.is_some());
         assert_eq!(rules.attack, unastar_data::melee::attack_damage(None));
         assert_eq!(rules.insomnia, Some(72_000));
+        assert_eq!((rules.health, &rules.loot), (HEALTH_OF_VANILLA, &None));
         // One parrot sits on the left shoulder, a second on the right one.
         let shoulders = &rules.shoulders;
         assert_eq!((shoulders.seat_count, shoulders.pulls_in), (2, true));

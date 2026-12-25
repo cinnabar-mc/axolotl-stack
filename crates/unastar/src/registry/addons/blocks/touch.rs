@@ -6,9 +6,7 @@
 //! ours is provisional; the parity row names each.
 
 use serde_json::{Map, Value};
-use unastar_data::added::{
-    Asked, AskedTags, ChestBelow, Connects, Notes, Rain, StateFacts,
-};
+use unastar_data::added::{Asked, AskedTags, ChestBelow, Connects, Notes, Rain, StateFacts};
 use unastar_data::blocks::StateValue;
 use unastar_data::liquids::{Holds, LiquidBlock, Reaction};
 use unastar_data::pistons::Movement;
@@ -123,7 +121,8 @@ fn word<'a>(value: &'a Value, name: &str) -> Result<Option<&'a str>, String> {
         return Ok(None);
     };
     let word = word.as_str();
-    word.map(Some).ok_or_else(|| format!("{name} is not a text"))
+    word.map(Some)
+        .ok_or_else(|| format!("{name} is not a text"))
 }
 
 /// The directions `value` enables: all, if it does not say.
@@ -196,8 +195,8 @@ fn holds_as<'a>(
     let block = unastar_data::blocks::get(name).ok_or("a vanilla block is missing")?;
     let mut found = block.default_state_id;
     if name == STAIR {
-        let facing = state("minecraft:cardinal_direction")
-            .or_else(|| state("minecraft:facing_direction"));
+        let facing =
+            state("minecraft:cardinal_direction").or_else(|| state("minecraft:facing_direction"));
         for (property, value) in [
             ("minecraft:cardinal_direction", facing),
             ("minecraft:vertical_half", state("minecraft:vertical_half")),
@@ -251,7 +250,9 @@ pub(super) fn item_seconds(components: &Components) -> Result<Vec<(Asked, f32)>,
         // Any negative number says that the item cannot mine it.
         let seconds = number("destroy_speed", seconds)?.max(-1.0);
         number_in("destroy_speed", &seconds.into(), -1.0, 1_000_000.0)?;
-        let item = speed.get("item").ok_or("item_specific_speeds has no item")?;
+        let item = speed
+            .get("item")
+            .ok_or("item_specific_speeds has no item")?;
         if let Some(asked) = asked(item) {
             all.push((asked, seconds));
         }
@@ -279,10 +280,13 @@ pub(super) fn without_effect(name: &str, value: &Value) -> Option<String> {
         }
         "destructible_by_mining" => {
             let speeds = value.get("item_specific_speeds").and_then(Value::as_array);
-            let mut items = speeds.into_iter().flatten().filter_map(|one| one.get("item"));
-            items
-                .any(|item| asked(item).is_none())
-                .then(|| "item_specific_speeds by other Molang than q.any_tag and q.all_tags".into())
+            let mut items = speeds
+                .into_iter()
+                .flatten()
+                .filter_map(|one| one.get("item"));
+            items.any(|item| asked(item).is_none()).then(|| {
+                "item_specific_speeds by other Molang than q.any_tag and q.all_tags".into()
+            })
         }
         _ => None,
     }
@@ -322,7 +326,10 @@ mod tests {
         let (block, gone) = water(json!({"on_liquid_touches": "broken"}));
         assert_eq!((block.holds, gone), (Holds::No, true));
         assert_eq!(block.water, Reaction::Breaks(Vec::new()));
-        assert_eq!(water(json!({"on_liquid_touches": "no_reaction"})).0.water, Reaction::Fills);
+        assert_eq!(
+            water(json!({"on_liquid_touches": "no_reaction"})).0.water,
+            Reaction::Fills
+        );
 
         let rain = |word: &str| {
             let value = json!({"precipitation_behavior": word});
@@ -331,40 +338,80 @@ mod tests {
         assert_eq!(rain("obstruct_rain"), Rain::Stops { snow: false });
         assert_eq!(rain("none"), Rain::Passes);
 
-        let connects = facts("connection_rule", json!({"accepts_connections_from": "only_fences",
-            "enabled_directions": ["east"]}));
+        let connects = facts(
+            "connection_rule",
+            json!({"accepts_connections_from": "only_fences",
+            "enabled_directions": ["east"]}),
+        );
         let connects = connects.unwrap().connects.unwrap();
-        assert_eq!((connects.sides, connects.only_fences), ([false, true, false, false], true));
+        assert_eq!(
+            (connects.sides, connects.only_fences),
+            ([false, true, false, false], true)
+        );
 
-        let notes = facts("instrument_sound", json!({"up": "note.none", "down": "note.bit"}));
-        assert_eq!(notes.unwrap().notes, Notes { on: Some(None), under: Some(13) });
+        let notes = facts(
+            "instrument_sound",
+            json!({"up": "note.none", "down": "note.bit"}),
+        );
+        assert_eq!(
+            notes.unwrap().notes,
+            Notes {
+                on: Some(None),
+                under: Some(13)
+            }
+        );
         assert!(facts("movable", json!({"sticky": "same"})).unwrap().sticky);
 
-        let stair = facts("support", json!({"shape": "stair"})).unwrap().holds_as.unwrap();
+        let stair = facts("support", json!({"shape": "stair"}))
+            .unwrap()
+            .holds_as
+            .unwrap();
         let block = unastar_data::blocks::get(STAIR).unwrap();
         assert!((block.min_state_id..=block.max_state_id).contains(&stair));
         let value = |name| block.state_value(stair, name);
-        assert_eq!(value("minecraft:cardinal_direction"), Some(StateValue::Str("east")));
-        assert_eq!(value("minecraft:vertical_half"), Some(StateValue::Str("top")));
+        assert_eq!(
+            value("minecraft:cardinal_direction"),
+            Some(StateValue::Str("east"))
+        );
+        assert_eq!(
+            value("minecraft:vertical_half"),
+            Some(StateValue::Str("top"))
+        );
     }
 
     #[test]
     fn words_nobody_knows_are_refused() {
         for (name, value) in [
-            ("liquid_detection", json!({"detection_rules": [{"on_liquid_touches": "burns"}]})),
-            ("precipitation_interactions", json!({"precipitation_behavior": "hail"})),
-            ("connection_rule", json!({"accepts_connections_from": "walls"})),
+            (
+                "liquid_detection",
+                json!({"detection_rules": [{"on_liquid_touches": "burns"}]}),
+            ),
+            (
+                "precipitation_interactions",
+                json!({"precipitation_behavior": "hail"}),
+            ),
+            (
+                "connection_rule",
+                json!({"accepts_connections_from": "walls"}),
+            ),
             ("connection_rule", json!({"enabled_directions": ["up"]})),
             ("instrument_sound", json!({"up": "note.piano"})),
             ("chest_obstruction", json!({"obstruction_rule": 3})),
-            ("movable", json!({"movement_type": "push_pull", "sticky": "honey"})),
+            (
+                "movable",
+                json!({"movement_type": "push_pull", "sticky": "honey"}),
+            ),
             ("support", json!({"shape": "wall"})),
         ] {
             assert!(facts(name, value.clone()).is_err(), "{name} {value}");
         }
         let seconds = |speed: Value| {
-            let mining = json!({"item_specific_speeds": [{"item": "stick", "destroy_speed": speed}]});
-            item_seconds(&Map::from_iter([("minecraft:destructible_by_mining".into(), mining)]))
+            let mining =
+                json!({"item_specific_speeds": [{"item": "stick", "destroy_speed": speed}]});
+            item_seconds(&Map::from_iter([(
+                "minecraft:destructible_by_mining".into(),
+                mining,
+            )]))
         };
         assert_eq!(seconds(json!(-7)).unwrap()[0].1, -1.0);
         assert!(seconds(json!(1e9)).is_err() && seconds(json!("fast")).is_err());

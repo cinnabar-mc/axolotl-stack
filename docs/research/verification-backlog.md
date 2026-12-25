@@ -687,7 +687,11 @@ What `feat/blocks-rest` built after public references; every scene settles the `
   6. `packs-cameras`: a camera with aim assist of its own, a spline in each of the two folders, spawn rules, and items and blocks with `block_placer`, `throwable`, `replaceable` and `redstone_conductivity`. What the join and
      `play_spline` send, which folder counts, and what the content log says of the documents. A real client then switches between the cameras: its `ClientCameraAimAssist`, the answer, `/aimassist set` before and after,
      and whether `CameraAimAssistActorPriority` comes when an entity of the preset's categories is near.
-  7. Without packs, one start each: `allow-cheats=false` (an operator's `/give`, `/list` and `/kick`, a command block with `/say`), `chat-restriction=Dropped` and `=Disabled` (chat, `/me`, `/tell` and `/say` of an operator and of a member),
+  7. `packs-blocks`: blocks with each of `liquid_detection`, `precipitation_interactions`, `support`, `connection_rule`, `instrument_sound`, `chest_obstruction`, `movable` with `sticky` and `item_specific_speeds`, beside water, fences,
+     torches, a note block, a chest and a piston. The `BlockEvent` of a note block over a gold block and over clay says too whether `bell` is 5 or 6: BDS's own block schema lists flute before bell, `utility_blocks.json` has them the other way.
+     Then once more with `block-network-ids-are-hashes=false`: the numbers in `UpdateBlock` show where a pack's blocks stand in the palette and in which order their states do. By hand: how fast an item with a speed of its own mines, how a
+     drawn throwable and a `shooter` fly, and a pack's player with other `health` and `loot`.
+  8. Without packs, one start each: `allow-cheats=false` (an operator's `/give`, `/list` and `/kick`, a command block with `/say`), `chat-restriction=Dropped` and `=Disabled` (chat, `/me`, `/tell` and `/say` of an operator and of a member),
      `force-gamemode=true` (a rejoin after `/gamemode`), `allow-player-joining=false` (the packet the client gets).
 - **Record:** the captures, `bds.log`, `phases.json` and `level.dat` of the output folder.
 - **Settles:** the provisional texts of `systems:platform.addons`, `platform.resource_packs`, `interface.camera`, `commands:aimassist` and the camera packets, and those of `platform.server_config`.

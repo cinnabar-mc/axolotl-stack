@@ -510,8 +510,8 @@ impl ConnectionCache {
                     cache.doors.push(half);
                     cache.doors.len() as u32 - 1
                 });
-                let own = unastar_data::added::of(state)
-                    .and_then(|added| added.facts(state).connects);
+                let own =
+                    unastar_data::added::of(state).and_then(|added| added.facts(state).connects);
                 let collision = collision_shape(state);
                 let outline = outline_shape(state);
                 cache.states[state as usize] = Some(ConnectionState {

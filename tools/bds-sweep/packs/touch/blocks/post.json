@@ -1,0 +1,16 @@
+{
+  "format_version": "1.26.20",
+  "minecraft:block": {
+    "description": {
+      "identifier": "touch:post",
+      "menu_category": {
+        "category": "construction"
+      }
+    },
+    "components": {
+      "minecraft:support": {
+        "shape": "fence"
+      }
+    }
+  }
+}

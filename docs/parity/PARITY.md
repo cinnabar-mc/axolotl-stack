@@ -2201,7 +2201,7 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 
 **platform**
 
-- `platform.addons`: behaviour packs replace and add loot tables, trade tables, recipes, entities, items, spawn rules, cameras and aim assist, and add blocks and splines (docs/guides/packs.md); of a pack's player only attack, breathable, exhaustion_values, experience_reward, hurt_on_condition, insomnia and rideable count, no blocks of packs with sequential network numbers, no scripts; of a new item clients are told of camera, piercing_weapon and a projectile that is only ammunition, but the server does nothing with them (the log says so); block_placer use_on takes names only, and throwable items are thrown at once; of a new block the server does nothing with chest_obstruction, connection_rule, instrument_sound, liquid_detection, precipitation_interactions, support, sticky and item_specific_speeds (the log says so)
+- `platform.addons`: behaviour packs replace and add loot tables, trade tables, recipes, entities, items, spawn rules, cameras and aim assist, and add blocks and splines (docs/guides/packs.md); of a pack's player attack, breathable, exhaustion_values, experience_reward, health, hurt_on_condition, insomnia, loot and rideable count, but not movement and collision_box (what checks a client's movement knows the vanilla ones only), nor component groups, events and properties; clients are not told of minecraft:shooter and item_specific_speeds, whose form was never seen, and a shooter does not stay loaded (charge_on_draw); no snow in a block (snowlogging); no scripts (a decision of its own)
 - `platform.server_config`: server.properties is read, but the server listens only with RakNet on one address: transport=nethernet, server-portv6 and enable-lan-visibility (a second pair of sockets on the default ports) have no effect
 
 **player**
@@ -2242,6 +2242,9 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a block is in reach up to 5 blocks from the player's eyes to its nearest point, 6 in creative: where BDS draws the line was not measured: `player.block_placing`
 - a block that conducts power also cuts dust that climbs past it: `platform.addons`
 - a block the sweep could not stand in a cell (water plants, buttons, frames, fire, portals: every_unmeasured_piston_block_has_a_reason) breaks: `world.pistons`
+- a block with connection_rule meets fences on its enabled sides whatever its box: `platform.addons`
+- a block with sticky takes slime and honey along; none of a pack takes another of its kind: `platform.addons`
+- a block without minecraft:support holds everything on every side, whatever its box; a fence and a stair hold as oak fences and concrete stairs do: `platform.addons`
 - a blocked point moves up past every block with a collision box (measured once, with two full stone blocks in a /spawnpoint point); a slab or another partial block, a liquid and the point of a bed are not measured: `player.death_respawn`
 - a boat or minecart is heard moving like a mob without the tracking component (Java Edition's too): `mobs.game_events`
 - a body moves at most 32 blocks along an axis in one tick, 7 where the move would read more than about 1,000 blocks (jump boost 255 with speed 255): limits of ours, the fastest BDS run moved 2.3: `player.movement`
@@ -2285,6 +2288,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a lead taken off or cut sends no interaction event: `mobs.leads`
 - a level above the highest vanilla one counts as that one: `crafting.enchantments`
 - a level-seed that is text becomes Java Edition's hash of it: `platform.server_config`
+- a lid stays shut under a block of a pack whose box reaches into its lower half: `platform.addons`
 - a listed pack is offered only in exactly the listed version: `platform.resource_packs`
 - a listener takes the nearest vibration of a tick, the higher frequency of two as near, and none until it arrived (Java Edition): `mobs.game_events`
 - a live coral plant or small dripleaf with an empty liquid layer, under a water source or between two, counts as standing in water (worlds of the Bedrock-style generator): `world.liquids`
@@ -2346,6 +2350,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a strike that is not on a rod leaves a skeleton trap instead with a chance of 0.01 for each point of regional difficulty (Java Edition): `world.weather`
 - a teleport wakes a sleeper, and one that leaves the game frees its bed: `player.sleeping`
 - a thrown item of a pack flies as a wind charge does: 0.1 below the eyes, with the spread of its definition: `platform.addons`
+- a thrown or shot item's power grows evenly while it is drawn; an arrow of a pack's shooter flies as a bow's: `platform.addons`
 - a ticking chunk has one column looked at every 16 ticks on average: water freezes and snow settles in block light under 10; ice and snow melt above 11: `world.weather`
 - a ticking chunk is struck once in 100000 ticks at a lightning level over 0.9, only where it rains: `world.weather`
 - a tier the trader reached shows on the next screen at once, and on the trader 40 ticks after the customer left, with 200 ticks of regeneration (Minecraft Wiki): `crafting.trading`
@@ -2405,6 +2410,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - custom abilities last until the player leaves: `player.abilities_permissions`
 - daylight from the side loses at least a level a block, as block light does; the enderman captures at noon under a roof 17 blocks deep fit it and do not prove it: `world.lighting`
 - deals 2 for each block it fell after the first, at most 40, to every living actor it touches where it lands (Java Edition): `world.falling_blocks`
+- destroy_speed of item_specific_speeds is the seconds the item takes in place of seconds_to_destroy: `platform.addons`
 - distances are measured from the feet of the holder to the feet of the mob: `mobs.leads`
 - doMobLoot stops loot, equipment and experience, but not what a mob carries in its chest; doEntityDrops stops the item of a falling block that finds no place and of a boat or minecart that breaks (Java Edition): `world.game_rules`
 - dropped items and orbs take the damage and push a mob of their size would, and end at 5; the drops of the same explosion are spared; the nether star is spared (BDS's item table): `world.explosions`
@@ -2445,6 +2451,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - map ids are random; map_name_index counts the maps started since the server did: `player.maps`
 - maps are drawn 128 blocks around the holder, at most 16 blocks looked at for a pixel, 8 columns a tick: `player.maps`
 - mending repairs 2 durability a point on one damaged item drawn from the hand, the off hand and the armour (Minecraft Wiki): `crafting.enchantments`
+- minecraft:health of a pack's player is what it has when whole, and minecraft:loot falls whatever keepInventory says: `platform.addons`
 - mobs climb a ladder or vines they walk into by the rule measured on the player, so pens lined with them do not hold mobs, and never look for one on a path (Minecraft Wiki): `mobs.pathfinding`
 - mobs deal half their damage and 1 more on easy, half more on hard (public reference): `world.difficulty`
 - moves that end in a tick come before the other block actors of the chunk; only moves that start take part in the random order: `world.pistons`
@@ -2509,6 +2516,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the golem rule and what golems and trades do to a standing, as in docs/research/mob-runtime-constants.md: `mobs.villages`
 - the hook is removed more than 32 blocks from its owner and 1,200 ticks after it stuck in a block: `player.fishing`
 - the hook stays out while its owner sleeps: `player.fishing`
+- the instruments of instrument_sound have the numbers of their order in BDS's block schema: `platform.addons`
 - the legacy numbers of new blocks (from 10,000, in the order of their names) and of their items; how states, traits, light, friction and names stand in a definition: `platform.addons`
 - the lift of a catch is measured at one distance (3.4 blocks): `player.fishing`
 - the map recipes of the cartography table (UUIDs and what each makes: public reference): an empty map copies, paper zooms out, a glass pane locks, a compass marks players: `crafting.stonecutter_loom_cartography`
@@ -2542,6 +2550,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - using a block asks for reach but not for a clear line to it: `player.abilities_permissions`
 - using an item on an actor needs the doors-and-switches ability, and a crafting table or another station the open-containers one: `player.abilities_permissions`
 - using or hitting a knot without leading a mob breaks it; a knot whose last mob is gone stays: `mobs.leads`
+- water that meets no_reaction fills the block; lava stops at every block of a pack: `platform.addons`
 - ways over water cells and across the shore are weighed by their length alone: `mobs.pathfinding`
 - wears with a chance of 5 % and 5 % more for each of those blocks (Java Edition): `world.falling_blocks`
 - what /aimassist set and a preset leave out: 30 and 45 degrees, 5.7 blocks, by angle, the game's preset: `interface.camera`
@@ -2577,6 +2586,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - with doTileDrops off a block a mob breaks (a door) drops no item: `world.game_rules`
 - with its nodes at block edges a body 1.2 to 1.7 blocks wide finds no way between fence posts with one column between them, nor one exactly 1 block wide through a corridor of that width, though both fit; whether they pass on BDS is not measured: `mobs.pathfinding`
 - with players and ticking areas at once all chunks share one random order: `world.chunk_ticking`
+- with sequential network numbers a block stands where the hash of its name puts it among the vanilla ones, and its states follow each other with the last property changing fastest: `platform.addons`
 - with tntExplodes off TNT blocks stay and a lit TNT still explodes; with respawnBlocksExplode off an anchor and a bed do nothing: `world.explosions`
 - without a sky it is never day: `world.lighting`
 - without allow-cheats an operator, a command block and a function are refused every command BDS does not mark as no cheat, with commands.generic.disabled; the console is not: `platform.server_config`
@@ -2588,10 +2598,12 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 
 Limits and storage rules of our own server, on purpose. BDS is not asked about them, and they keep no row from `verified`.
 
+- 1,024 health for a player: `platform.addons`
 - 100,000 experience for one death: `platform.addons`
 - 128 KiB for each of the join's three camera packets; what does not fit is left out and named: `interface.camera`
 - 20,000 documents of all packs, 4 MiB for one and 128 MiB for a pack: `platform.addons`
 - 256 camera presets, splines, aim assist categories and aim assist presets each, 1,024 points and key frames of a spline: `interface.camera`
+- 256 items in item_specific_speeds, 256 blocks in use_on, 64 kinds of ammunition: `platform.addons`
 - 32 blocks per tick for a projectile, and 32 for launch_power_scale; inertia from 0 to 1, uncertainty to 100, an offset to 16 blocks: `platform.addons`
 - 4,096 rolls in one evaluation of a loot table, and 4,096 items for one roll: `platform.addons`
 - 43,000 block states of all packs and 100,000 saved ones that stand for some, 4,096 of a block, 16 values of a state, 200 bytes of a state name or text, 1,024 permutations: `platform.addons`
@@ -2604,6 +2616,7 @@ Limits and storage rules of our own server, on purpose. BDS is not asked about t
 - a client that repeats long messages is not heard until they are paid off (512 bytes a relay, 40 relays a second): `interface.chat`
 - a destination that does not load in 400 ticks keeps the player where it is: `world.dimensions`
 - a herd of 100, and 1,000,000 for a weight, a rarity and the seconds of a delay in a spawn rule: `platform.addons`
+- a hit reaches 6.7 blocks, whatever piercing_weapon says: `platform.addons`
 - a player who left within the last save interval is written with the next save, so a crash before it costs that player everything since the save before, up to 60 s plus the length of the save: ours: `world.persistence`
 - a respawn waits for its point's columns, and one that cannot be read sends the player to the world spawn: `player.death_respawn`
 - a running brew is saved every 100 ticks, so a reload may take it back by up to 5 seconds: `crafting.brewing`

@@ -56,13 +56,13 @@ use tracing::warn;
 
 use unastar_data::added::ChestBelow;
 
-use crate::entity::systems::BlockSource;
 use crate::block_entity::{BlockContainer, ContainerKind, Pair, burn_ticks, is_shulker_box};
 use crate::entity::components::{
     BlockScreen, ContainerWindows, EnderChestInventory, Experience, Inventory, ItemEntityStack,
     PlayerSession, RuntimeEntityId, ScreenKind,
 };
 use crate::entity::item_drop::EntityRandom;
+use crate::entity::systems::BlockSource;
 use crate::item::ItemStack;
 use crate::registry::block::StateValue;
 use crate::registry::collision::Aabb;

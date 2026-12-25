@@ -1,0 +1,17 @@
+{
+  "format_version": "1.26.20",
+  "minecraft:block": {
+    "description": {
+      "identifier": "touch:tuned",
+      "menu_category": {
+        "category": "construction"
+      }
+    },
+    "components": {
+      "minecraft:instrument_sound": {
+        "up": "note.pling",
+        "down": "note.zombie"
+      }
+    }
+  }
+}

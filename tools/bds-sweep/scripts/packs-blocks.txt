@@ -1,0 +1,157 @@
+# Session K1, question 7: what blocks of a pack do to what is beside, on and in them.
+#   python tools/bds-sweep/player_script.py tools/bds-sweep/scripts/packs-blocks.txt --label packs-blocks
+# Read: the content log's complaints about touch:*; UpdateBlock of each cell (water and its layer, torches that fall,
+# fence states, blocks a piston moved), AddItemActor under the popped one, BlockEvent and LevelSoundEvent of the note
+# blocks, ContainerOpen of the chests. Play it again with "property block-network-ids-are-hashes=false" as the first
+# line: the numbers of touch:plain and of vanilla blocks around it say where it stands in the palette, and in which
+# order its six states do.
+property gamemode=creative
+property content-log-console-output-enabled=true
+pack behavior touch
+launch Maker
+cmd gamerule domobspawning false
+cmd gamerule dodaylightcycle false
+cmd gamerule doweathercycle false
+cmd tp Maker 0.5 -60 0.5
+wait 2
+mark numbers
+cmd setblock 2 -60 -4 touch:plain
+cmd setblock 3 -60 -4 touch:plain ["touch:n"=1]
+cmd setblock 4 -60 -4 touch:plain ["touch:a"="y"]
+cmd setblock 5 -60 -4 stone
+cmd setblock 6 -60 -4 cyan_terracotta
+wait 1
+mark water
+cmd fill 3 -60 0 7 -60 2 stone
+cmd setblock 4 -60 1 air
+cmd setblock 5 -60 1 touch:plain
+cmd setblock 6 -60 1 air
+cmd setblock 4 -60 1 water
+cmd fill 3 -60 3 7 -60 5 stone
+cmd setblock 4 -60 4 air
+cmd setblock 5 -60 4 touch:popped
+cmd setblock 6 -60 4 air
+cmd setblock 4 -60 4 water
+cmd fill 3 -60 6 7 -60 8 stone
+cmd setblock 4 -60 7 air
+cmd setblock 5 -60 7 touch:broken
+cmd setblock 6 -60 7 air
+cmd setblock 4 -60 7 water
+cmd fill 3 -60 9 7 -60 11 stone
+cmd setblock 4 -60 10 air
+cmd setblock 5 -60 10 touch:through
+cmd setblock 6 -60 10 air
+cmd setblock 4 -60 10 water
+wait 3
+cmd setblock 12 -60 0 water
+cmd setblock 12 -60 0 touch:holder
+wait 3
+mark fixed
+cmd setblock 2 -60 16 touch:plain
+cmd setblock 2 -59 16 torch
+cmd setblock 2 -60 17 torch ["torch_facing_direction"="north"]
+cmd setblock 5 -60 16 touch:post
+cmd setblock 5 -59 16 torch
+cmd setblock 5 -60 17 torch ["torch_facing_direction"="north"]
+cmd setblock 8 -60 16 touch:small
+cmd setblock 8 -59 16 torch
+cmd setblock 8 -60 17 torch ["torch_facing_direction"="north"]
+wait 1
+mark fences
+cmd setblock 3 -60 20 touch:plain
+cmd setblock 2 -60 20 oak_fence
+cmd setblock 4 -60 20 oak_fence
+cmd setblock 3 -60 21 glass_pane
+cmd setblock 8 -60 20 touch:fenced
+cmd setblock 7 -60 20 oak_fence
+cmd setblock 9 -60 20 oak_fence
+cmd setblock 8 -60 21 glass_pane
+cmd setblock 13 -60 20 touch:alone
+cmd setblock 12 -60 20 oak_fence
+cmd setblock 14 -60 20 oak_fence
+cmd setblock 13 -60 21 glass_pane
+wait 1
+mark notes
+cmd setblock 2 -60 -8 touch:plain
+cmd setblock 2 -59 -8 noteblock
+cmd setblock 3 -59 -8 redstone_block
+wait 1
+cmd setblock 5 -60 -8 touch:tuned
+cmd setblock 5 -59 -8 noteblock
+cmd setblock 6 -59 -8 redstone_block
+wait 1
+cmd setblock 8 -60 -8 gold_block
+cmd setblock 8 -59 -8 noteblock
+cmd setblock 9 -59 -8 redstone_block
+wait 1
+cmd setblock 11 -60 -8 clay
+cmd setblock 11 -59 -8 noteblock
+cmd setblock 12 -59 -8 redstone_block
+wait 1
+cmd setblock 14 -60 -8 packed_ice
+cmd setblock 14 -59 -8 noteblock
+cmd setblock 15 -59 -8 redstone_block
+wait 1
+cmd setblock 17 -60 -8 white_wool
+cmd setblock 17 -59 -8 noteblock
+cmd setblock 18 -59 -8 redstone_block
+wait 1
+cmd setblock 20 -60 -8 stone
+cmd setblock 20 -59 -8 noteblock
+cmd setblock 20 -58 -8 touch:tuned
+cmd setblock 21 -59 -8 redstone_block
+wait 1
+mark chests
+cmd setblock 0 -60 2 chest
+cmd setblock 0 -59 2 touch:heavy
+order Maker use-on 0 -60 2 2
+wait 1
+order Maker close
+wait 1
+cmd setblock -2 -60 2 chest
+cmd setblock -2 -59 2 touch:light
+order Maker use-on -2 -60 2 2
+wait 1
+order Maker close
+wait 1
+cmd setblock -4 -60 2 chest
+cmd setblock -4 -59 2 touch:plain
+order Maker use-on -4 -60 2 2
+wait 1
+order Maker close
+wait 1
+cmd setblock -6 -60 2 chest
+cmd setblock -6 -59 2 touch:small
+order Maker use-on -6 -60 2 2
+wait 1
+order Maker close
+wait 1
+mark pistons
+cmd setblock 2 -60 26 piston ["facing_direction"=1]
+cmd setblock 2 -59 26 touch:plain
+cmd setblock 3 -59 26 stone
+cmd setblock 1 -60 26 redstone_block
+wait 1
+cmd setblock 6 -60 26 piston ["facing_direction"=1]
+cmd setblock 6 -59 26 touch:sticky
+cmd setblock 7 -59 26 stone
+cmd setblock 5 -60 26 redstone_block
+wait 1
+cmd setblock 10 -60 26 piston ["facing_direction"=1]
+cmd setblock 10 -59 26 touch:sticky
+cmd setblock 11 -59 26 touch:sticky
+cmd setblock 9 -60 26 redstone_block
+wait 1
+cmd setblock 14 -60 26 piston ["facing_direction"=1]
+cmd setblock 14 -59 26 touch:sticky
+cmd setblock 15 -59 26 slime
+cmd setblock 13 -60 26 redstone_block
+wait 1
+mark weather
+cmd setblock 2 -57 30 touch:dry
+cmd setblock 4 -57 30 touch:open
+cmd setblock 2 -60 30 campfire
+cmd setblock 4 -60 30 campfire
+cmd weather rain
+wait 10
+quit Maker

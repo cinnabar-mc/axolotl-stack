@@ -108,11 +108,13 @@ pub use flight::tick_projectiles;
 pub(crate) use flight::{segment_entry, set_invisible as set_actor_invisible};
 #[cfg(test)]
 pub(crate) use hit::spawn_count;
+pub(crate) use launch::{
+    BOW_SPEED, derive_projectile, gaussian, is_drawn, launch_dispensed, let_go, view_direction,
+};
 pub use launch::{
     LaunchError, LaunchSpec, apply_throws, heading, launch, launch_with, thrown_by,
     thrown_by_pack_item,
 };
-pub(crate) use launch::{derive_projectile, gaussian, launch_dispensed, view_direction};
 pub use pickup::pick_up_stuck_projectiles;
 
 /// A cloud, rocket, eye or item spawner without the state that ends it.

@@ -562,10 +562,7 @@ fn blocks_that_cannot_be_are_left_out() {
         snow;
     let mut addons = Addons::read(vec![pack("p", &[("blocks/d.json", idle)])]);
     addons.blocks(Tables::vanilla());
-    let all = [
-        "p/blocks/d.json",
-        "does nothing with snowlogging of",
-    ];
+    let all = ["p/blocks/d.json", "does nothing with snowlogging of"];
     problem(&addons, &all);
 }
 
@@ -672,7 +669,7 @@ fn a_packs_player_is_followed_in_part() {
         Addons::read(vec![pack("p", &documents)])
     };
     let addons = read(&document);
-    let ignored = "nothing with minecraft:health, minecraft:movement, component_groups";
+    let ignored = "nothing with minecraft:movement, component_groups";
     problem(&addons, &["p/entities/player.json", ignored]);
     assert_eq!(addons.problems().len(), 1);
     let mut server = server(addons);
@@ -713,6 +710,13 @@ fn a_packs_player_is_followed_in_part() {
     breath.air = 599;
     let saved = crate::server::game::player_record(server.ecs.world(), player).unwrap();
     assert_eq!(saved.1.air, 300);
+    // Its health is the pack's, and the record knows only what is vanilla's of it.
+    let world = server.ecs.world();
+    let health = world
+        .get::<crate::entity::components::Health>(player)
+        .unwrap();
+    assert_eq!((health.current, health.max), (40.0, 40.0));
+    assert_eq!((saved.1.health, saved.1.max_health), (20.0, 20.0));
     saved.1.validate(uuid).expect("it can join again");
 
     // One the server cannot play leaves the vanilla player.
@@ -722,6 +726,8 @@ fn a_packs_player_is_followed_in_part() {
         ("minecraft:breathable", json!({"total_supply": -1})),
         ("minecraft:exhaustion_values", json!({"jump": -1})),
         ("minecraft:rideable", json!([])),
+        ("minecraft:health", json!({"max": 1e9})),
+        ("minecraft:loot", json!({})),
     ] {
         let mut broken = document.clone();
         broken["minecraft:entity"]["components"][component] = body;
@@ -904,7 +910,9 @@ fn blocks_of_packs_work_with_sequential_numbers() {
     let template = &world.resource::<ServerWorldTemplate>().0;
     assert!(!template.start_game_template.block_network_ids_are_hashes);
     let ids = crate::server::game::types::block_network_ids(world);
-    let marble = blocks_of(&server).default_state_id_by_name("ours:marble").unwrap();
+    let marble = blocks_of(&server)
+        .default_state_id_by_name("ours:marble")
+        .unwrap();
     let wire = ids.to_wire(marble);
     assert!(wire < unastar_data::added::FIRST_STATE + 2);
     let items = &world.resource::<ItemRegistryResource>().0;

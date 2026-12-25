@@ -14,7 +14,7 @@ use unastar_data::items::{EMPTY_COMPONENT_NBT, ItemData};
 use unastar_packs::nbt::{Tag, encode_network_fields};
 
 use crate::entity::projectile::MAX_POWER;
-use crate::server::game::placement::described_by_name;
+use crate::server::game::placement::Described;
 
 /// The registry version of a component-based item.
 const DATA_DRIVEN: i32 = 1;
@@ -149,6 +149,14 @@ fn check(c: &ItemComponents) -> Result<(), String> {
     let scale = throwable.and_then(|throwable| throwable.launch_power_scale);
     if scale.is_some_and(|scale| !(0.0..=MAX_POWER as f32).contains(&scale)) {
         return Err(format!("launch_power_scale is not 0 to {MAX_POWER}"));
+    }
+    let too_many = |count: usize, most: usize| count > most;
+    let placer = c.block_placer.as_ref();
+    let shooter = c.shooter.as_ref();
+    if placer.is_some_and(|placer| too_many(placer.use_on.len(), 256))
+        || shooter.is_some_and(|shooter| too_many(shooter.ammunition.len(), 64))
+    {
+        return Err("more than 256 blocks in use_on, or 64 kinds of ammunition".into());
     }
     let in_range = |name: &str, number: i64, least: i64, most: i64| {
         (least..=most)
@@ -311,29 +319,29 @@ fn kinetic_conditions(conditions: &KineticConditions) -> Result<Tag, String> {
 pub(super) fn ignored(c: &ItemComponents) -> Vec<&'static str> {
     [
         (
-            "minecraft:block_placer use_on with states or tags",
+            "minecraft:block_placer use_on by other Molang than q.any_tag and q.all_tags",
             c.block_placer.as_ref().is_some_and(|placer| {
                 let mut blocks = placer.use_on.iter();
-                blocks.any(|block| described_by_name(block).is_none())
+                blocks.any(|block| Described::parse(block).is_none())
             }),
         ),
-        ("minecraft:camera", c.camera.is_some()),
+        // The game took it before `minecraft:durability`; no format of a new item has it.
         ("minecraft:max_damage", c.max_damage.is_some()),
-        ("minecraft:piercing_weapon", c.piercing_weapon.is_some()),
         (
-            "minecraft:projectile without minecraft:throwable",
-            c.projectile.is_some() && c.throwable.is_none(),
+            "a reach of minecraft:piercing_weapon beyond 6 blocks",
+            c.piercing_weapon
+                .as_ref()
+                .is_some_and(|weapon| weapon.reach.max > 6.0),
+        ),
+        (
+            "charge_on_draw of minecraft:shooter",
+            c.shooter
+                .as_ref()
+                .is_some_and(|shooter| shooter.charge_on_draw),
         ),
         (
             "minecraft:throwable without minecraft:projectile",
             c.throwable.is_some() && c.projectile.is_none(),
-        ),
-        (
-            "the draw duration of minecraft:throwable",
-            c.throwable.as_ref().is_some_and(|throwable| {
-                let drawn = [throwable.min_draw_duration, throwable.max_draw_duration];
-                drawn.into_iter().flatten().any(|seconds| seconds > 0.0)
-            }),
         ),
     ]
     .into_iter()
@@ -622,6 +630,9 @@ fn told(c: &ItemComponents, untold: &mut Vec<String>) -> Result<BTreeMap<String,
     }
     if c.seed.is_some() {
         untold.push("minecraft:seed".into());
+    }
+    if c.shooter.is_some() {
+        untold.push("minecraft:shooter".into());
     }
     untold.extend(c.unknown.iter().map(|(name, _)| name.clone()));
     Ok(told)

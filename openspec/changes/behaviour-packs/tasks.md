@@ -18,8 +18,10 @@
 ## 3. The rest of a pack
 
 - [x] 3.1 Entities without a vanilla class; `minecraft:player` in part
-- [ ] 3.5 Health, movement, box, groups and events of a pack's player
+- [x] 3.5 Health and loot of a pack's player
+- [ ] 3.7 Movement, box, groups and events of a pack's player
 - [x] 3.2 Creative menu and spawn eggs of what is new
 - [x] 3.4 Spawn rules of new entities
 - [x] 3.3 Camera presets, aim assist and splines
 - [x] 3.6 `block_placer`, `throwable`, `replaceable` and `redstone_conductivity` of what is new
+- [x] 3.8 The other components of new blocks and items; blocks with sequential network numbers

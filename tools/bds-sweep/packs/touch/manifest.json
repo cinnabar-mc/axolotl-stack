@@ -1,0 +1,29 @@
+{
+  "format_version": 2,
+  "header": {
+    "name": "touch",
+    "description": "Blocks, and what they do to what is beside, on and in them",
+    "uuid": "7f4638ce-b9a9-5a4e-a823-4e54fbb8f9d7",
+    "version": [
+      1,
+      0,
+      0
+    ],
+    "min_engine_version": [
+      1,
+      26,
+      20
+    ]
+  },
+  "modules": [
+    {
+      "type": "data",
+      "uuid": "ee707ee9-682c-5987-92a7-ea99aad35a4a",
+      "version": [
+        1,
+        0,
+        0
+      ]
+    }
+  ]
+}

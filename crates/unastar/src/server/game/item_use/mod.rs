@@ -110,6 +110,9 @@ pub fn use_kind(stack: &ItemStack, books: &super::books::BookItems) -> Option<Us
     if let Some(drawn) = ranged::drawn(entry.identifier()) {
         return Some(UseKind::Draw(drawn));
     }
+    if crate::entity::projectile::is_drawn(entry) {
+        return Some(UseKind::Draw(ranged::Drawn::Pack));
+    }
     if ranged::thrown(entry.identifier()).is_some()
         || crate::entity::projectile::thrown_by_pack_item(entry).is_some()
     {

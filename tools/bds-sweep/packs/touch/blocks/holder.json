@@ -1,0 +1,27 @@
+{
+  "format_version": "1.26.20",
+  "minecraft:block": {
+    "description": {
+      "identifier": "touch:holder",
+      "menu_category": {
+        "category": "construction"
+      }
+    },
+    "components": {
+      "minecraft:liquid_detection": {
+        "detection_rules": [
+          {
+            "liquid_type": "water",
+            "on_liquid_touches": "blocking",
+            "can_contain_liquid": true,
+            "stops_liquid_flowing_from_direction": [
+              "east",
+              "north",
+              "south"
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

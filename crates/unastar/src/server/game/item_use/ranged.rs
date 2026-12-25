@@ -35,6 +35,7 @@ use unastar_rules::ids::Enchantment;
 
 use crate::block_entity::item_to_nbt;
 use crate::entity::components::{GameMode, MainInventory, OffhandSlot};
+use crate::entity::projectile::BOW_SPEED;
 use crate::entity::projectile::enchanted::ArrowEnchants;
 use crate::entity::projectile::firework::{self, Fireworks};
 use crate::entity::projectile::{LaunchSpec, launch_with, trident};
@@ -48,8 +49,6 @@ const ROCKET: &str = "minecraft:firework_rocket";
 const ROCKET_WEAR: i32 = 3;
 /// What a loaded crossbow holds, in its user data.
 const CHARGED_ITEM: &str = "chargedItem";
-/// Bow speed at full draw, blocks per tick.
-const BOW_SPEED: f64 = 3.0;
 /// Crossbow arrow speed, blocks per tick.
 const CROSSBOW_SPEED: f64 = 3.15;
 /// Ticks a crossbow takes to load.
@@ -66,6 +65,8 @@ pub enum Drawn {
     Bow,
     Crossbow,
     Trident,
+    /// An item of a pack (`projectile::let_go`).
+    Pack,
 }
 
 pub fn drawn(identifier: &str) -> Option<Drawn> {
@@ -258,7 +259,9 @@ pub fn use_drawn(
         fire_crossbow(world, player, slot, stack);
         return;
     }
-    let ready = if drawn == Drawn::Trident {
+    let ready = if drawn == Drawn::Pack {
+        true
+    } else if drawn == Drawn::Trident {
         trident::may_draw(world, player, stack)
     } else {
         creative(world, player)
@@ -293,6 +296,7 @@ pub fn release_drawn(
             }
         }
         Drawn::Crossbow => {}
+        Drawn::Pack => crate::entity::projectile::let_go(world, player, stack, ticks),
     }
 }
 
