@@ -8,6 +8,7 @@ pub mod enchant;
 pub mod enchanting;
 pub mod equipment;
 pub mod nbt;
+pub mod pottery;
 mod stack;
 pub mod user_data;
 

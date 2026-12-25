@@ -211,3 +211,91 @@ fn items_with_a_compostable_component_compost() {
         assert_eq!(arena.held().unwrap().count, 1);
     }
 }
+
+/// A pot takes one kind from any side and a composter only from above; each gives
+/// what it has to a hopper below, one at a time, and neither when that is full.
+#[test]
+fn hoppers_fill_and_empty_pots_and_composters() {
+    use crate::server::game::utility::{emptied, fed};
+    let one = |arena: &mut Arena, item: &str| {
+        crate::server::game::world_stack(arena.world(), item, 5).unwrap()
+    };
+    let mut arena = Arena::with("minecraft:decorated_pot");
+    let (stone, dirt) = (
+        one(&mut arena, "minecraft:stone"),
+        one(&mut arena, "minecraft:dirt"),
+    );
+    for from_above in [true, false] {
+        assert_eq!(fed(arena.world(), AT, &stone, from_above), Some(true));
+    }
+    assert_eq!(fed(arena.world(), AT, &dirt, true), Some(false));
+    assert_eq!(emptied(arena.world(), AT, |_| false), Some(false));
+    for left in [Some(1), None] {
+        let took = emptied(arena.world(), AT, |held| {
+            held.item_id() == "minecraft:stone"
+        });
+        assert_eq!(took, Some(true));
+        let held = pot::held(arena.world(), AT).map(|held| held.count);
+        assert_eq!(held, left);
+    }
+    assert_eq!(emptied(arena.world(), AT, |_| true), Some(false));
+
+    let mut arena = Arena::with("minecraft:composter");
+    let seeds = one(&mut arena, "minecraft:wheat_seeds");
+    assert_eq!(fed(arena.world(), AT, &stone, true), Some(false));
+    assert_eq!(fed(arena.world(), AT, &seeds, false), Some(false));
+    assert_eq!(emptied(arena.world(), AT, |_| true), Some(false));
+    for _ in 0..1_000 {
+        if fed(arena.world(), AT, &seeds, true) == Some(false) {
+            break;
+        }
+    }
+    let level = |arena: &mut Arena| arena.state(AT, "composter_fill_level");
+    assert_eq!(level(&mut arena), StateValue::Int(7), "it rots first");
+    assert_eq!(emptied(arena.world(), AT, |_| true), Some(false));
+    arena.ticks(21);
+    assert_eq!(level(&mut arena), StateValue::Int(8));
+    assert_eq!(emptied(arena.world(), AT, |_| false), Some(false));
+    let meal = |stack: &ItemStack| stack.item_id() == "minecraft:bone_meal" && stack.count == 1;
+    assert_eq!(emptied(arena.world(), AT, meal), Some(true));
+    assert_eq!(level(&mut arena), StateValue::Int(0));
+
+    let mut arena = Arena::with("minecraft:stone");
+    assert_eq!(fed(arena.world(), AT, &stone, true), None);
+    assert_eq!(emptied(arena.world(), AT, |_| true), None);
+}
+
+/// A trapped chest powers the dust beside it while somebody looks in.
+#[test]
+fn a_trapped_chest_gives_power_while_it_is_open() {
+    let mut arena = Arena::with("minecraft:trapped_chest");
+    let dust = AT - IVec3::X;
+    arena.0.set(dust, "minecraft:redstone_wire");
+    arena.ticks(4);
+    assert_eq!(arena.state(dust, "redstone_signal"), StateValue::Int(0));
+    arena.click(AT, TOP);
+    arena.ticks(4);
+    assert_eq!(arena.state(dust, "redstone_signal"), StateValue::Int(1));
+    arena.0.set(AT, AIR);
+    arena.ticks(4);
+    assert_eq!(arena.state(dust, "redstone_signal"), StateValue::Int(0));
+}
+
+/// The dragon's head moves its jaw while it has power.
+#[test]
+fn a_powered_dragon_head_moves() {
+    let mut arena = Arena::with("minecraft:dragon_head");
+    let moves = |arena: &mut Arena| {
+        let actor = block_actors::read(arena.world(), AT)?;
+        match actor.0.get("DoingAnimation") {
+            Some(NBTTag::Byte(moves)) => Some(moves.0),
+            _ => None,
+        }
+    };
+    arena.0.set(AT - IVec3::X, "minecraft:redstone_block");
+    arena.ticks(4);
+    assert_eq!(moves(&mut arena), Some(1));
+    arena.0.set(AT - IVec3::X, AIR);
+    arena.ticks(4);
+    assert_eq!(moves(&mut arena), Some(0));
+}

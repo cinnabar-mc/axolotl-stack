@@ -38,7 +38,7 @@
 //! - Taking from a furnace's result slot pays `count x XP multiplier` plus the
 //!   stored XP, rounded up with probability equal to the fraction.
 //!
-//! Not modelled: chest obstruction, trapped-chest redstone, hopper
+//! Not modelled: chest obstruction, hopper
 //! redstone power other than an existing `toggle_bit`, and XP
 //! orbs (smelting XP goes straight to the taking player).
 
@@ -164,6 +164,23 @@ fn state_value(world: &World, pos: IVec3, property: &str) -> Option<StateValue> 
         .0
         .get_by_runtime_id(runtime_id)?
         .state_value(runtime_id, property)
+}
+
+/// The power a trapped chest at `pos` gives: how many players look into it, or into
+/// its other half, 15 at most (public reference, not measured).
+pub(crate) fn trapped_signal(world: &mut World, pos: IVec3) -> u8 {
+    if !world.contains_resource::<BlockContainers>()
+        || kind_at(world, pos).map(|(kind, _)| kind) != Some(ContainerKind::TrappedChest)
+    {
+        return 0;
+    }
+    let Some(lid) = lid(world, pos) else {
+        return 0;
+    };
+    let viewers = &world.resource::<BlockContainers>().viewers;
+    viewers
+        .get(&lid)
+        .map_or(0, |viewers| viewers.len().min(15) as u8)
 }
 
 /// What a comparator reads from the container at `pos`: 0 when it is empty,
@@ -1799,8 +1816,8 @@ fn hopper_push(world: &mut World, pos: IVec3) -> bool {
     false
 }
 
-/// Push one item of the hopper at `pos` into the actor with a container in
-/// the block `target`.
+/// Push one item of the hopper at `pos` into the composter or pot at `target`, or
+/// the actor with a container there.
 fn push_into_actor(world: &mut World, pos: IVec3, target: IVec3) -> bool {
     let Some(mut hopper) = container(world, pos).map(|c| c.items.clone()) else {
         return false;
@@ -1810,7 +1827,10 @@ fn push_into_actor(world: &mut World, pos: IVec3, target: IVec3) -> bool {
         if stack.is_empty() {
             continue;
         }
-        match actors::insert(world, target, &stack) {
+        let from_above = target == pos + IVec3::NEG_Y;
+        let taken = super::utility::fed(world, target, &stack, from_above)
+            .or_else(|| actors::insert(world, target, &stack));
+        match taken {
             None => return false,
             Some(false) => {}
             Some(true) => {
@@ -1854,7 +1874,9 @@ fn pull_from_container(
 ) -> Option<bool> {
     let Some((source_kind, mut source)) = load(world, above).and_then(|_| view(world, above))
     else {
-        return actors::extract(world, above, hopper, itself);
+        let size = hopper.size();
+        return super::utility::emptied(world, above, |stack| insert_one(hopper, 0..size, stack))
+            .or_else(|| actors::extract(world, above, hopper, itself));
     };
     let size = hopper.size();
     for slot in extract_slots(source_kind, &source) {

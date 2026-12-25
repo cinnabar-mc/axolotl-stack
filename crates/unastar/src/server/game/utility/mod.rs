@@ -318,6 +318,12 @@ impl Broken {
 /// here, so a jukebox and a flower pot give back what they hold too.
 pub(crate) fn breaking(world: &mut World, pos: IVec3) -> Broken {
     super::jukebox::before_break(world, pos);
+    if let Some(statue) = super::golem_statue::item(world, pos) {
+        return Broken {
+            own: Some(statue),
+            ..Broken::default()
+        };
+    }
     let contents = match at(world, pos).and_then(|(block, _)| Kind::of(&block)) {
         Some(Kind::Campfire) => campfire::take_all(world, pos),
         Some(Kind::Lectern) => lectern::book(world, pos).into_iter().collect(),
@@ -384,6 +390,36 @@ pub(crate) fn dispensed_at_hive(
     match stack.item_id() {
         "minecraft:shears" => beehive::sheared_by_dispenser(world, pos).then(ItemStack::empty),
         "minecraft:glass_bottle" => beehive::bottled_by_dispenser(world, pos),
+        _ => None,
+    }
+}
+
+/// A hopper or dropper puts one of `stack` into the composter or pot at `pos`,
+/// `from_above` or from a side; `None` when neither stands there, else whether it
+/// took it. A composter is fed from above alone.
+pub(crate) fn fed(
+    world: &mut World,
+    pos: IVec3,
+    stack: &ItemStack,
+    from_above: bool,
+) -> Option<bool> {
+    match at(world, pos).and_then(|(block, _)| Kind::of(&block))? {
+        Kind::Composter => Some(from_above && composter::insert(world, pos, stack)),
+        Kind::Pot => Some(pot::insert(world, pos, stack)),
+        _ => None,
+    }
+}
+
+/// A hopper takes one item out of the composter or pot at `pos`, if `takes` has
+/// room for it; `None` when neither stands there, else whether it did.
+pub(crate) fn emptied(
+    world: &mut World,
+    pos: IVec3,
+    takes: impl FnOnce(&ItemStack) -> bool,
+) -> Option<bool> {
+    match at(world, pos).and_then(|(block, _)| Kind::of(&block))? {
+        Kind::Composter => Some(composter::extract(world, pos, takes)),
+        Kind::Pot => Some(pot::extract(world, pos, takes)),
         _ => None,
     }
 }

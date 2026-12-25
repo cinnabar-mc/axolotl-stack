@@ -80,6 +80,8 @@ pub(crate) enum Consumer {
         facing: Face,
         sticky: bool,
     },
+    /// Dragon and piglin heads move while they have power, which their actor says.
+    Head,
     /// Command blocks and structure blocks, which keep whether they are
     /// powered in their actor (`crate::server::game::operator_blocks`).
     OperatorBlock,
@@ -117,6 +119,11 @@ pub(crate) enum Kind {
     Daylight {
         signal: u8,
     },
+    /// Trapped chests: as strong as there are players that look into them, to every
+    /// neighbour, strong power into the block below. The strength is not in the
+    /// block: the circuit asks for it with each update
+    /// ([`super::Circuit::emitted`]).
+    TrappedChest,
     /// Redstone torches: 15 to every neighbour but the one they hang on,
     /// strong power into the block above; off while that block is powered.
     Torch {
@@ -160,6 +167,7 @@ impl Kind {
             | Kind::Plate { .. }
             | Kind::Hook { .. }
             | Kind::Daylight { .. }
+            | Kind::TrappedChest
             | Kind::Torch { .. }
             | Kind::Comparator { .. }
             // Dust beside a piston powers it whichever way the dust runs
@@ -432,6 +440,10 @@ fn classify(entry: &BlockEntry, state: u32) -> Kind {
                 });
         }
         "minecraft:tnt" => return Kind::Consumer(Consumer::Tnt),
+        "minecraft:trapped_chest" => return Kind::TrappedChest,
+        "minecraft:dragon_head" | "minecraft:piglin_head" => {
+            return Kind::Consumer(Consumer::Head);
+        }
         "minecraft:command_block"
         | "minecraft:repeating_command_block"
         | "minecraft:chain_command_block"
@@ -529,6 +541,7 @@ fn analog(entry: &BlockEntry, state: u32) -> Analog {
         "minecraft:beehive" | "minecraft:bee_nest" => {
             Analog::State(level("honey_level").clamp(0, 15) as u8)
         }
+        _ if id.ends_with("copper_golem_statue") => Analog::Container,
         // The last place a player used decides a bookshelf's, 0 before the first.
         "minecraft:chiseled_bookshelf"
         | "minecraft:decorated_pot"

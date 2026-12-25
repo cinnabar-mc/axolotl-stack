@@ -2,13 +2,15 @@
 //!
 //! - A click with an item puts one of it into an empty pot or on the same kind
 //!   there; nothing comes out by hand. Breaking the pot drops what it holds.
+//! - Hoppers and droppers fill it, and a hopper below empties it.
 //! - A comparator reads how full the stack is.
 //! - The four sherds go from the item into the actor and back. A tool that
 //!   shatters the pot (`block_drops/decorated_pot.json`) gives them instead of
 //!   the four bricks of a plain one.
 //!
 //! BDS 1.26.51 gave the actor of a new pot (`item`, `animation`). The rest follows
-//! public reference (minecraft.wiki "Decorated Pot"), and so does the key `sherds`.
+//! public reference (minecraft.wiki "Decorated Pot"); the sherds are in
+//! [`crate::item::pottery`].
 
 use bevy_ecs::prelude::*;
 use glam::IVec3;
@@ -20,38 +22,46 @@ use super::{
 };
 use crate::block_entity::item_to_nbt;
 use crate::item::ItemStack;
-use crate::item::enchant::{item_tag, with_item_tag};
+use crate::item::pottery::{BRICK, POT, put_sherds, sherds, sherds_of, with_sherds};
 use crate::server::game::{block_actors, redstone, world_stack};
 
-const TEMPLATE: &str = "minecraft:decorated_pot";
+const TEMPLATE: &str = POT;
 const HELD: &str = "item";
-const SHERDS: &str = "sherds";
-const SIDES: usize = 4;
-/// The side without a picture.
-const BRICK: &str = "minecraft:brick";
-const SHERD: &str = "_pottery_sherd";
 
 /// The stack in the pot at `pos`.
 pub(super) fn held(world: &World, pos: IVec3) -> Option<ItemStack> {
     stack_in(world, &block_actors::read(world, pos)?, HELD)
 }
 
-pub(super) fn used(world: &mut World, click: &Click) -> Option<bool> {
-    let mut actor = actor(world, click.pos, TEMPLATE)?;
-    let inside = stack_in(world, &actor, HELD);
-    if inside.is_none() && is_filled(&actor) {
-        // Something unreadable, which stays.
-        return Some(false);
+/// The stack in the pot whose actor is `actor`, with one of `stack` more; `None`
+/// when that does not fit, or what is there cannot be read and stays.
+fn with_one(world: &World, actor: &tag::Compound, stack: &ItemStack) -> Option<ItemStack> {
+    let one = kept(stack, MAX_SHOWN_BYTES)?;
+    match stack_in(world, actor, HELD) {
+        None => (!is_filled(actor)).then_some(one),
+        Some(inside) => (inside.comparable(&one) && inside.count < inside.max_stack_size())
+            .then(|| inside.grow(1)),
     }
-    let added = click.held.as_ref().and_then(|hand| {
-        let one = kept(hand, MAX_SHOWN_BYTES)?;
-        match inside {
-            None => Some(one),
-            Some(inside) => (inside.comparable(&one) && inside.count < inside.max_stack_size())
-                .then(|| inside.grow(1)),
-        }
-    });
-    let Some(stack) = added.filter(|_| may_move_item(world, click.player)) else {
+}
+
+/// Keep `held` in the pot at `pos`.
+fn keep(world: &mut World, pos: IVec3, mut actor: tag::Compound, held: &ItemStack) {
+    let mut item = item_to_nbt(held);
+    if held.is_empty() {
+        // As BDS writes a new pot's.
+        item.0.insert("Name".to_owned(), block_actors::string(""));
+    }
+    actor.0.insert(HELD.to_owned(), NBTTag::Compound(item));
+    store_actor(world, pos, actor);
+}
+
+pub(super) fn used(world: &mut World, click: &Click) -> Option<bool> {
+    let actor = actor(world, click.pos, TEMPLATE)?;
+    let more = click
+        .held
+        .as_ref()
+        .and_then(|hand| with_one(world, &actor, hand));
+    let Some(more) = more.filter(|_| may_move_item(world, click.player)) else {
         sound(
             world,
             centre(click.pos),
@@ -60,10 +70,7 @@ pub(super) fn used(world: &mut World, click: &Click) -> Option<bool> {
         );
         return Some(false);
     };
-    actor
-        .0
-        .insert(HELD.to_owned(), NBTTag::Compound(item_to_nbt(&stack)));
-    store_actor(world, click.pos, actor);
+    keep(world, click.pos, actor, &more);
     sound(world, centre(click.pos), "block.decorated_pot.insert", -1);
     exchange(world, click.player, None);
     Some(true)
@@ -80,42 +87,46 @@ pub(super) fn signal(world: &World, pos: IVec3) -> u8 {
     redstone::container_reading(1, counts)
 }
 
-/// The four sherds `compound`, an item's tag or an actor, names; `None` when they
-/// are not that, or all bricks, which is a plain pot. A client can make up an
-/// item, so anything but a brick or a sherd is refused.
-fn sherds(compound: &tag::Compound) -> Option<Vec<String>> {
-    let Some(NBTTag::List(list)) = compound.0.get(SHERDS) else {
-        return None;
+/// Put one of `stack`, which a hopper or dropper has, into the pot at `pos`:
+/// whether it took it.
+pub(super) fn insert(world: &mut World, pos: IVec3, stack: &ItemStack) -> bool {
+    let Some(actor) = actor(world, pos, TEMPLATE) else {
+        return false;
     };
-    let names = list.0.iter().map(|name| match name {
-        NBTTag::String(name) if name.0 == BRICK || name.0.ends_with(SHERD) => Some(name.0.clone()),
-        _ => None,
-    });
-    let names = names.take(SIDES + 1).collect::<Option<Vec<_>>>()?;
-    (names.len() == SIDES && names.iter().any(|name| name != BRICK)).then_some(names)
+    let Some(more) = with_one(world, &actor, stack) else {
+        return false;
+    };
+    keep(world, pos, actor, &more);
+    true
 }
 
-fn sherd_list(names: &[String]) -> NBTTag {
-    let names = names.iter().map(|name| block_actors::string(name));
-    NBTTag::List(tag::List(names.collect()))
+/// Take one item out of the pot at `pos`, if `wanted` takes it.
+pub(super) fn extract(
+    world: &mut World,
+    pos: IVec3,
+    wanted: impl FnOnce(&ItemStack) -> bool,
+) -> bool {
+    let (Some(held), Some(actor)) = (held(world, pos), block_actors::read(world, pos)) else {
+        return false;
+    };
+    if !wanted(&held) {
+        return false;
+    }
+    keep(world, pos, actor, &held.grow(-1));
+    true
 }
 
 /// Give the actor of a pot just placed the sherds of the held one.
 pub(crate) fn dress(actor: &mut tag::Compound, held: &ItemStack) {
-    if held.item_id() == TEMPLATE
-        && let Some(names) = item_tag(held).as_ref().and_then(sherds)
-    {
-        actor.0.insert(SHERDS.to_owned(), sherd_list(&names));
+    if let Some(names) = sherds_of(held) {
+        put_sherds(actor, &names);
     }
 }
 
 /// The item the pot at `pos` drops as; `None` for a plain one.
 pub(super) fn item(world: &World, pos: IVec3) -> Option<ItemStack> {
     let names = sherds(&block_actors::read(world, pos)?)?;
-    let pot = world_stack(world, TEMPLATE, 1)?;
-    let mut tag = tag::Compound::default();
-    tag.0.insert(SHERDS.to_owned(), sherd_list(&names));
-    Some(with_item_tag(&pot, tag))
+    Some(with_sherds(&world_stack(world, POT, 1)?, &names))
 }
 
 /// The sherds a tool breaks the pot `own` into, where `drops` are the bricks of a
@@ -125,14 +136,10 @@ pub(crate) fn shattered(
     drops: &[ItemStack],
     own: &ItemStack,
 ) -> Option<Vec<ItemStack>> {
-    if own.item_id() != TEMPLATE
-        || drops.is_empty()
-        || drops.iter().any(|stack| stack.item_id() != BRICK)
-    {
+    if drops.is_empty() || drops.iter().any(|stack| stack.item_id() != BRICK) {
         return None;
     }
-    let names = sherds(&item_tag(own)?)?;
-    names
+    sherds_of(own)?
         .iter()
         .map(|name| world_stack(world, name, 1))
         .collect()

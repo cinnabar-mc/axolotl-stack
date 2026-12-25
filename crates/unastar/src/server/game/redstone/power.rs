@@ -19,7 +19,7 @@ pub(crate) trait View {
     fn state(&self, pos: IVec3) -> Option<u32>;
     fn registry(&self) -> &crate::registry::BlockRegistry;
     fn table(&self) -> &Table;
-    /// The output strength of the comparator at `pos`.
+    /// The output strength of the comparator or trapped chest at `pos`.
     fn comparator(&self, pos: IVec3) -> u8;
     /// Whether the observer at `pos` powers the circuit.
     fn observer(&self, pos: IVec3) -> bool;
@@ -54,6 +54,10 @@ pub(crate) fn emits(view: &impl View, pos: IVec3, toward: Face) -> (u8, bool) {
             (power, power > 0 && toward == Face::Down)
         }
         Kind::Daylight { signal } => (signal, false),
+        Kind::TrappedChest => {
+            let strength = view.comparator(pos);
+            (strength, strength > 0 && toward == Face::Down)
+        }
         Kind::Torch { attached, lit } => {
             if lit && toward != attached {
                 (15, toward == Face::Up)
