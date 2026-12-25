@@ -45,9 +45,12 @@ Not one is in the recordings; plain BDS with the vanilla packs has nothing that 
 
 869 recordings now, 868 joins, 31.6 million packets. What changed:
 
-- **Never sent, though there was occasion**: `AwardAchievement` (580 achievements were told, all with `LegacyTelemetryEvent`), `RecordStarted` (every disc
-  was played), `ChangeMobProperty` (properties change in `SetActorData`), `FeatureRegistry`, `AutomationClientConnect`, `ServerPresenceInfo`,
-  `SendPartyDestinationCookie`, `SpawnParticleEffect` (creakings crumbled, breezes shot).
+- **Never sent, though there was occasion**: `ChangeMobProperty` (a watched creaking's property changed 24 times in one recording, each in `SetActorData`),
+  `FeatureRegistry` (generation on the client is on by default, in generated worlds too, all without feature packs), `ServerPresenceInfo` and
+  `SendPartyDestinationCookie` (with the default settings), `SpawnParticleEffect` (breezes shot).
+- **Never sent, and there was no occasion**: `AwardAchievement` (BDS turns achievements off for a world with commands, which every recording is),
+  `RecordStarted` (no disc was played), `AutomationClientConnect` (nobody was online when the console typed `/wsserver`). A packet that is absent says
+  something only where it could have come.
 - **`CurrentStructureFeature`** names `minecraft:fortress` to a player in one, goes by the seed and not by the record saved with the chunk, and goes to
   everybody who sees the player: eight players beside each other got eight times what each was due.
 - **`LegacyTelemetryEvent`** comes for 14 kinds of acts. The numbers of the actors are those of `AvailableActorIdentifiers`; only a killer's has the bits
@@ -56,7 +59,8 @@ Not one is in the recordings; plain BDS with the vanilla packs has nothing that 
 - **Values of a window** (`ContainerSetData`) come from furnaces and brewing stands alone, of 13 kinds of windows.
 
 Still open, because nobody sent or did it: `SimpleEvent`, `UpdateClientOptions`, `ClientMovementPredictionSync`, `MapCreateLockedCopy`, `SubClientLogin`,
-`SetScoreboardIdentity`. Session N1 of [verification-backlog.md](verification-backlog.md) asks all but the third and the fifth.
+`SetScoreboardIdentity`, and the three above. Session N1 of [verification-backlog.md](verification-backlog.md) asks them, but for
+`ClientMovementPredictionSync` and `SubClientLogin`; `AwardAchievement` is in P1.
 
 ## What the same recordings say about packets we send already
 

@@ -338,7 +338,7 @@ ask = [
   "choice that does not exist", "no recorded client chose", "area with preload loads is told", "waits 200 ticks at most",
   "whose point a bed set gets",
 ]
-gaps = ["^protocol:(BookEdit|SetScoreboardIdentity)Packet"]
+gaps = ["^protocol:(BookEdit|SetScoreboardIdentity|RecordStarted|AutomationClientConnect)Packet"]
 
 [[session]]
 id = "K1"
