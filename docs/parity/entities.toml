@@ -4241,6 +4241,6 @@
 "minecraft:wandering_trader/physics" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/facets.rs::listed_mobs_fall_and_stay_on_the_ground"] }
 "minecraft:wandering_trader/pushable_by_block" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawnable_facets.rs::a_piston_pushes_every_pushable_mob_ahead_of_its_head"] }
 "minecraft:wandering_trader/pushable_by_entity" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/facets.rs::overlapping_listed_mobs_push_each_other_apart"] }
-"minecraft:wandering_trader/spawn_entity" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wanderer.rs::a_trader_leaves_with_the_llamas_it_leads"] }
+"minecraft:wandering_trader/spawn_entity" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wanderer.rs::a_trader_leaves_with_the_llamas_it_leads", "crates/unastar/src/server/game/conservation/driver.rs::a_trader_in_a_boat_brings_its_llamas_above_the_floor"], provisional = ["one that sits in a boat or minecart brings them at the feet of the vehicle (question D24)"] }
 "minecraft:wandering_trader/timer" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wanderer.rs::a_trader_leaves_after_two_or_three_days"] }
 "minecraft:wandering_trader/type_family" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/facets.rs::listed_mobs_belong_to_their_authored_families"] }
