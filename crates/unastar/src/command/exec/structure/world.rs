@@ -24,7 +24,7 @@ use crate::server::game::block_update::world_changed;
 use crate::server::game::blocks::{block_at, layer_at, queue_update, store_layer};
 use crate::server::game::containers::settle_furnaces;
 use crate::server::game::liquids::holds_water;
-use crate::world::chunk::blocks::{AIR, WATER};
+use crate::world::chunk::blocks::{AIR, FLOWING_WATER, WATER};
 use crate::world::ecs::BlockBroadcastEvent;
 
 /// What of a box is saved or loaded.
@@ -207,7 +207,8 @@ pub(super) fn place_cells(
         if let Some(liquid) = liquid.filter(|liquid| *liquid != VOID) {
             liquids.push((at, liquid));
         } else if placement.waterlogged
-            && (before == *WATER || layer_at(world, at) == Some(*WATER))
+            && (before == *WATER
+                || layer_at(world, at).is_some_and(|l| l == *WATER || l == *FLOWING_WATER))
             && holds_water(registry, block)
         {
             liquids.push((at, *WATER));

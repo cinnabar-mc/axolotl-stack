@@ -100,6 +100,8 @@ pub mod blocks {
 
     // Water and sand
     pub static WATER: LazyLock<u32> = LazyLock::new(|| lookup("minecraft:water"));
+    /// The water a plant brings itself (`server::game::liquids::stored`).
+    pub static FLOWING_WATER: LazyLock<u32> = LazyLock::new(|| lookup("minecraft:flowing_water"));
     pub static LAVA: LazyLock<u32> = LazyLock::new(|| lookup("minecraft:lava"));
     pub static SAND: LazyLock<u32> = LazyLock::new(|| lookup("minecraft:sand"));
     pub static GRAVEL: LazyLock<u32> = LazyLock::new(|| lookup("minecraft:gravel"));

@@ -497,6 +497,16 @@ fn blocks_that_hold_water_keep_it_and_air_leaves_it() {
     assert_eq!(stored(registry(), fence, water, air), (water, air));
     // A shape change of a waterlogged fence keeps the water.
     assert_eq!(stored(registry(), fence, water, fence), (fence, water));
+    // What a plant brings itself has a name of its own until the plant is gone; what it
+    // was set into has not.
+    let own = id("minecraft:flowing_water");
+    for plant in ["kelp", "seagrass", "tube_coral_fan"] {
+        let plant = id(&format!("minecraft:{plant}"));
+        assert_eq!(stored(registry(), air, air, plant), (plant, own));
+        assert_eq!(stored(registry(), water, air, plant), (plant, water));
+        assert_eq!(stored(registry(), plant, own, air), (water, air));
+        assert_eq!(stored(registry(), plant, own, plant), (plant, own));
+    }
 }
 
 #[test]
