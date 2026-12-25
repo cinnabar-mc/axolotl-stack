@@ -35,6 +35,7 @@ const MAX_AUTH_INPUT_MOVE_DELTA_PER_TICK: f64 = MAX_TRUSTED_MOVE as f64;
 use super::packet_queues::{
     BlockAction, BlockPacketQueue, MovementEvents, MovementInput, MovementPacketQueue,
 };
+use crate::command::Operator;
 use crate::ecs::events::ServerEvent;
 use crate::ecs::resources::RealTime;
 use crate::entity::components::transform::{Position, Rotation};
@@ -53,6 +54,7 @@ use crate::entity::riding::Riding;
 use crate::entity::vehicle::steer::{SteerReport, SteerReports};
 use crate::protection::settling::{Moment, Nearby};
 use crate::protection::{Exploit, Guard};
+use crate::server::game::client_packets::permissions::{Ability, GivenAccess, access};
 use crate::server::game::elytra::worn_elytra;
 use crate::server::game::types::BlockRegistryResource;
 use crate::world::ChunkManager;
@@ -94,6 +96,8 @@ pub(crate) struct Condition {
     freezing: Option<&'static Freezing>,
     /// An elytra, movement enchantments, leather boots.
     armour: Option<&'static ArmourInventory>,
+    given: Option<&'static GivenAccess>,
+    operator: Has<Operator>,
 }
 
 /// The player state the movement packets write.
@@ -382,7 +386,7 @@ fn process_auth_input(
     events: &mut ResMut<MovementEvents>,
     world: &MovementWorld<'_, '_, '_>,
 ) -> Option<Option<CorrectPlayerMovePredictionPacket>> {
-    let Ok((mut pos, mut rot, mut state, mut input, fall, moves, motion, condition)) =
+    let Ok((mut pos, mut rot, mut state, mut input, fall, moves, mut motion, condition)) =
         players.get_mut(entity)
     else {
         return None;
@@ -426,6 +430,12 @@ fn process_auth_input(
             }
             situation
         });
+    if let (Some(motion), Some(condition)) = (&mut motion, &condition) {
+        let crosses = crosses_borders(condition);
+        if motion.crosses_borders != crosses {
+            motion.crosses_borders = crosses;
+        }
+    }
     let outcome = if riding {
         crate::entity::riding::seats::seated(old_pos)
     } else {
@@ -620,6 +630,18 @@ fn situation_of(condition: &ConditionItem<'_, '_>, flying: bool) -> Situation {
         elytra: condition.armour.map_or(Elytra::None, worn_elytra),
         effects: movement_effects_of(condition.effects, condition.freezing),
         gear: movement_gear_of(condition.armour),
+    }
+}
+
+/// Whether border blocks let a player through: an operator in creative mode, as BDS
+/// does, and a spectator, whom no block stops.
+fn crosses_borders(condition: &ConditionItem<'_, '_>) -> bool {
+    match condition.mode {
+        GameMode::Spectator => true,
+        GameMode::Creative => {
+            access(condition.given, condition.operator).has(Ability::OperatorCommands)
+        }
+        _ => false,
     }
 }
 

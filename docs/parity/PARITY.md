@@ -16,7 +16,7 @@ Each domain's first line is its headline: the rows its family table, gap list an
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | [Entities](#entities): actor rows (summon and replication) | 137 | 0 | 2 | 60 | 71 | 4 | 98.5% | 71 | 53.4% |
 | Entities: behaviour sub-rows (components, spawn rules) | 4082 | 0 | 11 | 3479 | 447 | 145 | 99.7% | 447 | 11.4% |
-| [Blocks](#blocks) | 1477 | 0 | 7 | 562 | 741 | 167 | 99.5% | 741 | 56.6% |
+| [Blocks](#blocks) | 1477 | 0 | 6 | 563 | 741 | 167 | 99.5% | 741 | 56.6% |
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 0 | 0 | 453 | 1718 | 176 | 100.0% | 1943 | 89.5% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 419 | 1657 | 0 | 100.0% | 2069 | 99.7% |
 | [Commands](#commands) | 82 | 0 | 4 | 39 | 38 | 1 | 95.1% | 38 | 46.9% |
@@ -43,11 +43,11 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 |---|---|---|---:|
 | Mobs: hostile, tameable and aquatic (with dolphins, turtles, axolotls and bats) | lane ENT | 2026-10-29 | 0 |
 
-**Blocks**: 4 open rows free, 3 claimed.
+**Blocks**: 3 open rows free, 3 claimed.
 
 | Free family | Open | Missing | Partial |
 |---|---:|---:|---:|
-| technical | 3 | 0 | 3 |
+| technical | 2 | 0 | 2 |
 | saplings | 1 | 0 | 1 |
 
 | Claimed area | Claimed by | Since | Open |
@@ -1119,7 +1119,7 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 | slabs | 202 | 0 | 0 | 44 | 158 | 0 | 100.0% | 158 | 78.2% |
 | stairs | 97 | 0 | 0 | 4 | 93 | 0 | 100.0% | 93 | 95.9% |
 | surface_dynamic | 62 | 0 | 0 | 45 | 17 | 0 | 100.0% | 17 | 27.4% |
-| technical | 31 | 0 | 3 | 27 | 0 | 1 | 90.0% | 0 | 0.0% |
+| technical | 31 | 0 | 2 | 28 | 0 | 1 | 93.3% | 0 | 0.0% |
 | trapdoors | 22 | 0 | 0 | 4 | 18 | 0 | 100.0% | 18 | 81.8% |
 | walls | 32 | 0 | 0 | 0 | 32 | 0 | 100.0% | 32 | 100.0% |
 
@@ -1139,7 +1139,6 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 
 **technical**
 
-- `minecraft:border_block`: does not stop players or mobs crossing it: a player's client has to stop at it too, so it needs a wall without end in the movement rules both sides compute, and in the paths of mobs; which client data announces a border was never recorded
 - `minecraft:jigsaw`: no jigsaw menu and no block actor (BDS keeps `facing_direction` toward the player, as here): what the editor of a client sends back was never recorded, so a real client has to press its buttons against BDS first; then it is an operator block like the structure block
 - `minecraft:unknown`: a saved block of a name the server does not know is an error; it should become this block and keep its own name and states when it is saved (feat/world-saves)
 
@@ -1285,6 +1284,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - an item on it keeps 0.4 of its speed a tick: `minecraft:honey_block`
 - an item the container in front does not take stays in the dropper: `minecraft:dropper`
 - an item with no container in front pops out as a dispenser's does: `minecraft:dropper`
+- an operator in creative mode and a spectator go through it, an operator in survival and a member in creative mode do not: BDS let an operator in creative mode through: `minecraft:border_block`
 - another liquid poured in empties the cauldron with event 3501: `minecraft:cauldron`
 - any block holds it (measured: stone, and dust below it): `minecraft:grindstone`
 - any block that stops movement, and lava, beside it breaks it (BDS is measured with stone): `minecraft:cactus`
@@ -1293,6 +1293,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - arrows, minecarts, boats and other actors press it with the box of their body (Minecraft Wiki; BDS is measured with mobs, armor stands and items): `minecraft:acacia_pressure_plate`, `minecraft:bamboo_pressure_plate`, `minecraft:birch_pressure_plate`, `minecraft:cherry_pressure_plate`, `minecraft:crimson_pressure_plate`, `minecraft:dark_oak_pressure_plate`, `minecraft:heavy_weighted_pressure_plate`, `minecraft:jungle_pressure_plate`, `minecraft:light_weighted_pressure_plate`, `minecraft:mangrove_pressure_plate`, `minecraft:pale_oak_pressure_plate`, `minecraft:poplar_pressure_plate` and 3 more
 - becomes bamboo on one random tick in 3 at a light of 9 above it, counting the sky as the time of day darkens it (measured for wheat only), or with bone meal: `minecraft:bamboo_sapling`
 - blazes and silverfish come from it in any light, monsters with a natural spawn rule where that spawn's own check passes: `minecraft:mob_spawner`
+- boats, minecarts, TNT, falling blocks, orbs, bats and the wither stop at it like a cow, what is thrown or shot flies over it like an arrow: `minecraft:border_block`
 - bone meal fills it to four and grows others over the coral within 2 blocks, each spot with chance 1 in 6: `minecraft:sea_pickle`
 - bone meal gives the clicked block berries: `minecraft:cave_vines`, `minecraft:cave_vines_body_with_berries`, `minecraft:cave_vines_head_with_berries`
 - bone meal grows a huge one with chance 0.4 and is used up either way, in the shape of Java Edition 1.21.11: `minecraft:brown_mushroom`, `minecraft:red_mushroom`
@@ -1405,6 +1406,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - its third stage goes anywhere but on farmland (BDS: on stone; on farmland and other soils not measured), its first on grass: `minecraft:pitcher_crop`
 - its thorns deal a moving player 1 a hit, as mobs (Minecraft Wiki): `minecraft:sweet_berry_bush`
 - its waits, ranges and numbers are Java Edition's defaults (200 to 800 ticks, 4 at once within 4 blocks, 6 around it, a player within 16) unless its block actor names others: `minecraft:mob_spawner`
+- its wall goes on for the whole height: BDS was seen to stop bodies 3 blocks above and 5 below it: `minecraft:border_block`
 - lava and powder snow buckets sound like the measured water bucket: `minecraft:dispenser`
 - lava climbs up to two blocks to light air beside what it ignites (Java Edition's rule): `minecraft:lava`, `minecraft:fire`
 - lava in it hurts and sets alight as lava does (Java Edition): `minecraft:cauldron`
@@ -1431,6 +1433,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - one of a world BDS saved keeps its state and record and does nothing until a spawn egg gives it a mob: how BDS keeps them is not recorded: `minecraft:trial_spawner`
 - one powered shelf swaps with the last three hotbar slots, two joined with six, three with nine (Minecraft Wiki): `minecraft:acacia_shelf`, `minecraft:bamboo_shelf`, `minecraft:birch_shelf`, `minecraft:cherry_shelf`, `minecraft:crimson_shelf`, `minecraft:dark_oak_shelf`, `minecraft:jungle_shelf`, `minecraft:mangrove_shelf`, `minecraft:oak_shelf`, `minecraft:pale_oak_shelf`, `minecraft:poplar_shelf`, `minecraft:spruce_shelf` and 1 more
 - one that is awake shows an item its table rolls, another each second, by `display_item`, `connected_players` and `connected_particle_range` in the actor sent, and LevelEvents 9812 and 9813 when it sleeps and throws: the public protocol's names, as a public translator sends them (Geyser); 9811 when it wakes is recorded: `minecraft:vault`
+- one that stands alone is as wide a wall as a row of three: `minecraft:border_block`
 - one the world grew gives 20 to 24 experience (Minecraft Wiki): `minecraft:creaking_heart`
 - only an operator in creative mode places or breaks it: BDS refuses a survival player both, an operator was not tried: `minecraft:allow`, `minecraft:border_block`, `minecraft:deny`
 - only level operator in creative may place, open, edit or break one (minecraft.wiki: an operator in creative); others click it like stone and get no message: `minecraft:chain_command_block`, `minecraft:command_block`, `minecraft:repeating_command_block`
@@ -1492,6 +1495,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the instrument of every block below but dirt follows minecraft.wiki: `minecraft:noteblock`
 - the item a banner drops carries Type and its Patterns, and nothing else: `minecraft:standing_banner`, `minecraft:wall_banner`
 - the keys of its actor (item, type, brush_count, brush_direction) are those of public implementations: `minecraft:suspicious_gravel`, `minecraft:suspicious_sand`
+- the list of border columns at the end of a LevelChunk stays empty: none was recorded: `minecraft:border_block`
 - the middle half of the front takes a click, in thirds, and the whole held stack is swapped; a creative player keeps what it puts on an empty third (public implementations): `minecraft:acacia_shelf`, `minecraft:bamboo_shelf`, `minecraft:birch_shelf`, `minecraft:cherry_shelf`, `minecraft:crimson_shelf`, `minecraft:dark_oak_shelf`, `minecraft:jungle_shelf`, `minecraft:mangrove_shelf`, `minecraft:oak_shelf`, `minecraft:pale_oak_shelf`, `minecraft:poplar_shelf`, `minecraft:spruce_shelf` and 1 more
 - the nearest allow or deny block at or below a block decides, up to the top of the world; operators are free of it (Minecraft Wiki, whose word for them is the ability to build anywhere): `minecraft:allow`, `minecraft:deny`
 - the nearest rod within 64 blocks that tops its column draws a strike: `minecraft:exposed_lightning_rod`, `minecraft:oxidized_lightning_rod`, `minecraft:waxed_exposed_lightning_rod`, `minecraft:waxed_lightning_rod`, `minecraft:waxed_oxidized_lightning_rod`, `minecraft:waxed_weathered_lightning_rod`, `minecraft:weathered_lightning_rod`, `minecraft:lightning_rod`
@@ -1552,6 +1556,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - which bookshelf positions count beyond the four captured layouts: `minecraft:enchanting_table`
 - which of the two outer rows of the free place a new frame stands on: `minecraft:portal`
 - which part of the front is which place, and the order of the bits of books_stored (public implementations): `minecraft:chiseled_bookshelf`
+- who is inside its column already can walk out: `minecraft:border_block`
 - who is no player goes when its feet are in the block: `minecraft:end_gateway`
 - who may not run commands neither builds nor breaks anywhere above or below it (the game's own text): `minecraft:border_block`
 - who rides goes nowhere, nor does who is ridden: `minecraft:end_portal`

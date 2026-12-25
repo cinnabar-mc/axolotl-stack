@@ -660,7 +660,7 @@ pub(crate) fn push_actors(world: &mut World) {
     use crate::entity::definition::components::RawCollisionBox;
     use crate::entity::mob::components::Pushable;
     use crate::entity::projectile::Stuck;
-    use crate::entity::systems::physics::move_aabb;
+    use crate::entity::systems::physics::{fly_aabb, move_aabb};
     use crate::registry::collision::Aabb;
     let Some(pushes) = world
         .get_resource::<Redstone>()
@@ -699,7 +699,11 @@ pub(crate) fn push_actors(world: &mut World) {
         if push == glam::DVec3::ZERO {
             continue;
         }
-        let moved = move_aabb(&*world, aabb, push, 0.0, false).moved;
+        let moved = if world.get::<PhysicsBody>(actor).is_some() {
+            move_aabb(&*world, aabb, push, 0.0, false).moved
+        } else {
+            fly_aabb(&*world, aabb, push).moved
+        };
         if let Some(mut position) = world.get_mut::<Position>(actor) {
             position.0 += moved;
         }
