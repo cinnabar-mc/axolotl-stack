@@ -658,3 +658,53 @@ fn powered_tnt_is_lit_as_soon_as_on_bds() {
         }
     }
 }
+
+/// An observer waits by the clock of its own chunk. Without a player the chunks go by z:
+/// one that watches a lamp in the chunk before its own pulses a tick after the lamp
+/// changes, one that watches the chunk behind its own three (`redstone_observer_timing.json`,
+/// the rows at the border of two chunks).
+#[test]
+fn an_observer_waits_by_the_clock_of_its_chunk() {
+    const NORTH: (&str, StateValue) = ("minecraft:facing_direction", StateValue::Str("north"));
+    const SOUTH: (&str, StateValue) = ("minecraft:facing_direction", StateValue::Str("south"));
+    for (lamp, observer, facing, wait) in [
+        ([5, 0, 15], [5, 0, 16], NORTH, 1),
+        ([5, 0, 16], [5, 0, 15], SOUTH, 3),
+        ([5, 0, 8], [5, 0, 9], NORTH, 3),
+    ] {
+        let mut scene = on_a_floor(1);
+        let world = scene.world();
+        let next = world
+            .spawn(ChunkData::new(crate::world::chunk::Chunk::new(0, 1)))
+            .id();
+        let at = crate::world::ecs::ChunkPosition::new(0, 1);
+        world.resource_mut::<ChunkManager>().insert(at, next);
+        put(world, lamp, state("redstone_lamp", &[]));
+        put(world, observer, state("observer", &[facing]));
+        scene.settle();
+        // Well between two of the ticks with an order of their own.
+        while scene.world().resource::<ChunkOrder>().clock.ticks % ORDER_KEPT > 4 {
+            scene.tick();
+            scene.tick();
+        }
+        put(scene.world(), [4, 0, lamp[2]], state("redstone_block", &[]));
+        let mut seen = [None; 2];
+        for tick in 0..10 {
+            scene.do_blocks();
+            let world = scene.world();
+            let on = Some(("powered_bit", StateValue::Byte(1)));
+            let now = [
+                stands(world, lamp, "lit_redstone_lamp", None),
+                stands(world, observer, "observer", on),
+            ];
+            for (seen, now) in seen.iter_mut().zip(now) {
+                *seen = seen.or(now.then_some(tick));
+            }
+            scene.decide();
+        }
+        let [Some(lit), Some(pulse)] = seen else {
+            panic!("{lamp:?}: {seen:?}");
+        };
+        assert_eq!(pulse - lit, wait, "{lamp:?}");
+    }
+}

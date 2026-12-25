@@ -76,6 +76,18 @@ impl Clock {
     }
 }
 
+/// Of the six blocks around `pos`, on the sides `sides`, those whose chunk has yet to
+/// have its turn in the running tick: a bit each.
+pub(crate) fn sides_to_come<const N: usize>(world: &World, pos: IVec3, sides: [IVec3; N]) -> u8 {
+    let Some(clock) = world.get_resource::<ChunkOrder>().map(ChunkOrder::clock) else {
+        return 0;
+    };
+    let to_come = |side: IVec3| clock.of(column_of(pos + side)) < clock.ticks;
+    (0..)
+        .zip(sides)
+        .fold(0, |bits, (bit, side)| bits | u8::from(to_come(side)) << bit)
+}
+
 /// The time in the chunk of `pos`, which its waits count from.
 pub(crate) fn time_at(world: &World, pos: IVec3) -> u64 {
     world

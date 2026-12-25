@@ -50,6 +50,8 @@ struct Cell {
     deferred: Vec<(IVec3, u32)>,
     /// Container contents: slot -> (count, max stack).
     containers: HashMap<IVec3, HashMap<usize, (u32, u32)>>,
+    /// What changes now changes in a chunk that has its turn before the observer's.
+    observers_late: bool,
 }
 
 impl Cell {
@@ -59,6 +61,7 @@ impl Cell {
             redstone: Some(redstone),
             deferred: Vec::new(),
             containers: HashMap::new(),
+            observers_late: false,
         }
     }
 
@@ -96,7 +99,7 @@ impl Cell {
         let mut redstone = self.redstone.take().expect("circuit");
         redstone.step(registry(), self);
         for (pos, old) in std::mem::take(&mut self.deferred) {
-            redstone.outside_change(pos, old);
+            redstone.outside_change(pos, old, 0);
         }
         self.redstone = Some(redstone);
     }
@@ -122,7 +125,7 @@ impl UpdateTarget for Cell {
         self.blocks.insert(pos, state);
         if old != state {
             match self.redstone.as_mut() {
-                Some(redstone) => redstone.outside_change(pos, old),
+                Some(redstone) => redstone.outside_change(pos, old, 0),
                 None => self.deferred.push((pos, old)),
             }
         }
@@ -142,6 +145,10 @@ impl Circuit for Cell {
 
     fn break_block(&mut self, pos: IVec3) {
         self.blocks.insert(pos, air());
+    }
+
+    fn late_watchers(&self, _: IVec3) -> u8 {
+        if self.observers_late { u8::MAX } else { 0 }
     }
 
     fn container_signal(&mut self, pos: IVec3) -> Option<u8> {
@@ -748,16 +755,19 @@ const PISTON_BLOCK_SKIPS: &[(&str, &str)] = &[
     ),
 ];
 
-/// Observer cells (family, row) where BDS pulsed a tick earlier than every
-/// other cell of the same kind (one tick after the change instead of three;
-/// 5 of 38 measured observer cells, no cause found in the circuit or the
-/// cell). The same rows of the other family pulse on time.
-const EARLY_OBSERVERS: &[(&str, &str)] = &[
-    ("redstone_observers", r#"["lamp",4]"#),
-    ("redstone_observers", r#"["repeater",4]"#),
-    ("redstone_observer_timing", r#"["golden_rail",4]"#),
-    ("redstone_observer_timing", r#"["dispenser",4]"#),
-    ("redstone_observer_timing", r#"["torch",4]"#),
+/// Observer cells (family, row) that stood across the border of two chunks, by the
+/// sweep's layout (`tools/bds-sweep/circuits.py`: a cell every 6 blocks of z from -45; the
+/// watched block at z 15 or -33), and the reads that first show a change made in the
+/// turn of a chunk before the observer's. Its chunk is a tick behind then, and BDS pulses
+/// it one tick after the change instead of three. The order of the chunks is drawn anew
+/// every 20 ticks, so only a dispenser's second change was one of these as well. The same
+/// rows of the other family lay in one chunk and pulse on time.
+const ACROSS_CHUNKS: &[(&str, &str, &[u64])] = &[
+    ("redstone_observers", r#"["lamp",4]"#, &[6]),
+    ("redstone_observers", r#"["repeater",4]"#, &[6]),
+    ("redstone_observer_timing", r#"["golden_rail",4]"#, &[6]),
+    ("redstone_observer_timing", r#"["dispenser",4]"#, &[6, 30]),
+    ("redstone_observer_timing", r#"["torch",4]"#, &[8]),
 ];
 
 /// Replay every row of `family`; panics listing the rows that differ.
@@ -781,11 +791,21 @@ pub(crate) fn check_rows(family: &str, all: Vec<Value>, ignored: &[usize]) {
             skipped.push(format!("{name}: {reason}"));
             continue;
         }
-        if EARLY_OBSERVERS.contains(&(family, name.to_string().as_str())) {
-            skipped.push(format!("{name}: BDS pulsed this observer a tick early"));
-            continue;
-        }
-        match replay(row, ignored) {
+        let across = ACROSS_CHUNKS
+            .iter()
+            .find(|(of, row, _)| *of == family && *row == name.to_string());
+        let replayed = match across {
+            // Read `t + 1` is the first to show what tick `t` does.
+            Some((.., reads)) => replay_with(
+                row,
+                ignored,
+                Some(&mut |cell: &mut Cell, t, stepped| {
+                    cell.observers_late = !stepped && reads.contains(&(t + 1));
+                }),
+            ),
+            None => replay(row, ignored),
+        };
+        match replayed {
             Ok(Ok(())) => {}
             Ok(Err(skip)) => skipped.push(format!("{name}: {skip}")),
             Err(message) => failures.push(format!("{name}: {message}")),
