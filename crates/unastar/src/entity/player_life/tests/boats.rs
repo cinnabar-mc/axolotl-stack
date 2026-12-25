@@ -347,7 +347,10 @@ fn a_boat_goes_through_no_wall() {
 /// More inputs a tick do not make a boat faster.
 #[test]
 fn a_flood_of_inputs_is_no_speed() {
-    let (mut h, boat) = aboard(true);
+    let (mut h, boat) = beside(true);
+    super::authority::use_up_time(&mut h);
+    mounted(&mut h, boat);
+    h.drain();
     let start = feet_of(&mut h, boat);
     let mut feet = start;
     let mut tick = 0;
@@ -361,10 +364,10 @@ fn a_flood_of_inputs_is_no_speed() {
         h.tick();
         feet = feet_of(&mut h, boat);
     }
-    // 20 inputs in hand at most and one more each tick: 40 from rest go 13.6
-    // blocks, and a few of the first may be taken. The lake is 17 long.
+    // One input a tick: 40 from rest go 13.6 blocks, and these are not many more
+    // than 20, of which a few of the first may be taken.
     let went = start.distance(feet);
-    assert!(went <= 14.0, "{went}");
+    assert!(went <= 9.0, "{went}");
 }
 
 #[test]
