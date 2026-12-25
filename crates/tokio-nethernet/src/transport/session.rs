@@ -933,6 +933,11 @@ impl Session {
         self.failure.replace(copy)
     }
 
+    /// Whether a message came that nobody has read.
+    pub(crate) fn has_unread(&self) -> bool {
+        !self.inbound.is_empty()
+    }
+
     pub(crate) fn is_finished(&self) -> bool {
         self.closed || self.failure.is_some()
     }

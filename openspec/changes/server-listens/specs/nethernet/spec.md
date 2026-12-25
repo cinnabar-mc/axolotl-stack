@@ -77,6 +77,32 @@ Evidence: crates/tokio-nethernet/src/discovery/mod.rs (`DiscoveryListener`, `req
 Evidence for the guard: crates/tokio-nethernet/src/discovery/on_link.rs, crates/tokio-nethernet/src/peers.rs, tests `a_guarded_server_takes_a_number_of_offers_from_neighbours`, `a_guarded_server_answers_a_number_of_requests`, `an_announcing_server_keeps_no_responses`
 Verified by: `cargo test -p tokio-nethernet --features discovery`
 
+### Requirement: Send completion, backpressure, close and failure containment
+A send SHALL complete once SCTP accepted every segment, never waiting for the peer's acknowledgement, and MUST pause while more than 1 MiB is unacknowledged. Inbound completed messages MUST be queued up to `incoming_channel_capacity`, after which SCTP reads pause. Graceful `close` MUST wait until queued bytes are acknowledged, then reset both channels and abort SCTP; dropping a stream aborts at once. A panic in the WebRTC stack or a hook MUST fail only the affected connection or offer.
+
+#### Scenario: Sends do not wait for delayed SACK
+- **WHEN** 20 small reliable messages are sent back to back while the peer reads nothing
+- **THEN** all sends complete in under 200 ms and arrive in order
+
+#### Scenario: Bounded inbound queue
+- **WHEN** `incoming_channel_capacity` is 1 and 200 reliable messages are sent before the peer reads
+- **THEN** every message arrives in order, with no message dropped
+
+#### Scenario: Drained close
+- **WHEN** a side sends a 140000-byte message and immediately closes
+- **THEN** the peer receives the whole message, then `Err(ConnectionClosed)` within 1 s, then end of stream, and later sends fail with `ConnectionClosed`
+
+#### Scenario: Contained panic
+- **WHEN** a panic unwinds out of a transport call
+- **THEN** that stream yields `DependencyPanic` once, then ends, its driver stops calling the stack, and the peer connection is unaffected
+- **AND** a panic while a listener handles one offer replies `CONNECTERROR` 35 for that offer and the listener keeps serving others
+
+#### Scenario: A send fails after the peer's last word
+- **WHEN** a peer sends a message and closes, and this side sends before it read the message
+- **THEN** the send fails, and the message can still be read
+
+Evidence: crates/tokio-nethernet/src/stream.rs (`send_failed`, test `a_failed_send_leaves_what_came_before_it`), crates/tokio-nethernet/src/stream.rs (tests `small_reliable_sends_do_not_wait_for_delayed_sack`, `bounded_inbound_queue_backpressures_through_sctp_window`, `real_loopback_fragmentation_unreliable_header_and_drained_close`, `contained_panic_poisons_the_connection`), crates/tokio-nethernet/src/transport/session.rs (`BUFFERED_HIGH`, `BUFFERED_LOW`), crates/tokio-nethernet/src/error.rs (`catch_dependency_panic`), crates/tokio-nethernet/src/listener.rs (`negotiation_panic_fails_only_that_offer_with_typed_error`), crates/tokio-nethernet/PARITY.md (rows P9, X14, X15)
+
 ## ADDED Requirements
 
 ### Requirement: Checks go to the address that offered
