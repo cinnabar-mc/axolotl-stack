@@ -35,7 +35,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::world::EntityWorldMut;
 use glam::DVec3;
 use rand::Rng;
-use tracing::warn;
+use tracing::{debug, warn};
 
 use crate::ecs::TickCounter;
 use crate::entity::EntityRandom;
@@ -392,7 +392,9 @@ fn friendly_anger(world: &mut World, receiver: Entity, angry: Entity) {
         .get::<MobKind>(receiver)
         .and_then(|kind| kind.0.events.event(&event.0))
     else {
-        warn!(event = %event.0, "on_friendly_anger names an event the mob does not define");
+        // The vanilla aggressive panda names `minecraft:on_anger` without
+        // defining it: no warning for every panda a player angers.
+        debug!(event = %event.0, "on_friendly_anger names an event the mob does not define");
         return;
     };
     if let Err(error) = fire_event(world, receiver, &handle, Some(angry)) {

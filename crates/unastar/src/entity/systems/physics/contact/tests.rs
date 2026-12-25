@@ -81,8 +81,18 @@ fn pit(fill: &str, top: i32) -> TestBlocks {
     blocks
 }
 
+/// The most the heights of a mob and a player may differ after one tick that
+/// began at the same height: under three `f32` steps between y 64 and 128.
+const ROUNDING: f64 = 2.0e-5;
+
 /// Move a mob and a player from `feet` at `velocity` for `ticks` ticks and
 /// check that they are at the same place after each.
+///
+/// BDS carries a player's box from move to move in `f32`
+/// (`docs/quirks/bds.md`, player movement rounding), so its height rounds the
+/// same way tick after tick on the way down vines or a honey wall, some 0.0001
+/// in 40 ticks; our mobs move in `f64`. Each tick is therefore compared by
+/// itself: the mob goes on from the player's height, with its own velocity.
 fn move_alike(blocks: &TestBlocks, feet: DVec3, velocity: DVec3, on_ground: bool, ticks: u32) {
     let table = MotionTable::new(BlockRegistry::vanilla());
     let terrain = WorldTerrain {
@@ -99,11 +109,13 @@ fn move_alike(blocks: &TestBlocks, feet: DVec3, velocity: DVec3, on_ground: bool
         movement::step(&mut player, &Controls::default(), &terrain);
         mob.step(blocks);
         let theirs = glam::Vec3::from_array(player.feet).as_dvec3();
+        let off = (mob.feet - theirs).abs();
         assert!(
-            (mob.feet - theirs).abs().max_element() < 1.0e-4,
+            off.y < ROUNDING && off.x.max(off.z) < 1.0e-4,
             "tick {tick}: the mob is at {}, the player at {theirs}",
             mob.feet
         );
+        mob.feet.y = theirs.y;
     }
     assert_ne!(mob.feet, feet, "nothing moved");
 }

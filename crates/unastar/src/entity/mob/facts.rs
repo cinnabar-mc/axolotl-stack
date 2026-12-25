@@ -1,5 +1,6 @@
 //! Filter tests about an actor's condition: its health, effects, fire,
-//! target, name tag and colour ([`MobFacts`] answers the rest).
+//! target, name tag, colour, sleep and sneaking, and the weather over it
+//! ([`MobFacts`] answers the rest).
 //!
 //! `target_distance` runs from the mob's feet to its target's position,
 //! which for a player is its eyes, as `max_dist` does
@@ -9,32 +10,44 @@
 //! 3 blocks and lands one time in four, and a player exactly 10 blocks away
 //! was never a target within `max_dist` 10.
 
-use glam::DVec3;
+use glam::{DVec3, IVec3};
+use jolyne::valentine::actor_flags;
 use unastar_data::actor_components::body::ActorDamageCause;
 use unastar_rules::filter::{BuiltinTest, Fact, FilterTest, Subject};
 
 use bevy_ecs::prelude::*;
 
 use super::ai::Candidate;
+use super::components::Home;
 use super::components::color::color_of;
 use super::constants::{DYE_ITEMS, FIRE_IMMUNE_CAUSES, HURT_TICKS, MAGMA_BLOCK};
 use super::state::{AttackTarget, LastHurt};
-use crate::entity::components::{EffectType, Effects, Health, Player, Position};
+use crate::entity::components::{EffectType, Effects, Health, Player, PlayerState, Position};
+use crate::entity::definition::flags::ActorFlags;
 use crate::entity::systems::BlockSource;
+use crate::world::weather::{self, sky};
 
 /// The tests [`fact`] answers.
 pub(super) fn supports(test: BuiltinTest, subject: Subject) -> bool {
     match test {
-        BuiltinTest::HasNametag | BuiltinTest::TargetDistance => subject == Subject::Self_,
-        BuiltinTest::ActorHealth
-        | BuiltinTest::HasMobEffect
+        BuiltinTest::HasNametag
+        | BuiltinTest::IsSleeping
+        | BuiltinTest::TargetDistance
+        | BuiltinTest::WeatherAtPosition => subject == Subject::Self_,
+        BuiltinTest::ActorHealth => {
+            matches!(subject, Subject::Self_ | Subject::Other | Subject::Target)
+        }
+        BuiltinTest::HasMobEffect
         | BuiltinTest::HasTarget
         | BuiltinTest::IsColor
         | BuiltinTest::IsMissingHealth
         | BuiltinTest::IsRaider
+        | BuiltinTest::IsSneaking
         | BuiltinTest::OnFire
         | BuiltinTest::OnHotBlock
         | BuiltinTest::TakingFireDamage => matches!(subject, Subject::Self_ | Subject::Other),
+        // The sky is the same for every subject.
+        BuiltinTest::Weather => true,
         _ => false,
     }
 }
@@ -56,12 +69,35 @@ pub(super) fn fact(world: &World, entity: Entity, test: &FilterTest) -> Option<F
             )
         }
         BuiltinTest::OnFire => Fact::Bool(burning(world, entity)),
+        BuiltinTest::IsSleeping => Fact::Bool(shows(world, entity, actor_flags::SLEEPING)),
+        // A player sneaks by its input, a mob by its flag (a hunting cat).
+        BuiltinTest::IsSneaking => Fact::Bool(
+            world
+                .get::<PlayerState>(entity)
+                .is_some_and(|state| state.sneaking)
+                || shows(world, entity, actor_flags::SNEAKING),
+        ),
+        BuiltinTest::WeatherAtPosition => {
+            let feet = world.get::<Position>(entity)?.0.floor().as_ivec3();
+            Fact::Matches(weather_at(world, feet) == test.value.as_str()?)
+        }
         BuiltinTest::OnHotBlock => Fact::Bool(on_magma(world, entity)?),
         BuiltinTest::TakingFireDamage => Fact::Bool(taking_fire_damage(world, entity)),
         BuiltinTest::HasTarget => Fact::Bool(world.get::<AttackTarget>(entity).is_some()),
         BuiltinTest::TargetDistance => {
             let target = Candidate::of(world, world.get::<AttackTarget>(entity)?.0)?;
             Fact::Number(world.get::<Position>(entity)?.0.distance(target.pos))
+        }
+        BuiltinTest::HomeDistance => {
+            let home = world.get::<Home>(entity)?.0;
+            Fact::Number(world.get::<Position>(entity)?.0.distance(home))
+        }
+        BuiltinTest::HourlyClockTime => {
+            let time = world.get_resource::<crate::world::rules::WorldTime>()?;
+            Fact::Number(time.time_of_day() as f64)
+        }
+        BuiltinTest::IsBoundToCreakingHeart => {
+            Fact::Bool(crate::server::game::creaking_heart::is_bound(world, entity))
         }
         BuiltinTest::HasNametag => {
             Fact::Bool(crate::command::context::name_tag(world, entity).is_some())
@@ -76,10 +112,43 @@ pub(super) fn fact(world: &World, entity: Entity, test: &FilterTest) -> Option<F
                     == Some(want),
             )
         }
+        BuiltinTest::Weather => Fact::Matches(is_weather(world, test.value.as_str()?)),
         // Raids are not implemented: no actor is ever part of one.
         BuiltinTest::IsRaider => Fact::Bool(false),
         _ => return None,
     })
+}
+
+/// `weather`: the state `/weather query` reports, or `precipitation` for any
+/// but clear skies.
+fn is_weather(world: &World, wanted: &str) -> bool {
+    use crate::world::weather::{WeatherState, levels};
+    let (levels, now) = levels(world);
+    match levels.reported(now) {
+        WeatherState::Clear => wanted == "clear",
+        WeatherState::Rain => matches!(wanted, "rain" | "precipitation"),
+        WeatherState::Thunder => matches!(wanted, "thunderstorm" | "precipitation"),
+    }
+}
+
+/// Whether viewers see `entity` with the actor flag.
+fn shows(world: &World, entity: Entity, flag: u32) -> bool {
+    world
+        .get::<ActorFlags>(entity)
+        .is_some_and(|flags| flags.get(flag).unwrap_or(false))
+}
+
+/// The weather over `pos` as filters name it; a biome without rain or snow is
+/// always `clear`. What covers `pos` does not count (provisional).
+fn weather_at(world: &World, pos: IVec3) -> &'static str {
+    let (levels, now) = weather::levels(world);
+    if sky::storm_over(world, pos) {
+        "thunderstorm"
+    } else if levels.rain_falls(now) && sky::climate_at(world, pos).is_some() {
+        "rain"
+    } else {
+        "clear"
+    }
 }
 
 fn burning(world: &World, entity: Entity) -> bool {

@@ -13,6 +13,7 @@ use crate::server::game::block_update::{UpdateTarget, changed};
 use crate::server::game::random_ticks::tests::{Field, Mix};
 use crate::server::game::random_ticks::{CROP_MIN_LIGHT, LitTarget, random_tick, tick_subchunk};
 
+mod eggs;
 mod live;
 
 /// Where the plant under test stands, on the field's grass.

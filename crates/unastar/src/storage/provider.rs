@@ -44,9 +44,10 @@ pub struct ChunkColumn {
     /// Actors whose feet are in this chunk. Saving replaces the chunk's
     /// previous actor list.
     pub actors: Vec<StoredActor>,
-    /// Save only: unique IDs of actors this chunk listed earlier that no longer
-    /// exist anywhere (killed or despawned). Providers that store actor records
-    /// apart from the chunk delete these records.
+    /// Save only: unique IDs of actors this chunk listed earlier that were
+    /// killed or despawned. Providers that store actor records apart from the
+    /// chunk delete these records. An actor that only left the chunk is never
+    /// among them: another chunk's list names the same record.
     pub removed_actors: Vec<i64>,
 }
 
@@ -77,7 +78,27 @@ pub trait WorldProvider: Send + Sync + 'static {
     /// Flush any pending writes to disk.
     async fn flush(&self) -> StorageResult<()>;
 
-    /// Close the provider, flushing all data.
+    /// Make every finished [`Self::save_column`] survive the process being
+    /// killed: called after each autosave pass, so it must be cheap for a
+    /// provider whose writes already do.
+    async fn checkpoint(&self) -> StorageResult<()> {
+        self.flush().await
+    }
+
+    /// Keep the world's files as they are until [`Self::release_files`], so
+    /// that they can be copied: called once every write ended, and returns when
+    /// nothing in the background changes a file any more, loads included. For
+    /// a provider that only ever writes what it is given, that is so already.
+    async fn hold_files(&self) -> StorageResult<()> {
+        Ok(())
+    }
+
+    /// End a [`Self::hold_files`], if there is one.
+    async fn release_files(&self) -> StorageResult<()> {
+        Ok(())
+    }
+
+    /// Close the provider, flushing all data. Ends a [`Self::hold_files`].
     async fn close(&self) -> StorageResult<()>;
 }
 
@@ -156,6 +177,11 @@ pub struct PlayerData {
     /// on records saved before enchanting: a new one.
     #[serde(default)]
     pub enchanting_seed: Option<u32>,
+    /// Ticks in the world since the player last slept or died (insomnia). Our
+    /// name: no committed BDS player record shows its own. Missing on records
+    /// saved before it: a rested player.
+    #[serde(default)]
+    pub time_since_rest: u32,
 }
 
 impl Default for PlayerData {
@@ -187,6 +213,7 @@ impl Default for PlayerData {
             air: default_air(),
             ui: Vec::new(),
             enchanting_seed: None,
+            time_since_rest: 0,
         }
     }
 }

@@ -14,8 +14,9 @@
 //!   not describe; [`persistence`]: saving and restoring mobs.
 //! - [`components`]: the behaviour-pack component kinds, one file per family.
 //! - [`ai`], [`combat`], [`life`] (ageing, breeding, egg laying, despawn),
-//!   [`environment`] (air, freezing, thorns), [`interaction`] and [`net`]
-//!   (replication and sounds): the systems.
+//!   [`environment`] (air, freezing, thorns), [`boss`] (boss bars, the
+//!   wither), [`interaction`] and [`net`] (replication and sounds): the
+//!   systems.
 //!
 //! Tick order (see `server::game`): the definition apply barrier, then
 //! [`derive_mob_state`] (re-derives body/flags/metadata/attributes when the
@@ -25,11 +26,13 @@
 pub mod ai;
 pub mod archetype;
 pub mod attributes;
+pub mod boss;
 pub mod combat;
 pub mod components;
 pub mod constants;
 pub mod derive;
 pub mod environment;
+pub mod event_actions;
 pub mod events;
 mod facts;
 pub mod gear;
@@ -365,6 +368,9 @@ fn spawn_mob_with(
         life::genetics::draw_genes(world, entity);
     }
     apply_pending_definitions(world);
+    if archetype.native.wither {
+        boss::wither::born(world, entity, cause == SpawnCause::Loaded);
+    }
     derive_entity(world, entity);
     // What the mob spawned with is what `UpdateAttributes` reports as the
     // defaults; its viewers get every attribute once more after the
@@ -481,8 +487,22 @@ fn spawn_unattached(
         if archetype.native.puffs {
             metadata.set_byte(jolyne::valentine::actor_data_i_ds::PUFFED_STATE, 0);
         }
+        if archetype.native.poses {
+            use jolyne::valentine::actor_data_i_ds as ids;
+            for amount in [
+                ids::SITTING_AMOUNT,
+                ids::SITTING_AMOUNT_PREVIOUS,
+                ids::LAYING_AMOUNT,
+                ids::LAYING_AMOUNT_PREVIOUS,
+            ] {
+                metadata.set_float(amount, 0.0);
+            }
+        }
         if archetype.native.witch.is_some() {
             metadata.set_byte(jolyne::valentine::actor_data_i_ds::USING_ITEM, 0);
+        }
+        if archetype.native.wither {
+            boss::wither::actor_data(&mut metadata);
         }
         if archetype.native.slime.is_some() {
             // The slime classes' summons carry it at 0 (nothing yet).
@@ -519,6 +539,7 @@ fn spawn_unattached(
             crate::entity::components::Projectile,
             crate::entity::projectile::ProjectileFlight {
                 owner: None,
+                bounced_off: None,
                 launched_tick,
                 critical: false,
             },

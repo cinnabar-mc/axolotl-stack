@@ -338,6 +338,34 @@ fn bone_meal_from_a_dispenser_grows_a_bush() {
     });
 }
 
+/// A dispenser bottles and shears a hive full of honey; without honey the
+/// bottle pops out.
+#[test]
+fn a_dispenser_takes_the_honey_of_a_hive() {
+    with_world(GameMode::Survival, |h| {
+        let full = [("honey_level", StateValue::Int(5))];
+        let empty = h.state("minecraft:beehive", &[]);
+        loaded(h, "minecraft:dispenser", &[("minecraft:glass_bottle", 3)]);
+        h.place(FRONT, "minecraft:beehive", &full);
+        fire(h);
+        assert_eq!(block_at(h.world(), FRONT.into()), Some(empty));
+        assert_eq!(count(h, AT, "minecraft:glass_bottle"), 2);
+        assert_eq!(count(h, AT, "minecraft:honey_bottle"), 1);
+
+        loaded(h, "minecraft:dispenser", &[("minecraft:glass_bottle", 1)]);
+        fire(h);
+        assert_eq!(count(h, AT, "minecraft:glass_bottle"), 0);
+        assert_eq!(lying(h.world(), "minecraft:glass_bottle"), 1);
+
+        loaded(h, "minecraft:dispenser", &[("minecraft:shears", 1)]);
+        h.place(FRONT, "minecraft:beehive", &full);
+        fire(h);
+        assert_eq!(block_at(h.world(), FRONT.into()), Some(empty));
+        assert_eq!(lying(h.world(), "minecraft:honeycomb"), 3);
+        assert_eq!(count(h, AT, "minecraft:shears"), 1);
+    });
+}
+
 #[test]
 fn buckets_armour_and_tools_act_or_stay() {
     with_world(GameMode::Survival, |h| {
@@ -602,4 +630,41 @@ fn pistons_move_the_new_containers_with_their_items() {
             assert_eq!(lying(server.ecs.world_mut(), "minecraft:blaze_powder"), 0);
         });
     }
+}
+
+/// A wither skeleton skull goes onto a wither's body in front, and the last one
+/// builds it; anywhere else it stays an item.
+#[test]
+fn a_dispenser_puts_skulls_on_a_withers_body() {
+    use crate::entity::mob::boss::wither::Growing;
+    let skull = "minecraft:wither_skeleton_skull";
+    with_world(GameMode::Survival, move |h| {
+        *h.world().resource_mut::<crate::world::rules::Difficulty>() =
+            crate::world::rules::Difficulty::Easy;
+        loaded(h, "minecraft:dispenser", &[(skull, 3)]);
+        fire(h);
+        assert_eq!(lying(h.world(), skull), 1, "no body: it pops out");
+        assert_eq!(h.block_name(FRONT), "minecraft:air");
+
+        // The body stands across the dispenser's way, one skull short twice.
+        let chest = FRONT - IVec3::Y;
+        for side in [IVec3::ZERO, IVec3::Z, IVec3::NEG_Z] {
+            h.place(chest + side, "minecraft:soul_sand", &[]);
+            h.place(chest + side - IVec3::Y, "minecraft:air", &[]);
+        }
+        h.place(chest - IVec3::Y, "minecraft:soul_sand", &[]);
+        h.place(FRONT + IVec3::Z, skull, &[]);
+        fire(h);
+        assert_eq!(h.block_name(FRONT), skull, "the first skull waits");
+        assert_eq!(count(h, AT, skull), 1);
+
+        h.place(FRONT, "minecraft:air", &[]);
+        h.place(FRONT + IVec3::NEG_Z, skull, &[]);
+        fire(h);
+        assert_eq!(h.block_name(FRONT), "minecraft:air", "it built the wither");
+        assert_eq!(count(h, AT, skull), 0);
+        let world = h.world();
+        let withers = world.query::<&Growing>().iter(world).count();
+        assert_eq!(withers, 1);
+    });
 }

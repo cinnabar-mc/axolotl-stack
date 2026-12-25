@@ -15,23 +15,32 @@
 pub mod ambient;
 pub mod angry;
 pub mod avoid_block;
+pub mod axolotl;
 pub mod bandwidth;
+pub mod block_filter;
+pub mod block_trigger;
 pub mod blocks;
 pub mod body;
 pub mod breeding;
+pub mod breeze;
 pub mod carry;
 pub mod color;
 pub mod common;
 pub mod crossbow;
 pub mod damage_sensor;
 pub mod despawn;
+pub mod dig;
+pub mod dolphin;
 pub mod doors;
 pub mod effect_aura;
 pub mod entity_sensor;
 pub mod equipment;
 pub mod explode;
 pub mod flight;
+pub mod fox;
+pub mod frog;
 pub mod genetics;
+pub mod glide;
 pub mod goals;
 pub mod golem;
 pub mod group;
@@ -45,8 +54,10 @@ pub mod leap;
 pub mod leash;
 pub mod looked_at;
 pub mod loot;
+pub mod move_to_block;
 pub mod movement;
 pub mod ocelot;
+pub mod panda;
 pub mod piglin;
 pub mod potion;
 pub mod prioritized;
@@ -54,8 +65,10 @@ pub mod raid_garden;
 pub mod ram;
 pub mod ranged;
 pub mod riding;
+pub mod scheduler;
 pub mod sensors;
 pub mod shearing;
+pub mod shore;
 pub mod silverfish;
 pub mod skip;
 pub mod slime;
@@ -70,6 +83,7 @@ pub mod timer_flags;
 pub mod transformation;
 pub mod variant;
 pub mod vex;
+pub mod wither;
 
 use std::sync::Arc;
 
@@ -77,25 +91,36 @@ use unastar_data::actor_components::{ActorComponent, body as bodies};
 
 pub use ambient::AmbientSoundConfig;
 pub use avoid_block::{AvoidBlockGoal, FleeSound};
+pub use axolotl::{CombatRegenerationConfig, PlayDeadGoal};
 pub use bandwidth::{BandwidthOptimization, BandwidthValues};
 pub use blocks::{
     BlockClimber, FreezingImmune, FreezingVulnerable, NamedBlocks, SlowdownImmunity,
     StandsOnPowderSnow,
 };
-pub use body::{BreathableConfig, CannotBeAttacked, NameableConfig, Pushable};
+pub use body::{
+    BreathableConfig, CannotBeAttacked, NameableConfig, NotPickableFromInside, Pushable,
+};
 pub use breeding::{AgeableConfig, BreedableConfig, FeedEntry, OffspringConfig};
+pub use breeze::{
+    FireAtTargetGoal, JumpAroundTargetGoal, MoveAroundTargetGoal, ReflectConfig, ShotPoint,
+};
 pub use carry::{CarryBlocks, OffsetRange, PlaceBlockGoal, TakeBlockGoal};
 pub use color::{ActorColor, DyeableConfig};
 pub use common::{ItemMatcher, SelfEvent, insert, insert_infallible};
 pub use crossbow::ChargeHeldItemGoal;
 pub use damage_sensor::{DamageSensorConfig, DealsDamageRule, SensorTrigger};
-pub use despawn::DespawnConfig;
+pub use despawn::{DespawnConfig, InstantDespawn};
+pub use dolphin::{BribeableConfig, RandomBreachGoal, SwimUpForBreathGoal, SwimWithEntityGoal};
 pub use entity_sensor::{EntitySensorClock, EntitySensorConfig};
 pub use equipment::{
     EquipItemConfig, EquipItemGoal, EquipmentConfig, PickupItemsGoal, ShareablesConfig,
 };
-pub use flight::{FloatNavigation, FloatWanderGoal};
+pub use flight::{
+    AirNavigation, FloatNavigation, FloatWanderGoal, FlyingSpeed, RandomFlyGoal, RandomHoverGoal,
+};
+pub use frog::{CroakGoal, EatMobGoal};
 pub use genetics::GeneticsConfig;
+pub use glide::{CircleAnchorGoal, GlideMovement, SwoopGoal};
 pub use goals::{
     BreedGoal, EatBlockGoal, EatBlockPair, FleeSunGoal, FloatGoal, FollowParentGoal, GoalBase,
     LookAtEntityGoal, LookAtPlayerGoal, PanicGoal, RandomLookAroundGoal, RandomStrollGoal,
@@ -103,7 +128,7 @@ pub use goals::{
 };
 pub use golem::{MoveTowardsTargetGoal, TargetWhenPushedGoal, TrailConfig};
 pub use group::{GroupSize, GroupSizeConfig};
-pub use home::{GoHomeGoal, Home};
+pub use home::{GoHomeGoal, Home, HomeRange, HomeRestrictionGoal};
 pub use hostile::{
     AttackConfig, BurnsInDaylightConfig, HurtByTargetGoal, MeleeAttackGoal, MeleeReach,
     NearestAttackableTargetGoal, SwellGoal,
@@ -118,6 +143,7 @@ pub use leap::LeapAtTargetGoal;
 pub use leash::{LeashRules, LeashableConfig, LeashableToConfig};
 pub use looked_at::LookedAtConfig;
 pub use loot::{ExperienceRewardConfig, LootConfig};
+pub use move_to_block::{GrowsCrop, MoveToBlockGoal};
 pub use movement::{AutoStepConfig, BasicMovementConfig, JumpConfig, WalkNavigationConfig};
 pub use ocelot::{Gait, OcelotAttackGoal};
 pub use piglin::{
@@ -133,6 +159,10 @@ pub use ranged::{
 };
 pub use riding::{FindMountGoal, MountPathingGoal, PlayerSteeredGoal, RideableConfig};
 pub use sensors::{EnvironmentSensorConfig, TargetNearbySensorConfig, TargetZone, Timer};
+pub use shore::{
+    AmphibiousMovement, BlockSeek, DryingOutConfig, EggRoom, LayEggGoal, MoveToLandGoal,
+    MoveToWaterGoal, StompTurtleEggGoal,
+};
 pub use silverfish::{InfestedBlocks, MergeWithStoneGoal, WakeUpFriendsGoal};
 pub use skip::{DynamicJump, SkipMovement};
 pub use slime::{
@@ -152,6 +182,7 @@ pub use teleport::TeleportConfig;
 pub use timer_flags::{TimerFlagConfig, TimerFlagGoal};
 pub use transformation::{TransformationConfig, TransformationDue};
 pub use vex::{ChargeAttackGoal, DamageOverTime};
+pub use wither::{HighestDamageGoal, LookAtTargetGoal, WitherSkullsGoal};
 
 use crate::entity::definition::{ComponentKindsBuilder, DefinitionError};
 use crate::registry::ItemRegistry;
@@ -173,9 +204,9 @@ pub const ACCEPTED_WITHOUT_BEHAVIOUR: &[(ActorComponent, &str)] = &[
          not measured",
     ),
     (
-        ActorComponent::BehaviorStompTurtleEgg,
-        "turtle eggs are not implemented: no block in the world is a turtle \
-         egg for the goal to find",
+        ActorComponent::BehaviorFindUnderwaterTreasure,
+        "no structure's place is known once its chunks are generated: a \
+         bribed dolphin has no shipwreck or ruin to lead to",
     ),
     (
         ActorComponent::BehaviorUseKineticWeapon,
@@ -265,6 +296,10 @@ pub const ACCEPTED_WITHOUT_BEHAVIOUR: &[(ActorComponent, &str)] = &[
         "villages are not implemented; only raiders use the goal",
     ),
     (
+        ActorComponent::BehaviorStrollTowardsVillage,
+        "villages are not implemented: a fox has none to stroll to at night",
+    ),
+    (
         ActorComponent::CanJoinRaid,
         "raids are not implemented; there is none to join",
     ),
@@ -279,6 +314,8 @@ pub fn register_component_kinds(
 ) -> Result<(), DefinitionError> {
     goals::register_component_kinds(builder)?;
     flight::register_component_kinds(builder)?;
+    glide::register_component_kinds(builder)?;
+    move_to_block::register_component_kinds(builder)?;
     movement::register_component_kinds(builder)?;
     body::register_component_kinds(builder)?;
     blocks::register_component_kinds(builder)?;
@@ -294,7 +331,7 @@ pub fn register_component_kinds(
     inert::<bodies::Balloonable>(builder)?;
     transformation::register_component_kinds(builder)?;
     inert::<bodies::GameEventMovementTracking>(builder)?;
-    inert::<bodies::BehaviorStompTurtleEgg>(builder)?;
+    inert::<bodies::BehaviorFindUnderwaterTreasure>(builder)?;
     inert::<bodies::BehaviorUseKineticWeapon>(builder)?;
     inert::<bodies::DimensionBound>(builder)?;
     inert::<bodies::Transient>(builder)?;
@@ -315,6 +352,11 @@ pub fn register_component_kinds(
     inert::<bodies::BehaviorMoveToRandomBlock>(builder)?;
     inert::<bodies::BehaviorMoveToVillage>(builder)?;
     inert::<bodies::CanJoinRaid>(builder)?;
+    inert::<bodies::BehaviorStrollTowardsVillage>(builder)?;
+    fox::register_component_kinds(builder)?;
+    panda::register_component_kinds(builder)?;
+    dig::register_component_kinds(builder)?;
+    scheduler::register_component_kinds(builder)?;
     ranged::register_component_kinds(builder)?;
     riding::register_component_kinds(builder)?;
     hostile::register_component_kinds(builder)?;
@@ -337,6 +379,9 @@ pub fn register_component_kinds(
     carry::register_component_kinds(builder)?;
     vex::register_component_kinds(builder)?;
     skip::register_component_kinds(builder)?;
+    wither::register_component_kinds(builder)?;
+    breeze::register_component_kinds(builder)?;
+    super::boss::bar::register_component_kinds(builder)?;
     raid_garden::register_component_kinds(builder)?;
     ram::register_component_kinds(builder)?;
     jump_to_block::register_component_kinds(builder)?;
@@ -355,5 +400,9 @@ pub fn register_component_kinds(
     home::register_component_kinds(builder)?;
     piglin::register_component_kinds(builder)?;
     prioritized::register_component_kinds(builder)?;
+    shore::register_component_kinds(builder)?;
+    dolphin::register_component_kinds(builder)?;
+    axolotl::register_component_kinds(builder)?;
+    frog::register_component_kinds(builder)?;
     angry::register_component_kinds(builder)
 }

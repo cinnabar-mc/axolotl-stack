@@ -22,7 +22,8 @@ use unastar_data::actor_components::body::{
 };
 use unastar_rules::filter::Filter;
 
-use super::common::{FilterError, filter, insert};
+use super::block_filter::block_filter;
+use super::common::{FilterError, insert};
 use crate::entity::definition::{ComponentError, ComponentKindsBuilder, DefinitionError};
 use unastar_data::actor_components::FilterJson;
 
@@ -146,7 +147,7 @@ fn compile_trigger(t: body::DamageSensorTrigger) -> Result<SensorTrigger, Damage
 /// skeleton given `minecraft:spring_trap` still took an `entity_attack` and
 /// a `fall` hit in full (`sweep.py ranged --items filters`).
 fn sensor_filter(json: &FilterJson) -> Result<Filter, FilterError> {
-    match filter(json) {
+    match block_filter(json) {
         Err(FilterError::Diagnostics(diagnostics))
             if diagnostics.iter().all(|d| d.message == UNKNOWN_FILTER_KEY) =>
         {
