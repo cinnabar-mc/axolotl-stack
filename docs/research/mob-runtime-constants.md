@@ -194,15 +194,25 @@ fields that have no published schema). Status per group:
 | Shriekers and catalysts (`server/game/sculk/{shrieker,catalyst,spread}.rs`) | 90 ticks of shriek, warnings 200 ticks apart that fade in 12,000, a warden at the fourth within 5 / 6 blocks, darkness 260 ticks within 40; a death within 8 blocks feeds the nearest catalyst; growth costs 10, none within 4 blocks | Provisional: Java Edition 1.21 and the Minecraft Wiki |
 | Warden summon (`mob/components/warden.rs`) | `HEARTBEAT_INTERVAL_TICKS` 20 and `HEARTBEAT_SOUND_EVENT` 376 (614 without a heart) | Measured: the retained 1.26.51 summon |
 | Warden (`mob/ai/warden.rs`, `mob/life/suspicion.rs`) | deaf for 40 ticks after a vibration, a projectile remembered 100, touched once in 20, a noise looked for 100; the roar heard after 25 ticks, the first boom 200 after a target and 40 after a blow | Provisional: Java Edition 1.21. Durations, ranges, damage, thresholds and annoyingness are the pack's |
+| Places of villagers (`mob/village/poi.rs`, `mob/village/mod.rs`) | beds and job sites within 16 blocks and 4 up or down, bells within 32 and 12; a bed first, then a job; 15 job site blocks and their professions; the nearest free place, without asking for a way to it | **Provisional:** the Minecraft Wiki's account of Bedrock; the look every 60 to 100 ticks is the pack's `dweller` |
+| A villager's day (`mob/ai/villager.rs`, `mob/village/bed.rs`) | it stops 1.5 blocks from its bed, 1.9 from its job site and 5 from its bell; a way not found is tried again after 200 ticks, a walk is given up after 1,200; it walks home once it left its village; it lies 0.5625 above the bottom of the bed with its full box and does not heal | **Provisional:** choices of ours. Hours, speeds, durations and events are the pack's |
+| Wandering trader (`spawning/wanderer.rs`, `mob/ai/{interest,potion}.rs`) | one attempt in 24,000 ticks of play: 25, 50, then 75 percent, then one in ten; within 48 blocks of a claimed bell near a random player or of the player, on the highest whole block of one of 10 random columns; milk takes 33 ticks like a potion; a trader killed as it drinks drops the drink with 0.25; it takes who hurt it for its target; it looks every 10 ticks for a player who holds what it buys | **Provisional:** the Minecraft Wiki (visits, drop); the rest are choices of ours. Llamas, goods, times and ranges are the pack's |
+| Pillager patrols (`spawning/delayed.rs`, `mob/ai/patrol.rs`) | one of 10 random columns in the rule's ring, pushed out by a village near the player; none on Peaceful; the captain walks legs of 12 blocks to a place within `block_distance` and gives up one without a way; a follower looks for a captain every 20 ticks and for a way every 10; a target within `min_radius` alerts up to 32 of the kind | Delay, chance, sizes, ring, light, ranges and speeds are the pack's. **Provisional:** the rest; Peaceful and the village the Minecraft Wiki |
+| Raids (`mob/raid/{mod,omen}.rs`, `mob/ai/raider.rs`) | waves of 4, 5, 4, 6, 7, 8 and 11; 3, 5 or 7 by difficulty; 600 ticks before the first, 300 between; 48,000 in all; a wave on one of 20 random columns within 64 blocks (16 up or down), 6 tries; the bar within 64 and 44; the end shown for 200 ticks; Hero of the Village I for 48,000 ticks; at most 64 raids and 64 heroes each | **Provisional:** the Minecraft Wiki for Bedrock; hero and limits are ours. Raid Omen (30 seconds, no level) is the player definition's, checked by a test |
+| Trades (`mob/trade/mod.rs`, `unastar_rules::trade`) | price = count + ⌊count × multiplier × demand⌋ − ⌊multiplier × gossip⌋ − Hero of the Village (30 % and 6.25 % a level, at least 1), from 1 to a stack; major gossip counts 5 times; only the first item's price moves; an enchanted item adds its level to the price; the next tier 40 ticks after the customer left, with 200 ticks of regeneration; 3 to 6 experience a trade, 5 more with a tier | **Provisional:** the Minecraft Wiki and Java Edition; uses, tiers, the trader's experience, multipliers and the terms of a book's price are the pack's |
+| The trade screen (`server/game/trading.rs`) | `UpdateTrade` with container type 15 and every offer numbered from 1; the two items in UI slots 4 and 5; `Actionrequestnotallowed` for a locked or used up offer; sounds `haggle` and `haggle.yes` | Type 15: Mojang's protocol docs. **Provisional:** the rest follows public servers (Geyser, PocketMine-MP); no capture has a trade |
+| Doors a mob opens (`mob/ai/open_door.rs`) | opens the door of its next two waypoints from 1.5 blocks, closes it 1.5 blocks behind it or after 100 ticks | **Provisional:** Java Edition |
+| Economy trade table defaults (`provisional.rs`) | `hero_demand_discount` -4, `nearby_cured_discount` -20, `max_nearby_cured_discount` -200 (these three are read, not used), `show_trade_screen` true | Defaults: Mojang form `minecraft_economy_trade_table` |
+| Villages (`mob/village/{settlement,census,standing}.rs`) | 65 × 25 × 65 around the first bed, a place joins from 32 blocks aside and 52 up or down, and a new village needs more than that between its border and the others'; standings from -30 to 30: hurting a villager -1, a child -3, killing them -2 and -5, killing a village's golem -10, a tier taught +2, +3, +4, +4; golems attack at -15, and whoever hurt a villager for 300 ticks; at most 257 wide, 32 players and 16 aggressors remembered, 1,024 unloaded golems in all | **Provisional:** bounds and golem rule the Minecraft Wiki and the `village_bounding_boxes` pack; standings older public tables not marked as Bedrock's; the 300 ticks Java Edition 1.13; the limits are ours. `first_founding_reward`, `attack_chance` are the pack's |
+| Golems of a village (`mob/village/census.rs`) | 20 beds, 10 villagers, all with a bed, three in four (no children, no nitwits) worked within 24,000 ticks, fewer golems than one for ten villagers; one tick in 700 tries one column within 8 blocks of the middle and 6 up or down; a whole block with 2 × 3 × 2 free above it | **Provisional:** the Minecraft Wiki; work is forgotten when the villager unloads, and `doMobSpawning` stops them |
+| Children (`mob/village/love.rs`, `mob/ai/courtship.rs`) | 12 points of food (a loaf 4, a carrot, potato or beetroot 1) make a villager willing, a new offer or one trade in five too; one tick in 500 it looks within 8 blocks (3 up or down); 300 ticks together; 6,000 ticks of rest; more beds with two free blocks above them than villagers | **Provisional:** the Minecraft Wiki (food, rest, beds, trades) and Java Edition 1.13 (chance, reach, time). `Willing` is BDS's tag |
+| Food and fields (`mob/ai/{share,farm}.rs`, `server/game/farming.rs`) | half a stack is thrown, three wheat a loaf; the thrower leaves it to others for 100 ticks; a look for someone every 20 ticks, a rest of 100 after a gift; the four field crops are reaped at growth 7; three loaves at one use of the composter; only what it just collects (`pickup_only`) is composted | **Provisional:** the Minecraft Wiki and choices of ours. Surplus, wants, ranges, waits, uses and what is kept are the pack's and the published defaults |
 
 Components accepted without server behaviour so the vanilla cow, pig and
 sheep compile (`entity/mob/components/mod.rs` `ACCEPTED_WITHOUT_BEHAVIOUR`):
-`balloonable`, and a `transformation` with added groups, a delay nearby blocks
-shorten, a starting sound, `drop_equipment` or `keep_owner`. The iron golem adds `behavior.defend_village_target`,
-`behavior.move_through_village`, `behavior.move_towards_dwelling_restriction`,
-and `dweller` (villages are not implemented) and
-`preferred_path` (path searches weigh no block costs). The cat shares `dweller`
-and `behavior.move_towards_dwelling_restriction` with it and adds
+`balloonable`, and a `transformation` with added groups or `keep_owner`. The
+iron golem adds `behavior.move_through_village` (it does not patrol) and
+`preferred_path` (path searches weigh no block costs). The cat adds
 `behavior.pet_sleep_with_owner`, `on_wake_with_owner` and
 `behavior.drop_item_for` (it does not lie down with a sleeping owner, so it
 brings no gift), and, with the ocelot, `behavior.ocelot_sit_on_block`. The
@@ -211,10 +221,13 @@ the ocelot's `behavior.leap_at_target` `target_dist` and the wolf's
 `behavior.avoid_mob_type` `probability_per_strength` (it runs from every llama,
 strong or weak: which way the strength counts is not measured) are read
 without effect. The fishing hook adds
-`transient` (projectiles are never saved). The witch and the illagers add `behavior.celebrate`,
-`behavior.move_to_village`, `can_join_raid`, `dweller`,
-`behavior.follow_target_captain`, `behavior.hold_ground` and
-`behavior.move_to_random_block` (villages, raids and patrols are not
-implemented). The dolphin adds `behavior.find_underwater_treasure` (no
+`transient` (projectiles are never saved). The witch and the illagers add
+`can_join_raid` (only the mobs a wave brings are in a raid). The villager adds `behavior.hide`, `hide`,
+`behavior.celebrate_survive` and `behavior.move_outdoors` (raids),
+`behavior.move_indoors`, `behavior.explore_outskirts`,
+`behavior.inspect_bookshelf` and `behavior.play`: it
+does none of these yet. The wandering trader adds `managed_wandering_trader`
+(what BDS does with it is not known).
+The dolphin adds `behavior.find_underwater_treasure` (no
 structure's place is kept).
-The fox adds `behavior.stroll_towards_village` (villages are not implemented).
+The fox adds `behavior.stroll_towards_village` (it does not look for villages).

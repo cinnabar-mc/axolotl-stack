@@ -75,6 +75,36 @@ impl MobInventory {
         })
     }
 
+    /// How many of `item` it holds in all.
+    pub fn count(&self, item: &str) -> u32 {
+        self.items()
+            .filter(|stack| stack.item_id() == item)
+            .map(|stack| u32::from(stack.count))
+            .sum()
+    }
+
+    /// Take up to `count` out of `slot`.
+    pub fn take(&mut self, slot: usize, count: u8) -> ItemStack {
+        let Some(held) = self.slots.get_mut(slot) else {
+            return ItemStack::empty();
+        };
+        let (taken, left) = held.split(count);
+        *held = left;
+        taken
+    }
+
+    /// Use up to `count` of `item`; how many there were.
+    pub fn use_up(&mut self, item: &str, count: u32) -> u32 {
+        let mut used = 0;
+        for slot in 0..self.slots.len() {
+            let left = u8::try_from(count - used).unwrap_or(u8::MAX);
+            if left > 0 && self.slots[slot].item_id() == item {
+                used += u32::from(self.take(slot, left).count);
+            }
+        }
+        used
+    }
+
     /// Put `stack` away; what does not fit comes back.
     pub fn add(&mut self, mut stack: ItemStack) -> ItemStack {
         for slot in &mut self.slots {

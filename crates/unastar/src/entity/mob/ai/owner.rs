@@ -130,19 +130,25 @@ pub(super) fn spares(world: &World, mob: Entity, target: Entity) -> bool {
     pets::owns(world, target, mob) || pets::same_owner(world, mob, target)
 }
 
-/// A mob's facts with `is_panicking`, which [`MobFacts`] cannot tell while
-/// the mob itself thinks.
-struct PetFacts<'w> {
+/// A mob's facts with those [`MobFacts`] cannot tell while the mob itself
+/// thinks: `is_panicking` and `is_avoiding_mobs`.
+pub(super) struct ThinkingFacts<'w> {
     mob: MobFacts<'w>,
     panicking: bool,
+    avoiding: bool,
 }
 
-impl FilterContext for PetFacts<'_> {
+impl FilterContext for ThinkingFacts<'_> {
     fn fact(&self, subject: Subject, test: &FilterTest) -> Option<Fact> {
-        if subject == Subject::Self_ && test.builtin() == Some(BuiltinTest::IsPanicking) {
-            return Some(Fact::Bool(self.panicking));
+        match test.builtin() {
+            Some(BuiltinTest::IsPanicking) if subject == Subject::Self_ => {
+                Some(Fact::Bool(self.panicking))
+            }
+            Some(BuiltinTest::IsAvoidingMobs) if subject == Subject::Self_ => {
+                Some(Fact::Bool(self.avoiding))
+            }
+            _ => self.mob.fact(subject, test),
         }
-        self.mob.fact(subject, test)
     }
 }
 
@@ -294,6 +300,19 @@ impl GoalContext<'_> {
 
     // ----- behavior.teleport_to_owner -----
 
+    /// The mob's facts as it thinks.
+    pub(super) fn own_facts(&self) -> ThinkingFacts<'_> {
+        ThinkingFacts {
+            mob: MobFacts {
+                world: self.world,
+                entity: self.entity,
+                other: None,
+            },
+            panicking: self.states.owner.panicking,
+            avoiding: self.states.avoid.fleeing,
+        }
+    }
+
     pub(super) fn teleport_to_owner_can_start(&mut self) -> bool {
         let Some(goal) = self.config::<TeleportToOwnerGoal>() else {
             return false;
@@ -304,14 +323,7 @@ impl GoalContext<'_> {
         let Some((feet, _)) = self.owner() else {
             return false;
         };
-        let facts = PetFacts {
-            mob: MobFacts {
-                world: self.world,
-                entity: self.entity,
-                other: None,
-            },
-            panicking: self.states.owner.panicking,
-        };
+        let facts = self.own_facts();
         if !goal
             .filter
             .as_ref()

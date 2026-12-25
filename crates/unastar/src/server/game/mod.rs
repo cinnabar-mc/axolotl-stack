@@ -34,6 +34,7 @@ pub(crate) mod eggs;
 pub mod elytra;
 pub(crate) mod explosion;
 mod falling;
+pub(crate) mod farming;
 pub(crate) mod fire;
 mod flower_pots;
 pub(crate) mod golem_statue;
@@ -81,6 +82,7 @@ pub(crate) mod sculk;
 pub(crate) mod signs;
 #[cfg(test)]
 pub(crate) mod test_support;
+pub(crate) mod trading;
 pub mod types;
 pub(crate) mod utility;
 pub(crate) mod vibration;
@@ -627,6 +629,14 @@ impl GameServer {
             .add_observer(crate::entity::mob::leash::knot::break_with_fence);
         ecs.world_mut()
             .add_observer(crate::entity::painting::watch_walls);
+        ecs.world_mut()
+            .insert_resource(crate::entity::mob::village::poi::PointsOfInterest::new(
+                &blocks,
+            ));
+        ecs.world_mut()
+            .add_observer(crate::entity::mob::village::poi::note_change);
+        ecs.world_mut()
+            .init_resource::<crate::entity::mob::village::settlement::Villages>();
         register_chunk_systems(ecs.schedule_mut());
 
         // Domain systems in PacketApplySet (movement, inventory, chunks run parallel)
@@ -934,6 +944,36 @@ impl GameServer {
                 .after(falling::process_gravity_checks)
                 .before(tick_block_breaking),
         );
+        // Trades that cannot go on, and traders that earned their next tier
+        // (exclusive: moves the items of a trade screen).
+        ecs.schedule_mut().add_systems(
+            (
+                trading::close_ended_trades,
+                crate::entity::mob::trade::tick_level_ups,
+            )
+                .chain()
+                .in_set(EntityLogicSet)
+                .after(crate::entity::mob::combat::death::tick_dying)
+                .after(crate::entity::mob::life::transformation::tick_transformations)
+                .before(tick_block_breaking),
+        );
+        // Villagers: disturbed sleepers, then beds, job sites and bells, and
+        // their villages (exclusive: a freed bed edits its chunk).
+        ecs.schedule_mut().add_systems(
+            (
+                crate::entity::mob::village::bed::tick_asleep,
+                crate::entity::mob::village::tick_dwellers,
+                crate::entity::mob::village::census::tick_villages,
+                // Bad Omen in a village, and the raids that follow.
+                crate::entity::mob::raid::omen::tick_omens,
+                crate::entity::mob::raid::tick_raids,
+            )
+                .chain()
+                .in_set(EntityLogicSet)
+                .after(crate::world::clock::tick_world_clock)
+                .after(crate::entity::mob::combat::death::tick_dying)
+                .before(tick_block_breaking),
+        );
         // Station windows whose block is gone (exclusive: moves their items).
         ecs.schedule_mut().add_systems(
             inventory::stations::close_lost_stations
@@ -1228,6 +1268,18 @@ impl GameServer {
                 .in_set(EntityLogicSet)
                 .after(crate::entity::spawning::natural_spawning),
         );
+        // Pillager patrols.
+        ecs.schedule_mut().add_systems(
+            crate::entity::spawning::delayed::spawn_delayed
+                .in_set(EntityLogicSet)
+                .after(crate::entity::spawning::natural_spawning),
+        );
+        // The wandering trader's visits.
+        ecs.schedule_mut().add_systems(
+            crate::entity::spawning::wanderer::send_traders
+                .in_set(EntityLogicSet)
+                .after(crate::entity::spawning::insomnia::spawn_phantoms),
+        );
         // Riders of this tick's spawns, then the rides that a death (by
         // lightning too), a despawn or a game mode ended.
         ecs.schedule_mut().add_systems(
@@ -1320,6 +1372,9 @@ impl GameServer {
             .add_systems(cleanup_despawned_entities.in_set(CleanupSet));
         ecs.schedule_mut()
             .add_systems(crate::world::light::forget_unloaded_columns.in_set(CleanupSet));
+        ecs.schedule_mut().add_systems(
+            crate::entity::mob::village::poi::forget_unloaded_columns.in_set(CleanupSet),
+        );
 
         ecs.world_mut().insert_resource(
             books::BookItems::resolve(&items).expect("vanilla book and quill and written book"),

@@ -928,8 +928,17 @@ sweep measured (`docs/research/witch-bds-1.26.51.md`, `src/entity/mob/tests/witc
 The vindicator, the pillager (`mob::ai::crossbow`) and the evoker (`mob::ai::spell`,
 its fangs in `entity::evocation_fang`) follow their vanilla definitions; their summons
 match BDS, but how they fight was never swept: the provisional values are in their
-parity rows. Raids, patrols and villages are not implemented, so nobody leads,
-celebrates or heals a raider.
+parity rows. A player with Bad Omen in a village brings a raid on it (`mob::raid`,
+decision 0131); ravagers do not come yet.
+Pillager patrols follow their vanilla spawn rule (`spawning::delayed`): a captain
+walks across the land and its followers with it (`mob::ai::patrol`).
+
+Villagers trade, claim beds, job sites and bells (`mob::village`,
+`mob::trade`), and the places they claim make their village, with golems,
+children and a memory of players (decisions 0103 and 0129). The wandering
+trader visits the players of the overworld (`spawning::wanderer`), unless
+`/mobevent` or `doMobSpawning` turns it off, and leaves with the llamas it
+leads. No village and no visit of BDS is captured.
 
 The fish, the tadpole and the squids live in water. A mob with
 `minecraft:movement.sway` swims with the control of `mob::ai::swim` (turning and

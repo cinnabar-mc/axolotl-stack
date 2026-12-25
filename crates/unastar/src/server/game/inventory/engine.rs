@@ -49,6 +49,7 @@ use unastar_rules::ids::Enchantment;
 mod results;
 mod special;
 mod stations;
+mod trade;
 
 use results::{BookCraft, Results, counted, from_inputs};
 pub use stations::StationContext;
@@ -286,6 +287,8 @@ struct Request<'s, 'a> {
     /// The request's text fields (an anvil's new name).
     strings: &'s [BedrockString],
     station_use: Option<StationUse>,
+    /// What the trade of the request still takes.
+    owed: Vec<trade::Owed>,
 }
 
 /// Resolved slot address.
@@ -320,6 +323,7 @@ impl<'s, 'a> Request<'s, 'a> {
             drops: Vec::new(),
             strings,
             station_use: None,
+            owed: Vec::new(),
         }
     }
 }
@@ -593,6 +597,9 @@ impl Request<'_, '_> {
     }
 
     fn craft_recipe(&mut self, net_id: u32, num_crafts: u32) -> Result<(), Status> {
+        if self.is_trading() {
+            return self.craft_trade(net_id, num_crafts);
+        }
         if let Some(result) = self.craft_station_recipe(net_id, num_crafts) {
             return result;
         }
@@ -652,6 +659,9 @@ impl Request<'_, '_> {
         amount: u8,
         source: &ItemStackRequestCerealSlotInfoData,
     ) -> Result<(), Status> {
+        if self.is_trading() {
+            return self.pay(amount, source);
+        }
         if self.book.is_some() {
             return self.pay_recipe(amount, source);
         }
@@ -710,6 +720,7 @@ impl Request<'_, '_> {
             .iter()
             .flatten()
             .any(|expected| expected.remaining != 0)
+            || self.owes()
         {
             return Err(Status::Expecteditemslotnotfullyconsumed);
         }
@@ -762,6 +773,13 @@ impl Request<'_, '_> {
             Action::CraftRecipeActionData(craft) => {
                 self.crafted = true;
                 self.craft_recipe(
+                    craft.recipe_net_id.raw_id,
+                    u32::from(craft.numberofrequestedcrafts),
+                )
+            }
+            Action::CraftRecipeAutoActionData(craft) if self.is_trading() => {
+                self.crafted = true;
+                self.craft_trade(
                     craft.recipe_net_id.raw_id,
                     u32::from(craft.numberofrequestedcrafts),
                 )

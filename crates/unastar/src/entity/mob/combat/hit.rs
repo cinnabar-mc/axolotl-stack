@@ -395,6 +395,8 @@ fn hurt_mob_with(
     crate::entity::mob::life::pets::after_hit(world, target, &hit);
     suspicion::hurt(world, target, &hit);
     by_actor(world, target, GameEvent::EntityDamage);
+    crate::entity::mob::village::standing::after_hit(world, target, &hit, dead);
+    crate::entity::mob::raid::after_hit(world, target, &hit, dead);
     // BDS sends the teleport before the hurt animation, in the same batch.
     if !dead {
         crate::entity::mob::life::teleport::teleport_on_hurt(world, target);
@@ -431,7 +433,10 @@ fn hurt_mob_with(
         }
     }
     super::beam::spikes(world, target, &hit);
-    if dead {
+    let rises = dead
+        && sensor_trigger.is_some()
+        && crate::entity::mob::life::transformation::rises(world, target);
+    if dead && !rises {
         death::begin_death(world, target);
     } else if applied > 0.0 {
         enchant_armour::thorns(world, target, &hit);

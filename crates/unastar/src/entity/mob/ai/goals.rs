@@ -22,7 +22,9 @@ use crate::entity::mob::combat::ram::RamWork;
 use crate::entity::mob::components::copper_golem::{
     OfferFlowerGoal, TakeFlowerGoal, TransportItemsGoal,
 };
+use crate::entity::mob::components::raider::CelebrateGoal;
 use crate::entity::mob::components::soar::FloatTemptGoal;
+use crate::entity::mob::components::village_life::DefendVillageGoal;
 use crate::entity::mob::components::{
     AdmireItemGoal, AquaticChargeGoal, AvoidBlockGoal, AvoidMobTypeGoal, BarterGoal, BreedGoal,
     BreedableConfig, ChargeAttackGoal, ChargeHeldItemGoal, DrinkPotionGoal, EatBlockGoal,
@@ -131,6 +133,25 @@ pub enum Goal {
     Barter,
     GoHome,
     NearestPrioritizedTarget,
+    TradeWithPlayer,
+    LookAtTradingPlayer,
+    Sleep,
+    Work,
+    Mingle,
+    ReturnToDwelling,
+    DefendVillage,
+    MakeLove,
+    ReceiveLove,
+    ShareItems,
+    HarvestFarm,
+    FertilizeFarm,
+    TradeInterest,
+    DrinkMilk,
+    FollowCaptain,
+    HoldGround,
+    RandomBlock,
+    MoveToVillage,
+    Cheer,
     MoveToWater,
     MoveToLand,
     LayEgg,
@@ -185,7 +206,7 @@ pub enum Goal {
 }
 
 impl Goal {
-    const ALL: [Goal; 121] = [
+    const ALL: [Goal; 140] = [
         Goal::Float,
         Goal::Panic,
         Goal::Breed,
@@ -258,6 +279,25 @@ impl Goal {
         Goal::Barter,
         Goal::GoHome,
         Goal::NearestPrioritizedTarget,
+        Goal::TradeWithPlayer,
+        Goal::LookAtTradingPlayer,
+        Goal::Sleep,
+        Goal::Work,
+        Goal::Mingle,
+        Goal::ReturnToDwelling,
+        Goal::DefendVillage,
+        Goal::MakeLove,
+        Goal::ReceiveLove,
+        Goal::ShareItems,
+        Goal::HarvestFarm,
+        Goal::FertilizeFarm,
+        Goal::TradeInterest,
+        Goal::DrinkMilk,
+        Goal::FollowCaptain,
+        Goal::HoldGround,
+        Goal::RandomBlock,
+        Goal::MoveToVillage,
+        Goal::Cheer,
         Goal::MoveToWater,
         Goal::MoveToLand,
         Goal::LayEgg,
@@ -338,13 +378,32 @@ impl Goal {
             | Goal::NearestPrioritizedTarget
             | Goal::TargetWhenPushed
             | Goal::OwnerHurtByTarget
-            | Goal::OwnerHurtTarget => GoalControls::TARGET,
+            | Goal::OwnerHurtTarget
+            | Goal::DefendVillage => GoalControls::TARGET,
             Goal::MoveTowardsTarget | Goal::AvoidBlock | Goal::GoHome => GoalControls::MOVE,
             Goal::AdmireItem => GoalControls::MOVE | GoalControls::LOOK,
             Goal::Barter => GoalControls::NONE,
             Goal::RunAround => GoalControls::MOVE,
             Goal::RideTamed => GoalControls::MOVE | GoalControls::LOOK,
-            // The pet and cat goals carry their controls (`owner::goal_specs`).
+            // The pet, cat and villager goals carry their controls
+            // (`owner::goal_specs`, `villager::goal_specs`).
+            Goal::TradeWithPlayer
+            | Goal::LookAtTradingPlayer
+            | Goal::Sleep
+            | Goal::Work
+            | Goal::Mingle
+            | Goal::ReturnToDwelling
+            | Goal::MakeLove
+            | Goal::ReceiveLove
+            | Goal::ShareItems
+            | Goal::HarvestFarm
+            | Goal::FertilizeFarm
+            | Goal::TradeInterest
+            | Goal::FollowCaptain
+            | Goal::HoldGround
+            | Goal::RandomBlock
+            | Goal::MoveToVillage
+            | Goal::Cheer => GoalControls::NONE,
             Goal::StayWhileSitting
             | Goal::FollowOwner
             | Goal::TeleportToOwner
@@ -393,7 +452,7 @@ impl Goal {
             | Goal::SquidDive
             | Goal::SquidStranded
             | Goal::SquidFlee => GoalControls::NONE,
-            Goal::DrinkPotion => GoalControls::NONE,
+            Goal::DrinkPotion | Goal::DrinkMilk => GoalControls::NONE,
             Goal::ChargeHeldItem | Goal::SummonEntity | Goal::SendEvent => {
                 GoalControls::MOVE | GoalControls::LOOK
             }
@@ -461,6 +520,8 @@ pub fn goal_specs(world: &World, entity: Entity, out: &mut Vec<GoalSpec>) {
     super::deliver::goal_specs(entity, out);
     super::warden::goal_specs(entity, out);
     super::follow_mob::goal_specs(entity, out);
+    super::villager::goal_specs(entity, out);
+    super::patrol::goal_specs(entity, out);
     super::ride_tamed::goal_specs(entity, out);
     let priorities = [
         (Goal::Float, entity.get::<FloatGoal>().map(|g| g.priority)),
@@ -564,6 +625,10 @@ pub fn goal_specs(world: &World, entity: Entity, out: &mut Vec<GoalSpec>) {
         (
             Goal::NearestPrioritizedTarget,
             entity.get::<PrioritizedTargetGoal>().map(|g| g.priority),
+        ),
+        (
+            Goal::DefendVillage,
+            entity.get::<DefendVillageGoal>().map(|g| g.base.priority),
         ),
     ];
     out.extend(targets.into_iter().filter_map(|(goal, priority)| {
@@ -991,6 +1056,10 @@ pub struct Effects {
     pub flopped: bool,
     /// A potion taken in hand, drunk or put away (`super::potion`).
     pub potion: Option<super::potion::PotionWork>,
+    /// A patrol member's target came near (`super::patrol`).
+    pub alarm: Option<super::patrol::Alarm>,
+    /// What a trader shows a player (`super::interest`).
+    pub interest: Option<super::interest::InterestWork>,
     /// A crossbow being loaded (`super::crossbow`).
     pub crossbow: Option<super::crossbow::CrossbowWork>,
     /// What a spell being cast does this tick (`super::spell`).
@@ -1004,6 +1073,16 @@ pub struct Effects {
     pub group_size: Option<GroupSize>,
     /// What the mob does with an item it admires.
     pub hand: Option<super::HandWork>,
+    /// The mob lies down in its bed or gets up.
+    pub bed: Option<crate::entity::mob::village::bed::BedWork>,
+    /// It arrived at its job site.
+    pub worked: bool,
+    /// What a villager does about its mate.
+    pub love: Option<crate::entity::mob::village::love::LoveWork>,
+    /// Food it throws to another.
+    pub share: Option<super::share::ShareWork>,
+    /// What a farmer does to its field.
+    pub farm: Option<crate::server::game::farming::FarmWork>,
     /// An egg laid or stomped (`super::shore`).
     pub egg: Option<super::shore::EggWork>,
     /// A meal pulled in or swallowed (`super::frog`).
@@ -1092,11 +1171,19 @@ pub struct GoalStates {
     pub(super) mount: super::mount::MountState,
     pub(super) swimmer: super::swim::SwimState,
     pub(super) potion: super::potion::DrinkState,
+    pub(super) interest: super::interest::InterestState,
+    pub(super) patrol: super::patrol::PatrolState,
+    pub(super) raider: super::raider::RaiderState,
     pub(super) crossbow: super::crossbow::CrossbowState,
     pub(super) summon: super::spell::SpellState,
     pub(super) send_event: super::spell::SpellState,
     pub(super) leash: super::leash::LeashWalk,
     pub(super) owner: super::owner::OwnerState,
+    pub(super) villager: super::villager::VillagerState,
+    pub(super) court: super::courtship::CourtState,
+    pub(super) share: super::share::ShareState,
+    pub(super) harvest: super::farm::FarmState,
+    pub(super) fertilize: super::farm::FarmState,
     pub(super) beg: super::beg::BegState,
     pub(super) ocelot: super::ocelot_attack::OcelotAttackState,
     pub(super) liquid: super::liquid::LiquidState,
@@ -1730,6 +1817,13 @@ impl GoalCallbacks for GoalContext<'_> {
             | Goal::SquidStranded
             | Goal::SquidFlee) => self.squid_can_start(goal),
             Goal::DrinkPotion => self.drink_can_start(),
+            Goal::DrinkMilk => self.milk_can_start(),
+            Goal::TradeInterest => self.interest_can_start(),
+            Goal::FollowCaptain => self.captain_can_start(),
+            Goal::HoldGround => self.hold_can_start(),
+            Goal::RandomBlock => self.random_block_can_start(),
+            Goal::MoveToVillage => self.to_village_can_start(),
+            Goal::Cheer => self.config::<CelebrateGoal>().is_some(),
             Goal::ChargeHeldItem => self.load_can_start(),
             Goal::SummonEntity => self.summon_can_start(),
             Goal::SendEvent => self.send_event_can_start(),
@@ -1777,6 +1871,15 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::Sniff => self.sniff_can_start(),
             Goal::FollowMob => self.follow_mob_can_start(),
             Goal::NearestPrioritizedTarget => self.prioritized_can_start(),
+            Goal::TradeWithPlayer | Goal::LookAtTradingPlayer => self.trading(),
+            goal @ (Goal::Sleep | Goal::Work | Goal::Mingle) => self.errand_can_start(goal),
+            Goal::ReturnToDwelling => self.return_can_start(),
+            Goal::DefendVillage => self.defend_can_start(),
+            Goal::MakeLove => self.court_can_start(),
+            Goal::ReceiveLove => self.courted_can_start(),
+            Goal::ShareItems => self.share_can_start(),
+            Goal::HarvestFarm => self.harvest_can_start(),
+            Goal::FertilizeFarm => self.fertilize_can_start(),
             goal @ (Goal::Nap
             | Goal::FindCover
             | Goal::Pounce
@@ -1837,6 +1940,15 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::Sniff => self.sniff_can_continue(),
             Goal::FollowMob => self.follow_mob_can_continue(),
             Goal::NearestPrioritizedTarget => self.prioritized_can_continue(),
+            Goal::TradeWithPlayer | Goal::LookAtTradingPlayer => self.trading(),
+            goal @ (Goal::Sleep | Goal::Work | Goal::Mingle) => self.errand_can_continue(goal),
+            Goal::ReturnToDwelling => !self.nav.is_done(),
+            Goal::DefendVillage => self.defend_can_continue(),
+            Goal::MakeLove => self.court_can_continue(),
+            Goal::ReceiveLove => self.courted_can_start(),
+            Goal::ShareItems => self.share_can_continue(),
+            Goal::HarvestFarm => self.harvest_can_continue(),
+            Goal::FertilizeFarm => self.fertilize_can_continue(),
             goal @ (Goal::Nap
             | Goal::FindCover
             | Goal::Pounce
@@ -1887,6 +1999,13 @@ impl GoalCallbacks for GoalContext<'_> {
             | Goal::SquidStranded
             | Goal::SquidFlee) => self.squid_can_continue(goal),
             Goal::DrinkPotion => self.drink_can_continue(),
+            Goal::DrinkMilk => self.milk_can_continue(),
+            Goal::TradeInterest => self.interest_can_continue(),
+            Goal::FollowCaptain => self.captain_can_continue(),
+            Goal::HoldGround => self.hold_can_continue(),
+            Goal::RandomBlock => self.random_block_can_continue(),
+            Goal::MoveToVillage => self.to_village_can_continue(),
+            Goal::Cheer => self.cheer_can_continue(),
             Goal::ChargeHeldItem => self.load_can_start(),
             Goal::SummonEntity => self.summon_can_continue(),
             Goal::SendEvent => self.send_event_can_continue(),
@@ -2081,7 +2200,13 @@ impl GoalCallbacks for GoalContext<'_> {
             | Goal::SquidDive
             | Goal::SquidStranded
             | Goal::SquidFlee) => self.squid_start(goal),
-            Goal::DrinkPotion => self.drink_start(),
+            Goal::DrinkPotion | Goal::DrinkMilk => self.drink_start(),
+            Goal::TradeInterest => self.interest_start(),
+            Goal::FollowCaptain => self.captain_start(),
+            Goal::HoldGround => self.nav.stop(self.movement),
+            Goal::RandomBlock => self.random_block_start(),
+            Goal::MoveToVillage => self.to_village_start(),
+            Goal::Cheer => self.cheer_start(),
             Goal::ChargeHeldItem => self.load_start(),
             Goal::SummonEntity => self.summon_start(),
             Goal::SendEvent => self.send_event_start(),
@@ -2139,6 +2264,16 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::Sniff => self.sniff_start(),
             Goal::FollowMob => self.follow_mob_start(),
             Goal::NearestPrioritizedTarget => self.prioritized_start(),
+            Goal::TradeWithPlayer => self.nav.stop(self.movement),
+            Goal::LookAtTradingPlayer => {}
+            goal @ (Goal::Sleep | Goal::Work | Goal::Mingle) => self.errand_start(goal),
+            Goal::ReturnToDwelling => self.return_start(),
+            Goal::DefendVillage => self.defend_start(),
+            Goal::MakeLove => self.court_start(),
+            Goal::ReceiveLove => self.nav.stop(self.movement),
+            Goal::ShareItems => {}
+            Goal::HarvestFarm => self.harvest_start(),
+            Goal::FertilizeFarm => self.fertilize_start(),
             goal @ (Goal::Nap
             | Goal::FindCover
             | Goal::Pounce
@@ -2215,6 +2350,15 @@ impl GoalCallbacks for GoalContext<'_> {
             | Goal::RideTamed => {}
             Goal::AvoidBlock => self.avoid_block_stop(),
             Goal::GoHome => self.go_home_stop(),
+            Goal::TradeWithPlayer | Goal::LookAtTradingPlayer => {}
+            goal @ (Goal::Sleep | Goal::Work | Goal::Mingle) => self.errand_stop(goal),
+            Goal::ReturnToDwelling => self.nav.stop(self.movement),
+            Goal::DefendVillage => self.target_stop(super::targeting::TargetSource::Village),
+            Goal::MakeLove => self.court_stop(),
+            Goal::ReceiveLove => {}
+            Goal::ShareItems => self.share_stop(),
+            Goal::HarvestFarm => self.harvest_stop(),
+            Goal::FertilizeFarm => self.fertilize_stop(),
             goal @ (Goal::MoveToWater | Goal::MoveToLand | Goal::LayEgg | Goal::StompTurtleEgg) => {
                 self.shore_stop(goal)
             }
@@ -2295,6 +2439,13 @@ impl GoalCallbacks for GoalContext<'_> {
             | Goal::SquidStranded
             | Goal::SquidFlee => {}
             Goal::DrinkPotion => self.drink_stop(),
+            Goal::DrinkMilk => self.milk_stop(),
+            Goal::TradeInterest => self.interest_stop(),
+            Goal::HoldGround => {}
+            Goal::FollowCaptain | Goal::RandomBlock | Goal::MoveToVillage => {
+                self.nav.stop(self.movement)
+            }
+            Goal::Cheer => self.cheer_stop(),
             Goal::ChargeHeldItem => self.load_stop(),
             Goal::SummonEntity => self.summon_stop(),
             Goal::SendEvent => self.send_event_stop(),
@@ -2399,6 +2550,15 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::FollowOwner => self.follow_owner_tick(),
             Goal::Beg => self.beg_tick(),
             Goal::OcelotAttack => self.ocelot_attack_tick(),
+            Goal::TradeWithPlayer => self.nav.stop(self.movement),
+            Goal::LookAtTradingPlayer => self.look_at_customer(),
+            goal @ (Goal::Sleep | Goal::Work | Goal::Mingle) => self.errand_tick(goal),
+            Goal::ReturnToDwelling => {}
+            Goal::MakeLove => self.court_tick(),
+            Goal::ReceiveLove => self.courted_tick(),
+            Goal::ShareItems => self.share_tick(),
+            Goal::HarvestFarm => self.harvest_tick(),
+            Goal::FertilizeFarm => self.fertilize_tick(),
             goal @ (Goal::HighestDamage | Goal::WitherSkulls | Goal::LookAtTarget) => {
                 self.wither_tick(goal)
             }
@@ -2429,7 +2589,8 @@ impl GoalCallbacks for GoalContext<'_> {
             | Goal::NearestPrioritizedTarget
             | Goal::TargetWhenPushed
             | Goal::OwnerHurtByTarget
-            | Goal::OwnerHurtTarget => self.target_tick(),
+            | Goal::OwnerHurtTarget
+            | Goal::DefendVillage => self.target_tick(),
             Goal::MeleeAttack => self.melee_tick(),
             Goal::PickupItems => self.pickup_tick(),
             Goal::EquipItem => self.equip_tick(),
@@ -2441,7 +2602,12 @@ impl GoalCallbacks for GoalContext<'_> {
             | Goal::SquidDive
             | Goal::SquidStranded
             | Goal::SquidFlee) => self.squid_tick(goal),
-            Goal::DrinkPotion => self.drink_tick(),
+            Goal::DrinkPotion | Goal::DrinkMilk => self.drink_tick(),
+            Goal::TradeInterest => self.interest_tick(),
+            Goal::FollowCaptain => self.captain_tick(),
+            Goal::HoldGround => self.hold_tick(),
+            Goal::RandomBlock | Goal::MoveToVillage => {}
+            Goal::Cheer => self.cheer_tick(),
             Goal::ChargeHeldItem => self.load_tick(),
             Goal::SummonEntity => self.summon_tick(),
             Goal::SendEvent => self.send_event_tick(),

@@ -26,7 +26,8 @@
 //!
 //! `can_pickup_to_hand_or_equipment` is read only with
 //! `pickup_same_items_as_in_hand`: the allay's false sends what it collects to
-//! its inventory ([`collects`]). The piglin leaves it at its default.
+//! its inventory ([`collects`]). The piglin leaves it at its default, and the
+//! villager, which turns it off, lists nothing but items for its inventory.
 
 use bevy_ecs::prelude::*;
 use unastar_rules::ids::Enchantment;
@@ -261,6 +262,8 @@ mod tests {
             admire: false,
             barter: false,
             stored_in_inventory: false,
+            pickup_only: false,
+            craft_into: None,
         }
     }
 

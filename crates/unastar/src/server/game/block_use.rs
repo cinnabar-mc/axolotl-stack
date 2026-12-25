@@ -185,6 +185,43 @@ fn button_ticks(entry: &BlockEntry) -> u64 {
     }
 }
 
+/// Open the closed door (or close the open one) whose lower half at `lower`
+/// is `state`; `used` is the half that sounds.
+fn move_door(world: &mut World, used: IVec3, lower: IVec3, entry: &BlockEntry, state: u32) {
+    let open = byte(entry, state, "open_bit") == Some(true);
+    let next = with_byte(entry, state, "open_bit", !open);
+    super::blocks::set_block(world, lower, next, false);
+    // BDS sends both halves (the upper one unchanged) and plays the sound
+    // with the lower half as it was.
+    if let Some(upper) = super::blocks::block_at(world, (lower.x, lower.y + 1, lower.z)) {
+        super::blocks::write_block(world, lower + IVec3::Y, upper, false);
+    }
+    let name = if open { "door.close" } else { "door.open" };
+    sound(world, used, name, state);
+}
+
+/// A mob opens or closes the door (not iron) with a half at `pos`, as a click
+/// on it does. Returns its lower half; `None` when there is no such door or it
+/// already is as asked.
+pub(crate) fn swing_door(world: &mut World, pos: IVec3, open: bool) -> Option<IVec3> {
+    let (entry, state) = entry_at(world, pos)?;
+    entry.state_value(state, "door_hinge_bit")?;
+    let lower = if byte(&entry, state, "upper_block_bit") == Some(true) {
+        pos - IVec3::Y
+    } else {
+        pos
+    };
+    let (lower_entry, lower_state) = entry_at(world, lower)?;
+    if is_iron(&entry)
+        || lower_entry.string_id != entry.string_id
+        || byte(&lower_entry, lower_state, "open_bit") == Some(open)
+    {
+        return None;
+    }
+    move_door(world, lower, lower, &lower_entry, lower_state);
+    Some(lower)
+}
+
 /// A player clicked `pos`. `None` when the block there does not react to a
 /// click (the click goes on to place what is held); `Some(false)` when it
 /// did (no block corrections follow).
@@ -213,16 +250,7 @@ pub(crate) fn used(world: &mut World, player: Entity, pos: IVec3) -> Option<bool
         if lower_entry.string_id != entry.string_id {
             return None;
         }
-        let open = byte(&lower_entry, lower_state, "open_bit") == Some(true);
-        let next = with_byte(&lower_entry, lower_state, "open_bit", !open);
-        super::blocks::set_block(world, lower, next, false);
-        // BDS sends both halves (the upper one unchanged) and plays the sound
-        // with the lower half as it was.
-        if let Some(upper) = super::blocks::block_at(world, (lower.x, lower.y + 1, lower.z)) {
-            super::blocks::write_block(world, lower + IVec3::Y, upper, false);
-        }
-        let name = if open { "door.close" } else { "door.open" };
-        sound(world, pos, name, lower_state);
+        move_door(world, pos, lower, &lower_entry, lower_state);
         return Some(false);
     }
     if entry.has_tag("trapdoors")

@@ -1048,6 +1048,16 @@ pub const POTION_ITEM: &str = "minecraft:potion";
 /// Played as it starts; the client has it for the witch alone. When BDS
 /// plays it is not measured.
 pub const DRINK_SOUND: &str = "drink";
+/// A mob's milk and its sound (`behavior.drink_milk`).
+pub const MILK_ITEM: &str = "minecraft:milk_bucket";
+pub const MILK_SOUND: &str = "drink.milk";
+/// The wandering trader's sounds as it turns invisible and visible; provisional:
+/// the vanilla resource pack defines them, no capture shows them sent.
+pub const VANISH_SOUND: &str = "disappeared";
+pub const APPEAR_SOUND: &str = "reappeared";
+/// The chance that a trader killed as it drinks drops the drink; provisional:
+/// the Minecraft Wiki's for Bedrock.
+pub const TRADER_DRINK_DROP: f32 = 0.25;
 /// The share of magic damage a witch takes (BDS 1.26.51: `/damage` 20 magic
 /// took 3 health, Instant Damage II 1.8 and each poison hit 0.15, while 5
 /// `entity_attack` and 10 `wither` landed in full).

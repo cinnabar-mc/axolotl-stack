@@ -1930,6 +1930,74 @@ pub struct Dweller {
     pub dwelling_bounds_tolerance: Option<f32>,
 }
 
+/// `minecraft:economy_trade_table`: the actor trades with players. Fields and
+/// defaults: the published form `minecraft_economy_trade_table.form.json`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EconomyTradeTable {
+    #[serde(default)]
+    pub convert_trades_economy: bool,
+    /// The minor and the major positive gossip a cure gives, as negative
+    /// numbers.
+    #[serde(default)]
+    pub cured_discount: CuredDiscount,
+    #[serde(default)]
+    pub display_name: String,
+    #[serde(default = "economy_trade_hero_demand_discount")]
+    pub hero_demand_discount: i32,
+    /// The lowest [`Self::cured_discount`] adds up to.
+    #[serde(default)]
+    pub max_cured_discount: CuredDiscount,
+    #[serde(default = "economy_trade_max_nearby_cured_discount")]
+    pub max_nearby_cured_discount: i32,
+    #[serde(default = "economy_trade_nearby_cured_discount")]
+    pub nearby_cured_discount: i32,
+    #[serde(default)]
+    pub new_screen: bool,
+    /// The trades stay with the actor when it transforms.
+    #[serde(default)]
+    pub persist_trades: bool,
+    #[serde(default = "economy_trade_show_trade_screen")]
+    pub show_trade_screen: bool,
+    /// Path of the trade table in the behaviour pack. Absent in the groups
+    /// that only exist to take the component away.
+    #[serde(default)]
+    pub table: Option<String>,
+    #[serde(default)]
+    pub use_legacy_price_formula: bool,
+}
+
+/// One discount for both kinds, or `[minor, major]`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(untagged)]
+pub enum CuredDiscount {
+    Both(i32),
+    Pair([i32; 2]),
+}
+
+impl Default for CuredDiscount {
+    fn default() -> Self {
+        Self::Both(0)
+    }
+}
+
+impl CuredDiscount {
+    /// `[minor, major]`.
+    pub fn pair(self) -> [i32; 2] {
+        match self {
+            Self::Both(discount) => [discount; 2],
+            Self::Pair(pair) => pair,
+        }
+    }
+}
+
+defaults! {
+    economy_trade_hero_demand_discount -> i32 = p::ECONOMY_TRADE_HERO_DEMAND_DISCOUNT;
+    economy_trade_max_nearby_cured_discount -> i32 = p::ECONOMY_TRADE_MAX_NEARBY_CURED_DISCOUNT;
+    economy_trade_nearby_cured_discount -> i32 = p::ECONOMY_TRADE_NEARBY_CURED_DISCOUNT;
+    economy_trade_show_trade_screen -> bool = p::ECONOMY_TRADE_SHOW_TRADE_SCREEN;
+}
+
 /// `minecraft:target_nearby_sensor`: events fired as the mob's target comes
 /// within `inside_range`, leaves past `outside_range`, or drops out of
 /// sight inside the range.
@@ -2620,6 +2688,7 @@ dynamic_bodies!(
     Despawn,
     DryingOutTimer,
     Dweller,
+    EconomyTradeTable,
     EntitySensor,
     EnvironmentSensor,
     EquipItem,

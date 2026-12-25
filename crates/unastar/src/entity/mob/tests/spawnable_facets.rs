@@ -77,6 +77,8 @@ const WOLF: &str = "minecraft:wolf";
 const CAT: &str = "minecraft:cat";
 const OCELOT: &str = "minecraft:ocelot";
 const TNT: &str = "minecraft:tnt";
+const VILLAGER: &str = "minecraft:villager_v2";
+const WANDERING_TRADER: &str = "minecraft:wandering_trader";
 const HORSE: &str = "minecraft:horse";
 const DONKEY: &str = "minecraft:donkey";
 const MULE: &str = "minecraft:mule";
@@ -302,6 +304,8 @@ fn mobs_die_of_exactly_their_authored_health() {
         (CAT, 10.0),
         (OCELOT, 10.0),
         ("minecraft:enderman", 40.0),
+        (VILLAGER, 20.0),
+        (WANDERING_TRADER, 20.0),
         (BREEZE, 30.0),
         (STRIDER, 20.0),
         (CAMEL, 32.0),
@@ -348,6 +352,8 @@ fn mobs_kept_in_lava_die_of_it() {
         MULE,
         ZOMBIE_HORSE,
         SKELETON_HORSE,
+        VILLAGER,
+        WANDERING_TRADER,
     ] {
         let mut a = floor(102, Difficulty::Easy, GameMode::Creative);
         a.set_block(IVec3::new(0, 64, 0), "minecraft:lava");
@@ -2016,6 +2022,8 @@ fn a_piston_pushes_every_pushable_mob_ahead_of_its_head() {
         "minecraft:vindicator",
         "minecraft:pillager",
         "minecraft:evocation_illager",
+        VILLAGER,
+        WANDERING_TRADER,
         BEE,
         PHANTOM,
         ALLAY,
@@ -2194,6 +2202,8 @@ fn far_viewers_get_each_actors_moves_at_its_own_cadence() {
         (IRON_GOLEM, 5),
         (BLAZE, 5),
         (GHAST, 5),
+        (VILLAGER, 5),
+        (WANDERING_TRADER, 5),
         ("minecraft:wither", 5),
         (BREEZE, 5),
         (BREEZE_WIND_CHARGE, 3),
@@ -2310,7 +2320,9 @@ fn spawn_eggs_spawn_their_mob_on_the_clicked_block() {
         "stray",
         "trader_llama",
         "vex",
+        "villager",
         "vindicator",
+        "wandering_trader",
         "warden",
         "witch",
         "wither",
@@ -2350,9 +2362,9 @@ fn spawn_eggs_spawn_their_mob_on_the_clicked_block() {
             .iter(world)
             .map(|(kind, position)| (kind.0.identifier.to_string(), position.0))
             .collect();
-        // `zombie_villager` names the actor BDS spawns as a `_v2`.
+        // Both villagers name the actor BDS spawns as a `_v2`.
         let actor = match name {
-            "zombie_villager" => "minecraft:zombie_villager_v2".to_owned(),
+            "villager" | "zombie_villager" => format!("minecraft:{name}_v2"),
             "evoker" => "minecraft:evocation_illager".to_owned(),
             _ => format!("minecraft:{name}"),
         };

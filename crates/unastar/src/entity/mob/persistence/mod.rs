@@ -22,6 +22,7 @@
 //! | `entries` | List of Compound | `minecraft:spawn_entity` timers by rule: `SpawnTimer` (Int, ticks until the rule fires, 0 = roll a new wait) and `StopSpawning` (Byte, a fired single-use rule) |
 //! | `HasExecuted` | Byte | `minecraft:timer`: it fired already (listed for timers on minecraft.wiki) |
 //! | `TimerRemaining`, `TimerSpan` | Int, Int | `minecraft:timer`: ticks until it fires, the span it was drawn. Our names: BDS keeps a Long `TimeStamp` beside `HasExecuted`, whose meaning is unknown, so it is neither read nor written |
+//! | `UnastarTransformation` | Int | ticks until it turns into something else (a cure, a zombie under water), once that began |
 //! | `Mainhand`, `Offhand` | List of 1 item Compound | held items ([`crate::entity::mob::gear::persist`]: `Name`, `Count`, `Damage`, `WasPickedUp`, optional `tag`) |
 //! | `Armor` | List of 4 item Compounds | head, chest, legs, feet |
 //! | `SlotDropChances` | List of Compound | authored drop chances: `Slot` (String: `mainhand`, `offhand`, `head`, `chest`, `legs`, `feet`) and `DropChance` (Float) |
@@ -41,6 +42,8 @@
 //! | `Temper` | Int | how near a wild mount is to being tamed ([`super::mounts::temper`]) |
 //! | `RawtextName`, `InteractiveText`, `Actions`, `Variant`, `PlayerSceneMapping` | | what an NPC is called, says, runs and looks like ([`super::npc`]) |
 //! | `Tags` | List of String | the `/tag` tags in the order they were added, when any |
+//! | `Offers`, `TradeTier`, `TradeExperience`, ... | | a trader's offers and level ([`crate::entity::mob::trade::record`]) |
+//! | `UnastarBed`, `UnastarJobSite`, `UnastarBell` | List of Int | a villager's claims ([`crate::entity::mob::village::record`]) |
 //!
 //! A boat's or minecart's record keeps every other tag it was loaded with
 //! ([`save::KeptTags`]), such as a command block minecart's `Command`: BDS
@@ -98,6 +101,7 @@ pub(super) const FOLLOW_RANGE_ATTRIBUTE: &str = "minecraft:follow_range";
 /// `testdata/bds-1.26.51-zombie-reload.json`).
 pub(super) const SPAWN_BONUS_MODIFIER: &str = "RandomSpawnBonus";
 pub(super) const TIMER_REMAINING: &str = "TimerRemaining";
+const TRANSFORMATION: &str = "UnastarTransformation";
 pub(super) const TIMER_SPAN: &str = "TimerSpan";
 pub(super) const TIMER_FIRED: &str = "HasExecuted";
 pub(super) const SPAWN_BONUS_UUID: (i64, i64) =

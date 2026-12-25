@@ -70,7 +70,7 @@ fn byte(value: bool) -> NBTTag {
     NBTTag::Byte(tag::Byte(u8::from(value)))
 }
 
-fn item_nbt(item: &GearItem) -> NBTTag {
+pub(in crate::entity::mob) fn item_nbt(item: &GearItem) -> NBTTag {
     let stack = &item.stack;
     if stack.is_empty() {
         return NBTTag::Compound(
@@ -236,7 +236,7 @@ fn compound<'a>(
     }
 }
 
-fn read_item(
+pub(in crate::entity::mob) fn read_item(
     world: &World,
     tag: &NBTTag,
     name: &'static str,

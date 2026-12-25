@@ -46,7 +46,10 @@ pub mod native;
 pub mod net;
 pub mod npc;
 pub mod persistence;
+pub mod raid;
 pub mod state;
+pub mod trade;
+pub mod village;
 
 #[cfg(test)]
 mod tests;
@@ -500,6 +503,13 @@ fn spawn_unattached(
                 jolyne::valentine::actor_data_i_ds::DEPRECATED_CARRY_BLOCK_RUNTIME_ID,
                 hash as i32,
             );
+        }
+        if matches!(
+            archetype.actor_type,
+            ActorType::VillagerV2 | ActorType::WanderingTrader
+        ) {
+            // The trader classes' summons carry it at 0 (no customer).
+            metadata.set_long(jolyne::valentine::actor_data_i_ds::TRADE_TARGET, 0);
         }
         if archetype.native.puffs {
             metadata.set_byte(jolyne::valentine::actor_data_i_ds::PUFFED_STATE, 0);

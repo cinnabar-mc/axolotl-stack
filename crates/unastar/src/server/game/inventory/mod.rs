@@ -81,6 +81,7 @@ pub(crate) mod test_support {
             maps: None,
             new_maps: 0,
             beacon_level: 0,
+            offers: None,
         }
     }
 
@@ -227,6 +228,16 @@ pub fn apply_inventory(world: &mut World, state: &mut InventorySystemState) {
             }
             _ => None,
         };
+        let trader = match world.get::<ContainerWindows>(entity).map(|w| w.screen()) {
+            Some(ScreenKind::Trade(trader)) => Some(trader),
+            _ => None,
+        };
+        let offers = match &action {
+            InventoryAction::ItemStackRequest(_) if trader.is_some() => {
+                super::trading::open_offers(world, entity)
+            }
+            _ => Vec::new(),
+        };
         // A mount's window likewise. One whose mount is gone is closed first.
         let mount_screen = match world.get::<ContainerWindows>(entity).map(|w| w.screen()) {
             Some(ScreenKind::Mount(screen)) => Some(screen),
@@ -287,6 +298,7 @@ pub fn apply_inventory(world: &mut World, state: &mut InventorySystemState) {
                                 (None, Some((_, slots, rules))) => Some((slots, &*rules)),
                                 (None, None) => None,
                             },
+                            &offers,
                         ));
                     }
                 }
@@ -363,6 +375,9 @@ pub fn apply_inventory(world: &mut World, state: &mut InventorySystemState) {
         }
         if closing && let Some(screen) = block_screen {
             super::containers::stop_viewing(world, entity, screen);
+        }
+        if closing && let Some(trader) = trader {
+            super::trading::end(world, trader);
         }
         throw(world, entity, position, drops);
         if reports_hand && let Ok(mut player) = world.get_entity_mut(entity) {
@@ -466,6 +481,7 @@ fn handle_item_stack_request(
     can_drop: bool,
     beacon_level: u8,
     window: Option<(&mut Inventory, &mounts::screen::MountSlots)>,
+    offers: &[super::trading::OpenOffer],
 ) -> HandledRequests {
     let (mut block, mount) = match window {
         Some((slots, mount)) => (Some(slots), mount),
@@ -490,6 +506,7 @@ fn handle_item_stack_request(
             maps,
             new_maps,
             beacon_level,
+            offers: Some(offers),
         },
         mount,
     };
@@ -530,6 +547,13 @@ fn handle_item_stack_request(
             }
             if matches!(used, stations::StationUse::Map(Some(_))) {
                 ctx.station.new_maps = ctx.station.new_maps.saturating_sub(1);
+            }
+            if let stations::StationUse::Trade { index, times } = used
+                && let Some(offer) = offers.get(index)
+            {
+                offer
+                    .uses_left
+                    .set(offer.uses_left.get().saturating_sub(times));
             }
             handled.station_uses.push(used);
         }
@@ -749,7 +773,8 @@ fn empty_ui(ui: &mut Inventory, main: &mut Inventory, can_drop: bool) -> (bool, 
 }
 
 /// Close the window of a block (a container, crafting table or station) or a
-/// mount from the server side; what the player left in its slots goes back to it.
+/// mount or a trader from the server side; what the player left in its slots
+/// goes back to it.
 pub(crate) fn close_block_window(world: &mut World, player: Entity) {
     let Some(mut windows) = world.get_mut::<ContainerWindows>(player) else {
         return;
@@ -760,14 +785,17 @@ pub(crate) fn close_block_window(world: &mut World, player: Entity) {
         ScreenKind::Workbench => WireContainerType::Workbench.byte(),
         ScreenKind::Block(block) => block.kind.wire_type() as u8,
         ScreenKind::Station(station) => station.kind.window().container_type as u8,
+        ScreenKind::Trade(_) => super::trading::TRADE_WINDOW,
         ScreenKind::Mount(mount) => mount.screen.wire_type() as u8,
         ScreenKind::Editor(editor) => editor.wire_type(),
     };
     let Some(container_id) = windows.close() else {
         return;
     };
-    if let ScreenKind::Block(block) = screen {
-        super::containers::stop_viewing(world, player, block);
+    match screen {
+        ScreenKind::Block(block) => super::containers::stop_viewing(world, player, block),
+        ScreenKind::Trade(trader) => super::trading::end(world, trader),
+        _ => {}
     }
     if let Some(session) = world.get::<PlayerSession>(player) {
         let _ = session.send(McpePacket::from(ContainerClosePacket {
@@ -781,7 +809,7 @@ pub(crate) fn close_block_window(world: &mut World, player: Entity) {
 
 /// Give `player` back what a window the server closed held, as a close by the
 /// client does.
-fn return_ui_items(world: &mut World, player: Entity) {
+pub(super) fn return_ui_items(world: &mut World, player: Entity) {
     let position = world.get::<Position>(player).map(|position| position.0);
     let can_drop = position.is_some() && can_throw(world, player);
     let mut inventories = world.query::<(&mut PlayerUi, &mut MainInventory)>();

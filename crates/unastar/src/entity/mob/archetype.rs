@@ -122,6 +122,7 @@ fn supported_test(test: BuiltinTest, subject: Subject) -> bool {
         | BuiltinTest::RiderCount
         | BuiltinTest::OnGround
         | BuiltinTest::IsPanicking
+        | BuiltinTest::IsAvoidingMobs
         | BuiltinTest::IsPersistent
         | BuiltinTest::IsLeashed
         | BuiltinTest::IsControllingPassengerFamily

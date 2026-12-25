@@ -52,6 +52,7 @@ pub mod source;
 pub mod spawn_rules;
 pub mod stations;
 pub mod structure_names;
+pub mod trades;
 pub mod types;
 pub mod utility_blocks;
 

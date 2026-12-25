@@ -150,14 +150,8 @@ pub(crate) fn egg_coat(world: &mut World, parent: Entity) -> Option<Arc<str>> {
         return None;
     }
     let kind = Arc::clone(&world.get::<MobKind>(parent)?.0.identifier);
-    let parents = [parent, parent];
-    inherited_look(
-        world,
-        parents,
-        &kind,
-        ActorComponent::Variant,
-        Some(&config),
-    )
+    let component = ActorComponent::Variant;
+    inherited_look(world, [parent, parent], &kind, component, Some(&config))
 }
 
 /// Two parents have their babies at `position`; `false` when one could not be
@@ -197,6 +191,7 @@ fn bear(world: &mut World, [a, b]: [Entity; 2], baby_id: &str, position: DVec3) 
         inherit_properties(world, parent, baby, &properties);
         genetics::inherit(world, [a, b], baby);
         pets::inherit_colour(world, [a, b], baby);
+        crate::entity::mob::mounts::stats::inherit(world, [a, b], baby);
         trust::born_to(world, baby, &feeders);
         crate::entity::mob::mounts::stats::inherit(world, [a, b], baby);
     }

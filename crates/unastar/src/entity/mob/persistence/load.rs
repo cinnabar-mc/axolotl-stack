@@ -11,8 +11,8 @@ use zuri_nbt::{NBTTag, encoding::LittleEndian};
 use crate::entity::components::{Health, OnGround, Rotation, Tags, Velocity};
 use crate::entity::definition::properties::{ActorProperties, NamedPropertyValue, PropertyError};
 use crate::entity::definition::{GroupChange, apply_pending_definitions, queue_group_change};
-use crate::entity::mob::components::Timer;
 use crate::entity::mob::components::spawn_entity::SpawnEntityTimers;
+use crate::entity::mob::components::{Timer, TransformationConfig, TransformationDue};
 use crate::entity::mob::life::ageing::BabyAge;
 use crate::entity::mob::state::{BreedCooldown, InLove, Persistent};
 use crate::entity::mob::{MobKind, MobSpawnError, SpawnCause, derive_entity, spawn_mob};
@@ -22,7 +22,7 @@ use crate::server::game::unpack_carried;
 use super::save::{KeptTags, current_tick};
 use super::{
     ActorIds, FOLLOW_RANGE_ATTRIBUTE, HEALTH_ATTRIBUTE, KNOCKBACK_RESISTANCE_ATTRIBUTE,
-    MobUniqueId, SPAWN_BONUS_MODIFIER, TIMER_FIRED, TIMER_REMAINING, TIMER_SPAN,
+    MobUniqueId, SPAWN_BONUS_MODIFIER, TIMER_FIRED, TIMER_REMAINING, TIMER_SPAN, TRANSFORMATION,
 };
 use crate::entity::mob::attributes::{FollowRange, KnockbackResistance};
 
@@ -227,6 +227,7 @@ pub fn restore_mob(world: &mut World, nbt: &[u8]) -> Result<Entity, RestoreError
                 world.entity_mut(mob).insert(kept);
             }
             crate::entity::mob::ai::transport::restored(world, mob);
+            crate::entity::mob::raid::returned(world, mob, unique_id);
             // Viewers first see the restored state, not the spawn defaults.
             crate::entity::mob::net::network::record_spawn_state(world, mob, None);
             Ok(mob)
@@ -394,6 +395,7 @@ fn restore_state(
         .zip(fields.int(TIMER_SPAN)?)
         .filter(|(remaining, _)| *remaining >= 0);
     let timer_fired = fields.flag(TIMER_FIRED)?;
+    let transformation = fields.int(TRANSFORMATION)?;
     let color = match fields.0.get("Color") {
         None => None,
         Some(NBTTag::Byte(value)) => Some((i32::from(value.0) & 0xf) as u8),
@@ -508,6 +510,12 @@ fn restore_state(
         timer.span_ticks = span_ticks;
         timer.fired = timer_fired;
     }
+    if let Some(remaining) = transformation
+        && world.get::<TransformationConfig>(mob).is_some()
+    {
+        let due = now + u64::try_from(remaining).unwrap_or(0);
+        world.entity_mut(mob).insert(TransformationDue(due));
+    }
     if let Some(mut timers) = world.get_mut::<SpawnEntityTimers>(mob) {
         let legacy = match fields.0.get("SpawnTimer") {
             Some(NBTTag::Int(value)) => Some(value.0),
@@ -520,6 +528,8 @@ fn restore_state(
     crate::entity::mob::armor_stand::restore(world, mob, fields.0)?;
     crate::entity::mob::life::allay::restore(world, mob, fields.0)?;
     crate::entity::mob::life::suspicion::restore(world, mob, fields.0)?;
+    crate::entity::mob::trade::record::restore(world, mob, fields.0)?;
+    crate::entity::mob::village::record::restore(world, mob, fields.0)?;
     crate::entity::mob::life::shore_records::restore(world, mob, fields.0)?;
     crate::entity::riding::persist::restore(world, mob, fields.0)?;
     crate::entity::mob::life::pets::restore(world, mob, fields.0)?;
