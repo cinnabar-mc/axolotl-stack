@@ -710,7 +710,11 @@ impl Redstone {
             return;
         };
         let mut all = Self {
-            components: self.components.clone(),
+            // TNT that is to be lit is no part of the circuit any more.
+            components: (self.components.iter())
+                .chain(self.decided.acted_on.keys())
+                .copied()
+                .collect(),
             frontier: self.changed.iter().map(|(pos, _)| *pos).collect(),
             ..Self::default()
         };
