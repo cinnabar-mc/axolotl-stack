@@ -15,6 +15,7 @@ use crate::entity::EntityRandom;
 use crate::entity::components::Health;
 use crate::entity::definition::attributes::{ActorAttributes, AttributeValue};
 use crate::entity::definition::components::{MovementConfig, StatRanges};
+use crate::entity::effects::EffectModifiers;
 use crate::entity::mob::components::OffspringConfig;
 use crate::entity::mob::{MobKind, derive_entity};
 
@@ -161,12 +162,16 @@ pub fn restore(world: &mut World, mob: Entity, fields: &HashMap<String, NBTTag>)
             }
         })
     };
+    // A Health Boost is on top of what it drew, and in the maximum by now.
+    let boost = world
+        .get::<EffectModifiers>(mob)
+        .map_or(0.0, |modifiers| modifiers.health_boost);
     let mut entity = world.entity_mut(mob);
     if let Some((low, high)) = ranges.health
         && let Some(mut health) = entity.get_mut::<Health>()
     {
         // `max` and `min` also settle a NaN, which `clamp` would keep.
-        health.max = health.max.max(low).min(high);
+        health.max = health.max.max(low + boost).min(high + boost);
         health.current = health.current.max(0.0).min(health.max);
     }
     if let (Some((low, high)), Some(speed)) = (ranges.movement, base(MOVEMENT)) {

@@ -16,9 +16,9 @@ use super::{
     SPAWN_BONUS_MODIFIER, SPAWN_BONUS_UUID,
 };
 use crate::entity::components::{EffectType, Effects, Health};
-use crate::entity::definition::attributes::ActorAttributes;
+use crate::entity::definition::attributes::{ActorAttributes, WireModifier};
 use crate::entity::definition::components::MovementConfig;
-use crate::entity::effects::{EffectModifiers, absorption, health_boost};
+use crate::entity::effects::{absorption, health_boost};
 use crate::entity::mob::MobKind;
 use crate::entity::mob::attributes::{FollowRange, KnockbackResistance};
 use crate::entity::mob::components::AttackConfig;
@@ -88,6 +88,22 @@ fn spawn_bonus(amount: f32, operation: i32) -> tag::Compound {
         .build()
 }
 
+/// A modifier as clients are told of it, in the form of [`spawn_bonus`]. That BDS saves
+/// the one of the cold is what its `serializable` says; no such record was seen.
+fn modifier(given: &WireModifier) -> Option<tag::Compound> {
+    let (most, least) = uuid::Uuid::parse_str(given.id).ok()?.as_u64_pair();
+    Some(
+        tag::Compound::builder()
+            .with_string("Name", given.name)
+            .with_float("Amount", given.amount)
+            .with_int("Operation", given.operation)
+            .with_int("Operand", given.operand)
+            .with_long("UUIDMost", most.cast_signed())
+            .with_long("UUIDLeast", least.cast_signed())
+            .build(),
+    )
+}
+
 /// The knockback resistance: the bonus is added to the base.
 fn resistance(value: KnockbackResistance) -> tag::Compound {
     let bonus = value.spawn_bonus;
@@ -136,9 +152,6 @@ pub(super) fn save(world: &World, mob: Entity) -> Vec<tag::Compound> {
         let changed = has(EffectType::STRENGTH) || has(EffectType::WEAKNESS);
         out.push(attack_damage(attack, changed));
     }
-    let slowed = mob
-        .get::<EffectModifiers>()
-        .is_some_and(|modifiers| !modifiers.movement.is_empty());
     for (name, value) in shown.rows() {
         let mut row = Row::plain(name, value.current, (value.min, value.max));
         match name {
@@ -161,7 +174,13 @@ pub(super) fn save(world: &World, mob: Entity) -> Vec<tag::Compound> {
                 if let Some(own) = mob.get::<MovementConfig>() {
                     row.base = own.value;
                 }
-                row.modifiers = slowed.then(Vec::new);
+                // Speed and Slowness end with what gave them; the cold stays with the mob.
+                let id = shown.layout().resolve(name);
+                let given = id.and_then(|id| shown.modifiers(&id).ok().map(<[_]>::to_vec));
+                row.modifiers = given.filter(|given| !given.is_empty()).map(|given| {
+                    let lasting = given.iter().filter(|modifier| modifier.serializable);
+                    lasting.filter_map(modifier).collect()
+                });
             }
             ABSORPTION_ATTRIBUTE => {
                 row.base = 0.0;

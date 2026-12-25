@@ -4,26 +4,30 @@ use std::collections::HashMap;
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
+use jolyne::valentine::types::DataItemEntryPayload;
 use jolyne::valentine::{actor_data_i_ds as ids, actor_flags};
 use zuri_nbt::{NBTTag, tag};
 
 use crate::dimension::Dimension;
 use crate::dimension::portal::passers::CameThrough;
 use crate::ecs::resources::TickCounter;
-use crate::entity::components::{OnGround, Position, Rotation, Tags, Velocity};
+use crate::entity::components::{AirSupply, OnGround, Position, Rotation, Tags, Velocity};
 use crate::entity::definition::DefinitionState;
 use crate::entity::definition::attributes::ActorAttributes;
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::definition::properties::{ActorProperties, NamedPropertyValue};
-use crate::entity::mob::MobKind;
 use crate::entity::mob::components::spawn_entity::SpawnEntityTimers;
 use crate::entity::mob::components::variant::appearance_id;
-use crate::entity::mob::components::{NameableConfig, Timer, TransformationDue};
+use crate::entity::mob::components::{
+    BreedableConfig, ExperienceRewardConfig, NameableConfig, Timer, TransformationDue,
+};
+use crate::entity::mob::interaction::bribe;
 use crate::entity::mob::interaction::naming::{CustomName, NameShown};
 use crate::entity::mob::life::ageing::BabyAge;
 use crate::entity::mob::life::pets;
 use crate::entity::mob::state::{BreedCooldown, InLove, Persistent};
+use crate::entity::mob::{MobArchetype, MobKind};
 use crate::entity::spawning::{NaturalMob, SurfaceMob};
 use crate::item::nbt::{COMPONENTS, write_sorted};
 
@@ -185,11 +189,19 @@ pub(super) fn encode_mob(world: &World, mob: Entity, unique_id: i64) -> Vec<u8> 
         }
         put("properties", NBTTag::Compound(saved.into()));
     }
+    if let Some(air) = world.get::<AirSupply>(mob) {
+        let (least, most) = (i32::from(i16::MIN), i32::from(i16::MAX));
+        let left = air.current_ticks.clamp(least, most) as i16;
+        put("Air", NBTTag::Short(left.into()));
+    }
     if world.get::<Persistent>(mob).is_some() {
         put("Persistent", NBTTag::Byte(1.into()));
     }
     if let Some(colour) = crate::entity::mob::components::color::color_of(world, mob) {
         put("Color", NBTTag::Byte(colour.into()));
+    }
+    for (name, value) in nature(world, mob, archetype) {
+        put(name, value);
     }
     let now = current_tick(world);
     if let Some(love) = world.get::<InLove>(mob)
@@ -296,18 +308,6 @@ pub(super) fn encode_mob(world: &World, mob: Entity, unique_id: i64) -> Vec<u8> 
     for (name, value) in pets::save(world, mob) {
         put(name, value);
     }
-    // Not of a boat or a cushion, which do not live.
-    let living = world
-        .get::<ActorAttributes>(mob)
-        .is_some_and(|attributes| !attributes.layout().is_empty());
-    let holds = |natural: bool| NBTTag::Byte(u8::from(natural).into());
-    if living {
-        put(
-            "NaturalSpawn",
-            holds(world.get::<NaturalMob>(mob).is_some()),
-        );
-        put("Surface", holds(world.get::<SurfaceMob>(mob).is_some()));
-    }
     for (name, value) in crate::entity::mob::life::home::save(world, mob) {
         put(name, value);
     }
@@ -353,6 +353,67 @@ pub(super) fn current_tick(world: &World) -> u64 {
     world
         .get_resource::<TickCounter>()
         .map_or(0, |tick| tick.current)
+}
+
+/// What BDS says of every living mob, whatever it is: most of it follows from the groups
+/// in `definitions`, but BDS takes what is missing for 0.
+fn nature(world: &World, mob: Entity, archetype: &MobArchetype) -> Vec<(&'static str, NBTTag)> {
+    let mut out = Vec::new();
+    let byte = |value: bool| NBTTag::Byte(u8::from(value).into());
+    let int = |value: i32| NBTTag::Int(value.into());
+    let living = world
+        .get::<ActorAttributes>(mob)
+        .is_some_and(|attributes| !attributes.layout().is_empty());
+    let (Some(flags), Some(metadata), true) = (
+        world.get::<ActorFlags>(mob),
+        world.get::<EntityMetadata>(mob),
+        living,
+    ) else {
+        return out;
+    };
+    for (name, flag) in [
+        ("Chested", actor_flags::CHESTED),
+        ("IsAngry", actor_flags::ANGRY),
+        ("IsBaby", actor_flags::BABY),
+        ("IsIllagerCaptain", actor_flags::IS_ILLAGER_CAPTAIN),
+        ("IsPregnant", actor_flags::IS_PREGNANT),
+        ("IsTamed", actor_flags::TAMED),
+        ("Saddled", actor_flags::SADDLED),
+    ] {
+        out.push((name, byte(flags.get(flag).unwrap_or(false))));
+    }
+    for (name, key) in [
+        ("MarkVariant", ids::MARK_VARIANT),
+        ("SkinID", ids::SKIN_ID),
+        ("Strength", ids::STRENGTH),
+        ("StrengthMax", ids::STRENGTH_MAX),
+        ("Variant", ids::VARIANT),
+    ] {
+        out.push((name, int(appearance_id(metadata, key).unwrap_or(0))));
+    }
+    if let Some(DataItemEntryPayload::DataItemBytePayload(colour)) =
+        metadata.get(ids::COLOR_2_INDEX)
+    {
+        out.push(("Color2", NBTTag::Byte((colour.value as u8).into())));
+    }
+    out.push(("NaturalSpawn", byte(world.get::<NaturalMob>(mob).is_some())));
+    out.push(("Surface", byte(world.get::<SurfaceMob>(mob).is_some())));
+    if world.get::<ExperienceRewardConfig>(mob).is_some() {
+        out.push(("expDropEnabled", byte(true)));
+    }
+    if world.get::<BreedableConfig>(mob).is_some() {
+        // Whoever fed it is not remembered.
+        out.push(("LoveCause", NBTTag::Long(0.into())));
+        out.push(("InLove", int(0)));
+        out.push(("BreedCooldown", int(0)));
+    }
+    if let Some(left) = bribe::time_left(world, mob) {
+        out.push((bribe::BRIBE_TIME, int(left)));
+    }
+    if archetype.native.elder || &*archetype.identifier == "minecraft:guardian" {
+        out.push(("Elder", byte(archetype.native.elder)));
+    }
+    out
 }
 
 /// Ticks from `now` until the deadline `until_tick`, as BDS stores timers.

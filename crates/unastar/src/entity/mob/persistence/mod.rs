@@ -18,6 +18,7 @@
 //! | `NaturalSpawn`, `Surface` | Byte | it appeared by itself, and on the surface ([`crate::entity::spawning`]) |
 //! | `OwnerNew` | Long | the `UniqueID` of the player it belongs to, -1 for nobody ([`super::life::pets`]) |
 //! | `properties` | Compound | actor properties by name; enums by value name |
+//! | `Air` | Short | the ticks of air it has left, of one with `minecraft:breathable`; at most what its definition gives it, and at least where it is hurt |
 //! | `Persistent` | Byte | it never despawns by itself; left out otherwise |
 //! | `InLove` | Int | remaining love ticks, when in love |
 //! | `BreedCooldown` | Int | remaining breed-cooldown ticks, when cooling down |

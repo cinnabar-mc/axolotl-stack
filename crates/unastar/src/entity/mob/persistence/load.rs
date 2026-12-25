@@ -5,18 +5,24 @@ use std::sync::Arc;
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
-use jolyne::valentine::actor_flags;
+use jolyne::valentine::{actor_data_i_ds as ids, actor_flags};
 use zuri_nbt::err::{NBTError, ReadError};
 use zuri_nbt::{NBTTag, tag};
 
 use crate::dimension::Dimension;
 use crate::dimension::portal::passers::{self, CameThrough};
-use crate::entity::components::{Health, OnGround, Projectile, Rotation, Tags, Velocity};
+use crate::entity::components::{
+    AirSupply, Health, OnGround, Projectile, Rotation, Tags, Velocity,
+};
+use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::definition::properties::{ActorProperties, NamedPropertyValue, PropertyError};
 use crate::entity::definition::{GroupChange, apply_pending_definitions, queue_group_change};
 use crate::entity::mob::ai::set_flag;
 use crate::entity::mob::components::spawn_entity::SpawnEntityTimers;
-use crate::entity::mob::components::{Timer, TransformationConfig, TransformationDue};
+use crate::entity::mob::components::{
+    BreathableConfig, Timer, TransformationConfig, TransformationDue,
+};
+use crate::entity::mob::interaction::bribe;
 use crate::entity::mob::interaction::naming::show_name;
 use crate::entity::mob::life::ageing::BabyAge;
 use crate::entity::mob::state::{BreedCooldown, InLove, Persistent};
@@ -574,6 +580,8 @@ fn restore_state(
     let age = fields.int("Age")?;
     let growth_paused = fields.flag("GrowthPaused")?;
     let on_ground = fields.flag("OnGround")?;
+    let second_colour = fields.byte("Color2")?;
+    let air = fields.short("Air")?;
     let timer = fields
         .int(TIMER_REMAINING)?
         .zip(fields.int(TIMER_SPAN)?)
@@ -618,12 +626,14 @@ fn restore_state(
     if let Some((current, max)) = health
         && let Some(mut component) = entity.get_mut::<Health>()
     {
-        if let Some(max) = max {
+        // A number no mob can have is none: it would be in every record from now on.
+        if let Some(max) = max.filter(|max| max.is_finite() && *max >= 1.0) {
             component.max = max;
         }
-        if let Some(current) = current {
+        if let Some(current) = current.filter(|current| current.is_finite()) {
             component.current = current;
         }
+        component.current = component.current.clamp(0.0, component.max);
     }
     if let Some(properties) = properties {
         let mut component = entity
@@ -653,6 +663,16 @@ fn restore_state(
     if let Some(mut velocity) = entity.get_mut::<Velocity>() {
         velocity.0 = DVec3::from_array(motion.map(f64::from));
     }
+    // Its groups gave it a full supply.
+    if let Some(air) = air
+        && let Some(hurt_at) = entity
+            .get::<BreathableConfig>()
+            .map(|config| config.hurt_at)
+        && let Some(mut supply) = entity.get_mut::<AirSupply>()
+    {
+        let most = supply.max_ticks.max(hurt_at);
+        supply.current_ticks = i32::from(air).clamp(hurt_at, most);
+    }
     if let Some(mut ground) = entity.get_mut::<OnGround>() {
         ground.0 = on_ground;
     }
@@ -662,6 +682,12 @@ fn restore_state(
             &mut entity,
             crate::entity::mob::components::color::ActorColor(colour),
         );
+    }
+    if let Some(colour) = second_colour.filter(|colour| *colour != 0)
+        && let Some(mut metadata) = entity.get_mut::<EntityMetadata>()
+    {
+        // A tropical fish's pattern.
+        metadata.set_byte(ids::COLOR_2_INDEX, (colour & 0xf) as i8);
     }
     if persistent {
         entity.insert(Persistent);
@@ -750,6 +776,9 @@ fn restore_state(
     crate::entity::mob::trade::record::restore(world, mob, fields.0)?;
     crate::entity::mob::village::record::restore(world, mob, fields.0)?;
     crate::entity::mob::life::shore_records::restore(world, mob, fields.0)?;
+    if let Some(ticks) = fields.int(bribe::BRIBE_TIME)? {
+        bribe::restore(world, mob, ticks);
+    }
     crate::entity::mob::life::shulker::restore(world, mob, fields.0)?;
     crate::entity::mob::ai::spell::restore(world, mob, fields.0)?;
     crate::entity::riding::persist::restore(world, mob, fields.0)?;

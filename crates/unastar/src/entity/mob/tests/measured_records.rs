@@ -41,6 +41,7 @@ const OPEN: &[&str] = &[
     "npc, young: groups, health Some(3.4028234663852886e38), BDS Some(20.0)",
     // The small cube counts as a young one.
     "sulfur_cube, young: groups, IsBaby Some(0.0), BDS Some(1.0)",
+    "sulfur_cube, young: back, IsBaby Byte(Byte(0)), BDS Byte(Byte(1))",
     // BDS keeps the same group twice, we once.
     "a bee that left its hive: back, definitions, 6 entries, BDS 7",
     "cat, young: back, definitions, 4 entries, BDS 3",
@@ -73,6 +74,146 @@ const OUR_TAGS: &[&str] = &[
     "Actions",
     "InteractiveText",
 ];
+
+/// Tags of BDS a record of ours goes without when they say nothing: 0, nobody, an empty
+/// hand or list. BDS takes one that is missing for the same. With anything in them they
+/// have to be there.
+const EMPTY: &[&str] = &[
+    "AllayDuplicationCooldown",
+    "Anger",
+    "Armor",
+    "AttackCooldownActors",
+    "BatFlags",
+    "Chested",
+    "Color",
+    "Color2",
+    "Command",
+    "CurrentTickCount",
+    "Dead",
+    "DeathTime",
+    "ExecuteOnFirstTick",
+    "FallDistance",
+    "GrowthPaused",
+    "HasExecuted",
+    "HighTierCuredDiscount",
+    "HomeDimensionId",
+    "HomePos",
+    "Invulnerable",
+    "IsAngry",
+    "IsAutonomous",
+    "IsBaby",
+    "IsEating",
+    "IsGliding",
+    "IsGlobal",
+    "IsIllagerCaptain",
+    "IsInRaid",
+    "IsOrphaned",
+    "IsOutOfControl",
+    "IsScared",
+    "IsStunned",
+    "IsSwimming",
+    "IsTamed",
+    "IsTrusting",
+    "LastExecution",
+    "LastOutput",
+    "LastOutputParams",
+    "LeasherID",
+    "LootDropped",
+    "LowTierCuredDiscount",
+    "Mainhand",
+    "MarkVariant",
+    "NearbyCuredDiscount",
+    "NearbyCuredDiscountTimeStamp",
+    "Offhand",
+    "PortalCooldown",
+    "Pose",
+    "ReactToBell",
+    "Riches",
+    "Saddled",
+    "Sheared",
+    "ShowBottom",
+    "Sitting",
+    "SkinID",
+    "SpawnedByNight",
+    "SpawnedFromVillage",
+    "State",
+    "Strength",
+    "StrengthMax",
+    "SuccessCount",
+    "Tags",
+    "TargetID",
+    "TickDelay",
+    "Ticking",
+    "TradeExperience",
+    "TradeTier",
+    "TrustedPlayersAmount",
+    "Variant",
+    "Willing",
+    "auxValue",
+    "boundX",
+    "boundY",
+    "boundZ",
+    "enchantFlame",
+    "enchantInfinity",
+    "enchantPower",
+    "enchantPunch",
+    "hasBoundOrigin",
+    "isCreative",
+    "mobEffects",
+    "properties",
+];
+
+/// Tags of BDS no record of ours has, whatever they say, and why.
+const LEFT_OUT: &[(&str, &str)] = &[
+    // The moment it was saved in, over a second later.
+    ("Cooldown", "the ticks until the warden listens again"),
+    ("HurtTime", "the red of its last hit"),
+    ("IsRoaring", "the warden roars again"),
+    ("TargetID", "it looks for a target again"),
+    ("VibrationListener", "a vibration on its way to it"),
+    // Said elsewhere in the record.
+    ("ItemInHand", "`Mainhand` once more"),
+    ("PersistSit", "`Sitting` once more"),
+    // Drawn anew by both servers where it is missing.
+    (
+        "canPickupItems",
+        "drawn by lot for every mob, ours for those that go by it",
+    ),
+    ("hasSetCanPickupItems", "the same"),
+    // A villager's or a cat's without a village; `village/record.rs` writes one it has.
+    ("DwellingUniqueID", "no village"),
+    ("PreferredProfession", "what it would like to be"),
+    (
+        "RewardPlayersOnFirstFounding",
+        "of a village it has none of",
+    ),
+    // Gaps, in the row `world.persistence`.
+    (
+        "Lifetime",
+        "an endermite's age: its two minutes begin again",
+    ),
+    (
+        "SkipBodySlotUpgrade",
+        "what BDS does without it was not looked at",
+    ),
+    ("AllowUnderwater", "of a wind charge in the air"),
+];
+
+/// Whether a tag says nothing ([`EMPTY`]).
+fn says_nothing(tag: &NBTTag) -> bool {
+    match tag {
+        NBTTag::Byte(value) => value.0 == 0,
+        NBTTag::Short(value) => value.0 == 0,
+        NBTTag::Int(value) => value.0 == 0,
+        NBTTag::Long(value) => matches!(value.0, 0 | -1),
+        // The least an `i32` can be is where nobody's home is.
+        NBTTag::Float(value) => value.0 == 0.0 || value.0 == i32::MIN as f32,
+        NBTTag::String(value) => value.0.is_empty(),
+        NBTTag::List(values) => values.0.iter().all(says_nothing),
+        NBTTag::Compound(fields) => fields.0.values().all(says_nothing),
+        _ => false,
+    }
+}
 
 /// Written by us with another value on purpose: who picked an item up is not
 /// known of what a script put there, and a load gives a new look to the rest.
@@ -483,8 +624,15 @@ fn a_record_of_bds_is_written_back_as_it_came() {
                 None => found.push(format!("{name}: back, {tag}, which BDS does not write")),
             }
         }
-        if bds.0.contains_key("Attributes") && !ours.0.contains_key("Attributes") {
-            found.push(format!("{name}: back, no Attributes"));
+        for (tag, value) in &bds.0 {
+            let tag = tag.as_str();
+            let known = ours.0.contains_key(tag)
+                || NOT_COMPARED.contains(&tag)
+                || LEFT_OUT.iter().any(|(name, _)| *name == tag)
+                || EMPTY.contains(&tag) && says_nothing(value);
+            if !known {
+                found.push(format!("{name}: back, no {tag}, BDS {value:?}"));
+            }
         }
         world.despawn(mob);
     }
