@@ -170,7 +170,7 @@ BDS: [technical-bds-1.26.51.md](technical-bds-1.26.51.md), last section. Ours: `
 
 | | BDS | Ours |
 |---|---|---|
-| the chance at a look, by days without one | 0 of 8, 1 of 8, 3 of 8, 7 of 8 at 0 to 3 days | the same 25 % a day, and then one in ten of those: at 3 days 7.5 % |
+| the chance at a look, by days without one | 25 % a day, 75 % at most (152 looks at 0, 1, 2, 3, 4 and 100 days) | the same, and then one in ten of those: at 3 days 7.5 % |
 | where it needs to be | a village with villagers and a bell; it waits for one | anywhere within 48 blocks of a player, a bell only if there is one |
 | where it appears | 1 to 4 blocks from the bell | up to 48 blocks from the bell or the player on both axes |
 | announced and arrived | two steps: the announcement stays (`isSpawningWT`) until a village is near; looks wait meanwhile | one step; one that finds no place is forgotten |
