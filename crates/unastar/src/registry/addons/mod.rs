@@ -315,7 +315,7 @@ impl Addons {
             match self.item_row(&vanilla, &documents, &item, &mut next) {
                 Ok(row) => {
                     if let Some(row) = &row
-                        && unastar_data::items::get(&row.identifier).is_none()
+                        && vanilla.get_by_name(&row.identifier).is_none()
                     {
                         let menu = item.menu_category.as_ref();
                         self.shown.push(Shown {

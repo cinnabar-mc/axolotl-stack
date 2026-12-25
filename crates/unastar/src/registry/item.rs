@@ -132,6 +132,10 @@ impl ItemEntry {
     pub fn attack_damage(&self) -> f32 {
         self.attack_damage
     }
+    /// Whether the item is of a pack and not one of the game's.
+    pub fn is_new(&self) -> bool {
+        unastar_data::items::get(self.identifier()).is_none()
+    }
     /// Whether no registered item has this name: it is only kept
     /// ([`ItemRegistry::saved_type`]).
     #[inline]

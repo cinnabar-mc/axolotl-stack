@@ -500,9 +500,8 @@ impl GameServer {
         let new_entities = Addons::list_actors(&mut entities, &definitions);
         let new_items: Vec<String> = items
             .iter()
-            .map(|item| item.identifier())
-            .filter(|name| unastar_data::items::get(name).is_none())
-            .map(str::to_owned)
+            .filter(|item| item.is_new())
+            .map(|item| item.identifier().to_owned())
             .collect();
         let command_names =
             crate::command::CommandRegistry::with_names(&new_items, &new_entities, &new_blocks);
