@@ -38,11 +38,13 @@ a player the order is fixed: by z, then x, except in one tick of every 20, which
 
 **Order of the block actors in a chunk**: random, drawn anew at least every 10 ticks (R1). **Pistons and hoppers share this one order**
 [`order_rest`, `shared`: a chest over a hopper gets one item about the tick in which a piston carries the chest off; the hopper has it
-when its turn came first]. In the one tick in which both are due the hopper came first 43 times of 96 (three sessions, other cells
+when its turn came first]. In the one tick in which both are due the hopper came first 80 times of 160 (five sessions, other cells
 each time); an item that is there a turn earlier goes to the hopper every time (48 of 48 a session), one a tick later never.
 
-**Water and sand that are due in one tick**: the water first, always [`order_rest`, `sand`: 8 of 8]. Water that finds the sand still there flows five ticks
-after the sand has left.
+**Scheduled ticks that are due in one tick: the one scheduled earlier goes first**, always [`order_rest`, 16 of 16]. Coral (which waits 45 ticks) dies in the
+very tick in which water (which waits 5) comes beside it; a tick earlier the water saves it. Water that wants into the cell of sand that lost its
+ground in that tick still finds the sand, and flows five ticks after it has left. For works with a fixed wait this is the same as an order by kind, the
+longest wait first; the two cannot be told apart. A block set beside living coral starts its 45 ticks anew.
 
 **A record** goes from the jukebox into the hopper below 1,442 ticks after a hopper put it in ("11", 71 seconds), 16 of 16; the comparator beside reads it
 until then [`order_rest`, `jukebox`].
