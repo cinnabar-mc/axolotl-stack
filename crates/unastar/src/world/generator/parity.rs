@@ -58,6 +58,8 @@ struct RawFixture {
     #[serde(default)]
     edition: Option<String>,
     seed: i64,
+    /// Only fixtures of the spawn area have it.
+    #[serde(default)]
     spawn: (i32, i32),
     palette: Vec<String>,
     chunks: Vec<RawChunk>,
@@ -321,6 +323,119 @@ fn count_blocks(
         if !is_air(name) {
             histogram.entry(name.to_string()).or_default().1 += count;
         }
+    }
+}
+
+/// Whole chunks of a BDS dimension (`tools/bds-sweep/terrain_fixture.py`), blocks by
+/// name, and the biomes of a larger area.
+#[derive(Debug, Clone)]
+pub struct DimensionFixture {
+    pub seed: i64,
+    /// Blocks per column, from y 0.
+    pub height: usize,
+    /// `name|state=value,...`, a value with its type in front (`b1`, `i3`, `sup`).
+    pub palette: Vec<String>,
+    pub chunks: Vec<DimensionFixtureChunk>,
+    /// Bedrock biome ids per block column (`z * 16 + x`).
+    pub biomes: Vec<(ChunkPos, Vec<u32>)>,
+}
+
+/// One chunk of a [`DimensionFixture`].
+#[derive(Debug, Clone)]
+pub struct DimensionFixtureChunk {
+    pub pos: ChunkPos,
+    /// The part of the dimension it is from.
+    pub area: String,
+    /// Palette indices, `(x * 16 + z) * height + y`.
+    cells: Vec<u8>,
+}
+
+#[derive(Deserialize)]
+struct RawDimensionFixture {
+    seed: i64,
+    height: usize,
+    wide: bool,
+    palette: Vec<String>,
+    chunks: Vec<RawDimensionChunk>,
+    biome_ids: Vec<u32>,
+    biomes: Vec<RawDimensionBiomes>,
+}
+
+#[derive(Deserialize)]
+struct RawDimensionChunk {
+    area: String,
+    x: i32,
+    z: i32,
+    blocks: String,
+}
+
+#[derive(Deserialize)]
+struct RawDimensionBiomes {
+    x: i32,
+    z: i32,
+    ids: String,
+}
+
+impl DimensionFixture {
+    /// The committed fixture `name` (`nether`, `end`, `end_outer`) of `seed`.
+    pub fn load(seed: i64, name: &str) -> Result<Self, String> {
+        use base64::Engine;
+        use std::io::Read;
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures")
+            .join(format!("bds_1_26_51_seed_{seed}_{name}.json"));
+        let text =
+            std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let raw: RawDimensionFixture =
+            serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+        if raw.wide {
+            return Err("palettes over 256 entries are not read".to_owned());
+        }
+        let unpack = |text: &str, length: usize| -> Result<Vec<u8>, String> {
+            let packed = base64::engine::general_purpose::STANDARD
+                .decode(text)
+                .map_err(|e| e.to_string())?;
+            let mut bytes = Vec::with_capacity(length);
+            flate2::read::ZlibDecoder::new(packed.as_slice())
+                .take(length as u64 + 1)
+                .read_to_end(&mut bytes)
+                .map_err(|e| e.to_string())?;
+            if bytes.len() != length {
+                return Err(format!("{} bytes in place of {length}", bytes.len()));
+            }
+            Ok(bytes)
+        };
+        let chunks = raw.chunks.into_iter().map(|chunk| {
+            Ok(DimensionFixtureChunk {
+                pos: ChunkPos::new(chunk.x, chunk.z),
+                cells: unpack(&chunk.blocks, 256 * raw.height)?,
+                area: chunk.area,
+            })
+        });
+        let biomes = raw.biomes.iter().map(|chunk| {
+            let ids = unpack(&chunk.ids, 256)?;
+            let by_row = (0..256).map(|i| raw.biome_ids[usize::from(ids[(i % 16) * 16 + i / 16])]);
+            Ok((ChunkPos::new(chunk.x, chunk.z), by_row.collect()))
+        });
+        Ok(Self {
+            seed: raw.seed,
+            height: raw.height,
+            chunks: chunks.collect::<Result<_, String>>()?,
+            biomes: biomes.collect::<Result<_, String>>()?,
+            palette: raw.palette,
+        })
+    }
+
+    /// The palette entry at a place inside `chunk`.
+    pub fn entry(&self, chunk: &DimensionFixtureChunk, x: usize, y: usize, z: usize) -> &str {
+        &self.palette[usize::from(chunk.cells[(x * 16 + z) * self.height + y])]
+    }
+
+    /// The block's name at a place inside `chunk`, without `minecraft:`.
+    pub fn block(&self, chunk: &DimensionFixtureChunk, x: usize, y: usize, z: usize) -> &str {
+        let entry = self.entry(chunk, x, y, z);
+        let name = entry.split('|').next().unwrap_or(entry);
+        name.trim_start_matches("minecraft:")
     }
 }
 

@@ -1,14 +1,10 @@
 //! Terrain-shaping built-ins: desert wells, ice patches and spikes, huge
 //! mushrooms, the dripstone cave set (clusters, large dripstone, small
-//! pointed dripstone) and the 1.26 sulfur cave set (spikes, spike clusters,
-//! pools and the spring trail to the surface).
+//! pointed dripstone) and the sulfur caves' counterparts of the last two.
 //!
 //! The overworld algorithms follow vanilla behaviour (both editions share
-//! them); the sulfur cave features have no published algorithm, so their
-//! shapes are inferred from the shipped data (the `sulfur_spike` block shares
-//! pointed dripstone's `dripstone_thickness`/`hanging` states, pools are
-//! followed by the potent sulfur search, the trail is snapped to a cave
-//! ceiling) and documented as such next to the code.
+//! them); the sulfur spikes have the parameters of Java 26.3's features of the
+//! same names.
 //!
 //! **unmeasured: to confirm by BDS fixture**: built-in geometry, sizes,
 //! probabilities and random draw order.
@@ -201,6 +197,8 @@ struct SpikeKind {
     block: u32,
     replaceable: fn(u32) -> bool,
     attach: fn(u32) -> bool,
+    /// Range of the spike length a cluster draws.
+    cluster_height: (i32, i32),
 }
 
 /// Vanilla `isDripstoneBase`: dripstone block or overworld base stone.
@@ -208,27 +206,22 @@ fn is_dripstone_base(id: u32) -> bool {
     id == bb::DRIPSTONE_BLOCK || bb::base_stone_overworld(id)
 }
 
-/// Sulfur spikes grow from the sulfur cave's own blocks or from base stone
-/// (inferred: the cave walls are sulfur/cinnabar bands over stone).
-fn is_sulfur_spike_base(id: u32) -> bool {
-    bb::sulfur_cave_stone(id) || bb::base_stone_overworld(id)
-}
-
 const DRIPSTONE_KIND: SpikeKind = SpikeKind {
     states: &POINTED_DRIPSTONE,
     block: bb::DRIPSTONE_BLOCK,
     replaceable: bb::base_stone_overworld,
     attach: is_dripstone_base,
+    cluster_height: (2, 6),
 };
 
-/// Sulfur spikes turn the stone they grow from into sulfur (inferred, the
-/// counterpart of dripstone blocks under pointed dripstone); existing
-/// cinnabar bands are left alone.
+/// Sulfur spikes only grow from the sulfur cave's own bands, and turn cinnabar
+/// into sulfur (Java 26.3's `sulfur_spike` and `sulfur_spike_cluster`).
 const SULFUR_KIND: SpikeKind = SpikeKind {
     states: &SULFUR_SPIKE,
     block: bb::SULFUR,
-    replaceable: bb::base_stone_overworld,
-    attach: is_sulfur_spike_base,
+    replaceable: bb::sulfur_cave_stone,
+    attach: bb::sulfur_cave_stone,
+    cluster_height: (1, 4),
 };
 
 /// Grows a spike from `start` (the open block touching the attached block)
@@ -363,7 +356,6 @@ fn place_small_spike<W: BlockWorld>(
 
 /// Vanilla dripstone cluster parameters.
 const CLUSTER_SEARCH: i32 = 12;
-const CLUSTER_HEIGHT: (i32, i32) = (2, 6);
 const CLUSTER_RADIUS: (i32, i32) = (2, 8);
 const CLUSTER_MAX_HEIGHT_DIFF: i32 = 1;
 const CLUSTER_HEIGHT_DEVIATION: f32 = 3.0;
@@ -606,7 +598,7 @@ fn place_cluster<W: BlockWorld>(
     }
     let height = ctx
         .rng
-        .next_int_inclusive(CLUSTER_HEIGHT.0, CLUSTER_HEIGHT.1);
+        .next_int_inclusive(kind.cluster_height.0, kind.cluster_height.1);
     let wetness = if pools {
         let (mean, deviation, lo, hi) = CLUSTER_WETNESS;
         clamped_normal(ctx.rng, mean, deviation, lo, hi)
@@ -924,36 +916,6 @@ fn spike_layer_radius(k: i32, height: i32, width: i32) -> f32 {
 const ICE_SPIKE_ROOT_FLOOR: i32 = 50;
 
 // ---------------------------------------------------------------------------
-// Sulfur pool
-// ---------------------------------------------------------------------------
-
-/// Largest pool radius; the cell grid is `2 * POOL_MAX_RADIUS + 1` square.
-const POOL_MAX_RADIUS: i32 = 4;
-const POOL_GRID: usize = (2 * POOL_MAX_RADIUS + 1) as usize;
-
-/// Water depth of a pool cell at squared distance `d2` from the centre of a
-/// radius `r` pool (0 = outside): 1 on the rim, 2 inside, 3 in the middle of
-/// the largest pools.
-fn pool_depth(d2: i32, r: i32) -> i32 {
-    if d2 > r * r {
-        return 0;
-    }
-    1 + i32::from(d2 <= (r - 1) * (r - 1)) + i32::from(r >= POOL_MAX_RADIUS && d2 <= 2)
-}
-
-/// Blocks a pool may line with sulfur: plain cave rock and cinnabar.
-#[inline]
-fn pool_liner(id: u32) -> bool {
-    bb::base_stone_overworld(id) || id == bb::CINNABAR
-}
-
-/// Blocks a sulfur spring trail may turn into sulfur.
-#[inline]
-fn trail_replaceable(id: u32) -> bool {
-    bb::sulfur_trail_rock(id) || bb::dirt_like(id) || bb::sand_like(id) || id == bb::GRAVEL
-}
-
-// ---------------------------------------------------------------------------
 // Features
 // ---------------------------------------------------------------------------
 
@@ -1253,114 +1215,9 @@ pub fn pointed_dripstone_feature<W: BlockWorld>(
     place_small_spike(ctx, pos, &DRIPSTONE_KIND)
 }
 
-/// `minecraft:sulfur_pool` (first step of `sulfur_pool_with_potent_sulfur`,
-/// snapped and embedded into a sulfur floor; the potent sulfur search that
-/// follows needs sulfur under water within 8 blocks below `pos`).
-///
-/// Shape inferred from that data (no published algorithm): a round pool of
-/// radius 2-4 sunk into the floor with `pos` as its centre, 1 deep on a
-/// ragged rim (rim cells kept with 1/2 chance), 2 inside and 3 in the middle
-/// of radius-4 pools. A cell only holds water when every water block is
-/// carved out of solid ground and is enclosed by solid blocks or other pool
-/// water on the sides and below; cells that are not are dropped until the
-/// pool is stable. Base stone and cinnabar touching the water become sulfur,
-/// so the pool is always lined with the block potent sulfur replaces.
-pub fn sulfur_pool<W: BlockWorld>(ctx: &mut Ctx<'_, W>, pos: BlockPos) -> Option<BlockPos> {
-    if ctx.get(pos) != bb::SULFUR || !bb::air(ctx.get(pos.above())) {
-        return None;
-    }
-    let r = ctx.rng.next_int_inclusive(2, POOL_MAX_RADIUS);
-    let c = POOL_MAX_RADIUS;
-    let mut depth = [[0i32; POOL_GRID]; POOL_GRID];
-    for dx in -r..=r {
-        for dz in -r..=r {
-            let d2 = dx * dx + dz * dz;
-            let d = pool_depth(d2, r);
-            if d == 0 || (d2 > (r - 1) * (r - 1) && ctx.rng.next_int(2) == 0) {
-                continue;
-            }
-            depth[(dx + c) as usize][(dz + c) as usize] = d;
-        }
-    }
-    // Depth of the cell at offset (dx, dz), 0 outside the grid.
-    let cell = |depth: &[[i32; POOL_GRID]; POOL_GRID], dx: i32, dz: i32| -> i32 {
-        if dx.abs() > c || dz.abs() > c {
-            0
-        } else {
-            depth[(dx + c) as usize][(dz + c) as usize]
-        }
-    };
-    // Drop cells that cannot hold water until nothing changes; each pass
-    // removes at least one of the at most 81 cells.
-    loop {
-        let mut changed = false;
-        for dx in -c..=c {
-            for dz in -c..=c {
-                let d = cell(&depth, dx, dz);
-                if d == 0 {
-                    continue;
-                }
-                let mut ok = holds_water(ctx.get(pos.offset(dx, -d, dz)));
-                for i in 0..d {
-                    if !ok {
-                        break;
-                    }
-                    let at = pos.offset(dx, -i, dz);
-                    let id = ctx.get(at);
-                    ok = holds_water(id) && id != bb::BEDROCK;
-                    for dir in Direction::ALL {
-                        if !ok {
-                            break;
-                        }
-                        let (sx, sz) = dir.delta();
-                        ok = cell(&depth, dx + sx, dz + sz) > i
-                            || holds_water(ctx.get(at.side(dir)));
-                    }
-                }
-                if !ok {
-                    depth[(dx + c) as usize][(dz + c) as usize] = 0;
-                    changed = true;
-                }
-            }
-        }
-        if !changed {
-            break;
-        }
-    }
-    if cell(&depth, 0, 0) == 0 {
-        return None;
-    }
-    for dx in -c..=c {
-        for dz in -c..=c {
-            let d = cell(&depth, dx, dz);
-            if d == 0 {
-                continue;
-            }
-            for i in 0..d {
-                let at = pos.offset(dx, -i, dz);
-                ctx.set(at, bb::WATER);
-                for dir in Direction::ALL {
-                    let (sx, sz) = dir.delta();
-                    let side = at.side(dir);
-                    if cell(&depth, dx + sx, dz + sz) <= i && pool_liner(ctx.get(side)) {
-                        ctx.set(side, bb::SULFUR);
-                    }
-                }
-            }
-            let bottom = pos.offset(dx, -d, dz);
-            if pool_liner(ctx.get(bottom)) {
-                ctx.set(bottom, bb::SULFUR);
-            }
-        }
-    }
-    Some(pos)
-}
-
 /// `minecraft:sulfur_spike_cluster_feature` (sulfur caves, 48-96 attempts per
-/// chunk): inferred as the sulfur counterpart of the dripstone cluster (same
-/// rule shape as `dripstone_cluster_feature`, and `sulfur_spike` carries the
-/// pointed dripstone states): the vanilla cluster algorithm with sulfur as
-/// the coating block and sulfur spikes, without pools (sulfur caves get their
+/// chunk): the dripstone cluster with sulfur and its spikes, one to four long,
+/// and without pools (Java 26.3's `sulfur_spike_cluster`; the caves get their
 /// water from `sulfur_pool`).
 pub fn sulfur_spike_cluster_feature<W: BlockWorld>(
     ctx: &mut Ctx<'_, W>,
@@ -1370,61 +1227,14 @@ pub fn sulfur_spike_cluster_feature<W: BlockWorld>(
 }
 
 /// `minecraft:sulfur_spike_feature` (sulfur caves, 192-256 attempts per chunk,
-/// the counterpart of the small dripstone rule): inferred as a small spike
-/// (see `place_small_spike`) of sulfur spikes growing from sulfur, cinnabar or
-/// base stone, with a sulfur patch around its base.
+/// the counterpart of the small dripstone rule): a small spike (see
+/// `place_small_spike`) on sulfur or cinnabar, with a sulfur patch around its
+/// base.
 pub fn sulfur_spike_feature<W: BlockWorld>(
     ctx: &mut Ctx<'_, W>,
     pos: BlockPos,
 ) -> Option<BlockPos> {
     place_small_spike(ctx, pos, &SULFUR_KIND)
-}
-
-/// `minecraft:sulfur_spring_trail_to_surface_feature` (sulfur caves, before
-/// the surface pass, 1-2 per chunk; snapped to a cave ceiling, so `pos` is
-/// the open block under it).
-///
-/// Shape inferred from the name and data (no published algorithm): a
-/// one-block, face-connected trail of sulfur from the ceiling up through the
-/// rock to the terrain surface, wandering sideways on a third of its steps.
-/// It only converts the blocks the sulfur spring structures may sit in
-/// (stone types, soil, sand, gravel, sandstone, terracotta) and passes
-/// through other blocks and open pockets unchanged; the topmost surface block
-/// it reaches is sulfur too, marking the cave below.
-///
-/// `minecraft:random_sulfur_spring_with_tuff_feature` (the weighted surface
-/// spring structures) is referenced by nothing in the 1.26.51 data, so whether
-/// BDS places it from this built-in is unknown; it is not placed here.
-pub fn sulfur_spring_trail_to_surface_feature<W: BlockWorld>(
-    ctx: &mut Ctx<'_, W>,
-    pos: BlockPos,
-) -> Option<BlockPos> {
-    let mut at = pos.above();
-    if ctx.heightmap(at.x, at.z) - 1 <= at.y {
-        return None;
-    }
-    let mut last = None;
-    // Every step either climbs or moves sideways; the bound covers a trail
-    // that climbs the whole world height with a sideways step for each climb.
-    let steps = 2 * (ctx.world.max_y() - ctx.world.min_y());
-    for _ in 0..steps {
-        let top = ctx.heightmap(at.x, at.z) - 1;
-        if at.y > top {
-            break;
-        }
-        if trail_replaceable(ctx.get(at)) && ctx.set(at, bb::SULFUR) {
-            last = Some(at);
-        }
-        if at.y == top {
-            break;
-        }
-        at = if ctx.rng.next_int(3) == 0 {
-            at.side(Direction::ALL[ctx.rng.next_int(4) as usize])
-        } else {
-            at.above()
-        };
-    }
-    last
 }
 
 #[cfg(test)]
@@ -1582,17 +1392,6 @@ mod tests {
             assert!(r < last && r > 0.0);
             last = r;
         }
-    }
-
-    #[test]
-    fn pool_depth_profile() {
-        assert_eq!(pool_depth(17, 4), 0);
-        assert_eq!(pool_depth(16, 4), 1);
-        assert_eq!(pool_depth(9, 4), 2);
-        assert_eq!(pool_depth(0, 4), 3);
-        assert_eq!(pool_depth(0, 2), 2);
-        assert_eq!(pool_depth(4, 2), 1);
-        assert_eq!(pool_depth(5, 2), 0);
     }
 
     #[test]

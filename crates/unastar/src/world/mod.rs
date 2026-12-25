@@ -7,6 +7,7 @@ pub mod clock;
 pub mod ecs;
 pub mod generator;
 pub mod inhabitants;
+pub(crate) mod java_states;
 pub mod known_structures;
 pub mod level_data;
 pub mod light;

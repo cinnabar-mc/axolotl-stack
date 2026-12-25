@@ -22,7 +22,7 @@ and surface noise still require reference-world measurements. See
 | Built-in aquatic/plants/terrain features and legacy selectors | unmeasured: to confirm by BDS fixture | One built-in identifier per control, fixed seed and biome |
 | Surface builders, noise seeds, mountain slopes and adjustment precedence | Fixed native frozen-ocean climate matches all 1,658 reference water/ice columns; iceberg shape and remaining builder fields are unmeasured | More seeds plus matched mesa/swamp/capped/end/gradient columns |
 | Cave/underwater/nether carver geometry and probability | unmeasured: to confirm by BDS fixture | Isolated carver rules in stone and underwater regions |
-| Template rotation, jigsaw expansion, structure placement and processors | unmeasured: to confirm by BDS fixture | Template/pool controls at known origins plus structure-set placements |
+| Template rotation, jigsaw expansion, structure placement and processors | As in BDS: 32 starts, 98 pieces, all weathering and suspicious gravel (`jigsaw_structures_are_those_of_bds`); terrain adaptation and loot seeds unmeasured | The chunks around the camps |
 | Hard-coded structures without shipped placement data | Not implemented | Reference-world placement captures and controlled templates |
 
 The synthetic/unit checks validate the implemented invariants, not equivalence
@@ -563,8 +563,9 @@ chunks; `first_pass` and `final_pass`; one and 50 iterations).
 `decorate::tests::feature_rule_streams_match_native_probe_worlds` pins the
 five recovered seeds and seven single-iteration positions. Carvers seed their
 own per-source randoms from the world seed, so carving output does not move.
-**Unmeasured:** how seeds wider than 32 bits fold into the level seed, and
-the geology and structure streams that are still salted from the population
+The level seed is the low half of the world seed, also of a negative one: the
+End's terrain at -7 and 8589934597 (`seeds_count_by_their_low_half_as_on_bds`).
+**Unmeasured:** the geology and structure streams that are still salted from the population
 seed.
 
 ### Per-rule seeding re-baseline (2026-10-28)
@@ -597,8 +598,13 @@ measured values (D8): vegetation and ores now draw from the correct streams,
 and what still differs is the feature algorithms themselves. Each generated
 geode is about three times BDS's size (amethyst 477 vs 141 in chunk (-1,1))
 and spills into neighbouring chunks; tree internals are the next suspect for
-the surface metrics. **Unmeasured:** Molang `math.random` inside rule
-distributions still draws from the rule's scatter stream.
+the surface metrics. A drawn iteration count (basalt pillars,
+glow lichen, underwater magma, dripstone, azalea roots, sulfur caves) does not
+come from the rule's scatter stream: in 22 natural chunks of seed 12345, 24
+lichens lie on the first 104 attempts counted from the stream's first draw and
+none on those from the second.
+**Unmeasured:** where it does come from, and Molang `math.random` in
+coordinates, which still draws from the scatter stream.
 
 ### Geode point count is the first draw (2026-10-28)
 
@@ -1018,3 +1024,87 @@ No feature draws more or fewer random numbers because of the cocoa changes, so n
 chunk moves with them. The nest search does draw once per block it climbs, so trees after a tree with
 a nest differ. Plant support (`enforce_*_rules`) comes from the soils measured on BDS instead of our
 own lists, which allowed the red shrub on sand and terracotta and Nether plants anywhere.
+
+### Sulfur caves, dappled forests, camps (2026-12-25)
+
+The Overworld's climate table is Java 1.21.11's with the 93 points Java 26.3 has beyond it, so `sulfur_caves` and
+`dappled_forest` generate. The search tree is the old one: 92 leaves have another Bedrock id, one point is compared after
+the search. No other biome moves, and no chunk of the seed-12345 fixture has one of the two.
+
+| | Evidence |
+|---|---|
+| Biomes of the shared table | 96.5 % of the quarters of 22 chunks BDS saved, seven of seven places of `/locate biome` (`biomes_are_where_bds_has_them`); what differs lies on borders, which are ragged to the block in BDS. Neither Java's zoom nor the one of the Nether explains them (seeds tried: the world's, its hashes, 48 layer seeds) |
+| Place of the two new biomes | Java 26.3's data generator; BDS has both where that puts them, at seeds 12345 and 1 |
+| Bands of the sulfur caves | Java's noise of the name the pack gives, seeded as in Java: outside its ranges BDS has 96 band blocks in 90,994 |
+| `sulfur_pool`, `sulfur_spring_trail_to_surface_feature`, spikes | no definition in the packs. Java 26.3 defines features with the same parts and weights: a lake of water in sulfur, a root system under a weighted spring, spikes from sulfur and cinnabar only. We had guessed other shapes, and no spring. The pools are BDS's draw for draw (below); the numbers and draws of springs and spikes are not measured |
+| Camps and trail ruins | Java's 48-bit random throughout, not BDS's own: see "Camps and trail ruins follow Java's random" in `docs/research/bedrock-overworld-places.md` |
+
+`deep_warm_ocean` has no point in either Java list and BDS's `/locate biome` does not know it, so nothing places it.
+
+**Snow, icebergs and pillars.** Three faults showed when the 56 biomes were first compared with BDS chunk by chunk
+(`chunks_of_every_biome_ratchet_against_bds`):
+
+| | We did | BDS |
+|---|---|---|
+| Snow | only in frozen oceans, where the packs place it | one layer on every exposed solid block, leaf and packed ice where it is colder than 0.15, over short grass, ferns, bushes, dandelions and poppies as well, which stay in the second layer; none on ice and powder snow (112,000 cold columns) |
+| Icebergs | noises seeded by our own hash | Java's formula on Java's noises: 1,999 of 2,025 columns |
+| Pillars of the eroded badlands | the same | Java's noises, from sea level, cut off at `ceil(50 roof) + 24`: 101 of 216 tall ones exact, 189 within three blocks |
+
+| | Before | After |
+| --- | ---: | ---: |
+| terrain exact (68 chunks around the spawn) | 0.92659 | 0.96645 |
+| terrain mean abs error | 1.06480 | 0.31526 |
+| surface block | 0.84656 | 0.88994 |
+| terrain exact (56 biomes) | 0.8921 | 0.9411 |
+| surface block (56 biomes) | 0.5217 | 0.7136 |
+
+Of the output hashes the 8 fixture chunks with a cold biome moved with this; the others moved with the attempts of rules that draw
+their count (see "The Nether and the End"). Still unlike BDS: the colour bands of the badlands (neither Java's sequence nor the classic
+one from 29,000 places in the world seed's Mersenne Twister), the soil's depth and with it coarse dirt and podzol, and the ground at the
+one place of taiga and of warm ocean.
+
+**Sulfur pools** are BDS's draw for draw: the rule's attempts (x, z, y) of chunk (86, 50) at seed 12345 give two of its pools at the
+right places, from draws 0 and 878 of the feature's stream (98 % and 96 % of the water), and the rock above the water that did
+not become sulfur is the one whose draw says so (11 of 11). The box is centred on the attempt.
+
+**Poplars** (47 in 18 chunks, seeds 12345 and 1), where our crowns had been a column five wide:
+
+| | BDS |
+|---|---|
+| Tree of a chunk's first attempt, trunk height | the first two draws; the height leaves out its maximum: 7 to 10 (8 of 8) |
+| Layer of reach r | a diamond, one cell wider towards north-west and south-east |
+| Reaches from the top | w - 3, w - 2, w - 1, w (twice when the canopy is 6 high), w - 1, then 2 around the stubs |
+| Widest reach w | the pack's `radius` less one: 4, 5, 6, 7 for 19 to 23, 14 to 17, 4 and 6 to 7 trees |
+| Canopy height, stubs | 5 or 6, 1 to 4: here the maximum counts |
+| Holes | only on the outside of a layer, 10 to 23 % (pack: 15) |
+| Logs in the crown | four arms of w - 4 in the fourth layer |
+| Order of the draws after the height | not found: six clean first trees do not tell |
+
+### The Nether and the End (2026-12-25)
+
+BDS's Nether and End are not on the Overworld's Java-exact noise. The two fixtures hold 100 whole chunks of each
+dimension at seed 12345, saved by BDS (`tools/bds-sweep/terrain_fixture.py`), and 384 Nether chunks of biomes. What was
+tried against them, from the seed alone:
+
+| Nether | Blocks open or rock like BDS's |
+|---|---:|
+| Java's noise and random | 67 % |
+| Java's noise, the world seed's Mersenne Twister | 96 % |
+| the same with the height shape Java had before 1.16 | all but caves and 9 of 3.3 million |
+
+The shape was visible in the second try: too little rock around y 24, 68 and 104, too much in between. In the End the
+Mersenne Twister alone is enough; the island noise fits right after the 40 terrain octaves and nowhere else that was
+tried (50, 56 and 66 octaves).
+
+The climate noises were found one at a time: a temperature noise has to separate crimson forests from basalt deltas, a
+humidity noise warped forests from soul sand valleys. The scale peaks at exactly 1.125 times Java's (94 % at 1.06, 98.8 %
+at 1.125, 94 % at 1.2). The rest was the border: the classic Voronoi zoom gives 99.97 % of the border blocks, plain
+rounding 81 %.
+
+**Not found: the caves' random.** Their shape is known (flat tunnels, nothing above y 120). The Overworld carvers' seeding
+gives starts that lie in open space no more often than chance, with every order of the first draws, three start counts,
+four places for the skip roll and eight ways to mix the seed.
+
+Ores: a vein of size 10, 14 or 33 fills 8.4, 15.4 or 111.7 blocks of solid rock with the Overworld's vein shape. The ore at
+each height divided by the rock there gives 15.6 to 16.3 quartz veins, 9.7 to 9.8 gold, 1.8 to 2.6 blackstone and
+gravel, 5.3 to 5.5 magma in the rocky biomes.

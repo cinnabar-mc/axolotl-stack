@@ -20,7 +20,7 @@
 //! Data-marker loot is merged with the template's AOT block-entity fields.
 
 use crate::features::java_blocks::blocks as b;
-use crate::features::random::{FeatureRandom, LegacyRandom};
+use crate::features::random::{FeatureRandom, PieceRandom};
 use crate::features::{BlockPos, FeatureWorld, JavaState};
 use crate::structures::piece::StructurePiece;
 use crate::structures::processor::Processor;
@@ -80,15 +80,25 @@ const TOWER_TOP: &str = "minecraft:end_city/tower_top";
 /// `Structure.findGenerationPoint` of `EndCityStructure`.
 pub fn find_generation_point<'a>(g: &mut GenContext<'a>) -> Option<GenerationStub<'a>> {
     debug_assert!(matches!(g.def.kind, StructureKind::EndCity));
-    let rotation = Rotation::random(&mut g.random);
-    let position = lowest_y_in_5x5_offset_7(g, rotation);
+    let (rotation, position) = match &g.placed {
+        None => {
+            let rotation = Rotation::random(&mut g.random);
+            (rotation, lowest_y_in_5x5_offset_7(g, rotation))
+        }
+        // BDS starts in the middle of the chunk, on top of the lowest ground.
+        Some(placed) => {
+            let rotation = Rotation::ALL[placed.quarter_turns % 4];
+            let lowest = lowest_y_in_5x5_offset_7(g, rotation);
+            (rotation, lowest.offset(1, 1, 1))
+        }
+    };
     if position.y < MIN_START_Y {
         return None;
     }
     Some(GenerationStub {
         position,
         build: Box::new(move |g: &mut GenContext<'_>| {
-            assemble(&mut g.random, position, rotation)
+            assemble(g.piece_random(), position, rotation)
                 .into_iter()
                 .map(|p| Box::new(p) as Box<dyn StructurePiece>)
                 .collect()
@@ -114,7 +124,11 @@ fn lowest_y_in_5x5_offset_7(g: &GenContext<'_>, rotation: Rotation) -> BlockPos 
 /// # Panics
 /// If the end city templates are not embedded (see
 /// [`template_data::TEMPLATES_EMBEDDED`]).
-pub fn assemble(rng: &mut LegacyRandom, start: BlockPos, rotation: Rotation) -> Vec<TemplatePiece> {
+pub fn assemble(
+    rng: &mut dyn PieceRandom,
+    start: BlockPos,
+    rotation: Rotation,
+) -> Vec<TemplatePiece> {
     let mut g = Assembly {
         rng,
         ship_created: false,
@@ -243,7 +257,7 @@ enum Section {
 
 /// Random plus the generators' shared state (`TOWER_BRIDGE_GENERATOR.shipCreated`).
 struct Assembly<'r> {
-    rng: &'r mut LegacyRandom,
+    rng: &'r mut dyn PieceRandom,
     ship_created: bool,
 }
 

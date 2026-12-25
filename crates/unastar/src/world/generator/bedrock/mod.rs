@@ -17,7 +17,12 @@
 //!   terrain adaptation, processors) and the template tables shared with the
 //!   template-based features;
 //! - [`adapter`]: Bedrock block queries over the shared 3x3 decoration region;
+//! - `java_view`: Java's features and structures on Bedrock blocks, for what
+//!   the packs leave to the engine in the Nether and the End;
 //! - [`decorate`]: per-chunk seeding and the pass driver.
+//!
+//! [`for_dimension`] picks the generator: [`BedrockGenerator`] for the
+//! Overworld, [`BedrockNether`] or [`BedrockEnd`].
 //!
 //! # Measurement boundary
 //!
@@ -31,12 +36,19 @@
 
 pub mod adapter;
 pub mod builtin;
+mod cells;
 pub mod decorate;
+mod end;
 pub mod features;
 mod generator;
 mod geology;
+mod java_view;
 mod legacy_noise;
 pub mod molang_noise;
+mod nether;
+mod nether_noise;
+mod nether_ores;
+mod placement;
 pub use crate::world::bedrock_random as rng;
 pub mod scatter;
 mod simplex;
@@ -44,7 +56,28 @@ pub mod structures;
 pub mod surface;
 pub mod world;
 
+pub use end::BedrockEnd;
 pub use generator::BedrockGenerator;
+pub use nether::BedrockNether;
+
+use std::sync::Arc;
+
+use super::{Generator, JavaDimension};
+
+/// The Bedrock-style generator of `dimension`.
+pub fn for_dimension(seed: i64, dimension: JavaDimension) -> Arc<dyn Generator> {
+    match dimension {
+        JavaDimension::Overworld => Arc::new(BedrockGenerator::new(seed)),
+        JavaDimension::Nether => Arc::new(BedrockNether::new(seed)),
+        JavaDimension::End => Arc::new(BedrockEnd::new(seed)),
+    }
+}
+
+/// The world seed as BDS's random takes it: its low half. With it the End of the
+/// seeds -7 and 8589934597 is BDS's but for 5 of 1.4 million blocks.
+fn level_seed(seed: i64) -> u32 {
+    seed as u32
+}
 
 /// Output of `unastar_bedrock_codegen` for the local BDS install.
 #[allow(
@@ -94,9 +127,22 @@ pub struct RuleInfo {
     pub identifier: &'static str,
     /// Feature the rule places.
     pub places: &'static str,
+    /// The one dimension whose biomes it runs in.
+    pub dimension: JavaDimension,
     pub pass: Pass,
     /// Numeric ids of the biomes it runs in, as a bit mask (see [`BiomeSet`]).
     pub biomes: [u64; 4],
+}
+
+/// Where a biome lies in the climate noises (`generated::NETHER_CLIMATE`).
+#[derive(Debug, Clone, Copy)]
+pub struct ClimatePoint {
+    /// Numeric biome id.
+    pub biome: u16,
+    pub temperature: f32,
+    pub humidity: f32,
+    /// Added to the biome's distance: the more, the rarer it is.
+    pub weight: f32,
 }
 
 /// No compiled feature or rule has the requested identifier.

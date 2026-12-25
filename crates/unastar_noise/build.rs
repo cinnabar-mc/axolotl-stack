@@ -100,8 +100,14 @@ fn main() {
         .unwrap_or_else(|e| panic!("Failed to load java_data block tables: {e}"));
     let bedrock_biome_ids = codegen::emitter::java_biomes::load_bedrock_ids(&java_data)
         .unwrap_or_else(|e| panic!("Failed to load java_data biome ids: {e}"));
-    let biome_parameters = codegen::data::biome_parameters::BiomeParameters::load(&java_data)
-        .unwrap_or_else(|e| panic!("Failed to load java_data biome parameters: {e}"));
+    let [biome_parameters, bedrock_biome_points] = [
+        "biome_parameters_overworld.json",
+        "biome_parameters_overworld_bedrock.json",
+    ]
+    .map(|file| {
+        codegen::data::biome_parameters::BiomeParameters::load(&java_data.join(file))
+            .unwrap_or_else(|e| panic!("Failed to load java_data biome parameters: {e}"))
+    });
     let nether_biome_parameters = load_nether_biome_parameters(&java_data)
         .unwrap_or_else(|e| panic!("Failed to load Nether biome parameters: {e}"));
     let carvers = codegen::parser::carver::parse_all(&json_root.join("configured_carver"))
@@ -120,6 +126,7 @@ fn main() {
             java_blocks: &java_blocks,
             bedrock_biome_ids: &bedrock_biome_ids,
             biome_parameters: &biome_parameters,
+            bedrock_biome_points: &bedrock_biome_points,
             nether_biome_parameters: &nether_biome_parameters,
             carvers: &carvers,
             block_tags: &block_tags,
@@ -146,19 +153,31 @@ fn main() {
 
     // Structure templates from the local Java server jar (feature `java-templates`).
     println!("cargo:rerun-if-env-changed=UNASTAR_JAVA_SERVER_JAR");
-    let jar = if std::env::var_os("CARGO_FEATURE_JAVA_TEMPLATES").is_some() {
-        let path = std::env::var("UNASTAR_JAVA_SERVER_JAR").unwrap_or_else(|_| {
+    let templates =
+        if std::env::var_os("CARGO_FEATURE_JAVA_TEMPLATES").is_some() {
+            let path = std::env::var("UNASTAR_JAVA_SERVER_JAR").unwrap_or_else(|_| {
             panic!(
                 "feature `java-templates` needs UNASTAR_JAVA_SERVER_JAR = path to the Java Edition \
                  1.21.11 server.jar (structure templates are read from it at build time)"
             )
         });
-        println!("cargo:rerun-if-changed={path}");
-        Some(PathBuf::from(path))
-    } else {
-        None
-    };
-    let template_names = codegen::templates::emit(&output_dir, &decor_blocks, jar.as_deref())
+            println!("cargo:rerun-if-changed={path}");
+            codegen::templates::Source::JavaJar(PathBuf::from(path))
+        } else if std::env::var_os("CARGO_FEATURE_BDS_TEMPLATES").is_some() {
+            println!("cargo:rerun-if-env-changed=UNASTAR_BDS_DIR");
+            let path = std::env::var("UNASTAR_BDS_DIR").map(PathBuf::from).unwrap_or_else(|_| {
+            panic!(
+                "feature `bds-templates` needs UNASTAR_BDS_DIR = path to a BDS 1.26.51 server \
+                 directory (structure templates are read from it at build time)"
+            )
+        });
+            let structures = path.join(codegen::bds_templates::STRUCTURES);
+            println!("cargo:rerun-if-changed={}", structures.display());
+            codegen::templates::Source::Bds(path)
+        } else {
+            codegen::templates::Source::None
+        };
+    let template_names = codegen::templates::emit(&output_dir, &decor_blocks, &templates)
         .unwrap_or_else(|e| panic!("Failed to embed structure templates: {e}"));
     println!(
         "cargo:warning=Embedded {} structure templates",

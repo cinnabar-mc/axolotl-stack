@@ -5,8 +5,8 @@
 //! `world::generator::bedrock::generated`. Layout of the emitted file:
 //!
 //! - `pub mod blocks`: one named `u32` constant per block state the data uses;
-//! - `pub fn run_pass`: per placement pass, every active rule guarded by the
-//!   bit mask of biomes it applies to, in execution order;
+//! - `pub fn run_pass`: per dimension and placement pass, every active rule
+//!   guarded by the bit mask of biomes it applies to, in execution order;
 //! - `fn rule_*`: one function per feature rule, its scatter unrolled into
 //!   straight-line Rust;
 //! - `fn f_*`: one function per shipped JSON feature; composition features
@@ -15,7 +15,8 @@
 //!   their runtime algorithm with a `static` parameter literal;
 //! - `FEATURES` / `place_feature` and `RULES` / `run_rule`: every feature and
 //!   active rule by identifier;
-//! - `pub static BIOMES`: per-biome surface builder parameters.
+//! - `pub static BIOMES`: per-biome surface builder parameters;
+//! - `NETHER_CLIMATE`: the Nether's biomes in its climate noises.
 //!
 //! Generated items reference the runtime through these paths inside the
 //! `generated` module: `super::world`, `super::scatter`, `super::features`,
@@ -30,9 +31,9 @@ mod structures;
 mod survival;
 
 use crate::blocks::IdSet;
-use crate::builtin::{BUILTIN_FEATURES, rust_name};
+use crate::builtin::rust_name;
 use crate::error::Result;
-use crate::model::Model;
+use crate::model::{Dimension, Model};
 use proc_macro2::{Ident, Span, TokenStream};
 use quote::{format_ident, quote};
 use std::collections::{BTreeMap, BTreeSet};
@@ -61,7 +62,7 @@ impl<'m> Emitter<'m> {
     pub fn new(model: &'m Model) -> Result<Self> {
         Ok(Self {
             model,
-            compiled: model.compiled_features(BUILTIN_FEATURES)?,
+            compiled: model.compiled_features()?,
             blocks: BTreeMap::new(),
             used_names: BTreeSet::new(),
         })
@@ -309,7 +310,10 @@ pub fn generate(model: &Model) -> Result<(String, Report)> {
     let bb = builtin_blocks(&em)?;
     let props = props(model)?;
     let report = Report {
-        rules: model.active_rules().len(),
+        rules: Dimension::ALL
+            .iter()
+            .map(|d| model.active_rules_in(*d).len())
+            .sum(),
         features: em
             .compiled
             .iter()
@@ -320,14 +324,19 @@ pub fn generate(model: &Model) -> Result<(String, Report)> {
             .iter()
             .filter(|f| !model.features.contains_key(*f))
             .count(),
-        biomes: model.overworld_biomes().count(),
+        biomes: Dimension::ALL
+            .iter()
+            .map(|d| model.biomes_in(*d).count())
+            .sum(),
         block_constants: em.blocks.len(),
     };
     let file = quote! {
         use super::rng::{BedrockRandom, feature_rule_seed};
         use super::world::{BlockPos, BlockWorld, Ctx, NoiseSource};
         #[allow(unused_imports)]
-        use super::{RuleInfo, UnknownIdentifier, builtin, features, scatter, structures, surface};
+        use super::{
+            ClimatePoint, RuleInfo, UnknownIdentifier, builtin, features, scatter, structures, surface,
+        };
 
         #blocks
         #bb

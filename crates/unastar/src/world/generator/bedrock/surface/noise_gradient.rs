@@ -3,10 +3,9 @@
 //! containing the descriptor's 3D noise at that block; blocks outside every
 //! range, air, liquids and `non_replaceable_blocks` are left alone.
 //!
-//! The noise is the descriptor's normal noise (`first_octave`, `amplitudes`)
-//! sampled at block coordinates, seeded per world from its name. Whether
-//! BDS adds a vertical bias ("gradient") to the value is not observable from
-//! the data; none is applied (unmeasured: to confirm by BDS fixture).
+//! The noise is Java's normal noise (`first_octave`, `amplitudes`) sampled at
+//! block coordinates, seeded from the world and its name. BDS adds nothing to
+//! it: where it gives no block, two saved caves have none.
 //!
 //! As a surface builder it dresses the surface layer (the top solid block
 //! and the `depth` blocks below it); as a subsurface builder, its whole
@@ -61,6 +60,7 @@ mod tests {
 
     const EVERYWHERE: NoiseGradient = NoiseGradient {
         noise_name: "test:gradient",
+        name_hash: (1, 2),
         first_octave: -5,
         amplitudes: &[1.0, 0.0, 1.0],
         non_replaceable: is_bedrock,
@@ -69,6 +69,7 @@ mod tests {
 
     const SPLIT: NoiseGradient = NoiseGradient {
         noise_name: "test:split",
+        name_hash: (3, 4),
         specifiers: &[(-10.0, 0.0, bb::CALCITE), (0.0, 10.0, bb::TUFF)],
         ..EVERYWHERE
     };
