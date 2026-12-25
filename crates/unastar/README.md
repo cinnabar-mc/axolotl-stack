@@ -67,7 +67,8 @@ A `server.properties` of BDS in the working directory sets what `unastar.toml` d
 ([docs/guides/server-properties.md](../../docs/guides/server-properties.md)). The resource packs a world lists in its
 `world_resource_packs.json` are read once at the start and offered at the join
 ([docs/guides/packs.md](../../docs/guides/packs.md), `src/server/packs.rs`). Its behaviour packs are laid over the vanilla data
-before the registries freeze (`src/registry/addons`).
+before the registries freeze (`src/registry/addons`). What follows from the data alone is compiled in
+`src/server/game/content.rs`: once per process for servers without packs, for each server with packs on its own.
 
 ### Rules and protection
 
