@@ -369,7 +369,8 @@ impl PackBlock {
         let mut untold: Vec<String> = names
             .filter(|name| {
                 let short = name.trim_start_matches("minecraft:");
-                !UNTOLD.contains(&short) && !TOLD.contains(&short)
+                let tag = name.starts_with("tag:");
+                !tag && !UNTOLD.contains(&short) && !TOLD.contains(&short)
             })
             .cloned()
             .collect();

@@ -22,7 +22,7 @@ use rand::Rng;
 use tracing::warn;
 use unastar_rules::ids::Enchantment;
 
-use super::items::world_stack;
+use super::items::{saved_stack, world_stack};
 use super::loot::LootContext;
 use super::mining::can_harvest;
 use super::types::{BlockRegistryResource, ItemRegistryResource};
@@ -148,9 +148,10 @@ fn resolve_drops(
         if upper {
             return Vec::new();
         }
-        return world_stack(world, &block.string_id, 1)
-            .into_iter()
-            .collect();
+        // One whose pack is gone leaves its item, which works again with the pack.
+        let gone = unastar_data::added::of(block_runtime_id).is_some_and(|b| b.is_placeholder);
+        let itself = if gone { saved_stack } else { world_stack };
+        return itself(world, &block.string_id, 1).into_iter().collect();
     };
     let ctx = LootContext {
         tool,

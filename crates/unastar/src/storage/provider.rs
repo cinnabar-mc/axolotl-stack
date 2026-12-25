@@ -354,7 +354,7 @@ impl StoredItemStack {
         let runtime_id = if item.is_only_kept() {
             0
         } else {
-            self.runtime_id
+            items.saved_block_state(&self.item_id, self.runtime_id)
         };
         let mut stack = crate::item::ItemStack::new(item, self.count)
             .with_runtime_id(runtime_id)

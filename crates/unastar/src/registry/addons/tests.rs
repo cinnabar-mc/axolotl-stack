@@ -355,6 +355,214 @@ fn broken_documents_are_named_and_left_out() {
     assert!(mobs.get("ours:a").is_none());
 }
 
+/// Marble as version `extra` of its pack has it: later ones have a state more.
+fn marble(extra: bool) -> Value {
+    let mut states = json!({"ours:lit": [false, true]});
+    if extra {
+        states["ours:size"] = json!([1, 2, 3]);
+    }
+    json!({"format_version": "1.21.100", "minecraft:block": {
+        "description": {"identifier": "ours:marble", "states": states,
+            "menu_category": {"category": "construction"}},
+        "components": {
+            "minecraft:destructible_by_mining": {"seconds_to_destroy": 2.5},
+            "minecraft:light_emission": 0,
+            "minecraft:loot": "loot_tables/marble.json"},
+        "permutations": [{"condition": "q.block_state('ours:lit')",
+            "components": {"minecraft:light_emission": 15}}]
+    }})
+}
+
+fn with_marble(extra: bool) -> Addons {
+    Addons::read(vec![pack(
+        "p",
+        &[
+            ("blocks/marble.json", marble(extra)),
+            ("loot_tables/marble.json", gives("minecraft:apple", 2)),
+        ],
+    )])
+}
+
+fn blocks_of(server: &GameServer) -> Arc<BlockRegistry> {
+    let world = server.ecs.world();
+    let blocks = world.resource::<crate::server::game::types::BlockRegistryResource>();
+    Arc::clone(&blocks.0)
+}
+
+#[test]
+fn a_packs_block_is_told_placed_and_dropped() {
+    use crate::entity::systems::BlockSource;
+    let addons = with_marble(false);
+    assert_eq!(addons.problems(), Vec::<String>::new());
+    let mut server = server(addons);
+    let blocks = blocks_of(&server);
+    let entry = blocks.get_by_name("ours:marble").expect("registered");
+    let (dark, lit) = (entry.default_state_id, entry.default_state_id + 1);
+    assert_eq!(unastar_data::light::of(lit).emission, 15);
+    let told = blocks.to_block_properties();
+    assert!(told.iter().any(|block| &*block.block_name == "ours:marble"));
+
+    // Its item describes it to clients, and a client's names it back.
+    let world = server.ecs.world();
+    let ids = crate::server::game::types::block_network_ids(world);
+    let items = Arc::clone(&world.resource::<ItemRegistryResource>().0);
+    let item = items.stack_with_block("ours:marble", 1, &blocks).unwrap();
+    assert_eq!(item.runtime_id, dark as i32);
+    let wire = ids.to_wire(dark);
+    assert_eq!(blocks.network_hash(dark), Some(wire));
+    assert_eq!(items.block_from_wire(ids, wire), Some(dark));
+    let creative = &world.resource::<ServerWorldTemplate>().0.creative_content;
+    let number = item.item().unwrap().network_id();
+    let mut listed = creative.entries.iter().map(|entry| &entry.item_instance);
+    let listed = listed.find(|item| item.id == number).expect("in the menu");
+    assert_eq!(listed.block_runtime_id as u32, wire);
+
+    let area = "tickingarea add 0 0 0 0 0 0 here";
+    execute(server.ecs.world_mut(), CommandSource::server(), area);
+    let at = glam::IVec3::new(0, 17, 0);
+    tick_until_loaded(&mut server, &[at], GameServer::tick);
+    let line = r#"setblock 0 17 0 ours:marble ["ours:lit"=true]"#;
+    let output = execute(server.ecs.world_mut(), CommandSource::server(), line);
+    assert!(output.is_success(), "{output:?}");
+    assert_eq!(server.ecs.world().block_at(at), Some(lit));
+    let drops = crate::server::game::block_drops(server.ecs.world_mut(), lit, None);
+    let drops: Vec<_> = drops.iter().map(|d| (d.item_id(), d.count)).collect();
+    assert_eq!(drops, [("minecraft:apple", 2)]);
+}
+
+/// A chunk with a pack's block goes through a start without the pack, and one
+/// with a later version of it, and the block is there each time.
+#[test]
+fn a_saved_block_outlives_its_pack_and_takes_new_states() {
+    use crate::world::Chunk;
+    let first = blocks_of(&server(with_marble(false)));
+    let later = blocks_of(&server(with_marble(true)));
+    let vanilla = BlockRegistry::vanilla();
+    let entry = |blocks: &BlockRegistry| {
+        let entry = blocks.get_by_name("ours:marble").unwrap();
+        (entry.default_state_id, entry.data)
+    };
+    let (dark, _) = entry(&first);
+    let lit = dark + 1;
+    let read = |saved: &[u8], blocks: &BlockRegistry| {
+        let mut chunk = Chunk::new(0, 0);
+        chunk.decode_subchunk(0, saved).unwrap();
+        chunk.define(blocks);
+        chunk
+    };
+    let mut chunk = Chunk::new(0, 0);
+    chunk.set_block(1, 2, 3, lit);
+    let saved = chunk.encode_subchunk_disk(0).unwrap();
+    assert_eq!(read(&saved, &first).get_block(1, 2, 3), lit);
+
+    let without = read(&saved, vanilla);
+    let gone = without.get_block(1, 2, 3);
+    assert_eq!(
+        vanilla.get_by_runtime_id(gone).unwrap().string_id,
+        "ours:marble"
+    );
+    let unknown = vanilla
+        .default_state_id_by_name("minecraft:unknown")
+        .unwrap();
+    assert_eq!(vanilla.network_hash(gone), vanilla.network_hash(unknown));
+    let again = without.encode_subchunk_disk(0).unwrap();
+    assert_eq!(again, saved, "as it was read");
+    // Broken meanwhile, it leaves its item.
+    let mut bare = server(Addons::default());
+    let drops = crate::server::game::block_drops(bare.ecs.world_mut(), gone, None);
+    assert_eq!((drops[0].item_id(), drops.len()), ("ours:marble", 1));
+
+    let state = read(&again, &later).get_block(1, 2, 3);
+    let (_, data) = entry(&later);
+    use unastar_data::blocks::StateValue;
+    assert_eq!(
+        data.state_value(state, "ours:lit"),
+        Some(StateValue::Byte(1))
+    );
+    assert_eq!(
+        data.state_value(state, "ours:size"),
+        Some(StateValue::Int(1))
+    );
+}
+
+/// Blocks are numbered anew at every start; the stacks of a player are not.
+#[test]
+fn a_saved_stack_describes_the_block_of_this_start() {
+    let server = server(with_marble(false));
+    let blocks = blocks_of(&server);
+    let items = &server.ecs.world().resource::<ItemRegistryResource>().0;
+    let marble = blocks.default_state_id_by_name("ours:marble").unwrap();
+    let restored = |item_id: &str, runtime_id| {
+        let saved = crate::storage::StoredItemStack {
+            item_id: item_id.into(),
+            count: 1,
+            runtime_id,
+            ..Default::default()
+        };
+        saved.restore(items).unwrap().runtime_id
+    };
+    for saved in [0, 22_091, 60_000] {
+        assert_eq!(restored("ours:marble", saved), marble as i32);
+    }
+    assert_eq!(restored("minecraft:stick", 60_000), 0);
+    assert_eq!(restored("minecraft:stone", 7), 7);
+}
+
+#[test]
+fn blocks_that_cannot_be_are_left_out() {
+    let mut broken = marble(false);
+    broken["minecraft:block"]["description"]["identifier"] = "ours:broken".into();
+    broken["minecraft:block"]["components"]["minecraft:light_emission"] = 99.into();
+    let mut stone = marble(false);
+    stone["minecraft:block"]["description"]["identifier"] = "minecraft:stone".into();
+    let documents = [
+        ("blocks/a.json", broken),
+        ("blocks/b.json", stone),
+        ("blocks/c.json", marble(false)),
+    ];
+    let mut addons = Addons::read(vec![pack("p", &documents)]);
+    let blocks = addons.blocks(BlockNetworkIds::Hashed, Tables::vanilla());
+    assert!(blocks.get_by_name("ours:broken").is_none());
+    assert!(blocks.get_by_name("ours:marble").is_some());
+    problem(
+        &addons,
+        &["p/blocks/a.json", "ours:broken", "light_emission"],
+    );
+    problem(&addons, &["p/blocks/b.json", "cannot replace"]);
+    problem(&addons, &["p/blocks/c.json", "drops itself", "marble"]);
+
+    let mut addons = Addons::read(vec![pack("p", &documents[2..])]);
+    let blocks = addons.blocks(BlockNetworkIds::Sequential, Tables::vanilla());
+    assert!(blocks.get_by_name("ours:marble").is_none());
+    problem(&addons, &["hashed"]);
+}
+
+/// An egg for a new entity that wants one, in the menu, and it is of that entity.
+#[test]
+fn a_new_entity_has_a_spawn_egg() {
+    let mut spawnable = cow("ours:cow", Some("minecraft:cow"), 10);
+    spawnable["minecraft:entity"]["description"]["is_spawnable"] = true.into();
+    let mut hidden = cow("ours:ghost", Some("minecraft:cow"), 10);
+    hidden["minecraft:entity"]["description"]["is_spawnable"] = false.into();
+    let documents = [("entities/a.json", spawnable), ("entities/b.json", hidden)];
+    let server = server(Addons::read(vec![pack("p", &documents)]));
+    let world = server.ecs.world();
+    let items = &world.resource::<ItemRegistryResource>().0;
+    let egg = items.get_by_name("ours:cow_spawn_egg").expect("an egg");
+    let hatches = crate::entity::mob::interaction::interact::spawn_egg_actor(egg.identifier());
+    assert_eq!(hatches, Some("ours:cow"));
+    assert!(items.get_by_name("ours:ghost_spawn_egg").is_none());
+    let creative = &world.resource::<ServerWorldTemplate>().0.creative_content;
+    let mut entries = creative.entries.iter();
+    assert!(entries.any(|entry| entry.item_instance.id == egg.network_id()));
+    let numbers = creative
+        .entries
+        .iter()
+        .map(|entry| entry.creative_net_id.id);
+    let numbers: HashSet<u32> = numbers.collect();
+    assert_eq!(numbers.len(), creative.entries.len(), "each its own");
+}
+
 /// An axe is repaired with an ingot, whose name comes later. A third document
 /// that is broken makes the pack be read piece by piece.
 #[test]

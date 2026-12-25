@@ -255,7 +255,7 @@ Saving a column that holds a runtime id which is not a canonical block state SHA
 Evidence: crates/unastar/src/world/chunk.rs (`Chunk::unknown_block_state`), crates/unastar/src/storage/leveldb_world.rs (`save_column`, test `a_column_with_an_unknown_block_state_is_not_saved`), crates/unastar/src/storage/blazedb.rs (`save_column`)
 
 ### Requirement: Unknown saved block states fail to load
-Loading a subchunk whose palette names a block or state set the registry does not know MUST fail that chunk with a typed error naming the entry, and MUST NOT substitute another block.
+Loading a subchunk whose palette names a `minecraft:` block or state set the registry does not know MUST fail that chunk with a typed error naming the entry, and MUST NOT substitute another block.
 
 #### Scenario: Unknown block name
 - **WHEN** a saved palette entry names a block that is not in the registry

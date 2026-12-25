@@ -161,16 +161,6 @@ pub enum SavedStateValue<'a> {
     Str(#[serde(borrow)] &'a str),
 }
 
-impl From<StateValue> for SavedStateValue<'_> {
-    fn from(value: StateValue) -> Self {
-        match value {
-            StateValue::Byte(byte) => Self::Byte(byte),
-            StateValue::Int(int) => Self::Int(int),
-            StateValue::Str(text) => Self::Str(text),
-        }
-    }
-}
-
 impl SavedStateValue<'_> {
     pub(crate) fn owned(self) -> added::OwnedValue {
         match self {
@@ -449,14 +439,19 @@ impl BlockRegistry {
     /// The state of this registry's own block that `state`, read from a saved
     /// world, stands for. `None`: `state` stands for none, or for a block that
     /// is not defined here, and stays as it is.
+    ///
+    /// A pack can change the states of its block between two starts. What the
+    /// saved ones do not say, or say with a value there is no more, is the
+    /// default (provisional).
     pub fn defined(&self, state: u32) -> Option<u32> {
         let saved = &added::of(state).filter(|block| block.is_placeholder)?.data;
-        let states: Vec<(&str, SavedStateValue<'_>)> = saved
-            .properties
-            .iter()
-            .map(|property| (property.name, SavedStateValue::from(property.values[0])))
-            .collect();
-        self.state_by_properties(saved.identifier, &states).ok()
+        let block = self.get_by_name(saved.identifier)?.data;
+        let states = saved.properties.iter();
+        Some(states.fold(block.default_state_id, |state, property| {
+            let value = property.values[0];
+            let known = block.with_state_value(state, property.name, value);
+            known.unwrap_or(state)
+        }))
     }
 
     /// The entry of the block `name`, for as long as the process runs.

@@ -348,9 +348,10 @@ impl Addons {
         last: Option<i32>,
     ) {
         let mut last = last.unwrap_or(0);
-        for (identifier, actor) in &self.actors {
+        for (identifier, (_, actor)) in &self.actors {
             let egg = format!("{identifier}_spawn_egg");
             if !actor.description.is_spawnable
+                || actor.description.runtime_identifier.is_none()
                 || actor_definitions::get(identifier).is_some()
                 || items.iter().any(|(_, item)| item.identifier == egg)
                 || plain.iter().any(|item| item.identifier == egg)
