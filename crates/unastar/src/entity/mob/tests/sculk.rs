@@ -16,7 +16,7 @@ use super::facets::{Arena, SURFACE, arena, block, floor};
 use super::pets::wait;
 use crate::ecs::events::ServerEvent;
 use crate::entity::components::{
-    EffectType, Effects, GameMode, Health, PlayerInput, PlayerState, Position,
+    ArmourInventory, EffectType, Effects, GameMode, Health, PlayerInput, PlayerState, Position,
 };
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::mob::components::KnockbackPower;

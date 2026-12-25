@@ -5,6 +5,7 @@ use serde::Deserialize;
 
 use super::*;
 use crate::command::exec::test_support::Harness;
+use crate::ecs::resources::TickCounter;
 use crate::world::chunk::blocks::get_block_id;
 use crate::world::rules::Difficulty;
 use crate::world::weather::{Weather, WeatherState, set_weather};
