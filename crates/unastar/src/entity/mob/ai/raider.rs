@@ -1,19 +1,27 @@
 //! What a raider does while nobody is there to fight: it goes through the
 //! village (`minecraft:behavior.move_to_village`), and cheers when the village
-//! has lost (`minecraft:behavior.celebrate`). The raid is `mob::raid`.
+//! has lost (`minecraft:behavior.celebrate`). And what a villager does whose
+//! village won: it lets fireworks off (`minecraft:behavior.celebrate_survive`)
+//! where the sky is above it. The raid is `mob::raid`.
 //!
 //! Provisional: a raider goes from one bed, job site or bell of the village to
 //! another, drawn at random, in legs of `GO_HOME_LEG` blocks; it gives one up
-//! that it finds no way to.
+//! that it finds no way to. A villager's firework has one small ball of a random
+//! colour.
 
+use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 use rand::Rng;
 
 use super::goals::GoalContext;
-use crate::entity::mob::components::raider::{CelebrateGoal, MoveToVillageGoal};
+use crate::entity::EntityRandom;
+use crate::entity::components::{PhysicsBody, Position};
+use crate::entity::mob::components::raider::{CelebrateGoal, CheerSurvivalGoal, MoveToVillageGoal};
 use crate::entity::mob::constants::GO_HOME_LEG;
 use crate::entity::mob::state::AttackTarget;
 use crate::entity::mob::village::settlement::Villages;
+use crate::entity::projectile::firework::{Fireworks, Star, launch_free};
+use crate::world::weather::sky;
 
 /// Ticks until a raider without a village or a way looks again.
 const LOOK_TICKS: u64 = 20;
@@ -29,6 +37,9 @@ pub struct RaiderState {
     until: u64,
     sound_at: u64,
     jump_at: u64,
+    /// The same of a villager's celebration, and its next firework.
+    survived_until: u64,
+    firework_at: u64,
 }
 
 fn middle(block: IVec3) -> DVec3 {
@@ -140,4 +151,66 @@ impl GoalContext<'_> {
             self.effects.events.extend(goal.on_end.clone());
         }
     }
+
+    // ----- behavior.celebrate_survive -----
+
+    pub(super) fn survival_can_start(&self) -> bool {
+        self.config::<CheerSurvivalGoal>().is_some()
+    }
+
+    pub(super) fn survival_start(&mut self) {
+        let Some(goal) = self.config::<CheerSurvivalGoal>() else {
+            return;
+        };
+        let state = &mut self.states.raider;
+        state.survived_until = self.tick + goal.duration_ticks;
+        state.firework_at = self.tick + goal.firework_interval.draw(self.rng);
+    }
+
+    pub(super) fn survival_can_continue(&self) -> bool {
+        self.survival_can_start() && self.tick < self.states.raider.survived_until
+    }
+
+    pub(super) fn survival_tick(&mut self) {
+        let Some(goal) = self.config::<CheerSurvivalGoal>() else {
+            return;
+        };
+        let state = &mut self.states.raider;
+        if self.tick >= state.firework_at {
+            state.firework_at = self.tick + goal.firework_interval.draw(self.rng).max(1);
+            self.effects.firework = true;
+        }
+    }
+
+    pub(super) fn survival_stop(&mut self) {
+        if let Some(goal) = self.config::<CheerSurvivalGoal>()
+            && self.tick >= self.states.raider.survived_until
+        {
+            self.effects.events.extend(goal.on_end.clone());
+        }
+    }
+}
+
+/// `mob` lets a firework off over its head, if nothing is above it.
+pub(super) fn let_off(world: &mut World, mob: Entity) {
+    let (Some(feet), Some(body)) = (
+        world.get::<Position>(mob).map(|position| position.0),
+        world.get::<PhysicsBody>(mob),
+    ) else {
+        return;
+    };
+    let head = feet + DVec3::Y * body.height;
+    if !sky::open_to_sky(world, head.ceil().as_ivec3()) {
+        return;
+    }
+    let dye = world.resource_mut::<EntityRandom>().0.gen_range(0..16);
+    let star = Star {
+        dyes: vec![dye],
+        ..Star::default()
+    };
+    let fireworks = Fireworks {
+        flight: 1,
+        stars: vec![star],
+    };
+    launch_free(world, fireworks, head);
 }

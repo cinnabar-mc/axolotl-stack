@@ -455,6 +455,31 @@ async fn maps_survive_a_restart_and_are_read_when_someone_wants_them() {
     }
 }
 
+/// An unreadable record of the raids is no raid, and no save touches it, not
+/// even with a raid to save.
+#[tokio::test]
+async fn an_unreadable_raid_record_stays_on_disk() {
+    use crate::entity::mob::raid::Raids;
+    use crate::storage::level::records::RAIDS_KEY;
+    let dir = tempfile::tempdir().unwrap();
+    {
+        let (mut h, _provider) = harness_in(dir.path()).await;
+        save(&mut h).await;
+    }
+    let provider = Arc::new(LevelDBWorldProvider::open(dir.path().join("db")).unwrap());
+    let bad = (RAIDS_KEY.to_vec(), vec![1, 2, 3]);
+    provider
+        .save_level_records(vec![bad.clone()], Vec::new())
+        .await
+        .unwrap();
+    let mut h = Harness::new();
+    load_into(&mut h, dir.path(), provider.clone()).await;
+    assert!(h.world().get_resource::<Raids>().is_none());
+    save(&mut h).await;
+    let kept = provider.load_level_records().await.unwrap();
+    assert!(kept.contains(&bad));
+}
+
 #[test]
 fn players_and_saved_actors_keep_their_scores_while_away() {
     let mut h = Harness::new();

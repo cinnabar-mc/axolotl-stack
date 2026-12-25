@@ -929,7 +929,7 @@ The vindicator, the pillager (`mob::ai::crossbow`) and the evoker (`mob::ai::spe
 its fangs in `entity::evocation_fang`) follow their vanilla definitions; their summons
 match BDS, but how they fight was never swept: the provisional values are in their
 parity rows. A player with Bad Omen in a village brings a raid on it (`mob::raid`,
-decision 0131); ravagers do not come yet.
+decision 0131), ravagers with it.
 Pillager patrols follow their vanilla spawn rule (`spawning::delayed`): a captain
 walks across the land and its followers with it (`mob::ai::patrol`).
 

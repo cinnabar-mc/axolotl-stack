@@ -127,6 +127,7 @@ fn spawned_raiders_add_actor_matches_native_summons() {
         (VINDICATOR, summon!("vindicator")),
         (PILLAGER, summon!("pillager")),
         (EVOKER, summon!("evocation_illager")),
+        ("minecraft:ravager", summon!("ravager")),
     ] {
         let mut a = floor(300, Difficulty::Normal, GameMode::Creative);
         let native = native(bytes);

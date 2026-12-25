@@ -19,9 +19,19 @@
 //! Players around the village get its bar once a second, as BDS sends a boss's.
 //!
 //! A raider that is unloaded with its chunk still counts, by its unique id, until
-//! it is back ([`returned`]). A raid is not saved. A raider that is loaded and
-//! has no raid any more, after a restart or because the raid ended meanwhile, is
-//! let go like those of an expired raid, so that it may despawn.
+//! it is back ([`returned`]). One that is loaded and has no raid any more is let
+//! go like those of an expired raid, so that it may despawn.
+//!
+//! A raid whose villagers are all unloaded stands still ([`villager_unloaded`]),
+//! and so does one the middle of whose village is not loaded. Raids are saved
+//! with the level data ([`record`]). When the villagers are back they have
+//! [`FOUND_TICKS`] to make a village again: a village has no name that outlives
+//! it, so the raid goes on with the one that lies there.
+//!
+//! As a raid begins, a bell of the village rings. Villagers hide while raiders
+//! are there (`village::alarm`), and celebrate when they are beaten
+//! (`minecraft:start_celebrating`). A mob with `minecraft:can_join_raid` that
+//! comes into the village joins the wave.
 //!
 //! Provisional, no raid of BDS is captured: the waves, times, distances and
 //! ends are the Minecraft Wiki's for Bedrock; the level and length of Hero of
@@ -29,8 +39,9 @@
 //! vanilla texts.
 
 pub mod omen;
+pub mod record;
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
@@ -43,10 +54,11 @@ use uuid::Uuid;
 use super::boss::bar::send_raid_bar;
 use super::combat::Hit;
 use super::components::SelfEvent;
-use super::components::raider::MoveToVillageGoal;
+use super::components::raider::{CanJoinRaid, MoveToVillageGoal};
 use super::events::fire_named;
 use super::net::sound::play_level_sound;
 use super::state::Dead;
+use super::village::alarm::{Alarmed, alarm};
 use super::village::census::highest_floor;
 use super::village::settlement::{Bounds, VillageId, Villages, unloading};
 use super::{ActorReference, SpawnCause, spawn_mob_as};
@@ -54,9 +66,12 @@ use crate::ecs::resources::TickCounter;
 use crate::entity::components::{
     ActiveEffect, EffectType, Health, Player, PlayerSession, PlayerUuid, Position,
 };
+use crate::entity::systems::BlockSource;
 use crate::entity::systems::physics::{collides_with_blocks, living_liquid};
 use crate::entity::{EntityRandom, PLAYER_EYE_HEIGHT, riding};
+use crate::registry::block::BlockId;
 use crate::registry::collision::Aabb;
+use crate::world::ecs::{ChunkManager, world_to_chunk_coords};
 use crate::world::rules::Difficulty;
 
 const FOR_RAID: &str = "minecraft:spawn_for_raid";
@@ -117,6 +132,15 @@ const HERO_TICKS: u32 = 48_000;
 /// Ticks between two sends of the bar.
 const BEAT_TICKS: u32 = 20;
 const EXPIRED: &str = "minecraft:raid_expired";
+const CHEER: &str = "minecraft:start_celebrating";
+/// Ticks between two looks for who joins and who hides, and the most raiders
+/// there are at a time with those that joined.
+const LOOK_TICKS: u64 = 20;
+const MOST_RAIDERS: usize = 32;
+/// The most unloaded villagers a raid remembers.
+const MOST_ABSENT: usize = 256;
+/// How long a village that is loaded again may take to be one.
+const FOUND_TICKS: u32 = 1200;
 const HORN: &str = "raid.horn";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -144,6 +168,9 @@ fn left(mut world: DeferredWorld<'_>, context: HookContext) {
 /// let go if it was in one that is over or forgotten.
 pub fn returned(world: &mut World, mob: Entity, id: i64) {
     let raid = world.get_resource_mut::<Raids>().and_then(|mut raids| {
+        for raid in raids.raids.values_mut() {
+            raid.absent.remove(&id);
+        }
         let (raid, _) = raids.away.remove(&id)?;
         raids.raids.get_mut(&raid)?.raiders.push(mob);
         Some(raid)
@@ -152,6 +179,20 @@ pub fn returned(world: &mut World, mob: Entity, id: i64) {
         world.entity_mut(mob).insert(Raider(raid));
     } else if world.get::<MoveToVillageGoal>(mob).is_some() {
         fire_named(world, mob, &SelfEvent(EXPIRED.into()), None, "raid");
+    }
+}
+
+/// The villager named `id` of `village` is unloaded, not dead: a raid on the
+/// village is not lost while one is.
+pub fn villager_unloaded(world: &mut DeferredWorld<'_>, village: VillageId, id: i64) {
+    if let Some(mut raids) = world.get_resource_mut::<Raids>()
+        && let Some(raid) = raids
+            .raids
+            .values_mut()
+            .find(|raid| raid.village == Some(village))
+        && raid.absent.len() < MOST_ABSENT
+    {
+        raid.absent.insert(id);
     }
 }
 
@@ -179,7 +220,12 @@ pub enum Phase {
 
 #[derive(Debug)]
 pub struct Raid {
-    village: VillageId,
+    /// `None` while it is not loaded.
+    village: Option<VillageId>,
+    /// How long the raid still waits for a village.
+    patience: u32,
+    /// The villagers that are unloaded, by unique id.
+    absent: HashSet<i64>,
     /// The village's, while it lasts.
     bounds: Bounds,
     /// The waves there are, and those that came.
@@ -211,12 +257,16 @@ pub struct Raids {
 impl Raids {
     /// The raid on `village`.
     pub fn on(&self, village: VillageId) -> Option<&Raid> {
-        self.raids.values().find(|raid| raid.village == village)
+        self.raids
+            .values()
+            .find(|raid| raid.village == Some(village))
     }
 
     #[cfg(test)]
     pub(crate) fn on_mut(&mut self, village: VillageId) -> Option<&mut Raid> {
-        self.raids.values_mut().find(|raid| raid.village == village)
+        self.raids
+            .values_mut()
+            .find(|raid| raid.village == Some(village))
     }
 }
 
@@ -247,13 +297,17 @@ pub fn begin(world: &mut World, feet: IVec3) -> bool {
     };
     let began = world.resource::<TickCounter>().current;
     let mut raids = world.get_resource_or_init::<Raids>();
-    if raids.on(village).is_some() || raids.raids.len() >= MOST_RAIDS {
+    let taken =
+        raids.on(village).is_some() || raids.raids.values().any(|raid| raid.bounds.contains(feet));
+    if taken || raids.raids.len() >= MOST_RAIDS {
         return false;
     }
     let id = RaidId(raids.next);
     raids.next = raids.next.wrapping_add(1);
     let raid = Raid {
-        village,
+        village: Some(village),
+        patience: 0,
+        absent: HashSet::new(),
         bounds,
         waves,
         wave: 0,
@@ -270,7 +324,35 @@ pub fn begin(world: &mut World, feet: IVec3) -> bool {
         beat: 0,
     };
     raids.raids.insert(id, raid);
+    ring_bell(world, village);
     true
+}
+
+/// Ring a bell of the village.
+fn ring_bell(world: &mut World, village: VillageId) {
+    let is_bell = |at: IVec3| {
+        let registry = world.registry();
+        world
+            .block_at(at)
+            .and_then(|state| registry.get_by_runtime_id(state))
+            .is_some_and(|block| block.block_id() == BlockId::BELL)
+    };
+    let bell = world
+        .resource::<Villages>()
+        .get(village)
+        .and_then(|village| village.places().iter().copied().find(|at| is_bell(*at)));
+    if let Some(bell) = bell {
+        crate::server::game::utility::ring_powered_bell(world, bell);
+    }
+}
+
+/// How a raid finds its village.
+enum Attendance {
+    Here(VillageId),
+    /// Not loaded, or not a village again yet.
+    Asleep,
+    /// Its last villager died or became something else.
+    Lost,
 }
 
 /// `target` took `hit`; `killed` when it died of it. A player who kills a raider
@@ -322,20 +404,24 @@ impl Raid {
             *left = left.saturating_sub(1);
             return *left > 0;
         }
-        let village = world.resource::<Villages>().get(self.village);
-        let lives = village.is_some_and(|village| !village.villagers().is_empty());
-        if let Some(village) = village {
-            self.bounds = village.bounds();
-        }
-        if !lives {
-            self.end(world, End::Defeat);
-            return true;
-        }
         let now = world.resource::<TickCounter>().current;
         let peaceful = *world.resource::<Difficulty>() == Difficulty::Peaceful;
         if peaceful || now.saturating_sub(self.began) > LONGEST_TICKS {
             self.end(world, End::Expired);
             return true;
+        }
+        match self.attend(world) {
+            Attendance::Here(village) => {
+                if self.phase == Phase::Fighting && now.is_multiple_of(LOOK_TICKS) {
+                    self.recruit(world, id);
+                    hide(world, village);
+                }
+            }
+            Attendance::Asleep => return true,
+            Attendance::Lost => {
+                self.end(world, End::Defeat);
+                return true;
+            }
         }
         match self.phase {
             Phase::Gathering { left, of } if left > 0 => {
@@ -368,6 +454,60 @@ impl Raid {
             Phase::Over { .. } => {}
         }
         true
+    }
+
+    fn attend(&mut self, world: &World) -> Attendance {
+        let villages = world.resource::<Villages>();
+        let middle = self.bounds.centre();
+        // Founded again by another bed it may lie a little off.
+        let village = self.village.or_else(|| {
+            villages
+                .overlapping(self.bounds)
+                .into_iter()
+                .min_by_key(|(id, bounds)| (bounds.centre().distance_squared(middle), *id))
+                .map(|(id, _)| id)
+        });
+        let village = village.and_then(|id| Some((id, villages.get(id)?)));
+        if let Some((id, village)) = village.filter(|(_, village)| !village.villagers().is_empty())
+        {
+            self.village = Some(id);
+            self.patience = 0;
+            self.bounds = village.bounds();
+            return Attendance::Here(id);
+        }
+        let (x, z) = world_to_chunk_coords(middle.x, middle.z);
+        let loaded = world
+            .get_resource::<ChunkManager>()
+            .is_some_and(|chunks| chunks.get_by_coords(x, z).is_some());
+        if !loaded || !self.absent.is_empty() {
+            self.village = None;
+            self.patience = FOUND_TICKS;
+            return Attendance::Asleep;
+        }
+        if self.patience == 0 {
+            return Attendance::Lost;
+        }
+        self.patience -= 1;
+        Attendance::Asleep
+    }
+
+    /// Who can join a raid and is in the village does.
+    fn recruit(&mut self, world: &mut World, id: RaidId) {
+        type Free = (With<CanJoinRaid>, Without<Raider>, Without<Dead>);
+        let room = MOST_RAIDERS.saturating_sub(self.raiders.len() + self.away.0);
+        let mut mobs = world.query_filtered::<(Entity, &Position), Free>();
+        let joining: Vec<Entity> = mobs
+            .iter(world)
+            .filter(|(_, feet)| self.bounds.contains(feet.0.floor().as_ivec3()))
+            .map(|(mob, _)| mob)
+            .take(room)
+            .collect();
+        for mob in joining {
+            world.entity_mut(mob).insert(Raider(id));
+            self.raiders.push(mob);
+            self.strength += health_of(world, mob);
+            fire_named(world, mob, &SelfEvent(FOR_RAID.into()), None, "raid");
+        }
     }
 
     /// The next wave stands at `feet`.
@@ -425,7 +565,7 @@ impl Raid {
             left: END_TICKS,
         };
         let event = match end {
-            End::Defeat => "minecraft:start_celebrating",
+            End::Defeat => CHEER,
             End::Victory | End::Expired => EXPIRED,
         };
         for raider in std::mem::take(&mut self.raiders) {
@@ -436,6 +576,18 @@ impl Raid {
         }
         if end == End::Victory {
             self.thank(world);
+            self.rejoice(world);
+        }
+    }
+
+    /// The villagers come out and celebrate.
+    fn rejoice(&self, world: &mut World) {
+        let villagers = self
+            .village
+            .map_or_else(Vec::new, |village| villagers_of(world, village));
+        for villager in villagers {
+            world.entity_mut(villager).remove::<Alarmed>();
+            fire_named(world, villager, &SelfEvent(CHEER.into()), None, "raid");
         }
     }
 
@@ -484,6 +636,10 @@ impl Raid {
 
     /// Send the players around the village the bar when it is due.
     fn show(&mut self, world: &mut World) {
+        // Nobody is there, or it is not known whose raid it is.
+        if self.village.is_none() && !self.is_over() {
+            return;
+        }
         if self.beat > 0 {
             self.beat -= 1;
             return;
@@ -506,6 +662,17 @@ impl Raid {
             send_raid_bar(world, viewer, &name, share);
         }
     }
+}
+
+fn villagers_of(world: &World, village: VillageId) -> Vec<Entity> {
+    let village = world.resource::<Villages>().get(village);
+    village.map_or_else(Vec::new, |village| village.villagers().to_vec())
+}
+
+/// The villagers of `village` hide.
+fn hide(world: &mut World, village: VillageId) {
+    let villagers = villagers_of(world, village);
+    alarm(world, &villagers);
 }
 
 fn health_of(world: &World, raider: Entity) -> f32 {

@@ -31,6 +31,8 @@ pub enum HostileError {
         "melee_attack reach_multiplier {0}: only 0 (chase without hitting, the creeper's) is implemented, the goal's reach is not measured"
     )]
     MeleeReachMultiplier(f32),
+    #[error("delayed_attack require_complete_path is not implemented")]
+    CompletePath,
     #[error("burns_in_daylight protection slot {0:?} is not a head, chest, legs or feet slot")]
     ProtectionSlot(EquipmentSlot),
     #[error(transparent)]
@@ -73,6 +75,16 @@ pub enum MeleeReach {
     Stomp {
         reach_multiplier: f64,
         no_damage_range_multiplier: f64,
+    },
+    /// `behavior.delayed_attack`, the ravager's: the reach of a stomp, but the
+    /// hit lands `hit_ticks` after the swing began, if the target is still in
+    /// reach. The goal's cooldown is the length of the swing. Provisional: the
+    /// published text gives the reach only as a multiple of the mob's size.
+    Delayed {
+        reach_multiplier: f64,
+        hit_ticks: i32,
+        /// Played where the hit lands.
+        sound: Option<&'static str>,
     },
     /// `behavior.melee_attack` with `reach_multiplier` 0, the creeper's
     /// ("this prevents creepers from occasionally performing melee
@@ -210,6 +222,7 @@ pub fn register_component_kinds(
     })?;
     insert(builder, compile_melee_box_attack)?;
     insert(builder, compile_stomp_attack)?;
+    insert(builder, compile_delayed_attack)?;
     insert(builder, compile_melee_attack)?;
     insert(builder, compile_nearest_attackable_target)?;
     insert(builder, |b: body::BehaviorHurtByTarget| {
@@ -385,6 +398,42 @@ fn compile_stomp_attack(b: body::BehaviorStompAttack) -> Result<MeleeAttackGoal,
         inner_boundary_sq: f64::from(b.path_inner_boundary * b.path_inner_boundary),
         outer_boundary_sq: f64::from(b.path_outer_boundary * b.path_outer_boundary),
         melee_fov: None,
+        y_max_head_rotation: b.y_max_head_rotation,
+        on_attack: optional_event(b.on_attack)?,
+        on_kill: optional_event(b.on_kill)?,
+        random_stop_interval: b.random_stop_interval,
+        speed_multiplier: b.speed_multiplier,
+        track_target: b.track_target,
+    })
+}
+
+fn compile_delayed_attack(b: body::BehaviorDelayedAttack) -> Result<MeleeAttackGoal, HostileError> {
+    if !b.attack_types.is_empty() {
+        return Err(HostileError::AttackTypes(b.attack_types));
+    }
+    if b.require_complete_path {
+        return Err(HostileError::CompletePath);
+    }
+    let swing = seconds_to_ticks(b.attack_duration).max(1);
+    Ok(MeleeAttackGoal {
+        priority: b.priority,
+        controls: controls(&b.control_flags, GoalControls::MOVE | GoalControls::LOOK),
+        reach: MeleeReach::Delayed {
+            reach_multiplier: f64::from(b.reach_multiplier),
+            hit_ticks: ((swing as f32 * b.hit_delay_pct) as i32).clamp(1, swing),
+            sound: b.sound_event.sound_name(),
+        },
+        attack_once: b.attack_once,
+        can_spread_on_fire: b.can_spread_on_fire,
+        cooldown_ticks: swing,
+        min_path_ticks: seconds_to_ticks(b.min_path_time),
+        max_path_ticks: seconds_to_ticks(b.max_path_time),
+        path_fail_ticks: seconds_to_ticks(b.path_fail_time_increase),
+        inner_boundary_ticks: seconds_to_ticks(b.inner_boundary_time_increase),
+        outer_boundary_ticks: seconds_to_ticks(b.outer_boundary_time_increase),
+        inner_boundary_sq: f64::from(b.path_inner_boundary * b.path_inner_boundary),
+        outer_boundary_sq: f64::from(b.path_outer_boundary * b.path_outer_boundary),
+        melee_fov: Some(b.melee_fov),
         y_max_head_rotation: b.y_max_head_rotation,
         on_attack: optional_event(b.on_attack)?,
         on_kill: optional_event(b.on_kill)?,
