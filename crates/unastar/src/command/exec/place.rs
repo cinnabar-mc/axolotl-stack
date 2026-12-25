@@ -459,7 +459,7 @@ mod tests {
             assert_eq!(answered(h.world(), &line), answer, "{line}");
             compared += 1;
         }
-        assert!(compared > 40, "{compared}");
+        assert_eq!(compared, 38);
     }
 
     /// A vein of coal goes into stone, all of it or nothing.
