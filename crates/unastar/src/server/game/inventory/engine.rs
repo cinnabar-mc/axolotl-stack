@@ -227,8 +227,6 @@ struct ExpectedConsumption {
     ui_slot: u8,
     stack: ItemStack,
     remaining: u8,
-    /// The request may leave it out.
-    optional: bool,
 }
 
 /// Unsupported native contracts stay distinct from a mismatching grid. In
@@ -583,7 +581,6 @@ impl Request<'_, '_> {
                         .get(self.stores, (Store::Ui, usize::from(ui_slot)))
                         .clone(),
                     remaining,
-                    optional: false,
                 }
             })
         });
@@ -614,7 +611,11 @@ impl Request<'_, '_> {
                     .as_ref()
                     .is_some_and(|expected| usize::from(expected.ui_slot) == index)
             })
-            .ok_or(Status::Consumeditemnotallowed)?;
+            .ok_or(match self.station_use {
+                // BDS 1.26.51 to a creative player who names lapis.
+                Some(StationUse::Enchant { .. }) => Status::Failedtomatchexpectedslotconsumeditem,
+                _ => Status::Consumeditemnotallowed,
+            })?;
         let expected = self.consumption[expected_index]
             .as_ref()
             .expect("matched expected input");
@@ -650,7 +651,7 @@ impl Request<'_, '_> {
             .consumption
             .iter()
             .flatten()
-            .any(|expected| expected.remaining != 0 && !expected.optional)
+            .any(|expected| expected.remaining != 0)
         {
             return Err(Status::Expecteditemslotnotfullyconsumed);
         }

@@ -12,8 +12,11 @@
 //! - The random teleport timer starts expired, so a mob makes its first
 //!   attempt in the tick it spawned; every attempt redraws it uniformly
 //!   between the minimum and maximum random teleport time. Each tick the
-//!   timer has not run out, a roll of the light or the dark chance (the
-//!   feet block's brightness) makes an attempt too.
+//!   timer has not run out, a roll makes an attempt too: of the light chance
+//!   where it is bright, block light included, and the sky open; of the dark
+//!   chance where it is dark; of none in a bright spot under a roof. The
+//!   time of day counts by its light only
+//!   (`testdata/bds-1.26.51-enderman-more.json`).
 //! - A mob whose target is farther than `target_distance` rolls the
 //!   target chance each tick and aims a teleport that far toward it (off by
 //!   up to 4, 8 and 4 blocks); a failed aim falls back to a random attempt
@@ -54,6 +57,7 @@ use crate::entity::mob::state::{AttackTarget, Dead};
 use crate::entity::systems::physics::{collides_with_blocks, living_liquid};
 use crate::entity::systems::{BlockSource, LayeredBlocks};
 use crate::registry::collision::{Aabb, block_collision_aabbs};
+use crate::world::{clock, light};
 
 /// When a mob's random teleport timer runs out (absent: it has run out).
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
@@ -97,11 +101,7 @@ pub fn tick_random_teleports(
             });
             true
         } else {
-            let chance = if in_light(world, mob) {
-                config.light_chance
-            } else {
-                config.dark_chance
-            };
+            let chance = roll_chance(world, mob, &config);
             world.resource_mut::<EntityRandom>().0.r#gen::<f32>() < chance
         };
         if attempt {
@@ -148,14 +148,21 @@ fn chase(world: &mut World, mob: Entity, config: &TeleportConfig) {
     }
 }
 
-/// The light roll applies at the feet block's brightness of at least
-/// [`TELEPORT_LIGHT_BRIGHTNESS`] (sky light only: no capture has a block
-/// light source).
-fn in_light(world: &World, mob: Entity) -> bool {
-    world.get::<Position>(mob).is_some_and(|feet| {
-        crate::world::clock::sky_brightness(world, feet.0.floor().as_ivec3())
-            >= TELEPORT_LIGHT_BRIGHTNESS
-    })
+/// The chance a tick makes an attempt on top of the timer: the dark one where
+/// the light at the feet is below [`TELEPORT_LIGHT_BRIGHTNESS`], else the
+/// light one under the open sky and none under a roof. The sky is open where
+/// no block above takes any of its light.
+fn roll_chance(world: &World, mob: Entity, config: &TeleportConfig) -> f32 {
+    let Some(feet) = world.get::<Position>(mob).map(|p| p.0.floor().as_ivec3()) else {
+        return 0.0;
+    };
+    if light::brightness(world, feet) < TELEPORT_LIGHT_BRIGHTNESS {
+        config.dark_chance
+    } else if clock::sky_brightness_with_darken(world, feet, 0) == light::MAX_LIGHT {
+        config.light_chance
+    } else {
+        0.0
+    }
 }
 
 /// A hurt mob with `minecraft:teleport` makes [`HURT_TELEPORT_ATTEMPTS`]

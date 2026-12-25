@@ -58,6 +58,17 @@ pub struct RaknetListenerConfig {
     /// `Vanilla` counts reliable data until its ACK.
     pub max_queued_reliable_bytes: usize,
 
+    /// Maximum received bytes one session may hold (fragments of incomplete
+    /// messages, messages waiting for an earlier one, and messages the
+    /// application has not read) before it is disconnected (`QueueTooLong`).
+    /// It must leave room for one message of `max_split_parts` fragments.
+    pub max_inbound_bytes: usize,
+
+    /// Maximum received bytes all sessions together may hold. Checked every
+    /// maintenance tick: over it, each session holding more than an even
+    /// share is disconnected (`QueueTooLong`).
+    pub max_total_inbound_bytes: usize,
+
     /// Initial advertisement string.
     pub advertisement: Vec<u8>,
 
@@ -113,6 +124,9 @@ impl Default for RaknetListenerConfig {
             session_timeout: Duration::from_secs(5),
             session_stale: Duration::from_secs(5),
             max_queued_reliable_bytes: 1024 * 1024, // Reduced from 4MB to 1MB per session
+            // The largest message (512 fragments) is about 732 KiB.
+            max_inbound_bytes: 2 * 1024 * 1024,
+            max_total_inbound_bytes: 128 * 1024 * 1024,
             advertisement: b"MCPE;Tokio-Raknet Default Advertisement;527;1.19.1;0;10;13253860892328930865;Tokio Raknet;Survival;1;19132;19133".to_vec(),
             max_ordering_channels: constants::MAXIMUM_ORDERING_CHANNELS as usize,
             ack_queue_capacity: 1024,
@@ -149,6 +163,16 @@ impl RaknetListenerConfig {
             self.max_queued_reliable_bytes > 0,
             "max_queued_reliable_bytes",
             "must be positive",
+        )?;
+        require_config(
+            self.max_inbound_bytes > 0,
+            "max_inbound_bytes",
+            "must be positive",
+        )?;
+        require_config(
+            self.max_total_inbound_bytes >= self.max_inbound_bytes,
+            "max_total_inbound_bytes",
+            "must not be below max_inbound_bytes",
         )?;
         require_config(
             self.ping_rate_limit_per_ip == 0 || self.ping_rate_limit_max_entries > 0,
@@ -503,7 +527,14 @@ async fn run_listener_muxer(
                     }
                     sessions.contains_key(peer)
                 });
-                tick_sessions(&socket, &mut sessions, &new_conn_tx, &mut send_buf).await;
+                tick_sessions(
+                    &socket,
+                    &mut sessions,
+                    &new_conn_tx,
+                    config.max_total_inbound_bytes,
+                    &mut send_buf,
+                )
+                .await;
                 // Session expiry is maintenance work, not an ACK wake scan.
                 ack_schedule
                     .deadlines
@@ -699,6 +730,11 @@ mod tests {
         config.max_mtu = 1492;
         assert!(config.validate().is_ok());
         config.max_ordering_channels = 0;
+        assert!(config.validate().is_err());
+        config = RaknetListenerConfig {
+            max_total_inbound_bytes: 1024,
+            ..Default::default()
+        };
         assert!(config.validate().is_err());
     }
 

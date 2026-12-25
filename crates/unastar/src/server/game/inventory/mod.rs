@@ -2353,6 +2353,33 @@ mod grid_transaction_tests {
         (world, player, rx)
     }
 
+    /// BDS 1.26.51 crafts a recipe the player has not unlocked under every pair
+    /// of the two recipe rules, in every mode
+    /// (`crafting/testdata/bds-1.26.51-recipe-unlocks.json`, 78 crafts).
+    #[test]
+    fn a_locked_recipe_is_crafted_whatever_the_rules_say_like_bds() {
+        use crate::world::rules::{GameRule, GameRules};
+
+        for (limited, unlock) in [(true, true), (true, false), (false, true), (false, false)] {
+            let (mut world, player, mut rx) = queued(false);
+            let mut rules = GameRules::default();
+            rules.set(GameRule::DoLimitedCrafting, limited);
+            rules.set(GameRule::RecipesUnlock, unlock);
+            world.insert_resource(rules);
+            apply(&mut world);
+            let McpePacketData::ItemStackResponsePacket(packet) = rx.try_recv().unwrap().data
+            else {
+                panic!("one grouped response")
+            };
+            assert_eq!(packet.responses[0].result, EnumsItemStackNetResult::Success);
+            let ui = &world.get::<PlayerUi>(player).unwrap().0;
+            assert_eq!(ui.item(28).unwrap().count, 1);
+            // The second request of the packet moved the planks to slot 2.
+            let main = &world.get::<MainInventory>(player).unwrap().0;
+            assert_eq!(main.item(2).unwrap().count, 4);
+        }
+    }
+
     #[test]
     fn grid_craft_and_same_packet_followup_share_one_ordered_response() {
         let (world, player, mut rx) = run(false);

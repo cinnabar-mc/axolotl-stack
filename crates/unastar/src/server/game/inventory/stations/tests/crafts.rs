@@ -824,6 +824,8 @@ fn the_stonecutter_cuts_as_often_as_asked() {
 
 // ── Enchanting table ────────────────────────────────────────────────────────
 
+mod enchant_requests;
+
 /// First network ID of the offers under test.
 const FIRST_OFFER: u32 = 90_000;
 
@@ -882,17 +884,15 @@ fn an_enchant_applies_the_offer_shown_for_its_price() {
 
 #[test]
 fn a_creative_player_enchants_without_levels_or_lapis() {
-    // The lapis slot empty; lapis there but left alone; lapis there and paid.
-    for (there, paid, left) in [(0, 0, 0), (5, 0, 5), (5, 3, 2)] {
+    // The lapis slot empty; lapis there but left alone.
+    for there in [0, 5] {
         let (mut bench, sword, lapis) = table(5);
         if there == 0 {
             bench.ui.set_item(15, ItemStack::empty()).unwrap();
         }
         let request = |id| {
-            let mut actions = enchant(2, sword, lapis, paid)(id);
-            if paid == 0 {
-                actions.remove(2);
-            }
+            let mut actions = enchant(2, sword, lapis, 0)(id);
+            actions.remove(2);
             actions
         };
         bench.levels = 0;
@@ -905,7 +905,7 @@ fn a_creative_player_enchants_without_levels_or_lapis() {
             offer.enchantments
         );
         assert!(bench.held(14).is_empty());
-        assert_eq!(bench.held(15).count, left);
+        assert_eq!(bench.held(15).count, there);
     }
 }
 

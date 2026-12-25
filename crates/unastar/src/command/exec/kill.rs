@@ -50,14 +50,15 @@ pub fn run(ctx: &mut CommandContext<'_>, args: KillArgs) -> CommandResult {
     Ok(output.with_count(killed.len()))
 }
 
-/// Override damage of the mob's whole health, as `/kill` deals it (it ignores
-/// the hurt timer); returns whether the mob died.
+/// Override damage of the mob's whole health and more, as `/kill` deals it (it
+/// ignores the hurt timer, and Protection may take 80 % of it); returns whether
+/// the mob died.
 fn kill_mob(world: &mut World, mob: Entity) -> bool {
     let Some(health) = world.get::<Health>(mob).map(|h| h.current) else {
         return false;
     };
     let hit = Hit {
-        damage: health,
+        damage: health * 8.0,
         cause: unastar_data::actor_components::body::ActorDamageCause::Override,
         attacker: None,
         by_player: false,
