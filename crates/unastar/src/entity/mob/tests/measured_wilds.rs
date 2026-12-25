@@ -22,12 +22,15 @@ use crate::registry::BlockRegistry;
 use crate::registry::block::StateValue;
 use crate::world::rules::Difficulty;
 
+/// `[tick, crop, growth left]` of each bite.
+type Bites = Vec<(u32, String, i32)>;
+
 #[derive(Deserialize)]
 struct Table {
     /// Block: the horns that fell, and the rams against it.
     horns: BTreeMap<String, (u32, u32)>,
-    /// By the growth the field had: a run each, `[tick, crop, growth left]`.
-    carrots: BTreeMap<String, Vec<Vec<(u32, String, i32)>>>,
+    /// By the growth the field had, a run each.
+    carrots: BTreeMap<String, Vec<Bites>>,
     /// `<whom> <blocks off>, <blocks up> up`: the tick each state came first. The
     /// other came at 60 and left at 300.
     armadillos: BTreeMap<String, BTreeMap<String, u32>>,
