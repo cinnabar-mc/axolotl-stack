@@ -38,6 +38,8 @@ pub struct Inputs<'a> {
     pub bedrock_biome_ids: &'a BTreeMap<String, u32>,
     /// `java_data/biome_parameters_overworld.json`.
     pub biome_parameters: &'a super::data::biome_parameters::BiomeParameters,
+    /// `java_data/biome_parameters_overworld_bedrock.json`.
+    pub bedrock_biome_points: &'a super::data::biome_parameters::BiomeParameters,
     /// `java_data/biome_parameters_nether.json`.
     pub nether_biome_parameters: &'a super::data::biome_parameters::BiomeParameters,
     /// `worldgen_data/configured_carver`.
@@ -193,11 +195,18 @@ pub fn emit_all(output_dir: &Path, inputs: &Inputs<'_>) -> Result<(), Box<dyn st
     )?;
     modules.public(
         "overworld_biome_source",
-        biome_source::emit("overworld", inputs.biome_parameters)?,
+        biome_source::emit(
+            "overworld",
+            inputs.biome_parameters,
+            Some(biome_source::Bedrock {
+                points: inputs.bedrock_biome_points,
+                ids: inputs.bedrock_biome_ids,
+            }),
+        )?,
     )?;
     modules.public(
         "nether_biome_source",
-        biome_source::emit("nether", inputs.nether_biome_parameters)?,
+        biome_source::emit("nether", inputs.nether_biome_parameters, None)?,
     )?;
 
     // TheEndBiomeSource has five fixed biome slots, not multi-noise parameter points.

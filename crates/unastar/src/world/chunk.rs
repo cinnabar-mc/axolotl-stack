@@ -1226,6 +1226,19 @@ impl Chunk {
         }
     }
 
+    /// Set the biomes of a chunk whose biomes are the same at every height, by
+    /// block column (`z * 16 + x`).
+    pub fn set_column_biomes(&mut self, biomes: &[u32; 256]) {
+        self.revision.touch();
+        let section = if biomes.iter().all(|&id| id == biomes[0]) {
+            PalettedStorage::single_block(biomes[0])
+        } else {
+            let dense: [u32; BLOCKS_PER_SUBCHUNK] = std::array::from_fn(|i| biomes[i & 0xff]);
+            PalettedStorage::from_dense_yzx(&dense)
+        };
+        self.biomes.fill(section);
+    }
+
     /// The biomes of every section there is memory for, in the network
     /// format of [`Self::encode_own_biomes`].
     pub fn encode_biomes(&self) -> Vec<u8> {

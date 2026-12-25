@@ -62,6 +62,19 @@ native-correctness rule (`crates/unastar_bedrock_codegen/README.md`, "Java-exact
 
 ## More Information
 
+**Reach (added 2026-12-25): the Overworld only.** Everything measured above is Overworld terrain. BDS's Nether and End do
+not follow Java's noise at the same seed. Held against 100 saved BDS 1.26.51 chunks of each dimension (seed 12345,
+`crates/unastar/tests/fixtures/bds_1_26_51_seed_12345_nether.json` and `_end.json`):
+
+| | Java's noise | The world seed's 32-bit Mersenne Twister |
+|---|---:|---:|
+| Nether biomes alike | 13 % (five biomes: chance) | 99.98 % |
+| Nether blocks that are open or rock like BDS's | 67 % | all but BDS's caves and 9 of 3.3 million |
+| End stone of the sampled outer island that is there | none | all of it |
+
+The Bedrock-style Nether and End therefore have terrain of their own (`bedrock/nether_noise.rs`, `bedrock/end.rs`) and do
+not use the shared backend. The Nether also needs the height shape Java had before 1.16; the End keeps Java's formula.
+
 Accepted by the owner on 2026-11-17: decision 0032 is `superseded by 0053`, and the
 `worldgen-pipeline` requirement "Two numeric backends selected per generator" changed as the
 change's delta spec describes.

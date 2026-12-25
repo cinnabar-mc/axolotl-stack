@@ -2067,6 +2067,10 @@ seed = 12345
 ```
 
 Startup rejects this configuration if `bedrock-worldgen` was not compiled in.
+
+A Bedrock-style world saved before 2026-12-25 keeps its chunks, and new ones beside them differ in snow, icebergs, badlands
+pillars, camps and two biomes (`sulfur_caves`, `dappled_forest`); with a seed below 0 or over 32 bits also in caves and features.
+
 Both editions use the same `Generator`/`ChunkPipeline` and bounded generation pool.
 Native Java retains chronological source-world decoration; Bedrock retains
 independent cached decoration replay. Bedrock's proto stage uses shared

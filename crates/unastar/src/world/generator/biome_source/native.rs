@@ -58,7 +58,7 @@ pub fn sample_biome_native<N: NoiseSource>(
 pub(super) fn fill_lattice(
     bounds: Range<i32>,
     mut target: impl FnMut(usize, i32, usize) -> [i64; 7],
-    mut lookup: impl FnMut(&[i64; 7]) -> JavaBiome,
+    mut lookup: impl FnMut(&[i64; 7]) -> NativeBiome,
 ) -> QuartBiomes {
     let mut biomes = QuartBiomes::filled(0);
     biomes.set_block_bounds(bounds.clone());
@@ -75,7 +75,7 @@ pub(super) fn fill_lattice(
                         _ => lookup(&target),
                     };
                     previous = Some((target, biome));
-                    biomes.set(qx, qy, qz, biome as NativeBiome);
+                    biomes.set(qx, qy, qz, biome);
                 }
             }
         }
@@ -157,7 +157,7 @@ pub fn fill_overworld_native<N: NoiseSource>(
     let biomes = fill_overworld_native_with(noises, pos, flat, columns, |target| {
         let (biome, found) = noise::overworld_biome_source::find_traced(target);
         trace.record(found.leaf, found.unique);
-        biome
+        biome as NativeBiome
     });
     trace.finish(biomes, noise::overworld_biome_source::restore)
 }
@@ -168,7 +168,7 @@ pub(crate) fn fill_overworld_native_with<N: NoiseSource>(
     pos: ChunkPos,
     flat: &noise::FlatCacheGrid,
     columns: &noise::ColumnContextGrid,
-    lookup: impl FnMut(&[i64; 7]) -> JavaBiome,
+    lookup: impl FnMut(&[i64; 7]) -> NativeBiome,
 ) -> QuartBiomes {
     let columns: [_; 16] =
         std::array::from_fn(|i| columns.get((i % 4) * 4, (i / 4) * 4).as_scalar());
@@ -228,7 +228,7 @@ pub fn fill_nether_native<N: NoiseSource>(noises: &N, pos: ChunkPos) -> NativeFi
         |target| {
             let (biome, found) = noise::nether_biome_source::find_traced(target);
             trace.record(found.leaf, found.unique);
-            biome
+            biome as NativeBiome
         },
     );
     trace.finish(biomes, noise::nether_biome_source::restore)
