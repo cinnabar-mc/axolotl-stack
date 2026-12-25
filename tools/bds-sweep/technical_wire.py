@@ -253,6 +253,35 @@ def seen(run: Path) -> dict:
     return {f'seen: {name}': rows for name, rows in out.items()}
 
 
+def mounts(run: Path) -> dict:
+    """By scene, what its own rider was sent: `corrections` of the vehicle as `boats` has them without yaw, `links` (`[input since the first mark, vehicle, rider, type,
+    immediate, rider's wish, turning]`), and `seat`, the rider's actor data 56 to 60 and what they become."""
+    out: dict[str, list] = {}
+    for folder in sorted(path for path in run.with_suffix('').iterdir() if path.is_dir()):
+        kinds, label, start = {}, None, 0
+        for line in dump(run, 'CorrectPlayerMovePrediction,Text,SetActorLink,SetActorData,AddActor', folder.name):
+            head = line.split(' ', 1)[0]
+            tick = int(head) if head.isdigit() else 0
+            if 'AddActorPacket(AddActorPacket' in line:
+                kinds[re.search(r'actor_unique_id: (-?\d+)', line)[1]] = re.search(r'actor_type: "minecraft:([^"]+)"', line)[1]
+            elif mark := re.search(rf'bds-sweep:mark (.*?) @{folder.name} ([^;"\\]*)', line):
+                if mark[1] != label:
+                    label, start = mark[1], tick
+                    out[label] = []
+                out[label].append([tick - start, 'mark', mark[2].strip()])
+            elif label is None:
+                continue
+            elif 'prediction_type: Vehicle' in line:
+                place, speed = ([round(float(number), 5) for number in re.search(name + r': Vec3 \{ x: ([-\d.e]+), y: ([-\d.e]+), z: ([-\d.e]+)', line).groups()] for name in ('pos', 'pos_delta'))
+                out[label].append([tick - start, 'correction', [int(re.search(r'inputtick: (\d+)', line)[1]) - start, *place, *speed]])
+            elif 'SetActorLinkPacket(' in line:
+                vehicle, rider = re.findall(r'actor_unique_id: (-?\d+)', line)[:2]
+                out[label].append([tick - start, 'link', [kinds.get(vehicle, '?'), kinds.get(rider, 'player'), *re.search(r'type_: (\w+), immediate: (\w+), passenger_initiated: (\w+)', line).groups()]])
+            elif 'SetActorDataPacket(' in line and (seat := re.findall(r'DataItemEntry \{ id: (5[6-9]|60), payload: \w+\(\w+ \{ type_: \w+, value: ((?:Vec3 \{[^}]*\}|[^}])*)\}', line)):
+                out[label].append([tick - start, 'seat of ' + re.search(r'actor_runtime_id: (\d+)', line)[1], ' '.join(f'{key}: {value.strip()}' for key, value in seat)])
+    return {f'wire: {label}': rows for label, rows in out.items()}
+
+
 def left(run: Path) -> dict:
     """By player, what the last whole send of its screens' slots (window 124) holds, without the cursor."""
     rows = []
@@ -381,7 +410,7 @@ def blob(line: str) -> bytes:
 def main() -> None:
     kind, run = sys.argv[1], Path(sys.argv[2])
     cases = json.loads(run.read_text(encoding='utf-8'))
-    for name, rows in {'riders': riders, 'trading': trading, 'night': night, 'boats': boats, 'seen': seen, 'claims': claims, 'raid': raid, 'left': left, 'watchers': watchers}[kind](run).items():
+    for name, rows in {'riders': riders, 'trading': trading, 'night': night, 'boats': boats, 'seen': seen, 'claims': claims, 'raid': raid, 'left': left, 'watchers': watchers, 'mounts': mounts}[kind](run).items():
         cases[name] = {'rows': rows}
         print(name, len(rows))
     run.write_text(json.dumps(cases, indent=1), encoding='utf-8')

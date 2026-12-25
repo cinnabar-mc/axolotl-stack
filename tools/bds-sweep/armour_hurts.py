@@ -36,6 +36,9 @@ WORN_BURNING = {
     'Fire Protection I': [FIRE_PROOF.format('chest', 'chestplate', 1)], 'Fire Protection II': [FIRE_PROOF.format('chest', 'chestplate', 2)],
     'Fire Protection IV': [FIRE_PROOF.format('chest', 'chestplate', 4)],
     'Fire Protection IV and I': [FIRE_PROOF.format('chest', 'chestplate', 4), FIRE_PROOF.format('feet', 'boots', 1)],
+    'Fire Protection II and I': [FIRE_PROOF.format('chest', 'chestplate', 2), FIRE_PROOF.format('feet', 'boots', 1)],
+    'Fire Protection I on all four': [FIRE_PROOF.format(slot, piece, 1) for slot, piece in SLOTS.items()],
+    'Fire Protection IV and II': [FIRE_PROOF.format('chest', 'chestplate', 4), FIRE_PROOF.format('feet', 'boots', 2)],
 }
 CAUSES = ['entity_attack', 'projectile', 'fire', 'fire_tick', 'lava', 'magic', 'fall', 'contact']
 # (amount, cause) of the first and of the second hurt; `fist` is a blow of another player.
@@ -71,6 +74,11 @@ def script(leaves: bool) -> str:
                      *((tick, 'A', 'input' if count else 'noinput') for tick in range(260) for count in [inputs[tick >= stays]] for _ in range(max(count, 1))),
                      (260, 'A', 'cmd /setblock 0 -60 0 water'), (263, 'A', 'cmd /setblock 0 -60 0 air')]
             trial('leaves', f'leaves after {stays}, {name}, inputs a tick {inputs[0]} then {inputs[1]}', n, wear, lines, 266)
+        # In the fire again for a tick or two while the first burning goes on: does that set it anew?
+        for again in (1, 2):
+            lines = [(-19, 'A', 'cmd /gamerule dofiretick false'), (-19, 'A', 'cmd /setblock 0 -61 0 netherrack'), (0, 'A', 'cmd /setblock 0 -60 0 fire'), (10, 'A', 'cmd /setblock 0 -60 0 air'),
+                     (70, 'A', 'cmd /setblock 0 -60 0 fire'), (70 + again, 'A', 'cmd /setblock 0 -60 0 air'), (260, 'A', 'cmd /setblock 0 -60 0 water'), (263, 'A', 'cmd /setblock 0 -60 0 air')]
+            trial('leaves', f'leaves after 10, is back in the fire from 70 for {again}', n, NONE, lines, 266)
     for n in range(0 if leaves else 2):
         for fire, floor in (('fire', 'netherrack'), ('soul_fire', 'soul_soil')):
             for name, wear in WORN.items():

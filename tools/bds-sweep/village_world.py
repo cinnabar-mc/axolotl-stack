@@ -3,7 +3,7 @@
     python tools/bds-sweep/village_world.py make SERVER_EXE FOLDER [--minutes 21]    our server makes the world, no BDS
     python tools/bds-sweep/village_world.py bds FOLDER COPY [--ticks 200]            BDS plays a copy of it, called COPY
     python tools/bds-sweep/village_world.py ours SERVER_EXE FOLDER COPY              our server plays that copy again
-    python tools/bds-sweep/village_world.py dump WORLD                               every `VILLAGE_` record, a leaf a line
+    python tools/bds-sweep/village_world.py dump WORLD                               every `VILLAGE_` record and every villager, golem and cat, a leaf a line
     python tools/bds-sweep/village_world.py diff WORLD WORLD
 
 `make`: a flat world with 20 beds, 10 villagers, 10 job sites and a bell, and 200 blocks east of it a second village of one villager and one bed. The first
@@ -198,6 +198,15 @@ def make(exe: Path, folder: Path, minutes: float) -> None:
     print('made', folder / 'worlds' / LEVEL)
 
 
+def visit_fletcher(say) -> None:
+    """The first villager's trade screen, for the client's capture."""
+    for line in (f'tp {PLAYER} @e[name=v0]', order('interact-named v0')):
+        say(line)
+        time.sleep(1.5)
+    say(order('close-inventory'))
+    time.sleep(1)
+
+
 def bds(folder: Path, copy: str, ticks: int) -> None:
     import bds_runtime
     world = bds_runtime.SERVER / 'worlds' / copy
@@ -216,6 +225,7 @@ def bds(folder: Path, copy: str, ticks: int) -> None:
                 for line in ('testfor @e[type=iron_golem]', 'testfor @e[type=cat]', 'testfor @e[type=villager_v2]'):
                     server.command(line)
                 time.sleep(1)
+                visit_fletcher(server.command)
             finally:
                 player.terminate()
                 player.wait()
@@ -238,6 +248,7 @@ def ours(exe: Path, folder: Path, copy: str) -> None:
             time.sleep(20)
             server.say('testfor @e[type=iron_golem]', 'testfor @e[type=cat]', 'testfor @e[type=villager_v2]')
             time.sleep(2)
+            visit_fletcher(server.say)
         finally:
             player.terminate()
             player.wait()
@@ -245,8 +256,18 @@ def ours(exe: Path, folder: Path, copy: str) -> None:
 
 
 def dump(world: Path) -> dict[str, list[str]]:
-    """Every village record, by its key, a leaf a line."""
-    return {key.decode(): le_nbt.flat(le_nbt.read(value)[1]) for key, value in sorted(leveldb_read.read_db(world / 'db').items()) if key.startswith(b'VILLAGE_')}
+    """Every village record by its key and every actor of a village by its name, a leaf a line; where an actor is and how it moves is left out."""
+    found = {}
+    for key, value in sorted(leveldb_read.read_db(world / 'db').items()):
+        if key.startswith(b'VILLAGE_'):
+            found[key.decode()] = le_nbt.flat(le_nbt.read(value)[1])
+        elif key.startswith(b'actorprefix'):
+            tag = le_nbt.read(value)[1]
+            record = le_nbt.plain(tag)
+            if record.get('identifier') in ('minecraft:villager_v2', 'minecraft:iron_golem', 'minecraft:cat'):
+                found[f'{record["identifier"][10:]} {record.get("CustomName") or record.get("UniqueID")}'] = [
+                    line for line in le_nbt.flat(tag) if not re.match(r'(Pos|Motion|Rotation|FallDistance|BodyRot|OnGround|Air)\b', line)]
+    return found
 
 
 def diff(one: Path, two: Path) -> None:

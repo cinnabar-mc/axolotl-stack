@@ -384,6 +384,8 @@ enum Order {
     Resync,
     /// Offset the position attacks claim.
     Claim([f32; 3]),
+    /// The point of the actor every click and attack names from now on.
+    ClaimHit([f32; 3]),
     /// Name this hotbar slot (and its item) in attacks; `None`: the held one.
     ClaimSlot(Option<u8>),
     /// Leave the server.
@@ -843,6 +845,10 @@ fn parse_order(text: &str) -> Option<Order> {
             let values = decimals(words, 3)?;
             return Some(Order::Claim([values[0], values[1], values[2]]));
         }
+        "claim-hit" => {
+            let values = decimals(words, 3)?;
+            return Some(Order::ClaimHit([values[0], values[1], values[2]]));
+        }
         "claim-slot" => {
             let word = words.next()?;
             if word.starts_with("off") {
@@ -1281,6 +1287,8 @@ struct Player {
     uuid: uuid::Uuid,
     /// Added to the position attacks claim (`claim`).
     claim_offset: [f32; 3],
+    /// Where on the actor clicks and attacks land, from its place (`claim-hit`).
+    claim_hit: [f32; 3],
     /// The hotbar slot attacks name instead of the held one (`claim-slot`).
     claim_slot: Option<u8>,
 }
@@ -1671,6 +1679,7 @@ impl Player {
             previous_controls: Controls::default(),
             uuid,
             claim_offset: [0.0; 3],
+            claim_hit: [0.0; 3],
             claim_slot: None,
         }
     }
@@ -1967,6 +1976,7 @@ impl Player {
                 ]);
             }
             Order::Claim(offset) => self.claim_offset = offset,
+            Order::ClaimHit(point) => self.claim_hit = point,
             Order::ClaimSlot(slot) => self.claim_slot = slot,
             Order::Resync => {
                 return Ok(vec![McpePacket::from(InventoryTransactionPacket {
@@ -2125,6 +2135,11 @@ impl Player {
                         .clone()
                         .unwrap_or_default(),
                     from_position: from,
+                    hit_position: Vec3 {
+                        x: self.claim_hit[0],
+                        y: self.claim_hit[1],
+                        z: self.claim_hit[2],
+                    },
                     ..Default::default()
                 },
             ),
@@ -3788,6 +3803,10 @@ mod tests {
         assert_eq!(
             parse_order("bds-sweep:offset 0 -450 300"),
             Some(Order::Offset([0, -450, 300]))
+        );
+        assert_eq!(
+            parse_order("bds-sweep:claim-hit 0 1.5 -0.25 ;"),
+            Some(Order::ClaimHit([0.0, 1.5, -0.25]))
         );
         assert_eq!(
             parse_order("bds-sweep:claim-speed 0 0 4000 ;"),

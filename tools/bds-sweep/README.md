@@ -191,6 +191,7 @@ send the same text with `tellraw <player> {"rawtext":[{"text":"bds-sweep:..."}]}
 | `bds-sweep:stop-sleeping` | `PlayerAction` StopSleeping: leave the bed, as the client's wake-up button does |
 | `bds-sweep:resync` | Send an inventory-mismatch transaction; BDS answers with the whole inventory (how an item a plugin set reaches the client) |
 | `bds-sweep:claim DX DY DZ` | Attacks claim a position this far (blocks) from the client's own, until the next `claim` |
+| `bds-sweep:claim-hit DX DY DZ` | Clicks and attacks name this point of the actor (blocks from its place; an armor stand goes by the height), until the next `claim-hit` |
 | `bds-sweep:claim-slot N` / `claim-slot off` | Attacks name hotbar slot `N` and its item whatever is held |
 | `bds-sweep:tick ID STEPS ;` | Lockstep only (see [Lockstep](#lockstep-pvp)): what every client sends now |
 | `bds-sweep:move F S` | Hold the movement keys: forward `F` (W positive) and strafe `S` (A positive), each -1..1, until the next `move` (`move 0 0` lets go) |

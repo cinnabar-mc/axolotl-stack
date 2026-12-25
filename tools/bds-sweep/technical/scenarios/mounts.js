@@ -51,6 +51,8 @@ const tracks = (c, t) => {
   const [m, r] = [c.mount.location, rider.location];
   c.change('rider', [round(r.x - m.x, 3), round(r.y - m.y, 3), round(r.z - m.z, 3)]);
 };
+// A mark that says whose it is: every client gets the marks of all.
+const say = (c, label) => c.mark(`@${c.rider} ${label}`);
 const keys = (forward, side) => (c) => c.order(c.rider, `move ${forward} ${side}`);
 // A mount in the middle of the block at `offset`, looking along `yaw`, equipped, and the scene's rider on it.
 const summon = (kind, offset = [0, 0, 0], yaw = -90) => (c) => {
@@ -110,7 +112,7 @@ if (MODE === 'steer') {
   };
   const steer = (kind, where, more) => {
     const add = (name, press, extra = {}) =>
-      scene(`${kind}${where}, ${name}`, 120, { kind, ...more, at: { 0: (c) => (c.mark(name), press(c)), 60: (c) => (keys(0, 0)(c), c.order(c.rider, 'sprint off')), ...extra } });
+      scene(`${kind}${where}, ${name}`, 120, { kind, ...more, at: { 0: (c) => (say(c, name), press(c)), 60: (c) => (keys(0, 0)(c), c.order(c.rider, 'sprint off')), ...extra } });
     for (const [name, [forward, side]] of Object.entries(KEYS)) add(name, keys(forward, side));
     add('forward, sprinting', (c) => (keys(1, 0)(c), c.order(c.rider, 'sprint on')));
     add('forward, looks 90 aside at 20', keys(1, 0), { 20: (c) => c.order(c.rider, 'look 0 0') });
@@ -131,7 +133,7 @@ if (MODE === 'steer') {
   for (const kind of ['pig', 'strider']) {
     scene(`${kind}, nothing in the hand, forward`, 100, { kind, lanes: dry, at: { '-10': (c) => c.run(`replaceitem entity ${c.rider} slot.weapon.mainhand 0 air`, false), 0: keys(1, 0) } });
     scene(`${kind}, no key`, 100, { kind, lanes: dry });
-    scene(`${kind}, the item used at 20`, 400, { kind, lanes: dry, at: { 20: (c) => (c.mark('boost'), c.order(c.rider, 'use')), 60: (c) => c.order(c.rider, 'use') } });
+    scene(`${kind}, the item used at 20`, 400, { kind, lanes: dry, at: { 20: (c) => (say(c, 'boost'), c.order(c.rider, 'use')), 60: (c) => c.order(c.rider, 'use') } });
   }
 }
 
@@ -158,7 +160,7 @@ if (MODE === 'ground') {
   };
   for (const kind of ['horse', 'camel', 'strider', 'pig', 'skeleton_horse'])
     for (const [name, lay] of Object.entries(GROUND))
-      scene(`${kind}, ${name}`, 110, { kind, build: (c) => (level(c), lay(c)), at: { 0: (c) => (c.mark(name), keys(1, 0)(c)), 80: keys(0, 0) } });
+      scene(`${kind}, ${name}`, 110, { kind, build: (c) => (level(c), lay(c)), at: { 0: (c) => (say(c, name), keys(1, 0)(c)), 80: keys(0, 0) } });
 }
 
 if (MODE === 'off') {
@@ -196,7 +198,7 @@ if (MODE === 'off') {
     c.change('seated', !!riding(c.mount)?.getRiders().length);
   };
   const leave = (kind, name, build, { yaw = -90, way = (c) => c.order(c.rider, 'dismount') } = {}) =>
-    scene(`${kind}, ${name}`, 34, { kind, yaw, build: (c) => (level(c), build(c)), each: where, at: { 0: (c) => (c.note('mount at', [...off(c, c.mount.location), round(c.mount.getRotation().y, 2)]), c.mark(name), way(c)) } });
+    scene(`${kind}, ${name}`, 34, { kind, yaw, build: (c) => (level(c), build(c)), each: where, at: { 0: (c) => (c.note('mount at', [...off(c, c.mount.location), round(c.mount.getRotation().y, 2)]), say(c, name), way(c)) } });
   for (const kind of ['horse', 'pig', 'camel', 'strider', 'boat', 'minecart', 'nautilus', 'happy_ghast']) {
     // A happy ghast is four blocks wide: the walls would stand in it.
     for (const [name, build] of Object.entries(kind === 'happy_ghast' ? {} : AROUND)) leave(kind, name, build);
@@ -218,7 +220,7 @@ if (MODE === 'on') {
         '-4': (c) => c.mount.teleport({ x: c.origin.x + 0.5, y: c.origin.y, z: c.origin.z + 0.5 }),
         '-16': (c) => c.run(`tp ${c.rider} ${round(c.origin.x + 0.5 - distance)} ${c.origin.y}.0 ${c.origin.z + 0.5} -90 0`),
         '-10': (c) => c.order(c.rider, `look ${look}`),
-        0: (c) => (c.note('apart', round(c.mount.location.x - c.player(c.rider).location.x, 3)), c.mark(name), c.order(c.rider, `interact-named ${c.mount.id}`)),
+        0: (c) => (c.note('apart', round(c.mount.location.x - c.player(c.rider).location.x, 3)), say(c, name), c.order(c.rider, `interact-named ${c.mount.id}`)),
         12: (c) => riding(c.mount)?.ejectRiders(),
       },
     });
@@ -245,15 +247,15 @@ if (MODE === 'falls') {
   const drop = (kind, height, name = `falls ${height}`, more = {}) =>
     scene(`${kind}, ${name}`, 90, {
       kind, from: [0, height, 0], each: hurt, build: (c) => (level(c), c.fill([-6, height - 1, -4], [4, height - 1, 4], 'stone')),
-      at: { 0: (c) => (c.mark(name), c.fill([-6, height - 1, -4], [4, height - 1, 4], 'air')), ...more },
+      at: { 0: (c) => (say(c, name), c.fill([-6, height - 1, -4], [4, height - 1, 4], 'air')), ...more },
     });
   for (const kind of ['horse', 'donkey', 'skeleton_horse', 'camel', 'pig', 'strider', 'llama', 'nautilus', 'boat', 'minecart'])
     for (const height of [3, 4, 5, 6, 8, 10, 15]) drop(kind, height);
   for (const kind of ['horse', 'pig']) {
     drop(kind, 10, 'falls 10, gets off after 6 ticks', { 6: (c) => c.order(c.rider, 'dismount') });
-    scene(`${kind}, dies under its rider`, 60, { kind, each: hurt, at: { 0: (c) => (c.mark('dies'), c.mount.kill()) } });
-    scene(`${kind}, is hurt under its rider`, 60, { kind, each: hurt, at: { 0: (c) => (c.mark('hurt'), c.mount.applyDamage(2, { cause: 'entityAttack', damagingEntity: c.player(RIDERS.find((name) => name !== c.rider)) })) } });
-    scene(`${kind}, its rider is hurt`, 60, { kind, each: hurt, at: { 0: (c) => (c.mark('rider hurt'), c.player(c.rider).applyDamage(2, { cause: 'entityAttack', damagingEntity: c.mount })) } });
+    scene(`${kind}, dies under its rider`, 60, { kind, each: hurt, at: { 0: (c) => (say(c, 'dies'), c.mount.kill()) } });
+    scene(`${kind}, is hurt under its rider`, 60, { kind, each: hurt, at: { 0: (c) => (say(c, 'hurt'), c.mount.applyDamage(2, { cause: 'entityAttack', damagingEntity: c.player(RIDERS.find((name) => name !== c.rider)) })) } });
+    scene(`${kind}, its rider is hurt`, 60, { kind, each: hurt, at: { 0: (c) => (say(c, 'rider hurt'), c.player(c.rider).applyDamage(2, { cause: 'entityAttack', damagingEntity: c.mount })) } });
   }
 }
 
@@ -307,14 +309,14 @@ if (MODE === 'report') {
       for (const walks of [false, true])
         scene(`${kind}, ${name}${walks ? ', walking' : ''}`, 80, {
           kind, report: 'ride server 0 0 0',
-          at: { 0: (c) => (c.mark(name), c.order(c.rider, `ride server ${x} ${y} ${z}`), walks && keys(1, 0)(c)), 60: (c) => (c.order(c.rider, 'ride server 0 0 0'), keys(0, 0)(c)) },
+          at: { 0: (c) => (say(c, name), c.order(c.rider, `ride server ${x} ${y} ${z}`), walks && keys(1, 0)(c)), 60: (c) => (c.order(c.rider, 'ride server 0 0 0'), keys(0, 0)(c)) },
         });
 }
 
 if (MODE === 'silent') {
   for (const kind of ['horse', 'camel', 'strider', 'pig', 'happy_ghast', 'boat'])
     for (const ticks of [1, 2, 5, 10, 20, 40, 80])
-      scene(`${kind}, silent for ${ticks}`, 160, { kind, at: { 0: (c) => (c.mark('forward'), keys(1, 0)(c)), 30: (c) => (c.mark(`silent ${ticks}`), c.order(c.rider, `pause ${ticks}`)), 130: keys(0, 0) } });
+      scene(`${kind}, silent for ${ticks}`, 160, { kind, at: { 0: (c) => (say(c, 'forward'), keys(1, 0)(c)), 30: (c) => (say(c, `silent ${ticks}`), c.order(c.rider, `pause ${ticks}`)), 130: keys(0, 0) } });
 }
 
 if (MODE === 'seats') {
@@ -330,15 +332,15 @@ if (MODE === 'seats') {
       kind, seated: false, lanes: [0], each: seats, build: level,
       at: {
         '-34': (c) => everybody(c, (name, n) => (c.run(`tp ${name} ${c.text([-2.5, 0, n - 1.5])} -90 0`), c.order(name, 'ride server 3000 3000 3000'), c.order(name, 'move 0 0'))),
-        ...Object.fromEntries([0, 1, 2, 3, 4].map((n) => [20 * n, (c) => (c.mark(`${n} gets on`), c.note(`${n} gets on`, riding(c.mount).addRider(c.player(RIDERS[n]))))])),
-        120: (c) => (c.mark('the first holds forward'), c.order(RIDERS[0], 'move 1 0')),
+        ...Object.fromEntries([0, 1, 2, 3, 4].map((n) => [20 * n, (c) => (say(c, `${n} gets on`), c.note(`${n} gets on`, riding(c.mount).addRider(c.player(RIDERS[n]))))])),
+        120: (c) => (say(c, 'the first holds forward'), c.order(RIDERS[0], 'move 1 0')),
         150: (c) => c.order(RIDERS[0], 'move 0 0'),
-        170: (c) => (c.mark('the second holds forward'), c.order(RIDERS[1], 'move 1 0')),
+        170: (c) => (say(c, 'the second holds forward'), c.order(RIDERS[1], 'move 1 0')),
         200: (c) => c.order(RIDERS[1], 'move 0 0'),
-        220: (c) => (c.mark('the first gets off'), c.order(RIDERS[0], 'dismount')),
-        250: (c) => (c.mark('the second holds forward again'), c.order(RIDERS[1], 'move 1 0')),
+        220: (c) => (say(c, 'the first gets off'), c.order(RIDERS[0], 'dismount')),
+        250: (c) => (say(c, 'the second holds forward again'), c.order(RIDERS[1], 'move 1 0')),
         280: (c) => c.order(RIDERS[1], 'move 0 0'),
-        300: (c) => (c.mark('the first gets on again'), c.note('the first gets on again', riding(c.mount).addRider(c.player(RIDERS[0])))),
+        300: (c) => (say(c, 'the first gets on again'), c.note('the first gets on again', riding(c.mount).addRider(c.player(RIDERS[0])))),
         340: (c) => everybody(c, (name) => c.order(name, 'dismount')),
         380: (c) => c.note('left', riding(c.mount).getRiders().length),
       },
