@@ -2,7 +2,7 @@
 
     python tools/bds-sweep/village_world.py make SERVER_EXE FOLDER [--minutes 21]    our server makes the world, no BDS
     python tools/bds-sweep/village_world.py native FOLDER [--minutes 21]             BDS makes the same one, called `native`
-    python tools/bds-sweep/village_world.py bds FOLDER COPY [--ticks 200] [--of WORLD]    BDS plays a copy of it (or of WORLD), called COPY
+    python tools/bds-sweep/village_world.py bds FOLDER COPY [--ticks 200] [--of WORLD] [--patch WHAT ...]    BDS plays a copy of it (or of WORLD), called COPY
     python tools/bds-sweep/village_world.py ours SERVER_EXE FOLDER COPY              our server plays that copy again
     python tools/bds-sweep/village_world.py dump WORLD                               every `VILLAGE_` record and every villager, golem and cat, a leaf a line
     python tools/bds-sweep/village_world.py diff WORLD WORLD                         what the second one has of the first: by record, leaf by leaf
@@ -10,7 +10,8 @@
 
 `FOLDER` is one outside the repository. `make` and `native`: a flat world with 20 beds, 10 villagers, 10 job sites and a bell, and 200 blocks east of it a second village of one villager and one bed. The first
 villager has the only job site for a while and becomes a fletcher; a player sells it sticks up to its second tier, hits another villager three times, and then stands
-between the villages for a day. `FOLDER/console.log` keeps what the server said. Scripted clients come from `BDS_SWEEP_BIN` (`bds-sweep-client.exe`).
+between the villages for a day. `FOLDER/console.log` keeps what the server said. `--patch` changes the copy first, to find what BDS misses in it: `dwelling` writes the village's id into each of its actors (`DwellingUniqueID`), `players` puts eleven players
+with standings from -30 to 30 in its first village, `bad-past`, `bad-future`, `good-past` and `good-future` set `BDTime` and `GDTime` before or after now. Scripted clients come from `BDS_SWEEP_BIN` (`bds-sweep-client.exe`).
 """
 
 from __future__ import annotations
@@ -266,11 +267,45 @@ def visit_fletcher(say) -> None:
     time.sleep(1)
 
 
-def bds(folder: Path, copy: str, ticks: int, of: str) -> None:
+STANDINGS = [-30, -20, -15, -10, -5, -1, 1, 5, 10, 20, 30]
+
+
+def patch(world: Path, what: list[str]) -> None:
+    import leveldb_append
+    records = {key: le_nbt.read(value)[1] for key, value in leveldb_read.read_db(world / 'db').items() if key.startswith((b'VILLAGE_', b'actorprefix'))}
+    changes = {}
+
+    def put(key: bytes, name: str, tag: tuple) -> None:
+        kind, fields = changes.get(key, records[key])
+        changes[key] = (kind, [field for field in fields if field[0] != name] + [(name, tag)])
+
+    home = {}
+    for key, tag in records.items():
+        if key.endswith(b'_DWELLERS'):
+            for role in le_nbt.plain(tag)['Dwellers']:
+                home |= {actor['ID']: key.decode().split('_')[-2] for actor in role['actors']}
+    for key, tag in records.items():
+        if 'dwelling' in what and key.startswith(b'actorprefix') and (village := home.get(le_nbt.plain(tag).get('UniqueID'))):
+            put(key, 'DwellingUniqueID', (le_nbt.STRING, village))
+        if key.endswith(b'_PLAYERS') and 'players' in what and le_nbt.plain(tag)['Players']:
+            put(key, 'Players', (le_nbt.LIST, (le_nbt.COMPOUND, [[('ID', (le_nbt.LONG, 1000 + n)), ('S', (le_nbt.INT, standing))] for n, standing in enumerate(STANDINGS)])))
+        if key.endswith(b'_INFO'):
+            now = le_nbt.plain(tag)['Tick']
+            for name, field, ahead in (('bad', 'BDTime', 12_000), ('good', 'GDTime', 120_000)):
+                for when, tick in (('past', now - 10), ('future', now + ahead)):
+                    if f'{name}-{when}' in what:
+                        put(key, field, (le_nbt.LONG, tick))
+    leveldb_append.write(world / 'db', {key: le_nbt.write('', tag) for key, tag in changes.items()})
+    print('patched', len(changes), 'records:', *what)
+
+
+def bds(folder: Path, copy: str, ticks: int, of: str, what: list[str]) -> None:
     import bds_runtime
     world = bds_runtime.SERVER / 'worlds' / copy
     shutil.rmtree(world, ignore_errors=True)
     shutil.copytree(folder / 'worlds' / of, world)
+    if what:
+        patch(world, what)
     log = folder / f'{copy}.log'
     try:
         with bds_runtime.Bds(properties(copy), log, endstone=False) as server:
@@ -385,13 +420,14 @@ def main() -> None:
     parser.add_argument('--minutes', type=float, default=21)
     parser.add_argument('--ticks', type=int, default=200)
     parser.add_argument('--of', default=LEVEL)
+    parser.add_argument('--patch', nargs='*', default=[])
     args = parser.parse_args()
     if args.command == 'make':
         make(Path(args.what[0]).resolve(), Path(args.what[1]).resolve(), args.minutes)
     elif args.command == 'native':
         native(Path(args.what[0]).resolve(), args.minutes)
     elif args.command == 'bds':
-        bds(Path(args.what[0]).resolve(), args.what[1], args.ticks, args.of)
+        bds(Path(args.what[0]).resolve(), args.what[1], args.ticks, args.of, args.patch)
     elif args.command == 'ours':
         ours(Path(args.what[0]).resolve(), Path(args.what[1]).resolve(), args.what[2])
     elif args.command == 'dump':
