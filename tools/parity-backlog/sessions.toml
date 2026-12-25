@@ -49,9 +49,9 @@ ask = ["^items:.*bundle/bundle \\|", "ContainerRegistryCleanupPacket"]
 
 [[session]]
 id = "B14"
-title = "Repeaters and comparators under a click"
+title = "Clicks: repeaters, comparators, and what deny and border blocks stop"
 work = 1
-ask = ["^blocks:minecraft:(un)?powered_comparator \\|"]
+ask = ["^blocks:minecraft:(un)?powered_comparator \\|", "^blocks:minecraft:(deny|border_block) \\|", "beyond a border block"]
 
 [[session]]
 id = "B13"
