@@ -9115,6 +9115,25 @@
     }
    ]
   },
+  "technical_trader_visits": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "technical/trader_visits.json",
+     "rows": 51,
+     "sha256": "ac804189a03ff5c4a68fcb266e38634c3ed25e4487b00e57a7e8f568a50c6c2b"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 80572ffb03099db5a7f8fd7b5c2442166a5bac20",
+   "method": "tools/bds-sweep/trader_visits.py: a flat world whose record `schedulerWT` was written before each start: `days` without a trader, `coming`: one is announced, the next look `ahead` ticks away (160 without it). `online`: a player at the spawn point; `near`: what was put there (`home`: a bed and a villager, `village`: with a bell 9 blocks away, `far bell`: 36). `stay`: how many seconds the traders were asked for, `came after`: when one was there. Places from the player's. `after`: the record BDS saved, its next look counted from the start, `played` ticks later",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "visits",
+     "items": 51
+    }
+   ]
+  },
   "technical_village_bounds": {
    "bds_version": "1.26.51",
    "files": [

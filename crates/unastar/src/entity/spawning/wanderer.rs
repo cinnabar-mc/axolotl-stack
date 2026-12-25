@@ -1,27 +1,27 @@
 //! The wandering trader's visits.
 //!
-//! A world counts the days since a trader came: at its first tick, and then every
-//! 24,000 ticks whether somebody plays or not, one more. Each time but the first a
-//! trader may come: with a chance of 25 percent for each day, 75 at most, and then one
-//! time in ten, one appears near a random player. It comes within 48 blocks of a bell that villagers near the
-//! player claimed, or of the player, on the highest block of a random column
-//! with room for it. Its llamas, its goods and when it leaves again are its
-//! definition's (`spawn_entity`, `economy_trade_table`, `timer`, `despawn`); the
-//! event `minecraft:scheduled` marks it as one the world sent.
+//! A world counts the days since a trader was announced. At its first tick, and then
+//! every 24,000 ticks whether somebody plays or not, it looks whether to announce one,
+//! with a chance of 25 percent for each day, 75 at most; else it is one more day. An
+//! announced trader waits, and no look takes place meanwhile, until a player is near a
+//! bell that villagers claimed. Then it stands beside the bell with room for it. Its
+//! llamas, its goods and when it leaves again are its definition's (`spawn_entity`,
+//! `economy_trade_table`, `timer`, `despawn`); the event `minecraft:scheduled` marks it
+//! as one the world sent.
 //!
 //! `/mobevent minecraft:wandering_trader_event`, `/mobevent events_enabled` and
 //! `doMobSpawning` turn the visits off. Only the overworld has any.
 //!
-//! While one the world sent (`minecraft:managed_wandering_trader`) is around,
-//! without a name tag, no other comes: ours, so that they do not pile up. A
-//! summoned one does not count.
+//! All this is saved as BDS saves it (`schedulerWT`, [`TraderVisits::to_record`]). The
+//! two steps, what each does to the record, that a bell and villagers are needed and how
+//! near to the bell the trader stands are those of 51 looks of BDS 1.26.51
+//! (`measured/technical/trader_visits.json`).
 //!
-//! The count and the tick of the next look are saved as BDS saves them
-//! (`schedulerWT`, [`TraderVisits::to_record`]): in every one of 60 worlds BDS 1.26.51
-//! saved between tick 84 and 7,841 they are 1 and 24,001.
-//!
-//! Provisional: the chances are the Minecraft Wiki's and Java Edition's; no capture has
-//! a visit.
+//! Provisional: that the chance ends at 75 percent (BDS announced one 10 of 12 times
+//! after three days, and longer waits are not measured); that the bell is within 48
+//! blocks of the player (36 was seen, and not each time); how often an announced one
+//! looks for a player; and that it waits while one that came before is loaded without a
+//! name tag, as BDS's did for as long as it was watched.
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
@@ -33,6 +33,7 @@ use crate::ecs::resources::TickCounter;
 use crate::entity::components::{GameMode, Player, Position};
 use crate::entity::mob::components::trader::SentByTheWorld;
 use crate::entity::mob::interaction::naming::CustomName;
+use crate::entity::mob::persistence::unique_id;
 use crate::entity::mob::state::Dead;
 use crate::entity::mob::village::census::highest_floor;
 use crate::entity::mob::village::poi::Claims;
@@ -44,17 +45,21 @@ use crate::storage::level::nbt::{Compound, Tag, read_record, write_record};
 use crate::world::ecs::ChunkManager;
 use crate::world::weather::rule_on;
 
-/// Ticks between two attempts.
+/// Ticks between two looks.
 const ATTEMPT_TICKS: u64 = 24_000;
 /// The chance for each day without a visit, and the highest, in percent.
 const DAILY_CHANCE: u32 = 25;
 const MAX_CHANCE: u32 = 75;
-/// Of the attempts that pass the chance, one in this many brings a trader.
-const VISIT_ROLL: u32 = 10;
-/// How far from the player or the bell it appears, on every axis.
+/// How often an announced trader looks for a player.
+const ARRIVAL_TICKS: u64 = 20;
+/// How far from a player the bell may be, on every axis.
 const RANGE: i32 = 48;
+/// How far from the bell it appears: so many blocks sideways, but not on it, and up or
+/// down.
+const BESIDE: f64 = 4.0;
+const STEP: i32 = 4;
 /// Random columns tried.
-const COLUMNS: usize = 10;
+const COLUMNS: usize = 20;
 /// The room it needs: its collision box.
 const ROOM: DVec3 = DVec3::new(0.6, 1.9, 0.6);
 const EVENT: &str = "minecraft:wandering_trader_event";
@@ -63,16 +68,19 @@ const TRADER: (&str, &str) = ("minecraft:wandering_trader", "minecraft:scheduled
 const DAYS: &str = "daysSinceLastWTSpawn";
 const COMING: &str = "isSpawningWT";
 const NEXT: &str = "nextWTSpawnCheckTick";
+const HERE: &str = "existingWT";
 
 /// When the next attempt is, and how likely it is.
 #[derive(Resource, Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct TraderVisits {
-    /// The tick of the world of the next attempt.
+    /// The tick of the world of the next look.
     pub next: u64,
-    /// The days counted since a trader came.
-    days: u32,
-    /// BDS saved that one was on its way: the next attempt brings it.
-    coming: bool,
+    /// The days counted since a trader was announced.
+    pub days: u32,
+    /// One is announced: it comes to the next player near a village with a bell.
+    pub coming: bool,
+    /// The unique id of the last one that came.
+    pub last: Option<i64>,
 }
 
 impl TraderVisits {
@@ -80,11 +88,15 @@ impl TraderVisits {
     pub fn to_record(self) -> Vec<u8> {
         let days = i32::try_from(self.days).unwrap_or(i32::MAX);
         let next = i64::try_from(self.next).unwrap_or(i64::MAX);
-        write_record(&Compound::from([
+        let mut fields = Compound::from([
             (DAYS.to_owned(), Tag::Int(days)),
             (COMING.to_owned(), Tag::Byte(i8::from(self.coming))),
             (NEXT.to_owned(), Tag::Long(next)),
-        ]))
+        ]);
+        if let Some(last) = self.last {
+            fields.insert(HERE.to_owned(), Tag::Long(last));
+        }
+        write_record(&fields)
     }
 
     /// `None` when `record` is not one.
@@ -95,50 +107,73 @@ impl TraderVisits {
         else {
             return None;
         };
-        (fields.len() == 3).then_some(Self {
+        let last = match fields.get(HERE) {
+            None => None,
+            Some(Tag::Long(id)) => Some(*id),
+            Some(_) => return None,
+        };
+        let known = 3 + usize::from(last.is_some());
+        (fields.len() == known).then_some(Self {
             next: u64::try_from(*next).ok()?,
             days: u32::try_from(*days).ok()?,
             coming: *coming != 0,
+            last,
         })
     }
 }
 
-/// System (exclusive, `EntityLogicSet`): send a trader when its day has come.
+/// System (exclusive, `EntityLogicSet`): announce a trader when its day has come, and
+/// have an announced one arrive where a player is near a village.
 pub fn send_traders(
     world: &mut World,
     players: &mut QueryState<(&Position, Option<&GameMode>), With<Player>>,
     mut hosts: Local<Vec<DVec3>>,
 ) {
-    hosts.clear();
-    hosts.extend(
-        players
-            .iter(world)
-            .filter(|(_, mode)| *mode != Some(&GameMode::Spectator))
-            .map(|(eyes, _)| eyes.0 - DVec3::Y * PLAYER_EYE_HEIGHT),
-    );
     let now = world.resource::<TickCounter>().current;
-    let Some(mut visits) = world.get_resource_mut::<TraderVisits>() else {
+    let Some(&visits) = world.get_resource::<TraderVisits>() else {
         return;
     };
-    if now < visits.next {
-        return;
+    if !visits.coming {
+        if now >= visits.next {
+            announce(world, visits, now);
+        }
+    } else if now.is_multiple_of(ARRIVAL_TICKS) {
+        hosts.clear();
+        hosts.extend(
+            players
+                .iter(world)
+                .filter(|(_, mode)| *mode != Some(&GameMode::Spectator))
+                .map(|(eyes, _)| eyes.0 - DVec3::Y * PLAYER_EYE_HEIGHT),
+        );
+        if hosts.is_empty() || !allowed(world) || one_is_here(world) {
+            return;
+        }
+        let random = &mut world.resource_mut::<EntityRandom>().0;
+        let host = hosts[random.gen_range(0..hosts.len())];
+        if let Some(trader) = visit(world, host) {
+            let last = Some(unique_id(world, trader));
+            let mut visits = world.resource_mut::<TraderVisits>();
+            visits.coming = false;
+            visits.last = last;
+        }
     }
-    let TraderVisits { days, coming, .. } = *visits;
-    *visits = TraderVisits {
+}
+
+/// The look of a day: a trader is announced, or it is one more day without.
+fn announce(world: &mut World, visits: TraderVisits, now: u64) {
+    let chance = visits.days.saturating_mul(DAILY_CHANCE).min(MAX_CHANCE);
+    let coming =
+        allowed(world) && world.resource_mut::<EntityRandom>().0.gen_range(0..100) < chance;
+    world.insert_resource(TraderVisits {
         next: now.saturating_add(ATTEMPT_TICKS),
-        days: days.saturating_add(1),
-        coming: false,
-    };
-    if hosts.is_empty() || !allowed(world) {
-        return;
-    }
-    let chance = days.saturating_mul(DAILY_CHANCE).min(MAX_CHANCE);
-    let random = &mut world.resource_mut::<EntityRandom>().0;
-    let comes = coming || random.gen_range(0..100) < chance && random.gen_ratio(1, VISIT_ROLL);
-    let host = hosts[random.gen_range(0..hosts.len())];
-    if comes && !one_is_here(world) && visit(world, host) {
-        world.resource_mut::<TraderVisits>().days = 0;
-    }
+        days: if coming {
+            0
+        } else {
+            visits.days.saturating_add(1)
+        },
+        coming,
+        last: visits.last,
+    });
 }
 
 /// Whether a living trader the world sent is loaded that nobody named.
@@ -159,26 +194,19 @@ fn allowed(world: &World) -> bool {
     events.allows(EVENT) && overworld && rule_on(world, "domobspawning")
 }
 
-/// Have a trader appear near the player who stands at `host`, if one of the
-/// columns tried has a place for it.
-fn visit(world: &mut World, host: DVec3) -> bool {
-    let host = host.floor().as_ivec3();
-    let centre = bell_near(world, host).unwrap_or(host);
-    let Some((feet, yaw)) = (0..COLUMNS).find_map(|_| place(world, centre)) else {
-        return false;
-    };
+/// Have a trader appear beside the bell of a village near the player who stands at
+/// `host`, if one of the columns tried has a place for it.
+fn visit(world: &mut World, host: DVec3) -> Option<Entity> {
+    let bell = bell_near(world, host.floor().as_ivec3())?;
+    let (feet, yaw) = (0..COLUMNS).find_map(|_| place(world, bell))?;
     let (identifier, event) = TRADER;
     let reference = ActorReference {
         identifier: identifier.into(),
         event: Some(event.into()),
     };
-    match spawn_mob_as(world, &reference, feet, yaw, SpawnCause::Spawned) {
-        Ok(_) => true,
-        Err(error) => {
-            warn!(%error, "the wandering trader did not appear");
-            false
-        }
-    }
+    spawn_mob_as(world, &reference, feet, yaw, SpawnCause::Spawned)
+        .inspect_err(|error| warn!(%error, "the wandering trader did not appear"))
+        .ok()
 }
 
 /// The nearest bell villagers meet at within [`RANGE`] of `host`.
@@ -191,18 +219,22 @@ fn bell_near(world: &mut World, host: IVec3) -> Option<IVec3> {
         .min_by_key(|bell| bell.distance_squared(host))
 }
 
-/// Try one random column around `centre`: where a trader's feet can be there,
+/// Try one random column around the `bell`: where a trader's feet can be there,
 /// and which way it faces.
-fn place(world: &mut World, centre: IVec3) -> Option<(DVec3, f32)> {
+fn place(world: &mut World, bell: IVec3) -> Option<(DVec3, f32)> {
     let random = &mut world.resource_mut::<EntityRandom>().0;
-    let top = centre
-        + IVec3::new(
-            random.gen_range(-RANGE..=RANGE),
-            RANGE,
-            random.gen_range(-RANGE..=RANGE),
-        );
+    let reach = BESIDE as i32;
+    let aside = IVec3::new(
+        random.gen_range(-reach..=reach),
+        0,
+        random.gen_range(-reach..=reach),
+    );
+    if aside == IVec3::ZERO || aside.as_dvec3().length() > BESIDE {
+        return None;
+    }
+    let top = bell + aside + IVec3::Y * STEP;
     let yaw = random.gen_range(0.0f32..360.0);
-    let ground = highest_floor(world, top, 2 * RANGE + 1)?;
+    let ground = highest_floor(world, top, 2 * STEP + 1)?;
     let feet = ground.as_dvec3() + DVec3::new(0.5, 1.0, 0.5);
     let half = ROOM.with_y(0.0) / 2.0;
     let room = Aabb::new(feet - half, feet + half + DVec3::Y * ROOM.y);
