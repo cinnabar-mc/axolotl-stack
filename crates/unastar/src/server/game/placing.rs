@@ -29,7 +29,7 @@ use super::liquids::holds_water;
 use crate::entity::EntityRandom;
 use crate::registry::BlockRegistry;
 use crate::world::block_entity::BlockEntity;
-use crate::world::chunk::blocks::{AIR, WATER};
+use crate::world::chunk::blocks::{AIR, FLOWING_WATER, WATER};
 use crate::world::ecs::{
     BlockBroadcastEvent, ChunkData, ChunkLoadConfig, ChunkManager, ChunkPendingUnload, ColumnLoads,
     ColumnRequest, request_column,
@@ -248,7 +248,7 @@ fn commit(world: &mut World, changes: Changes, waterlogs: Option<bool>) {
     for &(at, [block, liquid]) in &changes.blocks {
         let in_water = || {
             block_at(world, (at.x, at.y, at.z)) == Some(*WATER)
-                || layer_at(world, at) == Some(*WATER)
+                || layer_at(world, at).is_some_and(|l| l == *WATER || l == *FLOWING_WATER)
         };
         let keeps =
             liquid == *AIR && waterlogs == Some(true) && holds_water(registry, block) && in_water();

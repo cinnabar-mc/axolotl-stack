@@ -421,6 +421,9 @@ pub(super) fn build<T: LitTarget>(
         }
         plot.finish(cleared, digs)
     };
+    if digs {
+        changes.retain(|&(pos, _)| !world.has_actor(pos));
+    }
     commit(world, &changes)
 }
 
@@ -431,9 +434,7 @@ pub(super) fn commit<T: LitTarget>(
     changes: &[(IVec3, u32)],
 ) -> Result<(), NotBuilt> {
     // What a chest or a sign in the way holds would be gone.
-    if digs {
-        changes.retain(|&(pos, _)| !world.has_actor(pos));
-    } else if changes.iter().any(|&(pos, _)| world.has_actor(pos)) {
+    if changes.iter().any(|&(pos, _)| world.has_actor(pos)) {
         return Err(NotBuilt::NoRoom);
     }
     for &(pos, state) in changes {
