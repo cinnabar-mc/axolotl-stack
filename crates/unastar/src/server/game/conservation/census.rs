@@ -366,13 +366,13 @@ impl Room {
         let of_trader = |holder: &&Option<Entity>| {
             holder
                 .and_then(|holder| world.get::<MobKind>(holder))
-                .is_some_and(|kind| kind.0.actor_type == ActorType::WanderingTrader)
+                .is_some_and(|kind| kind.0.actor_type == Some(ActorType::WanderingTrader))
         };
         out.traders_leads = holders.iter().filter(of_trader).count() as i64;
         let mut struck = world.query::<(Entity, &StruckBy)>();
         out.shot = struck
             .iter(world)
-            .filter(|(_, by)| by.actor_type == ActorType::Arrow)
+            .filter(|(_, by)| by.actor_type == Some(ActorType::Arrow))
             .map(|(actor, by)| (actor, by.tick))
             .collect();
         let mut mobs = world.query::<(EntityRef, &MobKind)>();
@@ -384,7 +384,7 @@ impl Room {
                 *out.mobs.entry(identifier.to_string()).or_default() += 1;
             }
             if let Some(gear) = mob.get::<MobEquipment>() {
-                let trader = kind.0.actor_type == ActorType::WanderingTrader;
+                let trader = kind.0.actor_type == Some(ActorType::WanderingTrader);
                 for slot in GearSlot::ALL {
                     let stack = gear.get(slot);
                     // A trader's potion or milk comes from nowhere, and goes.

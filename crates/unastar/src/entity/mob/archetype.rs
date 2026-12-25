@@ -282,8 +282,9 @@ pub struct LifecycleEvents {
 pub struct MobArchetype {
     pub identifier: Arc<str>,
     /// The native actor class: `runtime_identifier` when the definition
-    /// sets one, else the identifier.
-    pub actor_type: ActorType,
+    /// sets one, else the identifier. `None` for an actor of a pack that names
+    /// none: its definition says all there is to it.
+    pub actor_type: Option<ActorType>,
     /// Native class behaviour of [`Self::actor_type`].
     pub native: NativeTraits,
     pub source: Arc<ActorDefinition>,
@@ -345,7 +346,22 @@ const FREE_ACTORS: &[ActorType] = &[
     ActorType::EyeOfEnderSignal,
 ];
 
+/// Whose attributes a mob without a native class has. All nine rows, their
+/// order and all bounds but those of health are the same for every living
+/// actor BDS 1.26.51 was seen to summon, but the horses (they have one more).
+/// Provisional: that BDS sends them for an actor of a pack too.
+const PLAIN_MOB: &str = "minecraft:cow";
+
 impl MobArchetype {
+    /// Whether `other` is of this mob's kind: of one native class, or the same
+    /// actor of a pack.
+    pub fn is_same_kind(&self, other: &Self) -> bool {
+        match (self.actor_type, other.actor_type) {
+            (None, None) => self.identifier == other.identifier,
+            (own, other) => own == other,
+        }
+    }
+
     fn compile(
         source: &Arc<ActorDefinition>,
         kinds: &Arc<ComponentKinds>,
@@ -357,22 +373,29 @@ impl MobArchetype {
             .runtime_identifier
             .as_deref()
             .unwrap_or(identifier);
-        let actor_type = ActorType::from_name(runtime_identifier)
-            .ok_or_else(|| ArchetypeError::NotNativeActor(runtime_identifier.to_owned()))?;
+        let actor_type = ActorType::from_name(runtime_identifier);
+        let own = source.description.runtime_identifier.is_none()
+            && !identifier.starts_with("minecraft:");
+        if actor_type.is_none() && !own {
+            return Err(ArchetypeError::NotNativeActor(
+                runtime_identifier.to_owned(),
+            ));
+        }
         // An actor of a pack has the attributes of the native class it names.
-        let measured = match ActorType::from_name(identifier) {
-            Some(_) => identifier,
-            None => runtime_identifier,
+        let measured = match (ActorType::from_name(identifier), actor_type) {
+            (Some(_), _) => identifier,
+            (None, Some(_)) => runtime_identifier,
+            (None, None) => PLAIN_MOB,
         };
         let projectile_name = ActorComponent::Projectile.name();
-        let projectile =
-            source.components.contains_key(projectile_name) || FREE_ACTORS.contains(&actor_type);
+        let is_one_of = |classes: &[ActorType]| actor_type.is_some_and(|c| classes.contains(&c));
+        let projectile = source.components.contains_key(projectile_name) || is_one_of(FREE_ACTORS);
         // Before its components: no component that is still missing is what
         // keeps such an actor out.
-        let vehicle = VehicleClass::of(actor_type);
+        let vehicle = actor_type.and_then(VehicleClass::of);
         if !projectile
             && vehicle.is_none()
-            && !IMPLEMENTED_NON_LIVING.contains(&actor_type)
+            && !is_one_of(IMPLEMENTED_NON_LIVING)
             && observation(measured).is_some_and(|observed| observed.attributes.is_empty())
         {
             return Err(ArchetypeError::NotLiving(identifier.to_owned()));
@@ -399,6 +422,10 @@ impl MobArchetype {
             &mut bindings,
         )?;
         let (attributes, attribute_seed) = match attribute_seed(measured) {
+            // A pack's projectile is as those are.
+            _ if projectile && actor_type.is_none() => {
+                (AttributeLayout::new(std::iter::empty())?, Box::default())
+            }
             // Every projectile and other actor without health BDS 1.26.51 was
             // seen to spawn carries no attributes, so one not seen yet needs
             // no observation (decision 0094).
@@ -418,7 +445,7 @@ impl MobArchetype {
         Ok(Self {
             identifier: Arc::from(identifier),
             actor_type,
-            native: NativeTraits::of(actor_type),
+            native: actor_type.map_or(NativeTraits::PLAIN, NativeTraits::of),
             source: Arc::clone(source),
             lifecycle: LifecycleEvents {
                 spawned: events.event("minecraft:entity_spawned"),

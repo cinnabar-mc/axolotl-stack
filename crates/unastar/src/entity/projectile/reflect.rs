@@ -111,7 +111,8 @@ pub(super) fn bounce(world: &mut World, projectile: Entity, mob: Entity, at: DVe
     };
     let named = world
         .get::<MobKind>(projectile)
-        .is_some_and(|kind| config.projectiles.contains(&kind.0.actor_type));
+        .and_then(|kind| kind.0.actor_type)
+        .is_some_and(|actor| config.projectiles.contains(&actor));
     if !named {
         return false;
     }

@@ -38,6 +38,7 @@ pub use cycle::natural_spawning;
 pub use rules::{Category, NaturalSpawnRules, SpawnEntry};
 
 use crate::entity::mob::MobRegistry;
+use crate::entity::player_life::PlayerRules;
 
 /// Marks a mob the natural cycle spawned on the surface; it counts towards
 /// the surface population caps. Every other mob (spawn eggs, `/summon`,
@@ -111,7 +112,8 @@ pub fn install(world: &mut World, files: &[SpawnRuleFile]) {
          (reasons at debug level)",
         active.len()
     );
-    world.insert_resource(insomnia::InsomniaClock::compile(&rules));
+    let player = world.resource::<PlayerRules>().insomnia;
+    world.insert_resource(insomnia::InsomniaClock::compile(&rules, player));
     world.insert_resource(rules);
     world.init_resource::<delayed::DelayClocks>();
     world.init_resource::<wanderer::TraderVisits>();

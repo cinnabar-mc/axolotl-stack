@@ -331,7 +331,11 @@ pub(crate) fn player_record(world: &World, entity: Entity) -> Option<(uuid::Uuid
         air: world
             .get::<crate::entity::player_life::breath::PlayerBreath>(entity)
             .filter(|_| !dead)
-            .map_or(crate::storage::default_air(), |breath| breath.air),
+            .map_or(crate::storage::default_air(), |breath| {
+                // A pack's player can have more; the record keeps vanilla's.
+                let (least, most) = (crate::storage::LOWEST_AIR, crate::storage::default_air());
+                breath.air.clamp(least, most)
+            }),
         inventory: inventory
             .map(|inventory| inventory.0.slots().iter().map(Into::into).collect())
             .unwrap_or_default(),
@@ -495,6 +499,7 @@ impl GameServer {
         items.set_added_blocks(blocks.added_network_numbers().collect());
         let items = Arc::new(items);
         let (definitions, actor_properties, mobs) = addons.mobs(&items, tables);
+        let player = addons.player();
         let mut entities = EntityRegistry::new();
         entities.load_vanilla(&definitions);
         let new_entities = Addons::list_actors(&mut entities, &definitions);
@@ -608,14 +613,14 @@ impl GameServer {
             .insert_resource(types::CraftingExecutorResource(Arc::new(crafting_executor)));
         maps::install(ecs.world_mut());
         ecs.world_mut().init_resource::<StreamStats>();
-        ecs.world_mut().init_resource::<hunger::ExhaustionValues>();
         // Player damage, death and respawn; players respawn where the
         // template spawns them until the runtime resolves the world spawn.
         crate::entity::player_life::install(
             ecs.world_mut(),
             crate::server::connect::spawn_to_dvec3(&world_template.start_game_template.position),
+            &player,
         )
-        .expect("vanilla player definition");
+        .expect("vanilla player definition, or a checked one");
         Self::install_rules(&mut ecs, items, blocks, &spawn_rules);
 
         // A server configured to run another dimension runs only that one.

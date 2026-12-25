@@ -3,7 +3,7 @@
 //!
 //! | Folder | Documents are known by | What a pack can do |
 //! |---|---|---|
-//! | `entities` | identifier | replace a vanilla entity, but not the player; add one that names a vanilla class as `runtime_identifier` |
+//! | `entities` | identifier | replace a vanilla entity, the player's in part (`player_life::of_pack`); add one, with a vanilla class as `runtime_identifier` or none |
 //! | `loot_tables` | path | replace and add |
 //! | `trading` | path | replace and add economy trade tables |
 //! | `spawn_rules` | identifier | replace those of vanilla entities |
@@ -69,7 +69,8 @@ const MAX_NAME_BYTES: usize = 200;
 /// and item -1218. Provisional: the first number.
 const FIRST_BLOCK_NUMBER: i32 = 10_000;
 const LAST_BLOCK_ITEM: i32 = 255;
-/// Its definition is read in many places that do not know packs.
+/// Its definition is read in many places that do not know packs, and only what
+/// `player_life::of_pack` takes of one reaches them.
 const PLAYER: &str = "minecraft:player";
 
 /// The documents of one pack.
@@ -86,6 +87,8 @@ pub struct Pack {
 pub struct Addons {
     /// With the file each is from.
     actors: BTreeMap<String, (String, Arc<ActorDefinition>)>,
+    /// The player as this server plays it.
+    player: Option<Arc<ActorDefinition>>,
     loot: BTreeMap<String, unastar_rules::loot::LootTable>,
     trades: BTreeMap<String, unastar_rules::trade::TradeTable>,
     spawn_rules: BTreeMap<String, SpawnRuleFile>,
@@ -150,7 +153,18 @@ impl Addons {
                 };
                 check_identifier(definition.identifier()).map_err(refuse)?;
                 if definition.identifier() == PLAYER {
-                    return Err(refuse("players of packs are not supported".into()));
+                    if self.player.is_none() {
+                        let (played, ignored) =
+                            crate::entity::player_life::of_pack(&definition).map_err(refuse)?;
+                        self.player = Some(Arc::new(played));
+                        if !ignored.is_empty() {
+                            self.problems.push(format!(
+                                "{origin}: the player is used, but the server does nothing with {}",
+                                ignored.join(", ")
+                            ));
+                        }
+                    }
+                    return Ok(());
                 }
                 check_actor(&definition).map_err(refuse)?;
                 let identifier = definition.identifier().to_owned();
@@ -347,8 +361,7 @@ impl Addons {
         load(&accepted).unwrap_or(vanilla)
     }
 
-    /// An egg for each new entity that is spawnable and has a vanilla class,
-    /// after the other items. Provisional: their numbers and order.
+    /// An egg for each new entity that is spawnable, after the other items. Provisional: their numbers and order.
     fn add_spawn_eggs(
         &mut self,
         items: &[(Option<ItemData>, PackItem)],
@@ -359,7 +372,6 @@ impl Addons {
         for (identifier, (_, actor)) in &self.actors {
             let egg = format!("{identifier}_spawn_egg");
             if !actor.description.is_spawnable
-                || actor.description.runtime_identifier.is_none()
                 || actor_definitions::get(identifier).is_some()
                 || items.iter().any(|(_, item)| item.identifier == egg)
                 || plain.iter().any(|item| item.identifier == egg)
@@ -529,6 +541,14 @@ impl Addons {
                 left_out.insert(identifier);
             }
         }
+    }
+
+    /// The player's definition.
+    pub fn player(&mut self) -> Arc<ActorDefinition> {
+        self.player.take().unwrap_or_else(|| {
+            let vanilla = actor_definitions::get(PLAYER).expect("a vanilla entity");
+            Arc::new(ActorDefinition::clone(vanilla))
+        })
     }
 
     /// Lists the new actors for clients, and returns their names.

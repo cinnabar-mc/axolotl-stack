@@ -53,7 +53,7 @@ hold. Of two packs with a document of one name the upper one's counts, and repla
 | `loot_tables`, `recipes` | replace vanilla ones, add new ones |
 | `trading` | replace and add economy trade tables |
 | `spawn_rules` | replace those of vanilla entities |
-| `entities` | replace vanilla entities; add entities that name a vanilla class as `runtime_identifier` |
+| `entities` | replace vanilla entities, and the player in part; add entities, with a vanilla class as `runtime_identifier` or without one |
 | `items` | replace vanilla items that have a document in the vanilla pack; add items of `format_version` 1.16.100 or later |
 | `blocks` | add blocks with states, permutations and the `placement_direction` and `placement_position` traits, each with its item |
 | `functions`, `dialogue` | of every pack in the world's own folder, listed or not |
@@ -67,8 +67,16 @@ Blocks of packs need `block_network_ids = "hashed"`, the default. The log names 
 effect here, such as `replaceable`, `support`, `instrument_sound` and `redstone_conductivity`. A piston does what
 `minecraft:movable` says, and pushes a block without it. Names and texts of states have at most 200 bytes. All packs together can have 43,000 block states, one block 4,096.
 
-Not supported yet: `player.json`, entities without a vanilla class, spawn rules of new entities, camera presets and
-splines. Scripts are not planned: see [plugins](plugins.md).
+An entity without a `runtime_identifier` is what its components say. With one it also behaves as that vanilla entity
+does in code: a `minecraft:slime` splits, a `minecraft:chicken` glides. What dies gives at most 100,000 experience.
+
+Of a pack's `player.json` these components count: `attack` (one number), `breathable`, `exhaustion_values`,
+`experience_reward`, `hurt_on_condition`, `insomnia` and `rideable`. All others, component groups, events and
+properties stay vanilla, and the log names those the pack changed. Clients show the air as if a full supply were 15
+seconds, and a player who leaves keeps at most as much. That includes `health`, `movement` and
+`collision_box`.
+
+Not supported yet: spawn rules of new entities, camera presets and splines. Scripts are not planned: see [plugins](plugins.md).
 The log says which components of a new item clients are not told about, and which they are told of but the server
 does nothing with: `block_placer`, `camera`, `max_damage`, `piercing_weapon`, `projectile` and `throwable`. An item with
 `minecraft:damage` hits that much harder than a bare hand.

@@ -58,15 +58,23 @@ use jolyne::valentine::McpePacket;
 pub use crate::entity::mob::state::Dead;
 pub use death::kill_player;
 pub use hurt::hurt_player;
+pub(crate) use rules::of_pack;
 pub use rules::{PlayerRules, PlayerRulesError};
+use unastar_data::actor_definitions::ActorDefinition;
 
 use crate::entity::components::{ActorViewers, PlayerSession};
+use crate::server::game::hunger::ExhaustionValues;
 
-/// Insert the resources the player life systems read: the compiled player
+/// Insert the resources the player life systems read: the compiled `player`
 /// definition, the respawn queue and the world spawn (`spawn` uses the
 /// players' `Position` convention, eye height above the feet).
-pub fn install(world: &mut World, spawn: glam::DVec3) -> Result<(), PlayerRulesError> {
-    world.insert_resource(PlayerRules::vanilla()?);
+pub fn install(
+    world: &mut World,
+    spawn: glam::DVec3,
+    player: &ActorDefinition,
+) -> Result<(), String> {
+    world.insert_resource(PlayerRules::compile(player).map_err(|error| error.to_string())?);
+    world.insert_resource(ExhaustionValues::of(player)?);
     world.init_resource::<respawn::RespawnQueue>();
     world.init_resource::<sleep::WakeQueue>();
     world.insert_resource(respawn::WorldSpawn(spawn));

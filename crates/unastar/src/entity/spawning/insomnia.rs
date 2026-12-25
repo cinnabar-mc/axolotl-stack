@@ -20,7 +20,6 @@ use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 use rand::Rng;
 use tracing::warn;
-use unastar_data::actor_components::{body::Insomnia, decode};
 use unastar_data::actor_identifiers::ActorType;
 
 use super::{NaturalSpawnRules, SurfaceMob};
@@ -28,6 +27,8 @@ use crate::entity::EntityRandom;
 use crate::entity::components::{GameMode, Player, Position};
 use crate::entity::mob::ai::solid;
 use crate::entity::mob::{MobKind, SpawnCause, spawn_mob};
+#[cfg(doc)]
+use crate::entity::player_life::PlayerRules;
 use crate::entity::player_life::{Dead, sleep::Sleeping};
 use crate::world::clock::is_daytime;
 use crate::world::ecs::ChunkManager;
@@ -64,19 +65,9 @@ pub struct InsomniaClock {
 }
 
 impl InsomniaClock {
-    /// Read the player definition and the phantom's spawn rule.
-    pub(super) fn compile(rules: &NaturalSpawnRules) -> Self {
-        let insomnia = unastar_data::actor_definitions::get("minecraft:player")
-            .and_then(|player| player.components.get("minecraft:insomnia"));
-        let awake = insomnia.and_then(|body| match decode::<Insomnia>(body) {
-            Ok(insomnia) => {
-                Some((insomnia.days_until_insomnia.max(0.0) * WorldTime::DAY_TICKS as f32) as u32)
-            }
-            Err(error) => {
-                warn!(%error, "no phantoms: the player's insomnia does not decode");
-                None
-            }
-        });
+    /// `awake` is the player's ([`PlayerRules::insomnia`]); the rest says the
+    /// phantom's spawn rule.
+    pub(super) fn compile(rules: &NaturalSpawnRules, awake: Option<u32>) -> Self {
         let limit = rules
             .entries
             .iter()
@@ -199,7 +190,8 @@ fn visit(world: &mut World, player: &Awake, due: u32, crowd: usize) {
         .query::<(&MobKind, &Position)>()
         .iter(world)
         .filter(|(kind, position)| {
-            kind.0.actor_type == ActorType::Phantom && position.0.distance(feet) <= CROWD_RANGE
+            kind.0.actor_type == Some(ActorType::Phantom)
+                && position.0.distance(feet) <= CROWD_RANGE
         })
         .count();
     let room = crowd.saturating_sub(near);

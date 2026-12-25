@@ -227,7 +227,7 @@ fn near_by(world: &mut World, around: f64) -> DVec3 {
 fn places(world: &mut World) -> Vec<(ActorType, DVec3)> {
     let mut mobs = world.query::<(&MobKind, &Position)>();
     mobs.iter(world)
-        .map(|(kind, position)| (kind.0.actor_type, position.0))
+        .filter_map(|(kind, position)| Some((kind.0.actor_type?, position.0)))
         .collect()
 }
 
