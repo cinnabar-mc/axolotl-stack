@@ -29,8 +29,9 @@ bitflags! {
         const NEEDS_POPULATION = 1 << 3;
 
         /// The generator made the chunk and nothing changed or saved it
-        /// since. It is dirty, but losing it loses nothing: it is generated
-        /// again the same.
+        /// since. It is dirty, but losing it loses no work: the generator
+        /// makes the same terrain again. Only the world-generation spawn
+        /// pass (`NEEDS_POPULATION`) then runs again as well.
         const UNTOUCHED = 1 << 4;
     }
 }

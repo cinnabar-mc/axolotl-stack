@@ -258,6 +258,66 @@ async fn removed_areas_and_structures_are_deleted_and_memory_saves_are_not_kept(
     assert!(names.contains(&"structuretemplate_mystructure:keep".to_owned()));
 }
 
+/// Keeps no records, but the keys of each write.
+#[derive(Default)]
+struct RecordedKeys(parking_lot::Mutex<Vec<Vec<String>>>);
+
+#[async_trait::async_trait]
+impl LevelRecordStore for RecordedKeys {
+    async fn load_level_records(&self) -> Result<Vec<RawRecord>, StorageError> {
+        Ok(Vec::new())
+    }
+
+    async fn save_level_records(
+        &self,
+        puts: Vec<RawRecord>,
+        deletes: Vec<Vec<u8>>,
+    ) -> Result<(), StorageError> {
+        let keys = puts.iter().map(|(key, _)| key_text(key));
+        let deletes = deletes.iter().map(|key| format!("-{}", key_text(key)));
+        self.0.lock().push(keys.chain(deletes).collect());
+        Ok(())
+    }
+}
+
+/// Every autosave pass saves the level data, and a structure can be large.
+#[tokio::test]
+async fn records_that_did_not_change_are_not_written_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Arc::new(RecordedKeys::default());
+    let mut h = loaded_harness();
+    open(
+        LevelFiles::new(dir.path()),
+        store.clone(),
+        &new_world(&crate::server::ServerConfig::default()),
+    )
+    .await
+    .unwrap()
+    .apply(h.world())
+    .unwrap();
+    let written = || std::mem::take(&mut *store.0.lock());
+    let structure = "structuretemplate_mystructure:house";
+    console(&mut h, "structure save house 0 0 0 1 1 1 false disk true");
+    save(&mut h).await;
+    let first = written();
+    assert!(first[0].iter().any(|key| key == structure), "{first:?}");
+
+    save(&mut h).await;
+    assert!(written().is_empty(), "nothing happened");
+
+    h.world().resource_mut::<WorldTime>().ticks += 20;
+    save(&mut h).await;
+    assert_eq!(written(), [["WorldClocks"]]);
+
+    // The same structure again, after storage deleted it.
+    console(&mut h, "structure delete house");
+    save(&mut h).await;
+    assert_eq!(written(), [[format!("-{structure}")]]);
+    console(&mut h, "structure save house 0 0 0 1 1 1 false disk true");
+    save(&mut h).await;
+    assert_eq!(written(), [[structure]]);
+}
+
 /// The autosave goes on after a failed save, so the records that save was to
 /// delete must not come back at the next start.
 #[tokio::test]

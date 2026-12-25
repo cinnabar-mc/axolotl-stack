@@ -34,10 +34,12 @@ snapshot and the providers that unloading already uses.
   at most 64. If more changed, the pass copies those within the budget first, up to 8 times.
 - Generated chunks nobody touched are written between passes. 100 players far apart load tens of thousands of
   them, which take about 17 minutes. Inside a pass they would delay the next one by that long, and a crash
-  loses nothing with them.
+  loses no work with them: the generator makes the same terrain again. Only the animals it rolls for a chunk
+  are rolled again, so such a chunk can get a second herd.
 - `/save hold` stops the writes of unloading chunks, waits for the ones in flight and runs a pass of its own
   before the files count as ready, so a backup holds every change made before the hold and no file changes
-  under it. It ends by itself when 4096 chunks wait in memory to be written.
+  under it. Untouched generated chunks unload unsaved meanwhile. The others wait in memory, and the hold ends
+  by itself when 4096 of them do.
 
 None of these numbers comes from a measurement. They are a starting point to correct with one.
 
@@ -51,6 +53,9 @@ None of these numbers comes from a measurement. They are a starting point to cor
   between a player and a chunk since the pass before, in these cases: it comes during a pass, when some of the
   chunks are newer than the players; the chunk unloaded or the player left since, because both are then saved
   on their own; or more than 64 chunks kept changing and the closing tick left that chunk out.
+- Bad, because the same goes for an item that moved between two players or two chunks. If one player hands
+  another a sword and leaves, only the one who left is saved: a crash before the next pass and the sword is
+  gone. If the receiver leaves, it is there twice.
 - Bad, because an item a mob picks up is not covered: mobs are copied with their chunk, not in the closing tick.
 - Bad, because a crash can lose a mob that crossed into another chunk, if the chunk it left was written and the
   one it is in was not yet. Within a pass that is a few ticks. If the first chunk unloads, it lasts until the
@@ -63,12 +68,38 @@ None of these numbers comes from a measurement. They are a starting point to cor
 - Bad, because BlazeDB only appends, so its file grows with every pass that writes. A chunk whose mobs stood
   still is not written again, which limits it.
 - A finished write survives a crash or a kill of the process. It is not forced to the disk, so a power cut can
-  still lose the last ones.
+  still lose the last ones. Only files that are replaced as a whole and that the world cannot do without
+  (BlazeDB's index and level records, `level.dat`) are, so that a power cut leaves the old or the new one.
+
+### The final save
+
+A stopping server can be killed before it is done: Windows ends it a few seconds after its console closes, and
+`docker stop` waits 10 seconds. Nothing ticks any more, so everything it writes is of one moment, and only the
+order decides what a kill leaves. What belongs together is written together, and what can best be missed last:
+
+| Killed while it writes | What storage has |
+|---|---|
+| 1. the chunks that changed since the last pass | Some of them are newer than the players. An item that moved between a player and one of these chunks, or between two of them, since that pass is there twice or gone |
+| 2. the players | All changed chunks. The same goes for the players not written yet, and for an item that moved between two players |
+| 3. the level data | Players and chunks that agree. Clock, game rules and scores are those of the last pass |
+| 4. the other chunks with mobs | All but the mobs' last steps. A mob killed since the last pass can be alive again, and an item one picked up is gone |
+| 5. the untouched generated chunks | Everything but these |
+
+- Every order leaves a moment between the first changed chunk and the last player, since they are in two
+  databases. The chunks with mobs therefore come after the players and not before them, although they are chunks:
+  there can be thousands, and they would make that moment longer.
+- Chunks go before players because BlazeDB queues them: they take effect together at a checkpoint, which
+  comes right before the players.
+- A chunk a mob walked into goes before the chunk it left. A kill in between then leaves the mob in both, and
+  the world loads it once. Only two mobs that swapped chunks can still lose one of them.
+- The untouched chunks are still written, because of the second herd.
 
 ### Confirmation
 
-`crates/unastar/src/server/autosave/tests.rs`, and the requirement "Changed data is saved while the server
-runs" in [the world-storage spec](../../openspec/specs/world-storage/spec.md).
+`crates/unastar/src/server/autosave/tests.rs`, whose random test also crashes servers during passes and final
+saves; `the_final_save_writes_what_a_kill_must_not_tear_apart_first` in `crates/unastar/src/server/game/mod.rs`;
+and the requirements "Changed data is saved while the server runs" and "Shutdown saves everything, then closes
+storage" in [the world-storage spec](../../openspec/specs/world-storage/spec.md).
 
 ## Pros and Cons of the Options
 

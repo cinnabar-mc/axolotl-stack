@@ -177,6 +177,20 @@ fn unique_id(world: &mut World, mob: Entity) -> i64 {
     id
 }
 
+/// Gives every mob a save would store its unique ID now, for level data that
+/// is written before the chunks: scores are stored under these IDs.
+pub fn assign_unique_ids(world: &mut World) {
+    let mut mobs = world.query_filtered::<Entity, (
+        With<MobKind>,
+        Without<MobUniqueId>,
+        Without<crate::entity::components::Projectile>,
+    )>();
+    let mobs: Vec<Entity> = mobs.iter(world).collect();
+    for mob in mobs {
+        unique_id(world, mob);
+    }
+}
+
 /// The NBT a save writes for `mob` (tests).
 #[cfg(test)]
 pub(super) fn encode_for_tests(world: &mut World, mob: Entity) -> Vec<u8> {

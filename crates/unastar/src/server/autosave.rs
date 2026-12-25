@@ -772,7 +772,7 @@ fn unloads_settled(world: &World) -> bool {
 /// do not list them in storage. Writing a copied chunk takes the mob off its
 /// list, so the chunk it is in now goes next: if it was written before the
 /// mob came, a crash would otherwise lose a mob that was already saved.
-fn crossed_into(world: &mut World, snapshots: &[ChunkSnapshot]) -> Vec<Entity> {
+pub(super) fn crossed_into(world: &mut World, snapshots: &[ChunkSnapshot]) -> Vec<Entity> {
     let mut left = HashSet::new();
     for snapshot in snapshots {
         let (Some(column), Some(store)) = (
@@ -812,12 +812,17 @@ fn crossed_into(world: &mut World, snapshots: &[ChunkSnapshot]) -> Vec<Entity> {
     next
 }
 
-/// Tells whether two copies of a chunk hold the same actors in the same state.
+/// Tells whether two copies of a chunk hold the same actors in the same state,
+/// in whatever order: saving one chunk's mobs reorders the others in the world.
 fn actors_fingerprint(column: &ChunkColumn) -> u64 {
+    let mut actors: Vec<_> = column
+        .actors
+        .iter()
+        .map(|actor| (actor.unique_id, &actor.nbt))
+        .collect();
+    actors.sort_unstable();
     let mut hasher = DefaultHasher::new();
-    for actor in &column.actors {
-        (actor.unique_id, &actor.nbt).hash(&mut hasher);
-    }
+    actors.hash(&mut hasher);
     hasher.finish()
 }
 

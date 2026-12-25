@@ -33,6 +33,15 @@ that stays loaded, and going on afterwards, broke assumptions that had held by a
 - **`flush` does not mean the same in both providers.** On LevelDB it compacts the whole database, and a
   finished write already survives a kill. On BlazeDB, a restart does not find new columns until the index is
   written. Hence `WorldProvider::checkpoint`.
+- **Equal state is not equal bytes.** Comparing a mob's encoded NBT never found one unchanged: `zuri_nbt` writes
+  a compound in hash-map order, which differs from map to map. Write sorted (`item::nbt::write_sorted`). The
+  ECS is no better: adding a component to one chunk's mobs reorders the others in a query. Test such a skip by
+  counting writes over several rounds, with a change elsewhere in between.
+- **A rename is not a sync.** Writing a temporary file and renaming it survives a kill. After a power cut the
+  new name can point to an empty file, so sync the file first, and treat an empty index as damaged and not as
+  an empty world.
+- **A final save is cut short somewhere.** Put the unbounded part last, and write what must agree (changed
+  chunks and players) without anything in between.
 - **On Windows a signal without a listener ends the process.** tokio's listener stops listening when its future
   is dropped, so a second ctrl-c during the last save killed it. Keep the listeners until the shutdown ends.
 

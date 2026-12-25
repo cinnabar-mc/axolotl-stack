@@ -1,7 +1,7 @@
 //! The autosave in a running server: every test drives [`network_tick`], the
 //! tick `UnastarServer::run` runs, and drops the server without a shutdown.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -12,6 +12,7 @@ use parking_lot::Mutex;
 use rand::rngs::StdRng;
 use rand::seq::SliceRandom;
 use rand::{Rng, SeedableRng};
+use tokio::sync::oneshot;
 use zuri_nbt::NBTTag;
 
 use super::*;
@@ -30,10 +31,11 @@ use crate::server::runtime::network_tick_tests::on_big_stack;
 use crate::server::{GameServer, ServerConfig};
 use crate::storage::level::LevelFiles;
 use crate::storage::{
-    LevelDBPlayerProvider, LevelDBWorldProvider, PlayerData, PlayerProvider, StorageError,
-    StorageResult, StoredActor,
+    BlazeDBProvider, LevelDBPlayerProvider, LevelDBWorldProvider, PlayerData, PlayerProvider,
+    StorageError, StorageResult, StoredActor,
 };
 use crate::world::Chunk;
+use crate::world::ecs::streaming::LoadState;
 use crate::world::ecs::systems::process_chunk_unloads;
 use crate::world::ecs::{
     ChunkLoadConfig, ChunkManagerWorldExt, ChunkPendingUnload, PendingActorRestore,
@@ -70,6 +72,10 @@ impl Stored {
     }
 }
 
+/// A column whose write waits, and what tells it whether it lands. Dropping
+/// that is the end of the server: the write never lands.
+type GatedWrite = ((i32, i32), oneshot::Sender<bool>);
+
 /// Columns kept in memory, with a storage that can stall and refuse.
 #[derive(Default)]
 struct TestWorld {
@@ -78,6 +84,11 @@ struct TestWorld {
     stalled: AtomicBool,
     /// Writes fail while this is set.
     refusing: AtomicBool,
+    /// Writes wait in `gate` while this is set, and are ended one by one.
+    gated: AtomicBool,
+    gate: Mutex<Vec<GatedWrite>>,
+    /// How many more writes land before the server is killed.
+    lands_before_kill: Mutex<Option<usize>>,
     started: AtomicUsize,
     writing: Mutex<HashSet<(i32, i32)>>,
     /// Two writes of one column ran at once.
@@ -126,10 +137,25 @@ impl WorldProvider for TestWorld {
         if !self.writing.lock().insert(key) {
             self.overlapped.store(true, Ordering::SeqCst);
         }
-        while self.stalled.load(Ordering::SeqCst) {
-            tokio::time::sleep(Duration::from_millis(1)).await;
-        }
-        let refusing = self.refusing.load(Ordering::SeqCst);
+        let refusing = if self.gated.load(Ordering::SeqCst) {
+            let (open, opened) = oneshot::channel();
+            self.gate.lock().push((key, open));
+            !opened.await.unwrap_or(false)
+        } else {
+            while self.stalled.load(Ordering::SeqCst) {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+            self.refusing.load(Ordering::SeqCst)
+        };
+        let killed = match self.lands_before_kill.lock().as_mut() {
+            Some(0) => true,
+            Some(left) => {
+                *left -= 1;
+                false
+            }
+            None => false,
+        };
+        let refusing = refusing || killed;
         if !refusing {
             let mut stored = self.stored.lock();
             for id in &column.removed_actors {
@@ -334,6 +360,8 @@ impl Live {
             assert!(started.elapsed() < DEADLINE, "never happened: {what}");
             self.tick().await;
             std::thread::sleep(Duration::from_millis(1));
+            // BlazeDB writes in a task of this runtime.
+            tokio::task::yield_now().await;
         }
     }
 
@@ -451,6 +479,31 @@ fn a_crash_after_an_autosave_loses_nothing_saved_by_it() {
         let players = live.world().resource::<PlayerProviderResource>().0.clone();
         let saved = players.load(player_uuid()).await.unwrap().expect("saved");
         assert_eq!(saved.held_slot, 6);
+    });
+}
+
+/// BlazeDB finds a column only through its index, which a pass has to write.
+#[test]
+fn a_crash_after_an_autosave_loses_nothing_on_blazedb() {
+    on_big_stack(|| async {
+        let directory = tempfile::tempdir().unwrap();
+        let open = || BlazeDBProvider::open(directory.path(), None).unwrap();
+        let crashed = open();
+        let mut live = Live::new(crashed.clone());
+        live.load_chunk(0, 0);
+        live.set_block(1, "diamond_block");
+        let placed = live.block(1);
+        live.pass().await;
+        drop(live);
+
+        let reopened = open();
+        let mut live = Live::new(reopened.clone());
+        live.load_chunk(0, 0);
+        assert_eq!(live.block(1), placed);
+        drop(live);
+        // Only to let go of the files.
+        crashed.close().await.unwrap();
+        reopened.close().await.unwrap();
     });
 }
 
@@ -794,20 +847,30 @@ fn a_mob_that_crossed_a_border_is_saved_where_it_went_next() {
     });
 }
 
+/// Neither the maps a mob is encoded from nor the order the world keeps mobs
+/// in, which saving the mobs of another chunk changes, count as a change.
 #[test]
 fn a_chunk_whose_mobs_stood_still_is_not_written_again() {
     on_big_stack(|| async {
         let store = Arc::new(TestWorld::default());
         let mut live = Live::new(store.clone());
-        live.load_chunk(0, 0);
-        let cow = live.spawn_cow();
-        // Only the autosave runs, so the cow does not move.
-        for expected in [1, 1, 2] {
-            if expected == 2 {
+        let cows = [(0, 0), (0, 0), (1, 0), (1, 0)].map(|at| {
+            live.load_chunk(at.0, at.1);
+            let cow = live.spawn_cow();
+            live.walk(cow, at);
+            cow
+        });
+        only_autosave(live.world());
+        let mut written = 2;
+        assert_eq!(store.started(), written);
+        // Only the autosave runs, so no other cow moves.
+        for moves in [None, Some(cows[0]), None, Some(cows[2]), None] {
+            if let Some(cow) = moves {
                 live.world().get_mut::<Position>(cow).unwrap().0.x += 0.5;
+                written += 1;
             }
             only_autosave(live.world());
-            assert_eq!(store.started(), expected);
+            assert_eq!(store.started(), written, "{moves:?} moved");
         }
     });
 }
@@ -951,12 +1014,25 @@ fn a_mob_is_written_again_only_after_its_older_copy() {
 }
 
 /// Cows with a name each, on a few chunks, and the names that must survive.
+/// The random choices include which write ends next, and whether it lands.
 struct Herd {
     live: Live,
     store: Arc<TestWorld>,
     random: StdRng,
     alive: BTreeSet<String>,
     born: usize,
+    /// Steps and ticks so far.
+    now: u64,
+    /// When each living cow was born or last walked.
+    walked: BTreeMap<String, u64>,
+    /// When each other cow died, or was lost in a crash.
+    died: BTreeMap<String, u64>,
+    /// When the pass under way began. `None` without one, or when it cannot
+    /// save everything: a write failed, or an older one was still under way.
+    pass: Option<u64>,
+    /// A crash changes nothing that was done until then: when the last pass
+    /// that saved everything began, or the server last started after a stop.
+    saved: Option<u64>,
 }
 
 impl Herd {
@@ -965,12 +1041,18 @@ impl Herd {
 
     fn new(seed: u64) -> Self {
         let store = Arc::new(TestWorld::default());
+        store.gated.store(true, Ordering::SeqCst);
         Self {
             live: Live::new(store.clone()),
             store,
             random: StdRng::seed_from_u64(seed),
             alive: BTreeSet::new(),
             born: 0,
+            now: 0,
+            walked: BTreeMap::new(),
+            died: BTreeMap::new(),
+            pass: None,
+            saved: None,
         }
     }
 
@@ -1003,7 +1085,8 @@ impl Herd {
         cows.choose(&mut self.random).cloned()
     }
 
-    fn step(&mut self) {
+    async fn step(&mut self) {
+        self.now += 1;
         let loaded = self.chunks(true);
         match self.random.gen_range(0..100) {
             0..15 if self.alive.len() < Self::MOST => {
@@ -1014,17 +1097,20 @@ impl Herd {
                     self.born += 1;
                     let world = self.live.world();
                     world.entity_mut(cow).insert(Tags(vec![name.clone()]));
+                    self.walked.insert(name.clone(), self.now);
                     self.alive.insert(name);
                 }
             }
             0..45 => {
-                if let (Some((_, cow)), Some(to)) = (self.random_cow(), self.one_of(&loaded)) {
+                if let (Some((name, cow)), Some(to)) = (self.random_cow(), self.one_of(&loaded)) {
                     self.live.walk(cow, to);
+                    self.walked.insert(name, self.now);
                 }
             }
             45..51 => {
                 if let Some((name, cow)) = self.random_cow() {
                     self.alive.remove(&name);
+                    self.died.insert(name, self.now);
                     if self.random.gen_bool(0.5) {
                         self.live.world().entity_mut(cow).insert(Dead);
                     } else {
@@ -1034,10 +1120,13 @@ impl Herd {
             }
             51..71 => {
                 let unloaded = self.chunks(false);
-                if let Some((x, z)) = self.one_of(&unloaded) {
+                if let Some(at) = self.one_of(&unloaded) {
                     // Loading waits for the chunk's write.
-                    self.store.stall(false);
-                    self.live.load_chunk(x, z);
+                    let loads = self.live.world().resource::<ColumnLoads>();
+                    if loads.state(at) == Some(LoadState::Saving) {
+                        self.end_write(at).await;
+                    }
+                    self.live.load_chunk(at.0, at.1);
                 }
             }
             71..78 => {
@@ -1049,39 +1138,102 @@ impl Herd {
                     }
                 }
             }
-            78..83 => {
-                let stall = self.random.gen_bool(0.5);
-                self.store.stall(stall);
-            }
-            83..86 => {
-                let refuse = self.random.gen_bool(0.3);
-                self.store.refuse(refuse);
-            }
-            86..92 => {
-                let mut autosave = self.live.autosave();
-                if autosave.pass.is_none() {
-                    autosave.wait = Some(0);
-                }
-            }
-            _ => std::thread::sleep(Duration::from_millis(2)),
+            78..86 => self.ask_for_pass(),
+            _ => {}
         }
-        self.tick();
+        self.tick().await;
+    }
+
+    fn ask_for_pass(&mut self) {
+        let mut autosave = self.live.autosave();
+        if autosave.pass.is_none() {
+            autosave.wait = Some(0);
+        }
     }
 
     /// What a server tick does with chunks and their mobs, without the game:
-    /// cows that walk or starve by themselves would not be in the model.
-    fn tick(&mut self) {
+    /// cows that walk or starve by themselves would not be in the model. Then
+    /// up to two writes end.
+    async fn tick(&mut self) {
         let world = self.live.world();
         let held = world.resource_mut::<ColumnLoads>().drain(0).held;
         restore_held_columns(world, held);
         process_chunk_unloads(world);
+        let before = world.resource::<Autosave>();
+        let (ran, writes) = (before.pass.is_some(), before.writes);
         tick(world);
+        let runs = world.resource::<Autosave>().pass.is_some();
+        if runs && !ran {
+            self.pass = (writes == 0).then_some(self.now);
+        } else if ran && !runs {
+            let began = self.pass.take();
+            if world.resource::<ColumnLoads>().unloads_settled() {
+                self.saved = began.or(self.saved);
+            }
+        }
+        // The checkpoint, which does not wait at the gate.
+        let pass = world.resource::<Autosave>().pass.as_ref();
+        if pass.is_some_and(|pass| pass.stage == Stage::Checkpoint) {
+            settle(world, |autosave| autosave.writes > 0).await;
+        }
         let mut dying = world.query_filtered::<Entity, With<Dead>>();
         let dying: Vec<Entity> = dying.iter(world).collect();
         for cow in dying {
             if self.random.gen_bool(0.3) {
                 self.live.world().despawn(cow);
             }
+        }
+        for _ in 0..self.random.gen_range(0..3) {
+            let waiting = self.waiting();
+            if let Some(at) = self.one_of(&waiting) {
+                self.end_write(at).await;
+            }
+        }
+        // So that the next step finds the same writes whatever the threads do.
+        self.waiting();
+    }
+
+    /// The columns whose writes are under way, once all of them wait at the
+    /// gate.
+    fn waiting(&mut self) -> Vec<(i32, i32)> {
+        let world = self.live.world();
+        let writes =
+            world.resource::<ColumnLoads>().saves_in_flight() + world.resource::<Autosave>().writes;
+        let started = Instant::now();
+        loop {
+            let mut waiting: Vec<_> = self.store.gate.lock().iter().map(|write| write.0).collect();
+            if waiting.len() == writes {
+                waiting.sort_unstable();
+                return waiting;
+            }
+            assert!(started.elapsed() < DEADLINE, "{waiting:?} of {writes}");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    /// Ends the write of the column at `at`, now and then with a failure, and
+    /// hands the server the result.
+    async fn end_write(&mut self, at: (i32, i32)) {
+        let lands = self.random.gen_bool(0.94);
+        self.end_write_with(at, lands).await;
+    }
+
+    async fn end_write_with(&mut self, at: (i32, i32), lands: bool) {
+        let (_, open) = {
+            let mut gate = self.store.gate.lock();
+            let index = gate.iter().position(|write| write.0 == at);
+            gate.swap_remove(index.expect("a waiting write"))
+        };
+        open.send(lands).expect("the write waits for it");
+        if !lands {
+            self.pass = None;
+        }
+        let world = self.live.world();
+        if world.resource::<ColumnLoads>().state(at) == Some(LoadState::Saving) {
+            world.resource_mut::<ColumnLoads>().wait_for_save(at);
+        } else {
+            let writes = world.resource::<Autosave>().writes;
+            settle(world, |autosave| autosave.writes >= writes).await;
         }
     }
 
@@ -1118,12 +1270,27 @@ impl Herd {
         self.store.actors(pos).into_iter().map(name).collect()
     }
 
+    /// Lets every write land and waits as the server does before its final
+    /// save.
+    async fn stop(&mut self) {
+        for at in self.waiting() {
+            self.end_write_with(at, true).await;
+        }
+        before_final_save(self.live.world()).await;
+        self.store.gated.store(false, Ordering::SeqCst);
+    }
+
+    /// Another server on what the last one left in storage.
+    fn start(&mut self) {
+        self.live = Live::new(self.store.clone());
+        self.store.gated.store(true, Ordering::SeqCst);
+        self.pass = None;
+    }
+
     /// Stops the server as `UnastarServer::shutdown` does and starts another
     /// one on its storage.
     async fn restart(&mut self) {
-        self.store.stall(false);
-        self.store.refuse(false);
-        before_final_save(self.live.world()).await;
+        self.stop().await;
         let saved = self.live.server.save_all_chunks().await;
         assert_eq!(saved.failed, 0);
         let mut stored: Vec<String> = Vec::new();
@@ -1132,27 +1299,93 @@ impl Herd {
         }
         stored.sort();
         assert!(stored.iter().eq(&self.alive), "{stored:?} is stored");
-        self.live = Live::new(self.store.clone());
+        self.start();
+        self.saved = Some(self.now);
+    }
+
+    /// Kills the server anywhere, during a pass or during its final save, and
+    /// starts another one. A cow that did not walk since the last finished
+    /// pass began is still there, and one that had died by then stays dead.
+    /// Decision 0073 promises no more than that.
+    async fn crash(&mut self) {
+        match self.random.gen_range(0..3) {
+            0 => {}
+            1 => {
+                self.ask_for_pass();
+                for _ in 0..self.random.gen_range(1..8) {
+                    self.now += 1;
+                    self.tick().await;
+                }
+            }
+            _ => {
+                self.stop().await;
+                let lands = self.random.gen_range(0..4);
+                *self.store.lands_before_kill.lock() = Some(lands);
+                self.live.server.save_all_chunks().await;
+                *self.store.lands_before_kill.lock() = None;
+            }
+        }
+        self.waiting();
+        self.store.gate.lock().clear();
+        let started = Instant::now();
+        while !self.store.writing.lock().is_empty() {
+            assert!(started.elapsed() < DEADLINE, "a write never ends");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        self.start();
+        for (x, z) in Self::CHUNKS {
+            self.live.load_chunk(x, z);
+        }
+
+        let mut back = BTreeSet::new();
+        for (name, _) in self.cows() {
+            assert!(back.insert(name.clone()), "{name} is here twice");
+        }
+        for name in &self.alive {
+            let saved = self.saved.is_some_and(|saved| self.walked[name] <= saved);
+            assert!(
+                !saved || back.contains(name),
+                "{name} was saved and is gone"
+            );
+            if !back.contains(name) {
+                self.died.insert(name.clone(), self.now);
+            }
+        }
+        for name in back.difference(&self.alive) {
+            let died = self.died.remove(name).expect("a cow that lived");
+            let dead = self.saved.is_some_and(|saved| died <= saved);
+            assert!(!dead, "{name} had died before the last pass and is back");
+        }
+        self.walked = back.iter().map(|name| (name.clone(), self.now)).collect();
+        self.alive = back;
+        // Two chunks may list a cow now, or not the one it is in.
+        self.saved = None;
     }
 }
 
-/// Mobs walk between chunks and die while chunks unload and load and saves
-/// run, stall and fail. After every step and restart the mobs left are the
-/// ones that did not die.
+/// Mobs walk between chunks and die while chunks unload and load, saves run and
+/// fail, and the server stops or crashes. After every step the mobs left are
+/// the ones that did not die, and a crash loses only what decision 0073 says.
+/// A failure prints its seed. The same seed replays it, unless a step took so
+/// long that the time budget of the unloads ran out.
 #[test]
 fn mobs_survive_every_order_of_walks_saves_and_unloads() {
     const STEPS: usize = 400;
-    const RESTART_EVERY: usize = 100;
+    const STOP_EVERY: usize = 50;
     let herd = |seed: u64| {
         move || {
             on_big_stack(move || async move {
                 let mut herd = Herd::new(seed);
                 for step in 1..=STEPS {
                     println!("seed {seed}, step {step}: {:?}", herd.alive);
-                    herd.step();
+                    herd.step().await;
                     herd.check();
-                    if step % RESTART_EVERY == 0 {
+                    // A crash and a clean stop in turns.
+                    if step % (2 * STOP_EVERY) == 0 {
                         herd.restart().await;
+                    } else if step % STOP_EVERY == 0 {
+                        herd.crash().await;
+                        herd.check();
                     }
                 }
                 for (x, z) in Herd::CHUNKS {
@@ -1365,6 +1598,48 @@ fn a_hold_waits_for_unload_writes_and_then_stops_them() {
         .await;
         live.tick_until("and is written", |_| store.block(17) == Some(placed))
             .await;
+    });
+}
+
+/// Players who explore during a backup leave thousands of generated chunks
+/// behind in a minute. They are neither written nor worth ending the hold for.
+#[test]
+fn generated_chunks_nobody_touched_unload_during_a_hold_without_a_write() {
+    on_big_stack(|| async {
+        let store = Arc::new(TestWorld::default());
+        let mut live = Live::new(store.clone());
+        live.autosave().max_waiting = 2;
+        live.run("save hold");
+        live.tick_until("the files are ready", |live| {
+            live.console("save query").is_success()
+        })
+        .await;
+        let untouched: Vec<Entity> = (0..20).map(|x| live.load_chunk(x, 5)).collect();
+        let edited = live.load_chunk(0, 0);
+        live.set_block(1, "diamond_block");
+        let placed = live.block(1);
+        for &chunk in untouched.iter().chain([&edited]) {
+            live.expire(chunk);
+        }
+        live.tick_until("the untouched ones unload", |live| {
+            let world = live.world();
+            untouched
+                .iter()
+                .all(|&chunk| world.get_entity(chunk).is_err())
+        })
+        .await;
+        for _ in 0..20 {
+            live.tick().await;
+        }
+        assert!(live.world().get_entity(edited).is_ok());
+        assert_eq!(live.world().resource::<UnloadWritesPaused>().waiting, 1);
+        assert!(live.console("save query").is_success(), "still held");
+        assert_eq!(store.started(), 0, "nothing is written while held");
+
+        live.run("save resume");
+        live.tick_until("the edit is written", |_| store.block(1) == Some(placed))
+            .await;
+        assert_eq!(store.stored.lock().chunks.len(), 1);
     });
 }
 

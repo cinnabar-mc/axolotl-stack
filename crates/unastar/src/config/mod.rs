@@ -386,10 +386,12 @@ impl PlayerDataStore {
         let contents =
             toml_edit::ser::to_string_pretty(state).map_err(PlayerDataError::Serialize)?;
 
-        // Replaced in one step: a crash leaves the old file or the new one.
+        // Replaced in one step: a crash leaves the old file or the new one. Not
+        // synced: the tick waits for it when a player leaves, and a join does
+        // without a file it cannot read.
         let target = path.clone();
         tokio::task::spawn_blocking(move || {
-            crate::storage::level::replace_file(&target, contents.as_bytes())
+            crate::storage::level::replace_file_unsynced(&target, contents.as_bytes())
         })
         .await
         .map_err(std::io::Error::other)

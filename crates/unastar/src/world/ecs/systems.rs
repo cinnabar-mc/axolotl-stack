@@ -22,7 +22,7 @@ use tracing::{debug, error, trace, warn};
 
 use crate::entity::components::{ChunkRadius, Player, PlayerSession, Position};
 use crate::entity::mob::persistence::{
-    chunks_awaiting_mob_writes, restore_actors_of_chunk, snapshot_chunks, unload_mob,
+    Unsaved, chunks_awaiting_mob_writes, restore_actors_of_chunk, snapshot_chunks, unload_mob,
     unsaved_chunks,
 };
 use crate::registry::block::BlockNetworkIds;
@@ -815,8 +815,10 @@ impl HeldChunkReport {
 }
 
 /// While present, no unloading chunk is written, so that a backup can copy the
-/// world's files (`/save hold`). Chunks with something to write stay loaded
-/// past their grace period; the others unload as usual.
+/// world's files (`/save hold`). Chunks that changed or hold mobs stay loaded
+/// past their grace period. The others unload, also the generated ones nobody
+/// touched ([`discard_untouched`]): players who explore leave thousands of
+/// those behind in a minute.
 #[derive(Resource, Debug, Default)]
 pub struct UnloadWritesPaused {
     /// Expired chunks kept in memory by the pause as of the last tick.
@@ -841,7 +843,7 @@ const MAX_SAVES_IN_FLIGHT: usize = 64;
 /// and the chunk are removed from the world; the column is not read again
 /// until the write finished. Unloading stops for the tick after
 /// [`UNLOAD_BUDGET`], or while [`MAX_SAVES_IN_FLIGHT`] writes are pending;
-/// [`UnloadWritesPaused`] keeps the chunks that need a write. If a write fails
+/// [`UnloadWritesPaused`] keeps the chunks that changed. If a write fails
 /// the column comes back with its edits and mobs (see
 /// [`ColumnLoads::take_held`]) and its unload is retried with an exponential
 /// backoff per chunk (see [`ChunkPendingUnload::after_failed_save`]); one
@@ -861,12 +863,16 @@ pub fn process_chunk_unloads(world: &mut World) {
             (grace.tick() && !awaiting.contains(&pos.as_tuple())).then_some(entity)
         })
         .collect();
-    if world.contains_resource::<UnloadWritesPaused>() {
+    let paused = world.contains_resource::<UnloadWritesPaused>();
+    if paused {
         let unsaved: HashSet<Entity> = if expired.is_empty() {
             HashSet::new()
         } else {
-            let chunks = unsaved_chunks(world).into_iter();
-            chunks.map(|(chunk, _)| chunk).collect()
+            unsaved_chunks(world)
+                .into_iter()
+                .filter(|&(_, why)| why != Unsaved::Untouched)
+                .map(|(chunk, _)| chunk)
+                .collect()
         };
         let before = expired.len();
         expired.retain(|chunk| !unsaved.contains(chunk));
@@ -879,9 +885,25 @@ pub fn process_chunk_unloads(world: &mut World) {
         {
             break;
         }
+        if paused {
+            discard_untouched(world, batch);
+        }
         unload_expired_chunks(world, batch);
     }
     report_held_chunks(world);
+}
+
+/// Makes `chunks`, which hold no mobs, unload without a write if they are as
+/// the generator made them: it makes the same terrain again. What it rolled
+/// for them besides, the first animals, is rolled again.
+fn discard_untouched(world: &mut World, chunks: &[Entity]) {
+    for &chunk in chunks {
+        if let Some(mut flags) = world.get_mut::<ChunkStateFlags>(chunk)
+            && flags.is_untouched()
+        {
+            flags.clear_dirty();
+        }
+    }
 }
 
 /// Count held chunks and log the rate-limited summary when one is due.

@@ -9,12 +9,20 @@ Every `autosave.interval_seconds`, counted in ticks from the end of the last pas
 
 #### Scenario: Mobs that stood still
 - **WHEN** a clean chunk holds the same mobs in the same state as when a pass last wrote it
-- **THEN** it is not written again
+- **THEN** it is not written again, also when the mobs of another chunk were
 
-Evidence: crates/unastar/src/server/autosave.rs (`Autosave`, `actors_fingerprint`), crates/unastar/src/storage/provider.rs (`WorldProvider::checkpoint`), crates/unastar/src/server/runtime.rs (`network_tick`), crates/unastar/src/server/autosave/tests.rs (`a_crash_after_an_autosave_loses_nothing_saved_by_it`, `a_chunk_whose_mobs_stood_still_is_not_written_again`), docs/decisions/0073-autosave-in-budgeted-passes.md
+#### Scenario: Level records that did not change
+- **WHEN** the level data is saved again and only the clock moved
+- **THEN** `level.dat` and the `WorldClocks` record are written, and no other level record
+
+#### Scenario: BlazeDB
+- **WHEN** a pass ends on BlazeDB and the server is dropped without a shutdown
+- **THEN** a server opened on the same directory finds the columns the pass wrote
+
+Evidence: crates/unastar/src/server/autosave.rs (`Autosave`, `actors_fingerprint`), crates/unastar/src/storage/provider.rs (`WorldProvider::checkpoint`), crates/unastar/src/server/runtime.rs (`network_tick`), crates/unastar/src/server/autosave/tests.rs (`a_crash_after_an_autosave_loses_nothing_saved_by_it`, `a_crash_after_an_autosave_loses_nothing_on_blazedb`, `a_chunk_whose_mobs_stood_still_is_not_written_again`), crates/unastar/src/entity/mob/persistence/tests.rs (`a_mob_that_did_not_change_is_encoded_to_the_same_bytes`), crates/unastar/src/world/level_data/tests.rs (`records_that_did_not_change_are_not_written_again`), docs/decisions/0073-autosave-in-budgeted-passes.md
 
 ### Requirement: Untouched generated chunks do not delay a pass
-A generated chunk that nothing changed and that holds no mobs SHALL NOT be part of a pass, because a crash loses nothing with it: it is generated again the same. Such chunks MUST be written between passes, with the same budget per tick.
+A generated chunk that nothing changed and that holds no mobs SHALL NOT be part of a pass, because a crash loses no work with it: the same terrain is generated again. Such chunks MUST be written between passes, with the same budget per tick.
 
 #### Scenario: Freshly generated terrain
 - **WHEN** 60 generated chunks and one edited chunk are loaded and the budget is 1 per tick
@@ -94,7 +102,7 @@ After `/save hold` the server SHALL run a pass that covers every change made bef
 Evidence: crates/unastar/src/command/exec/admin.rs (`run_save`, `SaveState`), crates/unastar/src/server/autosave.rs (`Autosave::follow_state`, `Autosave::end`), crates/unastar/src/server/autosave/tests.rs (`a_hold_saves_what_changed_then_blocks_writes_until_the_resume`, `a_hold_covers_a_change_the_running_pass_missed`)
 
 ### Requirement: Nothing writes to the world's files during a hold
-From `/save hold` to `/save resume` a chunk with something to write SHALL stay loaded, and the hold's pass MUST wait for the unload writes in flight. Players who leave are still saved, to the player database, which is not among the world's files.
+From `/save hold` to `/save resume` a chunk that changed or that has mobs or stored actors SHALL stay loaded. A generated chunk nobody touched MUST unload without a write. The hold's pass MUST wait for the unload writes in flight. Players who leave are still saved, to the player database, which is not among the world's files.
 
 #### Scenario: Hold during an unload write
 - **WHEN** the save is held while an unloaded chunk is being written
@@ -104,10 +112,14 @@ From `/save hold` to `/save resume` a chunk with something to write SHALL stay l
 - **WHEN** the grace periods of a clean and of an edited chunk run out during a hold
 - **THEN** the clean one unloads, the edited one stays loaded and unloads after the resume, and nothing is written in between
 
-Evidence: crates/unastar/src/world/ecs/systems.rs (`UnloadWritesPaused`), crates/unastar/src/world/ecs/streaming.rs (`ColumnLoads::unloads_settled`), crates/unastar/src/server/autosave/tests.rs (`a_hold_waits_for_unload_writes_and_then_stops_them`)
+#### Scenario: Exploring during a hold
+- **WHEN** the grace periods of 20 untouched generated chunks and of an edited one run out during a hold that may keep 2 chunks waiting
+- **THEN** the 20 unload unwritten, only the edited one waits, and the hold lasts
+
+Evidence: crates/unastar/src/world/ecs/systems.rs (`UnloadWritesPaused`), crates/unastar/src/world/ecs/streaming.rs (`ColumnLoads::unloads_settled`), crates/unastar/src/server/autosave/tests.rs (`a_hold_waits_for_unload_writes_and_then_stops_them`, `generated_chunks_nobody_touched_unload_during_a_hold_without_a_write`)
 
 ### Requirement: A forgotten hold is reported and bounded
-While a hold lasts, a warning SHALL be logged every 5 minutes. When 4096 chunks that need a write wait to unload, the hold MUST end by itself with an error in the log; `/save query` and `/save resume` then answer as when nothing is held.
+While a hold lasts, a warning SHALL be logged every 5 minutes. When 4096 chunks wait to unload because of it, the hold MUST end by itself with an error in the log; `/save query` and `/save resume` then answer as when nothing is held.
 
 #### Scenario: Forgotten hold
 - **WHEN** nobody resumes a hold
@@ -138,6 +150,10 @@ Saving a chunk SHALL delete the record of an actor it listed before only when th
 #### Scenario: Any order of walks, deaths, saves and unloads
 - **WHEN** cows walk between chunks and die while chunks unload and load, writes stall and fail, and the server restarts
 - **THEN** after every step the cows in the world and in the stored unloaded chunks are exactly the ones that did not die
+
+#### Scenario: Crash at any moment
+- **WHEN** the server is killed instead, also during a pass or its final save
+- **THEN** no cow is there twice, every cow that did not walk since the last finished pass began is there, and none that had died by then is back
 
 Evidence: crates/unastar/src/entity/mob/persistence/mod.rs (`ActorIds`, `unload_mob`, `snapshot_chunks`), crates/unastar/src/storage/leveldb_world.rs (test `actors_are_stored_under_a_chunk_digest_and_removed_records_are_deleted`), crates/unastar/src/server/autosave/tests.rs (`a_mob_unloaded_with_another_chunk_keeps_its_record`, `mobs_survive_every_order_of_walks_saves_and_unloads`)
 
@@ -186,25 +202,25 @@ A chunk whose unload grace period expires SHALL be written in the background, if
 Evidence: crates/unastar/src/world/ecs/systems.rs (`process_chunk_unloads`, `HeldChunkReport`, `MAX_SAVES_IN_FLIGHT`, test `held_chunk_summary_is_rate_limited`), crates/unastar/src/world/ecs/streaming.rs (`ColumnLoads::start_save`, `HeldColumn`), crates/unastar/src/world/ecs/manager.rs (`restore_held_columns`), crates/unastar/src/world/ecs/components.rs (`ChunkPendingUnload::after_failed_save`, test `failed_unload_saves_back_off_exponentially_up_to_the_cap`), crates/unastar/src/entity/mob/persistence/tests.rs (`unloading_saves_and_removes_the_cow_and_reloading_restores_it`, `cows_round_trip_through_leveldb_across_a_restart`, `a_dead_cow_is_deleted_from_storage_on_the_next_save`, `unknown_stored_actors_are_kept_and_written_back`, `a_chunk_whose_unload_save_fails_stays_loaded_with_its_edits`, `a_held_chunk_backs_off_between_save_attempts`), crates/unastar/src/world/ecs/components.rs (`SaveInFlight`), crates/unastar/src/server/autosave/tests.rs (`a_chunk_being_saved_unloads_only_after_the_write`)
 
 ### Requirement: Shutdown saves everything, then closes storage
-On shutdown or `/stop`, after plugins have seen every online player quit and `on-unload` has run, the server SHALL wait for autosave writes in flight, save all players, then every loaded chunk that has something to write, then the level data, then close the world provider and then the player provider. Shutdown MUST return an error, so the process exits non-zero, when any player save, chunk save, level data save or provider close fails.
+On shutdown or `/stop`, after plugins have seen every online player quit and `on-unload` has run, the server SHALL wait for autosave writes in flight, then save every loaded chunk that changed, then all players, then the level data, then the other chunks that hold mobs or list stored actors, then the generated chunks nobody touched, then close the world provider and then the player provider. The changed chunks MUST survive a kill before the first player is written, and a chunk a mob walked into MUST be written before the chunk that listed the mob. Shutdown MUST return an error, so the process exits non-zero, when any player save, chunk save, level data save or provider close fails.
 
 #### Scenario: Shutdown order
-- **WHEN** a server with recording world and player providers shuts down
-- **THEN** the calls are player save, chunk save, world close, player close, in that order, and the result is clean
+- **WHEN** a server with recording providers shuts down with an edited chunk, a chunk a cow walked into from there, a chunk with another cow, two untouched generated chunks and a player
+- **THEN** it writes the chunk the cow is in, the edited one, a checkpoint, the player, the level data, the other cow's chunk, a checkpoint and the untouched chunks, closes the world and then the players, and the result is clean
 
 #### Scenario: Failed saves make shutdown unclean
 - **WHEN** both providers refuse every save at shutdown but close cleanly
 - **THEN** `StorageShutdown` reports 1 player and 1 chunk failed, `is_clean()` is false, and `shutdown` returns an error naming both counts
 
-#### Scenario: Level data after the chunks
-- **WHEN** the server shuts down
-- **THEN** the level data is written after the chunks, so every saved mob has the unique id its scores are stored under
+#### Scenario: Level data before the mobs' chunks
+- **WHEN** the server shuts down with a scored mob that was never saved
+- **THEN** the level data has its score under the unique id the mob is then saved with
 
 #### Scenario: Mobs still waiting for their chunk
 - **WHEN** the server stops while a loaded chunk's stored mobs are not in the world yet
 - **THEN** storage still lists them after the last save
 
-Evidence: crates/unastar/src/server/runtime.rs (`shutdown`), crates/unastar/src/server/game/mod.rs (`save_and_close_storage`, `SaveCounts`, `StorageShutdown::is_clean`, `save_all_players`, `save_all_chunks`, tests `shutdown_saves_players_then_chunks_then_closes_storage`, `failed_shutdown_saves_make_the_shutdown_unclean`), crates/unastar/src/server/autosave.rs (`before_final_save`, test `stored_mobs_waiting_to_be_restored_are_not_deleted`)
+Evidence: crates/unastar/src/server/runtime.rs (`shutdown`), crates/unastar/src/server/game/mod.rs (`save_and_close_storage`, `SaveCounts`, `StorageShutdown::is_clean`, `save_all_players`, `save_all_chunks`, tests `the_final_save_writes_what_a_kill_must_not_tear_apart_first`, `failed_shutdown_saves_make_the_shutdown_unclean`), crates/unastar/src/entity/mob/persistence/mod.rs (`assign_unique_ids`), crates/unastar/src/server/autosave.rs (`before_final_save`, test `stored_mobs_waiting_to_be_restored_are_not_deleted`)
 
 ### Requirement: Block entities and actors are stored with their chunk
 Block entities SHALL be saved as concatenated rooted little-endian NBT compounds; an entity outside its chunk MUST fail the save, and a malformed or out-of-chunk entity MUST fail the load. Actors MUST be stored as rooted little-endian NBT per unique ID; saving replaces the chunk's actor list. A LevelDB digest entry with no record MUST be skipped with a warning.
@@ -240,3 +256,24 @@ A save SHALL write one record per ticking area and per `disk` structure and MUST
 - **THEN** the next save deletes the record
 
 Evidence: crates/unastar/src/world/level_data.rs (`capture`, `restore_deletes`), crates/unastar/src/world/level_data/tests.rs (`removed_areas_and_structures_are_deleted_and_memory_saves_are_not_kept`, `records_a_failed_save_was_to_delete_are_deleted_by_the_next`)
+
+### Requirement: BlazeDB entries are checked before use
+BlazeDB SHALL store each column as an appended entry with magic `BLAZ`, its size, a CRC32 of the payload, its coordinates and dimension, keyed by a Morton code of `(x, z, dim)`. Version 4 MUST be written and versions 1 to 3 MUST stay readable. A load MUST fail on bad magic, an entry past the end of the file, mismatched coordinates, a CRC mismatch, an unknown compression id or trailing payload bytes. The index file MUST carry a checksum, and MUST be on disk before it replaces the old one. When it is empty, damaged or names something that is no entry, the index MUST be made again from the data file, so that no stored column is generated anew. On opening, whole entries behind the indexed ones MUST be found, and the unfinished rest of a killed write MUST be cut off. Saves are queued to a background writer and cached immediately.
+
+#### Scenario: Reopen
+- **WHEN** an LZ4-compressed column is saved through the public API, flushed, and the provider reopened
+- **THEN** the column loads from disk with the same content
+
+#### Scenario: Oversized index entry
+- **WHEN** the index names an entry larger than the data file
+- **THEN** the index is made again from the data file before any read buffer is allocated, and the column loads
+
+#### Scenario: Damaged index
+- **WHEN** the index file is empty, cut short at any length or full of zeros
+- **THEN** every column of the data file loads
+
+#### Scenario: Killed between two flushes
+- **WHEN** the data file ends with one whole entry the index does not name and half of another
+- **THEN** the whole one loads and the half is cut off
+
+Evidence: crates/unastar/src/storage/blazedb.rs (`FORMAT_VERSION`, `load_column`, `deserialize_chunk`, tests `entry_size_includes_compression_prefix`, `saved_column_loads_after_reopen`, `public_lz4_save_column_loads_after_reopen`, `version_1_network_biomes_are_skipped_on_load`, `version_2_data3d_entries_remain_readable_without_metadata`, `legacy_short_size_index_is_repaired_on_open`, `legacy_short_size_entry_is_repaired_during_index_rebuild`, `an_oversized_index_entry_is_replaced_before_read_allocation`, `a_damaged_index_is_made_again_from_the_data_file`, `writes_after_the_last_flush_are_found_and_an_unfinished_one_is_cut_off`, `a_flush_without_writes_does_not_write_the_index_again`), crates/unastar/src/storage/level/mod.rs (`replace_file`)

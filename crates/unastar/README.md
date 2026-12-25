@@ -1456,17 +1456,21 @@ tear apart is listed in [decision 0073](../../docs/decisions/0073-autosave-in-bu
 is retried on the next pass; each cause is logged once until a pass succeeds.
 `/save hold` first writes what changed, `/save query` lists the files once that
 is done, and nothing writes to them until `/save resume`. Until then chunks with
-changes don't unload; players who leave are saved, to their own database. A
+changes or mobs don't unload, and generated chunks nobody touched unload
+unsaved; players who leave are saved, to their own database. A
 warning every 5 minutes reminds of a hold, and it ends by itself, with an error
 in the log, once 4096 chunks wait in memory to be written: a copy of the files
 that is still running may then be damaged.
 
 Shutdown (`/stop`, Ctrl+C; SIGTERM and SIGHUP on Unix, the latter unless the
 server runs under `nohup`; Ctrl+Break, closing the console and system shutdown
-on Windows) saves every player, then every chunk with something
-to write, then closes the world and player databases so queued writes reach
+on Windows) saves the chunks that changed, then every player, the level data,
+the other chunks with mobs and last the generated chunks nobody touched, then
+closes the world and player databases so queued writes reach
 disk. Windows ends the process a few seconds after the console closes or the
-system shuts down, so stop a large world with `/stop`. If any player or chunk
+system shuts down, and `docker stop` after 10 seconds: in a large world that
+can cut off the last of these, which loses the least (decision 0073 says what),
+so prefer `/stop`. If any player or chunk
 save fails, or a database doesn't close cleanly, the process exits with an error
 naming how many saves failed.
 
@@ -1495,7 +1499,8 @@ game rules, world spawn, weather, difficulty, and every BDS setting unastar
 does not use, written back as read) and the world database's `scoreboard`,
 `mobevents`, `WorldClocks`, `tickingarea_<uuid>` and `structuretemplate_<name>`
 records (BlazeDB keeps the records in a checked side file). It loads before
-players join and saves after the chunks, in every autosave pass and at shutdown. Like BDS with
+players join and saves in every autosave pass, where a record that did not change is not
+written again, and at shutdown. Like BDS with
 `server.properties`, the configured difficulty applies at every start. Players
 keep their scores through leaving and restarts (their record's `unique_id`),
 and saved mobs through unloading. An unreadable `level.dat`, `scoreboard`,
@@ -1765,8 +1770,10 @@ actor kind. This identity conversion does not translate Java-only payload
 semantics.
 
 LevelDB stores concatenated fixed-little-endian roots under chunk key `0x31`.
-BlazeDB writes format v3 with an explicit metadata length and still reads v1/v2
+BlazeDB writes format v4 with an explicit metadata length and still reads v1/v2
 columns without actors. Flush and close drain queued writes before returning.
+Its `index.dat` has a checksum; one that is empty, damaged or behind the data
+file is completed from `chunks.dat` at the next start.
 Subchunk network responses append the actors belonging to that section;
 request-mode `LevelChunk` biome payloads remain unchanged.
 

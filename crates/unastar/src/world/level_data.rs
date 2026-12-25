@@ -27,11 +27,13 @@
 //! and left on disk (unastar writes and deletes only records it loaded or
 //! made).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
 use std::sync::Arc;
 
 use bevy_ecs::prelude::*;
 use glam::IVec3;
+use parking_lot::Mutex;
 use unastar_data::game_rules::GameRuleValue;
 
 use crate::command::exec::{MobEvents, StructureTemplate, Structures, TickingArea, TickingAreas};
@@ -85,7 +87,12 @@ pub struct LevelStorage {
     /// area or structure is gone is deleted at the next save (and again, if
     /// that save fails: [`restore_deletes`]).
     owned: BTreeSet<Vec<u8>>,
+    written: WrittenRecords,
 }
+
+/// What this server last wrote of each level record, as a hash: a save
+/// leaves out the ones that are the same again.
+type WrittenRecords = Arc<Mutex<HashMap<Vec<u8>, u64>>>;
 
 /// What a world's level data holds, decoded and checked.
 pub struct LoadedLevel {
@@ -181,6 +188,7 @@ fn decode(
             dat,
             clocks: StoredClocks::default(),
             owned: BTreeSet::new(),
+            written: WrittenRecords::default(),
         },
         time,
         current_tick,
@@ -406,6 +414,7 @@ pub struct LevelSave {
     /// written: a large one takes longer than a tick has.
     structures: Vec<(Vec<u8>, StructureTemplate)>,
     deletes: Vec<Vec<u8>>,
+    written: WrittenRecords,
 }
 
 /// Takes the level data from the world for a save; `None` when the world
@@ -532,6 +541,7 @@ pub fn capture(world: &mut World) -> Option<LevelSave> {
         puts,
         structures,
         deletes,
+        written: storage.written.clone(),
     })
 }
 
@@ -550,7 +560,8 @@ impl LevelSave {
     }
 
     /// Writes level.dat (the previous one becomes `level.dat_old`) and the
-    /// level records.
+    /// level records that changed since the last save. level.dat always did:
+    /// it holds the clock.
     pub async fn write(self) -> Result<(), LevelDataError> {
         let (files, dat, name) = (self.files, self.dat, self.level_name);
         let (mut puts, structures) = (self.puts, self.structures);
@@ -566,7 +577,29 @@ impl LevelSave {
         })
         .await
         .map_err(|e| LevelDataError::Invalid(format!("join error: {e}")))??;
-        self.records.save_level_records(puts, self.deletes).await?;
+        let mut changed = HashMap::new();
+        let puts: Vec<RawRecord> = {
+            let written = self.written.lock();
+            puts.into_iter()
+                .filter(|(key, value)| {
+                    let hash = BuildHasherDefault::<DefaultHasher>::default().hash_one(value);
+                    let same = written.get(key) == Some(&hash);
+                    if !same {
+                        changed.insert(key.clone(), hash);
+                    }
+                    !same
+                })
+                .collect()
+        };
+        if puts.is_empty() && self.deletes.is_empty() {
+            return Ok(());
+        }
+        self.records
+            .save_level_records(puts, self.deletes.clone())
+            .await?;
+        let mut written = self.written.lock();
+        written.retain(|key, _| !self.deletes.contains(key));
+        written.extend(changed);
         Ok(())
     }
 }
