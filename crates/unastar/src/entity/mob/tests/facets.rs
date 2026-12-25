@@ -344,7 +344,10 @@ impl Arena {
     pub(super) fn last_blow_by_player(&mut self, mob: Entity) -> bool {
         let player = self.player;
         let world = self.world();
-        world.get_mut::<Health>(mob).unwrap().current = 0.1;
+        let Some(mut health) = world.get_mut::<Health>(mob) else {
+            return false;
+        };
+        health.current = 0.1;
         let feet = world.get::<Position>(mob).unwrap().0;
         world.get_mut::<Position>(player).unwrap().0 =
             feet + DVec3::new(-2.0, crate::entity::PLAYER_EYE_HEIGHT, 0.0);

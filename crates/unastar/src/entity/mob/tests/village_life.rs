@@ -150,8 +150,9 @@ fn a_village_lives_as_long_as_somebody_claims_a_place_in_it() {
     assert_eq!(village_of(&mut a, golem), None);
 }
 
-/// A villager by a composter takes the job only while a player is near, also in chunks
-/// that tick without one: as in each of BDS 1.26.51's recorded rooms.
+/// A villager with a bed and a fletching table takes the job only while a player is near,
+/// also in chunks that tick without one: as in each of BDS 1.26.51's recorded rooms,
+/// which have both beside it.
 #[test]
 fn a_villager_takes_a_job_only_near_a_player_as_on_bds() {
     let recorded: serde_json::Value = serde_json::from_str(include_str!(
@@ -171,9 +172,11 @@ fn a_villager_takes_a_job_only_near_a_player_as_on_bds() {
         let mut a = village(43, WORK);
         a.move_player(GROUND + DVec3::X * away);
         let site = IVec3::new(4, 64, 0);
-        put(&mut a, site, "minecraft:composter");
+        put(&mut a, site, "minecraft:fletching_table");
+        put_bed(&mut a, BED);
         let mob = villager(&mut a, UNSKILLED, GROUND);
         look(&mut a, mob);
+        assert_eq!(claims(&mut a, mob).bed, Some(BED), "{room}");
         let ours = claims(&mut a, mob).job;
         assert_eq!(ours, on_bds.then_some(site), "{room}");
         rooms[usize::from(on_bds)] += 1;

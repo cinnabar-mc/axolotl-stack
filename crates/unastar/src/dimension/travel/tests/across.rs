@@ -95,6 +95,21 @@ impl Room {
             .collect()
     }
 
+    /// The falling block that comes out in the Nether. It comes out on the floor, where
+    /// it lands in its next tick.
+    fn falls_out(&mut self) -> ActorRef {
+        use crate::entity::components::FallingBlock;
+        for _ in 0..100 {
+            self.turn();
+            let falling = self.all::<FallingBlock>();
+            assert!(falling.len() <= 1, "{falling:?}");
+            if let Some(there) = falling.into_iter().find(|it| it.dimension() == Nether) {
+                return there;
+            }
+        }
+        panic!("no falling block came out");
+    }
+
     /// The mobs of a kind, wherever they are.
     fn mobs(&self, name: &str) -> Vec<ActorRef> {
         let mut mobs = self.all::<MobKind>();
@@ -328,7 +343,8 @@ fn portals_leave_everything_that_is_bound_to_its_dimension() {
     }
 }
 
-/// A block that falls into a portal falls on in the Nether and lands there, once.
+/// A block that falls into a portal falls on in the Nether and lands there, once. Sand:
+/// gravel that breaks in the portal is flint one time in ten.
 #[test]
 fn a_falling_block_goes_through() {
     use crate::entity::components::FallingBlock;
@@ -339,16 +355,11 @@ fn a_falling_block_goes_through() {
     room.portal(Overworld);
     room.portal(Nether);
     room.here(Overworld, |world| {
-        let gravel = world.registry().get(BlockId::GRAVEL.0).unwrap();
-        let gravel = gravel.default_state_id;
-        spawn_falling(world, CORNER[0] + IVec3::Y, gravel, None);
+        let sand = world.registry().get(BlockId::SAND.0).unwrap();
+        let sand = sand.default_state_id;
+        spawn_falling(world, CORNER[0] + IVec3::Y, sand, None);
     });
-    room.turn();
-    room.turn();
-    let [falling] = room.all::<FallingBlock>()[..] else {
-        panic!("one falling block");
-    };
-    assert_eq!(falling.dimension(), Nether);
+    room.falls_out();
     for _ in 0..40 {
         room.turn();
     }
@@ -358,15 +369,43 @@ fn a_falling_block_goes_through() {
         lying += room.here(dimension, |world| {
             let cells =
                 (-2..4).flat_map(|x| (-2..4).flat_map(move |y| (-2..3).map(move |z| (x, y, z))));
-            let gravel = |(x, y, z)| {
+            let sand = |(x, y, z)| {
                 let state = world.block_at(corner + IVec3::new(x, y, z));
-                state.is_some_and(|state| world.registry().is(state, BlockId::GRAVEL))
+                state.is_some_and(|state| world.registry().is(state, BlockId::SAND))
             };
-            cells.filter(|cell| gravel(*cell)).count()
+            cells.filter(|cell| sand(*cell)).count()
         });
     }
-    let dropped = room.count("minecraft:gravel") as usize;
+    let dropped = room.count("minecraft:sand") as usize;
     assert_eq!(lying + dropped, 1, "{lying} lie, {dropped} dropped");
+}
+
+/// The tip of a spike, and an anvil, hurt who they land on behind a portal as hard as they
+/// would have here.
+#[test]
+fn what_falls_through_still_hurts() {
+    use crate::entity::systems::BlockSource;
+    use crate::registry::block::BlockId;
+    use crate::server::game::falling::impact::Impact;
+    use crate::server::game::falling::spawn_falling;
+    let mut room = Room::of_both(server());
+    room.portal(Overworld);
+    room.portal(Nether);
+    let from = CORNER[0] + IVec3::Y * 9;
+    let tip = Impact::of_spike(3, from);
+    room.here(Overworld, |world| {
+        let spike = world.registry().get(BlockId::POINTED_DRIPSTONE.0).unwrap();
+        let spike = spike.default_state_id;
+        let tip = spawn_falling(world, CORNER[0] + IVec3::Y, spike, Some(tip));
+        world.entity_mut(tip).insert(Velocity::default());
+    });
+    let falling = room.falls_out();
+    let falling = falling.get(room.server.ecs.world()).unwrap();
+    let (height, per_block) = falling.get::<Impact>().unwrap().saved();
+    assert_eq!(per_block, tip.saved().1);
+    let fell = height - falling.get::<Position>().unwrap().0.y;
+    // Eight blocks before, and what it fell in the ticks of the way.
+    assert!((8.0..10.0).contains(&fell), "{fell}");
 }
 
 /// What stays in the portal it came out of is not sent back; it goes back once

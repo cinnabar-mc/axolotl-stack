@@ -207,6 +207,62 @@ fn a_new_viewer_sees_what_a_player_already_wears() {
     }));
 }
 
+/// What a player has in its hand as others first see it, byte for byte as BDS 1.26.51
+/// sent it for the same stacks (the joins of `conservation_1`, `dimensions-answers`,
+/// `-beds`, `-end` and `-pearl-chunk`, and `recipes-join2`).
+#[test]
+fn a_new_viewer_is_told_the_held_item_as_on_bds() {
+    let mut h = harness(Difficulty::Normal);
+    for (viewer, (item, count, bds)) in (VIEWER..).zip([
+        ("oak_log", 2, "110002000000a3fce989030a00000000000000000000"),
+        ("sand", 23, "0c0017000000e3f28d420a00000000000000000000"),
+        ("chest", 10, "36000a0000008e8695e40b0a00000000000000000000"),
+        (
+            "glowstone",
+            4,
+            "590004000000e4f6e7b2080a00000000000000000000",
+        ),
+        ("beehive", 1, "25ff01000000ff92ded6010a00000000000000000000"),
+        (
+            "grindstone",
+            1,
+            "3dff01000000b8a5b4de030a00000000000000000000",
+        ),
+        ("potato", 64, "180140000000000a00000000000000000000"),
+        ("gold_ingot", 48, "340130000000000a00000000000000000000"),
+        ("ender_pearl", 15, "a9010f000000000a00000000000000000000"),
+        ("ender_eye", 3, "b50103000000000a00000000000000000000"),
+        (
+            "diamond_sword",
+            1,
+            "3e0101000000001cffff010a000003060044616d61676500000000000000000000000000",
+        ),
+    ]) {
+        // With its block, as every stack of the running server.
+        let item = format!("minecraft:{item}");
+        let held = crate::server::game::world_stack(h.world(), &item, count).unwrap();
+        h.hold(0, held);
+        h.tick();
+        let name = format!("Viewer{viewer}");
+        let mut joined = join(&mut h.server, viewer, &name, HOME + DVec3::X, None);
+        h.tick();
+        let held = drain(&mut joined)
+            .into_iter()
+            .find_map(|packet| match packet {
+                McpePacketData::AddPlayerPacket(add)
+                    if add.target_runtime_id.actor_runtime_id == SESSION =>
+                {
+                    Some(add.carried_item)
+                }
+                _ => None,
+            })
+            .expect("it sees Steve");
+        let bytes = crate::server::game::client_packets::tests::encode(&held);
+        let hex: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+        assert_eq!(hex, bds, "{item}");
+    }
+}
+
 /// A selection reaches the viewers once a tick, however often the client
 /// scrolled, and shows the server's item, not the one the client names.
 /// Armour follows the server's inventory.

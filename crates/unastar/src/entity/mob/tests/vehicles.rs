@@ -222,7 +222,7 @@ fn vehicles_spawn_as_bds_sends_them() {
                 }
                 _ => None,
             })
-            .expect("the player is shown it");
+            .unwrap_or_else(|| panic!("the player is not shown {identifier}"));
         assert!((f64::from(added.position.y) - feet.y - rise).abs() < 1e-4);
         assert_eq!(added.velocity, native.velocity);
         assert_eq!((added.y_head_rotation, added.y_body_rotation), (0.0, 0.0));
