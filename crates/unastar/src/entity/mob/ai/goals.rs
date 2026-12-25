@@ -163,6 +163,7 @@ pub enum Goal {
     SwimUpForBreath,
     RandomBreach,
     SwimWithEntity,
+    FindUnderwaterTreasure,
     PlayDead,
     Croak,
     EatMob,
@@ -223,7 +224,7 @@ pub enum Goal {
 }
 
 impl Goal {
-    const ALL: [Goal; 154] = [
+    const ALL: [Goal; 155] = [
         Goal::Float,
         Goal::Panic,
         Goal::Breed,
@@ -325,6 +326,7 @@ impl Goal {
         Goal::SwimUpForBreath,
         Goal::RandomBreach,
         Goal::SwimWithEntity,
+        Goal::FindUnderwaterTreasure,
         Goal::PlayDead,
         Goal::Croak,
         Goal::EatMob,
@@ -498,6 +500,7 @@ impl Goal {
             | Goal::SwimUpForBreath
             | Goal::RandomBreach
             | Goal::SwimWithEntity
+            | Goal::FindUnderwaterTreasure
             | Goal::PlayDead
             | Goal::Croak
             | Goal::EatMob => GoalControls::MOVE,
@@ -1927,9 +1930,10 @@ impl GoalCallbacks for GoalContext<'_> {
             goal @ (Goal::MoveToWater | Goal::MoveToLand | Goal::LayEgg | Goal::StompTurtleEgg) => {
                 self.shore_can_start(goal)
             }
-            goal @ (Goal::SwimUpForBreath | Goal::RandomBreach | Goal::SwimWithEntity) => {
-                self.dolphin_can_start(goal)
-            }
+            goal @ (Goal::SwimUpForBreath
+            | Goal::RandomBreach
+            | Goal::SwimWithEntity
+            | Goal::FindUnderwaterTreasure) => self.dolphin_can_start(goal),
             Goal::PlayDead => self.play_dead_can_start(),
             goal @ (Goal::Croak | Goal::EatMob) => self.frog_can_start(goal),
             Goal::HomeRestriction => self.restriction_can_start(),
@@ -2010,9 +2014,10 @@ impl GoalCallbacks for GoalContext<'_> {
             goal @ (Goal::MoveToWater | Goal::MoveToLand | Goal::LayEgg | Goal::StompTurtleEgg) => {
                 self.shore_can_continue(goal)
             }
-            goal @ (Goal::SwimUpForBreath | Goal::RandomBreach | Goal::SwimWithEntity) => {
-                self.dolphin_can_continue(goal)
-            }
+            goal @ (Goal::SwimUpForBreath
+            | Goal::RandomBreach
+            | Goal::SwimWithEntity
+            | Goal::FindUnderwaterTreasure) => self.dolphin_can_continue(goal),
             Goal::PlayDead => self.play_dead_can_continue(),
             goal @ (Goal::Croak | Goal::EatMob) => self.frog_can_continue(goal),
             Goal::HomeRestriction | Goal::RandomHover | Goal::RandomFly => !self.nav.is_done(),
@@ -2340,9 +2345,10 @@ impl GoalCallbacks for GoalContext<'_> {
             goal @ (Goal::MoveToWater | Goal::MoveToLand | Goal::LayEgg | Goal::StompTurtleEgg) => {
                 self.shore_start(goal)
             }
-            goal @ (Goal::SwimUpForBreath | Goal::RandomBreach | Goal::SwimWithEntity) => {
-                self.dolphin_start(goal)
-            }
+            goal @ (Goal::SwimUpForBreath
+            | Goal::RandomBreach
+            | Goal::SwimWithEntity
+            | Goal::FindUnderwaterTreasure) => self.dolphin_start(goal),
             Goal::PlayDead => self.play_dead_start(),
             goal @ (Goal::Croak | Goal::EatMob) => self.frog_start(goal),
             Goal::HomeRestriction => self.restriction_start(),
@@ -2485,9 +2491,10 @@ impl GoalCallbacks for GoalContext<'_> {
             goal @ (Goal::MoveToWater | Goal::MoveToLand | Goal::LayEgg | Goal::StompTurtleEgg) => {
                 self.shore_stop(goal)
             }
-            goal @ (Goal::SwimUpForBreath | Goal::RandomBreach | Goal::SwimWithEntity) => {
-                self.dolphin_stop(goal)
-            }
+            goal @ (Goal::SwimUpForBreath
+            | Goal::RandomBreach
+            | Goal::SwimWithEntity
+            | Goal::FindUnderwaterTreasure) => self.dolphin_stop(goal),
             Goal::PlayDead => self.play_dead_stop(),
             goal @ (Goal::Croak | Goal::EatMob) => self.frog_stop(goal),
             Goal::HomeRestriction | Goal::RandomHover | Goal::RandomFly => {
@@ -2658,9 +2665,10 @@ impl GoalCallbacks for GoalContext<'_> {
             goal @ (Goal::MoveToWater | Goal::MoveToLand | Goal::LayEgg | Goal::StompTurtleEgg) => {
                 self.shore_tick(goal)
             }
-            goal @ (Goal::SwimUpForBreath | Goal::RandomBreach | Goal::SwimWithEntity) => {
-                self.dolphin_tick(goal)
-            }
+            goal @ (Goal::SwimUpForBreath
+            | Goal::RandomBreach
+            | Goal::SwimWithEntity
+            | Goal::FindUnderwaterTreasure) => self.dolphin_tick(goal),
             Goal::PlayDead => self.play_dead_tick(),
             goal @ (Goal::Croak | Goal::EatMob) => self.frog_tick(goal),
             Goal::HomeRestriction | Goal::RandomHover | Goal::RandomFly => {}

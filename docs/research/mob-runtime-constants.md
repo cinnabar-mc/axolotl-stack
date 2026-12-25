@@ -231,5 +231,5 @@ strong or weak: which way the strength counts is not measured) are read
 without effect. The fishing hook adds
 `transient` (projectiles are never saved). The villager adds `hide` (a mark;
 `behavior.hide` does it).
-The dolphin adds `behavior.find_underwater_treasure` (no
-structure's place is kept).
+The dolphin's `behavior.find_underwater_treasure` runs (`mob/ai/dolphin.rs`); that its
+`search_range` counts chunks is ours.

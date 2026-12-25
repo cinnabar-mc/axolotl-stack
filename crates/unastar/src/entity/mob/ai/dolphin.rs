@@ -1,5 +1,5 @@
 //! The dolphin's goals in the water: `minecraft:behavior.swim_up_for_breath`,
-//! `random_breach` and `swim_with_entity`. It swims with the swim control of
+//! `random_breach`, `swim_with_entity` and `find_underwater_treasure`. It swims with the swim control of
 //! the fish (`super::swim`), as any mob whose navigation only swims and whose
 //! definition names no move control.
 //!
@@ -7,6 +7,11 @@
 //! breath ([`BREATH_ALARM_TICKS`]) and the forward push of a leap
 //! ([`BREACH_PUSH`]) are Java Edition's; it leaps only where the water goes
 //! on for [`BREACH_RUN`] blocks ahead, so that it does not strand itself.
+//! A dolphin that was bribed swims toward the nearest shipwreck or ocean ruin the
+//! loaded chunks know (`world::known_structures`), until it is there or has swum
+//! `stop_distance`. That its `search_range` counts chunks is ours: 30 blocks would
+//! be less than the 50 it swims.
+//!
 //! The speed boost a player gets from a dolphin beside it is not given: the
 //! server's own copy of the player's movement knows no such boost and would
 //! correct a client that had it.
@@ -22,7 +27,7 @@ use super::swim::water_at;
 use super::targeting::Candidate;
 use crate::entity::components::AirSupply;
 use crate::entity::mob::components::{
-    JumpConfig, RandomBreachGoal, SwimUpForBreathGoal, SwimWithEntityGoal,
+    FindTreasureGoal, JumpConfig, RandomBreachGoal, SwimUpForBreathGoal, SwimWithEntityGoal,
 };
 use crate::entity::mob::constants::{
     BREACH_MAX_TICKS, BREACH_PUSH, BREACH_RISE_TICKS, BREACH_RUN, BREATH_ALARM_TICKS,
@@ -30,9 +35,12 @@ use crate::entity::mob::constants::{
     SEEK_RETRY_TICKS,
 };
 use crate::entity::mob::events::MobFacts;
+use crate::entity::mob::interaction::bribe::Bribed;
 use crate::entity::riding;
 use crate::entity::systems::physics::living_liquid;
 use crate::registry::block::LiquidKind;
+use crate::world::ecs::{ChunkData, ChunkManager, world_to_chunk_coords};
+use crate::world::known_structures::KnownStructure;
 
 /// Feet this far above the bottom of the top block of water hold the head in
 /// the air.
@@ -42,6 +50,18 @@ const HEAD_OUT: f64 = 0.9;
 const BREACH_DEPTH: f64 = 0.2;
 /// How far ahead a dolphin beside its friend steers.
 const ALONGSIDE: f64 = 4.0;
+
+/// How far ahead a dolphin that leads somewhere steers.
+const LEG: f64 = 8.0;
+/// This near to the middle of a treasure, on the level, it has arrived.
+const ARRIVED: f64 = 8.0;
+
+/// Whether a dolphin leads to `structure`: a shipwreck or an ocean ruin.
+fn is_treasure(structure: &KnownStructure) -> bool {
+    use unastar_data::structure_names::java;
+    let named = |names: &[String]| names.iter().any(|name| **name == *structure.name);
+    named(java("shipwreck")) || named(java("ruins"))
+}
 
 #[derive(Debug, Default, Clone, Copy, PartialEq)]
 enum Breach {
@@ -68,6 +88,11 @@ pub struct DolphinState {
     friend: Option<Entity>,
     friend_at: DVec3,
     check_in: u32,
+    /// Where the treasure is, where the mob set off to it, and the tick it may
+    /// look for one again.
+    treasure: DVec3,
+    set_off: DVec3,
+    treasure_at: u64,
 }
 
 impl GoalContext<'_> {
@@ -93,6 +118,7 @@ impl GoalContext<'_> {
             Goal::SwimUpForBreath => self.breath_can_start(),
             Goal::RandomBreach => self.breach_can_start(),
             Goal::SwimWithEntity => self.friend_can_start(),
+            Goal::FindUnderwaterTreasure => self.treasure_can_start(),
             _ => false,
         }
     }
@@ -117,6 +143,7 @@ impl GoalContext<'_> {
                 }
             },
             Goal::SwimWithEntity => self.swimming() && self.states.dolphin.friend.is_some(),
+            Goal::FindUnderwaterTreasure => self.treasure_can_continue(),
             _ => false,
         }
     }
@@ -156,6 +183,9 @@ impl GoalContext<'_> {
                 self.states.dolphin.breach = Breach::Over;
                 self.states.dolphin.breach_at = self.tick + u64::from(cooldown);
             }
+            Goal::FindUnderwaterTreasure => {
+                self.states.dolphin.treasure_at = self.tick + SEEK_RETRY_TICKS;
+            }
             _ => self.states.dolphin.friend = None,
         }
     }
@@ -171,6 +201,7 @@ impl GoalContext<'_> {
             }
             Goal::RandomBreach => self.breach_tick(),
             Goal::SwimWithEntity => self.friend_tick(),
+            Goal::FindUnderwaterTreasure => self.treasure_tick(),
             _ => {}
         }
     }
@@ -363,6 +394,73 @@ impl GoalContext<'_> {
         self.nav.stop(self.movement);
         if heading.length_squared() > 1.0e-4 {
             let ahead = self.body.feet + heading.normalize() * ALONGSIDE;
+            self.movement
+                .set_swim_wanted(ahead, goal.speed_multiplier, false);
+        }
+    }
+
+    // ----- find_underwater_treasure -----
+
+    fn treasure_can_start(&mut self) -> bool {
+        let Some(goal) = self.config::<FindTreasureGoal>() else {
+            return false;
+        };
+        if self.config::<Bribed>().is_none() || self.tick < self.states.dolphin.treasure_at {
+            return false;
+        }
+        let feet = self.body.feet;
+        let Some(treasure) = self.nearest_treasure(goal.range) else {
+            self.states.dolphin.treasure_at = self.tick + SEEK_RETRY_TICKS;
+            return false;
+        };
+        let state = &mut self.states.dolphin;
+        state.treasure = treasure;
+        state.set_off = feet;
+        treasure.with_y(feet.y).distance(feet) > ARRIVED
+    }
+
+    /// The middle of the nearest treasure the loaded chunks up to `range` away
+    /// know. A look at some thousand short lists, once for a bribe.
+    fn nearest_treasure(&self, range: i32) -> Option<DVec3> {
+        let feet = self.body.feet;
+        let cell = feet.floor().as_ivec3();
+        let (cx, cz) = world_to_chunk_coords(cell.x, cell.z);
+        let chunks = self.world.get_resource::<ChunkManager>()?;
+        (cx - range..=cx + range)
+            .flat_map(|x| (cz - range..=cz + range).map(move |z| (x, z)))
+            .filter_map(|(x, z)| self.world.get::<ChunkData>(chunks.get_by_coords(x, z)?))
+            .filter_map(|chunk| chunk.inner.known_structures())
+            .flatten()
+            .filter(|structure| is_treasure(structure))
+            .map(|known| (known.bounds.min + known.bounds.max).as_dvec3() / 2.0)
+            .min_by(|a, b| {
+                let away = |at: &DVec3| at.with_y(feet.y).distance_squared(feet);
+                away(a).total_cmp(&away(b))
+            })
+    }
+
+    fn treasure_can_continue(&self) -> bool {
+        let (feet, state) = (self.body.feet, &self.states.dolphin);
+        self.swimming()
+            && state.treasure.with_y(feet.y).distance(feet) > ARRIVED
+            && self
+                .config::<FindTreasureGoal>()
+                .is_some_and(|goal| feet.distance(state.set_off) < goal.stop_distance)
+    }
+
+    fn treasure_tick(&mut self) {
+        if !self.nav.is_done() {
+            return;
+        }
+        let Some(goal) = self.config::<FindTreasureGoal>() else {
+            return;
+        };
+        let feet = self.body.feet;
+        let way = self.states.dolphin.treasure.with_y(feet.y) - feet;
+        let ahead = feet + way.clamp_length_max(LEG);
+        if self.path_to(ahead) {
+            self.follow_staged(goal.speed_multiplier);
+        } else {
             self.movement
                 .set_swim_wanted(ahead, goal.speed_multiplier, false);
         }

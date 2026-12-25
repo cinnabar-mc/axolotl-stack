@@ -30,9 +30,9 @@ use super::swim::water_at;
 use super::turns::next_turn;
 use crate::entity::goal_selector::{GoalKind, GoalSpec};
 use crate::entity::mob::components::{
-    AmphibiousMovement, BlockSeek, CroakGoal, EatMobGoal, EggRoom, LayEggGoal, MoveToLandGoal,
-    MoveToWaterGoal, PlayDeadGoal, RandomBreachGoal, StompTurtleEggGoal, SwimUpForBreathGoal,
-    SwimWithEntityGoal,
+    AmphibiousMovement, BlockSeek, CroakGoal, EatMobGoal, EggRoom, FindTreasureGoal, LayEggGoal,
+    MoveToLandGoal, MoveToWaterGoal, PlayDeadGoal, RandomBreachGoal, StompTurtleEggGoal,
+    SwimUpForBreathGoal, SwimWithEntityGoal,
 };
 use crate::entity::mob::constants::{
     PANIC_WATER_RANGE, SEEK_MAX_BLOCKS_A_TICK, SEEK_REST_TICKS, SEEK_RETRY_TICKS,
@@ -95,6 +95,9 @@ pub(super) fn goal_specs(entity: EntityRef<'_>, out: &mut Vec<GoalSpec>) {
         entity
             .get::<SwimWithEntityGoal>()
             .map(|g| (Goal::SwimWithEntity, g.priority, g.controls)),
+        entity
+            .get::<FindTreasureGoal>()
+            .map(|g| (Goal::FindUnderwaterTreasure, g.priority, g.controls)),
         entity
             .get::<PlayDeadGoal>()
             .map(|g| (Goal::PlayDead, g.priority, g.controls)),
