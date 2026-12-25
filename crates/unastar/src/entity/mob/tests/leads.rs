@@ -123,6 +123,10 @@ pub(super) fn interact(h: &mut Replay, target: Entity) {
     act(h, target, ActionType::Interact);
 }
 
+pub(super) fn hit(h: &mut Replay, target: Entity) {
+    act(h, target, ActionType::Attack);
+}
+
 /// An adult of `identifier` that stays where it is put and brings no young
 /// (one ocelot in seven has two kittens).
 pub(super) fn adult(h: &mut Replay, identifier: &str, feet: DVec3) -> Entity {
