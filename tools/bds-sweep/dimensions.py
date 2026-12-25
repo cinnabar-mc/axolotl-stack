@@ -768,13 +768,7 @@ def waits(args: argparse.Namespace) -> None:
         time.sleep(0.5)
 
 
-# The stasis chamber: a glass pool of bubbling water at x and z 6 to 10, its
-# surface at y -50, trapdoors in the layer above, a glass floor to throw from.
-# Wide, because a pearl that touches the wall of a narrow shaft lands there.
-CHAMBER = ['fill 4 -61 4 13 -50 12 glass', 'fill 6 -61 6 10 -61 10 soul_sand', 'fill 6 -60 6 10 -51 10 water',
-           'fill 4 -49 4 13 -45 12 air']
 PEARL = '@e[type=ender_pearl]'
-TRAPDOOR = 'fill 6 -50 6 10 -50 10 trapdoor ["direction"=0,"open_bit"={0},"upside_down_bit"=false]'
 
 
 def where(s: Session, selector: str) -> tuple[int, float, float, float] | None:
@@ -789,115 +783,32 @@ def where(s: Session, selector: str) -> tuple[int, float, float, float] | None:
         round(float(re.search(rf'"{axis}" : (\S+)', text)[1].rstrip(',')), 3) for axis in 'xyz')
 
 
-def throw(s: Session) -> None:
-    """The player drops a pearl into the chamber from its edge."""
-    s.cmd(TRAPDOOR.format('true'), f'gamemode survival {PLAYER}', f'execute as {PLAYER} in overworld run tp @s 11.4 -49 8.5 90 70')
-    time.sleep(2)
-    s.cmd(f'clear {PLAYER}', f'give {PLAYER} ender_pearl 16')
-    time.sleep(0.7)
-    s.order(PLAYER, 'subchunks 0 0 0 0 1')
-    s.order(PLAYER, 'select 0')
-    s.order(PLAYER, 'look 90 70')
-    time.sleep(0.3)
-    s.order(PLAYER, 'use')
-    time.sleep(3)
-
-
-def stasis(args: argparse.Namespace) -> None:
-    """An ender pearl held up by a bubble column, and whom it pulls when a
-    trapdoor closes on it (Q7b)."""
-    out = args.out
-    with Session('stasis', out, snapshot=True, difficulty='peaceful') as s:
-        s.cmd(*QUIET, 'gamerule falldamage false', 'gamerule doimmediaterespawn true')
+def bubbles(args: argparse.Namespace) -> None:
+    """Whether bubbles or water hold up an ender pearl (Q7b): dropped straight
+    down 40 blocks of a bubble column, of plain water and of a whirlpool, and
+    thrown up from the bottom of the bubbles."""
+    with Session('bubbles', args.out, snapshot=True, difficulty='peaceful') as s:
+        s.cmd(*QUIET, 'gamerule falldamage false')
         s.join(OBSERVER)
-        s.cmd(f'gamemode creative {OBSERVER}', f'tp {OBSERVER} 12.5 -60 14.5 150 0')
-        time.sleep(2)
-        s.cmd(*CHAMBER)
+        s.cmd(f'gamemode creative {OBSERVER}', f'tp {OBSERVER} 4.5 -60 4.5')
         s.join(PLAYER)
-        for name in (OBSERVER, PLAYER):
-            s.order(name, 'subchunks 0 0 0 0 1')
-        time.sleep(1)
-
-        def close(label: str, wait: float = 4.0) -> None:
-            before = where(s, PEARL)
-            s.mark(f'{label}-close')
-            s.cmd(TRAPDOOR.format('false'))
-            time.sleep(wait)
-            after = where(s, PEARL)
-            print(f'{label:18} pearl {before} then {after} thrower {where(s, f'@a[name={PLAYER}]')}', flush=True)
-            s.mark(f'{label}-end')
-            s.cmd('kill @e[type=ender_pearl]')
-
-        s.mark('float')
-        throw(s)
-        for _ in range(4):
-            print('floating', where(s, PEARL), flush=True)
-            time.sleep(1)
-        s.cmd(f'tp {PLAYER} 28.5 -60 8.5')
-        time.sleep(1)
-        close('a-20-away')
-        s.mark('b-throw')
-        throw(s)
-        s.cmd(f'tp {PLAYER} 308.5 -60 8.5')
-        time.sleep(5)
-        close('b-300-away')
-        s.mark('d-throw')
-        throw(s)
-        s.cmd(f'tp {PLAYER} 28.5 -60 8.5')
-        time.sleep(1)
-        s.step(['quit', PLAYER])
-        shutil.move(s.out / PLAYER, s.out / f'{PLAYER}-1')
-        time.sleep(1)
-        print('thrower away, pearl', where(s, PEARL), flush=True)
-        s.join(PLAYER)
-        s.order(PLAYER, 'subchunks 0 0 0 0 1')
+        for x, floor in ((20, 'soul_sand'), (30, 'stone'), (40, 'magma')):
+            s.cmd(f'fill {x} -61 20 {x + 4} -19 24 glass', f'fill {x + 1} -61 21 {x + 3} -61 23 {floor}',
+                  f'fill {x + 1} -60 21 {x + 3} -21 23 water', f'fill {x + 1} -20 21 {x + 3} -19 23 air')
         time.sleep(3)
-        close('d-rejoined')
-        s.mark('f-throw')
-        throw(s)
-        s.cmd(f'spawnpoint {PLAYER} 28 -60 8', f'kill {PLAYER}')
+        s.cmd('testforblock 22 -40 22 bubble_column', 'testforblock 42 -40 22 bubble_column')
+        for x, floor in ((20, 'soul_sand'), (30, 'stone'), (40, 'magma')):
+            for lap in range(2):
+                s.mark(f'{floor}-{lap}')
+                up(s, f'overworld {x + 3.85} -18 22.5', '90 90')
+                time.sleep(3.5)
+                print(floor, 'pearl', where(s, PEARL), 'thrower', where(s, f'@a[name={PLAYER}]'), flush=True)
+                s.cmd(f'kill {PEARL}')
+        s.cmd(f'effect {PLAYER} water_breathing 100 0 true')
+        s.mark('from-below')
+        up(s, 'overworld 22.5 -59 22.5', '0 -90')
         time.sleep(4)
-        close('f-died')
-        s.mark('g-throw')
-        throw(s)
-        s.cmd('execute in nether run fill -3 90 -3 3 95 3 air', f'execute as {PLAYER} in nether run tp @s 0.5 90 0.5')
-        time.sleep(5)
-        s.cmd('execute in nether run fill -3 89 -3 3 89 3 stone', 'execute in nether run fill -3 90 -3 3 95 3 air',
-              f'execute as {PLAYER} in nether run tp @s 0.5 90 0.5')
-        time.sleep(2)
-        close('g-in-nether', 6)
-        s.mark('h-throw')
-        throw(s)
-        s.cmd(f'execute as {PLAYER} in nether run tp @s 0.5 90 0.5')
-        time.sleep(4)
-        s.cmd(f'execute as {PLAYER} in overworld run tp @s 28.5 -60 8.5')
-        time.sleep(4)
-        close('h-and-back')
-        # (c) Nobody near: the chunk unloads, then the observer comes back.
-        s.mark('c-throw')
-        throw(s)
-        s.cmd(f'tp {PLAYER} 600.5 -60 8.5', f'tp {OBSERVER} 620.5 -60 8.5')
-        time.sleep(25)
-        print('unloaded:', where(s, PEARL), flush=True)
-        s.cmd(f'tp {OBSERVER} 12.5 -60 14.5 150 0')
-        time.sleep(5)
-        close('c-reloaded')
-        # (e) Left floating for the restart.
-        s.mark('e-throw')
-        throw(s)
-        s.cmd(f'tp {PLAYER} 28.5 -60 8.5')
-        time.sleep(1)
-        print('before the restart', where(s, PEARL), flush=True)
-        out = s.out
-    with Session('stasis-restarted', world_from=out / 'world', difficulty='peaceful') as s:
-        s.join(OBSERVER)
-        time.sleep(3)
-        print('restarted, thrower offline: pearl', where(s, PEARL), flush=True)
-        s.join(PLAYER)
-        time.sleep(3)
-        s.cmd(TRAPDOOR.format('false'))
-        time.sleep(4)
-        print('e-restarted        pearl after', where(s, PEARL), 'thrower', where(s, f'@a[name={PLAYER}]'), flush=True)
+        s.mark('end')
 
 
 def pearl(args: argparse.Namespace) -> None:
@@ -908,30 +819,13 @@ def pearl(args: argparse.Namespace) -> None:
     with Session('pearl', out, snapshot=True, difficulty='peaceful') as s:
         s.cmd(*QUIET, 'gamerule falldamage true', 'gamerule doimmediaterespawn true', 'gamerule naturalregeneration false')
         s.load('nether', 0, 0)
-        s.cmd('execute in nether run fill -8 70 -8 8 100 8 air', 'execute in nether run fill -8 69 -8 8 69 8 stone')
+        # Closed in: the rock around may hold lava.
+        s.cmd('execute in nether run fill -4 69 -4 9 119 9 glass', 'execute in nether run fill -3 70 -3 8 118 8 air')
         s.join(OBSERVER)
         s.cmd(f'gamemode creative {OBSERVER}', f'tp {OBSERVER} 4.5 -60 4.5')
         s.join(PLAYER)
         for name in (OBSERVER, PLAYER):
             s.order(name, 'subchunks 0 0 0 0 1')
-        # Can bubbles move a pearl at all? One at rest, one thrown down 40 blocks.
-        s.cmd('fill 20 -61 20 24 -19 24 glass', 'fill 21 -61 21 23 -61 23 soul_sand', 'fill 21 -60 21 23 -21 23 water',
-              'fill 21 -20 21 23 -19 23 air')
-        time.sleep(2)
-        s.cmd('testforblock 22 -40 22 bubble_column')
-        s.mark('bubbles-rest')
-        s.cmd('summon ender_pearl 22.5 -45 22.5')
-        for _ in range(6):
-            print('at rest in the bubbles', where(s, PEARL), flush=True)
-            time.sleep(0.4)
-        s.cmd(f'kill {PEARL}')
-        s.mark('bubbles-deep')
-        up(s, 'overworld 24.5 -18 22.5', '90 80')
-        for _ in range(4):
-            print('thrown into the bubbles', where(s, PEARL), flush=True)
-            time.sleep(0.4)
-        time.sleep(1.5)
-
         def case(label: str, *then: str, dimension: str = 'overworld', wait: float = 8.5, before: float = 0.0) -> None:
             spot = '8.5 -60 8.5' if dimension == 'overworld' else '4.5 70 4.5'
             s.cmd(f'effect {PLAYER} instant_health 1 10')
@@ -948,31 +842,41 @@ def pearl(args: argparse.Namespace) -> None:
             time.sleep(0.5)
 
         me = f'execute as {PLAYER} in'
-        case('still')
-        case('20-away', f'tp {PLAYER} 28.5 -60 8.5')
-        case('300-away', f'tp {PLAYER} 308.5 -60 8.5')
-        case('creative', f'gamemode creative {PLAYER}', f'tp {PLAYER} 28.5 -60 8.5')
-        case('spectator', f'gamemode spectator {PLAYER}', f'tp {PLAYER} 28.5 -60 8.5')
+        if args.what == 'all':
+            case('still')
+            case('20-away', f'tp {PLAYER} 28.5 -60 8.5')
+            case('300-away', f'tp {PLAYER} 308.5 -60 8.5')
+            case('creative', f'gamemode creative {PLAYER}', f'tp {PLAYER} 28.5 -60 8.5')
+            case('spectator', f'gamemode spectator {PLAYER}', f'tp {PLAYER} 28.5 -60 8.5')
+            s.cmd(f'spawnpoint {PLAYER} 28 -60 8')
+            case('died-respawned', f'kill {PLAYER}')
+            s.cmd('gamerule doimmediaterespawn false')
+            case('to-nether', f'{me} nether run tp @s 0.5 70 0.5')
+            case('there-and-back', f'{me} nether run tp @s 0.5 70 0.5', f'{me} overworld run tp @s 28.5 -60 8.5')
+            case('there-2s-back', f'{me} nether run tp @s 0.5 70 0.5', 'say wait', before=0.0, wait=2)
+            up(s, 'overworld 8.5 -60 8.5', '0 -90')
+            s.mark('back-in-flight')
+            s.cmd(f'{me} nether run tp @s 0.5 70 0.5')
+            time.sleep(2.5)
+            s.cmd(f'{me} overworld run tp @s 28.5 -60 8.5')
+            time.sleep(6)
+            print('there, 2 s, and back', where(s, PEARL), 'thrower', where(s, f'@a[name={PLAYER}]'), flush=True)
         s.cmd(f'spawnpoint {PLAYER} 28 -60 8')
-        case('died-respawned', f'kill {PLAYER}')
-        s.cmd('gamerule doimmediaterespawn false')
-        case('to-nether', f'{me} nether run tp @s 0.5 70 0.5')
         case('from-nether', f'{me} overworld run tp @s 28.5 -60 8.5', dimension='nether')
-        case('there-and-back', f'{me} nether run tp @s 0.5 70 0.5', f'{me} overworld run tp @s 28.5 -60 8.5')
-        case('there-2s-back', f'{me} nether run tp @s 0.5 70 0.5', 'say wait', before=0.0, wait=2)
-        up(s, 'overworld 8.5 -60 8.5', '0 -90')
-        s.mark('back-in-flight')
-        s.cmd(f'{me} nether run tp @s 0.5 70 0.5')
-        time.sleep(2.5)
-        s.cmd(f'{me} overworld run tp @s 28.5 -60 8.5')
-        time.sleep(6)
-        print('there, 2 s, and back', where(s, PEARL), 'thrower', where(s, f'@a[name={PLAYER}]'), flush=True)
+        case('in-nether', dimension='nether')
+        case('nether-end', f'{me} the_end run tp @s 1000.5 100 1000.5', dimension='nether')
+        if args.what == 'nether':
+            return
         # The chunk unloads with the pearl in the air: nobody within 400 blocks.
         s.mark('unload')
-        up(s, 'overworld 8.5 -60 8.5', '0 -90')
+        s.cmd('fill 7 300 7 9 300 9 glass', f'tp {PLAYER} 8.5 301 8.5')
+        time.sleep(2)
+        s.cmd('fill 7 300 7 9 300 9 glass')
+        up(s, 'overworld 8.5 301 8.5', '180 -85')
         s.cmd(f'tp {PLAYER} 700.5 -60 8.5', f'tp {OBSERVER} 720.5 -60 8.5')
-        time.sleep(25)
-        print('unloaded', where(s, PEARL), flush=True)
+        for _ in range(5):
+            print('nobody near', where(s, PEARL), flush=True)
+            time.sleep(5)
         s.cmd(f'tp {OBSERVER} 4.5 -60 4.5')
         for _ in range(3):
             time.sleep(3)
@@ -1020,6 +924,148 @@ def up(s: Session, spot: str, look: str) -> None:
     time.sleep(0.25)
     s.order(PLAYER, 'use')
     time.sleep(0.3)
+
+
+PLATE = {'overworld': (8, -61, 8), 'nether': (8, 70, 8), 'the_end': (1008, 70, 1008)}
+
+
+def plates(s: Session, size: int = 7, height: int = 12) -> None:
+    """A stone floor in open air in every dimension, 2 * size + 1 wide, loaded."""
+    for dimension, (x, y, z) in PLATE.items():
+        s.load(dimension, x, z)
+        run = IN[dimension]
+        if dimension == 'nether':
+            # Closed in: the rock around may hold lava.
+            s.cmd(f'{run}fill {x - size - 1} {y - 1} {z - size - 1} {x + size + 1} {y + height + 1} {z + size + 1} glass')
+        s.cmd(f'{run}fill {x - size} {y + 1} {z - size} {x + size} {y + height} {z + size} air',
+              f'{run}fill {x - size} {y} {z - size} {x + size} {y} {z + size} stone')
+
+
+def block_is(s: Session, dimension: str, x: int, y: int, z: int, name: str) -> bool:
+    answer = s.ask(f'{IN[dimension]}testforblock {x} {y} {z} {name}', ANSWERED).string
+    return 'Successfully' in answer
+
+
+def block_at(s: Session, dimension: str, x: int, y: int, z: int) -> str:
+    """The display name of a block, from the answer to a wrong guess."""
+    answer = s.ask(f'{IN[dimension]}testforblock {x} {y} {z} structure_void', ANSWERED).string
+    return match[1] if (match := re.search(r'is (.*) \(expected', answer)) else answer
+
+
+def rules(args: argparse.Namespace) -> None:
+    """Lava, fire, water, burning undead and selectors per dimension (Q8, Q11,
+    Q14, Q16), with an onlooker for the packets."""
+    with Session('rules', args.out, difficulty='normal') as s:
+        s.cmd('gamerule domobspawning false', 'gamerule commandblockoutput false', 'gamerule dodaylightcycle false',
+              'gamerule doweathercycle false', 'time set noon', 'gamerule randomtickspeed 0', 'gamerule dofiretick true')
+        plates(s)
+        s.join(PLAYER)
+        s.cmd(f'gamemode creative {PLAYER}')
+        s.order(PLAYER, 'subchunks 0 0 0 0 1')
+        for dimension, (x, y, z) in PLATE.items():
+            run = IN[dimension]
+            s.cmd(f'execute as {PLAYER} in {dimension} run tp @s {x - 6} {y + 1} {z - 6} -45 30')
+            time.sleep(3)
+            # Lava: woken by a stone set on it. The packets have the ticks.
+            s.mark(f'lava-{dimension}')
+            s.cmd(f'{run}setblock {x} {y + 1} {z} lava', f'{run}setblock {x} {y + 2} {z} stone')
+            time.sleep(13 if dimension != 'nether' else 6)
+            far = 0
+            for step in range(1, 8):
+                if 'ava' in block_at(s, dimension, x + step, y + 1, z):
+                    far = step
+            print(dimension, 'lava reaches', far, flush=True)
+            s.cmd(f'{run}fill {x - 7} {y + 1} {z - 7} {x + 7} {y + 2} {z + 7} air')
+            # Water by command, by dispenser, from ice; a wet sponge by command.
+            s.mark(f'water-{dimension}')
+            s.cmd(f'{run}setblock {x - 4} {y + 1} {z} water', f'{run}setblock {x - 4} {y + 2} {z} stone')
+            s.cmd(f'{run}setblock {x} {y + 1} {z} dispenser ["facing_direction"=3]',
+                  f'{run}replaceitem block {x} {y + 1} {z} slot.container 0 water_bucket')
+            time.sleep(1)
+            s.cmd(f'{run}setblock {x + 1} {y + 1} {z} redstone_block')
+            time.sleep(1.5)
+            print(dimension, '/setblock water:', block_at(s, dimension, x - 4, y + 1, z), '| beside it',
+                  block_at(s, dimension, x - 4, y + 1, z + 1), '| dispenser:', block_at(s, dimension, x, y + 1, z + 1), flush=True)
+            s.cmd(f'{run}testfor @e[type=item]')
+            s.mark(f'ice-{dimension}')
+            s.cmd(f'{run}fill {x - 7} {y + 1} {z - 7} {x + 7} {y + 3} {z + 7} air')
+            s.cmd(f'{run}setblock {x} {y + 1} {z} ice', f'{run}setblock {x + 1} {y + 1} {z} glowstone',
+                  f'{run}setblock {x} {y + 1} {z + 4} ice', f'{run}setblock {x} {y + 1} {z + 4} air destroy',
+                  f'{run}setblock {x - 4} {y + 1} {z} wet_sponge', 'gamerule randomtickspeed 300')
+            time.sleep(4)
+            s.cmd('gamerule randomtickspeed 0')
+            print(dimension, 'ice by glowstone:', block_at(s, dimension, x, y + 1, z), '| destroyed:',
+                  block_at(s, dimension, x, y + 1, z + 4), '| wet sponge:', block_at(s, dimension, x - 4, y + 1, z), flush=True)
+            s.cmd(f'{run}fill {x - 7} {y + 1} {z - 7} {x + 7} {y + 3} {z + 7} air')
+            # Fire on the blocks that keep it, after 45 s.
+            s.mark(f'fire-{dimension}')
+            for i, floor in enumerate(['stone', 'netherrack', 'bedrock', 'magma', 'end_stone', 'soul_sand']):
+                s.cmd(f'{run}setblock {x - 6 + 2 * i} {y} {z} {floor}', f'{run}setblock {x - 6 + 2 * i} {y + 1} {z} fire')
+            # Undead in the open at noon.
+            for i, kind in enumerate(['zombie', 'skeleton', 'phantom']):
+                s.cmd(f'{run}summon {kind} sun_{dimension}_{kind} {x - 4 + 3 * i} {y + 1} {z + 5}')
+        time.sleep(40)
+        for dimension, (x, y, z) in PLATE.items():
+            print(dimension, 'fire after 45 s on', {floor: block_at(s, dimension, x - 6 + 2 * i, y + 1, z) for i, floor in
+                  enumerate(['stone', 'netherrack', 'bedrock', 'magma', 'end_stone', 'soul_sand'])}, flush=True)
+            for kind in ('zombie', 'skeleton', 'phantom'):
+                print(dimension, kind, where(s, f'@e[name=sun_{dimension}_{kind}]'), flush=True)
+        # Selectors: one cow named after its dimension in each.
+        s.cmd('kill @e[type=!player]')
+        time.sleep(1)
+        for dimension, (x, y, z) in PLATE.items():
+            s.cmd(f'{IN[dimension]}summon cow cow_{dimension} {x} {y + 1} {z}')
+        s.cmd(f'execute as {PLAYER} in overworld run tp @s 2 -60 2')
+        time.sleep(1)
+        for prefix in ('', 'execute in overworld run ', 'execute in nether run ', 'execute in the_end run ',
+                       f'execute as {PLAYER} at @s run ', f'execute as {PLAYER} at @s in nether run ',
+                       'execute in nether positioned 8 71 8 run '):
+            for selector in ('@e[type=cow]', '@e[type=cow,c=1]', '@e[type=cow,r=100]', '@e[type=cow,x=8,y=71,z=8,r=20]', '@a', '@p'):
+                answer = s.ask(f'{prefix}testfor {selector}', r'Found|No targets|ERROR').string.split('] ', 1)[-1]
+                print(f'{prefix or "(console) "}testfor {selector:32} {answer}', flush=True)
+        # Positions carried into another dimension.
+        s.cmd('tp BDSSweep 80 -60 160')
+        for line in (f'execute as {PLAYER} at @s in nether run tp @s ~ ~130 ~',
+                     f'execute as {PLAYER} at @s in overworld run tp @s ~ -60 ~',
+                     f'execute in nether run tp {PLAYER} ~ ~100 ~', f'tp {PLAYER} 8 -60 8',
+                     f'execute in nether run tp {PLAYER} 8 71 8', f'tp {PLAYER} @e[type=cow,name=cow_the_end]',
+                     f'tp {PLAYER} @e[type=cow,name=cow_overworld]', f'tp @e[type=cow,name=cow_nether] {PLAYER}'):
+            s.mark('tp')
+            s.cmd(line)
+            time.sleep(2)
+            print(line, '->', where(s, f'@a[name={PLAYER}]'), flush=True)
+        print('cow_nether is now at', where(s, '@e[name=cow_nether]'), flush=True)
+
+
+def idle(args: argparse.Namespace) -> None:
+    """A ticking area in the Nether and the End with nobody there, and after a
+    restart with nobody online (Q19): how far a cow walks, and how many of 64
+    dirt a hopper line moves (read the chests with `saved_world.py`)."""
+    out = args.out
+    with Session('idle', out, snapshot=True) as s:
+        s.cmd('gamerule domobspawning false', 'gamerule randomtickspeed 0')
+        plates(s)
+        s.join(PLAYER)
+        for dimension, (x, y, z) in PLATE.items():
+            run = IN[dimension]
+            s.cmd(f'{run}setblock {x} {y + 3} {z} hopper', f'{run}setblock {x} {y + 2} {z} hopper ["facing_direction"=0]',
+                  f'{run}setblock {x} {y + 1} {z} chest', f'{run}replaceitem block {x} {y + 3} {z} slot.container 0 dirt 64',
+                  f'{run}summon cow walker {x + 3} {y + 1} {z + 3}', f'{run}summon chicken chick {x - 3} {y + 1} {z - 3} minecraft:entity_born')
+        for _ in range(3):
+            for dimension in PLATE:
+                print(dimension, 'cow', where(s, f'@e[type=cow,{near(dimension)}]'), flush=True)
+            time.sleep(8)
+        out = s.out
+    with Session('idle-restarted', world_from=out / 'world', snapshot=True) as s:
+        for _ in range(3):
+            for dimension in PLATE:
+                print('nobody online:', dimension, 'cow', where(s, f'@e[type=cow,{near(dimension)}]'), flush=True)
+            time.sleep(8)
+
+
+def near(dimension: str) -> str:
+    x, y, z = PLATE[dimension]
+    return f'x={x},y={y},z={z},r=30'
 
 
 def pillars(args: argparse.Namespace) -> None:
@@ -1094,12 +1140,15 @@ def main() -> int:
     for name, run in {'travel': travel, 'answers': answers, 'terrain': terrain, 'frames': frames,
                       'travellers': travellers, 'pillars': pillars,
                       'links': links, 'builds': builds, 'places': places,
-                      'waits': waits, 'stasis': stasis, 'pearl': pearl}.items():
+                      'waits': waits, 'bubbles': bubbles, 'pearl': pearl,
+                      'rules': rules, 'idle': idle}.items():
         command = commands.add_parser(name, help=run.__doc__)
         command.add_argument('--out', type=Path)
         if run is builds:
             command.add_argument('--part', type=lambda text: tuple(map(int, text.split(':'))), default=(0, len(BUILDS)),
                                  help='FIRST:COUNT of the spots')
+        if run is pearl:
+            command.add_argument('--what', choices=['all', 'nether'], default='all')
         if run is waits:
             command.add_argument('--what', choices=['basic', 'more'], default='basic')
         if run is places:

@@ -151,9 +151,39 @@ Counted in client inputs from the `MovePlayer` that puts the player into the por
 - A player that disconnects in the portal goes on waiting there: BDS keeps it for about 10 s, it travels in that time and
   joins again in the Nether.
 
+## Q7b: ender pearls and their throwers (`pearl`)
+
+A pearl thrown straight up from the superflat rises 45 blocks and lands on the same spot about 120 ticks later: time
+to do something to its thrower first. One run per case, each control in the same session.
+
+| The thrower meanwhile | When the pearl lands |
+|---|---|
+| stands still; 20, 300 or 700 blocks away | is pulled to it (`MovePlayer`, mode `Teleport`; the pearl's `RemoveActor` a tick later) |
+| switches to creative or to spectator | is pulled |
+| dies and respawns at once | is pulled |
+| goes to the Nether | stays there; the pearl is gone |
+| goes to the Nether and comes back, at once or after 2.5 s | is pulled |
+| leaves the server | the pearl is gone; the player joins again where it left |
+
+- A pearl flies without drag: its velocity changes by 0.025 down a tick and by nothing else, in air and in water.
+  It starts at 1.5 blocks a tick from the thrower's eye.
+- **Bubbles do not hold it.** Thrown at 70 degrees into 10 blocks of a bubble column over soul sand (blocks checked in the
+  saved world) it fell through at the same 0.025 a tick and landed on the soul sand 7 ticks later, twice. So the stasis
+  chamber of the question, a pearl floating over soul sand, did not come about.
+- **It is saved** with its chunk like any actor: `Pos`, `Motion`, `OwnerNew` and `OwnerID` (both the thrower's unique id),
+  `HasLeftOwner`, `PortalCooldown` 0. After a restart with only the other player online it flew on from there and
+  landed; whom it pulls then is not measured.
+- `/summon ender_pearl` is a syntax error.
+
 ## Q10: a death in the Nether (part)
 
 Seen in `travel`: a player with a spawn point in the Overworld suffocates in the Nether. `DeathInfo`; `Respawn` (searching,
 the place of death); the client's `Respawn` (ready) and `PlayerAction` `Respawn`; then `ChangeDimension` with `respawn`
 **false**, **no** loading screen id and the spawn block's corner (10, -60, 10) as its position; one tick later `Respawn`
 (searching, that corner) and `Respawn` (ready, (10.5, -58.38, 10.5)) together; `SetHealth` 20 a tick after those. Two runs.
+
+## Q17: the Nether of a flat world
+
+The same as that of a default world with the seed. 200 chunks that both the superflat worlds of `builds` and the default world
+of `terrain` had saved: every biome alike, and no block different but for the portals built there and 13 blocks of lava
+they pushed out.
