@@ -633,14 +633,14 @@ fn every_biome_has_its_own_ground() {
                     continue;
                 }
                 // Of a biome above ground the list only knows the place.
-                let columns = (0..256).filter(|i| {
+                let own = |i: &u32| {
                     let (x, z) = ((i % 16) as u8, (i / 16) as u8);
                     let ground = (-64..320i16)
                         .rev()
                         .find(|&y| proto.chunk.get_block(x, y, z) != bb::AIR);
                     ground.is_some_and(|y| proto.biomes.at_block(x, y.into(), z) == id)
-                });
-                let columns = columns.count();
+                };
+                let columns = (0..256u32).filter(own).count();
                 assert!(columns >= 128, "{name} on {columns} columns at {x} {z}");
                 let biome = generated::biome(id).unwrap();
                 let (materials, frozen) = match biome.surface {
@@ -664,7 +664,9 @@ fn every_biome_has_its_own_ground() {
                         || bb::ice(block)
                         || (frozen && bb::snow_like(block))
                 };
+                // Its neighbours' columns have a ground of their own.
                 let dressed = (0..256u32)
+                    .filter(own)
                     .filter(|i| {
                         let (x, z) = ((i % 16) as u8, (i / 16) as u8);
                         let top = (-64..320i16)
@@ -674,9 +676,9 @@ fn every_biome_has_its_own_ground() {
                         top.is_some_and(|block| ground.contains(&block))
                     })
                     .count();
-                println!("{name}: {dressed} of 256 columns");
-                if dressed < 154 {
-                    wrong.push((name.clone(), dressed));
+                println!("{name}: {dressed} of {columns} columns");
+                if dressed * 10 < columns * 6 {
+                    wrong.push((name.clone(), dressed, columns));
                 }
             }
             assert!(wrong.is_empty(), "{wrong:?}");

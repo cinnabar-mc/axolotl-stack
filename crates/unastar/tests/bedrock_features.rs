@@ -1196,7 +1196,8 @@ impl BlockWorld for Sparse {
     }
 }
 
-/// The chunk a camp or a ruin of BDS starts in knows the structure by its name:
+/// The chunk with the middle of the first piece of a camp or ruin of BDS, which
+/// `/locate` answers with, knows the structure by its name:
 /// monsters, `/locate` and the saved record go by that.
 #[test]
 fn chunks_know_the_camps_and_ruins_of_bds() {
@@ -1209,7 +1210,7 @@ fn chunks_know_the_camps_and_ruins_of_bds() {
             let generator = BedrockGenerator::new(seed);
             for place in places.iter().filter(|place| place["seed"] == seed) {
                 let [x, z] = [0, 1].map(|axis| place["located"][axis].as_i64().unwrap() as i32);
-                let at = ChunkPos::new((x + 8) >> 4, (z + 8) >> 4);
+                let at = ChunkPos::new(x >> 4, z >> 4);
                 let found = generator.structures_in(at);
                 let names: Vec<&str> = found.iter().map(|found| &*found.name).collect();
                 if names.iter().any(|name| place["structure"] == *name) {
@@ -1220,7 +1221,7 @@ fn chunks_know_the_camps_and_ruins_of_bds() {
             }
         }
         println!("{known} of {} structures known", places.len());
-        assert!(known * 10 >= places.len() * 9);
+        assert_eq!(known, places.len());
     });
 }
 
