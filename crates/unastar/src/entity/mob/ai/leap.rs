@@ -5,28 +5,34 @@
 //! [`LEAP_MIN_DISTANCE_SQ`]`..=`[`LEAP_MAX_DISTANCE_SQ`], it stands on the
 //! ground when `must_be_on_ground`, and one roll in [`LEAP_CHANCE`] passes.
 //! Starting sets the mob's velocity to [`LEAP_HORIZONTAL_SPEED`] along the
-//! horizontal direction to the target and `yd` up, in place of the travel
-//! step's; the goal then runs until the mob is on the ground again. It
-//! needs the move control, which `behavior.melee_box_attack` (a higher
-//! priority for the spider) holds while it chases, so here a chasing spider
-//! never leaps. BDS 1.26.51 spiders leapt rarely: 4 times in 100 cycles of
-//! the `leap` sweep (3 in the cycle the spider turned angry) and twice in
-//! 10 chases, mid-air; when BDS lets a chasing spider leap is not modelled.
+//! horizontal direction to the target plus [`LEAP_KEEPS`] of its own
+//! horizontal motion, and `yd` up, in place of the travel step's; the goal
+//! then runs until the mob is on the ground again.
+//!
+//! It needs the move control, which `behavior.melee_box_attack` (a higher
+//! priority for the spider) holds while it chases. A chase cannot start in
+//! mid-air (`melee`), so a spider leaps when it takes its target there: as
+//! BDS 1.26.51's spiders did, 4 times in 100 cycles of the `leap` sweep
+//! (right after they turned angry, knocked into the air) and twice in 10
+//! chases (one jumping as it took its target, one shot out of a jump by a
+//! skeleton and turning on its target again).
 
 use glam::DVec3;
 use rand::Rng;
 
 use super::goals::GoalContext;
 use super::targeting::Candidate;
+use crate::entity::components::Velocity;
 use crate::entity::mob::components::LeapAtTargetGoal;
 use crate::entity::mob::constants::{
-    LEAP_CHANCE, LEAP_HORIZONTAL_SPEED, LEAP_MAX_DISTANCE_SQ, LEAP_MIN_DISTANCE_SQ,
+    LEAP_CHANCE, LEAP_HORIZONTAL_SPEED, LEAP_KEEPS, LEAP_MAX_DISTANCE_SQ, LEAP_MIN_DISTANCE_SQ,
 };
 
-/// The velocity a leap from `feet` at a target at `target` gives.
-pub(super) fn leap_velocity(feet: DVec3, target: DVec3, yd: f32) -> DVec3 {
+/// The velocity a leap from `feet` at a target at `target` gives a mob
+/// moving at `velocity`.
+fn leap_velocity(feet: DVec3, velocity: DVec3, target: DVec3, yd: f32) -> DVec3 {
     let toward = DVec3::new(target.x - feet.x, 0.0, target.z - feet.z);
-    let horizontal = toward.normalize_or_zero() * LEAP_HORIZONTAL_SPEED;
+    let horizontal = toward.normalize_or_zero() * LEAP_HORIZONTAL_SPEED + velocity * LEAP_KEEPS;
     DVec3::new(horizontal.x, f64::from(yd), horizontal.z)
 }
 
@@ -63,6 +69,56 @@ impl GoalContext<'_> {
         else {
             return;
         };
-        self.effects.leap = Some(leap_velocity(self.body.feet, target.pos, goal.yd));
+        let velocity = self
+            .config::<Velocity>()
+            .map_or(DVec3::ZERO, |velocity| velocity.0);
+        self.effects.leap = Some(leap_velocity(self.body.feet, velocity, target.pos, goal.yd));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `normal/approach-1` of BDS 1.26.51's spiders: one that jumped as it
+    /// took its target leapt at tick 43, falling away from the player. Its
+    /// leap step is our leap from where and how fast it was.
+    #[test]
+    fn a_spider_leaping_in_mid_air_keeps_its_motion_like_bds() {
+        let fixture: serde_json::Value =
+            serde_json::from_str(include_str!("testdata/bds-1.26.51-spider.json")).unwrap();
+        let item = fixture["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["key"] == "normal/approach-1")
+            .unwrap();
+        let feet = |tick: u64| {
+            let row = item["moves"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|row| row[0] == tick)
+                .unwrap();
+            assert_eq!(row[4], false, "in the air at tick {tick}");
+            DVec3::new(
+                row[1].as_f64().unwrap(),
+                row[2].as_f64().unwrap(),
+                row[3].as_f64().unwrap(),
+            )
+        };
+        let player = item["player"].as_array().unwrap();
+        let eyes = DVec3::new(
+            player[0].as_f64().unwrap(),
+            player[1].as_f64().unwrap() + crate::entity::PLAYER_EYE_HEIGHT,
+            player[2].as_f64().unwrap(),
+        );
+        // Air friction follows the move.
+        let velocity = (feet(42) - feet(41)) * 0.91;
+        let leap = leap_velocity(feet(42), velocity, eyes, 0.4);
+        let bds = feet(43) - feet(42);
+        assert!((leap - bds).length() < 1.0e-3, "{leap} vs BDS {bds}");
+        let distance_sq = feet(42).distance_squared(eyes);
+        assert!((LEAP_MIN_DISTANCE_SQ..=LEAP_MAX_DISTANCE_SQ).contains(&distance_sq));
     }
 }

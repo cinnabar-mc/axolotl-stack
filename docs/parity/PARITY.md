@@ -13,7 +13,7 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | Domain | Rows | Missing | Partial | Done | Verified | N/A | Done+verified |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | [Entities](#entities): actor rows (summon and replication) | 137 | 85 | 3 | 11 | 34 | 4 | 33.8% |
-| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 825 | 2259 | 765 | 187 | 46 | 23.6% |
+| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 820 | 2198 | 830 | 188 | 46 | 25.2% |
 | [Blocks](#blocks) | 1477 | 0 | 265 | 613 | 432 | 167 | 79.8% |
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 69 | 220 | 1096 | 787 | 175 | 86.7% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 2076 | 0 | 0 | 100.0% |
@@ -137,7 +137,6 @@ Sub-rows by facet, most incomplete first (30 of 371):
 |---|---:|---:|---:|---:|---:|---:|---:|
 | nameable | 93 | 0 | 93 | 0 | 0 | 0 | 0.0% |
 | pushable_by_block | 117 | 2 | 91 | 23 | 1 | 0 | 20.5% |
-| breathable | 84 | 1 | 83 | 0 | 0 | 0 | 0.0% |
 | collision_box | 124 | 0 | 83 | 21 | 19 | 1 | 32.5% |
 | pushable_by_entity | 109 | 0 | 82 | 27 | 0 | 0 | 24.8% |
 | physics | 125 | 0 | 81 | 34 | 9 | 1 | 34.7% |
@@ -148,7 +147,7 @@ Sub-rows by facet, most incomplete first (30 of 371):
 | movement | 92 | 0 | 61 | 11 | 20 | 0 | 33.7% |
 | hurt_on_condition | 87 | 0 | 60 | 26 | 0 | 1 | 30.2% |
 | jump.static | 79 | 0 | 59 | 18 | 2 | 0 | 25.3% |
-| can_climb | 57 | 0 | 57 | 0 | 0 | 0 | 0.0% |
+| breathable | 84 | 1 | 57 | 26 | 0 | 0 | 31.0% |
 | spawn_rules | 59 | 5 | 50 | 4 | 0 | 0 | 6.8% |
 | experience_reward | 80 | 0 | 51 | 29 | 0 | 0 | 36.2% |
 | loot | 78 | 0 | 51 | 26 | 0 | 1 | 33.8% |
@@ -156,13 +155,14 @@ Sub-rows by facet, most incomplete first (30 of 371):
 | despawn | 76 | 0 | 47 | 29 | 0 | 0 | 38.2% |
 | navigation.walk | 66 | 0 | 44 | 21 | 1 | 0 | 33.3% |
 | leashable | 43 | 38 | 5 | 0 | 0 | 0 | 0.0% |
-| movement.basic | 65 | 0 | 43 | 21 | 1 | 0 | 33.8% |
 | behavior.random_stroll | 64 | 0 | 42 | 22 | 0 | 0 | 34.4% |
 | leashable_to | 42 | 37 | 5 | 0 | 0 | 0 | 0.0% |
+| movement.basic | 65 | 0 | 40 | 23 | 2 | 0 | 38.5% |
 | behavior.float | 49 | 0 | 39 | 10 | 0 | 0 | 20.4% |
 | rideable | 36 | 26 | 10 | 0 | 0 | 0 | 0.0% |
 | behavior.random_look_around | 55 | 0 | 34 | 21 | 0 | 0 | 38.2% |
 | scale | 47 | 0 | 34 | 8 | 5 | 0 | 27.7% |
+| can_climb | 57 | 0 | 32 | 25 | 0 | 0 | 43.9% |
 | is_baby | 44 | 0 | 32 | 11 | 1 | 0 | 27.3% |
 | behavior.panic | 37 | 0 | 31 | 6 | 0 | 0 | 16.2% |
 
@@ -214,34 +214,50 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a charge grows 1 a tick while the target is seen in range and falls 1 otherwise, is shown (CHARGED) from charge_shoot_trigger and fires at twice charge_shoot_trigger, 160 ticks, also before the first burst: `minecraft:blaze/behavior.ranged_attack`
 - a creeper's damage falls off from its middle, as TNT's does; only where it explodes was captured: `minecraft:creeper/explode`
 - a hit that deals no damage fires it too, as BDS sends hurts for 0 damage (crates/unastar-data/data/measured/explosions/tnt_water.json): `minecraft:blaze/on_hurt`, `minecraft:blaze/on_hurt_by_player`
+- a jump inside scaffolding climbs it at 0.15 a tick, as measured on the player, whose definition has the same component: `minecraft:endermite/block_climber`, `minecraft:silverfish/block_climber`
+- a leap adds 1.2 times its own horizontal velocity: measured on one leap of one spider: `minecraft:cave_spider/behavior.leap_at_target`, `minecraft:cat/behavior.leap_at_target`, `minecraft:ocelot/behavior.leap_at_target`, `minecraft:wolf/behavior.leap_at_target`
 - a player's eye counts at its standing height in every pose, so a zombie does not see, and does not hit, one that crawls or swims right under a ceiling: `minecraft:zombie/behavior.melee_box_attack`
 - a player's hit within reach sends it along the player's look at its own speed (Java Edition) and makes it the player's: `minecraft:fireball/projectile`, `minecraft:small_fireball/projectile`
 - an enderman tries 64 places to dodge a projectile (BDS: at least about 5): `minecraft:enderman/teleport`
 - burns what it hurt for on_fire_time and lights the cell in front of the block it hits: `minecraft:small_fireball/projectile`
 - every projectile is dodged like an arrow: `minecraft:enderman/teleport`
 - fireballs start at the middle of the blaze plus their offset, one block ahead; spread as measured for arrows: `minecraft:blaze/shooter`
+- frozen through it takes 5 freezing damage every 40 ticks (Minecraft Wiki): `minecraft:magma_cube/freezing_vulnerable`
 - hovering: rises to a target above it and falls at 0.6 of its speed a tick, with Java Edition's numbers: `minecraft:blaze`
+- inside a solid block it takes 1 suffocation damage every 10 ticks from the first tick on (Minecraft Wiki), while its air falls: `minecraft:cave_spider/breathable`, `minecraft:creeper/breathable`, `minecraft:enderman/breathable`, `minecraft:endermite/breathable`, `minecraft:magma_cube/breathable`, `minecraft:silverfish/breathable`, `minecraft:slime/breathable`, `minecraft:spider/breathable`, `minecraft:bat/breathable`, `minecraft:chicken/breathable`, `minecraft:cow/breathable`, `minecraft:mooshroom/breathable` and 3 more
 - it also hits a target it cannot see, such as one behind a closed door: its goal sets track_target, which BDS was not measured with: `minecraft:cave_spider/behavior.melee_box_attack`, `minecraft:endermite/behavior.melee_box_attack`, `minecraft:silverfish/behavior.melee_box_attack`, `minecraft:spider/behavior.melee_box_attack`, `minecraft:wither_skeleton/behavior.melee_box_attack`, `minecraft:zoglin/behavior.melee_box_attack`
+- it does not look for ladders or vines on its paths, it only climbs one it walks into (Minecraft Wiki): `minecraft:bogged/can_climb`, `minecraft:cave_spider/can_climb`, `minecraft:creeper/can_climb`, `minecraft:drowned/can_climb`, `minecraft:enderman/can_climb`, `minecraft:endermite/can_climb`, `minecraft:husk/can_climb`, `minecraft:magma_cube/can_climb`, `minecraft:parched/can_climb`, `minecraft:silverfish/can_climb`, `minecraft:skeleton/can_climb`, `minecraft:slime/can_climb` and 13 more
 - it does not rain where it snows or in a biome without rain: `minecraft:enderman/hurt_on_condition`
 - it hits only what it sees, as measured on the zombie, whose goal does not set track_target either: `minecraft:drowned/behavior.melee_box_attack`, `minecraft:enderman/behavior.melee_box_attack`, `minecraft:husk/behavior.melee_box_attack`, `minecraft:zombie_pigman/behavior.melee_box_attack`, `minecraft:zombie_villager_v2/behavior.melee_box_attack`
+- it stands at the full height of the block: `minecraft:endermite/can_stand_on_powder_snow`, `minecraft:silverfish/can_stand_on_powder_snow`
+- it takes no suffocation damage because it breathes water (measured on the zombie, skeleton, wither skeleton and zombie pigman): `minecraft:bogged/breathable`, `minecraft:drowned/breathable`, `minecraft:husk/breathable`, `minecraft:parched/breathable`, `minecraft:stray/breathable`, `minecraft:zoglin/breathable`, `minecraft:zombie_villager_v2/breathable`
 - its event runs after the impact damage and explodes it where it hit: `minecraft:fireball/explode`, `minecraft:fireball/projectile`, `minecraft:wither_skull/explode`, `minecraft:wither_skull/projectile`
 - its fireball starts 0.5 above its feet (the middle of its box plus the authored offset of -1.5), one block ahead: `minecraft:ghast/shooter`
+- ladders and vines move it by the rules measured on the player, whose definition has the same component: walking into a wall behind one lifts it 0.2 a tick, so it gets out of a pen lined with them: `minecraft:glow_squid/can_climb`, `minecraft:squid/can_climb`, `minecraft:wither/can_climb`, `minecraft:blaze/can_climb`, `minecraft:bogged/can_climb`, `minecraft:breeze/can_climb`, `minecraft:cave_spider/can_climb`, `minecraft:creaking/can_climb`, `minecraft:creeper/can_climb`, `minecraft:drowned/can_climb`, `minecraft:enderman/can_climb`, `minecraft:endermite/can_climb` and 42 more
+- measured on the spider only: `minecraft:cave_spider/behavior.leap_at_target`
 - must_reach: a point counts when the ghast's box meets no block on the straight way, checked every block: `minecraft:ghast/behavior.float_wander`
 - needs mobGriefing: `minecraft:snow_golem/trail`
 - one block at the feet, tried every tick: `minecraft:snow_golem/trail`
+- one roll in 5 a tick starts a leap: `minecraft:cave_spider/behavior.leap_at_target`, `minecraft:spider/behavior.leap_at_target`
+- only blocks with the native solid flag suffocate (public references also name ice, farmland and dirt paths): `minecraft:cave_spider/breathable`, `minecraft:creeper/breathable`, `minecraft:enderman/breathable`, `minecraft:endermite/breathable`, `minecraft:magma_cube/breathable`, `minecraft:silverfish/breathable`, `minecraft:slime/breathable`, `minecraft:spider/breathable`, `minecraft:bat/breathable`, `minecraft:chicken/breathable`, `minecraft:cow/breathable`, `minecraft:mooshroom/breathable` and 3 more
 - only mobs' target goals heed it; players and projectiles still hurt the ghast: `minecraft:ghast/cannot_be_attacked`
+- out of air it takes 2 drowning damage as often as the hurt timer lets, every 10 ticks: its suffocate_time of 0 read by the rule measured on the player: `minecraft:cave_spider/breathable`, `minecraft:creeper/breathable`, `minecraft:enderman/breathable`, `minecraft:endermite/breathable`, `minecraft:magma_cube/breathable`, `minecraft:silverfish/breathable`, `minecraft:slime/breathable`, `minecraft:spider/breathable`, `minecraft:bat/breathable`, `minecraft:chicken/breathable`, `minecraft:cow/breathable`, `minecraft:mooshroom/breathable` and 3 more
 - percent_chance is drawn per tick and touching mob: `minecraft:iron_golem/behavior.target_when_pushed`
 - pistons push every mob, also those without minecraft:pushable_by_block (the vex and the bat); what BDS does with those was not measured: `minecraft:bogged/pushable_by_block`
 - rain ends for mobs with /weather clear when our rain level says so: `minecraft:enderman/hurt_on_condition`
 - removed once it leaves the loaded chunks or flies 64 blocks over the world: `minecraft:fireball`, `minecraft:small_fireball`, `minecraft:wither_skull`, `minecraft:wither_skull_dangerous`
 - sight is a line from eye to eye that no collision box crosses; BDS was measured at a closed door only: `minecraft:zombie/behavior.melee_box_attack`
 - sky light alone decides whether daylight makes an enderman teleport: `minecraft:enderman/teleport`
+- the 1.2 times its own velocity a leap adds is fitted to one leap: `minecraft:spider/behavior.leap_at_target`
 - the `shoot` sound: the vanilla resource pack defines it for the mob, no capture shows it sent: `minecraft:blaze`, `minecraft:ghast`, `minecraft:snow_golem`
 - the `throw` sound as it hits: defined by the vanilla resource pack, not captured: `minecraft:iron_golem`
 - the `warn` sound as it starts showing its charge: defined by the vanilla resource pack, not captured: `minecraft:ghast`
 - the ambient.in.water name is chosen by the is_underwater rule (the breathing point below the water's surface); when BDS chooses it is not measured: `minecraft:drowned/ambient_sound_interval`
 - the biome's temperature, not cooled by height: `minecraft:snow_golem/hurt_on_condition`, `minecraft:snow_golem/trail`
+- the head it breathes with is at 0.85 of the box height: `minecraft:bogged/breathable`, `minecraft:cave_spider/breathable`, `minecraft:creeper/breathable`, `minecraft:drowned/breathable`, `minecraft:enderman/breathable`, `minecraft:endermite/breathable`, `minecraft:husk/breathable`, `minecraft:magma_cube/breathable`, `minecraft:parched/breathable`, `minecraft:silverfish/breathable`, `minecraft:skeleton/breathable`, `minecraft:slime/breathable` and 14 more
 - the jitter of a teleport toward a far target, and its fallback to a random attempt: `minecraft:enderman/teleport`
+- the target is 1.5 to 4 blocks from the feet, measured to a player's eyes: `minecraft:cave_spider/behavior.leap_at_target`, `minecraft:spider/behavior.leap_at_target`
+- the water a block keeps (kelp, seagrass, a waterlogged block) counts as water for its breath and its motion: `minecraft:cod/breathable`, `minecraft:glow_squid/breathable`, `minecraft:nautilus/breathable`, `minecraft:pufferfish/breathable`, `minecraft:salmon/breathable`, `minecraft:squid/breathable`, `minecraft:tadpole/breathable`, `minecraft:tropicalfish/breathable`, `minecraft:bogged/breathable`, `minecraft:cave_spider/breathable`, `minecraft:creeper/breathable`, `minecraft:drowned/breathable` and 22 more
 - throws by its preset alone, 0.43 up from the ground; whether BDS adds more is not measured: `minecraft:iron_golem/apply_knockback_rules`
 - turns to its target while it shoots, else to its motion: `minecraft:ghast`
 - walks to a random point up to 16 blocks off on the target's side: `minecraft:iron_golem/behavior.move_towards_target`
@@ -428,6 +444,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a golem may be built upright, lying or upside down: `minecraft:carved_pumpkin`, `minecraft:lit_pumpkin`
 - a hit takes the book, in creative too; it drops above the lectern: `minecraft:lectern`
 - a lit campfire deals 1 damage a hit and a soul campfire 2, without setting alight (minecraft.wiki): `minecraft:campfire`, `minecraft:soul_campfire`
+- a mob walking into a wall behind it climbs it at 0.2 a tick, by the rule measured on the player: `minecraft:cave_vines`, `minecraft:twisting_vines`, `minecraft:vine`, `minecraft:weeping_vines`
 - a poisonous potato in 1 of 50 ripe breaks (4 in 448 samples): 1 in 100 fits the drop sweep as well: `minecraft:potatoes`
 - a running brew is saved every 100 ticks, so a reload may take it back by up to 5 seconds: `minecraft:brewing_stand`
 - a sheared lichen is sent with data value 0, as BDS sends /give's: the drop sweep shows the state this stack describes, not its data value on the wire: `minecraft:glow_lichen`
@@ -858,7 +875,7 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 **mobs**
 
 - `mobs.natural_spawning`: caps, herds, brightness and despawning work for implemented mobs; rules with delay_filter, mob_event_filter, player_in_village_filter, spawn_event, is_experimental or non-tag biome filters never spawn; no weather (adjust_for_weather); block identities resolved by name string; sky light does not spread sideways, so covered ground with open sides is dark by day and monsters spawn there
-- `mobs.pathfinding`: ground navigation with diagonals, doors, jumps and drops; a target standing in the cell of a door is not pathed to, so not attacked (BDS's zombie walks up to it, bds-1.26.51-melee-door.json); no swimming, flying, hovering or climbing navigation; block identities resolved by name string
+- `mobs.pathfinding`: ground navigation with diagonals, doors, jumps and drops; a target standing in the cell of a door is not pathed to, so not attacked (BDS's zombie walks up to it, bds-1.26.51-melee-door.json); no swimming, flying or hovering navigation; mobs climb ladders and vines they walk into but do not look for them; block identities resolved by name string
 - missing: `mobs.end_fight`, `mobs.game_events`, `mobs.leads`, `mobs.patrols_and_phantoms`, `mobs.raids`, `mobs.riding`, `mobs.villages`, `mobs.wither_summoning`
 
 **performance**
@@ -945,6 +962,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - items that arrive while recipesUnlock is off unlock nothing when it is turned on; at the next join everything held counts as arriving: `crafting.recipe_book`
 - light entering a cell loses the cell's dampening, at least 1: `world.lighting`
 - mending repairs 2 durability a point on one damaged item drawn from the hand, the off hand and the armour (Minecraft Wiki): `crafting.enchantments`
+- mobs climb a ladder or vines they walk into by the rule measured on the player, so pens lined with them do not hold mobs, and never look for one on a path (Minecraft Wiki): `mobs.pathfinding`
 - multishot turns two more arrows 10 degrees aside for one arrow and 3 durability, and only the middle one can be picked up; piercing goes through one actor a level and through shields (Minecraft Wiki): `crafting.enchantments`
 - names over the 30 characters of the vanilla text box are refused: `crafting.anvil`
 - only the iron pickaxe is captured being repaired by its tier's material; the other tools and armour of a tier follow their spear: `crafting.anvil`

@@ -341,22 +341,23 @@ impl MobFacts<'_> {
 /// and the player's breath (`player_life::breath`) test it at the breathing
 /// point.
 pub(crate) fn under_water_at(world: &World, point: DVec3) -> Option<bool> {
-    let block = point.floor().as_ivec3();
-    let state = world.block_at(block)?;
-    let Some(liquid) = world.registry().liquid_state(state) else {
-        return Some(false);
-    };
-    if !matches!(liquid.kind, crate::registry::block::LiquidKind::Water) {
-        return Some(false);
-    }
+    let state = world.block_at(point.floor().as_ivec3())?;
+    Some(world.registry().liquid_state(state).is_some_and(|liquid| {
+        liquid.kind == crate::registry::block::LiquidKind::Water && under_surface(point, liquid)
+    }))
+}
+
+/// Whether `point` is below the surface of the `liquid` that fills its
+/// block, by the rule of [`under_water_at`] (measured for water only).
+pub(crate) fn under_surface(point: DVec3, liquid: crate::registry::block::LiquidState) -> bool {
     let level = if liquid.depth < 8 {
         liquid.depth + 1
     } else {
         1
     };
     let surface =
-        f64::from(block.y) + 1.0 - f64::from(level - 1) / super::constants::UNDERWATER_LEVEL_STEPS;
-    Some(point.y < surface)
+        point.y.floor() + 1.0 - f64::from(level - 1) / super::constants::UNDERWATER_LEVEL_STEPS;
+    point.y < surface
 }
 
 impl FilterContext for MobFacts<'_> {

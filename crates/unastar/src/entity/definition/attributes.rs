@@ -115,6 +115,7 @@ pub struct WireModifier {
     pub operation: i32,
     /// 0 minimum, 1 maximum, 2 current value.
     pub operand: i32,
+    pub serializable: bool,
 }
 
 impl WireModifier {
@@ -125,7 +126,7 @@ impl WireModifier {
             amount: self.amount,
             operation: self.operation,
             operand: self.operand,
-            is_serializable: false,
+            is_serializable: self.serializable,
         }
     }
 }

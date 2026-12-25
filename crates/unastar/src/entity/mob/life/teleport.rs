@@ -51,8 +51,8 @@ use crate::entity::mob::constants::{
 use crate::entity::mob::net::network::MobNetState;
 use crate::entity::mob::net::sound;
 use crate::entity::mob::state::{AttackTarget, Dead};
-use crate::entity::systems::BlockSource;
 use crate::entity::systems::physics::{collides_with_blocks, living_liquid};
+use crate::entity::systems::{BlockSource, LayeredBlocks};
 use crate::registry::collision::{Aabb, block_collision_aabbs};
 
 /// When a mob's random teleport timer runs out (absent: it has run out).
@@ -206,7 +206,7 @@ pub(crate) fn random_teleport(world: &mut World, mob: Entity, config: &TeleportC
 /// Where a mob drawn at `target` would stand: the target dropped onto the
 /// first block below with collision, if its box fits there and touches no
 /// liquid.
-pub fn landing(blocks: &impl BlockSource, body: &PhysicsBody, target: DVec3) -> Option<DVec3> {
+pub fn landing(blocks: &impl LayeredBlocks, body: &PhysicsBody, target: DVec3) -> Option<DVec3> {
     let mut cell = target.floor().as_ivec3();
     while cell.y > crate::world::chunk::MIN_Y && !solid(blocks, cell - IVec3::Y)? {
         cell.y -= 1;

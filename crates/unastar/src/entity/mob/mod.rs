@@ -14,7 +14,8 @@
 //!   not describe; [`persistence`]: saving and restoring mobs.
 //! - [`components`]: the behaviour-pack component kinds, one file per family.
 //! - [`ai`], [`combat`], [`life`] (ageing, breeding, egg laying, despawn),
-//!   [`interaction`] and [`net`] (replication and sounds): the systems.
+//!   [`environment`] (air, freezing, thorns), [`interaction`] and [`net`]
+//!   (replication and sounds): the systems.
 //!
 //! Tick order (see `server::game`): the definition apply barrier, then
 //! [`derive_mob_state`] (re-derives body/flags/metadata/attributes when the
@@ -28,6 +29,7 @@ pub mod combat;
 pub mod components;
 pub mod constants;
 pub mod derive;
+pub mod environment;
 pub mod events;
 pub mod gear;
 pub mod interaction;
@@ -424,6 +426,7 @@ fn spawn_unattached(
             PhysicsBody::living(0.0, 0.0),
             FallDistance::default(),
             crate::entity::components::WallClimbing::default(),
+            crate::entity::systems::physics::contact::BlockContact::default(),
             ai::MobBrain::default(),
         ));
         if let Some(resistance) = knockback_resistance {

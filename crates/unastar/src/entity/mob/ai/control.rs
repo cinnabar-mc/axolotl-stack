@@ -32,6 +32,12 @@ pub struct Body {
     /// Current value of the underwater movement attribute: the push per
     /// unit of forward input in water.
     pub underwater: f32,
+    /// The speed a jump climbs at where the mob stands: in a ladder or vines
+    /// with `minecraft:can_climb`, in scaffolding with
+    /// `minecraft:block_climber`.
+    pub climb_speed: Option<f64>,
+    /// The share of its jump the block under the mob leaves it.
+    pub jump_scale: f64,
 }
 
 impl Body {
@@ -150,7 +156,15 @@ impl MoveControl {
         } else {
             0.0
         };
-        if distance_sq < MOVE_ARRIVE_DIST_SQ && rise < MOVE_ARRIVE_HEIGHT {
+        // A climb goes on until the feet are level with the waypoint: a block
+        // the mob climbs has no ledge to step up.
+        let climbing = body.climb_speed.is_some();
+        let arrive_height = if climbing {
+            MOVE_JUMP_HEIGHT_IN_WATER
+        } else {
+            MOVE_ARRIVE_HEIGHT
+        };
+        if distance_sq < MOVE_ARRIVE_DIST_SQ && rise < arrive_height {
             self.wanted = None;
             self.speed = 0.0;
             return false;
@@ -188,7 +202,7 @@ impl MoveControl {
             *yaw = rotate_towards(*yaw, yaw_toward(delta), limit);
         }
 
-        let jump_height = if body.liquid.is_some() {
+        let jump_height = if body.liquid.is_some() || climbing {
             MOVE_JUMP_HEIGHT_IN_WATER
         } else {
             body.step_height
@@ -346,7 +360,9 @@ impl PathFollower {
 /// along the pitch to the waypoint for a swimmer (BDS 1.26.51 drowned:
 /// 0.06 × 0.23 × 0.98 a tick along the line to its target's feet). A jump
 /// in liquid is the small liquid impulse, except a swimmer `blocked` by a
-/// wall jumps its full jump out of the water. `body.on_ground` and
+/// wall jumps its full jump out of the water. A jump in a block the mob
+/// climbs is the climb, also on the ground, as the player's jump key climbs
+/// there (`unastar_rules::movement`). `body.on_ground` and
 /// `block_friction` describe the mob before this tick's move. Returns the
 /// new velocity.
 #[allow(clippy::too_many_arguments)]
@@ -365,8 +381,10 @@ pub fn travel(
     if jump {
         if body.liquid.is_some() && !(control.swimming(body) && blocked) {
             velocity.y += LIQUID_JUMP_IMPULSE;
+        } else if let (Some(climb), None) = (body.climb_speed, body.liquid) {
+            velocity.y = climb;
         } else if (body.on_ground || body.liquid.is_some()) && control.jump_cooldown == 0 {
-            velocity.y = velocity.y.max(f64::from(jump_power));
+            velocity.y = velocity.y.max(f64::from(jump_power) * body.jump_scale);
             control.jump_cooldown = JUMP_COOLDOWN_TICKS;
         }
     }
@@ -426,6 +444,8 @@ mod tests {
             liquid: None,
             movement: 0.25,
             underwater: 0.02,
+            climb_speed: None,
+            jump_scale: 1.0,
         }
     }
 
@@ -464,6 +484,29 @@ mod tests {
     }
 
     #[test]
+    fn a_climb_is_requested_until_the_feet_are_level_with_the_waypoint() {
+        let mut yaw = 0.0;
+        for (climb_speed, rise, climbs) in [
+            (Some(0.15), 0.5, true),
+            (Some(0.15), 0.1, true),
+            (Some(0.15), 0.0, false),
+            (None, 0.5, false),
+        ] {
+            let body = Body {
+                climb_speed,
+                ..body()
+            };
+            let mut control = MoveControl::default();
+            control.set_wanted(DVec3::new(0.0, rise, 0.2), 1.0, false);
+            assert_eq!(
+                control.tick(&body, &mut yaw, 30.0),
+                climbs,
+                "{climb_speed:?} {rise}"
+            );
+        }
+    }
+
+    #[test]
     fn ground_acceleration_on_normal_blocks_is_decayed_speed_squared() {
         let mut control = MoveControl {
             speed: 0.2,
@@ -481,6 +524,33 @@ mod tests {
         );
         assert!((v.z - 0.98 * 0.04).abs() < 1e-6, "{v}");
         assert!(v.x.abs() < 1e-12);
+    }
+
+    /// In a block the mob climbs, a jump climbs at the block's speed, from
+    /// the ground and in the air, tick after tick.
+    #[test]
+    fn a_jump_in_a_climbable_block_climbs() {
+        for on_ground in [true, false] {
+            let body = Body {
+                on_ground,
+                climb_speed: Some(0.15),
+                ..body()
+            };
+            let mut control = MoveControl::default();
+            for _ in 0..3 {
+                let v = travel(
+                    &body,
+                    &mut control,
+                    true,
+                    false,
+                    0.42,
+                    0.0,
+                    0.6,
+                    DVec3::new(0.0, -0.0784, 0.0),
+                );
+                assert_eq!(v.y, 0.15, "on ground: {on_ground}");
+            }
+        }
     }
 
     #[test]

@@ -28,6 +28,7 @@ use crate::entity::navigation::{
     NavigationScratch, WalkBlockRole, WalkNavigation, WalkPathOutcome, WalkPathRequest,
     find_walk_path,
 };
+use crate::entity::systems::physics::contact::standing_top;
 use crate::entity::systems::physics::{BlockSource, collect_block_boxes, collides_with_blocks};
 use crate::registry::BlockRegistry;
 use crate::registry::block::BlockId;
@@ -374,13 +375,22 @@ pub fn settle(
 }
 
 /// The walkable column below `point` (a player's or mob's feet): its block
-/// column, settled within a few blocks.
+/// column, settled within a few blocks, or the top of a block under it that
+/// carries `body` without a collision shape (scaffolding).
 pub fn ground_below(
     blocks: &impl BlockSource,
+    body: &PhysicsBody,
     point: DVec3,
     boxes: &mut Vec<Aabb>,
 ) -> Option<DVec3> {
     let block = (point + DVec3::Y * 1.0e-3).floor().as_ivec3();
+    if let Some(top) = blocks
+        .block_at(block - IVec3::Y)
+        .and_then(|state| standing_top(state, body))
+    {
+        let corner = (block - IVec3::Y).as_dvec3();
+        return Some(corner + DVec3::new(0.5, top, 0.5));
+    }
     settle(
         blocks,
         block,

@@ -58,9 +58,9 @@ use super::components::{
     WalkNavigationConfig,
 };
 use super::constants::{
-    DEFAULT_JUMP_POWER, DEFAULT_MAX_TURN, ENTITY_PUSH_MIN_DISTANCE, ENTITY_PUSH_REACH,
+    CLIMB_SPEED, DEFAULT_JUMP_POWER, DEFAULT_MAX_TURN, ENTITY_PUSH_MIN_DISTANCE, ENTITY_PUSH_REACH,
     ENTITY_PUSH_STRENGTH, MOB_EYE_HEIGHT_RATIO, PLAYER_BOX_HEIGHT, PLAYER_BOX_WIDTH,
-    WATER_MOVE_SPEED,
+    SCAFFOLDING_CLIMB_SPEED, WATER_MOVE_SPEED,
 };
 use super::state::{AttackTarget, Dead, InLove, MateRequest, Persistent};
 use crate::ecs::TickCounter;
@@ -74,7 +74,8 @@ use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::goal_selector::{GoalSelector, GoalSpec};
 use crate::entity::item_drop::PLAYER_EYE_HEIGHT;
-use crate::entity::systems::physics::{Swimming, living_block_friction, living_liquid};
+use crate::entity::systems::physics::contact::{BlockContact, acceleration_friction, jump_scale};
+use crate::entity::systems::physics::{Swimming, living_liquid};
 use crate::registry::collision::Aabb;
 
 /// Per-mob AI state: the goal selector over the authored goals, their
@@ -319,7 +320,10 @@ fn think(
         liquid: living_liquid(world, Aabb::from_feet(feet, physics.width, physics.height)),
         movement: movement_speed(mob, kind),
         underwater: underwater_speed(mob, kind),
+        climb_speed: climb_speed(world, physics, feet),
+        jump_scale: jump_scale(world, feet),
     };
+    let friction = acceleration_friction(world, physics, feet);
     let policy = WalkPolicy::new(
         mob.get::<WalkNavigationConfig>(),
         mob.get::<ActorFlags>()
@@ -476,7 +480,7 @@ fn think(
             false,
             jump_power,
             hop.yaw,
-            living_block_friction(world, feet),
+            friction,
             velocity,
         );
         return Some(Output {
@@ -542,7 +546,7 @@ fn think(
         control::blocked_ahead(feet, movement.wanted, velocity, yaw, body.width),
         jump_power,
         yaw,
-        living_block_friction(world, feet),
+        friction,
         velocity,
     );
     // A leap replaces the velocity the travel step made.
@@ -576,6 +580,21 @@ fn movement_speed(mob: EntityRef<'_>, kind: &MobKind) -> f32 {
     mob.get::<crate::entity::definition::attributes::ActorAttributes>()
         .and_then(|attributes| attributes.get(id).ok())
         .map_or(authored, |value| value.current)
+}
+
+/// The speed a jump climbs at in the block the mob's feet are in, if it
+/// climbs that block.
+fn climb_speed(world: &World, body: &PhysicsBody, feet: DVec3) -> Option<f64> {
+    let traits = &body.blocks;
+    if !traits.climbs && !traits.climbs_scaffolding {
+        return None;
+    }
+    let contact = BlockContact::of(world, Aabb::from_feet(feet, 0.0, 0.0));
+    if traits.climbs && contact.climbable {
+        Some(CLIMB_SPEED)
+    } else {
+        (traits.climbs_scaffolding && contact.scaffolding).then_some(SCAFFOLDING_CLIMB_SPEED)
+    }
 }
 
 /// The mob's underwater speed: its `minecraft:underwater_movement`

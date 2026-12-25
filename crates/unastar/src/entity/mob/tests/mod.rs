@@ -12,7 +12,8 @@
 //! magma cube replayed against BDS sweeps ([`slime`]), the enderman's
 //! stare, teleports and carried blocks against BDS sweeps ([`enderman`]),
 //! the golems ([`golems`]), the blaze, the ghast and their fireballs
-//! ([`shooters`]), and
+//! ([`shooters`]),
+//! air, climbing and the blocks that act on mobs ([`environment`]), and
 //! shared behaviour checked mob by mob for every spawnable mob that uses it
 //! ([`facets`], [`spawnable_facets`]).
 
@@ -24,6 +25,7 @@ mod creeper;
 mod doors;
 mod drowned;
 mod enderman;
+mod environment;
 mod facets;
 mod golems;
 mod hostile;
