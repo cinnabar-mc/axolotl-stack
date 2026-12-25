@@ -30,14 +30,14 @@ pub enum Answer {
 }
 
 impl Answer {
-    /// The word after `dimension-ack`.
+    /// The word after `dimension-ack`, whatever the chat text has behind it.
     pub fn parse(word: &str) -> Option<Self> {
-        let word = word.trim_end_matches(|c: char| !c.is_ascii_alphanumeric());
-        Some(match word {
+        let end = word.find(|c: char| !c.is_ascii_alphanumeric());
+        Some(match &word[..end.unwrap_or(word.len())] {
             "now" => Self::Now,
             "loaded" => Self::Loaded,
             "never" => Self::Never,
-            _ => Self::After(word.parse().ok()?),
+            inputs => Self::After(inputs.parse().ok()?),
         })
     }
 }
@@ -168,12 +168,13 @@ mod tests {
         assert_eq!(shape(&travel.begin(Some(7), ack())), "S7 A E7");
         assert_eq!(shape(&travel.input(true, ack)), "");
 
-        travel.answer = Answer::parse("loaded\"").unwrap();
+        // As the debug form of a `/tellraw` message ends.
+        travel.answer = Answer::parse(r#"loaded\"}]}\n""#).unwrap();
         assert_eq!(shape(&travel.begin(Some(8), ack())), "S8");
         assert_eq!(shape(&travel.input(false, ack)), "");
         assert_eq!(shape(&travel.input(true, ack)), "A E8");
 
-        travel.answer = Answer::parse("2").unwrap();
+        travel.answer = Answer::parse(r#"2\"}]}\n""#).unwrap();
         travel.screens = false;
         assert_eq!(shape(&travel.begin(None, ack())), "");
         assert_eq!(shape(&travel.input(true, ack)), "");

@@ -96,6 +96,33 @@ What a change does to a lit 2×3 portal:
 | water or stone set beside the portal, water flowing against it | it stays |
 | one portal block set again with axis `z` or `unknown` | it stays, mixed |
 
+## Q3: clients that answer badly (`answers`)
+
+Setup and onlookers of Q1; the client's log was checked for every order. Fixture:
+`crates/unastar/src/dimension/travel/testdata/bds-travel-answers.jsonl` (the marks are the letters here).
+
+BDS does not wait for the client: chunks, actors and its own `ChangeDimensionAck` come on the same ticks whatever it sends. What
+hangs on the answer is the player itself, and the two packets do different things:
+
+| The client | Inputs count, gets corrections, others get its `MovePlayer` | `/damage` hurts it | `NetworkChunkPublisherUpdate` |
+|---|---|---|---|
+| (a) sends the loading screen start only | no | no | again every tick |
+| (d) sends the screen's start and end, no acknowledgement | no | **yes** | again every tick |
+| (c) sends the acknowledgement, no screen | yes | yes | twice, then no more |
+| sends all three | yes | yes | twice, then no more |
+
+- **(a) Never.** Nothing gives up: 64 s, no disconnect. The others see the player stand at the target (`AddPlayer`, then no moves).
+  The acknowledgement after that minute sets it free: one `CorrectPlayerMovePrediction` in the next two ticks, it is hurt and
+  walks again. (That (c) is hurt was seen in a run of `travel` where such a player suffocated.)
+- **A second change before the first is answered** goes out at once, and one acknowledgement at the end is enough for both.
+- **(b) After 200 inputs**: as (a) until then, as an ordinary answer after.
+- **(e) The old position in every input**: BDS puts the player at the target all the same and corrects the client once.
+- **(f) An acknowledgement without a travel**: nothing, no answer; the player goes on as before.
+- **(g) A loading screen start without a travel: disconnected** within two ticks, `Disconnect` with the reason `UnexpectedPacket` and no
+  message.
+- **`SubChunkRequest`** naming the old dimension, another one or an unknown one (7): `WrongDimension` for the entry, no more. A column
+  the player was not sent: `LevelChunkDoesntExist`.
+
 ## Q4: the `portals` record (`frames`)
 
 The world database keeps every lit portal under the key `portals`: one little-endian NBT compound with an empty

@@ -47,6 +47,8 @@ IN = {'overworld': '', 'nether': 'execute in nether run ', 'the_end': 'execute i
 ANSWERED = r'outside of the world|did not match|Successfully found|The block at'
 # Any answer of /querytarget.
 TARGETS = r'Target data|No targets|ERROR'
+# Orders looked up in the client's log (Session.order).
+CHECKED = {'dimension-ack', 'dimension-done', 'dimension-stay', 'loading-screen', 'screen-start', 'screen-done', 'credits-done'}
 QUIET = ['gamerule domobspawning false', 'gamerule randomtickspeed 0', 'gamerule commandblockoutput false']
 
 
@@ -97,7 +99,16 @@ class Session(player_script.Run):
             self.step(['cmd', line])
 
     def order(self, name: str, text: str) -> None:
-        self.step(['order', name, text])
+        """An order by chat. A client skips one it does not understand in silence,
+        so those that a result hangs on are looked up in its log."""
+        if text.split()[0] not in CHECKED:
+            self.step(['order', name, text])
+            return
+        start = (self.out / f'{name}.log').stat().st_size
+        # The full stop keeps the message's end off the last word.
+        self.step(['order', name, f'{text} .'])
+        if not logged(self, name, r'\border \w', start, 5):
+            raise RuntimeError(f'{name} did not take the order {text}')
 
     def mark(self, label: str) -> None:
         """A line every client's capture holds at this point."""
@@ -171,7 +182,9 @@ def stage(s: Session, *, onlookers: bool = True) -> None:
     s.load('overworld', 0, 0)
     s.load('nether', 0, 0)
     s.load('the_end', 500, 500)
-    s.cmd('execute in nether run fill -8 100 -8 8 106 8 air', 'execute in nether run fill -8 99 -8 8 99 8 stone',
+    # Closed in: the rock around may hold lava.
+    s.cmd('execute in nether run fill -9 98 -9 9 107 9 glass', 'execute in nether run fill -8 100 -8 8 106 8 air',
+          'execute in nether run fill -8 99 -8 8 99 8 stone',
           'execute in the_end run fill 492 99 492 508 99 508 stone', 'execute in the_end run setblock 516 255 500 stone')
     for name in ([OBSERVER, WATCHER] if onlookers else []) + [PLAYER]:
         s.join(name)
@@ -189,6 +202,11 @@ def trip(s: Session, label: str, who: str, place: str, wait: float = 8.0) -> Non
     s.mark(label)
     s.cmd(f'execute as {who} in {dimension} run tp @s {spot}')
     time.sleep(wait)
+
+
+def answer(s: Session, when: str) -> None:
+    """When the player answers dimension changes from now on."""
+    s.order(PLAYER, f'dimension-ack {when}')
 
 
 def answers(args: argparse.Namespace) -> None:
@@ -210,7 +228,7 @@ def answers(args: argparse.Namespace) -> None:
             time.sleep(1)
 
         # (a) Never answered, for a minute; then an answer after all.
-        s.order(PLAYER, 'dimension-ack never')
+        answer(s, 'never')
         trip(s, 'a-never', PLAYER, NETHER, 6)
         poke('a')
         s.mark('a-old-dimension-requests')
@@ -228,16 +246,16 @@ def answers(args: argparse.Namespace) -> None:
         s.order(PLAYER, 'dimension-done')
         time.sleep(5)
         # (b) After 200 ticks.
-        s.order(PLAYER, 'dimension-ack 200')
+        answer(s, '200')
         trip(s, 'b-late', PLAYER, NETHER, 16)
-        s.order(PLAYER, 'dimension-ack now')
+        answer(s, 'now')
         trip(s, 'b-home', PLAYER, HOME)
         # (c) The acknowledgement without a loading screen.
         s.order(PLAYER, 'loading-screen off')
         trip(s, 'c-no-screen', PLAYER, NETHER)
         trip(s, 'c-home', PLAYER, HOME)
         # (d) A loading screen without the acknowledgement.
-        s.order(PLAYER, 'dimension-ack never')
+        answer(s, 'never')
         s.order(PLAYER, 'loading-screen on')
         trip(s, 'd-no-ack', PLAYER, NETHER, 3)
         s.order(PLAYER, 'screen-done')
@@ -245,12 +263,12 @@ def answers(args: argparse.Namespace) -> None:
         poke('d')
         s.order(PLAYER, 'dimension-done')
         time.sleep(3)
-        s.order(PLAYER, 'dimension-ack now')
+        answer(s, 'now')
         # The answer once the blocks are there, as a client that loads first.
-        s.order(PLAYER, 'dimension-ack loaded')
+        answer(s, 'loaded')
         trip(s, 'loaded-home', PLAYER, HOME)
         trip(s, 'loaded', PLAYER, NETHER)
-        s.order(PLAYER, 'dimension-ack now')
+        answer(s, 'now')
         # Requests that name another dimension, or lie outside of this one.
         for label, order in {'req-overworld': '0 0 -4 0', 'req-own': '1 0 0 0', 'req-below': '1 0 -1 0',
                              'req-top': '1 0 7 0', 'req-above': '1 0 8 0', 'req-end': '2 0 0 0', 'req-far': '1 90 0 90',
