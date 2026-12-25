@@ -6,19 +6,18 @@
 //! is flat and bounded: it accepts only that shape (and `val` in the place of `states`,
 //! a data value from before 1.13) and resolves the entry to a runtime state through the
 //! block registry, which knows the names of older games. An entry it cannot read is an
-//! error. A `minecraft:` block nobody knows, of a newer game, is `minecraft:unknown` for
-//! everybody and is written as it was read. A block of another namespace belongs to a
-//! pack. The reader
-//! does not know which packs a server has: it gives every such entry a state that
-//! stands for the name and values (`unastar_data::added`), and the world that
-//! takes the column puts its own blocks in their place
+//! error. A `minecraft:` block nobody knows, of a newer game or an old add-on, is
+//! `minecraft:unknown` for everybody and is written as it was read. A block of another
+//! namespace belongs to a pack. The reader does not know which packs a server has: it
+//! gives every such entry a state that stands for the name and values
+//! (`unastar_data::added`), and the world that takes the column puts its own blocks in their place
 //! ([`Chunk::define`](super::Chunk::define)). What no pack defines stays, and is
 //! written as it was read.
 //! The writer produces the bytes BDS writes for every canonical state.
 
 use std::sync::LazyLock;
 
-use unastar_data::{added, block_upgrade};
+use unastar_data::added;
 
 use crate::registry::block::{BlockRegistry, SavedStateValue, Unshaped};
 
@@ -56,7 +55,8 @@ static ENTRIES: LazyLock<Vec<Box<[u8]>>> = LazyLock::new(|| {
                     .expect("every canonical state has a value for each property");
                 (property, value)
             });
-            entries[state as usize] = entry_bytes(&block.string_id, values, BLOCK_STATE_VERSION);
+            entries[state as usize] =
+                entry_bytes(&block.string_id, values, None, Some(BLOCK_STATE_VERSION));
         }
     }
     entries
@@ -77,7 +77,7 @@ pub(super) fn write_palette_entry(out: &mut Vec<u8>, runtime_id: u32) {
             // As the world had it.
             let values = saved.states.iter();
             let values = values.map(|(key, value)| (key.as_str(), value));
-            out.extend_from_slice(&entry_bytes(&saved.name, values, saved.version));
+            out.extend_from_slice(&entry_bytes(&saved.name, values, saved.data, saved.version));
             return;
         }
         let mut names: Vec<&str> = added.data.properties.iter().map(|p| p.name).collect();
@@ -89,7 +89,8 @@ pub(super) fn write_palette_entry(out: &mut Vec<u8>, runtime_id: u32) {
         out.extend_from_slice(&entry_bytes(
             added.data.identifier,
             values,
-            BLOCK_STATE_VERSION,
+            None,
+            Some(BLOCK_STATE_VERSION),
         ));
         return;
     }
@@ -100,43 +101,60 @@ pub(super) fn write_palette_entry(out: &mut Vec<u8>, runtime_id: u32) {
     out.extend_from_slice(entry);
 }
 
+/// An entry with `states`, or with the data value `data` in their place.
 fn entry_bytes<'a>(
     name: &str,
     states: impl Iterator<Item = (&'a str, impl Into<SavedStateValue<'a>>)>,
-    version: i32,
+    data: Option<i16>,
+    version: Option<i32>,
 ) -> Box<[u8]> {
     let mut out = vec![TAG_COMPOUND];
     put_string(&mut out, "");
     out.push(TAG_STRING);
     put_string(&mut out, "name");
     put_string(&mut out, name);
+    if let Some(data) = data {
+        out.push(TAG_SHORT);
+        put_string(&mut out, "val");
+        out.extend_from_slice(&data.to_le_bytes());
+    } else {
+        put_states(&mut out, states);
+    }
+    if let Some(version) = version {
+        out.push(TAG_INT);
+        put_string(&mut out, "version");
+        out.extend_from_slice(&version.to_le_bytes());
+    }
+    out.push(TAG_END);
+    out.into_boxed_slice()
+}
+
+fn put_states<'a>(
+    out: &mut Vec<u8>,
+    states: impl Iterator<Item = (&'a str, impl Into<SavedStateValue<'a>>)>,
+) {
     out.push(TAG_COMPOUND);
-    put_string(&mut out, "states");
+    put_string(out, "states");
     for (key, value) in states {
         match value.into() {
             SavedStateValue::Byte(byte) => {
                 out.push(TAG_BYTE);
-                put_string(&mut out, key);
+                put_string(out, key);
                 out.push(byte);
             }
             SavedStateValue::Int(int) => {
                 out.push(TAG_INT);
-                put_string(&mut out, key);
+                put_string(out, key);
                 out.extend_from_slice(&int.to_le_bytes());
             }
             SavedStateValue::Str(text) => {
                 out.push(TAG_STRING);
-                put_string(&mut out, key);
-                put_string(&mut out, text);
+                put_string(out, key);
+                put_string(out, text);
             }
         }
     }
     out.push(TAG_END);
-    out.push(TAG_INT);
-    put_string(&mut out, "version");
-    out.extend_from_slice(&version.to_le_bytes());
-    out.push(TAG_END);
-    out.into_boxed_slice()
 }
 
 /// NBT string: u16 LE byte length, then UTF-8.
@@ -165,19 +183,11 @@ pub(super) fn read_palette_entry(
     } = reader.entry()?;
     *offset = reader.offset;
     let registry = BlockRegistry::vanilla();
-    let states = match states {
-        Saved::States(states) => states,
-        Saved::Data(data) => {
-            let unknown = || format!("unknown block `{name}` with the data value {data}");
-            let block =
-                block_upgrade::with_data_value(name, i32::from(data)).ok_or_else(unknown)?;
-            unshaped.add(Unshaped::of_all(block.states.keys()));
-            return registry.state_of_today(&block).ok_or_else(unknown);
-        }
+    let block = match states {
+        Saved::States(states) => registry.saved_block(name, &states, version),
+        Saved::Data(data) => registry.saved_block_with_data(name, data, version),
     };
-    let (state, is_unshaped) = registry
-        .saved_block(name, &states, version)
-        .map_err(|error| error.to_string())?;
+    let (state, is_unshaped) = block.map_err(|error| error.to_string())?;
     unshaped.add(is_unshaped);
     Ok(state)
 }
@@ -489,7 +499,16 @@ mod tests {
         // A value it never had is 0, as on BDS.
         let odd = read(&with_data("minecraft:log", 99)).unwrap().0;
         assert_eq!(odd, of("minecraft:oak_log"));
-        assert!(read(&with_data("minecraft:never_was", 0)).is_err());
+        // One of an old add-on is kept as it is.
+        for name in ["minecraft:never_was", "gone:lamp"] {
+            let gone = with_data(name, 3);
+            let (state, len) = read(&gone).unwrap();
+            assert_eq!(len, gone.len());
+            assert_ne!(read(&with_data(name, 4)).unwrap().0, state);
+            let mut written = Vec::new();
+            write_palette_entry(&mut written, state);
+            assert_eq!(written, gone);
+        }
 
         // A fence did not say where it has arms, one of today does.
         let mut unshaped = Unshaped::default();

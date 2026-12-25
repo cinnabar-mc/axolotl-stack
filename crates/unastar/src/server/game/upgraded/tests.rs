@@ -329,6 +329,36 @@ fn chunk_with_unknown(x: i32, z: i32) -> Chunk {
     chunk
 }
 
+/// Blocks with a data value that the game never had, of an add-on from before 1.13.
+fn chunk_with_old_add_on(x: i32, z: i32) -> Chunk {
+    let mut chunk = Chunk::new(x, z);
+    let blocks = BlockRegistry::vanilla();
+    for (at, name) in [(3, "minecraft:never_was"), (4, "gone:lamp")] {
+        let (state, _) = blocks.saved_block_with_data(name, 3, None).unwrap();
+        chunk.set_block_layers(at, 4, 5, state, None);
+    }
+    chunk
+}
+
+/// The section BDS 1.26.51 saved with blocks in water, both layers of it.
+fn chunk_waterlogged(x: i32, z: i32) -> Chunk {
+    let recorded: Value = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/bds_1_26_51_subchunks.json"
+    )))
+    .unwrap();
+    let mut records = recorded["records"].as_array().unwrap().iter();
+    let record = records.find(|record| record["id"] == "waterlogged");
+    chunk_of(&record.unwrap()["value"], x, z)
+}
+
+/// `section` of version 8 with one layer, as version 1 has it: without the count.
+fn as_version_1(section: &Value) -> Value {
+    let section = section.as_str().unwrap();
+    let rest = section.strip_prefix("0801").unwrap();
+    Value::String(format!("01{rest}"))
+}
+
 /// What of a block a world may not lose: all but how it meets its neighbours, which older
 /// games did not say.
 fn essence(state: u32) -> String {
@@ -359,8 +389,9 @@ fn actors_of(chunk: &Chunk) -> Vec<Vec<u8>> {
     actors
 }
 
-/// A world of every kind there is, loaded into a running server, edited elsewhere, saved and
-/// loaded again, has every block in both layers and every block actor that was read.
+/// Chunks of nine kinds (0156 names those that are missing), loaded into a running server,
+/// edited elsewhere, saved and loaded again, have every block in both layers and every block
+/// actor that was read.
 #[tokio::test]
 async fn every_kind_of_saved_chunk_is_saved_as_it_was_read() {
     let recorded = recorded();
@@ -374,8 +405,14 @@ async fn every_kind_of_saved_chunk_is_saved_as_it_was_read() {
         ),
         ("in water", chunk_in_water(24, 0)),
         ("of a newer game", chunk_with_unknown(25, 0)),
+        ("of an old add-on", chunk_with_old_add_on(26, 0)),
+        (
+            "version 1",
+            chunk_of(&as_version_1(&recorded["vals"]["section"]), 27, 0),
+        ),
+        ("waterlogged", chunk_waterlogged(28, 0)),
     ];
-    let mut server = server(20, 25, 0);
+    let mut server = server(20, 28, 0);
     for (_, chunk) in &kinds {
         put(&mut server, chunk.clone());
     }
@@ -408,6 +445,11 @@ async fn every_kind_of_saved_chunk_is_saved_as_it_was_read() {
             }
         }
         assert!(blocks > 0, "{kind}");
+        if *kind == "waterlogged" {
+            let mut columns = (0..16).flat_map(|x| (0..16).map(move |z| (x, z)));
+            let wet = |(x, z)| (0..16).any(|y| read.get_block_layer(x, y, z, 1) == *WATER);
+            assert!(columns.any(wet), "{kind}");
+        }
         assert_eq!(actors_of(&saved), actors_of(read), "{kind}");
     }
 }

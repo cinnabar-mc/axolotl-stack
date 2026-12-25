@@ -211,12 +211,14 @@ fn stored_state(blocks: &BlockRegistry, runtime_id: u32) -> StoredBlockState {
         return StoredBlockState {
             name: saved.name.clone(),
             states: states.collect(),
-            version: saved.version,
+            data: saved.data,
+            version: saved.version.unwrap_or(0),
         };
     }
     StoredBlockState {
         name: entry.string_id.clone(),
         states: state_compound(entry, runtime_id),
+        data: None,
         version: BLOCK_STATE_VERSION,
     }
 }
@@ -225,6 +227,12 @@ fn stored_state(blocks: &BlockRegistry, runtime_id: u32) -> StoredBlockState {
 /// states, under the names of today. One nobody knows stays what it was, as in a
 /// chunk.
 fn runtime_state(blocks: &BlockRegistry, state: &StoredBlockState) -> Result<u32, String> {
+    if let Some(data) = state.data {
+        let block = blocks.saved_block_with_data(&state.name, data, None);
+        return block
+            .map(|(state, _)| state)
+            .map_err(|error| error.to_string());
+    }
     let values = state.states.iter().map(|(name, value)| match value {
         Tag::Byte(byte) => Ok((name.as_str(), SavedStateValue::Byte(*byte as u8))),
         Tag::Int(int) => Ok((name.as_str(), SavedStateValue::Int(*int))),

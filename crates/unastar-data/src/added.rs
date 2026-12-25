@@ -102,8 +102,10 @@ pub struct SavedBlock {
     pub name: String,
     /// Sorted by name.
     pub states: Vec<(String, OwnedValue)>,
-    /// The version of the block states.
-    pub version: i32,
+    /// Its data value, which a world from before 1.13 has in the place of states.
+    pub data: Option<i16>,
+    /// The version of the block states, if the world says one.
+    pub version: Option<i32>,
 }
 
 impl Added {
@@ -489,7 +491,8 @@ mod tests {
         SavedBlock {
             name: name.to_owned(),
             states,
-            version: 7,
+            data: None,
+            version: Some(7),
         }
     }
 
@@ -519,7 +522,12 @@ mod tests {
             states: Vec::new(),
             ..saved.clone()
         };
-        assert_ne!(placeholder(bare).unwrap(), state);
+        assert_ne!(placeholder(bare.clone()).unwrap(), state);
+        let numbered = SavedBlock {
+            data: Some(0),
+            ..bare.clone()
+        };
+        assert_ne!(placeholder(numbered).unwrap(), placeholder(bare).unwrap());
         let added = of(state).unwrap();
         assert!(added.is_placeholder);
         assert_eq!(added.saved, Some(saved));

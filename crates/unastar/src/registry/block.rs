@@ -578,26 +578,57 @@ impl BlockRegistry {
                 return Ok(found);
             }
         }
-        let not_kept = |reason: String| UnknownBlockState::NotKept {
-            name: name.to_owned(),
-            reason,
-        };
         let mut owned: Vec<_> = states
             .iter()
             .map(|(property, value)| ((*property).to_owned(), value.owned()))
             .collect();
         owned.sort_by(|(a, _), (b, _)| a.cmp(b));
         if owned.windows(2).any(|pair| pair[0].0 == pair[1].0) {
-            return Err(not_kept("it has a state twice".into()));
+            return Err(UnknownBlockState::NotKept {
+                name: name.to_owned(),
+                reason: "it has a state twice".to_owned(),
+            });
         }
-        let saved = SavedBlock {
+        let state = self.kept(SavedBlock {
             name: name.to_owned(),
             states: owned,
-            version: version.unwrap_or(0),
-        };
-        let saved = added::placeholder(saved).map_err(|e| not_kept(e.to_string()))?;
-        let state = self.defined(saved).unwrap_or(saved);
+            data: None,
+            version,
+        })?;
         Ok((state, Unshaped::default()))
+    }
+
+    /// [`Self::saved_block`] for one from before 1.13, which has a data value and no
+    /// states.
+    pub fn saved_block_with_data(
+        &self,
+        name: &str,
+        data: i16,
+        version: Option<i32>,
+    ) -> Result<(u32, Unshaped), UnknownBlockState> {
+        if let Some(block) = block_upgrade::with_data_value(name, i32::from(data))
+            && let Some(state) = self.state_of_today(&block)
+        {
+            return Ok((state, Unshaped::of_all(block.states.keys())));
+        }
+        let state = self.kept(SavedBlock {
+            name: name.to_owned(),
+            states: Vec::new(),
+            data: Some(data),
+            version,
+        })?;
+        Ok((state, Unshaped::default()))
+    }
+
+    /// The state that stands for a block the game does not know, or this server's own of
+    /// that name.
+    fn kept(&self, saved: SavedBlock) -> Result<u32, UnknownBlockState> {
+        let name = saved.name.clone();
+        let saved = added::placeholder(saved).map_err(|error| UnknownBlockState::NotKept {
+            name,
+            reason: error.to_string(),
+        })?;
+        Ok(self.defined(saved).unwrap_or(saved))
     }
 
     /// The state of today of a block the game had, `None` for one that is not known

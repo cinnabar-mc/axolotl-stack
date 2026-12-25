@@ -7,7 +7,7 @@
 ## ADDED Requirements
 
 ### Requirement: Blocks nobody knows are kept
-A palette entry naming a `minecraft:` block or a set of states that is unknown, also after the upgrade of old names, SHALL load as `minecraft:unknown`. Its own name, states and version MUST be written back when the column is saved, byte for byte, as long as the block stands. An entry that is not a palette entry at all MUST fail the column.
+A palette entry naming a `minecraft:` block or a set of states that is unknown, also after the upgrade of old names, SHALL load as `minecraft:unknown`. Its own name, states (or the data value it has in their place) and version MUST be written back when the column is saved, byte for byte, as long as the block stands. An entry that is not a palette entry at all MUST fail the column.
 
 #### Scenario: A block of a newer game
 - **WHEN** a column with an unknown block in both layers is loaded, another block of it changes, and it is saved and loaded again
