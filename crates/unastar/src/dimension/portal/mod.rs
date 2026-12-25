@@ -131,8 +131,11 @@ pub fn tick(world: &mut World) {
             light(world, fire);
         }
     }
-    // What a break disturbs is gone by the time it is looked at.
+    // The cells of a new portal disturbed each other. They are looked at now that it
+    // is whole: a tick later one of them may have been set along the other axis.
     let mut disturbed = work.disturbed;
+    disturbed.append(&mut world.resource_mut::<PortalWork>().disturbed);
+    // What a break disturbs is gone by the time it is looked at.
     let mut whole = HashSet::new();
     while !disturbed.is_empty() {
         for cell in disturbed.drain(..) {

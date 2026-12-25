@@ -86,6 +86,8 @@ impl Room {
     fn of(mut server: GameServer) -> Self {
         succeed(&mut server, Overworld, "gamerule domobspawning false");
         succeed(&mut server, Overworld, "gamerule naturalregeneration false");
+        // Who respawns without a point does so at the world spawn itself.
+        succeed(&mut server, Overworld, "gamerule spawnradius 0");
         Self {
             server,
             clients: Vec::new(),

@@ -251,7 +251,12 @@ fn a_server_of_another_dimension_runs_only_that() {
 #[test]
 fn what_everyone_hears_reaches_the_other_dimensions_once() {
     let mut server = server();
-    let mut plugins = crate::plugin::PluginManager::new().unwrap();
+    // The plugin host counts its time on a runtime.
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let mut plugins = {
+        let _on_it = runtime.enter();
+        crate::plugin::PluginManager::new().unwrap()
+    };
     let mut here = join(&mut server, 1, Overworld);
     let mut there = join(&mut server, 2, Nether);
     here.drain();

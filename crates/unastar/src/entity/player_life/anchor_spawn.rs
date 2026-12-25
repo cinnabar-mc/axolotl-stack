@@ -232,9 +232,11 @@ pub(super) fn saves_elsewhere(world: &World, player: Entity) -> bool {
 
 /// Takes a charge from the anchor at `anchor`; whether it had one.
 fn pay(world: &mut World, anchor: IVec3) -> bool {
-    let paid = spend_charge(world, anchor);
+    let paid = charge_at(world, anchor).is_some_and(|left| left > 0);
     if paid {
+        // BDS sounds it before the block changes (`testdata/bds-deaths.jsonl`).
         play_level_sound(world, None, centre(anchor), DEPLETE_SOUND, -1);
+        spend_charge(world, anchor);
     }
     paid
 }

@@ -1240,8 +1240,8 @@ pub(super) mod network_tick_tests {
     }
 
     /// A player that leaves on its way to another dimension is saved where it is by
-    /// then, after the older copy an autosave is still writing, and its account is free
-    /// only after that.
+    /// then, by the pass after the one that is still writing an older copy. Its account
+    /// is free before that, with what it left with.
     #[test]
     fn a_leaver_is_saved_last_and_where_its_journey_brought_it() {
         /// Holds the first save back until it is let go.
@@ -1318,13 +1318,18 @@ pub(super) mod network_tick_tests {
                 assert!(roster.lease(SESSION + 1, uuid()).is_none(), "it plays");
 
                 h.leave();
-                tokio::join!(h.tick(), async {
-                    assert!(slow.saved.lock().is_empty(), "the older copy is on its way");
-                    slow.gate.add_permits(1);
-                });
-                assert_eq!(*slow.saved.lock(), [0, dimension]);
+                h.tick().await;
                 assert!(!h.joined());
-                assert!(roster.lease(SESSION + 1, uuid()).is_some(), "it was saved");
+                assert!(slow.saved.lock().is_empty(), "the older copy is on its way");
+                // The next join reads what it left with, not that copy.
+                let lease = roster.lease(SESSION + 1, uuid()).expect("it left");
+                let left = lease.left_behind().expect("it is not saved yet");
+                assert_eq!(left.dimension, dimension);
+                drop(lease);
+
+                slow.gate.add_permits(1);
+                tick_until(&mut h, |_| slow.saved.lock().len() == 2).await;
+                assert_eq!(*slow.saved.lock(), [0, dimension]);
             }
         });
     }

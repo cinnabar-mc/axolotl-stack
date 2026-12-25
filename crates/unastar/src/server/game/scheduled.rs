@@ -166,6 +166,9 @@ mod tests {
     fn a_wait_outlasts_the_unloading_of_its_chunk() {
         let mut h = Harness::new();
         let world = h.world();
+        // It hangs from a block, or popping up it would drop.
+        let stone = *crate::world::chunk::blocks::STONE;
+        super::super::blocks::write_block(world, BUTTON + IVec3::Y, stone, false);
         super::super::blocks::write_block(world, BUTTON, button(1), false);
         schedule(world, BUTTON, 3);
         let chunk = world.resource::<ChunkManager>().get_by_coords(0, 0);
