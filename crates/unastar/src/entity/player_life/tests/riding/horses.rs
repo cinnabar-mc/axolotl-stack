@@ -725,9 +725,10 @@ fn a_predicting_client_is_corrected_when_its_horse_is_elsewhere() {
 
     let (corrections, _) = run(&mut h, horse_id, DVec3::X * 30.0, 25);
     assert_eq!(corrections, [0, 10, 20]);
-    // Naming an actor it does not ride gets a client nothing.
-    let (corrections, _) = run(&mut h, VIEWER as i64, DVec3::X * 30.0, 15);
+    // One that names another actor predicts nothing: it is told of the moves.
+    let (corrections, own_moves) = run(&mut h, VIEWER as i64, DVec3::X * 30.0, 15);
     assert!(corrections.is_empty(), "{corrections:?}");
+    assert!(own_moves > 3, "{own_moves}");
 }
 
 /// The client of a driver that gets off has the horse where it predicted it;
