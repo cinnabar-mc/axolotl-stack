@@ -17,6 +17,7 @@ mod hazards;
 mod hurt;
 mod input_tick;
 mod movement;
+mod parting;
 mod power;
 mod protection;
 mod pvp;

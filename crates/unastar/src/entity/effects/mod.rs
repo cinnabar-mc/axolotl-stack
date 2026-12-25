@@ -63,6 +63,8 @@
 #[cfg(test)]
 mod tests;
 
+pub(crate) mod parting;
+
 use bevy_ecs::prelude::*;
 use jolyne::valentine::types::{ActorRuntimeId, EnumsMobEffectPacketPayloadEvent, PlayerInputTick};
 use jolyne::valentine::{McpePacket, MobEffectPacket, actor_flags};

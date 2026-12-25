@@ -53,6 +53,7 @@ use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::{GameMode, PhysicsBody, Player, Position, Velocity};
 use crate::entity::mob::MobKind;
 use crate::entity::mob::attributes::worn_knockback_resistance;
+use crate::entity::mob::combat::enchant_armour::blast_push;
 use crate::entity::mob::combat::{Hit, hurt_mob};
 use crate::entity::mob::components::KnockbackPower;
 use crate::entity::mob::constants::{PLAYER_BOX_HEIGHT, PLAYER_BOX_WIDTH};
@@ -681,7 +682,8 @@ fn hurt_actors(world: &mut World, blast: &Blast) {
             hurt_mob(world, target.entity, hit);
             worn_knockback_resistance(world, target.entity)
         };
-        let push = push(blast.centre, target.eyes, impact, resistance.value());
+        let push = push(blast.centre, target.eyes, impact, resistance.value())
+            * blast_push(world, target.entity);
         if target.player {
             if world.get::<Dead>(target.entity).is_none() {
                 hurt::push_player(world, target.entity, push);

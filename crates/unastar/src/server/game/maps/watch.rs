@@ -7,7 +7,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use bevy_ecs::prelude::*;
+use glam::DVec3;
 
+use super::items::Shown;
 use super::views::{MapViews, Marker};
 
 #[derive(Resource, Debug, Default)]
@@ -15,6 +17,8 @@ pub struct Watch {
     by_map: HashMap<i64, HashSet<Entity>>,
     /// The maps each player is owed something of.
     pub due: BTreeMap<Entity, BTreeSet<i64>>,
+    /// The maps players had in their hands in the last tick, and where.
+    pub hands: Vec<(Entity, Shown, DVec3)>,
 }
 
 impl Watch {

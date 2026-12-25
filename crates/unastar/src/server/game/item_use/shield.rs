@@ -50,10 +50,38 @@ pub const RAISE_INPUTS: u32 = 7;
 /// committed capture).
 const BREAK_SOUND_HEIGHT: f64 = 0.745;
 
-/// Consecutive server ticks the player has been sneaking (one per input),
-/// this tick's input included.
+/// How long the player has been sneaking, or not any more.
 #[derive(Component, Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub struct SneakTicks(pub u32);
+pub struct SneakTicks {
+    /// Consecutive server ticks it has been sneaking (one per input), this
+    /// tick's input included.
+    sneaking: u32,
+    /// The same since its last sneak ended, up to 255.
+    ended: u8,
+}
+
+impl SneakTicks {
+    /// Sneaking for `ticks`.
+    pub fn sneaking(ticks: u32) -> Self {
+        Self {
+            sneaking: ticks,
+            ended: 0,
+        }
+    }
+}
+
+/// Whether BDS shows `TRANSITION_BLOCKING` on a player who sneaks, or sneaked
+/// last, with a shield: in the first two inputs of the sneak and in the second one
+/// after it (replayed by `shield_totem_tests.rs`). Without a shield the
+/// flag stays from the first sneak on.
+pub fn shows_transition(world: &World, player: Entity, sneaking: bool) -> bool {
+    let ticks = world.get::<SneakTicks>(player).copied().unwrap_or_default();
+    if sneaking {
+        ticks.sneaking <= 2
+    } else {
+        ticks.ended == 2
+    }
+}
 
 /// System: count each player's sneaking ticks after its input applied and
 /// before anything in the tick can hit it.
@@ -63,11 +91,18 @@ pub fn count_sneak_ticks(
 ) {
     for (player, state, ticks) in &mut players {
         match (state.sneaking, ticks) {
-            (true, Some(mut ticks)) => ticks.0 = ticks.0.saturating_add(1),
-            (true, None) => {
-                commands.entity(player).insert(SneakTicks(1));
+            (true, Some(mut ticks)) => {
+                *ticks = SneakTicks::sneaking(ticks.sneaking.saturating_add(1));
             }
-            (false, Some(mut ticks)) if ticks.0 != 0 => ticks.0 = 0,
+            (true, None) => {
+                commands.entity(player).insert(SneakTicks::sneaking(1));
+            }
+            (false, Some(mut ticks)) if ticks.ended < u8::MAX => {
+                *ticks = SneakTicks {
+                    sneaking: 0,
+                    ended: ticks.ended + 1,
+                };
+            }
             _ => {}
         }
     }
@@ -82,6 +117,11 @@ enum ShieldHand {
 
 fn is_shield(stack: &ItemStack) -> bool {
     !stack.is_empty() && stack.item_id() == SHIELD_ITEM
+}
+
+/// Whether `player` holds a shield it could block with.
+pub fn holds_shield(world: &World, player: Entity) -> bool {
+    shield_hand(world, player).is_some()
 }
 
 fn shield_hand(world: &World, player: Entity) -> Option<ShieldHand> {
@@ -104,7 +144,7 @@ fn shield_hand(world: &World, player: Entity) -> Option<ShieldHand> {
 pub fn blocking(world: &World, player: Entity) -> bool {
     world
         .get::<SneakTicks>(player)
-        .is_some_and(|ticks| ticks.0 >= RAISE_INPUTS)
+        .is_some_and(|ticks| ticks.sneaking >= RAISE_INPUTS)
         && shield_hand(world, player).is_some()
         && !cooldown::cooling(world, player, SHIELD_CATEGORY)
 }
@@ -261,7 +301,7 @@ mod tests {
         h.world().get_mut::<OffhandSlot>(player).unwrap().0 = stack(SHIELD_ITEM, 1);
         h.world()
             .entity_mut(player)
-            .insert(SneakTicks(RAISE_INPUTS));
+            .insert(SneakTicks::sneaking(RAISE_INPUTS));
         let mut equipment = MobEquipment::default();
         equipment.set(GearSlot::Mainhand, stack("minecraft:iron_axe", 1), false);
         // Two blocks east, in front of the player (facing east).
@@ -284,7 +324,7 @@ mod tests {
         h.world().get_mut::<OffhandSlot>(player).unwrap().0 = stack(SHIELD_ITEM, 1);
         h.world()
             .entity_mut(player)
-            .insert(SneakTicks(RAISE_INPUTS));
+            .insert(SneakTicks::sneaking(RAISE_INPUTS));
         let behind = h
             .world()
             .spawn(Position(FEET + DVec3::new(-2.0, 0.0, 0.0)))
@@ -292,7 +332,7 @@ mod tests {
         assert!(!block(h.world(), player, &axe_hit(behind)));
         h.world()
             .entity_mut(player)
-            .insert(SneakTicks(RAISE_INPUTS - 1));
+            .insert(SneakTicks::sneaking(RAISE_INPUTS - 1));
         let front = h
             .world()
             .spawn(Position(FEET + DVec3::new(2.0, 0.0, 0.0)))
@@ -318,7 +358,7 @@ mod tests {
             }
             h.world()
                 .entity_mut(player)
-                .insert(SneakTicks(RAISE_INPUTS));
+                .insert(SneakTicks::sneaking(RAISE_INPUTS));
             let front = h
                 .world()
                 .spawn(Position(FEET + DVec3::new(2.0, 0.0, 0.0)))

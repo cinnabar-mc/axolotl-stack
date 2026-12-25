@@ -376,10 +376,10 @@ pub fn potion_effects(data: i16) -> &'static [(crate::entity::components::Effect
         40 => &[(E::SLOW_FALLING, 0, 1800)],
         41 => &[(E::SLOW_FALLING, 0, 4800)],
         42 => &[(E::SLOWNESS, 3, 400)],
-        43 => &[(E(32), 0, 3600)],
+        43 => &[(E::WIND_CHARGED, 0, 3600)],
         44 => &[(E::WEAVING, 0, 3600)],
-        45 => &[(E(34), 0, 3600)],
-        46 => &[(E(35), 0, 3600)],
+        45 => &[(E::OOZING, 0, 3600)],
+        46 => &[(E::INFESTED, 0, 3600)],
         _ => &[],
     }
 }

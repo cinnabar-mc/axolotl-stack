@@ -392,10 +392,34 @@ fn a_hooked_cow_is_hit_and_carries_the_hook() {
         pond.world(),
         cow
     ));
-    for _ in 0..5 {
-        let (cow, hook) = (pond.at(cow), pond.at(hook));
-        assert!((hook - cow - DVec3::Y * 1.3 * HOOKED_HEIGHT).length() < 1e-6);
+    // The unnamed sound of its hit goes on every tick, first where BDS played it.
+    let hits = |packets: Vec<McpePacketData>| -> Vec<jolyne::valentine::types::Vec3> {
+        packets
+            .into_iter()
+            .filter_map(|packet| match packet {
+                McpePacketData::LevelSoundEventPacket(p) if &*p.sound_event == "undefined" => {
+                    Some(p.position)
+                }
+                _ => None,
+            })
+            .collect()
+    };
+    let bds = hits(
+        cast.packets()
+            .into_iter()
+            .map(|(_, packet)| packet)
+            .collect(),
+    );
+    for tick in 0..5 {
+        let at = pond.at(hook);
+        assert!((at - pond.at(cow) - DVec3::Y * 1.3 * HOOKED_HEIGHT).length() < 1e-6);
         pond.0.tick();
+        let ours = hits(pond.0.drain());
+        assert_eq!(ours.len(), 1, "tick {tick}");
+        assert!(close(at, &ours[0], 1e-3), "tick {tick}: {at}");
+        if tick == 0 {
+            assert!(close(at, &bds[0], 1e-3), "{at} {:?}", bds[0]);
+        }
     }
     let id = drop_thrower_id(pond.world(), cow).unwrap();
     let metadata = pond.world().get::<EntityMetadata>(hook).unwrap();

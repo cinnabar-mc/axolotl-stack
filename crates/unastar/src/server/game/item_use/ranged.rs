@@ -17,7 +17,11 @@
 //! on the arrow (`entity::projectile::enchanted`), Quick Charge shortens the
 //! loading ([`load_ticks`]) and Multishot shoots two more arrows beside the
 //! first ([`MULTISHOT_YAWS`]). Those rules are unmeasured (Minecraft Wiki).
-//! Firework rockets are not loaded: their actor cannot spawn yet.
+//!
+//! A crossbow also loads a firework rocket, before any arrow, but only one in
+//! the off hand. It keeps the rocket's stars and shoots it straight ahead
+//! (`entity::projectile::firework::shoot`), for [`ROCKET_WEAR`] points of wear
+//! a rocket. None of it is measured (Minecraft Wiki).
 //!
 //! Tridents are thrown, or with Riptide take their holder along
 //! (`entity::projectile::trident`).
@@ -29,14 +33,21 @@ use zuri_nbt::{NBTTag, tag};
 use super::{ItemUsing, held, set_slot, start_using, stop_using, used_ticks};
 use unastar_rules::ids::Enchantment;
 
+use crate::block_entity::item_to_nbt;
 use crate::entity::components::{GameMode, MainInventory, OffhandSlot};
 use crate::entity::projectile::enchanted::ArrowEnchants;
+use crate::entity::projectile::firework::{self, Fireworks};
 use crate::entity::projectile::{LaunchSpec, launch_with, trident};
 use crate::item::ItemStack;
 use crate::item::enchant::{item_tag, with_item_tag};
 use crate::server::game::durability::wear_held;
 
 const ARROW: &str = "minecraft:arrow";
+const ROCKET: &str = "minecraft:firework_rocket";
+/// What each rocket a crossbow shoots wears it by (Minecraft Wiki).
+const ROCKET_WEAR: i32 = 3;
+/// What a loaded crossbow holds, in its user data.
+const CHARGED_ITEM: &str = "chargedItem";
 /// Bow speed at full draw, blocks per tick.
 const BOW_SPEED: f64 = 3.0;
 /// Crossbow arrow speed, blocks per tick.
@@ -109,6 +120,16 @@ fn find_arrow(world: &World, player: Entity) -> Option<(Ammo, i16)> {
         .find_map(|(slot, stack)| Some((Ammo::Main(slot), arrow(stack)?)))
 }
 
+/// The rocket in `player`'s off hand, one of the stack.
+fn rocket_in_offhand(world: &World, player: Entity) -> Option<ItemStack> {
+    let held = &world.get::<OffhandSlot>(player)?.0;
+    (held.item_id() == ROCKET && !held.is_empty()).then(|| {
+        let mut one = held.clone();
+        one.count = 1;
+        one
+    })
+}
+
 /// The aux value a tipped arrow's projectile carries; `None` for a plain
 /// arrow and for a data value no tipped arrow has.
 fn tipped(aux: i16) -> Option<u8> {
@@ -153,29 +174,41 @@ fn sound(world: &World, player: Entity, name: &str) {
 
 /// The arrow a crossbow holds, if loaded.
 pub(crate) fn charged(stack: &ItemStack) -> bool {
-    item_tag(stack).is_some_and(|tag| tag.0.contains_key("chargedItem"))
+    item_tag(stack).is_some_and(|tag| tag.0.contains_key(CHARGED_ITEM))
 }
 
 /// The data value of the arrow a loaded crossbow holds; 0 (plain) for one no
 /// arrow has, which only edited NBT can hold.
 fn charged_aux(stack: &ItemStack) -> i16 {
-    let Some(tag) = item_tag(stack) else {
-        return 0;
-    };
-    let Some(NBTTag::Compound(arrow)) = tag.0.get("chargedItem") else {
-        return 0;
-    };
-    match arrow.0.get("Damage") {
+    match charged_item(stack).and_then(|mut arrow| arrow.0.remove("Damage")) {
         Some(NBTTag::Short(aux)) => tipped(aux.0).map_or(0, i16::from),
         _ => 0,
     }
 }
 
+/// The compound of the item a loaded crossbow holds.
+fn charged_item(stack: &ItemStack) -> Option<tag::Compound> {
+    match item_tag(stack)?.0.remove(CHARGED_ITEM) {
+        Some(NBTTag::Compound(item)) => Some(item),
+        _ => None,
+    }
+}
+
+/// What the rocket a crossbow is loaded with carries, `Some(None)` for one
+/// without fireworks data; `None` when it holds no rocket.
+fn charged_rocket(stack: &ItemStack) -> Option<Option<Fireworks>> {
+    let item = charged_item(stack)?;
+    let is_rocket = matches!(item.0.get("Name"), Some(NBTTag::String(name)) if name.0 == ROCKET);
+    is_rocket.then(|| match item.0.get("tag") {
+        Some(NBTTag::Compound(user)) => Fireworks::in_tag(user),
+        _ => None,
+    })
+}
+
 /// `stack` with an arrow of data value `arrow` stored as its `chargedItem`,
 /// or without one.
 pub(crate) fn with_charge(stack: &ItemStack, arrow: Option<i16>) -> ItemStack {
-    let mut compound = item_tag(stack).unwrap_or_default();
-    if let Some(aux) = arrow {
+    let arrow = arrow.map(|aux| {
         let mut arrow = std::collections::HashMap::new();
         arrow.insert("Count".to_owned(), NBTTag::Byte(tag::Byte(1)));
         arrow.insert("Damage".to_owned(), NBTTag::Short(tag::Short(aux)));
@@ -184,12 +217,24 @@ pub(crate) fn with_charge(stack: &ItemStack, arrow: Option<i16>) -> ItemStack {
             NBTTag::String(tag::String(ARROW.to_owned())),
         );
         arrow.insert("WasPickedUp".to_owned(), NBTTag::Byte(tag::Byte(0)));
-        compound.0.insert(
-            "chargedItem".to_owned(),
-            NBTTag::Compound(tag::Compound(arrow)),
-        );
-    } else {
-        compound.0.remove("chargedItem");
+        tag::Compound(arrow)
+    });
+    with_charged_item(stack, arrow)
+}
+
+/// `stack` with the item compound `item` stored as its `chargedItem`, or
+/// without one.
+fn with_charged_item(stack: &ItemStack, item: Option<tag::Compound>) -> ItemStack {
+    let mut compound = item_tag(stack).unwrap_or_default();
+    match item {
+        Some(item) => {
+            compound
+                .0
+                .insert(CHARGED_ITEM.to_owned(), NBTTag::Compound(item));
+        }
+        None => {
+            compound.0.remove(CHARGED_ITEM);
+        }
     }
     with_item_tag(stack, compound)
 }
@@ -216,7 +261,9 @@ pub fn use_drawn(
     let ready = if drawn == Drawn::Trident {
         trident::may_draw(world, player, stack)
     } else {
-        creative(world, player) || find_arrow(world, player).is_some()
+        creative(world, player)
+            || find_arrow(world, player).is_some()
+            || (drawn == Drawn::Crossbow && rocket_in_offhand(world, player).is_some())
     };
     if !ready {
         return;
@@ -372,14 +419,21 @@ pub(crate) fn loading_sound(crossbow: &ItemStack, ticks: u64) -> Option<&'static
 fn load_crossbow(world: &mut World, player: Entity, slot: u8, stack: &ItemStack) {
     stop_using(world, player);
     let creative = creative(world, player);
-    let ammo = find_arrow(world, player);
-    match ammo {
-        Some((ammo, _)) if !creative => take_arrow(world, player, ammo),
-        None if !creative => return,
-        _ => {}
-    }
-    let aux = ammo.map_or(0, |(_, aux)| aux);
-    set_slot(world, player, slot, with_charge(stack, Some(aux)));
+    let loaded = if let Some(rocket) = rocket_in_offhand(world, player) {
+        if !creative {
+            take_arrow(world, player, Ammo::Offhand);
+        }
+        with_charged_item(stack, Some(item_to_nbt(&rocket)))
+    } else {
+        let ammo = find_arrow(world, player);
+        match ammo {
+            Some((ammo, _)) if !creative => take_arrow(world, player, ammo),
+            None if !creative => return,
+            _ => {}
+        }
+        with_charge(stack, Some(ammo.map_or(0, |(_, aux)| aux)))
+    };
+    set_slot(world, player, slot, loaded);
     crate::entity::mob::combat::send_actor_event(
         world,
         player,
@@ -400,7 +454,31 @@ pub(crate) fn shot_yaws(crossbow: &ItemStack) -> &'static [f32] {
     }
 }
 
+/// Shoot the rocket `crossbow` is loaded with, three with Multishot.
+fn fire_rocket(
+    world: &mut World,
+    player: Entity,
+    slot: u8,
+    crossbow: &ItemStack,
+    fireworks: Option<&Fireworks>,
+) {
+    let flown = shot_yaws(crossbow)
+        .iter()
+        .take_while(|yaw| firework::shoot(world, player, fireworks, **yaw))
+        .count();
+    if flown == 0 {
+        return;
+    }
+    set_slot(world, player, slot, with_charge(crossbow, None));
+    wear_held(world, player, ROCKET_WEAR * flown as i32);
+    sound(world, player, "crossbow.shoot");
+}
+
 fn fire_crossbow(world: &mut World, player: Entity, slot: u8, stack: &ItemStack) {
+    if let Some(fireworks) = charged_rocket(stack) {
+        fire_rocket(world, player, slot, stack, fireworks.as_ref());
+        return;
+    }
     let aux = charged_aux(stack);
     let returned = (!creative(world, player))
         .then(|| returned_arrow(world, aux))
@@ -469,6 +547,8 @@ mod tests {
     use crate::world::ecs::{ChunkData, ChunkPosition, ChunkViewers};
 
     mod enchanted;
+    mod fire;
+    mod rocket;
     mod trident;
 
     struct Range {
