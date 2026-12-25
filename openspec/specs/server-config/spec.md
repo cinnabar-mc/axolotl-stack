@@ -119,13 +119,17 @@ Evidence: crates/unastar/src/world/mod.rs (`WorldBounds::contains`, `contains_bl
 Evidence: crates/unastar/src/config/mod.rs (`PlayerStorageConfig`, `UnastarConfig::server_config`), crates/unastar/src/world/mod.rs (`WorldConfig::default`), crates/unastar/src/config/tests.rs (`storage_settings_reach_runtime_configuration`)
 
 ### Requirement: Values the file does not expose use fixed defaults
-`UnastarConfig::server_config` SHALL take `simulation_distance` (6 chunks) and `chunk_unload_ticks` (100 ticks) from `ServerConfig::default()`; the file MUST NOT be able to set them. `server.operators` (default empty) MUST be the starting operator list, matched by display name or XUID as specified in `server-authority`; `/op` and `/deop` change only the running server and are not written back to the file.
+`UnastarConfig::server_config` SHALL take `simulation_distance` (6 chunks) and `chunk_unload_ticks` (100 ticks) from `ServerConfig::default()`; the file MUST NOT be able to set them. `server.operators` (default empty) MUST be the starting operator list, matched by proven XUID as specified in `server-authority`, and an entry that is not all digits MUST fail validation; `/op` and `/deop` are not written back to the file.
 
 #### Scenario: Operators from the file
-- **WHEN** `operators = ["MobBot", "2535400000000042"]`
-- **THEN** players named `mobbot` or with that XUID are operators when they join
+- **WHEN** `operators = ["2535400000000042"]`
+- **THEN** a player whose login proved that XUID is an operator when it joins
 
-Evidence: crates/unastar/src/config/mod.rs (`UnastarConfig::server_config`), crates/unastar/src/server/config.rs (`ServerConfig::default`), crates/unastar/src/command/exec/op.rs, crates/unastar/src/server/game/mod.rs (test `configured_operators_are_granted_on_join_by_name_or_xuid`)
+#### Scenario: A name among the operators
+- **WHEN** `operators = ["MobBot"]`
+- **THEN** loading the config fails with an error that names `MobBot` and the console's `op` command
+
+Evidence: crates/unastar/src/config/mod.rs (`UnastarConfig::server_config`, `UnastarConfig::validate`), crates/unastar/src/config/tests.rs (`operators_that_are_not_xuids_are_refused`), crates/unastar/src/server/config.rs (`ServerConfig::default`), crates/unastar/src/command/exec/op.rs, crates/unastar/src/server/game/mod.rs (test `configured_operators_are_granted_on_join_by_proven_xuid`)
 
 ### Requirement: Spawn rules are evaluated in order
 `resolve_spawn_location` SHALL walk `[[spawn_rules]]` top to bottom. A `previous_position` rule MUST use the saved record, then the last-position file, only when its dimension is the world's. A rule with `always_at_location` and a `location` MUST return that location. With no answer, the first rule `location` MUST be used, else the generator's spawn search inside `world.bounds` (pool generators) or the template spawn. Startup MUST fail if the resolved world spawn is outside `world.bounds`.
