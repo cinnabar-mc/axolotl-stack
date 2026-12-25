@@ -18,8 +18,8 @@
 //!   `base().bbox` keeps the box from assembly (y = 64).
 //! - Swamp huts: Java spawns a witch and a cat at local `(2, 2, 5)` the first
 //!   time that position is inside the chunk box; neither draws from the
-//!   structure random. The entities are spawned by the runtime later (see
-//!   [`SwampHutPiece::spawn_pos`]).
+//!   structure random. They are handed to the runtime the same way
+//!   ([`SwampHutPiece::spawn_pos`]).
 //! - [`after_place_desert_pyramid`] derives the suspicious sand candidates and
 //!   the collapsed roof position from the piece's current (moved) box. Java
 //!   accumulates the candidates every time the piece is placed; both agree
@@ -34,6 +34,7 @@
 //!   fences and redstone are left to the runtime.
 
 use crate::features::eval::BlockEntityData;
+use crate::features::eval::Inhabitant;
 use crate::features::java_blocks::{blocks as b, states};
 use crate::features::random::{FeatureRandom, LegacyRandom};
 use crate::features::{BlockPos, Direction, FeatureWorld, Heightmap, JavaState};
@@ -1143,8 +1144,11 @@ impl StructurePiece for JungleTemplePiece {
 // Swamp hut
 // ---------------------------------------------------------------------------
 
-/// Java `SwampHutPiece` (7 x 7 x 9). The witch and cat are spawned by the
-/// runtime (see the module docs).
+/// The id the runtime is given for the black cat of a swamp hut, which Java has as
+/// a `minecraft:cat` that knows the structure it is in.
+pub const SWAMP_HUT_CAT: &str = "swamp_hut:cat";
+
+/// Java `SwampHutPiece` (7 x 7 x 9).
 #[derive(Debug)]
 pub struct SwampHutPiece {
     pub sf: ScatteredFeature,
@@ -1233,6 +1237,21 @@ impl StructurePiece for SwampHutPiece {
         for z in [2, 7] {
             for x in [1, 5] {
                 p.fill_column_down(w, log, x, -1, z, chunk_box);
+            }
+        }
+        let at = p.world_pos(2, 2, 5);
+        if chunk_box.is_inside(at) {
+            for id in ["minecraft:witch", SWAMP_HUT_CAT] {
+                w.add_inhabitant(Inhabitant {
+                    id,
+                    pos: [
+                        f64::from(at.x) + 0.5,
+                        f64::from(at.y),
+                        f64::from(at.z) + 0.5,
+                    ],
+                    yaw: 0.0,
+                    baby: false,
+                });
             }
         }
     }
@@ -1794,6 +1813,8 @@ mod tests {
         assert_eq!(world.count(states::CAULDRON), 1);
         assert_eq!(world.count(states::CRAFTING_TABLE), 1);
         assert_eq!(world.count(states::POTTED_RED_MUSHROOM), 1);
+        let ids: Vec<&str> = world.inhabitants.iter().map(|one| one.id).collect();
+        assert_eq!(ids, ["minecraft:witch", SWAMP_HUT_CAT], "one of each");
         let hut = SwampHutPiece::new(&mut LegacyRandom::new(1), 0, 0);
         assert_eq!(hut.spawn_pos().y, 66);
     }

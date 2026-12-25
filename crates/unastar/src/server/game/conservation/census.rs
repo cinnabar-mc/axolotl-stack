@@ -195,6 +195,8 @@ pub(super) struct Snapshot {
     pub mobs: BTreeMap<String, i64>,
     /// Leads in the hand of a wandering trader, which brings them along.
     pub traders_leads: i64,
+    /// Wandering traders that hold a drink.
+    pub drinks: i64,
     /// Actors an arrow has hit, and when: the last one that hit each.
     pub shot: Vec<(Entity, u64)>,
     /// What dead mobs did not drop and take with them: a villager's inventory is
@@ -382,8 +384,15 @@ impl Room {
                 *out.mobs.entry(identifier.to_string()).or_default() += 1;
             }
             if let Some(gear) = mob.get::<MobEquipment>() {
+                let trader = kind.0.actor_type == ActorType::WanderingTrader;
                 for slot in GearSlot::ALL {
-                    out.items.add_stack(&place, gear.get(slot));
+                    let stack = gear.get(slot);
+                    // A trader's potion or milk comes from nowhere, and goes.
+                    if trader && slot == GearSlot::Mainhand {
+                        out.drinks += i64::from(alive && !stack.is_empty());
+                    } else {
+                        out.items.add_stack(&place, stack);
+                    }
                 }
             }
             if let Some(carried) = mob.get::<MobInventory>() {

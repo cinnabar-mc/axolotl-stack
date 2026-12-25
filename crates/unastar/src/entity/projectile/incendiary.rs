@@ -19,8 +19,9 @@ use crate::entity::mob::combat::{explode, fire};
 use crate::entity::mob::components::explode::Fuse;
 use crate::entity::mob::events::{MobFacts, fire_event};
 use crate::entity::player_life::environment::ignite_player;
-use crate::server::game::client_packets::permissions::{Ability, may};
-use crate::world::rules::{Difficulty, GameRules};
+use crate::server::game::client_packets::permissions::Ability;
+use crate::server::game::nature::zones::{Doer, may_change_afar, mob_griefing};
+use crate::world::rules::Difficulty;
 
 /// How far back along its flight a projectile looks for the cell in front of
 /// the block it hit, and ahead for the block.
@@ -40,25 +41,23 @@ pub(super) fn ignite(world: &mut World, actor: Entity, ticks: u64) {
 /// air where fire can stand.
 pub(super) fn light_block(
     world: &mut World,
-    owner: Option<Entity>,
+    projectile: Entity,
     lights: LightsBlocks,
     at: DVec3,
     flight: DVec3,
 ) {
-    let by_mob = owner.is_none_or(|owner| world.get::<Player>(owner).is_none());
-    // A player that hit it back answers for it.
-    if owner.is_some_and(|owner| !by_mob && !may(world, owner, Ability::Build)) {
-        return;
-    }
-    let griefing = world
-        .get_resource::<GameRules>()
-        .is_none_or(|rules| rules.mob_griefing);
-    if lights.affected_by_griefing && by_mob && !griefing {
+    let doer = super::doer(world, projectile);
+    let by_player = matches!(doer, Doer::Player(_));
+    if lights.affected_by_griefing && !by_player && !mob_griefing(world) {
         return;
     }
     let cell = (at - flight.normalize_or_zero() * BEFORE_FACE)
         .floor()
         .as_ivec3();
+    // A player that hit it back answers for it, and one that is gone lights nothing.
+    if by_player && !may_change_afar(world, doer, Ability::Build, cell) {
+        return;
+    }
     crate::server::game::fire::light(world, cell);
 }
 

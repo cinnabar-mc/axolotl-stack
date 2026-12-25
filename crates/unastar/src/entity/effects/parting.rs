@@ -20,7 +20,7 @@ use tracing::warn;
 use unastar_data::actor_identifiers::ActorType;
 
 use crate::entity::EntityRandom;
-use crate::entity::components::{EffectType, Effects, PhysicsBody, Player};
+use crate::entity::components::{EffectType, Effects, PhysicsBody};
 use crate::entity::definition::apply_pending_definitions;
 use crate::entity::geometry::feet_position;
 use crate::entity::mob::components::explode::{ExplodeConfig, ExplosionLook, FuseLength};
@@ -31,8 +31,8 @@ use crate::entity::projectile::wind;
 use crate::entity::systems::BlockSource;
 use crate::registry::block::BlockId;
 use crate::server::game::blocks::set_block;
-use crate::server::game::client_packets::permissions::{Ability, may};
-use crate::world::rules::GameRules;
+use crate::server::game::client_packets::permissions::Ability;
+use crate::server::game::nature::zones::{Doer, may_change_afar};
 
 /// The chance a hit lets silverfish out, and how many.
 const INFESTED_CHANCE: f64 = 0.1;
@@ -131,24 +131,20 @@ fn burst(world: &mut World, actor: Entity) {
         toggles_blocks: true,
         negates_fall_damage: false,
     };
-    wind::go_off(world, &config, (actor, Some(actor)), (at, at));
-}
-
-/// Whether what `actor` leaves may change blocks.
-fn may_build(world: &World, actor: Entity) -> bool {
-    if world.get::<Player>(actor).is_some() {
-        return may(world, actor, Ability::Build);
-    }
-    world
-        .get_resource::<GameRules>()
-        .is_none_or(|rules| rules.mob_griefing)
+    wind::go_off(
+        world,
+        &config,
+        (actor, Some(actor), Doer::of(world, actor)),
+        (at, at),
+    );
 }
 
 fn weave(world: &mut World, actor: Entity) {
-    let Some(feet) = feet_position(world, actor).filter(|_| may_build(world, actor)) else {
+    let Some(feet) = feet_position(world, actor) else {
         return;
     };
     let feet = feet.floor().as_ivec3();
+    let doer = Doer::of(world, actor);
     let mut left = world
         .get_resource_or_init::<EntityRandom>()
         .0
@@ -162,7 +158,7 @@ fn weave(world: &mut World, actor: Entity) {
                 rng.gen_range(-1..=1),
             )
         };
-        if !holds_cobweb(world, cell) {
+        if !holds_cobweb(world, cell) || !may_change_afar(world, doer, Ability::Build, cell) {
             continue;
         }
         set_block(world, cell, BlockId::WEB.0, false);

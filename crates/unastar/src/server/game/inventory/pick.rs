@@ -91,13 +91,14 @@ pub(super) fn picked_item(
     }
     let measured = table.blocks.get(&block.string_id);
     let item = measured.map_or(&block.string_id, |pick| &pick.item);
-    // A bed is the item of its colour; the others have one item a block.
-    let colour = super::super::utility::bed::colour(world, at.into());
-    let aux = colour.map(|colour| u32::from(colour.unsigned_abs()));
-    let stack = match creative_item(world, item, aux) {
+    let stack = match creative_item(world, item) {
         Some(stack) => stack,
         None if measured.is_some() => super::super::world_stack(world, item, 1)?,
         None => return None,
+    };
+    let stack = match super::super::utility::bed::colour(world, at.into()) {
+        Some(colour) => stack.with_damage(colour),
+        None => stack,
     };
     let secret = OperatorBlock::of(block.block_id()).is_some();
     if !pk.with_data || secret {
@@ -110,9 +111,9 @@ pub(super) fn picked_item(
     })
 }
 
-/// One of `item`, with this `aux` value if any, as the creative inventory first lists
-/// it, without the user data that entry has (a banner its pattern).
-fn creative_item(world: &World, item: &str, aux: Option<u32>) -> Option<ItemStack> {
+/// One of `item` as the creative inventory first lists it, without the user data
+/// that entry has (a banner its pattern).
+fn creative_item(world: &World, item: &str) -> Option<ItemStack> {
     let items = &world
         .get_resource::<super::super::types::ItemRegistryResource>()?
         .0;
@@ -123,10 +124,7 @@ fn creative_item(world: &World, item: &str, aux: Option<u32>) -> Option<ItemStac
         .creative_content
         .entries
         .iter()
-        .find(|entry| {
-            let item = &entry.item_instance;
-            item.id == network_id && aux.is_none_or(|aux| item.auxvalue == aux)
-        })?
+        .find(|entry| entry.item_instance.id == network_id)?
         .creative_net_id
         .id;
     super::creative_stack(

@@ -21,6 +21,7 @@
 //! ours is listed in the blocks' parity rows.
 
 mod command_block;
+pub(crate) mod minecart;
 pub(crate) mod runner;
 mod structure_block;
 #[cfg(test)]
@@ -162,15 +163,19 @@ fn bounded(text: &str, chars: usize) -> Result<String, Refusal> {
     Ok(text.to_owned())
 }
 
-/// A client edits a command block (`CommandBlockUpdate`). The minecart form
-/// has no actor to name yet and is refused.
+/// A client edits a command block, or the minecart that carries one
+/// (`CommandBlockUpdate`).
 pub(crate) fn command_block_update(
     world: &mut World,
     player: Entity,
     packet: &CommandBlockUpdatePacket,
 ) -> Result<(), Refusal> {
-    let CommandBlockUpdatePacketTarget::BlockCommandData(block) = &packet.target else {
-        return Err(Refusal::WrongBlock);
+    let block = match &packet.target {
+        CommandBlockUpdatePacketTarget::BlockCommandData(block) => block,
+        CommandBlockUpdatePacketTarget::EntityCommandTarget(cart) => {
+            let id = cart.target_runtime_id.actor_runtime_id;
+            return minecart::edit(world, player, id, packet);
+        }
     };
     let pos = IVec3::new(
         block.block_position.x,
@@ -348,6 +353,7 @@ pub(super) fn copied(world: &mut World, pos: IVec3) {
 pub(super) fn tick(world: &mut World) {
     structure_block::run_triggered(world);
     runner::tick(world);
+    minecart::tick(world);
 }
 
 pub(super) fn install(world: &mut World) {
@@ -452,7 +458,10 @@ pub(crate) fn command_block_requested(
     if let Err(refusal) = command_block_update(world, player, packet) {
         let pos = match &packet.target {
             CommandBlockUpdatePacketTarget::BlockCommandData(block) => &block.block_position,
-            CommandBlockUpdatePacketTarget::EntityCommandTarget(_) => return,
+            CommandBlockUpdatePacketTarget::EntityCommandTarget(_) => {
+                tracing::debug!(?player, ?refusal, "Refused an edit of a minecart's command");
+                return;
+            }
         };
         refused(world, player, IVec3::new(pos.x, pos.y, pos.z), refusal);
     }

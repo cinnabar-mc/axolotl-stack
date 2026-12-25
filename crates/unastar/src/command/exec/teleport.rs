@@ -256,8 +256,8 @@ pub fn run(ctx: &mut CommandContext<'_>, args: TeleportArgs) -> CommandResult {
         Destination::Position(p) => (ctx.position(Some(*p)), ctx.source.dimension, None),
         Destination::Entity(target) => {
             let entity = ctx.entity(Some(target))?;
-            let feet = ctx.feet(entity).ok_or_else(CommandOutput::no_targets)?;
-            (feet, entity.dimension(), Some(entity))
+            let place = ctx.beside(entity).ok_or_else(CommandOutput::no_targets)?;
+            (place, entity.dimension(), Some(entity))
         }
     };
     let look_target = match &plan.facing {

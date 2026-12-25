@@ -719,6 +719,58 @@ fn a_crash_leaves_no_raid_without_its_raiders() {
     });
 }
 
+/// A cat drops its morning present at any tick of a pass: after a crash there is
+/// the present or a cat that still has one to give, never both and never none.
+#[test]
+fn a_crash_leaves_one_present_of_a_cat() {
+    use crate::entity::components::{DroppedItem, ItemEntityStack};
+    use crate::entity::definition::apply_pending_definitions;
+    use crate::entity::mob::ai::{MobBrain, pet_night};
+    use crate::entity::mob::components::SelfEvent;
+    use crate::entity::mob::components::pet_night::DropItemForGoal;
+    use crate::entity::mob::events::fire_named;
+    on_big_stack(|| async {
+        for ticks in 0..6 {
+            let directory = tempfile::tempdir().unwrap();
+            let mut live = Live::on_disk(directory.path()).await;
+            let chunks = [0, 1, 2].map(|x| live.load_chunk(x, 0));
+            let player = live.join().await;
+            let world = live.world();
+            let at = middle((0, 0));
+            let cat = spawn_mob(world, "minecraft:cat", at, 0.0, SpawnCause::Spawned).unwrap();
+            let slept = SelfEvent("minecraft:pet_slept_with_owner".into());
+            fire_named(world, cat, &slept, None, "test");
+            apply_pending_definitions(world);
+            // Only the test has it give.
+            world.entity_mut(cat).remove::<MobBrain>();
+            live.autosave().saves_per_tick = 1;
+            live.pass().await;
+            for chunk in chunks {
+                live.touch(chunk);
+            }
+            live.begin_pass().await;
+            for _ in 0..ticks {
+                live.tick().await;
+            }
+            let world = live.world();
+            world.get_mut::<DropItemForGoal>(cat).unwrap().chance = 1.0;
+            pet_night::give(world, cat, player);
+            live.finish_pass().await;
+            drop(live);
+
+            let mut live = Live::on_disk(directory.path()).await;
+            live.load_chunk(0, 0);
+            live.tick_until("the cat is back", |live| !live.mobs().is_empty())
+                .await;
+            let world = live.world();
+            let gives = world.query::<&DropItemForGoal>().iter(world).count();
+            let mut items = world.query_filtered::<&ItemEntityStack, With<DroppedItem>>();
+            let presents: usize = items.iter(world).count();
+            assert_eq!(gives + presents, 1, "{ticks}: {gives} to give");
+        }
+    });
+}
+
 /// The chunks of a ticking area never unload, and no player looks at them: the
 /// autosave alone keeps what happens there.
 #[test]

@@ -74,6 +74,7 @@ use crate::entity::mob::components::KnockbackPower;
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
 use crate::registry::block::{BlockId, LiquidKind, StateValue};
+use crate::server::game::utility::holds_lava;
 use jolyne::valentine::types::{EnumsActorEvent, Vec3};
 use jolyne::valentine::{LevelSoundEventPacket, McpePacket};
 
@@ -229,6 +230,8 @@ impl ContactTable {
                     BlockId::PORTAL => Some(Contact::Portal),
                     BlockId::END_PORTAL => Some(Contact::EndPortal),
                     BlockId::END_GATEWAY => Some(Contact::Gateway),
+                    // As lava itself (Java Edition).
+                    _ if holds_lava(entry, id) => Some(Contact::Lava),
                     _ => None,
                 };
                 if let Some(way) = way {

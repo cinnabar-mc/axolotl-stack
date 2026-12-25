@@ -9,8 +9,8 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 use unastar_api::{
-    BlockPos, Color, FormAnswer, LogLevel, Player, Plugin, PropertyValue, Shape, ShapeKind, Sound,
-    Vec3, host,
+    BlockPos, ClientMessage, Color, FormAnswer, LogLevel, Player, Plugin, PropertyValue, Shape,
+    ShapeKind, Sound, Vec3, host,
 };
 
 struct ExamplePlugin;
@@ -35,7 +35,7 @@ fn show_warp(player: &Player, tries: u32) {
 /// Draws a frame around the block the player stands in, for ten seconds, with a
 /// toast and a note. Only this player sees and hears it.
 fn mark(player: &Player) -> Result<(), String> {
-    let at = player.get_position();
+    let at = player.get_feet();
     let whole = Vec3 {
         x: 1.0,
         y: 1.0,
@@ -170,6 +170,13 @@ impl Plugin for ExamplePlugin {
             FormAnswer::Answered(json) if json == "true" => player.teleport(host::get_spawn()),
             FormAnswer::Busy if tries > 0 => show_warp(player, tries - 1),
             _ => {}
+        }
+    }
+
+    fn on_client_message(player: &Player, message: ClientMessage) {
+        if let ClientMessage::Script(said) = message {
+            let name = player.get_name();
+            host::log(LogLevel::Info, &format!("{name}'s client: {}", said.id));
         }
     }
 

@@ -560,6 +560,14 @@ What `feat/blocks-rest` built after public references; every scene settles the `
 - **Settles:** the four guesses in every `*bundle/bundle` row, `ContainerRegistryCleanupPacket`, and [decision 0143](../decisions/0143-name-a-bundles-container-by-its-stack-id.md).
 - **Client:** cannot name a dynamic container yet. The unmodified game through the relay can.
 
+### B14. Repeaters and comparators under a click
+
+- **Set up:** a repeater and a comparator on stone, each once in the open, once over a deny block and once inside a border; a jukebox with a disc.
+- **Do:** click each with an empty hand, with a stone and sneaking with a stone: in survival, in adventure mode, as a visitor and as an operator in creative. Click the jukebox with a stone.
+- **Record:** `repeater_delay` and `output_subtract_bit`, the sounds by name, whether the stone is placed, what the client is sent when it is refused.
+- **Settles:** the comparator's click (ours is the public reference), and who may turn either where nobody may build (`block_use.rs`: ours asks for doors and switches alone).
+- **Client:** can do it.
+
 ### B13. Vaults
 
 - **Set up:** a vault and an ominous one on a floor, nobody within 20 blocks.

@@ -54,7 +54,7 @@ use crate::entity::mob::{MobKind, MobRegistry, spawn_mob_by};
 use crate::entity::projectile::enchanted::{ArrowEnchants, show_fire};
 use crate::entity::projectile::launch::set_potion;
 use crate::entity::projectile::{
-    Anchor, ArrowPotion, ProjectileConfig, ProjectileFlight, ProjectileRules, heading, homing,
+    Anchor, ArrowPotion, ProjectileConfig, ProjectileRules, heading, homing, own,
 };
 use crate::server::game::item_use::ranged::{Drawn, drawn, shot_yaws};
 use crate::world::rules::Difficulty;
@@ -273,12 +273,11 @@ fn launch_shot(
         Velocity(velocity),
         Rotation::with_head_yaw(yaw, pitch, 0.0),
     ));
-    if let Some(mut flight) = entity.get_mut::<ProjectileFlight>() {
-        flight.owner = Some(shooter);
-    }
     if let Some(mut metadata) = entity.get_mut::<EntityMetadata>() {
         metadata.set_long(ids::OWNER, owner);
     }
+    own(world, projectile, shooter);
+    let mut entity = world.entity_mut(projectile);
     if rules.thrown_potion_effect {
         set_potion(world, projectile, shot.aux.map_or(0, i16::from));
     } else {

@@ -34,6 +34,8 @@ impl ComponentError for DolphinError {}
 /// and blocks aside.
 const MAX_CLIMB: i32 = 32;
 const MAX_ASIDE: i32 = 32;
+/// The farthest a treasure is looked for, in chunks.
+const MAX_TREASURE_CHUNKS: i32 = 32;
 
 /// `minecraft:behavior.swim_up_for_breath`.
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
@@ -81,6 +83,18 @@ pub struct SwimWithEntityGoal {
     pub search_range: f64,
 }
 
+/// `minecraft:behavior.find_underwater_treasure`.
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+pub struct FindTreasureGoal {
+    pub priority: i32,
+    pub(crate) controls: GoalControls,
+    /// How far it looks, in chunks.
+    pub range: i32,
+    pub speed_multiplier: f32,
+    /// How far it swims before it stops.
+    pub stop_distance: f64,
+}
+
 /// `minecraft:bribeable`.
 #[derive(Component, Debug, Clone, PartialEq, Eq)]
 pub struct BribeableConfig {
@@ -115,6 +129,15 @@ pub fn register_component_kinds(
         speed_multiplier: b.speed_multiplier,
     })?;
     insert(builder, compile_swim_with_entity)?;
+    insert_infallible(builder, |b: body::BehaviorFindUnderwaterTreasure| {
+        FindTreasureGoal {
+            priority: b.priority,
+            controls: controls(&b.control_flags, GoalControls::MOVE | GoalControls::LOOK),
+            range: b.search_range.clamp(0, MAX_TREASURE_CHUNKS),
+            speed_multiplier: b.speed_multiplier,
+            stop_distance: f64::from(b.stop_distance.max(0.0)),
+        }
+    })?;
     insert(builder, |b: body::Bribeable| {
         let names = b.bribe_items.unwrap_or_default();
         Ok::<_, DolphinError>(BribeableConfig {

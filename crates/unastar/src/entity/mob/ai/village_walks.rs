@@ -172,6 +172,8 @@ impl GoalContext<'_> {
     /// staged.
     fn set_out(&mut self, goal: Goal, to: Option<DVec3>, ticks: u64, rest: u64) -> bool {
         let tick = self.tick;
+        // Nobody searched: it asks again soon.
+        let rest = if self.search_refused() { 1 } else { rest };
         let trip = self.states.walks.trip(goal);
         *trip = match to {
             Some(to) => Trip {
@@ -275,7 +277,7 @@ impl GoalContext<'_> {
             if self.leg_toward(to) {
                 let speed = self.walk_speed(goal);
                 self.follow_staged(speed);
-            } else {
+            } else if !self.search_refused() {
                 self.states.walks.trip(goal).until = 0;
             }
         }
@@ -403,7 +405,7 @@ impl GoalContext<'_> {
     }
 
     /// How far the mob is from the side of the block `shelf`.
-    fn from_block(&self, shelf: IVec3) -> f64 {
+    fn away_from(&self, shelf: IVec3) -> f64 {
         let low = shelf.as_dvec3();
         let feet = self.body.feet;
         across(feet, feet.clamp(low, low + 1.0))
@@ -418,7 +420,7 @@ impl GoalContext<'_> {
         }
         let shelf = self.nearest_of(goal.search, goal.shelves).filter(|shelf| {
             self.states.staging.clear();
-            self.from_block(*shelf) <= goal.radius || self.stage_errand(*shelf, false)
+            self.away_from(*shelf) <= goal.radius || self.stage_errand(*shelf, false)
         });
         self.set_out(
             Goal::InspectBookshelf,
@@ -444,7 +446,7 @@ impl GoalContext<'_> {
         }
         if self.states.walks.shelf.there {
             self.look.look_at(to, LOOK_AT_PLAYER_HEAD_TURN);
-        } else if self.from_block(shelf) <= goal.radius {
+        } else if self.away_from(shelf) <= goal.radius {
             self.nav.stop(self.movement);
             let ticks = self.rng.gen_range(READ_TICKS);
             self.states.walks.shelf.there = true;

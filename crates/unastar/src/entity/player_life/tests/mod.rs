@@ -13,6 +13,7 @@ mod death;
 mod doors;
 mod enchant;
 mod environment;
+mod far_changes;
 mod hazards;
 mod hurt;
 mod input_tick;

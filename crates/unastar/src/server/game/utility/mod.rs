@@ -39,6 +39,7 @@ mod pot;
 mod shelf;
 #[cfg(test)]
 mod tests;
+mod vault;
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
@@ -63,12 +64,13 @@ pub(crate) use banner::dress as dress_banner;
 pub(crate) use bed::dress as dress_bed;
 pub(crate) use bell::ring_powered as ring_powered_bell;
 pub(crate) use brushable::{brush, is_suspicious};
-pub(crate) use cauldron::is_mixed as is_mixed_cauldron;
+pub(crate) use cauldron::{holds_lava, is_mixed as is_mixed_cauldron};
 pub(crate) use composter::{empty_composter, fill_composter};
 pub(crate) use lectern::turn_page;
 pub(crate) use note_block::play as play_note_block;
 pub(crate) use pot::{dress as dress_pot, shattered};
 pub(crate) use shelf::{is_shelf, powered as shelf_powered, unpowered as shelf_unpowered};
+pub(crate) use vault::{pay as pay_from_vault, rewarded as rewarded_by_vault};
 
 /// `LevelEvent` of an item put on a campfire (captured) or in a frame.
 const LEVEL_EVENT_ADD_ITEM: i32 = 1040;
@@ -196,6 +198,7 @@ enum Kind {
     Shelf,
     Bookshelf,
     Pot,
+    Vault,
 }
 
 impl Kind {
@@ -212,6 +215,7 @@ impl Kind {
             BlockId::STANDING_BANNER | BlockId::WALL_BANNER => Self::Banner,
             BlockId::CHISELED_BOOKSHELF => Self::Bookshelf,
             BlockId::DECORATED_POT => Self::Pot,
+            BlockId::VAULT => Self::Vault,
             _ if is_shelf(&block.string_id) => Self::Shelf,
             _ => return None,
         })
@@ -269,11 +273,12 @@ pub(crate) fn used(
         Kind::Shelf => shelf::used(world, &click),
         Kind::Bookshelf => bookshelf::used(world, &click),
         Kind::Pot => pot::used(world, &click),
+        Kind::Vault => vault::used(world, &click),
         Kind::Banner => None,
     };
     let changed = match kind {
         Kind::Campfire | Kind::Composter | Kind::Cauldron => used.is_some(),
-        Kind::Shelf | Kind::Bookshelf | Kind::Pot => used == Some(true),
+        Kind::Shelf | Kind::Bookshelf | Kind::Pot | Kind::Vault => used == Some(true),
         _ => false,
     };
     if changed {
@@ -356,6 +361,7 @@ pub(crate) fn breaking(world: &mut World, pos: IVec3) -> Broken {
         Some(Kind::Frame) => frame::item(world, pos).into_iter().collect(),
         Some(Kind::Shelf) => shelf::breaking(world, pos),
         Some(Kind::Bookshelf) => bookshelf::take_all(world, pos),
+        Some(Kind::Vault) => vault::contents(world, pos),
         Some(Kind::Pot) => {
             return Broken {
                 own: pot::item(world, pos),

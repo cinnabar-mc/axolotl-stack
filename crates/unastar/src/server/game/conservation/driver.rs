@@ -10,7 +10,7 @@
 //! piglin is paid with (and the potion it may pay back), a blown-up block, a
 //! sword ground into another, lapis for an enchantment, what a villager's trade
 //! takes and gives, a block that needs a better tool than a hand, an arrow that
-//! hits somebody, the leads a wandering trader brings. What the
+//! hits somebody, the leads and the drink a wandering trader has. What the
 //! console's commands change is not counted, nor is loot, and the despawn timer
 //! is held back.
 
@@ -116,6 +116,11 @@ fn allowed(facts: &Facts, before: &Snapshot, after: &Snapshot) -> (Amounts, Amou
     *gain.entry("arrow").or_default() += 12 * before.owed;
     let brought = after.traders_leads - before.traders_leads;
     *gain.entry("lead").or_default() += brought.max(0);
+    // A trader that dies as it drinks may drop the drink.
+    let ended = (before.drinks - after.drinks).max(0);
+    for kind in ["bottle", "bucket"] {
+        *gain.entry(kind).or_default() += ended;
+    }
     (loss, gain)
 }
 
@@ -553,6 +558,16 @@ fn a_boat_that_breaks_leaves_its_lead() {
 #[test]
 fn a_trident_that_hits_a_mob_at_a_wall_stays_before_the_wall() {
     play_find(include_str!("finds/mob_before_a_wall.steps"));
+}
+
+#[test]
+fn who_is_sent_to_somebody_in_a_boat_does_not_stand_in_the_floor() {
+    play_find(include_str!("finds/death_beside_a_rider.steps"));
+}
+
+#[test]
+fn an_ingot_a_piglin_took_off_a_stack_does_not_keep_its_id() {
+    play_find(include_str!("finds/a_piglins_ingot.steps"));
 }
 
 #[test]

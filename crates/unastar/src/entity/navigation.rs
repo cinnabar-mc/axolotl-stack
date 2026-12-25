@@ -11,7 +11,7 @@
 //! walkable without climbing; they use a lift / horizontal sweep / settle
 //! corridor and do not cut corners, cross unsupported gaps, swim, fly, or
 //! predict a ballistic jump. Open nodes are expanded by the distance walked plus
-//! [`PATH_ESTIMATE_WEIGHT`] times the straight distance left, so paths head
+//! [`PATH_ESTIMATE_WEIGHT`](crate::entity::mob::constants::PATH_ESTIMATE_WEIGHT) times the straight distance left, so paths head
 //! straight for the goal, along diagonals where it lies off a block axis, as
 //! BDS paths do. A state whose collision the caller waives
 //! ([`WalkBlockRole::Collides`], a door the mob opens or breaks) is crossed as
@@ -42,7 +42,6 @@ use glam::{DVec3, IVec3};
 use super::components::PhysicsBody;
 use super::systems::physics::BlockSource;
 use super::systems::physics::contact::standing_top;
-use crate::entity::mob::constants::PATH_ESTIMATE_WEIGHT;
 use crate::registry::collision::{Aabb, block_collision_boxes, collision_state};
 
 const EPSILON: f64 = 1.0e-7;
@@ -258,10 +257,21 @@ pub(crate) struct NavigationScratch {
     local_boxes: Vec<Aabb>,
     heights: Vec<f64>,
     intervals: Vec<(f64, f64)>,
+    /// The nodes the last request kept, all its searches together
+    /// (`mob::ai::path::find_path`).
+    pub spent: usize,
+}
+
+impl NavigationScratch {
+    /// The nodes the last search kept.
+    pub fn nodes_kept(&self) -> usize {
+        self.nodes.len()
+    }
 }
 
 /// Search an eight-connected walking graph best first: an open node's
-/// estimate is the distance walked to it plus [`PATH_ESTIMATE_WEIGHT`] times
+/// estimate is the distance walked to it plus
+/// [`PATH_ESTIMATE_WEIGHT`](crate::entity::mob::constants::PATH_ESTIMATE_WEIGHT) times
 /// its straight distance to the goal; equal estimates expand in discovery
 /// order, so results are deterministic. A diagonal is only taken between two
 /// sides that are themselves reachable without climbing. The predicate must
@@ -287,15 +297,20 @@ pub(crate) fn find_walk_path(
     output: &mut WalkNavigation,
     permitted: impl Fn(u32, WalkBlockRole) -> bool,
 ) -> WalkPathOutcome {
-    find_weighed_path(blocks, body, request, scratch, output, permitted, |_, _| {
-        0.0
-    })
+    let weight = crate::entity::mob::constants::PATH_ESTIMATE_WEIGHT;
+    let ahead = |feet: DVec3, goal: DVec3| weight * feet.distance(goal);
+    let weigh = |_: DVec3, _: WalkMovement| 0.0;
+    find_weighed_path(
+        blocks, body, request, scratch, output, permitted, weigh, ahead,
+    )
 }
 
 /// A valid geometric route is required even when start and goal share a cell.
 /// No nearest-reachable target or unchecked straight-line fallback is returned.
 /// A step to some feet costs its length and what `weigh` adds for it, zero or
-/// more.
+/// more; `ahead` guesses what the rest of the way costs from some feet to the
+/// node searched for.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn find_weighed_path(
     blocks: &impl BlockSource,
     body: &PhysicsBody,
@@ -304,6 +319,7 @@ pub(crate) fn find_weighed_path(
     output: &mut WalkNavigation,
     permitted: impl Fn(u32, WalkBlockRole) -> bool,
     weigh: impl Fn(DVec3, WalkMovement) -> f64,
+    ahead: impl Fn(DVec3, DVec3) -> f64,
 ) -> WalkPathOutcome {
     output.clear();
     scratch.nodes.clear();
@@ -457,7 +473,7 @@ pub(crate) fn find_weighed_path(
                     }
                 };
                 search.scratch.open.push(Open {
-                    estimate: cost + PATH_ESTIMATE_WEIGHT * to.distance(request.goal),
+                    estimate: cost + ahead(to, request.goal),
                     order: pushed,
                     node,
                 });

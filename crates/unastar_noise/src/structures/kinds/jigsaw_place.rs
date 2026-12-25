@@ -35,7 +35,7 @@
 //! feature, list elements one after another, and nothing for empty elements.
 //!
 //! Not reproduced (the framework cannot express them):
-//! - Template entities (villagers, armor stands, ...) are not spawned; Java
+//! - Template entities (villagers, armor stands, ...) are handed to the runtime; Java
 //!   spawns them without drawing from the placement random.
 //! - Java also runs the template's data markers through the processors after
 //!   placement, but the structure block ignore processor always removes them

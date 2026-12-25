@@ -479,6 +479,42 @@ fn wing_beats_are_heard() {
     }
 }
 
+/// Getting on and off a mount, a teleport and a bell are heard. Somebody a command
+/// seats is not heard getting on.
+#[test]
+fn mounts_teleports_and_bells_are_heard() {
+    use crate::entity::mob::life::teleport::teleport_to;
+    use crate::entity::riding::{Boarding, Leave, dismount, mount};
+    use crate::server::game::utility::ring_powered_bell;
+    let mut a = with_sensor(712, block("minecraft:sculk_sensor"));
+    let place = DVec3::new(3.5, SURFACE, 0.5);
+    let cart = a.adult("minecraft:minecart", place);
+    assert!(!goes_off(&mut a, 60), "nothing happens");
+    let player = a.player;
+    for (boarding, heard) in [(Boarding::Placed, false), (Boarding::Asked, true)] {
+        mount(a.world(), player, cart, boarding).unwrap();
+        assert_eq!(goes_off(&mut a, 20), heard, "{boarding:?}");
+        assert!(dismount(a.world(), player, Leave::Asked));
+        assert!(goes_off(&mut a, 20), "getting off");
+    }
+    a.world().despawn(cart);
+
+    let enderman = a.adult("minecraft:enderman", place);
+    a.world().entity_mut(enderman).remove::<ai::MobBrain>();
+    a.ticks(60);
+    wait(&mut a, 60, "it rests", |a| phase(a) == 0);
+    let away = DVec3::new(-12.5, SURFACE, -12.5);
+    assert!(teleport_to(a.world(), enderman, away));
+    assert!(goes_off(&mut a, 20), "where it left from");
+    a.world().despawn(enderman);
+
+    let bell = IVec3::new(4, 64, 0);
+    put(&mut a, bell, block("minecraft:bell"));
+    assert!(!goes_off(&mut a, 60), "a plugin's block");
+    ring_powered_bell(a.world(), bell);
+    assert!(goes_off(&mut a, 20), "the bell");
+}
+
 /// A sensor saved in the middle of its active phase comes to rest.
 #[test]
 fn a_sensor_loaded_while_active_comes_to_rest() {

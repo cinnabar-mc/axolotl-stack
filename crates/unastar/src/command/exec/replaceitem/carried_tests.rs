@@ -1,0 +1,71 @@
+//! `/replaceitem` on what a mob carries: saddles, horse armour and chests.
+
+use crate::command::exec::test_support::Harness;
+use crate::entity::mob::MobKind;
+use crate::entity::mob::gear::inventory::MobInventory;
+
+/// What the mob `identifier` has in its inventory slot `slot`: item and count.
+fn carried(h: &mut Harness, identifier: &str, slot: usize) -> Option<(String, u8)> {
+    let world = h.world();
+    let mut mobs = world.query::<(&MobKind, &MobInventory)>();
+    let (_, inventory) = mobs
+        .iter(world)
+        .find(|(kind, _)| &*kind.0.identifier == identifier)?;
+    let stack = inventory.slots().get(slot)?;
+    (!stack.is_empty()).then(|| (stack.item_id().to_owned(), stack.count))
+}
+
+/// A tame horse takes a saddle and horse armour in their own slots, one of each,
+/// and nothing else there; `keep` leaves what it wears.
+#[test]
+fn a_horse_is_saddled_and_armoured() {
+    const HORSE: &str = "minecraft:horse";
+    let mut h = Harness::new();
+    let player = h.player("Holder", true);
+    let summoned = h.run(player, "summon horse 8 64 8 0 0 minecraft:on_tame");
+    assert!(summoned.is_success(), "{summoned:?}");
+    let mut replace = |rest: &str| {
+        let line = format!("replaceitem entity @e[type=horse] {rest}");
+        h.run(player, &line).is_success()
+    };
+    assert!(!replace("slot.saddle 0 stone"));
+    assert!(!replace("slot.armor 0 saddle"));
+    assert!(replace("slot.saddle 0 saddle"));
+    assert!(replace("slot.armor 0 iron_horse_armor"));
+    assert!(!replace("slot.saddle 0 keep saddle"));
+    assert!(replace("slot.equippable 1 golden_horse_armor"));
+    assert!(!replace("slot.equippable 7 saddle"));
+    assert!(!replace("slot.equippable -1 saddle"));
+    // An untouched wild horse carries no chest.
+    assert!(!replace("slot.inventory 0 dirt"));
+    let saddle = Some(("minecraft:saddle".to_owned(), 1));
+    assert_eq!(carried(&mut h, HORSE, 0), saddle);
+    let armour = Some(("minecraft:golden_horse_armor".to_owned(), 1));
+    assert_eq!(carried(&mut h, HORSE, 1), armour);
+}
+
+/// A chest in a minecart takes anything, in the slots it has.
+#[test]
+fn a_minecarts_chest_is_filled() {
+    const CART: &str = "minecraft:chest_minecart";
+    let mut h = Harness::new();
+    let player = h.player("Holder", true);
+    let summoned = h.run(player, "summon chest_minecart 8 64 8");
+    assert!(summoned.is_success(), "{summoned:?}");
+    let mut replace = |rest: &str| {
+        let line = format!("replaceitem entity @e[type=chest_minecart] {rest}");
+        h.run(player, &line).is_success()
+    };
+    assert!(replace("slot.inventory 26 dirt 40"));
+    for wrong in [
+        "slot.inventory 27 dirt",
+        "slot.inventory -1 dirt",
+        "slot.inventory 2147483647 dirt",
+        "slot.saddle 0 saddle",
+    ] {
+        assert!(!replace(wrong), "{wrong}");
+    }
+    let dirt = Some(("minecraft:dirt".to_owned(), 40));
+    assert_eq!(carried(&mut h, CART, 26), dirt);
+    assert_eq!(carried(&mut h, CART, 0), None);
+}

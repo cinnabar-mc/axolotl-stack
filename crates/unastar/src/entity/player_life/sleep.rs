@@ -242,7 +242,7 @@ fn bed_at(world: &World, bed_block: u32, pos: IVec3) -> Option<Bed> {
 
 /// Whether the block at `head` is still a bed's head (`None` while its
 /// chunk is not loaded).
-fn is_bed_head(world: &mut World, head: IVec3) -> Option<bool> {
+fn is_bed_head(world: &World, head: IVec3) -> Option<bool> {
     let bed = bed_block(world)?;
     world.block_at(head)?;
     Some(bed_at(world, bed, head).is_some_and(|found| found.head == head))
@@ -909,6 +909,16 @@ pub fn player_died(world: &mut World, player: Entity) {
     send_sleeping_players(world);
 }
 
+/// Whether a bed set `player`'s respawn point and is gone from where it stood. One
+/// that cannot be looked at counts as there. `world` is the dimension of the point.
+pub(super) fn lost_its_bed(world: &World, player: Entity) -> bool {
+    AnchorSpawn::of(world, player).is_none()
+        && world
+            .get::<PlayerSpawnPoint>(player)
+            .and_then(|point| point.bed)
+            .is_some_and(|head| is_bed_head(world, head) == Some(false))
+}
+
 /// Before `player` respawns: drop a respawn point whose bed is gone and
 /// tell the player (`tile.bed.notValid`, without the grey prefix). The bed's
 /// column has to be in memory (`respawn::apply_respawn_requests` waits for
@@ -916,16 +926,7 @@ pub fn player_died(world: &mut World, player: Entity) {
 ///
 /// An anchor's point is looked after in [`super::anchor_spawn`].
 pub fn check_spawn_bed(world: &mut World, player: Entity) {
-    if AnchorSpawn::of(world, player).is_some() {
-        return;
-    }
-    let Some(head) = world
-        .get::<PlayerSpawnPoint>(player)
-        .and_then(|point| point.bed)
-    else {
-        return;
-    };
-    if is_bed_head(world, head) != Some(false) {
+    if !lost_its_bed(world, player) {
         return;
     }
     world.entity_mut(player).remove::<PlayerSpawnPoint>();

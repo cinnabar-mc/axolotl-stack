@@ -18,6 +18,7 @@ use super::proto::{NativeBiome, ProtoChunk, WORLD_HEIGHT};
 use crate::world::ChunkPos;
 use crate::world::block_entity::BlockEntity;
 use crate::world::chunk::{BlockStateSpace, Chunk, MIN_Y, SUBCHUNK_COUNT, SubChunk};
+use crate::world::inhabitants::Inhabitant;
 
 /// Heightmap kinds, with Java's predicates over [`block_class`] flags.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -157,6 +158,8 @@ pub const SLOT_OFFSETS: [(i32, i32); 9] = [
 pub struct DecorationWrites {
     per_slot: [Vec<BlockWrite>; 9],
     entities: [Vec<EntityWrite>; 9],
+    /// Who comes with the structures of the origin.
+    inhabitants: Vec<Inhabitant>,
     state_space: BlockStateSpace,
 }
 
@@ -212,6 +215,9 @@ impl DecorationWrites {
             self.state_space,
             "decoration writes cannot cross Java/Bedrock state domains"
         );
+        if (dx, dz) == (0, 0) {
+            chunk.add_inhabitants(&self.inhabitants);
+        }
         let slot = slot_of(dx, dz);
         let blocks = &self.per_slot[slot];
         let mut applied = 0;
@@ -247,11 +253,12 @@ impl DecorationWrites {
     pub fn len(&self) -> usize {
         self.per_slot.iter().map(Vec::len).sum::<usize>()
             + self.entities.iter().map(Vec::len).sum::<usize>()
+            + self.inhabitants.len()
     }
 
     /// Whether nothing was written.
     pub fn is_empty(&self) -> bool {
-        self.per_slot.iter().all(Vec::is_empty) && self.entities.iter().all(Vec::is_empty)
+        self.len() == 0
     }
 }
 
@@ -372,6 +379,16 @@ impl<'a> DecorationRegion<'a> {
     /// Identity domain of all protos, overlays and recorded writes in this region.
     pub fn state_space(&self) -> BlockStateSpace {
         self.protos.get(0).chunk.state_space()
+    }
+
+    /// `inhabitant` comes with a structure of the origin chunk, which it stands in.
+    pub fn add_inhabitant(&mut self, inhabitant: Inhabitant) {
+        match &mut self.protos {
+            RegionProtos::Shared(_) => self.writes.inhabitants.push(inhabitant),
+            RegionProtos::Mutable(protos) => {
+                protos[slot_of(0, 0)].0.chunk.add_inhabitants(&[inhabitant]);
+            }
+        }
     }
 
     /// Recorded writes.
@@ -981,6 +998,37 @@ mod tests {
         assert_eq!(JavaDimension::Nether.block_bounds(), 0..256);
         assert_eq!(JavaDimension::End.block_bounds(), 0..256);
     }
+    /// Who comes with a structure is in the chunk its origin decorates, once, and
+    /// in none of those beside it.
+    #[test]
+    fn inhabitants_belong_to_the_decorated_chunk() {
+        let origin = ChunkPos::new(-1, -1);
+        let protos = SLOT_OFFSETS
+            .map(|(dx, dz)| ProtoChunk::empty(ChunkPos::new(origin.x + dx, origin.z + dz), 1));
+        let refs = std::array::from_fn(|slot| &protos[slot]);
+        let mut region = DecorationRegion::new(7, origin, refs, &CLASSES);
+        let cat = Inhabitant {
+            identifier: "minecraft:cat",
+            event: None,
+            feet: glam::DVec3::new(-3.5, 64.0, -3.5),
+            yaw: 0.0,
+        };
+        region.add_inhabitant(cat);
+        let writes = region.into_writes();
+        assert!(!writes.is_empty());
+        for (slot, (dx, dz)) in SLOT_OFFSETS.into_iter().enumerate() {
+            let mut chunk = protos[slot].chunk.clone();
+            writes.apply_to(dx, dz, &mut chunk);
+            let here = if (dx, dz) == (0, 0) {
+                vec![cat]
+            } else {
+                Vec::new()
+            };
+            assert_eq!(chunk.take_inhabitants(), here, "{dx}, {dz}");
+            assert!(chunk.take_inhabitants().is_empty(), "only once");
+        }
+    }
+
     #[test]
     fn underlying_water_participates_in_region_reads_heights_and_atomic_replay() {
         let origin = ChunkPos::new(-1, -1);

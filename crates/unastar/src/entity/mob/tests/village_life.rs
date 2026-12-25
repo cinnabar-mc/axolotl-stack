@@ -588,3 +588,50 @@ fn a_farmer_composts_the_seeds_it_does_not_need() {
     assert_eq!(meal(&mut a), before + 1);
     assert_eq!(level(&mut a), Some(StateValue::Int(0)));
 }
+
+/// Who is generated with a village comes with its chunk, once, never despawns, and
+/// the chunk is saved from then on: made again it would bring them again. What is
+/// no mob here is left out.
+#[test]
+fn a_generated_village_has_its_people_once() {
+    use crate::world::ecs::ChunkStateFlags;
+    use crate::world::inhabitants::{Inhabitant, MovingIn};
+    let mut a = village(58, WORK);
+    let one = |identifier, event, x: f64| Inhabitant {
+        identifier,
+        event,
+        feet: GROUND + DVec3::X * x,
+        yaw: 90.0,
+    };
+    let people = vec![
+        one(VILLAGER, Some("minecraft:spawn_from_village"), 1.0),
+        one(VILLAGER, Some("minecraft:entity_born"), 3.0),
+        one("minecraft:cat", Some("minecraft:spawn_from_village"), 5.0),
+        one(GOLEM, Some(FROM_VILLAGE), 8.0),
+        one("minecraft:pig", None, 11.0),
+        one("minecraft:item_frame", None, 2.0),
+    ];
+    let world = a.world();
+    let chunk = world
+        .resource::<ChunkManager>()
+        .get_by_coords(0, 0)
+        .unwrap();
+    let flags = ChunkStateFlags::new_generated();
+    assert!(flags.is_untouched());
+    world.entity_mut(chunk).insert((flags, MovingIn(people)));
+    a.ticks(3);
+    for (kind, count) in [
+        (VILLAGER, 2),
+        ("minecraft:cat", 1),
+        (GOLEM, 1),
+        ("minecraft:pig", 1),
+    ] {
+        assert_eq!(count_of(&mut a, kind), count, "{kind}");
+    }
+    let world = a.world();
+    let mut mobs = world.query::<(&MobKind, Option<&state::Persistent>)>();
+    assert!(mobs.iter(world).all(|(_, stays)| stays.is_some()));
+    assert!(world.get::<MovingIn>(chunk).is_none());
+    let flags = world.get::<ChunkStateFlags>(chunk).unwrap();
+    assert!(flags.is_dirty() && !flags.is_untouched());
+}

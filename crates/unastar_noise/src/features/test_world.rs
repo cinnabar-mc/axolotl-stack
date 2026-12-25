@@ -27,6 +27,7 @@ pub struct TestWorld {
     pub height: i32,
     pub has_skylight: bool,
     pub block_entities: Vec<(BlockPos, super::eval::BlockEntityData)>,
+    pub inhabitants: Vec<super::eval::Inhabitant>,
 }
 
 impl Default for TestWorld {
@@ -47,6 +48,7 @@ impl Default for TestWorld {
             height: 384,
             has_skylight: true,
             block_entities: Vec::new(),
+            inhabitants: Vec::new(),
         }
     }
 }
@@ -132,5 +134,8 @@ impl FeatureWorld for TestWorld {
     }
     fn set_block_entity(&mut self, pos: BlockPos, data: super::eval::BlockEntityData) {
         self.block_entities.push((pos, data));
+    }
+    fn add_inhabitant(&mut self, inhabitant: super::eval::Inhabitant) {
+        self.inhabitants.push(inhabitant);
     }
 }

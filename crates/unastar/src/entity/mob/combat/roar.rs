@@ -9,6 +9,9 @@
 //! behind a shield 1.2 along, three times 0.4, and half as far when the block
 //! stuns (`docs/research/differences-found.md`).
 //!
+//! The clients see it as `LevelEvent` 2022 at the middle of its body, in the tick
+//! of the blow (`data/measured/technical/ravager.json`, every roar).
+//!
 //! Provisional: a player nothing can hurt is not thrown.
 
 use bevy_ecs::prelude::*;
@@ -24,6 +27,7 @@ use crate::entity::mob::components::common::SelfEvent;
 use crate::entity::mob::components::ravager::{BlockedConfig, KnockbackRoarGoal};
 use crate::entity::mob::constants::{KNOCKBACK_RETAIN, PLAYER_BOX_HEIGHT, PLAYER_BOX_WIDTH};
 use crate::entity::mob::events::{MobFacts, fire_named};
+use crate::entity::mob::net::sound::level_event;
 use crate::entity::mob::state::Dead;
 use crate::entity::player_life::hurt::{hurt_player, knock_player};
 use crate::entity::{EntityRandom, PLAYER_EYE_HEIGHT};
@@ -32,6 +36,8 @@ use crate::registry::collision::Aabb;
 /// The share of its push a block that brings a reaction has (measured: 0.6 for
 /// 1.2).
 const STUNNING_PUSH: f64 = 0.5;
+/// The particles of the blow.
+const ROAR_EVENT: i32 = 2022;
 
 /// Push `target` away from `from`.
 fn push(world: &mut World, target: Entity, from: DVec3, power: KnockbackPower) {
@@ -85,6 +91,10 @@ pub fn roar(world: &mut World, mob: Entity) {
     if world.get::<Dead>(mob).is_some() {
         return;
     }
+    let half = world
+        .get::<PhysicsBody>(mob)
+        .map_or(0.0, |body| body.height / 2.0);
+    level_event(world, feet + DVec3::Y * half, ROAR_EVENT, 0);
     for (target, player) in around(world, mob, feet, goal.range) {
         let passes = |world: &World, filter: &Option<Filter>| {
             filter.as_ref().is_none_or(|filter| {

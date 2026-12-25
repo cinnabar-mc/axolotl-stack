@@ -445,8 +445,24 @@ pub(super) fn loot_seed(world: &mut World, saved: i64) -> i64 {
 /// Roll the loot table `path` with `seed` for a container at `pos` and spread
 /// what it gives over the empty of `slots`.
 pub(super) fn roll_loot(world: &World, path: &str, seed: i64, pos: IVec3, slots: &mut Inventory) {
-    let name = loot_name(path);
     let mut rng = <rand::rngs::StdRng as rand::SeedableRng>::seed_from_u64(seed as u64);
+    let stacks = roll_stacks(world, path, pos, &mut rng);
+    fill(slots, stacks, &mut rng);
+}
+
+/// What the loot table `path` gives with `seed` at `pos`, as whole stacks.
+pub(super) fn rolled_loot(world: &World, path: &str, seed: i64, pos: IVec3) -> Vec<ItemStack> {
+    let mut rng = <rand::rngs::StdRng as rand::SeedableRng>::seed_from_u64(seed as u64);
+    roll_stacks(world, path, pos, &mut rng)
+}
+
+fn roll_stacks(
+    world: &World,
+    path: &str,
+    pos: IVec3,
+    rng: &mut rand::rngs::StdRng,
+) -> Vec<ItemStack> {
+    let name = loot_name(path);
     let items = world
         .get_resource::<super::types::ItemRegistryResource>()
         .map(|items| items.0.clone());
@@ -456,25 +472,21 @@ pub(super) fn roll_loot(world: &World, path: &str, seed: i64, pos: IVec3, slots:
         biome_tags: super::loot::biome_tags_at(world, pos),
         ..Default::default()
     };
-    let stacks = match unastar_data::loot::get(name) {
-        Some(table) => match unastar_rules::loot::roll(
-            unastar_data::loot::vanilla(),
-            table,
-            &context,
-            &mut rng,
-        ) {
-            Ok(drops) => super::block_drops::loot_stacks(world, drops),
-            Err(error) => {
-                warn!(table = name, %error, "container loot table cannot be evaluated");
-                Vec::new()
+    match unastar_data::loot::get(name) {
+        Some(table) => {
+            match unastar_rules::loot::roll(unastar_data::loot::vanilla(), table, &context, rng) {
+                Ok(drops) => super::block_drops::loot_stacks(world, drops),
+                Err(error) => {
+                    warn!(table = name, %error, "container loot table cannot be evaluated");
+                    Vec::new()
+                }
             }
-        },
+        }
         None => {
             warn!(table = name, ?pos, "container names an unknown loot table");
             Vec::new()
         }
-    };
-    fill(slots, stacks, &mut rng);
+    }
 }
 
 /// Spread `items` over random empty slots of `slots`, splitting stacks in
