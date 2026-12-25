@@ -328,7 +328,9 @@ fn silk_touch_takes_a_hive_with_its_bees() {
 fn fire_beside_a_hive_drives_the_bees_out() {
     let mut arena = hive(0);
     // Or it may burn the hive, whose bees are angry then and do not flee.
-    arena.world().resource_mut::<GameRules>().do_fire_tick = false;
+    let off = unastar_data::game_rules::GameRuleValue::Bool(false);
+    let mut rules = arena.world().resource_mut::<GameRules>();
+    rules.set_value("doFireTick", off).unwrap();
     move_in(&mut arena, 2);
     arena
         .0
