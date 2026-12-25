@@ -7,19 +7,24 @@
 //! (`super::love`). Where villages overlap a bed counts for one of them.
 //!
 //! A village wants a golem when it has 20 beds and 10 villagers, every villager
-//! has a bed, three in four of those that can work did so in the last day, and
+//! has a bed, three in four of all of them worked in the last day, and
 //! it has fewer golems than one for every ten villagers, unloaded ones
-//! included. Then one tick in 700 tries one random column near its middle: the
-//! golem stands on the highest block there if that is a whole one with room
-//! above it. The next one waits for the next census.
+//! included. Then one tick in 700 brings it: it stands in a random column within 8
+//! blocks of the middle, on the highest block there if that is a whole one with
+//! room above it. The next one waits for the next census.
 //!
 //! A cat is wanted for every four beds a villager owns, at most five, and
-//! every cat in the village counts, tamed ones too. It appears as a golem does,
-//! in the same box around the middle.
+//! every cat in the village counts, tamed ones too. Every 1,200 ticks after it was
+//! founded a village that wants one gets one, placed as a golem is.
 //!
-//! These are the Minecraft Wiki's numbers for Bedrock; none is measured, and how
-//! often a cat is tried is not even there: as often as a golem.
-//! Provisional too: `doMobSpawning` keeps golems from appearing.
+//! That a nitwit counts among those who did not work, the beat of the cats, the
+//! distance from the middle and that three beds bring no cat and four bring one are BDS
+//! 1.26.51's (`measured/technical/village_newcomers.json`).
+//!
+//! Provisional, from the Minecraft Wiki: the 20 beds, the 10 villagers with a bed each,
+//! one golem for ten, five cats at most, and one tick in 700 (56 waits on BDS took 601 ticks
+//! on average). Ours: that a child counts as a nitwit does, how many columns are tried
+//! at once ([`COLUMNS`]), and that `doMobSpawning` stops both.
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
@@ -28,10 +33,9 @@ use tracing::warn;
 
 use super::poi::{self, Claims, Poi, PointsOfInterest};
 use super::settlement::{Member, Role, VillageId, Villages, enrol};
-use super::{NITWIT, is_child, standing};
+use super::standing;
 use crate::ecs::resources::TickCounter;
 use crate::entity::EntityRandom;
-use crate::entity::mob::events::is_family;
 use crate::entity::mob::{ActorReference, SpawnCause, spawn_mob_as};
 use crate::entity::systems::BlockSource;
 use crate::entity::systems::physics::collides_with_blocks;
@@ -47,8 +51,13 @@ const GOLEM_BEDS: usize = 20;
 const VILLAGERS_PER_GOLEM: usize = 10;
 /// A villager worked lately if it did within this many ticks: a day.
 const WORK_MEMORY_TICKS: u64 = 24_000;
-/// One tick in this many tries to place a wanted golem or cat.
+/// One tick in this many brings a wanted golem.
 const GOLEM_CHANCE: u32 = 700;
+/// Ticks between two cats of a village.
+const CAT_TICKS: u64 = 1_200;
+/// Random columns tried for one golem or cat: no beat of BDS's cats was missed for want
+/// of a place, with beds standing in that square.
+const COLUMNS: usize = 10;
 /// How far from the middle of the village it tries (sideways, up and down).
 const GOLEM_REACH: (i32, i32) = (8, 6);
 /// The free room a golem needs.
@@ -115,8 +124,12 @@ pub fn tick_villages(
         if village.census.wants_golem {
             wanting.push((id, GOLEM));
         }
-        if village.census.wants_cat {
-            wanting.push((id, CAT));
+        let next_cat = village.next_cat.get_or_insert(now + CAT_TICKS);
+        if *next_cat <= now {
+            *next_cat = now + CAT_TICKS;
+            if village.census.wants_cat {
+                wanting.push((id, CAT));
+            }
         }
     }
     for id in due.drain(..) {
@@ -127,11 +140,9 @@ pub fn tick_villages(
         .get_resource::<GameRules>()
         .is_none_or(|rules| rules.do_mob_spawning);
     for (id, newcomer) in wanting.drain(..) {
-        let tries = world
-            .resource_mut::<EntityRandom>()
-            .0
-            .gen_ratio(1, GOLEM_CHANCE);
-        if tries && spawns {
+        let random = &mut world.resource_mut::<EntityRandom>().0;
+        let comes = newcomer.role == Role::Cat || random.gen_ratio(1, GOLEM_CHANCE);
+        if comes && spawns {
             appear(world, id, newcomer);
         }
     }
@@ -185,10 +196,6 @@ fn wants_golem(world: &World, id: VillageId, beds: usize, now: u64) -> bool {
     if !villagers.iter().all(housed) {
         return false;
     }
-    let workers = villagers
-        .iter()
-        .filter(|&&mob| !is_child(world, mob) && !is_family(world, mob, NITWIT))
-        .count();
     let worked = villagers
         .iter()
         .filter(|&&mob| {
@@ -196,7 +203,7 @@ fn wants_golem(world: &World, id: VillageId, beds: usize, now: u64) -> bool {
             last.is_some_and(|last| last.0 + WORK_MEMORY_TICKS > now)
         })
         .count();
-    worked * 4 >= workers * 3
+    worked * 4 >= villagers.len() * 3
 }
 
 /// Whether the village `id` has fewer cats than its owned beds call for.
@@ -215,7 +222,7 @@ fn wants_cat(world: &World, id: VillageId) -> bool {
     villages.cats(id) < (owned / BEDS_PER_CAT).min(MOST_CATS)
 }
 
-/// Try to place `newcomer` in the village `id`.
+/// Have `newcomer` appear in the village `id`, if one of the columns tried has room.
 fn appear(world: &mut World, id: VillageId, newcomer: Newcomer) {
     let Some(centre) = world
         .resource::<Villages>()
@@ -224,20 +231,9 @@ fn appear(world: &mut World, id: VillageId, newcomer: Newcomer) {
     else {
         return;
     };
-    let (sideways, up) = GOLEM_REACH;
-    let rng = &mut world.resource_mut::<EntityRandom>().0;
-    let x = centre.x + rng.gen_range(-sideways..=sideways);
-    let z = centre.z + rng.gen_range(-sideways..=sideways);
-    let yaw = rng.gen_range(0.0f32..360.0);
-    let Some(ground) = highest_floor(world, IVec3::new(x, centre.y + up, z), 2 * up + 1) else {
+    let Some((feet, yaw)) = (0..COLUMNS).find_map(|_| place(world, centre, newcomer.room)) else {
         return;
     };
-    let feet = ground.as_dvec3() + DVec3::new(0.5, 1.0, 0.5);
-    let half = newcomer.room.with_y(0.0) / 2.0;
-    let room = Aabb::new(feet - half, feet + half + DVec3::Y * newcomer.room.y);
-    if collides_with_blocks(&*world, room) {
-        return;
-    }
     let reference = ActorReference {
         identifier: newcomer.identifier.into(),
         event: Some(newcomer.event.into()),
@@ -263,6 +259,21 @@ fn appear(world: &mut World, id: VillageId, newcomer: Newcomer) {
         }
         Err(error) => warn!(%error, "a village could not make its golem or cat"),
     }
+}
+
+/// Try one random column near `centre`: where feet can be there with `room` free, and
+/// which way they face.
+fn place(world: &mut World, centre: IVec3, room: DVec3) -> Option<(DVec3, f32)> {
+    let (sideways, up) = GOLEM_REACH;
+    let rng = &mut world.resource_mut::<EntityRandom>().0;
+    let x = centre.x + rng.gen_range(-sideways..=sideways);
+    let z = centre.z + rng.gen_range(-sideways..=sideways);
+    let yaw = rng.gen_range(0.0f32..360.0);
+    let ground = highest_floor(world, IVec3::new(x, centre.y + up, z), 2 * up + 1)?;
+    let feet = ground.as_dvec3() + DVec3::new(0.5, 1.0, 0.5);
+    let half = room.with_y(0.0) / 2.0;
+    let space = Aabb::new(feet - half, feet + half + DVec3::Y * room.y);
+    (!collides_with_blocks(&*world, space)).then_some((feet, yaw))
 }
 
 /// The highest block with a collision box from `top` down, at most `depth`

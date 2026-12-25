@@ -2187,7 +2187,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a broken stand drops whole stacks, not random parts: `crafting.brewing`
 - a bubble column is water to a rule without disallow_spawns_in_bubble, and to one that wants no water: `mobs.natural_spawning`
 - a camera's own aim assist counts instead of what /aimassist set until the client leaves it: `interface.camera`
-- a cat for every four beds villagers own, at most 5, every cat in the village counted (Minecraft Wiki); it is tried as often as a golem: `mobs.villages`
 - a chest in the way of the portal or of a tower that comes back drops what it holds, not itself: not measured: `mobs.end_fight`
 - a chunk that is not loaded gives no light: light that came from it or through it goes when it unloads: `world.lighting`
 - a click with anything in hand ties the led mobs to a fence, unless the player sneaks with an item: `mobs.leads`
@@ -2209,6 +2208,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a flaming arrow and a use of an item with Fire Aspect light TNT, campfires and candles; the use wears the item by 1 (Minecraft Wiki): `crafting.enchantments`
 - a furnace recipe named for the grid or the book is refused (BDS not asked): `crafting.crafting_grid`
 - a furnace that breaks gives the experience hoppers left in it and that of its output (Java Edition): `player.experience`
+- a golem takes 20 beds, 10 villagers with a bed each and one tick in 700 (Minecraft Wiki), a child counts as one without work, and what golems and trades do to a standing: docs/research/mob-runtime-constants.md: `mobs.villages`
 - a hanging column falls when it loses its hold; its tip deals 6 a block after the first, or its length if longer, at most 40 (Java Edition): `world.falling_blocks`
 - a head is under water when the eyes are, by the rule of the breath; a move of 8 blocks in a tick is a teleport: `interface.sounds_particles`
 - a hit that absorption takes whole hurt all the same: its sound, its enchantments and the wear of weapon and armour follow, and it costs the victim food, and an arrow is used up instead of bouncing: `player.combat`
@@ -2285,6 +2285,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a tier the trader reached shows on the next screen at once, and on the trader 40 ticks after the customer left, with 200 ticks of regeneration (Minecraft Wiki): `crafting.trading`
 - a vanilla item without a pack document cannot be replaced: `platform.addons`
 - a view cuts its corners off at its radius and a quarter chunks more: BDS sends 153 to 161 columns at radius 6 and 237 to 257 at 8, differently in each session, and 113 in one at 5, here always 157, 257 and 109: `world.chunk_ticking`
+- a village has a cat for every four beds villagers own, at most 5, every cat in it counted (Minecraft Wiki; that four beds bring one and three none is measured): `mobs.villages`
 - a village lives with a player within 136 blocks (villagers take jobs): BDS's took one with a player 128 blocks away and none with one 144 away: `mobs.villages`
 - a villager that was infected and cured is a newcomer again, and brings each known player 5: `mobs.villages`
 - a visitor has none of the six member abilities: `player.abilities_permissions`
@@ -2444,7 +2445,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the document of a spline: root minecraft:camera_spline, in cameras/splines or camera/splines: `interface.camera`
 - the first value of a state and of a trait is the default; a saved block takes the defaults of states its pack gained: `platform.addons`
 - the gateway opens in the tick of the portal, on BDS 5 to 13 ticks later; a tower of a respawn stays while everything around it goes, on BDS it is air for a tick: `mobs.end_fight`
-- the golem rule and what golems and trades do to a standing, as in docs/research/mob-runtime-constants.md: `mobs.villages`
 - the hook is removed more than 32 blocks from its owner and 1,200 ticks after it stuck in a block: `player.fishing`
 - the hook stays out while its owner sleeps: `player.fishing`
 - the job sites of librarians, leatherworkers and weaponsmiths weigh 5 in the saved village: `mobs.villages`

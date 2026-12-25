@@ -271,6 +271,8 @@ pub struct Village {
     /// Who hurt its villagers a moment ago.
     pub aggressors: Vec<Aggressor>,
     pub census: Census,
+    /// The tick it may get its next cat; `None` before its first tick.
+    pub(super) next_cat: Option<u64>,
     /// When its standings fade next.
     pub(super) fades: Option<Fades>,
     /// Its records, once it has any.
@@ -482,6 +484,7 @@ impl Villages {
             standings: Standings::default(),
             aggressors: Vec::new(),
             census: Census::default(),
+            next_cat: None,
             fades: None,
             record: None,
         };

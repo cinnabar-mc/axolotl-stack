@@ -867,6 +867,108 @@ fn a_working_village_makes_one_golem() {
     assert_eq!(count_of(&mut a, GOLEM), 1);
 }
 
+/// Golems and cats come to the villages they come to on BDS 1.26.51, each taken away at
+/// once: golems when three in four of all villagers worked, a nitwit counted, and a cat
+/// every 1,200 ticks to the tick from four beds on.
+#[test]
+fn golems_and_cats_come_to_a_village_as_on_bds() {
+    #[derive(serde::Deserialize)]
+    struct Recording {
+        villages: std::collections::BTreeMap<String, Vec<Session>>,
+    }
+    /// When and where each came.
+    #[derive(serde::Deserialize)]
+    struct Session {
+        iron_golems: Vec<(u64, f64, f64, f64)>,
+        cats: Vec<(u64, f64, f64, f64)>,
+    }
+    const CAT: &str = "minecraft:cat";
+    const BEAT: u64 = 1200;
+    let recording: Recording = serde_json::from_str(include_str!(
+        "../../../../../unastar-data/data/measured/technical/village_newcomers.json"
+    ))
+    .unwrap();
+    assert_eq!(recording.villages.len(), 8);
+    for (scene, sessions) in recording.villages {
+        let numbers: Vec<i32> = scene
+            .split([' ', ','])
+            .filter_map(|word| word.parse().ok())
+            .collect();
+        let [beds, people, working] = numbers[..] else {
+            panic!("{scene}");
+        };
+        let mut a = village(47, WORK);
+        for index in 0..beds {
+            put_bed(
+                &mut a,
+                IVec3::new(index % 10 * 2 - 10, 64, index / 10 * 4 + 1),
+            );
+        }
+        let mobs: Vec<Entity> = (0..people)
+            .map(|index| {
+                let row = f64::from(index / 10);
+                let feet = DVec3::new(f64::from(index % 10 * 2) - 9.5, SURFACE, -3.5 - row);
+                let mob = villager(&mut a, UNSKILLED, feet);
+                look(&mut a, mob);
+                assert!(claims(&mut a, mob).bed.is_some(), "{scene}: {index}");
+                mob
+            })
+            .collect();
+        if working == 7 {
+            // One of the three without work was a nitwit.
+            let world = a.world();
+            let kind = world.get::<MobKind>(mobs[9]).unwrap().0.clone();
+            let group = kind.definition.group("nitwit").unwrap();
+            let change = crate::entity::definition::GroupChange::Add(group);
+            crate::entity::definition::queue_group_change(world, mobs[9], change).unwrap();
+            apply_pending_definitions(world);
+        }
+        let id = village_of(&mut a, mobs[0]).unwrap();
+        let now = a.world().resource::<TickCounter>().current;
+        for &mob in &mobs[..working as usize] {
+            a.world().entity_mut(mob).insert(LastWorked(now));
+        }
+        let middle = {
+            let villages = a.world().resource::<Villages>();
+            villages.get(id).unwrap().bounds().centre()
+        };
+        // The village alone. Only here may mobs appear by themselves.
+        a.world().resource_mut::<GameRules>().do_mob_spawning = true;
+        let mut came = [Vec::new(), Vec::new()];
+        for tick in 1..=8000u64 {
+            a.world().resource_mut::<TickCounter>().current += 1;
+            a.world().run_system_once(tick_villages).unwrap();
+            for (kind, came) in [GOLEM, CAT].into_iter().zip(&mut came) {
+                let world = a.world();
+                let mut there = world.query::<(Entity, &MobKind, &Position)>();
+                let one = there
+                    .iter(world)
+                    .find(|(_, of, _)| &*of.0.identifier == kind)
+                    .map(|(mob, _, position)| (mob, position.0));
+                let Some((mob, feet)) = one else { continue };
+                let aside = (feet.floor().as_ivec3() - middle).with_y(0).abs();
+                assert!(aside.max_element() <= 8, "{scene}: {kind} at {feet}");
+                came.push(tick);
+                world.despawn(mob);
+            }
+        }
+        let [golems, cats] = came;
+        for session in &sessions {
+            // When one comes is chance: one tick in 700, by the Minecraft Wiki.
+            assert_eq!(golems.is_empty(), session.iron_golems.is_empty(), "{scene}");
+            assert_eq!(cats.is_empty(), session.cats.is_empty(), "{scene}");
+            // Where they were left, once the only cat it may have was still there.
+            let mut beats = session.cats.windows(2).map(|two| two[1].0 - two[0].0);
+            assert!(beats.all(|gap| gap % BEAT == 0), "{scene}");
+        }
+        assert!(
+            cats.windows(2).all(|two| two[1] - two[0] == BEAT),
+            "{scene}"
+        );
+        assert!(cats.is_empty() || cats.len() >= 6, "{scene}: {cats:?}");
+    }
+}
+
 /// Two villagers have as many children as there are free beds and bread for, no sooner
 /// one after the other than on BDS, and each child costs both three loaves: as many as on BDS
 /// 1.26.51 with the same beds and bread, in every session.
