@@ -94,7 +94,7 @@ pub fn run(ctx: &mut CommandContext<'_>, args: TitleArgs) -> CommandResult {
                 TitleSlot::Subtitle => TitleType::Subtitle,
                 TitleSlot::Actionbar => TitleType::Actionbar,
             };
-            let text = expand(ctx, &text);
+            let text = expand(ctx, &text)?;
             (player, Action::Text(kind, text))
         }
         TitleArgs::Times {

@@ -24,8 +24,7 @@
 //! point (`jolyne::auth::ClientData::validate`).
 
 mod check;
-use check::plain;
-pub use check::{MAX_SKIN_BYTES, SkinRefusal, checked};
+pub use check::{MAX_SKIN_BYTES, SkinRefusal, checked, plain};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;

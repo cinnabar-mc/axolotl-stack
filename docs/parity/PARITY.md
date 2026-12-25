@@ -17,7 +17,7 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | [Blocks](#blocks) | 1477 | 0 | 284 | 594 | 432 | 167 | 78.3% |
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 69 | 244 | 1072 | 787 | 175 | 85.6% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 2076 | 0 | 0 | 100.0% |
-| [Commands](#commands) | 82 | 1 | 36 | 3 | 41 | 1 | 54.3% |
+| [Commands](#commands) | 82 | 1 | 36 | 7 | 37 | 1 | 54.3% |
 | [Protocol](#protocol) | 231 | 86 | 36 | 52 | 41 | 16 | 43.3% |
 | [World generation](#world-generation) | 1275 | 87 | 406 | 666 | 9 | 107 | 57.8% |
 | [Gameplay systems](#gameplay-systems) | 72 | 17 | 48 | 6 | 1 | 0 | 9.7% |
@@ -557,8 +557,8 @@ One row per command BDS 1.26.51 advertises in `AvailableCommands`: syntax, permi
 | Family | Rows | Missing | Partial | Done | Verified | N/A | Done+verified |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | admin | 7 | 0 | 4 | 1 | 2 | 0 | 42.9% |
-| any | 4 | 0 | 0 | 0 | 4 | 0 | 100.0% |
-| gamedirectors | 60 | 1 | 29 | 1 | 29 | 0 | 50.0% |
+| any | 4 | 0 | 0 | 2 | 2 | 0 | 100.0% |
+| gamedirectors | 60 | 1 | 29 | 3 | 27 | 0 | 50.0% |
 | host | 1 | 0 | 1 | 0 | 0 | 0 | 0.0% |
 | owner | 10 | 0 | 2 | 1 | 6 | 1 | 77.8% |
 
@@ -596,8 +596,10 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 
 - a command that gives a player the mode it already plays sends no UpdatePlayerGameType; measured only for survival right after default in a survival world: `gamemode`
 - a mob's chest, leg, foot and offhand pieces sound at the middle of its body or at its feet, as a player's do: `replaceitem`
+- a text over 16 selectors or 8 KiB with the names in is refused with commands.generic.invalidMessage: `title`
 - leather, chain, copper, gold and netherite armour make the vanilla equip sound named after the material (diamond, iron, elytra and shield are measured): `replaceitem`
 - the abilities of a visitor: none of the six a member has: `permission`
+- what a player says takes from its relay budget by its size with the names in, and is refused with commands.generic.too.many.requests when that is spent; over 16 selectors or 8 KiB of text are refused with commands.generic.invalidMessage: `me`, `tell`, `say`
 - which causes worn armour reduces, apart from entity_attack, and which ones Protection does, apart from melee: `damage`
 
 ## Protocol
@@ -646,14 +648,16 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a player's armour is sent whole after AddPlayer when it wears any, and on every change: `MobArmorEquipmentPacket`
 - a player's off hand is sent when it changes, as slot 1 of window 119 like a mob's: `MobEquipmentPacket`
 - a reported hand is shown once a tick, with what the server holds; no capture has a client reporting one: `MobEquipmentPacket`
+- a skin over 128 KiB is plain in the player lists of a join and follows in this packet: `PlayerSkinPacket`
 - an answer is split at 1024 entries or 128 KiB: `SubChunkRequestPacket`
 - an emote without a UUID, longer than 5 minutes or with more than 256 bytes of texts is dropped, and an XUID in it is the sender's: `EmotePacket`
 - an item that is not a block item (doors, hoppers, cakes, ...) is named by its native name key; measured for the flower pot, the oak sign, five minecarts and the end crystal only: `GuiDataPickItemPacket`
 - at most 16384 first answers a tick; the rest waits: `SubChunkRequestPacket`
-- at most 2 MiB, images at most 4096 a side, 65,536 values in the geometry; one change every 10 seconds, the newest; 20 MiB of changed skins a second for the server: `PlayerSkinPacket`
+- at most 2 MiB, images at most 4096 a side, 65,536 values in a geometry: over that a change is dropped without an answer, and a player that logs in with such a skin is shown whole in plain grey: `PlayerSkinPacket`
 - creative players may switch flying and spectators may start it; every other request is answered with the abilities the player has (BDS's answer is not measured): `RequestAbilityPacket`
 - everyone else online gets the change, with empty skin names: `PlayerSkinPacket`
 - item data over 2 KiB is not shown to viewers: `MobEquipmentPacket`
+- one change every 10 seconds for each 64 KiB of the skin, the newest; 1 MiB of skins a tick for the server, one receiver after the other: `PlayerSkinPacket`
 - only a player at operator level may send it, not about itself; a refused sender is shown the abilities the target keeps: `RequestPermissionsPacket`
 - standing signs of every wood give their sign item, as the oak one does: `GuiDataPickItemPacket`
 - the custom abilities are the low eight bits in the order of UpdateAbilities: `RequestPermissionsPacket`
@@ -821,7 +825,7 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 
 **player**
 
-- `player.abilities_permissions`: abilities follow the game mode; member and operator answer like BDS, visitor and custom levels are given by /permission set and the player list of the pause screen and enforced for breaking, placing, using blocks, containers, hurting by hand and with projectiles, and using items on actors; losing one closes the block's window, stops the break and wakes the sleeper; not enforced for splash potions or picking items up; no default permission level setting (BDS's default-player-permission-level); custom abilities are not saved
+- `player.abilities_permissions`: abilities follow the game mode; member and operator answer like BDS, visitor and custom levels are given by /permission set and the player list of the pause screen and enforced for breaking, placing, using blocks, containers, hurting by hand and with projectiles, and using items on actors; losing one closes the block's window and sign editor, stops the break and wakes the sleeper; not enforced for the chicks of thrown eggs, experience bottles, fire a water potion puts out or picking items up; no default permission level setting (BDS's default-player-permission-level); custom abilities are not saved
 - `player.block_breaking`: in creative, a PredictDestroyBlock without a StartDestroyBlock in its input is refused like one on air, which BDS was not seen doing; of the block action types BDS cannot read in an input only CreativeDestroyBlock was measured; this server sends the block changes of a tick after the next inputs' corrections, BDS before them
 - `player.block_placing`: how each block is placed, connects and is supported is in its own row (blocks) and its item's block_placer row (items), which list what is missing; bone meal follows public references
 - `player.books`: writing, signing and the interact text of a held book answer as in the BDS 1.26.51 book capture; no books on lecterns and no copying of a written book
@@ -854,6 +858,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a monster needs a brightness below 8 and no block light at its feet (confirmed on the 26.30 game build, not re-checked on 1.26.51): `mobs.natural_spawning`
 - a recipe taken with /recipe returns when the main inventory gets more of its item, not while the item is only held or moves between the slots, the cursor, the crafting grid, the armour and the off hand; the chest recipe also returns when a tenth slot fills again or any item arrives while ten are full: `crafting.recipe_book`
 - a sleeping player is hit as the 0.2-block box its viewers are sent, lying on the mattress: `world.explosions`
+- a splash potion or tipped arrow of a player that may not hurt someone gives it no effect at all, a good one neither: `player.abilities_permissions`
 - a swimmer at the surface steers towards its look, drifts or holds its height: no rule fits the BDS runs yet, so the copy follows its client between them: `player.movement`
 - a swimmer holding the jump key steers and rises 0.04 more: no BDS run has one, so the copy follows its client with or without the steering: `player.movement`
 - a visitor has none of the six member abilities: `player.abilities_permissions`
@@ -885,6 +890,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the payment slot takes only lapis lazuli: `crafting.enchanting`
 - the slots take only items that wear or carry enchantments: `crafting.grindstone`
 - using an item on an actor needs the doors-and-switches ability, and a crafting table or another station the open-containers one: `player.abilities_permissions`
+- what a player says takes from its relay budget by its size with the names in, and is refused with commands.generic.too.many.requests when that is spent; over 16 selectors or 8 KiB of text are refused with commands.generic.invalidMessage: `interface.chat`
 - with doTileDrops off a block drops no items either when it pops, is washed away, is broken by an explosion or by a mob, or is snow dug with a shovel (BDS: only a survival player's breaks and the destroy mode of /setblock and /fill are measured): `world.game_rules`
 - with doTileDrops off a container that is mined, destroyed, popped or exploded still drops what it holds (BDS: only a chest replaced by /setblock or /fill with air is measured, and nothing falls out of it): `world.game_rules`
 - with doTileDrops off a falling block that cannot land still drops as an item: `world.game_rules`

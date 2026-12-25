@@ -58,6 +58,7 @@ pub(super) fn on_hit(
     }
     if let Target::Actor(actor) = target
         && rules.arrow_effect
+        && owner.is_none_or(|owner| may_hurt(world, owner, actor))
         && let Some(potion) = world.get::<super::ArrowPotion>(projectile).copied()
     {
         arrow_effect(world, potion, actor);

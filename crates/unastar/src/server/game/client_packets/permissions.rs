@@ -128,14 +128,15 @@ pub fn may(world: &World, player: Entity, ability: Ability) -> bool {
     access_of(world, player).has(ability)
 }
 
-/// Whether `attacker`, when it is a player, may hurt `target`.
+/// Whether `attacker`, when it is a player, may hurt `target` or give it an
+/// effect with what it shot or threw. Itself it may.
 pub fn may_hurt(world: &World, attacker: Entity, target: Entity) -> bool {
     let ability = if world.get::<Player>(target).is_some() {
         Ability::AttackPlayers
     } else {
         Ability::AttackMobs
     };
-    world.get::<Player>(attacker).is_none() || may(world, attacker, ability)
+    attacker == target || world.get::<Player>(attacker).is_none() || may(world, attacker, ability)
 }
 
 /// Gives `player` an access: the operator marker the commands look at and,
@@ -144,7 +145,7 @@ pub fn may_hurt(world: &World, attacker: Entity, target: Entity) -> bool {
 ///
 /// What the player is doing with an ability it loses ends here, because only
 /// its start is checked elsewhere: the window of a block closes, a break
-/// stops and a sleeper gets up. An item in use needs no end: anyone may eat,
+/// stops, a sign's editor counts as closed and a sleeper gets up. An item in use needs no end: anyone may eat,
 /// and what a drawn bow shoots is checked when it hits ([`may_hurt`]).
 /// Whatever is started once and then goes on (riding) belongs here too.
 pub fn set_access(world: &mut World, player: Entity, access: Access) {
@@ -156,6 +157,10 @@ pub fn set_access(world: &mut World, player: Entity, access: Access) {
     }
     if lost(Ability::Mine) {
         crate::server::game::blocks::abandon_break(world, player);
+    }
+    // An editor opens by placing a sign or by using one.
+    if lost(Ability::Build) || lost(Ability::DoorsAndSwitches) {
+        crate::server::game::signs::stop_editing(world, player);
     }
     if lost(Ability::DoorsAndSwitches) {
         wake(world, player, WakeCause::Woken);

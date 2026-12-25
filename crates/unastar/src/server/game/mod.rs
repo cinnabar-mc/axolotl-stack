@@ -1458,6 +1458,7 @@ impl GameServer {
         });
         self.send_join_packets(entity);
         self.announce_join(entity);
+        appearance::skin::owe_large_skins(self.ecs.world_mut(), entity);
         info!(session_id = data.session_id, "Player spawned as ECS entity");
         Ok(entity)
     }

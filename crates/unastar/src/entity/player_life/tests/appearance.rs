@@ -682,37 +682,167 @@ fn skin_changes_are_rate_limited_and_the_newest_wins() {
     assert_eq!(skins(&drain(&mut viewer)), ["later-9"]);
 }
 
-/// Large skins of several players are sent one after the other, each paid
-/// off before the next.
-#[test]
-fn shown_skins_wait_for_the_ones_before_them() {
-    let large = |id: &str| SerializedSkinRef {
+fn large_skin(id: &str) -> SerializedSkinRef {
+    SerializedSkinRef {
         image_data: image(640),
         ..new_skin(id)
-    };
+    }
+}
+
+/// A large skin is copied for one receiver a tick at most, and each gets it
+/// once.
+#[test]
+fn a_large_skin_goes_out_one_receiver_at_a_time() {
     let mut h = harness(Difficulty::Normal);
-    let mut viewer = h.viewer();
+    let mut others: Vec<Joined> = (VIEWER..VIEWER + 4)
+        .map(|session| {
+            let at = HOME + DVec3::X * (session - SESSION) as f64;
+            join(&mut h.server, session, &format!("Other{session}"), at, None)
+        })
+        .collect();
     let (checks, mut jobs, done) = SkinChecks::by_hand();
     h.world().insert_resource(checks);
-    h.route(skin_change(SESSION, large("steve")));
-    h.route_as(VIEWER, skin_change(VIEWER, large("alex")));
+    h.route(skin_change(SESSION, large_skin("large")));
     h.tick();
-    while let Ok(job) = jobs.try_recv() {
-        assert!(done.send(job.check()).is_ok());
+    let job = jobs.try_recv().expect("handed over");
+    assert!(done.send(job.check()).is_ok());
+    for other in &mut others {
+        assert!(skins(&drain(other)).is_empty());
     }
-    let mut shown = |h: &mut Harness| {
-        h.drain()
-            .into_iter()
-            .chain(drain(&mut viewer))
-            .filter(|packet| matches!(packet, McpePacketData::PlayerSkinPacket(_)))
-            .count()
-    };
+    let mut got = vec![0; others.len()];
+    for tick in 0..10 {
+        h.tick();
+        let mut sent = 0;
+        for (other, got) in others.iter_mut().zip(&mut got) {
+            let shown = skins(&drain(other));
+            assert!(shown.iter().all(|id| id == "large"));
+            sent += shown.len();
+            *got += shown.len();
+        }
+        assert!(sent <= 1, "{sent} copies in tick {tick}");
+    }
+    assert_eq!(got, [1; 4]);
+}
+
+/// The turn of a skin grows with its size, so that nobody can keep the
+/// others' connections busy.
+#[test]
+fn a_large_skins_turn_is_longer() {
+    let mut h = harness(Difficulty::Normal);
+    let (checks, mut jobs, done) = SkinChecks::by_hand();
+    h.world().insert_resource(checks);
+    h.route(skin_change(SESSION, large_skin("large")));
     h.tick();
-    assert_eq!(shown(&mut h), 1);
+    assert!(done.send(jobs.try_recv().unwrap().check()).is_ok());
+    h.route(skin_change(SESSION, new_skin("next")));
+    // 1.6 MB take 26 turns of a small skin.
+    h.ticks(3 * SKIN_CHANGE_TICKS as usize);
+    assert!(jobs.try_recv().is_err());
+    let player = h.player;
+    h.world().entity_mut(player).remove::<NextSkinChange>();
     h.tick();
-    assert_eq!(shown(&mut h), 0, "1.6 MB take two ticks");
+    assert!(jobs.try_recv().is_ok(), "it was only waiting");
+}
+
+/// A client whose connection has no room gets the skin once it has.
+#[test]
+fn a_skin_a_slow_client_missed_is_sent_later() {
+    let mut h = harness(Difficulty::Normal);
+    let mut viewer = h.viewer();
+    let filler = McpePacket::from(SetDifficultyPacket { difficulty: 1 });
+    {
+        let session = h
+            .world()
+            .get::<crate::entity::components::PlayerSession>(viewer.entity)
+            .unwrap();
+        while session.outbound_tx.try_send(filler.clone()).is_ok() {}
+    }
+    h.route(skin_change(SESSION, new_skin("missed")));
+    h.settle_skins();
+    h.ticks(3);
+    assert!(skins(&drain(&mut viewer)).is_empty());
     h.tick();
-    assert_eq!(shown(&mut h), 1);
+    assert_eq!(skins(&drain(&mut viewer)), ["missed"]);
+    h.ticks(3);
+    assert!(skins(&drain(&mut viewer)).is_empty());
+}
+
+/// The player lists of a join are built in one tick: a large skin is left out
+/// of them and follows.
+#[test]
+fn large_skins_follow_the_player_lists_of_a_join() {
+    /// The skin id a player list shows for `session`.
+    fn listed(packets: &[McpePacketData], session: u64) -> Option<String> {
+        packets.iter().rev().find_map(|packet| match packet {
+            McpePacketData::PlayerListPacket(list) => {
+                list.entries.iter().find_map(|entry| match entry {
+                    PlayerListPacketEntriesItem::AddEntry(entry)
+                        if entry.uuid.to_string() == uuid(session) =>
+                    {
+                        Some(entry.serialized_skin.id.to_string())
+                    }
+                    _ => None,
+                })
+            }
+            _ => None,
+        })
+    }
+    let mut h = harness(Difficulty::Normal);
+    let player = h.player;
+    let large = |id: &str| crate::server::game::roster::checked(large_skin(id)).unwrap();
+    h.world()
+        .get_mut::<RosterEntry>(player)
+        .unwrap()
+        .0
+        .serialized_skin = large("steve");
+
+    let mut entry = RosterEntry::new(
+        uuid(VIEWER).parse().unwrap(),
+        VIEWER as i64,
+        "Alex",
+        None,
+        &jolyne::auth::ClientData::default(),
+        0,
+    );
+    entry.0.serialized_skin = large("alex");
+    let (outbound_tx, mut rx) = tokio::sync::mpsc::channel(1 << 16);
+    h.server
+        .spawn_player_with_entry(
+            PlayerSpawnData {
+                session_id: VIEWER,
+                display_name: "Alex".into(),
+                xuid: None,
+                uuid: Some(uuid(VIEWER)),
+                runtime_id: VIEWER as i64,
+                position: eyes(HOME + DVec3::X),
+                outbound_tx,
+                saved_data: None,
+                chunk_radius: 2,
+            },
+            Some(entry),
+        )
+        .expect("valid player spawn");
+    let mut alex = Vec::new();
+    let mut steve = Vec::new();
+    for _ in 0..6 {
+        h.tick();
+        alex.extend(std::iter::from_fn(|| {
+            rx.try_recv().ok().map(|packet| packet.data)
+        }));
+        steve.extend(h.drain());
+    }
+    assert_eq!(listed(&alex, VIEWER).as_deref(), Some("alex"), "its own");
+    assert_eq!(listed(&alex, SESSION).as_deref(), Some("plain"));
+    assert_eq!(skins(&alex), ["steve"]);
+    assert_eq!(listed(&steve, VIEWER).as_deref(), Some("plain"));
+    let followed: Vec<&str> = steve
+        .iter()
+        .filter_map(|packet| match packet {
+            McpePacketData::PlayerSkinPacket(change) => Some(&*change.serialized_skin.id),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(followed, ["alex"]);
 }
 
 fn bite(target: u64, data: i32) -> ActorEventPacket {
@@ -1289,7 +1419,7 @@ fn a_player_that_loses_its_abilities_stops_what_it_was_doing() {
 }
 
 /// An arrow does not do what its shooter may not, whenever the bow was
-/// drawn.
+/// drawn: not its hit, nor what a tip of harming adds.
 #[test]
 fn a_visitors_arrow_hurts_nobody() {
     let mut h = harness(Difficulty::Normal);
@@ -1306,7 +1436,10 @@ fn a_visitors_arrow_hurts_nobody() {
             .unwrap() = crate::entity::components::Rotation::new(90.0, 25.0);
         let before = h.world().get::<Health>(cow).unwrap().current;
         let arrow = unastar_data::actor_identifiers::ActorType::Arrow;
-        crate::entity::projectile::launch(h.world(), player, arrow, None).expect("an arrow");
+        let arrow = crate::entity::projectile::launch(h.world(), player, arrow, None).unwrap();
+        // The aux value is the potion's data value plus one.
+        let harming = crate::entity::projectile::ArrowPotion(24);
+        h.world().entity_mut(arrow).insert(harming);
         h.ticks(5);
         let hurt = h.world().get::<Health>(cow).unwrap().current < before;
         assert_eq!(hurt, hurts, "{level}");
@@ -1350,4 +1483,38 @@ fn long_chat_messages_are_paid_off() {
     // 118 relays, of which 40 were left, at two a tick.
     h.ticks(60);
     assert_eq!(said(&mut h), 1);
+}
+
+/// A visitor's splash potion of harming hurts the visitor alone.
+#[test]
+fn a_visitors_splash_potion_reaches_nobody_else() {
+    let mut h = harness(Difficulty::Normal);
+    let viewer = h.viewer();
+    let player = h.player;
+    for (level, reaches) in [
+        (PermissionLevel::Visitor, false),
+        (PermissionLevel::Member, true),
+    ] {
+        set_access(h.world(), player, level.into());
+        // At the thrower's own feet, a block from Alex.
+        *h.world()
+            .get_mut::<crate::entity::components::Rotation>(player)
+            .unwrap() = crate::entity::components::Rotation::new(0.0, 90.0);
+        for of in [player, viewer.entity] {
+            h.world().get_mut::<Health>(of).unwrap().current = 20.0;
+        }
+        let potion = unastar_data::actor_identifiers::ActorType::SplashPotion;
+        let potion = crate::entity::projectile::launch(h.world(), player, potion, None).unwrap();
+        let harming = crate::entity::projectile::ProjectilePotion(23);
+        h.world().entity_mut(potion).insert(harming);
+        for _ in 0..40 {
+            h.tick();
+            if h.world().get_entity(potion).is_err() {
+                break;
+            }
+        }
+        let hurt = |h: &mut Harness, of| h.world().get::<Health>(of).unwrap().current < 20.0;
+        assert!(hurt(&mut h, player), "{level}: the thrower");
+        assert_eq!(hurt(&mut h, viewer.entity), reaches, "{level}: Alex");
+    }
 }

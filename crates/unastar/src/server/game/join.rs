@@ -153,8 +153,10 @@ impl GameServer {
         }));
         // Every online player, the joining one included, then each one's
         // abilities in the same order.
-        let _ = session.send(McpePacket::from(roster::add_packet(
+        let own = world.get::<roster::RosterEntry>(entity);
+        let _ = session.send(McpePacket::from(roster::join_list(
             online.iter().map(|(_, entry)| *entry),
+            own.map(roster::RosterEntry::uuid),
         )));
         for (player, _) in &online {
             if let Some(abilities) = player_abilities(world, *player) {
@@ -246,7 +248,7 @@ impl GameServer {
             }
             if let Some(session) = world.get::<PlayerSession>(*other) {
                 let _ = session.send(McpePacket::from(count.clone()));
-                let _ = session.send(McpePacket::from(roster::add_packet([entry])));
+                let _ = session.send(McpePacket::from(roster::join_list([entry], None)));
                 let _ = session.send(McpePacket::from(roster::adventure_settings()));
                 if let Some(abilities) = &abilities {
                     let _ = session.send(McpePacket::from(abilities.clone()));

@@ -29,30 +29,46 @@ pub struct RelayBudget {
     tick: u64,
 }
 
-/// Takes a relay of `bytes` from `player`'s budget: whether its packet may
-/// be sent on.
-pub fn take(world: &mut World, player: Entity, bytes: usize) -> bool {
+/// `player`'s budget with what the ticks since its last relay gave back.
+fn refilled(world: &World, player: Entity) -> RelayBudget {
     let now = world
         .get_resource::<crate::ecs::resources::TickCounter>()
         .map_or(0, |tick| tick.current);
-    let Ok(mut player) = world.get_entity_mut(player) else {
-        return false;
-    };
-    let mut budget = player.get::<RelayBudget>().copied().unwrap_or(RelayBudget {
-        left: RELAY_BURST,
-        tick: now,
-    });
+    let budget = world
+        .get::<RelayBudget>(player)
+        .copied()
+        .unwrap_or(RelayBudget {
+            left: RELAY_BURST,
+            tick: now,
+        });
     let ticks = i64::try_from(now.saturating_sub(budget.tick)).unwrap_or(i64::MAX);
-    budget.tick = now;
-    budget.left = budget
-        .left
-        .saturating_add(ticks.saturating_mul(RELAY_PER_TICK))
-        .min(RELAY_BURST);
+    RelayBudget {
+        left: budget
+            .left
+            .saturating_add(ticks.saturating_mul(RELAY_PER_TICK))
+            .min(RELAY_BURST),
+        tick: now,
+    }
+}
+
+/// Whether `player` has a relay left, without taking it: for one whose size
+/// is only known once it is made.
+pub fn any_left(world: &World, player: Entity) -> bool {
+    refilled(world, player).left > 0
+}
+
+/// Takes a relay of `bytes` from `player`'s budget: whether its packet may
+/// be sent on.
+pub fn take(world: &mut World, player: Entity, bytes: usize) -> bool {
+    let mut budget = refilled(world, player);
     let allowed = budget.left > 0;
     if allowed {
         let more = i64::try_from(bytes / RELAY_BYTES).unwrap_or(i64::MAX);
         budget.left = budget.left.saturating_sub(1).saturating_sub(more);
     }
+    let Ok(mut player) = world.get_entity_mut(player) else {
+        return false;
+    };
     player.insert(budget);
     allowed
 }
