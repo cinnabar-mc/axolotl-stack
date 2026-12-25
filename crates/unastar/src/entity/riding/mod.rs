@@ -46,6 +46,7 @@ pub use seats::{SeatData, seat_data, seat_riders};
 
 use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::{GameMode, PhysicsBody, Player, PlayerState, Position, Rotation};
+use crate::entity::geometry::feet_position;
 use crate::entity::mob::MobKind;
 use crate::entity::mob::components::{RideableConfig, SelfEvent};
 use crate::entity::mob::constants::{PLAYER_BOX_HEIGHT, PLAYER_BOX_WIDTH};
@@ -161,9 +162,9 @@ pub fn mount_of(world: &World, actor: Entity) -> Option<Entity> {
 /// boat or minecart has its rider's feet inside the floor: what falls from there,
 /// a body or an item, falls out of the world.
 pub fn above_floor(world: &World, rider: Entity, mut feet: DVec3) -> DVec3 {
-    let mount = mount_of(world, rider).and_then(|mount| world.get::<Position>(mount));
+    let mount = mount_of(world, rider).and_then(|mount| feet_position(world, mount));
     if let Some(mount) = mount {
-        feet.y = feet.y.max(mount.0.y);
+        feet.y = feet.y.max(mount.y);
     }
     feet
 }

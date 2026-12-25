@@ -1739,6 +1739,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - whether BDS stops passing on the actions of a client that repeats them, and at what rate, is not measured: `me`, `tell`, `say`
 - which structures a name covers follows minecraft.wiki (structure_names.json): `locate`
 - while held nothing is written to the world's files; query answers as when nothing is held until the save of the hold is done, and resume ends the hold before that too: `save`
+- who is sent to a rider arrives no lower than the feet of what it rides (question D25): `teleport`
 - without a duration the weather lasts 6000 to 18000 ticks: `weather`
 
 ### Commands limits of ours

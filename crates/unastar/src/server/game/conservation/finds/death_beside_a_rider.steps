@@ -1,0 +1,14 @@
+# The list of seed 8, cut down: a player that was sent to a piglin in a boat, whose feet
+# are far below the floor, dies there, and all it carried fell out of the world.
+format 1
+seed 8
+players Player1
+0 server /summon chest_boat chestboat 6.5 64 6.5
+0 server /summon piglin 6.5 64 6.5
+0 server /give Player1 bread 24
+0 server /give Player1 gold_ingot 12
+20 Player1 run /tp Player1 @e[type=piglin,c=1]
+21 Player1 run /kill Player1
+22 Player1 open
+45 Player1 respawn
+260 server settle
