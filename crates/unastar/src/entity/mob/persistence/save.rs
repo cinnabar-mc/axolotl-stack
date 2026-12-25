@@ -11,15 +11,15 @@ use crate::entity::components::{Health, OnGround, Position, Rotation, Tags, Velo
 use crate::entity::definition::DefinitionState;
 use crate::entity::definition::properties::{ActorProperties, NamedPropertyValue};
 use crate::entity::mob::MobKind;
-use crate::entity::mob::components::NameableConfig;
 use crate::entity::mob::components::spawn_entity::SpawnEntityTimers;
+use crate::entity::mob::components::{NameableConfig, Timer};
 use crate::entity::mob::interaction::naming::CustomName;
 use crate::entity::mob::life::ageing::BabyAge;
 use crate::entity::mob::state::{BreedCooldown, InLove, Persistent};
 
 use super::{
     FOLLOW_RANGE_ATTRIBUTE, HEALTH_ATTRIBUTE, KNOCKBACK_RESISTANCE_ATTRIBUTE, SPAWN_BONUS_MODIFIER,
-    SPAWN_BONUS_UUID,
+    SPAWN_BONUS_UUID, TIMER_FIRED, TIMER_REMAINING, TIMER_SPAN,
 };
 use crate::entity::mob::attributes::{FollowRange, KnockbackResistance};
 
@@ -159,6 +159,14 @@ pub(super) fn encode_mob(world: &World, mob: Entity, unique_id: i64) -> Vec<u8> 
     }
     if let Some(timers) = world.get::<SpawnEntityTimers>(mob) {
         put("entries", timers.to_nbt(now));
+    }
+    if let Some(timer) = world.get::<Timer>(mob) {
+        put(
+            TIMER_REMAINING,
+            NBTTag::Int(remaining_ticks(timer.deadline, now).into()),
+        );
+        put(TIMER_SPAN, NBTTag::Int(timer.span_ticks.into()));
+        put(TIMER_FIRED, NBTTag::Byte(u8::from(timer.fired).into()));
     }
     for (name, value) in crate::entity::mob::gear::persist::save(world, mob) {
         put(name, value);

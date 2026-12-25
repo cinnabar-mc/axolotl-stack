@@ -321,6 +321,23 @@ fn arrows_scatter_as_bds_scattered_them() {
     });
 }
 
+/// A dispenser's bone meal grows what a player's does.
+#[test]
+fn bone_meal_from_a_dispenser_grows_a_bush() {
+    with_world(GameMode::Survival, |h| {
+        loaded(h, "minecraft:dispenser", &[("minecraft:bone_meal", 1)]);
+        h.place(FRONT - IVec3::Y, "minecraft:dirt", &[]);
+        h.place(FRONT, "minecraft:sweet_berry_bush", &[]);
+        fire(h);
+        let grown = h.state(
+            "minecraft:sweet_berry_bush",
+            &[("growth", StateValue::Int(1))],
+        );
+        assert_eq!(block_at(h.world(), FRONT.into()), Some(grown));
+        assert_eq!(count(h, AT, "minecraft:bone_meal"), 0);
+    });
+}
+
 #[test]
 fn buckets_armour_and_tools_act_or_stay() {
     with_world(GameMode::Survival, |h| {
@@ -368,6 +385,55 @@ fn buckets_armour_and_tools_act_or_stay() {
         let effects = our_effects(h);
         assert_eq!(effects.len(), 1);
         assert_eq!(effects[0].0, "block.click.fail");
+    });
+}
+
+/// A lingering potion, a wind charge and a firework rocket fly as their
+/// actors, with what makes each of them work.
+#[test]
+fn potions_charges_and_rockets_fly_as_their_actors() {
+    use crate::entity::definition::flags::ActorFlags;
+    use crate::entity::mob::MobKind;
+    with_world(GameMode::Survival, |h| {
+        let fired = |h: &mut Harness, item: &str, actor: &str| {
+            loaded(h, "minecraft:dispenser", &[(item, 1)]);
+            fire(h);
+            assert_eq!(count(h, AT, item), 0, "{item}");
+            assert!(our_effects(h).iter().any(|(name, ..)| name == "1002"));
+            let world = h.world();
+            let actor = world
+                .query::<(Entity, &MobKind)>()
+                .iter(world)
+                .find(|(_, kind)| kind.0.identifier.as_ref() == actor)
+                .map(|(shot, _)| shot);
+            actor.unwrap_or_else(|| panic!("{item} did not fly"))
+        };
+        let potion = fired(
+            h,
+            "minecraft:lingering_potion",
+            "minecraft:lingering_potion",
+        );
+        let flags = h.world().get::<ActorFlags>(potion).unwrap();
+        assert!(
+            flags
+                .get(jolyne::valentine::actor_flags::LINGERING)
+                .unwrap()
+        );
+
+        // As fast as from a hand, and not lowered as from one.
+        let charge = fired(
+            h,
+            "minecraft:wind_charge",
+            "minecraft:wind_charge_projectile",
+        );
+        let speed = h.world().get::<Velocity>(charge).unwrap().0;
+        assert!((2.1..2.4).contains(&speed.length()), "{speed}");
+        let at = h.world().get::<Position>(charge).unwrap().0 - AT.as_dvec3();
+        assert!(at.x > 1.15 && at.y > 0.25, "{at}");
+
+        let rocket = fired(h, "minecraft:firework_rocket", "minecraft:fireworks_rocket");
+        let at = h.world().get::<Position>(rocket).unwrap().0 - AT.as_dvec3();
+        assert!((1.1..1.2).contains(&at.x) && at.y >= 0.5, "{at}");
     });
 }
 

@@ -11,9 +11,7 @@ use thiserror::Error;
 use unastar_data::actor_components::body;
 
 use super::blocks::NamedBlocks;
-use super::common::{
-    SelfEvent, SelfEventError, UnknownBlock, insert, insert_infallible, self_event,
-};
+use super::common::{SelfEvent, SelfEventError, UnknownBlock, insert_infallible, self_event};
 use crate::entity::components::AirSupply;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::definition::{ComponentError, ComponentKindsBuilder, DefinitionError};

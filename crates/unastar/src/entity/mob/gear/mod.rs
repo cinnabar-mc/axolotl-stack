@@ -24,7 +24,7 @@ use unastar_data::actor_components::body::EquipmentSlot;
 use unastar_data::armour::ArmourSlot;
 
 use crate::entity::mob::components::ItemMatcher;
-use crate::entity::mob::constants::SHIELD_ITEM;
+use crate::entity::mob::constants::{BANNER_TAG, SHIELD_ITEM};
 use crate::item::ItemStack;
 use crate::registry::item::ItemEntry;
 
@@ -112,6 +112,14 @@ pub fn worn_slot(item: &ItemEntry) -> Option<GearSlot> {
         return Some(GearSlot::from_armour(slot));
     }
     item.data().head.then_some(GearSlot::Head)
+}
+
+/// The slot illagers wear a banner in. The packs give a captain, whose gear
+/// table rolls a banner and a weapon, a drop chance of 1 for the chest slot:
+/// that is the banner's. (`/replaceitem` puts any item on a head, so the
+/// measured `armor_slots.json` does not say where a mob wears one.)
+pub fn banner_slot(item: &ItemEntry) -> Option<GearSlot> {
+    item.has_tag(BANNER_TAG).then_some(GearSlot::Chest)
 }
 
 /// The hand a picked-up `item_id` goes to: the shield to the off hand,

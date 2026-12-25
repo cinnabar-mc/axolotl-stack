@@ -6,7 +6,7 @@
 use crate::command::prelude::*;
 use crate::command::selector::normalize_type;
 use crate::entity::geometry::yaw_towards;
-use crate::entity::mob::interaction::naming::set_custom_name;
+use crate::entity::mob::interaction::naming::name_mob;
 use crate::entity::mob::leash::knot;
 use crate::entity::mob::{MobRegistry, MobSpawnError, SpawnCause, spawn_mob};
 use crate::world::weather::lightning;
@@ -155,7 +155,8 @@ pub fn run(ctx: &mut CommandContext<'_>, args: SummonArgs) -> CommandResult {
         crate::entity::definition::apply_pending_definitions(ctx.world);
     }
     if let Some(name) = name {
-        set_custom_name(&mut ctx.world.entity_mut(entity), &name);
+        name_mob(ctx.world, entity, &name, None);
+        crate::entity::definition::apply_pending_definitions(ctx.world);
     }
     success!("commands.summon.success")
 }

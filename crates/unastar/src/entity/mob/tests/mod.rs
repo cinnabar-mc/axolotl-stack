@@ -17,7 +17,10 @@
 //! air, climbing and the blocks that act on mobs ([`environment`]),
 //! the rabbit ([`rabbit`]), the goat ([`goat`]), the armadillo
 //! ([`armadillo`]), the wolf and the rules of every pet ([`pets`]), the cat
-//! and the ocelot ([`cats`]), and
+//! and the ocelot ([`cats`]),
+//! the raiders ([`raiders`]) and what each does alone: the witch against
+//! BDS sweeps ([`witch`]), the vindicator and pillager ([`illagers`]) and
+//! the evoker with its fangs ([`evoker`]), and
 //! shared behaviour checked mob by mob for every spawnable mob that uses it
 //! ([`facets`], [`spawnable_facets`], [`wild_facets`]).
 
@@ -32,10 +35,12 @@ mod doors;
 mod drowned;
 mod enderman;
 mod environment;
+mod evoker;
 mod facets;
 mod goat;
 mod golems;
 mod hostile;
+mod illagers;
 mod interaction;
 mod leads;
 mod passive;
@@ -43,6 +48,7 @@ mod pets;
 mod polar_bear;
 mod projectiles;
 mod rabbit;
+mod raiders;
 mod sensors;
 mod shooters;
 mod silverfish;
@@ -53,4 +59,5 @@ mod spider;
 mod storm;
 mod vex;
 mod wild_facets;
+mod witch;
 mod zombie;

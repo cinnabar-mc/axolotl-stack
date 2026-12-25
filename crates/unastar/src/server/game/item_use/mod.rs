@@ -1,4 +1,4 @@
-//! Using the held item in the air: eating, drinking, throwing, bows,
+//! Using the held item in the air: eating, drinking, throwing, fishing, bows,
 //! crossbows, tridents and opening a book and quill for writing.
 //!
 //! The client starts using an item with an `ItemUse` transaction of action
@@ -10,6 +10,7 @@
 //! has in the selected hotbar slot; the client's item description is not
 //! trusted.
 
+pub mod fishing;
 pub mod food;
 pub mod on_block;
 pub mod ranged;
@@ -74,6 +75,12 @@ pub enum UseKind {
     Hold,
     /// The goat horn: [`play_horn`].
     Instrument,
+    /// A firework rocket: pushes a glide (`entity::projectile::firework`).
+    Rocket,
+    /// An eye of ender: `entity::projectile::eye`.
+    EnderEye,
+    /// The fishing rod: cast the hook, or reel it in ([`fishing::use_rod`]).
+    Fish,
 }
 
 /// How an item is used in the air, from its data.
@@ -90,6 +97,14 @@ pub fn use_kind(stack: &ItemStack, books: &super::books::BookItems) -> Option<Us
     }
     if ranged::thrown(entry.identifier()).is_some() {
         return Some(UseKind::Throw);
+    }
+    match entry.identifier() {
+        "minecraft:firework_rocket" => return Some(UseKind::Rocket),
+        "minecraft:ender_eye" => return Some(UseKind::EnderEye),
+        _ => {}
+    }
+    if fishing::is_rod(stack) {
+        return Some(UseKind::Fish);
     }
     // The native use animation: 10 looks through a spyglass, 11 plays an
     // instrument.
@@ -312,6 +327,7 @@ fn handle(world: &mut World, player: Entity, request: UseRequest) {
             ranged::release_drawn(world, player, slot, &stack, drawn, using)
         }
         (Some(UseKind::Throw), UseRequest::UseAir, _) => ranged::throw(world, player),
+        (Some(UseKind::Fish), UseRequest::UseAir, _) => fishing::use_rod(world, player, &stack),
         (Some(UseKind::OpenBook), UseRequest::UseAir, _) => {
             super::books::open(world, player, slot, &stack)
         }
@@ -325,9 +341,26 @@ fn handle(world: &mut World, player: Entity, request: UseRequest) {
             play_horn(world, player, slot, &stack)
         }
         (Some(UseKind::Instrument), UseRequest::UseAir, Some(_)) => {}
+        (Some(UseKind::Rocket), UseRequest::UseAir, _) => {
+            if crate::entity::projectile::firework::launch_from_hand(world, player, &stack) {
+                use_up_one(world, player, slot, &stack);
+            }
+        }
+        (Some(UseKind::EnderEye), UseRequest::UseAir, _) => {
+            if crate::entity::projectile::eye::throw(world, player, &stack) {
+                use_up_one(world, player, slot, &stack);
+            }
+        }
         (_, UseRequest::Release | UseRequest::Consume, _) => stop_using(world, player),
         (None, UseRequest::UseAir, _) => {}
         (_, UseRequest::AttackAir | UseRequest::MissedSwing, _) => {}
+    }
+}
+
+/// Use up one item of `stack` in hotbar `slot`, outside creative.
+fn use_up_one(world: &mut World, player: Entity, slot: u8, stack: &ItemStack) {
+    if world.get::<GameMode>(player) != Some(&GameMode::Creative) {
+        set_slot(world, player, slot, stack.grow(-1));
     }
 }
 
@@ -425,6 +458,18 @@ pub enum TeleportCause {
     ChorusFruit = 2,
 }
 
+impl TeleportCause {
+    /// The actor type `MovePlayer` names as the source, as Bedrock numbers
+    /// them: a landing pearl's own (BDS 1.26.51
+    /// `testdata/bds-ender-pearl.jsonl`), else the player's.
+    const fn source_actor_type(self) -> i32 {
+        match self {
+            Self::Projectile => 4_194_391,
+            Self::ChorusFruit => 63,
+        }
+    }
+}
+
 /// Move a player to `feet` and tell its client (teleport mode).
 pub fn teleport(world: &mut World, player: Entity, feet: glam::DVec3, cause: TeleportCause) {
     // A teleport wakes a sleeper (`player_life::sleep`).
@@ -470,14 +515,14 @@ pub fn teleport(world: &mut World, player: Entity, feet: glam::DVec3, cause: Tel
         },
         y_head_rotation: rotation.head_yaw,
         position_mode: EnumsPlayerPositionModeComponentPositionMode::Teleport,
-        on_ground: false,
+        // A pearl lands its player on the ground (the same capture).
+        on_ground: cause == TeleportCause::Projectile,
         riding_runtime_id: ActorRuntimeId {
             actor_runtime_id: 0,
         },
         teleport_data: Some(MovePlayerTeleportData {
             teleportation_cause: cause as i32,
-            // Bedrock's actor type id of the player.
-            source_actor_type: 63,
+            source_actor_type: cause.source_actor_type(),
         }),
         tick: crate::entity::components::input_tick_of(world, player),
     });
@@ -558,5 +603,7 @@ mod shield_totem_tests;
 mod tests;
 #[cfg(test)]
 mod throw_tests;
+#[cfg(test)]
+mod thrown_tests;
 #[cfg(test)]
 mod tool_use_tests;

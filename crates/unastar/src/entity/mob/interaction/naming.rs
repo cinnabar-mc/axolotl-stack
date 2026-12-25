@@ -50,6 +50,24 @@ pub fn set_custom_name(mob: &mut EntityWorldMut<'_>, name: &str) {
     mob.insert((CustomName(name.to_owned()), Persistent));
 }
 
+/// [`set_custom_name`], then the event `minecraft:nameable` has for the name
+/// (a vindicator named "Johnny" attacks every mob but illagers, and stops
+/// once it gets another name; names are compared exactly). `player` used the
+/// name tag, if one was used.
+pub fn name_mob(world: &mut World, mob: Entity, name: &str, player: Option<Entity>) {
+    if name.is_empty() {
+        return;
+    }
+    set_custom_name(&mut world.entity_mut(mob), name);
+    let event = world
+        .get::<NameableConfig>(mob)
+        .and_then(|config| config.event(name))
+        .cloned();
+    if let Some(event) = event {
+        fire_self_event(world, mob, &event, player);
+    }
+}
+
 /// A name tag used on `target`: whether it named the mob.
 pub(super) fn apply_name_tag(
     world: &mut World,
@@ -63,13 +81,12 @@ pub(super) fn apply_name_tag(
     let Some(name) = custom_name(held).filter(|name| !name.is_empty()) else {
         return false;
     };
-    let Some(config) = world
+    if !world
         .get::<NameableConfig>(target)
-        .filter(|config| config.allow_name_tag_renaming)
-    else {
+        .is_some_and(|config| config.allow_name_tag_renaming)
+    {
         return false;
-    };
-    let event = config.event(&name).cloned();
+    }
     interaction_event(
         world,
         player,
@@ -77,10 +94,7 @@ pub(super) fn apply_name_tag(
         EnumsMinecraftEventingInteractionType::Naming,
     );
     swing_arm(world, player, "interact");
-    set_custom_name(&mut world.entity_mut(target), &name);
     use_held_item(world, player, None);
-    if let Some(event) = event {
-        fire_self_event(world, target, &event, Some(player));
-    }
+    name_mob(world, target, &name, Some(player));
     true
 }

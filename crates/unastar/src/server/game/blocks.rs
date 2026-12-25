@@ -168,6 +168,7 @@ fn process_auth_input_block_actions(
                 if super::utility::punched(world, player_entity, hit) {
                     trace!(pos = ?position, "The hit took what the block held");
                 } else if !creative {
+                    super::block_update::stepped::touched(world, hit);
                     start_breaking(world, player_entity, position, face);
                 } else if breaks_in_creative(world, player_entity)
                     && break_block(world, player_entity, position, true)
@@ -456,7 +457,9 @@ fn guard_input(
     state: &mut BreakingState,
 ) -> bool {
     let block = block_at(world, position).unwrap_or(*blocks::AIR);
-    if block != state.block {
+    if super::block_update::stepped::same_ore(world, block, state.block) {
+        state.block = block;
+    } else if block != state.block {
         state.retarget(block);
     }
     // The app always has the tick counter; a guard without it would count
@@ -646,6 +649,9 @@ fn held_block(world: &World, entity: Entity) -> Option<(u32, &crate::item::ItemS
     let registry = &world
         .get_resource::<super::types::BlockRegistryResource>()?
         .0;
+    if super::placement::places_nothing(stack.item_id()) {
+        return None;
+    }
     let block = super::placement::item_block_override(stack.item_id())
         .and_then(|name| registry.get_by_name(name))
         .or_else(|| registry.get_by_name(stack.item_id()))
@@ -1002,11 +1008,15 @@ fn apply_break_block(world: &mut World, breaking_player: Entity, x: i32, y: i32,
     let broken = super::containers::breaking(world, IVec3::new(x, y, z));
     let held = super::utility::breaking(world, IVec3::new(x, y, z));
 
-    // Set block to air
+    // Air takes its place, or the water it stood in.
+    let layer = layer_at(world, IVec3::new(x, y, z)).unwrap_or(*blocks::AIR);
+    let left = world
+        .get_resource::<super::types::BlockRegistryResource>()
+        .map_or(*blocks::AIR, |registry| {
+            super::liquids::stored(&registry.0, original_block_id, layer, *blocks::AIR).0
+        });
     if let Some(mut chunk_data) = world.get_mut::<crate::world::ecs::ChunkData>(chunk_entity) {
-        chunk_data
-            .inner
-            .set_block(local_x, local_y, local_z, *blocks::AIR);
+        chunk_data.inner.set_block(local_x, local_y, local_z, left);
     } else {
         return;
     }
@@ -1021,14 +1031,24 @@ fn apply_break_block(world: &mut World, breaking_player: Entity, x: i32, y: i32,
         chunk_entity,
         block_pos: IVec3::new(x, y, z),
         old_block: original_block_id,
-        new_block: *blocks::AIR,
+        new_block: left,
     });
 
     world.write_message(BlockBroadcastEvent {
         chunk_entity,
         block_pos: IVec3::new(x, y, z),
-        new_block: *blocks::AIR,
+        new_block: left,
     });
+    // The water is the block now: without this viewers keep it in the liquid
+    // layer too, and see it there once the block's water is gone.
+    if layer != *blocks::AIR {
+        let emptied = Stored {
+            chunk: chunk_entity,
+            block: left,
+            layer: Some(*blocks::AIR),
+        };
+        super::liquids::send_layer(world, &emptied, IVec3::new(x, y, z));
+    }
 
     super::falling::schedule_gravity_checks(world, IVec3::new(x, y, z));
 
@@ -1385,6 +1405,7 @@ fn interact_with_block(
     if sneaking_with_item(world, entity) {
         return None;
     }
+    super::block_update::stepped::touched(world, clicked);
     let held = held_item(world, entity).filter(|stack| !stack.is_empty());
     let held_id = held.as_ref().map(|stack| stack.item_id().to_owned());
     super::signs::used(world, entity, clicked, held_id.as_deref())
@@ -1501,13 +1522,22 @@ pub(crate) fn set_block(world: &mut World, pos: IVec3, block_runtime_id: u32, pl
 /// layer is sent, even when the liquid layer changed. BDS 1.26.51 sends no
 /// liquid-layer update when a command sets a block that keeps water into
 /// water, or air over a waterlogged block (the client keeps or drops the
-/// water itself; `tools/bds-sweep/scripts/liquid-layer-writes.txt`).
+/// water itself; `tools/bds-sweep/scripts/liquid-layer-writes.txt`). Water a
+/// block brings into a dry place is sent: the client cannot know of it.
 pub(crate) fn set_block_by_command(world: &mut World, pos: IVec3, block_runtime_id: u32) {
+    let was_dry = world
+        .get_resource::<super::types::BlockRegistryResource>()
+        .is_some_and(|registry| {
+            [block_at(world, (pos.x, pos.y, pos.z)), layer_at(world, pos)]
+                .into_iter()
+                .flatten()
+                .all(|state| registry.0.liquid_state(state).is_none())
+        });
     let Some(stored) = store_block(world, pos, block_runtime_id, true) else {
         return;
     };
     let block_layer = Stored {
-        layer: None,
+        layer: stored.layer.filter(|_| was_dry),
         ..stored
     };
     send_block(world, &block_layer, pos, false);
@@ -1764,6 +1794,12 @@ pub(crate) fn pop_block(world: &mut World, pos: IVec3, state: u32) {
 /// ([`super::block_drops::washed_drops`]).
 pub(crate) fn wash_block(world: &mut World, pos: IVec3, state: u32) {
     break_loose(world, pos, state, super::block_drops::washed_drops);
+}
+
+/// [`pop_block`] for a block that lost its hold
+/// ([`super::block_drops::unheld_drops`]).
+pub(crate) fn pop_unheld_block(world: &mut World, pos: IVec3, state: u32) {
+    break_loose(world, pos, state, super::block_drops::unheld_drops);
 }
 
 fn break_loose(

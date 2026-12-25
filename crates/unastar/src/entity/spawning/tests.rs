@@ -487,11 +487,17 @@ type TestServer = (GameServer, mpsc::Receiver<jolyne::valentine::McpePacket>);
 
 #[test]
 fn zombies_spawn_in_herds_of_two_to_four_at_night_within_the_caps() {
-    // Spiders share the monster cap with zombies; this seed draws zombie
-    // herds of more than one before the cap fills.
-    let (mut server, mut rx) =
-        monster_server_seeded(&Terrain::plains(2), MIDNIGHT, Difficulty::Easy, 8);
-    let herds = watch_zombies(&mut server, &mut rx, 4000);
+    // Spiders and witches share the monster cap with zombies: some seeds
+    // draw no zombie herd of more than one before the cap fills.
+    let mut herds = Vec::new();
+    for seed in 8..14 {
+        let (mut server, mut rx) =
+            monster_server_seeded(&Terrain::plains(2), MIDNIGHT, Difficulty::Easy, seed);
+        herds.extend(watch_zombies(&mut server, &mut rx, 4000));
+        if herds.iter().any(|herd| herd.count >= 2) {
+            break;
+        }
+    }
     assert!(!herds.is_empty(), "zombies spawned at night");
     for herd in &herds {
         // The cap or a refused member can cut a herd short.
@@ -503,6 +509,47 @@ fn zombies_spawn_in_herds_of_two_to_four_at_night_within_the_caps() {
         herds.iter().any(|herd| herd.count >= 2),
         "a herd of at least two spawned: {herds:?}"
     );
+}
+
+/// The witch's spawn rule, with the other monsters taken out of the draw
+/// (it has 5 of about 500 weights): alone on the dark surface, never by
+/// day.
+#[test]
+fn witches_spawn_one_by_one_in_the_dark() {
+    const WITCH: &str = "minecraft:witch";
+    for (time, spawns) in [(MIDNIGHT, true), (NOON, false)] {
+        let (mut server, mut rx) =
+            monster_server_seeded(&Terrain::plains(2), time, Difficulty::Easy, 21);
+        let mut rules = server.ecs.world_mut().resource_mut::<NaturalSpawnRules>();
+        let witches: Vec<usize> = (0..rules.entries.len())
+            .filter(|&index| &*rules.entries[index].identifier == WITCH)
+            .collect();
+        assert_eq!(
+            witches.len(),
+            2,
+            "one rule for sulfur caves, one for the rest"
+        );
+        for pool in rules.pools.values_mut() {
+            pool.retain(|index| witches.contains(index));
+        }
+        let mut known = std::collections::HashSet::new();
+        for _ in 0..4000 {
+            tick(&mut server, &mut rx, 1);
+            let fresh: Vec<_> = mobs(&mut server)
+                .into_iter()
+                .filter(|(witch, ..)| known.insert(*witch))
+                .collect();
+            assert!(fresh.len() <= 1, "a herd of witches: {fresh:?}");
+            for (_, identifier, feet, surface) in fresh {
+                assert_eq!(identifier, WITCH);
+                assert!(surface && feet.y == f64::from(GROUND_Y + 1), "{feet}");
+            }
+            if !known.is_empty() {
+                break;
+            }
+        }
+        assert_eq!(!known.is_empty(), spawns, "at {time}");
+    }
 }
 
 #[test]

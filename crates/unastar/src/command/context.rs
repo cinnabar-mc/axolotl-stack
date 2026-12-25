@@ -458,6 +458,12 @@ pub fn actor_type(world: &World, entity: Entity) -> Option<String> {
     {
         return Some(crate::entity::mob::leash::knot::IDENTIFIER.into());
     }
+    if world
+        .get::<crate::entity::evocation_fang::EvocationFang>(entity)
+        .is_some()
+    {
+        return Some("minecraft:evocation_fang".into());
+    }
     None
 }
 

@@ -58,11 +58,9 @@ use crate::entity::mob::constants::{
 };
 use crate::entity::mob::events::fire_event;
 use crate::entity::mob::gear::choice::{
-    consumes, count_to_pickup, joins_hand, stackable, will_pickup,
+    consumes, count_to_pickup, joins_hand, stackable, wears, will_pickup,
 };
-use crate::entity::mob::gear::{
-    CanPickUpLoot, GearSlot, MobEquipment, PendingEquip, held_slot, worn_slot,
-};
+use crate::entity::mob::gear::{CanPickUpLoot, GearSlot, MobEquipment, PendingEquip, held_slot};
 use crate::entity::mob::state::{LastHurt, Persistent};
 use crate::entity::spawn_item_drop;
 use crate::item::ItemStack;
@@ -189,6 +187,11 @@ impl GoalContext<'_> {
             return false;
         };
         if !self.pickup_allowed(goal) {
+            return false;
+        }
+        // The item just taken is equipped first: a second one would replace
+        // it while it waits, and it would be gone.
+        if self.equip_can_start() {
             return false;
         }
         if self.states.pickup.candidates.is_empty() {
@@ -413,7 +416,7 @@ fn equip_pending(world: &mut World, mob: Entity) {
         .take::<MobEquipment>()
         .unwrap_or_default();
     let mut dropped = Vec::new();
-    let worn = stack.item().and_then(worn_slot);
+    let worn = wears(world, mob, &stack);
     let hand = held_slot(stack.item_id());
     match worn {
         Some(slot) => dropped.push(equipment.take(slot).stack),

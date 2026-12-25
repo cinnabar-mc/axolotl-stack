@@ -555,8 +555,8 @@ fn mobs_drop_their_loot_and_experience_when_killed_by_a_player() {
     }
 }
 
-/// `experience_reward` of the skeletons whose player-kill loot needs
-/// `set_potion`: 5 without equipment.
+/// `experience_reward` of the skeletons that drop tipped arrows: 5 without
+/// equipment.
 #[test]
 fn skeleton_kin_give_five_experience() {
     for identifier in [STRAY, BOGGED, PARCHED] {
@@ -570,8 +570,8 @@ fn skeleton_kin_give_five_experience() {
 }
 
 /// `loot` of the same skeletons when no player killed them: arrows and bones
-/// only. (A player's kill also rolls a tipped arrow, whose `set_potion` loot
-/// does not implement: see the rows' gaps.)
+/// only. (A player's kill also rolls a tipped arrow:
+/// `server/game/loot/tests.rs::skeleton_kinds_drop_their_tipped_arrows_to_players`.)
 #[test]
 fn skeleton_kin_drop_arrows_and_bones_when_no_player_killed_them() {
     for identifier in [STRAY, BOGGED, PARCHED] {
@@ -1571,6 +1571,11 @@ fn oak_door(upper: bool) -> u32 {
         .unwrap()
 }
 
+/// The lower and upper half of [`oak_door`].
+pub(super) fn oak_door_halves() -> (u32, u32) {
+    (oak_door(false), oak_door(true))
+}
+
 /// `annotation.break_door` of the drowned (one spawn in ten): on Hard one
 /// that hunts a player behind a closed oak door breaks it, no faster than the
 /// twelve seconds a break takes, and walks through; one that did not draw the
@@ -1735,6 +1740,10 @@ fn a_piston_pushes_every_pushable_mob_ahead_of_its_head() {
         "minecraft:armadillo",
         WOLF,
         CAT,
+        "minecraft:witch",
+        "minecraft:vindicator",
+        "minecraft:pillager",
+        "minecraft:evocation_illager",
         TNT,
     ] {
         let mut a = floor(142, Difficulty::Normal, GameMode::Creative);
@@ -1954,12 +1963,14 @@ fn spawn_eggs_spawn_their_mob_on_the_clicked_block() {
         "creeper",
         "drowned",
         "endermite",
+        "evoker",
         "ghast",
         "husk",
         "iron_golem",
         "magma_cube",
         "mooshroom",
         "parched",
+        "pillager",
         "polar_bear",
         "silverfish",
         "skeleton",
@@ -1968,6 +1979,8 @@ fn spawn_eggs_spawn_their_mob_on_the_clicked_block() {
         "spider",
         "stray",
         "vex",
+        "vindicator",
+        "witch",
         "wither_skeleton",
         "wolf",
         "zoglin",
@@ -2007,6 +2020,7 @@ fn spawn_eggs_spawn_their_mob_on_the_clicked_block() {
         // `zombie_villager` names the actor BDS spawns as a `_v2`.
         let actor = match name {
             "zombie_villager" => "minecraft:zombie_villager_v2".to_owned(),
+            "evoker" => "minecraft:evocation_illager".to_owned(),
             _ => format!("minecraft:{name}"),
         };
         assert_eq!(spawned.len(), 1, "{name}: {spawned:?}");

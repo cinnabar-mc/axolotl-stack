@@ -21,6 +21,7 @@ pub mod breeding;
 pub mod carry;
 pub mod color;
 pub mod common;
+pub mod crossbow;
 pub mod damage_sensor;
 pub mod despawn;
 pub mod doors;
@@ -42,6 +43,7 @@ pub mod looked_at;
 pub mod loot;
 pub mod movement;
 pub mod ocelot;
+pub mod potion;
 pub mod raid_garden;
 pub mod ram;
 pub mod ranged;
@@ -51,6 +53,7 @@ pub mod silverfish;
 pub mod skip;
 pub mod slime;
 pub mod spawn_entity;
+pub mod spell;
 pub mod stats;
 pub mod tame;
 pub mod target_triggers;
@@ -75,6 +78,7 @@ pub use breeding::{AgeableConfig, BreedableConfig, FeedEntry, OffspringConfig};
 pub use carry::{CarryBlocks, OffsetRange, PlaceBlockGoal, TakeBlockGoal};
 pub use color::{ActorColor, DyeableConfig};
 pub use common::{ItemMatcher, SelfEvent, insert, insert_infallible};
+pub use crossbow::ChargeHeldItemGoal;
 pub use damage_sensor::{DamageSensorConfig, DealsDamageRule, SensorTrigger};
 pub use despawn::DespawnConfig;
 pub use entity_sensor::{EntitySensorClock, EntitySensorConfig};
@@ -105,9 +109,12 @@ pub use looked_at::LookedAtConfig;
 pub use loot::{ExperienceRewardConfig, LootConfig};
 pub use movement::{AutoStepConfig, BasicMovementConfig, JumpConfig, WalkNavigationConfig};
 pub use ocelot::{Gait, OcelotAttackGoal};
+pub use potion::DrinkPotionGoal;
 pub use raid_garden::RaidGardenGoal;
 pub use ram::{AttackCooldown, RamAttackGoal};
-pub use ranged::{AvoidEntry, AvoidMobTypeGoal, ChargedAttack, RangedAttackGoal, ShooterConfig};
+pub use ranged::{
+    AvoidEntry, AvoidMobTypeGoal, ChargedAttack, RangedAttackGoal, ShooterChoice, ShooterConfig,
+};
 pub use sensors::{EnvironmentSensorConfig, TargetNearbySensorConfig, TargetZone, Timer};
 pub use silverfish::{InfestedBlocks, MergeWithStoneGoal, WakeUpFriendsGoal};
 pub use skip::{DynamicJump, SkipMovement};
@@ -116,6 +123,7 @@ pub use slime::{
     HopRandomDirectionGoal,
 };
 pub use spawn_entity::{SpawnEntityConfig, SpawnEntityTimers, SpawnRule, SpawnTimer, Spawned};
+pub use spell::{SendEventGoal, SummonEntityGoal};
 pub use tame::{
     BegGoal, FollowOwnerGoal, HealableConfig, OwnerHurtByTargetGoal, OwnerHurtTargetGoal,
     SittableConfig, StayWhileSittingGoal, TameableConfig, TeleportToOwnerGoal, TrustingConfig,
@@ -189,6 +197,11 @@ pub const ACCEPTED_WITHOUT_BEHAVIOUR: &[(ActorComponent, &str)] = &[
          is not implemented",
     ),
     (
+        ActorComponent::Transient,
+        "keeps the actor out of saved worlds, and projectiles, the only \
+         actors with it that spawn, are never saved",
+    ),
+    (
         ActorComponent::Addrider,
         "riding is not implemented: a spider jockey (one spider in a hundred, \
          at night or underground) spawns without its skeleton rider",
@@ -242,6 +255,32 @@ pub const ACCEPTED_WITHOUT_BEHAVIOUR: &[(ActorComponent, &str)] = &[
         ActorComponent::BehaviorOcelotSitOnBlock,
         "a tamed cat does not look for chests, beds and furnaces to sit on",
     ),
+    (
+        ActorComponent::BehaviorCelebrate,
+        "raiders celebrate a lost raid, and raids are not implemented; \
+         `start_celebrating` alone changes nothing",
+    ),
+    (
+        ActorComponent::BehaviorFollowTargetCaptain,
+        "patrols are not implemented: a follower has no captain",
+    ),
+    (
+        ActorComponent::BehaviorHoldGround,
+        "patrols are not implemented: a patrolling pillager does not wait \
+         for its target to come near",
+    ),
+    (
+        ActorComponent::BehaviorMoveToRandomBlock,
+        "patrols are not implemented: a captain leads nobody anywhere",
+    ),
+    (
+        ActorComponent::BehaviorMoveToVillage,
+        "villages are not implemented; only raiders use the goal",
+    ),
+    (
+        ActorComponent::CanJoinRaid,
+        "raids are not implemented; there is none to join",
+    ),
 ];
 
 /// Register every mob component kind (besides the core kinds of
@@ -277,6 +316,7 @@ pub fn register_component_kinds(
     inert::<bodies::BehaviorFindMount>(builder)?;
     inert::<bodies::BehaviorUseKineticWeapon>(builder)?;
     inert::<bodies::DimensionBound>(builder)?;
+    inert::<bodies::Transient>(builder)?;
     inert::<bodies::Addrider>(builder)?;
     inert::<bodies::BehaviorDefendVillageTarget>(builder)?;
     inert::<bodies::BehaviorMoveThroughVillage>(builder)?;
@@ -289,6 +329,12 @@ pub fn register_component_kinds(
     inert::<bodies::OnWakeWithOwner>(builder)?;
     inert::<bodies::BehaviorDropItemFor>(builder)?;
     inert::<bodies::BehaviorOcelotSitOnBlock>(builder)?;
+    inert::<bodies::BehaviorCelebrate>(builder)?;
+    inert::<bodies::BehaviorFollowTargetCaptain>(builder)?;
+    inert::<bodies::BehaviorHoldGround>(builder)?;
+    inert::<bodies::BehaviorMoveToRandomBlock>(builder)?;
+    inert::<bodies::BehaviorMoveToVillage>(builder)?;
+    inert::<bodies::CanJoinRaid>(builder)?;
     ranged::register_component_kinds(builder)?;
     hostile::register_component_kinds(builder)?;
     sensors::register_component_kinds(builder)?;
@@ -318,5 +364,8 @@ pub fn register_component_kinds(
     timer_flags::register_component_kinds(builder)?;
     tame::register_component_kinds(builder)?;
     ocelot::register_component_kinds(builder)?;
+    potion::register_component_kinds(builder)?;
+    crossbow::register_component_kinds(builder)?;
+    spell::register_component_kinds(builder)?;
     angry::register_component_kinds(builder)
 }

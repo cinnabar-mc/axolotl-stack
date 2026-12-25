@@ -1,0 +1,502 @@
+//! Firework rockets (`minecraft:fireworks_rocket`).
+//!
+//! A rocket used on a block flies up from the clicked face; one used in the
+//! air by a gliding player stays with the player and pushes its glide
+//! ([`super::firework_boost`]). Either is used up outside creative.
+//!
+//! Measured on BDS 1.26.51 (a rocket on a block and two in a glide,
+//! `item_use/testdata/bds-rockets.jsonl`, replayed by the item use tests, and
+//! the retained summon `operator/summons/fireworks_rocket.bin`):
+//! - its actor data carries the item's NBT compound (empty for a summon), the
+//!   way it flies (up, or nowhere on a player) and the actor ID of the player
+//!   it is on (-1 without one);
+//! - it starts with about a thousandth of a block per tick in a random
+//!   direction, plus 0.03 up when it is free, and every tick a free rocket's
+//!   velocity becomes `v x 1.05 + 0.03 up` (all 26 recorded moves, within a
+//!   rounding step). One on a player is at the player's eyes with its
+//!   velocity;
+//! - `launch` plays a tick after it appeared, where its first move took it (a
+//!   player's: where it was launched);
+//! - it lives 31, 23 and 25 ticks with flight 1, then `ActorEvent`
+//!   `FireworksExplode` and it is gone.
+//!
+//! Not measured, from public references: the draw of its lifetime
+//! ([`lifetime`]), that one with stars explodes when a block stops it, the
+//! sounds of its stars and what they hurt ([`hurt_around`]).
+
+use bevy_ecs::prelude::*;
+use glam::{DVec3, IVec3};
+use jolyne::valentine::actor_data_i_ds as ids;
+use jolyne::valentine::types::{
+    DataItemCompoundTagPayload, DataItemEntryPayload, DataItemVec3Payload, EnumsActorEvent,
+    EnumsDataItemType, Vec3,
+};
+use rand::Rng;
+use tracing::warn;
+use unastar_data::actor_components::body::ActorDamageCause;
+use unastar_data::actor_identifiers::ActorType;
+use zuri_nbt::{NBTTag, encoding::NetworkLittleEndian, tag};
+
+use super::ProjectileFlight;
+use super::launch::{gaussian, heading};
+use crate::ecs::resources::TickCounter;
+use crate::entity::EntityRandom;
+use crate::entity::components::{
+    GameMode, Health, OnGround, PhysicsBody, Player, PlayerInput, PlayerState, Position, Rotation,
+    RuntimeEntityId, Velocity,
+};
+use crate::entity::definition::components::RawCollisionBox;
+use crate::entity::definition::metadata::EntityMetadata;
+use crate::entity::mob::ai::sensing::can_see;
+use crate::entity::mob::combat::{Hit, hurt_mob, send_actor_event};
+use crate::entity::mob::components::KnockbackPower;
+use crate::entity::mob::net::network::record_spawn_state;
+use crate::entity::mob::net::sound::{play_level_sound, queue_synced_sound};
+use crate::entity::mob::state::Dead;
+use crate::entity::mob::{MobKind, SpawnCause, spawn_mob};
+use crate::entity::player_life::hurt_player;
+use crate::entity::systems::physics::move_aabb;
+use crate::item::ItemStack;
+use crate::item::enchant::item_tag;
+use crate::registry::collision::Aabb;
+
+/// A free rocket's upward gain per tick, and its velocity's growth.
+const THRUST: f64 = 0.03;
+const GROWTH: f64 = 1.05;
+/// The gaussian share of its first velocity, per axis.
+const SPREAD: f64 = 0.001;
+/// The first upward velocity of a summoned rocket.
+const SUMMONED_RISE: f64 = 0.02;
+
+/// The most a rocket is taken to carry, whatever its NBT says: the seven
+/// stars that fit a crafting grid beside the paper and one gunpowder, eight
+/// dyes a star, three gunpowder.
+const MAX_STARS: usize = 7;
+const MAX_DYES: usize = 8;
+const MAX_FLIGHT: i8 = 3;
+
+/// The width and height of a rocket (its `minecraft:collision_box`), and what
+/// is kept between it and the block it is launched from.
+const ROCKET_SIZE: f64 = 0.25;
+const CLEARANCE: f64 = 1.0e-3;
+
+/// How far a rocket's stars hurt, and how hard: 5, and 2 a star.
+const BLAST_RADIUS: f64 = 5.0;
+const BLAST_DAMAGE: f32 = 5.0;
+const STAR_DAMAGE: f32 = 2.0;
+
+/// One firework star.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Star {
+    dyes: Vec<u8>,
+    fade: Vec<u8>,
+    flicker: bool,
+    trail: bool,
+    shape: u8,
+}
+
+/// The large ball's shape number.
+const LARGE_BALL: u8 = 1;
+
+impl Star {
+    fn read(star: &tag::Compound) -> Self {
+        let byte = |key: &str| match star.0.get(key) {
+            Some(NBTTag::Byte(value)) => value.0,
+            _ => 0,
+        };
+        let dyes = |key: &str| match star.0.get(key) {
+            Some(NBTTag::ByteArray(dyes)) => dyes.0.iter().copied().take(MAX_DYES).collect(),
+            _ => Vec::new(),
+        };
+        Self {
+            dyes: dyes("FireworkColor"),
+            fade: dyes("FireworkFade"),
+            flicker: byte("FireworkFlicker") != 0,
+            trail: byte("FireworkTrail") != 0,
+            shape: byte("FireworkType"),
+        }
+    }
+
+    fn tag(&self) -> NBTTag {
+        let byte = |value: u8| NBTTag::Byte(tag::Byte(value));
+        compound([
+            (
+                "FireworkColor",
+                NBTTag::ByteArray(tag::ByteArray(self.dyes.clone())),
+            ),
+            (
+                "FireworkFade",
+                NBTTag::ByteArray(tag::ByteArray(self.fade.clone())),
+            ),
+            ("FireworkFlicker", byte(u8::from(self.flicker))),
+            ("FireworkTrail", byte(u8::from(self.trail))),
+            ("FireworkType", byte(self.shape)),
+        ])
+    }
+}
+
+fn compound<const N: usize>(entries: [(&str, NBTTag); N]) -> NBTTag {
+    NBTTag::Compound(tag::Compound(
+        entries
+            .into_iter()
+            .map(|(name, value)| (name.to_owned(), value))
+            .collect(),
+    ))
+}
+
+/// What a rocket item carries (its `Fireworks` compound), cut to what a
+/// crafted one can hold.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Fireworks {
+    pub flight: u8,
+    pub stars: Vec<Star>,
+}
+
+impl Fireworks {
+    /// `None` for an item without the compound.
+    pub fn of(stack: &ItemStack) -> Option<Self> {
+        let tag = item_tag(stack)?;
+        let Some(NBTTag::Compound(fireworks)) = tag.0.get("Fireworks") else {
+            return None;
+        };
+        let flight = match fireworks.0.get("Flight") {
+            Some(NBTTag::Byte(flight)) => (flight.0 as i8).clamp(0, MAX_FLIGHT) as u8,
+            _ => 0,
+        };
+        let stars = match fireworks.0.get("Explosions") {
+            Some(NBTTag::List(stars)) => stars
+                .0
+                .iter()
+                .take(MAX_STARS)
+                .filter_map(|star| match star {
+                    NBTTag::Compound(star) => Some(Star::read(star)),
+                    _ => None,
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
+        Some(Self { flight, stars })
+    }
+
+    fn tag(&self) -> NBTTag {
+        compound([(
+            "Fireworks",
+            compound([
+                (
+                    "Explosions",
+                    NBTTag::List(tag::List(self.stars.iter().map(Star::tag).collect())),
+                ),
+                ("Flight", NBTTag::Byte(tag::Byte(self.flight))),
+            ]),
+        )])
+    }
+}
+
+/// Ticks a rocket of `flight` lives: ten for each flight and one more ten,
+/// and two draws of up to 5 and 6 (public reference; the three recorded
+/// rockets are inside).
+pub fn lifetime(flight: u8, rng: &mut impl Rng) -> u64 {
+    10 * (u64::from(flight) + 1) + rng.gen_range(0..6u64) + rng.gen_range(0..7u64)
+}
+
+/// A flying rocket.
+#[derive(Component, Debug, Clone, PartialEq)]
+pub struct Rocket {
+    /// Ticks after its launch it explodes.
+    life: u64,
+    /// The player it is on.
+    rider: Option<Entity>,
+    stars: Vec<Star>,
+}
+
+/// Turn a rocket that just spawned into one of `fireworks`, on `rider` or
+/// free. A summoned one has no item.
+fn fit(
+    world: &mut World,
+    rocket: Entity,
+    fireworks: Option<&Fireworks>,
+    rider: Option<Entity>,
+    velocity: DVec3,
+) -> u64 {
+    let rider_id = rider
+        .and_then(|rider| world.get::<RuntimeEntityId>(rider))
+        .map_or(-1, |id| id.0);
+    let flight = fireworks.map_or(0, |fireworks| fireworks.flight);
+    let life = lifetime(flight, &mut world.get_resource_or_init::<EntityRandom>().0);
+    let tag = fireworks.map_or_else(|| compound([]), Fireworks::tag);
+    let mut nbt = Vec::new();
+    if let Err(error) = tag.write(&mut nbt, NetworkLittleEndian) {
+        warn!(%error, "A rocket's fireworks did not encode");
+        nbt = b"\n\0\0".to_vec();
+    }
+    let mut entity = world.entity_mut(rocket);
+    if let Some(mut metadata) = entity.get_mut::<EntityMetadata>() {
+        metadata.set_payload(
+            ids::DISPLAY_TILE_RUNTIME_ID,
+            DataItemEntryPayload::DataItemCompoundTagPayload(DataItemCompoundTagPayload {
+                type_: EnumsDataItemType::Compoundtag,
+                value: jolyne::valentine::bedrock::codec::Nbt(nbt.into()),
+            }),
+        );
+        metadata.set_payload(
+            ids::DISPLAY_OFFSET,
+            DataItemEntryPayload::DataItemVec3Payload(DataItemVec3Payload {
+                type_: EnumsDataItemType::Vec3,
+                value: Vec3 {
+                    x: 0.0,
+                    y: if rider.is_some() { 0.0 } else { 1.0 },
+                    z: 0.0,
+                },
+            }),
+        );
+        metadata.set_long(ids::CUSTOM_DISPLAY, rider_id);
+    }
+    entity.insert((
+        Velocity(velocity),
+        Rocket {
+            life,
+            rider,
+            stars: fireworks.map_or_else(Vec::new, |fireworks| fireworks.stars.clone()),
+        },
+    ));
+    life
+}
+
+/// A rocket as `/summon` makes it: free, without an item.
+pub(super) fn fit_summoned(world: &mut World, rocket: Entity) {
+    if world.get::<Rocket>(rocket).is_none() {
+        fit(world, rocket, None, None, DVec3::Y * SUMMONED_RISE);
+    }
+}
+
+/// Launch a rocket of `stack` at `at`, on `rider` or free; the ticks it lives.
+fn launch(world: &mut World, stack: &ItemStack, at: DVec3, rider: Option<Entity>) -> Option<u64> {
+    let rocket = match spawn_mob(
+        world,
+        ActorType::FireworksRocket.name(),
+        at,
+        0.0,
+        SpawnCause::Spawned,
+    ) {
+        Ok(rocket) => rocket,
+        Err(error) => {
+            warn!(%error, "Launching a firework rocket failed");
+            return None;
+        }
+    };
+    let rng = &mut world.get_resource_or_init::<EntityRandom>().0;
+    let mut velocity = DVec3::new(gaussian(rng), gaussian(rng), gaussian(rng)) * SPREAD;
+    if rider.is_none() {
+        velocity.y += THRUST;
+    }
+    let fireworks = Fireworks::of(stack);
+    let life = fit(world, rocket, fireworks.as_ref(), rider, velocity);
+    let (yaw, pitch) = heading(velocity);
+    world
+        .entity_mut(rocket)
+        .insert(Rotation::with_head_yaw(yaw, pitch, 0.0));
+    // Its first viewers see it as launched.
+    record_spawn_state(world, rocket, Some(false));
+    Some(life)
+}
+
+/// Launch a rocket of `stack` from the middle of the face of `block` towards
+/// `out`; whether it flew. BDS 1.26.51 launched one from (0.5, -60, 2.5) for
+/// a click on the top of the block below; from the other faces it starts just
+/// clear of the block, and where a click off the middle launches is not
+/// measured.
+pub fn launch_from_block(world: &mut World, stack: &ItemStack, block: IVec3, out: IVec3) -> bool {
+    let (up, down) = (out == IVec3::Y, out == IVec3::NEG_Y);
+    let clear = match (up, down) {
+        (true, _) => 0.0,
+        (_, true) => ROCKET_SIZE + CLEARANCE,
+        _ => ROCKET_SIZE / 2.0 + CLEARANCE,
+    };
+    let middle = block.as_dvec3() + DVec3::splat(0.5);
+    launch(world, stack, middle + out.as_dvec3() * (0.5 + clear), None).is_some()
+}
+
+/// Use a rocket of `stack` in the air: a gliding player is pushed by it,
+/// anyone else keeps it. Whether it flew.
+pub fn launch_from_hand(world: &mut World, player: Entity, stack: &ItemStack) -> bool {
+    if !world
+        .get::<PlayerState>(player)
+        .is_some_and(|state| state.gliding)
+    {
+        return false;
+    }
+    let Some(eyes) = world.get::<Position>(player).map(|eyes| eyes.0) else {
+        return false;
+    };
+    let Some(life) = launch(world, stack, eyes, Some(player)) else {
+        return false;
+    };
+    super::firework_boost::start(world, player, life);
+    true
+}
+
+/// A rocket this tick: the player it is on, its age, and whether its time is
+/// over.
+type Flown = (Entity, Option<Entity>, u64, bool);
+
+/// System (exclusive): fly every rocket one tick and explode those whose
+/// time is over.
+pub fn tick_rockets(
+    world: &mut World,
+    rockets: &mut QueryState<(Entity, &Rocket, &ProjectileFlight)>,
+    mut due: Local<Vec<Flown>>,
+) {
+    let now = world.resource::<TickCounter>().current;
+    due.extend(rockets.iter(world).map(|(rocket, state, flight)| {
+        let age = now.saturating_sub(flight.launched_tick);
+        (rocket, state.rider, age, age >= state.life)
+    }));
+    for (rocket, rider, age, spent) in due.drain(..) {
+        if spent {
+            explode(world, rocket);
+            continue;
+        }
+        let Some(start) = world.get::<Position>(rocket).map(|p| p.0) else {
+            continue;
+        };
+        let stopped = match rider {
+            Some(rider) => {
+                follow(world, rocket, rider);
+                false
+            }
+            None => fly(world, rocket),
+        };
+        if age == 0 {
+            let at = match rider {
+                Some(_) => start,
+                None => world.get::<Position>(rocket).map_or(start, |p| p.0),
+            };
+            queue_synced_sound(world, None, at, "launch", -1);
+        }
+        if stopped
+            && world
+                .get::<Rocket>(rocket)
+                .is_some_and(|rocket| !rocket.stars.is_empty())
+        {
+            explode(world, rocket);
+        }
+    }
+}
+
+/// Keep a rocket at its player's eyes, with its velocity and, as BDS reports
+/// it, on the ground. One whose player left stays where it is until it
+/// explodes.
+fn follow(world: &mut World, rocket: Entity, rider: Entity) {
+    let Some(eyes) = world.get::<Position>(rider).copied() else {
+        return;
+    };
+    let velocity = world
+        .get::<PlayerInput>(rider)
+        .map_or(DVec3::ZERO, |input| input.velocity);
+    world
+        .entity_mut(rocket)
+        .insert((Position(eyes.0), Velocity(velocity), OnGround(true)));
+}
+
+/// Fly a free rocket one tick; whether a block stopped it.
+fn fly(world: &mut World, rocket: Entity) -> bool {
+    let (Some(feet), Some(velocity)) = (
+        world.get::<Position>(rocket).map(|p| p.0),
+        world.get::<Velocity>(rocket).map(|v| v.0),
+    ) else {
+        return false;
+    };
+    let velocity = velocity * GROWTH + DVec3::Y * THRUST;
+    let (width, height) = world
+        .get::<RawCollisionBox>(rocket)
+        .map_or((0.0, 0.0), |b| (f64::from(b.width), f64::from(b.height)));
+    let moved = move_aabb(
+        world,
+        Aabb::from_feet(feet, width, height),
+        velocity,
+        0.0,
+        false,
+    );
+    // It keeps the rotation it was launched with.
+    world
+        .entity_mut(rocket)
+        .insert((Position(moved.aabb.feet()), Velocity(velocity)));
+    moved.moved.distance_squared(velocity) > 1.0e-9
+}
+
+/// The rocket goes off: its event, its stars' sounds and damage, and it is
+/// gone.
+fn explode(world: &mut World, rocket: Entity) {
+    send_actor_event(world, rocket, EnumsActorEvent::FireworksExplode, 0);
+    let state = world.get::<Rocket>(rocket).cloned();
+    let at = world.get::<Position>(rocket).map(|p| p.0);
+    world.despawn(rocket);
+    let (Some(state), Some(at)) = (state, at) else {
+        return;
+    };
+    for star in &state.stars {
+        let sound = if star.shape == LARGE_BALL {
+            "large.blast"
+        } else {
+            "blast"
+        };
+        play_level_sound(world, None, at, sound, -1);
+        if star.flicker {
+            play_level_sound(world, None, at, "twinkle", -1);
+        }
+    }
+    if !state.stars.is_empty() {
+        let damage = BLAST_DAMAGE + STAR_DAMAGE * state.stars.len() as f32;
+        hurt_around(world, at, state.rider, damage);
+    }
+}
+
+/// The stars of a rocket at `at` hurt the player it is on in full and every
+/// living actor within [`BLAST_RADIUS`] that they see, by `damage` times the
+/// root of the share of the radius left (public reference, not measured on
+/// BDS).
+fn hurt_around(world: &mut World, at: DVec3, rider: Option<Entity>, damage: f32) {
+    let mut hurt: Vec<(Entity, bool, f32)> = Vec::new();
+    let mut reached = |world: &World, actor, player, feet: DVec3, height: f64| {
+        let distance = feet.distance(at);
+        if Some(actor) == rider {
+            hurt.push((actor, player, damage));
+        } else if distance <= BLAST_RADIUS
+            && [0.0, 0.5]
+                .iter()
+                .any(|share| can_see(world, at, feet + DVec3::Y * (height * share)))
+        {
+            let share = ((BLAST_RADIUS - distance) / BLAST_RADIUS).sqrt() as f32;
+            hurt.push((actor, player, damage * share));
+        }
+    };
+    let mut players = world
+        .query_filtered::<(Entity, &Position, Option<&GameMode>), (With<Player>, Without<Dead>)>();
+    let mut mobs = world.query_filtered::<(Entity, &Position, &PhysicsBody), (With<MobKind>, With<Health>, Without<Dead>)>();
+    let world_ref: &World = world;
+    for (player, eyes, mode) in players.iter(world_ref) {
+        if mode.is_none_or(GameMode::allows_damage) {
+            let feet = eyes.0 - DVec3::Y * crate::entity::PLAYER_EYE_HEIGHT;
+            let height = crate::entity::mob::constants::PLAYER_BOX_HEIGHT;
+            reached(world_ref, player, true, feet, height);
+        }
+    }
+    for (mob, feet, body) in mobs.iter(world_ref) {
+        reached(world_ref, mob, false, feet.0, body.height);
+    }
+    for (actor, player, damage) in hurt {
+        let hit = Hit {
+            damage,
+            cause: ActorDamageCause::Fireworks,
+            attacker: None,
+            by_player: false,
+            knockback_from: (Some(actor) != rider).then_some(at),
+            knockback_power: KnockbackPower::DEFAULT,
+        };
+        if player {
+            hurt_player(world, actor, &hit);
+        } else {
+            hurt_mob(world, actor, hit);
+        }
+    }
+}

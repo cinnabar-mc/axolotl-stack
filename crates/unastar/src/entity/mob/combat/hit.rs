@@ -265,7 +265,8 @@ fn hurt_mob_with(
         _ => (hit.damage, now + u64::from(constants::HURT_TICKS), true),
     };
     // Resistance takes its share, then absorption what it can.
-    let resisted = crate::entity::effects::resisted(world, target, applied);
+    let resisted = crate::entity::effects::resisted(world, target, applied)
+        * native_share(world, target, hit.cause);
     let to_health = crate::entity::effects::absorbed(world, target, resisted);
     let dead = {
         let mut entity = world.entity_mut(target);
@@ -331,6 +332,18 @@ fn hurt_mob_with(
         enchant_armour::thorns(world, target, &hit);
     }
     applied
+}
+
+/// The share of a hit of `cause` the target's native class takes (the witch
+/// little of magic).
+fn native_share(world: &World, target: Entity, cause: ActorDamageCause) -> f32 {
+    if cause != ActorDamageCause::Magic {
+        return 1.0;
+    }
+    world
+        .get::<MobKind>(target)
+        .and_then(|kind| kind.0.native.witch)
+        .map_or(1.0, |witch| witch.magic_damage_share)
 }
 
 /// Whether `entity` carries the `FIRE_IMMUNE` flag (`minecraft:fire_immune`).

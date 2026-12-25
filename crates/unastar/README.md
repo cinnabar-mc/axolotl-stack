@@ -818,6 +818,14 @@ push of 0.05 × speed a tick at the point and half its velocity on arrival
 (`mob::ai::vex`, decision 0070). `behavior.charge_attack` hits after the move
 (`tick_charge_hits`), and `damage_over_time` hurts with no cause.
 
+The witch and the illagers: the witch throws and drinks its potions as the witch
+sweep measured (`docs/research/witch-bds-1.26.51.md`, `src/entity/mob/tests/witch.rs`).
+The vindicator, the pillager (`mob::ai::crossbow`) and the evoker (`mob::ai::spell`,
+its fangs in `entity::evocation_fang`) follow their vanilla definitions; their summons
+match BDS, but how they fight was never swept: the provisional values are in their
+parity rows. Raids, patrols and villages are not implemented, so nobody leads,
+celebrates or heals a raider.
+
 The enderman (`sweep.py enderman --client-capture`, three rounds, distilled
 by `tools/bds-sweep/mob_fixture.py` into
 `src/entity/mob/ai/testdata/bds-1.26.51-enderman.json`;
@@ -1133,7 +1141,7 @@ the block BDS describes them with (`unastar_data::item_blocks`, measured for eve
 item). Covered since round 2: door hinges from neighbouring doors and blocks; coral
 fans on floors and walls (placed dead out of water) and coral blocks dying 45 ticks
 after any placement out of water (or 54 to 184 ticks after their water goes,
-`block_use.rs`, `crates/unastar-data/data/measured/block_updates/coral_timing.json`); skulls; beehives, bee nests, looms, chiseled bookshelves, decorated pots,
+`block_update/coral.rs`, `crates/unastar-data/data/measured/block_updates/coral_timing.json`); skulls; beehives, bee nests, looms, chiseled bookshelves, decorated pots,
 crafters, grindstones, shelf mushrooms; bells under blocks and on walls; vines, glow
 lichen, sculk veins and resin clumps on every face; stacking candles, snow layers, sea
 pickles, turtle eggs and petals; candles on cakes; seeds and other planting items (a
@@ -1213,9 +1221,20 @@ chunk gets `2 x randomtickspeed` random positions per game tick (a block is tick
 farmland around them, sugar cane ages and grows to three blocks, farmland dries away from
 water and turns to dirt, grass spreads to dirt, leaves with no log within four steps through
 leaves decay, and copper oxidises (a door's halves together), held back by younger copper
-near it. Crops grow and grass spreads only in light; the levels are ours, not measured. Ice
-and snow layers melt by block light, and lava lights what it ignites. Not modelled: cactus
-flowers, saplings, bamboo, kelp, vines and the other random-tick blocks.
+near it. Crops grow and grass spreads only at a light of 9 (measured); crops by the light of the
+hour, so at night only beside a light. Ice and snow layers melt by block light, and lava lights
+what it ignites.
+
+The other plants grow in `server/game/growth/`, by random ticks and by bone meal: saplings,
+stems and the small crops, cacti with their flowers (measured like the crops), bamboo, kelp,
+the climbing vines, chorus, mushrooms, sea pickles and budding amethyst. Their rates follow public
+references; saplings, stems, berries and bamboo need the light measured for wheat. Trees, huge
+mushrooms and fungi are features of the Java-style generator, run on an overlay of the live blocks:
+they appear whole through the normal block writes, or not at all when they do not fit or reach a
+chunk that is not loaded (decision [0087](../../docs/decisions/0087-grow-saplings-with-the-java-style-tree-features.md)).
+Random ticks try at most four trees in a game tick (`TREES_PER_TICK`); the other saplings try
+again later. Liquids and coral beside a plant react to it as to any other block.
+Not modelled: poplar saplings, bee nests and eggs.
 
 Weather (`world/weather/`): rain and thunder each have a countdown that flips them while
 `doWeatherCycle` is on; `/weather` sets both, `level.dat` keeps both. `weather::sky` answers
@@ -1359,7 +1378,7 @@ scenarios); "public reference" rows are not measured yet and are listed in
 | Weapon enchantments (Smite, Bane of Arthropods, Impaling, Fire Aspect, Breach, Density, Wind Burst), a mace's smash, Thorns, the protection enchantments by cause, Power, Punch, Flame, Infinity, Multishot, Piercing, Quick Charge, Mending, the curses, the turtle helmet | done, numbers provisional | `entity/mob/combat/enchant.rs`, `enchant_armour.rs`, `entity/projectile/enchanted.rs`, `server/game/mending.rs`: Minecraft Wiki numbers, listed in the parity row `crafting.enchantments`; a level counts at most as the highest vanilla one |
 | A mob's armour, worn and its own, reduces damage | done | husks in netherite against TNT (`server/game/explosion/tests/round2/live.rs`); only the husk's own points are measured |
 | Melee reach (6 blocks from the eye to the mob's box) and a killing hit showing only the death | done | BDS spear capture (`entity/mob/combat/hit/spear_tests.rs`): a sword hit 5.55 blocks away lands, 6.55 does not |
-| Item cooldowns (`minecraft:cooldown`): a spear's attack cooldown starts on a hit and on a jab that hits nothing, `PlayerStartItemCooldown` with the category, every hit and jab of that category refused while it runs | done | BDS spear capture (`entity/mob/combat/hit/spear_tests.rs`); use cooldowns (wind charge) are not wired |
+| Item cooldowns (`minecraft:cooldown`): a spear's attack cooldown starts on a hit and on a jab that hits nothing, `PlayerStartItemCooldown` with the category, every hit and jab of that category refused while it runs | done | BDS spear capture (`entity/mob/combat/hit/spear_tests.rs`); the ender pearl and the wind charge start theirs when thrown |
 | Spear jab (`UseAsAttack`, also packed into the input): the tier's miss sound and the cooldown, no damage; holding a spear sets the using flag | done | BDS spear capture; the charge (kinetic damage) and a jab that pierces several entities are not done |
 | Missed swing (`MissedSwing` input): the item's `swing_sounds` miss sound or `attack.nodamage` | done | BDS spear capture |
 | `/enchant` on spears | done | BDS command capture (`item/spear_enchant_tests.rs`) |
@@ -1369,14 +1388,19 @@ scenarios); "public reference" rows are not measured yet and are listed in
 | Fire charges on blocks | done | public reference; not measured |
 | Flint and steel: the click corrections, update, `ignite` position, relit campfire actor data and wear (no slot update) | done | BDS capture (`server/game/item_use/flint_tests.rs`) |
 | Placed containers announced with actor data: chests, ender chests and barrels, not furnaces or hoppers | done | BDS capture (`server/game/containers/tests.rs`) |
-| Bone meal on crops, stems, berry bushes and grass | done | public reference; saplings (tree features) and flowers not done |
+| Bone meal on crops, stems, grass, saplings, mushrooms, fungi, nylium, moss, bamboo, vines, kelp, sugar cane and sea pickles | done | public reference (`server/game/growth/`); flowers, dripleaves, seagrass and glow lichen not done |
 | Buckets: take and place water, lava, powder snow; milk | done | BDS buckets capture (`server/game/item_use/bucket_tests.rs`, sounds at the player's feet); liquids do not flow, no waterlogging, fish/axolotl buckets not done (their mobs cannot spawn) |
+| Fishing: cast, flight, bobbing, bite, catch, pulling mobs, wear | done | BDS fishing recording replayed (`server/game/item_use/fishing/tests.rs`); wait and bite lengths, rain, range and the rod's durability provisional (parity `player.fishing`) |
 | Bow, crossbow, snowball, egg | done | capture (speeds 3.0/3.15/1.5, sounds); throws replayed against the BDS throwables capture (`server/game/item_use/throw_tests.rs`); draw curve and spread are public references |
 | Splash potions and experience bottles: splash colours, effects by distance, fire put out, orbs | done | BDS throwables captures (`server/game/item_use/throw_tests.rs`); the splash reaches players only |
 | Spawn eggs on blocks: survival use, peaceful monsters, the PlayerSpawnedMob event | done | BDS buckets-eggs capture; a spawner set by an egg not done |
 | `/give` user data (Damage 0, banner, map, fireworks) | done | BDS `/give` sweep of every item (`command/exec/give.rs`) |
 | Stuck arrows: shake, pickup, despawn after 1200 ticks | done | capture (shake event); lifetime is a public reference |
-| Ender pearls, lingering potions, wind charges | not done | measured (row notes in `docs/parity/items.toml`); their actors cannot spawn yet |
+| Ender pearls: cooldown, landing, fall damage, endermites | done | two BDS recordings (`server/game/item_use/thrown_tests/pearl.rs`); landing beside a wall instead of in it is ours |
+| Lingering potions and area effect clouds | done | BDS recording, tick for tick (`thrown_tests/cloud.rs`); instant effects at half strength are a public reference |
+| Wind charges: launch, burst, spared fall, doors and buttons | done | launch from the BDS throwables capture (`thrown_tests/wind.rs`); the burst's push, blocks and fall rule are public references |
+| Firework rockets: from a block, pushing a glide, star damage | done | BDS recording of the climb and of two boosts (`thrown_tests/rocket.rs`); lifetime, star sounds and damage are public references; no crafting or crossbows |
+| Eyes of ender: rise, drop or shatter | partial | public reference; worlds have no strongholds to point to |
 | Tridents | not done | `minecraft:thrown_trident` lacks a measured `AddActor` shape |
 | Potions and ominous bottles: drinking (32 ticks), the effects of all 47 potion data values, instant health and damage, Bad Omen, sounds, glass bottle | done | BDS item-use capture (`server/game/item_use/drink_tests.rs`); tipped arrows give theirs for an eighth of the time |
 | Effect pulses (poison, wither, regeneration on the duration before the tick), poison as a hurt, invisibility sounds, effect packet order | done | BDS item-use capture |

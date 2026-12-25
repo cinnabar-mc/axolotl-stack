@@ -34,6 +34,7 @@ use crate::server::game::block_update::world_changed;
 use crate::server::game::blocks::{block_at, set_block, write_block};
 use crate::server::game::copper::{self, Scrape};
 use crate::server::game::durability::wear_held_predicted;
+use crate::server::game::growth;
 use crate::server::game::types::BlockRegistryResource;
 use crate::server::game::utility::announce_campfire;
 
@@ -90,6 +91,7 @@ pub fn use_on_block(world: &mut World, player: Entity, clicked: IVec3, face: u8)
         "minecraft:honeycomb" => wax(world, &ctx),
         id if is_fire_starter(id) => ignite(world, &ctx),
         "minecraft:bone_meal" => fertilize(world, &ctx),
+        "minecraft:firework_rocket" => launch_rocket(world, &ctx),
         "minecraft:bucket" => fill_bucket(world, &ctx),
         "minecraft:water_bucket" | "minecraft:lava_bucket" | "minecraft:powder_snow_bucket" => {
             empty_bucket(world, &ctx)
@@ -202,6 +204,18 @@ fn use_one(world: &mut World, ctx: &Use) {
     if world.get::<GameMode>(ctx.player) != Some(&GameMode::Creative) {
         set_slot(world, ctx.player, ctx.slot, ctx.stack.grow(-1));
     }
+}
+
+/// Firework rocket: one flies up from the clicked face
+/// (`entity::projectile::firework`).
+fn launch_rocket(world: &mut World, ctx: &Use) -> bool {
+    use crate::entity::projectile::firework::launch_from_block;
+    if !launch_from_block(world, ctx.stack, ctx.clicked, face_offset(ctx.face)) {
+        return false;
+    }
+    use_one(world, ctx);
+    answer(world, ctx);
+    true
 }
 
 /// Hoe: grass, dirt and dirt paths become farmland, coarse dirt and rooted
@@ -533,8 +547,8 @@ fn bone_meal_growth(rng: &mut impl Rng) -> i32 {
     rng.gen_range(2..=5)
 }
 
-/// Bone meal: grow a crop or stem by 2-5 stages, a sweet berry bush by one,
-/// or plant grass and flowers around a grass block.
+/// Bone meal: grow a crop or stem by 2-5 stages, or plant grass and flowers
+/// around a grass block; everything else grows by [`growth::bone_meal`].
 fn fertilize(world: &mut World, ctx: &Use) -> bool {
     let grown = grow_clicked(world, ctx);
     if grown {
@@ -571,7 +585,11 @@ pub(crate) fn grow(world: &mut World, pos: IVec3) -> bool {
     grow_clicked(world, &ctx)
 }
 
+/// What bone meal does to the clicked block; whether it is used up.
 fn grow_clicked(world: &mut World, ctx: &Use) -> bool {
+    if let Some(used) = growth::bone_meal(world, ctx.clicked, ctx.state) {
+        return used;
+    }
     if ctx.block.has_tag("minecraft:crop")
         || matches!(
             ctx.block_name(),
@@ -589,21 +607,6 @@ fn grow_clicked(world: &mut World, ctx: &Use) -> bool {
         let Some(state) = ctx
             .block
             .with_state_value(ctx.state, "growth", StateValue::Int(next))
-        else {
-            return false;
-        };
-        set_block(world, ctx.clicked, state, false);
-        true
-    } else if ctx.block_name() == "minecraft:sweet_berry_bush" {
-        let Some(StateValue::Int(age)) = ctx.block.state_value(ctx.state, "growth") else {
-            return false;
-        };
-        let Some(state) = (age < 3)
-            .then(|| {
-                ctx.block
-                    .with_state_value(ctx.state, "growth", StateValue::Int(age + 1))
-            })
-            .flatten()
         else {
             return false;
         };

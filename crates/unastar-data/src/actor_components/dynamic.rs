@@ -11,8 +11,8 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 
 use super::generated::body::{
-    ActorDamageCause, ActorDefinitionTrigger, BlockDescriptor, EquipmentSlot, FloatRange,
-    GoalsControlFlags, ItemDescriptor, LevelSoundEvent, MolangValue, Vec3,
+    ActorDamageCause, ActorDefinitionTrigger, BlockDescriptor, Color255RGBA, EquipmentSlot,
+    FloatRange, GoalsControlFlags, ItemDescriptor, LevelSoundEvent, MolangValue, Vec3,
 };
 use super::provisional as p;
 use super::taming::{Healable, Sittable, Tameable, Trusting};
@@ -1602,13 +1602,100 @@ pub struct Shooter {
     /// Launch speed instead of the projectile's own `power` (0: its own).
     #[serde(default)]
     pub power: f32,
-    /// Projectiles chosen by filter (the witch's potions).
+    /// Projectiles chosen by filter, the first whose filters and chance pass
+    /// (the witch's potions); `def` when none does.
     #[serde(default)]
-    pub projectiles: Vec<serde_json::Value>,
+    pub projectiles: Vec<ShooterProjectile>,
+}
+
+/// One conditional projectile of `minecraft:shooter`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ShooterProjectile {
+    pub def: String,
+    #[serde(default = "shooter_aux_val")]
+    pub aux_val: i32,
+    /// The shooter is `self`, its target `other`.
+    pub filters: Option<FilterJson>,
+    /// The chance it is taken once its filters pass.
+    #[serde(default = "shooter_projectile_chance")]
+    pub chance: f32,
+    /// The shooter drops its target after the shot.
+    #[serde(default)]
+    pub lose_target: bool,
 }
 
 defaults! {
     shooter_aux_val -> i32 = p::SHOOTER_AUX_VAL;
+    shooter_projectile_chance -> f32 = p::SHOOTER_PROJECTILE_CHANCE;
+}
+
+/// `minecraft:behavior.send_event`: cast a spell that fires an event on a
+/// nearby actor (the evoker turning a blue sheep red).
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BehaviorSendEvent {
+    #[serde(default)]
+    pub priority: i32,
+    #[serde(default, deserialize_with = "super::de::one_or_many")]
+    pub control_flags: Vec<GoalsControlFlags>,
+    pub event_choices: Vec<SendEventChoice>,
+}
+
+/// One spell of `minecraft:behavior.send_event`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SendEventChoice {
+    #[serde(default)]
+    pub min_activation_range: f32,
+    #[serde(default = "send_event_max_activation_range")]
+    pub max_activation_range: f32,
+    /// Seconds.
+    #[serde(default)]
+    pub cooldown_time: f32,
+    /// Seconds.
+    pub cast_duration: f32,
+    /// `#AARRGGBB`.
+    pub particle_color: Color255RGBA,
+    #[serde(default)]
+    pub weight: f32,
+    /// The caster is `self`, the actor the event goes to `other`.
+    pub filters: Option<FilterJson>,
+    #[serde(default = "undefined_sound")]
+    pub start_sound_event: LevelSoundEvent,
+    pub sequence: Vec<SendEventStage>,
+}
+
+/// One step of a [`SendEventChoice`].
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SendEventStage {
+    /// Seconds after the step before.
+    #[serde(default)]
+    pub base_delay: f32,
+    pub event: String,
+    #[serde(default = "undefined_sound")]
+    pub sound_event: LevelSoundEvent,
+}
+
+/// `minecraft:behavior.follow_target_captain`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BehaviorFollowTargetCaptain {
+    #[serde(default)]
+    pub priority: i32,
+    #[serde(default)]
+    pub follow_distance: f32,
+    #[serde(default)]
+    pub within_radius: f32,
+    #[serde(default = "follow_target_captain_speed_multiplier")]
+    pub speed_multiplier: f32,
+}
+
+defaults! {
+    send_event_max_activation_range -> f32 = p::SEND_EVENT_MAX_ACTIVATION_RANGE;
+    undefined_sound -> LevelSoundEvent = LevelSoundEvent::Undefined;
+    follow_target_captain_speed_multiplier -> f32 = p::FOLLOW_TARGET_CAPTAIN_SPEED_MULTIPLIER;
 }
 
 /// `minecraft:trail`: blocks the actor leaves where it moves (the snow
@@ -2054,7 +2141,9 @@ dynamic_bodies!(
     Attack,
     AttackCooldown,
     Balloonable,
+    BehaviorFollowTargetCaptain,
     BehaviorPanic,
+    BehaviorSendEvent,
     BehaviorTempt,
     Boostable,
     Breathable,

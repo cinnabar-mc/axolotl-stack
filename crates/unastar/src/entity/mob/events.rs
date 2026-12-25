@@ -21,7 +21,7 @@ use super::MobKind;
 use super::archetype::MobArchetype;
 use crate::entity::EntityRandom;
 use crate::entity::components::{
-    EffectType, Effects, Health, OnGround, PhysicsBody, Player, PlayerState, Position,
+    EffectType, Effects, OnGround, PhysicsBody, Player, PlayerState, Position,
 };
 use crate::entity::definition::events::{
     EventContext, EventEffect, EventEvaluationError, EventHandle, EventOutcome, FilterBinding,
@@ -349,27 +349,20 @@ impl FilterContext for MobFacts<'_> {
     fn fact(&self, subject: Subject, test: &FilterTest) -> Option<Fact> {
         let entity = self.subject(subject)?;
         Some(match test.builtin()? {
-            BuiltinTest::HasBiomeTag => {
+            // `is_biome` names a kind of biome (`jungle`, `desert`), which is
+            // also one of the tags of every biome of that kind.
+            BuiltinTest::HasBiomeTag | BuiltinTest::IsBiome => {
                 let want = test.value.as_str()?;
                 Fact::Matches(self.biome_tags(entity)?.iter().any(|tag| tag == want))
-            }
-            BuiltinTest::IsBiome => {
-                let want = test.value.as_str()?;
-                let name = self.biome(entity)?.identifier.as_str();
-                Fact::Matches(name == want || name.rsplit(':').next() == Some(want))
             }
             BuiltinTest::OnGround => {
                 Fact::Bool(self.world.get::<OnGround>(entity).is_some_and(|on| on.0))
             }
-            BuiltinTest::OnFire => Fact::Bool(super::combat::fire::is_burning(self.world, entity)),
             BuiltinTest::IsPanicking => Fact::Bool(
                 self.world
                     .get::<super::ai::MobBrain>(entity)
                     .is_some_and(super::ai::MobBrain::is_panicking),
             ),
-            BuiltinTest::ActorHealth => {
-                Fact::Number(f64::from(self.world.get::<Health>(entity)?.current))
-            }
             // Only players sprint.
             BuiltinTest::IsSprinting => Fact::Bool(
                 self.world
@@ -417,10 +410,6 @@ impl FilterContext for MobFacts<'_> {
                 Fact::Matches(self.has_component(entity, test.value.as_str()?)?)
             }
             BuiltinTest::IsTemperatureValue => Fact::Number(f64::from(self.temperature(entity)?)),
-            BuiltinTest::IsMissingHealth => {
-                let health = self.world.get::<Health>(entity)?;
-                Fact::Bool(health.current < health.max)
-            }
             // The appearance ids the actor data carries (`components::variant`
             // and the native class values); an actor without one is not
             // answered, so the test is false.
@@ -448,11 +437,6 @@ impl FilterContext for MobFacts<'_> {
                 self.world
                     .get::<super::leash::Leashed>(entity)
                     .is_some_and(|lead| lead.holder == Some(self.entity)),
-            ),
-            BuiltinTest::HasNametag => Fact::Bool(
-                self.world
-                    .get::<super::interaction::naming::CustomName>(entity)
-                    .is_some(),
             ),
             BuiltinTest::DistanceToNearestPlayer => {
                 Fact::Number(self.distance_to_nearest_player(entity)?)
@@ -487,14 +471,19 @@ impl FilterContext for MobFacts<'_> {
                 let owner = super::life::pets::present_owner(self.world, entity)?;
                 Fact::Number(self.feet(entity)?.distance(self.feet(owner)?))
             }
-            BuiltinTest::HasTarget => Fact::Bool(
-                self.world
-                    .get::<super::state::AttackTarget>(entity)
-                    .is_some(),
-            ),
             BuiltinTest::InBlock => Fact::Matches(self.in_block(entity, test.value.as_str()?)?),
             BuiltinTest::IsUnderground => Fact::Bool(self.underground(entity)?),
             BuiltinTest::IsDaytime => Fact::Bool(crate::world::clock::is_daytime(self.world)),
+            // The rule is named by the domain (`domobspawning`), in any case.
+            BuiltinTest::IsGameRule => {
+                let rules = self
+                    .world
+                    .get_resource::<crate::world::rules::GameRules>()?;
+                match rules.value(test.domain_str()?)? {
+                    (_, unastar_data::game_rules::GameRuleValue::Bool(value)) => Fact::Bool(value),
+                    _ => return None,
+                }
+            }
             // A ranged weapon in the main hand (`constants::RANGED_WEAPONS`).
             BuiltinTest::HasRangedWeapon => {
                 let held = if self.world.get::<MobKind>(entity).is_some() {
@@ -506,7 +495,7 @@ impl FilterContext for MobFacts<'_> {
                     super::constants::RANGED_WEAPONS.contains(&stack.item_id())
                 }))
             }
-            _ => return None,
+            _ => return super::facts::fact(self.world, entity, test),
         })
     }
 }

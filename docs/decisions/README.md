@@ -82,6 +82,8 @@ documents and still appear in code comments and research docs; the table maps th
 | [0075](0075-draw-enchanting-offers-from-the-players-seed.md) | Draw enchanting offers from the player's saved seed with the game's generator | 2026-12-24 | proposed | |
 | [0076](0076-light-a-sub-chunk-when-someone-reads-near-it.md) | Light a sub-chunk when someone reads near it, and follow writes from a log | 2026-12-24 | proposed | |
 | [0082](0082-save-a-pets-owner-by-the-players-uuid.md) | Save a pet's owner by the player's UUID, beside BDS's owner id | 2026-12-24 | proposed | |
+| [0087](0087-grow-saplings-with-the-java-style-tree-features.md) | Grow saplings with the Java-style generator's tree features | 2026-12-24 | proposed | |
 | [0089](0089-bound-what-a-dropped-shulker-box-carries.md) | Bound what a dropped shulker box carries, and spill the rest | 2026-12-24 | proposed | |
+| [0094](0094-spawn-actors-without-a-living-body-as-projectiles.md) | Spawn actors without a living body the way projectiles are spawned | 2026-12-24 | proposed | |
 
 Proposed records await the owner's approval; their work is an open OpenSpec change anyone can pick up.

@@ -12,6 +12,7 @@ pub(crate) mod de;
 mod dynamic;
 pub mod provisional;
 mod range;
+mod sound_names;
 mod taming;
 
 mod generated {
