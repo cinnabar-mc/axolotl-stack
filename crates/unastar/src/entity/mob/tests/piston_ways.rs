@@ -7,10 +7,11 @@ use glam::{DVec3, IVec3};
 use serde_json::Value;
 
 use super::facets::{Arena, block, floor};
-use crate::entity::components::{GameMode, Position, Velocity};
+use crate::entity::components::{GameMode, Health, Position, Velocity};
 use crate::entity::mob::ai::MobBrain;
 use crate::entity::mob::{SpawnCause, spawn_mob};
 use crate::entity::projectile::Stuck;
+use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
 use crate::registry::block::StateValue;
 use crate::server::game::blocks::set_block;
@@ -83,6 +84,14 @@ fn places(a: &mut Arena, actor: Entity, feet: DVec3, power: IVec3) -> Vec<DVec3>
     places
 }
 
+/// Slime before a piston that carries it into [`HEAD`]: where the head comes out.
+fn slime(a: &mut Arena) -> IVec3 {
+    // It would hold on to the ground under it.
+    a.set_block(HEAD - IVec3::new(1, 1, 0), "minecraft:air");
+    a.set_block(HEAD - IVec3::X, "minecraft:slime");
+    HEAD - IVec3::X
+}
+
 fn assert_along(what: &str, places: &[DVec3], axis: usize, bds: &[f64]) {
     let base = HEAD.as_dvec3()[axis];
     let mut expected = bds.to_vec();
@@ -120,6 +129,50 @@ fn a_bat_and_an_npc_are_squeezed_aside_as_on_bds() {
     }
 }
 
+/// On top of the head and before slime they move as the rest. BDS's slime also flings them,
+/// a block in the same tick; that is `minecraft:slime`'s, not theirs.
+#[test]
+fn a_bat_and_an_npc_are_raised_and_pushed_by_slime_as_on_bds() {
+    for kind in ["bat", "npc"] {
+        let mut a = floor(505, Difficulty::Normal, GameMode::Creative);
+        let bds = numbers(&recorded(kind, "from below"));
+        let feet = HEAD.as_dvec3() + DVec3::new(0.5, bds[0], 0.5);
+        let power = piston(&mut a, HEAD + IVec3::Y, IVec3::Y);
+        let actor = still(&mut a, kind, feet);
+        let ours = places(&mut a, actor, feet, power);
+        assert_along(&format!("{kind} from below"), &ours, 1, &bds);
+
+        let mut a = floor(506, Difficulty::Normal, GameMode::Creative);
+        let bds = numbers(&recorded(kind, "by slime"));
+        let feet = HEAD.as_dvec3() + DVec3::new(bds[0], 0.0, 0.5);
+        let actor = still(&mut a, kind, feet);
+        let head = slime(&mut a);
+        let power = piston(&mut a, head, IVec3::X);
+        let ours = places(&mut a, actor, feet, power);
+        let pushed = ours[1].x - HEAD.as_dvec3().x;
+        assert!(
+            (pushed - (bds[1] - 1.0)).abs() < 2e-3,
+            "{kind}: {ours:?}, BDS {bds:?}"
+        );
+    }
+}
+
+/// The head of another piston, at rest, ends a push and a walk alike.
+#[test]
+fn a_head_at_rest_stops_a_push_and_a_walk() {
+    use crate::entity::solid::room;
+    use crate::entity::systems::physics::move_aabb;
+    use crate::registry::collision::Aabb;
+    let mut a = floor(511, Difficulty::Normal, GameMode::Creative);
+    a.set_block(HEAD + IVec3::X * 2, "minecraft:piston_arm_collision");
+    let body = Aabb::from_feet(HEAD.as_dvec3() + DVec3::new(0.5, 0.0, 0.5), 0.9, 0.9);
+    let way = DVec3::X * 3.0;
+    let pushed = room(a.world(), body, way, &[]);
+    let walked = move_aabb(a.world(), body, way, 0.0, true).moved;
+    assert!((pushed.x - 1.05).abs() < 1e-6, "{pushed}");
+    assert_eq!(pushed, walked);
+}
+
 /// A head that comes into its cell makes it jump a whole cell at once; one from below
 /// sends it down into the piston, where it still is when the head is gone again.
 #[test]
@@ -148,27 +201,63 @@ fn a_shulker_jumps_before_a_piston_as_on_bds() {
     }
 }
 
+/// Slime that lands in its cell leaves it there at first. It is hurt by it, and then it
+/// goes.
+#[test]
+fn a_shulker_leaves_the_slime_in_its_cell_once_it_hurts() {
+    let bds = numbers(&recorded("shulker", "by slime"));
+    assert!(
+        bds.len() >= 4 && bds.iter().all(|x| *x == bds[0]),
+        "{bds:?}"
+    );
+    let mut a = floor(507, Difficulty::Normal, GameMode::Creative);
+    let feet = HEAD.as_dvec3() + DVec3::new(bds[0], 0.0, 0.5);
+    let shulker = still(&mut a, "shulker", feet);
+    let health = 10_000.0;
+    a.world().entity_mut(shulker).insert(Health::new(health));
+    let head = slime(&mut a);
+    let power = piston(&mut a, head, IVec3::X);
+    change(&mut a, power, "minecraft:redstone_block");
+    let mut lands = None;
+    let mut hurts = None;
+    let leaves = (0..2000).find(|tick| {
+        a.ticks(1);
+        if a.world().block_at(HEAD) == Some(block("minecraft:slime")) {
+            lands.get_or_insert(*tick);
+        }
+        if a.world().get::<Health>(shulker).unwrap().current < health {
+            hurts.get_or_insert(*tick);
+        }
+        a.feet(shulker) != feet
+    });
+    let (lands, hurts) = (lands.expect("the slime comes"), hurts.expect("it hurts"));
+    let leaves = leaves.expect("it leaves");
+    assert!(
+        lands <= hurts && hurts < leaves,
+        "comes {lands}, hurts {hurts}, leaves {leaves}"
+    );
+}
+
 /// The first push that touches it breaks it: the head's, or that of the block before it.
 #[test]
 fn a_cushion_breaks_before_a_piston_as_on_bds() {
-    for (way, z, pushed) in [
-        ("straight on", 0.5, None),
-        ("at its edge", 1.2, None),
-        ("by slime", 0.5, Some("minecraft:slime")),
+    for (way, z, dir) in [
+        ("straight on", 0.5, IVec3::X),
+        ("at its edge", 1.2, IVec3::X),
+        ("from below", 0.5, IVec3::Y),
+        ("by slime", 0.5, IVec3::X),
     ] {
         assert_eq!(recorded("cushion", way)[1], "gone", "{way}");
         let mut a = floor(503, Difficulty::Normal, GameMode::Creative);
-        let feet = HEAD.as_dvec3() + DVec3::new(0.5, 0.0, z);
-        let cushion = still(&mut a, "cushion", feet);
-        let head = if let Some(pushed) = pushed {
-            // Slime would hold on to the ground under it.
-            a.set_block(HEAD - IVec3::new(1, 1, 0), "minecraft:air");
-            a.set_block(HEAD - IVec3::X, pushed);
-            HEAD - IVec3::X
+        let above = dir.y;
+        let feet = HEAD.as_dvec3() + DVec3::new(0.5, f64::from(above), z);
+        let head = if way == "by slime" {
+            slime(&mut a)
         } else {
-            HEAD
+            HEAD + IVec3::Y * above
         };
-        let power = piston(&mut a, head, IVec3::X);
+        let power = piston(&mut a, head, dir);
+        let cushion = still(&mut a, "cushion", feet);
         assert_eq!(a.feet(cushion), feet, "{way}: it lies there");
         change(&mut a, power, "minecraft:redstone_block");
         let gone = (0..12).any(|_| {
@@ -178,6 +267,60 @@ fn a_cushion_breaks_before_a_piston_as_on_bds() {
         assert!(gone, "{way}");
         let left: u32 = a.take_drops().iter().map(|(_, count)| count).sum();
         assert_eq!(left, 1, "{way}: its item");
+    }
+}
+
+/// One that sticks where the push reaches it.
+fn stuck(a: &mut Arena, kind: &str, feet: DVec3) -> Entity {
+    let world = a.world();
+    let identifier = format!("minecraft:{kind}");
+    let shot = spawn_mob(world, &identifier, feet, 0.0, SpawnCause::Spawned)
+        .unwrap_or_else(|error| panic!("{identifier}: {error}"));
+    world.entity_mut(shot).insert(Stuck { since: 0 });
+    shot
+}
+
+/// Before a head, beside it, before slime and on top of it they are pushed as the rest.
+/// Two things differ, both told in their rows: BDS lets go of them in the tick of the
+/// push, ours a tick later, so ours is up to a fifth of a block higher meanwhile; and on
+/// BDS slime also flings the trident, which was in the air, by a block.
+#[test]
+fn an_arrow_and_a_trident_are_pushed_as_on_bds() {
+    for (kind, flung) in [("arrow", 0.0), ("thrown_trident", 1.0)] {
+        for (way, z) in [
+            ("straight on", 0.5),
+            ("at its edge", 1.2),
+            ("by slime", 0.5),
+        ] {
+            let mut a = floor(508, Difficulty::Normal, GameMode::Creative);
+            let mut bds = numbers(&recorded(kind, way));
+            let feet = HEAD.as_dvec3() + DVec3::new(bds[0], 0.0, z);
+            let head = if way == "by slime" {
+                bds.truncate(2);
+                bds[1] -= flung;
+                slime(&mut a)
+            } else {
+                HEAD
+            };
+            let power = piston(&mut a, head, IVec3::X);
+            let shot = stuck(&mut a, kind, feet);
+            let ours = places(&mut a, shot, feet, power);
+            assert_along(&format!("{kind} {way}"), &ours, 0, &bds);
+        }
+        let mut a = floor(509, Difficulty::Normal, GameMode::Creative);
+        let bds = numbers(&recorded(kind, "from below"));
+        let feet = HEAD.as_dvec3() + DVec3::new(0.5, bds[0], 0.5);
+        let power = piston(&mut a, HEAD + IVec3::Y, IVec3::Y);
+        let shot = stuck(&mut a, kind, feet);
+        let ours = places(&mut a, shot, feet, power);
+        for (ours, bds) in ours[1..].iter().zip(&bds[1..]).take(2) {
+            let higher = ours.y - HEAD.as_dvec3().y - bds;
+            assert!(
+                (-2e-3..0.2).contains(&higher),
+                "{kind} from below: {higher}"
+            );
+        }
+        assert!(ours.len() > 2, "{kind} from below: {ours:?}");
     }
 }
 
@@ -221,11 +364,7 @@ fn what_sticks_in_a_block_ends_clear_of_it_as_on_bds() {
                 };
             let power = piston(&mut a, head, dir);
             let feet = HEAD.as_dvec3() + from;
-            let world = a.world();
-            let identifier = format!("minecraft:{kind}");
-            let shot = spawn_mob(world, &identifier, feet, 0.0, SpawnCause::Spawned)
-                .unwrap_or_else(|error| panic!("{identifier}: {error}"));
-            world.entity_mut(shot).insert(Stuck { since: 0 });
+            let shot = stuck(&mut a, kind, feet);
             let ours = places(&mut a, shot, feet, power);
             let bds = stuck_at(kind, way);
             assert!(ours.len() > bds.len().min(2), "{kind} {way}: {ours:?}");
