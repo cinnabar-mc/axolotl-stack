@@ -219,7 +219,7 @@ fn compile_interaction(row: &body::InteractionData) -> Result<Interaction, Inter
     })
 }
 
-/// The measured particle ids; any other particle rejects the definition.
+/// The known particle ids; any other particle rejects the definition.
 fn compile_particle(
     data: &body::InteractParticleData,
 ) -> Result<Option<InteractParticle>, InteractError> {
@@ -227,6 +227,7 @@ fn compile_particle(
         ParticleType::None => return Ok(None),
         ParticleType::Smoke => constants::SMOKE_PARTICLE,
         ParticleType::Largeexplode => constants::LARGEEXPLODE_PARTICLE,
+        ParticleType::Food => constants::FOOD_PARTICLE,
         other => return Err(InteractError::UnmeasuredParticle(other)),
     };
     Ok(Some(InteractParticle {

@@ -142,7 +142,8 @@ pub(super) fn splash(
 }
 
 /// `douse_fire`: a water potion puts out the fire in the block it broke in
-/// and in the four blocks beside it.
+/// and in the four blocks beside it, and wets the mobs that dry out around it
+/// (`mob::life::drying`).
 pub(super) fn douse_fire(world: &mut World, projectile: Entity, at: DVec3) {
     let potion = world
         .get::<ProjectilePotion>(projectile)
@@ -150,6 +151,7 @@ pub(super) fn douse_fire(world: &mut World, projectile: Entity, at: DVec3) {
     if potion != 0 {
         return;
     }
+    crate::entity::mob::life::drying::splash_water(world, at);
     let centre = at.floor().as_ivec3();
     for offset in [IVec3::ZERO, IVec3::X, IVec3::NEG_X, IVec3::Z, IVec3::NEG_Z] {
         crate::server::game::blocks::extinguish_fire(world, centre + offset);

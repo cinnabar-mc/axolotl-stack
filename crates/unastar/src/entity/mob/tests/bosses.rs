@@ -18,6 +18,7 @@ use crate::entity::components::{GameMode, Health, OnGround, Position, Rotation, 
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::ai::MobBrain;
+use crate::entity::mob::boss::bar::BEAT_TICKS;
 use crate::entity::mob::boss::wither::{Growing, Wither};
 use crate::entity::mob::components::{
     KnockbackPower, LookAtPlayerGoal, RandomLookAroundGoal, RandomStrollGoal,
@@ -225,7 +226,7 @@ fn players_in_range_see_the_boss_bar() {
     };
     let mut a = quiet(3, Difficulty::Easy, GameMode::Creative);
     let cow = a.adult(COW, GROUND + DVec3::X * 9.0);
-    a.ticks(2);
+    a.ticks(BEAT_TICKS);
     assert!(bars(&mut a).is_empty(), "a cow has none");
     a.world().despawn(cow);
 
@@ -235,48 +236,38 @@ fn players_in_range_see_the_boss_bar() {
     let name = "entity.wither.name".to_owned();
     assert_eq!(shown, [(BarEvent::Add, name, 1.0 / 300.0)]);
     grow_up(&mut a, wither);
-    a.ticks(1);
+    a.ticks(BEAT_TICKS);
     let shown = bars(&mut a);
-    // Its health as it grows, and all of it again every 21 ticks.
-    let (whole, health): (Vec<_>, Vec<_>) = shown.iter().partition(|bar| bar.0 == BarEvent::Add);
-    assert!((8..=10).contains(&whole.len()), "{shown:?}");
-    assert!(health.len() >= 18 && health.iter().all(|bar| bar.0 == BarEvent::UpdatePercent));
+    assert!(shown.iter().all(|bar| bar.0 == BarEvent::Add));
     assert!(shown.is_sorted_by(|a, b| a.2 <= b.2), "{shown:?}");
     assert_eq!(shown.last().unwrap().2, 1.0);
 
     a.world().entity_mut(wither).remove::<MobBrain>();
     let feet = a.feet(wither);
     a.move_player(feet + DVec3::X * 60.0);
-    a.ticks(2);
-    let left = bars(&mut a);
-    assert_eq!(
-        left.iter().map(|bar| bar.0).collect::<Vec<_>>(),
-        [BarEvent::Remove]
+    a.ticks(BEAT_TICKS * 2);
+    assert!(
+        bars(&mut a).is_empty(),
+        "out of range, and never taken away"
     );
     a.move_player(feet + DVec3::X * 50.0);
-    a.ticks(2);
-    let back = bars(&mut a);
-    assert_eq!(
-        back.iter().map(|bar| bar.0).collect::<Vec<_>>(),
-        [BarEvent::Add]
-    );
+    a.ticks(BEAT_TICKS);
+    assert_eq!(bars(&mut a).len(), 1);
     // Three chunks off both ways their client is not sent the wither, only 47
     // blocks away.
     let corner = DVec3::new(15.5, SURFACE, 15.5);
-    for (at, told) in [(48.5, BarEvent::Remove), (20.5, BarEvent::Add)] {
+    for (at, seen) in [(48.5, 0), (20.5, 2)] {
         a.world().entity_mut(wither).insert(Position(corner));
         a.move_player(DVec3::new(at, SURFACE, at));
+        // It is sent for one tick after it goes out of range.
         a.ticks(3);
-        let bars = bars(&mut a);
-        assert_eq!(bars.iter().map(|bar| bar.0).collect::<Vec<_>>(), [told]);
+        bars(&mut a);
+        a.ticks(BEAT_TICKS * 2);
+        assert_eq!(bars(&mut a).len(), seen);
     }
     a.world().despawn(wither);
-    a.ticks(1);
-    let gone = bars(&mut a);
-    assert_eq!(
-        gone.iter().map(|bar| bar.0).collect::<Vec<_>>(),
-        [BarEvent::Remove]
-    );
+    a.ticks(BEAT_TICKS * 2);
+    assert!(bars(&mut a).is_empty(), "nothing takes the bar away");
 }
 
 /// `behavior.nearest_attackable_target`, `behavior.look_at_target`,

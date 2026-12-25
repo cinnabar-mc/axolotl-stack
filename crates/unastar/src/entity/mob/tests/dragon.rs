@@ -1,9 +1,11 @@
 //! The ender dragon through whole fights on a floor of the test's: its native
 //! `AddActor`, its rounds and landings, its breath and fireballs, what hurts and
-//! heals it, what it breaks, its death; and the dragon egg. No capture shows a
-//! dragon act, so all but the `AddActor` is checked against its definition's
-//! groups and the published numbers of its goals. How it steers and where its
-//! parts are has tests next to the code.
+//! heals it, what it breaks, its death; and the dragon egg. The `AddActor` and the
+//! death are compared with BDS 1.26.51's, the rest is checked against the
+//! definition's groups and the published numbers of its goals. How it steers and
+//! where its parts are has tests next to the code.
+
+use std::collections::HashSet;
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
@@ -23,7 +25,7 @@ use crate::entity::dragon::{
     self, Dragon, FIRST_EXPERIENCE, HealsDragons, LATER_EXPERIENCE, Phase, Stage,
 };
 use crate::entity::mob::components::dragon::{DragonHoldingPattern, DragonLanding};
-use crate::entity::mob::components::{KnockbackPower, OnDeath};
+use crate::entity::mob::components::{DamageSensorConfig, KnockbackPower, OnDeath};
 use crate::entity::mob::state::{Dead, LastHurt};
 use crate::entity::mob::*;
 use crate::entity::projectile::ProjectileFlight;
@@ -43,11 +45,16 @@ const CENTRE: DVec3 = DVec3::new(0.5, SURFACE, 0.5);
 /// come down to its perch.
 const LONG: u32 = 9_000;
 
-/// A floor wide enough for a dragon's rounds, without other spawns; its player
+/// A floor wide enough for a dragon's rounds.
+fn island(seed: u64, mode: GameMode) -> Arena {
+    island_of(seed, mode, 5)
+}
+
+/// A floor over chunks `-chunks..=chunks`, without other spawns; its player
 /// outlives the test. Mobs break no blocks unless the test turns `mobGriefing`
 /// on.
-fn island(seed: u64, mode: GameMode) -> Arena {
-    let mut a = arena_of(seed, Difficulty::Normal, mode, 5, |_| None);
+fn island_of(seed: u64, mode: GameMode, chunks: i32) -> Arena {
+    let mut a = arena_of(seed, Difficulty::Normal, mode, chunks, |_| None);
     let player = a.player;
     let world = a.world();
     let mut rules = world.resource_mut::<GameRules>();
@@ -372,6 +379,23 @@ fn what_hurts_a_dragon_depends_on_who_hits_it_where() {
         let lost_now = combat::hurt_mob(world, dragon, hit(20.0, cause, by));
         assert_eq!(lost_now, lost, "{cause:?}");
     }
+
+    // `damage_sensor`: a fall does nothing even with a player behind it.
+    let world = a.world();
+    let fall = hit(20.0, Cause::Fall, Some(player));
+    world.entity_mut(dragon).remove::<combat::HurtTimer>();
+    assert_eq!(combat::hurt_mob(world, dragon, fall), 0.0);
+    world.entity_mut(dragon).remove::<DamageSensorConfig>();
+    assert_eq!(combat::hurt_mob(world, dragon, fall), 6.0);
+
+    // A blow at its head that does not reach it leaves no mark for the next hit.
+    world
+        .entity_mut(player)
+        .insert((Position(eye(0.0, 0.5, -20.0)), Rotation::new(0.0, 0.0)));
+    combat::player_attack(world, player, dragon, &Default::default());
+    world.entity_mut(dragon).remove::<combat::HurtTimer>();
+    let unaimed = hit(20.0, Cause::EntityAttack, Some(player));
+    assert_eq!(combat::hurt_mob(world, dragon, unaimed), 6.0);
 }
 
 /// On its perch a dragon shrugs off arrows, and flies up once it lost a quarter
@@ -475,67 +499,168 @@ fn a_landing_dragon_clears_its_perch_and_hurts_who_stands_there() {
     }
 }
 
-/// `on_death`, `behavior.dragondeath`, `boss`: a dragon without health flies to
-/// its centre and fades there for ten seconds, its bar still shown, while its
-/// experience comes: 12,000 for a world's first, 500 for the others.
+/// `on_death`, `behavior.dragondeath`, `boss`: a dragon dies as on BDS 1.26.51,
+/// in flight and on its perch: it stays where it is for ten seconds, its bar still
+/// shown, and leaves its experience in the orbs and the ticks BDS does; 12,000 for
+/// a world's first, 500 for the others.
 #[test]
-fn a_dragon_dies_over_its_centre_and_leaves_its_experience() {
-    for (fought, experience) in [(false, LATER_EXPERIENCE), (true, FIRST_EXPERIENCE)] {
+fn a_dragon_dies_where_it_is_and_pays_as_on_bds() {
+    let native: serde_json::Value =
+        serde_json::from_str(include_str!("../testdata/bds-1.26.51-dragon-death.json")).unwrap();
+    let runs = native["runs"].as_array().unwrap();
+    assert_eq!(runs.len(), 2);
+    for (down, experience) in [(false, FIRST_EXPERIENCE), (true, LATER_EXPERIENCE)] {
         let mut a = island(11, GameMode::Creative);
         a.move_player(CENTRE + DVec3::X * 60.0);
-        let dragon = a.adult(DRAGON, CENTRE + DVec3::new(40.0, 25.0, 0.0));
-        let centre = if fought {
-            let stage = Stage {
-                centre: CENTRE,
-                experience,
-            };
-            dragon::enter(a.world(), dragon, stage);
-            CENTRE
-        } else {
-            CENTRE + DVec3::X * 40.0
+        let dragon = a.adult(DRAGON, CENTRE + DVec3::new(20.0, 25.0, 0.0));
+        let stage = Stage {
+            centre: CENTRE,
+            experience,
         };
+        dragon::enter(a.world(), dragon, stage);
         a.ticks(30);
+        assert!(!down || until(&mut a, |a| phase(a, dragon).perched()));
         assert!(a.world().get::<OnDeath>(dragon).is_some());
         let blow = hit(1000.0, ActorDamageCause::Override, None);
         combat::hurt_mob(a.world(), dragon, blow);
         assert!(a.world().get::<Dead>(dragon).is_some());
         a.packets();
-        let mut fading = false;
-        let mut ticks = 0;
-        let gone = until(&mut a, |a| {
-            let Some(state) = a.world().get::<Dragon>(dragon) else {
-                return true;
-            };
-            if matches!(state.phase(), Phase::Fading(_)) {
-                if !fading {
-                    let feet = a.feet(dragon);
-                    assert!(feet.distance(centre) < 14.0, "{feet}");
-                }
-                fading = true;
-                ticks += 1;
+
+        let feet = a.feet(dragon);
+        let mut known = HashSet::new();
+        let mut payments: Vec<(i64, Vec<u32>)> = Vec::new();
+        let gone = (0..=210i64).find(|&tick| {
+            a.ticks(1);
+            let world = a.world();
+            let mut orbs = world.query::<(Entity, &XpOrb)>();
+            let mut fresh: Vec<u32> = orbs
+                .iter(world)
+                .filter(|(orb, _)| known.insert(*orb))
+                .map(|(_, orb)| orb.value)
+                .collect();
+            if !fresh.is_empty() {
+                fresh.sort_unstable();
+                fresh.reverse();
+                payments.push((tick, fresh));
             }
-            false
+            let there = a.world().get_entity(dragon).is_ok();
+            assert!(!there || a.feet(dragon) == feet, "it moved in tick {tick}");
+            !there
         });
-        assert!(gone && fading);
-        assert!((195..=205).contains(&ticks), "it faded for {ticks} ticks");
+        assert_eq!(gone, Some(200), "ticks after its event");
+        let paid: u32 = payments.iter().flat_map(|(_, orbs)| orbs).sum();
+        assert_eq!(paid, experience);
+
         let packets = a.packets();
-        let shown = packets
+        let deaths = packets
             .iter()
             .filter(|packet| {
                 matches!(packet, McpePacketData::ActorEventPacket(event)
-                    if event.event_id == EnumsActorEvent::DragonStartDeathAnim)
+                    if event.event_id == EnumsActorEvent::Death)
             })
             .count();
-        assert_eq!(shown, 1);
-        let bar = packets.iter().rev().find_map(|packet| match packet {
-            McpePacketData::BossEventPacket(bar) => Some(bar.event_type),
+        assert_eq!(deaths, 1);
+        let heard = packets.iter().find_map(|packet| match packet {
+            McpePacketData::LevelSoundEventPacket(sound) if &*sound.sound_event == "death" => {
+                Some(f64::from(sound.position.y) - feet.y)
+            }
             _ => None,
         });
-        assert_eq!(bar, Some(BarEvent::Remove));
-        let world = a.world();
-        let orbs: u32 = world.query::<&XpOrb>().iter(world).map(|o| o.value).sum();
-        assert_eq!(orbs, experience);
+        assert!(
+            heard.is_some_and(|up| (up - 2.0).abs() < 1.0e-3),
+            "{heard:?}"
+        );
+        let bars: Vec<f32> = packets
+            .iter()
+            .filter_map(|packet| match packet {
+                McpePacketData::BossEventPacket(bar) => {
+                    assert_eq!(bar.event_type, BarEvent::Add);
+                    Some(bar.health_percent)
+                }
+                _ => None,
+            })
+            .collect();
+        assert!(bars.len() >= 9 && bars.iter().all(|&left| left == 0.0));
+
+        for run in runs {
+            assert_eq!(run["event"], 3, "the id of `Death`");
+            assert_eq!(run["moves_after"], 0);
+            let gone = run["gone_tick"].as_i64().unwrap();
+            assert!((200..=201).contains(&gone));
+            let up = run["sound_at"][1].as_f64().unwrap() - run["feet"][1].as_f64().unwrap();
+            assert!((up - 2.0).abs() < 1.0e-9);
+            let orbs = run["orbs"].as_array().unwrap();
+            let total: i64 = orbs
+                .iter()
+                .flat_map(|payment| payment[1].as_array().unwrap())
+                .map(|value| value.as_i64().unwrap())
+                .sum();
+            assert_eq!(total, i64::from(FIRST_EXPERIENCE));
+            let when = |payment: &serde_json::Value| payment[0].as_i64().unwrap();
+            assert_eq!(
+                orbs.iter().map(when).collect::<Vec<_>>(),
+                payments
+                    .iter()
+                    .map(|(tick, _)| tick - 200)
+                    .collect::<Vec<_>>()
+            );
+            if experience == FIRST_EXPERIENCE {
+                // Orbs merged before the world was saved, so some are worth more.
+                let largest = orbs.last().unwrap()[1][0].as_i64().unwrap();
+                let ours = i64::from(payments.last().unwrap().1[0]);
+                assert!((ours..=ours + 1).contains(&largest), "{largest}, {ours}");
+            }
+        }
+        if experience == FIRST_EXPERIENCE {
+            let whole = serde_json::json!(payments[1].1);
+            assert_eq!(
+                runs[1]["orbs"][1][1], whole,
+                "a payment none of which merged"
+            );
+        }
     }
+}
+
+/// A dragon never flies where nothing is loaded, though its rounds would take it
+/// there: nothing would save it.
+#[test]
+fn a_dragon_turns_back_where_nothing_is_loaded() {
+    let mut a = island_of(14, GameMode::Creative, 2);
+    let dragon = a.adult(DRAGON, CENTRE + DVec3::Y * 20.0);
+    let mut nearest = f64::INFINITY;
+    let down = until(&mut a, |a| {
+        let feet = a.feet(dragon);
+        assert!(
+            feet.x >= -32.0 && feet.x < 48.0 && feet.z >= -32.0 && feet.z < 48.0,
+            "{feet}"
+        );
+        nearest = nearest.min(feet.x + 32.0).min(48.0 - feet.x);
+        phase(a, dragon).perched()
+    });
+    assert!(nearest < 2.0, "it came to the border: {nearest}");
+    assert!(down, "{:?}", phase(&mut a, dragon));
+}
+
+/// `minecraft:ender_dragon` is sent to a player far beyond the range of other
+/// actors, who sees its bar as far as its `hud_range`.
+#[test]
+fn a_far_player_sees_the_dragon_and_its_bar() {
+    let mut a = island(15, GameMode::Creative);
+    a.adult(DRAGON, CENTRE + DVec3::Y * 20.0);
+    a.adult(COW, CENTRE);
+    a.move_player(CENTRE + DVec3::X * 90.0);
+    a.packets();
+    a.ticks(25);
+    let packets = a.packets();
+    let sent = |name: &str| {
+        packets.iter().any(|packet| {
+            matches!(packet, McpePacketData::AddActorPacket(actor)
+                if &*actor.actor_type == name)
+        })
+    };
+    assert!(sent(DRAGON) && !sent(COW));
+    let bar = |packet: &McpePacketData| matches!(packet, McpePacketData::BossEventPacket(_));
+    assert!(packets.iter().any(bar));
 }
 
 /// A dragon saved on its perch lands there again, one saved in flight flies on.
@@ -569,36 +694,45 @@ fn a_restored_dragon_goes_on_by_its_groups() {
     }
 }
 
-/// `minecraft:dragon_egg`: a click or a survival player's hit sends it to another
-/// place, with its particles, and there it falls to the ground.
+/// `minecraft:dragon_egg`: a click or a survival player's hit, also one that goes
+/// on from another block, sends it to another place, with its particles, and there
+/// it falls to the ground.
 #[test]
 fn a_dragon_egg_teleports_when_it_is_used_or_hit() {
     let start = IVec3::new(2, 64, 2);
     let stone = block("minecraft:stone");
-    for punch in [false, true] {
+    use EnumsPlayerActionType::{Continuedestroyblock, Startdestroyblock};
+    let beside = IVec3::new(3, 63, 2);
+    let click: &[(EnumsPlayerActionType, IVec3)] = &[];
+    let punch = [(Startdestroyblock, start)];
+    let go_on = [(Startdestroyblock, beside), (Continuedestroyblock, start)];
+    for hits in [click, &punch, &go_on] {
         let mut a = arena_of(13, Difficulty::Normal, GameMode::Survival, 2, |pos| {
             (pos.y < 63).then_some(stone)
         });
         a.move_player(DVec3::new(4.5, SURFACE, 2.5));
         a.set_block(start, "minecraft:dragon_egg");
         a.packets();
-        let position = BlockPos {
-            x: start.x,
-            y: start.y,
-            z: start.z,
+        let position = |pos: IVec3| BlockPos {
+            x: pos.x,
+            y: pos.y,
+            z: pos.z,
         };
-        let action = if punch {
-            BlockAction::AuthInputActions(vec![jolyne::valentine::PlayerBlockActionData {
-                player_action_type: EnumsPlayerActionType::Startdestroyblock,
-                position,
-                facing: 1,
-            }])
-        } else {
+        let action = if hits.is_empty() {
             BlockAction::BlockClick(jolyne::valentine::ItemUseInventoryTransaction {
-                position,
+                position: position(start),
                 face: 1,
                 ..Default::default()
             })
+        } else {
+            let action = |(kind, pos): &(EnumsPlayerActionType, IVec3)| {
+                jolyne::valentine::PlayerBlockActionData {
+                    player_action_type: *kind,
+                    position: position(*pos),
+                    facing: 1,
+                }
+            };
+            BlockAction::AuthInputActions(hits.iter().map(action).collect())
         };
         let player = a.player;
         a.world()
@@ -606,7 +740,7 @@ fn a_dragon_egg_teleports_when_it_is_used_or_hit() {
             .0
             .push((player, action));
         a.ticks(1);
-        assert_eq!(block_name(&mut a, start), "minecraft:air", "{punch}");
+        assert_eq!(block_name(&mut a, start), "minecraft:air", "{hits:?}");
         let trails = a
             .packets()
             .iter()

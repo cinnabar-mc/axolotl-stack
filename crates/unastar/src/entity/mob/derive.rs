@@ -11,8 +11,8 @@ use jolyne::valentine::actor_flags;
 use super::MobKind;
 use super::archetype::MobArchetype;
 use super::components::{
-    AutoStepConfig, BlockClimber, FloatNavigation, SlowdownImmunity, StandsOnPowderSnow,
-    WalkNavigationConfig,
+    AirNavigation, AutoStepConfig, BlockClimber, FloatNavigation, GlideMovement, SlowdownImmunity,
+    StandsOnPowderSnow, WalkNavigationConfig,
 };
 use super::environment::exposure::{Freezing, walks_on_powder_snow};
 use super::gear::MobEquipment;
@@ -50,13 +50,15 @@ type DeriveInputs<'a> = (
     BlockInputs<'a>,
 );
 
-/// What decides how the mob meets blocks, and its cold.
+/// What decides how the mob meets blocks and the air, and its cold.
 type BlockInputs<'a> = (
     Option<&'a BlockClimber>,
     Option<&'a StandsOnPowderSnow>,
     Option<&'a SlowdownImmunity>,
     Option<&'a MobEquipment>,
     Option<&'a Freezing>,
+    Has<AirNavigation>,
+    Has<GlideMovement>,
 );
 
 /// Derived state of one mob from its composition.
@@ -95,7 +97,7 @@ fn derive(
         water,
         air,
         modifiers,
-        (climber, light, immunity, gear, cold),
+        (climber, light, immunity, gear, cold, flies, glides),
     ): DeriveInputs<'_>,
     flags: &ActorFlags,
 ) -> Derived {
@@ -128,13 +130,14 @@ fn derive(
     // The `HAS_COLLISION` flag and the body agree: no collision lets the
     // body through blocks.
     body.collides = has_collision;
-    if floats.is_some() || kind.0.native.vex.is_some() {
+    if floats.is_some() || kind.0.native.vex.is_some() || flies || glides {
         // A float-navigating flyer has no gravity whatever its physics
         // says, and air drags it alike on every axis (BDS 1.26.51: a
         // ghast's motion kept 0.91 a tick on x, y and z, and so did a
         // bat's on x and z, its native vertical factor aside). The vex
         // class flies the same way with its walk navigation (`sweep.py
-        // vex`: 0.91 a tick on every axis).
+        // vex`: 0.91 a tick on every axis). Flyers with a path and gliders
+        // do too; provisional, none of BDS's is measured moving.
         body.gravity = 0.0;
         body.vertical_drag = LIVING_FRICTION_FACTOR * kind.0.native.flight_vertical_factor;
     }

@@ -29,6 +29,8 @@ use crate::server::game::capture_replay::Replay;
 use crate::server::game::packet_queues::{BlockAction, BlockPacketQueue};
 use crate::world::ecs::ChunkData;
 
+mod hives;
+
 const CAPTURE: &str = include_str!("testdata/bds-1.26.51-utility.json");
 /// Where the tests put their block: the player reaches it, but not what drops
 /// there.

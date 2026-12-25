@@ -362,6 +362,8 @@ pub const LAST_HIT_BY_PLAYER_TICKS: u64 = 100;
 
 /// Blocks a mob falls without damage (also the ground-dust threshold).
 pub const FALL_SAFE_DISTANCE: f64 = 3.0;
+/// ... and this much farther for a fox (Minecraft Wiki: five blocks in all).
+pub const FOX_SAFE_FALL_BONUS: f64 = 2.0;
 /// The landing block is the one this far below the feet.
 pub const FALL_LANDING_PROBE: f64 = 0.2;
 /// Fall damage above this plays `fall.big`, else `fall.small`.
@@ -599,6 +601,9 @@ pub const INTERACT_SPAWN_ITEM_SPREAD: f64 = 0.1;
 /// (`sweep.py mooshroom`).
 pub const SMOKE_PARTICLE: i32 = 5;
 pub const LARGEEXPLODE_PARTICLE: i32 = 16;
+/// `food`: provisional, from the particle enumeration of the pinned
+/// `bedrock-data`, which has the two measured ids right.
+pub const FOOD_PARTICLE: i32 = 52;
 /// An interaction's particle appears at the middle of the mob's box raised
 /// by the row's `particle_y_offset`. With `particle_offset_towards_interactor`
 /// it moves this far towards the interacting player's eyes, along the
@@ -1467,6 +1472,119 @@ pub const SQUID_FLEE_TICKS: u64 = 100;
 /// ... while its attacker is within this many blocks.
 pub const SQUID_FLEE_RANGE: f64 = 10.0;
 
+// --- Shore animals (`mob::ai::{shore, dolphin, frog}`, `server::game::eggs`) ----
+
+/// Most random blocks a goal that looks for water, land or a nest looks at in
+/// one tick, whatever `search_count` its definition gives: the frog's 80. A
+/// bound on search work, not a behaviour value.
+pub const SEEK_MAX_BLOCKS_A_TICK: u32 = 80;
+/// A mob that `behavior.move_to_water` or `behavior.move_to_land` brought
+/// across the shore looks for the way back after this many ticks, plus up to
+/// as many again; provisional: Java Edition's pause between two such trips.
+pub const SEEK_REST_TICKS: u64 = 200;
+/// Ticks until a search whose block had no path starts again. A bound on
+/// search work, not a behaviour value.
+pub const SEEK_RETRY_TICKS: u64 = 20;
+/// Ticks a mob with `behavior.stomp_turtle_egg` tramples a clutch until it
+/// breaks, and between two of its sounds; provisional: Java Edition's zombie.
+pub const STOMP_TICKS: u32 = 60;
+pub const STOMP_SOUND_TICKS: u32 = 6;
+/// `behavior.swim_up_for_breath` starts with less air than this left …
+/// provisional: Java Edition's dolphin.
+pub const BREATH_ALARM_TICKS: i32 = 140;
+/// … and gives up after this many ticks, to look for air anew.
+pub const BREATH_MAX_TICKS: u64 = 200;
+/// A dolphin leaves the water at this forward speed; provisional: Java
+/// Edition's. The upward speed is the pack's `jump.static`.
+pub const BREACH_PUSH: f64 = 0.6;
+/// Blocks of open water ahead without which it does not leap; ours, so that a
+/// leap does not end on the beach.
+pub const BREACH_RUN: i32 = 6;
+/// The longest a breach rises and flies, in ticks.
+pub const BREACH_RISE_TICKS: u64 = 200;
+pub const BREACH_MAX_TICKS: u32 = 60;
+/// A frog looks for a new path to its prey every this many ticks.
+pub const EAT_MOB_REPATH_TICKS: u32 = 10;
+/// A panicking mob with `prefer_water` looks this far across and up or down
+/// for water; provisional: Java Edition's panic.
+pub const PANIC_WATER_RANGE: (i32, i32) = (5, 4);
+/// The time of day at which every random tick brings a clutch on sand a stage
+/// further; provisional: Java Edition's turtle egg.
+pub const EGG_HATCH_HOURS: std::ops::RangeInclusive<i64> = 21_062..=21_904;
+/// At any other time one random tick in this many does; provisional: as above.
+pub const EGG_CRACK_ROLL: u32 = 500;
+/// A mob or player standing on turtle eggs breaks one with this 1-in-N chance
+/// a tick, and one landing on them with this one; provisional: Java Edition.
+pub const EGG_STEP_ROLL: u32 = 100;
+pub const EGG_LAND_ROLL: u32 = 3;
+/// One random tick in this many hatches frog spawn: at the default
+/// `randomtickspeed` in 8,192 ticks on average, inside the 3,600 to 12,000
+/// Java Edition waits; provisional.
+pub const FROG_SPAWN_HATCH_ROLL: u32 = 4;
+/// Tadpoles from one block of frog spawn; provisional: Java Edition.
+pub const FROG_SPAWN_TADPOLES: std::ops::RangeInclusive<u32> = 2..=5;
+
+// --- Flyers (`mob::ai::flight`) ---------------------------------------------
+
+/// Search nodes of one flying path. A bound on search work, not a behaviour
+/// value: in open air a flyer needs none (`mob::ai::flight`).
+pub const FLY_NODE_BUDGET: usize = 1024;
+/// Search nodes all flyers of a tick share; a mob that gets none asks again.
+/// A bound on search work, not a behaviour value.
+pub const FLY_NODES_PER_TICK: usize = 8 * FLY_NODE_BUDGET;
+/// A flyer searches at most one path in this many ticks...
+pub const FLY_SEARCH_TICKS: u64 = 4;
+/// ... and waits this long after a search that found nothing.
+pub const FLY_RETRY_TICKS: u64 = 20;
+/// How close to the end of its path a flyer comes, and where its move control
+/// stops pushing. Ours: close enough that a bee in the middle of the cell
+/// beside its hive is within the 0.633 blocks its definition asks for.
+pub const FLY_END_REACH: f64 = 0.1;
+pub const FLY_STOP_DIST: f64 = 0.08;
+/// A flyer slows down to this share of the way left per tick, so that it
+/// stops where it is going instead of circling it. Ours: BDS's hovering mobs
+/// are not measured.
+pub const FLY_SLOWDOWN: f64 = 0.15;
+/// The share of its speed it keeps past a waypoint it only turns at; ours, as
+/// above.
+pub const FLY_TURN_SPEED: f64 = 0.5;
+/// How far below a place the ground is looked for.
+pub const FLY_GROUND_SEARCH: i32 = 16;
+/// 1-in-N chance per tick that `behavior.random_fly`, which authors none,
+/// starts; provisional: Java Edition's random strolls.
+pub const RANDOM_FLY_INTERVAL: i32 = 120;
+/// The share of its fall a mob coming down on its wings keeps; provisional:
+/// Java Edition's parrot.
+pub const FLY_DESCENT_KEPT: f64 = 0.6;
+/// A mob that seeks blocks (`mob::ai::move_to_block`) looks for one at most
+/// once in this many ticks. A bound on search work, not a behaviour value.
+pub const BLOCK_SEARCH_TICKS: u64 = 20;
+
+// --- Gliders (`mob::ai::glide`) ---------------------------------------------
+// Provisional throughout: BDS's phantom is not measured; the values are Java
+// Edition's phantom, whose other numbers its definition repeats.
+
+/// The most a glider turns, degrees a tick.
+pub const GLIDE_TURN: f32 = 4.0;
+/// A turn below this many degrees a tick counts as straight on.
+pub const GLIDE_STEADY_TURN: f32 = 3.0;
+/// Its speed gained a tick going straight, times its top speed over its
+/// speed...
+pub const GLIDE_GAIN: f64 = 0.005;
+/// ... and lost a tick in a turn.
+pub const GLIDE_SLOWING: f64 = 0.025;
+/// The share of the way up or down that is taken off the way across.
+pub const GLIDE_STEEPNESS: f64 = 0.7;
+/// The share of the difference to its heading its motion makes up a tick.
+pub const GLIDE_FOLLOW: f64 = 0.2;
+/// Chance per tick that a circling mob goes on at another angle.
+pub const GLIDE_REANGLE_CHANCE: f64 = 1.0 / 450.0;
+/// Ticks from finding a target to the first dive.
+pub const SWOOP_FIRST_TICKS: u32 = 10;
+/// Ticks between two looks for cats while diving; ours, often enough that no
+/// dive passes one unseen (Java Edition looks every 20).
+pub const SWOOP_CAT_TICKS: u64 = 5;
+
 // --- The wither, the breeze and the creaking (`mob::boss`, `mob::ai::{wither, breeze}`,
 // `server::game::creaking_heart`) ------------------------------------------------------
 
@@ -1531,3 +1649,51 @@ pub const BREEZE_JUMP_SOUND: &str = "jump";
 pub const BREEZE_LAND_SOUND: &str = "land";
 /// The creaking's sound as it hits; provisional like [`MOB_SHOOT_SOUND`].
 pub const MOB_ATTACK_SOUND: &str = "attack";
+
+// --- Foxes, pandas and sniffers (`mob::ai::{fox, pounce, panda, dig}`) -------
+// No BDS capture has one of them beyond its summon.
+
+/// A sleepy or napping fox looks for actors near it once in this many ticks.
+/// A bound on search work, not a behaviour value.
+pub const NAP_LOOK_TICKS: u64 = 10;
+/// Ticks between two tries to find cover. A bound on search work: the vanilla
+/// fox may try every tick in a thunderstorm (`cooldown_time` 0).
+pub const FIND_COVER_RETRY_TICKS: u64 = 20;
+/// Ticks a fox chews before its food is gone: 28 seconds
+/// (`delay_before_eating`) and these make the 30 the Minecraft Wiki gives.
+pub const CHEW_TICKS: u64 = 40;
+/// Ticks between two chews of a fox or a panda; provisional.
+pub const CHEW_SOUND_TICKS: u64 = 5;
+/// The sound event of a chewing mob (`sounds.json` has it for both).
+pub const EAT_SOUND: &str = "eat";
+/// Ticks between two path searches to a stalked target; provisional.
+pub const POUNCE_REPATH_TICKS: u32 = 10;
+/// A stalking fox's head turn, degrees a tick; provisional.
+pub const POUNCE_HEAD_TURN: f32 = 60.0;
+/// A leap is over after this many ticks, landed or not. The fox's takes 23.
+pub const POUNCE_MAX_AIR_TICKS: u32 = 100;
+/// How far a panda looks for a snack, blocks; provisional: Java Edition's 6.
+pub const SNACK_SEARCH: f64 = 6.0;
+/// It looks once in this many ticks: a bound on search work.
+pub const SNACK_SEARCH_TICKS: u64 = 10;
+/// It takes a snack this close to its feet; provisional.
+pub const SNACK_REACH: f64 = 1.5;
+/// Ticks after which a snack somebody else took is given up.
+pub const SNACK_TAKE_TICKS: u64 = 3;
+/// The most mobs one sneeze startles: a safety limit.
+pub const SNEEZE_MOST_STARTLED: usize = 32;
+/// A roll's length: the client turns the panda by `roll_counter / 32`.
+pub const ROLL_TICKS: u32 = 32;
+/// The ticks of a roll it hops, the hop's speed up and the roll's along the
+/// ground (half for a baby); provisional: Java Edition's.
+pub const ROLL_HOP_TICKS: [u32; 4] = [1, 7, 15, 23];
+pub const ROLL_HOP: f64 = 0.27;
+pub const ROLL_SPEED: f64 = 0.2;
+/// The digs a sniffer remembers (Minecraft Wiki).
+pub const DIG_MEMORY: usize = 20;
+/// A search that has not arrived after this many ticks has failed: a safety
+/// limit for a sniffer that is held up.
+pub const DIG_SEARCH_MOST_TICKS: u64 = 1200;
+/// A mob looks at its `minecraft:scheduler` once in this many ticks: a bound
+/// on work.
+pub const SCHEDULE_LOOK_TICKS: u64 = 10;

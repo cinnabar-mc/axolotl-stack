@@ -50,7 +50,7 @@ use crate::entity::definition::properties::ActorProperties;
 use crate::entity::mob::components::{BandwidthOptimization, BandwidthValues};
 use crate::entity::mob::gear::{MobEquipment, replicate};
 use crate::entity::mob::{MobKind, constants};
-use crate::entity::send_range::{Candidates, ViewerChanges};
+use crate::entity::send_range::{Candidates, ViewerChanges, everywhere};
 use crate::entity::vehicle::Vehicle;
 use crate::server::game::types::{ItemRegistryResource, ServerConfigResource};
 
@@ -486,7 +486,11 @@ pub fn sync_mob_viewers(
     {
         // Clients are told of a vehicle's middle, not its feet.
         let rise = DVec3::Y * body.map_or(0.0, |body| body.network_y_offset);
-        let desired = candidates.in_range_of(position.0, None);
+        let desired = if everywhere(kind.0.actor_type) {
+            candidates.all()
+        } else {
+            candidates.in_range_of(position.0, None)
+        };
         let rid = ActorRuntimeId {
             actor_runtime_id: runtime_id.0 as u64,
         };

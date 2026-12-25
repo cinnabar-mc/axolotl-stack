@@ -9,6 +9,8 @@
 //! torchflowers and pitcher crops need the light measured for wheat;
 //! `docs/parity` lists them as provisional.
 //!
+//! Sniffer eggs keep time instead ([`sniffer_egg`]).
+//!
 //! Growth reads and writes loaded chunks only: a cell that is not loaded is
 //! never empty, and a tree or chorus flower that would look at one does not
 //! grow. The work of one random tick is bounded (the largest is one tree), and
@@ -31,7 +33,8 @@ use crate::world::chunk::{MIN_Y, SUBCHUNK_COUNT};
 
 mod columns;
 mod crops;
-pub(super) mod harvest;
+pub(crate) mod harvest;
+pub(super) mod sniffer_egg;
 mod spread;
 #[cfg(test)]
 mod tests;
@@ -167,6 +170,44 @@ pub(super) fn bone_meal(world: &mut World, pos: IVec3, state: u32) -> Option<boo
         );
     }
     Some(used)
+}
+
+/// A mob with pollen passes over the block at `pos`: a crop, stem, berry bush
+/// or cave vine there grows by one stage. Returns whether it did.
+///
+/// Provisional: which plants, and that each grows by one stage, are Java
+/// Edition's `bee_growables`.
+pub(crate) fn pollinate(world: &mut World, pos: IVec3) -> bool {
+    let Some((block, state)) = block_id(world, pos).zip(world.block_at(pos)) else {
+        return false;
+    };
+    let target = &mut Live(world);
+    let grown = match block {
+        BlockId::WHEAT
+        | BlockId::CARROTS
+        | BlockId::POTATOES
+        | BlockId::BEETROOT
+        | BlockId::MELON_STEM
+        | BlockId::PUMPKIN_STEM => advance(target, pos, state, "growth", crops::LAST_CROP_GROWTH),
+        BlockId::SWEET_BERRY_BUSH => {
+            advance(target, pos, state, "growth", crops::RIPE_BERRY_GROWTH)
+        }
+        BlockId::TORCHFLOWER_CROP => crops::grow_torchflower(target, pos, state),
+        BlockId::PITCHER_CROP => crops::grow_pitcher_crop(target, pos, state),
+        BlockId::CAVE_VINES | BlockId::CAVE_VINES_HEAD_WITH_BERRIES => {
+            return bone_meal(world, pos, state).unwrap_or(false);
+        }
+        _ => false,
+    };
+    if grown {
+        crate::entity::mob::net::sound::level_event(
+            world,
+            pos.as_dvec3(),
+            LEVEL_EVENT_PARTICLES_CROP_GROWTH,
+            0,
+        );
+    }
+    grown
 }
 
 /// [`bone_meal`] on any world.

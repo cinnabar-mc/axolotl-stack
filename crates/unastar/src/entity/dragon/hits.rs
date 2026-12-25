@@ -37,7 +37,8 @@ fn parts(world: &World, dragon: Entity) -> Option<Parts> {
 
 /// A player with its eye at `eye` strikes `dragon`: the square of how far away
 /// what it strikes is. That is the part it looks at within its reach, else the
-/// nearest. `None` for what is no dragon.
+/// nearest, which is only noted if it is within reach. `None` for what is no
+/// dragon.
 pub(crate) fn aim_blow(
     world: &mut World,
     dragon: Entity,
@@ -55,7 +56,8 @@ pub(crate) fn aim_blow(
             Some((part, (ahead * way).length_squared()))
         })
         .unwrap_or_else(|| nearest(&parts, eye));
-    world.get_mut::<Dragon>(dragon)?.struck = Some(part);
+    let struck = (far <= MELEE_REACH * MELEE_REACH).then_some(part);
+    world.get_mut::<Dragon>(dragon)?.struck = struck;
     Some(far)
 }
 

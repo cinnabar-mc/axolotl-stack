@@ -100,6 +100,10 @@ jobs:
           # Its sine table is built with the host's own math library, so test it here too.
           cargo test -p unastar-rules
 
+      - name: Vendored LevelDB
+        # Its file handling differs between the two systems, and `/save hold` depends on it.
+        run: cargo test -p bleveldb -p bleveldb-sys
+
       - name: Data, rules and tools
         if: runner.os == 'Linux'
         run: |
