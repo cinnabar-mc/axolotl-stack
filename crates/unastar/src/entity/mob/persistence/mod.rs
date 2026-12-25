@@ -109,7 +109,7 @@ use crate::entity::painting::{self, Painting};
 use crate::entity::vehicle::VehicleClass;
 use crate::entity::xp_orb::XpOrb;
 use crate::server::game::item_use::fishing::FishingHook;
-use crate::server::game::waits::{self, StoredWaits, Waits};
+use crate::server::game::waits::{self, StoredWaits, Unused, Waits};
 use crate::storage::{ChunkColumn, StoredActor};
 use crate::world::ChunkPos;
 use crate::world::ecs::{
@@ -864,6 +864,7 @@ fn snapshot(
             .get::<ChunkStateFlags>(chunk)
             .is_some_and(ChunkStateFlags::is_untouched);
         let aged = world.get::<StoredWaits>(chunk).is_some() || !untouched && !waiting.is_empty();
+        let unused = world.get::<Unused>(chunk).cloned();
         let column = if dirty || aged || !actors.is_empty() || !stored.is_empty() {
             let terrain = if take_terrain {
                 world
@@ -874,8 +875,8 @@ fn snapshot(
                 world.get::<ChunkData>(chunk).map(|data| data.inner.clone())
             };
             terrain.map(|mut chunk| {
-                if !waiting.is_empty() {
-                    waits::store(&mut chunk, waiting);
+                if !waiting.is_empty() || unused.is_some() {
+                    waits::store(&mut chunk, waiting, unused.as_ref());
                 }
                 let gone = &world.resource::<ActorIds>().gone;
                 let removed_actors = stored

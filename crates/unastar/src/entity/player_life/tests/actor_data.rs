@@ -433,7 +433,9 @@ fn burning_sets_the_on_fire_flag() {
     let feet = HOME.floor().as_ivec3();
     let fire = crate::world::chunk::blocks::get_block_id("minecraft:fire");
     set_block_in(&mut server, feet, fire);
-    for _ in 0..60 {
+    // Fire hurts and lights with the player's inputs.
+    for tick in 0..60 {
+        route_as(&mut server, SESSION, input(HOME, tick, &[]));
         server.tick();
     }
     set_block_in(&mut server, feet, *blocks::AIR);
@@ -641,6 +643,46 @@ fn a_client_position_just_below_the_floor_still_crawls() {
                 value: 0.6,
             }
         )
+    );
+}
+
+/// Under a top slab at its head a player has room for 1.5 blocks: it sneaks, 1.49 high
+/// (BDS 1.26.51, `top_slab_at_head` of `tools/movement-diff/corpus-closing.json`), and
+/// does not crawl.
+#[test]
+fn a_player_with_no_room_to_stand_is_shown_sneaking() {
+    use jolyne::valentine::types::{DataItemFloatPayload, EnumsDataItemType};
+    let slab = crate::registry::BlockRegistry::vanilla()
+        .get_by_name("minecraft:oak_slab")
+        .unwrap();
+    let slab = slab
+        .with_state_value(
+            slab.default_state_id,
+            "minecraft:vertical_half",
+            crate::registry::block::StateValue::Str("top"),
+        )
+        .unwrap();
+    let (mut server, mut steve) = server();
+    drain(&mut steve);
+    set_block_in(&mut server, eyes(HOME).floor().as_ivec3(), slab);
+    server.tick();
+    let seen = data(&wire(&drain(&mut steve), SESSION));
+    let sneaking = 1i64 << jolyne::valentine::actor_flags::SNEAKING;
+    let words = flag_words(&seen);
+    assert!(
+        !words.is_empty() && words.iter().all(|word| word & sneaking != 0),
+        "{seen:?}"
+    );
+    let Some(Wire::Data(rows)) = seen.first() else {
+        panic!("no update: {seen:?}");
+    };
+    let height = rows.iter().find(|row| row.id == ids::RESERVED_054).unwrap();
+    assert_eq!(
+        height.payload,
+        DataItemEntryPayload::DataItemFloatPayload(DataItemFloatPayload {
+            type_: EnumsDataItemType::Float,
+            value: 1.49,
+        })
     );
 }
 
