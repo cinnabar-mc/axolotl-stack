@@ -2,7 +2,7 @@
 //! and what is said about the rest.
 
 use super::*;
-use crate::config::{CompressionAlgorithm, DEFAULT_CONFIG_TOML, UnastarConfig};
+use crate::config::{CompressionAlgorithm, DEFAULT_CONFIG_TOML, ServerTransport, UnastarConfig};
 use crate::registry::block::BlockNetworkIds;
 use crate::server::house_rules::{ChatRestriction, HouseRules};
 use crate::world::WorldGenerator;
@@ -294,7 +294,9 @@ fn the_file_bds_ships_loads_and_says_what_has_no_effect() {
     let report = report(VOID, &shipped);
     assert_eq!(report.unknown, Vec::<String>::new());
     let named = |key: &str| report.without_effect.iter().any(|name| name == key);
-    assert!(named("transport") && named("server-ip"));
+    // BDS ships it with NetherNet, and so it is here with that file.
+    assert_eq!(config.server.transport, ServerTransport::NetherNet);
+    assert!(!named("transport") && named("server-ip"));
     assert!(!named("server-portv6") && !named("enable-lan-visibility"));
     assert!(named("client-side-chunk-generation-enabled"));
     assert!(!named("force-gamemode") && !named("chat-restriction"));

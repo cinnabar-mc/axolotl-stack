@@ -345,9 +345,22 @@ impl From<CompressionAlgorithm> for jolyne::proto::batch::BatchCompression {
     }
 }
 
+/// What players connect over (BDS `transport`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ServerTransport {
+    /// UDP at the server's ports.
+    #[default]
+    RakNet,
+    /// WebRTC: HTTP at the server's TCP port, then UDP at a port of its own for each
+    /// player.
+    NetherNet,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ServerConfigFile {
+    pub transport: ServerTransport,
     pub bind_address: String,
     /// Where IPv6 players are taken, besides `bind_address` (BDS `server-portv6`); empty
     /// for nowhere.
@@ -435,6 +448,7 @@ pub struct ServerConfigFile {
 impl Default for ServerConfigFile {
     fn default() -> Self {
         Self {
+            transport: ServerTransport::default(),
             bind_address: "127.0.0.1:19132".into(),
             bind_address_v6: "[::1]:19133".into(),
             lan_visibility: true,

@@ -123,6 +123,12 @@ real time (reason `Kicked`, "Too many packets."), and a packet over 2 MiB (reaso
 "Packet too large."; a split-screen guest's login may be 3.5 MiB, like any batch). A client that keeps sending to a session that does not read is
 dropped by RakNet at 2 MiB or 1,024 messages.
 
+The server listens on `server.bind_address`, on `server.bind_address_v6`, and for the local
+network at the default ports; with `server.transport = "nethernet"` it takes players over WebRTC
+instead ([which ports](../../docs/guides/server-properties.md#which-ports-are-open),
+[decision 0154](../../docs/decisions/0154-every-listener-is-a-door-to-one-server.md)). All
+listeners share the limits above.
+
 `PlayerAuthInput` is rejected whole (the player stays where it was) when its
 position, rotation, head yaw or move vector is not finite.
 

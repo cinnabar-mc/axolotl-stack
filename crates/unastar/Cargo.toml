@@ -21,13 +21,14 @@ worldgen-coverage = ["unastar_noise/worldgen-coverage"]
 bytes.workspace = true
 # Estimates the compressed size of chunk answers (chunk streaming pacing).
 flate2.workspace = true
-jolyne = { workspace = true, features = ["server", "raknet"] }
+jolyne = { workspace = true, features = ["server", "raknet", "endpoint", "discovery"] }
 unastar_noise.workspace = true
 unastar-packs = { path = "../unastar-packs" }
 unastar-data.workspace = true
 unastar-rules = { path = "../unastar-rules" }
 tokio = { workspace = true, features = ["full"] }
 tokio-raknet.workspace = true
+tokio-nethernet = { workspace = true, features = ["endpoint", "discovery"] }
 tracing.workspace = true
 tracing-subscriber = { workspace = true, features = ["env-filter", "fmt"] }
 p384.workspace = true

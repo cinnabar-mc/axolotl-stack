@@ -245,8 +245,8 @@ impl UnastarServer {
             crate::server::packs::listener_packs(self.packs.clone(), &self.config.server);
         let listener_config =
             listener_config(&self.config.server, resource_packs, resource_pack_timeout);
-        let listeners = listeners::bind(&self.config.server, listener_config).await?;
-        info!("Listening on {:?}", listeners[0].local_addr());
+        let doors = listeners::bind(&self.config.server, listener_config).await?;
+        info!("Listening on {}", doors.address);
 
         // Where dead players respawn: the world spawn the level data holds,
         // else the configured or generated one (no player's previous
@@ -315,7 +315,7 @@ impl UnastarServer {
             .world_mut()
             .insert_resource(crate::command::exec::PlayerLimit::new(
                 connection_gate.clone(),
-                listeners::slots(&listeners),
+                doors.slots.clone(),
             ));
 
         // Before any player can join and before the server is reported ready: a
@@ -333,9 +333,7 @@ impl UnastarServer {
             tick_tx.clone(),
             connection_gate,
         ));
-        for listener in listeners {
-            spawn_accept_loop(listener, state.clone());
-        }
+        spawn_accept_loops(doors, state);
 
         // Main tick loop
         let mut interval = tokio::time::interval(TICK_DURATION);
@@ -764,6 +762,16 @@ fn listener_config(
         status: Some(Arc::new(StaticStatus::new(server.motd.clone(), "Unastar"))),
         connection: inbound::connection_options(),
         ..Default::default()
+    }
+}
+
+/// Spawn the accept loop of each open door.
+fn spawn_accept_loops(doors: listeners::Doors, state: Arc<AcceptLoopState>) {
+    for listener in doors.raknet {
+        spawn_accept_loop(listener, state.clone());
+    }
+    for listener in doors.nethernet {
+        spawn_accept_loop(listener, state.clone());
     }
 }
 

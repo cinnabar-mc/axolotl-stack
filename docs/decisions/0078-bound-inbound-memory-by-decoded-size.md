@@ -116,7 +116,8 @@ messages (it was 128), about 50 seconds of an honest client.
 
 ### Not covered
 
-- **NetherNet** (axelerator): the transport's own buffers have no byte limit. jolyne's limits on a
+- **NetherNet** in axelerator: the transport's own buffers have no byte limit. The server's do
+  (`network::inbound::nethernet_config`): 3.25 MiB a connection, where RakNet has 2. jolyne's limits on a
   login hold there too; after it, jolyne's default of 16 MiB per batch.
 - **Packet handlers**: what one allocates while it applies a packet, and what it stores, except skins.
 - **Outbound queues**: 1,024 packets per player, by count, and the buffer the last batch was

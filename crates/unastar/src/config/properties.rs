@@ -77,7 +77,7 @@ const KEYS: &[(&str, Meaning)] = &[
     ("server-portv6", Port("bind_address_v6")),
     ("server-ip", Nothing),
     ("server-udp-ports", Nothing),
-    ("transport", Always("raknet")),
+    ("transport", Sets("server", "transport", transport)),
     (
         "enable-lan-visibility",
         Sets("server", "lan_visibility", boolean),
@@ -226,6 +226,11 @@ fn boolean(text: &str) -> Result<Taken, &'static str> {
         "false" => value(false),
         _ => Err("\"true\" or \"false\""),
     }
+}
+
+fn transport(text: &str) -> Result<Taken, &'static str> {
+    let names = ["raknet", "nethernet"].map(|name| (name, name));
+    one_of(text, &names, "\"raknet\" or \"nethernet\"")
 }
 
 fn game_mode(text: &str) -> Result<Taken, &'static str> {

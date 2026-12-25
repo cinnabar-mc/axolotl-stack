@@ -5,6 +5,9 @@
 //! that look for servers on the local network, the default ports when its own are others
 //! (`server.lan_visibility`). One that cannot be opened is said in the log and left out.
 //!
+//! With `server.transport = "nethernet"` there is one TCP port instead, where clients ask
+//! and offer over HTTP, and discovery on the local network has a UDP port of its own.
+//!
 //! What holds for one holds for all, because they have it in common: the login and what
 //! it asks for, the player limit and the number shown ([`PlayerSlots`]), the gate, the
 //! roster and the accounts (`super::runtime`). The memory for received bytes is shared
@@ -14,21 +17,41 @@
 //! docs/research/verification-backlog.md: what BDS does with a port that is taken, and
 //! whether it lets players in at the default ports or only answers there. Here they get
 //! in: a client may join at the port that answered it.
+//!
+//! # NetherNet
+//!
+//! DTLS encrypts it, so the game's own encryption is off at the HTTP port, and the key of
+//! a login is proven by the signature of the client's offer. Offers from the local
+//! network may come without one: a server for signed-in players has such a client prove
+//! the key in the game's encryption, as over RakNet. A login that is not proven either way
+//! is refused by `super::connect`.
 
-use std::net::{IpAddr, SocketAddr, SocketAddrV6};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV6};
 
 use jolyne::listener::PlayerSlots;
 use jolyne::{BedrockListener, BedrockListenerConfig, JolyneError};
+use tokio_nethernet::endpoint::HandlerConfig;
+use tokio_nethernet::{NetherNetListener, NetherNetListenerConfig, TransportConfig};
 use tokio_raknet::RaknetListener;
 use tracing::{info, warn};
 
-use crate::config::ServerConfigFile;
+use crate::config::{ServerConfigFile, ServerTransport};
 use crate::network::inbound;
 
 /// The ports at which clients look for servers on the local network, IPv4 and IPv6.
 const LAN_PORTS: [u16; 2] = [19132, 19133];
 
 type Listener = BedrockListener<RaknetListener>;
+
+/// The open doors of a server. One of the two lists is empty.
+pub(super) struct Doors {
+    pub raknet: Vec<Listener>,
+    pub nethernet: Vec<BedrockListener<NetherNetListener>>,
+    /// Where the first one is.
+    pub address: SocketAddr,
+    /// What the players of all of them count in.
+    pub slots: PlayerSlots,
+}
 
 /// A door besides the first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,18 +93,28 @@ fn reaches_out(ip: IpAddr) -> bool {
     !ip.to_canonical().is_loopback()
 }
 
-/// Opens every door `server` asks for. All of them count in the player slots of the
-/// first ([`BedrockListener::player_slots`]).
+/// Opens every door `server` asks for.
 pub(super) async fn bind(
     server: &ServerConfigFile,
     config: BedrockListenerConfig,
-) -> Result<Vec<Listener>, Box<dyn std::error::Error>> {
+) -> Result<Doors, Box<dyn std::error::Error>> {
     let first: SocketAddr = server.bind_address.parse().map_err(|error| {
         format!(
             "`server.bind_address` is no address: {}: {error}",
             server.bind_address
         )
     })?;
+    match server.transport {
+        ServerTransport::RakNet => bind_raknet(server, first, config).await,
+        ServerTransport::NetherNet => bind_nethernet(server, first, config).await,
+    }
+}
+
+async fn bind_raknet(
+    server: &ServerConfigFile,
+    first: SocketAddr,
+    config: BedrockListenerConfig,
+) -> Result<Doors, Box<dyn std::error::Error>> {
     // Checked when the configuration was read.
     let v6 = server.bind_address_v6.parse().ok();
     let further = further(first, v6, server.lan_visibility);
@@ -110,7 +143,97 @@ pub(super) async fn bind(
         listener.advertise_ports(v4_port, v6_port);
         listener.refresh_status().await?;
     }
-    Ok(listeners)
+    let address = listeners[0].inner().local_addr();
+    Ok(Doors {
+        raknet: listeners,
+        nethernet: Vec::new(),
+        address,
+        slots,
+    })
+}
+
+/// The port at which clients look for NetherNet servers on the local network.
+const NETHERNET_LAN_PORT: u16 = tokio_nethernet::discovery::DEFAULT_PORT;
+
+async fn bind_nethernet(
+    server: &ServerConfigFile,
+    first: SocketAddr,
+    mut config: BedrockListenerConfig,
+) -> Result<Doors, Box<dyn std::error::Error>> {
+    // As BDS, one socket for both families where every address is meant.
+    let every = first.ip() == IpAddr::V4(Ipv4Addr::UNSPECIFIED);
+    let both = SocketAddr::from((Ipv6Addr::UNSPECIFIED, first.port()));
+    let both = if every && !server.bind_address_v6.is_empty() {
+        let opened = HandlerConfig::default().serve_at(both).await;
+        opened
+            .inspect_err(|error| warn!(%error, "Not listening for {V6}"))
+            .ok()
+    } else {
+        None
+    };
+    let takes_v6 = both.is_some() || first.is_ipv6();
+    let handler = match both {
+        Some(handler) => handler,
+        None => HandlerConfig::default().serve_at(first).await?,
+    };
+    let address = handler.local_addr().ok_or("the HTTP port has no address")?;
+    let nethernet = nethernet(first.ip(), takes_v6);
+
+    // The offer proves the key, and DTLS encrypts.
+    config.encryption_enabled = false;
+    let door = BedrockListener::nethernet()
+        .endpoint(handler, nethernet.clone())
+        .config(config.clone())
+        .bind()
+        .await?;
+    let slots = door.player_slots();
+    let mut doors = vec![door];
+    if server.lan_visibility && reaches_out(first.ip()) {
+        config.encryption_enabled = config.online_mode;
+        let every: IpAddr = match takes_v6 {
+            true => Ipv6Addr::UNSPECIFIED.into(),
+            false => Ipv4Addr::UNSPECIFIED.into(),
+        };
+        let address = SocketAddr::new(every, NETHERNET_LAN_PORT);
+        let opened = BedrockListener::nethernet()
+            .lan_with(address.to_string(), nethernet)
+            .config(config)
+            .bind()
+            .await;
+        match opened {
+            Ok(mut listener) => {
+                info!(%address, "Listening for {LAN}");
+                listener.share_player_slots(slots.clone());
+                listener.refresh_status().await?;
+                doors.push(listener);
+            }
+            Err(error) => warn!(%address, %error, "Not listening for {LAN}"),
+        }
+    }
+    Ok(Doors {
+        raknet: Vec::new(),
+        nethernet: doors,
+        address,
+        slots,
+    })
+}
+
+/// The options of a NetherNet listener whose players come to `ip`. Their UDP sockets are
+/// on that address alone, or on those of every interface.
+fn nethernet(ip: IpAddr, v6: bool) -> NetherNetListenerConfig {
+    NetherNetListenerConfig {
+        stream_config: inbound::nethernet_config(),
+        transport: TransportConfig {
+            addresses: (!ip.is_unspecified()).then(|| vec![ip]),
+            include_loopback: ip.is_loopback(),
+            udp4: true,
+            udp6: v6,
+            // Clients send no names to look up, and this would open a port for them.
+            resolve_mdns: false,
+            ..TransportConfig::default()
+        },
+        ..NetherNetListenerConfig::default()
+    }
 }
 
 async fn open(
@@ -127,12 +250,6 @@ async fn open(
         .raknet_config(raknet)
         .bind()
         .await
-}
-
-/// The player slots all of `listeners` count in.
-pub(super) fn slots(listeners: &[Listener]) -> PlayerSlots {
-    let first = listeners.first().expect("the first door is open");
-    first.player_slots()
 }
 
 #[cfg(test)]
