@@ -91,6 +91,7 @@ use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 use unastar_data::actor_identifiers::ActorType;
+use zuri_nbt::tag;
 
 pub(crate) use bucketed::{bucket_record, release_bucketed, release_housed, whole_record};
 pub(crate) use copied::{copy_record, spawn_copy};
@@ -938,7 +939,7 @@ pub(crate) fn unlisted(world: &World) -> usize {
 
 /// What the write of a chunk changes about which actors the stored lists name.
 #[derive(Debug, Default)]
-pub(crate) struct ListsWritten {
+pub struct ListsWritten {
     listed: Vec<i64>,
     removed: Vec<i64>,
     /// Listed before, and alive elsewhere.
@@ -986,7 +987,7 @@ pub fn mark_saved(world: &mut World, snapshot: &ChunkSnapshot) {
     note_waits(&mut chunk, snapshot.stores_waits);
     let stored = chunk
         .get::<ChunkActorStore>()
-        .map_or(&[][..], |store| &store.stored);
+        .map_or(&[][..], |store| store.stored.as_slice());
     let written = ListsWritten::of(stored, column);
     if let Some(mut store) = chunk.get_mut::<ChunkActorStore>() {
         store.stored.clear();
