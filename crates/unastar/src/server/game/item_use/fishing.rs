@@ -5,8 +5,8 @@
 //! A player has at most one hook. It is gone when its owner leaves, dies,
 //! selects something other than a rod or is too far away.
 //!
-//! Measured on BDS 1.26.51 (`testdata/bds-fishing.jsonl`: six casts into
-//! water, onto the ground and at a cow, replayed in the tests):
+//! Measured on BDS 1.26.51 (`testdata/bds-fishing.json`: seven casts, five into
+//! water, one onto the ground and one at a cow, replayed in the tests):
 //! - the hook starts [`CAST_AHEAD`] ahead of the eyes and [`CAST_DROP`] below
 //!   them and flies where the player looks at the `power` of its definition,
 //!   without spread;
@@ -21,8 +21,9 @@
 //!   of a block per tick (12 wherever it swims in water) and the bite (13).
 //!   The splashes are sent in world coordinates and the fish relative to the
 //!   hook, both in the hook's `FISHX` and `FISHZ`;
-//! - a catch, marked as one in its `AddItemActor`, flies to the player, costs the rod 1 and gives 1 to 6 experience;
-//!   a hook on the ground costs 2, one in a mob 3, any other nothing;
+//! - a catch, marked as one in its `AddItemActor`, flies to the player, costs
+//!   the rod 1 and gives 1 to 6 experience; a hook on the ground costs 2, one
+//!   in a mob 3, any other nothing;
 //! - a hooked mob is hit for no damage, as by a snowball, and carries the hook
 //!   at 0.8 of its height.
 //!
@@ -100,7 +101,9 @@ const BOB_DRAG: f64 = 0.3;
 /// (captured mean: 0.05 per tick), never deeper than [`MAX_DIP`].
 const BITE_DIP: f64 = 0.4;
 const MAX_DIP: f64 = 0.9;
-/// How far up the top of deep water is looked for.
+/// How far up the top of deep water is looked for. The captured hooks entered
+/// the top block of their water; that one deeper down (cast under water, too)
+/// comes up at once is not measured.
 const MAX_WATER_ABOVE: i32 = 16;
 
 const WAIT_TICKS: RangeInclusive<i32> = 100..=600;
@@ -381,7 +384,8 @@ fn feet(world: &World, player: Entity) -> Option<DVec3> {
     Some(world.get::<Position>(player)?.0 - DVec3::Y * PLAYER_EYE_HEIGHT)
 }
 
-/// Whether `owner` still holds the line of a hook at `at`.
+/// Whether `owner` still holds the line of a hook at `at`. A sleeper does: what
+/// BDS does with its hook is not measured.
 fn still_fishing(world: &World, owner: Entity, at: DVec3) -> bool {
     world.get_entity(owner).is_ok()
         && !world.get::<Health>(owner).is_some_and(Health::is_dead)
@@ -489,12 +493,29 @@ pub type Catchable = (
     Without<Dead>,
 );
 
+/// What the first look at every actor reads.
+pub type Whereabouts = (Entity, &'static Position, Option<&'static PhysicsBody>);
+
 /// Reused per-tick buffers.
 #[derive(Default)]
 pub struct Scratch {
     due: Vec<Entity>,
+    /// The actors a flying hook may meet this tick.
+    near: Vec<Entity>,
     boxes: Vec<Aabb>,
     hits: Vec<(f64, Entity)>,
+}
+
+/// No corner of a player's box is further from its eyes.
+const PLAYER_REACH: f64 = 2.0;
+
+/// Whether an actor at `position` may touch a path of half the length `half`
+/// around `middle`: never false for one whose box, grown by
+/// [`PROJECTILE_HIT_INFLATE_MAX`], the path meets.
+fn may_meet(middle: DVec3, half: f64, position: DVec3, body: Option<&PhysicsBody>) -> bool {
+    let reach = body.map_or(PLAYER_REACH, |body| body.width + body.height);
+    let far = half + reach + 2.0 * PROJECTILE_HIT_INFLATE_MAX;
+    position.distance_squared(middle) <= far * far
 }
 
 /// System (exclusive, `PhysicsSet`, after the projectiles flew): one tick of
@@ -502,7 +523,7 @@ pub struct Scratch {
 pub fn tick_fishing_hooks(
     world: &mut World,
     hooks: &mut QueryState<Entity, With<FishingHook>>,
-    actors: &mut QueryState<Entity, Catchable>,
+    actors: &mut QueryState<Whereabouts, Catchable>,
     mut scratch: Local<Scratch>,
 ) {
     let mut due = std::mem::take(&mut scratch.due);
@@ -516,7 +537,7 @@ pub fn tick_fishing_hooks(
 fn tick_hook(
     world: &mut World,
     hook: Entity,
-    actors: &mut QueryState<Entity, Catchable>,
+    actors: &mut QueryState<Whereabouts, Catchable>,
     scratch: &mut Scratch,
 ) {
     let (Some(mut state), Some(at)) = (
@@ -556,13 +577,24 @@ fn fly(
     hook: Entity,
     state: &FishingHook,
     mut at: DVec3,
-    actors: &mut QueryState<Entity, Catchable>,
+    actors: &mut QueryState<Whereabouts, Catchable>,
     scratch: &mut Scratch,
 ) -> HookState {
     let velocity = world.get::<Velocity>(hook).map_or(DVec3::ZERO, |v| v.0);
     let step = (velocity - DVec3::Y * LINE_SINK) * LINE_DRAG;
+    // One pass over the actors for the whole tick, by distance alone: casts are
+    // free, and most actors are nowhere near.
+    let half = step * MOVES_PER_TICK as f64 / 2.0;
+    scratch.near.clear();
+    scratch.near.extend(
+        actors
+            .iter(world)
+            .filter(|(_, position, body)| may_meet(at + half, half.length(), position.0, *body))
+            .map(|(actor, ..)| actor)
+            .filter(|actor| *actor != state.owner && *actor != hook),
+    );
     for _ in 0..MOVES_PER_TICK {
-        match next_hit(world, hook, state, at, step, actors, scratch) {
+        match next_hit(world, state.age, at, step, scratch) {
             Some(Obstacle::Block(part)) => {
                 at += step * part;
                 stop(world, hook, at, true);
@@ -608,17 +640,17 @@ enum Obstacle {
     Actor(Entity),
 }
 
-/// The first block or actor in the way of the move from `from` by `step`.
+/// The first block or nearby actor in the way of the move from `from` by `step`.
 fn next_hit(
     world: &mut World,
-    hook: Entity,
-    state: &FishingHook,
+    age: u64,
     from: DVec3,
     step: DVec3,
-    actors: &mut QueryState<Entity, Catchable>,
     scratch: &mut Scratch,
 ) -> Option<Obstacle> {
-    let Scratch { boxes, hits, .. } = scratch;
+    let Scratch {
+        near, boxes, hits, ..
+    } = scratch;
     let to = from + step;
     let swept = Aabb::new(from.min(to), from.max(to)).inflate(DVec3::splat(1e-7));
     boxes.clear();
@@ -629,15 +661,13 @@ fn next_hit(
         .min_by(f64::total_cmp);
     // Actors are hit in a box that grows with the flight, as by every
     // projectile.
-    let grow = ((state.age as f64 - PROJECTILE_HIT_INFLATE_DELAY) * PROJECTILE_HIT_INFLATE_STEP)
+    let grow = ((age as f64 - PROJECTILE_HIT_INFLATE_DELAY) * PROJECTILE_HIT_INFLATE_STEP)
         .clamp(0.0, PROJECTILE_HIT_INFLATE_MAX);
     hits.clear();
     let view = &*world;
     hits.extend(
-        actors
-            .iter(view)
-            .filter(|actor| *actor != state.owner && *actor != hook)
-            .filter_map(|actor| {
+        near.iter()
+            .filter_map(|&actor| {
                 let aabb = catch_box(view, actor)?.inflate(DVec3::splat(grow));
                 Some((segment_entry(&aabb, from, step)?, actor))
             })

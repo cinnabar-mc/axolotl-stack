@@ -890,6 +890,43 @@ fn a_player_has_one_hook_at_most() {
     assert_eq!(pond.hooks(), 0, "an empty hand casts nothing");
 }
 
+/// The look by distance keeps every actor the exact test would hit, at the edge
+/// of large and small boxes, and drops the far ones.
+#[test]
+fn no_actor_in_the_way_is_too_far_to_look_at() {
+    let mut rng = StdRng::seed_from_u64(21);
+    let mut point = |spread: f64| {
+        DVec3::new(
+            rng.gen_range(-spread..spread),
+            rng.gen_range(-spread..spread),
+            rng.gen_range(-spread..spread),
+        )
+    };
+    let (mut met, mut dropped) = (0, 0);
+    for round in 0..200_000 {
+        let (from, path, position) = (point(4.0), point(3.0), point(8.0));
+        let size = point(1.0).abs();
+        let scale = if round % 2 == 0 { 1.0 } else { 6.0 };
+        let body = (round % 5 != 0).then(|| PhysicsBody::living(size.x * scale, size.y * scale));
+        let aabb = body.as_ref().map_or_else(
+            || player_box(position),
+            |body| Aabb::from_feet(position, body.width, body.height),
+        );
+        let grown = aabb.inflate(DVec3::splat(PROJECTILE_HIT_INFLATE_MAX));
+        let half = path / 2.0;
+        let looked_at = may_meet(from + half, half.length(), position, body.as_ref());
+        if segment_entry(&grown, from, path).is_some() {
+            met += 1;
+            assert!(looked_at, "{from} {path} misses {position} {body:?}");
+        }
+        dropped += usize::from(!looked_at);
+    }
+    assert!(
+        met > 1_000 && dropped > 10_000,
+        "{met} met, {dropped} dropped"
+    );
+}
+
 /// A hook stuck in a block stays for its lifetime, not longer.
 #[test]
 fn a_hook_on_the_ground_does_not_stay_forever() {

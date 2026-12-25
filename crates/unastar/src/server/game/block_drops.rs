@@ -167,13 +167,14 @@ fn describe_state(registry: &BlockRegistry, stack: ItemStack) -> ItemStack {
 /// legacy name and aux the measured identities alias to another item drops
 /// that item: the wither skeleton's `minecraft:skull` with data 1 drops a
 /// `minecraft:wither_skeleton_skull` with data 0 (BDS 1.26.51: 19 skulls in
-/// 800 `/loot spawn … kill` rolls, every one of them so).
+/// 800 `/loot spawn … kill` rolls, every one of them so), and the fishing
+/// junk's `minecraft:dye` with data 0 ink sacs.
 pub(crate) fn loot_stacks(world: &World, drops: Vec<LootDrop>) -> Vec<ItemStack> {
     let mut stacks = Vec::new();
     for drop in drops {
         let (item_id, data) =
             match unastar_data::item_identity::input_alias(&drop.item_id, Some(drop.data)) {
-                Some(alias) if drop.data != 0 => (alias.name.to_owned(), alias.data.unwrap_or(0)),
+                Some(alias) => (alias.name.to_owned(), alias.data.unwrap_or(0)),
                 _ => (drop.item_id.clone(), drop.data),
             };
         let Some(template) = world_stack(world, &item_id, 1) else {

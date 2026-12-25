@@ -289,8 +289,10 @@ fn a_ghast_killed_by_a_returned_fireball_drops_a_music_disc() {
 }
 
 /// Every table the vanilla pack ships evaluates, on a player's kill with every
-/// fact set and in a container, and every item it rolls exists. The functions
-/// still refused are listed here: a map's entry gives nothing.
+/// fact set and in a container, and every item it rolls exists under its name of
+/// today, not a legacy one the registry still holds (`minecraft:dye`, which no
+/// ink sac joins). The functions still refused are listed here: a map's entry
+/// gives nothing.
 #[test]
 fn every_shipped_table_rolls_and_only_maps_are_refused() {
     let world = crate::server::game::test_support::drops_world(1);
@@ -317,6 +319,7 @@ fn every_shipped_table_rolls_and_only_maps_are_refused() {
     };
     let mut refused = BTreeMap::<&str, Vec<&str>>::new();
     let mut rolled = 0;
+    let mut ink = BTreeSet::new();
     for table in unastar_data::loot::vanilla().iter() {
         for name in table.refused() {
             refused.entry(name).or_default().push(&table.name);
@@ -335,11 +338,25 @@ fn every_shipped_table_rolls_and_only_maps_are_refused() {
                     let stacks = loot_stacks(&world, vec![drop.clone()]);
                     let count: u32 = stacks.iter().map(|stack| u32::from(stack.count)).sum();
                     assert_eq!(count, drop.count, "{}: {drop:?}", table.name);
+                    for stack in &stacks {
+                        let name = stack.item_id();
+                        let today =
+                            unastar_data::item_identity::input_alias(name, Some(stack.damage));
+                        assert!(
+                            today.is_none_or(|item| item.name == name),
+                            "{} gives {name}, which is {today:?}",
+                            table.name
+                        );
+                        if name == "minecraft:ink_sac" {
+                            ink.insert(table.name.as_str());
+                        }
+                    }
                 }
             }
         }
     }
     assert!(rolled > 200, "{rolled} tables");
+    assert!(ink.contains("entities/squid"), "{ink:?}");
     assert_eq!(
         Vec::from_iter(refused),
         [(
@@ -353,6 +370,18 @@ fn every_shipped_table_rolls_and_only_maps_are_refused() {
             ]
         )]
     );
+}
+
+/// The dye of the fishing junk and the stronghold is an ink sac.
+#[test]
+fn black_dye_of_old_tables_is_an_ink_sac() {
+    for stack in functions_on(
+        "minecraft:dye",
+        serde_json::json!([{"function": "set_data", "data": 0}, {"function": "set_count", "count": 10}]),
+    ) {
+        assert_eq!((stack.item_id(), stack.damage), ("minecraft:ink_sac", 0));
+        assert_eq!(stack.count, 10);
+    }
 }
 
 /// The stacks 200 rolls of one entry give, with `functions` on `item`.
