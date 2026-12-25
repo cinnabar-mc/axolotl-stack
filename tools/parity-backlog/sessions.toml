@@ -59,7 +59,7 @@ work = 1
 ask = ["^blocks:minecraft:vault \\|"]
 
 [[session]]
-id = "B10"
+id = "B12"
 title = "Shelves"
 work = 2
 ask = ["^blocks:.*_shelf \\|"]

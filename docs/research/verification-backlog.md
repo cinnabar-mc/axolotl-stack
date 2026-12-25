@@ -60,7 +60,7 @@ A closed row is not `verified` yet: the recording has to be committed and a test
 | 27 | [I1](#i1-thrown-things) thrown things | 13 (12) | 0 (0) | 41 (41) | 2 | yes, with new scripts |
 | 28 | [I3](#i3-stations-maps-and-the-crafting-grid) stations, maps, crafting grid | 8 (11) | 0 (0) | 27 (51) | 3 | lacks requests |
 | 29 | [I2](#i2-blows) blows | 5 (6) | 0 (0) | 20 (24) | 2 | yes, with new items |
-| 30 | [B10](#b10-shelves) shelves | 13 | 0 | 4 | 2 | lacks a click position |
+| 30 | [B12](#b12-shelves) shelves | 13 | 0 | 4 | 2 | lacks a click position |
 | 31 | [I4](#i4-bundles) bundles | 18 | 0 | 5 | 5 | lacks dynamic containers |
 | 32 | [B9](#b9-bookshelves-pots-and-brushes) bookshelves, pots, brushes | 5 | 0 | 12 | 2 | lacks a click position |
 | 33 | [I5](#i5-spears-and-thrown-tridents) spears, tridents | 21 | 0 | 10 | 2 | yes, with new items |
@@ -135,7 +135,7 @@ Two kinds of rows need **no session**:
 - **Client:** can do it (`use`, `use-on`, `select`). Only case lists have to be written. Pick-block is a packet it cannot send yet (row
   `GuiDataPickItemPacket` alone).
 
-### I5. What a creative client may name
+### I6. What a creative client may name
 
 - **Set up:** a creative operator with an empty inventory, server-authoritative inventory as always.
 - **Do:** the old slot transaction (`InventoryTransaction`, a creative source and a slot of window 0) with a stone, with `minecraft:element_1`, with a double slab, and with a lime shulker box that
@@ -553,7 +553,7 @@ the script counts them once this is run again.
 - **Settles:** from where and how fast a vault wakes and sleeps (`block_update/vault.rs`: 4 and 4.5 blocks, once a second), and what keys do.
 - **Client:** can do it.
 
-### B10. Shelves
+### B12. Shelves
 
 - **Set up:** the `placements` job: an oak shelf in each of the four directions, a hopper above and one below another; five shelves in a row with a lever behind each; a comparator behind one.
 - **Do:** with 5 stone in the hand click the front at 0.1, 0.3, 0.34, 0.5, 0.66, 0.7 and 0.9 across and at 0.2, 0.26, 0.5, 0.74 and 0.8 up; with 3 stone on a third that has 5; with an empty hand; sneaking; in
@@ -574,7 +574,7 @@ the script counts them once this is run again.
 - **Record:** `books_stored` and the comparator for each place; `BlockActorData` with its keys; the pot's `animation`; `brushed_progress` tick by tick, how often the client sends a click while the button is
   held, sounds, the brush's wear and where the find falls.
 - **Settles:** `chiseled_bookshelf`, `decorated_pot`, `suspicious_*`, `brush/brush` and `brush/durability`.
-- **Client:** needs a click position (as B10); holding a button on a block has to be seen from the unmodified game.
+- **Client:** needs a click position (as B12); holding a button on a block has to be seen from the unmodified game.
 
 ### I5. Spears and thrown tridents
 
