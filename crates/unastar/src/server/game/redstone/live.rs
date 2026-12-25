@@ -12,7 +12,7 @@ use super::{Circuit, Redstone};
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
 use crate::server::game::block_update::support::Face;
-use crate::server::game::blocks::together::{apart, tell, together};
+use crate::server::game::blocks::together::{apart, in_order, tell};
 use crate::server::game::types::BlockRegistryResource;
 use crate::world::ecs::ChunkData;
 
@@ -81,6 +81,10 @@ impl Circuit for Live<'_> {
         crate::server::game::blocks::write_circuit_block(self.0, pos, state);
     }
 
+    fn land(&mut self, pos: IVec3, state: u32) {
+        crate::server::game::blocks::land_circuit_block(self.0, pos, state);
+    }
+
     fn container_signal(&mut self, pos: IVec3) -> Option<u8> {
         crate::server::game::containers::comparator_signal(self.0, pos)
             .or_else(|| crate::server::game::utility::comparator_signal(self.0, pos))
@@ -94,10 +98,12 @@ impl Circuit for Live<'_> {
     }
 
     fn note_block(&mut self, pos: IVec3) {
+        tell(self.0);
         crate::server::game::utility::play_note_block(self.0, pos);
     }
 
     fn bell(&mut self, pos: IVec3) {
+        tell(self.0);
         crate::server::game::utility::ring_powered_bell(self.0, pos);
     }
 
@@ -147,12 +153,14 @@ impl Circuit for Live<'_> {
     }
 
     fn prime_tnt(&mut self, pos: IVec3) {
+        tell(self.0);
         crate::server::game::explosion::prime_tnt(self.0, pos, None);
     }
 
     fn sound(&mut self, sound: &str, pos: Vec3) {
         use crate::server::game::vibration::{GameEvent, at_block};
         use jolyne::valentine::{LevelSoundEventPacket, McpePacket};
+        tell(self.0);
         // Only pistons sound here.
         let event = if sound == "piston.out" {
             GameEvent::BlockActivate
@@ -219,7 +227,7 @@ pub(crate) fn signal_into(world: &mut World, pos: IVec3, from: Face) -> u8 {
 
 /// Step the circuit one game tick (exclusive: edits chunks).
 pub(crate) fn tick_redstone(world: &mut World) {
-    together(world, step_circuit);
+    in_order(world, step_circuit);
 }
 
 fn step_circuit(world: &mut World) {

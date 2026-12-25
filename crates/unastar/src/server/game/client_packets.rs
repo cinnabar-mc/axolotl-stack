@@ -48,7 +48,7 @@ use valentine::bedrock::codec::BedrockSized;
 
 use super::block_actors::data_packet;
 use super::item_use::{self, ItemUsing, UseKind};
-use super::liquids::live::{Change, batch_packets};
+use super::liquids::live::{Change, Repeats, batch_packets};
 use super::types::block_network_ids;
 use crate::entity::components::{PlayerSession, RuntimeEntityId};
 use crate::entity::player_life::player_viewers;
@@ -321,7 +321,7 @@ fn changes_since(world: &World, late: &Late) -> Vec<McpePacket> {
             sync: None,
         })
         .collect();
-    batch_packets(&blocks, |state| ids.to_wire(state))
+    batch_packets(&blocks, Repeats::Merged, |state| ids.to_wire(state))
         .into_iter()
         .map(|(_, packet)| packet)
         .chain(

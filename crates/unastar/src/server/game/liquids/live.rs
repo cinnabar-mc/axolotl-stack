@@ -94,7 +94,17 @@ fn hiss(world: &mut World, pos: IVec3) {
     }
 }
 
-/// The changes of one subchunk, in order, one per position, layer and flags.
+/// How changes of one block in one batch are listed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Repeats {
+    /// Once, with what it became.
+    Merged,
+    /// Each, in order: a piston's blocks (BDS 1.26.51 lists the place of a
+    /// pushed stone as air and then as the arm).
+    Listed,
+}
+
+/// The changes of one subchunk, in order.
 struct Subchunk {
     origin: IVec3,
     changes: Vec<Change>,
@@ -106,7 +116,11 @@ impl Subchunk {
     /// Record `change`: a position and layer already changed this tick keeps
     /// its place and takes the new state. With other flags it is listed again
     /// (`/clone` lists what it copied after what it wrote).
-    fn record(&mut self, change: Change) {
+    fn record(&mut self, change: Change, repeats: Repeats) {
+        if repeats == Repeats::Listed {
+            self.changes.push(change);
+            return;
+        }
         match self.places.entry((change.pos, change.layer, change.flags)) {
             Entry::Occupied(place) => self.changes[*place.get()] = change,
             Entry::Vacant(place) => {
@@ -185,7 +199,8 @@ impl BlockSource for Live<'_> {
 
 impl UpdateTarget for Live<'_> {
     fn write(&mut self, pos: IVec3, state: u32) {
-        let Some(stored) = blocks::store_block(self.0, pos, state, true) else {
+        // Told with [`flush`], so not with the tick's batch too.
+        let Some(stored) = blocks::store_untold(self.0, pos, state, true) else {
             return;
         };
         let mut batch = self.0.get_resource_or_insert_with(Batch::default);
@@ -480,6 +495,7 @@ pub(crate) fn send_layer(world: &World, stored: &blocks::Stored, pos: IVec3) {
 /// belongs to.
 pub(crate) fn batch_packets(
     changes: &[Change],
+    repeats: Repeats,
     to_wire: impl Fn(u32) -> u32,
 ) -> Vec<((i32, i32), McpePacket)> {
     let mut subchunks: Vec<Subchunk> = Vec::new();
@@ -496,7 +512,7 @@ pub(crate) fn batch_packets(
                 subchunks.len() - 1
             }
         };
-        subchunks[index].record(*change);
+        subchunks[index].record(*change, repeats);
     }
     subchunks
         .iter()
@@ -527,11 +543,16 @@ fn flush(world: &mut World) {
     else {
         return;
     };
-    send_batch(world, &batch);
+    if batch.is_empty() {
+        return;
+    }
+    // What was held back is older than what flowed there since.
+    blocks::together::tell(world);
+    send_batch(world, &batch, Repeats::Merged);
 }
 
 /// Send `changes`, batched per subchunk, to the chunks' viewers.
-pub(crate) fn send_batch(world: &World, changes: &[Change]) {
+pub(crate) fn send_batch(world: &World, changes: &[Change], repeats: Repeats) {
     if changes.is_empty() {
         return;
     }
@@ -539,7 +560,7 @@ pub(crate) fn send_batch(world: &World, changes: &[Change]) {
     let Some(chunks) = world.get_resource::<ChunkManager>() else {
         return;
     };
-    for ((cx, cz), packet) in batch_packets(changes, |state| network.to_wire(state)) {
+    for ((cx, cz), packet) in batch_packets(changes, repeats, |state| network.to_wire(state)) {
         let Some(chunk) = chunks.get_by_coords(cx, cz) else {
             continue;
         };

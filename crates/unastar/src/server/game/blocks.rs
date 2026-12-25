@@ -795,11 +795,14 @@ pub(crate) fn commit_block_event(world: &mut World, event: &ServerEvent) {
                     Some(registry.get_by_runtime_id(current)?.string_id.clone())
                 });
             let held_item = held_item(world, *entity).map(|stack| stack.item_id().to_owned());
-            set_block(world, pos, *block_id, false);
-            to_block(world, pos, *block_id, GameEvent::BlockPlace, Some(*entity));
-            if let Some((above, upper_state)) = upper {
-                set_block(world, above, upper_state, false);
-            }
+            // Told now: this runs after the tick's batch.
+            together::together(world, |world| {
+                set_block(world, pos, *block_id, false);
+                to_block(world, pos, *block_id, GameEvent::BlockPlace, Some(*entity));
+                if let Some((above, upper_state)) = upper {
+                    set_block(world, above, upper_state, false);
+                }
+            });
             // BDS plays a bed's place sound at its head (a straw bed's at its
             // foot).
             let sound_at = match upper {
@@ -1667,7 +1670,7 @@ pub(crate) fn set_block(world: &mut World, pos: IVec3, block_runtime_id: u32, pl
 pub(crate) fn set_block_by_command(world: &mut World, pos: IVec3, block_runtime_id: u32) {
     let block_runtime_id = super::liquids::soaked_state(world, pos, block_runtime_id);
     let was_dry = is_dry(world, pos);
-    let Some(stored) = store_block(world, pos, block_runtime_id, true) else {
+    let Some(stored) = store_untold(world, pos, block_runtime_id, true) else {
         return;
     };
     let block_layer = Stored {
@@ -1725,19 +1728,30 @@ pub(crate) fn queue_update(world: &mut World, pos: IVec3, layer: u8, flags: u32)
 /// [`set_block`] without block updates: store the block, broadcast it and
 /// schedule gravity checks.
 pub(crate) fn write_block(world: &mut World, pos: IVec3, block_runtime_id: u32, place_sound: bool) {
-    let Some(stored) = store_block(world, pos, block_runtime_id, true) else {
+    let Some(stored) = store_untold(world, pos, block_runtime_id, true) else {
         return;
     };
     show(world, &stored, pos, place_sound);
 }
 
-/// [`send_block`], or a note of the change while many are told together
-/// ([`together`]).
+/// Tells the viewers of what was stored at `pos`, once: with the tick's batch or
+/// that of [`together`], after the click corrections and ahead of new actors, as
+/// BDS does. A block that has an actor is sent now, for the actor's data follows
+/// it.
 fn show(world: &mut World, stored: &Stored, pos: IVec3, place_sound: bool) {
-    if !together::holds_back(world) || place_sound {
-        send_block(world, stored, pos, place_sound);
-    } else if stored.layer.is_some() {
-        together::note(world, stored.chunk, pos, 1, BlockBroadcastEvent::FLAGS);
+    let held = together::holds_back(world);
+    if !held && super::block_actors::may_have_one(world, stored.block) {
+        send_block(world, stored, pos);
+    } else {
+        let flags = BlockBroadcastEvent::FLAGS;
+        together::note(world, stored.chunk, pos, 0, flags);
+        if stored.layer.is_some() {
+            together::note(world, stored.chunk, pos, 1, flags);
+        }
+    }
+    if place_sound {
+        together::tell(world);
+        sound_placed(world, stored, pos);
     }
 }
 
@@ -1745,10 +1759,21 @@ fn show(world: &mut World, stored: &Stored, pos: IVec3, place_sound: bool) {
 /// outside change, so the circuit does not see its own writes as a player's
 /// edit (which would recover burnt-out torches and delay what it sees).
 pub(crate) fn write_circuit_block(world: &mut World, pos: IVec3, block_runtime_id: u32) {
-    let Some(stored) = store_block(world, pos, block_runtime_id, false) else {
+    let Some(stored) = store_untold(world, pos, block_runtime_id, false) else {
         return;
     };
     show(world, &stored, pos, false);
+}
+
+/// [`write_circuit_block`] for a block a piston brought to `pos`: BDS 1.26.51
+/// tells it, and the liquid layer whatever it holds, with the flags of a copied
+/// block (`testdata/bds-placements-pistons.json`).
+pub(crate) fn land_circuit_block(world: &mut World, pos: IVec3, block_runtime_id: u32) {
+    let flags = BlockBroadcastEvent::COPIED;
+    if let Some(stored) = store_untold(world, pos, block_runtime_id, false) {
+        together::note(world, stored.chunk, pos, 0, flags);
+        together::note(world, stored.chunk, pos, 1, flags);
+    }
 }
 
 /// Put out a fire or soul fire block at `pos` (it becomes air).
@@ -1789,25 +1814,16 @@ pub(crate) struct Stored {
     pub layer: Option<u32>,
 }
 
-/// Store `block_runtime_id` at `pos` and queue it on the tick's batched block
-/// updates ([`BlockBroadcastEvent`]) without sending it now ([`send_block`]
-/// does): water in the liquid layer stays when the new block holds water
-/// ([`super::liquids::stored`]); block observers and gravity checks hear of
-/// the change, and the redstone circuit does when `outside` (anything but the
-/// circuit's own writes).
+/// [`store_untold`], queued on the tick's batched block updates
+/// ([`BlockBroadcastEvent`]).
 pub(crate) fn store_block(
     world: &mut World,
     pos: IVec3,
     block_runtime_id: u32,
     outside: bool,
 ) -> Option<Stored> {
-    store_block_flagged(
-        world,
-        pos,
-        block_runtime_id,
-        outside,
-        BlockBroadcastEvent::FLAGS,
-    )
+    let flags = BlockBroadcastEvent::FLAGS;
+    store_block_flagged(world, pos, block_runtime_id, outside, flags)
 }
 
 /// [`store_block`] that is sent with the `UpdateBlock` `flags`.
@@ -1817,6 +1833,21 @@ fn store_block_flagged(
     block_runtime_id: u32,
     outside: bool,
     flags: u32,
+) -> Option<Stored> {
+    let stored = store_untold(world, pos, block_runtime_id, outside)?;
+    together::note(world, stored.chunk, pos, 0, flags);
+    Some(stored)
+}
+
+/// Store `block_runtime_id` at `pos`; the caller tells the viewers: water in the liquid layer stays when the new block holds water
+/// ([`super::liquids::stored`]); block observers and gravity checks hear of
+/// the change, and the redstone circuit does when `outside` (anything but the
+/// circuit's own writes).
+pub(crate) fn store_untold(
+    world: &mut World,
+    pos: IVec3,
+    block_runtime_id: u32,
+    outside: bool,
 ) -> Option<Stored> {
     let (x, y, z) = (pos.x, pos.y, pos.z);
     let (cx, cz) = world_to_chunk_coords(x, z);
@@ -1881,8 +1912,6 @@ fn store_block_flagged(
         super::redstone::note_change(world, pos, old_block_id, block);
     }
 
-    together::note(world, chunk_entity, pos, 0, flags);
-
     super::falling::schedule_gravity_checks(world, pos);
     Some(Stored {
         chunk: chunk_entity,
@@ -1891,57 +1920,30 @@ fn store_block_flagged(
     })
 }
 
-/// Send what [`store_block`] stored at `pos` to the chunk's viewers (with
-/// the place sound when `place_sound`): the block, then the liquid layer
-/// when it changed.
-pub(crate) fn send_block(world: &World, stored: &Stored, pos: IVec3, place_sound: bool) {
-    let (x, y, z) = (pos.x, pos.y, pos.z);
-    // Broadcast to viewers
-    if let Some(chunk_viewers) = world.get::<ChunkViewers>(stored.chunk) {
-        use jolyne::valentine::{LevelSoundEventPacket, UpdateBlockPacket};
-
-        let network = super::types::block_network_ids(world);
-        let wire_block = network.to_wire(stored.block);
-        let update_packet = UpdateBlockPacket {
-            block_position: BlockPos { x, y, z },
-            block_runtime_id: wire_block,
-            flags: BLOCK_UPDATE_NEIGHBOURS | BLOCK_UPDATE_NETWORK,
-            layer: 0,
+/// Send what was stored at `pos` to the chunk's viewers: the block, then the
+/// liquid layer when it changed.
+fn send_block(world: &World, stored: &Stored, pos: IVec3) {
+    let network = super::types::block_network_ids(world);
+    let layers = [(0, Some(stored.block)), (1, stored.layer)];
+    for (layer, state) in layers {
+        let Some(state) = state else {
+            continue;
         };
-        let layer_packet = stored.layer.map(|layer| UpdateBlockPacket {
-            block_position: BlockPos { x, y, z },
-            block_runtime_id: network.to_wire(layer),
+        let packet = McpePacket::from(jolyne::valentine::UpdateBlockPacket {
+            block_position: super::block_actors::block_pos(pos),
+            block_runtime_id: network.to_wire(state),
             flags: BLOCK_UPDATE_NEIGHBOURS | BLOCK_UPDATE_NETWORK,
-            layer: 1,
+            layer,
         });
-
-        let sound_packet = place_sound.then(|| LevelSoundEventPacket {
-            sound_event: "place".into(),
-            position: Vec3 {
-                x: x as f32 + 0.5,
-                y: y as f32 + 0.5,
-                z: z as f32 + 0.5,
-            },
-            data: wire_block as i32,
-            actor_identifier: "".into(),
-            is_baby: false,
-            is_global: false,
-            actor_unique_id: -1,
-            fire_at_position: None,
-        });
-
-        for viewer_entity in chunk_viewers.iter() {
-            if let Some(session) = world.get::<PlayerSession>(viewer_entity) {
-                let _ = session.send(McpePacket::from(update_packet.clone()));
-                if let Some(layer) = &layer_packet {
-                    let _ = session.send(McpePacket::from(layer.clone()));
-                }
-                if let Some(sound) = &sound_packet {
-                    let _ = session.send(McpePacket::from(sound.clone()));
-                }
-            }
-        }
+        super::block_actors::broadcast(world, pos, &packet, None);
     }
+}
+
+/// The place sound of the block that was stored at `pos`.
+fn sound_placed(world: &World, stored: &Stored, pos: IVec3) {
+    let block = super::types::block_network_ids(world).to_wire(stored.block);
+    let at = pos.as_dvec3() + glam::DVec3::splat(0.5);
+    crate::entity::mob::net::sound::play_level_sound(world, None, at, "place", block as i32);
 }
 
 /// Store `state` in the liquid layer at `pos` without sending it (the

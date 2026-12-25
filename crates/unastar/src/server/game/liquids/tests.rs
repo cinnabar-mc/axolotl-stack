@@ -510,7 +510,7 @@ fn liquid_changes_are_batched_per_subchunk() {
         change(17, water(2)),
         change(1, water(2)),
     ];
-    let packets = super::live::batch_packets(&changes, |s| s);
+    let packets = super::live::batch_packets(&changes, super::live::Repeats::Merged, |s| s);
     assert_eq!(packets.len(), 2);
     match &packets[0].1.data {
         McpePacketData::UpdateSubChunkBlocksPacket(p) => {

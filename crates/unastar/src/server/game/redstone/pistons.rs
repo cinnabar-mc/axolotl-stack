@@ -772,7 +772,7 @@ impl Pistons {
                         .unwrap_or(state);
                 }
                 world.take_actor(dest);
-                world.write(dest, state);
+                world.land(dest, state);
                 written.push(dest);
                 if let Some(actor) = moving.actor {
                     actors.push((dest, moved_actor(actor, dest)));
