@@ -7,6 +7,7 @@ mod actor_data;
 mod authority;
 mod breath;
 mod death;
+mod doors;
 mod environment;
 mod hurt;
 mod input_tick;

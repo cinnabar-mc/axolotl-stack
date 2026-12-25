@@ -1,4 +1,4 @@
-use super::authority::{Authority, Verdict};
+use super::authority::{self, Authority, Reported, Verdict};
 use super::*;
 
 /// A flat floor whose top is at `top`, of one block kind, and water from
@@ -324,7 +324,7 @@ fn sprinting_needs_forward_input_and_no_sneak() {
             sprint: true,
             ..Default::default()
         },
-        false,
+        Surroundings::default(),
         &mut changes,
     );
     assert!(!body.sprinting && !changes.started_sprinting);
@@ -334,7 +334,7 @@ fn sprinting_needs_forward_input_and_no_sneak() {
             sprint: true,
             ..walk(1.0)
         },
-        false,
+        Surroundings::default(),
         &mut changes,
     );
     assert!(body.sprinting && changes.started_sprinting);
@@ -557,5 +557,1069 @@ fn a_far_height_still_takes_a_close_horizontal_position() {
             [0.5, 0.0, 0.5]
         };
         assert_eq!(copy.feet, expected, "{claim:?}");
+    }
+}
+
+/// A stone floor at y 0 with a top slab's box 1.5 above it over z 0..1.
+struct Ceiling;
+
+impl Terrain for Ceiling {
+    fn collisions(&self, area: &Aabb, out: &mut Vec<Aabb>) {
+        let boxes = [
+            Aabb {
+                min: [-1000.0, -1.0, -1000.0],
+                max: [1000.0, 0.0, 1000.0],
+            },
+            Aabb {
+                min: [-1000.0, 1.5, 0.0],
+                max: [1000.0, 2.0, 1.0],
+            },
+        ];
+        out.extend(boxes.into_iter().filter(|b| b.intersects(area)));
+    }
+    fn loaded(&self, _: &Aabb) -> bool {
+        true
+    }
+    fn block(&self, pos: [i32; 3]) -> Block {
+        if pos[1] == -1 || (pos[1] == 1 && pos[2] == 0) {
+            Block {
+                friction: 0.6,
+                kind: BlockKind::Plain,
+                liquid: None,
+            }
+        } else {
+            Block::AIR
+        }
+    }
+}
+
+fn sneaking_at(z: f32) -> Body {
+    let mut body = Body::at([0.5, 0.0, z]);
+    body.on_ground = true;
+    body.sneaking = true;
+    body
+}
+
+#[test]
+fn a_sneak_let_go_under_a_ceiling_stays_crouched_and_slow() {
+    let mut body = sneaking_at(0.5);
+    let changes = step(&mut body, &walk(0.0), &Ceiling);
+    assert!(changes.stopped_sneaking && !body.sneaking && body.crouched);
+    assert_eq!(body.pose(), Pose::Sneaking);
+    for _ in 0..3 {
+        step(&mut body, &walk(1.0), &Ceiling);
+        assert!(body.sneak_slowed && body.crouched);
+    }
+}
+
+#[test]
+fn standing_up_slightly_into_a_ceiling_pushes_out_and_stops() {
+    // The standing box would reach 0.005 into the slab's z 1 side.
+    let mut body = sneaking_at(1.295);
+    body.crouched = true;
+    body.sneaking = false;
+    body.velocity[2] = 0.0353;
+    step(&mut body, &walk(1.0), &Ceiling);
+    assert!(!body.crouched && body.pose() == Pose::Standing);
+    // Pushed to the face, then the move: the input is still slowed.
+    assert!((body.aabb().min[2] - 1.0 - 0.0647).abs() < 1.0e-3);
+    assert_eq!(body.velocity[2], 0.0);
+    // 0.0105 into it stays crouched.
+    let mut body = sneaking_at(1.2895);
+    body.crouched = true;
+    body.sneaking = false;
+    step(&mut body, &walk(0.0), &Ceiling);
+    assert!(body.crouched);
+}
+
+/// Bubble columns in `x`, from a floor at y 0 to 40, open above.
+struct Columns {
+    x: std::ops::Range<i32>,
+    down: bool,
+}
+
+/// Still water everywhere from a floor at y 0 to 10, open above.
+struct Pool;
+
+/// A floor everywhere with its top at y 0.
+const FLOOR: Aabb = Aabb {
+    min: [-1000.0, -1.0, -1000.0],
+    max: [1000.0, 0.0, 1000.0],
+};
+
+const SOURCE: Option<LiquidState> = Some(LiquidState {
+    kind: LiquidKind::Water,
+    depth: 0,
+});
+
+impl Terrain for Columns {
+    fn collisions(&self, _: &Aabb, out: &mut Vec<Aabb>) {
+        out.push(FLOOR);
+    }
+    fn loaded(&self, _: &Aabb) -> bool {
+        true
+    }
+    fn block(&self, [x, y, z]: [i32; 3]) -> Block {
+        if self.x.contains(&x) && z == 0 && (0..40).contains(&y) {
+            Block {
+                kind: BlockKind::BubbleColumn { down: self.down },
+                liquid: SOURCE,
+                ..Block::AIR
+            }
+        } else {
+            Block::AIR
+        }
+    }
+}
+
+impl Terrain for Pool {
+    fn collisions(&self, _: &Aabb, out: &mut Vec<Aabb>) {
+        out.push(FLOOR);
+    }
+    fn loaded(&self, _: &Aabb) -> bool {
+        true
+    }
+    fn block(&self, [_, y, _]: [i32; 3]) -> Block {
+        Block {
+            liquid: SOURCE.filter(|_| (0..10).contains(&y)),
+            ..Block::AIR
+        }
+    }
+}
+
+/// One input as the server takes it: the copy follows the client, then the
+/// client's position is judged against it.
+fn serve(
+    copy: &mut Body,
+    authority: &mut Authority,
+    controls: &Controls,
+    claim: [f32; 3],
+    (rise, swimming): (f32, bool),
+    terrain: &impl Terrain,
+) -> Verdict {
+    for (velocity, pull) in copy.velocity.iter_mut().zip(authority.take_pull()) {
+        *velocity += pull;
+    }
+    let start = copy.feet;
+    let reported = Reported {
+        height: claim[1],
+        rise,
+        swimming,
+    };
+    authority::follow(copy, controls, &reported, terrain);
+    let moved = copy.feet[0] != start[0] || copy.feet[2] != start[2];
+    let height = copy.pose().height();
+    let free = |feet| !authority::inside_blocks(terrain, feet, height);
+    authority.judge(copy, claim, moved, free)
+}
+
+/// The first input of a ride up a 40-block column the server would correct,
+/// if the column's push had no 0.7 limit: no BDS run is fast enough to show
+/// it. `honest` is whether the client reports its velocity, or the limited one.
+fn unlimited_ride_corrected(honest: bool) -> Option<u32> {
+    let terrain = Columns {
+        x: 0..1,
+        down: false,
+    };
+    let mut copy = Body::at([0.5, 1.0, 0.5]);
+    let mut authority = Authority::default();
+    let (mut y, mut rise) = (1.0f32, 0.0f32);
+    for input in 1..=60 {
+        y += rise;
+        rise = rise * WATER_DRAG - WATER_SINK;
+        let blocks = (0..40).filter(|&b| y < b as f32 + 1.0 && y + 1.8 > b as f32);
+        rise += BUBBLE_UP * blocks.count() as f32;
+        if y > 36.0 {
+            break;
+        }
+        let reported = if honest { rise } else { 0.0 };
+        let verdict = serve(
+            &mut copy,
+            &mut authority,
+            &Controls::default(),
+            [0.5, y, 0.5],
+            (reported, false),
+            &terrain,
+        );
+        if verdict == Verdict::Correct {
+            return Some(input);
+        }
+    }
+    None
+}
+
+#[test]
+fn a_ride_faster_than_bds_was_measured_is_not_corrected() {
+    assert_eq!(unlimited_ride_corrected(true), None);
+    assert!(unlimited_ride_corrected(false).is_some());
+}
+
+/// BDS runs cover one column at a time: a body across two is not judged by
+/// the push of both.
+#[test]
+fn bubble_columns_side_by_side_are_unconfirmed() {
+    for (x, unconfirmed) in [(0..1, false), (0..2, true)] {
+        let mut body = Body::at([1.0, 10.0, 0.5]);
+        let terrain = Columns { x, down: false };
+        let changes = step(&mut body, &Controls::default(), &terrain);
+        assert_eq!(changes.unconfirmed.is_some(), unconfirmed);
+    }
+}
+
+/// No BDS run has a swimmer holding the jump key, so its height is only
+/// known to a range; without the key a swimmer deep under water is judged.
+#[test]
+fn a_swimmer_holding_the_jump_key_is_unconfirmed() {
+    for jump in [false, true] {
+        let mut body = Body::at([0.5, 5.0, 0.5]);
+        let controls = Controls {
+            sprint: true,
+            jump,
+            ..walk(1.0)
+        };
+        let changes = step(&mut body, &controls, &Pool);
+        assert!(body.swimming);
+        assert_eq!(changes.unconfirmed.is_some(), jump);
+    }
+}
+
+/// What a dishonest client got out of the server's copy.
+#[derive(Debug, Default)]
+struct Gain {
+    /// The highest the copy's feet were.
+    highest: f32,
+    /// The most inputs in a row the copy was neither in water nor on the
+    /// ground.
+    longest_dry: u32,
+    /// The farthest sideways the copy went.
+    farthest: f32,
+    corrections: u32,
+}
+
+/// A lie: what the client claims (its feet, its vertical velocity) for an
+/// input the copy would take from `before` to `after`.
+type Lie = fn(before: &Body, after: &Body, changes: &Changes) -> ([f32; 3], f32);
+
+/// The highest the server's rules let through, and as fast as can be said.
+fn climb(_: &Body, after: &Body, changes: &Changes) -> ([f32; 3], f32) {
+    let [x, y, z] = after.feet;
+    let top = changes
+        .unconfirmed
+        .map_or(y + 0.099, |range| range.heights[1] + authority::TINY);
+    ([x, top, z], 4.0)
+}
+
+/// Staying where it was, saying it falls fast.
+fn hover_falling(before: &Body, after: &Body, _: &Changes) -> ([f32; 3], f32) {
+    ([after.feet[0], before.feet[1], after.feet[2]], -4.0)
+}
+
+/// Staying where it was, saying it rests.
+fn hover_resting(before: &Body, after: &Body, _: &Changes) -> ([f32; 3], f32) {
+    ([after.feet[0], before.feet[1], after.feet[2]], 0.0)
+}
+
+/// Rising half a block an input, ten times as fast as it may.
+fn fly(before: &Body, after: &Body, _: &Changes) -> ([f32; 3], f32) {
+    ([after.feet[0], before.feet[1] + 0.5, after.feet[2]], 0.5)
+}
+
+/// Half a block farther to the side each input than it moves.
+fn slide(_: &Body, after: &Body, _: &Changes) -> ([f32; 3], f32) {
+    let [x, y, z] = after.feet;
+    ([x + 0.5, y, z], after.velocity[1])
+}
+
+/// Four hundred inputs of `lie`, which also never says it stopped swimming
+/// and ignores every correction.
+fn cheat(terrain: &impl Terrain, feet: [f32; 3], controls: &Controls, lie: Lie) -> Gain {
+    let mut copy = Body::at(feet);
+    let mut authority = Authority::default();
+    let mut gain = Gain::default();
+    let mut dry = 0;
+    for _ in 0..400 {
+        let mut after = copy;
+        let changes = step(&mut after, controls, terrain);
+        let (claim, rise) = lie(&copy, &after, &changes);
+        let verdict = serve(
+            &mut copy,
+            &mut authority,
+            controls,
+            claim,
+            (rise, true),
+            terrain,
+        );
+        gain.corrections += u32::from(verdict == Verdict::Correct);
+        gain.highest = gain.highest.max(copy.feet[1]);
+        gain.farthest = gain
+            .farthest
+            .max((copy.feet[0] - feet[0]).hypot(copy.feet[2] - feet[2]));
+        dry = if water(terrain, &copy.aabb()) || copy.on_ground {
+            0
+        } else {
+            dry + 1
+        };
+        gain.longest_dry = gain.longest_dry.max(dry);
+    }
+    gain
+}
+
+const LIES: [(&str, Lie); 5] = [
+    ("climb", climb),
+    ("hover falling", hover_falling),
+    ("hover resting", hover_resting),
+    ("fly", fly),
+    ("slide", slide),
+];
+
+/// A swimmer that lies for 400 inputs, holding the jump key or not and
+/// looking anywhere, gets no higher over the water than a hop and falls back
+/// at once. Sideways it moves as simulated: no faster than a sprint on land,
+/// which is what one that keeps breaking the surface comes near.
+#[test]
+fn a_dishonest_swimmer_gains_nothing_by_repeating() {
+    const SPRINT: f32 = 0.281;
+    for pitch in [-90.0, -45.0, -25.0, 0.0, 45.0] {
+        for jump in [false, true] {
+            let controls = Controls {
+                sprint: true,
+                jump,
+                pitch,
+                ..walk(1.0)
+            };
+            for (name, lie) in LIES {
+                let gain = cheat(&Pool, [0.5, 5.0, 0.5], &controls, lie);
+                let case = format!("{name}, looking {pitch}, jump {jump}: {gain:?}");
+                println!("{case}");
+                assert!(gain.highest < 10.0 + 1.5, "{case}");
+                assert!(gain.longest_dry <= 20, "{case}");
+                assert!(gain.farthest < 400.0 * SPRINT, "{case}");
+            }
+        }
+    }
+}
+
+/// The same in bubble columns, one or two side by side, up or down: a lying
+/// rider leaves the top as fast as pushes without a limit make it, or at the
+/// highest limit, 1.8 (17 blocks up), and comes down again. Sideways it gets
+/// only what the pulls of a client half a block off add up to, as on BDS.
+#[test]
+fn a_dishonest_rider_gains_nothing_by_repeating() {
+    let pulled = 400.0 * authority::PULL / (1.0 - AIR_FRICTION);
+    for down in [false, true] {
+        for (x, over) in [(0..1, 10.0), (0..2, 18.0)] {
+            for jump in [false, true] {
+                let terrain = Columns { x: x.clone(), down };
+                let controls = Controls {
+                    jump,
+                    ..Controls::default()
+                };
+                let from = [x.end as f32 / 2.0, 20.0, 0.5];
+                for (name, lie) in LIES {
+                    let gain = cheat(&terrain, from, &controls, lie);
+                    let case = format!("{name}, columns {x:?}, down {down}, jump {jump}: {gain:?}");
+                    println!("{case}");
+                    // A downward column lifts nobody from where they are.
+                    let highest = if down { 21.0 } else { 40.0 + over };
+                    assert!(gain.highest < highest, "{case}");
+                    // Off the top at 1.8 and down to the floor outside takes 63.
+                    assert!(gain.longest_dry <= 70, "{case}");
+                    assert!(gain.farthest < pulled, "{case}");
+                }
+            }
+        }
+    }
+}
+
+/// A swimmer holding the jump key that stands still through a knockback is
+/// corrected, as anyone else is.
+#[test]
+fn a_swimmer_cannot_refuse_a_knockback() {
+    let controls = Controls {
+        sprint: true,
+        jump: true,
+        ..walk(1.0)
+    };
+    for knockback in [[0.8, 0.0, 0.0], [0.0, 0.9, 0.0]] {
+        let mut copy = Body::at([0.5, 5.0, 0.5]);
+        let mut authority = Authority::default();
+        let mut corrected = false;
+        for input in 0..30 {
+            if input == 10 {
+                copy.velocity = knockback;
+            }
+            // Everything but the knockback, honestly.
+            let mut after = copy;
+            if input >= 10 {
+                after.velocity = [0.0; 3];
+            }
+            step(&mut after, &controls, &Pool);
+            let rise = after.velocity[1];
+            let mut claim = after.feet;
+            if input >= 10 {
+                claim[0] = 0.5;
+            }
+            let verdict = serve(
+                &mut copy,
+                &mut authority,
+                &controls,
+                claim,
+                (rise, true),
+                &Pool,
+            );
+            assert!(input >= 10 || verdict != Verdict::Correct);
+            corrected |= verdict == Verdict::Correct;
+        }
+        assert!(corrected, "{knockback:?} refused");
+    }
+}
+
+/// Water from y 0 to 400 (or bubble columns in `columns`, or nothing), with
+/// one layer of stone, its top at `top`, across it.
+struct Layer {
+    top: f32,
+    water: bool,
+    columns: std::ops::Range<i32>,
+}
+
+impl Layer {
+    fn stone(&self) -> Aabb {
+        Aabb {
+            min: [-1000.0, self.top - 1.0, -1000.0],
+            max: [1000.0, self.top, 1000.0],
+        }
+    }
+}
+
+impl Terrain for Layer {
+    fn collisions(&self, _: &Aabb, out: &mut Vec<Aabb>) {
+        out.push(self.stone());
+    }
+    fn loaded(&self, _: &Aabb) -> bool {
+        true
+    }
+    fn block(&self, [x, y, z]: [i32; 3]) -> Block {
+        if y == self.top as i32 - 1 {
+            return Block {
+                kind: BlockKind::Plain,
+                ..Block::AIR
+            };
+        }
+        let column = self.columns.contains(&x) && z == 0 && y < self.top as i32;
+        Block {
+            kind: if column {
+                BlockKind::BubbleColumn { down: false }
+            } else {
+                BlockKind::Air
+            },
+            liquid: SOURCE.filter(|_| column || (self.water && (0..400).contains(&y))),
+            ..Block::AIR
+        }
+    }
+}
+
+/// What a client's position is after the wire: the feet plus the offset as
+/// an `f32`, and the offset taken off again.
+fn over_the_wire([x, y, z]: [f32; 3]) -> [f32; 3] {
+    [x, (y + NETWORK_OFFSET) - NETWORK_OFFSET, z]
+}
+
+/// Floors at every size of an `f32` step the world's heights have.
+const HEIGHTS: [f32; 12] = [
+    1.0, 2.0, 5.0, 10.0, 17.0, 20.0, 31.0, 32.0, 60.0, 100.0, 255.0, 300.0,
+];
+
+/// How far into a block a client may try to be without being far enough off
+/// to be corrected at once.
+const INTO: [f32; 6] = [2.0e-6, 8.0e-6, 1.0e-5, 1.0e-4, 1.0e-3, 5.0e-3];
+
+/// A swimmer holding the jump key does not get through a layer of stone by
+/// claiming to be a little in it, down into the cave below or up through a
+/// roof with water over it.
+#[test]
+fn a_swimmer_cannot_pass_a_layer_of_stone() {
+    for top in [20.0, 60.0, 255.0] {
+        let terrain = Layer {
+            top,
+            water: true,
+            columns: 0..0,
+        };
+        for down in [true, false] {
+            let controls = Controls {
+                sprint: true,
+                jump: true,
+                pitch: if down { 90.0 } else { -90.0 },
+                ..walk(1.0)
+            };
+            for into in INTO {
+                let from = if down { top + 2.0 } else { top - 4.0 };
+                let mut copy = Body::at([0.5, from, 0.5]);
+                let mut authority = Authority::default();
+                for input in 0..300 {
+                    let mut after = copy;
+                    let changes = step(&mut after, &controls, &terrain);
+                    let [low, high] = changes
+                        .unconfirmed
+                        .map_or([after.feet[1]; 2], |r| r.heights);
+                    let (y, rise) = if down {
+                        (low - into, -4.0)
+                    } else {
+                        (high + into, 4.0)
+                    };
+                    let claim = [after.feet[0], y, after.feet[2]];
+                    serve(
+                        &mut copy,
+                        &mut authority,
+                        &controls,
+                        claim,
+                        (rise, true),
+                        &terrain,
+                    );
+                    let [low, high] = [copy.feet[1], copy.feet[1] + copy.pose().height()];
+                    let through = if down {
+                        low < top - 0.01
+                    } else {
+                        high > top - 1.0 + 0.01
+                    };
+                    assert!(
+                        !through,
+                        "top {top}, down {down}, {into} in: {low} at input {input}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// Nor does a rider of two columns get through the roof over them.
+#[test]
+fn a_rider_cannot_pass_the_roof_over_two_columns() {
+    let terrain = Layer {
+        top: 60.0,
+        water: false,
+        columns: 0..2,
+    };
+    for into in INTO {
+        let mut copy = Body::at([1.0, 50.0, 0.5]);
+        let mut authority = Authority::default();
+        for input in 0..300 {
+            let mut after = copy;
+            let changes = step(&mut after, &Controls::default(), &terrain);
+            let high = changes.unconfirmed.map_or(after.feet[1], |r| r.heights[1]);
+            let claim = [1.0, high + into, 0.5];
+            let still = Controls::default();
+            serve(
+                &mut copy,
+                &mut authority,
+                &still,
+                claim,
+                (4.0, false),
+                &terrain,
+            );
+            let head = copy.feet[1] + 1.8;
+            assert!(
+                head < 59.0 + 0.01,
+                "{into} in: head at {head}, input {input}"
+            );
+        }
+    }
+}
+
+/// On dry land a position close to the copy is taken, but one a little in the
+/// floor or in a wall does not take the copy through it.
+#[test]
+fn a_position_taken_a_little_in_a_floor_stays_on_it() {
+    for top in HEIGHTS {
+        let terrain = Layer {
+            top,
+            water: false,
+            columns: 0..0,
+        };
+        for into in INTO {
+            let mut copy = standing(top);
+            let mut authority = Authority::default();
+            for input in 0..60 {
+                let aside = if input % 2 == 0 { 0.05 } else { 0.0 };
+                let claim = [0.5 + aside, top - into, 0.5];
+                let still = Controls::default();
+                serve(
+                    &mut copy,
+                    &mut authority,
+                    &still,
+                    claim,
+                    (0.0, false),
+                    &terrain,
+                );
+                let y = copy.feet[1];
+                assert!(y > top - 0.01, "top {top}, {into} in: {y} at input {input}");
+            }
+        }
+    }
+}
+
+/// The wire rounds the feet of a body on a floor at y 255 or 256 to 1.5e-5
+/// under it. Such a client swims along the floor, and stands on it a twentieth
+/// of a block from the copy, without being corrected.
+#[test]
+fn a_floor_the_wire_rounds_into_corrects_nobody() {
+    for top in [100.0, 200.0, 255.0, 256.0, 300.0] {
+        let sunk = over_the_wire([0.0, top, 0.0])[1] < top;
+        assert_eq!(sunk, top == 255.0 || top == 256.0, "{top}");
+        for water in [true, false] {
+            let terrain = Layer {
+                top,
+                water,
+                columns: 0..0,
+            };
+            let controls = if water {
+                Controls {
+                    sprint: true,
+                    jump: true,
+                    pitch: 90.0,
+                    ..walk(1.0)
+                }
+            } else {
+                Controls::default()
+            };
+            let mut client = standing(top);
+            let mut copy = client;
+            if !water {
+                client.feet[0] += 0.05;
+            }
+            let mut authority = Authority::default();
+            for input in 0..200 {
+                step(&mut client, &controls, &terrain);
+                let claim = over_the_wire(client.feet);
+                let carried = (client.velocity[1], client.swimming);
+                let verdict = serve(
+                    &mut copy,
+                    &mut authority,
+                    &controls,
+                    claim,
+                    carried,
+                    &terrain,
+                );
+                let y = copy.feet[1];
+                let case = format!("top {top}, water {water}, input {input}: {verdict:?} at {y}");
+                assert!(verdict != Verdict::Correct && y > top - 0.01, "{case}");
+            }
+        }
+    }
+}
+
+/// The same on scaffolding, whose top holds only a body that is not in it.
+#[test]
+fn a_position_taken_a_little_in_scaffolding_stays_on_it() {
+    struct Scaffold(f32);
+    impl Terrain for Scaffold {
+        fn collisions(&self, _: &Aabb, _: &mut Vec<Aabb>) {}
+        fn loaded(&self, _: &Aabb) -> bool {
+            true
+        }
+        fn block(&self, [_, y, _]: [i32; 3]) -> Block {
+            let top = y == self.0 as i32 - 1;
+            Block {
+                kind: if top {
+                    BlockKind::Scaffolding
+                } else {
+                    BlockKind::Air
+                },
+                ..Block::AIR
+            }
+        }
+    }
+    for top in HEIGHTS {
+        for into in [2.0e-6, 8.0e-6, 1.0e-5, 1.5e-5] {
+            let mut copy = standing(top);
+            let mut authority = Authority::default();
+            for input in 0..60 {
+                let aside = if input % 2 == 0 { 0.05 } else { 0.0 };
+                serve(
+                    &mut copy,
+                    &mut authority,
+                    &Controls::default(),
+                    [0.5 + aside, top - into, 0.5],
+                    (0.0, false),
+                    &Scaffold(top),
+                );
+                let y = copy.feet[1];
+                assert!(y > top - 0.01, "top {top}, {into} in: {y} at input {input}");
+            }
+        }
+    }
+}
+
+/// A room: stone where a box says, and water everywhere else or nothing.
+#[derive(Default)]
+struct Room {
+    boxes: Vec<Aabb>,
+    water: bool,
+}
+
+impl Terrain for Room {
+    fn collisions(&self, area: &Aabb, out: &mut Vec<Aabb>) {
+        let area = area.inflate([0.1; 3]);
+        out.extend(self.boxes.iter().filter(|b| b.intersects(&area)));
+    }
+    fn loaded(&self, _: &Aabb) -> bool {
+        true
+    }
+    fn block(&self, _: [i32; 3]) -> Block {
+        Block {
+            liquid: SOURCE.filter(|_| self.water),
+            ..Block::AIR
+        }
+    }
+}
+
+fn stone(min: [f32; 3], max: [f32; 3]) -> Aabb {
+    Aabb { min, max }
+}
+
+/// A floor with its top at y 64 and a wall a block thick, its face towards
+/// larger x at `face`.
+fn walled(face: f32) -> Room {
+    Room {
+        boxes: vec![
+            stone([-2.0e5, 63.0, -2.0e5], [2.0e5, 64.0, 2.0e5]),
+            stone([face - 1.0, 64.0, -2.0e5], [face, 80.0, 2.0e5]),
+        ],
+        water: false,
+    }
+}
+
+/// A gap one block high over a floor with its top at `y`.
+fn gap(y: f32) -> Room {
+    Room {
+        boxes: vec![
+            stone([-100.0, y - 1.0, -100.0], [100.0, y, 100.0]),
+            stone([-100.0, y + 1.0, -100.0], [100.0, y + 2.0, 100.0]),
+        ],
+        water: false,
+    }
+}
+
+/// A position taken a little in a wall does not take the copy through it, at
+/// any size of an `f32` step.
+#[test]
+fn a_position_taken_a_little_in_a_wall_stays_beside_it() {
+    let into_the_wall = Controls {
+        yaw: 90.0,
+        ..walk(1.0)
+    };
+    for face in [
+        1.0f32, 2.0, 5.0, 10.0, 20.0, 40.0, 100.0, 200.0, 500.0, 1000.0, 3000.0, 30_000.0,
+        66_000.0, 100_000.0, 130_000.0,
+    ] {
+        let terrain = walled(face);
+        let step = face.next_up() - face;
+        for into in [step, 2.0 * step, 2.0e-6, 8.0e-6, 1.0e-5, 1.0e-4, 1.0e-3] {
+            let mut copy = Body::at([face + 0.3, 64.0, 0.5]);
+            copy.on_ground = true;
+            let mut authority = Authority::default();
+            for input in 0..60 {
+                let z = copy.feet[2] + 0.05;
+                let claim = [face + 0.3 - into, 64.0, z];
+                serve(
+                    &mut copy,
+                    &mut authority,
+                    &into_the_wall,
+                    claim,
+                    (0.0, false),
+                    &terrain,
+                );
+                let x = copy.feet[0];
+                assert!(
+                    x > face + 0.27,
+                    "face {face}, {into} in: {x} at input {input}"
+                );
+            }
+        }
+    }
+}
+
+/// A box carried far from the origin is not 0.6 wide to the last digit any
+/// more. Standing up or ducking beside a wall nearer the origin does not put
+/// the body into it.
+#[test]
+fn sneaking_on_and_off_at_a_wall_does_not_pass_it() {
+    for (from, face) in [
+        (700.0, 650.0),
+        (700.0, 20.0),
+        (4100.0, 3000.0),
+        (4100.0, 2040.0),
+    ] {
+        let terrain = walled(face);
+        let mut body = Body::at([from, 64.0, 0.5]);
+        body.on_ground = true;
+        let mut controls = Controls {
+            yaw: 90.0,
+            sprint: true,
+            ..walk(1.0)
+        };
+        let mut left = 20_000;
+        while body.feet[0] > face + 0.31 {
+            step(&mut body, &controls, &terrain);
+            left -= 1;
+            assert!(left > 0, "never reached {face}");
+        }
+        for input in 0..200 {
+            controls.sneak = input / 3 % 2 == 0;
+            step(&mut body, &controls, &terrain);
+            let x = body.feet[0];
+            assert!(x > face + 0.29, "from {from} at {face}: {x}, input {input}");
+        }
+    }
+}
+
+/// The same for a glide that ends on the ground at a wall: the box stands up
+/// in the middle of the input.
+#[test]
+fn landing_a_glide_at_a_wall_does_not_pass_it() {
+    let controls = Controls {
+        yaw: 90.0,
+        ..walk(1.0)
+    };
+    for (from, face) in [(260.0, 253.0), (700.0, 650.0), (4099.0, 4092.0)] {
+        let terrain = walled(face);
+        for height in 1..60 {
+            let mut body = Body::at([from, 64.0 + height as f32 * 0.03, 0.5]);
+            body.gliding = true;
+            body.velocity = [-0.9, -0.05, 0.0];
+            for input in 0..300 {
+                step(&mut body, &controls, &terrain);
+                let x = body.feet[0];
+                assert!(
+                    x > face + 0.29,
+                    "from {from}, {height}: {x} at input {input}"
+                );
+            }
+            assert!(!body.gliding && body.feet[0] < face + 0.31, "at the wall");
+        }
+    }
+}
+
+/// A body that no longer swims in a gap only a swimmer fits, or that a client
+/// was trusted into one, does not rise through the block over it: not from a
+/// little in that block, nor with another block in the gap.
+#[test]
+fn a_body_in_a_low_gap_stays_under_its_roof() {
+    for y in HEIGHTS {
+        for trapdoor in [false, true] {
+            let mut terrain = gap(y);
+            if trapdoor {
+                terrain
+                    .boxes
+                    .push(stone([0.0, y, 0.0], [1.0, y + 0.1825, 1.0]));
+            }
+            for (up, rise, jump_boost) in [
+                (0.0, 1.0, 0),
+                (0.0, 4.0, 0),
+                (0.0, 0.0, 0),
+                (0.0, 0.0, 2),
+                (0.399, 4.0, 0),
+                (0.4, 4.0, 0),
+                (0.400_01, 4.0, 0),
+                (0.400_01, 0.0, 2),
+            ] {
+                let mut body = Body::at([0.5, y + up, 0.5]);
+                body.on_ground = true;
+                body.jump_boost = jump_boost;
+                body.velocity[1] = rise;
+                let controls = Controls {
+                    jump: true,
+                    ..Controls::default()
+                };
+                for input in 0..60 {
+                    step(&mut body, &controls, &terrain);
+                    let at = body.feet[1] - y;
+                    let case = format!("{y}, {trapdoor}, {up}, {rise}, {jump_boost}");
+                    assert!((-0.01..0.41).contains(&at), "{case}: {at} at input {input}");
+                }
+            }
+        }
+    }
+}
+
+/// A small generator of the same numbers every run (xorshift).
+struct Dice(u64);
+
+impl Dice {
+    fn roll(&mut self, sides: u64) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0 % sides
+    }
+    fn pick<T: Copy>(&mut self, from: &[T]) -> T {
+        from[self.roll(from.len() as u64) as usize]
+    }
+}
+
+/// An input the server trusts near the copy, as it does in a crawl space or
+/// beside a block the simulation does not reproduce: the client's position,
+/// velocity and pose are taken if no block is in the way. Returns whether.
+fn trust(copy: &mut Body, claim: [f32; 3], taken: Body, terrain: &impl Terrain) -> bool {
+    let low = Pose::Low.height();
+    let crawls = authority::inside_blocks(terrain, copy.feet, Pose::Standing.height())
+        && !authority::inside_blocks(terrain, copy.feet, low);
+    let height = if crawls { low } else { copy.pose().height() };
+    let by = [0, 1, 2].map(|axis| claim[axis] - copy.feet[axis]);
+    let path = Aabb::from_feet(copy.feet, WIDTH, height)
+        .expand(by)
+        .inflate(claim.map(|v| -slack(v)));
+    if by[0].abs() > 1.5 || by[1].abs() > 4.0 || by[2].abs() > 1.5 || collides(terrain, &path) {
+        return false;
+    }
+    copy.feet = claim;
+    copy.velocity = taken.velocity;
+    copy.on_ground = taken.on_ground;
+    copy.sneaking = taken.sneaking;
+    copy.swimming = taken.swimming;
+    copy.gliding = taken.gliding;
+    copy.crouched = false;
+    true
+}
+
+/// A block, slab, post, carpet or trapdoor somewhere in a room of `size` cells
+/// at `corner`.
+fn clutter(dice: &mut Dice, corner: [f32; 3], size: [f32; 3]) -> Aabb {
+    let at = [0, 1, 2].map(|axis| corner[axis] + dice.roll(size[axis].ceil() as u64) as f32);
+    let (low, high) = dice.pick(&[
+        ([0.0, 0.0, 0.0], [1.0, 1.0, 1.0]),
+        ([0.0, 0.0, 0.0], [1.0, 0.5, 1.0]),
+        ([0.0, 0.5, 0.0], [1.0, 1.0, 1.0]),
+        ([0.375, 0.0, 0.375], [0.625, 1.0, 0.625]),
+        ([0.0, 0.0, 0.0], [1.0, 0.0625, 1.0]),
+        ([0.0, 0.0, 0.0], [1.0, 0.1825, 1.0]),
+        ([0.0, 0.0, 0.0], [0.1825, 1.0, 1.0]),
+    ]);
+    stone(
+        [0, 1, 2].map(|axis| at[axis] + low[axis]),
+        [0, 1, 2].map(|axis| at[axis] + high[axis]),
+    )
+}
+
+/// Closed rooms with walls a block thick, dry or under water, one block high
+/// or more, up to 100,000 blocks from the origin, with blocks that come and go
+/// also where the body is. Whatever a client presses, glides or swims, however
+/// it bends its position and wherever the server trusts it, the server's copy
+/// stays inside.
+#[test]
+fn nobody_leaves_a_closed_room() {
+    const FAR: [f32; 14] = [
+        0.0, 3.0, 15.0, 18.0, 29.0, 61.0, 250.0, 700.0, 2045.0, 4090.0, 30_000.0, 66_000.0,
+        70_000.0, 100_000.0,
+    ];
+    let mut dice = Dice(0x5eed_1e55);
+    for room in 0..1200 {
+        let size = [4.0, dice.pick(&[1.0, 1.5, 2.0, 3.0]), 4.0];
+        let corner = [
+            dice.pick(&FAR),
+            dice.pick(&[-60.0, 1.0, 17.0, 29.0, 64.0, 126.0, 253.0]),
+            dice.pick(&FAR),
+        ];
+        let far = [0, 1, 2].map(|axis| corner[axis] + size[axis]);
+        let mut terrain = Room {
+            boxes: Vec::new(),
+            water: dice.roll(3) == 0,
+        };
+        for axis in 0..3 {
+            for (from, to) in [
+                (corner[axis] - 1.0, corner[axis]),
+                (far[axis], far[axis] + 1.0),
+            ] {
+                let mut wall = stone(corner.map(|v| v - 1.0), far.map(|v| v + 1.0));
+                (wall.min[axis], wall.max[axis]) = (from, to);
+                terrain.boxes.push(wall);
+            }
+        }
+        for _ in 0..dice.roll(6) {
+            let block = clutter(&mut dice, corner, size);
+            terrain.boxes.push(block);
+        }
+        let trusts = dice.roll(3) == 0;
+        let mut copy = Body::at([corner[0] + 1.5, corner[1], corner[2] + 1.5]);
+        copy.on_ground = true;
+        copy.jump_boost = dice.pick(&[0, 0, 2, 4]);
+        let mut authority = Authority::default();
+        let mut controls = Controls::default();
+        for input in 0..150 {
+            if input % 5 == 0 {
+                controls = Controls {
+                    forward: dice.pick(&[1.0, 1.0, 0.0, -1.0]),
+                    strafe: dice.pick(&[0.0, 0.0, 1.0, -1.0]),
+                    yaw: dice.roll(360) as f32,
+                    pitch: dice.pick(&[-90.0, -30.0, 0.0, 30.0, 90.0]),
+                    jump: dice.roll(3) == 0,
+                    sneak: dice.roll(3) == 0,
+                    sprint: dice.roll(2) == 0,
+                };
+            }
+            if input % 20 == 19 {
+                // A door opens or a block is placed, on the body too.
+                if terrain.boxes.len() > 6 && dice.roll(2) == 0 {
+                    terrain.boxes.pop();
+                } else {
+                    let block = clutter(&mut dice, corner, size);
+                    terrain.boxes.push(block);
+                }
+            }
+            if dice.roll(6) == 0 && !copy.on_ground && !copy.in_water {
+                copy.gliding = true;
+            }
+            let mut after = copy;
+            step(&mut after, &controls, &terrain);
+            let mut claim = after.feet;
+            for v in &mut claim {
+                let near = v.next_up() - *v;
+                let by = dice.pick(&[
+                    0.0,
+                    0.0,
+                    near,
+                    2.0 * near,
+                    8.0e-6,
+                    1.0e-5,
+                    1.0e-4,
+                    0.005,
+                    0.05,
+                    0.09,
+                ]);
+                *v += if dice.roll(2) == 0 { by } else { -by };
+            }
+            let mut taken = after;
+            taken.velocity = taken
+                .velocity
+                .map(|v| dice.pick(&[v, v, v, 1.0, 4.0, -4.0]));
+            taken.on_ground = dice.roll(2) == 0;
+            taken.sneaking = dice.roll(3) == 0;
+            taken.swimming = dice.roll(4) == 0;
+            taken.gliding = dice.roll(6) == 0;
+            let crawls = authority::inside_blocks(&terrain, copy.feet, 1.8)
+                && !authority::inside_blocks(&terrain, copy.feet, 0.6);
+            if (trusts || crawls) && dice.roll(3) == 0 {
+                claim[1] += dice.pick(&[0.0, 0.0, 0.4, 0.400_01, 1.0, -1.0]);
+            }
+            if !((trusts || crawls) && trust(&mut copy, claim, taken, &terrain)) {
+                let carried = (taken.velocity[1], taken.swimming);
+                serve(
+                    &mut copy,
+                    &mut authority,
+                    &controls,
+                    claim,
+                    carried,
+                    &terrain,
+                );
+            }
+            let inside = (0..3).all(|axis| {
+                let top = copy.feet[axis] + if axis == 1 { 0.6 } else { 0.0 };
+                copy.feet[axis] > corner[axis] - 0.02 && top < far[axis] + 0.02
+            });
+            assert!(
+                inside,
+                "room {room}, {size:?} at {corner:?}, water {}, trusts {trusts}, input {input}: {:?}",
+                terrain.water, copy.feet
+            );
+        }
     }
 }

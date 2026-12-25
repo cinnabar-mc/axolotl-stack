@@ -24,6 +24,21 @@ export interface Check {
   result: string;
 }
 
+export interface CheckRun extends Check {
+  id: number;
+}
+
+/**
+ * The check runs that count. A reopened PR starts a second run on the same head, which cancels an
+ * unfinished first one: a cancelled check says nothing once a newer one has its name. Every other
+ * result stays, so a newer check never hides a failure.
+ */
+export function current(runs: CheckRun[]): Check[] {
+  return runs
+    .filter((a) => a.result !== "cancelled" || !runs.some((b) => b.name === a.name && b.id > a.id))
+    .map(({ name, result }) => ({ name, result }));
+}
+
 export interface PrState {
   state: string;
   isDraft: boolean;
@@ -91,9 +106,9 @@ function checkPr(number: string, reviewed: string, ciReviewed: boolean): number 
   const repo = json(["gh", "repo", "view", "--json", "nameWithOwner"]).nameWithOwner;
   const pr = json(["gh", "pr", "view", number, "--json", "state,isDraft,headRefOid,baseRefName"]);
   const baseTip = json(["gh", "api", `repos/${repo}/git/ref/heads/${pr.baseRefName}`]).object.sha;
-  const runs = run([
+  const checks: CheckRun[] = run([
     "gh", "api", "--paginate", `repos/${repo}/commits/${pr.headRefOid}/check-runs?filter=latest&per_page=100`,
-    "--jq", ".check_runs[] | {name, result: (.conclusion // \"pending\")}",
+    "--jq", ".check_runs[] | {id, name, result: (.conclusion // \"pending\")}",
   ]).split("\n").filter(Boolean).map((line) => JSON.parse(line));
 
   // `gh pr view --json files` stops at 100 files; this does not.
@@ -112,7 +127,7 @@ function checkPr(number: string, reviewed: string, ciReviewed: boolean): number 
   }
 
   const why = reasons({
-    state: pr.state, isDraft: pr.isDraft, head: pr.headRefOid, reviewed, baseTip, checks: runs, files, ciReviewed, built,
+    state: pr.state, isDraft: pr.isDraft, head: pr.headRefOid, reviewed, baseTip, checks: current(checks), files, ciReviewed, built,
   });
   for (const reason of why) console.error(`NOT YET: ${reason}`);
   if (why.length > 0 || !built) return 1;

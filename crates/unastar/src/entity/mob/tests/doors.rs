@@ -1,7 +1,8 @@
 //! Zombies and doors through a real `GameServer`: a door-breaking zombie (or
 //! husk) chasing a player behind a closed oak door breaks it after the
 //! native time on Hard and never on Normal; an iron door is never broken; a zombie
-//! without `minecraft:can_break_doors` does not path through the door.
+//! without `minecraft:can_break_doors` does not path through the door. No zombie
+//! hits through a closed door, and every zombie comes in through an open one.
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
@@ -12,15 +13,16 @@ use tokio::sync::mpsc;
 use crate::entity::EntityRandom;
 use crate::entity::components::{
     ArmourInventory, DroppedItem, Experience, GameMode, Health, HeldSlot, ItemEntityStack,
-    MainInventory, OffhandSlot, Player, PlayerSession, PlayerUi, Position, Rotation,
+    MainInventory, OffhandSlot, PhysicsBody, Player, PlayerSession, PlayerUi, Position, Rotation,
     RuntimeEntityId,
 };
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::{GroupChange, apply_pending_definitions, queue_group_change};
 use crate::entity::mob::components::doors::BreakDoorConfig;
+use crate::entity::mob::components::{MeleeAttackGoal, MeleeReach};
 use crate::entity::mob::constants::{
     LEVEL_EVENT_PARTICLES_DESTROY_BLOCK_NO_SOUND, LEVEL_EVENT_SOUND_ZOMBIE_DOOR_CRASH,
-    LEVEL_EVENT_START_BLOCK_CRACKING,
+    LEVEL_EVENT_START_BLOCK_CRACKING, PLAYER_BOX_HEIGHT, PLAYER_BOX_WIDTH,
 };
 use crate::entity::mob::*;
 use crate::entity::systems::BlockSource;
@@ -257,6 +259,36 @@ impl Harness {
         (events, east, at_door)
     }
 
+    /// Set the door's halves without block updates.
+    fn set_door(&mut self, lower: u32, upper: u32) {
+        let world = self.world();
+        crate::server::game::blocks::write_block(world, DOOR, lower, false);
+        crate::server::game::blocks::write_block(world, DOOR + IVec3::Y, upper, false);
+    }
+
+    fn player_hurt(&mut self) -> bool {
+        let player = self.player;
+        self.world().get::<Health>(player).unwrap().current < 20.0
+    }
+
+    /// Whether `zombie` standing at `feet` has a player at `target` in its
+    /// melee reach box.
+    fn in_reach(&mut self, zombie: Entity, feet: DVec3, target: DVec3) -> bool {
+        let world = self.world();
+        let body = world.get::<PhysicsBody>(zombie).unwrap();
+        let MeleeReach::Box { horizontal } = world.get::<MeleeAttackGoal>(zombie).unwrap().reach
+        else {
+            panic!("a zombie's reach is a box");
+        };
+        Aabb::from_feet(feet, body.width, body.height)
+            .inflate(DVec3::new(horizontal, 0.0, horizontal))
+            .intersects(&Aabb::from_feet(
+                target,
+                PLAYER_BOX_WIDTH,
+                PLAYER_BOX_HEIGHT,
+            ))
+    }
+
     fn door_items(&mut self) -> usize {
         let world = self.world();
         world
@@ -374,4 +406,110 @@ fn zombie_without_the_annotation_does_not_path_through_the_door() {
     // player up to the door.
     assert!(east < f64::from(DOOR.x), "{east}");
     assert!(at_door < 100, "{at_door}");
+}
+
+/// What BDS 1.26.51's zombie did at an oak door, closed and open
+/// (`bds-1.26.51-melee-door.json`).
+#[derive(serde::Deserialize)]
+struct MeleeDoor {
+    closed: MeleeAtDoor,
+    open: MeleeAtDoor,
+}
+
+#[derive(serde::Deserialize)]
+struct MeleeAtDoor {
+    /// `[t_ms, x, y, z]`: the feet at each position the capture has.
+    player: Vec<(u64, f64, f64, f64)>,
+    zombie: Vec<(u64, f64, f64, f64)>,
+    /// When the zombie hurt the player.
+    hurts: Vec<u64>,
+    end_ms: u64,
+}
+
+/// A zombie pressed against a closed door has the player behind it in reach
+/// and does not hit, as on BDS; it hits as soon as the door is gone. Without
+/// the sight check it hit through the panel.
+#[test]
+fn a_zombie_does_not_hit_through_a_closed_door() {
+    let bds: MeleeDoor =
+        serde_json::from_str(include_str!("../testdata/bds-1.26.51-melee-door.json")).unwrap();
+    let mut h = harness(7, "minecraft:wooden_door", Difficulty::Normal);
+    // On Normal a door breaker walks up to the door and stays there.
+    let zombie = h.zombie(true);
+
+    // BDS's zombie stood still with the player in reach for over 16 s, or 16
+    // cooldowns, and never hit; through the open door it did.
+    let &(_, x, y, z) = bds.closed.player.last().unwrap();
+    let behind = DVec3::new(x, y, z);
+    let &(still_since, x, y, z) = bds.closed.zombie.last().unwrap();
+    assert!(h.in_reach(zombie, DVec3::new(x, y, z), behind));
+    assert!(bds.closed.end_ms - still_since > 16_000);
+    assert!(bds.closed.hurts.is_empty());
+    assert!(!bds.open.hurts.is_empty());
+
+    h.provoke(zombie);
+    // Just behind the door's cell: the zombie, stopped by the panel at x 3,
+    // reaches to x 3.8.
+    let behind = DVec3::new(4.02, 64.0, 0.5);
+    let player = h.player;
+    h.world().get_mut::<Position>(player).unwrap().0 =
+        behind + DVec3::Y * crate::entity::PLAYER_EYE_HEIGHT;
+    let mut in_reach = 0;
+    for tick in 0..600 {
+        h.server.tick();
+        while h.rx.try_recv().is_ok() {}
+        let feet = h.world().get::<Position>(zombie).unwrap().0;
+        in_reach += u32::from(h.in_reach(zombie, feet, behind));
+        assert!(
+            !h.player_hurt(),
+            "hit through the closed door at tick {tick}"
+        );
+    }
+    assert!(in_reach > 100, "in reach for {in_reach} ticks");
+
+    let air = BlockRegistry::vanilla()
+        .default_state_id_by_name("minecraft:air")
+        .unwrap();
+    h.set_door(air, air);
+    let hit = (0..100).any(|_| {
+        h.server.tick();
+        h.player_hurt()
+    });
+    assert!(hit, "it hits once nothing is in the way");
+}
+
+/// A door as a click leaves it (`open_bit` on the lower half only, the hinge
+/// on the upper half only) lets a zombie through to the player, whichever
+/// side the hinge is on. The upper half used to stay a closed panel at head
+/// height.
+#[test]
+fn a_zombie_comes_in_through_a_door_opened_by_hand() {
+    let name = "minecraft:wooden_door";
+    let entry = BlockRegistry::vanilla().get_by_name(name).unwrap();
+    let set = |state, property| {
+        entry
+            .with_state_value(state, property, StateValue::Byte(1))
+            .unwrap()
+    };
+    for hinge in [false, true] {
+        let mut h = harness(7, name, Difficulty::Normal);
+        let mut upper = door_state(name, true);
+        if hinge {
+            upper = set(upper, "door_hinge_bit");
+        }
+        h.set_door(set(door_state(name, false), "open_bit"), upper);
+        let zombie = h.zombie(false);
+        h.provoke(zombie);
+        let hit = (0..900).any(|_| {
+            h.server.tick();
+            while h.rx.try_recv().is_ok() {}
+            h.player_hurt()
+        });
+        let feet = h.world().get::<Position>(zombie).unwrap().0;
+        assert!(
+            hit,
+            "hinge {hinge}: the zombie never got in, it is at {feet}"
+        );
+        assert!(feet.x > f64::from(DOOR.x) + 1.3, "hinge {hinge}: {feet}");
+    }
 }

@@ -1,9 +1,9 @@
 //! Slot validators and screen allow-lists for player-owned containers and the
-//! container block a window shows.
+//! container block or station a window shows.
 
 use crate::block_entity::ContainerKind;
-use crate::entity::components::BlockScreen;
 pub use crate::entity::components::ScreenKind;
+use crate::entity::components::{BlockScreen, StationKind};
 use crate::item::{ItemStack, equipment};
 use jolyne::valentine::EnumsContainerEnumName as Name;
 
@@ -26,6 +26,12 @@ pub enum SlotKind {
     CreatedOutput,
     /// Furnace-family fuel slot: accepts only items that burn.
     FurnaceFuel,
+    /// Grindstone slot: accepts items that wear or carry enchantments.
+    Grindstone,
+    /// Enchanting table item slot: one item at a time.
+    EnchantingInput,
+    /// Enchanting table payment slot: accepts only its material.
+    EnchantingMaterial,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -57,12 +63,17 @@ impl ContainerRule {
             // An empty bucket has no burn time; a furnace leaves it behind
             // after lava, from where it can only be taken.
             SlotKind::FurnaceFuel => crate::block_entity::burn_ticks(stack, 200) > 0,
+            SlotKind::Grindstone => super::stations::grindstone::accepts(stack),
+            SlotKind::EnchantingInput => true,
+            SlotKind::EnchantingMaterial => {
+                stack.item_id() == unastar_data::stations::enchanting().material
+            }
         }
     }
 
     pub fn set_count(self, stack: &ItemStack) -> u8 {
         match self.kind {
-            SlotKind::Armor => 1,
+            SlotKind::Armor | SlotKind::EnchantingInput => 1,
             SlotKind::FurnaceFuel
                 if matches!(
                     stack.item_id(),
@@ -200,6 +211,118 @@ fn block_rule(screen: BlockScreen, name: Name) -> Option<ContainerRule> {
     }
 }
 
+/// UI slots of the stations' inputs, as the BDS 1.26.51 captures address them
+/// (`stations/testdata/`).
+pub const ANVIL_INPUT_SLOT: u8 = 1;
+pub const ANVIL_MATERIAL_SLOT: u8 = 2;
+pub const STONECUTTER_INPUT_SLOT: u8 = 3;
+pub const CARTOGRAPHY_INPUT_SLOT: u8 = 12;
+pub const CARTOGRAPHY_ADDITIONAL_SLOT: u8 = 13;
+pub const ENCHANTING_INPUT_SLOT: u8 = 14;
+pub const ENCHANTING_MATERIAL_SLOT: u8 = 15;
+pub const GRINDSTONE_INPUT_SLOT: u8 = 16;
+pub const GRINDSTONE_ADDITIONAL_SLOT: u8 = 17;
+pub const SMITHING_INPUT_SLOT: u8 = 51;
+pub const SMITHING_MATERIAL_SLOT: u8 = 52;
+pub const SMITHING_TEMPLATE_SLOT: u8 = 53;
+
+/// The container each input slot of a station is addressed by, its UI slot and
+/// what it takes, in window order.
+const fn station_slots(kind: StationKind) -> &'static [(Name, u8, SlotKind)] {
+    use SlotKind::{EnchantingInput, EnchantingMaterial, Grindstone, Plain};
+    match kind {
+        StationKind::Anvil => &[
+            (Name::Anvilinputcontainer, ANVIL_INPUT_SLOT, Plain),
+            (Name::Anvilmaterialcontainer, ANVIL_MATERIAL_SLOT, Plain),
+        ],
+        StationKind::Grindstone => &[
+            (
+                Name::Grindstoneinputcontainer,
+                GRINDSTONE_INPUT_SLOT,
+                Grindstone,
+            ),
+            (
+                Name::Grindstoneadditionalcontainer,
+                GRINDSTONE_ADDITIONAL_SLOT,
+                Grindstone,
+            ),
+        ],
+        StationKind::SmithingTable => &[
+            (
+                Name::Smithingtableinputcontainer,
+                SMITHING_INPUT_SLOT,
+                Plain,
+            ),
+            (
+                Name::Smithingtablematerialcontainer,
+                SMITHING_MATERIAL_SLOT,
+                Plain,
+            ),
+            (
+                Name::Smithingtabletemplatecontainer,
+                SMITHING_TEMPLATE_SLOT,
+                Plain,
+            ),
+        ],
+        StationKind::EnchantingTable => &[
+            (
+                Name::Enchantinginputcontainer,
+                ENCHANTING_INPUT_SLOT,
+                EnchantingInput,
+            ),
+            (
+                Name::Enchantingmaterialcontainer,
+                ENCHANTING_MATERIAL_SLOT,
+                EnchantingMaterial,
+            ),
+        ],
+        StationKind::Stonecutter => &[(
+            Name::Stonecutterinputcontainer,
+            STONECUTTER_INPUT_SLOT,
+            Plain,
+        )],
+        StationKind::CartographyTable => &[
+            (
+                Name::Cartographyinputcontainer,
+                CARTOGRAPHY_INPUT_SLOT,
+                Plain,
+            ),
+            (
+                Name::Cartographyadditionalcontainer,
+                CARTOGRAPHY_ADDITIONAL_SLOT,
+                Plain,
+            ),
+        ],
+    }
+}
+
+/// UI slots of a station's inputs, in window order.
+pub fn station_inputs(kind: StationKind) -> Vec<u8> {
+    station_slots(kind)
+        .iter()
+        .map(|(_, slot, _)| *slot)
+        .collect()
+}
+
+/// A station's own containers: its input slots and the created output.
+fn station_rule(kind: StationKind, name: Name) -> Option<ContainerRule> {
+    if name == Name::Createdoutputcontainer {
+        return player_rule(name);
+    }
+    station_slots(kind)
+        .iter()
+        .find(|(container, ..)| *container == name)
+        .map(|&(_, slot, accepts)| rule(Store::Ui, slot, 1, accepts))
+}
+
+/// The rule of one of the player's own containers.
+fn player_rule(name: Name) -> Option<ContainerRule> {
+    VALIDATORS
+        .iter()
+        .find(|(kind, _)| *kind == name)
+        .map(|row| row.1)
+}
+
 impl ScreenKind {
     fn policy(self) -> &'static ScreenPolicy {
         SCREENS
@@ -209,20 +332,21 @@ impl ScreenKind {
     }
 
     pub fn rule(self, name: Name) -> Option<ContainerRule> {
-        if let ScreenKind::Block(screen) = self {
-            if BLOCK_SCREEN_STANDARD.contains(&name) {
-                return VALIDATORS
-                    .iter()
-                    .find(|(kind, _)| *kind == name)
-                    .map(|row| row.1);
-            }
-            return block_rule(screen, name);
+        if matches!(self, ScreenKind::Block(_) | ScreenKind::Station(_))
+            && BLOCK_SCREEN_STANDARD.contains(&name)
+        {
+            return player_rule(name);
+        }
+        match self {
+            ScreenKind::Block(screen) => return block_rule(screen, name),
+            ScreenKind::Station(screen) => return station_rule(screen.kind, name),
+            ScreenKind::None | ScreenKind::Inventory | ScreenKind::Workbench => {}
         }
         let screen = self.policy();
         if !screen.allowed.contains(&name) {
             return None;
         }
-        let mut rule = VALIDATORS.iter().find(|(kind, _)| *kind == name)?.1;
+        let mut rule = player_rule(name)?;
         if name == Name::Craftinginputcontainer {
             rule.first = screen.crafting_first;
             rule.len = screen.crafting_len;
@@ -232,7 +356,7 @@ impl ScreenKind {
 
     /// Destroy is only legal on the inventory and crafting-table screens.
     pub fn allows_destroy(self) -> bool {
-        !matches!(self, ScreenKind::Block(_)) && self.policy().destroy
+        !matches!(self, ScreenKind::Block(_) | ScreenKind::Station(_)) && self.policy().destroy
     }
 }
 
@@ -288,6 +412,44 @@ mod tests {
             (offhand.index(0), offhand.index(1), offhand.index(2)),
             (Some(None), Some(Some(0)), None)
         );
+    }
+
+    #[test]
+    fn station_screens_address_their_own_slots_only() {
+        use crate::entity::components::StationScreen;
+        let screen = |kind| {
+            ScreenKind::Station(StationScreen {
+                kind,
+                at: glam::IVec3::ZERO,
+                outlives_block: false,
+            })
+        };
+        for kind in StationKind::ALL {
+            let station = screen(kind);
+            for &(name, slot, _) in station_slots(kind) {
+                let rule = station.rule(name).unwrap();
+                assert_eq!(rule.index(slot), Some(Some(usize::from(slot))));
+                assert_eq!(rule.index(slot + 1), None);
+                for other in StationKind::ALL.into_iter().filter(|other| *other != kind) {
+                    assert!(screen(other).rule(name).is_none(), "{other:?} {name:?}");
+                }
+                assert!(ScreenKind::Inventory.rule(name).is_none());
+            }
+            assert!(station.rule(Name::Hotbarcontainer).is_some());
+            assert!(station.rule(Name::Createdoutputcontainer).is_some());
+            assert!(station.rule(Name::Craftinginputcontainer).is_none());
+            assert!(!station.allows_destroy());
+        }
+        let table = screen(StationKind::EnchantingTable);
+        let input = table.rule(Name::Enchantinginputcontainer).unwrap();
+        assert_eq!(input.set_count(&stack("minecraft:book", 64)), 1);
+        let payment = table.rule(Name::Enchantingmaterialcontainer).unwrap();
+        assert!(payment.accepts(15, &stack("minecraft:lapis_lazuli", 1)));
+        assert!(!payment.accepts(15, &stack("minecraft:stick", 1)));
+        let grindstone = screen(StationKind::Grindstone);
+        let input = grindstone.rule(Name::Grindstoneinputcontainer).unwrap();
+        assert!(input.accepts(16, &stack("minecraft:iron_sword", 1)));
+        assert!(!input.accepts(16, &stack("minecraft:stick", 1)));
     }
 
     #[test]

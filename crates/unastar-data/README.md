@@ -100,6 +100,9 @@ Current golden artifacts:
   NBT order**; each state retains typed properties, network hash and physical measurements.
   Native property tables and tags are also preserved. Generated block physical fields
   project the first state; state-dependent measurements remain in KDL.
+- `block_light.bin` (**OUT_DIR only**, `build/block_light.rs`): light emission and dampening of
+  every canonical state, from the native per-state table; `light::of(state)`. Read it instead of
+  `BlockData::{emit_light,filter_light}`, which are those of the first state.
 - `biomes.json` (**OUT_DIR only**): 89 native IDs/definitions enriched with
   complete pack components, tags and climate; `biomes::{vanilla,get,iter}`.
 - `items.kdl`: 2,076 native IDs/stack limits/properties/tags plus packet registry metadata.
@@ -110,17 +113,16 @@ Current golden artifacts:
   per-item Rust constants remain. Native offhand/head capability tags and reviewed
   effective bucket stack limits are applied by datagen, with drift checks.
 - `creative.kdl`: PMMP creative inventory.
-- `loot_tables.json` (**OUT_DIR only**): 508 canonical tables from the vanilla
+- `loot_tables.json` (**OUT_DIR only**): the 309 canonical tables of the vanilla
   pack plus `data/overrides/loot_tables/blocks.json`, decoded at startup by
   `loot::vanilla() -> &unastar_rules::loot::LootTables`. Tables retain the
   complete canonical JSON alongside typed pools/entries/conditions/functions;
   unknown functions/conditions are explicit `Other` values and evaluation
   returns an error rather than silently ignoring them.
-  The authored block tables retain per-table `//source` notes and Java-format
-  extensions (`alternatives`, `apply_bonus`, `limit_count`, binomial providers,
-  `table_bonus`, `block_state_property`, `inverted`). These block facts remain
-  a D4 deviation until E9 sweeps replace them; the D2 per-entry-static
-  deviation is removed. I11 owns vanilla loot completion and BDS RNG parity.
+  The block tables are generated from the BDS drop sweep (see "Block loot tables"
+  below) and use Java-format extensions (`alternatives`, `apply_bonus`, `limit_count`,
+  binomial providers, `table_bonus`, `block_state_property`, `inverted`). I11 owns
+  vanilla loot completion and BDS RNG parity.
 - Optional `biome_packets.kdl` / `entity_identifiers.kdl`: validated BDS captures.
 - `actor_identifiers.json`: measured BDS 1.26.51 capture facts (137 rows,
   protocol 2193), including JSON-less built-in actors. `actor_identifiers::vanilla`
@@ -285,6 +287,26 @@ Refresh native items and PMMP creative data plus the manifest:
 ```powershell
 cargo run -p unastar-data-gen -- --pmmp-only
 ```
+
+### Block loot tables
+
+`data/overrides/loot_tables/blocks.json` is written by a script from the BDS 1.26.51 drop
+sweep (`data/measured/block_drops/`); don't edit it by hand:
+
+```powershell
+python crates/unastar-data/tools/block_drop_tables.py          # rewrite it
+python crates/unastar-data/tools/block_drop_tables.py --check  # is it current?
+```
+
+- A block has a table only where BDS differs from the default rule (its own item).
+- Drops that never vary are derived from the measured cells. Random ones take a law from the
+  script's `RANDOM` list by likelihood; the script stops if the sweep rejects it. Each table's
+  `//source` gives the sweep file, the law with its p-value, and any other law the sweep
+  "also fits".
+- `//unmeasured` names the blocks the sweep says nothing about. They keep the table they had, as
+  do the beds in the script's `KEPT` list.
+- To add a random block or change a law, edit `RANDOM`, never the JSON.
+- `unastar`'s `block_drops.rs` tests compare the running server with every sampled cell.
 
 Loot tables regenerate on pack/override changes during the build. Refresh
 their committed hash/count manifest:

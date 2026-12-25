@@ -32,7 +32,7 @@
 //! Positions here are the feet; every pose puts the reported position the
 //! same height above them, so the distances are those of the wire.
 
-use super::{Aabb, Body, Terrain};
+use super::{Aabb, Body, Changes, Controls, Terrain, Unconfirmed};
 
 /// Each axis this close to the copy lets the copy take the client's
 /// position.
@@ -249,9 +249,61 @@ fn length(d: [f32; 3]) -> f32 {
     length_sq(d).sqrt()
 }
 
+/// What a client says of its height and swim with an input.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Reported {
+    /// The feet's height.
+    pub height: f32,
+    /// The vertical velocity it carries into the next input.
+    pub rise: f32,
+    /// Whether it still swims, or swims now.
+    pub swimming: bool,
+}
+
+/// Simulate an input on `copy`. Where the simulation cannot tell which height
+/// or vertical velocity is BDS's ([`super::Changes::unconfirmed`]) the copy
+/// follows the client's, but only as far as the rules in question can take
+/// it, so a client gains nothing by repeating a false one. The rest of the
+/// input is the simulation's, and the caller judges it like any other: a
+/// height the rules cannot reach, a sideways move, a knockback refused.
+pub fn follow(
+    copy: &mut Body,
+    controls: &Controls,
+    reported: &Reported,
+    terrain: &impl Terrain,
+) -> Changes {
+    let changes = super::step(copy, controls, terrain);
+    if let Some(Unconfirmed {
+        heights,
+        rises,
+        swim,
+    }) = changes.unconfirmed
+    {
+        // A height past the range by no more than a tiny difference is its
+        // end, not beyond it: the range ends where a floor or roof stops the
+        // body.
+        let height = reported.height.clamp(heights[0], heights[1]);
+        let at = [copy.feet[0], height, copy.feet[2]];
+        if (height - reported.height).abs() <= TINY
+            && !inside_blocks(terrain, at, copy.pose().height())
+        {
+            copy.on_ground &= height <= copy.feet[1];
+            copy.feet = at;
+        }
+        copy.velocity[1] = reported.rise.clamp(rises[0], rises[1]);
+        if swim {
+            copy.swimming = reported.swimming;
+        }
+    }
+    changes
+}
+
 /// Whether a client standing at `feet` in a box `height` tall would be
-/// inside a block (a reported position BDS never takes).
+/// inside a block (a reported position BDS never takes). Not one the wire's
+/// rounding alone puts it in: a body placed there is moved out of it before
+/// its next move ([`super::step`]).
 pub fn inside_blocks(terrain: &impl Terrain, feet: [f32; 3], height: f32) -> bool {
-    let bb = Aabb::from_feet(feet, super::WIDTH, height).inflate([-1.0e-5; 3]);
+    let within = feet.map(|v| -super::slack(v));
+    let bb = Aabb::from_feet(feet, super::WIDTH, height).inflate(within);
     super::collides(terrain, &bb)
 }

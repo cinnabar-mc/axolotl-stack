@@ -16,8 +16,10 @@
 //!
 //! Runtime-state permissions are supplied by the caller, normally as indexed
 //! tables compiled from actor navigation policy. This module performs no block
-//! name/property lookup of its own. The shared `connected_state` helper uses
-//! immutable startup-resolved connection facts and numeric state transitions.
+//! name/property lookup of its own. The shared `collision_state` helper uses
+//! immutable startup-resolved connection facts and numeric state transitions;
+//! permissions are asked for the state it returns, so both halves of a door
+//! are open or closed together.
 
 pub(crate) mod swim;
 
@@ -29,7 +31,7 @@ use glam::{DVec3, IVec3};
 use super::components::PhysicsBody;
 use super::systems::physics::BlockSource;
 use crate::entity::mob::constants::PATH_ESTIMATE_WEIGHT;
-use crate::registry::collision::{Aabb, block_collision_boxes, connected_state};
+use crate::registry::collision::{Aabb, block_collision_boxes, collision_state};
 
 const EPSILON: f64 = 1.0e-7;
 
@@ -438,14 +440,14 @@ impl<B: BlockSource, P: Fn(u32, WalkBlockRole) -> bool> Search<'_, B, P> {
         let state = self
             .blocks
             .block_at(pos)
-            .filter(|id| self.blocks.registry().get_by_runtime_id(*id).is_some());
+            .filter(|id| self.blocks.registry().get_by_runtime_id(*id).is_some())
+            .map(|id| {
+                collision_state(self.blocks.registry(), pos, id, |p| self.blocks.block_at(p))
+            });
         self.scratch.local_boxes.clear();
         match state {
             Some(state) if (self.permitted)(state, WalkBlockRole::Collides) => {
-                let resolved = connected_state(self.blocks.registry(), pos, state, |p| {
-                    self.blocks.block_at(p)
-                });
-                block_collision_boxes(resolved, &mut self.scratch.local_boxes);
+                block_collision_boxes(state, &mut self.scratch.local_boxes);
             }
             Some(_) => {}
             None => self

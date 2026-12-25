@@ -17,9 +17,10 @@
 //! the item list names answer `commands.give.item.notFound` with an empty
 //! name, and `air` is "given" (a success; the slot stays empty).
 //!
-//! Not in unastar: recipe unlocking (BDS follows with `UnlockedRecipes`),
-//! and legacy data values of flattened families (`/give @s wool 3 14` is
-//! red wool on BDS) for which unastar has no measured remapping.
+//! The recipes the items unlock follow at the end of the tick
+//! (`crate::crafting::unlocks`). Not in unastar: legacy data values of
+//! flattened families (`/give @s wool 3 14` is red wool on BDS) for which
+//! unastar has no measured remapping.
 
 use zuri_nbt::{NBTTag, tag};
 
@@ -338,23 +339,11 @@ mod tests {
         h.world().get::<MainInventory>(player).unwrap().0.slots()[index].clone()
     }
 
-    /// Makes `player` a viewer of the harness chunk so level sounds reach it.
-    fn view_chunk(h: &mut Harness, player: Entity) {
-        let world = h.world();
-        let chunk = world
-            .resource::<crate::world::ecs::ChunkManager>()
-            .get_by_coords(0, 0)
-            .unwrap();
-        let mut viewers = crate::world::ecs::ChunkViewers::default();
-        viewers.insert(player);
-        world.entity_mut(chunk).insert(viewers);
-    }
-
     #[test]
     fn giving_wheat_matches_bds() {
         let mut h = Harness::new();
         let op = h.player("BDSExtractor", true);
-        view_chunk(&mut h, op);
+        h.view_chunk(op);
         assert_eq!(
             h.run(op, "/give @s wheat 64"),
             CommandOutput::success(
