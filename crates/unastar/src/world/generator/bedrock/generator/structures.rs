@@ -15,6 +15,7 @@ use super::BedrockGenerator;
 use crate::world::ChunkPos;
 use crate::world::chunk::MIN_Y;
 use crate::world::generator::locate::Conditions;
+use crate::world::generator::proto::WORLD_HEIGHT;
 use crate::world::generator::structures::{JavaStructures, NativeStructureSource};
 use crate::world::generator::{JavaDimension, JavaGenerator};
 
@@ -50,6 +51,14 @@ fn java_biome(id: u16) -> u8 {
     index.unwrap_or_else(|| panic!("the Bedrock-style Overworld has no biome {id}"))
 }
 
+/// The biomes with villages, as the packs say.
+static VILLAGE_BIOMES: LazyLock<Vec<u16>> = LazyLock::new(|| {
+    unastar_data::biomes::iter()
+        .filter(|biome| biome.components.contains_key("minecraft:village_type"))
+        .filter_map(|biome| u16::try_from(biome.id).ok())
+        .collect()
+});
+
 /// How many rings of chunks are searched for a structure without a grid.
 const RINGS: i32 = 100;
 
@@ -75,9 +84,22 @@ impl NativeStructureSource for BedrockGenerator {
 }
 
 impl BedrockGenerator {
-    /// The structures BDS builds in code, which came with version 3.
-    pub(super) fn built_in_code() -> JavaStructures {
-        JavaStructures::new(JavaDimension::Overworld).placed_by(placement::overworld)
+    /// With the structures BDS builds in code, which came with version 3.
+    pub(super) fn with_structures_built_in_code(mut self) -> Self {
+        let top = MIN_Y + WORLD_HEIGHT;
+        // High up there are no caves, whose biomes are not the surface's.
+        let village = |at: ChunkPos| {
+            VILLAGE_BIOMES.contains(&self.sample_biome(at.x * 16 + 8, top, at.z * 16 + 8))
+        };
+        self.strongholds = placement::strongholds_below_villages(self.core.seed, &village);
+        let below_villages = self.strongholds.clone();
+        let structures = JavaStructures::new(JavaDimension::Overworld)
+            .placed_by(move |seed, set, x, z| {
+                placement::overworld(seed, &below_villages, set, x, z)
+            })
+            .drawn_by(placement::chunk_random);
+        self.built_in_code = Some(structures);
+        self
     }
 
     /// Place what of them lies in the chunk `origin`.
@@ -101,12 +123,29 @@ impl BedrockGenerator {
         self.built_in_code.is_some()
             && unastar_data::structure_names::java(name)
                 .iter()
-                .any(|name| name == "minecraft:mineshaft")
+                .any(|name| name == "minecraft:mineshaft" || name == "minecraft:stronghold")
+    }
+
+    /// Where BDS says that one of them is: a mineshaft by the corner of its chunk, a
+    /// stronghold by its stairs.
+    pub(super) fn nearest_built_in_code(
+        &self,
+        name: &str,
+        from: (i32, i32),
+        conditions: Conditions<'_>,
+    ) -> Option<(i32, i32)> {
+        if name.trim_start_matches("minecraft:") == "mineshaft" {
+            return self.nearest_mineshaft(from, conditions);
+        }
+        let Conditions { accept, go_on } = conditions;
+        let (seed, near) = (self.core.seed, &self.strongholds);
+        let at = placement::nearest_stronghold(seed, near, from, accept, go_on)?;
+        Some((at.x * 16 + 2, at.z * 16 + 2))
     }
 
     /// The mineshaft BDS names when asked in the block column `from`: the first in the
     /// square rings of chunks around it, by the corner of its chunk.
-    pub(super) fn nearest_mineshaft(
+    fn nearest_mineshaft(
         &self,
         from: (i32, i32),
         Conditions { accept, go_on }: Conditions<'_>,
@@ -116,8 +155,7 @@ impl BedrockGenerator {
                 return None;
             }
             let found = ring_around(from.0 >> 4, from.1 >> 4, ring).find(|&(x, z)| {
-                placement::overworld(self.core.seed, "minecraft:mineshafts", x, z).is_some()
-                    && accept(ChunkPos::new(x, z))
+                placement::mineshaft(self.core.seed, x, z).is_some() && accept(ChunkPos::new(x, z))
             });
             if let Some((x, z)) = found {
                 return Some((x * 16, z * 16));
@@ -174,5 +212,50 @@ mod tests {
             }
         }
         assert!(!BedrockGenerator::of_version(12345, 2).makes("mineshaft"));
+    }
+
+    /// The strongholds below villages at three seeds: the one of -7 that is missing has
+    /// a village on its way that BDS does not have.
+    #[test]
+    fn strongholds_lie_below_the_villages_bds_has_them_below() {
+        for (seed, known) in [
+            (12345, [(91, -52), (17, 177), (151, 218)]),
+            (987_654_321, [(-60, -27), (-54, 50), (52, -181)]),
+            (-7, [(51, 11), (16, 123), (-125, 88)]),
+        ] {
+            let generator = BedrockGenerator::new(seed);
+            let found: Vec<_> = (generator.strongholds.iter())
+                .map(|at| (at.x, at.z))
+                .collect();
+            let missing = known.iter().filter(|at| !found.contains(at)).count();
+            assert_eq!(missing, usize::from(seed == -7), "seed {seed}: {found:?}");
+        }
+    }
+
+    /// `/locate stronghold`, with the ten questions BDS answers otherwise.
+    #[test]
+    fn strongholds_are_located_nearly_as_by_bds() {
+        use crate::world::generator::Finder;
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/bds_1_26_51_overworld_structures.json"
+        )))
+        .unwrap();
+        let (mut asked, mut right) = (0, 0);
+        for seed in [12345, 987_654_321] {
+            let generator = BedrockGenerator::new(seed);
+            for row in fixture[seed.to_string()]["stronghold"].as_array().unwrap() {
+                let at = |i: usize| row[i].as_i64().unwrap() as i32;
+                let conditions = Conditions {
+                    accept: &mut |_| true,
+                    go_on: &|| true,
+                };
+                let found = generator.nearest_structure("stronghold", (at(0), at(1)), conditions);
+                asked += 1;
+                right += usize::from(found == Some((at(2), at(3))));
+            }
+        }
+        assert_eq!(asked, 102);
+        assert!(right >= 92, "{right} of {asked}");
     }
 }

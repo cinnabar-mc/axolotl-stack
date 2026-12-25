@@ -1,0 +1,165 @@
+//! The structures BDS 1.26.51 builds in code in its Overworld, as the Bedrock-style
+//! generator makes them: whole chunks from the pipeline against saved ones.
+#![cfg(feature = "bedrock-worldgen")]
+
+use std::collections::BTreeMap;
+
+use serde::Deserialize;
+use unastar::registry::BlockRegistry;
+use unastar::registry::block::StateValue;
+use unastar::world::generator::bedrock::for_dimension;
+use unastar::world::generator::{ChunkPipeline, JavaDimension};
+use unastar::world::{Chunk, ChunkPos};
+use unastar_packs::nbt::{Encoding, Tag, read_compound};
+
+/// `bds_1_26_51_strongholds.json`.
+#[derive(Deserialize)]
+struct Fixture {
+    strongholds: Vec<Stronghold>,
+}
+
+#[derive(Deserialize)]
+struct Stronghold {
+    seed: i64,
+    /// Its box: least corner, greatest corner.
+    portal_room: [i32; 6],
+    /// Place, direction and whether there is an eye in it.
+    frames: Vec<(i32, i32, i32, String, i32)>,
+    /// Place, loot table and its seed.
+    chests: Vec<(i32, i32, i32, String, i64)>,
+    /// A row of x for every y and z of the portal room.
+    bricks: Vec<String>,
+}
+
+/// Generated features keep large plans on the stack.
+fn on_a_big_stack(test: impl FnOnce() + Send + 'static) {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(test)
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+/// The chunks of a world as they are asked for.
+struct World {
+    pipeline: ChunkPipeline,
+    chunks: BTreeMap<(i32, i32), Chunk>,
+}
+
+impl World {
+    fn new(seed: i64) -> Self {
+        Self {
+            pipeline: ChunkPipeline::new(for_dimension(seed, JavaDimension::Overworld)),
+            chunks: BTreeMap::new(),
+        }
+    }
+
+    fn chunk(&mut self, x: i32, z: i32) -> &Chunk {
+        let (x, z) = (x >> 4, z >> 4);
+        let pipeline = &self.pipeline;
+        (self.chunks.entry((x, z)))
+            .or_insert_with(|| pipeline.generate(ChunkPos::new(x, z)).unwrap())
+    }
+
+    fn block(&mut self, x: i32, y: i32, z: i32) -> u32 {
+        let chunk = self.chunk(x, z);
+        chunk.get_block((x & 15) as u8, y as i16, (z & 15) as u8)
+    }
+}
+
+fn name(id: u32) -> &'static str {
+    let block = BlockRegistry::vanilla().get_by_runtime_id(id).unwrap();
+    block.string_id.trim_start_matches("minecraft:")
+}
+
+/// The portals of three strongholds: every frame with its direction and its eye, and
+/// every brick of the room, cracked, mossy, infested or plain.
+#[test]
+fn the_portal_rooms_are_those_of_bds() {
+    on_a_big_stack(|| {
+        let text = include_str!("fixtures/bds_1_26_51_strongholds.json");
+        let fixture: Fixture = serde_json::from_str(text).unwrap();
+        for stronghold in fixture.strongholds {
+            let seed = stronghold.seed;
+            let mut world = World::new(seed);
+            let mut eyes = 0;
+            for (x, y, z, direction, eye) in &stronghold.frames {
+                let id = world.block(*x, *y, *z);
+                assert_eq!(name(id), "end_portal_frame", "seed {seed}: {x} {y} {z}");
+                let block = BlockRegistry::vanilla().get_by_runtime_id(id).unwrap();
+                let facing = match block.state_value(id, "minecraft:cardinal_direction") {
+                    Some(StateValue::Str(facing)) => facing.to_string(),
+                    other => panic!("a frame faces {other:?}"),
+                };
+                assert_eq!(facing, *direction, "seed {seed}: {x} {y} {z}");
+                let has_eye = match block.state_value(id, "end_portal_eye_bit") {
+                    Some(StateValue::Byte(eye)) => i32::from(eye),
+                    other => panic!("a frame's eye is {other:?}"),
+                };
+                assert_eq!(has_eye, *eye, "seed {seed}: the eye of {x} {y} {z}");
+                eyes += eye;
+            }
+            assert_eq!(stronghold.frames.len(), 12);
+            let [x0, y0, z0, _, _, z1] = stronghold.portal_room;
+            let (mut alike, mut other) = (0, Vec::new());
+            for (row, bricks) in (0..).zip(&stronghold.bricks) {
+                let deep = z1 - z0 + 1;
+                let (y, z) = (y0 + row / deep, z0 + row % deep);
+                for (x, brick) in (x0..).zip(bricks.chars()) {
+                    let wanted = match brick {
+                        '.' => "stone_bricks",
+                        'c' => "cracked_stone_bricks",
+                        'm' => "mossy_stone_bricks",
+                        'i' => "infested_stone_bricks",
+                        _ => continue,
+                    };
+                    let ours = name(world.block(x, y, z));
+                    if ours == wanted {
+                        alike += 1;
+                    } else {
+                        other.push(((x, y, z), wanted, ours));
+                    }
+                }
+            }
+            println!("seed {seed}: {eyes} eyes, {alike} bricks alike, others {other:?}");
+            assert!(alike > 500 && other.is_empty(), "seed {seed}: {other:?}");
+        }
+    });
+}
+
+/// The chests of the same strongholds stand where BDS has them, with its loot.
+#[test]
+fn the_chests_of_strongholds_are_those_of_bds() {
+    on_a_big_stack(|| {
+        let text = include_str!("fixtures/bds_1_26_51_strongholds.json");
+        let fixture: Fixture = serde_json::from_str(text).unwrap();
+        let (mut chests, mut seeds, mut wrong) = (0, 0, Vec::new());
+        for stronghold in fixture.strongholds {
+            let mut world = World::new(stronghold.seed);
+            for (x, y, z, table, loot_seed) in &stronghold.chests {
+                chests += 1;
+                let chunk = world.chunk(*x, *z);
+                let entity = (chunk.block_entities()).find(|one| one.position() == [*x, *y, *z]);
+                let Some(entity) = entity else {
+                    wrong.push((stronghold.seed, *x, *y, *z, "no chest".to_owned()));
+                    continue;
+                };
+                let bytes = entity.network_nbt().0.as_ref().to_vec();
+                let nbt = read_compound("chest", &bytes, Encoding::NetworkLittleEndian).unwrap();
+                let ours = nbt
+                    .get("LootTable")
+                    .and_then(Tag::as_str)
+                    .unwrap_or_default();
+                if !ours.contains(table.as_str()) {
+                    wrong.push((stronghold.seed, *x, *y, *z, ours.to_owned()));
+                }
+                let ours = nbt.get("LootTableSeed").and_then(Tag::as_i64);
+                seeds += usize::from(ours == Some(*loot_seed));
+            }
+        }
+        println!("{seeds} of {chests} loot seeds are BDS's");
+        assert_eq!(chests, 28);
+        assert!(wrong.is_empty(), "{wrong:?}");
+    });
+}

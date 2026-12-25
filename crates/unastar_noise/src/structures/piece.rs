@@ -7,7 +7,7 @@
 use super::transform::{BoundingBox, Mirror, Rotation, mirror_state, rotate_state};
 use crate::features::eval::BlockEntityData;
 use crate::features::java_blocks::{blocks as b, states};
-use crate::features::random::FeatureRandom;
+use crate::features::random::{FeatureRandom, PieceRandom};
 use crate::features::{BlockPos, Direction, FeatureWorld, Heightmap, JavaState};
 
 /// Orientation, bounding box and generation depth shared by all pieces.
@@ -196,7 +196,7 @@ impl PieceBase {
 
     /// `generateBox` with a `BlockSelector` (`selector(rng, x, y, z, edge)`).
     #[allow(clippy::too_many_arguments)]
-    pub fn generate_box_with<W: FeatureWorld + ?Sized>(
+    pub fn generate_box_with<W: FeatureWorld + ?Sized, R: PieceRandom + ?Sized>(
         &self,
         world: &mut W,
         bx: &BoundingBox,
@@ -207,8 +207,8 @@ impl PieceBase {
         y1: i32,
         z1: i32,
         existing_only: bool,
-        rng: &mut FeatureRandom,
-        selector: &mut dyn FnMut(&mut FeatureRandom, i32, i32, i32, bool) -> JavaState,
+        rng: &mut R,
+        selector: &mut dyn FnMut(&mut R, i32, i32, i32, bool) -> JavaState,
     ) {
         for y in y0..=y1 {
             for x in x0..=x1 {
@@ -226,11 +226,11 @@ impl PieceBase {
 
     /// `generateMaybeBox`.
     #[allow(clippy::too_many_arguments)]
-    pub fn generate_maybe_box<W: FeatureWorld + ?Sized>(
+    pub fn generate_maybe_box<W: FeatureWorld + ?Sized, R: PieceRandom + ?Sized>(
         &self,
         world: &mut W,
         bx: &BoundingBox,
-        rng: &mut FeatureRandom,
+        rng: &mut R,
         chance: f32,
         x0: i32,
         y0: i32,
@@ -264,11 +264,11 @@ impl PieceBase {
 
     /// `maybeGenerateBlock`.
     #[allow(clippy::too_many_arguments)]
-    pub fn maybe_generate_block<W: FeatureWorld + ?Sized>(
+    pub fn maybe_generate_block<W: FeatureWorld + ?Sized, R: PieceRandom + ?Sized>(
         &self,
         world: &mut W,
         bx: &BoundingBox,
-        rng: &mut FeatureRandom,
+        rng: &mut R,
         chance: f32,
         x: i32,
         y: i32,
@@ -339,11 +339,11 @@ impl PieceBase {
 
     /// `createChest(level, box, random, x, y, z, lootTable)`.
     #[allow(clippy::too_many_arguments)]
-    pub fn create_chest<W: FeatureWorld + ?Sized>(
+    pub fn create_chest<W: FeatureWorld + ?Sized, R: PieceRandom + ?Sized>(
         &self,
         world: &mut W,
         bx: &BoundingBox,
-        rng: &mut FeatureRandom,
+        rng: &mut R,
         x: i32,
         y: i32,
         z: i32,
@@ -439,10 +439,10 @@ pub fn reorient_chest<W: FeatureWorld + ?Sized>(
 }
 
 /// `createChest(level, box, random, pos, lootTable, state)`.
-pub fn create_chest_at<W: FeatureWorld + ?Sized>(
+pub fn create_chest_at<W: FeatureWorld + ?Sized, R: PieceRandom + ?Sized>(
     world: &mut W,
     bx: &BoundingBox,
-    rng: &mut FeatureRandom,
+    rng: &mut R,
     pos: BlockPos,
     loot_table: &'static str,
     state: Option<JavaState>,
@@ -455,7 +455,7 @@ pub fn create_chest_at<W: FeatureWorld + ?Sized>(
         None => reorient_chest(world, pos, states::CHEST),
     };
     world.set_state(pos, s);
-    world.set_block_entity(pos, BlockEntityData::loot(loot_table, rng.next_long()));
+    world.set_block_entity(pos, BlockEntityData::loot(loot_table, rng.loot_seed()));
     true
 }
 
@@ -480,6 +480,17 @@ pub trait StructurePiece: Send + Sync + std::fmt::Debug {
         chunk: (i32, i32),
         pivot: BlockPos,
     );
+
+    /// Places the piece with the random another edition has for the blocks of a chunk.
+    /// Whether the piece knows how; if not it is placed as in Java.
+    fn place_drawn(
+        &self,
+        _world: &mut dyn FeatureWorld,
+        _rng: &mut dyn PieceRandom,
+        _chunk_box: &BoundingBox,
+    ) -> bool {
+        false
+    }
 
     /// `move(dx, dy, dz)` (used when a whole start is shifted vertically).
     fn translate(&mut self, dx: i32, dy: i32, dz: i32) {

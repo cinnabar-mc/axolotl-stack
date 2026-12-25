@@ -45,7 +45,7 @@ impl Finder for BedrockGenerator {
         conditions: Conditions<'_>,
     ) -> Option<(i32, i32)> {
         if self.builds_in_code(name) {
-            return self.nearest_mineshaft(from, conditions);
+            return self.nearest_built_in_code(name, from, conditions);
         }
         let wanted = structure(name)?;
         let Conditions { accept, go_on } = conditions;

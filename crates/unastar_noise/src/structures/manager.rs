@@ -15,7 +15,7 @@ use super::rings::RingPositions;
 use super::start::{BiomeRule, GenContext, Placed, StructureStart};
 use super::transform::BoundingBox;
 use crate::features::decorate::StepHook;
-use crate::features::random::{FeatureRandom, LegacyRandom};
+use crate::features::random::{FeatureRandom, LegacyRandom, PieceRandom};
 use crate::features::{BlockPos, FeatureWorld};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -25,7 +25,11 @@ pub type ChunkStarts = Arc<Vec<StructureStart>>;
 
 /// What starts in a chunk of a structure set: seed, name of the set, chunk x and
 /// z.
-pub type PlacementRule = fn(i64, &str, i32, i32) -> Option<Placed>;
+pub type PlacementRule = Box<dyn Fn(i64, &str, i32, i32) -> Option<Placed> + Send + Sync>;
+
+/// The random another edition draws the blocks of a chunk's structures from: seed,
+/// chunk x and z.
+pub type ChunkRandom = fn(i64, i32, i32) -> Box<dyn PieceRandom>;
 
 /// Structure generation state of one dimension.
 pub struct StructureManager {
@@ -39,6 +43,8 @@ pub struct StructureManager {
     step_structures: [Vec<u16>; 11],
     /// Another edition's placement (see [`Self::placed_by`]).
     placement: Option<PlacementRule>,
+    /// Another edition's random for blocks (see [`Self::drawn_by`]).
+    chunk_random: Option<ChunkRandom>,
 }
 
 impl StructureManager {
@@ -65,12 +71,27 @@ impl StructureManager {
             empty_starts: Arc::new(Vec::new()),
             step_structures,
             placement: None,
+            chunk_random: None,
         }
     }
 
     /// Starts structures where `rule` says in place of Java's own placement.
-    pub fn placed_by(mut self, rule: PlacementRule) -> Self {
-        self.placement = Some(rule);
+    pub fn placed_by(
+        mut self,
+        rule: impl Fn(i64, &str, i32, i32) -> Option<Placed> + Send + Sync + 'static,
+    ) -> Self {
+        self.placement = Some(Box::new(rule));
+        self
+    }
+
+    /// Whether the blocks are drawn from another edition's random ([`Self::drawn_by`]).
+    pub fn draws_blocks(&self) -> bool {
+        self.chunk_random.is_some()
+    }
+
+    /// Draws the blocks of the pieces that know how from `random` in place of Java's.
+    pub fn drawn_by(mut self, random: ChunkRandom) -> Self {
+        self.chunk_random = Some(random);
         self
     }
 
@@ -98,7 +119,7 @@ impl StructureManager {
         let mut out = Vec::new();
         for &set in &self.possible_sets {
             let def = &super::generated::STRUCTURE_SETS[set];
-            if let Some(rule) = self.placement {
+            if let Some(rule) = &self.placement {
                 let start = rule(ctx.seed(), def.name, cx, cz).and_then(|placed| {
                     let index = (super::generated::STRUCTURES.iter())
                         .position(|structure| structure.name == placed.structure)
@@ -297,7 +318,10 @@ impl<W: FeatureWorld> StepHook<W> for StructureStepHook<'_> {
                 if start.structure != structure {
                     continue;
                 }
-                place_in_chunk(start, world, self.ctx, rng, &chunk_box, self.chunk);
+                let mut drawn =
+                    (self.manager.chunk_random).map(|random| random(self.ctx.seed(), cx, cz));
+                let drawn = drawn.as_deref_mut();
+                place_in_chunk(start, world, self.ctx, rng, drawn, &chunk_box, self.chunk);
             }
         }
     }
@@ -347,12 +371,13 @@ fn sort_native_reference_set<T>(references: &mut [T], key: impl Fn(&T) -> u64) {
     });
 }
 
-/// `StructureStart.placeInChunk`.
+/// `StructureStart.placeInChunk`; `drawn` is another edition's random for the blocks.
 pub fn place_in_chunk<W: FeatureWorld>(
     start: &StructureStart,
     world: &mut W,
     ctx: &dyn StructureContext,
     rng: &mut FeatureRandom,
+    mut drawn: Option<&mut (dyn PieceRandom + 'static)>,
     chunk_box: &BoundingBox,
     chunk: (i32, i32),
 ) {
@@ -366,6 +391,11 @@ pub fn place_in_chunk<W: FeatureWorld>(
     let world: &mut dyn FeatureWorld = world;
     for piece in &start.pieces {
         if piece.bbox().intersects(chunk_box) {
+            if let Some(drawn) = &mut drawn
+                && piece.place_drawn(world, &mut **drawn, chunk_box)
+            {
+                continue;
+            }
             piece.post_process(world, ctx, rng, chunk_box, chunk, pivot);
         }
     }

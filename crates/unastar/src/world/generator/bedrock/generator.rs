@@ -41,24 +41,20 @@ pub struct BedrockGenerator {
     starts: ChunkCache<Vec<known::Start>>,
     /// The structures BDS builds in code, from version 3 on.
     built_in_code: Option<JavaStructures>,
+    /// Those of its strongholds that lie below villages.
+    strongholds: Vec<ChunkPos>,
 }
 
 impl BedrockGenerator {
     pub fn new(seed: i64) -> Self {
-        Self {
-            built_in_code: Some(Self::built_in_code()),
-            ..Self::with_level_seed(seed, super::level_seed(seed))
-        }
+        Self::with_level_seed(seed, super::level_seed(seed)).with_structures_built_in_code()
     }
 
     /// The generator as `version` of it was (`world::made_by`).
     pub fn of_version(seed: i64, version: u32) -> Self {
         match version {
             1 => Self::with_level_seed(seed, super::mixed_level_seed(seed)),
-            2 => Self {
-                built_in_code: None,
-                ..Self::new(seed)
-            },
+            2 => Self::with_level_seed(seed, super::level_seed(seed)),
             _ => Self::new(seed),
         }
     }
@@ -72,6 +68,7 @@ impl BedrockGenerator {
             surface_heights: ChunkCache::new(128),
             starts: ChunkCache::new(512),
             built_in_code: None,
+            strongholds: Vec::new(),
         }
     }
 
@@ -306,6 +303,19 @@ impl Generator for BedrockGenerator {
 
     fn finder(&self) -> Option<&dyn crate::world::generator::Finder> {
         Some(self)
+    }
+
+    fn nearest_stronghold(&self, x: i32, z: i32) -> Option<(i32, i32)> {
+        self.built_in_code.as_ref()?;
+        let near = &self.strongholds;
+        let at = super::placement::nearest_stronghold(
+            self.core.seed,
+            near,
+            (x, z),
+            &mut |_| true,
+            &|| true,
+        )?;
+        Some((at.x, at.z))
     }
 
     fn structures_in(&self, pos: ChunkPos) -> Vec<KnownStructure> {

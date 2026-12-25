@@ -109,12 +109,14 @@ pub(super) fn place_structures<W: BlockWorld, S: NativeStructureSource>(
     margin: i32,
 ) {
     let context = structures.context(world.seed, source);
+    // A piece that draws its blocks as BDS does draws the seeds of its chests too.
+    let draws_blocks = structures.manager.draws_blocks();
     let mut structures = structures
         .manager
         .decoration_hook(&context, origin.x, origin.z)
         .with_margin(margin);
     let population_seed = super::decorate::population_seed(world.seed, origin);
-    world.loot = Some((origin, BedrockRandom::new(population_seed)));
+    world.loot = (!draws_blocks).then(|| (origin, BedrockRandom::new(population_seed)));
     let mut rng = FeatureRandom::new(0);
     let seed = rng.set_decoration_seed(world.seed, origin.x * 16, origin.z * 16);
     for step in 0..STEPS {

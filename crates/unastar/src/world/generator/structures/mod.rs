@@ -12,8 +12,10 @@ use unastar_noise::features::java_blocks::states;
 use unastar_noise::features::{Heightmap, JavaState};
 use unastar_noise::structures::context::StructureContext;
 #[cfg(feature = "bedrock-worldgen")]
-use unastar_noise::structures::manager::PlacementRule;
+use unastar_noise::structures::manager::ChunkRandom;
 use unastar_noise::structures::manager::StructureManager;
+#[cfg(feature = "bedrock-worldgen")]
+use unastar_noise::structures::start::Placed;
 use unastar_noise::structures::transform::BoundingBox;
 
 use super::JavaDimension;
@@ -81,8 +83,18 @@ impl JavaStructures {
     /// With the structures where `rule` starts them
     /// ([`StructureManager::placed_by`]).
     #[cfg(feature = "bedrock-worldgen")]
-    pub(crate) fn placed_by(mut self, rule: PlacementRule) -> Self {
+    pub(crate) fn placed_by(
+        mut self,
+        rule: impl Fn(i64, &str, i32, i32) -> Option<Placed> + Send + Sync + 'static,
+    ) -> Self {
         self.manager = self.manager.placed_by(rule);
+        self
+    }
+
+    /// With the blocks drawn from `random` ([`StructureManager::drawn_by`]).
+    #[cfg(feature = "bedrock-worldgen")]
+    pub(crate) fn drawn_by(mut self, random: ChunkRandom) -> Self {
+        self.manager = self.manager.drawn_by(random);
         self
     }
 

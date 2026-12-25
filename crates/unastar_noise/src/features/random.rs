@@ -98,6 +98,43 @@ pub trait PieceRandom: Send {
     fn next_int(&mut self) -> i32;
     /// Another random of this kind, from a seed drawn with [`Self::next_int`].
     fn seeded(&self, seed: i32) -> Box<dyn PieceRandom>;
+    /// The same random once more, at the same place.
+    fn copied(&self) -> Box<dyn PieceRandom>;
+    /// From 0 up to but not 1.
+    fn next_float(&mut self) -> f32;
+    /// The seed of a chest's loot.
+    fn loot_seed(&mut self) -> i64;
+}
+
+/// Java's block placement as another edition's pieces see it.
+impl PieceRandom for FeatureRandom {
+    fn next_int_bounded(&mut self, bound: i32) -> i32 {
+        WorldgenRandom::next_int_bounded(self, bound)
+    }
+
+    fn next_bool(&mut self) -> bool {
+        WorldgenRandom::next_bool(self)
+    }
+
+    fn next_int(&mut self) -> i32 {
+        WorldgenRandom::next_int(self)
+    }
+
+    fn seeded(&self, seed: i32) -> Box<dyn PieceRandom> {
+        Box::new(Self::new(i64::from(seed)))
+    }
+
+    fn copied(&self) -> Box<dyn PieceRandom> {
+        Box::new(self.clone())
+    }
+
+    fn next_float(&mut self) -> f32 {
+        WorldgenRandom::next_float(self)
+    }
+
+    fn loot_seed(&mut self) -> i64 {
+        WorldgenRandom::next_long(self)
+    }
 }
 
 impl PieceRandom for LegacyRandom {
@@ -115,6 +152,18 @@ impl PieceRandom for LegacyRandom {
 
     fn seeded(&self, seed: i32) -> Box<dyn PieceRandom> {
         Box::new(Self::new(i64::from(seed)))
+    }
+
+    fn copied(&self) -> Box<dyn PieceRandom> {
+        Box::new(self.clone())
+    }
+
+    fn next_float(&mut self) -> f32 {
+        WorldgenRandom::next_float(self)
+    }
+
+    fn loot_seed(&mut self) -> i64 {
+        WorldgenRandom::next_long(self)
     }
 }
 

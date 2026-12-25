@@ -19,6 +19,19 @@
 //! frames (each frame has an eye when `nextFloat() > 0.9`), the end portal when
 //! all twelve frames have eyes and the silverfish spawner.
 //!
+//! # As BDS builds it
+//! With the chunk's own random (`Placed`), whose first draw is thrown away, and these
+//! differences the three strongholds saved at seeds 12345, 987654321 and -7 come out
+//! whole: 752 pieces, their heights, and every chest in its room.
+//! - Every piece makes its rooms with a copy of the random, and so does every one of
+//!   its doors: rooms beside each other repeat. Only the choice of the next piece
+//!   draws from the random itself.
+//! - The portal room weighs 10, not 20.
+//! - A filler corridor may be one block long, right against the piece in its way.
+//! - The blocks of a chunk are drawn from the chunk's random from its first draw on,
+//!   piece by piece in Java's order: all wall blocks and all 36 frames of the three
+//!   portal rooms, with their eyes.
+//!
 //! Approximations (framework limits):
 //! - chest and spawner contents are block entity descriptors
 //!   ([`BlockEntityData::loot`] with the seed Java draws, and
@@ -31,9 +44,10 @@
 
 use crate::features::eval::BlockEntityData;
 use crate::features::java_blocks::states;
-use crate::features::random::{FeatureRandom, LegacyRandom};
+use crate::features::random::{FeatureRandom, LegacyRandom, PieceRandom};
 use crate::features::{BlockPos, Direction, FeatureWorld, JavaState};
 use crate::structures::context::StructureContext;
+use crate::structures::kinds::fortress::Edition;
 use crate::structures::piece::{PieceBase, StructurePiece};
 use crate::structures::start::{GenContext, GenerationStub, StructureKind};
 use crate::structures::transform::BoundingBox;
@@ -54,7 +68,11 @@ pub fn find_generation_point<'a>(g: &mut GenContext<'a>) -> Option<GenerationStu
         position,
         build: Box::new(|g: &mut GenContext<'_>| {
             let (cx, cz) = (g.chunk_x, g.chunk_z);
-            assemble(g.ctx, &mut g.random, cx, cz)
+            let pieces = match &mut g.placed {
+                Some(placed) => assemble_as_bds(g.ctx, &mut *placed.random, cx, cz),
+                None => assemble(g.ctx, &mut g.random, cx, cz),
+            };
+            pieces
                 .into_iter()
                 .map(|p| Box::new(p) as Box<dyn StructurePiece>)
                 .collect()
@@ -75,30 +93,61 @@ pub fn assemble(
     loop {
         random.set_large_feature_seed(ctx.seed().wrapping_add(attempt), chunk_x, chunk_z);
         attempt += 1;
-        let mut a = Assembly::new();
-        let dir = Direction::HORIZONTAL[random.next_int_bounded(4) as usize];
-        let (x, z) = (chunk_x * 16 + 2, chunk_z * 16 + 2);
-        let start = StrongholdPiece::new(
-            0,
-            make_bounding_box(x, 64, z, dir, 5, 11, 5),
-            dir,
-            SmallDoor::Opening,
-            PieceKind::StairsDown { is_source: true },
-        );
-        a.start_min_x = start.base.bbox.min_x;
-        a.start_min_z = start.base.bbox.min_z;
-        a.pieces.push(start);
-        a.add_children(0, random);
-        while !a.pending.is_empty() {
-            let k = random.next_int_bounded(a.pending.len() as i32) as usize;
-            let idx = a.pending.remove(k);
-            a.add_children(idx, random);
-        }
-        move_below_sea_level(&mut a.pieces, ctx.sea_level(), ctx.min_y(), random, 10);
-        if a.portal_room {
-            return a.pieces;
+        if let Some(pieces) = layout(ctx, random, (chunk_x, chunk_z), Edition::Java) {
+            return pieces;
         }
     }
+}
+
+/// How often BDS's stronghold is tried. Three saved ones had their portal room in the
+/// first layout; what BDS does without one is not known.
+const LAYOUTS: usize = 100;
+
+/// The pieces as BDS makes them. `random` is the chunk's, behind its first draw.
+pub fn assemble_as_bds(
+    ctx: &dyn StructureContext,
+    random: &mut dyn PieceRandom,
+    chunk_x: i32,
+    chunk_z: i32,
+) -> Vec<StrongholdPiece> {
+    let chunk = (chunk_x, chunk_z);
+    (0..LAYOUTS)
+        .find_map(|_| layout(ctx, random, chunk, Edition::Bedrock))
+        .unwrap_or_default()
+}
+
+/// One layout, if it has a portal room.
+fn layout(
+    ctx: &dyn StructureContext,
+    random: &mut dyn PieceRandom,
+    (chunk_x, chunk_z): (i32, i32),
+    edition: Edition,
+) -> Option<Vec<StrongholdPiece>> {
+    let mut a = Assembly::new(edition);
+    let drawn = Direction::HORIZONTAL[random.next_int_bounded(4) as usize];
+    let dir = match edition {
+        Edition::Java => drawn,
+        Edition::Bedrock => drawn.opposite(),
+    };
+    let (x, z) = (chunk_x * 16 + 2, chunk_z * 16 + 2);
+    let start = StrongholdPiece::new(
+        0,
+        make_bounding_box(x, 64, z, dir, 5, 11, 5),
+        dir,
+        SmallDoor::Opening,
+        PieceKind::StairsDown { is_source: true },
+    );
+    a.start_min_x = start.base.bbox.min_x;
+    a.start_min_z = start.base.bbox.min_z;
+    a.pieces.push(start);
+    a.expand(0, random);
+    while !a.pending.is_empty() {
+        let k = random.next_int_bounded(a.pending.len() as i32) as usize;
+        let idx = a.pending.remove(k);
+        a.expand(idx, random);
+    }
+    move_below_sea_level(&mut a.pieces, ctx.sea_level(), ctx.min_y(), random, 10);
+    a.portal_room.then_some(a.pieces)
 }
 
 /// `StructurePiecesBuilder.moveBelowSeaLevel(seaLevel, minY, random, offset)`.
@@ -106,7 +155,7 @@ fn move_below_sea_level(
     pieces: &mut [StrongholdPiece],
     sea_level: i32,
     min_y: i32,
-    random: &mut LegacyRandom,
+    random: &mut dyn PieceRandom,
     offset: i32,
 ) {
     let max_y = sea_level - offset;
@@ -151,7 +200,7 @@ pub enum SmallDoor {
 }
 
 /// `StrongholdPiece.randomSmallDoor`.
-fn random_small_door(rng: &mut LegacyRandom) -> SmallDoor {
+fn random_small_door(rng: &mut dyn PieceRandom) -> SmallDoor {
     match rng.next_int_bounded(5) {
         2 => SmallDoor::WoodDoor,
         3 => SmallDoor::Grates,
@@ -310,6 +359,7 @@ impl StrongholdPiece {
 /// `StrongholdPieces` static state plus the `StructurePiecesBuilder` of one
 /// assembly attempt.
 struct Assembly {
+    edition: Edition,
     pieces: Vec<StrongholdPiece>,
     /// `StartPiece.pendingChildren` (indices into `pieces`).
     pending: Vec<usize>,
@@ -328,8 +378,9 @@ struct Assembly {
 
 impl Assembly {
     /// `resetPieces`.
-    fn new() -> Self {
+    fn new(edition: Edition) -> Self {
         Self {
+            edition,
             pieces: Vec::with_capacity(64),
             pending: Vec::with_capacity(16),
             current: (0..WEIGHTS.len()).collect(),
@@ -343,6 +394,13 @@ impl Assembly {
         }
     }
 
+    fn weight(&self, w: usize) -> i32 {
+        match (self.edition, WEIGHTS[w].ty) {
+            (Edition::Bedrock, PieceType::PortalRoom) => 10,
+            _ => WEIGHTS[w].weight,
+        }
+    }
+
     /// `updatePieceWeight`.
     fn update_piece_weight(&mut self) -> bool {
         let mut any = false;
@@ -352,7 +410,7 @@ impl Assembly {
             if pw.max_place_count > 0 && self.place_count[w] < pw.max_place_count {
                 any = true;
             }
-            self.total_weight += pw.weight;
+            self.total_weight += self.weight(w);
         }
         any
     }
@@ -387,7 +445,7 @@ impl Assembly {
     fn create(
         &self,
         ty: PieceType,
-        rng: &mut LegacyRandom,
+        rng: &mut dyn PieceRandom,
         x: i32,
         y: i32,
         z: i32,
@@ -533,7 +591,7 @@ impl Assembly {
     /// `createPiece` of the types whose constructor only draws the entry door.
     fn simple(
         &self,
-        rng: &mut LegacyRandom,
+        rng: &mut dyn PieceRandom,
         bx: BoundingBox,
         dir: Direction,
         depth: i32,
@@ -551,7 +609,11 @@ impl Assembly {
         let bx = BoundingBox::orient_box(x, y, z, -1, -1, 0, 5, 5, 4, dir);
         let hit = self.collision(&bx)?.base.bbox;
         if hit.min_y == bx.min_y {
-            for d in (1..=2).rev() {
+            let shortest = match self.edition {
+                Edition::Java => 1,
+                Edition::Bedrock => 0,
+            };
+            for d in (shortest..=2).rev() {
                 let shorter = BoundingBox::orient_box(x, y, z, -1, -1, 0, 5, 5, d, dir);
                 if !hit.intersects(&shorter) {
                     return Some(BoundingBox::orient_box(
@@ -576,7 +638,7 @@ impl Assembly {
     #[allow(clippy::too_many_arguments)]
     fn piece_from_small_door(
         &mut self,
-        rng: &mut LegacyRandom,
+        rng: &mut dyn PieceRandom,
         x: i32,
         y: i32,
         z: i32,
@@ -595,7 +657,7 @@ impl Assembly {
             let mut r = rng.next_int_bounded(self.total_weight);
             for i in 0..self.current.len() {
                 let w = self.current[i];
-                r -= WEIGHTS[w].weight;
+                r -= self.weight(w);
                 if r < 0 {
                     if !self.do_place(w, depth) || self.previous == Some(w) {
                         break;
@@ -632,7 +694,7 @@ impl Assembly {
     /// `generateAndAddPiece`.
     fn generate_and_add(
         &mut self,
-        rng: &mut LegacyRandom,
+        rng: &mut dyn PieceRandom,
         x: i32,
         y: i32,
         z: i32,
@@ -644,7 +706,12 @@ impl Assembly {
         }
         if (x - self.start_min_x).abs() <= 112
             && (z - self.start_min_z).abs() <= 112
-            && let Some(p) = self.piece_from_small_door(rng, x, y, z, dir, depth + 1)
+            && let Some(p) = match self.edition {
+                Edition::Java => self.piece_from_small_door(rng, x, y, z, dir, depth + 1),
+                Edition::Bedrock => {
+                    self.piece_from_small_door(&mut *rng.copied(), x, y, z, dir, depth + 1)
+                }
+            }
         {
             self.pieces.push(p);
             self.pending.push(self.pieces.len() - 1);
@@ -654,7 +721,7 @@ impl Assembly {
     /// `generateSmallDoorChildForward(start, pieces, random, offX, offY)`.
     fn child_forward(
         &mut self,
-        rng: &mut LegacyRandom,
+        rng: &mut dyn PieceRandom,
         parent: &PieceBase,
         off_x: i32,
         off_y: i32,
@@ -698,7 +765,13 @@ impl Assembly {
     }
 
     /// `generateSmallDoorChildLeft(start, pieces, random, offY, offXZ)`.
-    fn child_left(&mut self, rng: &mut LegacyRandom, parent: &PieceBase, off_y: i32, off_h: i32) {
+    fn child_left(
+        &mut self,
+        rng: &mut dyn PieceRandom,
+        parent: &PieceBase,
+        off_y: i32,
+        off_h: i32,
+    ) {
         let (bb, d) = (parent.bbox, parent.gen_depth);
         match parent.orientation {
             Some(Direction::North | Direction::South) => self.generate_and_add(
@@ -722,7 +795,13 @@ impl Assembly {
     }
 
     /// `generateSmallDoorChildRight(start, pieces, random, offY, offXZ)`.
-    fn child_right(&mut self, rng: &mut LegacyRandom, parent: &PieceBase, off_y: i32, off_h: i32) {
+    fn child_right(
+        &mut self,
+        rng: &mut dyn PieceRandom,
+        parent: &PieceBase,
+        off_y: i32,
+        off_h: i32,
+    ) {
         let (bb, d) = (parent.bbox, parent.gen_depth);
         match parent.orientation {
             Some(Direction::North | Direction::South) => self.generate_and_add(
@@ -745,8 +824,17 @@ impl Assembly {
         }
     }
 
+    /// [`Self::add_children`] with the random of the edition: BDS gives it away as a
+    /// copy, so that it stays where it is.
+    fn expand(&mut self, idx: usize, rng: &mut dyn PieceRandom) {
+        match self.edition {
+            Edition::Java => self.add_children(idx, rng),
+            Edition::Bedrock => self.add_children(idx, &mut *rng.copied()),
+        }
+    }
+
     /// `addChildren` of piece `idx`.
-    fn add_children(&mut self, idx: usize, rng: &mut LegacyRandom) {
+    fn add_children(&mut self, idx: usize, rng: &mut dyn PieceRandom) {
         let p = self.pieces[idx];
         let b = &p.base;
         let dir = p.orientation();
@@ -825,7 +913,7 @@ impl Assembly {
 }
 
 /// `SmoothStoneSelector.next`: walls draw one float, the interior is cave air.
-fn smooth_stone(rng: &mut FeatureRandom, edge: bool) -> JavaState {
+fn smooth_stone(rng: &mut dyn PieceRandom, edge: bool) -> JavaState {
     if !edge {
         return states::CAVE_AIR;
     }
@@ -880,7 +968,7 @@ impl StrongholdPiece {
         &self,
         w: &mut dyn FeatureWorld,
         bx: &BoundingBox,
-        rng: &mut FeatureRandom,
+        rng: &mut dyn PieceRandom,
         x0: i32,
         y0: i32,
         z0: i32,
@@ -976,7 +1064,7 @@ impl StrongholdPiece {
     fn post_stairs_down(
         &self,
         w: &mut dyn FeatureWorld,
-        rng: &mut FeatureRandom,
+        rng: &mut dyn PieceRandom,
         bx: &BoundingBox,
     ) {
         self.stone(w, bx, rng, 0, 0, 0, 4, 10, 4, true);
@@ -1005,7 +1093,7 @@ impl StrongholdPiece {
     fn post_straight(
         &self,
         w: &mut dyn FeatureWorld,
-        rng: &mut FeatureRandom,
+        rng: &mut dyn PieceRandom,
         bx: &BoundingBox,
         left_child: bool,
         right_child: bool,
@@ -1034,7 +1122,7 @@ impl StrongholdPiece {
     fn post_prison_hall(
         &self,
         w: &mut dyn FeatureWorld,
-        rng: &mut FeatureRandom,
+        rng: &mut dyn PieceRandom,
         bx: &BoundingBox,
     ) {
         self.stone(w, bx, rng, 0, 0, 0, 8, 4, 10, true);
@@ -1072,7 +1160,7 @@ impl StrongholdPiece {
     fn post_turn(
         &self,
         w: &mut dyn FeatureWorld,
-        rng: &mut FeatureRandom,
+        rng: &mut dyn PieceRandom,
         bx: &BoundingBox,
         left: bool,
     ) {
@@ -1087,7 +1175,7 @@ impl StrongholdPiece {
     fn post_room_crossing(
         &self,
         w: &mut dyn FeatureWorld,
-        rng: &mut FeatureRandom,
+        rng: &mut dyn PieceRandom,
         bx: &BoundingBox,
         room_type: i32,
     ) {
@@ -1179,7 +1267,7 @@ impl StrongholdPiece {
     fn post_straight_stairs_down(
         &self,
         w: &mut dyn FeatureWorld,
-        rng: &mut FeatureRandom,
+        rng: &mut dyn PieceRandom,
         bx: &BoundingBox,
     ) {
         self.stone(w, bx, rng, 0, 0, 0, 4, 10, 7, true);
@@ -1202,7 +1290,7 @@ impl StrongholdPiece {
     fn post_five_crossing(
         &self,
         w: &mut dyn FeatureWorld,
-        rng: &mut FeatureRandom,
+        rng: &mut dyn PieceRandom,
         bx: &BoundingBox,
         left_low: bool,
         left_high: bool,
@@ -1245,7 +1333,7 @@ impl StrongholdPiece {
     fn post_chest_corridor(
         &self,
         w: &mut dyn FeatureWorld,
-        rng: &mut FeatureRandom,
+        rng: &mut dyn PieceRandom,
         bx: &BoundingBox,
     ) {
         self.stone(w, bx, rng, 0, 0, 0, 4, 4, 6, true);
@@ -1268,7 +1356,7 @@ impl StrongholdPiece {
     fn post_library(
         &self,
         w: &mut dyn FeatureWorld,
-        rng: &mut FeatureRandom,
+        rng: &mut dyn PieceRandom,
         bx: &BoundingBox,
         is_tall: bool,
     ) {
@@ -1386,7 +1474,7 @@ impl StrongholdPiece {
     fn post_portal_room(
         &self,
         w: &mut dyn FeatureWorld,
-        rng: &mut FeatureRandom,
+        rng: &mut dyn PieceRandom,
         bx: &BoundingBox,
     ) {
         self.stone(w, bx, rng, 0, 0, 0, 10, 7, 15, false);
@@ -1481,25 +1569,8 @@ impl StrongholdPiece {
     }
 }
 
-impl StructurePiece for StrongholdPiece {
-    fn base(&self) -> &PieceBase {
-        &self.base
-    }
-
-    fn base_mut(&mut self) -> &mut PieceBase {
-        &mut self.base
-    }
-
-    fn post_process(
-        &self,
-        world: &mut dyn FeatureWorld,
-        _ctx: &dyn StructureContext,
-        rng: &mut FeatureRandom,
-        chunk_box: &BoundingBox,
-        _chunk: (i32, i32),
-        _pivot: BlockPos,
-    ) {
-        let (w, bx) = (world, chunk_box);
+impl StrongholdPiece {
+    fn place(&self, w: &mut dyn FeatureWorld, rng: &mut dyn PieceRandom, bx: &BoundingBox) {
         match self.kind {
             PieceKind::StairsDown { .. } => self.post_stairs_down(w, rng, bx),
             PieceKind::Straight {
@@ -1522,6 +1593,38 @@ impl StructurePiece for StrongholdPiece {
             PieceKind::PortalRoom => self.post_portal_room(w, rng, bx),
             PieceKind::FillerCorridor { steps } => self.post_filler(w, bx, steps),
         }
+    }
+}
+
+impl StructurePiece for StrongholdPiece {
+    fn base(&self) -> &PieceBase {
+        &self.base
+    }
+
+    fn base_mut(&mut self) -> &mut PieceBase {
+        &mut self.base
+    }
+
+    fn post_process(
+        &self,
+        world: &mut dyn FeatureWorld,
+        _ctx: &dyn StructureContext,
+        rng: &mut FeatureRandom,
+        chunk_box: &BoundingBox,
+        _chunk: (i32, i32),
+        _pivot: BlockPos,
+    ) {
+        self.place(world, rng, chunk_box);
+    }
+
+    fn place_drawn(
+        &self,
+        world: &mut dyn FeatureWorld,
+        rng: &mut dyn PieceRandom,
+        chunk_box: &BoundingBox,
+    ) -> bool {
+        self.place(world, rng, chunk_box);
+        true
     }
 }
 

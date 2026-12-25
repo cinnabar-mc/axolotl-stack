@@ -5,6 +5,7 @@
 //! (`tests/fixtures/bds_1_26_51_seed_12345_structures.json`).
 
 use unastar_noise::features::random::PieceRandom;
+use unastar_noise::structures::locate::ring_around;
 use unastar_noise::structures::start::{BiomeRule, Placed};
 
 use super::JavaDimension;
@@ -119,6 +120,18 @@ impl PieceRandom for Pieces {
     fn seeded(&self, seed: i32) -> Box<dyn PieceRandom> {
         Box::new(Self(BedrockRandom::new(seed as u32)))
     }
+
+    fn copied(&self) -> Box<dyn PieceRandom> {
+        Box::new(Self(self.0.clone()))
+    }
+
+    fn next_float(&mut self) -> f32 {
+        self.0.next_double() as f32
+    }
+
+    fn loot_seed(&mut self) -> i64 {
+        self.0.next_non_negative_int().into()
+    }
 }
 
 /// What starts in a chunk from Java's structure set `set`.
@@ -175,33 +188,177 @@ const MINESHAFTS: f64 = 0.004;
 /// Chunks from the middle of the world from which on every drawn mineshaft is built.
 const MINESHAFTS_THIN_OUT: i32 = 80;
 
+/// The villages' grid. Which of its places have a village, their biome says.
+static VILLAGES: Grid = Grid {
+    set: "minecraft:villages",
+    spacing: 34,
+    range: 26,
+    salt: 10_387_312,
+    triangular: true,
+};
+
+/// Chunks per cell of the strongholds' own grid.
+const STRONGHOLDS: i32 = 200;
+/// How many strongholds lie below the villages around the middle of the world.
+const BELOW_VILLAGES: usize = 3;
+/// Places tried for each of them. The nine of three seeds took 26 at most.
+const TRIES: i32 = 1_000;
+
+/// The strongholds below villages: from the middle of the world out, an eighth of a
+/// turn and 4 chunks further with every try, until there is a village within 8
+/// chunks; `village` says whether one of the grid's places has one.
+///
+/// Eight of the nine at seeds 12345, 987654321 and -7 are BDS's. The ninth has a
+/// place on its way (chunk (87, -14) of seed -7) whose biome suits ours and not BDS's.
+pub(super) fn strongholds_below_villages(
+    seed: i64,
+    village: &dyn Fn(ChunkPos) -> bool,
+) -> Vec<ChunkPos> {
+    let turn = std::f64::consts::TAU;
+    let mut rng = BedrockRandom::new(super::level_seed(seed));
+    let mut angle = turn * rng.next_double();
+    let mut distance = 40 + rng.next_int(16);
+    let mut found = Vec::new();
+    for _ in 0..TRIES {
+        if found.len() == BELOW_VILLAGES {
+            break;
+        }
+        let at = |part: f64| (part * f64::from(distance)).floor() as i32;
+        let (x, z) = (at(angle.cos()), at(angle.sin()));
+        let near = (x - 8..x + 8)
+            .flat_map(|x| (z - 8..z + 8).map(move |z| (x, z)))
+            .filter(|&(x, z)| VILLAGES.starts(seed, x, z).is_some())
+            .map(|(x, z)| ChunkPos::new(x, z))
+            .find(|&at| village(at));
+        if let Some(at) = near {
+            found.push(at);
+            angle += turn * 0.3;
+            distance += 8;
+        } else {
+            angle += turn / 8.0;
+            distance += 4;
+        }
+    }
+    found
+}
+
+/// The stronghold of a cell of their own grid, if it has one.
+pub(super) fn stronghold_of_cell(seed: i64, cell_x: i32, cell_z: i32) -> Option<ChunkPos> {
+    let middle = |cell: i32| i64::from(cell * STRONGHOLDS + STRONGHOLDS / 2);
+    let mixed = (middle(cell_x).wrapping_mul(784_295_783_249))
+        .wrapping_add(middle(cell_z).wrapping_mul(827_828_252_345));
+    let mut rng = BedrockRandom::new(
+        (mixed as u32)
+            .wrapping_add(super::level_seed(seed))
+            .wrapping_add(97_858_791),
+    );
+    let mut place = |cell: i32| cell * STRONGHOLDS + STRONGHOLDS / 4 + rng.next_int(100);
+    let at = ChunkPos::new(place(cell_x), place(cell_z));
+    (rng.next_double() < 0.25).then_some(at)
+}
+
+/// The stronghold nearest to a block column, of those `below_villages` and the grid's.
+///
+/// BDS's answer to `/locate` for 143 of the 153 questions at three seeds; what it does
+/// for the other ten is not known.
+pub(super) fn nearest_stronghold(
+    seed: i64,
+    below_villages: &[ChunkPos],
+    from: (i32, i32),
+    accept: &mut dyn FnMut(ChunkPos) -> bool,
+    go_on: &dyn Fn() -> bool,
+) -> Option<ChunkPos> {
+    const CELLS: i32 = 40;
+    let away = |at: ChunkPos| {
+        let (x, z) = (at.x * 16 + 2 - from.0, at.z * 16 + 2 - from.1);
+        i64::from(x).pow(2) + i64::from(z).pow(2)
+    };
+    let mut best: Option<(i64, ChunkPos)> = None;
+    let mut consider = |at: ChunkPos, best: &mut Option<(i64, ChunkPos)>| {
+        if best.is_none_or(|(least, _)| away(at) < least) && accept(at) {
+            *best = Some((away(at), at));
+        }
+    };
+    for &at in below_villages {
+        consider(at, &mut best);
+    }
+    let cell = |block: i32| (block >> 4).div_euclid(STRONGHOLDS);
+    for ring in 0..=CELLS {
+        // Nothing of this ring of cells is nearer than this.
+        let least = i64::from((ring - 1).max(0) * STRONGHOLDS * 16);
+        if best.is_some_and(|(away, _)| away < least * least) || !go_on() {
+            break;
+        }
+        for (x, z) in ring_around(cell(from.0), cell(from.1), ring) {
+            if let Some(at) = stronghold_of_cell(seed, x, z) {
+                consider(at, &mut best);
+            }
+        }
+    }
+    best.map(|(_, at)| at)
+}
+
 /// What starts in a chunk of the Overworld from Java's structure set `set`.
+/// `below_villages` are its [`strongholds_below_villages`].
+pub(super) fn overworld(
+    seed: i64,
+    below_villages: &[ChunkPos],
+    set: &str,
+    x: i32,
+    z: i32,
+) -> Option<Placed> {
+    let (structure, random) = match set {
+        "minecraft:mineshafts" => ("minecraft:mineshaft", mineshaft(seed, x, z)?),
+        "minecraft:strongholds" => {
+            let at = ChunkPos::new(x, z);
+            let cell = |chunk: i32| chunk.div_euclid(STRONGHOLDS);
+            let here = below_villages.contains(&at)
+                || stronghold_of_cell(seed, cell(x), cell(z)) == Some(at);
+            if !here {
+                return None;
+            }
+            let mut rng = blocks_random(seed, x, z);
+            rng.0.skip(1);
+            ("minecraft:stronghold", rng.0)
+        }
+        _ => return None,
+    };
+    Some(Placed {
+        structure,
+        random: Box::new(Pieces(random)),
+        quarter_turns: 0,
+        first: 0,
+        biomes: BiomeRule::Any,
+    })
+}
+
+/// The random after a chunk of the Overworld drew that a mineshaft starts in it.
 ///
 /// Mineshafts have no grid: every chunk draws, whatever its biome. All 123 answers
 /// `/locate` gave at seeds 12345, 987654321 and -7 are the first such chunk in square
 /// rings around the place asked from, and all 145 chunks with rails in two saved worlds
 /// lie by one.
-pub(super) fn overworld(seed: i64, set: &str, x: i32, z: i32) -> Option<Placed> {
-    if set != "minecraft:mineshafts" {
-        return None;
-    }
+pub(super) fn mineshaft(seed: i64, x: i32, z: i32) -> Option<BedrockRandom> {
     let world = super::level_seed(seed);
     let mut rng = BedrockRandom::new(world);
     let mut mixed = |chunk: i32| (chunk as u32).wrapping_mul(rng.next_u32() >> 1);
     let mixed = mixed(x) ^ mixed(z) ^ world;
     let mut rng = BedrockRandom::new(mixed);
     rng.skip(1);
-    if rng.next_double() >= MINESHAFTS || rng.next_int(MINESHAFTS_THIN_OUT) >= x.abs().max(z.abs())
-    {
-        return None;
-    }
-    Some(Placed {
-        structure: "minecraft:mineshaft",
-        random: Box::new(Pieces(rng)),
-        quarter_turns: 0,
-        first: 0,
-        biomes: BiomeRule::Any,
-    })
+    let starts =
+        rng.next_double() < MINESHAFTS && rng.next_int(MINESHAFTS_THIN_OUT) < x.abs().max(z.abs());
+    starts.then_some(rng)
+}
+
+/// The random BDS draws the blocks of a chunk's strongholds from.
+fn blocks_random(seed: i64, x: i32, z: i32) -> Pieces {
+    let seed = super::decorate::population_seed(seed, ChunkPos::new(x, z));
+    Pieces(BedrockRandom::new(seed))
+}
+
+/// The same as [`unastar_noise::structures::manager::ChunkRandom`].
+pub(super) fn chunk_random(seed: i64, x: i32, z: i32) -> Box<dyn PieceRandom> {
+    Box::new(blocks_random(seed, x, z))
 }
 
 #[cfg(test)]
@@ -237,6 +394,36 @@ mod tests {
         assert_eq!(places, 212);
     }
 
+    /// All 32 strongholds `/locate` named that do not lie below a village.
+    #[test]
+    fn strongholds_stand_on_their_grid() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/bds_1_26_51_overworld_structures.json"
+        )))
+        .unwrap();
+        let (mut on_grid, mut others) = (0, 0);
+        for seed in [12345, 987_654_321, -7] {
+            let rows = fixture[seed.to_string()]["stronghold"].as_array().unwrap();
+            let places: std::collections::BTreeSet<_> = (rows.iter())
+                .map(|row| [2, 3].map(|i| row[i].as_i64().unwrap() as i32 >> 4))
+                .collect();
+            for [x, z] in places {
+                let cell = |chunk: i32| chunk.div_euclid(STRONGHOLDS);
+                if stronghold_of_cell(seed, cell(x), cell(z)) == Some(ChunkPos::new(x, z)) {
+                    on_grid += 1;
+                } else {
+                    assert!(
+                        VILLAGES.starts(seed, x, z).is_some(),
+                        "seed {seed}: {x}, {z}"
+                    );
+                    others += 1;
+                }
+            }
+        }
+        assert_eq!((on_grid, others), (32, 9));
+    }
+
     /// Every question for a mineshaft at three seeds: BDS names the first that starts
     /// in the square rings of chunks around the place, by x and then by z.
     #[test]
@@ -252,8 +439,8 @@ mod tests {
                 let at = |i: usize| row[i].as_i64().unwrap() as i32;
                 let (x, z) = (at(0) >> 4, at(1) >> 4);
                 let first = (0..60)
-                    .flat_map(|ring| unastar_noise::structures::locate::ring_around(x, z, ring))
-                    .find(|&(x, z)| overworld(seed, "minecraft:mineshafts", x, z).is_some());
+                    .flat_map(|ring| ring_around(x, z, ring))
+                    .find(|&(x, z)| mineshaft(seed, x, z).is_some());
                 assert_eq!(
                     first,
                     Some((at(2) >> 4, at(3) >> 4)),
