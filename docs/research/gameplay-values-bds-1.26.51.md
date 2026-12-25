@@ -122,3 +122,14 @@ of water at its feet (24 of 24) the name stays `ambient`. In water two or three 
 `SetActorData` changes it to `ambient.in.water`, every time on tick 71 of the run, about 81 ticks after the
 summon, not at once. The depth is as ours. Ours changes the name in the tick the condition turns; what
 BDS's delay counts from (the summon, a fixed period) was not measured.
+
+## The enderman
+
+`sweep.py enderman-more` (`tools/bds-sweep/hazards.py`), a frozen enderman at midnight on normal, put back to
+its spot every five ticks.
+
+- **Any block overhead keeps the rain off.** Under a roof of stone, glass, leaves or slabs 20 blocks up it was
+  never hurt in 12 runs of 300 ticks; in the open it was hurt by the tenth tick and gone within 30. One block
+  of stone, glass or leaves two blocks over its head does the same for its own column: in nine such runs
+  (about 2,000 ticks under it) 18 of 19 hurts came in the very tick a teleport took it out into the rain; the
+  other fell on a run's last tick, where the next position is not known. As ours.
