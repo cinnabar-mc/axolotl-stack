@@ -9,6 +9,8 @@
 //! torchflowers and pitcher crops need the light measured for wheat;
 //! `docs/parity` lists them as provisional.
 //!
+//! Sniffer eggs keep time instead ([`sniffer_egg`]).
+//!
 //! Growth reads and writes loaded chunks only: a cell that is not loaded is
 //! never empty, and a tree or chorus flower that would look at one does not
 //! grow. The work of one random tick is bounded (the largest is one tree), and
@@ -31,7 +33,8 @@ use crate::world::chunk::{MIN_Y, SUBCHUNK_COUNT};
 
 mod columns;
 mod crops;
-pub(super) mod harvest;
+pub(crate) mod harvest;
+pub(super) mod sniffer_egg;
 mod spread;
 #[cfg(test)]
 mod tests;

@@ -96,6 +96,8 @@ documents and still appear in code comments and research docs; the table maps th
 | [0110](0110-parity-first-then-speed-then-java-rules.md) | Reach BDS parity first, then optimise without changing behaviour, then add Java rules behind flags | 2026-12-24 | accepted | |
 | [0111](0111-switch-exploits-off-by-default-never-allow-force-op.md) | Put each BDS exploit behind a switch that is off by default, and never offer one that gives permissions | 2026-12-24 | accepted | |
 | [0112](0112-give-operator-rights-to-proven-accounts-only.md) | Give operator rights to proven accounts only, and only from the console | 2026-12-24 | proposed | |
+| [0113](0113-lease-an-account-to-one-session.md) | Lease an account to one session, from before its record is read until its last save is written | 2026-12-24 | proposed | |
 | [0114](0114-choose-rules-and-protection-not-single-switches.md) | Let a server choose its rules and its protection tier, not one switch per glitch | 2026-12-24 | accepted | |
+| [0115](0115-hand-back-what-lies-in-a-closed-enchanting-table.md) | Hand back what lies in an enchanting table when its window closes, although BDS kept the sword | 2026-12-25 | proposed | |
 
 Proposed records await the owner's approval; their work is an open OpenSpec change anyone can pick up.

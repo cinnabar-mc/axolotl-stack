@@ -1,5 +1,5 @@
 //! `minecraft:behavior.raid_garden`: a mob that eats crops (the rabbit's
-//! carrots), run by `mob::ai::raid_garden`.
+//! carrots) or picks berries (the fox), run by `mob::ai::raid_garden`.
 
 use std::sync::Arc;
 
@@ -14,6 +14,7 @@ use crate::entity::definition::{ComponentError, ComponentKindsBuilder, Definitio
 use crate::entity::goal_selector::GoalControls;
 use crate::entity::mob::constants::TICKS_PER_SECOND;
 use crate::registry::block::StateValue;
+use crate::server::game::growth::harvest;
 
 /// The state property that holds a crop's growth stage.
 pub const GROWTH_STATE: &str = "growth";
@@ -28,7 +29,7 @@ const MAX_SEARCH_HEIGHT: i32 = 8;
 pub enum RaidGardenError {
     #[error(transparent)]
     Block(#[from] UnknownBlock),
-    #[error("raid_garden eats {0}, which has no growth stages; that is not implemented")]
+    #[error("raid_garden eats {0}, which has no growth stages or berries; that is not implemented")]
     NoGrowth(String),
 }
 
@@ -41,6 +42,8 @@ pub struct RaidGardenGoal {
     pub(crate) controls: GoalControls,
     /// First and last runtime id of each crop it eats.
     pub crops: Arc<[(u32, u32)]>,
+    /// The states of the plants it picks berries from, bearing some.
+    pub berries: Arc<[u32]>,
     pub search_range: i32,
     pub search_height: i32,
     /// Horizontal distance to the crop's centre that counts as there.
@@ -58,6 +61,12 @@ impl RaidGardenGoal {
         self.crops
             .iter()
             .any(|&(first, last)| (first..=last).contains(&state))
+            || self.picks(state)
+    }
+
+    /// Whether `state` bears berries the mob picks.
+    pub fn picks(&self, state: u32) -> bool {
+        self.berries.contains(&state)
     }
 }
 
@@ -69,17 +78,22 @@ pub fn register_component_kinds(
 }
 
 fn compile(b: body::BehaviorRaidGarden) -> Result<RaidGardenGoal, RaidGardenError> {
-    let crops = b
-        .blocks
-        .iter()
-        .map(|name| {
-            let entry = block_entry(name)?;
-            match entry.state_value(entry.default_state_id, GROWTH_STATE) {
-                Some(StateValue::Int(_)) => Ok((entry.min_state_id, entry.max_state_id)),
-                _ => Err(RaidGardenError::NoGrowth(name.clone())),
-            }
-        })
-        .collect::<Result<Vec<_>, _>>()?;
+    let (mut crops, mut berries) = (Vec::new(), Vec::new());
+    for name in &b.blocks {
+        let entry = block_entry(name)?;
+        let bearing: Vec<u32> = (entry.min_state_id..=entry.max_state_id)
+            .filter(|&state| harvest::picked(entry, state).is_some())
+            .collect();
+        if !bearing.is_empty() {
+            berries.extend(bearing);
+        } else if let Some(StateValue::Int(_)) =
+            entry.state_value(entry.default_state_id, GROWTH_STATE)
+        {
+            crops.push((entry.min_state_id, entry.max_state_id));
+        } else {
+            return Err(RaidGardenError::NoGrowth(name.clone()));
+        }
+    }
     let ticks = |seconds: i32| (seconds.max(0) as f32 * TICKS_PER_SECOND) as u32;
     Ok(RaidGardenGoal {
         base: GoalBase {
@@ -88,6 +102,7 @@ fn compile(b: body::BehaviorRaidGarden) -> Result<RaidGardenGoal, RaidGardenErro
         },
         controls: controls(&b.control_flags, GoalControls::MOVE | GoalControls::LOOK),
         crops: crops.into(),
+        berries: berries.into(),
         search_range: b.search_range.clamp(0, MAX_SEARCH_RANGE),
         search_height: b.search_height.clamp(0, MAX_SEARCH_HEIGHT),
         goal_radius: f64::from(b.goal_radius),

@@ -1,6 +1,7 @@
 //! Shared behaviour of the wild land animals ([`rabbit`](super::rabbit),
-//! [`goat`](super::goat), [`armadillo`](super::armadillo)), checked animal by
-//! animal with the values of its vanilla definition, so a parity sub-row
+//! [`goat`](super::goat), [`armadillo`](super::armadillo),
+//! [`fox`](super::fox), [`panda`](super::panda) and
+//! [`sniffer`](super::sniffer)), checked animal by animal with the values of its vanilla definition, so a parity sub-row
 //! `<mob>/<component>` names a test that exercises that mob.
 
 use std::collections::BTreeSet;
@@ -11,7 +12,7 @@ use jolyne::valentine::actor_flags;
 use unastar_data::actor_components::body::ActorDamageCause;
 
 use super::facets::{Arena, SURFACE, block};
-use super::rabbit::{field, others};
+use super::rabbit::{adult_with_variant, field, others};
 use crate::entity::components::{GameMode, Health, OnGround, PhysicsBody, Position, Rotation};
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::mob::ai::MobBrain;
@@ -28,15 +29,33 @@ use crate::entity::xp_orb::XpOrb;
 const RABBIT: &str = "minecraft:rabbit";
 const GOAT: &str = "minecraft:goat";
 const ARMADILLO: &str = "minecraft:armadillo";
+const FOX: &str = "minecraft:fox";
+const PANDA: &str = "minecraft:panda";
+const SNIFFER: &str = "minecraft:sniffer";
 const GROUND: DVec3 = DVec3::new(0.5, SURFACE, 0.5);
 const FAR: DVec3 = DVec3::new(-20.5, SURFACE, -20.5);
 
 /// Each animal, what it eats, its adult box width and its baby's scale over
 /// its own.
-const ANIMALS: [(&str, &str, f64, f64); 3] = [
+const ANIMALS: [(&str, &str, f64, f64); 6] = [
     (RABBIT, "minecraft:carrot", 0.816_666_66 * 0.6, 0.0),
     (GOAT, "minecraft:wheat", 0.9, 0.5),
     (ARMADILLO, "minecraft:spider_eye", 0.7, 0.6),
+    // The cub's box is 0.72 at half its size.
+    (FOX, "minecraft:sweet_berries", 0.6, 0.6),
+    (PANDA, "minecraft:bamboo", 1.3, 0.4),
+    (SNIFFER, "minecraft:torchflower_seeds", 1.9, 0.45),
+];
+
+/// What `loot_tables/entities/fox_equipment.json` gives a fox.
+const FOX_ITEMS: [&str; 7] = [
+    "minecraft:emerald",
+    "minecraft:egg",
+    "minecraft:rabbit_foot",
+    "minecraft:rabbit_hide",
+    "minecraft:wheat",
+    "minecraft:leather",
+    "minecraft:feather",
 ];
 
 /// A plain field with the player in `mode` far from its middle.
@@ -48,7 +67,12 @@ fn quiet_field(seed: u64, mode: GameMode) -> Arena {
 
 /// An adult that neither wanders nor minds players.
 fn calm(a: &mut Arena, identifier: &str, feet: DVec3) -> Entity {
-    let mob = a.adult(identifier, feet);
+    let mob = if identifier == PANDA {
+        // One without a personality: an aggressive panda does not panic.
+        adult_with_variant(a, identifier, feet, 0)
+    } else {
+        a.adult(identifier, feet)
+    };
     a.world()
         .entity_mut(mob)
         .remove::<(RandomStrollGoal, RandomLookAroundGoal, AvoidMobTypeGoal)>();
@@ -182,8 +206,8 @@ fn wild_animals_follow_their_food() {
     }
 }
 
-/// `jump.static`: a goat and an armadillo jump a block to reach their food
-/// (the rabbit's jump is in `rabbit`).
+/// `jump.static`: every animal but the rabbit, whose jump is in `rabbit`,
+/// jumps a block to reach its food.
 #[test]
 fn goats_and_armadillos_jump_up_a_block() {
     let stone = block("minecraft:stone");
@@ -204,11 +228,16 @@ fn goats_and_armadillos_jump_up_a_block() {
 
 /// `breedable`, `behavior.breed`, `offspring` and
 /// `experience_reward.on_bred`: two fed adults meet, have one baby of their
-/// kind and leave experience.
+/// kind and leave experience. (Sniffers lay an egg: `sniffer`.)
 #[test]
 fn wild_animals_breed() {
-    for (identifier, food, ..) in ANIMALS {
-        let mut a = quiet_field(46, GameMode::Survival);
+    let bamboo = block("minecraft:bamboo");
+    for (identifier, food, ..) in ANIMALS.into_iter().filter(|animal| animal.0 != SNIFFER) {
+        // Pandas want eight of bamboo around them.
+        let mut a = field(46, GameMode::Survival, 2, |pos| {
+            let grove = (-1..=4).contains(&pos.x) && (-4..=-3).contains(&pos.z);
+            (identifier == PANDA && grove && pos.y == 64).then_some(bamboo)
+        });
         let parents = [
             calm(&mut a, identifier, GROUND),
             calm(&mut a, identifier, GROUND + DVec3::X * 3.0),
@@ -271,10 +300,12 @@ fn wild_animals_have_babies_that_follow_and_grow_up() {
             .entity_mut(baby)
             .remove::<(RandomStrollGoal, AvoidMobTypeGoal)>();
         a.world().get_mut::<Position>(baby).unwrap().0 = GROUND + DVec3::X * 7.0;
-        let followed = (0..900).any(|_| {
-            a.ticks(1);
-            a.feet(baby).distance(GROUND) < 3.5
-        });
+        // A snifflet minds its own business.
+        let followed = identifier == SNIFFER
+            || (0..900).any(|_| {
+                a.ticks(1);
+                a.feet(baby).distance(GROUND) < 3.5
+            });
         assert!(followed, "{identifier} baby at {}", a.feet(baby));
 
         let remaining = |a: &mut Arena| {
@@ -290,7 +321,9 @@ fn wild_animals_have_babies_that_follow_and_grow_up() {
         a.move_player(feet + DVec3::X * 2.0);
         a.hold(food, 1);
         a.interact(baby);
-        assert_eq!(before - remaining(&mut a), 2400, "{identifier}: a tenth");
+        // Snifflets take twice as long to grow up.
+        let tenth = if identifier == SNIFFER { 4800 } else { 2400 };
+        assert_eq!(before - remaining(&mut a), tenth, "{identifier}: a tenth");
         a.hold("minecraft:golden_dandelion", 2);
         a.interact(baby);
         let paused = remaining(&mut a);
@@ -310,7 +343,8 @@ fn wild_animals_have_babies_that_follow_and_grow_up() {
 
 /// `type_family`; `health` and `hurt_on_condition`: lava kills it.
 /// `experience_reward` and `loot`: killed by a player it leaves 1 to 3
-/// experience, and the rabbit hide, meat and rarely its foot.
+/// experience, the rabbit hide, meat and rarely its foot, the panda bamboo,
+/// and the fox (`equipment`) what it carried.
 #[test]
 fn wild_animals_die_as_their_definitions_say() {
     for (identifier, ..) in ANIMALS {
@@ -322,7 +356,10 @@ fn wild_animals_die_as_their_definitions_say() {
         let families: (&[&str], &str) = match identifier {
             RABBIT => (&["rabbit", "mob"], "animal"),
             GOAT => (&["goat", "animal"], "mob"),
-            _ => (&["armadillo", "mob"], "animal"),
+            ARMADILLO => (&["armadillo", "mob"], "animal"),
+            FOX => (&["fox", "mob"], "animal"),
+            PANDA => (&["panda"], "mob"),
+            _ => (&["sniffer", "mob"], "animal"),
         };
         for family in families.0 {
             assert!(is_family(a.world(), mob, family), "{identifier} {family}");
@@ -350,13 +387,22 @@ fn wild_animals_die_as_their_definitions_say() {
         let world = a.world();
         let orbs: u32 = world.query::<&XpOrb>().iter(world).map(|o| o.value).sum();
         assert!((60..=180).contains(&orbs), "{identifier}: {orbs} from 60");
-        if identifier == RABBIT {
-            assert!(drops.contains("minecraft:rabbit"), "{drops:?}");
-            assert!(drops.contains("minecraft:rabbit_hide"), "{drops:?}");
-            drops.remove("minecraft:rabbit_foot");
-            assert_eq!(drops.len(), 2, "{drops:?}");
-        } else {
-            assert!(drops.is_empty(), "{identifier}: {drops:?}");
+        match identifier {
+            RABBIT => {
+                assert!(drops.contains("minecraft:rabbit"), "{drops:?}");
+                assert!(drops.contains("minecraft:rabbit_hide"), "{drops:?}");
+                drops.remove("minecraft:rabbit_foot");
+                assert_eq!(drops.len(), 2, "{drops:?}");
+            }
+            // One in five carries something when it appears, and drops it.
+            FOX => {
+                assert!(!drops.is_empty(), "no fox had an item");
+                for drop in &drops {
+                    assert!(FOX_ITEMS.contains(&drop.as_str()), "{drop}");
+                }
+            }
+            PANDA => assert_eq!(Vec::from_iter(drops), ["minecraft:bamboo"]),
+            _ => assert!(drops.is_empty(), "{identifier}: {drops:?}"),
         }
     }
 }
@@ -377,7 +423,9 @@ fn wild_animals_push_apart_and_despawn_far_from_players() {
         a.move_player(DVec3::new(200.5, SURFACE, 0.5));
         a.ticks(1);
         for mob in pair {
-            assert!(a.world().get_entity(mob).is_err(), "{identifier}");
+            // `persistent`: a sniffer never leaves.
+            let stays = a.world().get_entity(mob).is_ok();
+            assert_eq!(stays, identifier == SNIFFER, "{identifier}");
         }
     }
 }

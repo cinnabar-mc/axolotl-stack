@@ -6,6 +6,10 @@
 //! from a random parent, passes on a coat, genes ([`genetics`]), a pet's owner
 //! and mixed colours ([`pets`]), clears love mode on both, starts their
 //! `breed_cooldown` and spawns the `experience_reward.on_bred` experience.
+//! A mob whose `breedable` `causes_pregnancy` (the sniffer) has no baby then:
+//! the event it names for its mate makes it carry, and what it lays is up to
+//! that. A baby of a kind that trusts players (the fox) trusts who fed its
+//! parents ([`trust`]).
 //! Love mode ends [`constants::LOVE_TICKS`] after feeding. Both timers are
 //! deadlines on `TickCounter::current`; only love expiry has a visible
 //! effect (the hearts flag), so only `InLove` is removed when it runs out.
@@ -15,6 +19,7 @@ use std::sync::Arc;
 
 use bevy_ecs::message::{MessageCursor, Messages};
 use bevy_ecs::prelude::*;
+use glam::{DVec3, IVec3};
 use jolyne::valentine::actor_data_i_ds as ids;
 use rand::Rng;
 use serde_json::Value;
@@ -30,10 +35,12 @@ use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::definition::properties::ActorProperties;
 use crate::entity::mob::components::variant::appearance_id;
 use crate::entity::mob::components::{BreedableConfig, ExperienceRewardConfig, OffspringConfig};
+use crate::entity::mob::interaction::fire_self_event;
 use crate::entity::mob::interaction::interact::set_love_flag;
-use crate::entity::mob::life::{genetics, pets};
+use crate::entity::mob::life::{genetics, pets, trust};
 use crate::entity::mob::state::{BreedCooldown, Dead, InLove, MateRequest};
 use crate::entity::mob::{Inherited, MobKind, MobRegistry, constants, spawn_offspring};
+use crate::entity::systems::BlockSource;
 
 /// System (exclusive, `EntityLogicSet`): end expired love mode, then mate
 /// the requested pairs. This is the only reader of [`MateRequest`] and
@@ -95,43 +102,24 @@ fn mate(world: &mut World, MateRequest { a, b }: MateRequest, now: u64) {
         .and_then(|config| config.pairs.iter().find(|(mate, _)| mate.as_ref() == id_b))
         .map_or(id_a, |(_, baby)| baby.as_ref())
         .to_owned();
-    let properties = offspring
-        .map(|config| std::sync::Arc::clone(&config.property_inheritance))
-        .unwrap_or_default();
-    let offspring = offspring.cloned();
-    let extra_baby_chance = config_a.extra_baby_chance;
     let cooldowns = [config_a.breed_cooldown, config_b.breed_cooldown];
     let Some(position) = world.get::<Position>(a).map(|p| p.0) else {
         return;
     };
 
-    let owner = pets::owner_for_baby(world, a, b);
-    let extra = world.resource_mut::<EntityRandom>().0.r#gen::<f32>() < extra_baby_chance;
-    for _ in 0..1 + usize::from(extra) {
-        let [coat, marks] =
-            [ActorComponent::Variant, ActorComponent::MarkVariant].map(|component| {
-                inherited_look(world, [a, b], &baby_id, component, offspring.as_ref())
-            });
-        let inherited = Inherited {
-            groups: [coat.as_deref(), marks.as_deref()],
-            owner,
-        };
-        let baby = match spawn_offspring(world, &baby_id, position, inherited) {
-            Ok(baby) => baby,
-            Err(error) => {
-                warn!(baby = %baby_id, %error, "offspring could not be spawned");
-                return;
-            }
-        };
-        let parent = if world.resource_mut::<EntityRandom>().0.gen_bool(0.5) {
-            a
-        } else {
-            b
-        };
-        inherit_properties(world, parent, baby, &properties);
-        genetics::inherit(world, [a, b], baby);
-        pets::inherit_colour(world, [a, b], baby);
-        crate::entity::mob::mounts::stats::inherit(world, [a, b], baby);
+    // Read before the love ends: `config_a` borrows the world.
+    let pregnancy = config_a.causes_pregnancy.then(|| {
+        let events = &config_a.mate_events;
+        let event = events.iter().find(|(mate, _)| mate.as_ref() == id_b);
+        event.map(|(_, event)| event.clone())
+    });
+    if let Some(event) = pregnancy {
+        // Provisional: the mob that asked carries, its mate does not.
+        if let Some(event) = event {
+            fire_self_event(world, a, &event, Some(b));
+        }
+    } else if !bear(world, [a, b], &baby_id, position) {
+        return;
     }
     for (parent, cooldown) in [a, b].into_iter().zip(cooldowns) {
         world
@@ -149,6 +137,96 @@ fn mate(world: &mut World, MateRequest { a, b }: MateRequest, now: u64) {
         let amount = crate::entity::mob::combat::death::experience_reward(world, a, &expr);
         crate::entity::xp_orb::spawn_experience(world, position, amount);
     }
+}
+
+/// The coat of a baby from the spawn egg used on `parent`, when the parent's
+/// definition says how often a coat mutates: without one an axolotl's baby
+/// would be the rare blue. Provisional: Java Edition breeds the mob with
+/// itself.
+pub(crate) fn egg_coat(world: &mut World, parent: Entity) -> Option<Arc<str>> {
+    let config = world.get::<OffspringConfig>(parent)?.clone();
+    if config.variant_mutation <= 0.0 {
+        return None;
+    }
+    let kind = Arc::clone(&world.get::<MobKind>(parent)?.0.identifier);
+    let parents = [parent, parent];
+    inherited_look(
+        world,
+        parents,
+        &kind,
+        ActorComponent::Variant,
+        Some(&config),
+    )
+}
+
+/// Two parents have their babies at `position`; `false` when one could not be
+/// spawned.
+fn bear(world: &mut World, [a, b]: [Entity; 2], baby_id: &str, position: DVec3) -> bool {
+    let offspring = world.get::<OffspringConfig>(a);
+    let properties = offspring
+        .map(|config| std::sync::Arc::clone(&config.property_inheritance))
+        .unwrap_or_default();
+    let offspring = offspring.cloned();
+    let extra_baby_chance = world
+        .get::<BreedableConfig>(a)
+        .map_or(0.0, |config| config.extra_baby_chance);
+    let owner = pets::owner_for_baby(world, a, b);
+    let feeders = trust::feeders(world, [a, b]);
+    let extra = world.resource_mut::<EntityRandom>().0.r#gen::<f32>() < extra_baby_chance;
+    for _ in 0..1 + usize::from(extra) {
+        let [coat, marks] = [ActorComponent::Variant, ActorComponent::MarkVariant]
+            .map(|component| inherited_look(world, [a, b], baby_id, component, offspring.as_ref()));
+        let inherited = Inherited {
+            groups: [coat.as_deref(), marks.as_deref()],
+            owner,
+        };
+        let baby = match spawn_offspring(world, baby_id, position, inherited) {
+            Ok(baby) => baby,
+            Err(error) => {
+                warn!(baby = %baby_id, %error, "offspring could not be spawned");
+                return false;
+            }
+        };
+        let parent = if world.resource_mut::<EntityRandom>().0.gen_bool(0.5) {
+            a
+        } else {
+            b
+        };
+        inherit_properties(world, parent, baby, &properties);
+        genetics::inherit(world, [a, b], baby);
+        pets::inherit_colour(world, [a, b], baby);
+        trust::born_to(world, baby, &feeders);
+        crate::entity::mob::mounts::stats::inherit(world, [a, b], baby);
+    }
+    true
+}
+
+/// Whether the blocks around `mob` suit `config` (a panda wants eight of
+/// bamboo within five blocks). Reads at most the box of the largest radius,
+/// 33 blocks a side, and only until enough are found.
+pub fn surroundings_suit(world: &World, mob: Entity, config: &BreedableConfig) -> bool {
+    let Some(feet) = world.get::<Position>(mob).map(|p| p.0) else {
+        return false;
+    };
+    let origin = feet.floor().as_ivec3();
+    config.surroundings.iter().all(|needed| {
+        let reach = -needed.radius..=needed.radius;
+        let cells = reach.clone().flat_map(|y| {
+            let reach = reach.clone();
+            reach
+                .clone()
+                .flat_map(move |x| reach.clone().map(move |z| IVec3::new(x, y, z)))
+        });
+        let wanted = |state: u32| {
+            let mut blocks = needed.blocks.iter();
+            blocks.any(|&(first, last)| (first..=last).contains(&state))
+        };
+        let found = cells
+            .filter(|&cell| world.block_at(origin + cell).is_some_and(wanted))
+            .take(needed.count as usize)
+            .count();
+        found == needed.count as usize
+    })
 }
 
 /// The component group a baby takes its look (`component`: its

@@ -74,6 +74,11 @@ tick are applied by the game tick before the player is saved and despawned; what
 still had queued beyond that tick's budget is dropped (the count is logged at debug),
 since the client has gone and there is no prediction left to keep in step.
 
+An account plays in one session at a time. A join leases the account before it reads the player's record, and the
+tick loop gives it back once the leaving player is saved and despawned. Until then another login with that account
+is refused with a `Disconnect` (reason `Loggedinotherlocation`), also right after a lost connection
+([decision 0113](../../docs/decisions/0113-lease-an-account-to-one-session.md)).
+
 Queued packets are also bounded in bytes (`network/inbound.rs`,
 [decision 0078](../../docs/decisions/0078-bound-inbound-memory-by-decoded-size.md)). Before a
 packet is decoded, its session is charged the most memory it can decode to (48 bytes per
@@ -642,12 +647,12 @@ does. The catalog is compiled once, not rebuilt from JSON for each player.
 index by item). At the end of a tick `unlock_recipes` visits the players whose
 inventory changed, looks up the items the main inventory has more of, and sends
 one `UnlockedRecipes` with what is new; an item that only moves, over the cursor
-or the off hand too, is not. Getting into water unlocks the boats. The book is
-saved in `PlayerData::unlocked_recipes`. The `recipesUnlock` game rule turns it
-off.
-With `doLimitedCrafting` on, a craft request for a recipe the player has not
-unlocked is refused before the grid is read. The rules and their BDS evidence
-are in the module's documentation.
+or the off hand too, is not. A tick after the player got into water
+`unlock_in_water` sends the boats. The book is saved in
+`PlayerData::unlocked_recipes`. The `doLimitedCrafting` game rule turns
+unlocking off; `recipesUnlock` changes nothing, and no craft is refused for a
+locked recipe, as on BDS. The rules and their BDS evidence are in the module's
+documentation.
 
 The full 1.26.51 capture acceptance test exercises a real `GameServer` player
 spawn and encodes/decodes the actual outbound advertisement. It compares every
@@ -759,10 +764,10 @@ they become (the measured table `unastar-data/data/measured/infested_blocks.json
 decision 0059), which faces and how soon by distribution over seeded runs,
 and the wake-up scan's order, range, cadence and stopping coin, the released
 silverfish's position and mobGriefing turning woken blocks back into stone.
-A survival player who breaks an infested block lets a silverfish out too, but
-not with Silk Touch, with doTileDrops off or on peaceful
-(`server/game/blocks/infested_tests.rs` replays
-`unastar-data/data/measured/infested/infested_break.json`).
+A survival player who breaks an infested block, an explosion and a command's
+`destroy` let a silverfish out too, but not with Silk Touch, with doTileDrops off
+or on peaceful (`server/game/blocks/infested_tests.rs` and `destroyed_tests.rs`
+replay `unastar-data/data/measured/infested/`).
 The creeper (`sweep.py creeper`, distilled by
 `tools/bds-sweep/creeper_fixture.py` into
 `src/entity/mob/ai/testdata/bds-1.26.51-creeper.json`) is replayed by
@@ -771,7 +776,8 @@ chases and never hits), the sensor lighting and putting out its fuse (ranges
 between the collision boxes; the sensor reads before the AI), the stop on the
 tick it lights, the hiss two ticks later, flint and steel, and the explosion
 30 ticks after the light at its feet (power 3, charged 6, no blocks without
-mobGriefing). A fuse burns in each of the actor's ticks and a new actor has
+mobGriefing). What it deals is measured from 1.62 above its feet and replayed by
+`server/game/explosion/tests/round2/live/creeper.rs`. A fuse burns in each of the actor's ticks and a new actor has
 none in the tick it spawned, so primed TNT keeps its 81 ticks.
 
 The slime and the magma cube (`sweep.py slime --client-capture`: calm hops of
@@ -827,6 +833,16 @@ carrot are provisional. Their parts are shared: the skip control (`mob::ai::skip
 `ram_attack`, `jump_to_block`, the three timer flags, `mob::life::{entity_sensor, attack_cooldown, genetics}`.
 Horns, alleles, coats and a full rabbit's appetite are saved in the tags of BDS's records
 (`mob::life::wild_records`).
+
+The fox, the panda and the sniffer (`src/entity/mob/tests/{fox,panda,sniffer,wild_facets}.rs`) equal
+their native summons; nothing else of them is captured, so the parity rows list much of what they do
+as provisional. A fox carries one item in its main hand and trusts the players who fed its parents,
+saved by UUID (`mob::life::trust`); a panda's food is in its hand too. A sniffer lays its egg as an
+item, and the placed egg keeps its cracks in the block and its time in memory
+(`server::game::growth::sniffer_egg`): one whose chunk was unloaded waits its current crack out again.
+Shared parts for later mobs: `giveable`, `scheduler`, `is_pregnant` with `breedable`'s
+`causes_pregnancy` and `environment_requirements`, `raid_garden` on plants with berries, and filters
+that ask about a block (`components::block_filter`).
 
 The wolf, the cat and the ocelot follow their definitions; only their summons are
 compared with BDS (`src/entity/mob/tests/{pets,cats}.rs`), as no capture has a
@@ -890,6 +906,17 @@ poisons through `minecraft:mob_effect` (`mob::ai::effect_aura`). A water bucket
 used on a fish keeps its saved record in the item and gives the same fish back
 (`item_use::fish_bucket`). Schools, squids and flopping are not measured on BDS;
 `docs/research/mob-runtime-constants.md` lists the provisional values.
+
+The dolphin, axolotl, turtle and frog live on both sides of the shore. With
+`minecraft:movement.amphibious` a mob's paths lead over land and through water;
+the goals that look for water, land or a nest (`mob::ai::shore`) read a bounded
+number of blocks a tick. Out of water and rain `minecraft:drying_out_timer`
+(`mob::life::drying`) runs down. A turtle or frog that mates gets pregnant and
+lays eggs or spawn; `server::game::eggs` cracks, hatches and tramples them, and
+zombies seek turtle eggs out. The axolotl plays dead (`mob::ai::play_dead`), the
+frog eats small slimes and magma cubes (`mob::ai::frog`), the dolphin comes up
+for air, leaps and swims with players (`mob::ai::dolphin`). Their summons match
+BDS; none of what they do was swept, so their parity rows list it as provisional.
 
 Flyers with a path carry `minecraft:navigation.hover` (they stay up) or
 `minecraft:navigation.fly` (they come down when they have nowhere to go). Every
@@ -1329,8 +1356,10 @@ still until a block beside it changes or a bucket places it (`liquids::place_sou
 nether). Flow, falling, the drop search, sources between two sources, obsidian, cobblestone,
 stone and basalt follow the measured rules; per block, a liquid breaks it, fills its liquid
 layer or stays out (`unastar_data::liquids`). Concrete powder with water above or beside it
-hardens (measured for a source beside it, lava does nothing). A block that holds water keeps the water it is set
-into, and air set over it leaves the water as a source. Ticks crossing into another chunk land
+hardens: at once where it is set or lands, a tick after water came to it, and in mid-fall in the
+first water with more water above or beside it; water inside a waterlogged block does nothing to
+it, nor does lava (`liquids/tests/powder.rs` replays the sweeps). A block that holds water keeps the
+water it is set into, and air set over it leaves the water as a source. Ticks crossing into another chunk land
 early by BDS's random chunk order; changes are sent once per tick, batched per subchunk. Not
 modelled: BDS's order for ticks due in the same game tick, nether water evaporation, bubble
 columns and sponges.
@@ -1497,7 +1526,7 @@ scenarios); "public reference" rows are not measured yet and are listed in
 | Tool wear: mining (swords, mace, trident 2; other tools and shears 1; non-tools 0), melee (swords, mace, trident, spears 1; other tools 2), bow and crossbow shots, Unbreaking, break sound | done | BDS mining and attack sweeps (`unastar-data/data/measured/`) for mining and melee wear; Unbreaking and sounds are public references |
 | Break time: tier speed, Efficiency (not on a sword's cobweb speed), Haste `(1 + 0.2L) × 1.2^L`, Mining Fatigue `0.21^L`, harvestability divisor | done | BDS mining sweep, every measured cell within ±1 tick (`server/game/mining/measured_tests.rs`); airborne, riding and underwater divisors are public references |
 | Melee damage: measured per item, Sharpness +1.25 per level truncated to whole points | done | BDS attack sweep (`entity/mob/combat/hit/measured_tests.rs`); critical hits, Strength and the sprint and Knockback pushes as in the PvP sweep |
-| Weapon enchantments (Smite, Bane of Arthropods, Impaling, Fire Aspect, Breach, Density, Wind Burst), a mace's smash, Thorns, the protection enchantments by cause, Power, Punch, Flame, Infinity, Multishot, Piercing, Quick Charge, Mending, the curses, the turtle helmet | done, numbers provisional | `entity/mob/combat/enchant.rs`, `enchant_armour.rs`, `entity/projectile/enchanted.rs`, `server/game/mending.rs`: Minecraft Wiki numbers, listed in the parity row `crafting.enchantments`; a level counts at most as the highest vanilla one |
+| Weapon enchantments (Smite, Bane of Arthropods, Impaling, Fire Aspect, Breach, Density, Wind Burst), a mace's smash, Thorns, the protection enchantments by cause, Power, Punch, Flame, Infinity, Multishot, Piercing, Quick Charge, Mending, the curses, the turtle helmet | done, numbers provisional | `entity/mob/combat/enchant.rs`, `enchant_armour.rs`, `entity/projectile/enchanted.rs`, `server/game/mending.rs`: Minecraft Wiki numbers, listed in the parity row `crafting.enchantments` (which causes armour and the protection enchantments reduce, and the 80 % cap, are measured: `unastar_data::armour_causes`); a level counts at most as the highest vanilla one |
 | A mob's armour, worn and its own, reduces damage | done | husks in netherite against TNT (`server/game/explosion/tests/round2/live.rs`); only the husk's own points are measured |
 | Melee reach (6 blocks from the eye to the mob's box) and a killing hit showing only the death | done | BDS spear capture (`entity/mob/combat/hit/spear_tests.rs`): a sword hit 5.55 blocks away lands, 6.55 does not |
 | Item cooldowns (`minecraft:cooldown`): a spear's attack cooldown starts on a hit and on a jab that hits nothing, `PlayerStartItemCooldown` with the category, every hit and jab of that category refused while it runs | done | BDS spear capture (`entity/mob/combat/hit/spear_tests.rs`); the ender pearl and the wind charge start theirs when thrown |

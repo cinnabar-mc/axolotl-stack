@@ -9,7 +9,7 @@ use bevy_ecs::prelude::*;
 use thiserror::Error;
 use unastar_data::actor_components::body;
 
-use super::common::{insert, insert_infallible};
+use super::common::insert_infallible;
 use super::hostile::controls;
 use super::movement::BasicMovementConfig;
 use crate::entity::definition::{
@@ -25,8 +25,6 @@ pub enum SwimError {
     /// is not measured.
     #[error("movement.sway sway_amplitude {0} is not implemented (only 0 is)")]
     Sway(f32),
-    #[error("flocking in_water false is not implemented: only swimmers flock")]
-    FlockingInAir,
 }
 
 impl ComponentError for SwimError {}
@@ -81,7 +79,9 @@ pub struct SwimIdleGoal {
 }
 
 /// `minecraft:flocking`: how a swimmer keeps to its school. The minimum and
-/// maximum heights and the low flock limit are not used yet.
+/// maximum heights and the low flock limit are not used yet, nor `in_water`:
+/// only the swim control flocks, so the dolphin, which authors `false`,
+/// flocks in water like the fish.
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
 pub struct FlockingConfig {
     pub influence_radius: f64,
@@ -150,11 +150,8 @@ squid_goals! {
     SquidStrandedGoal = BehaviorSquidOutOfWater;
 }
 
-fn compile_flocking(b: body::Flocking) -> Result<FlockingConfig, SwimError> {
-    if !b.in_water {
-        return Err(SwimError::FlockingInAir);
-    }
-    Ok(FlockingConfig {
+fn compile_flocking(b: body::Flocking) -> FlockingConfig {
+    FlockingConfig {
         influence_radius: f64::from(b.influence_radius.max(0.0)),
         neighbours: usize::try_from(b.high_flock_limit.saturating_sub(1))
             .unwrap_or(0)
@@ -171,7 +168,7 @@ fn compile_flocking(b: body::Flocking) -> Result<FlockingConfig, SwimError> {
         block_distance: f64::from(b.block_distance.max(0.0)),
         block_weight: f64::from(b.block_weight),
         breach_influence: f64::from(b.breach_influence),
-    })
+    }
 }
 
 /// Register the swimming component kinds.
@@ -225,6 +222,6 @@ pub fn register_component_kinds(
         success_rate: b.success_rate,
         idle_ticks: ticks(b.idle_time),
     })?;
-    insert(builder, compile_flocking)?;
+    insert_infallible(builder, compile_flocking)?;
     register_squid_goals(builder)
 }

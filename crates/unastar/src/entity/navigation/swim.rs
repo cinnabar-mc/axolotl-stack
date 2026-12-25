@@ -11,7 +11,10 @@
 //! cell with one. From any node the search tries the six axial cells, then
 //! the twelve diagonals made of two axial steps when both steps are nodes;
 //! a land node one block up a side is a step out of the water when the
-//! body fits above the node it leaves.
+//! body fits above the node it leaves. A search that starts on dry land
+//! (`starts_dry`) also steps down a side by one block, off a bank and into the
+//! water; a mob that only wades does not. A body wider than
+//! a block (the turtle) takes such a step over as many cells as it overhangs.
 //!
 //! Search is best first on the distance travelled between cell centres plus
 //! [`PATH_ESTIMATE_WEIGHT`] times the straight distance left. The goal is
@@ -48,6 +51,8 @@ pub(crate) struct SwimPathRequest {
     pub start: DVec3,
     /// The target's feet.
     pub goal: DVec3,
+    /// The mob starts out of the water: from land its way may lead down banks.
+    pub starts_dry: bool,
     pub width: f64,
     pub height: f64,
     /// Nodes farther than this from the start (Chebyshev, blocks) are not
@@ -171,11 +176,16 @@ impl<F: Fn(IVec3) -> SwimCell> Search<'_, F> {
         })
     }
 
+    /// Whether the body at `cell` touches no collision shape.
+    fn fits(&mut self, cell: IVec3) -> bool {
+        self.body(cell, |_, kind| kind != SwimCell::Solid)
+    }
+
     fn land_node(&mut self, cell: IVec3) -> bool {
         if !self.request.can_walk || self.cell(cell - IVec3::Y) != SwimCell::Solid {
             return false;
         }
-        self.body(cell, |_, kind| kind != SwimCell::Solid)
+        self.fits(cell)
     }
 
     /// The node kind at `cell` (`Some(true)` land, `Some(false)` water).
@@ -189,7 +199,9 @@ impl<F: Fn(IVec3) -> SwimCell> Search<'_, F> {
         }
     }
 
-    fn neighbours(&mut self, from: IVec3, out: &mut Vec<(IVec3, bool)>) {
+    /// The nodes next to `from`, a land node or not (`on_land`), with their
+    /// kinds.
+    fn neighbours(&mut self, from: IVec3, on_land: bool, out: &mut Vec<(IVec3, bool)>) {
         let mut axial = [None; 6];
         for (k, axis) in AXES.iter().enumerate() {
             axial[k] = self.node(from + *axis);
@@ -211,12 +223,25 @@ impl<F: Fn(IVec3) -> SwimCell> Search<'_, F> {
         }
         // Out of the water: a land node one block up a side, when the body
         // fits one block above the node it leaves.
-        let (_, _, rows) = self.footprint;
+        let (low, high, rows) = self.footprint;
+        let span = 1 + high.max(-low);
         if self.request.can_walk && self.cell(from + IVec3::Y * rows) != SwimCell::Solid {
             for axis in &AXES[2..] {
-                let cell = from + *axis + IVec3::Y;
-                if self.land_node(cell) {
+                let cell = from + *axis * span + IVec3::Y;
+                let clear = (1..span).all(|k| self.fits(from + *axis * k + IVec3::Y));
+                if clear && self.land_node(cell) {
                     out.push((cell, true));
+                }
+            }
+        }
+        // Down a bank: a node one block down a side the body fits through.
+        if on_land {
+            for axis in &AXES[2..] {
+                let cell = from + *axis * span - IVec3::Y;
+                if (1..=span).all(|k| self.fits(from + *axis * k))
+                    && let Some(land) = self.node(cell)
+                {
+                    out.push((cell, land));
                 }
             }
         }
@@ -277,9 +302,10 @@ pub(crate) fn find_swim_path(
     };
     let start = request.start.floor().as_ivec3();
     let goal = request.goal.floor().as_ivec3();
+    let starts_on_land = request.starts_dry && search.node(start) == Some(true);
     scratch.nodes.push(Node {
         cell: start,
-        land: false,
+        land: starts_on_land,
         parent: None,
         cost: 0.0,
         closed: false,
@@ -310,7 +336,9 @@ pub(crate) fn find_swim_path(
             best = (left, open.node);
         }
         neighbours.clear();
-        search.neighbours(node.cell, &mut neighbours);
+        // Only a search from dry land steps down: one from the water, deep or
+        // not, is the drowned's, replayed against BDS without it.
+        search.neighbours(node.cell, starts_on_land && node.land, &mut neighbours);
         for &(cell, land) in &neighbours {
             let offset = (cell - start).abs();
             if offset.max_element() > request.max_range {
@@ -425,6 +453,7 @@ mod tests {
         SwimPathRequest {
             start,
             goal,
+            starts_dry: false,
             width: 0.6,
             height: 1.9,
             max_range: 32,
@@ -466,6 +495,63 @@ mod tests {
         let last = out.waypoints.last().unwrap();
         assert_eq!(last.feet, DVec3::new(2.5, 6.0, 0.5));
         assert_eq!(last.movement, WalkMovement::Walk);
+    }
+
+    /// A bank one block above the water: from the sand into the pool and back.
+    #[test]
+    fn an_amphibious_body_crosses_the_shore_both_ways() {
+        let shore = |cell: IVec3| {
+            if cell.y < 0 || cell.z.abs() > 4 || (cell.x < 8 && cell.y < 6) {
+                SwimCell::Solid
+            } else if cell.y < 6 {
+                SwimCell::Water
+            } else {
+                SwimCell::Air
+            }
+        };
+        let (bank, pool) = (DVec3::new(3.5, 6.0, 0.5), DVec3::new(12.5, 2.0, 0.5));
+        for (from, to, lands) in [(bank, pool, false), (pool, bank, true)] {
+            let mut scratch = SwimScratch::default();
+            let mut out = WalkNavigation::default();
+            let turtle = SwimPathRequest {
+                starts_dry: from == bank,
+                width: 1.2,
+                height: 0.4,
+                ..request(from, to)
+            };
+            let outcome = find_swim_path(turtle, &mut scratch, &mut out, shore);
+            assert_eq!(outcome, WalkPathOutcome::Found, "{from} to {to}");
+            let last = out.waypoints.last().unwrap();
+            assert_eq!(last.feet, to);
+            assert_eq!(last.movement == WalkMovement::Walk, lands);
+        }
+    }
+
+    /// A shelf under one block of water beside a deep pool: a mob wading on it
+    /// finds no way down, as the drowned's searches always did; one on dry
+    /// land does.
+    #[test]
+    fn a_wading_body_does_not_step_down() {
+        let shelf = |cell: IVec3| {
+            if cell.y < 0 || cell.z.abs() > 4 || (cell.x < 8 && cell.y < 5) {
+                SwimCell::Solid
+            } else if cell.y < 6 {
+                SwimCell::Water
+            } else {
+                SwimCell::Air
+            }
+        };
+        let goal = DVec3::new(12.5, 1.0, 0.5);
+        for (starts_dry, found) in [(false, false), (true, true)] {
+            let mut scratch = SwimScratch::default();
+            let mut out = WalkNavigation::default();
+            let wader = SwimPathRequest {
+                starts_dry,
+                ..request(DVec3::new(3.5, 5.0, 0.5), goal)
+            };
+            let outcome = find_swim_path(wader, &mut scratch, &mut out, shelf);
+            assert_eq!(outcome == WalkPathOutcome::Found, found, "{starts_dry}");
+        }
     }
 
     #[test]

@@ -699,6 +699,26 @@ pub const TAMEABLE_PROBABILITY: f32 = 1.0;
 
 /// `heal_amount` 1.
 pub const HEALABLE_HEAL_AMOUNT: f32 = 1.0;
+// minecraft:bribeable (Mojang form `minecraft_bribeable.form.json`)
+
+/// `bribe_cooldown` 2 seconds.
+pub const BRIBE_COOLDOWN: f32 = 2.0;
+
+// minecraft:combat_regeneration (Mojang form `minecraft_combat_regeneration.form.json`)
+
+/// `regeneration_duration` 5 seconds.
+pub const COMBAT_REGENERATION_DURATION: f32 = 5.0;
+
+// minecraft:giveable (Mojang form `minecraft_giveable.form.json`)
+
+/// `cooldown` 0 seconds.
+pub const GIVEABLE_COOLDOWN: f32 = 0.0;
+
+// minecraft:scheduler (Mojang form `minecraft_scheduler.form.json`, which
+// publishes the fields without defaults; the fox authors 0 for both)
+
+/// `min_delay_secs` and `max_delay_secs` 0.
+pub const SCHEDULER_DELAY_SECS: f32 = 0.0;
 
 // minecraft:buoyant (Mojang form `minecraft_buoyant.form.json`)
 
