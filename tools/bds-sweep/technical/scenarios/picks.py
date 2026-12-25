@@ -1,5 +1,5 @@
 """The `picks` group: the blocks whose name /give refuses, and a few it knows for comparison. `ONLY=bed,air` plays
-those, `BLOCKS=all` every block."""
+those, `BLOCKS=all` every block, `WITHOUT=unknown` leaves one out."""
 
 import json
 import os
@@ -19,6 +19,7 @@ def extras() -> dict:
         blocks = [name for name in blocks if name not in given or name in KNOWN]
     if only := os.environ.get('ONLY'):
         blocks = only.split(',')
+    blocks = [name for name in blocks if name not in os.environ.get('WITHOUT', '').split(',')]
     return {'players': ['BDSSweep', *(f'Placer{n}' for n in range(1, 8))], 'shared': {'blocks': blocks}}
 
 
