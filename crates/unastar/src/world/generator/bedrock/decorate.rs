@@ -147,6 +147,16 @@ impl Decorator {
         biomes: &BiomeSet,
     ) {
         self.run(world, chunk_x, chunk_z, biomes, &Pass::ALL[1..]);
+        if self.dimension == JavaDimension::Overworld {
+            let ctx = &mut Ctx {
+                world,
+                // Neither ice nor snow draws anything.
+                rng: &mut BedrockRandom::new(0),
+                noise: &self.noise,
+                seed: self.seed,
+            };
+            super::builtin::legacy_ice_feature(ctx, BlockPos::new(chunk_x * 16, 0, chunk_z * 16));
+        }
     }
 }
 

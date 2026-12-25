@@ -3,7 +3,9 @@
 //! Frozen-ocean temperature uses fixed native MT19937 simplex fields, matching
 //! every water/ice classification in the BDS fixture. The noises that
 //! `noise_gradient` builders name are Java's, seeded as Java seeds them: at seeds
-//! 12345 and 1 the bands of BDS's sulfur caves follow them. Other fields remain
+//! 12345 and 1 the bands of BDS's sulfur caves follow them. So are the three of the
+//! icebergs: Java's formula names 1,999 of the 2,025 columns that rise from BDS's
+//! frozen oceans in the seed-12345 biome fixtures, at their height. Other fields remain
 //! world/name-seeded "normal noise" models ([`DoublePerlinNoise`]); their exact
 //! BDS seeding and frequencies remain unmeasured.
 //!
@@ -18,7 +20,7 @@ use super::super::rng::BedrockRandom;
 use super::super::simplex::SimplexNoise;
 use super::{BiomeData, Builder, NoiseGradient};
 use unastar_noise::{
-    DoublePerlinNoise, NativeDoublePerlinNoise, PositionalRandomFactory, Xoroshiro128,
+    DoublePerlinNoise, NativeDoublePerlinNoise, NoiseRef, PositionalRandomFactory, Xoroshiro128,
 };
 
 /// Lowest octave `unastar_noise` can seed (it carries the octave hashes of
@@ -123,12 +125,10 @@ pub struct SurfaceNoises {
     band_offset: Normal,
     /// Badlands band colours, indexed by `y mod 64`.
     bands: [Band; BAND_COUNT],
-    /// Eroded badlands pillar shape and roof.
-    pillar: Normal,
-    pillar_roof: Normal,
-    /// Frozen ocean iceberg shape and roof.
-    iceberg: Normal,
-    iceberg_roof: Normal,
+    /// Java's noises of the eroded badlands: surface, pillar and roof.
+    pillars: [NativeDoublePerlinNoise; 3],
+    /// Java's iceberg noises: surface, pillar and roof.
+    icebergs: [NativeDoublePerlinNoise; 3],
     /// Unmeasured world-seeded patch model for swamp puddles/nether beaches.
     /// Frozen ocean instead uses the measured fixed biome-info field above.
     biome_info: Normal,
@@ -170,16 +170,27 @@ impl SurfaceNoises {
             }
         }
         let single = [1.0];
-        let four = [1.0, 1.0, 1.0, 1.0];
+        let java = |noises: [NoiseRef; 3]| {
+            noises.map(|noise| {
+                let params = noise.params();
+                let mut rng = random.from_hash(params.hash);
+                NativeDoublePerlinNoise::new_java(&mut rng, params.amplitudes, params.first_octave)
+            })
+        };
         Self {
             surface: Normal::new(seed, "minecraft:surface", -2, &[1.0, 1.0, 1.0]),
             band_offset: Normal::new(seed, "minecraft:clay_bands_offset", 0, &single),
             bands: generate_bands(&mut named_rng(seed, "minecraft:clay_bands")),
-            // Classic pillar noise: four octaves, highest one at the 1/4 input scale.
-            pillar: Normal::new(seed, "minecraft:badlands_pillar", -3, &four),
-            pillar_roof: Normal::new(seed, "minecraft:badlands_pillar_roof", 0, &single),
-            iceberg: Normal::new(seed, "minecraft:iceberg_pillar", -3, &four),
-            iceberg_roof: Normal::new(seed, "minecraft:iceberg_pillar_roof", 0, &single),
+            pillars: java([
+                NoiseRef::BadlandsSurface,
+                NoiseRef::BadlandsPillar,
+                NoiseRef::BadlandsPillarRoof,
+            ]),
+            icebergs: java([
+                NoiseRef::IcebergSurface,
+                NoiseRef::IcebergPillar,
+                NoiseRef::IcebergPillarRoof,
+            ]),
             biome_info: Normal::new(seed, "minecraft:biome_info", 0, &single),
             capped_floor: Normal::new(seed, "minecraft:capped_floor", 0, &single),
             capped_ceiling: Normal::new(seed, "minecraft:capped_ceiling", 0, &single),
@@ -206,48 +217,39 @@ impl SurfaceNoises {
         self.bands[(y + offset).rem_euclid(BAND_COUNT as i32) as usize]
     }
 
-    /// Eroded badlands pillar noise (classic 1/4 input scale).
+    /// How strongly a pillar of the eroded badlands rises; none at 0 or less.
     #[inline]
     pub(super) fn pillar(&self, x: i32, z: i32) -> f64 {
-        self.pillar.at_2d(x as f64 * 0.25, z as f64 * 0.25)
+        let surface = Self::java_2d(&self.pillars[0], x, z, 1.0) * 8.25;
+        surface
+            .abs()
+            .min(Self::java_2d(&self.pillars[1], x, z, 0.2) * 15.0)
     }
 
-    /// Eroded badlands pillar roof noise (classic 1/512 input scale).
+    /// The roof noise of a pillar, from 0.
     #[inline]
     pub(super) fn pillar_roof(&self, x: i32, z: i32) -> f64 {
-        self.pillar_roof.at_2d(x as f64 / 512.0, z as f64 / 512.0)
+        (Self::java_2d(&self.pillars[2], x, z, 0.75) * 1.5).abs()
     }
 
-    /// Iceberg noise (classic 0.1 input scale).
+    /// How far an iceberg rises, before its roof cuts it off; none at 1.8 or less.
     #[inline]
     pub(super) fn iceberg(&self, x: i32, z: i32) -> f64 {
-        self.iceberg.at_2d(x as f64 * 0.1, z as f64 * 0.1)
+        let surface = Self::java_2d(&self.icebergs[0], x, z, 1.0) * 8.25;
+        surface
+            .abs()
+            .min(Self::java_2d(&self.icebergs[1], x, z, 1.28) * 15.0)
     }
 
-    /// Iceberg roof noise (classic 1/10.24 input scale).
+    /// The roof noise of an iceberg, from 0.
     #[inline]
     pub(super) fn iceberg_roof(&self, x: i32, z: i32) -> f64 {
-        self.iceberg_roof
-            .at_2d(x as f64 * 0.097_656_25, z as f64 * 0.097_656_25)
+        (Self::java_2d(&self.icebergs[2], x, z, 1.17) * 1.5).abs()
     }
 
-    /// Measured native frozen-ocean warm patches: fixed MT3456 octave field
-    /// plus MT2345 biome info. Keep the f32 weights/input scaling in order.
-    pub(super) fn frozen_temperature(&self, x: i32, z: i32, base: f32) -> f32 {
-        const WARM_PATCH: f32 = 0.2;
-        const WEIGHT: f32 = 1.0 / 7.0;
-        let (x, z) = (x as f32, z as f32);
-        let (fx, fz) = (x * 0.05, z * 0.05);
-        let a = FROZEN_TEMPERATURE[0].get_value_2d(fx, fz) * WEIGHT;
-        let b = FROZEN_TEMPERATURE[1].get_value_2d(fx * 0.5, fz * 0.5) * (WEIGHT * 2.0);
-        let c = FROZEN_TEMPERATURE[2].get_value_2d(fx * 0.25, fz * 0.25) * (WEIGHT * 4.0);
-        let large = (a + b + c) * 7.0;
-        let small = BIOME_INFO_NOISE.get_value_2d(x * 0.2, z * 0.2);
-        if large + small < 0.3 && BIOME_INFO_NOISE.get_value_2d(x * 0.09, z * 0.09) < 0.8 {
-            WARM_PATCH
-        } else {
-            base
-        }
+    #[inline]
+    fn java_2d(noise: &NativeDoublePerlinNoise, x: i32, z: i32, scale: f64) -> f64 {
+        noise.sample_java(f64::from(x) * scale, 0.0, f64::from(z) * scale)
     }
 
     /// Swamp puddle noise (classic 1/4 input scale); puddles where positive.
@@ -296,6 +298,25 @@ impl SurfaceNoises {
     #[cfg(test)]
     pub(super) fn bands(&self) -> &[Band; BAND_COUNT] {
         &self.bands
+    }
+}
+
+/// Measured native frozen-ocean warm patches: fixed MT3456 octave field
+/// plus MT2345 biome info. Keep the f32 weights/input scaling in order.
+pub(in super::super) fn frozen_temperature(x: i32, z: i32, base: f32) -> f32 {
+    const WARM_PATCH: f32 = 0.2;
+    const WEIGHT: f32 = 1.0 / 7.0;
+    let (x, z) = (x as f32, z as f32);
+    let (fx, fz) = (x * 0.05, z * 0.05);
+    let a = FROZEN_TEMPERATURE[0].get_value_2d(fx, fz) * WEIGHT;
+    let b = FROZEN_TEMPERATURE[1].get_value_2d(fx * 0.5, fz * 0.5) * (WEIGHT * 2.0);
+    let c = FROZEN_TEMPERATURE[2].get_value_2d(fx * 0.25, fz * 0.25) * (WEIGHT * 4.0);
+    let large = (a + b + c) * 7.0;
+    let small = BIOME_INFO_NOISE.get_value_2d(x * 0.2, z * 0.2);
+    if large + small < 0.3 && BIOME_INFO_NOISE.get_value_2d(x * 0.09, z * 0.09) < 0.8 {
+        WARM_PATCH
+    } else {
+        base
     }
 }
 
@@ -376,7 +397,6 @@ mod tests {
             .iter()
             .find(|biome| biome.identifier == "minecraft:frozen_ocean")
             .unwrap();
-        let noises = SurfaceNoises::new(fixture.seed);
         let mut covered = [false; 2];
         for chunk in &fixture.chunks {
             for column in 0..256 {
@@ -391,7 +411,7 @@ mod tests {
                 let expected_ice = block == "minecraft:ice";
                 covered[usize::from(expected_ice)] = true;
                 assert_eq!(
-                    super::super::local_temperature(&noises, biome, x, z) < 0.15,
+                    super::super::local_temperature(biome, x, z) < 0.15,
                     expected_ice,
                     "native frozen-ocean surface at ({x}, {}, {z})",
                     chunk.surface[column]

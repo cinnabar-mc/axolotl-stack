@@ -29,7 +29,7 @@ Java's 48-bit random. Checked against the saved blocks of seeds 12345 and 1 (tes
 |---|---|---|
 | Chunk of the start | cell of the grid and salt | 32 of 32 |
 | Which camp, where the biome suits several | start chunk | 9 of 9 |
-| Rotation, first piece, all further pieces | start chunk, anew | 95 of 95 pieces |
+| Rotation, first piece, all further pieces | start chunk, anew | 98 of 98 pieces |
 | Weathered gravel and mud bricks | the block's position | 3,690 of 3,690 |
 | Suspicious gravel | world seed and the piece's position | 176 of 176 |
 | Loot seeds of gravel, chests and barrels | not found | none |

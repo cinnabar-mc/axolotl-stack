@@ -678,6 +678,17 @@ pub const BUILTIN_BLOCKS: &[(&str, Spec)] = &[
             "minecraft:deepslate",
         ]),
     ),
+    // The plants found under BDS's generated snow.
+    (
+        "snow_covers",
+        Blocks(&[
+            "minecraft:short_grass",
+            "minecraft:fern",
+            "minecraft:bush",
+            "minecraft:dandelion",
+            "minecraft:poppy",
+        ]),
+    ),
     // Java's `features_cannot_replace`.
     (
         "pool_keeps",

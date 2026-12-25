@@ -175,14 +175,13 @@ fn frozen_ocean_temperature_patches_ratchet_against_bds() {
     use unastar::world::generator::{
         bedrock::{
             generated,
-            surface::{self, Builder, SurfaceNoises},
+            surface::{self, Builder},
         },
         parity::Fixture,
     };
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/bds_1_26_51_seed_12345.json");
     let fixture = Fixture::load(&path).unwrap();
-    let noises = SurfaceNoises::new(fixture.seed);
     let java = unastar_noise::java_biomes::JavaBiome::from_name("minecraft:frozen_ocean").unwrap();
     let (mut ice, mut water, mut java_ice, mut java_water) = (0, 0, 0, 0);
     for chunk in &fixture.chunks {
@@ -200,7 +199,7 @@ fn frozen_ocean_temperature_patches_ratchet_against_bds() {
             };
             let x = chunk.pos.x * 16 + (i % 16) as i32;
             let z = chunk.pos.z * 16 + (i / 16) as i32;
-            let ours = surface::freezes(&noises, biome, x, z);
+            let ours = surface::freezes(biome, x, z);
             let shared =
                 unastar_noise::biome_climate::cold_enough_to_snow(java, x, chunk.surface[i], z, 63);
             ice += i32::from(actual && ours);
@@ -626,8 +625,14 @@ fn every_biome_has_its_own_ground() {
                 let [x, y, z] = ["x", "y", "z"].map(|axis| place[axis].as_i64().unwrap() as i32);
                 let id = biome_id(name);
                 let proto = generator.generate_proto(ChunkPos::new(x >> 4, z >> 4));
-                let here = proto.biomes.at_block((x & 15) as u8, y, (z & 15) as u8);
-                assert_eq!(here, id, "{name} at {x} {y} {z}");
+                let (lx, lz) = ((x & 15) as u8, (z & 15) as u8);
+                // Of a biome above ground the list only knows the column.
+                let ground = (60..320)
+                    .rev()
+                    .find(|&y| proto.chunk.get_block(lx, y as i16, lz) != bb::AIR);
+                let at = if y < 60 { y } else { ground.unwrap_or(y) };
+                let here = proto.biomes.at_block(lx, at, lz);
+                assert_eq!(here, id, "{name} at {x} {at} {z}");
                 let biome = generated::biome(id).unwrap();
                 let (materials, frozen) = match biome.surface {
                     Some(Builder::Overworld(m) | Builder::Swamp { materials: m, .. }) => (m, false),

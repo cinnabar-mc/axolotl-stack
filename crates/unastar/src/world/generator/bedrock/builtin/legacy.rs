@@ -22,7 +22,7 @@
 
 use crate::world::generator::bedrock::generated::{self, bb, props};
 use crate::world::generator::bedrock::rng::BedrockRandom;
-use crate::world::generator::bedrock::surface::{BiomeData, Builder};
+use crate::world::generator::bedrock::surface::{self, BiomeData, Builder};
 use crate::world::generator::bedrock::world::{BlockPos, BlockWorld, Ctx, Direction};
 use crate::world::weather::sky::{COOLING_START_Y, FREEZE_TEMPERATURE};
 
@@ -861,10 +861,10 @@ fn spring<W: BlockWorld>(
 // Ice
 // ---------------------------------------------------------------------------
 
-/// Frozen ocean surface: for every column of the chunk, freeze the top water
-/// source to ice and lay one snow layer on an exposed top that can hold snow,
-/// wherever the column is cold (see [`is_cold`]). Snow does not settle on ice,
-/// so frozen sea stays bare, as in vanilla.
+/// Freezes the top water of every column of the chunk and lays one layer of snow
+/// on what is exposed, wherever it is cold (see [`is_cold`]). The packs place this
+/// in frozen oceans only; the generator ends every Overworld chunk with it, as BDS
+/// has this snow in all its cold biomes.
 ///
 /// Columns whose biome uses the frozen ocean surface builder keep their water
 /// as the surface pass left it: that builder already froze the sea with its
@@ -905,6 +905,13 @@ fn freeze_column<W: BlockWorld>(ctx: &mut Ctx<'_, W>, x: i32, z: i32) -> Option<
         ground = bb::ICE;
         changed = Some(surface);
     }
+    if bb::snow_covers(ground) {
+        // The plant stays, in the layer under the snow.
+        return (holds_snow(ctx.get(surface.below()))
+            && is_cold(ctx, biome, surface)
+            && ctx.set_layers(surface, bb::SNOW_LAYER, Some(ground)))
+        .then_some(surface);
+    }
     if ctx.in_height(top.y)
         && bb::air(ctx.get(top))
         && holds_snow(ground)
@@ -916,10 +923,13 @@ fn freeze_column<W: BlockWorld>(ctx: &mut Ctx<'_, W>, x: i32, z: i32) -> Option<
     changed
 }
 
-/// Snow settles on full solid blocks and leaves, never on ice.
+/// Snow settles on solid blocks and leaves, also on packed ice, but not on plain
+/// ice or powder snow (112,000 cold columns of BDS, seeds 12345 and 1).
 #[inline]
 fn holds_snow(ground: u32) -> bool {
-    !bb::ice(ground) && (props::is_solid(ground) || bb::leaves(ground))
+    ground != bb::ICE
+        && ground != bb::POWDER_SNOW
+        && (props::is_solid(ground) || bb::leaves(ground))
 }
 
 /// Whether water freezes / snow settles at `pos` in `biome`: the biome
@@ -928,7 +938,7 @@ fn holds_snow(ground: u32) -> bool {
 /// line is ragged), must be below 0.15. The jitter model is
 /// unmeasured: to confirm by BDS fixture.
 fn is_cold<W: BlockWorld>(ctx: &Ctx<'_, W>, biome: &BiomeData, pos: BlockPos) -> bool {
-    let mut temperature = biome.temperature;
+    let mut temperature = surface::local_temperature(biome, pos.x, pos.z);
     if pos.y > COOLING_START_Y {
         let jitter = ctx.noise(pos.x as f32 / 8.0, pos.z as f32 / 8.0) * 8.0;
         temperature -= (jitter + (pos.y - COOLING_START_Y) as f32) * 0.05 / 40.0;

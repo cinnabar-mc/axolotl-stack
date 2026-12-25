@@ -22,7 +22,7 @@ and surface noise still require reference-world measurements. See
 | Built-in aquatic/plants/terrain features and legacy selectors | unmeasured: to confirm by BDS fixture | One built-in identifier per control, fixed seed and biome |
 | Surface builders, noise seeds, mountain slopes and adjustment precedence | Fixed native frozen-ocean climate matches all 1,658 reference water/ice columns; iceberg shape and remaining builder fields are unmeasured | More seeds plus matched mesa/swamp/capped/end/gradient columns |
 | Cave/underwater/nether carver geometry and probability | unmeasured: to confirm by BDS fixture | Isolated carver rules in stone and underwater regions |
-| Template rotation, jigsaw expansion, structure placement and processors | As in BDS: 32 starts, 95 pieces, all weathering and suspicious gravel (`jigsaw_structures_are_those_of_bds`); terrain adaptation and loot seeds unmeasured | The chunks around the camps |
+| Template rotation, jigsaw expansion, structure placement and processors | As in BDS: 32 starts, 98 pieces, all weathering and suspicious gravel (`jigsaw_structures_are_those_of_bds`); terrain adaptation and loot seeds unmeasured | The chunks around the camps |
 | Hard-coded structures without shipped placement data | Not implemented | Reference-world placement captures and controlled templates |
 
 The synthetic/unit checks validate the implemented invariants, not equivalence

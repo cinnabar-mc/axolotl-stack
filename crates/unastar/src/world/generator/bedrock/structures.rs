@@ -19,7 +19,7 @@
 //! generates: the region's is seeded with its number and the set's salt, the
 //! choice of the structure and each structure's pieces with the start chunk,
 //! a rule processor's with the block's position, a capped processor's with the
-//! piece's. All 32 starts `/locate` named, their 95 pieces, and every weathered
+//! piece's. All 32 starts `/locate` named, their 98 pieces, and every weathered
 //! block and suspicious gravel in the two trail ruins among them come out as in
 //! BDS (`tests/fixtures/bds_1_26_51_jigsaw_structures.json`).
 //!
