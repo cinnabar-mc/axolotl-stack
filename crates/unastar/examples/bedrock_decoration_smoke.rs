@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use std::time::Instant;
 use unastar::registry::BlockRegistry;
 use unastar::world::ChunkPos;
-use unastar::world::chunk::{Chunk, MIN_Y};
+use unastar::world::chunk::Chunk;
 use unastar::world::generator::bedrock::BiomeSet;
 use unastar::world::generator::bedrock::adapter::RegionWorld;
 use unastar::world::generator::bedrock::decorate::Decorator;
@@ -22,6 +22,8 @@ use unastar::world::generator::bedrock::surface::{
 };
 use unastar::world::generator::bedrock::world::{BlockPos, BlockWorld};
 use unastar::world::generator::{DecorationRegion, JavaGenerator, ProtoChunk, QuartBiomes};
+
+const MIN_Y: i32 = Chunk::STORAGE.start;
 
 struct Column<'a> {
     chunk: &'a mut Chunk,

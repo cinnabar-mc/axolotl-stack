@@ -42,6 +42,7 @@ use crate::entity::player_life::hurt::{self, PlayerHit};
 use crate::entity::player_life::pvp::{self, Swing};
 use crate::item::ItemStack;
 use crate::item::enchanting::is_enchanted_book;
+use crate::world::Chunk;
 
 /// Ticks a Fire Aspect hit burns per level (Minecraft Wiki "Fire Aspect").
 pub const FIRE_ASPECT_TICKS: u64 = 80;
@@ -52,8 +53,8 @@ const BANE_SLOWNESS_TICKS: u32 = 20;
 const BANE_SLOWNESS_TICKS_PER_LEVEL: u32 = 10;
 /// The item whose hits smash.
 const MACE_ITEM: &str = "minecraft:mace";
-/// The longest fall that counts for a smash: the height of the world.
-const MAX_SMASH_FALL: f64 = crate::world::chunk::SUBCHUNK_COUNT as f64 * 16.0;
+/// The longest fall that counts for a smash: the height of the Overworld.
+const MAX_SMASH_FALL: f64 = (Chunk::STORAGE.end - Chunk::STORAGE.start) as f64;
 /// A smash on a grounded target after more than this many blocks sounds
 /// heavy (Minecraft Wiki "Mace", Bedrock sounds).
 const HEAVY_SMASH_FALL: f64 = 5.0;

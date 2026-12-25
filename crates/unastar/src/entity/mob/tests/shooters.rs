@@ -656,7 +656,13 @@ fn a_fireball_that_misses_does_not_fly_for_ever() {
 fn unsummonable_projectiles_have_no_attributes() {
     let mut a = quiet(13, Difficulty::Normal, GameMode::Creative);
     let registry = a.world().resource::<MobRegistry>().clone();
-    for identifier in [SMALL_FIREBALL, FIREBALL].into_iter().chain(WITHER_SKULLS) {
+    let shots = [
+        SMALL_FIREBALL,
+        FIREBALL,
+        "minecraft:dragon_fireball",
+        "minecraft:shulker_bullet",
+    ];
+    for identifier in shots.into_iter().chain(WITHER_SKULLS) {
         let archetype: &Arc<MobArchetype> = registry
             .get(identifier)
             .unwrap_or_else(|| panic!("{:?}", registry.unsupported_reason(identifier)));

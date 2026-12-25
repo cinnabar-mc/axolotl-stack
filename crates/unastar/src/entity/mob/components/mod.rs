@@ -37,6 +37,7 @@ pub mod despawn;
 pub mod dig;
 pub mod dolphin;
 pub mod doors;
+pub mod dragon;
 pub mod effect_aura;
 pub mod entity_sensor;
 pub mod equipment;
@@ -69,6 +70,7 @@ pub mod movement;
 pub mod nautilus;
 pub mod ocelot;
 pub mod panda;
+pub mod peek;
 pub mod piglin;
 pub mod potion;
 pub mod prioritized;
@@ -167,6 +169,7 @@ pub use move_to_block::{GrowsCrop, MoveToBlockGoal};
 pub use movement::{AutoStepConfig, BasicMovementConfig, JumpConfig, WalkNavigationConfig};
 pub use nautilus::{AquaticChargeGoal, FreeCameraControlled, UnderwaterMountBreathing};
 pub use ocelot::{Gait, OcelotAttackGoal};
+pub use peek::PeekConfig;
 pub use piglin::{
     AdmireItemConfig, AdmireItemGoal, BarterConfig, BarterGoal, BlockSensorConfig,
     CelebrateHuntConfig,
@@ -199,7 +202,8 @@ pub use tame::{
     SittableConfig, StayWhileSittingGoal, TameableConfig, TeleportToOwnerGoal, TrustingConfig,
 };
 pub use target_triggers::{
-    OnFriendlyAnger, OnHurt, OnHurtByPlayer, OnTargetAcquired, OnTargetEscape, TargetTrigger,
+    OnDeath, OnFriendlyAnger, OnHurt, OnHurtByPlayer, OnStartLanding, OnStartTakeoff,
+    OnTargetAcquired, OnTargetEscape, TargetTrigger,
 };
 pub use teleport::TeleportConfig;
 pub use timer_flags::{TimerFlagConfig, TimerFlagGoal};
@@ -406,6 +410,7 @@ pub fn register_component_kinds(
     breeze::register_component_kinds(builder)?;
     super::boss::bar::register_component_kinds(builder)?;
     super::npc::register_component_kinds(builder)?;
+    dragon::register_component_kinds(builder)?;
     raid_garden::register_component_kinds(builder)?;
     ram::register_component_kinds(builder)?;
     jump_to_block::register_component_kinds(builder)?;
@@ -416,6 +421,7 @@ pub fn register_component_kinds(
     swim::register_component_kinds(builder)?;
     tame::register_component_kinds(builder)?;
     ocelot::register_component_kinds(builder)?;
+    peek::register_component_kinds(builder)?;
     potion::register_component_kinds(builder)?;
     crossbow::register_component_kinds(builder)?;
     spell::register_component_kinds(builder)?;

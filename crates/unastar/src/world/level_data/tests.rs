@@ -469,18 +469,20 @@ fn players_and_saved_actors_keep_their_scores_while_away() {
     // Back with the same id: the same scoreboard id and score.
     let player = h.player("Alice", true);
     h.world().entity_mut(player).insert(PlayerUniqueId(77));
+    let holder = ScoreHolder::of(h.world(), player);
     let board = h.world().resource::<Scoreboard>();
-    assert_eq!(board.score(&ScoreHolder::Entity(player), "o"), Some(5));
-    assert_eq!(board.id_of(&ScoreHolder::Entity(player)), Some(1));
+    assert_eq!(board.score(&holder, "o"), Some(5));
+    assert_eq!(board.id_of(&holder), Some(1));
 
     // A saved actor keeps its score under its unique id while unloaded.
     let cow = h
         .world()
         .spawn(crate::entity::mob::persistence::MobUniqueId(-9))
         .id();
+    let holder = ScoreHolder::of(h.world(), cow);
     h.world()
         .resource_mut::<Scoreboard>()
-        .set_score(&ScoreHolder::Entity(cow), "o", 3);
+        .set_score(&holder, "o", 3);
     h.world().despawn(cow);
     assert_eq!(
         h.world()

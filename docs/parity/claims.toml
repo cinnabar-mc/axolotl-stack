@@ -213,3 +213,11 @@ owner = "lane LOAD"
 since = 2026-10-29
 domain = "systems"
 ids = ["performance.chunk_streaming"]
+
+[[claim]]
+area = "The Nether and the End in one server"
+owner = "lane DIM"
+since = 2026-12-24
+domain = "systems"
+ids = ["world.dimensions"]
+change = "dimensions"

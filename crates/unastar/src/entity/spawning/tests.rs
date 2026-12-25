@@ -24,6 +24,7 @@ use crate::world::ecs::manager::chunk_entity_components;
 use crate::world::ecs::{ChunkData, ChunkManager, ChunkPosition, ChunkStateFlags};
 use crate::world::rules::{Difficulty, WorldTime};
 
+mod end;
 mod horses;
 mod lava;
 mod monsters;

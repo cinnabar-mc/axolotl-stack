@@ -67,7 +67,8 @@ operators = []
 allow_list = false
 
 [world]
-# Dimension ID: 0 = Overworld, 1 = Nether, 2 = End
+# The dimension players join: 0 = Overworld, 1 = Nether, 2 = End. With 1 or 2 the
+# server runs only that dimension.
 dimension = 0
 
 # Storage provider: "level_db" (Bedrock-compatible) or "blaze_db".
@@ -99,6 +100,17 @@ seed = 12345
 # For void worlds (kind = "void_spawn_platform"), generate a stone platform at chunk
 # coords [-r..r]:
 # platform_radius_chunks = 1
+
+# The Nether and the End beside the Overworld (only with dimension = 0). Everything
+# is optional: they are on, "java" and "bedrock" worlds get the Java-style Nether and
+# End of their seed, "super_flat" ones those of seed 0 and void ones a platform. The
+# bounds of the End are [world.bounds], those of the Nether an eighth of them.
+# [world.nether]
+# enabled = true
+# generator = { kind = "java", seed = 12345 }
+# bounds = { mode = "radius", radius_chunks = 32 }
+# [world.the_end]
+# enabled = true
 
 [gameplay]
 # Whose game this world plays: "bedrock" (what BDS 1.26.51 does). "java" is planned.

@@ -43,6 +43,12 @@ pub struct FloatNavigation {
     pub can_walk: bool,
 }
 
+/// `minecraft:flying_speed`: how hard the air pushes the mob per unit of its
+/// movement speed; the published default is the push every other mob in the
+/// air gets (`constants::MOB_AIR_ACCELERATION`).
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+pub struct FlyingSpeed(pub f32);
+
 /// `minecraft:behavior.float_wander`: fly to random points around the mob.
 ///
 /// Each wander lasts a duration drawn from `float_duration`; on each of its
@@ -129,12 +135,6 @@ pub enum AirNavigation {
     /// It comes down when it has nowhere to go (the parrot).
     Fly,
 }
-
-/// `minecraft:flying_speed`: how hard the air pushes the mob per unit of its
-/// movement speed; the published default is the push every other mob in the
-/// air gets (`constants::MOB_AIR_ACCELERATION`).
-#[derive(Component, Debug, Clone, Copy, PartialEq)]
-pub struct FlyingSpeed(pub f32);
 
 /// `minecraft:behavior.random_hover`: fly to random places close above the
 /// ground.

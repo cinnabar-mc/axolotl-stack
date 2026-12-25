@@ -106,6 +106,7 @@ pub fn use_on_block(world: &mut World, player: Entity, clicked: IVec3, face: u8)
         }
         crate::entity::mob::armor_stand::place::ITEM => stand_up(world, &ctx),
         id if crate::entity::vehicle::place::places(world, id) => set_down(world, &ctx, id),
+        "minecraft:end_crystal" => place_crystal(world, &ctx),
         _ => false,
     }
 }
@@ -225,6 +226,18 @@ fn launch_rocket(world: &mut World, ctx: &Use) -> bool {
     }
     use_one(world, ctx);
     answer(world, ctx);
+    true
+}
+
+/// End crystal: one stands on the clicked block, whichever side was clicked
+/// (`entity::end_crystal`).
+fn place_crystal(world: &mut World, ctx: &Use) -> bool {
+    if !crate::entity::end_crystal::place_on(world, ctx.clicked) {
+        return false;
+    }
+    use_one(world, ctx);
+    answer(world, ctx);
+    crate::entity::dragon::fight::crystal_placed(world);
     true
 }
 

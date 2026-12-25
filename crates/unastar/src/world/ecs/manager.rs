@@ -2,14 +2,16 @@
 
 use bevy_ecs::prelude::*;
 use std::collections::{BTreeSet, HashMap};
+use std::ops::Range;
 use std::sync::Arc;
 
 use super::components::{
     ChunkActorStore, ChunkData, ChunkPendingUnload, ChunkPosition, ChunkState, ChunkStateFlags,
     ChunkViewers, PendingActorRestore,
 };
-use super::generation_worker::{ChunkGenerationWorker, generation_threads};
+use super::generation_worker::{ChunkGenerationWorker, ColumnSource, generation_threads};
 use super::streaming::{ChunkNetCache, ColumnLoads, HeldColumn};
+use crate::dimension::Dimension;
 use crate::storage::{ChunkColumn, StorageResult, WorldProvider};
 use crate::world::generator::ChunkPipeline;
 use crate::world::{Chunk, ChunkPos, WorldConfig};
@@ -155,11 +157,16 @@ pub struct ChunkManager {
     pub pending_viewers: HashMap<(i32, i32), Vec<Entity>>,
     /// Generation pool (only for generators that are too expensive to run inline).
     generation_worker: Option<ChunkGenerationWorker>,
+    /// The heights blocks can be at in this dimension.
+    build: Range<i32>,
     /// Runtime that runs background loads (none outside a multi-thread
     /// runtime: tools and tests use a private one).
     runtime: Option<tokio::runtime::Handle>,
-    /// Chunks the world's ticking areas keep loaded and ticking without a
-    /// player.
+    /// The chunks of the world's ticking areas.
+    areas: BTreeSet<(i32, i32)>,
+    /// The chunks the game keeps beside them ([`Self::keep`]).
+    kept: BTreeSet<(i32, i32)>,
+    /// Both: they stay loaded and tick without a player.
     area_chunks: BTreeSet<(i32, i32)>,
 }
 
@@ -179,11 +186,7 @@ impl ChunkManager {
     pub fn new(world_config: WorldConfig) -> Self {
         let pipeline = Arc::new(ChunkPipeline::new(world_config.generator.build()));
         let generation_worker = world_config.generator.uses_generation_pool().then(|| {
-            ChunkGenerationWorker::spawn(
-                pipeline.clone(),
-                world_config.bounds,
-                generation_threads(world_config.generation_threads),
-            )
+            ChunkGenerationWorker::spawn(generation_threads(world_config.generation_threads))
         });
 
         Self {
@@ -193,8 +196,57 @@ impl ChunkManager {
             pipeline,
             pending_viewers: HashMap::new(),
             generation_worker,
+            build: Chunk::STORAGE,
             runtime: background_runtime(),
+            areas: BTreeSet::new(),
+            kept: BTreeSet::new(),
             area_chunks: BTreeSet::new(),
+        }
+    }
+
+    /// The chunk manager of `dimension` beside this one's, with its
+    /// `world_config` ([`WorldConfig::beside`]): it reads the same storage and
+    /// shares the generation pool, and has no chunks yet.
+    pub fn sibling(&self, dimension: Dimension, world_config: WorldConfig) -> Self {
+        let pool = || {
+            self.generation_worker.clone().unwrap_or_else(|| {
+                ChunkGenerationWorker::spawn(generation_threads(world_config.generation_threads))
+            })
+        };
+        Self {
+            chunks: HashMap::new(),
+            provider: self.provider.clone(),
+            pipeline: Arc::new(ChunkPipeline::new(
+                world_config.generator.build_in(dimension),
+            )),
+            pending_viewers: HashMap::new(),
+            generation_worker: world_config.generator.uses_generation_pool().then(pool),
+            build: Chunk::STORAGE,
+            runtime: self.runtime.clone(),
+            areas: BTreeSet::new(),
+            kept: BTreeSet::new(),
+            area_chunks: BTreeSet::new(),
+            world_config,
+        }
+    }
+
+    /// Sets the heights blocks can be at. Chunks loaded or generated from now
+    /// on are cut to them ([`Chunk::confine`]).
+    pub fn set_build_range(&mut self, build: Range<i32>) {
+        self.build = build;
+    }
+
+    /// The heights blocks can be at in this dimension.
+    pub fn build_range(&self) -> Range<i32> {
+        self.build.clone()
+    }
+
+    /// What the generation pool makes this dimension's chunks with.
+    pub fn column_source(&self) -> ColumnSource {
+        ColumnSource {
+            dimension: self.world_config.dimension,
+            pipeline: self.pipeline.clone(),
+            bounds: self.world_config.bounds,
         }
     }
 
@@ -233,7 +285,8 @@ impl ChunkManager {
         self.world_config.dimension = dimension;
     }
 
-    /// The chunks the world's ticking areas keep loaded and ticking.
+    /// The chunks the world's ticking areas, and what [`Self::keep`] was told,
+    /// keep loaded and ticking.
     pub fn area_chunks(&self) -> &BTreeSet<(i32, i32)> {
         &self.area_chunks
     }
@@ -241,7 +294,19 @@ impl ChunkManager {
     /// Replaces the chunks the ticking areas keep. Chunks no longer among
     /// them unload like any chunk nobody views.
     pub(super) fn set_area_chunks(&mut self, chunks: BTreeSet<(i32, i32)>) {
-        self.area_chunks = chunks;
+        if self.areas != chunks {
+            self.areas = chunks;
+            self.area_chunks = &self.areas | &self.kept;
+        }
+    }
+
+    /// Keeps `chunks` loaded and ticking as a ticking area would, in place of the
+    /// ones of the last call: the arena of the dragon fight, the only caller.
+    pub fn keep(&mut self, chunks: BTreeSet<(i32, i32)>) {
+        if self.kept != chunks {
+            self.kept = chunks;
+            self.area_chunks = &self.areas | &self.kept;
+        }
     }
 
     /// Insert a chunk entity mapping.
@@ -329,13 +394,16 @@ impl ChunkManager {
         if let Some(provider) = &self.provider {
             let provider = provider.clone();
             let column = block_on_storage(async move { provider.load_column(pos, dim).await })?;
-            if let Some(column) = column {
+            if let Some(mut column) = column {
+                super::streaming::cut_stored(&mut column.chunk, &self.build);
                 return Ok((column, true));
             }
         }
 
         // Fall through to generation
-        Ok((ChunkColumn::new(self.generate_chunk(x, z)), false))
+        let mut chunk = self.generate_chunk(x, z);
+        chunk.confine(&self.build);
+        Ok((ChunkColumn::new(chunk), false))
     }
 
     /// Whether missing chunks are generated by the pool (expensive generators)

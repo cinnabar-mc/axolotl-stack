@@ -168,8 +168,10 @@ fn process_auth_input_block_actions(
                     });
                 }
                 let hit = IVec3::new(position.0, position.1, position.2);
-                if super::utility::punched(world, player_entity, hit) {
-                    trace!(pos = ?position, "The hit took what the block held");
+                if super::utility::punched(world, player_entity, hit)
+                    || super::dragon_egg::punched(world, player_entity, hit)
+                {
+                    trace!(pos = ?position, "The hit took what the block held, or an egg away");
                 } else if !creative {
                     super::block_update::stepped::touched(world, hit);
                     start_breaking(world, player_entity, position, face);
@@ -182,7 +184,16 @@ fn process_auth_input_block_actions(
             EnumsPlayerActionType::Crackblock | EnumsPlayerActionType::Continuedestroyblock
                 if !creative =>
             {
-                continue_breaking(world, player_entity, position, face);
+                // A break that goes on to an egg begins there.
+                let begins = world
+                    .get::<BreakingState>(player_entity)
+                    .is_none_or(|breaking| breaking.position != Some(position));
+                let hit = IVec3::new(position.0, position.1, position.2);
+                if begins && super::dragon_egg::punched(world, player_entity, hit) {
+                    trace!(pos = ?position, "The break that went on took an egg away");
+                } else {
+                    continue_breaking(world, player_entity, position, face);
+                }
             }
             EnumsPlayerActionType::Abortdestroyblock => {
                 debug!(pos = ?position, "Break aborted");
@@ -539,19 +550,23 @@ fn broadcast_level_event(
     }
 }
 
+/// Whether the chunk of `block` is loaded.
+pub(crate) fn chunk_loaded(world: &World, block: IVec3) -> bool {
+    let (cx, cz) = world_to_chunk_coords(block.x, block.z);
+    world
+        .get_resource::<ChunkManager>()
+        .is_some_and(|chunks| chunks.contains_coords(cx, cz))
+}
+
 /// Runtime id of the block at `position`; `None` outside the world or an unloaded chunk.
 pub(crate) fn block_at(world: &World, position: (i32, i32, i32)) -> Option<u32> {
     let (x, y, z) = position;
-    if !(crate::world::chunk::MIN_Y
-        ..crate::world::chunk::MIN_Y + i32::from(crate::world::chunk::SUBCHUNK_COUNT) * 16)
-        .contains(&y)
-    {
+    let chunks = world.get_resource::<ChunkManager>()?;
+    if !chunks.build_range().contains(&y) {
         return None;
     }
     let (cx, cz) = world_to_chunk_coords(x, z);
-    let chunk = world
-        .get_resource::<ChunkManager>()?
-        .get_by_coords(cx, cz)?;
+    let chunk = chunks.get_by_coords(cx, cz)?;
     let (x, y, z) = world_to_local_coords(x, y, z);
     Some(
         world
@@ -1506,6 +1521,7 @@ fn interact_with_block(
         .or_else(|| super::flower_pots::used(world, entity, clicked, face))
         .or_else(|| super::operator_blocks::used(world, entity, clicked))
         .or_else(|| super::block_use::used(world, entity, clicked))
+        .or_else(|| super::dragon_egg::used(world, clicked))
         .or_else(|| super::utility::used(world, entity, clicked, face))
         .or_else(|| crate::entity::mob::interaction::leash::use_fence(world, entity, clicked))
         .or_else(|| crate::entity::player_life::sleep::used(world, entity, clicked))
@@ -1615,6 +1631,18 @@ pub(crate) fn set_block(world: &mut World, pos: IVec3, block_runtime_id: u32, pl
     let block_runtime_id = super::liquids::soaked_state(world, pos, block_runtime_id);
     write_block(world, pos, block_runtime_id, place_sound);
     super::block_update::world_changed(world, pos, true);
+}
+
+/// [`set_block`] over whatever is there: what a block gone this way held (a
+/// chest, a furnace, a lectern) falls as items, the block itself drops nothing.
+pub(crate) fn replace_block(world: &mut World, pos: IVec3, block_runtime_id: u32) {
+    let broken = super::containers::breaking(world, pos);
+    let held = super::utility::breaking(world, pos);
+    set_block(world, pos, block_runtime_id, false);
+    if let Some(broken) = broken {
+        super::containers::drop_contents(world, pos, broken);
+    }
+    held.spill(world, pos);
 }
 
 /// [`set_block`] as a command writes a block (`/setblock`): only the block
@@ -1778,6 +1806,10 @@ fn store_block_flagged(
 
     let chunk_entity = {
         let chunk_manager = world.get_resource::<ChunkManager>()?;
+        // Nothing is stored or shown above or below the dimension's blocks.
+        if !chunk_manager.build_range().contains(&y) {
+            return None;
+        }
         chunk_manager.get_by_coords(cx, cz)
     };
 
@@ -1925,16 +1957,12 @@ pub(crate) fn store_layer(world: &mut World, pos: IVec3, state: u32) -> Option<E
 /// The liquid-layer block at `pos` (air when empty); `None` outside the
 /// world or in an unloaded chunk.
 pub(crate) fn layer_at(world: &World, pos: IVec3) -> Option<u32> {
-    if !(crate::world::chunk::MIN_Y
-        ..crate::world::chunk::MIN_Y + i32::from(crate::world::chunk::SUBCHUNK_COUNT) * 16)
-        .contains(&pos.y)
-    {
+    let chunks = world.get_resource::<ChunkManager>()?;
+    if !chunks.build_range().contains(&pos.y) {
         return None;
     }
     let (cx, cz) = world_to_chunk_coords(pos.x, pos.z);
-    let chunk = world
-        .get_resource::<ChunkManager>()?
-        .get_by_coords(cx, cz)?;
+    let chunk = chunks.get_by_coords(cx, cz)?;
     let (x, y, z) = world_to_local_coords(pos.x, pos.y, pos.z);
     Some(
         world
@@ -2060,6 +2088,23 @@ pub(crate) fn destroy_block_with(world: &mut World, pos: IVec3, clear: impl FnOn
         super::block_drops::drop_block_items_as(world, pos, original, None, held.own.as_ref());
     }
     destroyed(world, pos, original);
+    if let Some(broken) = broken {
+        super::containers::drop_contents(world, pos, broken);
+    }
+    held.spill(world, pos);
+    break_other_half(world, pos, original);
+    super::block_update::world_changed(world, pos, false);
+}
+
+/// Take away the block at `pos` as the ender dragon does: without its drops, but
+/// with what a container held.
+pub(crate) fn crush_block(world: &mut World, pos: IVec3) {
+    let Some(original) = block_at(world, (pos.x, pos.y, pos.z)) else {
+        return;
+    };
+    let broken = super::containers::breaking(world, pos);
+    let held = super::utility::breaking(world, pos);
+    write_block(world, pos, *blocks::AIR, false);
     if let Some(broken) = broken {
         super::containers::drop_contents(world, pos, broken);
     }

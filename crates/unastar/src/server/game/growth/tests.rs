@@ -823,8 +823,7 @@ fn bone_meal_spreads_sea_pickles_over_coral() {
 /// Nothing grows past the top of the world, where every cell reads as air.
 #[test]
 fn nothing_grows_out_of_the_world() {
-    use crate::world::chunk::{MIN_Y, SUBCHUNK_COUNT};
-    let top = IVec3::new(8, MIN_Y + i32::from(SUBCHUNK_COUNT) * 16 - 1, 8);
+    let top = IVec3::new(8, crate::world::Chunk::STORAGE.end - 1, 8);
     for plant in [
         "cactus",
         "bamboo_sapling",

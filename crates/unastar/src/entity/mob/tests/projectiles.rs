@@ -3,20 +3,22 @@
 //! it breaks into, and the invisible first tick every projectile shares.
 
 use bevy_ecs::prelude::*;
-use glam::DVec3;
+use glam::{DVec3, IVec3};
 use jolyne::valentine::actor_flags;
 use jolyne::valentine::{AddActorPacket, McpePacketData};
 use valentine::bedrock::codec::BedrockCodec;
 
-use super::facets::{Arena, SURFACE, floor};
+use super::facets::{Arena, SURFACE, block, floor};
 use crate::entity::components::{
     GameMode, PhysicsBody, Position, Projectile, Rotation, RuntimeId, Velocity,
 };
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::mob::net::network::add_actor_packet;
 use crate::entity::mob::*;
+use crate::entity::projectile::{ProjectileFlight, Stuck};
+use crate::entity::systems::BlockSource;
 use crate::entity::xp_orb::XpOrb;
-use crate::world::rules::Difficulty;
+use crate::world::rules::{Difficulty, GameRules};
 
 const XP_BOTTLE: &str = "minecraft:xp_bottle";
 
@@ -382,4 +384,61 @@ fn xp_bottles_grant_min_to_max_exclusive_experience() {
     seen.sort_unstable();
     seen.dedup();
     assert_eq!(seen, (3..=10).collect::<Vec<u32>>(), "{totals:?}");
+}
+
+/// Whatever flies into a chorus flower breaks it and the flower drops, except
+/// what a mob shot while `mobGriefing` is off.
+#[test]
+fn projectiles_break_chorus_flowers() {
+    for (griefing, by_mob, breaks) in [
+        (true, true, true),
+        (false, true, false),
+        (false, false, true),
+    ] {
+        let mut a = floor(21, Difficulty::Normal, GameMode::Survival);
+        let mut rules = a.world().resource_mut::<GameRules>();
+        rules.mob_griefing = griefing;
+        rules.do_mob_spawning = false;
+        let flower = IVec3::new(4, 65, 0);
+        a.set_block(flower - IVec3::Y, "minecraft:end_stone");
+        a.set_block(flower, "minecraft:chorus_flower");
+        let owner = if by_mob {
+            a.adult("minecraft:cow", DVec3::new(-12.5, SURFACE, -12.5))
+        } else {
+            a.player
+        };
+        let world = a.world();
+        let from = DVec3::new(1.5, 65.5, 0.5);
+        let ball = spawn_mob(world, "minecraft:snowball", from, 0.0, SpawnCause::Spawned).unwrap();
+        world.get_mut::<ProjectileFlight>(ball).unwrap().owner = Some(owner);
+        world.entity_mut(ball).insert(Velocity(DVec3::X));
+        a.ticks(6);
+        assert!(a.world().get_entity(ball).is_err(), "it hit nothing");
+        let left = a.world().block_at(flower) == Some(block("minecraft:chorus_flower"));
+        assert_eq!(left, !breaks, "griefing {griefing}, by a mob {by_mob}");
+        let drops = a.take_drops();
+        let expected: &[(String, u32)] = &[("minecraft:chorus_flower".to_owned(), 1)];
+        assert_eq!(drops, &expected[..usize::from(breaks)]);
+    }
+}
+
+/// An arrow that breaks a chorus flower does not stick in the air it leaves.
+#[test]
+fn an_arrow_flies_on_through_the_chorus_flower_it_breaks() {
+    let mut a = floor(22, Difficulty::Normal, GameMode::Survival);
+    a.world().resource_mut::<GameRules>().do_mob_spawning = false;
+    let flower = IVec3::new(4, 65, 0);
+    a.set_block(flower - IVec3::Y, "minecraft:end_stone");
+    a.set_block(flower, "minecraft:chorus_flower");
+    let player = a.player;
+    let world = a.world();
+    let from = DVec3::new(1.5, 65.5, 0.5);
+    let arrow = spawn_mob(world, "minecraft:arrow", from, 0.0, SpawnCause::Spawned).unwrap();
+    world.get_mut::<ProjectileFlight>(arrow).unwrap().owner = Some(player);
+    world.entity_mut(arrow).insert(Velocity(DVec3::X));
+    a.ticks(5);
+    assert_eq!(a.world().block_at(flower), Some(block("minecraft:air")));
+    assert!(a.world().get::<Stuck>(arrow).is_none());
+    let at = a.feet(arrow);
+    assert!(at.x > 5.5, "{at}");
 }

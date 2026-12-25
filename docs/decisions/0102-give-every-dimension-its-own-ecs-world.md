@@ -50,7 +50,7 @@ lanes write meanwhile.
 | | A. dimension in every key | B. a world per dimension | C. offset |
 |---|---|---|---|
 | A forgotten place | acts on another dimension's blocks or actors: silent damage. The compiler finds missing chunk keys, but not a distance check between two actors, nor a wrong dimension passed on | reaches only its own dimension: chat not seen elsewhere, a rule that lags. Seen at once, destroys nothing | sends a position 67 million blocks off, or saves it |
-| Found by | compiler for 58 chunk lookups, discipline for 252 queries | compiler: `Entity` is refused in server-wide state, player bundles are taken apart field by field, targets of commands become `ActorRef`. A test for the rest | nothing: both are `f64` |
+| Found by | compiler for 58 chunk lookups, discipline for 252 queries | compiler: player bundles are taken apart field by field, targets of commands become `ActorRef`. Tests that read the sources: no `Entity` in server-wide state, every resource on a list | nothing: both are `f64` |
 | Change in existing code | 403 signatures and their callers in 112 files, 252 queries, most of 2,597 tests | the server loop, about 25 "every player" places, 36 command executors that take targets, 6 server-wide types that hold an `Entity`, 27 files with fixed world heights | 85 position literals in 48 files, plus reads, storage, commands, plugins |
 | Open branches | conflict nearly everywhere, the frozen movement judge included | merge as they are | merge, then break silently |
 | Cost, everyone in the Overworld (estimate) | longer keys on every block lookup | none: a dimension nobody uses does not exist | none |
@@ -74,7 +74,7 @@ renderer moves whole worlds the same way. Everything that takes `&mut World` the
 - Bad, because state that belongs to the whole server must be listed. Unlisted state is per dimension, the safe side,
   but a new server-wide feature that forgets the list works in one dimension only.
 - Bad, because an `Entity` alone no longer names an actor: two worlds can hand out equal ids. Outside a world it
-  must be an `ActorRef`. An auto trait lets the compiler refuse an `Entity` in server-wide state.
+  must be an `ActorRef`. A test that reads the sources refuses an `Entity` in server-wide state.
 - Bad, because a travelling player's components are moved one by one. One missing from the list is lost; a test
   that sends a fully equipped player through compares both sides.
 - Bad, because systems cannot read two dimensions at once. Whatever needs both (portals, commands, saving) runs in
@@ -82,8 +82,8 @@ renderer moves whole worlds the same way. Everything that takes `&mut World` the
 
 ### Confirmation
 
-- `every_resource_has_a_scope`, `a_travelling_player_loses_nothing` and `block_code_never_leaves_its_dimension`
-  (names from tasks.md) run in `cargo test -p unastar`.
+- `every_resource_has_a_scope`, `server_wide_state_holds_no_bare_entity`, `block_code_never_leaves_its_dimension` and
+  `a_travelling_player_loses_nothing` (lane 2) run in `cargo test -p unastar`.
 - The first lane's `parity diff` is empty and no existing test changes its expectations.
 - `crates/unastar/src/dimension/` is the only module that may hold two worlds; `review-change` checks it.
 

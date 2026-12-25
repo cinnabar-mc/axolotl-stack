@@ -30,7 +30,7 @@
 //! ([`random_tick`]).
 
 use std::collections::{BTreeMap, HashSet};
-use std::ops::{Range, RangeInclusive};
+use std::ops::RangeInclusive;
 use std::sync::LazyLock;
 
 use bevy_ecs::prelude::*;
@@ -45,7 +45,6 @@ use crate::ecs::TickCounter;
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
 use crate::registry::block::{BlockId, StateValue};
-use crate::world::chunk::{MIN_Y, SUBCHUNK_COUNT};
 use crate::world::ecs::{
     BlockChanged, ChunkData, ChunkManager, ChunkStateFlags, world_to_chunk_coords,
     world_to_local_coords,
@@ -247,13 +246,11 @@ fn on_soul(blocks: &impl BlockSource, pos: IVec3) -> bool {
     )
 }
 
-/// The heights blocks can be at; above and below them the world reads as air.
-const HEIGHTS: Range<i32> = MIN_Y..MIN_Y + SUBCHUNK_COUNT as i32 * 16;
-
 /// The state a fire of `age` has at `pos`: soul fire on its blocks, else
 /// fire; `None` where fire cannot stay.
 fn fire_at(blocks: &impl BlockSource, pos: IVec3, age: i32) -> Option<u32> {
-    if !HEIGHTS.contains(&pos.y) {
+    // Above and below the build range the world reads as air.
+    if !blocks.build_range().contains(&pos.y) {
         return None;
     }
     if on_soul(blocks, pos) {

@@ -1,6 +1,8 @@
-use unastar::world::chunk::{BlockStateSpace, Chunk, MIN_Y};
+use unastar::world::chunk::{BlockStateSpace, Chunk};
 use unastar::world::generator::QuartBiomes;
 use unastar_noise::java_biomes::JavaBiome;
+
+const MIN_Y: i32 = Chunk::STORAGE.start;
 
 #[test]
 fn end_biomes_remain_distinct_until_final_bedrock_conversion() {

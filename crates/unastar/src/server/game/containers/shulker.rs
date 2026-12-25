@@ -7,6 +7,10 @@
 //! The lid's sounds come after its block event. No box goes into a box
 //! (`CannotPlaceItem`), by hand, hopper, dropper or command.
 //!
+//! Not recorded, after public references: a box does not open while something
+//! is in the half block its lid opens into, a dispenser places a box in front of
+//! it, and a cauldron's water washes its colour off (`server::game::utility`).
+//!
 //! The server bounds what an item can hold (decision 0089): [`MAX_ITEM_BYTES`]
 //! when a box breaks, [`crate::item::user_data::MAX_SHOWN_BYTES`] for a box a
 //! creative client makes up, and of such a box only what a box can hold is
@@ -15,17 +19,25 @@
 use std::collections::HashMap;
 
 use bevy_ecs::prelude::*;
-use glam::IVec3;
+use glam::{DVec3, IVec3};
 use zuri_nbt::{NBTTag, tag};
 
 use super::super::block_actors::block_tag;
+use super::super::block_update::support::Face;
+use super::super::blocks::set_block;
+use super::super::falling::is_free;
 use super::super::items::world_stack;
+use super::super::placement::{face_offset, obstructed, placed_boxes};
+use super::super::redstone::kinds::FACES;
 use super::super::types::{BlockRegistryResource, ItemRegistryResource};
-use super::{BrokenContainer, container_mut};
-use crate::block_entity::{BlockContainer, item_to_nbt};
+use super::{BrokenContainer, container, container_mut, placed};
+use crate::block_entity::{BlockContainer, is_shulker_box, item_to_nbt};
+use crate::entity::systems::{BlockSource, collides_with_blocks};
 use crate::item::ItemStack;
 use crate::item::enchant::{item_tag, try_with_item_tag};
 use crate::registry::BlockRegistry;
+use crate::registry::collision::Aabb;
+use crate::world::chunk::blocks::AIR;
 
 /// The most NBT a dropped box carries. Whoever sees the box is sent all of it,
 /// and written books make it grow far past a normal box (a few kilobytes);
@@ -36,6 +48,55 @@ const MAX_ITEM_BYTES: usize = 256 * 1024;
 /// closing in the capture.
 pub(super) const fn lid_sound_delay(open: bool) -> u64 {
     if open { 1 } else { 10 }
+}
+
+/// What a box without a colour is.
+const UNDYED: &str = "minecraft:undyed_shulker_box";
+
+/// Whether a block stands in the half block the lid of the box at `pos` opens
+/// into.
+pub(super) fn lid_blocked(world: &World, pos: IVec3) -> bool {
+    let Some(out) = container(world, pos).and_then(|held| face_offset(held.facing)) else {
+        return false;
+    };
+    let half = out.as_dvec3() * 0.5;
+    let corner = (pos + out).as_dvec3();
+    let room = Aabb::new(
+        corner + (-half).max(DVec3::ZERO),
+        corner + DVec3::ONE - half.max(DVec3::ZERO),
+    );
+    collides_with_blocks(world, room.inflate(DVec3::splat(-1.0e-6)))
+}
+
+/// A dispenser places the box `stack` at `front`, `step` away from it. The lid
+/// points up, or away from the dispenser when there is nothing below. Whether
+/// there was room.
+pub(super) fn dispense(world: &mut World, stack: &ItemStack, front: IVec3, step: IVec3) -> bool {
+    let blocks = world.resource::<BlockRegistryResource>().0.clone();
+    let Some(state) = blocks.default_state_id_by_name(stack.item_id()) else {
+        return false;
+    };
+    if !is_free(world, front) || obstructed(world, &placed_boxes(&blocks, front, state)) {
+        return false;
+    }
+    let hangs = world.block_at(front - IVec3::Y) == Some(*AIR);
+    let up = Face::Up as u8;
+    let face = FACES
+        .into_iter()
+        .find(|face| hangs && face.offset() == step)
+        .map_or(up, |face| face as u8);
+    set_block(world, front, state, true);
+    placed(world, front, Some((stack, face)));
+    true
+}
+
+/// The dyed box `stack` without its colour, with all it holds; `None` for any
+/// other item.
+pub(in crate::server::game) fn washed(world: &World, stack: &ItemStack) -> Option<ItemStack> {
+    if !is_shulker_box(stack.item_id()) || stack.item_id() == UNDYED {
+        return None;
+    }
+    Some(world_stack(world, UNDYED, 1)?.with_raw_nbt(stack.nbt().cloned()))
 }
 
 /// The `Items` entry of `stack` in `slot`.

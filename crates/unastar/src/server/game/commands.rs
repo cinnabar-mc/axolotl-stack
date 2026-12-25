@@ -152,10 +152,14 @@ pub fn run_early_commands(world: &mut World) {
 }
 
 /// Exclusive ECS system: runs queued player commands, then console lines.
+/// Those and the scheduled functions are the home dimension's to run.
 pub fn run_commands(world: &mut World) {
     let requests = std::mem::take(&mut world.resource_mut::<PendingCommands>().0);
     for (entity, request) in requests {
         run_player_request(world, entity, request);
+    }
+    if !crate::dimension::is_home(world) {
+        return;
     }
     let lines = world
         .get_resource::<ConsoleCommands>()
@@ -213,7 +217,7 @@ fn run_player_request(world: &mut World, entity: Entity, request: CommandRequest
     }
     debug!(command = %request.command, "Command");
     world.insert_resource(Asker::Player {
-        player: entity,
+        player: crate::dimension::ActorRef::of(world, entity),
         origin: request.origin.clone(),
     });
     let output = crate::command::run_as_player(world, entity, &request.command);
@@ -523,10 +527,10 @@ mod tests {
             .ecs
             .world()
             .resource::<crate::entity::mob::MobRegistry>()
-            .unsupported_reason("minecraft:ender_dragon")
-            .expect("the ender dragon is not spawnable yet")
+            .unsupported_reason("minecraft:armor_stand")
+            .expect("the armor stand is not spawnable yet")
             .to_owned();
-        command(&mut server, player, "/summon ender_dragon");
+        command(&mut server, player, "/summon armor_stand");
         assert!(mob_positions(&mut server).is_empty());
         let outputs = outputs(&mut rx);
         assert_eq!(outputs.len(), 1);

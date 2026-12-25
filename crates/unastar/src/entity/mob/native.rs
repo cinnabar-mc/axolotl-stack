@@ -114,6 +114,12 @@ pub struct NativeTraits {
     pub throws_target: bool,
     /// The guardian classes: see [`GuardianClass`].
     pub guardian: Option<GuardianClass>,
+    /// The class lives in a shell on the side of a block (`mob::life::shulker`).
+    pub shell: bool,
+    /// Gravity does not move the class although its summon carries
+    /// `HAS_GRAVITY`: the shulker, whose summon alone among the living has no
+    /// spawn velocity either, and the end crystal (provisional).
+    pub floats: bool,
     /// Where the class sees from, as a share of its box height
     /// (`mob::ai::sensing`).
     pub eye_height_ratio: f64,
@@ -313,6 +319,8 @@ impl NativeTraits {
             _ => None,
         };
         let throws_target = matches!(actor_type, ActorType::Hoglin | ActorType::Zoglin);
+        let shell = matches!(actor_type, ActorType::Shulker);
+        let floats = matches!(actor_type, ActorType::Shulker | ActorType::EnderCrystal);
         let eye_height_ratio = eye_height_ratio(actor_type);
         let flight_vertical_factor = match actor_type {
             ActorType::Bat => BAT_FLIGHT_VERTICAL_FACTOR,
@@ -389,6 +397,8 @@ impl NativeTraits {
                 witch,
                 throws_target,
                 guardian,
+                shell,
+                floats,
                 eye_height_ratio,
             },
             _ => Self {
@@ -399,12 +409,13 @@ impl NativeTraits {
                 fall_damage_multiplier: match actor_type {
                     ActorType::MagmaCube => MAGMA_CUBE_FALL_DAMAGE_MULTIPLIER,
                     ActorType::Bat => BAT_FALL_DAMAGE_MULTIPLIER,
-                    // The breeze's is measured (its BDS 1.26.51 summon), as is
-                    // the bee's.
+                    // The bee's, the breeze's and the ender dragon's are measured
+                    // (their BDS 1.26.51 summons).
                     ActorType::Bee
                     | ActorType::Blaze
                     | ActorType::Breeze
                     | ActorType::CopperGolem
+                    | ActorType::EnderDragon
                     | ActorType::Ghast
                     | ActorType::IronGolem
                     | ActorType::SnowGolem => NO_FALL_DAMAGE_MULTIPLIER,
@@ -438,6 +449,8 @@ impl NativeTraits {
                 witch,
                 throws_target,
                 guardian,
+                shell,
+                floats,
                 eye_height_ratio,
             },
         }
@@ -452,6 +465,7 @@ impl AttackSounds {
                 | ActorType::Breeze
                 | ActorType::Ghast
                 | ActorType::Llama
+                | ActorType::Shulker
                 | ActorType::SnowGolem
                 | ActorType::TraderLlama
                 | ActorType::Wither

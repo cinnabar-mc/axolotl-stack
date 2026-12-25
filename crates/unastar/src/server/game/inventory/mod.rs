@@ -160,7 +160,7 @@ pub struct PlayerInventory {
 /// Once a fatal request has been diagnosed, ignore queued inventory input
 /// while the network layer flushes its disconnect and closes the transport.
 #[derive(Component)]
-struct FatalInventoryRequest;
+pub(crate) struct FatalInventoryRequest;
 
 /// Cached query/resource access for the exclusive inventory commit boundary.
 pub type InventorySystemState = SystemState<(
@@ -767,6 +767,23 @@ pub(crate) fn close_block_window(world: &mut World, player: Entity) {
         let _ = session.send(McpePacket::from(ContainerClosePacket {
             container_id,
             container_type,
+            server_initiated_close: true,
+        }));
+    }
+    return_ui_items(world, player);
+}
+
+/// Close whatever `player` has open, its own inventory too, and give it back
+/// what is in its cursor, crafting grid or station: it leaves the world.
+pub(crate) fn close_every_window(world: &mut World, player: Entity) {
+    close_block_window(world, player);
+    let open = world
+        .get_mut::<ContainerWindows>(player)
+        .and_then(|mut windows| windows.close());
+    if let (Some(container_id), Some(session)) = (open, world.get::<PlayerSession>(player)) {
+        let _ = session.send(McpePacket::from(ContainerClosePacket {
+            container_id,
+            container_type: WireContainerType::Inventory.byte(),
             server_initiated_close: true,
         }));
     }

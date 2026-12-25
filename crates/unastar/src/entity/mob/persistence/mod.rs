@@ -38,11 +38,15 @@
 //! | `Invul`, `AirAttack` | Int, Byte | a wither's ticks left to grow, and whether it is not armoured yet ([`super::boss::wither`]) |
 //! | `Temper` | Int | how near a wild mount is to being tamed ([`super::mounts::temper`]) |
 //! | `RawtextName`, `InteractiveText`, `Actions`, `Variant`, `PlayerSceneMapping` | | what an NPC is called, says, runs and looks like ([`super::npc`]) |
+//! | `Dead`, `DeathTime` | Byte, Short | an ender dragon is dying, for so many ticks ([`crate::entity::dragon`]); no other mob is saved dead |
+//! | `ShowBottom` | Byte | the foot of an end crystal shows |
 //! | `Tags` | List of String | the `/tag` tags in the order they were added, when any |
+//! | `AttachFace` | Byte | the side a shulker's holder is on (0 down, 1 up, 2 north, 3 south, 4 west, 5 east) |
 //!
-//! A boat's or minecart's record keeps every other tag it was loaded with
-//! ([`save::KeptTags`]), such as a command block minecart's `Command`: BDS
-//! writes them, and this server does not act on them yet.
+//! The record of a boat, a minecart, an end crystal or a shulker keeps every
+//! other tag it was loaded with ([`save::KeptTags`]), such as a command block
+//! minecart's `Command`: BDS writes them, and this server does not act on them
+//! yet.
 //!
 //! Restoring spawns the mob without its lifecycle event, replays the saved
 //! groups (so a baby stays a baby and an adult keeps its adult components)
@@ -75,6 +79,7 @@ pub use load::{ActorDecodeError, RestoreError, restore_mob};
 use save::encode_mob;
 
 use crate::entity::components::Position;
+use crate::entity::dragon::Dragon;
 use crate::entity::mob::MobKind;
 use crate::entity::mob::gear::inventory::MobInventory;
 use crate::entity::mob::gear::{MobEquipment, PendingEquip};
@@ -226,13 +231,19 @@ fn unique_id_replaced(mut world: DeferredWorld<'_>, context: HookContext) {
 /// it lives on in. Every other way out of the world is the actor's end, and
 /// so it is for a mob that was already dying.
 pub fn unload_mob(world: &mut World, mob: Entity) {
-    if world.get::<Dead>(mob).is_none()
+    if !gone_with_its_death(world, mob)
         && let Some(id) = world.get::<MobUniqueId>(mob).map(|id| id.0)
         && let Some(mut ids) = world.get_resource_mut::<ActorIds>()
     {
         ids.live.remove(&id);
     }
     world.despawn(mob);
+}
+
+/// Whether `mob` is dying and not saved any more. A dragon is until its death is
+/// over: it pays only then.
+fn gone_with_its_death(world: &World, mob: Entity) -> bool {
+    world.get::<Dead>(mob).is_some() && world.get::<Dragon>(mob).is_none()
 }
 
 /// The mob's unique ID, assigning a fresh one on first use. IDs are drawn
@@ -332,7 +343,7 @@ pub enum Unsaved {
 /// the world without a write.
 pub fn unsaved_chunks(world: &mut World) -> Vec<(Entity, Unsaved)> {
     let mut actors = world.query_filtered::<(&Position, Has<Exchanged>), Savable>();
-    let mut dying = world.query_filtered::<&MobUniqueId, With<Dead>>();
+    let mut dying = world.query_filtered::<&MobUniqueId, (With<Dead>, Without<Dragon>)>();
     let mut chunks = world.query::<(
         Entity,
         &ChunkPosition,
@@ -413,14 +424,28 @@ pub fn snapshot_chunks(
         }
     }
     world.init_resource::<ActorIds>();
-    let mut stores = world.query::<&ChunkActorStore>();
-    world.resource_scope(|world, mut ids: Mut<ActorIds>| ids.prune(stores.iter(world)));
+    world.resource_scope(|world, mut ids: Mut<ActorIds>| {
+        // The set has the dead of every dimension.
+        let listed = crate::dimension::worlds(world).flat_map(|world| {
+            let stores = world.try_query::<&ChunkActorStore>();
+            stores.map_or_else(Vec::new, |mut stores| stores.iter(world).collect())
+        });
+        ids.prune(listed);
+    });
     let mut mobs_by_chunk = vec![Vec::new(); chunks.len()];
     let mut dying = HashSet::new();
-    let mut mobs =
-        world.query_filtered::<(Entity, &Position, Has<Dead>, Option<&MobUniqueId>), Savable>();
-    for (mob, position, dead, id) in mobs.iter(world) {
-        if dead && let Some(id) = id {
+    let mut mobs = world.query_filtered::<(
+        Entity,
+        &Position,
+        Has<Dead>,
+        Has<Dragon>,
+        Option<&MobUniqueId>,
+    ), Savable>();
+    for (mob, position, dead, dragon, id) in mobs.iter(world) {
+        if dead
+            && !dragon
+            && let Some(id) = id
+        {
             dying.insert(id.0);
         }
         if let Some(&slot) = index.get(&chunk_at(position)) {
@@ -438,7 +463,7 @@ pub fn snapshot_chunks(
         };
         let mut actors = Vec::with_capacity(mobs.len());
         for &mob in &mobs {
-            if world.get::<Dead>(mob).is_some() {
+            if gone_with_its_death(world, mob) {
                 continue;
             }
             let unique_id = unique_id(world, mob);

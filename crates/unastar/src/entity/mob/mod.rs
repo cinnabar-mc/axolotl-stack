@@ -75,6 +75,7 @@ use crate::entity::definition::properties::{ActorProperties, PropertyError};
 use crate::entity::definition::{
     GroupChange, apply_pending_definitions, attach_definition, queue_group_change,
 };
+use crate::entity::end_crystal;
 use crate::entity::item_drop::next_actor_id;
 use crate::entity::vehicle::Vehicle;
 
@@ -380,6 +381,7 @@ fn spawn_mob_with(
     if archetype.native.wither {
         boss::wither::born(world, entity, cause == SpawnCause::Loaded);
     }
+    crate::entity::dragon::born(world, entity, archetype.actor_type);
     derive_entity(world, entity);
     // What the mob spawned with is what `UpdateAttributes` reports as the
     // defaults; its viewers get every attribute once more after the
@@ -476,6 +478,8 @@ fn spawn_unattached(
         EntityMetadata::actor_base()
     } else if let Some(class) = archetype.vehicle {
         class.actor_data(archetype.actor_type)
+    } else if archetype.actor_type == end_crystal::CRYSTAL {
+        end_crystal::actor_data()
     } else {
         let mut metadata = EntityMetadata::living_base();
         metadata.set_float(
@@ -518,8 +522,14 @@ fn spawn_unattached(
         if archetype.native.witch.is_some() {
             metadata.set_byte(jolyne::valentine::actor_data_i_ds::USING_ITEM, 0);
         }
+        if archetype.native.shell {
+            life::shulker::actor_data(&mut metadata, position);
+        }
         if archetype.native.wither {
             boss::wither::actor_data(&mut metadata);
+        }
+        if archetype.actor_type == ActorType::EnderDragon {
+            crate::entity::dragon::actor_data(&mut metadata);
         }
         if archetype.native.slime.is_some() {
             // The slime classes' summons carry it at 0 (nothing yet).
@@ -580,7 +590,8 @@ fn spawn_unattached(
         ));
         if stand {
             entity.insert(armor_stand::ArmorStand::default());
-        } else {
+        } else if archetype.actor_type != ActorType::EnderDragon {
+            // The dragon thinks for itself (`entity::dragon`).
             entity.insert(ai::MobBrain::default());
         }
         if let Some(resistance) = knockback_resistance {
@@ -588,6 +599,14 @@ fn spawn_unattached(
         }
         if let Some(range) = follow_range {
             entity.insert(range);
+        }
+        if archetype.native.shell {
+            entity.insert(life::shulker::Shell::default());
+        }
+        if archetype.actor_type == end_crystal::CRYSTAL {
+            // It only stands there.
+            entity.insert(end_crystal::EndCrystal);
+            entity.remove::<ai::MobBrain>();
         }
     }
     Ok(entity.id())

@@ -48,10 +48,11 @@ const OPTIONAL_TAGS: [&str; 15] = [
     TIMER_SPAN,
 ];
 
-/// What a vehicle's record says that this server does not run: the command of
-/// a command block minecart, the block a minecart shows, a loot table no
-/// pack here has. It is written back as it came, so that a world made on BDS
-/// loses none of it by being loaded here.
+/// What the record of a vehicle, an end crystal or a shulker says that this
+/// server does not run: the command of a command block minecart, the block a
+/// minecart shows, a loot table no pack here has, whatever holds a crystal's
+/// beam. It is written back as it came, so that a world made on BDS loses
+/// none of it by being loaded here.
 #[derive(Component, Debug, Clone)]
 #[component(storage = "SparseSet")]
 pub(super) struct KeptTags(HashMap<String, NBTTag>);
@@ -248,6 +249,9 @@ pub(super) fn encode_mob(world: &World, mob: Entity, unique_id: i64) -> Vec<u8> 
     for (name, value) in crate::entity::mob::life::shore_records::save(world, mob) {
         put(name, value);
     }
+    if let Some((name, value)) = crate::entity::mob::life::shulker::save(world, mob) {
+        put(name, value);
+    }
     if let Some((name, links)) = crate::entity::riding::persist::save(world, mob) {
         put(name, links);
     }
@@ -274,6 +278,9 @@ pub(super) fn encode_mob(world: &World, mob: Entity, unique_id: i64) -> Vec<u8> 
         put(name, temper);
     }
     for (name, value) in crate::entity::mob::npc::save(world, mob) {
+        put(name, value);
+    }
+    for (name, value) in crate::entity::dragon::record::save(world, mob) {
         put(name, value);
     }
     if let Some(tags) = world.get::<Tags>(mob).filter(|tags| !tags.0.is_empty()) {

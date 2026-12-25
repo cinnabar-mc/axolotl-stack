@@ -217,9 +217,10 @@ pub fn restore_mob(world: &mut World, nbt: &[u8]) -> Result<Entity, RestoreError
                 .entity_mut(mob)
                 .remove::<super::Restoring>()
                 .insert(MobUniqueId(unique_id));
-            if world.get::<crate::entity::vehicle::Vehicle>(mob).is_some() {
+            if keeps_tags(world, mob) {
                 let mut kept = KeptTags::of(&root.0);
-                if let Some((table, seed)) = kept.loot()
+                if world.get::<crate::entity::vehicle::Vehicle>(mob).is_some()
+                    && let Some((table, seed)) = kept.loot()
                     && unpack_carried(world, mob, &table, seed)
                 {
                     kept.forget_loot();
@@ -236,6 +237,17 @@ pub fn restore_mob(world: &mut World, nbt: &[u8]) -> Result<Entity, RestoreError
             Err(error.into())
         }
     }
+}
+
+/// Whether the record of `mob` keeps what this server does not know: a boat's or
+/// minecart's, an end crystal's and a shulker's. The first says what BDS runs and
+/// this server does not; no BDS record of the others was seen, so what theirs say
+/// beside [`super`]'s tags is not known.
+fn keeps_tags(world: &World, mob: Entity) -> bool {
+    let mob = world.entity(mob);
+    mob.contains::<crate::entity::vehicle::Vehicle>()
+        || mob.contains::<crate::entity::end_crystal::EndCrystal>()
+        || mob.contains::<crate::entity::mob::life::shulker::Shell>()
 }
 
 /// Re-apply the saved composition and runtime state to a freshly spawned mob.
@@ -519,6 +531,7 @@ fn restore_state(
     crate::entity::mob::life::wild_records::restore(world, mob, fields.0)?;
     crate::entity::mob::armor_stand::restore(world, mob, fields.0)?;
     crate::entity::mob::life::shore_records::restore(world, mob, fields.0)?;
+    crate::entity::mob::life::shulker::restore(world, mob, fields.0)?;
     crate::entity::riding::persist::restore(world, mob, fields.0)?;
     crate::entity::mob::life::pets::restore(world, mob, fields.0)?;
     if let Some(home) = fields.floats::<3>(crate::entity::mob::life::home::HOME)? {
@@ -528,6 +541,7 @@ fn restore_state(
     crate::entity::mob::mounts::stats::restore(world, mob, fields.0);
     crate::entity::mob::mounts::temper::restore(world, mob, fields.0);
     crate::entity::mob::npc::restore(world, mob, fields.0)?;
+    crate::entity::dragon::record::restore(world, mob, fields.0)?;
     derive_entity(world, mob);
     Ok(())
 }

@@ -47,7 +47,7 @@ use crate::entity::systems::BlockSource;
 use crate::entity::systems::physics::collides_with_blocks;
 use crate::registry::block::{BlockId, StateValue};
 use crate::registry::collision::Aabb;
-use crate::world::chunk::{MIN_Y, SUBCHUNK_COUNT};
+use crate::world::Chunk;
 use crate::world::ecs::{BlockChanged, ChunkData};
 use crate::world::rules::{Difficulty, GameRules, WorldTime};
 
@@ -176,8 +176,7 @@ fn watch_chunks(
     };
     let states = heart.min_state_id..=heart.max_state_id;
     let chunk = &chunk.inner;
-    let top = MIN_Y + i32::from(SUBCHUNK_COUNT) * 16;
-    for base in (MIN_Y..top).step_by(16) {
+    for base in Chunk::STORAGE.step_by(16) {
         if !chunk.section_may_contain(base, |state| states.contains(&state)) {
             continue;
         }

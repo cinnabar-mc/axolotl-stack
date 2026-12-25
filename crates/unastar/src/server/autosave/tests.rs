@@ -430,6 +430,7 @@ impl Live {
                 xuid: None,
                 uuid: Some(player_uuid().to_string()),
                 runtime_id: SESSION as i64,
+                dimension: Dimension::Overworld,
                 initial_position: DVec3::new(0.5, 17.7, 0.5),
                 saved_data: None,
                 enchanting_seed: 7,
@@ -441,10 +442,8 @@ impl Live {
             })
             .unwrap();
         self.tick().await;
-        self.world()
-            .resource::<SessionEntityMap>()
-            .get(SESSION)
-            .expect("the player joined")
+        let player = self.world().resource::<OnlinePlayers>().get(SESSION);
+        player.expect("the player joined").entity()
     }
 
     fn spawn_cow(&mut self) -> Entity {
@@ -457,6 +456,10 @@ impl Live {
         )
         .unwrap()
     }
+}
+
+fn at_home(entity: Entity) -> ActorRef {
+    ActorRef::new(Dimension::Overworld, entity)
 }
 
 /// On the floor in the middle of a chunk.
@@ -516,6 +519,71 @@ fn a_crash_after_an_autosave_loses_nothing_saved_by_it() {
         let players = live.world().resource::<PlayerProviderResource>().0.clone();
         let saved = players.load(player_uuid()).await.unwrap().expect("saved");
         assert_eq!(saved.held_slot, 6);
+    });
+}
+
+/// A pass and the save that ends the server cover every dimension: its edits,
+/// its mobs and its players, and leave nothing waiting for a write.
+#[test]
+fn every_dimension_is_saved() {
+    use Dimension::{Nether, Overworld};
+    let at = IVec3::new(3, 20, 1);
+    on_big_stack(move || async move {
+        for final_save in [false, true] {
+            let directory = tempfile::tempdir().unwrap();
+            let mut live = Live::on_disk(directory.path()).await;
+            let block = *crate::world::chunk::blocks::DIAMOND_ORE;
+            let (outbound_tx, outbound) = mpsc::channel(4096);
+            live.outbound.push(outbound);
+            let player = crate::server::PlayerSpawnData {
+                session_id: SESSION,
+                display_name: "builder".into(),
+                xuid: None,
+                uuid: Some(player_uuid().to_string()),
+                runtime_id: SESSION as i64,
+                position: DVec3::new(0.5, 17.7, 0.5),
+                saved_data: None,
+                outbound_tx,
+                chunk_radius: 0,
+            };
+            let there = live.server.in_dimension(Nether, |server| {
+                server.spawn_player(player).expect("a valid player");
+                let world = server.ecs.world_mut();
+                let chunk = world.get_or_create_chunk(0, 0).expect("chunk loads");
+                blocks::set_block(world, at, block, false);
+                let cause = SpawnCause::Spawned;
+                let cow = spawn_mob(world, "minecraft:cow", middle((0, 0)), 0.0, cause);
+                [chunk, cow.unwrap()].map(|saved| ActorRef::new(Nether, saved))
+            });
+            if final_save {
+                before_final_save(live.world()).await;
+                let saved = live.server.save_and_close_storage().await;
+                assert!(saved.is_clean(), "{saved:?}");
+                assert_eq!(saved.players_saved, 1);
+            } else {
+                live.pass().await;
+                for saved in there.unwrap() {
+                    let saved = saved.get(live.world()).expect("it is still there");
+                    assert!(!saved.contains::<SaveInFlight>());
+                }
+            }
+            drop(live);
+
+            let mut live = Live::on_disk(directory.path()).await;
+            let stored = [Overworld, Nether].map(|dimension| {
+                dimension::within(live.world(), dimension, |world| {
+                    let chunk = world.get_or_create_chunk(0, 0).expect("chunk loads");
+                    crate::entity::mob::persistence::restore_actors_of_chunk(world, chunk);
+                    let mut cows = world.query_filtered::<(), With<MobKind>>();
+                    let ore = blocks::block_at(world, (at.x, at.y, at.z)) == Some(block);
+                    (ore, cows.iter(world).count())
+                })
+            });
+            assert_eq!(stored, [Some((false, 0)), Some((true, 1))]);
+            let players = live.world().resource::<PlayerProviderResource>().0.clone();
+            let saved = players.load(player_uuid()).await.unwrap().expect("saved");
+            assert_eq!(saved.dimension, Nether.wire());
+        }
     });
 }
 
@@ -1037,7 +1105,7 @@ fn a_mob_that_crossed_a_border_is_saved_where_it_went_next() {
         let mut autosave = live.autosave();
         autosave.saves_per_tick = 1;
         autosave.pass = Some(Pass {
-            queue: VecDeque::from([from, other]),
+            queue: VecDeque::from([from, other].map(at_home)),
             stage: Stage::Chunks,
             catch_ups: 0,
             hold: false,
@@ -1053,7 +1121,7 @@ fn a_mob_that_crossed_a_border_is_saved_where_it_went_next() {
             .queue
             .front()
             .copied();
-        assert_eq!(next, Some(to));
+        assert_eq!(next, Some(at_home(to)));
         live.finish_pass().await;
         assert!(store.actors((0, 0)).is_empty());
         assert_eq!(store.actors((1, 0)).len(), 1);

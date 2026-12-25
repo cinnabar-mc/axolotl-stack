@@ -7,7 +7,6 @@ use rand::{Rng, SeedableRng};
 use std::ops::RangeInclusive;
 
 use super::{Weather, WeatherState, cycle_events, rule_on, set_weather};
-use crate::entity::components::PlayerSession;
 
 /// How long clear skies, and a time without thunder, last. Provisional: Java
 /// Edition's range. The two countdowns of a new BDS 1.26.51 world, 162686 and
@@ -80,11 +79,8 @@ pub fn tick_weather(world: &mut World) {
         .into_iter()
         .map(McpePacket::from)
         .collect();
-    let mut sessions = world.query::<&PlayerSession>();
-    for session in sessions.iter(world) {
-        for packet in &packets {
-            let _ = session.send(packet.clone());
-        }
+    for packet in &packets {
+        crate::dimension::broadcast(world, packet);
     }
 }
 

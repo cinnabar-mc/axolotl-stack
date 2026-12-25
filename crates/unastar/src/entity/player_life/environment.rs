@@ -419,7 +419,7 @@ pub fn hurt_players_by_environment(
     }
     let table = table.get_or_insert_with(|| ContactTable::new(world.registry()));
     let rules = world.resource::<PlayerRules>().clone();
-    let void = f64::from(crate::world::chunk::MIN_Y) - VOID_DEPTH;
+    let void = f64::from(crate::dimension::build_range(world).start) - VOID_DEPTH;
     super::actor_data::enter_player_tick(world);
     for (player, eyes) in due.drain(..) {
         let feet = eyes - DVec3::Y * PLAYER_EYE_HEIGHT;

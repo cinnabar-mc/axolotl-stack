@@ -152,12 +152,17 @@ pub struct SleepIds {
     monster: FamilyId,
 }
 
-/// Resolve [`SleepIds`] from the block registry and the mob registry's
-/// families. Vanilla data has both; a missing one is an error naming it.
-pub fn install(world: &mut World) -> Result<(), &'static str> {
+/// What a dimension's world needs for its sleepers.
+pub fn install_dimension(world: &mut World) {
     // Read through `&World` before anyone has slept or died.
     world.register_component::<Sleeping>();
     world.register_component::<Dead>();
+    world.init_resource::<WakeQueue>();
+}
+
+/// Resolve [`SleepIds`] from the block registry and the mob registry's
+/// families. Vanilla data has both; a missing one is an error naming it.
+pub fn install(world: &mut World) -> Result<(), &'static str> {
     let bed = world
         .get_resource::<BlockRegistryResource>()
         .and_then(|registry| {
@@ -339,9 +344,20 @@ pub struct Tally {
 }
 
 impl Tally {
+    /// The players of every dimension. Only those in the Overworld count
+    /// (BDS 1.26.51 with one player there and one in the Nether:
+    /// `docs/research/dimensions-bds-1.26.51.md`, Q15).
     fn of(world: &World, leaving: Option<Entity>) -> Self {
-        players(world, leaving)
-            .into_iter()
+        let home = crate::dimension::home(world);
+        crate::dimension::worlds(world)
+            .enumerate()
+            // `leaving` is a player of the current world, the first one.
+            .flat_map(|(index, world)| {
+                let at_home = crate::dimension::Dimension::of(world) == home;
+                players(world, leaving.filter(|_| index == 0))
+                    .into_iter()
+                    .map(move |(player, counts, sleeping)| (player, counts && at_home, sleeping))
+            })
             .fold(Self::default(), |tally, (_, counts, sleeping)| Self {
                 uncounted: tally.uncounted + usize::from(!counts),
                 sleeping: tally.sleeping + usize::from(sleeping),
@@ -373,10 +389,7 @@ pub fn sleeping_players_event(
 /// The sleeping-players event to every player.
 pub fn send_sleeping_players(world: &mut World) {
     let packet = McpePacket::from(sleeping_players_event(world, None));
-    let mut sessions = world.query_filtered::<&PlayerSession, With<Player>>();
-    for session in sessions.iter(world) {
-        let _ = session.send(packet.clone());
-    }
+    crate::dimension::broadcast(world, &packet);
 }
 
 /// A player clicked `pos`: `None` when it is not a bed, else `Some(false)`
@@ -384,6 +397,11 @@ pub fn send_sleeping_players(world: &mut World) {
 pub fn used(world: &mut World, player: Entity, pos: IVec3) -> Option<bool> {
     let bed_block = bed_block(world)?;
     let mut bed = bed_at(world, bed_block, pos)?;
+    // Beds of the Nether and the End explode, which is not built yet. A night
+    // there or a spawn point with their coordinates would be the Overworld's.
+    if !crate::dimension::is_home(world) {
+        return Some(false);
+    }
     if world.get::<Sleeping>(player).is_some() || world.get::<Dead>(player).is_some() {
         return Some(false);
     }
@@ -719,10 +737,13 @@ pub fn saved_eye(world: &World, player: Entity) -> Option<DVec3> {
 /// System (exclusive, after the clock and this tick's block changes):
 /// players leaving their bed, sleepers whose bed is gone, the day come
 /// (BDS 1.26.51: `/time set 1000` woke a sleeper in that tick), and the
-/// night skip; then the counts the next joins announce.
+/// night skip, which only sleepers at home bring; then the counts the next
+/// joins announce.
 pub fn tick_sleepers(world: &mut World) {
     wake_sleepers(world);
-    pass_the_night(world);
+    if crate::dimension::is_home(world) {
+        pass_the_night(world);
+    }
     let sleepers = Tally::of(world, None);
     world
         .resource::<StartGameWorldState>()

@@ -28,6 +28,8 @@ use crate::entity::components::{
 };
 use crate::item::ItemStack;
 
+const DRAGON_BREATH: &str = "minecraft:dragon_breath";
+
 /// An air-use packet of one player, in arrival order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UseRequest {
@@ -83,6 +85,9 @@ pub enum UseKind {
     Fish,
     /// An empty map: `maps::start`.
     EmptyMap,
+    /// An empty bottle: fill it from a dragon's breath
+    /// (`entity::projectile::cloud`).
+    Bottle,
 }
 
 /// How an item is used in the air, from its data.
@@ -104,6 +109,7 @@ pub fn use_kind(stack: &ItemStack, books: &super::books::BookItems) -> Option<Us
         "minecraft:firework_rocket" => return Some(UseKind::Rocket),
         "minecraft:ender_eye" => return Some(UseKind::EnderEye),
         "minecraft:empty_map" => return Some(UseKind::EmptyMap),
+        "minecraft:glass_bottle" => return Some(UseKind::Bottle),
         _ => {}
     }
     if fishing::is_rod(stack) {
@@ -335,6 +341,14 @@ fn handle(world: &mut World, player: Entity, request: UseRequest) {
         (Some(UseKind::EnderEye), UseRequest::UseAir, _) => {
             if crate::entity::projectile::eye::throw(world, player, &stack) {
                 use_up_one(world, player, slot, &stack);
+            }
+        }
+        (Some(UseKind::Bottle), UseRequest::UseAir, _) => {
+            if crate::entity::projectile::cloud::bottle(world, player)
+                && let Some(breath) = super::world_stack(world, DRAGON_BREATH, 1)
+            {
+                use_up_one(world, player, slot, &stack);
+                give_or_drop(world, player, breath);
             }
         }
         (_, UseRequest::Release | UseRequest::Consume, _) => stop_using(world, player),

@@ -47,12 +47,17 @@
 //! - `thrown_potion_effect` ([`potion`]).
 //! - `wind_burst_on_hit` ([`wind`]).
 //!
+//! Whatever flies into a chorus flower breaks it ([`plucked`]).
+//!
 //! `definition_event` runs last ([`incendiary`]), so that a fireball hurts
 //! what it hit before it explodes there.
 //!
 //! Then the hit sound plays (on the next tick, attributed to no actor;
 //! `undefined` for a block hit without one) and a removed projectile
 //! despawns.
+//!
+//! The shulker's bullet steers itself to its target and breaks when it is hit
+//! ([`homing`]).
 //!
 //! An arrow keeps what its bow or crossbow was enchanted with
 //! ([`enchanted`]): Power and Punch act in `impact_damage`, Flame sets the
@@ -74,10 +79,13 @@ pub mod firework;
 pub mod firework_boost;
 pub mod flight;
 pub mod hit;
+pub(crate) mod homing;
 mod incendiary;
 pub mod launch;
+mod neighbours;
 pub mod pearl;
 pub mod pickup;
+mod plucked;
 pub mod potion;
 pub mod reflect;
 pub mod wind;

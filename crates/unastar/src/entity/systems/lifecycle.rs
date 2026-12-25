@@ -3,8 +3,10 @@
 use bevy_ecs::prelude::*;
 use glam::DVec3;
 
+use crate::dimension::DimensionRules;
 use crate::entity::components::*;
 use crate::registry::collision::Aabb;
+use crate::world::Chunk;
 
 /// System: Tick entity age.
 pub fn tick_age(mut query: Query<&mut Age>) {
@@ -143,8 +145,10 @@ pub const OUT_OF_WORLD_DEPTH: f64 = 64.0;
 pub fn despawn_out_of_world(
     mut commands: Commands,
     query: Query<(Entity, &Position), With<PhysicsBody>>,
+    rules: Option<Res<DimensionRules>>,
 ) {
-    let floor = f64::from(crate::world::chunk::MIN_Y) - OUT_OF_WORLD_DEPTH;
+    let bottom = rules.map_or(Chunk::STORAGE.start, |rules| rules.build.start);
+    let floor = f64::from(bottom) - OUT_OF_WORLD_DEPTH;
     for (entity, position) in query.iter() {
         if position.0.y < floor {
             commands.entity(entity).despawn();

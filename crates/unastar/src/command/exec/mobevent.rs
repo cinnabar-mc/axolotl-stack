@@ -6,9 +6,9 @@
 //! `commands.mobevent.eventSetToTrue|eventSetToFalse` (`…ButEventsDisabled`
 //! when events are off), always as a success.
 //!
-//! unastar runs none of these events (no pillager patrols, wandering trader
-//! visits or dragon fight): the switches are kept but change nothing, and
-//! they are not saved with the world.
+//! The switches are saved with the world. The ender dragon's, and the one for
+//! all, keep the first dragon of the End away (`entity::dragon::fight`); unastar
+//! has no pillager patrols or wandering trader visits for the others to stop.
 
 use crate::command::prelude::*;
 use bevy_ecs::prelude::Resource;

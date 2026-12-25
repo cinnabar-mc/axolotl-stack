@@ -311,13 +311,16 @@ fn replace_entity(
     let mut output = CommandOutput::default();
     for target in targets {
         let name = ctx.name(target);
-        let placed = if ctx.world.get::<Player>(target).is_some() {
-            replace_player(ctx, target, slot, id, mode, &item)?
-        } else if ctx.world.get::<MobKind>(target).is_some() {
-            replace_mob(ctx.world, target, slot, mode, &item)
-        } else {
-            false
-        };
+        let placed = ctx.at(target, |world, target| {
+            if world.get::<Player>(target).is_some() {
+                replace_player(world, target, slot, id, mode, &item)
+            } else if world.get::<MobKind>(target).is_some() {
+                Ok(replace_mob(world, target, slot, mode, &item))
+            } else {
+                Ok(false)
+            }
+        });
+        let placed = placed.transpose()?.unwrap_or(false);
         let params = vec![slot_name.to_owned(), id.to_string()];
         if placed {
             let mut params = params;
@@ -337,26 +340,23 @@ fn replace_entity(
 
 /// Returns `false` when `keep` finds the slot occupied.
 fn replace_player(
-    ctx: &mut CommandContext<'_>,
+    world: &mut World,
     player: Entity,
     slot: EntitySlot,
     id: i32,
     mode: ReplaceMode,
     item: &Item,
 ) -> Result<bool, CommandOutput> {
-    let slot = player_slot(ctx.world, player, slot, id)?;
+    let slot = player_slot(world, player, slot, id)?;
     let current = match &slot {
-        PlayerSlot::Main(i) => ctx
-            .world
+        PlayerSlot::Main(i) => world
             .get::<MainInventory>(player)
             .and_then(|m| m.0.item(*i).cloned()),
-        PlayerSlot::Armour(i) => ctx
-            .world
+        PlayerSlot::Armour(i) => world
             .get::<ArmourInventory>(player)
             .and_then(|a| a.slot(*i).cloned()),
-        PlayerSlot::Offhand => ctx.world.get::<OffhandSlot>(player).map(|o| o.0.clone()),
-        PlayerSlot::EnderChest(i) => ctx
-            .world
+        PlayerSlot::Offhand => world.get::<OffhandSlot>(player).map(|o| o.0.clone()),
+        PlayerSlot::EnderChest(i) => world
             .get::<EnderChestInventory>(player)
             .and_then(|e| e.0.item(*i).cloned()),
         PlayerSlot::None => None,
@@ -369,10 +369,10 @@ fn replace_player(
     let changed = current.as_ref() != Some(&stack);
     match slot {
         PlayerSlot::Main(i) => {
-            if let Some(mut main) = ctx.world.get_mut::<MainInventory>(player) {
+            if let Some(mut main) = world.get_mut::<MainInventory>(player) {
                 let _ = main.0.set_item(i, stack);
             }
-            crate::server::game::resend_inventory_contents(ctx.world, player);
+            crate::server::game::resend_inventory_contents(world, player);
         }
         PlayerSlot::Armour(i) => {
             // Measured: head takes any item; chest, legs and feet refuse
@@ -380,25 +380,25 @@ fn replace_player(
             if i != 0 && !crate::item::equipment::accepts_armour(&stack, i) {
                 return Ok(true);
             }
-            if changed && let Some(mut armour) = ctx.world.get_mut::<ArmourInventory>(player) {
+            if changed && let Some(mut armour) = world.get_mut::<ArmourInventory>(player) {
                 let _ = armour.inventory_mut().set_item(i, stack);
             }
-            crate::server::game::send_armour_slot(ctx.world, player, i);
+            crate::server::game::send_armour_slot(world, player, i);
             if changed {
-                play_equip_sound(ctx.world, player, GearSlot::ARMOUR[i], &item.stack);
+                play_equip_sound(world, player, GearSlot::ARMOUR[i], &item.stack);
             }
         }
         PlayerSlot::Offhand => {
-            if changed && let Some(mut offhand) = ctx.world.get_mut::<OffhandSlot>(player) {
+            if changed && let Some(mut offhand) = world.get_mut::<OffhandSlot>(player) {
                 offhand.0 = stack;
             }
-            crate::server::game::send_offhand(ctx.world, player);
+            crate::server::game::send_offhand(world, player);
             if changed {
-                play_equip_sound(ctx.world, player, GearSlot::Offhand, &item.stack);
+                play_equip_sound(world, player, GearSlot::Offhand, &item.stack);
             }
         }
         PlayerSlot::EnderChest(i) => {
-            if let Some(mut chest) = ctx.world.get_mut::<EnderChestInventory>(player) {
+            if let Some(mut chest) = world.get_mut::<EnderChestInventory>(player) {
                 let _ = chest.0.set_item(i, stack);
             }
         }
