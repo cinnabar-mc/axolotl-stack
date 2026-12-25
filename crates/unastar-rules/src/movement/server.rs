@@ -1416,6 +1416,17 @@ impl Way {
                 body.velocity[axis] = body.velocity[axis].clamp(range[0], range[1]);
             }
         }
+        if body.on_ground && after.in_water {
+            // With depth strider the floor pushes and drags more than the water. A
+            // client that says it is a hair higher every input has left it for the
+            // simulation, and must not keep its push without its drag.
+            let on_floor = Body {
+                on_ground: true,
+                ..*after
+            };
+            let most = horizontal(before.feet, to) * super::water_drag(&on_floor);
+            body.velocity = slower(body.velocity, most);
+        }
         // Up no faster than the copy, or than what lifts the client; down no
         // faster than a fall that started with this input.
         let mut up = after.velocity[1].max(kept[1]);

@@ -1039,6 +1039,15 @@ pub fn cases() -> Vec<Case> {
             }),
         ),
         case(
+            "depth strider in falling water",
+            |at| pool(at, FALLS),
+            ground,
+            enchanted(Enchantments {
+                depth_strider: 3,
+                ..BARE
+            }),
+        ),
+        case(
             "depth strider beside puddles",
             |[_, y, z]| match y {
                 ..0 => STONE,
@@ -1490,7 +1499,7 @@ fn no_hostile_sequence_beats_the_judgement() {
         tried: 12,
     };
     let rows = search_all(effort, |_| true);
-    assert!(rows.len() >= 82);
+    assert!(rows.len() >= 84);
     for row in rows {
         let a_second = |found: &Found| found.distance / 20.0;
         let (honest, judged) = (a_second(&row.honest), a_second(&row.judged));

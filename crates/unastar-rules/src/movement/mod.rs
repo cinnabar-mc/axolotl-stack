@@ -1275,7 +1275,6 @@ fn advance(body: &mut Body, controls: &Controls, terrain: &impl Terrain) -> Chan
     if body.in_water {
         let swim = Swim {
             steering: body.swimming && !changes.stopped_swimming,
-            sprint_drag: body.swimming || body.sprinting,
             holding: !surroundings.deep,
         };
         if !swim_confirmed {
@@ -2024,10 +2023,6 @@ fn body_boxes(body: &Body, terrain: &impl Terrain, area: &Aabb, out: &mut Vec<Aa
 struct Swim {
     /// The pitch steers: swimming, and not in the tick the swim stops.
     steering: bool,
-    /// Horizontal drag 0.9: swimming (also in the tick the swim stops,
-    /// BDS 1.26.51 `water_swim_deep` tick 46), or sprinting at the surface
-    /// (a sprint stops before the move: `water_surface_sprint` tick 36).
-    sprint_drag: bool,
     /// A steering swimmer whose water is not deep holds at the surface
     /// ([`SURFACE_HOLD_SPEED`]).
     holding: bool,
@@ -2053,15 +2048,10 @@ fn water_tick(body: &mut Body, controls: &Controls, terrain: &impl Terrain, swim
         // corrected velocity of 0).
         body.velocity[1] = 0.0;
     }
-    let drag = if swim.sprint_drag {
-        WATER_DRAG_SPRINTING
-    } else {
-        WATER_DRAG
-    };
     move_relative(body, controls, water_speed(body));
     let y = body.feet[1];
     move_and_collide(body, terrain);
-    let drag = water_drag(body, drag);
+    let drag = water_drag(body);
     // A floor or ceiling the move hit stops it (BDS 1.26.51,
     // `water_climb_out` tick 20: a jumper landing on the bottom rises
     // 0.035 on its next jump, as from rest).
@@ -2096,10 +2086,17 @@ fn water_speed(body: &Body) -> f32 {
     WATER_SPEED + more * footing
 }
 
-/// The horizontal drag of `body` after its move in water that has `drag` by itself:
+/// The horizontal drag of `body` after its move in water. It is 0.9 while it swims
+/// (also in the tick the swim stops, BDS 1.26.51 `water_swim_deep` tick 46) or sprints
+/// at the surface (a sprint stops before the move: `water_surface_sprint` tick 36);
 /// with depth strider nearer to the land's, by where the move left it
 /// (`ds_into_water_*`: the landing on the floor already drags as there).
-fn water_drag(body: &Body, drag: f32) -> f32 {
+fn water_drag(body: &Body) -> f32 {
+    let drag = if body.swimming || body.sprinting {
+        WATER_DRAG_SPRINTING
+    } else {
+        WATER_DRAG
+    };
     let (level, footing) = strider(body);
     drag + (BASE_GROUND_FRICTION - drag) * (level / f32::from(DEPTH_STRIDER_MAX) * footing)
 }

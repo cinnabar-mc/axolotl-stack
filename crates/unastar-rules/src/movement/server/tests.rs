@@ -187,6 +187,49 @@ fn a_knockback_cannot_be_ignored_where_a_client_is_trusted() {
     }
 }
 
+/// In depth strider a client that swims along the floor of falling water, a hair
+/// higher and a tenth ahead with each input, on the ground all the while, has not the
+/// floor's push and the water's drag: it gets the tenth, and no faster. (It went 0.55
+/// a tick, where an honest one goes 0.28.)
+#[test]
+fn a_strider_has_not_the_push_of_the_floor_and_the_drag_of_the_water() {
+    let falls = Field(|[_, y, _]| match y {
+        ..0 => STONE,
+        0..4 => liquid(LiquidKind::Water, 8, BlockKind::Plain),
+        _ => Block::AIR,
+    });
+    let gear = MovementGear {
+        enchantments: Enchantments {
+            depth_strider: 3,
+            ..BARE
+        },
+        ..GEAR
+    };
+    let swims = Controls {
+        sprint: true,
+        ..walk()
+    };
+    let run = |up: f32, ahead: f32| {
+        let mut motion = at_rest([0.5, 0.0, 0.5]);
+        for _ in 0..60 {
+            motion.body.enchantments = gear.enchantments;
+            let mut says = agreeing(&motion, swims, &falls);
+            says.feet[1] += up;
+            says.feet[2] += ahead;
+            says.velocity = [0.0, 0.33, 64.0];
+            says.flags.vertical_collision = true;
+            says.flags.sprinting = true;
+            motion.input(&says, &falls, &wearing(gear));
+        }
+        (motion.body.feet[2] - 0.5) / 60.0
+    };
+    let (honest, lying) = (run(0.0, 0.0), run(0.00499, 0.099));
+    assert!(
+        honest > 0.25 && lying < honest + 0.1,
+        "{lying}, honest {honest}"
+    );
+}
+
 /// The first input after a hit cannot turn it around: one that says it sneaks and
 /// sprints at the attacker, stands on the ground and goes 64 blocks a tick that way,
 /// at an honest place, gains nothing over a player that tells the truth and presses
