@@ -83,8 +83,8 @@ the saved world a few seconds later.
 
 The fill has the frame's axis (`portal_axis` `x` for a frame wide along x) and takes the fire's cell too.
 A `portal` block set by a command stays, in a complete frame or in none, until a block beside it changes.
-A lightning bolt and soul fire in the frame, and a fire charge from a dispenser (it flew through), lit
-nothing in the one try each had.
+**What else lights one** (`lights`): flint and steel or a fire charge used by a player on the frame's floor (3 of 3 each, the portal in the same tick as the sound), a dispensed fire charge that
+meets a block behind the frame (3 of 3; one that flew through did nothing), and **lightning where it leaves fire**: 5 of 5 on hard, 0 of 5 on easy, where it leaves none. Soul fire does not stand on obsidian: nothing.
 
 What a change does to a lit 2×3 portal:
 
@@ -93,6 +93,8 @@ What a change does to a lit 2×3 portal:
 | a corner removed | the portal stays |
 | a side, top or bottom block removed or replaced by stone or crying obsidian | every portal block goes |
 | one portal block replaced by air or water | every other portal block goes |
+| the middle block of the east column (2×3 along x) replaced by stone | the west column's middle block **stays**, alone (3 of 3); the other four go |
+| the middle block of the west column replaced by stone | every other portal block goes (3 of 3) |
 | water or stone set beside the portal, water flowing against it | it stays |
 | one portal block set again with axis `z` or `unknown` | it stays, mixed |
 
@@ -608,6 +610,23 @@ regions lie on the lane machine in `C:/Users/jvigu/bds/runtime-1.26.51/captures/
 1. **The Nether, seed 12345, chunks -8..7 x -8..7** (256 chunks): `bds_1_26_51_seed_12345_nether_square.json` holds the 176 that
    `bds_1_26_51_seed_12345_nether.json` does not; raw `seed_12345_nether_-8_-8_7_7.json` has all 256. No block entity in them and no
    chunk with a second block layer. One ruined portal stands in it, without a chest, at (28 to 32, 84 to 91, 11 to 16): the one `/locate` names (40, 24), the middle of its chunk. No other structure.
+2. **The Nether, seeds 0 and 1**, the same 16 x 16 chunks: raw `seed_0_nether_-8_-8_7_7.json` and `seed_1_nether_-8_-8_7_7.json`; the 64 chunks -4..3 x -4..3 of each are
+   in the repository, `bds_1_26_51_seed_0_nether.json` and `bds_1_26_51_seed_1_nether.json`. BDS takes a `level-seed` of 0 as 0 (`level.dat` says so). No block entities.
+3. **Positions**: the `/locate` section above.
+4. **Buildings, seed 12345.** The kind of a bastion is told by the loot tables of its chests (`bastion_treasure`, `bastion_hoglin_stable`, `bastion_bridge`; housing has `bastion_other` only). Block
+   entities hold the chests' `LootTable` and `LootTableSeed` and the spawners' settings. In the repository: every chunk with a part of the building and a rim of one, `bds_1_26_51_seed_12345_bastion_<kind>.json`;
+   raw: 12 x 12 chunks, `seed_12345_bastion_<kind>_12x12.json`.
+
+   | | `/locate` says | chunks it stands in | block entities |
+   |---|---|---|---|
+   | treasure | (-312, -424) | -23..-20 x -30..-25 | 9 chests, a magma cube spawner |
+   | hoglin stable | (392, 968) | 22..25 x 57..60 | 10 chests |
+   | bridge | (-360, -1096) | -25..-22 x -70..-67 | 7 chests |
+   | housing | (-552, 24) | -35..-32 x -2..2 | 11 chests |
+
+   The fortress at (288, -240) and an end city with a ship at (1032, 1400): being generated with a wider margin.
+5. **The End, seed 12345**, both areas whole in `bds_1_26_51_seed_12345_end_outer.json`: `chorus`, chunks 68..75 x 10..17 (2,129 chorus plants, 273 flowers, all of them `age` 5), and
+   `islands`, chunks 72..79 x -10..-3, where only 3,828 end stone blocks stand; 53 of the 128 chunks are empty.
 
 ## Q21: the dragon summoned again (`respawn`)
 
@@ -675,3 +694,32 @@ In the world of `end`, whose first gateway (91, 75, -29) already had its exit an
 - **A cow** set into it goes the same way, comes out at the same place and keeps its unique actor id.
 - **An ender pearl** (3 of 3): it does **not** go through. It hits the gateway's side like any block, pulls its thrower to that point ((91.0, 75.25, -28.5), with the usual `LevelEvent` 2013 and 1032), and there the
   gateway takes the thrower a tick later. A pearl a little higher hits the bedrock above the gateway and only pulls.
+
+## Q13: compasses (`compass`)
+
+- **A lodestone clicked with one compass**: the item in the hand turns into another item, `lodestone_compass`, with `trackingHandle` (int) 1 in its data; `PositionTrackingDbServerBroadcast` `Update` with id 1
+  and the compound `dim` int, `id` string `0x00000001`, `pos` list of 3 ints, `status` byte 0, `version` byte 1; a tick later the sound `lodestone_compass.link_compass_to_lodestone` at the block's middle.
+- **With sixteen**: fifteen compasses stay in the slot, one `lodestone_compass` goes to the next free slot. The same lodestone keeps its handle 1, and `Update` is not sent again.
+- **In another dimension nothing is sent**, neither on the way out nor back: the client knows `dim` from the first message.
+- **The lodestone broken**: `Destroy` with the same compound but `status` 2, in the tick of the block's `LevelEvent` 2001. The item keeps its handle. A new lodestone at the same place revives nothing by itself.
+- **The recovery compass** has no packet of its own. A death sets the player's actor data 127 (the block of the death, at the eyes: (8, 72, 8) for feet at 71), 128 (its dimension) and 129 (1);
+  before the first death they are (0, 0, 0), 0 and 0.
+
+## Q21: a bottle in a dragon's cloud (`bottles`)
+
+- **Only a click on a block fills a bottle**: the floor inside the cloud, with the player in it or 9 blocks from its middle (the block 5 from the middle). Used in the air, looking down or level from the middle, the
+  bottle stays empty and BDS answers nothing. A block 7 from the middle, outside the radius of 6, gives nothing.
+- **A fireball's cloud gives twelve**: every bottle counts actor data 99 up by one, at once, and takes 0.5 (data 98) from the radius of 6; with the twelfth the cloud is gone. So the client has to work out the
+  radius itself; it is never sent again. The player gets one `dragon_breath` and loses one bottle in the inventory resent for the click; no sound of its own.
+- With 0.5 a bottle, a breath's cloud (radius 5) should give ten; not tried.
+
+## Q22: a shulker (`shulker`)
+
+Summoned on a floor in the End, normal difficulty, a player 7 blocks away.
+
+- **Peek** is actor data 64: 0 shut, 30 a look round when it has no target (19 to 65 ticks), 100 while it has one, with the sounds `shulker.open` and `shulker.close` a tick later. A new target also gives `mob.warning`.
+- **Bullets**: the first 45 ticks after it opened, then one every 43 ticks (2,150 ms, twelve in a row at this distance). They appear a block towards the player, 0.69 above the shulker's feet, with sound `shoot`. A hit costs
+  4 and gives Levitation I for 200 ticks, renewed by the next (`MobEffect` `Update`).
+- **Shut it has armour, open it has none**: 2 damage cost 0.48 while it was shut (what 20 points of armour leave) and 2.0 while it was open.
+- **Colour**: events `minecraft:turn_<colour>`; it is the actor's variant (data 2), 15 for white down to 0 for black (red 1, blue 4, purple 5, lime 10), 16 without a colour.
+- **Drop**: the loot table gave a shell 21 times in 40.
