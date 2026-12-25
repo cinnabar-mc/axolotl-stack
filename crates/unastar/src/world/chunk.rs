@@ -2725,7 +2725,7 @@ impl PalettedStorage {
             return Err("truncated block numbers".to_owned());
         };
         let registry = BlockRegistry::vanilla();
-        let mut known: HashMap<(u8, u8), u32> = HashMap::new();
+        let mut known = std::collections::HashMap::<(u8, u8), u32>::new();
         let mut dense = [0u32; BLOCKS_PER_SUBCHUNK];
         for (cell, &number) in numbers.iter().enumerate() {
             let value = values[cell / 2] >> (4 * (cell % 2)) & 15;
@@ -4035,7 +4035,7 @@ mod persistent_form_tests {
         assert_eq!(entry, expected);
         let mut offset = 0;
         assert_eq!(
-            persistent::read_palette_entry(&entry, &mut offset),
+            persistent::read_palette_entry(&entry, &mut offset, &mut Unshaped::default()),
             Ok(lever)
         );
         assert_eq!(offset, entry.len());

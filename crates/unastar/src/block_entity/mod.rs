@@ -701,7 +701,7 @@ pub(crate) fn item_of_today(
 pub(crate) fn with_saved_data(stack: ItemStack, data: i16) -> ItemStack {
     let wears = |stack: &ItemStack| {
         let item = stack.item();
-        item.is_some_and(|item| crate::server::game::durability::max_durability(item.entry()) > 0)
+        item.is_some_and(|item| crate::server::game::durability::max_durability(item) > 0)
     };
     if data <= 0 || !wears(&stack) {
         return stack.with_damage(data);

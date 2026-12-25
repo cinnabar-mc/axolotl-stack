@@ -18,7 +18,6 @@ use glam::IVec3;
 
 use super::block_update::shape::shaped;
 use super::blocks::{block_at, queue_update};
-use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
 use crate::registry::block::Unshaped;
 use crate::world::ecs::{BlockBroadcastEvent, ChunkData, ChunkManager};
