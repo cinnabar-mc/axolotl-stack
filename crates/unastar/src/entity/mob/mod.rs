@@ -31,6 +31,7 @@ pub mod constants;
 pub mod derive;
 pub mod environment;
 pub mod events;
+mod facts;
 pub mod gear;
 pub mod interaction;
 pub mod life;
@@ -448,6 +449,9 @@ fn spawn_unattached(
                 jolyne::valentine::actor_data_i_ds::DEPRECATED_CARRY_BLOCK_RUNTIME_ID,
                 hash as i32,
             );
+        }
+        if archetype.native.witch.is_some() {
+            metadata.set_byte(jolyne::valentine::actor_data_i_ds::USING_ITEM, 0);
         }
         if archetype.native.slime.is_some() {
             // The slime classes' summons carry it at 0 (nothing yet).

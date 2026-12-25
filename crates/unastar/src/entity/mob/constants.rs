@@ -361,8 +361,11 @@ pub const FALL_DUSTLESS_BLOCKS: [&str; 3] = [
 /// direction of its velocity.
 pub const PROJECTILE_ROTATION_SMOOTHING: f32 = 0.2;
 /// Target boxes grow by `(ticks in flight - DELAY) × STEP`, clamped to
-/// `[0, MAX]`, for the entity hit test.
-pub const PROJECTILE_HIT_INFLATE_DELAY: f64 = 2.0;
+/// `[0, MAX]`, for the entity hit test. The delay is read from the 497 mob
+/// arrows BDS 1.26.51 hit a player with (`combat/testdata/
+/// bds-1.26.51-ranged.json`): with 3 the rule hits 493 of them, each on
+/// BDS's tick; with 2 it hits 20 a tick early.
+pub const PROJECTILE_HIT_INFLATE_DELAY: f64 = 3.0;
 pub const PROJECTILE_HIT_INFLATE_STEP: f64 = 0.05;
 pub const PROJECTILE_HIT_INFLATE_MAX: f64 = 0.3;
 /// A projectile is spawned invisible and becomes visible at the end of this
@@ -820,6 +823,8 @@ pub const UNDERWATER_LEVEL_STEPS: f64 = 9.0;
 /// The only item a mob holds in the off hand when it equips a picked-up
 /// item; every other held item goes to the main hand (confirmed).
 pub const SHIELD_ITEM: &str = "minecraft:shield";
+/// The item tag of every banner.
+pub const BANNER_TAG: &str = "minecraft:banner";
 /// Death drop chance of an equipment slot without an authored
 /// `slot_drop_chance` (confirmed).
 pub const GEAR_DEFAULT_DROP_CHANCE: f32 = 0.25;
@@ -952,6 +957,31 @@ pub const BLAZE_FALL_DRAG: f64 = 0.4;
 /// off on x and z, and on y; provisional: Java Edition's goal.
 pub const MOVE_TOWARDS_TARGET_XZ: i32 = 16;
 pub const MOVE_TOWARDS_TARGET_Y: i32 = 7;
+
+// --- Potion drinking (`mob::ai::potion`) ------------------------------------------
+
+/// A drinking mob holds the potion for this many ticks (BDS 1.26.51 witch
+/// sweep, `docs/research/witch-bds-1.26.51.md`).
+pub const DRINK_TICKS: u32 = 33;
+/// It looks for a potion to drink every so many ticks of its age, on the
+/// ticks that leave [`DRINK_SEARCH_PHASE`]: the sweep's first drinks began
+/// at ticks 17, 23, 29 and 191.
+pub const DRINK_SEARCH_INTERVAL_TICKS: u64 = 6;
+pub const DRINK_SEARCH_PHASE: u64 = 4;
+/// What it holds while it drinks.
+pub const POTION_ITEM: &str = "minecraft:potion";
+/// Played as it starts; the client has it for the witch alone. When BDS
+/// plays it is not measured.
+pub const DRINK_SOUND: &str = "drink";
+/// The share of magic damage a witch takes (BDS 1.26.51: `/damage` 20 magic
+/// took 3 health, Instant Damage II 1.8 and each poison hit 0.15, while 5
+/// `entity_attack` and 10 `wither` landed in full).
+pub const WITCH_MAGIC_DAMAGE_SHARE: f32 = 0.15;
+/// How fast a caster turns its head to its target, degrees a tick (the
+/// published `y_max_head_rotation` of the attack goals).
+pub const SPELL_HEAD_TURN: f32 = 30.0;
+/// A mob's crossbow shot, in place of the shooter's own sound.
+pub const CROSSBOW_SHOT_SOUND: &str = "crossbow.shoot";
 
 // --- Silverfish (`mob::ai::silverfish`, `mob::life::infested`) ---------------------
 
