@@ -27,7 +27,8 @@ use std::collections::{HashMap, HashSet};
 use std::io::Write as _;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use jolyne::stream::RakNetTransport;
@@ -279,16 +280,16 @@ async fn run(args: Args) -> RunResult {
             if args.world == "generated" {
                 let mut server = ServerProcess::start(exe, dir.path());
                 eprintln!("warm-up: generating the views once");
-                let _ = measure_players(addr, &args).await;
+                let _ = measure_players(addr, &args, Some(&server.console)).await;
                 server.stop();
             }
             let mut server = ServerProcess::start(exe, dir.path());
-            players_result = measure_players(addr, &args).await;
+            players_result = measure_players(addr, &args, Some(&server.console)).await;
             server.stop();
         }
         (None, Some(addr)) => {
             server_name = format!("external {addr}");
-            players_result = measure_players(addr, &args).await;
+            players_result = measure_players(addr, &args, None).await;
         }
         _ => unreachable!("argument check"),
     }
@@ -343,8 +344,6 @@ fn write_config(dir: &Path, args: &Args, addr: SocketAddr) {
     config.server.max_players = args.players as u32 + 1;
     config.server.max_chunk_radius = args.radius;
     config.server.default_gamemode = unastar::entity::components::GameMode::Creative;
-    // `--jump` uses operator commands.
-    config.server.operators = (0..args.players).map(|i| format!("LoadBot{i}")).collect();
     config.players.data_dir = dir.join("playerdata");
     config.world.generation_threads = args.generation_threads;
     config.world.generator = match args.generator.as_str() {
@@ -367,15 +366,28 @@ fn write_config(dir: &Path, args: &Args, addr: SocketAddr) {
     std::fs::write(dir.join("unastar.toml"), document.to_string()).expect("write config");
 }
 
+/// The console of a [`ServerProcess`].
+#[derive(Clone)]
+struct Console(Arc<Mutex<ChildStdin>>);
+
+impl Console {
+    fn type_line(&self, line: &str) {
+        let mut stdin = self.0.lock().expect("console");
+        let _ = writeln!(stdin, "{line}");
+        let _ = stdin.flush();
+    }
+}
+
 /// A release server in its own process: the production runtime, isolated
 /// from the clients' CPU accounting.
 struct ServerProcess {
     child: Child,
+    console: Console,
 }
 
 impl ServerProcess {
     fn start(exe: &Path, dir: &Path) -> Self {
-        let child = Command::new(exe)
+        let mut child = Command::new(exe)
             .current_dir(dir)
             .env("UNASTAR_CONFIG", dir.join("unastar.toml"))
             .env(
@@ -398,15 +410,16 @@ impl ServerProcess {
             .stderr(Stdio::inherit())
             .spawn()
             .expect("start the server executable");
-        Self { child }
+        let stdin = child.stdin.take().expect("the server's stdin is piped");
+        Self {
+            child,
+            console: Console(Arc::new(Mutex::new(stdin))),
+        }
     }
 
     /// `stop` on the console saves players and chunks, then exits.
     fn stop(&mut self) {
-        if let Some(stdin) = self.child.stdin.as_mut() {
-            let _ = stdin.write_all(b"stop\n");
-            let _ = stdin.flush();
-        }
+        self.console.type_line("stop");
         let deadline = std::time::Instant::now() + Duration::from_secs(120);
         loop {
             if let Ok(Some(_)) = self.child.try_wait() {
@@ -432,11 +445,15 @@ impl Drop for ServerProcess {
     }
 }
 
-async fn measure_players(addr: SocketAddr, args: &Args) -> Vec<PlayerResult> {
+async fn measure_players(
+    addr: SocketAddr,
+    args: &Args,
+    console: Option<&Console>,
+) -> Vec<PlayerResult> {
     let tasks: Vec<_> = (0..args.players)
         .map(|index| {
-            let args = args.clone();
-            tokio::spawn(async move { measure_player(addr, &args, index).await })
+            let (args, console) = (args.clone(), console.cloned());
+            tokio::spawn(async move { measure_player(addr, &args, index, console).await })
         })
         .collect();
     let mut results = Vec::new();
@@ -649,7 +666,12 @@ async fn flush_requests(
     }
 }
 
-async fn measure_player(addr: SocketAddr, args: &Args, index: usize) -> PlayerResult {
+async fn measure_player(
+    addr: SocketAddr,
+    args: &Args,
+    index: usize,
+    console: Option<Console>,
+) -> PlayerResult {
     let name = format!("LoadBot{index}");
     let (started, mut play, game_data) =
         tokio::time::timeout(VIEW_TIMEOUT, connect(addr, args.radius, &name))
@@ -748,6 +770,11 @@ async fn measure_player(addr: SocketAddr, args: &Args, index: usize) -> PlayerRe
         );
     }
     if let Some(kind) = &args.jump {
+        // The jump uses operator commands (an external server's operator has
+        // to op the players itself).
+        if let Some(console) = &console {
+            become_operator(&mut play, console, &result.name).await;
+        }
         let runtime_id = game_data.start_game.runtime_id.clone();
         result.jump = Some(
             jump(
@@ -908,6 +935,35 @@ async fn fly(
         hole_samples,
         catch_up_ms,
     }
+}
+
+/// Ops `name` on the server's console and waits until its client is told.
+async fn become_operator(
+    play: &mut BedrockStream<Play, Client, RakNetTransport>,
+    console: &Console,
+    name: &str,
+) {
+    use jolyne::valentine::types::EnumsCommandPermissionLevel;
+    console.type_line(&format!("op {name}"));
+    let told = async {
+        loop {
+            let raw = play
+                .recv_packet_raw()
+                .await
+                .expect("connection stays open while the console ops the player");
+            if raw.name() == Some(McpePacketName::UpdateAbilitiesPacket)
+                && let Ok(McpePacketData::UpdateAbilitiesPacket(update)) =
+                    raw.decode().map(|p| p.data)
+                && update.data.command_permissions == EnumsCommandPermissionLevel::Gamedirectors
+                && update.data.target_player_raw_id == play.runtime_id() as i64
+            {
+                return;
+            }
+        }
+    };
+    tokio::time::timeout(VIEW_TIMEOUT, told)
+        .await
+        .expect("the console ops the player");
 }
 
 /// Sends an operator command.

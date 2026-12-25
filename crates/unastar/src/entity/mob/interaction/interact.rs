@@ -46,6 +46,7 @@ use crate::entity::mob::components::{
 use crate::entity::mob::events::{MobFacts, held_item};
 use crate::entity::mob::life::ageing::BabyAge;
 use crate::entity::mob::life::pets::is_tamed;
+use crate::entity::mob::persistence::{Exchanged, mark_exchanged};
 use crate::entity::mob::state::{BreedCooldown, Dead, InLove, Persistent};
 use crate::entity::mob::{MobKind, SpawnCause, constants, gear, mounts, spawn_mob};
 use crate::entity::player_life::pvp::CREATIVE_REACH;
@@ -108,7 +109,7 @@ pub fn player_interact(
             || authored_interaction(world, player, target)
     });
     if used {
-        world.entity_mut(target).insert(Persistent);
+        world.entity_mut(target).insert((Persistent, Exchanged));
     } else if !super::pets::command_pet(world, player, target)
         && !mounts::screen::open_sneaking(world, player, target)
     {
@@ -226,7 +227,8 @@ pub fn use_spawn_egg_on_block(world: &mut World, player: Entity, adjacent: IVec3
         .0
         .gen_range(0.0f32..360.0);
     match spawn_mob(world, &actor, feet, yaw, SpawnCause::Spawned) {
-        Ok(_) => {
+        Ok(mob) => {
+            mark_exchanged(world, mob);
             spawned_mob_event(world, player, &actor);
             use_held_item(world, player, None);
         }
@@ -302,6 +304,7 @@ fn spawn_baby_from_egg(
     match spawn_mob(world, &identifier, position, 0.0, SpawnCause::Born) {
         Ok(baby) => {
             crate::entity::mob::life::genetics::draw_genes(world, baby);
+            mark_exchanged(world, baby);
             use_held_item(world, player, None);
             true
         }

@@ -219,6 +219,65 @@ fn a_lying_driver_gains_nothing() {
     assert!(corrections(h.drain()).is_empty());
 }
 
+/// What a report may be off is a distance, never a speed: a client that
+/// claims the most it may, and has the server move the boat every other tick,
+/// goes no faster than one that only claims.
+#[test]
+fn what_a_report_may_be_off_does_not_add_up() {
+    // The server moves the boat for a claim it refuses, and for an input that
+    // names no vehicle.
+    for refused in [true, false] {
+        let (mut h, boat) = aboard(true);
+        let mut last = 0.0;
+        for tick in 1..=30 {
+            let before = feet_of(&mut h, boat);
+            let velocity = h.world().get::<Velocity>(boat).unwrap().0;
+            let claim = velocity.with_y(0.0).length() * 0.9 + 0.04 + 0.049;
+            let mut input = rowed(&mut h, boat, before - DVec3::Z * claim, tick);
+            if tick % 2 == 0 && refused {
+                input.position.z -= 40.0;
+            } else if tick % 2 == 0 {
+                input.client_predicted_vehicle = None;
+            }
+            h.route(input);
+            h.tick();
+            let went = (feet_of(&mut h, boat) - before).with_y(0.0).length();
+            assert!(went <= TOP + 0.05, "tick {tick}: {went}, {refused}");
+            last = went;
+        }
+        assert!(last > 0.8 * TOP, "it is rowed: {last}");
+        // Every other claim was taken.
+        let told = corrections(h.drain()).len();
+        assert_eq!(told, if refused { 15 } else { 0 });
+    }
+}
+
+/// Nor does the fall a report may be off: a client cannot row a boat down.
+#[test]
+fn a_boat_does_not_dive() {
+    let (mut h, boat) = aboard(true);
+    let column = BOAT.floor().as_ivec3();
+    for x in -2..=2 {
+        for y in 5..=14 {
+            for z in -2..=2 {
+                let at = IVec3::new(column.x + x, y, column.z + z);
+                h.set_block(at, *blocks::WATER);
+            }
+        }
+    }
+    for tick in 1..=120 {
+        let at = feet_of(&mut h, boat);
+        let falls = h.world().get::<Velocity>(boat).unwrap().0.y;
+        let claim = at + DVec3::Y * (falls - 0.049);
+        let mut input = rowed(&mut h, boat, claim, tick);
+        input.move_vector = Vec2::default();
+        h.route(input);
+        h.tick();
+        let feet = feet_of(&mut h, boat);
+        assert!(feet.y > 14.5, "tick {tick}: at {feet}");
+    }
+}
+
 #[test]
 fn a_boat_goes_through_no_wall() {
     let (mut h, boat) = aboard(true);

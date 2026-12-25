@@ -13,6 +13,10 @@
 //! A mob that wears something on its body ([`super::body`]) has it as a fifth
 //! entry of `Armor`.
 //!
+//! `PendingEquip` (a list of one item compound) and `OwesTrade` (Byte) are our
+//! own: an item the mob has taken and not put on yet, and a trade it owes for
+//! currency it kept. Without them a save in between would lose the item.
+//!
 //! What the mob carries (`minecraft:inventory`) is the list `ChestItems`: an
 //! item compound with its `Slot` (Byte) per filled slot, and
 //! `InventoryVersion` (String) beside it. That is the form the Minecraft Wiki
@@ -27,8 +31,11 @@ use zuri_nbt::{NBTTag, tag};
 
 use super::body::BodyGear;
 use super::inventory::MobInventory;
-use super::{CanPickUpLoot, GearItem, GearSlot, MobEquipment, spawn::roll_loot_pickup};
-use crate::entity::mob::components::PickupItemsGoal;
+use super::{
+    CanPickUpLoot, GearItem, GearSlot, MobEquipment, PendingEquip, spawn::roll_loot_pickup,
+};
+use crate::entity::mob::ai::admire::OwesTrade;
+use crate::entity::mob::components::{BarterConfig, PickupItemsGoal};
 use crate::item::ItemStack;
 use crate::item::enchant::{item_tag, with_item_tag};
 use crate::server::game::world_stack;
@@ -91,6 +98,8 @@ fn item_nbt(item: &GearItem) -> NBTTag {
 
 /// `InventoryVersion`: the game version whose item form `ChestItems` has.
 const INVENTORY_VERSION: &str = "1.26.51";
+const PENDING: &str = "PendingEquip";
+const OWES_TRADE: &str = "OwesTrade";
 
 /// The tags of what `mob` carries, none for a mob without an inventory.
 fn save_inventory(world: &World, mob: Entity) -> Vec<(&'static str, NBTTag)> {
@@ -203,6 +212,16 @@ pub fn save(world: &World, mob: Entity) -> Vec<(&'static str, NBTTag)> {
     if let Some(CanPickUpLoot(can)) = world.get::<CanPickUpLoot>(mob) {
         out.push(("canPickupItems", byte(*can)));
         out.push(("hasSetCanPickupItems", byte(true)));
+    }
+    if let Some(PendingEquip(stack)) = world.get::<PendingEquip>(mob) {
+        let item = GearItem {
+            stack: stack.clone(),
+            picked_up: true,
+        };
+        out.push((PENDING, list([item_nbt(&item)])));
+    }
+    if world.get::<OwesTrade>(mob).is_some() {
+        out.push((OWES_TRADE, byte(true)));
     }
     out
 }
@@ -349,6 +368,16 @@ pub fn restore(
     };
     let can_pickup = flag("canPickupItems")?;
     let has_set = flag("hasSetCanPickupItems")?;
+    let owes_trade = flag(OWES_TRADE)?;
+    if let Some([tag]) = items(fields, PENDING, 1)? {
+        let (stack, _) = read_item(world, tag, PENDING)?;
+        if !stack.is_empty() {
+            world.entity_mut(mob).insert(PendingEquip(stack));
+        }
+    }
+    if owes_trade && world.get::<BarterConfig>(mob).is_some() {
+        world.entity_mut(mob).insert(OwesTrade);
+    }
 
     if !worn.is_empty() {
         world.entity_mut(mob).insert(BodyGear(worn));

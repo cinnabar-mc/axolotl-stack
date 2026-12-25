@@ -275,6 +275,8 @@ fn a_rider_gets_off_beside_its_mount_by_sneaking_or_by_asking() {
         mounted(&mut h, pig);
         h.drain();
         sent(&mut alex);
+        // Not where it began: a player that got off beside it pushed it.
+        let pig_at = feet_of(&mut h, pig);
         if sneak {
             h.route(input(HOME, 0.0, &[Flag::Startsneaking, Flag::Sneaking]));
         } else {
@@ -285,7 +287,7 @@ fn a_rider_gets_off_beside_its_mount_by_sneaking_or_by_asking() {
         let player = h.player;
         assert_eq!(mount_of(h.world(), player), None);
         assert!(riders_of(h.world(), pig).is_empty());
-        assert_beside(&mut h, PIG);
+        assert_beside(&mut h, pig_at);
         let own = h.drain();
         assert_eq!(links(&own), [off]);
         assert_eq!(links(&sent(&mut alex)), [off]);
