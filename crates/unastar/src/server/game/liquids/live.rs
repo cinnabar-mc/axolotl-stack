@@ -21,6 +21,7 @@ use jolyne::valentine::types::{
 use jolyne::valentine::{
     McpePacket, UpdateBlockPacket, UpdateBlockSyncedPacket, UpdateSubChunkBlocksPacket,
 };
+use rand::Rng;
 
 use super::{LiquidStates, LiquidTarget, Liquids};
 use crate::entity::components::PlayerSession;
@@ -73,6 +74,25 @@ pub(crate) struct Change {
 /// The changes the engine made this tick, in order.
 #[derive(Resource, Default)]
 struct Batch(Vec<Change>);
+
+/// `LevelEvent` of lava that hardens in water or burns a block. BDS 1.26.51
+/// sends it at the middle of the block with a thousand times the pitch: from
+/// 1908 to 3336 in 474 recorded events, which is 2.6 give or take 0.8.
+const LEVEL_EVENT_SOUND_FIZZ: i32 = 1004;
+/// The most of them sent for one step (ours): a lake of lava under a `/fill`
+/// of water hardens thousands of blocks at once.
+const MAX_HISSES: usize = 64;
+
+/// Where lava hissed since the last [`flush`].
+#[derive(Resource, Default)]
+struct Hisses(Vec<IVec3>);
+
+fn hiss(world: &mut World, pos: IVec3) {
+    let mut hisses = world.get_resource_or_insert_with(Hisses::default);
+    if hisses.0.len() < MAX_HISSES {
+        hisses.0.push(pos);
+    }
+}
 
 /// The changes of one subchunk, in order, one per position, layer and flags.
 struct Subchunk {
@@ -222,10 +242,15 @@ impl LiquidTarget for Live<'_> {
             LiquidKind::Water => blocks::wash_block(self.0, pos, state),
             // Lava burns it: nothing drops.
             LiquidKind::Lava => {
+                hiss(self.0, pos);
                 blocks::write_block(self.0, pos, *crate::world::chunk::blocks::AIR, false);
                 blocks::break_other_half(self.0, pos, state);
             }
         }
+    }
+
+    fn hiss(&mut self, pos: IVec3) {
+        hiss(self.0, pos);
     }
 }
 
@@ -477,8 +502,23 @@ pub(crate) fn batch_packets(
         .collect()
 }
 
-/// Send the batched changes to each subchunk's chunk viewers.
+/// Send the batched changes to each subchunk's chunk viewers, and where lava
+/// hissed.
 fn flush(world: &mut World) {
+    let hisses = world
+        .get_resource_mut::<Hisses>()
+        .map(|mut hisses| std::mem::take(&mut hisses.0))
+        .unwrap_or_default();
+    for pos in hisses {
+        let mut rng = rand::thread_rng();
+        let pitch = 2.6 + (rng.r#gen::<f32>() - rng.r#gen::<f32>()) * 0.8;
+        crate::entity::mob::net::sound::level_event(
+            world,
+            pos.as_dvec3() + glam::DVec3::splat(0.5),
+            LEVEL_EVENT_SOUND_FIZZ,
+            (pitch * 1000.0) as i32,
+        );
+    }
     let Some(batch) = world
         .get_resource_mut::<Batch>()
         .map(|mut b| std::mem::take(&mut b.0))

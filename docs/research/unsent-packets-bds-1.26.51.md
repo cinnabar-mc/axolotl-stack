@@ -1,0 +1,58 @@
+# The packets we did not send: which BDS 1.26.51 uses, and when
+
+*2026-12-25.* Forty rows of `docs/parity/protocol.toml` were missing. This note sorts them by evidence.
+
+**Evidence.** Every packet of 303 client recordings of BDS 1.26.51 (2.87 million packets: the dimension, technical, village, recipe
+and mob sessions; raw files stay on the measuring machine), the committed captures (`crates/bds-extractor/captures`), and Mojang's
+published protocol notes. **Never seen is not proof**: where nothing but absence speaks, the row stays open and names what would
+trigger the packet.
+
+## BDS sends it in normal play
+
+| Packet | Seen | When | Here |
+|---|---|---|---|
+| `UpdateBlockSynced` | 506 times in 22 recordings | A block becomes a falling block (message 1, just before its `AddActor`), a falling block lands (2). Beside other changes of the sub-chunk the same two fields are in `UpdateSubChunkBlocks` (54 and 69 entries); all 190,000 other entries name no actor | built |
+| `SetPlayerInventoryOptions`, `SetPlayerFurnaceOptions` | 31 and 93, in 31 joins | Only to a player that played before, one for the inventory and one per kind of furnace. 272 first joins have none. The player's saved record holds the same choices | built |
+| `TickingAreasLoadStatus` | 3 joins | Waiting, then done 2 ms later, to the first player after a start of a world with preloading areas | built |
+| `ShowCredits` | 2 | Leaving the End | #219 |
+| `OnScreenTextureAnimation` | 2 | With raid omen (36, after its `MobEffect`) and hero of the village (29, before its `MobEffect`); not with bad omen | for the raids lane (#204) |
+
+## No server does anything with it
+
+| Packet | Why |
+|---|---|
+| `ServerSettingsRequest`, `ServerSettingsResponse` | Mojang's notes: "There is no handler for this packet, should be removed". Without one nothing asks for the response |
+| `StructureTemplateDataResponse` | Mojang's notes: "completely disabled and does nothing" |
+
+## Only for scripts, packs, experiments or online services
+
+Not one is in the recordings; plain BDS with the vanilla packs has nothing that would send them.
+
+| Packet | What would trigger it | Here |
+|---|---|---|
+| `ModalFormRequest`, `ModalFormResponse`, `ClientboundCloseForm` | forms of a script | built for plugins ([decision 0145](../decisions/0145-show-forms-as-the-clients-json-and-check-the-answers.md)) |
+| `ScriptMessage` | a script or a client mod | ignored |
+| `ClientboundDataDrivenUI*` (show, close, reload), `ClientboundDataStore` | data-driven screens of a script | no; plugins have forms |
+| `PrimitiveShapes`, `ClientboundTextureShift`, `GraphicsOverrideParameter`, `ClientboundUpdateSoundData`, `PlayerUpdateEntityOverrides` | a script draws shapes, shifts textures, changes rendering, sounds or properties for one player | no plugin asks for it yet |
+| `AddVolumeEntity`, `RemoveVolumeEntity` | a pack with volumes | no pack of ours has one |
+| `FeatureRegistry` | probably a pack with features and generation on the client | no |
+| `ServerboundPackSettingChange` | the player changes a pack's own setting | ignored |
+| `CameraAimAssistActorPriority`, `ClientCameraAimAssist` | a camera preset with aim assist | ignored |
+| `ServerPresenceInfo`, `SendPartyDestinationCookie` | a server with presence or party settings | no |
+| `AutomationClientConnect` | `/wsserver` or `/connect` with cheats and websockets on | ignored from a client |
+
+## Open: what BDS does is not known
+
+`SimpleEvent`, `UpdateClientOptions`, `ClientMovementPredictionSync`, `SubClientLogin` (a client sends them; ours ignores each, and a test
+shows that nothing comes of it), `SetScoreboardIdentity`, `ToastRequest`, `ChangeMobProperty`, `AwardAchievement`, `RecordStarted`. The scenarios
+are in [verification-backlog.md](verification-backlog.md), session N1.
+
+## What the same recordings say about packets we send already
+
+- A landing falling block makes **no sound and no particles**, and its actor is removed exactly three ticks later (158 of 167 landings).
+- A lava source that touches water hisses: `LevelEvent` 1004 at the block's middle, data 1908 to 3336, a thousand times the pitch.
+  Lava that flows into a cell of the Nether hissed 178 times; what stood there is not in the recordings.
+- `BlockEvent` 1 comes from chests, spawners and end gateways, never from a piston (375 piston sounds, no event).
+- `SpawnParticleEffect` never came, a breeze's wind charges included.
+- `Animate` with the source `interact` goes to a player whose trade screen opens.
+- The join's `SetSpawnPosition` names the point `/spawnpoint` set, with no bed; without a point every coordinate is `i32::MIN`.

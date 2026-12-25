@@ -112,6 +112,8 @@ pub(crate) trait LiquidTarget: UpdateTarget {
     /// A liquid flowing in breaks the block `state` at `pos` (water drops what
     /// it drops; lava burns it). The block becomes air.
     fn wash(&mut self, pos: IVec3, state: u32, kind: LiquidKind);
+    /// Lava at `pos` hardened: it hisses.
+    fn hiss(&mut self, pos: IVec3);
 }
 
 /// Why the liquid engine cannot run on a block registry.
@@ -479,6 +481,7 @@ impl Liquids {
             && let Some(next) = self.hardened(target, pos, fluid)
         {
             target.write(pos, next);
+            target.hiss(pos);
             return true;
         }
         let delay = self.delay(fluid.kind);
@@ -768,6 +771,7 @@ impl Liquids {
             && Self::fluid(target, below).is_some_and(|f| f.kind == LiquidKind::Water)
         {
             target.write(below, self.states.stone);
+            target.hiss(below);
             self.rewrote(target, below);
             return;
         }

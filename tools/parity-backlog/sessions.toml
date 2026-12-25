@@ -280,6 +280,16 @@ recheck = ["^commands:"]
 gaps = ["^commands:.*not (measured|captured)"]
 
 [[session]]
+id = "N1"
+title = "Packets nobody has triggered"
+work = 3
+ask = [
+  "choice that does not exist", "no recorded client chose", "area with preload loads is told", "waits 200 ticks at most",
+  "whose point a bed set gets",
+]
+gaps = ["^protocol:(SimpleEvent|UpdateClientOptions|ClientMovementPredictionSync|MapCreateLockedCopy)Packet"]
+
+[[session]]
 id = "P1"
 title = "Two players: skins, hands, abilities, settings screens, chat"
 work = 3

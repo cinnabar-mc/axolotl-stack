@@ -452,6 +452,17 @@ Two kinds of rows need **no session**:
 - **Record:** requests and answers, the stacks with NBT, `ClientboundMapItemData`.
 - **Settles:** the `crafting.*` systems and `player.maps`.
 
+### N1. Packets nobody has triggered
+
+- **Set up:** plain BDS, a client that can send any packet from JSON (see P1), one operator and one member; a second world with cheats off.
+- **Do:** `SimpleEvent` 1, 2 and 3 from each, in both worlds; `UpdateClientOptions` with each graphics mode and the profanity filter on, then a chat line with a filtered word; `ClientMovementPredictionSync` after a correction;
+  `SubClientLogin` with a second valid login; `SetPlayerInventoryOptions` and `SetPlayerFurnaceOptions` with other tabs, then with a tab of 99, and a rejoin; `ServerboundPackSettingChange` for a pack without settings;
+  `ClientCameraAimAssist` set and clear; `MapCreateLockedCopy` with the id of somebody else's map. Then with a real client: join an achievement world, get wood (`AwardAchievement`); play a jukebox (`RecordStarted`); a scoreboard with a
+  player that comes back under another name (`SetScoreboardIdentity`); a player whose point a bed set comes back; a world of several preloading areas joined at once and ten seconds after the start.
+- **Record:** every packet back, to the sender and to the other; the console; whether the connection stays.
+- **Settles:** nine `missing` and five `partial` rows of `protocol`.
+- **Client:** **lacks** the order that sends any packet.
+
 ## Sessions that settle contraptions and glitches
 
 They close few rows (`world.redstone`, `world.dimensions` and `world.explosions` are `partial` for other reasons too), but they are part of the
