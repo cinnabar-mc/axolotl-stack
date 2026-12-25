@@ -19,8 +19,8 @@
 //! one flying: that is the push BDS 1.26.51 gives a cow in mid-air (0.02 x
 //! 0.98 x its speed) with `minecraft:flying_speed`, whose published default is
 //! that 0.02, in its place; the allay's 0.1 and the happy ghast's 0.0833 are
-//! also the factors Java Edition pushes them by. How a flyer slows down where
-//! it is going is ours.
+//! also the factors Java Edition pushes them by. That a flyer slows down where
+//! it is going, and holds its place with the same push, is ours.
 
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
@@ -39,7 +39,7 @@ use crate::entity::mob::constants::{
     FLY_DESCENT_KEPT, FLY_GROUND_SEARCH, FLY_NODE_BUDGET, FLY_NODES_PER_TICK, FLY_RETRY_TICKS,
     FLY_SEARCH_TICKS, FLY_SLOWDOWN, FLY_STOP_DIST, FLY_TURN_SPEED, LIQUID_JUMP_IMPULSE,
     LIVING_FRICTION_FACTOR, LIVING_GRAVITY, MOB_AIR_ACCELERATION, MOVE_INPUT_DECAY, PATH_MAX_RANGE,
-    RANDOM_POS_ATTEMPTS,
+    RANDOM_FLY_INTERVAL, RANDOM_POS_ATTEMPTS,
 };
 use crate::entity::navigation::{WalkMovement, WalkWaypoint};
 use crate::entity::systems::BlockSource;
@@ -100,8 +100,17 @@ pub(super) fn steer(body: &Body, movement: &mut MoveControl, motion: Motion) -> 
     }
     movement.speed = 0.0;
     let way = movement.wanted.map(|wanted| wanted - body.feet);
+    // The push of `multiplier` times its movement speed.
+    let push = |multiplier: f32| {
+        let input = f64::from(body.movement * multiplier * MOVE_INPUT_DECAY);
+        motion.flying_speed * input.clamp(0.0, 1.0)
+    };
     let Some(way) = way.filter(|way| way.length() >= FLY_STOP_DIST) else {
         movement.wanted = None;
+        // It holds its place instead of drifting on; a liquid carries it.
+        if body.liquid.is_none() {
+            velocity -= velocity.clamp_length_max(push(1.0));
+        }
         if motion.navigation == AirNavigation::Fly && !body.on_ground && body.liquid.is_none() {
             velocity.y -= LIVING_GRAVITY;
             if velocity.y < 0.0 {
@@ -111,8 +120,7 @@ pub(super) fn steer(body: &Body, movement: &mut MoveControl, motion: Motion) -> 
         return (motion.yaw, velocity);
     };
     movement.speed = body.movement * movement.speed_multiplier;
-    let input = f64::from((movement.speed * MOVE_INPUT_DECAY).clamp(0.0, 1.0));
-    let push = motion.flying_speed * input;
+    let push = push(movement.speed_multiplier);
     // The speed at which the air takes as much as the push gives.
     let top = push / (1.0 - LIVING_FRICTION_FACTOR);
     let distance = way.length();
@@ -363,7 +371,7 @@ impl GoalContext<'_> {
         let Some(goal) = self.config::<RandomFlyGoal>() else {
             return false;
         };
-        if !self.may_search() {
+        if !self.may_search() || self.rng.gen_range(0..RANDOM_FLY_INTERVAL) != 0 {
             return false;
         }
         let reach = (goal.xz_dist, goal.y_dist, goal.y_offset);

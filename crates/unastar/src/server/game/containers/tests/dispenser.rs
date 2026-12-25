@@ -338,6 +338,34 @@ fn bone_meal_from_a_dispenser_grows_a_bush() {
     });
 }
 
+/// A dispenser bottles and shears a hive full of honey; without honey the
+/// bottle pops out.
+#[test]
+fn a_dispenser_takes_the_honey_of_a_hive() {
+    with_world(GameMode::Survival, |h| {
+        let full = [("honey_level", StateValue::Int(5))];
+        let empty = h.state("minecraft:beehive", &[]);
+        loaded(h, "minecraft:dispenser", &[("minecraft:glass_bottle", 3)]);
+        h.place(FRONT, "minecraft:beehive", &full);
+        fire(h);
+        assert_eq!(block_at(h.world(), FRONT.into()), Some(empty));
+        assert_eq!(count(h, AT, "minecraft:glass_bottle"), 2);
+        assert_eq!(count(h, AT, "minecraft:honey_bottle"), 1);
+
+        loaded(h, "minecraft:dispenser", &[("minecraft:glass_bottle", 1)]);
+        fire(h);
+        assert_eq!(count(h, AT, "minecraft:glass_bottle"), 0);
+        assert_eq!(lying(h.world(), "minecraft:glass_bottle"), 1);
+
+        loaded(h, "minecraft:dispenser", &[("minecraft:shears", 1)]);
+        h.place(FRONT, "minecraft:beehive", &full);
+        fire(h);
+        assert_eq!(block_at(h.world(), FRONT.into()), Some(empty));
+        assert_eq!(lying(h.world(), "minecraft:honeycomb"), 3);
+        assert_eq!(count(h, AT, "minecraft:shears"), 1);
+    });
+}
+
 #[test]
 fn buckets_armour_and_tools_act_or_stay() {
     with_world(GameMode::Survival, |h| {

@@ -182,7 +182,7 @@ impl GoalContext<'_> {
             }
             return;
         }
-        self.nav.stop(self.movement);
+        // It goes on to the end of its path, in the middle of the cell.
         self.look.look_at(
             block.as_dvec3() + DVec3::splat(0.5),
             LOOK_AT_PLAYER_HEAD_TURN,

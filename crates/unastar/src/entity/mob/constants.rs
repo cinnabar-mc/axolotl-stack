@@ -1494,6 +1494,9 @@ pub const FLY_SLOWDOWN: f64 = 0.15;
 pub const FLY_TURN_SPEED: f64 = 0.5;
 /// How far below a place the ground is looked for.
 pub const FLY_GROUND_SEARCH: i32 = 16;
+/// 1-in-N chance per tick that `behavior.random_fly`, which authors none,
+/// starts; provisional: Java Edition's random strolls.
+pub const RANDOM_FLY_INTERVAL: i32 = 120;
 /// The share of its fall a mob coming down on its wings keeps; provisional:
 /// Java Edition's parrot.
 pub const FLY_DESCENT_KEPT: f64 = 0.6;
@@ -1522,5 +1525,6 @@ pub const GLIDE_FOLLOW: f64 = 0.2;
 pub const GLIDE_REANGLE_CHANCE: f64 = 1.0 / 450.0;
 /// Ticks from finding a target to the first dive.
 pub const SWOOP_FIRST_TICKS: u32 = 10;
-/// Ticks between two looks for cats while diving.
-pub const SWOOP_CAT_TICKS: u64 = 20;
+/// Ticks between two looks for cats while diving; ours, often enough that no
+/// dive passes one unseen (Java Edition looks every 20).
+pub const SWOOP_CAT_TICKS: u64 = 5;

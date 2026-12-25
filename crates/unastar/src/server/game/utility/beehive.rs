@@ -243,6 +243,8 @@ pub(super) fn returned(world: &mut World, bee: Entity, pos: IVec3) {
     }
     bees.push(occupant);
     house(world, pos, bees);
+    // Its lead stays outside.
+    crate::entity::mob::leash::release(world, bee, None);
     world.despawn(bee);
     sound(world, centre(pos), "block.beehive.enter", -1);
 }
@@ -257,6 +259,7 @@ fn let_out(world: &mut World, pos: IVec3, feet: DVec3, occupant: &Occupant, exit
         Some(record) => release_housed(world, BEE, record, feet).map_err(|error| error.to_string()),
         None => occupant
             .actor
+            .trim_end_matches("<>")
             .parse::<ActorReference>()
             .map_err(|error| error.to_string())
             .and_then(|reference| {

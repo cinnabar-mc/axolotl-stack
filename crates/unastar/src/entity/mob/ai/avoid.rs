@@ -44,7 +44,7 @@ pub struct AvoidState {
 
 impl GoalContext<'_> {
     /// The nearest actor the goal avoids, with the entry it matches.
-    pub(super) fn avoid_candidate(&self, goal: &AvoidMobTypeGoal) -> Option<(Candidate, usize)> {
+    fn avoid_candidate(&self, goal: &AvoidMobTypeGoal) -> Option<(Candidate, usize)> {
         let reach = goal
             .entries
             .iter()
@@ -79,7 +79,7 @@ impl GoalContext<'_> {
             })
     }
 
-    fn avoids(&self, entry: &AvoidEntry, other: Entity) -> bool {
+    pub(super) fn avoids(&self, entry: &AvoidEntry, other: Entity) -> bool {
         let facts = MobFacts {
             world: self.world,
             entity: self.entity,

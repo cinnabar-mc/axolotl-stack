@@ -185,10 +185,23 @@ impl GoalContext<'_> {
         Candidate::of(self.world, self.states.targets.target?)
     }
 
-    /// Whether something the mob avoids is close.
+    /// Whether a mob it avoids is close, above and below as far as beside.
     fn scared(&self) -> bool {
-        self.config::<AvoidMobTypeGoal>()
-            .is_some_and(|goal| self.avoid_candidate(goal).is_some())
+        let Some(goal) = self.config::<AvoidMobTypeGoal>() else {
+            return false;
+        };
+        let feet = self.body.feet;
+        goal.entries.iter().any(|entry| {
+            let reach = f64::from(entry.max_dist);
+            self.nearby
+                .mobs_in(self.aabb().inflate(DVec3::splat(reach)))
+                .any(|mob| {
+                    mob.entity != self.entity
+                        && !mob.dead
+                        && mob.feet.distance(feet) <= reach
+                        && self.avoids(entry, mob.entity)
+                })
+        })
     }
 
     /// Head for the circle's next point.

@@ -257,8 +257,10 @@ pub(crate) struct Broken {
     pub own: Option<ItemStack>,
     /// What it held.
     contents: Vec<ItemStack>,
-    /// Who lived in it.
+    /// Who lived in it, and the block's item with them inside: they go with
+    /// one of the two, never both.
     bees: Vec<beehive::Occupant>,
+    with_bees: Option<ItemStack>,
 }
 
 impl Broken {
@@ -273,7 +275,10 @@ impl Broken {
     /// A player broke the block with `tool`: with silk touch the bees stay in
     /// the item.
     pub(crate) fn broken_with(&mut self, world: &World, tool: Option<&ItemStack>) {
-        if beehive::takes_bees(world, tool) {
+        if beehive::takes_bees(world, tool)
+            && let Some(item) = self.with_bees.take()
+        {
+            self.own = Some(item);
             self.bees.clear();
         }
     }
@@ -292,10 +297,10 @@ pub(crate) fn breaking(world: &mut World, pos: IVec3) -> Broken {
             };
         }
         Some(Kind::Hive) => {
-            let (bees, own) = beehive::take_all(world, pos);
+            let (bees, with_bees) = beehive::take_all(world, pos);
             return Broken {
-                own,
                 bees,
+                with_bees,
                 ..Broken::default()
             };
         }

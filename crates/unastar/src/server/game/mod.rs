@@ -1015,6 +1015,12 @@ impl GameServer {
                 .in_set(EntityLogicSet)
                 .after(crate::entity::mob::life::despawn::despawn_mobs_by_filters),
         );
+        // Phantoms over players who do not sleep.
+        ecs.schedule_mut().add_systems(
+            crate::entity::spawning::insomnia::spawn_phantoms
+                .in_set(EntityLogicSet)
+                .after(crate::entity::spawning::natural_spawning),
+        );
         // Riders of this tick's spawns, then the rides that a death (by
         // lightning too), a despawn or a game mode ended.
         ecs.schedule_mut().add_systems(
