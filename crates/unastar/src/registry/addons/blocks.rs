@@ -277,7 +277,8 @@ impl PackBlock {
             first.get_or_insert(components);
         }
         let first = first.expect("a block has a state");
-        let own = Tag::Compound(BTreeMap::from([("block_id".into(), Tag::Int(number))]));
+        // BDS says dirt of every new block, whatever its components say.
+        let own = compound([("block_id", Tag::Int(number)), ("material", text("dirt"))]);
         Ok(NewBlock {
             identifier: self.identifier.clone(),
             tags: tags(&self.components)?,

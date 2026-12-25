@@ -248,12 +248,13 @@ fn a_pufferfish_puffs_for_whom_and_from_where_it_does_on_bds() {
             let here = MIDDLE.as_dvec3() + DVec3::new(-1.0, 2.0, 0.5);
             let there = here + DVec3::X * far;
             let fish = still(&mut a, "pufferfish", here);
+            // A fish so far from the player would leave.
+            a.world().entity_mut(fish).insert(Persistent);
             let mut guest = None;
             let mut ours: Vec<(i64, i64)> = Vec::new();
             for tick in 2..330 {
                 if tick == 20 {
                     let other = still(&mut a, &other, there);
-                    // A fish so far from the player would leave.
                     a.world().entity_mut(other).insert(Persistent);
                     guest = Some(other);
                 }
