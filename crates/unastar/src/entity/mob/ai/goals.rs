@@ -1291,7 +1291,11 @@ pub struct GoalStates {
     pub(super) follow: super::follow_mob::FollowState,
     pub(super) block_seat: super::block_seat::BlockSeatState,
     pub(super) walks: super::village_walks::VillageWalks,
-    pub(super) walk: super::path::WalkShare,
+    /// The tick the walkers' budget last had no search for it.
+    refused: Option<u64>,
+    /// Walk searches that were made, not refused (tests).
+    #[cfg(test)]
+    pub(super) served: u32,
     pub(super) pet_night: super::pet_night::PetNight,
     /// The next tick a way back into the home restriction is looked for.
     pub(super) home_search: u64,
@@ -1400,8 +1404,8 @@ impl<'a> GoalContext<'a> {
         let start = lava_feet(self.world, self.physics, feet.floor().as_ivec3())
             .map_or(feet, |level| feet.with_y(level));
         let budget = self.world.get_resource::<WalkBudget>();
-        if budget.is_some_and(|budget| !budget.allows(self.tick, self.states.walk.searched)) {
-            self.states.walk.refused = Some(self.tick);
+        if budget.is_some_and(|budget| !budget.allows(self.tick, self.entity)) {
+            self.states.refused = Some(self.tick);
             return false;
         }
         let found = find_path(
@@ -1416,7 +1420,10 @@ impl<'a> GoalContext<'a> {
             &mut self.states.scratch,
             &mut self.states.staging,
         );
-        self.states.walk.searched = Some(self.tick);
+        #[cfg(test)]
+        {
+            self.states.served += 1;
+        }
         if let Some(budget) = budget {
             budget.keep(self.states.scratch.spent);
         }
@@ -1426,7 +1433,7 @@ impl<'a> GoalContext<'a> {
     /// Whether a path was not even looked for in this tick, because the others had
     /// used up its search nodes: that there is no way is not known then.
     pub(super) fn search_refused(&self) -> bool {
-        self.states.walk.refused == Some(self.tick)
+        self.states.refused == Some(self.tick)
     }
 
     /// Search a path onto the ground under `point` into the staging buffer.

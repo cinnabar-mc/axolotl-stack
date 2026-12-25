@@ -95,7 +95,7 @@ pub mod wind;
 use bevy_ecs::prelude::*;
 
 use crate::entity::components::Player;
-use crate::entity::mob::persistence::loose::SavedOwner;
+use crate::entity::mob::persistence::loose::{SavedOwner, remember_owner};
 use crate::server::game::nature::zones::Doer;
 
 pub(crate) use config::check_spawns;
@@ -154,7 +154,8 @@ pub enum OwnerKind {
     Mob,
 }
 
-/// `projectile` is `owner`'s, which is in the world, from now on.
+/// `projectile` is `owner`'s, which is in the world, from now on, also in its record:
+/// one that was returned never goes back to who shot it.
 pub(crate) fn own(world: &mut World, projectile: Entity, owner: Entity) {
     let kind = if world.get::<Player>(owner).is_some() {
         OwnerKind::Player
@@ -166,11 +167,13 @@ pub(crate) fn own(world: &mut World, projectile: Entity, owner: Entity) {
     if let Some(mut flight) = entity.get_mut::<ProjectileFlight>() {
         flight.owner = Some(owner);
     }
+    entity.remove::<SavedOwner>();
+    remember_owner(world, projectile, owner);
 }
 
 /// Who is behind the blocks `projectile` changes. An owner of a kind nobody kept (a
 /// record of another server) counts as a player that is gone.
-pub(super) fn doer(world: &World, projectile: Entity) -> Doer {
+pub(crate) fn doer(world: &World, projectile: Entity) -> Doer {
     let owner = world
         .get::<ProjectileFlight>(projectile)
         .and_then(|flight| flight.owner);

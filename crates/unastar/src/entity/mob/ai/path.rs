@@ -16,6 +16,7 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
+use parking_lot::Mutex;
 use rand::Rng;
 use rand::rngs::StdRng;
 
@@ -53,7 +54,6 @@ const ASIDE: i32 = 4;
 /// Search nodes all walkers of a tick share, but for what the last search of it
 /// goes over: a bound on search work, not a behaviour value.
 const WALK_NODES_PER_TICK: usize = 4 * PATH_NODE_BUDGET;
-const WALK_SHARE_TICKS: u64 = 20;
 
 const WATER: u8 = 1;
 const DAMAGING: u8 = 2;
@@ -383,41 +383,38 @@ fn cheapest_between(
 
 /// The search nodes the walkers of a tick have kept.
 ///
-/// All of them share [`WALK_NODES_PER_TICK`]. Who searched within the last
-/// [`WALK_SHARE_TICKS`] ticks only gets some of the first half, so that the rest is
-/// there for those who wait, whatever the order the mobs think in.
+/// They share [`WALK_NODES_PER_TICK`], in the order they think in. That order
+/// starts each tick at the first one that got none in the last
+/// ([`Self::take_first_refused`]), so that everybody's turn comes round however
+/// many search.
 #[derive(Resource, Debug, Default)]
 pub struct WalkBudget {
     tick: AtomicU64,
     kept: AtomicUsize,
+    first_refused: Mutex<Option<Entity>>,
 }
 
 impl WalkBudget {
-    /// Whether another search fits into `tick`, for a mob that last searched at
-    /// `searched`.
-    pub(super) fn allows(&self, tick: u64, searched: Option<u64>) -> bool {
+    /// Whether another search fits into `tick`. If not, `mob` is remembered.
+    pub(super) fn allows(&self, tick: u64, mob: Entity) -> bool {
         if self.tick.swap(tick, Ordering::Relaxed) != tick {
             self.kept.store(0, Ordering::Relaxed);
         }
-        let lately = searched.is_some_and(|at| at + WALK_SHARE_TICKS > tick);
-        let share = if lately {
-            WALK_NODES_PER_TICK / 2
-        } else {
-            WALK_NODES_PER_TICK
-        };
-        self.kept.load(Ordering::Relaxed) < share
+        let allows = self.kept.load(Ordering::Relaxed) < WALK_NODES_PER_TICK;
+        if !allows {
+            self.first_refused.lock().get_or_insert(mob);
+        }
+        allows
     }
 
     pub(super) fn keep(&self, nodes: usize) {
         self.kept.fetch_add(nodes, Ordering::Relaxed);
     }
-}
 
-/// When a walker last searched, and when the budget last had no more for it.
-#[derive(Debug, Default)]
-pub struct WalkShare {
-    pub(super) searched: Option<u64>,
-    pub(super) refused: Option<u64>,
+    /// The first mob that got no search since the last call.
+    pub(super) fn take_first_refused(&self) -> Option<Entity> {
+        self.first_refused.lock().take()
+    }
 }
 
 /// Search a swim path from `start` to the target's feet `goal` into `out`
@@ -960,23 +957,27 @@ mod tests {
         }
     }
 
-    /// The walkers of a tick share its nodes: who searched lately leaves half of
-    /// them to the others, and the next tick has its own.
+    /// The walkers of a tick share its nodes, the next tick has its own, and the
+    /// first that got none is remembered.
     #[test]
     fn walkers_share_the_nodes_of_a_tick() {
         let budget = WalkBudget::default();
-        let mut searches = 0;
-        while budget.allows(100, Some(95)) {
-            budget.keep(PATH_NODE_BUDGET);
-            searches += 1;
-        }
-        assert_eq!(searches, 2);
-        while budget.allows(100, None) {
-            budget.keep(PATH_NODE_BUDGET);
-            searches += 1;
-        }
-        assert_eq!(searches, 4);
-        assert!(!budget.allows(100, Some(10)));
-        assert!(budget.allows(101, Some(100)));
+        let mobs: Vec<Entity> = (1..=6)
+            .map(|index| Entity::from_raw_u32(index).unwrap())
+            .collect();
+        let served = |tick| {
+            let served = mobs.iter().filter(|&&mob| {
+                let allowed = budget.allows(tick, mob);
+                if allowed {
+                    budget.keep(PATH_NODE_BUDGET);
+                }
+                allowed
+            });
+            served.count()
+        };
+        assert_eq!(served(100), 4);
+        assert_eq!(budget.take_first_refused(), Some(mobs[4]));
+        assert_eq!(budget.take_first_refused(), None);
+        assert_eq!(served(101), 4);
     }
 }

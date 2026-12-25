@@ -163,6 +163,7 @@ FertilizeFarmGoal
 FindCoverGoal
 FindMountGoal
 FireAtTargetGoal
+FirstHome
 FishingHook
 FleeSunGoal
 FloatGoal
@@ -326,6 +327,7 @@ OutOfControl
 OwesTrade
 OwnerHurtByTargetGoal
 OwnerHurtTargetGoal
+OwnerKind
 Painting
 PanicGoal
 Pearl

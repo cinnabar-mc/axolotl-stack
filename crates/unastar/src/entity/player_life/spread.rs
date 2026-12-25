@@ -12,6 +12,8 @@
 //! that they are there when the player has read the respawn screen, and draws in
 //! others are lost.
 //!
+//! Nobody comes in on a border block or beyond one, seen straight from the spawn.
+//!
 //! Who joins for the first time stands around the spawn too. Its connection asks
 //! before `StartGame` names the place, and [`answer_first_joins`] answers once the
 //! columns are there. That BDS draws both alike is not measured.
@@ -25,6 +27,7 @@ use super::respawn::{PlayerSpawnPoint, WorldSpawn, feet_block, standing_in};
 use crate::dimension::{Dimension, home};
 use crate::entity::EntityRandom;
 use crate::entity::systems::BlockSource;
+use crate::server::game::nature::zones::border_between;
 use crate::server::game::placement::placed_boxes;
 use crate::world::ecs::{
     ChunkData, ChunkLoadConfig, ChunkManager, ColumnRequest, request_column, world_to_chunk_coords,
@@ -67,21 +70,21 @@ pub(super) fn prepare(world: &mut World, player: Entity) {
     request_columns(world, radius);
 }
 
-/// Asks for the columns `radius` blocks around the world spawn; what waiting for
-/// them all comes to.
-fn request_columns(world: &mut World, radius: i32) -> ColumnRequest {
+/// Asks for the columns `radius` blocks around the world spawn; whether any is still on
+/// its way. One that cannot be read is not waited for, nor does it end the wait.
+fn request_columns(world: &mut World, radius: i32) -> bool {
     let spawn = feet_block(world.resource::<WorldSpawn>().0);
     let (low, high) = (
         world_to_chunk_coords(spawn.x - radius, spawn.z - radius),
         world_to_chunk_coords(spawn.x + radius, spawn.z + radius),
     );
-    let mut all = ColumnRequest::Loaded;
+    let mut loading = false;
     for x in low.0..=high.0 {
         for z in low.1..=high.1 {
-            all = all.max(request_column(world, (x, z)));
+            loading |= request_column(world, (x, z)) == ColumnRequest::Loading;
         }
     }
-    all
+    loading
 }
 
 /// System (exclusive): tells those who join for the first time where they stand.
@@ -106,7 +109,7 @@ pub(crate) fn answer_first_joins(world: &mut World) {
         // Dropped: they stand at the spawn itself.
         return;
     }
-    if request_columns(world, radius) == ColumnRequest::Loading {
+    if request_columns(world, radius) {
         let waiting: Vec<FirstJoin> = joins
             .extract_if(.., |join| join.waited < MAX_WAIT)
             .map(|join| FirstJoin {
@@ -132,7 +135,7 @@ fn place(world: &mut World, radius: i32) -> Option<DVec3> {
             let rng = &mut world.get_resource_or_init::<EntityRandom>().0;
             let mut across = || rng.gen_range(-radius..=radius);
             let (x, z) = (spawn.x + across(), spawn.z + across());
-            ground(world, x, z)
+            ground(world, x, z).filter(|_| !border_between(world, (spawn.x, spawn.z), (x, z)))
         })
         .map(standing_in)
 }
