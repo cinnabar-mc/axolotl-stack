@@ -9,8 +9,10 @@
 //! them as provisional.
 //!
 //! Growth reads and writes loaded chunks only: a cell that is not loaded is
-//! never empty, and a tree that would look at one does not grow. The work of
-//! one random tick is bounded (the largest is one tree).
+//! never empty, and a tree or chorus flower that would look at one does not
+//! grow. The work of one random tick is bounded (the largest is one tree), and
+//! so are the trees of a game tick
+//! ([`TREES_PER_TICK`](super::random_ticks::TREES_PER_TICK)).
 
 use bevy_ecs::prelude::World;
 use glam::{DVec3, IVec3};

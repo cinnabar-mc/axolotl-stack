@@ -203,6 +203,15 @@ fn alone(world: &impl BlockSource, pos: IVec3, except: Option<Face>) -> bool {
         .all(|side| empty(world, pos + side.offset()))
 }
 
+/// Whether the blocks up to two steps from `pos` on its level are loaded, and
+/// with them (chunks load as whole columns) all a chorus flower there looks at.
+fn loaded_around(world: &impl BlockSource, pos: IVec3) -> bool {
+    (-2i32..=2).all(|x| {
+        let rest = 2 - x.abs();
+        (-rest..=rest).all(|z| world.block_at(pos + IVec3::new(x, 0, z)).is_some())
+    })
+}
+
 fn place_flower<T: UpdateTarget>(world: &mut T, pos: IVec3, age: i32) {
     place(
         world,
@@ -213,7 +222,8 @@ fn place_flower<T: UpdateTarget>(world: &mut T, pos: IVec3, age: i32) {
 }
 
 /// A chorus flower climbs, leaving a stem, or branches out with older
-/// flowers; one that can do neither dies.
+/// flowers; one that can do neither dies. Beside a chunk that is not loaded it
+/// waits: what is there may be room.
 pub(super) fn tick_chorus_flower<T: UpdateTarget>(
     world: &mut T,
     pos: IVec3,
@@ -224,7 +234,7 @@ pub(super) fn tick_chorus_flower<T: UpdateTarget>(
     let Some(age) = int(world, state, "age").filter(|&age| age < DEAD_FLOWER_AGE) else {
         return;
     };
-    if !empty(world, above) {
+    if !empty(world, above) || !loaded_around(world, pos) {
         return;
     }
     let (mut climbs, mut rooted) = (false, false);

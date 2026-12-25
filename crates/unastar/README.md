@@ -1192,6 +1192,8 @@ levels follow public references. Trees, huge mushrooms and fungi are features of
 Java-style generator, run on an overlay of the live blocks: they appear whole through the
 normal block writes, or not at all when they do not fit or reach a chunk that is not loaded
 (decision [0087](../../docs/decisions/0087-grow-saplings-with-the-java-style-tree-features.md)).
+Random ticks try at most four trees in a game tick (`TREES_PER_TICK`); the other saplings try
+again later. Liquids and coral beside a plant react to it as to any other block.
 Not modelled: poplar saplings, bee nests, ice and snow, fire, coral and eggs.
 
 Gameplay reads the light at a position with `world::light::brightness` (the brighter of the

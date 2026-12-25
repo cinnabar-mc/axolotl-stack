@@ -21,7 +21,7 @@ use unastar_noise::java_blocks::JAVA_TO_BEDROCK;
 
 use super::{BlockId, StateValue, advance, block_id, empty, is, one_in, roll, set, with};
 use crate::registry::BlockRegistry;
-use crate::server::game::block_update::{NEIGHBOURS, changed};
+use crate::server::game::block_update::NEIGHBOURS;
 use crate::server::game::random_ticks::{CROP_MIN_LIGHT, LitTarget, byte};
 use crate::world::chunk::{MIN_Y, SUBCHUNK_COUNT};
 
@@ -353,7 +353,7 @@ fn grow<T: LitTarget>(
             !grown.contains(&at) && !is(world, at, BlockId::AIR)
         });
         if beside {
-            changed(world, pos, false);
+            world.settle(pos);
         }
     }
     true
@@ -406,7 +406,12 @@ pub(super) fn tick_sapling<T: LitTarget>(
     sapling: Sapling,
     rng: &mut impl Rng,
 ) {
-    if one_in(rng, SAPLING_ONE_IN) && world.light_at(pos) >= CROP_MIN_LIGHT {
+    if !one_in(rng, SAPLING_ONE_IN) || world.light_at(pos) < CROP_MIN_LIGHT {
+        return;
+    }
+    // Getting ready is one write; only a ready sapling tries a tree.
+    let ready = byte(world, state, "age_bit") == Some(true);
+    if !ready || world.try_tree() {
         grow_sapling(world, pos, state, sapling, rng);
     }
 }
@@ -443,7 +448,7 @@ pub(super) fn tick_propagule<T: LitTarget>(
 ) {
     if byte(world, state, "hanging") == Some(true) {
         advance(world, pos, state, "propagule_stage", LAST_PROPAGULE_STAGE);
-    } else if one_in(rng, SAPLING_ONE_IN) {
+    } else if one_in(rng, SAPLING_ONE_IN) && world.try_tree() {
         grow_mangrove(world, pos, rng);
     }
 }

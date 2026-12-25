@@ -89,15 +89,15 @@ fn run(field: &mut Field, ticks: usize) {
 
 /// Bone meal on `pos` until `done`; how often it was used, or `None` when it
 /// was refused or never helped.
-fn feed_until(field: &mut Field, pos: IVec3, done: impl Fn(&Field) -> bool) -> Option<u32> {
+fn feed_until<T: LitTarget>(world: &mut T, pos: IVec3, done: impl Fn(&T) -> bool) -> Option<u32> {
     let mut rng = Mix(29);
     for used in 0..200 {
-        if done(field) {
+        if done(world) {
             return Some(used);
         }
-        let state = field.block_at(pos)?;
+        let state = world.block_at(pos)?;
         let kind = kind(registry().get_by_runtime_id(state)?)?;
-        if feed(field, pos, state, kind, &mut rng) != Some(true) {
+        if feed(world, pos, state, kind, &mut rng) != Some(true) {
             return None;
         }
     }
@@ -243,6 +243,77 @@ fn a_tree_does_not_grow_into_an_unloaded_chunk() {
     assert!(tick_until(&mut planted(SPOT.x + 9), SPOT, grown));
 }
 
+/// A chorus flower that cannot see all the room around it does nothing: taken
+/// for full, the chunks that are not loaded would kill it.
+#[test]
+fn a_chorus_flower_waits_for_the_chunks_beside_it() {
+    let flower = state("chorus_flower", &[]);
+    for edge in [SPOT.x + 1, SPOT.x + 2] {
+        let mut field = Field::new();
+        put(&mut field, SPOT - IVec3::Y, "end_stone");
+        field.write(SPOT, flower);
+        let mut world = Edge { field, edge };
+        let acted = |world: &Edge| world.block_at(SPOT) != Some(flower);
+        assert!(!tick_until(&mut world, SPOT, acted), "chunks end at {edge}");
+        world.edge = SPOT.x + 9;
+        assert!(tick_until(&mut world, SPOT, acted));
+        assert_eq!(name(&world, SPOT), "chorus_plant");
+    }
+}
+
+/// Every plant that grows in a column holds the next one up (or down): block
+/// changes beside a column leave it whole.
+#[test]
+fn stacked_plants_hold_each_other() {
+    let up = [
+        ("sand", "cactus", "cactus_flower"),
+        ("sand", "reeds", "reeds"),
+        ("dirt", "bamboo", "bamboo"),
+        ("stone", "kelp", "kelp"),
+        ("netherrack", "twisting_vines", "twisting_vines"),
+        ("end_stone", "chorus_plant", "chorus_flower"),
+    ];
+    let down = [
+        ("netherrack", "weeping_vines", "weeping_vines"),
+        ("stone", "cave_vines", "cave_vines_head_with_berries"),
+    ];
+    let columns = up
+        .map(|row| (row, IVec3::Y))
+        .into_iter()
+        .chain(down.map(|row| (row, IVec3::NEG_Y)));
+    let root = SPOT + IVec3::Y * 6;
+    for ((soil, plant, last), step) in columns {
+        let mut field = Field::new();
+        let cells = [0, 1, 2, 3].map(|i: i32| root + step * i);
+        let column = [plant, plant, plant, last];
+        put(&mut field, root - step, soil);
+        for (at, block) in cells.into_iter().zip(column) {
+            put(&mut field, at, block);
+        }
+        for at in cells {
+            changed(&mut field, at + IVec3::X, false);
+        }
+        changed(&mut field, cells[3] + step, false);
+        assert_eq!(cells.map(|at| name(&field, at)), column, "on {soil}");
+    }
+
+    // Vines hang from each other where nothing is beside them.
+    let mut field = Field::new();
+    let cells = [0, 1, 2, 3].map(|i: i32| root - IVec3::Y * i);
+    put(&mut field, root + IVec3::NEG_X, "stone");
+    for at in cells {
+        // Bit 2: held by the block to the west.
+        field.write(
+            at,
+            state("vine", &[("vine_direction_bits", StateValue::Int(2))]),
+        );
+    }
+    for at in &cells[1..] {
+        changed(&mut field, *at + IVec3::NEG_X, false);
+    }
+    assert_eq!(cells.map(|at| name(&field, at)), ["vine"; 4]);
+}
+
 #[test]
 fn a_propagule_ripens_under_leaves_and_grows_a_mangrove_when_planted() {
     let mut field = Field::new();
@@ -290,21 +361,123 @@ fn bone_meal_grows_azaleas_mushrooms_and_fungi() {
 
 #[test]
 fn bone_meal_covers_nylium_and_moss() {
-    let mut field = Field::new();
-    for pos in cells().filter(|pos| pos.y == 0) {
-        put(&mut field, pos, "crimson_nylium");
-    }
     let floor = SPOT - IVec3::Y;
-    let grown = |field: &Field| !find(field, "crimson_roots").is_empty();
-    assert!(feed_until(&mut field, floor, grown).is_some());
+    for (nylium, plants) in [
+        ("crimson_nylium", &["crimson_roots"][..]),
+        ("warped_nylium", &["warped_roots", "nether_sprouts"][..]),
+    ] {
+        let mut field = Field::new();
+        for pos in cells().filter(|pos| pos.y == 0) {
+            put(&mut field, pos, nylium);
+        }
+        let mut rng = Mix(29);
+        let grown = |field: &Field| plants.iter().all(|plant| !find(field, plant).is_empty());
+        for _ in 0..50 {
+            // What grew over the clicked block is taken away again.
+            put(&mut field, SPOT, "air");
+            let state = field.block_at(floor).expect("a loaded cell");
+            let kind = kind(registry().get_by_runtime_id(state).unwrap()).unwrap();
+            assert_eq!(feed(&mut field, floor, state, kind, &mut rng), Some(true));
+            if grown(&field) {
+                break;
+            }
+        }
+        assert!(grown(&field), "{nylium} did not grow {plants:?}");
+        // Nothing grows under a block, so the bone meal is kept.
+        put(&mut field, SPOT, "stone");
+        assert_eq!(feed_until(&mut field, floor, |_| false), None, "{nylium}");
+    }
+
+    for moss in ["moss_block", "pale_moss_block"] {
+        let mut field = Field::new();
+        put(&mut field, floor, moss);
+        let grown = |field: &Field| find(field, moss).len() > 5;
+        assert!(feed_until(&mut field, floor, grown).is_some(), "{moss}");
+        put(&mut field, SPOT, "stone");
+        assert_eq!(feed_until(&mut field, floor, |_| false), None, "{moss}");
+    }
+}
+
+/// Bone meal on any block of a bamboo grows its top, until it is full-grown.
+#[test]
+fn bone_meal_grows_bamboo_to_its_full_height() {
+    let mut field = Field::new();
+    put(&mut field, SPOT, "bamboo_sapling");
+    let height = |field: &Field| find(field, "bamboo").len();
+    assert_eq!(
+        feed_until(&mut field, SPOT, |field| height(field) == 2),
+        Some(1)
+    );
+    // One or two blocks a use.
+    let used = feed_until(&mut field, SPOT, |field| height(field) >= 12);
+    assert!(
+        used.is_some_and(|used| (5..=10).contains(&used)),
+        "{used:?}"
+    );
+    assert_eq!(feed_until(&mut field, SPOT, |_| false), None);
+    assert!((12..=16).contains(&height(&field)), "{}", height(&field));
+}
+
+#[test]
+fn bone_meal_grows_kelp_a_block_up_to_the_surface() {
+    let mut field = Field::new();
+    for y in 1..=4 {
+        put(&mut field, IVec3::new(8, y, 8), "water");
+    }
+    put(&mut field, SPOT, "kelp");
+    let full = |field: &Field| find(field, "kelp").len() == 4;
+    assert_eq!(feed_until(&mut field, SPOT, full), Some(3));
+    assert_eq!(feed_until(&mut field, SPOT, |_| false), None);
+}
+
+#[test]
+fn bone_meal_grows_torchflowers_and_pitcher_crops_a_stage() {
+    let planted = |crop: &str| {
+        let mut field = Field::new();
+        put(&mut field, SPOT - IVec3::Y, "farmland");
+        put(&mut field, SPOT, crop);
+        field
+    };
+    let mut field = planted("torchflower_crop");
+    let flower = |field: &Field| name(field, SPOT) == "torchflower";
+    assert_eq!(feed_until(&mut field, SPOT, flower), Some(2));
+
+    let above = SPOT + IVec3::Y;
+    let stage = |field: &Field, pos| value(field, pos, "growth");
+    let mut field = planted("pitcher_crop");
+    put(&mut field, above, "stone");
+    // Without room for its upper half it stops at stage 2.
+    assert_eq!(feed_until(&mut field, SPOT, |_| false), None);
+    assert_eq!(stage(&field, SPOT), StateValue::Int(2));
+    put(&mut field, above, "air");
+    let tall = |field: &Field| stage(field, SPOT) == StateValue::Int(3);
+    assert_eq!(feed_until(&mut field, SPOT, tall), Some(1));
+    // The upper half takes it for both.
+    let grown = |field: &Field| stage(field, above) == StateValue::Int(4);
+    assert_eq!(feed_until(&mut field, above, grown), Some(1));
+    assert_eq!(stage(&field, SPOT), StateValue::Int(4));
+    for half in [SPOT, above] {
+        assert_eq!(feed_until(&mut field, half, |_| false), None);
+    }
+}
+
+#[test]
+fn bone_meal_ripens_and_grows_propagules() {
+    let mut field = Field::new();
+    let hanging = SPOT + IVec3::Y * 5;
+    put(&mut field, hanging + IVec3::Y, "mangrove_leaves");
+    field.write(
+        hanging,
+        state("mangrove_propagule", &[("hanging", StateValue::Byte(1))]),
+    );
+    let ripe = |field: &Field| value(field, hanging, "propagule_stage") == StateValue::Int(4);
+    assert_eq!(feed_until(&mut field, hanging, ripe), Some(4));
+    assert_eq!(feed_until(&mut field, hanging, |_| false), None);
 
     let mut field = Field::new();
-    put(&mut field, floor, "moss_block");
-    let grown = |field: &Field| find(field, "moss_block").len() > 5;
-    assert!(feed_until(&mut field, floor, grown).is_some());
-    // Nothing grows under a block, so the bone meal is kept.
-    put(&mut field, SPOT, "stone");
-    assert_eq!(feed_until(&mut field, floor, |_| false), None);
+    put(&mut field, SPOT, "mangrove_propagule");
+    let grown = |field: &Field| !find(field, "mangrove_log").is_empty();
+    assert!(feed_until(&mut field, SPOT, grown).is_some_and(|used| used > 0));
 }
 
 #[test]

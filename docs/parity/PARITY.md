@@ -308,7 +308,7 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 
 - `minecraft:beetroot`, `minecraft:carrots`, `minecraft:potatoes`, `minecraft:wheat`: bone meal follows public references, not a BDS measurement; sky light does not spread sideways, so under a solid roof with open sides it needs a torch, where BDS lights it from the sides
 - `minecraft:big_dripleaf`: does not tilt under entities; no bone meal growth; no support check (stays when the block holding it is removed)
-- `minecraft:cactus`: no placement or survival rules; no contact damage
+- `minecraft:cactus`: a block set beside it does not break it; no contact damage
 - `minecraft:chorus_flower`: no support check (stays when the block holding it is removed); drops the flower when water breaks it, where BDS drops nothing (crates/unastar-data/data/measured/liquids/blocks.json)
 - `minecraft:chorus_plant`: connections and survival not modelled; no support check (stays when the block holding it is removed)
 - 8 more partial rows with other gaps (see [blocks.toml](blocks.toml))
@@ -404,6 +404,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a planted one grows on one random tick in 7, in one step and in any light; 85 in 100 are tall: `minecraft:mangrove_propagule`
 - a poisonous potato in 1 of 50 ripe breaks (4 in 448 samples): 1 in 100 fits the drop sweep as well: `minecraft:potatoes`
 - a sheared lichen is sent with data value 0, as BDS sends /give's: the drop sweep shows the state this stack describes, not its data value on the wire: `minecraft:glow_lichen`
+- a side with nothing beside it stays while the vine above has the same side: `minecraft:vine`
 - a silk-touched cap is sent with data value 0, as BDS sends /give's: the drop sweep shows the state this stack describes, not its data value on the wire: `minecraft:brown_mushroom_block`, `minecraft:red_mushroom_block`
 - apples rise with Fortune (1 in 200, 180, 160 and 120 breaks): a flat 1 in 200 fits the drop sweep as well: `minecraft:dark_oak_leaves`, `minecraft:oak_leaves`
 - becomes bamboo on one random tick in 3 at a light of 9 above it, or with bone meal: `minecraft:bamboo_sapling`
@@ -426,14 +427,16 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - grows on one random tick in 3 at a light of 9 above it, to between 12 and 16 blocks: `minecraft:bamboo`
 - grows on one random tick in 5 at a light of 9; bone meal grows it a stage: `minecraft:sweet_berry_bush`
 - grows on one random tick in 5; bone meal grows it a stage: `minecraft:cocoa`
-- grows on one random tick in 7, in two steps, at a light of 9 at the sapling: `minecraft:acacia_sapling`, `minecraft:birch_sapling`, `minecraft:cherry_sapling`, `minecraft:dark_oak_sapling`, `minecraft:jungle_sapling`, `minecraft:oak_sapling`, `minecraft:pale_oak_sapling`, `minecraft:spruce_sapling`
+- grows on one random tick in 7, in two steps, at a light of 9, read at the sapling itself: `minecraft:acacia_sapling`, `minecraft:birch_sapling`, `minecraft:cherry_sapling`, `minecraft:dark_oak_sapling`, `minecraft:jungle_sapling`, `minecraft:oak_sapling`, `minecraft:pale_oak_sapling`, `minecraft:spruce_sapling`
 - grows only with a light of 9 at its own block: the brighter of the undarkened sky light and the block light: `minecraft:beetroot`, `minecraft:carrots`, `minecraft:potatoes`, `minecraft:wheat`
 - grows with chance 0.1 a random tick up to age 25; a new block has berries with chance 0.11: `minecraft:cave_vines`, `minecraft:cave_vines_body_with_berries`, `minecraft:cave_vines_head_with_berries`
 - grows with chance 0.1 a random tick up to age 25; bone meal grows several blocks, each less likely by 0.826: `minecraft:twisting_vines`, `minecraft:weeping_vines`
-- grows with chance 0.14 a random tick up to age 25, also into flowing water; bone meal grows it a block: `minecraft:kelp`
+- grows with chance 0.14 a random tick up to age 25, also into flowing or falling water, which it makes a source; bone meal grows it a block: `minecraft:kelp`
 - grows with the chance measured for wheat, at a light of 9: `minecraft:melon_stem`, `minecraft:pumpkin_stem`
 - grows with the chance measured for wheat, at a light of 9; bone meal grows it a stage: `minecraft:pitcher_crop`, `minecraft:torchflower_crop`
 - half of the giant trees have the short crown: `minecraft:spruce_sapling`
+- needs the room Java Edition's tree checks, where logs, leaves and water are no obstacle (public references say that logs overhead stop it on Bedrock Edition): `minecraft:acacia_sapling`, `minecraft:birch_sapling`, `minecraft:cherry_sapling`, `minecraft:mangrove_propagule`, `minecraft:oak_sapling`
+- needs the room Java Edition's trees check, where logs, leaves and water are no obstacle (public references say that on Bedrock Edition logs overhead stop it and giant trees need more room around them): `minecraft:dark_oak_sapling`, `minecraft:jungle_sapling`, `minecraft:pale_oak_sapling`, `minecraft:spruce_sapling`
 - no silverfish comes out when a creative player, an explosion or a command's destroy mode breaks an infested block: `minecraft:infested_chiseled_stone_bricks`, `minecraft:infested_cobblestone`, `minecraft:infested_cracked_stone_bricks`, `minecraft:infested_deepslate`, `minecraft:infested_mossy_stone_bricks`, `minecraft:infested_stone`, `minecraft:infested_stone_bricks`
 - nuggets in 1 of 7 breaks with Fortune I (45 in 400 samples): 1 in 8 fits the drop sweep as well: `minecraft:gilded_blackstone`
 - one oak in ten is a large one: `minecraft:oak_sapling`
@@ -895,6 +898,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - light entering a cell loses the cell's dampening, at least 1: `world.lighting`
 - names over the 30 characters of the vanilla text box are refused: `crafting.anvil`
 - only the iron pickaxe is captured being repaired by its tier's material; the other tools and armour of a tier follow their spear: `crafting.anvil`
+- random ticks try to grow at most 4 trees in a game tick, all chunks together, as a safety limit; the other saplings try again later: `world.random_ticks`
 - recipes of several items that arrive in one tick are sorted together in the /recipe syntax order; only lists from one item are captured: `crafting.recipe_book`
 - saplings, stems, cocoa, berries, bamboo, kelp, vines, chorus, mushrooms and amethyst grow at the rates of public references, listed in their rows: `world.random_ticks`
 - survival work costing 40 levels or more is refused: BDS did work costing 35, where it stops is not captured: `crafting.anvil`

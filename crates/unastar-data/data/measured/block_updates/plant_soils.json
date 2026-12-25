@@ -1,5 +1,5 @@
 {
- "method": "derived from block_updates/soils.json and block_updates/soils_more.json: the blocks (default state, or a liquid set in the floor) each plant stays on; `plant_states` lists the states a plant stays on for soil blocks whose measured states differ (a water source but not flowing water)",
+ "method": "derived from block_updates/soils.json and block_updates/soils_more.json: the blocks (default state, or a liquid set in the floor) each plant stays on; `plant_states` lists the states a plant stays on for soil blocks whose measured states differ (a water source but not flowing water). `minecraft:cactus` under cacti and cactus flowers is from random_ticks/random_cane.json, whose columns of three keep each other and their flowers: the soil sweeps set each soil in a stone floor, where a cactus does not stay, and leave it out",
  "plant_states": {
   "minecraft:frog_spawn": [
    [
@@ -71,6 +71,7 @@
    "minecraft:podzol"
   ],
   "minecraft:cactus": [
+   "minecraft:cactus",
    "minecraft:red_sand",
    "minecraft:sand",
    "minecraft:suspicious_sand"
@@ -147,6 +148,7 @@
    "minecraft:brown_wool_double_slab",
    "minecraft:bubble_coral_block",
    "minecraft:budding_amethyst",
+   "minecraft:cactus",
    "minecraft:calcite",
    "minecraft:cartography_table",
    "minecraft:carved_pumpkin",

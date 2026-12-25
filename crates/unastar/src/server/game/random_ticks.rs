@@ -50,6 +50,12 @@ pub(crate) const PICKS_PER_SPEED: u32 = 2;
 /// `/gamerule randomtickspeed 2147483647` stalls the tick.
 const MAX_PICKS: u32 = 16 * 16 * 16;
 
+/// Most trees random ticks try to grow in a game tick, all chunks together,
+/// whether they fit or not. The other saplings stay and try again at a later
+/// random tick. A safety cap of ours: at `randomtickspeed` 1 it takes some
+/// 57,000 ready saplings to reach it, at 4096 a small tree farm.
+pub(super) const TREES_PER_TICK: u32 = 4;
+
 /// Least light a crop needs at its own block to grow, and least light a grass
 /// block needs above it to spread. Not measured on BDS 1.26.51: both levels,
 /// where the light is read and that the sky counts undarkened (crops grow at
@@ -61,6 +67,12 @@ const GRASS_SPREAD_MIN_LIGHT: u8 = 9;
 pub(crate) trait LitTarget: UpdateTarget {
     /// The brighter of the block light and the undarkened sky light at `pos`.
     fn light_at(&self, pos: IVec3) -> u8;
+
+    /// Whether a random tick may try to grow a tree: `true` uses up one of the
+    /// game tick's [`TREES_PER_TICK`]. Only the live world counts them.
+    fn try_tree(&mut self) -> bool {
+        true
+    }
 }
 
 /// What a block does on a random tick.
@@ -194,7 +206,7 @@ fn default_state(blocks: &impl BlockSource, name: &str) -> Option<u32> {
 
 pub(super) fn set<T: UpdateTarget>(world: &mut T, pos: IVec3, state: u32) {
     world.write(pos, state);
-    changed(world, pos, false);
+    world.settle(pos);
 }
 
 /// Give the block at `pos` (state `state`) one random tick.
@@ -436,7 +448,7 @@ fn leaves<T: UpdateTarget>(world: &mut T, pos: IVec3, state: u32) {
         world.write(pos, settled);
     } else {
         world.pop(pos, state);
-        changed(world, pos, false);
+        world.settle(pos);
     }
 }
 
@@ -535,11 +547,32 @@ impl UpdateTarget for Live<'_> {
     fn pop(&mut self, pos: IVec3, state: u32) {
         super::blocks::pop_block(self.0, pos, state);
     }
+
+    fn settle(&mut self, pos: IVec3) {
+        super::block_update::world_changed(self.0, pos, false);
+    }
 }
 
 impl LitTarget for Live<'_> {
     fn light_at(&self, pos: IVec3) -> u8 {
         crate::world::light::brightness_with_darken(self.0, pos, 0)
+    }
+
+    fn try_tree(&mut self) -> bool {
+        let mut left = self.0.get_resource_or_init::<TreesLeft>();
+        let may = left.0 > 0;
+        left.0 = left.0.saturating_sub(1);
+        may
+    }
+}
+
+/// How many trees random ticks may still try in this game tick.
+#[derive(bevy_ecs::prelude::Resource)]
+struct TreesLeft(u32);
+
+impl Default for TreesLeft {
+    fn default() -> Self {
+        Self(TREES_PER_TICK)
     }
 }
 
@@ -590,7 +623,12 @@ pub(crate) fn tick_random_blocks(world: &mut bevy_ecs::prelude::World) {
         return;
     }
     world.init_resource::<RandomTickRandom>();
+    world.insert_resource(TreesLeft::default());
     world.resource_scope(|world, mut rng: bevy_ecs::prelude::Mut<RandomTickRandom>| {
+        // Begin at another sub-chunk each tick, so that saplings without room
+        // in the first ones cannot use up every tick's trees.
+        let first = rng.0.gen_range(0..origins.len());
+        origins.rotate_left(first);
         for origin in origins {
             tick_subchunk(&mut Live(world), origin, speed, &mut rng.0);
         }

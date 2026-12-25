@@ -62,6 +62,15 @@ pub(crate) trait UpdateTarget: BlockSource {
     /// Remove the block `state` at `pos`, which can no longer stay: it breaks
     /// and drops what it drops by hand.
     fn pop(&mut self, pos: IVec3, state: u32);
+    /// The block at `pos` changed by itself (it grew, decayed or spread): run
+    /// its block updates. In the live world the liquids and coral around it
+    /// react too, as they do to any other write ([`world_changed`]).
+    fn settle(&mut self, pos: IVec3)
+    where
+        Self: Sized,
+    {
+        changed(self, pos, false);
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
