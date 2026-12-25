@@ -18,11 +18,13 @@ The catalog is the record of how far unastar is with every vanilla thing. Full f
    - `partial` needs `gaps`: what still doesn't work, in behaviour terms.
    - `done` needs `owner` and `tests` (`path` or `path::test_fn`) — a real test that exercises it.
    - `verified` also needs `evidence`: a committed BDS/Java capture or fixture the test compares against.
+     `parity check` looks for its name in the code of the named tests' files and the modules they use.
    - A value or rule of ours where vanilla's is unmeasured goes in `provisional`, one item each, such as
      `"the 4-block search radius is ours"`. Such a row can be `done`, never `verified`.
-   - A limit or storage rule of our own server, which is no question for BDS, goes in `limits`.
+   - A limit or storage rule of our own server, goes in `limits`. If BDS may have such a limit too,
+     what it does goes in `provisional` beside it.
    - `done` is not finished: a row counts as checked when it is `verified`, or `done` with a `no_recording` reason
-     that `parity check` can prove and nothing `provisional`. The four reasons are in `docs/parity/README.md`.
+     that `parity check` can prove and nothing `provisional`. The two reasons are in `docs/parity/README.md`.
    - Work only on an unmerged branch goes in `notes`, not in `status`.
 3. **Text rules.** `gaps`, `notes`, `evidence` describe behaviour. No BDS/client internal class,
    function or symbol names, addresses or offsets.

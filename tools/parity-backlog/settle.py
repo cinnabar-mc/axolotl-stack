@@ -3,9 +3,10 @@
     python tools/parity-backlog/settle.py          # says what it would move
     python tools/parity-backlog/settle.py --write  # moves it; then run `parity generate` and `parity check`
 
-- A `provisional` text that `sessions.toml` calls `ours` is a limit of our server: it moves to `limits`. Read the list
-  before you write: a text that stands in for a vanilla value stays provisional, and its pattern leaves `ours`.
-- A `done` row of an item that BDS gives nobody gets `no_recording = "ungiven"`.
+- A `provisional` text that stands word for word in the `limits` of some row is a limit of our server: it moves to
+  `limits`. A new limit is written there by hand.
+- A `done` row of an item that BDS gives nobody gets `no_recording = "ungiven"`. `parity ungiven` names the items;
+  set PARITY to a built binary to run that instead of cargo.
 
 Run it again when lanes that wrote rows the old way have been merged.
 """
@@ -13,9 +14,10 @@ Run it again when lanes that wrote rows the old way have been merged.
 from __future__ import annotations
 
 import json
+import os
+import subprocess
 import sys
 from collections import Counter
-from pathlib import Path
 
 import backlog
 
@@ -36,7 +38,7 @@ def settled(domain: str, text: str, sessions: backlog.Sessions, ungiven: set[str
     for name, entry in backlog.parse(domain, lines).items():
         row = name.split(':', 1)[1]
         texts = entry.get('provisional', [])
-        ours = [item for item in texts if sessions.of('ask', f'{name} | {item}') == 'ours']
+        ours = [item for item in texts if sessions.asks(name, item) == 'ours']
         what = [f'limit: {item}' for item in ours]
         if ours:
             entry['provisional'] = [item for item in texts if item not in ours]
@@ -54,16 +56,22 @@ def settled(domain: str, text: str, sessions: backlog.Sessions, ungiven: set[str
     return ''.join(replaced.get(line.rstrip('\r\n'), line.rstrip('\r\n')) + '\n' for line in text.splitlines()), moved
 
 
+def ungiven() -> set[str]:
+    tool = [os.environ['PARITY']] if 'PARITY' in os.environ else ['cargo', 'run', '-q', '-p', 'parity', '--']
+    out = subprocess.run([*tool, '--root', str(backlog.ROOT), 'ungiven'], cwd=backlog.ROOT, capture_output=True, check=True)
+    return set(out.stdout.decode().split())
+
+
 def main() -> None:
     sys.stdout.reconfigure(encoding='utf-8', newline='\n')
     write = sys.argv[1:] == ['--write']
     if sys.argv[1:] and not write:
         raise SystemExit(__doc__)
-    sessions = backlog.Sessions((Path(__file__).parent / 'sessions.toml').read_text(encoding='utf-8'))
-    ungiven, counts = backlog.ungiven(), Counter()
+    sessions = backlog.read_sessions(backlog.catalog([]))
+    nobody, counts = ungiven(), Counter()
     for domain in backlog.DOMAINS:
         path = backlog.ROOT / backlog.CATALOG / f'{domain}.toml'
-        text, moved = settled(domain, path.read_text(encoding='utf-8'), sessions, ungiven)
+        text, moved = settled(domain, path.read_text(encoding='utf-8'), sessions, nobody)
         for row, what in moved.items():
             counts[domain, 'limits'] += any(item.startswith('limit: ') for item in what)
             counts[domain, 'ungiven'] += 'ungiven' in what

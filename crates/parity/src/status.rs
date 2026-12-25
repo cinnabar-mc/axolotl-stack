@@ -250,7 +250,7 @@ mod tests {
                 tests: vec!["crates/a/tests/doors.rs::opens".to_owned()],
                 evidence: "none".to_owned(),
                 limits: vec!["at most 64 a tick".to_owned()],
-                no_recording: Some(NoRecording::PackData),
+                no_recording: Some(NoRecording::JavaEdition),
                 ..Entry::missing()
             },
         );
@@ -277,7 +277,7 @@ mod tests {
             "",
             "# doors (2)",
             r#""minecraft:oak_door" = { status = "missing" }"#,
-            r#""minecraft:oak_door/redstone" = { status = "done", owner = "blocks", tests = ["crates/a/tests/doors.rs::opens"], evidence = "none", limits = ["at most 64 a tick"], no_recording = "pack_data" }"#,
+            r#""minecraft:oak_door/redstone" = { status = "done", owner = "blocks", tests = ["crates/a/tests/doors.rs::opens"], evidence = "none", limits = ["at most 64 a tick"], no_recording = "java_edition" }"#,
             "",
             "# liquids (1)",
             r#""minecraft:water" = { status = "partial", gaps = 'no "flow" yet', provisional = ["the 4-block search radius is ours"], notes = "see docs" }  # still and flowing"#,
@@ -298,17 +298,19 @@ mod tests {
     }
 
     #[test]
-    fn a_reason_outside_the_four_is_rejected() {
+    fn a_reason_nobody_can_prove_is_rejected() {
         let row = |reason: &str| {
             parse(&format!(
                 "a = {{ status = \"done\", no_recording = \"{reason}\" }}"
             ))
         };
-        for reason in ["ungiven", "pack_data", "java_edition", "our_limit"] {
+        for reason in ["ungiven", "java_edition"] {
             let read = row(reason).unwrap()["a"].no_recording.unwrap();
             assert_eq!(read.as_str(), reason);
         }
-        assert!(row("too hard to measure").is_err());
+        for reason in ["pack_data", "our_limit", "too hard to measure"] {
+            assert!(row(reason).is_err(), "{reason}");
+        }
     }
 
     #[test]

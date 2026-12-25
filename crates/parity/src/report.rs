@@ -546,7 +546,7 @@ mod tests {
             ],
         );
         for id in ["tell", "give"] {
-            entries.get_mut(id).unwrap().no_recording = Some(NoRecording::OurLimit);
+            entries.get_mut(id).unwrap().no_recording = Some(NoRecording::Ungiven);
         }
         entries.get_mut("give").unwrap().provisional = vec!["a radius".to_owned()];
         entries.get_mut("list").unwrap().limits = vec!["at most 64".to_owned()];

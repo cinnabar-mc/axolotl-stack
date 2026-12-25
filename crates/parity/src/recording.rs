@@ -2,17 +2,18 @@
 //! BDS stands behind it (decision 0138). Each reason claims something this
 //! module can look up; a claim it cannot prove is a problem, not a warning.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::HashSet;
 use std::fmt;
 use std::path::Path;
 
 use anyhow::Context as _;
 use serde::Deserialize;
 use unastar_data::recipes::{self, RecipeKind};
-use unastar_data::{actor_picks, creative, item_blocks};
+use unastar_data::{actor_picks, blocks, creative, item_blocks};
 
 use crate::catalog::{Domain, DomainRows, Row};
 use crate::check::TestFiles;
+use crate::sources::items::placed_block;
 use crate::status::{Entry, Status, StatusFile};
 
 const DROPS: &str = "crates/unastar-data/data/measured/block_drops";
@@ -27,21 +28,15 @@ const MADE_BY_HAND: &[&str] = &["minecraft:written_book"];
 pub enum NoRecording {
     /// Nobody can get or make the item on BDS.
     Ungiven,
-    /// The pack's own data, which one test compares for every row at once.
-    PackData,
     /// Java Edition's generator, compared with frames of Java Edition.
     JavaEdition,
-    /// The whole row is a limit of ours, named in `limits`.
-    OurLimit,
 }
 
 impl NoRecording {
     pub fn as_str(self) -> &'static str {
         match self {
             NoRecording::Ungiven => "ungiven",
-            NoRecording::PackData => "pack_data",
             NoRecording::JavaEdition => "java_edition",
-            NoRecording::OurLimit => "our_limit",
         }
     }
 }
@@ -52,8 +47,13 @@ impl fmt::Display for NoRecording {
     }
 }
 
-/// Items BDS gives nobody: `/replaceitem` refuses them, and no committed table
-/// shows another way to one.
+/// Items BDS gives nobody: `/replaceitem` refuses them, they place no block, and
+/// no committed table shows another way to one.
+///
+/// An item of a block stays out whatever the tables say: a creative player can
+/// pick any placed block, and nobody has measured what BDS hands out for the
+/// blocks whose item it refuses (session B8 of `tools/parity-backlog`). Once
+/// that sweep is committed, read it here instead.
 #[derive(Default)]
 pub struct Ungiven(Option<Result<HashSet<String>, String>>);
 
@@ -72,7 +72,7 @@ impl Ungiven {
     }
 }
 
-fn unobtainable(root: &Path) -> anyhow::Result<HashSet<String>> {
+pub fn unobtainable(root: &Path) -> anyhow::Result<HashSet<String>> {
     let mut found = dropped(&root.join(DROPS))?;
     found.extend(MADE_BY_HAND.iter().map(|&item| item.to_owned()));
     found.extend(
@@ -105,7 +105,7 @@ fn unobtainable(root: &Path) -> anyhow::Result<HashSet<String>> {
     let refused = &item_blocks::item_blocks().not_given;
     Ok(refused
         .iter()
-        .filter(|item| !found.contains(*item))
+        .filter(|item| !found.contains(*item) && blocks::get(&placed_block(item)).is_none())
         .cloned()
         .collect())
 }
@@ -155,17 +155,6 @@ pub fn validate(
     ungiven: &mut Ungiven,
 ) -> Vec<String> {
     let domain = rows.domain;
-    // Facets whose meaning a recording settled on at least one row.
-    let recorded: BTreeSet<&str> = rows
-        .rows
-        .iter()
-        .filter(|row| {
-            entries
-                .get(&row.id)
-                .is_some_and(|entry| entry.status == Status::Verified)
-        })
-        .filter_map(Row::facet)
-        .collect();
     let mut problems = Vec::new();
     for row in &rows.rows {
         let Some(entry) = entries.get(&row.id) else {
@@ -177,12 +166,7 @@ pub fn validate(
         let result = if entry.status == Status::Done {
             match reason {
                 NoRecording::Ungiven => proves_ungiven(root, domain, row, ungiven),
-                NoRecording::PackData => proves_pack_data(root, row, entry, files, &recorded),
                 NoRecording::JavaEdition => proves_java(root, domain, row, entry, files),
-                NoRecording::OurLimit if entry.limits.is_empty() => {
-                    Err("needs `limits` naming the limit".to_owned())
-                }
-                NoRecording::OurLimit => Ok(()),
             }
         } else {
             Err(format!(
@@ -214,44 +198,11 @@ fn proves_ungiven(
         return Ok(());
     }
     Err(format!(
-        "is not proven: `{item}` must be in `not_given` of item_blocks.json, and neither the creative \
-         inventory, a recipe, a measured block drop, a pick nor signing a book may give it"
+        "is not proven: `{item}` must be in `not_given` of item_blocks.json and place no block (what \
+         picking one gives is not measured), and neither the creative inventory, a recipe, a \
+         measured block drop, an actor pick nor signing a book may give it"
     ))
 }
-
-fn proves_pack_data(
-    root: &Path,
-    row: &Row,
-    entry: &Entry,
-    files: &mut TestFiles,
-    recorded: &BTreeSet<&str>,
-) -> Result<(), String> {
-    let Some(facet) = row.facet() else {
-        return Err("is for sub-rows, each of which is one value of the pack".to_owned());
-    };
-    if facet.starts_with("behavior.") {
-        return Err("is for plain values: what a goal does is not in the pack".to_owned());
-    }
-    if !recorded.contains(facet) {
-        return Err(format!(
-            "needs one `verified` `{facet}` row: a recording has to show once what the value means"
-        ));
-    }
-    if entry
-        .tests
-        .iter()
-        .any(|test| files.compares_with_pack(root, test, facet))
-    {
-        return Ok(());
-    }
-    Err(format!(
-        "needs a test whose doc comment says `{PACK_MARK} {facet}`"
-    ))
-}
-
-/// Starts the doc comment line in which a test names the facets it compares
-/// with the pack for every row, separated by commas.
-pub const PACK_MARK: &str = "Compares with the pack:";
 
 fn proves_java(
     root: &Path,
@@ -264,11 +215,16 @@ fn proves_java(
         return Err("is for the `java/` rows of worldgen".to_owned());
     }
     // The committed frames of Java Edition carry its version in their names.
-    if !entry.evidence.contains("1_21_11") {
+    let name = entry.evidence.rsplit('/').next().unwrap_or_default();
+    if !name.contains("1_21_11") || !root.join(&entry.evidence).is_file() {
         return Err("needs `evidence` naming committed frames of Java Edition 1.21.11".to_owned());
     }
     match files.is_tracked(root, &entry.evidence) {
-        Ok(true) => Ok(()),
+        Ok(true) if files.reads(root, entry) => Ok(()),
+        Ok(true) => Err(format!(
+            "names `{}`, which no test of the row reads",
+            entry.evidence
+        )),
         Ok(false) => Err(format!("names `{}`, not tracked by git", entry.evidence)),
         Err(problem) => Err(problem.unwrap_or_else(|| "cannot be checked without git".to_owned())),
     }
@@ -277,15 +233,6 @@ fn proves_java(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    const TESTS: &str = "\
-        #[test]\n\
-        fn unmarked() {}\n\
-        \n\
-        /// Every compiled value is the pack's.\n\
-        /// Compares with the pack: type_family, collision_box.\n\
-        #[test]\n\
-        fn compiled_values_are_the_packs() {}\n";
 
     fn repository() -> &'static Path {
         Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -313,7 +260,7 @@ mod tests {
             &rows.unwrap(),
             &entries,
             &mut TestFiles::default(),
-            &mut Ungiven::of(&["minecraft:oak_double_slab"]),
+            &mut Ungiven::of(&["minecraft:portfolio"]),
         )
     }
 
@@ -328,12 +275,14 @@ mod tests {
     fn an_item_counts_as_ungiven_only_while_no_table_shows_a_way_to_it() {
         let mut ungiven = Ungiven::default();
         let items = ungiven.items(repository()).unwrap();
-        for item in ["minecraft:oak_double_slab", "minecraft:water"] {
+        for item in ["minecraft:portfolio", "minecraft:agent_spawn_egg"] {
             assert!(items.contains(item), "{item}");
         }
         for (item, way) in [
             ("minecraft:stone", "/give knows it"),
             ("minecraft:element_0", "its block drops it"),
+            ("minecraft:oak_double_slab", "its block can be picked"),
+            ("minecraft:item.wheat", "it is the item of a block"),
             ("minecraft:npc_spawn_egg", "picking an NPC gives it"),
             ("minecraft:written_book", "signing makes it"),
         ] {
@@ -343,12 +292,12 @@ mod tests {
 
     #[test]
     fn ungiven_covers_the_item_and_its_sub_rows_and_no_other_domain() {
-        let slab = Row::new("minecraft:oak_double_slab", "blocks");
+        let folio = Row::new("minecraft:portfolio", "materials_misc");
         let entry = || done(NoRecording::Ungiven);
-        let placer = Row::child(&slab, "block_placer");
-        assert_eq!(one(Domain::Items, placer, entry()), "");
-        assert_eq!(one(Domain::Items, slab.clone(), entry()), "");
-        assert!(one(Domain::Blocks, slab, entry()).contains("is for items"));
+        let used = Row::child(&folio, "use");
+        assert_eq!(one(Domain::Items, used, entry()), "");
+        assert_eq!(one(Domain::Items, folio.clone(), entry()), "");
+        assert!(one(Domain::Blocks, folio, entry()).contains("is for items"));
         let stone = Row::new("minecraft:stone", "blocks");
         assert!(one(Domain::Items, stone, entry()).contains("is not proven"));
     }
@@ -365,11 +314,7 @@ mod tests {
                 status,
                 ..done(NoRecording::Ungiven)
             };
-            let problem = one(
-                Domain::Items,
-                Row::new("minecraft:oak_double_slab", "b"),
-                entry,
-            );
+            let problem = one(Domain::Items, Row::new("minecraft:portfolio", "b"), entry);
             assert!(problem.contains("belongs on a `done` row"), "{problem}");
         }
     }
@@ -377,73 +322,26 @@ mod tests {
     #[test]
     fn java_rows_need_committed_frames_of_java_edition() {
         let java = || Row::new("java/overworld/carver/cave", "java");
-        let with = |evidence: &str| Entry {
+        let by = |file: &str, evidence: &str| Entry {
             evidence: evidence.to_owned(),
+            tests: vec![format!("crates/unastar/tests/{file}::name")],
             ..done(NoRecording::JavaEdition)
         };
+        let with = |evidence: &str| by("worldgen_parity.rs", evidence);
         let frames = "crates/unastar/tests/fixtures/java_1_21_11_seed_12345.json";
+        let unread = one(Domain::Worldgen, java(), by("persistence.rs", frames));
+        assert!(unread.contains("no test of the row reads"), "{unread}");
         assert_eq!(one(Domain::Worldgen, java(), with(frames)), "");
         for evidence in [
             "",
             "none",
+            "absent_1_21_11.json",
             "crates/unastar-data/data/measured/fuel_burn_ticks.json",
         ] {
             let problem = one(Domain::Worldgen, java(), with(evidence));
             assert!(problem.contains("frames of Java Edition"), "{problem}");
         }
-        let problem = one(Domain::Worldgen, java(), with("absent_1_21_11.json"));
-        assert!(problem.contains("not tracked"), "{problem}");
         let bedrock = Row::new("bedrock/overworld/carver/cave", "bedrock");
         assert!(one(Domain::Worldgen, bedrock, with(frames)).contains("`java/` rows"));
-    }
-
-    #[test]
-    fn pack_data_needs_the_marked_test_and_one_recorded_row() {
-        let root = std::env::temp_dir().join(format!("parity-pack-{}", std::process::id()));
-        std::fs::create_dir_all(&root).unwrap();
-        std::fs::write(root.join("a.rs"), TESTS).unwrap();
-        let cow = Row::new("minecraft:cow", "passive");
-        let pig = Row::new("minecraft:pig", "passive");
-        let problems = |facet: &str, test: &str, pig_is: Status| {
-            let entry = Entry {
-                tests: vec![format!("a.rs::{test}")],
-                ..done(NoRecording::PackData)
-            };
-            let other = Entry {
-                status: pig_is,
-                ..Entry::missing()
-            };
-            let rows = vec![
-                (Row::child(&cow, facet), entry),
-                (Row::child(&pig, facet), other),
-            ];
-            check(Domain::Entities, rows, &root).join("\n")
-        };
-        let marked = "compiled_values_are_the_packs";
-        assert_eq!(problems("type_family", marked, Status::Verified), "");
-        assert_eq!(problems("collision_box", marked, Status::Verified), "");
-        for (facet, test, pig_is, expected) in [
-            ("type_family", "unmarked", Status::Verified, "needs a test"),
-            ("type", marked, Status::Verified, "needs a test"),
-            ("type_family", marked, Status::Done, "needs one `verified`"),
-            ("behavior.panic", marked, Status::Verified, "plain values"),
-        ] {
-            let found = problems(facet, test, pig_is);
-            assert!(found.contains(expected), "{facet} {test}: {found}");
-        }
-        let _ = std::fs::remove_dir_all(root);
-        assert!(one(Domain::Entities, cow, done(NoRecording::PackData)).contains("sub-rows"));
-    }
-
-    #[test]
-    fn a_limit_as_reason_needs_the_limit() {
-        let row = || Row::new("LoginPacket", "inbound");
-        let entry = done(NoRecording::OurLimit);
-        assert!(one(Domain::Protocol, row(), entry.clone()).contains("needs `limits`"));
-        let named = Entry {
-            limits: vec!["a batch over 3 MiB is refused".to_owned()],
-            ..entry
-        };
-        assert_eq!(one(Domain::Protocol, row(), named), "");
     }
 }

@@ -12,6 +12,7 @@ Prior work: [decision 0110](../../../../docs/decisions/0110-parity-first-then-sp
 
 - Status entries gain `limits` and `no_recording`; `check` proves each reason
   ([decision 0138](../../../../docs/decisions/0138-count-a-row-as-finished-only-when-it-was-checked.md)).
+- `verified` evidence has to be read by a test of the row.
 - `PARITY.md` counts checked rows beside done ones and lists the limits; `parity diff` reports both fields.
 - `tools/parity-backlog/settle.py` moves what is certain; `backlog.py finish` reads the fields.
 

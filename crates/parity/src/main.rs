@@ -9,6 +9,7 @@
 //!   canonical form, `docs/parity/claims.toml` names unknown domains,
 //!   families or rows or has overlapping claims, or `PARITY.md` (or the
 //!   Bedrock worldgen snapshot) is stale.
+//! - `parity ungiven` lists the items a row may call `ungiven`.
 //! - `parity diff <rev>` prints, as Markdown, the rows this branch moved since
 //!   it left `<rev>`, and the ones that lost status, tests or evidence.
 //!
@@ -16,6 +17,7 @@
 
 mod catalog;
 mod check;
+mod citation;
 mod claims;
 mod diff;
 mod recording;
@@ -50,6 +52,8 @@ enum Command {
     Generate,
     /// Validate status files and fail if anything is stale.
     Check,
+    /// List the items BDS gives nobody, whose rows may say `ungiven`.
+    Ungiven,
     /// List the rows changed since this branch left a revision.
     Diff {
         /// Usually the branch the pull request targets.
@@ -71,6 +75,11 @@ fn main() -> ExitCode {
     let result = match cli.command {
         Command::Generate => generate(&root),
         Command::Check => check(&root),
+        Command::Ungiven => recording::unobtainable(&root).map(|items| {
+            let mut items: Vec<String> = items.into_iter().collect();
+            items.sort_unstable();
+            items.iter().for_each(|item| println!("{item}"));
+        }),
         Command::Diff { rev } => diff::run(&root, &rev),
     };
     match result {

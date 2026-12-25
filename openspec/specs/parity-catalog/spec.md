@@ -32,13 +32,13 @@ Each domain SHALL have one status file, `docs/parity/<domain>.toml`, with exactl
 Evidence: crates/parity/src/check.rs (`validate`, `unknown_ids`), crates/parity/src/main.rs (`generate`, `check`), crates/parity/src/status.rs (`Entry::missing`, `load`)
 
 ### Requirement: Status entry schema
-A status entry SHALL have a `status` of `missing`, `partial`, `done`, `verified` or `not_applicable`, and only the optional fields `owner`, `tests` (list), `evidence`, `gaps`, `provisional` (list), `notes`, `limits` (list) and `no_recording` (`ungiven`, `pack_data`, `java_edition` or `our_limit`). Any other field, status or reason MUST fail to parse, and a status file that fails to parse MUST fail both commands.
+A status entry SHALL have a `status` of `missing`, `partial`, `done`, `verified` or `not_applicable`, and only the optional fields `owner`, `tests` (list), `evidence`, `gaps`, `provisional` (list), `notes`, `limits` (list) and `no_recording` (`ungiven` or `java_edition`). Any other field, status or reason MUST fail to parse, and a status file that fails to parse MUST fail both commands.
 
 #### Scenario: Unknown field
 - **WHEN** an entry contains a field outside the schema
 - **THEN** loading the status file fails with a parse error naming the file
 
-Evidence: crates/parity/src/status.rs (`Status`, `Entry`, `load`, `unknown_fields_are_rejected`, `a_reason_outside_the_four_is_rejected`)
+Evidence: crates/parity/src/status.rs (`Status`, `Entry`, `load`, `unknown_fields_are_rejected`, `a_reason_nobody_can_prove_is_rejected`)
 
 ### Requirement: Status-specific required fields
 `check` SHALL require `gaps` for `partial`, `owner` and at least one `tests` reference for `done` and `verified`, `notes` for `not_applicable`, and for `verified` an `evidence` value other than empty or `none` that exists under the repository root and is tracked by git. `missing` MUST require nothing. `provisional` lists values of ours that stand in for unmeasured vanilla ones: `check` MUST reject it on `missing`, `verified` and `not_applicable` entries, and MUST reject a blank item.
@@ -68,31 +68,39 @@ Verified by: `cargo run -p parity -- check` (.github/workflows/test.yml, "Vanill
 Evidence: crates/parity/src/check.rs (`validate_entry`, `limits_fit_every_row_with_behaviour_and_are_no_provisional_values`)
 
 ### Requirement: A reason for having no recording is proven
-`check` SHALL accept `no_recording` only on `done` rows and only when its claim holds. `java_edition` MUST be a `java/` worldgen row whose `evidence` is a tracked file of Java Edition 1.21.11, and `our_limit` MUST have `limits`.
+`check` SHALL accept `no_recording` only on `done` rows and only when its claim holds. `java_edition` MUST be a `java/` worldgen row whose `evidence` is a tracked file of Java Edition 1.21.11 that a test of the row reads.
 
 #### Scenario: Java row without frames
 - **WHEN** a `done` `java/` row without `evidence` has `no_recording = "java_edition"`
 - **THEN** `check` asks for committed frames of Java Edition 1.21.11
 
-Evidence: crates/parity/src/recording.rs (`validate`, `only_done_rows_need_a_reason`, `java_rows_need_committed_frames_of_java_edition`, `a_limit_as_reason_needs_the_limit`), docs/decisions/0138-count-a-row-as-finished-only-when-it-was-checked.md
+Evidence: crates/parity/src/recording.rs (`validate`, `only_done_rows_need_a_reason`, `java_rows_need_committed_frames_of_java_edition`), docs/decisions/0138-count-a-row-as-finished-only-when-it-was-checked.md
 
 ### Requirement: An ungiven item has no known source
-`ungiven` SHALL hold only for an items row whose item the measured item table lists as not given, and which no creative entry, recipe, measured block drop, actor pick or signed book yields.
+`ungiven` SHALL hold only for an items row whose item the measured item table lists as not given, which belongs to no block, and which no creative entry, recipe, measured block drop, actor pick or signed book yields.
 
 #### Scenario: An item that its block drops
 - **WHEN** `minecraft:element_0`, which `/give` does not know but its block drops, has `no_recording = "ungiven"`
 - **THEN** `check` reports that the reason is not proven
 
+#### Scenario: An item of a block
+- **WHEN** an item that `/give` does not know has the name of a block, or that name after `item.`
+- **THEN** it is not ungiven, because what picking the placed block gives is not measured
+
 Evidence: crates/parity/src/recording.rs (`unobtainable`, `an_item_counts_as_ungiven_only_while_no_table_shows_a_way_to_it`, `ungiven_covers_the_item_and_its_sub_rows_and_no_other_domain`)
 
-### Requirement: Pack data is compared by a marked test
-`pack_data` SHALL hold only for a sub-row that is no goal (`behavior.*`), whose facet has a `verified` row, and whose facet is named in the `Compares with the pack:` doc comment line of one of the row's tests.
+### Requirement: Evidence is read by a test of the row
+`check` SHALL reject `verified` evidence that no test of the row reads. A test reads it when a string literal in the code of its file, or of a module that file uses, names the file, or names its folder and its stem (or the part of the stem before or after a `-`). A folder MUST be named with its parent. Comments and attributes MUST NOT count.
 
-#### Scenario: Meaning never recorded
-- **WHEN** no row of the facet is `verified`
-- **THEN** `check` asks for one, because a recording has to show once what the value means
+#### Scenario: Evidence nobody opens
+- **WHEN** a `verified` row cites a capture that only a comment of its test mentions
+- **THEN** `check` reports "no test of the row reads evidence `<path>`"
 
-Evidence: crates/parity/src/recording.rs (`proves_pack_data`, `pack_data_needs_the_marked_test_and_one_recorded_row`), crates/parity/src/check.rs (`TestFiles::compares_with_pack`)
+#### Scenario: A helper opens the file
+- **WHEN** the test calls `crate::command::exec::evidence::Replay` and that module names the capture
+- **THEN** the evidence counts as read
+
+Evidence: crates/parity/src/citation.rs (`Citations::read`, `only_code_names_a_file`, `a_name_put_together_needs_the_folder_and_the_part`, `a_folder_is_named_with_its_parent`, `a_module_the_test_uses_may_read_the_file`), crates/parity/src/check.rs (`verified_evidence_must_be_tracked_by_git`)
 
 ### Requirement: Verified evidence must be tracked by git
 `check` SHALL treat `verified` evidence as tracked when `git ls-files` lists it, lists a file under it, or it lies inside a submodule. Paths MUST be normalised first (`/` or `\` separators; `./x` and `a/../x` mean `x`); a path climbing above the root is never tracked. `git ls-files` MUST run at most once per run, and when it cannot run the problem MUST be reported once, saying to run `parity` inside a git checkout.

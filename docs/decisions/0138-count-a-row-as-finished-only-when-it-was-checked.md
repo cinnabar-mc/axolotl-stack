@@ -15,7 +15,7 @@ has measured. How does a row show that it is finished?
 
 ## Considered Options
 
-- Two new fields, `no_recording` with four reasons that `parity check` proves, and `limits`
+- Two new fields, `no_recording` with a reason that `parity check` proves, and `limits`
 - A new status between `done` and `verified`
 - Free text in `notes`, read by reviewers
 - Only `verified` counts, for every row
@@ -23,29 +23,32 @@ has measured. How does a row show that it is finished?
 ## Decision Outcome
 
 Chosen option: the first. A row is **checked** when it is `verified`, or `done` with a `no_recording` reason and no
-`provisional` value. `PARITY.md` shows that number beside done. The reasons are `ungiven` (nobody can get or make the item
-on BDS), `pack_data` (a plain value of the pack, compared for every row at once), `java_edition` (Java Edition's
-generator, with Java's own frames) and `our_limit` (the row is a limit of ours). The
+`provisional` value. `PARITY.md` shows that number beside done. There are two reasons: `ungiven` (nobody can get or make
+the item on BDS) and `java_edition` (Java Edition's generator, with Java's own frames). The
 [README](../parity/README.md#when-is-a-row-finished) says what `parity check` wants for each.
 
-A reason is proven, not believed. That made two groups smaller than the proposal expected:
+A reason is proven, not believed. The backlog had proposed four, and larger groups:
 
-- That a command refuses an item does not show that nobody has it. BDS's own tables drop 172 of the 415 refused items from
-  their blocks, and the creative inventory, picking and signing give 11 more. Those rows need a recording like any other.
+- `pack_data` (compared with the pack) and `our_limit` (the row is a limit of ours) are left out: nothing a tool can look
+  up tells a true claim from a false one, and no row needed them.
+- That a command refuses an item does not show that nobody has it: 172 of the 415 refused items drop from their block. An
+  item of a block counts as ungiven only once BDS was asked what picking that block gives. 13 of 538 rows remain.
 - 444 `done` rows of the Java generator name no frames of Java Edition. They stay unchecked until frames are committed.
+
+The same holds for `verified`: a named test's file, or a module it uses, has to name the evidence file in its code.
 
 ### Consequences
 
 - Good, because "done" can no longer be read as "checked".
-- Good, because `provisional` means one thing: a question for BDS.
-- Bad, because the visible number falls: 1,978 of 11,263 rows are checked, where 8,023 are done or verified.
-- Bad, because `our_limit` can be proven only in part: the check sees that a limit is named, not that the row is nothing
-  else. No row uses it today, and `parity diff` lists every new claim for the reviewer.
+- Good, because `provisional` means one thing: a question for BDS. A limit of ours that BDS may have too stands in
+  `limits` with our number and in `provisional` with the question.
+- Bad, because the visible number falls: 1,644 of 11,263 rows are checked, where 8,023 are done or verified.
+- Bad, because the check sees that a test opens a recording, not what it compares. Reviewers still read the test.
 - Bad, because a new way to get an item has to be added to the check by hand if no table shows it, as signing a book is.
 
 ### Confirmation
 
-`parity check` in CI, and the tests of `crates/parity/src/recording.rs`.
+`parity check` in CI, and the tests of `crates/parity/src/recording.rs` and `citation.rs`.
 
 ## Pros and Cons of the Options
 

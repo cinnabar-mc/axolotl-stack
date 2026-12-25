@@ -5,6 +5,7 @@ use std::path::Path;
 use std::process::Command;
 
 use crate::catalog::DomainRows;
+use crate::citation::Citations;
 use crate::recording;
 use crate::status::{Entry, Status, StatusFile};
 
@@ -85,7 +86,12 @@ pub(crate) fn validate_entry(root: &Path, entry: &Entry, files: &mut TestFiles) 
             ));
         } else {
             match files.is_tracked(root, &entry.evidence) {
-                Ok(true) => {}
+                Ok(true) if files.reads(root, entry) => {}
+                Ok(true) => problems.push(format!(
+                    "no test of the row reads evidence `{}`: its name must stand in the code of a \
+                     named test's file or of a module that file uses",
+                    entry.evidence
+                )),
                 Ok(false) => problems.push(format!(
                     "evidence `{}` is not tracked by git; commit it (an untracked or \
                      ignored file is not evidence anyone else can check)",
@@ -169,6 +175,7 @@ pub(crate) fn forbidden_provenance(text: &str) -> Option<&'static str> {
 #[derive(Default)]
 pub struct TestFiles {
     contents: HashMap<String, Option<String>>,
+    citations: Citations,
     tracked: Option<Result<Tracked, String>>,
     /// Whether the `git ls-files` failure has been reported already.
     untracked_reported: bool,
@@ -268,6 +275,12 @@ impl TestFiles {
         }
     }
 
+    /// Whether one of the row's tests reads its `evidence`.
+    pub(crate) fn reads(&mut self, root: &Path, entry: &Entry) -> bool {
+        normalise(&entry.evidence)
+            .is_some_and(|evidence| self.citations.read(root, &entry.tests, &evidence))
+    }
+
     /// `path` must be a file in the repository; `path::name` must also define
     /// a `#[test]` function `name` in it.
     pub(crate) fn resolve(&mut self, root: &Path, reference: &str) -> Result<(), String> {
@@ -291,27 +304,6 @@ impl TestFiles {
             .or_insert_with(|| std::fs::read_to_string(root.join(file)).ok())
             .as_deref()
     }
-
-    /// Whether the doc comment of the test `reference` names `facet` in its
-    /// `recording::PACK_MARK` line.
-    pub(crate) fn compares_with_pack(&mut self, root: &Path, reference: &str, facet: &str) -> bool {
-        let (file, Some(function)) = split_reference(reference) else {
-            return false;
-        };
-        self.content(root, file)
-            .and_then(|content| before_test_fn(content, function))
-            .is_some_and(|before| {
-                // The comments and attributes of an item have no blank line between them.
-                before
-                    .lines()
-                    .rev()
-                    .take_while(|line| !line.trim().is_empty())
-                    .filter_map(|line| line.trim().strip_prefix("///"))
-                    .filter_map(|line| line.trim().strip_prefix(recording::PACK_MARK))
-                    .flat_map(|facets| facets.trim().trim_end_matches('.').split(','))
-                    .any(|named| named.trim() == facet)
-            })
-    }
 }
 
 /// `path::module::name` as its path and `name`.
@@ -327,20 +319,14 @@ fn split_reference(reference: &str) -> (&str, Option<&str>) {
 /// not count, and the attributes directly above it include `#[test]` or an
 /// async runtime's test attribute (`#[tokio::test]`, `#[tokio::test(...)]`).
 fn defines_fn(content: &str, name: &str) -> bool {
-    before_test_fn(content, name).is_some()
-}
-
-/// What stands before the test `name` in `content`; see [`defines_fn`].
-fn before_test_fn<'a>(content: &'a str, name: &str) -> Option<&'a str> {
     let mut offset = 0;
-    content.split_inclusive('\n').find_map(|line| {
-        let before = &content[..offset];
+    content.split_inclusive('\n').any(|line| {
+        let start = offset;
         offset += line.len();
-        let is_test = declares_fn(line.trim_start(), name)
-            && attributes_above(before)
+        declares_fn(line.trim_start(), name)
+            && attributes_above(&content[..start])
                 .iter()
-                .any(|attribute| is_test_attribute(attribute));
-        is_test.then_some(before)
+                .any(|attribute| is_test_attribute(attribute))
     })
 }
 
@@ -631,14 +617,16 @@ mod tests {
     fn verified_evidence_must_be_tracked_by_git() {
         let root = scratch("tracked");
         git(&root, &["init", "-q"]);
-        write(&root, "tests/a.rs", TESTS);
+        let reads = "const READ: [&str; 2] = [\"captures/tracked.bin\", \"captures\"];\n\n";
+        write(&root, "tests/a.rs", &format!("{reads}{TESTS}"));
+        write(&root, "tests/unread.rs", TESTS);
         write(&root, "captures/tracked.bin", "x");
         write(&root, "captures/untracked.bin", "x");
         write(&root, ".gitignore", "ignored.bin\n");
         write(&root, "captures/ignored.bin", "x");
         git(
             &root,
-            &["add", "tests/a.rs", "captures/tracked.bin", ".gitignore"],
+            &["add", "tests", "captures/tracked.bin", ".gitignore"],
         );
 
         let verified = |evidence: &str| Entry {
@@ -649,6 +637,15 @@ mod tests {
             ..Entry::missing()
         };
         let mut files = TestFiles::default();
+        let unread = Entry {
+            tests: vec!["tests/unread.rs::plain_test".to_owned()],
+            ..verified("captures/tracked.bin")
+        };
+        let problems = validate_entry(&root, &unread, &mut files);
+        assert!(
+            problems.len() == 1 && problems[0].contains("no test of the row reads evidence"),
+            "{problems:?}"
+        );
         let mut check = |evidence: &str| validate_entry(&root, &verified(evidence), &mut files);
         assert!(check("captures/tracked.bin").is_empty());
         assert!(
