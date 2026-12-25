@@ -8792,6 +8792,29 @@
     }
    ]
   },
+  "technical_armour_hurts": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "technical/armour_hurts.json",
+     "rows": 66,
+     "sha256": "b917a536c7d6e426d28c8debd4b874ded68171a66f8462a145b8ca1f44cba786"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 3b18ada57ceb8de8b220522ed0fb0e476f8714f5",
+   "method": "tools/bds-sweep/armour_hurts.py: a player in a fire block with each kind of protection, single hurts of 4 by cause, and pairs of hurts four ticks apart, natural regeneration off, an input every tick; `leaves`: the fire goes after so many ticks, and the player burns on; two trials a session. ms from the trial's first tick: inputs sent (the number of the first, then the time of each), hurts told, PlayerArmorDamage, health with the last input handled; `worn`: the wear of helmet, chestplate, leggings and boots at the end",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "armour1",
+     "items": 66
+    },
+    {
+     "dir": "armour2",
+     "items": 66
+    }
+   ]
+  },
   "technical_fire_hurts": {
    "bds_version": "1.26.51",
    "files": [

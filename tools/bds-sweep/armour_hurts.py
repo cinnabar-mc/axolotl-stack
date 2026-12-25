@@ -1,12 +1,12 @@
 """How armour, enchantments and Resistance take part in what hurts a player, and in the hurt time (for #313 and the combat rows).
 
-    python tools/bds-sweep/armour_hurts.py OUT_DIR
+    python tools/bds-sweep/armour_hurts.py OUT_DIR [--leaves]
     python tools/bds-sweep/armour_hurts.py --commit OUT_DIR [OUT_DIR ...]
 
 `order_probe` plays it, with an input every tick. `fire`: a player stands in a fire block for 80 ticks with each kind of protection. `one`: a `/damage` of 4 of
 each cause, with an iron set and without. `two`: a second hurt four ticks after a first, of other amounts and causes: some go through armour and some do not, so the
-amounts before and after it are in another order. Per trial, all times in ms from its first tick: every input sent (`[ms, number]`), every hurt told
-(`[ms, cause]`), every `HurtArmor` (`[ms, cause, damage, slots]`), the health (`[ms, last input handled, health]`) and what each piece is worn at the end.
+amounts before and after it are in another order. `--leaves` plays the others: a player burns on after its fire is gone, in Fire Protection of several levels, with none, one or two inputs a tick. Per trial, all times in ms from its first tick: the inputs sent (the number of the first, then when each went out; the numbers go up by one), every hurt told
+(`[ms, cause]`), every `PlayerArmorDamage` (`[ms, helmet, chestplate, leggings, boots]`, what each is worn by then), the health (`[ms, last input handled, health]`) and what each piece is worn at the end.
 """
 
 from __future__ import annotations
@@ -31,6 +31,12 @@ WORN = {
     'chestplate, Fire Protection IV': ['cmd /loot replace entity RaceA slot.armor.chest 0 loot "movement/iron_chestplate_fire_protection_4"'],
     'Resistance I': ['cmd /effect RaceA resistance 60 0 true'], 'Resistance IV': ['cmd /effect RaceA resistance 60 3 true'], 'Resistance V': ['cmd /effect RaceA resistance 60 4 true'],
 }
+FIRE_PROOF = 'cmd /loot replace entity RaceA slot.armor.{} 0 loot "movement/iron_{}_fire_protection_{}"'
+WORN_BURNING = {
+    'Fire Protection I': [FIRE_PROOF.format('chest', 'chestplate', 1)], 'Fire Protection II': [FIRE_PROOF.format('chest', 'chestplate', 2)],
+    'Fire Protection IV': [FIRE_PROOF.format('chest', 'chestplate', 4)],
+    'Fire Protection IV and I': [FIRE_PROOF.format('chest', 'chestplate', 4), FIRE_PROOF.format('feet', 'boots', 1)],
+}
 CAUSES = ['entity_attack', 'projectile', 'fire', 'fire_tick', 'lava', 'magic', 'fall', 'contact']
 # (amount, cause) of the first and of the second hurt; `fist` is a blow of another player.
 PAIRS = [((4, 'entity_attack'), (4, 'entity_attack')), ((4, 'entity_attack'), (3, 'entity_attack')), ((4, 'entity_attack'), (6, 'entity_attack')), ((4, 'projectile'), (4, 'entity_attack')),
@@ -39,7 +45,7 @@ PAIRS = [((4, 'entity_attack'), (4, 'entity_attack')), ((4, 'entity_attack'), (3
          ((1, 'fire'), (1, 'fist')), ((2, 'entity_attack'), (1, 'fist')), ((1, 'magic'), (1, 'fist'))]
 
 
-def script() -> str:
+def script(leaves: bool) -> str:
     s = scripts.Script()
 
     def trial(case, name, n, wear, lines, length):
@@ -56,7 +62,16 @@ def script() -> str:
         build.extra = max(0, length - 15)
         s.trial(case, name.replace(' ', '_'), n, build, b=(2.5, -60, 0.5), c=(2.5, -60, 25.5))
 
-    for n in range(2):
+    for n in range(2 if leaves else 0):
+        # The fire goes after `stays` ticks; `inputs`: how many a tick, in it and after it.
+        for name, wear, stays, inputs in [
+                *((name, wear, 5, (1, 1)) for name, wear in [('nothing', NONE), *WORN_BURNING.items()]),
+                ('nothing', NONE, 60, (1, 1)), ('nothing', NONE, 60, (2, 1)), ('nothing', NONE, 60, (0, 1)), ('nothing', NONE, 5, (1, 0))]:
+            lines = [(-19, 'A', 'cmd /gamerule dofiretick false'), (-19, 'A', 'cmd /setblock 0 -61 0 netherrack'), (0, 'A', 'cmd /setblock 0 -60 0 fire'), (stays, 'A', 'cmd /setblock 0 -60 0 air'),
+                     *((tick, 'A', 'input' if count else 'noinput') for tick in range(260) for count in [inputs[tick >= stays]] for _ in range(max(count, 1))),
+                     (260, 'A', 'cmd /setblock 0 -60 0 water'), (263, 'A', 'cmd /setblock 0 -60 0 air')]
+            trial('leaves', f'leaves after {stays}, {name}, inputs a tick {inputs[0]} then {inputs[1]}', n, wear, lines, 266)
+    for n in range(0 if leaves else 2):
         for fire, floor in (('fire', 'netherrack'), ('soul_fire', 'soul_soil')):
             for name, wear in WORN.items():
                 lines = [(-19, 'A', 'cmd /gamerule dofiretick false'), (-19, 'A', f'cmd /setblock 0 -61 0 {floor}'), (0, 'A', f'cmd /setblock 0 -60 0 {fire}'),
@@ -80,18 +95,23 @@ def read(events: Path) -> dict[str, list]:
             if record['mark'].startswith('runtime id A'):
                 me = record['mark'].split()[-1]
             elif 'variant=' in record['mark']:
-                now, start = {'inputs': [], 'hurts': [], 'HurtArmor': [], 'health': [], 'worn': None}, record['t_us']
+                now, start = {'inputs': [], 'hurts': [], 'wear told': [], 'health': [], 'worn': None}, record['t_us']
                 table.setdefault(record['mark'].split('variant=')[1].split(' trial=')[0].replace('_', ' ').replace('entity attack', 'entity_attack'), []).append(now)
-                race = record['tick']
+                race, length = record['tick'], 280 if 'variant=leaves' in record['mark'] else 95
             continue
-        if now is None or record['player'] != 'A' or record['tick'] - race > 95:
+        if now is None or record['player'] != 'A' or record['tick'] - race > length:
             continue
         ms, name, debug = round((record['t_us'] - start) / 1000), record['name'], record['debug']
         if record['dir'] == 'c2s':
             if name == 'PlayerAuthInputPacket' and now['worn'] is None:
-                now['inputs'].append([ms, int(re.search(r'inputtick: (\d+)', debug)[1])])
-        elif name == 'HurtArmorPacket':
-            now['HurtArmor'].append([ms, *(int(re.search(rf'{field}: (-?\d+)', debug)[1]) for field in ('cause', 'damage', 'armor_slots'))])
+                number = int(re.search(r'inputtick: (\d+)', debug)[1])
+                now['inputs'] = now['inputs'] or [number]
+                if number != now['inputs'][0] + len(now['inputs']) - 1:
+                    raise RuntimeError(f'{record["seq"]}: input {number} is out of the row')
+                now['inputs'].append(ms)
+        elif name == 'PlayerArmorDamagePacket' and now['worn'] is None:
+            told = dict(re.findall(r'armor_slot: (\w+), damage: (-?\d+)', debug))
+            now['wear told'].append([ms, *(int(told[slot]) if slot in told else None for slot in ('Head', 'Torso', 'Legs', 'Feet'))])
         elif name == 'InventoryContentPacket' and 'container_id: 120' in debug and now['worn'] is None:
             # `Damage` of each piece: an int behind its name.
             pieces = debug.split('SerializedData { id: ')[1:5]
@@ -116,6 +136,7 @@ def wear(piece: str) -> int | None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('out', type=Path, nargs='?')
+    parser.add_argument('--leaves', action='store_true', help='the player that burns on')
     parser.add_argument('--commit', type=Path, nargs='+')
     args = parser.parse_args()
     if args.commit:
@@ -127,16 +148,16 @@ def main() -> None:
         text = '{\n' + ',\n'.join(f' {json.dumps(name)}: [\n' + ',\n'.join('  ' + json.dumps(row, separators=(',', ':')) for row in rows) + '\n ]' for name, rows in table.items()) + '\n}\n'
         backlog_tables.commit('technical_armour_hurts', 'technical/armour_hurts.json', text, len(table), args.commit,
                               'tools/bds-sweep/armour_hurts.py: a player in a fire block with each kind of protection, single hurts of 4 by cause, and pairs of hurts four ticks apart, natural regeneration off, an input every '
-                              'tick; two trials a session. ms from the trial\'s first tick: inputs sent, hurts told, HurtArmor, health with the last input handled; `worn`: the wear of helmet, chestplate, leggings and boots at the end')
+                              'tick; `leaves`: the fire goes after so many ticks, and the player burns on; two trials a session. ms from the trial\'s first tick: inputs sent (the number of the first, then the time of each), hurts told, PlayerArmorDamage, health with the last input handled; `worn`: the wear of helmet, chestplate, leggings and boots at the end')
         return
     from bds_run import install_gear
     args.out.parent.mkdir(parents=True, exist_ok=True)
     plan = args.out.with_suffix('.txt')
-    plan.write_text(script(), encoding='utf-8', newline='\n')
-    code = pvp_race.run(plan.resolve(), args.out.resolve(), 900, prepare=lambda world: install_gear({'scenarios': [], 'worn': WORN}, world))
+    plan.write_text(script(args.leaves), encoding='utf-8', newline='\n')
+    code = pvp_race.run(plan.resolve(), args.out.resolve(), 900, prepare=lambda world: install_gear({'scenarios': [], 'worn': [WORN, WORN_BURNING]}, world))
     print('probe exit', code)
     for name, rows in read(args.out / 'events.jsonl').items():
-        print(name, '|', '; '.join(f"{[cause for _, cause in row['hurts']]} {[health for *_, health in row['health']]} worn {row['worn']} HurtArmor {[tuple(told[1:]) for told in row['HurtArmor']]}" for row in rows)[:300])
+        print(name, '|', '; '.join(f"{[cause for _, cause in row['hurts']]} {[health for *_, health in row['health']]} worn {row['worn']} told {[told[1:] for told in row['wear told']]}" for row in rows)[:300])
 
 
 if __name__ == '__main__':

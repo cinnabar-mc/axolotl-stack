@@ -838,3 +838,24 @@ whatever stands between them, it is the same.
 - **No inputs, no hurt**: 100 ticks in the fire without an input cost nothing. The first input afterwards hurts at once (cause 6), the next hurts follow every 10 ticks. So both the fire's touch and the burning are part of the player's input, not of the server's tick.
 - With an input every tick, or two every second tick, 1 every 10 ticks, now with cause 6 (`fire`), now with 7 (`fire_tick`), in runs of several of a kind.
 - **Soul fire** takes 2 every 10 ticks: at once with cause 6, or 1 with cause 7 and the other 1 with cause 6 by the next input: the burning hits first, and the touch then deals what it exceeds it by.
+
+**With armour on** (for #313 and the combat rows) [`armour_hurts`: an input every tick; the fire for 80 ticks with each kind of protection, hurts of 4 of eight causes, and 17 pairs of hurts four ticks apart, bare and in an iron set; two sessions of two trials each]
+
+- **The hurt time compares what is left after armour, enchantment and Resistance**, not the amounts before them. In an iron set a blow of 4 leaves 1.92: magic of 3 four ticks later still takes 1.08, magic of 1 nothing. The other way round, magic of 2 and then a
+  blow of 4: nothing, though 4 is more than 2. What a stronger hurt takes is its own remainder less the earlier one (blows of 4 and then 6: 1.92, then 1.2).
+- So the touch of fire no longer holds back the burning. `fire` goes through armour and `fire_tick` does not, and both are 1 before it:
+
+  | On | `fire` | `fire_tick` | What a player in the fire takes |
+  |---|---|---|---|
+  | nothing | 1 | 1 | 1 every 10 ticks, of either |
+  | an iron set | 0.42 | 1 | 1 every 10 ticks: the burning at once, or the touch and right after it the 0.58 it leaves (told 0 to 50 ms later, often with the same input: one tick or two) |
+  | an iron chestplate | 0.78 | 1 | the same, 0.78 and 0.22 |
+  | the chestplate with Protection IV | 0.6552 | 0.84 | the same, 0.6552 and 0.1848: Protection helps against both |
+  | the chestplate with Fire Protection IV | 0.5304 | never | 0.5304 every 10 ticks, `fire` every time (below) |
+  | Resistance I, IV | 0.8, 0.2 | 0.8, 0.2 | that every 10 ticks, of either |
+  | Resistance V | 0 | 0 | nothing, but the hurt is told every 10 ticks all the same (the red flash) and no health is sent |
+
+  Soul fire touches with 2 (1.6 with the chestplate, 0.88 in the iron set) and burns with 1.
+- **Wear: one on each worn piece for every hurt that lands and goes through armour**, those that only take a remainder too; a hurt the hurt time swallows wears nothing. A blow, a projectile, `fire`, `lava` and `contact` wear; `fire_tick`, `magic` and `fall` do not. In the fire an iron
+  set wears by as many touches as landed, not by the burning.
+- The wearer is told by `PlayerArmorDamage` with each such hurt: every worn piece and what it is worn **in all** by then, not what this hurt added. `HurtArmor` was never sent.
