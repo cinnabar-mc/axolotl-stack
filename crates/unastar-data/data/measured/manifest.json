@@ -10,7 +10,7 @@
      "sha256": "25753a2d116a747ac14952a7659d5e735c07e32c260e8e466ba82aba4b223e21"
     }
    ],
-   "harness": "tools/bds-sweep (sweep.py armor-causes, endstone-sweep plugin) at 39ca8542c2e1c8560253c818a589c00953f6a839; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at 39ca8542c2e1c8560253c818a589c00953f6a839",
+   "harness": "tools/bds-sweep (sweep.py armor-causes, endstone-sweep plugin) at 1a17ac57434e9714cb52affe2cb416eb19ba871f",
    "method": "sweep.py armor-causes (tools/bds-sweep/armor.py): the survival player (2000 health, no regeneration, normal difficulty) takes `/damage <player> 40 <cause>` twice per set worn: nothing, four unbreakable diamond pieces, and the same with a level 4 enchantment on each piece (feather falling on the boots only); for some causes also the helmet alone and the set without it. The slots are emptied before each set. `dealt` is the damage of the server's hurt event, the same for both hits and, to a point, the health lost; null: BDS refuses the command for this cause.",
    "source": "bds_sweep",
    "sweeps": [
