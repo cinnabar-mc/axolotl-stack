@@ -241,19 +241,30 @@ pub(super) fn teleport_owner(world: &mut World, pearl: Entity, at: DVec3) {
 
 /// Where the feet of a player landing at `at` go: there, or the shortest way
 /// (half its width sideways, its height down) out of the blocks its box would
-/// reach into. `None` without room for it, below the world, or where the
-/// column is not loaded.
+/// reach into. A block that was set where the pearl was, the lid of a stasis
+/// chamber, has it on top. `None` without room for it, below the world, or where
+/// the column is not loaded.
 fn standing_room(world: &World, at: DVec3) -> Option<DVec3> {
     let floor = f64::from(world.build_range().start);
     if !at.is_finite() || at.y < floor || world.block_at(at.floor().as_ivec3()).is_none() {
         return None;
     }
     let half = PLAYER_BOX_WIDTH / 2.0 + CLEARANCE;
+    // Inside a block, not at its face: nobody gets through a ceiling by hitting it.
+    let shut_in = [-CLEARANCE, CLEARANCE].into_iter().all(|by| {
+        let point = at + DVec3::splat(by);
+        collides_with_blocks(world, Aabb::new(point, point))
+    });
+    let out = if shut_in {
+        at.y.floor() + 1.0 - at.y + CLEARANCE
+    } else {
+        0.0
+    };
     let mut nearest: Option<(f64, DVec3)> = None;
-    for down in [0.0, PLAYER_BOX_HEIGHT + CLEARANCE] {
+    for up in [0.0, -PLAYER_BOX_HEIGHT - CLEARANCE, out] {
         for x in [0.0, -half, half] {
             for z in [0.0, -half, half] {
-                let offset = DVec3::new(x, -down, z);
+                let offset = DVec3::new(x, up, z);
                 let distance = offset.length_squared();
                 let feet = at + offset;
                 if feet.y < floor || nearest.is_some_and(|(best, _)| best <= distance) {
@@ -273,9 +284,32 @@ fn standing_room(world: &World, at: DVec3) -> Option<DVec3> {
 #[cfg(test)]
 mod tests {
     use bevy_ecs::system::RunSystemOnce;
+    use glam::IVec3;
 
     use super::*;
+    use crate::server::game::capture_replay::Replay;
     use crate::world::WorldConfig;
+
+    /// The lid of a stasis chamber may close around the pearl: its thrower stands on
+    /// it all the same, wherever in the block the pearl was.
+    #[test]
+    fn a_block_set_around_a_pearl_has_its_thrower_on_top() {
+        let mut h = Replay::new();
+        let lid = IVec3::new(3, -50, 0);
+        h.set(lid, "minecraft:stone");
+        let mut land = |height: f64| {
+            let at = lid.as_dvec3() + DVec3::new(0.5, height, 0.5);
+            standing_room(h.world(), at).expect("room beside the lid").y - f64::from(lid.y)
+        };
+        for height in [0.01, 0.3, 0.99] {
+            let feet = land(height);
+            assert!((1.0..1.01).contains(&feet), "{height}: {feet}");
+        }
+        // One that hits it from below stays below.
+        for height in [-1.0e-9, 0.0, 1.0e-9] {
+            assert!(land(height) < -1.7, "{height}");
+        }
+    }
 
     /// A thousand pearls in one pool keep one chunk, and somebody else's pearl
     /// keeps its own, also when more chunks are asked for than there may be.
