@@ -1,6 +1,7 @@
 //! Blocks a player uses where they stand: campfires, lecterns, item frames,
 //! composters, cauldrons, bells, note blocks, beehives and bee nests, shelves,
-//! and the banners' block actors.
+//! chiseled bookshelves, decorated pots, what a brush uncovers, and the banners'
+//! block actors.
 //!
 //! What these blocks hold is in their state and in the block actor of their
 //! chunk ([`super::block_actors`]), so it is saved and sent like every other
@@ -25,12 +26,15 @@
 mod banner;
 mod beehive;
 mod bell;
+mod bookshelf;
+mod brushable;
 mod campfire;
 mod cauldron;
 mod composter;
 mod frame;
 mod lectern;
 mod note_block;
+mod pot;
 mod shelf;
 #[cfg(test)]
 mod tests;
@@ -56,8 +60,10 @@ use crate::world::ecs::{BlockChanged, ChunkData, world_to_chunk_coords, world_to
 
 pub(crate) use banner::dress as dress_banner;
 pub(crate) use bell::ring_powered as ring_powered_bell;
+pub(crate) use brushable::{brush, is_suspicious};
 pub(crate) use lectern::turn_page;
 pub(crate) use note_block::play as play_note_block;
+pub(crate) use pot::{dress as dress_pot, shattered};
 pub(crate) use shelf::{is_shelf, powered as shelf_powered, unpowered as shelf_unpowered};
 
 /// `LevelEvent` of an item put on a campfire (captured) or in a frame.
@@ -173,6 +179,8 @@ enum Kind {
     Hive,
     Banner,
     Shelf,
+    Bookshelf,
+    Pot,
 }
 
 impl Kind {
@@ -187,6 +195,8 @@ impl Kind {
             BlockId::NOTEBLOCK => Self::NoteBlock,
             BlockId::BEEHIVE | BlockId::BEE_NEST => Self::Hive,
             BlockId::STANDING_BANNER | BlockId::WALL_BANNER => Self::Banner,
+            BlockId::CHISELED_BOOKSHELF => Self::Bookshelf,
+            BlockId::DECORATED_POT => Self::Pot,
             _ if is_shelf(&block.string_id) => Self::Shelf,
             _ => return None,
         })
@@ -242,6 +252,8 @@ pub(crate) fn used(
         Kind::NoteBlock => note_block::used(world, &click),
         Kind::Hive => beehive::used(world, &click),
         Kind::Shelf => shelf::used(world, &click),
+        Kind::Bookshelf => bookshelf::used(world, &click),
+        Kind::Pot => pot::used(world, &click),
         Kind::Banner => None,
     }
 }
@@ -311,6 +323,14 @@ pub(crate) fn breaking(world: &mut World, pos: IVec3) -> Broken {
         Some(Kind::Lectern) => lectern::book(world, pos).into_iter().collect(),
         Some(Kind::Frame) => frame::item(world, pos).into_iter().collect(),
         Some(Kind::Shelf) => shelf::breaking(world, pos),
+        Some(Kind::Bookshelf) => bookshelf::take_all(world, pos),
+        Some(Kind::Pot) => {
+            return Broken {
+                own: pot::item(world, pos),
+                contents: pot::held(world, pos).into_iter().collect(),
+                ..Broken::default()
+            };
+        }
         Some(Kind::Banner) => {
             return Broken {
                 own: banner::item(world, pos),
@@ -394,7 +414,10 @@ pub(crate) fn forget(world: &mut World, pos: IVec3) {
 /// block without such a reading.
 pub(crate) fn comparator_signal(world: &mut World, pos: IVec3) -> Option<u8> {
     let kind = Kind::of(&at(world, pos)?.0)?;
-    if !matches!(kind, Kind::Lectern | Kind::Frame | Kind::Shelf) {
+    if !matches!(
+        kind,
+        Kind::Lectern | Kind::Frame | Kind::Shelf | Kind::Bookshelf | Kind::Pot
+    ) {
         return None;
     }
     let known = world
@@ -405,6 +428,8 @@ pub(crate) fn comparator_signal(world: &mut World, pos: IVec3) -> Option<u8> {
     let signal = known.unwrap_or_else(|| match kind {
         Kind::Lectern => lectern::signal(world, pos),
         Kind::Shelf => shelf::signal(world, pos),
+        Kind::Bookshelf => bookshelf::signal(world, pos),
+        Kind::Pot => pot::signal(world, pos),
         _ => frame::signal(world, pos),
     });
     if known.is_none() {
@@ -587,6 +612,7 @@ pub(crate) fn tick(world: &mut World) {
     frame::turn_items(world);
     campfire::tick(world);
     beehive::tick(world);
+    brushable::tick(world);
     show_changes(world);
 }
 

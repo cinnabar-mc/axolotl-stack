@@ -61,6 +61,7 @@ A closed row is not `verified` yet: the recording has to be committed and a test
 | 29 | [I2](#i2-blows) blows | 5 (6) | 0 (0) | 20 (24) | 2 | yes, with new items |
 | 30 | [B8](#b8-shelves) shelves | 13 | 0 | 4 | 2 | lacks a click position |
 | 31 | [I4](#i4-bundles) bundles | 18 | 0 | 5 | 5 | lacks dynamic containers |
+| 32 | [B9](#b9-bookshelves-pots-and-brushes) bookshelves, pots, brushes | 5 | 0 | 12 | 2 | lacks a click position |
 
 Sessions 1 to 10 close 4,651 rows now and 5,927 with the open branches: about nine in ten of the rows that wait for BDS alone. They are mostly breadth,
 "does what we do for one hold for all", and cheap. Sessions 11 to 29 hold most of the texts: guessed numbers and rules, few rows
@@ -533,6 +534,18 @@ catalog's format: a field `no_recording` with one of four reasons, which `parity
 - **Record:** the hotbar, `BlockActorData` (`Items` with empty places?), the three states of each shelf, sounds by name, the comparator's output, the hoppers.
 - **Settles:** the 13 `*_shelf` rows.
 - **Client:** can do it: `use-on` with a click position is the only new order.
+
+### B9. Bookshelves, pots and brushes
+
+- **Set up:** the `placements` job. A chiseled bookshelf in each direction with a comparator behind; three decorated pots, one placed from an item with `sherds`, with a comparator, a hopper above and one below;
+  suspicious sand and gravel, some by `/setblock`, some in a desert well and a trail ruin found with `/locate`.
+- **Do:** a book, an enchanted and a written one into each of the six places, then out again with an empty hand and with a book in it. Stone into a pot 1, 2 and 64 times; a diamond on top; an empty hand;
+  a hopper with stone above it; break one with each kind of tool, by an arrow and by a wind charge. Brush: hold the button on one block for 200 ticks; single clicks 5, 10 and 20 ticks apart; three
+  strokes and then nothing for 100 ticks; break and undermine a half-brushed one. Then 50 blocks to the end with one brush.
+- **Record:** `books_stored` and the comparator for each place; `BlockActorData` with its keys; the pot's `animation`; `brushed_progress` tick by tick, how often the client sends a click while the button is
+  held, sounds, the brush's wear and where the find falls.
+- **Settles:** `chiseled_bookshelf`, `decorated_pot`, `suspicious_*`, `brush/brush` and `brush/durability`.
+- **Client:** needs a click position (as B8); holding a button on a block has to be seen from the unmodified game.
 
 ### What no recording of a server can show
 

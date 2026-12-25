@@ -12,7 +12,7 @@ impl Arena {
     }
 
     /// Click the front of the shelf at `pos`, `along` it from the left and `up`.
-    fn click_front(&mut self, pos: IVec3, along: f32, up: f32) {
+    pub(super) fn click_front(&mut self, pos: IVec3, along: f32, up: f32) {
         self.send_click_at(pos, EAST, [1.0, up, 1.0 - along]);
         self.0.tick();
     }

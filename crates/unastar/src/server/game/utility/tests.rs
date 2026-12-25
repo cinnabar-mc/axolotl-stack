@@ -30,6 +30,7 @@ use crate::server::game::packet_queues::{BlockAction, BlockPacketQueue};
 use crate::world::ecs::ChunkData;
 
 mod hives;
+mod keepers;
 mod shelves;
 
 const CAPTURE: &str = include_str!("testdata/bds-1.26.51-utility.json");

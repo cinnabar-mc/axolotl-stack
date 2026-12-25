@@ -405,7 +405,7 @@ fn loot_name(path: &str) -> &str {
 
 /// Roll the loot table `path` with `seed` for a container at `pos` and spread
 /// what it gives over the empty of `slots`.
-fn roll_loot(world: &World, path: &str, seed: i64, pos: IVec3, slots: &mut Inventory) {
+pub(super) fn roll_loot(world: &World, path: &str, seed: i64, pos: IVec3, slots: &mut Inventory) {
     let name = loot_name(path);
     let mut rng = <rand::rngs::StdRng as rand::SeedableRng>::seed_from_u64(seed as u64);
     let items = world

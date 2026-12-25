@@ -78,12 +78,8 @@ fn front(block: &BlockEntry, state: u32) -> Option<(u8, IVec3)> {
     })
 }
 
-/// The third of the front that was clicked at `point`, from the left; `None` for
-/// a click above or below what holds the items.
-fn third(right: IVec3, point: Vec3) -> Option<usize> {
-    if !(0.25..=0.75).contains(&point.y) {
-        return None;
-    }
+/// The third of a front that was clicked at `point`, from the left.
+pub(super) fn third(right: IVec3, point: Vec3) -> usize {
     let along = point.dot(right.as_vec3());
     let along = if right.min_element() < 0 {
         along + 1.0
@@ -91,13 +87,16 @@ fn third(right: IVec3, point: Vec3) -> Option<usize> {
         along
     };
     // Not a number is the first.
-    Some(((along * SLOTS as f32) as usize).min(SLOTS - 1))
+    ((along * SLOTS as f32) as usize).min(SLOTS - 1)
 }
 
-/// What the shelf whose actor is `actor` holds; `None` when some of it cannot be
-/// read, which then stays where it is.
-fn read(world: &World, actor: &tag::Compound) -> Option<[ItemStack; SLOTS]> {
-    let mut slots = [const { ItemStack::EMPTY }; SLOTS];
+/// The items of the list in `actor`, each at its place; `None` when some of it
+/// cannot be read, which then stays where it is.
+pub(super) fn read_list<const N: usize>(
+    world: &World,
+    actor: &tag::Compound,
+) -> Option<[ItemStack; N]> {
+    let mut slots = [const { ItemStack::EMPTY }; N];
     let Some(NBTTag::List(list)) = actor.0.get("Items") else {
         return Some(slots);
     };
@@ -115,12 +114,19 @@ fn read(world: &World, actor: &tag::Compound) -> Option<[ItemStack; SLOTS]> {
     Some(slots)
 }
 
-pub(super) fn slots(world: &World, pos: IVec3) -> Option<[ItemStack; SLOTS]> {
-    read(world, &actor(world, pos, TEMPLATE)?)
+/// The list [`read_list`] reads: every place in its order, empty ones too.
+pub(super) fn list(held: &[ItemStack]) -> NBTTag {
+    let entries = held
+        .iter()
+        .map(|stack| NBTTag::Compound(item_to_nbt(stack)));
+    NBTTag::List(tag::List(entries.collect()))
 }
 
-/// Keep `held` on the shelf at `pos`: every place in its order, empty ones too, or
-/// no list for an empty shelf, as a new one has none.
+pub(super) fn slots(world: &World, pos: IVec3) -> Option<[ItemStack; SLOTS]> {
+    read_list(world, &actor(world, pos, TEMPLATE)?)
+}
+
+/// Keep `held` on the shelf at `pos`; an empty shelf has no list, as a new one.
 fn store(world: &mut World, pos: IVec3, held: &[ItemStack; SLOTS]) {
     let Some(mut actor) = actor(world, pos, TEMPLATE) else {
         return;
@@ -128,11 +134,7 @@ fn store(world: &mut World, pos: IVec3, held: &[ItemStack; SLOTS]) {
     if held.iter().all(ItemStack::is_empty) {
         actor.0.remove("Items");
     } else {
-        let list = held
-            .iter()
-            .map(|stack| NBTTag::Compound(item_to_nbt(stack)));
-        let list = tag::List(list.collect());
-        actor.0.insert("Items".to_owned(), NBTTag::List(list));
+        actor.0.insert("Items".to_owned(), list(held));
     }
     store_actor(world, pos, actor);
 }
@@ -150,7 +152,11 @@ pub(super) fn used(world: &mut World, click: &Click) -> Option<bool> {
     if click.face != face {
         return None;
     }
-    let third = third(right, click.point)?;
+    // Above and below is nothing to click.
+    if !(0.25..=0.75).contains(&click.point.y) {
+        return None;
+    }
+    let third = third(right, click.point);
     if !may_move_item(world, click.player) {
         return Some(false);
     }

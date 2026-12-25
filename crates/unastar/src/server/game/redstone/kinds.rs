@@ -529,9 +529,10 @@ fn analog(entry: &BlockEntry, state: u32) -> Analog {
         "minecraft:beehive" | "minecraft:bee_nest" => {
             Analog::State(level("honey_level").clamp(0, 15) as u8)
         }
-        // The last slot a player used decides it; nothing was used yet.
-        "minecraft:chiseled_bookshelf" => Analog::State(0),
-        "minecraft:chest"
+        // The last place a player used decides a bookshelf's, 0 before the first.
+        "minecraft:chiseled_bookshelf"
+        | "minecraft:decorated_pot"
+        | "minecraft:chest"
         | "minecraft:trapped_chest"
         | "minecraft:barrel"
         | "minecraft:hopper"

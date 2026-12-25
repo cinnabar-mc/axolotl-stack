@@ -69,6 +69,12 @@ work = 2
 ask = ["^blocks:.*_shelf \\|"]
 
 [[session]]
+id = "B9"
+title = "Bookshelves, pots and brushes"
+work = 2
+ask = ["^blocks:.*(chiseled_bookshelf|decorated_pot|suspicious_sand|suspicious_gravel) \\|", "^items:minecraft:brush/"]
+
+[[session]]
 id = "B2"
 title = "Click every block item"
 work = 1
