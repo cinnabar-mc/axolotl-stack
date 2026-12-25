@@ -55,7 +55,7 @@ pub(crate) mod live;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use live::{note_change, place_source, take_source, tick_liquids};
+pub(crate) use live::{note_change, place_source, send_layer, take_source, tick_liquids};
 
 /// Game ticks from a water wake to its tick.
 pub(crate) const WATER_DELAY: u64 = 5;
@@ -317,7 +317,8 @@ impl Liquids {
             .push(pos);
     }
 
-    /// The liquid at `pos`: the block itself, or water in its liquid layer.
+    /// The liquid at `pos`: the block itself, water in its liquid layer, or the
+    /// water a plant of an old world stands in ([`Self::plant_in_water`]).
     fn fluid<T: LiquidTarget + ?Sized>(target: &T, pos: IVec3) -> Option<Fluid> {
         let registry = target.registry();
         let state = target.block_at(pos)?;
@@ -328,12 +329,48 @@ impl Liquids {
                 layer: Layer::Block,
             });
         }
-        let layer = target.layer_at(pos)?;
-        registry.liquid_state(layer).map(|liquid| Fluid {
-            kind: liquid.kind,
-            depth: liquid.depth,
+        if let Some(liquid) = registry.liquid_state(target.layer_at(pos)?) {
+            return Some(Fluid {
+                kind: liquid.kind,
+                depth: liquid.depth,
+                layer: Layer::Liquid,
+            });
+        }
+        Self::plant_in_water(target, pos, state).then_some(Fluid {
+            kind: LiquidKind::Water,
+            depth: 0,
             layer: Layer::Liquid,
         })
+    }
+
+    /// Whether the plant `state` at `pos` stands in water though its liquid
+    /// layer is empty: a live coral plant or a small dripleaf where still water
+    /// would stand without it, under a source or between two. The Bedrock-style
+    /// generator wrote them so, and water that comes to a dry one breaks it
+    /// (`liquids/blocks.json`): one change would wash a whole reef away.
+    fn plant_in_water<T: LiquidTarget + ?Sized>(target: &T, pos: IVec3, state: u32) -> bool {
+        let registry = target.registry();
+        let is_plant = matches!(
+            registry.block_id(state),
+            Some(
+                BlockId::TUBE_CORAL
+                    | BlockId::BRAIN_CORAL
+                    | BlockId::BUBBLE_CORAL
+                    | BlockId::FIRE_CORAL
+                    | BlockId::HORN_CORAL
+                    | BlockId::SMALL_DRIPLEAF_BLOCK
+            )
+        );
+        let still = |at: IVec3| {
+            [target.block_at(at), target.layer_at(at)]
+                .into_iter()
+                .flatten()
+                .filter_map(|state| registry.liquid_state(state))
+                .any(|liquid| liquid.kind == LiquidKind::Water && liquid.depth == 0)
+        };
+        is_plant
+            && (still(pos + IVec3::Y)
+                || SIDES.iter().filter(|side| still(pos + **side)).count() >= 2)
     }
 
     /// What a liquid of `kind` meets at `pos`.

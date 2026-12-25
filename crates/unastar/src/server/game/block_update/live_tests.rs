@@ -4,6 +4,7 @@
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
+use jolyne::valentine::McpePacketData;
 use serde_json::json;
 use unastar_data::game_rules::GameRuleValue;
 
@@ -568,6 +569,78 @@ fn water_flows_into_the_cells_that_popped() {
     assert_eq!(name(&mut h, top), "minecraft:air");
     ticks(&mut h, 10);
     assert_eq!(name(&mut h, top), "minecraft:water");
+}
+
+/// A reef and a small dripleaf of the Bedrock-style generator, under still water
+/// with nothing in their liquid layers: when one coral breaks, the water it wakes
+/// leaves the others standing and closes over its place.
+#[test]
+fn a_reef_without_a_water_layer_outlives_a_change() {
+    let mut h = server();
+    clear(&mut h, CELL);
+    for (x, z) in (-2..=2).flat_map(|x| (-2..=2).map(move |z| (x, z))) {
+        let rim = i32::abs(x) == 2 || i32::abs(z) == 2;
+        for y in 0..3 {
+            let block = if rim { *STONE } else { *WATER };
+            write_block(h.world(), CELL + IVec3::new(x, y, z), block, false);
+        }
+    }
+    let plant = |name: &str| state(name, &json!({}));
+    let upper = state(
+        "minecraft:small_dripleaf_block",
+        &json!({"upper_block_bit": true}),
+    );
+    let reef = [
+        (IVec3::X, plant("minecraft:brain_coral")),
+        (IVec3::NEG_X, plant("minecraft:bubble_coral")),
+        (IVec3::NEG_Z, plant("minecraft:fire_coral")),
+        (IVec3::Z, plant("minecraft:small_dripleaf_block")),
+        (IVec3::new(0, 1, 1), upper),
+    ];
+    store_dry(&mut h, CELL, plant("minecraft:tube_coral"));
+    for (at, block) in reef {
+        store_dry(&mut h, CELL + at, block);
+    }
+    destroy_block(h.world(), CELL);
+    ticks(&mut h, 40);
+    for (at, block) in reef {
+        let left = h.world().block_at(CELL + at).unwrap();
+        assert_eq!(describe(left), describe(block), "{at}");
+    }
+    assert_eq!(name(&mut h, CELL), "minecraft:water");
+    assert_eq!(value(&mut h, CELL, "liquid_depth"), "0");
+}
+
+/// Viewers hear that the water of a block a player breaks left the liquid layer.
+#[test]
+fn breaking_a_waterlogged_block_empties_its_layer_for_viewers() {
+    let mut h = server();
+    let at = IVec3::new(2, -60, 0);
+    let fence = state("minecraft:oak_fence", &json!({}));
+    write_block(h.world(), at, *WATER, false);
+    set_block(h.world(), at, fence, false);
+    assert_eq!(layer_at(h.world(), at), Some(*WATER));
+    let fence = h.world().block_at(at).unwrap();
+    h.drain();
+    let broken = ServerEvent::BlockBreak {
+        entity: h.player,
+        player_id: String::new(),
+        position: (at.x, at.y, at.z),
+        block_id: fence,
+    };
+    commit_block_event(h.world(), &broken);
+    assert_eq!(name(&mut h, at), "minecraft:water");
+    let air = crate::server::game::types::block_network_ids(h.world()).to_wire(*AIR);
+    let emptied = h.drain().into_iter().any(|packet| match packet {
+        McpePacketData::UpdateBlockPacket(update) => {
+            let to = &update.block_position;
+            (to.x, to.y, to.z) == (at.x, at.y, at.z)
+                && update.layer == 1
+                && update.block_runtime_id == air
+        }
+        _ => false,
+    });
+    assert!(emptied, "no update of the liquid layer");
 }
 
 /// Armour takes its share of a falling tip.

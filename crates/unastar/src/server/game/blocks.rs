@@ -1034,6 +1034,16 @@ fn apply_break_block(world: &mut World, breaking_player: Entity, x: i32, y: i32,
         block_pos: IVec3::new(x, y, z),
         new_block: left,
     });
+    // The water is the block now: without this viewers keep it in the liquid
+    // layer too, and see it there once the block's water is gone.
+    if layer != *blocks::AIR {
+        let emptied = Stored {
+            chunk: chunk_entity,
+            block: left,
+            layer: Some(*blocks::AIR),
+        };
+        super::liquids::send_layer(world, &emptied, IVec3::new(x, y, z));
+    }
 
     super::falling::schedule_gravity_checks(world, IVec3::new(x, y, z));
 

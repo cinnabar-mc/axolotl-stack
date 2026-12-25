@@ -260,7 +260,7 @@ pub(crate) fn place_source(world: &mut World, pos: IVec3, kind: LiquidKind) -> b
             block: state,
             layer: Some(source_state),
         };
-        send_layer_only(world, &stored, pos);
+        send_layer(world, &stored, pos);
         crate::server::game::block_update::world_changed(world, pos, false);
     } else {
         let replaceable = state == air
@@ -313,7 +313,7 @@ pub(crate) fn take_source(world: &mut World, pos: IVec3) -> Option<LiquidKind> {
         block: state,
         layer: Some(air),
     };
-    send_layer_only(world, &stored, pos);
+    send_layer(world, &stored, pos);
     crate::server::game::block_update::world_changed(world, pos, false);
     Some(liquid.kind)
 }
@@ -332,7 +332,9 @@ fn wake_placed(world: &mut World, pos: IVec3) {
     flush(world);
 }
 
-fn send_layer_only(world: &World, stored: &blocks::Stored, pos: IVec3) {
+/// Send the liquid layer of `stored` at `pos`, without its block, to the chunk's
+/// viewers.
+pub(crate) fn send_layer(world: &World, stored: &blocks::Stored, pos: IVec3) {
     let Some(layer) = stored.layer else {
         return;
     };

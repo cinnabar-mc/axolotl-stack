@@ -6,7 +6,7 @@ use unastar_noise::features::survival::facing_of;
 use unastar_noise::features::{Direction, JavaBlock, JavaState};
 use unastar_noise::java_blocks::JAVA_TO_BEDROCK;
 
-use super::support::{Face, full_face_holds};
+use super::support::{self, Face, full_face_holds};
 use super::tests::{Cell, describe, state};
 use super::{NEIGHBOURS, UpdateTarget};
 use crate::registry::BlockRegistry;
@@ -75,7 +75,8 @@ fn every_face_java_calls_sturdy_holds_a_plant() {
 }
 
 /// Put `plant` and what it needs around it as a generator does, without block
-/// updates; then change all six blocks beside it and expect it to stay.
+/// updates; then change all six blocks beside it and expect it to stay, and to
+/// have what it needs: coral plants are only asked that, five ticks later.
 fn stays(plant: u32, around: &[(IVec3, u32)]) {
     let mut cell = Cell::new();
     for &(at, block) in around {
@@ -96,6 +97,13 @@ fn stays(plant: u32, around: &[(IVec3, u32)]) {
             describe(plant)
         );
     }
+    let left = cell.get(IVec3::ZERO);
+    let entry = BlockRegistry::vanilla().get_by_runtime_id(left).unwrap();
+    assert!(
+        support::stays(&cell, IVec3::ZERO, entry, left),
+        "{} has nothing to stand on",
+        describe(left)
+    );
 }
 
 const CORALS: [&str; 5] = ["tube", "brain", "bubble", "fire", "horn"];
@@ -213,6 +221,30 @@ fn generated_plants_on_land_stay() {
         if carpet.value("bottom") == Some("true") {
             stays(bedrock(carpet), &[(IVec3::NEG_Y, block("pale_moss_block"))]);
         }
+    }
+    // Facing away from the log it grows on.
+    for facing in ["north", "south", "west", "east"] {
+        for growth in [0, 1] {
+            let shelf = state(
+                "minecraft:shelf_mushroom",
+                &serde_json::json!({"minecraft:cardinal_direction": facing, "growth": growth}),
+            );
+            let log = Face::from_name(facing).unwrap().opposite().offset();
+            stays(shelf, &[(log, block("oak_log"))]);
+        }
+    }
+    for java in states("small_dripleaf") {
+        let half = bedrock(java);
+        let (at, other) = if java.value("half") == Some("upper") {
+            (IVec3::NEG_Y, "lower")
+        } else {
+            (IVec3::Y, "upper")
+        };
+        let mut around = vec![(at, bedrock(java.with("half", other)))];
+        if other == "upper" {
+            around.push((IVec3::NEG_Y, block("clay")));
+        }
+        stays(half, &around);
     }
     for (spike, holder) in [
         ("pointed_dripstone", "dripstone_block"),

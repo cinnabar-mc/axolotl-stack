@@ -559,6 +559,16 @@ fn walled_cell(block: &str, liquid: &str, ticks: u32) -> (String, String) {
 }
 
 /// The measured concrete powders and what water turned each into.
+/// Water still breaks a coral plant and a small dripleaf that stand dry beside
+/// one source (`liquids/blocks.json`).
+#[test]
+fn water_breaks_dry_corals_and_dripleaves_like_bds() {
+    for block in ["minecraft:tube_coral", "minecraft:small_dripleaf_block"] {
+        let (left, _) = walled_cell(block, "minecraft:water", 12);
+        assert_eq!(left, "water", "{block}");
+    }
+}
+
 fn powders() -> Vec<(&'static str, &'static str)> {
     let powders: Vec<_> = unastar_data::liquids::blocks()
         .iter()
