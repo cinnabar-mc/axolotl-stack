@@ -506,6 +506,9 @@ fn blocks_that_hold_water_keep_it_and_air_leaves_it() {
         assert_eq!(stored(registry(), water, air, plant), (plant, water));
         assert_eq!(stored(registry(), plant, own, air), (water, air));
         assert_eq!(stored(registry(), plant, own, plant), (plant, own));
+        assert_eq!(stored(registry(), plant, own, fence), (fence, water));
+        let runs = state("water", &serde_json::json!({ "liquid_depth": 1 }));
+        assert_eq!(stored(registry(), runs, air, plant), (plant, water));
     }
 }
 
