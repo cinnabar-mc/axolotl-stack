@@ -26,11 +26,11 @@ use jolyne::valentine::types::DataItemEntryPayload;
 use unastar_data::actor_identifiers::ActorType;
 
 use super::{can_use, give_or_drop, held, set_slot};
-use crate::entity::components::{GameMode, PhysicsBody, Position};
+use crate::entity::components::{GameMode, Position};
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::components::explode::Explode;
 use crate::entity::mob::components::variant::appearance_id;
-use crate::entity::mob::constants::MELEE_REACH;
+use crate::entity::mob::interaction::interact::within_reach;
 use crate::entity::mob::interaction::naming::name_mob;
 use crate::entity::mob::leash;
 use crate::entity::mob::persistence::{Exchanged, bucket_record, release_bucketed};
@@ -113,16 +113,10 @@ fn play(world: &mut World, player: Entity, verb: &str, bucket: &FishBucket) {
 
 /// Whether the player's eye is close enough to touch `mob`.
 fn in_reach(world: &World, player: Entity, mob: Entity) -> bool {
-    let (Some(eye), Some(feet), Some(body)) = (
-        world.get::<Position>(player).map(|p| p.0),
-        world.get::<Position>(mob).map(|p| p.0),
-        world.get::<PhysicsBody>(mob),
-    ) else {
-        return false;
-    };
-    let aabb = Aabb::from_feet(feet, body.width, body.height);
-    eye.is_finite()
-        && eye.distance_squared(eye.clamp(aabb.min, aabb.max)) <= MELEE_REACH * MELEE_REACH
+    world
+        .get::<Position>(player)
+        .is_some_and(|eye| eye.0.is_finite())
+        && within_reach(world, player, mob)
 }
 
 /// The name `mob` shows, if it has one.
