@@ -96,6 +96,25 @@ the two worlds answered otherwise were clicked three times more. Fixture: `block
   block entities are in `bds_1_26_51_seed_{12345,1}_camps.json` (5 x 5 chunks, 9 x 9 for the ruins, some 40 blocks high), with the answers under `locate`. Only two of the 32 are
   within 40 blocks of the first predicted start, so the grid of `overworld_sites.py` is not BDS's for them.
 
-## B3: tried, not played whole
+## B3. Break every block
 
-`run breaking` and `run drops_many`, `backlog_tables.py breaks`.
+`run breaking --repeat 2`, `backlog_tables.py breaks`: 1,249 blocks by hand and with the diamond tool of their kind, soft ones also with shears and a sword, 2,526 breaks.
+What took over 600 ticks was dug under Haste V. Blocks `/setblock` does not know, redstone ore, coral blocks and one sample that lagged were played three times more. Fixture:
+`block_breaks.json`; test: `every_block_breaks_as_fast_and_wears_as_much_as_on_bds` (`crates/unastar/src/server/game/mining/measured_tests.rs`).
+
+- 2,472 breaks take our ticks, give or take one, and wear the tool as ours. The other 54: shears on wool stairs and slabs, a sword on pumpkins with a face, chorus and bamboo.
+- Haste V follows the formula measured for Haste I to III: obsidian by hand takes 703 ticks, ours too.
+- Eleven blocks no survival player breaks: bedrock, barrier, the command and structure blocks, jigsaw, allow, deny, border block and the end portal frame.
+
+`run drops_many --repeat 2`, `backlog_tables.py drops-many`: 193 pairs of block and tool, 20,000 times each through `/loot insert ... mine`. Fixture: `block_drops_many.json`, which
+`crates/unastar-data/tools/block_drop_tables.py` weighs with the drop sweep. No law is left that another fits as well:
+
+| Drop | Law |
+|---|---|
+| **carrots, potatoes** | 1 + binomial(3 + Fortune, 8/15) + uniform 0..Fortune. Ours had 3 + 2 x Fortune tries: the same mean, too little spread |
+| **twisting, weeping vines** | 33, 55, 77 and 100 %, not 3, 5, 7 and 9 of 9 |
+| sticks of leaves | 1 in 50, 40, 30 and 10, all fourteen kinds, 280,000 samples each |
+| apples | 1 in 200, 180, 160 and 120 |
+| flint, gold nuggets of gilded blackstone | 1 in 10, 1 in 7, 1 in 4, always |
+| poisonous potato | 1 in 50 ripe ones |
+| **decorated pot** | bricks for an axe, a shovel, a hoe and a sword as for a pickaxe; by hand and with shears the pot |

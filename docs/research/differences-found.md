@@ -36,3 +36,6 @@ reads the fixture and passes. "Ours" is the code on `join/wave-3` or the pull re
 | hanging roots, structure void, clicked with a block | the block goes on top | takes their place | `block_surroundings.json` |
 | a torch of any kind clicked under a block | goes to a wall beside the cell (west before east), else onto the floor | refused | `block_surroundings.json` |
 | pointed dripstone, sulfur spike on the side of a wall | stands while there is a floor, whatever the pitch | hangs when the player looks up | `block_surroundings.json` |
+| shears on wool stairs, slabs and double slabs (`mining.rs`, `item_destroy_speed`) | speed 5, as on wool: 4 to 5 ticks | speed 1: 24 ticks | `block_breaks.json` |
+| a sword on carved and lit pumpkins, chorus plants and flowers | 1.5 times as fast | as by hand | `block_breaks.json` |
+| a sword on bamboo and bamboo saplings | breaks them at once, wear 2 | as by hand, 30 and 20 ticks | `block_breaks.json` |
