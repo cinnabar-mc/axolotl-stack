@@ -692,6 +692,15 @@ fn think(
             effects,
         });
     }
+    // A wither pushes itself at what it chases before it moves.
+    let flier = mob.get::<Wither>();
+    let chased = flier
+        .and(states.targets.target)
+        .and_then(|target| targeting::Candidate::of(world, target))
+        .map(|target| target.feet());
+    let velocity = flier.map_or(velocity, |wither| {
+        wither::fly(velocity, feet, chased, wither.armoured)
+    });
     let mut yaw = rotation.yaw;
     let move_jump = movement.tick(&body, &mut yaw, max_turn);
     if mob
@@ -732,16 +741,8 @@ fn think(
             .map(|target| target.eye.y - eye);
         velocity.y = states.hover.lift(class, above, velocity.y, &mut rng.0);
     }
-    if let Some(wither) = mob.get::<Wither>() {
-        let target = states
-            .targets
-            .target
-            .and_then(|target| targeting::Candidate::of(world, target))
-            .map(|target| target.feet());
-        velocity = wither::fly(velocity, feet, target, wither.armoured);
-        if target.is_some() && velocity.with_y(0.0).length_squared() > WITHER_TURN_SPEED_SQ {
-            yaw = control::yaw_toward(velocity);
-        }
+    if chased.is_some() && velocity.with_y(0.0).length_squared() > WITHER_TURN_SPEED_SQ {
+        yaw = control::yaw_toward(velocity);
     }
     Some(Output {
         yaw,

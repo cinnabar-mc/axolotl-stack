@@ -48,6 +48,8 @@ use crate::registry::collision::Aabb;
 
 /// Spots `behavior.move_around_target` tries a tick, each a path search.
 const MOVE_TRIES: u32 = 3;
+/// The longest way it walks at once, blocks.
+const MOVE_LEG: f64 = 12.0;
 
 /// Runtime state of the breeze's goals.
 #[derive(Debug, Default)]
@@ -483,8 +485,10 @@ impl GoalContext<'_> {
             return false;
         }
         (0..MOVE_TRIES).any(|_| {
-            let spot = self.behind(&target, goal.distance, goal.spread);
-            self.path_toward(spot)
+            // A path reaches only so far: a longer way is walked in legs.
+            let feet = self.body.feet;
+            let way = self.behind(&target, goal.distance, goal.spread) - feet;
+            self.path_toward(feet + way * (MOVE_LEG / way.length()).min(1.0))
         })
     }
 }

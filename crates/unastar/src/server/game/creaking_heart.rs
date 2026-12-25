@@ -490,6 +490,3 @@ fn clump_on(world: &World, cell: IVec3, holder: Face) -> Option<u32> {
     }
     resin.with_state_value(resin.default_state_id, property, StateValue::Int(has | bit))
 }
-
-#[cfg(test)]
-mod tests;

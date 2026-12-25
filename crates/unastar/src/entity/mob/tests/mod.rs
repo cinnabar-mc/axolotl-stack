@@ -13,7 +13,8 @@
 //! replayed against BDS sweeps ([`polar_bear`]), the slime and
 //! magma cube replayed against BDS sweeps ([`slime`]), the enderman's
 //! stare, teleports and carried blocks against BDS sweeps ([`enderman`]),
-//! the golems ([`golems`]), the blaze, the ghast and their fireballs
+//! the wither and the breeze ([`bosses`]), the creaking and its heart
+//! ([`creaking`]), the golems ([`golems`]), the blaze, the ghast and their fireballs
 //! ([`shooters`]), rain and lightning ([`storm`]),
 //! air, climbing and the blocks that act on mobs ([`environment`]),
 //! the rabbit ([`rabbit`]), the goat ([`goat`]), the armadillo
@@ -31,8 +32,10 @@ mod aquatic_facets;
 mod armadillo;
 mod bat;
 mod bds_mob;
+mod bosses;
 mod cats;
 mod chicken;
+mod creaking;
 mod creeper;
 mod doors;
 mod drowned;
