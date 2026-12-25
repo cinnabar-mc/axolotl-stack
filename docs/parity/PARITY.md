@@ -13,9 +13,9 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | Domain | Rows | Missing | Partial | Done | Verified | N/A | Done+verified |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | [Entities](#entities): actor rows (summon and replication) | 137 | 15 | 9 | 42 | 67 | 4 | 82.0% |
-| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 217 | 534 | 2855 | 386 | 90 | 81.2% |
-| [Blocks](#blocks) | 1477 | 0 | 165 | 690 | 455 | 167 | 87.4% |
-| [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 3 | 160 | 1220 | 789 | 175 | 92.5% |
+| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 215 | 531 | 2860 | 386 | 90 | 81.3% |
+| [Blocks](#blocks) | 1477 | 0 | 162 | 693 | 455 | 167 | 87.6% |
+| [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 2 | 140 | 1241 | 789 | 175 | 93.5% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 2076 | 0 | 0 | 100.0% |
 | [Commands](#commands) | 82 | 0 | 21 | 22 | 38 | 1 | 74.1% |
 | [Protocol](#protocol) | 231 | 42 | 41 | 73 | 42 | 33 | 58.1% |
@@ -45,11 +45,11 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 |---|---|---|---:|
 | Mobs: hostile, tameable and aquatic (with dolphins, turtles, axolotls and bats) | lane ENT | 2026-10-29 | 4 |
 
-**Blocks**: 89 open rows free, 76 claimed.
+**Blocks**: 86 open rows free, 76 claimed.
 
 | Free family | Open | Missing | Partial |
 |---|---:|---:|---:|
-| functional (part claimed) | 35 | 0 | 35 |
+| functional (part claimed) | 32 | 0 | 32 |
 | surface_dynamic (part claimed) | 22 | 0 | 22 |
 | building_blocks | 10 | 0 | 10 |
 | plants | 10 | 0 | 10 |
@@ -65,11 +65,11 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 | Liquids: water and lava flow, mixing, the liquid layer | lane LIQUIDS | 2026-11-11 | 5 |
 | Workstation blocks | lane ITEMS | 2026-10-29 | 1 |
 
-**Items**: 0 open rows free, 163 claimed.
+**Items**: 0 open rows free, 142 claimed.
 
 | Claimed area | Claimed by | Since | Open |
 |---|---|---|---:|
-| Item use | lane ITEMS | 2026-10-29 | 163 |
+| Item use | lane ITEMS | 2026-10-29 | 142 |
 
 **Commands**: 0 open rows free, 21 claimed.
 
@@ -446,10 +446,12 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - it does not look for ladders or vines on its paths, it only climbs one it walks into (Minecraft Wiki): `minecraft:glow_squid/can_climb`, `minecraft:squid/can_climb`, `minecraft:blaze/can_climb`, `minecraft:bogged/can_climb`, `minecraft:cave_spider/can_climb`, `minecraft:creeper/can_climb`, `minecraft:drowned/can_climb`, `minecraft:enderman/can_climb`, `minecraft:endermite/can_climb`, `minecraft:evocation_illager/can_climb`, `minecraft:husk/can_climb`, `minecraft:magma_cube/can_climb` and 32 more
 - it falls 20 ticks after its wall or the space before it changed (minecraft.wiki): `minecraft:painting`
 - it gives Mining Fatigue III for 5 minutes to every player that can be hurt within 50 blocks, walls or not (the Minecraft Wiki); it looks once a second and spares who has it already: `minecraft:elder_guardian`
+- it goes back to a random place away from its target and gives a place up after 60 ticks: `minecraft:husk/behavior.use_kinetic_weapon`, `minecraft:piglin/behavior.use_kinetic_weapon`, `minecraft:zombie/behavior.use_kinetic_weapon`, `minecraft:zombie_pigman/behavior.use_kinetic_weapon`, `minecraft:zombie_villager_v2/behavior.use_kinetic_weapon`
 - it goes off as it lands from 3 blocks or more, and by fire and explosions; hits only break it: `minecraft:tnt_minecart`
 - it goes straight for where its target was when the charge began, at charge_speed blocks a tick, and on for charge_overshoot_distance: `minecraft:nautilus/behavior.aquatic_charge_attack`, `minecraft:zombie_nautilus/behavior.aquatic_charge_attack`
 - it goes up with less than 140 ticks of air left, as in Java Edition: `minecraft:dolphin/behavior.swim_up_for_breath`
 - it has no spawn rule and counts toward the monster cap by the spawn_category of its definition: `minecraft:zombie_nautilus`
+- it hits its target alone: `minecraft:husk/behavior.use_kinetic_weapon`, `minecraft:piglin/behavior.use_kinetic_weapon`, `minecraft:zombie/behavior.use_kinetic_weapon`, `minecraft:zombie_pigman/behavior.use_kinetic_weapon`, `minecraft:zombie_villager_v2/behavior.use_kinetic_weapon`
 - it hits only what it sees, as measured on the zombie, the spider, the silverfish and the wither skeleton: `minecraft:bogged/behavior.melee_box_attack`, `minecraft:cave_spider/behavior.melee_box_attack`, `minecraft:creaking/behavior.melee_box_attack`, `minecraft:drowned/behavior.melee_box_attack`, `minecraft:endermite/behavior.melee_box_attack`, `minecraft:husk/behavior.melee_box_attack`, `minecraft:parched/behavior.melee_box_attack`, `minecraft:piglin/behavior.melee_box_attack`, `minecraft:piglin_brute/behavior.melee_box_attack`, `minecraft:pillager/behavior.melee_box_attack`, `minecraft:skeleton/behavior.melee_box_attack`, `minecraft:stray/behavior.melee_box_attack` and 8 more
 - it holds back hunting hoglins and spreading anger, not attacking players: `minecraft:piglin/attack_cooldown`
 - it hops as the slime does, whose hops are measured: `minecraft:sulfur_cube/movement.jump`
@@ -781,7 +783,7 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 | falling | 5 | 0 | 2 | 3 | 0 | 0 | 60.0% |
 | fence_gates | 13 | 0 | 0 | 0 | 13 | 0 | 100.0% |
 | fences | 14 | 0 | 0 | 0 | 14 | 0 | 100.0% |
-| functional | 83 | 0 | 37 | 39 | 7 | 0 | 55.4% |
+| functional | 83 | 0 | 34 | 42 | 7 | 0 | 59.0% |
 | leaves | 14 | 0 | 0 | 14 | 0 | 0 | 100.0% |
 | liquids | 5 | 0 | 5 | 0 | 0 | 0 | 0.0% |
 | logs_stems | 51 | 0 | 0 | 49 | 2 | 0 | 100.0% |
@@ -826,7 +828,7 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 
 **copper_oxidising**
 
-- `minecraft:copper_golem_statue`, `minecraft:exposed_copper_golem_statue`, `minecraft:oxidized_copper_golem_statue`, `minecraft:waxed_copper_golem_statue`, `minecraft:waxed_exposed_copper_golem_statue`, `minecraft:waxed_oxidized_copper_golem_statue`, `minecraft:waxed_weathered_copper_golem_statue`, `minecraft:weathered_copper_golem_statue`: a broken statue drops without its pose and its golem; a comparator does not read the pose; lightning does not take oxidation off
+- `minecraft:copper_golem_statue`, `minecraft:exposed_copper_golem_statue`, `minecraft:oxidized_copper_golem_statue`, `minecraft:waxed_copper_golem_statue`, `minecraft:waxed_exposed_copper_golem_statue`, `minecraft:waxed_oxidized_copper_golem_statue`, `minecraft:waxed_weathered_copper_golem_statue`, `minecraft:weathered_copper_golem_statue`: lightning does not take oxidation off
 
 **crops_growing**
 
@@ -851,10 +853,10 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 
 - `minecraft:black_shulker_box`, `minecraft:blue_shulker_box`, `minecraft:brown_shulker_box`, `minecraft:cyan_shulker_box`, `minecraft:gray_shulker_box`, `minecraft:green_shulker_box`, `minecraft:light_blue_shulker_box`, `minecraft:light_gray_shulker_box`, `minecraft:lime_shulker_box`, `minecraft:magenta_shulker_box`, `minecraft:orange_shulker_box`, `minecraft:pink_shulker_box` and 5 more: the box opens whatever is in front of its lid; a cauldron does not wash the colour off and a dispenser does not place it
 - `minecraft:campfire`, `minecraft:soul_campfire`: does not crackle (BDS played block.campfire.crackle 16 times in about 610 lit ticks); mobs standing in it are not hurt; water, rain and projectiles do not put it out or light it; /setblock over a filled one loses what it holds (BDS drops nothing from a chest replaced so; not measured for this block); like every block use here it asks for reach, game mode and permission, not for a clear line
-- `minecraft:dragon_head`, `minecraft:piglin_head`: no redstone animation
 - `minecraft:beacon`: no beacon menu, beam or effects
 - `minecraft:bee_nest`: honey does not drip from a full one (particles and sound); an explosion or a command that breaks one lets its bees out disturbed, not compared with BDS; like every block use here it asks for reach, game mode and permission, not for a clear line; none grows on a tree grown from a sapling beside flowers
-- 14 more partial rows with other gaps (see [blocks.toml](blocks.toml))
+- `minecraft:beehive`: honey does not drip from a full one (particles and sound); an explosion or a command that breaks one lets its bees out disturbed, not compared with BDS; like every block use here it asks for reach, game mode and permission, not for a clear line
+- 12 more partial rows with other gaps (see [blocks.toml](blocks.toml))
 
 **liquids**
 
@@ -960,6 +962,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a planted one grows on one random tick in 7, in one step and in any light; 85 in 100 are tall: `minecraft:mangrove_propagule`
 - a player's hit brings two or three resin clumps on the logs up to two away, once in 100 ticks: `minecraft:creaking_heart`
 - a poisonous potato in 1 of 50 ripe breaks (4 in 448 samples): 1 in 100 fits the drop sweep as well: `minecraft:potatoes`
+- a pot from the grid keeps its sherds in the order back, left, right, front, the cells 1, 3, 5 and 7 of the grid: `minecraft:decorated_pot`
 - a reload takes the stay of a bee indoors back by less than 30 seconds: `minecraft:bee_nest`, `minecraft:beehive`
 - a running brew is saved every 100 ticks, so a reload may take it back by up to 5 seconds: `minecraft:brewing_stand`
 - a sheared lichen is sent with data value 0, as BDS sends /give's: the drop sweep shows the state this stack describes, not its data value on the wire: `minecraft:glow_lichen`
@@ -967,6 +970,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a side with nothing beside it stays while the vine above has the same side: `minecraft:vine`
 - a silk-touched cap is sent with data value 0, as BDS sends /give's: the drop sweep shows the state this stack describes, not its data value on the wire: `minecraft:brown_mushroom_block`, `minecraft:red_mushroom_block`
 - a snow layer melts in a block light over 11 without drops (Java Edition): `minecraft:snow_layer`
+- a statue with a pose or a golem drops as an item that has both under the actor's keys Pose and Actor, whatever breaks it, and a comparator reads the pose as 1 to 4 (Minecraft Wiki): `minecraft:copper_golem_statue`, `minecraft:exposed_copper_golem_statue`, `minecraft:oxidized_copper_golem_statue`, `minecraft:waxed_copper_golem_statue`, `minecraft:waxed_exposed_copper_golem_statue`, `minecraft:waxed_oxidized_copper_golem_statue`, `minecraft:waxed_weathered_copper_golem_statue`, `minecraft:weathered_copper_golem_statue`
 - a step breaks an egg one tick in 100, a landing one time in three, as in Java Edition: `minecraft:turtle_egg`
 - a strike on a rod takes all oxidation off the copper it stands on and a stage off copper on 3 to 5 random walks around it (Java Edition): `minecraft:exposed_lightning_rod`, `minecraft:oxidized_lightning_rod`, `minecraft:weathered_lightning_rod`, `minecraft:lightning_rod`
 - a struck rod is powered for 8 ticks (Java Edition): `minecraft:exposed_lightning_rod`, `minecraft:oxidized_lightning_rod`, `minecraft:waxed_exposed_lightning_rod`, `minecraft:waxed_lightning_rod`, `minecraft:waxed_oxidized_lightning_rod`, `minecraft:waxed_weathered_lightning_rod`, `minecraft:weathered_lightning_rod`, `minecraft:lightning_rod`
@@ -1028,6 +1032,8 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - held by a full face behind it, or mud, soul sand, honey or a hopper, which held every such attachment BDS was measured with (Java Edition holds it by a full face too); BDS is measured on stone, grass and redstone dust: `minecraft:pointed_dripstone`, `minecraft:sulfur_spike`, `minecraft:shelf_mushroom`
 - held by a full face below, or mud, soul sand, honey or a hopper, which held every such attachment BDS was measured with (Java Edition holds it by a full face too); BDS is measured on stone, grass and redstone dust: `minecraft:twisting_vines`
 - honeycomb and an axe wax and scrape the chest for a sneaking player only: `minecraft:copper_chest`, `minecraft:exposed_copper_chest`, `minecraft:oxidized_copper_chest`, `minecraft:waxed_copper_chest`, `minecraft:waxed_exposed_copper_chest`, `minecraft:waxed_oxidized_copper_chest`, `minecraft:waxed_weathered_copper_chest`, `minecraft:weathered_copper_chest`
+- hoppers and droppers feed it from above alone, a hopper below takes the bone meal at level 8 (Minecraft Wiki): `minecraft:composter`
+- hoppers and droppers fill it from every side and a hopper below empties it: `minecraft:decorated_pot`
 - hoppers and droppers fill the first empty slot that is on, then the smallest stack: `minecraft:crafter`
 - hoppers and droppers neither fill nor empty it: `minecraft:chiseled_bookshelf`
 - hoppers put ingredients in from above and blaze powder and potions in from a side, and take bottles brewed or not from below: `minecraft:brewing_stand`
@@ -1040,6 +1046,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - it reaches six blocks out, and one set a step farther falls (Java Edition): `minecraft:scaffolding`
 - its block actor, command included, is sent to every player who sees it: `minecraft:chain_command_block`, `minecraft:command_block`, `minecraft:repeating_command_block`
 - its light: a level of 9 at its own block, counting the sky as the time of day darkens it (measured for wheat only): `minecraft:beetroot`, `minecraft:carrots`, `minecraft:potatoes`
+- its power is the number of players that look into it or its other half, 15 at most, strong into the block below (Minecraft Wiki); it follows within an update of the circuit: `minecraft:trapped_chest`
 - its thorns deal a moving player 1 a hit, as mobs (Minecraft Wiki): `minecraft:sweet_berry_bush`
 - lava and powder snow buckets sound like the measured water bucket: `minecraft:dispenser`
 - lava climbs up to two blocks to light air beside what it ignites (Java Edition's rule): `minecraft:lava`, `minecraft:fire`
@@ -1063,6 +1070,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - picking drops what breaking it by hand does and leaves stage 1: `minecraft:sweet_berry_bush`
 - potions, eggs and experience bottles fly at their definition's power without spread, as the measured snowball: `minecraft:dispenser`
 - powder snow goes like the captured water and lava buckets: `minecraft:cauldron`
+- power sets DoingAnimation in its block actor, and its absence clears it (Minecraft Wiki): `minecraft:dragon_head`, `minecraft:piglin_head`
 - rain on it makes farmland fully moist at its random tick: `minecraft:farmland`
 - rain puts fire out with a chance of 0.2 + 0.03 per age at each of its ticks (Java Edition): `minecraft:fire`
 - shakes 10 ticks, tilts 10, lies flat 100 (Java Edition): `minecraft:big_dripleaf`
@@ -1142,25 +1150,24 @@ The family table and gaps below count sub-rows; top-level rows are counted in th
 | other_tools | 1 | 0 | 0 | 0 | 1 | 0 | 100.0% |
 | potions_drinks | 3 | 0 | 0 | 0 | 2 | 1 | 100.0% |
 | ranged_weapons | 8 | 0 | 1 | 3 | 4 | 0 | 87.5% |
-| spawn_eggs | 91 | 0 | 17 | 69 | 4 | 1 | 81.1% |
-| throwables | 16 | 1 | 1 | 4 | 10 | 0 | 87.5% |
-| tools | 280 | 0 | 23 | 34 | 219 | 4 | 91.7% |
+| spawn_eggs | 91 | 0 | 11 | 75 | 4 | 1 | 87.8% |
+| throwables | 16 | 0 | 1 | 5 | 10 | 0 | 93.8% |
+| tools | 280 | 0 | 9 | 48 | 219 | 4 | 96.7% |
 
 Sub-rows by facet, most incomplete first (25 of 25):
 
 | Facet | Rows | Missing | Partial | Done | Verified | N/A | Done+verified |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | block_placer | 1504 | 0 | 113 | 1081 | 143 | 167 | 91.5% |
-| spawn_egg | 91 | 0 | 17 | 69 | 4 | 1 | 81.1% |
-| durability | 83 | 0 | 10 | 4 | 67 | 2 | 87.7% |
-| kinetic_weapon | 7 | 0 | 7 | 0 | 0 | 0 | 0.0% |
+| spawn_egg | 91 | 0 | 11 | 75 | 4 | 1 | 87.8% |
 | piercing_weapon | 7 | 0 | 7 | 0 | 0 | 0 | 0.0% |
 | bucket | 8 | 0 | 2 | 3 | 3 | 0 | 75.0% |
+| durability | 83 | 0 | 2 | 12 | 67 | 2 | 97.5% |
 | entity_placer | 33 | 2 | 0 | 29 | 0 | 2 | 93.5% |
 | food | 40 | 0 | 1 | 0 | 39 | 0 | 97.5% |
 | shield | 1 | 0 | 1 | 0 | 0 | 0 | 0.0% |
 | shooter | 2 | 0 | 1 | 1 | 0 | 0 | 50.0% |
-| throwable | 8 | 1 | 0 | 2 | 5 | 0 | 87.5% |
+| throwable | 8 | 0 | 1 | 2 | 5 | 0 | 87.5% |
 | weapon | 44 | 0 | 1 | 0 | 43 | 0 | 97.7% |
 | brush | 1 | 0 | 0 | 1 | 0 | 0 | 100.0% |
 | bundle | 17 | 0 | 0 | 17 | 0 | 0 | 100.0% |
@@ -1171,6 +1178,7 @@ Sub-rows by facet, most incomplete first (25 of 25):
 | enchantable | 7 | 0 | 0 | 0 | 7 | 0 | 100.0% |
 | fuel | 277 | 0 | 0 | 0 | 277 | 0 | 100.0% |
 | instrument | 1 | 0 | 0 | 0 | 1 | 0 | 100.0% |
+| kinetic_weapon | 7 | 0 | 0 | 7 | 0 | 0 | 100.0% |
 | record | 22 | 0 | 0 | 0 | 22 | 0 | 100.0% |
 | repairable | 7 | 0 | 0 | 7 | 0 | 0 | 100.0% |
 | spyglass | 1 | 0 | 0 | 0 | 1 | 0 | 100.0% |
@@ -1206,30 +1214,27 @@ Sub-rows by facet, most incomplete first (25 of 25):
 
 **melee_weapons**
 
-- `minecraft:mace/weapon`: a smash does not push the mobs around the target, raises no ground particles and sends the attacker nothing but its Wind Burst
+- `minecraft:mace/weapon`: a smash raises no ground particles and sends the attacker nothing but its Wind Burst
 
 **ranged_weapons**
 
-- `minecraft:crossbow/shooter`: cannot load firework rockets (their actor cannot spawn yet)
+- `minecraft:crossbow/shooter`: cannot load firework rockets
 
 **spawn_eggs**
 
 - `minecraft:allay_spawn_egg/spawn_egg`: the egg path is generic, but minecraft:allay does not spawn on main (its definition does not compile to an archetype)
-- `minecraft:copper_golem_spawn_egg/spawn_egg`: the egg path is generic and the copper golem spawns; no test uses its egg
-- `minecraft:donkey_spawn_egg/spawn_egg`: the egg path is generic, but minecraft:donkey does not spawn on main (its definition does not compile to an archetype)
 - `minecraft:ender_dragon_spawn_egg/spawn_egg`: the egg path is generic, but minecraft:ender_dragon does not spawn on main (its definition does not compile to an archetype)
 - `minecraft:enderman_spawn_egg/spawn_egg`: the egg path is generic and the enderman spawns, but no test uses this egg: the enderman may teleport away in its spawn tick
-- 12 more partial rows with other gaps (see [items.toml](items.toml))
+- `minecraft:happy_ghast_spawn_egg/spawn_egg`: the egg path is generic, but minecraft:happy_ghast does not spawn on main (its definition does not compile to an archetype)
+- `minecraft:parrot_spawn_egg/spawn_egg`: the egg path is generic, but minecraft:parrot does not spawn on main (its definition does not compile to an archetype)
+- 6 more partial rows with other gaps (see [items.toml](items.toml))
 
 **throwables**
 
-- `minecraft:trident/durability`: tridents cannot be thrown, so throws do not wear it
-- missing: `minecraft:trident/throwable`
+- `minecraft:trident/throwable`: a thrown trident is not saved with its chunk: one that lies there when the server stops is lost, as arrows are; a player thrown ahead by Riptide moves as its client says, within a bound
 
 **tools**
 
-- `minecraft:copper_spear/durability`, `minecraft:diamond_spear/durability`, `minecraft:golden_spear/durability`, `minecraft:iron_spear/durability`, `minecraft:netherite_spear/durability`, `minecraft:stone_spear/durability`, `minecraft:wooden_spear/durability`: the charge attack is not implemented; whether a jab that hits nothing wears the spear is not measured
-- `minecraft:copper_spear/kinetic_weapon`, `minecraft:diamond_spear/kinetic_weapon`, `minecraft:golden_spear/kinetic_weapon`, `minecraft:iron_spear/kinetic_weapon`, `minecraft:netherite_spear/kinetic_weapon`, `minecraft:stone_spear/kinetic_weapon`, `minecraft:wooden_spear/kinetic_weapon`: the charge is not implemented: no kinetic damage, knockback or dismount from the relative speed while the spear is held
 - `minecraft:copper_spear/piercing_weapon`, `minecraft:diamond_spear/piercing_weapon`, `minecraft:golden_spear/piercing_weapon`, `minecraft:iron_spear/piercing_weapon`, `minecraft:netherite_spear/piercing_weapon`, `minecraft:stone_spear/piercing_weapon`, `minecraft:wooden_spear/piercing_weapon`: a jab that hits several entities in a line is not implemented: BDS damaged only the hit target, never the entities behind it, in every form the scripted client sent a jab (UseAsAttack alone or packed into the input, a hit with the camera orientation, three hits in one input); what the vanilla client sends for a piercing jab is not captured
 - `minecraft:shield/durability`: Unbreaking on a shield and a shield breaking are not measured on BDS (they follow the other items here: the tool chance, gone past its durability with the break sound)
 - `minecraft:shield/shield`: the axe disable (14 wear from a 13-point hit, 100 ticks, break sound 0.745 above the feet) has no committed BDS capture; the seventh input of a sneak is not measured (blocks here; the sixth lands and the eighth is blocked on BDS); of the causes other than entity_attack and projectile only fire was measured; whether a blocked hit pushes the attacker back is not measured (it does not here); whether a melee attack's effect or an arrow's potion reaches a player that blocked it is not measured (it does here); a player's own blocked hit is not measured; with a shield BDS clears TRANSITION_BLOCKING two inputs into the sneak and shows it for one input after it, here it stays set
@@ -1239,6 +1244,9 @@ Sub-rows by facet, most incomplete first (25 of 25):
 Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it and clears the way to `verified`.
 
 - 384 durability (public reference; the native item data declares none, though BDS wears the rod): `minecraft:fishing_rod`
+- Channeling strikes a hit actor or lightning rod under the open sky of a thunderstorm: `minecraft:trident/throwable`
+- Loyalty calls it back 4 ticks after it stuck or at once after a hit, 0.05 blocks a tick faster per level and tick; it drops where it is when its thrower is dead or gone: `minecraft:trident/throwable`
+- Riptide needs water or rain, spins for 20 ticks and hurts the first one in the way by 8: `minecraft:trident/throwable`
 - a bow shoots the first arrow of any kind, the off hand before the inventory, and Infinity spares plain arrows only (Minecraft Wiki): `minecraft:bow/shooter`
 - a bundle is numbered by its stack ID from the first time it is sent, and its inside is sent in window 125 once a tick (public implementations): `minecraft:black_bundle/bundle`, `minecraft:blue_bundle/bundle`, `minecraft:brown_bundle/bundle`, `minecraft:bundle/bundle`, `minecraft:cyan_bundle/bundle`, `minecraft:gray_bundle/bundle`, `minecraft:green_bundle/bundle`, `minecraft:light_blue_bundle/bundle`, `minecraft:light_gray_bundle/bundle`, `minecraft:lime_bundle/bundle`, `minecraft:magenta_bundle/bundle`, `minecraft:orange_bundle/bundle` and 5 more
 - a bundle that burns or blows up on the ground takes what is in it along: `minecraft:black_bundle/bundle`, `minecraft:blue_bundle/bundle`, `minecraft:brown_bundle/bundle`, `minecraft:bundle/bundle`, `minecraft:cyan_bundle/bundle`, `minecraft:gray_bundle/bundle`, `minecraft:green_bundle/bundle`, `minecraft:light_blue_bundle/bundle`, `minecraft:light_gray_bundle/bundle`, `minecraft:lime_bundle/bundle`, `minecraft:magenta_bundle/bundle`, `minecraft:orange_bundle/bundle` and 5 more
@@ -1248,11 +1256,15 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a dispenser sets it down in front, turned as it fires: `minecraft:armor_stand/entity_placer`
 - a full bundle answers an item with CannotPlaceItem, and an item goes to the slot the client names, holes included: `minecraft:black_bundle/bundle`, `minecraft:blue_bundle/bundle`, `minecraft:brown_bundle/bundle`, `minecraft:bundle/bundle`, `minecraft:cyan_bundle/bundle`, `minecraft:gray_bundle/bundle`, `minecraft:green_bundle/bundle`, `minecraft:light_blue_bundle/bundle`, `minecraft:light_gray_bundle/bundle`, `minecraft:lime_bundle/bundle`, `minecraft:magenta_bundle/bundle`, `minecraft:orange_bundle/bundle` and 5 more
 - a full face, mud, soul sand, honey or a hopper holds it (Java Edition): `minecraft:pointed_dripstone/block_placer`, `minecraft:sulfur_spike/block_placer`
+- a hit of a charge and a Lunge wear it by 1, a jab that hits nothing does not: `minecraft:copper_spear/durability`, `minecraft:diamond_spear/durability`, `minecraft:golden_spear/durability`, `minecraft:iron_spear/durability`, `minecraft:netherite_spear/durability`, `minecraft:stone_spear/durability`, `minecraft:wooden_spear/durability`
 - a placed one is the tip, as BDS stores one the sweep set: `minecraft:pale_hanging_moss/block_placer`
 - a player's tipped arrow gives its potion's effect for an eighth of its time, as measured on a mob's: `minecraft:arrow/throwable`
 - a released axolotl never despawns: `minecraft:axolotl_bucket/bucket`
 - a released fish never despawns: `minecraft:tadpole_bucket/bucket`
 - a smash needs a fall of more than 1.5 blocks and adds 4 damage for each of the first 3 blocks, 2 for each of the next 5 and 1 for each after, before Strength and a critical hit; it ends the fall (Minecraft Wiki): `minecraft:mace/weapon`
+- a smash pushes everybody within 3.5 blocks of its target but the attacker's pets away by 0.7 a tick for each block nearer, twice that above 5 blocks of fall, and 0.7 up (Minecraft Wiki, Java Edition's strength): `minecraft:mace/weapon`
+- a throw and a Riptide start wear it by 1; one with a single point left is not thrown (Minecraft Wiki): `minecraft:trident/durability`
+- a trident is thrown after 10 ticks of drawing, hurts one actor and falls (Minecraft Wiki "Trident", Java Edition's numbers): `minecraft:trident/throwable`
 - a use throws the stack that went in last, once a click (Minecraft Wiki): `minecraft:black_bundle/bundle`, `minecraft:blue_bundle/bundle`, `minecraft:brown_bundle/bundle`, `minecraft:bundle/bundle`, `minecraft:cyan_bundle/bundle`, `minecraft:gray_bundle/bundle`, `minecraft:green_bundle/bundle`, `minecraft:light_blue_bundle/bundle`, `minecraft:light_gray_bundle/bundle`, `minecraft:lime_bundle/bundle`, `minecraft:magenta_bundle/bundle`, `minecraft:orange_bundle/bundle` and 5 more
 - a worn helmet keeps 200 ticks of Water Breathing up while the eyes are out of the water, given again once a second (Minecraft Wiki): `minecraft:turtle_helmet/wearable`
 - an empty bucket takes a grown sulfur cube that is not lit (Minecraft Wiki): `minecraft:bucket/bucket`
@@ -1284,7 +1296,9 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - refused off farmland, where no click is captured: `minecraft:pitcher_pod/block_placer`
 - stored with `hanging` on, as BDS describes the stack; no click with it is captured: `minecraft:suspicious_gravel/block_placer`, `minecraft:suspicious_sand/block_placer`
 - takes its sides from the blocks beside it when placed: `minecraft:pale_moss_carpet/block_placer`
+- the damage is the bare hit plus the relative speed times the component's factor, rounded down; the same actor is hit again after 10 ticks (Java Edition's rule with the pack's numbers): `minecraft:copper_spear/kinetic_weapon`, `minecraft:diamond_spear/kinetic_weapon`, `minecraft:golden_spear/kinetic_weapon`, `minecraft:iron_spear/kinetic_weapon`, `minecraft:netherite_spear/kinetic_weapon`, `minecraft:stone_spear/kinetic_weapon`, `minecraft:wooden_spear/kinetic_weapon`
 - the filling sounds are the counterparts of the captured emptying ones: `minecraft:bucket/bucket`
+- the holder's speed is what the server saw it move over the last 4 ticks: `minecraft:copper_spear/kinetic_weapon`, `minecraft:diamond_spear/kinetic_weapon`, `minecraft:golden_spear/kinetic_weapon`, `minecraft:iron_spear/kinetic_weapon`, `minecraft:netherite_spear/kinetic_weapon`, `minecraft:stone_spear/kinetic_weapon`, `minecraft:wooden_spear/kinetic_weapon`
 - the item hangs one of the largest area that fits, at random, and never the four elements: `minecraft:painting/entity_placer`
 - the item tags that carry the axolotl are ours; BDS's, and so the tooltip's coat, are not captured: `minecraft:axolotl_bucket/bucket`
 - the item tags that carry the fish are ours; BDS's, and so the tooltip's fish kind, are not captured: `minecraft:tadpole_bucket/bucket`
@@ -1654,7 +1668,7 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 
 - `crafting.anvil`: shears, shields, flint and steel and other items without measured enchantment slots take no enchantments from books
 - `crafting.enchanting`: BDS left a sword in the table's slot when the window closed (one session: gone from the inventory, and the slot taken for the 54 windows after, `closed` in bds-enchanting-requests.json; whether the lapis stays too was not seen), here both go back to the inventory (decision 0115); what BDS does with it when the player leaves, dies or is saved is not measured
-- `crafting.enchantments`: efficiency, unbreaking, respiration, sharpness, knockback and the protection enchantments, cause by cause, follow BDS captures; aqua affinity, silk touch, fortune and looting act; depth strider, soul speed and swift sneak move the player as its client reports: the server trusts the client where they act and simulates none of them; smite, bane of arthropods, fire aspect, impaling (melee), breach, density, wind burst, thorns, power, punch, flame, infinity, multishot, piercing, quick charge, mending, vanishing and binding act with the provisional numbers below, for players and for mobs' melee weapons and armour; a mob's enchanted bow shoots plain arrows (a pillager's crossbow gives them its enchantments) and a mob's armour does not wear from thorns; fire protection does not shorten burning, blast protection does not lessen an explosion's push, a smash does not push the mobs around the target, a killing fire aspect hit does not cook the drop and flame lights no TNT, campfire or candle; missing: frost walker (frosted ice does not melt), lunge, riptide, loyalty and channeling (no thrown trident)
+- `crafting.enchantments`: efficiency, unbreaking, respiration, sharpness, knockback and the protection enchantments, cause by cause, follow BDS captures; aqua affinity, silk touch, fortune and looting act; depth strider, soul speed and swift sneak move the player as its client reports: the server trusts the client where they act and simulates none of them; smite, bane of arthropods, fire aspect, impaling, lunge, riptide, loyalty, channeling, breach, density, wind burst, thorns, power, punch, flame, infinity, multishot, piercing, quick charge, mending, vanishing and binding act with the provisional numbers below, for players and for mobs' melee weapons and armour; a mob's enchanted bow shoots plain arrows (a pillager's crossbow gives them its enchantments) and a mob's armour does not wear from thorns; fire protection does not shorten burning, blast protection does not lessen an explosion's push, a killing fire aspect hit does not cook the drop and flame lights no TNT, campfire or candle; missing: frost walker (frosted ice does not melt)
 - `crafting.loot_tables`: every table the pack ships rolls, with every function and condition; a map entry gives nothing where the world's generator does not make its structure (player.maps); a seeded container does not get BDS's contents (its draw order and slot scatter are not reproduced)
 - `crafting.stonecutter_loom_cartography`: the map requests BDS refused in the capture (an empty map as the input) are refused too, what a real client sends for a filled map is not captured
 - missing: `crafting.trading`
@@ -1821,6 +1835,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - items and other players can be hooked, players only with pvp on; both cost the rod 3 like a mob: `player.fishing`
 - lava climbs up to two blocks to light air beside what it ignites (Java Edition's rule): `world.fire`
 - leather, chainmail and turtle armour, elytra, mace, shield and wolf armour are repaired by the materials minecraft.wiki names, a quarter of their durability a unit as the packs say for the spears: `crafting.anvil`
+- lunge throws a jabbing player 0.458 blocks a tick per level ahead over the ground, from 7 food points on, for food and a point of wear, not in water, riding or gliding (Minecraft Wiki, Java Edition's strength): `crafting.enchantments`
 - map ids are random; map_name_index counts the maps started since the server did: `player.maps`
 - maps are drawn 128 blocks around the holder, at most 16 blocks looked at for a pixel, 8 columns a tick: `player.maps`
 - mending repairs 2 durability a point on one damaged item drawn from the hand, the off hand and the armour (Minecraft Wiki): `crafting.enchantments`
@@ -1875,6 +1890,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the second login of an account is refused (reason LoggedInOtherLocation) and the first plays on; which of the two BDS ends is not measured: `platform.login_auth`
 - the slots take only items that wear or carry enchantments: `crafting.grindstone`
 - the time awake is saved with the player under a name of ours (`time_since_rest`): no BDS player record is committed that shows its own: `mobs.patrols_and_phantoms`
+- the tridents' enchantments act with the numbers of minecraft:trident/throwable: `crafting.enchantments`
 - the walk to the holder ranks after priority 1 (panic), ends 2 blocks from the holder and searches a path every 10 ticks, up to every 160 while it finds none: `mobs.leads`
 - the wither appears 0.55 over the foot's bottom: `mobs.wither_summoning`
 - thorns answers a melee or projectile hit with 15 % a level for each piece, the strongest of draws of 1 to 5, pushes the attacker and wears a player's piece by 2 (Minecraft Wiki): `crafting.enchantments`

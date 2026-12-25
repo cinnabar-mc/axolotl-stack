@@ -62,6 +62,9 @@ A closed row is not `verified` yet: the recording has to be committed and a test
 | 30 | [B8](#b8-shelves) shelves | 13 | 0 | 4 | 2 | lacks a click position |
 | 31 | [I4](#i4-bundles) bundles | 18 | 0 | 5 | 5 | lacks dynamic containers |
 | 32 | [B9](#b9-bookshelves-pots-and-brushes) bookshelves, pots, brushes | 5 | 0 | 12 | 2 | lacks a click position |
+| 33 | [I5](#i5-spears-and-thrown-tridents) spears, tridents | 21 | 0 | 10 | 2 | yes, with new items |
+| 34 | [B10](#b10-power-from-what-is-open-or-plays) chests, heads, jukeboxes, statues beside redstone | 3 | 0 | 3 | 2 | yes, with a new group |
+| 35 | [M16](#m16-pistons-with-a-block-in-the-way) pistons with a block in the way | 1 | 0 | 1 | 1 | yes |
 
 Sessions 1 to 10 close 4,651 rows now and 5,927 with the open branches: about nine in ten of the rows that wait for BDS alone. They are mostly breadth,
 "does what we do for one hold for all", and cheap. Sessions 11 to 29 hold most of the texts: guessed numbers and rules, few rows
@@ -445,6 +448,7 @@ Two kinds of rows need **no session**:
 - **Do:** the `pvp` job and `/damage`: each melee enchantment at each level against a player, a cow, an undead, a spider and a cod, dry, wet and in snowfall; Fire Aspect and Flame ticks; Thorns 500 hits per level; Breach and Density; Protection of each kind at levels I to IV on one piece (measured only at the cap); Mending with five damaged pieces; Wind Burst heights; mace falls of 1 to 30 blocks, through a cobweb, honey, berries, a bubble column, water, lava,
   a ladder, a teleport, under Slow Falling; critical hits, Strength and Weakness on a mob; a hit that absorption takes whole; `SetLastHurtBy` for hits of mobs and arrows. An enchanted book as a weapon.
 - **Client:** can do it: `pvp_items.py` needs the items.
+- **Do too:** a mace smash of 2 and of 8 blocks with a pig 1, 2, 3 and 4 blocks beside the target and a tamed wolf there: position each tick, particles.
 - **Settles:** `crafting.enchantments`, `player.combat`, `player.damage_sources`, `mace`.
 
 ### I3. Stations, maps and the crafting grid
@@ -482,6 +486,7 @@ Two kinds of rows need **no session**:
 
 - **Set up:** the `placements` job. A chiseled bookshelf in each direction with a comparator behind; three decorated pots, one placed from an item with `sherds`, with a comparator, a hopper above and one below;
   suspicious sand and gravel, some by `/setblock`, some in a desert well and a trail ruin found with `/locate`.
+- **Do too:** four sherds and bricks in the grid, a different one in each cell: the NBT of the pot and of its block. A composter with a hopper above, beside and below.
 - **Do:** a book, an enchanted and a written one into each of the six places, then out again with an empty hand and with a book in it. Stone into a pot 1, 2 and 64 times; a diamond on top; an empty hand;
   a hopper with stone above it; break one with each kind of tool, by an arrow and by a wind charge. Brush: hold the button on one block for 200 ticks; single clicks 5, 10 and 20 ticks apart; three
   strokes and then nothing for 100 ticks; break and undermine a half-brushed one. Then 50 blocks to the end with one brush.
@@ -489,6 +494,36 @@ Two kinds of rows need **no session**:
   held, sounds, the brush's wear and where the find falls.
 - **Settles:** `chiseled_bookshelf`, `decorated_pot`, `suspicious_*`, `brush/brush` and `brush/durability`.
 - **Client:** needs a click position (as B8); holding a button on a block has to be seen from the unmodified game.
+
+### I5. Spears and thrown tridents
+
+- **Set up:** the `pvp` job on a flat stone field: a survival player with an iron and a netherite spear, a plain trident and one each with Loyalty I to III, Riptide I to III, Channeling and Impaling V; cows at 5, 10 and 20
+  blocks; a pool; `/weather thunder`. For the mobs: a husk, a zombie, a piglin, a zombie pigman and a zombie villager, each given a spear by `/replaceitem`, 12 blocks from a player who stands still.
+- **Do:** hold the spear out and run at a cow walking, sprinting, on a horse and in an elytra glide, and stand still while the cow is pushed onto it; run through three cows in a row; hold it for 20 s; Lunge I to III with 6 and
+  with 7 food points, in water, riding and at a player. Draw a trident for 5, 9, 10 and 40 ticks and let go; hit a cow, a wall, two cows in a row; pick it up; throw one with a single point of durability left; with Loyalty
+  hit, miss and throw into the void, then die or leave while it is out; Riptide in water, in rain and dry, past a cow; Channeling at a cow and at a lightning rod in the storm, under a roof and in rain. A thrown trident, then a server stop.
+- **Record:** damage, motion and position each tick, the held stack's `Damage`, food, `ActorEvent`, `LevelSoundEvent`, actor flags while charging and spinning; each mob's position and flags for 400 ticks.
+- **Settles:** the `*_spear/kinetic_weapon`, `*_spear/durability` and `trident/*` rows, five `behavior.use_kinetic_weapon` rows and the tridents' part of `crafting.enchantments`.
+- **Client:** can hold an item and let go; what the unmodified game sends for a jab that pierces, and while a Riptide carries it, has to be seen through the relay.
+
+### B10. Power from what is open or plays
+
+- **Set up:** a trapped chest, single and double, with dust on each side, a lamp under the stone below and a comparator; a dragon and a piglin head beside a lever, on the floor and on a wall; a jukebox with dust beside it, a
+  comparator behind, a hopper above and one below; four copper golem statues with a comparator behind.
+- **Do:** one player, then two, open each half of the chest and close it; the lever on and off; each disc once to its end, into the jukebox by hand and by the hopper; a statue turned through its four poses, then broken by hand, by a
+  pickaxe and by TNT and placed again, one of them made by a real golem with a name; lightning on a weathered one.
+- **Record:** the power of the dust each tick, `BlockActorData` of the heads, the jukebox and the statues, the comparators, the ticks each disc plays, the NBT of the dropped statue.
+- **Settles:** `trapped_chest`, `dragon_head`, `piglin_head`, `jukebox` and the 8 `*copper_golem_statue` rows.
+- **Client:** none needed but two players who click.
+
+### M16. Pistons with a block in the way
+
+- **Set up:** the `pistons` scenarios. A piston facing east, one facing north, one facing up and one facing down, each with one free cell in front of its head and a stone block behind that cell.
+- **Do:** in the free cell a cow (no AI, `/summon`), a chicken, a player and a dropped item, one at a time and a cow with an item; power the piston, wait 20 ticks, take the power away. Again with the stone one block farther, with a
+  slab and a fence in place of the stone, with a slime block on the head, and with a plain block that the piston pushes into the cell. The downward one also over a mob that stands on the ground.
+- **Record:** position and motion of the actor and the item each tick, damage, `on_ground`, and where each ends when the head goes back.
+- **Settles:** the provisional text and the unmeasured directions of `systems:world.pistons`.
+- **Client:** none needed.
 
 ## Sessions that settle contraptions and glitches
 
