@@ -774,7 +774,15 @@ impl PlayerMotion {
                 Reach::Near(bounds)
                     if d.iter().zip(bounds).any(|(d, bound)| d.abs() > bound)
                         || !terrain.clear_path(self.body.feet, claim, height) => {}
-                _ => return Ok(self.trusted(input, claim, trust, situation.glide)),
+                Reach::Near([across, _, _]) => {
+                    let outcome = self.trusted(input, claim, trust, situation.glide);
+                    // No more speed than it may move by.
+                    for axis in [0, 2] {
+                        self.body.velocity[axis] = self.body.velocity[axis].clamp(-across, across);
+                    }
+                    return Ok(outcome);
+                }
+                Reach::Far => return Ok(self.trusted(input, claim, trust, situation.glide)),
             }
         }
         Ok(self.simulate(input, claim, terrain, situation))
