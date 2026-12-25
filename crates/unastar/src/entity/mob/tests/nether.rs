@@ -1033,3 +1033,21 @@ fn a_priority_cooldown_holds_back_its_own_entry_only() {
         assert_eq!(target(&mut a, brute), Some(player), "24 blocks away");
     }
 }
+
+/// `behavior.nearest_attackable_target` of the brute's
+/// `important_block_destroyed_event`, which only a command gives it: it then goes
+/// for a player beyond the 12 blocks it looks at by itself.
+#[test]
+fn a_brute_told_of_a_broken_block_hunts_farther() {
+    for told in [true, false] {
+        let mut a = arena_of(233, Difficulty::Normal, GameMode::Survival, 2, |_| None);
+        a.move_player(at(14.5));
+        let player = a.player;
+        let brute = settled(&mut a, BRUTE, at(0.5));
+        if told {
+            super::villager::fire(&mut a, brute, "important_block_destroyed_event");
+        }
+        let hunts = until(&mut a, 60, |a| target(a, brute) == Some(player));
+        assert_eq!(hunts, told);
+    }
+}

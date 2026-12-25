@@ -17,6 +17,7 @@ use glam::IVec3;
 use super::{Click, actor, at, bit, int, set_state, sound};
 use crate::registry::block::StateValue;
 use crate::server::game::block_actors;
+use crate::server::game::vibration::{GameEvent, at_block};
 use crate::world::block_entity::BlockEntity;
 
 const TEMPLATE: &str = "minecraft:bell";
@@ -57,6 +58,7 @@ pub(super) fn used(world: &mut World, click: &Click) -> Option<bool> {
 fn ring(world: &mut World, pos: IVec3, direction: i32) {
     crate::entity::mob::village::alarm::bell_rang(world, pos);
     sound(world, pos.as_dvec3(), "block.bell.hit", -1);
+    at_block(world, pos, GameEvent::BlockChange, None);
     let Some(mut actor) = actor(world, pos, TEMPLATE) else {
         return;
     };

@@ -483,6 +483,16 @@ fn native_share(world: &World, target: Entity, cause: ActorDamageCause) -> f32 {
         .map_or(1.0, |witch| witch.magic_damage_share)
 }
 
+/// Whether `entity` is a projectile, which has no health for a condition to take:
+/// what would hurt it ends it. Provisional: that lava takes an arrow, the one
+/// projectile with a condition, at once is not measured.
+fn is_arrow_like(world: &World, entity: Entity) -> bool {
+    world
+        .get::<crate::entity::components::Projectile>(entity)
+        .is_some()
+        && world.get::<Health>(entity).is_none()
+}
+
 /// Whether `entity` carries the `FIRE_IMMUNE` flag (`minecraft:fire_immune`).
 pub fn fire_immune(world: &World, entity: Entity) -> bool {
     world
@@ -585,6 +595,10 @@ pub fn hurt_on_condition(
                 entity,
                 other: None,
             });
+            if passes && is_arrow_like(world, entity) {
+                world.despawn(entity);
+                break;
+            }
             if passes {
                 hurt_mob(
                     world,
