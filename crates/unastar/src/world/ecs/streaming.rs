@@ -20,6 +20,7 @@
 //! the next time it is sent or requested.
 
 use std::collections::HashMap;
+use std::ops::Range;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
@@ -37,16 +38,13 @@ use tokio::sync::mpsc;
 use tracing::{debug, error, info, warn};
 
 use super::blob_cache::Blob;
-use super::generation_worker::ChunkGenerationWorker;
+use super::generation_worker::{ChunkGenerationWorker, ColumnSource};
 use super::manager::ChunkManager;
 use crate::registry::block::BlockNetworkIds;
 use crate::server::game::maps::UnsavedMaps;
 use crate::storage::{ChunkColumn, StorageError};
-use crate::world::chunk::{ChunkRevision, HeightMapType, MIN_Y};
-use crate::world::{Chunk, ChunkPos, SUBCHUNK_COUNT};
-
-/// Lowest sub-chunk index of the column (`MIN_Y / 16`).
-const LOWEST_SUBCHUNK: i32 = MIN_Y >> 4;
+use crate::world::chunk::{ChunkRevision, HeightMapType};
+use crate::world::{Chunk, ChunkPos};
 
 // =============================================================================
 // Network encoding, once per chunk revision
@@ -57,6 +55,8 @@ const LOWEST_SUBCHUNK: i32 = MIN_Y >> 4;
 #[derive(Debug)]
 pub struct EncodedColumn {
     revision: ChunkRevision,
+    /// Index of the lowest sub-chunk of the chunk's dimension.
+    lowest: i32,
     highest_subchunk: u16,
     biomes: Bytes,
     /// The biomes for a client with a blob cache: without the closing count
@@ -84,9 +84,12 @@ impl EncodedColumn {
     /// Encode `chunk` as the contents of `revision` (a copy of the chunk at
     /// that revision, encoded away from the original).
     pub(crate) fn encode_as(chunk: &Chunk, ids: BlockNetworkIds, revision: ChunkRevision) -> Self {
-        let mut subchunks: Vec<EncodedSubChunk> = (0..i32::from(SUBCHUNK_COUNT))
-            .map(|index| {
-                let sub_y = LOWEST_SUBCHUNK + index;
+        // What the client counts and is sent starts at the lowest block of
+        // the dimension, not at the lowest there is memory for.
+        let bounds = chunk.block_bounds();
+        let (lowest, end) = (bounds.start >> 4, bounds.end >> 4);
+        let mut subchunks: Vec<EncodedSubChunk> = (lowest..end)
+            .map(|sub_y| {
                 let empty =
                     chunk.is_subchunk_empty(sub_y) && !chunk.has_block_entities_in_subchunk(sub_y);
                 let payload = (!empty).then(|| {
@@ -99,12 +102,14 @@ impl EncodedColumn {
                 }
             })
             .collect();
-        let highest_subchunk = chunk.highest_subchunk();
+        let below = (lowest - (Chunk::STORAGE.start >> 4)) as u16;
+        let highest_subchunk = chunk.highest_subchunk().saturating_sub(below);
         let requested = usize::from(highest_subchunk).min(subchunks.len());
         estimate_wire_bytes(&mut subchunks[..requested]);
-        let biomes = Bytes::from(chunk.encode_biomes());
+        let biomes = Bytes::from(chunk.encode_own_biomes());
         Self {
             revision,
+            lowest,
             highest_subchunk,
             biome_blob: Blob::new(biomes.slice(..biomes.len() - BORDER_BLOCKS)),
             biomes,
@@ -120,7 +125,7 @@ impl EncodedColumn {
     /// Estimated bytes on the wire (compressed) of the answer for sub-chunk
     /// `sub_y`: its share of the column's answers compressed together.
     pub fn subchunk_wire_bytes(&self, sub_y: i32) -> usize {
-        usize::try_from(sub_y - LOWEST_SUBCHUNK)
+        usize::try_from(sub_y - self.lowest)
             .ok()
             .and_then(|index| self.subchunks.get(index))
             .map_or(ENTRY_OVERHEAD, |sub| sub.wire_bytes)
@@ -172,7 +177,7 @@ impl EncodedColumn {
         sub_y: i32,
         offset: SubChunkPacketPayloadSubChunkPosOffset,
     ) -> Option<SubChunkPacketPayloadSubChunkPacketData> {
-        let index = usize::try_from(sub_y - LOWEST_SUBCHUNK).ok()?;
+        let index = usize::try_from(sub_y - self.lowest).ok()?;
         let sub = self.subchunks.get(index)?;
         Some(SubChunkPacketPayloadSubChunkPacketData {
             sub_chunk_pos_offset: offset,
@@ -282,7 +287,7 @@ impl ChunkNetCache {
             .as_ref()
             .filter(|encoded| encoded.is_current(chunk))
             .and_then(|encoded| {
-                let index = usize::try_from(sub_y - LOWEST_SUBCHUNK).ok()?;
+                let index = usize::try_from(sub_y - encoded.lowest).ok()?;
                 encoded.subchunks.get(index)?.payload.as_ref()
             })
             .is_some_and(|blob| blob.id == id)
@@ -996,7 +1001,7 @@ impl ColumnLoads {
                 pool,
                 slots: self.generating.clone(),
                 cap: manager.generation_threads() * PENDING_GENERATIONS_PER_WORKER,
-                dimension: manager.dimension(),
+                source: manager.column_source(),
             },
             None => OnMiss::Inline {
                 pipeline: manager.pipeline().clone(),
@@ -1004,6 +1009,7 @@ impl ColumnLoads {
             },
         };
         let dimension = manager.dimension();
+        let build = manager.build_range();
         let tx = self.tx.clone();
         let stats = stats.clone();
         self.state.insert(pos, LoadState::Reading);
@@ -1021,11 +1027,11 @@ impl ColumnLoads {
             let event = match stored {
                 Ok(Some(column)) => {
                     stats.read.record(started.elapsed());
-                    ready(pos, column, true, ids, stats).await
+                    ready(pos, column, true, build, ids, stats).await
                 }
                 Ok(None) => {
                     stats.missed.record(started.elapsed());
-                    on_miss.generate(pos, ids, stats).await
+                    on_miss.generate(pos, build, ids, stats).await
                 }
                 Err(error) => LoadEvent::Failed(pos, error.into()),
             };
@@ -1046,7 +1052,8 @@ impl ColumnLoads {
             warn!(chunk = ?pos, "Chunk generation pool is unavailable");
             return false;
         };
-        let Some(receiver) = pool.generate(pos.0, pos.1, None, manager.dimension()) else {
+        let build = manager.build_range();
+        let Some(receiver) = pool.generate(pos.0, pos.1, None, manager.column_source()) else {
             warn!(chunk = ?pos, "Chunk generation pool is unavailable");
             return false;
         };
@@ -1056,7 +1063,7 @@ impl ColumnLoads {
         slots.fetch_add(1, Ordering::AcqRel);
         self.state.insert(pos, LoadState::Generating);
         spawn_job(manager.runtime(), async move {
-            let event = pool_column(pos, receiver, &slots, ids, stats).await;
+            let event = pool_column(pos, receiver, &slots, build, ids, stats).await;
             let _ = tx.send(event);
         });
         true
@@ -1106,7 +1113,7 @@ enum OnMiss {
         pool: ChunkGenerationWorker,
         slots: Arc<AtomicUsize>,
         cap: usize,
-        dimension: i32,
+        source: ColumnSource,
     },
 }
 
@@ -1114,6 +1121,7 @@ impl OnMiss {
     async fn generate(
         self,
         pos: (i32, i32),
+        build: Range<i32>,
         ids: BlockNetworkIds,
         stats: StreamStats,
     ) -> LoadEvent {
@@ -1125,7 +1133,7 @@ impl OnMiss {
                 {
                     Ok(Ok(column)) => {
                         stats.generated.record(started.elapsed());
-                        ready(pos, column, false, ids, stats).await
+                        ready(pos, column, false, build, ids, stats).await
                     }
                     Ok(Err(failure)) => LoadEvent::Failed(pos, failure),
                     Err(error) => {
@@ -1137,7 +1145,7 @@ impl OnMiss {
                 pool,
                 slots,
                 cap,
-                dimension,
+                source,
             } => {
                 let reserved = slots
                     .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
@@ -1147,14 +1155,14 @@ impl OnMiss {
                 if !reserved {
                     return LoadEvent::Missing(pos);
                 }
-                let Some(receiver) = pool.generate(pos.0, pos.1, None, dimension) else {
+                let Some(receiver) = pool.generate(pos.0, pos.1, None, source) else {
                     slots.fetch_sub(1, Ordering::AcqRel);
                     return LoadEvent::Failed(
                         pos,
                         LoadFailure::Generation("the generation pool shut down".into()),
                     );
                 };
-                pool_column(pos, receiver, &slots, ids, stats).await
+                pool_column(pos, receiver, &slots, build, ids, stats).await
             }
         }
     }
@@ -1165,6 +1173,7 @@ async fn pool_column(
     pos: (i32, i32),
     receiver: tokio::sync::oneshot::Receiver<super::generation_worker::ChunkLoadResult>,
     slots: &AtomicUsize,
+    build: Range<i32>,
     ids: BlockNetworkIds,
     stats: StreamStats,
 ) -> LoadEvent {
@@ -1174,7 +1183,7 @@ async fn pool_column(
     match result {
         Ok(Ok((column, stored))) => {
             stats.generated.record(started.elapsed());
-            ready(pos, column, stored, ids, stats).await
+            ready(pos, column, stored, build, ids, stats).await
         }
         Ok(Err(error)) => LoadEvent::Failed(pos, LoadFailure::Generation(error.to_string())),
         Err(_) => LoadEvent::Failed(
@@ -1196,16 +1205,38 @@ pub(crate) fn generate_inline(
         .map_err(|error| LoadFailure::Generation(error.to_string()))
 }
 
-/// Encodes `column` on the blocking pool and wraps it as a finished load.
+/// Cuts a stored chunk to the heights `build` of its dimension, and says so,
+/// once, when one had something outside. That stays in storage.
+pub(super) fn cut_stored(chunk: &mut Chunk, build: &Range<i32>) {
+    static SAID: std::sync::Once = std::sync::Once::new();
+    if chunk.confine_stored(build) {
+        SAID.call_once(|| {
+            warn!(
+                chunk = ?(chunk.x, chunk.z),
+                ?build,
+                "Stored columns have blocks outside their dimension's heights: saved, not shown"
+            );
+        });
+    }
+}
+
+/// Encodes `column`, cut to the heights `build` of its dimension, on the
+/// blocking pool and wraps it as a finished load.
 async fn ready(
     pos: (i32, i32),
-    column: ChunkColumn,
+    mut column: ChunkColumn,
     stored: bool,
+    build: Range<i32>,
     ids: BlockNetworkIds,
     stats: StreamStats,
 ) -> LoadEvent {
     let encoded = tokio::task::spawn_blocking(move || {
         let started = Instant::now();
+        if stored {
+            cut_stored(&mut column.chunk, &build);
+        } else {
+            column.chunk.confine(&build);
+        }
         let encoded = EncodedColumn::encode(&column.chunk, ids);
         stats.encoded.record(started.elapsed());
         (column, encoded)
@@ -1366,7 +1397,10 @@ pub fn log_stream_stats(stats: Res<StreamStats>, loads: Res<ColumnLoads>, mut ti
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::world::chunk::blocks;
+    use crate::world::chunk::{MIN_Y, SUBCHUNK_COUNT, blocks};
+
+    /// The lowest sub-chunk of the Overworld.
+    const LOWEST_SUBCHUNK: i32 = MIN_Y >> 4;
 
     #[test]
     fn an_unloadable_column_message_names_it_and_says_it_is_kept() {

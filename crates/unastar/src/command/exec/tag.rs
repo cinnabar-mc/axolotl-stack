@@ -59,7 +59,7 @@ pub fn run(ctx: &mut CommandContext<'_>, args: TagArgs) -> CommandResult {
 fn targets(
     ctx: &mut CommandContext<'_>,
     entity: &WildcardTarget,
-) -> Result<Vec<Entity>, CommandOutput> {
+) -> Result<Vec<ActorRef>, CommandOutput> {
     match &entity.0 {
         Some(target) => ctx.entities(Some(target)),
         None => {
@@ -74,14 +74,14 @@ fn targets(
 
 fn change(
     ctx: &mut CommandContext<'_>,
-    targets: &[Entity],
+    targets: &[ActorRef],
     action: TagChange,
     tag: &str,
 ) -> CommandResult {
     let held_before = anyone_has(ctx.world, tag);
     let mut changed = Vec::new();
     for &target in targets {
-        let mut tags = ctx.world.get::<Tags>(target).cloned().unwrap_or_default();
+        let mut tags = ctx.get::<Tags>(target).cloned().unwrap_or_default();
         let done = match action {
             TagChange::Add if !tags.contains(tag) => {
                 tags.0.push(tag.to_owned());
@@ -94,7 +94,9 @@ fn change(
             _ => false,
         };
         if done {
-            ctx.world.entity_mut(target).insert(tags);
+            ctx.at(target, |world, target| {
+                world.entity_mut(target).insert(tags);
+            });
             changed.push(target);
         }
     }
@@ -134,19 +136,21 @@ fn change(
     Ok(output)
 }
 
-fn anyone_has(world: &mut World, tag: &str) -> bool {
-    let mut query = world.query::<&Tags>();
-    query.iter(world).any(|tags| tags.contains(tag))
+fn anyone_has(world: &World, tag: &str) -> bool {
+    crate::dimension::worlds(world).any(|world| {
+        world
+            .try_query::<&Tags>()
+            .is_some_and(|mut tagged| tagged.iter(world).any(|tags| tags.contains(tag)))
+    })
 }
 
 /// Measured: several targets list each distinct tag once, last target
 /// first (`@e[r=16]` matching the player, then two cows tagged `herd`, lists
 /// "herd, builder, second"). [INFERENCE] The order beyond that capture.
-fn list(ctx: &mut CommandContext<'_>, targets: &[Entity]) -> CommandResult {
+fn list(ctx: &mut CommandContext<'_>, targets: &[ActorRef]) -> CommandResult {
     let mut tags: Vec<String> = Vec::new();
     for &target in targets.iter().rev() {
         for tag in ctx
-            .world
             .get::<Tags>(target)
             .map(|t| t.0.clone())
             .unwrap_or_default()

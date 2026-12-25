@@ -173,6 +173,29 @@ impl Waits {
         std::iter::from_fn(|| self.pop(chunk, now)).collect()
     }
 
+    /// Every position that waits and the ticks it still does.
+    pub(crate) fn left(&self, world: &World) -> Vec<(IVec3, u64)> {
+        let clock = world
+            .get_resource::<ChunkOrder>()
+            .map(|order| order.clock.clone())
+            .unwrap_or_default();
+        let mut left = Vec::new();
+        for (chunk, waits) in &self.due {
+            let now = clock.of(*chunk);
+            for (at, these) in waits {
+                let ticks = at.saturating_sub(now);
+                left.extend(these.iter().map(|pos| (*pos, ticks)));
+            }
+        }
+        left
+    }
+
+    /// Whether something in `chunk` is due by `now`.
+    pub(crate) fn is_due(&self, chunk: Column, now: u64) -> bool {
+        let first = self.due.get(&chunk).and_then(BTreeMap::first_key_value);
+        first.is_some_and(|(at, _)| *at <= now)
+    }
+
     /// The chunks something waits in.
     #[cfg(test)]
     pub(crate) fn chunks(&self) -> Vec<Column> {
@@ -206,9 +229,9 @@ impl Waits {
 pub(crate) fn install(world: &mut World) {
     world.init_resource::<ChunkOrder>();
     world.init_resource::<falling::GravityChecks>();
+    world.init_resource::<scheduled::ScheduledBlocks>();
     world.add_observer(chunk_loaded);
     world.add_observer(chunk_unloaded);
-    scheduled::install(world);
 }
 
 /// Observer: what waits in a chunk that is back counts as loaded again.

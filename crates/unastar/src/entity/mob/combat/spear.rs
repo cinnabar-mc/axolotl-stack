@@ -18,7 +18,7 @@
 //! what a client says, and one step longer than [`MAX_STEP`] starts anew: whoever
 //! was teleported did not run.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
@@ -31,8 +31,7 @@ use super::enchant::{WeaponHit, after_hurt, deal, typed_bonus, weapon_level};
 use super::{Hit, melee as mob_melee};
 use crate::ecs::resources::TickCounter;
 use crate::entity::components::{
-    GameMode, Health, Hunger, PhysicsBody, Player, PlayerInput, PlayerState, Position, Rotation,
-    Velocity,
+    GameMode, Health, Hunger, PhysicsBody, Player, PlayerState, Position, Rotation, Velocity,
 };
 use crate::entity::mob::ai::targeting::Candidate;
 use crate::entity::mob::components::{AttackConfig, KnockbackPower, UseKineticWeaponGoal};
@@ -41,6 +40,7 @@ use crate::entity::mob::gear::mainhand;
 use crate::entity::mob::net::sound::play_level_sound;
 use crate::entity::mob::state::{AttackTarget, Dead};
 use crate::entity::mob::{MobKind, constants::TICKS_PER_SECOND};
+use crate::entity::player_life::authority::PlayerMotion;
 use crate::entity::player_life::hurt::push_player;
 use crate::entity::projectile::{segment_entry, view_direction};
 use crate::entity::riding;
@@ -65,14 +65,56 @@ const LUNGE_FOOD: i32 = 7;
 /// The farthest any spear reaches, whatever a pack authors.
 const MAX_REACH: f64 = 16.0;
 
+/// Where somebody was in the last ticks, oldest first.
+#[derive(Debug, Clone, Default)]
+struct Path(VecDeque<DVec3>);
+
+impl Path {
+    /// It is at `at` now; its velocity in blocks a second.
+    fn step(&mut self, at: DVec3) -> DVec3 {
+        let path = &mut self.0;
+        let ran = path.back().is_none_or(|last| last.distance(at) <= MAX_STEP);
+        if !ran {
+            path.clear();
+        }
+        path.push_back(at);
+        if path.len() > STEPS + 1 {
+            path.pop_front();
+        }
+        let steps = path.len() - 1;
+        if steps == 0 {
+            return DVec3::ZERO;
+        }
+        (at - path[0]) / steps as f64 * f64::from(TICKS_PER_SECOND)
+    }
+}
+
+/// The players' ways while somebody charges, and their velocities by them: what a
+/// client says of its speed would spare it a hit.
+#[derive(Resource, Debug, Default)]
+struct Ways(HashMap<Entity, (Path, DVec3)>);
+
+/// Follow every player one tick further.
+fn follow_players(world: &mut World) {
+    let mut players = world.query_filtered::<(Entity, &Position), With<Player>>();
+    let at: Vec<(Entity, DVec3)> = players.iter(world).map(|(p, at)| (p, at.0)).collect();
+    let mut before = std::mem::take(&mut world.get_resource_or_init::<Ways>().0);
+    let ways = at.into_iter().map(|(player, at)| {
+        let (mut path, _) = before.remove(&player).unwrap_or_default();
+        let velocity = path.step(at);
+        (player, (path, velocity))
+    });
+    let ways = Ways(ways.collect());
+    world.insert_resource(ways);
+}
+
 /// Somebody holds a spear out.
 #[derive(Component, Debug, Clone)]
 #[component(storage = "SparseSet")]
 pub struct Charging {
     /// The server tick it was raised.
     pub since: u64,
-    /// Where the holder was in the last ticks, oldest first.
-    path: VecDeque<DVec3>,
+    path: Path,
     /// Who was hit lately, and when.
     hit: Vec<(Entity, u64)>,
 }
@@ -81,29 +123,9 @@ impl Charging {
     pub fn new(since: u64) -> Self {
         Self {
             since,
-            path: VecDeque::new(),
+            path: Path::default(),
             hit: Vec::new(),
         }
-    }
-
-    /// The holder is at `at` now; its velocity in blocks a second.
-    fn step(&mut self, at: DVec3) -> DVec3 {
-        let ran = self
-            .path
-            .back()
-            .is_none_or(|last| last.distance(at) <= MAX_STEP);
-        if !ran {
-            self.path.clear();
-        }
-        self.path.push_back(at);
-        if self.path.len() > STEPS + 1 {
-            self.path.pop_front();
-        }
-        let steps = self.path.len() - 1;
-        if steps == 0 {
-            return DVec3::ZERO;
-        }
-        (at - self.path[0]) / steps as f64 * f64::from(TICKS_PER_SECOND)
     }
 
     /// Whether `target` can be hit at `now`; from then on not for a while.
@@ -176,8 +198,10 @@ pub fn tick_charges(world: &mut World) {
         .iter(world)
         .collect();
     if holders.is_empty() {
+        world.remove_resource::<Ways>();
         return;
     }
+    follow_players(world);
     let now = world.resource::<TickCounter>().current;
     let lances: Vec<Lance> = holders
         .into_iter()
@@ -233,7 +257,7 @@ fn lance(world: &mut World, holder: Entity, now: u64) -> Option<Lance> {
     };
     let velocity = {
         let mut charging = world.get_mut::<Charging>(holder)?;
-        let velocity = charging.step(of.pos);
+        let velocity = charging.path.step(of.pos);
         (velocity, charging.since)
     };
     let (velocity, since) = velocity;
@@ -285,34 +309,24 @@ fn bodies(world: &mut World) -> Vec<(Entity, Aabb, DVec3)> {
         .iter(world)
         .map(|(mob, feet, body, velocity)| {
             let aabb = Aabb::from_feet(feet.0, body.width, body.height);
-            (mob, aabb, velocity.map_or(DVec3::ZERO, |v| v.0))
+            let velocity = velocity.map_or(DVec3::ZERO, |v| v.0);
+            (mob, aabb, velocity * f64::from(TICKS_PER_SECOND))
         })
         .collect();
-    let mut players = world.query_filtered::<(
-        Entity,
-        &Position,
-        Option<&PlayerInput>,
-        Option<&GameMode>,
-        &Health,
-    ), With<Player>>();
+    let mut players =
+        world.query_filtered::<(Entity, &Position, Option<&GameMode>, &Health), With<Player>>();
     out.extend(
         players
             .iter(world)
             .filter(|(.., mode, health)| *mode != Some(&GameMode::Spectator) && !health.is_dead())
-            .map(|(player, eye, input, ..)| {
-                // A client reports this: it counts for no more than a run.
-                let velocity = input.map_or(DVec3::ZERO, |input| input.velocity);
-                let velocity = if velocity.is_finite() {
-                    velocity.clamp_length_max(1.0)
-                } else {
-                    DVec3::ZERO
-                };
+            .map(|(player, eye, ..)| {
+                let way = world
+                    .get_resource::<Ways>()
+                    .and_then(|ways| ways.0.get(&player));
+                let velocity = way.map_or(DVec3::ZERO, |(_, velocity)| *velocity);
                 (player, crate::server::game::player_box(eye.0), velocity)
             }),
     );
-    for (.., velocity) in &mut out {
-        *velocity *= f64::from(TICKS_PER_SECOND);
-    }
     out
 }
 
@@ -435,9 +449,13 @@ pub fn lunge(world: &mut World, player: Entity, weapon: &ItemStack) {
     ) else {
         return;
     };
+    // The copy glides on after a client only said that it stopped.
     let gliding = world
         .get::<PlayerState>(player)
-        .is_some_and(|state| state.gliding);
+        .is_some_and(|state| state.gliding)
+        || world
+            .get::<PlayerMotion>(player)
+            .is_some_and(|motion| motion.body.gliding);
     let fed = world.get::<GameMode>(player) == Some(&GameMode::Creative)
         || world
             .get::<Hunger>(player)
@@ -479,14 +497,14 @@ mod tests {
     #[test]
     fn a_teleport_is_no_run() {
         let mut charging = Charging::new(0);
-        assert_eq!(charging.step(DVec3::ZERO), DVec3::ZERO);
-        let speed = charging.step(DVec3::X * 0.3);
+        assert_eq!(charging.path.step(DVec3::ZERO), DVec3::ZERO);
+        let speed = charging.path.step(DVec3::X * 0.3);
         assert!((speed.x - 6.0).abs() < 1e-9);
         // Two inputs in one tick and none in the next count as two ticks' run.
-        charging.step(DVec3::X * 0.9);
-        let speed = charging.step(DVec3::X * 0.9);
+        charging.path.step(DVec3::X * 0.9);
+        let speed = charging.path.step(DVec3::X * 0.9);
         assert!((speed.x - 6.0).abs() < 1e-9);
-        assert_eq!(charging.step(DVec3::X * 50.0), DVec3::ZERO);
-        assert_eq!(charging.step(DVec3::NAN), DVec3::ZERO);
+        assert_eq!(charging.path.step(DVec3::X * 50.0), DVec3::ZERO);
+        assert_eq!(charging.path.step(DVec3::NAN), DVec3::ZERO);
     }
 }

@@ -374,14 +374,6 @@ pub const DASH_COOLDOWN_TIME: f32 = 1.0;
 /// `horizontal_momentum` and `vertical_momentum` 1.
 pub const DASH_MOMENTUM: f32 = 1.0;
 
-// minecraft:free_camera_controlled (Mojang form
-// `minecraft_free_camera_controlled.form.json`)
-
-/// `backwards_movement_modifier` 0.5.
-pub const FREE_CAMERA_BACKWARDS: f32 = 0.5;
-/// `strafe_speed_modifier` 0.4.
-pub const FREE_CAMERA_STRAFE: f32 = 0.4;
-
 // minecraft:strength (Mojang form `minecraft_strength.form.json`)
 
 /// `max` 5.
@@ -576,6 +568,13 @@ pub const SEND_EVENT_MAX_ACTIVATION_RANGE: f32 = 32.0;
 /// The default every published goal gives `speed_multiplier`.
 pub const FOLLOW_TARGET_CAPTAIN_SPEED_MULTIPLIER: f32 = 1.0;
 
+// minecraft:economy_trade_table (Mojang form `minecraft_economy_trade_table.form.json`)
+
+pub const ECONOMY_TRADE_HERO_DEMAND_DISCOUNT: i32 = -4;
+pub const ECONOMY_TRADE_MAX_NEARBY_CURED_DISCOUNT: i32 = -200;
+pub const ECONOMY_TRADE_NEARBY_CURED_DISCOUNT: i32 = -20;
+pub const ECONOMY_TRADE_SHOW_TRADE_SCREEN: bool = true;
+
 // minecraft:trail (Mojang form `minecraft_trail.form.json`)
 
 /// `block_type` air.
@@ -684,6 +683,11 @@ pub const GROUP_SIZE_RADIUS: f32 = 16.0;
 /// `sensor_radius` 16 blocks.
 pub const BLOCK_SENSOR_RADIUS: f32 = 16.0;
 
+// minecraft:ravager_blocked (Mojang form `minecraft_ravager_blocked.form.json`)
+
+/// `knockback_strength` 3.
+pub const RAVAGER_BLOCKED_KNOCKBACK_STRENGTH: f32 = 3.0;
+
 // minecraft:celebrate_hunt (Mojang form `minecraft_celebrate_hunt.form.json`)
 
 /// `broadcast` true.
@@ -729,7 +733,6 @@ pub const TAMEABLE_PROBABILITY: f32 = 1.0;
 
 /// `heal_amount` 1.
 pub const HEALABLE_HEAL_AMOUNT: f32 = 1.0;
-
 // minecraft:bribeable (Mojang form `minecraft_bribeable.form.json`)
 
 /// `bribe_cooldown` 2 seconds.
@@ -772,3 +775,15 @@ pub const FRICTION_MODIFIER_VALUE: f32 = 1.0;
 pub const BOUNCINESS_VALUE: f32 = 0.0;
 /// The `minecraft:air_drag_modifier` attribute, likewise.
 pub const AIR_DRAG_MODIFIER_VALUE: f32 = 1.0;
+
+// minecraft:free_camera_controlled (Mojang form `minecraft_free_camera_controlled.form.json`)
+
+/// `backwards_movement_modifier` 0.5.
+pub const FREE_CAMERA_BACKWARDS_MOVEMENT_MODIFIER: f32 = 0.5;
+/// `strafe_speed_modifier` 0.4.
+pub const FREE_CAMERA_STRAFE_SPEED_MODIFIER: f32 = 0.4;
+
+// minecraft:vertical_movement_action (Mojang form `minecraft_vertical_movement_action.form.json`)
+
+/// `vertical_velocity` 0.5.
+pub const VERTICAL_MOVEMENT_ACTION_VERTICAL_VELOCITY: f32 = 0.5;

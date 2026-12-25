@@ -105,6 +105,12 @@ pub(crate) fn turned(world: &mut World, pos: IVec3, entry: &BlockEntry, state: u
     };
     let next = read(world, pos, &other, other.state_like(entry, state));
     crate::server::game::blocks::set_block(world, pos, next, false);
+    crate::server::game::vibration::at_block(
+        world,
+        pos,
+        crate::server::game::vibration::GameEvent::BlockChange,
+        None,
+    );
     true
 }
 

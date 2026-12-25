@@ -502,6 +502,76 @@ fn a_box_too_big_for_one_item_spills_the_rest() {
     });
 }
 
+/// A box does not open while a block stands in the half block its lid needs. One
+/// that leaves that half free does not matter.
+#[test]
+fn a_box_with_a_blocked_lid_stays_shut() {
+    with_world(GameMode::Survival, |h| {
+        h.place(BOX, "minecraft:red_shulker_box", &[]);
+        let player = h.player;
+        for (above, half, opens) in [
+            ("minecraft:stone", None, false),
+            ("minecraft:smooth_stone_slab", Some("bottom"), false),
+            ("minecraft:smooth_stone_slab", Some("top"), true),
+            ("minecraft:torch", None, true),
+        ] {
+            let half = half.map(|half| ("minecraft:vertical_half", StateValue::Str(half)));
+            h.place(BOX + IVec3::Y, above, half.as_slice());
+            h.packets();
+            assert!(open(h.world(), player, BOX), "the click is used up");
+            let windows = h.world().get::<ContainerWindows>(player).unwrap();
+            assert_eq!(windows.open_id().is_some(), opens, "under {above} {half:?}");
+            let shown = h
+                .packets()
+                .iter()
+                .any(|packet| matches!(packet, McpePacketData::ContainerOpenPacket(_)));
+            assert_eq!(shown, opens, "under {above} {half:?}");
+            if opens {
+                h.close();
+            }
+        }
+    });
+}
+
+/// A dispenser places a box with all it holds, lid up, or away from it when
+/// nothing is below; with no room it keeps the box. Either way there is one.
+#[test]
+fn a_dispenser_places_a_box_with_what_it_holds() {
+    const AT: IVec3 = IVec3::new(6, 64, 6);
+    const FRONT: IVec3 = IVec3::new(7, 64, 6);
+    for (front, below, facing) in [
+        ("minecraft:air", "minecraft:stone", Some(1)),
+        ("minecraft:air", "minecraft:air", Some(5)),
+        ("minecraft:stone", "minecraft:stone", None),
+    ] {
+        with_world(GameMode::Survival, move |h| {
+            h.place(FRONT - IVec3::Y, below, &[]);
+            h.place(FRONT, front, &[]);
+            let east = [("facing_direction", StateValue::Int(5))];
+            h.place(AT, "minecraft:dispenser", &east);
+            let full = made_up(vec![entry(3, 7, "minecraft:dirt")]);
+            assert!(command_set_container_slot(h.world(), AT, 0, full));
+            triggered(h.world(), AT);
+            h.tick(4);
+
+            let kept = h.saved(AT).items.item(0).unwrap().clone();
+            assert!(collect(h.world()).is_empty(), "nothing pops out");
+            let Some(facing) = facing else {
+                assert_eq!(kept.item_id(), "minecraft:lime_shulker_box");
+                assert_eq!(contents(&kept).len(), 1);
+                assert_eq!(h.block_name(FRONT), front);
+                return;
+            };
+            assert!(kept.is_empty());
+            assert_eq!(h.block_name(FRONT), "minecraft:lime_shulker_box");
+            let placed = h.saved(FRONT);
+            assert_eq!(placed.facing, facing);
+            let dirt = placed.items.item(3).unwrap();
+            assert_eq!((dirt.item_id(), dirt.count), ("minecraft:dirt", 7));
+        });
+    }
+}
+
 /// What lies on a box or beside its lid goes with the lid, half a block and no
 /// further.
 #[test]

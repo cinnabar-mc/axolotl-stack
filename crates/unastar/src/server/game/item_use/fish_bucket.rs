@@ -41,6 +41,7 @@ use crate::item::ItemStack;
 use crate::item::enchant::{custom_name, item_tag, with_custom_name, with_item_tag};
 use crate::registry::block::LiquidKind;
 use crate::registry::collision::Aabb;
+use crate::server::game::liquids::{Poured, evaporate, place_source};
 
 /// A bucket item, the actor in it and what its sounds call it.
 struct FishBucket {
@@ -94,8 +95,9 @@ pub fn is_fish_bucket(item: &str) -> bool {
     FISH_BUCKETS.iter().any(|bucket| bucket.item == item)
 }
 
-/// A bucket's sound, at the player's feet.
-fn play(world: &World, player: Entity, verb: &str, bucket: &FishBucket) {
+/// A bucket's sound, at the player's feet, after the water it took or left.
+fn play(world: &mut World, player: Entity, verb: &str, bucket: &FishBucket) {
+    crate::server::game::blocks::together::tell(world);
     if let Some(contents) = bucket.contents
         && let Some(eye) = world.get::<Position>(player).map(|p| p.0)
     {
@@ -197,6 +199,43 @@ pub fn take(world: &mut World, player: Entity, target: Entity) -> bool {
     true
 }
 
+/// What the fish bucket `stack` is.
+fn of(stack: &ItemStack) -> Option<&'static FishBucket> {
+    FISH_BUCKETS
+        .iter()
+        .find(|bucket| bucket.item == stack.item_id())
+}
+
+/// The water of the fish bucket `stack` goes into the first of `cells` that
+/// takes it, and its mob with it; the sulfur cube, whose bucket has no water,
+/// into the first with room for a block. Which one it was and what became of
+/// the water; `None`, changing nothing, when no cell takes it or no such mob
+/// can spawn.
+pub(crate) fn pour(
+    world: &mut World,
+    stack: &ItemStack,
+    cells: &[IVec3],
+) -> Option<(IVec3, Poured)> {
+    let bucket = of(stack)?;
+    let actor = bucket.actor.name();
+    world.get_resource::<MobRegistry>()?.get(actor)?;
+    let (cell, poured) = cells.iter().find_map(|&cell| {
+        if bucket.contents.is_none() {
+            let block = Aabb::from_feet(cell.as_dvec3() + DVec3::new(0.5, 0.0, 0.5), 0.9, 0.9);
+            return (!collides_with_blocks(&*world, block)).then_some((cell, Poured::Placed));
+        }
+        Some((cell, place_source(world, cell, LiquidKind::Water)?))
+    })?;
+    let feet = cell.as_dvec3() + DVec3::new(0.5, 0.0, 0.5);
+    if let Some(mob) = release(world, actor, stack, feet) {
+        world.entity_mut(mob).insert((Persistent, Exchanged));
+        if let Some(name) = custom_name(stack) {
+            name_mob(world, mob, &name, None);
+        }
+    }
+    Some((cell, poured))
+}
+
 /// Empty the held fish bucket `stack` into the first of `cells` that takes
 /// water. Returns `false`, changing nothing, when none does, the mob cannot
 /// spawn or the player is dead.
@@ -207,57 +246,23 @@ pub fn empty(
     stack: &ItemStack,
     cells: [IVec3; 2],
 ) -> bool {
-    let Some(bucket) = FISH_BUCKETS
-        .iter()
-        .find(|bucket| bucket.item == stack.item_id())
-    else {
+    if !can_use(world, player) {
         return false;
-    };
+    }
     let Some(empty) = crate::server::game::world_stack(world, "minecraft:bucket", 1) else {
         return false;
     };
-    if !can_use(world, player) || !pour(world, stack, &cells) {
+    let Some((cell, poured)) = pour(world, stack, &cells) else {
         return false;
+    };
+    if poured == Poured::Evaporated {
+        evaporate::fizz(world, cell);
     }
-    play(world, player, "empty", bucket);
+    if let Some(bucket) = of(stack) {
+        play(world, player, "empty", bucket);
+    }
     if world.get::<GameMode>(player) != Some(&GameMode::Creative) {
         set_slot(world, player, slot, empty);
-    }
-    true
-}
-
-/// Empty the fish bucket `stack` into the first of `cells` that takes water,
-/// whoever holds it. Returns `false`, changing nothing, when none does or the
-/// mob cannot spawn.
-pub(crate) fn pour(world: &mut World, stack: &ItemStack, cells: &[IVec3]) -> bool {
-    let Some(bucket) = FISH_BUCKETS
-        .iter()
-        .find(|bucket| bucket.item == stack.item_id())
-    else {
-        return false;
-    };
-    let actor = bucket.actor.name();
-    if world
-        .get_resource::<MobRegistry>()
-        .is_none_or(|mobs| mobs.get(actor).is_none())
-    {
-        return false;
-    }
-    let Some(cell) = cells.iter().copied().find(|&cell| {
-        if bucket.contents.is_none() {
-            let block = Aabb::from_feet(cell.as_dvec3() + DVec3::new(0.5, 0.0, 0.5), 0.9, 0.9);
-            return !collides_with_blocks(&*world, block);
-        }
-        crate::server::game::liquids::place_source(world, cell, LiquidKind::Water)
-    }) else {
-        return false;
-    };
-    let feet = cell.as_dvec3() + DVec3::new(0.5, 0.0, 0.5);
-    if let Some(mob) = release(world, actor, stack, feet) {
-        world.entity_mut(mob).insert((Persistent, Exchanged));
-        if let Some(name) = custom_name(stack) {
-            name_mob(world, mob, &name, None);
-        }
     }
     true
 }

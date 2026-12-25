@@ -16,21 +16,27 @@ mod avoid_block;
 pub(crate) mod ball;
 pub(crate) mod barter;
 mod beg;
+mod block_seat;
 mod break_door;
 mod breeze;
 pub(crate) mod caravan;
 pub(crate) mod carry;
 mod climb;
 mod control;
+mod courtship;
 pub(crate) mod crossbow;
+mod defend;
+mod deliver;
 mod dig;
 mod dolphin;
 mod eat_block;
 mod effect_aura;
+mod farm;
 mod flee_sun;
 mod flight;
 pub(crate) mod flower;
 pub mod fly;
+mod follow_mob;
 mod fox;
 mod frog;
 mod glide;
@@ -41,6 +47,7 @@ mod group;
 mod guardian;
 pub mod hop;
 mod hover;
+mod interest;
 mod jump_to_block;
 pub(crate) mod land;
 mod leap;
@@ -51,9 +58,11 @@ mod mount;
 mod move_to_block;
 pub(crate) mod nearby;
 mod ocelot_attack;
+mod open_door;
 mod owner;
 mod panda;
 mod path;
+mod patrol;
 mod pickup;
 pub(crate) mod play_dead;
 mod potion;
@@ -61,15 +70,19 @@ mod pounce;
 mod prioritized;
 mod pull_in;
 mod raid_garden;
+mod raider;
 mod ram;
 mod ranged;
 mod ride_tamed;
+mod roar;
 pub mod roost;
 pub mod sensing;
+mod share;
 pub(crate) mod shore;
 pub mod silverfish;
 pub(crate) mod sit;
 mod skip;
+mod soar;
 mod spear;
 pub(crate) mod spell;
 mod swim;
@@ -79,6 +92,8 @@ pub(crate) mod targeting;
 mod timer_flags;
 pub(crate) mod transport;
 mod turns;
+mod villager;
+pub(crate) mod warden;
 
 pub(crate) use self::control::wrap_degrees;
 pub(crate) use raid_garden::Appetite;
@@ -165,6 +180,18 @@ impl MobBrain {
     /// Not known while the mob itself thinks.
     pub fn is_panicking(&self) -> bool {
         self.selector.is_running(Goal::Panic.id())
+    }
+
+    /// Whether the mob runs from someone (`behavior.avoid_mob_type`, the
+    /// `is_avoiding_mobs` filter). Not known while the mob itself thinks.
+    pub fn is_avoiding(&self) -> bool {
+        self.selector.is_running(Goal::AvoidMobType.id())
+    }
+
+    /// Whether the mob goes to a block to sit on, or sits on it (tests).
+    #[cfg(test)]
+    pub fn seeks_a_seat(&self) -> bool {
+        self.selector.is_running(Goal::SitOnBlock.id())
     }
 
     /// The path searches its goals have made (tests).
@@ -256,6 +283,13 @@ struct Deferred {
     caravans: Vec<(Entity, caravan::CaravanWork)>,
     /// Potions taken in hand and drunk.
     potions: Vec<(Entity, potion::PotionWork)>,
+    /// Members of a patrol whose target came near.
+    alarms: Vec<(Entity, patrol::Alarm)>,
+    /// Mobs whose roar goes out, and villagers that let a firework off.
+    roars: Vec<Entity>,
+    fireworks: Vec<Entity>,
+    /// What traders hold up.
+    interests: Vec<(Entity, interest::InterestWork)>,
     /// Crossbows being loaded.
     crossbows: Vec<(Entity, crossbow::CrossbowWork)>,
     /// Spears raised and lowered.
@@ -273,19 +307,36 @@ struct Deferred {
     spells: Vec<(Entity, spell::SpellWork)>,
     /// Items admired and traded.
     hands: Vec<(Entity, HandWork)>,
+    /// Villagers lying down and getting up.
+    beds: Vec<(Entity, super::village::bed::BedWork)>,
+    /// Villagers finding a mate and having children.
+    loves: Vec<(Entity, super::village::love::LoveWork)>,
+    /// Food thrown to others.
+    shares: Vec<(Entity, share::ShareWork)>,
+    /// Work on fields and at composters.
+    farms: Vec<(Entity, crate::server::game::farming::FarmWork)>,
     /// Bees going into the hive at a block.
     hives: Vec<(Entity, glam::IVec3)>,
     /// Beams heard and felt, and players cursed.
     beams: Vec<(Entity, super::combat::beam::BeamWork)>,
     /// Charges through the water that hit `(mob, target)`.
     charges: Vec<(Entity, Entity)>,
+    /// Carried items thrown to somebody.
+    throws: Vec<(Entity, deliver::Throw)>,
+    /// Wardens roaring, smelling, striking and gone.
+    wardens: Vec<(Entity, warden::WardenWork)>,
     /// What foxes, pandas and sniffers do to the world.
     land: Vec<(Entity, land::LandWork)>,
     /// Containers looked into and left.
     transport: Vec<(Entity, transport::TransportWork)>,
 }
 
-type BrainQuery = (Entity, Ref<'static, DefinitionState>, Has<Dead>);
+type BrainQuery = (
+    Entity,
+    Ref<'static, DefinitionState>,
+    Ref<'static, MobBrain>,
+    Has<Dead>,
+);
 type ViewQuery = (
     Entity,
     &'static Position,
@@ -299,7 +350,7 @@ type ViewQuery = (
 #[allow(clippy::type_complexity)]
 pub fn tick_mob_ai(
     world: &mut World,
-    brains: &mut QueryState<BrainQuery, (With<MobKind>, With<MobBrain>)>,
+    brains: &mut QueryState<BrainQuery, With<MobKind>>,
     views: &mut QueryState<ViewQuery, With<MobKind>>,
     players: &mut QueryState<(Entity, &Position, &Rotation), With<Player>>,
     items: &mut QueryState<(Entity, &Position), With<DroppedItem>>,
@@ -309,11 +360,12 @@ pub fn tick_mob_ai(
     scratch.mobs.clear();
     scratch
         .mobs
-        .extend(brains.iter(world).map(|(entity, definition, dead)| {
+        .extend(brains.iter(world).map(|(entity, definition, brain, dead)| {
             let turn = if dead {
                 Turn::Die
             } else {
-                Turn::Think(definition.is_changed())
+                // A brain given later knows none of its goals yet either.
+                Turn::Think(definition.is_changed() || brain.is_added())
             };
             (entity, turn)
         }));
@@ -432,6 +484,18 @@ pub fn tick_mob_ai(
     for (entity, work) in deferred.potions.drain(..) {
         potion::finish(world, entity, work);
     }
+    for (entity, alarm) in deferred.alarms.drain(..) {
+        patrol::alert(world, entity, &alarm);
+    }
+    for entity in deferred.roars.drain(..) {
+        super::combat::roar::roar(world, entity);
+    }
+    for entity in deferred.fireworks.drain(..) {
+        raider::let_off(world, entity);
+    }
+    for (entity, work) in deferred.interests.drain(..) {
+        interest::finish(world, entity, work);
+    }
     for (entity, work) in deferred.crossbows.drain(..) {
         crossbow::finish(world, entity, work);
     }
@@ -457,6 +521,18 @@ pub fn tick_mob_ai(
             HandWork::Trade => barter::trade(world, entity),
         }
     }
+    for (entity, work) in deferred.beds.drain(..) {
+        super::village::bed::finish(world, entity, work);
+    }
+    for (entity, work) in deferred.loves.drain(..) {
+        super::village::love::finish(world, entity, work);
+    }
+    for (entity, work) in deferred.shares.drain(..) {
+        share::finish(world, entity, work);
+    }
+    for (entity, work) in deferred.farms.drain(..) {
+        crate::server::game::farming::finish(world, entity, work);
+    }
     for (bee, hive) in deferred.hives.drain(..) {
         crate::server::game::utility::bee_returned(world, bee, hive);
     }
@@ -465,6 +541,12 @@ pub fn tick_mob_ai(
     }
     for (mob, target) in deferred.charges.drain(..) {
         super::combat::charge::hit(world, mob, target);
+    }
+    for (entity, throw) in deferred.throws.drain(..) {
+        deliver::throw_item(world, entity, throw);
+    }
+    for (entity, work) in deferred.wardens.drain(..) {
+        warden::finish(world, entity, work);
     }
     for (entity, work) in deferred.land.drain(..) {
         land::finish(world, entity, work);
@@ -477,6 +559,16 @@ pub fn tick_mob_ai(
     }
     effect_aura::tick_effect_auras(world, &scratch.mobs, &scratch.nearby, tick);
     pull_in::pull_riders_in(world, &scratch.mobs, &scratch.nearby);
+    open_door::tick_door_openers(
+        world,
+        scratch
+            .mobs
+            .iter()
+            .filter(|(_, turn)| *turn != Turn::Die)
+            .map(|&(entity, _)| entity),
+        &scratch.nearby,
+        tick,
+    );
     break_door::tick_door_breakers(
         world,
         scratch
@@ -548,13 +640,14 @@ fn think(
         jump_power,
         physics.gravity,
     );
-    // Door openers (`minecraft:annotation.open_door`) do not open doors
-    // yet, so a closed one is a wall to them.
-    if mob
-        .get::<ActorFlags>()
-        .is_some_and(|f| f.get(actor_flags::DOOR_OPENER).unwrap_or(false))
+    // Door openers (`minecraft:annotation.open_door`, `open_door`) tell
+    // doors apart as breakers do: they cross the wooden ones.
+    if policy.can_open_doors
+        && mob
+            .get::<ActorFlags>()
+            .is_some_and(|f| f.get(actor_flags::DOOR_OPENER).unwrap_or(false))
     {
-        policy.can_open_doors = false;
+        policy.door_breaker = true;
     }
 
     let MobBrain {
@@ -600,6 +693,9 @@ fn think(
     });
     if turn == Turn::Think(true) {
         // A rebuilt composition rebuilds the native goals.
+        if states.melee.swinging() {
+            effects.flags.push((actor_flags::DELAYED_ATTACK, false));
+        }
         if states.melee.reset() {
             effects.standing = Some(false);
         }
@@ -702,6 +798,18 @@ fn think(
             head_yaw: steer.yaw,
             velocity: effects.floating(velocity),
             swimming: effects.float.is_some(),
+            effects,
+        });
+    }
+
+    if let Some(soar) = states.mount.soar.take() {
+        effects.pitch = Some(soar.pitch);
+        let (yaw, head_yaw) = soar::settled(mob, rotation.yaw, soar.yaw, soar.yaw);
+        return Some(Output {
+            yaw,
+            head_yaw,
+            velocity: velocity + soar.push,
+            swimming: false,
             effects,
         });
     }
@@ -825,9 +933,14 @@ fn think(
             effects.resting = Some(true);
             states.fly.reset();
         }
+        if rotation.pitch != 0.0 {
+            // As its last driver left it.
+            effects.pitch = Some(0.0);
+        }
+        let (yaw, head_yaw) = soar::settled(mob, rotation.yaw, flight.yaw, flight.yaw);
         return Some(Output {
-            yaw: flight.yaw,
-            head_yaw: flight.yaw,
+            yaw,
+            head_yaw,
             velocity: flight.velocity,
             swimming: false,
             effects,
@@ -859,6 +972,7 @@ fn think(
         let (yaw, velocity) = flight::steer(&body, movement, motion);
         let mut head_yaw = rotation.head_yaw;
         look.tick(feet + DVec3::Y * body.height, yaw, &mut head_yaw);
+        let (yaw, head_yaw) = soar::settled(mob, rotation.yaw, yaw, head_yaw);
         return Some(Output {
             yaw,
             head_yaw,
@@ -1264,6 +1378,16 @@ fn apply(world: &mut World, entity: Entity, output: Output, deferred: &mut Defer
         .potions
         .extend(effects.potion.map(|work| (entity, work)));
     deferred
+        .alarms
+        .extend(effects.alarm.map(|alarm| (entity, alarm)));
+    deferred.roars.extend(effects.roars.then_some(entity));
+    deferred
+        .fireworks
+        .extend(effects.firework.then_some(entity));
+    deferred
+        .interests
+        .extend(effects.interest.map(|work| (entity, work)));
+    deferred
         .crossbows
         .extend(effects.crossbow.map(|work| (entity, work)));
     deferred
@@ -1287,9 +1411,32 @@ fn apply(world: &mut World, entity: Entity, output: Output, deferred: &mut Defer
     if let Some(work) = effects.hand {
         deferred.hands.push((entity, work));
     }
+    if let Some(work) = effects.bed {
+        deferred.beds.push((entity, work));
+    }
+    if effects.worked {
+        let now = world.resource::<TickCounter>().current;
+        let worked = super::village::census::LastWorked(now);
+        world.entity_mut(entity).insert(worked);
+    }
+    deferred
+        .loves
+        .extend(effects.love.map(|work| (entity, work)));
+    deferred
+        .shares
+        .extend(effects.share.map(|work| (entity, work)));
+    deferred
+        .farms
+        .extend(effects.farm.map(|work| (entity, work)));
     if let Some(hive) = effects.hive {
         deferred.hives.push((entity, hive));
     }
+    if let Some(throw) = effects.throw {
+        deferred.throws.push((entity, throw));
+    }
+    deferred
+        .wardens
+        .extend(effects.warden.into_iter().map(|work| (entity, work)));
     deferred
         .beams
         .extend(effects.beam.into_iter().map(|work| (entity, work)));

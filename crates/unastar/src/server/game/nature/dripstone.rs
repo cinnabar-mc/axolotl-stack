@@ -163,6 +163,14 @@ fn fill_cauldron(world: &mut World, tip: IVec3, liquid: LiquidKind) {
         return;
     }
     set_block(world, at, filled, false);
+    crate::server::game::vibration::at_block(
+        world,
+        at,
+        crate::server::game::vibration::GameEvent::BlockChange,
+        None,
+    );
+    // Random ticks tell their blocks at the end.
+    crate::server::game::blocks::together::tell(world);
     let sound = format!("cauldron_drip.{name}.pointed_dripstone");
     let centre = at.as_dvec3() + DVec3::splat(0.5);
     play_level_sound(world, None, centre, &sound, -1);

@@ -140,6 +140,18 @@ fn mate(world: &mut World, MateRequest { a, b }: MateRequest, now: u64) {
     }
 }
 
+/// The kind of baby the spawn egg used on `parent` makes: what the parent's
+/// definition pairs it with its own kind for (a frog's baby is a tadpole),
+/// else its own kind. Provisional: no capture uses the egg of a mob whose
+/// baby is of another kind.
+pub(crate) fn egg_baby(world: &World, parent: Entity) -> Option<Arc<str>> {
+    let own = &world.get::<MobKind>(parent)?.0.identifier;
+    let paired = world
+        .get::<OffspringConfig>(parent)
+        .and_then(|config| config.pairs.iter().find(|(mate, _)| mate == own));
+    Some(Arc::clone(paired.map_or(own, |(_, baby)| baby)))
+}
+
 /// The coat of a baby from the spawn egg used on `parent`, when the parent's
 /// definition says how often a coat mutates: without one an axolotl's baby
 /// would be the rare blue. Provisional: Java Edition breeds the mob with
@@ -150,14 +162,8 @@ pub(crate) fn egg_coat(world: &mut World, parent: Entity) -> Option<Arc<str>> {
         return None;
     }
     let kind = Arc::clone(&world.get::<MobKind>(parent)?.0.identifier);
-    let parents = [parent, parent];
-    inherited_look(
-        world,
-        parents,
-        &kind,
-        ActorComponent::Variant,
-        Some(&config),
-    )
+    let component = ActorComponent::Variant;
+    inherited_look(world, [parent, parent], &kind, component, Some(&config))
 }
 
 /// Two parents have their babies at `position`; `false` when one could not be
@@ -197,6 +203,7 @@ fn bear(world: &mut World, [a, b]: [Entity; 2], baby_id: &str, position: DVec3) 
         inherit_properties(world, parent, baby, &properties);
         genetics::inherit(world, [a, b], baby);
         pets::inherit_colour(world, [a, b], baby);
+        crate::entity::mob::mounts::stats::inherit(world, [a, b], baby);
         trust::born_to(world, baby, &feeders);
         crate::entity::mob::mounts::stats::inherit(world, [a, b], baby);
     }

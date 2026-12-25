@@ -28,7 +28,7 @@ pub enum ProjectileError {
     #[error("on_hit {0} is not implemented")]
     OnHit(&'static str),
     #[error(
-        "particle type {0:?} is not implemented; only iconcrack and snowballpoof have measured ids"
+        "particle type {0:?} is not implemented; only iconcrack, snowballpoof and largeexplode have measured ids"
     )]
     Particle(ParticleType),
     #[error("{0} is not a native actor type")]
@@ -121,6 +121,13 @@ pub struct ProjectileRules {
     /// (`super::reflect`), once it has flown this many ticks
     /// (`reflect_immunity`).
     pub reflects_after: Option<u64>,
+    /// `homing`: it steers itself to the shooter's target
+    /// ([`super::homing`]).
+    pub homing: bool,
+    /// `destroy_on_hurt`: a hit breaks it, with crit particles under
+    /// `crit_particle_on_hurt`.
+    pub destroy_on_hurt: bool,
+    pub crit_particle_on_hurt: bool,
     /// Played by the shooter as it shoots.
     pub shoot_sound: Option<Arc<str>>,
     /// Ticks an actor it hurts burns (`on_fire_time`), when any of
@@ -231,7 +238,7 @@ pub fn register_component_kinds(
 
 /// A name as the packs write it, with the `minecraft:` it may leave out (the
 /// wind charges' `ignored_entities` do).
-fn namespaced(name: &str) -> Cow<'_, str> {
+pub(crate) fn namespaced(name: &str) -> Cow<'_, str> {
     if name.contains(':') {
         Cow::Borrowed(name)
     } else {
@@ -255,11 +262,8 @@ fn compile(b: body::Projectile, items: &ItemRegistry) -> Result<ProjectileRules,
     // draws it and how mobs react, which is not implemented.
     // A player's throw starts at its eye whatever the anchor
     // (`super::launch`); a mob's shot reads it (`mob::combat::ranged`).
-    reject(b.crit_particle_on_hurt, "crit_particle_on_hurt")?;
-    reject(b.destroy_on_hurt, "destroy_on_hurt")?;
     reject(b.hit_nearest_passenger, "hit_nearest_passenger")?;
     reject(b.hit_water, "hit_water")?;
-    reject(b.homing, "homing")?;
     reject(b.lightning, "lightning")?;
     reject(b.potion_effect != -1, "potion_effect")?;
     reject(
@@ -287,6 +291,9 @@ fn compile(b: body::Projectile, items: &ItemRegistry) -> Result<ProjectileRules,
     let mut rules = ProjectileRules {
         anchor: b.anchor,
         reflects_after: b.reflect_on_hurt.then(|| ticks(b.reflect_immunity)),
+        homing: b.homing,
+        destroy_on_hurt: b.destroy_on_hurt,
+        crit_particle_on_hurt: b.crit_particle_on_hurt,
         shoot_sound: sound(b.shoot_sound),
         ignites: b.catch_fire.then_some(on_fire),
         lights_blocks: None,
@@ -464,6 +471,7 @@ fn compile_particle(
     let particle = match b.particle_type {
         ParticleType::Iconcrack => ICONCRACK_PARTICLE,
         ParticleType::Snowballpoof => crate::entity::mob::constants::SNOWBALLPOOF_PARTICLE,
+        ParticleType::Largeexplode => crate::entity::mob::constants::LARGEEXPLODE_PARTICLE,
         other => return Err(ProjectileError::Particle(other)),
     };
     let items = b

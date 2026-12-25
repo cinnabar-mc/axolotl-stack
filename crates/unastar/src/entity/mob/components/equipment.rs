@@ -86,6 +86,10 @@ pub struct ShareableEntry {
     pub barter: bool,
     /// The item goes to the mob's `minecraft:inventory`.
     pub stored_in_inventory: bool,
+    /// The mob keeps the item to itself (`behavior.share_items`).
+    pub pickup_only: bool,
+    /// What the mob makes of the item before it shares it.
+    pub craft_into: Option<Arc<str>>,
 }
 
 /// `minecraft:shareables`: the wanted items in authored order (the first
@@ -133,6 +137,13 @@ pub struct PickupItemsGoal {
     pub excluded: Arc<[ItemMatcher]>,
     pub on_start: Option<SelfEvent>,
     pub on_end: Option<SelfEvent>,
+}
+
+impl PickupItemsGoal {
+    /// Whether the mob collects what its hand holds into its inventory.
+    pub fn collects(&self) -> bool {
+        self.same_items_as_in_hand && !self.can_pickup_to_hand_or_equipment
+    }
 }
 
 /// `minecraft:behavior.equip_item`.
@@ -267,14 +278,8 @@ fn compile_shareables(
         .iter()
         .flat_map(|item| tagged(item, items))
         .map(|(item, matcher)| {
-            for (set, feature) in [
-                (item.barter && !item.admire, "barter without admire"),
-                (item.pickup_only, "pickup_only"),
-                (item.craft_into.is_some(), "craft_into"),
-            ] {
-                if set {
-                    return Err(EquipmentError::ShareableFeature(feature));
-                }
+            if item.barter && !item.admire {
+                return Err(EquipmentError::ShareableFeature("barter without admire"));
             }
             Ok(ShareableEntry {
                 item: matcher?,
@@ -287,6 +292,8 @@ fn compile_shareables(
                 admire: item.admire,
                 barter: item.barter,
                 stored_in_inventory: item.stored_in_inventory,
+                pickup_only: item.pickup_only,
+                craft_into: item.craft_into.as_deref().map(Arc::from),
             })
         })
         .collect::<Result<Vec<_>, EquipmentError>>()?;

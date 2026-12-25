@@ -245,7 +245,7 @@ pub fn player_hits_player(
         queue_hit_sound(world, attacker, swing.eye, strike.critical);
         strike.landed(world, attacker, victim, held.as_ref());
     }
-    if let Some(held) = &held {
+    if let (Some(held), Some(_)) = (&held, &cooldown) {
         crate::entity::mob::combat::spear::lunge(world, attacker, held);
     }
     // The attacker pays food for the swing and, for a hit that landed,

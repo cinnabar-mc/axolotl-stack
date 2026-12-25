@@ -75,16 +75,20 @@ pub fn run(ctx: &mut CommandContext<'_>, args: GiveArgs) -> CommandResult {
     start_map(ctx, &stack)?;
     let name = names::item_name(&stack);
     for &target in &targets {
-        give(ctx.world, target, &stack, amount as u32);
-        crate::server::game::send_inventory_contents(ctx.world, target);
+        ctx.at(target, |world, target| {
+            give(world, target, &stack, amount as u32);
+            crate::server::game::send_inventory_contents(world, target);
+        });
         ctx.notify(
             target,
             "commands.give.successRecipient",
             vec![name.clone(), amount.to_string()],
         );
-        if let Some(eye) = ctx.eye(target) {
-            crate::entity::mob::net::sound::play_level_sound(ctx.world, None, eye, "pop", -1);
-        }
+        ctx.at(target, |world, target| {
+            if let Some(eye) = crate::entity::geometry::eye_position(world, target) {
+                crate::entity::mob::net::sound::play_level_sound(world, None, eye, "pop", -1);
+            }
+        });
     }
     Ok(CommandOutput::success(
         "commands.give.success",

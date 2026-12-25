@@ -4,7 +4,6 @@
 //! (measured).
 
 use crate::command::prelude::*;
-use crate::entity::components::PlayerSession;
 use crate::world::rules::Difficulty;
 use jolyne::valentine::{McpePacket, SetDifficultyPacket};
 
@@ -54,10 +53,7 @@ pub(crate) fn set_difficulty(world: &mut World, difficulty: Difficulty) {
     let packet = McpePacket::from(SetDifficultyPacket {
         difficulty: difficulty.wire(),
     });
-    let mut sessions = world.query::<&PlayerSession>();
-    for session in sessions.iter(world) {
-        let _ = session.send(packet.clone());
-    }
+    crate::dimension::broadcast(world, &packet);
 }
 
 #[cfg(test)]

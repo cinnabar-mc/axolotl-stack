@@ -30,7 +30,7 @@ use crate::item::ItemStack;
 use crate::item::user_data::fits;
 use crate::registry::block::{BlockEntry, StateValue};
 use crate::server::game::block_actors;
-use crate::server::game::blocks::write_circuit_block;
+use crate::server::game::blocks::{together, write_circuit_block};
 use crate::server::game::types::{BlockRegistryResource, ItemRegistryResource};
 
 /// The shelf BDS was asked for the actor of a new one.
@@ -112,6 +112,23 @@ pub(super) fn read_list<const N: usize>(
         *slots.get_mut(index)? = item_from_nbt(entry, items, blocks)?;
     }
     Some(slots)
+}
+
+/// What can be read of the `Items` of `actor`, a block that goes: an item of an
+/// add-on or another version takes none of the others with it.
+pub(super) fn readable(world: &World, actor: &tag::Compound) -> Vec<ItemStack> {
+    let (Some(NBTTag::List(list)), Some(items), Some(blocks)) = (
+        actor.0.get("Items"),
+        world.get_resource::<ItemRegistryResource>(),
+        world.get_resource::<BlockRegistryResource>(),
+    ) else {
+        return Vec::new();
+    };
+    let stacks = list.0.iter().filter_map(|entry| match entry {
+        NBTTag::Compound(entry) => item_from_nbt(entry, &items.0, &blocks.0),
+        _ => None,
+    });
+    stacks.filter(|stack| !stack.is_empty()).collect()
 }
 
 /// The list [`read_list`] reads: every place in its order, empty ones too.
@@ -329,6 +346,7 @@ pub(crate) fn powered(world: &mut World, pos: IVec3) {
     }
     let all: Vec<IVec3> = before.into_iter().chain([pos]).chain(after).collect();
     join(world, &all);
+    together::tell(world);
     sound(world, centre(pos), ACTIVATE, -1);
 }
 
@@ -347,12 +365,13 @@ fn leave(world: &mut World, pos: IVec3) {
 /// Power is about to leave the shelf at `pos`.
 pub(crate) fn unpowered(world: &mut World, pos: IVec3) {
     leave(world, pos);
+    together::tell(world);
     sound(world, centre(pos), DEACTIVATE, -1);
 }
 
 /// The shelf at `pos` is about to go; what it held.
 pub(super) fn breaking(world: &mut World, pos: IVec3) -> Vec<ItemStack> {
     leave(world, pos);
-    let held = slots(world, pos).into_iter().flatten();
-    held.filter(|stack| !stack.is_empty()).collect()
+    let actor = block_actors::read(world, pos);
+    actor.map_or_else(Vec::new, |actor| readable(world, &actor))
 }

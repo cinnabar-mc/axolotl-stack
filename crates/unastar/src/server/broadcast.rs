@@ -198,7 +198,7 @@ pub fn tick_block_breaking() {}
 // Batched Block Update Broadcasting
 // =============================================================================
 
-use crate::server::game::liquids::live::{Change, batch_packets};
+use crate::server::game::liquids::live::{Change, Repeats, batch_packets};
 use crate::world::ecs::BlockBroadcastEvent;
 
 /// System: tell the chunk viewers the tick's block changes.
@@ -206,8 +206,9 @@ use crate::world::ecs::BlockBroadcastEvent;
 /// BDS 1.26.51 sends the changes of a sub-chunk in a tick together: one as an
 /// `UpdateBlock`, several as an `UpdateSubChunkBlocks`, in the order they
 /// happened, a block that changed twice once with what it became (the liquid
-/// sweeps and the command capture's `/fill`). Most changes were sent when they
-/// were made as well (`blocks::send_block`).
+/// sweeps and the command capture's `/fill`). Blocks with an actor, whose data
+/// follows them, were sent when they were made instead (`blocks::show`). A block that became a falling block,
+/// or was one, names it (`falling::sync`).
 ///
 /// What goes out is what the chunk holds now: a later write of the same tick
 /// may have been sent on its own, and an older block after it would stay on
@@ -217,7 +218,9 @@ pub fn broadcast_block_updates(
     chunks: Query<(&ChunkViewers, &crate::world::ecs::ChunkData)>,
     sessions: Query<&PlayerSession>,
     config: Res<crate::server::game::types::ServerConfigResource>,
+    syncs: Option<ResMut<crate::server::game::falling::sync::BlockSyncs>>,
 ) {
+    let syncs = syncs.map(|mut syncs| std::mem::take(&mut *syncs));
     let mut events_by_chunk: HashMap<Entity, Vec<&BlockBroadcastEvent>> = HashMap::new();
     for event in events.read() {
         events_by_chunk
@@ -238,15 +241,20 @@ pub fn broadcast_block_updates(
             .map(|event| {
                 let pos = event.block_pos;
                 let (x, y, z) = crate::world::ecs::world_to_local_coords(pos.x, pos.y, pos.z);
+                let state = chunk.inner.get_block_layer(x, y, z, event.layer);
                 Change {
                     pos,
                     layer: u32::from(event.layer),
-                    state: chunk.inner.get_block_layer(x, y, z, event.layer),
+                    state,
                     flags: event.flags,
+                    sync: syncs
+                        .as_ref()
+                        .filter(|_| event.layer == 0)
+                        .and_then(|syncs| syncs.of(pos, state)),
                 }
             })
             .collect();
-        for (_, packet) in batch_packets(&changes, |state| ids.to_wire(state)) {
+        for (_, packet) in batch_packets(&changes, Repeats::Merged, |state| ids.to_wire(state)) {
             for viewer in viewers.iter() {
                 if let Ok(session) = sessions.get(viewer) {
                     let _ = session.send(packet.clone());

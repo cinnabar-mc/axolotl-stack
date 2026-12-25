@@ -7,14 +7,14 @@
 //!   beside it (any block change), a bucket placing it, or its own spread. A
 //!   liquid set by a command stays still (BDS leaves `/setblock` water
 //!   standing until a neighbour changes).
-//! - A woken liquid ticks [`WATER_DELAY`] (water) or [`LAVA_DELAY`] (lava;
-//!   [`NETHER_LAVA_DELAY`] in the nether) game ticks later. A tick
+//! - A woken liquid ticks [`WATER_DELAY`] (water) or 30 (lava; 10 in the
+//!   nether: [`LavaRule::delay`]) game ticks later. A tick
 //!   recomputes a flowing liquid's depth from its neighbours, makes a source
 //!   between two water sources standing on a solid block or a source, then
 //!   flows down if it can, else spreads sideways toward the nearest drop
 //!   within [`WATER_SLOPE`] + 1 (water) or [`LAVA_SLOPE`] + 1 (lava) blocks,
 //!   or every way when no drop is that near. Depth grows by 1 per block
-//!   (lava in the overworld: 2) up to 7; falling liquid has depth 8 plus the
+//!   (lava: 2, in the nether 1: [`LavaRule::step`]) up to 7; falling liquid has depth 8 plus the
 //!   depth it fell from. There is no random part (lava recedes on time too).
 //! - BDS stores and sends flowing liquid as `minecraft:water` /
 //!   `minecraft:lava` with `liquid_depth`, never as `flowing_*`.
@@ -44,6 +44,7 @@ use std::collections::HashSet;
 
 use bevy_ecs::prelude::Resource;
 use glam::IVec3;
+use unastar_data::dimensions::LavaRule;
 use unastar_data::liquids::{Holds, LiquidBlock, Reaction};
 
 use super::block_update::shape::{CORNERABLE_STAIRS, stair_facing};
@@ -53,21 +54,18 @@ use crate::registry::BlockRegistry;
 use crate::registry::block::{BlockId, LiquidKind, MissingBlock, StateValue};
 use crate::registry::collision::Side;
 
+pub(crate) mod evaporate;
 pub(crate) mod live;
 #[cfg(test)]
 mod tests;
 
 pub(crate) use live::{
-    drain, hold, note_change, place_source, send, send_layer, soak_powder, soaked_state,
-    stops_falling, take_source, tick_chunk,
+    Poured, drain, hold, left, note_change, place_source, resume, send, send_layer, soak_powder,
+    soaked_state, stops_falling, take_source, tick_chunk,
 };
 
 /// Game ticks from a water wake to its tick.
 pub(crate) const WATER_DELAY: u64 = 5;
-/// Game ticks from a lava wake to its tick in the overworld.
-pub(crate) const LAVA_DELAY: u64 = 30;
-/// Game ticks from a lava wake to its tick in the nether.
-pub(crate) const NETHER_LAVA_DELAY: u64 = 10;
 /// Game ticks from the change beside concrete powder that brought it water to
 /// its hardening.
 pub(crate) const POWDER_DELAY: u64 = 1;
@@ -112,6 +110,8 @@ pub(crate) trait LiquidTarget: UpdateTarget {
     /// A liquid flowing in breaks the block `state` at `pos` (water drops what
     /// it drops; lava burns it). The block becomes air.
     fn wash(&mut self, pos: IVec3, state: u32, kind: LiquidKind);
+    /// Lava at `pos` hardened: it hisses.
+    fn hiss(&mut self, pos: IVec3);
 }
 
 /// Why the liquid engine cannot run on a block registry.
@@ -255,13 +255,13 @@ pub(crate) struct Liquids {
     /// The chunk order of a test, which has no world to ask.
     #[cfg(test)]
     order: super::chunk_work::ChunkOrder,
-    /// Lava ticks [`NETHER_LAVA_DELAY`] apart and spreads 1 per block.
-    pub nether: bool,
+    /// How lava flows in this dimension.
+    pub lava: LavaRule,
     states: LiquidStates,
 }
 
 impl Liquids {
-    /// An engine writing `states`.
+    /// An engine writing `states`; its lava is the Overworld's.
     pub(crate) fn new(states: LiquidStates) -> Self {
         Self {
             clock: Clock::default(),
@@ -269,7 +269,7 @@ impl Liquids {
             pending: HashSet::new(),
             #[cfg(test)]
             order: super::chunk_work::ChunkOrder::seeded(0),
-            nether: false,
+            lava: unastar_data::dimensions::vanilla().overworld.lava,
             states,
         }
     }
@@ -286,8 +286,7 @@ impl Liquids {
     fn delay(&self, kind: LiquidKind) -> u64 {
         match kind {
             LiquidKind::Water => WATER_DELAY,
-            LiquidKind::Lava if self.nether => NETHER_LAVA_DELAY,
-            LiquidKind::Lava => LAVA_DELAY,
+            LiquidKind::Lava => self.lava.delay,
         }
     }
 
@@ -458,6 +457,7 @@ impl Liquids {
             && let Some(next) = self.hardened(target, pos, fluid)
         {
             target.write(pos, next);
+            target.hiss(pos);
             return true;
         }
         let delay = self.delay(fluid.kind);
@@ -679,8 +679,8 @@ impl Liquids {
         };
         let kind = fluid.kind;
         let step: i32 = match kind {
-            LiquidKind::Lava if !self.nether => 2,
-            _ => 1,
+            LiquidKind::Lava => i32::from(self.lava.step),
+            LiquidKind::Water => 1,
         };
         let mut level = i32::from(fluid.depth);
         if level > 0 {
@@ -736,8 +736,9 @@ impl Liquids {
         }
         let below = pos + IVec3::NEG_Y;
         // Still water beside powder hardens it once woken (BDS), though the
-        // water itself does not change.
-        if kind == LiquidKind::Water {
+        // water itself does not change. Water inside a block does not: powder
+        // that other water reached in this tick waits for its own.
+        if kind == LiquidKind::Water && fluid.layer == Layer::Block {
             self.soak(target, below);
             for offset in SIDES {
                 self.soak(target, pos + offset);
@@ -747,6 +748,7 @@ impl Liquids {
             && Self::fluid(target, below).is_some_and(|f| f.kind == LiquidKind::Water)
         {
             target.write(below, self.states.stone);
+            target.hiss(below);
             self.rewrote(target, below);
             return;
         }
@@ -894,10 +896,12 @@ pub(crate) fn reaction(
 }
 
 /// Whether the block `state` keeps water set into it (`liquid_holders`), or
-/// takes in spreading water (`liquid_blocks_water`).
+/// takes in spreading water (`liquid_blocks_water`). A bubble column keeps the
+/// water it was made of (`docs/quirks/bds.md`, teleport and fill).
 pub(crate) fn holds_water(registry: &BlockRegistry, state: u32) -> bool {
-    facts(registry, state)
-        .is_some_and(|facts| facts.holds_water() || facts.water == Reaction::Fills)
+    registry.is(state, BlockId::BUBBLE_COLUMN)
+        || facts(registry, state)
+            .is_some_and(|facts| facts.holds_water() || facts.water == Reaction::Fills)
 }
 
 /// Index of `side` in [`SIDES`].

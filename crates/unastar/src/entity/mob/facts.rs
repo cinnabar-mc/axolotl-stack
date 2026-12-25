@@ -1,6 +1,6 @@
 //! Filter tests about an actor's condition: its health, effects, fire,
-//! target, name tag, colour, sleep and sneaking, and the weather over it
-//! ([`MobFacts`] answers the rest).
+//! target, name tag, colour, sleep and sneaking, empty hands and armour slots,
+//! and the weather over it ([`MobFacts`] answers the rest).
 //!
 //! `target_distance` runs from the mob's feet to its target's position,
 //! which for a player is its eyes, as `max_dist` does
@@ -21,30 +21,41 @@ use super::ai::Candidate;
 use super::components::Home;
 use super::components::color::color_of;
 use super::constants::{DYE_ITEMS, FIRE_IMMUNE_CAUSES, HURT_TICKS, MAGMA_BLOCK};
+use super::raid::Raider;
 use super::state::{AttackTarget, LastHurt};
+use super::trade::Trades;
 use crate::entity::components::{
     EffectType, Effects, Health, Player, PlayerState, Position, Projectile,
 };
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::systems::BlockSource;
+use crate::world::ecs::ChunkManager;
+use crate::world::rules::WorldTime;
 use crate::world::weather::{self, sky};
+
+const OVERWORLD_DIMENSION: i32 = 0;
 
 /// The tests [`fact`] answers.
 pub(super) fn supports(test: BuiltinTest, subject: Subject) -> bool {
     match test {
         BuiltinTest::HasNametag
+        | BuiltinTest::HasTradeSupply
         | BuiltinTest::InCaravan
-        | BuiltinTest::IsSleeping
+        | BuiltinTest::InOverworld
+        | BuiltinTest::IsVisible
         | BuiltinTest::TargetDistance
         | BuiltinTest::WeatherAtPosition => subject == Subject::Self_,
         BuiltinTest::ActorHealth => {
             matches!(subject, Subject::Self_ | Subject::Other | Subject::Target)
         }
-        BuiltinTest::HasMobEffect
+        BuiltinTest::AllSlotsEmpty
+        | BuiltinTest::AnySlotEmpty
+        | BuiltinTest::HasMobEffect
         | BuiltinTest::HasTarget
         | BuiltinTest::IsColor
         | BuiltinTest::IsMissingHealth
         | BuiltinTest::IsRaider
+        | BuiltinTest::IsSleeping
         | BuiltinTest::IsSneaking
         | BuiltinTest::OnHotBlock
         | BuiltinTest::TakingFireDamage => matches!(subject, Subject::Self_ | Subject::Other),
@@ -73,8 +84,33 @@ pub(super) fn fact(world: &World, entity: Entity, test: &FilterTest) -> Option<F
                     .is_some_and(|effects| effects.has(effect)),
             )
         }
+        BuiltinTest::AllSlotsEmpty => {
+            let slots = super::gear::domain_slots(test.value.as_str()?)?;
+            Fact::Matches(super::gear::empty_slots(world, entity, slots) == slots.len())
+        }
+        BuiltinTest::AnySlotEmpty => {
+            let slots = super::gear::domain_slots(test.value.as_str()?)?;
+            Fact::Matches(super::gear::empty_slots(world, entity, slots) > 0)
+        }
         BuiltinTest::OnFire => Fact::Bool(burning(world, entity)),
-        BuiltinTest::IsSleeping => Fact::Bool(shows(world, entity, actor_flags::SLEEPING)),
+        BuiltinTest::IsVisible => Fact::Bool(
+            !world
+                .get::<Effects>(entity)
+                .is_some_and(|effects| effects.has(EffectType::INVISIBILITY)),
+        ),
+        // A trader nobody asked for its offers still has them all.
+        BuiltinTest::HasTradeSupply => Fact::Bool(
+            world
+                .get::<Trades>(entity)
+                .is_none_or(|trades| trades.offers.iter().any(|offer| offer.uses_left() > 0)),
+        ),
+        // A mob sleeps by its flag; a player has its own way to bed.
+        BuiltinTest::IsSleeping => Fact::Bool(
+            shows(world, entity, actor_flags::SLEEPING)
+                || world
+                    .get::<crate::entity::player_life::sleep::Sleeping>(entity)
+                    .is_some(),
+        ),
         // A player sneaks by its input, a mob by its flag (a hunting cat).
         BuiltinTest::IsSneaking => Fact::Bool(
             world
@@ -101,8 +137,7 @@ pub(super) fn fact(world: &World, entity: Entity, test: &FilterTest) -> Option<F
             Fact::Number(world.get::<Position>(entity)?.0.distance(home))
         }
         BuiltinTest::HourlyClockTime => {
-            let time = world.get_resource::<crate::world::rules::WorldTime>()?;
-            Fact::Number(time.time_of_day() as f64)
+            Fact::Number(world.get_resource::<WorldTime>()?.time_of_day() as f64)
         }
         BuiltinTest::IsBoundToCreakingHeart => {
             Fact::Bool(crate::server::game::creaking_heart::is_bound(world, entity))
@@ -120,9 +155,14 @@ pub(super) fn fact(world: &World, entity: Entity, test: &FilterTest) -> Option<F
                     == Some(want),
             )
         }
+        // A server runs one dimension, the configured one.
+        BuiltinTest::InOverworld => Fact::Bool(
+            world
+                .get_resource::<ChunkManager>()
+                .is_none_or(|chunks| chunks.dimension() == OVERWORLD_DIMENSION),
+        ),
         BuiltinTest::Weather => Fact::Matches(is_weather(world, test.value.as_str()?)),
-        // Raids are not implemented: no actor is ever part of one.
-        BuiltinTest::IsRaider => Fact::Bool(false),
+        BuiltinTest::IsRaider => Fact::Bool(world.get::<Raider>(entity).is_some()),
         _ => return None,
     })
 }

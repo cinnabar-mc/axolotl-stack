@@ -33,8 +33,10 @@ use tokio::sync::mpsc::error::TryRecvError;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use valentine::bedrock::codec::BedrockSized;
 
+use crate::dimension::{ActorRef, OnlinePlayers};
 use crate::ecs::resources::TickCounter;
 use crate::entity::components::PlayerSession;
+use crate::network::SessionId;
 use crate::server::game::roster::{MAX_SKIN_BYTES, RosterEntry, SkinRefusal, checked, online};
 
 /// Ticks between two skin changes of a player (ten seconds), for every
@@ -69,13 +71,13 @@ pub struct NextSkinChange(u64);
 
 /// A skin to check for a player.
 pub struct SkinJob {
-    player: Entity,
+    player: SessionId,
     skin: Box<SerializedSkinRef>,
 }
 
 /// What a check found.
 pub struct CheckedSkin {
-    player: Entity,
+    player: SessionId,
     skin: Result<Box<SerializedSkinRef>, SkinRefusal>,
 }
 
@@ -171,19 +173,20 @@ impl SkinChecks {
 
 /// Who is still to be sent whose skin, in the order it became due. A pair is
 /// in it once: what is sent is the skin the player has by then, so a player
-/// that changes again while others wait costs them nothing more.
+/// that changes again while others wait costs them nothing more. Neither does
+/// a change of dimension: the sessions stay.
 #[derive(Resource, Default)]
 pub struct SkinDeliveries {
     /// `(receiver, player)`.
-    due: VecDeque<(Entity, Entity)>,
-    waiting: HashSet<(Entity, Entity)>,
+    due: VecDeque<(SessionId, SessionId)>,
+    waiting: HashSet<(SessionId, SessionId)>,
     /// Bytes sent over [`SKIN_BYTES_PER_TICK`] in the ticks before.
     over: u64,
 }
 
 impl SkinDeliveries {
     /// `receiver` is due `player`'s skin.
-    fn owe(&mut self, receiver: Entity, player: Entity) {
+    fn owe(&mut self, receiver: SessionId, player: SessionId) {
         if self.waiting.insert((receiver, player)) {
             self.due.push_back((receiver, player));
         }
@@ -192,6 +195,8 @@ impl SkinDeliveries {
     /// Sends what this tick has room for. A receiver whose connection is full
     /// keeps its place among the ones still waiting.
     fn deliver(&mut self, world: &World) {
+        let online = world.resource::<OnlinePlayers>();
+        let actor = |session| online.get(session)?.get(world);
         let mut sent = std::mem::take(&mut self.over);
         for _ in 0..self.due.len() {
             if sent >= SKIN_BYTES_PER_TICK {
@@ -201,9 +206,10 @@ impl SkinDeliveries {
                 break;
             };
             let (receiver, player) = pair;
+            let (receiver, player) = (actor(receiver), actor(player));
             let (Some(session), Some(entry)) = (
-                world.get::<PlayerSession>(receiver),
-                world.get::<RosterEntry>(player),
+                receiver.as_ref().and_then(EntityRef::get::<PlayerSession>),
+                player.as_ref().and_then(EntityRef::get::<RosterEntry>),
             ) else {
                 // One of them left.
                 self.waiting.remove(&pair);
@@ -233,8 +239,10 @@ fn skin_packet(entry: &RosterEntry) -> McpePacket {
 /// After `player` joined: it and the others are due the large skins their
 /// player lists left out ([`RosterEntry::has_large_skin`]).
 pub fn owe_large_skins(world: &mut World, player: Entity) {
-    let large = |(other, entry): (Entity, &RosterEntry)| (other, entry.has_large_skin());
-    let online: Vec<(Entity, bool)> = online(world).into_iter().map(large).collect();
+    let Some(player) = session_of(world, player) else {
+        return;
+    };
+    let online = online_sessions(world);
     let own = online.contains(&(player, true));
     let mut deliveries = world.get_resource_or_init::<SkinDeliveries>();
     for (other, large) in online {
@@ -248,6 +256,22 @@ pub fn owe_large_skins(world: &mut World, player: Entity) {
             deliveries.owe(other, player);
         }
     }
+}
+
+/// The session of a player of the current dimension.
+fn session_of(world: &World, player: Entity) -> Option<SessionId> {
+    Some(world.get::<PlayerSession>(player)?.session_id)
+}
+
+/// Everyone online, and whether its skin is a large one.
+fn online_sessions(world: &World) -> Vec<(SessionId, bool)> {
+    online(world)
+        .into_iter()
+        .filter_map(|other| {
+            let session = session_of(other.world, other.player)?;
+            Some((session, other.entry.has_large_skin()))
+        })
+        .collect()
 }
 
 /// A client asks for another skin. Only its size is looked at here.
@@ -272,21 +296,22 @@ pub fn change_requested(world: &mut World, player: Entity, packet: PlayerSkinPac
 }
 
 /// System (exclusive, `NetworkSendSet`): keep the checked skin, send the ones
-/// that are due and hand over the next one whose turn has come.
-pub fn change_skins(
-    world: &mut World,
-    waiting: &mut QueryState<(Entity, &WaitingSkin, Option<&NextSkinChange>)>,
-) {
+/// that are due and hand over the next one whose turn has come. All of it is
+/// the server's, so the home dimension does it for the players of every one.
+pub fn change_skins(world: &mut World) {
+    if !crate::dimension::is_home(world) {
+        return;
+    }
     let mut checks = std::mem::take(&mut *world.get_resource_or_init::<SkinChecks>());
     if let Some(CheckedSkin { player, skin }) = checks.answer() {
         match skin {
             // Nothing when the player has left meanwhile.
             Ok(skin) => keep(world, player, *skin),
-            Err(refusal) => tracing::debug!(?player, %refusal, "Refused a PlayerSkin"),
+            Err(refusal) => tracing::debug!(player, %refusal, "Refused a PlayerSkin"),
         }
     }
     if !checks.is_busy() {
-        hand_over_next(world, waiting, &mut checks);
+        hand_over_next(world, &mut checks);
     }
     world.insert_resource(checks);
     let mut deliveries = std::mem::take(&mut *world.get_resource_or_init::<SkinDeliveries>());
@@ -297,44 +322,63 @@ pub fn change_skins(
 /// Hands over the skin whose player has been due the longest, so everyone
 /// waits for at most one check of each other player. One skin a tick is
 /// enough: sending one of 64 KiB to 16 others takes a tick as well.
-fn hand_over_next(
-    world: &mut World,
-    waiting: &mut QueryState<(Entity, &WaitingSkin, Option<&NextSkinChange>)>,
-    checks: &mut SkinChecks,
-) {
+fn hand_over_next(world: &mut World, checks: &mut SkinChecks) {
     let now = world.resource::<TickCounter>().current;
-    let longest = waiting
-        .iter(world)
-        .map(|(player, waiting, next)| (next.map_or(0, |next| next.0).max(waiting.since), player))
-        .filter(|(due, _)| *due <= now)
-        .min();
-    let Some((_, player)) = longest else {
-        return;
-    };
-    let mut entity = world.entity_mut(player);
-    let Some(WaitingSkin { skin, .. }) = entity.take::<WaitingSkin>() else {
-        return;
-    };
-    let next = NextSkinChange(now + turn(skin.encoded_size() as u64));
-    if checks.submit(SkinJob { player, skin }) {
-        // A refused skin takes the turn too: checking it is the cost.
-        entity.insert(next);
+    let mut longest: Option<(u64, SessionId, ActorRef)> = None;
+    for world in crate::dimension::worlds(world) {
+        let Some(mut players) = world.try_query::<(Entity, &PlayerSession, &WaitingSkin)>() else {
+            continue;
+        };
+        for (player, session, waiting) in players.iter(world) {
+            let next = world.get::<NextSkinChange>(player).map_or(0, |next| next.0);
+            let due = next.max(waiting.since);
+            if due <= now
+                && longest.is_none_or(|(first, by, _)| (due, session.session_id) < (first, by))
+            {
+                longest = Some((due, session.session_id, ActorRef::of(world, player)));
+            }
+        }
     }
+    let Some((_, session, player)) = longest else {
+        return;
+    };
+    player.within(world, |world, player| {
+        let mut entity = world.entity_mut(player);
+        let Some(WaitingSkin { skin, .. }) = entity.take::<WaitingSkin>() else {
+            return;
+        };
+        let next = NextSkinChange(now + turn(skin.encoded_size() as u64));
+        let job = SkinJob {
+            player: session,
+            skin,
+        };
+        if checks.submit(job) {
+            // A refused skin takes the turn too: checking it is the cost.
+            entity.insert(next);
+        }
+    });
 }
 
-/// Keeps `skin` for later joiners; everyone else online is due it.
-fn keep(world: &mut World, player: Entity, skin: SerializedSkinRef) {
-    let Some(mut entry) = world.get_mut::<RosterEntry>(player) else {
+/// Keeps `skin` for later joiners; everyone else online is due it. The player
+/// is looked up only now: it may have left, or be in another dimension than
+/// when the check began.
+fn keep(world: &mut World, session: SessionId, skin: SerializedSkinRef) {
+    let Some(player) = world.resource::<OnlinePlayers>().get(session) else {
         return;
     };
-    entry.0.serialized_skin = skin;
-    let others: Vec<Entity> = online(world)
-        .into_iter()
-        .map(|(other, _)| other)
-        .filter(|other| *other != player)
-        .collect();
+    let kept = player.within(world, |world, player| {
+        let mut entry = world.get_mut::<RosterEntry>(player)?;
+        entry.0.serialized_skin = skin;
+        Some(())
+    });
+    if kept.flatten().is_none() {
+        return;
+    }
+    let others = online_sessions(world);
     let mut deliveries = world.get_resource_or_init::<SkinDeliveries>();
-    for other in others {
-        deliveries.owe(other, player);
+    for (other, _) in others {
+        if other != session {
+            deliveries.owe(other, session);
+        }
     }
 }

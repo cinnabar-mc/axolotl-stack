@@ -189,7 +189,7 @@ register! {
     DistantUse {
         name: "distant_use",
         kind: Kind::Check,
-        what: "Use mobs, mounts, leads, beds, lecterns or crafters out of reach, or pick a block or mob from afar",
+        what: "Use mobs, mounts, leads, lecterns or crafters out of reach, or pick a block or mob from afar",
         closed_from: Tier::Vanilla,
         state: State::AlwaysClosed,
         measured: None,

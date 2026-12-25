@@ -78,6 +78,12 @@ pub(crate) fn land(world: &mut World, actor: Entity, feet: DVec3, fallen: f64) {
         && let Some(dirt) = dirt(&*world)
     {
         set_block(world, pos, dirt, false);
+        crate::server::game::vibration::at_block(
+            world,
+            pos,
+            crate::server::game::vibration::GameEvent::BlockChange,
+            Some(actor),
+        );
         lift(world, pos);
     }
 }

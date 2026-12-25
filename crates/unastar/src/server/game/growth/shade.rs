@@ -14,7 +14,6 @@ use crate::registry::block::LiquidKind;
 use crate::server::game::block_update::UpdateTarget;
 use crate::server::game::block_update::support::{Face, full_face_holds, multiface_bits};
 use crate::server::game::random_ticks::{byte, entry};
-use crate::world::chunk::SUBCHUNK_COUNT;
 
 /// Blocks a small dripleaf grows into, at least and at most.
 const DRIPLEAF_HEIGHT: std::ops::RangeInclusive<i32> = 2..=5;
@@ -22,7 +21,7 @@ const FACING: &str = "minecraft:cardinal_direction";
 
 /// Whether the block at `pos` is still water.
 fn still_water(world: &impl BlockSource, pos: IVec3) -> bool {
-    in_world(pos)
+    in_world(world, pos)
         && world
             .block_at(pos)
             .and_then(|state| world.registry().liquid_state(state))
@@ -49,7 +48,7 @@ fn dripleaf<T: UpdateTarget>(world: &mut T, pos: IVec3, facing: StateValue, head
 
 /// A big dripleaf grows one block, whichever part is fed.
 pub(super) fn feed_big_dripleaf<T: UpdateTarget>(world: &mut T, pos: IVec3, state: u32) -> bool {
-    let tallest = i32::from(SUBCHUNK_COUNT) * 16;
+    let tallest = world.build_range().len() as i32;
     let up = super::run(world, pos, IVec3::Y, BlockId::BIG_DRIPLEAF, tallest);
     let top = pos + IVec3::Y * up;
     let Some(facing) = facing(world, state).filter(|_| room(world, top + IVec3::Y)) else {
@@ -92,7 +91,7 @@ pub(super) fn feed_small_dripleaf<T: UpdateTarget>(
 
 /// The last block of hanging moss grows one more.
 pub(super) fn feed_hanging_moss<T: UpdateTarget>(world: &mut T, pos: IVec3) -> bool {
-    let tallest = i32::from(SUBCHUNK_COUNT) * 16;
+    let tallest = world.build_range().len() as i32;
     let down = super::run(
         world,
         pos,

@@ -1,10 +1,10 @@
-package unastar:plugin@0.2.0;
+package unastar:plugin@0.3.0;
 
 world unastar-plugin {
     import types;
     import host;
 
-    use types.{player, vec3, block-pos};
+    use types.{player, vec3, block-pos, form-answer};
 
     export on-load: func();
     export on-unload: func();
@@ -24,4 +24,6 @@ world unastar-plugin {
     export on-player-item-use: func(player: borrow<player>);
     export on-player-swing: func(player: borrow<player>);
     export on-timer: func(timer-id: u64);
+    /// What became of a form this plugin showed.
+    export on-form-response: func(player: borrow<player>, form-id: u32, answer: form-answer);
 }

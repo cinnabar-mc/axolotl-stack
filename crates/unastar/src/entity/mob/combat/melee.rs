@@ -25,12 +25,13 @@ use crate::ecs::resources::TickCounter;
 use crate::entity::EntityRandom;
 use crate::entity::components::{GameMode, Health, Player, Position};
 use crate::entity::mob::MobKind;
-use crate::entity::mob::components::{AttackConfig, MeleeAttackGoal};
+use crate::entity::mob::components::{AttackConfig, MeleeAttackGoal, MeleeReach};
 use crate::entity::mob::constants::{MELEE_FIRE_SPREAD_CHANCE, TICKS_PER_SECOND};
 use crate::entity::mob::events::fire_named;
 use crate::entity::mob::gear;
 use crate::entity::mob::state::{Dead, MeleeAttackedOnce};
 use crate::entity::player_life::environment::ignite_player;
+use crate::entity::player_life::hurt::shield_blocks;
 use crate::world::rules::Difficulty;
 
 /// `attacker` hits `target` (its melee goal found it in reach this tick,
@@ -48,7 +49,13 @@ pub fn melee_attack(world: &mut World, attacker: Entity, target: Entity) {
         return;
     }
     let holding = gear::mainhand(world, attacker).is_some();
-    send_actor_event(world, attacker, EnumsActorEvent::StartAttacking, 0);
+    // A delayed attack was shown by its flag when it began.
+    let delayed = goal
+        .as_ref()
+        .is_some_and(|goal| matches!(goal.reach, MeleeReach::Delayed { .. }));
+    if !delayed {
+        send_actor_event(world, attacker, EnumsActorEvent::StartAttacking, 0);
+    }
     if holding {
         send_actor_event(world, attacker, EnumsActorEvent::StartAttacking, 0);
     }
@@ -75,7 +82,11 @@ pub fn melee_attack(world: &mut World, attacker: Entity, target: Entity) {
     };
     let is_player = world.get::<Player>(target).is_some();
     let weapon = enchant::WeaponHit::melee(held.as_ref(), false);
+    let blocked = is_player && shield_blocks(world, target, &hit);
     let dealt = enchant::deal(world, target, hit, weapon);
+    if blocked {
+        super::roar::blocked(world, attacker, target);
+    }
     if dealt > 0.0 {
         enchant::after_hurt(world, target, held.as_ref());
         let tick = world.resource::<TickCounter>().current;

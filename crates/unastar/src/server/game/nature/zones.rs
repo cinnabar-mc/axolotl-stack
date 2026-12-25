@@ -12,7 +12,6 @@ use glam::IVec3;
 use crate::registry::block::BlockId;
 use crate::server::game::client_packets::permissions::{Ability, may};
 use crate::server::game::types::BlockRegistryResource;
-use crate::world::chunk::MIN_Y;
 use crate::world::ecs::{ChunkData, ChunkManager, world_to_chunk_coords, world_to_local_coords};
 
 /// Whether `player` may change the block at `pos` as far as allow and deny
@@ -39,7 +38,7 @@ fn denied(world: &World, pos: IVec3) -> bool {
     };
     let default = |block: BlockId| registry.0.get(block.0).map(|entry| entry.default_state_id);
     let (allow, deny) = (default(BlockId::ALLOW), default(BlockId::DENY));
-    (MIN_Y..=pos.y)
+    (chunk.inner.block_bounds().start..=pos.y)
         .rev()
         .map(|y| {
             let (x, y, z) = world_to_local_coords(pos.x, y, pos.z);

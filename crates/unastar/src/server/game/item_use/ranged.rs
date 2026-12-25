@@ -249,6 +249,28 @@ pub fn release_drawn(
     }
 }
 
+/// Let go of the trident `player` draws, as its own release does, also when it has
+/// another slot in hand by now.
+pub(crate) fn let_go_of_trident(world: &mut World, player: Entity) {
+    let Some(using) = world.get::<ItemUsing>(player).copied() else {
+        return;
+    };
+    let drawn = world
+        .get::<MainInventory>(player)
+        .and_then(|main| main.0.item(usize::from(using.slot)).cloned())
+        .filter(|stack| stack.item_id() == trident::TRIDENT);
+    if let Some(stack) = drawn {
+        release_drawn(
+            world,
+            player,
+            using.slot,
+            &stack,
+            Drawn::Trident,
+            Some(using),
+        );
+    }
+}
+
 /// Bow power after `ticks` of drawing: `(f² + 2f) / 3` for `f` seconds,
 /// at most 1; `None` below 0.1 (no shot).
 pub fn bow_power(ticks: u64) -> Option<f64> {
@@ -419,7 +441,8 @@ pub fn tick_drawn(world: &mut World, player: Entity, drawn: Drawn, using: &ItemU
         return;
     };
     if drawn == Drawn::Trident {
-        trident::drawing(world, player, &stack);
+        let ticks = used_ticks(world, using);
+        trident::drawing(world, player, &stack, ticks);
     } else {
         tick_crossbow(world, player, slot, &stack, using);
     }

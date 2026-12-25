@@ -437,6 +437,8 @@ pub const PROJECTILE_PARTICLE_LEVEL_EVENT: i32 = 2009;
 /// Particle id of `iconcrack`; its level event data also carries the item's
 /// network id shifted left by [`ICONCRACK_ITEM_SHIFT`].
 pub const ICONCRACK_PARTICLE: i32 = 14;
+/// The `crit` particle id (Mojang's published particle types).
+pub const CRIT_PARTICLE: i32 = 3;
 /// The `snowballpoof` particle id: BDS 1.26.51 sends six
 /// `LevelEvent(2009, data 15)` where a snowball hits (client-diff capture
 /// `item-use-20261029`).
@@ -1048,6 +1050,16 @@ pub const POTION_ITEM: &str = "minecraft:potion";
 /// Played as it starts; the client has it for the witch alone. When BDS
 /// plays it is not measured.
 pub const DRINK_SOUND: &str = "drink";
+/// A mob's milk and its sound (`behavior.drink_milk`).
+pub const MILK_ITEM: &str = "minecraft:milk_bucket";
+pub const MILK_SOUND: &str = "drink.milk";
+/// The wandering trader's sounds as it turns invisible and visible; provisional:
+/// the vanilla resource pack defines them, no capture shows them sent.
+pub const VANISH_SOUND: &str = "disappeared";
+pub const APPEAR_SOUND: &str = "reappeared";
+/// The chance that a trader killed as it drinks drops the drink; provisional:
+/// the Minecraft Wiki's for Bedrock.
+pub const TRADER_DRINK_DROP: f32 = 0.25;
 /// The share of magic damage a witch takes (BDS 1.26.51: `/damage` 20 magic
 /// took 3 health, Instant Damage II 1.8 and each poison hit 0.15, while 5
 /// `entity_attack` and 10 `wither` landed in full).
@@ -1634,6 +1646,19 @@ pub const SWOOP_FIRST_TICKS: u32 = 10;
 /// Ticks between two looks for cats while diving; ours, often enough that no
 /// dive passes one unseen (Java Edition looks every 20).
 pub const SWOOP_CAT_TICKS: u64 = 5;
+
+// --- Dancers (`mob::life::dancing`) -----------------------------------------
+
+/// The allay's; provisional: Java Edition's.
+pub const ALLAY_DANCE: super::native::DanceClass = super::native::DanceClass {
+    range: 10.0,
+    joins_late: true,
+};
+/// The parrot's; provisional: the Minecraft Wiki's for both editions.
+pub const PARROT_DANCE: super::native::DanceClass = super::native::DanceClass {
+    range: 3.0,
+    joins_late: false,
+};
 
 // --- The wither, the breeze and the creaking (`mob::boss`, `mob::ai::{wither, breeze}`,
 // `server::game::creaking_heart`) ------------------------------------------------------

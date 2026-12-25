@@ -7,10 +7,12 @@ use super::parser::{CommandPosition, Coordinate, Target};
 use super::registry::CommandRegistry;
 use super::schema::CommandSchema;
 use super::selector::{Candidate, CarriedItem, Selector, SelectorKind};
+pub use crate::dimension::Dimension;
+use crate::dimension::{self, ActorRef};
 use crate::entity::components::transform::{Position, Rotation};
 use crate::entity::components::{
     ArmourInventory, Experience, GameMode, InputLocks, MainInventory, OffhandSlot, Player,
-    PlayerName, PlayerSession, RuntimeEntityId, Tags,
+    PlayerName, PlayerSession, RuntimeEntityId, RuntimeId, Tags,
 };
 use crate::entity::geometry::feet_position;
 use crate::entity::item_drop::{EntityRandom, PLAYER_EYE_HEIGHT};
@@ -31,24 +33,22 @@ pub struct Operator;
 /// Where a command came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SourceKind {
-    Player(Entity),
+    Player(ActorRef),
     /// Another actor, as `/execute as @e[type=cow]` makes the source.
-    Actor(Entity),
+    Actor(ActorRef),
     /// A command block, which is no actor: `@s` finds nothing.
     CommandBlock,
     /// The server console (dedicated-server origin).
     Server,
 }
 
-/// The dimension a command runs in (`/execute in`). unastar runs only the
-/// overworld; in the others nothing is loaded and no actor lives, which is
-/// how BDS answers in a dimension where nothing is loaded.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum Dimension {
-    #[default]
-    Overworld,
-    Nether,
-    TheEnd,
+impl SourceKind {
+    pub const fn actor(self) -> Option<ActorRef> {
+        match self {
+            Self::Player(actor) | Self::Actor(actor) => Some(actor),
+            Self::CommandBlock | Self::Server => None,
+        }
+    }
 }
 
 /// The executing source: identity, permission and position.
@@ -61,7 +61,7 @@ pub struct CommandSource {
     /// The player whose rights `permission` is, whoever `/execute as` makes
     /// the source; `None` for the console and for stored commands, which
     /// have the rights of [`Self::stored_command`].
-    pub authority: Option<Entity>,
+    pub authority: Option<ActorRef>,
     /// Feet position (the console is at the origin).
     pub position: DVec3,
     pub yaw: f32,
@@ -71,6 +71,8 @@ pub struct CommandSource {
     /// Height above `position` that local (`^`) coordinates start from: 0
     /// (the feet) unless `/execute anchored eyes` moved it to the eyes.
     pub anchor: f64,
+    /// The dimension `position` is in and the command runs in: the player's
+    /// own, or the one `/execute in` or `at` moved it to.
     pub dimension: Dimension,
     /// `/execute` subcommands this context has come through, counting those
     /// of the `/execute` lines that ran it (bounded by
@@ -94,15 +96,15 @@ impl CommandSource {
             })
             .unwrap_or_default();
         Some(Self {
-            kind: SourceKind::Player(entity),
+            kind: SourceKind::Player(ActorRef::of(world, entity)),
             permission: player_permission(world, entity),
-            authority: Some(entity),
+            authority: Some(ActorRef::of(world, entity)),
             position: position - DVec3::Y * PLAYER_EYE_HEIGHT,
             yaw: rotation.yaw,
             pitch: rotation.pitch,
             name,
             anchor: 0.0,
-            dimension: Dimension::Overworld,
+            dimension: Dimension::of(world),
             depth: 0,
         })
     }
@@ -125,8 +127,9 @@ impl CommandSource {
     /// The source of a command kept in the world: a command block at
     /// `position`, or the minecart (`SourceKind::Actor`) that carries one.
     /// It has a level of its own, `gamedirectors`: what an operator may
-    /// type, and never the console's commands, whoever wrote it.
-    pub fn stored_command(kind: SourceKind, position: DVec3, name: String) -> Self {
+    /// type, and never the console's commands, whoever wrote it. It runs in
+    /// the dimension it is kept in, `world`'s.
+    pub fn stored_command(world: &World, kind: SourceKind, position: DVec3, name: String) -> Self {
         Self {
             kind,
             permission: CommandPermission::GameDirectors,
@@ -136,7 +139,7 @@ impl CommandSource {
             pitch: 0.0,
             name,
             anchor: 0.0,
-            dimension: Dimension::Overworld,
+            dimension: Dimension::of(world),
             depth: 0,
         }
     }
@@ -147,12 +150,15 @@ impl CommandSource {
     /// is gone runs without one, from the origin.
     pub fn resumed(self, world: &World) -> Self {
         let permission = match self.authority {
-            Some(player) => self.permission.min(player_permission(world, player)),
+            Some(player) => {
+                let has = player.world(world).map_or(CommandPermission::Any, |there| {
+                    player_permission(there, player.entity())
+                });
+                self.permission.min(has)
+            }
             None => self.permission,
         };
-        let gone = self
-            .entity()
-            .is_some_and(|entity| world.get_entity(entity).is_err());
+        let gone = self.actor().is_some_and(|actor| actor.get(world).is_none());
         let authority = self.authority;
         let source = if gone { Self::server() } else { self };
         Self {
@@ -162,11 +168,21 @@ impl CommandSource {
         }
     }
 
-    pub fn entity(&self) -> Option<Entity> {
-        match self.kind {
-            SourceKind::Player(entity) | SourceKind::Actor(entity) => Some(entity),
-            SourceKind::CommandBlock | SourceKind::Server => None,
+    /// The source changed dimension: `old`, now gone, is `new`.
+    pub(crate) fn follow(&mut self, old: ActorRef, new: ActorRef) {
+        if let SourceKind::Player(actor) | SourceKind::Actor(actor) = &mut self.kind
+            && *actor == old
+        {
+            *actor = new;
         }
+        if self.authority == Some(old) {
+            self.authority = Some(new);
+        }
+    }
+
+    /// The source's actor, wherever it is.
+    pub fn actor(&self) -> Option<ActorRef> {
+        self.kind.actor()
     }
 }
 
@@ -177,7 +193,26 @@ pub fn player_permission(world: &World, entity: Entity) -> CommandPermission {
     crate::command::exec::PermissionLevel::from_operator(operator).into()
 }
 
-/// Executor access: the whole world plus the source.
+/// Somebody a command is about: an actor of the world the command runs in (an
+/// `Entity`), or of any dimension.
+pub trait Who: Copy {
+    fn find(self, here: &World) -> Option<(&World, Entity)>;
+}
+
+impl Who for Entity {
+    fn find(self, here: &World) -> Option<(&World, Entity)> {
+        Some((here, self))
+    }
+}
+
+impl Who for ActorRef {
+    fn find(self, here: &World) -> Option<(&World, Entity)> {
+        Some((self.world(here)?, self.entity()))
+    }
+}
+
+/// Executor access: the world of the source's dimension plus the source.
+/// Targets may be in any dimension ([`Self::at`]).
 pub struct CommandContext<'w> {
     pub world: &'w mut World,
     pub source: CommandSource,
@@ -206,21 +241,48 @@ impl<'w> CommandContext<'w> {
         super::run_args(self.world, self.registry, source, args)
     }
 
-    /// Resolves a target parameter to entities; an omitted optional target is
-    /// the source itself (`@s`). No match is `commands.generic.noTargetMatch`,
-    /// as in BDS, so executors use `ctx.entities(args.get("target"))?`.
-    pub fn entities(&mut self, target: Option<&Target>) -> Result<Vec<Entity>, CommandOutput> {
+    /// Runs `f` with `source` as the command's source, in its dimension.
+    pub fn with_source<R>(
+        &mut self,
+        source: &CommandSource,
+        f: impl FnOnce(&mut CommandContext<'_>) -> R,
+    ) -> R {
+        let (schema, registry) = (Arc::clone(&self.schema), self.registry);
+        dimension::within(self.world, source.dimension, |world| {
+            f(&mut CommandContext {
+                world,
+                source: source.clone(),
+                schema,
+                registry,
+            })
+        })
+        .expect("`/execute in` refuses a dimension the server does not run")
+    }
+
+    /// Runs `f` in the world `actor` is in; `None` when it is gone.
+    pub fn at<R>(&mut self, actor: ActorRef, f: impl FnOnce(&mut World, Entity) -> R) -> Option<R> {
+        actor.within(self.world, f)
+    }
+
+    /// A component of somebody, wherever it is.
+    pub fn get<T: Component>(&self, who: impl Who) -> Option<&T> {
+        let (world, entity) = who.find(self.world)?;
+        world.get::<T>(entity)
+    }
+
+    /// Resolves a target parameter to actors, of any dimension; an omitted
+    /// optional target is the source itself (`@s`). No match is
+    /// `commands.generic.noTargetMatch`, as in BDS, so executors use
+    /// `ctx.entities(args.get("target"))?`.
+    pub fn entities(&mut self, target: Option<&Target>) -> Result<Vec<ActorRef>, CommandOutput> {
         let found = match target {
-            None => self.source.entity().into_iter().collect(),
+            None => self.source.actor().into_iter().collect(),
             Some(Target::Name(name)) => candidates(self.world)
                 .iter()
                 .filter(|c| c.is_player && c.name.eq_ignore_ascii_case(name))
-                .map(|c| c.entity)
+                .map(|c| c.actor)
                 .collect(),
-            Some(Target::Selector(selector)) => {
-                let candidates = candidates(self.world);
-                self.resolve_selector(selector, &candidates)?
-            }
+            Some(Target::Selector(selector)) => self.resolve_selector(selector)?,
         };
         if found.is_empty() {
             return Err(CommandOutput::no_targets());
@@ -229,7 +291,7 @@ impl<'w> CommandContext<'w> {
     }
 
     /// Exactly one entity (`commands.generic.tooManyTargets` otherwise).
-    pub fn entity(&mut self, target: Option<&Target>) -> Result<Entity, CommandOutput> {
+    pub fn entity(&mut self, target: Option<&Target>) -> Result<ActorRef, CommandOutput> {
         match self.entities(target)?.as_slice() {
             [entity] => Ok(*entity),
             _ => Err(CommandOutput::failure(
@@ -243,7 +305,7 @@ impl<'w> CommandContext<'w> {
     /// (`commands.generic.targetNotPlayer` otherwise). Measured: a selector
     /// that can select other entities (`@e[type=cow]`) is refused before
     /// anything is matched, even when nothing would match.
-    pub fn players(&mut self, target: Option<&Target>) -> Result<Vec<Entity>, CommandOutput> {
+    pub fn players(&mut self, target: Option<&Target>) -> Result<Vec<ActorRef>, CommandOutput> {
         if let Some(Target::Selector(selector)) = target
             && selector.kind() == super::selector::SelectorKind::AllEntities
             && !selector.players_only()
@@ -254,7 +316,10 @@ impl<'w> CommandContext<'w> {
             ));
         }
         let found = self.entities(target)?;
-        if found.iter().any(|&e| self.world.get::<Player>(e).is_none()) {
+        if found
+            .iter()
+            .any(|&actor| self.get::<Player>(actor).is_none())
+        {
             return Err(CommandOutput::failure(
                 "commands.generic.targetNotPlayer",
                 vec![],
@@ -263,11 +328,16 @@ impl<'w> CommandContext<'w> {
         Ok(found)
     }
 
-    fn resolve_selector(
-        &mut self,
-        selector: &Selector,
-        candidates: &[Candidate],
-    ) -> Result<Vec<Entity>, CommandOutput> {
+    /// Measured on BDS 1.26.51 (`docs/research/dimensions-bds-1.26.51.md`,
+    /// Q16): a selector finds the actors of every dimension, and `c` takes the
+    /// nearest by coordinates alone; one that looks at positions (`r`, `x`,
+    /// `dx`, ...) finds those of the command's dimension only.
+    fn resolve_selector(&mut self, selector: &Selector) -> Result<Vec<ActorRef>, CommandOutput> {
+        let mut candidates = candidates(self.world);
+        if selector.positional() {
+            let dimension = self.source.dimension;
+            candidates.retain(|candidate| candidate.actor.dimension() == dimension);
+        }
         // `@initiator` is `@s` of the player an NPC runs this command for.
         if selector.kind() == SelectorKind::Initiator {
             let initiator = self.world.get_resource::<Initiator>().map(|who| who.0);
@@ -276,25 +346,18 @@ impl<'w> CommandContext<'w> {
                 ..selector.clone()
             };
             return alone
-                .resolve(candidates, self.source.position, initiator, &mut |_| 0)
+                .resolve(&candidates, self.source.position, initiator, &mut |_| 0)
                 .map_err(|error| CommandOutput::failure(error.key(), vec![]));
         }
         let mut random = self
             .world
             .get_resource_or_insert_with(EntityRandom::default);
         let mut pick = |bound: usize| random.0.gen_range(0..bound);
-        // Outside the overworld a selector that looks at positions finds no
-        // actor; `@s` and plain `@a` still find the overworld's players.
-        let candidates = if self.source.dimension != Dimension::Overworld && selector.positional() {
-            &[]
-        } else {
-            candidates
-        };
         selector
             .resolve(
-                candidates,
+                &candidates,
                 self.source.position,
-                self.source.entity(),
+                self.source.actor(),
                 &mut pick,
             )
             .map_err(|error| CommandOutput::failure(error.key(), vec![]))
@@ -315,19 +378,15 @@ impl<'w> CommandContext<'w> {
     }
 
     /// The block at `pos` in the source's dimension; `None` where nothing is
-    /// loaded (every position outside the overworld).
+    /// loaded.
     pub fn block_at(&self, pos: IVec3) -> Option<u32> {
-        if self.source.dimension != Dimension::Overworld {
-            return None;
-        }
         crate::server::game::blocks::block_at(self.world, (pos.x, pos.y, pos.z))
     }
 
     /// Whether every chunk of the box `min..=max` is loaded in the source's
     /// dimension, inside the world's height.
     pub fn box_loaded(&self, min: IVec3, max: IVec3) -> bool {
-        self.source.dimension == Dimension::Overworld
-            && super::exec::box_loaded(self.world, min, max)
+        super::exec::box_loaded(self.world, min, max)
     }
 
     /// A block position parameter resolved against the source and floored;
@@ -346,23 +405,25 @@ impl<'w> CommandContext<'w> {
 
     /// The name BDS shows for an entity: a player's name, a name tag, or the
     /// English type/item name.
-    pub fn name(&self, entity: Entity) -> String {
-        entity_name(self.world, entity)
+    pub fn name(&self, who: impl Who) -> String {
+        who.find(self.world)
+            .map(|(world, entity)| entity_name(world, entity))
+            .unwrap_or_default()
     }
 
     /// Names joined the way BDS lists targets (`"Alice, Bob"`).
-    pub fn names(&self, entities: &[Entity]) -> String {
-        entities
+    pub fn names(&self, actors: &[ActorRef]) -> String {
+        actors
             .iter()
-            .map(|&e| self.name(e))
+            .map(|&actor| self.name(actor))
             .collect::<Vec<_>>()
             .join(", ")
     }
 
     /// BDS's message to a command's target, next to the command output
     /// (`gameMode.changed`, `commands.give.successRecipient`, …).
-    pub fn notify(&self, entity: Entity, key: &str, params: Vec<String>) {
-        self.send(entity, super::output::translation_text(key, &params));
+    pub fn notify(&self, who: impl Who, key: &str, params: Vec<String>) {
+        self.send(who, super::output::translation_text(key, &params));
     }
 
     /// Prints a line on the server console besides the command's answer
@@ -378,29 +439,27 @@ impl<'w> CommandContext<'w> {
     }
 
     /// Sends a packet to a player (no-op for other entities).
-    pub fn send(&self, entity: Entity, packet: impl Into<McpePacket>) {
-        if let Some(session) = self.world.get::<PlayerSession>(entity) {
+    pub fn send(&self, who: impl Who, packet: impl Into<McpePacket>) {
+        if let Some(session) = self.get::<PlayerSession>(who) {
             let _ = session.send(packet.into());
         }
     }
 
-    /// Sends a packet to every connected player.
+    /// Sends a packet to every connected player, in every dimension.
     pub fn broadcast(&mut self, packet: impl Into<McpePacket>) {
-        let packet = packet.into();
-        let mut sessions = self.world.query::<&PlayerSession>();
-        for session in sessions.iter(self.world) {
-            let _ = session.send(packet.clone());
-        }
+        dimension::broadcast(self.world, &packet.into());
     }
 
     /// Feet position of an entity.
-    pub fn feet(&self, entity: Entity) -> Option<DVec3> {
-        feet_position(self.world, entity)
+    pub fn feet(&self, who: impl Who) -> Option<DVec3> {
+        let (world, entity) = who.find(self.world)?;
+        feet_position(world, entity)
     }
 
     /// Eye position of an entity.
-    pub fn eye(&self, entity: Entity) -> Option<DVec3> {
-        crate::entity::geometry::eye_position(self.world, entity)
+    pub fn eye(&self, who: impl Who) -> Option<DVec3> {
+        let (world, entity) = who.find(self.world)?;
+        crate::entity::geometry::eye_position(world, entity)
     }
 }
 
@@ -414,77 +473,94 @@ pub fn game_type_id(mode: GameMode) -> i32 {
     }
 }
 
-/// Every entity a selector can see: the players in the order they joined, as
-/// BDS 1.26.51 lists them (`@a` with a second player online), whatever
-/// components each has; then the other actors.
-pub fn candidates(world: &mut World) -> Vec<Candidate> {
-    let mut out = Vec::new();
-    let mut players = world.query_filtered::<(Entity, Option<&RuntimeEntityId>), With<Player>>();
-    let mut joined: Vec<(Option<i64>, Entity)> = players
-        .iter(world)
-        .map(|(entity, id)| (id.map(|id| id.0), entity))
-        .collect();
-    // Ids are handed out as players join.
-    joined.sort_unstable();
-    for (_, entity) in joined {
-        let Some(feet) = feet_position(world, entity) else {
+/// Every entity a selector can see, in whatever dimension: the players in the
+/// order they joined, as BDS 1.26.51 lists them (`@a` with a second player
+/// online), whatever components each has; then the other actors, those of the
+/// Overworld first, in the order they came (BDS 1.26.51 lists a cow and then the
+/// one summoned after it).
+pub fn candidates(world: &World) -> Vec<Candidate> {
+    let mut dimensions: Vec<&World> = dimension::worlds(world).collect();
+    dimensions.sort_by_key(|world| Dimension::of(world));
+    let (mut players, mut actors) = (Vec::new(), Vec::new());
+    for here in dimensions {
+        let Some(mut placed) = here.try_query::<(Entity, &Position)>() else {
             continue;
         };
-        let rotation = world.get::<Rotation>(entity).copied().unwrap_or_default();
-        out.push(Candidate {
-            entity,
-            is_player: true,
-            type_id: "minecraft:player".into(),
-            name: entity_name(world, entity),
-            feet,
-            yaw: rotation.yaw,
-            pitch: rotation.pitch,
-            game_mode: Some(game_type_id(
-                world.get::<GameMode>(entity).copied().unwrap_or_default(),
-            )),
-            level: world.get::<Experience>(entity).map_or(0, |x| x.level),
-            families: vec!["player".into()],
-            items: carried_items(world, entity),
-            alive: world
-                .get::<crate::entity::mob::state::Dead>(entity)
-                .is_none(),
-            tags: tags(world, entity),
-            scores: scores(world, entity),
-            input_locks: Some(world.get::<InputLocks>(entity).map_or(0, |l| l.0)),
-        });
-    }
-    let mut actors = world.query_filtered::<(Entity, &Position), Without<Player>>();
-    let actors: Vec<(Entity, DVec3)> = actors.iter(world).map(|(e, p)| (e, p.0)).collect();
-    for (entity, feet) in actors {
-        let Some(type_id) = actor_type(world, entity) else {
-            continue;
-        };
-        if world
-            .get::<crate::entity::mob::state::Dead>(entity)
-            .is_some()
-        {
-            continue;
+        for (entity, position) in placed.iter(here) {
+            if here.get::<Player>(entity).is_some() {
+                // Ids are handed out as players join.
+                let joined = here.get::<RuntimeEntityId>(entity).map(|id| id.0);
+                let player = player_candidate(world, here, entity);
+                players.push((joined, entity, player));
+            } else if let Some(actor) = actor_candidate(world, here, entity, position.0) {
+                let came = here.get::<RuntimeId>(entity).map(|id| id.0);
+                actors.push((Dimension::of(here), came, entity, actor));
+            }
         }
-        let rotation = world.get::<Rotation>(entity).copied().unwrap_or_default();
-        out.push(Candidate {
-            entity,
-            is_player: false,
-            name: name_tag(world, entity).unwrap_or_default(),
-            families: actor_families(world, entity),
-            type_id,
-            feet,
-            yaw: rotation.yaw,
-            pitch: rotation.pitch,
-            game_mode: None,
-            level: 0,
-            alive: true,
-            items: Vec::new(),
-            tags: tags(world, entity),
-            scores: scores(world, entity),
-            input_locks: None,
-        });
     }
-    out
+    actors.sort_by_key(|&(dimension, came, entity, _)| (dimension, came, entity));
+    let actors = actors.into_iter().map(|(.., actor)| actor);
+    players.sort_by_key(|&(joined, entity, _)| (joined, entity));
+    let players = players.into_iter().map(|(_, _, player)| player);
+    players.chain(actors).collect()
+}
+
+/// `entity`, a player of `here`; `world` has the server-wide state.
+fn player_candidate(world: &World, here: &World, entity: Entity) -> Candidate {
+    let actor = ActorRef::of(here, entity);
+    let rotation = here.get::<Rotation>(entity).copied().unwrap_or_default();
+    Candidate {
+        actor,
+        is_player: true,
+        type_id: "minecraft:player".into(),
+        name: entity_name(here, entity),
+        feet: feet_position(here, entity).unwrap_or_default(),
+        yaw: rotation.yaw,
+        pitch: rotation.pitch,
+        game_mode: Some(game_type_id(
+            here.get::<GameMode>(entity).copied().unwrap_or_default(),
+        )),
+        level: here.get::<Experience>(entity).map_or(0, |x| x.level),
+        families: vec!["player".into()],
+        items: carried_items(here, entity),
+        alive: here
+            .get::<crate::entity::mob::state::Dead>(entity)
+            .is_none(),
+        tags: tags(here, entity),
+        scores: scores(world, actor),
+        input_locks: Some(here.get::<InputLocks>(entity).map_or(0, |l| l.0)),
+    }
+}
+
+/// `entity` of `here`, which is no player, unless it is dead or no actor;
+/// `world` has the server-wide state.
+fn actor_candidate(world: &World, here: &World, entity: Entity, feet: DVec3) -> Option<Candidate> {
+    let type_id = actor_type(here, entity)?;
+    if here
+        .get::<crate::entity::mob::state::Dead>(entity)
+        .is_some()
+    {
+        return None;
+    }
+    let actor = ActorRef::of(here, entity);
+    let rotation = here.get::<Rotation>(entity).copied().unwrap_or_default();
+    Some(Candidate {
+        actor,
+        is_player: false,
+        name: name_tag(here, entity).unwrap_or_default(),
+        families: actor_families(world, here, entity),
+        type_id,
+        feet,
+        yaw: rotation.yaw,
+        pitch: rotation.pitch,
+        game_mode: None,
+        level: 0,
+        alive: true,
+        items: Vec::new(),
+        tags: tags(here, entity),
+        scores: scores(world, actor),
+        input_locks: None,
+    })
 }
 
 fn tags(world: &World, entity: Entity) -> Vec<String> {
@@ -494,13 +570,13 @@ fn tags(world: &World, entity: Entity) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// The entity's scores by objective name.
-fn scores(world: &World, entity: Entity) -> Vec<(String, i32)> {
+/// The actor's scores by objective name.
+fn scores(world: &World, actor: ActorRef) -> Vec<(String, i32)> {
     world
         .get_resource::<Scoreboard>()
         .map_or_else(Vec::new, |board| {
             board
-                .scores_of(&ScoreHolder::Entity(entity))
+                .scores_of(&ScoreHolder::Entity(actor))
                 .into_iter()
                 .map(|(objective, score)| (objective.name.clone(), score))
                 .collect()
@@ -543,8 +619,9 @@ pub fn actor_type(world: &World, entity: Entity) -> Option<String> {
 }
 
 /// Family names of a mob (its current `type_family` membership).
-fn actor_families(world: &World, entity: Entity) -> Vec<String> {
-    let Some(families) = world.get::<crate::entity::definition::families::ActorFamilies>(entity)
+/// The families of `entity` of `here`, by the registry `world` has.
+fn actor_families(world: &World, here: &World, entity: Entity) -> Vec<String> {
+    let Some(families) = here.get::<crate::entity::definition::families::ActorFamilies>(entity)
     else {
         return Vec::new();
     };

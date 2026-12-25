@@ -40,16 +40,17 @@ use crate::entity::mob::components::spawn_entity::{
     SpawnEntityConfig, SpawnEntityTimers, SpawnRule, SpawnTimer, Spawned,
 };
 use crate::entity::mob::components::{
-    KnockbackPower, LeashRules, LeashableToConfig, NameableConfig,
+    InteractConfig, KnockbackPower, LeashRules, LeashableToConfig, NameableConfig,
 };
 use crate::entity::mob::events::MobFacts;
+use crate::entity::mob::gear::{GearSlot, put_in_slot};
 use crate::entity::mob::interaction::actions::MobActionQueue;
 use crate::entity::mob::interaction::naming::CustomName;
 use crate::entity::mob::leash::knot::{self, LeashKnot};
 use crate::entity::mob::leash::{self, HOLDER_SEARCH_TICKS, Leashed, tick_leashes};
 use crate::entity::mob::persistence::{restore_mob, snapshot_chunks, unload_mob};
 use crate::entity::mob::state::Persistent;
-use crate::entity::mob::{ActorReference, MobRegistry, SpawnCause, spawn_mob};
+use crate::entity::mob::{ActorReference, MobRegistry, SpawnCause, spawn_mob, spawn_mob_as};
 use crate::item::ItemStack;
 use crate::item::enchant::with_custom_name;
 use crate::server::game::capture_replay::{FEET, Replay, SESSION, decode};
@@ -60,6 +61,7 @@ use crate::world::ecs::{ChunkPosition, PendingActorRestore};
 
 const BDS: &str = include_str!("../testdata/bds-1.26.51-lead-name-tag.jsonl");
 const COW: &str = "minecraft:cow";
+const SULFUR_CUBE: &str = "minecraft:sulfur_cube";
 const LEAD: &str = "minecraft:lead";
 const NAME_TAG: &str = "minecraft:name_tag";
 const FENCE: IVec3 = IVec3::new(-2, -60, 0);
@@ -133,6 +135,9 @@ fn adult(h: &mut Replay, identifier: &str, feet: DVec3) -> Entity {
 /// The adult groups hold `minecraft:leashable_to`; the spawn event picks the
 /// age at random.
 fn thinking_adult(h: &mut Replay, identifier: &str, feet: DVec3) -> Entity {
+    if identifier == SULFUR_CUBE {
+        return cube_with_a_block(h, feet);
+    }
     let adults_differ = definitions_with(h, ActorComponent::LeashableTo)
         .iter()
         .any(|id| id == identifier);
@@ -145,6 +150,26 @@ fn thinking_adult(h: &mut Replay, identifier: &str, feet: DVec3) -> Entity {
         h.world().despawn(mob);
     }
     panic!("no adult {identifier} in 500 spawns");
+}
+
+/// A grown sulfur cube that has absorbed a block: only such a one can be on a
+/// lead or hold one.
+fn cube_with_a_block(h: &mut Replay, feet: DVec3) -> Entity {
+    let grown: ActorReference = format!("{SULFUR_CUBE}<minecraft:spawn_medium>")
+        .parse()
+        .unwrap();
+    let world = h.world();
+    let cube = spawn_mob_as(world, &grown, feet, 0.0, SpawnCause::Spawned).unwrap();
+    h.tick();
+    let clay = world_stack(h.world(), "minecraft:clay", 1).unwrap();
+    put_in_slot(h.world(), cube, GearSlot::Mainhand, clay);
+    for _ in 0..5 {
+        h.tick();
+    }
+    let mut cube = h.world().entity_mut(cube);
+    assert!(cube.contains::<LeashableToConfig>(), "it took the block");
+    cube.insert((Position(feet), Velocity(DVec3::ZERO)));
+    cube.id()
 }
 
 /// The spawnable mobs whose definition has `component`, in its base or in a
@@ -1120,7 +1145,15 @@ fn every_spawnable_nameable_mob_takes_a_name_and_keeps_it_over_a_reload() {
         let mob = adult(&mut h, id, DVec3::new(2.5, -60.0, 0.5));
         h.put(0, tag.clone());
         h.select(0);
+        // The allay takes what it is offered, a name tag too, unless the
+        // player sneaks.
+        let takes_items = h.world().get::<InteractConfig>(mob);
+        let sneaks =
+            takes_items.is_some_and(|rows| rows.interactions.iter().any(|row| row.hands_over()));
+        let player = h.player;
+        h.world().get_mut::<PlayerState>(player).unwrap().sneaking = sneaks;
         interact(&mut h, mob);
+        h.world().get_mut::<PlayerState>(player).unwrap().sneaking = false;
         let config = h.world().get::<NameableConfig>(mob).unwrap();
         if !config.allow_name_tag_renaming {
             assert_eq!(count(&mut h, 0), 1, "{id} takes no name tag");

@@ -18,6 +18,7 @@ use crate::entity::mob::components::spawn_entity::{SpawnEntityTimers, SpawnTimer
 use crate::entity::mob::components::{KnockbackPower, LeapAtTargetGoal, RandomStrollGoal};
 use crate::entity::mob::state::InLove;
 use crate::entity::mob::*;
+use crate::entity::riding::{Boarding, mount};
 
 const ARMADILLO: &str = "minecraft:armadillo";
 const STATE: &str = "minecraft:armadillo_state";
@@ -320,4 +321,41 @@ fn spiders_run_from_an_unrolled_armadillo() {
             }
         }
     }
+}
+
+/// `environment_sensor`: a lead and a vehicle open the shell, threat or not.
+#[test]
+fn a_lead_and_a_vehicle_unroll_an_armadillo() {
+    let mut a = field(41, GameMode::Survival, 1, |_| None);
+    let mob = rolled_up(&mut a);
+    let player = a.player;
+    assert!(leash::attach(a.world(), mob, player));
+    until(&mut a, mob, "unrolled", 3);
+
+    let mut a = field(42, GameMode::Survival, 1, |_| None);
+    let mob = rolled_up(&mut a);
+    let cart = cart(&mut a, GROUND);
+    mount(a.world(), mob, cart, Boarding::Placed).unwrap();
+    until(&mut a, mob, "unrolled", 3);
+}
+
+fn cart(a: &mut Arena, feet: DVec3) -> Entity {
+    let cart = "minecraft:minecart";
+    spawn_mob(a.world(), cart, feet, 0.0, SpawnCause::Spawned).unwrap()
+}
+
+/// `entity_sensor`: a player that rides past is a threat, one that stands there
+/// is none.
+#[test]
+fn an_armadillo_rolls_up_from_a_riding_player() {
+    let mut a = field(43, GameMode::Survival, 1, |_| None);
+    a.move_player(NEAR);
+    sprint(&mut a, false);
+    let mob = armadillo(&mut a);
+    a.ticks(40);
+    assert_eq!(state(&mut a, mob), "unrolled");
+    let cart = cart(&mut a, NEAR);
+    let player = a.player;
+    mount(a.world(), player, cart, Boarding::Placed).unwrap();
+    until(&mut a, mob, "rolled_up", 10);
 }

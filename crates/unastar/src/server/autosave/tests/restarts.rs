@@ -1,0 +1,377 @@
+//! What blocks were waiting for, over a stop of the server: saved to a LevelDB world,
+//! read back by another server, and compared with the same place on BDS 1.26.51
+//! (`crates/unastar-data/data/measured/technical/restart.json`, `site.js` of the
+//! sweep; its TNT, minecart, furnace and hoppers are not rebuilt here).
+
+use serde_json::Value;
+
+use super::*;
+use crate::registry::block::StateValue;
+use crate::server::game::redstone::Redstone;
+use crate::world::ecs::ChunkData;
+
+/// The corner of the site, in the first of four chunks.
+const SITE: IVec3 = IVec3::new(0, 20, 0);
+
+async fn open(directory: &Path) -> Live {
+    let mut live = Live::on_disk(directory).await;
+    live.run("gamerule randomtickspeed 0");
+    live.run("gamerule domobspawning false");
+    for x in -1..=2 {
+        for z in -1..=2 {
+            live.load_chunk(x, z);
+        }
+    }
+    live
+}
+
+/// Stop the server as its shutdown does, and start another on its files.
+async fn restart(live: Live, directory: &Path) -> Live {
+    stop(live).await;
+    open(directory).await
+}
+
+async fn stop(mut live: Live) {
+    before_final_save(live.world()).await;
+    let saved = live.server.save_and_close_storage().await;
+    assert!(saved.is_clean(), "{saved:?}");
+}
+
+async fn ticks(live: &mut Live, count: usize) {
+    for _ in 0..count {
+        live.tick().await;
+    }
+}
+
+fn set(live: &mut Live, at: [i32; 3], block: &str) {
+    let [x, y, z] = (SITE + IVec3::from_array(at)).to_array();
+    live.run(&format!("setblock {x} {y} {z} {block}"));
+}
+
+fn put(live: &mut Live, at: [i32; 3], slot: usize, item: &str) {
+    let [x, y, z] = (SITE + IVec3::from_array(at)).to_array();
+    live.run(&format!(
+        "replaceitem block {x} {y} {z} slot.container {slot} {item}"
+    ));
+}
+
+fn floor(live: &mut Live) {
+    let (low, high) = (SITE - IVec3::Y, SITE + IVec3::new(31, -1, 31));
+    live.run(&format!(
+        "fill {} {} {} {} {} {} stone",
+        low.x, low.y, low.z, high.x, high.y, high.z
+    ));
+}
+
+fn name(live: &mut Live, at: [i32; 3]) -> String {
+    let state = blocks::block_at(live.world(), (SITE + IVec3::from_array(at)).into());
+    let entry = BlockRegistry::vanilla().get_by_runtime_id(state.expect("a loaded chunk"));
+    let name = entry.unwrap().string_id.clone();
+    name.strip_prefix("minecraft:").unwrap().to_owned()
+}
+
+fn bit(live: &mut Live, at: [i32; 3], property: &str) -> bool {
+    let state = blocks::block_at(live.world(), (SITE + IVec3::from_array(at)).into()).unwrap();
+    let entry = BlockRegistry::vanilla().get_by_runtime_id(state).unwrap();
+    entry.state_value(state, property) == Some(StateValue::Byte(1))
+}
+
+fn stones(live: &mut Live, at: [i32; 3]) -> u32 {
+    let slots = command_container_slots(live.world(), SITE + IVec3::from_array(at));
+    let slots = slots.expect("a container");
+    slots.iter().map(|stack| u32::from(stack.count)).sum()
+}
+
+const TO_WEST: &str = r#"["minecraft:cardinal_direction"="west","repeater_delay"=3]"#;
+
+/// The site as it stands before anything is started.
+fn build(live: &mut Live) {
+    floor(live);
+    for x in (0..32).step_by(4) {
+        set(
+            live,
+            [x + 1, 0, 1],
+            &format!("unpowered_repeater {TO_WEST}"),
+        );
+        set(live, [x + 2, 0, 1], "redstone_lamp");
+        set(live, [x + 1, 0, 4], r#"piston ["facing_direction"=1]"#);
+        set(live, [x + 1, 1, 4], "stone");
+        set(
+            live,
+            [x + 1, 0, 7],
+            r#"sticky_piston ["facing_direction"=1]"#,
+        );
+        set(live, [x + 1, 1, 7], "stone");
+        set(live, [x, 0, 7], "redstone_block");
+        let observer = r#"observer ["minecraft:facing_direction"="west"]"#;
+        set(live, [x + 1, 0, 13], observer);
+        set(live, [x + 2, 0, 13], "redstone_lamp");
+    }
+    for x in (12..32).step_by(4) {
+        set(live, [x + 1, 0, 19], r#"dropper ["facing_direction"=5]"#);
+        set(live, [x + 2, 0, 19], "chest");
+        put(live, [x + 1, 0, 19], 0, "stone 5");
+    }
+    for (x, z) in [(17, 22), (19, 22), (19, 24), (17, 24)] {
+        set(live, [x, 0, z], "redstone_wire");
+    }
+    for (x, z, side) in [
+        (18, 22, "west"),
+        (19, 23, "north"),
+        (18, 24, "east"),
+        (17, 23, "south"),
+    ] {
+        let states = format!(r#"["minecraft:cardinal_direction"="{side}","repeater_delay"=1]"#);
+        set(live, [x, 0, z], &format!("unpowered_repeater {states}"));
+    }
+}
+
+/// Start what the site starts `before` ticks before the stop.
+fn begin(live: &mut Live, before: i32) {
+    if (1..=8).contains(&before) {
+        let x = 4 * (before - 1);
+        set(live, [x, 0, 1], "redstone_block");
+        set(live, [x, 0, 4], "redstone_block");
+        set(live, [x, 0, 7], "glass");
+        set(live, [x, 0, 13], "stone");
+        if before <= 5 {
+            set(live, [x + 12, 0, 19], "redstone_block");
+        }
+    }
+    if let Some(index) = CORAL.iter().position(|(age, _)| *age == before) {
+        set(live, [3 * index as i32, 0, 16], "tube_coral_block");
+    }
+    match before {
+        20 => {
+            let east = r#"observer ["minecraft:facing_direction"="east"]"#;
+            let west = r#"observer ["minecraft:facing_direction"="west"]"#;
+            set(live, CLOCK[0], east);
+            set(live, CLOCK[1], west);
+            set(live, [16, 0, 22], "air");
+        }
+        24 => set(live, [16, 0, 22], "redstone_block"),
+        _ => {}
+    }
+}
+
+/// How long before the stop each coral was set, and its name in the recording.
+const CORAL: [(i32, &str); 5] = [
+    (5, "coral5"),
+    (15, "coral15"),
+    (25, "coral25"),
+    (35, "coral35"),
+    (43, "coral43"),
+];
+const CLOCK: [[i32; 3]; 2] = [[11, 0, 22], [12, 0, 22]];
+const RING: [[i32; 3]; 4] = [[18, 0, 22], [19, 0, 23], [18, 0, 24], [17, 0, 23]];
+
+/// When `what` first became `block` on BDS after the start.
+fn on_bds(recording: &Value, what: &str, block: &str) -> i64 {
+    let case = &recording["cases"]["site@2"];
+    let rows = case["rows"].as_array().unwrap().iter();
+    let rows = rows.chain(case["only"][0].as_array().unwrap());
+    rows.filter(|row| row[1] == what && row[0].as_i64() > Some(0))
+        .find(|row| match &row[2] {
+            Value::String(state) => state.split('[').next() == Some(block),
+            held => held[0] == block,
+        })
+        .unwrap_or_else(|| panic!("{what} never is {block}"))[0]
+        .as_i64()
+        .unwrap()
+}
+
+#[test]
+fn a_site_goes_on_after_a_restart_as_on_bds() {
+    on_big_stack(|| async {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../unastar-data/data/measured/technical/restart.json"
+        );
+        let recording: Value =
+            serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let mut live = open(directory.path()).await;
+        build(&mut live);
+        ticks(&mut live, 20).await;
+        // The stop comes after a tick without an update, as it did on BDS: the last
+        // two droppers had not seen their power.
+        let lead = 45;
+        if (live.world().resource::<Redstone>().ticks() + lead).is_multiple_of(2) {
+            live.tick().await;
+        }
+        for before in (1..=lead as i32).rev() {
+            begin(&mut live, before);
+            live.tick().await;
+        }
+        let mut live = restart(live, directory.path()).await;
+
+        // The first tick each block became what it became, and how often the clock
+        // and the ring turned on.
+        let mut first: HashMap<(String, String), i64> = HashMap::new();
+        let mut turns = [0; 6];
+        let mut on = [false; 6];
+        for tick in 1..=45i64 {
+            live.tick().await;
+            let mut note = |what: String, is: String| {
+                first.entry((what, is)).or_insert(tick);
+            };
+            for k in 1..=8 {
+                let x = 4 * (k - 1);
+                note(format!("repeater{k}"), name(&mut live, [x + 1, 0, 1]));
+                note(format!("lamp{k}"), name(&mut live, [x + 2, 0, 1]));
+                note(format!("push{k} low"), name(&mut live, [x + 1, 1, 4]));
+                note(format!("push{k} high"), name(&mut live, [x + 1, 2, 4]));
+                note(format!("pull{k} low"), name(&mut live, [x + 1, 1, 7]));
+                note(format!("pull{k} high"), name(&mut live, [x + 1, 2, 7]));
+                if tick == 8 {
+                    assert!(
+                        !bit(&mut live, [x + 1, 0, 13], "powered_bit"),
+                        "observer {k}"
+                    );
+                }
+            }
+            for k in 1..=5 {
+                let held = stones(&mut live, [4 * k + 10, 0, 19]);
+                assert!(held <= 1, "dropper {k} fired once");
+                if held == 1 {
+                    note(format!("in dropped{k}"), "stone*1".into());
+                }
+            }
+            for (index, (_, coral)) in CORAL.iter().enumerate() {
+                note((*coral).into(), name(&mut live, [3 * index as i32, 0, 16]));
+            }
+            for (index, at) in CLOCK.into_iter().chain(RING).enumerate() {
+                let now = if index < 2 {
+                    bit(&mut live, at, "powered_bit")
+                } else {
+                    name(&mut live, at) == "powered_repeater"
+                };
+                turns[index] += i32::from(now && !on[index]);
+                on[index] = now;
+            }
+        }
+        let ours = |what: &str, block: &str| {
+            let key = (what.to_owned(), block.to_owned());
+            *first
+                .get(&key)
+                .unwrap_or_else(|| panic!("{what} never is {block}"))
+        };
+        let mut wrong = Vec::new();
+        let mut same = |what: String, block: &str, within: i64| {
+            let (ours, bds) = (ours(&what, block), on_bds(&recording, &what, block));
+            if (ours - bds).abs() > within {
+                wrong.push(format!("{what} is {block} at {ours}, on BDS at {bds}"));
+            }
+        };
+        for k in 1..=8 {
+            same(format!("repeater{k}"), "powered_repeater", 0);
+            same(format!("lamp{k}"), "lit_redstone_lamp", 1);
+            // Those that were moving at the stop have landed at once.
+            same(format!("push{k} high"), "stone", if k <= 2 { 0 } else { 4 });
+            same(format!("pull{k} low"), "stone", if k <= 2 { 0 } else { 4 });
+        }
+        for k in 1..=5 {
+            same(format!("in dropped{k}"), "stone*1", 0);
+        }
+        for (_, coral) in CORAL {
+            same(coral.into(), "dead_tube_coral_block", 1);
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+        // A period of 6 and one of 16 ticks.
+        assert!(
+            turns[..2].iter().all(|turns| *turns >= 6),
+            "clock {turns:?}"
+        );
+        assert!(turns[2..].iter().all(|turns| *turns >= 2), "ring {turns:?}");
+    });
+}
+
+/// Nothing that has its power sets anything off when it loads, however often.
+#[test]
+fn a_circuit_at_rest_stays_at_rest_over_restarts() {
+    on_big_stack(|| async {
+        let directory = tempfile::tempdir().unwrap();
+        let mut live = open(directory.path()).await;
+        floor(&mut live);
+        // A bulb, a bell and a door that was closed by hand, each beside power.
+        for x in [1, 5, 9] {
+            set(&mut live, [x, 0, 1], "redstone_block");
+        }
+        set(&mut live, [2, 0, 1], "copper_bulb");
+        set(&mut live, [6, 0, 1], "bell");
+        set(&mut live, [10, 0, 1], "trapdoor");
+        ticks(&mut live, 6).await;
+        assert!(bit(&mut live, [2, 0, 1], "lit"));
+        set(&mut live, [10, 0, 1], r#"trapdoor ["open_bit"=false]"#);
+        // Chest, two comparators and a dropper in a row over a chunk border.
+        let east = r#"unpowered_comparator ["minecraft:cardinal_direction"="west"]"#;
+        set(&mut live, [14, 0, 5], "chest");
+        put(&mut live, [14, 0, 5], 0, "stone 64");
+        set(&mut live, [17, 0, 5], r#"dropper ["facing_direction"=1]"#);
+        put(&mut live, [17, 0, 5], 0, "stone 9");
+        set(&mut live, [16, 0, 5], east);
+        set(&mut live, [15, 0, 5], east);
+        ticks(&mut live, 30).await;
+        let look = |live: &mut Live| {
+            [
+                (1, bit(live, [2, 0, 1], "lit")),
+                (2, bit(live, [6, 0, 1], "toggle_bit")),
+                (3, bit(live, [10, 0, 1], "open_bit")),
+                (4, bit(live, [17, 0, 5], "triggered_bit")),
+                (5, bit(live, [15, 0, 5], "output_lit_bit")),
+                (6, bit(live, [16, 0, 5], "output_lit_bit")),
+            ]
+        };
+        let before = (look(&mut live), stones(&mut live, [17, 0, 5]));
+        assert!(before.0[3].1, "the dropper has its power");
+        for _ in 0..2 {
+            stop(live).await;
+            // The chunk with the dropper comes before the one with the chest.
+            live = Live::on_disk(directory.path()).await;
+            live.load_chunk(1, 0);
+            ticks(&mut live, 10).await;
+            for (x, z) in [(0, 0), (2, 0), (0, 1), (1, 1), (0, -1), (1, -1), (-1, 0)] {
+                live.load_chunk(x, z);
+            }
+            for _ in 0..12 {
+                live.tick().await;
+                assert_eq!((look(&mut live), stones(&mut live, [17, 0, 5])), before);
+            }
+        }
+    });
+}
+
+/// A button, water and a wait saved twice go on with what they had left.
+#[test]
+fn waits_go_on_with_what_was_left() {
+    on_big_stack(|| async {
+        let directory = tempfile::tempdir().unwrap();
+        let mut live = open(directory.path()).await;
+        floor(&mut live);
+        let button = r#"stone_button ["facing_direction"=1,"button_pressed_bit"=true]"#;
+        set(&mut live, [3, 0, 3], button);
+        let at = SITE + IVec3::new(3, 0, 3);
+        crate::server::game::scheduled::schedule(live.world(), at, 20);
+        ticks(&mut live, 7).await;
+        // Twice: the record of the first stop does not outlive it.
+        let mut live = restart(live, directory.path()).await;
+        ticks(&mut live, 5).await;
+        set(&mut live, [20, 0, 3], "water");
+        ticks(&mut live, 2).await;
+        let mut live = restart(live, directory.path()).await;
+        let world = live.world();
+        let clean = world
+            .query::<&ChunkData>()
+            .iter(world)
+            .all(|chunk| chunk.inner.block_entities().is_empty());
+        assert!(clean, "no record stays in a chunk");
+        ticks(&mut live, 2).await;
+        assert_eq!(name(&mut live, [21, 0, 3]), "air");
+        ticks(&mut live, 1).await;
+        assert_eq!(name(&mut live, [21, 0, 3]), "water");
+        ticks(&mut live, 2).await;
+        assert!(bit(&mut live, [3, 0, 3], "button_pressed_bit"));
+        ticks(&mut live, 1).await;
+        assert!(!bit(&mut live, [3, 0, 3], "button_pressed_bit"));
+    });
+}

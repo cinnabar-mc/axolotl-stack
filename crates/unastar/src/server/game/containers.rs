@@ -38,7 +38,7 @@
 //! - Taking from a furnace's result slot pays `count x XP multiplier` plus the
 //!   stored XP, rounded up with probability equal to the fraction.
 //!
-//! Not modelled: chest obstruction, hopper
+//! Not modelled: chest obstruction, trapped-chest redstone, hopper
 //! redstone power other than an existing `toggle_bit`, and XP
 //! orbs (smelting XP goes straight to the taking player).
 
@@ -70,6 +70,7 @@ use crate::world::ecs::{
 };
 
 use super::types::{BlockRegistryResource, ItemRegistryResource, RecipeRegistryResource};
+use super::vibration::{GameEvent, at_block};
 
 mod actors;
 mod brewing;
@@ -84,6 +85,7 @@ pub(crate) use actors::{carried_signal, unpack_carried};
 pub(super) use brewing::{is_bottle, is_fuel};
 pub(super) use crafter::toggle_slot;
 pub(super) use dispenser::triggered;
+pub(super) use shulker::washed;
 
 /// Ticks between hopper transfers.
 const HOPPER_COOLDOWN: i32 = 8;
@@ -708,7 +710,7 @@ fn set_lid(world: &mut World, kind: ContainerKind, lid: IVec3, open: bool) {
 
 /// Open the container block at `clicked` for `player`. Returns whether the
 /// click was a container use (consumed even when nothing could open).
-pub(super) fn open(world: &mut World, player: Entity, clicked: IVec3) -> bool {
+pub(crate) fn open(world: &mut World, player: Entity, clicked: IVec3) -> bool {
     let Some((kind, _)) = kind_at(world, clicked) else {
         return false;
     };
@@ -732,6 +734,16 @@ pub(super) fn open(world: &mut World, player: Entity, clicked: IVec3) -> bool {
             None => return true,
         }
     };
+    // An open lid is in its place already.
+    let viewed = |world: &World| {
+        let viewers = &world.resource::<BlockContainers>().viewers;
+        viewers
+            .get(&clicked)
+            .is_some_and(|viewers| !viewers.is_empty())
+    };
+    if kind == ContainerKind::ShulkerBox && !viewed(world) && shulker::lid_blocked(world, clicked) {
+        return true;
+    }
     let screen = BlockScreen {
         kind,
         at: clicked,
@@ -786,6 +798,9 @@ pub(super) fn open(world: &mut World, player: Entity, clicked: IVec3) -> bool {
         viewers.push(viewer);
         viewers.len() == 1 && !containers.lookers.contains_key(&lid)
     };
+    if first {
+        at_block(world, clicked, GameEvent::ContainerOpen, Some(player));
+    }
     tell_circuit(world, lid);
     if first && kind.viewer_sounds().is_some() {
         set_lid(world, kind, lid, true);
@@ -835,6 +850,9 @@ pub(super) fn stop_viewing(world: &mut World, player: Entity, screen: BlockScree
         }
         last && !containers.lookers.contains_key(&lid)
     };
+    if last {
+        at_block(world, screen.at, GameEvent::ContainerClose, Some(player));
+    }
     tell_circuit(world, lid);
     if last && screen.kind.viewer_sounds().is_some() {
         set_lid(world, screen.kind, lid, false);
@@ -1418,8 +1436,8 @@ pub fn register_chunk_tickers(
             containers.show_crafting_until(done, [x, y, z]);
         }
         if kind.is_some_and(dispenser::fires) && dispenser::is_waiting(actor) {
-            let next = containers.tick + 1;
-            containers.fire_at(next, [x, y, z]);
+            let due = containers.tick + dispenser::LOADED_DELAY;
+            containers.fire_at(due, [x, y, z]);
         }
     }
 }

@@ -70,7 +70,7 @@ fn heard(h: &mut Harness) -> (Vec<String>, Vec<(i32, i16)>) {
                 let nbt = data.actor_data_tags.0;
                 let zuri_nbt::NBTTag::Compound(fields) = zuri_nbt::NBTTag::read(
                     &mut nbt.as_ref(),
-                    zuri_nbt::encoding::NetworkLittleEndian,
+                    crate::world::block_entity::NetworkReader,
                 )
                 .unwrap() else {
                     panic!("a compound");

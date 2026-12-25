@@ -687,14 +687,17 @@ fn a_banner_is_copied_onto_a_blank_one_of_its_colour() {
 
 #[test]
 fn a_station_does_only_its_own_work() {
-    // Anvil work anywhere else.
+    // Anvil work anywhere else. A client crafts with the same action at the
+    // cartography table, where it has to name a recipe.
     for kind in StationKind::ALL {
-        if kind == StationKind::Anvil {
-            continue;
-        }
+        let status = match kind {
+            StationKind::Anvil => continue,
+            StationKind::CartographyTable => Status::Failedtofindrecipebynetid,
+            _ => Status::Invalidrequestcraftactiontype,
+        };
         let mut bench = Bench::new(kind);
         let input = bench.put(1, stack("minecraft:stick", 1));
-        bench.refuse(Status::Invalidrequestcraftactiontype, &["S"], rename(input));
+        bench.refuse(status, &["S"], rename(input));
     }
     for screen in [ScreenKind::Inventory, ScreenKind::Workbench] {
         let mut bench = Bench::new(StationKind::Anvil);

@@ -1,6 +1,5 @@
 //! The blocks of this module in a running server.
 
-use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 use serde_json::json;
 use unastar_data::game_rules::GameRuleValue;
@@ -104,7 +103,7 @@ fn a_sponge_takes_up_the_water_around_it() {
     set_block(h.world(), dry, plain("minecraft:sponge"), false);
     ticks(&mut h, 3);
     assert_eq!(name(&mut h, dry), "minecraft:sponge");
-    assert!(place_source(h.world(), dry + IVec3::X, LiquidKind::Water));
+    assert!(place_source(h.world(), dry + IVec3::X, LiquidKind::Water).is_some());
     ticks(&mut h, 2);
     assert_eq!(name(&mut h, dry), "minecraft:wet_sponge");
     assert_eq!(name(&mut h, dry + IVec3::X), "minecraft:air");
@@ -337,7 +336,7 @@ fn potent_sulfur_follows_the_blocks_around_it() {
     set_block(h.world(), sulfur, block, false);
     ticks(&mut h, 2);
     assert_eq!(is(&mut h), StateValue::Str("dry"));
-    assert!(place_source(h.world(), feet, LiquidKind::Water));
+    assert!(place_source(h.world(), feet, LiquidKind::Water).is_some());
     ticks(&mut h, 2);
     assert_eq!(is(&mut h), StateValue::Str("wet"));
     let player = h.player;
@@ -371,7 +370,7 @@ fn sea_pickles_live_in_water() {
     set_block(h.world(), CELL, dead, false);
     ticks(&mut h, 2);
     assert_eq!(value(&mut h, CELL, "dead_bit"), StateValue::Byte(1));
-    assert!(place_source(h.world(), CELL, LiquidKind::Water));
+    assert!(place_source(h.world(), CELL, LiquidKind::Water).is_some());
     ticks(&mut h, 2);
     assert_eq!(value(&mut h, CELL, "dead_bit"), StateValue::Byte(0));
     assert!(take_source(h.world(), CELL).is_some());

@@ -26,6 +26,7 @@ use glam::{DVec3, IVec3};
 
 use super::blocks::set_block;
 use super::chunk_work::{self, ChunkOrder, Column, Waits};
+use super::liquids::live::SyncMessage;
 use super::placement::is_replaceable;
 use super::types::BlockRegistryResource;
 use crate::entity::components::{
@@ -37,6 +38,7 @@ use crate::registry::block::{BlockEntry, BlockId};
 use impact::Impact;
 
 pub(crate) mod impact;
+pub(crate) mod sync;
 
 /// Ticks between a block change and the gravity check.
 pub const GRAVITY_CHECK_DELAY: u64 = 2;
@@ -83,6 +85,22 @@ pub(super) fn schedule_gravity_checks(world: &mut World, pos: IVec3) {
     let mut checks = world.get_resource_or_init::<GravityChecks>();
     for target in [pos, pos + IVec3::Y] {
         checks.schedule(target, due);
+    }
+}
+
+/// The blocks that wait for their look, and the ticks until it (`super::waits`).
+pub(super) fn left(world: &World) -> Vec<(IVec3, u64)> {
+    world
+        .get_resource::<GravityChecks>()
+        .map_or_else(Vec::new, |checks| checks.waits.left(world))
+}
+
+/// Look at the blocks of a chunk that loaded once those ticks are over.
+pub(super) fn resume(world: &mut World, waiting: &[(IVec3, u64)]) {
+    for &(pos, ticks) in waiting {
+        let due = chunk_work::time_at(world, pos) + ticks;
+        let mut checks = world.get_resource_or_init::<GravityChecks>();
+        checks.schedule(pos, due);
     }
 }
 
@@ -140,12 +158,24 @@ pub(super) fn check_chunk(world: &mut World, chunk: Column) {
 /// The block `state` leaves `pos` as a falling block, which does `impact`
 /// where it lands.
 pub(crate) fn start_falling(world: &mut World, pos: IVec3, state: u32, impact: Option<Impact>) {
-    set_block(world, pos, *crate::world::chunk::blocks::AIR, false);
-    spawn_falling(world, pos, state, impact);
+    let_go(world, pos, state, impact);
+    super::block_update::world_changed(world, pos, true);
 }
 
-/// [`start_falling`] for a block that is gone already.
-pub(crate) fn spawn_falling(world: &mut World, pos: IVec3, state: u32, impact: Option<Impact>) {
+/// [`start_falling`] without the block updates of the change.
+pub(crate) fn let_go(world: &mut World, pos: IVec3, state: u32, impact: Option<Impact>) {
+    let falling = spawn_falling(world, pos, state, impact);
+    let air = *crate::world::chunk::blocks::AIR;
+    sync::write_block_synced(world, pos, air, falling, SyncMessage::BecameActor);
+}
+
+/// The falling block of [`start_falling`], which leaves the block to its caller.
+pub(crate) fn spawn_falling(
+    world: &mut World,
+    pos: IVec3,
+    state: u32,
+    impact: Option<Impact>,
+) -> Entity {
     let runtime_id = next_actor_id(world);
     let mut falling = world.spawn((
         FallingBlock { state },
@@ -165,6 +195,7 @@ pub(crate) fn spawn_falling(world: &mut World, pos: IVec3, state: u32, impact: O
     if let Some(impact) = impact {
         falling.insert(impact);
     }
+    falling.id()
 }
 
 /// What a falling block does where it stops.
@@ -189,8 +220,7 @@ fn stop_in_water(world: &mut World) {
         .collect();
     for (entity, cell, state) in falling {
         if let Some(concrete) = super::liquids::stops_falling(world, cell, state) {
-            world.despawn(entity);
-            set_block(world, cell, concrete, true);
+            sync::land(world, cell, concrete, entity);
         }
     }
 }
@@ -198,6 +228,7 @@ fn stop_in_water(world: &mut World) {
 /// Exclusive system: land falling blocks that stopped on the ground, or in the
 /// water that hardens them.
 pub fn land_falling_blocks(world: &mut World) {
+    sync::remove_landed(world);
     stop_in_water(world);
     let landed: Vec<Landing> = {
         let mut query = world.query::<(
@@ -221,7 +252,6 @@ pub fn land_falling_blocks(world: &mut World) {
             .collect()
     };
     for landing in landed {
-        world.despawn(landing.entity);
         let cell = landing.position.floor().as_ivec3();
         let mut state = landing.state;
         if landing.on_ground
@@ -229,7 +259,10 @@ pub fn land_falling_blocks(world: &mut World) {
         {
             match impact::land(world, impact, landing.position, state) {
                 Some(left) => state = left,
-                None => continue,
+                None => {
+                    world.despawn(landing.entity);
+                    continue;
+                }
             }
         }
         // A spike that fell never stands again: it breaks. So does suspicious sand.
@@ -240,9 +273,10 @@ pub fn land_falling_blocks(world: &mut World) {
                 super::block_update::spikes::is_spike(entry) || super::utility::is_suspicious(entry)
             });
         if landing.on_ground && !breaks && is_free(world, cell) {
-            set_block(world, cell, state, true);
+            sync::land(world, cell, state, landing.entity);
             continue;
         }
+        world.despawn(landing.entity);
         let drops = if !world
             .get_resource::<crate::world::rules::GameRules>()
             .is_none_or(crate::world::rules::GameRules::drops_entities)
@@ -266,12 +300,14 @@ mod tests {
     use crate::entity::components::DroppedItem;
     use crate::entity::systems::tick_physics;
     use crate::registry::{BlockRegistry, ItemRegistry};
+    use crate::server::game::blocks::set_block;
     use crate::server::game::types::ItemRegistryResource;
     use crate::world::chunk::blocks;
     use crate::world::ecs::{BlockBroadcastEvent, ChunkData, ChunkManager, ChunkPosition};
     use std::sync::Arc;
 
-    fn world() -> (World, Entity) {
+    /// A world whose chunk (0, 0) has stone at y 60, and that chunk.
+    pub(super) fn world() -> (World, Entity) {
         let mut world = World::new();
         world.insert_resource(ChunkManager::new(
             crate::world::WorldConfig::void_spawn_platform(1),
@@ -297,7 +333,7 @@ mod tests {
         (world, chunk)
     }
 
-    fn run(world: &mut World, ticks: usize) {
+    pub(super) fn run(world: &mut World, ticks: usize) {
         let mut schedule = Schedule::default();
         schedule.add_systems(
             (

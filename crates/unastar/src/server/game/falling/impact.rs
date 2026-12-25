@@ -63,6 +63,26 @@ impl Impact {
             cause: ActorDamageCause::Stalactite,
         }
     }
+
+    /// The height it began to fall from and what it deals for each block, for
+    /// its saved record.
+    pub(crate) fn saved(&self) -> (f64, f32) {
+        (self.from, self.per_block)
+    }
+
+    /// The impact of a loaded `entry` that has fallen from the height `from`.
+    pub(crate) fn restored(entry: &BlockEntry, from: f64, per_block: f32) -> Self {
+        let cause = if worn_anvil(&entry.string_id).is_some() {
+            ActorDamageCause::Anvil
+        } else {
+            ActorDamageCause::Stalactite
+        };
+        Self {
+            from,
+            per_block: per_block.clamp(0.0, MAX_DAMAGE),
+            cause,
+        }
+    }
 }
 
 /// The block `state` came down at `feet` with `impact`: hurt who stands there.

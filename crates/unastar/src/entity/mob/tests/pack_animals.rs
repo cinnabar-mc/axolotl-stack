@@ -36,10 +36,10 @@ use crate::entity::mob::leash::{Leashed, attach, release};
 use crate::entity::mob::life::pets;
 use crate::entity::mob::mounts::screen::MountSlots;
 use crate::entity::mob::mounts::steer::{DriverInput, DriverInputs, driver};
-use crate::entity::mob::mounts::storage::{body_armour, change};
+use crate::entity::mob::mounts::storage::{body_armour, change, equip};
 use crate::entity::mob::mounts::temper::Temper;
 use crate::entity::mob::persistence::{encode_for_tests, restore_mob};
-use crate::entity::mob::state::{AttackTarget, Dead, InLove};
+use crate::entity::mob::state::{AttackTarget, Dead, InLove, Persistent};
 use crate::entity::mob::*;
 use crate::entity::projectile::ProjectileFlight;
 use crate::entity::riding::dash::dash;
@@ -777,7 +777,10 @@ fn a_saved_llama_keeps_its_looks_and_its_load() {
     for actor in [LLAMA, TRADER_LLAMA] {
         let mut a = field(80, GameMode::Survival, 1, |_| None);
         let mob = tame(&mut a, actor, GROUND);
-        use_on(&mut a, mob, "minecraft:lime_carpet");
+        // Only the llama's definition takes a carpet by hand: a trader's gets
+        // it in its window.
+        let carpet = world_stack(a.world(), "minecraft:lime_carpet", 1).unwrap();
+        assert!(equip(a.world(), mob, 0, carpet), "{actor}");
         use_on(&mut a, mob, "minecraft:chest");
         let stone = world_stack(a.world(), "minecraft:stone", 17).unwrap();
         change(a.world(), mob, None, |inventory| {
@@ -981,22 +984,31 @@ fn a_hit_llama_spits_back_once_unless_it_walks_in_a_caravan() {
     assert!(a.world().get::<RangedAttackGoal>(herd[1]).is_none());
 }
 
-/// `follow_range` (40): a llama stays angry at who hit it 35 blocks away, and
-/// lets go of it beyond 40.
+/// `follow_range` (40): a llama stays angry at who hit it and went 35 blocks
+/// away, and lets go of it beyond 40. The hit comes from near: the trader
+/// llama's `hurt_by_target` lists `entity_types`, which reach 16 blocks.
 #[test]
 fn a_llama_lets_go_of_who_is_out_of_its_range() {
     for actor in [LLAMA, TRADER_LLAMA] {
         for (distance, kept) in [(35.0, true), (44.0, false)] {
             let mut a = field(83, GameMode::Survival, 3, |_| None);
             let mob = calm(&mut a, &format!("{actor}<minecraft:spawn_adult>"), GROUND);
-            a.move_player(GROUND + DVec3::Z * distance);
+            a.move_player(GROUND + DVec3::Z * 12.0);
             let player = a.player;
             a.ticks(1);
             let blow = hit(1.0, ActorDamageCause::EntityAttack, Some(player));
             combat::hurt_mob(a.world(), mob, blow);
-            a.ticks(10);
-            let target = a.world().get::<AttackTarget>(mob).map(|target| target.0);
-            assert_eq!(target, kept.then_some(player), "{actor} at {distance}");
+            a.ticks(2);
+            let target = |a: &mut Arena| {
+                let target = a.world().get::<AttackTarget>(mob);
+                target.map(|target| target.0)
+            };
+            assert_eq!(target(&mut a), Some(player), "{actor} hit");
+            let from = a.feet(mob);
+            a.move_player(from + DVec3::Z * distance);
+            a.ticks(8);
+            let found = target(&mut a);
+            assert_eq!(found, kept.then_some(player), "{actor} at {distance}");
         }
     }
 }
@@ -1054,22 +1066,25 @@ fn a_wolf_runs_from_a_llama() {
     }
 }
 
-/// `environment_sensor`, `persistent`: the llamas a wandering trader brings
-/// stay when every player is far, and are tame once they are off their lead.
+/// `environment_sensor`, `persistent`: a llama a wandering trader brings is
+/// persistent; off its lead it is tame and (`remove_persistence`) no longer
+/// persistent, so it goes when every player is far.
 #[test]
 fn a_traders_llama_is_tame_once_its_lead_is_off() {
     let mut a = field(79, GameMode::Creative, 1, |_| None);
     let reference = "minecraft:trader_llama<minecraft:from_wandering_trader>";
     let mob = calm(&mut a, reference, GROUND);
+    assert!(a.world().get::<Persistent>(mob).is_some());
     a.move_player(GROUND + DVec3::X * 3.0);
     let player = a.player;
     assert!(attach(a.world(), mob, player));
     a.ticks(10);
     assert!(!flag(&mut a, mob, actor_flags::TAMED), "still led");
     release(a.world(), mob, Some(player));
+    a.ticks(5);
+    assert!(flag(&mut a, mob, actor_flags::TAMED));
+    assert!(a.world().get::<Persistent>(mob).is_none());
     a.move_player(DVec3::new(200.5, SURFACE, 0.5));
     a.ticks(1);
-    assert!(a.world().get_entity(mob).is_ok(), "it despawned");
-    a.ticks(4);
-    assert!(flag(&mut a, mob, actor_flags::TAMED));
+    assert!(a.world().get_entity(mob).is_err(), "it stays");
 }

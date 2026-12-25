@@ -13,9 +13,12 @@ use crate::entity::mob::constants::{
 use crate::entity::systems::physics::BlockSource;
 use crate::registry::BlockRegistry;
 use crate::registry::block::BlockId;
-use crate::world::chunk::MIN_Y;
+use crate::world::Chunk;
 use crate::world::ecs::systems::world_to_chunk_coords;
 use crate::world::ecs::{ChunkManager, ChunkStateFlags};
+
+/// Below it no dimension has blocks: a column is searched down to here.
+const MIN_Y: i32 = Chunk::STORAGE.start;
 
 /// Move `pos` down to the next spawn block: the first motion-blocking block
 /// below open space that is solid, ice or a top slab. On the surface search

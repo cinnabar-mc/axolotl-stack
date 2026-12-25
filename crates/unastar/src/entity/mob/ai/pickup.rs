@@ -26,6 +26,10 @@
 //! persistent. `on_pickup_item_start`/`_end` fire when the goal starts and
 //! stops; it stops once the item is taken or gone or the path ends.
 //!
+//! A mob that picks up only what its hand holds, and nothing to the hand (the
+//! allay), puts the item into its inventory instead: as much as fits, the rest
+//! stays on the ground ([`collect`]). It needs no `shareables`.
+//!
 //! The equip goal equips the pending stack: armour (and head-wearable
 //! blocks) first drops the piece worn in its slot; a hand item joins a
 //! stack it can join (up to the stack size) or drops what the hand holds.
@@ -58,8 +62,9 @@ use crate::entity::mob::constants::{
 };
 use crate::entity::mob::events::fire_event;
 use crate::entity::mob::gear::choice::{
-    consumes, count_to_pickup, joins_hand, stackable, wears, will_pickup,
+    collects, consumes, count_to_pickup, joins_hand, stackable, wears, will_pickup,
 };
+use crate::entity::mob::gear::inventory::MobInventory;
 use crate::entity::mob::gear::{CanPickUpLoot, GearSlot, MobEquipment, PendingEquip, held_slot};
 use crate::entity::mob::state::{Dead, LastHurt, Persistent};
 use crate::entity::spawn_item_drop;
@@ -88,6 +93,9 @@ pub struct Pickup {
     pub count: u8,
     /// The `shareables` entry uses the item up.
     pub consume: bool,
+    /// It goes into the mob's inventory, as much of it as fits, whatever
+    /// `count` says.
+    pub collect: bool,
 }
 
 /// The world changes the two goals request for one mob, made once the AI
@@ -145,7 +153,9 @@ impl GoalContext<'_> {
 
     /// Whether the mob wants `stack` from the ground.
     fn wants(&self, goal: &PickupItemsGoal, stack: &ItemStack) -> bool {
-        if goal.same_items_as_in_hand {
+        if goal.collects() {
+            collects(self.world, self.entity, stack)
+        } else if goal.same_items_as_in_hand {
             joins_hand(self.world, self.entity, stack)
         } else {
             will_pickup(self.world, self.entity, stack, goal.can_pickup_any_item)
@@ -159,7 +169,8 @@ impl GoalContext<'_> {
             .world
             .get::<PickupDelay>(item)
             .is_some_and(|delay| delay.0 == 0);
-        (ready && self.wants(goal, stack)).then_some((position, stack))
+        let others = super::share::leaves_to_others(self.world, self.entity, item);
+        (ready && !others && self.wants(goal, stack)).then_some((position, stack))
     }
 
     fn fetch_candidates(&mut self, goal: &PickupItemsGoal) {
@@ -318,6 +329,7 @@ impl GoalContext<'_> {
                 item,
                 count,
                 consume: consumes(self.world, self.entity, stack),
+                collect: goal.collects(),
             });
             self.states.pickup.target = None;
         }
@@ -363,6 +375,10 @@ pub fn finish(world: &mut World, mob: Entity, work: GearWork) {
 /// Take `pickup.count` of the item actor into the pending equip stack unless
 /// it is consumed.
 fn take_item(world: &mut World, mob: Entity, pickup: Pickup) {
+    if pickup.collect {
+        collect(world, mob, pickup.item);
+        return;
+    }
     if let Some(taken) = take_from_ground(world, mob, pickup.item, pickup.count)
         && !taken.is_empty()
         && !pickup.consume
@@ -392,6 +408,48 @@ pub(super) fn take_from_ground(
     if emptied {
         stack.0 = ItemStack::empty();
     }
+    announce_pickup(world, item_rid, mob_rid);
+    if emptied {
+        world.despawn(item);
+    }
+    Some(taken)
+}
+
+/// Put as much of `item` as fits into the inventory of `mob`; what does not fit
+/// stays where it is, and clients keep it too. Whoever takes the item first
+/// this tick gets it: the stack is read again here, and a mob that died since
+/// takes nothing.
+fn collect(world: &mut World, mob: Entity, item: Entity) {
+    let Some(stack) = item_view(world, item).map(|(_, stack)| stack.clone()) else {
+        return;
+    };
+    let (Some(item_rid), Some(mob_rid), None) = (
+        world.get::<RuntimeId>(item).map(|id| id.0),
+        world.get::<RuntimeId>(mob).map(|id| id.0),
+        world.get::<Dead>(mob),
+    ) else {
+        return;
+    };
+    let count = stack.count;
+    let Some(rest) = world
+        .get_mut::<MobInventory>(mob)
+        .map(|mut inventory| inventory.add(stack))
+    else {
+        return;
+    };
+    if rest.count == count {
+        return;
+    }
+    if rest.is_empty() {
+        announce_pickup(world, item_rid, mob_rid);
+        world.despawn(item);
+    } else if let Some(mut stack) = world.get_mut::<ItemEntityStack>(item) {
+        stack.0 = rest;
+    }
+}
+
+/// Every player is told that `mob_rid` took the item `item_rid`.
+fn announce_pickup(world: &mut World, item_rid: i64, mob_rid: i64) {
     let packet = McpePacket::from(TakeItemActorPacket {
         item_runtime_id: ActorRuntimeId {
             actor_runtime_id: item_rid as u64,
@@ -403,10 +461,6 @@ pub(super) fn take_from_ground(
     for session in world.query::<&PlayerSession>().iter(world) {
         let _ = session.send(packet.clone());
     }
-    if emptied {
-        world.despawn(item);
-    }
-    Some(taken)
 }
 
 /// Equip the pending stack of `mob` (`behavior.equip_item`).

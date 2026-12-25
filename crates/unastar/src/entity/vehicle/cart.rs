@@ -52,8 +52,10 @@ const RIDER_PUSH: f64 = 0.01;
 const GROUND_SLIDE: f64 = 0.5;
 const AIR_SLIDE: f64 = 0.95;
 /// The box that goes round a bend: a whole cart would catch on the block in
-/// the inner corner.
-const BEND_WIDTH: f64 = 0.5;
+/// the inner corner. At its top speed a cart overshoots the end of a bend by
+/// 0.29 on each axis before the next rail takes it; this box still clears the
+/// outer wall of a tunnel one block wide then.
+const BEND_WIDTH: f64 = 0.4;
 /// Blocks a TNT minecart falls before it goes off as it lands.
 const EXPLOSIVE_FALL: f64 = 3.0;
 
@@ -131,6 +133,16 @@ impl Track {
 
     fn sloped(&self) -> bool {
         self.ends.iter().any(|end| end.y > 0)
+    }
+
+    /// The part of `way` along a bend that leads away from its inner corner.
+    fn outward(&self, way: DVec3) -> DVec3 {
+        let corner = (self.ends[0] + self.ends[1]).as_dvec3();
+        DVec3::new(
+            if way.x * corner.x < 0.0 { way.x } else { 0.0 },
+            0.0,
+            if way.z * corner.z < 0.0 { way.z } else { 0.0 },
+        )
     }
 
     fn bends(&self) -> bool {
@@ -234,9 +246,20 @@ impl Cart<'_> {
         };
         let way = ahead * speed.min(self.max_speed);
         let aabb = Aabb::from_feet(start + DVec3::Y * lift, width, self.height);
-        let moved = move_aabb_among(blocks, aabb, way, self.others).moved;
+        // A move goes along one axis after the other. In a bend it first goes
+        // away from the inner corner, which it would cut otherwise.
+        let first = if track.bends() {
+            track.outward(way)
+        } else {
+            DVec3::ZERO
+        };
+        let go = |others: &[Aabb]| {
+            let out = move_aabb_among(blocks, aabb, first, others);
+            out.moved + move_aabb_among(blocks, out.aabb, way - first, others).moved
+        };
+        let moved = go(self.others);
         // A wall takes its speed; another cart shares it (`super::push`).
-        let free = move_aabb_among(blocks, aabb, way, &[]).moved;
+        let free = go(&[]);
         if (free - way).length_squared() > 1.0e-12 {
             speed = 0.0;
         }

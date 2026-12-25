@@ -44,9 +44,13 @@ const MORNING: i64 = 1_000;
 /// Two blocks over the floor, away from the player at (12.5, 12.5).
 const ALOFT: DVec3 = DVec3::new(0.5, SURFACE + 2.0, 0.5);
 
-/// A bee in a morning meadow that looks for no flowers.
+/// A bee in a morning meadow that looks for no flowers. The ground is thicker
+/// than a bee looks for places down: it would try to reach the air below.
 fn idle_bee(seed: u64, build: impl Fn(IVec3) -> Option<u32>) -> (Arena, Entity) {
-    let mut a = arena(seed, Difficulty::Normal, GameMode::Creative, build);
+    let stone = block("minecraft:stone");
+    let mut a = arena(seed, Difficulty::Normal, GameMode::Creative, |pos| {
+        build(pos).or_else(|| (pos.y < 63).then_some(stone))
+    });
     crate::world::clock::set_time(a.world(), MORNING);
     set_biome(&mut a, "minecraft:plains");
     let bee = a.adult(BEE, ALOFT);
@@ -630,4 +634,25 @@ fn a_death_counts_as_rest() {
     a.world().entity_mut(player).insert(Dead);
     a.ticks(1);
     assert_eq!(awake(&mut a), 0);
+}
+
+/// `behavior.panic` (`force`): a bee smoked out of its hive by fire darts about
+/// for as long as it has the goal; one without it stays where it is.
+#[test]
+fn a_bee_that_left_a_burning_hive_panics() {
+    for panics in [true, false] {
+        let (mut a, bee) = idle_bee(430, |_| None);
+        a.world()
+            .entity_mut(bee)
+            .remove::<(RandomHoverGoal, GoHomeGoal)>();
+        if panics {
+            fire(&mut a, bee, "minecraft:exited_hive_on_fire");
+            crate::entity::definition::apply_pending_definitions(a.world());
+        }
+        let start = a.feet(bee);
+        let fled = until(&mut a, 300, |a| {
+            (a.feet(bee) - start).with_y(0.0).length() > 3.0
+        });
+        assert_eq!(fled, panics);
+    }
 }

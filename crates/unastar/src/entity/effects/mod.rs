@@ -340,6 +340,19 @@ pub fn give(
     Some(given)
 }
 
+/// Plays the picture of `effect` over `player`'s screen
+/// (`OnScreenTextureAnimation`). BDS 1.26.51 sends it with Raid Omen, after the
+/// effect, and with Hero of the Village, before it; not with Bad Omen
+/// (`mob/raid/testdata/bds-raid-omens.json`).
+pub(crate) fn show_on_screen(world: &World, player: Entity, effect: EffectType) {
+    if let Some(session) = world.get::<crate::entity::components::PlayerSession>(player) {
+        let picture = jolyne::valentine::OnScreenTextureAnimationPacket {
+            effect_id: u32::from(effect.0),
+        };
+        let _ = session.send(McpePacket::from(picture));
+    }
+}
+
 /// Give `entity` an effect from an item it used (a potion, a food). Instant
 /// health and instant damage act at once and are never listed: the target's
 /// client sees `MobEffect` `Add` with a duration of 1 tick and `Remove` with
@@ -696,7 +709,7 @@ fn update_flag(world: &mut World, entity: Entity, flag: u32, on: bool) {
 }
 
 /// The absorption an actor has (players and mobs alike).
-fn absorption(world: &World, entity: Entity) -> f32 {
+pub(crate) fn absorption(world: &World, entity: Entity) -> f32 {
     world.get::<Absorption>(entity).map_or(0.0, |a| a.0)
 }
 
@@ -934,6 +947,11 @@ fn act(world: &mut World, entity: Entity, effect: EffectType, state: &ActiveEffe
             if pulses(POISON_INTERVAL, level, remaining)
                 && world.get::<Health>(entity).is_some_and(|h| h.current > 1.0) =>
         {
+            hurt(world, entity, 1.0, ActorDamageCause::Magic, true);
+        }
+        // The parrot's cookie. Provisional: it hurts as often as poison, and
+        // unlike poison to the end.
+        EffectType::FATAL_POISON if pulses(POISON_INTERVAL, level, remaining) => {
             hurt(world, entity, 1.0, ActorDamageCause::Magic, true);
         }
         EffectType::WITHER if pulses(WITHER_INTERVAL, level, remaining) => {

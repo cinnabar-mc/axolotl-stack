@@ -26,6 +26,7 @@ use crate::entity::mob::state::Dead;
 use crate::entity::systems::BlockSource;
 use crate::registry::block::{BlockEntry, BlockId, StateValue};
 use crate::server::game::block_use::{is_scheduled, schedule};
+use crate::server::game::blocks::together::{tell, together};
 use crate::server::game::blocks::write_block;
 use crate::server::game::types::BlockRegistryResource;
 
@@ -85,6 +86,7 @@ pub(crate) fn touched(world: &mut World, pos: IVec3) {
 
 /// Where an actor stands.
 struct Standing {
+    actor: Entity,
     feet: DVec3,
     /// A sneaking player leaves ore dark.
     careful: bool,
@@ -93,30 +95,39 @@ struct Standing {
 /// Exclusive system: the blocks mobs and players stand on react to them.
 pub(crate) fn step_on_blocks(world: &mut World) {
     let mut standing = Vec::new();
-    let mut mobs = world.query_filtered::<(&Position, &OnGround), (With<MobKind>, Without<Dead>)>();
-    for (position, on_ground) in mobs.iter(world) {
+    let mut mobs =
+        world.query_filtered::<(Entity, &Position, &OnGround), (With<MobKind>, Without<Dead>)>();
+    for (actor, position, on_ground) in mobs.iter(world) {
         if on_ground.0 {
             standing.push(Standing {
+                actor,
                 feet: position.0,
                 careful: false,
             });
         }
     }
     let mut players = world.query_filtered::<(
+        Entity,
         &Position,
         &PlayerInput,
         Option<&PlayerState>,
         Option<&GameMode>,
     ), (With<Player>, Without<Dead>)>();
-    for (position, input, state, mode) in players.iter(world) {
+    for (actor, position, input, state, mode) in players.iter(world) {
         if input.on_ground && mode.is_none_or(GameMode::has_collision) {
             standing.push(Standing {
+                actor,
                 feet: position.0 - DVec3::Y * crate::entity::PLAYER_EYE_HEIGHT,
                 careful: state.is_some_and(|state| state.sneaking),
             });
         }
     }
-    for Standing { feet, careful } in standing {
+    for Standing {
+        actor,
+        feet,
+        careful,
+    } in standing
+    {
         if !feet.is_finite() {
             continue;
         }
@@ -132,6 +143,11 @@ pub(crate) fn step_on_blocks(world: &mut World) {
         match world.registry().block_id(state) {
             Some(BlockId::REDSTONE_ORE | BlockId::DEEPSLATE_REDSTONE_ORE) if !careful => {
                 touched(world, pos);
+            }
+            Some(
+                BlockId::SCULK_SENSOR | BlockId::CALIBRATED_SCULK_SENSOR | BlockId::SCULK_SHRIEKER,
+            ) if !careful => {
+                crate::server::game::sculk::stepped_on(world, actor, pos);
             }
             Some(BlockId::BIG_DRIPLEAF) if feet.y > f64::from(pos.y) + LEAF_TOP => {
                 tilt(world, pos, state);
@@ -159,11 +175,23 @@ fn move_leaf(world: &mut World, pos: IVec3, entry: &BlockEntry, state: u32, tilt
     else {
         return;
     };
-    write_block(world, pos, next, false);
+    // Told before the sound.
+    together(world, |world| {
+        write_block(world, pos, next, false);
+        tell(world);
+    });
     let sound = match tilt {
         "unstable" => return,
         "none" => TILT_UP,
-        _ => TILT_DOWN,
+        _ => {
+            crate::server::game::vibration::at_block(
+                world,
+                pos,
+                crate::server::game::vibration::GameEvent::BlockChange,
+                None,
+            );
+            TILT_DOWN
+        }
     };
     let centre = pos.as_dvec3() + DVec3::splat(0.5);
     crate::entity::mob::net::sound::play_level_sound(world, None, centre, sound, -1);

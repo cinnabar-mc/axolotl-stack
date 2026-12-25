@@ -391,10 +391,30 @@ fn a_hanging_column_falls_and_breaks() {
     let mut h = server();
     clear(&mut h, CELL);
     let root = hang_spikes(&mut h, CELL);
+    h.drain();
     set_block(h.world(), root, *AIR, false);
     let world = h.world();
     assert_eq!(world.query::<&FallingBlock>().iter(world).count(), 3);
-    ticks(&mut h, 40);
+    // Each spike that left is named with the block it left (message 1).
+    ticks(&mut h, 1);
+    let left: usize = h
+        .drain()
+        .iter()
+        .map(|packet| match packet {
+            McpePacketData::UpdateBlockSyncedPacket(one) => {
+                usize::from(one.actor_sync_message == 1)
+            }
+            McpePacketData::UpdateSubChunkBlocksPacket(many) => many
+                .blocks_changed
+                .blocks_changed_standards
+                .iter()
+                .filter(|block| block.sync_message_message == 1)
+                .count(),
+            _ => 0,
+        })
+        .sum();
+    assert_eq!(left, 3);
+    ticks(&mut h, 39);
     let world = h.world();
     assert_eq!(world.query::<&FallingBlock>().iter(world).count(), 0);
     for up in 0..=5 {

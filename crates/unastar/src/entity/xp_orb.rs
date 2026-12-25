@@ -34,9 +34,11 @@ use crate::entity::components::{
     PhysicsBody, PhysicsModel, Player, PlayerSession, Position, Rotation, RuntimeEntityId,
     RuntimeId, Velocity, input_tick_of,
 };
+use crate::entity::definition::families::ActorFamilies;
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::item_drop::{EntityRandom, PLAYER_EYE_HEIGHT, next_actor_id};
+use crate::entity::mob::MobRegistry;
 use crate::entity::mob::components::BandwidthOptimization;
 use crate::entity::mob::constants;
 use crate::entity::mob::net::network::{MobNetState, quantized_degrees};
@@ -114,6 +116,27 @@ fn orb_bandwidth() -> Option<BandwidthOptimization> {
         .clone()
 }
 
+/// The families of the vanilla orb (`minecraft:type_family`), as filters and
+/// selectors read them.
+fn orb_families(world: &World) -> Option<ActorFamilies> {
+    let registry = world.get_resource::<MobRegistry>()?.families();
+    static NAMES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    let names = NAMES.get_or_init(|| {
+        unastar_data::actor_definitions::get("minecraft:xp_orb")
+            .and_then(|definition| definition.components.get("minecraft:type_family"))
+            .and_then(|families| families["family"].as_array())
+            .into_iter()
+            .flatten()
+            .filter_map(serde_json::Value::as_str)
+            .map(str::to_owned)
+            .collect()
+    });
+    names
+        .iter()
+        .all(|name| registry.resolve(name).is_some())
+        .then(|| ActorFamilies::of(registry, names))
+}
+
 /// Spawn one orb worth `value` with a random scatter velocity and a random
 /// yaw.
 pub fn spawn_orb(world: &mut World, position: DVec3, value: u32) -> Entity {
@@ -127,8 +150,19 @@ pub fn spawn_orb(world: &mut World, position: DVec3, value: u32) -> Entity {
         );
         (velocity, rng.gen_range(0.0f32..360.0))
     };
+    place_orb(world, position, velocity, Rotation::new(yaw, 0.0), value)
+}
+
+/// Put an orb worth `value` into the world as given.
+pub(crate) fn place_orb(
+    world: &mut World,
+    position: DVec3,
+    velocity: DVec3,
+    rotation: Rotation,
+    value: u32,
+) -> Entity {
     let runtime_id = next_actor_id(world);
-    let rotation = Rotation::new(yaw, 0.0);
+    let families = orb_families(world);
     let mut orb = world.spawn((
         XpOrb { value },
         Position(position),
@@ -145,6 +179,9 @@ pub fn spawn_orb(world: &mut World, position: DVec3, value: u32) -> Entity {
     ));
     if let Some(bandwidth) = orb_bandwidth() {
         orb.insert(bandwidth);
+    }
+    if let Some(families) = families {
+        orb.insert(families);
     }
     orb.id()
 }
@@ -289,13 +326,38 @@ pub fn experience_changes(experience: &Experience, level_changed: bool) -> Vec<A
     }
 }
 
+/// `LevelEvent` of an orb somebody collects, where the orb is (391 recorded,
+/// each ahead of the attributes it changes).
+const LEVEL_EVENT_ORB_COLLECTED: i32 = 1051;
+
+/// Every fifth level a player reaches is heard (`levelup`, at its middle),
+/// louder up to level 30. The number says how loud: a fifth of the level times
+/// 2²¹, less one (BDS 1.26.51: levels 5, 10 and 30; `/xp 10` and `/xp 5L`, which
+/// reach levels 1 and 6, are silent).
+pub fn hear_level_up(world: &World, player: Entity, before: i32) {
+    let Some((experience, position)) = world
+        .get::<Experience>(player)
+        .zip(world.get::<Position>(player))
+    else {
+        return;
+    };
+    let level = experience.level;
+    if level <= before || level % 5 != 0 {
+        return;
+    }
+    let loud = (level.min(30) / 5) * (1 << 21) - 1;
+    let at = crate::entity::player_life::submerged::middle(position.0);
+    crate::entity::mob::net::sound::play_level_sound(world, None, at, "levelup", loud);
+}
+
 fn collects(mode: &GameMode, health: Option<&Health>) -> bool {
     *mode != GameMode::Spectator && health.is_none_or(|h| !h.is_dead())
 }
 
-/// `player` collects an orb worth `value`: Mending takes its share, the rest
-/// is experience.
-fn collect(world: &mut World, player: Entity, value: u32) {
+/// `player` collects an orb worth `value` that is at `at`: Mending takes its
+/// share, the rest is experience.
+fn collect(world: &mut World, player: Entity, value: u32, at: DVec3) {
+    crate::entity::mob::net::sound::level_event(world, at, LEVEL_EVENT_ORB_COLLECTED, 0);
     let points = crate::server::game::mending::mend(world, player, value);
     if points == 0 {
         return;
@@ -319,6 +381,7 @@ fn collect(world: &mut World, player: Entity, value: u32) {
         attribute_list,
         tick: input_tick_of(world, player),
     }));
+    hear_level_up(world, player, level);
 }
 
 /// System: expire orbs, pull each towards the nearest collecting player in
@@ -360,7 +423,8 @@ pub fn tick_xp_orbs(
         // throwables capture).
         if !xp.is_added() && player_box(eye).inflate(PICKUP_REACH).intersects(&orb_box) {
             let value = xp.value;
-            commands.queue(move |world: &mut World| collect(world, player, value));
+            let at = position.0;
+            commands.queue(move |world: &mut World| collect(world, player, value, at));
             commands.entity(orb).despawn();
             continue;
         }
@@ -483,6 +547,18 @@ mod tests {
         let (mut server, player, mut rx) =
             server_with_player(DVec3::new(8.5, 64.0 + PLAYER_EYE_HEIGHT, 8.5));
         let world = server.ecs.world_mut();
+        // Two points short of level 5, which the ten points reach.
+        *world.get_mut::<Experience>(player).unwrap() = Experience {
+            level: 4,
+            progress: 13.0 / 15.0,
+        };
+        let chunk = world
+            .resource::<ChunkManager>()
+            .get_by_coords(0, 0)
+            .unwrap();
+        let mut viewers = crate::world::ecs::ChunkViewers::default();
+        viewers.insert(player);
+        world.entity_mut(chunk).insert(viewers);
         spawn_experience(world, DVec3::new(12.5, 64.0, 8.5), 10);
         let mut packets = Vec::new();
         for _ in 0..200 {
@@ -496,8 +572,34 @@ mod tests {
             "both orbs collected"
         );
         let xp = world.get::<Experience>(player).unwrap();
-        assert_eq!(xp.level, 1);
-        assert!((xp.progress - 3.0 / 9.0).abs() < 1e-6);
+        assert_eq!(xp.level, 5);
+        assert!((xp.progress - 8.0 / 17.0).abs() < 1e-5);
+        // Each orb is heard where it went, and the fifth level once.
+        let heard: Vec<(i32, i32)> = packets
+            .iter()
+            .filter_map(|packet| match packet {
+                McpePacketData::LevelEventPacket(event) if event.event_id == 1051 => {
+                    Some((event.event_id, event.data))
+                }
+                McpePacketData::LevelSoundEventPacket(sound)
+                    if &*sound.sound_event == "levelup" =>
+                {
+                    assert_eq!((sound.position.x, sound.position.z), (8.5, 8.5));
+                    assert!((sound.position.y - 64.9).abs() < 1e-3);
+                    Some((0, sound.data))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(heard.iter().filter(|heard| heard.0 == 1051).count(), 2);
+        // BDS's number for level 5 (the trading captures of 2026-12-25).
+        assert_eq!(
+            heard
+                .iter()
+                .filter(|heard| heard.0 == 0)
+                .collect::<Vec<_>>(),
+            [&(0, 2_097_151)]
+        );
         let adds = packets
             .iter()
             .filter(|p| {
@@ -518,7 +620,7 @@ mod tests {
             }
             _ => None,
         });
-        assert_eq!(level, Some(1.0));
+        assert_eq!(level, Some(5.0));
         assert_eq!(
             packets
                 .iter()

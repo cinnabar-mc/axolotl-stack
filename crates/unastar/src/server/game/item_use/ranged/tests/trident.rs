@@ -8,6 +8,7 @@ use super::*;
 use crate::entity::components::ItemEntityStack;
 use crate::entity::mob::MobKind;
 use crate::entity::mob::ai::MobBrain;
+use crate::entity::player_life::authority::PlayerMotion;
 use crate::entity::projectile::trident::{Spinning, TRIDENT};
 use crate::item::enchant::with_enchantments;
 
@@ -125,6 +126,9 @@ fn riptide_takes_a_wet_player_along_and_throws_nothing() {
     let mut r = range(&[]);
     r.wield(trident(&[(Enchantment::Riptide, 3)]), 0.0);
     let player = r.player;
+    let eye = r.world().get::<Position>(player).unwrap().0;
+    let motion = PlayerMotion::spawned(eye);
+    r.world().entity_mut(player).insert(motion);
     r.send(UseRequest::UseAir);
     assert!(r.world().get::<ItemUsing>(player).is_none(), "on dry land");
 
@@ -133,12 +137,69 @@ fn riptide_takes_a_wet_player_along_and_throws_nothing() {
     assert!(r.world().get::<Spinning>(player).is_some());
     assert_eq!(r.tridents(), (0, 0, 1));
     assert_eq!(durability_damage(&r.slot(0)), 1);
+    // The input that starts the spin may come after the release, once.
+    let spin = |r: &mut Range| {
+        let mut motion = r.world().get_mut::<PlayerMotion>(player).unwrap();
+        motion.riptide.launch(0.0, 0.0).is_some()
+    };
+    assert!(spin(&mut r) && !spin(&mut r));
     // It runs into a cow, which ends the spin.
     let cow = r.still_cow(5.5);
     r.world().get_mut::<Position>(player).unwrap().0.z = 5.0;
     r.ticks(2);
     assert_eq!(r.missing(cow), 8.0);
     assert!(r.world().get::<Spinning>(player).is_none());
+}
+
+/// A client that starts the spin and never lets go has let go: it pays, and draws
+/// anew before it spins again. Before ten ticks nothing pushes.
+#[test]
+fn a_spin_is_the_release() {
+    let mut r = range(&[]);
+    r.wield(trident(&[(Enchantment::Riptide, 1)]), 0.0);
+    let player = r.player;
+    let eye = r.world().get::<Position>(player).unwrap().0;
+    let motion = PlayerMotion::spawned(eye);
+    r.world().entity_mut(player).insert(motion);
+    crate::server::game::blocks::set_block(r.world(), IVec3::new(4, 64, 2), *blocks::WATER, false);
+    let spin = |r: &mut Range| {
+        let mut motion = r.world().get_mut::<PlayerMotion>(player).unwrap();
+        motion.riptide.launch(0.0, 0.0).is_some()
+    };
+    r.send(UseRequest::UseAir);
+    r.ticks(5);
+    assert!(!spin(&mut r), "not drawn long enough");
+    r.ticks(8);
+    assert!(spin(&mut r));
+    r.ticks(1);
+    let world = r.world();
+    assert!(world.get::<ItemUsing>(player).is_none());
+    assert!(world.get::<Spinning>(player).is_some());
+    assert_eq!(durability_damage(&r.slot(0)), 1);
+    r.send(UseRequest::Release);
+    r.ticks(3);
+    assert!(!spin(&mut r));
+    assert_eq!(durability_damage(&r.slot(0)), 1);
+    // Nor is it free for who uses something else in the same tick.
+    r.send(UseRequest::UseAir);
+    r.ticks(12);
+    assert!(spin(&mut r));
+    let world = r.world();
+    let mut main = world.get_mut::<MainInventory>(player).unwrap();
+    main.0.set_item(1, trident(&[])).unwrap();
+    world.get_mut::<HeldSlot>(player).unwrap().0 = 1;
+    r.send(UseRequest::UseAir);
+    r.ticks(1);
+    assert_eq!(durability_damage(&r.slot(0)), 2);
+    assert_eq!(durability_damage(&r.slot(1)), 0);
+    r.world().get_mut::<HeldSlot>(player).unwrap().0 = 0;
+    r.ticks(1);
+    // A draw given up has no push left.
+    r.send(UseRequest::UseAir);
+    r.ticks(12);
+    r.world().get_mut::<HeldSlot>(player).unwrap().0 = 1;
+    r.ticks(2);
+    assert!(!spin(&mut r));
 }
 
 #[test]

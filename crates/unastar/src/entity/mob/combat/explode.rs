@@ -73,6 +73,12 @@ pub(crate) fn explode_actor(world: &mut World, actor: Entity) {
     let at_feet = world
         .get::<MobKind>(actor)
         .is_some_and(|kind| kind.0.native.explodes_at_feet);
+    // So does a crystal, whose distances are measured from its middle all the same
+    // (BDS 1.26.51: the place its explosion is sent with, and what dragons lost to
+    // it, `entity/dragon/testdata/bds-1.26.51-crystal-loss.json`).
+    let crystal = world
+        .get::<MobKind>(actor)
+        .is_some_and(|kind| kind.0.actor_type == ActorType::EnderCrystal);
     // A projectile has no physics body, only its collision box.
     let height = world
         .get::<PhysicsBody>(actor)
@@ -121,7 +127,7 @@ pub(crate) fn explode_actor(world: &mut World, actor: Entity) {
     };
     let griefing = rules.mob_griefing;
     let blast = Blast {
-        centre: if at_feet {
+        centre: if at_feet || crystal {
             feet
         } else {
             blast_centre(feet, height)

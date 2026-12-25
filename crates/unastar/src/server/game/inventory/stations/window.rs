@@ -193,6 +193,10 @@ pub(in crate::server::game::inventory) fn before_response(
             .map_or(AfterResponse::Nothing, |station| {
                 AfterResponse::Beacon(station.at, choice)
             }),
+        StationUse::Trade { index, times } => {
+            crate::server::game::trading::sold(world, player, index, times);
+            AfterResponse::Nothing
+        }
         StationUse::Grindstone { value } => {
             let rng = &mut world.get_resource_or_init::<EntityRandom>().0;
             AfterResponse::Orbs {

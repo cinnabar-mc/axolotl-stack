@@ -1,0 +1,355 @@
+//! The wandering trader: how it looks, the llamas it brings and leaves with,
+//! what it does about raiders and by day, what it shows a player who could pay
+//! for it, and its visits. The trade screen is in [`trading`](super::trading).
+
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::RunSystemOnce;
+use glam::DVec3;
+use unastar_data::actor_components::body::ActorDamageCause;
+
+use super::drowned::summon;
+use super::facets::{Arena, SURFACE};
+use super::hostile::{assert_add_actor_matches, native};
+use super::pets::wait;
+use super::rabbit::field;
+use super::raiders::{GROUND, held, hit, still, target, tough_player, without};
+use super::villager::{fire, villager};
+use crate::command::exec::MobEvents;
+use crate::entity::components::{EffectType, Effects, GameMode, Position};
+use crate::entity::mob::ai::MobBrain;
+use crate::entity::mob::combat::hurt_mob;
+use crate::entity::mob::components::{RandomStrollGoal, RangedAttackGoal};
+use crate::entity::mob::gear::{GearSlot, MobEquipment};
+use crate::entity::mob::leash::{held_by, release};
+use crate::entity::mob::persistence::{encode_for_tests, restore_mob};
+use crate::entity::mob::trade::Trades;
+use crate::entity::mob::*;
+use crate::entity::spawning::wanderer::{TraderVisits, send_traders};
+use crate::item::ItemStack;
+use crate::world::rules::GameRules;
+
+const TRADER: &str = "minecraft:wandering_trader";
+const SCHEDULED: &str = "minecraft:scheduled";
+const LEAVES: &str = "minecraft:start_despawn";
+/// Farther from the trader than the 24 blocks its definition asks for.
+const FAR: DVec3 = DVec3::new(-20.5, SURFACE, -20.5);
+const DAY: i64 = 1_000;
+const NIGHT: i64 = 18_500;
+
+/// A wide plain at `time` of day.
+fn plain(seed: u64, mode: GameMode, time: i64) -> Arena {
+    let mut a = field(seed, mode, 2, |_| None);
+    crate::world::clock::set_time(a.world(), time);
+    a
+}
+
+/// A trader as the world sends it, with its two llamas, that does not stroll.
+fn caravan(a: &mut Arena) -> (Entity, Vec<Entity>) {
+    let trader = summon(a, TRADER, SCHEDULED, GROUND, 0.0);
+    without::<RandomStrollGoal>(a, trader);
+    a.ticks(2);
+    let llamas = held_by(a.world(), trader);
+    assert_eq!(llamas.len(), 2, "two llamas on leads");
+    (trader, llamas)
+}
+
+fn exists(a: &mut Arena, mob: Entity) -> bool {
+    a.world().get_entity(mob).is_ok()
+}
+
+fn hidden(a: &mut Arena, mob: Entity) -> bool {
+    a.world()
+        .get::<Effects>(mob)
+        .is_some_and(|effects| effects.has(EffectType::INVISIBILITY))
+}
+
+#[test]
+fn a_summoned_wandering_traders_add_actor_matches_the_native_summon() {
+    let mut a = plain(1, GameMode::Creative, DAY);
+    let native = native(include_bytes!(
+        "../../../../../bds-extractor/captures/1.26.51/operator/summons/wandering_trader.bin"
+    ));
+    let feet = DVec3::new(
+        f64::from(native.position.x),
+        f64::from(native.position.y),
+        f64::from(native.position.z),
+    );
+    let trader = a.adult(TRADER, feet);
+    assert_add_actor_matches(a.world(), TRADER, trader, &native);
+}
+
+/// `spawn_entity`, `timer`, `despawn` with `remove_child_entities`: the trader
+/// brings two llamas once. When its time is up, or when it has sold everything,
+/// it goes as soon as every player is more than 24 blocks away, and so do the
+/// llamas it still leads.
+#[test]
+fn a_trader_leaves_with_the_llamas_it_leads() {
+    for (leaves, sold_out) in [(true, false), (false, true), (false, false)] {
+        let mut a = plain(2, GameMode::Creative, DAY);
+        let (trader, llamas) = caravan(&mut a);
+        a.ticks(40);
+        assert_eq!(held_by(a.world(), trader).len(), 2, "no more llamas");
+        let player = a.player;
+        release(a.world(), llamas[0], Some(player));
+        if leaves {
+            fire(&mut a, trader, LEAVES);
+        }
+        if sold_out {
+            assert!(trade::stock(a.world(), trader));
+            let mut trades = a.world().get_mut::<Trades>(trader).unwrap();
+            assert_eq!(trades.offers.len(), 9, "2 + 2 + 5");
+            for index in 0..9 {
+                trades.sold(index, u32::MAX);
+            }
+        }
+        a.ticks(5);
+        assert!(exists(&mut a, trader), "a player is near");
+        a.move_player(FAR);
+        a.ticks(5);
+        let gone = leaves || sold_out;
+        assert_eq!(exists(&mut a, trader), !gone, "{leaves} {sold_out}");
+        assert_eq!(exists(&mut a, llamas[1]), !gone, "the one it leads");
+        assert!(exists(&mut a, llamas[0]), "the one that was let go");
+    }
+}
+
+/// `behavior.avoid_mob_type`, `behavior.drink_potion`, `behavior.drink_milk`: a
+/// raider within 6 blocks makes a trader run and drink a potion of
+/// invisibility, the long one in the first half of the night. By day, when
+/// nobody is near, milk makes it visible again; at night it stays hidden.
+#[test]
+fn a_trader_hides_from_raiders_and_drinks_milk_by_day() {
+    const VINDICATOR: &str = "minecraft:vindicator";
+    const POTION: &str = "minecraft:potion";
+    const MILK: &str = "minecraft:milk_bucket";
+    for (time, distance, potion) in [
+        (DAY, 4.0, Some(7)),
+        (13_000, 4.0, Some(8)),
+        (NIGHT, 4.0, Some(7)),
+        (DAY, 9.0, None),
+    ] {
+        let mut a = plain(3, GameMode::Creative, time);
+        a.move_player(FAR);
+        let trader = a.adult(TRADER, GROUND);
+        without::<RandomStrollGoal>(&mut a, trader);
+        let raider = still(&mut a, VINDICATOR, GROUND + DVec3::X * distance);
+        let mut drunk = None;
+        for _ in 0..200 {
+            a.ticks(1);
+            drunk = drunk.or_else(|| held(&mut a, trader));
+            if hidden(&mut a, trader) {
+                break;
+            }
+        }
+        let expected = potion.map(|potion| (POTION.to_owned(), potion));
+        assert_eq!(drunk, expected, "at {time}, {distance} blocks off");
+        assert_eq!(hidden(&mut a, trader), potion.is_some());
+        a.world().despawn(raider);
+        if potion.is_none() {
+            continue;
+        }
+        let mut milk = false;
+        for _ in 0..200 {
+            a.ticks(1);
+            milk |= held(&mut a, trader).is_some_and(|(item, _)| item == MILK);
+        }
+        assert_eq!(milk, time == DAY, "milk at {time}");
+        assert_eq!(hidden(&mut a, trader), time != DAY, "at {time}");
+        assert_eq!(held(&mut a, trader), None, "its hand is empty");
+    }
+}
+
+/// `home` with `restriction_type` `random_movement`: a trader does not stroll
+/// farther than 16 blocks from where it appeared.
+/// `behavior.move_towards_home_restriction`: one that is farther off walks back.
+#[test]
+fn a_trader_stays_around_the_place_it_came_to() {
+    let mut a = plain(7, GameMode::Creative, DAY);
+    a.move_player(FAR);
+    let trader = a.adult(TRADER, GROUND);
+    a.world().get_mut::<Position>(trader).unwrap().0 = GROUND + DVec3::X * 14.0;
+    for _ in 0..2_000 {
+        a.ticks(1);
+        let way = a.feet(trader).distance(GROUND);
+        assert!(way < 17.5, "it strolled {way} blocks from home");
+    }
+    without::<RandomStrollGoal>(&mut a, trader);
+    a.world().get_mut::<Position>(trader).unwrap().0 = GROUND + DVec3::X * 26.0;
+    wait(&mut a, 900, "it walks back", |a| {
+        a.feet(trader).distance(GROUND) < 17.0
+    });
+}
+
+/// `behavior.panic`: a hurt that comes from nobody sends it running.
+#[test]
+fn a_hurt_trader_runs() {
+    let mut a = plain(8, GameMode::Creative, DAY);
+    a.move_player(FAR);
+    let trader = a.adult(TRADER, GROUND);
+    without::<RandomStrollGoal>(&mut a, trader);
+    a.ticks(5);
+    let start = a.feet(trader);
+    hurt_mob(a.world(), trader, hit(1.0, ActorDamageCause::Magic, None));
+    let (mut panicked, mut ran) = (false, 0.0f64);
+    for _ in 0..60 {
+        a.ticks(1);
+        panicked |= a.world().get::<MobBrain>(trader).unwrap().is_panicking();
+        ran = ran.max(a.feet(trader).distance(start));
+    }
+    assert!(panicked && ran > 1.0, "it ran {ran}");
+}
+
+/// `damage_sensor`, `angry` with `broadcast_targets`, and the llamas'
+/// `on_friendly_anger`: a player who hurts the trader has the llamas it leads
+/// against them, not one that was let go.
+#[test]
+fn a_traders_llamas_defend_it() {
+    let mut a = plain(4, GameMode::Survival, DAY);
+    let player = tough_player(&mut a);
+    a.move_player(GROUND + DVec3::X * 6.0);
+    let (trader, llamas) = caravan(&mut a);
+    release(a.world(), llamas[0], Some(player));
+    let blow = hit(1.0, ActorDamageCause::EntityAttack, Some(player));
+    hurt_mob(a.world(), trader, blow);
+    a.ticks(5);
+    assert_eq!(target(&mut a, llamas[1]), Some(player));
+    let spits = |a: &mut Arena, llama| a.world().get::<RangedAttackGoal>(llama).is_some();
+    assert!(spits(&mut a, llamas[1]));
+    assert_eq!(target(&mut a, llamas[0]), None);
+    assert!(!spits(&mut a, llamas[0]));
+}
+
+/// What viewers see in `mob`'s main hand.
+fn shown(a: &mut Arena, mob: Entity) -> ItemStack {
+    let equipment = a.world().get::<MobEquipment>(mob);
+    equipment.map_or_else(ItemStack::empty, |equipment| {
+        equipment.seen(GearSlot::Mainhand).clone()
+    })
+}
+
+/// `behavior.trade_interest`: a trader or villager holds up what it sells for
+/// the emerald a player within 6 blocks holds, one thing after the other (a new
+/// fletcher has only one, its arrows or its flint), and puts it away when the emerald is gone. The mob never has the item: nothing to
+/// drop, and nothing in its record.
+#[test]
+fn a_trader_shows_what_an_emerald_buys() {
+    const EMERALD: &str = "minecraft:emerald";
+    for villagers in [false, true] {
+        let mut a = plain(5, GameMode::Survival, DAY);
+        let trader = if villagers {
+            villager(&mut a, "minecraft:become_fletcher", GROUND)
+        } else {
+            a.adult(TRADER, GROUND)
+        };
+        without::<RandomStrollGoal>(&mut a, trader);
+        a.move_player(GROUND + DVec3::X * 4.0);
+        a.hold("minecraft:dirt", 1);
+        a.ticks(100);
+        assert!(shown(&mut a, trader).is_empty(), "nobody buys dirt");
+
+        a.hold(EMERALD, 1);
+        let mut seen: Vec<String> = Vec::new();
+        for _ in 0..200 {
+            a.ticks(1);
+            let item = shown(&mut a, trader);
+            if !item.is_empty() && !seen.iter().any(|known| known == item.item_id()) {
+                seen.push(item.item_id().to_owned());
+            }
+        }
+        let least = if villagers { 1 } else { 2 };
+        assert!(seen.len() >= least, "one after the other: {seen:?}");
+        let trades = a.world().get::<Trades>(trader).unwrap();
+        for item in &seen {
+            let sells = trades.offers.iter().any(|offer| {
+                let costs = [Some(&offer.wants), offer.also.as_ref()];
+                offer.tier == 0
+                    && offer.gives.item_id() == item
+                    && costs
+                        .into_iter()
+                        .flatten()
+                        .any(|cost| cost.item.item_id() == EMERALD)
+            });
+            assert!(sells, "{item} is not for sale");
+        }
+        assert_eq!(held(&mut a, trader), None, "it is only shown");
+
+        let record = encode_for_tests(a.world(), trader);
+        a.world().despawn(trader);
+        let trader = restore_mob(a.world(), &record).unwrap();
+        without::<RandomStrollGoal>(&mut a, trader);
+        assert_eq!(held(&mut a, trader), None, "nor is it saved");
+        assert!(shown(&mut a, trader).is_empty());
+        wait(&mut a, 60, "it shows something again", |a| {
+            !shown(a, trader).is_empty()
+        });
+        a.hold("minecraft:dirt", 1);
+        wait(&mut a, 30, "it puts the item away", |a| {
+            shown(a, trader).is_empty()
+        });
+        // From farther away nobody is shown anything.
+        a.hold(EMERALD, 1);
+        a.move_player(GROUND + DVec3::X * 8.5);
+        a.ticks(100);
+        assert!(shown(&mut a, trader).is_empty());
+    }
+}
+
+/// The world's own visits: on, a trader marked `scheduled` comes sooner or
+/// later within 48 blocks of the player; `/mobevent` and `doMobSpawning` keep it
+/// away, and nothing happens before the day is over.
+#[test]
+fn a_trader_visits_unless_it_is_turned_off() {
+    let traders = |a: &mut Arena| {
+        let world = a.world();
+        let mut mobs = world.query::<(&MobKind, &Position)>();
+        let traders = mobs
+            .iter(world)
+            .filter(|(kind, _)| &*kind.0.identifier == TRADER);
+        traders.map(|(_, feet)| feet.0).collect::<Vec<_>>()
+    };
+    let on = MobEvents::default();
+    let off = MobEvents {
+        wandering_trader: false,
+        ..on
+    };
+    let all_off = MobEvents {
+        enabled: false,
+        ..on
+    };
+    for (events, spawning, due, comes) in [
+        (on, true, true, true),
+        (off, true, true, false),
+        (all_off, true, true, false),
+        (on, false, true, false),
+        (on, true, false, false),
+    ] {
+        let mut a = plain(6, GameMode::Survival, DAY);
+        a.move_player(GROUND);
+        a.world().insert_resource(events);
+        a.world().resource_mut::<GameRules>().do_mob_spawning = spawning;
+        let mut attempts = 0;
+        while traders(&mut a).is_empty() && attempts < 600 {
+            if due {
+                a.world().resource_mut::<TraderVisits>().next = 0;
+            }
+            a.world().run_system_once(send_traders).unwrap();
+            attempts += 1;
+        }
+        let there = traders(&mut a);
+        assert_eq!(!there.is_empty(), comes, "{events:?} {spawning} {due}");
+        for feet in there {
+            let way = (feet - GROUND).abs();
+            assert!(way.x <= 49.0 && way.z <= 49.0, "at {feet}");
+            assert_eq!(feet.y, SURFACE, "on the ground");
+            let next = a.world().resource::<TraderVisits>().next;
+            assert_eq!(next, 24_000, "the next day");
+        }
+        // No second one while the first is here.
+        let more = if comes { 300 } else { 0 };
+        for _ in 0..more {
+            a.world().resource_mut::<TraderVisits>().next = 0;
+            a.world().run_system_once(send_traders).unwrap();
+        }
+        assert_eq!(traders(&mut a).len(), usize::from(comes));
+    }
+}

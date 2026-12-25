@@ -43,6 +43,7 @@ use super::{Npc, NpcConfig, edit};
 use crate::command::context::SourceKind;
 use crate::command::exec::Kicked;
 use crate::command::{CommandSource, Operator};
+use crate::dimension::ActorRef;
 use crate::entity::components::{GameMode, Health, PlayerSession, Position, Rotation, RuntimeId};
 use crate::entity::mob::interaction::interact::within_reach;
 use crate::entity::mob::state::Persistent;
@@ -93,7 +94,7 @@ pub struct OpenDialogue {
 
 /// The player an NPC runs commands for, while it does.
 #[derive(Resource, Debug, Clone, Copy)]
-pub struct Initiator(pub Entity);
+pub struct Initiator(pub ActorRef);
 
 /// Note an `Interact` NPC-open.
 pub fn queue_open(world: &mut World, player: Entity, packet: &InteractPacket) {
@@ -248,10 +249,8 @@ pub fn put_scene(world: &mut World, npc: Entity, scene: &Scene) {
 }
 
 /// Show `player` the scene `tag` whenever it uses `npc`.
-pub fn keep_scene(world: &mut World, npc: Entity, player: Entity, tag: &str) {
-    if let Some(id) = world.get::<PlayerUniqueId>(player).map(|id| id.0) {
-        edit(world, npc, |npc| npc.keep_scene(id, tag));
-    }
+pub fn keep_scene(world: &mut World, npc: Entity, player: PlayerUniqueId, tag: &str) {
+    edit(world, npc, |npc| npc.keep_scene(player.0, tag));
 }
 
 fn requested(
@@ -414,6 +413,19 @@ fn close_screen(world: &World, player: Entity, npc: Entity) {
     }));
 }
 
+/// `player` leaves the NPC's world: a screen the server sent goes away, and
+/// nothing it answers later counts.
+pub(crate) fn leave(world: &mut World, player: Entity) {
+    let Ok(mut entity) = world.get_entity_mut(player) else {
+        return;
+    };
+    if let Some(open) = entity.take::<OpenDialogue>()
+        && open.sent
+    {
+        close_screen(world, player, open.npc);
+    }
+}
+
 /// The source an NPC's commands run with: the NPC, at its place, with the
 /// level operators run commands at and no player's rights behind it.
 fn source(world: &World, npc: Entity) -> CommandSource {
@@ -425,7 +437,12 @@ fn source(world: &World, npc: Entity) -> CommandSource {
     CommandSource {
         yaw: rotation.yaw,
         pitch: rotation.pitch,
-        ..CommandSource::stored_command(SourceKind::Actor(npc), position, name)
+        ..CommandSource::stored_command(
+            world,
+            SourceKind::Actor(ActorRef::of(world, npc)),
+            position,
+            name,
+        )
     }
 }
 
@@ -434,7 +451,7 @@ fn run(world: &mut World, npc: Entity, player: Entity, commands: &[CommandLine])
         return;
     }
     let source = source(world, npc);
-    world.insert_resource(Initiator(player));
+    world.insert_resource(Initiator(ActorRef::of(world, player)));
     for command in commands {
         let output = crate::command::execute(world, source.clone(), &command.line);
         if !output.is_success() {

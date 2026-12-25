@@ -2,7 +2,8 @@
 
 use bevy_ecs::prelude::*;
 
-/// Current game tick counter.
+/// Current game tick counter. It counts server ticks, whatever dimensions ran
+/// in them: `GameServer::tick` advances it after the last one.
 #[derive(Resource, Default)]
 pub struct TickCounter {
     pub current: u64,
@@ -35,15 +36,16 @@ impl RealTime {
     pub fn measure(&mut self, since_start: std::time::Duration) {
         self.measured = Some(since_start);
     }
-}
 
-/// A tick begins: at the measured time, or 50 ms after the last one where
-/// nobody measures (tests that call ticks themselves).
-pub(super) fn pass_time(mut time: ResMut<RealTime>) {
-    time.now = match time.measured.take() {
-        Some(measured) => measured.max(time.now),
-        None => time.now + std::time::Duration::from_millis(50),
-    };
+    /// A server tick begins, for all dimensions: at the measured time, or 50 ms
+    /// after the last one where nobody measures (tests that call ticks
+    /// themselves).
+    pub fn pass(&mut self) {
+        self.now = match self.measured.take() {
+            Some(measured) => measured.max(self.now),
+            None => self.now + std::time::Duration::from_millis(50),
+        };
+    }
 }
 
 /// When each stage of the current tick began, so a slow tick can say which

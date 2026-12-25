@@ -58,6 +58,8 @@ pub enum TargetSource {
     /// `behavior.nearest_prioritized_attackable_target`
     /// (`super::prioritized`).
     Prioritized,
+    /// `behavior.defend_village_target` (`super::defend`).
+    Village,
     /// `behavior.defend_trusted_target` (`super::fox`).
     DefendTrusted,
 }
@@ -230,7 +232,7 @@ impl GoalContext<'_> {
     /// (`minecraft:follow_range`, else the native default). The spawn bonus
     /// of the zombie classes is kept but not applied: its effect on the AI
     /// is not measured.
-    fn follow_range(&self) -> f64 {
+    pub(super) fn follow_range(&self) -> f64 {
         if let Some(radius) = self
             .config::<NearestAttackableTargetGoal>()
             .and_then(|goal| goal.within_radius)
@@ -799,14 +801,15 @@ impl TargetStates {
 }
 
 /// A player the native rules never target: invulnerable (creative,
-/// spectator) or the world is peaceful.
+/// spectator), still arriving from another dimension, or the world is peaceful.
 pub(crate) fn untargetable_player(world: &World, player: Entity) -> bool {
     matches!(
         world.get::<GameMode>(player),
         Some(GameMode::Creative | GameMode::Spectator)
-    ) || world
-        .get_resource::<Difficulty>()
-        .copied()
-        .unwrap_or_default()
-        == Difficulty::Peaceful
+    ) || crate::dimension::travel::exchange::protected(world, player)
+        || world
+            .get_resource::<Difficulty>()
+            .copied()
+            .unwrap_or_default()
+            == Difficulty::Peaceful
 }

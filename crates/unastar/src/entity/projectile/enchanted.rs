@@ -40,11 +40,22 @@ impl ArrowEnchants {
     /// What `weapon` gives an arrow it shoots; `None` when it has none of
     /// the enchantments.
     pub fn of(weapon: &ItemStack) -> Option<Self> {
+        Self::with_levels(
+            weapon.enchantment_level(Enchantment::Power),
+            weapon.enchantment_level(Enchantment::Punch),
+            weapon.enchantment_level(Enchantment::Flame) > 0,
+            weapon.enchantment_level(Enchantment::Piercing),
+        )
+    }
+
+    /// The enchantments of an arrow that went through nobody yet; `None`
+    /// without any.
+    pub(crate) fn with_levels(power: u8, punch: u8, flame: bool, piercing: u8) -> Option<Self> {
         let enchants = Self {
-            power: weapon.enchantment_level(Enchantment::Power),
-            punch: weapon.enchantment_level(Enchantment::Punch),
-            flame: weapon.enchantment_level(Enchantment::Flame) > 0,
-            piercing: weapon.enchantment_level(Enchantment::Piercing),
+            power,
+            punch,
+            flame,
+            piercing,
             pierced: Vec::new(),
         };
         (enchants != Self::default()).then_some(enchants)

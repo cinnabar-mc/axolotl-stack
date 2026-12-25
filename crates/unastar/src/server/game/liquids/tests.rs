@@ -64,6 +64,8 @@ struct Grid {
     washed: Vec<(IVec3, u32, LiquidKind)>,
     /// Where blocks were written while the engine ran, in order.
     written: Vec<IVec3>,
+    /// Where lava hissed.
+    hissed: Vec<IVec3>,
 }
 
 impl Grid {
@@ -74,6 +76,7 @@ impl Grid {
             stone_floor,
             washed: Vec::new(),
             written: Vec::new(),
+            hissed: Vec::new(),
         }
     }
 
@@ -155,6 +158,10 @@ impl LiquidTarget for Grid {
     fn wash(&mut self, pos: IVec3, state: u32, kind: LiquidKind) {
         self.washed.push((pos, state, kind));
         self.blocks.insert(pos, id("minecraft:air"));
+    }
+
+    fn hiss(&mut self, pos: IVec3) {
+        self.hissed.push(pos);
     }
 }
 
@@ -251,7 +258,13 @@ fn replay(row: &Value, nether: bool) -> Result<(Vec<Change>, bool), Skip> {
         .bytes()
         .fold(7u64, |h, b| h.wrapping_mul(31).wrapping_add(u64::from(b)));
     let mut liquids = Liquids::seeded(seed, super::LiquidStates::resolve(registry()).unwrap());
-    liquids.nether = nether;
+    let rules = unastar_data::dimensions::vanilla();
+    let rules = if nether {
+        &rules.nether
+    } else {
+        &rules.overworld
+    };
+    liquids.lava = rules.lava;
     let mut trace = Vec::new();
     let mut chunks = HashSet::new();
     for step in row[2].as_array().unwrap() {
@@ -495,6 +508,7 @@ fn liquid_changes_are_batched_per_subchunk() {
         layer: 0,
         state,
         flags: 3,
+        sync: None,
     };
     let changes = vec![
         change(1, water(1)),
@@ -502,7 +516,7 @@ fn liquid_changes_are_batched_per_subchunk() {
         change(17, water(2)),
         change(1, water(2)),
     ];
-    let packets = super::live::batch_packets(&changes, |s| s);
+    let packets = super::live::batch_packets(&changes, super::live::Repeats::Merged, |s| s);
     assert_eq!(packets.len(), 2);
     match &packets[0].1.data {
         McpePacketData::UpdateSubChunkBlocksPacket(p) => {
@@ -693,8 +707,15 @@ fn harden_sheet(side: i32, block: &str, hardened: &str) {
             assert_eq!(grid.block_at(pos), Some(hardened), "{block} at {pos}");
         }
     }
+    // While powder hardens block by block, the water over it flows off the edge.
+    let sheet = IVec3::ZERO..IVec3::new(side, 1, side);
+    let in_sheet = |pos: &&IVec3| {
+        let at = **pos - CORNER;
+        at.cmpge(sheet.start).all() && at.cmplt(sheet.end).all()
+    };
+    let hardenings = grid.written.iter().filter(in_sheet).count();
     let blocks = usize::try_from(side * side).unwrap();
-    assert_eq!(grid.written.len(), blocks, "each block hardens once");
+    assert_eq!(hardenings, blocks, "each block hardens once");
 }
 
 /// Every lava block that hardens wakes the next one: 16,384 in a row here, up
@@ -818,11 +839,7 @@ fn a_bucket_of_water_beside_powder_hardens_it_and_viewers_are_told() {
     let concrete = id("minecraft:blue_concrete");
     set_block(world, powder, id("minecraft:blue_concrete_powder"), false);
     updates_of(&mut rx, powder);
-    assert!(super::place_source(
-        world,
-        powder + IVec3::X,
-        LiquidKind::Water
-    ));
+    assert!(super::place_source(world, powder + IVec3::X, LiquidKind::Water).is_some());
     assert_ne!(block_at(world, (8, 64, 8)), Some(concrete), "a tick later");
     let wire = crate::server::game::types::block_network_ids(world).to_wire(concrete);
     server.tick();
@@ -885,7 +902,7 @@ fn water_leaves_nothing_of_a_snow_layer() {
         let set = world.block_at(at);
         assert_ne!(set, Some(id("minecraft:air")), "{block}");
         let source = if poured { at } else { at + IVec3::X };
-        assert!(super::place_source(world, source, LiquidKind::Water));
+        assert!(super::place_source(world, source, LiquidKind::Water).is_some());
         let mut wet = false;
         for _ in 0..200 {
             server.tick();
@@ -909,4 +926,36 @@ fn water_leaves_nothing_of_a_snow_layer() {
         let mut items = world.query::<&ItemEntityStack>();
         assert_eq!(items.iter(world).count(), dropped, "{block} {poured}");
     }
+}
+
+/// A lava source set beside water becomes obsidian with one hiss at its
+/// middle, at a pitch BDS 1.26.51 plays; the water beside it makes none.
+#[test]
+fn lava_that_hardens_hisses_once() {
+    use jolyne::valentine::McpePacketData;
+    let (mut server, mut rx) = running_server();
+    let world = server.ecs.world_mut();
+    let lava = IVec3::new(6, 64, 5);
+    let hisses = |rx: &mut tokio::sync::mpsc::Receiver<_>| -> Vec<(glam::Vec3, i32)> {
+        std::iter::from_fn(|| rx.try_recv().ok())
+            .filter_map(|packet: jolyne::valentine::McpePacket| match packet.data {
+                McpePacketData::LevelEventPacket(event) if event.event_id == 1004 => {
+                    let at = &event.position;
+                    Some((glam::Vec3::new(at.x, at.y, at.z), event.data))
+                }
+                _ => None,
+            })
+            .collect()
+    };
+    assert!(super::place_source(world, lava - IVec3::X, LiquidKind::Water).is_some());
+    assert!(hisses(&mut rx).is_empty());
+    assert!(super::place_source(world, lava, LiquidKind::Lava).is_some());
+    assert_eq!(world.block_at(lava), Some(id("minecraft:obsidian")));
+    let heard = hisses(&mut rx);
+    let [(at, data)] = heard[..] else {
+        panic!("{heard:?}");
+    };
+    assert_eq!(at, glam::Vec3::new(6.5, 64.5, 5.5));
+    // Every pitch the formula gives; the recordings have 1908 to 3336.
+    assert!((1800..=3400).contains(&data), "{data}");
 }

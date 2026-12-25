@@ -33,6 +33,7 @@ use super::block_actors::{self, byte, int, string};
 use super::containers;
 use super::item_use::{give_or_drop, set_slot};
 use super::types::BlockRegistryResource;
+use crate::dimension::worlds;
 use crate::ecs::TickCounter;
 use crate::entity::components::{
     ContainerWindows, GameMode, Inventory, MainInventory, OffhandSlot, PlayerSession, PlayerUi,
@@ -71,7 +72,8 @@ const MAX_ASKED: usize = 256;
 const STATUS_FOUND: u8 = 0;
 const STATUS_GONE: u8 = 2;
 
-/// The numbered lodestones of the chunks loaded since the server started.
+/// The numbered lodestones of one dimension's chunks loaded since the server
+/// started.
 #[derive(Resource, Debug, Default)]
 pub(crate) struct Lodestones {
     blocks: HashMap<i32, IVec3>,
@@ -109,7 +111,7 @@ impl Lodestones {
 
 /// What a player asked for this tick.
 #[derive(Component, Debug, Clone, Copy)]
-struct Requests {
+pub(crate) struct Requests {
     tick: u64,
     count: u16,
 }
@@ -117,7 +119,7 @@ struct Requests {
 /// The numbers a player asked for while it had their compass: its client goes
 /// on showing them.
 #[derive(Component, Debug, Default)]
-struct Asked(VecDeque<i32>);
+pub(crate) struct Asked(VecDeque<i32>);
 
 /// Add what lodestones need to a server's world.
 pub(crate) fn install(world: &mut World) {
@@ -242,15 +244,17 @@ pub(crate) fn answer(
         return;
     }
     let handle = request.id.value;
+    // Whatever dimension it is in: the client compares that with its own.
     let found = knows(world, player, handle)
-        .then(|| world.get_resource::<Lodestones>())
-        .flatten()
-        .and_then(|lodestones| lodestones.blocks.get(&handle).copied());
+        .then(|| {
+            worlds(world).find_map(|world| {
+                let pos = *world.get_resource::<Lodestones>()?.blocks.get(&handle)?;
+                broadcast_packet(world, Action::Update, handle, pos)
+            })
+        })
+        .flatten();
     // One it may not know of is as one that is not there.
-    let packet = match found {
-        Some(pos) => broadcast_packet(world, Action::Update, handle, pos),
-        None => broadcast_packet(world, Action::Notfound, handle, IVec3::ZERO),
-    };
+    let packet = found.or_else(|| broadcast_packet(world, Action::Notfound, handle, IVec3::ZERO));
     if let Some(packet) = packet {
         block_actors::send(world, player, packet);
     }
@@ -335,7 +339,8 @@ fn may_ask(world: &mut World, player: Entity) -> bool {
     true
 }
 
-/// Tell the players who know the lodestone at `pos` what became of it.
+/// Tell the players who know the lodestone at `pos` what became of it; those
+/// in other dimensions if they asked for it before.
 fn tell(world: &mut World, action: Action, handle: i32, pos: IVec3) {
     let Some(packet) = broadcast_packet(world, action, handle, pos) else {
         return;
@@ -345,6 +350,16 @@ fn tell(world: &mut World, action: Action, handle: i32, pos: IVec3) {
     for player in players {
         if knows(world, player, handle) {
             block_actors::send(world, player, packet.clone());
+        }
+    }
+    for world in worlds(world).skip(1) {
+        let Some(mut others) = world.try_query::<(&PlayerSession, &Asked)>() else {
+            continue;
+        };
+        for (session, asked) in others.iter(world) {
+            if asked.0.contains(&handle) {
+                let _ = session.send(packet.clone());
+            }
         }
     }
 }

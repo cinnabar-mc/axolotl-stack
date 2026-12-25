@@ -98,7 +98,8 @@ fn a_biome_search_names_a_place_with_the_biome() {
 #[test]
 fn a_player_has_one_search_and_the_server_a_limited_number() {
     in_a_java_world(|world| {
-        let player = world.spawn_empty().id();
+        let entity = world.spawn_empty().id();
+        let player = ActorRef::of(world, entity);
         // The first one holds the others up until the test lets go.
         let (go, wait) = mpsc::channel::<()>();
         let hold = move |_: &Survey| {
@@ -132,11 +133,12 @@ fn a_player_has_one_search_and_the_server_a_limited_number() {
 fn a_search_ends_with_its_player_and_one_that_panics_ends_alone() {
     in_a_java_world(|world| {
         world.init_resource::<Notes>();
-        let player = world.spawn_empty().id();
+        let entity = world.spawn_empty().id();
+        let player = ActorRef::of(world, entity);
         let note = |world: &mut World, ()| world.resource_mut::<Notes>().0.push(None);
         let everywhere = Reach::Everywhere;
         assert!(run(world, Some(player), everywhere, |_| (), note).is_ok());
-        world.despawn(player);
+        world.despawn(entity);
         // What waits for a search can tell that it will not answer.
         let token = Arc::new(());
         let held = token.clone();

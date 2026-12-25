@@ -34,8 +34,7 @@ use super::packet_queues::{
 use crate::ecs::events::ServerEvent;
 use crate::entity::components::transform::{Position, Rotation};
 use crate::entity::components::{
-    ArmourInventory, Effects, GameMode, HeldSlot, MainInventory, PlayerInput, PlayerSession,
-    PlayerState,
+    ArmourInventory, Effects, GameMode, PlayerInput, PlayerSession, PlayerState,
 };
 use crate::entity::player_life::authority::{
     LoadedBlocks, MAX_TRUSTED_MOVE, MotionTable, Outcome, PlayerMotion, Situation, WorldTerrain,
@@ -44,7 +43,6 @@ use crate::entity::player_life::authority::{
 use crate::entity::player_life::environment::PlayerFall;
 use crate::entity::player_life::motion::{Move, PlayerMoves, Toggles, has_elytra};
 use crate::entity::player_life::pvp::{InputStart, Swing};
-use crate::entity::projectile::trident::RiptideReady;
 use crate::entity::riding::Riding;
 use crate::entity::vehicle::steer::{SteerReport, SteerReports};
 use crate::protection::settling::{Moment, Nearby};
@@ -62,9 +60,6 @@ pub(crate) struct Condition {
     effects: Option<&'static Effects>,
     /// An elytra, movement enchantments.
     armour: Option<&'static ArmourInventory>,
-    /// The held item (a riptide trident).
-    hand: Option<(&'static MainInventory, &'static HeldSlot)>,
-    riptide: Has<RiptideReady>,
 }
 
 /// The player state the movement packets write.
@@ -114,8 +109,8 @@ impl<'a, 'w, 's> MovementWorld<'a, 'w, 's> {
 #[derive(SystemParam)]
 pub struct RidingInputs<'w, 's> {
     riders: Query<'w, 's, (), With<Riding>>,
-    drivers: Option<ResMut<'w, crate::entity::mob::mounts::steer::DriverInputs>>,
     steering: Option<ResMut<'w, SteerReports>>,
+    drivers: Option<ResMut<'w, crate::entity::mob::mounts::steer::DriverInputs>>,
 }
 
 /// ECS system: drain movement packet queue and apply state changes.
@@ -242,20 +237,18 @@ pub fn apply_movement(
                     );
                     let _ = session.send(McpePacket::from(correction));
                 }
-                // What a rider's input says about its mount.
-                if let Some(drivers) = riding.drivers.as_mut()
-                    && riding.riders.contains(entity)
-                {
-                    drivers.0.push((
-                        entity,
-                        crate::entity::mob::mounts::steer::DriverInput::of(&pk),
-                    ));
-                }
-                // What it says of the vehicle it rides, to be judged there.
-                if let Some(steering) = riding.steering.as_mut()
-                    && riding.riders.contains(entity)
-                {
-                    steering.push(entity, SteerReport::of(&pk));
+                // What it says of the vehicle or mount it rides, to be judged
+                // there.
+                if riding.riders.contains(entity) {
+                    if let Some(steering) = riding.steering.as_mut() {
+                        steering.push(entity, SteerReport::of(&pk));
+                    }
+                    if let Some(drivers) = riding.drivers.as_mut() {
+                        drivers.0.push((
+                            entity,
+                            crate::entity::mob::mounts::steer::DriverInput::of(&pk),
+                        ));
+                    }
                 }
                 // Every accepted input is relayed to the player's viewers.
                 if let (Some(relayed), Some((pitch, yaw)), Ok((position, rotation, ..))) =
@@ -425,7 +418,10 @@ fn process_auth_input(
         // A slow-falling body counts no fall, as a mob's does not (BDS
         // 1.26.51: a cow slow falling 20 blocks lands unhurt).
         if situation.effects.slow_falling {
-            *fall = PlayerFall::default();
+            *fall = PlayerFall {
+                spared: fall.spared,
+                ..PlayerFall::default()
+            };
         }
         if fall.fall.landed.is_some() {
             fall.landed_from = Some(old_pos - DVec3::Y * crate::entity::PLAYER_EYE_HEIGHT);
@@ -483,7 +479,9 @@ fn moment_of(
     let (position, _, _, _, _, _, motion, condition) = players.get(entity).ok()?;
     Some(Moment {
         eye: position.0,
-        pushed: motion.is_some_and(|motion| motion.push.is_some() || motion.authority.resting()),
+        pushed: motion.is_some_and(|motion| {
+            motion.push.is_some() || motion.just_pushed() || motion.authority.resting()
+        }),
         riding: world.riders.contains(entity),
         effects: movement_effects_of(condition.and_then(|condition| condition.effects)),
         blocks: world
@@ -541,13 +539,7 @@ fn situation_of(condition: &ConditionItem<'_, '_>, flying: bool) -> Situation {
         flight: flying || *condition.mode == GameMode::Spectator,
         glide: condition.armour.is_some_and(has_elytra),
         effects: movement_effects_of(condition.effects),
-        gear: movement_gear_of(
-            condition.armour,
-            condition
-                .hand
-                .and_then(|(inventory, held)| inventory.hotbar(held.0)),
-        ),
-        riptide_ready: condition.riptide,
+        gear: movement_gear_of(condition.armour),
     }
 }
 

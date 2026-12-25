@@ -18,7 +18,10 @@ use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 use jolyne::valentine::bedrock::codec::Nbt;
 use jolyne::valentine::{BlockActorDataPacket, McpePacket, PlayerToggleCrafterSlotRequestPacket};
-use zuri_nbt::{NBTTag, encoding::NetworkLittleEndian, tag};
+use zuri_nbt::NBTTag;
+use zuri_nbt::encoding::NetworkLittleEndian;
+use zuri_nbt::err::{NBTError, WriteError};
+use zuri_nbt::writer::Writer;
 
 use super::super::client_packets::limits;
 use super::super::types::{BlockRegistryResource, CraftingExecutorResource};
@@ -49,6 +52,10 @@ const CRAFTING: &str = "crafting";
 const CRAFT_SOUND: &str = "crafter.craft";
 const FAIL_SOUND: &str = "crafter.fail";
 const DISABLE_SOUND: &str = "crafter.disable_slot";
+/// The NBT ids of the tags in [`state_nbt`].
+const SHORT_TAG: u8 = 2;
+const INT_TAG: u8 = 3;
+const COMPOUND_TAG: u8 = 10;
 
 fn is_off(disabled: u16, slot: usize) -> bool {
     disabled & (1 << slot) != 0
@@ -58,18 +65,28 @@ fn centre(pos: IVec3) -> DVec3 {
     pos.as_dvec3() + DVec3::splat(0.5)
 }
 
+/// The fields of [`state_packet`], written one by one: the compound type does
+/// not keep BDS's order.
+fn state_nbt(crafting_ticks: i32, disabled_slots: i16) -> Result<Vec<u8>, NBTError<WriteError>> {
+    let mut nbt = NetworkLittleEndian;
+    let mut data = Vec::new();
+    nbt.write_u8(&mut data, COMPOUND_TAG)?;
+    nbt.write_string(&mut data, "")?;
+    nbt.write_u8(&mut data, INT_TAG)?;
+    nbt.write_string(&mut data, "crafting_ticks_remaining")?;
+    nbt.write_i32(&mut data, crafting_ticks)?;
+    nbt.write_u8(&mut data, SHORT_TAG)?;
+    nbt.write_string(&mut data, "disabled_slots")?;
+    nbt.write_i16(&mut data, disabled_slots)?;
+    nbt.write_end(&mut data)?;
+    Ok(data)
+}
+
 /// The switches and the crafting ticks of the crafter at `pos`, as BDS sends
 /// them.
 fn state_packet(world: &World, pos: IVec3) -> Option<McpePacket> {
     let crafter = container(world, pos)?;
-    let fields = tag::Compound::builder()
-        .with_int("crafting_ticks_remaining", crafter.crafting_ticks)
-        .with_short("disabled_slots", crafter.disabled_slots as i16)
-        .build();
-    let mut data = Vec::new();
-    NBTTag::Compound(fields)
-        .write(&mut data, NetworkLittleEndian)
-        .ok()?;
+    let data = state_nbt(crafter.crafting_ticks, crafter.disabled_slots as i16).ok()?;
     Some(McpePacket::from(BlockActorDataPacket {
         block_position: block_pos(pos),
         actor_data_tags: Nbt(data.into()),

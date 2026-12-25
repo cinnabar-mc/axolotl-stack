@@ -86,6 +86,8 @@ pub enum StationUse {
     Map(Option<NewMap>),
     /// Powers chosen and paid for at a beacon.
     Beacon(Choice),
+    /// The offer at `index` of the open trade screen, used `times` times.
+    Trade { index: usize, times: u32 },
 }
 
 impl StationUse {
@@ -97,7 +99,8 @@ impl StationUse {
             | Self::Smithing
             | Self::Crafted
             | Self::Map(_)
-            | Self::Beacon(_) => 0,
+            | Self::Beacon(_)
+            | Self::Trade { .. } => 0,
         }
     }
 }

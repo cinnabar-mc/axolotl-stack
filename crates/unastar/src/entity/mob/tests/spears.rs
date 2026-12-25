@@ -18,6 +18,7 @@ use crate::entity::mob::combat::spear::Charging;
 use crate::entity::mob::combat::{Hit, hurt_mob};
 use crate::entity::mob::components::KnockbackPower;
 use crate::entity::mob::gear::{GearSlot, MobEquipment};
+use crate::entity::player_life::authority::PlayerMotion;
 use crate::item::enchant::{durability_damage, with_enchantments};
 use crate::server::game::item_use::{ItemUseQueue, UseRequest};
 use crate::server::game::world_stack;
@@ -112,6 +113,15 @@ fn lunge_throws_a_jabbing_player_ahead_for_food_and_wear() {
     a.world().get_mut::<PlayerInput>(player).unwrap().velocity = DVec3::ZERO;
     request(&mut a, UseRequest::AttackAir);
     assert_eq!(wear(&mut a), 1);
+    // Nor while the server's copy glides, whatever the client says.
+    a.world().get_mut::<Hunger>(player).unwrap().food_level = 20;
+    a.ticks(30);
+    let eye = a.world().get::<Position>(player).unwrap().0;
+    let mut motion = PlayerMotion::spawned(eye);
+    motion.body.gliding = true;
+    a.world().entity_mut(player).insert(motion);
+    request(&mut a, UseRequest::AttackAir);
+    assert_eq!(wear(&mut a), 1);
 }
 
 /// `behavior.use_kinetic_weapon`: a mob with a spear raises it near its target,
@@ -148,7 +158,7 @@ fn a_mob_with_a_spear_charges_and_goes_back() {
             let world = a.world();
             let up = world.get::<Charging>(entity).is_some();
             let flags = world.get::<ActorFlags>(entity).unwrap();
-            assert_eq!(flags.get(actor_flags::USINGITEM), Some(up), "{mob}");
+            assert_eq!(flags.get(actor_flags::USINGITEM), Ok(up), "{mob}");
             if up && raised.is_none() {
                 raised = Some(tick);
             }

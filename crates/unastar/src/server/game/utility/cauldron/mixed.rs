@@ -21,12 +21,11 @@ use crate::entity::projectile::potion::splash_colour;
 use crate::item::ItemStack;
 use crate::item::enchant::{item_tag, try_with_item_tag};
 use crate::server::game::utility::{Click, actor, centre, sound, store_actor};
-use crate::server::game::{block_actors, item_use, signs, world_stack};
+use crate::server::game::{block_actors, containers, item_use, signs, world_stack};
 
 const WATER_BUCKET: &str = "minecraft:water_bucket";
 const ARROW: &str = "minecraft:arrow";
 const BANNER: &str = "minecraft:banner";
-const UNDYED_BOX: &str = "minecraft:undyed_shulker_box";
 /// The bottles of a potion, by `PotionType`.
 const BOTTLES: [&str; 3] = [
     POTION,
@@ -270,11 +269,10 @@ fn deed(
 fn dipped(world: &World, held: &ItemStack, mix: Mix) -> Option<Option<(i32, ItemStack)>> {
     let item = held.item_id();
     let one = held.clone().with_count(1).with_net_id(0);
-    let is_box = item != UNDYED_BOX && crate::block_entity::is_shulker_box(item);
-    if is_box && mix == Mix::Clear {
-        let plain =
-            world_stack(world, UNDYED_BOX, 1).map(|plain| plain.with_raw_nbt(held.nbt().cloned()));
-        return Some(plain.map(|plain| (CLEAN_ARMOUR, plain)));
+    if mix == Mix::Clear
+        && let Some(plain) = containers::washed(world, held)
+    {
+        return Some(Some((CLEAN_ARMOUR, plain)));
     }
     let mut data = item_tag(held).unwrap_or_default();
     let leather = item.starts_with("minecraft:leather_") || item == "minecraft:wolf_armor";

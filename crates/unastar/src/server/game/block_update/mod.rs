@@ -28,15 +28,16 @@
 //! ([`scaffold`]) wait for their measured tick ([`check_due`]).
 
 use std::collections::VecDeque;
+use std::ops::Range;
 
 use bevy_ecs::prelude::World;
 use glam::IVec3;
 
 use super::falling::impact::Impact;
+use crate::dimension::portal::PortalWork;
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
 use crate::registry::block::{BlockEntry, BlockId};
-use crate::world::chunk::blocks::AIR;
 
 pub(crate) mod coral;
 pub(crate) mod frosted_ice;
@@ -76,6 +77,9 @@ pub(crate) trait UpdateTarget: BlockSource {
     /// Remove the block `state` at `pos`, which can no longer stay: it breaks
     /// and drops what it drops by hand.
     fn pop(&mut self, pos: IVec3, state: u32);
+    /// Something changed beside the portal block at `pos`, which has to look
+    /// for its frame once the change is done. Only the live world has portals.
+    fn disturb_portal(&mut self, _pos: IVec3) {}
     /// The block at `pos` changed by itself (it grew, decayed or spread): run
     /// its block updates. In the live world the liquids and coral around it
     /// react too, as they do to any other write ([`world_changed`]).
@@ -118,6 +122,9 @@ enum Reaction {
     Keep,
     Become(u32),
     Pop,
+    /// A portal block looks for its frame later
+    /// ([`UpdateTarget::disturb_portal`]).
+    Disturbed,
 }
 
 /// The neighbour updates a change at `pos` gives the six blocks around it.
@@ -164,6 +171,10 @@ impl Pass {
             };
             match react(target, at, state, update) {
                 Reaction::Keep => continue,
+                Reaction::Disturbed => {
+                    target.disturb_portal(at);
+                    continue;
+                }
                 // A shape-only change re-shapes the neighbours without
                 // checking them (BDS leaves a torch standing on a wall whose
                 // post changed).
@@ -217,6 +228,13 @@ fn react(blocks: &impl BlockSource, pos: IVec3, state: u32, update: Update) -> R
     let Some(entry) = blocks.registry().get_by_runtime_id(state) else {
         return Reaction::Keep;
     };
+    if entry.block_id() == BlockId::PORTAL {
+        // One a command sets stays until something beside it changes.
+        return match update {
+            Update::Neighbour { .. } => Reaction::Disturbed,
+            Update::Placed | Update::Shape => Reaction::Keep,
+        };
+    }
     if let Some(after) = super::fire::after_update(blocks, pos, state) {
         return if after == state {
             Reaction::Keep
@@ -287,11 +305,21 @@ impl BlockSource for Live<'_> {
     fn brightness_at(&self, pos: IVec3) -> Option<u8> {
         self.world.brightness_at(pos)
     }
+
+    fn build_range(&self) -> Range<i32> {
+        self.world.build_range()
+    }
 }
 
 impl UpdateTarget for Live<'_> {
     fn write(&mut self, pos: IVec3, state: u32) {
         super::blocks::write_block(self.world, pos, state, false);
+    }
+
+    fn disturb_portal(&mut self, pos: IVec3) {
+        if let Some(mut work) = self.world.get_resource_mut::<PortalWork>() {
+            work.disturbed(pos);
+        }
     }
 
     fn pop(&mut self, pos: IVec3, state: u32) {
@@ -316,8 +344,7 @@ impl UpdateTarget for Live<'_> {
         self.popped.push(pos);
         self.falling_spike = Some((pos - IVec3::Y, above + 1));
         let impact = is_tip.then(|| Impact::of_spike(above + 1, pos));
-        super::blocks::write_block(self.world, pos, *AIR, false);
-        super::falling::spawn_falling(self.world, pos, state, impact);
+        super::falling::let_go(self.world, pos, state, impact);
     }
 }
 
@@ -351,6 +378,7 @@ pub(crate) fn settle(world: &mut World, pos: IVec3, placed: bool) {
     coral::changed(world, pos, placed);
     scaffold::changed(world, pos);
     stepped::changed(world, pos);
+    super::bubbles::changed(world, pos);
     super::nature::changed(world, pos, placed);
     super::liquids::note_change(world, pos);
     if placed {
@@ -366,6 +394,7 @@ pub(crate) fn check_due(world: &mut World, pos: IVec3, entry: &BlockEntry, state
         || scaffold::check(world, pos, entry, state)
         || stepped::check(world, pos, entry, state)
         || spikes::check(world, pos, entry, state)
+        || super::dried_ghast::check(world, pos, entry, state)
         || frosted_ice::check(world, pos, entry, state)
         || super::redstone::check_due(world, pos, entry, state)
         || super::nature::check(world, pos, entry, state)

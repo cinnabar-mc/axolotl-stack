@@ -19,6 +19,7 @@ pub mod block_updates;
 pub mod blocks;
 pub mod commands;
 pub mod creative;
+pub mod dimensions;
 pub mod enchantable;
 pub mod equipment;
 pub mod fire;
@@ -52,6 +53,7 @@ pub mod source;
 pub mod spawn_rules;
 pub mod stations;
 pub mod structure_names;
+pub mod trades;
 pub mod types;
 pub mod utility_blocks;
 
