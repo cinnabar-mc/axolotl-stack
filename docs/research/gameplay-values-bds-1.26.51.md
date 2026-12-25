@@ -89,10 +89,12 @@ BDS sends no light levels; wheat, grass and monsters are the sensors. Data:
   one cell of air, glass, oak leaves, slime, honey or powder snow (each takes 1) and 13 behind a hopper
   (3); water between two panes of glass takes 1; oak leaves standing in water take 1, not 2: the larger
   value counts. All as ours.
-- **Ice** melts to water at random ticks once its own cell has a block light of 9 (light block of 12 beside
-  it, minus its 3), not at 8.
-- **Grass** spreads when the cell over the spreading grass block has 9, whatever the dirt has (dirt at 8:
-  yes; grass at 8 and dirt at 9: no). A grass block under air does not die in the dark.
+- **Ice** melts to water at random ticks with a light block of 12 beside it, not of 11 (its own cell then has 9
+  and 8 if it takes its 3). It takes at least 2: with a light block of 11 wheat grew behind air in 4 of 4
+  cells and behind unmelted ice in none. More could not be told, because it melts before wheat behind it
+  could have light enough.
+- **Grass** spreads when the cell over the spreading grass block has 9, not at 8, and the dirt needs no light
+  at all: it turned with 0 over it (96 of 96 cells at 0 to 9, `ice.json`). A grass block under air does not die in the dark.
 - **The sky counts darkened.** Under the open sky wheat grew at noon in 8 of 8 cells and at midnight in 0
   of 8. Ours counts the undarkened sky, so its crops grow all night.
 - **Monsters need a block light of 0 at their feet.** At midnight, 800 ticks per level (`spawns.json`):
