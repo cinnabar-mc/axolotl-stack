@@ -358,9 +358,10 @@ What `feat/blocks-rest` built after public references; every scene settles the `
 - **Do:** hold, wear, take off and break each piece of armour and the off hand; change skins (small, 512, with a persona, twice in a second); an emote with and without its id, a list of 100; `RequestAbility` for flying in
   survival, creative and spectator; `RequestPermissions` by a member and by an operator; the settings screen's difficulty and game mode by both; 60 swings, chats and emotes in one second; a chat of 512 and 10,000 characters; a visitor with a door, a chest, a cow, an egg, a
   bottle and an item on the ground; an adventure player with and without `can_destroy`. The first player sneaks, is invisible, wears a pumpkin, is in another dimension: the locator bar. A second login of the same account (D10).
+  Deaths with a `/spawnpoint` and a bed's point whose block holds a slab, a carpet, a fence, water and lava, and with the bed gone (`Respawn`, `Text` and `MovePlayer` in their order); each of the two respawn requests alone, and both the other way round.
   What earns an achievement, in a survival world made without cheats: open the inventory, mine a log, craft a table and a pickaxe, smelt iron, kill a cow and a zombie, sleep, enter the Nether: every `AwardAchievement` and `LegacyTelemetryEvent` with its content and to whom it goes.
 - **Record:** what each of the other two is sent, in which tick; the result sent back to the sender.
-- **Settles:** the player rows of `protocol`, `player.abilities_permissions`, `player.game_modes`; tells which of our limits an honest client could ever meet.
+- **Settles:** the player rows of `protocol`, `player.death_respawn`, `player.abilities_permissions`, `player.game_modes`; tells which of our limits an honest client could ever meet.
 - **Client:** **lacks** orders for `PlayerSkin`, `Emote`, `EmoteList`, `RequestAbility`, `RequestPermissions`, `SetDifficulty`, `SetPlayerGameType`, `NpcRequest`, `ActorEvent`. One order that sends any packet from JSON
   would cover them all, and most of B7.
 
@@ -587,7 +588,8 @@ What `feat/blocks-rest` built after public references; every scene settles the `
   ominous key on the wrong vault.
 - **Record:** `vault_state` tick by tick with the player's place, `BlockActorData`, sounds, what comes out.
 - **And:** beat the trial spawner alone and with a second player, watching `trial_spawner_state`, every mob with its tick and place, `BlockActorData`, what comes out and when it starts again. Stop the server before the first player comes, in the middle of a fight, while it pays and while it rests, and read each spawner's saved block actor: every tag with its name and type.
-- **Settles:** from where and how fast a vault wakes and sleeps (`block_update/vault.rs`: 4 and 4.5 blocks, once a second), what keys do, and under which names BDS keeps a trial spawner's mob, players and rest (`block_update/trial_spawner.rs` leaves such a record alone).
+- **Omens:** a player with Bad Omen I and III, and one with Trial Omen, comes to a spawner that waits, fights with two mobs out, rests, and is ominous already: `ominous`, the effect with its time, the mobs that were there, `MobEffect`, `LevelSoundEvent`, and what it is after the next rest.
+- **Settles:** from where and how fast a vault wakes and sleeps (`block_update/vault.rs`: 4 and 4.5 blocks, once a second), what keys do, and under which names BDS keeps a trial spawner's mob, players and rest (`block_update/trial_spawner.rs` leaves such a record alone); the omens of `player.status_effects`.
 - **Client:** can do it.
 
 ### B12. Shelves

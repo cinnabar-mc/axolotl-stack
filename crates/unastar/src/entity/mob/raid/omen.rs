@@ -102,9 +102,9 @@ pub fn tick_omens(
 }
 
 /// The sound of an omen that comes over `player`: Bad Omen's when it turns, Raid
-/// Omen's a tick later. BDS 1.26.51 was recorded once: a fifth of a block below
+/// Omen's a tick later (Trial Omen's: `block_update::trial_spawner`). BDS 1.26.51 was recorded once: a fifth of a block below
 /// the eyes and as far ahead of them.
-fn hear_omen(world: &World, player: Entity, sound: &str) {
+pub(crate) fn hear_omen(world: &World, player: Entity, sound: &str) {
     let Some((eyes, rotation)) = world
         .get::<Position>(player)
         .zip(world.get::<Rotation>(player))
