@@ -235,7 +235,8 @@ fn compile_shooter(b: body::Shooter) -> Result<ShooterConfig, RangedError> {
         aux,
         // "A power of 0 will be overwritten by the default projectile throw
         // power" (the published description).
-        power: (b.power > 0.0).then(|| f64::from(b.power)),
+        power: (b.power > 0.0)
+            .then(|| f64::from(b.power).min(crate::entity::projectile::MAX_POWER)),
         sound: (!b.sound.is_empty()).then(|| Arc::from(b.sound.as_str())),
         magic: b.magic,
         choices: choices.into(),

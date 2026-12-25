@@ -186,7 +186,8 @@ fn step(
         super::homing::steer(world, projectile, rules, velocity)
     } else {
         velocity
-    };
+    }
+    .clamp_length_max(super::MAX_POWER);
 
     hits.clear();
     let to = from + velocity;

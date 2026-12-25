@@ -6,9 +6,10 @@
 //! | `entities` | identifier | replace a vanilla entity, the player's in part (`player_life::of_pack`); add one, with a vanilla class as `runtime_identifier` or none |
 //! | `loot_tables` | path | replace and add |
 //! | `trading` | path | replace and add economy trade tables |
-//! | `spawn_rules` | identifier | replace those of vanilla entities |
+//! | `spawn_rules` | identifier | replace and add |
 //! | `recipes` | identifier | replace and add |
 //! | `blocks` | identifier | add a block, with its item |
+//! | `cameras`, `camera`, `aim_assist` | identifier | replace and add ([`super::cameras`]) |
 //! | `items` | identifier | replace a vanilla item that has a document itself, add one of format 1.16.100 or later |
 //!
 //! Of several documents with one name the topmost pack's counts, whole.
@@ -41,6 +42,7 @@ use unastar_packs::installed::PackDocument;
 use self::blocks::PackBlock;
 pub(crate) use self::creative::Shown;
 use super::block::BlockNetworkIds;
+use super::cameras::{CameraDocuments, Cameras};
 use super::entity::{ActorDefinitionRegistry, ActorDefinitionRegistryBuilder};
 use super::tables::Tables;
 use super::{BlockRegistry, EntityRegistry, ItemRegistry};
@@ -49,10 +51,14 @@ use crate::crafting::execution::CraftingExecutor;
 use crate::entity::definition::families::FamilyRegistryBuilder;
 use crate::entity::definition::properties::ActorPropertyRegistry;
 use crate::entity::mob::MobRegistry;
+use crate::entity::spawning::NaturalSpawnRules;
 
 /// The folders of a pack that are read.
-pub const FOLDERS: [&str; 7] = [
+pub const FOLDERS: [&str; 10] = [
+    "aim_assist",
     "blocks",
+    "camera",
+    "cameras",
     "entities",
     "items",
     "loot_tables",
@@ -92,10 +98,13 @@ pub struct Addons {
     loot: BTreeMap<String, unastar_rules::loot::LootTable>,
     trades: BTreeMap<String, unastar_rules::trade::TradeTable>,
     spawn_rules: BTreeMap<String, SpawnRuleFile>,
+    /// The files of those, once they are handed on.
+    rule_files: BTreeSet<String>,
     recipes: BTreeMap<String, PackRecipe>,
     /// With the place of each document among those of all packs.
     items: BTreeMap<String, (usize, PackItem)>,
     blocks: BTreeMap<String, PackBlock>,
+    cameras: CameraDocuments,
     /// What is new, for the creative inventory.
     shown: Vec<Shown>,
     /// The items of blocks, which have no documents.
@@ -223,6 +232,17 @@ impl Addons {
                 }
                 self.blocks.entry(block.identifier.clone()).or_insert(block);
             }
+            "aim_assist" | "camera" | "cameras" => {
+                let read = self
+                    .cameras
+                    .add(origin, folder, file, &document, check_identifier);
+                let unknown = read.map_err(refuse)?;
+                if !unknown.is_empty() {
+                    let unknown = unknown.join(", ");
+                    self.problems
+                        .push(refuse(format!("used without {unknown}")));
+                }
+            }
             // Only the folders above are asked for.
             _ => {}
         }
@@ -239,9 +259,11 @@ impl Addons {
             loot,
             trades,
             spawn_rules,
+            rule_files: _,
             recipes,
             items,
             blocks,
+            cameras,
             shown,
             plain_items,
             problems: _,
@@ -254,8 +276,23 @@ impl Addons {
             && recipes.is_empty()
             && items.is_empty()
             && blocks.is_empty()
+            && cameras.is_empty()
             && shown.is_empty()
             && plain_items.is_empty()
+    }
+
+    /// The cameras with those of the packs.
+    pub fn cameras(&mut self) -> Cameras {
+        let documents = std::mem::take(&mut self.cameras);
+        if documents.is_empty() {
+            return Cameras::vanilla();
+        }
+        documents
+            .compile(&mut self.problems)
+            .unwrap_or_else(|problem| {
+                self.problems.push(problem);
+                Cameras::vanilla()
+            })
     }
 
     /// The loot and trade tables with those of the packs.
@@ -623,6 +660,7 @@ impl Addons {
     /// The spawn rules with those of the packs.
     pub fn spawn_rules(&mut self) -> Vec<SpawnRuleFile> {
         let mut packs = std::mem::take(&mut self.spawn_rules);
+        self.rule_files = packs.values().map(|file| file.source.clone()).collect();
         let vanilla = spawn_rules::vanilla().iter();
         let mut rules: Vec<SpawnRuleFile> = vanilla
             .map(|file| {
@@ -631,17 +669,28 @@ impl Addons {
                     .unwrap_or_else(|| file.clone())
             })
             .collect();
-        for (identifier, file) in packs {
-            if actor_definitions::get(&identifier).is_none() {
-                self.problems.push(format!(
-                    "{}: spawn rules of the new entity {identifier} are not supported",
-                    file.source
-                ));
-                continue;
-            }
-            rules.push(file);
-        }
+        rules.extend(packs.into_values());
         rules
+    }
+
+    /// Names the conditions of packs in `rules` that spawn nothing.
+    pub fn check_spawn_rules(&mut self, rules: &NaturalSpawnRules) {
+        let blocked = rules
+            .entries
+            .iter()
+            .filter_map(|entry| Some((&entry.source, entry.blocked.as_ref()?)));
+        let unsupported = rules
+            .unsupported
+            .iter()
+            .map(|entry| (&entry.source, &entry.reason));
+        for (source, reason) in blocked.chain(unsupported) {
+            // The file and the number of the condition in it.
+            let file = source.rsplit_once('#').map_or(&**source, |(file, _)| file);
+            if self.rule_files.contains(file) {
+                self.problems
+                    .push(format!("{source}: spawns nothing: {reason}"));
+            }
+        }
     }
 
     /// What was left out so far, one line each.
