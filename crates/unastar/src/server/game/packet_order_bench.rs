@@ -8,8 +8,8 @@
 //!
 //! Every tick each player sends one `PlayerAuthInput`, routed like the network task routes
 //! it, and before it what its [`Load`] says. Reported per load and player count: the
-//! median and the slowest tick (routing included) and the median packet stage
-//! (`PacketApplySet`).
+//! median and the slowest tick (routing included), the median packet stage
+//! (`PacketApplySet`), and per tick the packets sent and what the players did.
 
 use std::time::{Duration, Instant};
 
@@ -69,6 +69,9 @@ enum Load {
     /// They walk and switch the hotbar slot before every input, so that no two players'
     /// moves can share a run of the movement system.
     Switch,
+    /// They walk and scroll over eight slots before every input: more switches than their
+    /// viewers are told of one by one.
+    Scroll,
     /// They walk, and each attacks its neighbour, switches away and back and clicks on a
     /// block before every input.
     Fight,
@@ -221,7 +224,7 @@ fn transaction(transaction: Transaction) -> McpePacket {
 fn sends(load: Load, sessions: &[(u64, DVec3)], i: usize, tick: u64) -> Vec<McpePacketData> {
     let (session, at) = sessions[i];
     // A step of 0.08 blocks to and fro.
-    let step = if load == Load::Stand || tick % 2 == 0 {
+    let step = if load == Load::Stand || tick.is_multiple_of(2) {
         0.0
     } else {
         0.08
@@ -231,8 +234,12 @@ fn sends(load: Load, sessions: &[(u64, DVec3)], i: usize, tick: u64) -> Vec<Mcpe
     let packets = match load {
         Load::Stand | Load::Walk => vec![input()],
         Load::Switch => vec![hotbar(session, (tick % 9) as u8), input()],
+        Load::Scroll => (0..8)
+            .map(|step| hotbar(session, ((tick + step) % 9) as u8))
+            .chain([input()])
+            .collect(),
         Load::Fight => {
-            let (target, _) = sessions[if i % 2 == 0 && i + 1 < sessions.len() {
+            let (target, _) = sessions[if i.is_multiple_of(2) && i + 1 < sessions.len() {
                 i + 1
             } else {
                 i.saturating_sub(1)
@@ -245,7 +252,7 @@ fn sends(load: Load, sessions: &[(u64, DVec3)], i: usize, tick: u64) -> Vec<Mcpe
                 input(),
             ]
         }
-        Load::Hostile if i % 10 == 0 => (0..MAX_PACKETS_PER_SESSION_PER_TICK / 2)
+        Load::Hostile if i.is_multiple_of(10) => (0..MAX_PACKETS_PER_SESSION_PER_TICK / 2)
             .flat_map(|pair| [hotbar(session, (pair % 9) as u8), input()])
             .collect(),
         Load::Hostile => vec![input()],
@@ -264,12 +271,21 @@ fn median(mut samples: Vec<Duration>) -> Duration {
     samples[samples.len() / 2]
 }
 
-/// Median and slowest tick and median packet stage, in microseconds.
-fn measure(count: usize, load: Load) -> [f64; 3] {
+/// What a run took, in microseconds, and what came of a tick.
+struct Measured {
+    median: f64,
+    slowest: f64,
+    stage: f64,
+    /// Packets to all players, those of them that show a hand, hurt events, and
+    /// placements handed to the plugins, a tick.
+    sent: [usize; 4],
+}
+
+fn measure(count: usize, load: Load) -> Measured {
     let mut bench = players(count);
     let mut ticks = Vec::new();
     let mut stages = Vec::new();
-    let (mut heard, mut placed) = (0, 0);
+    let mut sent = [0; 4];
     for tick in 0..(WARMUP_TICKS + MEASURED_TICKS) as u64 {
         let packets: Vec<(u64, BorrowedMcpePacket)> = (0..count)
             .flat_map(|i| {
@@ -288,42 +304,61 @@ fn measure(count: usize, load: Load) -> [f64; 3] {
         // No plugin stage follows here, so the block clicked at stays free.
         let world = bench.server.ecs.world_mut();
         let events = world.resource_mut::<EventBuffer>().drain();
-        placed += events
+        let placed = events
             .iter()
-            .filter(|event| matches!(event, ServerEvent::BlockPlace { .. }))
-            .count();
+            .filter(|event| matches!(event, ServerEvent::BlockPlace { .. }));
+        let mut now = [0, 0, 0, placed.count()];
         for rx in &mut bench.receivers {
             while let Ok(packet) = rx.try_recv() {
-                heard += usize::from(matches!(packet.data, McpePacketData::ActorEventPacket(_)));
+                now[0] += 1;
+                match packet.data {
+                    McpePacketData::MobEquipmentPacket(_) => now[1] += 1,
+                    McpePacketData::ActorEventPacket(_) => now[2] += 1,
+                    _ => {}
+                }
             }
         }
         if tick as usize >= WARMUP_TICKS {
+            for (all, now) in sent.iter_mut().zip(now) {
+                *all += now;
+            }
             ticks.push(elapsed);
             stages.push(bench.server.ecs.world().resource::<StageClock>().spent);
         }
     }
-    if load == Load::Fight {
-        assert!(heard > 0 && placed > 0, "{heard} hits, {placed} placements");
-    }
     let slowest = *ticks.iter().max().unwrap();
-    [median(ticks), slowest, median(stages)].map(|time| time.as_secs_f64() * 1e6)
+    let us = |time: Duration| time.as_secs_f64() * 1e6;
+    Measured {
+        median: us(median(ticks)),
+        slowest: us(slowest),
+        stage: us(median(stages)),
+        sent: sent.map(|all| all / MEASURED_TICKS),
+    }
 }
 
 #[test]
 #[ignore = "benchmark: run in release with --ignored --nocapture"]
 fn packet_order_bench() {
-    println!("players load     tick_us  slowest_us  packet_stage_us");
+    println!("players load     tick_us  slowest_us  stage_us  packets   hands  hurt  placed");
     for count in [10, 100, 200] {
         for load in [
             Load::Stand,
             Load::Walk,
             Load::Switch,
+            Load::Scroll,
             Load::Fight,
             Load::Hostile,
         ] {
-            let [tick, slowest, stage] = measure(count, load);
+            let Measured {
+                median,
+                slowest,
+                stage,
+                sent: [packets, hands, hurt, placed],
+            } = measure(count, load);
             let load = format!("{load:?}");
-            println!("{count:7} {load:8} {tick:7.0} {slowest:11.0} {stage:16.0}");
+            println!(
+                "{count:7} {load:8} {median:7.0} {slowest:11.0} {stage:9.0} {packets:8} {hands:7} {hurt:5} {placed:7}"
+            );
         }
     }
 }

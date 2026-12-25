@@ -25,7 +25,6 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryData;
 use bevy_ecs::system::SystemParam;
 use glam::DVec3;
-use tracing::trace;
 
 /// Farthest one trusted `PlayerAuthInput` may move a player from its
 /// server-tracked position (from the server's copy, for a player that has
