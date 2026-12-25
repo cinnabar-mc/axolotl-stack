@@ -14,7 +14,7 @@ Each domain's first line is its headline: the rows its family table, gap list an
 |---|---:|---:|---:|---:|---:|---:|---:|
 | [Entities](#entities): actor rows (summon and replication) | 137 | 54 | 8 | 22 | 49 | 4 | 53.4% |
 | Entities: behaviour sub-rows (components, spawn rules) | 4082 | 547 | 1731 | 1485 | 273 | 46 | 43.6% |
-| [Blocks](#blocks) | 1477 | 0 | 199 | 679 | 432 | 167 | 84.8% |
+| [Blocks](#blocks) | 1477 | 0 | 198 | 680 | 432 | 167 | 84.9% |
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 61 | 187 | 1135 | 789 | 175 | 88.6% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 2076 | 0 | 0 | 100.0% |
 | [Commands](#commands) | 82 | 0 | 37 | 7 | 37 | 1 | 54.3% |
@@ -45,11 +45,11 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 |---|---|---|---:|
 | Mobs: hostile, tameable and aquatic (with dolphins, turtles, axolotls and bats) | lane ENT | 2026-10-29 | 20 |
 
-**Blocks**: 121 open rows free, 78 claimed.
+**Blocks**: 120 open rows free, 78 claimed.
 
 | Free family | Open | Missing | Partial |
 |---|---:|---:|---:|
-| functional (part claimed) | 52 | 0 | 52 |
+| functional (part claimed) | 51 | 0 | 51 |
 | surface_dynamic (part claimed) | 25 | 0 | 25 |
 | building_blocks | 17 | 0 | 17 |
 | plants | 10 | 0 | 10 |
@@ -464,7 +464,7 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 | falling | 5 | 0 | 2 | 3 | 0 | 0 | 60.0% |
 | fence_gates | 13 | 0 | 0 | 0 | 13 | 0 | 100.0% |
 | fences | 14 | 0 | 0 | 0 | 14 | 0 | 100.0% |
-| functional | 83 | 0 | 55 | 21 | 7 | 0 | 33.7% |
+| functional | 83 | 0 | 54 | 22 | 7 | 0 | 34.9% |
 | leaves | 14 | 0 | 0 | 14 | 0 | 0 | 100.0% |
 | liquids | 5 | 0 | 5 | 0 | 0 | 0 | 0.0% |
 | logs_stems | 51 | 0 | 0 | 49 | 2 | 0 | 100.0% |
@@ -537,7 +537,7 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 - `minecraft:bee_nest`, `minecraft:beehive`: no bees: none live in it, make honey, get angry at a harvest or keep the block when it is broken; dispensers do not harvest it; like every block use here it asks for reach, game mode and permission, not for a clear line
 - `minecraft:campfire`, `minecraft:soul_campfire`: does not crackle (BDS played block.campfire.crackle 16 times in about 610 lit ticks); mobs standing in it are not hurt; water, rain and projectiles do not put it out or light it; /setblock over a filled one loses what it holds (BDS drops nothing from a chest replaced so; not measured for this block); like every block use here it asks for reach, game mode and permission, not for a clear line
 - `minecraft:dragon_head`, `minecraft:piglin_head`: no redstone animation
-- 19 more partial rows with other gaps (see [blocks.toml](blocks.toml))
+- 18 more partial rows with other gaps (see [blocks.toml](blocks.toml))
 
 **liquids**
 
@@ -732,6 +732,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the odds of a neighbour burning (its burn odds in 300 sideways, 250 up and down), of leaving fire, and of spreading are the wiki's formulas over BDS's measured odds: `minecraft:fire`
 - the other half goes with a broken one and drops nothing, even when shears broke it: `minecraft:small_dripleaf_block`
 - the patch bone meal grows is Java Edition 1.21.11's: `minecraft:moss_block`, `minecraft:pale_moss_block`
+- the plant falls beside the pot when anything breaks it (Minecraft Wiki): `minecraft:flower_pot`
 - the plants bone meal grows and where are Java Edition 1.21.11's: `minecraft:crimson_nylium`, `minecraft:warped_nylium`
 - the sound item.book.put at the centre: `minecraft:lectern`
 - the tree's shape is Java Edition 1.21.11's (decision 0087): `minecraft:azalea`, `minecraft:flowering_azalea`, `minecraft:acacia_sapling`, `minecraft:birch_sapling`, `minecraft:cherry_sapling`, `minecraft:dark_oak_sapling`, `minecraft:jungle_sapling`, `minecraft:mangrove_propagule`, `minecraft:oak_sapling`, `minecraft:pale_oak_sapling`, `minecraft:spruce_sapling`
@@ -1235,6 +1236,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - /weather without a duration lasts 6000 to 18000 ticks: `world.weather`
 - SetActorLink: one per ride and client, the first rider as riding, the others as passengers, immediate never set; an AddActor lists the links to its riders and to its mount: `mobs.riding`
 - a bite lasts 20 to 40 ticks: `player.fishing`
+- a blast leaves a block that a piston is moving, which lands with what it holds: `world.explosions`
 - a brew ends without a result when its ingredient is taken out or replaced: `crafting.brewing`
 - a broken stand drops whole stacks, not random parts: `crafting.brewing`
 - a bubble column's limits of 0.7 up, 1.8 up in its top block and 0.9 down in its top block: never reached in a BDS run (only the 0.3 down is), so past the speeds the runs show the copy follows its client between a limit just above them and none at all, or 1.8 up: `player.movement`
@@ -1262,6 +1264,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a player without the ability to use doors and switches uses no lead and no knot, and lets go of the mobs it leads when it loses that ability; hitting a knot takes the ability to attack mobs: `mobs.leads`
 - a player's feet are 0.4 below its seat (actor data key 56 is the seat + 1.22001), from the boat offset public servers send: `mobs.riding`
 - a pulled actor gets a tenth of the way to its owner and a lift fitted to one captured cow: `player.fishing`
+- a request that leaves some of what it made in the created output is refused: `crafting.crafting_grid`
 - a rider gets off to the mount's right, left, then behind and ahead, onto ground at most 1 up or 3 down, with a teleport of cause 0: `mobs.riding`
 - a running brew is saved every 100 ticks, so a reload may take it back by up to 5 seconds: `crafting.brewing`
 - a running smelt is saved every 80 ticks, so a reload may take it back by up to 4 seconds: `crafting.smelting`
@@ -1351,6 +1354,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the pull: 0.8 (0.2 upwards) per block past the hard distance, 0.3 of it unless the mob moves away, plus 0.11 of the speed difference, at most 5 blocks of stretch; the bouncy spring 0.4 times the squared direction: Java Edition 1.21: `mobs.leads`
 - the rod breaks after 384 wear: `player.fishing`
 - the seat keys 56 to 58 go back to zero after a ride: `mobs.riding`
+- the second login of an account is refused (reason LoggedInOtherLocation) and the first plays on; which of the two BDS ends is not measured: `platform.login_auth`
 - the slots take only items that wear or carry enchantments: `crafting.grindstone`
 - the walk to the holder ranks after priority 1 (panic), ends 2 blocks from the holder and searches a path every 10 ticks, up to every 160 while it finds none: `mobs.leads`
 - thorns answers a melee or projectile hit with 15 % a level for each piece, the strongest of draws of 1 to 5, pushes the attacker and wears a player's piece by 2 (Minecraft Wiki): `crafting.enchantments`
