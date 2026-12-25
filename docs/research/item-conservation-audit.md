@@ -99,6 +99,7 @@ gave, 0 if it is empty, and the request's own if the request changed it before. 
 | `grid` | crafting input | `enchanting`, `lapis` | enchanting input, material |
 | `chest`, `barrel`, `shulker` | level entity, barrel, shulker box | `created` | created output |
 | `beacon` | beacon payment | | |
+| `bundle`, `bundle2`, `bundle3` | the inside of the first, second and third bundle on the screen (dynamic container with its id) | | |
 
 ### What BDS's half needs
 
@@ -151,11 +152,12 @@ chunk loaded when the set-up fills it.
 | A player leaves while the disk is full | It was despawned with the old record on disk, and its next join started from that. Now the record waits in memory until storage has it, and a join gets it from there | No | `a_leaver_the_disk_has_no_room_for_is_kept` |
 | `players.save_on_disconnect = false` | The next join started from the last save, so what the player put away since was there twice. The setting is ignored now | No such setting | |
 | A jukebox nobody used since the server started | Its disc was gone when it broke | Unlikely, D16 | `a_jukebox_gives_its_disc_back_after_a_restart` |
+| A bundle in a bundle swapped for its like, the outer one put into a third, all in one request (never in a release: found in the review of #216) | The outer bundle's data was as before, so what the client had been shown of it was believed again. Two bundles went by one stack ID, and items put into one came out of both | Unknown: BDS may number bundles otherwise | `an_old_view_of_a_bundle_gives_no_second_stack_with_its_id`, `an_id_that_two_stacks_have_opens_neither`, `random_requests_keep_every_item`, and the driver's bundles |
 | Two shulker boxes or bundles with different contents dyed in one recipe-book request (never in a release: found in the review of #191) | One's contents came out twice, the other's were gone | Unknown: BDS was not asked for two at once | `dyeing_two_at_once_never_mixes_their_contents`, `no_request_makes_or_loses_an_item`, and the driver's `book` steps |
 | Any dyed bundle, harness or cushion | It lost its data; only a shulker box kept it | Unlikely | `dyeing_keeps_what_the_item_carries` |
 | A flower pot that breaks | Its plant was gone | Unlikely, D16 | `a_flower_pot_gives_its_plant_back` |
 | A chest that a piston moves is blown up | It was gone with all it held; now a blast leaves a block in motion, which lands | Unknown, D21 | `a_chest_in_motion_outlasts_a_blast` |
-| A player that dies in a boat or minecart | Its seat has its feet inside the floor. Everything it carried, and its experience, fell from there out of the world. Found from seed 12 of batch 4 | Unknown, D22 | `a_player_that_dies_in_a_boat_drops_everything_above_the_floor` |
+| A player that dies in a boat or minecart | Its seat has its feet inside the floor. Everything it carried, and its experience, fell from there out of the world. Found from seed 12 of batch 4. A mob sits less deep and lost things only when a piston pushed it further down (seed 3) | Unknown, D22 | `a_player_that_dies_in_a_boat_drops_everything_above_the_floor` |
 | A boat on a lead that breaks | The lead was gone with it. Found from seeds 3, 4, 8, 9 and 13 of batch 4 | Unknown, D22 | `a_boat_that_breaks_leaves_its_lead` |
 | A piston lets a block down on a mob | It pushed the mob through the floor, and the mob fell out of the world with what it carried. Found by the long runs from seeds 100, 104, 107, 109 and 110. Now the push ends at the blocks in its way | Unknown | `a_piston_pushes_no_mob_through_the_floor` |
 | A mob beside a wall that was saved, summoned or teleported there | Its position is a 32-bit float, which can put it further into the wall than the collision tolerated, so it walked through. Found from seed 102 | Unlikely | `a_mob_at_a_wall_does_not_leave_through_it` |

@@ -15,7 +15,7 @@ impl std::fmt::Display for PluginId {
 
 /// Version of the `unastar:plugin` WIT package this host implements. Must match
 /// the `package` line in `crates/unastar-api/wit/*.wit` (checked by a test).
-pub const HOST_API_VERSION: &str = "0.2.0";
+pub const HOST_API_VERSION: &str = "0.3.0";
 
 /// The manifest file (`plugin.toml`) for a plugin. Unknown keys are rejected,
 /// like the server config, so a misspelt key fails loading instead of being ignored.
@@ -126,7 +126,7 @@ mod tests {
 id = "test.plugin"
 name = "Test"
 version = "1.0.0"
-api_version = "0.2.0"
+api_version = "0.3.0"
 "#;
 
     fn parse(toml: &str) -> Result<PluginManifest, toml_edit::de::Error> {
@@ -148,8 +148,17 @@ api_version = "0.2.0"
 
     #[test]
     fn api_version_must_be_compatible_with_the_host() {
-        assert!(with_api("0.2.0").check_api_version().is_ok());
-        for bad in ["0.1.0", "0.3.0", "1.2.0", "0.2.1", "0.2", "0.2.0-beta", "x"] {
+        assert!(with_api("0.3.0").check_api_version().is_ok());
+        for bad in [
+            "0.1.0",
+            "0.4.0",
+            "1.2.0",
+            "0.3.1",
+            "0.3",
+            "0.3.0-beta",
+            "x",
+            "0.2.0",
+        ] {
             assert!(with_api(bad).check_api_version().is_err(), "{bad}");
         }
     }
@@ -183,6 +192,7 @@ api_version = "0.2.0"
             ("fn on_block_break(", EventKind::BlockBreak),
             ("fn on_block_place(", EventKind::BlockPlace),
             ("fn on_timer(", EventKind::Timer),
+            ("fn on_form_response(", EventKind::FormResponse),
         ] {
             if source.contains(callback) {
                 assert!(

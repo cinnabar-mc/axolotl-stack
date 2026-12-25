@@ -16,7 +16,7 @@ use serde_json::Value;
 use jolyne::valentine::types::EnumsRewindType;
 
 use super::*;
-use crate::entity::components::PlayerState;
+use crate::entity::components::{PlayerInput, PlayerState};
 use crate::entity::player_life::authority::{Judgement, PlayerMotion, Trust};
 use EnumsPlayerAuthInputPacketPayloadInputData as Flag;
 use unastar_rules::movement::authority::Verdict;
@@ -678,35 +678,49 @@ fn riptide_by_water(h: &mut Harness) {
     h.set_block(HOME.floor().as_ivec3() + IVec3::X, *blocks::WATER);
 }
 
-/// A riptide spin started in water is trusted for at most 20 inputs.
+/// A drawn riptide trident pushes the copy once along the look, however often the
+/// client starts a spin, and a client that does not follow is corrected.
 #[test]
-fn a_riptide_spin_is_trusted_for_twenty_inputs() {
+fn a_riptide_pushes_the_copy_once() {
     let mut h = harness(Difficulty::Easy);
     let start = h.feet();
     h.put(start);
+    let player = h.player;
+    let spin = || vec![Flag::Verticalcollision, Flag::Startspinattack];
     riptide_by_water(&mut h);
-    for input in 1..=21 {
-        let mut flags = vec![Flag::Verticalcollision];
-        if input == 1 {
-            flags.push(Flag::Startspinattack);
-        }
-        assert_eq!(stand(&mut h, start, flags), 0);
-        let judged = judgement(&mut h);
-        if input <= 20 {
-            assert_eq!(judged, Judgement::Trusted(Trust::Riptide), "input {input}");
-        } else {
-            assert!(
-                matches!(judged, Judgement::Judged(_)),
-                "input {input}: {judged:?}"
-            );
-        }
-    }
+    assert_eq!(stand(&mut h, start, spin()), 0);
+    assert!(copy_feet(&mut h).distance(start) < 0.1, "nothing was drawn");
+    let riptide = |h: &mut Harness| h.world().get::<PlayerMotion>(player).unwrap().riptide;
+    let mut motion = h.world().get_mut::<PlayerMotion>(player).unwrap();
+    motion.riptide.arm(1);
+    stand(&mut h, start, spin());
+    let first = copy_feet(&mut h).distance(start);
+    assert!((1.0..2.0).contains(&first), "1.5 blocks: {first}");
+    assert!(riptide(&mut h).has_launched());
+    let mut motion = h.world().get_mut::<PlayerMotion>(player).unwrap();
+    assert!(motion.riptide.take_launched());
+    stand(&mut h, start, spin());
+    assert!(!riptide(&mut h).has_launched(), "one draw, one push");
+}
+
+/// A push of the server goes on top of the copy's velocity, not of the one the
+/// client claims.
+#[test]
+fn a_push_carries_no_claimed_velocity_along() {
+    let mut h = harness(Difficulty::Easy);
+    let start = h.feet();
+    h.put(start);
+    let player = h.player;
+    let claimed = DVec3::new(3.9, 3.9, 0.0);
+    h.world().get_mut::<PlayerInput>(player).unwrap().velocity = claimed;
+    crate::entity::player_life::hurt::push_player(h.world(), player, DVec3::X * 0.5);
+    let push = h.world().get::<PlayerMotion>(player).unwrap().push.unwrap();
+    assert!((push[0] - 0.5).abs() < 1.0e-6 && push[1] <= 0.0, "{push:?}");
 }
 
 /// Inputs the simulation does not reproduce are trusted, each for its
 /// reason, and only where it applies: swift sneak sneaking, depth strider
-/// next to water, soul speed on soul soil, a riptide trident's spin started
-/// in water, a block at eye height (a crawl space), powder snow. What
+/// next to water, soul speed on soul soil, a block at eye height (a crawl space), powder snow. What
 /// the movement differential verified is judged: speed, slowness,
 /// levitation, jump boost, ice, ladders, honey, scaffolding, lava, bubble
 /// columns.
@@ -829,12 +843,12 @@ fn situations_the_simulation_does_not_cover_are_trusted() {
             None,
         ),
         (
-            "a riptide spin by water",
+            "a riptide spin by water (judged)",
             |h| {
                 riptide_by_water(h);
                 vec![Flag::Startspinattack]
             },
-            Some(Trust::Riptide),
+            None,
         ),
         (
             "a riptide spin on land",

@@ -297,6 +297,37 @@ pub(super) fn standing_boxes(
     }
 }
 
+/// The share of its velocity an item in a cobweb keeps.
+pub(super) fn cobweb_hold(blocks: &impl BlockSource, aabb: Aabb) -> Option<DVec3> {
+    let min = (aabb.min + DVec3::splat(TOUCH)).floor().as_ivec3();
+    let max = (aabb.max - DVec3::splat(TOUCH)).floor().as_ivec3();
+    cells(min, max)
+        .any(|pos| kind_at(blocks, pos) == BlockKind::Cobweb)
+        .then(|| DVec3::from_array(COBWEB_HOLD))
+}
+
+/// The block that a body standing with its feet at `feet` stands on.
+fn ground(blocks: &impl BlockSource, feet: DVec3) -> BlockKind {
+    kind_at(blocks, (feet - DVec3::Y * 0.2).floor().as_ivec3())
+}
+
+/// The slowest fall onto slime that bounces, a player's (BDS 1.26.51,
+/// `unastar_rules::movement`).
+const MIN_BOUNCE: f64 = 0.080_000_12;
+
+/// Whether slime sends a living body that fell onto it at `velocity` back up,
+/// as fast as it came: measured on players, taken to hold for mobs.
+pub(super) fn bounces(blocks: &impl BlockSource, feet: DVec3, velocity: f64) -> bool {
+    velocity < -MIN_BOUNCE && ground(blocks, feet) == BlockKind::Slime
+}
+
+/// The share of its speed an item on honey keeps a tick (public reference).
+pub(super) const HONEY_ITEM_KEEP: f64 = 0.4;
+
+pub(super) fn on_honey(blocks: &impl BlockSource, feet: DVec3) -> bool {
+    ground(blocks, feet) == BlockKind::Honey
+}
+
 /// Slow a body that ended its move at `feet` by the slime or honey it stands
 /// on, and by the side of a honey block it is beside.
 pub(super) fn slow_by_sticky_blocks(

@@ -83,9 +83,11 @@ fn weather_the_ground(world: &mut World) {
                 pick(&mut strikes, STRIKE_ROLL);
             }
         }
-        for (x, z) in columns {
-            tick_column(world, x, z, rng);
-        }
+        crate::server::game::blocks::together::together(world, |world| {
+            for (x, z) in columns {
+                tick_column(world, x, z, rng);
+            }
+        });
         for (x, z) in strikes {
             lightning::strike_near(world, x, z, rng);
         }
@@ -189,6 +191,9 @@ fn fill_cauldron(world: &mut World, pos: IVec3, falling: Precipitation, rng: &mu
     };
     let takes = level == 0 || value(world, state, CAULDRON_LIQUID) == Some(liquid);
     if !takes || level >= FULL_CAULDRON || !rng.gen_bool(chance) {
+        return;
+    }
+    if level > 0 && crate::server::game::utility::is_mixed_cauldron(world, pos) {
         return;
     }
     let next = with(world, state, CAULDRON_LIQUID, liquid)

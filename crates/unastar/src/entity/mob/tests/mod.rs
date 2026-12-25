@@ -108,6 +108,7 @@ mod slime;
 mod sniffer;
 mod spawn;
 mod spawnable_facets;
+mod spears;
 mod spider;
 mod storm;
 mod strider;

@@ -8,6 +8,7 @@ use unastar_rules::ids::Enchantment;
 
 use super::*;
 use crate::entity::components::{ArmourInventory, EffectType, Effects, PlayerState};
+use crate::entity::mob::environment::exposure::Freezing;
 use crate::entity::mob::state::LastHurt;
 use crate::entity::player_life::actor_data::PlayerActorData;
 use crate::item::enchant::with_enchantments;
@@ -243,4 +244,75 @@ fn bushes_prick_and_wither_roses_wither() {
             .is_some_and(|effects| effects.has(EffectType::WITHER));
         assert_eq!(withered, withers, "{difficulty:?}");
     }
+}
+
+/// The cold slows the player as on BDS: the same modifier with the same
+/// amounts, once in the first update and twice in every later one. The movement
+/// simulation has the speed the client was sent.
+#[test]
+fn the_cold_slows_a_player_like_bds() {
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("../testdata/bds-1.26.51-movement.json")).unwrap();
+    // Each update's movement entries: the speed and the modifiers' amounts.
+    let slowed = |update: &jolyne::valentine::UpdateAttributesPacket| -> Vec<(f32, Vec<f32>)> {
+        update
+            .attribute_list
+            .iter()
+            .filter(|attribute| &*attribute.name == "minecraft:movement")
+            .map(|attribute| {
+                let amounts = attribute.modifiers.iter().map(|modifier| {
+                    assert_eq!(&*modifier.name, "Freeze effect");
+                    modifier.amount
+                });
+                (attribute.current_value, amounts.collect())
+            })
+            .collect()
+    };
+    let bds: Vec<Vec<(f32, Vec<f32>)>> = fixture["phases"]["powder_snow_10"]["packets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|hex| {
+            let hex = hex.as_str().unwrap();
+            (0..hex.len())
+                .step_by(2)
+                .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+                .collect::<Vec<u8>>()
+        })
+        .filter(|bytes| bytes[0] == 0x1d)
+        .map(|bytes| {
+            jolyne::valentine::UpdateAttributesPacket::decode(&mut &bytes[1..], ()).unwrap()
+        })
+        .map(|update| slowed(&update))
+        .filter(|entries| !entries.is_empty())
+        .collect();
+    assert!(bds.len() > 30 && bds[0].len() == 1 && bds[1].len() == 2);
+
+    let mut h = harness(Difficulty::Normal);
+    h.ticks(2);
+    h.drain();
+    let feet = HOME.floor().as_ivec3();
+    for y in 0..2 {
+        h.set_block(feet + IVec3::Y * y, block("minecraft:powder_snow"));
+    }
+    h.ticks(bds.len());
+    let ours: Vec<Vec<(f32, Vec<f32>)>> = h
+        .drain()
+        .iter()
+        .filter_map(|packet| match packet {
+            McpePacketData::UpdateAttributesPacket(update)
+                if update.target_runtime_id.actor_runtime_id == SESSION =>
+            {
+                Some(slowed(update))
+            }
+            _ => None,
+        })
+        .filter(|entries| !entries.is_empty())
+        .collect();
+    assert_eq!(ours, bds);
+
+    use crate::entity::player_life::authority::movement_effects_of;
+    let player = h.player;
+    let cold = *h.world().get::<Freezing>(player).unwrap();
+    assert_eq!(movement_effects_of(None, Some(&cold)).cold, cold.0);
 }

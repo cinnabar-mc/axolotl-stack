@@ -39,6 +39,7 @@ pub(crate) mod falling;
 pub(crate) mod farming;
 pub(crate) mod fire;
 mod flower_pots;
+pub mod forms;
 pub(crate) mod golem_statue;
 mod golems;
 pub(crate) mod growth;
@@ -57,6 +58,7 @@ pub(crate) mod maps;
 pub(crate) mod mending;
 mod mining;
 mod movement;
+pub(crate) mod nature;
 pub(crate) mod operator_blocks;
 mod packet_domains;
 // The measured BDS packet order; the schedule does not use it until the
@@ -345,6 +347,10 @@ pub(crate) fn player_record(world: &World, entity: Entity) -> Option<(uuid::Uuid
             .get::<TimeSinceRest>(entity)
             .filter(|_| !dead)
             .map_or(0, |rest| rest.0),
+        screens: world
+            .get::<client_packets::screens::ScreenOptions>(entity)
+            .copied()
+            .unwrap_or_default(),
         seen_credits: world.get::<SeenCredits>(entity).is_some(),
         held_slot: world
             .get::<HeldSlot>(entity)
@@ -709,6 +715,7 @@ impl GameServer {
         operator_blocks::install(ecs.world_mut());
         maps::install_dimension(ecs.world_mut());
         power::install(ecs.world_mut());
+        redstone::install(ecs.world_mut());
         ecs.world_mut().add_observer(scheduled::wake_chunk);
         ecs.world_mut()
             .init_resource::<crate::entity::mob::ai::FlightBudget>();
@@ -756,6 +763,15 @@ impl GameServer {
                 commands::apply_chat_and_commands,
             )
                 .in_set(PacketApplySet),
+        );
+        // An input that starts a riptide spin wears the trident, where it was drawn:
+        // before this tick's inventory moves it or another item is used.
+        ecs.schedule_mut().add_systems(
+            crate::entity::projectile::trident::pay_for_spins
+                .in_set(PacketApplySet)
+                .after(movement::apply_movement)
+                .before(inventory::apply_inventory)
+                .before(blocks::apply_block_actions),
         );
         // Gliding needs a usable elytra and wears it, right after the input
         // that started or continued the glide.
@@ -928,6 +944,12 @@ impl GameServer {
             crate::entity::projectile::tick_projectiles
                 .in_set(PhysicsSet)
                 .after(tick_physics),
+        );
+        // Tridents on their way back, and players a trident takes along.
+        ecs.schedule_mut().add_systems(
+            crate::entity::projectile::trident::tick_tridents
+                .in_set(PhysicsSet)
+                .after(crate::entity::projectile::tick_projectiles),
         );
         // The actors without a flight of their own: clouds (after the
         // potions that leave them), rockets and thrown eyes; those without
@@ -1230,6 +1252,7 @@ impl GameServer {
                 attributes::sync_player_attributes,
                 crate::entity::player_life::breath::breathe,
                 crate::entity::player_life::actor_data::sync_breath,
+                crate::entity::player_life::submerged::hear_heads,
             )
                 .chain()
                 .in_set(EntityLogicSet)
@@ -1242,6 +1265,7 @@ impl GameServer {
             (
                 hunger::tick_hunger,
                 item_use::tick_using,
+                crate::entity::mob::combat::spear::tick_charges,
                 crate::entity::projectile::pick_up_stuck_projectiles,
             )
                 .chain()
@@ -1519,9 +1543,17 @@ impl GameServer {
                 .chain()
                 .in_set(NetworkSendSet),
         );
+        // What is in the bundles a player can look into, after the bundles.
+        ecs.schedule_mut().add_systems(
+            inventory::bundles::show_bundles
+                .in_set(NetworkSendSet)
+                .after(broadcast_block_updates),
+        );
         // What clients did this tick that only modified ones do.
         ecs.schedule_mut()
             .add_systems(crate::protection::violations::settle_violations.in_set(NetworkSendSet));
+        ecs.schedule_mut()
+            .add_systems(join::preload::end_waits.in_set(NetworkSendSet));
         ecs.schedule_mut()
             .add_systems(cleanup_despawned_entities.in_set(CleanupSet));
         ecs.schedule_mut()
@@ -1997,6 +2029,7 @@ impl GameServer {
             })
             .unwrap_or_default();
         let mut air = None;
+        let screens = saved_data.as_ref().map(|saved| saved.screens);
         if let Some(saved) = saved_data {
             rotation = Rotation::new(saved.rotation[0], saved.rotation[1]);
             own_game_mode = join::own_game_mode(saved.game_mode);
@@ -2126,6 +2159,9 @@ impl GameServer {
         });
         let mut player = self.ecs.world_mut().entity_mut(entity);
         player.insert(TimeSinceRest(awake));
+        if let Some(screens) = screens {
+            player.insert(screens);
+        }
         if seen_credits {
             player.insert(SeenCredits);
         }
@@ -2193,6 +2229,7 @@ impl GameServer {
             runtime_id,
         });
         self.send_join_packets(entity);
+        join::preload::joined(self.ecs.world_mut(), entity);
         self.announce_join(entity);
         appearance::skin::owe_large_skins(self.ecs.world_mut(), entity);
         info!(session_id = data.session_id, "Player spawned as ECS entity");

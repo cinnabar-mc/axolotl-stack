@@ -201,11 +201,6 @@ const DISTANCES: &[(&str, &str, Option<Exploit>)] = &[
         Some(Exploit::FalsePosition),
     ),
     (
-        "entity/player_life/authority.rs",
-        "RIPTIDE_REACH",
-        Some(Exploit::FalsePosition),
-    ),
-    (
         "entity/player_life/constants.rs",
         "FALL_ACCIDENT_DISTANCE",
         None,
@@ -276,6 +271,9 @@ const DISTANCES: &[(&str, &str, Option<Exploit>)] = &[
     ("server/game/item_use/fishing.rs", "SPLASH_DISTANCE", None),
     ("server/game/items.rs", "PICKUP_REACH", None),
     ("server/game/maps/draw.rs", "REACH", None),
+    ("server/game/nature/farmland.rs", "TOLERANCE", None),
+    ("server/game/nature/sponge.rs", "REACH", None),
+    ("server/game/nature/sulfur.rs", "GAS_REACH", None),
     ("server/game/power/beacon.rs", "REACH", None),
     ("server/game/power/conduit.rs", "ATTACK_REACH", None),
     ("server/game/power/conduit.rs", "REACH", None),

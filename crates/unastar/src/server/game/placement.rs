@@ -380,6 +380,19 @@ pub fn is_replaceable(entry: &BlockEntry, state: u32) -> bool {
     }
 }
 
+/// Whether a click with `held` builds over `state`. BDS 1.26.51 builds beside hanging
+/// roots and structure voids, which give way to what falls or grows, and over leaf
+/// litter, resin clumps and sculk veins, unless more of the same is added.
+pub fn builds_over(held: &BlockEntry, entry: &BlockEntry, state: u32) -> bool {
+    match entry.block_id() {
+        BlockId::HANGING_ROOTS | BlockId::STRUCTURE_VOID => false,
+        BlockId::LEAF_LITTER | BlockId::RESIN_CLUMP | BlockId::SCULK_VEIN => {
+            held.string_id != entry.string_id
+        }
+        _ => is_replaceable(entry, state),
+    }
+}
+
 fn set(entry: &BlockEntry, state: u32, property: &str, value: StateValue) -> u32 {
     entry
         .with_state_value(state, property, value)
@@ -435,8 +448,8 @@ fn upper_half(input: &PlacementInput) -> bool {
 /// big dripleaf (its head) and suspicious sand and gravel (`hanging`), which
 /// no capture places: there the stack's state is our inference. Pointed
 /// dripstone, sulfur spikes and small dripleaves describe one of the two
-/// forms a click chooses between, and no click of them is measured: they start
-/// from the first state ([`spikes::placed`] turns the spikes). `/setblock`
+/// forms a click chooses between: they start from the first state
+/// ([`spikes::placed`] turns the spikes). `/setblock`
 /// writes a block it names without states the same way (a chest faces north).
 pub(crate) fn unclicked_state(registry: &BlockRegistry, block: &BlockEntry) -> u32 {
     match block.block_id() {
@@ -756,12 +769,12 @@ fn placed_state(
         // `measured/block_updates/support.json`), so a click on a block's
         // west face gives `east`.
         let facing = match input.face {
-            1 => "top",
             2 => "south",
             3 => "north",
             4 => "east",
             5 => "west",
-            _ => return None,
+            // Under a block [`torch_beside`] looks for another hold.
+            _ => "top",
         };
         state = set(
             block,
@@ -897,6 +910,30 @@ fn attach_face(face: u8) -> Option<Face> {
     })
 }
 
+/// The torch a click on the underside of a block sets at `position`: on a wall
+/// beside it, the western one before the eastern one, or on the floor (BDS
+/// 1.26.51; the place of the other two walls in the order is not measured).
+fn torch_beside(
+    blocks: &impl BlockSource,
+    position: IVec3,
+    torch: &BlockEntry,
+    state: u32,
+) -> Option<u32> {
+    ["west", "east", "north", "south", "top"]
+        .into_iter()
+        .map(|hold| {
+            set(
+                torch,
+                state,
+                "torch_facing_direction",
+                StateValue::Str(hold),
+            )
+        })
+        .find(|&state| {
+            crate::server::game::block_update::support::can_place(blocks, position, torch, state)
+        })
+}
+
 /// `facing_direction` of a hanging sign on side `face` of a block: along the
 /// wall, away from the way the player looks along it; east (on a north or
 /// south face) or south (on a west or east face) when the look has no part
@@ -924,7 +961,7 @@ fn sign_direction(yaw: f32) -> i32 {
 /// Where-it-may-go rules measured in round 2
 /// (`testdata/bds-placements-crops.json`, `-plants_and_stacks.json`): kelp
 /// only into water, and seagrass with it, on a full face; cocoa only on the side of a jungle
-/// log; sugar cane only next to water; a pitcher pod only on farmland, where
+/// log; a pitcher pod only on farmland, where
 /// alone BDS is seen planting it.
 fn placeable_here(
     blocks: &impl BlockSource,
@@ -948,23 +985,24 @@ fn placeable_here(
                     || held.block_id() == BlockId::KELP
                         && name_at(position - IVec3::Y) == "minecraft:kelp")
         }
+        // On clay or moss, and in water on any dirt (public reference: BDS is
+        // only seen refusing it a flower pot).
+        "minecraft:small_dripleaf_block" => {
+            let soil = blocks
+                .block_at(position - IVec3::Y)
+                .and_then(|id| registry.get_by_runtime_id(id));
+            soil.is_some_and(|soil| {
+                matches!(
+                    soil.block_id(),
+                    BlockId::CLAY | BlockId::MOSS_BLOCK | BlockId::PALE_MOSS_BLOCK
+                ) || soil.has_tag("dirt") && is_water(registry, target, target_state)
+            })
+        }
         "minecraft:pitcher_crop" => name_at(position - IVec3::Y) == "minecraft:farmland",
         "minecraft:cocoa" => matches!(
             name_at(input.clicked),
             "minecraft:jungle_log" | "minecraft:jungle_wood"
         ),
-        "minecraft:reeds" => {
-            let below = position - IVec3::Y;
-            name_at(below) == "minecraft:reeds"
-                || [IVec3::X, IVec3::NEG_X, IVec3::Z, IVec3::NEG_Z]
-                    .into_iter()
-                    .any(|side| {
-                        matches!(
-                            name_at(below + side),
-                            "minecraft:water" | "minecraft:flowing_water"
-                        )
-                    })
-        }
         _ => true,
     }
 }
@@ -990,6 +1028,7 @@ pub fn stacks(block: &BlockEntry) -> bool {
                 | "minecraft:pink_petals"
                 | "minecraft:wildflowers"
                 | "minecraft:leaf_litter"
+                | "minecraft:shelf_mushroom"
         )
 }
 
@@ -1033,6 +1072,9 @@ fn grown(
         "minecraft:pink_petals" | "minecraft:wildflowers" | "minecraft:leaf_litter" => {
             bump("growth", 3)
         }
+        // Two are all there is of it, and it drops two then
+        // (`block_updates/support.json`); the click is not measured.
+        "minecraft:shelf_mushroom" => bump("growth", 1),
         "minecraft:turtle_egg" => {
             let next = match current.state_value(state, "turtle_egg_count") {
                 Some(StateValue::Str("one_egg")) => "two_egg",
@@ -1120,7 +1162,7 @@ pub fn resolve_placement(
         }
     }
 
-    let position = if is_replaceable(clicked, clicked_state) {
+    let position = if builds_over(held, clicked, clicked_state) {
         input.clicked
     } else {
         input.clicked + face_offset(input.face)?
@@ -1132,6 +1174,14 @@ pub fn resolve_placement(
     if let Some(stacked) = stack(blocks, held, input, position) {
         return stacked;
     }
+    let (position, target_state, target) =
+        if held.block_id() == BlockId::SCAFFOLDING && clicked.block_id() == BlockId::SCAFFOLDING {
+            let end = scaffold::extended(blocks, input.clicked, input.face, input.yaw)?;
+            let state = blocks.block_at(end)?;
+            (end, state, registry.get_by_runtime_id(state)?)
+        } else {
+            (position, target_state, target)
+        };
     // A candle clicked onto a candle of another colour is refused.
     if held.string_id.ends_with("candle") && clicked.string_id.ends_with("candle") {
         return None;
@@ -1167,9 +1217,12 @@ pub fn resolve_placement(
     // around them, and a dripleaf on another faces the way that one does.
     match held.block_id() {
         BlockId::POINTED_DRIPSTONE | BlockId::SULFUR_SPIKE => {
-            state = spikes::placed(blocks, position, held, state, input.pitch)?;
+            state = spikes::placed(blocks, position, held, state, input.face == 0)?;
         }
         BlockId::SCAFFOLDING => state = scaffold::placed(blocks, position, held, state)?,
+        _ if input.face == 0 && held.state_value(state, "torch_facing_direction").is_some() => {
+            state = torch_beside(blocks, position, held, state)?;
+        }
         BlockId::PALE_MOSS_CARPET => state = plants::shaped(blocks, position, held, state),
         BlockId::BIG_DRIPLEAF => {
             const FACING: &str = "minecraft:cardinal_direction";
@@ -1229,7 +1282,7 @@ pub fn resolve_placement(
         }
         return None;
     }
-    if !is_replaceable(target, target_state) {
+    if !builds_over(held, target, target_state) {
         return None;
     }
 
@@ -1459,6 +1512,77 @@ mod tests {
     /// The blocks whose first state is not the one BDS describes their stack
     /// with. No capture places them: this pins our inference.
     #[test]
+    fn scaffolding_on_scaffolding_goes_up_its_column_or_out_along_its_row() {
+        let scaffolding = entry("minecraft:scaffolding");
+        let mut blocks = world();
+        let foot = IVec3::new(0, 64, 0);
+        for up in 0..3 {
+            blocks.set(foot + IVec3::Y * up, "minecraft:scaffolding");
+        }
+        let side = resolve_placement(&blocks, scaffolding, &input(2, 0.5, 0.0)).unwrap();
+        assert_eq!(side.position, foot + IVec3::Y * 3);
+        // On its top it goes out the way the player looks (yaw 0: south); the
+        // row that is there is passed.
+        let mut top = input(1, 1.0, 0.0);
+        top.clicked = foot + IVec3::Y * 2;
+        blocks.set(top.clicked + IVec3::Z, "minecraft:scaffolding");
+        let out = resolve_placement(&blocks, scaffolding, &top).unwrap();
+        assert_eq!(out.position, top.clicked + IVec3::Z * 2);
+        // Seven out there is no more.
+        for far in 1..=7 {
+            blocks.set(top.clicked + IVec3::Z * far, "minecraft:scaffolding");
+        }
+        assert!(resolve_placement(&blocks, scaffolding, &top).is_none());
+    }
+
+    #[test]
+    fn a_small_dripleaf_goes_on_clay_and_in_water_on_dirt() {
+        let dripleaf = entry("minecraft:small_dripleaf_block");
+        let foot = IVec3::new(0, 64, 0);
+        for (soil, dry, wet) in [
+            ("minecraft:clay", true, true),
+            ("minecraft:moss_block", true, true),
+            ("minecraft:dirt", false, true),
+            ("minecraft:stone", false, false),
+        ] {
+            let mut blocks = world();
+            blocks.set(foot, soil);
+            let places = |blocks: &TestBlocks| {
+                resolve_placement(blocks, dripleaf, &input(1, 1.0, 0.0)).is_some()
+            };
+            assert_eq!(places(&blocks), dry, "{soil}");
+            blocks.set(foot + IVec3::Y, "minecraft:water");
+            assert_eq!(places(&blocks), wet, "{soil} under water");
+        }
+    }
+
+    #[test]
+    fn a_second_shelf_mushroom_joins_the_first_and_cane_needs_its_ground() {
+        let mushroom = entry("minecraft:shelf_mushroom");
+        let mut blocks = world();
+        let foot = IVec3::new(0, 64, 0);
+        blocks.set(foot, "minecraft:shelf_mushroom");
+        let two = resolve_placement(&blocks, mushroom, &input(3, 0.5, 0.0)).unwrap();
+        assert_eq!(two.position, foot);
+        assert_eq!(value(&two, "growth"), Some(StateValue::Int(1)));
+
+        let cane = entry("minecraft:reeds");
+        for (ground, grows) in [
+            ("minecraft:sand", true),
+            ("minecraft:grass_block", true),
+            ("minecraft:stone", false),
+            ("minecraft:farmland", false),
+        ] {
+            let mut blocks = world();
+            blocks.set(foot, ground);
+            assert!(resolve_placement(&blocks, cane, &input(1, 1.0, 0.0)).is_none());
+            blocks.set(foot + IVec3::X, "minecraft:water");
+            let placed = resolve_placement(&blocks, cane, &input(1, 1.0, 0.0));
+            assert_eq!(placed.is_some(), grows, "{ground}");
+        }
+    }
+
+    #[test]
     fn a_block_starts_from_the_state_its_stack_describes() {
         for (name, property) in [
             ("minecraft:big_dripleaf", "big_dripleaf_head"),
@@ -1647,6 +1771,49 @@ mod tests {
             Some(StateValue::Str("top"))
         );
         assert!(resolve_placement(&world(), torch, &input(0, 0.0, 0.0)).is_none());
+    }
+
+    /// The pilots of the clicks on BDS 1.26.51
+    /// (`docs/research/verification-backlog.md`, B2).
+    #[test]
+    fn a_torch_clicked_under_a_block_takes_the_wall_beside_it() {
+        let torch = entry("minecraft:torch");
+        let at = IVec3::new(0, 63, 0);
+        let mut blocks = world();
+        blocks.set(at, "minecraft:air");
+        assert!(resolve_placement(&blocks, torch, &input(0, 0.0, 0.0)).is_none());
+        for (hold, name) in [
+            (IVec3::NEG_Y, "top"),
+            (IVec3::X, "east"),
+            (IVec3::NEG_X, "west"),
+        ] {
+            blocks.set(at + hold, "minecraft:stone");
+            let placed = resolve_placement(&blocks, torch, &input(0, 0.0, 0.0)).unwrap();
+            assert_eq!(placed.position, at);
+            assert_eq!(
+                value(&placed, "torch_facing_direction"),
+                Some(StateValue::Str(name))
+            );
+        }
+    }
+
+    #[test]
+    fn clicks_build_over_litter_and_beside_roots_and_voids() {
+        let clicked = IVec3::new(0, 64, 0);
+        for (block, over) in [
+            ("minecraft:hanging_roots", false),
+            ("minecraft:structure_void", false),
+            ("minecraft:leaf_litter", true),
+            ("minecraft:resin_clump", true),
+            ("minecraft:sculk_vein", true),
+        ] {
+            let mut blocks = world();
+            blocks.set(clicked, block);
+            let stone = entry("minecraft:stone");
+            let placed = resolve_placement(&blocks, stone, &input(1, 1.0, 0.0)).unwrap();
+            let at = clicked + if over { IVec3::ZERO } else { IVec3::Y };
+            assert_eq!(placed.position, at, "{block}");
+        }
     }
 
     #[test]

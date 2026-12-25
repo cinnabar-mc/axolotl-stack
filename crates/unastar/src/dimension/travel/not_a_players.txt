@@ -238,6 +238,7 @@ KickHeard
 KnockbackResistance
 KnockbackRoarGoal
 KnockbackRules
+Landed
 LastWorked
 LavaMovementConfig
 LayDownGoal
@@ -364,6 +365,7 @@ ReceiveLoveGoal
 ReflectConfig
 ReportedGround
 Restoring
+Returning
 RideTamedGoal
 RidersDue
 RiseToLiquidLevelGoal
@@ -402,6 +404,7 @@ SpawnEggInteraction
 SpawnEntityConfig
 SpawnEntityTimers
 Speed
+Spent
 Stackable
 StandsOnPowderSnow
 StatRanges
@@ -437,6 +440,7 @@ TeleportConfig
 TeleportToOwnerGoal
 Temper
 TemptGoal
+Thrown
 ThrownEye
 Timer
 TimerFlagGoal
@@ -454,6 +458,7 @@ TrustingConfig
 TrustsPlayers
 UnderwaterMountBreathing
 UnderwaterMovementConfig
+UseKineticWeaponGoal
 Vehicle
 Velocity
 VerticalMovement

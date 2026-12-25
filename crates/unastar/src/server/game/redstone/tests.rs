@@ -607,13 +607,18 @@ fn skip_reason(name: &Value) -> Option<&'static str> {
     let text = name.to_string();
     let has = |part: &str| text.contains(part);
     if has("daylight_detector") {
-        return Some("daylight detectors do not measure daylight yet");
+        return Some("the replay has no sky (BDS: 15 and, inverted, 0 within ten ticks at noon)");
     }
     if has("calibrated_sculk_sensor") || has("\"sculk_sensor\"") {
         return Some(sensor_skip(&has));
     }
     if has("\"composter\"") && has("\"composter_fill_level\":7") {
         return Some("a composter at level 7 turning ready (8) is not modelled");
+    }
+    if has("\"grindstone\"") && has("\"attachment\":\"side\"") && has("\"direction\":1") {
+        return Some(
+            "BDS looks at a grindstone once the whole cell is built, when the dust set beside it holds it",
+        );
     }
     if has("\"cut\",\"bell\"") {
         return Some(
@@ -1013,7 +1018,7 @@ fn actors_at(actors: &[Value], read: u64) -> Vec<(i64, super::plates::Presser)> 
                         a[0].as_i64()?,
                         Presser {
                             aabb: Aabb::from_feet(feet, width, height),
-                            item: a[1] == "item",
+                            lifeless: a[1] == "item",
                             cart: false,
                         },
                     ))
@@ -1035,7 +1040,7 @@ fn pressers_in_tick(actors: &[Value], t: u64) -> Vec<super::plates::Presser> {
         .filter_map(
             |(id, presser)| match after.iter().find(|(other, _)| *other == id) {
                 Some((_, moved)) => Some(*moved),
-                None => (!presser.item).then_some(presser),
+                None => (!presser.lifeless).then_some(presser),
             },
         )
         .collect()

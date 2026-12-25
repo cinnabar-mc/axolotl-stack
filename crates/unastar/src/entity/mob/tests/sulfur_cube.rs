@@ -403,8 +403,9 @@ fn redstone_lights_a_cube_of_tnt() {
 #[test]
 fn a_cube_of_magma_burns_who_touches_it() {
     let mut a = quiet(11, GameMode::Survival, |_| None);
-    filled(&mut a, GROUND, "minecraft:magma");
+    // The other has its block before it touches magma: an empty cube burns.
     let other = filled(&mut a, GROUND + DVec3::X * 1.2, "minecraft:clay");
+    filled(&mut a, GROUND, "minecraft:magma");
     let cow = a.adult("minecraft:cow", GROUND + DVec3::Z * 1.2);
     a.world().entity_mut(cow).remove::<ai::MobBrain>();
     a.ticks(5);

@@ -33,6 +33,7 @@ use crate::entity::mob::leash;
 use crate::entity::player_life::sleep::{WakeCause, wake};
 use crate::entity::riding;
 use crate::server::game::join::player_abilities;
+use crate::world::rules::GameRules;
 
 /// An ability, by its bit in `UpdateAbilities` and its number in
 /// `RequestAbility`.
@@ -133,9 +134,22 @@ pub fn may(world: &World, player: Entity, ability: Ability) -> bool {
     access_of(world, player).has(ability)
 }
 
-/// Whether `attacker`, when it is a player, may hurt `target` or give it an
-/// effect with what it shot or threw. Itself it may.
+/// Whether `attacker`, when it is a player, may do `target` harm: hurt it, push it,
+/// unseat it, in whatever way. Itself it may; another player only with the `pvp`
+/// game rule on.
 pub fn may_hurt(world: &World, attacker: Entity, target: Entity) -> bool {
+    let spared = attacker != target
+        && world.get::<Player>(attacker).is_some()
+        && world.get::<Player>(target).is_some()
+        && !world
+            .get_resource::<GameRules>()
+            .is_none_or(|rules| rules.pvp);
+    !spared && may_affect(world, attacker, target)
+}
+
+/// Whether `attacker`, when it is a player, may give `target` an effect that does it
+/// no harm with what it threw. Itself it may.
+pub fn may_affect(world: &World, attacker: Entity, target: Entity) -> bool {
     let ability = if world.get::<Player>(target).is_some() {
         Ability::AttackPlayers
     } else {
@@ -314,5 +328,26 @@ pub fn ability_requested(world: &mut World, player: Entity, request: &RequestAbi
     match (allowed, world.get_mut::<PlayerState>(player)) {
         (Some(flying), Some(mut state)) => state.flying = flying,
         _ => show_abilities(world, player, ActorRef::of(world, player)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn without_pvp_a_player_harms_mobs_and_itself_alone() {
+        let mut world = World::new();
+        let [one, other] = [0; 2].map(|_| world.spawn(Player).id());
+        let mob = world.spawn_empty().id();
+        for pvp in [true, false] {
+            let mut rules = GameRules::default();
+            rules.pvp = pvp;
+            world.insert_resource(rules);
+            assert_eq!(may_hurt(&world, one, other), pvp);
+            assert!(may_affect(&world, one, other), "a potion that heals");
+            assert!(may_hurt(&world, one, one) && may_hurt(&world, one, mob));
+            assert!(may_hurt(&world, mob, one));
+        }
     }
 }

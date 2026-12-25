@@ -7,8 +7,10 @@
 //!   `FREEZING_EFFECT_STRENGTH` (BDS 1.26.51, `powder_snow_10` in
 //!   `testdata/bds-1.26.51-movement.json`). Frozen through, it is hurt every
 //!   [`FREEZE_DAMAGE_INTERVAL`] ticks. It thaws outside, and any leather armour
-//!   keeps it warm. BDS also slows it; that is not done here, since the
-//!   movement simulation does not know it yet.
+//!   keeps it warm. The colder it is the slower it walks: its movement attribute
+//!   carries the `Freeze effect` modifier a mob's does
+//!   (`server::game::attributes`), and the movement simulation the same speed
+//!   (provisional: no BDS recording has a player walk while it is frozen).
 //! - **A sweet berry bush** with thorns pricks a player that moves in it.
 //! - **A cactus** hurts whoever reaches into its block, from above too: its box
 //!   is smaller than the block.
@@ -30,22 +32,25 @@ use super::actor_data::{LOW_EYE_HEIGHT, PlayerActorData};
 use super::constants::{
     CACTUS_DAMAGE, MAGMA_DAMAGE, STANDING_DEPTH, WALL_HURT_INTERVAL, WITHER_ROSE_TICKS,
 };
-use super::environment::{LivingPlayers, environment_hit, hurtable};
+use super::environment::{Burning, LivingPlayers, environment_hit, hurtable};
 use super::hurt_player;
 use super::sleep::Sleeping;
 use crate::entity::PLAYER_EYE_HEIGHT;
-use crate::entity::components::{ActiveEffect, ArmourInventory, EffectType, Effects, PlayerState};
+use crate::entity::components::{
+    ActiveEffect, ArmourInventory, EffectType, Effects, GameMode, PlayerState,
+};
 use crate::entity::effects;
 use crate::entity::mob::constants::{
     FREEZE_DAMAGE, FREEZE_DAMAGE_INTERVAL, FREEZE_PER_TICK, FREEZE_PROOF_ARMOUR_TAG,
     SUFFOCATION_DAMAGE, SWEET_BERRY_DAMAGE, THAW_PER_TICK,
 };
 use crate::entity::mob::environment::breath::in_solid;
-use crate::entity::mob::environment::exposure::Freezing;
+use crate::entity::mob::environment::exposure::{Freezing, melt_snow};
 use crate::entity::systems::BlockSource;
 use crate::entity::systems::physics::contact::BlockContact;
 use crate::registry::block::BlockId;
 use crate::registry::collision::Aabb;
+use crate::server::game::client_packets::permissions::{Ability, may};
 use crate::world::rules::Difficulty;
 
 /// What the last ticks did to a player, for what takes more than one.
@@ -103,6 +108,15 @@ fn expose(world: &mut World, player: Entity, feet: DVec3) {
         Default::default()
     };
 
+    if contact.powder_snow && world.entity_mut(player).take::<Burning>().is_some() {
+        let builds = matches!(
+            world.get::<GameMode>(player),
+            Some(GameMode::Survival | GameMode::Creative)
+        ) && may(world, player, Ability::Build);
+        melt_snow(world, feet, |world, pos| {
+            builds && crate::server::game::nature::zones::may_change(world, player, pos)
+        });
+    }
     let frozen = freeze(world, player, contact.powder_snow);
     seen.frozen = if frozen { seen.frozen + 1 } else { 0 };
     let inside = eyes.is_some_and(|eyes| {

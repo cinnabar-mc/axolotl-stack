@@ -59,6 +59,12 @@ A closed row is not `verified` yet: the recording has to be committed and a test
 | 27 | [I1](#i1-thrown-things) thrown things | 13 (12) | 0 (0) | 41 (41) | 2 | yes, with new scripts |
 | 28 | [I3](#i3-stations-maps-and-the-crafting-grid) stations, maps, crafting grid | 8 (11) | 0 (0) | 27 (51) | 3 | lacks requests |
 | 29 | [I2](#i2-blows) blows | 5 (6) | 0 (0) | 20 (24) | 2 | yes, with new items |
+| 30 | [B8](#b8-shelves) shelves | 13 | 0 | 4 | 2 | lacks a click position |
+| 31 | [I4](#i4-bundles) bundles | 18 | 0 | 5 | 5 | lacks dynamic containers |
+| 32 | [B9](#b9-bookshelves-pots-and-brushes) bookshelves, pots, brushes | 5 | 0 | 12 | 2 | lacks a click position |
+| 33 | [I5](#i5-spears-and-thrown-tridents) spears, tridents | 21 | 0 | 10 | 2 | yes, with new items |
+| 34 | [B10](#b10-power-from-what-is-open-or-plays) chests, heads, jukeboxes, statues beside redstone | 3 | 0 | 3 | 2 | yes, with a new group |
+| 35 | [M16](#m16-pistons-with-a-block-in-the-way) pistons with a block in the way | 1 | 0 | 1 | 1 | yes |
 
 Sessions 1 to 10 close 4,651 rows now and 5,927 with the open branches: about nine in ten of the rows that wait for BDS alone. They are mostly breadth,
 "does what we do for one hold for all", and cheap. Sessions 11 to 29 hold most of the texts: guessed numbers and rules, few rows
@@ -276,6 +282,37 @@ Two kinds of rows need **no session**:
 - **Settles:** the saplings, crops and climbing plants, `world.random_ticks`; its trees can replace the shapes taken from Java Edition (decision 0087).
 - **Client:** one player for dripleaf, ore and egg steps, with `move`; bone meal works through dispensers.
 
+### B5a. Blocks that act on their own
+
+What `feat/blocks-rest` built after public references; every scene settles the `provisional` of the row it names. Not in the table of sessions above:
+the script counts them once this is run again.
+
+- **Set up:** script pack, `randomtickspeed 0` but where a scene says otherwise, a dust line and a lamp at each part of a circuit.
+- **Do:**
+  - Target: arrow, trident, snowball, egg and wind charge at the middle, a quarter out and the edge of each face: the level of the dust each tick; a second hit 5 ticks after the first; dust running past it.
+  - Daylight detector, plain and inverted: `/time set` each 250 ticks, clear, in rain and thunder, under glass and a roof open at the side: `redstone_signal`, in which ticks it changes; a click by a survival and an adventure player.
+  - Trapped chest, single and double: one, two and three players look in; one disconnects: the dust beside, above and below each half.
+  - Tripwire: string broken by hand, with shears, by a piston, by TNT; a hook broken; hooks 1, 2, 40, 41 and 42 apart; hooks side by side. Each tick of both hooks.
+  - TNT with `explode_bit` broken in survival and creative, with `tntExplodes` off.
+  - Dripleaf: a leaf at each tilt beside a redstone block and a lever; each projectile; a sneaking player; the sounds. Small dripleaf clicked on clay, moss, dirt, mud and stone, dry and in water.
+  - Sponge: set into a pool of 7 x 7 x 7, beside one source, beside waterlogged stairs, kelp and coral, and water led to a dry one: the cells emptied, in which tick.
+  - Farmland: 200 falls each from 0.6, 1, 1.5 and 2 blocks of a player, a cow, a chicken and a rabbit, `mobgriefing` on and off; slab, fence, carpet, glass and leaves put on farmland and on a path.
+  - Cactus beside stone, glass, slab, fence, torch, another cactus and lava.
+  - Eyeblossoms: 100 in a field from sunset to sunrise at speed 3, in thunder: which turns when, the sounds.
+  - Dripstone at speed 100: water, lava and mud over one to twelve segments, cauldrons 1 to 12 below: levels, sounds, events; growth under water on dripstone and on stone, to the longest.
+  - Potent sulfur under 0 to 6 blocks of water, over stone, magma, lava and flowing lava: its state each second for 5 minutes; a player, a cow, an item and a boat in the water and over it: effects and speed each tick.
+  - Sea pickles whose water a bucket takes and gives back. Pale moss set 100 times beside walls one, two and three high. Scaffolding clicked on side and top, looking each way, sneaking, rows of 1 to 8. A second shelf mushroom. Cane on each soil.
+  - Allow and deny: a member and an operator, survival and creative, break, place, use a bucket, a hoe and a door 0, 1, 64 and 300 above a deny block, with an allow block between; TNT and a piston there.
+  - Slime under a cow that falls 2, 5 and 20 blocks. An item dropped into a cobweb and pushed over honey. An arrow through a cobweb.
+  - Oaks, birches and cherries, 1,000 each, grown beside a flower at 1, 2 and 3 blocks: nests, bees, height, side.
+  - Pitcher crops of every `growth`, both halves, on farmland, stone, grass and dirt, a neighbour changed on each side in turn: BDS dropped stage 2 on stone and stage 0 on grass and kept others.
+  - A dispenser of shears at a sheep, a lamb, a shorn sheep, a mooshroom, a snow golem and a bogged, two of them at once; of glowstone at an anchor of each charge; of carved and lit pumpkins, heads and skulls over each golem body, over none, at a player and an armor stand: slots, sounds, `LevelEvent`, wear.
+  - A cow and a player that burn walk into powder snow one and two deep, `mobgriefing` on and off: the tick the fire ends, the blocks, the sound.
+  - Torches clicked under a block with a wall on the north, the south and on all sides.
+- **Record:** the blocks each tick, `LevelEvent`, sounds, the players' effects, positions each tick.
+- **Settles:** the `provisional` texts of these blocks and the row of the pitcher crop.
+- **Client:** can do it but for the third player at the trapped chest (`--also`).
+
 ### P1. Players seen by players
 
 - **Set up:** plain BDS, three clients in one process (`--also`), one operator, one member, one visitor.
@@ -290,6 +327,8 @@ Two kinds of rows need **no session**:
 
 ### B4. Containers
 
+- **Do too, at a cauldron:** each kind of bottle of healing three times, another potion, water and lava on top, a glass bottle out; 10, 40 and 64 arrows at one, two and three bottles; one dye, a second, the same twice; each
+  piece of leather, horse and wolf armour in dyed and in clear water; a banner of three patterns; a filled red shulker box; rain on a potion. Record level, `BlockActorData`, `LevelEvent` with its data, the hand.
 - **Set up:** script pack for what a hopper or a dispenser does; a client for screens and clicks.
 - **Do:** a shulker box per face, with each kind of block over its lid; filled, broken in creative, by TNT, a piston, `/setblock ... destroy`, a dispenser; washed in a cauldron. Copper chests of every pair of ages
   joined; one half waxed, scraped, aged 1,000 random ticks, by a standing and a sneaking player. A brewing stand with a hopper on each side; its ingredient taken at half; broken full; stopped at half. 1,000 shots of a dispenser with nine kinds of items (R8);
@@ -456,6 +495,7 @@ Two kinds of rows need **no session**:
 - **Do:** the `pvp` job and `/damage`: each melee enchantment at each level against a player, a cow, an undead, a spider and a cod, dry, wet and in snowfall; Fire Aspect and Flame ticks; Thorns 500 hits per level; Breach and Density; Protection of each kind at levels I to IV on one piece (measured only at the cap); Mending with five damaged pieces; Wind Burst heights; mace falls of 1 to 30 blocks, through a cobweb, honey, berries, a bubble column, water, lava,
   a ladder, a teleport, under Slow Falling; critical hits, Strength and Weakness on a mob; a hit that absorption takes whole; `SetLastHurtBy` for hits of mobs and arrows. An enchanted book as a weapon.
 - **Client:** can do it: `pvp_items.py` needs the items.
+- **Do too:** a mace smash of 2 and of 8 blocks with a pig 1, 2, 3 and 4 blocks beside the target and a tamed wolf there: position each tick, particles.
 - **Settles:** `crafting.enchantments`, `player.combat`, `player.damage_sources`, `mace`.
 
 ### I3. Stations, maps and the crafting grid
@@ -465,6 +505,83 @@ Two kinds of rows need **no session**:
 - **Client:** **lacks a general `ItemStackRequest`** (`take`, `place`, `swap`, `drop`, `consume`, `craft`, `grind`, `rename`, `loom`, by container and slot) and memory of the open window's slots. #181's list format defines exactly this; it also serves B4, M13 and the comparison below.
 - **Record:** requests and answers, the stacks with NBT, `ClientboundMapItemData`.
 - **Settles:** the `crafting.*` systems and `player.maps`.
+
+### I4. Bundles
+
+- **Set up:** a creative operator A and a survival player B beside a chest; A gives B two bundles, 64 stone, 16 ender pearls, a diamond sword, a red shulker box and red dye.
+- **Do:** B opens its inventory with the first bundle in slot 0; puts 20 stone into it from the cursor, then from a slot; 16 pearls into one that has 1 stone in it; the sword and the
+  box into it; the bundle into itself; the second bundle, with 40 stone in it, into the first; takes the item that went in first, then the last; closes. Dyes the full bundle.
+  Uses it in the air once, then holds the button for 60 ticks. Puts it in the chest, where A takes a stone out while B looks. Throws it; picks it up; dies with it; joins again with it.
+  A throws one with 20 stone into lava, onto a cactus and beside a primed TNT.
+- **Record:** every `InventoryContent`, `InventorySlot`, `ItemStackRequest`, `ItemStackResponse` and `ContainerRegistryCleanup` with container names, dynamic ids and the bundle's NBT: when does an
+  item first carry an id, is the id the same after a move, a drop and a join, which slot does the client name for a new stack, and does the item that others are sent show what is in it. The saved
+  player record. What lies on the ground after lava, cactus and blast.
+- **Settles:** the four guesses in every `*bundle/bundle` row, `ContainerRegistryCleanupPacket`, and [decision 0143](../decisions/0143-name-a-bundles-container-by-its-stack-id.md).
+- **Client:** cannot name a dynamic container yet. The unmodified game through the relay can.
+
+### B8. Shelves
+
+- **Set up:** the `placements` job: an oak shelf in each of the four directions, a hopper above and one below another; five shelves in a row with a lever behind each; a comparator behind one.
+- **Do:** with 5 stone in the hand click the front at 0.1, 0.3, 0.34, 0.5, 0.66, 0.7 and 0.9 across and at 0.2, 0.26, 0.5, 0.74 and 0.8 up; with 3 stone on a third that has 5; with an empty hand; sneaking; in
+  creative on an empty and on a full third. Nine kinds in the hotbar, then click with one, two adjacent, three, four and five levers on, thrown from the left, from the right and from the middle
+  out; take the middle lever off; break the middle shelf. Stone in the upper hopper.
+- **Record:** the hotbar, `BlockActorData` (`Items` with empty places?), the three states of each shelf, sounds by name, the comparator's output, the hoppers.
+- **Settles:** the 13 `*_shelf` rows.
+- **Client:** can do it: `use-on` with a click position is the only new order.
+
+### B9. Bookshelves, pots and brushes
+
+- **Set up:** the `placements` job. A chiseled bookshelf in each direction with a comparator behind; three decorated pots, one placed from an item with `sherds`, with a comparator, a hopper above and one below;
+  suspicious sand and gravel, some by `/setblock`, some in a desert well and a trail ruin found with `/locate`.
+- **Do too:** four sherds and bricks in the grid, a different one in each cell: the NBT of the pot and of its block. A composter with a hopper above, beside and below.
+- **Do:** a book, an enchanted and a written one into each of the six places, then out again with an empty hand and with a book in it. Stone into a pot 1, 2 and 64 times; a diamond on top; an empty hand;
+  a hopper with stone above it; break one with each kind of tool, by an arrow and by a wind charge. Brush: hold the button on one block for 200 ticks; single clicks 5, 10 and 20 ticks apart; three
+  strokes and then nothing for 100 ticks; break and undermine a half-brushed one. Then 50 blocks to the end with one brush.
+- **Record:** `books_stored` and the comparator for each place; `BlockActorData` with its keys; the pot's `animation`; `brushed_progress` tick by tick, how often the client sends a click while the button is
+  held, sounds, the brush's wear and where the find falls.
+- **Settles:** `chiseled_bookshelf`, `decorated_pot`, `suspicious_*`, `brush/brush` and `brush/durability`.
+- **Client:** needs a click position (as B8); holding a button on a block has to be seen from the unmodified game.
+
+### I5. Spears and thrown tridents
+
+- **Set up:** the `pvp` job on a flat stone field: a survival player with an iron and a netherite spear, a plain trident and one each with Loyalty I to III, Riptide I to III, Channeling and Impaling V; cows at 5, 10 and 20
+  blocks; a pool; `/weather thunder`. For the mobs: a husk, a zombie, a piglin, a zombie pigman and a zombie villager, each given a spear by `/replaceitem`, 12 blocks from a player who stands still.
+- **Do:** hold the spear out and run at a cow walking, sprinting, on a horse and in an elytra glide, and stand still while the cow is pushed onto it; run through three cows in a row; hold it for 20 s; Lunge I to III with 6 and
+  with 7 food points, in water, riding and at a player. Draw a trident for 5, 9, 10 and 40 ticks and let go; hit a cow, a wall, two cows in a row; pick it up; throw one with a single point of durability left; with Loyalty
+  hit, miss and throw into the void, then die or leave while it is out; Riptide in water, in rain and dry, past a cow; Channeling at a cow and at a lightning rod in the storm, under a roof and in rain. A thrown trident, then a server stop.
+- **Record:** damage, motion and position each tick, the held stack's `Damage`, food, `ActorEvent`, `LevelSoundEvent`, actor flags while charging and spinning; each mob's position and flags for 400 ticks.
+- **Settles:** the `*_spear/kinetic_weapon`, `*_spear/durability` and `trident/*` rows, five `behavior.use_kinetic_weapon` rows and the tridents' part of `crafting.enchantments`.
+- **Client:** can hold an item and let go; what the unmodified game sends for a jab that pierces, and while a Riptide carries it, has to be seen through the relay.
+
+### B10. Power from what is open or plays
+
+- **Set up:** a trapped chest, single and double, with dust on each side, a lamp under the stone below and a comparator; a dragon and a piglin head beside a lever, on the floor and on a wall; a jukebox with dust beside it, a
+  comparator behind, a hopper above and one below; four copper golem statues with a comparator behind.
+- **Do:** one player, then two, open each half of the chest and close it; the lever on and off; each disc once to its end, into the jukebox by hand and by the hopper; a statue turned through its four poses, then broken by hand, by a
+  pickaxe and by TNT and placed again, one of them made by a real golem with a name; lightning on a weathered one.
+- **Record:** the power of the dust each tick, `BlockActorData` of the heads, the jukebox and the statues, the comparators, the ticks each disc plays, the NBT of the dropped statue.
+- **Settles:** `trapped_chest`, `dragon_head`, `piglin_head`, `jukebox` and the 8 `*copper_golem_statue` rows.
+- **Client:** none needed but two players who click.
+
+### M16. Pistons with a block in the way
+
+- **Set up:** the `pistons` scenarios. A piston facing east, one facing north, one facing up and one facing down, each with one free cell in front of its head and a stone block behind that cell.
+- **Do:** in the free cell a cow (no AI, `/summon`), a chicken, a player and a dropped item, one at a time and a cow with an item; power the piston, wait 20 ticks, take the power away. Again with the stone one block farther, with a
+  slab and a fence in place of the stone, with a slime block on the head, and with a plain block that the piston pushes into the cell. The downward one also over a mob that stands on the ground.
+- **Record:** position and motion of the actor and the item each tick, damage, `on_ground`, and where each ends when the head goes back.
+- **Settles:** the provisional text and the unmeasured directions of `systems:world.pistons`.
+- **Client:** none needed.
+
+### N1. Packets nobody has triggered
+
+- **Set up:** plain BDS, a client that can send any packet from JSON (see P1), one operator and one member; a second world with cheats off.
+- **Do:** `SimpleEvent` 1, 2 and 3 from each, in both worlds; `UpdateClientOptions` with each graphics mode and the profanity filter on, then a chat line with a filtered word; `ClientMovementPredictionSync` after a correction;
+  `SubClientLogin` with a second valid login; `SetPlayerInventoryOptions` and `SetPlayerFurnaceOptions` with other tabs, then with a tab of 99, and a rejoin; `ServerboundPackSettingChange` for a pack without settings;
+  `ClientCameraAimAssist` set and clear; `MapCreateLockedCopy` with the id of somebody else's map. Then with a real client: join an achievement world, get wood (`AwardAchievement`); play a jukebox (`RecordStarted`); a scoreboard with a
+  player that comes back under another name (`SetScoreboardIdentity`); a player whose point a bed set comes back; a world of several preloading areas joined at once and ten seconds after the start.
+- **Record:** every packet back, to the sender and to the other; the console; whether the connection stays.
+- **Settles:** nine `missing` and five `partial` rows of `protocol`.
+- **Client:** **lacks** the order that sends any packet.
 
 ## Sessions that settle contraptions and glitches
 

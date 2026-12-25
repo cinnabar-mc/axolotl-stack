@@ -20,7 +20,7 @@ use jolyne::valentine::{
 };
 use zuri_nbt::{NBTTag, tag};
 
-use super::{CONTAINERS, MAIN, Room, Slot, slot, take};
+use super::{CONTAINERS, MAIN, Room, Slot, bundled, slot, take};
 use crate::item::ItemStack;
 use crate::server::game::inventory::stations::enchanting::PlayerEnchanting;
 use crate::server::game::inventory::test_support::recipe_id;
@@ -29,6 +29,8 @@ use crate::server::game::inventory::test_support::recipe_id;
 #[derive(Clone, Copy)]
 struct Named {
     name: Name,
+    /// The bundle it is in.
+    bundle: Option<i32>,
     slot: u8,
     id: i32,
     /// Where [`Sheet::slots`] has it; nowhere for one that is not on the screen.
@@ -37,7 +39,7 @@ struct Named {
 
 impl Named {
     fn info(self) -> ItemStackRequestCerealSlotInfoData {
-        slot(self.name, self.slot, self.id)
+        bundled(self.bundle, slot(self.name, self.slot, self.id))
     }
 }
 
@@ -55,6 +57,17 @@ impl Sheet {
             request: room.seats[seat].next_request,
             slots: slots.collect(),
         }
+    }
+
+    /// The stack ID of the `which`th bundle the screen shows, from 1.
+    fn bundle(&self, which: usize) -> Option<i32> {
+        let mut bundles: Vec<i32> = Vec::new();
+        for id in self.slots.iter().filter_map(|(slot, _)| slot.bundle) {
+            if !bundles.contains(&id) {
+                bundles.push(id);
+            }
+        }
+        bundles.get(which.checked_sub(1)?).copied()
     }
 
     /// The slot `word` names. For `first:`, one with at least `amount`.
@@ -84,6 +97,7 @@ impl Sheet {
             let nowhere = |name, id| {
                 Some(Named {
                     name,
+                    bundle: None,
                     slot: number,
                     id: made_up.unwrap_or(id),
                     at: None,
@@ -92,10 +106,17 @@ impl Sheet {
             if container == "created" {
                 return nowhere(Name::Createdoutputcontainer, self.request);
             }
+            let (container, bundle) = match container.strip_prefix("bundle") {
+                Some("") => ("bundle", self.bundle(1)),
+                Some(which) => ("bundle", self.bundle(which.parse().expect(word))),
+                None => (container, None),
+            };
             let known = CONTAINERS.iter().find(|(known, _)| *known == container);
             let (_, name) = *known.expect(word);
             let mut slots = self.slots.iter();
-            let at = slots.position(|(slot, _)| slot.name == name && slot.slot == number);
+            let at = slots.position(|(slot, _)| {
+                slot.name == name && slot.slot == number && slot.bundle == bundle
+            });
             if at.is_none() {
                 return nowhere(name, 0);
             }
@@ -109,6 +130,7 @@ impl Sheet {
         };
         Some(Named {
             name: slot.name,
+            bundle: slot.bundle,
             slot: slot.slot,
             id: made_up.unwrap_or(id),
             at,

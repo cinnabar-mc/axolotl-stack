@@ -198,3 +198,48 @@ fn a_statue_without_a_golem_gives_a_new_one() {
         assert_eq!(block(&mut h), "air");
     }
 }
+
+/// A broken statue keeps its pose and its golem in the item, and the statue placed
+/// from it has both. What a client makes up for a golem is none.
+#[test]
+fn a_statue_keeps_its_golem_as_an_item() {
+    let mut h = Replay::new();
+    h.set(SPOT, "minecraft:copper_golem_statue");
+    block_actors::give_default(h.world(), SPOT);
+    assert_eq!(comparator_signal(h.world(), SPOT), Some(1));
+    assert!(item(h.world(), SPOT).is_none(), "it is like a new one");
+
+    let feet = SPOT.as_dvec3() + DVec3::new(3.5, 0.0, 0.5);
+    let golem = spawn_mob(h.world(), GOLEM, feet, 0.0, SpawnCause::Spawned).unwrap();
+    name_mob(h.world(), golem, "Bolt", None);
+    take_in(h.world(), SPOT, golem);
+    set_pose(h.world(), SPOT, |_| 2);
+    assert_eq!(comparator_signal(h.world(), SPOT), Some(3));
+    let kept = item(h.world(), SPOT).expect("it has a pose and a golem");
+    assert_eq!(kept.count, 1);
+
+    let (statue, _) = statue_at(h.world(), SPOT).unwrap();
+    let player = h.player;
+    let dressed = |h: &mut Replay, held: ItemStack| {
+        h.put(0, held);
+        h.select(0);
+        let mut actor = default_compound(&statue.string_id, SPOT).unwrap();
+        dress(h.world(), player, statue, &mut actor);
+        actor
+    };
+    let actor = dressed(&mut h, kept);
+    assert_eq!(pose(&actor), 2);
+    let saved = saved_golem(&actor).expect("the golem");
+    assert!(matches!(saved.0.get("CustomName"), Some(NBTTag::String(name)) if name.0 == "Bolt"));
+
+    let plain = world_stack(h.world(), &statue.string_id, 1).unwrap();
+    let made_up = HashMap::from([
+        ("Pose".to_owned(), int(-1)),
+        ("Actor".to_owned(), int(1)),
+        ("Items".to_owned(), int(1)),
+    ]);
+    let made_up = try_with_item_tag(&plain, &tag::Compound(made_up)).unwrap();
+    let actor = dressed(&mut h, made_up);
+    assert_eq!(pose(&actor), 3);
+    assert!(saved_golem(&actor).is_none() && !actor.0.contains_key("Items"));
+}

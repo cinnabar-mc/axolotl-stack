@@ -44,6 +44,7 @@ pub fn run(ctx: &mut CommandContext<'_>, args: XpArgs) -> CommandResult {
                 experience_changes(&experience, experience.level != level),
             );
             world.entity_mut(player).insert(experience);
+            crate::entity::xp_orb::hear_level_up(world, player, level);
         });
     }
     // Measured: one message naming every player, counting each.

@@ -57,6 +57,45 @@ ask = []
 recheck = ["^items:minecraft:[^/]+$"]
 
 [[session]]
+id = "I4"
+title = "Bundles"
+work = 5
+ask = ["^items:.*bundle/bundle \\|", "ContainerRegistryCleanupPacket"]
+
+[[session]]
+id = "B8"
+title = "Shelves"
+work = 2
+ask = ["^blocks:.*_shelf \\|"]
+
+[[session]]
+id = "B9"
+title = "Bookshelves, pots and brushes"
+work = 2
+ask = ["^blocks:.*(chiseled_bookshelf|decorated_pot|suspicious_sand|suspicious_gravel) \\|", "^items:minecraft:brush/"]
+recheck = ["^items:.*/compostable$"]
+
+[[session]]
+id = "I5"
+title = "Spears and thrown tridents"
+work = 2
+ask = ["^items:minecraft:(trident|\\w+_spear)/", "behavior\\.use_kinetic_weapon"]
+
+[[session]]
+id = "B10"
+title = "Trapped chests, moving heads, jukeboxes and statues beside redstone"
+work = 2
+ask = ["^blocks:minecraft:(trapped_chest|dragon_head|piglin_head|jukebox) \\|", "drops as an item that has both under"]
+gaps = ["how long each disc plays"]
+
+[[session]]
+id = "M16"
+title = "Pistons against a mob or an item with a block behind it"
+work = 1
+ask = ["^systems:world\\.pistons"]
+gaps = ["^systems:world\\.pistons"]
+
+[[session]]
 id = "B2"
 title = "Click every block item"
 work = 1
@@ -235,7 +274,7 @@ ask = ["^entities:minecraft:(bee|phantom|allay|parrot|bat)(/| \\|)", "bee_nest|b
 id = "M13"
 title = "Villages and their villagers"
 work = 3
-ask = ["villager", "wandering_trader", "iron_golem", "^systems:(mobs\\.villages|crafting\\.trading)", "gossip", "UpdateTrade"]
+ask = ["villager", "wandering_trader", "iron_golem", "^systems:(mobs\\.(villages|raids)|crafting\\.trading)", "gossip", "UpdateTrade"]
 
 [[session]]
 id = "M14"
@@ -270,6 +309,7 @@ id = "I3"
 title = "Anvils, grindstones, looms, maps and the crafting grid"
 work = 3
 ask = ["^systems:crafting\\.", "^systems:player\\.maps", "Map\\w*Packet", "^items:"]
+recheck = ["^items:.*/repairable$"]
 
 [[session]]
 id = "C1"
@@ -278,6 +318,16 @@ work = 1
 ask = ["^commands:"]
 recheck = ["^commands:"]
 gaps = ["^commands:.*not (measured|captured)"]
+
+[[session]]
+id = "N1"
+title = "Packets nobody has triggered"
+work = 3
+ask = [
+  "choice that does not exist", "no recorded client chose", "area with preload loads is told", "waits 200 ticks at most",
+  "whose point a bed set gets",
+]
+gaps = ["^protocol:(SimpleEvent|UpdateClientOptions|ClientMovementPredictionSync|MapCreateLockedCopy)Packet"]
 
 [[session]]
 id = "P1"

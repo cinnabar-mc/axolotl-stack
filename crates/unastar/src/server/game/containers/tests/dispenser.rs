@@ -753,3 +753,134 @@ fn a_dispenser_sets_an_armor_stand_down_and_dresses_it() {
         assert_eq!(helmets, [HELMET]);
     });
 }
+
+/// Eggs, buckets with a fish, honeycomb, glass bottles, fire charges and flint
+/// and steel act on the block in front as a player's would; what cannot act
+/// pops out, and no item is lost or made.
+#[test]
+fn dispensed_items_act_on_the_block_in_front() {
+    with_world(GameMode::Survival, |h| {
+        loaded(h, "minecraft:dispenser", &[("minecraft:cow_spawn_egg", 2)]);
+        fire(h);
+        assert_eq!(count(h, AT, "minecraft:cow_spawn_egg"), 1);
+        let cows = spawned(h);
+        assert!(
+            cows.iter().any(|(actor, _)| actor == "minecraft:cow"),
+            "{cows:?}"
+        );
+
+        loaded(h, "minecraft:dispenser", &[("minecraft:cod_bucket", 1)]);
+        fire(h);
+        assert_eq!(h.block_name(FRONT), "minecraft:water");
+        assert_eq!(count(h, AT, "minecraft:cod_bucket"), 0);
+        assert_eq!(count(h, AT, "minecraft:bucket"), 1);
+
+        // The water it left fills a bottle.
+        loaded(h, "minecraft:dispenser", &[("minecraft:glass_bottle", 2)]);
+        fire(h);
+        assert_eq!(count(h, AT, "minecraft:glass_bottle"), 1);
+        assert_eq!(count(h, AT, "minecraft:potion"), 1);
+
+        let copper = h.state("minecraft:copper_block", &[]);
+        set_block(h.world(), FRONT, copper, false);
+        loaded(h, "minecraft:dispenser", &[("minecraft:honeycomb", 2)]);
+        fire(h);
+        assert_eq!(h.block_name(FRONT), "minecraft:waxed_copper");
+        assert_eq!(count(h, AT, "minecraft:honeycomb"), 1);
+        fire(h);
+        assert_eq!(count(h, AT, "minecraft:honeycomb"), 0);
+        assert_eq!(lying(h.world(), "minecraft:honeycomb"), 1);
+
+        let out = h.state(
+            "minecraft:campfire",
+            &[("extinguished", StateValue::Byte(1))],
+        );
+        set_block(h.world(), FRONT, out, false);
+        loaded(
+            h,
+            "minecraft:dispenser",
+            &[("minecraft:flint_and_steel", 1)],
+        );
+        fire(h);
+        let lit = h.state(
+            "minecraft:campfire",
+            &[("extinguished", StateValue::Byte(0))],
+        );
+        assert_eq!(block_at(h.world(), FRONT.into()), Some(lit));
+
+        let air = h.state("minecraft:air", &[]);
+        set_block(h.world(), FRONT, air, false);
+        loaded(h, "minecraft:dispenser", &[("minecraft:fire_charge", 1)]);
+        fire(h);
+        assert_eq!(count(h, AT, "minecraft:fire_charge"), 0);
+        assert!(
+            spawned(h)
+                .iter()
+                .any(|(actor, _)| actor == "minecraft:small_fireball")
+        );
+    });
+}
+
+/// Glowstone charges an anchor up to its fourth charge and is kept then; a carved
+/// pumpkin finishes a golem, and pops out where there is none to finish.
+#[test]
+fn glowstone_charges_an_anchor_and_a_pumpkin_builds_a_golem() {
+    with_world(GameMode::Survival, |h| {
+        let anchor = |h: &mut Harness, charge| {
+            h.state(
+                "minecraft:respawn_anchor",
+                &[("respawn_anchor_charge", StateValue::Int(charge))],
+            )
+        };
+        let (three, full) = (anchor(h, 3), anchor(h, 4));
+        set_block(h.world(), FRONT, three, false);
+        loaded(h, "minecraft:dispenser", &[("minecraft:glowstone", 3)]);
+        fire(h);
+        assert_eq!(block_at(h.world(), FRONT.into()), Some(full));
+        assert_eq!(count(h, AT, "minecraft:glowstone"), 2);
+        fire(h);
+        assert_eq!(count(h, AT, "minecraft:glowstone"), 2);
+        assert_eq!(lying(h.world(), "minecraft:glowstone"), 0);
+
+        let air = h.state("minecraft:air", &[]);
+        set_block(h.world(), FRONT, air, false);
+        loaded(h, "minecraft:dispenser", &[("minecraft:carved_pumpkin", 2)]);
+        fire(h);
+        assert_eq!(count(h, AT, "minecraft:carved_pumpkin"), 1);
+        assert_eq!(lying(h.world(), "minecraft:carved_pumpkin"), 1);
+
+        let snow = h.state("minecraft:snow", &[]);
+        for down in 1..=2 {
+            set_block(h.world(), FRONT - IVec3::Y * down, snow, false);
+        }
+        fire(h);
+        assert_eq!(count(h, AT, "minecraft:carved_pumpkin"), 0);
+        assert_eq!(lying(h.world(), "minecraft:carved_pumpkin"), 1);
+        assert_eq!(h.block_name(FRONT), "minecraft:air");
+        assert!(
+            spawned(h)
+                .iter()
+                .any(|(actor, _)| actor == "minecraft:snow_golem")
+        );
+    });
+}
+
+/// A dispenser triggered as its chunk goes away fires once when that is back.
+#[test]
+fn a_shot_waits_for_its_chunk() {
+    use crate::world::ecs::ChunkData;
+    with_world(GameMode::Survival, |h| {
+        loaded(h, "minecraft:dispenser", &[("minecraft:stone", 2)]);
+        triggered(h.world(), AT);
+        h.tick(1);
+        let chunk = crate::server::game::block_actors::chunk_entity(h.world(), AT).unwrap();
+        let data = h.world().entity_mut(chunk).take::<ChunkData>().unwrap();
+        h.tick(8);
+        h.world().entity_mut(chunk).insert(data);
+        assert_eq!(count(h, AT, "minecraft:stone"), 2);
+        h.tick(2);
+        assert_eq!(count(h, AT, "minecraft:stone"), 1);
+        h.tick(8);
+        assert_eq!(count(h, AT, "minecraft:stone"), 1);
+    });
+}

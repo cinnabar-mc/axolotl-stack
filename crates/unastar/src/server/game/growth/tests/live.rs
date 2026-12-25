@@ -88,10 +88,21 @@ fn held(h: &mut Replay) -> u8 {
 /// Whether `sent` changes the block at `pos` to `block`.
 fn shows(h: &mut Replay, sent: &[McpePacketData], pos: IVec3, block: u32) -> bool {
     let wire = block_network_ids(h.world()).to_wire(block);
-    sent.iter().any(|packet| {
-        matches!(packet, McpePacketData::UpdateBlockPacket(update)
-            if update.block_runtime_id == wire
-                && update.block_position == BlockPos { x: pos.x, y: pos.y, z: pos.z })
+    let at = BlockPos {
+        x: pos.x,
+        y: pos.y,
+        z: pos.z,
+    };
+    sent.iter().any(|packet| match packet {
+        McpePacketData::UpdateBlockPacket(update) => {
+            update.block_runtime_id == wire && update.block_position == at
+        }
+        McpePacketData::UpdateSubChunkBlocksPacket(batch) => batch
+            .blocks_changed
+            .blocks_changed_standards
+            .iter()
+            .any(|block| block.runtime_id == wire && block.pos == at),
+        _ => false,
     })
 }
 

@@ -327,11 +327,8 @@ impl LootTable {
                 conditions(&entry.conditions, &mut refused);
                 for function in &entry.functions {
                     conditions(&function.conditions, &mut refused);
-                    match &function.kind {
-                        LootFunctionKind::Other { name, .. } => {
-                            refused.insert(name);
-                        }
-                        _ => {}
+                    if let LootFunctionKind::Other { name, .. } = &function.kind {
+                        refused.insert(name);
                     }
                 }
                 pools.extend(&entry.nested_pools);

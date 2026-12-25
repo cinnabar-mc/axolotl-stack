@@ -16,20 +16,20 @@ A host call that names no dimension SHALL act in the dimension of the event bein
 ## MODIFIED Requirements
 
 ### Requirement: WIT world contract
-The plugin API SHALL be the WIT package `unastar:plugin@0.3.0`, world `unastar-plugin`, importing the `types` and `host` interfaces and exporting one typed function per lifecycle hook and game event. Player parameters MUST be `borrow<player>`. Host and guest bindings MUST both be generated from the one WIT directory `crates/unastar-api/wit`, so any change to the world is an API change that MUST bump the package version.
+The plugin API SHALL be the WIT package `unastar:plugin@0.4.0`, world `unastar-plugin`, importing the `types` and `host` interfaces and exporting one typed function per lifecycle hook and game event. Player parameters MUST be `borrow<player>`. Host and guest bindings MUST both be generated from the one WIT directory `crates/unastar-api/wit`, so any change to the world is an API change that MUST bump the package version.
 
 #### Scenario: Exported functions
 - **WHEN** the world is inspected
-- **THEN** it exports exactly `on-load`, `on-unload`, `on-tick(tick-id: u64)`, `on-player-join(player, username)`, `on-player-quit(player)`, `on-player-move(player, old-position, new-position)`, `on-player-jump(player)`, `on-player-toggle-sneak(player, is-sneaking)`, `on-player-toggle-sprint(player, is-sprinting)`, `on-player-held-slot-change(player, old-slot, new-slot)`, `on-player-start-break(player, position, face)`, `on-player-item-use(player)`, `on-player-swing(player)`, `on-player-change-dimension(player, from, to)` and `on-timer(timer-id: u64)`
+- **THEN** it exports exactly `on-load`, `on-unload`, `on-tick(tick-id: u64)`, `on-player-join(player, username)`, `on-player-quit(player)`, `on-player-move(player, old-position, new-position)`, `on-player-jump(player)`, `on-player-toggle-sneak(player, is-sneaking)`, `on-player-toggle-sprint(player, is-sprinting)`, `on-player-held-slot-change(player, old-slot, new-slot)`, `on-player-start-break(player, position, face)`, `on-player-item-use(player)`, `on-player-swing(player)`, `on-player-change-dimension(player, from, to)`, `on-timer(timer-id: u64)` and `on-form-response(player, form-id: u32, answer: form-answer)`
 - **AND** the cancellable exports `on-player-chat(player, message)`, `on-block-break(player, position, block-id)`, `on-block-place(player, position, block-id)` and `on-player-interact-block(player, position, face)`, each returning `bool`
 
 #### Scenario: Imported host surface
 - **WHEN** the `host` and `types` interfaces are inspected
 - **THEN** `host` provides `get-tick-id`, `get-tps`, `get-player-count`, `get-spawn`, `get-block`, `set-block`, `get-block-in`, `set-block-in`, `log` and `list-players`
-- **AND** the `player` resource provides `get-name`, `get-uuid`, `get-position`, `get-dimension`, `get-rotation`, `get-health`, `get-max-health`, `get-game-mode`, `send-message`, `teleport`, `teleport-to`, `give-item` and `kick`
+- **AND** the `player` resource provides `get-name`, `get-uuid`, `get-position`, `get-dimension`, `get-rotation`, `get-health`, `get-max-health`, `get-game-mode`, `send-message`, `teleport`, `teleport-to`, `give-item`, `kick`, `show-form` and `close-forms`
 
 #### Scenario: Host instantiates a component built against the world
-- **WHEN** the host instantiates a component that imports `unastar:plugin/types@0.3.0` and `unastar:plugin/host@0.3.0` and exports every function of the world
+- **WHEN** the host instantiates a component that imports `unastar:plugin/types@0.4.0` and `unastar:plugin/host@0.4.0` and exports every function of the world
 - **THEN** instantiation succeeds and each export is callable with canonical-ABI arguments
 
 #### Scenario: Single source of bindings

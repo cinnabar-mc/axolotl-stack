@@ -365,7 +365,21 @@ fn repair_materials_come_from_the_packs() {
         repair("minecraft:iron_spear", "minecraft:iron_ingot"),
         Some((0, 1))
     );
-    assert!(repair("minecraft:wooden_spear", "minecraft:birch_planks").is_some());
+    for (spear, material) in [
+        ("wooden", "birch_planks"),
+        ("stone", "cobblestone"),
+        ("copper", "copper_ingot"),
+        ("golden", "gold_ingot"),
+        ("diamond", "diamond"),
+        ("netherite", "netherite_ingot"),
+    ] {
+        let spear = format!("minecraft:{spear}_spear");
+        assert!(
+            repair(&spear, &format!("minecraft:{material}")).is_some(),
+            "{spear}"
+        );
+        assert_eq!(repair(&spear, "minecraft:stick"), None, "{spear}");
+    }
     // The other items of its tier.
     assert!(repair("minecraft:stone_axe", "minecraft:blackstone").is_some());
     assert!(repair("minecraft:diamond_chestplate", "minecraft:diamond").is_some());
