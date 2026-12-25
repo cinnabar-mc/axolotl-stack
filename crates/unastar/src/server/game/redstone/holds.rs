@@ -3,9 +3,14 @@
 //! These blocks act when power comes, and remember it across a restart. A
 //! circuit can reach into a chunk that is not loaded, where its source cannot
 //! be seen: taken for "no power", that would run the block again when the
-//! chunk comes back. So a loss is held back while the block's circuit touches a
-//! place that is not loaded and, once all of it is there, for the time its
+//! chunk comes back. So a loss is held back while a known part of the block's
+//! circuit is not loaded and, once all of it is there, for the time its
 //! repeaters and torches can need to carry the power through again.
+//!
+//! A block that got no power yet since the server started may be saved as
+//! powered by a source nobody has seen. Until its first power any border of the
+//! loaded world its circuit comes near counts as a missing part. Later it does
+//! not: a circuit at the edge of a lone ticking area works like any other.
 //!
 //! What BDS does with such a circuit is not measured.
 
@@ -33,15 +38,22 @@ pub(super) enum Hold {
     Told,
 }
 
-/// The components whose surroundings are not all loaded and everything
-/// connected to them, worked out once an update when it is asked for.
-pub(super) type Open = Option<HashSet<IVec3>>;
+/// The components with a missing part and everything connected to them, each
+/// worked out once an update when it is asked for.
+#[derive(Debug, Default)]
+pub(super) struct Open {
+    /// A known component beside them is not loaded.
+    known: Option<HashSet<IVec3>>,
+    /// Something beside them is not loaded.
+    border: Option<HashSet<IVec3>>,
+}
 
 impl Redstone {
     /// Another block (or its actor) was put at `pos`: forget whether it was
     /// powered and look at it again.
     pub(crate) fn look_again(&mut self, pos: IVec3) {
         self.powered.remove(&pos);
+        self.lit.remove(&pos);
         self.held.insert(pos, Hold::Told);
         self.frontier.push(pos);
     }
@@ -61,8 +73,18 @@ impl Redstone {
             Some(Hold::Open(until) | Hold::Settling(until)) if self.now < until => return true,
             _ => {}
         }
+        let lit = self.lit.contains(&pos);
+        let open = if lit {
+            &mut open.known
+        } else {
+            &mut open.border
+        };
         let open = open.get_or_insert_with(|| {
-            let edge = |at: &IVec3| world.block_at(*at).is_some() && beside_unloaded(world, *at);
+            let edge = |at: &IVec3| {
+                world.block_at(*at).is_some()
+                    && beside_unloaded(world, *at)
+                    && (!lit || self.beside_missing(world, table, *at))
+            };
             let edges = self.components.iter().copied().filter(edge).collect();
             self.connected(world, table, edges)
         });
@@ -91,6 +113,21 @@ impl Redstone {
         };
         self.held.insert(pos, hold);
         true
+    }
+
+    /// Whether a known component one of [`Redstone::discover`]'s steps from the
+    /// one at `from` is not loaded.
+    fn beside_missing(&self, world: &(impl Circuit + ?Sized), table: &Table, from: IVec3) -> bool {
+        let missing = |at: IVec3| self.components.contains(&at) && world.block_at(at).is_none();
+        let steps = (-1..=1)
+            .flat_map(|x| (-1..=1).flat_map(move |y| (-1..=1).map(move |z| IVec3::new(x, y, z))));
+        steps.map(|step| from + step).any(|at| {
+            // A block that is not loaded may have carried the power.
+            let carries = world
+                .block_at(at)
+                .is_none_or(|state| table.get(state).conductor);
+            missing(at) || carries && FACES.iter().any(|face| missing(at + face.offset()))
+        })
     }
 
     /// The known, loaded components connected to those in `from`, themselves

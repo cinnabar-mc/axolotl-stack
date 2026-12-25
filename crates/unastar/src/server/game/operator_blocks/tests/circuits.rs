@@ -133,6 +133,66 @@ fn a_source_out_of_sight_is_not_a_loss_of_power() {
     }
 }
 
+/// A server whose only loaded chunk is (0, 0), with a command block of `mode`
+/// at [`POWERED`], beside its border, that puts gold.
+fn lone_chunk(mode: u32) -> Harness {
+    let mut h = Harness::new();
+    let op = h.player_at("Op", true, glam::DVec3::new(12.5, 64.0, 8.5));
+    *h.world().get_mut::<GameMode>(op).unwrap() = GameMode::Creative;
+    let block = state("minecraft:command_block", &[]);
+    set_block(h.world(), POWERED, block, false);
+    let packet = edit(POWERED, mode, "setblock 10 70 10 gold_block");
+    assert_eq!(command_block_update(h.world(), op, &packet), Ok(()));
+    h
+}
+
+/// Beside chunks that were never loaded a clock runs an impulse block with
+/// every pulse.
+#[test]
+fn a_clock_at_the_border_of_the_loaded_world_keeps_running() {
+    let mut h = lone_chunk(IMPULSE);
+    for pulse in 0..4 {
+        let source = state("minecraft:redstone_block", &[]);
+        set_block(h.world(), POWERED + IVec3::X, source, false);
+        tick(&mut h, 8);
+        assert!(ran(&mut h), "pulse {pulse}");
+        let air = state("minecraft:air", &[]);
+        set_block(h.world(), POWERED + IVec3::X, air, false);
+        tick(&mut h, 8);
+        assert!(!ran(&mut h), "after pulse {pulse}");
+    }
+}
+
+/// There a repeating block stops when its lever is switched off or gone.
+#[test]
+fn a_lever_at_the_border_of_the_loaded_world_stops_a_repeating_block() {
+    let lever = |on| {
+        state(
+            "minecraft:lever",
+            &[
+                ("lever_direction", StateValue::Str("up_north_south")),
+                ("open_bit", StateValue::Byte(on)),
+            ],
+        )
+    };
+    for off in [lever(0), state("minecraft:air", &[])] {
+        let mut h = lone_chunk(REPEATING);
+        let at = POWERED + IVec3::X;
+        let stone = state("minecraft:stone", &[]);
+        set_block(h.world(), at - IVec3::Y, stone, false);
+        set_block(h.world(), at, lever(1), false);
+        tick(&mut h, 8);
+        assert!(ran(&mut h));
+        tick(&mut h, 4);
+        assert!(ran(&mut h), "it repeats");
+        set_block(h.world(), at, off, false);
+        tick(&mut h, 8);
+        ran(&mut h);
+        tick(&mut h, 40);
+        assert!(!ran(&mut h), "it repeats without power");
+    }
+}
+
 /// A repeating block copied while it was powered does not repeat where there
 /// is no power, though the circuit knew the block it replaces; it does once
 /// power comes.
