@@ -130,7 +130,7 @@ async fn dial(
     let dialer = NetherNetDialer::connect_with_signaling(signaling, config);
     let stream = dialer.dial(format!("http://{door}")).await;
     let stream = stream.map_err(|error| JolyneError::Transport(Box::new(error)))?;
-    BedrockStream::from_transport(
+    BedrockStream::<Handshake, Client, _>::from_transport(
         NetherNetTransport::new(stream),
         jolyne::ClientConfig::default(),
     )
@@ -336,7 +336,7 @@ async fn dial_lan(
     let dialer = NetherNetDialer::connect_with_signaling(discovery, config);
     let stream = dialer.dial(server.to_string()).await;
     let stream = stream.map_err(|error| JolyneError::Transport(Box::new(error)))?;
-    BedrockStream::from_transport(
+    BedrockStream::<Handshake, Client, _>::from_transport(
         NetherNetTransport::new(stream),
         jolyne::ClientConfig::default(),
     )

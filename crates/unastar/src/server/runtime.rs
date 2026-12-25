@@ -789,7 +789,7 @@ fn spawn_accept_loop<L>(
     state: Arc<AcceptLoopState>,
 ) -> tokio::task::JoinHandle<()>
 where
-    L: RawListener + 'static,
+    L: RawListener + Sync + 'static,
     L::Transport: Send + 'static,
 {
     tokio::spawn(async move {
