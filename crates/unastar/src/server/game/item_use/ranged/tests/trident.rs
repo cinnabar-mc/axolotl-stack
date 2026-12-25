@@ -180,6 +180,20 @@ fn a_spin_is_the_release() {
     r.ticks(3);
     assert!(!spin(&mut r));
     assert_eq!(durability_damage(&r.slot(0)), 1);
+    // Nor is it free for who uses something else in the same tick.
+    r.send(UseRequest::UseAir);
+    r.ticks(12);
+    assert!(spin(&mut r));
+    let world = r.world();
+    let mut main = world.get_mut::<MainInventory>(player).unwrap();
+    main.0.set_item(1, trident(&[])).unwrap();
+    world.get_mut::<HeldSlot>(player).unwrap().0 = 1;
+    r.send(UseRequest::UseAir);
+    r.ticks(1);
+    assert_eq!(durability_damage(&r.slot(0)), 2);
+    assert_eq!(durability_damage(&r.slot(1)), 0);
+    r.world().get_mut::<HeldSlot>(player).unwrap().0 = 0;
+    r.ticks(1);
     // A draw given up has no push left.
     r.send(UseRequest::UseAir);
     r.ticks(12);
