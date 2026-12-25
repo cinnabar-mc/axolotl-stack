@@ -2,7 +2,7 @@
 
     python tools/bds-sweep/village_world.py make SERVER_EXE FOLDER [--minutes 21]    our server makes the world, no BDS
     python tools/bds-sweep/village_world.py native FOLDER [--minutes 21]             BDS makes the same one, called `native`
-    python tools/bds-sweep/village_world.py bds FOLDER COPY [--ticks 200]            BDS plays a copy of it, called COPY
+    python tools/bds-sweep/village_world.py bds FOLDER COPY [--ticks 200] [--of WORLD]    BDS plays a copy of it (or of WORLD), called COPY
     python tools/bds-sweep/village_world.py ours SERVER_EXE FOLDER COPY              our server plays that copy again
     python tools/bds-sweep/village_world.py dump WORLD                               every `VILLAGE_` record and every villager, golem and cat, a leaf a line
     python tools/bds-sweep/village_world.py diff WORLD WORLD                         what the second one has of the first: by record, leaf by leaf
@@ -266,18 +266,18 @@ def visit_fletcher(say) -> None:
     time.sleep(1)
 
 
-def bds(folder: Path, copy: str, ticks: int) -> None:
+def bds(folder: Path, copy: str, ticks: int, of: str) -> None:
     import bds_runtime
     world = bds_runtime.SERVER / 'worlds' / copy
     shutil.rmtree(world, ignore_errors=True)
-    shutil.copytree(folder / 'worlds' / LEVEL, world)
+    shutil.copytree(folder / 'worlds' / of, world)
     log = folder / f'{copy}.log'
     try:
         with bds_runtime.Bds(properties(copy), log, endstone=False) as server:
             player = client(bds_runtime.ADDR, folder / f'{copy}-client.log')
             try:
                 server.wait_for(r'Player Spawned', 60)
-                server.command(f'tp {PLAYER} {BETWEEN}.5 {ground(copy)} 0.5')
+                server.command(f'tp {PLAYER} {BETWEEN}.5 {ground(of)} 0.5')
                 time.sleep(ticks / 20)
                 for line in ('testfor @e[type=iron_golem]', 'testfor @e[type=cat]', 'testfor @e[type=villager_v2]'):
                     server.command(line)
@@ -313,7 +313,7 @@ def ours(exe: Path, folder: Path, copy: str) -> None:
 
 
 def dump(world: Path) -> dict[str, list[str]]:
-    """Every village record by its key and every actor of a village by its name, a leaf a line; where an actor is and how it moves is left out."""
+    """Every village record by its key and every actor of a village by its name, a leaf a line; where an actor is, how it moves and the key it is stored under are left out."""
     found = {}
     for key, value in sorted(leveldb_read.read_db(world / 'db').items()):
         if key.startswith(b'VILLAGE_'):
@@ -323,7 +323,7 @@ def dump(world: Path) -> dict[str, list[str]]:
             record = le_nbt.plain(tag)
             if record.get('identifier') in ('minecraft:villager_v2', 'minecraft:iron_golem', 'minecraft:cat'):
                 found[f'{record["identifier"][10:]} {record.get("CustomName") or record.get("UniqueID")}'] = [
-                    line for line in le_nbt.flat(tag) if not re.match(r'(Pos|Motion|Rotation|FallDistance|BodyRot|OnGround|Air)\b', line)]
+                    line for line in le_nbt.flat(tag) if not re.match(r'(Pos|Motion|Rotation|FallDistance|BodyRot|OnGround|Air|internalComponents)\b', line)]
     return found
 
 
@@ -378,18 +378,20 @@ def named(records: dict[str, list[str]]) -> dict[str, dict[str, str]]:
 
 
 def main() -> None:
+    sys.stdout.reconfigure(encoding='utf-8', errors='backslashreplace')
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('command', choices=['make', 'native', 'bds', 'ours', 'dump', 'diff', 'sum'])
     parser.add_argument('what', nargs='+')
     parser.add_argument('--minutes', type=float, default=21)
     parser.add_argument('--ticks', type=int, default=200)
+    parser.add_argument('--of', default=LEVEL)
     args = parser.parse_args()
     if args.command == 'make':
         make(Path(args.what[0]).resolve(), Path(args.what[1]).resolve(), args.minutes)
     elif args.command == 'native':
         native(Path(args.what[0]).resolve(), args.minutes)
     elif args.command == 'bds':
-        bds(Path(args.what[0]).resolve(), args.what[1], args.ticks)
+        bds(Path(args.what[0]).resolve(), args.what[1], args.ticks, args.of)
     elif args.command == 'ours':
         ours(Path(args.what[0]).resolve(), Path(args.what[1]).resolve(), args.what[2])
     elif args.command == 'dump':
