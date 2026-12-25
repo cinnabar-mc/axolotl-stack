@@ -4,10 +4,11 @@
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
-use zuri_nbt::{NBTTag, encoding::LittleEndian, tag};
+use zuri_nbt::{NBTTag, tag};
 
 use super::load::{ActorDecodeError, RestoreError, restore_mob};
 use super::save::{encode_mob, list};
+use crate::item::nbt::DiskNbt;
 
 /// The record's tags a bucket keeps: its component groups (size, variant and
 /// colours are groups), health, colour, properties, growth and the pause after
@@ -42,7 +43,7 @@ const HOUSED: [&str; 11] = [
 
 fn record(world: &World, mob: Entity, unique_id: i64) -> Option<tag::Compound> {
     let bytes = encode_mob(world, mob, unique_id);
-    match NBTTag::read(&mut &bytes[..], LittleEndian) {
+    match NBTTag::read(&mut &bytes[..], DiskNbt) {
         Ok(NBTTag::Compound(record)) => Some(record),
         _ => None,
     }
@@ -112,7 +113,7 @@ fn release(
     );
     let mut bytes = Vec::new();
     NBTTag::Compound(fields.into())
-        .write(&mut bytes, LittleEndian)
+        .write(&mut bytes, DiskNbt)
         .map_err(|_| {
             RestoreError::Decode(ActorDecodeError::WrongType {
                 name: "kept record",
