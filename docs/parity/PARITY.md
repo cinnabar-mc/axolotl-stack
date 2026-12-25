@@ -2366,7 +2366,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - an item left in the table is offered enchantments again when the window opens, after its content: `crafting.enchanting`
 - an item whose pack is gone is kept with its name, shown as minecraft:unknown, and stacks no higher than it was found; what BDS does with one is not measured: `platform.addons`
 - an item with a curse is refused: `crafting.grindstone`
-- an observer's pulse, the power a door, bell or TNT last acted on and a comparator's strength are in no list of BDS that was seen: they are in a record of ours, which BDS does not know: `world.block_updates`
+- an observer's pulse, the power a door, bell or TNT last acted on, a comparator's strength and what liquids are to do where none is stored (harden concrete powder) are in no list of BDS that was seen: they are in a record of ours, which BDS does not know: `world.block_updates`
 - an offer without enchantments is refused: `crafting.enchanting`
 - another rod in the hand keeps the hook out: `player.fishing`
 - anvils, grindstones, looms, smithing and cartography tables, stonecutters and beacons keep what lies in them when their window closes, as every screen that was measured does: `player.inventory`

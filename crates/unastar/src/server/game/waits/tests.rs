@@ -30,11 +30,13 @@ fn put(chunk: &mut Chunk, pos: IVec3, name: &str) -> u32 {
 #[test]
 fn waits_come_back_as_they_were_stored() {
     let mut chunk = chunk();
-    let [lava, gravel, fire] = [1, 2, 3].map(|up| AT + IVec3::Y * up);
+    let [lava, gravel, fire, powder] = [1, 2, 3, 4].map(|up| AT + IVec3::Y * up);
     put(&mut chunk, AT, "minecraft:observer");
     put(&mut chunk, lava, "minecraft:lava");
     put(&mut chunk, gravel, "minecraft:gravel");
     put(&mut chunk, fire, "minecraft:fire");
+    // Water came beside it: it hardens in the next tick, and holds no liquid.
+    put(&mut chunk, powder, "minecraft:red_concrete_powder");
     let waiting = vec![
         (AT, Wait::Look, 7),
         (AT, Wait::Look, 30),
@@ -42,9 +44,10 @@ fn waits_come_back_as_they_were_stored() {
         (lava, Wait::Liquid, 12),
         (gravel, Wait::Fall, 1),
         (fire, Wait::Fire, 33),
+        (powder, Wait::Liquid, 1),
     ];
     store(&mut chunk, &waiting, None);
-    assert_eq!(chunk.block_entities().len(), 1, "the pulse");
+    assert_eq!(chunk.block_entities().len(), 2, "the pulse and the powder");
     let pending = chunk.pending_ticks();
     let ticks = |list: &[PendingTick]| list.iter().map(|tick| tick.ticks).collect::<Vec<_>>();
     assert_eq!(ticks(&pending.queued), [1, 7, 12, 30]);
@@ -101,6 +104,22 @@ fn the_waits_of_bds_are_kept_and_caught_up_with() {
     put(&mut chunk, cut, "minecraft:water");
     store(&mut chunk, &[], Some(&unused));
     assert_eq!(chunk.pending_ticks().random, [wait(kelp, 9_000)]);
+}
+
+/// A tick of concrete powder in a world of BDS is for its fall and its hardening alike.
+#[test]
+fn powder_of_bds_falls_or_hardens() {
+    let mut chunk = chunk();
+    let state = put(&mut chunk, AT, "minecraft:red_concrete_powder");
+    let queued = vec![PendingTick {
+        pos: AT,
+        state,
+        ticks: 2,
+    }];
+    let random = Vec::new();
+    chunk.set_pending_ticks(PendingTicks { queued, random });
+    let both = [(AT, Wait::Liquid, 2), (AT, Wait::Fall, 2)];
+    assert_eq!(taken(&mut chunk), both);
 }
 
 /// The worlds we saved before had every wait in an actor.
