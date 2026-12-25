@@ -1032,7 +1032,7 @@ impl Herd {
                     }
                 }
             }
-            51..64 => {
+            51..71 => {
                 let unloaded = self.chunks(false);
                 if let Some((x, z)) = self.one_of(&unloaded) {
                     // Loading waits for the chunk's write.
@@ -1040,7 +1040,7 @@ impl Herd {
                     self.live.load_chunk(x, z);
                 }
             }
-            64..76 => {
+            71..78 => {
                 // Up to two chunks in one tick.
                 for _ in 0..2 {
                     if let Some((x, z)) = self.one_of(&loaded) {
@@ -1049,11 +1049,11 @@ impl Herd {
                     }
                 }
             }
-            76..82 => {
+            78..83 => {
                 let stall = self.random.gen_bool(0.5);
                 self.store.stall(stall);
             }
-            82..86 => {
+            83..86 => {
                 let refuse = self.random.gen_bool(0.3);
                 self.store.refuse(refuse);
             }
