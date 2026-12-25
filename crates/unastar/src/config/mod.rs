@@ -404,8 +404,8 @@ pub struct ServerConfigFile {
     /// Operators may use commands that cheat (BDS `allow-cheats`). Those of the console
     /// always work; `/changesetting` changes it while the server runs.
     pub allow_cheats: bool,
-    /// "none", "dropped" (nobody's chat reaches anybody) or "disabled" (only operators
-    /// chat) (BDS `chat-restriction`).
+    /// "none", "dropped" (nobody's chat reaches anybody) or "disabled" (clients
+    /// offer no chat either) (BDS `chat-restriction`).
     pub chat_restriction: ChatRestriction,
     /// Clients are told to ignore other players when they touch the world (BDS
     /// `disable-player-interaction`; as there, only the client keeps to it).

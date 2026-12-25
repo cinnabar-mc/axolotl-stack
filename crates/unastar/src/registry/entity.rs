@@ -83,8 +83,8 @@ impl EntityRegistry {
 
     /// Lists an actor of a pack after the others, with the next number.
     ///
-    /// Provisional: the number, the empty base identifier and that it has no
-    /// spawn egg, which is not made yet.
+    /// Measured: the number, the base identifier, which without a class is a bare
+    /// `minecraft:`, and that a spawnable one has a spawn egg.
     pub(super) fn register_addon(&mut self, definition: &ActorDefinition) {
         let last = self.iter().map(|entity| entity.runtime_id).max();
         let collision = definition.components.get("minecraft:collision_box");
@@ -93,8 +93,12 @@ impl EntityRegistry {
             id: self.len() as u32,
             runtime_id: last.map_or(1, |last| last + 1),
             string_id: definition.identifier().to_owned(),
-            base_identifier: String::new(),
-            has_spawn_egg: false,
+            base_identifier: definition
+                .description
+                .runtime_identifier
+                .clone()
+                .unwrap_or_else(|| "minecraft:".to_owned()),
+            has_spawn_egg: definition.description.is_spawnable,
             name: entity_display_name(definition.identifier()),
             spawn_category: definition.description.spawn_category.clone(),
             is_spawnable: definition.description.is_spawnable,

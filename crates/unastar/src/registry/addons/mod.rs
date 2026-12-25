@@ -66,7 +66,7 @@ const MAX_DOCUMENTS: usize = 20_000;
 const MAX_NAME_BYTES: usize = 200;
 /// The legacy number of the first block of a pack, and that of which its item's
 /// network number is what is missing to it: `minecraft:black_concrete_slab` is block 1473
-/// and item -1218. Provisional: the first number.
+/// and item -1218. They follow the names of the blocks.
 const FIRST_BLOCK_NUMBER: i32 = 10_000;
 const LAST_BLOCK_ITEM: i32 = 255;
 /// Its definition is read in many places that do not know packs, and only what
@@ -93,7 +93,8 @@ pub struct Addons {
     trades: BTreeMap<String, unastar_rules::trade::TradeTable>,
     spawn_rules: BTreeMap<String, SpawnRuleFile>,
     recipes: BTreeMap<String, PackRecipe>,
-    items: BTreeMap<String, PackItem>,
+    /// With the place of each document among those of all packs.
+    items: BTreeMap<String, (usize, PackItem)>,
     blocks: BTreeMap<String, PackBlock>,
     /// What is new, for the creative inventory.
     shown: Vec<Shown>,
@@ -211,7 +212,8 @@ impl Addons {
                     parse_item_document(origin, &document).map_err(|error| error.to_string())?;
                 check_identifier(&decoded.identifier).map_err(refuse)?;
                 let identifier = decoded.identifier.clone();
-                self.items.entry(identifier).or_insert(decoded);
+                let place = self.items.len();
+                self.items.entry(identifier).or_insert((place, decoded));
             }
             "blocks" => {
                 let block = blocks::parse(origin, &document).map_err(refuse)?;
@@ -364,7 +366,11 @@ impl Addons {
             .collect();
         let mut next = vanilla.iter().map(|item| item.network_id()).max();
         let mut wanted = Vec::new();
-        for (identifier, item) in std::mem::take(&mut self.items) {
+        // Measured: numbered and shown in the order of their files, unlike blocks and
+        // entities, which go by their names.
+        let mut packs: Vec<_> = std::mem::take(&mut self.items).into_iter().collect();
+        packs.sort_by_key(|(_, (place, _))| *place);
+        for (identifier, (_, item)) in packs {
             match self.item_row(&vanilla, &documents, &item, &mut next) {
                 Ok(row) => {
                     if let Some(row) = &row

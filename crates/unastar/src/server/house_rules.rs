@@ -4,7 +4,7 @@
 //! Some are only told to the client in `StartGame` (skins, touching other players): BDS
 //! says so itself. The others the server keeps to whatever a client sends.
 
-use bevy_ecs::prelude::{Entity, World};
+use bevy_ecs::prelude::World;
 use jolyne::valentine::StartGamePacket;
 use jolyne::valentine::types::EnumsChatRestrictionLevel;
 use serde::{Deserialize, Serialize};
@@ -12,7 +12,6 @@ use serde::{Deserialize, Serialize};
 #[cfg(test)]
 mod tests;
 
-use crate::command::Operator;
 use crate::command::exec::ServerSettings;
 use crate::server::game::join::FOLLOWS_DEFAULT;
 use crate::server::game::types::ServerConfigResource;
@@ -23,9 +22,9 @@ use crate::server::game::types::ServerConfigResource;
 pub enum ChatRestriction {
     #[default]
     None,
-    /// Nobody's messages reach anybody; who writes is told so.
+    /// Nobody's messages reach anybody, and nobody is told so.
     Dropped,
-    /// Only operators chat; the others do not even see the screen.
+    /// The same, and clients are told to offer no chat.
     Disabled,
 }
 
@@ -102,16 +101,8 @@ pub fn cheats_allowed(world: &World) -> bool {
         .unwrap_or_else(|| HouseRules::of(world).allow_cheats)
 }
 
-/// Whether what `player` writes reaches nobody.
-pub fn is_muted(world: &World, player: Entity) -> bool {
-    restricts(world, world, player)
-}
-
-/// [`is_muted`] for a `player` of the dimension `there`; `world` has the settings.
-pub fn restricts(world: &World, there: &World, player: Entity) -> bool {
-    match HouseRules::of(world).chat_restriction {
-        ChatRestriction::None => false,
-        ChatRestriction::Dropped => true,
-        ChatRestriction::Disabled => there.get::<Operator>(player).is_none(),
-    }
+/// Whether what players write reaches nobody. Measured: `Disabled` differs from
+/// `Dropped` only in what the client does with it, and neither spares operators.
+pub fn restricts(world: &World) -> bool {
+    HouseRules::of(world).chat_restriction != ChatRestriction::None
 }

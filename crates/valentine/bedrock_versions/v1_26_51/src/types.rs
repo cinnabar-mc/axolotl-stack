@@ -8770,35 +8770,34 @@ impl Default for EnumsSharedTypesv12190CameraPresetAudioListener {
 pub enum EnumsCameraAimAssistTargetMode {
     Angle,
     Distance,
-    Unknown(i32),
+    Unknown(u8),
 }
 impl crate::bedrock::codec::BedrockSized for EnumsCameraAimAssistTargetMode {
     fn encoded_size(&self) -> usize {
-        let _val: i32 = match self {
+        let _val: u8 = match self {
             EnumsCameraAimAssistTargetMode::Angle => 0,
             EnumsCameraAimAssistTargetMode::Distance => 1,
             EnumsCameraAimAssistTargetMode::Unknown(v) => *v,
         };
-        4usize
+        1usize
     }
 }
 impl crate::bedrock::codec::BedrockCodec for EnumsCameraAimAssistTargetMode {
     type Args = ();
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
-        let val: i32 = match self {
+        let val: u8 = match self {
             EnumsCameraAimAssistTargetMode::Angle => 0,
             EnumsCameraAimAssistTargetMode::Distance => 1,
             EnumsCameraAimAssistTargetMode::Unknown(v) => *v,
         };
-        crate::bedrock::codec::I32LE(val as i32).encode(buf)
+        val.encode(buf)
     }
+    #[inline]
     fn decode<B: bytes::Buf>(
         buf: &mut B,
         _args: Self::Args,
     ) -> Result<Self, crate::bedrock::error::DecodeError> {
-        let raw =
-            <crate::bedrock::codec::I32LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
-        let val = raw.0 as i32;
+        let val = <u8 as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         match val {
             0 => Ok(EnumsCameraAimAssistTargetMode::Angle),
             1 => Ok(EnumsCameraAimAssistTargetMode::Distance),

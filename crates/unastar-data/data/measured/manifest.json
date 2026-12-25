@@ -7811,6 +7811,45 @@
     }
    ]
   },
+  "packs": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "packs.json",
+     "rows": 20,
+     "sha256": "b360fdae8c381b6e5093be20edc310cc243fa1d470f0d2e36b9c3b389728a69e"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 6690f0e87e490a24c09857e6960163fc89b0ede9",
+   "method": "K1: the packs of tools/bds-sweep/packs and single settings, played with scripted clients (player_script.py); numbers and definitions from StartGame, ItemRegistry, AvailableActorIdentifiers and CreativeContent",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "packs-new-20261225T203120Z",
+     "items": 20
+    },
+    {
+     "dir": "packs-cameras-20261225T203017Z",
+     "items": 20
+    },
+    {
+     "dir": "packs-nocheats-20261225T201550Z",
+     "items": 20
+    },
+    {
+     "dir": "packs-chat-dropped-20261225T201636Z",
+     "items": 20
+    },
+    {
+     "dir": "packs-chat-disabled-20261225T201713Z",
+     "items": 20
+    },
+    {
+     "dir": "packs-closed-20261225T201847Z",
+     "items": 20
+    }
+   ]
+  },
   "pick_names": {
    "bds_version": "1.26.51",
    "files": [

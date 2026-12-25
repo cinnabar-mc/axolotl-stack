@@ -192,3 +192,35 @@ Fixture: `crates/unastar-data/data/measured/mobs/pushed.json`, read by `crates/u
 - **A player six blocks off** (`meetings.json`): who attacks one that stands there, who only one that hit it, with what, for how much and how often; a melee repeats every 20 ticks but for hoglins (40), ravagers (31), magma cubes and slimes (17 to 33), and wolves (31). Who holds what it likes has it at 1.8 to 2.4 blocks
   within 60 to 240 ticks. Happy ghasts, both nautiluses (on land) and tadpoles did not come.
 - **Two mobs in a pen** (`pairs.json`, 1,560 pairs, 300 ticks): 65 came to blows in both runs. A zoglin strikes all but creepers; golems strike skeletons, zombies, piglins and wither skeletons; most others only whom their definition names.
+
+## M7. Swimmers
+
+`technical.py run pool | swim_acts --repeat 2`, then `backlog_tables.py swimmers`, `swim-acts`; read by `measured_swims.rs`. Pools of 16 by 16 blocks, 8 deep, with a shore; nobody near.
+
+- **Speeds**: fish go 0.049 to 0.071 a tick, squids drift at 0.015 and flee at 0.088, a nautilus charges at 1.2 a tick for three.
+- **Pufferfish** puff at 2 and 44 ticks after somebody comes within 2.8 blocks (3.2 is too far) and go back 63 and 104 ticks after it left; not for a cod.
+- **Axolotls** play dead always below 8 health; above it one time in three, if the damage is more than a whole number drawn from 0 to 2. 200 ticks, with Regeneration I. Mended.
+- **Drying out** hurts every 10 ticks from the end of the timer. A wet slab is as good as water.
+- **Guardians** do not fire at 3.5 blocks or nearer; elders do. 5 and no magic damage on Normal at a squid.
+- **Frogs** eat a small slime or magma cube 55 to 78 ticks after it comes; drowned, zombies and husks break a turtle egg 137 ticks after they began.
+- **Not asked**: players beside swimmers, beams at players by difficulty, dolphins with boats and treasure, turtles' homes, breaching.
+
+## K1. Packs and `server.properties`
+
+`player_script.py scripts/packs-*.txt`, then `pack_tables.py` (`packs.json`); read by `registry/addons/tests/measured.rs`, `privilege_tests/house.rs` and `config/properties/tests.rs`.
+
+- **Two packs with one document**: the first of the world's list counts, whole; the log names the other. A pack for game 1.99.0 is left out with an error and the world starts. A listed version that is not there is left out too, and nobody is offered another.
+- **Items** are numbered in the order of their files and stand before BDS's own data-driven ones, which move up; blocks (from 10,000) and entities in the order of their names; spawn eggs last. Commands take only whole names.
+- **Entities**: `bid` is the class, or a bare `minecraft:` without one; nine attributes with or without.
+- **Blocks**: the first value of each state is the default, also of traits (south, down, bottom). `minecraft:cardinal_direction` is where the player looks, turned by the offset. Stone takes the place of a `minecraft:replaceable` block. A
+  `redstone_conductor: true` block over a torch lights no lamp beside it; stone does.
+- **Item components**: `block_placer` with `use_on` places on those blocks alone; `throwable` with `launch_power_scale` 1 and a snowball flies at 1.5.
+- **Cameras**: presets are read from `cameras/presets` and told after the vanilla ones, also with aim assist. A `minecraft:camera_spline` in `cameras/splines` is refused (`minecraft:camera_custom_splines` is expected), one in `camera/splines` is passed over without a word;
+  `CameraSpline` stayed empty. `/camera play_spline` sends the instruction for any name all the same.
+- **Resource packs**: chunks of 102,400 bytes. `ResourcePacksInfo` gives a folder's files' bytes, `ResourcePackDataInfo` those of the archive: they differ, and a client has to take that.
+- **Seeds**: text has Java's hash; numbers up to 64 bits are kept.
+- **`allow-cheats=false`**: `commands.generic.disabled`, also for a member who may not use the command anyway. The console may everything.
+- **`chat-restriction`**: `Dropped` and `Disabled` alike: nobody's chat arrives, an operator's neither, and nobody is told; `/me`, `/tell`, `/say` answer `permissions.chatmute`.
+- **`allow-player-joining=false`**: `Disconnect` with reason 118 and no text.
+- **`force-gamemode`**: true or false, who was put into creative by `/gamemode` comes back in creative. **`player-idle-timeout=1`**: in three minutes nobody of seven was kicked, operators or members, not even who sent nothing but standing still. Both may need
+  something the scripted client lacks (it is not signed in), so ours was left as it is.

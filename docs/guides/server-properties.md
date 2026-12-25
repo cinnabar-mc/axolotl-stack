@@ -24,7 +24,7 @@ read too, at every start, so an existing server folder works. The rules
 | `online-mode` | `server.online_mode` | while it is off every start warns, and names the file that turned it off |
 | `allow-list` | `server.allow_list` | |
 | `allow-player-joining` | `server.allow_player_joining` | off: nobody comes in |
-| `chat-restriction` | `server.chat_restriction` | `Dropped`: nobody's chat reaches anybody; `Disabled`: only operators chat. `/me` and `/tell` count as chat |
+| `chat-restriction` | `server.chat_restriction` | `Dropped`: nobody's chat reaches anybody, and nobody is told; `Disabled`: the same, and clients are told to offer no chat. Operators are not spared. `/me`, `/tell` and `/say` count as chat; the console may |
 | `disable-player-interaction` | `server.disable_player_interaction` | told to clients; as on BDS, only they keep to it |
 | `disable-custom-skins`, `disable-persona` | `server.disable_custom_skins`, `server.disable_persona` | told to clients |
 | `server-port` | the port of `server.bind_address` | the address stays ours: `127.0.0.1`, only this machine. BDS listens on every address; for that set `bind_address = "0.0.0.0:19132"` in `unastar.toml` |

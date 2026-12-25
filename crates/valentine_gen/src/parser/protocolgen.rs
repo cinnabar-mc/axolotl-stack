@@ -1,7 +1,9 @@
 //! Frontend for protocolgen's canonical v2 manifest.
 
 use super::ParseResult;
-use super::protocolgen_corrections::{correction_for, ensure_all_applied};
+use super::protocolgen_corrections::{
+    Applied, correction_for, ensure_all_applied, enum_correction_for,
+};
 use crate::ir::{Container, Field, Packet, Primitive, Type, UnionVariant};
 use serde::Deserialize;
 use std::collections::HashMap;
@@ -198,9 +200,12 @@ fn lower_symbols(
 fn lower_packet(
     packet: CanonicalPacket,
     types: &mut HashMap<String, Type>,
-    applied: &mut HashSet<(&'static str, &'static str)>,
+    applied: &mut Applied,
 ) -> Result<Packet, String> {
     let mut fields = packet.fields.unwrap_or_default();
+    for field in &mut fields {
+        correct_enums(&mut field.encode, applied)?;
+    }
     fields.sort_by_key(|field| field.ordinal);
     let fields = fields
         .into_iter()
@@ -237,6 +242,33 @@ fn lower_packet(
             fields,
         },
     })
+}
+
+/// Applies the enum corrections to `node` and everything in it.
+fn correct_enums(node: &mut CanonicalNode, applied: &mut Applied) -> Result<(), String> {
+    if node.kind == "enum" {
+        let code = node.primitive.as_ref().map(|shape| shape.code.as_str());
+        if let Some(code) = enum_correction_for(node.type_id.as_deref(), code, applied)? {
+            node.primitive = Some(PrimitiveShape { code: code.into() });
+        }
+    }
+    let children = [
+        &mut node.prefix,
+        &mut node.control,
+        &mut node.element,
+        &mut node.key,
+        &mut node.value,
+    ];
+    for child in children.into_iter().flatten() {
+        correct_enums(child, applied)?;
+    }
+    for field in node.fields.iter_mut().flatten() {
+        correct_enums(&mut field.encode, applied)?;
+    }
+    for variant in node.variants.iter_mut().flatten() {
+        correct_enums(&mut variant.encode, applied)?;
+    }
+    Ok(())
 }
 
 fn lower_field(field: CanonicalField, types: &mut HashMap<String, Type>) -> Result<Field, String> {
@@ -850,7 +882,10 @@ mod tests {
         assert!(error.to_string().contains("expected 2"));
     }
 
-    fn level_event_generic_manifest(protocol: i32, data_node: &str) -> String {
+    const AIM_ASSIST_TARGET_MODE: &str = r#"{"kind":"enum","type_id":"enums/CameraAimAssist::TargetMode","primitive":{"code":"i32le"},"variants":[]}"#;
+
+    /// A manifest with the two packets that have corrections.
+    fn corrected_manifest(protocol: i32, data_node: &str, target_mode: &str) -> String {
         format!(
             r#"{{
           "schema_version": 2,
@@ -858,9 +893,42 @@ mod tests {
           "packets": [{{"id":124,"name":"LevelEventGenericPacket","fields":[
             {{"ordinal":0,"name":"Event Id","symmetry":"symmetric","encode":{{"kind":"primitive","primitive":{{"code":"zigzag_i32"}}}}}},
             {{"ordinal":1,"name":"__[[CTD]]__","symmetry":"symmetric","encode":{data_node}}}
+          ]}},{{"id":198,"name":"CameraPresetsPacket","fields":[
+            {{"ordinal":0,"name":"Target Mode","symmetry":"symmetric","encode":{{"kind":"optional","value":{target_mode}}}}}
           ]}}]
         }}"#
         )
+    }
+
+    fn level_event_generic_manifest(protocol: i32, data_node: &str) -> String {
+        corrected_manifest(protocol, data_node, AIM_ASSIST_TARGET_MODE)
+    }
+
+    const EVENT_DATA: &str =
+        r#"{"kind":"primitive","primitive":{"code":"nbt_le"},"encoding":"network"}"#;
+
+    /// An enum is corrected wherever it stands, here in an optional.
+    #[test]
+    fn corrects_the_aim_assist_target_mode_to_one_byte() {
+        let fixture = corrected_manifest(2193, EVENT_DATA, AIM_ASSIST_TARGET_MODE);
+        let parsed = parse_reader(fixture.as_bytes()).expect("parse corrected enum");
+        assert!(matches!(
+            parsed.types.get("enums/CameraAimAssist::TargetMode"),
+            Some(Type::Enum {
+                underlying: Primitive::U8,
+                ..
+            })
+        ));
+
+        let changed = AIM_ASSIST_TARGET_MODE.replace("i32le", "u8");
+        let error = parse_reader(corrected_manifest(2193, EVENT_DATA, &changed).as_bytes())
+            .expect_err("changed node must fail closed");
+        assert!(error.to_string().contains("re-verify against captures"));
+
+        let gone = r#"{"kind":"primitive","primitive":{"code":"u8"}}"#;
+        let error = parse_reader(corrected_manifest(2193, EVENT_DATA, gone).as_bytes())
+            .expect_err("stale correction must fail");
+        assert!(error.to_string().contains("matched no manifest field"));
     }
 
     #[test]

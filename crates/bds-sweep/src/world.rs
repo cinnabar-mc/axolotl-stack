@@ -21,6 +21,7 @@ use jolyne::valentine::{
 };
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 use unastar_data::blocks::{self, BlockData};
 
 use crate::physics::{Aabb, Block as Motion, Terrain};
@@ -71,12 +72,27 @@ static STATES: LazyLock<HashMap<u32, u32>> = LazyLock::new(|| {
     states
 });
 
+/// Whether `StartGame` named blocks of packs, whose hashes nobody here knows.
+static PACK_BLOCKS: AtomicBool = AtomicBool::new(false);
+
+/// From now on a hash of no vanilla block is a block of a pack: the player
+/// collides with it as with stone, whatever its pack says.
+pub fn expect_pack_blocks() {
+    PACK_BLOCKS.store(true, Ordering::Relaxed);
+}
+
 /// The canonical state of a block network hash.
 fn state_of(hash: u32) -> Result<u32> {
-    STATES
-        .get(&hash)
-        .copied()
-        .with_context(|| format!("unknown block network hash {hash:#010x}"))
+    if let Some(state) = STATES.get(&hash) {
+        return Ok(*state);
+    }
+    ensure!(
+        PACK_BLOCKS.load(Ordering::Relaxed),
+        "unknown block network hash {hash:#010x}"
+    );
+    Ok(blocks::get("minecraft:stone")
+        .context("stone")?
+        .min_state_id)
 }
 
 /// The air state.
@@ -229,6 +245,9 @@ pub struct World {
     /// The script sent requests of its own (`subchunks`): answers other than
     /// success are kept out of the world instead of failing the session.
     refusals_expected: bool,
+    /// The network hashes of single blocks of packs, which [`Block`] has no
+    /// state for.
+    of_packs: HashMap<[i32; 3], u32>,
 }
 
 impl Default for World {
@@ -239,6 +258,7 @@ impl Default for World {
             columns: HashMap::new(),
             requested: HashSet::new(),
             refusals_expected: false,
+            of_packs: HashMap::new(),
         }
     }
 }
@@ -298,6 +318,13 @@ impl World {
             sub.layers[layer][index(pos[0], pos[1], pos[2])] = state;
         }
         Ok(world)
+    }
+
+    /// The network hash of the block at `pos`, as a client names it when it
+    /// clicks it.
+    pub fn network_hash(&self, pos: [i32; 3]) -> Option<u32> {
+        let sent = self.of_packs.get(&pos).copied();
+        sent.or_else(|| Some(self.block(pos)?.network_hash()))
     }
 
     /// The block at `pos` (layer 0), or `None` while its sub-chunk is not
@@ -488,6 +515,13 @@ impl World {
     pub fn set_block(&mut self, pos: [i32; 3], hash: u32, layer: usize) -> Result<()> {
         ensure!(layer < 2, "block layer {layer}");
         let state = state_of(hash)?;
+        if layer == 0 {
+            if STATES.contains_key(&hash) {
+                self.of_packs.remove(&pos);
+            } else {
+                self.of_packs.insert(pos, hash);
+            }
+        }
         let key = [pos[0] >> 4, pos[1] >> 4, pos[2] >> 4];
         let column = [key[0], key[2]];
         if !self.sub_chunks.contains_key(&key) {

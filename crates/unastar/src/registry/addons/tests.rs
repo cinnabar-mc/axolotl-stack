@@ -3,6 +3,8 @@
 
 use serde_json::{Value, json};
 
+mod measured;
+
 use super::*;
 use crate::command::{CommandRegistry, CommandSource, execute};
 use crate::entity::mob::{SpawnCause, spawn_mob};

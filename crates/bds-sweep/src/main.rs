@@ -2239,9 +2239,8 @@ impl Player {
             Some(target) => target,
             None => self
                 .world
-                .block(order.pos)
-                .with_context(|| format!("the block at {:?} has not been sent", order.pos))?
-                .network_hash(),
+                .network_hash(order.pos)
+                .with_context(|| format!("the block at {:?} has not been sent", order.pos))?,
         };
         Ok(McpePacket::from(InventoryTransactionPacket {
             transaction: InventoryTransactionPacketTransaction::ItemUseInventoryTransaction(
@@ -3731,6 +3730,9 @@ async fn run_session<T: Transport>(
         uuid,
     );
     player.riding.own = game.start_game.entity_id.actor_unique_id;
+    if !game.start_game.block_properties.is_empty() {
+        world::expect_pack_blocks();
+    }
     player.scenarios = scenarios;
     // A player saved in the Nether or the End joins there.
     player

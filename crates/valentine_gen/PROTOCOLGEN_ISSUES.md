@@ -86,3 +86,31 @@ rooted value, e.g.
 it for fields BDS writes as a compound body rather than as a rooted named tag
 with a root header. The Endstone pin
 (`packets/LevelEventGenericPacket.json#/fields/1`) is the claim to adjudicate.
+
+## 2. A camera preset's aim assist `Target Mode` is one byte, not four
+
+**Manifest location:** `CameraPresetsPacket`, enum
+`enums/CameraAimAssist::TargetMode` (`"code": "i32le"`), set by the override
+`camera-preset-target-mode-is-int32`.
+
+**Observed wire shape:** a presence byte, then one byte. BDS 1.26.51 sends the
+field only for a preset of a behaviour pack that has `aim_assist`; its own
+presets have none, which is why no earlier capture showed it. The pack is
+`tools/bds-sweep/packs/cameras` (`target_mode: distance`, `angle: [15, 20]`,
+`distance: 4`):
+
+```text
+01 01 0a "things:aim" 01 01 01 00 00 70 41 00 00 a0 41 01 00 00 80 40
+|  └preset id┘        └mode┘ └──── view angle ───────┘ └─distance─┘
+└ aim assist present
+```
+
+**Effect of the current schema:** the mode takes three bytes of what follows
+and `CameraPresetsPacket` cannot be decoded. A client written against it leaves
+every server that has such a pack.
+
+**Captured evidence:** `crates/valentine/tests/fixtures/conformance/camera_presets.jsonl`.
+The one captured value, 1, is one byte as `u8` and as a varint alike; `u8` is
+what the packet's other enums and `CameraAimAssistPacket`'s target mode are.
+
+**Suggested patch:** drop the override; the enum's `code` is `u8`.

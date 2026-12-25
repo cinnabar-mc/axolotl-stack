@@ -97,9 +97,9 @@ fn without_cheats_only_the_console_cheats() {
     assert_eq!(state(&mut server), before);
     assert_eq!(default_game_mode(server.ecs.world()), GameMode::Survival);
     assert_ne!(answer(&mut server, &mut owner, "list"), DISABLED);
-    // Who may not use the command at all is told that, as with cheats.
+    // As on BDS who may not use the command at all is told that too.
     let error = answer(&mut server, &mut mallory, "difficulty hard");
-    assert_eq!(error, "commands.generic.error.permissions");
+    assert_eq!(error, DISABLED);
     assert!(console(&mut server, "difficulty hard").is_success());
 
     assert!(console(&mut server, "changesetting allow-cheats true").is_success());
@@ -134,18 +134,17 @@ fn a_changed_difficulty_is_the_worlds() {
 
 #[test]
 fn restricted_chat_reaches_nobody() {
-    for (restriction, owner_writes) in [
-        (ChatRestriction::Dropped, false),
-        (ChatRestriction::Disabled, true),
-    ] {
+    for restriction in [ChatRestriction::Dropped, ChatRestriction::Disabled] {
         let (mut server, mut owner, mut mallory) = server_of(HouseRules {
             chat_restriction: restriction,
             ..Default::default()
         });
         chats(&mut server);
+        mallory.drain();
         say(&mut server, &mallory);
         assert_eq!(chats(&mut server), 0, "{restriction:?}");
-        assert_eq!(texts(&mut mallory, "permissions.chatmute"), 1);
+        // Nobody is told.
+        assert_eq!(texts(&mut mallory, ""), 0, "{restriction:?}");
         // Nor by a command that shows a text.
         for line in ["me waves", "tell Owner psst", "w Owner psst"] {
             let error = answer(&mut server, &mut mallory, line);
@@ -158,8 +157,13 @@ fn restricted_chat_reaches_nobody() {
         assert_eq!(read.count(), 0);
         mallory.drain();
         say(&mut server, &owner);
-        let heard = chats(&mut server);
-        assert_eq!(heard, usize::from(owner_writes), "{restriction:?}");
+        assert_eq!(chats(&mut server), 0, "{restriction:?}");
+        assert_eq!(
+            answer(&mut server, &mut owner, "say hello"),
+            "permissions.chatmute"
+        );
+        let error = answer(&mut server, &mut mallory, "say hello");
+        assert_eq!(error, "commands.generic.error.permissions");
         // The console speaks to everybody.
         mallory.drain();
         // It answers nothing, as on BDS.
@@ -217,4 +221,55 @@ fn free_chat_reaches_everybody() {
     say(&mut server, &mallory);
     assert_eq!(chats(&mut server), 1);
     assert_eq!(texts(&mut mallory, "permissions.chatmute"), 0);
+}
+
+/// What an operator and a member were answered on BDS 1.26.51 without cheats and
+/// with restricted chat (`unastar-data/data/measured/packs.json`).
+#[test]
+fn refusals_are_those_of_bds() {
+    let text = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../unastar-data/data/measured/packs.json"
+    ));
+    let table: serde_json::Value = serde_json::from_str(text).unwrap();
+    let mut wrong = Vec::new();
+    for (session, players) in table["commands"].as_object().unwrap() {
+        let house = match session.as_str() {
+            "nocheats" => HouseRules {
+                allow_cheats: false,
+                ..Default::default()
+            },
+            "chat-dropped" => HouseRules {
+                chat_restriction: ChatRestriction::Dropped,
+                ..Default::default()
+            },
+            _ => HouseRules {
+                chat_restriction: ChatRestriction::Disabled,
+                ..Default::default()
+            },
+        };
+        let (mut server, mut owner, mut mallory) = server_of(house);
+        for (who, lines) in players.as_object().unwrap() {
+            let client = if who == "Boss" {
+                &mut owner
+            } else {
+                &mut mallory
+            };
+            for (line, expected) in lines.as_object().unwrap() {
+                let line = line.replace("Guest", "Mallory").replace("Boss", "Owner");
+                client.drain();
+                client.command(&mut server, &line);
+                server.tick();
+                let answers = client.answers();
+                let last = answers.first().and_then(|messages| messages.last());
+                let ours = last.map(|(id, _)| id.as_str());
+                if ours != expected.as_str() {
+                    wrong.push(format!(
+                        "{session}, {who}: {line}: {ours:?}, not {expected}"
+                    ));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }

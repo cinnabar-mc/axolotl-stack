@@ -469,10 +469,10 @@ pub(crate) fn unclicked_state(registry: &BlockRegistry, block: &BlockEntry) -> u
 }
 
 /// The state a block of a pack is placed in: its `minecraft:placement_*` traits
-/// say which way it turns. Provisional: that a direction is where the player
-/// looks, turned by the trait's offset, and that `facing_direction` is up or down
-/// for a pitch over 45 degrees.
-fn turned_by_traits(
+/// say which way it turns. Measured: a direction is where the player looks, turned
+/// by the trait's offset. Provisional: `facing_direction` is up or down for a pitch
+/// over 45 degrees.
+pub(crate) fn turned_by_traits(
     block: &BlockEntry,
     mut state: u32,
     input: &PlacementInput,

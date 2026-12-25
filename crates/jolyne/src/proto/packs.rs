@@ -37,8 +37,8 @@ use crate::valentine::{
     ResourcePackStackPacket, ResourcePacksInfoPacket, SemVersion, SemVersionjson,
 };
 
-/// gophertunnel `DefaultResourcePackChunkSize`.
-pub const DEFAULT_CHUNK_SIZE: u32 = 128 * 1024;
+/// What BDS 1.26.51 announces.
+pub const DEFAULT_CHUNK_SIZE: u32 = 100 * 1024;
 /// gophertunnel `DefaultResourcePackChunkSendDelay`.
 pub const DEFAULT_CHUNK_INTERVAL: Duration = Duration::from_millis(200);
 

@@ -61,20 +61,17 @@ fn a_forced_game_mode_replaces_the_stored_one() {
 }
 
 #[test]
-fn restricted_chat_leaves_operators_only_what_disabled_leaves_them() {
-    for (restriction, member, operator) in [
-        (ChatRestriction::None, false, false),
-        (ChatRestriction::Dropped, true, true),
-        (ChatRestriction::Disabled, true, false),
+fn restricted_chat_silences_operators_too() {
+    for (restriction, silent) in [
+        (ChatRestriction::None, false),
+        (ChatRestriction::Dropped, true),
+        (ChatRestriction::Disabled, true),
     ] {
-        let mut world = world(HouseRules {
+        let world = world(HouseRules {
             chat_restriction: restriction,
             ..Default::default()
         });
-        let anybody = world.spawn_empty().id();
-        let chosen = world.spawn(Operator).id();
-        assert_eq!(is_muted(&world, anybody), member, "{restriction:?}");
-        assert_eq!(is_muted(&world, chosen), operator, "{restriction:?}");
+        assert_eq!(restricts(&world), silent, "{restriction:?}");
     }
 }
 

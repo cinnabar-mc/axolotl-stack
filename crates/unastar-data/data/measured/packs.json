@@ -1,0 +1,291 @@
+{
+ "new": {
+  "items": [
+   "things:zircon",
+   "things:agate",
+   "things:snack"
+  ],
+  "eggs": [
+   "things:blob_spawn_egg",
+   "things:zebra_spawn_egg"
+  ],
+  "blocks": {
+   "things:plain": {
+    "item": -9747,
+    "definition": "0a000a0d6d656e755f63617465676f7279080863617465676f72790c636f6e737472756374696f6e080567726f757000011569735f68696464656e5f696e5f636f6d6d616e64730000030d6d6f6c616e6756657273696f6e1a0a1276616e696c6c615f626c6f636b5f646174610308626c6f636b5f6964a49c0108086d6174657269616c04646972740000"
+   },
+   "things:marble": {
+    "item": -9746,
+    "definition": "0a000a0a636f6d706f6e656e74730a176d696e6563726166743a636f6c6c6973696f6e5f626f780905626f7865730a0205046d6178580000804105046d6178590000004105046d61785a0000804105046d696e580000000005046d696e590000000005046d696e5a00000000000107656e61626c656401000a206d696e6563726166743a646573747275637469626c655f62795f6d696e696e67050576616c756500002040000a166d696e6563726166743a646973706c61795f6e616d65080576616c7565064d6172626c65000a126d696e6563726166743a6672696374696f6e050576616c7565cdcc4c3e000a126d696e6563726166743a67656f6d657472790a0f626f6e655f7669736962696c69747900080763756c6c696e6700080d63756c6c696e675f6c61796572216d696e6563726166743a63756c6c696e675f6c617965722e756e646566696e6564080d63756c6c696e675f736861706500080a6964656e746966696572206d696e6563726166743a67656f6d657472792e66756c6c5f626c6f636b5f7631011869676e6f726547656f6d65747279466f724973536f6c696400010d6973563146756c6c626c6f636b0101166e656564734c6567616379546f70526f746174696f6e00011b757365426c6f636b547970654c696768744162736f727074696f6e00010775765f6c6f636b00000a196d696e6563726166743a6c696768745f64616d70656e696e67010a6c696768744c6576656c03000a186d696e6563726166743a6c696768745f656d697373696f6e0108656d697373696f6e07000a1c6d696e6563726166743a6d6174657269616c5f696e7374616e6365730a086d617070696e6773000a096d6174657269616c730a012a0511616d6269656e745f6f63636c7573696f6e0000803f010c7061636b65645f626f6f6c7301080d72656e6465725f6d6574686f64066f70617175650807746578747572650573746f6e65080b74696e745f6d6574686f64046e6f6e650000000a176d696e6563726166743a73656c656374696f6e5f626f780107656e61626c65640109066f726967696e0506000000c100000000000000c1090473697a65050600008041000000410000804100000a0d6d656e755f63617465676f7279080863617465676f72790c636f6e737472756374696f6e080567726f757000011569735f68696464656e5f696e5f636f6d6d616e64730000030d6d6f6c616e6756657273696f6e1a090c7065726d75746174696f6e730a040a0a636f6d706f6e656e74730a186d696e6563726166743a6c696768745f656d697373696f6e0108656d697373696f6e0f00000809636f6e646974696f6e23712e626c6f636b5f737461746528277468696e67733a6c69742729203d3d2074727565000a0a636f6d706f6e656e74730a176d696e6563726166743a636f6c6c6973696f6e5f626f780905626f78657300000107656e61626c656400000a206d696e6563726166743a646573747275637469626c655f62795f6d696e696e67050576616c7565000080bf00000809636f6e646974696f6e48712e626c6f636b5f737461746528277468696e67733a73697a652729203e3d203220262620712e626c6f636b5f737461746528277468696e67733a6b696e642729203d3d2027622700090a70726f706572746965730a060904656e756d03080002040608046e616d650b7468696e67733a73697a65000904656e756d0104000108046e616d650a7468696e67733a6c6974000904656e756d08040161016208046e616d650b7468696e67733a6b696e64000a1276616e696c6c615f626c6f636b5f646174610308626c6f636b5f6964a29c0108086d6174657269616c04646972740000"
+   },
+   "things:arrow": {
+    "item": -9745,
+    "definition": "0a000a0a636f6d706f6e656e74730a126d696e6563726166743a67656f6d657472790a0f626f6e655f7669736962696c69747900080763756c6c696e6700080d63756c6c696e675f6c61796572216d696e6563726166743a63756c6c696e675f6c617965722e756e646566696e6564080d63756c6c696e675f736861706500080a6964656e746966696572206d696e6563726166743a67656f6d657472792e66756c6c5f626c6f636b5f7631011869676e6f726547656f6d65747279466f724973536f6c696400010d6973563146756c6c626c6f636b0101166e656564734c6567616379546f70526f746174696f6e00011b757365426c6f636b547970654c696768744162736f727074696f6e00010775765f6c6f636b00000a1c6d696e6563726166743a6d6174657269616c5f696e7374616e6365730a086d617070696e6773000a096d6174657269616c730a012a0511616d6269656e745f6f63636c7573696f6e0000803f010c7061636b65645f626f6f6c7301080d72656e6465725f6d6574686f64066f70617175650807746578747572650573746f6e65080b74696e745f6d6574686f64046e6f6e65000000000a0d6d656e755f63617465676f7279080863617465676f72790c636f6e737472756374696f6e080567726f757000011569735f68696464656e5f696e5f636f6d6d616e64730000030d6d6f6c616e6756657273696f6e1a090c7065726d75746174696f6e730a020a0a636f6d706f6e656e74730a186d696e6563726166743a7472616e73666f726d6174696f6e030252580005035258500000000003025259020503525950000000000302525a000503525a5000000000050253580000803f050353585000000000050253590000803f0503535950000000000502535a0000803f0503535a5000000000050254580000000005025459000000000502545a00000000011e6861734a736f6e56657273696f6e4265666f726556616c69646174696f6e0000000809636f6e646974696f6e37712e626c6f636b5f737461746528276d696e6563726166743a63617264696e616c5f646972656374696f6e2729203d3d202765617374270009067472616974730a040915626c6f636b735f746f5f636f726e65725f7769746800000a0e656e61626c65645f737461746573011263617264696e616c5f646972656374696f6e01011d636f726e65725f616e645f63617264696e616c5f646972656374696f6e000110666163696e675f646972656374696f6e0001147369787465656e5f7761795f726f746174696f6e000008046e616d651d6d696e6563726166743a706c6163656d656e745f646972656374696f6e0511795f726f746174696f6e5f6f666673657400003443000a0e656e61626c65645f737461746573010a626c6f636b5f6661636501010d766572746963616c5f68616c66010008046e616d651c6d696e6563726166743a706c6163656d656e745f706f736974696f6e000a1276616e696c6c615f626c6f636b5f646174610308626c6f636b5f6964a09c0108086d6174657269616c04646972740000"
+   }
+  },
+  "creative": [
+   [
+    "things:blob_spawn_egg",
+    "Nature",
+    "itemGroup.name.mobEgg",
+    false
+   ],
+   [
+    "things:zebra_spawn_egg",
+    "Nature",
+    "itemGroup.name.mobEgg",
+    true
+   ],
+   [
+    "things:arrow",
+    "Construction",
+    "",
+    false
+   ],
+   [
+    "things:marble",
+    "Construction",
+    "",
+    false
+   ],
+   [
+    "things:plain",
+    "Construction",
+    "",
+    true
+   ],
+   [
+    "things:zircon",
+    "Items",
+    "",
+    false
+   ],
+   [
+    "things:agate",
+    "Equipment",
+    "",
+    true
+   ],
+   [
+    "things:snack",
+    "Items",
+    "",
+    true
+   ]
+  ],
+  "actors": {
+   "things:blob": {
+    "bid": "minecraft:",
+    "egg": true,
+    "number": 257,
+    "attributes": [
+     "health",
+     "movement",
+     "underwater_movement",
+     "lava_movement",
+     "absorption",
+     "luck",
+     "friction_modifier",
+     "bounciness",
+     "air_drag_modifier"
+    ]
+   },
+   "things:ghost": {
+    "bid": "minecraft:",
+    "egg": false,
+    "number": 258,
+    "attributes": [
+     "health",
+     "movement",
+     "underwater_movement",
+     "lava_movement",
+     "absorption",
+     "luck",
+     "friction_modifier",
+     "bounciness",
+     "air_drag_modifier"
+    ]
+   },
+   "things:zebra": {
+    "bid": "minecraft:cow",
+    "egg": true,
+    "number": 259,
+    "attributes": [
+     "health",
+     "movement",
+     "underwater_movement",
+     "lava_movement",
+     "absorption",
+     "luck",
+     "friction_modifier",
+     "bounciness",
+     "air_drag_modifier"
+    ]
+   }
+  },
+  "states": [
+   [
+    "things:marble",
+    {
+     "things:size": 3,
+     "things:lit": true,
+     "things:kind": "b"
+    },
+    294629285
+   ],
+   [
+    "things:marble",
+    {
+     "things:size": 0,
+     "things:lit": false,
+     "things:kind": "a"
+    },
+    512895076
+   ],
+   [
+    "things:marble",
+    {
+     "things:size": 0,
+     "things:lit": true,
+     "things:kind": "a"
+    },
+    1102377183
+   ],
+   [
+    "things:arrow",
+    {
+     "minecraft:cardinal_direction": "south",
+     "minecraft:block_face": "down",
+     "minecraft:vertical_half": "bottom"
+    },
+    1158681274
+   ],
+   [
+    "things:arrow",
+    {
+     "minecraft:cardinal_direction": "east",
+     "minecraft:block_face": "up",
+     "minecraft:vertical_half": "bottom"
+    },
+    1919625922
+   ],
+   [
+    "things:arrow",
+    {
+     "minecraft:cardinal_direction": "north",
+     "minecraft:block_face": "up",
+     "minecraft:vertical_half": "bottom"
+    },
+    2716964983
+   ],
+   [
+    "things:plain",
+    {},
+    4089821215
+   ]
+  ],
+  "placed": [
+   [
+    0,
+    "things:arrow",
+    {
+     "minecraft:cardinal_direction": "north",
+     "minecraft:block_face": "up",
+     "minecraft:vertical_half": "bottom"
+    }
+   ],
+   [
+    90,
+    "things:arrow",
+    {
+     "minecraft:cardinal_direction": "east",
+     "minecraft:block_face": "up",
+     "minecraft:vertical_half": "bottom"
+    }
+   ]
+  ]
+ },
+ "cameras": {
+  "presets": [
+   "minecraft:first_person",
+   "minecraft:fixed_boom",
+   "minecraft:follow_orbit",
+   "minecraft:free",
+   "minecraft:third_person",
+   "minecraft:third_person_front",
+   "things:aiming",
+   "things:drone"
+  ],
+  "aim_categories": [
+   "minecraft:bucket",
+   "minecraft:empty_hand",
+   "minecraft:default",
+   "things:pigs"
+  ],
+  "aim_presets": [
+   "minecraft:aim_assist_default",
+   "things:aim"
+  ],
+  "splines_in_the_join": 0,
+  "played": [
+   "things:in_cameras",
+   "things:in_camera"
+  ]
+ },
+ "commands": {
+  "nocheats": {
+   "Boss": {
+    "give @s stone": "commands.generic.disabled",
+    "list": "commands.players.list.names",
+    "kick Nobody": "commands.kick.not.found",
+    "say hello": null,
+    "me waves": null,
+    "gamemode creative": "commands.generic.disabled",
+    "tp ~ ~ ~": "commands.generic.disabled",
+    "setworldspawn 0 -60 0": "commands.generic.disabled",
+    "op Guest": "commands.generic.error.permissions",
+    "stop": "commands.generic.disabled",
+    "allowlist list": "commands.generic.disabled",
+    "reload": "commands.generic.disabled"
+   },
+   "Guest": {
+    "give @s stone": "commands.generic.disabled",
+    "list": "commands.players.list.names",
+    "say hello": "commands.generic.error.permissions"
+   }
+  },
+  "chat-dropped": {
+   "Boss": {
+    "me waves": "permissions.chatmute",
+    "tell Guest psst": "permissions.chatmute",
+    "say hello": "permissions.chatmute"
+   },
+   "Guest": {
+    "me waves": "permissions.chatmute",
+    "tell Boss psst": "permissions.chatmute",
+    "say hello": "commands.generic.error.permissions"
+   }
+  },
+  "chat-disabled": {
+   "Boss": {
+    "me waves": "permissions.chatmute",
+    "tell Guest psst": "permissions.chatmute",
+    "say hello": "permissions.chatmute"
+   },
+   "Guest": {
+    "me waves": "permissions.chatmute",
+    "tell Boss psst": "permissions.chatmute",
+    "say hello": "commands.generic.error.permissions"
+   }
+  }
+ },
+ "seeds": {
+  "hello": "99162322",
+  "Glacier": "1772835215",
+  "9007199254740993": "9007199254740993"
+ },
+ "closed": [
+  "Asyncjointaskdenied",
+  ""
+ ]
+}

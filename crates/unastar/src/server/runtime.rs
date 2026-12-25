@@ -704,16 +704,24 @@ fn spawn_or_reject(
         .get_resource::<crate::command::exec::Allowlist>()
         .is_none_or(|list| list.admits(&data.display_name, data.xuid.as_deref()));
     // Nobody, while the owner keeps the server closed (`allow-player-joining`).
-    let admitted = admitted
-        && crate::server::house_rules::HouseRules::of(server.ecs.world()).allow_player_joining;
-    if !admitted {
+    let open = crate::server::house_rules::HouseRules::of(server.ecs.world()).allow_player_joining;
+    if !admitted || !open {
         warn!(session_id, name = %data.display_name, "Rejecting player who may not join");
+        // Measured: a closed server gives this reason and no text.
+        let (reason, message) = if open {
+            (
+                EnumsConnectionDisconnectFailReason::Notallowed,
+                NOT_ALLOWED_MESSAGE,
+            )
+        } else {
+            (EnumsConnectionDisconnectFailReason::Asyncjointaskdenied, "")
+        };
         let _ = reject_tx.try_send(McpePacket::from(DisconnectPacket {
-            reason: EnumsConnectionDisconnectFailReason::Notallowed,
+            reason,
             messages: DisconnectPacketMessagesUnion::DisconnectPacketMessages(
                 DisconnectPacketMessages {
-                    message: NOT_ALLOWED_MESSAGE.into(),
-                    filtered_message: NOT_ALLOWED_MESSAGE.into(),
+                    message: message.into(),
+                    filtered_message: message.into(),
                 },
             ),
         }));
@@ -1047,7 +1055,7 @@ mod tests {
                 };
                 assert_eq!(
                     told.reason,
-                    jolyne::valentine::EnumsConnectionDisconnectFailReason::Notallowed
+                    jolyne::valentine::EnumsConnectionDisconnectFailReason::Asyncjointaskdenied
                 );
             })
             .unwrap()

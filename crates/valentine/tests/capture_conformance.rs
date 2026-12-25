@@ -79,3 +79,40 @@ fn captured_level_event_generic_packets_roundtrip_exactly() {
         assert_eq!(borrowed.data.into_owned(McpePacketArgs).unwrap(), data);
     }
 }
+
+/// The presets BDS sends with a pack that has one with aim assist and one
+/// without (`tools/bds-sweep/packs/cameras`).
+#[test]
+fn captured_camera_presets_with_aim_assist_roundtrip_exactly() {
+    let line = include_str!("fixtures/conformance/camera_presets.jsonl");
+    let value: serde_json::Value = serde_json::from_str(line).expect("fixture json");
+    let packet = hex(value["hex"].as_str().unwrap());
+    let (header, data) =
+        McpePacketData::decode_inner_bytes(&mut frame(&packet), McpePacketArgs).unwrap();
+    let McpePacketData::CameraPresetsPacket(presets) = &data else {
+        panic!("decoded {:?}", data.packet_id());
+    };
+    let aiming = presets
+        .camera_presets
+        .presets
+        .iter()
+        .find(|preset| preset.name == "things:aiming")
+        .expect("the pack's preset");
+    let aim = aiming.aim_assist.as_ref().expect("aim assist");
+    assert_eq!(aim.preset_id.as_deref(), Some("things:aim"));
+    assert_eq!(
+        aim.target_mode,
+        Some(EnumsCameraAimAssistTargetMode::Distance)
+    );
+    assert_eq!(aim.view_angle, Some(Vec2 { x: 15.0, y: 20.0 }));
+    assert_eq!(aim.distance, Some(4.0));
+
+    let mut encoded = Vec::new();
+    data.encode_inner(&mut encoded, header.from_subclient, header.to_subclient)
+        .unwrap();
+    assert_eq!(encoded, frame(&packet));
+    let (borrowed, remaining) =
+        BorrowedMcpePacket::decode_inner_with_remaining(&mut frame(&packet)).unwrap();
+    assert_eq!(remaining, 0);
+    assert_eq!(borrowed.data.into_owned(McpePacketArgs).unwrap(), data);
+}

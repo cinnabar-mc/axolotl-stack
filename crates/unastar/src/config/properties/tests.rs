@@ -231,6 +231,23 @@ fn seeds_are_numbers_text_or_drawn() {
     assert_eq!(ours.overruled[0].1, "world.generator.seed");
 }
 
+/// The seed BDS 1.26.51 made a world of from each text
+/// (`unastar-data/data/measured/packs.json`).
+#[test]
+fn seeds_are_those_of_bds() {
+    let table = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../unastar-data/data/measured/packs.json"
+    ));
+    let table: serde_json::Value = serde_json::from_str(table).unwrap();
+    for (text, seed) in table["seeds"].as_object().unwrap() {
+        let seed = seed.as_str().unwrap().parse().unwrap();
+        let java = "[world.generator]\nkind = 'java'\n";
+        let ours = report(java, &format!("level-seed={text}")).seed;
+        assert_eq!(ours, Some(LevelSeed::Given(seed)), "{text}");
+    }
+}
+
 #[test]
 fn the_file_bds_ships_loads_and_says_what_has_no_effect() {
     // Every key there is; those the file of BDS 1.26.51 sets have its values.

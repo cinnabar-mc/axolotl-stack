@@ -1,4 +1,5 @@
-# As packs-idle.txt with members instead of operators, of whom BDS kicked none.what keeps a player from `player-idle-timeout`, and what the kick says.
+# As packs-idle.txt with members instead of operators: BDS kicks neither. What keeps a player from
+# `player-idle-timeout`, and what the kick says.
 #   python tools/bds-sweep/player_script.py tools/bds-sweep/scripts/packs-idle.txt --label packs-idle
 # Seven players each do one thing every 20 seconds for three minutes; the timeout is one minute. Still does nothing and
 # is the control: when is it kicked? Turner looks around, Talker sends /me, Asker sends /list, Miner starts to break
