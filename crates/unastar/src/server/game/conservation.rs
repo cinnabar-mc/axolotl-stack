@@ -493,22 +493,16 @@ impl Room {
         }
         let ids = world.get::<super::RequestIdAssignments>(player).unwrap();
         let mut inside = Vec::new();
-        for slot in slots
-            .iter()
-            .filter(|slot| slot.name != Name::Hotbarcontainer)
-        {
+        let names = [Name::Hotbarcontainer, Name::Inventorycontainer];
+        // The main slots have a name for all of them too.
+        for slot in slots.iter().filter(|slot| !names.contains(&slot.name)) {
             let bundled = ids.bundles.inside(&slot.stack).unwrap_or_default();
-            inside.extend(
-                bundled
-                    .iter()
-                    .zip(0..BUNDLE_SLOTS)
-                    .map(|(stack, number)| Slot {
-                        name: Name::Dynamiccontainer,
-                        bundle: Some(slot.stack.net_id),
-                        slot: number,
-                        stack: stack.clone(),
-                    }),
-            );
+            inside.extend(bundled.iter().zip(0..).map(|(stack, number)| Slot {
+                name: Name::Dynamiccontainer,
+                bundle: Some(slot.stack.net_id),
+                slot: number,
+                stack: stack.clone(),
+            }));
         }
         slots.extend(inside);
         slots
@@ -536,11 +530,9 @@ const CONTAINERS: [(&str, Name); 20] = [
     ("grindstone-more", Name::Grindstoneadditionalcontainer),
     ("enchanting", Name::Enchantinginputcontainer),
     ("lapis", Name::Enchantingmaterialcontainer),
-    // The first bundle the screen shows.
+    // The first bundle the screen shows; `bundle2` is the second, and so on.
     ("bundle", Name::Dynamiccontainer),
 ];
-/// The slots of a bundle the play uses.
-const BUNDLE_SLOTS: u8 = 6;
 /// The player's hotbar and inventory in one.
 const MAIN: Name = Name::Combinedhotbarandinventorycontainer;
 

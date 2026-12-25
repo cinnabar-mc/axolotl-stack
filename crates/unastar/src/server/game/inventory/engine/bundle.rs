@@ -11,6 +11,7 @@
 //! names, holes included, and that a full bundle answers as any full slot does
 //! (`CannotPlaceItem`) are ours.
 
+use bytes::Bytes;
 use jolyne::valentine::{EnumsContainerEnumName as Name, EnumsItemStackNetResult as Status};
 
 use super::super::bundles::ShownBundles;
@@ -24,6 +25,10 @@ const MAX_OPEN: usize = 8;
 /// A bundle whose slots a request named.
 pub(super) struct OpenBundle {
     id: i32,
+    /// The slot it lies in, and its user data as it was opened or last written
+    /// there. A stack elsewhere with its id and other data is not this bundle.
+    home: (Store, usize),
+    data: Option<Bytes>,
     slots: Vec<ItemStack>,
     /// One bit for each slot the request changed.
     changed: u64,
@@ -45,12 +50,15 @@ impl OpenBundle {
 }
 
 impl Request<'_, '_> {
-    /// The slot the bundle `id` lies in now.
+    /// The slot the bundle `id` lies in now. `None` also when two stacks have that
+    /// id, which must never be: neither of them is worked in then.
     fn home(&self, id: i32) -> Option<(Store, usize)> {
-        self.stores.keys().find(|key| {
+        let mut homes = self.stores.keys().filter(|key| {
             let stack = self.staging.get(self.stores, *key);
             stack.net_id == id && !stack.is_empty()
-        })
+        });
+        let home = homes.next();
+        home.filter(|_| homes.next().is_none())
     }
 
     /// The bundle `id` itself.
@@ -67,15 +75,24 @@ impl Request<'_, '_> {
         // Only a screen with a cursor shows what is in a bundle.
         self.ctx.screen.rule(Name::Cursorcontainer)?;
         let id = i32::try_from(id).ok()?;
-        let bundle = self.bundle(id)?;
+        let home = self.home(id)?;
+        let bundle = self.staging.get(self.stores, home);
         let len = u8::try_from(bundle::usable_slots(bundle)).ok()?;
-        if self.bundles.iter().all(|open| open.id != id) {
+        if let Some(open) = self.bundles.iter_mut().find(|open| open.id == id) {
+            // It may have been moved since, with all that was put into it.
+            if bundle.nbt() != open.data.as_ref() || open.stale && open.home != home {
+                return None;
+            }
+            open.home = home;
+        } else {
             if self.bundles.len() == MAX_OPEN {
                 return None;
             }
             let slots = self.cache.bundles.inside(bundle)?.to_vec();
             self.bundles.push(OpenBundle {
                 id,
+                home,
+                data: bundle.nbt().cloned(),
                 slots,
                 changed: 0,
                 stale: false,
@@ -189,14 +206,19 @@ impl Request<'_, '_> {
         if !open.stale {
             return Ok(());
         }
-        let id = open.id;
-        // It is settled before it goes, so one that was changed is still here.
-        let home = self.home(id).ok_or(Status::Error)?;
+        // It is settled before it goes, so one that was changed still lies where it
+        // was opened, as it was then.
+        let (id, home) = (open.id, open.home);
         let bundle = self.staging.get(self.stores, home);
+        if self.home(id) != Some(home) || bundle.nbt() != open.data.as_ref() {
+            return Err(Status::Error);
+        }
         // More data than an item may have.
         let filled = bundle::with_contents(bundle, &open.slots).ok_or(Status::Cannotplaceitem)?;
+        let data = filled.nbt().cloned();
         self.staging.set(home, filled);
         for open in self.bundles.iter_mut().filter(|open| open.id == id) {
+            open.data.clone_from(&data);
             open.stale = false;
         }
         Ok(())
@@ -204,15 +226,20 @@ impl Request<'_, '_> {
 }
 
 /// After a request is committed: the client knows the inside of the bundles it
-/// changed.
+/// opened. One that is not in reach any more, inside another bundle or thrown, is
+/// forgotten: a view of what it held before would name stacks that left it, and
+/// the same data can come back with other stacks in it.
 pub(super) fn remember(bundles: Vec<OpenBundle>, stores: &Stores<'_>, shown: &mut ShownBundles) {
-    for open in bundles.into_iter().filter(|open| open.changed != 0) {
-        let bundle = stores
+    for open in bundles {
+        let mut here = stores
             .keys()
             .map(|(store, index)| stores.get(store, index))
-            .find(|stack| stack.net_id == open.id && !stack.is_empty());
-        if let Some(bundle) = bundle {
-            shown.remember(bundle, Some(open.slots));
+            .filter(|stack| stack.net_id == open.id && !stack.is_empty());
+        match (here.next(), here.next()) {
+            (Some(bundle), None) if bundle.nbt() == open.data.as_ref() => {
+                shown.remember(bundle, Some(open.slots));
+            }
+            _ => shown.forget(open.id),
         }
     }
 }

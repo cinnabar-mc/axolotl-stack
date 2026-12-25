@@ -362,7 +362,7 @@ static SUPPLIES: [(&str, u8, u8); 28] = [
     ("frame", 2, 0),
     ("dandelion", 3, 0),
     ("undyed_shulker_box", 1, 0),
-    ("bundle", 1, 0),
+    ("bundle", 2, 0),
     ("red_dye", 4, 0),
     ("diamond_sword", 1, 0),
     ("lapis_lazuli", 16, 0),
@@ -371,6 +371,9 @@ static SUPPLIES: [(&str, u8, u8); 28] = [
     // Strong harming, which kills who is hurt.
     ("potion", 1, 24),
 ];
+
+/// The bundles a screen shows, as a request names them.
+const BUNDLES: [&str; 3] = ["bundle", "bundle2", "bundle3"];
 
 /// What is put on the floor.
 const PLACED: [&str; 8] = [
@@ -911,14 +914,18 @@ impl Writer<'_> {
             45..48 => ("armor", 0, 4),
             48..50 => ("offhand", 1, 1),
             50..52 => *self.rng.pick(ELSEWHERE),
-            52..60 => ("bundle", 0, 6),
+            52..60 => (*self.rng.pick(&BUNDLES), 0, 64),
             _ if window.is_empty() => MAIN,
             // What is left in the grid is in the way of every craft.
             _ if window[0].0 == "grid" && self.rng.chance(70) => MAIN,
             _ => *self.rng.pick(window),
         };
         // Close together in a chest, so that what one puts another finds.
-        let near = if name == "inv" { len } else { len.min(6) };
+        let near = if name == "inv" || self.rng.chance(10) {
+            len
+        } else {
+            len.min(6)
+        };
         let slot = first + self.rng.below(u32::from(near)) as u8;
         if self.rng.chance(5) {
             let id = self.rng.below(209) as i32 - 9;
@@ -935,10 +942,39 @@ impl Writer<'_> {
             return self.act(who, None, format!("{how} {a} {b}"));
         }
         self.see_to_a_screen(who);
-        let parts: Vec<String> = (0..=self.rng.below(3))
-            .map(|_| self.move_items(who))
+        let bundles = self.rng.chance(20);
+        let parts: Vec<String> = (0..=self.rng.below(if bundles { 5 } else { 3 }))
+            .map(|_| {
+                if bundles {
+                    self.handle_bundles()
+                } else {
+                    self.move_items(who)
+                }
+            })
             .collect();
         self.act(who, None, format!("request {}", parts.join(" ; ")));
+    }
+
+    /// Fill, empty, nest, swap and drop bundles that are much alike, several times
+    /// in one request.
+    fn handle_bundles(&mut self) -> String {
+        let [one, other] = [0; 2].map(|_: u8| {
+            let near = if self.rng.chance(20) { 64 } else { 2 };
+            let slot = self.rng.below(near);
+            format!("{}:{slot}", self.rng.pick(&BUNDLES))
+        });
+        let loose = "first:minecraft:bundle";
+        let (item, ..) = *self.rng.pick(&SUPPLIES);
+        match self.rng.below(12) {
+            0..3 => format!("take all first:minecraft:{item} {one}"),
+            3 => format!("take 1 {one} free"),
+            4 => format!("take all {one} cursor:0"),
+            5 => format!("take 1 cursor:0 {one}"),
+            6 | 7 => format!("take 1 {loose} {one}"),
+            8 | 9 => format!("swap {one} {loose}"),
+            10 => format!("swap {one} {other}"),
+            _ => format!("drop 1 {loose}"),
+        }
     }
 
     fn move_items(&mut self, who: usize) -> String {
