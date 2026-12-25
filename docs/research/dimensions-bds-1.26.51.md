@@ -161,7 +161,12 @@ the nearest one in space, measured to the middle row of that box; the frame stan
 such a spot, one 4 wide and 1 deep will do. Height counts like any other distance, so a portal at y -60 leads to y 35 to 97.
 Run on 81 places over untouched Nether terrain of seed 12345: 62 of the frames stand on an outer row of such a box, and
 the rule above picks the very same frame for 46 of them; the others are mostly a few blocks from it. Not explained yet.
-All 81 found a natural spot, so what BDS builds without any (rock, lava sea) was not seen in this run.
+**Without any natural spot** (`forced`: the Nether within 21 blocks filled with rock, or with air over a lava sea) it builds at the ideal point itself, always along z, even for a portal along x: portal
+cells at z and z + 1 of the ideal x, the frame's lowest row at the player's height plus 2, **no lower than 69 and no higher than 117** (feet at y 70 gave 72, at -60 gave 69, at 200 gave 117; so the lowest portal cell is the
+height of the search point, feet + 3, held between 70 and 118). Besides the 14 blocks of the frame there are 4 more obsidian, one on either side of the two lowest inner blocks, and air is
+cleared to 3 high above them. In open air there is netherrack round that row too: on both sides of the frame's lowest corners and of the 4 extra blocks. A floor far below, inside the 16 blocks on x and z,
+still counts as a natural spot: with only air from y 1 to 121 and the player at y 110 the portal stood on the bedrock of y 0.
+A ledge one block deep, 5 blocks away, was taken in one of two runs and passed over in the other; not explained.
 
 **Where the player comes out** (17 cases, exact to the float): in the portal's lowest cells, centred across it. Along
 its width the place carries over in proportion: 0.4 of 2 blocks in becomes 1.0 of 5, 4.2 of 21; 4.6 of 5 becomes
@@ -204,7 +209,15 @@ Each actor summoned into a lit 2 x 3 portal of its own in the Overworld, the Net
 - **No return by themselves:** what stays in the portal is still there after 20 s. A slime that hopped out and in again
   went back; items dropped in it (by minecarts killed there) came out in the Overworld.
 
-Not measured: health, age, effects, name, velocity, owner and target afterwards, riders, leads, sitting pets.
+**What they keep** (`kept`: the saved records of travellers beside twins that stayed, 0 to 27 ticks after the arrival):
+
+- **Kept:** unique id, name, tags, health, effects with their time left, age of a baby, worn and held items, a chest minecart's contents, the fuse of primed TNT (60 in both).
+- **`PortalCooldown`** in the record is 300 on arrival and counts down by 1 a tick; 0 in the twins.
+- **Lost: the scoreboard.** A sheep with 5 points had `no scores recorded` after its trip, under the same id; its twin still had 5.
+- **The yaw is 0 on arrival** for the cow, sheep, zombie and baby pig, whose twins faced 90 or -89. (A player keeps the yaw, Q5.)
+- **A boat with a pig in it does not go**, nor does the pig, though empty boats do.
+
+Not measured: velocity, owner and target afterwards, leads, sitting pets.
 
 ## Q7b: ender pearls and their throwers (`pearl`)
 
