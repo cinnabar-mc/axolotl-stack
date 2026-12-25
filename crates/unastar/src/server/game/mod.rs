@@ -1043,6 +1043,7 @@ impl GameServer {
         // lightning too), a despawn or a game mode ended.
         ecs.schedule_mut().add_systems(
             (
+                crate::entity::mob::mounts::trap::tick_traps,
                 crate::entity::riding::jockeys::spawn_riders,
                 crate::entity::mob::mounts::buoyancy::dismount_sunk,
                 crate::entity::riding::end_rides,

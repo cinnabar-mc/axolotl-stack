@@ -24,15 +24,16 @@ use crate::server::game::types::{ItemRegistryResource, block_network_ids};
 use crate::server::game::{item_descriptor, world_stack};
 
 /// The number of the equipment slot worn on the body: horse armour, a llama's
-/// carpet.
-pub const BODY_SLOT: i32 = 1;
+/// carpet. A horse, which has a saddle slot too, keeps it in the inventory slot
+/// of the same number.
+pub const BODY_SLOT: usize = 1;
 
 /// What a mount with `minecraft:is_chested` was given.
 const CHEST: &str = "minecraft:chest";
 
 /// The horse armour or carpet `mob` wears.
 pub fn body_armour(world: &World, mob: Entity) -> Option<&ItemStack> {
-    let equip = world.get::<EquippableConfig>(mob)?.numbered(BODY_SLOT)?;
+    let equip = world.get::<EquippableConfig>(mob)?.numbered(BODY_SLOT as i32)?;
     world
         .get::<MobInventory>(mob)?
         .slots()

@@ -14,6 +14,7 @@ use crate::entity::components::{
     GameMode, HeldSlot, MainInventory, Player, PlayerSession, Position, Rotation, RuntimeEntityId,
 };
 use crate::entity::mob::{MobKind, SpawnCause, spawn_mob};
+use crate::entity::riding::Riding;
 use crate::registry::BlockRegistry;
 use crate::server::game::{GameServer, ServerConfig};
 use crate::storage::ChunkColumn;
@@ -22,6 +23,7 @@ use crate::world::ecs::manager::chunk_entity_components;
 use crate::world::ecs::{ChunkData, ChunkManager, ChunkPosition, ChunkStateFlags};
 use crate::world::rules::{Difficulty, WorldTime};
 
+mod horses;
 mod lava;
 mod water;
 
@@ -131,9 +133,11 @@ fn build_server(
     (server, rx)
 }
 
+/// Every mob but the riders others brought with them.
 fn mobs(server: &mut GameServer) -> Vec<(Entity, String, DVec3, bool)> {
     let world = server.ecs.world_mut();
-    let mut query = world.query::<(Entity, &MobKind, &Position, Has<SurfaceMob>)>();
+    let mut query =
+        world.query_filtered::<(Entity, &MobKind, &Position, Has<SurfaceMob>), Without<Riding>>();
     query
         .iter(world)
         .map(|(e, kind, pos, surface)| (e, kind.0.identifier.to_string(), pos.0, surface))

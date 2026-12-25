@@ -22,8 +22,8 @@
 //! the raiders ([`raiders`]) and what each does alone: the witch against
 //! BDS sweeps ([`witch`]), the vindicator and pillager ([`illagers`]) and
 //! the evoker with its fangs ([`evoker`]), the water mobs ([`aquatic`]),
-//! the hoglin, piglin and piglin brute ([`nether`]), what the camels and
-//! llamas do ([`pack_animals`]), and
+//! the hoglin, piglin and piglin brute ([`nether`]), the horse family
+//! ([`horses`]), what the camels and llamas do ([`pack_animals`]), and
 //! shared behaviour checked mob by mob for every spawnable mob that uses it
 //! ([`facets`], [`spawnable_facets`], [`wild_facets`], [`pack_facets`]).
 
@@ -44,6 +44,7 @@ mod evoker;
 mod facets;
 mod goat;
 mod golems;
+mod horses;
 mod hostile;
 mod illagers;
 mod interaction;

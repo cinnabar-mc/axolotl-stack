@@ -2,7 +2,8 @@
 //! `minecraft:tamemount` with `minecraft:behavior.run_around_like_crazy`,
 //! `minecraft:behavior.player_ride_tamed`,
 //! `minecraft:input_ground_controlled`, `minecraft:can_power_jump` and
-//! `minecraft:horse.jump_strength`. The engine is `mob::mounts`, the goals
+//! `minecraft:horse.jump_strength`; and the horse that is a trap
+//! (`minecraft:behavior.skeleton_horse_trap`). The engine is `mob::mounts`, the goals
 //! `mob::ai::ride_tamed`.
 
 use std::sync::Arc;
@@ -19,12 +20,14 @@ use super::common::{
     ItemMatcher, ItemNameError, SelfEvent, SelfEventError, insert_infallible, self_event,
 };
 use super::hostile::controls;
+use crate::ecs::resources::TickCounter;
 use crate::entity::definition::components::{Drawn, draw, note_range};
 use crate::entity::definition::flags::register_flag;
 use crate::entity::definition::{ComponentError, ComponentKindsBuilder, DefinitionError};
 use crate::entity::goal_selector::GoalControls;
 use crate::entity::mob::MobKind;
 use crate::entity::mob::ai::set_flag;
+use crate::entity::mob::constants::TICKS_PER_SECOND;
 use crate::entity::mob::mounts::stats::set_jump_strength;
 use crate::entity::mob::mounts::temper::Temper;
 
@@ -80,6 +83,22 @@ pub struct RideTamedGoal {
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WasdControlled;
 
+/// `minecraft:behavior.skeleton_horse_trap` (run by `mob::mounts::trap`).
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+#[component(storage = "SparseSet")]
+pub struct SkeletonTrap {
+    /// A player this near springs it.
+    pub radius: f64,
+    /// It is gone at this tick. A restored trap waits anew.
+    pub until_tick: u64,
+}
+
+/// What a [`SkeletonTrap`] is made of when the component is applied.
+struct TrapSpec {
+    radius: f64,
+    ticks: u64,
+}
+
 /// Register the mount component kinds.
 pub fn register_component_kinds(
     builder: &mut ComponentKindsBuilder,
@@ -125,6 +144,27 @@ pub fn register_component_kinds(
         |entity| {
             entity.remove::<WasdControlled>();
             set_flag(entity, actor_flags::WASD_CONTROLLED, false);
+        },
+    )?;
+    builder.register(
+        |b: body::BehaviorSkeletonHorseTrap| {
+            Ok(TrapSpec {
+                radius: f64::from(b.within_radius),
+                ticks: (b.duration.max(0.0) * TICKS_PER_SECOND) as u64,
+            })
+        },
+        |spec, entity| {
+            let now = entity
+                .world()
+                .get_resource::<TickCounter>()
+                .map_or(0, |tick| tick.current);
+            entity.insert(SkeletonTrap {
+                radius: spec.radius,
+                until_tick: now + spec.ticks,
+            });
+        },
+        |entity| {
+            entity.remove::<SkeletonTrap>();
         },
     )?;
     register_flag::<body::CanPowerJump, { actor_flags::CAN_POWER_JUMP }>(builder)?;
