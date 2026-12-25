@@ -259,7 +259,7 @@ pub fn assign_unique_ids(world: &mut World) {
 
 /// The NBT a save writes for `mob` (tests).
 #[cfg(test)]
-pub(super) fn encode_for_tests(world: &mut World, mob: Entity) -> Vec<u8> {
+pub(crate) fn encode_for_tests(world: &mut World, mob: Entity) -> Vec<u8> {
     let id = unique_id(world, mob);
     encode_mob(world, mob, id)
 }
