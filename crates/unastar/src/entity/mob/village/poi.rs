@@ -136,7 +136,7 @@ fn hold(
         .filter(|place| !old.contains(place))
         .flatten()
     {
-        villages.claim(place);
+        villages.claim(place, after.bed == Some(place));
         if after.bed == Some(place) {
             founded = villages.found(place);
         }

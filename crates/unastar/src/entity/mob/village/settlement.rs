@@ -3,9 +3,10 @@
 //!
 //! A village is founded by a claimed bed and is gone with its last claim. It is
 //! 65 blocks wide and 25 high around that bed and grows by just enough to hold
-//! every further place its villagers claim. A place at most [`JOIN`] outside a
-//! village joins it, the nearest one if there are several: 96 blocks from an only
-//! bed. A bed farther off founds a village if the new one's border would be more
+//! every further place its villagers claim. When one is given up it is the room around
+//! its oldest bed and the places left. A place at most [`JOIN`] outside a
+//! village joins it, the one with the nearest middle if there are several: 96 blocks from
+//! an only bed. A bed farther off founds a village if the new one's border would be more
 //! than [`TOO_CLOSE`] from every other: 98 blocks from bed to bed sideways, 77 up.
 //! One 97 blocks off does neither and belongs to no village until one grows near it
 //! or another ends.
@@ -21,8 +22,11 @@
 //! golem or cat that unloads stays counted, by its unique id, until it is back
 //! or the village ends: or a village would replace every one it lost sight of.
 //!
-//! The size, the growth and both distances sideways are those of the villages BDS
-//! 1.26.51 saved (`measured/technical/village_bounds.json`). The heights are public
+//! The size, the growth, which of two villages a bed joins and both distances sideways
+//! are those of the villages BDS 1.26.51 saved (`measured/technical/village_bounds.json`).
+//! There the room is around the bed of whoever its list of villagers begins with, which
+//! may be another one when somebody moves in or the server starts: 25 of 26 saved villages
+//! fit that. Ours stays with the oldest. The heights are public
 //! accounts of Bedrock (the Minecraft Wiki and the `village_bounding_boxes` pack).
 //! [`MAX_SPAN`] and [`MAX_AWAY`] are ours: they bound what one census reads
 //! and what is remembered, whatever players build.
@@ -254,8 +258,11 @@ pub(super) fn returned(world: &mut World, mob: Entity, id: i64) {
 
 #[derive(Debug)]
 pub struct Village {
-    /// The places its villagers claimed, in the order they first did.
+    /// The places its villagers claimed, in the order they first did, but the beds
+    /// before the others.
     places: Vec<IVec3>,
+    /// How many of them are beds.
+    beds: usize,
     bounds: Bounds,
     villagers: Vec<Entity>,
     defenders: Vec<Entity>,
@@ -297,8 +304,8 @@ impl Village {
         }
     }
 
-    /// The smallest bounds for the places left. The room around the oldest one
-    /// gives way where the village would be too wide with it.
+    /// The smallest bounds for the places left. The room around the oldest bed gives way
+    /// where the village would be too wide with it.
     fn fit(&mut self) {
         let Some((&first, others)) = self.places.split_first() else {
             return;
@@ -322,13 +329,22 @@ impl Village {
     }
 }
 
+/// A place that villagers claim.
+#[derive(Debug, Clone, Copy)]
+struct Claimed {
+    /// The village it is part of, if any.
+    of: Option<VillageId>,
+    /// How many claim it (a bell is everyone's).
+    claims: u32,
+    bed: bool,
+}
+
 /// The villages of this world.
 #[derive(Resource, Debug, Default)]
 pub struct Villages {
     villages: BTreeMap<VillageId, Village>,
-    /// The village of each claimed place, if it has one, and how many
-    /// villagers claim it (a bell is everyone's).
-    places: HashMap<IVec3, (Option<VillageId>, u32)>,
+    /// The claimed places.
+    places: HashMap<IVec3, Claimed>,
     /// The golems and cats that are unloaded, by unique id.
     away: HashMap<i64, Member>,
     next: u32,
@@ -358,7 +374,7 @@ impl Villages {
 
     /// The village one of whose villagers claimed `place`.
     pub fn of_place(&self, place: IVec3) -> Option<VillageId> {
-        self.places.get(&place)?.0
+        self.places.get(&place)?.of
     }
 
     /// The village `block` lies in; the one with the nearest middle where some
@@ -422,16 +438,23 @@ impl Villages {
     }
 
     /// A villager claims `place`, which joins a village in reach.
-    pub(super) fn claim(&mut self, place: IVec3) {
-        let (_, claims) = self.places.entry(place).or_insert((None, 0));
-        *claims += 1;
+    pub(super) fn claim(&mut self, place: IVec3, bed: bool) {
+        let new = Claimed {
+            of: None,
+            claims: 0,
+            bed,
+        };
+        self.places.entry(place).or_insert(new).claims += 1;
         self.join(place);
     }
 
-    /// The claimed `place` joins the nearest village in reach, unless it
+    /// The claimed `place` joins the village in reach with the nearest middle, unless it
     /// belongs to one.
     pub(super) fn join(&mut self, place: IVec3) {
-        if self.places.get(&place).is_some_and(|(of, _)| of.is_none())
+        if self
+            .places
+            .get(&place)
+            .is_some_and(|claimed| claimed.of.is_none())
             && let Some(id) = self.joins(place)
         {
             self.add(id, place);
@@ -441,7 +464,7 @@ impl Villages {
     /// The claimed `bed` founds a village if it belongs to none and there is
     /// room for one. Returns the new village.
     pub(super) fn found(&mut self, bed: IVec3) -> Option<VillageId> {
-        let (of, _) = self.places.get(&bed)?;
+        let of = self.places.get(&bed)?.of;
         let bounds = Bounds::around(bed);
         let crowded = |(_, other): (VillageId, Bounds)| other.gap_to(bounds).cmple(TOO_CLOSE).all();
         if of.is_some() || self.bounds().any(crowded) {
@@ -451,6 +474,7 @@ impl Villages {
         self.next = self.next.wrapping_add(1);
         let village = Village {
             places: Vec::new(),
+            beds: 0,
             bounds,
             villagers: Vec::new(),
             defenders: Vec::new(),
@@ -467,11 +491,16 @@ impl Villages {
     }
 
     fn add(&mut self, id: VillageId, place: IVec3) {
-        if let (Some(village), Some((of, _))) =
+        if let (Some(village), Some(claimed)) =
             (self.villages.get_mut(&id), self.places.get_mut(&place))
         {
-            *of = Some(id);
-            village.places.push(place);
+            claimed.of = Some(id);
+            if claimed.bed {
+                village.places.insert(village.beds, place);
+                village.beds += 1;
+            } else {
+                village.places.push(place);
+            }
             village.bounds = village.bounds.including(place);
         }
     }
@@ -485,7 +514,8 @@ impl Villages {
                 let grown = village.bounds.including(place);
                 let span = grown.max - grown.min;
                 let fits = gap.cmple(JOIN).all() && span.x <= MAX_SPAN && span.z <= MAX_SPAN;
-                fits.then_some((gap.length_squared(), *id))
+                let middle = village.bounds.centre();
+                fits.then_some((middle.distance_squared(place), *id))
             })
             .min()
             .map(|(_, id)| id)
@@ -496,17 +526,18 @@ impl Villages {
     /// another keeps its village. One that is `unloaded` with its chunk has not given
     /// the place up: the village stays as large.
     pub(super) fn release(&mut self, place: IVec3, unloaded: bool) {
-        let Some((of, claims)) = self.places.get_mut(&place) else {
+        let Some(claimed) = self.places.get_mut(&place) else {
             return;
         };
-        *claims -= 1;
-        if *claims > 0 {
+        claimed.claims -= 1;
+        if claimed.claims > 0 {
             return;
         }
-        let of = *of;
+        let Claimed { of, bed, .. } = *claimed;
         self.places.remove(&place);
         if let Some(village) = of.and_then(|id| self.villages.get_mut(&id)) {
             village.places.retain(|&other| other != place);
+            village.beds -= usize::from(bed);
             if !unloaded {
                 village.fit();
             }
@@ -601,7 +632,7 @@ mod tests {
 
     /// A villager claims the bed at `place`; the village it founds by that.
     fn settle(villages: &mut Villages, place: IVec3) -> Option<VillageId> {
-        villages.claim(place);
+        villages.claim(place, true);
         villages.found(place)
     }
 
@@ -641,18 +672,45 @@ mod tests {
         assert!(cases.len() >= 8);
         for (name, sessions) in cases {
             let (far, first) = name.split_once(" from the ").unwrap();
+            let (first, later) = first.split_once(", then ").unwrap_or((first, ""));
             let mut villages = Villages::default();
             settle(&mut villages, bed(0, 64));
+            // The first villager's table; its x is that of the recorded one.
+            let table = IVec3::new(2, 64, 1);
+            villages.claim(table, false);
             if first == "first of two beds" {
                 settle(&mut villages, IVec3::new(0, 64, 3));
             }
-            settle(&mut villages, bed(far.parse().unwrap(), 64));
+            let mut beds = vec![0, far.parse().unwrap()];
+            settle(&mut villages, bed(beds[1], 64));
+            for x in later.split(", ").filter(|x| !x.is_empty()) {
+                let x = x.parse().unwrap();
+                beds.push(x);
+                settle(&mut villages, bed(x, 64));
+                // Whoever lives in none looks again.
+                for x in &beds {
+                    villages.join(bed(*x, 64));
+                }
+            }
+            // A villager may have left its bed for one of those.
+            let owned: Vec<i32> = sessions[0]
+                .as_array()
+                .unwrap()
+                .iter()
+                .flat_map(|village| numbers(&village["claimed beds at"]))
+                .collect();
+            if !later.is_empty() {
+                for x in beds.into_iter().filter(|x| !owned.contains(x)) {
+                    villages.release(bed(x, 64), false);
+                }
+            }
             let mut ours: Vec<[Vec<i32>; 4]> = villages
                 .villages
                 .values()
                 .map(|village| {
                     let Bounds { min, max } = village.bounds;
-                    let mut beds: Vec<i32> = village.places.iter().map(|bed| bed.x).collect();
+                    let beds = village.places[..village.beds].iter();
+                    let mut beds: Vec<i32> = beds.map(|bed| bed.x).collect();
                     beds.sort_unstable();
                     [
                         vec![min.x, max.x],
@@ -685,6 +743,43 @@ mod tests {
         }
     }
 
+    /// Beds between two villages, 110 blocks from bed to bed, as BDS 1.26.51 gave them
+    /// away in two sessions: to the one with the nearer middle, though the other's border
+    /// had come nearer. The room is around the oldest bed left, whatever else is older.
+    #[test]
+    fn a_bed_between_two_villages_joins_the_one_with_the_nearer_middle() {
+        for (order, west, east) in [
+            ([50, 60].as_slice(), [-32, 50], [60, 142]),
+            ([60, 50].as_slice(), [-32, 50], [60, 142]),
+            ([55, 40, 70].as_slice(), [-32, 55], [70, 142]),
+        ] {
+            let mut villages = Villages::default();
+            settle(&mut villages, bed(0, 64));
+            settle(&mut villages, bed(110, 64)).expect("room for both");
+            for x in order {
+                assert_eq!(settle(&mut villages, bed(*x, 64)), None);
+            }
+            let wide: Vec<[i32; 2]> = villages
+                .villages
+                .values()
+                .map(|village| [village.bounds.min.x, village.bounds.max.x])
+                .collect();
+            assert_eq!(wide, [west, east], "{order:?}");
+        }
+        // One bed at 0 and a table, one at 97 in no village, one at 48 that joins them;
+        // then the first one was left.
+        let mut villages = Villages::default();
+        let id = settle(&mut villages, bed(0, 64)).unwrap();
+        villages.claim(bed(2, 64), false);
+        settle(&mut villages, bed(97, 64));
+        assert_eq!(villages.of_place(bed(97, 64)), None);
+        settle(&mut villages, bed(48, 64));
+        villages.join(bed(97, 64));
+        villages.release(bed(0, 64), false);
+        let bounds = villages.get(id).unwrap().bounds();
+        assert_eq!([bounds.min.x, bounds.max.x], [2, 97]);
+    }
+
     #[test]
     fn a_place_joins_the_nearest_village_in_reach() {
         let mut villages = Villages::default();
@@ -694,8 +789,8 @@ mod tests {
         assert_ne!(west, east);
         // Between the two borders, nearer to the one and to the other.
         let (by_west, by_east) = (HALF_SIZE.x + 2, apart - HALF_SIZE.x - 2);
-        villages.claim(bed(by_west, 64));
-        villages.claim(bed(by_east, 64));
+        villages.claim(bed(by_west, 64), true);
+        villages.claim(bed(by_east, 64), true);
         assert_eq!(villages.of_place(bed(by_west, 64)), Some(west));
         assert_eq!(villages.of_place(bed(by_east, 64)), Some(east));
         assert_eq!(villages.at(bed(-10, 64)), Some(west));
@@ -725,9 +820,9 @@ mod tests {
         assert_eq!(villages.of_place(bed(off, 64)), Some(second));
         // A job site founds nothing, but joins what came near it.
         let far = off + joins + 10;
-        villages.claim(bed(far, 64));
+        villages.claim(bed(far, 64), true);
         assert_eq!(villages.of_place(bed(far, 64)), None);
-        villages.claim(bed(off + joins - 10, 64));
+        villages.claim(bed(off + joins - 10, 64), false);
         villages.join(bed(far, 64));
         assert_eq!(villages.of_place(bed(far, 64)), Some(second));
     }
@@ -740,15 +835,18 @@ mod tests {
         let mut villages = Villages::default();
         let west = settle(&mut villages, at(0, 0)).unwrap();
         let east = settle(&mut villages, at(2 * HALF_SIZE.x + TOO_CLOSE.x + 1, 60)).unwrap();
-        // The west village grows below the east one.
-        villages.claim(at(64, -10));
-        villages.claim(at(80, -20));
+        // The west village grows below the east one, takes a bed beside it, and then grows
+        // the other way: by now the east one's middle is nearer to that bed.
+        villages.claim(at(64, -10), true);
+        villages.claim(at(95, -30), true);
+        let (free, claimed) = (at(70, 30), at(66, 28));
+        villages.claim(claimed, true);
+        villages.claim(at(-60, 0), true);
         let bounds = [west, east].map(|id| villages.get(id).unwrap().bounds());
-        let (free, claimed) = (at(70, 30), at(78, 31));
         for bed in [free, claimed] {
             assert!(bounds.iter().all(|bounds| bounds.contains(bed)), "{bed}");
+            assert_eq!(villages.at(bed), Some(east));
         }
-        villages.claim(claimed);
         assert_eq!(villages.of_place(claimed), Some(west));
         for bounds in bounds {
             let around = villages.overlapping(bounds);
@@ -766,8 +864,8 @@ mod tests {
         villages.away.insert(7, Member { village: id, role });
         assert_eq!(villages.golems(id), 1);
         // A bell two villagers claim.
-        villages.claim(bed(5, 64));
-        villages.claim(bed(5, 64));
+        villages.claim(bed(5, 64), false);
+        villages.claim(bed(5, 64), false);
         villages.release(bed(0, 64), false);
         villages.release(bed(5, 64), false);
         villages.forget_empty();
@@ -800,7 +898,7 @@ mod tests {
             let mut villages = Villages::default();
             let id = settle(&mut villages, bed(0, 64)).unwrap();
             for x in [-64, -96, -128, 64, 96, 128] {
-                villages.claim(bed(x * side, 64));
+                villages.claim(bed(x * side, 64), true);
             }
             assert_eq!(size(&villages, id)[0], MAX_SPAN + 1);
             for x in [0, -64, -96] {
