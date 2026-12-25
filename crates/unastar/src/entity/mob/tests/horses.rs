@@ -351,13 +351,20 @@ fn wild_mounts_refuse_a_saddle_and_whoever_brings_it() {
         let player = a.player;
         a.packets();
         a.hold(SADDLE, 1);
-        a.interact(mount);
+        // However often it is offended, it is angry once at a time.
+        for _ in 0..5 {
+            a.interact(mount);
+            a.interact(mount);
+            a.ticks(1);
+        }
         assert_eq!(held(&mut a), (SADDLE.to_owned(), 1));
         assert_eq!(mount_of(a.world(), player), None, "{identifier}");
         assert!(flag(&mut a, mount, actor_flags::STANDING), "it rears");
         a.ticks(25);
         assert!(!flag(&mut a, mount, actor_flags::SADDLED));
-        assert!(sounds(&a.packets()).contains(&"mad".to_owned()));
+        let sounds = sounds(&a.packets());
+        let mad = sounds.iter().filter(|sound| *sound == "mad").count();
+        assert_eq!(mad, 1, "{identifier}: {sounds:?}");
         assert!(!flag(&mut a, mount, actor_flags::STANDING), "comes down");
     }
 }
@@ -488,16 +495,16 @@ fn a_wild_horse_does_not_breed() {
     assert_eq!(world.get::<Temper>(horse), Some(&Temper(5)));
 }
 
-/// Give `mob` the coat of the event `coat`.
-fn paint(a: &mut Arena, mob: Entity, coat: &str) {
+/// Give `mob` the look of the event `look`.
+fn paint(a: &mut Arena, mob: Entity, look: &str) {
     let world = a.world();
     let kind = world.get::<MobKind>(mob).unwrap().0.clone();
-    let event = kind.events.event(coat).unwrap();
+    let event = kind.events.event(look).unwrap();
     fire_event(world, mob, &event, None).unwrap();
     apply_pending_definitions(world);
 }
 
-/// The foal two horses have at once.
+/// The baby two animals have at once.
 fn foal_of(a: &mut Arena, parents: [Entity; 2]) -> Entity {
     let world = a.world();
     for parent in parents {
@@ -555,6 +562,26 @@ fn a_coat_that_brings_more_than_a_look_is_inherited() {
     }
     // One in nine draws another coat.
     assert!((28..=40).contains(&black), "{black} of 40");
+}
+
+/// Marks are inherited only where `mutation_factor.extra_variant` is authored:
+/// the mooshroom's say what flower it was fed, which is not its calf's.
+#[test]
+fn a_fed_mooshrooms_calf_is_brown_but_not_fed() {
+    let mut a = field(25, GameMode::Survival);
+    let parents = [HERE, HERE + DVec3::X * 3.0].map(|at| a.adult("minecraft:mooshroom", at));
+    for parent in parents {
+        paint(&mut a, parent, "minecraft:become_brown");
+        paint(&mut a, parent, "minecraft:ate_allium");
+        assert_eq!(look(a.world(), parent), (1, 7));
+    }
+    for _ in 0..10 {
+        let calf = foal_of(&mut a, parents);
+        let world = a.world();
+        let (coat, fed) = look(world, calf);
+        assert!(coat == 1 && fed != 7, "{coat} {fed}");
+        world.despawn(calf);
+    }
 }
 
 /// `offspring` `mutation_factor`, `parent_centric_attribute_blending`: most
