@@ -9,6 +9,8 @@
 //!   the block after [`COOK_TICKS`] (captured). Over a put-out campfire the
 //!   time stands still (ours: not measured).
 //! - Breaking the campfire drops what lies on it.
+//! - A lit campfire crackles now and then, with food on it or without: 16 times in
+//!   610 ticks (captured), [`CRACKLE`] a tick here.
 //!
 //! Shovels, flint and steel and fire charges put it out and light it
 //! (`item_use/on_block.rs`), and players standing in it are hurt
@@ -17,7 +19,8 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use bevy_ecs::prelude::*;
-use glam::IVec3;
+use glam::{DVec3, IVec3};
+use rand::Rng;
 use unastar_data::recipes::SmeltingStation;
 use zuri_nbt::NBTTag;
 
@@ -26,6 +29,7 @@ use super::{
     stack_in,
 };
 use crate::block_entity::item_to_nbt;
+use crate::entity::EntityRandom;
 use crate::item::ItemStack;
 use crate::registry::block::{BlockEntry, BlockId};
 use crate::server::game::block_actors;
@@ -40,6 +44,10 @@ pub(in crate::server::game) const COOK_TICKS: i32 = 600;
 /// How often cooking times are written to the chunk's actor, in ticks.
 const SAVE_TICKS: i32 = 20;
 
+/// The chance that a lit campfire crackles in a tick, and how high over its corner.
+const CRACKLE: f64 = 16.0 / 610.0;
+const CRACKLE_HEIGHT: f64 = 0.2;
+
 /// What lies on a campfire: each place's item and the ticks it has cooked.
 type Food = [Option<(ItemStack, i32)>; PLACES];
 
@@ -49,6 +57,8 @@ pub(super) struct Campfires {
     cooking: BTreeMap<[i32; 3], Food>,
     /// Those that got food since the last tick: their actor data is due.
     fed: BTreeSet<[i32; 3]>,
+    /// All of them in loaded chunks, lit or not.
+    standing: BTreeSet<[i32; 3]>,
 }
 
 fn keys(place: usize) -> (String, String) {
@@ -218,8 +228,41 @@ pub(super) fn take_all(world: &mut World, pos: IVec3) -> Vec<ItemStack> {
         .collect()
 }
 
+/// A campfire stands at `pos` now.
+pub(super) fn appeared(world: &mut World, pos: IVec3) {
+    let mut fires = world.get_resource_or_init::<Campfires>();
+    fires.standing.insert(pos.to_array());
+}
+
+/// The lit campfires crackle, each by chance.
+pub(super) fn crackle(world: &mut World) {
+    let standing = std::mem::take(&mut world.get_resource_or_init::<Campfires>().standing);
+    let mut random = world.get_resource_or_init::<EntityRandom>();
+    let loud: Vec<[i32; 3]> = (standing.iter())
+        .filter(|_| random.0.gen_bool(CRACKLE))
+        .copied()
+        .collect();
+    world.get_resource_or_init::<Campfires>().standing = standing;
+    for key in loud {
+        let pos = IVec3::from_array(key);
+        // Whether it still stands is looked up only here.
+        match at(world, pos).filter(|(block, _)| Kind::of(block) == Some(Kind::Campfire)) {
+            None => {
+                let mut fires = world.get_resource_or_init::<Campfires>();
+                fires.standing.remove(&key);
+            }
+            Some((block, state)) if !bit(&block, state, "extinguished") => {
+                let middle = pos.as_dvec3() + DVec3::new(0.5, CRACKLE_HEIGHT, 0.5);
+                super::sound(world, middle, "block.campfire.crackle", -1);
+            }
+            Some(_) => {}
+        }
+    }
+}
+
 /// The campfire at `pos` came with its chunk: cook what lies on it.
 pub(super) fn loaded(world: &mut World, pos: IVec3) {
+    appeared(world, pos);
     let food = stored(world, pos);
     if food.iter().any(Option::is_some) {
         let mut fires = world.get_resource_or_init::<Campfires>();

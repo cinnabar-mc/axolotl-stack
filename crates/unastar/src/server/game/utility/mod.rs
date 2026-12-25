@@ -98,12 +98,13 @@ pub(crate) fn install(world: &mut World) {
     world.add_observer(forget_reading);
 }
 
-/// Campfires, lecterns, hives and rotting composters of chunks loaded since the last tick, and the
-/// blocks that became a hive in it.
+/// Campfires, lecterns, jukeboxes, hives and rotting composters of chunks loaded since
+/// the last tick, and the blocks that became a hive or a campfire in it.
 #[derive(Resource, Debug, Default)]
 struct Loaded {
     blocks: Vec<IVec3>,
     hives: Vec<IVec3>,
+    campfires: Vec<IVec3>,
 }
 
 /// Whether the block state `state` is a beehive or bee nest.
@@ -114,17 +115,26 @@ fn is_hive(blocks: &BlockRegistry, state: u32) -> bool {
         .any(|hive| (hive.min_state_id..=hive.max_state_id).contains(&state))
 }
 
-/// Whether the block state `state` is a hive or a composter that rots.
+/// Whether the block state `state` is a campfire of either kind.
+fn is_campfire(blocks: &BlockRegistry, state: u32) -> bool {
+    [BlockId::CAMPFIRE, BlockId::SOUL_CAMPFIRE]
+        .into_iter()
+        .filter_map(|id| blocks.get(id.0))
+        .any(|fire| (fire.min_state_id..=fire.max_state_id).contains(&state))
+}
+
+/// Whether the block state `state` is a hive, a campfire or a composter that rots.
 fn waits_without_actor(blocks: &BlockRegistry, state: u32) -> bool {
     is_hive(blocks, state)
+        || is_campfire(blocks, state)
         || blocks
             .get(BlockId::COMPOSTER.0)
             .filter(|block| (block.min_state_id..=block.max_state_id).contains(&state))
             .is_some_and(|block| composter::is_rotting(block, state))
 }
 
-/// Every hive and rotting composter of `chunk`: the generators leave nests without
-/// an actor and composters have none, so they are found by their block, in the
+/// Every hive, campfire and rotting composter of `chunk`: the generators leave nests and
+/// campfires without an actor and composters have none, so they are found by their block, in the
 /// sections whose palette has one.
 fn waiting_of(chunk: &Chunk, blocks: &BlockRegistry, out: &mut Vec<IVec3>) {
     let sections = chunk.block_bounds().step_by(16);
@@ -144,21 +154,28 @@ fn waiting_of(chunk: &Chunk, blocks: &BlockRegistry, out: &mut Vec<IVec3>) {
     }
 }
 
-/// Observer: note a block that became a hive.
+/// Observer: note a block that became a hive or a campfire.
 fn watch_hives(
     changed: On<BlockChanged>,
     blocks: Option<Res<BlockRegistryResource>>,
     mut loaded: ResMut<Loaded>,
 ) {
+    let Some(blocks) = blocks else {
+        return;
+    };
     let change = changed.event();
-    if blocks.is_some_and(|blocks| {
-        is_hive(&blocks.0, change.new_block) && !is_hive(&blocks.0, change.old_block)
-    }) {
+    let became = |is: fn(&BlockRegistry, u32) -> bool| {
+        is(&blocks.0, change.new_block) && !is(&blocks.0, change.old_block)
+    };
+    if became(is_hive) {
         loaded.hives.push(change.block_pos);
+    }
+    if became(is_campfire) {
+        loaded.campfires.push(change.block_pos);
     }
 }
 
-/// Observer: note the campfires, lecterns, hives and rotting composters of a chunk
+/// Observer: note the campfires, lecterns, jukeboxes, hives and rotting composters of a chunk
 /// that loads.
 fn watch_loaded(
     add: On<Add, ChunkData>,
@@ -174,7 +191,9 @@ fn watch_loaded(
         let (local_x, local_y, local_z) = world_to_local_coords(x, y, z);
         let state = chunk.inner.get_block(local_x, local_y, local_z);
         let wakes = blocks.0.get_by_runtime_id(state).is_some_and(|block| {
-            matches!(Kind::of(block), Some(Kind::Campfire | Kind::Lectern)) || is_suspicious(block)
+            block.block_id() == BlockId::JUKEBOX
+                || Kind::of(block) == Some(Kind::Lectern)
+                || is_suspicious(block)
         });
         if wakes {
             loaded.blocks.push(IVec3::new(x, y, z));
@@ -448,7 +467,7 @@ fn composter_heard(world: &mut World, pos: IVec3) {
     at_block(world, pos, GameEvent::BlockChange, None);
 }
 
-/// A hopper or dropper puts one of `stack` into the composter or pot at `pos`,
+/// A hopper or dropper puts one of `stack` into the composter, pot or jukebox at `pos`,
 /// `from_above` or from a side; `None` when neither stands there, else whether it
 /// took it. A composter is fed from above alone.
 pub(crate) fn fed(
@@ -457,7 +476,10 @@ pub(crate) fn fed(
     stack: &ItemStack,
     from_above: bool,
 ) -> Option<bool> {
-    match at(world, pos).and_then(|(block, _)| Kind::of(&block))? {
+    let Some(kind) = at(world, pos).and_then(|(block, _)| Kind::of(&block)) else {
+        return super::jukebox::fed(world, pos, stack);
+    };
+    match kind {
         Kind::Composter => {
             let taken = from_above && composter::insert(world, pos, stack);
             if taken {
@@ -470,14 +492,17 @@ pub(crate) fn fed(
     }
 }
 
-/// A hopper takes one item out of the composter or pot at `pos`, if `takes` has
+/// A hopper takes one item out of the composter, pot or jukebox at `pos`, if `takes` has
 /// room for it; `None` when neither stands there, else whether it did.
 pub(crate) fn emptied(
     world: &mut World,
     pos: IVec3,
     takes: impl FnOnce(&ItemStack) -> bool,
 ) -> Option<bool> {
-    match at(world, pos).and_then(|(block, _)| Kind::of(&block))? {
+    let Some(kind) = at(world, pos).and_then(|(block, _)| Kind::of(&block)) else {
+        return super::jukebox::emptied(world, pos, takes);
+    };
+    match kind {
         Kind::Composter => {
             let taken = composter::extract(world, pos, takes);
             if taken {
@@ -608,7 +633,8 @@ fn show_changes(world: &mut World) {
     for pos in queue {
         let owes = owed.entry(world_to_chunk_coords(pos.x, pos.z)).or_default();
         if *owes < CHUNK_BYTES_PER_TICK {
-            *owes += broadcast_actor(world, pos);
+            let wobbling = pot::show_wobble(world, pos);
+            *owes += wobbling.unwrap_or_else(|| broadcast_actor(world, pos));
         } else {
             waiting.queued.insert(pos);
             waiting.queue.push_back(pos);
@@ -696,7 +722,13 @@ pub(crate) fn begin_tick(world: &mut World) {
     for pos in loaded.hives {
         beehive::appeared(world, pos);
     }
+    for pos in loaded.campfires {
+        campfire::appeared(world, pos);
+    }
     for pos in loaded.blocks {
+        if super::jukebox::loaded(world, pos) {
+            continue;
+        }
         match at(world, pos).and_then(|(block, _)| Kind::of(&block)) {
             Some(Kind::Campfire) => campfire::loaded(world, pos),
             Some(Kind::Lectern) => lectern::loaded(world, pos),
@@ -711,6 +743,7 @@ pub(crate) fn begin_tick(world: &mut World) {
             Due::LecternOff => lectern::end_pulse(world, pos),
         }
     }
+    campfire::crackle(world);
     lectern::turn_pages(world);
     frame::turn_items(world);
     beehive::tick(world);

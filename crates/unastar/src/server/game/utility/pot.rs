@@ -2,6 +2,9 @@
 //!
 //! - A click with an item puts one of it into an empty pot or on the same kind
 //!   there; nothing comes out by hand. Breaking the pot drops what it holds.
+//! - A click makes it wobble, one way when the item went in and another when not:
+//!   its viewers get the actor with `animation` set ([`wobble`]). BDS writes the key
+//!   in the actor of every new pot, 0; its other values are not measured.
 //! - Hoppers and droppers fill it, and a hopper below empties it.
 //! - A comparator reads how full the stack is.
 //! - The four sherds go from the item into the actor and back. A tool that
@@ -11,6 +14,8 @@
 //! BDS 1.26.51 gave the actor of a new pot (`item`, `animation`). The rest follows
 //! public reference (minecraft.wiki "Decorated Pot"); the sherds are in
 //! [`crate::item::pottery`].
+
+use std::collections::HashMap;
 
 use bevy_ecs::prelude::*;
 use glam::IVec3;
@@ -24,9 +29,14 @@ use crate::block_entity::item_to_nbt;
 use crate::item::ItemStack;
 use crate::item::pottery::{BRICK, POT, put_sherds, sherds, sherds_of, with_sherds};
 use crate::server::game::{block_actors, redstone, world_stack};
+use crate::world::block_entity::BlockEntity;
 
 const TEMPLATE: &str = POT;
 const HELD: &str = "item";
+const ANIMATION: &str = "animation";
+/// The two ways a pot wobbles, as in Java Edition: an item went in, or not.
+const TOOK: u8 = 1;
+const REFUSED: u8 = 2;
 
 /// The stack in the pot at `pos`.
 pub(super) fn held(world: &World, pos: IVec3) -> Option<ItemStack> {
@@ -68,12 +78,46 @@ pub(super) fn used(world: &mut World, click: &Click) -> Option<bool> {
             "block.decorated_pot.insert_fail",
             -1,
         );
+        wobble(world, click.pos, REFUSED);
         return Some(false);
     };
     keep(world, click.pos, actor, &more);
     sound(world, centre(click.pos), "block.decorated_pot.insert", -1);
+    wobble(world, click.pos, TOOK);
     exchange(world, click.player, None);
     Some(true)
+}
+
+/// The pots that wobble in this tick, and how.
+#[derive(Resource, Debug, Default)]
+struct Wobbles(HashMap<IVec3, u8>);
+
+/// The pot at `pos` wobbles: once a tick, whatever is clicked how often, and sent with
+/// the tick's other changes.
+fn wobble(world: &mut World, pos: IVec3, how: u8) {
+    world
+        .get_resource_or_init::<Wobbles>()
+        .0
+        .insert(pos, how);
+    super::show(world, pos);
+}
+
+/// Send the pot at `pos` to its viewers, wobbling if it was clicked; the size of its
+/// actor, `None` when it stands still. What is stored stands still too, so nobody who
+/// comes later sees it move.
+pub(super) fn show_wobble(world: &mut World, pos: IVec3) -> Option<usize> {
+    let how = world.get_resource_mut::<Wobbles>()?.0.remove(&pos)?;
+    let mut actor = actor(world, pos, TEMPLATE)?;
+    actor
+        .0
+        .insert(ANIMATION.to_owned(), NBTTag::Byte(tag::Byte(how)));
+    let actor = BlockEntity::from_bedrock_compound(actor).ok()?;
+    let size = actor.network_nbt().0.len();
+    if size > super::MAX_ACTOR_BYTES {
+        return Some(0);
+    }
+    block_actors::broadcast(world, pos, &block_actors::data_packet(pos, &actor), None);
+    Some(size)
 }
 
 fn is_filled(actor: &tag::Compound) -> bool {

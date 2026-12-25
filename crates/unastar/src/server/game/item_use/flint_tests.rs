@@ -98,7 +98,11 @@ fn event(packet: &McpePacketData) -> Option<Event> {
             let p = &update.block_position;
             near(p.x, p.y, p.z).then_some(Event::Block([p.x, p.y, p.z], update.block_runtime_id))
         }
-        McpePacketData::LevelSoundEventPacket(sound) if sound.sound_event != "pop" => {
+        // A lit campfire crackles at random.
+        McpePacketData::LevelSoundEventPacket(sound)
+            if sound.sound_event != "pop"
+                && sound.sound_event != "block.campfire.crackle" =>
+        {
             let p = &sound.position;
             Some(Event::Sound(
                 sound.sound_event.to_string(),

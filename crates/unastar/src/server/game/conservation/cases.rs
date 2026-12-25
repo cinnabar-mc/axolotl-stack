@@ -158,6 +158,36 @@ fn a_jukebox_gives_its_disc_back_after_a_restart() {
     }
 }
 
+/// A disc a hopper put into a jukebox is there once, whatever becomes of the jukebox.
+#[test]
+fn a_disc_from_a_hopper_is_neither_lost_nor_doubled() {
+    for blown_up in [false, true] {
+        in_room(1, 4, move |room| {
+            room.with_block("minecraft:jukebox");
+            room.build(AT + IVec3::Y, state("minecraft:hopper"));
+            let disc = room.stack("minecraft:music_disc_cat", 1);
+            let above = AT + IVec3::Y;
+            let put =
+                crate::server::game::command_set_container_slot(room.world(), above, 0, disc);
+            assert!(put);
+            for _ in 0..20 {
+                room.tick();
+            }
+            assert_eq!(room.total("disc"), 1);
+            let read = crate::server::game::jukebox::comparator_signal(room.world(), AT);
+            assert_eq!(read, Some(2), "the disc is in the jukebox");
+            room.reload();
+            if blown_up {
+                room.blow_it_up();
+            } else {
+                room.break_it(0);
+            }
+            room.tick();
+            assert_eq!(room.total("disc"), 1, "blown up: {blown_up}");
+        });
+    }
+}
+
 /// A broken flower pot dropped itself only.
 #[test]
 fn a_flower_pot_gives_its_plant_back() {

@@ -115,6 +115,8 @@ impl Circuit for Live<'_> {
         crate::server::game::containers::comparator_signal(self.0, pos)
             .or_else(|| crate::server::game::utility::comparator_signal(self.0, pos))
             .or_else(|| crate::server::game::golem_statue::comparator_signal(self.0, pos))
+            .or_else(|| crate::server::game::jukebox::comparator_signal(self.0, pos))
+            .or_else(|| crate::server::game::creaking_heart::comparator_signal(self.0, pos))
             .or_else(|| crate::server::game::operator_blocks::comparator_signal(self.0, pos))
             .or_else(|| crate::server::game::containers::carried_signal(self.0, pos))
             .or_else(|| crate::server::game::sculk::comparator_signal(self.0, pos))
@@ -394,7 +396,7 @@ pub(crate) fn signal_into(world: &mut World, pos: IVec3, from: Face) -> u8 {
     })
 }
 
-/// The target or trapped chest at `pos` gives `power` from now on.
+/// The target, trapped chest or jukebox at `pos` gives `power` from now on.
 pub(crate) fn give_out(world: &mut World, pos: IVec3, power: u8) {
     if has_circuit(world) {
         world.resource_mut::<Redstone>().give_out(pos, power);

@@ -419,7 +419,7 @@ fn step(
         // `homing::steer` has what acts on it.
         next = velocity;
     }
-    if rules.teleport_owner {
+    if !rules.homing {
         next.y = super::pearl::lift(world, from, velocity.y, next.y);
     }
     let (yaw, pitch) = heading(velocity);

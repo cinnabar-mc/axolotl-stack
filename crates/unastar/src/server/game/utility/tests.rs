@@ -42,6 +42,7 @@ const CAPTURE: &str = include_str!("testdata/bds-1.26.51-utility.json");
 /// there.
 const AT: IVec3 = IVec3::new(4, -60, 0);
 const TOP: u8 = 1;
+const CRACKLE: &str = "block.campfire.crackle";
 const EAST: u8 = 5;
 
 struct Arena(Replay);
@@ -376,7 +377,7 @@ impl Seen {
             match packet {
                 McpePacketData::LevelSoundEventPacket(sound) => {
                     let name = sound.sound_event.to_string();
-                    if name.starts_with("button.") {
+                    if name.starts_with("button.") || name == CRACKLE {
                         continue;
                     }
                     let at = &sound.position;
@@ -416,14 +417,13 @@ fn lines(step: &Value, list: &str, name: &str) -> Vec<String> {
         .into_iter()
         .flatten()
         .filter_map(|row| {
-            // Block sounds of the lever, and the campfire's random crackle,
-            // which this server does not play.
+            // Block sounds of the lever. The campfire crackles at random.
             let data = row["data"].as_i64()?;
             let name = row[name]
                 .as_str()
                 .map_or_else(|| row[name].to_string(), str::to_owned);
             let at = vector(&row["position"]).as_vec3();
-            (name != "block.campfire.crackle").then(|| line(&name, at.x, at.y, at.z, data))
+            (name != CRACKLE).then(|| line(&name, at.x, at.y, at.z, data))
         })
         .collect();
     lines.sort();
@@ -635,6 +635,37 @@ fn a_campfire_cooks_four_items_only_while_it_burns() {
     let cooked: u8 = arena.dropped_names().iter().map(|(_, count)| count).sum();
     assert_eq!(cooked, 4);
     assert_eq!(arena.dropped_names()[0].0, "minecraft:cooked_chicken");
+}
+
+/// A lit campfire crackles about as often as BDS's, empty and after its chunk came
+/// back; one that is out or gone does not.
+#[test]
+fn a_lit_campfire_crackles_now_and_then() {
+    const TICKS: usize = 6_100;
+    let crackles = |arena: &mut Arena, ticks: usize| -> usize {
+        arena.0.drain();
+        let mut heard = 0;
+        for _ in 0..ticks / 100 {
+            arena.ticks(100);
+            heard += sounds(&arena.0.drain(), CRACKLE).len();
+        }
+        heard
+    };
+    // 160 are to be expected, 12.5 their deviation.
+    let often = 100..=220;
+    for block in ["minecraft:campfire", "minecraft:soul_campfire"] {
+        let mut arena = Arena::with(block);
+        let lit = crackles(&mut arena, TICKS);
+        assert!(often.contains(&lit), "{block}: {lit}");
+        arena.put(AT, block, "extinguished", StateValue::Byte(1));
+        assert_eq!(crackles(&mut arena, 1_000), 0);
+    }
+    let mut arena = Arena::with("minecraft:campfire");
+    arena.reload_chunk();
+    let lit = crackles(&mut arena, TICKS);
+    assert!(often.contains(&lit), "after a reload: {lit}");
+    arena.0.set(AT, "minecraft:air");
+    assert_eq!(crackles(&mut arena, 1_000), 0);
 }
 
 /// Both halves of a placed bed have the colour of its item, and whichever half
@@ -1388,6 +1419,45 @@ fn a_jukebox_gives_its_disc_to_a_hand_that_holds_a_block() {
         let above = at(arena.world(), AT + IVec3::Y).unwrap().0;
         assert_eq!(above.string_id, "minecraft:air", "{click}");
     }
+}
+
+/// A hopper fills an empty jukebox with a disc and nothing else; the one below gets it
+/// when it has ended. Comparators read it all the while, and it gives power only while
+/// it plays, also when its chunk came back in between.
+#[test]
+fn a_jukebox_works_with_hoppers_comparators_and_dust() {
+    use crate::server::game::jukebox::comparator_signal;
+    use crate::server::game::redstone::signal_at;
+    use crate::server::game::world_stack;
+    let mut arena = Arena::with("minecraft:jukebox");
+    let stack = |arena: &mut Arena, item: &str| world_stack(arena.world(), item, 2).unwrap();
+    let (disc, stone) = (
+        stack(&mut arena, "minecraft:music_disc_11"),
+        stack(&mut arena, "minecraft:stone"),
+    );
+    let power = |arena: &mut Arena| signal_at(arena.world(), AT + IVec3::X).unwrap_or(0);
+    assert_eq!(fed(arena.world(), AT, &stone, true), Some(false));
+    assert_eq!(comparator_signal(arena.world(), AT), Some(0));
+    assert_eq!(power(&mut arena), 0);
+    assert_eq!(fed(arena.world(), AT, &disc, false), Some(true));
+    assert_eq!(fed(arena.world(), AT, &disc, true), Some(false), "it is full");
+    arena.ticks(700);
+    assert_eq!(emptied(arena.world(), AT, |_| true), Some(false));
+    assert_eq!(comparator_signal(arena.world(), AT), Some(11));
+    assert_eq!(power(&mut arena), 15);
+    arena.reload_chunk();
+    arena.ticks(500);
+    assert_eq!(power(&mut arena), 15, "it plays on");
+    assert_eq!(emptied(arena.world(), AT, |_| true), Some(false));
+    // 71 seconds and one, and what was not saved of it.
+    arena.ticks(245 + 100);
+    assert_eq!(power(&mut arena), 0);
+    assert_eq!(comparator_signal(arena.world(), AT), Some(11));
+    assert_eq!(emptied(arena.world(), AT, |_| false), Some(false));
+    let one = |disc: &ItemStack| disc.item_id() == "minecraft:music_disc_11" && disc.count == 1;
+    assert_eq!(emptied(arena.world(), AT, one), Some(true));
+    assert_eq!(emptied(arena.world(), AT, |_| true), Some(false));
+    assert_eq!(comparator_signal(arena.world(), AT), Some(0));
 }
 
 /// Water washes the colour off a shulker box, which keeps what it holds, until

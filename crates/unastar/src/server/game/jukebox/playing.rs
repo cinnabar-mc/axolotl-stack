@@ -1,8 +1,9 @@
-//! Which jukeboxes play, for the mobs that dance to them.
+//! Which jukeboxes play, how long each disc does and what a comparator reads.
 //!
-//! BDS says nothing when a disc ends (see the parent module), so a disc plays
-//! for its length. The lengths are the Minecraft Wiki's, to the second; no
-//! data BDS ships has them.
+//! BDS says nothing when a disc ends (see the parent module), but a hopper takes
+//! disc 11 a second after its length (`technical/order_rest.json`): every disc
+//! ends a second after its length here. The lengths are the Minecraft Wiki's, to
+//! the second, and so are the readings; no data BDS ships has them.
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
@@ -35,6 +36,50 @@ const SECONDS: [(&str, u64); 22] = [
     ("minecraft:music_disc_ward", 251),
 ];
 
+/// Ticks a disc's end comes after its length.
+const REST: u64 = 20;
+
+/// What a comparator reads for each disc.
+const SIGNALS: [(&str, u8); 22] = [
+    ("minecraft:music_disc_13", 1),
+    ("minecraft:music_disc_cat", 2),
+    ("minecraft:music_disc_blocks", 3),
+    ("minecraft:music_disc_chirp", 4),
+    ("minecraft:music_disc_far", 5),
+    ("minecraft:music_disc_mall", 6),
+    ("minecraft:music_disc_mellohi", 7),
+    ("minecraft:music_disc_stal", 8),
+    ("minecraft:music_disc_bounce", 8),
+    ("minecraft:music_disc_strad", 9),
+    ("minecraft:music_disc_lava_chicken", 9),
+    ("minecraft:music_disc_ward", 10),
+    ("minecraft:music_disc_tears", 10),
+    ("minecraft:music_disc_11", 11),
+    ("minecraft:music_disc_creator_music_box", 11),
+    ("minecraft:music_disc_wait", 12),
+    ("minecraft:music_disc_creator", 12),
+    ("minecraft:music_disc_pigstep", 13),
+    ("minecraft:music_disc_precipice", 13),
+    ("minecraft:music_disc_otherside", 14),
+    ("minecraft:music_disc_relic", 14),
+    ("minecraft:music_disc_5", 15),
+];
+
+fn of<T: Copy>(table: &[(&str, T)], item: &str) -> Option<T> {
+    let (_, value) = table.iter().find(|(disc, _)| *disc == item)?;
+    Some(*value)
+}
+
+/// Ticks from when `disc` goes into a jukebox until it has ended.
+pub(super) fn length(disc: &str) -> Option<u64> {
+    of(&SECONDS, disc).map(|seconds| seconds * 20 + REST)
+}
+
+/// What a comparator reads from a jukebox with `disc`.
+pub(super) fn signal(disc: &str) -> u8 {
+    of(&SIGNALS, disc).unwrap_or(0)
+}
+
 /// A jukebox whose disc has not ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Playing {
@@ -58,13 +103,10 @@ pub(crate) fn playing(world: &World) -> Vec<Playing> {
     jukeboxes
         .live
         .iter()
-        .filter_map(|(block, jukebox)| {
-            let record = jukebox.record.as_ref()?;
-            let (_, seconds) = SECONDS.iter().find(|(disc, _)| *disc == record.item_id())?;
-            (jukebox.ticks_playing <= seconds * 20).then_some(Playing {
-                block: *block,
-                started: jukebox.ticks_playing == 1,
-            })
+        .filter(|(_, jukebox)| jukebox.plays())
+        .map(|(block, jukebox)| Playing {
+            block: *block,
+            started: jukebox.ticks_playing == 1,
         })
         .collect()
 }
@@ -73,11 +115,12 @@ pub(crate) fn playing(world: &World) -> Vec<Playing> {
 mod tests {
     use super::*;
 
-    /// Every disc a jukebox takes has a length.
+    /// Every disc a jukebox takes has a length and a reading.
     #[test]
-    fn every_disc_ends() {
+    fn every_disc_ends_and_is_read() {
         for (disc, _) in super::super::DESCRIPTIONS {
-            assert!(SECONDS.iter().any(|(name, _)| *name == disc), "{disc}");
+            assert!(length(disc).is_some(), "{disc}");
+            assert!((1..=15).contains(&signal(disc)), "{disc}");
         }
     }
 }
