@@ -52,7 +52,7 @@ mod inventory;
 pub mod item_use;
 mod items;
 pub(crate) mod join;
-mod join_data;
+pub(crate) mod join_data;
 pub mod jukebox;
 pub(crate) mod liquids;
 pub(crate) mod locator;

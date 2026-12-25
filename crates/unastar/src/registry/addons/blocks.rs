@@ -11,7 +11,9 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use serde_json::{Map, Value};
-use unastar_data::added::{MAX_BLOCK_STATES, NewBlock, OwnedValue, PlacementTraits, StateFacts};
+use unastar_data::added::{
+    Conductivity, MAX_BLOCK_STATES, NewBlock, OwnedValue, PlacementTraits, StateFacts,
+};
 use unastar_data::fire::Flammability;
 use unastar_data::light::BlockLight;
 use unastar_data::map_colors::Paint;
@@ -53,14 +55,12 @@ const UNTOLD: [&str; 8] = [
 ];
 
 /// Components this server does nothing with, whether clients are told or not.
-const WITHOUT_EFFECT: [&str; 8] = [
+const WITHOUT_EFFECT: [&str; 6] = [
     "chest_obstruction",
     "connection_rule",
     "instrument_sound",
     "liquid_detection",
     "precipitation_interactions",
-    "redstone_conductivity",
-    "replaceable",
     "support",
 ];
 
@@ -626,7 +626,25 @@ fn facts(components: &Map<String, Value>) -> Result<StateFacts, String> {
         Some(_) => return Err("minecraft:loot is not the path of a table".into()),
         None => None,
     };
+    let redstone = match get("redstone_conductivity") {
+        Some(value) => {
+            let truth = |name: &str, unset: bool| match value.get(name) {
+                None => Ok(unset),
+                Some(value) => value
+                    .as_bool()
+                    .ok_or_else(|| format!("{name} is {value}, not true or false")),
+            };
+            let unset = Conductivity::default();
+            Conductivity {
+                conductor: truth("redstone_conductor", unset.conductor)?,
+                steps_down: truth("allows_wire_to_step_down", unset.steps_down)?,
+            }
+        }
+        None => Conductivity::default(),
+    };
     Ok(StateFacts {
+        redstone,
+        replaceable: get("replaceable").is_some_and(|value| value != &Value::Bool(false)),
         light: BlockLight {
             emission: light("light_emission", 0)?,
             // The published default: a block lets no light through.
