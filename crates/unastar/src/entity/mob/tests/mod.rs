@@ -118,6 +118,7 @@ mod trading;
 mod vehicles;
 mod vex;
 mod village_life;
+mod village_walks;
 mod villager;
 mod wanderer;
 mod warden;

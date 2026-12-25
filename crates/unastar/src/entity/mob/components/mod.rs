@@ -75,6 +75,7 @@ pub mod ocelot;
 pub mod panda;
 pub mod patrol;
 pub mod peek;
+pub mod pet_night;
 pub mod piglin;
 pub mod potion;
 pub mod prioritized;
@@ -111,6 +112,7 @@ pub mod vex;
 pub mod vibration;
 pub mod village;
 pub mod village_life;
+pub mod village_walks;
 pub mod warden;
 pub mod wither;
 
@@ -256,62 +258,8 @@ pub const ACCEPTED_WITHOUT_BEHAVIOUR: &[(ActorComponent, &str)] = &[
          actors with it that spawn, are never saved (a pearl is, and has none)",
     ),
     (
-        ActorComponent::BehaviorMoveThroughVillage,
-        "a golem does not patrol its village at night",
-    ),
-    (
-        ActorComponent::PreferredPath,
-        "path searches weigh no block costs: the iron golem walks the \
-         shortest path instead of preferring village paths",
-    ),
-    (
-        ActorComponent::BehaviorPetSleepWithOwner,
-        "a cat does not lie down on its sleeping owner's bed",
-    ),
-    (
-        ActorComponent::OnWakeWithOwner,
-        "fires when a pet slept with its owner, which none does \
-         (behavior.pet_sleep_with_owner)",
-    ),
-    (
-        ActorComponent::BehaviorDropItemFor,
-        "the cat's morning gift: only a cat that slept with its owner gets \
-         the group (on_wake_with_owner)",
-    ),
-    (
-        ActorComponent::BehaviorStrollTowardsVillage,
-        "a fox does not stroll to a village at night",
-    ),
-    (
         ActorComponent::Hide,
         "marks a mob that hides; behavior.hide does it",
-    ),
-    (
-        ActorComponent::BehaviorMoveOutdoors,
-        "only a villager celebrating a survived raid gets the goal",
-    ),
-    (
-        ActorComponent::BehaviorMoveIndoors,
-        "a villager does not look for a roof in the evening; it goes to its bed \
-         at night",
-    ),
-    (
-        ActorComponent::BehaviorExploreOutskirts,
-        "a villager without work strolls instead of walking to the edge of its \
-         village",
-    ),
-    (
-        ActorComponent::ManagedWanderingTrader,
-        "marks the wandering trader the world sent (minecraft:scheduled); what \
-         BDS does with the mark is not known",
-    ),
-    (
-        ActorComponent::BehaviorInspectBookshelf,
-        "librarians do not walk to bookshelves",
-    ),
-    (
-        ActorComponent::BehaviorPlay,
-        "village children do not play tag",
     ),
 ];
 
@@ -358,24 +306,14 @@ pub fn register_component_kinds(
         },
     )?;
     inert::<bodies::Transient>(builder)?;
-    inert::<bodies::BehaviorMoveThroughVillage>(builder)?;
-    inert::<bodies::PreferredPath>(builder)?;
     golem::register_component_kinds(builder)?;
-    inert::<bodies::BehaviorPetSleepWithOwner>(builder)?;
-    inert::<bodies::OnWakeWithOwner>(builder)?;
-    inert::<bodies::BehaviorDropItemFor>(builder)?;
     block_seat::register_component_kinds(builder)?;
     inert::<bodies::Hide>(builder)?;
-    inert::<bodies::BehaviorMoveOutdoors>(builder)?;
-    inert::<bodies::BehaviorMoveIndoors>(builder)?;
-    inert::<bodies::BehaviorExploreOutskirts>(builder)?;
-    inert::<bodies::ManagedWanderingTrader>(builder)?;
     trader::register_component_kinds(builder)?;
-    inert::<bodies::BehaviorInspectBookshelf>(builder)?;
-    inert::<bodies::BehaviorPlay>(builder)?;
     village::register_component_kinds(builder)?;
     village_life::register_component_kinds(builder)?;
-    inert::<bodies::BehaviorStrollTowardsVillage>(builder)?;
+    village_walks::register_component_kinds(builder)?;
+    pet_night::register_component_kinds(builder)?;
     fox::register_component_kinds(builder)?;
     panda::register_component_kinds(builder)?;
     patrol::register_component_kinds(builder)?;

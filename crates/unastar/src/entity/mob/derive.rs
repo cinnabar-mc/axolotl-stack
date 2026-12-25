@@ -31,6 +31,7 @@ use crate::entity::mob::constants::{
     HORSE_DRIVEN_STEP, LIVING_FRICTION_FACTOR, WITHER_EXTRA_HEIGHT,
 };
 use crate::entity::mob::mounts::steer::Driven;
+use crate::entity::mob::village::bed::Asleep;
 
 /// The box in a shulker's actor data.
 const SHELL_DATA_BOX: (f32, f32) = (0.6, 1.8);
@@ -68,6 +69,7 @@ type BlockInputs<'a> = (
     Option<&'a RiseToLiquidLevelGoal>,
     Option<&'a LavaMovementConfig>,
     Option<&'a Driven>,
+    Option<&'a Asleep>,
 );
 
 /// Derived state of one mob from its composition.
@@ -108,14 +110,14 @@ fn derive(
         water,
         air,
         modifiers,
-        (climber, light, immunity, gear, cold, motion, flies, glides, rises, lava, driven),
+        (climber, light, immunity, gear, cold, motion, flies, glides, rises, lava, driven, asleep),
     ): DeriveInputs<'_>,
     flags: &ActorFlags,
 ) -> Derived {
     let scale = scale.map_or(1.0, |s| s.value);
     // Published rule: negative collision dimensions count as zero.
-    let (width, mut height) =
-        collision.map_or((0.0, 0.0), |b| (b.width.max(0.0), b.height.max(0.0)));
+    let (width, height) = collision.map_or((0.0, 0.0), |b| (b.width.max(0.0), b.height.max(0.0)));
+    let (width, mut height) = asleep.map_or((width, height), |asleep| asleep.size);
     if kind.0.native.wither {
         height += WITHER_EXTRA_HEIGHT;
     }

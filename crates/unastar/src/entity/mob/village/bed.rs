@@ -1,38 +1,46 @@
 //! A mob asleep in its bed (`minecraft:behavior.sleep` takes it there).
 //!
-//! It lies on the bed's head, `SLEEPING`, with the head's place in its actor
-//! data and the bed marked as taken (`occupied_bit`), as a sleeping player's
-//! is. It gets up when the bed or its mark is gone, which a player's click on
-//! the bed takes away, when a player lies in it, and when it is hurt.
+//! Measured on BDS 1.26.51 (docs/research/technical-bds-1.26.51.md, "One evening,
+//! night and morning"): it lies `sleep_y_offset` above the bed's block, its box
+//! as `sleep_collider_width` and `_height` say, `SLEEPING`, and nothing else
+//! changes: not the bed's `occupied_bit`, and no bed position is sent. As the
+//! clock reaches the morning it has all its health back, its own box, and stands
+//! half a block above the floor beside the pillow.
 //!
-//! Provisional: BDS's sleeping villager is not captured. Its smaller box
-//! (`sleep_collider_height`, `_width`) is not applied, and the sleeper does
-//! not heal.
+//! Provisional: which side of the bed that is (a player's), and that it also gets
+//! up when the bed is gone, a player lies in it or clicks it, or it is hurt; then
+//! it does not heal. A nitwit lies until its schedule ends, two hours later.
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
-use jolyne::valentine::actor_data_i_ds as ids;
 use jolyne::valentine::actor_flags;
-use jolyne::valentine::types::{
-    BlockPos, DataItemEntryPayload, DataItemPosPayload, EnumsDataItemType,
-};
 
+use super::NITWIT;
 use crate::ecs::resources::TickCounter;
-use crate::entity::components::{Position, Rotation, Velocity};
-use crate::entity::definition::metadata::EntityMetadata;
+use crate::entity::components::{Health, Position, Rotation, Velocity};
 use crate::entity::mob::ai::set_flag;
+use crate::entity::mob::components::village::SleepGoal;
+use crate::entity::mob::derive_entity;
+use crate::entity::mob::events::is_family;
 use crate::entity::mob::state::{Dead, LastHurt};
 use crate::entity::player_life::sleep;
+use crate::world::rules::WorldTime;
 
-/// How high a sleeper lies: the top of a bed.
-const BED_TOP: f64 = 0.5625;
+/// How high above the floor it stands as it gets up.
+const RISE: f64 = 0.5;
+/// The ticks of a day, and until when a day is young enough to end a sleep.
+const DAY: i64 = 24_000;
+const MORNING_ENDS: i64 = 2_000;
 
 /// The mob sleeps in the bed with its head at `head` since tick `since`.
-#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
 #[component(storage = "SparseSet")]
 pub struct Asleep {
     pub head: IVec3,
     pub since: u64,
+    /// Its box while it sleeps, and how high above the bed's block it lies.
+    pub size: (f32, f32),
+    height: f64,
 }
 
 /// What the sleep goal does with the bed it reached.
@@ -42,6 +50,14 @@ pub enum BedWork {
     GetUp,
 }
 
+/// Whether `mob` gets up now because it is morning.
+pub fn is_morning(world: &World, mob: Entity) -> bool {
+    let time = world
+        .get_resource::<WorldTime>()
+        .map_or(0, |time| time.ticks.rem_euclid(DAY));
+    time < MORNING_ENDS && !is_family(world, mob, NITWIT)
+}
+
 pub fn finish(world: &mut World, mob: Entity, work: BedWork) {
     match work {
         BedWork::LieDown(head) => lie_down(world, mob, head),
@@ -49,54 +65,71 @@ pub fn finish(world: &mut World, mob: Entity, work: BedWork) {
     }
 }
 
-fn spot(head: IVec3) -> DVec3 {
-    head.as_dvec3() + DVec3::new(0.5, BED_TOP, 0.5)
-}
-
 fn lie_down(world: &mut World, mob: Entity, head: IVec3) {
-    if world.get::<Dead>(mob).is_some() || world.get::<Asleep>(mob).is_some() {
-        return;
-    }
-    let Some(yaw) = sleep::take_bed(world, head) else {
+    let Some((size, height)) = world
+        .get::<SleepGoal>(mob)
+        .map(|goal| (goal.sleeping_box, goal.height))
+    else {
         return;
     };
-    let since = world.resource::<TickCounter>().current;
+    if world.get::<Dead>(mob).is_some()
+        || world.get::<Asleep>(mob).is_some()
+        || is_morning(world, mob)
+    {
+        return;
+    }
+    let Some(yaw) = sleep::free_bed(world, head) else {
+        return;
+    };
+    let asleep = Asleep {
+        head,
+        since: world.resource::<TickCounter>().current,
+        size,
+        height,
+    };
     let mut sleeper = world.entity_mut(mob);
-    sleeper.insert(Asleep { head, since });
+    sleeper.insert(asleep);
     if let Some(mut rotation) = sleeper.get_mut::<Rotation>() {
         rotation.yaw = yaw;
         rotation.head_yaw = yaw;
     }
-    if let Some(mut metadata) = sleeper.get_mut::<EntityMetadata>() {
-        metadata.set_payload(
-            ids::BED_POSITION,
-            DataItemEntryPayload::DataItemPosPayload(DataItemPosPayload {
-                type_: EnumsDataItemType::Pos,
-                value: BlockPos {
-                    x: head.x,
-                    y: head.y,
-                    z: head.z,
-                },
-            }),
-        );
-    }
     set_flag(&mut sleeper, actor_flags::SLEEPING, true);
-    hold(world, mob, head);
+    derive_entity(world, mob);
+    hold(world, mob, &asleep);
 }
 
-/// `mob` gets up, if it sleeps; its bed is free again.
+/// `mob` gets up, if it sleeps: beside its bed, with its own box again.
 pub fn get_up(world: &mut World, mob: Entity) {
     let mut sleeper = world.entity_mut(mob);
     let Some(asleep) = sleeper.take::<Asleep>() else {
         return;
     };
     set_flag(&mut sleeper, actor_flags::SLEEPING, false);
-    sleep::free_bed(world, asleep.head);
+    derive_entity(world, mob);
+    if world.get::<Dead>(mob).is_none()
+        && let Some(spot) = sleep::beside_bed(world, asleep.head)
+        && let Some(mut position) = world.get_mut::<Position>(mob)
+    {
+        position.0 = spot.as_dvec3() + DVec3::new(0.5, RISE, 0.5);
+    }
+}
+
+/// Wake the mob in the bed with its head at `head`; whether there was one.
+pub fn wake_who_lies(world: &mut World, head: IVec3) -> bool {
+    let mut sleepers = world.query::<(Entity, &Asleep)>();
+    let sleeper = sleepers
+        .iter(world)
+        .find(|(_, asleep)| asleep.head == head)
+        .map(|(mob, _)| mob);
+    if let Some(mob) = sleeper {
+        get_up(world, mob);
+    }
+    sleeper.is_some()
 }
 
 /// Keep the sleeper on its bed: nothing pushes it off.
-fn hold(world: &mut World, mob: Entity, head: IVec3) {
-    let place = spot(head);
+fn hold(world: &mut World, mob: Entity, asleep: &Asleep) {
+    let place = asleep.head.as_dvec3() + DVec3::new(0.5, asleep.height, 0.5);
     if let Some(mut position) = world.get_mut::<Position>(mob)
         && position.0 != place
     {
@@ -110,7 +143,8 @@ fn hold(world: &mut World, mob: Entity, head: IVec3) {
 }
 
 /// System (exclusive, `EntityLogicSet`): sleepers stay on their beds and get
-/// up when they are disturbed. Their sleep goal ends with the sleep.
+/// up when they are disturbed or the morning comes. Their sleep goal ends with
+/// the sleep.
 pub fn tick_asleep(
     world: &mut World,
     sleepers: &mut QueryState<(Entity, &Asleep, Option<&LastHurt>)>,
@@ -129,12 +163,17 @@ pub fn tick_asleep(
     for (mob, asleep, hurt) in lying.drain(..) {
         let disturbed = hurt
             || world.get::<Dead>(mob).is_some()
-            || !sleep::bed_is_taken(world, asleep.head)
+            || !sleep::bed_stands(world, asleep.head)
             || taken.contains(&asleep.head);
         if disturbed {
             get_up(world, mob);
+        } else if is_morning(world, mob) {
+            if let Some(mut health) = world.get_mut::<Health>(mob) {
+                health.current = health.max;
+            }
+            get_up(world, mob);
         } else {
-            hold(world, mob, asleep.head);
+            hold(world, mob, &asleep);
         }
     }
 }

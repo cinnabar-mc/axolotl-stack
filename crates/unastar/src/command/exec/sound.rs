@@ -93,7 +93,7 @@ pub fn run_playsound(ctx: &mut CommandContext<'_>, args: PlaySoundArgs) -> Comma
     }
 }
 
-fn play_sound(name: &str, at: DVec3, volume: f32, pitch: f32) -> PlaySoundPacket {
+pub(crate) fn play_sound(name: &str, at: DVec3, volume: f32, pitch: f32) -> PlaySoundPacket {
     // Eighths of a block, truncated towards zero.
     let eighths = |v: f64| (v * 8.0) as i32;
     PlaySoundPacket {

@@ -43,7 +43,8 @@ use crate::entity::systems::BlockSource;
 use crate::registry::block::{BlockEntry, StateValue};
 use crate::server::game::block_update::world_changed;
 use crate::server::game::blocks::{set_block, write_block};
-use crate::server::game::client_packets::permissions::{Ability, may, may_hurt};
+use crate::server::game::client_packets::permissions::{Ability, may_hurt};
+use crate::server::game::nature::zones::owner_may_change;
 use crate::server::game::types::BlockRegistryResource;
 use crate::server::game::vibration::{GameEvent, Vibration, emit};
 use crate::server::game::{copper, fire as block_fire};
@@ -214,10 +215,13 @@ fn strike_for(world: &mut World, at: DVec3, caller: Option<Entity>, rng: &mut im
     if direction.is_some() {
         power_rod(world, struck);
     }
-    clean_copper(world, struck - direction.unwrap_or(IVec3::ZERO), rng);
-    if caller.is_none_or(|caller| may(world, caller, Ability::Build)) {
-        start_fires(world, at.floor().as_ivec3(), rng);
-    }
+    clean_copper(
+        world,
+        struck - direction.unwrap_or(IVec3::ZERO),
+        caller,
+        rng,
+    );
+    start_fires(world, at.floor().as_ivec3(), caller, rng);
     hurt_around(world, at, bolt, caller);
     bolt
 }
@@ -341,13 +345,16 @@ fn set_powered(world: &mut World, pos: IVec3, on: bool) {
 /// Copper struck at `pos` loses all its oxidation, and three to five walks
 /// from there through copper take a stage off each block they step on.
 /// Waxed copper is left alone.
-fn clean_copper(world: &mut World, pos: IVec3, rng: &mut impl Rng) {
+fn clean_copper(world: &mut World, pos: IVec3, caller: Option<Entity>, rng: &mut impl Rng) {
     let is_copper =
         |world: &World, at| entry_at(world, at).is_some_and(|(b, _)| copper::age(b.id).is_some());
     if !is_copper(world, pos) {
         return;
     }
-    while scrape(world, pos) {}
+    let cleans = |world: &mut World, at| {
+        owner_may_change(world, caller, Ability::Build, at) && scrape(world, at)
+    };
+    while cleans(world, pos) {}
     for _ in 0..rng.gen_range(3..=5) {
         let mut at = pos;
         for _ in 0..rng.gen_range(1..=8) {
@@ -357,7 +364,7 @@ fn clean_copper(world: &mut World, pos: IVec3, rng: &mut impl Rng) {
             let Some(next) = beside else {
                 break;
             };
-            scrape(world, next);
+            cleans(world, next);
             at = next;
         }
     }
@@ -386,8 +393,8 @@ fn scrape(world: &mut World, pos: IVec3) -> bool {
 }
 
 /// Fire where the bolt struck and in a few random blocks around, where it
-/// can burn.
-fn start_fires(world: &mut World, pos: IVec3, rng: &mut impl Rng) {
+/// can burn and `caller`, if it called the bolt, may build.
+fn start_fires(world: &mut World, pos: IVec3, caller: Option<Entity>, rng: &mut impl Rng) {
     let difficulty = world
         .get_resource::<Difficulty>()
         .copied()
@@ -396,10 +403,15 @@ fn start_fires(world: &mut World, pos: IVec3, rng: &mut impl Rng) {
     {
         return;
     }
-    block_fire::light(world, pos);
+    let light = |world: &mut World, at| {
+        if owner_may_change(world, caller, Ability::Build, at) {
+            block_fire::light(world, at);
+        }
+    };
+    light(world, pos);
     for _ in 0..MORE_FIRES {
         let beside = IVec3::from_array([0; 3].map(|_: i32| rng.gen_range(-1..=1)));
-        block_fire::light(world, pos + beside);
+        light(world, pos + beside);
     }
 }
 

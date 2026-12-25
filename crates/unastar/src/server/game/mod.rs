@@ -83,6 +83,7 @@ pub(crate) mod respawn_anchor;
 pub(crate) mod roster;
 pub(crate) mod scheduled;
 pub(crate) mod sculk;
+pub mod shown;
 pub(crate) mod signs;
 #[cfg(test)]
 pub(crate) mod test_support;

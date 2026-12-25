@@ -1,4 +1,8 @@
 use bevy_ecs::prelude::Entity;
+use jolyne::valentine::{
+    ClientboundDataDrivenUiCloseScreenPacket, ClientboundDataDrivenUiReloadPacket,
+    ClientboundDataDrivenUiShowScreenPacket, McpePacket,
+};
 use std::collections::HashMap;
 use std::path::Path;
 use tracing::{error, info, warn};
@@ -8,6 +12,10 @@ use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 
 use crate::ecs::events::{PluginAction, ServerEvent};
 use crate::plugin::manifest::{PluginId, PluginLimits, PluginManifest};
+use crate::server::game::forms::FormIds;
+use crate::server::game::shown::Show;
+
+mod shown;
 
 // ============================================================================
 // bindgen! — generates UnastarPlugin, Host traits, types, etc.
@@ -122,6 +130,39 @@ impl HostContext {
             .get::<crate::entity::components::PlayerUuid>(entity)
             .map(|u| u.0.to_string())
             .unwrap_or_default()
+    }
+
+    /// The next id of something a plugin shows.
+    fn next_id(&mut self) -> u32 {
+        self.world_mut()
+            .get_resource_or_init::<FormIds>()
+            .allocate()
+    }
+
+    /// Whether the server gave the id a plugin names.
+    fn given(&mut self, id: u64) -> Result<(), shown::Wrong> {
+        self.world_mut()
+            .get_resource_or_init::<FormIds>()
+            .has_given(id)
+            .then_some(())
+            .ok_or(shown::Wrong::UnknownId(id))
+    }
+
+    fn show(&mut self, entity: Entity, show: Show) {
+        self.pending_actions
+            .push(PluginAction::Show { entity, show });
+    }
+
+    /// Shows `player` a packet, or tells the plugin what is wrong with it.
+    fn show_packet(
+        &mut self,
+        player: &Resource<wit_types::Player>,
+        packet: Result<impl Into<McpePacket>, shown::Wrong>,
+    ) -> wasmtime::Result<Result<(), String>> {
+        let entity = self.player_entity(player)?;
+        Ok(packet
+            .map(|packet| self.show(entity, Show::packet(packet)))
+            .map_err(|wrong| wrong.to_string()))
     }
 }
 
@@ -261,10 +302,7 @@ impl wit_bindings::unastar::plugin::types::HostPlayer for HostContext {
             Ok(form) => form,
             Err(error) => return Ok(Err(error.to_string())),
         };
-        let form_id = self
-            .world_mut()
-            .get_resource_or_init::<crate::server::game::forms::FormIds>()
-            .allocate();
+        let form_id = self.next_id();
         self.pending_actions.push(PluginAction::ShowForm {
             entity,
             plugin_id: self.plugin_id.clone(),
@@ -279,6 +317,226 @@ impl wit_bindings::unastar::plugin::types::HostPlayer for HostContext {
         self.pending_actions
             .push(PluginAction::CloseForms { entity });
         Ok(())
+    }
+
+    fn send_toast(
+        &mut self,
+        self_: Resource<wit_types::Player>,
+        title: String,
+        content: String,
+    ) -> wasmtime::Result<Result<(), String>> {
+        let packet = shown::toast(&title, &content);
+        self.show_packet(&self_, packet)
+    }
+
+    fn show_screen(
+        &mut self,
+        self_: Resource<wit_types::Player>,
+        screen: String,
+        data_instance: Option<u32>,
+    ) -> wasmtime::Result<Result<u32, String>> {
+        let entity = self.player_entity(&self_)?;
+        let screen_id = match shown::screen(&screen) {
+            Ok(screen) => screen,
+            Err(wrong) => return Ok(Err(wrong.to_string())),
+        };
+        let form_id = self.next_id();
+        self.show(
+            entity,
+            Show::packet(ClientboundDataDrivenUiShowScreenPacket {
+                screen_id,
+                form_id,
+                data_instance_id: data_instance,
+            }),
+        );
+        Ok(Ok(form_id))
+    }
+
+    fn close_screen(
+        &mut self,
+        self_: Resource<wit_types::Player>,
+        id: Option<u32>,
+    ) -> wasmtime::Result<()> {
+        let entity = self.player_entity(&self_)?;
+        self.show(
+            entity,
+            Show::packet(ClientboundDataDrivenUiCloseScreenPacket { form_id: id }),
+        );
+        Ok(())
+    }
+
+    fn reload_screens(&mut self, self_: Resource<wit_types::Player>) -> wasmtime::Result<()> {
+        let entity = self.player_entity(&self_)?;
+        self.show(entity, Show::packet(ClientboundDataDrivenUiReloadPacket {}));
+        Ok(())
+    }
+
+    fn update_data(
+        &mut self,
+        self_: Resource<wit_types::Player>,
+        changes: Vec<wit_types::DataChange>,
+    ) -> wasmtime::Result<Result<(), String>> {
+        let entity = self.player_entity(&self_)?;
+        Ok(shown::data(changes)
+            .map(|changes| self.show(entity, Show::Data(changes)))
+            .map_err(|wrong| wrong.to_string()))
+    }
+
+    fn draw_shape(
+        &mut self,
+        self_: Resource<wit_types::Player>,
+        shape: wit_types::Shape,
+    ) -> wasmtime::Result<Result<u64, String>> {
+        let id = u64::from(self.next_id());
+        let packet = shown::shape(self.world_mut(), id, shape);
+        Ok(self.show_packet(&self_, packet)?.map(|()| id))
+    }
+
+    fn change_shape(
+        &mut self,
+        self_: Resource<wit_types::Player>,
+        id: u64,
+        shape: wit_types::Shape,
+    ) -> wasmtime::Result<Result<(), String>> {
+        let packet = self
+            .given(id)
+            .and_then(|()| shown::shape(self.world_mut(), id, shape));
+        self.show_packet(&self_, packet)
+    }
+
+    fn remove_shapes(
+        &mut self,
+        self_: Resource<wit_types::Player>,
+        ids: Vec<u64>,
+    ) -> wasmtime::Result<Result<(), String>> {
+        self.show_packet(&self_, shown::no_shapes(&ids))
+    }
+
+    fn add_volume(
+        &mut self,
+        self_: Resource<wit_types::Player>,
+        volume: wit_types::Volume,
+    ) -> wasmtime::Result<Result<u32, String>> {
+        let entity = self.player_entity(&self_)?;
+        let id = self.next_id();
+        Ok(shown::volume(self.world_mut(), id, &volume)
+            .map(|volume| {
+                self.show(entity, Show::AddVolume(Box::new(volume)));
+                id
+            })
+            .map_err(|wrong| wrong.to_string()))
+    }
+
+    fn remove_volume(
+        &mut self,
+        self_: Resource<wit_types::Player>,
+        id: u32,
+    ) -> wasmtime::Result<()> {
+        let entity = self.player_entity(&self_)?;
+        self.show(entity, Show::RemoveVolume(id));
+        Ok(())
+    }
+
+    fn play_sound(
+        &mut self,
+        self_: Resource<wit_types::Player>,
+        sound: wit_types::Sound,
+    ) -> wasmtime::Result<Result<u64, String>> {
+        let id = u64::from(self.next_id());
+        let packet = shown::sound(id, &sound);
+        Ok(self.show_packet(&self_, packet)?.map(|()| id))
+    }
+
+    fn change_sound(
+        &mut self,
+        self_: Resource<wit_types::Player>,
+        id: u64,
+        change: wit_types::SoundChange,
+    ) -> wasmtime::Result<Result<(), String>> {
+        let packet = self
+            .given(id)
+            .and_then(|()| shown::sound_change(id, change));
+        self.show_packet(&self_, packet)
+    }
+
+    fn shift_texture(
+        &mut self,
+        self_: Resource<wit_types::Player>,
+        shift: wit_types::TextureShift,
+    ) -> wasmtime::Result<Result<(), String>> {
+        self.show_packet(&self_, shown::texture_shift(&shift))
+    }
+
+    fn override_graphics(
+        &mut self,
+        self_: Resource<wit_types::Player>,
+        parameter: wit_types::GraphicsParameter,
+        value: wit_types::GraphicsValue,
+        biome: Option<String>,
+    ) -> wasmtime::Result<Result<(), String>> {
+        let packet = shown::graphics(parameter, value, biome.as_deref());
+        self.show_packet(&self_, packet)
+    }
+
+    fn get_near_actors(
+        &mut self,
+        self_: Resource<wit_types::Player>,
+        distance: f32,
+    ) -> wasmtime::Result<Vec<wit_types::Actor>> {
+        let entity = self.player_entity(&self_)?;
+        let world = self.world_mut();
+        let Some(eyes) = world.get::<crate::entity::components::Position>(entity) else {
+            return Ok(Vec::new());
+        };
+        let feet = eyes.0 - glam::DVec3::Y * crate::entity::PLAYER_EYE_HEIGHT;
+        Ok(shown::near_actors(world, feet, distance))
+    }
+
+    fn override_property(
+        &mut self,
+        self_: Resource<wit_types::Player>,
+        actor: i64,
+        property: String,
+        value: wit_types::PropertyValue,
+    ) -> wasmtime::Result<Result<(), String>> {
+        let packet = shown::property_override(self.world_mut(), actor, &property, &value);
+        self.show_packet(&self_, packet)
+    }
+
+    fn clear_property_overrides(
+        &mut self,
+        self_: Resource<wit_types::Player>,
+        actor: i64,
+    ) -> wasmtime::Result<Result<(), String>> {
+        let packet = shown::no_overrides(self.world_mut(), actor);
+        self.show_packet(&self_, packet)
+    }
+
+    fn send_script_message(
+        &mut self,
+        self_: Resource<wit_types::Player>,
+        id: String,
+        message: String,
+    ) -> wasmtime::Result<Result<(), String>> {
+        self.show_packet(&self_, shown::script_message(&id, &message))
+    }
+
+    fn set_presence(
+        &mut self,
+        self_: Resource<wit_types::Player>,
+        id: Option<String>,
+    ) -> wasmtime::Result<Result<(), String>> {
+        self.show_packet(&self_, shown::presence(id.as_deref()))
+    }
+
+    fn send_party_cookie(
+        &mut self,
+        self_: Resource<wit_types::Player>,
+        cookie: String,
+        intent: wit_types::PartyIntent,
+        destination: String,
+    ) -> wasmtime::Result<Result<(), String>> {
+        self.show_packet(&self_, shown::party_cookie(&cookie, intent, &destination))
     }
 
     fn drop(&mut self, rep: Resource<wit_types::Player>) -> wasmtime::Result<()> {

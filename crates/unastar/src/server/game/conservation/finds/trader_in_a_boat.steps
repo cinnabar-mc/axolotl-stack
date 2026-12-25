@@ -1,0 +1,12 @@
+# The lists of seeds 5 and 6, cut down: a wandering trader that gets into a boat in the
+# tick it appears brings its llamas from the seat, which is lower than the floor.
+format 1
+seed 5
+players Player1
+0 server /summon chest_boat chestboat 6.5 64 6.5
+0 server /give Player1 stick 1
+3 server /summon wandering_trader 6.5 64 6.5 0 0 minecraft:scheduled wanderer
+21 Player1 open
+22 Player1 request drop all first:minecraft:stick
+25 Player1 run /kill @e[type=wandering_trader]
+260 server settle

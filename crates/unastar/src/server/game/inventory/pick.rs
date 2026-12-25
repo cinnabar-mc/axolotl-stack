@@ -91,7 +91,10 @@ pub(super) fn picked_item(
     }
     let measured = table.blocks.get(&block.string_id);
     let item = measured.map_or(&block.string_id, |pick| &pick.item);
-    let stack = match creative_item(world, item) {
+    // A bed is the item of its colour; the others have one item a block.
+    let colour = super::super::utility::bed::colour(world, at.into());
+    let aux = colour.map(|colour| u32::from(colour.unsigned_abs()));
+    let stack = match creative_item(world, item, aux) {
         Some(stack) => stack,
         None if measured.is_some() => super::super::world_stack(world, item, 1)?,
         None => return None,
@@ -107,9 +110,9 @@ pub(super) fn picked_item(
     })
 }
 
-/// One of `item` as the creative inventory first lists it, without the user data
-/// that entry has (a banner its pattern).
-fn creative_item(world: &World, item: &str) -> Option<ItemStack> {
+/// One of `item`, with this `aux` value if any, as the creative inventory first lists
+/// it, without the user data that entry has (a banner its pattern).
+fn creative_item(world: &World, item: &str, aux: Option<u32>) -> Option<ItemStack> {
     let items = &world
         .get_resource::<super::super::types::ItemRegistryResource>()?
         .0;
@@ -120,7 +123,10 @@ fn creative_item(world: &World, item: &str) -> Option<ItemStack> {
         .creative_content
         .entries
         .iter()
-        .find(|entry| entry.item_instance.id == network_id)?
+        .find(|entry| {
+            let item = &entry.item_instance;
+            item.id == network_id && aux.is_none_or(|aux| item.auxvalue == aux)
+        })?
         .creative_net_id
         .id;
     super::creative_stack(
@@ -168,12 +174,15 @@ fn block_data(world: &World, at: IVec3, shows: Option<bool>) -> Option<HashMap<S
 /// blocks of the `pick` and `pick-data` runs, stone among them). An item of
 /// its own has its native name key (`item.flower_pot.name`, `item.sign.name`,
 /// and the minecarts and the end crystal of the actor picks) when the vanilla
-/// language file knows it. `None` when it does not: BDS names those by a key
-/// no data gives (`item.bed.red.name`), so no name is sent for them.
+/// language file knows it, and a bed that of its colour (`item.bed.red.name`).
+/// `None` when there is none: no name is sent then.
 pub(super) fn item_name(item: &ItemStack) -> Option<String> {
     let entry = item.item()?;
     if let Some(Some(block)) = unastar_data::item_blocks::item_blocks().get(entry.identifier()) {
         return unastar_data::block_names::name_key(&block.block).map(str::to_owned);
+    }
+    if let Some(bed) = super::super::utility::bed::name(item) {
+        return Some(bed);
     }
     let key = format!("{}.name", entry.data().description_id);
     unastar_data::lang::en_us().get(&key).map(|_| key)
@@ -520,6 +529,7 @@ mod tests {
             ("minecraft:red_wool", 11329, 11331, None),
             ("minecraft:furnace", 11440, 11442, None),
             ("minecraft:oak_stairs", 11550, 11552, None),
+            ("minecraft:bed", 11662, 11664, None),
             ("minecraft:flower_pot", 11771, 11773, Some(2873)),
             ("minecraft:standing_sign", 11883, 11885, Some(2761)),
             ("minecraft:stone", 12128, 12130, None),
@@ -615,11 +625,15 @@ mod tests {
         assert!(pick.block(at, false).is_empty());
     }
 
-    /// Items BDS names by a key no data gives get no name rather than a
-    /// guessed one.
+    /// Every colour of bed has a name the client knows.
     #[test]
-    fn items_without_a_known_name_are_not_named() {
-        assert_eq!(item_name(&stack("minecraft:bed", 1)), None);
+    fn beds_are_named_by_their_colour() {
+        let name = |colour| item_name(&stack("minecraft:bed", 1).with_damage(colour));
+        let names: std::collections::BTreeSet<_> = (0..16).map(name).collect();
+        assert_eq!(names.len(), 16);
+        assert!(!names.contains(&None));
+        assert_eq!(name(3).as_deref(), Some("item.bed.lightBlue.name"));
+        assert_eq!(name(8).as_deref(), Some("item.bed.silver.name"));
         assert_eq!(
             item_name(&stack("minecraft:barrel", 1)).as_deref(),
             Some("tile.barrel.name")
