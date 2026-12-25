@@ -22,6 +22,7 @@ use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 use jolyne::valentine::McpePacket;
 
+use super::portal::link::{self, Passage};
 use super::{ActorRef, Dimension, home, runs, within, worlds};
 use crate::ecs::resources::TickCounter;
 use crate::entity::components::Player;
@@ -54,6 +55,8 @@ pub enum Arrival {
     At { feet: DVec3, yaw: f32, pitch: f32 },
     /// A dead player, at its spawn point or the world's.
     Respawn,
+    /// Through a nether portal, out of the one it leads to.
+    NetherPortal(Passage),
 }
 
 /// Why somebody stays.
@@ -135,10 +138,16 @@ pub fn run(world: &mut World) {
                     .iter()
                     .map(|block| request_column(world, world_to_chunk_coords(block.x, block.z)))
                     .fold(ColumnRequest::Loaded, Ord::max);
+                if one.columns == ColumnRequest::Loaded
+                    && let Arrival::NetherPortal(passage) = &one.arrival
+                    && !link::ready(world, passage)
+                {
+                    one.columns = ColumnRequest::Loading;
+                }
             }
         });
     }
-    let mut moves = 0;
+    let (mut moves, mut built) = (0, false);
     for one in waiting {
         match one.verdict() {
             Verdict::Wait => {}
@@ -149,6 +158,13 @@ pub fn run(world: &mut World) {
             }
             Verdict::Go if moves == MOVES_PER_TICK => {}
             Verdict::Go => {
+                // To find room for a portal reads some 200,000 blocks.
+                if let Arrival::NetherPortal(passage) = &one.arrival
+                    && link::builds(world, one.to, passage)
+                    && std::mem::replace(&mut built, true)
+                {
+                    continue;
+                }
                 moves += 1;
                 let (from, player) = (one.actor.dimension(), one.actor.entity());
                 player::cross(world, from, player, one.to, one.arrival);
@@ -188,9 +204,9 @@ impl Waiting {
             (ColumnRequest::Loading, _) if !self.late => Verdict::Wait,
             // It cannot stay dead: the respawn copes with what is missing.
             (_, Arrival::Respawn) => Verdict::Go,
-            (_, Arrival::At { feet, .. }) => {
+            (_, arrival) => {
                 let to = self.to;
-                tracing::warn!(%to, ?feet, "The destination of a player did not load; it stays");
+                tracing::warn!(%to, ?arrival, "The destination of a player did not load; it stays");
                 Verdict::Stay
             }
         }
@@ -215,6 +231,7 @@ fn waiting(world: &World) -> Vec<Waiting> {
                 Arrival::Respawn => here
                     .get::<PlayerSpawnPoint>(actor)
                     .map_or_else(Vec::new, respawn::point_blocks),
+                Arrival::NetherPortal(passage) => link::columns(world, departing.to, &passage),
             };
             all.push(Waiting {
                 actor: ActorRef::of(here, actor),

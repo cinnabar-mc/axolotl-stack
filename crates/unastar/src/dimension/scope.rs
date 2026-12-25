@@ -106,6 +106,7 @@ server_wide! {
     exec::Structures,
     exec::TickingAreas,
     level_data::LevelSpawn,
+    portals::PortalRecords,
     respawn::WorldSpawn,
     rules::Difficulty,
     rules::GameRules,
@@ -139,6 +140,7 @@ server_wide! {
 }
 
 use super::online;
+use super::portal::records as portals;
 use super::travel::exchange;
 
 /// The resources every dimension has for itself. Only for the test: whatever
@@ -170,6 +172,7 @@ pub(super) const PER_DIMENSION: &[&str] = &[
     "Loaded",
     "Moves",
     "Plates",
+    "PortalWork",
     "Readings",
     "Redstone",
     "RodPulses",

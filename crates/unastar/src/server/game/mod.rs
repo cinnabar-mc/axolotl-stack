@@ -664,6 +664,8 @@ impl GameServer {
             .init_resource::<crate::entity::mob::ai::FlightBudget>();
         ecs.world_mut().init_resource::<fire::FireTicks>();
         ecs.world_mut().init_resource::<fire::FireRandom>();
+        ecs.world_mut()
+            .init_resource::<dimension::portal::PortalWork>();
         ecs.world_mut().add_observer(fire::note_fire);
         ecs.world_mut()
             .init_resource::<growth::sniffer_egg::EggTicks>();
@@ -1224,6 +1226,7 @@ impl GameServer {
         );
         ecs.schedule_mut().add_systems(
             (
+                dimension::portal::tick,
                 fire::tick_fires,
                 growth::sniffer_egg::tick_eggs,
                 crate::world::weather::ground::tick_ground,

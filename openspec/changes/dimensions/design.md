@@ -344,7 +344,7 @@ Ours, unless a question answers them. Each gets a test.
 
 ### 9. Portals (lanes 4 and 5)
 
-- `PortalRecords` (server-wide): a list of `{dimension, corner, axis, width}`, bucketed by column. BDS saves the same in its
+- `PortalRecords` (server-wide): a list of `{dimension, corner, axis, width}`. BDS saves the same in its
   `portals` record: dimension, `Span`, the lowest corner cell on the west or north side (`TpX`, `TpY`, `TpZ`) and the
   axis (`Xa`, `Za`), without the entries of broken portals
   (measured: `docs/research/dimensions-bds-1.26.51.md` on `parity/measure-dimensions`). Lane 4 adds it to
@@ -354,6 +354,8 @@ Ours, unless a question answers them. Each gets a test.
   1.26.51 and become fixtures. The rest of that file is a claim to check against the measured frame tables: 2 to 21 wide, 3
   to 21 high, corners free, no crying obsidian, fire in any inner cell, not in the End. One difference is known already:
   a portal block set by a command stays until a block beside it changes, while the old code checks it a tick later.
+- Built for players (lane 4): `portal/{frame,records,contact,link}.rs`. A search reads at most some 600 blocks; `PortalRecords` is a
+  plain list in the order of lighting, read once per journey. A new portal needs one read of the columns around, one per tick.
 - Contact is a component on actors that move, filled where `entity/player_life/environment.rs` and the mobs' block
   contacts already walk a box's blocks. No new scan.
 - Linking: the position times or divided by `scale`, the nearest record in range, else a new portal. Wait times, range,

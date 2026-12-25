@@ -33,16 +33,18 @@ use bevy_ecs::prelude::*;
 use glam::DVec3;
 use jolyne::valentine::types::{
     ActorRuntimeId, ActorUniqueId, BlockPos, DimensionType, EnumsPlayerActionType,
-    EnumsServerboundLoadingScreenPacketType, Vec3,
+    EnumsPlayerPositionModeComponentPositionMode, EnumsServerboundLoadingScreenPacketType, Vec2,
+    Vec3,
 };
 use jolyne::valentine::{
-    ChangeDimensionPacket, McpePacket, McpePacketName, NetworkChunkPublisherUpdatePacket,
-    PlayerActionPacket, RemoveActorPacket, ServerboundLoadingScreenPacket,
+    ChangeDimensionPacket, McpePacket, McpePacketName, MovePlayerPacket,
+    NetworkChunkPublisherUpdatePacket, PlayerActionPacket, RemoveActorPacket,
+    ServerboundLoadingScreenPacket,
 };
 
 use crate::dimension::Dimension;
 use crate::entity::components::{
-    ActorViewers, PlayerSession, Position, RuntimeEntityId, RuntimeId,
+    ActorViewers, PlayerSession, Position, Rotation, RuntimeEntityId, RuntimeId,
 };
 use crate::world::ecs::{ChunkLoader, LastPublisherState};
 
@@ -71,7 +73,10 @@ pub struct Arriving {
 #[derive(Component, Debug)]
 pub struct Landing {
     /// Where the player's eyes were in the dimension it left.
-    left: DVec3,
+    pub(super) left: DVec3,
+    /// `ChangeDimension` named another place than the player's: a `MovePlayer`
+    /// says the real one, directly before the server's acknowledgement.
+    pub(super) moved: bool,
 }
 
 /// What others still see of a player that left their dimension, for a tick.
@@ -126,18 +131,24 @@ pub fn fade_afterimages(mut commands: Commands, afterimages: Query<Entity, With<
     }
 }
 
-/// `player` is in the current world now, its feet at `feet`; its client is told
-/// to follow. A respawning player gets no loading screen of its own (Q10).
-pub(super) fn arrive(world: &mut World, player: Entity, feet: DVec3, left: DVec3, respawns: bool) {
+/// `player` is in the current world now; its client is told to follow, to
+/// `place`. A respawning player gets no loading screen of its own (Q10).
+pub(super) fn arrive(
+    world: &mut World,
+    player: Entity,
+    place: DVec3,
+    landing: Landing,
+    respawns: bool,
+) {
     let screen = (!respawns).then(|| world.get_resource_or_init::<LoadingScreens>().next());
     world.entity_mut(player).insert((
         Arriving {
             screen,
             loaded: false,
         },
-        Landing { left },
+        landing,
     ));
-    let feet = feet.as_vec3();
+    let place = place.as_vec3();
     send(
         world,
         player,
@@ -146,9 +157,9 @@ pub(super) fn arrive(world: &mut World, player: Entity, feet: DVec3, left: DVec3
                 value: Dimension::of(world).wire(),
             },
             position: Vec3 {
-                x: feet.x,
-                y: feet.y,
-                z: feet.z,
+                x: place.x,
+                y: place.y,
+                z: place.z,
             },
             // BDS says no also when a dead player comes back (Q10).
             respawn: false,
@@ -213,20 +224,24 @@ pub fn repeat_view(
 
 /// System, after the actors of the tick were shown: the server's side of the
 /// change is done, and the next tick sends the view at the new place.
+#[allow(clippy::type_complexity)]
 pub fn land(
     mut commands: Commands,
-    mut players: Query<
-        (
-            Entity,
-            &PlayerSession,
-            &RuntimeEntityId,
-            &mut LastPublisherState,
-        ),
-        With<Landing>,
-    >,
+    mut players: Query<(
+        Entity,
+        &PlayerSession,
+        &RuntimeEntityId,
+        &Landing,
+        &Position,
+        &Rotation,
+        &mut LastPublisherState,
+    )>,
 ) {
     let origin = || BlockPos { x: 0, y: 0, z: 0 };
-    for (player, session, runtime_id, mut view) in &mut players {
+    for (player, session, runtime_id, landing, position, rotation, mut view) in &mut players {
+        if landing.moved {
+            let _ = session.send(placed(runtime_id, position, rotation));
+        }
         let _ = session.send(McpePacket::from(PlayerActionPacket {
             player_runtime_id: ActorRuntimeId {
                 actor_runtime_id: runtime_id.0 as u64,
@@ -239,6 +254,28 @@ pub fn land(
         *view = LastPublisherState::default();
         commands.entity(player).remove::<Landing>();
     }
+}
+
+/// Tells a client where its player really is.
+fn placed(runtime_id: &RuntimeEntityId, position: &Position, rotation: &Rotation) -> McpePacket {
+    McpePacket::from(MovePlayerPacket {
+        player_runtime_id: ActorRuntimeId {
+            actor_runtime_id: runtime_id.0 as u64,
+        },
+        position: crate::entity::player_life::respawn::wire(position.0),
+        rotation: Vec2 {
+            x: rotation.pitch,
+            y: rotation.yaw,
+        },
+        y_head_rotation: rotation.head_yaw,
+        position_mode: EnumsPlayerPositionModeComponentPositionMode::Respawn,
+        on_ground: false,
+        riding_runtime_id: ActorRuntimeId {
+            actor_runtime_id: 0,
+        },
+        teleport_data: None,
+        tick: jolyne::valentine::types::PlayerInputTick { inputtick: 0 },
+    })
 }
 
 /// Whether nothing may hurt `player` or go after it: its client has not said

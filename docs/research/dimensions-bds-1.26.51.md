@@ -119,7 +119,8 @@ hangs on the answer is the player itself, and the two packets do different thing
 - **(e) The old position in every input**: BDS puts the player at the target all the same and corrects the client once.
 - **(f) An acknowledgement without a travel**: nothing, no answer; the player goes on as before.
 - **(g) A loading screen start without a travel: disconnected** within two ticks, `Disconnect` with the reason `UnexpectedPacket` and no
-  message.
+  message. The same happens after a `ChangeDimension` **without** a loading screen id (a respawn after a death in another dimension, Q10)
+  when the client reports a screen for it, without an id: the player is gone a tick later. So the id is the server's permission.
 - **`SubChunkRequest`** naming the old dimension, another one or an unknown one (7): `WrongDimension` for the entry, no more. A column
   the player was not sent: `LevelChunkDoesntExist`.
 
@@ -160,7 +161,12 @@ the nearest one in space, measured to the middle row of that box; the frame stan
 such a spot, one 4 wide and 1 deep will do. Height counts like any other distance, so a portal at y -60 leads to y 35 to 97.
 Run on 81 places over untouched Nether terrain of seed 12345: 62 of the frames stand on an outer row of such a box, and
 the rule above picks the very same frame for 46 of them; the others are mostly a few blocks from it. Not explained yet.
-All 81 found a natural spot, so what BDS builds without any (rock, lava sea) was not seen in this run.
+**Without any natural spot** (`forced`: the Nether within 21 blocks filled with rock, or with air over a lava sea) it builds at the ideal point itself, always along z, even for a portal along x: portal
+cells at z and z + 1 of the ideal x, the frame's lowest row at the player's height plus 2, **no lower than 69 and no higher than 117** (feet at y 70 gave 72, at -60 gave 69, at 200 gave 117; so the lowest portal cell is the
+height of the search point, feet + 3, held between 70 and 118). Besides the 14 blocks of the frame there are 4 more obsidian, one on either side of the two lowest inner blocks, and air is
+cleared to 3 high above them. In open air there is netherrack round that row too: on both sides of the frame's lowest corners and of the 4 extra blocks. A floor far below, inside the 16 blocks on x and z,
+still counts as a natural spot: with only air from y 1 to 121 and the player at y 110 the portal stood on the bedrock of y 0.
+A ledge one block deep, 5 blocks away, was taken in one of two runs and passed over in the other; not explained.
 
 **Where the player comes out** (17 cases, exact to the float): in the portal's lowest cells, centred across it. Along
 its width the place carries over in proportion: 0.4 of 2 blocks in becomes 1.0 of 5, 4.2 of 21; 4.6 of 5 becomes
@@ -203,7 +209,15 @@ Each actor summoned into a lit 2 x 3 portal of its own in the Overworld, the Net
 - **No return by themselves:** what stays in the portal is still there after 20 s. A slime that hopped out and in again
   went back; items dropped in it (by minecarts killed there) came out in the Overworld.
 
-Not measured: health, age, effects, name, velocity, owner and target afterwards, riders, leads, sitting pets.
+**What they keep** (`kept`: the saved records of travellers beside twins that stayed, 0 to 27 ticks after the arrival):
+
+- **Kept:** unique id, name, tags, health, effects with their time left, age of a baby, worn and held items, a chest minecart's contents, the fuse of primed TNT (60 in both).
+- **`PortalCooldown`** in the record is 300 on arrival and counts down by 1 a tick; 0 in the twins.
+- **Lost: the scoreboard.** A sheep with 5 points had `no scores recorded` after its trip, under the same id; its twin still had 5.
+- **The yaw is 0 on arrival** for the cow, sheep, zombie and baby pig, whose twins faced 90 or -89. (A player keeps the yaw, Q5.)
+- **A boat with a pig in it does not go**, nor does the pig, though empty boats do.
+
+Not measured: velocity, owner and target afterwards, leads, sitting pets.
 
 ## Q7b: ender pearls and their throwers (`pearl`)
 
@@ -230,10 +244,33 @@ to do something to its thrower first. One run per case, each control in the same
   - The soul sand has to be placed under water that is already there: water filled in over it makes no column.
 - **It is saved** with its chunk like any actor: `Pos`, `Motion`, `OwnerNew` and `OwnerID` (both the thrower's unique id),
   `HasLeftOwner`, `PortalCooldown` 0. After a restart with only the other player online it flew on from there and
-  landed; whom it pulls then is not measured.
+  landed (the thrower is not pulled then: case (e) below).
 - `/summon ender_pearl` is a syntax error.
 
-## Q8: water in the Nether, without a player (`rules`, `water`)
+**The stasis chamber** (`stasis`): a pool 3 x 3 and 41 deep of bubbles over soul sand, a pearl dropped in at full speed, trapdoors over the
+surface. The pearl bobs between about 3 blocks under the surface and 9 over it for as long as it was watched (30 s and more). The
+trapdoors close (`/fill`), one run each:
+
+| Case | The pearl | The thrower |
+|---|---|---|
+| (a) 20 blocks away, after 30 s | gone | **on the trapdoor** |
+| (b) 300 blocks away, another player at the chamber | gone | on the trapdoor |
+| (c) both players 700 blocks away for 20 s, then one back | had gone on bobbing all the time | on the trapdoor |
+| (d) left the server and joined again; the pearl floats on meanwhile | gone | on the trapdoor |
+| (e) after a restart of the server, the pearl back in its place and moving | gone | **stays where it is** |
+| (f) died and respawned | gone | on the trapdoor |
+| (g) in the Nether | gone | stays in the Nether |
+| (h) in the Nether and back | gone | on the trapdoor |
+
+**A pearl ticks with nobody near** (`pearl-chunk`): with every player 700 blocks away for two minutes, and for 90 s more with its thrower
+offline, the pearl went on bobbing, while a cow 7 blocks from it stood still to the thousandth and walked on when a player came back.
+So the pearl moves, and pulls, where nothing else does. **Commands still take its chunk for unloaded**: all that time `/testforblock` in the
+pearl's own chunk answered `Cannot test for block outside of the world`, as it did 80 blocks away and as it does there without a pearl, while
+the bubble column went on carrying the pearl up and down. After the thrower had left the game it bobbed on for the 60 s watched.
+
+(e) is not a matter of ids: the saved pearl's `OwnerNew` and the player's unique id are the same number before and after the restart.
+
+## Q8: water in the Nether (`rules`, `water`, `buckets`)
 
 On a stone floor in open air, the same in each dimension:
 
@@ -248,14 +285,40 @@ On a stone floor in open air, the same in each dimension:
 | a wet sponge set by `/setblock` | stays wet | a dry sponge at once, `LevelEvent` 3501 |
 
 The dispenser's own packets (`LevelEvent` 2000, `block.click`) are the same; the `fizz` comes between them. Ice from a dispenser drops
-as an item everywhere. Open: buckets, cauldrons and ice used or broken by a player.
+as an item everywhere.
 
-## Q10: a death in the Nether (part)
+A player in the Nether, in survival: a **water bucket** on stone comes out empty, no water appears, `fizz` at the middle of the cell it would have filled, a tick after the
+click's own block updates; no particle event. In creative the bucket stays full, `fizz` all the same. A **cod bucket** the same, and the cod is there. A **cauldron fills** as elsewhere (`LevelEvent`
+3506). A **wet sponge** placed is dry from the first block update on, with `LevelEvent` 3501 and the plain `place` sound. **Ice** broken with a pickaxe leaves air, in the Overworld water.
+Not measured: ice with Silk Touch (the client never finished that dig).
 
-Seen in `travel`: a player with a spawn point in the Overworld suffocates in the Nether. `DeathInfo`; `Respawn` (searching,
-the place of death); the client's `Respawn` (ready) and `PlayerAction` `Respawn`; then `ChangeDimension` with `respawn`
-**false**, **no** loading screen id and the spawn block's corner (10, -60, 10) as its position; one tick later `Respawn`
-(searching, that corner) and `Respawn` (ready, (10.5, -58.38, 10.5)) together; `SetHealth` 20 a tick after those. Two runs.
+## Q10: death and respawn (`deaths`)
+
+`/kill` in the Nether and the End, `keepInventory` on; the client answers each `Respawn` (searching) with `Respawn` (ready) and
+`PlayerAction` `Respawn`. Fixture: `crates/unastar/src/dimension/travel/testdata/bds-deaths.jsonl`.
+
+| Tick | Packets |
+|---|---|
+| T | `ActorEvent` death, `DeathInfo`, `Text` with the death message |
+| T+1 | `Respawn` searching, the place of death |
+| | *client*: `Respawn` ready, `PlayerAction` `Respawn` |
+| T+2 | (spawn point gone: `SetSpawnPosition`, see below) `ChangeDimension`, `PlayerAction` `ChangeDimensionAck` |
+| T+3 | `Respawn` searching with the same position, `Respawn` ready with the real place (eyes) |
+| T+4 | `ActorEvent` spawn alive, `SetHealth` 20 (spawn point gone: `Text`) |
+
+- **`ChangeDimension` has `respawn` false and no loading screen id**: a client that reports a screen for it is disconnected (Q3). Its
+  position is (0, 32767, 0) without a spawn point, else the spawn point's block corner.
+- `doImmediateRespawn` changes none of this: the server sends the same and the client answers sooner.
+
+| Spawn point | Where the player comes back |
+|---|---|
+| none, died in the Nether or the End | near the world spawn, on a block's middle |
+| a bed in the Overworld | where it stood when it clicked the bed: `ChangeDimension` (0, -60, 0), then (0.5, -60, 0.5) |
+| an anchor with 2 or 1 charges | in the Nether where it stood when it clicked the anchor, **without `ChangeDimension`**; an `UpdateBlock` takes one charge a tick later |
+| an anchor with 0 charges, or broken | near the world spawn. `SetSpawnPosition` (player respawn) with dimension 3 and every coordinate -2147483648 clears the spawn point, and a message `tile.respawn_anchor.notValid` follows. An earlier bed does not come back |
+
+`SetSpawnPosition` when an anchor is clicked: dimension 1, the player's block (8, 71, 6), the anchor's block (8, 71, 8). A player's
+saved record names dimensions in `DimensionId`, `SpawnDimension` (3 without a spawn point) and `DeathDimension`.
 
 ## Q17: the Nether of a flat world
 
@@ -396,3 +459,219 @@ Fixture: `crates/unastar/tests/fixtures/bds_1_26_51_end_fight.json`.
   y 70; the first gateway open; the record `TheEnd` with `DragonKilled` and `PreviouslyKilled` 1.
 - **A gateway pair.** The first gateway had an exit at (992, 62, -315) and a partner stood there, at (992, 71, -315), with its own
   exit back at (96, 57, -26).
+
+## Q21: the dragon (`dragon`, `dragon-far`)
+
+One fight watched for five minutes from 23 to 60 blocks away, normal difficulty; ticks are the player's inputs. Without crystals (see
+below). For the questions of #188:
+
+- **Yaw.** `AddActor`: position (0, 128, 0), yaw 0. From then on the yaw points **against the course**: 180 degrees off, up to about 40 to
+  either side in turns, where it lags behind.
+- **`BossEvent`.** Only `Add`, again every 20 to 21 ticks; **no update when the health changes**: the next `Add` carries it. Its
+  `health_percent` is the health rounded **up** to a whole point, over 200 (197.04 gives 0.99, 194.5 gives 0.975). `ActorEvent` `Hurt` comes in the tick of
+  the hit, `UpdateAttributes` with the health a tick later.
+- **`/damage` on the dragon needs a player as its source**: `Could not apply damage to Ender Dragon` without one, for `entity_attack`.
+- **A perch without anybody near** (five, 100 to 102 ticks): actor flag `SITTING` set on landing (body at y 71.2); about 100 ticks on it finds a
+  target (actor data 6), one tick later `mob.warning` 5 blocks towards it and `mad` at itself, and in the same tick the target and `SITTING`
+  are cleared and it takes off.
+- **A perch with its breath** (one): landing at T; target at T+26; `mob.warning` and `mad` at T+27, then `mad` nearly every tick for 40 ticks;
+  `ActorEvent` `Puke` (data 0) at T+67; the cloud at T+76; the target cleared at T+266, 199 ticks after `Puke`; takeoff after 100 more ticks, as above.
+- **A fireball**: the target is set, a tick later `mob.warning`; 18 to 26 ticks after that `AddActor` of the fireball and `shoot`, the
+  target cleared. The sounds `disappeared` and `reappeared` come with every such shot, as with the enderman's teleport.
+- **Clouds** (`minecraft:area_effect_cloud`, no owner, never moving, their radius never sent again):
+
+| | from a fireball | from the breath |
+|---|---|---|
+| appears | a tick after `LevelEvent` 2002 (data -5675670) at the hit, in the middle of a block | 9 ticks after `Puke`, on the ground 7 to 8 blocks before the dragon |
+| radius (61), lifetime (95) | 6.0, 2400 ticks | 5.0, 200 ticks |
+| colour (8) | -5675670 | 14418159 |
+| particle (63); radius per tick (97), on a bottle (98) | 49; -0.0, -0.5 | the same |
+
+**What a dragon circles** (`dragon-far`). Summoned at (400, -20, 400) in the Overworld and at (1008, 110, 1008) in the End it flies **straight to
+(0, 0)** of that dimension, about 17 blocks a second on the level, down to the ground there in the Overworld (y -60), climbing to 250 on the way in
+the End. In the Overworld it was at (0, 0) after 35 s and stayed there, landing and taking off again. So the place it appears at does not matter.
+
+**The dragon egg** (`egg`), on a superflat, at (8, -60, 8):
+
+- A click (survival 100 of 100, creative 90 of 90) moves it at once. **On x and z** by the difference of two rolls of 0 to 15: up to 15 both ways (241 moves, chi-square 37.5 at 30
+  degrees of freedom for both axes together). **On y never down**, not even from a lone block 30 blocks up in open air (80 clicks): 0 in 158 of the 241, then 21, 20, 12, 9, 13, 4 and 4 times 1 to 7
+  up. The difference of two rolls of 0 to 7 with everything below 0 taken as 0 comes near (136 zeros expected, chi-square 11.9 at 7), with more zeros than it should have. An egg that comes out in the air falls.
+- One block change each for the new and the old place, and a tick before them `LevelEvent` 2010 at the old block's corner. Its data is
+  `signs << 24 | |dx| << 16 | |dy| << 8 | |dz|`, with sign bits 1, 2 and 4 for a positive x, y and z (checked on 55 of 56).
+- A hit in survival moves it too, at the start of the dig (50 of 50, with the crack's `LevelEvent` 3600 in the same tick). **A hit in creative destroys it** (5 of 5): `LevelEvent` 2001, no item.
+
+## Q21, Q22: the saved record of the fight (`fight-record`)
+
+Nothing of the fight is in `level.dat`: between these stages only its clocks, weather, `BiomeOverride` and `worldStartCount` changed. The record is in the world database under the
+key `TheEnd` (six ASCII bytes): one little-endian NBT compound without a name, holding `data`, which holds `DragonFight` and `LimboEntities`
+(an empty list of end tags in all five). Five stages of one world, each after a clean stop:
+
+| `DragonFight` | type | before | during | dying | after | respawning |
+|---|---|---|---|---|---|---|
+| `DragonFightVersion` | byte | 0 | 1 | 1 | 1 | 1 |
+| `DragonKilled` | byte | 0 | 0 | 0 | 1 | 1 |
+| `DragonSpawned` | byte | 0 | 1 | 1 | 1 | 1 |
+| `DragonUUID` | long | -1 | the dragon's | the same | the same | the same |
+| `ExitPortalLocation` | list of 3 ints | absent | 0, 66, 0 | the same | the same | the same |
+| `Gateways` | list of ints | 20 | 20 | 20 | 19 | 19 |
+| `IsRespawning` | byte | 0 | 0 | 0 | 0 | 1 |
+| `PreviouslyKilled` | byte | 0 | 0 | 0 | 1 | 1 |
+
+- *Before*: the End was generated by a ticking area, nobody had been there; no exit portal stands yet. *During*: 18 s after the first arrival, the
+  dragon hurt. *Dying*: 3 s after `/kill`. *After*: that world started again. *Respawning*: 8 s after the fourth crystal.
+- `DragonUUID` is the dragon's unique actor id, as `AddActor` sends it (-8589934590 here), and it stays after the death. The dragon itself is
+  saved like any actor and is there again after a restart.
+- `Gateways` is the shuffled list of Q22; the first gateway to open is its **last** entry, which is then gone.
+- **`DragonKilled` is not set by the blow but at the end of the dying.** A server stopped in the middle of it goes on with it after the restart: 20 s later the
+  dragon was gone, the exit portal lit, the egg on it and the first gateway spent.
+- A world that never stopped between the arrival and the death (`end`) had `DragonFightVersion` 0 all the same, with `DragonKilled` 1.
+  So 1 seems to come from loading the record; not looked into further.
+- While it respawns, `DragonKilled` stays 1, the exit portal's blocks are gone, and the egg stays.
+
+Fixture, the record's bytes and its values at each stage: `crates/unastar/tests/fixtures/bds_1_26_51_dragon_record.json`.
+
+## Q21: crystals, damage and the dragon's death (`crystals`)
+
+- **The crystals come with the island**, one on each pillar, at pillar top + 2 in the middle of the block ((42.5, 92, 0.5) ...), with a random yaw. **With
+  `doMobSpawning` off while the island generates there are none** at all, and none come later. (That is why the runs above had none.) The dragon comes either way.
+- **Damage.** `/damage` of 60, 100, 5, 10 and 7 (`entity_attack`, source a player) cost it 16, 26, 2.25, 3.5 and 2.75: a **quarter, plus 1**. Three full-draw arrows not
+  at the head cost 2.955, 2.523 and 2.666, which fits the same rule. `/damage` without a player as its source is refused for every cause tried
+  (`entity_attack`, `fall`, `magic`, `void`, `override`, `entity_explosion`): `Could not apply damage to Ender Dragon`.
+- **Healing.** 1 point every 10 ticks while a crystal is near: none on the perch, where the nearest was 40 blocks away; it had stopped at 34 to 37 blocks and
+  went on at 24 to 33. Nothing about the healing is sent but the health itself (no beam target).
+- **A crystal** hit for 1 blows up: `LevelEvent` 2025 with data 6 at its position, sound `explode`, the blocks round it broken, `RemoveActor`.
+  TNT near it does the same a tick after its own blast. One taken with `/kill` just goes.
+- **The death**, ticks from the last blow:
+
+| tick | |
+|---|---|
+| 0 | `ActorEvent` `Death` (twice), then health **1.0**, not 0: the bar shows 0.005. It targets the player, `mob.warning`, and flies to the middle |
+| 53 | near the middle, (-9, 68, 1) here: `ActorEvent` `DragonStartDeathAnim`, sound `death`; from here on the bar shows 0.0 |
+| 206, then every 5 ticks to 252 | experience, 960 each time, ten times: orbs of 617, 307, 17, 17, 1 and 1 |
+| 252 | 2400 more, `RemoveActor` of the dragon, the exit portal's blocks and the egg in the same tick; no more `BossEvent` |
+| 265 | the first gateway with its block data |
+
+  That is **12000 points** for the first dragon. The tick of `DragonStartDeathAnim` depends on how far it has to fly; the rest is counted from it (153 and 199 ticks).
+
+## Q9: beds and respawn anchors (`beds`)
+
+Clicked with an empty hand, night, easy difficulty; the player 3 blocks away.
+
+| | `respawnBlocksExplode` on | off |
+|---|---|---|
+| bed, Nether and End | explodes | nothing: no text, no spawn point |
+| anchor with 1 charge, End | explodes | nothing |
+
+- **The explosion** is the same for both and in both dimensions: first a bed goes (`LevelEvent` 2021 at the half that was not clicked, both blocks), then `LevelEvent` 2025 with data 5 at the middle of the
+  clicked block, sound `explode` a tick later, air and **fire** in one change, stone dropped as items. The player beside it died, an
+  observer 8.5 blocks away was only hurt. The death text is **`death.attack.explosion.by.bed` for the anchor too**, with the player's name as its only parameter.
+- **An anchor in the Nether** with 1 charge: `SetSpawnPosition` (player respawn, dimension 1, block position the cell the player will stand in, (8, 71, 5), and as the spawn
+  block the anchor, (8, 71, 8)), a grey `tile.respawn_anchor.respawnSet` as a raw text, sound `respawn_anchor.set_spawn`. Clicked again: nothing but the usual block
+  updates; the same for the same anchor with 2, 3 or 4 charges later on. With 0 charges: nothing.
+- **Glowstone** adds a charge at each click up to 4: `UpdateBlock` (flags 2) and `respawn_anchor.charge`. At 4 charges the click does nothing, not
+  even set the spawn point again (it was set already).
+- The player who died in the End came back at the anchor in the Nether, `ChangeDimension` straight to dimension 1, which used one charge (4 to 3).
+
+## Q7b: a pearl and a breeze (`breeze`)
+
+**A pearl a breeze threw back still pulls its thrower.** Thrown at a breeze from 7 blocks away, the thrower moved to (30.5, -60, 30.5) at once:
+
+- The breeze takes no hit; sound `reflect`, and the pearl's motion turns round at half its speed ((0.117, -0.09, -0.743) for one that came in at about 1.5 a tick).
+- **While the breeze stands where it was, the pearl hangs in its edge**, at (8.5, -59.032, 8.1) every time: it does not move, only its motion keeps gaining gravity, and it
+  neither lands nor pulls anybody (12 of 12 with a breeze that cannot move, watched for 4 s).
+- A breeze left its legs let go of it within 4 s in two of seven throws; both pulled the thrower, to (8.4, 7.6) and (8.6, 7.6). The others still hung.
+- With the breeze teleported away after 0.6 s the pearl goes on at once, back towards the thrower's side, lands about 3 blocks from where the breeze stood, and the thrower
+  is pulled to it: 6 of 6, to (7.8 to 8.9, 5.1 to 5.8). Without a breeze the same throw pulls to (8.5, 13.9).
+
+So nothing about its owner changes. The hanging is odd, and is BDS's own: the pearl is caught inside the breeze's box.
+
+## Q23: structures (`locate`)
+
+`/locate structure` asked at y 64, seed 12345, from 137 points: every 250 blocks out to 1,000 and every 500 blocks out to 2,000 from (0, 0). It named **36 fortresses, 51 bastion
+remnants, 92 ruined portals of the Nether and 33 end cities**. Every question with its answer: `crates/unastar/tests/fixtures/bds_1_26_51_seed_12345_structures.json`
+(each answer's own distance checked against its question).
+
+- The answer is a chunk's corner for a fortress ((-480, -864)) and its **middle** for the others ((-1688, -1432) is 8 mod 16 on both axes). The distance is level, cut down to a whole number.
+- **It is not always the nearest one**: for 16, 62, 22 and 62 of the 137 points another of those found was nearer. The list is
+  therefore what the command says, not proof that nothing else stands there.
+- The answer names the place as `is at block -480, (y?), -864 (537 blocks away)`.
+- A structure of another dimension is not looked for: `No valid structure found within a reasonable distance` for a fortress asked for in the Overworld or the End, and
+  for a village or a stronghold in the Nether.
+- `/locate biome` wants the full name: `minecraft:warped_forest` works, `warped_forest` is a syntax error. It does give a height ((32, 127, -672) from (0, 0) in the Nether, 672 blocks away). A biome
+  of another dimension: `Could not find a biome of type minecraft:plains within a reasonable distance`.
+
+## Q23: more generated terrain (for #198)
+
+All with random ticks at 0 and fire not ticking, block states and block entities included, by `dimensions.py terrain` or `regions` and `region_fixture.py`. The same files over whole
+regions lie on the lane machine in `C:/Users/jvigu/bds/runtime-1.26.51/captures/terrain-raw/`, the saved worlds beside that folder.
+
+1. **The Nether, seed 12345, chunks -8..7 x -8..7** (256 chunks): `bds_1_26_51_seed_12345_nether_square.json` holds the 176 that
+   `bds_1_26_51_seed_12345_nether.json` does not; raw `seed_12345_nether_-8_-8_7_7.json` has all 256. No block entity in them and no
+   chunk with a second block layer. One ruined portal stands in it, without a chest, at (28 to 32, 84 to 91, 11 to 16): the one `/locate` names (40, 24), the middle of its chunk. No other structure.
+
+## Q21: the dragon summoned again (`respawn`)
+
+An end crystal on each side of the exit portal, by a player's click, the world being one with the first dragon dead. Tick 0 is the tick after the fourth crystal's `AddActor`.
+
+| tick | |
+|---|---|
+| -1 | the crystal is there; all four get the beam target (actor data 47) (0, 128, 0); **the exit portal's blocks turn to air** in the same tick, the frame and the egg stay. Fire on each crystal's block one tick later |
+| 0, 50, 51, 52, 95 to 99 | sound `mad` at (0, 128, 0), actor `minecraft:ender_dragon`, once a tick |
+| 101 | the beams turn to the first pillar's crystal, (42, 92, 0) |
+| 139 | that pillar goes up: `LevelEvent` 2025 with data 5 at (42.5, 91, 0.5), `LevelEventGeneric` 2026 with radius 5; its blocks are air a tick later |
+| 140 | a new crystal on it; beams back to (0, 128, 0) |
+| 141 | the pillar's blocks are back, iron bars too; beams to the second pillar, and so on **every 40 ticks**, in the order of the places (i = 0 to 9); the tenth goes up at 499 |
+| 503 to 506 | `mad` again |
+| 582 to 601 | `mad` every tick |
+| 602 | the four crystals blow up, all in one tick (`LevelEvent` 2025, data 6); the dragon at (0, 128, 0) with 200 health and sound `spawn`; `BossEvent` `Add` 3 ticks later |
+
+**The second death** goes like the first one but for: **500 points** (ten times 40, orbs of 37 and 3, then 100), **no egg** (the old one had been taken away),
+and the next gateway of the list, number 11, at (-91, 75, -29), 5 ticks after the dragon was gone (13 the first time).
+
+**A server stopped in the middle of it** (stopped with the fourth pillar up, `IsRespawning` 1 and nothing else new in the record) **starts again from tick 0** as soon as the End is
+loaded: the four crystals on the exit portal are there, growls, then all ten pillars from the first one on, and the dragon 602 ticks later. A pillar crystal that
+was already there is replaced.
+
+## Q21: a crystal lost near the dragon (`crystal-loss`)
+
+Nine crystals destroyed by `/damage ... 1` as the dragon came within 20 blocks of them, its health rising from the crystal at the time. **There is no fixed loss for the crystal that
+heals it**: the dragon is hurt by the blast alone, by its distance, through the same quarter plus 1, whoever is named as the source (a player's blow, a player's
+projectile, nobody). `ActorEvent` `Hurt` comes in the tick of the blast, the health a tick later.
+
+| Dragon's middle to the crystal | Lost |
+|---|---|
+| 3.3 blocks | about 21 |
+| 11.6 | about 6 |
+| 12.1 | about 2.5 |
+| 12.8, 13.9, 16.0 | about 1.25, the least there is (1 point of blast) |
+| 14.9, 19.5, 45.8 | nothing, no `Hurt` |
+
+"About", because the health before the blow is known from the boss bar only, to a whole point.
+
+## Q21: the perched dragon in reach of a player (`perch`)
+
+- **Arrows do nothing to it while it perches.** Fifteen at full draw from 23 blocks, three each at both its ends, its middle and its wings: `bow.hit`, the arrow
+  bounces off, no `Hurt` and no change of health (200 to the end), the head included.
+- **With a player near it breathes four times in one landing**, then flies: `ActorEvent` `Puke` four times, 2 ticks apart, the cloud 9 ticks after the first of them; it is gone
+  after 202 ticks; 16 ticks later `mob.warning` and `mad` again, `Puke` 40 ticks after those. From one breath to the next 267 ticks (three such landings: 1119, 1386, 1653,
+  1920 and so on). Every cloud of a landing is in the same place, on the ground, 8 blocks before the dragon.
+- Landings without anybody near alternated with these; there it shot no arrow back and took off after 102 ticks as above.
+
+## Q22: through a gateway (`gateway`)
+
+In the world of `end`, whose first gateway (91, 75, -29) already had its exit and its partner (992, 71, -315).
+
+- **A player in the gateway's cell** is taken in the tick after: `SetActorMotion` 0, `BlockEvent` (type 1, value 0) at the gateway, then its `UpdateBlock` (flags 19) and `BlockActorData`; the new
+  place by `MovePlayer`, no `ChangeDimension`. The yaw is kept. Standing in the exit does nothing.
+- **The exit moves a little after the first use**, as if it were looked up again:
+
+| Use | `ExitPortal` the gateway then sends | Feet come out at |
+|---|---|---|
+| first gateway, 1st | (992, 62, -315), as saved | (992.5, 62, -314.5) |
+| the same, 2nd and every one after | (993, 61, -314) | (993.5, 62, -313.5) |
+| the partner, back, 1st | (96, 56, -27); saved before was (96, 57, -26) | (96.5, 57, -26.5) |
+
+  So the first use takes the saved cell itself, the later ones stand on the block they name.
+- **A cow** set into it goes the same way, comes out at the same place and keeps its unique actor id.
+- **An ender pearl** (3 of 3): it does **not** go through. It hits the gateway's side like any block, pulls its thrower to that point ((91.0, 75.25, -28.5), with the usual `LevelEvent` 2013 and 1032), and there the
+  gateway takes the thrower a tick later. A pearl a little higher hits the bedrock above the gateway and only pulls.
