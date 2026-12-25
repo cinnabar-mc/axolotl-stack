@@ -22,6 +22,7 @@ use crate::entity::goal_selector::GoalControls;
 use crate::entity::mob::constants::TICKS_PER_SECOND;
 use crate::entity::mob::persistence::Restoring;
 use crate::entity::mob::trade::{self, Trades};
+use crate::registry::tables::Tables;
 
 /// Why one of these bodies cannot be compiled.
 #[derive(Debug, Error)]
@@ -320,8 +321,10 @@ fn compile_trades(b: &body::EconomyTradeTable) -> Result<Option<EconomyTradeConf
             return Err(VillageError::Trade(feature));
         }
     }
-    let table =
-        unastar_data::trades::get(path).ok_or_else(|| VillageError::UnknownTable(path.clone()))?;
+    let trades = Tables::compiling().trades;
+    let table = trades
+        .get(path)
+        .ok_or_else(|| VillageError::UnknownTable(path.clone()))?;
     Ok(Some(EconomyTradeConfig {
         path: Arc::from(path.as_str()),
         table,

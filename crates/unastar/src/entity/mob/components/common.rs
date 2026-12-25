@@ -17,6 +17,7 @@ use crate::entity::definition::error::ComponentError;
 use crate::entity::definition::{ComponentCompileError, ComponentKindsBuilder, DefinitionError};
 use crate::entity::mob::archetype::UnsupportedFilterTest;
 use crate::entity::mob::constants;
+use crate::registry::tables::Tables;
 
 /// Why an item name cannot be parsed.
 #[derive(Debug, Error)]
@@ -230,9 +231,9 @@ pub(super) fn molang(value: &MolangValue) -> Result<Option<Arc<Expr>>, MolangErr
     Ok(Some(Arc::new(expr)))
 }
 
-/// A loot table a component names is not embedded.
+/// A loot table a component names does not exist.
 #[derive(Debug, Error)]
-#[error("loot table {0} is not in the embedded loot registry")]
+#[error("loot table {0} is not in the loot registry")]
 pub struct UnknownLootTable(pub String);
 
 /// A behaviour-pack loot table path as the loot registry keys it
@@ -243,7 +244,7 @@ pub(super) fn loot_table(path: &str) -> Result<Arc<str>, UnknownLootTable> {
         .strip_prefix("loot_tables/")
         .unwrap_or(path)
         .trim_end_matches(".json");
-    if unastar_data::loot::get(table).is_none() {
+    if Tables::compiling().loot_table(table).is_none() {
         return Err(UnknownLootTable(path.to_owned()));
     }
     Ok(Arc::from(table))

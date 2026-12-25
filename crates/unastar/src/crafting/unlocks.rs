@@ -455,14 +455,26 @@ pub fn unlock_in_water(
     }
 }
 
-/// Adds the index and the system, once the recipes and items are resources.
-pub fn install(world: &mut World) {
-    let unlocks = RecipeUnlocks::new(
-        &world.resource::<CraftingCatalogResource>().0,
-        &world.resource::<ItemRegistryResource>().0,
+/// What unlocks the recipes of `catalog`; also the check of a pack's recipes
+/// before a server has them.
+pub(crate) fn compile(
+    catalog: &CraftingCatalog,
+    items: &ItemRegistry,
+) -> Result<RecipeUnlocks, CompileError> {
+    RecipeUnlocks::new(
+        catalog,
+        items,
         unlockable_recipes(unastar_data::commands::vanilla()),
     )
-    .expect("vanilla unlock conditions compile");
+}
+
+/// Adds the index and the system, once the recipes and items are resources.
+pub fn install(world: &mut World) {
+    let unlocks = compile(
+        &world.resource::<CraftingCatalogResource>().0,
+        &world.resource::<ItemRegistryResource>().0,
+    )
+    .expect("vanilla unlock conditions compile, and checked ones of packs");
     world.insert_resource(unlocks);
     world.init_resource::<UnlockWork>();
 }

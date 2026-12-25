@@ -77,8 +77,22 @@ impl UnastarServer {
             .map_err(|e| format!("cannot load the world's level data: {e}"))?;
         let config = Arc::new(config);
 
+        // The packs of the world: read once, before anything else knows its data.
+        let world = world_directory.clone();
+        let (offer, addons, left_out) = tokio::task::spawn_blocking(move || {
+            use crate::server::packs::{Offer, behaviour};
+            let root = std::path::Path::new("");
+            let (offer, mut left_out) = Offer::read(root, &world);
+            let (addons, problems) = behaviour(root, &world);
+            left_out.extend(problems);
+            (offer, addons, left_out)
+        })
+        .await?;
+        crate::server::packs::log_left_out(&left_out);
+
         // Create ECS-based game server
-        let mut server = GameServer::with_config(config.server_config());
+        let mut server = GameServer::with_addons(config.server_config(), addons);
+        server.ecs.world_mut().insert_resource(offer.active);
         if config.players.save_previous_position {
             server.ecs.world_mut().insert_resource(
                 crate::server::game::types::PlayerDataStoreResource(player_data_store.clone()),
@@ -173,14 +187,6 @@ impl UnastarServer {
             ));
             world.insert_resource(files.clone());
         }
-
-        // Packing and hashing them takes a while; nobody can join yet.
-        let (offer, left_out) = tokio::task::spawn_blocking(move || {
-            crate::server::packs::Offer::read(std::path::Path::new(""), &world_directory)
-        })
-        .await?;
-        crate::server::packs::log_left_out(&left_out);
-        server.ecs.world_mut().insert_resource(offer.active);
 
         // The server identity key (also the encryption key): the saved one
         // in `keys/server_identity_key.pem` when present, as BDS does.

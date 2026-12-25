@@ -53,6 +53,16 @@ impl Version {
     pub fn as_str(&self) -> &str {
         &self.0
     }
+
+    /// Its three numbers.
+    pub fn numbers(&self) -> [u32; 3] {
+        let mut numbers = [0; 3];
+        let text = self.0.split(['-', '+']).next().unwrap_or_default();
+        for (number, part) in numbers.iter_mut().zip(text.split('.')) {
+            *number = part.parse().unwrap_or(0);
+        }
+        numbers
+    }
 }
 
 impl std::fmt::Display for Version {
@@ -104,6 +114,8 @@ pub struct Manifest {
     /// As written: often a translation key such as `pack.name`.
     pub name: String,
     pub version: Version,
+    /// The oldest game it is for.
+    pub min_engine_version: Option<Version>,
     /// The kinds of its modules (`resources`, `data`, `script`, ...).
     pub modules: Vec<String>,
     /// The folders of its subpacks.
@@ -133,6 +145,8 @@ struct HeaderJson {
     #[serde(default)]
     name: String,
     version: Version,
+    #[serde(default)]
+    min_engine_version: Option<Version>,
 }
 
 #[derive(Deserialize)]
@@ -172,6 +186,7 @@ impl Manifest {
             id: json.header.uuid,
             name: json.header.name,
             version: json.header.version,
+            min_engine_version: json.header.min_engine_version,
             modules: json.modules.into_iter().map(|module| module.kind).collect(),
             subpacks: json
                 .subpacks
@@ -215,6 +230,8 @@ mod tests {
         for version in ["[1, 20, 3]", "\"1.20.3\""] {
             let manifest = manifest(version).unwrap();
             assert_eq!(manifest.version.as_str(), "1.20.3");
+            assert_eq!(manifest.version.numbers(), [1, 20, 3]);
+            assert_eq!(manifest.min_engine_version.unwrap().numbers(), [1, 21, 0]);
             assert_eq!(manifest.id.as_str(), ID.to_lowercase());
             assert!(manifest.has_module("resources") && !manifest.has_module("data"));
             assert!(manifest.ray_traced && manifest.is_addon);

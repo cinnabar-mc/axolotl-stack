@@ -72,7 +72,16 @@ impl CommandRegistry {
 
     /// The BDS 1.26.51 syntax with every vanilla executor unastar has.
     pub fn vanilla() -> Self {
-        let mut registry = Self::new(CommandSchema::vanilla());
+        Self::over(CommandSchema::vanilla())
+    }
+
+    /// [`Self::vanilla`] with the items and entities of packs as arguments.
+    pub fn with_names(items: &[String], entities: &[String]) -> Self {
+        Self::over(CommandSchema::with_names(items, entities))
+    }
+
+    fn over(schema: CommandSchema) -> Self {
+        let mut registry = Self::new(schema);
         super::exec::register_vanilla(&mut registry);
         registry
     }

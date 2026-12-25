@@ -151,6 +151,7 @@ use crate::entity::systems::{
     tick_fire, tick_item_despawn, tick_item_pickup_delay, tick_physics, tick_projectile_lifetime,
 };
 use crate::network::SessionId;
+use crate::registry::addons::Addons;
 use crate::registry::{BiomeRegistry, BlockRegistry, EntityRegistry, ItemRegistry};
 use crate::server::broadcast::{
     EntityGrid, broadcast_block_updates, cleanup_despawned_entities, sync_actor_viewers,
@@ -163,6 +164,7 @@ use crate::world::ecs::{
     ColumnLoads, LastPublisherState, PlayerDespawnedEvent, PlayerSpawnedEvent, StreamStats,
     on_block_changed, register_chunk_systems,
 };
+use unastar_data::spawn_rules::SpawnRuleFile;
 
 // Re-export public types
 pub use super::config::ServerConfig;
@@ -468,35 +470,52 @@ fn restore_items(
     ))
 }
 
+/// Whether the stations' rules can be compiled for these items: asked before
+/// a server takes the items of a pack.
+pub(crate) fn check_station_rules(items: &ItemRegistry) -> Result<(), String> {
+    inventory::stations::StationRules::compile(items)
+        .map(|_| ())
+        .map_err(|error| error.to_string())
+}
+
 impl GameServer {
     pub fn new() -> Self {
         Self::with_config(ServerConfig::default())
     }
 
     pub fn with_config(config: ServerConfig) -> Self {
-        let mut items = ItemRegistry::new();
-        items.load_vanilla();
-        let items = Arc::new(items);
-        let recipes = unastar_data::recipes::RecipeRegistry::vanilla()
-            .expect("embedded vanilla recipes compile against the item registry");
-        let definitions = crate::registry::entity::ActorDefinitionRegistry::vanilla();
-        let actor_properties =
-            crate::entity::definition::properties::ActorPropertyRegistry::compile(&definitions)
-                .expect("vanilla actor property schemas and measured wire kinds");
-        let mobs =
-            crate::entity::mob::MobRegistry::compile(&definitions, &actor_properties, &items)
-                .expect("vanilla mob component kinds and families");
+        Self::with_addons(config, Addons::default())
+    }
+
+    /// A server whose data are the vanilla ones with `addons` laid over them.
+    pub fn with_addons(config: ServerConfig, mut addons: Addons) -> Self {
+        let tables = addons.tables();
+        let items = Arc::new(addons.items(check_station_rules));
+        let (definitions, actor_properties, mobs) = addons.mobs(&items, tables);
         let mut entities = EntityRegistry::new();
         entities.load_vanilla(&definitions);
+        let new_entities = Addons::list_actors(&mut entities, &definitions);
+        let new_items: Vec<String> = items
+            .iter()
+            .map(|item| item.identifier())
+            .filter(|name| unastar_data::items::get(name).is_none())
+            .map(str::to_owned)
+            .collect();
+        let command_names = crate::command::CommandRegistry::with_names(&new_items, &new_entities);
         let mut biomes = BiomeRegistry::new();
         biomes.load_vanilla();
         let mut blocks = BlockRegistry::new();
         blocks.load_vanilla();
-        let crafting_catalog = crate::crafting::CraftingCatalog::new(&recipes, &items, &blocks)
-            .expect("vanilla crafting advertisement compiles");
-        let crafting_executor =
-            crate::crafting::execution::CraftingExecutor::new(&crafting_catalog, &items)
-                .expect("advertised vanilla grid recipes compile for execution");
+        let (recipes, crafting_catalog, crafting_executor) =
+            addons.recipes(&items, &blocks, |catalog| {
+                crate::crafting::unlocks::compile(catalog, &items)
+                    .map(|_| ())
+                    .map_err(|error| error.to_string())
+            });
+        let spawn_rules = addons.spawn_rules();
+        for problem in addons.problems() {
+            warn!("Behaviour pack: {problem}");
+        }
 
         let mut world_template = WorldTemplate::default();
         world_template.start_game_template.position = Vec3 {
@@ -552,6 +571,7 @@ impl GameServer {
 
         // What belongs to the server and not to one dimension
         // (`dimension::scope` lists it all).
+        ecs.world_mut().insert_resource(tables);
         ecs.world_mut().insert_resource(definitions);
         ecs.world_mut().insert_resource(actor_properties);
         ecs.world_mut().insert_resource(mobs);
@@ -576,8 +596,7 @@ impl GameServer {
         ecs.world_mut().init_resource::<OnlinePlayers>();
         ecs.world_mut()
             .init_resource::<crate::world::clock::ClockSync>();
-        ecs.world_mut()
-            .init_resource::<crate::command::CommandRegistry>();
+        ecs.world_mut().insert_resource(command_names);
         ecs.world_mut().insert_resource(ItemEntityIdCounter(100000));
         ecs.world_mut()
             .insert_resource(types::RecipeRegistryResource(Arc::new(recipes)));
@@ -595,7 +614,7 @@ impl GameServer {
             crate::server::connect::spawn_to_dvec3(&world_template.start_game_template.position),
         )
         .expect("vanilla player definition");
-        Self::install_rules(&mut ecs, items, blocks);
+        Self::install_rules(&mut ecs, items, blocks, &spawn_rules);
 
         // A server configured to run another dimension runs only that one.
         let rules = if home == Dimension::Overworld {
@@ -1586,7 +1605,12 @@ impl GameServer {
     }
 
     /// The item and block registries, and the rules compiled from them.
-    fn install_rules(ecs: &mut UnastarEcs, items: Arc<ItemRegistry>, blocks: BlockRegistry) {
+    fn install_rules(
+        ecs: &mut UnastarEcs,
+        items: Arc<ItemRegistry>,
+        blocks: BlockRegistry,
+        spawn_rules: &[SpawnRuleFile],
+    ) {
         ecs.world_mut().insert_resource(
             books::BookItems::resolve(&items).expect("vanilla book and quill and written book"),
         );
@@ -1620,7 +1644,7 @@ impl GameServer {
             )));
         ecs.world_mut()
             .insert_resource(types::BlockRegistryResource(Arc::new(blocks)));
-        crate::entity::spawning::install(ecs.world_mut());
+        crate::entity::spawning::install(ecs.world_mut(), spawn_rules);
         crate::crafting::unlocks::install(ecs.world_mut());
         crate::entity::player_life::sleep::install(ecs.world_mut())
             .expect("vanilla beds and monster family");

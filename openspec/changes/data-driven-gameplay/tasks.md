@@ -16,7 +16,7 @@ Each group may become its own OpenSpec change when work starts. Every group ends
 
 ## C. Addon packs
 
-- [ ] C.1 Startup pack loader for actors, items, blocks, recipes before freeze
+- [ ] C.1 Startup pack loader for actors, items, blocks, recipes before freeze (its own change: [`behaviour-packs`](../behaviour-packs/proposal.md); blocks are its stage 2)
 - [ ] C.2 Fixture pack that overrides one mob and adds one custom mob; `platform.addons` row
 
 ## D. World ticking and protocol leftovers

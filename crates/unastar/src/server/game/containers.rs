@@ -63,6 +63,7 @@ use crate::entity::item_drop::EntityRandom;
 use crate::item::ItemStack;
 use crate::registry::block::StateValue;
 use crate::registry::collision::Aabb;
+use crate::registry::tables::Tables;
 use crate::world::block_entity::BlockEntity;
 use crate::world::ecs::{
     ChunkData, ChunkManager, ChunkStateFlags, ChunkViewers, world_to_chunk_coords,
@@ -471,9 +472,9 @@ fn roll_stacks(
         biome_tags: super::loot::biome_tags_at(world, pos),
         ..Default::default()
     };
-    match unastar_data::loot::get(name) {
+    match Tables::of(world).loot_table(name) {
         Some(table) => {
-            match unastar_rules::loot::roll(unastar_data::loot::vanilla(), table, &context, rng) {
+            match unastar_rules::loot::roll(Tables::of(world).loot, table, &context, rng) {
                 Ok(drops) => super::block_drops::loot_stacks(world, drops),
                 Err(error) => {
                     warn!(table = name, %error, "container loot table cannot be evaluated");

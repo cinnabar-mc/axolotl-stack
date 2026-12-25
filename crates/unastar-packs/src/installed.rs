@@ -29,6 +29,13 @@ const MAX_INSTALLED: usize = 4096;
 /// The most a world's list of packs may be, in bytes and packs.
 const MAX_LIST_BYTES: usize = 1024 * 1024;
 const MANIFEST: &str = "manifest.json";
+/// The most one document of a behaviour pack may be, and all that are read of
+/// a pack together, in bytes.
+const MAX_DOCUMENT_BYTES: usize = 4 * 1024 * 1024;
+const MAX_DOCUMENTS_BYTES: usize = 128 * 1024 * 1024;
+
+/// A JSON file of a pack: its name in the pack, and its bytes.
+pub type PackDocument = (String, Vec<u8>);
 
 /// A pack that lies in one of the folders.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -135,6 +142,57 @@ impl Installed {
                 .map_err(|reason| Error::data(path.display().to_string(), reason))?;
         }
         Ok(builder.finish())
+    }
+}
+
+impl Installed {
+    /// The JSON files in the `folders` of the pack, by name, and what is wrong
+    /// with the others.
+    pub fn documents(
+        &self,
+        folders: &[&str],
+        limits: &Limits,
+    ) -> Result<(Vec<PackDocument>, Vec<Error>)> {
+        let wanted = |name: &str| {
+            name.ends_with(".json")
+                && name
+                    .split_once('/')
+                    .is_some_and(|(folder, _)| folders.contains(&folder))
+        };
+        let mut documents: Vec<PackDocument> = Vec::new();
+        let mut problems = Vec::new();
+        let mut total = 0;
+        let mut keep = |name: String, read: Result<Vec<u8>>| -> Result<()> {
+            match read {
+                Ok(contents) => {
+                    total += contents.len();
+                    if total > MAX_DOCUMENTS_BYTES {
+                        let origin = self.path.display().to_string();
+                        return Err(Error::data(origin, "its documents are too large together"));
+                    }
+                    documents.push((name, contents));
+                }
+                Err(problem) => problems.push(problem),
+            }
+            Ok(())
+        };
+        if self.packed {
+            let bytes = read_bounded(&self.path, limits.packed)?;
+            let archive = Archive::open(&self.path.display().to_string(), &bytes, limits)?;
+            for entry in archive.entries().iter().filter(|entry| wanted(&entry.name)) {
+                let read = archive.read(&entry.name, MAX_DOCUMENT_BYTES);
+                keep(entry.name.clone(), read.map(Option::unwrap_or_default))?;
+            }
+        } else {
+            for (name, path) in files(&self.path, limits)? {
+                if wanted(&name) {
+                    let read = read_bounded(&path, MAX_DOCUMENT_BYTES as u64);
+                    keep(name, read)?;
+                }
+            }
+        }
+        documents.sort();
+        Ok((documents, problems))
     }
 }
 

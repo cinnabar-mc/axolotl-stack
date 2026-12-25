@@ -82,6 +82,31 @@ impl CommandSchema {
         Self::new(unastar_data::commands::vanilla())
     }
 
+    /// The vanilla syntax, in which commands take these items and entities of
+    /// packs too. Their full names only: whether BDS also lists them without
+    /// the namespace is not measured. The syntax is kept for the rest of the
+    /// process, as the vanilla one is.
+    pub fn with_names(items: &[String], entities: &[String]) -> Self {
+        if items.is_empty() && entities.is_empty() {
+            return Self::vanilla();
+        }
+        let mut syntax = unastar_data::commands::vanilla().clone();
+        for (list, names) in [
+            ("Item", items),
+            ("EntityType", entities),
+            ("EntityTypeSelector", entities),
+        ] {
+            let list = syntax.enums.iter_mut().find(|known| known.name == list);
+            let list = list.expect("a captured enum");
+            list.values.extend(names.iter().cloned());
+        }
+        syntax.enum_values.extend(items.iter().cloned());
+        // An item and an entity may share a name.
+        let entities = entities.iter().filter(|name| !items.contains(name));
+        syntax.enum_values.extend(entities.cloned());
+        Self::new(Box::leak(Box::new(syntax)))
+    }
+
     pub fn new(syntax: &'static CommandsArtifact) -> Self {
         let mut by_name = HashMap::new();
         for command in syntax.commands.iter().chain([&*HELP]) {

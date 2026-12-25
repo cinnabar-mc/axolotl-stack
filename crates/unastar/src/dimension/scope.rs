@@ -55,6 +55,7 @@ use crate::entity::mob::{ai, persistence};
 use crate::entity::player_life::{authority, respawn, rules as player_rules, sleep};
 use crate::entity::spawning;
 use crate::registry::entity as actors;
+use crate::registry::tables;
 use crate::server::autosave;
 use crate::server::game;
 use crate::server::game::appearance::skin;
@@ -69,6 +70,7 @@ server_wide! {
     // Registries and what is compiled from them, fixed after the start.
     actors::ActorDefinitionRegistry,
     actors::EntityRegistryResource,
+    tables::Tables,
     ai::PathBlockTable,
     authority::MotionTable,
     scenes::DialogueScenes,

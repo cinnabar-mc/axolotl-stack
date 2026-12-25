@@ -1,8 +1,8 @@
 # unastar-packs
 
 Bevy-free behaviour-pack ingestion shared by datagen, build scripts and worldgen
-codegen. The server finds and checks its world's resource packs with it; behaviour
-packs are not loaded at runtime yet. The brarchive reader, comment-aware JSON parser
+codegen. The server finds and checks its world's packs with it and lays the behaviour
+packs over the vanilla data (`crates/unastar/src/registry/addons`). The brarchive reader, comment-aware JSON parser
 and versioned pack stack were moved from `unastar_bedrock_codegen` when actor
 definitions became a second consumer; consumers must not keep private copies.
 

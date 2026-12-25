@@ -25,6 +25,7 @@ use crate::entity::components::{
 };
 use crate::entity::item_drop::EntityRandom;
 use crate::item::ItemStack;
+use crate::registry::tables::Tables;
 use crate::server::game::{LootContext, LootLevel};
 use rand::Rng;
 use rand::SeedableRng;
@@ -143,7 +144,7 @@ fn roll(
                 .trim_start_matches("loot_tables/")
                 .trim_end_matches(".json")
                 .to_owned();
-            if unastar_data::loot::get(&name).is_none() {
+            if Tables::of(ctx.world).loot_table(&name).is_none() {
                 return Err(CommandOutput::failure(
                     "commands.loot.failure.invalidLootTable",
                     vec![format!("loot_tables/{name}.json")],
@@ -175,7 +176,7 @@ fn roll(
             ));
         }
     };
-    let Some(table) = unastar_data::loot::get(&table_name) else {
+    let Some(table) = Tables::of(ctx.world).loot_table(&table_name) else {
         return Ok(Vec::new());
     };
     let seed = ctx
@@ -198,7 +199,7 @@ fn roll(
         ..LootContext::default()
     };
     let drops = unastar_rules::loot::roll(
-        unastar_data::loot::vanilla(),
+        Tables::of(ctx.world).loot,
         table,
         &loot_ctx,
         &mut rand::rngs::StdRng::seed_from_u64(seed),
