@@ -56,7 +56,7 @@ pub enum MealWork {
 impl GoalContext<'_> {
     pub(super) fn frog_can_start(&mut self, goal: Goal) -> bool {
         if goal == Goal::EatMob {
-            return self.config::<EatMobGoal>().is_some() && self.prey().is_some();
+            return self.config::<EatMobGoal>().is_some() && self.meal_ahead().is_some();
         }
         let Some(goal) = self.config::<CroakGoal>() else {
             return false;
@@ -76,7 +76,7 @@ impl GoalContext<'_> {
 
     pub(super) fn frog_can_continue(&mut self, goal: Goal) -> bool {
         if goal == Goal::EatMob {
-            return self.prey().is_some();
+            return self.meal_ahead().is_some();
         }
         self.states.frog.croak_left > 0 && self.may_croak()
     }
@@ -128,12 +128,12 @@ impl GoalContext<'_> {
     }
 
     /// The living mob the target goals chose. Never a player.
-    fn prey(&self) -> Option<Candidate> {
+    fn meal_ahead(&self) -> Option<Candidate> {
         Candidate::of(self.world, self.states.targets.target?).filter(|prey| !prey.player)
     }
 
     fn eat_mob_tick(&mut self) {
-        let (Some(goal), Some(prey)) = (self.config::<EatMobGoal>(), self.prey()) else {
+        let (Some(goal), Some(prey)) = (self.config::<EatMobGoal>(), self.meal_ahead()) else {
             return;
         };
         self.look.look_at(prey.eye, LOOK_AT_PLAYER_HEAD_TURN);
