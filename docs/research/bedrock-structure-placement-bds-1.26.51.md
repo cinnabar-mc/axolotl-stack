@@ -42,6 +42,23 @@ fits: village 8 of 297, temple 12 of 1,935, outpost 1 of 160, ruin 2 of 726, tre
 **Not found:** what keeps a shipwreck away from 36 of 116 sites with ocean all around. Not the biome, the next five draws of the cell, a site of
 any other kind nearby, or the climate that shapes the sea floor.
 
+## Stronghold pieces
+
+Solved whole for the three saved ones, all below villages (`bds_1_26_51_strongholds.json`): 752 pieces, their heights, 28 of 28 chests in their
+room, 86,528 of 86,607 stone bricks inside a piece. Java's assembly with these differences:
+
+- The random is the chunk's population random, `((x * a) + (z * b)) ^ seed` with a and b odd, behind its first draw.
+- A piece makes its rooms with a **copy** of the random, and each of its doors starts from that copy again. So the rooms at the doors of one
+  piece repeat (left, chest, left ...), as far as "not the same kind twice" lets them. Only the choice of the next piece moves the random on.
+- The portal room weighs 10, not 20; all weights together are 135.
+- A filler corridor can be one block long: Java's loop over its length goes on down to 0.
+
+The blocks of a chunk come from the same population random from its first draw on, piece by piece in Java's order. All bricks of the three
+portal rooms are as cracked, mossy or infested as drawn, and all 36 frames have or lack their eye.
+
+Not known: what BDS does when a layout has no portal room (none of the three), and whether the strongholds of the grid are made the same way
+(none is saved). `/locate` names the nearest one for 143 of 153 questions; the other ten are open.
+
 ## Mineshaft pieces
 
 Java's assembly on the chunk's random, read on, with two differences: the room's size is drawn z, y, x, and one draw after it is unused. The
