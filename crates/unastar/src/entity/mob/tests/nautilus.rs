@@ -690,7 +690,9 @@ fn a_drowned_rider_gets_on_its_zombie_nautilus() {
         &mut a,
         "minecraft:drowned",
         DEEP,
-        &["minecraft:drowned_rider"],
+        // As its `as_rider` event does: the adult's group makes it a drowned
+        // to the seat.
+        &["minecraft:adult_drowned", "minecraft:drowned_rider"],
     );
     a.ticks(6);
     let brought = others(&mut a, &[drowned]);
