@@ -17,7 +17,8 @@
 //! - A piston's head that comes into its cell makes it jump one cell ahead, and one that
 //!   comes up from below one cell down, into the piston, where it stays (BDS 1.26.51,
 //!   `data/measured/mobs/pushed.json`). A head beside it and the blocks a piston moves
-//!   do not move it. Provisional: that a head from above sends it ahead too, and that it
+//!   do not move it; one that lands in its cell hurts it, and then it teleports (BDS: 1
+//!   and 5 ticks after the first hurt, here with a hurt). Provisional: that a head from above sends it ahead too, and that it
 //!   does not jump into a cell that is taken.
 //! - Teleporting tries [`TELEPORT_TRIES`] random cells near it. A hit that leaves
 //!   it under half its health makes it try one time in four.
@@ -226,9 +227,11 @@ fn is_piston(world: &World, state: u32) -> bool {
     blocks.is(state, BlockId::PISTON) || blocks.is(state, BlockId::STICKY_PISTON)
 }
 
-/// Whether a shell held at `face` stays in the piston its cell is, whatever is over it.
-fn stays_in_piston(world: &World, [own, holder, _]: [u32; 3], face: Face) -> bool {
-    is_piston(world, own) && face_covered(holder, face.opposite(), [0.0, 1.0, 0.0, 1.0])
+/// Whether a shell held at `face` stays where it is. What came into its own cell does not
+/// move it, only hurt it ([`after_hurt`]); in a piston it stays whatever is over it.
+fn stays(world: &World, [own, holder, opens_into]: [u32; 3], face: Face) -> bool {
+    face_covered(holder, face.opposite(), [0.0, 1.0, 0.0, 1.0])
+        && (is_piston(world, own) || block_collision_aabbs(opens_into).next().is_none())
 }
 
 fn tick(world: &mut World, mob: Entity, hunting: bool, rides: bool, heads: &[(IVec3, IVec3)]) {
@@ -248,7 +251,7 @@ fn tick(world: &mut World, mob: Entity, hunting: bool, rides: bool, heads: &[(IV
         if let Some(around) = surroundings(world, cell, shell.face)
             && shell.fits != Some(around)
         {
-            if fits(around, shell.face) || stays_in_piston(world, around, shell.face) {
+            if stays(world, around, shell.face) {
                 shell.fits = Some(around);
             } else if let Some(face) = side_to_hold(world, cell) {
                 shell = Shell {
@@ -434,7 +437,9 @@ pub(crate) fn after_hurt(world: &mut World, mob: Entity, hit: &Hit) {
             .0
             .gen_range(0..FLEE_CHANCE)
             == 0;
-    if flees {
+    // A block in its cell chokes it.
+    let choked = hit.cause == ActorDamageCause::Suffocation;
+    if flees || choked {
         teleport(world, mob);
     } else if hit.cause == ActorDamageCause::Projectile
         && struck_by(world, mob) == Some(ActorType::ShulkerBullet)
