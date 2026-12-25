@@ -13,9 +13,9 @@
 //!   colours 0-255 (`commands.camera.invalid.color`), sent as fractions of
 //!   255; `fov_set` takes any value;
 //! - `target_entity` and `play_spline` need the free camera
-//!   (`commands.generic.wrongTargetCamera` otherwise); no splines exist, so a
-//!   spline answers `commands.camera.invalid` (a name without namespace also
-//!   logs `[Camera] Namespace required for category: NAME`);
+//!   (`commands.generic.wrongTargetCamera` otherwise); a spline no pack brings
+//!   answers `commands.camera.invalid` (a name without namespace also logs
+//!   `[Camera] Namespace required for category: NAME`);
 //! - `clear` resets the camera, and the control scheme too when one was
 //!   ever set;
 //! - `/controlscheme set` works only on the free, fixed boom and follow orbit
@@ -24,13 +24,23 @@
 //! - `/aimassist clear` sends the default settings (30°, 45°, 5.7 blocks,
 //!   angle mode); `set` validates the preset (`error.unknownPreset`), the
 //!   angles (10-90°) and the distance (1-16), then answers the *successful*
-//!   `commands.aimassist.unsupportedCameraType`: BDS supports aim assist for
-//!   the camera the client reports, and the capture's client (like unastar,
-//!   which has no such report) never leaves first person.
+//!   `commands.aimassist.unsupportedCameraType` for a client that reported no
+//!   camera with aim assist, as the capture's never did.
+//!
+//! A client reports its camera with `ClientCameraAimAssist`: the preset it uses
+//! and whether that allows aim assist. The server looks the preset up and, if it
+//! has an `aim_assist` of its own, switches that on (Mojang's protocol docs).
+//! While it is on it counts instead of what `/aimassist` set (Microsoft's guide).
+//! Not measured, so provisional: that the report's flag is what `/aimassist`
+//! asks for; that of several players those without such a camera are passed
+//! over; and what `play_spline` sends beside the name of the spline.
 
 use crate::command::Args;
 use crate::command::prelude::*;
-use crate::entity::components::Player;
+use crate::entity::components::{Player, PlayerSession};
+use crate::registry::cameras::{
+    AimSettings, Cameras, FIXED_BOOM, FOLLOW_ORBIT, FREE, THIRD_PERSON,
+};
 use jolyne::valentine::types::{
     CameraInstruction, CameraInstructionOptionsAttachToEntityInstruction,
     CameraInstructionOptionsFadeInstruction, CameraInstructionOptionsFadeInstructionColorOption,
@@ -41,42 +51,125 @@ use jolyne::valentine::types::{
     CameraInstructionOptionsSetInstructionPosOption,
     CameraInstructionOptionsSetInstructionRotOption,
     CameraInstructionOptionsSetInstructionViewOffsetOption,
-    CameraInstructionOptionsTargetInstruction, CameraPresets,
-    EnumsCameraAimAssistPacketPayloadAction, EnumsCameraAimAssistPacketPayloadTargetMode,
-    EnumsControlSchemeScheme, SharedTypesv12650CameraPreset, Vec2, Vec3,
+    CameraInstructionOptionsSplineInstruction,
+    CameraInstructionOptionsSplineInstructionSplineProgressOption as SplineProgress,
+    CameraInstructionOptionsSplineInstructionSplineRotationOption as SplineRotation,
+    CameraInstructionOptionsTargetInstruction, EnumsCameraAimAssistPacketPayloadAction,
+    EnumsCameraAimAssistPacketPayloadTargetMode, EnumsClientCameraAimAssistPacketAction,
+    EnumsControlSchemeScheme, SharedTypesv1260CameraSplineDefinition as SplineDefinition, Vec2,
+    Vec3,
 };
 use jolyne::valentine::{
-    CameraAimAssistPacket, CameraInstructionPacket, CameraPresetsPacket, CameraSplinePacket,
+    CameraAimAssistPacket, CameraInstructionPacket, ClientCameraAimAssistPacket,
     ClientboundControlSchemeSetPacket,
 };
 
-/// The camera presets BDS 1.26.51 sends at join, in index order.
-pub const PRESETS: [&str; 6] = [
-    "minecraft:first_person",
-    "minecraft:fixed_boom",
-    "minecraft:follow_orbit",
-    "minecraft:free",
-    "minecraft:third_person",
-    "minecraft:third_person_front",
-];
-
-const FREE: usize = 3;
-const FIXED_BOOM: usize = 1;
-const FOLLOW_ORBIT: usize = 2;
-
-/// Aim assist presets BDS 1.26.51 knows (`/aimassist … [preset id]`).
-const AIM_ASSIST_PRESETS: [&str; 1] = ["minecraft:aim_assist_default"];
-
 /// What a player's camera was last told: the preset `/camera set` chose (none
-/// after `clear`) and whether a control scheme was ever set.
-#[derive(bevy_ecs::prelude::Component, Debug, Clone, Copy, Default, PartialEq, Eq)]
+/// after `clear`) and whether a control scheme was ever set. And its aim assist.
+#[derive(bevy_ecs::prelude::Component, Debug, Clone, Default, PartialEq)]
 pub struct CameraState {
     pub preset: Option<usize>,
     pub control_scheme: bool,
+    aim: Aim,
+}
+
+/// A player's aim assist, which its client carries out.
+#[derive(Debug, Clone, Default, PartialEq)]
+struct Aim {
+    /// The client uses a camera that allows it.
+    allowed: bool,
+    /// The preset it uses, when that switches on its own.
+    preset: Option<usize>,
+    /// What `/aimassist set` said last.
+    set: Option<AimSettings>,
+    /// What the client was told last.
+    told: Option<AimSettings>,
+}
+
+impl Aim {
+    /// What the client is to be told, if that is not what it was told last.
+    fn news(&mut self, cameras: &Cameras) -> Option<CameraAimAssistPacket> {
+        let own = self.preset.and_then(|preset| cameras.aim(preset));
+        let now = own.or(self.set.as_ref()).filter(|_| self.allowed).cloned();
+        if now == self.told {
+            return None;
+        }
+        self.told = now;
+        Some(self.told.as_ref().map_or_else(aim_cleared, aim_packet))
+    }
+}
+
+fn aim_packet(settings: &AimSettings) -> CameraAimAssistPacket {
+    CameraAimAssistPacket {
+        preset_id: (&*settings.preset).into(),
+        view_angle: Vec2 {
+            x: settings.angle[0],
+            y: settings.angle[1],
+        },
+        distance: settings.distance,
+        target_mode: if settings.by_distance {
+            EnumsCameraAimAssistPacketPayloadTargetMode::Distance
+        } else {
+            EnumsCameraAimAssistPacketPayloadTargetMode::Angle
+        },
+        action: EnumsCameraAimAssistPacketPayloadAction::Set,
+        show_debug_render: false,
+    }
+}
+
+/// What BDS 1.26.51 sends to take aim assist away.
+fn aim_cleared() -> CameraAimAssistPacket {
+    CameraAimAssistPacket {
+        preset_id: "".into(),
+        action: EnumsCameraAimAssistPacketPayloadAction::Clear,
+        ..aim_packet(&AimSettings::default())
+    }
+}
+
+/// `player`'s client says which camera it uses. It chooses among the presets the
+/// server has and gets back the settings that preset has, nothing else.
+pub(crate) fn camera_reported(
+    world: &mut World,
+    player: Entity,
+    report: &ClientCameraAimAssistPacket,
+) {
+    use EnumsClientCameraAimAssistPacketAction as Action;
+    let cameras = Cameras::of(world);
+    let preset = cameras.preset(&report.camera_preset_id);
+    let mut state = world
+        .get::<CameraState>(player)
+        .cloned()
+        .unwrap_or_default();
+    match report.action {
+        Action::Setfromcamerapreset => {
+            // The answer BDS gives for the others names the four that have it.
+            let root = preset.and_then(|preset| cameras.root(preset));
+            let has_it = root
+                .is_none_or(|root| matches!(root, FIXED_BOOM | FOLLOW_ORBIT | FREE | THIRD_PERSON));
+            state.aim.allowed = report.allowaimassist && has_it;
+            state.aim.preset = preset.filter(|preset| cameras.aim(*preset).is_some());
+        }
+        Action::Clear => {
+            state.aim.allowed = report.allowaimassist;
+            state.aim.preset = None;
+        }
+        Action::Unknown(_) => return,
+    }
+    if world.get::<CameraState>(player) == Some(&state) {
+        return;
+    }
+    let news = state.aim.news(&cameras);
+    let Ok(mut entity) = world.get_entity_mut(player) else {
+        return;
+    };
+    entity.insert(state);
+    if let (Some(news), Some(session)) = (news, entity.get::<PlayerSession>()) {
+        let _ = session.send(news.into());
+    }
 }
 
 fn state(ctx: &CommandContext<'_>, player: ActorRef) -> CameraState {
-    ctx.get::<CameraState>(player).copied().unwrap_or_default()
+    ctx.get::<CameraState>(player).cloned().unwrap_or_default()
 }
 
 fn set_state(ctx: &mut CommandContext<'_>, player: ActorRef, state: CameraState) {
@@ -90,11 +183,12 @@ fn set_state(ctx: &mut CommandContext<'_>, player: ActorRef, state: CameraState)
 pub fn run_camera(ctx: &mut CommandContext<'_>, args: &Args) -> CommandResult {
     let target: Target = args.get("players").expect("players is required");
     let players = ctx.players(Some(&target))?;
+    let cameras = Cameras::of(ctx.world);
     let mut instruction = CameraInstruction::default();
     let mut new_preset = None;
     if args.has("set") {
         let preset: SoftEnumValue = args.get("preset").expect("preset is required");
-        let Some(index) = PRESETS.iter().position(|p| *p == &*preset) else {
+        let Some(index) = cameras.preset(&preset) else {
             return failure!("commands.camera.unknown.preset");
         };
         new_preset = Some(index);
@@ -143,7 +237,6 @@ pub fn run_camera(ctx: &mut CommandContext<'_>, args: &Args) -> CommandResult {
         });
     } else if args.has("play_spline") {
         require_free_camera(ctx, &players)?;
-        // No splines are defined (the join's `CameraSpline` is empty).
         let name: Text = args.get("name").expect("name is required");
         if !name.contains(':') {
             ctx.console_note(
@@ -151,7 +244,10 @@ pub fn run_camera(ctx: &mut CommandContext<'_>, args: &Args) -> CommandResult {
                 format!("[Camera] Namespace required for category: {}\n\n", &*name),
             );
         }
-        return failure!("commands.camera.invalid");
+        let Some(spline) = cameras.spline(&name) else {
+            return failure!("commands.camera.invalid");
+        };
+        instruction.spline = Some(spline_instruction(spline));
     } else {
         return failure!("commands.camera.invalid");
     }
@@ -182,13 +278,54 @@ pub fn run_camera(ctx: &mut CommandContext<'_>, args: &Args) -> CommandResult {
     ))
 }
 
+/// The camera of the game a player looks through, when `/camera` chose one.
+fn root(cameras: &Cameras, state: &CameraState) -> Option<usize> {
+    cameras.root(state.preset?)
+}
+
+/// The spline as the client was sent it in the join. It is told to take that one,
+/// by its name; the rest repeats it.
+fn spline_instruction(spline: &SplineDefinition) -> CameraInstructionOptionsSplineInstruction {
+    let linear = || "linear".into();
+    CameraInstructionOptionsSplineInstruction {
+        total_time: spline.total_time,
+        type_: u8::from(&*spline.spline_type == "linear"),
+        curve: spline
+            .control_points
+            .iter()
+            .map(|point| point.position.clone())
+            .collect(),
+        progress_key_frames: spline
+            .progress_key_frames
+            .iter()
+            .map(|frame| SplineProgress {
+                keyframevalue: frame.progress,
+                keyframetime: frame.time,
+                keyframeeasingfunc: frame.easing.clone().unwrap_or_else(linear),
+            })
+            .collect(),
+        rotation_option: spline
+            .rotation_key_frames
+            .iter()
+            .map(|frame| SplineRotation {
+                keyframevalue: frame.rotation.clone(),
+                keyframetime: frame.time,
+                keyframeeasingfunc: frame.easing.clone().unwrap_or_else(linear),
+            })
+            .collect(),
+        spline_identifier: spline.name.clone(),
+        load_from_json: true,
+    }
+}
+
 fn require_free_camera(
     ctx: &CommandContext<'_>,
     players: &[ActorRef],
 ) -> Result<(), CommandOutput> {
+    let cameras = Cameras::of(ctx.world);
     if players
         .iter()
-        .all(|&player| state(ctx, player).preset == Some(FREE))
+        .all(|&player| root(&cameras, &state(ctx, player)) == Some(FREE))
     {
         Ok(())
     } else {
@@ -364,8 +501,12 @@ pub fn run_controlscheme(ctx: &mut CommandContext<'_>, args: ControlSchemeArgs) 
         ControlSchemeArgs::Clear { players, .. } => (players, None),
     };
     let players = ctx.players(Some(&target))?;
+    let cameras = Cameras::of(ctx.world);
     let allowed = |camera: CameraState| match scheme {
-        Some(_) => matches!(camera.preset, Some(FREE | FIXED_BOOM | FOLLOW_ORBIT)),
+        Some(_) => matches!(
+            root(&cameras, &camera),
+            Some(FREE | FIXED_BOOM | FOLLOW_ORBIT)
+        ),
         None => camera.control_scheme,
     };
     if !players.iter().all(|&p| allowed(state(ctx, p))) {
@@ -417,17 +558,13 @@ pub fn run_aimassist(ctx: &mut CommandContext<'_>, args: AimAssistArgs) -> Comma
         AimAssistArgs::Clear { players, .. } => {
             let players = ctx.players(Some(&players))?;
             for &player in &players {
-                ctx.send(
-                    player,
-                    CameraAimAssistPacket {
-                        preset_id: "".into(),
-                        view_angle: Vec2 { x: 30.0, y: 45.0 },
-                        distance: 5.7,
-                        target_mode: EnumsCameraAimAssistPacketPayloadTargetMode::Angle,
-                        action: EnumsCameraAimAssistPacketPayloadAction::Clear,
-                        show_debug_render: false,
-                    },
-                );
+                // Sent whether or not there was any (BDS 1.26.51).
+                ctx.send(player, aim_cleared());
+                let mut camera = state(ctx, player);
+                camera.aim.set = None;
+                camera.aim.preset = None;
+                camera.aim.told = None;
+                set_state(ctx, player, camera);
             }
             success!("commands.aimassist.success", ctx.names(&players))
         }
@@ -436,14 +573,18 @@ pub fn run_aimassist(ctx: &mut CommandContext<'_>, args: AimAssistArgs) -> Comma
             x_angle,
             y_angle,
             distance,
+            mode,
             preset,
             ..
         } => {
             let players = ctx.players(Some(&players))?;
-            if let Some(preset) = preset
-                && !AIM_ASSIST_PRESETS.contains(&&*preset)
-            {
-                return failure!("commands.aimassist.error.unknownPreset", &*preset);
+            let cameras = Cameras::of(ctx.world);
+            let mut settings = AimSettings::default();
+            if let Some(preset) = preset {
+                let Some(known) = cameras.aim_preset(&preset) else {
+                    return failure!("commands.aimassist.error.unknownPreset", &*preset);
+                };
+                settings.preset = known.into();
             }
             if x_angle.is_some_and(|x| !(10.0..=90.0).contains(&x)) {
                 return failure!("commands.aimassist.invalidxangle");
@@ -454,55 +595,30 @@ pub fn run_aimassist(ctx: &mut CommandContext<'_>, args: AimAssistArgs) -> Comma
             if distance.is_some_and(|d| !(1.0..=16.0).contains(&d)) {
                 return failure!("commands.aimassist.invaliddistance");
             }
-            // The client reports no camera type unastar could check: like
-            // BDS for a client that never left first person.
-            let _ = players;
-            success!("commands.aimassist.unsupportedCameraType")
+            settings.angle = [
+                x_angle.unwrap_or(settings.angle[0]),
+                y_angle.unwrap_or(settings.angle[1]),
+            ];
+            settings.distance = distance.unwrap_or(settings.distance);
+            settings.by_distance = mode == Some(AimAssistTargetMode::Distance);
+            let able: Vec<ActorRef> = players
+                .into_iter()
+                .filter(|&player| state(ctx, player).aim.allowed)
+                .collect();
+            if able.is_empty() {
+                return success!("commands.aimassist.unsupportedCameraType");
+            }
+            for &player in &able {
+                let mut camera = state(ctx, player);
+                camera.aim.set = Some(settings.clone());
+                if let Some(news) = camera.aim.news(&cameras) {
+                    ctx.send(player, news);
+                }
+                set_state(ctx, player, camera);
+            }
+            success!("commands.aimassist.success", ctx.names(&able))
         }
     }
-}
-
-/// The join's camera definitions, as BDS 1.26.51 sends them after
-/// `PlayerFog`: the presets [`PRESETS`] (indices of `/camera set`), then
-/// (no) splines, with its aim assist definitions between them. The join
-/// sends the vendored BDS payloads (`server::game::join_data`); this builder
-/// pins the `/camera set` preset indices to the same capture.
-pub fn join_packets() -> (CameraPresetsPacket, CameraSplinePacket) {
-    let preset = |name: &str| SharedTypesv12650CameraPreset {
-        name: name.into(),
-        apply_inherited_starting_rotation: true,
-        ..Default::default()
-    };
-    let offsets = |mut preset: SharedTypesv12650CameraPreset| {
-        preset.view_offset = Some(Vec2 { x: 0.0, y: 0.0 });
-        preset.entity_offset = Some(Vec3 {
-            x: 0.0,
-            y: 0.0,
-            z: 0.0,
-        });
-        preset
-    };
-    let mut follow_orbit = offsets(preset(PRESETS[FOLLOW_ORBIT]));
-    follow_orbit.radius = Some(10.0);
-    let mut free = preset(PRESETS[FREE]);
-    free.pos_x = Some(0.0);
-    free.pos_y = Some(0.0);
-    free.pos_z = Some(0.0);
-    free.rot_x = Some(0.0);
-    free.rot_y = Some(0.0);
-    let presets = CameraPresetsPacket {
-        camera_presets: CameraPresets {
-            presets: vec![
-                preset(PRESETS[0]),
-                offsets(preset(PRESETS[FIXED_BOOM])),
-                follow_orbit,
-                free,
-                preset(PRESETS[4]),
-                preset(PRESETS[5]),
-            ],
-        },
-    };
-    (presets, CameraSplinePacket::default())
 }
 
 /// Replays of the committed BDS 1.26.51 command capture
@@ -564,16 +680,22 @@ mod bds_capture {
         }
     }
 
+    /// The join's presets, whose order numbers those of `/camera set`, and its
+    /// splines, of which vanilla has none.
     #[test]
     fn join_presets_match_the_bds_join() {
-        let (presets, splines) = join_packets();
+        let cameras = Cameras::vanilla();
+        let (presets, _, splines) = cameras.join_packets();
         assert_eq!(
             decode_file("member/join/00043-CameraPresetsPacket.bin"),
-            McpePacketData::CameraPresetsPacket(presets)
+            McpePacketData::CameraPresetsPacket(presets.clone())
         );
         assert_eq!(
             decode_file("member/join/00045-CameraSplinePacket.bin"),
-            McpePacketData::CameraSplinePacket(splines)
+            McpePacketData::CameraSplinePacket(splines.clone())
         );
     }
 }
+
+#[cfg(test)]
+mod tests;

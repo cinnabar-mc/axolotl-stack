@@ -20,5 +20,6 @@
 - [x] 3.1 Entities without a vanilla class; `minecraft:player` in part
 - [ ] 3.5 Health, movement, box, groups and events of a pack's player
 - [x] 3.2 Creative menu and spawn eggs of what is new
-- [ ] 3.4 Spawn rules of new entities
-- [ ] 3.3 Camera presets and splines
+- [x] 3.4 Spawn rules of new entities
+- [x] 3.3 Camera presets, aim assist and splines
+- [x] 3.6 `block_placer`, `throwable`, `replaceable` and `redstone_conductivity` of what is new
