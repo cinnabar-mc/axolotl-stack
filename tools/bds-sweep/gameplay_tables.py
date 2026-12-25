@@ -24,7 +24,7 @@
 - `doors`: `door-halves` sweeps to `bds-1.26.51-door-halves.json` beside it:
   per run the stored halves and when, if ever, the body came through.
 - `light`: the `light_*` families and `light-spawn` sweeps (`light.py`) to
-  `measured/light/crops.json`, `grass.json`, `ice.json`, `open.json` and `spawns.json`.
+  `measured/light/crops.json`, `emitters.json`, `grass.json`, `ice.json`, `open.json` and `spawns.json`.
 - `tile-drops`: `tile_drops` and `tile_drops_blast` (`tile_drops.py`) to
   `measured/block_updates/tile_drops.json`.
 - `causes`: `armor-causes` sweeps (`armor.py`) to
@@ -258,8 +258,8 @@ SPAWN_METHOD = (
 
 
 def light(sweeps: list[Path]) -> None:
-    crops, grass, ice, open_, spawns = *(defaultdict(list) for _ in range(4)), []
-    families = {'light_crops': crops, 'light_grass': grass, 'light_ice': ice, 'light_open': open_}
+    crops, emitters, grass, ice, open_, spawns = *(defaultdict(list) for _ in range(5)), []
+    families = {'light_crops': crops, 'light_emitters': emitters, 'light_grass': grass, 'light_ice': ice, 'light_open': open_}
     for sweep in sweeps:
         items = jobs(sweep)
         rows = summarize.results(sweep)
@@ -292,6 +292,10 @@ def light(sweeps: list[Path]) -> None:
         'over the wheat, stone beside it; `water` and `leaves_in_water` stand between two glass blocks',
         [[*case, [cells[0][1].get('growth') if cells[0][0] == 'wheat' else cells[0][0] for cells in runs],
           sorted({cells[1][0] for cells in runs})] for case, runs in sorted(crops.items())])
+    put('emitters', 'light_emitters',
+        '[the emitter, the light left at the wheat if its neighbour has one less than it emits, growth of each wheat]',
+        [[*case, [cells[0][1].get('growth') if cells[0][0] == 'wheat' else cells[0][0] for cells in runs]]
+         for case, runs in sorted(emitters.items())])
     put('grass', 'light_grass',
         '[which of the two cells holds the light block, its level (the other cell has one less), the grass block at '
         'the end in each cell, the dirt block beside it at the end]',

@@ -12,6 +12,8 @@ Every item starts with an empty inventory and no unlocked recipe
   unlocking (`AlwaysUnlocked`) and recipes whose data names no condition.
 - `tick`: several items given in one tick, in both orders, against the same
   items one by one.
+- `rules`: one item given under each pair of values of `recipesUnlock` and
+  `doLimitedCrafting`, in survival and creative.
 - `off`: items that arrive while `recipesUnlock` is off, then the rule on,
   then the item moved, given again, or another item given.
 - `again`: a recipe taken away while its item is held, then more of the item.
@@ -78,6 +80,12 @@ def recipe_items(player: str) -> list[dict]:
         def give(*names: str) -> list[str]:
             return [f'give {player} {name} 1' for name in names]
 
+        for unlock in ('true', 'false'):
+            for limited in ('true', 'false'):
+                for mode in ('survival', 'creative'):
+                    item(f'rules-unlock_{unlock}-limited_{limited}-{mode}-{n}', 20, [
+                        (4, [f'gamerule recipesunlock {unlock}', f'gamerule dolimitedcrafting {limited}',
+                             f'gamemode {mode} {player}']), (8, give('oak_log'))])
         for name in GIVEN:
             item(f'tick-one-{name}-{n}', 20, [(8, give(name))])
         for names in (GIVEN[:2], GIVEN[1::-1], GIVEN[:3], GIVEN[2::-1], GIVEN, GIVEN[::-1]):

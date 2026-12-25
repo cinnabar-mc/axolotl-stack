@@ -9,6 +9,7 @@ For the `scenarios` job on the 6-block grid (up to 64 cells a wave):
   nothing between them, the light at the wheat is k - 1.
 - `light_grass`: a sealed tunnel two cells long over one grass block and one
   dirt block, the light block over either.
+- `light_emitters`: wheat behind glowstone and sea lanterns.
 - `light_ice`: what ice takes, read from the light a dirt block needs to turn
   to grass.
 - `light_open`: wheat and grass under the open sky, by day and at midnight,
@@ -17,6 +18,7 @@ For the `scenarios` job on the 6-block grid (up to 64 cells a wave):
 For the `spawn_watch` job (`sweep.py light-spawn`): every monster that spawns
 around the still player on a floor whose every cell has the same block light
 (a layer of light blocks three over the floor), under a roof and in the open.
+Run it with `--view-distance 10`: the layer reaches 72 blocks.
 """
 
 from __future__ import annotations
@@ -105,6 +107,25 @@ def light_grass() -> list[dict]:
     return items
 
 
+def light_emitters() -> list[dict]:
+    """Emitters that let no light in: behind a hopper (3), leaves (1) and air
+    (1) a glowstone's 15 leaves 9 at the wheat, behind two hoppers 8, if the
+    cell beside the emitter counts from its full level. A light block of 15,
+    which lets light through, is the control."""
+    fam = 'light_emitters'
+    items = []
+    for name, block in (('light_block_15', light(15)), ('glowstone', ('minecraft:glowstone', {})),
+                        ('sea_lantern', ('minecraft:sea_lantern', {}))):
+        for left, between in ((9, [HOPPER, LEAVES, AIR]), (8, [HOPPER, HOPPER])):
+            wheat = len(between) + 1
+            cells = [[at(0), *block, False], *([at(x), *cell, False] for x, cell in enumerate(between, 1)),
+                     [at(wheat, -1), 'minecraft:farmland', {'moisturized_amount': 7}, False],
+                     [at(wheat), 'minecraft:wheat', {'growth': 0}, False]]
+            for n in range(REPLICAS):
+                items.append(run(fam, [name, left, n], [box(wheat + 1), ['build', cells]], [at(wheat), at(1)]))
+    return items
+
+
 def light_ice() -> list[dict]:
     """Ice melts once its own cell has a light of 9, so wheat behind it cannot
     be the sensor. A dirt block can: a brightly lit grass block in a tunnel of
@@ -152,7 +173,8 @@ def light_open() -> list[dict]:
     return items
 
 
-FAMILIES = {'light_crops': light_crops, 'light_grass': light_grass, 'light_ice': light_ice, 'light_open': light_open}
+FAMILIES = {'light_crops': light_crops, 'light_grass': light_grass, 'light_emitters': light_emitters,
+            'light_ice': light_ice, 'light_open': light_open}
 
 MONSTERS = ['zombie', 'zombie_villager', 'husk', 'skeleton', 'stray', 'bogged', 'creeper', 'spider', 'cave_spider',
             'enderman', 'witch', 'slime', 'phantom', 'drowned', 'parched']
@@ -166,7 +188,7 @@ def spawn_items(ticks: int) -> list[dict]:
     cases = [('roof', None), ('roof', 0), ('roof', 1), ('roof', 2), ('roof', 4), ('roof', 7), ('roof', 8),
              ('open', None), ('open', 0), ('open', 1), ('open', 4), ('open', 7)]
     span = f'-{REACH} {{y}} -{REACH} {REACH} {{y}} {REACH}'
-    for cover, level in cases:
+    for index, (cover, level) in enumerate(cases):
         setup = ['difficulty normal', 'time set 18000']
         cleanup = ['gamerule domobspawning false']
         if cover == 'roof':
@@ -177,5 +199,7 @@ def spawn_items(ticks: int) -> list[dict]:
             cleanup.append(f'fill {span.format(y=-57)} air')
         items.append({'key': f'light|{cover}-{"none" if level is None else level}', 'player': [0.5, -60, 0.5, 0],
                       'setup': [*setup, 'gamerule domobspawning true'], 'cleanup': cleanup, 'ticks': ticks, 'every': 5,
-                      'watch': [f'minecraft:{mob}' for mob in MONSTERS], 'clear': []})
+                      'watch': [f'minecraft:{mob}' for mob in MONSTERS], 'clear': [],
+                      # The first item of either half waits for the chunks.
+                      'settle': 300 if index in (0, 7) else 0})
     return items

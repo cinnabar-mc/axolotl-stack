@@ -1020,6 +1020,8 @@ def spawn_watch(ctx: Context, job: dict):
         if item['key'] in ctx.done:
             continue
         ctx.begin(item)
+        # Until the chunks a wide `setup` fills are loaded.
+        yield int(item.get('settle', 0))
         for line in item.get('setup', []):
             ctx.must(line)
         spot = item['player']
