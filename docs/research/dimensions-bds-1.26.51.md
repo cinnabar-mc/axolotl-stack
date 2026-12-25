@@ -361,8 +361,21 @@ walking and all 64 dirt were in the chests. Not tried: a repeater clock.
   yaw stays, the pitch becomes 0. A cow arrives at the same spot.
 - **The platform**: 5 x 5 obsidian at y 49, x 98 to 102, z -2 to 2, air above it. **Every arrival makes it new**: a stone and a
   chest put into the obsidian were obsidian again, a stone 2 and one 3 blocks over it were gone; a block of dirt below it stayed.
-- **The exit portal** sends `ShowCredits` (state 0) in the tick after the player stands in it, and nothing else. A client that
-  does not answer stays standing in the portal (12 s, three times). The way back after the answer: open.
+- **The exit portal, the first time**: `ShowCredits` (state 0) in the tick after the player stands in it, and nothing else. It stays in
+  the portal until the client answers `ShowCredits` with state 1 (12 s waited, three times). **Every later time there are no
+  credits**: the way home starts in that same tick.
+- **The way home**, the same in both cases:
+
+| Tick | Packet | Content |
+|---|---|---|
+| T (3 to 4 ticks after the answer) | `Respawn` | searching, the player's last respawn place in the Overworld |
+| T | `ChangeDimension` | dimension 0, `respawn` **true**, a loading screen id, position (0, 32767, 0), or the spawn point's feet place |
+| T | `AddPlayer` ..., `PlayerAction` `ChangeDimensionAck` | already in this tick |
+| T+1 | `Respawn` twice | searching with that same position, then ready with the real one (eyes) |
+| T+1 | `SetHealth`, `MovePlayer` (mode `Respawn`) | health is **kept** (16 stayed 16), the look too |
+
+- Without a spawn point the player lands near the world spawn like a new one ((1.5, 4.5), then (1.5, 5.5)); with
+  `/spawnpoint 8 -60 8` at (8.0, -60, 8.0), **not centred**, unlike a respawn after death (10.5 for 10, Q10).
 
 ## Q21, Q22: the fight's fixed parts (`end`, `pillars`)
 
