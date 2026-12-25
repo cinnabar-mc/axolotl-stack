@@ -377,11 +377,9 @@ pub const XP_ORB_SIZES: [u32; 11] = [2477, 1237, 617, 307, 149, 73, 37, 17, 7, 3
 /// Knockback adds `KNOCKBACK_VERTICAL × this` to the vertical velocity
 /// (before the cap), so a grounded mob leaves at the 0.4 cap.
 pub const KNOCKBACK_VERTICAL_SCALE: f64 = 1.2;
-/// Farthest a player's eye may be from the nearest point of a mob's box to
-/// land a melee hit. BDS 1.26.51 landed a survival sword hit on a pig whose
-/// box was 5.55 blocks from the eye and refused one at 6.55 (spear capture,
-/// `docs/quirks/bds.md` Entities / melee); the exact limit between the two
-/// is not measured.
+/// Farthest a player's eye may be from the nearest box of a mob that has several
+/// (`minecraft:custom_hit_test`, the dragon's parts) to land a melee hit; ours. Other
+/// mobs are reached by where they stand (`player_life::pvp::SURVIVAL_REACH`).
 pub const MELEE_REACH: f64 = 6.0;
 /// A mob counts as "last hit by a player" (loot `killed_by_player`,
 /// `query.last_hit_by_player`) for this many ticks after a player's hit

@@ -263,6 +263,7 @@ pub(super) const PER_DIMENSION: &[&str] = &[
     "ThrowQueue",
     "TraderVisits",
     "Villages",
+    "WaitingBlockActions",
     "WakeQueue",
     "WalkBudget",
     "Watch",

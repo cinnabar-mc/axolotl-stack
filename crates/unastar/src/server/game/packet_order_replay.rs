@@ -1,14 +1,10 @@
-//! End-to-end replays of the PvP race captures through the server: the acceptance test of
-//! the `ordered-packet-apply` change.
+//! End-to-end replays of the PvP race captures through the server.
 //!
 //! Each trial's client packets are routed through [`GameServer::route_packet`] as the
 //! network task routes them, one server tick per client tick, and the hurt events,
 //! health updates and deaths the bystander C receives are compared with what most of BDS's
 //! trials show of them (`testdata/pvp-race-*.jsonl`, see `packet_order_tests.rs`); the
-//! pair races are judged by who dies. Players can hit players (decision 0046), but the
-//! server resolves an attack in the tick it arrives, after every input of that tick. The
-//! replays can only pass once it applies packets in BDS's order (decision 0045), so they
-//! are ignored until then.
+//! pair races are judged by who dies.
 
 use bytes::BytesMut;
 use glam::{DVec3, IVec3};
@@ -18,8 +14,10 @@ use jolyne::valentine::{
 use tokio::sync::mpsc::Receiver;
 
 use super::tests::{Fixture, Sent, fixture, pair};
+use crate::entity::EntityRandom;
 use crate::entity::components::GameMode;
 use crate::registry::BlockRegistry;
+use crate::server::game::packet_apply::WaitForInputs;
 use crate::server::game::{GameServer, PlayerSpawnData, ServerConfig};
 
 /// Where every trial starts (`tools/bds-sweep/pvp_race_scripts.py`).
@@ -38,20 +36,43 @@ struct Arena {
     server: GameServer,
     sessions: Vec<(char, u64)>,
     bystander: Receiver<McpePacket>,
-    runtime_ids: Vec<(i64, char)>,
+    /// Whom a runtime id names: a player, or a cow a trial summoned.
+    names: Vec<(u64, String)>,
 }
 
-/// The capture's arena: a flat stone floor, the three players where every trial starts,
-/// joined in the capture's order with BDS's runtime ids, all operators in survival.
-fn arena(race: &Fixture) -> Arena {
+/// Where a player's client said it was before it sent anything else.
+fn start(sent: &[Sent], label: char) -> Option<DVec3> {
+    let mut inputs = sent
+        .iter()
+        .filter(|packet| packet.player.starts_with(label));
+    inputs.find_map(|packet| match &packet.packet {
+        McpePacketData::PlayerAuthInputPacket(input) => Some(DVec3::new(
+            f64::from(input.position.x),
+            f64::from(input.position.y),
+            f64::from(input.position.z),
+        )),
+        _ => None,
+    })
+}
+
+/// The capture's arena: a flat stone floor, the three players where the trial `sent`
+/// starts, joined in the capture's order with BDS's runtime ids, all operators in
+/// survival.
+fn arena(race: &Fixture, sent: &[Sent]) -> Arena {
     let mut server = GameServer::with_config(ServerConfig {
         world: crate::world::WorldConfig::void_spawn_platform(1),
         operators: PLAYERS.iter().map(|(label, ..)| xuid(*label)).collect(),
         ..ServerConfig::default()
     });
+    let world = server.ecs.world_mut();
+    world.insert_resource(WaitForInputs);
+    world.insert_resource(EntityRandom::seeded(5));
+    world
+        .resource_mut::<crate::world::rules::GameRules>()
+        .do_mob_spawning = false;
     let join = race.header["join_order"].as_str().unwrap().to_owned();
     let mut sessions = Vec::new();
-    let mut runtime_ids = Vec::new();
+    let mut names = Vec::new();
     let mut bystander = None;
     for label in join.chars() {
         let (_, name, feet) = PLAYERS.iter().find(|(l, ..)| *l == label).unwrap();
@@ -67,7 +88,8 @@ fn arena(race: &Fixture) -> Arena {
                 xuid: Some(xuid(label)),
                 uuid: Some(format!("00000000-0000-0000-0000-{session:012}")),
                 runtime_id,
-                position: *feet + DVec3::Y * crate::entity::PLAYER_EYE_HEIGHT,
+                position: start(sent, label)
+                    .unwrap_or(*feet + DVec3::Y * crate::entity::PLAYER_EYE_HEIGHT),
                 outbound_tx,
                 saved_data: None,
                 chunk_radius: 2,
@@ -75,7 +97,7 @@ fn arena(race: &Fixture) -> Arena {
             .expect("arena player spawns");
         *server.ecs.world_mut().get_mut::<GameMode>(player).unwrap() = GameMode::Survival;
         sessions.push((label, session));
-        runtime_ids.push((runtime_id, label));
+        names.push((runtime_id as u64, label.to_string()));
         if label == 'C' {
             bystander = Some(rx);
         }
@@ -83,7 +105,7 @@ fn arena(race: &Fixture) -> Arena {
     let stone = BlockRegistry::vanilla()
         .default_state_id_by_name("minecraft:stone")
         .unwrap();
-    for x in -4..=8 {
+    for x in -4..=12 {
         for z in -4..=6 {
             super::super::blocks::set_block(
                 server.ecs.world_mut(),
@@ -98,7 +120,7 @@ fn arena(race: &Fixture) -> Arena {
         server,
         sessions,
         bystander: bystander.unwrap(),
-        runtime_ids,
+        names,
     };
     arena.drain();
     arena
@@ -115,14 +137,25 @@ impl Arena {
     }
 
     fn drain(&mut self) -> Vec<McpePacketData> {
-        std::iter::from_fn(|| self.bystander.try_recv().ok().map(|packet| packet.data)).collect()
+        let packets: Vec<McpePacketData> =
+            std::iter::from_fn(|| self.bystander.try_recv().ok().map(|packet| packet.data))
+                .collect();
+        for packet in &packets {
+            if let McpePacketData::AddActorPacket(add) = packet
+                && &*add.actor_type == "minecraft:cow"
+            {
+                self.names
+                    .push((add.target_runtime_id.actor_runtime_id, "cow".to_owned()));
+            }
+        }
+        packets
     }
 
-    fn label(&self, runtime_id: u64) -> Option<char> {
-        self.runtime_ids
+    fn label(&self, runtime_id: u64) -> Option<&str> {
+        self.names
             .iter()
-            .find(|(id, _)| *id as u64 == runtime_id)
-            .map(|(_, label)| *label)
+            .find(|(id, _)| *id == runtime_id)
+            .map(|(_, name)| name.as_str())
     }
 
     /// What the bystander saw in the flush of pass `pass`, in the words of
@@ -188,9 +221,10 @@ fn compared(events: &[&str]) -> Vec<String> {
 }
 
 /// Plays one variant's client packets on a new arena; what the bystander saw, in the words
-/// of [`compared`].
-fn play(race: &Fixture, sent: &[Sent]) -> Vec<String> {
-    let mut arena = arena(race);
+/// of [`compared`], and how many attacks it heard.
+fn play(race: &Fixture, sent: &[Sent]) -> (Vec<String>, usize) {
+    let mut arena = arena(race, sent);
+    let mut heard = 0;
     let first = sent.first().map_or(0, |packet| packet.rel);
     let mut seen = Vec::new();
     for rel in first..=15 {
@@ -201,9 +235,18 @@ fn play(race: &Fixture, sent: &[Sent]) -> Vec<String> {
         let packets = arena.drain();
         if rel >= 0 {
             seen.extend(arena.outcome(rel, &packets));
+            heard += packets
+                .iter()
+                .filter(|packet| is_attack_sound(packet))
+                .count();
         }
     }
-    seen
+    (seen, heard)
+}
+
+fn is_attack_sound(packet: &McpePacketData) -> bool {
+    matches!(packet, McpePacketData::LevelSoundEventPacket(sound)
+        if sound.sound_event.starts_with("attack."))
 }
 
 /// Replays every variant of a capture; returns the variants whose outcome differs from
@@ -212,7 +255,7 @@ fn replay(text: &str) -> Vec<String> {
     let race = fixture(text);
     let mut failures = Vec::new();
     for (variant, sent) in &race.sent {
-        let seen = play(&race, sent);
+        let (seen, _) = play(&race, sent);
         let bds = race.majority(variant, compared);
         if seen != bds {
             failures.push(format!("{variant}: BDS {bds:?}, ours {seen:?}"));
@@ -232,7 +275,7 @@ fn replay_pairs(text: &str) -> Vec<String> {
     for (variant, sent) in &race.sent {
         let counts = &deaths[&pair(variant)];
         let (loser, _) = counts.iter().max_by_key(|(_, count)| **count).unwrap();
-        let seen = play(&race, sent);
+        let (seen, _) = play(&race, sent);
         let dead: Vec<char> = seen
             .iter()
             .filter_map(|event| event.split_once(" death ")?.1.chars().next())
@@ -250,7 +293,6 @@ fn assert_replays(texts: &[&str]) {
 }
 
 #[test]
-#[ignore = "needs ordered packet apply (decision 0045)"]
 fn held_attacks_replay_like_bds() {
     assert_replays(&[
         include_str!("testdata/pvp-race-queue.jsonl"),
@@ -259,7 +301,6 @@ fn held_attacks_replay_like_bds() {
 }
 
 #[test]
-#[ignore = "needs ordered packet apply (decision 0045)"]
 fn sprint_crit_and_strict_facing_replay_like_bds() {
     assert_replays(&[
         include_str!("testdata/pvp-race-sprint.jsonl"),
@@ -269,7 +310,6 @@ fn sprint_crit_and_strict_facing_replay_like_bds() {
 }
 
 #[test]
-#[ignore = "needs ordered packet apply (decision 0045)"]
 fn mutual_hits_and_victim_inputs_replay_like_bds() {
     assert_replays(&[
         include_str!("testdata/pvp-race-mutual.jsonl"),
@@ -278,7 +318,6 @@ fn mutual_hits_and_victim_inputs_replay_like_bds() {
 }
 
 #[test]
-#[ignore = "needs ordered packet apply (decision 0045)"]
 fn kill_races_replay_like_bds() {
     assert_replays(&[
         include_str!("testdata/pvp-race-both-low.jsonl"),
@@ -297,7 +336,6 @@ fn kill_races_replay_like_bds() {
 }
 
 #[test]
-#[ignore = "needs ordered packet apply (decision 0045)"]
 fn bursts_lag_windows_and_two_attackers_replay_like_bds() {
     assert_replays(&[
         include_str!("testdata/pvp-race-burst.jsonl"),
@@ -309,7 +347,6 @@ fn bursts_lag_windows_and_two_attackers_replay_like_bds() {
 }
 
 #[test]
-#[ignore = "needs ordered packet apply (decision 0045)"]
 fn reach_and_teleports_replay_like_bds() {
     assert_replays(&[
         include_str!("testdata/pvp-race-reach-order.jsonl"),
@@ -317,11 +354,48 @@ fn reach_and_teleports_replay_like_bds() {
     ]);
 }
 
-/// The harness itself runs on today's server, which keeps the ignored replays compiling
-/// and runnable. Every variant of this capture differs: BDS resolves the attack with the
-/// attacker's next input, a tick after the one it arrives in, and today's server at once.
+/// A hotbar switch and an attack in every order, also without an input for five ticks: the
+/// attack hits only with the slot and the item that are held when its turn comes.
 #[test]
-fn the_replay_harness_runs_a_capture_on_todays_server() {
-    let failures = replay(include_str!("testdata/pvp-race-burst.jsonl"));
-    assert_eq!(failures.len(), 3, "{failures:#?}");
+fn switches_and_attacks_replay_like_bds() {
+    assert_replays(&[
+        include_str!("testdata/pvp-race-switch-attack.jsonl"),
+        include_str!("testdata/pvp-race-switch-attack-cow.jsonl"),
+    ]);
+}
+
+/// A step over the edge of the reach before and after an attack.
+#[test]
+fn steps_and_attacks_replay_like_bds() {
+    assert_replays(&[
+        include_str!("testdata/pvp-race-step.jsonl"),
+        include_str!("testdata/pvp-race-step-cow.jsonl"),
+    ]);
+}
+
+/// Up to 60 attacks without an input.
+#[test]
+fn silent_attackers_replay_like_bds() {
+    assert_replays(&[include_str!("testdata/pvp-race-silent.jsonl")]);
+}
+
+/// Every attack is heard, also one that hurts nobody because the last did.
+#[test]
+fn every_attack_is_heard_like_on_bds() {
+    for text in [
+        include_str!("testdata/pvp-race-burst.jsonl"),
+        include_str!("testdata/pvp-race-window.jsonl"),
+        include_str!("testdata/pvp-race-silent.jsonl"),
+    ] {
+        let race = fixture(text);
+        for (variant, sent) in &race.sent {
+            let bds = race.majority(variant, |events| {
+                let sounds = events
+                    .iter()
+                    .filter(|event| event.contains(" sound attack."));
+                sounds.count()
+            });
+            assert_eq!(play(&race, sent).1, bds, "{variant}");
+        }
+    }
 }

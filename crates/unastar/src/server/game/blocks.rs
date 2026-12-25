@@ -42,10 +42,29 @@ const MAX_BLOCK_ACTIONS: usize = 64;
 /// (see [`apply_block_actions`]); the inbound cap per session and tick.
 const MAX_WAITING_BLOCK_ACTIONS: usize = 64;
 
-/// ECS exclusive system: drain block packet queue and apply block changes.
+/// The players that broke a block in this tick, and what they did since: it waits for
+/// the next tick (see [`apply_block_actions`]).
+#[derive(Resource, Default)]
+pub struct WaitingBlockActions {
+    breaking: Vec<Entity>,
+    actions: Vec<(Entity, BlockAction)>,
+}
+
+/// A new tick: what waited in the last one is due before anything else.
+pub fn resume_block_actions(world: &mut World) {
+    let waited = std::mem::take(&mut *world.get_resource_or_init::<WaitingBlockActions>());
+    if !waited.actions.is_empty()
+        && let Some(mut queue) = world.get_resource_mut::<BlockPacketQueue>()
+    {
+        queue.0.splice(0..0, waited.actions);
+    }
+}
+
+/// Drain the block packet queue and apply block changes.
 ///
-/// Runs in `PacketApplySet` after `apply_movement` (which forwards every
-/// accepted PlayerAuthInput, with or without block actions). Exclusive
+/// `packet_apply` calls it after the inputs whose turn it is (the movement system
+/// forwards every accepted PlayerAuthInput, with or without block actions) and for each
+/// click. Exclusive
 /// because it fires observers (`BlockChanged`) and writes messages
 /// (`BlockBroadcastEvent`).
 ///
@@ -62,9 +81,15 @@ pub fn apply_block_actions(world: &mut World) {
         queue.0.drain(..).collect()
     };
 
+    if actions.is_empty() {
+        return;
+    }
+
     let _span = tracing::info_span!("apply_block_actions", count = actions.len()).entered();
-    let mut breaking = Vec::new();
-    let mut waiting = Vec::new();
+    let WaitingBlockActions {
+        mut breaking,
+        actions: mut waiting,
+    } = std::mem::take(&mut *world.get_resource_or_init::<WaitingBlockActions>());
     for (entity, action) in actions {
         if breaking.contains(&entity) {
             if waiting
@@ -93,11 +118,10 @@ pub fn apply_block_actions(world: &mut World) {
             }
         }
     }
-    if !waiting.is_empty()
-        && let Some(mut queue) = world.get_resource_mut::<BlockPacketQueue>()
-    {
-        queue.0.splice(0..0, waiting);
-    }
+    *world.resource_mut::<WaitingBlockActions>() = WaitingBlockActions {
+        breaking,
+        actions: waiting,
+    };
 }
 
 /// One PlayerAuthInput's block actions, then one input of progress for the

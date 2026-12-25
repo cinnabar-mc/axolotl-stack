@@ -1,4 +1,4 @@
-//! What ordered packet application would cost: tick time with many players.
+//! What applying packets in order costs: tick time with many players.
 //!
 //! Ignored by default; run in release:
 //!
@@ -6,22 +6,15 @@
 //! cargo test -p unastar --release --lib packet_order_bench -- --ignored --nocapture
 //! ```
 //!
-//! Every tick each player sends one `PlayerAuthInput` (walking) and one `MobEquipment`
-//! (hotbar switch), routed like the network task routes them. Reported per player
-//! count: the median tick (routing included) and the median packet stage
-//! (`PacketApplySet`), under three schedules:
-//!
-//! * `today`: the multi-threaded executor and per-domain queues;
-//! * `serial`: the whole schedule on the single-threaded executor, an upper bound on
-//!   running the packet stage in one exclusive system;
-//! * `model`: as `today`, with every packet first passed through the packet-order model
-//!   ([`super::PlayerQueue`]) and released in its order, which is the
-//!   bookkeeping an ordered dispatcher adds.
+//! Every tick each player sends one `PlayerAuthInput` (walking), and in half of the runs a
+//! `MobEquipment` (hotbar switch) before it, routed like the network task routes them.
+//! With a switch before every input no two players' moves can share a run of the movement
+//! system: the worst case. Reported per player count: the median tick (routing included)
+//! and the median packet stage (`PacketApplySet`).
 
 use std::time::{Duration, Instant};
 
 use bevy_ecs::prelude::*;
-use bevy_ecs::schedule::ExecutorKind;
 use bytes::BytesMut;
 use glam::DVec3;
 use jolyne::valentine::{
@@ -31,7 +24,6 @@ use jolyne::valentine::{
     Vec2, Vec3,
 };
 
-use super::{Arrived, PlayerQueue, timing};
 use crate::ecs::PacketApplySet;
 use crate::server::game::{GameServer, PlayerSpawnData, ServerConfig};
 
@@ -55,20 +47,13 @@ fn stage_end(mut clock: ResMut<StageClock>) {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Mode {
-    Today,
-    Serial,
-    Model,
-}
-
 struct Players {
     server: GameServer,
     sessions: Vec<(u64, glam::DVec3)>,
     _receivers: Vec<tokio::sync::mpsc::Receiver<McpePacket>>,
 }
 
-fn players(count: usize, mode: Mode) -> Players {
+fn players(count: usize) -> Players {
     let mut server = GameServer::with_config(ServerConfig {
         world: crate::world::WorldConfig::void_spawn_platform(4),
         max_players: count.max(1) as u32,
@@ -110,9 +95,6 @@ fn players(count: usize, mode: Mode) -> Players {
             .after(PacketApplySet)
             .before(crate::ecs::PhysicsSet),
     );
-    if mode == Mode::Serial {
-        schedule.set_executor_kind(ExecutorKind::SingleThreaded);
-    }
     Players {
         server,
         sessions,
@@ -163,10 +145,8 @@ fn median(mut samples: Vec<Duration>) -> Duration {
 }
 
 /// Median tick and packet stage, in microseconds.
-fn measure(count: usize, mode: Mode) -> (f64, f64) {
-    let mut bench = players(count, mode);
-    let mut queues: Vec<PlayerQueue<McpePacketData>> =
-        (0..count).map(|_| PlayerQueue::default()).collect();
+fn measure(count: usize, switches: bool) -> (f64, f64) {
+    let mut bench = players(count);
     let mut ticks = Vec::new();
     let mut stages = Vec::new();
     for tick in 0..(WARMUP_TICKS + MEASURED_TICKS) as u64 {
@@ -174,43 +154,18 @@ fn measure(count: usize, mode: Mode) -> (f64, f64) {
             .sessions
             .iter()
             .flat_map(|&(session, position)| {
-                [
-                    (session, input(position, tick).data),
-                    (session, hotbar(session, (tick % 9) as u8).data),
-                ]
+                let switch = switches.then(|| hotbar(session, (tick % 9) as u8).data);
+                switch
+                    .into_iter()
+                    .chain([input(position, tick).data])
+                    .map(move |packet| (session, packet))
             })
             .collect();
         let start = Instant::now();
-        if mode == Mode::Model {
-            // Network pass: packets that don't wait go straight through, inputs wait for
-            // the player pass; both then reach the existing queues in model order.
-            let mut released = Vec::with_capacity(packets.len());
-            for (session, packet) in packets {
-                let index = (session - 1000) as usize;
-                let timing = timing(&packet);
-                match queues[index].arrive(timing, packet, tick) {
-                    Arrived::Apply(packet) | Arrived::Unmeasured(packet) => {
-                        released.push((session, packet));
-                    }
-                    Arrived::Queued | Arrived::Dropped => {}
-                }
-            }
-            for (index, queue) in queues.iter_mut().enumerate() {
-                while let Some(input) = queue.next_input() {
-                    released.push((1000 + index as u64, input.input));
-                }
-            }
-            for (session, packet) in released {
-                bench
-                    .server
-                    .route_packet(session, McpePacketArgs, borrowed(&packet));
-            }
-        } else {
-            for (session, packet) in packets {
-                bench
-                    .server
-                    .route_packet(session, McpePacketArgs, borrowed(&packet));
-            }
+        for (session, packet) in packets {
+            bench
+                .server
+                .route_packet(session, McpePacketArgs, borrowed(&packet));
         }
         bench.server.tick();
         let elapsed = start.elapsed();
@@ -228,14 +183,11 @@ fn measure(count: usize, mode: Mode) -> (f64, f64) {
 #[test]
 #[ignore = "benchmark: run in release with --ignored --nocapture"]
 fn packet_order_bench() {
-    println!("players mode   tick_us  packet_stage_us");
-    for count in [10, 50, 200] {
-        for mode in [Mode::Today, Mode::Serial, Mode::Model] {
-            let (tick, stage) = measure(count, mode);
-            println!(
-                "{count:7} {:6} {tick:8.0} {stage:16.0}",
-                format!("{mode:?}").to_lowercase()
-            );
+    println!("players switches  tick_us  packet_stage_us");
+    for count in [10, 50, 100, 200] {
+        for switches in [false, true] {
+            let (tick, stage) = measure(count, switches);
+            println!("{count:7} {switches:8} {tick:8.0} {stage:16.0}");
         }
     }
 }

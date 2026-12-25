@@ -45,7 +45,7 @@ use crate::entity::mob::life::shulker;
 use crate::entity::mob::life::suspicion;
 use crate::entity::mob::state::{Dead, LastHurt, LastPlayerHit};
 use crate::entity::mob::{MobKind, constants};
-use crate::entity::player_life::pvp::Swing;
+use crate::entity::player_life::pvp::{self, Swing};
 use crate::entity::vehicle::{self, Vehicle, VehicleClass};
 use crate::item::ItemStack;
 use crate::protection::{Exploit, Protection, report};
@@ -131,8 +131,10 @@ fn feet_in_water(world: &World, actor: Entity) -> bool {
 /// transaction are not trusted.
 ///
 /// Spectators, dead players and players whose eye is farther than
-/// [`constants::MELEE_REACH`] from the mob's box (or, with
-/// `minecraft:custom_hit_test`, from every one of its boxes) cannot hit, nor
+/// [`pvp::SURVIVAL_REACH`] from where the mob stands cannot hit (BDS 1.26.51: a cow
+/// 6.45 blocks away, feet to feet, is hit and one 6.55 away is not, which is the reach
+/// to a player, whose place is its eyes). A mob with `minecraft:custom_hit_test` and a
+/// dragon are also reached within [`constants::MELEE_REACH`] of one of their boxes. Nor
 /// can an item whose attack cooldown runs (`crate::item::cooldown`). Creative
 /// players deal normal melee damage. The hit is worked out as one on a player
 /// is ([`Strike`]).
@@ -154,9 +156,9 @@ pub fn player_attack(
     let mob_box = Aabb::from_feet(feet, body.width, body.height);
     let distance_sq = |aabb: &Aabb| eye.distance_squared(eye.clamp(aabb.min, aabb.max));
     // `minecraft:custom_hit_test` boxes count as much as the collision box.
-    let nearest_sq = world
+    let hit_test = world
         .get::<crate::entity::mob::components::stats::CustomHitTest>(target)
-        .map_or(distance_sq(&mob_box), |hit_test| {
+        .map(|hit_test| {
             hit_test
                 .0
                 .iter()
@@ -164,11 +166,13 @@ pub fn player_attack(
                 .fold(distance_sq(&mob_box), f64::min)
         });
     // A dragon is struck on one of its parts, not anywhere in its box.
-    let nearest_sq =
-        crate::entity::dragon::aim_blow(world, target, player, eye).unwrap_or(nearest_sq);
-    if nearest_sq > constants::MELEE_REACH * constants::MELEE_REACH
-        && !Protection::of(world).allows(Exploit::DistantHits)
-    {
+    let parts = crate::entity::dragon::aim_blow(world, target, player, eye).or(hit_test);
+    let near = eye.distance(feet) <= pvp::SURVIVAL_REACH;
+    let reached = match parts {
+        Some(nearest_sq) => near || nearest_sq <= constants::MELEE_REACH * constants::MELEE_REACH,
+        None => near,
+    };
+    if !reached && !Protection::of(world).allows(Exploit::DistantHits) {
         report(world, player, Exploit::DistantHits);
         return;
     }
@@ -192,7 +196,7 @@ pub fn player_attack(
     }
     let alive = world.get::<Dead>(target).is_none()
         && world.get::<Health>(target).is_some_and(|h| !h.is_dead());
-    let Some(swing) = Swing::for_attack(world, player) else {
+    let Some(swing) = Swing::now(world, player) else {
         return;
     };
     let strike = Strike::of(world, player, target, held.as_ref(), swing);
@@ -216,6 +220,10 @@ pub fn player_attack(
         },
         weapon,
     );
+    // Heard also when it falls into the hurt time of the last one.
+    if alive {
+        pvp::queue_hit_sound(world, player, eye, strike.critical);
+    }
     if applied > 0.0 {
         enchant::show_mob_hit(world, target, &strike);
         strike.landed(world, player, target, held.as_ref());

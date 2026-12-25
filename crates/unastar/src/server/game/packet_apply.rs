@@ -1,0 +1,354 @@
+//! Applies what the clients sent this tick, in the order BDS 1.26.51 does
+//! ([`super::packet_order`], decision 0045).
+//!
+//! Routing puts what a player does (its inputs, attacks, uses, clicks and hotbar
+//! switches) into the queue of that player, [`PlayerPackets`]. [`apply_client_packets`]
+//! then takes one player after the other, the latest joiner first, and applies its queue
+//! in the order it was sent up to its last input. What was sent after that waits for the
+//! next one, in a later tick. What works on an open window is applied on arrival, before
+//! all of that.
+//!
+//! The domains keep their queues and functions: a packet is handed to its domain and the
+//! domain applied before the next one's turn. Inputs of players with nothing waiting go
+//! through the movement system together, so a tick in which nobody acts costs one run of
+//! it.
+//!
+//! A client cannot store up more than [`MAX_HELD_ACTIONS`] actions, nor keep them longer
+//! than [`HELD_TICKS`] without an input; what it names of its items is dropped when they
+//! are queued, so they take no memory to speak of. They end when their player dies,
+//! leaves or changes dimension. No item moves before an action is applied, so none is
+//! lost with it.
+
+use std::cmp::Reverse;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::IntoSystem;
+use jolyne::valentine::types::{
+    InventoryTransactionPacketTransaction as Transaction, ItemUseInventoryTransaction,
+    ItemUseOnActorInventoryTransaction,
+};
+use jolyne::valentine::{
+    CerealizerNetworkItemStackDescriptorSerializedData as NamedItem, McpePacketData,
+    PlayerActionPacket, PlayerAuthInputPacket,
+};
+use tracing::{debug, error};
+
+use super::item_use::{ItemUseQueue, UseRequest};
+use super::packet_order::{Arrived, PlayerQueue, Timing};
+use super::packet_queues::{
+    BlockAction, BlockPacketQueue, InventoryAction, InventoryPacketQueue, MovementInput,
+    MovementPacketQueue,
+};
+use crate::ecs::resources::TickCounter;
+use crate::entity::mob::interaction::actions::{MobActionQueue, apply_mob_actions};
+use crate::entity::mob::state::Dead;
+use crate::entity::player_life::{motion, pvp};
+
+/// Ticks what a player did waits for its next input: 30 seconds. BDS 1.26.51 kept
+/// attacks for the 440 ticks they were recorded for; the end is ours.
+pub const HELD_TICKS: u64 = 600;
+
+/// One thing a player's client sent that has its turn in the player's queue.
+pub enum Step {
+    Input(Box<PlayerAuthInputPacket>),
+    /// An attack on, or a use of, a mob, a player or another actor.
+    Actor(ItemUseOnActorInventoryTransaction),
+    /// A use of the held item in the air.
+    Use(UseRequest),
+    /// A click on a block.
+    Click(ItemUseInventoryTransaction),
+    /// Another hotbar slot is selected, by a switch or by picking a block or an actor.
+    Hand(InventoryAction),
+    /// A movement action outside an input (sprint, sneak, glide).
+    Toggle(PlayerActionPacket),
+}
+
+impl Step {
+    /// The step `packet` is; `None` for one that has no turn in the queue
+    /// ([`super::packet_order::timing`]).
+    pub fn of(packet: McpePacketData) -> Option<Self> {
+        Some(match packet {
+            McpePacketData::PlayerAuthInputPacket(input) => Self::Input(input),
+            McpePacketData::MobEquipmentPacket(mut switch) => {
+                switch.item = NamedItem::default();
+                Self::Hand(InventoryAction::MobEquipment(switch))
+            }
+            McpePacketData::BlockPickRequestPacket(pick) => {
+                Self::Hand(InventoryAction::BlockPick(pick))
+            }
+            McpePacketData::ActorPickRequestPacket(pick) => {
+                Self::Hand(InventoryAction::ActorPick(pick))
+            }
+            McpePacketData::InventoryTransactionPacket(packet) => {
+                if let Some(request) = super::packets::air_use(&packet.transaction) {
+                    return Some(Self::Use(request));
+                }
+                match packet.transaction {
+                    Transaction::ItemUseInventoryTransaction(click) => {
+                        let mut click = *click;
+                        click.actions = Default::default();
+                        click.item = named(&click.item);
+                        Self::Click(click)
+                    }
+                    Transaction::ItemUseOnActorInventoryTransaction(mut action) => {
+                        action.actions = Default::default();
+                        action.item = named(&action.item);
+                        Self::Actor(action)
+                    }
+                    _ => return None,
+                }
+            }
+            _ => return None,
+        })
+    }
+
+    fn timing(&self) -> Timing {
+        match self {
+            Self::Input(_) => Timing::Input,
+            _ => Timing::WithNextInput,
+        }
+    }
+
+    /// Whether the dead still do it: they turn no hand against anybody, but what slot
+    /// they select and how they move is theirs when they are back.
+    fn outlives_its_player(&self) -> bool {
+        matches!(self, Self::Input(_) | Self::Hand(_) | Self::Toggle(_))
+    }
+}
+
+/// Which item a client names, without the data it says the item has: the server knows
+/// its own, and up to 2 MiB of it would wait with every action.
+fn named(item: &NamedItem) -> NamedItem {
+    NamedItem {
+        id: item.id,
+        ..NamedItem::default()
+    }
+}
+
+/// What a player's client sent and that has not had its turn.
+#[derive(Component)]
+pub struct PlayerPackets {
+    /// Its place among the players: the later it joined, the higher.
+    joined: u64,
+    queue: PlayerQueue<Step>,
+    /// The tick the oldest action that waits for an input came in.
+    since: u64,
+}
+
+impl PlayerPackets {
+    /// The queue of a player that joins now.
+    pub fn joined() -> Self {
+        static JOINED: AtomicU64 = AtomicU64::new(0);
+        Self {
+            joined: JOINED.fetch_add(1, Ordering::Relaxed),
+            queue: PlayerQueue::default(),
+            since: 0,
+        }
+    }
+
+    /// The players' order in everything that goes one player after the other: ascending
+    /// in this, the latest joiner is the first.
+    pub fn turn(&self) -> Reverse<u64> {
+        Reverse(self.joined)
+    }
+
+    fn push(&mut self, step: Step, tick: u64) -> bool {
+        if self.queue.held().is_empty() {
+            self.since = tick;
+        }
+        !matches!(self.queue.arrive(step.timing(), step), Arrived::Dropped)
+    }
+
+    /// Everything goes: the player is somewhere else now.
+    pub fn clear(&mut self) {
+        self.queue = PlayerQueue::default();
+    }
+}
+
+/// `player`'s client sent `step`.
+pub(super) fn queue(world: &mut World, player: Entity, step: Step) {
+    let tick = now(world);
+    let Some(mut packets) = world.get_mut::<PlayerPackets>(player) else {
+        return;
+    };
+    if !packets.push(step, tick) {
+        debug!(
+            ?player,
+            "Dropped an action over the limit of what waits for an input"
+        );
+    }
+}
+
+fn now(world: &World) -> u64 {
+    world
+        .get_resource::<TickCounter>()
+        .map_or(0, |tick| tick.current)
+}
+
+/// Tests: what a player did waits for its next input, as on a server. Otherwise it is
+/// applied at the end of the tick it came in, for the many tests that click and hit
+/// without sending inputs.
+#[cfg(test)]
+#[derive(Resource)]
+pub(crate) struct WaitForInputs;
+
+/// System (exclusive, `PacketApplySet`): apply what the clients sent, in BDS's order.
+pub fn apply_client_packets(world: &mut World) {
+    // Last tick's player hits are heard now, before this tick's.
+    pvp::play_hit_sounds(world);
+    super::blocks::resume_block_actions(world);
+    run(world, super::movement::begin_inputs);
+    run(world, super::inventory::apply_inventory);
+
+    let mut players = world.query::<(Entity, &PlayerPackets)>();
+    let mut turns: Vec<(Reverse<u64>, Entity)> = players
+        .iter(world)
+        .filter(|(_, packets)| packets.queue.queued_inputs() > 0)
+        .map(|(player, packets)| (packets.turn(), player))
+        .collect();
+    turns.sort_unstable();
+    for (_, player) in turns {
+        take_turn(world, player);
+    }
+    #[cfg(test)]
+    if !world.contains_resource::<WaitForInputs>() {
+        apply_without_inputs(world);
+    }
+    apply_moves(world);
+    // What was put into a domain's queue by something else than a player's.
+    apply_mob_actions(world);
+    apply_uses(world);
+    end_waiting(world);
+}
+
+/// Everything `player` sent up to its last input.
+fn take_turn(world: &mut World, player: Entity) {
+    while let Some(turn) = world
+        .get_mut::<PlayerPackets>(player)
+        .and_then(|mut packets| packets.queue.next_input())
+    {
+        for (at, step) in turn.held.into_iter().enumerate() {
+            if at == 0 {
+                // The moves so far, its own and those of the players before it.
+                apply_moves(world);
+                apply_uses(world);
+            }
+            act(world, player, step);
+        }
+        if let Step::Input(input) = turn.input
+            && let Some(mut moves) = world.get_resource_mut::<MovementPacketQueue>()
+        {
+            moves.0.push((player, MovementInput::AuthInput(input)));
+        }
+    }
+}
+
+/// `player` does `step`, with the world as it is now.
+fn act(world: &mut World, player: Entity, step: Step) {
+    if world.get_entity(player).is_err()
+        || (world.get::<Dead>(player).is_some() && !step.outlives_its_player())
+    {
+        return;
+    }
+    match step {
+        Step::Input(_) => {}
+        Step::Actor(action) => {
+            // Who asked to leave its mount left it before it uses another.
+            run(world, crate::entity::riding::requests::apply_requests);
+            if let Some(mut queue) = world.get_resource_mut::<MobActionQueue>() {
+                queue.0.push((player, action));
+            }
+            apply_mob_actions(world);
+        }
+        Step::Use(request) => {
+            world
+                .get_resource_or_init::<ItemUseQueue>()
+                .0
+                .push((player, request));
+            apply_uses(world);
+        }
+        Step::Click(click) => {
+            if let Some(mut queue) = world.get_resource_mut::<BlockPacketQueue>() {
+                queue.0.push((player, BlockAction::BlockClick(click)));
+            }
+            super::blocks::apply_block_actions(world);
+        }
+        Step::Hand(action) => {
+            if let Some(mut queue) = world.get_resource_mut::<InventoryPacketQueue>() {
+                queue.0.push((player, action));
+            }
+            run(world, super::inventory::apply_inventory);
+        }
+        Step::Toggle(action) => {
+            if let Some(mut moves) = world.get_resource_mut::<MovementPacketQueue>() {
+                moves.0.push((player, MovementInput::PlayerAction(action)));
+            }
+            apply_moves(world);
+        }
+    }
+}
+
+/// The inputs handed over so far, with what each brings along: the state they leave the
+/// player in, the trident a spin takes, the blocks they break.
+fn apply_moves(world: &mut World) {
+    run(world, super::movement::apply_movement);
+    run(world, motion::settle_moves);
+    crate::entity::projectile::trident::pay_for_spins(world);
+    super::blocks::apply_block_actions(world);
+}
+
+fn apply_uses(world: &mut World) {
+    super::item_use::apply_item_use(world);
+    crate::entity::projectile::apply_throws(world);
+}
+
+/// What still waits for an input ends with its player's life or its time.
+fn end_waiting(world: &mut World) {
+    let now = now(world);
+    let mut players = world.query::<(Entity, &mut PlayerPackets, Has<Dead>)>();
+    for (player, mut packets, dead) in players.iter_mut(world) {
+        if packets.queue.held().is_empty() {
+            continue;
+        }
+        if now.saturating_sub(packets.since) > HELD_TICKS {
+            debug!(?player, "Dropped what waited too long for an input");
+            packets.queue.keep_held(|_| false);
+        } else if dead {
+            packets.queue.keep_held(Step::outlives_its_player);
+        }
+    }
+}
+
+/// Each player does what it sent without an input after it.
+#[cfg(test)]
+fn apply_without_inputs(world: &mut World) {
+    let mut players = world.query::<(Entity, &mut PlayerPackets)>();
+    let mut waiting: Vec<_> = players
+        .iter_mut(world)
+        .map(|(player, mut packets)| (packets.turn(), player, packets.queue.take_held()))
+        .filter(|(.., steps)| !steps.is_empty())
+        .collect();
+    waiting.sort_by_key(|(turn, ..)| *turn);
+    for (_, player, steps) in waiting {
+        apply_moves(world);
+        apply_uses(world);
+        for step in steps {
+            act(world, player, step);
+        }
+    }
+}
+
+/// Run `system` now.
+fn run<Marker: 'static, S>(world: &mut World, system: S)
+where
+    S: IntoSystem<(), (), Marker> + 'static,
+{
+    if let Err(error) = world.run_system_cached(system) {
+        error!(%error, "a step of the clients' packets could not run");
+    }
+}
+
+#[cfg(test)]
+#[path = "packet_apply_tests.rs"]
+mod tests;

@@ -22,7 +22,7 @@ use crate::entity::mob::components::{RandomLookAroundGoal, RandomStrollGoal};
 use crate::entity::mob::events::fire_event;
 use crate::entity::mob::{MobKind, spawn_mob_as};
 use crate::entity::player_life::authority::PlayerMotion;
-use crate::entity::player_life::pvp::{InputStart, Swing};
+use crate::entity::player_life::pvp::Swing;
 use crate::entity::riding::{self, Boarding, mount_of, riders_of};
 use crate::registry::BlockRegistry;
 use crate::server::game::world_stack;
@@ -693,19 +693,14 @@ fn mounting_ends_a_fall_by_landing() {
     interact(&mut h, Interact::Stopriding, 0);
     h.tick();
     let world = h.world();
-    let tick = world
-        .resource::<crate::ecs::resources::TickCounter>()
-        .current;
     world
         .get_mut::<crate::entity::player_life::environment::PlayerFall>(player)
         .unwrap()
         .fall
         .distance = 10.0;
-    let mut start = world.get_mut::<InputStart>(player).unwrap();
-    start.tick = tick;
-    start.swing.falling = true;
+    assert!(Swing::now(world, player).unwrap().falling);
     riding::mount(world, player, pig, Boarding::Asked).unwrap();
-    assert!(!Swing::for_attack(world, player).unwrap().falling);
+    assert!(!Swing::now(world, player).unwrap().falling);
 }
 
 /// The moves plugins are told of: `(from, to)` of the player's eyes.

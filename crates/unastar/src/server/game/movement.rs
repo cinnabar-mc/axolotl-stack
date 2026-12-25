@@ -48,7 +48,6 @@ use crate::entity::player_life::authority::{
 };
 use crate::entity::player_life::environment::{FallStep, PlayerFall};
 use crate::entity::player_life::motion::{Move, PlayerMoves, Toggles};
-use crate::entity::player_life::pvp::{InputStart, Swing};
 use crate::entity::riding::Riding;
 use crate::entity::vehicle::steer::{SteerReport, SteerReports};
 use crate::protection::settling::{Moment, Nearby};
@@ -147,9 +146,24 @@ pub struct RidingInputs<'w, 's> {
     drivers: Option<ResMut<'w, crate::entity::mob::mounts::steer::DriverInputs>>,
 }
 
+/// System, once a tick before its inputs: the time their players may spend goes on, and
+/// the copies of those glide no longer that the server stopped.
+pub fn begin_inputs(mut players: MovingPlayers, mut pacing: Pacing) {
+    pacing.tick();
+    // The copy glides only while the player does: the server may have refused the
+    // glide since, or ended it with its elytra.
+    for (_, _, state, .., motion, _) in &mut players {
+        if let Some(mut motion) = motion.filter(|motion| motion.body.gliding)
+            && !state.gliding
+        {
+            motion.end_glide();
+        }
+    }
+}
+
 /// ECS system: drain movement packet queue and apply state changes.
 ///
-/// Runs in `PacketApplySet`. Writes the movement components (Position, Rotation,
+/// Runs whenever `packet_apply` has inputs whose turn it is. Writes the movement components (Position, Rotation,
 /// PlayerState, PlayerInput, PlayerFall, PlayerMoves, PlayerMotion), reads the loaded
 /// chunks the movement simulation collides with, and sends each correction through
 /// the player's session.
@@ -166,13 +180,13 @@ pub fn apply_movement(
     registry: Option<Res<BlockRegistryResource>>,
     table: Option<Res<MotionTable>>,
     sessions: Query<&PlayerSession>,
-    mut starts: Query<&mut InputStart>,
-    tick: Option<Res<crate::ecs::resources::TickCounter>>,
     sleepers: Query<(), With<crate::entity::player_life::sleep::Sleeping>>,
     (mut riding, mut pacing): (RidingInputs, Pacing),
     mut guard: Guard,
 ) {
-    let now = tick.map_or(0, |tick| tick.current);
+    if queue.0.is_empty() {
+        return;
+    }
     let _span = tracing::info_span!("apply_movement", count = queue.0.len()).entered();
     let world = MovementWorld {
         chunks: chunks.as_deref(),
@@ -182,16 +196,6 @@ pub fn apply_movement(
         riders: &riding.riders,
         trusted: guard.allows(Exploit::FalsePosition),
     };
-    pacing.tick();
-    // The copy glides only while the player does: the server may have refused the
-    // glide since, or ended it with its elytra.
-    for (_, _, state, .., motion, _) in &mut players {
-        if let Some(mut motion) = motion.filter(|motion| motion.body.gliding)
-            && !state.gliding
-        {
-            motion.end_glide();
-        }
-    }
     for (entity, mut input) in queue.0.drain(..) {
         if let MovementInput::AuthInput(pk) = &mut input {
             bring_angles_into_range(pk);
@@ -238,23 +242,6 @@ pub fn apply_movement(
                     .get(entity)
                     .ok()
                     .map(|(_, rotation, ..)| (rotation.pitch, rotation.yaw));
-                // Combat: the attacker's state an attack of this tick sees
-                // (`player_life::pvp`).
-                if let (Ok(mut start), Ok((position, _, state, input, fall, ..))) =
-                    (starts.get_mut(entity), players.get(entity))
-                    && start.tick != now
-                {
-                    *start = InputStart {
-                        tick: now,
-                        swing: Swing {
-                            eye: position.0,
-                            on_ground: input.on_ground,
-                            falling: fall.is_some_and(|fall| fall.fall.distance > 0.0),
-                            sprinting: state.sprinting,
-                            fall_distance: fall.map_or(0.0, |fall| fall.fall.distance),
-                        },
-                    };
-                }
                 let in_time = pacing
                     .paces
                     .get_mut(entity)

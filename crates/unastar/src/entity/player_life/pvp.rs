@@ -1,16 +1,12 @@
 //! Player-versus-player melee, as BDS 1.26.51 applies it
 //! (`testdata/bds-1.26.51-pvp.json`, three lockstep clients).
 //!
-//! [`player_hits_player`] is one hit, handled with the world as it is at the
-//! moment the hit is applied. BDS applies an attack when it consumes the
-//! attacker's next movement input, before that input's move, so the caller
-//! passes the attacker's state at that point as a [`Swing`], and the tick
-//! the attack's packet arrived in (the victim's hurt window counts from
-//! it). The current schedule applies every input before every attack of a
-//! tick, so it hands over the state the attacker had before its first input
-//! of the tick ([`InputStart`], recorded by the movement system) and the
-//! current tick; an ordered packet path can call the same function when it
-//! consumes the input (decision 0046).
+//! [`player_hits_player`] is one hit, handled with the world as it is at the moment the
+//! hit is applied. BDS carries an attack out with the attacker's next movement input,
+//! before that input: with the attacker where the inputs it sent before the attack left
+//! it, and with what it holds by then (`server::game::packet_apply`, decision 0045). The
+//! victim's hurt window counts between the ticks attacks are carried out in, whenever
+//! they arrived.
 //!
 //! In order:
 //!
@@ -41,7 +37,6 @@ use jolyne::valentine::types::{ItemUseOnActorInventoryTransaction, Vec3};
 use jolyne::valentine::{LevelSoundEventPacket, McpePacket};
 
 use super::hurt::{self, PlayerHit};
-use crate::ecs::resources::TickCounter;
 use crate::entity::components::{
     EffectType, Effects, GameMode, Health, Player, PlayerInput, PlayerSession, PlayerState,
     Position, RuntimeEntityId,
@@ -104,34 +99,6 @@ impl Swing {
             fall_distance,
         })
     }
-
-    /// The state an attack applied this tick sees: the one before the
-    /// player's first input of the tick, if it sent one ([`InputStart`]),
-    /// else the current one.
-    pub fn for_attack(world: &World, player: Entity) -> Option<Self> {
-        let now = world.resource::<TickCounter>().current;
-        match world.get::<InputStart>(player) {
-            Some(start) if start.tick == now => Some(start.swing),
-            _ => Self::now(world, player),
-        }
-    }
-}
-
-/// A player's state before the first movement input it sent in `tick`.
-#[derive(Component, Debug, Clone, Copy, PartialEq)]
-pub struct InputStart {
-    pub tick: u64,
-    pub swing: Swing,
-}
-
-impl Default for InputStart {
-    /// No input recorded yet.
-    fn default() -> Self {
-        Self {
-            tick: u64::MAX,
-            swing: Swing::default(),
-        }
-    }
 }
 
 /// Why a hit was refused.
@@ -165,39 +132,29 @@ pub fn player_by_runtime_id(world: &mut World, runtime_id: u64) -> Option<Entity
         .map(|(entity, _)| entity)
 }
 
-/// Resolves an attack BDS held until `attacker`'s next input: the target is
-/// the player the transaction names, `pre_input` the attacker's state from
-/// before that input (take it with [`Swing::now`] before the input is
-/// applied: position, ground contact, fall and sprint), `arrived` the tick
-/// the attack's packet arrived in. This is the call an ordered packet path
-/// makes when it consumes the input; the current schedule makes it from the
-/// attack queue with [`Swing::for_attack`]. Returns the health removed, or
-/// why the attack was refused ([`Refusal::NoVictim`] when the runtime id
-/// names no player).
-pub fn resolve_held_attack(
+/// Carries out the attack on the player `transaction` names, with `attacker`'s state
+/// `swing`. Returns the health removed, or why the attack was refused
+/// ([`Refusal::NoVictim`] when the runtime id names no player).
+pub fn attack(
     world: &mut World,
     attacker: Entity,
     transaction: &ItemUseOnActorInventoryTransaction,
-    pre_input: Swing,
-    arrived: u64,
+    swing: Swing,
 ) -> Result<f32, Refusal> {
     let victim = player_by_runtime_id(world, transaction.runtime_id.actor_runtime_id)
         .ok_or(Refusal::NoVictim)?;
-    player_hits_player(world, attacker, victim, pre_input, transaction, arrived)
+    player_hits_player(world, attacker, victim, swing, transaction)
 }
 
-/// `attacker` hits `victim` as described in the module docs; `arrived` is
-/// the server tick the attack's packet arrived in, which the victim's hurt
-/// window counts from. Returns the health removed (0 for a hit inside the
-/// hurt window that does not exceed it, and for one that absorption took
-/// whole) or why it was refused.
+/// `attacker` hits `victim` as described in the module docs. Returns the health removed
+/// (0 for a hit inside the hurt window that does not exceed it, and for one that
+/// absorption took whole) or why it was refused.
 pub fn player_hits_player(
     world: &mut World,
     attacker: Entity,
     victim: Entity,
     swing: Swing,
     transaction: &ItemUseOnActorInventoryTransaction,
-    arrived: u64,
 ) -> Result<f32, Refusal> {
     if let Err(refusal) = check(world, attacker, victim, swing, transaction) {
         if matches!(refusal, Refusal::ClaimedTooFar | Refusal::OutOfReach) {
@@ -218,31 +175,37 @@ pub fn player_hits_player(
         crate::item::cooldown::start(world, attacker, cooldown);
     }
     let strike = Strike::of(world, attacker, victim, held.as_ref(), swing);
+    let hit = Hit {
+        damage: strike.damage,
+        cause: strike.cause,
+        attacker: Some(attacker),
+        by_player: true,
+        knockback_from: Some(swing.eye),
+        knockback_power: KnockbackPower::DEFAULT,
+    };
+    let blocked = hurt::shield_blocks(world, victim, &hit);
     let taken = hurt::apply_player_hit(
         world,
         victim,
-        &Hit {
-            damage: strike.damage,
-            cause: strike.cause,
-            attacker: Some(attacker),
-            by_player: true,
-            knockback_from: Some(swing.eye),
-            knockback_power: KnockbackPower::DEFAULT,
-        },
+        &hit,
         PlayerHit {
             extra_knockback: strike.weapon.extra_knockback,
             breach: strike.weapon.breach,
             critical: strike.critical,
             enchanted: strike.enchanted,
             by_player_hit: true,
-            at_tick: Some(arrived),
             ..PlayerHit::default()
         },
     );
+    // Every attack that reaches its victim is heard, also one that falls into the hurt
+    // window and does nothing else (BDS 1.26.51, `pvp-race-burst`, `-window` and
+    // `-silent`); what is heard of one a shield stops is the shield's.
+    if !blocked {
+        queue_hit_sound(world, attacker, swing.eye, strike.critical);
+    }
     // By the damage before absorption: a hit that absorption took whole
     // pushed the victim and showed the hurt, so it landed.
     if taken.damage > 0.0 {
-        queue_hit_sound(world, attacker, swing.eye, strike.critical);
         strike.landed(world, attacker, victim, held.as_ref());
     }
     if let (Some(held), Some(_)) = (&held, &cooldown) {
@@ -341,10 +304,10 @@ fn holds_claimed_item(
     transaction.slot == i32::from(slot) && i32::from(transaction.item.id) == held
 }
 
-/// The sound of a hit that hurt: `attack.critical` or `attack.strong` at the
+/// The sound of an attack that reached its target: `attack.critical` or `attack.strong` at the
 /// attacker's middle, to the players that see the attacker but not to the
 /// attacker, with the packets of the next tick (BDS 1.26.51).
-fn queue_hit_sound(world: &mut World, attacker: Entity, eye: DVec3, critical: bool) {
+pub(crate) fn queue_hit_sound(world: &mut World, attacker: Entity, eye: DVec3, critical: bool) {
     let at = eye - DVec3::Y * crate::entity::PLAYER_EYE_HEIGHT + DVec3::Y * HIT_SOUND_HEIGHT;
     world
         .get_resource_or_init::<HitSounds>()

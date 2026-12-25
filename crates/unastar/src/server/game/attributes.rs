@@ -16,6 +16,8 @@
 //! the defaults stay 20, speed and slowness modify the 0.1 movement (one
 //! entry per modifier added or removed).
 
+use std::cmp::Reverse;
+
 use bevy_ecs::prelude::*;
 use jolyne::valentine::types::{ActorRuntimeId, AttributeData};
 use jolyne::valentine::{McpePacket, UpdateAttributesPacket};
@@ -29,6 +31,7 @@ use crate::entity::definition::attributes::WireModifier;
 use crate::entity::effects::EffectModifiers;
 use crate::entity::mob::environment::exposure::Freezing;
 use crate::entity::player_life::authority::PlayerMotion;
+use crate::server::game::packet_apply::PlayerPackets;
 
 /// Maximum food level.
 pub const MAX_FOOD: f32 = 20.0;
@@ -327,6 +330,8 @@ impl SentAttributes {
 #[allow(clippy::type_complexity)]
 pub fn sync_player_attributes(
     mut players: Query<(
+        Entity,
+        Option<&PlayerPackets>,
         &RuntimeEntityId,
         &PlayerSession,
         &PlayerInput,
@@ -344,21 +349,36 @@ pub fn sync_player_attributes(
     )>,
     others: Query<&PlayerSession, With<Player>>,
     ticks: Res<TickCounter>,
+    mut order: Local<Vec<(Option<Reverse<u64>>, Entity)>>,
 ) {
     let none = EffectModifiers::default();
-    for (
-        runtime_id,
-        session,
-        input,
-        health,
-        hunger,
-        absorb,
-        (effects, cold, motion),
-        state,
-        shown_to,
-        mut sent,
-    ) in &mut players
-    {
+    // The latest joiner's first, as everything the players did (BDS 1.26.51: in 39 of 40
+    // races in which two hit each other).
+    order.clear();
+    order.extend(
+        players
+            .iter()
+            .map(|(player, packets, ..)| (packets.map(PlayerPackets::turn), player)),
+    );
+    order.sort_unstable();
+    for &(_, player) in order.iter() {
+        let Ok((
+            _,
+            _,
+            runtime_id,
+            session,
+            input,
+            health,
+            hunger,
+            absorb,
+            (effects, cold, motion),
+            state,
+            shown_to,
+            mut sent,
+        )) = players.get_mut(player)
+        else {
+            continue;
+        };
         let effects = effects.unwrap_or(&none);
         let chilled = cold.map(|cold| effects.clone().with_cold(Some(*cold)));
         let sprinting = state.is_some_and(|state| state.sprinting);
