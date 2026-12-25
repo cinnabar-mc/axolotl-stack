@@ -362,6 +362,8 @@ pub const LAST_HIT_BY_PLAYER_TICKS: u64 = 100;
 
 /// Blocks a mob falls without damage (also the ground-dust threshold).
 pub const FALL_SAFE_DISTANCE: f64 = 3.0;
+/// ... and this much farther for a fox (Minecraft Wiki: five blocks in all).
+pub const FOX_SAFE_FALL_BONUS: f64 = 2.0;
 /// The landing block is the one this far below the feet.
 pub const FALL_LANDING_PROBE: f64 = 0.2;
 /// Fall damage above this plays `fall.big`, else `fall.small`.
@@ -1464,3 +1466,51 @@ pub const SQUID_TURN_SHARE: f32 = 0.1;
 pub const SQUID_FLEE_TICKS: u64 = 100;
 /// ... while its attacker is within this many blocks.
 pub const SQUID_FLEE_RANGE: f64 = 10.0;
+
+// --- Foxes, pandas and sniffers (`mob::ai::{fox, pounce, panda, dig}`) -------
+// No BDS capture has one of them beyond its summon.
+
+/// A sleepy or napping fox looks for actors near it once in this many ticks.
+/// A bound on search work, not a behaviour value.
+pub const NAP_LOOK_TICKS: u64 = 10;
+/// Ticks between two tries to find cover. A bound on search work: the vanilla
+/// fox may try every tick in a thunderstorm (`cooldown_time` 0).
+pub const FIND_COVER_RETRY_TICKS: u64 = 20;
+/// Ticks a fox chews before its food is gone: 28 seconds
+/// (`delay_before_eating`) and these make the 30 the Minecraft Wiki gives.
+pub const CHEW_TICKS: u64 = 40;
+/// Ticks between two chews of a fox or a panda; provisional.
+pub const CHEW_SOUND_TICKS: u64 = 5;
+/// The sound event of a chewing mob (`sounds.json` has it for both).
+pub const EAT_SOUND: &str = "eat";
+/// Ticks between two path searches to a stalked target; provisional.
+pub const POUNCE_REPATH_TICKS: u32 = 10;
+/// A stalking fox's head turn, degrees a tick; provisional.
+pub const POUNCE_HEAD_TURN: f32 = 60.0;
+/// A leap is over after this many ticks, landed or not. The fox's takes 23.
+pub const POUNCE_MAX_AIR_TICKS: u32 = 100;
+/// How far a panda looks for a snack, blocks; provisional: Java Edition's 6.
+pub const SNACK_SEARCH: f64 = 6.0;
+/// It looks once in this many ticks: a bound on search work.
+pub const SNACK_SEARCH_TICKS: u64 = 10;
+/// It takes a snack this close to its feet; provisional.
+pub const SNACK_REACH: f64 = 1.5;
+/// Ticks after which a snack somebody else took is given up.
+pub const SNACK_TAKE_TICKS: u64 = 3;
+/// The most mobs one sneeze startles: a safety limit.
+pub const SNEEZE_MOST_STARTLED: usize = 32;
+/// A roll's length: the client turns the panda by `roll_counter / 32`.
+pub const ROLL_TICKS: u32 = 32;
+/// The ticks of a roll it hops, the hop's speed up and the roll's along the
+/// ground (half for a baby); provisional: Java Edition's.
+pub const ROLL_HOP_TICKS: [u32; 4] = [1, 7, 15, 23];
+pub const ROLL_HOP: f64 = 0.27;
+pub const ROLL_SPEED: f64 = 0.2;
+/// The digs a sniffer remembers (Minecraft Wiki).
+pub const DIG_MEMORY: usize = 20;
+/// A search that has not arrived after this many ticks has failed: a safety
+/// limit for a sniffer that is held up.
+pub const DIG_SEARCH_MOST_TICKS: u64 = 1200;
+/// A mob looks at its `minecraft:scheduler` once in this many ticks: a bound
+/// on work.
+pub const SCHEDULE_LOOK_TICKS: u64 = 10;

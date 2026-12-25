@@ -57,6 +57,8 @@ pub enum TargetSource {
     Prioritized,
     /// `behavior.defend_village_target` (`super::defend`).
     Village,
+    /// `behavior.defend_trusted_target` (`super::fox`).
+    DefendTrusted,
 }
 
 /// Runtime state of the target goals.

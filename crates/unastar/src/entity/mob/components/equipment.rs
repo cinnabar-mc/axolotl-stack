@@ -232,6 +232,36 @@ fn modern(matcher: ItemMatcher, authored: &str, items: &ItemRegistry) -> ItemMat
     }
 }
 
+/// What a `shareables` entry names: one item, or every item of a tag (the
+/// fox's `minecraft:is_food`).
+fn tagged<'a>(
+    entry: &'a body::ShareableItem,
+    items: &ItemRegistry,
+) -> Vec<(&'a body::ShareableItem, Result<ItemMatcher, ItemNameError>)> {
+    let matcher = match ItemMatcher::parse(&entry.item) {
+        Ok(matcher) => modern(matcher, &entry.item, items),
+        Err(error) => return vec![(entry, Err(error))],
+    };
+    let members: Vec<_> = if items.get_by_name(&matcher.identifier).is_some() {
+        Vec::new()
+    } else {
+        items
+            .iter()
+            .filter(|item| item.has_tag(&matcher.identifier))
+            .map(|item| ItemMatcher {
+                identifier: Arc::from(item.identifier()),
+                aux: None,
+            })
+            .map(|member| (entry, Ok(member)))
+            .collect()
+    };
+    if members.is_empty() {
+        vec![(entry, Ok(matcher))]
+    } else {
+        members
+    }
+}
+
 fn compile_shareables(
     b: body::Shareables,
     items: &ItemRegistry,
@@ -239,12 +269,13 @@ fn compile_shareables(
     let entries = b
         .items
         .iter()
-        .map(|item| {
+        .flat_map(|item| tagged(item, items))
+        .map(|(item, matcher)| {
             if item.barter && !item.admire {
                 return Err(EquipmentError::ShareableFeature("barter without admire"));
             }
             Ok(ShareableEntry {
-                item: modern(ItemMatcher::parse(&item.item)?, &item.item, items),
+                item: matcher?,
                 priority: item.priority,
                 max_amount: item.max_amount,
                 pickup_limit: item.pickup_limit,

@@ -33,7 +33,10 @@ const GROUND: DVec3 = DVec3::new(0.5, SURFACE, 0.5);
 
 /// Every spawnable mob with `minecraft:breathable`, and whether its vanilla
 /// definition lets it breathe water.
-const BREATHERS: [(&str, bool); 36] = [
+const BREATHERS: [(&str, bool); 39] = [
+    ("minecraft:fox", false),
+    ("minecraft:panda", false),
+    ("minecraft:sniffer", false),
     ("minecraft:bogged", true),
     ("minecraft:cave_spider", false),
     ("minecraft:creeper", false),
@@ -74,7 +77,10 @@ const BREATHERS: [(&str, bool); 36] = [
 
 /// Every spawnable mob with `minecraft:can_climb` that collides with blocks
 /// (the vex flies through them).
-const CLIMBERS: [&str; 27] = [
+const CLIMBERS: [&str; 30] = [
+    "minecraft:fox",
+    "minecraft:panda",
+    "minecraft:sniffer",
     "minecraft:bogged",
     "minecraft:cave_spider",
     "minecraft:creeper",
@@ -630,6 +636,7 @@ fn only_light_and_booted_mobs_stand_on_powder_snow() {
     for (identifier, boots, stands) in [
         ("minecraft:endermite", None, true),
         ("minecraft:silverfish", None, true),
+        ("minecraft:fox", None, true),
         ("minecraft:cow", None, false),
         ("minecraft:zombie", Some("minecraft:iron_boots"), false),
         ("minecraft:zombie", Some("minecraft:leather_boots"), true),

@@ -1,7 +1,7 @@
 //! What makes a mob live in a village: the trades it offers
 //! (`minecraft:economy_trade_table`), its place in the village
-//! (`minecraft:dweller`), its day (`minecraft:scheduler`) and the goals of a
-//! villager. They run in `mob::trade`, `mob::village` and `mob::ai::villager`.
+//! (`minecraft:dweller`) and the goals of a villager. They run in
+//! `mob::trade`, `mob::village` and `mob::ai::villager`.
 
 use std::sync::Arc;
 
@@ -22,7 +22,6 @@ use crate::entity::goal_selector::GoalControls;
 use crate::entity::mob::constants::TICKS_PER_SECOND;
 use crate::entity::mob::persistence::Restoring;
 use crate::entity::mob::trade::{self, Trades};
-use crate::entity::mob::village::DayPlan;
 
 /// Why one of these bodies cannot be compiled.
 #[derive(Debug, Error)]
@@ -80,15 +79,6 @@ pub enum DwellerRole {
     Defender,
     /// `hostile` (raiders) and `passive` (cats): read, without effect yet.
     Other,
-}
-
-/// `minecraft:scheduler`: the first event whose filter passes is what the mob
-/// does now.
-#[derive(Component, Debug, Clone)]
-pub struct SchedulerConfig {
-    pub events: Arc<[(Option<Filter>, SelfEvent)]>,
-    /// Ticks between the hour and the mob following it.
-    pub delay_ticks: (u64, u64),
 }
 
 /// `minecraft:behavior.trade_with_player`: the mob stands still for its
@@ -235,16 +225,6 @@ pub fn register_component_kinds(
         interval_spread: u64::try_from(b.update_interval_variant).unwrap_or(0),
         first_founding_reward: b.first_founding_reward,
     })?;
-    builder.register(
-        |b: body::Scheduler| Ok(compile_scheduler(&b)?),
-        |config: &SchedulerConfig, entity| {
-            // Another day: what the mob followed so far says nothing about it.
-            entity.insert(config.clone()).remove::<DayPlan>();
-        },
-        |entity| {
-            entity.remove::<(SchedulerConfig, DayPlan)>();
-        },
-    )?;
     insert(builder, |b: body::BehaviorTradeWithPlayer| {
         Ok::<_, VillageError>(TradeWithPlayerGoal {
             priority: b.priority,
@@ -333,24 +313,4 @@ fn compile_trades(b: &body::EconomyTradeTable) -> Result<Option<EconomyTradeConf
         max_cured_discount: b.max_cured_discount.pair(),
         persist_trades: b.persist_trades,
     }))
-}
-
-fn compile_scheduler(b: &body::Scheduler) -> Result<SchedulerConfig, VillageError> {
-    let events = b
-        .scheduled_events
-        .iter()
-        .filter_map(|trigger| {
-            let event = match arrival(trigger) {
-                Ok(event) => event?,
-                Err(error) => return Some(Err(error)),
-            };
-            let filter = trigger.filters.as_ref().map(filter).transpose();
-            Some(filter.map(|filter| (filter, event)).map_err(Into::into))
-        })
-        .collect::<Result<Vec<_>, VillageError>>()?;
-    let (least, most) = (ticks(b.min_delay_secs), ticks(b.max_delay_secs));
-    Ok(SchedulerConfig {
-        events: events.into(),
-        delay_ticks: (least, most.max(least)),
-    })
 }

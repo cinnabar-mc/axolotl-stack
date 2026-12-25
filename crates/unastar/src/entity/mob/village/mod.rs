@@ -28,12 +28,6 @@
 //! golem a village made, until it strays [`GOLEM_LEASH`] blocks from it. What
 //! villages count is in [`census`], what they think of players in
 //! [`standing`]. Raids do not exist.
-//!
-//! # The day
-//!
-//! The first event of a scheduler whose filter passes is what the mob should
-//! do now. When that changes it follows between `min_delay_secs` and
-//! `max_delay_secs` later, so a village does not move as one.
 
 pub mod bed;
 pub mod census;
@@ -55,14 +49,14 @@ use self::settlement::{Member, Role, VillageId, Villages, enrol};
 use super::MobKind;
 use super::archetype::MobArchetype;
 use super::components::SelfEvent;
-use super::components::village::{DwellerConfig, DwellerRole, SchedulerConfig};
-use super::events::{MobFacts, fire_event, fire_named, is_family};
+use super::components::village::{DwellerConfig, DwellerRole};
+use super::events::{fire_event, fire_named, is_family};
 use super::interaction::interact::broadcast_actor_event;
 use super::state::Dead;
 use super::trade::{Customer, Trades};
 use crate::ecs::resources::TickCounter;
 use crate::entity::EntityRandom;
-use crate::entity::components::{Position, RuntimeId};
+use crate::entity::components::Position;
 use crate::entity::definition::events::EventHandle;
 use crate::entity::definition::flags::ActorFlags;
 
@@ -74,8 +68,6 @@ pub const BELL_REACH: (i32, i32) = (32, 12);
 const LOOKS_PER_TICK: usize = 8;
 /// Ticks until a look that found the columns around it unread is repeated.
 const LOOK_AGAIN_TICKS: u64 = 5;
-/// Ticks between two looks at the clock.
-const SCHEDULE_TICKS: u64 = 20;
 /// How far a village's golem strays before it belongs to it no longer.
 const GOLEM_LEASH: i32 = 16;
 /// The family of villagers that never work.
@@ -95,15 +87,6 @@ pub struct NextLook(pub u64);
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 #[component(storage = "SparseSet")]
 pub struct Settled;
-
-/// Which event of its scheduler a mob follows, and the one it is about to.
-#[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq)]
-#[component(storage = "SparseSet")]
-pub struct DayPlan {
-    current: Option<usize>,
-    /// The tick it fires.
-    due: Option<u64>,
-}
 
 /// Whether `mob` is a child.
 fn is_child(world: &World, mob: Entity) -> bool {
@@ -352,63 +335,5 @@ fn lose_profession(world: &mut World, mob: Entity) {
         .is_some_and(|kind| kind.0.events.event(UNSKILLED).is_some());
     if known {
         fire_named(world, mob, &SelfEvent(UNSKILLED.into()), None, "dweller");
-    }
-}
-
-/// System (exclusive, `EntityLogicSet`): mobs with a scheduler do what the
-/// hour asks for.
-#[allow(clippy::type_complexity)]
-pub fn tick_schedulers(
-    world: &mut World,
-    mobs: &mut QueryState<
-        (Entity, &RuntimeId, &SchedulerConfig, Option<&DayPlan>),
-        (With<MobKind>, Without<Dead>),
-    >,
-    mut due: Local<Vec<(Entity, SchedulerConfig, DayPlan)>>,
-) {
-    let now = world.resource::<TickCounter>().current;
-    due.extend(
-        mobs.iter(world)
-            .filter(|(_, id, _, plan)| {
-                // Each mob looks at the clock on its own tick.
-                (id.0 as u64)
-                    .wrapping_add(now)
-                    .is_multiple_of(SCHEDULE_TICKS)
-                    || plan.is_some_and(|plan| plan.due.is_some_and(|at| at <= now))
-            })
-            .map(|(mob, _, config, plan)| (mob, config.clone(), plan.copied().unwrap_or_default())),
-    );
-    for (mob, config, mut plan) in due.drain(..) {
-        let before = plan;
-        let facts = MobFacts {
-            world,
-            entity: mob,
-            other: None,
-        };
-        let asked = config
-            .events
-            .iter()
-            .position(|(filter, _)| filter.as_ref().is_none_or(|filter| filter.evaluate(&facts)));
-        if asked != plan.current {
-            let (least, most) = config.delay_ticks;
-            let wait = world
-                .resource_mut::<EntityRandom>()
-                .0
-                .gen_range(least..=most);
-            plan = DayPlan {
-                current: asked,
-                due: asked.map(|_| now + wait),
-            };
-        }
-        let fires = plan.due.is_some_and(|at| at <= now);
-        if fires {
-            plan.due = None;
-        }
-        if plan != before {
-            world.entity_mut(mob).insert(plan);
-        }
-        if fires && let Some((_, event)) = plan.current.and_then(|index| config.events.get(index)) {
-            fire_named(world, mob, event, None, "scheduler");
-        }
     }
 }

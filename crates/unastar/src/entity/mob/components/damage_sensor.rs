@@ -164,7 +164,7 @@ fn compile_trigger(t: body::DamageSensorTrigger) -> Result<SensorTrigger, Damage
 /// skeleton given `minecraft:spring_trap` still took an `entity_attack` and
 /// a `fall` hit in full (`sweep.py ranged --items filters`).
 fn sensor_filter(json: &FilterJson) -> Result<Filter, FilterError> {
-    match filter_with(json, &[BuiltinTest::HasDamage]) {
+    match filter_with(json, &[BuiltinTest::HasDamage, BuiltinTest::IsBlock]) {
         Err(FilterError::Diagnostics(diagnostics))
             if diagnostics.iter().all(|d| d.message == UNKNOWN_FILTER_KEY) =>
         {

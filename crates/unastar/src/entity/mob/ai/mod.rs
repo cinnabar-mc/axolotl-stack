@@ -21,11 +21,13 @@ mod control;
 mod courtship;
 pub(crate) mod crossbow;
 mod defend;
+mod dig;
 mod eat_block;
 mod effect_aura;
 mod farm;
 mod flee_sun;
 pub mod fly;
+mod fox;
 mod go_home;
 mod goals;
 mod golem;
@@ -33,6 +35,7 @@ mod group;
 pub mod hop;
 mod hover;
 mod jump_to_block;
+pub(crate) mod land;
 mod leap;
 mod leash;
 mod melee;
@@ -41,9 +44,11 @@ pub(crate) mod nearby;
 mod ocelot_attack;
 mod open_door;
 mod owner;
+mod panda;
 mod path;
 mod pickup;
 mod potion;
+mod pounce;
 mod prioritized;
 mod raid_garden;
 mod ram;
@@ -136,6 +141,12 @@ impl MobBrain {
         self.selector.is_running(Goal::Panic.id())
     }
 
+    /// The path searches its goals have made (tests).
+    #[cfg(test)]
+    pub fn searches(&self) -> u32 {
+        self.states.searches
+    }
+
     /// The float control's state (tests).
     #[cfg(test)]
     pub fn fly(&self) -> &fly::FlyState {
@@ -221,6 +232,8 @@ struct Deferred {
     shares: Vec<(Entity, share::ShareWork)>,
     /// Work on fields and at composters.
     farms: Vec<(Entity, crate::server::game::farming::FarmWork)>,
+    /// What foxes, pandas and sniffers do to the world.
+    land: Vec<(Entity, land::LandWork)>,
 }
 
 type BrainQuery = (Entity, Ref<'static, DefinitionState>, Has<Dead>);
@@ -340,7 +353,9 @@ pub fn tick_mob_ai(
     for (entity, event) in deferred.events.drain(..) {
         // A dying mob's goals stop without a word.
         if world.get::<Dead>(entity).is_none() {
-            super::events::fire_named(world, entity, &event, None, "goal");
+            // One the mob does not define does nothing: the vanilla sniffer
+            // names `on_searching_start` and defines no such event.
+            super::interaction::fire_self_event(world, entity, &event, None);
         }
     }
     for (rider, mount) in deferred.mounts.drain(..) {
@@ -373,6 +388,9 @@ pub fn tick_mob_ai(
     }
     for (entity, work) in deferred.farms.drain(..) {
         crate::server::game::farming::finish(world, entity, work);
+    }
+    for (entity, work) in deferred.land.drain(..) {
+        land::finish(world, entity, work);
     }
     for change in deferred.target_changes.drain(..) {
         fire_target_trigger(world, change);
@@ -886,6 +904,7 @@ fn apply(world: &mut World, entity: Entity, output: Output, deferred: &mut Defer
         Some(Some(target)) => {
             mob.insert(AttackTarget(target));
             if previous != Some(target) {
+                mob.remove::<super::state::MeleeAttackedOnce>();
                 deferred.target_changes.push(TargetChange {
                     mob: entity,
                     acquired: Some(target),
@@ -1048,6 +1067,9 @@ fn apply(world: &mut World, entity: Entity, output: Output, deferred: &mut Defer
     deferred
         .farms
         .extend(effects.farm.map(|work| (entity, work)));
+    deferred
+        .land
+        .extend(effects.land.into_iter().map(|work| (entity, work)));
     if effects.swell_hiss
         && let Some(head) = super::life::anger::head(world, entity)
     {
@@ -1074,6 +1096,7 @@ pub(crate) fn provoke(world: &mut World, mob: Entity, target: Entity) -> bool {
     let id = wire_actor_id(world, target);
     let mut entity = world.entity_mut(mob);
     entity.insert(AttackTarget(target));
+    entity.remove::<super::state::MeleeAttackedOnce>();
     if let Some(mut metadata) = entity.get_mut::<EntityMetadata>() {
         metadata.set_long(jolyne::valentine::actor_data_i_ds::TARGET, id);
     }

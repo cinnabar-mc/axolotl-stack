@@ -16,6 +16,7 @@ pub mod ambient;
 pub mod angry;
 pub mod avoid_block;
 pub mod bandwidth;
+pub mod block_filter;
 pub mod blocks;
 pub mod body;
 pub mod breeding;
@@ -25,12 +26,14 @@ pub mod common;
 pub mod crossbow;
 pub mod damage_sensor;
 pub mod despawn;
+pub mod dig;
 pub mod doors;
 pub mod effect_aura;
 pub mod entity_sensor;
 pub mod equipment;
 pub mod explode;
 pub mod flight;
+pub mod fox;
 pub mod genetics;
 pub mod goals;
 pub mod golem;
@@ -47,6 +50,7 @@ pub mod looked_at;
 pub mod loot;
 pub mod movement;
 pub mod ocelot;
+pub mod panda;
 pub mod piglin;
 pub mod potion;
 pub mod prioritized;
@@ -54,6 +58,7 @@ pub mod raid_garden;
 pub mod ram;
 pub mod ranged;
 pub mod riding;
+pub mod scheduler;
 pub mod sensors;
 pub mod shearing;
 pub mod silverfish;
@@ -250,7 +255,11 @@ pub const ACCEPTED_WITHOUT_BEHAVIOUR: &[(ActorComponent, &str)] = &[
     ),
     (
         ActorComponent::BehaviorMoveToVillage,
-        "villages are not implemented; only raiders use the goal",
+        "patrols and raids are not implemented; only raiders use the goal",
+    ),
+    (
+        ActorComponent::BehaviorStrollTowardsVillage,
+        "a fox does not stroll to a village at night",
     ),
     (
         ActorComponent::CanJoinRaid,
@@ -356,6 +365,11 @@ pub fn register_component_kinds(
     inert::<bodies::BehaviorTakeFlower>(builder)?;
     village::register_component_kinds(builder)?;
     village_life::register_component_kinds(builder)?;
+    inert::<bodies::BehaviorStrollTowardsVillage>(builder)?;
+    fox::register_component_kinds(builder)?;
+    panda::register_component_kinds(builder)?;
+    dig::register_component_kinds(builder)?;
+    scheduler::register_component_kinds(builder)?;
     ranged::register_component_kinds(builder)?;
     riding::register_component_kinds(builder)?;
     hostile::register_component_kinds(builder)?;
