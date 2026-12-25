@@ -98,7 +98,7 @@ fn expose(world: &mut World, player: Entity, feet: DVec3) {
     let (body, eyes) = body(world, player, feet);
     let (contact, touched) = if hurtable(world, player) {
         (
-            BlockContact::of(world, body),
+            BlockContact::of(&*world, body),
             touched(world, player, body, feet),
         )
     } else {

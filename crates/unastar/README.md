@@ -1180,9 +1180,10 @@ progress began (a lagging client may catch up, never get ahead), and the progres
 when the block at the position is no longer the one being broken.
 Block break/place intents dispatch before mutation; cancellation sends authoritative
 corrections. Allowed intents revalidate current state before committing, and
-Survival placement consumes one server-owned selected item. Placement does not
-replace occupied blocks. Item-specific replacement, adventure CanPlaceOn/CanDestroy
-rules, and unsupported inventory operations are not implemented.
+Survival and adventure placement consumes one server-owned selected item. Placement
+does not replace occupied blocks. An adventure player breaks and uses items only on the
+blocks its item's `can_destroy` and `can_place_on` lists name (`blocks/adventure.rs`).
+Item-specific replacement and unsupported inventory operations are not implemented.
 
 Survival block clicks answer like BDS 1.26.51 click by click
 (`server/game/placement_capture_tests.rs` replays the 780 captured clicks of
@@ -1317,7 +1318,9 @@ and the enderman's teleport still read the sky light alone.
 
 Using a crafting table (unless sneaking with an item in hand) opens BDS's
 WORKBENCH screen (type 1 at the block, no actor) from the shared window-ID
-counter; ItemStackRequest crafting then uses the 3x3 grid. Closing any screen
+counter; ItemStackRequest crafting then uses the 3x3 grid. Crafts from the recipe book
+(`CraftRecipeAuto`) take their ingredients from anywhere in the inventory; the server works
+out the result, creates several results one by one and refuses a request that leaves some. Closing any screen
 returns the cursor, crafting-grid and station items to the inventory and throws what
 does not fit (dragonfly's `MoveItemsToInventory`).
 

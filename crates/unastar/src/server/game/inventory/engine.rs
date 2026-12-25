@@ -1741,8 +1741,15 @@ mod regressions {
                 status(&h.run(-1, vec![craft(large.net_id.raw_id, 1)])),
                 Status::Mismatchedcraftingsize
             );
+            // Of the multi recipes the maps' are not crafted.
+            let map_cloning = packet
+                .multi_recipes
+                .iter()
+                .map(|recipe| recipe.net_id.raw_id)
+                .find(|id| test_support::CRAFTING.1.special(*id).is_none())
+                .unwrap();
             assert_eq!(
-                status(&h.run(-3, vec![craft(packet.multi_recipes[0].net_id.raw_id, 1)])),
+                status(&h.run(-3, vec![craft(map_cloning, 1)])),
                 Status::Invalidrequestcraftactiontype
             );
             assert_eq!(
