@@ -33,7 +33,9 @@ const CHEST: &str = "minecraft:chest";
 
 /// The horse armour or carpet `mob` wears.
 pub fn body_armour(world: &World, mob: Entity) -> Option<&ItemStack> {
-    let equip = world.get::<EquippableConfig>(mob)?.numbered(BODY_SLOT as i32)?;
+    let equip = world
+        .get::<EquippableConfig>(mob)?
+        .numbered(BODY_SLOT as i32)?;
     world
         .get::<MobInventory>(mob)?
         .slots()
