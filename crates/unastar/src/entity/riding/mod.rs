@@ -305,10 +305,12 @@ fn stand_beside(world: &mut World, rider: Entity, place: &MountPlace, mut fallin
         land_fall(world, rider);
     } else if let Some(mut motion) = world.get_mut::<PlayerMotion>(rider) {
         // A teleported player's next input rests on the ground; this one
-        // falls on.
+        // falls on. A player put somewhere stands there; this one does not,
+        // or a held jump would throw it up and end the fall.
         let corrections = motion.corrections;
         *motion = PlayerMotion::spawned(eye);
         motion.placed(eye);
+        motion.body.on_ground = false;
         motion.pushed(DVec3::Y * falling.speed);
         motion.corrections = corrections;
     }

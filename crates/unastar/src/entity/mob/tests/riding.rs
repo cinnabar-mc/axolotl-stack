@@ -6,7 +6,7 @@ use jolyne::valentine::{McpePacketData, actor_flags};
 use zuri_nbt::{NBTTag, encoding::LittleEndian, tag};
 
 use super::facets::{Arena, SURFACE, floor};
-use crate::entity::components::{GameMode, Health, MainInventory, Rotation};
+use crate::entity::components::{GameMode, Health, MainInventory, Rotation, RuntimeId};
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::{GroupChange, apply_pending_definitions, queue_group_change};
 use crate::entity::mob::components::riding::{PlayerSteeredGoal, RidersDue, Seat};
@@ -406,6 +406,60 @@ fn a_mob_gives_one_interaction_a_tick() {
         a.interact(mob);
         let second = a.take_drops();
         assert!(second.is_empty(), "{identifier} gave twice: {second:?}");
+    }
+}
+
+/// Shears and the killing blow in one tick, as a client can send them: the
+/// saddle or the wool goes once, though the mob's groups change after both.
+#[test]
+fn a_mob_sheared_and_killed_in_one_tick_gives_once() {
+    use interaction::actions::{MobActionQueue, apply_mob_actions};
+    use jolyne::valentine::types::{
+        ActorRuntimeId, EnumsItemUseOnActorInventoryTransactionActionType as Action,
+        ItemUseOnActorInventoryTransaction,
+    };
+    for (identifier, once, loot) in [
+        (PIG, "minecraft:saddle", "minecraft:porkchop"),
+        ("minecraft:sheep", "_wool", "minecraft:mutton"),
+    ] {
+        let mut a = floor(41, Difficulty::Peaceful, GameMode::Survival);
+        let mob = a.adult(identifier, DVec3::new(4.5, SURFACE, 4.5));
+        a.move_player(DVec3::new(6.5, SURFACE, 4.5));
+        if identifier == PIG {
+            a.hold("minecraft:saddle", 1);
+            a.interact(mob);
+            a.ticks(1);
+        }
+        a.hold("minecraft:shears", 1);
+        let player = a.player;
+        let world = a.world();
+        world.get_mut::<Health>(mob).unwrap().current = 0.01;
+        let runtime_id = world.get::<RuntimeId>(mob).unwrap().0 as u64;
+        for action_type in [Action::Interact, Action::Attack] {
+            let action = ItemUseOnActorInventoryTransaction {
+                runtime_id: ActorRuntimeId {
+                    actor_runtime_id: runtime_id,
+                },
+                action_type,
+                ..Default::default()
+            };
+            world
+                .resource_mut::<MobActionQueue>()
+                .0
+                .push((player, action));
+        }
+        apply_mob_actions(world);
+        assert!(world.get::<Dead>(mob).is_some(), "{identifier}");
+        // Each roll is a stack of its own until the items tick.
+        let drops = a.take_drops();
+        let stacks = |item: &str| {
+            drops
+                .iter()
+                .filter(|(drop, _)| drop.ends_with(item))
+                .count()
+        };
+        assert_eq!(stacks(once), 1, "{identifier}: {drops:?}");
+        assert_eq!(stacks(loot), 1, "{identifier}: {drops:?}");
     }
 }
 

@@ -18,6 +18,7 @@ use crate::entity::definition::apply_pending_definitions;
 use crate::entity::mob::components::{RandomLookAroundGoal, RandomStrollGoal};
 use crate::entity::mob::events::fire_event;
 use crate::entity::mob::{MobKind, spawn_mob_as};
+use crate::entity::player_life::authority::PlayerMotion;
 use crate::entity::player_life::pvp::{InputStart, Swing};
 use crate::entity::riding::{self, Boarding, mount_of, riders_of};
 use crate::registry::BlockRegistry;
@@ -598,28 +599,41 @@ fn leaving_a_falling_mount_does_not_end_the_fall() {
 }
 
 /// High above the ground a rider that gets off falls the rest by itself, and
-/// what it fell with the mount counts.
+/// what it fell with the mount counts: there is no ground there to jump from.
 #[test]
 fn a_rider_that_gets_off_in_mid_air_falls_on() {
-    let mut h = harness(Difficulty::Easy);
-    let pig = falling_ride(&mut h, 14.0);
-    fall_to(&mut h, pig, 9.0);
-    interact(&mut h, Interact::Stopriding, 0);
-    h.tick();
-    let player = h.player;
-    assert_eq!(mount_of(h.world(), player), None);
-    assert!(h.feet().y > GROUND + 6.0, "{}", h.feet());
-    assert_eq!(h.health(), 20.0, "not landed yet");
-    for _ in 0..100 {
-        h.idle();
-        if h.feet().y <= GROUND + 1e-6 {
-            break;
+    for jump in [false, true] {
+        let mut h = harness(Difficulty::Easy);
+        let pig = falling_ride(&mut h, 14.0);
+        fall_to(&mut h, pig, 9.0);
+        interact(&mut h, Interact::Stopriding, 0);
+        h.tick();
+        let player = h.player;
+        assert_eq!(mount_of(h.world(), player), None);
+        let mut height = h.feet().y;
+        assert!(height > GROUND + 6.0, "{height}");
+        assert_eq!(h.health(), 20.0, "not landed yet");
+        let controls = unastar_rules::movement::Controls {
+            jump,
+            ..Default::default()
+        };
+        for _ in 0..100 {
+            let motion = h.world().get::<PlayerMotion>(player).unwrap();
+            let mut body = motion.body;
+            let input = h.predict(&mut body, &controls, 0);
+            h.route(input);
+            h.tick();
+            let now = h.feet().y;
+            assert!(now < height, "jump {jump}: up from {height} to {now}");
+            height = now;
+            if height <= GROUND + 1e-6 {
+                break;
+            }
         }
+        // 14 blocks and the half pig it stood up by.
+        let health = h.health();
+        assert!((7.0..=10.0).contains(&health), "jump {jump}: {health}");
     }
-    h.idle();
-    // 14 blocks and the half pig it stood up by.
-    let health = h.health();
-    assert!((7.0..=10.0).contains(&health), "{health}");
 }
 
 /// Sitting down on a mount at the last moment lands the player there, and its

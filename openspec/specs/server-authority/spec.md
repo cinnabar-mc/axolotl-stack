@@ -215,6 +215,10 @@ Mounting while falling SHALL land the player on the mount. A mount's landing SHA
 - **WHEN** a mount has fallen about 10 blocks and its rider asks to get off 2 blocks above the ground
 - **THEN** the rider stands on the ground beside it and takes the damage of the whole fall
 
+#### Scenario: Jumping off a falling mount
+- **WHEN** a rider gets off a falling mount more than 3 blocks above the ground with the jump key held
+- **THEN** it does not jump and takes the damage of the whole fall when it lands
+
 #### Scenario: Mounting at the last moment
 - **WHEN** a player that has fallen about 10 blocks mounts a pig on the ground
 - **THEN** it sits on the pig and takes the damage of the fall, and its hits of that tick count as standing
