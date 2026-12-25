@@ -1257,6 +1257,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a look fills a cauldron by one of its six levels with chance 0.05 in rain and 0.1 in snow: `world.weather`
 - a mob's enchanted weapon adds what it adds in a player's hand: `crafting.enchantments`
 - a photo name over 256 characters and a player id over 64 are refused; BDS's limits are not measured: `player.books`
+- a piston pushes an actor no farther than the blocks in its way let it: `world.pistons`
 - a player joining a thunder without rain is sent 3002, as one joining a thunderstorm is, though nobody online was told of it: `world.weather`
 - a player mounts from as far as it can hit, when it sees some point of the mount: `mobs.riding`
 - a player that lands beside a bed and steps up onto it in the same input bounces as if it met the bed at the start of that input's fall (three quarters of the fall's speed, with the whole input's gravity): what BDS does there is not measured: `player.movement`

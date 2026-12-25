@@ -447,6 +447,21 @@ fn nothing_is_doubled_or_lost_in_a_list_for_both_servers() {
     play(generate(&shape), |_, _| {});
 }
 
+/// What long runs found, each cut down to the steps that matter.
+fn play_find(list: &str) {
+    play(List::parse(list).unwrap(), |_, _| {});
+}
+
+#[test]
+fn a_piston_pushes_no_mob_through_the_floor() {
+    play_find(include_str!("finds/piston_over_a_mob.steps"));
+}
+
+#[test]
+fn a_mob_at_a_wall_does_not_leave_through_it() {
+    play_find(include_str!("finds/mob_at_a_wall.steps"));
+}
+
 fn setting(name: &str, default: u64) -> u64 {
     std::env::var(name).map_or(default, |value| value.parse().expect(name))
 }
