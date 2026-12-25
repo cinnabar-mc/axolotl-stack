@@ -17,14 +17,16 @@ use super::nearby::{MobView, Nearby, PlayerView};
 use super::path::{PathBlockTable, WalkPolicy, find_path, ground_below, random_targets};
 use crate::entity::components::PhysicsBody;
 use crate::entity::goal_selector::{GoalCallbacks, GoalControls, GoalId, GoalKind, GoalSpec};
+use crate::entity::mob::combat::ram::RamWork;
 use crate::entity::mob::components::{
     AvoidMobTypeGoal, BreedGoal, BreedableConfig, ChargeAttackGoal, EatBlockGoal, EquipItemGoal,
     FleeSunGoal, FloatGoal, FloatWanderGoal, FollowParentGoal, HopAttackGoal, HopFloatGoal,
-    HopKeepJumpingGoal, HopRandomDirectionGoal, HurtByTargetGoal, LeapAtTargetGoal,
-    LookAtEntityGoal, LookAtPlayerGoal, MeleeAttackGoal, MergeWithStoneGoal, MoveTowardsTargetGoal,
-    NearestAttackableTargetGoal, PanicGoal, PickupItemsGoal, PlaceBlockGoal, RandomLookAroundGoal,
-    RandomStrollGoal, RangedAttackGoal, SwellGoal, TakeBlockGoal, TargetWhenPushedGoal, TemptGoal,
-    WakeUpFriendsGoal, WalkNavigationConfig,
+    HopKeepJumpingGoal, HopRandomDirectionGoal, HurtByTargetGoal, JumpToBlockGoal,
+    LeapAtTargetGoal, LookAtEntityGoal, LookAtPlayerGoal, MeleeAttackGoal, MergeWithStoneGoal,
+    MoveTowardsTargetGoal, NearestAttackableTargetGoal, PanicGoal, PickupItemsGoal, PlaceBlockGoal,
+    RaidGardenGoal, RamAttackGoal, RandomLookAroundGoal, RandomStrollGoal, RangedAttackGoal,
+    SelfEvent, SwellGoal, TakeBlockGoal, TargetWhenPushedGoal, TemptGoal, WakeUpFriendsGoal,
+    WalkNavigationConfig,
 };
 use crate::entity::mob::constants::{
     BREED_CHECK_TICKS, BREED_HEAD_TURN, BREED_MAX_PARTNER_DIST, BREED_SEARCH, BREED_TOUCH_DIST,
@@ -76,10 +78,16 @@ pub enum Goal {
     PlaceBlock,
     MoveTowardsTarget,
     TargetWhenPushed,
+    RaidGarden,
+    RamAttack,
+    JumpToBlock,
+    TimerFlag1,
+    TimerFlag2,
+    TimerFlag3,
 }
 
 impl Goal {
-    const ALL: [Goal; 32] = [
+    const ALL: [Goal; 38] = [
         Goal::Float,
         Goal::Panic,
         Goal::Breed,
@@ -112,6 +120,12 @@ impl Goal {
         Goal::PlaceBlock,
         Goal::MoveTowardsTarget,
         Goal::TargetWhenPushed,
+        Goal::RaidGarden,
+        Goal::RamAttack,
+        Goal::JumpToBlock,
+        Goal::TimerFlag1,
+        Goal::TimerFlag2,
+        Goal::TimerFlag3,
     ];
 
     pub fn id(self) -> GoalId {
@@ -151,9 +165,15 @@ impl Goal {
             Goal::FloatWander => GoalControls::NONE,
             Goal::ChargeAttack => GoalControls::MOVE | GoalControls::LOOK,
             Goal::LeapAtTarget => GoalControls::MOVE | GoalControls::JUMP,
+            Goal::RaidGarden | Goal::RamAttack => GoalControls::MOVE | GoalControls::LOOK,
+            Goal::JumpToBlock => GoalControls::MOVE | GoalControls::LOOK | GoalControls::JUMP,
+            Goal::TimerFlag1 | Goal::TimerFlag2 | Goal::TimerFlag3 => GoalControls::NONE,
         }
     }
 }
+
+/// The timer flag goals by slot.
+const TIMER_FLAG_GOALS: [Goal; 3] = [Goal::TimerFlag1, Goal::TimerFlag2, Goal::TimerFlag3];
 
 /// The goal specs of the mob's current composition, in a stable order.
 pub fn goal_specs(world: &World, entity: Entity, out: &mut Vec<GoalSpec>) {
@@ -356,6 +376,40 @@ pub fn goal_specs(world: &World, entity: Entity, out: &mut Vec<GoalSpec>) {
             controls: goal.controls,
         });
     }
+    let authored = [
+        (
+            Goal::RaidGarden,
+            entity
+                .get::<RaidGardenGoal>()
+                .map(|g| (g.base.priority, g.controls)),
+        ),
+        (
+            Goal::RamAttack,
+            entity
+                .get::<RamAttackGoal>()
+                .map(|g| (g.priority, g.controls)),
+        ),
+        (
+            Goal::JumpToBlock,
+            entity
+                .get::<JumpToBlockGoal>()
+                .map(|g| (g.priority, g.controls)),
+        ),
+    ];
+    let flags = super::timer_flags::authored(entity)
+        .map(|flag| flag.map(|config| (config.priority, config.controls)));
+    let authored = authored
+        .into_iter()
+        .chain(TIMER_FLAG_GOALS.into_iter().zip(flags));
+    out.extend(authored.filter_map(|(goal, authored)| {
+        let (priority, controls) = authored?;
+        Some(GoalSpec {
+            id: goal.id(),
+            kind: GoalKind::Normal,
+            priority,
+            controls,
+        })
+    }));
     let hops = [
         (
             Goal::HopFloat,
@@ -437,6 +491,16 @@ pub struct Effects {
     pub charging: Option<bool>,
     /// The leap goal started: the mob's velocity after this tick's travel.
     pub leap: Option<DVec3>,
+    /// Actor flags a goal raised or lowered, in order.
+    pub flags: Vec<(u32, bool)>,
+    /// Level sounds the mob makes at the middle of its body.
+    pub sounds: Vec<Arc<str>>,
+    /// Events a goal fires on its mob, once every mob has thought.
+    pub events: Vec<SelfEvent>,
+    /// A charge that hit something.
+    pub ram: Option<RamWork>,
+    /// The crop bitten this tick.
+    pub bite: Option<glam::IVec3>,
 }
 
 #[derive(Debug, Default)]
@@ -490,6 +554,11 @@ pub struct GoalStates {
     pub(super) hover: super::hover::HoverState,
     /// Ticks the swell goal has run.
     swell_ticks: u32,
+    pub(super) skip: super::skip::SkipState,
+    pub(super) raid: super::raid_garden::RaidState,
+    pub(super) ram: super::ram::RamState,
+    pub(super) jump: super::jump_to_block::JumpState,
+    pub(super) timer_flags: super::timer_flags::TimerFlagStates,
 }
 
 /// Everything a goal reads and writes during one mob's tick.
@@ -819,11 +888,13 @@ impl GoalCallbacks for GoalContext<'_> {
                     || hurt.is_some_and(|h| {
                         let recent = self.tick.saturating_sub(h.tick) <= PANIC_RECENT_HURT_TICKS;
                         let by_mob = attacker.is_some() && !goal.ignore_mob_damage;
+                        // `ignore_mob_damage` overrides the listed causes.
+                        let ignored = attacker.is_some() && goal.ignore_mob_damage;
                         let by_cause = goal
                             .damage_sources
                             .as_ref()
                             .is_none_or(|causes| causes.contains(&h.cause));
-                        recent && (by_mob || by_cause)
+                        recent && !ignored && (by_mob || by_cause)
                     });
                 if !triggered {
                     return false;
@@ -979,6 +1050,12 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::PlaceBlock => self.place_can_start(),
             Goal::MoveTowardsTarget => self.approach_can_start(),
             Goal::TargetWhenPushed => self.pushed_can_start(),
+            Goal::RaidGarden => self.raid_can_start(),
+            Goal::RamAttack => self.ram_can_start(),
+            Goal::JumpToBlock => self.jump_can_start(),
+            Goal::TimerFlag1 => self.timer_flag_can_start(0),
+            Goal::TimerFlag2 => self.timer_flag_can_start(1),
+            Goal::TimerFlag3 => self.timer_flag_can_start(2),
         }
     }
 
@@ -1001,6 +1078,12 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::TakeBlock | Goal::PlaceBlock => false,
             Goal::MoveTowardsTarget => self.approach_can_continue(),
             Goal::TargetWhenPushed => self.pushed_can_continue(),
+            Goal::RaidGarden => self.raid_can_continue(),
+            Goal::RamAttack => self.ram_can_continue(),
+            Goal::JumpToBlock => self.jump_can_continue(),
+            Goal::TimerFlag1 => self.timer_flag_can_continue(0),
+            Goal::TimerFlag2 => self.timer_flag_can_continue(1),
+            Goal::TimerFlag3 => self.timer_flag_can_continue(2),
             Goal::Tempt => {
                 let Some(goal) = self.config::<TemptGoal>() else {
                     return false;
@@ -1153,6 +1236,12 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::TakeBlock | Goal::PlaceBlock => {}
             Goal::MoveTowardsTarget => self.approach_start(),
             Goal::TargetWhenPushed => self.pushed_start(),
+            Goal::RaidGarden => self.raid_start(),
+            Goal::RamAttack => self.ram_start(),
+            Goal::JumpToBlock => self.jump_start(),
+            Goal::TimerFlag1 => self.timer_flag_start(0),
+            Goal::TimerFlag2 => self.timer_flag_start(1),
+            Goal::TimerFlag3 => self.timer_flag_start(2),
         }
     }
 
@@ -1204,6 +1293,12 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::EquipItem => {}
             Goal::RangedAttack => self.ranged_stop(),
             Goal::AvoidMobType => self.avoid_stop(),
+            Goal::RaidGarden => self.raid_stop(),
+            Goal::RamAttack => self.ram_stop(),
+            Goal::JumpToBlock => self.jump_stop(),
+            Goal::TimerFlag1 => self.timer_flag_stop(0),
+            Goal::TimerFlag2 => self.timer_flag_stop(1),
+            Goal::TimerFlag3 => self.timer_flag_stop(2),
         }
     }
 
@@ -1236,7 +1331,13 @@ impl GoalCallbacks for GoalContext<'_> {
             | Goal::LeapAtTarget
             | Goal::TakeBlock
             | Goal::PlaceBlock
-            | Goal::MoveTowardsTarget => {}
+            | Goal::MoveTowardsTarget
+            | Goal::TimerFlag1
+            | Goal::TimerFlag2
+            | Goal::TimerFlag3 => {}
+            Goal::RaidGarden => self.raid_tick(),
+            Goal::RamAttack => self.ram_tick(),
+            Goal::JumpToBlock => self.jump_tick(),
             Goal::WakeUpFriends => self.wake_tick(),
             Goal::Swell => {
                 self.nav.stop(self.movement);

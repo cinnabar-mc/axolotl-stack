@@ -586,3 +586,32 @@ pub const AREA_ATTACK_DAMAGE_RANGE: f32 = 0.2;
 pub const AREA_ATTACK_DAMAGE_COOLDOWN: f32 = 0.0;
 /// `play_attack_sound` true.
 pub const AREA_ATTACK_PLAY_ATTACK_SOUND: bool = true;
+
+// minecraft:entity_sensor (Mojang form `minecraft_entity_sensor.form.json`)
+
+/// `find_players_only` false.
+pub const ENTITY_SENSOR_FIND_PLAYERS_ONLY: bool = false;
+/// `relative_range` true.
+pub const ENTITY_SENSOR_RELATIVE_RANGE: bool = true;
+/// `cooldown` -1: none.
+pub const ENTITY_SENSOR_COOLDOWN: f32 = -1.0;
+/// `maximum_count` -1: no maximum.
+pub const ENTITY_SENSOR_MAXIMUM_COUNT: i32 = -1;
+/// `minimum_count` 1.
+pub const ENTITY_SENSOR_MINIMUM_COUNT: i32 = 1;
+/// `range` 10 blocks horizontally and vertically.
+pub const ENTITY_SENSOR_RANGE: [f32; 2] = [10.0, 10.0];
+/// `require_all` false.
+pub const ENTITY_SENSOR_REQUIRE_ALL: bool = false;
+/// `y_offset` 0 blocks.
+pub const ENTITY_SENSOR_Y_OFFSET: f32 = 0.0;
+
+// minecraft:genetics (Mojang form `minecraft_genetics.form.json`)
+
+/// `mutation_rate` 0.03125.
+pub const GENETICS_MUTATION_RATE: f32 = 0.03125;
+/// A gene's `mutation_rate` -1: the component's.
+pub const GENE_MUTATION_RATE: f32 = -1.0;
+/// `use_simplified_breeding`: the form publishes no default; the panda, which
+/// leaves it out, is documented to mix both parents' alleles.
+pub const GENE_USE_SIMPLIFIED_BREEDING: bool = false;

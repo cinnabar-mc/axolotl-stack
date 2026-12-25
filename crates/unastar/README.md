@@ -780,6 +780,14 @@ stand-downs and hits on BDS's ticks, and its horizontal drag in water.
 judged after the physics step (decision 0068). `water_movement` sets the
 horizontal drag in water.
 
+The rabbit, the goat and the armadillo (`src/entity/mob/tests/{rabbit,goat,armadillo,wild_facets}.rs`)
+equal their native summons. The goat's ram, falls and long jump follow the numbers of
+`docs/research/tadpole-and-vex-bds-1.26.51.md`; how the rabbit uses its two hops and what it does to a
+carrot are provisional. Their parts are shared: the skip control (`mob::ai::skip`), `raid_garden`,
+`ram_attack`, `jump_to_block`, the three timer flags, `mob::life::{entity_sensor, attack_cooldown, genetics}`.
+Horns, alleles, coats and a full rabbit's appetite are saved in the tags of BDS's records
+(`mob::life::wild_records`).
+
 The bat (`sweep.py bat --client-capture`: bats under the open sky, resting in
 one-block rooms, hurt, unroofed and approached, distilled by
 `tools/bds-sweep/mob_fixture.py` into

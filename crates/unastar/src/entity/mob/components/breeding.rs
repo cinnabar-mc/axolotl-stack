@@ -9,9 +9,11 @@ use unastar_data::actor_components::body::{
     self, BreedItem, BreedsWith, FeedItem, InheritedProperties,
 };
 
+use unastar_rules::filter::Filter;
+
 use super::common::{
-    ItemMatcher, ItemNameError, SelfEvent, SelfEventError, insert, insert_infallible, items,
-    self_event,
+    FilterError, ItemMatcher, ItemNameError, SelfEvent, SelfEventError, filter, insert,
+    insert_infallible, items, self_event,
 };
 use crate::entity::definition::{ComponentError, ComponentKindsBuilder, DefinitionError};
 use crate::entity::mob::constants;
@@ -22,16 +24,18 @@ use crate::entity::mob::life::ageing::BabyAge;
 pub enum BreedingError {
     #[error("feed result items are not implemented")]
     FeedResultItem,
-    #[error("ageable drop/transform items and interact filters are not implemented")]
+    #[error("ageable drop/transform items are not implemented")]
     AgeableExtras,
     #[error("breed result items are not implemented")]
     BreedResultItem,
-    #[error("love filters, environment requirements and pregnancy are not implemented")]
+    #[error("environment requirements and pregnancy are not implemented")]
     BreedableExtras,
     #[error(transparent)]
     Item(#[from] ItemNameError),
     #[error(transparent)]
     Event(#[from] SelfEventError),
+    #[error(transparent)]
+    Filter(#[from] FilterError),
 }
 
 impl ComponentError for BreedingError {}
@@ -53,6 +57,8 @@ pub struct AgeableConfig {
     pub pause_growth_items: Arc<[ItemMatcher]>,
     pub reset_growth_items: Arc<[ItemMatcher]>,
     pub grow_up: Option<SelfEvent>,
+    /// Must pass (the player as `other`) for the baby to take an item.
+    pub interact_filter: Option<Filter>,
 }
 
 /// `minecraft:breedable`.
@@ -65,6 +71,8 @@ pub struct BreedableConfig {
     /// Cooldown after mating, seconds.
     pub breed_cooldown: f32,
     pub extra_baby_chance: f32,
+    /// Must pass (the player as `other`) for the mob to fall in love.
+    pub love_filter: Option<Filter>,
 }
 
 /// `minecraft:offspring`.
@@ -74,6 +82,9 @@ pub struct OffspringConfig {
     pub pairs: Arc<[(Arc<str>, Arc<str>)]>,
     /// Properties copied from a parent to the baby.
     pub property_inheritance: Arc<[Arc<str>]>,
+    /// `mutation_factor.variant`: the chance that a baby draws its own
+    /// variant instead of a parent's. `None` when none is authored.
+    pub variant_mutation: Option<f32>,
 }
 
 /// Register the ageing and breeding component kinds.
@@ -115,6 +126,7 @@ pub fn register_component_kinds(
         OffspringConfig {
             pairs: pairs.into(),
             property_inheritance: property_inheritance.into(),
+            variant_mutation: b.mutation_factor.map(|factor| factor.variant),
         }
     })
 }
@@ -142,7 +154,7 @@ fn compile_ageable(b: body::Ageable) -> Result<AgeableConfig, BreedingError> {
             })
         })
         .collect::<Result<Vec<_>, BreedingError>>()?;
-    if b.drop_items.is_some() || b.transform_to_item.is_some() || b.interact_filters.is_some() {
+    if b.drop_items.is_some() || b.transform_to_item.is_some() {
         return Err(BreedingError::AgeableExtras);
     }
     Ok(AgeableConfig {
@@ -151,6 +163,7 @@ fn compile_ageable(b: body::Ageable) -> Result<AgeableConfig, BreedingError> {
         pause_growth_items: items(b.pause_growth_items.iter().flatten().map(String::as_str))?,
         reset_growth_items: items(b.reset_growth_items.iter().flatten().map(String::as_str))?,
         grow_up: b.grow_up.as_ref().map(self_event).transpose()?,
+        interact_filter: b.interact_filters.as_ref().map(filter).transpose()?,
     })
 }
 
@@ -181,7 +194,7 @@ fn compile_breedable(b: body::Breedable) -> Result<BreedableConfig, BreedingErro
             .map(Arc::from)
             .collect(),
     };
-    if b.love_filters.is_some() || b.environment_requirements.is_some() || b.causes_pregnancy {
+    if b.environment_requirements.is_some() || b.causes_pregnancy {
         return Err(BreedingError::BreedableExtras);
     }
     Ok(BreedableConfig {
@@ -190,5 +203,6 @@ fn compile_breedable(b: body::Breedable) -> Result<BreedableConfig, BreedingErro
         breeds_with: breeds_with.into(),
         breed_cooldown: b.breed_cooldown,
         extra_baby_chance: b.extra_baby_chance,
+        love_filter: b.love_filters.as_ref().map(filter).transpose()?,
     })
 }

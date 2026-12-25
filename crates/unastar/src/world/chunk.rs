@@ -1291,6 +1291,18 @@ impl Chunk {
         &self.sub_chunks[index]
     }
 
+    /// Whether the section at world height `y` may hold a block `wanted`
+    /// accepts, from its palette alone (which can list states no cell holds
+    /// any more).
+    pub(crate) fn section_may_contain(&self, y: i32, wanted: impl Fn(u32) -> bool) -> bool {
+        self.bounds.contains(&y)
+            && self.sub_chunks[((y - MIN_Y) / 16) as usize]
+                .storage
+                .palette
+                .iter()
+                .any(|&state| wanted(state))
+    }
+
     /// Insert or replace an actor, rejecting another chunk or invalid world height.
     pub fn set_block_entity(&mut self, entity: BlockEntity) -> bool {
         let [x, y, z] = entity.position();

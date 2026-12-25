@@ -5,7 +5,8 @@
 //! whose cause matches (the damage's own cause, `all`, or unset) and whose
 //! filters pass (`other` is the attacker) decides alone. Self-destruct damage
 //! bypasses the sensor. A matching trigger adjusts the damage
-//! (`(damage - damage_modifier) * damage_multiplier`); with
+//! (`(damage + damage_modifier) * damage_multiplier`: BDS 1.26.51's goats,
+//! modifier -10, took 3 from a fall of 16 blocks and 11 from 24); with
 //! `deals_damage: no` the hit is dropped entirely (no health change, hurt
 //! animation, sound or knockback); `no_but_side_effects_apply` keeps the
 //! hurt effects with zero damage. For a trigger that cancels damage the
@@ -51,7 +52,7 @@ pub fn sense(world: &mut World, target: Entity, hit: Hit) -> Sensed {
         return Sensed::Hurt { hit, after: None };
     };
     let trigger = &config.triggers[index];
-    let damage = (hit.damage - trigger.damage_modifier) * trigger.damage_multiplier;
+    let damage = (hit.damage + trigger.damage_modifier) * trigger.damage_multiplier;
     match trigger.deals {
         DealsDamageRule::Yes => Sensed::Hurt {
             hit: Hit { damage, ..hit },

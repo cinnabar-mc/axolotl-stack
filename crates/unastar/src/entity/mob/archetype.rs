@@ -123,7 +123,12 @@ fn supported_test(test: BuiltinTest, subject: Subject) -> bool {
         | BuiltinTest::BoolProperty
         | BuiltinTest::IntProperty
         | BuiltinTest::RiderCount
-        | BuiltinTest::IsRiding
+        | BuiltinTest::IsBiome
+        | BuiltinTest::OnGround
+        | BuiltinTest::OnFire
+        | BuiltinTest::IsPanicking
+        | BuiltinTest::IsLeashed
+        | BuiltinTest::ActorHealth
         | BuiltinTest::IsPersistent
         | BuiltinTest::DistanceToNearestPlayer
         | BuiltinTest::InactivityTimer
@@ -134,7 +139,9 @@ fn supported_test(test: BuiltinTest, subject: Subject) -> bool {
         | BuiltinTest::IsTemperatureValue
         | BuiltinTest::IsMissingHealth
         | BuiltinTest::InContactWithWater => subject == Subject::Self_,
-        BuiltinTest::IsSneakHeld => subject == Subject::Other,
+        BuiltinTest::IsSneakHeld | BuiltinTest::IsSprinting | BuiltinTest::WasLastHurtBy => {
+            subject == Subject::Other
+        }
         // The world's clock: the same for every subject.
         BuiltinTest::IsDaytime => true,
         BuiltinTest::IsFamily
@@ -145,6 +152,7 @@ fn supported_test(test: BuiltinTest, subject: Subject) -> bool {
         | BuiltinTest::InWater
         | BuiltinTest::IsUnderwater
         | BuiltinTest::IsVehicleFamily
+        | BuiltinTest::IsRiding
         | BuiltinTest::IsVariant
         | BuiltinTest::IsMarkVariant
         | BuiltinTest::IsSkinId => {
@@ -170,7 +178,12 @@ impl EventBindings for MobBindings {
     }
 
     fn action(&mut self, action: EventAction, _: &Value) -> Result<ActionBinding, BindingError> {
-        Err(BindingError::Action(action.key()))
+        match action {
+            // Nothing listens for vibrations (sculk sensors, wardens and
+            // allays are not implemented), so emitting one does nothing.
+            EventAction::EmitVibration => Ok(ActionBinding(0)),
+            _ => Err(BindingError::Action(action.key())),
+        }
     }
 
     fn external_event(

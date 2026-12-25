@@ -6,7 +6,7 @@ use unastar_data::actor_identifiers::ActorType;
 use super::constants::{
     ANIMAL_AMBIENT_SOUND_INTERVAL, BAT_FALL_DAMAGE_MULTIPLIER, BAT_FLIGHT_VERTICAL_FACTOR,
     BAT_REST_CHANCE, BAT_WAKE_RANGE, BLAZE_FALL_DRAG, BLAZE_HOVER, CHICKEN_FALL_DAMAGE_MULTIPLIER,
-    DEFAULT_AMBIENT_SOUND_INTERVAL, GHAST_AMBIENT_SOUND_INTERVAL, HUSK_ARMOUR_POINTS,
+    DEFAULT_AMBIENT_SOUND_INTERVAL, GHAST_AMBIENT_SOUND_INTERVAL, GOAT_HORNS, HUSK_ARMOUR_POINTS,
     MAGMA_CUBE_FALL_DAMAGE_MULTIPLIER, MAGMA_CUBE_JUMP_PER_SIZE, MOB_CHARGE_SOUND, MOB_SHOOT_SOUND,
     MOB_THROW_SOUND, NO_FALL_DAMAGE_MULTIPLIER, VEX_ARRIVAL_SLOWDOWN, VEX_PUSH_SCALE,
     VEX_WANDER_CHANCE, VEX_WANDER_SPEED, VEX_WANDER_XZ, VEX_WANDER_Y, WING_FLAP_VERTICAL_DRAG,
@@ -51,6 +51,9 @@ pub struct NativeTraits {
     /// skeleton 1, stray 2, bogged 3, parched 4) although their definitions
     /// declare no `minecraft:variant`.
     pub variant: Option<i32>,
+    /// The `GOAT_HORN_COUNT` actor data the class starts with: the horns a
+    /// goat can lose ramming (`mob::combat::ram`).
+    pub horns: Option<i32>,
     /// The slime classes (the slime and the magma cube): see
     /// [`SlimeClass`].
     pub slime: Option<SlimeClass>,
@@ -182,6 +185,10 @@ impl NativeTraits {
         let follow_range_bonus = zombie_bonuses;
         let carried_block_data = matches!(actor_type, ActorType::Enderman);
         let variant = skeleton_kind(actor_type);
+        let horns = match actor_type {
+            ActorType::Goat => Some(GOAT_HORNS),
+            _ => None,
+        };
         let bat = match actor_type {
             ActorType::Bat => Some(BatClass {
                 rest_chance: BAT_REST_CHANCE,
@@ -233,6 +240,7 @@ impl NativeTraits {
                 follow_range_bonus,
                 carried_block_data,
                 variant,
+                horns,
                 slime,
                 flight_vertical_factor,
                 bat,
@@ -264,6 +272,7 @@ impl NativeTraits {
                 follow_range_bonus,
                 carried_block_data,
                 variant,
+                horns,
                 slime,
                 flight_vertical_factor,
                 bat,
@@ -376,6 +385,9 @@ impl SpawnClass {
             | A::SnowGolem
             | A::Villager => Self::Mob,
             A::Bee
+            // The armadillo's check is not measured: taken to be the
+            // animals' (provisional).
+            | A::Armadillo
             | A::Cat
             | A::Chicken
             | A::Cow

@@ -13,11 +13,14 @@
 //! stare, teleports and carried blocks against BDS sweeps ([`enderman`]),
 //! the golems ([`golems`]), the blaze, the ghast and their fireballs
 //! ([`shooters`]), rain and lightning ([`storm`]),
-//! air, climbing and the blocks that act on mobs ([`environment`]), and
+//! air, climbing and the blocks that act on mobs ([`environment`]),
+//! the rabbit ([`rabbit`]), the goat ([`goat`]), the armadillo
+//! ([`armadillo`]) and
 //! shared behaviour checked mob by mob for every spawnable mob that uses it
-//! ([`facets`], [`spawnable_facets`]).
+//! ([`facets`], [`spawnable_facets`], [`wild_facets`]).
 
 mod anger;
+mod armadillo;
 mod bat;
 mod bds_mob;
 mod chicken;
@@ -27,12 +30,14 @@ mod drowned;
 mod enderman;
 mod environment;
 mod facets;
+mod goat;
 mod golems;
 mod hostile;
 mod interaction;
 mod passive;
 mod polar_bear;
 mod projectiles;
+mod rabbit;
 mod sensors;
 mod shooters;
 mod silverfish;
@@ -42,4 +47,5 @@ mod spawnable_facets;
 mod spider;
 mod storm;
 mod vex;
+mod wild_facets;
 mod zombie;

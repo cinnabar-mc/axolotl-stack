@@ -1,7 +1,7 @@
 # The tadpole, the vex and the goat on BDS 1.26.51
 
 Findings from sweeps of entities rounds 9 and 10. The vex is modelled (round 10, decision 0070);
-the tadpole and the goat are measured but not modelled. Only the vex runs are committed
+the goat's ram, falls and long jump are modelled from the notes below; the tadpole is measured but not modelled. Only the vex runs are committed
 (`crates/unastar/src/entity/mob/ai/testdata/bds-1.26.51-vex.json`). Re-run them with
 `tools/bds-sweep/sweep.py tadpole|vex|goat --items all --client-capture --difficulty normal`,
 and distil them with `mob_fixture.py`.
@@ -83,8 +83,10 @@ ticks). The evoker cannot spawn yet (`look_at_entity` with filters, `send_event`
 
 ## Goat
 
-Not modelled. The full blocker list is `attack_cooldown`, `behavior.jump_to_block`,
-`behavior.ram_attack` and `genetics`. `sweep.py goat` (round 10): screamer and default goats
+Modelled (`mob::ai::ram`, `mob::combat::ram`, `mob::ai::jump_to_block`); what these runs leave open
+is in the `provisional` lists of the `minecraft:goat` parity rows. The ram fits the ordinary walk: 20
+ticks standing, then 13 moves at movement 0.4 x `ram_speed` 1.8 with the 10 % a tick ramp cover the
+last 6 blocks, the twelfth of them 1.05 long. `sweep.py goat` (round 10): screamer and default goats
 summoned with `ageable_grow_up` and given their variant with `/event`.
 
 - **Ram.** `RAM_ATTACK` (flag 97) goes up 34 ticks before the hit in all eight rams (`ram`,

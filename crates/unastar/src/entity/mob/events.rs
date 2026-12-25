@@ -12,6 +12,7 @@ use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
 use thiserror::Error;
 use unastar_data::actor_components::ActorComponent;
+use unastar_rules::event::EventAction;
 use unastar_rules::filter::{BuiltinTest, Fact, FilterContext, FilterTest, Subject};
 use unastar_rules::molang::QueryId;
 use unastar_rules::molang::eval::{MolangContext, Value as MolangValue};
@@ -20,7 +21,7 @@ use super::MobKind;
 use super::archetype::MobArchetype;
 use crate::entity::EntityRandom;
 use crate::entity::components::{
-    EffectType, Effects, Health, PhysicsBody, Player, PlayerState, Position,
+    EffectType, Effects, Health, OnGround, PhysicsBody, Player, PlayerState, Position,
 };
 use crate::entity::definition::events::{
     EventContext, EventEffect, EventEvaluationError, EventHandle, EventOutcome, FilterBinding,
@@ -217,9 +218,8 @@ impl MobFacts<'_> {
 
     /// `is_snow_covered`: snow falls on the biome at the feet (its temperature
     /// is below [`SNOW_TEMPERATURE`](super::constants::SNOW_TEMPERATURE)).
-    /// Provisional and unobservable for now: only the spider's jockey events
-    /// test it, and each of their branches adds the same groups but for the
-    /// rider, which riding (not implemented) would spawn.
+    /// Provisional: it decides the coat of a rabbit, which nobody has
+    /// compared with BDS at the edge of the snow.
     fn snow_covered(&self, entity: Entity) -> Option<bool> {
         let climate = self.biome(entity)?.climate.as_ref()?;
         Some(climate.temperature < super::constants::SNOW_TEMPERATURE)
@@ -288,6 +288,23 @@ impl MobFacts<'_> {
         )
     }
 
+    /// `was_last_hurt_by`: `other` dealt the mob's last hurt, within
+    /// [`LAST_HURT_BY_TICKS`](super::constants::LAST_HURT_BY_TICKS).
+    fn last_hurt_by(&self, other: Entity) -> Option<bool> {
+        let now = self
+            .world
+            .get_resource::<crate::ecs::TickCounter>()?
+            .current;
+        Some(
+            self.world
+                .get::<super::state::LastHurt>(self.entity)
+                .is_some_and(|hurt| {
+                    hurt.attacker == Some(other)
+                        && now.saturating_sub(hurt.tick) <= super::constants::LAST_HURT_BY_TICKS
+                }),
+        )
+    }
+
     fn appearance(&self, entity: Entity, key: u32) -> Option<Fact> {
         let metadata = self.world.get::<EntityMetadata>(entity)?;
         let id = super::components::variant::appearance_id(metadata, key)?;
@@ -336,6 +353,32 @@ impl FilterContext for MobFacts<'_> {
                 let want = test.value.as_str()?;
                 Fact::Matches(self.biome_tags(entity)?.iter().any(|tag| tag == want))
             }
+            BuiltinTest::IsBiome => {
+                let want = test.value.as_str()?;
+                let name = self.biome(entity)?.identifier.as_str();
+                Fact::Matches(name == want || name.rsplit(':').next() == Some(want))
+            }
+            BuiltinTest::OnGround => {
+                Fact::Bool(self.world.get::<OnGround>(entity).is_some_and(|on| on.0))
+            }
+            BuiltinTest::OnFire => Fact::Bool(super::combat::fire::is_burning(self.world, entity)),
+            BuiltinTest::IsPanicking => Fact::Bool(
+                self.world
+                    .get::<super::ai::MobBrain>(entity)
+                    .is_some_and(super::ai::MobBrain::is_panicking),
+            ),
+            // Leads are not implemented: no mob is on one.
+            BuiltinTest::IsLeashed => Fact::Bool(false),
+            BuiltinTest::ActorHealth => {
+                Fact::Number(f64::from(self.world.get::<Health>(entity)?.current))
+            }
+            // Only players sprint.
+            BuiltinTest::IsSprinting => Fact::Bool(
+                self.world
+                    .get::<PlayerState>(entity)
+                    .is_some_and(|state| state.sprinting),
+            ),
+            BuiltinTest::WasLastHurtBy => Fact::Bool(self.last_hurt_by(entity)?),
             BuiltinTest::InLava => Fact::Bool(self.in_liquid(entity, true)?),
             BuiltinTest::IsBrightness => Fact::Number(f64::from(self.brightness(entity)?)),
             BuiltinTest::IsSnowCovered => Fact::Bool(self.snow_covered(entity)?),
@@ -370,7 +413,7 @@ impl FilterContext for MobFacts<'_> {
             },
             // Riding is not implemented: no actor ever has a rider.
             BuiltinTest::RiderCount => Fact::Number(0.0),
-            // Riding is not implemented: no mob rides anything.
+            // Riding is not implemented: nothing rides anything.
             BuiltinTest::IsRiding => Fact::Bool(false),
             BuiltinTest::HasComponent => {
                 Fact::Matches(self.has_component(entity, test.value.as_str()?)?)
@@ -591,9 +634,14 @@ fn fire_inner(
                     .expect("every mob carries ActorProperties from spawn_mob")
                     .apply(assignment, &mut PropertyMolang { rng })?;
             }
+            // Heard by nothing yet (`archetype::MobBindings`).
+            EventEffect::Action {
+                kind: EventAction::EmitVibration,
+                ..
+            } => {}
             EventEffect::Action { kind, .. } => {
                 unreachable!(
-                    "event action {} was bound, but mob archetypes bind no actions",
+                    "event action {} was bound, but mob archetypes do not bind it",
                     kind.key()
                 );
             }
