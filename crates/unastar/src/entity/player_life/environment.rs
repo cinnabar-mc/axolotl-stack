@@ -567,6 +567,7 @@ pub fn hurt_players_by_environment(
 
 /// Set `player` alight for at least `ticks` from `now`.
 pub fn ignite_player(world: &mut World, player: Entity, now: u64, ticks: u64) {
+    let ticks = crate::entity::mob::combat::enchant_armour::burn_time(world, player, ticks);
     let until_tick = world
         .get::<Burning>(player)
         .map_or(now + ticks, |burning| burning.until_tick.max(now + ticks));

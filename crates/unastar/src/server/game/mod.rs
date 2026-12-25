@@ -555,10 +555,10 @@ impl GameServer {
             .insert_resource(types::ServerWorldTemplate(world_template.clone()));
         ecs.world_mut()
             .insert_resource(ServerConfigResource(config.clone()));
-        ecs.world_mut()
-            .insert_resource(crate::command::exec::OperatorList::new(
-                config.operators.clone(),
-            ));
+        ecs.world_mut().insert_resource(
+            crate::command::exec::OperatorList::new(config.operators.clone())
+                .with_newcomers(config.default_player_permission_level),
+        );
         ecs.world_mut().insert_resource(difficulty);
         ecs.world_mut().insert_resource(game_rules);
         ecs.world_mut().insert_resource(world_time);

@@ -1,7 +1,7 @@
 //! Blocks a projectile breaks by hitting them: chorus flowers, which drop
 //! themselves, decorated pots, which fall apart into what a pickaxe makes of
 //! them, and pointed dripstone, by tridents only; and those that only feel the
-//! hit ([`touch`]).
+//! hit ([`touch`]), and what a flaming arrow lights ([`kindle`]).
 //!
 //! `projectilesCanBreakBlocks` turns it off. A player's projectile breaks what
 //! the player may break, a mob's what `mobGriefing` allows, and nobody's (a
@@ -13,6 +13,7 @@ use bevy_ecs::prelude::*;
 use glam::DVec3;
 use unastar_data::actor_identifiers::ActorType;
 
+use super::enchanted::ArrowEnchants;
 use super::incendiary::BEFORE_FACE;
 use crate::entity::components::{GameMode, Player, Velocity};
 use crate::entity::mob::MobKind;
@@ -20,6 +21,8 @@ use crate::entity::systems::BlockSource;
 use crate::registry::block::BlockId;
 use crate::server::game::blocks::destroy_block_by;
 use crate::server::game::client_packets::permissions::{Ability, may};
+use crate::server::game::explosion::light_tnt;
+use crate::server::game::item_use::on_block::light_at;
 use crate::world::rules::GameRules;
 use crate::world::weather::rule_on;
 
@@ -95,6 +98,32 @@ pub(super) fn touch(world: &mut World, projectile: Entity, at: DVec3, flight: DV
     let arrow = matches!(kind, ActorType::Arrow | ActorType::ThrownTrident);
     crate::server::game::redstone::target::struck(world, cell, at, arrow);
     crate::server::game::block_update::stepped::shot(world, cell);
+}
+
+/// A flaming `arrow` met a block at `at`: it lights TNT, which goes off under it,
+/// and campfires and candles, in which it sticks (Minecraft Wiki "Flame"; not
+/// measured on BDS). Whether the block is gone.
+pub(super) fn kindle(world: &mut World, arrow: Entity, owner: Option<Entity>, at: DVec3) -> bool {
+    let flaming = world
+        .get::<ArrowEnchants>(arrow)
+        .is_some_and(|enchants| enchants.flame);
+    let Some(owner) = owner.filter(|owner| flaming && world.get_entity(*owner).is_ok()) else {
+        return false;
+    };
+    if !allowed(world, Some(owner)) {
+        return false;
+    }
+    let flight = world
+        .get::<Velocity>(arrow)
+        .map_or(DVec3::ZERO, |velocity| velocity.0);
+    let cell = (at + flight.normalize_or_zero() * BEFORE_FACE)
+        .floor()
+        .as_ivec3();
+    if light_tnt(world, cell, owner) {
+        return true;
+    }
+    light_at(world, cell);
+    false
 }
 
 fn allowed(world: &World, owner: Option<Entity>) -> bool {

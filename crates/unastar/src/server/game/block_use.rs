@@ -372,7 +372,11 @@ pub(crate) fn used(world: &mut World, player: Entity, pos: IVec3) -> Option<bool
         // 1.26.51 `flint_and_steel_on_candle_cake`,
         // `data/measured/candles/candles_lit.json`); on a plain cake they
         // are not measured.
-        if entry.block_id() != BlockId::CAKE && held.as_deref().is_some_and(is_fire_starter) {
+        let fire_aspect = super::item_use::held(world, player)
+            .is_some_and(|(_, stack)| super::item_use::on_block::has_fire_aspect(&stack));
+        if entry.block_id() != BlockId::CAKE
+            && (fire_aspect || held.as_deref().is_some_and(is_fire_starter))
+        {
             return None;
         }
         if can_eat_cake(world, player) {

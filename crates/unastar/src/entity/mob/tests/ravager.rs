@@ -127,7 +127,7 @@ fn a_shield_stuns_a_ravager_and_it_roars() {
         // It faces the ravager, west of it, behind a raised shield.
         world.get_mut::<Rotation>(player).unwrap().yaw = 90.0;
         world.get_mut::<PlayerState>(player).unwrap().sneaking = true;
-        world.entity_mut(player).insert(SneakTicks(100));
+        world.entity_mut(player).insert(SneakTicks::sneaking(100));
         a.ticks(1);
         stunned = flag(&mut a, mob, actor_flags::STUNNED);
         if stunned {
@@ -138,7 +138,7 @@ fn a_shield_stuns_a_ravager_and_it_roars() {
     assert!(a.world().get::<MeleeAttackGoal>(mob).is_none());
     // Out of the way until it roars.
     a.world().get_mut::<PlayerState>(player).unwrap().sneaking = false;
-    a.world().entity_mut(player).insert(SneakTicks(0));
+    a.world().entity_mut(player).insert(SneakTicks::sneaking(0));
     a.move_player(place + DVec3::X * 0.5);
     let before = health(&mut a, player);
     wait(&mut a, 60, "it roars", |a| {

@@ -184,6 +184,7 @@ impl rand::RngCore for BedrockRandom {
 #[cfg(test)]
 mod tests {
     use serde::Deserialize;
+    use unastar_rules::enchanting::add_enchantment;
     use unastar_rules::ids::Enchantment;
 
     use super::*;
@@ -308,6 +309,39 @@ mod tests {
         assert_eq!(anvil_slots(entry("minecraft:book")), 0);
         assert_eq!(anvil_slots(entry("minecraft:iron_sword")), slot::SWORD);
         assert_eq!(anvil_slots(entry("minecraft:stick")), 0);
+    }
+
+    /// The enchanting table refuses these, an anvil puts the enchantments on them
+    /// whose masks have the bit of their slot.
+    #[test]
+    fn tools_the_table_refuses_take_their_books_at_an_anvil() {
+        use Enchantment::{
+            Binding, Efficiency, Fortune, Mending, Protection, SilkTouch, Unbreaking, Vanishing,
+        };
+        let taken = |item: &str| -> Vec<Enchantment> {
+            let entry = entry(&format!("minecraft:{item}"));
+            [
+                Efficiency, SilkTouch, Protection, Fortune, Unbreaking, Mending, Binding, Vanishing,
+            ]
+            .into_iter()
+            .filter(|enchantment| {
+                let added = (*enchantment, 1).into();
+                add_enchantment(&mut Vec::new(), anvil_slots(entry), added)
+            })
+            .collect()
+        };
+        assert_eq!(
+            taken("shears"),
+            [Efficiency, SilkTouch, Unbreaking, Mending, Vanishing]
+        );
+        for tool in ["shield", "flint_and_steel", "brush"] {
+            assert_eq!(taken(tool), [Unbreaking, Mending, Vanishing], "{tool}");
+        }
+        for head in ["carved_pumpkin", "zombie_head"] {
+            assert_eq!(taken(head), [Binding, Vanishing], "{head}");
+        }
+        assert_eq!(taken("compass"), [Vanishing]);
+        assert_eq!(taken("stick"), []);
     }
 
     #[test]

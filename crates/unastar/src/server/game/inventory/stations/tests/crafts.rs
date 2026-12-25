@@ -404,7 +404,7 @@ fn repair_materials_come_from_the_packs() {
 
 #[test]
 fn enchantments_merge_only_where_they_fit() {
-    use Enchantment::{Looting, Protection, Sharpness, Smite, Unbreaking};
+    use Enchantment::{Efficiency, Fortune, Looting, Protection, Sharpness, Smite, Unbreaking};
     // A lower level adds nothing, an equal one at the maximum neither.
     let merged = work(
         &enchanted(SWORD, &[(Sharpness, 5), (Unbreaking, 3)]),
@@ -433,6 +433,10 @@ fn enchantments_merge_only_where_they_fit() {
     assert_eq!(work(&stack("minecraft:book", 1), &book, None), None);
     let sword = enchanted(SWORD, &[(Sharpness, 1)]);
     assert_eq!(work(&book, &sword, None), None);
+    // Shears take a tool's enchantments, but no Fortune.
+    let tools = enchanted(BOOK, &[(Efficiency, 4), (Fortune, 3), (Unbreaking, 3)]);
+    let merged = work(&stack("minecraft:shears", 1), &tools, None).unwrap();
+    assert_eq!(levels(&merged.output), [(Efficiency, 4), (Unbreaking, 3)]);
     // A level above the maximum, from edited NBT, is cut to it.
     let edited = enchanted(BOOK, &[(Sharpness, 200)]);
     let merged = work(&stack(SWORD, 1), &edited, None).unwrap();

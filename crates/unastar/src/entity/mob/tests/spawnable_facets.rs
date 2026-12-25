@@ -2307,8 +2307,8 @@ fn far_viewers_get_each_actors_moves_at_its_own_cadence() {
 }
 
 /// Every spawn egg whose mob the server can spawn, apart from the cow, pig,
-/// chicken and zombie (replayed against BDS in `item_use::bucket_tests`), the
-/// sheep and the enderman (which may teleport away in its spawn tick): used on
+/// chicken and zombie (replayed against BDS in `item_use::bucket_tests`) and the
+/// sheep: used on
 /// the top of a grass block it spawns its mob standing there, tells the player
 /// and uses one egg.
 #[test]
@@ -2330,6 +2330,7 @@ fn spawn_eggs_spawn_their_mob_on_the_clicked_block() {
         "donkey",
         "drowned",
         "ender_dragon",
+        "enderman",
         "endermite",
         "evoker",
         "ghast",
@@ -2417,8 +2418,9 @@ fn spawn_eggs_spawn_their_mob_on_the_clicked_block() {
         assert_eq!(spawned.len(), 1, "{name}: {spawned:?}");
         assert_eq!(spawned[0].0, actor);
         let feet = spawned[0].1;
+        // By day an enderman may teleport away in the tick it appears in.
         assert!(
-            (feet - DVec3::new(7.5, SURFACE, 8.5)).abs().max_element() < 0.1,
+            name == "enderman" || (feet - DVec3::new(7.5, SURFACE, 8.5)).abs().max_element() < 0.1,
             "{name} at {feet}"
         );
         assert_eq!(held_item(&mut a).count, 1, "{name}: one egg used");

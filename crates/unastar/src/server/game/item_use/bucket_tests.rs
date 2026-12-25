@@ -28,6 +28,7 @@ use crate::entity::systems::BlockSource;
 use crate::item::test_support::stack;
 use crate::registry::BlockRegistry;
 use crate::server::game::capture_replay::{BDS_PLAYER, Record, Replay, SESSION, records};
+use crate::server::game::item_use::on_block::use_on_block;
 
 const BDS: &str = include_str!("testdata/bds-buckets-eggs.jsonl");
 
@@ -381,4 +382,53 @@ fn buckets_and_spawn_eggs_answer_like_bds() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// An empty bucket takes a lava source and powder snow and leaves air, one of a
+/// stack goes into the inventory filled.
+#[test]
+fn a_bucket_takes_lava_and_powder_snow() {
+    const AT: IVec3 = IVec3::new(2, -60, 0);
+    for (block, filled, sound) in [
+        (
+            "minecraft:lava",
+            "minecraft:lava_bucket",
+            "bucket.fill.lava",
+        ),
+        (
+            "minecraft:powder_snow",
+            "minecraft:powder_snow_bucket",
+            "bucket.fill.powder_snow",
+        ),
+    ] {
+        let mut h = Replay::new();
+        let player = h.player;
+        h.put(0, stack("minecraft:bucket", 2));
+        h.select(0);
+        h.set(AT, block);
+        h.drain();
+        assert!(use_on_block(h.world(), player, AT, 1), "{block}");
+        assert!(h.world().block_at(AT).is_some_and(|state| {
+            BlockRegistry::vanilla().is(state, crate::registry::block::BlockId::AIR)
+        }));
+        let main = h.world().get::<MainInventory>(player).unwrap();
+        let held: Vec<(String, u8)> = main
+            .0
+            .slots()
+            .iter()
+            .filter(|stack| !stack.is_empty())
+            .map(|stack| (stack.item_id().to_owned(), stack.count))
+            .collect();
+        assert_eq!(
+            held,
+            [("minecraft:bucket".to_owned(), 1), (filled.to_owned(), 1)]
+        );
+        let heard = h.drain().iter().any(|packet| {
+            matches!(packet, McpePacketData::LevelSoundEventPacket(event)
+                if event.sound_event.as_ref() == sound)
+        });
+        assert!(heard, "{sound}");
+        // Nothing is left to take.
+        assert!(!use_on_block(h.world(), player, AT, 1));
+    }
 }

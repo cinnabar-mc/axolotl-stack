@@ -69,8 +69,8 @@ fn set_on_fire_flag(world: &mut World, mob: Entity, on_fire: bool) {
     }
 }
 
-/// Set `mob` alight for at least `ticks` from now (a longer fire already
-/// burning is kept). Fire-immune and dead mobs do not catch fire, nor does a
+/// Set `mob` alight for at least `ticks` from now, less what its Fire Protection
+/// takes off (a longer fire already burning is kept). Fire-immune and dead mobs do not catch fire, nor does a
 /// vehicle that the hit before broke.
 pub fn ignite(world: &mut World, mob: Entity, ticks: u64) {
     if ticks == 0
@@ -80,6 +80,7 @@ pub fn ignite(world: &mut World, mob: Entity, ticks: u64) {
     {
         return;
     }
+    let ticks = super::enchant_armour::burn_time(world, mob, ticks);
     let now = world.resource::<TickCounter>().current;
     let burning = match world.get::<Burning>(mob).copied() {
         Some(burning) => Burning {
