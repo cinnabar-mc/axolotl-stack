@@ -21,7 +21,7 @@ use super::MobKind;
 use super::archetype::MobArchetype;
 use crate::entity::EntityRandom;
 use crate::entity::components::{
-    EffectType, Effects, Health, OnGround, PhysicsBody, Player, PlayerState, Position,
+    EffectType, Effects, OnGround, PhysicsBody, Player, PlayerState, Position,
 };
 use crate::entity::definition::events::{
     EventContext, EventEffect, EventEvaluationError, EventHandle, EventOutcome, FilterBinding,
@@ -358,7 +358,6 @@ impl FilterContext for MobFacts<'_> {
             BuiltinTest::OnGround => {
                 Fact::Bool(self.world.get::<OnGround>(entity).is_some_and(|on| on.0))
             }
-            BuiltinTest::OnFire => Fact::Bool(super::combat::fire::is_burning(self.world, entity)),
             BuiltinTest::IsPanicking => Fact::Bool(
                 self.world
                     .get::<super::ai::MobBrain>(entity)
@@ -366,9 +365,6 @@ impl FilterContext for MobFacts<'_> {
             ),
             // Leads are not implemented: no mob is on one.
             BuiltinTest::IsLeashed => Fact::Bool(false),
-            BuiltinTest::ActorHealth => {
-                Fact::Number(f64::from(self.world.get::<Health>(entity)?.current))
-            }
             // Only players sprint.
             BuiltinTest::IsSprinting => Fact::Bool(
                 self.world
@@ -416,10 +412,6 @@ impl FilterContext for MobFacts<'_> {
                 Fact::Matches(self.has_component(entity, test.value.as_str()?)?)
             }
             BuiltinTest::IsTemperatureValue => Fact::Number(f64::from(self.temperature(entity)?)),
-            BuiltinTest::IsMissingHealth => {
-                let health = self.world.get::<Health>(entity)?;
-                Fact::Bool(health.current < health.max)
-            }
             // The appearance ids the actor data carries (`components::variant`
             // and the native class values); an actor without one is not
             // answered, so the test is false.
@@ -471,7 +463,7 @@ impl FilterContext for MobFacts<'_> {
                     super::constants::RANGED_WEAPONS.contains(&stack.item_id())
                 }))
             }
-            _ => return None,
+            _ => return super::facts::fact(self.world, entity, test),
         })
     }
 }

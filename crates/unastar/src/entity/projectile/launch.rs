@@ -176,7 +176,7 @@ fn throw_held(world: &mut World, player: Entity) {
 }
 
 /// The potion a thrown potion carries: its aux value actor data.
-fn set_potion(world: &mut World, projectile: Entity, potion: i16) {
+pub(crate) fn set_potion(world: &mut World, projectile: Entity, potion: i16) {
     let mut entity = world.entity_mut(projectile);
     entity.insert(super::ProjectilePotion(potion));
     if let Some(mut metadata) = entity.get_mut::<EntityMetadata>() {

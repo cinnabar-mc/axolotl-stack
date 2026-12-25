@@ -847,6 +847,13 @@ impl GameServer {
                 .after(despawn_dead)
                 .before(tick_block_breaking),
         );
+        // Evocation fangs bite, then sink away.
+        ecs.schedule_mut().add_systems(
+            crate::entity::evocation_fang::tick_fangs
+                .in_set(EntityLogicSet)
+                .after(crate::entity::mob::combat::death::tick_dying)
+                .before(tick_block_breaking),
+        );
         // Player landings, then lava, fire, burning and the void, then the
         // air supply and drowning: the player tick, whose deaths reach the
         // clients with the tick's actor-data update.

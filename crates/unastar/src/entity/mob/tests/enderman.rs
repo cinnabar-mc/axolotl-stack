@@ -1186,3 +1186,47 @@ fn an_angry_enderman_teleports_toward_a_far_target_as_on_bds() {
         "aimed: ours {ours_aimed} of {ours_all}, BDS {bds_aimed} of {bds_all}"
     );
 }
+
+/// `follow_range` (64), `behavior.hurt_by_target`: BDS's hurt endermen kept
+/// the player that hit them as their target more than 16 blocks away (its
+/// `nearest_attackable_target` authors no radius, which does not stand for
+/// one of 16); ours keeps it 30 blocks away and lets go beyond 64.
+#[test]
+fn a_hurt_enderman_keeps_a_far_target_as_on_bds() {
+    use crate::entity::components::Health;
+    use unastar_data::actor_components::body::ActorDamageCause;
+    let bds = fixture();
+    let farthest = bds
+        .items("normal/anger-hit-")
+        .flat_map(|item| {
+            let changes = item.target_changes();
+            assert_eq!(
+                changes,
+                [(12, true)],
+                "{}: taken once, never lost",
+                item.key
+            );
+            let (taken, player) = (changes[0].0, item.player_turns[0].feet);
+            (taken..item.observed_ticks()).map(move |t| {
+                let feet = item.feet(t);
+                (feet[0] - player[0]).hypot(feet[2] - player[2])
+            })
+        })
+        .fold(0.0, f64::max);
+    assert!(farthest > 20.0, "BDS kept it up to {farthest} blocks");
+    for (distance, kept) in [(30.0, true), (100.0, false)] {
+        let mut a =
+            super::facets::arena_of(21, Difficulty::Normal, GameMode::Survival, 7, |_| None);
+        let player = a.player;
+        *a.world().get_mut::<Health>(player).unwrap() = Health::new(10_000.0);
+        let home = DVec3::new(0.5, 64.0, 0.5);
+        a.move_player(home + DVec3::Z * distance);
+        let mob = a.adult(ENDERMAN, home);
+        a.ticks(1);
+        let blow = super::raiders::hit(1.0, ActorDamageCause::EntityAttack, Some(player));
+        crate::entity::mob::combat::hurt_mob(a.world(), mob, blow);
+        a.ticks(5);
+        let target = a.world().get::<AttackTarget>(mob).map(|target| target.0);
+        assert_eq!(target, kept.then_some(player), "{distance} blocks");
+    }
+}

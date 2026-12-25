@@ -17,6 +17,7 @@ pub mod entity_sensor;
 pub mod genetics;
 pub mod infested;
 pub mod looked_at;
+pub mod naming;
 pub mod sensors;
 pub mod spawn_entity;
 pub mod split;

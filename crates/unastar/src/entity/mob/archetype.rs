@@ -125,10 +125,8 @@ fn supported_test(test: BuiltinTest, subject: Subject) -> bool {
         | BuiltinTest::IntProperty
         | BuiltinTest::RiderCount
         | BuiltinTest::OnGround
-        | BuiltinTest::OnFire
         | BuiltinTest::IsPanicking
         | BuiltinTest::IsLeashed
-        | BuiltinTest::ActorHealth
         | BuiltinTest::IsPersistent
         | BuiltinTest::DistanceToNearestPlayer
         | BuiltinTest::InactivityTimer
@@ -137,7 +135,6 @@ fn supported_test(test: BuiltinTest, subject: Subject) -> bool {
         | BuiltinTest::IsBrightness
         | BuiltinTest::IsSnowCovered
         | BuiltinTest::IsTemperatureValue
-        | BuiltinTest::IsMissingHealth
         | BuiltinTest::InContactWithWater => subject == Subject::Self_,
         BuiltinTest::IsSneakHeld | BuiltinTest::IsSprinting | BuiltinTest::WasLastHurtBy => {
             subject == Subject::Other
@@ -158,7 +155,7 @@ fn supported_test(test: BuiltinTest, subject: Subject) -> bool {
         | BuiltinTest::IsSkinId => {
             matches!(subject, Subject::Self_ | Subject::Other)
         }
-        _ => false,
+        _ => super::facts::supports(test, subject),
     }
 }
 

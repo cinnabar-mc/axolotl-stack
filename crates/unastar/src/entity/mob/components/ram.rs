@@ -10,7 +10,7 @@ use rand::Rng;
 use thiserror::Error;
 use unastar_data::actor_components::body::{self, EventTrigger, FloatRange};
 
-use super::common::{SelfEvent, SelfEventError, insert, level_sound, self_event};
+use super::common::{SelfEvent, SelfEventError, insert, self_event};
 use super::hostile::controls;
 use crate::ecs::TickCounter;
 use crate::entity::EntityRandom;
@@ -121,8 +121,8 @@ fn compile_ram(b: body::BehaviorRamAttack) -> Result<RamAttackGoal, RamError> {
         knockback_force: f64::from(b.knockback_force),
         baby_knockback_modifier: f64::from(b.baby_knockback_modifier),
         on_start: on_start.into(),
-        pre_ram_sound: level_sound(b.pre_ram_sound),
-        impact_sound: level_sound(b.ram_impact_sound),
+        pre_ram_sound: b.pre_ram_sound.sound_name().map(Arc::from),
+        impact_sound: b.ram_impact_sound.sound_name().map(Arc::from),
     })
 }
 

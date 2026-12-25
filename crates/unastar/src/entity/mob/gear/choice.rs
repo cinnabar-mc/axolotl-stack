@@ -18,16 +18,31 @@
 //!   same priority rule. `singular_pickup` refuses a second copy of what
 //!   the hand holds. `consume_item` entries are always wanted.
 //!
+//! A mob whose `shareables` name a banner (the illagers) wears it like armour
+//! ([`super::banner_slot`]) and keeps its weapon; to any other mob a banner
+//! is a hand item.
+//!
 //! `can_pickup_to_hand_or_equipment` only matters for mobs with an
 //! inventory, which no supported mob has.
 
 use bevy_ecs::prelude::*;
 use unastar_rules::ids::Enchantment;
 
-use super::{GearSlot, MobEquipment, held_slot, worn_slot};
+use super::{GearSlot, MobEquipment, banner_slot, held_slot, worn_slot};
 use crate::entity::mob::components::ShareablesConfig;
 use crate::item::ItemStack;
 use crate::item::enchant::durability_damage;
+
+/// The slot `mob` would wear `stack` in, if any.
+pub(crate) fn wears(world: &World, mob: Entity, stack: &ItemStack) -> Option<GearSlot> {
+    let item = stack.item()?;
+    worn_slot(item).or_else(|| {
+        world
+            .get::<ShareablesConfig>(mob)?
+            .entry(stack.item_id(), stack.damage)?;
+        banner_slot(item)
+    })
+}
 
 /// Whether two stacks can be one stack.
 pub(crate) fn stackable(a: &ItemStack, b: &ItemStack) -> bool {
@@ -103,7 +118,7 @@ pub fn will_pickup(world: &World, mob: Entity, item: &ItemStack, any: bool) -> b
     let equipment = world.get::<MobEquipment>(mob);
     let max_amount = entry.map_or(wants.all_items_max_amount, |e| e.max_amount);
     let hand = carried(equipment, held_slot(item.item_id()));
-    if let Some(slot) = item.item().and_then(worn_slot) {
+    if let Some(slot) = wears(world, mob, item) {
         let worn = carried(equipment, slot);
         if worn.is_empty() && wants.singular_pickup && hand.is_empty() {
             return true;
@@ -148,8 +163,12 @@ pub fn consumes(world: &World, mob: Entity, item: &ItemStack) -> bool {
 /// How many of the item actor stack `item` the mob takes: the whole stack,
 /// limited by the `shareables` entry's `max_amount` (counting what the hand
 /// already holds) and `pickup_limit`, then by the room left in a hand
-/// stack it joins.
+/// stack it joins. One banner of those it wears.
 pub fn count_to_pickup(world: &World, mob: Entity, item: &ItemStack) -> u8 {
+    let banner = item.item().and_then(banner_slot);
+    if banner.is_some() && wears(world, mob, item) == banner {
+        return item.count.min(1);
+    }
     let equipment = world.get::<MobEquipment>(mob);
     let hand = carried(equipment, held_slot(item.item_id()));
     let mut count = i32::from(item.count);

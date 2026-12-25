@@ -14,8 +14,14 @@
 //! the shooter's horizontal position ([`aim_direction`]); each axis of that
 //! unit direction gets a gaussian times [`RANGED_SPREAD_SCALE`] × the
 //! projectile's uncertainty (`uncertainty_base` less `uncertainty_multiplier`
-//! per difficulty level), and the sum times the power is its velocity. The projectile carries the shooter as its owner and the
-//! shooter's `aux_val` (a tipped arrow's potion) as `CUSTOM_DISPLAY`. The
+//! per difficulty level), and the sum times the power is its velocity.
+//! (Fitted to arrows. That a witch's potion is aimed at the same height is
+//! provisional: over 9 blocks ours lands after 11 ticks, the slowest BDS
+//! throw after 10, as one aimed 0.3 to 0.75 above the target's feet would.)
+//! A loaded crossbow gives its arrows its enchantments as a player's does
+//! ([`ArrowEnchants`], Multishot).
+//!
+//! The projectile carries the shooter as its owner and the shooter's `aux_val` (a tipped arrow's potion) as `CUSTOM_DISPLAY`. The
 //! shot sounds the unnamed [`RANGED_SHOT_SOUND`] and then the shooter's own
 //! `sound`, both at the centre of the shooter's box; a shooter that names
 //! none makes its class's shot sound, and a projectile's own `shoot_sound`
@@ -26,6 +32,7 @@ use std::sync::Arc;
 use bevy_ecs::prelude::*;
 use glam::DVec3;
 use jolyne::valentine::actor_data_i_ds as ids;
+use rand::Rng;
 use tracing::warn;
 
 use crate::entity::EntityRandom;
@@ -34,13 +41,19 @@ use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::ai::wire_actor_id;
 use crate::entity::mob::components::ShooterConfig;
 use crate::entity::mob::constants::{
-    RANGED_SHOT_CREATED_CENTRE, RANGED_SHOT_EYE_RATIO, RANGED_SHOT_FORWARD,
+    CROSSBOW_SHOT_SOUND, RANGED_SHOT_CREATED_CENTRE, RANGED_SHOT_EYE_RATIO, RANGED_SHOT_FORWARD,
     RANGED_SHOT_MIDDLE_RATIO, RANGED_SHOT_SOUND, RANGED_SPREAD_SCALE,
 };
+use crate::entity::mob::events::MobFacts;
 use crate::entity::mob::net::sound::play_level_sound;
 use crate::entity::mob::state::Dead;
 use crate::entity::mob::{MobKind, MobRegistry, spawn_mob_by};
-use crate::entity::projectile::{Anchor, ArrowPotion, ProjectileConfig, ProjectileFlight, heading};
+use crate::entity::projectile::enchanted::{ArrowEnchants, show_fire};
+use crate::entity::projectile::launch::set_potion;
+use crate::entity::projectile::{
+    Anchor, ArrowPotion, ProjectileConfig, ProjectileFlight, ProjectileRules, heading,
+};
+use crate::server::game::item_use::ranged::shot_yaws;
 use crate::world::rules::Difficulty;
 
 /// `shooter` shoots at `target` (its ranged goal's timer ran out this tick).
@@ -61,11 +74,81 @@ pub fn shoot(world: &mut World, shooter: Entity, target: Entity) {
     let Some(aim) = crate::entity::mob::ai::target_centre(world, target) else {
         return;
     };
-    let projectile = match create(world, &config.projectile, feet, shooter) {
+    let shot = choose(world, shooter, target, &config);
+    // What a loaded crossbow gives its arrows, read before it is unloaded.
+    let crossbow = crate::entity::mob::ai::crossbow::loaded(world, shooter);
+    let enchants = crossbow.as_ref().and_then(ArrowEnchants::of);
+    let yaws: &[f32] = crossbow.as_ref().map_or(&[0.0], shot_yaws);
+    let muzzle = Muzzle {
+        feet,
+        height,
+        aim,
+        power: config.power,
+    };
+    let mut launched = None;
+    for &yaw in yaws {
+        let Some(rules) = launch_shot(world, shooter, &shot, &muzzle, yaw, enchants.clone()) else {
+            break;
+        };
+        launched = Some(rules);
+    }
+    let Some(rules) = launched else {
+        return;
+    };
+
+    let centre = feet + DVec3::Y * (height / 2.0);
+    play_level_sound(world, None, centre, RANGED_SHOT_SOUND, -1);
+    if crossbow.is_some() {
+        crate::entity::mob::ai::crossbow::unload(world, shooter);
+    }
+    let native = world
+        .get::<MobKind>(shooter)
+        .and_then(|kind| kind.0.native.sounds.shot);
+    let own = if crossbow.is_some() {
+        Some(CROSSBOW_SHOT_SOUND)
+    } else {
+        config.sound.as_deref().or(native)
+    };
+    for sound in [own, rules.shoot_sound.as_deref()].into_iter().flatten() {
+        play_level_sound(world, Some(shooter), centre, sound, -1);
+    }
+    if shot.lose_target {
+        crate::entity::mob::ai::drop_target(world, shooter);
+    }
+}
+
+/// Where a shot starts and what it aims at.
+struct Muzzle {
+    /// The shooter's feet and height.
+    feet: DVec3,
+    height: f64,
+    /// The centre of the target's box.
+    aim: DVec3,
+    /// The shooter's launch speed, if it names one.
+    power: Option<f64>,
+}
+
+/// Launch one projectile of `shot`, turned `yaw` degrees from its target,
+/// with what the weapon's enchantments give an arrow. Returns its rules.
+fn launch_shot(
+    world: &mut World,
+    shooter: Entity,
+    shot: &Shot,
+    muzzle: &Muzzle,
+    yaw: f32,
+    enchants: Option<ArrowEnchants>,
+) -> Option<Arc<ProjectileRules>> {
+    let &Muzzle {
+        feet,
+        height,
+        aim,
+        power,
+    } = muzzle;
+    let projectile = match create(world, &shot.projectile, feet, shooter) {
         Ok(projectile) => projectile,
         Err(error) => {
-            warn!(%error, projectile = %config.projectile, "A mob shot failed");
-            return;
+            warn!(%error, projectile = %shot.projectile, "A mob shot failed");
+            return None;
         }
     };
     let Some(rules) = world
@@ -73,8 +156,8 @@ pub fn shoot(world: &mut World, shooter: Entity, target: Entity) {
         .map(|c| Arc::clone(&c.0))
     else {
         world.despawn(projectile);
-        warn!(projectile = %config.projectile, "A mob shot a non-projectile");
-        return;
+        warn!(projectile = %shot.projectile, "A mob shot a non-projectile");
+        return None;
     };
 
     let toward = DVec3::new(aim.x - feet.x, 0.0, aim.z - feet.z);
@@ -90,9 +173,15 @@ pub fn shoot(world: &mut World, shooter: Entity, target: Entity) {
         Anchor::EyeHeight => RANGED_SHOT_EYE_RATIO,
         Anchor::Middle => RANGED_SHOT_MIDDLE_RATIO,
     };
-    let power = config.power.unwrap_or(rules.power);
+    let power = power.unwrap_or(rules.power);
     let start = feet + forward + DVec3::Y * (height * anchor + rules.offset.y);
-    let direction = aim_direction(feet, start, aim, power, rules.gravity);
+    let straight = aim_direction(feet, start, aim, power, rules.gravity);
+    let (sin, cos) = f64::from(yaw).to_radians().sin_cos();
+    let mut direction = DVec3::new(
+        straight.x * cos - straight.z * sin,
+        straight.y,
+        straight.x * sin + straight.z * cos,
+    );
     let difficulty = world
         .get_resource::<Difficulty>()
         .copied()
@@ -100,7 +189,6 @@ pub fn shoot(world: &mut World, shooter: Entity, target: Entity) {
     let uncertainty = f64::from(
         rules.uncertainty_base - f32::from(difficulty as u8) * rules.uncertainty_multiplier,
     );
-    let mut direction = direction;
     if uncertainty > 0.0 {
         let rng = &mut world.resource_mut::<EntityRandom>().0;
         let spread = RANGED_SPREAD_SCALE * uncertainty;
@@ -119,27 +207,63 @@ pub fn shoot(world: &mut World, shooter: Entity, target: Entity) {
     if let Some(mut flight) = entity.get_mut::<ProjectileFlight>() {
         flight.owner = Some(shooter);
     }
-    if let Some(aux) = config.aux {
-        entity.insert(ArrowPotion(aux));
-    }
     if let Some(mut metadata) = entity.get_mut::<EntityMetadata>() {
         metadata.set_long(ids::OWNER, owner);
-        metadata.set_byte(ids::CUSTOM_DISPLAY, config.aux.map_or(0, |aux| aux as i8));
+    }
+    if rules.thrown_potion_effect {
+        set_potion(world, projectile, shot.aux.map_or(0, i16::from));
+    } else {
+        if let Some(aux) = shot.aux {
+            entity.insert(ArrowPotion(aux));
+        }
+        if let Some(mut metadata) = entity.get_mut::<EntityMetadata>() {
+            metadata.set_byte(ids::CUSTOM_DISPLAY, shot.aux.map_or(0, |aux| aux as i8));
+        }
+    }
+    if let Some(enchants) = enchants {
+        let flaming = enchants.flame;
+        world.entity_mut(projectile).insert(enchants);
+        if flaming {
+            show_fire(world, projectile, true);
+        }
     }
     // Its first viewers see it as shot, not as it was created.
     crate::entity::mob::net::network::record_spawn_state(world, projectile, Some(false));
+    Some(rules)
+}
 
-    let centre = feet + DVec3::Y * (height / 2.0);
-    play_level_sound(world, None, centre, RANGED_SHOT_SOUND, -1);
-    let native = world
-        .get::<MobKind>(shooter)
-        .and_then(|kind| kind.0.native.sounds.shot);
-    let sounds = [
-        config.sound.as_deref().or(native),
-        rules.shoot_sound.as_deref(),
-    ];
-    for sound in sounds.into_iter().flatten() {
-        play_level_sound(world, Some(shooter), centre, sound, -1);
+/// What this shot launches.
+struct Shot {
+    projectile: Arc<str>,
+    aux: Option<u8>,
+    lose_target: bool,
+}
+
+/// The first of the shooter's conditional projectiles whose filter and
+/// chance pass, else its default (BDS 1.26.51's witch: slowness from 8
+/// blocks, else poison, else harming).
+fn choose(world: &mut World, shooter: Entity, target: Entity, config: &ShooterConfig) -> Shot {
+    for choice in config.choices.iter() {
+        let passes = choice.filter.evaluate(&MobFacts {
+            world,
+            entity: shooter,
+            other: Some(target),
+        });
+        if passes
+            && (choice.chance >= 1.0
+                || world.resource_mut::<EntityRandom>().0.r#gen::<f32>() < choice.chance)
+        {
+            return Shot {
+                projectile: Arc::clone(&choice.projectile),
+                aux: choice.aux,
+                lose_target: choice.lose_target,
+            };
+        }
+    }
+    Shot {
+        projectile: Arc::clone(&config.projectile),
+        aux: config.aux,
+        lose_target: false,
     }
 }
 

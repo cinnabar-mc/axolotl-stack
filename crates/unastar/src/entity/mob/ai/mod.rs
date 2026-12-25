@@ -14,6 +14,7 @@ mod break_door;
 pub(crate) mod carry;
 mod climb;
 mod control;
+pub(crate) mod crossbow;
 mod eat_block;
 mod flee_sun;
 pub mod fly;
@@ -27,6 +28,7 @@ mod melee;
 pub(crate) mod nearby;
 mod path;
 mod pickup;
+mod potion;
 mod raid_garden;
 mod ram;
 mod ranged;
@@ -34,6 +36,7 @@ pub mod roost;
 pub mod sensing;
 pub mod silverfish;
 mod skip;
+pub(crate) mod spell;
 mod targeting;
 mod timer_flags;
 
@@ -167,6 +170,12 @@ struct Deferred {
     bites: Vec<(Entity, glam::IVec3)>,
     /// Events goals fire on their mobs.
     events: Vec<(Entity, SelfEvent)>,
+    /// Potions taken in hand and drunk.
+    potions: Vec<(Entity, potion::PotionWork)>,
+    /// Crossbows being loaded.
+    crossbows: Vec<(Entity, crossbow::CrossbowWork)>,
+    /// Spells: poses, sounds, fangs, summoned mobs and events.
+    spells: Vec<(Entity, spell::SpellWork)>,
 }
 
 type BrainQuery = (Entity, Ref<'static, DefinitionState>, Has<Dead>);
@@ -289,6 +298,15 @@ pub fn tick_mob_ai(
             super::life::sensors::fire(world, entity, &event, "goal");
         }
     }
+    for (entity, work) in deferred.potions.drain(..) {
+        potion::finish(world, entity, work);
+    }
+    for (entity, work) in deferred.crossbows.drain(..) {
+        crossbow::finish(world, entity, work);
+    }
+    for (entity, work) in deferred.spells.drain(..) {
+        spell::finish(world, entity, work);
+    }
     for change in deferred.target_changes.drain(..) {
         fire_target_trigger(world, change);
     }
@@ -348,7 +366,7 @@ fn think(
         step_height: physics.step_height,
         on_ground,
         liquid: living_liquid(world, Aabb::from_feet(feet, physics.width, physics.height)),
-        movement: movement_speed(mob, kind),
+        movement: (movement_speed(mob, kind) + brain.states.potion.speed_modifier()).max(0.0),
         underwater: underwater_speed(mob, kind),
         climb_speed: climb_speed(world, physics, feet),
         jump_scale: jump_scale(world, feet),
@@ -812,6 +830,15 @@ fn apply(world: &mut World, entity: Entity, output: Output, deferred: &mut Defer
             super::net::sound::play_level_sound(world, Some(entity), centre, sound, -1);
         }
     }
+    deferred
+        .potions
+        .extend(effects.potion.map(|work| (entity, work)));
+    deferred
+        .crossbows
+        .extend(effects.crossbow.map(|work| (entity, work)));
+    deferred
+        .spells
+        .extend(effects.spells.into_iter().map(|work| (entity, work)));
     if effects.swell_hiss
         && let Some(head) = super::life::anger::head(world, entity)
     {
