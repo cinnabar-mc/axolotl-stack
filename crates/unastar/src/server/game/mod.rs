@@ -899,6 +899,9 @@ impl GameServer {
                 crate::entity::mob::village::bed::tick_asleep,
                 crate::entity::mob::village::tick_dwellers,
                 crate::entity::mob::village::census::tick_villages,
+                // Bad Omen in a village, and the raids that follow.
+                crate::entity::mob::raid::omen::tick_omens,
+                crate::entity::mob::raid::tick_raids,
             )
                 .chain()
                 .in_set(EntityLogicSet)

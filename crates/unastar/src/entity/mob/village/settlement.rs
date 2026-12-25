@@ -234,6 +234,11 @@ impl Village {
         &self.villagers
     }
 
+    /// The beds, job sites and bells its villagers claim.
+    pub fn places(&self) -> &[IVec3] {
+        &self.places
+    }
+
     pub fn defenders(&self) -> &[Entity] {
         &self.defenders
     }
@@ -319,6 +324,17 @@ impl Villages {
     pub fn is_near(&self, block: IVec3, margin: i32) -> bool {
         self.bounds()
             .any(|(_, bounds)| bounds.grown(margin).contains(block))
+    }
+
+    /// The village with the border nearest to `block`, at most `range` blocks
+    /// off if that is given.
+    pub fn closest(&self, block: IVec3, range: Option<f64>) -> Option<&Village> {
+        self.villages
+            .values()
+            .map(|village| (village.bounds.gap(block).as_dvec3().length(), village))
+            .filter(|(gap, _)| range.is_none_or(|range| *gap <= range))
+            .min_by(|(a, _), (b, _)| a.total_cmp(b))
+            .map(|(_, village)| village)
     }
 
     fn bounds(&self) -> impl Iterator<Item = (VillageId, Bounds)> {

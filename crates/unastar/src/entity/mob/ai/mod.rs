@@ -62,6 +62,7 @@ mod potion;
 mod pounce;
 mod prioritized;
 mod raid_garden;
+mod raider;
 mod ram;
 mod ranged;
 mod ride_tamed;

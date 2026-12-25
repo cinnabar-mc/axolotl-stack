@@ -885,7 +885,8 @@ sweep measured (`docs/research/witch-bds-1.26.51.md`, `src/entity/mob/tests/witc
 The vindicator, the pillager (`mob::ai::crossbow`) and the evoker (`mob::ai::spell`,
 its fangs in `entity::evocation_fang`) follow their vanilla definitions; their summons
 match BDS, but how they fight was never swept: the provisional values are in their
-parity rows. Raids are not implemented, so nobody celebrates or heals a raider.
+parity rows. A player with Bad Omen in a village brings a raid on it (`mob::raid`,
+decision 0131); ravagers do not come yet.
 Pillager patrols follow their vanilla spawn rule (`spawning::delayed`): a captain
 walks across the land and its followers with it (`mob::ai::patrol`).
 

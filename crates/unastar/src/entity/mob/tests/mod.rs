@@ -29,7 +29,7 @@
 //! family ([`horses`]), what the camels and llamas do ([`pack_animals`]), the
 //! villager ([`villager`]), trading with it ([`trading`]) and its village
 //! ([`village_life`]), the wandering trader ([`wanderer`]), pillager patrols
-//! ([`patrols`]), and
+//! ([`patrols`]), raids ([`raids`]), and
 //! shared behaviour checked mob by mob for every spawnable mob that uses it
 //! ([`facets`], [`spawnable_facets`], [`wild_facets`], [`shore_facets`],
 //! [`pack_facets`]).
@@ -72,6 +72,7 @@ mod polar_bear;
 mod projectiles;
 mod rabbit;
 mod raiders;
+mod raids;
 mod riding;
 mod sensors;
 mod shooters;

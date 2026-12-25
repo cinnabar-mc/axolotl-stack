@@ -43,6 +43,7 @@ pub mod mounts;
 pub mod native;
 pub mod net;
 pub mod persistence;
+pub mod raid;
 pub mod state;
 pub mod trade;
 pub mod village;

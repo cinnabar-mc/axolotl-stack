@@ -28,6 +28,7 @@ use crate::entity::goal_selector::{GoalKind, GoalSpec};
 use crate::entity::mob::MobKind;
 use crate::entity::mob::components::SelfEvent;
 use crate::entity::mob::components::patrol::{FollowCaptainGoal, HoldGroundGoal, RandomBlockGoal};
+use crate::entity::mob::components::raider::{CelebrateGoal, MoveToVillageGoal};
 use crate::entity::mob::constants::{GO_HOME_LEG, RAID_HEAD_TURN};
 use crate::entity::mob::events::fire_named;
 use crate::entity::mob::state::{AttackTarget, Dead};
@@ -61,7 +62,8 @@ pub struct Alarm {
     pub event: Option<SelfEvent>,
 }
 
-/// The patrol goals of `entity`'s composition.
+/// The patrol's and the raider's goals (`super::raider`) of `entity`'s
+/// composition.
 pub(super) fn goal_specs(entity: EntityRef<'_>, out: &mut Vec<GoalSpec>) {
     let goals = [
         entity
@@ -73,6 +75,12 @@ pub(super) fn goal_specs(entity: EntityRef<'_>, out: &mut Vec<GoalSpec>) {
         entity
             .get::<RandomBlockGoal>()
             .map(|g| (Goal::RandomBlock, g.priority, g.controls)),
+        entity
+            .get::<MoveToVillageGoal>()
+            .map(|g| (Goal::MoveToVillage, g.priority, g.controls)),
+        entity
+            .get::<CelebrateGoal>()
+            .map(|g| (Goal::Cheer, g.priority, g.controls)),
     ];
     out.extend(
         goals
@@ -221,13 +229,9 @@ impl GoalContext<'_> {
             );
             self.states.patrol.place = Some(feet + away);
         }
-        let Some(way) = self.states.patrol.place.map(|place| place - feet) else {
-            return false;
-        };
-        let way = way.with_y(0.0).clamp_length_max(GO_HOME_LEG);
-        let found = [1.0, 0.75, 0.5]
-            .into_iter()
-            .any(|share| self.path_toward(feet + way * share));
+        // The land may lie higher or lower there: each leg starts from here.
+        let place = self.states.patrol.place;
+        let found = place.is_some_and(|place| self.leg_toward(place.with_y(feet.y)));
         if !found {
             self.states.patrol.place = None;
             self.states.patrol.walk_at = self.tick + NO_WAY_TICKS;

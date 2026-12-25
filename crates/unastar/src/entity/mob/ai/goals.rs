@@ -18,6 +18,7 @@ use super::path::{PathBlockTable, WalkPolicy, find_path, ground_below, random_ta
 use crate::entity::components::PhysicsBody;
 use crate::entity::goal_selector::{GoalCallbacks, GoalControls, GoalId, GoalKind, GoalSpec};
 use crate::entity::mob::combat::ram::RamWork;
+use crate::entity::mob::components::raider::CelebrateGoal;
 use crate::entity::mob::components::village_life::DefendVillageGoal;
 use crate::entity::mob::components::{
     AdmireItemGoal, AvoidBlockGoal, AvoidMobTypeGoal, BarterGoal, BreedGoal, BreedableConfig,
@@ -143,6 +144,8 @@ pub enum Goal {
     FollowCaptain,
     HoldGround,
     RandomBlock,
+    MoveToVillage,
+    Cheer,
     MoveToWater,
     MoveToLand,
     LayEgg,
@@ -183,7 +186,7 @@ pub enum Goal {
 }
 
 impl Goal {
-    const ALL: [Goal; 124] = [
+    const ALL: [Goal; 126] = [
         Goal::Float,
         Goal::Panic,
         Goal::Breed,
@@ -273,6 +276,8 @@ impl Goal {
         Goal::FollowCaptain,
         Goal::HoldGround,
         Goal::RandomBlock,
+        Goal::MoveToVillage,
+        Goal::Cheer,
         Goal::MoveToWater,
         Goal::MoveToLand,
         Goal::LayEgg,
@@ -362,7 +367,9 @@ impl Goal {
             | Goal::TradeInterest
             | Goal::FollowCaptain
             | Goal::HoldGround
-            | Goal::RandomBlock => GoalControls::NONE,
+            | Goal::RandomBlock
+            | Goal::MoveToVillage
+            | Goal::Cheer => GoalControls::NONE,
             Goal::StayWhileSitting
             | Goal::FollowOwner
             | Goal::TeleportToOwner
@@ -1070,6 +1077,7 @@ pub struct GoalStates {
     pub(super) potion: super::potion::DrinkState,
     pub(super) interest: super::interest::InterestState,
     pub(super) patrol: super::patrol::PatrolState,
+    pub(super) raider: super::raider::RaiderState,
     pub(super) crossbow: super::crossbow::CrossbowState,
     pub(super) summon: super::spell::SpellState,
     pub(super) send_event: super::spell::SpellState,
@@ -1709,6 +1717,8 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::FollowCaptain => self.captain_can_start(),
             Goal::HoldGround => self.hold_can_start(),
             Goal::RandomBlock => self.random_block_can_start(),
+            Goal::MoveToVillage => self.to_village_can_start(),
+            Goal::Cheer => self.config::<CelebrateGoal>().is_some(),
             Goal::ChargeHeldItem => self.load_can_start(),
             Goal::SummonEntity => self.summon_can_start(),
             Goal::SendEvent => self.send_event_can_start(),
@@ -1857,6 +1867,8 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::FollowCaptain => self.captain_can_continue(),
             Goal::HoldGround => self.hold_can_continue(),
             Goal::RandomBlock => self.random_block_can_continue(),
+            Goal::MoveToVillage => self.to_village_can_continue(),
+            Goal::Cheer => self.cheer_can_continue(),
             Goal::ChargeHeldItem => self.load_can_start(),
             Goal::SummonEntity => self.summon_can_continue(),
             Goal::SendEvent => self.send_event_can_continue(),
@@ -2057,6 +2069,8 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::FollowCaptain => self.captain_start(),
             Goal::HoldGround => self.nav.stop(self.movement),
             Goal::RandomBlock => self.random_block_start(),
+            Goal::MoveToVillage => self.to_village_start(),
+            Goal::Cheer => self.cheer_start(),
             Goal::ChargeHeldItem => self.load_start(),
             Goal::SummonEntity => self.summon_start(),
             Goal::SendEvent => self.send_event_start(),
@@ -2262,7 +2276,10 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::DrinkMilk => self.milk_stop(),
             Goal::TradeInterest => self.interest_stop(),
             Goal::HoldGround => {}
-            Goal::FollowCaptain | Goal::RandomBlock => self.nav.stop(self.movement),
+            Goal::FollowCaptain | Goal::RandomBlock | Goal::MoveToVillage => {
+                self.nav.stop(self.movement)
+            }
+            Goal::Cheer => self.cheer_stop(),
             Goal::ChargeHeldItem => self.load_stop(),
             Goal::SummonEntity => self.summon_stop(),
             Goal::SendEvent => self.send_event_stop(),
@@ -2409,7 +2426,8 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::TradeInterest => self.interest_tick(),
             Goal::FollowCaptain => self.captain_tick(),
             Goal::HoldGround => self.hold_tick(),
-            Goal::RandomBlock => {}
+            Goal::RandomBlock | Goal::MoveToVillage => {}
+            Goal::Cheer => self.cheer_tick(),
             Goal::ChargeHeldItem => self.load_tick(),
             Goal::SummonEntity => self.summon_tick(),
             Goal::SendEvent => self.send_event_tick(),

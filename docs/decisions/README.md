@@ -98,5 +98,6 @@ documents and still appear in code comments and research docs; the table maps th
 | [0112](0112-give-operator-rights-to-proven-accounts-only.md) | Give operator rights to proven accounts only, and only from the console | 2026-12-24 | proposed | |
 | [0114](0114-choose-rules-and-protection-not-single-switches.md) | Let a server choose its rules and its protection tier, not one switch per glitch | 2026-12-24 | accepted | |
 | [0129](0129-let-villagers-carry-their-villages-memory.md) | Build a village from its villagers' claims, and let them carry its memory | 2026-12-25 | proposed | |
+| [0131](0131-run-a-raid-in-memory-beside-its-village.md) | Run a raid in memory beside its village, with ordinary mobs as raiders | 2026-12-25 | proposed | |
 
 Proposed records await the owner's approval; their work is an open OpenSpec change anyone can pick up.

@@ -68,6 +68,7 @@ pub mod piglin;
 pub mod potion;
 pub mod prioritized;
 pub mod raid_garden;
+pub mod raider;
 pub mod ram;
 pub mod ranged;
 pub mod riding;
@@ -278,26 +279,16 @@ pub const ACCEPTED_WITHOUT_BEHAVIOUR: &[(ActorComponent, &str)] = &[
         "a tamed cat does not look for chests, beds and furnaces to sit on",
     ),
     (
-        ActorComponent::BehaviorCelebrate,
-        "raiders celebrate a lost raid, and raids are not implemented; \
-         `start_celebrating` alone changes nothing",
-    ),
-    (
-        ActorComponent::BehaviorMoveToVillage,
-        "raids are not implemented; only raiders use the goal",
-    ),
-    (
         ActorComponent::BehaviorStrollTowardsVillage,
         "a fox does not stroll to a village at night",
     ),
     (
         ActorComponent::CanJoinRaid,
-        "raids are not implemented; there is none to join",
+        "only the mobs a wave brings are in a raid; others near it do not join",
     ),
     (
         ActorComponent::BehaviorHide,
-        "villagers do not hide in a house when a bell rings: raids are not \
-         implemented",
+        "villagers do not hide in a house when a bell rings or a raid comes",
     ),
     (
         ActorComponent::Hide,
@@ -305,7 +296,7 @@ pub const ACCEPTED_WITHOUT_BEHAVIOUR: &[(ActorComponent, &str)] = &[
     ),
     (
         ActorComponent::BehaviorCelebrateSurvive,
-        "villagers celebrate a raid they survived, and raids are not implemented",
+        "villagers do not celebrate a raid they survived",
     ),
     (
         ActorComponent::BehaviorMoveOutdoors,
@@ -378,8 +369,6 @@ pub fn register_component_kinds(
     inert::<bodies::OnWakeWithOwner>(builder)?;
     inert::<bodies::BehaviorDropItemFor>(builder)?;
     inert::<bodies::BehaviorOcelotSitOnBlock>(builder)?;
-    inert::<bodies::BehaviorCelebrate>(builder)?;
-    inert::<bodies::BehaviorMoveToVillage>(builder)?;
     inert::<bodies::CanJoinRaid>(builder)?;
     inert::<bodies::BehaviorHide>(builder)?;
     inert::<bodies::Hide>(builder)?;
@@ -398,6 +387,7 @@ pub fn register_component_kinds(
     fox::register_component_kinds(builder)?;
     panda::register_component_kinds(builder)?;
     patrol::register_component_kinds(builder)?;
+    raider::register_component_kinds(builder)?;
     dig::register_component_kinds(builder)?;
     scheduler::register_component_kinds(builder)?;
     ranged::register_component_kinds(builder)?;

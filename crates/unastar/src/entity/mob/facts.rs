@@ -21,6 +21,7 @@ use super::ai::Candidate;
 use super::components::Home;
 use super::components::color::color_of;
 use super::constants::{DYE_ITEMS, FIRE_IMMUNE_CAUSES, HURT_TICKS, MAGMA_BLOCK};
+use super::raid::Raider;
 use super::state::{AttackTarget, LastHurt};
 use super::trade::Trades;
 use crate::entity::components::{EffectType, Effects, Health, Player, PlayerState, Position};
@@ -147,8 +148,7 @@ pub(super) fn fact(world: &World, entity: Entity, test: &FilterTest) -> Option<F
                 .is_none_or(|chunks| chunks.dimension() == OVERWORLD_DIMENSION),
         ),
         BuiltinTest::Weather => Fact::Matches(is_weather(world, test.value.as_str()?)),
-        // Raids are not implemented: no actor is ever part of one.
-        BuiltinTest::IsRaider => Fact::Bool(false),
+        BuiltinTest::IsRaider => Fact::Bool(world.get::<Raider>(entity).is_some()),
         _ => return None,
     })
 }
