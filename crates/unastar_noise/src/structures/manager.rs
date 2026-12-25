@@ -12,7 +12,7 @@
 use super::context::StructureContext;
 use super::placement::is_structure_chunk;
 use super::rings::RingPositions;
-use super::start::{GenContext, StructureStart};
+use super::start::{GenContext, Placed, StructureStart};
 use super::transform::BoundingBox;
 use crate::features::decorate::StepHook;
 use crate::features::random::{FeatureRandom, LegacyRandom};
@@ -22,6 +22,10 @@ use std::sync::{Arc, Mutex};
 
 /// Starts that originate in one chunk, in set order.
 pub type ChunkStarts = Arc<Vec<StructureStart>>;
+
+/// What starts in a chunk of a structure set: seed, name of the set, chunk x and
+/// z.
+pub type PlacementRule = fn(i64, &str, i32, i32) -> Option<Placed>;
 
 /// Structure generation state of one dimension.
 pub struct StructureManager {
@@ -33,6 +37,8 @@ pub struct StructureManager {
     empty_starts: ChunkStarts,
     /// Structure indices per generation step, in registry order.
     step_structures: [Vec<u16>; 11],
+    /// Another edition's placement (see [`Self::placed_by`]).
+    placement: Option<PlacementRule>,
 }
 
 impl StructureManager {
@@ -58,7 +64,14 @@ impl StructureManager {
             cache: Mutex::new(HashMap::new()),
             empty_starts: Arc::new(Vec::new()),
             step_structures,
+            placement: None,
         }
+    }
+
+    /// Starts structures where `rule` says in place of Java's own placement.
+    pub fn placed_by(mut self, rule: PlacementRule) -> Self {
+        self.placement = Some(rule);
+        self
     }
 
     /// The chunk of the nearest stronghold to a block, by the placement alone;
@@ -84,6 +97,17 @@ impl StructureManager {
         let _stage = crate::profile::scope(crate::profile::Stage::StructureStarts);
         let mut out = Vec::new();
         for &set in &self.possible_sets {
+            let def = &super::generated::STRUCTURE_SETS[set];
+            if let Some(rule) = self.placement {
+                let start = rule(ctx.seed(), def.name, cx, cz).and_then(|placed| {
+                    let index = (super::generated::STRUCTURES.iter())
+                        .position(|structure| structure.name == placed.structure)
+                        .unwrap_or_else(|| panic!("no structure is named {}", placed.structure));
+                    try_generate(ctx, index as u16, cx, cz, Some(placed))
+                });
+                out.extend(start);
+                continue;
+            }
             if !is_structure_chunk(&self.rings, set, ctx, cx, cz) {
                 continue;
             }
@@ -158,6 +182,7 @@ impl StructureManager {
             manager: self,
             ctx,
             chunk: (cx, cz),
+            margin: 0,
             refs,
         }
     }
@@ -173,7 +198,7 @@ pub(super) fn start_of_set(
 ) -> Option<StructureStart> {
     let def = &super::generated::STRUCTURE_SETS[set];
     if let [(structure, _)] = def.structures {
-        return try_generate(ctx, *structure, cx, cz);
+        return try_generate(ctx, *structure, cx, cz, None);
     }
     let mut entries: Vec<(u16, i32)> = def.structures.to_vec();
     let mut random = LegacyRandom::new(0);
@@ -190,7 +215,7 @@ pub(super) fn start_of_set(
             }
         }
         let (structure, weight) = entries[k];
-        if let Some(start) = try_generate(ctx, structure, cx, cz) {
+        if let Some(start) = try_generate(ctx, structure, cx, cz, None) {
             return Some(start);
         }
         entries.remove(k);
@@ -205,9 +230,11 @@ fn try_generate(
     structure: u16,
     cx: i32,
     cz: i32,
+    placed: Option<Placed>,
 ) -> Option<StructureStart> {
     let def = &super::generated::STRUCTURES[structure as usize];
     let mut g = GenContext::new(ctx, def, cx, cz);
+    g.placed = placed;
     let stub = super::kinds::find_generation_point(&mut g)?;
     let p = stub.position;
     let biome = ctx.noise_biome(p.x >> 2, p.y >> 2, p.z >> 2);
@@ -223,7 +250,19 @@ pub struct StructureStepHook<'a> {
     manager: &'a StructureManager,
     ctx: &'a dyn StructureContext,
     chunk: (i32, i32),
+    /// Blocks around the chunk that are placed too.
+    margin: i32,
     refs: Vec<(ChunkStarts, usize)>,
+}
+
+impl StructureStepHook<'_> {
+    /// Also places what lies up to `margin` blocks around the chunk, for a caller
+    /// that decorates chunks one by one and keeps only the chunk's own blocks: a
+    /// piece settles the shapes at the border as if it stood there whole.
+    pub fn with_margin(mut self, margin: i32) -> Self {
+        self.margin = margin;
+        self
+    }
 }
 
 impl<W: FeatureWorld> StepHook<W> for StructureStepHook<'_> {
@@ -238,12 +277,12 @@ impl<W: FeatureWorld> StepHook<W> for StructureStepHook<'_> {
         let (cx, cz) = self.chunk;
         // `getWritableArea`: the chunk column from min_y + 1.
         let chunk_box = BoundingBox::new(
-            cx * 16,
+            cx * 16 - self.margin,
             world.min_y() + 1,
-            cz * 16,
-            cx * 16 + 15,
+            cz * 16 - self.margin,
+            cx * 16 + 15 + self.margin,
             world.max_y() - 1,
-            cz * 16 + 15,
+            cz * 16 + 15 + self.margin,
         );
         for (m, &structure) in self.manager.step_structures[step].iter().enumerate() {
             rng.set_feature_seed(decoration_seed, m as i32, step as i32);
@@ -525,6 +564,35 @@ mod tests {
 
     fn name(s: &StructureStart) -> &'static str {
         s.def().name
+    }
+
+    /// A rule of its own decides alone where and which structure starts.
+    #[test]
+    fn another_placement_takes_the_place_of_javas() {
+        use crate::features::generated::NETHER_BIOMES;
+        let ctx = Plains {
+            seed: 12345,
+            biome: biome_index("minecraft:nether_wastes").unwrap(),
+        };
+        let manager = StructureManager::new(NETHER_BIOMES).placed_by(|_, set, x, z| {
+            (set == "minecraft:nether_complexes" && (x, z) == (3, -2)).then(|| Placed {
+                structure: "minecraft:fortress",
+                random: Box::new(LegacyRandom::new(1)),
+                quarter_turns: 0,
+                first: 0,
+            })
+        });
+        for cx in -40..40 {
+            for cz in -40..40 {
+                let starts = manager.starts_in_chunk(&ctx, cx, cz);
+                let names: Vec<_> = starts.iter().map(name).collect();
+                let expected: &[&str] = match (cx, cz) {
+                    (3, -2) => &["minecraft:fortress"],
+                    _ => &[],
+                };
+                assert_eq!(names, expected, "({cx}, {cz})");
+            }
+        }
     }
 
     /// Over a 12x12 region grid of chunks, plains villages appear about once per

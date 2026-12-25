@@ -564,7 +564,7 @@ fn is_air_or_lava_ocean<W: FeatureWorld + ?Sized>(
 }
 
 /// `BasaltColumnsFeature.canPlaceAt`.
-fn column_can_place_at<W: FeatureWorld + ?Sized>(
+pub fn column_can_place_at<W: FeatureWorld + ?Sized>(
     world: &mut W,
     sea_level: i32,
     pos: BlockPos,
