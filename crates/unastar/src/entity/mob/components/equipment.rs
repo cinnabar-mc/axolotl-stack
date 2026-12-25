@@ -37,9 +37,7 @@ pub enum EquipmentError {
     Tags(String, String),
     #[error("`slot.armor.body` drop chances need body armour, which no supported mob wears")]
     BodySlot,
-    #[error(
-        "shareables `{0}` needs an inventory, admiring or bartering, none of which is implemented"
-    )]
+    #[error("shareables `{0}` is not implemented")]
     ShareableFeature(&'static str),
 }
 
@@ -82,6 +80,12 @@ pub struct ShareableEntry {
     pub surplus_amount: i32,
     /// The item is used up on pickup instead of being equipped.
     pub consume_item: bool,
+    /// The mob admires the item before it keeps it (`mob::ai::admire`).
+    pub admire: bool,
+    /// Once admired, the item pays for a trade (`mob::ai::barter`).
+    pub barter: bool,
+    /// The item goes to the mob's `minecraft:inventory`.
+    pub stored_in_inventory: bool,
 }
 
 /// `minecraft:shareables`: the wanted items in authored order (the first
@@ -162,7 +166,10 @@ pub fn register_component_kinds(
             excluded: matchers(&b.excluded_items, &registry)?,
         })
     })?;
-    insert(builder, compile_shareables)?;
+    let registry = Arc::clone(items);
+    insert(builder, move |b: body::Shareables| {
+        compile_shareables(b, &registry)
+    })?;
     let registry = Arc::clone(items);
     builder.register(
         move |b: body::BehaviorPickupItems| compile_pickup(b, &registry).map_err(Into::into),
@@ -197,15 +204,40 @@ fn compile_equipment(b: body::Equipment) -> Result<EquipmentConfig, EquipmentErr
     })
 }
 
-fn compile_shareables(b: body::Shareables) -> Result<ShareablesConfig, EquipmentError> {
-    let items = b
+/// `matcher` with a legacy item name (`minecraft:horsearmorgold`,
+/// `minecraft:skull:1`) resolved to the item it means today: the measured
+/// identities, else the item its `descriptionId` names.
+fn modern(matcher: ItemMatcher, authored: &str, items: &ItemRegistry) -> ItemMatcher {
+    if items.get_by_name(&matcher.identifier).is_some() {
+        return matcher;
+    }
+    if let Some(identity) = items.resolve_identity(authored)
+        && let Some(entry) = items.get(identity.id)
+    {
+        return ItemMatcher {
+            identifier: Arc::from(entry.identifier()),
+            aux: identity.data,
+        };
+    }
+    match items.by_legacy_name(&matcher.identifier) {
+        Some(entry) => ItemMatcher {
+            identifier: Arc::from(entry.identifier()),
+            aux: matcher.aux,
+        },
+        None => matcher,
+    }
+}
+
+fn compile_shareables(
+    b: body::Shareables,
+    items: &ItemRegistry,
+) -> Result<ShareablesConfig, EquipmentError> {
+    let entries = b
         .items
         .iter()
         .map(|item| {
             for (set, feature) in [
-                (item.admire, "admire"),
-                (item.barter, "barter"),
-                (item.stored_in_inventory, "stored_in_inventory"),
+                (item.barter && !item.admire, "barter without admire"),
                 (item.pickup_only, "pickup_only"),
                 (item.craft_into.is_some(), "craft_into"),
             ] {
@@ -214,18 +246,21 @@ fn compile_shareables(b: body::Shareables) -> Result<ShareablesConfig, Equipment
                 }
             }
             Ok(ShareableEntry {
-                item: ItemMatcher::parse(&item.item)?,
+                item: modern(ItemMatcher::parse(&item.item)?, &item.item, items),
                 priority: item.priority,
                 max_amount: item.max_amount,
                 pickup_limit: item.pickup_limit,
                 want_amount: item.want_amount,
                 surplus_amount: item.surplus_amount,
                 consume_item: item.consume_item,
+                admire: item.admire,
+                barter: item.barter,
+                stored_in_inventory: item.stored_in_inventory,
             })
         })
         .collect::<Result<Vec<_>, EquipmentError>>()?;
     Ok(ShareablesConfig {
-        items: items.into(),
+        items: entries.into(),
         all_items: b.all_items,
         all_items_max_amount: b.all_items_max_amount,
         all_items_want_amount: b.all_items_want_amount,
@@ -349,7 +384,7 @@ mod tests {
             ]
         }))
         .unwrap();
-        let wants = compile_shareables(shareables).unwrap();
+        let wants = compile_shareables(shareables, &items).unwrap();
         assert_eq!(wants.entry("minecraft:iron_sword", 0).unwrap().priority, 2);
         assert!(wants.entry("minecraft:stone_sword", 0).is_none());
 
@@ -358,9 +393,27 @@ mod tests {
         }))
         .unwrap();
         assert!(matches!(
-            compile_shareables(barter),
-            Err(EquipmentError::ShareableFeature("barter"))
+            compile_shareables(barter, &items),
+            Err(EquipmentError::ShareableFeature("barter without admire"))
         ));
+
+        // The piglin's list names some items by their legacy names.
+        let legacy: body::Shareables = serde_json::from_value(serde_json::json!({
+            "items": [
+                {"item": "minecraft:horsearmorgold"},
+                {"item": "minecraft:appleEnchanted"},
+                {"item": "minecraft:speckled_melon"}
+            ]
+        }))
+        .unwrap();
+        let wants = compile_shareables(legacy, &items).unwrap();
+        for item in [
+            "minecraft:golden_horse_armor",
+            "minecraft:enchanted_golden_apple",
+            "minecraft:glistering_melon_slice",
+        ] {
+            assert!(wants.entry(item, 0).is_some(), "{item}");
+        }
     }
 
     /// The skeleton's `excluded_items: [{"tags": "q.all_tags('minecraft:is_spear')"}]`

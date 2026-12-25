@@ -14,6 +14,7 @@
 
 pub mod ambient;
 pub mod angry;
+pub mod avoid_block;
 pub mod bandwidth;
 pub mod blocks;
 pub mod body;
@@ -33,6 +34,8 @@ pub mod flight;
 pub mod genetics;
 pub mod goals;
 pub mod golem;
+pub mod group;
+pub mod home;
 pub mod hostile;
 pub mod hurt_on_condition;
 pub mod interact;
@@ -44,7 +47,9 @@ pub mod looked_at;
 pub mod loot;
 pub mod movement;
 pub mod ocelot;
+pub mod piglin;
 pub mod potion;
+pub mod prioritized;
 pub mod raid_garden;
 pub mod ram;
 pub mod ranged;
@@ -71,6 +76,7 @@ use std::sync::Arc;
 use unastar_data::actor_components::{ActorComponent, body as bodies};
 
 pub use ambient::AmbientSoundConfig;
+pub use avoid_block::{AvoidBlockGoal, FleeSound};
 pub use bandwidth::{BandwidthOptimization, BandwidthValues};
 pub use blocks::{
     BlockClimber, FreezingImmune, FreezingVulnerable, NamedBlocks, SlowdownImmunity,
@@ -96,6 +102,8 @@ pub use goals::{
     TemptGoal,
 };
 pub use golem::{MoveTowardsTargetGoal, TargetWhenPushedGoal, TrailConfig};
+pub use group::{GroupSize, GroupSizeConfig};
+pub use home::{GoHomeGoal, Home};
 pub use hostile::{
     AttackConfig, BurnsInDaylightConfig, HurtByTargetGoal, MeleeAttackGoal, MeleeReach,
     NearestAttackableTargetGoal, SwellGoal,
@@ -112,7 +120,12 @@ pub use looked_at::LookedAtConfig;
 pub use loot::{ExperienceRewardConfig, LootConfig};
 pub use movement::{AutoStepConfig, BasicMovementConfig, JumpConfig, WalkNavigationConfig};
 pub use ocelot::{Gait, OcelotAttackGoal};
+pub use piglin::{
+    AdmireItemConfig, AdmireItemGoal, BarterConfig, BarterGoal, BlockSensorConfig,
+    CelebrateHuntConfig,
+};
 pub use potion::DrinkPotionGoal;
+pub use prioritized::PrioritizedTargetGoal;
 pub use raid_garden::RaidGardenGoal;
 pub use ram::{AttackCooldown, RamAttackGoal};
 pub use ranged::{
@@ -155,10 +168,9 @@ pub const ACCEPTED_WITHOUT_BEHAVIOUR: &[(ActorComponent, &str)] = &[
     (
         ActorComponent::Transformation,
         "a transformation with added component groups, a delay nearby blocks \
-         shorten (zombie villager curing), a starting sound or the \
-         drop/keep flags has no behaviour: what BDS keeps across those is \
-         not measured; the pig gains its transformation only when struck by \
-         lightning (not implemented)",
+         shorten (zombie villager curing), a starting sound, dropped equipment \
+         or a kept owner has no behaviour: what BDS keeps across those is \
+         not measured",
     ),
     (
         ActorComponent::BehaviorStompTurtleEgg,
@@ -338,5 +350,10 @@ pub fn register_component_kinds(
     potion::register_component_kinds(builder)?;
     crossbow::register_component_kinds(builder)?;
     spell::register_component_kinds(builder)?;
+    avoid_block::register_component_kinds(builder)?;
+    group::register_component_kinds(builder)?;
+    home::register_component_kinds(builder)?;
+    piglin::register_component_kinds(builder)?;
+    prioritized::register_component_kinds(builder)?;
     angry::register_component_kinds(builder)
 }

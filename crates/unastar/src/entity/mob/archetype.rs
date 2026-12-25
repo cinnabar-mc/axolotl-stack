@@ -138,6 +138,7 @@ fn supported_test(test: BuiltinTest, subject: Subject) -> bool {
         | BuiltinTest::IsTamed
         | BuiltinTest::IsSitting
         | BuiltinTest::OwnerDistance
+        | BuiltinTest::InNether
         | BuiltinTest::InContactWithWater => subject == Subject::Self_,
         BuiltinTest::IsSneakHeld
         | BuiltinTest::IsSprinting
@@ -151,6 +152,7 @@ fn supported_test(test: BuiltinTest, subject: Subject) -> bool {
         | BuiltinTest::HasComponent
         | BuiltinTest::HasEquipment
         | BuiltinTest::HasRangedWeapon
+        | BuiltinTest::HasContainerOpen
         | BuiltinTest::EnumProperty
         | BuiltinTest::InWater
         | BuiltinTest::IsUnderwater
