@@ -119,15 +119,32 @@ if (mode === 'children') {
   });
 }
 if (mode === 'golems' || mode === 'cats') {
-  const villages = mode === 'golems' ? [[20, 10, 10], [20, 10, 8], [20, 10, 7], [20, 10, 10, true]] : shared.near ? [[shared.near, shared.near, 0]] : [[3, 3, 0], [4, 4, 0], [8, 8, 0], [20, 20, 0]];
-  villages.forEach(([beds, count_, jobs, homeless], i) => {
-    scenarios[`${beds} beds, ${count_} villagers, ${jobs} at work${homeless ? ', one without a bed' : ''}`] = {
+  // PART=1: what a golem takes: villagers, beds, a bed for each, and whether a child counts. Every nitwit and stray child is replaced there.
+  const rules = [[20, 9, 9, false, 'nine villagers'], [19, 10, 10, false, 'nineteen beds'], [20, 10, 9, false, 'one held out of reach of any bed'], [20, 10, 7, false, 'one child and two without work']];
+  const villages = mode === 'golems' && part === 1 ? rules : mode === 'golems' ? [[20, 10, 10], [20, 10, 8], [20, 10, 7], [20, 10, 10, true]] : shared.near ? [[shared.near, shared.near, 0]] : [[3, 3, 0], [4, 4, 0], [8, 8, 0], [20, 20, 0]];
+  villages.forEach(([beds, count_, jobs, homeless, rule], i) => {
+    const bedless = rule === rules[2][4], child = rule === rules[3][4];
+    scenarios[`${beds} beds, ${count_} villagers, ${jobs} at work${homeless ? ', one walled in after it had its bed' : ''}${rule ? `: ${rule}` : ''}`] = {
       // With the player in its middle nothing despawns: then it shows how many cats a village has at most.
       origin: shared.near ? [16, -60, 16] : [8 + NEAR[i][0], -60, 8 + NEAR[i][1]],
       ticks: shared.ticks,
-      build: (c) => settle(c, beds, count_, jobs),
+      build(c) {
+        settle(c, beds, count_ - (bedless || child ? 1 : 0), jobs);
+        // Inside the bounds, 19 blocks from the nearest bed: it looks 16 far.
+        if (bedless) c.fill([17, 0, 9], [19, 2, 11], 'barrier').set([18, 0, 10], 'air').set([18, 1, 10], 'air'), villager(c, [18, 0, 10]);
+        if (child) c.summon('villager', [-1, 0, 5], '0 0 minecraft:entity_born');
+      },
       at: { 5: (c) => homeless && people(c).at(-1).teleport(c.at([30.5, 0, 30.5])), 6: (c) => homeless && c.fill([29, 0, 29], [31, 2, 31], 'barrier').set([30, 0, 30], 'air').set([30, 1, 30], 'air') },
       each(c, t) {
+        if (rule && t > 0 && t < 40) {
+          let children = child ? 1 : 0;
+          for (const e of people(c)) {
+            if (e.getComponent('minecraft:variant')?.value !== 14 && !(e.getComponent('minecraft:is_baby') && --children < 0)) continue;
+            const at = [e.location.x, e.location.y, e.location.z].map((v, n) => Math.floor(v - [c.origin.x, c.origin.y, c.origin.z][n]));
+            e.remove();
+            villager(c, at);
+          }
+        }
         count(c, t);
         for (const one of spawned) {
           const [entity, cause] = one;

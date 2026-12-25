@@ -29,7 +29,7 @@ const day = {
     c.run(`gamemode survival ${P}`);
     c.order(P, 'select 4');
     sticks(c);
-    c.run(`summon villager f1 ${c.text([2, 0, 0])} 0 0 minecraft:spawn_from_village`);
+    c.run(`summon villager ${c.text([2, 0, 0])} 0 0 minecraft:spawn_from_village f1`);
   },
   each(c, t) {
     const one = people(c)[0];
@@ -55,8 +55,8 @@ const standing = {
     bed(c, [4, 0, 8]);
     c.run(`gamemode survival ${P}`);
     c.order(P, 'select 4');
-    c.run(`summon villager f1 ${c.text([2, 0, 0])} 0 0 minecraft:spawn_from_village`);
-    c.run(`summon villager f2 ${c.text([4, 0, 10])} 0 0 minecraft:spawn_from_village`);
+    c.run(`summon villager ${c.text([2, 0, 0])} 0 0 minecraft:spawn_from_village f1`);
+    c.run(`summon villager ${c.text([4, 0, 10])} 0 0 minecraft:spawn_from_village f2`);
   },
   each(c, t) {
     const hit = (e, damage) => e?.applyDamage(damage, { cause: 'entityAttack', damagingEntity: c.player(P) });

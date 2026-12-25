@@ -370,7 +370,7 @@ A bell is taken at night as in the morning; those 31 to 33 blocks away or 11 to 
 - They came to the villages with 8, 9 or 10 of ten at work (9 to 13 each), and **to none with 7 of ten (0 in both sessions)**. There one of the ten was a nitwit each time, so 7 of the nine who can work did: a nitwit counts among those who do not. Three in four of all fits, and so does any limit above 7 and up to 8 of ten.
 - Without one, the next came after 601 ticks on average (56 intervals), at no fixed beat; one in 700 a tick fits, and so does one in 500. The first came 1,009 to 1,443 ticks after the villagers in five of the six villages, and after 3,637 in one.
 - They stand up to 8 blocks from the middle of the village's bounds on both axes, on the ground.
-- How many beds and villagers it takes was not varied.
+- How many beds and villagers it takes was not varied, nor what a villager without a bed does: in all four villages each of the ten had one, the one that was walled in 58 blocks from the middle, outside the bounds, as well (it had taken it in its first five ticks, and stayed in the village's record).
 
 **Cats that come to a village** [the same fixture; 3, 4, 8 and 20 villagers with a bed each, nobody at work]:
 

@@ -452,6 +452,7 @@ def village_newcomers() -> None:
                 came = {f'{kind}s': [[tick, *value[1:]] for tick, what, value in rows if what == kind] for kind in ('iron_golem', 'cat')}
                 # With TAKE=1 there is never one left to count.
                 there = {} if label == 'village_golems' else {'cats there, every 400 ticks': [[tick, value] for tick, what, value in rows if what == 'cats']}
+                name = name.replace('one without a bed', 'one walled in after it had its bed')
                 table.setdefault(name + (', each taken away at once' if label == 'village_golems' else ''), []).append({**came, **there})
     text = '{\n' + lines('villages', table) + '\n}\n'
     commit('technical_village_newcomers', 'technical/village_newcomers.json', text, len(table), sources,
