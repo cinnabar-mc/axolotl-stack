@@ -21,10 +21,11 @@ use crate::entity::mob::combat::HurtTimer;
 use crate::entity::mob::combat::explode::explode_actor;
 use crate::entity::mob::constants::KNOCKBACK_HORIZONTAL;
 use crate::entity::mob::state::LastHurt;
+use crate::entity::player_life::sleep::{Sleeping, sleeping_eye};
 use crate::entity::systems::BlockSource;
 use crate::server::game::capture_replay::{FEET, Replay, SESSION};
 use crate::server::game::explosion::{
-    ExplosionRandom, Igniter, PRIMED_TNT, in_water, light_tnt, prime_tnt,
+    ExplosionRandom, Igniter, PRIMED_TNT, Target, in_water, light_tnt, prime_tnt,
 };
 use crate::world::rules::{Difficulty, GameRule, GameRules};
 
@@ -205,6 +206,34 @@ fn tnt_in_water_hurts_for_nothing_and_breaks_nothing() {
     assert!(!in_water(h.world(), feet));
     crate::server::game::blocks::store_layer(h.world(), tnt, id("water"));
     assert!(in_water(h.world(), feet));
+}
+
+/// A sleeper's `Position` is 0.9 above the bed's floor: taken for a standing
+/// player it would be mostly inside the floor and the bed, out of the blast.
+#[test]
+fn a_sleeper_is_hit_on_its_mattress() {
+    let head = FEET.floor().as_ivec3();
+    let eyes = sleeping_eye(head);
+    let target = Target::sleeper(Entity::PLACEHOLDER, eyes);
+    let floor = f64::from(head.y);
+    assert!((target.aabb.min.y - (floor + 0.5625)).abs() < 1.0e-9);
+    assert!((target.aabb.max.y - (floor + 0.7625)).abs() < 1.0e-9);
+
+    let hurt = |asleep: bool| {
+        let mut h = server(Difficulty::Normal);
+        h.set(head, "minecraft:bed");
+        let player = h.player;
+        let world = h.world();
+        world.get_mut::<Position>(player).unwrap().0 = eyes;
+        if asleep {
+            world.entity_mut(player).insert(Sleeping { head, since: 0 });
+        }
+        let beside = head.as_dvec3() + DVec3::new(2.5, 0.0, 0.5);
+        set_off(&mut h, beside, None);
+        lost(&mut h)
+    };
+    let (asleep, standing) = (hurt(true), hurt(false));
+    assert!(asleep > standing, "{asleep} asleep, {standing} standing");
 }
 
 fn set_rule(h: &mut Replay, rule: GameRule, value: bool) {
