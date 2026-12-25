@@ -27,7 +27,7 @@ use zuri_nbt::{NBTTag, encoding::NetworkLittleEndian};
 use super::raiders::hit;
 use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::{
-    ContainerWindows, EffectType, Effects, MainInventory, PlayerUi, Position, RuntimeId,
+    ContainerWindows, EffectType, Effects, MainInventory, PlayerUi, Position, Rotation, RuntimeId,
 };
 use crate::entity::definition::apply_pending_definitions;
 use crate::entity::definition::metadata::EntityMetadata;
@@ -737,4 +737,29 @@ fn an_unskilled_villager_does_not_trade() {
     let player = shop.h.player;
     shop.click(player);
     assert_eq!((shop.window(), shop.customer()), (None, None));
+}
+
+/// `behavior.trade_with_player` and `behavior.look_at_trading_player`: the
+/// trader stands still for its customer and looks at it.
+#[test]
+fn a_trader_stands_still_and_looks_at_its_customer() {
+    let mut shop = Shop::new(ARROW);
+    let (player, trader) = (shop.h.player, shop.trader);
+    let world = shop.h.world();
+    world.entity_mut(trader).insert(MobBrain::default());
+    shop.open();
+    shop.ticks(10);
+    let at = |shop: &mut Shop, actor: Entity| {
+        let world = shop.h.world();
+        world.get::<Position>(actor).unwrap().0
+    };
+    let place = at(&mut shop, trader);
+    shop.ticks(80);
+    let moved = at(&mut shop, trader).distance(place);
+    assert!(moved < 0.05, "it moved {moved}");
+    let way = at(&mut shop, player) - place;
+    let asked = (-way.x).atan2(way.z).to_degrees() as f32;
+    let head = shop.h.world().get::<Rotation>(trader).unwrap().head_yaw;
+    let off = (head - asked + 540.0).rem_euclid(360.0) - 180.0;
+    assert!(off.abs() < 10.0, "it looks at {head}, not at {asked}");
 }

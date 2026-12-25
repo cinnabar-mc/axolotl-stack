@@ -10,8 +10,8 @@ mod evaluate;
 mod potion;
 
 use crate::ids::Enchantment;
-pub(crate) use decode::function as decode_function;
 pub use decode::decode_table;
+pub(crate) use decode::function as decode_function;
 pub use evaluate::{LootContext, LootDrop, LootError, roll};
 pub(crate) use evaluate::{apply_functions, sample_int};
 use std::collections::{BTreeMap, BTreeSet};

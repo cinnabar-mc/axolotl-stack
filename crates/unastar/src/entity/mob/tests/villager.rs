@@ -13,15 +13,17 @@ use zuri_nbt::{NBTTag, tag};
 use super::facets::{Arena, SURFACE, arena, block, floor};
 use super::hostile::{assert_add_actor_matches, native};
 use super::pets::{decode, encode, flag, wait};
-use super::raiders::{GROUND, data, health, hit, still, without};
+use super::raiders::{GROUND, data, health, hit, still, tough_player, without};
 use super::spawnable_facets::oak_door_halves;
 use crate::ecs::resources::TickCounter;
-use crate::entity::components::{ActiveEffect, EffectType, GameMode};
+use crate::entity::components::{ActiveEffect, EffectType, GameMode, Position};
 use crate::entity::definition::apply_pending_definitions;
 use crate::entity::effects;
 use crate::entity::mob::combat::hurt_mob;
 use crate::entity::mob::components::village::{MingleGoal, SleepGoal, WorkComposterGoal, WorkGoal};
-use crate::entity::mob::components::{RandomStrollGoal, SelfEvent, TransformationDue};
+use crate::entity::mob::components::{
+    EnvironmentSensorConfig, RandomStrollGoal, SelfEvent, TransformationDue,
+};
 use crate::entity::mob::events::{fire_named, is_family};
 use crate::entity::mob::gear::inventory::MobInventory;
 use crate::entity::mob::life::ageing::BabyAge;
@@ -146,7 +148,8 @@ fn only(a: &mut Arena, identifier: &str) -> Entity {
     }
 }
 
-/// The librarian of skin 3 that BDS summoned.
+/// The librarian of skin 3 that `/summon minecraft:villager` gave on BDS: a
+/// `villager_v2`, as here.
 #[test]
 fn a_summoned_villagers_add_actor_matches_the_native_summon() {
     let mut a = floor(1, Difficulty::Easy, GameMode::Creative);
@@ -159,7 +162,7 @@ fn a_summoned_villagers_add_actor_matches_the_native_summon() {
         f64::from(native.position.z),
     );
     for _ in 0..2000 {
-        let mob = a.adult(VILLAGER, feet);
+        let mob = a.adult("minecraft:villager", feet);
         let looks = [ids::VARIANT, ids::SKIN_ID, ids::MARK_VARIANT];
         if looks.map(|key| data(&mut a, mob, key)) == [Some(5), Some(3), Some(0)] {
             assert_add_actor_matches(a.world(), VILLAGER, mob, &native);
@@ -470,14 +473,14 @@ fn villagers_meet_at_the_bell() {
     });
 }
 
-/// `annotation.open_door`: a villager on its way to bed opens the oak door of
-/// the wall between them and closes it behind it.
-#[test]
-fn a_villager_opens_a_door_and_closes_it_behind_it() {
-    const DOOR: IVec3 = IVec3::new(3, 64, 0);
+/// The lower half of the door of [`house`].
+const DOOR: IVec3 = IVec3::new(3, 64, 0);
+
+/// A wall across x = 3, three blocks high, with a closed oak door in it.
+fn house(seed: u64, mode: GameMode) -> Arena {
     let stone = block("minecraft:stone");
     let (lower, upper) = oak_door_halves();
-    let house = arena(11, Difficulty::Normal, GameMode::Creative, move |pos| {
+    let a = arena(seed, Difficulty::Normal, mode, move |pos| {
         if pos.x != DOOR.x || !(64..=66).contains(&pos.y) {
             return None;
         }
@@ -487,20 +490,57 @@ fn a_villager_opens_a_door_and_closes_it_behind_it() {
             _ => stone,
         })
     });
-    let mut a = quiet(house, NIGHT);
+    quiet(a, NIGHT)
+}
+
+fn door_is_open(a: &mut Arena) -> bool {
+    let state = a.world().block_at(DOOR).unwrap();
+    let entry = BlockRegistry::vanilla().get_by_runtime_id(state).unwrap();
+    entry.state_value(state, "open_bit") == Some(StateValue::Byte(1))
+}
+
+/// `mob` comes from the west through the door, which it closes again.
+fn comes_through_the_door(a: &mut Arena, mob: Entity) {
+    assert!(!door_is_open(a));
+    wait(a, 600, "the door opens", door_is_open);
+    wait(a, 200, "it walks through", |a| a.feet(mob).x > 4.5);
+    wait(a, 200, "the door closes", |a| !door_is_open(a));
+    assert!(a.feet(mob).x > 4.0, "it is on the other side");
+}
+
+/// `annotation.open_door`: a villager on its way to bed opens the oak door of
+/// the wall between them and closes it behind it; so does a piglin brute after
+/// a player.
+#[test]
+fn mobs_open_a_door_on_their_way_and_close_it_behind_them() {
+    let mut a = house(11, GameMode::Creative);
     let mob = villager(&mut a, UNSKILLED, GROUND);
     put_bed(&mut a, IVec3::new(8, 64, 1));
     look(&mut a, mob);
-    let open = |a: &mut Arena| {
-        let state = a.world().block_at(DOOR).unwrap();
-        let entry = BlockRegistry::vanilla().get_by_runtime_id(state).unwrap();
-        entry.state_value(state, "open_bit") == Some(StateValue::Byte(1))
-    };
-    assert!(!open(&mut a));
-    wait(&mut a, 600, "the door opens", open);
-    wait(&mut a, 200, "it walks through", |a| a.feet(mob).x > 4.5);
-    wait(&mut a, 200, "the door closes", |a| !open(a));
-    assert!(a.feet(mob).x > 4.0, "it is on the other side");
+    comes_through_the_door(&mut a, mob);
+
+    let mut a = house(21, GameMode::Survival);
+    let player = tough_player(&mut a);
+    a.move_player(DVec3::new(9.5, SURFACE, 0.5));
+    let brute = a.adult("minecraft:piglin_brute", GROUND);
+    // It would turn undead outside the nether.
+    without::<EnvironmentSensorConfig>(&mut a, brute);
+    let blow = hit(1.0, ActorDamageCause::EntityAttack, Some(player));
+    hurt_mob(a.world(), brute, blow);
+    comes_through_the_door(&mut a, brute);
+}
+
+/// `behavior.move_towards_dwelling_restriction`: a villager far from its bed
+/// walks back until it is within 32 blocks of it.
+#[test]
+fn a_villager_that_strayed_walks_home() {
+    let mut a = village(22, WORK);
+    put_bed(&mut a, IVec3::new(-14, 64, 1));
+    let mob = villager(&mut a, UNSKILLED, DVec3::new(-10.5, SURFACE, 0.5));
+    look(&mut a, mob);
+    assert!(claims(&mut a, mob).bed.is_some());
+    a.world().get_mut::<Position>(mob).unwrap().0 = DVec3::new(29.5, SURFACE, 0.5);
+    wait(&mut a, 900, "it walks home", |a| a.feet(mob).x < 18.6);
 }
 
 /// `damage_sensor`, `transformation`: on Hard a villager a zombie kills rises
