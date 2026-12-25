@@ -679,6 +679,29 @@ fn a_summoned_boat_is_where_bds_puts_it() {
     assert_eq!(summoned_at(a.world(), CART, at), at);
 }
 
+/// Beside walls BDS was not measured at, a summoned boat is never left in the floor.
+#[test]
+fn a_summoned_boat_beside_a_wall_stands_on_the_floor() {
+    let corner = DVec3::new(6.0, SURFACE, 6.0);
+    let along = |x, z| IVec3::new(x, 64, z);
+    let cases: [([IVec3; 3], [f64; 2], [f64; 2]); 3] = [
+        // A wall to the south: the other side of the block is free.
+        ([5, 6, 7].map(|x| along(x, 7)), [0.5, 0.5], [0.7, 0.3]),
+        // Walls it reaches into without being moved aside.
+        ([5, 6, 7].map(|z| along(5, z)), [0.2, 0.5], [0.2, 0.5]),
+        ([5, 6, 7].map(|z| along(7, z)), [0.8, 0.5], [0.8, 0.5]),
+    ];
+    for (wall, [x, z], [to_x, to_z]) in cases {
+        let mut a = world_of(53);
+        for block in wall {
+            a.set_block(block, "minecraft:stone");
+        }
+        let feet = summoned_at(a.world(), BOAT, corner + DVec3::new(x, 0.0, z)) - corner;
+        let expected = DVec3::new(to_x, 0.0, to_z);
+        assert!(feet.distance(expected) < 1e-4, "{feet} for {expected}");
+    }
+}
+
 /// Hits add up, wear off, and leave one item, or none in creative.
 #[test]
 fn hits_break_a_vehicle_into_one_item() {

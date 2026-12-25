@@ -528,12 +528,13 @@ kills every wave 200 ticks after it came; no zombie or golem near]
 | 0 | Bad Omen in the village |
 | 2 | it is gone; **Raid Omen I for 600 ticks**; sounds `apply_effect.bad_omen`, a tick later `apply_effect.raid_omen` |
 | 601 | Raid Omen is over, the raid begins: the bar (`BossEvent` Add, red, on the player's own id, text `raid.name`) at 0 |
-| 603 | the bell of the village rings, and again every 60 to 110 ticks until the wave is there; no villager is near it |
+| 603 | the bell of the village rings, and again every 63 to 100 ticks (31 gaps) until the wave is there; no villager is near it |
 | 620 to 700 | every villager runs into its house and stays at its bed until the raid is won, over all waves |
 | 904 | the bar is full after **300 ticks**; the first wave stands there, `raid.horn` sounds where it is |
 | each wave | the bar shows the **health** the raiders have left of what the wave came with (a ravager and a pillager of the third wave: 0.721); with two or fewer left it reads `%raid.name - %raid.progress N` |
-| 300 after the last raider of a wave died (looked at once a second) | the next wave: the bar fills again, the bell rings again |
-| up to 41 after the last raider of the last wave | victory: `%raid.name - %raid.victory` at 0 for 600 ticks, then no more bar packets (nothing takes it away) |
+| 41 after the last raider of a wave died | the bar fills again, the bell rings again |
+| 301 after that, 342 or 343 after the death (all eight pauses) | the next wave |
+| 41 or 42 after the last raider of the last wave died | victory: `%raid.name - %raid.victory` at 0 for 600 ticks, then no more bar packets (nothing takes it away) |
 | the same tick | Hero of the Village I for 48,000 ticks |
 | 45 later, for 600 ticks | the villagers come out and let off fireworks, one every 10 to 60 ticks among three |
 
@@ -552,7 +553,7 @@ Ours: the same in waves, times, places, bell, bar and villagers (`mob/raid/`).
   both sessions. Each stays at its bed for about 600 ticks from its arrival and then goes on with its day.
 - **The pillager alone changes nothing**: no villager hides in the 400 ticks it stood there before the bell rang, and nobody rings it.
 
-Ours: a bell within 32 blocks sends them home for 600 ticks (`mob/village/alarm.rs`).
+Ours: the same, for a bell within 32 blocks; whether BDS has such a limit was not tried (`mob/village/alarm.rs`).
 
 ## Beacons, conduits, frost and light from the side (for #211)
 

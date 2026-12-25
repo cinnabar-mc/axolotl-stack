@@ -113,14 +113,18 @@ const WAVES: [&[(&str, &str, u32)]; 7] = [
         (RAVAGER, WITH_EVOKER, 1),
     ],
 ];
-/// Ticks until the first wave and from one to the next.
-pub const GATHERING_TICKS: u32 = 300;
-pub const PAUSE_TICKS: u32 = 300;
+/// Ticks from the first ring of the bell to the first wave, and to each later one.
+pub const GATHERING_TICKS: u32 = 301;
+pub const PAUSE_TICKS: u32 = 301;
+/// Ticks from the last raider's death until the next wave gathers, or the village
+/// has won: every pause and both victories of the recording are this long.
+pub const QUIET_TICKS: u32 = 41;
 /// The longest a raid lasts, and how long its end is shown.
 const LONGEST_TICKS: u64 = 48_000;
 const END_TICKS: u32 = 600;
-/// Ticks between two rings of the bell while a wave gathers.
-const TOLL_TICKS: RangeInclusive<u32> = 60..=110;
+/// Ticks between two rings of the bell while a wave gathers: the least and the most
+/// of the 31 recorded.
+const TOLL_TICKS: RangeInclusive<u32> = 63..=100;
 /// Where a wave comes: this far from the middle of the village and up or down,
 /// on one of so many random columns, and the room it needs. Each raider has a
 /// block of its own at most so far from there.
@@ -255,6 +259,8 @@ pub struct Raid {
     beat: u32,
     /// Ticks until the bell rings again.
     toll: u32,
+    /// For how many ticks no raider has been left.
+    quiet: u32,
 }
 
 /// The raids of this world.
@@ -336,6 +342,7 @@ pub fn begin(world: &mut World, feet: IVec3) -> bool {
         heroes: Vec::new(),
         beat: 0,
         toll: 0,
+        quiet: 0,
     };
     raids.raids.insert(id, raid);
     true
@@ -460,11 +467,13 @@ impl Raid {
             }
             Phase::Fighting => {
                 self.muster(world, id);
-                // BDS looks once a second: until then the bar says none is left.
-                let cleared =
-                    self.raiders.is_empty() && self.away.0 == 0 && now.is_multiple_of(LOOK_TICKS);
+                // Until the wave counts as beaten the bar says that none is left.
+                let left = !self.raiders.is_empty() || self.away.0 > 0;
+                self.quiet = if left { 0 } else { self.quiet + 1 };
+                let cleared = self.quiet >= QUIET_TICKS;
                 if cleared && self.wave < self.waves {
                     self.toll = 0;
+                    self.quiet = 0;
                     self.phase = Phase::Gathering {
                         left: PAUSE_TICKS,
                         of: PAUSE_TICKS,
@@ -515,8 +524,8 @@ impl Raid {
 
     /// The bell rings when it is due.
     fn toll_bell(&mut self, world: &mut World, village: VillageId) {
+        self.toll = self.toll.saturating_sub(1);
         if self.toll > 0 {
-            self.toll -= 1;
             return;
         }
         self.toll = world.resource_mut::<EntityRandom>().0.gen_range(TOLL_TICKS);
@@ -771,10 +780,13 @@ mod tests {
             // The first look at a wave that came within the last 100 ticks.
             let mut came: Vec<(u64, u64)> = Vec::new();
             let mut looks: Vec<BTreeMap<String, u32>> = Vec::new();
+            // When each wave's last raider was gone.
+            let mut fell: Vec<u64> = Vec::new();
             for row in rows {
                 let tick = row[0].as_u64().unwrap();
                 match row[1].as_str().unwrap() {
                     "wave" => came.push((tick, row[2].as_u64().unwrap())),
+                    "raiders" if row[2] == 0 && tick > 0 => fell.push(tick),
                     "raiders at" if came.len() == looks.len() + 1 => {
                         let mut kinds = BTreeMap::new();
                         for raider in row[2].as_array().unwrap() {
@@ -802,7 +814,34 @@ mod tests {
             }
             // Bad Omen came at 300, Raid Omen ran for 600 more.
             let first = came[0].0 - 902;
-            assert!(first.abs_diff(u64::from(GATHERING_TICKS)) <= 2, "{first}");
+            assert!(first.abs_diff(u64::from(GATHERING_TICKS)) <= 1, "{first}");
+            // Every later wave, after the last raider before it fell.
+            assert_eq!(fell.len(), 5);
+            for (fell, came) in fell.iter().zip(&came[1..]) {
+                let pause = came.0 - fell;
+                let ours = u64::from(QUIET_TICKS + PAUSE_TICKS);
+                assert!(pause.abs_diff(ours) <= 1, "{pause}");
+            }
+            // The scene of the packets begins with Bad Omen, 300 ticks later.
+            let packets = &fixture["cases"]["raid: plain"];
+            let mut packets: Vec<&Value> = (packets["rows"].as_array().unwrap().iter())
+                .chain(packets["only"][session].as_array().unwrap())
+                .collect();
+            packets.sort_by_key(|row| row[0].as_u64());
+            let at = |what: &str| -> Vec<u64> {
+                let rows = packets.iter().filter(|row| row[1] == what);
+                rows.map(|row| row[0].as_u64().unwrap()).collect()
+            };
+            let won = at("effect village_hero")[0] + 300 - fell[4];
+            assert!(won.abs_diff(u64::from(QUIET_TICKS)) <= 1, "{won}");
+            // The bell, but for the pauses while a wave fights.
+            let rings = at("sound block.bell.hit");
+            let gaps: Vec<u64> = rings.windows(2).map(|pair| pair[1] - pair[0]).collect();
+            let gaps = gaps.into_iter().filter(|gap| *gap < 200);
+            assert!(gaps.clone().count() >= 15);
+            for gap in gaps {
+                assert!(TOLL_TICKS.contains(&(gap as u32)), "{gap}");
+            }
         }
     }
 }

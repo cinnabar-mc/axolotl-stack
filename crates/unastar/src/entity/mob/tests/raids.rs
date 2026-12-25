@@ -29,7 +29,9 @@ use crate::entity::mob::components::NearestAttackableTargetGoal;
 use crate::entity::mob::components::raider::{CelebrateGoal, CheerSurvivalGoal, MoveToVillageGoal};
 use crate::entity::mob::persistence::{encode_for_tests, restore_mob};
 use crate::entity::mob::raid::omen::RAID_OMEN_TICKS;
-use crate::entity::mob::raid::{End, PAUSE_TICKS, Phase, Raider, Raids, begin, record};
+use crate::entity::mob::raid::{
+    End, PAUSE_TICKS, Phase, QUIET_TICKS, Raider, Raids, begin, record,
+};
 use crate::entity::mob::state::Persistent;
 use crate::entity::mob::village::alarm::Alarmed;
 use crate::entity::mob::village::settlement::{Member, VillageId, Villages};
@@ -148,8 +150,9 @@ fn a_village_that_beats_every_wave_has_a_hero() {
             let blow = hit(10_000.0, ActorDamageCause::EntityAttack, Some(player));
             hurt_mob(a.world(), raider, blow);
         }
-        // Who is left is looked at once a second.
-        a.ticks(21);
+        a.ticks(u64::from(QUIET_TICKS) - 2);
+        assert_eq!(phase(&mut a, village), Some(Phase::Fighting));
+        a.ticks(3);
         assert_eq!(has(&mut a, "village_hero"), wave == 3, "after wave {wave}");
         match phase(&mut a, village) {
             Some(Phase::Gathering { of, .. }) => assert!(wave < 3 && of == PAUSE_TICKS),
@@ -171,7 +174,7 @@ fn a_village_that_beats_every_wave_has_a_hero() {
         })
         .collect();
     assert!(bar.iter().all(|bar| bar.event_type == BarEvent::Add));
-    assert!((31..=40).contains(&bar.len()), "{} bars", bar.len());
+    assert!((31..=44).contains(&bar.len()), "{} bars", bar.len());
     assert_eq!(&*bar[0].name, "%raid.name");
     assert_eq!(&*bar.last().unwrap().name, "%raid.name - %raid.victory");
     assert!(bar.iter().any(|bar| bar.health_percent > 0.0));
@@ -342,7 +345,7 @@ fn villagers_hide_from_a_raid_and_celebrate_its_end() {
         for raider in raiders {
             kill_mob(a.world(), raider);
         }
-        a.ticks(21);
+        a.ticks(u64::from(QUIET_TICKS) + 1);
     }
     assert!(a.world().get::<Alarmed>(resident).is_none());
     a.ticks(2);

@@ -242,21 +242,30 @@ pub(crate) fn summoned_at(world: &World, identifier: &str, asked: DVec3) -> DVec
     };
     let free = |feet: DVec3| !collides_with_blocks(world, body(feet));
     let deep = ground - sunk.y > LIFTED;
-    let mut feet = sunk.with_y(ground);
-    // Over the middle of a block it reaches into those on both sides.
+    let lifted = sunk.with_y(ground);
+    // Over the middle of a block it reaches into those on both sides: it goes to
+    // the far side, or to the near one.
     let aside = width / 2.0;
-    let over = |at: f64| (1.0 - aside + 1.0e-9..aside - 1.0e-9).contains(&(at - at.floor()));
-    if deep && over(feet.x) {
-        let east = feet.with_x(feet.x.floor() + aside);
-        let west = feet.with_x(feet.x.floor() + 1.0 - aside);
-        feet = if free(east) { east } else { west };
+    let sides = |at: f64| {
+        let over = (1.0 - aside + 1.0e-9..aside - 1.0e-9).contains(&(at - at.floor()));
+        if deep && over {
+            [at.floor() + aside, at.floor() + 1.0 - aside]
+        } else {
+            [at, at]
+        }
+    };
+    // East before west; on z the nearer one first.
+    let xs = sides(lifted.x);
+    let mut zs = sides(lifted.z);
+    if lifted.z - lifted.z.floor() < 0.5 {
+        zs.reverse();
     }
-    if deep && over(feet.z) {
-        let share = feet.z - feet.z.floor();
-        let to = if share < 0.5 { 1.0 - aside } else { aside };
-        feet.z = feet.z.floor() + to;
-    }
-    if free(feet) { feet } else { sunk }
+    // Provisional: the other side on z, and staying where it was asked for when no
+    // side is free. BDS was measured beside walls in the east and west alone.
+    zs.into_iter()
+        .flat_map(|z| xs.map(|x| lifted.with_x(x).with_z(z)))
+        .find(|feet| free(*feet))
+        .unwrap_or(asked)
 }
 
 /// The highest top, up to `most`, of the blocks `area` is in.
