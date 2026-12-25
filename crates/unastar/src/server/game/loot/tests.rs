@@ -171,18 +171,21 @@ fn crops_drop_produce_only_when_mature() {
             enchantments: Vec::new(),
         }]
     );
-    let ripe = roll(table("blocks/wheat"), &mature, &mut rng).unwrap();
-    assert_eq!(
-        ripe[0],
-        LootDrop {
-            item_id: "minecraft:wheat".into(),
-            count: 1,
-            data: 0,
-            nbt: None,
-            enchantments: Vec::new(),
-        }
-    );
-    assert!(ripe[1].item_id == "minecraft:wheat_seeds" && (1..=4).contains(&ripe[1].count));
+    // Ripe: one wheat and up to three seeds, sometimes none.
+    let mut seeds = std::collections::BTreeSet::new();
+    for ripe in counts("blocks/wheat", &mature, 200) {
+        assert_eq!(
+            (ripe[0].item_id.as_str(), ripe[0].count),
+            ("minecraft:wheat", 1)
+        );
+        assert!(
+            ripe[1..]
+                .iter()
+                .all(|d| d.item_id == "minecraft:wheat_seeds")
+        );
+        seeds.insert(ripe[1..].iter().map(|d| d.count).sum::<u32>());
+    }
+    assert_eq!(Vec::from_iter(seeds), [0, 1, 2, 3]);
 }
 
 /// Every block table must evaluate without unsupported features, with and
