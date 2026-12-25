@@ -1,11 +1,11 @@
-//! A map's level record: `map_<id>`, one rooted little-endian compound.
+//! A map's record (`crate::storage::maps`): one rooted little-endian compound.
 //!
-//! No BDS world with a map was measured. The key and the fields follow public
-//! reference (minecraft.wiki, "Bedrock Edition level format"): `mapId`,
-//! `parentMapId` (-1 without one), `dimension`, `xCenter`, `zCenter`, `scale`,
-//! `mapLocked`, `width`, `height`, `fullyExplored`, `unlimitedTracking`,
-//! `colors` (four bytes a pixel: red, green, blue, alpha) and `decorations`.
-//! A field this server does not use is written back as it was read.
+//! No BDS world with a map was measured. The fields follow public reference
+//! (minecraft.wiki, "Bedrock Edition level format"): `mapId`, `parentMapId` (-1
+//! without one), `dimension`, `xCenter`, `zCenter`, `scale`, `mapLocked`,
+//! `width`, `height`, `fullyExplored`, `unlimitedTracking`, `colors` (four bytes
+//! a pixel: red, green, blue, alpha) and `decorations`. A field this server does
+//! not use is written back as it was read.
 
 use std::sync::Arc;
 
@@ -14,10 +14,11 @@ use jolyne::valentine::types::EnumsMapDecorationType as Icon;
 
 use super::data::{Destination, FURTHEST, MAX_SCALE, MapData, PIXELS, SIDE, pixels_or_blank};
 use super::views::half_pixels;
-use crate::storage::level::RawRecord;
 use crate::storage::level::nbt::{self, Compound, CompoundExt, Tag};
-use crate::storage::level::records::{MAP_PREFIX, RecordError};
+use crate::storage::level::records::RecordError;
 
+/// Ours: the structure an explorer map nobody has seen yet is to lead to.
+const LEADS_TO: &str = "unastar:leads_to";
 /// `type` of a decoration's key that names a block.
 const BLOCK: i32 = 1;
 /// Structures are drawn upright.
@@ -40,10 +41,9 @@ fn decoration(map: &MapData, destination: &Destination) -> Tag {
     let at = map.offset(f64::from(x), f64::from(z)).map(half_pixels);
     let mut kind = Vec::new();
     let _ = destination.icon.encode(&mut kind);
-    let kind = kind.first().map_or(0, |kind| i32::from(*kind));
     let data = [
         ("rot", DESTINATION_ROTATION),
-        ("type", kind),
+        ("type", kind.first().map_or(0, |kind| i32::from(*kind))),
         ("x", i32::from(at[0])),
         ("y", i32::from(at[1])),
     ];
@@ -64,14 +64,12 @@ fn destination(entry: &Tag) -> Option<Destination> {
     let (data, key) = (entry.compound("data").ok()?, entry.compound("key").ok()?);
     let kind = [i8::try_from(data.int("type").ok()?).ok()? as u8];
     let icon = Icon::decode(&mut &kind[..], ()).ok()?;
-    let marks_a_place = !matches!(
+    let comes_and_goes = matches!(
         icon,
         Icon::Markerwhite | Icon::Markergreen | Icon::Squarewhite | Icon::Smallsquarewhite
     );
-    marks_a_place.then_some(Destination {
-        icon,
-        block: [key.int("blockX").ok()?, key.int("blockZ").ok()?],
-    })
+    let block = [key.int("blockX").ok()?, key.int("blockZ").ok()?];
+    (!comes_and_goes).then_some(Destination { icon, block })
 }
 
 /// A map as a save takes it.
@@ -83,18 +81,6 @@ pub struct StoredMap {
 }
 
 impl StoredMap {
-    pub fn key(id: i64) -> Vec<u8> {
-        [MAP_PREFIX, id.to_string().as_bytes()].concat()
-    }
-
-    /// The id a record's key names.
-    pub fn id(key: &[u8]) -> Option<i64> {
-        std::str::from_utf8(key.strip_prefix(MAP_PREFIX)?)
-            .ok()?
-            .parse()
-            .ok()
-    }
-
     pub fn of(id: i64, map: &MapData) -> Self {
         let mut fields = map.extra.clone();
         let mut set = |name: &str, tag: Tag| fields.insert(name.to_owned(), tag);
@@ -107,6 +93,11 @@ impl StoredMap {
         set("mapLocked", Tag::Byte(i8::from(map.locked)));
         set("width", Tag::Short(SIDE as i16));
         set("height", Tag::Short(SIDE as i16));
+        if let Some(name) = &map.leads_to {
+            set(LEADS_TO, Tag::String(name.clone()));
+        } else {
+            fields.remove(LEADS_TO);
+        }
         if let Some(destination) = &map.destination {
             let decorations = vec![decoration(map, destination)];
             fields
@@ -121,7 +112,7 @@ impl StoredMap {
         }
     }
 
-    pub fn encode(&self) -> RawRecord {
+    pub fn encode(&self) -> Vec<u8> {
         let colors = pixels_or_blank(&self.pixels)
             .iter()
             .flat_map(|pixel| pixel.to_le_bytes().map(|byte| byte as i8))
@@ -135,7 +126,7 @@ impl StoredMap {
         ] {
             root.entry(name.to_owned()).or_insert(tag);
         }
-        (Self::key(self.id), nbt::write_record(&root))
+        nbt::write_record(&root)
     }
 
     /// The map of the record of `id`; an error for one this server would not
@@ -162,8 +153,12 @@ impl StoredMap {
             return Err(wrong(format!("its middle {center:?} is outside the world")));
         }
         let dimension = i32::from(root.byte("dimension")?);
-        let locked = root.byte("mapLocked")? != 0;
-        let parent = root.long("parentMapId")?;
+        // A map from before these fields has neither.
+        let locked = root.opt_byte("mapLocked")?.unwrap_or(0) != 0;
+        let parent = match root.get("parentMapId") {
+            None => NO_PARENT,
+            Some(_) => root.long("parentMapId")?,
+        };
         let colors = match root.remove("colors") {
             Some(Tag::ByteArray(colors)) if colors.len() == PIXELS * 4 => colors,
             _ => return Err(wrong(format!("colors are not {PIXELS} pixels"))),
@@ -178,6 +173,10 @@ impl StoredMap {
         map.locked = locked;
         map.parent = (parent != NO_PARENT).then_some(parent);
         map.destination = root.list("decorations")?.iter().find_map(destination);
+        map.leads_to = match root.get(LEADS_TO) {
+            Some(Tag::String(name)) => Some(name.clone()),
+            _ => None,
+        };
         map.extra = root;
         Ok(map)
     }
@@ -190,6 +189,7 @@ mod tests {
 
     fn drawn() -> MapData {
         let mut map = MapData::around(300, -900, 2, 1);
+        map.leads_to = Some("mansion".into());
         map.destination = Some(Destination {
             icon: Icon::Mansion,
             block: [310, -950],
@@ -201,10 +201,9 @@ mod tests {
     #[test]
     fn a_map_is_the_same_after_a_restart() {
         let map = drawn().locked_copy(-77);
-        let (key, value) = StoredMap::of(-8_589_934_590, &map).encode();
-        assert_eq!(key, b"map_-8589934590");
-        let id = StoredMap::id(&key).unwrap();
-        let back = StoredMap::decode(id, &value).unwrap();
+        let id = -8_589_934_590;
+        let record = StoredMap::of(id, &map).encode();
+        let back = StoredMap::decode(id, &record).unwrap();
         assert_eq!(back.pixels(), map.pixels());
         assert_eq!(
             (back.center, back.scale, back.dimension),
@@ -212,7 +211,8 @@ mod tests {
         );
         assert_eq!((back.locked, back.parent), (true, Some(-77)));
         assert_eq!(back.destination, map.destination);
-        assert_eq!(StoredMap::of(id, &back).encode(), (key, value));
+        assert_eq!(back.leads_to, map.leads_to);
+        assert_eq!(StoredMap::of(id, &back).encode(), record);
     }
 
     #[test]
@@ -220,14 +220,14 @@ mod tests {
         let mut stored = StoredMap::of(9, &drawn());
         stored.fields.insert("later".into(), Tag::Int(4));
         stored.fields.insert("fullyExplored".into(), Tag::Byte(1));
-        let (key, value) = stored.encode();
-        let back = StoredMap::decode(9, &value).unwrap();
-        assert_eq!(StoredMap::of(9, &back).encode(), (key, value));
+        let record = stored.encode();
+        let back = StoredMap::decode(9, &record).unwrap();
+        assert_eq!(StoredMap::of(9, &back).encode(), record);
     }
 
     #[test]
     fn a_damaged_record_is_refused() {
-        let (_, good) = StoredMap::of(9, &drawn()).encode();
+        let good = StoredMap::of(9, &drawn()).encode();
         assert!(StoredMap::decode(8, &good).is_err(), "another map's record");
         assert!(StoredMap::decode(9, &good[..good.len() / 2]).is_err());
         for (field, tag) in [
@@ -242,7 +242,16 @@ mod tests {
             let bytes = nbt::write_record(&root);
             assert!(StoredMap::decode(9, &bytes).is_err(), "{field}");
         }
-        assert_eq!(StoredMap::id(b"map_x"), None);
-        assert_eq!(StoredMap::id(b"scoreboard"), None);
+    }
+
+    #[test]
+    fn a_map_from_before_locking_is_unlocked_and_has_no_parent() {
+        let record = StoredMap::of(9, &drawn()).encode();
+        let mut root = nbt::read_record(&record).unwrap();
+        root.remove("mapLocked");
+        root.remove("parentMapId");
+        let old = StoredMap::decode(9, &nbt::write_record(&root)).unwrap();
+        assert_eq!((old.locked, old.parent), (false, None));
+        assert!(old.pixels() == drawn().pixels());
     }
 }

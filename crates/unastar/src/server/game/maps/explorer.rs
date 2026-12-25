@@ -1,13 +1,12 @@
 //! Maps to a structure: the treasure maps of chests and the explorer maps a
 //! cartographer sells.
 //!
-//! The item says by its data value where it leads (the vanilla resource pack's
-//! order of map textures), and that is all a chest or a trade has to make. The
-//! place is looked for when a player first sees the map, beside the ticks
-//! ([`crate::world::search`]), from where that player is: the nearest one in a
-//! chunk nobody was in yet, as Java looks for them. Until it is found nothing is
-//! drawn; when there is none the map is a plain one of the place it was opened
-//! at. An item that waits says all it needs, so a restart loses nothing.
+//! A chest or a trade makes the item and a blank map that remembers where it is
+//! to lead ([`MapData::leads_to`]); it is saved like every map, so a restart
+//! loses nothing. The place is looked for when a player first sees the map,
+//! beside the ticks ([`crate::world::search`]), from where that player is: the
+//! nearest one in a chunk nobody was in yet, as Java looks for them. When there is
+//! none the map becomes a plain one of the place it was opened at.
 //!
 //! The map starts with an outline of the waters around the place, from the
 //! biomes. Its scale and its look follow public reference (minecraft.wiki,
@@ -25,9 +24,14 @@ use unastar_data::structure_names::{self, MapIcon};
 use super::around;
 use super::data::{Column, Destination, MapData, Maps, SIDE, pixel};
 use super::items::{self, FILLED};
+use super::watch::{Markers, Watch};
+use crate::entity::components::Position;
 use crate::item::ItemStack;
 use crate::world::search::{self, Reach, Survey};
 
+/// Explorer maps whose place is looked for at once, so that a wall of them leaves
+/// room for other searches.
+const MOST_SOUGHT: usize = 8;
 /// A pixel is four blocks.
 const SCALE: u8 = 2;
 
@@ -59,31 +63,39 @@ pub(crate) fn explorer_map(world: &World, destination: &str) -> Option<ItemStack
     if !search::makes(world, destination) {
         return None;
     }
-    let id = world.get_resource::<Maps>()?.free_id();
     let filled = crate::server::game::world_stack(world, FILLED, 1)?;
+    let mut blank = around(world, DVec3::ZERO);
+    blank.leads_to = Some(destination.to_owned());
+    let id = world.get_resource::<Maps>()?.promise(blank);
     Some(items::explorer(&filled, map.data, id))
 }
 
-/// Look for the place map `id` leads to, for `player` at `at`. Whether the search
-/// began; else it is tried again when the map is next seen.
-pub(super) fn seek(
-    world: &mut World,
-    player: Entity,
-    id: i64,
-    destination: &'static str,
-    at: DVec3,
-) -> bool {
-    let Some(mark) = structure_names::map(destination) else {
-        return false;
+/// `player` sees map `id`: when it is an explorer map nobody saw before, look for
+/// the place it leads to. While too many are looked for it is tried again the next
+/// time the map is seen.
+pub(super) fn seek(world: &mut World, player: Entity, id: i64) {
+    let Some(maps) = world.get_resource::<Maps>() else {
+        return;
     };
+    let Some(name) = maps.get(id).and_then(|map| map.leads_to.clone()) else {
+        return;
+    };
+    if maps.sought.contains(&id) || maps.sought.len() >= MOST_SOUGHT {
+        return;
+    }
+    let Some(at) = world.get::<Position>(player).map(|position| position.0) else {
+        return;
+    };
+    let mark = structure_names::map(&name).map(|map| icon(map.icon));
+    // What the map is when there is no such place.
     let plain = around(world, at);
     let from = (at.x.floor() as i32, at.z.floor() as i32);
     let dimension = plain.dimension;
     let work = move |survey: &Survey| {
-        let (x, z) = survey.structure(destination, from, Reach::Unexplored)?;
+        let (x, z) = survey.structure(&name, from, Reach::Unexplored)?;
         let mut map = MapData::around(x, z, SCALE, dimension);
         map.destination = Some(Destination {
-            icon: icon(mark.icon),
+            icon: mark?,
             block: [x, z],
         });
         sketch(&mut map, |x, z| {
@@ -92,19 +104,22 @@ pub(super) fn seek(
         });
         Some(map)
     };
-    let then = move |world: &mut World, map: Option<MapData>| {
+    let then = move |world: &mut World, found: Option<MapData>| {
+        let tick = super::now(world);
         let mut maps = world.get_resource_or_init::<Maps>();
         maps.sought.remove(&id);
-        maps.insert(id, map.unwrap_or(plain));
+        maps.replace(id, found.unwrap_or(plain), tick);
+        world.get_resource_or_init::<Watch>().changed(id);
+        world.get_resource_or_init::<Markers>().stale.insert(id);
     };
-    match search::run(world, Some(player), Reach::Unexplored, work, then) {
-        Ok(Some((map, then))) => then(world, map),
+    // For the map, not for the player: it must end when the player leaves.
+    match search::run(world, None, Reach::Unexplored, work, then) {
+        Ok(Some((found, then))) => then(world, found),
         Ok(None) => {
-            world.resource_mut::<Maps>().sought.insert(id);
+            world.get_resource_or_init::<Maps>().sought.insert(id);
         }
-        Err(search::Busy) => return false,
+        Err(search::Busy) => {}
     }
-    true
 }
 
 /// The biomes a map outlines.

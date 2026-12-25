@@ -71,6 +71,7 @@ pub fn run(ctx: &mut CommandContext<'_>, args: GiveArgs) -> CommandResult {
     };
 
     let targets = ctx.players(Some(&player))?;
+    maps::start_given(ctx.world, ctx.source.authority, &stack, ctx.source.position);
     let name = names::item_name(&stack);
     for &target in &targets {
         give(ctx.world, target, &stack, amount as u32);
@@ -201,7 +202,7 @@ fn given_tag(item_id: &str) -> Option<tag::Compound> {
 /// A given stack as BDS writes it: an item with durability carries
 /// `Damage` 0 (the flint and steel, every tool, weapon and armour piece, the
 /// shield...), the banner and fireworks their measured tags, and a filled map a
-/// new `map_uuid` (the map itself is started by the first player to see it).
+/// new `map_uuid`, whose map the command starts (`maps::start_given`).
 fn with_given_user_data(world: &World, stack: ItemStack, durable: bool) -> ItemStack {
     if stack.item_id() == maps::items::FILLED {
         let id = world.get_resource::<maps::Maps>().map(maps::Maps::free_id);

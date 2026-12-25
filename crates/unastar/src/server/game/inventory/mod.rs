@@ -79,6 +79,7 @@ pub(crate) mod test_support {
             levels,
             offered: None,
             maps: None,
+            new_maps: 0,
         }
     }
 
@@ -217,6 +218,7 @@ pub fn apply_inventory(world: &mut World, state: &mut InventorySystemState) {
             }
             _ => None,
         };
+        let new_maps = super::maps::new_maps_left(world, entity);
         let closing = matches!(action, InventoryAction::ContainerClose(_));
         let reports_hand = matches!(&action,
             InventoryAction::MobEquipment(pk) if pk.container_id == INVENTORY_WINDOW);
@@ -234,7 +236,7 @@ pub fn apply_inventory(world: &mut World, state: &mut InventorySystemState) {
                             &items.0,
                             &crafting.0,
                             &rules,
-                            maps.as_deref(),
+                            (maps.as_deref(), new_maps),
                             &locked_recipes,
                             &world_template,
                             block_ids,
@@ -399,7 +401,7 @@ fn handle_item_stack_request(
     items: &ItemRegistry,
     crafting: &crate::crafting::execution::CraftingExecutor,
     rules: &stations::StationRules,
-    maps: Option<&super::maps::Maps>,
+    (maps, new_maps): (Option<&super::maps::Maps>, u32),
     locked_recipes: &[u32],
     world_template: &super::types::ServerWorldTemplate,
     block_ids: BlockNetworkIds,
@@ -424,6 +426,7 @@ fn handle_item_stack_request(
                 .enchanting
                 .and_then(|enchanting| enchanting.offered()),
             maps,
+            new_maps,
         },
         locked_recipes,
     };
@@ -461,6 +464,9 @@ fn handle_item_stack_request(
             }
             if matches!(used, stations::StationUse::Enchant { .. }) {
                 ctx.station.offered = None;
+            }
+            if matches!(used, stations::StationUse::Map(Some(_))) {
+                ctx.station.new_maps = ctx.station.new_maps.saturating_sub(1);
             }
             handled.station_uses.push(used);
         }

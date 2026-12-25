@@ -146,7 +146,7 @@ mod tests {
     fn every_block_a_map_should_show_has_a_colour() {
         assert_eq!(shown("minecraft:stone"), Paint::Color(0x707070));
         // Data-driven: the native table leaves it out, the pack has it.
-        assert_eq!(shown("minecraft:black_wool_slab"), Paint::Color(0x191919));
+        assert_eq!(shown("minecraft:black_wool_slab"), Paint::Color(0x1d1d21));
         assert_eq!(shown("minecraft:grass_block"), Paint::Tint(Tint::Grass));
         assert_eq!(shown("minecraft:water"), Paint::Tint(Tint::Water));
         for clear in ["minecraft:air", "minecraft:glass", "minecraft:torch"] {

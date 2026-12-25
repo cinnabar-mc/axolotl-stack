@@ -38,8 +38,6 @@ pub struct Shown {
     pub id: i64,
     /// Whether it marks where players are.
     pub players: bool,
-    /// The structure an explorer map leads to, by its data value.
-    pub leads_to: Option<&'static str>,
 }
 
 /// What `stack` shows, if it is a filled map with an id.
@@ -52,11 +50,10 @@ pub fn shown(stack: &ItemStack) -> Option<Shown> {
         return None;
     };
     let marked = matches!(tag.0.get(SHOWS_PLAYERS), Some(NBTTag::Byte(on)) if on.0 != 0);
-    let leads_to = structure_names::destination(stack.damage);
+    let explorer = structure_names::destination(stack.damage).is_some();
     Some(Shown {
         id: id.0,
-        players: marked || leads_to.is_some(),
-        leads_to,
+        players: marked || explorer,
     })
 }
 
@@ -83,17 +80,12 @@ pub enum NewMap {
 }
 
 impl NewMap {
-    /// Start the map, unless the one it is made from is gone.
-    pub fn make(self, maps: &mut Maps) {
-        let make =
-            |from: i64, of: fn(&MapData, i64) -> MapData| maps.get(from).map(|map| of(map, from));
-        let (id, map) = match self {
-            Self::ZoomedOut { from, id } => (id, make(from, MapData::zoomed_out)),
-            Self::Locked { from, id } => (id, make(from, MapData::locked_copy)),
-        };
-        if let Some(map) = map {
-            maps.insert(id, map);
-        }
+    /// The map and its id, unless the one it is made from is gone.
+    pub fn data(self, maps: &Maps) -> Option<(i64, MapData)> {
+        Some(match self {
+            Self::ZoomedOut { from, id } => (id, maps.get(from)?.zoomed_out(from)),
+            Self::Locked { from, id } => (id, maps.get(from)?.locked_copy(from)),
+        })
     }
 }
 
@@ -114,9 +106,9 @@ impl MapItems {
         is(stack, &self.empty)
     }
 
-    /// The filled map an `empty` one becomes: the `index`th of the world.
-    pub fn started(&self, empty: &ItemStack, id: i64, index: usize) -> ItemStack {
-        let index = i32::try_from(index).unwrap_or(i32::MAX);
+    /// The filled map an `empty` one becomes: the `index`th since the server
+    /// started.
+    pub fn started(&self, empty: &ItemStack, id: i64, index: i32) -> ItemStack {
         let map = with(
             &with_map(&ItemStack::new(self.filled.clone(), 1), id),
             NAME_INDEX,
@@ -138,23 +130,21 @@ impl MapItems {
     /// - a compass: the same map, showing its players.
     ///
     /// `None` for anything else, for a map that is not there, a locked one
-    /// (which can only be copied), and an explorer map or one that is furthest
-    /// out already with paper.
+    /// or one whose place is still looked for (which can only be copied), and an
+    /// explorer map or one that is furthest out already with paper.
     pub fn worked(
         &self,
         map: &ItemStack,
         material: &ItemStack,
         maps: &Maps,
     ) -> Option<(ItemStack, Option<NewMap>)> {
-        let Shown {
-            id: from, players, ..
-        } = shown(map)?;
+        let Shown { id: from, players } = shown(map)?;
         let data = maps.get(from)?;
         let one = map.clone().with_count(1);
         if self.is_empty_map(material) {
             return Some((one.with_count(2), None));
         }
-        if data.locked {
+        if data.locked || data.leads_to.is_some() {
             return None;
         }
         if is(material, &self.compass) {

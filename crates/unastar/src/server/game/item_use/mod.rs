@@ -27,7 +27,6 @@ use crate::entity::components::{
     GameMode, Health, HeldSlot, MainInventory, PlayerSession, Position, RuntimeEntityId,
 };
 use crate::item::ItemStack;
-use crate::server::broadcast::EntityGrid;
 
 /// An air-use packet of one player, in arrival order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -170,26 +169,6 @@ pub fn give_or_drop(world: &mut World, player: Entity, stack: ItemStack) {
             crate::entity::spawn_item_drop(world, feet, leftover, thrower);
         }
     }
-}
-
-/// Players near `player` (within a chunk), including `player`.
-pub fn nearby_players(world: &World, player: Entity) -> Vec<Entity> {
-    let Some(position) = world.get::<Position>(player) else {
-        return Vec::new();
-    };
-    let chunk = (
-        (position.0.x.floor() as i32) >> 4,
-        (position.0.z.floor() as i32) >> 4,
-    );
-    let mut out = world
-        .get_resource::<EntityGrid>()
-        .map(|grid| grid.get_neighbors(chunk, 1))
-        .unwrap_or_default();
-    out.retain(|entity| world.get::<PlayerSession>(*entity).is_some());
-    if !out.contains(&player) {
-        out.push(player);
-    }
-    out
 }
 
 /// Send `packet` to `players`.
@@ -542,16 +521,15 @@ pub fn teleport(world: &mut World, player: Entity, feet: glam::DVec3, cause: Tel
 }
 
 /// System (exclusive): finish eating and drinking whose use duration has
-/// passed, drop uses whose item left the selected slot, and every 4 ticks
-/// show the other nearby players the eating particles (`ActorEvent` `Feed`
-/// with the item's id and aux; the eater's client draws its own).
+/// passed and drop uses whose item left the selected slot. What other players
+/// see of the bites are those the eater's client reports
+/// ([`super::client_packets::relay_eating`]).
 pub fn tick_using(
     world: &mut World,
     users: &mut QueryState<(Entity, &ItemUsing)>,
     mut due: Local<Vec<(Entity, ItemUsing)>>,
 ) {
     due.extend(users.iter(world).map(|(entity, using)| (entity, *using)));
-    let tick = server_tick(world);
     for (player, using) in due.drain(..) {
         let current = held(world, player).filter(|(slot, stack)| {
             *slot == using.slot && stack.item().is_some_and(|e| e.id == using.item)
@@ -570,32 +548,8 @@ pub fn tick_using(
         };
         if used_ticks(world, &using) >= u64::from(consumable.duration_ticks) {
             food::finish(world, player, slot, &stack, consumable.kind);
-        } else if tick.is_multiple_of(4) {
-            feed(world, player, &stack);
         }
     }
-}
-
-fn feed(world: &World, player: Entity, stack: &ItemStack) {
-    let (Some(runtime_id), Some(entry)) = (
-        world.get::<RuntimeEntityId>(player).map(|r| r.0),
-        stack.item(),
-    ) else {
-        return;
-    };
-    let packet = McpePacket::from(jolyne::valentine::ActorEventPacket {
-        target_runtime_id: ActorRuntimeId {
-            actor_runtime_id: runtime_id as u64,
-        },
-        event_id: jolyne::valentine::types::EnumsActorEvent::Feed,
-        data: (entry.network_id() << 16) | i32::from(stack.damage),
-        fire_at_position: None,
-    });
-    let viewers: Vec<_> = nearby_players(world, player)
-        .into_iter()
-        .filter(|viewer| *viewer != player)
-        .collect();
-    send_to(world, &viewers, &packet);
 }
 
 #[cfg(test)]

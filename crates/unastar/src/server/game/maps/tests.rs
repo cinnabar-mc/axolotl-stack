@@ -16,7 +16,7 @@ use jolyne::valentine::{
 };
 
 use super::data::{MapData, PIXELS, SIDE, pixel};
-use super::items::{Shown, shown, with_map};
+use super::items::{shown, with_map};
 use super::views::MapViews;
 use super::{Maps, PLAYER_COLUMNS};
 use crate::entity::components::MainInventory;
@@ -192,8 +192,10 @@ fn an_empty_map_becomes_the_filled_map_bds_gives() {
     assert!(shown(&slot(&mut h, 4)).is_some(), "the first free slot");
 }
 
+/// Every new map is a record that stays, so a player starts few at once.
 #[test]
-fn clicks_do_not_start_maps_faster_than_a_hand() {
+fn a_flood_of_clicks_starts_few_maps() {
+    const AT_ONCE: usize = 8;
     let mut h = Replay::new();
     let empty = stack(&mut h, "minecraft:empty_map", 64);
     h.put(0, empty);
@@ -202,8 +204,8 @@ fn clicks_do_not_start_maps_faster_than_a_hand() {
         use_held(&mut h);
     }
     h.tick();
-    assert_eq!(h.world().resource::<Maps>().count(), 1);
-    assert_eq!(slot(&mut h, 0).count, 63);
+    assert_eq!(h.world().resource::<Maps>().count(), AT_ONCE);
+    assert_eq!(usize::from(slot(&mut h, 0).count), 64 - AT_ONCE);
 }
 
 #[test]
@@ -267,7 +269,7 @@ fn only_a_map_the_player_has_in_view_is_answered() {
     let mut h = Replay::new();
     let mut map = MapData::around(0, 0, 0, 0);
     map.draw(3, &[Some(pixel(0x123456)); SIDE]);
-    h.world().resource_mut::<Maps>().insert(ID, map);
+    h.world().resource_mut::<Maps>().insert(ID, map, 0);
     ask(&mut h, ID, Vec::new());
     ask(&mut h, 43, Vec::new());
     assert!(tick(&mut h).is_empty());
@@ -331,35 +333,54 @@ fn a_flood_of_requests_is_answered_once() {
 }
 
 #[test]
-fn a_map_put_away_is_forgotten() {
+fn a_map_put_away_is_not_sent_again_when_it_comes_back() {
     let (mut h, id, _) = with_map_in_hand(false);
     let player = h.player;
     let sees = |h: &mut Replay| {
         let views = h.world().get::<MapViews>(player).unwrap();
-        views.views.contains_key(&id)
+        views.views[&id].visible
     };
     assert!(sees(&mut h));
+    let map = slot(&mut h, 0);
     h.clear();
     for _ in 0..41 {
         h.tick();
     }
     assert!(!sees(&mut h));
+    // Changed while it was away.
+    let mut maps = h.world().resource_mut::<Maps>();
+    maps.get_mut(id).unwrap().draw(127, &[Some(1); SIDE]);
+    h.put(0, map);
+    let mut sent = tick(&mut h);
+    sent.extend(tick(&mut h));
+    assert!(sees(&mut h));
+    assert!(sent.iter().any(|map| map.start_x == Some(127)));
+    // Its holder draws on it meanwhile: eight columns a tick, not all of them.
+    assert!(columns(&sent) <= 17, "{}", columns(&sent));
+}
+
+/// A creative client makes items with any user data.
+#[test]
+fn an_id_a_client_made_up_starts_no_map() {
+    let mut h = Replay::new();
+    let forged = with_map(&stack(&mut h, "minecraft:filled_map", 1), -9);
+    h.put(0, forged);
+    h.select(0);
+    h.drain();
+    for _ in 0..3 {
+        ask(&mut h, -9, Vec::new());
+        assert!(tick(&mut h).is_empty());
+    }
+    assert_eq!(h.world().resource::<Maps>().count(), 0);
 }
 
 #[test]
-fn a_given_map_starts_around_the_first_who_holds_it() {
+fn a_command_that_gives_a_map_starts_it() {
     let mut h = Replay::new();
-    let given = with_map(&stack(&mut h, "minecraft:filled_map", 1), -9);
-    h.put(0, given);
-    h.select(0);
-    h.tick();
-    let map = h.world().resource::<Maps>().get(-9).expect("started");
+    let player = h.player;
+    let output = crate::command::run_as_player(h.world(), player, "/give @s filled_map");
+    assert!(output.is_some_and(|output| output.is_success()));
+    let given = shown(&slot(&mut h, 0)).expect("a map with an id");
+    let map = h.world().resource::<Maps>().get(given.id).expect("started");
     assert_eq!((map.center, map.scale), ([0, 0], 0));
-    let held = shown(&slot(&mut h, 0));
-    let plain = Shown {
-        id: -9,
-        players: false,
-        leads_to: None,
-    };
-    assert_eq!(held, Some(plain));
 }

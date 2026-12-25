@@ -17,12 +17,15 @@ pub mod dat;
 pub mod nbt;
 pub mod records;
 
+use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use async_trait::async_trait;
-use bleveldb::{ReadOptions, WriteBatch, WriteOptions};
+use bleveldb::{DB, ReadOptions, WriteBatch};
 use tokio::task;
 
+use super::maps::MapStore;
 use super::provider::{StorageError, StorageResult};
 use super::{BlazeDBProvider, LevelDBWorldProvider};
 use dat::{LevelDat, LevelDatError};
@@ -42,6 +45,11 @@ pub trait LevelRecordStore: Send + Sync + 'static {
         puts: Vec<RawRecord>,
         deletes: Vec<Vec<u8>>,
     ) -> StorageResult<()>;
+
+    /// Where this world keeps its maps, if it does.
+    fn maps(self: Arc<Self>) -> Option<Arc<dyn MapStore>> {
+        None
+    }
 }
 
 fn join_error(error: task::JoinError) -> StorageError {
@@ -52,7 +60,7 @@ fn join_error(error: task::JoinError) -> StorageError {
 impl LevelRecordStore for LevelDBWorldProvider {
     async fn load_level_records(&self) -> StorageResult<Vec<RawRecord>> {
         let db = self.database();
-        task::spawn_blocking(move || {
+        let load = |db: &DB| -> StorageResult<Vec<RawRecord>> {
             let read = ReadOptions::new();
             let mut out = Vec::new();
             for key in records::SINGLE_KEYS {
@@ -76,9 +84,10 @@ impl LevelRecordStore for LevelDBWorldProvider {
             }
             out.sort();
             Ok(out)
-        })
-        .await
-        .map_err(join_error)?
+        };
+        task::spawn_blocking(move || db.read(load))
+            .await
+            .map_err(join_error)?
     }
 
     async fn save_level_records(
@@ -95,12 +104,14 @@ impl LevelRecordStore for LevelDBWorldProvider {
             for (key, value) in &puts {
                 batch.put(key, value);
             }
-            batch
-                .write(&db, &WriteOptions::new())
-                .map_err(StorageError::Database)
+            db.write(&batch)
         })
         .await
         .map_err(join_error)?
+    }
+
+    fn maps(self: Arc<Self>) -> Option<Arc<dyn MapStore>> {
+        Some(self)
     }
 }
 
@@ -174,10 +185,26 @@ fn encode_side_file(records: &[RawRecord]) -> Vec<u8> {
 }
 
 /// Replaces `path` with `bytes` through a temporary file in the same
-/// directory, so a crash leaves the old file or the new one.
-fn replace_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+/// directory, so a crash or a power cut leaves the old file or the new one.
+pub(crate) fn replace_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    write_and_rename(path, bytes, true)
+}
+
+/// As [`replace_file`], without waiting for the disk: after a power cut the
+/// file can be empty. For files that can be missed, written where a tick waits.
+pub(crate) fn replace_file_unsynced(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    write_and_rename(path, bytes, false)
+}
+
+fn write_and_rename(path: &Path, bytes: &[u8], sync: bool) -> std::io::Result<()> {
     let temporary = path.with_extension("tmp");
-    std::fs::write(&temporary, bytes)?;
+    let mut file = std::fs::File::create(&temporary)?;
+    file.write_all(bytes)?;
+    if sync {
+        // The disk may get the new name before the contents otherwise.
+        file.sync_all()?;
+    }
+    drop(file);
     std::fs::rename(&temporary, path)
 }
 
@@ -215,6 +242,10 @@ impl LevelRecordStore for BlazeDBProvider {
         })
         .await
         .map_err(join_error)?
+    }
+
+    fn maps(self: Arc<Self>) -> Option<Arc<dyn MapStore>> {
+        Some(self)
     }
 }
 

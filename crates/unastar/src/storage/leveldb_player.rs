@@ -4,12 +4,13 @@
 //! Uses a separate database from world data.
 
 use async_trait::async_trait;
-use bleveldb::{DB, Options, ReadOptions, WriteOptions};
+use bleveldb::{Options, WriteBatch};
 use std::path::Path;
 use std::sync::Arc;
 use tokio::task;
 use uuid::Uuid;
 
+use crate::storage::leveldb::Database;
 use crate::storage::provider::{PlayerData, PlayerProvider, StorageError, StorageResult};
 
 /// LevelDB-based player provider.
@@ -17,8 +18,13 @@ use crate::storage::provider::{PlayerData, PlayerProvider, StorageError, Storage
 /// Stores player data in a separate database at `players/db`.
 /// Key = UUID bytes (16 bytes), Value = JSON-encoded PlayerData.
 pub struct LevelDBPlayerProvider {
-    /// Thread-safe database handle.
-    db: Arc<DB>,
+    db: Arc<Database>,
+}
+
+fn options() -> Options {
+    let options = Options::new();
+    options.create_if_missing(true);
+    options
 }
 
 impl LevelDBPlayerProvider {
@@ -27,16 +33,7 @@ impl LevelDBPlayerProvider {
     /// # Arguments
     /// * `path` - Path to the `db` directory (e.g., `players/db`)
     pub fn open<P: AsRef<Path>>(path: P) -> StorageResult<Self> {
-        // Ensure parent directories exist
-        std::fs::create_dir_all(path.as_ref())
-            .map_err(|e| StorageError::Database(format!("Failed to create directory: {e}")))?;
-
-        let options = Options::new();
-        options.create_if_missing(true);
-
-        let db =
-            DB::open(path.as_ref(), &options).map_err(|e| StorageError::Database(e.to_string()))?;
-
+        let db = Database::open(path.as_ref(), options)?;
         Ok(Self { db: Arc::new(db) })
     }
 }
@@ -48,16 +45,10 @@ impl PlayerProvider for LevelDBPlayerProvider {
         let key = uuid.as_bytes().to_vec();
 
         task::spawn_blocking(move || {
-            let read_opts = ReadOptions::new();
-            match db.get(&key, &read_opts) {
-                Ok(Some(data)) => {
-                    let player_data: PlayerData = serde_json::from_slice(&data)
-                        .map_err(|e| StorageError::Deserialization(e.to_string()))?;
-                    Ok(Some(player_data))
-                }
-                Ok(None) => Ok(None),
-                Err(e) => Err(StorageError::Database(e.to_string())),
-            }
+            db.get(&key)?
+                .map(|data| serde_json::from_slice(&data))
+                .transpose()
+                .map_err(|e| StorageError::Deserialization(e.to_string()))
         })
         .await
         .map_err(|e| StorageError::Database(format!("Join error: {e}")))?
@@ -70,10 +61,9 @@ impl PlayerProvider for LevelDBPlayerProvider {
             serde_json::to_vec(data).map_err(|e| StorageError::Serialization(e.to_string()))?;
 
         task::spawn_blocking(move || {
-            let write_opts = WriteOptions::new();
-            db.put(&key, &value, &write_opts)
-                .map_err(|e| StorageError::Database(e.to_string()))?;
-            Ok(())
+            let mut batch = WriteBatch::new();
+            batch.put(&key, &value);
+            db.write(&batch)
         })
         .await
         .map_err(|e| StorageError::Database(format!("Join error: {e}")))?

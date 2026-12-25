@@ -21,17 +21,21 @@ use super::record::DESTINATION_ROTATION;
 use crate::entity::components::PlayerSession;
 use crate::server::game::block_actors::block_pos;
 
-/// Maps a player is kept up to date about; beyond them, one that was sent in
-/// full is no longer.
+/// Maps a player is kept up to date about; beyond them, one it does not see now
+/// or was sent in full is forgotten.
 const MAX_VIEWS: usize = 256;
 /// Ticks before a player can have a map sent in full again.
 const RESEND_TICKS: u64 = 100;
-/// Requests a player may make at once: a room full of framed maps.
-const REQUEST_BURST: u64 = 128;
-/// Ticks that give a player a request back.
-const REQUEST_TICKS: u64 = 1;
-/// Ticks between two maps a player starts.
-const START_TICKS: u64 = 5;
+/// Map requests of a player: a room full of framed maps at once, then one a tick.
+const REQUESTS: Rate = Rate {
+    burst: 128,
+    ticks: 1,
+};
+/// New maps of a player, whatever makes them: each is a record that stays.
+const NEW_MAPS: Rate = Rate {
+    burst: 8,
+    ticks: 20,
+};
 /// How far off the map a player still has a mark at its edge, in pixels.
 const OFF_MAP: f64 = 320.0;
 
@@ -142,6 +146,34 @@ fn unique(id: i64) -> ActorUniqueId {
     }
 }
 
+/// Something a player may do `burst` times at once, and once more every `ticks`.
+#[derive(Debug, Clone, Copy)]
+struct Rate {
+    burst: u32,
+    ticks: u64,
+}
+
+/// What a player used up of a [`Rate`]: the tick by which all of it is back.
+#[derive(Debug, Clone, Copy, Default)]
+struct Used(u64);
+
+impl Used {
+    fn left(self, rate: Rate, now: u64) -> u32 {
+        let used = self.0.saturating_sub(now).div_ceil(rate.ticks);
+        rate.burst
+            .saturating_sub(u32::try_from(used).unwrap_or(u32::MAX))
+    }
+
+    /// Whether the player may once more, which uses it up.
+    fn take(&mut self, rate: Rate, now: u64) -> bool {
+        let allowed = self.left(rate, now) > 0;
+        if allowed {
+            self.0 = self.0.max(now) + rate.ticks;
+        }
+        allowed
+    }
+}
+
 /// How much of one map a player has.
 #[derive(Debug, Clone)]
 pub struct View {
@@ -154,6 +186,9 @@ pub struct View {
     markers: Arc<[Marker]>,
     /// When it was first sent, or sent again in full.
     since: u64,
+    /// Whether the player sees it now. One it does not see keeps what it was
+    /// sent and goes on from there.
+    pub visible: bool,
     /// Whether an item the player sees it on shows players.
     pub players: bool,
     /// The column its holder draws next.
@@ -169,6 +204,7 @@ impl View {
             announced: false,
             markers: Arc::default(),
             since,
+            visible: true,
             players,
             pen: 0,
         }
@@ -195,20 +231,21 @@ impl View {
     }
 
     /// Send what is new of `map`, called `id`, as long as `left` lasts: columns
-    /// of pixels the player may still be sent in this tick.
+    /// of pixels the player may still be sent in this tick. Whether the player
+    /// then has all of it.
     pub fn show(
         &mut self,
         session: &PlayerSession,
         (id, map): (i64, &MapData),
         markers: &Arc<[Marker]>,
         left: &mut usize,
-    ) {
+    ) -> bool {
         loop {
             let before = self.clone();
             let strip = self.next_strip(map, *left);
             let marked = self.markers != *markers;
             if self.announced && !marked && strip.is_none() {
-                return;
+                return self.next == 0 && self.sent == map.revision();
             }
             let mut packet = ClientboundMapItemDataPacket {
                 map_id: unique(id),
@@ -245,7 +282,7 @@ impl View {
             }
             if !session.send(McpePacket::from(packet)) {
                 *self = before;
-                return;
+                return false;
             }
             self.announced = true;
             self.markers = markers.clone();
@@ -258,61 +295,62 @@ impl View {
 #[derive(Component, Debug, Default)]
 pub struct MapViews {
     pub views: BTreeMap<i64, View>,
-    /// The tick by which every request made so far is paid for.
-    paid: u64,
-    /// When the player last started a map.
-    started: Option<u64>,
+    requests: Used,
+    new_maps: Used,
 }
 
 impl MapViews {
     /// Whether the player may ask for a map in tick `now`.
     pub fn may_ask(&mut self, now: u64) -> bool {
-        let paid = self.paid.max(now) + REQUEST_TICKS;
-        let allowed = paid <= now + REQUEST_BURST * REQUEST_TICKS;
-        if allowed {
-            self.paid = paid;
-        }
-        allowed
+        self.requests.take(REQUESTS, now)
     }
 
     /// Whether the player may start a map in tick `now`.
     pub fn may_start(&mut self, now: u64) -> bool {
-        let allowed = self
-            .started
-            .is_none_or(|last| now.wrapping_sub(last) >= START_TICKS);
-        if allowed {
-            self.started = Some(now);
-        }
-        allowed
+        self.new_maps.take(NEW_MAPS, now)
     }
 
-    /// The player sees map `id`, on an item that shows `players` or not.
-    pub fn see(&mut self, id: i64, players: bool, now: u64) {
+    /// Maps the player may start in tick `now`.
+    pub fn new_maps_left(&self, now: u64) -> u32 {
+        self.new_maps.left(NEW_MAPS, now)
+    }
+
+    /// The player sees map `id`, on an item that shows `players` or not. Whether
+    /// that is news: there may be something to send. A player who sees too many
+    /// maps at once is not kept up to date about further ones.
+    pub fn see(&mut self, id: i64, players: bool, now: u64) -> bool {
         if let Some(view) = self.views.get_mut(&id) {
+            let news = !view.visible || (players && !view.players);
+            view.visible = true;
             view.players |= players;
-            return;
+            return news;
         }
         if self.views.len() >= MAX_VIEWS {
-            let done = |(id, view): (&i64, &View)| (view.next == 0 && view.sent > 0).then_some(*id);
-            let Some(done) = self.views.iter().find_map(done) else {
-                return;
+            let hidden = self.views.iter().find(|(_, view)| !view.visible);
+            let done = |(_, view): &(&i64, &View)| view.next == 0 && view.sent > 0;
+            let Some(spare) = hidden
+                .or_else(|| self.views.iter().find(done))
+                .map(|(id, _)| *id)
+            else {
+                return false;
             };
-            self.views.remove(&done);
+            self.views.remove(&spare);
         }
         self.views.insert(id, View::new(players, now));
+        true
     }
 
     /// The client asks for map `id`, which it sees: send all of it, unless that
     /// began just now.
     pub fn ask(&mut self, id: i64, players: bool, now: u64) {
-        match self.views.get_mut(&id) {
-            Some(view) if now.wrapping_sub(view.since) >= RESEND_TICKS => {
-                *view = View {
-                    pen: view.pen,
-                    ..View::new(players, now)
-                };
-            }
-            _ => self.see(id, players, now),
+        self.see(id, players, now);
+        if let Some(view) = self.views.get_mut(&id)
+            && now.wrapping_sub(view.since) >= RESEND_TICKS
+        {
+            *view = View {
+                pen: view.pen,
+                ..View::new(players, now)
+            };
         }
     }
 }
@@ -343,11 +381,15 @@ mod tests {
     fn requests_and_new_maps_have_a_rate() {
         let mut views = MapViews::default();
         let asked = |views: &mut MapViews, now| (0..1000).filter(|_| views.may_ask(now)).count();
-        assert_eq!(asked(&mut views, 50), REQUEST_BURST as usize);
+        assert_eq!(asked(&mut views, 50), REQUESTS.burst as usize);
         assert_eq!(asked(&mut views, 53), 3);
-        assert!(views.may_start(50));
-        assert!(!views.may_start(50 + START_TICKS - 1));
-        assert!(views.may_start(50 + START_TICKS));
+        for left in (0..NEW_MAPS.burst).rev() {
+            assert!(views.may_start(50));
+            assert_eq!(views.new_maps_left(50), left);
+        }
+        assert!(!views.may_start(50 + NEW_MAPS.ticks - 1));
+        assert!(views.may_start(50 + NEW_MAPS.ticks));
+        assert!(!views.may_start(50 + NEW_MAPS.ticks));
     }
 
     #[test]
@@ -357,6 +399,10 @@ mod tests {
             views.see(id, false, 0);
         }
         assert_eq!(views.views.len(), MAX_VIEWS);
+        // Those out of sight make room.
+        views.views.get_mut(&7).unwrap().visible = false;
+        assert!(views.see(2000, false, 0));
+        assert!(!views.views.contains_key(&7) && views.views.contains_key(&2000));
     }
 
     #[test]
