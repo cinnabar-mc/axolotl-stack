@@ -41,7 +41,7 @@ const CORAL: [Face; 4] = [Face::West, Face::East, Face::North, Face::South];
 const JIGSAW_DOWN: [Face; 4] = [Face::North, Face::West, Face::South, Face::East];
 const JIGSAW_UP: [Face; 4] = [Face::North, Face::East, Face::South, Face::West];
 /// The rails, by the two ends of each track; a rising one climbs to its first.
-const RAILS: [(Face, Face); 10] = [
+static RAILS: [(Face, Face); 10] = [
     (Face::North, Face::South),
     (Face::East, Face::West),
     (Face::East, Face::West),
@@ -129,6 +129,9 @@ impl Turn {
 
     /// The yaw of what looked along `yaw` (0 south, 90 west), from -180 to 180.
     pub(crate) fn yaw(self, yaw: f32) -> f32 {
+        if self.is_none() {
+            return yaw;
+        }
         let yaw = if self.flip_x { -yaw } else { yaw };
         let yaw = if self.flip_z { 180.0 - yaw } else { yaw };
         let yaw = yaw + 90.0 * f32::from(self.quarter_turns);
@@ -169,7 +172,7 @@ impl Turn {
 
     /// The bits of the faces `bits` has set, by each face's bit.
     fn bits(self, order: &[(Face, i32)], bits: i32) -> i32 {
-        let bit = |face| {
+        let bit = |face: Face| {
             let own = order.iter().find(|(of, _)| *of == face);
             own.map_or(0, |(_, bit)| *bit)
         };

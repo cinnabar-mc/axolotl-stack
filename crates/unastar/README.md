@@ -1042,6 +1042,12 @@ Commands follow BDS 1.26.51 (`src/command/`):
   Feedback is BDS's `CommandOutputPacket`: the same translation keys,
   parameters, success flags and counts, plus the side packets BDS sends
   (rawtext target messages, `UpdatePlayerGameType`, `MovePlayer`, …).
+- **Command and structure blocks** (`src/server/game/operator_blocks/`) can be
+  placed, opened, edited and broken by operators in creative only. A stored
+  command runs from a source of its own at the level `gamedirectors`, never as
+  the console or as a player; `commandBlocksEnabled`, `commandBlockOutput` and
+  `maxCommandChainLength` are read
+  ([decision 0124](../../docs/decisions/0124-give-stored-commands-a-level-of-their-own.md)).
 - **Evidence is a replayed capture.** `tools/bds-sweep/command-script.txt`
   (908 steps in segments, including server-console lines and a second player
   who joins, watches and leaves) was run on BDS 1.26.51 and its answers
@@ -1089,7 +1095,7 @@ copied on purpose are in `docs/quirks/bds.md`. Known differences from BDS:
 | `/setworldspawn` | New players stand in the world spawn block; BDS's `spawnRadius` spread is not applied | Not measured |
 | `/scoreboard` | `belowname` sends no score actor data | Not built |
 | `/tickingarea` | Areas do not keep their chunks loaded or ticking | Chunk loading follows players only |
-| `/fill`, `/clone`, `/structure` | One `UpdateBlock` per block instead of `UpdateSubChunkBlocks`; `/clone` copies no block-entity data; `/structure` neither turns block states with the box nor saves block entities or entities | Block update path |
+| `/fill`, `/clone`, `/structure` | One `UpdateBlock` per block instead of `UpdateSubChunkBlocks`; whether BDS's `/clone` copies block-entity data, as ours does, is not measured; `/structure` saves no dropped items, plays no animation and leaves out what is not loaded |
 | `/execute` | `in nether` and `in the_end` answer as BDS does where nothing is loaded for `testfor`, `setblock`, `testforblock`, `fill`, `clone`, `summon` and `if block`; any other command there (and `if blocks`) fails with "not implemented" | One dimension per world |
 | `/replaceitem` | The turtle helmet makes no equip sound; a mob's sounds above its feet, not at its snout | Not measured; no head offset per mob |
 | `/mobevent`, `/scriptevent` | Switches and events are kept or acknowledged but nothing acts on them | No mob events or behaviour-pack scripts |
