@@ -176,6 +176,12 @@ impl ManagedSession {
         self.queued_reliable_bytes
     }
 
+    /// Received bytes counted against a listener's `max_inbound_bytes` that
+    /// are not yet deliverable (see `Session::buffered_inbound_bytes`).
+    pub(crate) fn buffered_inbound_bytes(&self) -> usize {
+        self.inner.buffered_inbound_bytes()
+    }
+
     pub fn peer(&self) -> SocketAddr {
         self.peer
     }

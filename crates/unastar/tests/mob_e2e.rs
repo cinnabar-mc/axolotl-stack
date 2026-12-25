@@ -47,7 +47,7 @@ use std::time::Duration;
 use jolyne::stream::RakNetTransport;
 use jolyne::valentine::actor_data_i_ds::PLAYER_LAST_DEATH_POS;
 use jolyne::valentine::types::{
-    ActorRuntimeId, BlockPos, DataItemEntryPayload, EnumsActorEvent,
+    ActorRuntimeId, BlockPos, DataItemEntryPayload, EnumsActorEvent, EnumsCommandPermissionLevel,
     EnumsItemUseOnActorInventoryTransactionActionType, EnumsPlayerActionType,
     EnumsPlayerAuthInputPacketPayloadInputData, EnumsPlayerPositionModeComponentPositionMode,
     EnumsPlayerRespawnState, InventoryTransactionPacketTransaction,
@@ -70,10 +70,11 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
 use unastar::UnastarConfig;
 use unastar::server::UnastarServer;
+use unastar::server::game::ConsoleCommands;
 use unastar::world::rules::Difficulty;
 use unastar::world::{WorldConfig, WorldGenerator};
 
-/// Display name of the test client; listed as a server operator.
+/// Display name of the test client; opped on the console once it joined.
 const BOT: &str = "MobBot";
 /// Stack for both runtimes (see the module docs).
 const STACK_SIZE: usize = 64 * 1024 * 1024;
@@ -287,9 +288,9 @@ impl Scenario {
     }
 }
 
-/// Starts a server configured by `configure` (on top of loopback, offline and
-/// [`BOT`] as operator defaults) in a temporary working directory, joins it
-/// and runs `scenario`.
+/// Starts a server configured by `configure` (on top of loopback and offline
+/// defaults) in a temporary working directory, joins it, ops [`BOT`] on its
+/// console and runs `scenario`.
 fn run_loopback(scenario: Scenario, configure: impl FnOnce(&mut UnastarConfig)) {
     let _turn = LOOPBACK.lock().unwrap_or_else(PoisonError::into_inner);
     let _ = tracing_subscriber::fmt()
@@ -316,12 +317,12 @@ fn run_loopback(scenario: Scenario, configure: impl FnOnce(&mut UnastarConfig)) 
     config.server.max_players = 2;
     // The view these scenarios were written for (the client asks for 16).
     config.server.max_chunk_radius = 4;
-    config.server.operators = vec![BOT.into()];
     config.players.data_dir = dir.path().join("playerdata");
     configure(&mut config);
     config.validate().expect("test config is valid");
 
-    let server = ServerThread::start(Arc::new(config));
+    let (console, lines) = ConsoleCommands::channel();
+    let server = ServerThread::start(Arc::new(config), lines);
     let client = std::thread::Builder::new()
         .name("mob-e2e-client".into())
         .stack_size(STACK_SIZE)
@@ -332,7 +333,7 @@ fn run_loopback(scenario: Scenario, configure: impl FnOnce(&mut UnastarConfig)) 
                 .enable_all()
                 .build()
                 .expect("client runtime")
-                .block_on(run_client(addr, scenario))
+                .block_on(run_client(addr, scenario, console))
         })
         .expect("spawn the client thread");
     let client_result = client.join();
@@ -355,7 +356,7 @@ struct ServerThread {
 }
 
 impl ServerThread {
-    fn start(config: Arc<UnastarConfig>) -> Self {
+    fn start(config: Arc<UnastarConfig>, console: ConsoleCommands) -> Self {
         let (shutdown, stop) = oneshot::channel();
         let thread = std::thread::Builder::new()
             .name("mob-e2e-server".into())
@@ -369,6 +370,7 @@ impl ServerThread {
                     let mut server = UnastarServer::new(config)
                         .await
                         .unwrap_or_else(|error| panic!("server setup: {error}"));
+                    server.set_console(console);
                     tokio::select! {
                         result = server.run() => {
                             panic!("server stopped on its own: {result:?}")
@@ -389,11 +391,26 @@ impl ServerThread {
     }
 }
 
-async fn run_client(addr: SocketAddr, scenario: Scenario) {
+async fn run_client(
+    addr: SocketAddr,
+    scenario: Scenario,
+    console: std::sync::mpsc::Sender<String>,
+) {
     let (play, game_data) = tokio::time::timeout(JOIN_TIMEOUT, join(addr))
         .await
         .expect("server start and join within the timeout");
     let mut bot = Bot::start(play, &game_data);
+    console
+        .send(format!("op {BOT}"))
+        .expect("the server reads its console");
+    let opped = bot.expect("operator rights", |packet| {
+        matches!(packet, McpePacketData::UpdateAbilitiesPacket(update)
+            if update.data.command_permissions == EnumsCommandPermissionLevel::Gamedirectors)
+        .then_some(())
+    });
+    tokio::time::timeout(JOIN_TIMEOUT, opped)
+        .await
+        .expect("the console ops the bot");
     let outcome = tokio::time::timeout(scenario.timeout(), scenario.run(&mut bot)).await;
     bot.shutdown().await;
     if outcome.is_err() {
