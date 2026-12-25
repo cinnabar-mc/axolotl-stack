@@ -34,6 +34,12 @@
 //!
 //! Between two ticks of a move its head is solid to a player where it is, and a block
 //! where it lands ([`Motion::solids`]).
+//!
+//! Some do otherwise (`data/measured/mobs/pushed.json`): a bat and an NPC take the
+//! shortest way out of a pusher, to a side too ([`squeezed`]); what sticks in a block is
+//! moved clear of it first ([`way_out`]); a cushion breaks where a pusher touches it
+//! ([`touched`]); a shulker jumps when the head comes into its cell
+//! ([`ActorPush::head`], `mob::life::shulker`).
 
 use glam::{DVec3, IVec3};
 
@@ -60,6 +66,8 @@ type Part = (Aabb, Touch);
 pub(crate) struct ActorPush {
     /// The move's direction (a unit axis).
     pub dir: IVec3,
+    /// The cell the head comes into, in the first tick alone.
+    pub head: Option<IVec3>,
     /// Boxes that push what they overlap out ahead of them.
     pub pushers: Vec<Part>,
     /// Boxes that carry what stands on them `carry` (each, or once in all
@@ -142,6 +150,7 @@ impl Motion {
         };
         Some(ActorPush {
             dir: self.dir,
+            head: self.head.filter(|_| first),
             pushers,
             carriers,
             carry,
@@ -246,6 +255,63 @@ fn displacement(actor: &Aabb, push: &ActorPush, player: bool) -> DVec3 {
         })
         .fold(0.0, f64::max);
     dir * (carried + pushed)
+}
+
+/// Whether one of `pushes` pushes at an actor with box `actor`.
+pub(crate) fn touched(actor: &Aabb, pushes: &[ActorPush]) -> bool {
+    let mut pushers = pushes.iter().flat_map(|push| &push.pushers);
+    pushers.any(|(pusher, _)| overlaps(actor, pusher))
+}
+
+/// The shortest way to a side by which `actor` gets clear of all of `boxes`, or nothing
+/// when it touches none of them.
+fn aside(actor: &Aabb, boxes: &[&Aabb], sides: &[DVec3]) -> DVec3 {
+    let way = |side: &DVec3| {
+        let far = |of: &Aabb| of.min.dot(*side).max(of.max.dot(*side));
+        let near = actor.min.dot(*side).min(actor.max.dot(*side));
+        let steps = boxes.iter().map(|other| far(other) - near);
+        *side * steps.fold(0.0, f64::max)
+    };
+    let ways = sides.iter().map(way);
+    ways.min_by(|a, b| a.length_squared().total_cmp(&b.length_squared()))
+        .unwrap_or_default()
+}
+
+const LEVEL: [DVec3; 4] = [DVec3::X, DVec3::NEG_X, DVec3::Z, DVec3::NEG_Z];
+
+/// [`moved`] for a bat and an NPC: ahead, or level to a side of the move when that is
+/// the shorter way out. Up and down to a side were not measured, and are not taken.
+pub(crate) fn squeezed(actor: &Aabb, pushes: &[ActorPush]) -> DVec3 {
+    pushes.iter().fold(DVec3::ZERO, |total, push| {
+        let actor = actor.offset(total);
+        let ahead = displacement(&actor, push, false);
+        let pushers: Vec<&Aabb> = push
+            .pushers
+            .iter()
+            .map(|(pusher, _)| pusher)
+            .filter(|pusher| overlaps(&actor, pusher))
+            .collect();
+        if pushers.is_empty() {
+            return total + ahead;
+        }
+        let dir = push.dir.as_dvec3();
+        let sides: Vec<DVec3> = LEVEL
+            .into_iter()
+            .filter(|side| side.dot(dir) == 0.0)
+            .collect();
+        let aside = aside(&actor, &pushers, &sides);
+        let shorter = aside.length_squared() < ahead.length_squared();
+        total + if shorter { aside } else { ahead }
+    })
+}
+
+/// The shortest level way out of `block` for an actor with box `actor` that is in it.
+pub(crate) fn way_out(actor: &Aabb, block: &Aabb) -> DVec3 {
+    if overlaps(actor, block) {
+        aside(actor, &[block], &LEVEL)
+    } else {
+        DVec3::ZERO
+    }
 }
 
 /// How far the moves `pushes` of one tick move an actor with box `actor`,
