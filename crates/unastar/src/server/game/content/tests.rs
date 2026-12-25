@@ -1,8 +1,10 @@
 //! Servers without packs hold one content; nothing one server is given or does
 //! to its own reaches it.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
+use jolyne::valentine::CraftingDataPacket;
 use serde_json::json;
 
 use super::*;
@@ -103,6 +105,24 @@ fn what_a_server_does_to_its_own_stays_there() {
     );
 }
 
+/// `packet` in words, with the ids of its recipes numbered in the order they come:
+/// they are drawn anew whenever recipes are compiled, but which share one is not.
+fn numbered(packet: &CraftingDataPacket) -> String {
+    const KEY: &str = ", uuid: ";
+    let text = format!("{packet:?}");
+    let mut parts = text.split(KEY);
+    let mut words = parts.next().unwrap().to_owned();
+    let mut seen = HashMap::new();
+    for part in parts {
+        let (id, rest) = part.split_at(36);
+        let next = seen.len();
+        let number = *seen.entry(id).or_insert(next);
+        words.push_str(&format!("{KEY}{number}{rest}"));
+    }
+    assert!(seen.len() > 1000, "{} ids", seen.len());
+    words
+}
+
 /// Two servers with packs and one without, started in turn: each has its own
 /// blocks and tables, and the shared content is still what vanilla compiles to.
 #[test]
@@ -142,15 +162,11 @@ fn packs_reach_neither_other_servers_nor_the_shared_content() {
         told.start_game_template.block_properties,
         shared.start_game_template.block_properties
     );
-    assert_eq!(
-        fresh.catalog.packet(),
-        after
-            .ecs
-            .world()
-            .resource::<types::CraftingCatalogResource>()
-            .0
-            .packet()
-    );
+    let catalog = after
+        .ecs
+        .world()
+        .resource::<types::CraftingCatalogResource>();
+    assert!(numbered(fresh.catalog.packet()) == numbered(catalog.0.packet()));
     assert_eq!(
         fresh.actor_properties.packets(),
         after
