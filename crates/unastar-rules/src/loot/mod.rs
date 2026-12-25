@@ -214,8 +214,8 @@ pub enum LootFunctionKind {
     EnchantBookForTrading {
         enchantments: Vec<SpecificEnchant>,
     },
-    /// `exploration_map`: refused. The server neither locates structures nor
-    /// draws maps, so the entry gives no item (see [`LootTable::refused`]).
+    /// `exploration_map`: refused. The server cannot locate a structure, so
+    /// the entry gives no item (see [`LootTable::refused`]).
     ExplorationMap {
         destination: String,
     },

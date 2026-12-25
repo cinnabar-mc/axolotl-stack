@@ -81,6 +81,7 @@ documents and still appear in code comments and research docs; the table maps th
 | [0074](0074-take-station-rules-from-captures-and-packs.md) | Take station rules from captures and packs, and name the values that are ours | 2026-12-24 | proposed | |
 | [0075](0075-draw-enchanting-offers-from-the-players-seed.md) | Draw enchanting offers from the player's saved seed with the game's generator | 2026-12-24 | proposed | |
 | [0076](0076-light-a-sub-chunk-when-someone-reads-near-it.md) | Light a sub-chunk when someone reads near it, and follow writes from a log | 2026-12-24 | proposed | |
+| [0078](0078-bound-inbound-memory-by-decoded-size.md) | Charge inbound packets by the most memory they can decode to, before decoding them | 2026-12-24 | proposed | |
 | [0086](0086-a-ridden-mob-is-moved-by-the-server.md) | A ridden mob is moved by the server, and riders are a relation between live actors | 2026-12-24 | proposed | |
 | [0082](0082-save-a-pets-owner-by-the-players-uuid.md) | Save a pet's owner by the player's UUID, beside BDS's owner id | 2026-12-24 | proposed | |
 | [0087](0087-grow-saplings-with-the-java-style-tree-features.md) | Grow saplings with the Java-style generator's tree features | 2026-12-24 | proposed | |
@@ -91,6 +92,7 @@ documents and still appear in code comments and research docs; the table maps th
 | [0102](0102-give-every-dimension-its-own-ecs-world.md) | Give every dimension its own ECS world, and carry the server-wide state into the one that runs | 2026-12-24 | proposed | |
 | [0110](0110-parity-first-then-speed-then-java-rules.md) | Reach BDS parity first, then optimise without changing behaviour, then add Java rules behind flags | 2026-12-24 | accepted | |
 | [0111](0111-switch-exploits-off-by-default-never-allow-force-op.md) | Put each BDS exploit behind a switch that is off by default, and never offer one that gives permissions | 2026-12-24 | accepted | |
+| [0112](0112-give-operator-rights-to-proven-accounts-only.md) | Give operator rights to proven accounts only, and only from the console | 2026-12-24 | proposed | |
 | [0114](0114-choose-rules-and-protection-not-single-switches.md) | Let a server choose its rules and its protection tier, not one switch per glitch | 2026-12-24 | accepted | |
 | [0123](0123-draw-maps-on-the-server-from-native-colours.md) | Draw maps on the server, from the native colours of blocks | 2026-12-25 | proposed | |
 
