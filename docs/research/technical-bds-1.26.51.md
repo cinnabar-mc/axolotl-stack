@@ -673,6 +673,14 @@ Ours (#204) waits 600 ticks before the first wave instead of 300, shows the end 
 
 Ours (#204): nobody joins, a raid is not saved, the horn sounds once a wave, and the bar of a lost raid stands at 0 for 200 ticks.
 
+### Who sees the bar, and who is a hero
+
+[`raid_watchers`, `raid_heroes`: five players at a raid of a village whose beds are 11 blocks west of its bell, two sessions each]
+
+- **The bar is sent again every 20 ticks**, whole, as a `BossEvent` that adds it, to every player in reach, and never taken away. **The reach is a box around the village's middle**: 64 blocks to each side (52 east of the bell and 74 west still get it, 56 and 76
+  do not; 52 east and 52 south at once do) and 42 upwards, not 43. A player 100 blocks away never got it, though it killed a raider.
+- **A hero is who killed a raider**, one is enough and it may be 100 blocks away: Hero of the Village I came to the one with the omen, who killed most, and to the far one. Who only hit raiders, or stood beside, got nothing.
+
 ### A bell without a raid
 
 [`raid_bell`: the same village; the player rings the bell, once in peace and once with a pillager that cannot move 24 blocks away; two sessions]
