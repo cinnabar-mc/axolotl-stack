@@ -99,11 +99,11 @@ pub struct RaknetListenerConfig {
     /// Prevents OOM attacks from malicious peers sending excessive ACK/NACK packets.
     pub max_incoming_ack_queue: usize,
 
-    /// Maximum pings per second per IP address for rate limiting.
+    /// Maximum pings per second per IPv4 address or IPv6 /64 for rate limiting.
     /// Set to 0 to disable rate limiting.
     pub ping_rate_limit_per_ip: u32,
 
-    /// Maximum number of source IPs tracked by the ping/handshake rate limiter.
+    /// Maximum number of source IPs (IPv6: /64s) tracked by the ping/handshake rate limiter.
     pub ping_rate_limit_max_entries: usize,
 
     /// Transmission policy of accepted sessions. Defaults to

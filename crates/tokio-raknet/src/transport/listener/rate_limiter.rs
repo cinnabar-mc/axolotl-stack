@@ -9,8 +9,7 @@
 use std::collections::HashMap;
 use std::collections::hash_map::RandomState;
 use std::hash::BuildHasher;
-use std::net::IpAddr;
-use std::net::SocketAddr;
+use std::net::{IpAddr, Ipv6Addr, SocketAddr};
 use std::time::{Duration, Instant};
 
 const WINDOW: Duration = Duration::from_secs(1);
@@ -48,7 +47,17 @@ enum ProbeKind {
     Request1,
 }
 
-/// Rate limiter for unconnected traffic per IP address.
+/// Who is behind `address`: an IPv6 customer has a whole /64, 2^64 addresses that would
+/// each have a budget of their own, and a socket for both families shows IPv4 peers as
+/// IPv6 ones.
+pub(super) fn holder(address: IpAddr) -> IpAddr {
+    match address.to_canonical() {
+        IpAddr::V6(v6) => Ipv6Addr::from_bits(v6.to_bits() & !u128::from(u64::MAX)).into(),
+        v4 => v4,
+    }
+}
+
+/// Rate limiter for unconnected traffic per IPv4 address or IPv6 /64.
 pub struct PingRateLimiter {
     per_ip: HashMap<IpAddr, IpRateState>,
     max_per_second: u32,
@@ -130,6 +139,7 @@ impl PingRateLimiter {
     /// for ten seconds. Unlike the unbounded upstream map, a full local map fails
     /// closed for unknown addresses until the earliest tracked block expires.
     pub(super) fn block(&mut self, ip: IpAddr, now: Instant) {
+        let ip = holder(ip);
         self.blocks.retain(|_, expiry| *expiry > now);
         if self.blocks.contains_key(&ip) || self.blocks.len() < self.max_entries.max(1) {
             self.blocks.insert(ip, now + Duration::from_secs(10));
@@ -138,12 +148,14 @@ impl PingRateLimiter {
 
     pub(super) fn blocked(&mut self, ip: IpAddr, now: Instant) -> bool {
         self.blocks.retain(|_, expiry| *expiry > now);
-        self.blocks.contains_key(&ip) || self.blocks.len() >= self.max_entries.max(1)
+        self.blocks.contains_key(&holder(ip)) || self.blocks.len() >= self.max_entries.max(1)
     }
+
     fn check_and_record_kind(&mut self, ip: IpAddr, now: Instant, kind: ProbeKind) -> bool {
         if self.max_per_second == 0 {
             return true;
         }
+        let ip = holder(ip);
 
         if now.duration_since(self.last_cleanup) > CLEANUP_INTERVAL {
             self.cleanup(now);
@@ -273,6 +285,30 @@ mod tests {
         assert!(limiter.check_and_record(ip2, now));
         assert!(limiter.check_and_record(ip2, now));
         assert!(!limiter.check_and_record(ip2, now));
+    }
+
+    #[test]
+    fn an_ipv6_network_has_one_budget_and_one_entry() {
+        let mut limiter = PingRateLimiter::with_max_entries(2, 2);
+        let at = |text: &str| -> IpAddr { text.parse().unwrap() };
+        let now = Instant::now();
+        assert!(limiter.allow_request1(at("2001:db8::1"), now));
+        assert!(limiter.allow_request1(at("2001:db8::2"), now));
+        for host in 3..1000u32 {
+            let ip = at(&format!("2001:db8::{host:x}"));
+            assert!(!limiter.allow_request1(ip, now), "{ip}");
+        }
+        assert_eq!(limiter.per_ip.len(), 1);
+        assert!(
+            limiter.allow_request1(at("2001:db8:0:1::1"), now),
+            "another"
+        );
+        limiter.block(at("2001:db8::9"), now);
+        assert!(limiter.blocked(at("2001:db8::a"), now));
+        assert!(!limiter.blocked(at("2001:db8:0:1::1"), now));
+        // An IPv4 peer at a socket for both families is itself.
+        assert_eq!(holder(at("::ffff:192.0.2.1")), at("192.0.2.1"));
+        assert_ne!(holder(at("192.0.2.1")), holder(at("192.0.2.2")));
     }
 
     #[test]
