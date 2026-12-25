@@ -405,9 +405,10 @@ fn killed_mobs_leave_what_they_leave_on_bds() {
             }
         }
         let (least, most) = (bds.experience[0], bds.experience[bds.experience.len() - 1]);
-        // The player of BDS did not get every orb: two dozen camel husks never
-        // paid the 3 that others with their formula did.
-        paid.retain(|paid| !(least..=most + 1).contains(paid));
+        // The player of BDS did not get every orb: a breeze, which has 10, paid
+        // 0 to 10. Two dozen camel husks never paid the 3 of their formula.
+        let missed = u32::from(kind == "camel_husk");
+        paid.retain(|paid| !(least..=most + missed).contains(paid));
         if paid.len() * 3 > killed as usize {
             found.push(format!(
                 "{kind}: killed, pays {paid:?}, BDS {least} to {most}"
