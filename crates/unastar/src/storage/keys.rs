@@ -141,6 +141,11 @@ pub fn former_actor_key(unique_id: i64) -> [u8; 8] {
     unique_id.to_le_bytes()
 }
 
+/// The unique ID whose [`former_actor_key`] is `key`.
+pub fn actor_of_former_key(key: [u8; 8]) -> i64 {
+    i64::from_le_bytes(key)
+}
+
 /// Build the entity data key for the eight bytes `actor` ([`actor_key`]).
 pub fn entity_data_key(actor: [u8; 8]) -> Vec<u8> {
     let mut key = KEY_ENTITY_DATA.to_vec();

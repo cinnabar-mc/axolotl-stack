@@ -1,7 +1,7 @@
 ---
 title: BDS puts an actor's storage key into its record as an NBT string that is no text
 area: storage
-tags: [LevelDB, actorprefix, digp, StorageKey, UniqueID, NBT, UTF-8, villagers, BDS worlds]
+tags: [LevelDB, actorprefix, digp, UniqueID, NBT, UTF-8, villagers, BDS worlds]
 date: 2026-12-25
 origin: fix(storage) fix/actors-of-bds, found by the two-way village test
 status: current
@@ -26,7 +26,8 @@ Every test had passed: the worlds recorded before had few actors.
   is another number, and comparing the two never fails loudly.
 - **Two servers with two keys double what they touch.** BDS left 42 records of ours behind in one world.
   A record under another key goes in the same write that brings the right one: earlier, a stop loses the
-  actor; later, a stop leaves it twice when it changed its chunk.
+  actor; later, a stop leaves it twice when it changed its chunk. Another chunk's list may still name the old
+  key then: a listed key without a record is read as a former one before it is given up.
 
 ## Evidence
 

@@ -35,7 +35,7 @@
 //! | `OwesTrade` | Byte | it kept a player's currency and has not paid for it yet |
 //! | `canPickupItems`, `hasSetCanPickupItems` | Byte | the `pickup_based_on_chance` roll, once made |
 //! | `Pose` | Compound | an armor stand's ([`super::armor_stand`]): `PoseIndex` (Int, 0 to 12) and `LastSignal` (Int, the redstone signal it last saw) |
-//! | `LinksTag` | List of Compound | mob riders ([`crate::entity::riding::persist`]): `entityID` (Long, the rider's `UniqueID`) and `LinkID` (Int, its place) |
+//! | `LinksTag` | List of Compound | mob riders ([`crate::entity::riding::persist`]): `entityID` (Long, the rider's `UniqueID`) and `linkID` (Int, its place) |
 //! | `CustomName` | String | the name a name tag or a command gave the mob, when named |
 //! | `CustomNameVisible` | Byte | the name shows from afar (`minecraft:nameable` `always_show`), with `CustomName` |
 //! | `LeasherID` | Long | the `UniqueID` of the holder of the lead it is on ([`super::leash`]), when leashed |

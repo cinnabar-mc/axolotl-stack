@@ -685,7 +685,7 @@ fn a_piglins_inventory_round_trips_through_leveldb_across_a_restart() {
     assert_eq!(inventory.slots(), carried);
 }
 
-/// Two chunks of a village as BDS 1.26.51 saved them, after this server had made
+/// Five chunks of a village as BDS 1.26.51 saved them, after this server had made
 /// it (`testdata/bds-1.26.51-stored-actors.json`): actors with keys that are text and
 /// with keys that are none, and what this server had left of them under its former
 /// keys.
@@ -707,6 +707,33 @@ fn unhex(text: &str) -> Vec<u8> {
         .step_by(2)
         .map(|at| u8::from_str_radix(&text[at..at + 2], 16).unwrap())
         .collect()
+}
+
+impl StoredByBds {
+    /// Makes a world in `dir` that has these chunks with their actors.
+    fn put_into(&self, dir: &Path) {
+        use crate::storage::{entity_data_key, entity_ids_key};
+        use crate::world::ChunkPos;
+        let mut server = stored_server(dir);
+        for chunk in &self.chunks {
+            let world = server.ecs.world_mut();
+            world.get_or_create_chunk(chunk.at.0, chunk.at.1).unwrap();
+        }
+        save_all_chunks(&mut server);
+        drop(server);
+        let provider = LevelDBWorldProvider::open(dir).unwrap();
+        let mut batch = bleveldb::WriteBatch::new();
+        for (key, record) in self.records.iter().chain(&self.left_behind) {
+            let key = unhex(key).try_into().unwrap();
+            batch.put(&entity_data_key(key), &unhex(record));
+        }
+        for chunk in &self.chunks {
+            let at = ChunkPos::new(chunk.at.0, chunk.at.1);
+            let list = unhex(&chunk.list.concat());
+            batch.put(&entity_ids_key(at, 0), &list);
+        }
+        provider.database().write(&batch).unwrap();
+    }
 }
 
 type Records = HashMap<Vec<u8>, Vec<u8>>;
@@ -741,37 +768,22 @@ fn actors_on_disk(dir: &Path) -> (Records, Records) {
 #[test]
 fn a_village_bds_saved_comes_and_goes_whole() {
     use crate::item::nbt::unique_id_of;
-    use crate::storage::{actor_key, entity_data_key, entity_ids_key};
-    use crate::world::ChunkPos;
+    use crate::storage::actor_key;
     let bds: StoredByBds =
         serde_json::from_str(include_str!("testdata/bds-1.26.51-stored-actors.json")).unwrap();
     let no_text = |key: &&String| std::str::from_utf8(&unhex(key)).is_err();
     let raw = bds.records.keys().filter(no_text).count();
     assert!(raw >= 5 && raw < bds.records.len(), "both kinds: {raw}");
     assert!(!bds.left_behind.is_empty());
+    // One BDS made itself: it counts its actors from 1 in each start of the world.
+    let made_by_bds = |key: &String| {
+        let key = unhex(key);
+        key[..3] == [0, 0, 0] && key[4..7] == [0, 0, 0] && key[7] > 127
+    };
+    assert!(bds.records.keys().any(made_by_bds));
 
     let dir = TempDir::new();
-    let mut server = stored_server(&dir.0);
-    for chunk in &bds.chunks {
-        let world = server.ecs.world_mut();
-        world.get_or_create_chunk(chunk.at.0, chunk.at.1).unwrap();
-    }
-    save_all_chunks(&mut server);
-    drop(server);
-    {
-        let provider = LevelDBWorldProvider::open(&dir.0).unwrap();
-        let mut batch = bleveldb::WriteBatch::new();
-        for (key, record) in bds.records.iter().chain(&bds.left_behind) {
-            let key = unhex(key).try_into().unwrap();
-            batch.put(&entity_data_key(key), &unhex(record));
-        }
-        for chunk in &bds.chunks {
-            let at = ChunkPos::new(chunk.at.0, chunk.at.1);
-            let list = unhex(&chunk.list.concat());
-            batch.put(&entity_ids_key(at, 0), &list);
-        }
-        provider.database().write(&batch).unwrap();
-    }
+    bds.put_into(&dir.0);
 
     let mut ids: Vec<i64> = bds
         .records
@@ -814,5 +826,64 @@ fn a_village_bds_saved_comes_and_goes_whole() {
         listed.sort_unstable();
         keys.sort_unstable();
         assert_eq!(listed, keys, "round {round}: the lists name all, once");
+    }
+}
+
+/// Actors BDS saved that are tied to one another find each other again: both sides
+/// are known by their unique IDs, whatever keys they are stored under.
+#[test]
+fn leads_and_riders_bds_saved_hold_again() {
+    use crate::entity::mob::leash::Leashed;
+    use crate::entity::riding::mount_of;
+    let bds: StoredByBds =
+        serde_json::from_str(include_str!("testdata/bds-1.26.51-tied-actors.json")).unwrap();
+    let dir = TempDir::new();
+    bds.put_into(&dir.0);
+    // Twice: from the records of BDS, then from ours.
+    for round in 0..2 {
+        let mut server = stored_server(&dir.0);
+        let world = server.ecs.world_mut();
+        for chunk in &bds.chunks {
+            let chunk = world.get_or_create_chunk(chunk.at.0, chunk.at.1).unwrap();
+            let store = world.get::<ChunkActorStore>(chunk).unwrap();
+            assert!(store.foreign.is_empty(), "round {round}");
+        }
+        // A knot needs its fence.
+        let fence = crate::registry::BlockRegistry::vanilla()
+            .default_state_id_by_name("minecraft:oak_fence")
+            .unwrap();
+        let knots: Vec<DVec3> = world
+            .query_filtered::<&Position, With<LeashKnot>>()
+            .iter(world)
+            .map(|position| position.0)
+            .collect();
+        for knot in knots {
+            let at = knot.floor().as_ivec3();
+            crate::server::game::blocks::write_block(world, at, fence, false);
+        }
+        server.tick();
+        let world = server.ecs.world_mut();
+        let holders: Vec<Entity> = world
+            .query::<&Leashed>()
+            .iter(world)
+            .map(|lead| lead.holder.expect("its holder is here"))
+            .collect();
+        assert_eq!(holders.len(), 2, "round {round}: two cows on leads");
+        for holder in holders {
+            assert!(world.get::<LeashKnot>(holder).is_some());
+        }
+        let kinds: Vec<(Entity, String)> = world
+            .query::<(Entity, &MobKind)>()
+            .iter(world)
+            .map(|(mob, kind)| (mob, kind.0.identifier.to_string()))
+            .collect();
+        let the = |name: &str| {
+            let mut found = kinds.iter().filter(|(_, kind)| kind == name);
+            let (mob, _) = found.next().unwrap_or_else(|| panic!("no {name}"));
+            *mob
+        };
+        let (pig, boat) = (the("minecraft:pig"), the("minecraft:boat"));
+        assert_eq!(mount_of(world, pig), Some(boat), "round {round}");
+        save_all_chunks(&mut server);
     }
 }
