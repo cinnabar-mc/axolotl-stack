@@ -125,7 +125,6 @@ fn supported_test(test: BuiltinTest, subject: Subject) -> bool {
         | BuiltinTest::IsAvoidingMobs
         | BuiltinTest::IsPersistent
         | BuiltinTest::IsLeashed
-        | BuiltinTest::IsControllingPassengerFamily
         | BuiltinTest::DistanceToNearestPlayer
         | BuiltinTest::HomeDistance
         | BuiltinTest::IsBoundToCreakingHeart
@@ -169,6 +168,8 @@ fn supported_test(test: BuiltinTest, subject: Subject) -> bool {
         | BuiltinTest::InLava
         | BuiltinTest::InWater
         | BuiltinTest::IsUnderwater
+        // Of who pushes a filled sulfur cube, too.
+        | BuiltinTest::IsControllingPassengerFamily
         | BuiltinTest::IsVehicleFamily
         | BuiltinTest::IsRiding
         | BuiltinTest::IsVariant
