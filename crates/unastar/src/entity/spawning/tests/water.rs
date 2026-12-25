@@ -130,7 +130,8 @@ fn a_cool_sea_spawns_schools_of_cod_and_salmon_and_squids() {
         assert_eq!(herd.feet.y, f64::from(GROUND_Y + 1), "{id}");
         assert!(herd.surface, "{id}");
         let distance = herd.feet.distance(eye);
-        if id != "minecraft:squid" {
+        // The squid's and the dolphin's rules name no distance.
+        if !["minecraft:squid", "minecraft:dolphin"].contains(&id.as_str()) {
             assert!((11.0..=33.0).contains(&distance), "{id} at {distance}");
         }
     }
