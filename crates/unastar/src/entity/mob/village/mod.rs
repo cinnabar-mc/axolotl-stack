@@ -58,7 +58,7 @@ use super::state::Dead;
 use super::trade::{Customer, Trades};
 use crate::ecs::resources::TickCounter;
 use crate::entity::EntityRandom;
-use crate::entity::components::Position;
+use crate::entity::components::{Player, Position};
 use crate::entity::definition::events::EventHandle;
 use crate::entity::definition::flags::ActorFlags;
 
@@ -68,6 +68,9 @@ pub const PLACE_REACH: (i32, i32) = (16, 4);
 pub const BELL_REACH: (i32, i32) = (32, 12);
 /// Villagers that look around in one tick; the others wait for the next.
 const LOOKS_PER_TICK: usize = 8;
+/// How near a player must be; between the 128 blocks that did and the 144 that
+/// did not, measured on one axis.
+const WATCH_REACH: f64 = 136.0;
 /// Ticks until a look that found the columns around it unread is repeated.
 const LOOK_AGAIN_TICKS: u64 = 5;
 /// How far a village's golem strays before it belongs to it no longer.
@@ -176,6 +179,7 @@ fn look_around(world: &mut World, mob: Entity, config: &DwellerConfig) -> bool {
     // Its profession is settled once someone traded with it.
     let settled = config.profession.as_deref().filter(|_| !novice);
     let before = world.get::<Claims>(mob).copied().unwrap_or_default();
+    let watched = is_watched(world, feet);
     let mut claims = before;
     let mut site = None;
     let read = world.resource_scope(|world, mut points: Mut<PointsOfInterest>| {
@@ -207,7 +211,7 @@ fn look_around(world: &mut World, mob: Entity, config: &DwellerConfig) -> bool {
         if claims.bed.is_none() {
             return true;
         }
-        if works && claims.job.is_none() {
+        if works && claims.job.is_none() && watched {
             match points.nearest(world, feet, PLACE_REACH, |points, place, kind| {
                 matches!(kind, Poi::Job(gives) if settled.is_none_or(|own| own == gives))
                     && points.holder(place).is_none()
@@ -283,6 +287,17 @@ fn look_around(world: &mut World, mob: Entity, config: &DwellerConfig) -> bool {
         lose_profession(world, mob);
     }
     read
+}
+
+/// Whether a player is near enough to `block` for a village to live: BDS 1.26.51's
+/// villager takes a job with a player 128 blocks away and none with one 144 away,
+/// in chunks that tick all the same (`measured/technical/village_player.json`).
+/// It walks, finds a bed and sleeps without one.
+pub fn is_watched(world: &mut World, block: IVec3) -> bool {
+    let mut players = world.query_filtered::<&Position, With<Player>>();
+    players
+        .iter(world)
+        .any(|eyes| eyes.0.distance(block.as_dvec3()) <= WATCH_REACH)
 }
 
 /// The village of a villager with `claims` that stands at `feet`.

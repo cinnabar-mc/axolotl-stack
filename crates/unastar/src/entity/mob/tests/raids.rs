@@ -464,7 +464,7 @@ fn villagers_hide_from_a_raid_and_celebrate_its_end() {
 }
 
 /// `can_join_raid`: an illager that comes into a village under attack is of the
-/// raid, one outside is not, and nobody joins before the first wave.
+/// raid after a while, one outside is not, and nobody joins before the first wave.
 #[test]
 fn illagers_near_a_raid_join_it() {
     let (mut a, village, _) = village(77, GameMode::Creative);
@@ -475,7 +475,9 @@ fn illagers_near_a_raid_join_it() {
     a.ticks(30);
     assert!(a.world().get::<Raider>(near).is_none(), "not yet");
     next_wave(&mut a, village);
-    a.ticks(25);
+    a.ticks(1_250);
+    assert!(a.world().get::<Raider>(near).is_none(), "not at once");
+    a.ticks(600);
     let raids = a.world().resource::<Raids>();
     let raiders = raids.on(village).unwrap().raiders().to_vec();
     assert_eq!(raiders.len(), 5);

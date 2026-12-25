@@ -43,7 +43,7 @@ use crate::entity::mob::constants::{
 };
 use crate::entity::mob::trade::Customer;
 use crate::entity::mob::village::alarm::Alarmed;
-use crate::entity::mob::village::bed::{Asleep, BedWork};
+use crate::entity::mob::village::bed::{Asleep, BedWork, is_morning};
 use crate::entity::mob::village::poi::Claims;
 use crate::entity::mob::village::settlement::{Member, Villages};
 use crate::server::game::farming::FarmWork;
@@ -261,6 +261,7 @@ impl GoalContext<'_> {
         let tick = self.tick;
         if tick < self.states.villager.errand(goal).ready_at
             || (goal == Goal::Hide && !self.alarmed())
+            || (goal == Goal::Sleep && is_morning(self.world, self.entity))
         {
             return false;
         }
@@ -299,7 +300,13 @@ impl GoalContext<'_> {
             return false;
         };
         let asleep = self.config::<Asleep>().is_some();
-        let alarmed = self.alarmed();
+        // A raid that is won ends it at once; a bell's alarm has it stay its time
+        // from when it is home.
+        let alarmed = self.config::<Alarmed>().is_some();
+        let rung = self.alarmed();
+        let hides = self
+            .config::<HideGoal>()
+            .map_or(0, |goal| goal.duration_ticks);
         let errand = self.states.villager.errand(goal);
         if errand.place != Some(place) {
             return false;
@@ -312,7 +319,7 @@ impl GoalContext<'_> {
         };
         match goal {
             Goal::Sleep => asleep || stayed < LIE_DOWN_TICKS,
-            Goal::Hide => alarmed,
+            Goal::Hide => rung || u64::from(stayed) < hides,
             Goal::Mingle => self
                 .config::<MingleGoal>()
                 .is_some_and(|goal| stayed < goal.duration_ticks),

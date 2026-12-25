@@ -155,6 +155,8 @@ fn decode(fields: &Compound, now: u64) -> Option<(Raid, Vec<(i64, f32)>)> {
             beat: 0,
             toll: 0,
             quiet: 0,
+            horn: super::HORN_TICKS,
+            watched: true,
         };
         (raid, raiders)
     })
@@ -263,6 +265,8 @@ mod tests {
             beat: 0,
             toll: 0,
             quiet: 0,
+            horn: super::HORN_TICKS,
+            watched: true,
         };
         let Some(Tag::Compound(fields)) = encode(&raid, &[(9, 24.0)], vec![5]) else {
             panic!("a raid is a compound");

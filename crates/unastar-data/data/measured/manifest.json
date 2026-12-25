@@ -7912,6 +7912,21 @@
      "sha256": "eaaf3b094da1bc4ee2723acfab47c3a98f21800c46d566aab85472922e5f72c9"
     },
     {
+     "path": "technical/raid_easy.json",
+     "rows": 2,
+     "sha256": "098c27b312e7baff9e31a4f6294a3a301df3d7e296ac80c5bdf8a3af72fdf804"
+    },
+    {
+     "path": "technical/raid_hard.json",
+     "rows": 2,
+     "sha256": "c41ecda704143b2728cb812b449bda67c3b1985fdea4d601395cb9f219bc096a"
+    },
+    {
+     "path": "technical/raid_join.json",
+     "rows": 2,
+     "sha256": "6779afe54be36a94d9bc40eb2adc3b38a5e0f3fb02c1dec7bd46efa72cfffaa9"
+    },
+    {
      "path": "technical/raid_normal.json",
      "rows": 2,
      "sha256": "3ee2f38fe27bea3fc22536fa9a6992e182c8d1d6005074d3cc6969a7334bb2da"
@@ -8302,6 +8317,30 @@
     {
      "dir": "vehicle_sums-20261225T072201Z",
      "items": 112
+    },
+    {
+     "dir": "raid_easy-20261225T091755Z",
+     "items": 2
+    },
+    {
+     "dir": "raid_easy-20261225T101036Z",
+     "items": 2
+    },
+    {
+     "dir": "raid_hard-20261225T092127Z",
+     "items": 2
+    },
+    {
+     "dir": "raid_hard-20261225T101359Z",
+     "items": 2
+    },
+    {
+     "dir": "raid_join-20261225T092812Z",
+     "items": 2
+    },
+    {
+     "dir": "raid_join-20261225T101910Z",
+     "items": 2
     }
    ]
   }

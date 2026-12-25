@@ -33,13 +33,13 @@
 //! Villagers hide from the first to the last tick of it (`village::alarm`), and
 //! celebrate when the raiders are beaten
 //! (`minecraft:start_celebrating`). A mob with `minecraft:can_join_raid` that
-//! comes into the village joins the wave.
+//! stays in the village is counted in after a while ([`JOIN_TICKS`]). Without a
+//! player near the raid stands still.
 //!
-//! Measured (BDS 1.26.51, `unastar-data/data/measured/technical/raid_normal.json`):
-//! the five waves of a normal raid, the times,
+//! Measured (BDS 1.26.51, `unastar-data/data/measured/technical/raid_easy.json`,
+//! `raid_normal.json` and `raid_hard.json`): the waves of each difficulty, the times,
 //! where a wave stands, the bar's texts, the bell and Hero of the Village I for
-//! 48,000 ticks. Provisional, the Minecraft Wiki's for Bedrock: the last two
-//! waves of a hard raid, how long a raid lasts at most, and what a raid does
+//! 48,000 ticks. Provisional, the Minecraft Wiki's for Bedrock: how long a raid lasts at most, and what a raid does
 //! that finds no place.
 
 pub mod omen;
@@ -66,6 +66,7 @@ use super::persistence::{MobUniqueId, mark_exchanged};
 use super::state::Dead;
 use super::village::alarm::{Alarmed, alarm};
 use super::village::census::highest_floor;
+use super::village::is_watched;
 use super::village::settlement::{Bounds, VillageId, Villages, unloading};
 use super::{ActorReference, SpawnCause, spawn_mob_as};
 use crate::ecs::resources::TickCounter;
@@ -151,6 +152,12 @@ const CHEER: &str = "minecraft:start_celebrating";
 /// Ticks between two looks for who joins and who hides, and the most raiders
 /// there are at a time with those that joined.
 const LOOK_TICKS: u64 = 20;
+/// How long a mob is in the village before it counts as a raider. BDS 1.26.51
+/// counted four that could not move in 1,300 to 1,770 ticks after they came
+/// (`measured/technical/raid_join.json`); that each waits its own time is ours.
+const JOIN_TICKS: RangeInclusive<u64> = 1_300..=1_770;
+/// Ticks between two horns while a wave fights (`raid_away.json` and the restart).
+const HORN_TICKS: u32 = 600;
 const MOST_RAIDERS: usize = 32;
 /// The most unloaded villagers a raid remembers.
 const MOST_ABSENT: usize = 256;
@@ -165,6 +172,11 @@ pub struct RaidId(u32);
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 #[component(storage = "SparseSet", on_replace = left)]
 pub struct Raider(pub RaidId);
+
+/// The mob is in a village under attack and is a raider from this tick on.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+#[component(storage = "SparseSet")]
+pub struct Joins(u64);
 
 /// A raider that unloads stays in its raid.
 fn left(mut world: DeferredWorld<'_>, context: HookContext) {
@@ -262,6 +274,10 @@ pub struct Raid {
     toll: u32,
     /// For how many ticks no raider has been left.
     quiet: u32,
+    /// Ticks until the horn sounds again.
+    horn: u32,
+    /// A player is near ([`is_watched`]).
+    watched: bool,
 }
 
 /// The raids of this world.
@@ -314,6 +330,8 @@ pub(crate) fn wave_at(world: &mut World, feet: DVec3) {
         beat: 0,
         toll: 0,
         quiet: 0,
+        horn: 0,
+        watched: true,
     };
     raid.send_wave(world, id, feet);
     let mut raids = world.get_resource_or_init::<Raids>();
@@ -382,6 +400,8 @@ pub fn begin(world: &mut World, feet: IVec3) -> bool {
         beat: 0,
         toll: 0,
         quiet: 0,
+        horn: 0,
+        watched: true,
     };
     raids.raids.insert(id, raid);
     let villagers = villagers_of(world, village);
@@ -482,10 +502,18 @@ impl Raid {
             self.end(world, End::Expired);
             return true;
         }
+        // Checked with the villages, not each tick.
+        if now.is_multiple_of(LOOK_TICKS) {
+            self.watched = is_watched(world, self.bounds.centre());
+        }
+        if !self.watched {
+            return true;
+        }
         match self.attend(world) {
             Attendance::Here(village) => {
                 if now.is_multiple_of(LOOK_TICKS) {
-                    if self.phase == Phase::Fighting {
+                    // Those that wait their time do so between the waves too.
+                    if self.wave > 0 {
                         self.recruit(world, id);
                     }
                     hide(world, village);
@@ -518,6 +546,7 @@ impl Raid {
             }
             Phase::Fighting => {
                 self.muster(world, id);
+                self.sound_horn(world);
                 // Until the wave counts as beaten the bar says that none is left.
                 let left = !self.raiders.is_empty() || self.away.0 > 0;
                 self.quiet = if left { 0 } else { self.quiet + 1 };
@@ -583,18 +612,44 @@ impl Raid {
         ring_bell(world, village);
     }
 
-    /// Who can join a raid and is in the village does.
+    /// The horn sounds again from one of the raiders.
+    fn sound_horn(&mut self, world: &World) {
+        self.horn = self.horn.saturating_sub(1);
+        if self.horn > 0 {
+            return;
+        }
+        self.horn = HORN_TICKS;
+        if let Some(raider) = self.raiders.first().copied()
+            && let Some(feet) = world.get::<Position>(raider)
+        {
+            play_level_sound(world, Some(raider), feet.0, HORN, -1);
+        }
+    }
+
+    /// Who can join a raid and has been in the village long enough does.
     fn recruit(&mut self, world: &mut World, id: RaidId) {
         type Free = (With<CanJoinRaid>, Without<Raider>, Without<Dead>);
         let room = MOST_RAIDERS.saturating_sub(self.raiders.len() + self.away.0);
-        let mut mobs = world.query_filtered::<(Entity, &Position), Free>();
-        let joining: Vec<Entity> = mobs
+        let now = world.resource::<TickCounter>().current;
+        let mut mobs = world.query_filtered::<(Entity, &Position, Option<&Joins>), Free>();
+        let near: Vec<(Entity, Option<Joins>)> = mobs
             .iter(world)
-            .filter(|(_, feet)| self.bounds.contains(feet.0.floor().as_ivec3()))
-            .map(|(mob, _)| mob)
+            .filter(|(_, feet, _)| self.bounds.contains(feet.0.floor().as_ivec3()))
+            .map(|(mob, _, joins)| (mob, joins.copied()))
             .take(room)
             .collect();
-        for mob in joining {
+        for (mob, joins) in near {
+            match joins {
+                None => {
+                    let random = &mut world.resource_mut::<EntityRandom>().0;
+                    let wait = random.gen_range(JOIN_TICKS);
+                    world.entity_mut(mob).insert(Joins(now + wait));
+                    continue;
+                }
+                Some(joins) if joins.0 > now => continue,
+                Some(_) => {}
+            }
+            world.entity_mut(mob).remove::<Joins>();
             world.entity_mut(mob).insert(Raider(id));
             self.raiders.push(mob);
             self.strength += health_of(world, mob);
@@ -626,6 +681,7 @@ impl Raid {
         self.wave += 1;
         self.phase = Phase::Fighting;
         self.strength = self.health(world);
+        self.horn = HORN_TICKS;
         play_level_sound(world, self.raiders.first().copied(), feet, HORN, -1);
     }
 
@@ -824,15 +880,87 @@ mod tests {
 
     use super::*;
 
-    /// Who comes in each wave of a raid on normal, and how long after the raid
-    /// began and after the last raider fell (`measured/technical/raid_normal.json`,
-    /// two sessions).
+    fn fixture(text: &str) -> Value {
+        serde_json::from_str(text).unwrap()
+    }
+
+    /// Raids on easy, normal and hard as BDS 1.26.51 had them, and how many waves.
+    fn recorded() -> [(Value, usize); 3] {
+        macro_rules! raid {
+            ($name:literal) => {
+                fixture(include_str!(concat!(
+                    "../../../../../unastar-data/data/measured/technical/",
+                    $name
+                )))
+            };
+        }
+        [
+            (raid!("raid_easy.json"), 3),
+            (raid!("raid_normal.json"), 5),
+            (raid!("raid_hard.json"), 7),
+        ]
+    }
+
+    /// Everybody who comes in `wave`, riders too.
+    fn raiders_of(wave: &[(&str, &str, u32)]) -> BTreeMap<String, u32> {
+        let mut out: BTreeMap<String, u32> = BTreeMap::new();
+        for (kind, event, count) in wave {
+            *out.entry((*kind).into()).or_default() += count;
+            let rider = match *event {
+                WITH_PILLAGER => PILLAGER,
+                WITH_EVOKER => EVOKER,
+                _ => continue,
+            };
+            *out.entry(rider.into()).or_default() += count;
+        }
+        out
+    }
+
+    /// A mob that comes to a raid counts as a raider after a while: four that came
+    /// 20 ticks after the first wave were no part of waves 2 and 3, and wave 5
+    /// waited for their death.
+    #[test]
+    fn who_comes_to_a_raid_joins_it_when_bds_counts_it() {
+        let raid = fixture(include_str!(
+            "../../../../../unastar-data/data/measured/technical/raid_join.json"
+        ));
+        let case = &raid["cases"]["join"];
+        for session in 0..2 {
+            let mut rows: Vec<&Value> = case["rows"].as_array().unwrap().iter().collect();
+            rows.extend(case["only"][session].as_array().unwrap());
+            rows.sort_by_key(|row| row[0].as_u64());
+            let when = |what: &str| -> Vec<u64> {
+                let rows = rows.iter().filter(|row| row[1] == "event");
+                rows.filter(|row| row[2].as_str().unwrap().starts_with(what))
+                    .map(|row| row[0].as_u64().unwrap())
+                    .collect()
+            };
+            let waves: Vec<u64> = rows
+                .iter()
+                .filter(|row| row[1] == "wave")
+                .map(|row| row[0].as_u64().unwrap())
+                .collect();
+            let came = when("guests")[0];
+            let died = when("the guests die")[0];
+            // They did not hold wave 4 up, and wave 5 came only once they died.
+            let quiet = u64::from(QUIET_TICKS + PAUSE_TICKS);
+            assert!(came + JOIN_TICKS.start() > waves[3] - quiet, "{waves:?}");
+            assert!(waves[4].abs_diff(died + quiet) <= 2, "{waves:?}, {died}");
+            // The last raider of wave 4 fell 201 ticks after it came.
+            assert!(came + JOIN_TICKS.end() < waves[3] + 201 + u64::from(QUIET_TICKS));
+        }
+    }
+
+    /// Who comes in each wave of a raid on easy, normal and hard, and how long
+    /// after the raid began and after the last raider fell (two sessions each).
     #[test]
     fn waves_come_as_on_bds() {
-        let fixture: Value = serde_json::from_str(include_str!(
-            "../../../../../unastar-data/data/measured/technical/raid_normal.json"
-        ))
-        .unwrap();
+        for (fixture, waves) in recorded() {
+            compare(&fixture, waves);
+        }
+    }
+
+    fn compare(fixture: &Value, waves: usize) {
         let case = &fixture["cases"]["plain"];
         for session in 0..2 {
             let mut rows: Vec<&Value> = case["rows"].as_array().unwrap().iter().collect();
@@ -860,24 +988,17 @@ mod tests {
                 }
             }
             assert_eq!(
-                came.iter().map(|wave| wave.1).collect::<Vec<_>>(),
-                [1, 2, 3, 4, 5]
+                came.iter().map(|wave| wave.1 as usize).collect::<Vec<_>>(),
+                (1..=waves).collect::<Vec<_>>()
             );
             for (wave, bds) in WAVES.iter().zip(looks) {
-                let mut ours: BTreeMap<String, u32> = BTreeMap::new();
-                for (kind, event, count) in *wave {
-                    *ours.entry((*kind).into()).or_default() += count;
-                    if *event == WITH_PILLAGER {
-                        *ours.entry(PILLAGER.into()).or_default() += count;
-                    }
-                }
-                assert_eq!(ours, bds, "session {session}");
+                assert_eq!(raiders_of(wave), bds, "session {session}");
             }
             // Bad Omen came at 300, Raid Omen ran for 600 more.
             let first = came[0].0 - 902;
             assert!(first.abs_diff(u64::from(GATHERING_TICKS)) <= 1, "{first}");
             // Every later wave, after the last raider before it fell.
-            assert_eq!(fell.len(), 5);
+            assert_eq!(fell.len(), waves);
             for (fell, came) in fell.iter().zip(&came[1..]) {
                 let pause = came.0 - fell;
                 let ours = u64::from(QUIET_TICKS + PAUSE_TICKS);
@@ -893,13 +1014,13 @@ mod tests {
                 let rows = packets.iter().filter(|row| row[1] == what);
                 rows.map(|row| row[0].as_u64().unwrap()).collect()
             };
-            let won = at("effect village_hero")[0] + 300 - fell[4];
+            let won = at("effect village_hero")[0] + 300 - fell[waves - 1];
             assert!(won.abs_diff(u64::from(QUIET_TICKS)) <= 1, "{won}");
             // The bell, but for the pauses while a wave fights.
             let rings = at("sound block.bell.hit");
             let gaps: Vec<u64> = rings.windows(2).map(|pair| pair[1] - pair[0]).collect();
             let gaps = gaps.into_iter().filter(|gap| *gap < 200);
-            assert!(gaps.clone().count() >= 15);
+            assert!(gaps.clone().count() >= 3 * waves);
             for gap in gaps {
                 assert!(TOLL_TICKS.contains(&(gap as u32)), "{gap}");
             }

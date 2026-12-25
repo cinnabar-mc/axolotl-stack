@@ -109,6 +109,9 @@ pub struct SleepGoal {
     pub cooldown_ticks: u64,
     /// Ticks before it tries again when it does not reach its bed.
     pub timeout_ticks: u64,
+    /// The width and height of its box asleep, and how high it lies.
+    pub sleeping_box: (f32, f32),
+    pub height: f64,
 }
 
 /// `minecraft:behavior.work` and `minecraft:behavior.work_composter`: the mob
@@ -245,6 +248,8 @@ pub fn register_component_kinds(
         controls: controls(&b.control_flags, GoalControls::MOVE | GoalControls::LOOK),
         cooldown_ticks: ticks(b.cooldown_time),
         timeout_ticks: ticks(b.timeout_cooldown),
+        sleeping_box: (b.sleep_collider_width, b.sleep_collider_height),
+        height: f64::from(b.sleep_y_offset),
     })?;
     insert(builder, |b: body::BehaviorWork| {
         Ok::<_, VillageError>(WorkGoal {
