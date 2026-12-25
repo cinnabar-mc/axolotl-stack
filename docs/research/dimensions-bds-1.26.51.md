@@ -614,3 +614,19 @@ and the next gateway of the list, number 11, at (-91, 75, -29), 5 ticks after th
 **A server stopped in the middle of it** (stopped with the fourth pillar up, `IsRespawning` 1 and nothing else new in the record) **starts again from tick 0** as soon as the End is
 loaded: the four crystals on the exit portal are there, growls, then all ten pillars from the first one on, and the dragon 602 ticks later. A pillar crystal that
 was already there is replaced.
+
+## Q21: a crystal lost near the dragon (`crystal-loss`)
+
+Nine crystals destroyed by `/damage ... 1` as the dragon came within 20 blocks of them, its health rising from the crystal at the time. **There is no fixed loss for the crystal that
+heals it**: the dragon is hurt by the blast alone, by its distance, through the same quarter plus 1, whoever is named as the source (a player's blow, a player's
+projectile, nobody). `ActorEvent` `Hurt` comes in the tick of the blast, the health a tick later.
+
+| Dragon's middle to the crystal | Lost |
+|---|---|
+| 3.3 blocks | about 21 |
+| 11.6 | about 6 |
+| 12.1 | about 2.5 |
+| 12.8, 13.9, 16.0 | about 1.25, the least there is (1 point of blast) |
+| 14.9, 19.5, 45.8 | nothing, no `Hurt` |
+
+"About", because the health before the blow is known from the boss bar only, to a whole point.
