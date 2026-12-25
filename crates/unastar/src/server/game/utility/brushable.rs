@@ -131,14 +131,15 @@ pub(crate) fn brush(world: &mut World, player: Entity, pos: IVec3, face: u8) -> 
         return false;
     };
     let now = world.get_resource_or_init::<Scheduled>().now;
+    let mut actor = actor_of(world, pos, &block);
+    let saved = saved_count(&actor);
+    // What is known of another block that stood here does not count.
     let brushing = world.get_resource_or_init::<Brushing>();
-    let live = brushing.0.get(&pos);
+    let live = brushing.0.get(&pos).filter(|live| live.count == saved);
     if live.is_some_and(|live| now < live.next_stroke) {
         return true;
     }
-    let known = live.map(|live| live.count);
-    let mut actor = actor_of(world, pos, &block);
-    let count = known.unwrap_or_else(|| saved_count(&actor)) + 1;
+    let count = saved + 1;
     unearth(world, pos, &mut actor);
     let noise = block.string_id.trim_start_matches("minecraft:");
     if count >= STROKES {
