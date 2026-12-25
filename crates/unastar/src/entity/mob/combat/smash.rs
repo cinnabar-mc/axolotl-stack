@@ -16,6 +16,7 @@ use crate::entity::components::{
 };
 use crate::entity::geometry::feet_position;
 use crate::entity::mob::MobKind;
+use crate::entity::mob::net::sound::level_event;
 use crate::entity::player_life::hurt;
 use crate::server::game::client_packets::permissions::may_hurt;
 
@@ -23,6 +24,16 @@ use crate::server::game::client_packets::permissions::may_hurt;
 const RADIUS: f64 = 3.5;
 /// Blocks a tick for each block nearer than [`RADIUS`], and upwards.
 const STRENGTH: f64 = 0.7;
+
+/// `LevelEvent` of the dust a smash raises, as Mojang's protocol docs number it.
+/// The client draws it from the packs' `smash_ground_particle` effects, whose
+/// disc is [`RADIUS`] wide. Its data is not documented; 0 is ours.
+const DUST_LEVEL_EVENT: i32 = 9815;
+
+/// A smash on a target that stands at `feet` raises the ground's dust.
+pub(super) fn raise_dust(world: &World, feet: DVec3) {
+    level_event(world, feet, DUST_LEVEL_EVENT, 0);
+}
 
 /// The push on somebody `away` from the target; `None` out of reach.
 fn push(away: DVec3, heavy: bool, resistance: f64) -> Option<DVec3> {

@@ -998,6 +998,13 @@ fn a_broken_bed_wakes_its_sleeper_and_no_longer_respawns_it() {
     // spawn with `tile.bed.notValid`.
     crate::entity::player_life::kill_player(room.world(), player);
     room.replay.tick();
+    // One that leaves now is saved where it would come back.
+    let world_spawn = room
+        .world()
+        .resource::<super::super::respawn::WorldSpawn>()
+        .0;
+    let (_, saved) = super::super::respawn::saved_at(room.world(), player);
+    assert_eq!(saved, world_spawn);
     super::super::respawn::respawn(room.world(), player);
     let packets = room.replay.drain();
     assert!(room.world().get::<PlayerSpawnPoint>(player).is_none());

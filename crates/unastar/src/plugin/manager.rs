@@ -1435,31 +1435,42 @@ impl PluginManager {
             message,
         } = event
         {
-            use crate::entity::components::PlayerName;
-            use jolyne::valentine::{
-                McpePacket, TextPacket, TextPacketBody, TextPacketPayloadAuthorAndMessage,
-                TextPacketPayloadAuthorAndMessageMessageType,
-            };
-
-            let sender_name = world
-                .get::<PlayerName>(entity)
-                .map(|n| n.0.clone())
-                .unwrap_or_else(|| "Unknown".to_string());
-
-            let packet = TextPacket {
-                localize: false,
-                body: TextPacketBody::AuthorAndMessage(TextPacketPayloadAuthorAndMessage {
-                    message_type: TextPacketPayloadAuthorAndMessageMessageType::Chat,
-                    player_name: sender_name.as_str().into(),
-                    message: message.as_str().into(),
-                }),
-                senders_xuid: "0".into(),
-                platform_id: "".into(),
-                filtered_message: None,
-            };
-
-            crate::dimension::broadcast(world, &McpePacket::from(packet));
+            let packet = chat_line(world, entity, &message);
+            crate::dimension::broadcast(world, &packet.into());
         }
+    }
+}
+
+/// What everyone is sent of a chat message, as BDS 1.26.51 passes it on
+/// (`server/game/testdata/pvp-race-queue.jsonl`): the sender's name ends in a
+/// formatting reset, and the XUID is the one its login proved, empty without one.
+fn chat_line(
+    world: &bevy_ecs::world::World,
+    sender: Entity,
+    message: &str,
+) -> jolyne::valentine::TextPacket {
+    use crate::entity::components::{PlayerName, PlayerSession};
+    use jolyne::valentine::{
+        TextPacket, TextPacketBody, TextPacketPayloadAuthorAndMessage,
+        TextPacketPayloadAuthorAndMessageMessageType,
+    };
+    let name = world
+        .get::<PlayerName>(sender)
+        .map_or("Unknown", |name| name.0.as_str());
+    let xuid = world
+        .get::<PlayerSession>(sender)
+        .and_then(|session| session.xuid.as_deref())
+        .unwrap_or_default();
+    TextPacket {
+        localize: false,
+        body: TextPacketBody::AuthorAndMessage(TextPacketPayloadAuthorAndMessage {
+            message_type: TextPacketPayloadAuthorAndMessageMessageType::Chat,
+            player_name: format!("{name}\u{a7}r").into(),
+            message: message.into(),
+        }),
+        senders_xuid: xuid.into(),
+        platform_id: "".into(),
+        filtered_message: None,
     }
 }
 
@@ -2206,6 +2217,49 @@ mod tests {
                 if allow { 1 } else { 2 }
             );
         }
+    }
+
+    /// The chat BDS 1.26.51 passed on in the race recording, from a player whose
+    /// login proved no XUID: the same packet.
+    #[test]
+    fn chat_is_passed_on_like_bds() {
+        use crate::entity::components::{PlayerName, PlayerSession};
+        use crate::server::game::capture_replay::decode;
+        use jolyne::valentine::{McpePacketData, TextPacketBody};
+
+        let recorded = |from: &str| {
+            include_str!("../server/game/testdata/pvp-race-queue.jsonl")
+                .lines()
+                .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+                .filter(|record| record["name"] == "TextPacket" && record["dir"] == from)
+                .find_map(|record| match decode(record["hex"].as_str().unwrap()) {
+                    McpePacketData::TextPacket(text)
+                        if matches!(text.body, TextPacketBody::AuthorAndMessage(_)) =>
+                    {
+                        Some(text)
+                    }
+                    _ => None,
+                })
+                .expect("a chat line")
+        };
+        let said = recorded("c2s");
+        let TextPacketBody::AuthorAndMessage(line) = &said.body else {
+            unreachable!()
+        };
+        let mut world = bevy_ecs::world::World::new();
+        let (tx, _rx) = tokio::sync::mpsc::channel(8);
+        let name = line.player_name.to_string();
+        let sender = world
+            .spawn((
+                PlayerName(name.clone()),
+                PlayerSession::new(1, name, None, None, tx),
+            ))
+            .id();
+        assert_eq!(
+            chat_line(&world, sender, &line.message),
+            recorded("s2c"),
+            "from {said:?}"
+        );
     }
 
     #[test]
