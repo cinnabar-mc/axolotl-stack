@@ -55,6 +55,7 @@ use crate::entity::mob::combat::{Hit, hurt_mob};
 use crate::entity::mob::components::KnockbackPower;
 use crate::entity::mob::constants::{PLAYER_BOX_HEIGHT, PLAYER_BOX_WIDTH};
 use crate::entity::mob::state::Dead;
+use crate::entity::painting;
 use crate::entity::player_life::sleep::{SLEEP_EYE_HEIGHT, Sleeping};
 use crate::entity::systems::{BlockSource, LayeredBlocks};
 use crate::item::ItemStack;
@@ -542,6 +543,7 @@ pub(crate) fn explode(world: &mut World, blast: &Blast) {
         blocks.retain(|&pos| world.block_at(pos).is_none_or(|state| !ids.is_tnt(state)));
     }
     hurt_actors(world, blast);
+    take_paintings_down(world, blast);
     viewers::explosion(world, blast, &blocks);
     if let Some(ids) = ids {
         break_blocks(world, &ids, blast, &blocks, &reached);
@@ -631,6 +633,28 @@ fn hurt_actors(world: &mut World, blast: &Blast) {
         } else if let Some(mut velocity) = world.get_mut::<Velocity>(target.entity) {
             velocity.0 += push;
         }
+    }
+}
+
+/// Paintings the blast reaches and sees come off their walls (as other actors
+/// it hurts; not measured on BDS). In water it hurts nothing.
+fn take_paintings_down(world: &mut World, blast: &Blast) {
+    if blast.in_water() {
+        return;
+    }
+    let near = painting::within(world, blast.damage_centre, blast.reach());
+    if near.is_empty() {
+        return;
+    }
+    let seen: Vec<Entity> = {
+        let mut sight = Sight::around(&*world, blast.centre, blast.reach());
+        near.into_iter()
+            .filter(|(_, aabb)| exposure(&mut sight, blast.centre, aabb) > 0.0)
+            .map(|(painting, _)| painting)
+            .collect()
+    };
+    for painting in seen {
+        painting::take_down(world, painting, true);
     }
 }
 

@@ -38,6 +38,7 @@ pub mod melee;
 pub mod motion;
 pub mod pack_manifest;
 pub mod pack_stack;
+pub mod paintings;
 pub mod pistons;
 pub mod pmmp;
 pub mod recipes;

@@ -144,7 +144,7 @@ impl Horizontal {
     }
 
     /// Legacy `direction` ordinal (0 south, 1 west, 2 north, 3 east).
-    fn legacy(self) -> i32 {
+    pub(crate) fn legacy(self) -> i32 {
         match self {
             Self::South => 0,
             Self::West => 1,
@@ -866,7 +866,7 @@ fn placed_state(
 }
 
 /// The direction a side face points (`None` for the top and bottom faces).
-fn horizontal_of_face(face: u8) -> Option<Horizontal> {
+pub(crate) fn horizontal_of_face(face: u8) -> Option<Horizontal> {
     Some(match face {
         2 => Horizontal::North,
         3 => Horizontal::South,

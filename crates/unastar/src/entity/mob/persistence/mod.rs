@@ -63,6 +63,7 @@ use crate::entity::components::Position;
 use crate::entity::mob::MobKind;
 use crate::entity::mob::leash::knot::LeashKnot;
 use crate::entity::mob::state::Dead;
+use crate::entity::painting::{self, Painting};
 use crate::storage::{ChunkColumn, StoredActor};
 use crate::world::ChunkPos;
 use crate::world::ecs::{
@@ -232,7 +233,7 @@ pub fn snapshot_chunks(
     // their flight state (owner, ticks in flight) has no saved form here, so
     // they stay in memory, frozen until their chunk loads again.
     let mut mobs = world.query_filtered::<(Entity, &Position, Has<Dead>, Option<&MobUniqueId>), (
-        Or<(With<MobKind>, With<LeashKnot>)>,
+        Or<(With<MobKind>, With<LeashKnot>, With<Painting>)>,
         Without<crate::entity::components::Projectile>,
     )>();
     for (mob, position, dead, id) in mobs.iter(world) {
@@ -264,6 +265,8 @@ pub fn snapshot_chunks(
             let unique_id = unique_id(world, mob);
             let nbt = if world.get::<LeashKnot>(mob).is_some() {
                 super::leash::knot::encode(world, mob, unique_id)
+            } else if world.get::<Painting>(mob).is_some() {
+                painting::encode(world, mob, unique_id)
             } else {
                 encode_mob(world, mob, unique_id)
             };

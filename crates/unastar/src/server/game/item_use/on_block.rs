@@ -26,6 +26,7 @@ use crate::entity::components::GameMode;
 use crate::entity::mob::constants::{
     LEVEL_EVENT_COPPER_SCRAPE, LEVEL_EVENT_WAX_OFF, LEVEL_EVENT_WAX_ON,
 };
+use crate::entity::painting;
 use crate::item::ItemStack;
 use crate::registry::BlockRegistry;
 use crate::registry::block::BlockId;
@@ -92,6 +93,7 @@ pub fn use_on_block(world: &mut World, player: Entity, clicked: IVec3, face: u8)
         id if is_fire_starter(id) => ignite(world, &ctx),
         "minecraft:bone_meal" => fertilize(world, &ctx),
         "minecraft:firework_rocket" => launch_rocket(world, &ctx),
+        painting::IDENTIFIER => hang_painting(world, &ctx),
         "minecraft:bucket" => fill_bucket(world, &ctx),
         "minecraft:water_bucket" | "minecraft:lava_bucket" | "minecraft:powder_snow_bucket" => {
             empty_bucket(world, &ctx)
@@ -214,6 +216,16 @@ fn use_one(world: &mut World, ctx: &Use) {
 fn launch_rocket(world: &mut World, ctx: &Use) -> bool {
     use crate::entity::projectile::firework::launch_from_block;
     if !launch_from_block(world, ctx.stack, ctx.clicked, face_offset(ctx.face)) {
+        return false;
+    }
+    use_one(world, ctx);
+    answer(world, ctx);
+    true
+}
+
+/// Painting: one of the largest that fit hangs on the clicked face.
+fn hang_painting(world: &mut World, ctx: &Use) -> bool {
+    if !painting::hang(world, ctx.clicked, ctx.face) {
         return false;
     }
     use_one(world, ctx);

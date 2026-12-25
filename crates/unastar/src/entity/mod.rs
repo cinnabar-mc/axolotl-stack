@@ -8,6 +8,7 @@
 //!   kinds, the definition stack, bound events, families, flags, properties,
 //!   attributes and actor metadata).
 //! - [`mob`]: behaviour-pack driven living mobs built on that layer.
+//! - [`painting`]: pictures on walls.
 //! - [`player_life`]: player damage, death and respawn.
 //! - [`projectile`]: thrown projectile actors (the egg).
 //! - [`riding`]: actors sitting on mobs.
@@ -24,6 +25,7 @@ pub(crate) mod goal_selector;
 pub mod item_drop;
 pub mod mob;
 pub(crate) mod navigation;
+pub mod painting;
 pub mod player_life;
 pub mod projectile;
 pub mod riding;

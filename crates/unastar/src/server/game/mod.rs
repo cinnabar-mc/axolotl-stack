@@ -559,6 +559,8 @@ impl GameServer {
         ecs.world_mut().add_observer(fire::note_fire);
         ecs.world_mut()
             .add_observer(crate::entity::mob::leash::knot::break_with_fence);
+        ecs.world_mut()
+            .add_observer(crate::entity::painting::watch_walls);
         register_chunk_systems(ecs.schedule_mut());
 
         // Domain systems in PacketApplySet (movement, inventory, chunks run parallel)
@@ -868,6 +870,13 @@ impl GameServer {
                 .after(liquids::tick_liquids)
                 .before(tick_block_breaking),
         );
+        // Paintings whose wall changed, after this tick's block changes.
+        ecs.schedule_mut().add_systems(
+            crate::entity::painting::drop_unheld
+                .in_set(EntityLogicSet)
+                .after(random_ticks::tick_random_blocks)
+                .before(tick_block_breaking),
+        );
         // The mobs' effect step, mob fall damage, contact damage, condition damage,
         // thorns and freezing, air, daylight burning and fire, death, then experience
         // orbs. After the entity chain so deaths from fire/effects are caught the same
@@ -1076,6 +1085,7 @@ impl GameServer {
                 broadcast_block_updates,
                 sync_actor_viewers,
                 crate::entity::mob::leash::knot::sync_knot_viewers,
+                crate::entity::painting::sync_viewers,
                 crate::entity::mob::net::sound::flush_synced_sounds,
                 crate::entity::mob::derive::sync_mob_health,
                 crate::entity::mob::net::network::sync_mob_viewers,
