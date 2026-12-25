@@ -18,7 +18,7 @@ use rand::Rng;
 use unastar_data::stations::{self, Worn, worn_anvil};
 
 use super::enchanting::PlayerEnchanting;
-use super::{StationUse, grindstone};
+use super::{StationUse, enchanting, grindstone};
 use crate::entity::EntityRandom;
 use crate::entity::components::{
     ContainerWindows, Experience, GameMode, PlayerSession, PlayerUi, Position, RuntimeEntityId,
@@ -81,8 +81,8 @@ pub(in crate::server::game) fn open(
             },
         },
     );
-    // The inputs, empty unless a full inventory could not take them back, then
-    // the slots the client fills with what the station makes.
+    // The inputs, which keep what was left in them when the window closed, then the
+    // slots the client fills with what the station makes.
     let block_ids = block_network_ids(world);
     let mut slots: Vec<_> = super::super::containers::station_inputs(kind)
         .iter()
@@ -105,6 +105,9 @@ pub(in crate::server::game) fn open(
             storage_item: Default::default(),
         },
     );
+    if kind == StationKind::EnchantingTable {
+        enchanting::after_opening(world, player, at);
+    }
 }
 
 /// Whether the block `station` was opened at still is that station.
@@ -117,8 +120,8 @@ fn stands(world: &World, station: StationScreen) -> bool {
 }
 
 /// Close the station windows whose block is gone, unless the player's own work
-/// broke it, and those of dead players; the items in them go back to the
-/// inventory.
+/// broke it, and those of dead players; the items in them stay in the player's
+/// slots, for the next station of the kind.
 pub fn close_lost_stations(
     world: &mut World,
     windows: &mut QueryState<(Entity, &'static ContainerWindows)>,

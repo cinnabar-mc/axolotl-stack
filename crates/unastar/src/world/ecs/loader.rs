@@ -107,7 +107,7 @@ impl ChunkLoader {
         self.radius
     }
 
-    /// Whether `column` is in this viewer's view (the disk its columns are
+    /// Whether `column` is in this viewer's view (the shape its columns are
     /// sent from). `column` may be any column a client names.
     pub fn in_view(&self, column: (i32, i32)) -> bool {
         Self::is_in_view_range(
@@ -289,7 +289,7 @@ impl ChunkLoader {
         let (cx, cz) = self.position;
         let r = self.radius;
 
-        // Evict chunks that left the view disk.
+        // Evict chunks that left the view.
         let mut evicted = Vec::new();
         self.loaded.retain(|&(lx, lz)| {
             let in_range = Self::is_in_view_range(lx - cx, lz - cz, r);
@@ -325,7 +325,7 @@ impl ChunkLoader {
     /// (`testdata/bds-view-shapes.json`); how much it cuts off differs from session to
     /// session (153 to 161 columns at radius 6), here it is always 157.
     #[inline]
-    pub(crate) fn is_in_view_range(dx: impl Into<i64>, dz: impl Into<i64>, radius: i32) -> bool {
+    pub fn is_in_view_range(dx: impl Into<i64>, dz: impl Into<i64>, radius: i32) -> bool {
         let (dx, dz, reach) = (dx.into(), dz.into(), i64::from(radius));
         // Columns a client names can be 2^32 apart, whose square is over an
         // i64 too: only offsets within reach are squared. In quarters of a chunk.
