@@ -44,7 +44,7 @@ pub(super) fn on_hit(
     let mut removed = false;
     let broke = target == Target::Block
         && (super::breaks::strike(world, projectile, owner, at)
-            || super::breaks::kindle(world, projectile, owner, at));
+            || super::breaks::prime(world, projectile, owner, at));
     if target == Target::Block && !broke {
         super::breaks::touch(world, projectile, owner, at, at - origin);
     }
