@@ -36,6 +36,7 @@ use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::ai::MobBrain;
 use crate::entity::mob::combat::{Hit, hurt_mob};
+use crate::entity::mob::components::riding::RidersDue;
 use crate::entity::mob::components::spawn_entity::{
     SpawnEntityConfig, SpawnEntityTimers, SpawnRule, SpawnTimer, Spawned,
 };
@@ -144,7 +145,9 @@ fn thinking_adult(h: &mut Replay, identifier: &str, feet: DVec3) -> Entity {
     for _ in 0..500 {
         let mob = spawn_mob(h.world(), identifier, feet, 0.0, SpawnCause::Spawned)
             .unwrap_or_else(|error| panic!("{identifier}: {error}"));
-        if !adults_differ || h.world().get::<LeashableToConfig>(mob).is_some() {
+        let is_adult = !adults_differ || h.world().get::<LeashableToConfig>(mob).is_some();
+        // One spider in a hundred brings a rider.
+        if is_adult && h.world().get::<RidersDue>(mob).is_none() {
             return mob;
         }
         h.world().despawn(mob);
