@@ -71,7 +71,7 @@
 //! list names the same record.
 
 #[cfg(test)]
-mod bds_zombie;
+pub(in crate::entity::mob) mod bds_zombie;
 mod bucketed;
 mod copied;
 mod load;

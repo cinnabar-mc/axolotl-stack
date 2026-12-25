@@ -7,6 +7,8 @@
 //! | `TradeTier`, `TradeExperience` | Int | its level |
 //! | `TradeTablePath` | String | the table the offers were drawn from |
 //! | `LowTierCuredDiscount`, `HighTierCuredDiscount` | Int | what cures left on it, negative |
+//! | `NearbyCuredDiscount`, `NearbyCuredDiscountTimeStamp`, `Riches` | Int | 0: not kept here |
+//! | `HasResupplied` | Byte | 0: not kept here |
 //!
 //! A recipe holds `buyA`, `buyB` (left out for one item) and `sell`, item
 //! compounds as equipment has them; `buyCountA` and `buyCountB`, the counts
@@ -15,8 +17,8 @@
 //! (Byte). A wanted item with `Damage` 32767 takes any data value.
 //!
 //! Names, types and meanings are those the public description of Bedrock's
-//! level format and a published dump of a BDS villager give; no villager
-//! record of BDS is committed to compare with.
+//! level format and a published dump of a BDS villager give, and those of the villagers
+//! BDS 1.26.51 saved (`measured/technical/village_world.json`).
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -33,7 +35,7 @@ use crate::entity::definition::{
     DefinitionState, GroupChange, apply_pending_definition, queue_group_change,
 };
 use crate::entity::mob::MobKind;
-use crate::entity::mob::components::village::{DwellerConfig, EconomyTradeConfig};
+use crate::entity::mob::components::village::{DwellerConfig, DwellerRole, EconomyTradeConfig};
 use crate::entity::mob::gear::GearItem;
 use crate::entity::mob::gear::persist::{item_nbt, read_item};
 use crate::entity::mob::persistence::ActorDecodeError;
@@ -131,10 +133,12 @@ pub fn offers(recipes: Vec<tag::Compound>, requirements: &[u32]) -> tag::Compoun
     )
 }
 
-/// The trade tags of `mob`, none for one that holds no offers.
+/// The trade tags of `mob`; of a villager without offers its level alone.
 pub fn save(world: &World, mob: Entity) -> Vec<(&'static str, NBTTag)> {
     let Some(trades) = world.get::<Trades>(mob) else {
-        return Vec::new();
+        let dwells = world.get::<DwellerConfig>(mob);
+        let level = dwells.filter(|config| config.role == DwellerRole::Inhabitant);
+        return level.map_or_else(Vec::new, |_| vec![(TIER, int(0)), (EXPERIENCE, int(0))]);
     };
     let recipes = trades
         .offers
@@ -156,6 +160,16 @@ pub fn save(world: &World, mob: Entity) -> Vec<(&'static str, NBTTag)> {
         (TABLE, NBTTag::String(tag::String(trades.path.to_string()))),
     ];
     out.extend(CURED.into_iter().zip(trades.cured.map(int)));
+    if name == OFFERS {
+        // What this server does not keep, as BDS has it of a villager nothing happened to.
+        out.push(("HasResupplied", NBTTag::Byte(tag::Byte(0))));
+        let unused = [
+            "NearbyCuredDiscount",
+            "NearbyCuredDiscountTimeStamp",
+            "Riches",
+        ];
+        out.extend(unused.map(|name| (name, int(0))));
+    }
     out
 }
 

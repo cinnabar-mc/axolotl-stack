@@ -4,7 +4,11 @@
 //! | Tag | Type | Meaning |
 //! |---|---|---|
 //! | `UnastarBed`, `UnastarJobSite`, `UnastarBell` | List of three Int | the blocks it claims |
-//! | `Willing` | Byte | it wants children; BDS's own tag |
+//! | `DwellingUniqueID` | String | BDS's own, as those below: the id of its village, of zeros for none. Golems and cats have it too |
+//! | `RewardPlayersOnFirstFounding` | Byte | 1 until it has joined its first village; that of a golem or a cat stays 1 |
+//! | `Willing` | Byte | it wants children |
+//! | `PreferredProfession` | String | its profession, if it has one |
+//! | `IsInRaid`, `ReactToBell` | Byte | its village is raided; it hides from a bell |
 //! | `UnastarSettled` | Byte | it has lived in a village |
 //! | `UnastarStandings` | List of Compound | what its village thinks of players: `Player` (String, a UUID) and `Id` (Long, a unique id) or one of them, `Standing` and `Changes` (Int) |
 //!
@@ -24,20 +28,29 @@ use bevy_ecs::prelude::*;
 use glam::IVec3;
 use zuri_nbt::{NBTTag, tag};
 
+use super::alarm::Alarmed;
+use super::census::LastWorked;
 use super::love::Willing;
 use super::poi::Claims;
-use super::saved::SavedVillages;
+use super::saved::{NOWHERE, SavedVillages, id_of};
 use super::settlement::{Member, Role, Villages, enrol, returned};
 use super::standing::{MAX_STANDINGS, Standing, Who};
 use super::{Settled, home, saved};
+use crate::ecs::resources::TickCounter;
 use crate::entity::components::Position;
 use crate::entity::mob::components::village::{DwellerConfig, DwellerRole};
 use crate::entity::mob::persistence::ActorDecodeError;
+use crate::entity::mob::raid::Raids;
 
 const BED: &str = "UnastarBed";
 const JOB_SITE: &str = "UnastarJobSite";
 const BELL: &str = "UnastarBell";
 const WILLING: &str = "Willing";
+const DWELLING: &str = "DwellingUniqueID";
+const FIRST_VILLAGE: &str = "RewardPlayersOnFirstFounding";
+const PROFESSION: &str = "PreferredProfession";
+const IN_RAID: &str = "IsInRaid";
+const HEARS_BELL: &str = "ReactToBell";
 const SETTLED: &str = "UnastarSettled";
 const STANDINGS: &str = "UnastarStandings";
 const PLAYER: &str = "Player";
@@ -48,9 +61,7 @@ const CHANGES: &str = "Changes";
 /// The tags of a villager `mob`.
 pub fn save(world: &World, mob: Entity) -> Vec<(&'static str, NBTTag)> {
     let mut out = claims(world, mob);
-    if world.get::<Willing>(mob).is_some() {
-        out.push((WILLING, NBTTag::Byte(tag::Byte(1))));
-    }
+    out.extend(dwelling(world, mob));
     if world.get::<Settled>(mob).is_some() {
         out.push((SETTLED, NBTTag::Byte(tag::Byte(1))));
     }
@@ -64,6 +75,43 @@ pub fn save(world: &World, mob: Entity) -> Vec<(&'static str, NBTTag)> {
         .collect();
     if !standings.is_empty() {
         out.push((STANDINGS, NBTTag::List(tag::List(standings))));
+    }
+    out
+}
+
+/// What BDS saves of a dweller beside the records of its village.
+fn dwelling(world: &World, mob: Entity) -> Vec<(&'static str, NBTTag)> {
+    let Some(config) = world.get::<DwellerConfig>(mob) else {
+        return Vec::new();
+    };
+    if config.role == DwellerRole::Hostile {
+        return Vec::new();
+    }
+    let flag = |on: bool| NBTTag::Byte(tag::Byte(u8::from(on)));
+    let text = |text: &str| NBTTag::String(tag::String(text.to_owned()));
+    let home = world.get::<Member>(mob).map(|member| member.village);
+    let villages = world.get_resource::<Villages>();
+    let record = home.and_then(|home| villages?.get(home)?.record.as_deref());
+    let mut out = vec![(DWELLING, text(record.map_or(NOWHERE, id_of)))];
+    if config.role != DwellerRole::Inhabitant {
+        out.push((FIRST_VILLAGE, flag(true)));
+        return out;
+    }
+    let raids = world.get_resource::<Raids>();
+    let raided = home.is_some_and(|home| raids.is_some_and(|raids| raids.on(home).is_some()));
+    let now = world
+        .get_resource::<TickCounter>()
+        .map_or(0, |ticks| ticks.current);
+    let alarmed = world.get::<Alarmed>(mob);
+    let hides = alarmed.is_some_and(|alarmed| alarmed.until > now) && !raided;
+    out.extend([
+        (FIRST_VILLAGE, flag(world.get::<Settled>(mob).is_none())),
+        (WILLING, flag(world.get::<Willing>(mob).is_some())),
+        (IN_RAID, flag(raided)),
+        (HEARS_BELL, flag(hides)),
+    ]);
+    if let Some(profession) = &config.profession {
+        out.push((PROFESSION, text(profession)));
     }
     out
 }
@@ -148,7 +196,11 @@ pub fn restore(
         let dwells = world.get::<DwellerConfig>(mob);
         if dwells.is_some_and(|config| config.role == DwellerRole::Inhabitant) {
             saved::adopt(world);
-            dweller = world.resource::<SavedVillages>().villager(id.0);
+            let saved = world.resource::<SavedVillages>();
+            dweller = saved.villager(id.0).or_else(|| match fields.get(DWELLING) {
+                Some(NBTTag::String(village)) => saved.named(&village.0),
+                _ => None,
+            });
         }
     }
     let place = |name: &'static str| match fields.get(name) {
@@ -186,6 +238,9 @@ pub fn restore(
         }
     };
     let settled = fields.contains_key(SETTLED);
+    if let Some(worked) = dweller.as_ref().and_then(|dweller| dweller.worked) {
+        world.entity_mut(mob).insert(LastWorked(worked));
+    }
     if let Some(dweller) = dweller.as_ref().filter(|_| !settled) {
         claims = dweller.claims;
     }
@@ -195,7 +250,10 @@ pub fn restore(
     if matches!(fields.get(WILLING), Some(NBTTag::Byte(willing)) if willing.0 != 0) {
         world.entity_mut(mob).insert(Willing);
     }
-    if !settled && dweller.is_none() {
+    let joined = matches!(fields.get(FIRST_VILLAGE), Some(NBTTag::Byte(first)) if first.0 == 0);
+    let dwells = world.get::<DwellerConfig>(mob);
+    let lives = dwells.is_some_and(|config| config.role == DwellerRole::Inhabitant);
+    if !settled && dweller.is_none() && !(joined && lives) {
         return Ok(());
     }
     world.entity_mut(mob).insert(Settled);

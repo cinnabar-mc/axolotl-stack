@@ -1,8 +1,10 @@
 //! What a village thinks of each player, and who attacked it.
 //!
-//! A standing runs from -30 to 30 and starts at 0. Hurting and killing
+//! A standing runs from -30 to 10 and starts at 0. Hurting and killing
 //! villagers and the village's golems lowers it, villagers that reach a new
-//! tier by the player's trades raise it. It does not fade. At -15 and
+//! tier by the player's trades raise it, and so does each villager that joins its first
+//! village, for every player that has a standing there. A bad one gets better by one
+//! every 12,000 ticks and a good one worse by one every 120,000. At -15 and
 //! below the village's golems attack the player on sight
 //! (`behavior.defend_village_target`). Golems also turn on whoever hurt a
 //! villager in the last [`AGGRESSOR_TICKS`].
@@ -11,6 +13,11 @@
 //! those BDS keeps of a village (`super::saved`),
 //! as a village lasts only while one of them is loaded. Two that come back
 //! with different memories agree on the one that changed more often.
+//!
+//! That 10 is the most, what a newcomer brings and how standings fade is seen in
+//! patched copies of a world that BDS 1.26.51 played on (`tools/bds-sweep/village_world.py`:
+//! a village with eleven players from -30 to 30): one saved higher than 10 stays there
+//! until it changes, and is 10 at most then.
 //!
 //! What a blow at a villager and its death cost, that -30 is the least, and that
 //! who only stands by as a village is founded has no standing is BDS 1.26.51's
@@ -32,8 +39,15 @@ use crate::entity::components::PlayerUuid;
 use crate::entity::mob::combat::Hit;
 use crate::world::scoreboard::PlayerUniqueId;
 
-/// How well and how badly a village can think of a player.
-const LIMIT: i32 = 30;
+/// The worst and the best a village thinks of a player.
+const WORST: i32 = -30;
+const BEST: i32 = 10;
+/// The highest a record has: BDS keeps one that is over the best until it changes.
+const HIGHEST_SAVED: i32 = 30;
+/// Ticks after which a bad and a good standing fade by one.
+const FADES: [u64; 2] = [12_000, 120_000];
+/// BDS looks whether they are due this often.
+const FADE_LOOK_TICKS: u64 = 30;
 /// At this standing and below, golems attack.
 pub const HOSTILE: i32 = -15;
 /// How long golems hunt who hurt a villager.
@@ -114,7 +128,7 @@ impl Standing {
     pub fn remembered(who: Who, value: i32, changes: u32) -> Self {
         Self {
             who,
-            value: value.clamp(-LIMIT, LIMIT),
+            value: value.clamp(WORST, HIGHEST_SAVED),
             changes,
         }
     }
@@ -155,9 +169,35 @@ impl Standings {
         self.0.retain(|standing| !standing.who.is(who));
         self.learn(Standing {
             who,
-            value: value.saturating_add(by).clamp(-LIMIT, LIMIT),
+            value: value.saturating_add(by).clamp(WORST, BEST),
             changes: changes.saturating_add(1),
         });
+    }
+
+    /// A villager joined its first village here: everybody it has an opinion of gains
+    /// `reward`.
+    pub fn welcome(&mut self, reward: i32) {
+        for player in self
+            .0
+            .iter()
+            .map(|standing| standing.who)
+            .collect::<Vec<_>>()
+        {
+            self.change(player, reward);
+        }
+    }
+
+    /// Bad standings get better by one, or good ones worse.
+    fn fade(&mut self, bad: bool) {
+        for standing in &mut self.0 {
+            let by = match (bad, standing.value) {
+                (true, ..0) => 1,
+                (false, 1..) => -1,
+                _ => continue,
+            };
+            standing.value = (standing.value + by).min(BEST);
+            standing.changes = standing.changes.saturating_add(1);
+        }
     }
 
     /// Take over `memory` unless this village knows the player better.
@@ -182,6 +222,25 @@ impl Standings {
                 }
                 self.0.push(memory);
             }
+        }
+    }
+}
+
+/// When the standings of a village fade next: the bad ones and the good ones.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Fades(pub [u64; 2]);
+
+/// Let the standings of `village` fade if they are due at `now`; a village without
+/// `fades` begins to count.
+pub fn fade(standings: &mut Standings, fades: &mut Option<Fades>, now: u64) {
+    if !now.is_multiple_of(FADE_LOOK_TICKS) {
+        return;
+    }
+    let due = fades.get_or_insert(Fades(FADES.map(|period| now + period)));
+    for (index, bad) in [true, false].into_iter().enumerate() {
+        if due.0[index] <= now {
+            standings.fade(bad);
+            due.0[index] = now + FADES[index];
         }
     }
 }
@@ -273,7 +332,7 @@ mod tests {
         for _ in 0..50 {
             village.change(player(1), HURT_CHILD);
         }
-        assert_eq!(village.of(player(1)), -LIMIT);
+        assert_eq!(village.of(player(1)), WORST);
         assert!(village.any_hostile());
         let memory = |value, changes| Standing {
             who: player(1).into(),
@@ -281,7 +340,7 @@ mod tests {
             changes,
         };
         village.learn(memory(9, 50));
-        assert_eq!(village.of(player(1)), -LIMIT, "as old as its own");
+        assert_eq!(village.of(player(1)), WORST, "as old as its own");
         village.learn(memory(9, 51));
         assert_eq!(village.of(player(1)), 9);
         assert!(!village.any_hostile());
@@ -297,6 +356,46 @@ mod tests {
         village.change(met, 1);
         assert_eq!(village.iter().count(), 1);
         assert_eq!(village.of(Who::by_id(-7)), 10);
+    }
+
+    /// The eleven players put into the saved village of a world, as BDS 1.26.51 saved
+    /// them again: with no time due nothing changed, with the good time due the good
+    /// ones did, and with the bad time due and a child born there too the bad ones and
+    /// then everybody.
+    #[test]
+    fn standings_fade_as_on_bds() {
+        const SAVED: [i32; 11] = [-30, -20, -15, -10, -5, -1, 1, 5, 10, 20, 30];
+        let played = |due: [u64; 2], child: bool| {
+            let mut village = Standings::default();
+            for (id, value) in (0..).zip(SAVED) {
+                village.learn(Standing::remembered(Who::by_id(id), value, 1));
+            }
+            let mut fades = Some(Fades(due));
+            for now in 27_815..28_130 {
+                fade(&mut village, &mut fades, now);
+            }
+            if child {
+                village.welcome(5);
+            }
+            let values: Vec<i32> = village.iter().map(|standing| standing.value).collect();
+            (values, fades.unwrap().0)
+        };
+        let later = [39_815, 147_815];
+        assert_eq!(played(later, false), (SAVED.to_vec(), later));
+        assert_eq!(
+            played([39_815, 27_805], false),
+            (
+                vec![-30, -20, -15, -10, -5, -1, 0, 4, 9, 10, 10],
+                [39_815, 147_840]
+            )
+        );
+        assert_eq!(
+            played([27_805, 147_815], true),
+            (
+                vec![-24, -14, -9, -4, 1, 5, 6, 10, 10, 10, 10],
+                [39_840, 147_815]
+            )
+        );
     }
 
     #[test]

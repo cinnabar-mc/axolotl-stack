@@ -32,6 +32,7 @@ use crate::entity::mob::components::copper_golem::{OfferFlowerGoal, TakeFlowerGo
 use crate::entity::mob::gear::inventory::MobInventory;
 use crate::entity::mob::persistence::{MobUniqueId, encode_for_tests, restore_mob};
 use crate::entity::mob::state::Dead;
+use crate::entity::mob::trade::Trades;
 use crate::entity::mob::village::NextLook;
 use crate::entity::mob::village::census::{LastWorked, tick_villages};
 use crate::entity::mob::village::poi::{Claims, set_claims};
@@ -195,13 +196,13 @@ fn a_village_remembers_a_player_over_a_reload() {
     look(&mut a, mob);
     let id = village_of(&mut a, mob).unwrap();
     let before = standing(&mut a, id);
+    let victim = villager(&mut a, UNSKILLED, GROUND + DVec3::X * 4.0);
+    look(&mut a, victim);
     for _ in 0..4 {
         hurt_mob(a.world(), mob, blow(player));
         a.ticks(11);
     }
     assert_eq!(standing(&mut a, id), before - 4);
-    let victim = villager(&mut a, UNSKILLED, GROUND + DVec3::X * 4.0);
-    look(&mut a, victim);
     let saves_standings = |a: &mut Arena, mob: Entity| {
         let name = b"UnastarStandings";
         let record = encode_for_tests(a.world(), mob);
@@ -228,6 +229,136 @@ fn a_village_remembers_a_player_over_a_reload() {
     let back = restore_mob(a.world(), &record).unwrap();
     let id = village_of(&mut a, back).expect("its bed is there");
     assert_eq!(standing(&mut a, id), before - 6);
+}
+
+/// Who joins its first village is worth 5 to each player it has an opinion of, the
+/// others get nothing, and it is worth nothing in a second one or when it comes back.
+#[test]
+fn a_newcomer_speaks_for_the_players_a_village_knows() {
+    let mut a = village(63, WORK);
+    let player = steve(&mut a);
+    put_bed(&mut a, BED);
+    let mob = villager(&mut a, UNSKILLED, GROUND);
+    look(&mut a, mob);
+    let id = village_of(&mut a, mob).unwrap();
+    let other = villager(&mut a, UNSKILLED, GROUND + DVec3::X * 3.0);
+    look(&mut a, other);
+    let villages = a.world().resource::<Villages>();
+    let known = villages.get(id).unwrap().standings.iter().count();
+    assert_eq!(known, 0, "nobody did anything yet");
+    hurt_mob(a.world(), mob, blow(player));
+    assert_eq!(standing(&mut a, id), -1);
+    let newcomer = villager(&mut a, UNSKILLED, GROUND + DVec3::Z * 3.0);
+    look(&mut a, newcomer);
+    assert_eq!(standing(&mut a, id), 4);
+    look(&mut a, newcomer);
+    let record = encode_for_tests(a.world(), newcomer);
+    a.world().despawn(newcomer);
+    let back = restore_mob(a.world(), &record).unwrap();
+    look(&mut a, back);
+    assert_eq!(standing(&mut a, id), 4, "once");
+    for z in [4.0, 5.0] {
+        let newcomer = villager(&mut a, UNSKILLED, GROUND + DVec3::Z * z);
+        look(&mut a, newcomer);
+    }
+    assert_eq!(standing(&mut a, id), 10, "it thinks no better of anyone");
+}
+
+/// The people of a world of ours that BDS 1.26.51 opened and saved: each is loaded with
+/// its places, its village, its trade and when it last worked, and is saved with every
+/// tag of its village and trade that BDS writes, in the same types.
+#[test]
+fn the_people_bds_saved_come_back() {
+    use crate::entity::mob::persistence::bds_zombie::nbt;
+    let recording: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../unastar-data/data/measured/technical/village_world.json"
+    ))
+    .unwrap();
+    // `nbt` reads a bare text; the fixture names every type.
+    fn bare(value: &serde_json::Value) -> serde_json::Value {
+        use serde_json::Value;
+        match value {
+            Value::Object(fields) => match fields.get("String").filter(|_| fields.len() == 1) {
+                Some(text) => text.clone(),
+                None => {
+                    let fields = fields.iter().map(|(name, one)| (name.clone(), bare(one)));
+                    Value::Object(fields.collect())
+                }
+            },
+            Value::Array(items) => items.iter().map(bare).collect(),
+            other => other.clone(),
+        }
+    }
+    let bytes = |value: &serde_json::Value| {
+        let NBTTag::Compound(fields) = nbt(&bare(value)) else {
+            panic!("a record");
+        };
+        encode(fields.0)
+    };
+    let villages = recording["villages"].as_object().unwrap();
+    let records: Vec<RawRecord> = villages
+        .iter()
+        .flat_map(|(key, parts)| {
+            let parts = parts.as_object().unwrap().iter();
+            parts.map(|(part, record)| (format!("{key}_{part}").into_bytes(), bytes(record)))
+        })
+        .collect();
+    let mut a = village(64, WORK);
+    let known = saved::read(&records).remove(&Dimension::Overworld).unwrap();
+    a.world().insert_resource(known);
+    let people = recording["people"].as_array().unwrap();
+    assert_eq!(people.len(), 13);
+    let mut home = std::collections::HashMap::new();
+    for person in people {
+        let (record, bds) = (bytes(person), decode(&bytes(person)));
+        let NBTTag::String(village) = &bds["DwellingUniqueID"] else {
+            panic!("a text");
+        };
+        let mob = restore_mob(a.world(), &record).unwrap();
+        let villager = bds.contains_key("ReactToBell");
+        if villager {
+            let id = village_of(&mut a, mob).expect("it has a bed");
+            assert_eq!(*home.entry(village.0.clone()).or_insert(id), id);
+            assert!(claims(&mut a, mob).bed.is_some());
+            let trades = a
+                .world()
+                .get::<Trades>(mob)
+                .map(|trades| trades.offers.len());
+            assert_eq!(trades.is_some(), bds.contains_key("Offers"));
+            assert_eq!(claims(&mut a, mob).job.is_some(), trades.is_some());
+            assert_eq!(a.world().get::<LastWorked>(mob).is_some(), trades.is_some());
+        }
+        let ours = decode(&encode_for_tests(a.world(), mob));
+        for (name, theirs) in &bds {
+            // Common to all actors, and not of a village.
+            if ["IsBaby", "Pos", "properties", "definitions"].contains(&name.as_str())
+                || (!villager && ["TradeTier", "TradeExperience", "Variant"].contains(&&**name))
+            {
+                continue;
+            }
+            let saved = ours
+                .get(name)
+                .unwrap_or_else(|| panic!("{name} is missing"));
+            let kind = std::mem::discriminant::<NBTTag>;
+            assert_eq!(kind(saved), kind(theirs), "{name}");
+            // It has joined a village, and what is not kept.
+            if !["RewardPlayersOnFirstFounding", "HasResupplied", "Offers"].contains(&name.as_str())
+                && (villager || name != "DwellingUniqueID")
+            {
+                assert_eq!(saved, theirs, "{name}");
+            }
+        }
+    }
+    assert_eq!(home.len(), 2);
+    let village = home["2c945257-c7b8-4b61-ae6a-5b893ba00dd1"];
+    let village = a.world().resource::<Villages>().get(village).unwrap();
+    let bounds = village.bounds();
+    assert_eq!((bounds.min.x, bounds.max.x), (-39, 25));
+    assert_eq!(village.villagers().len(), 10);
+    assert_eq!(
+        (village.defenders().len(), village.standings.iter().count()),
+        (1, 11)
+    );
 }
 
 /// A villager BDS saved has none of our tags: its bed, its job site, its village and

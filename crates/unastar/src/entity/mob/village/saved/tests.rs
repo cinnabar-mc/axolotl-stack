@@ -80,7 +80,7 @@ fn sorted(mut records: Vec<RawRecord>) -> Vec<RawRecord> {
 }
 
 /// The same people with the same places in a village as large are saved as BDS saved
-/// them, field by field, but for when each worked last.
+/// them, field by field.
 #[test]
 fn a_village_is_saved_as_bds_saves_it() {
     let recording = recording();
@@ -94,7 +94,6 @@ fn a_village_is_saved_as_bds_saves_it() {
         let founded = theirs["INFO"]["BDTime"].as_i64().unwrap() - BAD_TIME;
         for list in theirs["DWELLERS"]["Dwellers"].as_array_mut().unwrap() {
             for actor in list["actors"].as_array_mut().unwrap() {
-                actor.as_object_mut().unwrap().remove("last_worked");
                 let id = actor["ID"].as_i64().unwrap();
                 let at = |i: usize| actor["last_saved_pos"][i].as_i64().unwrap() as i32;
                 let claims = theirs_saved.claims(id);
@@ -111,6 +110,7 @@ fn a_village_is_saved_as_bds_saves_it() {
                     feet: IVec3::new(at(0), at(1), at(2)),
                     claims,
                     trade: trade.as_ref(),
+                    worked: actor["last_worked"].as_u64(),
                 };
                 ours.note(&key, id, &look, founded);
                 ours.note(&key, id, &look, actor["TS"].as_i64().unwrap());
@@ -121,7 +121,8 @@ fn a_village_is_saved_as_bds_saves_it() {
             .map(|(id, value)| Standing::remembered(Who::by_id(id), value, 1))
             .collect();
         let now = theirs["INFO"]["Tick"].as_u64().unwrap();
-        ours.update(KEY, theirs_saved.bounds().unwrap(), standings.iter(), now);
+        let bounds = theirs_saved.bounds().unwrap();
+        ours.update(KEY, bounds, None, standings.iter(), now);
         let ours = &ours.villages[KEY];
         for (part, record) in PARTS.iter().zip(&ours.parts) {
             let record = plain(&Tag::Compound(record.clone()));
@@ -129,6 +130,111 @@ fn a_village_is_saved_as_bds_saves_it() {
         }
     }
     assert_eq!(trades, 2);
+}
+
+/// A tag of `village_world.json`, which has their types.
+fn exact(value: &Value) -> Tag {
+    match value {
+        Value::Array(items) => Tag::list(items.iter().map(exact).collect()),
+        Value::Object(fields) => {
+            let one = fields.iter().next().filter(|_| fields.len() == 1);
+            let number = |value: &Value| value.as_i64().expect("a whole number");
+            match one.map(|(kind, value)| (kind.as_str(), value)) {
+                Some(("Byte", value)) => Tag::Byte(number(value) as i8),
+                Some(("Int", value)) => Tag::Int(number(value) as i32),
+                Some(("Long", value)) => Tag::Long(number(value)),
+                Some(("Float", value)) => Tag::Float(value.as_f64().unwrap() as f32),
+                Some(("String", value)) => Tag::String(value.as_str().unwrap().into()),
+                _ => Tag::Compound(
+                    fields
+                        .iter()
+                        .map(|(name, value)| (name.clone(), exact(value)))
+                        .collect(),
+                ),
+            }
+        }
+        other => panic!("{other} has no type"),
+    }
+}
+
+/// Two villages with a trade at every job site, a bell, a golem and a cat, as BDS
+/// 1.26.51 saved them: the same people doing the same are saved to the same tags, types
+/// and all.
+#[test]
+fn a_whole_village_is_saved_as_bds_saves_it() {
+    let recording: Value = serde_json::from_str(include_str!(
+        "../../../../../../unastar-data/data/measured/technical/village_world.json"
+    ))
+    .unwrap();
+    let villages = recording["villages"].as_object().unwrap();
+    assert_eq!(villages.len(), 2);
+    let (mut sites, mut bells, mut others) = (0, 0, 0);
+    for (key, theirs) in villages {
+        let raw: Vec<RawRecord> = PARTS
+            .iter()
+            .map(|part| {
+                let Tag::Compound(record) = exact(&theirs[part]) else {
+                    panic!("{part} is a compound");
+                };
+                (format!("{key}_{part}").into_bytes(), write_record(&record))
+            })
+            .collect();
+        let known = overworld(&raw).expect("readable");
+        let theirs = &known.villages[key.as_str()];
+        let mut ours = SavedVillages::default();
+        let key: Arc<str> = key.as_str().into();
+        for role in [Role::Villager, Role::Defender, Role::Cat] {
+            for id in theirs.dwellers(role) {
+                let (_, feet) = theirs.last_places().find(|(one, _)| *one == id).unwrap();
+                let claims = theirs.claims(id);
+                let owners = items(&theirs.parts[3], "POI").unwrap().iter();
+                let mut own = owners.filter_map(Tag::as_compound);
+                let own = own.find(|one| whole(one.get("VillagerID")) == Some(id));
+                let site = own.and_then(|own| items(own, "instances")?[2].as_compound());
+                let text = |name: &str| match site.and_then(|site| site.get(name)) {
+                    Some(Tag::String(text)) => text.clone(),
+                    _ => String::new(),
+                };
+                let trade = claims.job.map(|_| Trade {
+                    name: Box::leak(text("Name").into_boxed_str()),
+                    event: text("InitEvent"),
+                    sound: Box::leak(text("SoundEvent").into_boxed_str()),
+                });
+                sites += usize::from(trade.is_some());
+                bells += usize::from(claims.bell.is_some());
+                others += usize::from(role != Role::Villager);
+                let look = Look {
+                    role,
+                    feet,
+                    claims,
+                    trade: trade.as_ref(),
+                    worked: theirs.worked(id),
+                };
+                let lists = items(&theirs.parts[1], "Dwellers").unwrap().iter();
+                let mut all = lists
+                    .filter_map(|list| items(list.as_compound()?, "actors"))
+                    .flatten()
+                    .filter_map(Tag::as_compound);
+                let own = all.find(|one| whole(one.get("ID")) == Some(id)).unwrap();
+                ours.note(&key, id, &look, whole(own.get("TS")).unwrap());
+            }
+        }
+        let standings: Vec<Standing> = theirs
+            .standings()
+            .map(|(id, value)| Standing::remembered(Who::by_id(id), value, 1))
+            .collect();
+        let now = u64::try_from(whole(theirs.parts[0].get("Tick")).unwrap()).unwrap();
+        let bounds = theirs.bounds().unwrap();
+        ours.update(&key, bounds, theirs.fades(), standings.iter(), now);
+        let ours = &mut ours.villages.get_mut(&key).unwrap().parts;
+        // Only of a village that was loaded from disk, and not known what for.
+        let loaded = theirs.parts[0]["PDTick"].clone();
+        ours[0].insert("PDTick".into(), loaded);
+        for (part, (ours, theirs)) in PARTS.iter().zip(ours.iter().zip(&theirs.parts)) {
+            assert_eq!(ours, theirs, "{part} of {key}");
+        }
+    }
+    assert_eq!((sites, bells, others), (10, 10, 2));
 }
 
 /// What BDS wrote stays byte for byte until something changes, and then only that
@@ -153,7 +259,7 @@ fn a_record_of_bds_changes_only_where_the_village_did() {
         // Its unique id was never seen: it is in the villagers' records only.
         Standing::remembered(Uuid::from_u128(1).into(), -9, 1),
     ];
-    saved.update(KEY, bounds, change.iter(), 40);
+    saved.update(KEY, bounds, None, change.iter(), 40);
     let after: Vec<_> = saved.villages[KEY].standings().collect();
     assert_eq!(after[0], (player, value + 3));
     assert_eq!(after[1..players.len()], players[1..]);
@@ -181,6 +287,7 @@ fn a_record_goes_with_the_last_of_its_dwellers() {
         feet: IVec3::ZERO,
         claims: first.claims,
         trade: None,
+        worked: None,
     };
     saved.note(&other, ids[0], &look, 5);
     assert_eq!(saved.villager(ids[0]).unwrap().village, other);
