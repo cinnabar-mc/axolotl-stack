@@ -817,7 +817,7 @@ their native summons; nothing else of them is captured, so the parity rows list 
 as provisional. A fox carries one item in its main hand and trusts the players who fed its parents,
 saved by UUID (`mob::life::trust`); a panda's food is in its hand too. A sniffer lays its egg as an
 item, and the placed egg keeps its cracks in the block and its time in memory
-(`server::game::growth::sniffer_egg`): one whose chunk was unloaded waits its current crack out again.
+(`server::game::growth::sniffer_egg`): after a restart it waits its current crack out again.
 Shared parts for later mobs: `giveable`, `scheduler`, `is_pregnant` with `breedable`'s
 `causes_pregnancy` and `environment_requirements`, `raid_garden` on plants with berries, and filters
 that ask about a block (`components::block_filter`).
