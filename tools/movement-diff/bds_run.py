@@ -25,6 +25,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -82,13 +83,14 @@ def install_gear(corpus: dict, world: Path) -> None:
     """A behaviour pack with one loot table for each enchanted thing the corpus wears (`Gear::loot_table`):
     `/replaceitem` gives no enchantments, `/loot replace entity` does."""
     tables = {}
-    for scenario in corpus['scenarios']:
-        for gear in scenario['start'].get('gear', []):
-            if 'enchantment' in gear:
-                enchantment, level = gear['enchantment']
-                function = {'function': 'specific_enchants', 'enchants': [{'id': enchantment, 'level': level}]}
-                entry = {'type': 'item', 'name': f'minecraft:{gear["item"]}', 'weight': 1, 'functions': [function]}
-                tables[f'{gear["item"]}_{enchantment}_{level}'] = {'pools': [{'rolls': 1, 'entries': [entry]}]}
+    # In the start's gear, and by name in the commands of events (`loot "movement/ITEM_ENCHANTMENT_LEVEL"`).
+    named = re.findall(r'movement/(\w+?_\w+?)_(\w+)_(\d+)', json.dumps(corpus))
+    worn = [(gear['item'], *gear['enchantment']) for scenario in corpus['scenarios']
+            for gear in scenario['start'].get('gear', []) if 'enchantment' in gear]
+    for item, enchantment, level in {*worn, *named}:
+        function = {'function': 'specific_enchants', 'enchants': [{'id': enchantment, 'level': int(level)}]}
+        entry = {'type': 'item', 'name': f'minecraft:{item}', 'weight': 1, 'functions': [function]}
+        tables[f'{item}_{enchantment}_{level}'] = {'pools': [{'rolls': 1, 'entries': [entry]}]}
     if not tables:
         return
     pack = world / 'behavior_packs' / 'movement'

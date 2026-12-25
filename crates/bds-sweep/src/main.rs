@@ -1400,6 +1400,8 @@ struct ScenarioTick {
     press: Vec<EnumsPlayerAuthInputPacketPayloadInputData>,
     /// Turn to this yaw and pitch from the next input on.
     look: Option<(f32, f32)>,
+    /// Press the forward key for this idle input.
+    nudge: bool,
 }
 
 impl ScenarioScript {
@@ -1482,6 +1484,11 @@ impl ScenarioScript {
                 } else if let Some(command) = commands.pop_front() {
                     out.commands.push(command);
                 } else if *settle > 0 {
+                    // One step in new gear: a standing player keeps the speed
+                    // Soul Speed gave it, whatever it wears by now
+                    // (`ss_taken_off_standing`).
+                    let geared = |scenario: &scenario::Scenario| !scenario.start.gear.is_empty();
+                    out.nudge = *settle == SCENARIO_SETTLE && self.scenarios.iter().any(geared);
                     *settle -= 1;
                 } else {
                     let scenario = &self.scenarios[self.next];
@@ -2728,6 +2735,7 @@ impl Player {
                 None => {
                     let pitch = self.controls.pitch;
                     self.controls = Controls {
+                        forward: if script.nudge { 1.0 } else { 0.0 },
                         yaw: self.controls.yaw,
                         pitch: if pitch.is_finite() { pitch } else { 0.0 },
                         ..Default::default()
