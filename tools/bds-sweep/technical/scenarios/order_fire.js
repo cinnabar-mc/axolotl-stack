@@ -12,7 +12,7 @@ const read = (name) => {
     return undefined;
   }
 };
-export const options = { areas: [[0, 16, 79, 63]], settle: 40, rules: ['sendcommandfeedback false', 'dofiretick true'] };
+export const options = { areas: [[0, 16, 79, 63]], settle: 40, rules: ['sendcommandfeedback false', 'dofiretick true', 'randomtickspeed 1'] };
 export const scenarios = {
   fires: {
     origin,

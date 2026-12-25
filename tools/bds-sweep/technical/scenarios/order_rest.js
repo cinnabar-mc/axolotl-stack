@@ -2,13 +2,12 @@
 // Every scene sets one work to a known tick and walks the other past it, a tick a scene: where the outcome turns from
 // one to the other they met. Four repeats each in chunks of their own: an outcome that differs among them is chance.
 //   coral, sand    scheduled ticks among themselves: water against live coral, water against sand
-//   fire           the ticks its age changes in; where in a tick it does is asked by order_fire.js
 //   jukebox        a record that ends, against the hopper below and the comparator beside
 //   shared         a hopper that empties a chest, against the piston that carries the chest off: one order or two
-// Campfires need a player's hand: order_campfire.js. `ONLY=shared` plays the scenes whose names begin so.
+// Fire: fire_ages.js and order_fire.js. Campfires need a player's hand: order_campfire.js. `ONLY=shared` plays the scenes whose names begin so.
 import { shared } from './shared.js';
 
-export const options = { spacing: 16, columns: 10, settle: 30, rules: ['dofiretick true'] };
+export const options = { spacing: 16, columns: 10, settle: 30 };
 export const scenarios = {};
 const add = (name, scenario) => {
   if (shared.only && !shared.only.some((part) => name.startsWith(part))) return;
@@ -29,15 +28,25 @@ const basin = (c) => {
 };
 const wake = (c) => c.set([0, 1, 0], 'stone');
 
-// Coral set in tick 10 dies 45 ticks later unless water touches it then; the water comes beside it about that tick.
-for (let shift = -3; shift <= 3; shift++)
-  add(`coral, water let out ${50 + shift}`, () => ({
+// Coral set in tick 10 dies 45 ticks later unless water touches it then. The water starts two blocks off and comes beside it
+// ten ticks after its gate opens: a gate at the coral itself would start the coral's time anew.
+for (let shift = -4; shift <= 5; shift++)
+  add(`coral, gate opened ${45 + shift}`, () => ({
     ticks: 80,
     states: ['liquid_depth'],
-    build: basin,
-    at: at([10, (c) => c.set([2, 0, 0], 'tube_coral_block')], [50 + shift, (c) => c.set([1, 0, 0], 'air')]),
+    build(c) {
+      c.fill([-2, -1, -1], [3, 1, 1], 'glass');
+      c.set([-1, 0, 0], 'water').set([1, 0, 0], 'air');
+    },
+    at: at([10, (c) => c.set([2, 0, 0], 'tube_coral_block')], [45 + shift, (c) => c.set([0, 0, 0], 'air')]),
     blocks: { coral: [2, 0, 0], cell: [1, 0, 0] },
   }));
+add('coral alone', () => ({
+  ticks: 80,
+  build: (c) => c.fill([1, -1, -1], [3, 1, 1], 'glass').set([1, 0, 0], 'air'),
+  at: at([10, (c) => c.set([2, 0, 0], 'tube_coral_block')]),
+  blocks: { coral: [2, 0, 0] },
+}));
 // Sand in the water's way loses its ground in tick 20. When the water looks first it finds sand and flows ticks later.
 for (let shift = 0; shift <= 8; shift++)
   add(`sand, water woken ${12 + shift}`, () => ({
@@ -54,12 +63,6 @@ for (let shift = 0; shift <= 8; shift++)
     blocks: { cell: [1, 0, 0], ground: [1, -1, 0], below: [1, -2, 0] },
     entities: [[1, -2, 0], [1, 1, 0]],
   }));
-add('fire alone', () => ({
-  ticks: 400,
-  build: (c) => c.set([4, -1, 0], 'netherrack'),
-  at: at([10, (c) => (c.set([0, 0, 0], 'fire'), c.set([4, 0, 0], 'fire'))]),
-  blocks: { grass: [0, 0, 0], netherrack: [4, 0, 0] },
-}));
 // "11" runs for 71 seconds. A hopper pulls a record only once it is over, a comparator reads 11 while it is in.
 for (const start of [10, 11])
   add(`jukebox, started ${start}`, () => ({

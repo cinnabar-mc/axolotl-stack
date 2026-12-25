@@ -36,7 +36,16 @@ only from a piston starting a tick after its power arrives.
 changes; in between it stays the same [`chunks_player`: five orders in 80 ticks, each kept for 20]. In ticking areas without
 a player the order is fixed: by z, then x, except in one tick of every 20, which has another order [`chunks`].
 
-**Order of the block actors in a chunk**: random, drawn anew at least every 10 ticks (R1).
+**Order of the block actors in a chunk**: random, drawn anew at least every 10 ticks (R1). **Pistons and hoppers share this one order**
+[`order_rest`, `shared`: a chest over a hopper gets one item about the tick in which a piston carries the chest off; the hopper has it
+when its turn came first]. In the one tick in which both are due the hopper came first 43 times of 96 (three sessions, other cells
+each time); an item that is there a turn earlier goes to the hopper every time (48 of 48 a session), one a tick later never.
+
+**Water and sand that are due in one tick**: the water first, always [`order_rest`, `sand`: 8 of 8]. Water that finds the sand still there flows five ticks
+after the sand has left.
+
+**A record** goes from the jukebox into the hopper below 1,442 ticks after a hopper put it in ("11", 71 seconds), 16 of 16; the comparator beside reads it
+until then [`order_rest`, `jukebox`].
 
 **Order of the entities.** Newest first, whatever chunk they are in [`entities`]. Making, killing or moving others within the area
 keeps it. When one leaves the area by `/tp`, the order changes to one grouped by chunk, oldest first within each, and making a
