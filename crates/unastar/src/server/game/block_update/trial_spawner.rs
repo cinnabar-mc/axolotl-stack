@@ -603,7 +603,7 @@ fn surroundings_are_here(world: &mut World, pos: IVec3) -> bool {
 
 /// The mob of an ominous spawner gets the gear of its kind; it drops none of it.
 fn arm(world: &mut World, mob: Entity) {
-    let Some(kind) = world.get::<MobKind>(mob).map(|kind| kind.0.actor_type) else {
+    let Some(kind) = world.get::<MobKind>(mob).and_then(|kind| kind.0.actor_type) else {
         return;
     };
     let table = match kind {

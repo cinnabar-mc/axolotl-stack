@@ -15,8 +15,8 @@
 //!
 //! The block actor holds the mob (`EntityIdentifier`) and may hold the values
 //! above. They are Java Edition's defaults and its rules (Minecraft Wiki,
-//! "Monster Spawner"); BDS 1.26.51 was not measured. The countdown is in it too (`Delay`), written
-//! every [`SAVE_TICKS`] while it runs and whenever a new one begins.
+//! "Monster Spawner"); BDS 1.26.51 was not measured. The countdown is in it too
+//! (`Delay`), written every [`SAVE_TICKS`] while it runs and whenever a new one begins.
 //!
 //! The columns around players are looked through for spawners every
 //! [`LOOK_TICKS`], each at its own tick; no block is searched for.
