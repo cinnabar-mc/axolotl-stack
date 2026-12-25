@@ -1129,7 +1129,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a comparator reads 1, 2 and 4 for the filled thirds; hoppers and droppers neither fill nor empty a shelf: `minecraft:acacia_shelf`, `minecraft:bamboo_shelf`, `minecraft:birch_shelf`, `minecraft:cherry_shelf`, `minecraft:crimson_shelf`, `minecraft:dark_oak_shelf`, `minecraft:jungle_shelf`, `minecraft:mangrove_shelf`, `minecraft:oak_shelf`, `minecraft:pale_oak_shelf`, `minecraft:poplar_shelf`, `minecraft:spruce_shelf` and 1 more
 - a comparator reads 15 less one for every 32/15 blocks its creaking is away, 0 without one (Java Edition): `minecraft:creaking_heart`
 - a comparator reads the slots that are filled or off: `minecraft:crafter`
-- a copper golem stands in the pumpkin's place and the copper block becomes a copper chest of its age that faces as the pumpkin did, unwaxed either way (Minecraft Wiki): `minecraft:carved_pumpkin`, `minecraft:lit_pumpkin`
 - a creative player eats it as a survival one does, and flint and steel or a fire charge eats a slice: `minecraft:cake`
 - a data block does nothing by itself, and players are not saved with a structure: `minecraft:structure_block`
 - a death within 8 blocks, whoever caused it, gives the nearest catalyst the experience a player's kill would drop (Minecraft Wiki): `minecraft:sculk_catalyst`
@@ -1147,7 +1146,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a full top face, mud, soul sand, honey, a hopper or scaffolding below holds it (BDS: stone and grass do, redstone dust and a wall do not): `minecraft:scaffolding`
 - a geyser over magma rests 15 to 30 seconds and 10 more for each block of water after the first, and erupts for 1 or 2 and one more for each; which, by where it is: `minecraft:potent_sulfur`
 - a geyser reaches 5 blocks up for each block of water, to the first block that stops a body, and lifts what has its feet in it (Minecraft Wiki); mobs and items as fast as a bubble column, players thrown up at 0.9 twice a second: how fast is not known: `minecraft:potent_sulfur`
-- a golem may be built upright, lying or upside down: `minecraft:carved_pumpkin`, `minecraft:lit_pumpkin`
 - a half that water breaks gives at most one seed, as one broken by hand; the one capture with two is taken for a seed of each half: `minecraft:large_fern`
 - a hanging column falls when it loses its hold; its tip deals 6 a block after the first, or its length if longer, at most 40 (Java Edition), less what armour takes (public references): `minecraft:pointed_dripstone`, `minecraft:sulfur_spike`
 - a hanging one ripens a stage with every random tick: `minecraft:mangrove_propagule`
@@ -1376,6 +1374,8 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - one oak in ten is a large one: `minecraft:oak_sapling`
 - one of a world BDS saved keeps its state and record and does nothing until a spawn egg gives it a mob: how BDS keeps them is not recorded: `minecraft:trial_spawner`
 - one powered shelf swaps with the last three hotbar slots, two joined with six, three with nine (Minecraft Wiki): `minecraft:acacia_shelf`, `minecraft:bamboo_shelf`, `minecraft:birch_shelf`, `minecraft:cherry_shelf`, `minecraft:crimson_shelf`, `minecraft:dark_oak_shelf`, `minecraft:jungle_shelf`, `minecraft:mangrove_shelf`, `minecraft:oak_shelf`, `minecraft:pale_oak_shelf`, `minecraft:poplar_shelf`, `minecraft:spruce_shelf` and 1 more
+- one that a piston moves onto a body builds nothing, nor does one a dispenser fires: `minecraft:lit_pumpkin`
+- one that a piston moves onto a body or shears carve there builds nothing: `minecraft:carved_pumpkin`
 - one that is awake shows an item its table rolls, another each second, by `display_item`, `connected_players` and `connected_particle_range` in the actor sent, and LevelEvents 9812 and 9813 when it sleeps and throws: the public protocol's names, as a public translator sends them (Geyser); 9811 when it wakes is recorded: `minecraft:vault`
 - one the world grew gives 20 to 24 experience (Minecraft Wiki): `minecraft:creaking_heart`
 - only an operator in creative mode places or breaks it: BDS refuses a survival player both, an operator was not tried: `minecraft:allow`, `minecraft:border_block`, `minecraft:deny`
@@ -1429,9 +1429,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the end of the credits takes a player home that stands in the exit portal or left it at most 100 ticks ago; BDS was asked only with a player that stayed in it: `minecraft:end_portal`
 - the exit is looked for as in Java Edition: from 1,024 blocks out in the direction of the gateway, up to 16 steps of 16 blocks back while there is land, then up to 16 outwards until there is, and there on the highest block within 16; the one exit BDS was seen to choose, 1,041 blocks out, fits: `minecraft:end_gateway`
 - the exit stays where it was made: BDS named another place after the first use, (+1, -1, +1) from the first gateway and (0, -1, -1) from its partner, one pair each and no rule known: `minecraft:end_gateway`
-- the four corners beside an iron golem's head and legs must be air: `minecraft:carved_pumpkin`, `minecraft:lit_pumpkin`
 - the ghastling keeps the direction of the block and never despawns: `minecraft:dried_ghast`
-- the golem appears at the end of its body, away from the pumpkin: `minecraft:carved_pumpkin`, `minecraft:lit_pumpkin`
 - the golem in it keeps its name, not its flower: `minecraft:copper_golem_statue`, `minecraft:exposed_copper_golem_statue`, `minecraft:oxidized_copper_golem_statue`, `minecraft:waxed_copper_golem_statue`, `minecraft:waxed_exposed_copper_golem_statue`, `minecraft:waxed_oxidized_copper_golem_statue`, `minecraft:waxed_weathered_copper_golem_statue`, `minecraft:weathered_copper_golem_statue`
 - the hit that takes the item does not begin to break the frame, in creative too: `minecraft:frame`, `minecraft:glow_frame`
 - the huge fungus' shape is Java Edition 1.21.11's (decision 0087): `minecraft:crimson_fungus`, `minecraft:warped_fungus`
