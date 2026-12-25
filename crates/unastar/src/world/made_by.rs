@@ -8,6 +8,7 @@
 //! | Field | Holds |
 //! |---|---|
 //! | `Overworld`, `Nether`, `TheEnd` | `Generator` (`java`, `bedrock`, `flat`), `Version`, `Seed`; none for a platform in the void |
+//! | `NetherAlone`, `TheEndAlone` | the same for a server that runs only that dimension (`world.dimension` 1 or 2), which makes other terrain in it |
 //!
 //! It is written before the world's first chunk. A world without it is
 //!
@@ -19,12 +20,17 @@
 //! - **from before the record**: what it got then, the first version of the
 //!   Bedrock-style Overworld and the Java-style Nether and End.
 //!
+//! The same goes for a field the record lacks: a dimension the world was not yet run
+//! with.
+//!
 //! The record counts before the config. Why: decision 0154.
 
 use tracing::{info, warn};
+use unastar_noise::structures::template_data::TEMPLATES_EMBEDDED;
 
 use super::level_data::LevelDataError;
 use super::{OtherDimensionConfig, WorldConfig, WorldGenerator};
+use crate::config::java_build_requirement;
 use crate::dimension::Dimension;
 use crate::storage::level::dat::LevelDat;
 use crate::storage::level::nbt::{Compound, CompoundExt, Tag, read_record, write_record};
@@ -37,18 +43,39 @@ pub const BEDROCK_VERSION: u32 = 2;
 /// The same for the Java-style ones.
 pub const JAVA_VERSION: u32 = 1;
 const FLAT_VERSION: u32 = 1;
+/// `Generator` in the level.dat of a flat world.
+const FLAT_OF_BDS: i32 = 2;
 
 pub(super) const fn newest_bedrock() -> u32 {
     BEDROCK_VERSION
 }
 
-const fn field(dimension: Dimension) -> &'static str {
-    match dimension {
-        Dimension::Overworld => "Overworld",
-        Dimension::Nether => "Nether",
-        Dimension::TheEnd => "TheEnd",
+/// The fields a server of this config needs, each with the dimension whose place in
+/// the config it is about: one that runs alone has `world.generator`.
+fn fields(world: &WorldConfig) -> &'static [(&'static str, Dimension)] {
+    match world.dimension {
+        1 => &[("NetherAlone", Dimension::Overworld)],
+        2 => &[("TheEndAlone", Dimension::Overworld)],
+        _ => &[
+            ("Overworld", Dimension::Overworld),
+            ("Nether", Dimension::Nether),
+            ("TheEnd", Dimension::TheEnd),
+        ],
     }
 }
+
+/// What a build can make.
+#[derive(Debug, Clone, Copy)]
+struct Build {
+    /// The structure templates of the Java-style generators.
+    java_templates: bool,
+    bedrock: bool,
+}
+
+const THIS_BUILD: Build = Build {
+    java_templates: TEMPLATES_EMBEDDED,
+    bedrock: cfg!(feature = "bedrock-worldgen"),
+};
 
 fn of_config(world: &WorldConfig, dimension: Dimension) -> WorldGenerator {
     let own = match dimension {
@@ -110,28 +137,28 @@ fn generator(entry: &Compound) -> Result<WorldGenerator, RecordError> {
     Ok(generator)
 }
 
-fn encode(world: &WorldConfig) -> Vec<u8> {
-    let entries = Dimension::ALL.into_iter().filter_map(|dimension| {
-        let entry = entry(of_config(world, dimension))?;
-        Some((field(dimension).to_owned(), entry))
-    });
-    write_record(&entries.collect())
-}
-
-/// Puts the generators of `record` into `world`.
-fn apply(world: &mut WorldConfig, record: &[u8]) -> Result<(), RecordError> {
-    let record = read_record(record)?;
-    let asked = Dimension::ALL.map(|dimension| (dimension, of_config(world, dimension)));
-    for (dimension, asked) in asked {
-        if matches!(asked, WorldGenerator::VoidSpawnPlatform { .. })
-            || !record.contains_key(field(dimension))
-        {
+/// Puts the generators the record has into `world`, and says which are missing.
+fn apply(
+    world: &mut WorldConfig,
+    record: &Compound,
+) -> Result<Vec<(&'static str, Dimension)>, RecordError> {
+    let asked = fields(world).iter();
+    let asked: Vec<_> = asked
+        .map(|&(field, dimension)| (field, dimension, of_config(world, dimension)))
+        .collect();
+    let mut missing = Vec::new();
+    for (field, dimension, asked) in asked {
+        if matches!(asked, WorldGenerator::VoidSpawnPlatform { .. }) {
             continue;
         }
-        let made = generator(record.compound(field(dimension))?)?;
+        if !record.contains_key(field) {
+            missing.push((field, dimension));
+            continue;
+        }
+        let made = generator(record.compound(field)?)?;
         if made != asked {
             warn!(
-                ?dimension,
+                field,
                 ?made,
                 ?asked,
                 "The world keeps the generator it was made with; a new world gets the config's"
@@ -139,7 +166,7 @@ fn apply(world: &mut WorldConfig, record: &[u8]) -> Result<(), RecordError> {
         }
         set(world, dimension, made);
     }
-    Ok(())
+    Ok(missing)
 }
 
 /// The generators of a world from before the record.
@@ -157,32 +184,27 @@ fn as_before(world: &mut WorldConfig) {
 }
 
 /// The generators of a world BDS made. What the config asks for the Nether and the
-/// End by name stays, and so does a flat or void Overworld.
+/// End by name stays, and so does a flat Overworld; one in the void all of it.
 fn as_bds(world: &mut WorldConfig, dat: &LevelDat) -> Result<(), LevelDataError> {
-    let seed = dat.long("RandomSeed")?.unwrap_or(0);
-    let bedrock = WorldGenerator::bedrock(seed);
-    if !matches!(
-        world.generator,
-        WorldGenerator::Java { .. } | WorldGenerator::Bedrock { .. }
-    ) {
+    if matches!(world.generator, WorldGenerator::VoidSpawnPlatform { .. }) {
         return Ok(());
     }
-    for dimension in [Dimension::Nether, Dimension::TheEnd] {
-        let own = match dimension {
-            Dimension::Nether => world.nether,
-            _ => world.the_end,
-        };
+    let bedrock = WorldGenerator::bedrock(dat.long("RandomSeed")?.unwrap_or(0));
+    // The Nether and the End of BDS's flat worlds are like any other's.
+    for (dimension, own) in [
+        (Dimension::Nether, world.nether),
+        (Dimension::TheEnd, world.the_end),
+    ] {
         if own.and_then(|own| own.generator).is_none() {
             set(world, dimension, bedrock);
         }
     }
-    // 2: BDS's flat worlds, whose Nether and End are like any other's.
-    let flat = dat.int("Generator")? == Some(2);
-    world.generator = if flat {
-        WorldGenerator::SuperFlat
-    } else {
-        bedrock
-    };
+    let flat = world.dimension == 0 && dat.int("Generator")? == Some(FLAT_OF_BDS);
+    if flat {
+        world.generator = WorldGenerator::SuperFlat;
+    } else if world.generator != WorldGenerator::SuperFlat {
+        world.generator = bedrock;
+    }
     Ok(())
 }
 
@@ -193,54 +215,70 @@ pub async fn settle(
     files: &LevelFiles,
     records: &dyn LevelRecordStore,
 ) -> Result<(), LevelDataError> {
-    // A server of one other dimension has the config's generator for it.
-    if world.dimension != 0 {
-        return Ok(());
-    }
+    settle_in(THIS_BUILD, world, files, records).await
+}
+
+async fn settle_in(
+    build: Build,
+    world: &mut WorldConfig,
+    files: &LevelFiles,
+    records: &dyn LevelRecordStore,
+) -> Result<(), LevelDataError> {
+    let unreadable = |error| LevelDataError::Record {
+        key: String::from_utf8_lossy(GENERATORS_KEY).into_owned(),
+        error,
+    };
     let stored = records.load_level_records().await?;
-    if let Some((_, record)) = stored.iter().find(|(key, _)| key == GENERATORS_KEY) {
-        apply(world, record).map_err(|error| LevelDataError::Record {
-            key: String::from_utf8_lossy(GENERATORS_KEY).into_owned(),
-            error,
-        })?;
-        return can_be_built(world);
+    let stored = stored.iter().find(|(key, _)| key == GENERATORS_KEY);
+    let mut record = match stored {
+        Some((_, record)) => read_record(record).map_err(|error| unreadable(error.into()))?,
+        None => Compound::new(),
+    };
+    let missing = apply(world, &record).map_err(unreadable)?;
+    if missing.is_empty() {
+        return can_be_built(build, world);
     }
+    let mut chosen = *world;
     if let Some(dat) = files.read()? {
         if !records.saved_by_bds().await? {
-            as_before(world);
-        } else if cfg!(feature = "bedrock-worldgen") {
-            as_bds(world, &dat)?;
+            as_before(&mut chosen);
+        } else if build.bedrock {
+            as_bds(&mut chosen, &dat)?;
         } else {
             // Not written down: a build that has them may still give it the right ones.
             warn!("BDS made this world, and this build has no Bedrock-style generator for it");
-            return Ok(());
+            return can_be_built(build, world);
         }
     }
-    can_be_built(world)?;
-    let record = (GENERATORS_KEY.to_vec(), encode(world));
+    for (field, dimension) in missing {
+        let generator = of_config(&chosen, dimension);
+        set(world, dimension, generator);
+        if let Some(entry) = entry(generator) {
+            record.insert(field.to_owned(), entry);
+            info!(field, ?generator, "The world's generator");
+        }
+    }
+    can_be_built(build, world)?;
+    let record = (GENERATORS_KEY.to_vec(), write_record(&record));
     records.save_level_records(vec![record], Vec::new()).await?;
-    info!(
-        overworld = ?world.generator,
-        nether = ?of_config(world, Dimension::Nether),
-        the_end = ?of_config(world, Dimension::TheEnd),
-        "The world's generators"
-    );
     Ok(())
 }
 
-/// Fails for a Bedrock-style dimension in a build without that generator.
-fn can_be_built(world: &WorldConfig) -> Result<(), LevelDataError> {
-    #[cfg(not(feature = "bedrock-worldgen"))]
-    if Dimension::ALL
-        .iter()
-        .any(|&dimension| matches!(of_config(world, dimension), WorldGenerator::Bedrock { .. }))
-    {
-        return Err(LevelDataError::Invalid(
-            super::BEDROCK_BUILD_REQUIREMENT.to_owned(),
-        ));
-    }
-    let _ = world;
-    Ok(())
+/// Fails for a generator `build` does not have. A Java-style Nether or End without
+/// templates only lacks its structures, as it always did.
+fn can_be_built(build: Build, world: &WorldConfig) -> Result<(), LevelDataError> {
+    let of = fields(world).iter();
+    let mut of = of.map(|&(_, dimension)| of_config(world, dimension));
+    let error = if !build.bedrock && of.any(|of| matches!(of, WorldGenerator::Bedrock { .. })) {
+        super::BEDROCK_BUILD_REQUIREMENT.to_owned()
+    } else if !build.java_templates && matches!(world.generator, WorldGenerator::Java { .. }) {
+        java_build_requirement("the world's own")
+    } else {
+        return Ok(());
+    };
+    Err(LevelDataError::Invalid(format!(
+        "the world was made with a generator this build does not have: {error}"
+    )))
 }
 
 #[cfg(test)]

@@ -21,6 +21,8 @@ use crate::world::generator::locate::{Conditions, Finder};
 use crate::world::generator::structures::{JavaStructures, NativeStructureSource};
 
 const RINGS: i32 = 100;
+/// Places looked at between two questions whether to go on.
+const PLACES: usize = 256;
 
 /// The grid of the structure `name` and its full name, if `dimension` has it.
 fn wanted(dimension: JavaDimension, name: &str) -> Option<(&'static Grid, &'static str)> {
@@ -42,16 +44,18 @@ pub(super) fn first(
     let cell = |chunk: i32| chunk.div_euclid(grid.spacing);
     // The ring of chunks a start is in, and it.
     let mut best: Option<(i32, ChunkPos)> = None;
+    let mut places = 0;
     for ring in 0..=RINGS {
-        if !go_on() {
-            return None;
-        }
         // No chunk of this ring of cells is in a nearer ring of chunks.
         let nearest = (ring - 1) * grid.spacing + 1;
         if best.is_some_and(|(away, _)| away < nearest) {
             break;
         }
         for (x, z) in ring_around(cell(from.x), cell(from.z), ring) {
+            if places % PLACES == 0 && !go_on() {
+                return None;
+            }
+            places += 1;
             let at = grid.start(seed, x, z);
             let away = (at.x - from.x).abs().max((at.z - from.z).abs());
             let rank = (away, at.x, at.z);
@@ -186,6 +190,17 @@ mod tests {
         }
         assert_eq!(asked, 548);
         assert!(wrong.is_empty(), "{} wrong: {wrong:?}", wrong.len());
+        // Whoever asked may go away: it asks at the start and every 256 places.
+        let asked = std::cell::Cell::new(0);
+        let conditions = Conditions {
+            accept: &mut |_| false,
+            go_on: &|| asked.replace(asked.get() + 1) < 3,
+        };
+        assert_eq!(
+            nether.nearest_structure("fortress", (0, 0), conditions),
+            None
+        );
+        assert_eq!(asked.get(), 4);
         // Structures of other dimensions are not here.
         assert!(!nether.makes("end_city") && !nether.makes("village") && !end.makes("fortress"));
     }

@@ -155,7 +155,8 @@ the shulker itself can start now. Needs: Q22.
 
 - [ ] 9.1 Claims for the lane's rows
 - [x] 9.2 The shulker: peek, bullets, levitation, teleport, colours, shells; its rows (`entity/mob/life/shulker.rs`, `entity/projectile/homing.rs`; Q22 is still to be compared)
-- [x] 9.3 End cities from the generator arrive with their shulkers, chests and the elytra in its frame
+- [x] 9.3 End cities from the generator arrive with their shulkers and chests, the Bedrock-style ones also with the elytra in its frame
+- [ ] 9.3b The elytra in the ships of Java-style cities: their chunks are made in Java's block states, which have no item frame
 - [ ] 9.4 Endermen spawn over the End (at night, by the pack's rule; by day once 11.4 is in), none on the main island during the fight if Q21 says so; a projectile breaks a chorus flower (done)
 
 ## 10. Dragon fight

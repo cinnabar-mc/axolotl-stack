@@ -26,15 +26,19 @@ Chosen option: a record, `unastar_generators`, beside the level data in the worl
 - It is written at the first start, before the first chunk, and counts before the config. A start whose config asks for something else
   says so in the log.
 - The version goes up when the output changes on purpose. The code keeps what older versions made for as long as it can.
-- A world without the record is new (no `level.dat`), BDS's (it has a `BiomeData` record, as every world BDS saved, and unastar writes
-  none) or from before the record. New worlds get the newest versions. Worlds of BDS get the Bedrock-style generators with the seed of
+- A world without the record is new (no `level.dat`), BDS's (it has the record `AutonomousEntities`, as all 68 worlds recorded of BDS
+  1.26.51 in the captures of `tools/bds-sweep/dimensions.py`, and unastar writes none) or from before the record. New worlds get the newest versions. Worlds of BDS get the Bedrock-style generators with the seed of
   their `level.dat`, a flat one keeps its flat Overworld. Old worlds keep what they had: version 1 of the Bedrock-style Overworld, and
   the Java-style Nether and End.
+- A server that runs the Nether or the End alone makes other terrain there than beside an Overworld, so that has fields of its own
+  (`NetherAlone`, `TheEndAlone`). A field the record lacks is settled as in a world without the record.
 - A generator this build does not have, or a version it does not know, stops the start.
 
 ### Consequences
 
-- Good, because an update or a changed config never makes a seam.
+- Good, because a changed config makes no seam, and an update only where a mend is let into old worlds on purpose.
+- Bad, because the first version is not kept whole: snow, icebergs, pillars, camps and two biomes of 2026-12-25 come to old
+  Bedrock-style worlds too. What is kept is what would move every cave and feature: the seed of the random.
 - Good, because a world BDS made goes on as BDS would have made it.
 - Bad, because the config's generator and seed count for new worlds only. Who wants others in an old world starts a new one.
 - Bad, because old versions have to be kept in the code.
