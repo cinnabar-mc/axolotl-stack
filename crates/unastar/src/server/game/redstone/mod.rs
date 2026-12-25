@@ -78,8 +78,16 @@ const LAMP_OFF_TICKS: u64 = 4;
 /// Ticks of an observer pulse.
 const OBSERVER_PULSE: u64 = 2;
 
+/// Blocks, and the power that none of them shows.
+pub(crate) trait PowerSource: BlockSource {
+    /// The power of the active sculk sensor at `pos`.
+    fn sensor_power(&self, _pos: IVec3) -> u8 {
+        0
+    }
+}
+
 /// A world the circuit can read and change.
-pub(crate) trait Circuit: BlockSource {
+pub(crate) trait Circuit: PowerSource {
     /// Store `state` at `pos` as the circuit's own change, without block
     /// updates: BDS runs the block updates of a circuit change in the next
     /// tick ([`Redstone::take_written`]), so dust on a trapdoor the circuit
@@ -92,10 +100,6 @@ pub(crate) trait Circuit: BlockSource {
     /// The comparator reading of the container at `pos` from its contents
     /// ([`container_reading`]).
     fn container_signal(&mut self, pos: IVec3) -> Option<u8>;
-    /// The power of the active sculk sensor at `pos`.
-    fn sensor_power(&self, _pos: IVec3) -> u8 {
-        0
-    }
     /// Power reached or left the dragon or piglin head at `pos`.
     fn head(&mut self, _pos: IVec3, _powered: bool) {}
     /// A note block at `pos` was powered.
@@ -180,6 +184,9 @@ pub(crate) struct Redstone {
     told: HashMap<IVec3, u8>,
     /// Parts of circuits that loaded and that no update has acted on yet.
     unseen: HashSet<IVec3>,
+    /// Of those, what was saved with a power it had not acted on yet: the power it
+    /// had acted on.
+    was: HashMap<IVec3, bool>,
     /// While [`Self::go_on`] searches.
     loading: bool,
     observer_busy: HashSet<IVec3>,
@@ -212,7 +219,7 @@ pub(crate) struct Redstone {
 }
 
 /// The update's view: outside changes of this tick hidden.
-struct Seen<'a, W: Circuit + ?Sized> {
+struct Seen<'a, W: PowerSource + ?Sized> {
     world: &'a W,
     pending: &'a HashMap<IVec3, u32>,
     table: &'a Table,
@@ -221,7 +228,7 @@ struct Seen<'a, W: Circuit + ?Sized> {
     told: &'a HashMap<IVec3, u8>,
 }
 
-impl<W: Circuit + ?Sized> View for Seen<'_, W> {
+impl<W: PowerSource + ?Sized> View for Seen<'_, W> {
     fn state(&self, pos: IVec3) -> Option<u32> {
         self.pending
             .get(&pos)
@@ -299,6 +306,12 @@ impl Redstone {
         }
     }
 
+    /// How many blocks take part in circuits.
+    #[cfg(test)]
+    pub(crate) fn parts(&self) -> usize {
+        self.components.len()
+    }
+
     /// The tick of the last step; even ones update.
     #[cfg(test)]
     pub(crate) fn ticks(&self) -> u64 {
@@ -341,7 +354,7 @@ impl Redstone {
     /// one step, diagonals included, of a known component or a change, and
     /// every block beside a conductor there (power reaches through one solid
     /// block: lever, stone, lamp).
-    fn discover(&mut self, world: &(impl Circuit + ?Sized), table: &Table) {
+    fn discover(&mut self, world: &(impl BlockSource + ?Sized), table: &Table) {
         /// Positions one step may add (a runaway search stops here).
         const BUDGET: usize = 65_536;
         let mut budget = BUDGET;
@@ -373,7 +386,7 @@ impl Redstone {
     /// search around it while the budget lasts.
     fn found(
         &mut self,
-        world: &(impl Circuit + ?Sized),
+        world: &(impl BlockSource + ?Sized),
         table: &Table,
         at: IVec3,
         budget: &mut usize,
@@ -607,7 +620,7 @@ impl Redstone {
         }
     }
 
-    fn seen<'a, W: Circuit + ?Sized>(&'a self, world: &'a W, table: &'a Table) -> Seen<'a, W> {
+    fn seen<'a, W: PowerSource + ?Sized>(&'a self, world: &'a W, table: &'a Table) -> Seen<'a, W> {
         Seen {
             world,
             pending: &self.pending,
@@ -621,7 +634,7 @@ impl Redstone {
     /// What of the circuit is saved with its chunks: the pulses of observers to begin
     /// and to end, also of those whose change the next step would see first, and the
     /// strength of comparators.
-    pub(crate) fn left(&self, world: &impl BlockSource) -> Vec<Waiting> {
+    pub(crate) fn left(&self, world: &impl PowerSource) -> Vec<Waiting> {
         let mut out = Vec::new();
         for (queue, wait) in [
             (&self.observer_on, Wait::PulseOn),
@@ -646,9 +659,108 @@ impl Redstone {
                 }
             }
         }
+        self.news(world, &mut out);
         let given = self.comparators.iter().filter(|(_, given)| **given > 0);
         out.extend(given.map(|(pos, given)| (*pos, Wait::Output, u64::from(*given))));
         out
+    }
+
+    /// Doors, bells, note blocks, heads and TNT that got or lost their power and have
+    /// not acted on it, also by a change that the next step would see first. Their
+    /// state does not show it.
+    fn news(&self, world: &impl PowerSource, out: &mut Vec<Waiting>) {
+        let Some(table) = self
+            .table
+            .clone()
+            .filter(|_| !(self.components.is_empty() && self.changed.is_empty()))
+        else {
+            return;
+        };
+        let mut all = Self {
+            components: self.components.clone(),
+            frontier: self.changed.iter().map(|(pos, _)| *pos).collect(),
+            ..Self::default()
+        };
+        all.discover(world, &table);
+        let positions: Vec<IVec3> = all.components.into_iter().collect();
+        // An observer's pulse as its state shows it: what a circuit that loads takes.
+        let observers = positions
+            .iter()
+            .filter_map(|&pos| match table.get(world.block_at(pos)?).kind {
+                Kind::Observer { powered, .. } => Some((pos, powered)),
+                _ => None,
+            })
+            .collect();
+        let pending = HashMap::new();
+        let view = Seen {
+            observers: &observers,
+            pending: &pending,
+            ..self.seen(world, &table)
+        };
+        let dust = power::dust(&view, positions.iter().copied());
+        for (pos, consumer, powered) in consumers(&view, &dust, &positions) {
+            let shows_nothing = matches!(
+                consumer,
+                Consumer::Door { .. }
+                    | Consumer::Opens { .. }
+                    | Consumer::Head
+                    | Consumer::NoteBlock
+                    | Consumer::Bell { .. }
+                    | Consumer::Tnt
+            );
+            if !shows_nothing {
+                continue;
+            }
+            let acted_on = match self.powered.get(&pos) {
+                Some(acted_on) => *acted_on,
+                // It loaded and still waits for its first update.
+                None if self.unseen.contains(&pos) => match self.was.get(&pos) {
+                    Some(was) => *was,
+                    None => continue,
+                },
+                None => false,
+            };
+            if acted_on != powered {
+                out.push((pos, Wait::Power, u64::from(acted_on)));
+            }
+        }
+    }
+
+    /// Chunks were unloaded: nothing in them is part of a circuit any more. What of it
+    /// was not over is saved with them.
+    pub(crate) fn forget(&mut self, chunks: &HashSet<(i32, i32)>) {
+        let stays = |pos: &IVec3| !chunks.contains(&(pos.x >> 4, pos.z >> 4));
+        self.components.retain(stays);
+        self.unseen.retain(stays);
+        self.was.retain(|pos, _| stays(pos));
+        self.comparators.retain(|pos, _| stays(pos));
+        self.observers.retain(|pos, _| stays(pos));
+        self.told.retain(|pos, _| stays(pos));
+        self.observer_busy.retain(stays);
+        for queue in [
+            &mut self.observer_on,
+            &mut self.observer_off,
+            &mut self.lamps_off,
+            &mut self.bells,
+        ] {
+            queue.retain(|_, these| {
+                these.retain(stays);
+                !these.is_empty()
+            });
+        }
+        self.bulbs.retain(|_, these| {
+            these.retain(|(pos, ..)| stays(pos));
+            !these.is_empty()
+        });
+        self.repeaters.retain(|pos, _| stays(pos));
+        self.fresh.retain(stays);
+        self.powered.retain(|pos, _| stays(pos));
+        self.held.retain(|pos, _| stays(pos));
+        self.lit.retain(stays);
+        self.torch_offs.retain(|pos, _| stays(pos));
+        self.burnt.retain(stays);
+        self.containers.retain(|pos, _| stays(pos));
+        self.pistons.forget(stays);
     }
 
     /// What was saved of the circuit in a chunk that loaded ([`Self::left`]).
@@ -659,6 +771,9 @@ impl Redstone {
         for &(pos, wait, ticks) in waiting {
             let kind = world.block_at(pos).map(|state| table.get(state).kind);
             match (wait, kind) {
+                (Wait::Power, Some(Kind::Consumer(_))) => {
+                    self.was.insert(pos, ticks > 0);
+                }
                 (Wait::Output, Some(Kind::Comparator { .. })) => {
                     let given = ticks.min(15) as u8;
                     self.comparators.entry(pos).or_insert(given);
@@ -1097,49 +1212,7 @@ impl Redstone {
                 told: &self.told,
             };
             let dust = self.dust(&view, &positions);
-            let mut acts = Vec::new();
-            let mut rails = Vec::new();
-            for &pos in &positions {
-                let Kind::Consumer(consumer) = view.kind(pos) else {
-                    continue;
-                };
-                let cut_off = power::cut_off(&view, pos);
-                if cut_off && !matches!(consumer, Consumer::Rail { .. }) {
-                    continue;
-                }
-                let powered = match consumer {
-                    Consumer::Door { upper: true, .. } => continue,
-                    Consumer::Door { upper: false, .. } => {
-                        power::power(&view, &dust, pos) > 0
-                            || (matches!(
-                                view.kind(pos + IVec3::Y),
-                                Kind::Consumer(Consumer::Door { upper: true, .. })
-                            ) && power::power(&view, &dust, pos + IVec3::Y) > 0)
-                    }
-                    Consumer::Rail { powered, .. } => {
-                        let given = power::power(&view, &dust, pos) > 0;
-                        rails.push((pos, given || cut_off && powered));
-                        continue;
-                    }
-                    Consumer::Piston { facing, .. } => {
-                        kinds::FACES
-                            .iter()
-                            .filter(|face| **face != facing)
-                            .map(|face| power::signal_from(&view, &dust, pos, *face))
-                            .max()
-                            .unwrap_or(0)
-                            > 0
-                    }
-                    _ => power::power(&view, &dust, pos) > 0,
-                };
-                acts.push((pos, consumer, powered));
-            }
-            for (pos, powered) in rail_power(&view, &rails) {
-                if let Kind::Consumer(consumer) = view.kind(pos) {
-                    acts.push((pos, consumer, powered));
-                }
-            }
-            acts
+            consumers(&view, &dust, &positions)
         };
         let mut open = holds::Open::default();
         for (pos, consumer, powered) in acts {
@@ -1150,7 +1223,7 @@ impl Redstone {
                     Consumer::Bulb { powered, .. } => Some(powered),
                     // Command blocks remember it themselves.
                     Consumer::OperatorBlock => None,
-                    _ => Some(powered),
+                    _ => Some(self.was.remove(&pos).unwrap_or(powered)),
                 });
             }
             let was = before.unwrap_or(false);
@@ -1301,6 +1374,53 @@ pub(crate) fn container_reading(slots: usize, stacks: impl Iterator<Item = (u32,
         return 0;
     }
     (1.0 + fullness / slots as f64 * 14.0).floor().min(15.0) as u8
+}
+
+/// What takes power among `positions`, and whether it has some. A part that reads a
+/// chunk that is not loaded is left out.
+fn consumers(
+    view: &impl View,
+    dust: &power::Dust,
+    positions: &[IVec3],
+) -> Vec<(IVec3, Consumer, bool)> {
+    let mut acts = Vec::new();
+    let mut rails = Vec::new();
+    for &pos in positions {
+        let Kind::Consumer(consumer) = view.kind(pos) else {
+            continue;
+        };
+        let cut_off = power::cut_off(view, pos);
+        if cut_off && !matches!(consumer, Consumer::Rail { .. }) {
+            continue;
+        }
+        let powered = match consumer {
+            Consumer::Door { upper: true, .. } => continue,
+            Consumer::Door { upper: false, .. } => {
+                power::power(view, dust, pos) > 0
+                    || (matches!(
+                        view.kind(pos + IVec3::Y),
+                        Kind::Consumer(Consumer::Door { upper: true, .. })
+                    ) && power::power(view, dust, pos + IVec3::Y) > 0)
+            }
+            Consumer::Rail { powered, .. } => {
+                let given = power::power(view, dust, pos) > 0;
+                rails.push((pos, given || cut_off && powered));
+                continue;
+            }
+            Consumer::Piston { facing, .. } => kinds::FACES
+                .iter()
+                .filter(|face| **face != facing)
+                .any(|face| power::signal_from(view, dust, pos, *face) > 0),
+            _ => power::power(view, dust, pos) > 0,
+        };
+        acts.push((pos, consumer, powered));
+    }
+    for (pos, powered) in rail_power(view, &rails) {
+        if let Kind::Consumer(consumer) = view.kind(pos) {
+            acts.push((pos, consumer, powered));
+        }
+    }
+    acts
 }
 
 /// Powered and activator rails: a rail with power, and the rails of the same

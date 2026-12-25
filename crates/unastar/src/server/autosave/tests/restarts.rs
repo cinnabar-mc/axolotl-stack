@@ -8,7 +8,7 @@ use serde_json::Value;
 use super::*;
 use crate::registry::block::StateValue;
 use crate::server::game::redstone::Redstone;
-use crate::world::ecs::ChunkData;
+use crate::world::ecs::{ChunkData, ChunkStateFlags};
 
 /// The corner of the site, in the first of four chunks.
 const SITE: IVec3 = IVec3::new(0, 20, 0);
@@ -21,6 +21,13 @@ async fn open(directory: &Path) -> Live {
         for z in -1..=2 {
             live.load_chunk(x, z);
         }
+    }
+    // Blocks wait only in chunks that tick, and nobody stands here.
+    // The area is saved: a restart has it already.
+    let _ = live.console("tickingarea add 0 0 0 31 0 31 site");
+    let world = live.world();
+    for mut flags in world.query::<&mut ChunkStateFlags>().iter_mut(world) {
+        flags.set_ticking(true);
     }
     live
 }
@@ -305,24 +312,24 @@ fn a_circuit_at_rest_stays_at_rest_over_restarts() {
         set(&mut live, [10, 0, 1], r#"trapdoor ["open_bit"=false]"#);
         // Chest, two comparators and a dropper in a row over a chunk border.
         let east = r#"unpowered_comparator ["minecraft:cardinal_direction"="west"]"#;
-        set(&mut live, [14, 0, 5], "chest");
-        put(&mut live, [14, 0, 5], 0, "stone 64");
-        set(&mut live, [17, 0, 5], r#"dropper ["facing_direction"=1]"#);
-        put(&mut live, [17, 0, 5], 0, "stone 9");
+        set(&mut live, [15, 0, 5], "chest");
+        put(&mut live, [15, 0, 5], 0, "stone 64");
+        set(&mut live, [18, 0, 5], r#"dropper ["facing_direction"=1]"#);
+        put(&mut live, [18, 0, 5], 0, "stone 9");
+        set(&mut live, [17, 0, 5], east);
         set(&mut live, [16, 0, 5], east);
-        set(&mut live, [15, 0, 5], east);
         ticks(&mut live, 30).await;
         let look = |live: &mut Live| {
             [
                 (1, bit(live, [2, 0, 1], "lit")),
                 (2, bit(live, [6, 0, 1], "toggle_bit")),
                 (3, bit(live, [10, 0, 1], "open_bit")),
-                (4, bit(live, [17, 0, 5], "triggered_bit")),
-                (5, bit(live, [15, 0, 5], "output_lit_bit")),
-                (6, bit(live, [16, 0, 5], "output_lit_bit")),
+                (4, bit(live, [18, 0, 5], "triggered_bit")),
+                (5, bit(live, [16, 0, 5], "output_lit_bit")),
+                (6, bit(live, [17, 0, 5], "output_lit_bit")),
             ]
         };
-        let before = (look(&mut live), stones(&mut live, [17, 0, 5]));
+        let before = (look(&mut live), stones(&mut live, [18, 0, 5]));
         assert!(before.0[3].1, "the dropper has its power");
         for _ in 0..2 {
             stop(live).await;
@@ -335,43 +342,120 @@ fn a_circuit_at_rest_stays_at_rest_over_restarts() {
             }
             for _ in 0..12 {
                 live.tick().await;
-                assert_eq!((look(&mut live), stones(&mut live, [17, 0, 5])), before);
+                assert_eq!((look(&mut live), stones(&mut live, [18, 0, 5])), before);
             }
         }
     });
 }
 
-/// A button, water and a wait saved twice go on with what they had left.
+/// Two stops, one after the other, take nothing from what a button and water had left
+/// and give nothing back.
 #[test]
 fn waits_go_on_with_what_was_left() {
-    on_big_stack(|| async {
+    /// The ticks until the button pops up and until the water flows on, over stops
+    /// after `stops` of them.
+    async fn waited(stops: &[usize]) -> [usize; 2] {
         let directory = tempfile::tempdir().unwrap();
         let mut live = open(directory.path()).await;
         floor(&mut live);
+        ticks(&mut live, 3).await;
         let button = r#"stone_button ["facing_direction"=1,"button_pressed_bit"=true]"#;
         set(&mut live, [3, 0, 3], button);
         let at = SITE + IVec3::new(3, 0, 3);
         crate::server::game::scheduled::schedule(live.world(), at, 20);
-        ticks(&mut live, 7).await;
-        // Twice: the record of the first stop does not outlive it.
+        set(&mut live, [20, 0, 15], "water");
+        let mut done = [0; 2];
+        for tick in 1..=30 {
+            live.tick().await;
+            if !bit(&mut live, [3, 0, 3], "button_pressed_bit") && done[0] == 0 {
+                done[0] = tick;
+            }
+            if name(&mut live, [21, 0, 15]) == "water" && done[1] == 0 {
+                done[1] = tick;
+            }
+            if stops.contains(&tick) {
+                live = restart(live, directory.path()).await;
+                let world = live.world();
+                let clean = world
+                    .query::<&ChunkData>()
+                    .iter(world)
+                    .all(|chunk| chunk.inner.block_entities().is_empty());
+                assert!(clean, "no record stays in a chunk");
+            }
+        }
+        done
+    }
+    on_big_stack(|| async {
+        let through = waited(&[]).await;
+        assert_eq!(through[0], 20);
+        assert!((4..=5).contains(&through[1]), "{through:?}");
+        // The second stop comes with nothing new: only time has passed.
+        assert_eq!(waited(&[2, 3]).await, through);
+        assert_eq!(waited(&[7, 12]).await, through);
+    });
+}
+
+/// Power that came or went in the last tick is news after the start, and once only.
+#[test]
+fn what_the_last_tick_powered_acts_after_the_start() {
+    on_big_stack(|| async {
+        let directory = tempfile::tempdir().unwrap();
+        let mut live = open(directory.path()).await;
+        floor(&mut live);
+        set(&mut live, [2, 0, 1], "bell");
+        set(&mut live, [6, 0, 1], "trapdoor");
+        set(&mut live, [10, 0, 1], "trapdoor");
+        set(&mut live, [9, 0, 1], "redstone_block");
+        set(&mut live, [14, 0, 1], "tnt");
+        ticks(&mut live, 10).await;
+        assert!(bit(&mut live, [10, 0, 1], "open_bit"));
+        let rung = bit(&mut live, [2, 0, 1], "toggle_bit");
+        for x in [1, 5, 13] {
+            set(&mut live, [x, 0, 1], "redstone_block");
+        }
+        set(&mut live, [9, 0, 1], "stone");
         let mut live = restart(live, directory.path()).await;
-        ticks(&mut live, 5).await;
-        set(&mut live, [20, 0, 3], "water");
-        ticks(&mut live, 2).await;
+        ticks(&mut live, 6).await;
+        assert_ne!(
+            bit(&mut live, [2, 0, 1], "toggle_bit"),
+            rung,
+            "the bell rang"
+        );
+        assert!(bit(&mut live, [6, 0, 1], "open_bit"));
+        assert!(!bit(&mut live, [10, 0, 1], "open_bit"));
+        assert_eq!(name(&mut live, [14, 0, 1]), "air", "the TNT is lit");
+        let rung = bit(&mut live, [2, 0, 1], "toggle_bit");
         let mut live = restart(live, directory.path()).await;
-        let world = live.world();
-        let clean = world
-            .query::<&ChunkData>()
-            .iter(world)
-            .all(|chunk| chunk.inner.block_entities().is_empty());
-        assert!(clean, "no record stays in a chunk");
+        ticks(&mut live, 6).await;
+        assert_eq!(bit(&mut live, [2, 0, 1], "toggle_bit"), rung);
+    });
+}
+
+/// A chunk that unloads leaves nothing of its circuit behind.
+#[test]
+fn an_unloaded_circuit_is_forgotten() {
+    on_big_stack(|| async {
+        let directory = tempfile::tempdir().unwrap();
+        let mut live = open(directory.path()).await;
+        floor(&mut live);
+        ticks(&mut live, 4).await;
+        let parts = |live: &mut Live| live.world().resource::<Redstone>().parts();
+        let before = parts(&mut live);
+        set(&mut live, [5, 0, 5], "redstone_block");
+        set(&mut live, [6, 0, 5], "redstone_lamp");
+        ticks(&mut live, 4).await;
+        assert_eq!(parts(&mut live), before + 2);
+        let chunk = live.load_chunk(0, 0);
+        // The floor and the lamp are somebody's edits: an autosave takes them first.
+        live.expire(chunk);
+        live.tick_until("the chunk unloads", |live| {
+            live.world().get_entity(chunk).is_err()
+        })
+        .await;
         ticks(&mut live, 2).await;
-        assert_eq!(name(&mut live, [21, 0, 3]), "air");
-        ticks(&mut live, 1).await;
-        assert_eq!(name(&mut live, [21, 0, 3]), "water");
-        ticks(&mut live, 2).await;
-        assert!(bit(&mut live, [3, 0, 3], "button_pressed_bit"));
-        ticks(&mut live, 1).await;
-        assert!(!bit(&mut live, [3, 0, 3], "button_pressed_bit"));
+        assert_eq!(parts(&mut live), before);
+        live.load_chunk(0, 0);
+        ticks(&mut live, 4).await;
+        assert_eq!(parts(&mut live), before + 2);
     });
 }

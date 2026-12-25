@@ -90,11 +90,18 @@ pub(super) fn schedule_gravity_checks(world: &mut World, pos: IVec3) {
     checks.schedule(pos + IVec3::Y, now + LOOK_WHEN_GROUND_CHANGED);
 }
 
-/// The blocks that wait for their look, and the ticks until it (`super::waits`).
+/// The blocks that wait for their look, and the ticks until it (`super::waits`). Every
+/// block write asks for looks; only those at a block that may fall are worth keeping.
 pub(super) fn left(world: &World) -> Vec<(IVec3, u64)> {
-    world
+    let may_fall = |pos: IVec3| {
+        let registry = &world.get_resource::<BlockRegistryResource>()?.0;
+        registry.get_by_runtime_id(world.block_at(pos)?).map(falls)
+    };
+    let mut left = world
         .get_resource::<GravityChecks>()
-        .map_or_else(Vec::new, |checks| checks.waits.left(world))
+        .map_or_else(Vec::new, |checks| checks.waits.left(world));
+    left.retain(|(pos, _)| may_fall(*pos) == Some(true));
+    left
 }
 
 /// Look at the blocks of a chunk that loaded once those ticks are over.
