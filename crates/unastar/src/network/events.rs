@@ -2,9 +2,9 @@
 
 use glam::DVec3;
 use jolyne::valentine::McpePacket;
-use tokio::sync::mpsc;
+use tokio::sync::{OwnedSemaphorePermit, mpsc};
 
-use super::inbound::InboundPacket;
+use super::inbound::InboundReceiver;
 
 /// Unique session identifier.
 pub type SessionId = u64;
@@ -38,14 +38,20 @@ pub enum NetworkEvent {
         /// Uses bounded capacity to prevent memory explosion on slow connections.
         outbound_tx: mpsc::Sender<McpePacket>,
         /// This session's inbound packet queue.
-        inbound_rx: mpsc::Receiver<InboundPacket>,
+        inbound_rx: InboundReceiver,
         /// Bytes the transport has queued towards this player, when it
         /// tracks them; chunk streaming stays under the transport's limit.
         send_queue: Option<jolyne::stream::transport::SendQueueProbe>,
     },
 
     /// Player disconnected (network task exiting).
-    Disconnected { session_id: SessionId },
+    Disconnected {
+        session_id: SessionId,
+        /// The connection's place under the player limit, given back when this is dropped:
+        /// after the despawn, because the tick loop still holds what the session sent and
+        /// logged in with, and a new connection would add its own. `None` in tests.
+        place: Option<OwnedSemaphorePermit>,
+    },
 }
 
 impl NetworkEvent {
@@ -53,7 +59,7 @@ impl NetworkEvent {
     pub fn session_id(&self) -> SessionId {
         match self {
             NetworkEvent::Joined { session_id, .. } => *session_id,
-            NetworkEvent::Disconnected { session_id } => *session_id,
+            NetworkEvent::Disconnected { session_id, .. } => *session_id,
         }
     }
 }

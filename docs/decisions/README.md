@@ -81,6 +81,7 @@ documents and still appear in code comments and research docs; the table maps th
 | [0074](0074-take-station-rules-from-captures-and-packs.md) | Take station rules from captures and packs, and name the values that are ours | 2026-12-24 | proposed | |
 | [0075](0075-draw-enchanting-offers-from-the-players-seed.md) | Draw enchanting offers from the player's saved seed with the game's generator | 2026-12-24 | proposed | |
 | [0076](0076-light-a-sub-chunk-when-someone-reads-near-it.md) | Light a sub-chunk when someone reads near it, and follow writes from a log | 2026-12-24 | proposed | |
+| [0078](0078-bound-inbound-memory-by-decoded-size.md) | Charge inbound packets by the most memory they can decode to, before decoding them | 2026-12-24 | proposed | |
 | [0086](0086-a-ridden-mob-is-moved-by-the-server.md) | A ridden mob is moved by the server, and riders are a relation between live actors | 2026-12-24 | proposed | |
 | [0082](0082-save-a-pets-owner-by-the-players-uuid.md) | Save a pet's owner by the player's UUID, beside BDS's owner id | 2026-12-24 | proposed | |
 | [0087](0087-grow-saplings-with-the-java-style-tree-features.md) | Grow saplings with the Java-style generator's tree features | 2026-12-24 | proposed | |
