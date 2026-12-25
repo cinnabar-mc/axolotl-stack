@@ -25,7 +25,9 @@ use jolyne::valentine::{McpePacket, RequestAbilityPacket, RequestPermissionsPack
 use super::limits;
 use crate::command::Operator;
 use crate::command::exec::{PermissionLevel, give_level, same_account};
-use crate::entity::components::{GameMode, Player, PlayerSession, PlayerState, RuntimeEntityId};
+use crate::entity::components::{
+    ContainerWindows, GameMode, Player, PlayerSession, PlayerState, RuntimeEntityId, ScreenKind,
+};
 use crate::entity::mob::leash;
 use crate::entity::player_life::sleep::{WakeCause, wake};
 use crate::entity::riding;
@@ -160,6 +162,14 @@ pub fn set_access(world: &mut World, player: Entity, access: Access) {
     }
     if lost(Ability::Mine) {
         crate::server::game::blocks::abandon_break(world, player);
+    }
+    // The editor of a command or structure block; what it still sends is
+    // refused anyway.
+    if lost(Ability::OperatorCommands)
+        && let Some(windows) = world.get::<ContainerWindows>(player)
+        && matches!(windows.screen(), ScreenKind::Editor(_))
+    {
+        crate::server::game::inventory::close_block_window(world, player);
     }
     // An editor opens by placing a sign or by using one.
     if lost(Ability::Build) || lost(Ability::DoorsAndSwitches) {

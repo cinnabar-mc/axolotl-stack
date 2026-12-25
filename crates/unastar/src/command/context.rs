@@ -32,6 +32,8 @@ pub enum SourceKind {
     Player(Entity),
     /// Another actor, as `/execute as @e[type=cow]` makes the source.
     Actor(Entity),
+    /// A command block, which is no actor: `@s` finds nothing.
+    CommandBlock,
     /// The server console (dedicated-server origin).
     Server,
 }
@@ -55,7 +57,8 @@ pub struct CommandSource {
     /// `gamedirectors` (as BDS's `UpdateAbilities` reports), the console `owner`.
     pub permission: CommandPermission,
     /// The player whose rights `permission` is, whoever `/execute as` makes
-    /// the source; `None` for the console.
+    /// the source; `None` for the console and for stored commands, which
+    /// have the rights of [`Self::stored_command`].
     pub authority: Option<Entity>,
     /// Feet position (the console is at the origin).
     pub position: DVec3,
@@ -117,6 +120,25 @@ impl CommandSource {
         }
     }
 
+    /// The source of a command kept in the world: a command block at
+    /// `position`, or the minecart (`SourceKind::Actor`) that carries one.
+    /// It has a level of its own, `gamedirectors`: what an operator may
+    /// type, and never the console's commands, whoever wrote it.
+    pub fn stored_command(kind: SourceKind, position: DVec3, name: String) -> Self {
+        Self {
+            kind,
+            permission: CommandPermission::GameDirectors,
+            authority: None,
+            position,
+            yaw: 0.0,
+            pitch: 0.0,
+            name,
+            anchor: 0.0,
+            dimension: Dimension::Overworld,
+            depth: 0,
+        }
+    }
+
     /// This source for a command that runs later than it was given
     /// (`/schedule`): with the rights its player still has, none once that
     /// player is gone, and never more than it had. A source whose own actor
@@ -141,7 +163,7 @@ impl CommandSource {
     pub fn entity(&self) -> Option<Entity> {
         match self.kind {
             SourceKind::Player(entity) | SourceKind::Actor(entity) => Some(entity),
-            SourceKind::Server => None,
+            SourceKind::CommandBlock | SourceKind::Server => None,
         }
     }
 }

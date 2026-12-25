@@ -253,6 +253,13 @@ fn forget_reading(changed: On<BlockChanged>, mut readings: ResMut<Readings>) {
     readings.0.remove(&changed.event().block_pos);
 }
 
+/// Another actor was put at `pos`: its reading is taken again.
+pub(crate) fn forget(world: &mut World, pos: IVec3) {
+    if let Some(mut readings) = world.get_resource_mut::<Readings>() {
+        readings.0.remove(&pos);
+    }
+}
+
 /// What a comparator reads from the actor of the block at `pos`; `None` for a
 /// block without such a reading.
 pub(crate) fn comparator_signal(world: &mut World, pos: IVec3) -> Option<u8> {

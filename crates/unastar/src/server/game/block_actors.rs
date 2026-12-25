@@ -74,6 +74,124 @@ pub(crate) fn write(world: &mut World, pos: IVec3, compound: tag::Compound) -> O
     Some(actor)
 }
 
+/// The actors stored in the loaded part of the box `min..=max`.
+pub(crate) fn in_box(world: &World, min: IVec3, max: IVec3) -> Vec<(IVec3, tag::Compound)> {
+    let Some(chunks) = world.get_resource::<ChunkManager>() else {
+        return Vec::new();
+    };
+    let (min_cx, min_cz) = world_to_chunk_coords(min.x, min.z);
+    let (max_cx, max_cz) = world_to_chunk_coords(max.x, max.z);
+    let mut out = Vec::new();
+    for (cx, cz) in (min_cx..=max_cx).flat_map(|cx| (min_cz..=max_cz).map(move |cz| (cx, cz))) {
+        let chunk = chunks.get_by_coords(cx, cz);
+        let Some(chunk) = chunk.and_then(|chunk| world.get::<ChunkData>(chunk)) else {
+            continue;
+        };
+        for actor in chunk.inner.block_entities() {
+            let pos = IVec3::from_array(actor.position());
+            if pos.cmpge(min).all()
+                && pos.cmple(max).all()
+                && let Some(Ok(compound)) = actor.bedrock_compound()
+            {
+                out.push((pos, compound));
+            }
+        }
+    }
+    out
+}
+
+/// What runs from more than the actor in the chunk reads the actor at `pos`
+/// again.
+fn read_again(world: &mut World, pos: IVec3) {
+    super::jukebox::forget(world, pos);
+    super::utility::forget(world, pos);
+    super::operator_blocks::copied(world, pos);
+}
+
+/// Takes the actor at `pos` out of its chunk, whose block stays or moves with
+/// it: a container's viewers go, and nothing drops.
+pub(crate) fn take_away(world: &mut World, pos: IVec3) {
+    super::containers::moving(world, pos);
+    let Some(chunk) = chunk_entity(world, pos) else {
+        return;
+    };
+    if let Some(mut data) = world.get_mut::<ChunkData>(chunk) {
+        data.inner.remove_block_entity(pos.x, pos.y, pos.z);
+    }
+    if let Some(mut flags) = world.get_mut::<ChunkStateFlags>(chunk) {
+        flags.mark_dirty();
+    }
+    read_again(world, pos);
+}
+
+/// Writes `blocks` and, with them, the `actors` other places had, as `/clone`
+/// and `/structure` do: no block update runs before every block is there, or
+/// a torch whose wall comes later would pop. Returns the changed positions
+/// for the caller's updates.
+pub(crate) fn paste(
+    world: &mut World,
+    blocks: &[(IVec3, u32)],
+    actors: Vec<(IVec3, tag::Compound)>,
+) -> Vec<IVec3> {
+    let corners = blocks.iter().map(|(pos, _)| *pos);
+    let (Some(min), Some(max)) = (
+        corners.clone().reduce(IVec3::min),
+        corners.reduce(IVec3::max),
+    ) else {
+        return Vec::new();
+    };
+    let state_at =
+        |world: &World, pos: IVec3| super::blocks::block_at(world, (pos.x, pos.y, pos.z));
+    // A block that stays loses its own actor first: a double chest is taken
+    // apart before the halves that replace it are put together.
+    let here = in_box(world, min, max);
+    if !here.is_empty() {
+        let new: HashMap<IVec3, u32> = blocks.iter().copied().collect();
+        for (pos, _) in here {
+            if new.get(&pos).copied() == state_at(world, pos) {
+                take_away(world, pos);
+            }
+        }
+    }
+    let mut written = Vec::new();
+    for &(pos, state) in blocks {
+        if state_at(world, pos).is_some_and(|old| old != state) {
+            super::blocks::write_block(world, pos, state, false);
+            written.push(pos);
+        }
+    }
+    for (pos, mut actor) in actors {
+        for (key, value) in [("x", pos.x), ("y", pos.y), ("z", pos.z)] {
+            actor.0.insert(key.into(), int(value));
+        }
+        let Some(stored) = write(world, pos, actor) else {
+            continue;
+        };
+        read_again(world, pos);
+        if !super::containers::announce(world, pos) {
+            broadcast(world, pos, &data_packet(pos, &stored), None);
+        }
+    }
+    written
+}
+
+/// Points the actor of half a double chest at where its other half went, or
+/// makes it a single chest when that stayed behind.
+pub(crate) fn move_pair(actor: &mut tag::Compound, moved: impl Fn(i32, i32) -> Option<(i32, i32)>) {
+    let (Some(NBTTag::Int(x)), Some(NBTTag::Int(z))) = (actor.0.get("pairx"), actor.0.get("pairz"))
+    else {
+        return;
+    };
+    if let Some((x, z)) = moved(x.0, z.0) {
+        actor.0.insert("pairx".into(), int(x));
+        actor.0.insert("pairz".into(), int(z));
+    } else {
+        for key in ["pairlead", "pairx", "pairz"] {
+            actor.0.remove(key);
+        }
+    }
+}
+
 /// `BlockActorData` with the actor as stored.
 pub(crate) fn data_packet(pos: IVec3, actor: &BlockEntity) -> McpePacket {
     McpePacket::from(BlockActorDataPacket {
@@ -158,6 +276,9 @@ pub(crate) fn consume_held(world: &mut World, player: Entity) {
 /// block is sent it. Containers keep their own actor.
 pub(crate) fn placed(world: &mut World, player: Entity, pos: IVec3) {
     super::signs::placed(world, player, pos);
+    if super::operator_blocks::placed(world, pos) {
+        return;
+    }
     let Some(state) = super::blocks::block_at(world, (pos.x, pos.y, pos.z)) else {
         return;
     };

@@ -46,6 +46,7 @@
 #[cfg(test)]
 mod bds_zombie;
 mod bucketed;
+mod copied;
 mod load;
 mod save;
 
@@ -56,6 +57,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 
 pub(crate) use bucketed::{bucket_record, release_bucketed};
+pub(crate) use copied::{copy_record, spawn_copy};
 pub use load::{ActorDecodeError, RestoreError, restore_mob};
 use save::encode_mob;
 

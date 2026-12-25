@@ -260,6 +260,21 @@ impl GameServer {
             McpePacketData::SetPlayerGameTypePacket(pk) => {
                 super::client_packets::settings::game_type_requested(world, entity, &pk);
             }
+            McpePacketData::SetDefaultGameTypePacket(pk) => {
+                super::client_packets::settings::default_game_type_requested(world, entity, &pk);
+            }
+            McpePacketData::SettingsCommandPacket(pk) => {
+                super::commands::settings_command(world, entity, pk);
+            }
+            McpePacketData::CommandBlockUpdatePacket(pk) => {
+                super::operator_blocks::command_block_requested(world, entity, &pk);
+            }
+            McpePacketData::StructureBlockUpdatePacket(pk) => {
+                super::operator_blocks::structure_block_requested(world, entity, &pk);
+            }
+            McpePacketData::StructureTemplateDataRequestPacket(pk) => {
+                super::operator_blocks::structure_data_requested(world, entity, &pk);
+            }
             // The server plays the sounds itself; a client's would let it
             // play any sound anywhere (`client_packets`).
             McpePacketData::LevelSoundEventPacket(_) => {}

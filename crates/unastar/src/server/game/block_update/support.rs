@@ -67,7 +67,7 @@ impl Face {
 
     /// The face a `facing_direction` ordinal points to (0 down, 1 up, 2
     /// north, 3 south, 4 west, 5 east).
-    fn from_facing(facing: i32) -> Option<Self> {
+    pub(crate) fn from_facing(facing: i32) -> Option<Self> {
         Some(match facing {
             0 => Self::Down,
             1 => Self::Up,

@@ -34,6 +34,7 @@ impl Circuit for Live<'_> {
     fn container_signal(&mut self, pos: IVec3) -> Option<u8> {
         crate::server::game::containers::comparator_signal(self.0, pos)
             .or_else(|| crate::server::game::utility::comparator_signal(self.0, pos))
+            .or_else(|| crate::server::game::operator_blocks::comparator_signal(self.0, pos))
     }
 
     fn note_block(&mut self, pos: IVec3) {
@@ -42,6 +43,10 @@ impl Circuit for Live<'_> {
 
     fn bell(&mut self, pos: IVec3) {
         crate::server::game::utility::ring_powered_bell(self.0, pos);
+    }
+
+    fn operator_block(&mut self, pos: IVec3, powered: bool) {
+        crate::server::game::operator_blocks::powered(self.0, pos, powered);
     }
 
     fn triggered(&mut self, pos: IVec3) {

@@ -561,7 +561,7 @@ pub(crate) fn block_at(world: &World, position: (i32, i32, i32)) -> Option<u32> 
 
 /// Reach is measured from server-tracked position to the target block's box.
 /// Missing/non-finite player state and non-building modes fail closed.
-fn can_interact(world: &World, entity: Entity, position: (i32, i32, i32)) -> bool {
+pub(super) fn can_interact(world: &World, entity: Entity, position: (i32, i32, i32)) -> bool {
     use crate::entity::components::{GameMode, Position};
     let Some(mode) = world.get::<GameMode>(entity) else {
         return false;
@@ -588,7 +588,9 @@ fn can_interact(world: &World, entity: Entity, position: (i32, i32, i32)) -> boo
 
 /// [`can_interact`] for breaking, which the player's permissions must allow.
 fn can_mine(world: &World, player: Entity, position: (i32, i32, i32)) -> bool {
-    can_interact(world, player, position) && may(world, player, Ability::Mine)
+    can_interact(world, player, position)
+        && may(world, player, Ability::Mine)
+        && super::operator_blocks::may_break(world, player, position.into())
 }
 
 /// Ends the break a player is at, for it and everyone who sees the crack.
@@ -1455,6 +1457,7 @@ fn interact_with_block(
     let held_id = held.as_ref().map(|stack| stack.item_id().to_owned());
     super::signs::used(world, entity, clicked, held_id.as_deref())
         .or_else(|| super::flower_pots::used(world, entity, clicked, face))
+        .or_else(|| super::operator_blocks::used(world, entity, clicked))
         .or_else(|| super::block_use::used(world, entity, clicked))
         .or_else(|| super::utility::used(world, entity, clicked, face))
         .or_else(|| crate::entity::mob::interaction::leash::use_fence(world, entity, clicked))
@@ -1522,6 +1525,9 @@ fn placement_upper(
     let (held_state, _, _) = held_block(world, entity)?;
     let held = registry.get_by_runtime_id(held_state)?;
     let placed = registry.get_by_runtime_id(state)?;
+    if !super::operator_blocks::may_place(world, entity, placed) {
+        return None;
+    }
     let pos = IVec3::new(position.0, position.1, position.2);
     let current_state = block_at(world, position)?;
     let current = registry.get_by_runtime_id(current_state)?;

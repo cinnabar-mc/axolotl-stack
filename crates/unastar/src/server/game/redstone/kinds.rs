@@ -75,6 +75,9 @@ pub(crate) enum Consumer {
         facing: Face,
         sticky: bool,
     },
+    /// Command blocks and structure blocks, which keep whether they are
+    /// powered in their actor (`crate::server::game::operator_blocks`).
+    OperatorBlock,
 }
 
 /// A block's part in a circuit.
@@ -235,7 +238,8 @@ pub(crate) enum Analog {
     None,
     /// A reading from the block state.
     State(u8),
-    /// A container, lectern or item frame: the reading comes from its actor.
+    /// A container, lectern, item frame or command block: the reading comes
+    /// from its actor.
     Container,
 }
 
@@ -422,6 +426,10 @@ fn classify(entry: &BlockEntry, state: u32) -> Kind {
                 });
         }
         "minecraft:tnt" => return Kind::Consumer(Consumer::Tnt),
+        "minecraft:command_block"
+        | "minecraft:repeating_command_block"
+        | "minecraft:chain_command_block"
+        | "minecraft:structure_block" => return Kind::Consumer(Consumer::OperatorBlock),
         "minecraft:noteblock" => return Kind::Consumer(Consumer::NoteBlock),
         "minecraft:bell" => {
             return Kind::Consumer(Consumer::Bell {
@@ -527,7 +535,10 @@ fn analog(entry: &BlockEntry, state: u32) -> Analog {
         | "minecraft:brewing_stand"
         | "minecraft:lectern"
         | "minecraft:frame"
-        | "minecraft:glow_frame" => Analog::Container,
+        | "minecraft:glow_frame"
+        | "minecraft:command_block"
+        | "minecraft:repeating_command_block"
+        | "minecraft:chain_command_block" => Analog::Container,
         _ if id.ends_with("shulker_box") || id.ends_with("copper_chest") => Analog::Container,
         _ => Analog::None,
     }

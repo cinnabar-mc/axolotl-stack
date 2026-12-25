@@ -171,8 +171,10 @@ pub async fn accept_join_sequence(
     world.state.apply(&mut join_params.start_game);
     // The player's game mode travels in StartGame only: BDS sends no
     // SetPlayerGameType during the join.
-    join_params.start_game.game_type =
-        crate::server::game::join::game_type(config.server.default_gamemode);
+    let default_game_mode = world.state.default_game_mode();
+    join_params.start_game.game_type = crate::server::game::join::game_type(
+        default_game_mode.unwrap_or(config.server.default_gamemode),
+    );
     if let Some(saved) = &saved_data {
         join_params.start_game.game_type = match saved.game_mode {
             0 => jolyne::valentine::EnumsGameType::Survival,

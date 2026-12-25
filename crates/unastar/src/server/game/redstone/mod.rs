@@ -81,6 +81,9 @@ pub(crate) trait Circuit: BlockSource {
     fn note_block(&mut self, _pos: IVec3) {}
     /// Power rings the bell at `pos` (its `toggle_bit` was just written).
     fn bell(&mut self, _pos: IVec3) {}
+    /// Power reached or left the command or structure block at `pos`, or the
+    /// circuit has just found it so.
+    fn operator_block(&mut self, _pos: IVec3, _powered: bool) {}
     /// The `triggered_bit` of the block at `pos` was set.
     fn triggered(&mut self, _pos: IVec3) {}
     /// Break the block at `pos` as a piston does: its drops fall and it
@@ -818,7 +821,8 @@ impl Redstone {
             acts
         };
         for (pos, consumer, powered) in acts {
-            let was = self.powered.insert(pos, powered).unwrap_or(false);
+            let before = self.powered.insert(pos, powered);
+            let was = before.unwrap_or(false);
             let Some(state) = world.block_at(pos) else {
                 continue;
             };
@@ -882,6 +886,11 @@ impl Redstone {
                 Consumer::NoteBlock => {
                     if powered && !was {
                         world.note_block(pos);
+                    }
+                }
+                Consumer::OperatorBlock => {
+                    if before != Some(powered) {
+                        world.operator_block(pos, powered);
                     }
                 }
                 Consumer::Bell { .. } => {

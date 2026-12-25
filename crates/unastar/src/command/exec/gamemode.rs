@@ -13,6 +13,8 @@ use crate::entity::components::{GameMode, Player, PlayerSession, RuntimeEntityId
 use crate::entity::player_life::actor_data::{self, ExplicitGameMode};
 use crate::server::broadcast::add_player_game_type;
 use crate::server::game::ServerConfigResource;
+use crate::world::rules::StartGameWorldState;
+use bevy_ecs::prelude::{With, Without};
 use jolyne::valentine::UpdatePlayerGameTypePacket;
 use jolyne::valentine::types::ActorUniqueId;
 
@@ -96,13 +98,37 @@ pub fn set_game_mode(world: &mut World, player: Entity, mode: GameMode) {
     change_game_mode(world, player, mode, true);
 }
 
+/// The world's default game mode.
+pub(crate) fn default_game_mode(world: &World) -> GameMode {
+    world
+        .get_resource::<ServerConfigResource>()
+        .map_or(GameMode::Survival, |config| config.0.default_gamemode)
+}
+
 /// Makes a player follow the world's default game mode (`/gamemode default`,
 /// [`change_game_mode`]).
 pub(crate) fn follow_default_game_mode(world: &mut World, player: Entity) {
-    let mode = world
-        .get_resource::<ServerConfigResource>()
-        .map_or(GameMode::Survival, |config| config.0.default_gamemode);
+    let mode = default_game_mode(world);
     change_game_mode(world, player, mode, false);
+}
+
+/// Changes the world's default game mode until the server stops (the
+/// configuration decides at every start, as for the difficulty), for the
+/// players who follow it and those who join.
+pub(crate) fn set_default_game_mode(world: &mut World, mode: GameMode) {
+    if let Some(mut config) = world.get_resource_mut::<ServerConfigResource>() {
+        config.0.default_gamemode = mode;
+    }
+    if let Some(state) = world.get_resource::<StartGameWorldState>() {
+        state.set_default_game_mode(mode);
+    }
+    let followers: Vec<Entity> = world
+        .query_filtered::<Entity, (With<Player>, Without<ExplicitGameMode>)>()
+        .iter(world)
+        .collect();
+    for player in followers {
+        change_game_mode(world, player, mode, false);
+    }
 }
 
 /// Changes a player's game mode, its own (`explicit`) or the world default:
