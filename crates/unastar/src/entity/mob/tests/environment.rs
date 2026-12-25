@@ -1238,14 +1238,13 @@ fn a_burning_mob_goes_out_in_powder_snow_and_melts_it() {
     use crate::entity::systems::BlockSource;
     use crate::world::rules::GameRules;
     for griefing in [true, false] {
-        let mut a = arena(3, Difficulty::Normal, GameMode::Creative, floor);
+        let mut a = floor(3, Difficulty::Normal, GameMode::Creative);
         a.world().resource_mut::<GameRules>().mob_griefing = griefing;
         bury(&mut a, "minecraft:powder_snow");
-        let feet = DVec3::new(0.5, 64.0, 0.5);
-        let pig = still(&mut a, "minecraft:pig", feet);
+        let pig = still(&mut a, "minecraft:pig", GROUND);
         ignite(a.world(), pig, 200);
         assert!(is_burning(a.world(), pig));
-        hold(&mut a, pig, feet, 2);
+        hold(&mut a, pig, GROUND, 2);
         assert!(!is_burning(a.world(), pig));
         let left = a.world().block_at(IVec3::new(0, 64, 0));
         let snow = left == Some(block("minecraft:powder_snow"));

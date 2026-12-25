@@ -304,6 +304,9 @@ the script counts them once this is run again.
   - Slime under a cow that falls 2, 5 and 20 blocks. An item dropped into a cobweb and pushed over honey. An arrow through a cobweb.
   - Oaks, birches and cherries, 1,000 each, grown beside a flower at 1, 2 and 3 blocks: nests, bees, height, side.
   - Pitcher crops of every `growth`, both halves, on farmland, stone, grass and dirt, a neighbour changed on each side in turn: BDS dropped stage 2 on stone and stage 0 on grass and kept others.
+  - A dispenser of shears at a sheep, a lamb, a shorn sheep, a mooshroom, a snow golem and a bogged, two of them at once; of glowstone at an anchor of each charge; of carved and lit pumpkins, heads and skulls over each golem body, over none, at a player and an armor stand: slots, sounds, `LevelEvent`, wear.
+  - A cow and a player that burn walk into powder snow one and two deep, `mobgriefing` on and off: the tick the fire ends, the blocks, the sound.
+  - Torches clicked under a block with a wall on the north, the south and on all sides.
 - **Record:** the blocks each tick, `LevelEvent`, sounds, the players' effects, positions each tick.
 - **Settles:** the `provisional` texts of these blocks and the row of the pitcher crop.
 - **Client:** can do it but for the third player at the trapped chest (`--also`).

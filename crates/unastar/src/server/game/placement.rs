@@ -380,6 +380,19 @@ pub fn is_replaceable(entry: &BlockEntry, state: u32) -> bool {
     }
 }
 
+/// Whether a click with `held` builds over `state`. BDS 1.26.51 builds beside hanging
+/// roots and structure voids, which give way to what falls or grows, and over leaf
+/// litter, resin clumps and sculk veins, unless more of the same is added.
+pub fn builds_over(held: &BlockEntry, entry: &BlockEntry, state: u32) -> bool {
+    match entry.block_id() {
+        BlockId::HANGING_ROOTS | BlockId::STRUCTURE_VOID => false,
+        BlockId::LEAF_LITTER | BlockId::RESIN_CLUMP | BlockId::SCULK_VEIN => {
+            held.string_id != entry.string_id
+        }
+        _ => is_replaceable(entry, state),
+    }
+}
+
 fn set(entry: &BlockEntry, state: u32, property: &str, value: StateValue) -> u32 {
     entry
         .with_state_value(state, property, value)
@@ -435,8 +448,8 @@ fn upper_half(input: &PlacementInput) -> bool {
 /// big dripleaf (its head) and suspicious sand and gravel (`hanging`), which
 /// no capture places: there the stack's state is our inference. Pointed
 /// dripstone, sulfur spikes and small dripleaves describe one of the two
-/// forms a click chooses between, and no click of them is measured: they start
-/// from the first state ([`spikes::placed`] turns the spikes). `/setblock`
+/// forms a click chooses between: they start from the first state
+/// ([`spikes::placed`] turns the spikes). `/setblock`
 /// writes a block it names without states the same way (a chest faces north).
 pub(crate) fn unclicked_state(registry: &BlockRegistry, block: &BlockEntry) -> u32 {
     match block.block_id() {
@@ -756,12 +769,12 @@ fn placed_state(
         // `measured/block_updates/support.json`), so a click on a block's
         // west face gives `east`.
         let facing = match input.face {
-            1 => "top",
             2 => "south",
             3 => "north",
             4 => "east",
             5 => "west",
-            _ => return None,
+            // Under a block [`torch_beside`] looks for another hold.
+            _ => "top",
         };
         state = set(
             block,
@@ -895,6 +908,30 @@ fn attach_face(face: u8) -> Option<Face> {
         5 => Face::West,
         _ => return None,
     })
+}
+
+/// The torch a click on the underside of a block sets at `position`: on a wall
+/// beside it, the western one before the eastern one, or on the floor (BDS
+/// 1.26.51; the place of the other two walls in the order is not measured).
+fn torch_beside(
+    blocks: &impl BlockSource,
+    position: IVec3,
+    torch: &BlockEntry,
+    state: u32,
+) -> Option<u32> {
+    ["west", "east", "north", "south", "top"]
+        .into_iter()
+        .map(|hold| {
+            set(
+                torch,
+                state,
+                "torch_facing_direction",
+                StateValue::Str(hold),
+            )
+        })
+        .find(|&state| {
+            crate::server::game::block_update::support::can_place(blocks, position, torch, state)
+        })
 }
 
 /// `facing_direction` of a hanging sign on side `face` of a block: along the
@@ -1125,7 +1162,7 @@ pub fn resolve_placement(
         }
     }
 
-    let position = if is_replaceable(clicked, clicked_state) {
+    let position = if builds_over(held, clicked, clicked_state) {
         input.clicked
     } else {
         input.clicked + face_offset(input.face)?
@@ -1180,9 +1217,12 @@ pub fn resolve_placement(
     // around them, and a dripleaf on another faces the way that one does.
     match held.block_id() {
         BlockId::POINTED_DRIPSTONE | BlockId::SULFUR_SPIKE => {
-            state = spikes::placed(blocks, position, held, state, input.pitch)?;
+            state = spikes::placed(blocks, position, held, state, input.face == 0)?;
         }
         BlockId::SCAFFOLDING => state = scaffold::placed(blocks, position, held, state)?,
+        _ if input.face == 0 && held.state_value(state, "torch_facing_direction").is_some() => {
+            state = torch_beside(blocks, position, held, state)?;
+        }
         BlockId::PALE_MOSS_CARPET => state = plants::shaped(blocks, position, held, state),
         BlockId::BIG_DRIPLEAF => {
             const FACING: &str = "minecraft:cardinal_direction";
@@ -1242,7 +1282,7 @@ pub fn resolve_placement(
         }
         return None;
     }
-    if !is_replaceable(target, target_state) {
+    if !builds_over(held, target, target_state) {
         return None;
     }
 
@@ -1731,6 +1771,49 @@ mod tests {
             Some(StateValue::Str("top"))
         );
         assert!(resolve_placement(&world(), torch, &input(0, 0.0, 0.0)).is_none());
+    }
+
+    /// The pilots of the clicks on BDS 1.26.51
+    /// (`docs/research/verification-backlog.md`, B2).
+    #[test]
+    fn a_torch_clicked_under_a_block_takes_the_wall_beside_it() {
+        let torch = entry("minecraft:torch");
+        let at = IVec3::new(0, 63, 0);
+        let mut blocks = world();
+        blocks.set(at, "minecraft:air");
+        assert!(resolve_placement(&blocks, torch, &input(0, 0.0, 0.0)).is_none());
+        for (hold, name) in [
+            (IVec3::NEG_Y, "top"),
+            (IVec3::X, "east"),
+            (IVec3::NEG_X, "west"),
+        ] {
+            blocks.set(at + hold, "minecraft:stone");
+            let placed = resolve_placement(&blocks, torch, &input(0, 0.0, 0.0)).unwrap();
+            assert_eq!(placed.position, at);
+            assert_eq!(
+                value(&placed, "torch_facing_direction"),
+                Some(StateValue::Str(name))
+            );
+        }
+    }
+
+    #[test]
+    fn clicks_build_over_litter_and_beside_roots_and_voids() {
+        let clicked = IVec3::new(0, 64, 0);
+        for (block, over) in [
+            ("minecraft:hanging_roots", false),
+            ("minecraft:structure_void", false),
+            ("minecraft:leaf_litter", true),
+            ("minecraft:resin_clump", true),
+            ("minecraft:sculk_vein", true),
+        ] {
+            let mut blocks = world();
+            blocks.set(clicked, block);
+            let stone = entry("minecraft:stone");
+            let placed = resolve_placement(&blocks, stone, &input(1, 1.0, 0.0)).unwrap();
+            let at = clicked + if over { IVec3::ZERO } else { IVec3::Y };
+            assert_eq!(placed.position, at, "{block}");
+        }
     }
 
     #[test]

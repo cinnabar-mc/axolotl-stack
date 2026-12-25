@@ -1617,7 +1617,7 @@ fn placement_upper(
     position: (i32, i32, i32),
     state: u32,
 ) -> Option<Option<(IVec3, u32)>> {
-    use super::placement::{double_slab, is_replaceable, obstructed, placed_boxes};
+    use super::placement::{double_slab, obstructed, placed_boxes};
     let registry = world
         .get_resource::<super::types::BlockRegistryResource>()?
         .0
@@ -1640,7 +1640,7 @@ fn placement_upper(
         && current_state != state)
         || (current.block_id() == BlockId::CAKE && placed.string_id.ends_with("candle_cake"));
     let fills_free_space = super::placement::places_as(held, placed)
-        && (is_replaceable(current, current_state) || grows);
+        && (super::placement::builds_over(placed, current, current_state) || grows);
     if !(merging_slab || fills_free_space) {
         return None;
     }

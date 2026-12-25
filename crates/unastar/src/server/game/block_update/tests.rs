@@ -1069,16 +1069,16 @@ fn spikes_take_their_thickness_from_their_column() {
         .get_by_name("minecraft:sulfur_spike")
         .unwrap();
     let thickness = |cell: &Cell, y: i32| value_str(cell.get(IVec3::Y * y), "dripstone_thickness");
-    let place = |cell: &mut Cell, y: i32, pitch: f32| {
+    let place = |cell: &mut Cell, y: i32, under: bool| {
         let at = IVec3::Y * y;
-        let placed = spikes::placed(cell, at, entry, entry.default_state_id, pitch);
+        let placed = spikes::placed(cell, at, entry, entry.default_state_id, under);
         cell.set(at, placed.expect("a spike goes there"), true);
     };
     let mut cell = Cell::new();
     cell.set(IVec3::Y * 4, default_state("minecraft:stone"), true);
-    place(&mut cell, 3, -30.0);
+    place(&mut cell, 3, true);
     for y in 0..3 {
-        place(&mut cell, y, 30.0);
+        place(&mut cell, y, false);
     }
     let column = |cell: &Cell| [0, 1, 2, 3].map(|y| thickness(cell, y));
     assert_eq!(column(&cell), ["base", "frustum", "merge", "merge"]);

@@ -725,8 +725,9 @@ pub(crate) fn shear_dispensed(world: &mut World, cell: Aabb, shears: &ItemStack)
             continue;
         };
         let rows = std::sync::Arc::clone(&config.interactions);
+        let view: &World = world;
         let facts = || MobFacts {
-            world,
+            world: view,
             entity: mob,
             other: None,
         };

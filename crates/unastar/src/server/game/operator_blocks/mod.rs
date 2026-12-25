@@ -101,10 +101,15 @@ pub(crate) fn may_use(world: &World, player: Entity) -> bool {
         && world.get::<Kicked>(player).is_none()
 }
 
-/// Whether `player` may place `block`: any but an operator block, or
-/// [`may_use`].
+/// Whether `player` may place `block`: any but an operator block or one that rules
+/// who builds where, or [`may_use`]. BDS 1.26.51 refuses a survival player those and
+/// lets it place barriers, structure voids, jigsaws and end portal frames.
 pub(super) fn may_place(world: &World, player: Entity, block: &BlockEntry) -> bool {
-    OperatorBlock::of(block.block_id()).is_none() || may_use(world, player)
+    let rules = matches!(
+        block.block_id(),
+        BlockId::ALLOW | BlockId::DENY | BlockId::BORDER_BLOCK
+    );
+    !rules && OperatorBlock::of(block.block_id()).is_none() || may_use(world, player)
 }
 
 /// Whether `player` may break the block at `pos`, likewise.
