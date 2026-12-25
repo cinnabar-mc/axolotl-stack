@@ -663,18 +663,6 @@ pub const MOB_EFFECT_RANGE: f32 = 0.2;
 /// `effect_time` 10 seconds.
 pub const MOB_EFFECT_TIME: f32 = 10.0;
 
-// minecraft:buoyant (Mojang form `minecraft_buoyant.form.json`; the boat's
-// `BUOYANCY_DATA` of BDS 1.26.51 names the same fields)
-
-/// `apply_gravity` true.
-pub const BUOYANT_APPLY_GRAVITY: bool = true;
-/// `base_buoyancy` 1.
-pub const BUOYANT_BASE_BUOYANCY: f32 = 1.0;
-/// `big_wave_probability` 0.03.
-pub const BUOYANT_BIG_WAVE_PROBABILITY: f32 = 0.03;
-/// `big_wave_speed` 10.
-pub const BUOYANT_BIG_WAVE_SPEED: f32 = 10.0;
-
 // minecraft:rail_movement (Mojang form `minecraft_rail_movement.form.json`)
 
 /// `max_speed` 0.4 blocks a tick.
@@ -697,3 +685,12 @@ pub const TAMEABLE_PROBABILITY: f32 = 1.0;
 
 /// `heal_amount` 1.
 pub const HEALABLE_HEAL_AMOUNT: f32 = 1.0;
+
+// minecraft:buoyant (Mojang form `minecraft_buoyant.form.json`)
+
+/// `base_buoyancy` 1.
+pub const BUOYANT_BASE_BUOYANCY: f32 = 1.0;
+/// `big_wave_probability` 0.03.
+pub const BUOYANT_BIG_WAVE_PROBABILITY: f32 = 0.03;
+/// `big_wave_speed` 10.
+pub const BUOYANT_BIG_WAVE_SPEED: f32 = 10.0;

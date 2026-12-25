@@ -16,7 +16,9 @@ use super::steer::{self, Paddles, SteerReports};
 use super::{GRAVITY, Vehicle, driver};
 use crate::entity::components::{OnGround, PhysicsBody, Position, Rotation, Velocity};
 use crate::entity::definition::metadata::EntityMetadata;
-use crate::entity::mob::components::vehicle::{BuoyancyLost, Buoyant, OutOfControl, Stackable};
+use crate::entity::mob::components::BuoyantConfig;
+use crate::entity::mob::components::buoyant::BuoyancyLost;
+use crate::entity::mob::components::vehicle::{OutOfControl, Stackable};
 use crate::entity::riding::place::facing;
 use crate::entity::systems::physics::{LayeredBlocks, cell_liquid, move_aabb_among};
 use crate::registry::collision::Aabb;
@@ -50,7 +52,7 @@ pub(crate) fn bow(yaw: f32) -> DVec3 {
 pub(super) struct Hull<'a> {
     pub width: f64,
     pub height: f64,
-    pub buoyant: Option<&'a Buoyant>,
+    pub buoyant: Option<&'a BuoyantConfig>,
     /// Boats it rests on and stops at (`minecraft:is_stackable`).
     pub others: &'a [Aabb],
 }
@@ -156,7 +158,7 @@ impl Hull<'_> {
             (Some(surface), Some(buoyant)) => {
                 let under = ((surface - feet.y) / self.height).clamp(0.0, 1.0);
                 let gravity = if buoyant.gravity { GRAVITY } else { 0.0 };
-                (speed - gravity + under * LIFT * buoyant.buoyancy) * WATER_DRAG
+                (speed - gravity + under * LIFT * buoyant.base_buoyancy) * WATER_DRAG
             }
             _ if medium.wet => (speed - GRAVITY) * WATER_DRAG,
             _ => (speed - GRAVITY) * AIR_DRAG,
@@ -241,7 +243,7 @@ pub(super) fn tick(world: &mut World, boat: Entity, reports: &mut SteerReports, 
         on_ground,
     };
     let lost = world.entity_mut(boat).take::<BuoyancyLost>();
-    let buoyant = world.get::<Buoyant>(boat).cloned();
+    let buoyant = world.get::<BuoyantConfig>(boat).cloned();
     if let Some(BuoyancyLost(pull)) = lost
         && buoyant.is_none()
     {

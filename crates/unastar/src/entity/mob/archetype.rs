@@ -129,6 +129,7 @@ fn supported_test(test: BuiltinTest, subject: Subject) -> bool {
         | BuiltinTest::IsPanicking
         | BuiltinTest::IsPersistent
         | BuiltinTest::IsLeashed
+        | BuiltinTest::IsControllingPassengerFamily
         | BuiltinTest::DistanceToNearestPlayer
         | BuiltinTest::InactivityTimer
         | BuiltinTest::InBlock
@@ -142,6 +143,7 @@ fn supported_test(test: BuiltinTest, subject: Subject) -> bool {
         | BuiltinTest::InNether
         | BuiltinTest::InContactWithWater => subject == Subject::Self_,
         BuiltinTest::IsSneakHeld
+        | BuiltinTest::IsSneaking
         | BuiltinTest::IsSprinting
         | BuiltinTest::WasLastHurtBy
         | BuiltinTest::HasAbility
@@ -164,6 +166,10 @@ fn supported_test(test: BuiltinTest, subject: Subject) -> bool {
         | BuiltinTest::IsSkinId => {
             matches!(subject, Subject::Self_ | Subject::Other)
         }
+        // Asked of the mob and of the player that uses it.
+        BuiltinTest::HasEquipmentTag => {
+            matches!(subject, Subject::Self_ | Subject::Other | Subject::Player)
+        }
         _ => super::facts::supports(test, subject),
     }
 }
@@ -172,6 +178,8 @@ fn supported_test(test: BuiltinTest, subject: Subject) -> bool {
 #[derive(Default)]
 struct MobBindings {
     filters: Vec<Filter>,
+    /// The sounds `play_sound` actions play.
+    sounds: Vec<Arc<str>>,
 }
 
 impl EventBindings for MobBindings {
@@ -183,8 +191,16 @@ impl EventBindings for MobBindings {
         Ok(FilterBinding((self.filters.len() - 1) as u32))
     }
 
-    fn action(&mut self, action: EventAction, _: &Value) -> Result<ActionBinding, BindingError> {
+    fn action(&mut self, action: EventAction, body: &Value) -> Result<ActionBinding, BindingError> {
         match action {
+            EventAction::PlaySound => {
+                let sound = body
+                    .get("sound")
+                    .and_then(Value::as_str)
+                    .ok_or(BindingError::Action(action.key()))?;
+                self.sounds.push(Arc::from(sound));
+                Ok(ActionBinding((self.sounds.len() - 1) as u32))
+            }
             // Nothing listens for vibrations (sculk sensors, wardens and
             // allays are not implemented), so emitting one does nothing.
             EventAction::EmitVibration => Ok(ActionBinding(0)),
@@ -272,6 +288,8 @@ pub struct MobArchetype {
     pub underwater_attribute: Option<(AttributeId, f32)>,
     /// Indexed by [`FilterBinding`].
     pub filters: Box<[Filter]>,
+    /// The sounds of `play_sound` actions, indexed by their [`ActionBinding`].
+    pub event_sounds: Box<[Arc<str>]>,
     /// The definition predates the 1.26.20 friction change; BDS marks such
     /// actors with `USES_LEGACY_FRICTION` (observed on the native cow summon,
     /// whose 1.26.10 definition does not declare the component).
@@ -390,6 +408,7 @@ impl MobArchetype {
             attributes,
             attribute_seed,
             filters: bindings.filters.into_boxed_slice(),
+            event_sounds: bindings.sounds.into_boxed_slice(),
             legacy_friction: format_before(&source.format_version, [1, 26, 20]),
             projectile,
             vehicle,

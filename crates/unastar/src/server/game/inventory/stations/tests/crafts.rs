@@ -127,6 +127,7 @@ impl Bench {
                 creative_item: &|_| None,
                 crafting: &CRAFTING.1,
                 locked_recipes: &self.locked,
+                mount: &crate::entity::mob::mounts::screen::NO_MOUNT,
                 station,
             },
         )

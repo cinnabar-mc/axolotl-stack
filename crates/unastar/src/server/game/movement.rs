@@ -36,6 +36,7 @@ use crate::entity::components::{
     ArmourInventory, Effects, GameMode, HeldSlot, MainInventory, PlayerInput, PlayerSession,
     PlayerState,
 };
+use crate::entity::mob::mounts::steer::{DriverInput, DriverInputs};
 use crate::entity::player_life::authority::{
     LoadedBlocks, MAX_TRUSTED_MOVE, MotionTable, Outcome, PlayerMotion, Situation, WorldTerrain,
     movement_effects_of, movement_gear_of,
@@ -125,7 +126,8 @@ pub fn apply_movement(
     tick: Option<Res<crate::ecs::resources::TickCounter>>,
     sleepers: Query<(), With<crate::entity::player_life::sleep::Sleeping>>,
     riders: Query<(), With<Riding>>,
-    mut steering: Option<ResMut<SteerReports>>,
+    // One parameter: a system takes no more than sixteen.
+    (mut drivers, mut steering): (Option<ResMut<DriverInputs>>, Option<ResMut<SteerReports>>),
 ) {
     let now = tick.map_or(0, |tick| tick.current);
     let _span = tracing::info_span!("apply_movement", count = queue.0.len()).entered();
@@ -213,11 +215,14 @@ pub fn apply_movement(
                     );
                     let _ = session.send(McpePacket::from(correction));
                 }
-                // What it says of the vehicle it rides, to be judged there.
-                if riders.contains(entity)
-                    && let Some(steering) = steering.as_mut()
-                {
-                    steering.push(entity, SteerReport::of(&pk));
+                // What a rider's input says about its mount, or its vehicle.
+                if riders.contains(entity) {
+                    if let Some(drivers) = drivers.as_mut() {
+                        drivers.0.push((entity, DriverInput::of(&pk)));
+                    }
+                    if let Some(steering) = steering.as_mut() {
+                        steering.push(entity, SteerReport::of(&pk));
+                    }
                 }
                 // Every accepted input is relayed to the player's viewers.
                 if let (Some(relayed), Some((pitch, yaw)), Ok((position, rotation, ..))) =

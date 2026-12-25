@@ -22,7 +22,7 @@ use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::combat::{Hit, hurt_mob};
 use crate::entity::mob::components::explode::Fuse;
 use crate::entity::mob::components::variant::appearance_id;
-use crate::entity::mob::components::vehicle::{Buoyant, OutOfControl};
+use crate::entity::mob::components::vehicle::OutOfControl;
 use crate::entity::mob::components::{
     KnockbackPower, RandomLookAroundGoal, RandomStrollGoal, RideableConfig,
 };
@@ -650,7 +650,7 @@ fn a_downward_bubble_column_sinks_a_boat() {
     assert!(a.world().get::<OutOfControl>(boat).is_some());
     assert_eq!(mount_of(a.world(), pig), Some(boat));
     a.ticks(60);
-    assert!(a.world().get::<Buoyant>(boat).is_none());
+    assert!(a.world().get::<components::BuoyantConfig>(boat).is_none());
     assert_eq!(mount_of(a.world(), pig), None);
     a.ticks(60);
     assert!((a.feet(boat).y - 61.0).abs() < 1e-9, "on the bottom");

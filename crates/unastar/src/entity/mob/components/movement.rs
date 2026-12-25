@@ -79,6 +79,8 @@ pub struct JumpConfig {
 pub struct AutoStepConfig {
     /// Blocks, on any block that lets it jump.
     pub base: f32,
+    /// While a player drives the mob.
+    pub controlled: f32,
 }
 
 /// Register the movement and navigation component kinds.
@@ -99,6 +101,7 @@ pub fn register_component_kinds(
     // that prevents jumping (honey); neither exists on the server.
     insert_infallible(builder, |b: body::VariableMaxAutoStep| AutoStepConfig {
         base: b.base_value,
+        controlled: b.controlled_value,
     })?;
     insert_infallible(builder, |b: body::MovementBasic| BasicMovementConfig {
         max_turn: b.max_turn,
