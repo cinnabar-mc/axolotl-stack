@@ -63,6 +63,7 @@ pub mod move_to_block;
 pub mod movement;
 pub mod ocelot;
 pub mod panda;
+pub mod patrol;
 pub mod piglin;
 pub mod potion;
 pub mod prioritized;
@@ -282,21 +283,8 @@ pub const ACCEPTED_WITHOUT_BEHAVIOUR: &[(ActorComponent, &str)] = &[
          `start_celebrating` alone changes nothing",
     ),
     (
-        ActorComponent::BehaviorFollowTargetCaptain,
-        "patrols are not implemented: a follower has no captain",
-    ),
-    (
-        ActorComponent::BehaviorHoldGround,
-        "patrols are not implemented: a patrolling pillager does not wait \
-         for its target to come near",
-    ),
-    (
-        ActorComponent::BehaviorMoveToRandomBlock,
-        "patrols are not implemented: a captain leads nobody anywhere",
-    ),
-    (
         ActorComponent::BehaviorMoveToVillage,
-        "patrols and raids are not implemented; only raiders use the goal",
+        "raids are not implemented; only raiders use the goal",
     ),
     (
         ActorComponent::BehaviorStrollTowardsVillage,
@@ -391,9 +379,6 @@ pub fn register_component_kinds(
     inert::<bodies::BehaviorDropItemFor>(builder)?;
     inert::<bodies::BehaviorOcelotSitOnBlock>(builder)?;
     inert::<bodies::BehaviorCelebrate>(builder)?;
-    inert::<bodies::BehaviorFollowTargetCaptain>(builder)?;
-    inert::<bodies::BehaviorHoldGround>(builder)?;
-    inert::<bodies::BehaviorMoveToRandomBlock>(builder)?;
     inert::<bodies::BehaviorMoveToVillage>(builder)?;
     inert::<bodies::CanJoinRaid>(builder)?;
     inert::<bodies::BehaviorHide>(builder)?;
@@ -412,6 +397,7 @@ pub fn register_component_kinds(
     inert::<bodies::BehaviorStrollTowardsVillage>(builder)?;
     fox::register_component_kinds(builder)?;
     panda::register_component_kinds(builder)?;
+    patrol::register_component_kinds(builder)?;
     dig::register_component_kinds(builder)?;
     scheduler::register_component_kinds(builder)?;
     ranged::register_component_kinds(builder)?;

@@ -315,6 +315,12 @@ impl Villages {
         nearest(self.bounds(), block)
     }
 
+    /// Whether `block` is in a village or at most `margin` blocks outside one.
+    pub fn is_near(&self, block: IVec3, margin: i32) -> bool {
+        self.bounds()
+            .any(|(_, bounds)| bounds.grown(margin).contains(block))
+    }
+
     fn bounds(&self) -> impl Iterator<Item = (VillageId, Bounds)> {
         self.villages
             .iter()

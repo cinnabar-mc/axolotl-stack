@@ -46,6 +46,7 @@ const RANGE: i32 = 48;
 const COLUMNS: usize = 10;
 /// The room it needs: its collision box.
 const ROOM: DVec3 = DVec3::new(0.6, 1.9, 0.6);
+const EVENT: &str = "minecraft:wandering_trader_event";
 const TRADER: (&str, &str) = ("minecraft:wandering_trader", "minecraft:scheduled");
 
 /// When the next attempt is, and how likely it is.
@@ -113,7 +114,7 @@ fn allowed(world: &World) -> bool {
     let overworld = world
         .get_resource::<ChunkManager>()
         .is_some_and(|chunks| chunks.dimension() == 0);
-    events.enabled && events.wandering_trader && overworld && rule_on(world, "domobspawning")
+    events.allows(EVENT) && overworld && rule_on(world, "domobspawning")
 }
 
 /// Have a trader appear near the player who stands at `host`, if one of the

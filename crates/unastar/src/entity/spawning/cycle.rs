@@ -42,7 +42,7 @@ use crate::entity::mob::constants::{
     SPAWN_POSITION_OFFSET, SPAWN_TICK_ROLL, SPAWN_TICK_ROLL_MAX, TICKS_PER_SECOND,
 };
 use crate::entity::mob::state::Persistent;
-use crate::entity::mob::{MobKind, SpawnCause, events, spawn_mob};
+use crate::entity::mob::{ActorReference, MobKind, SpawnCause, events, spawn_mob_as};
 use crate::entity::systems::physics::{BlockSource, collides_with_blocks};
 use crate::registry::BlockRegistry;
 use crate::registry::block::BlockId;
@@ -59,7 +59,7 @@ const MAX_Y: i32 = MIN_Y + SUBCHUNK_COUNT as i32 * 16;
 
 /// The situation a spawn cluster is checked against.
 #[derive(Debug, Clone, Copy)]
-struct Conditions {
+pub(super) struct Conditions {
     surface: bool,
     water: bool,
     lava: bool,
@@ -68,20 +68,51 @@ struct Conditions {
     /// The brightness for entries that adjust for the weather.
     weather_brightness: i32,
     /// The spawn block (the mob stands on it).
-    pos: IVec3,
+    pub(super) pos: IVec3,
 }
 
 /// Per-tick inputs.
-struct Tick {
+pub(super) struct Tick {
     tick_range: i32,
     difficulty: Difficulty,
     /// World age in seconds.
     age: u64,
     /// Positions of the players that can be spawned around.
-    players: Vec<DVec3>,
+    pub(super) players: Vec<DVec3>,
     /// Spawnable mobs at the start of the tick (the global limit).
     spawnable: u32,
     blocks: Arc<BlockRegistry>,
+}
+
+/// The eyes of the players mobs spawn around.
+pub(super) fn hosts(world: &mut World) -> Vec<DVec3> {
+    let mut players = world.query_filtered::<(&Position, &GameMode), With<Player>>();
+    players
+        .iter(world)
+        .filter(|(_, mode)| **mode != GameMode::Spectator)
+        .map(|(position, _)| position.0)
+        .collect()
+}
+
+impl Tick {
+    pub(super) fn new(world: &mut World, rules: &NaturalSpawnRules, players: Vec<DVec3>) -> Self {
+        let mut mobs = world.query::<&MobKind>();
+        let spawnable = mobs
+            .iter(world)
+            .filter(|kind| {
+                ActorType::from_name(&kind.0.identifier)
+                    .is_some_and(|a| rules.category(a).is_some())
+            })
+            .count();
+        Self {
+            tick_range: world.resource::<ChunkLoadConfig>().simulation_distance,
+            difficulty: *world.resource::<Difficulty>(),
+            age: world.resource::<TickCounter>().current / TICKS_PER_SECOND as u64,
+            players,
+            spawnable: u32::try_from(spawnable).unwrap_or(u32::MAX),
+            blocks: Arc::clone(&world.resource::<BlockRegistryResource>().0),
+        }
+    }
 }
 
 /// Mob counts in the census area, `[surface as usize]`.
@@ -102,12 +133,7 @@ pub fn natural_spawning(world: &mut World) {
 }
 
 fn run(world: &mut World, rules: &NaturalSpawnRules) {
-    let mut players = world.query_filtered::<(&Position, &GameMode), With<Player>>();
-    let players: Vec<DVec3> = players
-        .iter(world)
-        .filter(|(_, mode)| **mode != GameMode::Spectator)
-        .map(|(position, _)| position.0)
-        .collect();
+    let players = hosts(world);
     let manager = world.resource::<ChunkManager>();
     let mut chunks: Vec<((i32, i32), Entity, bool)> = manager
         .iter()
@@ -122,21 +148,7 @@ fn run(world: &mut World, rules: &NaturalSpawnRules) {
         return;
     }
     chunks.sort_unstable_by_key(|(coords, _, _)| *coords);
-    let mut mobs = world.query::<&MobKind>();
-    let spawnable = mobs
-        .iter(world)
-        .filter(|kind| {
-            ActorType::from_name(&kind.0.identifier).is_some_and(|a| rules.category(a).is_some())
-        })
-        .count();
-    let tick = Tick {
-        tick_range: world.resource::<ChunkLoadConfig>().simulation_distance,
-        difficulty: *world.resource::<Difficulty>(),
-        age: world.resource::<TickCounter>().current / TICKS_PER_SECOND as u64,
-        players,
-        spawnable: u32::try_from(spawnable).unwrap_or(u32::MAX),
-        blocks: Arc::clone(&world.resource::<BlockRegistryResource>().0),
-    };
+    let tick = Tick::new(world, rules, players);
     for (coords, entity, needs_population) in chunks {
         if needs_population {
             if let Some(mut flags) = world.get_mut::<ChunkStateFlags>(entity) {
@@ -168,7 +180,7 @@ fn populate(world: &mut World, rules: &NaturalSpawnRules, tick: &Tick, (cx, cz):
         weather_brightness: 0,
         pos,
     };
-    spawn_cluster(world, rules, tick, (cx, cz), conditions);
+    spawn_cluster(world, rules, tick, conditions);
 }
 
 /// A spawn attempt: the surface of a random column, then every floor below.
@@ -194,7 +206,7 @@ fn spawn_in_chunk(world: &mut World, rules: &NaturalSpawnRules, tick: &Tick, (cx
         return;
     }
     if found {
-        spawn_cluster(world, rules, tick, (cx, cz), conditions);
+        spawn_cluster(world, rules, tick, conditions);
     }
     if material(world, &tick.blocks, pos) != MATERIAL_LEAVES {
         conditions.surface = false;
@@ -208,15 +220,40 @@ fn spawn_in_chunk(world: &mut World, rules: &NaturalSpawnRules, tick: &Tick, (cx
         let above = material(world, &tick.blocks, pos + IVec3::Y);
         conditions.water = above == MATERIAL_WATER;
         conditions.lava = above == MATERIAL_LAVA;
-        spawn_cluster(world, rules, tick, (cx, cz), conditions);
+        spawn_cluster(world, rules, tick, conditions);
     }
+}
+
+/// The conditions on the surface of the column at (`x`, `z`); `None` where
+/// nothing can stand on dry land.
+pub(super) fn dry_surface(world: &World, tick: &Tick, x: i32, z: i32) -> Option<Conditions> {
+    let mut pos = IVec3::new(x, MAX_Y, z);
+    if !find_spawn_block(world, &tick.blocks, &mut pos, true) {
+        return None;
+    }
+    let (ground, _) = block(world, &tick.blocks, pos)?;
+    let above = material(world, &tick.blocks, pos + IVec3::Y);
+    if slab_half(&tick.blocks, ground) == Some(false)
+        || [MATERIAL_WATER, MATERIAL_LAVA].contains(&above)
+    {
+        return None;
+    }
+    let brightness = i32::from(brightness(world, pos + IVec3::Y));
+    Some(Conditions {
+        surface: true,
+        water: false,
+        lava: false,
+        underground: false,
+        brightness,
+        weather_brightness: brightness,
+        pos,
+    })
 }
 
 fn spawn_cluster(
     world: &mut World,
     rules: &NaturalSpawnRules,
     tick: &Tick,
-    chunk: (i32, i32),
     mut conditions: Conditions,
 ) {
     let blocks = &tick.blocks;
@@ -251,20 +288,14 @@ fn spawn_cluster(
     let Some(entry) = draw_entry(world, rules, tick, &lookup) else {
         return;
     };
-    let herd = if entry.herds.is_empty() {
-        Herd::SINGLE
-    } else {
-        let index = random_int(world, entry.herds.len() as i32);
-        entry.herds[index as usize].clone()
-    };
+    let herd = draw_herd(world, entry);
     if !can_spawn_in_conditions(entry, &conditions, tick) {
         return;
     }
     if entry.rarity >= 1 && random_int(world, entry.rarity as i32) != 0 {
         return;
     }
-    let f: f32 = world.resource_mut::<EntityRandom>().0.r#gen();
-    let mut count = ((herd.max_size - herd.min_size) as f32 * f * f).round() as i32 + herd.min_size;
+    let count = draw_size(world, &herd);
     if count <= 0 {
         return;
     }
@@ -275,6 +306,35 @@ fn spawn_cluster(
         tracing::trace!(source = %entry.source, reason = %reason, "drawn spawn entry is blocked");
         return;
     }
+    spawn_herd(world, rules, tick, entry, (&herd, count), &conditions);
+}
+
+/// The herd `entry` spawns this time.
+pub(super) fn draw_herd(world: &mut World, entry: &SpawnEntry) -> Herd {
+    if entry.herds.is_empty() {
+        return Herd::SINGLE;
+    }
+    let index = random_int(world, entry.herds.len() as i32);
+    entry.herds[index as usize].clone()
+}
+
+/// How many mobs `herd` has this time.
+pub(super) fn draw_size(world: &mut World, herd: &Herd) -> i32 {
+    let f: f32 = world.resource_mut::<EntityRandom>().0.r#gen();
+    ((herd.max_size - herd.min_size) as f32 * f * f).round() as i32 + herd.min_size
+}
+
+/// Spawn up to `count` mobs of `entry` as `herd` on the block of `conditions`,
+/// as many as the caps let. Returns whether one did.
+pub(super) fn spawn_herd(
+    world: &mut World,
+    rules: &NaturalSpawnRules,
+    tick: &Tick,
+    entry: &SpawnEntry,
+    (herd, mut count): (&Herd, i32),
+    conditions: &Conditions,
+) -> bool {
+    let chunk = world_to_chunk_coords(conditions.pos.x, conditions.pos.z);
     let global_room = SPAWN_GLOBAL_MOB_LIMIT.saturating_sub(tick.spawnable) as i32;
     if tick.spawnable + count as u32 > SPAWN_GLOBAL_MOB_LIMIT {
         count = global_room;
@@ -335,12 +395,13 @@ fn spawn_cluster(
         }
         count -= 1;
     }
-    send_herd_events(world, &herd, &spawned);
+    send_herd_events(world, herd, &spawned);
     if entry.persistent {
         for &mob in &spawned {
             world.entity_mut(mob).insert(Persistent);
         }
     }
+    !spawned.is_empty()
 }
 
 /// The weighted draw among the biome's entries whose conditions hold.
@@ -386,7 +447,11 @@ fn permuted<'e>(world: &mut World, entry: &'e SpawnEntry) -> &'e SpawnTarget {
     &entry.own
 }
 
-fn can_spawn_in_conditions(entry: &SpawnEntry, conditions: &Conditions, tick: &Tick) -> bool {
+pub(super) fn can_spawn_in_conditions(
+    entry: &SpawnEntry,
+    conditions: &Conditions,
+    tick: &Tick,
+) -> bool {
     let y = conditions.pos.y;
     (MIN_Y..MAX_Y).contains(&y)
         && (entry.height.0..=entry.height.1).contains(&y)
@@ -401,7 +466,8 @@ fn can_spawn_in_conditions(entry: &SpawnEntry, conditions: &Conditions, tick: &T
             conditions.brightness
         })
         && (entry.world_age.0..=entry.world_age.1).contains(&tick.age)
-        // The spawn delay ends at world age 0 (no delay filter is compiled).
+        // The spawn delay ends at world age 0 (an entry with a delay filter
+        // has its own clock, `super::delayed`).
         && tick.age > 0
 }
 
@@ -454,14 +520,16 @@ fn spawn_one(
     surface: bool,
     spawned: &mut Vec<Entity>,
 ) {
-    let &SpawnTarget::Mob {
+    let SpawnTarget::Mob {
         actor,
         class,
         immune_to_wither,
+        event,
     } = target
     else {
         return;
     };
+    let (actor, class, immune_to_wither) = (*actor, *class, *immune_to_wither);
     let feet = position.floor().as_ivec3();
     if !rules
         .native_blocks
@@ -469,7 +537,11 @@ fn spawn_one(
     {
         return;
     }
-    let mob = match spawn_mob(world, actor.name(), position, 0.0, SpawnCause::Spawned) {
+    let reference = ActorReference {
+        identifier: actor.name().into(),
+        event: event.clone(),
+    };
+    let mob = match spawn_mob_as(world, &reference, position, 0.0, SpawnCause::Spawned) {
         Ok(mob) => mob,
         Err(error) => {
             tracing::warn!(actor = actor.name(), %error, "natural spawn failed");
@@ -536,12 +608,12 @@ fn chunk_at(world: &World, pos: IVec3) -> Option<&ChunkData> {
     world.get::<ChunkData>(world.resource::<ChunkManager>().get_by_coords(cx, cz)?)
 }
 
-fn biome_at(world: &World, pos: IVec3) -> Option<u32> {
+pub(super) fn biome_at(world: &World, pos: IVec3) -> Option<u32> {
     let (x, y, z) = world_to_local_coords(pos.x, pos.y, pos.z);
     chunk_at(world, pos)?.inner.biome_at(x, y, z)
 }
 
-fn random_int(world: &mut World, bound: i32) -> i32 {
+pub(super) fn random_int(world: &mut World, bound: i32) -> i32 {
     world
         .resource_mut::<EntityRandom>()
         .0

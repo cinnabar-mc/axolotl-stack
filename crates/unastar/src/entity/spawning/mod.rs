@@ -6,7 +6,8 @@
 //! cycle, the world-generation pass and how brightness is derived), and
 //! `spawn_check.rs` the check each mob's native class runs at its spawn
 //! position. [`insomnia`] sends phantoms to players who do not sleep,
-//! [`wanderer`] the wandering trader.
+//! [`wanderer`] the wandering trader; [`delayed`] has the rules with a clock of
+//! their own, the pillager patrols.
 //!
 //! Population caps count the mobs of each `population_control` category in
 //! the 9 × 9 chunks around the spawning chunk, separately for mobs the cycle
@@ -16,6 +17,7 @@
 //! `minecraft:is_persistent`), so they despawn like any other.
 
 mod cycle;
+pub mod delayed;
 pub mod insomnia;
 mod position;
 pub mod rules;
@@ -105,5 +107,6 @@ pub fn install(world: &mut World) {
     );
     world.insert_resource(insomnia::InsomniaClock::compile(&rules));
     world.insert_resource(rules);
+    world.init_resource::<delayed::DelayClocks>();
     world.init_resource::<wanderer::TraderVisits>();
 }

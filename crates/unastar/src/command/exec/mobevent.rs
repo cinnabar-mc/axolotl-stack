@@ -6,9 +6,9 @@
 //! `commands.mobevent.eventSetToTrue|eventSetToFalse` (`…ButEventsDisabled`
 //! when events are off), always as a success.
 //!
-//! The wandering trader's visits (`entity::spawning::wanderer`) ask their
-//! switch. unastar runs none of the other events yet (no pillager patrols or
-//! dragon fight): their switches are kept and saved but change nothing.
+//! The wandering trader's visits (`entity::spawning::wanderer`) and the
+//! pillager patrols (`entity::spawning::delayed`) ask their switches. unastar
+//! has no dragon fight yet: that switch is kept and saved but changes nothing.
 
 use crate::command::prelude::*;
 use bevy_ecs::prelude::Resource;
@@ -46,6 +46,20 @@ impl Default for MobEvents {
             wandering_trader: true,
             ender_dragon: true,
         }
+    }
+}
+
+impl MobEvents {
+    /// Whether the event `id` may happen: its own switch and the one of all
+    /// events are on. Nothing else is an event.
+    pub fn allows(&self, id: &str) -> bool {
+        let on = match id {
+            "minecraft:pillager_patrols_event" => self.pillager_patrols,
+            "minecraft:wandering_trader_event" => self.wandering_trader,
+            "minecraft:ender_dragon_event" => self.ender_dragon,
+            _ => false,
+        };
+        self.enabled && on
     }
 }
 

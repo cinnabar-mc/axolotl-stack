@@ -55,6 +55,7 @@ mod open_door;
 mod owner;
 mod panda;
 mod path;
+mod patrol;
 mod pickup;
 pub(crate) mod play_dead;
 mod potion;
@@ -252,6 +253,8 @@ struct Deferred {
     caravans: Vec<(Entity, caravan::CaravanWork)>,
     /// Potions taken in hand and drunk.
     potions: Vec<(Entity, potion::PotionWork)>,
+    /// Members of a patrol whose target came near.
+    alarms: Vec<(Entity, patrol::Alarm)>,
     /// What traders hold up.
     interests: Vec<(Entity, interest::InterestWork)>,
     /// Crossbows being loaded.
@@ -429,6 +432,9 @@ pub fn tick_mob_ai(
     }
     for (entity, work) in deferred.potions.drain(..) {
         potion::finish(world, entity, work);
+    }
+    for (entity, alarm) in deferred.alarms.drain(..) {
+        patrol::alert(world, entity, &alarm);
     }
     for (entity, work) in deferred.interests.drain(..) {
         interest::finish(world, entity, work);
@@ -1252,6 +1258,9 @@ fn apply(world: &mut World, entity: Entity, output: Output, deferred: &mut Defer
     deferred
         .potions
         .extend(effects.potion.map(|work| (entity, work)));
+    deferred
+        .alarms
+        .extend(effects.alarm.map(|alarm| (entity, alarm)));
     deferred
         .interests
         .extend(effects.interest.map(|work| (entity, work)));

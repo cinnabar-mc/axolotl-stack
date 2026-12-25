@@ -1126,6 +1126,12 @@ impl GameServer {
                 .in_set(EntityLogicSet)
                 .after(crate::entity::spawning::natural_spawning),
         );
+        // Pillager patrols.
+        ecs.schedule_mut().add_systems(
+            crate::entity::spawning::delayed::spawn_delayed
+                .in_set(EntityLogicSet)
+                .after(crate::entity::spawning::natural_spawning),
+        );
         // The wandering trader's visits.
         ecs.schedule_mut().add_systems(
             crate::entity::spawning::wanderer::send_traders
