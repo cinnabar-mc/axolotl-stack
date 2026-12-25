@@ -3,6 +3,7 @@
     python tools/bds-sweep/actors_world.py make ours|bds FOLDER [SERVER_EXE]                 a flat world with every actor of `ZOO` twice: `FOLDER/worlds/zoo-ours` or `zoo-bds`
     python tools/bds-sweep/actors_world.py open ours|bds FOLDER WORLD [SERVER_EXE]           the server opens a copy of WORLD for 20 seconds: `WORLD-then-ours` or `WORLD-then-bds`
     python tools/bds-sweep/actors_world.py compare FOLDER WORLD COPY                         what each actor kept of its record, and whether it was in the game
+    python tools/bds-sweep/actors_world.py owners FOLDER WORLD                               BDS and pets whose `OwnerNew` names nobody: do they answer a player's hand, and what is saved
 
 Between the two sets 130 actors come and go, so that on BDS the second set's ids are past the 127th. FOLDER is one outside the repository. A scripted client (`BDS_SWEEP_BIN`)
 tames, dyes, leads and drops. `open` asks for each actor by its name or kind and keeps the answers in `FOLDER/COPY.json`.
@@ -197,6 +198,47 @@ def open_copy(which: str, folder: Path, world: str, exe: Path | None) -> None:
     print('opened', folder / 'worlds' / name)
 
 
+# What is written into `OwnerNew` first; the others keep theirs. A sitting pet stands up at its owner's empty hand, and at nobody else's.
+OWNERS = {'Rex1': -4_294_000_000, 'Tom1': 123_456_789_012, 'Tom2': -1}
+
+
+def owners(folder: Path, world: str) -> None:
+    import leveldb_append
+    patched = f'{world}-owners'
+    shutil.rmtree(folder / 'worlds' / patched, ignore_errors=True)
+    shutil.copytree(folder / 'worlds' / world, folder / 'worlds' / patched)
+    changes = {}
+    for key, value in leveldb_read.read_db(folder / 'worlds' / patched / 'db').items():
+        if key.startswith(b'actorprefix'):
+            kind, fields = le_nbt.read(value)[1]
+            name = le_nbt.plain((kind, fields)).get('CustomName')
+            if name in OWNERS:
+                changes[key] = le_nbt.write('', (kind, [(field, (le_nbt.LONG, OWNERS[name]) if field == 'OwnerNew' else tag) for field, tag in fields]))
+    leveldb_append.write(folder / 'worlds' / patched / 'db', changes)
+    pets = ('Rex1', 'Tom1', 'Rex2', 'Tom2')
+
+    def play(server: shared.Ours | shared.Theirs, address: str, y: int) -> None:
+        player = shared.client(address, folder / f'{patched}-client.log')
+        try:
+            time.sleep(12)
+            server.say(f'gamemode creative {PLAYER}', f'clear {PLAYER}', shared.order('select 0'))
+            for name in pets:
+                x, z = spot(list(ZOO).index(name[:-1]), int(name[-1]))
+                server.say(f'tp {PLAYER} {x + 1} {y + 3} {z - 0.5:.1f}')
+                time.sleep(3)
+                server.say(shared.order(f'interact-named {name}'))
+                time.sleep(2)
+        finally:
+            player.terminate()
+            player.wait()
+            time.sleep(3)
+    copy = f'{patched}-then-bds'
+    run('bds', folder, None, copy, patched, play)
+    before, after = records(folder / 'worlds' / patched), records(folder / 'worlds' / copy)
+    for name in pets:
+        print(name, {field: (before[name].get(field), after.get(name, {}).get(field, 'gone')) for field in ('OwnerNew', 'Sitting', 'IsTamed')})
+
+
 def run(which: str, folder: Path, exe: Path | None, name: str, of: str | None, play) -> None:
     kept = folder / 'worlds' / name
     shutil.rmtree(kept, ignore_errors=True)
@@ -264,11 +306,14 @@ def compare(folder: Path, world: str, copy: str) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('command', choices=['make', 'open', 'compare'])
+    parser.add_argument('command', choices=['make', 'open', 'compare', 'owners'])
     parser.add_argument('what', nargs='+')
     args = parser.parse_args()
     if args.command == 'compare':
         compare(Path(args.what[0]).resolve(), *args.what[1:3])
+        return
+    if args.command == 'owners':
+        owners(Path(args.what[0]).resolve(), args.what[1])
         return
     which, folder, *rest = args.what
     exe = Path(rest.pop()).resolve() if which == 'ours' else None
