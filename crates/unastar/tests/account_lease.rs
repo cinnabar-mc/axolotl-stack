@@ -63,6 +63,22 @@ async fn spawn(client: &mut ClientPlay) {
     send(client, SetLocalPlayerAsInitializedPacket::default()).await;
 }
 
+/// Have the console put five diamonds into the player's first slot, as often as it
+/// takes: the console finds the player only from the tick on in which it joined.
+async fn give(client: &mut ClientPlay, console: &std::sync::mpsc::Sender<String>, diamond: i16) {
+    let deadline = tokio::time::Instant::now() + TIMEOUT;
+    let command = format!("replaceitem entity {NAME} slot.hotbar 0 minecraft:diamond 5");
+    loop {
+        console.send(command.clone()).unwrap();
+        let shown = tokio::time::timeout(Duration::from_millis(500), shown(client, diamond));
+        if let Ok(count) = shown.await {
+            assert_eq!(count, 5);
+            return;
+        }
+        assert!(tokio::time::Instant::now() < deadline, "no diamonds came");
+    }
+}
+
 /// How many of `item` the next packet that shows some in the player's own
 /// inventory shows.
 async fn shown(client: &mut ClientPlay, item: i16) -> u16 {
@@ -103,7 +119,6 @@ fn an_account_plays_once_and_comes_back_with_what_it_left_with() {
     config.server.online_mode = false;
     config.server.default_gamemode = unastar::entity::components::GameMode::Survival;
     config.server.max_chunk_radius = 2;
-    config.server.operators = vec![NAME.into()];
     config.world = unastar::world::WorldConfig::void_spawn_platform(1);
     config.players.data_dir = directory.path().join("players");
     config.spawn_rules = vec![SpawnRule {
@@ -121,18 +136,15 @@ fn an_account_plays_once_and_comes_back_with_what_it_left_with() {
         let mut server = unastar::server::UnastarServer::new(Arc::new(config))
             .await
             .unwrap();
+        let (console, lines) = unastar::server::game::ConsoleCommands::channel();
+        server.set_console(lines);
         let server_task =
             tokio::spawn(async move { server.run().await.map_err(|e| e.to_string()) });
         let address: SocketAddr = format!("127.0.0.1:{port}").parse().unwrap();
         let account = uuid::Uuid::new_v4();
         let (mut first, diamond) = join(address, account).await.expect("the first login");
         spawn(&mut first).await;
-        let give = CommandRequestPacket {
-            command: "/give @s minecraft:diamond 5".into(),
-            ..Default::default()
-        };
-        send(&mut first, give).await;
-        assert_eq!(shown(&mut first, diamond).await, 5);
+        give(&mut first, &console, diamond).await;
 
         match join(address, account).await {
             Err(JolyneError::Disconnected(refusal)) => assert_eq!(

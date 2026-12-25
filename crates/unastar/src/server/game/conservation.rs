@@ -33,18 +33,28 @@ use jolyne::valentine::{
     ItemStackRequestPacketDataRequestDataActionsItem as Action, McpePacket, McpePacketArgs,
     McpePacketData, TypedClientNetIdstructItemStackRequestIdTagint32T0,
 };
+use rand::SeedableRng;
+use rand::rngs::StdRng;
 use requests::Offer;
 use tokio::sync::mpsc::Receiver;
 
 use super::blocks::set_block;
+use super::explosion::ExplosionRandom;
+use super::fire::FireRandom;
 use super::inventory::containers::Store;
+use super::random_ticks::RandomTickRandom;
 use super::{GameServer, PlayerSpawnData, ServerConfig};
 use crate::ecs::events::{EventBuffer, ServerEvent};
 use crate::entity::components::{
     ArmourInventory, ContainerWindows, GameMode, HeldSlot, Inventory, MainInventory, OffhandSlot,
     PlayerUi, RuntimeId, ScreenKind,
 };
+use crate::entity::mob::interaction::naming::CustomName;
+use crate::entity::mob::leash::Leashed;
+use crate::entity::mob::persistence::{encode_for_tests, restore_mob, unload_mob};
+use crate::entity::player_life::Dead;
 use crate::entity::player_life::respawn::{PlayerSpawnPoint, WorldSpawn, standing_in};
+use crate::entity::riding::{Riders, Riding};
 use crate::entity::systems::BlockSource;
 use crate::entity::{EntityRandom, PLAYER_EYE_HEIGHT};
 use crate::item::ItemStack;
@@ -53,6 +63,7 @@ use crate::storage::PlayerData;
 use crate::world::chunk::Chunk;
 use crate::world::ecs::{ChunkData, ChunkManager, ChunkPosition, ChunkStateFlags, ChunkViewers};
 use crate::world::rules::GameRules;
+use crate::world::weather::cycle::WeatherRandom;
 use jolyne::valentine::EnumsContainerEnumName as Name;
 use steps::{GROUND, INSIDE, WALL};
 
@@ -82,6 +93,18 @@ impl Seat {
     fn uuid(&self) -> uuid::Uuid {
         uuid::Uuid::from_u128(u128::from(self.session))
     }
+}
+
+/// Every random source the room can reach starts from `seed`, so that a failure
+/// comes back. (The unique ids of saved mobs are random on purpose; nothing
+/// depends on them.)
+fn seed_everything(world: &mut World, seed: u64) {
+    let random = || StdRng::seed_from_u64(seed);
+    world.insert_resource(EntityRandom::seeded(seed));
+    world.insert_resource(ExplosionRandom::seeded(seed));
+    world.insert_resource(RandomTickRandom(random()));
+    world.insert_resource(FireRandom(random()));
+    world.insert_resource(WeatherRandom(random()));
 }
 
 /// The account a session proves, by which it is an operator.
@@ -155,7 +178,7 @@ impl Room {
         world
             .resource_mut::<ChunkManager>()
             .insert(ChunkPosition::new(0, 0), chunk);
-        world.insert_resource(EntityRandom::seeded(seed));
+        seed_everything(world, seed);
         world.insert_resource(WorldSpawn(standing_in(START)));
         world.resource_mut::<GameRules>().do_mob_spawning = false;
         let seats = (1..=players)
@@ -195,6 +218,7 @@ impl Room {
     fn join(&mut self, seat: usize) {
         let (tx, rx) = tokio::sync::mpsc::channel(1 << 14);
         let seat = &mut self.seats[seat];
+        let first = seat.record.is_none();
         let player = self
             .server
             .spawn_player(PlayerSpawnData {
@@ -209,6 +233,10 @@ impl Room {
                 chunk_radius: 0,
             })
             .expect("a record the server wrote can be read");
+        if first {
+            // The offers of the enchanting table; later its record has them.
+            self.server.set_enchanting_seed(player, seat.session as u32);
+        }
         seat.player = Some(player);
         seat.outbound = Some(rx);
         self.server
@@ -277,8 +305,12 @@ impl Room {
         self.world().block_at(pos).expect("inside the room")
     }
 
-    /// What was saved of the room loads into a server that knows nothing of it.
+    /// What was saved of the room loads into a server that knows nothing of it:
+    /// the blocks with what they hold, and the mobs. (Items on the ground are
+    /// not saved, so they stay as they are; so do mobs that somebody rides or
+    /// leads, who would have to be loaded with them.)
     fn reload(&mut self) {
+        self.reload_mobs();
         let chunk = self.chunk;
         let world = self.world();
         let data = world
@@ -288,6 +320,24 @@ impl Room {
         world.insert_resource(super::containers::BlockContainers::default());
         world.insert_resource(super::jukebox::Jukeboxes::default());
         world.entity_mut(chunk).insert(data);
+    }
+
+    fn reload_mobs(&mut self) {
+        type Alone = (
+            With<CustomName>,
+            Without<Dead>,
+            Without<Riders>,
+            Without<Riding>,
+            Without<Leashed>,
+        );
+        let world = self.world();
+        let mut mobs = world.query_filtered::<Entity, Alone>();
+        let mobs: Vec<Entity> = mobs.iter(world).collect();
+        for mob in mobs {
+            let record = encode_for_tests(world, mob);
+            unload_mob(world, mob);
+            restore_mob(world, &record).expect("a mob the server wrote can be read");
+        }
     }
 
     fn stack(&mut self, item: &str, count: u8) -> ItemStack {

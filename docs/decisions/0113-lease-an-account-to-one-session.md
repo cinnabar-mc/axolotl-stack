@@ -30,7 +30,7 @@ which has the same life: a join that fails drops it, a player that leaves gives 
 ### Consequences
 
 - Good, because a record is never read while an older session can still change it, whatever saves it (the leave save, the
-  autosave of PR #145, the final save).
+  autosave of decision 0073, the final save).
 - Good, because nothing waits: neither the tick loop nor a connection task holds anything while it waits for the other.
 - Bad, because a player whose connection broke is refused until the server notices that the old one is gone.
 - Bad, because we do not know which of the two sessions BDS ends (question D10 in

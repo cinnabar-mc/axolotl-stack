@@ -106,11 +106,13 @@ impl Census {
             self.add(place, &name.0, i64::from(count.0) * times);
             times *= i64::from(count.0);
         }
-        // A flower pot keeps its plant as a block.
-        if let Some(NBTTag::Compound(plant)) = compound.0.get("PlantBlock")
-            && let Some(NBTTag::String(name)) = plant.0.get("name")
-        {
-            self.add(place, &name.0, times);
+        // A flower pot keeps its plant as a block, a piston what it moves.
+        for block in ["PlantBlock", "movingBlock"] {
+            if let Some(NBTTag::Compound(block)) = compound.0.get(block)
+                && let Some(NBTTag::String(name)) = block.0.get("name")
+            {
+                self.add(place, &name.0, times);
+            }
         }
         for value in compound.0.values() {
             match value {

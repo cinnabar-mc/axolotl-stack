@@ -333,6 +333,10 @@ impl Play {
             return None;
         }
         let name = &BlockRegistry::vanilla().get_by_runtime_id(state)?.string_id;
+        // Nobody can break a block in motion.
+        if name == "minecraft:moving_block" {
+            return None;
+        }
         if matches!(name.as_str(), "minecraft:gold_block" | "minecraft:glass")
             && let Some((kind, units)) = worth(name)
         {

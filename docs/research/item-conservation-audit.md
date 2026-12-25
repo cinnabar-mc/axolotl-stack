@@ -1,7 +1,8 @@
 # Item conservation audit
 
 Every way we know in which items, experience, the contents of blocks or what mobs carry could double or get lost in
-unastar, read from the code of `join/wave-3` on 2026-12-24 together with the autosave of PR #145. By
+unastar, read from the code of `join/wave-3` on 2026-12-24 together with the autosave
+([decision 0073](../decisions/0073-autosave-in-budgeted-passes.md)). By
 [decision 0111](../decisions/0111-switch-exploits-off-by-default-never-allow-force-op.md), a duplication that is only ours
 is a bug and gets no switch. Whether BDS 1.26.51 has one of them too is not measured for any row. "D" numbers are the
 questions to it in [technical-behaviours-to-confirm.md](technical-behaviours-to-confirm.md).
@@ -13,10 +14,10 @@ compiled or run when this was written, so "sound" below means "no way found by r
 
 `crates/unastar/src/server/game/conservation/` has two halves. `steps.rs` turns a seed into a list of steps: plain text
 that knows nothing of our types and can be a file. `driver.rs` plays a list in a room with containers, stations, a hopper
-line, a dropper, a dispenser, a frame, a lectern, a jukebox, a campfire, a flower pot, a hive and animals, all built by
-commands. Up to six things happen in one tick, half of the time all at the same block: moves, splits, swaps, drops, crafts,
+line, a dropper, a dispenser, a piston under a barrel, a frame, a lectern, a jukebox, a campfire, a flower pot, a hive and
+animals, all built by commands. Up to six things happen in one tick, half of the time all at the same block: moves, splits, swaps, drops, crafts,
 grinding, renaming, enchanting, clicks, breaks, eating, drinking, saddling, shearing, leading, milking, bartering, and between
-them explosions, deaths, respawns, leaves, joins and a reload of the saved chunk. Some requests are hostile: wrong stack ids,
+them explosions, deaths, respawns, leaves, joins and a reload of what is saved of blocks and mobs. Some requests are hostile: wrong stack ids,
 absurd amounts, crafts that do not pay or take their result twice.
 
 After every tick all items are counted, those in blocks from the chunk's saved form. Items that recipes turn into each other
@@ -29,8 +30,9 @@ tick. A failure names the seed, the tick, its steps, and where the items were an
 | Long run | `cargo test -p unastar --lib nothing_is_doubled_or_lost_in_a_long_run -- --ignored --nocapture`; `CONSERVATION_SEED`, `_RUNS` and `_STEPS` change it |
 | Lists for BDS, each with what it leads to here | `cargo test -p unastar --lib write_down_what_the_steps_lead_to -- --ignored --nocapture`; `CONSERVATION_OUT` is the folder, `CONSERVATION_LIST` plays a list from a file instead |
 
-It does not play brewing, looms, smithing, bows, pistons, endermen, creative mode, real storage or a kill of the server. It
-holds the despawn timer back and does not count loot, tools or experience. It breaks blocks with the event an approved break
+It does not play brewing, looms, smithing, bows, endermen, creative mode, real storage or a kill of the server; the tests of
+the autosave have kills. A reload leaves items on the ground as they are, since they are not saved at all, and mobs somebody
+rides or leads. The test holds the despawn timer back and does not count loot, tools or experience. It breaks blocks with the event an approved break
 sends, and moves players by `/tp`, not by movement input. The generator does not see what its steps lead to, so part of them
 do nothing; the end of a run says how many of each kind could be done.
 
@@ -59,7 +61,8 @@ there, BDS's half is not.
 `seed-7.steps` starts with `format 1`, `seed 7` and `players Player1 Player2 Player3`. Every other line is `TICK WHO ACTION`;
 empty lines and lines with `#` mean nothing. Ticks never go back, and lines of one tick are sent in their order within one
 server tick. `server` is the console: its lines set the room up and have ticks to themselves. A list for both servers acts
-every fourth tick, so that a client has heard of one step before the next, and keeps who left away for 20 seconds or more.
+every fourth tick, so that a client has heard of one step before the next. In it who left stays away for 20 seconds or more,
+one player at a time, and does nothing for 4 seconds after its `join`.
 The last line, `server settle`, comes when everything has come to rest.
 
 A client looks up what a step names in what its server told it, and leaves the step out if it finds nothing. Our server's
@@ -144,18 +147,20 @@ chunk loaded when the set-up fills it.
 | A mob saved with an item it is about to put on, or a piglin that owes a trade | Both were gone after loading | Unknown, D11 | `what_a_mob_has_between_its_hands_is_saved_with_it` |
 | A jukebox nobody used since the server started | Its disc was gone when it broke | Unlikely, D16 | `a_jukebox_gives_its_disc_back_after_a_restart` |
 | A flower pot that breaks | Its plant was gone | Unlikely, D16 | `a_flower_pot_gives_its_plant_back` |
+| A chest that a piston moves is blown up | It was gone with all it held; now a blast leaves a block in motion, which lands | Unknown, D21 | `a_chest_in_motion_outlasts_a_blast` |
+| A connection task that panics | The player stayed in the world and its account taken until a restart; now its end is reported like any other | No | `a_connection_task_that_panics_still_says_goodbye` |
+| A server that stops before the mobs of a loaded chunk were restored | Their records were deleted, with what they carry. Closed by the autosave, which writes waiting actors back | Unknown | `stored_mobs_waiting_to_be_restored_are_not_deleted` |
 | A request that leaves some of what a craft, a station or a trade made | The rest was gone; now the request is refused and nothing changes | Possible, D15 | `a_craft_that_leaves_some_of_its_output_changes_nothing`, `a_trade_that_leaves_its_output_is_refused` |
 
 ## Open
 
 | Case | What happens | What to do |
 |---|---|---|
-| Items and experience on the ground, falling blocks, arrows and other projectiles when the server stops | Lost. While only their chunk is unloaded they stay in memory, and items go on ageing | After #145: `snapshot_chunks` in `entity/mob/persistence` picks actors with `MobKind` or `LeashKnot`. Let it pick these too, each with its own encoder, despawn them with their chunk as mobs are, and restore them by identifier in `restore_actors_of_chunk`, which keeps them as foreign records today. Measure BDS's records first (D11) |
-| A player leaves, then the server is killed | The leave save writes the player alone. An item it took from a chest or was handed since the last pass is there twice, one it put away is gone. #145 shortens the time to its interval and says so in its decision | On top of #145: a leave copies the changed chunks and the other players in its own tick, as the closing tick of a pass does, at most once every few seconds so that joining and leaving is no load. The account's lease is given back when those writes ended (D12) |
-| A kill during a pass or the final save | A few ticks in which chunks and players differ | Accepted and described by #145 (D8) |
+| Items and experience on the ground, falling blocks, arrows and other projectiles when the server stops | Lost. While only their chunk is unloaded they stay in memory, and items go on ageing | `snapshot_chunks` in `entity/mob/persistence` picks actors with `MobKind` or `LeashKnot`. Let it pick these too, each with its own encoder, despawn them with their chunk as mobs are, and restore them by identifier in `restore_actors_of_chunk`, which keeps them as foreign records today. Measure BDS's records first (D11) |
+| A player leaves, then the server is killed | The leave saves the player alone. An item it took from a chest or was handed since the last pass is there twice, one it put away is gone, until the next pass has ended: a minute at most, and decision 0073 says so. `what_a_leaver_put_away_or_took_is_stored_once_after_the_next_pass` holds; the same test with the kill at once is ignored, as it fails | A leave copies the changed chunks and the other players in its own tick, as the closing tick of a pass does, at most once every few seconds so that joining and leaving is no load. The account's lease is given back when those writes ended (D12) |
+| A kill during a pass or the final save | A few ticks in which chunks and players differ | Accepted and described by decision 0073 (D8) |
 | The leave save fails (full disk) | The player is despawned with the old record on disk, so its next join starts from that | Keep the record in memory by account, try again with every autosave pass, and give it to the next join before the stored one |
 | `players.save_on_disconnect = false` | The next join starts from the last autosave or shutdown | Drop the setting, or name the consequence beside it |
-| A server that stops before the mobs of a loaded chunk were restored | `snapshot_chunks` lists them as gone and their records are deleted, with what they carry | Closed by #145, which writes waiting actors back |
 | A block that a piston moves when the server stops or its chunk unloads | It stays a moving block, and a chest keeps its contents where nobody gets at them | When a chunk loads, turn each `MovingBlock` actor into its `movingBlock` state and put its `movingEntity` there; `Pistons::end_due` already leaves such a cell alone. Needs a block state from its tag, the inverse of `block_actors::block_tag` (D17) |
 | A mob that turns into another one | A saddle is gone, and so is picked-up equipment where the pack does not ask to keep it (stray to skeleton) | Follows the pack as far as it says; measure D18 before changing it |
 | A container window of a player that walks away | It stays open at any distance while the chunk is loaded. Nothing doubles, but items travel | Measure the distance (D13) |

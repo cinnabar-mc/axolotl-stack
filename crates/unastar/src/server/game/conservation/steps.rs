@@ -107,6 +107,8 @@ pub(super) struct Shape {
     pub pace: u32,
     /// How many steps a player that left stays away.
     pub away: Range<u32>,
+    /// How many steps a player that joins does nothing.
+    pub joining: u32,
     /// Whether what was saved is loaded again in the middle of it.
     pub reloads: bool,
 }
@@ -119,6 +121,7 @@ impl Shape {
             steps,
             pace: 1,
             away: 1..20,
+            joining: 0,
             reloads: true,
         }
     }
@@ -132,6 +135,7 @@ impl Shape {
             steps: 400,
             pace: 4,
             away: 100..140,
+            joining: 20,
             reloads: false,
         }
     }
@@ -214,7 +218,7 @@ impl Fixture {
     }
 }
 
-static FIXTURES: [Fixture; 21] = [
+static FIXTURES: [Fixture; 23] = [
     fixture(3, 0, 3, "chest", CHEST),
     fixture(3, 0, 6, "barrel", BARREL),
     fixture(
@@ -260,6 +264,9 @@ static FIXTURES: [Fixture; 21] = [
     fixture(12, 0, 6, "dropper", NINE).states(r#"["facing_direction"=5]"#),
     fixture(13, 0, 6, "chest", CHEST),
     fixture(12, 0, 9, "dispenser", NINE).states(r#"["facing_direction"=4]"#),
+    // A piston lifts a barrel and lets it down.
+    fixture(9, 0, 14, "sticky_piston", NONE).states(r#"["facing_direction"=1]"#),
+    fixture(9, 1, 14, "barrel", BARREL),
     fixture(12, 0, 12, "soul_campfire", NONE).takes(&["potato"]),
     fixture(13, 0, 1, HIVE, NONE)
         .states(r#"["honey_level"=5]"#)
@@ -267,8 +274,8 @@ static FIXTURES: [Fixture; 21] = [
 ];
 
 const HIVE: &str = "beehive";
-/// Blocks that throw what is in them when power reaches them.
-const THROWERS: [[i32; 3]; 2] = [[12, GROUND, 6], [12, GROUND, 9]];
+/// Where power reaches the dropper, the dispenser and the piston.
+const POWER: [[i32; 3]; 3] = [[12, GROUND + 1, 6], [12, GROUND + 1, 9], [10, GROUND, 14]];
 
 /// A mob or vehicle the room is kept with, by its name tag.
 struct Beast {
@@ -419,19 +426,20 @@ pub(super) fn generate(shape: &Shape) -> List {
         step: 0,
         tick: 0,
         piglin: 0,
+        joins: Vec::new(),
         moves: Vec::new(),
         acts: Vec::new(),
         later: Vec::new(),
         players: NAMES.map(|_| Player {
             away: false,
-            eats: 0,
+            busy: 0,
             window: NONE,
         }),
         steps: Vec::new(),
     };
     writer.build();
     for step in 0..shape.steps {
-        if step % ROUND == 0 {
+        if step.is_multiple_of(ROUND) {
             writer.restock(step / ROUND);
         }
         writer.play();
@@ -446,9 +454,9 @@ pub(super) fn generate(shape: &Shape) -> List {
 
 struct Player {
     away: bool,
-    /// The step until which it only eats: whoever does something else meanwhile
-    /// never finishes.
-    eats: u32,
+    /// The step until which it starts nothing new: it eats, which whoever does
+    /// something else meanwhile never finishes, or it is still joining.
+    busy: u32,
     /// What the screen it probably has open shows beside its own slots; empty
     /// without a screen.
     window: Window,
@@ -469,7 +477,9 @@ struct Writer<'a> {
     tick: u32,
     /// When the piglin was last a new one.
     piglin: u32,
-    /// This step's lines: first where players go, then what they do.
+    /// This step's lines: first who joins, then where players go, then what they
+    /// do.
+    joins: Vec<usize>,
     moves: Vec<(usize, String)>,
     acts: Vec<(usize, String)>,
     later: Vec<Later>,
@@ -586,7 +596,8 @@ impl Writer<'_> {
             // Until the dead are gone and a new one can come.
             self.tick += 25;
         }
-        if round % FRESH == 0 {
+        let fresh = round.is_multiple_of(FRESH);
+        if fresh {
             self.server("/clear @a");
             self.server("/kill @e[type=item]");
         }
@@ -608,7 +619,7 @@ impl Writer<'_> {
             if self.players[who].away {
                 continue;
             }
-            let given: Vec<_> = if round % FRESH == 0 {
+            let given: Vec<_> = if fresh {
                 SUPPLIES.iter().collect()
             } else {
                 (0..4).map(|_| self.rng.pick(&SUPPLIES)).collect()
@@ -628,7 +639,7 @@ impl Writer<'_> {
             let who = self.rng.below(PLAYERS as u32) as usize;
             let fixture = focus.unwrap_or_else(|| self.rng.pick(&FIXTURES));
             let player = &self.players[who];
-            if !player.away && player.eats <= self.step {
+            if !player.away && player.busy <= self.step {
                 self.choose(who, fixture);
             }
         }
@@ -647,9 +658,10 @@ impl Writer<'_> {
         } in due
         {
             if action == "join" {
+                self.joins.push(who);
                 self.players[who].away = false;
-            }
-            if !self.players[who].away {
+                self.players[who].busy = step + self.shape.joining;
+            } else if !self.players[who].away {
                 self.act(who, near, action);
             }
         }
@@ -658,6 +670,9 @@ impl Writer<'_> {
     fn end_step(&mut self) {
         // A tick ahead, if there is one between two steps.
         let early = self.tick - (self.shape.pace - 1).min(1);
+        for who in std::mem::take(&mut self.joins) {
+            self.line(early, NAMES[who], "join".to_owned());
+        }
         for (who, action) in std::mem::take(&mut self.moves) {
             self.line(early, NAMES[who], action);
         }
@@ -736,11 +751,12 @@ impl Writer<'_> {
                 let dead = 2 + self.rng.below(9);
                 self.later(dead, who, None, "respawn");
             }
-            93 => {
+            // One at a time: it takes two to want the same thing.
+            93 if self.players.iter().all(|player| !player.away) => {
                 self.act(who, None, "leave");
                 self.players[who] = Player {
                     away: true,
-                    eats: 0,
+                    busy: 0,
                     window: NONE,
                 };
                 let Range { start, end } = self.shape.away;
@@ -859,18 +875,18 @@ impl Writer<'_> {
         let done = 2 + MEAL_TICKS / self.shape.pace;
         self.later(done, who, None, "finish-use");
         if self.rng.chance(75) {
-            self.players[who].eats = self.step + done;
+            self.players[who].busy = self.step + done;
         }
     }
 
-    /// Power for a dropper or dispenser, for one step.
+    /// Power for something, for a few steps.
     fn power(&mut self, who: usize) {
-        let [x, y, z] = *self.rng.pick(&THROWERS);
-        let above = block([x, y + 1, z]);
-        let on = format!("run /setblock {above} redstone_block keep");
+        let at = block(*self.rng.pick(&POWER));
+        let on = format!("run /setblock {at} redstone_block keep");
         self.act(who, None, on);
-        let off = format!("run /fill {above} {above} air replace redstone_block");
-        self.later(1, who, None, off);
+        let off = format!("run /fill {at} {at} air replace redstone_block");
+        let lasts = 1 + self.rng.below(5);
+        self.later(lasts, who, None, off);
     }
 
     /// Any slot of the open screen, seldom one of another screen or under a

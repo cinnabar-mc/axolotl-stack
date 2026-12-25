@@ -107,6 +107,7 @@ What BDS 1.26.51 really duplicates, so that each one can be left out knowingly o
 | D18 | A saddled pig struck by lightning, and a mob with picked-up equipment that turns into another one: what drops, what goes along | open |
 | D19 | Two endermen and one block, two mobs and one item, a mob that dies in the tick it picks something up | open |
 | D20 | What stays of a furnace's stored experience and of a brewing stand's fuel when they break, and whether brewing with dragon's breath leaves a bottle | open |
+| D21 | A chest that a piston is moving when an explosion reaches it: whether the chest or what it holds is left, and where | open |
 
 ## Known differences that are ours on purpose
 

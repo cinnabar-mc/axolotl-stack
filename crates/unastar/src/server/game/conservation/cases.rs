@@ -12,6 +12,7 @@ use jolyne::valentine::types::{
 };
 
 use super::{GROUND, Room, Slot, in_room, slot, state, take};
+use crate::command::{CommandSource, execute};
 use crate::ecs::events::{EventBuffer, ServerEvent};
 use crate::entity::components::{Health, MainInventory, PlayerUi, ScreenKind};
 use crate::entity::definition::apply_pending_definitions;
@@ -241,6 +242,39 @@ fn a_chest_that_goes_in_the_tick_of_a_request_gives_its_items_once() {
             assert_eq!(room.total("gold"), GOLD, "blown up: {blown_up}");
         });
     }
+}
+
+/// While a piston moves a chest, its contents are only in the actor of the block
+/// in motion. A blast took that block, and all of them with it.
+#[test]
+fn a_chest_in_motion_outlasts_a_blast() {
+    in_room(1, 9, |room| {
+        for command in [
+            r#"/setblock 4 64 4 piston ["facing_direction"=1]"#,
+            "/setblock 4 65 4 chest",
+            "/replaceitem block 4 65 4 slot.container 0 gold_ingot 12",
+            "/setblock 5 64 4 redstone_block",
+        ] {
+            let output = execute(room.world(), CommandSource::server(), command);
+            assert!(output.is_success(), "{command}");
+        }
+        let moving = state("minecraft:moving_block");
+        let above = AT + IVec3::Y * 2;
+        for _ in 0..10 {
+            if room.block(above) == moving {
+                break;
+            }
+            room.tick();
+        }
+        assert_eq!(room.block(above), moving, "the piston lifts the chest");
+        assert_eq!(room.total("gold"), GOLD);
+        room.blow_it_up();
+        for _ in 0..5 {
+            room.tick();
+        }
+        assert_eq!(room.block(above), state("minecraft:chest"));
+        assert_eq!(room.total("gold"), GOLD);
+    });
 }
 
 /// A saddle goes on with the first click and comes off with the second, in one
