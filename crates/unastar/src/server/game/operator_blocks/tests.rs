@@ -203,6 +203,7 @@ fn an_impulse_block_waits_its_delay() {
     bench.command_block(HERE, 1);
     bench.send(CommandBlockUpdatePacket {
         tick_delay: 30,
+        execute_on_first_tick: false,
         ..edit(HERE, IMPULSE, &mark())
     });
     bench.0.set(HERE + IVec3::X, "minecraft:redstone_block");
