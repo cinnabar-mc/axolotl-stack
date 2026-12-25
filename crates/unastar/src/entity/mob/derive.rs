@@ -10,8 +10,13 @@ use jolyne::valentine::actor_flags;
 
 use super::MobKind;
 use super::archetype::MobArchetype;
-use super::components::{AutoStepConfig, FloatNavigation, WalkNavigationConfig};
-use crate::entity::components::{AirSupply, Health, PhysicsBody};
+use super::components::{
+    AutoStepConfig, BlockClimber, FloatNavigation, SlowdownImmunity, StandsOnPowderSnow,
+    WalkNavigationConfig,
+};
+use super::environment::exposure::{Freezing, walks_on_powder_snow};
+use super::gear::MobEquipment;
+use crate::entity::components::{AirSupply, BlockTraits, Health, PhysicsBody};
 use crate::entity::definition::DefinitionState;
 use crate::entity::definition::attributes::{ActorAttributes, AttributeValue};
 use crate::entity::definition::components::{
@@ -39,6 +44,16 @@ type DeriveInputs<'a> = (
     Option<&'a WaterMovementConfig>,
     Option<&'a AirSupply>,
     Option<&'a EffectModifiers>,
+    BlockInputs<'a>,
+);
+
+/// What decides how the mob meets blocks, and its cold.
+type BlockInputs<'a> = (
+    Option<&'a BlockClimber>,
+    Option<&'a StandsOnPowderSnow>,
+    Option<&'a SlowdownImmunity>,
+    Option<&'a MobEquipment>,
+    Option<&'a Freezing>,
 );
 
 /// Derived state of one mob from its composition.
@@ -52,6 +67,7 @@ struct Derived {
     gravity: bool,
     collision: bool,
     can_walk: bool,
+    can_swim: bool,
     health: Option<(f32, f32)>,
     movement: Option<f32>,
     /// The authored underwater speed; `None` keeps the native one.
@@ -76,7 +92,9 @@ fn derive(
         water,
         air,
         modifiers,
+        (climber, light, immunity, gear, cold),
     ): DeriveInputs<'_>,
+    flags: &ActorFlags,
 ) -> Derived {
     let scale = scale.map_or(1.0, |s| s.value);
     // Published rule: negative collision dimensions count as zero.
@@ -93,6 +111,12 @@ fn derive(
     if !gravity {
         body.gravity = 0.0;
     }
+    body.blocks = BlockTraits {
+        climbs: flags.get(actor_flags::CANCLIMB) == Ok(true),
+        climbs_scaffolding: climber.is_some(),
+        stands_on_powder_snow: light.is_some() || walks_on_powder_snow(gear),
+        slowdown_immunity: immunity.map_or_else(Default::default, |immunity| immunity.0),
+    };
     // The `HAS_COLLISION` flag and the body agree: no collision lets the
     // body through blocks.
     body.collides = has_collision;
@@ -113,11 +137,17 @@ fn derive(
         gravity,
         collision: has_collision,
         can_walk: walk.is_some_and(|w| w.can_walk) || floats.is_some_and(|f| f.can_walk),
+        // Every one of the 110 retained BDS 1.26.51 summons has the flag
+        // exactly when its navigation can swim.
+        can_swim: walk.is_some_and(|w| w.can_swim),
         health: health.map(|h| (h.current, h.max)),
         movement: movement.map(|m| m.value),
         underwater: underwater.map(|u| u.value),
         air: air.map(|a| (a.current_ticks as i16, a.max_ticks as i16)),
-        modifiers: modifiers.cloned().unwrap_or_default(),
+        modifiers: modifiers
+            .cloned()
+            .unwrap_or_default()
+            .with_cold(cold.copied()),
     }
 }
 
@@ -138,6 +168,7 @@ fn store(
         (actor_flags::HAS_GRAVITY, derived.gravity),
         (actor_flags::HAS_COLLISION, derived.collision),
         (actor_flags::CANWALK, derived.can_walk),
+        (actor_flags::CANSWIM, derived.can_swim),
     ] {
         flags.update(flag, on).expect("catalogue flag index");
     }
@@ -203,20 +234,23 @@ type DeriveOutputs<'a> = (
     &'a mut ActorAttributes,
 );
 
-/// Changes that require re-deriving a mob's state.
+/// Changes that require re-deriving a mob's state. Flags count too: a
+/// system may set one (`ONFIRE`) and leave the actor data to this step.
 type DeriveTrigger = Or<(
     Changed<DefinitionState>,
     Changed<Health>,
     Changed<AirSupply>,
+    Changed<ActorFlags>,
+    Changed<MobEquipment>,
 )>;
 
 /// System: re-derive body, flags, metadata and attributes of mobs whose
-/// composition, health or air changed. Runs right after the definition
-/// apply barrier, before physics.
+/// composition, health, air, flags or equipment changed. Runs right after
+/// the definition apply barrier, before physics.
 pub fn derive_mob_state(mut mobs: Query<(DeriveInputs<'_>, DeriveOutputs<'_>), DeriveTrigger>) {
     for (inputs, (mut body, mut flags, mut metadata, mut attributes)) in &mut mobs {
         let archetype = Arc::clone(&inputs.0.0);
-        let derived = derive(inputs);
+        let derived = derive(inputs, &flags);
         store(
             &archetype,
             &derived,
@@ -262,7 +296,7 @@ pub(crate) fn derive_entity(world: &mut World, entity: Entity) {
         query.get_mut(world, entity)
     {
         let archetype = Arc::clone(&inputs.0.0);
-        let derived = derive(inputs);
+        let derived = derive(inputs, &flags);
         store(
             &archetype,
             &derived,

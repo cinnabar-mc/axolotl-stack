@@ -20,6 +20,7 @@ pub mod commands;
 pub mod creative;
 pub mod enchantable;
 pub mod equipment;
+pub mod fire;
 pub mod fuel;
 pub mod game_rules;
 pub mod give;
@@ -46,6 +47,7 @@ pub mod source;
 pub mod spawn_rules;
 pub mod stations;
 pub mod types;
+pub mod utility_blocks;
 
 pub use pmmp::*;
 pub use source::*;

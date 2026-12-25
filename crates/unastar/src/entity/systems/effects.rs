@@ -1,22 +1,9 @@
-//! Air supply, fire and damage-immunity timers of living entities (status
-//! effects are `entity::effects`).
+//! Fire and damage-immunity timers of living entities (status effects are
+//! `entity::effects`, a mob's air `entity::mob::environment`).
 
 use bevy_ecs::prelude::*;
 
 use crate::entity::components::*;
-
-/// System: Tick air supply for entities underwater.
-pub fn tick_air_supply(mut query: Query<(&Position, &mut AirSupply, &mut Health), With<Living>>) {
-    // TODO: Check if head is in water block
-    // For now, assume not underwater
-    for (_position, mut air_supply, mut _health) in query.iter_mut() {
-        let is_underwater = false; // TODO: Block check
-        let drowning = air_supply.tick(is_underwater);
-        if drowning {
-            // TODO: Apply drowning damage
-        }
-    }
-}
 
 /// Living entities other than mobs (mobs burn through `mob::combat::fire`).
 type NonMobLiving = (With<Living>, Without<crate::entity::mob::MobKind>);

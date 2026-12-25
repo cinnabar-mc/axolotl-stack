@@ -10,6 +10,15 @@
 //! draw-to-power curve `(f² + 2f) / 3` (f = seconds drawn, at least 0.1, at
 //! most 1) is a public reference recorded in `docs/quirks/bds.md`.
 //!
+//! Both shoot the first arrow the player has, the off hand before the
+//! inventory, plain or tipped; a tipped arrow keeps its data value on the
+//! projectile, in the loaded crossbow and when it is picked up again.
+//! Infinity spares plain arrows only. Power, Punch, Flame and Piercing ride
+//! on the arrow (`entity::projectile::enchanted`), Quick Charge shortens the
+//! loading ([`load_ticks`]) and Multishot shoots two more arrows beside the
+//! first ([`MULTISHOT_YAWS`]). Those rules are unmeasured (Minecraft Wiki).
+//! Firework rockets are not loaded: their actor cannot spawn yet.
+//!
 //! Tridents are not thrown yet: the server only spawns actors whose
 //! `AddActor` shape was measured from BDS, and `minecraft:thrown_trident`
 //! is missing from the retained summon capture.
@@ -22,6 +31,7 @@ use super::{ItemUsing, held, set_slot, start_using, stop_using, used_ticks};
 use unastar_rules::ids::Enchantment;
 
 use crate::entity::components::{GameMode, MainInventory, OffhandSlot};
+use crate::entity::projectile::enchanted::ArrowEnchants;
 use crate::entity::projectile::{LaunchSpec, launch_with};
 use crate::item::ItemStack;
 use crate::item::enchant::{item_tag, with_item_tag};
@@ -34,6 +44,11 @@ const BOW_SPEED: f64 = 3.0;
 const CROSSBOW_SPEED: f64 = 3.15;
 /// Ticks a crossbow takes to load.
 pub const CROSSBOW_LOAD_TICKS: u64 = 25;
+/// Ticks Quick Charge takes off per level (Minecraft Wiki: 0.25 seconds).
+const QUICK_CHARGE_TICKS: u64 = 5;
+/// The degrees each arrow of a Multishot is turned by; only the first can be
+/// picked up again (Minecraft Wiki "Multishot").
+static MULTISHOT_YAWS: [f32; 3] = [0.0, -10.0, 10.0];
 
 /// An item used by drawing and releasing (or, for the crossbow, charging).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -67,28 +82,41 @@ fn creative(world: &World, player: Entity) -> bool {
     world.get::<GameMode>(player) == Some(&GameMode::Creative)
 }
 
-/// Where a plain arrow is: the offhand first, then the main inventory.
+/// Where an arrow is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Ammo {
     Offhand,
     Main(usize),
 }
 
-fn find_arrow(world: &World, player: Entity) -> Option<Ammo> {
-    let plain = |s: &ItemStack| s.item_id() == ARROW && s.damage == 0 && s.count > 0;
-    if world
+/// The first arrow `player` has and its data value (0 plain, a tipped
+/// arrow's its potion's plus one): the offhand, then the main inventory.
+fn find_arrow(world: &World, player: Entity) -> Option<(Ammo, i16)> {
+    let arrow = |s: &ItemStack| (s.item_id() == ARROW && !s.is_empty()).then_some(s.damage);
+    if let Some(aux) = world
         .get::<OffhandSlot>(player)
-        .is_some_and(|offhand| plain(&offhand.0))
+        .and_then(|offhand| arrow(&offhand.0))
     {
-        return Some(Ammo::Offhand);
+        return Some((Ammo::Offhand, aux));
     }
     world
         .get::<MainInventory>(player)?
         .0
         .slots()
         .iter()
-        .position(plain)
-        .map(Ammo::Main)
+        .enumerate()
+        .find_map(|(slot, stack)| Some((Ammo::Main(slot), arrow(stack)?)))
+}
+
+/// The aux value a tipped arrow's projectile carries; `None` for a plain
+/// arrow and for a data value no tipped arrow has.
+fn tipped(aux: i16) -> Option<u8> {
+    u8::try_from(aux).ok().filter(|aux| *aux > 0)
+}
+
+/// One arrow with data value `aux`, for the player to pick up again.
+fn returned_arrow(world: &World, aux: i16) -> Option<ItemStack> {
+    crate::server::game::world_stack(world, ARROW, 1).map(|stack| stack.with_damage(aux))
 }
 
 /// Take one arrow from `ammo`.
@@ -123,17 +151,33 @@ fn sound(world: &World, player: Entity, name: &str) {
 }
 
 /// The arrow a crossbow holds, if loaded.
-fn charged(stack: &ItemStack) -> bool {
+pub(crate) fn charged(stack: &ItemStack) -> bool {
     item_tag(stack).is_some_and(|tag| tag.0.contains_key("chargedItem"))
 }
 
-/// `stack` with a plain arrow stored as its `chargedItem`, or without one.
-fn with_charge(stack: &ItemStack, loaded: bool) -> ItemStack {
+/// The data value of the arrow a loaded crossbow holds; 0 (plain) for one no
+/// arrow has, which only edited NBT can hold.
+fn charged_aux(stack: &ItemStack) -> i16 {
+    let Some(tag) = item_tag(stack) else {
+        return 0;
+    };
+    let Some(NBTTag::Compound(arrow)) = tag.0.get("chargedItem") else {
+        return 0;
+    };
+    match arrow.0.get("Damage") {
+        Some(NBTTag::Short(aux)) => tipped(aux.0).map_or(0, i16::from),
+        _ => 0,
+    }
+}
+
+/// `stack` with an arrow of data value `arrow` stored as its `chargedItem`,
+/// or without one.
+pub(crate) fn with_charge(stack: &ItemStack, arrow: Option<i16>) -> ItemStack {
     let mut compound = item_tag(stack).unwrap_or_default();
-    if loaded {
+    if let Some(aux) = arrow {
         let mut arrow = std::collections::HashMap::new();
         arrow.insert("Count".to_owned(), NBTTag::Byte(tag::Byte(1)));
-        arrow.insert("Damage".to_owned(), NBTTag::Short(tag::Short(0)));
+        arrow.insert("Damage".to_owned(), NBTTag::Short(tag::Short(aux)));
         arrow.insert(
             "Name".to_owned(),
             NBTTag::String(tag::String(ARROW.to_owned())),
@@ -206,26 +250,30 @@ fn shoot_bow(world: &mut World, player: Entity, slot: u8, stack: &ItemStack, tic
         return;
     };
     let creative = creative(world, player);
-    let infinity = stack.enchantment_level(Enchantment::Infinity) > 0;
     let ammo = find_arrow(world, player);
     if ammo.is_none() && !creative {
         return;
     }
+    let aux = ammo.map_or(0, |(_, aux)| aux);
+    let infinity = aux == 0 && stack.enchantment_level(Enchantment::Infinity) > 0;
     let returned = (!creative && !infinity)
-        .then(|| crate::server::game::world_stack(world, ARROW, 1))
+        .then(|| returned_arrow(world, aux))
         .flatten();
     let spec = LaunchSpec {
         speed: Some(power * BOW_SPEED),
         inaccuracy: 1.0,
         critical: power >= 1.0,
         item: returned,
+        potion: tipped(aux),
+        enchants: ArrowEnchants::of(stack),
         throw_sound: false,
+        ..LaunchSpec::default()
     };
     if let Err(error) = launch_with(world, player, ActorType::Arrow, None, spec) {
         tracing::warn!(%error, "Shooting an arrow failed");
         return;
     }
-    if let (Some(ammo), false, false) = (ammo, creative, infinity) {
+    if let (Some((ammo, _)), false, false) = (ammo, creative, infinity) {
         take_arrow(world, player, ammo);
     }
     let _ = slot;
@@ -233,8 +281,17 @@ fn shoot_bow(world: &mut World, player: Entity, slot: u8, stack: &ItemStack, tic
     sound(world, player, "bow");
 }
 
-/// System step (from `tick_using`): crossbow loading sounds and, at 25
-/// ticks, loading the arrow.
+/// Ticks `crossbow` takes to load: [`CROSSBOW_LOAD_TICKS`] less Quick
+/// Charge's.
+pub fn load_ticks(crossbow: &ItemStack) -> u64 {
+    CROSSBOW_LOAD_TICKS
+        - QUICK_CHARGE_TICKS * u64::from(crossbow.enchantment_level(Enchantment::QuickCharge))
+}
+
+/// System step (from `tick_using`): crossbow loading sounds and, once its
+/// [`load_ticks`] have passed, loading the arrow. BDS 1.26.51 sounds at 5 and
+/// 15 of the 25 ticks; a shorter loading keeps those shares (unmeasured, as
+/// are its own sounds' names).
 pub fn tick_crossbow(
     world: &mut World,
     player: Entity,
@@ -243,26 +300,52 @@ pub fn tick_crossbow(
     using: &ItemUsing,
 ) {
     let ticks = used_ticks(world, using);
-    match ticks {
-        5 => sound(world, player, "crossbow.loading.start"),
-        15 => sound(world, player, "crossbow.loading.middle"),
-        CROSSBOW_LOAD_TICKS.. => {
-            sound(world, player, "crossbow.loading.end");
-            load_crossbow(world, player, slot, stack);
-        }
-        _ => {}
+    if let Some(name) = loading_sound(stack, ticks) {
+        sound(world, player, name);
+    }
+    if ticks >= load_ticks(stack) {
+        load_crossbow(world, player, slot, stack);
+    }
+}
+
+/// The sound `crossbow` makes once it has been loading for `ticks`.
+pub(crate) fn loading_sound(crossbow: &ItemStack, ticks: u64) -> Option<&'static str> {
+    let full = load_ticks(crossbow);
+    let [start, middle, end] = if full < CROSSBOW_LOAD_TICKS {
+        [
+            "crossbow.quick_charge.start",
+            "crossbow.quick_charge.middle",
+            "crossbow.quick_charge.end",
+        ]
+    } else {
+        [
+            "crossbow.loading.start",
+            "crossbow.loading.middle",
+            "crossbow.loading.end",
+        ]
+    };
+    if ticks >= full {
+        Some(end)
+    } else if ticks == full / 5 {
+        Some(start)
+    } else if ticks == full * 3 / 5 {
+        Some(middle)
+    } else {
+        None
     }
 }
 
 fn load_crossbow(world: &mut World, player: Entity, slot: u8, stack: &ItemStack) {
     stop_using(world, player);
     let creative = creative(world, player);
-    match find_arrow(world, player) {
-        Some(ammo) if !creative => take_arrow(world, player, ammo),
+    let ammo = find_arrow(world, player);
+    match ammo {
+        Some((ammo, _)) if !creative => take_arrow(world, player, ammo),
         None if !creative => return,
         _ => {}
     }
-    set_slot(world, player, slot, with_charge(stack, true));
+    let aux = ammo.map_or(0, |(_, aux)| aux);
+    set_slot(world, player, slot, with_charge(stack, Some(aux)));
     crate::entity::mob::combat::send_actor_event(
         world,
         player,
@@ -274,23 +357,47 @@ fn load_crossbow(world: &mut World, player: Entity, slot: u8, stack: &ItemStack)
     }
 }
 
+/// The degrees each arrow of `crossbow`'s shot is turned by.
+pub(crate) fn shot_yaws(crossbow: &ItemStack) -> &'static [f32] {
+    if crossbow.enchantment_level(Enchantment::Multishot) > 0 {
+        &MULTISHOT_YAWS
+    } else {
+        &MULTISHOT_YAWS[..1]
+    }
+}
+
 fn fire_crossbow(world: &mut World, player: Entity, slot: u8, stack: &ItemStack) {
+    let aux = charged_aux(stack);
     let returned = (!creative(world, player))
-        .then(|| crate::server::game::world_stack(world, ARROW, 1))
+        .then(|| returned_arrow(world, aux))
         .flatten();
+    let yaws = shot_yaws(stack);
     let spec = LaunchSpec {
         speed: Some(CROSSBOW_SPEED),
         inaccuracy: 1.0,
         critical: true,
-        item: returned,
+        potion: tipped(aux),
+        enchants: ArrowEnchants::of(stack),
         throw_sound: false,
+        ..LaunchSpec::default()
     };
-    if let Err(error) = launch_with(world, player, ActorType::Arrow, None, spec) {
-        tracing::warn!(%error, "Firing a crossbow failed");
-        return;
+    for (index, &yaw) in yaws.iter().enumerate() {
+        let spec = LaunchSpec {
+            yaw,
+            item: returned.clone().filter(|_| index == 0),
+            ..spec.clone()
+        };
+        if let Err(error) = launch_with(world, player, ActorType::Arrow, None, spec) {
+            tracing::warn!(%error, "Firing a crossbow failed");
+            // An arrow that already flew has used the load up.
+            if index == 0 {
+                return;
+            }
+            break;
+        }
     }
-    set_slot(world, player, slot, with_charge(stack, false));
-    wear_held(world, player, 1);
+    set_slot(world, player, slot, with_charge(stack, None));
+    wear_held(world, player, yaws.len() as i32);
     sound(world, player, "crossbow.shoot");
 }
 
@@ -323,6 +430,8 @@ mod tests {
     use crate::world::ChunkManager;
     use crate::world::chunk::{Chunk, blocks};
     use crate::world::ecs::{ChunkData, ChunkPosition, ChunkViewers};
+
+    mod enchanted;
 
     struct Range {
         server: GameServer,
@@ -434,7 +543,14 @@ mod tests {
     #[test]
     fn a_drawn_bow_shoots_an_arrow_that_hurts_a_cow() {
         let mut r = range(&[("minecraft:bow", 1), ("minecraft:arrow", 8)]);
+        // At the middle of a cow that stands still: level, the arrow passes
+        // just over its back.
+        let player = r.player;
+        r.world().get_mut::<Rotation>(player).unwrap().pitch = 6.0;
         let cow = r.cow(DVec3::new(4.5, 64.0, 9.5));
+        r.world()
+            .entity_mut(cow)
+            .remove::<crate::entity::mob::ai::MobBrain>();
         r.ticks(1);
         r.send(UseRequest::UseAir);
         r.ticks(24);
@@ -532,8 +648,9 @@ mod tests {
     fn crossbow_charge_round_trips_through_the_item_tag() {
         let crossbow = crate::item::test_support::stack("minecraft:crossbow", 1);
         assert!(!charged(&crossbow));
-        let loaded = with_charge(&crossbow, true);
+        let loaded = with_charge(&crossbow, Some(26));
         assert!(charged(&loaded));
-        assert!(!charged(&with_charge(&loaded, false)));
+        assert_eq!(charged_aux(&loaded), 26);
+        assert!(!charged(&with_charge(&loaded, None)));
     }
 }

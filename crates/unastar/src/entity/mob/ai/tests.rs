@@ -638,3 +638,37 @@ fn idle_cow_looks_around_within_the_angle_range_without_moving() {
     assert!(largest > 5.0, "the head never turned: {largest}°");
     assert!(horizontal(terrain.feet(cow), start) < 1e-6);
 }
+
+/// A mob killed earlier in the tick does not pick up what it was about to: its
+/// drops have fallen, and the item would go with the body.
+#[test]
+fn a_mob_killed_since_it_chose_an_item_leaves_it() {
+    use super::pickup::{GearWork, Pickup, finish};
+    use crate::entity::mob::state::Dead;
+    let mut terrain = Terrain::new(31, Terrain::grass());
+    let world = terrain.server.ecs.world_mut();
+    let feet = DVec3::new(0.5, SURFACE, 0.5);
+    let zombie = spawn_mob(world, "minecraft:zombie", feet, 0.0, SpawnCause::Spawned).unwrap();
+    let sword = crate::server::game::world_stack(world, "minecraft:diamond_sword", 1).unwrap();
+    let item = crate::entity::spawn_item_drop(world, feet, sword, None).unwrap();
+    let work = || GearWork {
+        pickup: Some(Pickup {
+            item,
+            count: 1,
+            consume: false,
+        }),
+        ..GearWork::default()
+    };
+    world.entity_mut(zombie).insert(Dead);
+    finish(world, zombie, work());
+    assert!(
+        world.get_entity(item).is_ok(),
+        "it lies where the zombie fell"
+    );
+    world.entity_mut(zombie).remove::<Dead>();
+    finish(world, zombie, work());
+    assert!(
+        world.get_entity(item).is_err(),
+        "a living zombie takes a sword"
+    );
+}

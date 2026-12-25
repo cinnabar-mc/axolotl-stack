@@ -64,6 +64,11 @@ pub(crate) enum Consumer {
     /// TNT and note blocks: act on a rising edge only.
     Tnt,
     NoteBlock,
+    /// Bells: a rising edge rings one a tick after the update, which flips
+    /// its `toggle_bit`.
+    Bell {
+        toggled: bool,
+    },
     /// Pistons: powered from any side but their face, they push the blocks
     /// in front of them (`super::pistons`).
     Piston {
@@ -82,7 +87,7 @@ pub(crate) enum Kind {
     },
     /// A redstone block: 15 to every neighbour, powering no block.
     RedstoneBlock,
-    /// Levers and buttons: 15 to every neighbour while on, strong power into
+    /// Levers, buttons and lightning rods: 15 to every neighbour while on, strong power into
     /// the block they are attached to.
     Switch {
         attached: Face,
@@ -230,7 +235,7 @@ pub(crate) enum Analog {
     None,
     /// A reading from the block state.
     State(u8),
-    /// A container: the reading comes from its contents.
+    /// A container, lectern or item frame: the reading comes from its actor.
     Container,
 }
 
@@ -418,6 +423,18 @@ fn classify(entry: &BlockEntry, state: u32) -> Kind {
         }
         "minecraft:tnt" => return Kind::Consumer(Consumer::Tnt),
         "minecraft:noteblock" => return Kind::Consumer(Consumer::NoteBlock),
+        "minecraft:bell" => {
+            return Kind::Consumer(Consumer::Bell {
+                toggled: byte(entry, state, "toggle_bit") == Some(true),
+            });
+        }
+        // A turned page: like a switch on the block below (public reference).
+        "minecraft:lectern" => {
+            return Kind::Switch {
+                attached: Face::Down,
+                on: byte(entry, state, "powered_bit") == Some(true),
+            };
+        }
         _ => {}
     }
     if id.ends_with("_button") {
@@ -427,6 +444,16 @@ fn classify(entry: &BlockEntry, state: u32) -> Kind {
         return attached.map_or(Kind::None, |attached| Kind::Switch {
             attached,
             on: byte(entry, state, "button_pressed_bit") == Some(true),
+        });
+    }
+    if id.ends_with("lightning_rod") {
+        // Struck, it powers like a button on the block it stands on.
+        let attached = int(entry, state, "facing_direction")
+            .and_then(facing_ordinal)
+            .map(Face::opposite);
+        return attached.map_or(Kind::None, |attached| Kind::Switch {
+            attached,
+            on: byte(entry, state, "powered_bit") == Some(true),
         });
     }
     if let Some(plate) = super::plates::PlateKind::of(id).filter(|kind| kind.is_plate()) {
@@ -497,8 +524,11 @@ fn analog(entry: &BlockEntry, state: u32) -> Analog {
         | "minecraft:lit_blast_furnace"
         | "minecraft:smoker"
         | "minecraft:lit_smoker"
-        | "minecraft:brewing_stand" => Analog::Container,
-        _ if id.ends_with("shulker_box") => Analog::Container,
+        | "minecraft:brewing_stand"
+        | "minecraft:lectern"
+        | "minecraft:frame"
+        | "minecraft:glow_frame" => Analog::Container,
+        _ if id.ends_with("shulker_box") || id.ends_with("copper_chest") => Analog::Container,
         _ => Analog::None,
     }
 }

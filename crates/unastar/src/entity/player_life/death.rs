@@ -37,6 +37,7 @@ use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
 use tracing::warn;
 use unastar_data::actor_components::body::ActorDamageCause;
+use unastar_rules::ids::Enchantment;
 use unastar_rules::molang::eval::{MolangContext, Value as MolangValue, evaluate_num};
 use unastar_rules::molang::{BuiltinQuery, QueryId};
 
@@ -130,6 +131,7 @@ pub(super) fn die(world: &mut World, player: Entity, cause: DeathCause) {
     }
     super::actor_data::died(world, player);
     super::sleep::player_died(world, player);
+    crate::entity::projectile::pearl::forget_thrower(world, player);
     // With `doImmediateRespawn` on BDS still waits for the client's answer
     // (its client skips the screen): BDS 1.26.51 `respawn.txt` capture.
     respawn::open_respawn_screen(world, player);
@@ -155,6 +157,7 @@ pub fn death_message(world: &World, player: Entity, cause: DeathCause) -> DeathM
             ActorDamageCause::EntityExplosion => Some("death.attack.explosion.player"),
             ActorDamageCause::Magic => Some("death.attack.indirectMagic"),
             ActorDamageCause::Thorns => Some("death.attack.thorns"),
+            ActorDamageCause::MaceSmash if by_player => Some("death.attack.maceSmash.player"),
             _ => None,
         };
         if let Some(key) = key {
@@ -321,11 +324,15 @@ fn drop_everything(world: &mut World, player: Entity) {
 }
 
 /// Move every non-empty stack of `slots` without `minecraft:keep_on_death`
-/// into `dropped`, leaving the slot empty.
+/// into `dropped`, leaving the slot empty. A stack with Curse of Vanishing
+/// is gone instead.
 fn take_dropped(slots: &mut [crate::item::ItemStack], dropped: &mut Vec<crate::item::ItemStack>) {
     for slot in slots {
         if !slot.is_empty() && !keeps_on_death(slot) {
-            dropped.push(std::mem::take(slot));
+            let stack = std::mem::take(slot);
+            if stack.enchantment_level(Enchantment::Vanishing) == 0 {
+                dropped.push(stack);
+            }
         }
     }
 }

@@ -28,7 +28,10 @@ use crate::entity::navigation::{
     NavigationScratch, WalkBlockRole, WalkNavigation, WalkPathOutcome, WalkPathRequest,
     find_walk_path,
 };
-use crate::entity::systems::physics::{BlockSource, collect_block_boxes, collides_with_blocks};
+use crate::entity::systems::physics::contact::standing_top;
+use crate::entity::systems::physics::{
+    BlockSource, LayeredBlocks, cell_liquid, collect_block_boxes, collides_with_blocks,
+};
 use crate::registry::BlockRegistry;
 use crate::registry::block::BlockId;
 use crate::registry::block::{LiquidKind, StateValue};
@@ -108,6 +111,11 @@ impl PathBlockTable {
 
     fn is_grass(&self, runtime_id: u32) -> bool {
         self.get(runtime_id) & GRASS != 0
+    }
+
+    /// Whether standing in or on `runtime_id` hurts (lava, fire, cactus).
+    pub fn is_damaging(&self, runtime_id: u32) -> bool {
+        self.get(runtime_id) & DAMAGING != 0
     }
 
     /// Whether `runtime_id` is a door half (wooden, copper or iron).
@@ -284,10 +292,11 @@ pub fn find_path(
 }
 
 /// Search a swim path from `start` to the target's feet `goal` into `out`
-/// (`navigation::swim`): lava and damaging blocks count as solid.
+/// (`navigation::swim`): lava and damaging blocks count as solid, and water
+/// that a block keeps (kelp, seagrass) as water.
 #[allow(clippy::too_many_arguments)]
 pub fn find_swim(
-    blocks: &impl BlockSource,
+    blocks: &impl LayeredBlocks,
     table: &PathBlockTable,
     body: &PhysicsBody,
     policy: WalkPolicy,
@@ -312,7 +321,7 @@ pub fn find_swim(
         };
         if table.get(state) & DAMAGING != 0 || solid(blocks, pos) {
             SwimCell::Solid
-        } else if table.is_water(state) {
+        } else if cell_liquid(blocks, pos).is_some_and(|liquid| liquid.kind == LiquidKind::Water) {
             SwimCell::Water
         } else {
             SwimCell::Air
@@ -374,13 +383,22 @@ pub fn settle(
 }
 
 /// The walkable column below `point` (a player's or mob's feet): its block
-/// column, settled within a few blocks.
+/// column, settled within a few blocks, or the top of a block under it that
+/// carries `body` without a collision shape (scaffolding).
 pub fn ground_below(
     blocks: &impl BlockSource,
+    body: &PhysicsBody,
     point: DVec3,
     boxes: &mut Vec<Aabb>,
 ) -> Option<DVec3> {
     let block = (point + DVec3::Y * 1.0e-3).floor().as_ivec3();
+    if let Some(top) = blocks
+        .block_at(block - IVec3::Y)
+        .and_then(|state| standing_top(state, body))
+    {
+        let corner = (block - IVec3::Y).as_dvec3();
+        return Some(corner + DVec3::new(0.5, top, 0.5));
+    }
     settle(
         blocks,
         block,

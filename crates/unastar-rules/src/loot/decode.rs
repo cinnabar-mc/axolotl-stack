@@ -109,6 +109,32 @@ fn specific_enchant(v: &Value, path: &str) -> Result<SpecificEnchant> {
     })
 }
 
+/// `object[key]` as a boolean, false when absent.
+fn flag(object: &Value, key: &str, path: &str) -> Result<bool> {
+    object.get(key).map_or(Ok(false), |v| {
+        v.as_bool()
+            .ok_or_else(|| ParseError::new(path, format!("{key} must be boolean")))
+    })
+}
+
+/// `enchant_book_for_trading` entry: `{"name", "min", "max"}` (levels 1 when
+/// absent).
+fn traded_enchant(v: &Value, path: &str) -> Result<SpecificEnchant> {
+    let bound = |key: &str| v.get(key).map_or(Ok(1), |v| level(v, path));
+    Ok(SpecificEnchant {
+        enchantment: enchantment(&v["name"], path)?,
+        min_level: bound("min")?,
+        max_level: bound("max")?,
+    })
+}
+
+/// `set_stew_effect` entry: `{"id": data value}`.
+fn stew_effect(v: &Value, path: &str) -> Result<i16> {
+    int_or(v, "id", 0, path)?
+        .try_into()
+        .map_err(|_| ParseError::new(path, "stew effect outside i16"))
+}
+
 /// An actor identifier with its namespace (`chicken` is `minecraft:chicken`).
 fn namespaced(entity_type: &str) -> String {
     if entity_type.contains(':') {
@@ -200,6 +226,32 @@ fn condition(v: &Value, path: &str) -> Result<LootCondition> {
         "killed_by_entity" => LootCondition::KilledByEntity {
             entity_type: namespaced(text(&v["entity_type"], path)?),
         },
+        "damaged_by_entity" => LootCondition::DamagedByEntity {
+            entity_type: namespaced(text(&v["entity_type"], path)?),
+        },
+        "entity_killed" => LootCondition::EntityKilled {
+            entity_type: namespaced(text(&v["entity_type"], path)?),
+        },
+        "has_variant" if v.get("value").is_some() => LootCondition::HasVariant {
+            value: int_or(v, "value", 0, path)?,
+        },
+        "bool_property" => LootCondition::BoolProperty {
+            property: text(&v["domain"], path)?.to_owned(),
+            value: v["value"]
+                .as_bool()
+                .ok_or_else(|| ParseError::new(path, "value must be boolean"))?,
+        },
+        "biome_has_tag"
+            if matches!(
+                v.get("operator").map(Value::as_str),
+                None | Some(Some("==" | "!="))
+            ) =>
+        {
+            LootCondition::BiomeHasTag {
+                tag: text(&v["tag"], path)?.to_owned(),
+                present: v["operator"] != "!=",
+            }
+        }
         "random_difficulty_chance" => {
             let default = float_or(v, "default_chance", 0.0, path)?;
             let mut chances = [default; 4];
@@ -233,6 +285,50 @@ fn function(v: &Value, path: &str) -> Result<LootFunction> {
         },
         "set_data" => LootFunctionKind::SetData {
             data: number(&v["data"], path)?,
+        },
+        "random_aux_value" => LootFunctionKind::SetData {
+            data: number(&v["values"], path)?,
+        },
+        "set_ominous_bottle_amplifier" => LootFunctionKind::SetData {
+            data: number(&v["amplifier"], path)?,
+        },
+        "set_stew_effect" => LootFunctionKind::SetStewEffect {
+            effects: array(v.get("effects"), path, stew_effect)?,
+        },
+        "set_potion" => {
+            let name = text(&v["id"], path)?;
+            LootFunctionKind::SetPotion {
+                potion: potion::id(name)
+                    .ok_or_else(|| ParseError::new(path, format!("unknown potion {name}")))?,
+            }
+        }
+        // No vanilla table adds to the wear an item already has.
+        "set_damage" if !flag(v, "add", path)? => LootFunctionKind::SetDamage {
+            remaining: number(&v["damage"], path)?,
+        },
+        "set_armor_trim" => LootFunctionKind::SetArmorTrim(ArmorTrim {
+            material: bare(text(&v["material"], path)?).to_owned(),
+            pattern: bare(text(&v["pattern"], path)?).to_owned(),
+        }),
+        "set_banner_details" if v.get("type").is_some_and(Value::is_i64) => {
+            LootFunctionKind::SetBannerType {
+                kind: int_or(v, "type", 0, path)?,
+            }
+        }
+        "enchant_randomly" => LootFunctionKind::EnchantRandomly {
+            treasure: flag(v, "treasure", path)?,
+        },
+        "enchant_with_levels" => LootFunctionKind::EnchantWithLevels {
+            levels: number(&v["levels"], path)?,
+            treasure: flag(v, "treasure", path)?,
+        },
+        "enchant_book_for_trading" if v.get("enchantments").is_some() => {
+            LootFunctionKind::EnchantBookForTrading {
+                enchantments: array(v.get("enchantments"), path, traded_enchant)?,
+            }
+        }
+        "exploration_map" => LootFunctionKind::ExplorationMap {
+            destination: text(&v["destination"], path)?.to_owned(),
         },
         "looting_enchant" => LootFunctionKind::LootingEnchant {
             count: number(&v["count"], path)?,

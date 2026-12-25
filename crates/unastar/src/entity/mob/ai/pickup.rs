@@ -33,8 +33,8 @@
 //! item is not in `excluded_items`, else to its hand (the shield to the
 //! off hand); an item it displaces there drops too. Equipped items count
 //! as picked up (they always drop on death) and the mob becomes
-//! persistent. Riding is not implemented, so the zombie's refusal to pick
-//! eggs up while riding a chicken never applies.
+//! persistent. A zombie riding a chicken still picks eggs up (vanilla's
+//! refuses).
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
@@ -58,12 +58,10 @@ use crate::entity::mob::constants::{
 };
 use crate::entity::mob::events::fire_event;
 use crate::entity::mob::gear::choice::{
-    consumes, count_to_pickup, joins_hand, stackable, will_pickup,
+    consumes, count_to_pickup, joins_hand, stackable, wears, will_pickup,
 };
-use crate::entity::mob::gear::{
-    CanPickUpLoot, GearSlot, MobEquipment, PendingEquip, held_slot, worn_slot,
-};
-use crate::entity::mob::state::{LastHurt, Persistent};
+use crate::entity::mob::gear::{CanPickUpLoot, GearSlot, MobEquipment, PendingEquip, held_slot};
+use crate::entity::mob::state::{Dead, LastHurt, Persistent};
 use crate::entity::spawn_item_drop;
 use crate::item::ItemStack;
 use crate::world::rules::GameRules;
@@ -189,6 +187,11 @@ impl GoalContext<'_> {
             return false;
         };
         if !self.pickup_allowed(goal) {
+            return false;
+        }
+        // The item just taken is equipped first: a second one would replace
+        // it while it waits, and it would be gone.
+        if self.equip_can_start() {
             return false;
         }
         if self.states.pickup.candidates.is_empty() {
@@ -331,8 +334,12 @@ impl GoalContext<'_> {
     }
 }
 
-/// Make the changes the gear goals requested for `mob` this tick.
+/// Make the changes the gear goals requested for `mob` this tick. One that was
+/// killed since takes nothing: it already dropped what it had.
 pub fn finish(world: &mut World, mob: Entity, work: GearWork) {
+    if world.get::<Dead>(mob).is_some() {
+        return;
+    }
     if let Some(pickup) = work.pickup {
         take_item(world, mob, pickup);
     }
@@ -373,7 +380,11 @@ fn take_item(world: &mut World, mob: Entity, pickup: Pickup) {
     if emptied {
         stack.0 = ItemStack::empty();
     }
-    if count > 0 && !pickup.consume && world.get::<EquipItemConfig>(mob).is_some() {
+    if count > 0
+        && !pickup.consume
+        && let Some(taken) = super::admire::receive(world, mob, taken)
+        && world.get::<EquipItemConfig>(mob).is_some()
+    {
         world.entity_mut(mob).insert(PendingEquip(taken));
     }
     let packet = McpePacket::from(TakeItemActorPacket {
@@ -413,7 +424,7 @@ fn equip_pending(world: &mut World, mob: Entity) {
         .take::<MobEquipment>()
         .unwrap_or_default();
     let mut dropped = Vec::new();
-    let worn = stack.item().and_then(worn_slot);
+    let worn = wears(world, mob, &stack);
     let hand = held_slot(stack.item_id());
     match worn {
         Some(slot) => dropped.push(equipment.take(slot).stack),

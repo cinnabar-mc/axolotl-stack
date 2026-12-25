@@ -645,6 +645,51 @@ fn the_night_passes_after_a_hundred_ticks_of_sleep() {
     }
 }
 
+/// Our rule: the captures ran with `doWeatherCycle` off, where the weather
+/// goes on.
+#[test]
+fn a_storm_ends_with_the_night_slept_through() {
+    use crate::world::weather::{Weather, WeatherState};
+    let fixture = fixture();
+    let click = fixture
+        .nights
+        .iter()
+        .filter(|night| night.slept_ticks >= 99)
+        .filter_map(|night| {
+            fixture
+                .clicks
+                .iter()
+                .find(|c| c.script == night.script && c.line == night.line)
+        })
+        .find(|click| click.players == 1)
+        .expect("a night slept through alone");
+    for (cycle, goes_on) in [(true, false), (false, true)] {
+        let mut room = Bedroom::new(&fixture);
+        room.set_up(click);
+        room.world()
+            .resource_mut::<GameRules>()
+            .set_value(
+                "doWeatherCycle",
+                unastar_data::game_rules::GameRuleValue::Bool(cycle),
+            )
+            .unwrap();
+        room.click(ivec(click.clicked));
+        room.replay.tick();
+        room.world()
+            .insert_resource(Weather::lasting(WeatherState::Thunder, 9_000));
+        for _ in 0..200 {
+            if !room.sleeping() {
+                break;
+            }
+            room.replay.tick();
+        }
+        assert!(!room.sleeping());
+        room.replay.tick();
+        let weather = *room.world().resource::<Weather>();
+        assert_eq!((weather.raining, weather.thundering), (goes_on, goes_on));
+    }
+}
+
 #[test]
 fn everyone_must_sleep_unless_the_percentage_says_otherwise() {
     assert_eq!(sleepers_needed(1, 100), 1);

@@ -9,14 +9,29 @@
 //! wear). `SlotDropChances` lists the slots with a recorded drop chance as
 //! `{Slot: String, DropChance: Float}`; `canPickupItems` and
 //! `hasSetCanPickupItems` (Bytes) keep the `pickup_based_on_chance` roll.
+//!
+//! `PendingEquip` (a list of one item compound) and `OwesTrade` (Byte) are our
+//! own: an item the mob has taken and not put on yet, and a trade it owes for
+//! currency it kept. Without them a save in between would lose the item.
+//!
+//! What the mob carries (`minecraft:inventory`) is the list `ChestItems`: an
+//! item compound with its `Slot` (Byte) per filled slot, and
+//! `InventoryVersion` (String) beside it. That is the form the Minecraft Wiki
+//! gives for Bedrock actors ("Entity format/Components"); no BDS record of a
+//! mob with an inventory has been read here. Empty slots, which BDS may
+//! write, are read as empty.
 
 use std::collections::HashMap;
 
 use bevy_ecs::prelude::*;
 use zuri_nbt::{NBTTag, tag};
 
-use super::{CanPickUpLoot, GearItem, GearSlot, MobEquipment, spawn::roll_loot_pickup};
-use crate::entity::mob::components::PickupItemsGoal;
+use super::inventory::MobInventory;
+use super::{
+    CanPickUpLoot, GearItem, GearSlot, MobEquipment, PendingEquip, spawn::roll_loot_pickup,
+};
+use crate::entity::mob::ai::admire::OwesTrade;
+use crate::entity::mob::components::{BarterConfig, PickupItemsGoal};
 use crate::item::ItemStack;
 use crate::item::enchant::{item_tag, with_item_tag};
 use crate::server::game::world_stack;
@@ -39,6 +54,8 @@ pub enum GearDecodeError {
     UnknownSlot(String),
     #[error("equipped item {0} is not in the item registry")]
     UnknownItem(String),
+    #[error("ChestItems slot {slot} is outside the mob's {size} slots")]
+    InventorySlot { slot: u8, size: usize },
 }
 
 fn list(values: impl IntoIterator<Item = NBTTag>) -> NBTTag {
@@ -75,9 +92,82 @@ fn item_nbt(item: &GearItem) -> NBTTag {
     NBTTag::Compound(compound)
 }
 
-/// The equipment tags of `mob`, empty for a mob without equipment.
+/// `InventoryVersion`: the game version whose item form `ChestItems` has.
+const INVENTORY_VERSION: &str = "1.26.51";
+const PENDING: &str = "PendingEquip";
+const OWES_TRADE: &str = "OwesTrade";
+
+/// The tags of what `mob` carries, none for a mob without an inventory.
+fn save_inventory(world: &World, mob: Entity) -> Vec<(&'static str, NBTTag)> {
+    let Some(inventory) = world.get::<MobInventory>(mob) else {
+        return Vec::new();
+    };
+    let carried = (0u8..)
+        .zip(inventory.slots())
+        .filter(|(_, stack)| !stack.is_empty())
+        .map(|(slot, stack)| {
+            let mut item = item_nbt(&GearItem {
+                stack: stack.clone(),
+                picked_up: true,
+            });
+            if let NBTTag::Compound(item) = &mut item {
+                let slot = NBTTag::Byte(tag::Byte(slot));
+                item.0.insert("Slot".to_owned(), slot);
+            }
+            item
+        });
+    vec![
+        ("ChestItems", list(carried)),
+        ("InventoryVersion", NBTTag::String(INVENTORY_VERSION.into())),
+    ]
+}
+
+/// Put the saved `ChestItems` back into `mob`'s inventory, which its
+/// composition already gave it.
+fn restore_inventory(
+    world: &mut World,
+    mob: Entity,
+    fields: &HashMap<String, NBTTag>,
+) -> Result<(), GearDecodeError> {
+    let saved = match fields.get("ChestItems") {
+        None => return Ok(()),
+        Some(NBTTag::List(saved)) => &saved.0,
+        Some(_) => {
+            return Err(GearDecodeError::WrongType {
+                name: "ChestItems",
+                kind: "a list",
+            });
+        }
+    };
+    let Some(mut inventory) = world.get::<MobInventory>(mob).cloned() else {
+        return Ok(());
+    };
+    for tag in saved {
+        let (stack, _) = read_item(world, tag, "ChestItems")?;
+        if stack.is_empty() {
+            continue;
+        }
+        let Some(NBTTag::Byte(slot)) = compound(tag, "ChestItems")?.get("Slot") else {
+            return Err(GearDecodeError::WrongType {
+                name: "ChestItems",
+                kind: "a list of items with a Byte Slot",
+            });
+        };
+        if !inventory.set(usize::from(slot.0), stack) {
+            return Err(GearDecodeError::InventorySlot {
+                slot: slot.0,
+                size: inventory.size(),
+            });
+        }
+    }
+    world.entity_mut(mob).insert(inventory);
+    Ok(())
+}
+
+/// The equipment and inventory tags of `mob`, empty for a mob without
+/// either.
 pub fn save(world: &World, mob: Entity) -> Vec<(&'static str, NBTTag)> {
-    let mut out = Vec::new();
+    let mut out = save_inventory(world, mob);
     if let Some(equipment) = world.get::<MobEquipment>(mob) {
         let item = |slot| item_nbt(equipment.item(slot));
         out.push(("Mainhand", list([item(GearSlot::Mainhand)])));
@@ -102,6 +192,16 @@ pub fn save(world: &World, mob: Entity) -> Vec<(&'static str, NBTTag)> {
     if let Some(CanPickUpLoot(can)) = world.get::<CanPickUpLoot>(mob) {
         out.push(("canPickupItems", byte(*can)));
         out.push(("hasSetCanPickupItems", byte(true)));
+    }
+    if let Some(PendingEquip(stack)) = world.get::<PendingEquip>(mob) {
+        let item = GearItem {
+            stack: stack.clone(),
+            picked_up: true,
+        };
+        out.push((PENDING, list([item_nbt(&item)])));
+    }
+    if world.get::<OwesTrade>(mob).is_some() {
+        out.push((OWES_TRADE, byte(true)));
     }
     out
 }
@@ -180,7 +280,8 @@ fn items<'a>(
     }
 }
 
-/// Restore the saved equipment of `mob` from its actor compound `fields`.
+/// Restore the saved equipment and inventory of `mob` from its actor compound
+/// `fields`.
 /// The composition is already re-applied, so authored drop chances are in
 /// place; saved ones override them.
 pub fn restore(
@@ -188,6 +289,7 @@ pub fn restore(
     mob: Entity,
     fields: &HashMap<String, NBTTag>,
 ) -> Result<(), GearDecodeError> {
+    restore_inventory(world, mob, fields)?;
     let mut saved = Vec::new();
     for (name, slots) in [
         ("Mainhand", &[GearSlot::Mainhand][..]),
@@ -237,6 +339,16 @@ pub fn restore(
     };
     let can_pickup = flag("canPickupItems")?;
     let has_set = flag("hasSetCanPickupItems")?;
+    let owes_trade = flag(OWES_TRADE)?;
+    if let Some([tag]) = items(fields, PENDING, 1)? {
+        let (stack, _) = read_item(world, tag, PENDING)?;
+        if !stack.is_empty() {
+            world.entity_mut(mob).insert(PendingEquip(stack));
+        }
+    }
+    if owes_trade && world.get::<BarterConfig>(mob).is_some() {
+        world.entity_mut(mob).insert(OwesTrade);
+    }
 
     let has_equipment = world.get::<MobEquipment>(mob).is_some();
     if has_equipment || !chances.is_empty() || saved.iter().any(|(_, (s, _))| !s.is_empty()) {

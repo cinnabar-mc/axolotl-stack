@@ -4,16 +4,28 @@
 //! ([`despawn`]), transformations ([`transformation`]), silverfish
 //! hiding in and leaving infested blocks ([`infested`]), slimes splitting
 //! when they die ([`split`]), the enderman's stare ([`looked_at`]) and
-//! teleports ([`teleport`]).
+//! teleports ([`teleport`]), genes ([`genetics`]), sensing nearby actors
+//! ([`entity_sensor`]), the pause between attacks ([`attack_cooldown`]), the
+//! piglin's guarded blocks ([`block_sensor`]) and hunt celebrations
+//! ([`celebrate`]), what the wild animals save ([`wild_records`]) and who owns
+//! a tamed mob ([`pets`]).
 
 pub mod ageing;
 pub mod anger;
+pub mod attack_cooldown;
+pub mod block_sensor;
 pub mod breeding;
+pub mod celebrate;
 pub mod despawn;
+pub mod entity_sensor;
+pub mod genetics;
 pub mod infested;
 pub mod looked_at;
+pub mod pets;
 pub mod sensors;
 pub mod spawn_entity;
 pub mod split;
 pub mod teleport;
+pub mod trail;
 pub mod transformation;
+pub mod wild_records;

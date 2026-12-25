@@ -1,4 +1,4 @@
-//! Using the held item in the air: eating, drinking, throwing, bows,
+//! Using the held item in the air: eating, drinking, throwing, fishing, bows,
 //! crossbows, tridents and opening a book and quill for writing.
 //!
 //! The client starts using an item with an `ItemUse` transaction of action
@@ -10,6 +10,8 @@
 //! has in the selected hotbar slot; the client's item description is not
 //! trusted.
 
+pub mod fish_bucket;
+pub mod fishing;
 pub mod food;
 pub mod on_block;
 pub mod ranged;
@@ -25,7 +27,6 @@ use crate::entity::components::{
     GameMode, Health, HeldSlot, MainInventory, PlayerSession, Position, RuntimeEntityId,
 };
 use crate::item::ItemStack;
-use crate::server::broadcast::EntityGrid;
 
 /// An air-use packet of one player, in arrival order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,6 +75,12 @@ pub enum UseKind {
     Hold,
     /// The goat horn: [`play_horn`].
     Instrument,
+    /// A firework rocket: pushes a glide (`entity::projectile::firework`).
+    Rocket,
+    /// An eye of ender: `entity::projectile::eye`.
+    EnderEye,
+    /// The fishing rod: cast the hook, or reel it in ([`fishing::use_rod`]).
+    Fish,
 }
 
 /// How an item is used in the air, from its data.
@@ -90,6 +97,14 @@ pub fn use_kind(stack: &ItemStack, books: &super::books::BookItems) -> Option<Us
     }
     if ranged::thrown(entry.identifier()).is_some() {
         return Some(UseKind::Throw);
+    }
+    match entry.identifier() {
+        "minecraft:firework_rocket" => return Some(UseKind::Rocket),
+        "minecraft:ender_eye" => return Some(UseKind::EnderEye),
+        _ => {}
+    }
+    if fishing::is_rod(stack) {
+        return Some(UseKind::Fish);
     }
     // The native use animation: 10 looks through a spyglass, 11 plays an
     // instrument.
@@ -151,26 +166,6 @@ pub fn give_or_drop(world: &mut World, player: Entity, stack: ItemStack) {
             crate::entity::spawn_item_drop(world, feet, leftover, thrower);
         }
     }
-}
-
-/// Players near `player` (within a chunk), including `player`.
-pub fn nearby_players(world: &World, player: Entity) -> Vec<Entity> {
-    let Some(position) = world.get::<Position>(player) else {
-        return Vec::new();
-    };
-    let chunk = (
-        (position.0.x.floor() as i32) >> 4,
-        (position.0.z.floor() as i32) >> 4,
-    );
-    let mut out = world
-        .get_resource::<EntityGrid>()
-        .map(|grid| grid.get_neighbors(chunk, 1))
-        .unwrap_or_default();
-    out.retain(|entity| world.get::<PlayerSession>(*entity).is_some());
-    if !out.contains(&player) {
-        out.push(player);
-    }
-    out
 }
 
 /// Send `packet` to `players`.
@@ -312,6 +307,7 @@ fn handle(world: &mut World, player: Entity, request: UseRequest) {
             ranged::release_drawn(world, player, slot, &stack, drawn, using)
         }
         (Some(UseKind::Throw), UseRequest::UseAir, _) => ranged::throw(world, player),
+        (Some(UseKind::Fish), UseRequest::UseAir, _) => fishing::use_rod(world, player, &stack),
         (Some(UseKind::OpenBook), UseRequest::UseAir, _) => {
             super::books::open(world, player, slot, &stack)
         }
@@ -325,9 +321,27 @@ fn handle(world: &mut World, player: Entity, request: UseRequest) {
             play_horn(world, player, slot, &stack)
         }
         (Some(UseKind::Instrument), UseRequest::UseAir, Some(_)) => {}
+        (Some(UseKind::Rocket), UseRequest::UseAir, _) => {
+            if crate::entity::projectile::firework::launch_from_hand(world, player, &stack) {
+                use_up_one(world, player, slot, &stack);
+            }
+        }
+        (Some(UseKind::EnderEye), UseRequest::UseAir, _) => {
+            if crate::entity::projectile::eye::throw(world, player, &stack) {
+                use_up_one(world, player, slot, &stack);
+            }
+        }
         (_, UseRequest::Release | UseRequest::Consume, _) => stop_using(world, player),
-        (None, UseRequest::UseAir, _) => {}
+        // The carrot on a stick does nothing but boost a mount.
+        (None, UseRequest::UseAir, _) => crate::entity::riding::steer::boost(world, player),
         (_, UseRequest::AttackAir | UseRequest::MissedSwing, _) => {}
+    }
+}
+
+/// Use up one item of `stack` in hotbar `slot`, outside creative.
+fn use_up_one(world: &mut World, player: Entity, slot: u8, stack: &ItemStack) {
+    if world.get::<GameMode>(player) != Some(&GameMode::Creative) {
+        set_slot(world, player, slot, stack.grow(-1));
     }
 }
 
@@ -421,13 +435,28 @@ fn missed_swing(world: &mut World, player: Entity, stack: Option<ItemStack>) {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(i32)]
 pub enum TeleportCause {
+    /// No cause of its own: a rider put beside its mount.
+    Dismount = 0,
     Projectile = 1,
     ChorusFruit = 2,
 }
 
+impl TeleportCause {
+    /// The actor type `MovePlayer` names as the source, as Bedrock numbers
+    /// them: a landing pearl's own (BDS 1.26.51
+    /// `testdata/bds-ender-pearl.jsonl`), else the player's.
+    const fn source_actor_type(self) -> i32 {
+        match self {
+            Self::Projectile => 4_194_391,
+            Self::Dismount | Self::ChorusFruit => 63,
+        }
+    }
+}
+
 /// Move a player to `feet` and tell its client (teleport mode).
 pub fn teleport(world: &mut World, player: Entity, feet: glam::DVec3, cause: TeleportCause) {
-    // A teleport wakes a sleeper (`player_life::sleep`).
+    // A teleport ends a ride and wakes a sleeper (`player_life::sleep`).
+    crate::entity::riding::dismount(world, player, crate::entity::riding::Leave::Moved);
     crate::entity::player_life::sleep::wake(
         world,
         player,
@@ -454,6 +483,7 @@ pub fn teleport(world: &mut World, player: Entity, feet: glam::DVec3, cause: Tel
     {
         motion.teleported(eye);
     }
+    crate::entity::player_life::environment::end_fall(world, player);
     let packet = McpePacket::from(jolyne::valentine::MovePlayerPacket {
         player_runtime_id: ActorRuntimeId {
             actor_runtime_id: runtime_id as u64,
@@ -469,14 +499,14 @@ pub fn teleport(world: &mut World, player: Entity, feet: glam::DVec3, cause: Tel
         },
         y_head_rotation: rotation.head_yaw,
         position_mode: EnumsPlayerPositionModeComponentPositionMode::Teleport,
-        on_ground: false,
+        // A pearl lands its player on the ground (the same capture).
+        on_ground: cause == TeleportCause::Projectile,
         riding_runtime_id: ActorRuntimeId {
             actor_runtime_id: 0,
         },
         teleport_data: Some(MovePlayerTeleportData {
             teleportation_cause: cause as i32,
-            // Bedrock's actor type id of the player.
-            source_actor_type: 63,
+            source_actor_type: cause.source_actor_type(),
         }),
         tick: crate::entity::components::input_tick_of(world, player),
     });
@@ -485,16 +515,15 @@ pub fn teleport(world: &mut World, player: Entity, feet: glam::DVec3, cause: Tel
 }
 
 /// System (exclusive): finish eating and drinking whose use duration has
-/// passed, drop uses whose item left the selected slot, and every 4 ticks
-/// show the other nearby players the eating particles (`ActorEvent` `Feed`
-/// with the item's id and aux; the eater's client draws its own).
+/// passed and drop uses whose item left the selected slot. What other players
+/// see of the bites are those the eater's client reports
+/// ([`super::client_packets::relay_eating`]).
 pub fn tick_using(
     world: &mut World,
     users: &mut QueryState<(Entity, &ItemUsing)>,
     mut due: Local<Vec<(Entity, ItemUsing)>>,
 ) {
     due.extend(users.iter(world).map(|(entity, using)| (entity, *using)));
-    let tick = server_tick(world);
     for (player, using) in due.drain(..) {
         let current = held(world, player).filter(|(slot, stack)| {
             *slot == using.slot && stack.item().is_some_and(|e| e.id == using.item)
@@ -513,32 +542,8 @@ pub fn tick_using(
         };
         if used_ticks(world, &using) >= u64::from(consumable.duration_ticks) {
             food::finish(world, player, slot, &stack, consumable.kind);
-        } else if tick.is_multiple_of(4) {
-            feed(world, player, &stack);
         }
     }
-}
-
-fn feed(world: &World, player: Entity, stack: &ItemStack) {
-    let (Some(runtime_id), Some(entry)) = (
-        world.get::<RuntimeEntityId>(player).map(|r| r.0),
-        stack.item(),
-    ) else {
-        return;
-    };
-    let packet = McpePacket::from(jolyne::valentine::ActorEventPacket {
-        target_runtime_id: ActorRuntimeId {
-            actor_runtime_id: runtime_id as u64,
-        },
-        event_id: jolyne::valentine::types::EnumsActorEvent::Feed,
-        data: (entry.network_id() << 16) | i32::from(stack.damage),
-        fire_at_position: None,
-    });
-    let viewers: Vec<_> = nearby_players(world, player)
-        .into_iter()
-        .filter(|viewer| *viewer != player)
-        .collect();
-    send_to(world, &viewers, &packet);
 }
 
 #[cfg(test)]
@@ -557,5 +562,7 @@ mod shield_totem_tests;
 mod tests;
 #[cfg(test)]
 mod throw_tests;
+#[cfg(test)]
+mod thrown_tests;
 #[cfg(test)]
 mod tool_use_tests;

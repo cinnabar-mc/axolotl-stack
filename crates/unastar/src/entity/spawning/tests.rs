@@ -8,6 +8,7 @@ use glam::{DVec3, IVec3};
 use tokio::sync::mpsc;
 
 use super::{NaturalSpawnRules, SurfaceMob};
+use crate::command::{CommandSource, execute};
 use crate::ecs::resources::TickCounter;
 use crate::entity::EntityRandom;
 use crate::entity::components::{
@@ -21,6 +22,8 @@ use crate::world::chunk::{Chunk, blocks};
 use crate::world::ecs::manager::chunk_entity_components;
 use crate::world::ecs::{ChunkData, ChunkManager, ChunkPosition, ChunkStateFlags};
 use crate::world::rules::{Difficulty, WorldTime};
+
+mod water;
 
 /// Noon and midnight on the world clock.
 const NOON: i64 = 6_000;
@@ -236,8 +239,9 @@ fn grass_plains_spawn_animal_herds_in_daylight() {
 
 #[test]
 fn animals_never_spawn_on_stone_in_darkness_or_outside_animal_biomes() {
-    let desert = unastar_data::biomes::get("minecraft:desert").expect("desert");
-    assert!(!desert.tags.iter().any(|tag| tag == "animal"));
+    // Not the desert: rabbits spawn there.
+    let beach = unastar_data::biomes::get("minecraft:beach").expect("beach");
+    assert!(!beach.tags.iter().any(|tag| tag == "animal"));
     let cases = [
         Terrain {
             ground: *blocks::STONE,
@@ -248,7 +252,7 @@ fn animals_never_spawn_on_stone_in_darkness_or_outside_animal_biomes() {
             ..Terrain::plains(6)
         },
         Terrain {
-            biome: desert.id,
+            biome: beach.id,
             ..Terrain::plains(6)
         },
     ];
@@ -260,6 +264,81 @@ fn animals_never_spawn_on_stone_in_darkness_or_outside_animal_biomes() {
         tick(&mut server, &mut rx, 1500);
         let spawned = mobs(&mut server);
         assert!(spawned.is_empty(), "case {index}: {spawned:?}");
+    }
+}
+
+/// The rabbit's, goat's and armadillo's own spawn rules: each appears on the
+/// ground and in the biome its rule names, a rabbit in the coat of that
+/// biome (gold in the desert, white or splotched in the snow).
+#[test]
+fn rabbits_goats_and_armadillos_spawn_where_their_rules_say() {
+    let cases: [(&str, &str, &str, &[i32]); 4] = [
+        (
+            "minecraft:rabbit",
+            "minecraft:desert",
+            "minecraft:sand",
+            &[4],
+        ),
+        (
+            "minecraft:rabbit",
+            "minecraft:ice_plains",
+            "minecraft:snow",
+            &[1, 3],
+        ),
+        (
+            "minecraft:goat",
+            "minecraft:jagged_peaks",
+            "minecraft:stone",
+            &[0, 1],
+        ),
+        (
+            "minecraft:armadillo",
+            "minecraft:savanna",
+            "minecraft:grass_block",
+            &[0],
+        ),
+    ];
+    for (mob, biome, ground, variants) in cases {
+        let terrain = Terrain {
+            ground: crate::registry::BlockRegistry::vanilla()
+                .default_state_id_by_name(ground)
+                .expect(ground),
+            biome: biome_id(biome),
+            ..Terrain::plains(6)
+        };
+        let (mut server, mut rx) = build_server(&terrain, 43);
+        *server.ecs.world_mut().resource_mut::<Difficulty>() = Difficulty::Peaceful;
+        let mut found = Vec::new();
+        for _ in 0..6_000 {
+            tick(&mut server, &mut rx, 1);
+            let (ours, others): (Vec<_>, Vec<_>) = mobs(&mut server)
+                .into_iter()
+                .partition(|(_, id, ..)| id == mob);
+            // Other animals would fill the cap.
+            for (entity, ..) in others {
+                server.ecs.world_mut().despawn(entity);
+            }
+            found = ours;
+            if !found.is_empty() {
+                break;
+            }
+        }
+        assert!(!found.is_empty(), "no {mob} in {biome}");
+        for (entity, ..) in found {
+            let metadata = server
+                .ecs
+                .world()
+                .get::<crate::entity::definition::metadata::EntityMetadata>(entity)
+                .unwrap();
+            let variant = crate::entity::mob::components::variant::appearance_id(
+                metadata,
+                jolyne::valentine::actor_data_i_ds::VARIANT,
+            );
+            assert!(
+                variants.contains(&variant.unwrap()),
+                "{mob} of variant {variant:?} in {biome}"
+            );
+        }
     }
 }
 
@@ -327,6 +406,61 @@ fn world_generation_places_herds_in_fresh_animal_chunks() {
     let (mut loaded, mut rx) = build_server(&Terrain::plains(4), 3);
     tick(&mut loaded, &mut rx, 2);
     assert!(mobs(&mut loaded).len() < placed.len());
+}
+
+/// A ticking area ticks chunks no player is near, where no mob can spawn:
+/// they keep their world-generation pass until one is.
+#[test]
+fn chunks_a_ticking_area_generates_get_their_herds_once_a_player_is_near() {
+    let terrain = Terrain {
+        generated: true,
+        ..Terrain::plains(4)
+    };
+    let (mut server, mut rx) = build_server(&terrain, 3);
+    let area = execute(
+        server.ecs.world_mut(),
+        CommandSource::server(),
+        "tickingarea add -64 0 -64 79 0 79 plains",
+    );
+    assert!(area.is_success(), "{area:?}");
+    let move_player = |server: &mut GameServer, by: DVec3| {
+        let world = server.ecs.world_mut();
+        let mut players = world.query_filtered::<&mut Position, With<Player>>();
+        players.single_mut(world).expect("one player").0 += by;
+    };
+    let waiting = |server: &mut GameServer| {
+        let world = server.ecs.world_mut();
+        let mut chunks = world.query::<(&ChunkPosition, &ChunkStateFlags)>();
+        let mut waiting: Vec<(i32, i32)> = chunks
+            .iter(world)
+            .filter(|(_, flags)| flags.is_ticking() && flags.needs_population())
+            .map(|(pos, _)| pos.as_tuple())
+            .collect();
+        waiting.sort_unstable();
+        waiting
+    };
+
+    // Far to the side, then far above the area.
+    for away in [DVec3::new(1000.0, 0.0, 0.0), DVec3::new(0.0, 200.0, 0.0)] {
+        move_player(&mut server, away);
+        tick(&mut server, &mut rx, 50);
+        assert_eq!(waiting(&mut server).len(), 81, "player {away} away");
+        assert!(mobs(&mut server).is_empty(), "player {away} away");
+        move_player(&mut server, -away);
+    }
+
+    // Each chunk asks once a second.
+    tick(&mut server, &mut rx, 25);
+    let edge: Vec<(i32, i32)> = (-4..=4)
+        .flat_map(|x| (-4..=4).map(move |z| (x, z)))
+        .filter(|&(x, z): &(i32, i32)| x.abs() == 4 || z.abs() == 4)
+        .collect();
+    assert_eq!(
+        waiting(&mut server),
+        edge,
+        "all but the chunks beside unloaded ones, where no mob can spawn"
+    );
+    assert!(!mobs(&mut server).is_empty(), "the pass placed herds");
 }
 
 /// The zombie spawn rule's targets.
@@ -411,11 +545,17 @@ type TestServer = (GameServer, mpsc::Receiver<jolyne::valentine::McpePacket>);
 
 #[test]
 fn zombies_spawn_in_herds_of_two_to_four_at_night_within_the_caps() {
-    // Spiders share the monster cap with zombies; this seed draws zombie
-    // herds of more than one before the cap fills.
-    let (mut server, mut rx) =
-        monster_server_seeded(&Terrain::plains(2), MIDNIGHT, Difficulty::Easy, 8);
-    let herds = watch_zombies(&mut server, &mut rx, 4000);
+    // Spiders and witches share the monster cap with zombies: some seeds
+    // draw no zombie herd of more than one before the cap fills.
+    let mut herds = Vec::new();
+    for seed in 8..14 {
+        let (mut server, mut rx) =
+            monster_server_seeded(&Terrain::plains(2), MIDNIGHT, Difficulty::Easy, seed);
+        herds.extend(watch_zombies(&mut server, &mut rx, 4000));
+        if herds.iter().any(|herd| herd.count >= 2) {
+            break;
+        }
+    }
     assert!(!herds.is_empty(), "zombies spawned at night");
     for herd in &herds {
         // The cap or a refused member can cut a herd short.
@@ -427,6 +567,47 @@ fn zombies_spawn_in_herds_of_two_to_four_at_night_within_the_caps() {
         herds.iter().any(|herd| herd.count >= 2),
         "a herd of at least two spawned: {herds:?}"
     );
+}
+
+/// The witch's spawn rule, with the other monsters taken out of the draw
+/// (it has 5 of about 500 weights): alone on the dark surface, never by
+/// day.
+#[test]
+fn witches_spawn_one_by_one_in_the_dark() {
+    const WITCH: &str = "minecraft:witch";
+    for (time, spawns) in [(MIDNIGHT, true), (NOON, false)] {
+        let (mut server, mut rx) =
+            monster_server_seeded(&Terrain::plains(2), time, Difficulty::Easy, 21);
+        let mut rules = server.ecs.world_mut().resource_mut::<NaturalSpawnRules>();
+        let witches: Vec<usize> = (0..rules.entries.len())
+            .filter(|&index| &*rules.entries[index].identifier == WITCH)
+            .collect();
+        assert_eq!(
+            witches.len(),
+            2,
+            "one rule for sulfur caves, one for the rest"
+        );
+        for pool in rules.pools.values_mut() {
+            pool.retain(|index| witches.contains(index));
+        }
+        let mut known = std::collections::HashSet::new();
+        for _ in 0..4000 {
+            tick(&mut server, &mut rx, 1);
+            let fresh: Vec<_> = mobs(&mut server)
+                .into_iter()
+                .filter(|(witch, ..)| known.insert(*witch))
+                .collect();
+            assert!(fresh.len() <= 1, "a herd of witches: {fresh:?}");
+            for (_, identifier, feet, surface) in fresh {
+                assert_eq!(identifier, WITCH);
+                assert!(surface && feet.y == f64::from(GROUND_Y + 1), "{feet}");
+            }
+            if !known.is_empty() {
+                break;
+            }
+        }
+        assert_eq!(!known.is_empty(), spawns, "at {time}");
+    }
 }
 
 #[test]
@@ -441,6 +622,22 @@ fn no_zombie_spawns_on_a_sunlit_surface_at_noon() {
     let (mut server, mut rx) = monster_server(&Terrain::plains(2), NOON, Difficulty::Hard);
     let herds = watch_zombies(&mut server, &mut rx, 4000);
     assert!(herds.is_empty(), "{herds:?}");
+}
+
+/// The same noon in the rain: monsters judge the light as under a sky darkened
+/// by 10 and spawn on the open ground, and the rain keeps them from burning.
+#[test]
+fn zombies_spawn_on_the_surface_in_the_rain_at_noon() {
+    use crate::world::weather::{Weather, WeatherLevels, WeatherState};
+    let (mut server, mut rx) = monster_server(&Terrain::plains(2), NOON, Difficulty::Hard);
+    let world = server.ecs.world_mut();
+    let rain = Weather::lasting(WeatherState::Rain, 1_000_000);
+    let now = world.resource::<TickCounter>().current;
+    world.insert_resource(rain);
+    world.insert_resource(WeatherLevels::restored(1.0, 0.0, now, rain));
+    let herds = watch_zombies(&mut server, &mut rx, 4000);
+    assert!(!herds.is_empty(), "no zombie spawned in the rain");
+    assert!(herds.iter().all(|herd| herd.surface), "{herds:?}");
 }
 
 #[test]
@@ -562,4 +759,59 @@ fn seeded_spawn_report() {
         mobs(&mut server).len()
     ));
     println!("{report}");
+}
+
+/// The spawn rules of the wolf and the ocelot: fresh forests get wolves in
+/// the woods coat, fresh jungles ocelots, both on the grass, and fresh
+/// plains neither. A herd is a rare draw, so worlds are made until one has
+/// its mob.
+#[test]
+fn forests_get_wolves_and_jungles_ocelots() {
+    use crate::entity::definition::metadata::EntityMetadata;
+    use crate::entity::mob::components::variant::appearance_id;
+
+    let animals = |biome: &str, seed: u64| {
+        let terrain = Terrain {
+            biome: biome_id(biome),
+            generated: true,
+            ..Terrain::plains(4)
+        };
+        let (mut server, mut rx) = build_server(&terrain, seed);
+        tick(&mut server, &mut rx, 2);
+        let found = mobs(&mut server);
+        (server, found)
+    };
+    for (biome, animal) in [
+        ("minecraft:forest", "minecraft:wolf"),
+        ("minecraft:jungle", "minecraft:ocelot"),
+    ] {
+        let (server, herd) = (0..40)
+            .find_map(|seed| {
+                let (server, mut found) = animals(biome, seed);
+                found.retain(|(_, id, _, _)| id == animal);
+                (!found.is_empty()).then_some((server, found))
+            })
+            .unwrap_or_else(|| panic!("no {animal} in 40 worlds of {biome}"));
+        for (mob, _, feet, surface) in herd {
+            assert!(surface, "{animal} at {feet}");
+            // A tick of gravity and pushing may have moved it.
+            assert!((feet.y - f64::from(GROUND_Y + 1)).abs() < 0.1, "{feet}");
+            if animal == "minecraft:wolf" {
+                let metadata = server.ecs.world().get::<EntityMetadata>(mob).unwrap();
+                assert_eq!(
+                    appearance_id(metadata, jolyne::valentine::actor_data_i_ds::VARIANT),
+                    Some(8)
+                );
+            }
+        }
+    }
+    for seed in 0..5 {
+        let (_, found) = animals("minecraft:plains", seed);
+        assert!(
+            found
+                .iter()
+                .all(|(_, id, _, _)| id != "minecraft:wolf" && id != "minecraft:ocelot"),
+            "{found:?}"
+        );
+    }
 }

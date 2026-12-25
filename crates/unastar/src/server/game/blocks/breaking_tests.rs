@@ -1062,3 +1062,43 @@ fn blocks_put_on_a_break_answer_like_bds() {
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
+
+/// Hitting dark redstone ore lights it, and a break goes on through the ore
+/// going dark under it, also in the guarded mode, which starts again on
+/// another block.
+#[test]
+fn hitting_redstone_ore_lights_it_without_losing_the_break() {
+    use crate::entity::components::BreakingState;
+    use crate::entity::systems::BlockSource;
+    use jolyne::valentine::{EnumsPlayerActionType, PlayerBlockActionData, types::BlockPos};
+
+    let mut h = Harness::with_breaking(BlockBreaking::Guarded);
+    let (player, at) = (h.player, IVec3::new(2, -60, 0));
+    h.hold(None);
+    h.set(at, "minecraft:redstone_ore");
+    let id = |name: &str| BlockRegistry::vanilla().default_state_id_by_name(name);
+    let start = PlayerBlockActionData {
+        player_action_type: EnumsPlayerActionType::Startdestroyblock,
+        position: BlockPos {
+            x: at.x,
+            y: at.y,
+            z: at.z,
+        },
+        facing: 4,
+    };
+    super::process_auth_input_block_actions(h.world(), player, &[start]);
+    assert_eq!(h.world().block_at(at), id("minecraft:lit_redstone_ore"));
+    let progress = |h: &mut Harness| h.world().get::<BreakingState>(player).unwrap().progress;
+    let first = progress(&mut h);
+    assert!(first > 0.0);
+
+    h.set(at, "minecraft:redstone_ore");
+    h.tick();
+    super::process_auth_input_block_actions(h.world(), player, &[]);
+    assert!(progress(&mut h) > first, "the break went on");
+
+    h.set(at, "minecraft:obsidian");
+    h.tick();
+    super::process_auth_input_block_actions(h.world(), player, &[]);
+    assert!(progress(&mut h) < first, "another block starts again");
+}

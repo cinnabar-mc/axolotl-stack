@@ -24,7 +24,8 @@
 //! same players online listed them differently); unastar lists players in
 //! join order.
 
-use std::collections::BTreeMap;
+use std::collections::hash_map::Entry;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use bevy_ecs::prelude::{Component, Entity, Resource, World};
@@ -40,7 +41,7 @@ use jolyne::valentine::{
 };
 use parking_lot::Mutex;
 use uuid::Uuid;
-use valentine::bedrock::codec::{BedrockCodec, NbtCompoundBody};
+use valentine::bedrock::codec::{BedrockCodec, BedrockSized, NbtCompoundBody};
 
 /// Player colours (ARGB) in the order BDS 1.26.51 hands them out (21 players
 /// online at once in the `twenty-one-players` roster fixture).
@@ -60,6 +61,10 @@ pub const PLAYER_COLOURS: [u32; 13] = [
     0xFF19_BD9F,
 ];
 
+/// The largest skin a join's player lists carry, in bytes on the wire: twice
+/// a 128 by 128 one. With 100 players online that is 12.5 MiB in one tick.
+const MAX_LISTED_SKIN_BYTES: usize = 128 * 1024;
+
 /// `LevelEventGeneric` id of the sleeping-player count.
 pub const LEVEL_EVENT_SLEEPING_PLAYERS: i32 = 9801;
 
@@ -68,7 +73,9 @@ pub const LEVEL_EVENT_SLEEPING_PLAYERS: i32 = 9801;
 pub struct RosterEntry(pub Box<PlayerListPacketPayloadAddEntry>);
 
 impl RosterEntry {
-    /// The entry of a player from its identity and login client data.
+    /// The entry of a player from its identity and login client data. It
+    /// checks and writes the skin, which can take a tenth of a second: the
+    /// connection task builds it, never the game loop.
     pub fn new(
         uuid: Uuid,
         unique_id: i64,
@@ -87,7 +94,7 @@ impl RosterEntry {
             xblxuid: xuid.unwrap_or_default().into(),
             platform_online_id: client.platform_online_id.as_str().into(),
             build_platform: build_platform(client.device_os),
-            serialized_skin: skin(client),
+            serialized_skin: login_skin(client),
             is_teacher: false,
             is_host: false,
             is_sub_client: false,
@@ -103,6 +110,36 @@ impl RosterEntry {
 
     pub fn unique_id(&self) -> i64 {
         self.0.actor_unique_id.actor_unique_id
+    }
+
+    /// Whether the skin is too large to be copied into the player lists of a
+    /// join, which are built in one tick.
+    pub fn has_large_skin(&self) -> bool {
+        self.0.serialized_skin.encoded_size() > MAX_LISTED_SKIN_BYTES
+    }
+
+    /// The entry as a joining player and the ones online are sent it: with a
+    /// plain skin instead of a large one, which follows in a `PlayerSkin`
+    /// (`appearance::skin::owe_large_skins`).
+    fn listed(&self) -> Box<PlayerListPacketPayloadAddEntry> {
+        if !self.has_large_skin() {
+            return self.0.clone();
+        }
+        let entry = &*self.0;
+        Box::new(PlayerListPacketPayloadAddEntry {
+            action: PlayerListPacketPayloadAddEntryAction::Add,
+            uuid: entry.uuid,
+            actor_unique_id: entry.actor_unique_id.clone(),
+            player_name: entry.player_name.clone(),
+            xblxuid: entry.xblxuid.clone(),
+            platform_online_id: entry.platform_online_id.clone(),
+            build_platform: entry.build_platform,
+            serialized_skin: plain(),
+            is_teacher: entry.is_teacher,
+            is_host: entry.is_host,
+            is_sub_client: entry.is_sub_client,
+            player_color: entry.player_color.clone(),
+        })
     }
 
     #[cfg(test)]
@@ -125,8 +162,17 @@ pub fn free_colour(taken: impl IntoIterator<Item = u32>) -> u32 {
 /// each session's colour, from the moment its join reaches `StartGame` until
 /// the player leaves. BDS counts a joining player (and has given it a colour)
 /// before `StartGame`, so the place is reserved there, off the game thread.
+///
+/// It also knows which session plays with which account ([`Self::lease`]).
 #[derive(Resource, Debug, Clone, Default)]
-pub struct OnlineRoster(Arc<Mutex<BTreeMap<u64, u32>>>);
+pub struct OnlineRoster(Arc<Mutex<Online>>);
+
+#[derive(Debug, Default)]
+struct Online {
+    colours: BTreeMap<u64, u32>,
+    /// The session each account is joining, playing or leaving with.
+    accounts: HashMap<Uuid, u64>,
+}
 
 impl OnlineRoster {
     /// Reserves `session`'s place: the [`free_colour`] among everyone online
@@ -147,29 +193,54 @@ impl OnlineRoster {
     /// `session`'s colour and the number online, reserving its place when it
     /// has none yet.
     pub fn join(&self, session: u64) -> (u32, usize) {
-        let mut online = self.0.lock();
-        let colour = match online.get(&session) {
+        let colours = &mut self.0.lock().colours;
+        let colour = match colours.get(&session) {
             Some(colour) => *colour,
             None => {
-                let colour = free_colour(online.values().copied());
-                online.insert(session, colour);
+                let colour = free_colour(colours.values().copied());
+                colours.insert(session, colour);
                 colour
             }
         };
-        (colour, online.len())
+        (colour, colours.len())
     }
 
-    /// Gives `session`'s place and colour back (it left); returns how many
-    /// stay online.
+    /// Gives `session`'s place, colour and account back (it left); returns how
+    /// many stay online. A player that leaves is saved before this: its account
+    /// may join again from here on.
     pub fn leave(&self, session: u64) -> usize {
         let mut online = self.0.lock();
-        online.remove(&session);
-        online.len()
+        online.accounts.retain(|_, holder| *holder != session);
+        online.colours.remove(&session);
+        online.colours.len()
+    }
+
+    /// Leases `account` to `session`, or `None` while another session has it.
+    ///
+    /// A join takes the lease before it reads the player's record, and the
+    /// game loop gives it back ([`Self::leave`]) once the record of the leaving
+    /// player is written. So an account is in the world once, and no record is
+    /// read that a session still playing or being saved is about to replace:
+    /// either would double everything the player carries. Dropping the lease
+    /// before [`AccountLease::keep`] gives the account back.
+    pub fn lease(&self, session: u64, account: Uuid) -> Option<AccountLease> {
+        match self.0.lock().accounts.entry(account) {
+            Entry::Occupied(_) => return None,
+            Entry::Vacant(free) => {
+                free.insert(session);
+            }
+        }
+        Some(AccountLease {
+            roster: self.clone(),
+            session,
+            account,
+            kept: false,
+        })
     }
 
     /// How many players are online, joining ones included.
     pub fn len(&self) -> usize {
-        self.0.lock().len()
+        self.0.lock().colours.len()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -211,6 +282,34 @@ impl Drop for Reservation {
     }
 }
 
+/// An account held by a join in progress ([`OnlineRoster::lease`]).
+#[derive(Debug)]
+pub struct AccountLease {
+    roster: OnlineRoster,
+    session: u64,
+    account: Uuid,
+    kept: bool,
+}
+
+impl AccountLease {
+    /// The game loop has the player now; its leave gives the account back.
+    pub fn keep(mut self) {
+        self.kept = true;
+    }
+}
+
+impl Drop for AccountLease {
+    fn drop(&mut self) {
+        if self.kept {
+            return;
+        }
+        let accounts = &mut self.roster.0.lock().accounts;
+        if accounts.get(&self.account) == Some(&self.session) {
+            accounts.remove(&self.account);
+        }
+    }
+}
+
 /// The packets BDS 1.26.51 sends a joining player before `StartGame`, in its
 /// order (member join fixtures `00011`-`00013`): the sleeping-player count
 /// (`StartGameWorldState::sleeping_players`, the joining player included),
@@ -244,6 +343,28 @@ pub fn add_packet<'a>(entries: impl IntoIterator<Item = &'a RosterEntry>) -> Pla
         entries: entries
             .into_iter()
             .map(|entry| PlayerListPacketEntriesItem::AddEntry(entry.0.clone()))
+            .collect(),
+    }
+}
+
+/// The `PlayerList` of a join adding `entries`, in the given order, without
+/// the large skins of anyone but `own` ([`RosterEntry::listed`]): its client
+/// would show itself plain.
+pub fn join_list<'a>(
+    entries: impl IntoIterator<Item = &'a RosterEntry>,
+    own: Option<Uuid>,
+) -> PlayerListPacket {
+    let listed = |entry: &RosterEntry| {
+        if Some(entry.uuid()) == own {
+            entry.0.clone()
+        } else {
+            entry.listed()
+        }
+    };
+    PlayerListPacket {
+        entries: entries
+            .into_iter()
+            .map(|entry| PlayerListPacketEntriesItem::AddEntry(listed(entry)))
             .collect(),
     }
 }
@@ -378,7 +499,7 @@ pub fn build_platform(device_os: i32) -> EnumsBuildPlatform {
 }
 
 mod skin;
-pub use skin::skin;
+pub use skin::{MAX_SKIN_BYTES, SkinRefusal, checked, login_skin, plain};
 
 #[cfg(test)]
 mod probe_tests;

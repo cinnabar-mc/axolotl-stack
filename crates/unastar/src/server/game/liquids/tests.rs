@@ -351,10 +351,10 @@ fn skip_reason(family: &str, name: &Value) -> Option<&'static str> {
             Some("the wall re-shapes on the stone set beside it (block updates, not liquids)")
         }
         "liquids_logged" if text.contains("kelp") || text.contains("seagrass") => Some(
-            "Endstone fills kelp and seagrass with water when it sets them; unastar's placement does not yet",
+            "the water kelp and seagrass bring (`brings_water`) starts to spread when they are set; the engine here is only woken by the stone set 5 ticks later",
         ),
         // Coral set by Endstone holds no water and dies (a coral rule, not
-        // a liquid one; see `block_use`).
+        // a liquid one; see `block_update::coral`).
         "liquids_logged" if text.contains("coral") => {
             Some("coral death is not part of the liquid engine")
         }
@@ -556,6 +556,16 @@ fn walled_cell(block: &str, liquid: &str, ticks: u32) -> (String, String) {
         liquids.step(&mut grid);
     }
     (grid.read(beside).0, grid.read(source).0)
+}
+
+/// Water still breaks a coral plant and a small dripleaf that stand dry beside
+/// one source (`liquids/blocks.json`).
+#[test]
+fn water_breaks_dry_corals_and_dripleaves_like_bds() {
+    for block in ["minecraft:tube_coral", "minecraft:small_dripleaf_block"] {
+        let (left, _) = walled_cell(block, "minecraft:water", 12);
+        assert_eq!(left, "water", "{block}");
+    }
 }
 
 /// The measured concrete powders and what water turned each into.
@@ -835,4 +845,55 @@ fn powder_set_or_landing_beside_water_hardens() {
         block_at(server.ecs.world(), (12, 64, 8)).filter(|state| *state != id("minecraft:air"))
     });
     assert_eq!(landed, Some(concrete), "never seen as powder");
+}
+
+/// Water flowing onto a snow layer leaves no snowball and of a chorus flower
+/// nothing either, where a torch it breaks drops. Water poured into a snow
+/// layer stays in it, as in any block that holds water (BDS 1.26.51
+/// `liquids/blocks.json`).
+#[test]
+fn water_leaves_nothing_of_a_snow_layer() {
+    use crate::entity::components::ItemEntityStack;
+    let at = IVec3::new(8, 64, 8);
+    for (block, poured, stays, dropped) in [
+        ("minecraft:snow_layer", false, false, 0),
+        ("minecraft:snow_layer", true, true, 0),
+        ("minecraft:chorus_flower", false, false, 0),
+        ("minecraft:chorus_flower", true, false, 0),
+        ("minecraft:torch", false, false, 1),
+    ] {
+        let (mut server, _rx) = running_server();
+        server.tick();
+        let world = server.ecs.world_mut();
+        // The flower stands on nothing else.
+        let floor = at - IVec3::Y;
+        crate::server::game::blocks::set_block(world, floor, id("minecraft:end_stone"), false);
+        crate::server::game::blocks::set_block(world, at, id(block), false);
+        let set = world.block_at(at);
+        assert_ne!(set, Some(id("minecraft:air")), "{block}");
+        let source = if poured { at } else { at + IVec3::X };
+        assert!(super::place_source(world, source, LiquidKind::Water));
+        let mut wet = false;
+        for _ in 0..200 {
+            server.tick();
+            let world = server.ecs.world();
+            let layers = [
+                world.block_at(at),
+                crate::server::game::blocks::layer_at(world, at),
+            ];
+            wet = layers
+                .into_iter()
+                .flatten()
+                .filter_map(|state| world.registry().liquid_state(state))
+                .any(|liquid| liquid.kind == LiquidKind::Water);
+            if wet {
+                break;
+            }
+        }
+        assert!(wet, "water never reached {block}");
+        let world = server.ecs.world_mut();
+        assert_eq!(world.block_at(at) == set, stays, "{block} {poured}");
+        let mut items = world.query::<&ItemEntityStack>();
+        assert_eq!(items.iter(world).count(), dropped, "{block} {poured}");
+    }
 }

@@ -9,12 +9,13 @@
 //! Layout:
 //! - [`archetype`]: per-identifier archetypes compiled once at startup;
 //!   [`derive`]: the derived body/flags/metadata/attributes; [`events`]:
-//!   firing authored events; [`state`]: runtime state shared between the
+//!   firing authored events; [`leash`]: leads; [`state`]: runtime state shared between the
 //!   subsystems; [`constants`] and [`native`]: native behaviour the packs do
 //!   not describe; [`persistence`]: saving and restoring mobs.
 //! - [`components`]: the behaviour-pack component kinds, one file per family.
 //! - [`ai`], [`combat`], [`life`] (ageing, breeding, egg laying, despawn),
-//!   [`interaction`] and [`net`] (replication and sounds): the systems.
+//!   [`environment`] (air, freezing, thorns), [`interaction`] and [`net`]
+//!   (replication and sounds): the systems.
 //!
 //! Tick order (see `server::game`): the definition apply barrier, then
 //! [`derive_mob_state`] (re-derives body/flags/metadata/attributes when the
@@ -28,9 +29,12 @@ pub mod combat;
 pub mod components;
 pub mod constants;
 pub mod derive;
+pub mod environment;
 pub mod events;
+mod facts;
 pub mod gear;
 pub mod interaction;
+pub mod leash;
 pub mod life;
 pub mod native;
 pub mod net;
@@ -60,7 +64,9 @@ use crate::entity::definition::attributes::ActorAttributes;
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::definition::properties::{ActorProperties, PropertyError};
-use crate::entity::definition::{apply_pending_definitions, attach_definition};
+use crate::entity::definition::{
+    GroupChange, apply_pending_definitions, attach_definition, queue_group_change,
+};
 use crate::entity::item_drop::next_actor_id;
 
 /// Why [`spawn_mob`] could not create a mob.
@@ -135,8 +141,41 @@ pub fn spawn_mob_as(
     yaw: f32,
     cause: SpawnCause,
 ) -> Result<Entity, MobSpawnError> {
+    spawn_mob_as_with(world, reference, position, yaw, cause, None)
+}
+
+/// Spawn `reference` as what the mob `from` transforms into: its event sees
+/// `from` as its `other` subject (a baby pig becomes a baby zombified
+/// piglin).
+pub fn spawn_transformed(
+    world: &mut World,
+    reference: &ActorReference,
+    position: DVec3,
+    yaw: f32,
+    from: Entity,
+) -> Result<Entity, MobSpawnError> {
+    let cause = SpawnCause::Transformed;
+    spawn_mob_as_with(world, reference, position, yaw, cause, Some(from))
+}
+
+fn spawn_mob_as_with(
+    world: &mut World,
+    reference: &ActorReference,
+    position: DVec3,
+    yaw: f32,
+    cause: SpawnCause,
+    other: Option<Entity>,
+) -> Result<Entity, MobSpawnError> {
     let Some(name) = &reference.event else {
-        return spawn_mob(world, &reference.identifier, position, yaw, cause);
+        return spawn_mob_with(
+            world,
+            &reference.identifier,
+            position,
+            yaw,
+            cause,
+            other,
+            Inherited::default(),
+        );
     };
     let event = archetype_of(world, &reference.identifier)?
         .events
@@ -152,7 +191,7 @@ pub fn spawn_mob_as(
         yaw,
         SpawnCause::Event,
     )?;
-    if let Err(error) = events::fire_event(world, entity, &event, None) {
+    if let Err(error) = events::fire_event(world, entity, &event, other) {
         world.despawn(entity);
         return Err(error.into());
     }
@@ -192,7 +231,44 @@ pub fn spawn_mob(
     yaw: f32,
     cause: SpawnCause,
 ) -> Result<Entity, MobSpawnError> {
-    spawn_mob_with(world, identifier, position, yaw, cause, None)
+    spawn_mob_with(
+        world,
+        identifier,
+        position,
+        yaw,
+        cause,
+        None,
+        Inherited::default(),
+    )
+}
+
+/// What a baby has from its parents before `minecraft:entity_born` fires,
+/// whose filters see it.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Inherited<'a> {
+    /// A component group of the baby's definition, such as a parent's coat.
+    pub group: Option<&'a str>,
+    /// A pet's baby belongs to the pet's owner, so it is born tame.
+    pub owner: Option<life::pets::PetOwner>,
+}
+
+/// [`spawn_mob`] with `SpawnCause::Born` for a baby that inherits. Its genes
+/// are the caller's to give ([`life::genetics`]).
+pub fn spawn_offspring(
+    world: &mut World,
+    identifier: &str,
+    position: DVec3,
+    inherited: Inherited<'_>,
+) -> Result<Entity, MobSpawnError> {
+    spawn_mob_with(
+        world,
+        identifier,
+        position,
+        0.0,
+        SpawnCause::Born,
+        None,
+        inherited,
+    )
 }
 
 /// [`spawn_mob`] with `SpawnCause::Spawned` whose `minecraft:entity_spawned`
@@ -212,6 +288,7 @@ pub fn spawn_mob_by(
         yaw,
         SpawnCause::Spawned,
         Some(other),
+        Inherited::default(),
     )
 }
 
@@ -239,6 +316,7 @@ fn spawn_mob_with(
     yaw: f32,
     cause: SpawnCause,
     other: Option<Entity>,
+    inherited: Inherited<'_>,
 ) -> Result<Entity, MobSpawnError> {
     let archetype = archetype_of(world, identifier)?;
     let entity = spawn_unattached(world, &archetype, position, yaw)?;
@@ -253,11 +331,26 @@ fn spawn_mob_with(
     }
     attach_definition(world, entity, Arc::clone(&archetype.definition))
         .expect("a freshly spawned mob exists and has no definition stack");
+    if let Some(group) = inherited
+        .group
+        .and_then(|name| archetype.definition.group(name))
+    {
+        queue_group_change(world, entity, GroupChange::Add(group))
+            .expect("the group comes from the mob's own definition");
+    }
+    if let Some(owner) = inherited.owner {
+        life::pets::adopt(world, entity, owner);
+    }
     apply_pending_definitions(world);
     let event = match cause {
         SpawnCause::Spawned => archetype.lifecycle.spawned.as_ref(),
         SpawnCause::Born => archetype.lifecycle.born.as_ref(),
-        SpawnCause::Transformed => archetype.lifecycle.transformed.as_ref(),
+        // Provisional: an actor without the transformed event (the stray)
+        // runs its spawn event, or it would have nothing to attack with.
+        SpawnCause::Transformed => {
+            let events = &archetype.lifecycle;
+            events.transformed.as_ref().or(events.spawned.as_ref())
+        }
         SpawnCause::Loaded | SpawnCause::Event => None,
     };
     if let Some(event) = event
@@ -265,6 +358,11 @@ fn spawn_mob_with(
     {
         world.despawn(entity);
         return Err(error.into());
+    }
+    // A restored mob keeps the groups its genes gave it; a born one gets its
+    // genes from its parents.
+    if !matches!(cause, SpawnCause::Loaded | SpawnCause::Born) {
+        life::genetics::draw_genes(world, entity);
     }
     apply_pending_definitions(world);
     derive_entity(world, entity);
@@ -367,6 +465,9 @@ fn spawn_unattached(
         if let Some(kind) = archetype.native.variant {
             metadata.set_int(jolyne::valentine::actor_data_i_ds::VARIANT, kind);
         }
+        if let Some(horns) = archetype.native.horns {
+            metadata.set_int(jolyne::valentine::actor_data_i_ds::GOAT_HORN_COUNT, horns);
+        }
         if archetype.native.carried_block_data {
             let air = *crate::world::chunk::blocks::AIR;
             let hash = crate::registry::BlockRegistry::vanilla()
@@ -376,6 +477,12 @@ fn spawn_unattached(
                 jolyne::valentine::actor_data_i_ds::DEPRECATED_CARRY_BLOCK_RUNTIME_ID,
                 hash as i32,
             );
+        }
+        if archetype.native.puffs {
+            metadata.set_byte(jolyne::valentine::actor_data_i_ds::PUFFED_STATE, 0);
+        }
+        if archetype.native.witch.is_some() {
+            metadata.set_byte(jolyne::valentine::actor_data_i_ds::USING_ITEM, 0);
         }
         if archetype.native.slime.is_some() {
             // The slime classes' summons carry it at 0 (nothing yet).
@@ -424,6 +531,7 @@ fn spawn_unattached(
             PhysicsBody::living(0.0, 0.0),
             FallDistance::default(),
             crate::entity::components::WallClimbing::default(),
+            crate::entity::systems::physics::contact::BlockContact::default(),
             ai::MobBrain::default(),
         ));
         if let Some(resistance) = knockback_resistance {

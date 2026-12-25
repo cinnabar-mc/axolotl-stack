@@ -1,0 +1,109 @@
+{
+  "source": {
+    "composter": "Chances in percent of the items without a `minecraft:compostable` component: public reference (minecraft.wiki 'Composter', Bedrock). Wheat seeds are captured to be used up whether or not the level rises (crates/unastar/src/server/game/utility/testdata/bds-1.26.51-utility.json).",
+    "note_block": "Instrument of a note block by the block under it, first matching rule; numbered as the `BlockEvent` type and the upper bits of the `note` sound's data carry them. Dirt (0) is captured (same file); the others are public reference (minecraft.wiki 'Note Block'). `material` is the block's native material number.",
+    "banner": "Pattern ids (the `Pattern` string of a banner's `Patterns`) and the item the loom needs for each, the limit of patterns, and the dyes' colour numbers (a banner's aux value, `Base` and pattern `Color`): public reference (minecraft.wiki 'Banner' and 'Loom', Bedrock). `bo` and `flo` with their items and colours are captured (crates/unastar/src/server/game/inventory/stations/testdata/bds-stations.jsonl)."
+  },
+  "composter": {
+    "30": [
+      "minecraft:oak_leaves", "minecraft:spruce_leaves", "minecraft:birch_leaves",
+      "minecraft:jungle_leaves", "minecraft:acacia_leaves", "minecraft:dark_oak_leaves",
+      "minecraft:azalea_leaves", "minecraft:mangrove_leaves", "minecraft:cherry_leaves",
+      "minecraft:pale_oak_leaves", "minecraft:oak_sapling", "minecraft:spruce_sapling",
+      "minecraft:birch_sapling", "minecraft:jungle_sapling", "minecraft:acacia_sapling",
+      "minecraft:dark_oak_sapling", "minecraft:cherry_sapling", "minecraft:pale_oak_sapling",
+      "minecraft:mangrove_propagule", "minecraft:beetroot_seeds", "minecraft:melon_seeds",
+      "minecraft:pumpkin_seeds", "minecraft:wheat_seeds", "minecraft:torchflower_seeds",
+      "minecraft:pitcher_pod", "minecraft:sweet_berries", "minecraft:glow_berries", "minecraft:seagrass",
+      "minecraft:grass_block", "minecraft:kelp", "minecraft:dried_kelp", "minecraft:moss_carpet",
+      "minecraft:pale_moss_carpet", "minecraft:hanging_roots", "minecraft:mangrove_roots",
+      "minecraft:wildflowers", "minecraft:firefly_bush", "minecraft:bush", "minecraft:leaf_litter",
+      "minecraft:cactus_flower", "minecraft:short_dry_grass", "minecraft:tall_dry_grass"
+    ],
+    "50": [
+      "minecraft:dried_kelp_block", "minecraft:short_grass", "minecraft:fern", "minecraft:cactus",
+      "minecraft:vine", "minecraft:weeping_vines", "minecraft:twisting_vines", "minecraft:melon_slice",
+      "minecraft:sugar_cane", "minecraft:nether_sprouts", "minecraft:azalea_leaves_flowered",
+      "minecraft:glow_lichen", "minecraft:pale_hanging_moss"
+    ],
+    "65": [
+      "minecraft:carrot", "minecraft:potato", "minecraft:wheat", "minecraft:beetroot", "minecraft:apple",
+      "minecraft:nether_wart", "minecraft:cocoa_beans", "minecraft:pumpkin", "minecraft:carved_pumpkin",
+      "minecraft:melon_block", "minecraft:red_mushroom", "minecraft:brown_mushroom",
+      "minecraft:crimson_fungus", "minecraft:warped_fungus", "minecraft:mushroom_stem",
+      "minecraft:poppy", "minecraft:blue_orchid", "minecraft:allium", "minecraft:azure_bluet",
+      "minecraft:red_tulip", "minecraft:orange_tulip", "minecraft:white_tulip", "minecraft:pink_tulip",
+      "minecraft:oxeye_daisy", "minecraft:cornflower", "minecraft:lily_of_the_valley",
+      "minecraft:dandelion", "minecraft:wither_rose", "minecraft:open_eyeblossom",
+      "minecraft:closed_eyeblossom", "minecraft:pink_petals", "minecraft:sunflower", "minecraft:lilac",
+      "minecraft:tall_grass", "minecraft:large_fern", "minecraft:rose_bush", "minecraft:peony",
+      "minecraft:crimson_roots", "minecraft:warped_roots", "minecraft:sea_pickle", "minecraft:waterlily",
+      "minecraft:shroomlight", "minecraft:azalea", "minecraft:moss_block", "minecraft:pale_moss_block",
+      "minecraft:spore_blossom", "minecraft:small_dripleaf_block", "minecraft:big_dripleaf"
+    ],
+    "85": [
+      "minecraft:hay_block", "minecraft:brown_mushroom_block", "minecraft:red_mushroom_block",
+      "minecraft:nether_wart_block", "minecraft:warped_wart_block", "minecraft:bread",
+      "minecraft:baked_potato", "minecraft:cookie", "minecraft:flowering_azalea",
+      "minecraft:pitcher_plant", "minecraft:torchflower"
+    ],
+    "100": [
+      "minecraft:cake", "minecraft:pumpkin_pie"
+    ]
+  },
+  "note_block": [
+    {"instrument": 5, "blocks": ["minecraft:gold_block"]},
+    {"instrument": 6, "blocks": ["minecraft:clay"]},
+    {"instrument": 7, "blocks": ["minecraft:packed_ice"]},
+    {"instrument": 8, "suffixes": ["_wool"]},
+    {"instrument": 9, "blocks": ["minecraft:bone_block"]},
+    {"instrument": 10, "blocks": ["minecraft:iron_block"]},
+    {"instrument": 11, "blocks": ["minecraft:soul_sand"]},
+    {"instrument": 12, "blocks": ["minecraft:pumpkin"]},
+    {"instrument": 13, "blocks": ["minecraft:emerald_block"]},
+    {"instrument": 14, "blocks": ["minecraft:hay_block"]},
+    {"instrument": 15, "blocks": ["minecraft:glowstone"]},
+    {"instrument": 3, "blocks": ["minecraft:sea_lantern", "minecraft:beacon"], "material": 11},
+    {"instrument": 2, "suffixes": ["_concrete_powder"], "tags": ["sand", "gravel"]},
+    {"instrument": 4, "tags": ["wood", "log"], "material": 2},
+    {"instrument": 1, "tags": ["stone", "minecraft:is_pickaxe_item_destructible"]}
+  ],
+  "banner": {
+    "max_patterns": 6,
+    "patterns": {
+      "bs": null, "ts": null, "ls": null, "rs": null, "cs": null, "ms": null, "drs": null,
+      "dls": null, "ss": null, "cr": null, "sc": null, "ld": null, "rud": null, "lud": null,
+      "rd": null, "vh": null, "vhr": null, "hh": null, "hhb": null, "bl": null, "br": null,
+      "tl": null, "tr": null, "bt": null, "tt": null, "bts": null, "tts": null, "mc": null,
+      "mr": null, "bo": null, "gra": null, "gru": null,
+      "cbo": "minecraft:bordure_indented_banner_pattern",
+      "bri": "minecraft:field_masoned_banner_pattern",
+      "cre": "minecraft:creeper_banner_pattern",
+      "sku": "minecraft:skull_banner_pattern",
+      "flo": "minecraft:flower_banner_pattern",
+      "moj": "minecraft:mojang_banner_pattern",
+      "pig": "minecraft:piglin_banner_pattern",
+      "glb": "minecraft:globe_banner_pattern",
+      "flw": "minecraft:flow_banner_pattern",
+      "gus": "minecraft:guster_banner_pattern"
+    },
+    "dyes": {
+      "minecraft:black_dye": 0,
+      "minecraft:red_dye": 1,
+      "minecraft:green_dye": 2,
+      "minecraft:brown_dye": 3,
+      "minecraft:blue_dye": 4,
+      "minecraft:purple_dye": 5,
+      "minecraft:cyan_dye": 6,
+      "minecraft:light_gray_dye": 7,
+      "minecraft:gray_dye": 8,
+      "minecraft:pink_dye": 9,
+      "minecraft:lime_dye": 10,
+      "minecraft:yellow_dye": 11,
+      "minecraft:light_blue_dye": 12,
+      "minecraft:magenta_dye": 13,
+      "minecraft:orange_dye": 14,
+      "minecraft:white_dye": 15
+    }
+  }
+}

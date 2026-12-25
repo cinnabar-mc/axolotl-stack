@@ -1036,6 +1036,123 @@ async fn deferring_more_than_the_configured_bound_fails_the_join() {
     }
 }
 
+/// The answer of a client that wants 1,000 packs is read; one with room for many more, in
+/// names of no length at all, is refused before it is decoded.
+#[tokio::test]
+async fn a_pack_answer_larger_than_any_offer_is_refused_undecoded() {
+    use crate::error::PackError;
+    use crate::proto::packs::MAX_PACK_ANSWER_BYTES;
+    use crate::valentine::{
+        ResourcePackClientResponseDownloadingjson, ResourcePackClientResponsePacket,
+        ResourcePackClientResponsePacketResponse as Response,
+    };
+    let harness = Harness::new(BedrockListenerConfig {
+        online_mode: false,
+        ..Default::default()
+    });
+    let answer = |names: Vec<String>| async {
+        let (ready, mut client) = harness.through_login().await.unwrap();
+        let mut packs = ready
+            .start_packs(Instant::now())
+            .map_err(|f| f.error)
+            .unwrap();
+        let packet = McpePacket::from(ResourcePackClientResponsePacket {
+            response: Response::Downloading(ResourcePackClientResponseDownloadingjson {
+                downloading_packs: names.into_iter().map(Into::into).collect(),
+                ..Default::default()
+            }),
+        });
+        client
+            .connection()
+            .queue_packet(&packet, Instant::now())
+            .unwrap();
+        client.connection().flush().unwrap();
+        pump(&mut client, &mut packs);
+        packs
+            .advance(Instant::now())
+            .map(|_| ())
+            .map_err(|f| f.error)
+            .unwrap_err()
+    };
+
+    let names = (0..1000u128).map(|id| format!("{}_1.21.130", uuid::Uuid::from_u128(id)));
+    let error = answer(names.collect()).await;
+    // Read: the server offers no pack of that name.
+    assert!(
+        matches!(
+            &error,
+            JolyneError::Protocol(ProtocolError::Pack(PackError::UnknownPack(_)))
+        ),
+        "{error:?}"
+    );
+    let error = answer(vec![String::new(); MAX_PACK_ANSWER_BYTES]).await;
+    assert!(
+        matches!(
+            &error,
+            JolyneError::Protocol(ProtocolError::Pack(PackError::AnswerTooLarge { .. }))
+        ),
+        "{error:?}"
+    );
+}
+
+/// A server takes only small batches until it has answered `LoginSuccess`,
+/// and the configured ones afterwards.
+#[tokio::test]
+async fn batches_are_held_to_the_login_limit_until_login_success() {
+    const LIMIT: usize = 64 * 1024;
+    let packet = RawPacket::new(
+        PacketHeader::new(McpePacketName::TextPacket as u16),
+        &vec![0; 2 * LIMIT],
+    )
+    .unwrap();
+    let send_large = |from: &mut Connection, to: &mut Connection| {
+        from.queue_raw(&packet, Instant::now())?;
+        from.flush()?;
+        while let Some(transmit) = from.poll_transmit() {
+            to.handle_datagram(Datagram::Contiguous(transmit.payload))?;
+        }
+        Ok::<_, JolyneError>(())
+    };
+    let harness = || {
+        let mut harness = Harness::new(BedrockListenerConfig {
+            online_mode: false,
+            ..Default::default()
+        });
+        Arc::get_mut(&mut harness.config)
+            .expect("the harness was just built")
+            .connection
+            .max_login_decompressed = LIMIT;
+        harness
+    };
+    let refused = |result: Result<(), JolyneError>| {
+        assert!(
+            matches!(
+                result,
+                Err(JolyneError::Protocol(
+                    ProtocolError::BatchTooLarge { .. } | ProtocolError::DecompressionFailed(_)
+                ))
+            ),
+            "{result:?}"
+        );
+    };
+
+    // Waiting for Login.
+    let (mut server, mut client) = harness().start();
+    pump(&mut client, &mut server);
+    let mut server = next(server);
+    pump(&mut server, &mut client);
+    let mut client = next(client);
+    refused(send_large(client.connection(), server.connection()));
+
+    // Verified, but the client has not proven its key yet.
+    let (mut server, mut client) = harness().through_authentication().await.unwrap();
+    refused(send_large(client.connection(), server.connection()));
+
+    // Logged in.
+    let (mut server, mut client) = harness().through_login().await.unwrap();
+    send_large(client.connection(), server.connection()).unwrap();
+}
+
 #[tokio::test]
 async fn huge_configured_timeouts_mean_far_deadlines_not_overflow() {
     // `Duration::MAX` as "never" used to overflow `Instant + Duration`.

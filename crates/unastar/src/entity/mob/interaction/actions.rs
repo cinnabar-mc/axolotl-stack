@@ -40,6 +40,14 @@ pub fn apply_mob_actions(world: &mut World) {
     for (player, transaction) in actions {
         let runtime_id = transaction.runtime_id.actor_runtime_id;
         let Some(target) = mob_by_runtime_id(world, runtime_id) else {
+            if let Some(knot) = crate::entity::mob::leash::knot::by_runtime_id(world, runtime_id) {
+                match transaction.action_type {
+                    ActionType::Attack => super::leash::use_knot(world, player, knot, true),
+                    ActionType::Interact => super::leash::use_knot(world, player, knot, false),
+                    ActionType::Iteminteract | ActionType::Unknown(_) => {}
+                }
+                continue;
+            }
             if transaction.action_type == ActionType::Attack
                 && let Some(swing) = pvp::Swing::for_attack(world, player)
             {
@@ -51,6 +59,13 @@ pub fn apply_mob_actions(world: &mut World) {
             continue;
         };
         match transaction.action_type {
+            ActionType::Attack
+                if world
+                    .get::<crate::entity::components::Projectile>(target)
+                    .is_some() =>
+            {
+                crate::entity::projectile::reflect::struck_by_player(world, player, target);
+            }
             ActionType::Attack => {
                 crate::entity::mob::combat::player_attack(world, player, target, &transaction)
             }

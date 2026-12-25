@@ -46,6 +46,7 @@ const SPRINT_MODIFIER: WireModifier = WireModifier {
     amount: 0.3,
     operation: 2,
     operand: 2,
+    serializable: false,
 };
 
 fn attr(name: &str, current: f32, max: f32, default: f32) -> AttributeData {
@@ -336,6 +337,7 @@ mod tests {
             amount,
             operation: 2,
             operand: 2,
+            serializable: false,
         };
         // BDS 1.26.51 (movement differential, slowness_sprint): 0.091,
         // MovementSlowdown -0.3 then the sprint's 0.3.

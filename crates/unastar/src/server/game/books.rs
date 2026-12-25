@@ -53,10 +53,17 @@ use crate::entity::components::{
 };
 use crate::item::ItemStack;
 use crate::item::enchant::{item_tag, try_with_item_tag};
+use crate::network::packet_limits::BOOK_TEXT_MAX_CHARS;
 use crate::registry::{ItemRegistry, item::ItemType};
 
 /// The most pages a book holds.
 pub const MAX_PAGES: usize = 50;
+
+/// Longest photo name of a page and player id of a signature a book keeps, in
+/// characters. BDS's limits are not measured (the packet reader caps the other
+/// texts); no client writes them near as long.
+pub const PHOTO_NAME_MAX_CHARS: usize = 256;
+pub const XUID_MAX_CHARS: usize = 64;
 
 const WRITABLE_BOOK: &str = "minecraft:writable_book";
 const WRITTEN_BOOK: &str = "minecraft:written_book";
@@ -94,6 +101,7 @@ impl BookItems {
         match held.item().map(|entry| entry.id) {
             Some(id) if id == self.writable.id => InteractText::Write,
             Some(id) if id == self.written.id => InteractText::Read,
+            Some(_) if super::item_use::fishing::is_rod(held) => InteractText::Fish,
             _ => InteractText::None,
         }
     }
@@ -108,6 +116,8 @@ pub enum InteractText {
     Write,
     /// A written book.
     Read,
+    /// A fishing rod (fishing capture).
+    Fish,
 }
 
 impl InteractText {
@@ -116,6 +126,7 @@ impl InteractText {
             Self::None => "",
             Self::Write => "action.interact.write",
             Self::Read => "Read",
+            Self::Fish => "action.interact.fishing",
         }
     }
 }
@@ -124,6 +135,15 @@ impl InteractText {
 pub fn interact_text_packet(
     runtime_id: RuntimeEntityId,
     text: InteractText,
+    tick: jolyne::valentine::types::PlayerInputTick,
+) -> SetActorDataPacket {
+    interact_text_update(runtime_id, text.text(), tick)
+}
+
+/// [`interact_text_packet`] for any text (a mount's, `entity::riding`).
+pub fn interact_text_update(
+    runtime_id: RuntimeEntityId,
+    text: &str,
     tick: jolyne::valentine::types::PlayerInputTick,
 ) -> SetActorDataPacket {
     SetActorDataPacket {
@@ -135,7 +155,7 @@ pub fn interact_text_packet(
                 id: actor_data_ids::INTERACT_TEXT,
                 payload: DataItemEntryPayload::DataItemStringPayload(DataItemStringPayload {
                     type_: EnumsDataItemType::String,
-                    value: text.text().into(),
+                    value: text.into(),
                 }),
             }],
         },
@@ -214,7 +234,17 @@ fn text_of(page: &tag::Compound, key: &str) -> String {
     }
 }
 
-/// The pages of a book; `None` when it has no `pages` list yet.
+/// `text` cut after `limit` characters.
+fn cut(mut text: String, limit: usize) -> String {
+    if let Some((end, _)) = text.char_indices().nth(limit) {
+        text.truncate(end);
+    }
+    text
+}
+
+/// The pages of a book; `None` when it has no `pages` list yet. A book from an
+/// older world or a creative client is read as far as an edit could have
+/// filled it.
 pub fn pages(stack: &ItemStack) -> Option<Vec<Page>> {
     let Some(NBTTag::List(list)) = item_tag(stack)?.0.get("pages").cloned() else {
         return None;
@@ -222,10 +252,11 @@ pub fn pages(stack: &ItemStack) -> Option<Vec<Page>> {
     Some(
         list.0
             .iter()
+            .take(MAX_PAGES)
             .map(|page| match page {
                 NBTTag::Compound(page) => Page {
-                    text: text_of(page, "text"),
-                    photo_name: text_of(page, "photoname"),
+                    text: cut(text_of(page, "text"), BOOK_TEXT_MAX_CHARS),
+                    photo_name: cut(text_of(page, "photoname"), PHOTO_NAME_MAX_CHARS),
                 },
                 _ => Page::default(),
             })
@@ -254,17 +285,20 @@ fn index(value: i32) -> Option<usize> {
 /// `pages` after `operation`, or `None` when BDS refuses it. Signing leaves
 /// the pages as they are.
 pub fn edit_pages(mut pages: Vec<Page>, operation: &Operation) -> Option<Vec<Page>> {
-    let page = |text: &str, photo: &str| Page {
-        text: text.to_owned(),
-        photo_name: photo.to_owned(),
+    let page = |text: &str, photo: &str| {
+        (photo.chars().count() <= PHOTO_NAME_MAX_CHARS).then(|| Page {
+            text: text.to_owned(),
+            photo_name: photo.to_owned(),
+        })
     };
     match operation {
         Operation::ReplacePage(replace) => {
             let at = index(replace.page_index)?;
+            let new = page(&replace.page_text, &replace.photo_name)?;
             if pages.len() <= at {
                 pages.resize(at + 1, Page::default());
             }
-            pages[at] = page(&replace.page_text, &replace.photo_name);
+            pages[at] = new;
         }
         Operation::AddPage(add) => {
             let at = index(add.page_index)?;
@@ -274,7 +308,7 @@ pub fn edit_pages(mut pages: Vec<Page>, operation: &Operation) -> Option<Vec<Pag
             if pages.len() < at {
                 pages.resize(at, Page::default());
             }
-            pages.insert(at, page(&add.page_text, &add.photo_name));
+            pages.insert(at, page(&add.page_text, &add.photo_name)?);
         }
         Operation::DeletePage(delete) => {
             let at = index(delete.page_index).filter(|at| *at < pages.len())?;
@@ -300,6 +334,9 @@ pub fn edit(books: &BookItems, stack: &ItemStack, operation: &Operation) -> Opti
     let Operation::Finalize(sign) = operation else {
         return with_pages(stack, &pages);
     };
+    if sign.xuid.chars().count() > XUID_MAX_CHARS {
+        return None;
+    }
     let compound = tag::Compound(
         [
             ("author", string(&sign.author)),

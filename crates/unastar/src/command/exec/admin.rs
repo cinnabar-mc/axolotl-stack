@@ -21,7 +21,11 @@
 //!   connections, with an extra line saying which bound applied;
 //! - `save hold` / `query` / `resume` answer `Saving...`, the file list,
 //!   `Changes to the world are resumed.`; out of order, `A previous save has
-//!   not been completed.` or `The command is already running`;
+//!   not been completed.` or `The command is already running`. The hold
+//!   first writes what changed (`crate::server::autosave`), then nothing is
+//!   autosaved until the resume. [INFERENCE] `query` answers `A previous save
+//!   has not been completed.` until that is written, and `resume` ends the
+//!   hold at any time: the capture has no command between the two;
 //! - `serveridentity status|save|delete` report on
 //!   `keys/server_identity_key.pem` (literal English lines);
 //! - `transfer` finds the player by name and sends `Transfer`;
@@ -30,6 +34,7 @@
 
 use crate::command::prelude::*;
 use crate::entity::components::{Player, PlayerName, PlayerSession};
+use crate::server::autosave::Autosave;
 use crate::server::game::ServerConfigResource;
 use bevy_ecs::prelude::Resource;
 use jolyne::valentine::types::EnumsShowStoreOfferRedirectType;
@@ -116,8 +121,10 @@ impl Allowlist {
     }
 
     fn save(&self, files: &ServerFiles) {
-        if let Some(path) = files.path("allowlist.json") {
-            write_json(&path, &self.entries);
+        if let Some(path) = files.path("allowlist.json")
+            && let Err(error) = write_json(&path, &self.entries)
+        {
+            tracing::warn!(path = %path.display(), %error, "could not write server file");
         }
     }
 
@@ -137,13 +144,23 @@ impl Allowlist {
     }
 }
 
-pub(super) fn write_json(path: &Path, value: &impl serde::Serialize) {
-    if let Ok(mut text) = serde_json::to_string_pretty(value) {
-        text.push('\n');
-        if let Err(error) = std::fs::write(path, text) {
-            tracing::warn!(path = %path.display(), %error, "could not write server file");
-        }
+/// Replaces the server file `path` with `value`, through a temporary file
+/// next to it: a crash or a full disk leaves the old file, never a part of
+/// the new one, which would stop the next start.
+pub(super) fn write_json(path: &Path, value: &impl serde::Serialize) -> std::io::Result<()> {
+    let mut text = serde_json::to_string_pretty(value)?;
+    text.push('\n');
+    let temporary = path.with_extension("json.tmp");
+    let written = std::fs::File::create(&temporary)
+        .and_then(|mut file| {
+            std::io::Write::write_all(&mut file, text.as_bytes())?;
+            file.sync_all()
+        })
+        .and_then(|()| std::fs::rename(&temporary, path));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&temporary);
     }
+    written
 }
 
 /// A data set as BDS prints it on the console.
@@ -348,7 +365,11 @@ pub fn run_setmaxplayers(ctx: &mut CommandContext<'_>, args: SetMaxPlayersArgs) 
 pub enum SaveState {
     #[default]
     Running,
-    /// Held for a backup: the files are ready to copy.
+    /// Held; what changed before the hold is still being written. The
+    /// autosave moves on to [`Self::Held`] once all of it is.
+    Saving,
+    /// Held for a backup: the files are ready to copy and nothing is
+    /// autosaved.
     Held,
 }
 
@@ -381,10 +402,18 @@ pub fn run_save(ctx: &mut CommandContext<'_>, args: SaveArgs) -> CommandResult {
     let state = *ctx.world.get_resource_or_insert_with(SaveState::default);
     match (mode, state) {
         (SaveMode::Hold, SaveState::Running) => {
-            ctx.world.insert_resource(SaveState::Held);
+            // Without an autosave there is nothing to wait for.
+            let autosave = ctx.world.contains_resource::<Autosave>();
+            ctx.world.insert_resource(if autosave {
+                SaveState::Saving
+            } else {
+                SaveState::Held
+            });
             success!("commands.save.start")
         }
-        (SaveMode::Hold, SaveState::Held) => failure!("commands.generic.running"),
+        (SaveMode::Hold, SaveState::Saving | SaveState::Held) => {
+            failure!("commands.generic.running")
+        }
         (SaveMode::Query, SaveState::Held) => {
             let files = ctx
                 .world
@@ -395,11 +424,12 @@ pub fn run_save(ctx: &mut CommandContext<'_>, args: SaveArgs) -> CommandResult {
             output.add_success(files, vec![]);
             Ok(output)
         }
-        (SaveMode::Resume, SaveState::Held) => {
+        (SaveMode::Resume, SaveState::Saving | SaveState::Held) => {
             ctx.world.insert_resource(SaveState::Running);
             success!("commands.save-on.success")
         }
-        (SaveMode::Query | SaveMode::Resume, SaveState::Running) => {
+        (SaveMode::Query, SaveState::Running | SaveState::Saving)
+        | (SaveMode::Resume, SaveState::Running) => {
             failure!("commands.save-on.notDone")
         }
     }
@@ -416,7 +446,9 @@ fn file_list(files: &WorldFiles) -> String {
         };
         for entry in entries.flatten() {
             let path = entry.path();
-            match entry.metadata() {
+            // Not the entry's own metadata: on Windows that has the length an
+            // open file, such as the database's log, had long ago.
+            match std::fs::symlink_metadata(&path) {
                 Ok(metadata) if metadata.is_dir() => pending.push(path),
                 Ok(metadata) => {
                     let relative = path.strip_prefix(&files.root).unwrap_or(&path);

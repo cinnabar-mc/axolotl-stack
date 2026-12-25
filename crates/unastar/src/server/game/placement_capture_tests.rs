@@ -554,7 +554,9 @@ fn skipped(key: &str) -> Skip {
             actors: true,
             ..none
         },
-        // Mushrooms stay where light is low; unastar has no light levels.
+        // Mushrooms stay where light is low, and this arena lies in the dark
+        // under the spawn platform; `placement_item_tests` clicks them in the
+        // open.
         _ if key.starts_with("brown_mushroom_on_") => Skip { case: true, ..none },
         // The banner stack BDS gives carries item user data unastar's stack
         // lacks, so the click does not name the held stack.
@@ -768,7 +770,7 @@ fn placed_coral_blocks_die_within_the_measured_ticks() {
         });
     }
     assert_eq!(deaths.len(), 12);
-    let check = super::block_use::CORAL_PLACED_TICKS;
+    let check = super::block_update::coral::PLACED_TICKS;
     assert!(deaths.iter().all(|&(after, _)| after <= 60), "{deaths:?}");
     // Alive at a read before the check, dead at a read after it.
     let early = deaths.iter().filter(|&&(_, by)| by <= 10).count();
@@ -841,13 +843,13 @@ fn coral_blocks_die_at_the_measured_ticks() {
         assert!(
             found
                 .iter()
-                .all(|&delay| delay == super::block_use::CORAL_PLACED_TICKS),
+                .all(|&delay| delay == super::block_update::coral::PLACED_TICKS),
             "{cell}: {found:?}"
         );
     }
     let dry = delays("block_water_goes");
     assert_eq!(dry.len(), 15);
-    let range = super::block_use::CORAL_DRY_TICKS;
+    let range = super::block_update::coral::DRY_TICKS;
     assert_eq!(
         (dry.iter().min().copied(), dry.iter().max().copied()),
         (Some(*range.start()), Some(*range.end()))
@@ -885,7 +887,7 @@ fn replay_coral_deaths() {
         ticks += 1;
     }
     assert_eq!(arena.world().block_at(at), Some(dead));
-    assert_eq!(ticks, super::block_use::CORAL_PLACED_TICKS);
+    assert_eq!(ticks, super::block_update::coral::PLACED_TICKS);
 
     // Beside walled-in water it lives; with the water gone it dies within
     // the measured spread.
@@ -915,7 +917,7 @@ fn replay_coral_deaths() {
     }
     assert_eq!(arena.world().block_at(at), Some(dead));
     assert!(
-        super::block_use::CORAL_DRY_TICKS.contains(&ticks),
+        super::block_update::coral::DRY_TICKS.contains(&ticks),
         "{ticks}"
     );
 }

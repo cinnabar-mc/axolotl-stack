@@ -234,6 +234,13 @@ impl Replay {
                 .as_bool()
                 .or_else(|| state["sprinting"].as_bool())
                 .unwrap_or(false),
+            // Every captured fall is a jump from the floor at -60, whose
+            // top is 1.2522 above it.
+            fall_distance: if falling {
+                (-60.0 + 1.2522 - vec3(&state["pos"]).y).max(0.0)
+            } else {
+                0.0
+            },
         };
         world.get_mut::<Position>(attacker).unwrap().0 = swing.eye;
         world.get_mut::<HeldSlot>(attacker).unwrap().0 = attempt["slot"].as_u64().unwrap() as u8;

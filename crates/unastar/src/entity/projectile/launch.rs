@@ -64,14 +64,18 @@ pub fn thrown_by(item: &str) -> Option<(ActorType, Option<&'static str>)> {
 
 /// Spawn-time derived state of a projectile actor (it has no living body):
 /// invisible until its second flight tick, and the physics flags, scale and
-/// collision box in its actor data.
+/// collision box in its actor data. A free actor (a cloud, rocket or eye) is
+/// visible from the start.
 pub(crate) fn derive_projectile(world: &mut World, entity: Entity) {
-    super::flight::set_invisible(world, entity, true);
+    if world.get::<ProjectileConfig>(entity).is_some() {
+        super::flight::set_invisible(world, entity, true);
+    }
     let physics = world.get::<PhysicsConfig>(entity).copied();
     let scale = world.get::<ScaleConfig>(entity).map_or(1.0, |s| s.value);
     let (width, height) = world
         .get::<RawCollisionBox>(entity)
         .map_or((0.0, 0.0), |b| (b.width.max(0.0), b.height.max(0.0)));
+    let id = entity;
     let mut entity = world.entity_mut(entity);
     let Some(mut flags) = entity.get_mut::<ActorFlags>() else {
         return;
@@ -97,6 +101,12 @@ pub(crate) fn derive_projectile(world: &mut World, entity: Entity) {
     metadata.set_float(ids::RESERVED_038, scale);
     metadata.set_float(ids::RESERVED_053, width * scale);
     metadata.set_float(ids::RESERVED_054, height * scale);
+    if world
+        .get::<crate::entity::mob::MobKind>(id)
+        .is_some_and(|kind| kind.0.actor_type == ActorType::FireworksRocket)
+    {
+        super::firework::fit_summoned(world, id);
+    }
 }
 
 /// System (exclusive, `PacketApplySet`): throw the held item of every
@@ -142,7 +152,8 @@ fn throw_held(world: &mut World, player: Entity) {
     let cooldown = stack
         .item()
         .and_then(crate::item::cooldown::cooldown)
-        .filter(|cooldown| !cooldown.attack);
+        .filter(|cooldown| !cooldown.attack)
+        .or_else(|| (actor == ActorType::EnderPearl).then(super::pearl::cooldown));
     if let Some(cooldown) = &cooldown {
         if crate::item::cooldown::cooling(world, player, &cooldown.category) {
             return;
@@ -169,6 +180,17 @@ fn throw_held(world: &mut World, player: Entity) {
         Ok(projectile) => {
             if let Some(potion) = potion {
                 set_potion(world, projectile, potion);
+                name_thrower(world, projectile, player);
+            }
+            if actor == ActorType::LingeringPotion {
+                super::cloud::mark_lingering(world, projectile);
+            }
+            if let Some(throwable) = stack
+                .item()
+                .and_then(|item| item.components().throwable.as_ref())
+            {
+                super::wind::throw(world, projectile, throwable, super::wind::HAND_DROP);
+                name_thrower(world, projectile, player);
             }
         }
         Err(error) => warn!(%error, actor = actor.name(), "Throwing a projectile failed"),
@@ -176,7 +198,7 @@ fn throw_held(world: &mut World, player: Entity) {
 }
 
 /// The potion a thrown potion carries: its aux value actor data.
-fn set_potion(world: &mut World, projectile: Entity, potion: i16) {
+pub(crate) fn set_potion(world: &mut World, projectile: Entity, potion: i16) {
     let mut entity = world.entity_mut(projectile);
     entity.insert(super::ProjectilePotion(potion));
     if let Some(mut metadata) = entity.get_mut::<EntityMetadata>() {
@@ -184,8 +206,23 @@ fn set_potion(world: &mut World, projectile: Entity, potion: i16) {
     }
 }
 
+/// The thrower as a projectile's owner in its actor data: BDS 1.26.51 names it
+/// on thrown potions and wind charges, not on pearls, snowballs, eggs and
+/// experience bottles (throwables capture).
+fn name_thrower(world: &mut World, projectile: Entity, thrower: Entity) {
+    let Some(id) = world
+        .get::<crate::entity::components::RuntimeEntityId>(thrower)
+        .map(|id| id.0)
+    else {
+        return;
+    };
+    if let Some(mut metadata) = world.get_mut::<EntityMetadata>(projectile) {
+        metadata.set_long(ids::OWNER, id);
+    }
+}
+
 /// The unit view vector of a rotation (degrees; Bedrock yaw/pitch).
-fn view_direction(yaw: f32, pitch: f32) -> DVec3 {
+pub(crate) fn view_direction(yaw: f32, pitch: f32) -> DVec3 {
     let (yaw, pitch) = (f64::from(yaw).to_radians(), f64::from(pitch).to_radians());
     DVec3::new(
         -yaw.sin() * pitch.cos(),
@@ -215,6 +252,12 @@ pub struct LaunchSpec {
     pub critical: bool,
     /// The item a player gets back from the stuck projectile.
     pub item: Option<crate::item::ItemStack>,
+    /// Degrees the shot is turned from the thrower's view (Multishot).
+    pub yaw: f32,
+    /// A tipped arrow's aux value.
+    pub potion: Option<u8>,
+    /// What the weapon's enchantments give the arrow.
+    pub enchants: Option<super::enchanted::ArrowEnchants>,
     /// Play the definition's throw sound (throwables); shooters play their
     /// own.
     pub throw_sound: bool,
@@ -227,16 +270,108 @@ impl Default for LaunchSpec {
             inaccuracy: 0.0,
             critical: false,
             item: None,
+            yaw: 0.0,
+            potion: None,
+            enchants: None,
             throw_sound: true,
         }
     }
 }
 
 /// A standard normal sample (Box-Muller).
-fn gaussian(rng: &mut impl rand::Rng) -> f64 {
+pub(crate) fn gaussian(rng: &mut impl rand::Rng) -> f64 {
     let u: f64 = rng.r#gen::<f64>().max(f64::MIN_POSITIVE);
     let v: f64 = rng.r#gen();
     (-2.0 * u.ln()).sqrt() * (std::f64::consts::TAU * v).cos()
+}
+
+/// The spread of an arrow a dispenser shoots, as [`LaunchSpec::inaccuracy`]:
+/// 23 arrows on BDS 1.26.51 (`mob/ai/testdata/bds-1.26.51-enderman.json`)
+/// flew at 1.11 blocks per tick along the facing on average (the arrow's
+/// `power` is 1.1) with a standard deviation of 0.12 on every axis. A snowball
+/// has none (`mob/net/testdata/bds-1.26.51-replication.json`).
+const DISPENSED_ARROW_INACCURACY: f64 = 6.0;
+/// A dispenser aims this much above its facing, a unit vector.
+const DISPENSED_LIFT: f64 = 0.1;
+
+/// Launch the projectile a dispenser makes of one `item`, from `start` along
+/// the unit vector `facing` at the projectile's own speed. `Ok(None)` for an
+/// item dispensers do not launch (an ender pearl drops as an item).
+pub(crate) fn launch_dispensed(
+    world: &mut World,
+    item: &crate::item::ItemStack,
+    start: DVec3,
+    facing: DVec3,
+) -> Result<Option<Entity>, LaunchError> {
+    let is_arrow = item.item_id() == "minecraft:arrow";
+    let launched = if is_arrow {
+        Some((ActorType::Arrow, None))
+    } else {
+        thrown_by(item.item_id()).filter(|(actor, _)| *actor != ActorType::EnderPearl)
+    };
+    let Some((actor, climate)) = launched else {
+        return Ok(None);
+    };
+    let projectile = spawn_mob(world, actor.name(), start, 0.0, SpawnCause::Spawned)
+        .map_err(LaunchError::Spawn)?;
+    let Some(power) = world
+        .get::<ProjectileConfig>(projectile)
+        .map(|config| config.0.power)
+    else {
+        world.despawn(projectile);
+        return Err(LaunchError::NotProjectile(actor.name()));
+    };
+    if let Some(climate) = climate
+        && let Some(mut properties) = world.get_mut::<ActorProperties>(projectile)
+        && let Err(error) =
+            properties.set_named(CLIMATE_VARIANT_PROPERTY, NamedPropertyValue::Enum(climate))
+    {
+        world.despawn(projectile);
+        return Err(LaunchError::Climate(error));
+    }
+    let mut direction = (facing + DVec3::Y * DISPENSED_LIFT).normalize();
+    if is_arrow {
+        let rng = &mut world
+            .get_resource_or_init::<crate::entity::EntityRandom>()
+            .0;
+        let spread = 0.0172275 * DISPENSED_ARROW_INACCURACY;
+        direction += DVec3::new(gaussian(rng), gaussian(rng), gaussian(rng)) * spread;
+    }
+    let velocity = direction * power;
+    let (yaw, pitch) = heading(velocity);
+    let mut entity = world.entity_mut(projectile);
+    entity.insert((
+        Position(start),
+        Velocity(velocity),
+        Rotation::with_head_yaw(yaw, pitch, 0.0),
+    ));
+    if is_arrow {
+        entity.insert(super::ProjectileItem(
+            item.clone().with_count(1).with_net_id(0),
+        ));
+        // A tipped arrow's data value is its aux value.
+        if let Some(aux) = u8::try_from(item.damage).ok().filter(|aux| *aux != 0) {
+            entity.insert(super::ArrowPotion(aux));
+            if let Some(mut metadata) = entity.get_mut::<EntityMetadata>() {
+                metadata.set_byte(ids::CUSTOM_DISPLAY, aux as i8);
+            }
+        }
+    }
+    if matches!(actor, ActorType::SplashPotion | ActorType::LingeringPotion) {
+        set_potion(world, projectile, item.damage);
+    }
+    if actor == ActorType::LingeringPotion {
+        super::cloud::mark_lingering(world, projectile);
+    }
+    // Its first viewers see it as launched, not as `spawn_mob` placed it.
+    crate::entity::mob::net::network::record_spawn_state(world, projectile, Some(false));
+    if let Some(throwable) = item
+        .item()
+        .and_then(|item| item.components().throwable.as_ref())
+    {
+        super::wind::throw(world, projectile, throwable, 0.0);
+    }
+    Ok(Some(projectile))
 }
 
 /// Throw a new `actor` projectile from `thrower` (a player: its `Position`
@@ -303,7 +438,7 @@ pub fn launch_with(
         feet = moved.aabb.feet();
     }
     let pitch = look.pitch + rules.angle_offset * f64::from(look.pitch).to_radians().cos() as f32;
-    let mut direction = view_direction(look.yaw, pitch);
+    let mut direction = view_direction(look.yaw + spec.yaw, pitch);
     direction /= direction.length().max(0.001);
     if spec.inaccuracy > 0.0 {
         let rng = &mut world
@@ -340,6 +475,20 @@ pub fn launch_with(
     if let Some(item) = spec.item {
         entity.insert(super::ProjectileItem(item));
     }
+    if let Some(potion) = spec.potion {
+        // As a mob's tipped shot carries it (`mob::combat::ranged`).
+        entity.insert(super::ArrowPotion(potion));
+        if let Some(mut metadata) = entity.get_mut::<EntityMetadata>() {
+            metadata.set_byte(ids::CUSTOM_DISPLAY, potion as i8);
+        }
+    }
+    let flaming = spec
+        .enchants
+        .as_ref()
+        .is_some_and(|enchants| enchants.flame);
+    if let Some(enchants) = spec.enchants {
+        entity.insert(enchants);
+    }
     if spec.critical
         && let Some(mut flags) = entity.get_mut::<ActorFlags>()
     {
@@ -350,6 +499,9 @@ pub fn launch_with(
         if let Some(mut metadata) = entity.get_mut::<EntityMetadata>() {
             metadata.set_long(ids::RESERVED_0, words[0] as i64);
         }
+    }
+    if flaming {
+        super::enchanted::show_fire(world, projectile, true);
     }
     if spec.throw_sound {
         let (sin, cos) = f64::from(look.yaw).to_radians().sin_cos();

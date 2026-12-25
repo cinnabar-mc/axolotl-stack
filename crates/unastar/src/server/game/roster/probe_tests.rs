@@ -42,7 +42,7 @@ fn encode<T: BedrockCodec>(packet: &T) -> Vec<u8> {
 /// The login of a probe player: jolyne's default client data for its name
 /// and UUID with the probe's ClientData fields over it, as `bds-extractor
 /// --client-data` builds it.
-fn probe_login(relative: &str, name: &str, uuid: Uuid) -> ClientData {
+pub(super) fn probe_login(relative: &str, name: &str, uuid: Uuid) -> ClientData {
     let overrides: serde_json::Map<String, serde_json::Value> =
         serde_json::from_slice(&read(relative)).unwrap();
     let mut data = serde_json::to_value(default_client_data(name, uuid)).unwrap();

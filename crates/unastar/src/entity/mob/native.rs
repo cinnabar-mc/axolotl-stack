@@ -5,10 +5,13 @@ use unastar_data::actor_identifiers::ActorType;
 
 use super::constants::{
     ANIMAL_AMBIENT_SOUND_INTERVAL, BAT_FALL_DAMAGE_MULTIPLIER, BAT_FLIGHT_VERTICAL_FACTOR,
-    BAT_REST_CHANCE, BAT_WAKE_RANGE, CHICKEN_FALL_DAMAGE_MULTIPLIER,
-    DEFAULT_AMBIENT_SOUND_INTERVAL, MAGMA_CUBE_FALL_DAMAGE_MULTIPLIER, MAGMA_CUBE_JUMP_PER_SIZE,
+    BAT_REST_CHANCE, BAT_WAKE_RANGE, BLAZE_FALL_DRAG, BLAZE_HOVER, CAT_FALL_DAMAGE_MULTIPLIER,
+    CHICKEN_FALL_DAMAGE_MULTIPLIER, DEFAULT_AMBIENT_SOUND_INTERVAL, GHAST_AMBIENT_SOUND_INTERVAL,
+    GOAT_HORNS, HUSK_ARMOUR_POINTS, MAGMA_CUBE_FALL_DAMAGE_MULTIPLIER, MAGMA_CUBE_JUMP_PER_SIZE,
+    MOB_CHARGE_SOUND, MOB_SHOOT_SOUND, MOB_THROW_SOUND, NO_FALL_DAMAGE_MULTIPLIER,
     VEX_ARRIVAL_SLOWDOWN, VEX_PUSH_SCALE, VEX_WANDER_CHANCE, VEX_WANDER_SPEED, VEX_WANDER_XZ,
-    VEX_WANDER_Y, WING_FLAP_VERTICAL_DRAG, ZOMBIE_KNOCKBACK_RESISTANCE_BONUS,
+    VEX_WANDER_Y, WING_FLAP_VERTICAL_DRAG, WITCH_MAGIC_DAMAGE_SHARE,
+    ZOMBIE_KNOCKBACK_RESISTANCE_BONUS,
 };
 
 /// The native traits of one actor class.
@@ -49,6 +52,9 @@ pub struct NativeTraits {
     /// skeleton 1, stray 2, bogged 3, parched 4) although their definitions
     /// declare no `minecraft:variant`.
     pub variant: Option<i32>,
+    /// The `GOAT_HORN_COUNT` actor data the class starts with: the horns a
+    /// goat can lose ramming (`mob::combat::ram`).
+    pub horns: Option<i32>,
     /// The slime classes (the slime and the magma cube): see
     /// [`SlimeClass`].
     pub slime: Option<SlimeClass>,
@@ -66,6 +72,62 @@ pub struct NativeTraits {
     /// (`server::game::explosion::blast_centre`): BDS 1.26.51's creepers
     /// sent their explosion at their feet (`sweep.py creeper`).
     pub explodes_at_feet: bool,
+    /// The class's own armour points, added to what the mob wears
+    /// (`mob::combat::enchant_armour`): the husk's 2
+    /// ([`HUSK_ARMOUR_POINTS`]). No other class's are measured.
+    pub armour: f32,
+    /// The blaze class hovers (`mob::ai::hover`).
+    pub hover: Option<HoverClass>,
+    /// The sounds the class makes as it attacks.
+    pub sounds: AttackSounds,
+    /// The class flops about on land (`mob::ai::swim`): BDS 1.26.51 plays
+    /// `flop` for each of these once its water is gone (buckets-eggs
+    /// capture).
+    pub flops: bool,
+    /// The squid classes swim in strokes and squirt ink
+    /// (`mob::ai::swim_squid`).
+    pub squid: bool,
+    /// The class sends `PUFFED_STATE` actor data: the pufferfish, whose
+    /// native summon carries 0 with variant 0. Provisional: that it follows
+    /// the variant.
+    pub puffs: bool,
+    /// The witch class: it takes this share of magic damage, and its summon
+    /// carries the `USING_ITEM` actor data (0 until it drinks).
+    pub witch: Option<WitchClass>,
+    /// An adult's melee hit throws its target up and away on top of the
+    /// knockback (`mob::combat::throw`): the hoglin and the zoglin.
+    pub throws_target: bool,
+}
+
+/// The actor sound events a class makes as it attacks, beyond what its
+/// `minecraft:shooter` names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct AttackSounds {
+    pub shot: Option<&'static str>,
+    /// As the mob starts showing a charged attack.
+    pub charge: Option<&'static str>,
+    pub melee: Option<&'static str>,
+}
+
+/// How a hovering class rises to its target (`mob::ai::hover`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct HoverClass {
+    /// How far its target's eyes may rise above its own before it follows:
+    /// this, plus or minus a triangular draw up to `offset_spread`.
+    pub offset: f64,
+    pub offset_spread: f64,
+    /// Ticks between two draws of the offset.
+    pub redraw_ticks: u32,
+    /// The rising speed it steers toward, and the share of the gap it closes
+    /// each tick.
+    pub climb: f64,
+    pub gain: f64,
+}
+
+/// What the witch class does natively.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WitchClass {
+    pub magic_damage_share: f32,
 }
 
 /// What the vex class does natively, whatever its definition's walk
@@ -124,6 +186,8 @@ pub enum SpawnClass {
     /// The plain mob check, and only in a slime chunk below
     /// `SLIME_CHUNK_MAX_FEET_Y` (`entity::spawning::slime_chunk`).
     Slime,
+    /// The plain mob check, with the feet in water.
+    Water,
 }
 
 impl NativeTraits {
@@ -147,6 +211,10 @@ impl NativeTraits {
         let follow_range_bonus = zombie_bonuses;
         let carried_block_data = matches!(actor_type, ActorType::Enderman);
         let variant = skeleton_kind(actor_type);
+        let horns = match actor_type {
+            ActorType::Goat => Some(GOAT_HORNS),
+            _ => None,
+        };
         let bat = match actor_type {
             ActorType::Bat => Some(BatClass {
                 rest_chance: BAT_REST_CHANCE,
@@ -166,10 +234,36 @@ impl NativeTraits {
             _ => None,
         };
         let explodes_at_feet = matches!(actor_type, ActorType::Creeper);
+        let armour = match actor_type {
+            ActorType::Husk => HUSK_ARMOUR_POINTS,
+            _ => 0.0,
+        };
+        let hover = match actor_type {
+            ActorType::Blaze => Some(BLAZE_HOVER),
+            _ => None,
+        };
+        let sounds = AttackSounds::of(actor_type);
+        let witch = match actor_type {
+            ActorType::Witch => Some(WitchClass {
+                magic_damage_share: WITCH_MAGIC_DAMAGE_SHARE,
+            }),
+            _ => None,
+        };
+        let throws_target = matches!(actor_type, ActorType::Hoglin | ActorType::Zoglin);
         let flight_vertical_factor = match actor_type {
             ActorType::Bat => BAT_FLIGHT_VERTICAL_FACTOR,
             _ => 1.0,
         };
+        let flops = matches!(
+            actor_type,
+            ActorType::Cod
+                | ActorType::Pufferfish
+                | ActorType::Salmon
+                | ActorType::Tadpole
+                | ActorType::Tropicalfish
+        );
+        let squid = matches!(actor_type, ActorType::Squid | ActorType::GlowSquid);
+        let puffs = matches!(actor_type, ActorType::Pufferfish);
         let slime = match actor_type {
             ActorType::Slime => Some(SlimeClass { jump_per_size: 0.0 }),
             ActorType::MagmaCube => Some(SlimeClass {
@@ -189,17 +283,34 @@ impl NativeTraits {
                 follow_range_bonus,
                 carried_block_data,
                 variant,
+                horns,
                 slime,
                 flight_vertical_factor,
                 bat,
                 vex,
                 explodes_at_feet,
+                armour,
+                hover,
+                sounds,
+                flops,
+                squid,
+                puffs,
+                witch,
+                throws_target,
             },
             _ => Self {
-                wing_flap_drag: None,
+                wing_flap_drag: match actor_type {
+                    ActorType::Blaze => Some(BLAZE_FALL_DRAG),
+                    _ => None,
+                },
                 fall_damage_multiplier: match actor_type {
                     ActorType::MagmaCube => MAGMA_CUBE_FALL_DAMAGE_MULTIPLIER,
                     ActorType::Bat => BAT_FALL_DAMAGE_MULTIPLIER,
+                    ActorType::Blaze
+                    | ActorType::Ghast
+                    | ActorType::IronGolem
+                    | ActorType::SnowGolem => NO_FALL_DAMAGE_MULTIPLIER,
+                    ActorType::Cat | ActorType::Ocelot => CAT_FALL_DAMAGE_MULTIPLIER,
                     _ => 1.0,
                 },
                 spawn_class,
@@ -210,11 +321,40 @@ impl NativeTraits {
                 follow_range_bonus,
                 carried_block_data,
                 variant,
+                horns,
                 slime,
                 flight_vertical_factor,
                 bat,
                 vex,
                 explodes_at_feet,
+                armour,
+                hover,
+                sounds,
+                flops,
+                squid,
+                puffs,
+                witch,
+                throws_target,
+            },
+        }
+    }
+}
+
+impl AttackSounds {
+    const fn of(class: ActorType) -> Self {
+        let shoots = matches!(
+            class,
+            ActorType::Blaze | ActorType::Ghast | ActorType::SnowGolem
+        );
+        Self {
+            shot: if shoots { Some(MOB_SHOOT_SOUND) } else { None },
+            charge: match class {
+                ActorType::Ghast => Some(MOB_CHARGE_SOUND),
+                _ => None,
+            },
+            melee: match class {
+                ActorType::IronGolem => Some(MOB_THROW_SOUND),
+                _ => None,
             },
         }
     }
@@ -253,6 +393,7 @@ const fn ambient_sound_interval(class: ActorType) -> f32 {
         | A::TraderLlama
         | A::Turtle
         | A::Wolf => ANIMAL_AMBIENT_SOUND_INTERVAL,
+        A::Ghast => GHAST_AMBIENT_SOUND_INTERVAL,
         _ => DEFAULT_AMBIENT_SOUND_INTERVAL,
     }
 }
@@ -298,6 +439,9 @@ impl SpawnClass {
             | A::SnowGolem
             | A::Villager => Self::Mob,
             A::Bee
+            // The armadillo's check is not measured: taken to be the
+            // animals' (provisional).
+            | A::Armadillo
             | A::Cat
             | A::Chicken
             | A::Cow
@@ -337,6 +481,9 @@ impl SpawnClass {
             | A::ZombieVillager
             | A::ZombieVillagerV2 => Self::Monster,
             A::Slime => Self::Slime,
+            A::Cod | A::GlowSquid | A::Pufferfish | A::Salmon | A::Squid | A::Tropicalfish => {
+                Self::Water
+            }
             _ => return None,
         })
     }

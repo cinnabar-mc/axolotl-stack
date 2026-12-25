@@ -34,16 +34,16 @@ const HEIGHT: i32 = 24;
 /// A superflat world: grass at y = 0, dirt below, bedrock at -3; dense
 /// storage around the ticked sub-chunk (0..16)^3 so the millions of random
 /// picks of a field stay cheap.
-struct Field {
+pub(in crate::server::game) struct Field {
     dense: Vec<u32>,
     outside: HashMap<IVec3, u32>,
     air: u32,
     /// The light everywhere (15: the open sky the fields were measured under).
-    light: u8,
+    pub(in crate::server::game) light: u8,
 }
 
 impl Field {
-    fn new() -> Self {
+    pub(in crate::server::game) fn new() -> Self {
         let air = id("minecraft:air");
         let mut dense = vec![air; (SPAN * SPAN * HEIGHT) as usize];
         for x in 0..SPAN {
@@ -89,6 +89,10 @@ impl BlockSource for Field {
     fn registry(&self) -> &BlockRegistry {
         registry()
     }
+
+    fn brightness_at(&self, _pos: IVec3) -> Option<u8> {
+        Some(self.light)
+    }
 }
 
 impl UpdateTarget for Field {
@@ -109,6 +113,10 @@ impl UpdateTarget for Field {
 
 impl LitTarget for Field {
     fn light_at(&self, _pos: IVec3) -> u8 {
+        self.light
+    }
+
+    fn light_now(&self, _pos: IVec3) -> u8 {
         self.light
     }
 }
@@ -287,7 +295,7 @@ const REPLICATES: u64 = 4;
 
 /// A small fast generator (SplitMix64) for the millions of picks a field
 /// takes; seeded, so the test is deterministic.
-struct Mix(u64);
+pub(in crate::server::game) struct Mix(pub(in crate::server::game) u64);
 
 impl RngCore for Mix {
     fn next_u32(&mut self) -> u32 {
@@ -442,14 +450,11 @@ fn check_spreading_family(family: &str) {
     assert!(failures.is_empty(), "{family}:\n{}", failures.join("\n"));
 }
 
-/// Replay every field of `family` but `skip` (name prefixes, with a reason).
-fn check_family(family: &str, skip: &[(&str, &str)]) {
+/// Replay every field of `family`.
+fn check_family(family: &str) {
     let mut failures = Vec::new();
     for (index, row) in rows(family).iter().enumerate() {
         let name = row[0].to_string();
-        if skip.iter().any(|(prefix, _)| name.contains(prefix)) {
-            continue;
-        }
         let ours = run(row, index as u64 + 1);
         let theirs = measured(row);
         let tested: Vec<(usize, f64)> = theirs
@@ -478,18 +483,12 @@ fn check_family(family: &str, skip: &[(&str, &str)]) {
 
 #[test]
 fn crops_grow_like_bds() {
-    check_family("random_crops", &[]);
+    check_family("random_crops");
 }
 
 #[test]
-fn sugar_cane_grows_like_bds() {
-    check_family(
-        "random_cane",
-        &[(
-            "cactus",
-            "BDS grows cactus flowers on cacti; unastar does not",
-        )],
-    );
+fn sugar_cane_and_cacti_grow_like_bds() {
+    check_family("random_cane");
 }
 
 /// Farmland dries cell by cell, but the dirt it leaves turns to grass from
@@ -506,14 +505,14 @@ fn grass_spreads_like_bds() {
 
 #[test]
 fn leaves_decay_like_bds() {
-    check_family("random_leaves", &[]);
-    check_family("random_leaves_logs", &[]);
+    check_family("random_leaves");
+    check_family("random_leaves_logs");
 }
 
 #[test]
 fn copper_oxidises_like_bds() {
-    check_family("random_copper", &[]);
-    check_family("random_copper_more", &[]);
+    check_family("random_copper");
+    check_family("random_copper_more");
 }
 
 #[test]
@@ -587,6 +586,10 @@ impl UpdateTarget for Foreign {
 impl LitTarget for Foreign {
     fn light_at(&self, pos: IVec3) -> u8 {
         self.0.light_at(pos)
+    }
+
+    fn light_now(&self, pos: IVec3) -> u8 {
+        self.0.light_now(pos)
     }
 }
 
@@ -716,4 +719,20 @@ fn wheat_in_a_dark_room_grows_by_torchlight() {
     crate::server::game::blocks::write_block(world, crop + IVec3::X, torch, false);
     assert_eq!(crate::world::light::brightness(world, crop), 13);
     assert_ne!(grow(world), id("minecraft:wheat"), "grown by torchlight");
+}
+
+/// Lit redstone ore goes dark at its first random tick; dark ore stays as it is.
+#[test]
+fn lit_redstone_ore_goes_dark() {
+    let at = IVec3::new(8, 1, 8);
+    for ore in ["redstone_ore", "deepslate_redstone_ore"] {
+        let mut field = Field::new();
+        field.write(at, id(&format!("minecraft:lit_{ore}")));
+        let dark = id(&format!("minecraft:{ore}"));
+        for _ in 0..2 {
+            let state = field.block_at(at).unwrap();
+            super::random_tick(&mut field, at, state, &mut Mix(1));
+            assert_eq!(field.block_at(at), Some(dark));
+        }
+    }
 }

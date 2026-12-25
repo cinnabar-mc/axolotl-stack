@@ -55,7 +55,7 @@ fn a_mined_chest_spills_its_items_but_drops_no_chest_without_tile_drops() {
             .resource_mut::<GameRules>()
             .set(GameRule::DoTileDrops, tile_drops);
         set_block(world, MINED, state("minecraft:chest"), false);
-        containers::placed(world, MINED);
+        containers::placed(world, MINED, None);
         let diamonds = stack("minecraft:diamond", 40);
         assert!(containers::command_set_container_slot(
             world, MINED, 4, diamonds

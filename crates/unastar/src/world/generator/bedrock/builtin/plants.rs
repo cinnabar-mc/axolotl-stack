@@ -841,8 +841,7 @@ pub fn dripleaf_feature<W: BlockWorld>(ctx: &mut Ctx<'_, W>, pos: BlockPos) -> O
 
 /// A two-block small dripleaf facing `SMALL_DRIPLEAF[facing]`, in air or
 /// water, on clay or moss (or on dirt-like ground when standing in water).
-/// The decoration world has no liquid layer, so a dripleaf placed in water
-/// replaces it rather than being waterlogged.
+/// A half set into water keeps it in its liquid layer, as on BDS 1.26.51.
 fn small_dripleaf<W: BlockWorld>(
     ctx: &mut Ctx<'_, W>,
     pos: BlockPos,
@@ -856,11 +855,12 @@ fn small_dripleaf<W: BlockWorld>(
     if !(bb::small_dripleaf_ground(below) || (bb::water(here) && bb::dirt_like(below))) {
         return None;
     }
+    let under = |id: u32| bb::water(id).then_some(bb::WATER);
     let (lower, upper) = SMALL_DRIPLEAF[facing];
-    if !ctx.set(pos, lower) {
+    if !ctx.set_layers(pos, lower, under(here)) {
         return None;
     }
-    if !ctx.set(pos.above(), upper) {
+    if !ctx.set_layers(pos.above(), upper, under(above)) {
         ctx.set(pos, here);
         return None;
     }

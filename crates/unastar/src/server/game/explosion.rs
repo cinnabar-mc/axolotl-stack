@@ -45,7 +45,7 @@ use rand::{Rng, SeedableRng};
 use unastar_data::actor_components::body::ActorDamageCause;
 use unastar_data::actor_identifiers::ActorType;
 
-use super::block_drops::{pop_resource, popped_drops};
+use super::block_drops::{as_own, pop_resource, popped_drops};
 use super::containers;
 use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::{GameMode, PhysicsBody, Player, Position, Velocity};
@@ -65,7 +65,8 @@ use crate::world::rules::{Difficulty, GameRules};
 mod cells;
 mod viewers;
 
-use cells::{CellCache, Sight};
+use cells::CellCache;
+pub(crate) use cells::Sight;
 pub(crate) use viewers::fire_charge_lit;
 
 #[cfg(test)]
@@ -136,6 +137,8 @@ pub(crate) struct ExplosionBlocks {
     fire: Option<u32>,
     /// TNT's block states (first, last): primed instead of dropped.
     tnt: Option<(u32, u32)>,
+    /// The block a piston moves something as.
+    moving: Option<u32>,
 }
 
 impl ExplosionBlocks {
@@ -147,6 +150,7 @@ impl ExplosionBlocks {
             tnt: registry
                 .get_by_name("minecraft:tnt")
                 .map(|entry| (entry.min_state_id, entry.max_state_id)),
+            moving: registry.default_state_id_by_name("minecraft:moving_block"),
         })
     }
 
@@ -680,6 +684,9 @@ fn fire_can_stand(world: &World, pos: IVec3) -> bool {
 /// other block becomes air and its drops are gathered; then the fire is
 /// set, the gathered stacks and the contents of the broken containers pop
 /// and the block updates of every change run.
+///
+/// Provisional: a block in motion stays and lands with what it holds. What BDS
+/// makes of one is not measured; here its contents were gone without a trace.
 fn break_blocks(
     world: &mut World,
     ids: &ExplosionBlocks,
@@ -690,19 +697,24 @@ fn break_blocks(
     let mut changed = Vec::new();
     let mut drops = GatheredDrops::default();
     let mut spilled = Vec::new();
+    let mut held = Vec::new();
     for &pos in blocks {
-        let Some(state) = world.block_at(pos).filter(|state| *state != ids.air) else {
+        let Some(state) = world
+            .block_at(pos)
+            .filter(|state| *state != ids.air && Some(*state) != ids.moving)
+        else {
             continue;
         };
         // A container closes its windows, leaves its double chest and hands
         // its contents over before its actor goes with the block.
-        if let Some(contents) = containers::breaking(world, pos) {
-            spilled.push((pos, contents));
-        }
+        let contents = containers::breaking(world, pos);
+        let whole = containers::BrokenContainer::is_whole(contents.as_ref());
+        spilled.extend(contents.map(|contents| (pos, contents)));
+        let broken = crate::server::game::utility::breaking(world, pos);
         crate::server::game::blocks::write_block(world, pos, ids.air, false);
         if ids.is_tnt(state) {
             prime_tnt(world, pos, Some(FROM_EXPLOSION));
-        } else {
+        } else if !whole {
             for stack in popped_drops(world, state) {
                 let kept = blast.drop_chance >= 1.0
                     || world
@@ -711,11 +723,12 @@ fn break_blocks(
                         .r#gen::<f32>()
                         < blast.drop_chance;
                 if kept {
-                    drops.add(pos, stack);
+                    drops.add(pos, as_own(stack, broken.own.as_ref()));
                 }
             }
             crate::server::game::blocks::break_other_half(world, pos, state);
         }
+        held.push((pos, broken));
         changed.push(pos);
     }
     if blast.causes_fire
@@ -738,6 +751,9 @@ fn break_blocks(
     }
     for (pos, contents) in spilled {
         containers::drop_contents(world, pos, contents);
+    }
+    for (pos, broken) in held {
+        broken.spill(world, pos);
     }
     for pos in changed {
         crate::server::game::block_update::world_changed(world, pos, false);

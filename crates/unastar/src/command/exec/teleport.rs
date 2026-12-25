@@ -339,6 +339,9 @@ pub(super) fn move_entity_as(
     pitch: f32,
     source_actor_type: i32,
 ) {
+    use crate::entity::riding::{Leave, dismount};
+    // A teleport ends a ride; a mount takes its riders along.
+    dismount(world, entity, Leave::Moved);
     if let Some(mut rotation) = world.get_mut::<Rotation>(entity) {
         *rotation = Rotation::new(yaw, pitch);
     }
@@ -363,6 +366,7 @@ pub(super) fn move_entity_as(
     {
         motion.teleported(eye);
     }
+    crate::entity::player_life::environment::end_fall(world, entity);
     let runtime_id = world.get::<RuntimeEntityId>(entity).map_or(0, |r| r.0);
     let packet = MovePlayerPacket {
         player_runtime_id: ActorRuntimeId {

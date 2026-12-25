@@ -9,8 +9,7 @@
 //!   no "first match" stop. A trigger's filter sees what the earlier
 //!   triggers' events already changed (property assignments apply at once;
 //!   group changes wait for the definition apply barrier). The filter's
-//!   `other` is the mob's vehicle, which never exists (riding is not
-//!   implemented).
+//!   `other` is the mob's vehicle.
 //! - Target-nearby sensor: every tick, for every living mob with a target,
 //!   the target's zone is found from the gap between the two collision
 //!   boxes (and, when the sensor must see, the line from the mob's eye to the
@@ -34,7 +33,6 @@ use std::sync::Arc;
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
-use tracing::warn;
 
 use crate::ecs::resources::TickCounter;
 use crate::entity::EntityRandom;
@@ -46,7 +44,7 @@ use crate::entity::mob::components::sensors::EnvironmentTrigger;
 use crate::entity::mob::components::{
     EnvironmentSensorConfig, SelfEvent, TargetNearbySensorConfig, TargetZone, Timer,
 };
-use crate::entity::mob::events::{MobFacts, fire_event};
+use crate::entity::mob::events::{MobFacts, fire_named};
 use crate::entity::mob::state::{AttackTarget, Dead};
 
 /// System (exclusive, `EntityLogicSet`): fire the events of every passing
@@ -65,10 +63,10 @@ pub fn tick_environment_sensors(
             let passes = trigger.filter.evaluate(&MobFacts {
                 world,
                 entity: mob,
-                other: None,
+                other: crate::entity::riding::mount_of(world, mob),
             });
             if passes {
-                fire(world, mob, &trigger.event, "environment_sensor");
+                fire_named(world, mob, &trigger.event, None, "environment_sensor");
             }
         }
     }
@@ -122,7 +120,7 @@ pub fn tick_target_nearby_sensors(
             world.entity_mut(mob).insert(zone);
         }
         if let Some(event) = config.crossing(previous, zone) {
-            fire(world, mob, event, "target_nearby_sensor");
+            fire_named(world, mob, event, None, "target_nearby_sensor");
         }
     }
 }
@@ -166,7 +164,7 @@ pub fn tick_timers(
         let Some(event) = reschedule(world, mob, now) else {
             continue;
         };
-        fire(world, mob, &event, "timer");
+        fire_named(world, mob, &event, None, "timer");
     }
 }
 
@@ -185,17 +183,4 @@ fn reschedule(world: &mut World, mob: Entity, now: u64) -> Option<SelfEvent> {
     let event = timer.config.event.clone();
     *world.get_mut::<Timer>(mob)? = timer;
     Some(event)
-}
-
-fn fire(world: &mut World, mob: Entity, event: &SelfEvent, source: &'static str) {
-    let Some(handle) = world
-        .get::<MobKind>(mob)
-        .and_then(|kind| kind.0.events.event(&event.0))
-    else {
-        warn!(event = %event.0, source, "sensor names an event the mob does not define");
-        return;
-    };
-    if let Err(error) = fire_event(world, mob, &handle, None) {
-        warn!(event = %event.0, source, %error, "sensor event failed");
-    }
 }

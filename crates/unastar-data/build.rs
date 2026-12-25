@@ -11,6 +11,8 @@ mod actor_wire;
 mod actors;
 #[path = "build/biomes.rs"]
 mod biomes;
+#[path = "build/block_fire.rs"]
+mod block_fire;
 #[path = "build/block_light.rs"]
 mod block_light;
 #[path = "build/component_defaults.rs"]
@@ -42,6 +44,7 @@ fn main() {
     actor_types::write(&root.join("output/actor_identifiers.json"), &out);
     actor_wire::write(&root.join("../bds-extractor/captures/1.26.51"), &out);
     biomes::write(&pack, &native, &out);
+    block_fire::write(&native, &out);
     block_light::write(&native, &out);
     items_recipes::write(&pack, &out);
     loot::write(

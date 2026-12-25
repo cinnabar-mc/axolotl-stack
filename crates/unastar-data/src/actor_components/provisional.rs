@@ -517,6 +517,27 @@ pub const SPELL_EFFECTS_AMPLIFIER: i32 = 0;
 
 /// ML `minecraftcomponent_shooter`: `aux_val` -1 (no aux value).
 pub const SHOOTER_AUX_VAL: i32 = -1;
+/// No form publishes `projectiles` entries: without a `chance` an entry is
+/// always taken (the witch's slowness and poison, BDS 1.26.51).
+pub const SHOOTER_PROJECTILE_CHANCE: f32 = 1.0;
+
+// minecraft:behavior.send_event (Mojang form `minecraft_behavior_send_event.form.json`,
+// which publishes no defaults for its choices)
+
+/// The default of the sibling `behavior.summon_entity` spell.
+pub const SEND_EVENT_MAX_ACTIVATION_RANGE: f32 = 32.0;
+
+// minecraft:behavior.follow_target_captain
+
+/// The default every published goal gives `speed_multiplier`.
+pub const FOLLOW_TARGET_CAPTAIN_SPEED_MULTIPLIER: f32 = 1.0;
+
+// minecraft:trail (Mojang form `minecraft_trail.form.json`)
+
+/// `block_type` air.
+pub const TRAIL_BLOCK_TYPE: &str = "minecraft:air";
+/// `spawn_offset` (0, 0, 0).
+pub const TRAIL_SPAWN_OFFSET: [f32; 3] = [0.0, 0.0, 0.0];
 
 // minecraft:target_nearby_sensor (Mojang form `minecraft_target_nearby_sensor.form.json`)
 
@@ -579,3 +600,76 @@ pub const AREA_ATTACK_DAMAGE_RANGE: f32 = 0.2;
 pub const AREA_ATTACK_DAMAGE_COOLDOWN: f32 = 0.0;
 /// `play_attack_sound` true.
 pub const AREA_ATTACK_PLAY_ATTACK_SOUND: bool = true;
+
+// minecraft:entity_sensor (Mojang form `minecraft_entity_sensor.form.json`)
+
+/// `find_players_only` false.
+pub const ENTITY_SENSOR_FIND_PLAYERS_ONLY: bool = false;
+/// `relative_range` true.
+pub const ENTITY_SENSOR_RELATIVE_RANGE: bool = true;
+/// `cooldown` -1: none.
+pub const ENTITY_SENSOR_COOLDOWN: f32 = -1.0;
+/// `maximum_count` -1: no maximum.
+pub const ENTITY_SENSOR_MAXIMUM_COUNT: i32 = -1;
+/// `minimum_count` 1.
+pub const ENTITY_SENSOR_MINIMUM_COUNT: i32 = 1;
+/// `range` 10 blocks horizontally and vertically.
+pub const ENTITY_SENSOR_RANGE: [f32; 2] = [10.0, 10.0];
+/// `require_all` false.
+pub const ENTITY_SENSOR_REQUIRE_ALL: bool = false;
+/// `y_offset` 0 blocks.
+pub const ENTITY_SENSOR_Y_OFFSET: f32 = 0.0;
+
+// minecraft:genetics (Mojang form `minecraft_genetics.form.json`)
+
+/// `mutation_rate` 0.03125.
+pub const GENETICS_MUTATION_RATE: f32 = 0.03125;
+/// A gene's `mutation_rate` -1: the component's.
+pub const GENE_MUTATION_RATE: f32 = -1.0;
+/// `use_simplified_breeding`: the form publishes no default; the panda, which
+/// leaves it out, is documented to mix both parents' alleles.
+pub const GENE_USE_SIMPLIFIED_BREEDING: bool = false;
+
+// minecraft:group_size (Mojang form `minecraft_group_size.form.json`)
+
+/// `radius` 16 blocks.
+pub const GROUP_SIZE_RADIUS: f32 = 16.0;
+
+// minecraft:block_sensor (Mojang form `minecraft_block_sensor.form.json`)
+
+/// `sensor_radius` 16 blocks.
+pub const BLOCK_SENSOR_RADIUS: f32 = 16.0;
+
+// minecraft:celebrate_hunt (Mojang form `minecraft_celebrate_hunt.form.json`)
+
+/// `broadcast` true.
+pub const CELEBRATE_HUNT_BROADCAST: bool = true;
+/// `duration` 4 seconds.
+pub const CELEBRATE_HUNT_DURATION: i32 = 4;
+/// `radius` 16 blocks.
+pub const CELEBRATE_HUNT_RADIUS: f32 = 16.0;
+
+// minecraft:inventory (Mojang form `minecraft_inventory.form.json`)
+
+/// `container_type` "none".
+pub const INVENTORY_CONTAINER_TYPE: &str = "none";
+/// `inventory_size` 5 slots.
+pub const INVENTORY_SIZE: i32 = 5;
+
+// minecraft:mob_effect (Mojang form `minecraft_mob_effect.form.json`)
+
+/// `effect_range` 0.2.
+pub const MOB_EFFECT_RANGE: f32 = 0.2;
+/// `effect_time` 10 seconds.
+pub const MOB_EFFECT_TIME: f32 = 10.0;
+
+// minecraft:tameable and minecraft:trusting (Mojang forms
+// `minecraft_tameable.form.json` and `minecraft_trusting.form.json`)
+
+/// `probability` 1 of each item use.
+pub const TAMEABLE_PROBABILITY: f32 = 1.0;
+
+// minecraft:healable (Mojang form `minecraft_healable.form.json`)
+
+/// `heal_amount` 1.
+pub const HEALABLE_HEAL_AMOUNT: f32 = 1.0;

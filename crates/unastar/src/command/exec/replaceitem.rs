@@ -421,7 +421,12 @@ fn equip_sound_at(world: &World, actor: Entity, slot: GearSlot) -> Option<DVec3>
 
 /// The equip sound of `stack` put on in `slot` of `actor`, on the next tick
 /// as BDS sends it; an item without one is silent.
-fn play_equip_sound(world: &mut World, actor: Entity, slot: GearSlot, stack: &ItemStack) {
+pub(crate) fn play_equip_sound(
+    world: &mut World,
+    actor: Entity,
+    slot: GearSlot,
+    stack: &ItemStack,
+) {
     let Some(sound) = stack.item().and_then(|item| item.equipment.equip_sound) else {
         return;
     };

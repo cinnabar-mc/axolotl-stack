@@ -12,6 +12,7 @@ use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
 use thiserror::Error;
 use unastar_data::actor_components::ActorComponent;
+use unastar_rules::event::EventAction;
 use unastar_rules::filter::{BuiltinTest, Fact, FilterContext, FilterTest, Subject};
 use unastar_rules::molang::QueryId;
 use unastar_rules::molang::eval::{MolangContext, Value as MolangValue};
@@ -19,7 +20,10 @@ use unastar_rules::molang::eval::{MolangContext, Value as MolangValue};
 use super::MobKind;
 use super::archetype::MobArchetype;
 use crate::entity::EntityRandom;
-use crate::entity::components::{PhysicsBody, Player, PlayerState, Position};
+use crate::entity::components::{
+    ContainerWindows, EffectType, Effects, GameMode, OnGround, PhysicsBody, Player, PlayerState,
+    Position, ScreenKind,
+};
 use crate::entity::definition::events::{
     EventContext, EventEffect, EventEvaluationError, EventHandle, EventOutcome, FilterBinding,
     TriggerEvent,
@@ -28,8 +32,11 @@ use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::definition::properties::{ActorProperties, PropertyError, PropertyValue};
 use crate::entity::definition::{DefinitionState, GroupChange, queue_group_change};
+use crate::entity::riding;
 use crate::entity::systems::BlockSource;
-use crate::world::ecs::{ChunkData, ChunkManager, world_to_chunk_coords, world_to_local_coords};
+
+/// The dimension id of the nether (`unastar.toml` `[world] dimension`).
+const NETHER_DIMENSION: i32 = 1;
 
 /// Bound on nested `trigger` dispatch. Vanilla chains are at most three deep;
 /// a cycle in addon data stops here instead of hanging the tick.
@@ -57,6 +64,27 @@ pub enum EventError {
     Property(#[from] PropertyError),
 }
 
+/// Fire the event a component names on `mob`; one the mob does not define,
+/// or that fails, is logged with the component (`source`) that named it.
+pub fn fire_named(
+    world: &mut World,
+    mob: Entity,
+    event: &super::components::SelfEvent,
+    other: Option<Entity>,
+    source: &'static str,
+) {
+    let Some(handle) = world
+        .get::<MobKind>(mob)
+        .and_then(|kind| kind.0.events.event(&event.0))
+    else {
+        tracing::warn!(event = %event.0, source, "a component names an event the mob does not define");
+        return;
+    };
+    if let Err(error) = fire_event(world, mob, &handle, other) {
+        tracing::warn!(event = %event.0, source, %error, "a component's event failed");
+    }
+}
+
 /// Facts about a mob (and optionally the other actor of an interaction) for
 /// filter evaluation.
 pub struct MobFacts<'w> {
@@ -74,24 +102,10 @@ impl MobFacts<'_> {
         }
     }
 
-    /// The loaded chunk holding `block`.
-    fn chunk(&self, block: IVec3) -> Option<&ChunkData> {
-        let (cx, cz) = world_to_chunk_coords(block.x, block.z);
-        self.world.get::<ChunkData>(
-            self.world
-                .resource::<ChunkManager>()
-                .get_by_coords(cx, cz)?,
-        )
-    }
-
     /// The biome at the actor's feet.
     fn biome(&self, entity: Entity) -> Option<&'static unastar_data::biomes::BiomeData> {
         let position = self.world.get::<Position>(entity)?.0.floor().as_ivec3();
-        let (lx, ly, lz) = world_to_local_coords(position.x, position.y, position.z);
-        let biome = self.chunk(position)?.inner.biome_at(lx, ly, lz)?;
-        unastar_data::biomes::vanilla()
-            .iter()
-            .find(|row| row.id == biome)
+        crate::world::weather::sky::biome_at(self.world, position)
     }
 
     fn biome_tags(&self, entity: Entity) -> Option<&'static [String]> {
@@ -106,6 +120,21 @@ impl MobFacts<'_> {
         } else {
             position
         })
+    }
+
+    /// The actor's box: a player's from its eye, a mob's physics body.
+    fn body_box(&self, entity: Entity) -> Option<crate::registry::collision::Aabb> {
+        if self.world.get::<Player>(entity).is_some() {
+            let eye = self.world.get::<Position>(entity)?.0;
+            return Some(crate::server::game::player_box(eye));
+        }
+        let feet = self.feet(entity)?;
+        let body = self.world.get::<PhysicsBody>(entity)?;
+        Some(crate::registry::collision::Aabb::from_feet(
+            feet,
+            body.width,
+            body.height,
+        ))
     }
 
     fn in_liquid(&self, entity: Entity, lava: bool) -> Option<bool> {
@@ -128,10 +157,8 @@ impl MobFacts<'_> {
     /// `in_contact_with_water`: water overlaps the actor's box (the liquid
     /// rule of the living physics step), or rain falls on it (BDS 1.26.51
     /// hurts an enderman in both).
-    fn touches_water(&self, entity: Entity) -> Option<bool> {
-        let feet = self.feet(entity)?;
-        let body = self.world.get::<PhysicsBody>(entity)?;
-        let aabb = crate::registry::collision::Aabb::from_feet(feet, body.width, body.height);
+    pub(crate) fn touches_water(&self, entity: Entity) -> Option<bool> {
+        let aabb = self.body_box(entity)?;
         Some(
             crate::entity::systems::physics::living_liquid(self.world, aabb)
                 == Some(crate::registry::block::LiquidKind::Water)
@@ -139,28 +166,11 @@ impl MobFacts<'_> {
         )
     }
 
-    /// Whether rain falls on the actor. Measured in the open on BDS 1.26.51's
-    /// superflat (plains) only. Provisional: any block over its head keeps
-    /// the rain off, and a biome where it snows or never rains has none.
+    /// Whether rain falls on the actor's head.
     fn rained_on(&self, entity: Entity) -> Option<bool> {
-        let now = self
-            .world
-            .get_resource::<crate::ecs::TickCounter>()?
-            .current;
-        let levels = self
-            .world
-            .get_resource::<crate::world::weather::WeatherLevels>()?;
-        if !levels.rain_falls(now)
-            || self.snow_covered(entity)?
-            || self.biome(entity)?.climate?.downfall <= 0.0
-        {
-            return Some(false);
-        }
-        let height = self.world.get::<PhysicsBody>(entity)?.height;
-        let head = (self.feet(entity)? + DVec3::Y * height).floor().as_ivec3();
-        let (lx, _, lz) = world_to_local_coords(head.x, head.y, head.z);
-        let top = self.chunk(head)?.inner.height_map().at(lx, lz);
-        Some(i32::from(top) <= head.y)
+        let head = self.feet(entity)?.with_y(self.body_box(entity)?.max.y);
+        let head = head.floor().as_ivec3();
+        Some(crate::world::weather::sky::rains_on(self.world, head))
     }
 
     /// Where the actor breathes: a player's eye, a mob's head at
@@ -234,9 +244,9 @@ impl MobFacts<'_> {
 
     /// `is_snow_covered`: snow falls on the biome at the feet (its temperature
     /// is below [`SNOW_TEMPERATURE`](super::constants::SNOW_TEMPERATURE)).
-    /// Provisional and unobservable for now: only the spider's jockey events
-    /// test it, and each of their branches adds the same groups but for the
-    /// rider, which riding (not implemented) would spawn.
+    /// Provisional: it decides the coat of a rabbit and the rider of a spider
+    /// jockey (a stray), which nobody has compared with BDS at the edge of
+    /// the snow.
     fn snow_covered(&self, entity: Entity) -> Option<bool> {
         let climate = self.biome(entity)?.climate.as_ref()?;
         Some(climate.temperature < super::constants::SNOW_TEMPERATURE)
@@ -280,6 +290,48 @@ impl MobFacts<'_> {
         Some(now.saturating_sub(since))
     }
 
+    /// `is_temperature_value`: the temperature of the biome at the feet.
+    /// Provisional: BDS may cool it with height, as its snowfall does.
+    fn temperature(&self, entity: Entity) -> Option<f32> {
+        Some(self.biome(entity)?.climate.as_ref()?.temperature)
+    }
+
+    /// `has_component`: the actor has the component, or for the
+    /// `minecraft:effect.<name>` names (the snow golem's melting) the effect.
+    fn has_component(&self, entity: Entity, name: &str) -> Option<bool> {
+        if let Some(effect) = name.strip_prefix("minecraft:effect.") {
+            let effect = EffectType::from_name(effect)?;
+            return Some(
+                self.world
+                    .get::<Effects>(entity)
+                    .is_some_and(|effects| effects.has(effect)),
+            );
+        }
+        let component = ActorComponent::from_name(name)?;
+        Some(
+            self.world
+                .get::<DefinitionState>(entity)
+                .is_some_and(|state| state.has_actor_component(component)),
+        )
+    }
+
+    /// `was_last_hurt_by`: `other` dealt the mob's last hurt, within
+    /// [`LAST_HURT_BY_TICKS`](super::constants::LAST_HURT_BY_TICKS).
+    fn last_hurt_by(&self, other: Entity) -> Option<bool> {
+        let now = self
+            .world
+            .get_resource::<crate::ecs::TickCounter>()?
+            .current;
+        Some(
+            self.world
+                .get::<super::state::LastHurt>(self.entity)
+                .is_some_and(|hurt| {
+                    hurt.attacker == Some(other)
+                        && now.saturating_sub(hurt.tick) <= super::constants::LAST_HURT_BY_TICKS
+                }),
+        )
+    }
+
     fn appearance(&self, entity: Entity, key: u32) -> Option<Fact> {
         let metadata = self.world.get::<EntityMetadata>(entity)?;
         let id = super::components::variant::appearance_id(metadata, key)?;
@@ -301,40 +353,83 @@ impl MobFacts<'_> {
 /// and the player's breath (`player_life::breath`) test it at the breathing
 /// point.
 pub(crate) fn under_water_at(world: &World, point: DVec3) -> Option<bool> {
-    let block = point.floor().as_ivec3();
-    let state = world.block_at(block)?;
-    let Some(liquid) = world.registry().liquid_state(state) else {
-        return Some(false);
-    };
-    if !matches!(liquid.kind, crate::registry::block::LiquidKind::Water) {
-        return Some(false);
-    }
+    let state = world.block_at(point.floor().as_ivec3())?;
+    Some(world.registry().liquid_state(state).is_some_and(|liquid| {
+        liquid.kind == crate::registry::block::LiquidKind::Water && under_surface(point, liquid)
+    }))
+}
+
+/// Whether `point` is below the surface of the `liquid` that fills its
+/// block, by the rule of [`under_water_at`] (measured for water only).
+pub(crate) fn under_surface(point: DVec3, liquid: crate::registry::block::LiquidState) -> bool {
     let level = if liquid.depth < 8 {
         liquid.depth + 1
     } else {
         1
     };
     let surface =
-        f64::from(block.y) + 1.0 - f64::from(level - 1) / super::constants::UNDERWATER_LEVEL_STEPS;
-    Some(point.y < surface)
+        point.y.floor() + 1.0 - f64::from(level - 1) / super::constants::UNDERWATER_LEVEL_STEPS;
+    point.y < surface
+}
+
+/// Whether the `has_ability` filter's ability is one [`has_ability`] knows.
+pub(super) fn known_ability(test: &FilterTest) -> bool {
+    matches!(test.value.as_str(), Some("instabuild" | "invulnerable"))
+}
+
+/// `has_ability`: whether `actor` is a player with `ability`. Its game mode
+/// decides: creative players build instantly, and neither they nor
+/// spectators can be hurt.
+fn has_ability(world: &World, actor: Entity, ability: &str) -> Option<bool> {
+    let mode = world.get::<GameMode>(actor).copied();
+    match ability {
+        "instabuild" => Some(mode == Some(GameMode::Creative)),
+        "invulnerable" => Some(matches!(
+            mode,
+            Some(GameMode::Creative | GameMode::Spectator)
+        )),
+        _ => None,
+    }
 }
 
 impl FilterContext for MobFacts<'_> {
     fn fact(&self, subject: Subject, test: &FilterTest) -> Option<Fact> {
         let entity = self.subject(subject)?;
         Some(match test.builtin()? {
-            BuiltinTest::HasBiomeTag => {
+            // `is_biome` names a kind of biome (`jungle`, `desert`), which is
+            // also one of the tags of every biome of that kind.
+            BuiltinTest::HasBiomeTag | BuiltinTest::IsBiome => {
                 let want = test.value.as_str()?;
                 Fact::Matches(self.biome_tags(entity)?.iter().any(|tag| tag == want))
             }
+            BuiltinTest::OnGround => {
+                Fact::Bool(self.world.get::<OnGround>(entity).is_some_and(|on| on.0))
+            }
+            BuiltinTest::IsPanicking => Fact::Bool(
+                self.world
+                    .get::<super::ai::MobBrain>(entity)
+                    .is_some_and(super::ai::MobBrain::is_panicking),
+            ),
+            // Only players sprint.
+            BuiltinTest::IsSprinting => Fact::Bool(
+                self.world
+                    .get::<PlayerState>(entity)
+                    .is_some_and(|state| state.sprinting),
+            ),
+            BuiltinTest::WasLastHurtBy => Fact::Bool(self.last_hurt_by(entity)?),
             BuiltinTest::InLava => Fact::Bool(self.in_liquid(entity, true)?),
             BuiltinTest::IsBrightness => Fact::Number(f64::from(self.brightness(entity)?)),
             BuiltinTest::IsSnowCovered => Fact::Bool(self.snow_covered(entity)?),
             BuiltinTest::InWater => Fact::Bool(self.in_liquid(entity, false)?),
             BuiltinTest::IsUnderwater => Fact::Bool(self.under_water(entity)?),
             BuiltinTest::InContactWithWater => Fact::Bool(self.touches_water(entity)?),
-            // Riding is not implemented: no actor ever has a vehicle.
-            BuiltinTest::IsVehicleFamily => Fact::Matches(false),
+            BuiltinTest::IsVehicleFamily => {
+                let want = test.value.as_str()?;
+                Fact::Matches(
+                    riding::mount_of(self.world, entity)
+                        .is_some_and(|mount| is_family(self.world, mount, want)),
+                )
+            }
             BuiltinTest::IsBaby => Fact::Bool(
                 self.world
                     .get::<ActorFlags>(entity)
@@ -359,18 +454,14 @@ impl FilterContext for MobFacts<'_> {
                 PropertyValue::Int(value) => Fact::Number(f64::from(value)),
                 _ => return None,
             },
-            // Riding is not implemented: no actor ever has a rider.
-            BuiltinTest::RiderCount => Fact::Number(0.0),
-            // Riding is not implemented: no mob rides anything.
-            BuiltinTest::IsRiding => Fact::Bool(false),
-            BuiltinTest::HasComponent => {
-                let component = ActorComponent::from_name(test.value.as_str()?)?;
-                Fact::Matches(
-                    self.world
-                        .get::<DefinitionState>(entity)
-                        .is_some_and(|state| state.has_actor_component(component)),
-                )
+            BuiltinTest::RiderCount => {
+                Fact::Number(riding::riders_of(self.world, entity).len() as f64)
             }
+            BuiltinTest::IsRiding => Fact::Bool(riding::mount_of(self.world, entity).is_some()),
+            BuiltinTest::HasComponent => {
+                Fact::Matches(self.has_component(entity, test.value.as_str()?)?)
+            }
+            BuiltinTest::IsTemperatureValue => Fact::Number(f64::from(self.temperature(entity)?)),
             // The appearance ids the actor data carries (`components::variant`
             // and the native class values); an actor without one is not
             // answered, so the test is false.
@@ -383,6 +474,9 @@ impl FilterContext for MobFacts<'_> {
                     .get::<PlayerState>(entity)
                     .is_some_and(|state| state.sneaking),
             ),
+            BuiltinTest::HasAbility => {
+                Fact::Matches(has_ability(self.world, entity, test.value.as_str()?)?)
+            }
             BuiltinTest::IsDifficulty => {
                 let want = test.value.as_str()?;
                 Fact::Matches(world_difficulty(self.world)? == want)
@@ -390,6 +484,15 @@ impl FilterContext for MobFacts<'_> {
             BuiltinTest::IsPersistent => {
                 Fact::Bool(self.world.get::<super::state::Persistent>(entity).is_some())
             }
+            BuiltinTest::IsLeashed => {
+                Fact::Bool(self.world.get::<super::leash::Leashed>(entity).is_some())
+            }
+            // Whether the subject is on a lead this actor holds.
+            BuiltinTest::IsLeashedTo => Fact::Bool(
+                self.world
+                    .get::<super::leash::Leashed>(entity)
+                    .is_some_and(|lead| lead.holder == Some(self.entity)),
+            ),
             BuiltinTest::DistanceToNearestPlayer => {
                 Fact::Number(self.distance_to_nearest_player(entity)?)
             }
@@ -408,9 +511,47 @@ impl FilterContext for MobFacts<'_> {
                 let slots = super::gear::domain_slots(domain)?;
                 Fact::Matches(super::gear::has_equipment(self.world, entity, slots, &want))
             }
+            // A baby born to a pet has its owner before its tamed groups.
+            BuiltinTest::IsTamed => Fact::Bool(super::life::pets::is_tamed(self.world, entity)),
+            BuiltinTest::IsSitting => Fact::Bool(
+                self.world
+                    .get::<super::life::pets::Sitting>(entity)
+                    .is_some(),
+            ),
+            BuiltinTest::IsOwner => {
+                Fact::Bool(super::life::pets::owns(self.world, entity, self.entity))
+            }
+            // Unanswered (false) while the owner is offline or dead.
+            BuiltinTest::OwnerDistance => {
+                let owner = super::life::pets::present_owner(self.world, entity)?;
+                Fact::Number(self.feet(entity)?.distance(self.feet(owner)?))
+            }
             BuiltinTest::InBlock => Fact::Matches(self.in_block(entity, test.value.as_str()?)?),
             BuiltinTest::IsUnderground => Fact::Bool(self.underground(entity)?),
+            // A server runs one dimension, the configured one.
+            BuiltinTest::InNether => Fact::Bool(
+                self.world
+                    .get_resource::<crate::world::ecs::ChunkManager>()
+                    .is_some_and(|chunks| chunks.dimension() == NETHER_DIMENSION),
+            ),
+            // A container block's window: the player's own inventory and the
+            // stations do not count. Provisional: which screens BDS counts.
+            BuiltinTest::HasContainerOpen => Fact::Bool(
+                self.world
+                    .get::<ContainerWindows>(entity)
+                    .is_some_and(|windows| matches!(windows.screen(), ScreenKind::Block(_))),
+            ),
             BuiltinTest::IsDaytime => Fact::Bool(crate::world::clock::is_daytime(self.world)),
+            // The rule is named by the domain (`domobspawning`), in any case.
+            BuiltinTest::IsGameRule => {
+                let rules = self
+                    .world
+                    .get_resource::<crate::world::rules::GameRules>()?;
+                match rules.value(test.domain_str()?)? {
+                    (_, unastar_data::game_rules::GameRuleValue::Bool(value)) => Fact::Bool(value),
+                    _ => return None,
+                }
+            }
             // A ranged weapon in the main hand (`constants::RANGED_WEAPONS`).
             BuiltinTest::HasRangedWeapon => {
                 let held = if self.world.get::<MobKind>(entity).is_some() {
@@ -422,7 +563,7 @@ impl FilterContext for MobFacts<'_> {
                     super::constants::RANGED_WEAPONS.contains(&stack.item_id())
                 }))
             }
-            _ => return None,
+            _ => return super::facts::fact(self.world, entity, test),
         })
     }
 }
@@ -582,9 +723,14 @@ fn fire_inner(
                     .expect("every mob carries ActorProperties from spawn_mob")
                     .apply(assignment, &mut PropertyMolang { rng })?;
             }
+            // Heard by nothing yet (`archetype::MobBindings`).
+            EventEffect::Action {
+                kind: EventAction::EmitVibration,
+                ..
+            } => {}
             EventEffect::Action { kind, .. } => {
                 unreachable!(
-                    "event action {} was bound, but mob archetypes bind no actions",
+                    "event action {} was bound, but mob archetypes do not bind it",
                     kind.key()
                 );
             }

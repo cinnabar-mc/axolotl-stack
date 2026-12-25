@@ -25,7 +25,8 @@ use rand::Rng;
 use unastar_data::actor_components::body::ActorDamageCause;
 
 use super::damage_sensor::{self, Sensed};
-use super::death;
+use super::enchant::{Strike, WeaponHit};
+use super::{death, enchant, enchant_armour};
 use crate::ecs::resources::TickCounter;
 use crate::entity::EntityRandom;
 use crate::entity::components::{
@@ -36,11 +37,12 @@ use crate::entity::mob::components::{
     DamageOverTime, HurtCondition, HurtOnConditionConfig, KnockbackPower, KnockbackRules,
 };
 use crate::entity::mob::events::{MobFacts, held_item};
-use crate::entity::mob::state::{Dead, LastHurt};
+use crate::entity::mob::state::{Dead, LastHurt, LastPlayerHit};
 use crate::entity::mob::{MobKind, constants};
+use crate::entity::player_life::pvp::Swing;
 use crate::item::ItemStack;
 use crate::registry::collision::Aabb;
-use unastar_rules::ids::Enchantment;
+use crate::server::game::client_packets::permissions::{Ability, may};
 
 /// The hurt timer of a mob: the server tick it runs out at and the damage
 /// of the hit that started it.
@@ -95,7 +97,8 @@ fn feet_in_water(world: &World, actor: Entity) -> bool {
 /// [`constants::MELEE_REACH`] from the mob's box (or, with
 /// `minecraft:custom_hit_test`, from every one of its boxes) cannot hit, nor
 /// can an item whose attack cooldown runs (`crate::item::cooldown`). Creative
-/// players deal normal melee damage.
+/// players deal normal melee damage. The hit is worked out as one on a player
+/// is ([`Strike`]).
 pub fn player_attack(
     world: &mut World,
     player: Entity,
@@ -142,19 +145,27 @@ pub fn player_attack(
     }
     let alive = world.get::<Dead>(target).is_none()
         && world.get::<Health>(target).is_some_and(|h| !h.is_dead());
-    let damage = melee_damage(held.as_ref());
-    let applied = hurt_mob(
+    let Some(swing) = Swing::for_attack(world, player) else {
+        return;
+    };
+    let strike = Strike::of(world, player, target, held.as_ref(), swing);
+    let applied = hurt_mob_by(
         world,
         target,
         Hit {
-            damage,
-            cause: ActorDamageCause::EntityAttack,
+            damage: strike.damage,
+            cause: strike.cause,
             attacker: Some(player),
             by_player: true,
             knockback_from: Some(eye),
             knockback_power: KnockbackPower::DEFAULT,
         },
+        strike.weapon,
     );
+    if applied > 0.0 {
+        enchant::show_mob_hit(world, target, &strike);
+        strike.landed(world, player, target, held.as_ref());
+    }
     if let Some(cooldown) = cooldown.filter(|_| alive) {
         crate::item::cooldown::start(world, player, &cooldown);
     }
@@ -168,19 +179,11 @@ pub fn player_attack(
     }
 }
 
-/// Damage of a player's melee hit with `held` (`None`: empty hand), on a mob
-/// or a player: the item's measured BDS damage plus Sharpness
-/// ([`unastar_rules::melee::melee_damage`]; `docs/quirks/bds.md`).
-pub fn melee_damage(held: Option<&ItemStack>) -> f32 {
-    let base = unastar_data::melee::attack_damage(held.map(ItemStack::item_id));
-    let sharpness = held.map_or(0, |stack| stack.enchantment_level(Enchantment::Sharpness));
-    unastar_rules::melee::melee_damage(base, sharpness)
-}
-
 /// The eye position of a player that may attack this tick.
 fn attacker_eye(world: &World, player: Entity) -> Option<DVec3> {
     world.get::<Player>(player)?;
     if *world.get::<GameMode>(player)? == GameMode::Spectator
+        || !may(world, player, Ability::AttackMobs)
         || world.get::<Health>(player).is_some_and(Health::is_dead)
     {
         return None;
@@ -193,19 +196,30 @@ fn attacker_eye(world: &World, player: Entity) -> Option<DVec3> {
 /// returns the health actually removed (0 when the hit was ignored). A hit
 /// that empties the mob's health starts its death. Zero damage still counts
 /// as a hit (hurt animation, hurt timer, knockback), as BDS hurts with it.
-/// A fire-immune mob ignores the [`constants::FIRE_IMMUNE_CAUSES`] before
-/// anything else looks at the hit.
+/// A fire-immune mob ignores the [`constants::FIRE_IMMUNE_CAUSES`], and a
+/// water-breathing one suffocation, before anything else looks at the hit.
 pub fn hurt_mob(world: &mut World, target: Entity, hit: Hit) -> f32 {
-    hurt_mob_with(world, target, hit, true)
+    hurt_mob_with(world, target, hit, WeaponHit::default(), true)
+}
+
+/// [`hurt_mob`] with what the attacker's weapon adds.
+pub(super) fn hurt_mob_by(world: &mut World, target: Entity, hit: Hit, weapon: WeaponHit) -> f32 {
+    hurt_mob_with(world, target, hit, weapon, true)
 }
 
 /// [`hurt_mob`] without the hurt animation: instant health on an undead
 /// mob (BDS 1.26.51 sends the zombie's lower health and no hurt event).
 pub fn hurt_mob_quietly(world: &mut World, target: Entity, hit: Hit) -> f32 {
-    hurt_mob_with(world, target, hit, false)
+    hurt_mob_with(world, target, hit, WeaponHit::default(), false)
 }
 
-fn hurt_mob_with(world: &mut World, target: Entity, hit: Hit, animate: bool) -> f32 {
+fn hurt_mob_with(
+    world: &mut World,
+    target: Entity,
+    hit: Hit,
+    weapon: WeaponHit,
+    animate: bool,
+) -> f32 {
     if hit.damage < 0.0 || world.get::<Dead>(target).is_some() {
         return 0.0;
     }
@@ -215,6 +229,11 @@ fn hurt_mob_with(world: &mut World, target: Entity, hit: Hit, animate: bool) -> 
     if constants::FIRE_IMMUNE_CAUSES.contains(&hit.cause) && fire_immune(world, target) {
         return 0.0;
     }
+    if hit.cause == ActorDamageCause::Suffocation
+        && crate::entity::mob::environment::breath::ignores_suffocation(world, target)
+    {
+        return 0.0;
+    }
     let (hit, sensor_trigger) = match damage_sensor::sense(world, target, hit) {
         Sensed::Hurt { hit, after } => (hit, after),
         Sensed::Cancelled => return 0.0,
@@ -222,6 +241,13 @@ fn hurt_mob_with(world: &mut World, target: Entity, hit: Hit, animate: bool) -> 
     if hit.damage < 0.0 {
         return 0.0;
     }
+    // What the mob wears takes its share before the hurt timer compares, in
+    // the order measured on players (`player_life::hurt`).
+    let unreduced = hit.damage;
+    let hit = Hit {
+        damage: enchant_armour::reduced(world, target, unreduced, hit.cause, weapon.breach),
+        ..hit
+    };
     let ignores_timer = matches!(
         hit.cause,
         ActorDamageCause::Override | ActorDamageCause::SelfDestruct
@@ -241,7 +267,8 @@ fn hurt_mob_with(world: &mut World, target: Entity, hit: Hit, animate: bool) -> 
         _ => (hit.damage, now + u64::from(constants::HURT_TICKS), true),
     };
     // Resistance takes its share, then absorption what it can.
-    let resisted = crate::entity::effects::resisted(world, target, applied);
+    let resisted = crate::entity::effects::resisted(world, target, applied)
+        * native_share(world, target, hit.cause);
     let to_health = crate::entity::effects::absorbed(world, target, resisted);
     let dead = {
         let mut entity = world.entity_mut(target);
@@ -257,11 +284,16 @@ fn hurt_mob_with(world: &mut World, target: Entity, hit: Hit, animate: bool) -> 
                 by_player: hit.by_player,
             },
         ));
+        if hit.by_player {
+            entity.insert(LastPlayerHit { tick: now });
+        }
         let mut health = entity.get_mut::<Health>().expect("health checked above");
         health.damage(to_health);
         health.is_dead()
     };
     crate::entity::mob::ai::roost::wake_hurt(world, target);
+    crate::entity::mob::ai::swim_squid::ink(world, target, hit.attacker);
+    crate::entity::mob::life::pets::after_hit(world, target, &hit);
     // BDS sends the teleport before the hurt animation, in the same batch.
     if !dead {
         crate::entity::mob::life::teleport::teleport_on_hurt(world, target);
@@ -279,22 +311,42 @@ fn hurt_mob_with(world: &mut World, target: Entity, hit: Hit, animate: bool) -> 
         }
         if let Some(from) = hit.knockback_from {
             apply_knockback(world, target, from, hit.knockback_power);
+            if let Some(extra) = weapon.extra_knockback {
+                apply_knockback(world, target, from, extra);
+            }
         }
     }
     if let Some(index) = sensor_trigger {
         damage_sensor::after_hurt(world, target, index, hit.attacker);
     }
+    if !dead {
+        super::on_hurt::fire(world, target, &hit);
+    }
     // A hurt player's armour wears and the player pays food for it.
     if world.get::<Player>(target).is_some() && applied > 0.0 {
-        crate::server::game::durability::wear_armour(world, target, hit.damage, hit.cause);
+        crate::server::game::durability::wear_armour(world, target, unreduced, hit.cause);
         if crate::server::game::durability::armour_wears_from(hit.cause) {
             crate::server::game::hunger::exhaust_player(world, target, |values| values.damage);
         }
     }
     if dead {
         death::begin_death(world, target);
+    } else if applied > 0.0 {
+        enchant_armour::thorns(world, target, &hit);
     }
     applied
+}
+
+/// The share of a hit of `cause` the target's native class takes (the witch
+/// little of magic).
+fn native_share(world: &World, target: Entity, cause: ActorDamageCause) -> f32 {
+    if cause != ActorDamageCause::Magic {
+        return 1.0;
+    }
+    world
+        .get::<MobKind>(target)
+        .and_then(|kind| kind.0.native.witch)
+        .map_or(1.0, |witch| witch.magic_damage_share)
 }
 
 /// Whether `entity` carries the `FIRE_IMMUNE` flag (`minecraft:fire_immune`).

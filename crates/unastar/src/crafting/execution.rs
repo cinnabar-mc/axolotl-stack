@@ -2,7 +2,8 @@
 //!
 //! Compile after the item registry and CraftingCatalog freeze. Matching uses
 //! only numeric item identities and bounded stack storage; this module never
-//! mutates containers, allocates stack network IDs, or implements multi recipes.
+//! mutates containers or allocates stack network IDs. Of the multi recipes only
+//! [`super::copying`] is implemented.
 //! Smithing recipes match the smithing table's three slots instead of a grid.
 //! The request engine owns consumption, output placement and transaction order.
 
@@ -18,6 +19,7 @@ use unastar_rules::molang::{self, BuiltinQuery, Expr, QueryContext, QueryId, Que
 use unastar_data::stations::StationKind;
 
 use super::CraftingCatalog;
+use super::copying::Copying;
 use crate::item::ItemStack;
 use crate::registry::ItemRegistry;
 use crate::registry::item::ItemEntry;
@@ -293,6 +295,8 @@ pub struct CraftingExecutor {
     recipes: HashMap<u32, Recipe>,
     smithing: HashMap<u32, Smithing>,
     non_grid: HashSet<u32>,
+    /// The multi recipes that copy a book or a banner.
+    copying: HashMap<u32, Copying>,
 }
 
 /// The advertised parts of a grid recipe.
@@ -309,6 +313,7 @@ impl CraftingExecutor {
             recipes: HashMap::new(),
             smithing: HashMap::new(),
             non_grid: HashSet::new(),
+            copying: HashMap::new(),
         };
         for recipe in &packet.shaped_recipes {
             let id = recipe.net_id.raw_id;
@@ -389,9 +394,13 @@ impl CraftingExecutor {
             };
             executor.smithing.insert(id, compiled);
         }
-        for id in packet.multi_recipes.iter().map(|r| r.net_id.raw_id) {
+        for recipe in &packet.multi_recipes {
+            let id = recipe.net_id.raw_id;
             executor.check_id(catalog, id)?;
             executor.non_grid.insert(id);
+            if let Some(copying) = Copying::of(recipe.multi_recipe_uuid, items) {
+                executor.copying.insert(id, copying);
+            }
         }
         Ok(executor)
     }
@@ -455,6 +464,11 @@ impl CraftingExecutor {
     /// The station grid recipe `net_id` is advertised for.
     pub fn station(&self, net_id: u32) -> Result<Option<StationKind>, ValidationError> {
         self.recipe(net_id).map(|recipe| recipe.station)
+    }
+
+    /// The copying recipe `net_id` is, if it is one.
+    pub fn copying(&self, net_id: u32) -> Option<&Copying> {
+        self.copying.get(&net_id)
     }
 
     /// The first network ID above every advertised recipe; enchanting offers

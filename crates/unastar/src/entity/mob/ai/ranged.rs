@@ -12,10 +12,20 @@
 //! more. When the timer runs out the mob shoots if it sees the target in
 //! range, else it restarts the reload. The shot itself is made after the
 //! mob's tick (`mob::combat::ranged`).
+//!
+//! A goal with a charged attack ([`ChargedAttack`]: the blaze, the ghast)
+//! has no reload. Its charge grows by one on each tick the target is seen in
+//! range and falls by one on any other; from `shown_ticks` on the mob is
+//! `CHARGED`, and at `full_ticks` it fires its burst, one shot every
+//! `shot_interval_ticks`, and starts again from nothing. A shot whose target
+//! hid is lost. A mob that flies by the float control holds no position: it
+//! keeps wandering and only turns to the target.
 
 use super::goals::GoalContext;
 use super::targeting::Candidate;
-use crate::entity::mob::components::{RangedAttackGoal, ShooterConfig};
+use crate::entity::mob::components::{
+    ChargedAttack, FloatNavigation, RangedAttackGoal, ShooterConfig,
+};
 use crate::entity::mob::constants::RANGED_RELOAD_EXTRA_TICKS;
 
 /// Runtime state of the ranged goal.
@@ -25,6 +35,57 @@ pub struct RangedState {
     cooldown: Option<i32>,
     /// Consecutive ticks the target has been in sight.
     seen_ticks: i32,
+    burst: BurstState,
+}
+
+/// Where a charged attack stands.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct BurstState {
+    charge: i32,
+    /// Shots left of the burst being fired.
+    shots_left: i32,
+    /// Ticks until the next of them.
+    wait: i32,
+    /// The mob shows its charge.
+    shown: bool,
+}
+
+/// What one tick of a charged attack does.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct BurstStep {
+    pub shoot: bool,
+    /// The charge starts (`true`) or stops being shown.
+    pub shown: Option<bool>,
+}
+
+impl BurstState {
+    /// One tick, with the target seen in range (`ready`) or not.
+    pub fn step(&mut self, attack: &ChargedAttack, ready: bool) -> BurstStep {
+        if self.shots_left == 0 {
+            self.charge = (self.charge + if ready { 1 } else { -1 }).max(0);
+            if self.charge >= attack.full_ticks {
+                self.shots_left = attack.shots;
+                self.wait = 0;
+            }
+        } else {
+            self.wait -= 1;
+        }
+        let due = self.shots_left > 0 && self.wait <= 0;
+        if due {
+            self.shots_left -= 1;
+            self.wait = attack.shot_interval_ticks;
+            if self.shots_left == 0 {
+                self.charge = 0;
+            }
+        }
+        let shown = self.shots_left > 0 || self.charge >= attack.shown_ticks;
+        let changed = shown != self.shown;
+        self.shown = shown;
+        BurstStep {
+            shoot: due && ready,
+            shown: changed.then_some(shown),
+        }
+    }
 }
 
 impl GoalContext<'_> {
@@ -35,6 +96,7 @@ impl GoalContext<'_> {
     pub(super) fn ranged_can_start(&mut self) -> bool {
         self.config::<RangedAttackGoal>().is_some()
             && self.config::<ShooterConfig>().is_some()
+            && self.weapon_ready()
             && self.ranged_target().is_some()
     }
 
@@ -44,7 +106,9 @@ impl GoalContext<'_> {
     }
 
     pub(super) fn ranged_stop(&mut self) {
-        self.states.ranged = RangedState::default();
+        if std::mem::take(&mut self.states.ranged).burst.shown {
+            self.effects.charged = Some(false);
+        }
         self.effects.ranged_facing = Some(false);
         self.nav.stop(self.movement);
     }
@@ -62,6 +126,11 @@ impl GoalContext<'_> {
         let Some(goal) = self.config::<RangedAttackGoal>() else {
             return;
         };
+        // A witch's reload waits while it drinks (`super::potion`).
+        if self.states.potion.drinking() && self.config::<ShooterConfig>().is_some_and(|s| s.magic)
+        {
+            return;
+        }
         let Some(target) = self.ranged_target() else {
             return;
         };
@@ -71,12 +140,22 @@ impl GoalContext<'_> {
         ranged.seen_ticks = if seen { ranged.seen_ticks + 1 } else { 0 };
         let in_range =
             distance <= f64::from(goal.range_max) && distance >= f64::from(goal.range_min);
+        // A float flyer never paths; its flight turns to the look target.
+        let walks = self.config::<FloatNavigation>().is_none();
         if in_range && self.states.ranged.seen_ticks >= goal.sight_ticks {
             self.nav.stop(self.movement);
-        } else if self.nav.is_done() && self.path_toward(target_feet(&target)) {
+        } else if walks && self.nav.is_done() && self.path_toward(target_feet(&target)) {
             self.follow_staged(goal.speed_multiplier);
         }
         self.look.look_at(target.eye, goal.y_max_head_rotation);
+        if let Some(attack) = &goal.charged {
+            let step = self.states.ranged.burst.step(attack, seen && in_range);
+            if step.shoot {
+                self.effects.shoot = Some(target.entity);
+            }
+            self.effects.charged = step.shown.or(self.effects.charged);
+            return;
+        }
         let reload = Self::ranged_reload(goal, distance);
         let ranged = &mut self.states.ranged;
         let Some(cooldown) = ranged.cooldown else {
@@ -104,4 +183,55 @@ pub(crate) fn target_feet(target: &Candidate) -> glam::DVec3 {
         target.aabb.min.y,
         (target.aabb.min.z + target.aabb.max.z) / 2.0,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The ticks a charged attack shoots on, and the ticks its charge starts
+    /// and stops showing, over `ticks` ticks; `ready` says on which the
+    /// target is seen in range.
+    fn run(
+        attack: ChargedAttack,
+        ticks: i32,
+        ready: impl Fn(i32) -> bool,
+    ) -> (Vec<i32>, Vec<(i32, bool)>) {
+        let mut state = BurstState::default();
+        let (mut shots, mut shown) = (Vec::new(), Vec::new());
+        for tick in 1..=ticks {
+            let step = state.step(&attack, ready(tick));
+            if step.shoot {
+                shots.push(tick);
+            }
+            shown.extend(step.shown.map(|on| (tick, on)));
+        }
+        (shots, shown)
+    }
+
+    const BLAZE: ChargedAttack = ChargedAttack {
+        shown_ticks: 80,
+        full_ticks: 160,
+        shots: 3,
+        shot_interval_ticks: 6,
+    };
+
+    #[test]
+    fn a_full_charge_fires_its_burst_and_starts_over() {
+        let (shots, shown) = run(BLAZE, 340, |_| true);
+        assert_eq!(shots, [160, 166, 172, 332, 338]);
+        assert_eq!(shown, [(80, true), (172, false), (252, true)]);
+    }
+
+    #[test]
+    fn a_hidden_target_drains_the_charge_and_loses_shots() {
+        // Out of sight on ticks 101 to 150: 100 up, 50 down, 110 up again.
+        let (shots, _) = run(BLAZE, 270, |tick| !(101..=150).contains(&tick));
+        assert_eq!(shots.first(), Some(&260));
+        // The second shot of the burst has no target to fly at.
+        let (shots, _) = run(BLAZE, 180, |tick| tick != 166);
+        assert_eq!(shots, [160, 172]);
+        // Never seen, never charged.
+        assert_eq!(run(BLAZE, 400, |_| false), (vec![], vec![]));
+    }
 }

@@ -12,6 +12,15 @@
 //! `sprint_distance`, until the path ends, which may be past `max_flee`
 //! (BDS 1.26.51 skeletons fled a wolf to 14 to 18 blocks; `max_flee` is
 //! 10).
+//!
+//! An entry with `check_if_outnumbered` counts only actors whose group is
+//! larger than the mob's (`super::group`). `remove_target`, the flee sound
+//! and `on_escape_event` are the hoglin's and the piglin's; when BDS clears
+//! the target and fires the event is not measured.
+//!
+//! A swimmer that saw no one to avoid looks again on its turn, once in
+//! [`SWIM_SEARCH_TICKS`]; the others look every tick (that skeleton was off
+//! on its third).
 
 use bevy_ecs::prelude::Entity;
 use glam::DVec3;
@@ -19,7 +28,9 @@ use glam::DVec3;
 use super::goals::GoalContext;
 use super::sensing::can_see;
 use super::targeting::Candidate;
+use super::turns::next_turn;
 use crate::entity::mob::components::{AvoidEntry, AvoidMobTypeGoal};
+use crate::entity::mob::constants::SWIM_SEARCH_TICKS;
 use crate::entity::mob::events::MobFacts;
 
 /// Runtime state of the avoid goal.
@@ -27,6 +38,8 @@ use crate::entity::mob::events::MobFacts;
 pub struct AvoidState {
     /// The actor fled from and the entry it matched.
     avoided: Option<(Entity, usize)>,
+    /// The last look found an actor to avoid.
+    alarmed: bool,
 }
 
 impl GoalContext<'_> {
@@ -51,7 +64,9 @@ impl GoalContext<'_> {
             .filter_map(|candidate| {
                 let distance = self.body.feet.distance(candidate.pos);
                 let entry = goal.entries.iter().position(|entry| {
-                    distance <= f64::from(entry.max_dist) && self.avoids(entry, candidate.entity)
+                    distance <= f64::from(entry.max_dist)
+                        && self.avoids(entry, candidate.entity)
+                        && (!entry.check_if_outnumbered || self.outnumbered_by(candidate.entity))
                 })?;
                 (goal.ignore_visibility || can_see(self.world, eye, candidate.eye))
                     .then_some((candidate, entry))
@@ -73,11 +88,25 @@ impl GoalContext<'_> {
         entry.filter.evaluate(&facts)
     }
 
+    /// Whether a swimmer looks for actors to avoid this tick: only when it
+    /// may search a path away from them, and on its turn unless one is near.
+    fn swimmer_looks_out(&self) -> bool {
+        self.swimming()
+            && self.tick >= self.states.swimmer.search_at
+            && (self.states.avoid.alarmed
+                || next_turn(self.world, self.entity, self.tick, SWIM_SEARCH_TICKS) == self.tick)
+    }
+
     pub(super) fn avoid_can_start(&mut self) -> bool {
         let Some(goal) = self.config::<AvoidMobTypeGoal>() else {
             return false;
         };
-        let Some((avoided, entry)) = self.avoid_candidate(goal) else {
+        if self.swims_only() && !self.swimmer_looks_out() {
+            return false;
+        }
+        let found = self.avoid_candidate(goal);
+        self.states.avoid.alarmed = found.is_some();
+        let Some((avoided, entry)) = found else {
             return false;
         };
         let (xz, y) = (goal.avoid_target_xz, goal.avoid_target_y);
@@ -98,6 +127,12 @@ impl GoalContext<'_> {
     pub(super) fn avoid_start(&mut self) {
         let speed = self.avoid_entry().map_or(1.0, |e| e.walk_speed_multiplier);
         self.follow_staged(speed);
+        if self
+            .config::<AvoidMobTypeGoal>()
+            .is_some_and(|goal| goal.remove_target)
+        {
+            self.forget_target();
+        }
     }
 
     fn avoid_entry(&self) -> Option<&AvoidEntry> {
@@ -130,10 +165,23 @@ impl GoalContext<'_> {
             entry.walk_speed_multiplier
         };
         self.nav.set_speed(speed);
+        if let Some(goal) = self.config::<AvoidMobTypeGoal>() {
+            self.flee_sound(&goal.sound);
+        }
     }
 
+    /// The flight ends (its path did, or another goal took over): with
+    /// `remove_target` the mob forgets a target it took on the way, and
+    /// `on_escape_event` fires.
     pub(super) fn avoid_stop(&mut self) {
         self.states.avoid.avoided = None;
         self.nav.stop(self.movement);
+        let Some(goal) = self.config::<AvoidMobTypeGoal>().filter(|_| !self.dying()) else {
+            return;
+        };
+        if goal.remove_target {
+            self.forget_target();
+        }
+        self.effects.events.extend(goal.on_escape.iter().cloned());
     }
 }

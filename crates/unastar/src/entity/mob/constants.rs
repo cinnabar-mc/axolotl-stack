@@ -37,7 +37,8 @@ pub const MOB_SPAWN_VELOCITY_Y: f64 = -1.0e-5;
 pub const MOB_AIR_ACCELERATION: f64 = 0.02;
 /// Land mobs step up this high without jumping.
 pub const MOB_STEP_HEIGHT: f64 = 0.5625;
-/// Target height difference (when the mob was in water) that triggers a jump.
+/// Target height difference that triggers a jump of a mob in water, or in a
+/// block it climbs.
 pub const MOVE_JUMP_HEIGHT_IN_WATER: f64 = 0.009;
 /// Minimum ticks between two jumps.
 pub const JUMP_COOLDOWN_TICKS: u32 = 10;
@@ -128,6 +129,12 @@ pub const CHICKEN_FALL_DAMAGE_MULTIPLIER: f32 = 0.0;
 /// 6, every other class at 8 (measured from the retained 1.26.51 summons).
 pub const ANIMAL_AMBIENT_SOUND_INTERVAL: f32 = 6.0;
 pub const DEFAULT_AMBIENT_SOUND_INTERVAL: f32 = 8.0;
+/// The ghast class starts at 4 (its retained 1.26.51 summon).
+pub const GHAST_AMBIENT_SOUND_INTERVAL: f32 = 4.0;
+/// `FALL_DAMAGE_MULTIPLIER` actor data of the snow golem, iron golem, blaze
+/// and ghast classes (their retained 1.26.51 summons; their definitions' fall
+/// damage sensors deal none either way).
+pub const NO_FALL_DAMAGE_MULTIPLIER: f32 = 0.0;
 
 // --- Goals --------------------------------------------------------------------
 
@@ -227,6 +234,38 @@ pub const STRENGTH_DAMAGE_ADD: f32 = 1.0;
 pub const WEAKNESS_DAMAGE_SCALE: f32 = 0.8;
 pub const WEAKNESS_DAMAGE_ADD: f32 = -0.5;
 
+/// The throw of the native classes that have one
+/// (`NativeTraits::throws_target`): blocks per tick away from the attacker,
+/// uniform between these, on top of the knockback; provisional: Java Edition
+/// hoglins, `0.2 + U × 0.5` …
+pub const THROW_AWAY_MIN: f64 = 0.2;
+pub const THROW_AWAY_MAX: f64 = 0.7;
+/// … and up, uniform below this; provisional: Java Edition, `U × 0.5`.
+pub const THROW_UP_MAX: f64 = 0.5;
+
+// --- Hoglins and piglins (`mob::ai::{group, avoid_block, admire, barter, go_home}`)
+
+/// A mob with `minecraft:group_size` counts its group every this many
+/// ticks; provisional, unmeasured.
+pub const GROUP_SIZE_INTERVAL_TICKS: u64 = 20;
+/// `behavior.avoid_block` flees to a random position up to this far away
+/// across and up or down; provisional: the published `avoid_target_xz` and
+/// `avoid_target_y` of `behavior.avoid_mob_type`.
+pub const AVOID_BLOCK_FLEE_XZ: i32 = 16;
+pub const AVOID_BLOCK_FLEE_Y: i32 = 7;
+/// ... and runs while the block is closer than this; provisional: the
+/// published `sprint_distance` of `behavior.avoid_mob_type`.
+pub const AVOID_BLOCK_SPRINT_DISTANCE: f64 = 7.0;
+/// One leg of a walk home reaches this far; provisional, below the
+/// [`PATH_MAX_RANGE`] a path search covers.
+pub const GO_HOME_LEG: f64 = 12.0;
+/// A traded item leaves this far below the mob's eyes, at this speed, toward
+/// the nearest player within this range; provisional: Java Edition's item
+/// throw and the piglin's 16-block senses.
+pub const BARTER_THROW_DROP: f64 = 0.3;
+pub const BARTER_THROW_SPEED: f64 = 0.3;
+pub const BARTER_THROW_RANGE: f64 = 16.0;
+
 // --- Fire (`mob::combat::fire`) ---------------------------------------------------
 
 /// `minecraft:burns_in_daylight` is checked on every tick that is a
@@ -287,6 +326,13 @@ pub const KNOCKBACK_RETAIN: f64 = 0.5;
 /// the 1,160 zombies, husks, drowned and zombified piglins of the spawn-bonus
 /// sweep all saved one in `[0.0001, 0.0499]`).
 pub const ZOMBIE_KNOCKBACK_RESISTANCE_BONUS: f64 = 0.05;
+/// A husk's own armour points (BDS 1.26.51
+/// `data/measured/explosions/tnt_knock.json`: a bare husk takes what 2 points
+/// let through, one in two pieces of netherite what 13 do).
+pub const HUSK_ARMOUR_POINTS: f32 = 2.0;
+/// The most armour points that count (the same husks: four pieces of
+/// netherite and the husk's own make 22 and let through what 20 do).
+pub const MAX_ARMOUR_POINTS: f32 = 20.0;
 /// The zombie classes' follow-range bonus draw: uniform below this, kept
 /// only above [`FOLLOW_RANGE_BONUS_THRESHOLD`] (BDS 1.26.51 spawn-bonus
 /// sweep: 403 of 1,160 saved one, amounts 1.0014 to 1.4997;
@@ -347,8 +393,11 @@ pub const FALL_DUSTLESS_BLOCKS: [&str; 3] = [
 /// direction of its velocity.
 pub const PROJECTILE_ROTATION_SMOOTHING: f32 = 0.2;
 /// Target boxes grow by `(ticks in flight - DELAY) × STEP`, clamped to
-/// `[0, MAX]`, for the entity hit test.
-pub const PROJECTILE_HIT_INFLATE_DELAY: f64 = 2.0;
+/// `[0, MAX]`, for the entity hit test. The delay is read from the 497 mob
+/// arrows BDS 1.26.51 hit a player with (`combat/testdata/
+/// bds-1.26.51-ranged.json`): with 3 the rule hits 493 of them, each on
+/// BDS's tick; with 2 it hits 20 a tick early.
+pub const PROJECTILE_HIT_INFLATE_DELAY: f64 = 3.0;
 pub const PROJECTILE_HIT_INFLATE_STEP: f64 = 0.05;
 pub const PROJECTILE_HIT_INFLATE_MAX: f64 = 0.3;
 /// A projectile is spawned invisible and becomes visible at the end of this
@@ -452,15 +501,19 @@ pub const LEGACY_BUCKET_ITEMS: [(i16, &str); 11] = [
     (12, "minecraft:axolotl_bucket"),
     (13, "minecraft:tadpole_bucket"),
 ];
-/// Legacy loot item names that stand for one modern item; matched without
-/// regard to case, as item names are. Provisional: pmmp's
-/// BedrockItemUpgradeSchema, which agrees with the identity BDS reports for
+/// Legacy item names of loot tables and mob definitions that stand for one
+/// modern item; matched without regard to case, as item names are.
+/// Provisional: pmmp's BedrockItemUpgradeSchema, which agrees with the identity BDS reports for
 /// its own `muttonRaw` furnace recipe input.
-pub const LEGACY_ITEM_NAMES: [(&str, &str); 2] = [
+pub const LEGACY_ITEM_NAMES: [(&str, &str); 4] = [
+    // The pig's `item_controllable` and `boostable`.
+    ("minecraft:carrotOnAStick", "minecraft:carrot_on_a_stick"),
     ("minecraft:muttonRaw", "minecraft:mutton"),
     // `entities/wither_boss` (measured: `/loot … loot "entities/wither_boss"`
     // drops a nether star).
     ("minecraft:netherStar", "minecraft:nether_star"),
+    // The wolf's `healable` items.
+    ("minecraft:clownfish", "minecraft:tropical_fish"),
 ];
 /// The legacy loot item name that picks its wool item by data value
 /// (the palette colour): `minecraft:wool` with data 14 is red wool.
@@ -559,13 +612,15 @@ pub const INTERACT_PARTICLE_AIM_LIFT: f64 = 0.1;
 /// Level event the eaten block's destroy particles use (at the block centre,
 /// data = the eaten block's runtime id).
 pub const LEVEL_EVENT_PARTICLES_DESTROY_BLOCK: i32 = 2001;
-/// Legacy block names in `eat_and_replace_block_pairs`, resolved to the
-/// block they name today. Provisional: pmmp's BedrockBlockUpgradeSchema
+/// Legacy block names in `eat_and_replace_block_pairs` and `avoid_block`,
+/// resolved to the block they name today. Provisional: pmmp's BedrockBlockUpgradeSchema
 /// (`grass` was renamed `grass_block`; `tallgrass` split into `short_grass`
 /// and `fern`, its default state being short grass).
-pub const LEGACY_BLOCK_NAMES: [(&str, &str); 2] = [
+pub const LEGACY_BLOCK_NAMES: [(&str, &str); 3] = [
     ("minecraft:grass", "minecraft:grass_block"),
     ("minecraft:tallgrass", "minecraft:short_grass"),
+    // The piglin's `avoid_block` names the block by its block item.
+    ("minecraft:item.soul_campfire", "minecraft:soul_campfire"),
 ];
 /// Controls `behavior.eat_block` holds when it authors no `control_flags`:
 /// move, look and jump.
@@ -584,6 +639,14 @@ pub(crate) const EAT_BLOCK_DEFAULT_CONTROLS: crate::entity::goal_selector::GoalC
 pub const LEVEL_EVENT_WAX_ON: i32 = 2030;
 pub const LEVEL_EVENT_WAX_OFF: i32 = 2031;
 pub const LEVEL_EVENT_COPPER_SCRAPE: i32 = 2032;
+
+// --- Growing blocks ---------------------------------------------------------------
+
+/// Level event of a block that grew by hand: BDS 1.26.51 sends it at the
+/// block's corner for a turtle egg added to a clutch (placement captures).
+/// That bone meal sends it too is provisional (public protocol documentation
+/// names it for crop growth).
+pub const LEVEL_EVENT_PARTICLES_CROP_GROWTH: i32 = 2005;
 
 // --- Doors (`minecraft:annotation.break_door`, door path nodes) ------------------
 
@@ -806,6 +869,8 @@ pub const UNDERWATER_LEVEL_STEPS: f64 = 9.0;
 /// The only item a mob holds in the off hand when it equips a picked-up
 /// item; every other held item goes to the main hand (confirmed).
 pub const SHIELD_ITEM: &str = "minecraft:shield";
+/// The item tag of every banner.
+pub const BANNER_TAG: &str = "minecraft:banner";
 /// Death drop chance of an equipment slot without an authored
 /// `slot_drop_chance` (confirmed).
 pub const GEAR_DEFAULT_DROP_CHANCE: f32 = 0.25;
@@ -906,6 +971,64 @@ pub const TIPPED_ARROW_DURATION_DIVISOR: u32 = 8;
 /// sends `undefined` with an empty actor identifier on every shot).
 pub const RANGED_SHOT_SOUND: &str = "undefined";
 
+/// How far up the shooter's box a projectile anchored to its `middle`
+/// starts, plus the projectile's `offset` (the fireballs); provisional: the
+/// published meaning of the anchor, no such shot is captured.
+pub const RANGED_SHOT_MIDDLE_RATIO: f64 = 0.5;
+/// The actor sound events of a mob whose `minecraft:shooter` names no sound:
+/// as it shoots (the blaze, the ghast and the snow golem), and as the ghast
+/// starts showing its charge. Provisional: the vanilla resource pack defines
+/// both for these mobs, no capture shows them sent.
+pub const MOB_SHOOT_SOUND: &str = "shoot";
+pub const MOB_CHARGE_SOUND: &str = "warn";
+/// The actor sound event of the iron golem as it hits; provisional as
+/// [`MOB_SHOOT_SOUND`].
+pub const MOB_THROW_SOUND: &str = "throw";
+
+// --- The blaze and the iron golem (`mob::ai::{hover, golem}`) ------------------
+
+/// The hovering of the blaze class, all provisional: Java Edition's `Blaze`
+/// (see `mob::ai::hover`).
+pub const BLAZE_HOVER: super::native::HoverClass = super::native::HoverClass {
+    offset: 0.5,
+    offset_spread: 6.891,
+    redraw_ticks: 100,
+    climb: 0.3,
+    gain: 0.3,
+};
+/// A sinking blaze loses this share of its fall each tick; provisional: Java
+/// Edition's `Blaze` keeps 0.6 of it.
+pub const BLAZE_FALL_DRAG: f64 = 0.4;
+/// `behavior.move_towards_target` walks to a random point this many blocks
+/// off on x and z, and on y; provisional: Java Edition's goal.
+pub const MOVE_TOWARDS_TARGET_XZ: i32 = 16;
+pub const MOVE_TOWARDS_TARGET_Y: i32 = 7;
+
+// --- Potion drinking (`mob::ai::potion`) ------------------------------------------
+
+/// A drinking mob holds the potion for this many ticks (BDS 1.26.51 witch
+/// sweep, `docs/research/witch-bds-1.26.51.md`).
+pub const DRINK_TICKS: u32 = 33;
+/// It looks for a potion to drink every so many ticks of its age, on the
+/// ticks that leave [`DRINK_SEARCH_PHASE`]: the sweep's first drinks began
+/// at ticks 17, 23, 29 and 191.
+pub const DRINK_SEARCH_INTERVAL_TICKS: u64 = 6;
+pub const DRINK_SEARCH_PHASE: u64 = 4;
+/// What it holds while it drinks.
+pub const POTION_ITEM: &str = "minecraft:potion";
+/// Played as it starts; the client has it for the witch alone. When BDS
+/// plays it is not measured.
+pub const DRINK_SOUND: &str = "drink";
+/// The share of magic damage a witch takes (BDS 1.26.51: `/damage` 20 magic
+/// took 3 health, Instant Damage II 1.8 and each poison hit 0.15, while 5
+/// `entity_attack` and 10 `wither` landed in full).
+pub const WITCH_MAGIC_DAMAGE_SHARE: f32 = 0.15;
+/// How fast a caster turns its head to its target, degrees a tick (the
+/// published `y_max_head_rotation` of the attack goals).
+pub const SPELL_HEAD_TURN: f32 = 30.0;
+/// A mob's crossbow shot, in place of the shooter's own sound.
+pub const CROSSBOW_SHOT_SOUND: &str = "crossbow.shoot";
+
 // --- Silverfish (`mob::ai::silverfish`, `mob::life::infested`) ---------------------
 
 /// The merge goal tries to merge on one roll in this many per tick it may
@@ -939,30 +1062,128 @@ pub const CLIMB_SPEED: f64 = 0.2;
 
 // --- Filters -----------------------------------------------------------------------
 
-/// `is_snow_covered` holds in a biome colder than this; provisional: the
-/// published Bedrock snowfall temperature (0.15), unmeasured because the
-/// only vanilla use (the spider's jockey events) has no observable effect
-/// until riding exists.
-pub const SNOW_TEMPERATURE: f32 = 0.15;
+/// `is_snow_covered` holds in a biome colder than this: where the weather's
+/// snow falls ([`crate::world::weather::sky`]). It also decides where white
+/// rabbits spawn, which coat a rabbit wears and the rider of a spider jockey
+/// (a stray where snow falls); every biome the vanilla pack tags
+/// `spawns_white_rabbits` is colder.
+pub const SNOW_TEMPERATURE: f32 = crate::world::weather::sky::FREEZE_TEMPERATURE;
+/// `was_last_hurt_by` remembers a hurt this many ticks; provisional: Java
+/// Edition forgets who hurt a mob after 100 ticks.
+pub const LAST_HURT_BY_TICKS: u64 = 100;
+
+// --- Hopping walkers (`mob::ai::skip`, the rabbit) ---------------------------------
+
+/// A goal's speed multiplier above this makes a mob with
+/// `minecraft:jump.dynamic` hop with its fast hop. Provisional: Java Edition
+/// 1.8's rabbit, whose slow and fast hop have the same distance scales (0.8
+/// and 1.75) as the vanilla definition.
+pub const SKIP_FAST_MULTIPLIER: f32 = 0.8;
+/// A hop's speed is the movement speed times its distance scale times this.
+/// Provisional: the same rabbit of Java Edition 1.8.
+pub const SKIP_SPEED_SCALE: f32 = 1.5;
+
+// --- Raiding gardens (`mob::ai::raid_garden`) ---------------------------------------
+
+/// Ticks between two searches for a ripe crop: the base plus a random part
+/// below it. Provisional: Java Edition's move-to-block goals.
+pub const RAID_SEARCH_TICKS: u64 = 200;
+/// How high the eating mob looks above the crop's block.
+pub const RAID_HEAD_TURN: f32 = 10.0;
+
+// --- Ramming (`mob::ai::ram`, `mob::combat::ram`, the goat) --------------------------
+
+/// Ticks a goat stands with its head lowered before it charges. BDS 1.26.51
+/// raised `RAM_ATTACK` 34 ticks before every hit; the walk from the ram
+/// distance (7 blocks) at the ram speed takes the other 14 (research note
+/// `tadpole-and-vex-bds-1.26.51.md`; 20 is also Java Edition's).
+pub const RAM_WINDUP_TICKS: u32 = 20;
+/// A charge runs this far past the point its target stood at when it began.
+/// Provisional: not measured.
+pub const RAM_OVERRUN: f64 = 1.0;
+/// A charge that meets nothing ends after this many ticks. A bound of ours.
+pub const RAM_MAX_CHARGE_TICKS: u32 = 60;
+/// While running closer, a new path every this many ticks.
+pub const RAM_REPATH_TICKS: u32 = 10;
+/// A charging mob looks this far ahead for a wall.
+pub const RAM_WALL_PROBE: f64 = 0.1;
+/// ... and hops a block it will reach within this many ticks.
+pub const RAM_HOP_TICKS: f64 = 4.0;
+/// The horizontal speed a ram gives its target is this times the authored
+/// `knockback_force`: BDS 1.26.51 threw the player about 2 blocks a tick with
+/// force 2.5. Provisional: read off a moving player, and one force only.
+pub const RAM_KNOCKBACK_SPEED: f64 = 0.8;
+/// The horns a goat spawns with (`GOAT_HORN_COUNT` of the BDS 1.26.51
+/// summon).
+pub const GOAT_HORNS: i32 = 2;
+/// The goat's `VARIANT` when it screams (`goat_screamer`).
+pub const SCREAMING_GOAT_VARIANT: i32 = 1;
+/// The goat horn item data a ram drops, for a goat that does not scream and
+/// for one that does. Provisional: Java Edition's regular and screaming
+/// horns, in the order of the horn's data values.
+pub const GOAT_HORN_DATA: std::ops::RangeInclusive<i16> = 0..=3;
+pub const SCREAMING_GOAT_HORN_DATA: std::ops::RangeInclusive<i16> = 4..=7;
+/// Blocks that snap a horn off a goat ramming them. Provisional: Java
+/// Edition's `snaps_goat_horn` block tag.
+pub const HORN_BREAKING_BLOCKS: [&str; 15] = [
+    "minecraft:stone",
+    "minecraft:packed_ice",
+    "minecraft:coal_ore",
+    "minecraft:iron_ore",
+    "minecraft:copper_ore",
+    "minecraft:emerald_ore",
+    "minecraft:oak_log",
+    "minecraft:spruce_log",
+    "minecraft:birch_log",
+    "minecraft:jungle_log",
+    "minecraft:acacia_log",
+    "minecraft:dark_oak_log",
+    "minecraft:mangrove_log",
+    "minecraft:cherry_log",
+    "minecraft:pale_oak_log",
+];
+
+// --- Jumping to blocks (`mob::ai::jump_to_block`, the goat) --------------------------
+
+/// Blocks tried, one a tick, before the goal waits out another cooldown.
+/// Provisional: Java Edition's long jump.
+pub const JUMP_TO_BLOCK_TRIES: u32 = 20;
+/// Random spots looked at to find one block to try.
+pub const JUMP_TO_BLOCK_SAMPLES: u32 = 10;
+/// Launch angles, degrees above the horizon. Provisional: Java Edition's
+/// long jump; they give the 24 and 27 ticks BDS 1.26.51's goats flew.
+pub const JUMP_TO_BLOCK_ANGLES: [f64; 4] = [65.0, 70.0, 75.0, 80.0];
+/// A jump clears its target's height by this much.
+pub const JUMP_TO_BLOCK_CLEARANCE: f64 = 0.1;
+/// The level sounds of a goat's long jump and of a horn breaking off; the
+/// names are the published ones, that BDS sends them is not measured.
+pub const JUMP_TO_BLOCK_SOUND: &str = "jump_to_block";
+pub const HORN_BREAK_SOUND: &str = "horn_break";
+/// A flight is worked out for at most this many ticks.
+pub const JUMP_TO_BLOCK_MAX_TICKS: u32 = 80;
 
 // --- Leaping (`behavior.leap_at_target`, `mob::ai::leap`) --------------------------
 
-/// The leap needs the target's position at least this squared distance from
-/// the feet; provisional: the closest BDS 1.26.51 leap was 2.2 from the
-/// player's eyes (squared 4.9) and nothing closer was measured.
-pub const LEAP_MIN_DISTANCE_SQ: f64 = 4.0;
+/// A leap starts with the target at least this far (squared, from the mob's
+/// feet to a player's eyes) ...; provisional within the measured bracket:
+/// a BDS 1.26.51 spider leapt at 2.4 (`approach-4`), and another did not in
+/// five ticks from 0.9 to 1.9 (`approach-1`).
+pub const LEAP_MIN_DISTANCE_SQ: f64 = 2.25;
 /// ... and at most this; provisional within the measured bracket: BDS
 /// 1.26.51 spiders 3.9 from the player's eyes (squared 14.9) leapt, 4.8 and
 /// 5.7 away (squared 22.9 and 32.9) never did in 40 cycles.
 pub const LEAP_MAX_DISTANCE_SQ: f64 = 16.0;
-/// One roll in this many per tick starts a leap; provisional: the four
-/// leaps of the `leap` sweep came one or two ticks after they could, too few
+/// One roll in this many per tick starts a leap; provisional: the six
+/// leaps of the sweeps came within a few ticks after they could, too few
 /// to fit a rate.
 pub const LEAP_CHANCE: u32 = 5;
 /// A leap's horizontal speed toward the target (BDS 1.26.51: exactly 0.4
-/// from a standing start; what a moving spider keeps of its own velocity is
-/// not measured).
+/// from a standing start).
 pub const LEAP_HORIZONTAL_SPEED: f64 = 0.4;
+/// ... to which the mob's own horizontal velocity is added this many times
+/// (BDS 1.26.51: 1.2 on both axes of the leap `approach-1` made in mid-air).
+/// One leap of one spider: provisional for every other mob that leaps.
+pub const LEAP_KEEPS: f64 = 1.2;
 
 // --- Teleporting (`minecraft:teleport`, `mob::life::teleport`) ---------------------
 
@@ -1086,7 +1307,160 @@ pub const VEX_CHARGE_STEER_DIST: f64 = 3.0;
 /// 1.52 above a player's feet in 33 charges, `sweep.py vex --items charge`).
 pub const VEX_CHARGE_AIM_DROP: f64 = 0.1;
 
+// --- Pets (`mob::life::pets`, `mob::ai::{owner, beg, ocelot_attack}`) -------
+//
+// All provisional: no BDS capture of a tamed mob exists yet.
+
+/// How far from its owner a following pet teleports instead of walking.
+/// Java Edition's distance, and the `owner_distance` the packs write for a
+/// panicking pet's `behavior.teleport_to_owner`.
+pub const PET_TELEPORT_DISTANCE: f64 = 12.0;
+/// Random places beside the owner one teleport tries (Java Edition).
+pub const PET_TELEPORT_ATTEMPTS: u32 = 10;
+/// Upper bound of the authored teleport distance, so a pack cannot make a
+/// pet land in chunks far from its owner.
+pub const PET_TELEPORT_MAX_RING: i32 = 16;
+/// Ticks between two path searches of a pet walking to its owner, or of a
+/// cat to its prey (Java Edition: 10).
+pub const PET_REPATH_TICKS: u32 = 10;
+/// Head turn of a pet looking at its owner or at food, degrees per tick
+/// (Java Edition: 10).
+pub const PET_HEAD_TURN: f32 = 10.0;
+/// The one tamed mob of another player a pet fights for its owner (Java
+/// Edition: a wolf attacks no tamed animal but wolves).
+pub const PET_FAIR_GAME: unastar_data::actor_identifiers::ActorType =
+    unastar_data::actor_identifiers::ActorType::Wolf;
+/// Mobs a pet leaves alone although its owner fights them (Java Edition and
+/// the Minecraft Wiki).
+pub const PET_NEVER_ATTACKS: [unastar_data::actor_identifiers::ActorType; 2] = [
+    unastar_data::actor_identifiers::ActorType::Creeper,
+    unastar_data::actor_identifiers::ActorType::Ghast,
+];
+
+/// The cat and ocelot classes start with this `FALL_DAMAGE_MULTIPLIER` (BDS
+/// 1.26.51: their native summons).
+pub const CAT_FALL_DAMAGE_MULTIPLIER: f32 = 0.0;
+
 /// The bat class starts with this `FALL_DAMAGE_MULTIPLIER` (BDS 1.26.51:
 /// the native bat summon; its definition's fall damage sensor deals none
 /// either way).
 pub const BAT_FALL_DAMAGE_MULTIPLIER: f32 = 0.0;
+
+// --- Blocks acting on mobs (`systems::physics::contact`, `mob::environment`) --------
+//
+// A mob is held, slowed and carried by blocks as BDS 1.26.51 holds, slows and
+// carries a player, whose rules the movement differential confirmed bit for
+// bit (`unastar_rules::movement`, `tools/movement-diff`); no capture has a mob
+// in these blocks, so each one is provisional for mobs. The tests of
+// `systems::physics::contact` move a mob and the player's simulation side by
+// side.
+
+/// The share of its velocity a body keeps in a cobweb, x, y and z; the
+/// velocity is 0 after the move.
+pub const COBWEB_HOLD: [f64; 3] = [0.25, 0.05, 0.25];
+/// ... with powder snow in the block its feet are in ...
+pub const POWDER_SNOW_HOLD: [f64; 3] = [0.9, 1.5, 0.9];
+/// ... and in a sweet berry bush.
+pub const SWEET_BERRY_HOLD: [f64; 3] = [0.8, 0.75, 0.8];
+/// A body that has fallen farther than this lands on powder snow, at
+/// [`POWDER_SNOW_LANDING_TOP`] of the block, before it sinks in.
+pub const POWDER_SNOW_LANDING_FALL: f64 = 2.5;
+pub const POWDER_SNOW_LANDING_TOP: f64 = 0.9;
+/// A jump inside scaffolding climbs at this speed.
+pub const SCAFFOLDING_CLIMB_SPEED: f64 = 0.15;
+/// Soul sand's friction is this much higher for the acceleration only.
+pub const SOUL_SAND_ACCELERATION: f64 = 1.225;
+/// Standing on slime or honey keeps `STICKY_GROUND_KEEP + |v.y| ×
+/// STICKY_GROUND_VERTICAL` of the horizontal velocity while `|v.y|` is below
+/// [`STICKY_GROUND_MAX_VERTICAL`].
+pub const STICKY_GROUND_KEEP: f64 = 0.4;
+pub const STICKY_GROUND_VERTICAL: f64 = 0.2;
+pub const STICKY_GROUND_MAX_VERTICAL: f64 = 0.1;
+/// Beside a honey block's side a body keeps this much of its horizontal
+/// velocity and slides down no faster than [`HONEY_SLIDE_SPEED`].
+pub const HONEY_SIDE_KEEP: f64 = 0.4;
+pub const HONEY_SLIDE_SPEED: f64 = 0.12;
+/// A jump from honey is this much of a jump.
+pub const HONEY_JUMP: f64 = 0.6;
+
+/// What a tick in powder snow adds to a mob's freezing strength (actor data
+/// `FREEZING_EFFECT_STRENGTH`, 1 at most): 1/140, added up as a float (BDS
+/// 1.26.51, a player, 41 ticks to the last bit;
+/// `player_life/testdata/bds-1.26.51-movement.json`, phase `powder_snow_10`).
+pub const FREEZE_PER_TICK: f32 = 1.0 / 140.0;
+/// The modifier freezing puts on `minecraft:movement`: this times the
+/// strength is taken off the speed (same capture).
+pub const FREEZE_SLOWDOWN: f32 = 0.05;
+pub const FREEZE_MODIFIER: (&str, &str) = ("Freeze effect", "f1800c58-22ab-11eb-adc1-0242ac120002");
+/// The strength lost a tick out of the snow; provisional: Java Edition (two
+/// ticks of freezing).
+pub const THAW_PER_TICK: f32 = 2.0 / 140.0;
+/// A frozen mob is hurt by this every [`FREEZE_DAMAGE_INTERVAL`] ticks of
+/// its age; provisional: Minecraft Wiki "Damage" (1 every 40 ticks).
+pub const FREEZE_DAMAGE: f32 = 1.0;
+pub const FREEZE_DAMAGE_INTERVAL: u64 = 40;
+/// ... times this with `minecraft:freezing_vulnerable`; provisional:
+/// Minecraft Wiki "Damage" (blazes, magma cubes and striders take 5).
+pub const FREEZE_VULNERABLE_FACTOR: f32 = 5.0;
+/// The item tag of the armour that keeps its wearer from freezing.
+pub const FREEZE_PROOF_ARMOUR_TAG: &str = "minecraft:leather_tier";
+
+/// Damage of a tick in a block a mob cannot breathe in, under the hurt
+/// timer (so every 10 ticks); provisional: Minecraft Wiki "Damage" (1 every
+/// half second, from the first tick).
+pub const SUFFOCATION_DAMAGE: f32 = 1.0;
+
+/// Damage of a tick moving inside a grown sweet berry bush, under the hurt
+/// timer; provisional: Minecraft Wiki "Damage" (1 every half second).
+pub const SWEET_BERRY_DAMAGE: f32 = 1.0;
+/// A mob moves in the bush when a move takes it at least this far on x or z;
+/// provisional: Java Edition.
+pub const SWEET_BERRY_MIN_MOVE: f64 = 0.003;
+
+// --- Swimmers (`mob::ai::swim`) ---------------------------------------------
+
+/// A swimmer's push up or down is its forward push x this x the height left
+/// to its point (at most [`SWIM_LIFT_REACH`]). BDS 1.26.51's tadpole pushed
+/// 0.049 per block with a forward push of 0.0098
+/// (`docs/research/tadpole-and-vex-bds-1.26.51.md`); that the factor follows
+/// the forward push for faster fish is provisional.
+pub const SWIM_LIFT_FACTOR: f64 = 5.0;
+/// The height difference past which that push no longer grows (same runs).
+pub const SWIM_LIFT_REACH: f64 = 0.25;
+/// A swimmer searches at most one path in this many ticks and, with no one
+/// near, looks for actors to avoid once in as many. A bound on search work, not
+/// a behaviour value.
+pub const SWIM_SEARCH_TICKS: u64 = 4;
+/// ... and waits this long after a search that found nothing.
+pub const SWIM_RETRY_TICKS: u64 = 20;
+/// Upward speed of a fish flopping on land; provisional: Java Edition's fish.
+pub const FLOP_JUMP: f64 = 0.4;
+/// Largest sideways speed a flop adds on each axis; provisional: as above.
+pub const FLOP_DRIFT: f64 = 0.05;
+/// A swimmer looks for its school again every this many ticks, on its own turn.
+/// A bound on search work, not a behaviour value.
+pub const FLOCK_SENSE_TICKS: u64 = 10;
+/// An effect aura (`minecraft:mob_effect`) renews an effect that has lost
+/// this many ticks; provisional: how often BDS renews it is not measured.
+pub const AURA_RENEW_TICKS: u32 = 20;
+
+// --- Squids (`mob::ai::swim_squid`) -----------------------------------------
+// Provisional throughout: BDS's squids are not measured; the values are Java
+// Edition's squid.
+
+/// Chance per tick that a drifting squid picks a new course.
+pub const SQUID_TURN_CHANCE: f32 = 1.0 / 50.0;
+/// Chance that a squid's stroke rate changes after a full stroke.
+pub const SQUID_RATE_CHANGE_CHANCE: f32 = 0.1;
+/// The fastest stroke, radians a tick (drawn between half of it and this).
+pub const SQUID_STROKE_RATE: f32 = 0.2;
+/// The share of the closing half stroke after which the squid shoots off.
+pub const SQUID_THRUST_POINT: f32 = 0.75;
+/// The thrust kept per tick while the tentacles open.
+pub const SQUID_THRUST_DECAY: f64 = 0.9;
+/// The share of the way to its course a squid's body turns per tick.
+pub const SQUID_TURN_SHARE: f32 = 0.1;
+/// A hurt squid flees for this many ticks after the hit...
+pub const SQUID_FLEE_TICKS: u64 = 100;
+/// ... while its attacker is within this many blocks.
+pub const SQUID_FLEE_RANGE: f64 = 10.0;

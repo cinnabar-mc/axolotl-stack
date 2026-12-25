@@ -34,16 +34,23 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import armor  # noqa: E402
 import bds_runtime  # noqa: E402
 import circuits  # noqa: E402
 import coral  # noqa: E402
+import enchanting  # noqa: E402
+import hazards  # noqa: E402
+import light  # noqa: E402
 import liquids  # noqa: E402
 import native  # noqa: E402
 import placements  # noqa: E402
 import pvp_items  # noqa: E402
 import random_ticks  # noqa: E402
+import recipes  # noqa: E402
 import scenarios  # noqa: E402
+import sight  # noqa: E402
 import tnt  # noqa: E402
+from sweep_rows import track_row  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
 LEVEL = 'bds-sweep-1.26.51'
@@ -1521,23 +1528,6 @@ NARROW = ['fill 12 -61 -2 17 -59 2 stone hollow']
 UNNARROW = ['fill 12 -61 -2 17 -59 2 air', 'fill 12 -61 -2 17 -61 2 grass_block']
 
 
-def track_row(kind: str, key: str, mob: str, event: str | None, at, player, ticks: int, setup=(), cleanup=(),
-              actions=(), track=None) -> dict:
-    """One item of the generic per-tick job: `mob` summoned at `at` (x, y, z,
-    yaw), with the spawn `event` when given (`minecraft:` is added unless
-    the name has a namespace or starts with `:`, for an event named without
-    one), and every actor of a `track` type (the mob's by default) sampled
-    every tick."""
-    summon = f'summon minecraft:{mob} {at[0]} {at[1]} {at[2]} {at[3]} 0'
-    if event:
-        summon += ' ' + (event[1:] if event.startswith(':') else
-                         event if ':' in event else f'minecraft:{event}')
-    clean = ['kill @e[type=minecraft:item]', 'kill @e[type=minecraft:xp_orb]']
-    return {'key': f'{kind}|{key}', 'mob': None, 'at': None, 'player': list(player), 'frozen': False,
-            'ticks': ticks, 'setup': list(setup) + [summon], 'cleanup': clean + list(cleanup),
-            'actions': list(actions), 'track': track or [f'minecraft:{mob}']}
-
-
 def pick_set(kind: str, sets: dict, items: str, default: str = 'all') -> list[dict]:
     choice = default if items == 'slice' else items
     if choice == 'all':
@@ -1923,6 +1913,9 @@ def build_job(args, out: Path) -> dict:
         job['items'] = [{'key': name, 'item': name} for name in item_names(args.items, SLICE_ITEMS)]
     elif args.kind == 'armor-values':
         job.update(max_health=2000, damage=ARMOR_DAMAGE, items=armor_value_items(args))
+    elif args.kind == 'armor-causes':
+        job.update(max_health=2000, items=armor.cause_items(args.items),
+                   clear_first='swap' not in args.items.split(','))
     elif args.kind == 'armor-wear':
         job.update(max_health=2000, amounts=ARMOR_WEAR_AMOUNTS, items=armor_wear_items(args))
     elif args.kind == 'attack':
@@ -1955,7 +1948,9 @@ def build_job(args, out: Path) -> dict:
         job['setup_commands'] = SETUP + [f'difficulty {args.difficulty}', 'time set 18000']
         job['items'] = effect_items(args)
     elif args.kind in ('ranged', 'mooshroom', 'melee-effects', 'silverfish', 'creeper', 'spider', 'enderman',
-                       'slime', 'drowned', 'witch', 'bat', 'polar-bear', 'tadpole', 'ghast', 'vex', 'goat'):
+                       'slime', 'drowned', 'witch', 'bat', 'polar-bear', 'tadpole', 'ghast', 'vex', 'goat', 'melee-sight',
+                       'door-halves', 'recipes', 'enderman-more', 'drowned-ambient', 'equip-sounds',
+                       'enchanting'):
         # The generic per-tick job of `effects`; hostile mobs need a
         # difficulty above peaceful and skeletons burn in daylight.
         job['kind'] = 'effects'
@@ -1966,10 +1961,24 @@ def build_job(args, out: Path) -> dict:
                         'enderman': enderman_items, 'slime': slime_items, 'drowned': drowned_items,
                         'witch': witch_items, 'bat': bat_items, 'polar-bear': polar_bear_items,
                         'tadpole': tadpole_items, 'ghast': ghast_items, 'vex': vex_items,
-                        'goat': goat_items}[args.kind](args)
+                        'goat': goat_items,
+                        'melee-sight': lambda args: sight.melee_sight(f'"{PLAYER}"', args.items),
+                        'door-halves': lambda args: sight.door_halves(f'"{PLAYER}"'),
+                        'recipes': lambda args: pick('recipes', recipes.recipe_items(f'"{PLAYER}"'), args.items),
+                        'enderman-more': lambda args: pick('enderman', hazards.enderman_more(
+                            f'"{PLAYER}"', json.loads(args.climates)), args.items),
+                        'enchanting': lambda args: pick('enchanting', enchanting.enchanting_items(f'"{PLAYER}"'),
+                                                        args.items),
+                        'equip-sounds': lambda args: armor.equip_items(f'"{PLAYER}"'),
+                        'drowned-ambient': lambda args: pick('drowned', hazards.drowned_ambient(f'"{PLAYER}"'),
+                                                             args.items),
+                        }[args.kind](args)
     elif args.kind == 'slime-spawn':
         job['kind'] = 'spawn_watch'
         job['items'] = slime_spawn_items(args)
+    elif args.kind == 'light-spawn':
+        job['kind'] = 'spawn_watch'
+        job['items'] = pick('light', light.spawn_items(args.samples * 10), args.items)
     elif args.kind == 'entity-loot':
         # Hostile mobs need a difficulty above peaceful.
         job['setup_commands'] = SETUP + [f'difficulty {args.difficulty}', 'time set 18000']
@@ -2000,7 +2009,9 @@ def main() -> int:
                                          'knockback-reload', 'range', 'bonus', 'walk', 'effects', 'entity-loot',
                                          'ranged', 'mooshroom', 'melee-effects', 'pvp', 'silverfish', 'creeper',
                                          'spider', 'enderman', 'slime', 'slime-spawn', 'drowned', 'witch', 'bat',
-                                         'polar-bear', 'tadpole', 'ghast', 'vex', 'goat'])
+                                         'polar-bear', 'tadpole', 'ghast', 'vex', 'goat', 'melee-sight', 'door-halves',
+                                         'recipes', 'light-spawn', 'enderman-more', 'drowned-ambient',
+                                         'armor-causes', 'equip-sounds', 'enchanting'])
     parser.add_argument('--out', type=Path)
     parser.add_argument('--blocks', default='slice', help="'slice', 'all' or comma-separated identifiers")
     parser.add_argument('--states', default='first', choices=['first', 'all'])
@@ -2033,6 +2044,11 @@ def main() -> int:
     parser.add_argument('--difficulty', default='easy', choices=['easy', 'normal', 'hard'],
                         help='knockback, knockback-reload, bonus, effects, entity-loot: the difficulty set '
                              'before the job')
+    parser.add_argument('--climates', default='{}',
+                        help='enderman-more: JSON {name: [x, y, z]}, the spots of the `climate` items in a natural world')
+    parser.add_argument('--level-type', default='FLAT', choices=['FLAT', 'DEFAULT'],
+                        help='the world the job runs in: superflat or natural (with --seed)')
+    parser.add_argument('--seed', default='12345', help='the seed of a natural world')
     parser.add_argument('--repeats', type=int, default=3, help='pvp: runs of each item')
     parser.add_argument('--entity-interactions-strict', action='store_true',
                         help='pvp: run BDS with server-authoritative-entity-interactions-strict=true')
@@ -2072,7 +2088,9 @@ def main() -> int:
     difficulty = args.difficulty if args.kind in ('knockback-reload', 'bonus') else 'peaceful'
     # A layout's properties may also replace the level type (a natural world).
     overrides = {'view_distance': args.view_distance, 'tick_distance': args.tick_distance,
-                 'level_type': 'FLAT'}
+                 'level_type': args.level_type}
+    if args.level_type != 'FLAT':
+        overrides['level_seed'] = args.seed
     if args.kind == 'scenarios':
         overrides.update(ARENAS[scenarios.layout(args.family)][1])
     properties = bds_runtime.base_properties(

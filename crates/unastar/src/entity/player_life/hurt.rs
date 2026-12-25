@@ -12,9 +12,9 @@
 //!    × 1.5 (provisional: Minecraft Wiki "Difficulty", which gives the
 //!    zombie's 2.5 / 3 / 4.5). A hit scaled to nothing is ignored.
 //! 3. Armour: the summed defence and toughness of the worn pieces reduce
-//!    the damage of the causes armour stops (`unastar_data::armour`); for
-//!    melee, Protection (4 % a level) follows; then Resistance
-//!    (`entity::effects`, 20 % a level) for every cause.
+//!    the damage of the causes armour stops, then the protection
+//!    enchantments (`mob::combat::enchant_armour`, one rule with mobs);
+//!    then Resistance (`entity::effects`, 20 % a level) for every cause.
 //! 4. The hurt timer, shared with mobs (`mob::combat::HurtTimer`): for
 //!    [`HURT_TICKS`] after a hit a new one only deals what exceeds the
 //!    damage that started the timer, both after step 3, and nothing when it
@@ -63,16 +63,28 @@ use crate::entity::components::{
     ArmourInventory, GameMode, Health, Player, PlayerInput, Position, RuntimeEntityId,
 };
 use crate::entity::mob::attributes::KnockbackResistance;
-use crate::entity::mob::combat::{Hit, HurtTimer, knockback_velocity};
+use crate::entity::mob::combat::{Hit, HurtTimer, enchant_armour, knockback_velocity};
 use crate::entity::mob::components::KnockbackPower;
 use crate::entity::mob::constants::{HURT_TICKS, LIVING_GRAVITY, LIVING_VERTICAL_DRAG};
 use crate::entity::mob::state::LastHurt;
 use crate::world::rules::{Difficulty, GameRules};
 
 /// Apply `hit` to `player`; returns the health actually removed (0 when the
-/// hit was ignored).
+/// hit was ignored, and when absorption took all of it).
 pub fn hurt_player(world: &mut World, player: Entity, hit: &Hit) -> f32 {
-    apply_player_hit(world, player, hit, PlayerHit::default())
+    apply_player_hit(world, player, hit, PlayerHit::default()).health
+}
+
+/// What a hit did to a player.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub(crate) struct Taken {
+    /// The health removed.
+    pub health: f32,
+    /// The damage left after armour, protection, Resistance and the hurt
+    /// window, before absorption took its share. Above 0 the hit hurt, also
+    /// when absorption took all of it and no health went: what follows a hit
+    /// that hurt goes by this.
+    pub damage: f32,
 }
 
 /// [`hurt_player`] for a landing after falling `fall_distance` blocks (the
@@ -92,6 +104,7 @@ pub(super) fn apply_hit(
             ..PlayerHit::default()
         },
     )
+    .health
 }
 
 /// [`hurt_player`] for a player hurt by its own act (the TNT it lit): a hit
@@ -107,6 +120,7 @@ pub(crate) fn hurt_player_by_own_act(world: &mut World, player: Entity, hit: &Hi
             ..PlayerHit::default()
         },
     )
+    .health
 }
 
 /// What a hit carries beyond [`Hit`].
@@ -129,6 +143,10 @@ pub struct PlayerHit {
     /// The tick the hurt window counts this hit at (the tick its packet
     /// arrived in); the current tick when `None`.
     pub at_tick: Option<u64>,
+    /// The Breach level the armour faces.
+    pub breach: u8,
+    /// The hit goes through a raised shield (a Piercing arrow).
+    pub ignores_shield: bool,
 }
 
 /// Whether `player` would block `hit` with its shield
@@ -181,20 +199,20 @@ fn incoming_damage(world: &World, player: Entity, hit: &Hit) -> Option<f32> {
 }
 
 /// [`hurt_player`] with the extras of `extras`.
-pub(super) fn apply_player_hit(
+pub(crate) fn apply_player_hit(
     world: &mut World,
     player: Entity,
     hit: &Hit,
     extras: PlayerHit,
-) -> f32 {
+) -> Taken {
     let fall_distance = extras.fall_distance;
     let Some(damage) = incoming_damage(world, player, hit) else {
-        return 0.0;
+        return Taken::default();
     };
     // A raised shield blocks a hit that would hurt whole
     // (`item_use::shield`); its wear counts the hit before scaling.
-    if crate::server::game::item_use::shield::block(world, player, hit) {
-        return 0.0;
+    if !extras.ignores_shield && crate::server::game::item_use::shield::block(world, player, hit) {
+        return Taken::default();
     }
 
     let ignores_timer = matches!(
@@ -207,17 +225,7 @@ pub(super) fn apply_player_hit(
     // window then compares and subtracts what is left (BDS 1.26.51 PvP
     // sweep: against four diamond pieces 4 leaves 0.96 and 7 leaves 1.89,
     // and the 7 two ticks after the 4 deals 0.93).
-    let damage = if reduced_by_armour(hit.cause) {
-        let (defence, toughness) = worn_armour(world, player);
-        unastar_data::armour::damage_after_armour(damage, defence, toughness)
-    } else {
-        damage
-    };
-    let damage = if hit.cause == ActorDamageCause::EntityAttack {
-        after_protection(world, player, damage)
-    } else {
-        damage
-    };
+    let damage = enchant_armour::reduced(world, player, damage, hit.cause, extras.breach);
     // Resistance: BDS 1.26.51 PvP sweep, a diamond sword's 8 -> 6.4, 4.8,
     // 3.2, 1.6, 0 at levels I to V.
     let damage = crate::entity::effects::resisted(world, player, damage);
@@ -228,13 +236,13 @@ pub(super) fn apply_player_hit(
     let dealt = match world.get::<HurtTimer>(player).copied() {
         Some(timer) if at < timer.until_tick && !ignores_timer => {
             if damage <= timer.last_damage {
-                return 0.0;
+                return Taken::default();
             }
             damage - timer.last_damage
         }
         _ => damage,
     };
-    let dealt = crate::entity::effects::absorbed(world, player, dealt);
+    let to_health = crate::entity::effects::absorbed(world, player, dealt);
     // Damage wakes a sleeper before the hurt event (BDS 1.26.51:
     // `sleeping-5.txt`).
     super::sleep::wake(world, player, super::sleep::WakeCause::Woken);
@@ -256,9 +264,10 @@ pub(super) fn apply_player_hit(
         ));
         let mut health = entity.get_mut::<Health>().expect("health checked above");
         let before = health.current;
-        health.damage(dealt);
+        health.damage(to_health);
         (before - health.current, health.is_dead())
     };
+    crate::entity::mob::life::pets::after_hit(world, player, hit);
     // A held totem of undying saves the player (`item_use::totem`).
     if dead && crate::server::game::item_use::totem::revive(world, player, hit.cause) {
         dead = false;
@@ -287,37 +296,14 @@ pub(super) fn apply_player_hit(
         }
         send_hurt_event(world, player, hit.cause);
     }
-    {
-        // A weapon whose enchantment adds damage, then a critical hit, show
-        // their particles, a killing hit's too (BDS 1.26.51: Sharpness V and
-        // a crit send both, in that order).
-        for (shown, action, data) in [
-            (
-                extras.enchanted,
-                EnumsAnimatePacketPayloadAction::Magiccriticalhit,
-                15.0,
-            ),
-            (
-                extras.critical,
-                EnumsAnimatePacketPayloadAction::Criticalhit,
-                55.0,
-            ),
-        ] {
-            if let (true, Some(runtime_id)) = (shown, world.get::<RuntimeEntityId>(player)) {
-                let packet = McpePacket::from(AnimatePacket {
-                    action,
-                    target_actor_runtime_id: ActorRuntimeId {
-                        actor_runtime_id: runtime_id.0 as u64,
-                    },
-                    data,
-                    swing_source: None,
-                });
-                send_to_player_and_viewers(world, player, &packet);
-            }
+    // A killing hit shows its particles too.
+    if let Some(runtime_id) = world.get::<RuntimeEntityId>(player).map(|id| id.0 as u64) {
+        for packet in hit_particles(runtime_id, extras.enchanted, extras.critical) {
+            send_to_player_and_viewers(world, player, &packet);
         }
     }
     // A hit that hurt wears the worn armour and costs the player food.
-    if applied > 0.0 {
+    if dealt > 0.0 {
         crate::server::game::durability::wear_armour(world, player, unreduced, hit.cause);
         if crate::server::game::durability::armour_wears_from(hit.cause) {
             crate::server::game::hunger::exhaust_player(world, player, |values| values.damage);
@@ -333,8 +319,43 @@ pub(super) fn apply_player_hit(
                 fall_distance,
             },
         );
+    } else if dealt > 0.0 {
+        enchant_armour::thorns(world, player, hit);
     }
-    applied
+    Taken {
+        health: applied,
+        damage: dealt,
+    }
+}
+
+/// The particles of a player's melee hit on the actor `runtime_id`: a weapon
+/// whose enchantment adds damage, then a critical hit (BDS 1.26.51: Sharpness
+/// V and a crit send both, in that order).
+pub(crate) fn hit_particles(
+    runtime_id: u64,
+    enchanted: bool,
+    critical: bool,
+) -> impl Iterator<Item = McpePacket> {
+    [
+        (
+            enchanted,
+            EnumsAnimatePacketPayloadAction::Magiccriticalhit,
+            15.0,
+        ),
+        (critical, EnumsAnimatePacketPayloadAction::Criticalhit, 55.0),
+    ]
+    .into_iter()
+    .filter(|(shown, ..)| *shown)
+    .map(move |(_, action, data)| {
+        McpePacket::from(AnimatePacket {
+            action,
+            target_actor_runtime_id: ActorRuntimeId {
+                actor_runtime_id: runtime_id,
+            },
+            data,
+            swing_source: None,
+        })
+    })
 }
 
 /// Whether the game rules let `cause` hurt players.
@@ -363,53 +384,6 @@ pub fn scale_for_difficulty(difficulty: Difficulty, damage: f32) -> f32 {
     }
 }
 
-/// Causes worn armour reduces (provisional: the Java Edition damage types
-/// outside the `bypasses_armor` tag; the BDS armour sweep measured
-/// `entity_attack`).
-fn reduced_by_armour(cause: ActorDamageCause) -> bool {
-    matches!(
-        cause,
-        ActorDamageCause::Contact
-            | ActorDamageCause::EntityAttack
-            | ActorDamageCause::Projectile
-            | ActorDamageCause::Fire
-            | ActorDamageCause::Lava
-            | ActorDamageCause::BlockExplosion
-            | ActorDamageCause::EntityExplosion
-            | ActorDamageCause::Anvil
-            | ActorDamageCause::Thorns
-            | ActorDamageCause::FallingBlock
-            | ActorDamageCause::Piston
-            | ActorDamageCause::Magma
-            | ActorDamageCause::Fireworks
-            | ActorDamageCause::Lightning
-            | ActorDamageCause::RamAttack
-            | ActorDamageCause::Campfire
-            | ActorDamageCause::SoulCampfire
-            | ActorDamageCause::MaceSmash
-    )
-}
-
-/// `damage` after the Protection levels of the worn pieces: 4 % a level
-/// (BDS 1.26.51 PvP sweep: Protection I on four diamond pieces 2.24 ->
-/// 1.8816, IV 2.24 -> 0.8064; melee is the only cause measured).
-fn after_protection(world: &World, player: Entity, damage: f32) -> f32 {
-    let levels: u32 = world.get::<ArmourInventory>(player).map_or(0, |armour| {
-        armour
-            .slots()
-            .iter()
-            .filter(|stack| !stack.is_empty())
-            .map(|stack| {
-                u32::from(stack.enchantment_level(unastar_rules::ids::Enchantment::Protection))
-            })
-            .sum()
-    });
-    damage * (1.0 - (PROTECTION_PER_LEVEL * levels as f32).min(1.0))
-}
-
-/// Protection's share of the damage per level.
-const PROTECTION_PER_LEVEL: f32 = 0.04;
-
 /// Summed knockback resistance of the pieces `player` wears (netherite: 0.1
 /// each), as the one knockback resistance mobs have too.
 pub(crate) fn worn_knockback_resistance(world: &World, player: Entity) -> KnockbackResistance {
@@ -426,22 +400,6 @@ pub(crate) fn worn_knockback_resistance(world: &World, player: Entity) -> Knockb
         base,
         spawn_bonus: None,
     }
-}
-
-/// Summed defence and toughness of the pieces `player` wears.
-fn worn_armour(world: &World, player: Entity) -> (f32, f32) {
-    world
-        .get::<ArmourInventory>(player)
-        .map_or((0.0, 0.0), |armour| {
-            armour
-                .slots()
-                .iter()
-                .filter(|stack| !stack.is_empty())
-                .filter_map(|stack| unastar_data::armour::armour_values(stack.item_id()))
-                .fold((0.0, 0.0), |(defence, toughness), values| {
-                    (defence + values.defence, toughness + values.toughness)
-                })
-        })
 }
 
 /// Send `ActorEvent(event)` about `player` to it and its viewers.
@@ -565,6 +523,20 @@ fn lift_player(world: &mut World, player: Entity) {
         power,
     ));
     set_pushed_velocity(world, player, velocity, 1);
+}
+
+/// Throw `player` upwards at `speed` blocks a tick (a mace's Wind Burst),
+/// less its armour's knockback resistance; its sideways velocity stays.
+pub(crate) fn launch_player(world: &mut World, player: Entity, speed: f64) {
+    let share = 1.0 - f64::from(worn_knockback_resistance(world, player).value());
+    if share <= 0.0 {
+        return;
+    }
+    let mut velocity = world
+        .get::<PlayerInput>(player)
+        .map_or(DVec3::ZERO, |input| input.velocity);
+    velocity.y = speed * share;
+    set_pushed_velocity(world, player, bounded_knockback(velocity), 1);
 }
 
 /// Make `velocity` the player's velocity and send it `count` times.

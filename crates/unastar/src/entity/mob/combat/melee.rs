@@ -3,9 +3,10 @@
 //!
 //! In native order: viewers see `ActorEvent` StartAttacking (twice when the
 //! mob holds something); the damage is a uniform draw from the `attack`
-//! range plus the held weapon's damage, raised by Strength and lowered by
-//! Weakness; the hit (cause `entity_attack`, knocking the target away from
-//! the mob) goes to [`hurt_player`] or [`hurt_mob`]. When it hurt, a burning
+//! range plus the held weapon's damage and its enchantments', raised by
+//! Strength and lowered by Weakness; the hit (cause `entity_attack`, knocking
+//! the target away from the mob) goes through [`enchant::deal`]. When it
+//! hurt, Fire Aspect and Bane of Arthropods follow, a burning
 //! mob with `can_spread_on_fire` and an empty main hand may set the target
 //! alight ([`MELEE_FIRE_SPREAD_CHANCE`]), `on_attack` fires, then `on_kill`
 //! if the target died, and an `attack_once` goal is spent
@@ -16,21 +17,20 @@
 use bevy_ecs::prelude::*;
 use jolyne::valentine::types::EnumsActorEvent;
 use rand::Rng;
-use tracing::warn;
 use unastar_data::actor_components::body::ActorDamageCause;
+use unastar_rules::ids::Enchantment;
 
-use super::{Hit, fire, hurt_mob, knockback_power_of, send_actor_event};
+use super::{Hit, enchant, fire, knockback_power_of, send_actor_event};
 use crate::ecs::resources::TickCounter;
 use crate::entity::EntityRandom;
 use crate::entity::components::{GameMode, Health, Player, Position};
 use crate::entity::mob::MobKind;
-use crate::entity::mob::components::{AttackConfig, MeleeAttackGoal, SelfEvent};
+use crate::entity::mob::components::{AttackConfig, MeleeAttackGoal};
 use crate::entity::mob::constants::{MELEE_FIRE_SPREAD_CHANCE, TICKS_PER_SECOND};
-use crate::entity::mob::events::fire_event;
+use crate::entity::mob::events::fire_named;
 use crate::entity::mob::gear;
 use crate::entity::mob::state::{Dead, MeleeAttackedOnce};
 use crate::entity::player_life::environment::ignite_player;
-use crate::entity::player_life::hurt_player;
 use crate::world::rules::Difficulty;
 
 /// `attacker` hits `target` (its melee goal found it in reach this tick,
@@ -52,25 +52,32 @@ pub fn melee_attack(world: &mut World, attacker: Entity, target: Entity) {
     if holding {
         send_actor_event(world, attacker, EnumsActorEvent::StartAttacking, 0);
     }
+    if let Some(sound) = world
+        .get::<MobKind>(attacker)
+        .and_then(|kind| kind.0.native.sounds.melee)
+        && let Some(centre) = crate::entity::mob::net::sound::body_centre(world, attacker)
+    {
+        crate::entity::mob::net::sound::play_level_sound(world, Some(attacker), centre, sound, -1);
+    }
     // An angry mob stays angry for its full span after every swing.
     crate::entity::mob::life::anger::restart_on_attack(world, attacker);
 
-    let damage = attack_damage(world, attacker, &attack);
+    let held = gear::mainhand(world, attacker).cloned();
+    let damage = attack_damage(world, attacker, &attack, target);
+    let knockback_power = knockback_power_of(world, attacker, target);
     let hit = Hit {
         damage,
         cause: ActorDamageCause::EntityAttack,
         attacker: Some(attacker),
         by_player: false,
         knockback_from: Some(feet),
-        knockback_power: knockback_power_of(world, attacker, target),
+        knockback_power: super::throw::thrown(world, attacker, knockback_power),
     };
     let is_player = world.get::<Player>(target).is_some();
-    let dealt = if is_player {
-        hurt_player(world, target, &hit)
-    } else {
-        hurt_mob(world, target, hit)
-    };
+    let weapon = enchant::WeaponHit::melee(held.as_ref(), false);
+    let dealt = enchant::deal(world, target, hit, weapon);
     if dealt > 0.0 {
+        enchant::after_hurt(world, target, held.as_ref());
         let tick = world.resource::<TickCounter>().current;
         world
             .entity_mut(attacker)
@@ -124,12 +131,12 @@ fn after_hurt(
         }
     }
     if let Some(event) = &goal.on_attack {
-        fire_self_event(world, attacker, event, target);
+        fire_named(world, attacker, event, Some(target), "melee attack");
     }
     if !alive(world, target)
         && let Some(event) = &goal.on_kill
     {
-        fire_self_event(world, attacker, event, target);
+        fire_named(world, attacker, event, Some(target), "melee attack");
     }
     if goal.attack_once {
         world.entity_mut(attacker).insert(MeleeAttackedOnce);
@@ -138,7 +145,12 @@ fn after_hurt(
 
 /// The native mob attack damage: the `attack` draw plus the held weapon,
 /// then the attacker's Strength and Weakness levels.
-fn attack_damage(world: &mut World, attacker: Entity, attack: &AttackConfig) -> f32 {
+pub(super) fn attack_damage(
+    world: &mut World,
+    attacker: Entity,
+    attack: &AttackConfig,
+    target: Entity,
+) -> f32 {
     let base = if attack.damage_max > attack.damage_min {
         world
             .resource_mut::<EntityRandom>()
@@ -147,17 +159,21 @@ fn attack_damage(world: &mut World, attacker: Entity, attack: &AttackConfig) -> 
     } else {
         attack.damage_min
     };
-    let damage = base + weapon_damage(world, attacker);
+    let damage = base + weapon_damage(world, attacker, target);
     crate::entity::effects::strengthened(world, attacker, damage)
 }
 
 /// The held item's own attack damage: its measured player damage less the
 /// bare hand's (the player's base attack damage, which a mob replaces with
-/// its `attack` draw).
-fn weapon_damage(world: &World, attacker: Entity) -> f32 {
+/// its `attack` draw), plus what its enchantments add against `target` as
+/// they do in a player's hand (unmeasured for mobs).
+fn weapon_damage(world: &World, attacker: Entity, target: Entity) -> f32 {
     gear::mainhand(world, attacker).map_or(0.0, |stack| {
-        unastar_data::melee::attack_damage(Some(stack.item_id()))
-            - unastar_data::melee::attack_damage(None)
+        let item = unastar_data::melee::attack_damage(Some(stack.item_id()))
+            - unastar_data::melee::attack_damage(None);
+        let sharpness = enchant::weapon_level(stack, Enchantment::Sharpness);
+        unastar_rules::melee::melee_damage(item, sharpness)
+            + enchant::typed_bonus(world, stack, target)
     })
 }
 
@@ -174,17 +190,4 @@ fn immune(world: &World, target: Entity) -> bool {
             .copied()
             .unwrap_or_default()
             .allows_damage()
-}
-
-fn fire_self_event(world: &mut World, mob: Entity, event: &SelfEvent, target: Entity) {
-    let Some(handle) = world
-        .get::<MobKind>(mob)
-        .and_then(|kind| kind.0.events.event(&event.0))
-    else {
-        warn!(event = %event.0, "melee attack names an event the mob does not define");
-        return;
-    };
-    if let Err(error) = fire_event(world, mob, &handle, Some(target)) {
-        warn!(event = %event.0, %error, "melee attack event failed");
-    }
 }

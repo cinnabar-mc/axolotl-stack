@@ -2,12 +2,18 @@
 //! Evaluation and typed loot schemas live in the bevy-free `unastar-rules`
 //! crate; this adapter alone knows about ItemStack and the block registry.
 
+mod stack;
+
 use bevy_ecs::prelude::World;
+use glam::IVec3;
 use unastar_data::actor_identifiers::ActorType;
 use unastar_rules::enchanting::ItemEnchanting;
 use unastar_rules::ids::Enchantment;
 use unastar_rules::loot::{Difficulty as LootDifficulty, LootError, LootStateValue};
 
+pub(crate) use stack::dress;
+
+use crate::entity::definition::properties::{ActorProperties, PropertyValue};
 use crate::entity::mob::constants::{
     LEGACY_ITEM_NAMES, LEGACY_SKULL, LEGACY_WOOL, SKULL_ITEMS, WOOL_ITEMS,
 };
@@ -16,6 +22,7 @@ use crate::registry::ItemRegistry;
 use crate::registry::block::{BlockEntry, StateValue};
 use crate::world::regional_difficulty::clamped_regional_difficulty;
 use crate::world::rules::{Difficulty, WorldTime};
+use crate::world::weather::sky;
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct LootContext<'a> {
@@ -39,6 +46,19 @@ pub struct LootContext<'a> {
     /// The actor that killed the THIS actor, a projectile's shooter for a
     /// projectile kill (`killed_by_entity`).
     pub killer: Option<ActorType>,
+    /// The actor that dealt the THIS actor its last damage itself, the
+    /// projectile of a projectile hit (`damaged_by_entity`).
+    pub damager: Option<ActorType>,
+    /// The actor the THIS actor killed (`entity_killed`).
+    pub victim: Option<ActorType>,
+    /// The THIS actor's variant (`has_variant`).
+    pub variant: Option<i32>,
+    /// The THIS actor's properties (`bool_property`).
+    pub properties: Option<&'a ActorProperties>,
+    /// The tags of the biome the roll happens in (`biome_has_tag`).
+    pub biome_tags: &'a [String],
+    /// The rod's Luck of the Sea level when fishing.
+    pub luck: u8,
     /// Level facts for difficulty conditions and gear enchanting; tables
     /// that need them fail to evaluate without.
     pub level: Option<LootLevel>,
@@ -65,6 +85,12 @@ impl LootLevel {
             clamped_regional_difficulty: clamped_regional_difficulty(world),
         })
     }
+}
+
+/// The tags of the biome at `pos` (`biome_has_tag`); none while its chunk is
+/// not loaded.
+pub(crate) fn biome_tags_at(world: &World, pos: IVec3) -> &'static [String] {
+    sky::biome_at(world, pos).map_or(&[], |biome| &biome.tags)
 }
 
 impl unastar_rules::loot::LootContext for LootContext<'_> {
@@ -117,6 +143,37 @@ impl unastar_rules::loot::LootContext for LootContext<'_> {
             .is_some_and(|killer| killer.name() == entity_type)
     }
 
+    fn damaged_by(&self, entity_type: &str) -> bool {
+        self.damager
+            .is_some_and(|damager| damager.name() == entity_type)
+    }
+
+    fn victim_is(&self, entity_type: &str) -> bool {
+        self.victim
+            .is_some_and(|victim| victim.name() == entity_type)
+    }
+
+    fn this_variant(&self) -> Option<i32> {
+        self.variant
+    }
+
+    fn this_bool_property(&self, property: &str) -> Option<bool> {
+        let properties = self.properties?;
+        let slot = properties.layout().slot(property)?;
+        match properties.value(&slot).ok()? {
+            PropertyValue::Bool(value) => Some(value),
+            _ => None,
+        }
+    }
+
+    fn biome_has_tag(&self, tag: &str) -> bool {
+        self.biome_tags.iter().any(|has| has == tag)
+    }
+
+    fn luck(&self) -> f32 {
+        f32::from(self.luck)
+    }
+
     fn difficulty(&self) -> Option<LootDifficulty> {
         self.level.map(|level| match level.difficulty {
             Difficulty::Peaceful => LootDifficulty::Peaceful,
@@ -133,7 +190,7 @@ impl unastar_rules::loot::LootContext for LootContext<'_> {
     fn item_enchanting(&self, item: &str) -> Result<ItemEnchanting, LootError> {
         self.items
             .and_then(|items| items.get_by_name(item))
-            .and_then(crate::item::enchanting::item_enchanting)
+            .and_then(crate::item::enchanting::table_enchanting)
             .ok_or_else(|| LootError::Unsupported(format!("random enchanting of {item}")))
     }
 
@@ -152,7 +209,8 @@ impl unastar_rules::loot::LootContext for LootContext<'_> {
 
     /// A listed legacy name, else the item whose `descriptionId` names it
     /// (the music discs: `minecraft:record_stal` is `item.record_stal`,
-    /// `minecraft:music_disc_stal`).
+    /// `minecraft:music_disc_stal`), else the item BDS reads the name as in a
+    /// recipe (`minecraft:chain`).
     fn item_alias(&self, name: &str) -> Option<&str> {
         LEGACY_ITEM_NAMES
             .iter()
@@ -163,7 +221,12 @@ impl unastar_rules::loot::LootContext for LootContext<'_> {
                 if items.get_by_name(name).is_some() {
                     return None;
                 }
-                items.by_legacy_name(name).map(|entry| entry.identifier())
+                items
+                    .by_legacy_name(name)
+                    .map(|entry| entry.identifier())
+                    .or_else(|| {
+                        unastar_data::item_identity::input_alias(name, None).map(|item| item.name)
+                    })
             })
     }
 

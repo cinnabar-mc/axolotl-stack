@@ -10,15 +10,23 @@
 //!
 //! Positions are feet positions (bottom-centre of the box). Chunks that are
 //! not loaded count as solid so entities never fall through unloaded terrain.
+//!
+//! Living bodies are also held, slowed and carried by the blocks they are in
+//! or on (cobwebs, powder snow, ladders, honey, ...): see [`contact`].
+
+pub mod contact;
 
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use glam::{DVec3, IVec3};
 
+use self::contact::BlockContact;
+
 use crate::entity::components::*;
 use crate::entity::effects::{EffectPhysics, LEVITATION_ACCELERATION, SLOW_FALLING_GRAVITY};
+use crate::entity::riding::Riding;
 use crate::registry::BlockRegistry;
-use crate::registry::block::{LiquidKind, LiquidState};
+use crate::registry::block::{BlockId, LiquidKind, LiquidState};
 use crate::registry::collision::{Aabb, block_collision_aabbs, collision_state};
 use crate::server::game::types::BlockRegistryResource;
 use crate::world::chunk::{MIN_Y, SUBCHUNK_COUNT};
@@ -32,6 +40,12 @@ pub trait BlockSource {
 
     /// Registry used to resolve runtime IDs.
     fn registry(&self) -> &BlockRegistry;
+
+    /// The light at `pos` by day: the brighter of the block light and the
+    /// undarkened sky light. `None` for a source that has no light.
+    fn brightness_at(&self, _pos: IVec3) -> Option<u8> {
+        None
+    }
 }
 
 /// Block sources that also read the second block layer, where a
@@ -64,15 +78,27 @@ pub struct WorldBlocks<'w, 's> {
     registry: Res<'w, BlockRegistryResource>,
 }
 
-impl BlockSource for WorldBlocks<'_, '_> {
-    fn block_at(&self, pos: IVec3) -> Option<u32> {
+impl WorldBlocks<'_, '_> {
+    fn layer_at(&self, pos: IVec3, layer: u8) -> Option<u32> {
         let (cx, cz) = world_to_chunk_coords(pos.x, pos.z);
         let chunk = self.chunks.get(self.manager.get_by_coords(cx, cz)?).ok()?;
-        Some(chunk_layer(chunk, pos, 0))
+        Some(chunk_layer(chunk, pos, layer))
+    }
+}
+
+impl BlockSource for WorldBlocks<'_, '_> {
+    fn block_at(&self, pos: IVec3) -> Option<u32> {
+        self.layer_at(pos, 0)
     }
 
     fn registry(&self) -> &BlockRegistry {
         &self.registry.0
+    }
+}
+
+impl LayeredBlocks for WorldBlocks<'_, '_> {
+    fn second_layer_at(&self, pos: IVec3) -> Option<u32> {
+        self.layer_at(pos, 1)
     }
 }
 
@@ -92,6 +118,12 @@ impl BlockSource for World {
 
     fn registry(&self) -> &BlockRegistry {
         &self.resource::<BlockRegistryResource>().0
+    }
+
+    fn brightness_at(&self, pos: IVec3) -> Option<u8> {
+        use crate::world::light::{WorldLight, brightness_with_darken};
+        self.contains_resource::<WorldLight>()
+            .then(|| brightness_with_darken(self, pos, 0))
     }
 }
 
@@ -198,11 +230,25 @@ pub fn move_aabb(
     step_height: f64,
     was_on_ground: bool,
 ) -> MoveResult {
+    move_aabb_with(blocks, aabb, delta, step_height, was_on_ground, |_, _| {})
+}
+
+/// [`move_aabb`], also stopping at the boxes `carry` adds for the swept
+/// volume: blocks whose shape depends on the body.
+fn move_aabb_with(
+    blocks: &impl BlockSource,
+    aabb: Aabb,
+    delta: DVec3,
+    step_height: f64,
+    was_on_ground: bool,
+    carry: impl FnOnce(Aabb, &mut Vec<Aabb>),
+) -> MoveResult {
     let mut boxes = Vec::new();
     let swept = aabb
         .expand_towards(delta)
         .expand_towards(DVec3::new(0.0, step_height, 0.0));
     collect_block_boxes(blocks, swept, &mut boxes);
+    carry(swept, &mut boxes);
 
     let (mut moved_box, mut moved) = clip_sequence(&boxes, aabb, delta);
     let stopped_falling = delta.y < 0.0 && moved.y != delta.y;
@@ -395,10 +441,45 @@ fn item_flotation(
         .map(|_| LiquidKind::Lava)
 }
 
+/// Plants that stand only in water. BDS keeps their water in the second
+/// block layer; worlds the Bedrock-style generator made before it did so too
+/// have them without it, so they count as water themselves.
+const WATER_PLANTS: [BlockId; 2] = [BlockId::KELP, BlockId::SEAGRASS];
+
+/// The liquid that fills the cell at `pos` for a living body: the block
+/// itself, the water it keeps in the second layer (waterlogged blocks, kelp,
+/// seagrass, bubble columns), or the still water of a plant stored without
+/// it. No capture has a mob in a block that keeps water, so counting it is
+/// provisional; the `is_underwater` filter does not (`mob::events`).
+pub fn cell_liquid(blocks: &impl LayeredBlocks, pos: IVec3) -> Option<LiquidState> {
+    let state = blocks.block_at(pos)?;
+    let registry = blocks.registry();
+    if let Some(liquid) = registry.liquid_state(state) {
+        return Some(liquid);
+    }
+    if state == *crate::world::chunk::blocks::AIR {
+        return None;
+    }
+    if let Some(kept) = blocks
+        .second_layer_at(pos)
+        .and_then(|kept| registry.liquid_state(kept))
+    {
+        return Some(kept);
+    }
+    registry
+        .get_by_runtime_id(state)
+        .is_some_and(|entry| WATER_PLANTS.contains(&entry.block_id()))
+        .then_some(LiquidState {
+            kind: LiquidKind::Water,
+            depth: 0,
+        })
+}
+
 /// The liquid a living body is in: any water (else lava) volume overlapping
-/// its box shrunk by 0.001. A liquid block's surface is `1 - depth/9` above
-/// its base; falling liquid fills the block.
-pub fn living_liquid(blocks: &impl BlockSource, aabb: Aabb) -> Option<LiquidKind> {
+/// its box shrunk by 0.001, the water a block keeps included
+/// ([`cell_liquid`]). A liquid block's surface is `1 - depth/9` above its
+/// base; falling liquid fills the block.
+pub fn living_liquid(blocks: &impl LayeredBlocks, aabb: Aabb) -> Option<LiquidKind> {
     let inner = Aabb::new(
         aabb.min + DVec3::splat(0.001),
         aabb.max - DVec3::splat(0.001),
@@ -409,7 +490,7 @@ pub fn living_liquid(blocks: &impl BlockSource, aabb: Aabb) -> Option<LiquidKind
     for y in min.y..=max.y {
         for x in min.x..=max.x {
             for z in min.z..=max.z {
-                let Some(state) = liquid_at(blocks, IVec3::new(x, y, z)) else {
+                let Some(state) = cell_liquid(blocks, IVec3::new(x, y, z)) else {
                     continue;
                 };
                 let surface = if state.depth >= 8 {
@@ -531,7 +612,7 @@ fn apply_living_drag(
 /// Advance one entity by one tick at its current (pre-lifecycle-update) age.
 /// Returns the new feet position.
 pub fn step_body(
-    blocks: &impl BlockSource,
+    blocks: &impl LayeredBlocks,
     body: &PhysicsBody,
     position: DVec3,
     velocity: &mut DVec3,
@@ -544,7 +625,7 @@ pub fn step_body(
 /// [`step_body`], also returning the liquid a living body travelled in
 /// (sensed before the move; `None` for other models).
 pub fn step_body_sensed(
-    blocks: &impl BlockSource,
+    blocks: &impl LayeredBlocks,
     body: &PhysicsBody,
     position: DVec3,
     velocity: &mut DVec3,
@@ -574,7 +655,7 @@ pub fn step_body_sensed(
 /// `(0.2 - 0.08) × 0.98`). Out of liquids only.
 #[allow(clippy::too_many_arguments)]
 pub fn step_body_with_effects(
-    blocks: &impl BlockSource,
+    blocks: &impl LayeredBlocks,
     body: &PhysicsBody,
     position: DVec3,
     velocity: &mut DVec3,
@@ -584,6 +665,65 @@ pub fn step_body_with_effects(
     climbing: Option<&mut WallClimbing>,
     swimming: bool,
 ) -> (DVec3, Option<LiquidKind>) {
+    let step = LivingStep {
+        effects,
+        climbing,
+        swimming,
+        fallen: 0.0,
+    };
+    let moved = step_living(blocks, body, position, velocity, on_ground, age, step);
+    (moved.feet, moved.liquid)
+}
+
+/// What a living body's step depends on besides the body and the blocks.
+#[derive(Default)]
+struct LivingStep<'a> {
+    effects: EffectPhysics,
+    /// A wall climber's climbing state ([`step_body_with_effects`]).
+    climbing: Option<&'a mut WallClimbing>,
+    /// See [`Swimming`].
+    swimming: bool,
+    /// How far the body has fallen before this step.
+    fallen: f64,
+}
+
+/// Where a step took a body.
+struct Moved {
+    feet: DVec3,
+    /// The liquid a living body travelled in, sensed before the move.
+    liquid: Option<LiquidKind>,
+    /// The blocks a living body was in before the move.
+    contact: BlockContact,
+}
+
+/// [`step_body_with_effects`] with everything a mob's step depends on. Out
+/// of liquids the blocks a living body is in hold, slow and carry it
+/// ([`contact`]): a body in a ladder or vines with `minecraft:can_climb`
+/// falls at most
+/// [`CLIMB_SPEED`](crate::entity::mob::constants::CLIMB_SPEED), and when its
+/// move is blocked horizontally there it leaves the move rising at that
+/// speed, with no gravity or drag that tick.
+fn step_living(
+    blocks: &impl LayeredBlocks,
+    body: &PhysicsBody,
+    position: DVec3,
+    velocity: &mut DVec3,
+    on_ground: &mut bool,
+    age: u64,
+    step: LivingStep<'_>,
+) -> Moved {
+    use crate::entity::mob::constants::CLIMB_SPEED;
+    let LivingStep {
+        effects,
+        climbing,
+        swimming,
+        fallen,
+    } = step;
+    let at = |feet: DVec3| Moved {
+        feet,
+        liquid: None,
+        contact: BlockContact::default(),
+    };
     let aabb = Aabb::from_feet(position, body.width, body.height);
     let flotation = if body.model == PhysicsModel::Item {
         let foot_pos = position.floor().as_ivec3();
@@ -605,7 +745,7 @@ pub fn step_body_with_effects(
         // Skipped lava ticks retain those forces, but do not move or apply drag.
         if *on_ground && velocity.length_squared() <= 0.0001 && !in_water && !age.is_multiple_of(4)
         {
-            return (position, None);
+            return at(position);
         }
         flotation
     } else {
@@ -639,9 +779,40 @@ pub fn step_body_with_effects(
                 velocity,
             );
         }
-        return (feet, living_liquid);
+        return Moved {
+            liquid: living_liquid,
+            ..at(feet)
+        };
     }
-    let result = move_aabb(blocks, aabb, *velocity, body.step_height, *on_ground);
+    let living = body.model == PhysicsModel::Living;
+    let mut contact = if living {
+        BlockContact::of(blocks, aabb)
+    } else {
+        BlockContact::default()
+    };
+    let on_land = living && living_liquid.is_none();
+    if on_land && body.blocks.climbs && contact.climbable {
+        velocity.y = velocity.y.max(-CLIMB_SPEED);
+    }
+    let hold = on_land
+        .then(|| contact.hold(body.blocks.slowdown_immunity))
+        .flatten();
+    if let Some(hold) = hold {
+        *velocity *= hold;
+    }
+    let result = move_aabb_with(
+        blocks,
+        aabb,
+        *velocity,
+        body.step_height,
+        *on_ground,
+        |area, boxes| {
+            if living {
+                contact::standing_boxes(blocks, body, position.y, fallen, area, boxes);
+            }
+        },
+    );
+    contact.pricked = contact.pricks(result.moved);
     let blocked_horizontally = result.moved.x != velocity.x || result.moved.z != velocity.z;
     if result.moved.x != velocity.x {
         velocity.x = 0.0;
@@ -652,14 +823,18 @@ pub fn step_body_with_effects(
     if result.moved.z != velocity.z {
         velocity.z = 0.0;
     }
+    if hold.is_some() {
+        // The block that holds a body stops it after every move.
+        *velocity = DVec3::ZERO;
+    }
     *on_ground = result.on_ground;
     let feet = result.aabb.feet();
     if body.model == PhysicsModel::FallingBlock && *on_ground {
         *velocity = DVec3::ZERO;
-        return (feet, None);
+        return at(feet);
     }
 
-    if body.model == PhysicsModel::Living {
+    if living {
         apply_living_drag(
             blocks,
             body,
@@ -674,11 +849,24 @@ pub fn step_body_with_effects(
             && body.wall_climber
         {
             if climbing.0 && blocked_horizontally && living_liquid.is_none() {
-                velocity.y = crate::entity::mob::constants::CLIMB_SPEED;
+                velocity.y = CLIMB_SPEED;
             }
             climbing.0 = blocked_horizontally;
         }
-        return (feet, living_liquid);
+        if on_land {
+            if blocked_horizontally
+                && body.blocks.climbs
+                && contact::feet_in_climbable(blocks, feet)
+            {
+                velocity.y = CLIMB_SPEED;
+            }
+            contact::slow_by_sticky_blocks(blocks, body, feet, *on_ground, velocity);
+        }
+        return Moved {
+            feet,
+            liquid: living_liquid,
+            contact,
+        };
     }
 
     let mut horizontal = body.horizontal_drag;
@@ -697,32 +885,49 @@ pub fn step_body_with_effects(
     }
     velocity.x *= horizontal;
     velocity.z *= horizontal;
-    (feet, None)
+    at(feet)
 }
 
 /// System: move every physics body one tick against block collision.
 ///
-/// Bodies whose own chunk is not loaded are frozen until it loads. Bodies
+/// Bodies whose own chunk is not loaded are frozen until it loads, and a
+/// rider goes where its mount goes (`entity::riding::seats`). Bodies
 /// with a [`FallDistance`] accumulate the distance they fall: while airborne
 /// every downward move adds to it and any other move resets it, travelling
-/// in water resets it, and touching the ground records it as `landed`.
+/// in water or in a block that breaks falls resets it, and touching the
+/// ground records it as `landed`. Mobs keep the blocks they were in as their
+/// [`BlockContact`].
 #[allow(clippy::type_complexity)]
 pub fn tick_physics(
     blocks: WorldBlocks,
-    mut query: Query<(
-        &mut Position,
-        &mut Velocity,
-        &mut OnGround,
-        &PhysicsBody,
-        &Age,
-        Option<&mut FallDistance>,
-        Option<&EffectPhysics>,
-        Option<&mut WallClimbing>,
-        Has<Swimming>,
-    )>,
+    mut query: Query<
+        (
+            &mut Position,
+            &mut Velocity,
+            &mut OnGround,
+            &PhysicsBody,
+            &Age,
+            Option<&mut FallDistance>,
+            Option<&EffectPhysics>,
+            Option<&mut WallClimbing>,
+            Has<Swimming>,
+            Option<&mut BlockContact>,
+        ),
+        Without<Riding>,
+    >,
 ) {
-    for (mut position, mut velocity, mut on_ground, body, age, fall, effects, climbing, swimming) in
-        query.iter_mut()
+    for (
+        mut position,
+        mut velocity,
+        mut on_ground,
+        body,
+        age,
+        fall,
+        effects,
+        climbing,
+        swimming,
+        touching,
+    ) in query.iter_mut()
     {
         if blocks.block_at(position.0.floor().as_ivec3()).is_none() {
             continue;
@@ -730,25 +935,38 @@ pub fn tick_physics(
         let mut vel = velocity.0;
         let mut grounded = on_ground.0;
         let mut climb = climbing.as_deref().copied().filter(|_| body.wall_climber);
-        let (feet, liquid) = step_body_with_effects(
+        let Moved {
+            feet,
+            liquid,
+            contact,
+        } = step_living(
             &blocks,
             body,
             position.0,
             &mut vel,
             &mut grounded,
             age.0,
-            effects.copied().unwrap_or_default(),
-            climb.as_mut(),
-            swimming,
+            LivingStep {
+                effects: effects.copied().unwrap_or_default(),
+                climbing: climb.as_mut(),
+                swimming,
+                fallen: fall.as_ref().map_or(0.0, |fall| fall.distance),
+            },
         );
+        if let Some(mut touching) = touching {
+            touching.set_if_neq(contact);
+        }
         if let (Some(mut climbing), Some(climb)) = (climbing, climb) {
             climbing.set_if_neq(climb);
         }
         if let Some(mut fall) = fall {
             let mut next = fall.after_move(feet.y - position.0.y, grounded, liquid);
             // A slow-falling body counts no fall (BDS 1.26.51: a cow slow
-            // falling 20 blocks lands unhurt).
-            if effects.is_some_and(|effects| effects.slow_falling) {
+            // falling 20 blocks lands unhurt), nor does one in a block that
+            // breaks falls.
+            if effects.is_some_and(|effects| effects.slow_falling)
+                || contact.breaks_fall(&body.blocks)
+            {
                 next = FallDistance::default();
             }
             if *fall != next {
@@ -779,6 +997,7 @@ pub(crate) mod tests {
     #[derive(Default)]
     pub(crate) struct TestBlocks {
         pub blocks: HashMap<IVec3, u32>,
+        pub second_layer: HashMap<IVec3, u32>,
         pub unloaded_below: Option<i32>,
     }
 
@@ -820,6 +1039,18 @@ pub(crate) mod tests {
 
         fn registry(&self) -> &BlockRegistry {
             BlockRegistry::vanilla()
+        }
+    }
+
+    impl LayeredBlocks for TestBlocks {
+        fn second_layer_at(&self, pos: IVec3) -> Option<u32> {
+            self.block_at(pos)?;
+            Some(
+                self.second_layer
+                    .get(&pos)
+                    .copied()
+                    .unwrap_or(*crate::world::chunk::blocks::AIR),
+            )
         }
     }
 
@@ -1025,6 +1256,40 @@ pub(crate) mod tests {
             "a full block is too high: {pos}"
         );
         assert!((pos.x - (1.0 - 0.3)).abs() < 1e-9);
+    }
+
+    /// The water a block keeps is water to a living body: in the second
+    /// layer up to its own surface, and in kelp and seagrass without one.
+    #[test]
+    fn the_water_a_block_keeps_is_water_to_a_living_body() {
+        let registry = BlockRegistry::vanilla();
+        let water = registry.get_by_name("minecraft:water").unwrap();
+        let shallow = water
+            .with_state_value(
+                water.default_state_id,
+                "liquid_depth",
+                crate::registry::block::StateValue::Int(6),
+            )
+            .unwrap();
+        let cell = IVec3::new(0, 64, 0);
+        let source = water.default_state_id;
+        for (name, kept, low, high) in [
+            ("minecraft:kelp", None, true, true),
+            ("minecraft:seagrass", None, true, true),
+            ("minecraft:ladder", None, false, false),
+            ("minecraft:ladder", Some(source), true, true),
+            ("minecraft:ladder", Some(shallow), true, false),
+        ] {
+            let mut blocks = TestBlocks::default();
+            blocks.set(cell, name);
+            blocks.second_layer.extend(kept.map(|state| (cell, state)));
+            let wet = |y: f64| {
+                let aabb = Aabb::from_feet(DVec3::new(0.5, y, 0.5), 0.6, 0.3);
+                living_liquid(&blocks, aabb) == Some(LiquidKind::Water)
+            };
+            assert_eq!(wet(64.1), low, "{name} keeping {kept:?}, at its foot");
+            assert_eq!(wet(64.6), high, "{name} keeping {kept:?}, higher up");
+        }
     }
 
     #[test]

@@ -15,12 +15,21 @@
 //!
 //! Selectors in a message are replaced by the names they match
 //! (`/say hi @s` → `hi BDSExtractor`).
+//!
+//! `/me` and `/tell` are everyone's, and a short message can name a hundred
+//! players many times over for everyone to receive. What a player says takes
+//! from its relay budget (`client_packets::limits`) by its size, once the
+//! names are in; without one left the command answers
+//! `commands.generic.too.many.requests`, and a message with too many
+//! selectors or names `commands.generic.invalidMessage` ("Invalid message
+//! length"). The limits and answers are ours: BDS was not flooded.
 
 use crate::command::parser::Cursor;
 use crate::command::prelude::*;
 use crate::command::selector::parse_selector;
 use crate::entity::components::{Player, PlayerSession};
 use crate::server::game::ServerConfigResource;
+use crate::server::game::client_packets::limits;
 use bevy_ecs::prelude::With;
 use jolyne::valentine::TextPacket;
 use jolyne::valentine::types::{
@@ -53,7 +62,7 @@ overloads! {
 
 pub fn run_say(ctx: &mut CommandContext<'_>, args: SayArgs) -> CommandResult {
     let SayArgs::Say { message } = args;
-    let message = expand(ctx, nonempty(&message)?);
+    let message = spoken(ctx, nonempty(&message)?, 1)?;
     let packet = text(
         TextPacketPayloadAuthorAndMessageMessageType::Announcement,
         &ctx.source.name,
@@ -65,7 +74,7 @@ pub fn run_say(ctx: &mut CommandContext<'_>, args: SayArgs) -> CommandResult {
 
 pub fn run_me(ctx: &mut CommandContext<'_>, args: MeArgs) -> CommandResult {
     let MeArgs::Me { message } = args;
-    let message = expand(ctx, nonempty(&message)?);
+    let message = spoken(ctx, nonempty(&message)?, 1)?;
     let packet = text(
         TextPacketPayloadAuthorAndMessageMessageType::Chat,
         "",
@@ -79,7 +88,8 @@ pub fn run_tell(ctx: &mut CommandContext<'_>, args: TellArgs) -> CommandResult {
     let TellArgs::Tell { target, message } = args;
     let message = nonempty(&message)?;
     let targets = ctx.players(Some(&target))?;
-    let message = expand(ctx, message);
+    // The answer repeats the message for each target.
+    let message = spoken(ctx, message, targets.len())?;
     let packet = text(
         TextPacketPayloadAuthorAndMessageMessageType::Whisper,
         &ctx.source.name,
@@ -126,18 +136,56 @@ pub fn run_list(ctx: &mut CommandContext<'_>, args: ListArgs) -> CommandResult {
     Ok(output)
 }
 
-/// `message` with every selector replaced by the names it matches.
+/// `message` with its selectors expanded, paid for `copies` times by the
+/// player who says it (the console and actors say what they like).
+fn spoken(
+    ctx: &mut CommandContext<'_>,
+    message: &str,
+    copies: usize,
+) -> Result<String, CommandOutput> {
+    let speaker = ctx
+        .source
+        .entity()
+        .filter(|speaker| ctx.world.get::<Player>(*speaker).is_some());
+    // Before the selectors are looked up: they cost the server, not the others.
+    if speaker.is_some_and(|speaker| !limits::any_left(ctx.world, speaker)) {
+        return failure!("commands.generic.too.many.requests");
+    }
+    let message = expand(ctx, message)?;
+    if let Some(speaker) = speaker {
+        limits::take(ctx.world, speaker, message.len().saturating_mul(copies));
+    }
+    Ok(message)
+}
+
+/// The longest a message may get by expanding its selectors, in bytes: the
+/// names of 100 players four times.
+const MAX_EXPANDED_BYTES: usize = 8 * 1024;
+/// The most selectors a message may have; each looks through all actors.
+const MAX_SELECTORS: usize = 16;
+
+/// `message` with every selector replaced by the names it matches, or
+/// `commands.generic.invalidMessage` past [`MAX_SELECTORS`] or
+/// [`MAX_EXPANDED_BYTES`].
 /// [INFERENCE] A selector that matches nothing (or fails) becomes empty.
-pub(super) fn expand(ctx: &mut CommandContext<'_>, message: &str) -> String {
+pub(super) fn expand(ctx: &mut CommandContext<'_>, message: &str) -> Result<String, CommandOutput> {
+    let mut selectors = 0;
     let mut out = String::with_capacity(message.len());
     let mut cursor = Cursor::new(message);
     while let Some(c) = cursor.peek() {
         if c == '@' {
             let mut selector_end = cursor;
             if let Ok(selector) = parse_selector(&mut selector_end) {
+                selectors += 1;
+                if selectors > MAX_SELECTORS {
+                    return failure!("commands.generic.invalidMessage");
+                }
                 let target = Target::Selector(Box::new(selector));
                 if let Ok(found) = ctx.entities(Some(&target)) {
                     out.push_str(&ctx.names(&found));
+                }
+                if out.len() > MAX_EXPANDED_BYTES {
+                    return failure!("commands.generic.invalidMessage");
                 }
                 cursor = selector_end;
                 continue;
@@ -146,7 +194,7 @@ pub(super) fn expand(ctx: &mut CommandContext<'_>, message: &str) -> String {
         out.push(c);
         cursor.pos += c.len_utf8();
     }
-    out
+    Ok(out)
 }
 
 fn text(
@@ -284,6 +332,64 @@ mod tests {
         assert!(texts(&mut h, alice).is_empty());
         assert!(h.run(alice, "/w Bob psst").is_success());
         assert_eq!(h.run(alice, "/tell Nobody hi"), CommandOutput::no_targets());
+    }
+
+    /// A message that names everyone again and again is refused whole, and a
+    /// player that repeats itself is not heard once its relays are spent.
+    #[test]
+    fn a_member_cannot_flood_the_others_with_names_or_repeats() {
+        use crate::ecs::resources::TickCounter;
+        use limits::{RELAY_BURST, RELAY_PER_TICK};
+        let mut h = Harness::new();
+        let alice = h.player("Alice", false);
+        for index in 0..99 {
+            h.player(&format!("PlayerNumber{index:03}"), false);
+        }
+        let invalid = CommandOutput::failure("commands.generic.invalidMessage", vec![]);
+        let busy = CommandOutput::failure("commands.generic.too.many.requests", vec![]);
+        // `/me` and `/say` answer nothing when they are heard.
+        let heard = CommandOutput::default();
+        let everyone = |times: usize| "@a ".repeat(times);
+        assert_eq!(h.run(alice, &format!("/me {}", everyone(6))), invalid);
+        assert_eq!(
+            h.run(alice, &format!("/tell Alice {}", everyone(6))),
+            invalid
+        );
+        // Selectors that match nobody still look through everyone.
+        let nobody = "@a[name=x] ".repeat(17);
+        assert_eq!(h.run(alice, &format!("/me {nobody}")), invalid);
+        assert!(texts(&mut h, alice).is_empty());
+
+        // 1.7 KB of names take four relays each time.
+        let mut said = 0;
+        let refused = loop {
+            let answer = h.run(alice, "/me @a");
+            if answer != heard {
+                break answer;
+            }
+            said += 1;
+            assert!(said <= RELAY_BURST, "never refused");
+        };
+        assert_eq!(refused, busy);
+        assert_eq!(said, RELAY_BURST / 4, "paid by size");
+        assert_eq!(h.run(alice, "/tell Alice hi"), busy);
+        assert_eq!(texts(&mut h, alice).len() as i64, said);
+
+        h.world().resource_mut::<TickCounter>().current += 1000;
+        for _ in 0..RELAY_BURST {
+            assert_eq!(h.run(alice, "/me waves"), heard);
+        }
+        assert_eq!(h.run(alice, "/me waves"), busy);
+        h.world().resource_mut::<TickCounter>().current += 1;
+        for _ in 0..RELAY_PER_TICK {
+            assert_eq!(h.run(alice, "/me waves"), heard);
+        }
+        assert_eq!(h.run(alice, "/me waves"), busy);
+
+        // The console says what it likes.
+        for _ in 0..2 * RELAY_BURST {
+            assert_eq!(execute(h.world(), CommandSource::server(), "say hi"), heard);
+        }
     }
 
     #[test]

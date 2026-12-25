@@ -9,27 +9,54 @@
 //! yaw, head yaw and velocity (acceleration and jumps) that the physics step
 //! then integrates. [`push_mobs`] then pushes nearby pushable mobs apart.
 
+pub(crate) mod admire;
 mod avoid;
+mod avoid_block;
+pub(crate) mod barter;
+mod beg;
 mod break_door;
 pub(crate) mod carry;
 mod climb;
 mod control;
+pub(crate) mod crossbow;
 mod eat_block;
+mod effect_aura;
 mod flee_sun;
 pub mod fly;
+mod go_home;
 mod goals;
+mod golem;
+mod group;
 pub mod hop;
+mod hover;
+mod jump_to_block;
 mod leap;
+mod leash;
 mod melee;
-mod nearby;
+mod mount;
+pub(crate) mod nearby;
+mod ocelot_attack;
+mod owner;
 mod path;
 mod pickup;
+mod potion;
+mod prioritized;
+mod raid_garden;
+mod ram;
 mod ranged;
 pub mod roost;
 pub mod sensing;
 pub mod silverfish;
+mod skip;
+pub(crate) mod spell;
+mod swim;
+mod swim_flock;
+pub(crate) mod swim_squid;
 mod targeting;
+mod timer_flags;
+mod turns;
 
+pub(crate) use raid_garden::Appetite;
 pub(crate) use targeting::{Candidate, untargetable_player};
 
 #[cfg(test)]
@@ -47,17 +74,19 @@ use glam::DVec3;
 use jolyne::valentine::actor_flags;
 
 use self::control::{Body, LookControl, MoveControl, PathFollower, travel};
-use self::goals::{Effects, GoalContext, GoalStates, goal_specs};
+use self::goals::{Effects, Goal, GoalContext, GoalStates, goal_specs};
 use self::nearby::{ItemView, MobView, Nearby, PlayerView};
 use self::path::WalkPolicy;
 use super::MobKind;
+use super::components::swim::{FlockingConfig, SwimMovement};
 use super::components::{
-    BasicMovementConfig, FloatNavigation, HopMovementConfig, JumpConfig, Pushable,
-    WalkNavigationConfig,
+    BasicMovementConfig, DynamicJump, FloatNavigation, GroupSize, HopMovementConfig, JumpConfig,
+    Pushable, SelfEvent, SkipMovement, WalkNavigationConfig,
 };
 use super::constants::{
-    DEFAULT_JUMP_POWER, DEFAULT_MAX_TURN, ENTITY_PUSH_MIN_DISTANCE, ENTITY_PUSH_REACH,
-    ENTITY_PUSH_STRENGTH, PLAYER_BOX_HEIGHT, PLAYER_BOX_WIDTH, WATER_MOVE_SPEED,
+    CLIMB_SPEED, DEFAULT_JUMP_POWER, DEFAULT_MAX_TURN, ENTITY_PUSH_MIN_DISTANCE, ENTITY_PUSH_REACH,
+    ENTITY_PUSH_STRENGTH, MOB_EYE_HEIGHT_RATIO, PLAYER_BOX_HEIGHT, PLAYER_BOX_WIDTH,
+    SCAFFOLDING_CLIMB_SPEED, WATER_MOVE_SPEED,
 };
 use super::state::{AttackTarget, Dead, InLove, MateRequest, Persistent};
 use crate::ecs::TickCounter;
@@ -71,7 +100,9 @@ use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::goal_selector::{GoalSelector, GoalSpec};
 use crate::entity::item_drop::PLAYER_EYE_HEIGHT;
-use crate::entity::systems::physics::{Swimming, living_block_friction, living_liquid};
+use crate::entity::riding::{self, Riding};
+use crate::entity::systems::physics::contact::{BlockContact, acceleration_friction, jump_scale};
+use crate::entity::systems::physics::{Swimming, living_liquid};
 use crate::registry::collision::Aabb;
 
 /// Per-mob AI state: the goal selector over the authored goals, their
@@ -93,6 +124,12 @@ impl MobBrain {
         !self.nav.is_done()
     }
 
+    /// Whether the mob's `behavior.panic` runs (the `is_panicking` filter).
+    /// Not known while the mob itself thinks.
+    pub fn is_panicking(&self) -> bool {
+        self.selector.is_running(Goal::Panic.id())
+    }
+
     /// The float control's state (tests).
     #[cfg(test)]
     pub fn fly(&self) -> &fly::FlyState {
@@ -103,6 +140,12 @@ impl MobBrain {
     #[cfg(test)]
     pub fn fly_mut(&mut self) -> &mut fly::FlyState {
         &mut self.states.fly
+    }
+
+    /// Keep a hovering mob from rising to its target (tests).
+    #[cfg(test)]
+    pub fn never_hover(&mut self) {
+        self.states.hover.stay_down();
     }
 }
 
@@ -126,6 +169,15 @@ pub struct AiScratch {
     boxes: Vec<Aabb>,
 }
 
+/// What a mob does with an item it admires this tick.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HandWork {
+    /// It has looked at the item long enough, or was hurt (`admire`).
+    StopAdmiring { finished: bool },
+    /// It gives what its currency buys (`barter`).
+    Trade,
+}
+
 /// World work the goals of this tick asked for, done once the AI's resource
 /// scopes end (it fires events, draws randomness, spawns actors or changes
 /// blocks).
@@ -145,6 +197,22 @@ struct Deferred {
     silverfish: Vec<(Entity, silverfish::SilverfishWork)>,
     /// Blocks taken and put down.
     carry: Vec<(Entity, carry::CarryWork)>,
+    /// Charges that hit something.
+    rams: Vec<(Entity, super::combat::ram::RamWork)>,
+    /// Crops bitten.
+    bites: Vec<(Entity, glam::IVec3)>,
+    /// Events goals fire on their mobs.
+    events: Vec<(Entity, SelfEvent)>,
+    /// Mobs mounting the mob they walked to `(rider, mount)`.
+    mounts: Vec<(Entity, Entity)>,
+    /// Potions taken in hand and drunk.
+    potions: Vec<(Entity, potion::PotionWork)>,
+    /// Crossbows being loaded.
+    crossbows: Vec<(Entity, crossbow::CrossbowWork)>,
+    /// Spells: poses, sounds, fangs, summoned mobs and events.
+    spells: Vec<(Entity, spell::SpellWork)>,
+    /// Items admired and traded.
+    hands: Vec<(Entity, HandWork)>,
 }
 
 type BrainQuery = (Entity, Ref<'static, DefinitionState>, Has<Dead>);
@@ -255,9 +323,41 @@ pub fn tick_mob_ai(
     for (entity, work) in deferred.carry.drain(..) {
         carry::finish(world, entity, work);
     }
+    for (entity, work) in deferred.rams.drain(..) {
+        super::combat::ram::finish(world, entity, work);
+    }
+    for (entity, crop) in deferred.bites.drain(..) {
+        raid_garden::bite(world, entity, crop);
+    }
+    for (entity, event) in deferred.events.drain(..) {
+        // A dying mob's goals stop without a word.
+        if world.get::<Dead>(entity).is_none() {
+            super::events::fire_named(world, entity, &event, None, "goal");
+        }
+    }
+    for (rider, mount) in deferred.mounts.drain(..) {
+        // Another mob may have taken the seat in this tick.
+        let _ = riding::mount(world, rider, mount, riding::Boarding::Asked);
+    }
+    for (entity, work) in deferred.potions.drain(..) {
+        potion::finish(world, entity, work);
+    }
+    for (entity, work) in deferred.crossbows.drain(..) {
+        crossbow::finish(world, entity, work);
+    }
+    for (entity, work) in deferred.spells.drain(..) {
+        spell::finish(world, entity, work);
+    }
+    for (entity, work) in deferred.hands.drain(..) {
+        match work {
+            HandWork::StopAdmiring { finished } => admire::finish(world, entity, finished),
+            HandWork::Trade => barter::trade(world, entity),
+        }
+    }
     for change in deferred.target_changes.drain(..) {
         fire_target_trigger(world, change);
     }
+    effect_aura::tick_effect_auras(world, &scratch.mobs, &scratch.nearby, tick);
     break_door::tick_door_breakers(
         world,
         scratch
@@ -314,16 +414,27 @@ fn think(
         step_height: physics.step_height,
         on_ground,
         liquid: living_liquid(world, Aabb::from_feet(feet, physics.width, physics.height)),
-        movement: movement_speed(mob, kind),
+        movement: (movement_speed(mob, kind) + brain.states.potion.speed_modifier()).max(0.0),
         underwater: underwater_speed(mob, kind),
+        climb_speed: climb_speed(world, physics, feet),
+        jump_scale: jump_scale(world, feet),
     };
-    let policy = WalkPolicy::new(
+    let friction = acceleration_friction(world, physics, feet);
+    let mut policy = WalkPolicy::new(
         mob.get::<WalkNavigationConfig>(),
         mob.get::<ActorFlags>()
             .is_some_and(|f| f.get(actor_flags::DOOR_BREAKER).unwrap_or(false)),
         jump_power,
         physics.gravity,
     );
+    // Door openers (`minecraft:annotation.open_door`) do not open doors
+    // yet, so a closed one is a wall to them.
+    if mob
+        .get::<ActorFlags>()
+        .is_some_and(|f| f.get(actor_flags::DOOR_OPENER).unwrap_or(false))
+    {
+        policy.can_open_doors = false;
+    }
 
     let MobBrain {
         selector,
@@ -333,6 +444,7 @@ fn think(
         movement,
         look,
     } = brain;
+    let swims = mob.contains::<SwimMovement>();
     let mut effects = Effects::default();
     // The vex's move control steers before its goals think, whatever its
     // navigation says (`vex`): a course a goal sets is first flown on the
@@ -403,6 +515,7 @@ fn think(
             selector
                 .update(specs, &mut ctx)
                 .expect("goal ids are distinct per kind");
+            ctx.forget_timer_flags();
         }
         Turn::Think(false) => {}
     }
@@ -430,11 +543,23 @@ fn think(
         });
     }
     ctx.check_unheld_target();
+    ctx.count_group();
     selector.tick(&mut ctx);
     if let Some(class) = &vex {
         ctx.vex_wander(class);
     }
     let goal_jump = ctx.jump;
+
+    if let Some(steer) = states.mount.steer.take() {
+        let velocity = steer.travel(&body, movement, goal_jump, jump_power, friction, velocity);
+        return Some(Output {
+            yaw: steer.yaw,
+            head_yaw: steer.yaw,
+            velocity,
+            swimming: false,
+            effects,
+        });
+    }
 
     if let Some(flight) = vex_flight {
         return Some(Output {
@@ -442,6 +567,22 @@ fn think(
             head_yaw: flight.yaw,
             velocity: flight.velocity,
             swimming: false,
+            effects,
+        });
+    }
+
+    if kind.0.native.squid {
+        // A squid never paths: it swims in strokes along its course.
+        let stroke = states
+            .swimmer
+            .squid
+            .stroke(&body, rotation.yaw, velocity, &mut rng.0);
+        effects.pitch = Some(stroke.pitch);
+        return Some(Output {
+            yaw: stroke.yaw,
+            head_yaw: stroke.yaw,
+            velocity: stroke.velocity,
+            swimming: stroke.in_water,
             effects,
         });
     }
@@ -473,7 +614,7 @@ fn think(
             false,
             jump_power,
             hop.yaw,
-            living_block_friction(world, feet),
+            friction,
             velocity,
         );
         return Some(Output {
@@ -489,9 +630,18 @@ fn think(
         // A float-navigating mob never paths: its control pushes it at the
         // point its goal wants.
         movement.wanted = None;
-        let flight = states
+        let mut flight = states
             .fly
             .control(f64::from(body.movement), feet, rotation.yaw, velocity);
+        // One that aims at a target faces it, not its motion (unmeasured: no
+        // capture has a flyer with a look goal).
+        if let Some(point) = look.take_point() {
+            let to = point - feet;
+            if to.x != 0.0 || to.z != 0.0 {
+                flight.yaw =
+                    control::rotate_towards(rotation.yaw, control::yaw_toward(to), max_turn);
+            }
+        }
         if let Some(class) = bat
             && roost::settles(world, &class, feet, &mut rng.0)
         {
@@ -518,23 +668,85 @@ fn think(
         )
     });
     nav.tick(&body, movement, door_hold);
+    if swims {
+        // A swimmer has its own control (`swim`), bent to its school.
+        let flocking = mob.get::<FlockingConfig>();
+        let motion = swim::Motion {
+            yaw: rotation.yaw,
+            velocity,
+            max_turn,
+            gravity: physics.gravity,
+            flops: kind.0.native.flops,
+        };
+        let flock = &mut states.swimmer.flock;
+        let stroke =
+            swim::SwimState::stroke(
+                &body,
+                movement,
+                motion,
+                &mut rng.0,
+                |way, rng| match flocking {
+                    Some(config) => {
+                        flock.course(world, nearby, entity, config, &body, way, tick, rng)
+                    }
+                    None => way,
+                },
+            );
+        effects.pitch = Some(stroke.pitch);
+        effects.flopped = stroke.flopped;
+        effects.swimming = states
+            .swimmer
+            .flag_change(stroke.in_water && movement.wanted.is_some());
+        let mut head_yaw = rotation.head_yaw;
+        look.tick(feet + DVec3::Y * body.height, stroke.yaw, &mut head_yaw);
+        return Some(Output {
+            yaw: stroke.yaw,
+            head_yaw,
+            velocity: stroke.velocity,
+            swimming: stroke.in_water,
+            effects,
+        });
+    }
     let mut yaw = rotation.yaw;
     let move_jump = movement.tick(&body, &mut yaw, max_turn);
+    if mob
+        .get::<ActorFlags>()
+        .is_some_and(|f| f.get(actor_flags::BODY_ROTATION_BLOCKED).unwrap_or(false))
+    {
+        yaw = rotation.yaw;
+    }
+    let (jump, jump_power) = match mob.get::<DynamicJump>() {
+        // A skipping mob only moves while it hops (`skip`).
+        Some(skip) if mob.contains::<SkipMovement>() && body.liquid.is_none() => {
+            let hop = states.skip.control(skip, &body, movement);
+            (goal_jump || hop.is_some(), hop.unwrap_or(jump_power))
+        }
+        _ => (goal_jump || move_jump, jump_power),
+    };
     let mut head_yaw = rotation.head_yaw;
     look.tick(feet + DVec3::Y * body.height, yaw, &mut head_yaw);
     let swimming = movement.swimming(&body);
     let velocity = travel(
         &body,
         movement,
-        goal_jump || move_jump,
+        jump,
         control::blocked_ahead(feet, movement.wanted, velocity, yaw, body.width),
         jump_power,
         yaw,
-        living_block_friction(world, feet),
+        friction,
         velocity,
     );
     // A leap replaces the velocity the travel step made.
-    let velocity = effects.leap.take().unwrap_or(velocity);
+    let mut velocity = effects.leap.take().unwrap_or(velocity);
+    if let Some(class) = &kind.0.native.hover {
+        let eye = feet.y + body.height * MOB_EYE_HEIGHT_RATIO;
+        let above = states
+            .targets
+            .target
+            .and_then(|target| targeting::Candidate::of(world, target))
+            .map(|target| target.eye.y - eye);
+        velocity.y = states.hover.lift(class, above, velocity.y, &mut rng.0);
+    }
     Some(Output {
         yaw,
         head_yaw,
@@ -555,6 +767,21 @@ fn movement_speed(mob: EntityRef<'_>, kind: &MobKind) -> f32 {
     mob.get::<crate::entity::definition::attributes::ActorAttributes>()
         .and_then(|attributes| attributes.get(id).ok())
         .map_or(authored, |value| value.current)
+}
+
+/// The speed a jump climbs at in the block the mob's feet are in, if it
+/// climbs that block.
+fn climb_speed(world: &World, body: &PhysicsBody, feet: DVec3) -> Option<f64> {
+    let traits = &body.blocks;
+    if !traits.climbs && !traits.climbs_scaffolding {
+        return None;
+    }
+    let contact = BlockContact::of(world, Aabb::from_feet(feet, 0.0, 0.0));
+    if traits.climbs && contact.climbable {
+        Some(CLIMB_SPEED)
+    } else {
+        (traits.climbs_scaffolding && contact.scaffolding).then_some(SCAFFOLDING_CLIMB_SPEED)
+    }
 }
 
 /// The mob's underwater speed: its `minecraft:underwater_movement`
@@ -601,6 +828,12 @@ fn apply(world: &mut World, entity: Entity, output: Output, deferred: &mut Defer
     {
         rotation.yaw = yaw;
         rotation.head_yaw = head_yaw;
+    }
+    if let Some(pitch) = effects.pitch
+        && let Some(mut rotation) = mob.get_mut::<Rotation>()
+        && rotation.pitch != pitch
+    {
+        rotation.pitch = pitch;
     }
     if let Some(mut current) = mob.get_mut::<Velocity>()
         && current.0 != velocity
@@ -658,6 +891,23 @@ fn apply(world: &mut World, entity: Entity, output: Output, deferred: &mut Defer
     if let Some(resting) = effects.resting {
         set_flag(&mut mob, actor_flags::RESTING, resting);
     }
+    for &(flag, on) in &effects.flags {
+        set_flag(&mut mob, flag, on);
+    }
+    if let Some(swimming) = effects.swimming {
+        set_flag(&mut mob, actor_flags::SWIMMING, swimming);
+    }
+    if let Some(interested) = effects.interested {
+        set_flag(&mut mob, actor_flags::INTERESTED, interested);
+    }
+    if let Some(gait) = effects.gait {
+        use super::components::Gait;
+        set_flag(&mut mob, actor_flags::SNEAKING, gait == Gait::Sneak);
+        set_flag(&mut mob, actor_flags::SPRINTING, gait == Gait::Sprint);
+    }
+    if let Some(place) = effects.teleport {
+        owner::arrive(world, entity, place);
+    }
     if let Some(request) = effects.mate
         && let Some(mut messages) = world.get_resource_mut::<Messages<MateRequest>>()
     {
@@ -684,6 +934,18 @@ fn apply(world: &mut World, entity: Entity, output: Output, deferred: &mut Defer
             facing,
         );
     }
+    if let Some(charged) = effects.charged {
+        set_flag(&mut world.entity_mut(entity), actor_flags::CHARGED, charged);
+        let sound = world
+            .get::<MobKind>(entity)
+            .and_then(|kind| kind.0.native.sounds.charge);
+        if charged
+            && let Some(sound) = sound
+            && let Some(head) = super::life::anger::head(world, entity)
+        {
+            super::net::sound::queue_synced_sound(world, Some(entity), head, sound, -1);
+        }
+    }
     if let Some(target) = effects.shoot {
         deferred.shots.push((entity, target));
     }
@@ -695,6 +957,48 @@ fn apply(world: &mut World, entity: Entity, output: Output, deferred: &mut Defer
     }
     if let Some(work) = effects.carry {
         deferred.carry.push((entity, work));
+    }
+    if let Some(work) = effects.ram {
+        deferred.rams.push((entity, work));
+    }
+    if let Some(crop) = effects.bite {
+        deferred.bites.push((entity, crop));
+    }
+    deferred
+        .events
+        .extend(effects.events.into_iter().map(|event| (entity, event)));
+    if !effects.sounds.is_empty()
+        && let Some(centre) = super::net::sound::body_centre(world, entity)
+    {
+        for sound in &effects.sounds {
+            super::net::sound::play_level_sound(world, Some(entity), centre, sound, -1);
+        }
+    }
+    if let Some(mount) = effects.mount {
+        deferred.mounts.push((entity, mount));
+    }
+    if effects.flopped
+        && let Some(feet) = world.get::<Position>(entity).map(|p| p.0)
+    {
+        // At its feet (BDS 1.26.51, the buckets-eggs capture).
+        super::net::sound::play_level_sound(world, Some(entity), feet, "flop", -1);
+    }
+    deferred
+        .potions
+        .extend(effects.potion.map(|work| (entity, work)));
+    deferred
+        .crossbows
+        .extend(effects.crossbow.map(|work| (entity, work)));
+    deferred
+        .spells
+        .extend(effects.spells.into_iter().map(|work| (entity, work)));
+    if let Some(size) = effects.group_size
+        && world.get::<GroupSize>(entity) != Some(&size)
+    {
+        world.entity_mut(entity).insert(size);
+    }
+    if let Some(work) = effects.hand {
+        deferred.hands.push((entity, work));
     }
     if effects.swell_hiss
         && let Some(head) = super::life::anger::head(world, entity)
@@ -897,7 +1201,8 @@ pub struct Pusher {
 /// `1 / sqrt(max(|dx|, |dz|))` (capped at 1) and by
 /// [`ENTITY_PUSH_STRENGTH`]; positions closer than
 /// [`ENTITY_PUSH_MIN_DISTANCE`] on both axes do not push. Only mob
-/// velocities change: players are moved by their own client.
+/// velocities change: players are moved by their own client. Riders take no
+/// part: their own mount would push them, and they it.
 #[allow(clippy::type_complexity)]
 pub fn push_mobs(
     mut mobs: Query<
@@ -908,9 +1213,9 @@ pub fn push_mobs(
             Option<&Pushable>,
             &mut Velocity,
         ),
-        (With<MobKind>, Without<Dead>),
+        (With<MobKind>, Without<Dead>, Without<Riding>),
     >,
-    players: Query<&Position, With<Player>>,
+    players: Query<&Position, (With<Player>, Without<Riding>)>,
     mut pushers: Local<Vec<Pusher>>,
     mut impulses: Local<Vec<DVec3>>,
 ) {

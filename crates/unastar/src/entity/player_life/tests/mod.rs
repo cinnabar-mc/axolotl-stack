@@ -4,10 +4,12 @@
 //! from each player's session channel.
 
 mod actor_data;
+mod appearance;
 mod authority;
 mod breath;
 mod death;
 mod doors;
+mod enchant;
 mod environment;
 mod hurt;
 mod input_tick;
@@ -15,6 +17,7 @@ mod movement;
 mod pvp;
 mod respawn;
 mod respawn_screen;
+mod riding;
 mod rules;
 
 use bevy_ecs::prelude::*;

@@ -33,6 +33,19 @@ impl Circuit for Live<'_> {
 
     fn container_signal(&mut self, pos: IVec3) -> Option<u8> {
         crate::server::game::containers::comparator_signal(self.0, pos)
+            .or_else(|| crate::server::game::utility::comparator_signal(self.0, pos))
+    }
+
+    fn note_block(&mut self, pos: IVec3) {
+        crate::server::game::utility::play_note_block(self.0, pos);
+    }
+
+    fn bell(&mut self, pos: IVec3) {
+        crate::server::game::utility::ring_powered_bell(self.0, pos);
+    }
+
+    fn triggered(&mut self, pos: IVec3) {
+        crate::server::game::containers::triggered(self.0, pos);
     }
 
     fn break_block(&mut self, pos: IVec3) {
@@ -182,8 +195,13 @@ fn pressers(world: &mut World) -> Vec<Presser> {
 /// Move the actors the circuit's piston moves of this tick push or carry
 /// (`super::piston_actors`). Players move themselves (their client is
 /// authoritative) and are left alone.
+///
+/// Provisional: a push ends at the blocks in its way, as any other move does.
+/// The sweeps have no actor with a block behind it. Without this a block coming
+/// down on a mob put it under the floor, and it fell out of the world.
 pub(crate) fn push_actors(world: &mut World) {
     use crate::entity::components::{PhysicsBody, Player, Position};
+    use crate::entity::systems::physics::move_aabb;
     use crate::registry::collision::Aabb;
     let Some(pushes) = world
         .get_resource::<Redstone>()
@@ -192,11 +210,18 @@ pub(crate) fn push_actors(world: &mut World) {
     else {
         return;
     };
-    let mut actors = world.query_filtered::<(&mut Position, &PhysicsBody), Without<Player>>();
-    for (mut position, body) in actors.iter_mut(world) {
-        let aabb = Aabb::from_feet(position.0, body.width, body.height);
-        let moved = super::piston_actors::moved(&aabb, &pushes);
-        if moved != glam::DVec3::ZERO {
+    let mut actors = world.query_filtered::<(Entity, &Position, &PhysicsBody), Without<Player>>();
+    let pushed: Vec<_> = actors
+        .iter(world)
+        .filter_map(|(actor, position, body)| {
+            let aabb = Aabb::from_feet(position.0, body.width, body.height);
+            let push = super::piston_actors::moved(&aabb, &pushes);
+            (push != glam::DVec3::ZERO).then_some((actor, aabb, push))
+        })
+        .collect();
+    for (actor, aabb, push) in pushed {
+        let moved = move_aabb(&*world, aabb, push, 0.0, false).moved;
+        if let Some(mut position) = world.get_mut::<Position>(actor) {
             position.0 += moved;
         }
     }

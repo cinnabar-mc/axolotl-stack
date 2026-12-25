@@ -6,7 +6,7 @@
 //! whose cause matches (the damage's own cause, `all`, or unset) and whose
 //! filters pass (`other` is the attacker) decides alone. Self-destruct damage
 //! bypasses the sensor. A matching trigger adjusts the damage
-//! (`(damage - damage_modifier) * damage_multiplier`); with
+//! (`(damage + damage_modifier) * damage_multiplier`); with
 //! `deals_damage: no` the hit is dropped entirely (no health change, hurt
 //! animation, sound or knockback); `no_but_side_effects_apply` keeps the
 //! hurt effects with zero damage. For a trigger that cancels damage the

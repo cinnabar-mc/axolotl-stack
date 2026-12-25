@@ -14,6 +14,7 @@ mod keys;
 mod provider;
 
 // LevelDB implementations
+mod leveldb;
 mod leveldb_player;
 mod leveldb_world;
 

@@ -19,7 +19,7 @@ What `unastar` re-checks on the server instead of trusting the client: how clien
 Evidence: crates/unastar/src/server/game/packets.rs (`route_packet`, `route_owned_packet`), crates/unastar/src/server/game/packet_queues.rs
 
 ### Requirement: Inbound packets are bounded per session and per tick
-Each joined session SHALL have its own inbound queue of 512 packets. The tick loop MUST route at most 64 packets per session per tick, in arrival order, and MUST defer the rest to later ticks, never drop them. The session routed first MUST rotate each tick. A network task whose own queue is full MUST send `Disconnect` (`Kicked`, "Too many packets.") and close only its own connection.
+Each joined session SHALL have its own inbound queue of 512 packets. The tick loop MUST route at most 64 packets per session per tick, in arrival order, and MUST defer the rest to later ticks, never drop them. The session routed first MUST rotate each tick. A session whose queue is full MUST stop reading until a tick makes room. A client that has sent over 512 packets more than 64 per 50 ms of real time MUST be sent `Disconnect` (`Kicked`, "Too many packets.").
 
 #### Scenario: Burst over the per-tick budget
 - **WHEN** one session delivers 70 packets before a tick
@@ -27,17 +27,21 @@ Each joined session SHALL have its own inbound queue of 512 packets. The tick lo
 
 #### Scenario: Each session has its own budget and queue
 - **WHEN** one session's queue is full and another session sends a packet
-- **THEN** only the full session's network task closes its connection, and the other session's packet is routed
+- **THEN** only the full session waits, and the other session's packet is routed
 
 #### Scenario: Rotating first session
 - **WHEN** two sessions both have queued packets on consecutive ticks
 - **THEN** the session routed first alternates between them
 
 #### Scenario: Flooding client
-- **WHEN** a client sends more packets than its queue holds before the tick loop drains it
-- **THEN** the server logs `Inbound packet queue full; closing noisy connection` and the client receives a `Disconnect` with reason `Kicked` and message "Too many packets."
+- **WHEN** a client sends 700 packets at once
+- **THEN** the server logs `Too many inbound packets; closing noisy connection` and the client receives a `Disconnect` with reason `Kicked` and message "Too many packets."
 
-Evidence: crates/unastar/src/network/inbound.rs (`INBOUND_PACKETS_PER_SESSION`, `MAX_PACKETS_PER_SESSION_PER_TICK`, `InboundQueues::drain_tick`, tests `a_burst_over_the_tick_budget_is_deferred_in_order_not_dropped`, `each_session_gets_its_own_budget`, `the_first_session_of_a_tick_rotates`, `a_full_queue_belongs_to_the_flooding_session_only`), crates/unastar/src/network/mod.rs (`run_network_loop`, `FLOOD_DISCONNECT_MESSAGE`), crates/unastar/tests/flood_loopback.rs (`a_flooding_client_is_disconnected_with_a_reason`)
+#### Scenario: Slow server
+- **WHEN** the tick loop stands still for a minute while a client sends 3 packets every 50 ms
+- **THEN** the client is not a flooder: its session stops reading once 512 packets wait, and they are routed in order when the ticks come back
+
+Evidence: crates/unastar/src/network/inbound.rs (`INBOUND_PACKETS_PER_SESSION`, `MAX_PACKETS_PER_SESSION_PER_TICK`, `InboundQueues::drain_tick`, `InboundGate::receive`, `FloodGauge`), crates/unastar/src/network/inbound/tests.rs (`a_burst_over_the_tick_budget_is_deferred_in_order_not_dropped`, `each_session_gets_its_own_budget`, `the_first_session_of_a_tick_rotates`, `a_full_queue_holds_back_its_own_session_only`, `a_slow_tick_holds_an_honest_client_back_without_a_flood`, `a_flood_is_judged_by_the_clock`), crates/unastar/src/network/tests.rs (`a_flood_of_packets_is_refused_with_a_reason`), crates/unastar/tests/flood_loopback.rs (`a_flooding_client_is_disconnected_with_a_reason`)
 
 ### Requirement: A leaving session is saved after its last routed packets
 When a session's network task ends, the tick SHALL route that session's packets within the tick's budget, drop whatever it still has queued (logging the count at debug), run the game tick, and only then save (when `players.save_on_disconnect`) and despawn the player. A client `Disconnect` packet MUST NOT despawn the player itself; the leave path above saves and despawns it.
@@ -62,7 +66,7 @@ Each joined session SHALL have an outbound queue of 1024 packets. `PlayerSession
 Evidence: crates/unastar/src/entity/components/player.rs (`PlayerSession::send`, `packets_dropped`), crates/unastar/src/server/runtime.rs (`OUTBOUND_CHANNEL_CAPACITY`), crates/unastar/src/network/mod.rs (`run_network_loop`, `terminates_connection`), crates/unastar/src/server/game/mod.rs (test `player_spawn_sets_join_chunk_gate_without_network_io`)
 
 ### Requirement: Player movement is simulated and judged by the server
-The server SHALL keep its own copy of each player's movement, simulate every `PlayerAuthInput` on it and judge the reported position with the acceptance rules in `docs/quirks/bds.md` (Entities / player movement authority, pull, horizontal take), answering a refused report with `CorrectPlayerMovePrediction` carrying the copy's state after that input. The copy MUST be the player's position for viewers, falls, `MOVING` and exhaustion. An input with a non-finite value MUST be rejected whole.
+The server SHALL keep its own copy of each player's movement, simulate every `PlayerAuthInput` on it unless the player rides, and judge the reported position with the acceptance rules in `docs/quirks/bds.md` (Entities / player movement authority, pull, horizontal take), answering a refused report with a `CorrectPlayerMovePrediction` of the copy's state. The copy MUST be the player's position for viewers, falls, `MOVING` and exhaustion. An input with a non-finite value MUST be rejected whole.
 
 #### Scenario: Teleport-sized jump
 - **WHEN** a `PlayerAuthInput` reports a position 100 blocks from the server's copy of a standing player
@@ -134,14 +138,14 @@ The server SHALL take a client's state without judging it where the simulation d
 - **WHEN** a standing player sends an input under slowness or levitation, next to scaffolding, a lava source or a bubble column, or in flowing water
 - **THEN** the input is judged, not trusted
 
-#### Scenario: A height no BDS run confirms
-- **WHEN** a player rides a bubble column faster than the BDS runs show, crosses columns side by side, swims up to the surface, or swims with the jump key held
+#### Scenario: A swimmer's height the simulation is not sure of
+- **WHEN** a player swims with the jump key held, or at the surface, whatever its speed and however it turns its look, or goes under again after its swim stopped there
 - **THEN** the copy follows the height and vertical velocity it reports as far as the rules in question can take them, and judges the input as any other
 - **AND** a knockback it refuses is corrected
 
 #### Scenario: A false height repeated
-- **WHEN** a client in such a situation reports the highest position it can, the same position again or a false velocity, for 400 inputs
-- **THEN** a swimmer rises no more than 1.5 blocks over the water, a rider leaves a column no faster than 1.8 blocks an input, and both fall back
+- **WHEN** a client reports the highest position it can, the same position again or a false velocity, for 400 inputs, swimming or in a bubble column
+- **THEN** a swimmer rises no more than 1.5 blocks over the water, a rider higher than an honest one only by the tenth of a block an input that is accepted of anyone, and both fall back
 
 #### Scenario: A position a little inside a block
 - **WHEN** a client reports a position up to 0.005 blocks inside a floor, a roof or a wall, again and again
@@ -155,6 +159,7 @@ The server SHALL take a client's state without judging it where the simulation d
 #### Scenario: Movement BDS made itself
 - **WHEN** a client reports, input by input, the positions of any committed BDS trace of the movement corpus
 - **THEN** no correction is sent
+- **AND** of the measured traces only the players of those listed by the rule still missing are corrected, none of them for turning its look while it surfaces
 
 #### Scenario: The movement attribute under effects
 - **WHEN** a player sprints under slowness II
@@ -180,7 +185,71 @@ The server SHALL take a client's state without judging it where the simulation d
 - **WHEN** a client starts sprinting during trusted inputs and keeps sprinting after they end
 - **THEN** the copy follows it exactly, at sprint speed, without a correction
 
-Evidence: crates/unastar/src/entity/player_life/authority.rs (`MotionTable`, `Trust`, `Situation`, `PlayerMotion::input`), crates/unastar/src/server/game/movement.rs (`MAX_AUTH_INPUT_MOVE_DELTA_PER_TICK`, `situation_of`, test `moves_within_the_delta_are_accepted_and_larger_ones_rejected`), crates/unastar/src/entity/player_life/tests/authority.rs (`flight_is_trusted_within_64_blocks`, `a_trusted_velocity_is_bounded`, `a_survival_client_cannot_fly`, `situations_the_simulation_does_not_cover_are_trusted`, `a_slower_client_is_taken`, `a_knockback_must_be_followed`, `near_trusts_do_not_reach_far`, `a_riptide_spin_is_trusted_for_twenty_inputs`, `a_sprint_goes_on_after_trusted_inputs`, `waterlogged_blocks_are_water_and_falling_water_is_trusted`), crates/unastar/src/server/game/attributes.rs (`effect_modifiers_are_listed_as_bds_sends_them`), crates/unastar-rules/src/movement/authority.rs (`follow`), crates/unastar-rules/src/movement/tests.rs (`a_ride_faster_than_bds_was_measured_is_not_corrected`, `a_dishonest_swimmer_gains_nothing_by_repeating`, `a_dishonest_rider_gains_nothing_by_repeating`, `a_swimmer_cannot_refuse_a_knockback`), crates/bds-sweep/tests/movement_diff.rs (`unastar_moves_like_bds_in_every_scenario`, `a_player_moving_as_bds_did_is_never_corrected`), crates/unastar/src/entity/player_life/tests/movement.rs (`assert_corrections_like_bds`), [docs/parity/systems.toml](../../../docs/parity/systems.toml) (`player.movement`)
+Evidence: crates/unastar/src/entity/player_life/authority.rs (`MotionTable`, `Trust`, `Situation`, `PlayerMotion::input`), crates/unastar/src/server/game/movement.rs (`MAX_AUTH_INPUT_MOVE_DELTA_PER_TICK`, `situation_of`, test `moves_within_the_delta_are_accepted_and_larger_ones_rejected`), crates/unastar/src/entity/player_life/tests/authority.rs (`flight_is_trusted_within_64_blocks`, `a_trusted_velocity_is_bounded`, `a_survival_client_cannot_fly`, `situations_the_simulation_does_not_cover_are_trusted`, `a_slower_client_is_taken`, `a_knockback_must_be_followed`, `near_trusts_do_not_reach_far`, `a_riptide_spin_is_trusted_for_twenty_inputs`, `a_sprint_goes_on_after_trusted_inputs`, `waterlogged_blocks_are_water_and_falling_water_is_trusted`), crates/unastar/src/server/game/attributes.rs (`effect_modifiers_are_listed_as_bds_sends_them`), crates/unastar-rules/src/movement/authority.rs (`follow`), crates/unastar-rules/src/movement/tests.rs (`a_dishonest_swimmer_gains_nothing_by_repeating`, `a_dishonest_rider_gains_nothing_by_repeating`, `a_swimmer_cannot_refuse_a_knockback`), crates/bds-sweep/tests/movement_diff.rs (`unastar_moves_like_bds_in_every_scenario`, `a_player_moving_as_bds_did_is_never_corrected`, `a_player_moving_as_bds_measured_is_corrected_only_where_listed`), crates/unastar/src/entity/player_life/tests/movement.rs (`assert_corrections_like_bds`), [docs/parity/systems.toml](../../../docs/parity/systems.toml) (`player.movement`)
+
+### Requirement: The copy's position and velocity are always numbers
+Whatever the blocks around a player and whatever it sends, the server's copy SHALL have a finite position and velocity after every simulated input. Where the simulation works out one that is not, the copy MUST keep its last good one and the server MUST log an error; a teleport or push that is not finite is ignored.
+
+#### Scenario: Landing and stepping up onto a bed
+- **WHEN** a player lands beside a bed and steps up onto it in the same input
+- **THEN** its copy stands on the bed at a finite velocity
+
+#### Scenario: Any block and any key
+- **WHEN** a player at any speed presses anything for 25 inputs among blocks that bounce, slow, lift or push it
+- **THEN** the simulation never works out a number that is not finite
+
+#### Scenario: A rule that fails
+- **WHEN** the simulation works out an infinite velocity
+- **THEN** the copy keeps the position and velocity it had, and the input reports the failure
+
+Evidence: crates/unastar-rules/src/movement/mod.rs (`step`, `Changes::not_finite`), crates/unastar-rules/src/movement/tests.rs (`landing_and_stepping_up_onto_a_bed_moves_a_body_to_a_real_place`, `no_block_moves_a_body_to_no_number`, `a_step_that_works_out_no_number_keeps_the_last_good_one`), crates/unastar/src/entity/player_life/authority.rs (`PlayerMotion::input`, `PlayerMotion::pushed`)
+
+### Requirement: A riding player is moved by its mount, not by its inputs
+While a player rides, the server SHALL NOT simulate or judge its inputs, nor read their position, velocity, flight, sprint, swim or glide. Its position MUST be its seat on the mount, which the server moves, and it is sent no correction. View, keys, sneak, item uses and block actions still count. Plugins MUST hear of every move of a ride as `on-player-move`. When the ride ends, the server's copy MUST be placed where the player is put, and judging resumes with the next input.
+
+#### Scenario: A lying rider
+- **WHEN** a client on a saddled pig reports positions 40 blocks away with flight, jump, sprint and glide flags
+- **THEN** the pig walks at its own speed along the client's view, the player stays on its seat and no correction is sent
+
+#### Scenario: A non-finite input
+- **WHEN** a riding client sends an input with a NaN position or rotation
+- **THEN** the input is rejected whole, as on foot
+
+#### Scenario: A rider that dies
+- **WHEN** a rider dies far from where it mounted and its client sends another input
+- **THEN** the player stays where it died
+
+Evidence: crates/unastar/src/entity/riding/mod.rs (`mount`, `dismount`), crates/unastar/src/entity/riding/seats.rs (`seated`, `seat_riders`), crates/unastar/src/server/game/movement.rs (`process_auth_input`), crates/unastar/src/entity/player_life/tests/riding.rs (`a_lying_client_moves_neither_its_mount_nor_itself`, `plugins_hear_of_every_move_of_a_ride`, `a_rider_that_died_on_the_way_lies_where_it_died`), [docs/decisions/0086](../../../docs/decisions/0086-a-ridden-mob-is-moved-by-the-server.md)
+
+### Requirement: A ride is no way through a wall
+A player SHALL mount by its own use only a mob whose definition takes it, with a free seat, in reach and in a straight line of sight; it looks from its body when a block separates that from its eyes. Mounts MUST NOT form a ring or a stack of more than 8. A rider that gets off SHALL be put beside the mount only where the way out of the mount's own space is free, with room and ground there, else in the mount's box.
+
+#### Scenario: A mount in a pen
+- **WHEN** a client uses a saddled pig 2 blocks away that stands in a closed stone pen
+- **THEN** the player does not mount it, and its ride button shows no text
+
+#### Scenario: A low ceiling
+- **WHEN** a rider whose head is above a slab ceiling uses a mount standing on that ceiling
+- **THEN** it stays on its own mount
+
+Evidence: crates/unastar/src/entity/riding/mod.rs (`can_ride`), crates/unastar/src/entity/riding/requests.rs (`may_mount`, `sees`), crates/unastar/src/entity/riding/place.rs (`beside`, tests `a_rider_never_leaves_through_a_roof`, `a_rider_never_leaves_through_a_lid_over_a_low_mount`), crates/unastar/src/entity/player_life/tests/riding.rs (`a_mount_in_a_closed_pen_is_out_of_reach`, `a_ride_is_no_way_through_a_low_ceiling`, `clicks_the_server_refuses_mount_nothing`), crates/unastar/src/entity/mob/tests/riding.rs (`stacks_are_bounded_and_never_form_a_ring`)
+
+### Requirement: A ride never ends a fall
+Mounting while falling SHALL land the player on the mount. A mount's landing SHALL be its riders' too, by their own rule and on the block the mount stands on, unless falls do nothing to the mount. A rider that gets off or changes a falling mount MUST keep what it fell: it lands with it when it is put on the ground, or falls on.
+
+#### Scenario: Getting off just above the ground
+- **WHEN** a mount has fallen about 10 blocks and its rider asks to get off 2 blocks above the ground
+- **THEN** the rider stands on the ground beside it and takes the damage of the whole fall
+
+#### Scenario: Jumping off a falling mount
+- **WHEN** a rider gets off a falling mount more than 3 blocks above the ground with the jump key held
+- **THEN** it does not jump and takes the damage of the whole fall when it lands
+
+#### Scenario: Mounting at the last moment
+- **WHEN** a player that has fallen about 10 blocks mounts a pig on the ground
+- **THEN** it sits on the pig and takes the damage of the fall, and its hits of that tick count as standing
+
+Evidence: crates/unastar/src/entity/riding/falls.rs, crates/unastar/src/entity/player_life/environment.rs (`end_fall`, `land_fall`), crates/unastar/src/entity/player_life/tests/riding.rs (`a_rider_lands_with_its_mount`, `leaving_a_falling_mount_does_not_end_the_fall`, `a_rider_that_gets_off_in_mid_air_falls_on`, `mounting_ends_a_fall_by_landing`), crates/unastar/src/entity/mob/tests/riding.rs (`riders_share_their_mounts_landing`)
 
 ### Requirement: Block interaction requires reach and a building game mode
 Every block break action, click and placement SHALL pass `can_interact`: the player has a game mode that can break blocks (survival or creative), a finite server-tracked position, the target is inside the world height in a loaded chunk, and the nearest point of the target block is within 5 blocks of that position (6 in creative). A failed check MUST change nothing and send an `UpdateBlock` with the server's block; a failed click also resends the neighbour and the inventory.
@@ -287,17 +356,63 @@ Air use (eating, drinking, bows, throwables) SHALL use the item the server holds
 Evidence: crates/unastar/src/server/game/item_use/mod.rs, crates/unastar/src/server/game/item_use/tests.rs (`the_server_finishes_eating_after_the_use_duration`, `an_early_consume_finishes_at_once`, `switching_slots_or_releasing_cancels_eating`, `creative_players_eat_when_full_without_using_up_the_item`), [docs/quirks/bds.md](../../../docs/quirks/bds.md) (Items / eating)
 
 ### Requirement: Command permission is decided by the server
-Player commands SHALL run with permission `any`, or `gamedirectors` when the player is an operator; console lines MUST run as `owner`. A command whose captured permission level is above the source's MUST answer `commands.generic.error.permissions` and MUST NOT run. Operator status MUST come from `server.operators` (display name, case-insensitive, or XUID) and `/op`; never from the client. Chat MUST carry the server's name for the sender. See the Commands quirks.
+Player commands SHALL run with permission `any`, or `gamedirectors` when the player is an operator; console lines MUST run as `owner`. A command whose captured permission level is above the source's MUST answer `commands.generic.error.permissions` and MUST NOT run. A player SHALL be an operator only when `permissions.json` or `server.operators` list the XUID its login proved, or by the console's `/op`. Chat MUST carry the server's name for the sender. See the Commands quirks.
 
 #### Scenario: Member runs an operator command
 - **WHEN** a non-operator player runs `/summon minecraft:cow 6 70 9`
 - **THEN** the answer is `commands.generic.error.permissions` naming `summon` and no cow spawns
 
 #### Scenario: Configured operator
-- **WHEN** players named `mobbot` and with XUID `2535400000000042` join a server whose operators are `MobBot` and `2535400000000042`
-- **THEN** both are operators and players matching neither are not
+- **WHEN** a player whose login proved XUID `2535400000000042` joins a server whose operators are `2535400000000042`
+- **THEN** it is an operator, and a player with another XUID or none is not, whatever its name is
 
-Evidence: crates/unastar/src/command/mod.rs (`dispatch`), crates/unastar/src/command/context.rs (`player_permission`, `CommandSource::server`), crates/unastar/src/command/exec/op.rs (`OperatorList::grants`, test `operators_cannot_op_like_bds`), crates/unastar/src/server/game/commands.rs (`handle_text`, tests `members_get_the_bds_permission_error_for_operator_commands`, `console_lines_run_with_server_permission`), crates/unastar/src/server/game/mod.rs (test `configured_operators_are_granted_on_join_by_name_or_xuid`), [docs/parity/commands.toml](../../../docs/parity/commands.toml) (`teleport`), [docs/quirks/bds.md](../../../docs/quirks/bds.md) (Commands / permission)
+#### Scenario: Every overload
+- **WHEN** a member, a visitor or a custom player sends any overload of any command above `any`, by its name or an alias
+- **THEN** each answer is `commands.generic.error.permissions` and nothing changes
+
+Evidence: crates/unastar/src/command/mod.rs (`prepare`), crates/unastar/src/command/context.rs (`player_permission`, `CommandSource::server`), crates/unastar/src/command/exec/op.rs (`OperatorList::level`, test `operators_cannot_op_like_bds`), crates/unastar/src/server/game/commands.rs (`handle_text`, tests `members_get_the_bds_permission_error_for_operator_commands`, `console_lines_run_with_server_permission`), crates/unastar/src/server/game/privilege_tests.rs (`players_run_no_overload_above_their_level`), crates/unastar/src/server/game/mod.rs (test `configured_operators_are_granted_on_join_by_proven_xuid`), [docs/parity/commands.toml](../../../docs/parity/commands.toml) (`teleport`), [docs/quirks/bds.md](../../../docs/quirks/bds.md) (Commands / permission)
+
+### Requirement: No client input raises permissions
+Nothing a client sends (login, packet, command, name, text) SHALL give a player an operator ability or another source's rights. A level SHALL belong to a proven XUID and reach every session of that account; without one, operator rights MUST end when the player leaves, and no name that several accounts online have, typed or in a selector, SHALL make an operator. An operator's client MAY only make others visitors, members or custom players without operator abilities. No setting changes this.
+
+#### Scenario: Claimed identity
+- **WHEN** a client joins a server without `online_mode` with the operator's name and XUID in an unsigned login
+- **THEN** it joins as a member and `/difficulty hard` answers `commands.generic.error.permissions`
+
+#### Scenario: Permission request
+- **WHEN** a client sends `RequestPermissions` with level operator, or custom flags with an operator ability, for itself or another player
+- **THEN** nobody's level changes, also when the sender is an operator
+
+#### Scenario: A name taken over
+- **WHEN** the console ops a player without an XUID, it leaves, and another client joins under its name
+- **THEN** the newcomer is a member
+
+#### Scenario: A name two players have
+- **WHEN** two players without an XUID are online as `Steve` and the console types `/op Steve` or `/op @a[name=Steve]`
+- **THEN** the answer is `commands.generic.tooManyTargets` and neither is an operator
+
+#### Scenario: Two sessions of one account
+- **WHEN** one of two sessions of an operator's account is made a member
+- **THEN** neither session is an operator
+
+Evidence: crates/unastar/src/command/exec/op.rs (`OperatorList::level`, `give_level`, `targets`, tests `changes_apply_to_players_who_rejoin`, `a_level_reaches_every_session_of_the_account`, `a_name_two_players_have_makes_no_operator`), crates/unastar/src/server/game/client_packets/permissions.rs (`permissions_requested`), crates/unastar/src/server/game/privilege_tests.rs, crates/unastar/tests/identity_loopback.rs (`a_claimed_identity_gives_no_operator_rights`), [docs/research/privilege-audit.md](../../../docs/research/privilege-audit.md), decisions [0111](../../../docs/decisions/0111-switch-exploits-off-by-default-never-allow-force-op.md) and [0112](../../../docs/decisions/0112-give-operator-rights-to-proven-accounts-only.md)
+
+### Requirement: Late commands run with the rights that are left
+A command that runs later than it was given, a queued request or a scheduled function, SHALL run with the rights its player has when it runs, and never with more than that player had when it gave the command. Once the player has left or was kicked, by `/kick` or a plugin, it has none beyond `any`; a kicked player's queued commands and later packets MUST NOT count. Only what the console scheduled SHALL run with the console's rights.
+
+#### Scenario: Operator leaves before its function is due
+- **WHEN** an operator schedules a function of operator commands and leaves before it is due
+- **THEN** none of them runs
+
+#### Scenario: Kicked and still connected
+- **WHEN** an operator is kicked and sends `RequestPermissions`, `SetDifficulty` or a command before its connection closes
+- **THEN** nothing changes and nothing is answered
+
+#### Scenario: Deop with a command queued
+- **WHEN** an operator's command waits for the next tick and the console deops the operator
+- **THEN** the command answers `commands.generic.error.permissions`
+
+Evidence: crates/unastar/src/command/context.rs (`CommandSource::resumed`), crates/unastar/src/command/exec/function.rs (`run_due`), crates/unastar/src/server/game/commands.rs (`run_player_request`), crates/unastar/src/command/exec/kick.rs (`kick_player`), crates/unastar/src/server/game/packets.rs (`route_packet`), crates/unastar/src/server/game/privilege_tests.rs (`a_scheduled_function_keeps_no_rights_its_operator_lost`, `a_queued_command_loses_the_rights_its_sender_lost`, `a_kicked_operator_runs_nothing_more`, `an_operator_a_plugin_kicks_runs_nothing_more`)
 
 ### Requirement: Chunk radius requests are clamped
 A `RequestChunkRadius` after join SHALL be granted `min(requested, server.max_chunk_radius, client max)`, with each term raised to at least 1, and answered with `ChunkRadiusUpdated` carrying the granted radius.
@@ -454,3 +569,62 @@ The velocity a `PlayerAuthInput` reports (`pos_delta`) MUST be finite, or the in
 - **THEN** its velocity is at most 3.92 blocks a tick on every axis
 
 Evidence: crates/unastar/src/server/game/movement.rs (`auth_input_is_finite`, test `non_finite_positions_and_rotations_are_rejected`), crates/unastar/src/entity/player_life/hurt.rs (`bounded_knockback`, test `a_crafted_velocity_cannot_launch_a_knocked_back_player`)
+
+### Requirement: Inbound memory is bounded in bytes
+Before decoding a client packet the server SHALL charge its session the most memory the packet can decode to, and MUST hold that charge until the game tick that applied the packet has ended or the session is gone. A session MUST NOT hold over 4 MiB of its own reserve plus 96 MiB (and 2 KiB) of a pool of 256 MiB shared by all sessions. A session without room MUST stop reading, keep sending, and stay connected. A packet that could never fit MUST end the session.
+
+#### Scenario: Flood of large packets
+- **WHEN** six clients send the largest packets as fast as they are read, for 40 ticks
+- **THEN** none holds more than its limit, and the packets another player sends for a tick are all routed in that tick
+
+#### Scenario: Stalled tick
+- **WHEN** a client sends eight 600 KB packets while no tick runs
+- **THEN** three are decoded, the session stays connected and still sends to its client, and all eight are routed in order once ticks run
+
+#### Scenario: A session ends
+- **WHEN** a session with queued packets ends
+- **THEN** its share of the pool is free again after that tick
+
+#### Scenario: Clients that leave while ticks stall
+- **WHEN** a connection ends and no tick has run since
+- **THEN** it still counts against the player limit, until the tick loop has saved and despawned its player
+
+#### Scenario: Skins that wait to be checked
+- **WHEN** players change their skin and leave, again and again, while another skin is being checked
+- **THEN** at most one skin waits for each player online, none for a player that is gone, and the checking thread has one at a time
+
+#### Scenario: Large honest packets
+- **WHEN** a client sends a skin change with a 512x512 image and 300 KiB of other skin data, or one request for every sub-chunk at render distance 32
+- **THEN** the packet fits in a batch and in the session's budget
+
+#### Scenario: A packet that never fits
+- **WHEN** a client sends a packet whose charge is over 96 MiB and 2 KiB
+- **THEN** it is not decoded, and the client receives a `Disconnect` with reason `Badpacket` and message "Packet too large."
+
+Evidence: crates/unastar/src/network/inbound.rs (`packet_cost`, `SessionBudget`, `InboundGate`, `InboundQueues::release_routed`, `connection_options`, `raknet_config`), crates/unastar/src/network/inbound/tests.rs (`floods_stay_within_the_budget_and_other_sessions_are_routed_each_tick`, `a_session_that_ends_gives_back_its_room`, `honest_large_packets_fit`), crates/unastar/src/network/tests.rs (`a_stalled_tick_stops_reads_and_keeps_the_connection`, `packets_that_can_never_fit_are_refused_with_a_reason`), crates/unastar/src/server/runtime.rs (`a_leaving_session_keeps_its_place_until_it_is_despawned`), crates/unastar/src/entity/player_life/tests/appearance.rs (`players_who_left_leave_no_skins_waiting`), crates/unastar/tests/inbound_packet_cost.rs (`the_charge_covers_the_memory_of_every_kind_of_packet`), [decision 0078](../../../docs/decisions/0078-bound-inbound-memory-by-decoded-size.md)
+
+### Requirement: Batches and packets are bounded in size
+A server connection SHALL accept batches of at most 3.5 MiB decompressed, before and after the login is answered. A packet over 2 MiB MUST end the session, except a `SubClientLogin`: a split-screen guest's login is as large as its host's and holds nothing that grows when decoded, so it is charged four bytes per byte.
+
+#### Scenario: A split-screen guest
+- **WHEN** a client in play sends a `SubClientLogin` of 3 MB (a 512x512 skin with a cape, geometry and animations)
+- **THEN** it fits like the host's own login did, and the host stays connected
+
+#### Scenario: A large packet of another kind
+- **WHEN** a client in play sends a sub-chunk request of 3 MB
+- **THEN** it is not decoded, and the client receives a `Disconnect` with message "Packet too large."
+
+Evidence: crates/unastar/src/network/inbound.rs (`BATCH_BYTES`, `LARGEST_PACKET_BYTES`, `packet_cost`, `connection_options`), crates/unastar/src/network/inbound/tests.rs (`honest_large_packets_fit`), crates/unastar/src/network/tests.rs (`packets_that_can_never_fit_are_refused_with_a_reason`, `a_guests_large_login_does_not_end_its_hosts_session`), crates/unastar/tests/inbound_packet_cost.rs (`the_charge_covers_the_memory_of_every_kind_of_packet`)
+
+### Requirement: What a client's packet makes others receive is bounded
+A packet the server relays from one client to others waits in the send queue of each of them, after the sender's own budget has been given back. The server SHALL NOT relay an `EmoteList` of more than 64 emotes, an `Emote` whose text fields together exceed 256 bytes, or an arm swing whose source exceeds 64 bytes. The limits are ours; BDS's are not measured.
+
+#### Scenario: Emotes of an honest client
+- **WHEN** a client sends its emote list, an emote or an arm swing within the limits
+- **THEN** the players who see it receive it, as BDS relays it
+
+#### Scenario: Oversized list or text
+- **WHEN** a client sends a list of 65 emotes, an emote with 257 bytes of text or a swing with a source of 65 bytes
+- **THEN** nobody receives it and the sender stays connected
+
+Evidence: crates/unastar/src/server/game/client_packets.rs (`relay_emote`, `relay_emote_list`), crates/unastar/src/server/broadcast.rs (`relay_player_swing`, `forged_or_non_swing_animations_are_ignored`), crates/unastar/src/server/game/client_packets/tests.rs (`hostile_emotes_are_bounded`, `emotes_reach_the_other_players_with_the_server_flag_like_bds`, `emote_lists_reach_the_other_players_unchanged_like_bds`)

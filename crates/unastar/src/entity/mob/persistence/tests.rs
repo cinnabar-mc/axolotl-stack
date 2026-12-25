@@ -434,6 +434,72 @@ fn a_held_chunk_backs_off_between_save_attempts() {
     assert_eq!(pending.failed_saves as usize, attempts);
 }
 
+/// Two copies of a mob that did not change are the same bytes, although every
+/// copy goes through new hash maps, which order their keys differently.
+#[test]
+fn a_mob_that_did_not_change_is_encoded_to_the_same_bytes() {
+    use crate::entity::components::Tags;
+    use crate::entity::mob::gear::{GearSlot, MobEquipment};
+    use crate::item::enchant::{with_custom_name, with_durability_damage, with_repair_cost};
+    use crate::server::game::world_stack;
+
+    let mut server = GameServer::with_config(ServerConfig {
+        world: crate::world::WorldConfig::void_spawn_platform(1),
+        ..ServerConfig::default()
+    });
+    let world = server.ecs.world_mut();
+    let guard = spawn_mob(
+        world,
+        "minecraft:zombie",
+        COW_FEET,
+        0.0,
+        SpawnCause::Spawned,
+    )
+    .unwrap();
+    let sword = world_stack(world, "minecraft:diamond_sword", 1).unwrap();
+    let sword = with_custom_name(&sword, Some("Doorkeeper"));
+    let sword = with_repair_cost(&with_durability_damage(&sword, 7), 3);
+    let helmet = world_stack(world, "minecraft:iron_helmet", 1).unwrap();
+    let mut gear = MobEquipment::default();
+    gear.set(GearSlot::Mainhand, sword, true);
+    gear.set(GearSlot::Head, helmet, false);
+    gear.set_drop_chance(GearSlot::Mainhand, Some(1.0));
+    world
+        .entity_mut(guard)
+        .insert((gear, Persistent, Tags(vec!["guard".into()])));
+
+    let first = encode_for_tests(world, guard);
+    for _ in 0..8 {
+        assert_eq!(encode_for_tests(world, guard), first);
+    }
+}
+
+/// Between taking an item and putting it on or paying for it, a mob has the
+/// item nowhere else.
+#[test]
+fn an_item_in_a_mobs_care_survives_a_reload() {
+    use crate::entity::mob::ai::admire::OwesTrade;
+    use crate::entity::mob::gear::PendingEquip;
+    let mut server = GameServer::with_config(ServerConfig {
+        world: crate::world::WorldConfig::void_spawn_platform(1),
+        ..ServerConfig::default()
+    });
+    let world = server.ecs.world_mut();
+    let cause = SpawnCause::Spawned;
+    let piglin = spawn_mob(world, "minecraft:piglin", COW_FEET, 0.0, cause).unwrap();
+    let helmet = crate::server::game::world_stack(world, "minecraft:golden_helmet", 1).unwrap();
+    world
+        .entity_mut(piglin)
+        .insert((PendingEquip(helmet), OwesTrade));
+    let nbt = encode_for_tests(world, piglin);
+    world.despawn(piglin);
+
+    let piglin = restore_mob(world, &nbt).expect("restores");
+    let PendingEquip(item) = world.get::<PendingEquip>(piglin).expect("the helmet");
+    assert_eq!((item.item_id(), item.count), ("minecraft:golden_helmet", 1));
+    assert!(world.get::<OwesTrade>(piglin).is_some());
+}
+
 #[test]
 fn a_dead_cow_is_deleted_from_storage_on_the_next_save() {
     let dir = TempDir::new();
@@ -486,4 +552,72 @@ fn unknown_stored_actors_are_kept_and_written_back() {
         world.get::<ChunkActorStore>(chunk).unwrap().foreign,
         [StoredActor { unique_id: 42, nbt }]
     );
+}
+
+/// What a piglin carries comes back after a restart, each stack in its slot
+/// with its data, wear and enchantments, saved as `ChestItems` with a `Slot`
+/// Byte.
+#[test]
+fn a_piglins_inventory_round_trips_through_leveldb_across_a_restart() {
+    use crate::entity::mob::gear::inventory::MobInventory;
+    use crate::item::enchant::{with_durability_damage, with_enchantments};
+    use crate::server::game::world_stack;
+    use unastar_rules::ids::Enchantment;
+
+    let piglins = |world: &mut World| -> Vec<Entity> {
+        world
+            .query::<(Entity, &MobKind)>()
+            .iter(world)
+            .filter(|(_, kind)| &*kind.0.identifier == "minecraft:piglin")
+            .map(|(mob, _)| mob)
+            .collect()
+    };
+    let dir = TempDir::new();
+    let carried = {
+        let mut server = stored_server(&dir.0);
+        let world = server.ecs.world_mut();
+        world.get_or_create_chunk(0, 0).unwrap();
+        let cause = SpawnCause::Spawned;
+        let piglin = spawn_mob(world, "minecraft:piglin", COW_FEET, 0.0, cause).unwrap();
+        let nuggets = world_stack(world, "minecraft:gold_nugget", 20).unwrap();
+        let sword = world_stack(world, "minecraft:golden_sword", 1).unwrap();
+        let sword = with_enchantments(
+            &with_durability_damage(&sword, 5),
+            [(Enchantment::Sharpness, 2)],
+        );
+        let mut inventory = world.get_mut::<MobInventory>(piglin).unwrap();
+        assert!(inventory.set(0, nuggets) && inventory.set(7, sword.clone()));
+        assert!(!inventory.set(8, sword), "a piglin has eight slots");
+        let carried = inventory.slots().to_vec();
+
+        let record = encode_mob(world, piglin, 1);
+        let NBTTag::Compound(record) = NBTTag::read(&mut &record[..], LittleEndian).unwrap() else {
+            panic!("the record is a compound");
+        };
+        let Some(NBTTag::List(items)) = record.0.get("ChestItems") else {
+            panic!("no ChestItems");
+        };
+        let slots: Vec<Option<u8>> = items
+            .0
+            .iter()
+            .map(|item| match item {
+                NBTTag::Compound(item) => match item.0.get("Slot") {
+                    Some(NBTTag::Byte(slot)) => Some(slot.0),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect();
+        assert_eq!(slots, [Some(0), Some(7)]);
+        assert_eq!(save_all_chunks(&mut server), 1);
+        carried
+    };
+    let mut server = stored_server(&dir.0);
+    let world = server.ecs.world_mut();
+    world.get_or_create_chunk(0, 0).unwrap();
+    let [piglin] = piglins(world)[..] else {
+        panic!("exactly one piglin restored");
+    };
+    let inventory = world.get::<MobInventory>(piglin).unwrap();
+    assert_eq!(inventory.slots(), carried);
 }

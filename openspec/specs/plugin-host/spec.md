@@ -132,7 +132,7 @@ Host imports SHALL be generated as trappable, so a host call can return an error
 Evidence: crates/unastar/src/plugin/manager.rs (`wit_bindings` with `imports: { default: trappable }`, `player_entity`, test `unknown_player_handle_is_an_error_not_a_panic`), docs/guides/plugins.md
 
 ### Requirement: Guest mutations are queued as plugin actions
-Host imports that change game state (`set-block`, and the player methods `send-message`, `teleport`, `give-item`, `kick`) SHALL NOT mutate the ECS during the guest call; each MUST append a `PluginAction` to the store and the host MUST move those actions into the ECS `ActionQueue` after a call that succeeds, where the server's plugin action system applies them. The actions of a call that fails or traps MUST be discarded. Guests MUST NOT receive mutable ECS references.
+Host imports that change game state (`set-block`, and the player methods `send-message`, `teleport`, `give-item`, `kick`) SHALL NOT mutate the ECS during the guest call; each MUST append a `PluginAction` to the store and the host MUST move those actions into the ECS `ActionQueue` after a call that succeeds, where the server's plugin action system applies them; a kick counts from then on. The actions of a call that fails or traps MUST be discarded. Guests MUST NOT receive mutable ECS references.
 
 #### Scenario: Teleport from a chat callback
 - **WHEN** a plugin calls `player.teleport(pos)` inside `on-player-chat`
@@ -142,7 +142,7 @@ Host imports that change game state (`set-block`, and the player methods `send-m
 - **WHEN** a plugin's `on-player-chat` calls `set-block` and then traps
 - **THEN** no `PluginAction` from that call reaches `ActionQueue`
 
-Evidence: crates/unastar/src/plugin/manager.rs (`HostPlayer` and `host::Host` impls, `tick`, `dispatch_event`, test `trapped_call_actions_are_discarded`), crates/unastar/src/server/game/plugins.rs (`process_plugin_actions`), crates/unastar/src/server/game/blocks.rs (test `plugin_given_block_echo_can_be_placed_and_consumed`)
+Evidence: crates/unastar/src/plugin/manager.rs (`HostPlayer` and `host::Host` impls, `tick`, `dispatch_event`, test `trapped_call_actions_are_discarded`), crates/unastar/src/server/game/plugins.rs (`queue_actions`, `process_plugin_actions`), crates/unastar/src/server/game/privilege_tests.rs (`an_operator_a_plugin_kicks_runs_nothing_more`), crates/unastar/src/server/game/blocks.rs (test `plugin_given_block_echo_can_be_placed_and_consumed`)
 
 ### Requirement: Manifest memory limit
 Each plugin store SHALL cap every linear memory at the manifest's `limits.max_memory` bytes (default 67108864), enforced both at memory creation and at growth; exceeding the cap MUST trap rather than fail silently.

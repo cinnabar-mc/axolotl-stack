@@ -8,6 +8,7 @@
 //!   (tracked from `PlayerAuthInput`), lava, fire, burning and the void.
 //! - [`breath`] keeps the air supply and the `BREATHING` flag: drowning
 //!   under water, refilling above it and in bubble columns.
+//! - [`turtle_helmet`] gives the helmet's wearer its Water Breathing.
 //! - [`authority`] keeps the server's own copy of the player's movement:
 //!   every input simulated as BDS simulates it, the client's position
 //!   taken, pulled towards or corrected, teleports enforced.
@@ -45,6 +46,7 @@ pub mod rules;
 pub mod sleep;
 #[cfg(test)]
 mod tests;
+pub mod turtle_helmet;
 
 use bevy_ecs::prelude::*;
 use jolyne::valentine::McpePacket;

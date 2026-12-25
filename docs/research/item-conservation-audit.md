@@ -1,0 +1,185 @@
+# Item conservation audit
+
+Every way we know in which items, experience, the contents of blocks or what mobs carry could double or get lost in
+unastar, read from the code of `join/wave-3` on 2026-12-24 together with the autosave
+([decision 0073](../decisions/0073-autosave-in-budgeted-passes.md)). By
+[decision 0111](../decisions/0111-switch-exploits-off-by-default-never-allow-force-op.md), a duplication that is only ours
+is a bug and gets no switch. Whether BDS 1.26.51 has one of them too is not measured for any row. "D" numbers are the
+questions to it in [technical-behaviours-to-confirm.md](technical-behaviours-to-confirm.md).
+
+**How far to trust this.** The cases were found by reading. The random test that should find the next one had not been
+compiled or run when this was written, so "sound" below means "no way found by reading", nothing stronger.
+
+## The random test
+
+`crates/unastar/src/server/game/conservation/` has two halves. `steps.rs` turns a seed into a list of steps: plain text
+that knows nothing of our types and can be a file. `driver.rs` plays a list in a room with containers, stations, a hopper
+line, a dropper, a dispenser, a piston under a barrel, a frame, a lectern, a jukebox, a campfire, a flower pot, a hive and
+animals, all built by commands. Up to six things happen in one tick, half of the time all at the same block: moves, splits, swaps, drops, crafts,
+grinding, renaming, enchanting, clicks, breaks, eating, drinking, saddling, shearing, leading, milking, bartering, and between
+them explosions, deaths, respawns, leaves, joins and a reload of what is saved of blocks and mobs. Some requests are hostile: wrong stack ids,
+absurd amounts, crafts that do not pay or take their result twice.
+
+After every tick all items are counted, those in blocks from the chunk's saved form. Items that recipes turn into each other
+count as one kind of matter (a log is 8, a plank 2, a stick 1), and each kind may only change by what the rules allow in that
+tick. A failure names the seed, the tick, its steps, and where the items were and are.
+
+| Run | Command |
+|---|---|
+| Three seeds of 400 steps and a list as BDS gets it, with the normal tests | `cargo test -p unastar --lib conservation` |
+| Long run | `cargo test -p unastar --lib nothing_is_doubled_or_lost_in_a_long_run -- --ignored --nocapture`; `CONSERVATION_SEED`, `_RUNS` and `_STEPS` change it |
+| Lists for BDS, each with what it leads to here | `cargo test -p unastar --lib write_down_what_the_steps_lead_to -- --ignored --nocapture`; `CONSERVATION_OUT` is the folder, `CONSERVATION_LIST` plays a list from a file instead |
+
+It does not play brewing, looms, smithing, bows, endermen, creative mode, real storage or a kill of the server; the tests of
+the autosave have kills. A reload leaves items on the ground as they are, since they are not saved at all, and mobs somebody
+rides or leads. The test holds the despawn timer back and does not count loot, tools or experience. It breaks blocks with the event an approved break
+sends, and moves players by `/tp`, not by movement input. The generator does not see what its steps lead to, so part of them
+do nothing; the end of a run says how many of each kind could be done.
+
+### Item paths of other branches
+
+The lists have steps for them already. A server without the feature refuses the summon, and the steps find nobody; they work
+from the merge on that brings it. None was in `join/wave-3` when this was written.
+
+| Path | Steps | Left to do when it is joined |
+|---|---|---|
+| Villager trades (#175) | A farmer; `use-on`, then `trade 0` to `2`, paid from the inventory from the offers the server sent | Nothing. Lost payment alone looks like a trade's price to the count; the engine refuses it (`a_trade_that_leaves_its_output_is_refused`) |
+| Mount chests (#169, #174) | A tame donkey gets a chest and a saddle, is ridden and opened | A slot the count misses shows as a loss: add its component to `census.rs` |
+| Chest boats, hopper minecarts (`feat/vehicles-2`) | Boat ridden and opened, minecart opened, both beside items on the ground | The same |
+| Mob buckets (#153, #177) | An axolotl is taken with a water bucket and put down again | Fish have no steps: they need water in the room |
+| Hives (#179) | Bottles and shears on a full hive; a honey bottle counts as its bottle | Honeycomb is not counted |
+| Command and structure block copies (`feat/operator-blocks`) | None | Creative operators copy on purpose, so there is nothing to conserve. Whether anybody else gets such a copy needs a test of its own |
+
+## The same steps on BDS
+
+[Decision 0111](../decisions/0111-switch-exploits-off-by-default-never-allow-force-op.md) wants the glitches BDS really has
+found by a machine: the same lists played on both servers, and every item counted afterwards. Our half and the file are
+there, BDS's half is not.
+
+### The file
+
+`seed-7.steps` starts with `format 1`, `seed 7` and `players Player1 Player2 Player3`. Every other line is `TICK WHO ACTION`;
+empty lines and lines with `#` mean nothing. Ticks never go back, and lines of one tick are sent in their order within one
+server tick. `server` is the console: its lines set the room up and have ticks to themselves. A list for both servers acts
+every fourth tick, so that a client has heard of one step before the next. In it who left stays away for 20 seconds or more,
+one player at a time, and does nothing for 4 seconds after its `join`.
+The last line, `server settle`, comes when everything has come to rest.
+
+A client looks up what a step names in what its server told it, and leaves the step out if it finds nothing. Our server's
+half does the same, in `requests.rs`.
+
+| Action | Meaning | In `bds-sweep-client` |
+|---|---|---|
+| `run /COMMAND` | The player, an operator, sends a command | A script line with the command |
+| `click X Y Z FACE` | Use the held item on a block | `use-on X Y Z FACE` |
+| `hit X Y Z` | Begin to break a block and stop | `action start` and `action abort` in one input |
+| `break X Y Z` | The block is broken now | `mine X Y Z FACE PREDICT`, but BDS takes its time: give Haste 255, begin earlier, and measure how much |
+| `use-on NAME`, `attack NAME` | Use the held item on, or hit, the mob with that name tag | `interact-named`, `attack-named` |
+| `use`, `finish-use`, `let-go` | Item use in the air, and the two kinds of release | `use`, `consume`, `release-item` |
+| `select N` | Hold hotbar slot N | `select N` |
+| `close` | Close the open screen | `close-inventory` closes any window it saw open |
+| `respawn` | If dead, come back | Missing as an order: the client does it by itself at once |
+| `leave` | Disconnect | `quit`, which ends the process |
+| `join` | Log in again | **Missing** |
+| `open` | Open the inventory, or that of the ridden mob | **Missing**; `drop`, `craft` and `equip-*` do it inside |
+| `request PART ; PART` | One item stack request | **Missing** in general; `craft` (2 x 2), `enchant-*`, `equip-*` and `drop` are fixed ones |
+| `trade N` | Take offer N once and pay from the inventory | **Missing**, with reading the offers |
+| `swap-old A B`, `claim-old A B` | An old inventory transaction that swaps two slots, or only claims to have got B | **Missing** |
+
+The parts of a request are `take N FROM TO`, `place N FROM TO`, `swap A B`, `drop N FROM`, `consume N FROM`,
+`craft RECIPE TIMES`, `grind SLOT` (naming the id of the stack in it), `rename NAME` and `offer N` (of the enchanting table's
+last three). N may be `all`. A slot is `CONTAINER:SLOT`, with `!ID` behind it if the stack id is made up; `first:ITEM` is the
+first of the 36 main slots with at least N of the item, `free` the first empty one. The id of a slot is the one the server
+gave, 0 if it is empty, and the request's own if the request changed it before. The containers are the protocol's:
+
+| Word | Container | Word | Container |
+|---|---|---|---|
+| `inv` | hotbar and inventory in one | `furnace-input`, `-fuel`, `-output` | furnace ingredient, fuel, result |
+| `hotbar`, `inventory` | each alone | `anvil`, `anvil-more` | anvil input, material |
+| `cursor`, `armor`, `offhand` | the same | `grindstone`, `grindstone-more` | grindstone input, additional |
+| `grid` | crafting input | `enchanting`, `lapis` | enchanting input, material |
+| `chest`, `barrel`, `shulker` | level entity, barrel, shulker box | `created` | created output |
+
+### What BDS's half needs
+
+1. **Three players from one script.** `bds-sweep-client` refuses `--script` together with `--also`, and lockstep takes its
+   lines from the Endstone plugin. `order_probe` has what is wanted, three players in one process and `TICK PLAYER ACTION`
+   lines whose order it keeps, but few actions. Either gives a script to the clients of the first, or the orders to the second.
+2. **The missing orders above.** They need a client that remembers more than now: the slots of whatever window is open, its
+   own slots after an `ItemStackResponse` (today only the enchanting table's), the recipe ids of `CraftingData` by name
+   (never read today) and the offers of `UpdateTrade`.
+3. **`join` after `leave`** within one process, with the same identity (`--uuid` keeps it across logins). BDS keeps a player for
+   about 10 seconds after its connection went and refuses a second login from one address within about 6.
+4. **The console**: `bds_runtime.Bds.command` types a line, and the client's tick has to reach the script that does. Or the first
+   player sends them; it is an operator.
+5. **The end state.** Stop BDS, then read its world: `leveldb_read.py` and `le_nbt.py` read every record, and
+   `examples/bds_actor_records.rs` prints the actors. Items are in the players' records, the block actors and the item and mob
+   actors. The result has the lines of our `seed-7.unastar.tsv`: `item`, name, count, place (`player Player1`,
+   `block 3 64 3`, `blocks`, `ground`, `air`, `on minecraft:pig`), then `mob`, name, count, and `command`, how often each command
+   of the console did something. An item in an item counts for the place of the outer one.
+
+To measure first, because a wrong guess spoils every list: whether a click counts a tick after the `/tp` that brought the
+player there, whether a stack request counts in the tick of the `open` before it, and whether `/tickingarea` has the room's
+chunk loaded when the set-up fills it.
+
+### Reading the result
+
+- Compare `matter` (what recipes keep) before items, and all places together before single ones.
+- The servers draw different random numbers: loot, barter, trades, where items fall and who picks them up, where mobs go. So
+  one difference is a lead, not a finding. Play a list three times on BDS; what BDS's own runs differ by is noise.
+- `keep` and `unless` commands give more or less depending on what happened: subtract by the `command` lines.
+- BDS may destroy items that lie near an explosion, which our server does not do. That is a question of its own, not a glitch.
+- More of something on BDS than went in is what we look for, whatever our server says. Shorten the list by hand while it still
+  shows, keep it as a file, and give it an entry in the register of
+  [decision 0114](../decisions/0114-choose-rules-and-protection-not-single-switches.md). More of something on our server is a
+  bug, and its list a test.
+
+## Closed
+
+| Case | What happened | BDS too? | Test |
+|---|---|---|---|
+| One account logged in twice | Both sessions got the whole inventory, armour and ender chest | Unknown, D10 | `account_lease.rs`, `an_account_belongs_to_one_session_at_a_time` |
+| Reconnecting before the leave save is written | The record read was the old one: what was put away since doubled, what was picked up was lost | Unknown, D10, D3 | `a_leavers_account_stays_taken_until_its_save_is_written` |
+| A request into a container window that has no slots any more (the chunk unloaded, a double chest lost its other half) | The server stopped, and everything since the last save doubled or was lost | Unlikely, D13 | `a_window_whose_block_is_gone_takes_and_gives_nothing`, `a_request_into_the_window_of_an_unloaded_chest_stops_nothing` |
+| A deadly potion | It dropped with the inventory of its drinker and left a bottle as well | Possible, D14 | `a_deadly_potion_is_used_up` |
+| Two endermen that choose one block in a tick | Both got it; putting two blocks in one place lost one | Unlikely, D19 | `endermen_that_chose_the_same_block_do_not_both_get_it` |
+| A mob killed in the tick it picks an item up | The item went with the body | Unknown, D19 | `a_mob_killed_since_it_chose_an_item_leaves_it` |
+| A mob saved with an item it is about to put on, or a piglin that owes a trade | Both were gone after loading | Unknown, D11 | `what_a_mob_has_between_its_hands_is_saved_with_it` |
+| A jukebox nobody used since the server started | Its disc was gone when it broke | Unlikely, D16 | `a_jukebox_gives_its_disc_back_after_a_restart` |
+| A flower pot that breaks | Its plant was gone | Unlikely, D16 | `a_flower_pot_gives_its_plant_back` |
+| A chest that a piston moves is blown up | It was gone with all it held; now a blast leaves a block in motion, which lands | Unknown, D21 | `a_chest_in_motion_outlasts_a_blast` |
+| A piston lets a block down on a mob | It pushed the mob through the floor, and the mob fell out of the world with what it carried. Found by the long runs from seeds 100, 104, 107, 109 and 110. Now the push ends at the blocks in its way | Unknown | `a_piston_pushes_no_mob_through_the_floor` |
+| A mob beside a wall that was saved, summoned or teleported there | Its position is a 32-bit float, which can put it further into the wall than the collision tolerated, so it walked through. Found from seed 102 | Unlikely | `a_mob_at_a_wall_does_not_leave_through_it` |
+| A connection task that panics | The player stayed in the world and its account taken until a restart; now its end is reported like any other | No | `a_connection_task_that_panics_still_says_goodbye` |
+| A server that stops before the mobs of a loaded chunk were restored | Their records were deleted, with what they carry. Closed by the autosave, which writes waiting actors back | Unknown | `stored_mobs_waiting_to_be_restored_are_not_deleted` |
+| A request that leaves some of what a craft, a station or a trade made | The rest was gone; now the request is refused and nothing changes | Possible, D15 | `a_craft_that_leaves_some_of_its_output_changes_nothing`, `a_trade_that_leaves_its_output_is_refused` |
+
+## Open
+
+| Case | What happens | What to do |
+|---|---|---|
+| Items and experience on the ground, falling blocks, arrows and other projectiles when the server stops | Lost. While only their chunk is unloaded they stay in memory, and items go on ageing | `snapshot_chunks` in `entity/mob/persistence` picks actors with `MobKind` or `LeashKnot`. Let it pick these too, each with its own encoder, despawn them with their chunk as mobs are, and restore them by identifier in `restore_actors_of_chunk`, which keeps them as foreign records today. Measure BDS's records first (D11) |
+| A player leaves, then the server is killed | The leave saves the player alone. An item it took from a chest or was handed since the last pass is there twice, one it put away is gone, until the next pass has ended: a minute at most, and decision 0073 says so. `what_a_leaver_put_away_or_took_is_stored_once_after_the_next_pass` holds; the same test with the kill at once is ignored, as it fails | A leave copies the changed chunks and the other players in its own tick, as the closing tick of a pass does, at most once every few seconds so that joining and leaving is no load. The account's lease is given back when those writes ended (D12) |
+| A kill during a pass or the final save | A few ticks in which chunks and players differ | Accepted and described by decision 0073 (D8) |
+| The leave save fails (full disk) | The player is despawned with the old record on disk, so its next join starts from that | Keep the record in memory by account, try again with every autosave pass, and give it to the next join before the stored one |
+| `players.save_on_disconnect = false` | The next join starts from the last autosave or shutdown | Drop the setting, or name the consequence beside it |
+| A block that a piston moves when the server stops or its chunk unloads | It stays a moving block, and a chest keeps its contents where nobody gets at them | When a chunk loads, turn each `MovingBlock` actor into its `movingBlock` state and put its `movingEntity` there; `Pistons::end_due` already leaves such a cell alone. Needs a block state from its tag, the inverse of `block_actors::block_tag` (D17) |
+| A mob that turns into another one | A saddle is gone, and so is picked-up equipment where the pack does not ask to keep it (stray to skeleton) | Follows the pack as far as it says; measure D18 before changing it |
+| A container window of a player that walks away | It stays open at any distance while the chunk is loaded. Nothing doubles, but items travel | Measure the distance (D13) |
+| Stored smelting experience, a brewing stand's fuel | Gone when the block breaks | Measure D20 |
+
+## Sound, by reading
+
+| Case | Why |
+|---|---|
+| Two players, one stack in a container | Requests run one after the other, and each names the stack by an id (`two_players_taking_one_stack_get_it_once`) |
+| A container that goes in the tick of a request | Its windows close before its contents drop (`a_chest_that_goes_in_the_tick_of_a_request_gives_its_items_once`) |
+| Two clicks or players on one saddle, sheep, bowl or bucket | One authored interaction a mob and tick; a death applies pending groups before it rolls its loot (`a_pig_clicked_twice_in_a_tick_has_one_saddle`) |
+| Two players and one fish, one lead, one item on the ground, one arrow | The first one takes the actor away or empties its stack at once |
+| Placing or breaking twice in one tick | The block and the stack are checked again when the event is committed |
+| Hoppers, droppers and dispensers on one stack | They run one after the other on the live slots |
+| Dying or leaving with a window open | Cursor, grid and station slots drop or are saved with the rest (`a_player_that_leaves_with_a_window_open_keeps_what_was_in_it`) |
+| Copying books, banners and shulker boxes | The original stays or is consumed on the server's count, whatever the client claims |
+| Several enchantments or anvil uses in one packet | Each pays from what the one before left |
+| The old inventory transaction | Outside creative it may only move what the touched slots hold |
+| A mob saved with two chunks | Its unique id is restored once |

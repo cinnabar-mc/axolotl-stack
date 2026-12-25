@@ -160,10 +160,15 @@ impl ItemStack {
         &self.enchantments
     }
 
-    /// Level of `enchantment` on this stack (0 when absent).
+    /// The level `enchantment` acts with on this stack (0 when absent). Item
+    /// NBT can hold any number, and a creative client writes its own, so a
+    /// level counts at most as the enchantment's highest vanilla one;
+    /// [`Self::enchantments`] has what is stored.
     #[inline]
     pub fn enchantment_level(&self, enchantment: Enchantment) -> u8 {
-        self.enchantments.level(enchantment)
+        self.enchantments
+            .level(enchantment)
+            .min(enchantment.max_level())
     }
 
     /// This stack as stored in a slot: empty stacks are normalised to

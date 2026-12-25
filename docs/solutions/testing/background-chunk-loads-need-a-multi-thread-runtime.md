@@ -22,6 +22,9 @@ then call `server.tick()` in a loop.
   (`background_runtime`); otherwise background work goes to a small shared private runtime.
 - Tests that need terrain wait for it by condition with a deadline (tick, sleep a millisecond,
   check), never for a fixed number of ticks: the loads finish on other threads.
+- "Nothing arrived for 40 ms" is not a condition either. That test passed on Linux and failed on a busy
+  Windows runner, because the loads were still queued. Wait for the state the test is about (every
+  column of the view loaded and encoded), and only then start the clock of what it measures.
 
 ## Where it lives
 

@@ -157,12 +157,12 @@ impl Harness {
         std::iter::from_fn(|| self.rx.try_recv().ok().map(|p| p.data)).collect()
     }
 
-    /// Kill `mob`: punched by the player with one health left, or by a
-    /// damage without an attacker.
+    /// Kill `mob`: punched by the player with less health left than a punch
+    /// deals through any armour, or by a damage without an attacker.
     fn kill(&mut self, mob: Entity, by_player: bool) {
         let player = self.player;
         let world = self.world();
-        world.get_mut::<Health>(mob).unwrap().current = 1.0;
+        world.get_mut::<Health>(mob).unwrap().current = 0.1;
         if by_player {
             let feet = world.get::<Position>(mob).unwrap().0;
             world.get_mut::<Position>(player).unwrap().0 =

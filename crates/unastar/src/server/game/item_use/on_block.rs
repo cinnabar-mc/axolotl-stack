@@ -34,7 +34,9 @@ use crate::server::game::block_update::world_changed;
 use crate::server::game::blocks::{block_at, set_block, write_block};
 use crate::server::game::copper::{self, Scrape};
 use crate::server::game::durability::wear_held_predicted;
+use crate::server::game::growth;
 use crate::server::game::types::BlockRegistryResource;
+use crate::server::game::utility::announce_campfire;
 
 /// The bottom face of a block click (protocol order).
 const DOWN: u8 = 0;
@@ -89,9 +91,13 @@ pub fn use_on_block(world: &mut World, player: Entity, clicked: IVec3, face: u8)
         "minecraft:honeycomb" => wax(world, &ctx),
         id if is_fire_starter(id) => ignite(world, &ctx),
         "minecraft:bone_meal" => fertilize(world, &ctx),
+        "minecraft:firework_rocket" => launch_rocket(world, &ctx),
         "minecraft:bucket" => fill_bucket(world, &ctx),
         "minecraft:water_bucket" | "minecraft:lava_bucket" | "minecraft:powder_snow_bucket" => {
             empty_bucket(world, &ctx)
+        }
+        id if super::fish_bucket::is_fish_bucket(id) => {
+            super::fish_bucket::empty(world, player, slot, &stack, [clicked, ctx.target()])
         }
         _ => false,
     }
@@ -201,6 +207,18 @@ fn use_one(world: &mut World, ctx: &Use) {
     if world.get::<GameMode>(ctx.player) != Some(&GameMode::Creative) {
         set_slot(world, ctx.player, ctx.slot, ctx.stack.grow(-1));
     }
+}
+
+/// Firework rocket: one flies up from the clicked face
+/// (`entity::projectile::firework`).
+fn launch_rocket(world: &mut World, ctx: &Use) -> bool {
+    use crate::entity::projectile::firework::launch_from_block;
+    if !launch_from_block(world, ctx.stack, ctx.clicked, face_offset(ctx.face)) {
+        return false;
+    }
+    use_one(world, ctx);
+    answer(world, ctx);
+    true
 }
 
 /// Hoe: grass, dirt and dirt paths become farmland, coarse dirt and rooted
@@ -527,68 +545,60 @@ fn ignite(world: &mut World, ctx: &Use) -> bool {
     true
 }
 
-/// The actor data of a campfire lit or put out, as BDS sends it to the
-/// block's viewers (`{BlockEntityVersion, ItemTime1-4, id, x, y, z}`, all 0
-/// but the id and position; `tools/bds-sweep/scripts/containers-flint.txt`,
-/// `tool-use.txt`).
-fn announce_campfire(world: &World, pos: IVec3) {
-    use std::collections::HashMap;
-    use zuri_nbt::{NBTTag, tag};
-    let mut fields: HashMap<String, NBTTag> = HashMap::new();
-    fields.insert("id".into(), NBTTag::String(tag::String("Campfire".into())));
-    for (name, value) in [
-        ("BlockEntityVersion", 0),
-        ("ItemTime1", 0),
-        ("ItemTime2", 0),
-        ("ItemTime3", 0),
-        ("ItemTime4", 0),
-        ("x", pos.x),
-        ("y", pos.y),
-        ("z", pos.z),
-    ] {
-        fields.insert(name.into(), NBTTag::Int(tag::Int(value)));
-    }
-    let Ok(actor) =
-        crate::world::block_entity::BlockEntity::from_bedrock_compound(tag::Compound(fields))
-    else {
-        return;
-    };
-    let packet = jolyne::valentine::McpePacket::from(jolyne::valentine::BlockActorDataPacket {
-        block_position: jolyne::valentine::types::BlockPos {
-            x: pos.x,
-            y: pos.y,
-            z: pos.z,
-        },
-        actor_data_tags: actor.network_nbt().clone(),
-    });
-    let (cx, cz) = crate::world::ecs::world_to_chunk_coords(pos.x, pos.z);
-    let Some(viewers) = world
-        .get_resource::<crate::world::ecs::ChunkManager>()
-        .and_then(|chunks| chunks.get_by_coords(cx, cz))
-        .and_then(|chunk| world.get::<crate::world::ecs::ChunkViewers>(chunk))
-    else {
-        return;
-    };
-    for viewer in viewers.iter() {
-        if let Some(session) = world.get::<crate::entity::components::PlayerSession>(viewer) {
-            let _ = session.send(packet.clone());
-        }
-    }
-}
-
 /// Growth stages a crop with `growth` 0..=7 advances by from bone meal.
 fn bone_meal_growth(rng: &mut impl Rng) -> i32 {
     rng.gen_range(2..=5)
 }
 
-/// Bone meal: grow a crop or stem by 2-5 stages, a sweet berry bush by one,
-/// or plant grass and flowers around a grass block.
+/// Bone meal: grow a crop or stem by 2-5 stages, or plant grass and flowers
+/// around a grass block; everything else grows by [`growth::bone_meal`].
 fn fertilize(world: &mut World, ctx: &Use) -> bool {
-    let grown = if ctx.block.has_tag("minecraft:crop")
+    let grown = grow_clicked(world, ctx);
+    if grown {
+        use_one(world, ctx);
+    }
+    grown
+}
+
+/// Bone meal on the block at `pos` with no player (a dispenser's); whether
+/// something grew.
+pub(crate) fn grow(world: &mut World, pos: IVec3) -> bool {
+    let Some(registry) = world
+        .get_resource::<BlockRegistryResource>()
+        .map(|r| r.0.clone())
+    else {
+        return false;
+    };
+    let Some(state) = block_at(world, (pos.x, pos.y, pos.z)) else {
+        return false;
+    };
+    let Some(block) = registry.get_by_runtime_id(state) else {
+        return false;
+    };
+    let ctx = Use {
+        player: Entity::PLACEHOLDER,
+        slot: 0,
+        stack: &ItemStack::EMPTY,
+        registry: &registry,
+        clicked: pos,
+        face: DOWN,
+        state,
+        block,
+    };
+    grow_clicked(world, &ctx)
+}
+
+/// What bone meal does to the clicked block; whether it is used up.
+fn grow_clicked(world: &mut World, ctx: &Use) -> bool {
+    if let Some(used) = growth::bone_meal(world, ctx.clicked, ctx.state) {
+        return used;
+    }
+    if ctx.block.has_tag("minecraft:crop")
         || matches!(
             ctx.block_name(),
             "minecraft:melon_stem" | "minecraft:pumpkin_stem"
-        ) {
+        )
+    {
         let Some(StateValue::Int(growth)) = ctx.block.state_value(ctx.state, "growth") else {
             return false;
         };
@@ -605,21 +615,6 @@ fn fertilize(world: &mut World, ctx: &Use) -> bool {
         };
         set_block(world, ctx.clicked, state, false);
         true
-    } else if ctx.block_name() == "minecraft:sweet_berry_bush" {
-        let Some(StateValue::Int(age)) = ctx.block.state_value(ctx.state, "growth") else {
-            return false;
-        };
-        let Some(state) = (age < 3)
-            .then(|| {
-                ctx.block
-                    .with_state_value(ctx.state, "growth", StateValue::Int(age + 1))
-            })
-            .flatten()
-        else {
-            return false;
-        };
-        set_block(world, ctx.clicked, state, false);
-        true
     } else if ctx.block_name() == "minecraft:grass_block"
         && ctx.is_air(world, ctx.clicked + IVec3::Y)
     {
@@ -627,11 +622,7 @@ fn fertilize(world: &mut World, ctx: &Use) -> bool {
         true
     } else {
         false
-    };
-    if grown {
-        use_one(world, ctx);
     }
-    grown
 }
 
 /// Grass block bone meal: 128 random walks from the block above, each up

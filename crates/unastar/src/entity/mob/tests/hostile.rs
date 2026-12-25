@@ -230,11 +230,7 @@ fn the_armor_stand_is_refused_until_its_native_class_behaviour_exists() {
 #[test]
 fn non_living_actors_are_refused_instead_of_spawned_as_mobs() {
     let mut h = harness(2, Difficulty::Easy);
-    for identifier in [
-        "minecraft:cushion",
-        "minecraft:lightning_bolt",
-        "minecraft:fireworks_rocket",
-    ] {
+    for identifier in ["minecraft:cushion", "minecraft:lightning_bolt"] {
         let world = h.world();
         let reason = world
             .resource::<MobRegistry>()
@@ -552,10 +548,14 @@ fn fire_immune_mobs_ignore_exactly_the_fire_causes_bds_ignores() {
                 "{name}"
             );
         } else {
-            // Fails on every mob, fire-immune or not: not about fire.
+            // Fails on every mob, fire-immune or not: suffocation, which
+            // hurts no mob that breathes water.
             fails_everywhere.push(name);
-            assert_eq!(ours_wither, ours_control, "{name}");
-            assert_eq!(ours_pigman, ours_control, "{name}");
+            assert_eq!(
+                (ours_wither, ours_pigman, ours_control),
+                (0.0, 0.0, 0.0),
+                "{name}"
+            );
         }
         world.despawn(wither);
         world.despawn(pigman);
@@ -630,7 +630,8 @@ fn hurt_mobs_target_the_mob_that_hurt_them() {
                 knockback_power: KnockbackPower::DEFAULT,
             },
         );
-        assert_eq!(applied, 1.0, "{identifier}");
+        // The husk's own armour takes a little of it.
+        assert!(applied > 0.0, "{identifier}");
         h.ticks(1);
         assert_eq!(
             h.world().get::<AttackTarget>(mob),

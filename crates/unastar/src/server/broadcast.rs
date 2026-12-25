@@ -21,6 +21,7 @@ use crate::entity::components::{
     GameMode, Player, PlayerSession, Position, Rotation, RuntimeEntityId, SpatialChunk,
 };
 use crate::entity::player_life::actor_data::{PlayerActorData, full_actor_data};
+use crate::server::game::client_packets::permissions::Access;
 use crate::world::ecs::PlayerDespawnedEvent;
 
 /// Spatial hash grid for efficient neighbor lookups.
@@ -75,8 +76,8 @@ pub(crate) fn add_player_game_type(game_mode: GameMode, explicit: bool) -> Enums
 /// Builds an AddPlayer packet for broadcasting a player to others: its
 /// feet position (BDS 1.26.51's `AddPlayer` carries the feet, not the eyes
 /// every other player packet carries), its whole actor data as its viewers
-/// last received it (`player_life::actor_data::full_actor_data`) and its
-/// game type (`server::player_view`).
+/// last received it (`player_life::actor_data::full_actor_data`), the item
+/// it holds and its game type (`server::player_view`).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn build_add_player_packet(
     runtime_id: i64,
@@ -87,7 +88,8 @@ pub(crate) fn build_add_player_packet(
     player_game_type: EnumsGameType,
     actor_data: &PlayerActorData,
     game_mode: GameMode,
-    operator: bool,
+    access: Access,
+    carried_item: CerealizerNetworkItemStackDescriptorSerializedData,
 ) -> AddPlayerPacket {
     let entity_data = SynchedActorDataCopyableDataList {
         data: full_actor_data(name, actor_data),
@@ -111,17 +113,15 @@ pub(crate) fn build_add_player_packet(
             y: rotation.yaw,
         },
         y_head_rotation: rotation.yaw,
-        carried_item: CerealizerNetworkItemStackDescriptorSerializedData::default(),
+        carried_item,
         player_game_type,
         entity_data,
         synched_properties: PropertySyncData::default(),
         // The player's own abilities, as its UpdateAbilities carries them
         // (BDS 1.26.51 `protocol_probe.py relay`: an operator's AddPlayer
         // has its operator abilities).
-        abilities_data: crate::server::game::join::abilities_packet(
-            runtime_id, game_mode, operator,
-        )
-        .data,
+        abilities_data: crate::server::game::join::abilities_packet(runtime_id, game_mode, access)
+            .data,
         actor_links: vec![],
         device_id: "".into(),
         build_platform: EnumsBuildPlatform::Unknown,
@@ -129,7 +129,7 @@ pub(crate) fn build_add_player_packet(
 }
 
 /// Builds a RemoveActor packet for despawn broadcasting.
-fn build_remove_actor_packet(runtime_id: i64) -> RemoveActorPacket {
+pub(crate) fn build_remove_actor_packet(runtime_id: i64) -> RemoveActorPacket {
     RemoveActorPacket {
         target_actor_id: ActorUniqueId {
             actor_unique_id: runtime_id,
@@ -280,8 +280,8 @@ pub fn broadcast_block_updates(
 // =============================================================================
 
 use crate::entity::components::{
-    ActorViewers, FallingBlock, ItemEntityStack, ItemOwner, OnGround, PhysicsBody, RuntimeId,
-    Velocity,
+    ActorViewers, Caught, FallingBlock, ItemEntityStack, ItemOwner, OnGround, PhysicsBody,
+    RuntimeId, Velocity,
 };
 use crate::server::game::types::ItemRegistryResource;
 use jolyne::valentine::types::{EnumsActorEvent, MoveActorAbsoluteData};
@@ -314,7 +314,7 @@ fn actor_spawn_packet(
     runtime_id: i64,
     wire_position: glam::DVec3,
     velocity: glam::DVec3,
-    item: Option<(&ItemEntityStack, &ItemOwner)>,
+    item: Option<(&ItemEntityStack, &ItemOwner, bool)>,
     falling: Option<&FallingBlock>,
     body: &PhysicsBody,
     items: &crate::registry::ItemRegistry,
@@ -359,7 +359,7 @@ fn actor_spawn_packet(
             ..Default::default()
         }));
     }
-    let (stack, owner) = item?;
+    let (stack, owner, is_from_fishing) = item?;
     let item = crate::server::game::item_descriptor(&stack.0, items, block_ids)?;
     Some(McpePacket::from(AddItemActorPacket {
         target_actor_id: ActorUniqueId {
@@ -380,7 +380,7 @@ fn actor_spawn_packet(
                 }),
             }],
         },
-        is_from_fishing: false,
+        is_from_fishing,
     }))
 }
 
@@ -388,7 +388,7 @@ fn actor_spawn_packet(
 /// its send range (`entity::send_range`), and stream its movement to them.
 ///
 /// New viewers get the spawn packet (`AddItemActor` for items, `AddActor`
-/// for falling blocks and experience orbs), players out of range get
+/// for falling blocks, evocation fangs and experience orbs), players out of range get
 /// `RemoveActor` a tick later, and existing viewers get
 /// `MoveActorAbsolute` + `SetActorMotion` when the position or velocity
 /// changed and `ActorEvent(UpdateStackSize)` (event 69) when a merge or
@@ -410,13 +410,18 @@ pub fn sync_actor_viewers(
             &PhysicsBody,
             &mut ActorViewers,
             Option<&ItemEntityStack>,
-            Option<&ItemOwner>,
+            (Option<&ItemOwner>, Has<Caught>),
             Option<&FallingBlock>,
             Option<(
                 &crate::entity::xp_orb::XpOrb,
                 &crate::entity::components::Rotation,
                 &mut crate::entity::mob::net::network::MobNetState,
                 Option<&crate::entity::mob::components::BandwidthOptimization>,
+            )>,
+            Option<(
+                &crate::entity::evocation_fang::EvocationFang,
+                &crate::entity::components::Rotation,
+                &crate::entity::EntityMetadata,
             )>,
         ),
         // Mobs replicate through `entity::mob::net::network::sync_mob_viewers`.
@@ -449,9 +454,10 @@ pub fn sync_actor_viewers(
         body,
         mut viewers,
         stack,
-        owner,
+        (owner, caught),
         falling,
         orb,
+        fang,
     ) in actors.iter_mut()
     {
         let desired = candidates.in_range_of(position.0, None);
@@ -556,16 +562,29 @@ pub fn sync_actor_viewers(
         }
 
         if !changes.fresh.is_empty()
-            && let Some(spawn) = actor_spawn_packet(
-                runtime_id.0,
-                wire_position,
-                velocity.0,
-                stack.zip(owner),
-                falling,
-                body,
-                &items.0,
-                config.0.block_network_ids,
-            )
+            && let Some(spawn) = fang
+                .map(|(_, rotation, metadata)| {
+                    McpePacket::from(crate::entity::evocation_fang::add_actor_packet(
+                        runtime_id.0,
+                        wire_position,
+                        rotation,
+                        metadata,
+                    ))
+                })
+                .or_else(|| {
+                    actor_spawn_packet(
+                        runtime_id.0,
+                        wire_position,
+                        velocity.0,
+                        stack
+                            .zip(owner)
+                            .map(|(stack, owner)| (stack, owner, caught)),
+                        falling,
+                        body,
+                        &items.0,
+                        config.0.block_network_ids,
+                    )
+                })
         {
             for viewer in changes.fresh {
                 if let Ok((_, session, _)) = sessions.get(viewer)

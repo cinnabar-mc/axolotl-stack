@@ -39,7 +39,7 @@ defaults.
 All defaults, including both samples, enable Xbox Live authentication with
 `server.online_mode = true`. Offline mode requires an explicit `false`.
 Unknown keys in the root, server, world (including bounds and generator variants),
-players, spawn-rule, and spawn-location tables are rejected rather than silently
+gameplay, autosave, players, spawn-rule, and spawn-location tables are rejected rather than silently
 ignored. Enumerated values parse strictly: `server.default_gamemode` must be one of
 `survival`, `creative`, `adventure` or `spectator` (lower case), like `difficulty`
 and `block_network_ids`, so a typo is a load error instead of silent survival.
@@ -65,19 +65,36 @@ Player storage remains configured separately under `[players]`.
 
 ## Client input limits
 
-Each joined session has its own bounded queue of decoded packets (512 packets), so at
-most `max_players × 512` packets wait for the tick loop. That bound is a packet count,
-not bytes, and about four times the old shared channel's `max_players × 128`. The
+Each joined session has its own bounded queue of decoded packets (512 packets). The
 tick loop applies at most 64 packets per session per tick, oldest first, and leaves
 the rest queued for the next tick, so a legitimate burst is delayed, never dropped
 or reordered. The session that goes first rotates each tick, so no session always
-wins a race decided within one tick (a shared chest slot, a contested block). A network task that finds its own queue full (the client has kept
-sending faster than the budget for several ticks) closes its own connection with a
-`Disconnect` (reason `Kicked`, "Too many packets.") so the player and the operator can
-see why; other sessions' queues are unaffected. When a session leaves, the packets routed in that
+wins a race decided within one tick (a shared chest slot, a contested block). When a session leaves, the packets routed in that
 tick are applied by the game tick before the player is saved and despawned; what it
 still had queued beyond that tick's budget is dropped (the count is logged at debug),
 since the client has gone and there is no prediction left to keep in step.
+
+An account plays in one session at a time. A join leases the account before it reads the player's record, and the
+tick loop gives it back once the leaving player is saved and despawned. Until then another login with that account
+is refused with a `Disconnect` (reason `Loggedinotherlocation`), also right after a lost connection
+([decision 0113](../../docs/decisions/0113-lease-an-account-to-one-session.md)).
+
+Queued packets are also bounded in bytes (`network/inbound.rs`,
+[decision 0078](../../docs/decisions/0078-bound-inbound-memory-by-decoded-size.md)). Before a
+packet is decoded, its session is charged the most memory it can decode to (48 bytes per
+wire byte), and the charge is held until the game tick that applied it is over. A session
+has 4 MiB of its own and may take up to 96 MiB of the 256 MiB all sessions share. With RakNet's
+and jolyne's limits and what is kept of the login and of changed skins, that is at most about 120 MiB for a joined
+session, 17 MiB before its login is answered, and `max_players × 22 MiB + 438 MiB` for the
+server. Outbound queues and what a handler allocates are not counted. The limits are constants,
+not settings.
+
+A session whose queue is full or that has no room stops reading; it keeps sending and stays
+connected, so a slow tick delays players instead of disconnecting them. Two things no honest
+client does end the connection with a `Disconnect`: sending 512 packets more than 64 per 50 ms of
+real time (reason `Kicked`, "Too many packets."), and a packet over 2 MiB (reason `Badpacket`,
+"Packet too large."; a split-screen guest's login may be 3.5 MiB, like any batch). A client that keeps sending to a session that does not read is
+dropped by RakNet at 2 MiB or 1,024 messages.
 
 `PlayerAuthInput` is rejected whole (the player stays where it was) when its
 position, rotation, head yaw or move vector is not finite.
@@ -124,10 +141,10 @@ A client can seek these out, so they cover about one tick of movement (1.5
 blocks horizontally, 4 vertically) and never pass through a block the
 simulation reproduces; beyond that the copy judges the input:
 - inputs near blocks with movement rules the simulation does not reproduce
-  yet: falling water, flowing lava, beds and powder snow (`MotionTable`, both
+  yet: falling water, flowing lava and powder snow (`MotionTable`, both
   block layers; `Block::confirmed`). Water sources and flowing water, bubble
   columns, ladders, vines and the climbing plants, scaffolding, sweet berry
-  bushes, honey, soul sand, slime, cobwebs, ice and lava sources are judged:
+  bushes, honey, soul sand, slime, beds, cobwebs, ice and lava sources are judged:
   the movement differential (`tools/movement-diff`) matches BDS on them;
 - depth strider near water, swift sneak while sneaking, soul speed near soul
   sand or soil;
@@ -143,18 +160,23 @@ Two more cases are covered:
 - The first input after joining or respawning is trusted when it is within 2
   blocks of the spawn point.
 
-Where the simulation moves the copy by a rule no BDS run confirms
+Where the simulation does not know or not yet follow BDS's rule for a height
 (`Changes::unconfirmed`), the input is judged all the same, but the copy first
 follows the client's height and vertical speed as far as the rules in question
 can take them (`movement::authority::follow`). A client gains nothing by
 repeating a false one: `a_dishonest_swimmer_gains_nothing_by_repeating` and its
 neighbours in `unastar-rules` try 400 inputs each. The cases:
 - a swimmer holding the jump key;
-- a swimmer in the water at the surface, from the input its head leaves it
-  until it sprints no more, stands or dives;
-- a body in a bubble column faster than the BDS runs show (0.638 a tick up,
-  0.674 in the top block, 0.3 down, 0.275 in the top block), in two columns
-  side by side, or in one with neither a column nor air above it.
+- a swimmer that has come up to the surface, until it stops swimming there, and
+  again once its eyes are under: BDS goes by the look two inputs earlier, which
+  the simulation does not know.
+
+Whatever the blocks around it, the copy's position and velocity stay numbers: a
+tick that works out anything else is a bug, logged as an error, and the copy
+keeps its last ones (`movement::step`, `Changes::not_finite`). A player's saved
+record never holds a number that is not finite either, and one that does (saved
+by an older server) loads with a new player's number there, or without a
+position, which puts the player at the spawn point (`PlayerData::mend`).
 
 A situation leaves the trusted list only with a BDS run of the sweep client that
 covers it without corrections. The movement replays in `entity/player_life/tests/` assert
@@ -225,6 +247,27 @@ players, none on a game mode change. Emotes and emote lists are relayed to
 nearby players and the client packets BDS ignores are ignored
 (`server/game/client_packets.rs`); evidence in
 `crates/bds-extractor/captures/1.26.51/protocol/`.
+
+Other players see what the server says a player holds and wears (`server/game/appearance/`,
+decision 0096): the held item in `AddPlayer`, off hand and armour right after it. A change of the held
+item is shown when its client reports it, as on BDS, off hand and armour when they change, each at most
+once a tick. A skin changed during play (`PlayerSkin`) passes the same check as a login's
+(`roster::checked`: 2 MiB, 65,536 values in its geometry), on a thread of its own, once every ten seconds
+for each 64 KiB of it, and stays for later joiners. Skins go out one receiver after the other, 1 MiB a tick;
+one over 128 KiB is plain in the player lists of a join and follows. What one client can have relayed to
+others (chat, `/me`, `/say`, `/tell`, swings, emotes, bites) comes out of a budget of 40 packets that refills
+by 2 a tick and also pays for every 512 bytes (`client_packets/limits.rs`). A client's own `LevelSoundEvent`
+is dropped.
+
+Permission levels are visitor, member, operator and custom (`client_packets/permissions.rs`), given by
+the console's `/op`, `/deop` and `/permission set`; an operator can make others visitors, members or custom
+players in the pause screen's player list, never operators. A level belongs to the XUID the login proved, in
+all its sessions; without one, operator rights end when the player leaves ([decision
+0112](../../docs/decisions/0112-give-operator-rights-to-proven-accounts-only.md), every way in and what
+closes it: [privilege-audit.md](../../docs/research/privilege-audit.md)). The server refuses
+breaking, placing, using blocks, opening containers and hurting that a player's abilities do not
+include, and ends what a player was doing with one it loses. Difficulty and game mode can be changed from
+the settings screen by players who may run `/difficulty` and `/gamemode`.
 
 ## World Generation
 
@@ -687,6 +730,13 @@ and `src/entity/mob/tests/projectiles.rs` replay each fixture;
 check (physics, strolling, loot, targeting, gear, ...) for each spawnable mob
 that uses it.
 
+Hoglins, piglins and piglin brutes spawn from commands and eggs. In the
+overworld each turns undead 15 seconds after it spawns, as the pack has it; a
+world with `dimension = 1` keeps them alive. Their own behaviour
+(barter, guarded gold, fears, the crossbow, going home) is tested in
+`src/entity/mob/tests/nether.rs`; only their summons are compared with BDS, and
+the parity rows list what is still provisional.
+
 Mooshroom interactions (`sweep.py mooshroom --client-capture`, distilled by
 `tools/bds-sweep/mooshroom_fixture.py` into
 `src/entity/mob/interaction/testdata/bds-1.26.51-mooshroom.json`) are replayed
@@ -758,6 +808,18 @@ water cells while the mob is in water (`entity::navigation::swim`), and the
 swimmer has no gravity (decision 0065). Transformations run with a delay, a
 sound, a spawn event (`ActorReference`) and kept equipment.
 
+The world acts on every mob through `src/entity/mob/environment/` and
+`src/entity/systems/physics/contact.rs`, driven by its definition: `breathable` (air,
+drowning, suffocating inside solid blocks, the `BREATHING` flag), `can_climb` and
+`block_climber` (ladders, vines, scaffolding), `block_movement_slowdown_immunity`
+(cobwebs, berry bushes, powder snow, honey, slime, soul sand), `freezing_immune` /
+`freezing_vulnerable` and `can_stand_on_powder_snow`. No capture has a mob in these
+blocks or out of air, so the rules are the ones measured on the player, whose
+definition has the same components (`src/entity/systems/physics/contact/tests.rs`
+moves both side by side); what else is provisional is listed in the parity rows and
+in `docs/research/mob-runtime-constants.md`. `src/entity/mob/tests/environment.rs`
+runs each rule on every spawnable mob that has the component.
+
 The polar bear (`sweep.py polar-bear --client-capture`: hostile bears chasing the
 player, a baby's anger reaching an adult, bears knocked across a pool, distilled
 by `tools/bds-sweep/mob_fixture.py` into
@@ -767,6 +829,23 @@ stand-downs and hits on BDS's ticks, and its horizontal drag in water.
 `behavior.stomp_attack` is a reach of the one melee goal (`MeleeAttackGoal`),
 judged after the physics step (decision 0068). `water_movement` sets the
 horizontal drag in water.
+
+The rabbit, the goat and the armadillo (`src/entity/mob/tests/{rabbit,goat,armadillo,wild_facets}.rs`)
+equal their native summons. The goat's ram, falls and long jump follow the numbers of
+`docs/research/tadpole-and-vex-bds-1.26.51.md`; how the rabbit uses its two hops and what it does to a
+carrot are provisional. Their parts are shared: the skip control (`mob::ai::skip`), `raid_garden`,
+`ram_attack`, `jump_to_block`, the three timer flags, `mob::life::{entity_sensor, attack_cooldown, genetics}`.
+Horns, alleles, coats and a full rabbit's appetite are saved in the tags of BDS's records
+(`mob::life::wild_records`).
+
+The wolf, the cat and the ocelot follow their definitions; only their summons are
+compared with BDS (`src/entity/mob/tests/{pets,cats}.rs`), as no capture has a
+tamed mob. A tamed mob carries `PetOwner` (`mob::life::pets`), which names the
+player by UUID and is saved as `OwnerUUID` (decision 0082). Its goals (sitting,
+following, teleporting, the owner's fights, begging) are in `mob::ai::{owner, beg}`,
+the interactions (taming, trust, healing, sit and stand) in
+`mob::interaction::pets`. The rules that come from Java Edition or the Minecraft
+Wiki are listed in `docs/research/mob-runtime-constants.md` (Pets).
 
 The bat (`sweep.py bat --client-capture`: bats under the open sky, resting in
 one-block rooms, hurt, unroofed and approached, distilled by
@@ -788,6 +867,27 @@ one held course, steered before its goals: no gravity, no block collision, a
 push of 0.05 × speed a tick at the point and half its velocity on arrival
 (`mob::ai::vex`, decision 0070). `behavior.charge_attack` hits after the move
 (`tick_charge_hits`), and `damage_over_time` hurts with no cause.
+
+The witch and the illagers: the witch throws and drinks its potions as the witch
+sweep measured (`docs/research/witch-bds-1.26.51.md`, `src/entity/mob/tests/witch.rs`).
+The vindicator, the pillager (`mob::ai::crossbow`) and the evoker (`mob::ai::spell`,
+its fangs in `entity::evocation_fang`) follow their vanilla definitions; their summons
+match BDS, but how they fight was never swept: the provisional values are in their
+parity rows. Raids, patrols and villages are not implemented, so nobody leads,
+celebrates or heals a raider.
+
+The fish, the tadpole and the squids live in water. A mob with
+`minecraft:movement.sway` swims with the control of `mob::ai::swim` (turning and
+pushing as BDS's tadpole was measured to), along the swim paths of
+`entity::navigation::swim`; `random_swim`, `swim_wander` and `swim_idle` give it
+its goals, and `minecraft:flocking` (`mob::ai::swim_flock`) bends its course to
+its school. Kelp, seagrass and waterlogged blocks count as water for it. The
+squid classes swim in strokes instead (`mob::ai::swim_squid`). The pufferfish
+puffs up through `minecraft:entity_sensor` (`mob::life::entity_sensor`) and
+poisons through `minecraft:mob_effect` (`mob::ai::effect_aura`). A water bucket
+used on a fish keeps its saved record in the item and gives the same fish back
+(`item_use::fish_bucket`). Schools, squids and flopping are not measured on BDS;
+`docs/research/mob-runtime-constants.md` lists the provisional values.
 
 The enderman (`sweep.py enderman --client-capture`, three rounds, distilled
 by `tools/bds-sweep/mob_fixture.py` into
@@ -965,12 +1065,13 @@ Commands follow BDS 1.26.51 (`src/command/`):
   is parsed. Selectors read entity tags (`tag=`), the scoreboard (`scores=`) and
   input locks (`haspermission=`).
 - **Permissions:** players have BDS command level `any`; operators
-  (`server.operators` in the config, `permissions.json` by XUID, or `/op` and
-  `/permission` from the console) get `gamedirectors`, BDS's operator
+  (XUIDs in `server.operators` of the config or in `permissions.json`, or `/op`
+  and `/permission` from the console) get `gamedirectors`, BDS's operator
   abilities and permission level. Unknown commands answer
   `commands.generic.unknown`, commands above the source's level
   `commands.generic.error.permissions`. Client-supplied origins never grant
-  permissions. Other operators see a player's successful commands as BDS's grey
+  permissions, and a scheduled function has the rights its player still has when
+  it is due. Other operators see a player's successful commands as BDS's grey
   admin line.
 - **Server console:** lines typed on stdin run as commands with owner level
   (so `/stop`, `/op`, `/deop`, `/allowlist`, `/permission`, `/save` work there);
@@ -994,10 +1095,10 @@ copied on purpose are in `docs/quirks/bds.md`. Known differences from BDS:
 | `/give`, `/clear`, `/setblock`, `/fill`, `/clone` | Legacy names with old block states map only for the colour families (and `/give`'s data values also for log, log2 and planks); other legacy names fail with "not implemented" | No full legacy item/block upgrade table yet |
 | `/give` | `PlayerHotbar` sent with `shouldselectslot=true` | Shared inventory resync |
 | `/gamemode` | `default` puts the player in the configured mode instead of keeping it on `default` | No `default` player mode |
-| `/weather`, `/toggledownfall` | State, client events and the fading levels `/weather query` reports; no natural cycle, durations do not count down, no gameplay effect | Weather is not simulated |
+| `/weather` without a duration | Lasts 6000 to 18000 ticks | Not measured |
 | `/setworldspawn` | New players stand in the world spawn block; BDS's `spawnRadius` spread is not applied | Not measured |
 | `/scoreboard` | `belowname` sends no score actor data | Not built |
-| `/tickingarea` | Areas do not keep their chunks loaded or ticking | Chunk loading follows players only |
+| `/tickingarea` | Only areas of the world's own dimension load; preloaded areas load like any other, at once and after what players need, and mobs spawn in an area only near a player | One dimension per world; when BDS loads areas is not measured |
 | `/fill`, `/clone`, `/structure` | One `UpdateBlock` per block instead of `UpdateSubChunkBlocks`; `/clone` copies no block-entity data; `/structure` neither turns block states with the box nor saves block entities or entities | Block update path |
 | `/execute` | `in nether` and `in the_end` answer as BDS does where nothing is loaded for `testfor`, `setblock`, `testforblock`, `fill`, `clone`, `summon` and `if block`; any other command there (and `if blocks`) fails with "not implemented" | One dimension per world |
 | `/replaceitem` | The turtle helmet makes no equip sound; a mob's sounds above its feet, not at its snout | Not measured; no head offset per mob |
@@ -1055,7 +1156,8 @@ data is stored verbatim and compared decoded, so a default buffer equals none.
 Enchantments are the generated `unastar_rules::ids::Enchantment` (decision
 [0052](../../docs/decisions/0052-generate-one-enchantment-type.md)): a stack
 decodes its `ench` levels once when its user data is set, so
-`stack.enchantment_level(Enchantment::Sharpness)` is an array index, and
+`stack.enchantment_level(Enchantment::Sharpness)` is an array index capped at
+the highest vanilla level, and
 `item::enchant::with_enchantments` writes them back. `ench` entries with ids
 that are not Bedrock enchantments stay in the buffer untouched.
 
@@ -1103,7 +1205,7 @@ the block BDS describes them with (`unastar_data::item_blocks`, measured for eve
 item). Covered since round 2: door hinges from neighbouring doors and blocks; coral
 fans on floors and walls (placed dead out of water) and coral blocks dying 45 ticks
 after any placement out of water (or 54 to 184 ticks after their water goes,
-`block_use.rs`, `crates/unastar-data/data/measured/block_updates/coral_timing.json`); skulls; beehives, bee nests, looms, chiseled bookshelves, decorated pots,
+`block_update/coral.rs`, `crates/unastar-data/data/measured/block_updates/coral_timing.json`); skulls; beehives, bee nests, looms, chiseled bookshelves, decorated pots,
 crafters, grindstones, shelf mushrooms; bells under blocks and on walls; vines, glow
 lichen, sculk veins and resin clumps on every face; stacking candles, snow layers, sea
 pickles, turtle eggs and petals; candles on cakes; seeds and other planting items (a
@@ -1138,7 +1240,7 @@ dispensers, droppers, crafters (`triggered_bit` only) and powered and activator 
 blocks conduct, cut climbing dust and let dust climb are measured per block
 (`unastar_data::redstone`). Levers and buttons switch through `block_use.rs`. Not modelled:
 tripwires pressed by actors, target blocks, daylight measurement, sculk
-sensors, note block sounds and dispensing; a circuit already in a chunk loaded
+sensors and note block sounds; a circuit already in a chunk loaded
 from disk starts working once a block next to it changes.
 
 Pressure plates (`redstone/plates.rs`) press in the tick an actor touches them and release at a
@@ -1172,8 +1274,8 @@ layer or stays out (`unastar_data::liquids`). Concrete powder with water above o
 hardens (measured for a source beside it, lava does nothing). A block that holds water keeps the water it is set
 into, and air set over it leaves the water as a source. Ticks crossing into another chunk land
 early by BDS's random chunk order; changes are sent once per tick, batched per subchunk. Not
-modelled: BDS's order for ticks due in the same game tick, lava fire spread, nether water
-evaporation, bubble columns and sponges.
+modelled: BDS's order for ticks due in the same game tick, nether water evaporation, bubble
+columns and sponges.
 
 Random block ticks (`server/game/random_ticks.rs`) follow BDS 1.26.51 by distribution
 (`random_ticks/tests.rs` compares measured fields of
@@ -1183,16 +1285,41 @@ chunk gets `2 x randomtickspeed` random positions per game tick (a block is tick
 farmland around them, sugar cane ages and grows to three blocks, farmland dries away from
 water and turns to dirt, grass spreads to dirt, leaves with no log within four steps through
 leaves decay, and copper oxidises (a door's halves together), held back by younger copper
-near it. Crops grow and grass spreads only in light; the levels are ours, not measured. Not
-modelled: cactus flowers, saplings, bamboo, kelp, vines, ice and snow, fire and the other
-random-tick blocks.
+near it. Crops grow and grass spreads only at a light of 9 (measured); crops by the light of the
+hour, so at night only beside a light. Ice and snow layers melt by block light, and lava lights
+what it ignites.
+
+The other plants grow in `server/game/growth/`, by random ticks and by bone meal: saplings,
+stems and the small crops, cacti with their flowers (measured like the crops), bamboo, kelp,
+the climbing vines, chorus, mushrooms, sea pickles and budding amethyst. Their rates follow public
+references; saplings, stems, berries and bamboo need the light measured for wheat. Trees, huge
+mushrooms and fungi are features of the Java-style generator, run on an overlay of the live blocks:
+they appear whole through the normal block writes, or not at all when they do not fit or reach a
+chunk that is not loaded (decision [0087](../../docs/decisions/0087-grow-saplings-with-the-java-style-tree-features.md)).
+Random ticks try at most four trees in a game tick (`TREES_PER_TICK`); the other saplings try
+again later. Liquids and coral beside a plant react to it as to any other block.
+Not modelled: poplar saplings, bee nests and eggs.
+
+Weather (`world/weather/`): rain and thunder each have a countdown that flips them while
+`doWeatherCycle` is on; `/weather` sets both, `level.dat` keeps both. `weather::sky` answers
+what falls on a position (rain level, blocks that stop rain, the biome's rain and its
+temperature by height) for mobs, players, fire, farmland, cauldrons and lightning. Every tick a
+sixteenth of the ticking chunks have one column looked at, where water freezes, snow settles up
+to the biome's `snow_accumulation` and cauldrons fill. A thunderstorm strikes each ticking chunk
+once in 100000 ticks on average: `weather::lightning` finds a rod or someone near, pulses the
+rod, cleans copper, starts fires and hurts what stands around with the bolt as the attacker.
+
+Fire blocks (`server/game/fire/`) tick every 30 to 39 ticks, at most 128 of them in one server
+tick; the rest wait for the next, and fire outside the simulation distance sleeps until its
+chunk ticks again. How readily each block catches fire and burns away is measured
+(`unastar_data::fire`), and `fire/tests.rs` compares how long fire lasts with a BDS recording.
 
 Gameplay reads the light at a position with `world::light::brightness` (the brighter of the
 darkened sky light and the block light) or `block_light`. Block light is worked out by the read:
 it lights the sub-chunks around the position the first time, and follows the writes chunks logged
 since. Writes, loads and idle ticks cost nothing, and nothing is sent to clients, which light
-their own world (decision 0076). `examples/light_bench.rs` times it. Not modelled: sky light
-spreading sideways, rain darkening it (only beds count the weather). The `is_brightness` filter
+their own world (decision 0076). `examples/light_bench.rs` times it. Rain and thunder darken
+the sky for every daylight check. Not modelled: sky light spreading sideways. The `is_brightness` filter
 and the enderman's teleport still read the sky light alone.
 
 Using a crafting table (unless sneaking with an item in hand) opens BDS's
@@ -1224,8 +1351,10 @@ for a measured pick-item table and I8 block entities.
 ### Containers
 
 Chests (single and double), trapped chests, barrels, ender chests, furnaces,
-blast furnaces, smokers and hoppers have block actors
-(`crate::block_entity`, world integration in `server/game/containers.rs`):
+blast furnaces, smokers, hoppers, brewing stands, shulker boxes, copper chests,
+dispensers and droppers have block actors (`crate::block_entity`, world
+integration in `server/game/containers.rs`, the last five in files of their own
+under `server/game/containers/`):
 
 - Placing one creates its actor in the chunk; every committed change
   re-encodes the BDS actor NBT into the chunk and marks it dirty, so contents
@@ -1249,6 +1378,19 @@ blast furnaces, smokers and hoppers have block actors
 - Hoppers move one item per 8 ticks between containers (furnace input from
   above, fuel from the side, output from below) and collect dropped items.
 - Ender chests show the player's own 27 slots, saved in the player record.
+- Brewing stands brew the pack's recipes in 400 ticks, 20 brews to a blaze powder,
+  and show their bottles on the block; a running brew is saved every 100 ticks; what the window is sent matches BDS's
+  recording packet for packet (`containers/testdata/bds-brewing.jsonl`).
+- A broken shulker box is one item holding its contents, however it breaks, and
+  placing it puts them back. No box goes into a box. An item carries at most
+  256 KiB; the rest falls beside it
+  (decision [0089](../../docs/decisions/0089-bound-what-a-dropped-shulker-box-carries.md)).
+- Copper chests keep their contents as they age, are waxed or scraped; the
+  halves of a double chest stay the same block.
+- Dispensers and droppers fire 4 ticks after power reaches them. Dispensers
+  shoot arrows and thrown items, use buckets, bone meal, flint and steel and
+  TNT, and dress a player in front; everything else pops out. Droppers feed the
+  container in front. A shot waiting while its chunk unloads is lost.
 
 Generated chests unpack their loot table the first time they are opened,
 broken or reached by a hopper, with the saved seed and the Java `fill`
@@ -1258,8 +1400,9 @@ different (but table-valid) contents than BDS.
 Not implemented: chest obstruction (Bedrock's default `minecraft:chest_obstruction`
 rule is `shape`, and bottom slabs and sitting cats block opening, but which
 vanilla shapes obstruct needs native evidence the capture bot cannot produce
-yet), trapped-chest redstone, copper chests, redstone-driven hopper locking,
-furnace ambient sounds, and the `Block` compound BDS adds to saved block items.
+yet), a shulker box's lid pushing what is in front of it, trapped-chest
+redstone, furnace ambient sounds, and the `Block` compound BDS adds to saved
+block items (a shulker box item carries it).
 
 BDS evidence: the `BlockActorData` a newly placed chest is announced with is
 compared against a BDS 1.26.51 capture (`containers/testdata`). Windows, lids,
@@ -1295,9 +1438,11 @@ scenarios); "public reference" rows are not measured yet and are listed in
 | Player effects (regeneration, poison, wither, hunger, saturation, absorption, health boost, resistance, fire resistance, speed and slowness attributes, instant health/damage) and `MobEffect` packets | done | the shared `entity::effects` step, replayed against BDS effects captures (`entity/effects/testdata`) and the stew/golden apple captures; BDS sends a duplicate modify after a stew effect, not copied |
 | Tool wear: mining (swords, mace, trident 2; other tools and shears 1; non-tools 0), melee (swords, mace, trident, spears 1; other tools 2), bow and crossbow shots, Unbreaking, break sound | done | BDS mining and attack sweeps (`unastar-data/data/measured/`) for mining and melee wear; Unbreaking and sounds are public references |
 | Break time: tier speed, Efficiency (not on a sword's cobweb speed), Haste `(1 + 0.2L) × 1.2^L`, Mining Fatigue `0.21^L`, harvestability divisor | done | BDS mining sweep, every measured cell within ±1 tick (`server/game/mining/measured_tests.rs`); airborne, riding and underwater divisors are public references |
-| Melee damage: measured per item, Sharpness +1.25 per level truncated to whole points | done | BDS attack sweep (`entity/mob/combat/hit/measured_tests.rs`); critical hits not done |
+| Melee damage: measured per item, Sharpness +1.25 per level truncated to whole points | done | BDS attack sweep (`entity/mob/combat/hit/measured_tests.rs`); critical hits, Strength and the sprint and Knockback pushes as in the PvP sweep |
+| Weapon enchantments (Smite, Bane of Arthropods, Impaling, Fire Aspect, Breach, Density, Wind Burst), a mace's smash, Thorns, the protection enchantments by cause, Power, Punch, Flame, Infinity, Multishot, Piercing, Quick Charge, Mending, the curses, the turtle helmet | done, numbers provisional | `entity/mob/combat/enchant.rs`, `enchant_armour.rs`, `entity/projectile/enchanted.rs`, `server/game/mending.rs`: Minecraft Wiki numbers, listed in the parity row `crafting.enchantments`; a level counts at most as the highest vanilla one |
+| A mob's armour, worn and its own, reduces damage | done | husks in netherite against TNT (`server/game/explosion/tests/round2/live.rs`); only the husk's own points are measured |
 | Melee reach (6 blocks from the eye to the mob's box) and a killing hit showing only the death | done | BDS spear capture (`entity/mob/combat/hit/spear_tests.rs`): a sword hit 5.55 blocks away lands, 6.55 does not |
-| Item cooldowns (`minecraft:cooldown`): a spear's attack cooldown starts on a hit and on a jab that hits nothing, `PlayerStartItemCooldown` with the category, every hit and jab of that category refused while it runs | done | BDS spear capture (`entity/mob/combat/hit/spear_tests.rs`); use cooldowns (wind charge) are not wired |
+| Item cooldowns (`minecraft:cooldown`): a spear's attack cooldown starts on a hit and on a jab that hits nothing, `PlayerStartItemCooldown` with the category, every hit and jab of that category refused while it runs | done | BDS spear capture (`entity/mob/combat/hit/spear_tests.rs`); the ender pearl and the wind charge start theirs when thrown |
 | Spear jab (`UseAsAttack`, also packed into the input): the tier's miss sound and the cooldown, no damage; holding a spear sets the using flag | done | BDS spear capture; the charge (kinetic damage) and a jab that pierces several entities are not done |
 | Missed swing (`MissedSwing` input): the item's `swing_sounds` miss sound or `attack.nodamage` | done | BDS spear capture |
 | `/enchant` on spears | done | BDS command capture (`item/spear_enchant_tests.rs`) |
@@ -1307,19 +1452,25 @@ scenarios); "public reference" rows are not measured yet and are listed in
 | Fire charges on blocks | done | public reference; not measured |
 | Flint and steel: the click corrections, update, `ignite` position, relit campfire actor data and wear (no slot update) | done | BDS capture (`server/game/item_use/flint_tests.rs`) |
 | Placed containers announced with actor data: chests, ender chests and barrels, not furnaces or hoppers | done | BDS capture (`server/game/containers/tests.rs`) |
-| Bone meal on crops, stems, berry bushes and grass | done | public reference; saplings (tree features) and flowers not done |
-| Buckets: take and place water, lava, powder snow; milk | done | BDS buckets capture (`server/game/item_use/bucket_tests.rs`, sounds at the player's feet); liquids do not flow, no waterlogging, fish/axolotl buckets not done (their mobs cannot spawn) |
+| Bone meal on crops, stems, grass, saplings, mushrooms, fungi, nylium, moss, bamboo, vines, kelp, sugar cane and sea pickles | done | public reference (`server/game/growth/`); flowers, dripleaves, seagrass and glow lichen not done |
+| Buckets: take and place water, lava, powder snow; milk | done | BDS buckets capture (`server/game/item_use/bucket_tests.rs`, sounds at the player's feet); liquids do not flow, no waterlogging, fish and tadpole buckets keep their mob (`server/game/item_use/fish_bucket.rs`), the axolotl's is not done (it cannot spawn) |
+| Fishing: cast, flight, bobbing, bite, catch, pulling mobs, wear | done | BDS fishing recording replayed (`server/game/item_use/fishing/tests.rs`); wait and bite lengths, rain, range and the rod's durability provisional (parity `player.fishing`) |
 | Bow, crossbow, snowball, egg | done | capture (speeds 3.0/3.15/1.5, sounds); throws replayed against the BDS throwables capture (`server/game/item_use/throw_tests.rs`); draw curve and spread are public references |
 | Splash potions and experience bottles: splash colours, effects by distance, fire put out, orbs | done | BDS throwables captures (`server/game/item_use/throw_tests.rs`); the splash reaches players only |
 | Spawn eggs on blocks: survival use, peaceful monsters, the PlayerSpawnedMob event | done | BDS buckets-eggs capture; a spawner set by an egg not done |
 | `/give` user data (Damage 0, banner, map, fireworks) | done | BDS `/give` sweep of every item (`command/exec/give.rs`) |
 | Stuck arrows: shake, pickup, despawn after 1200 ticks | done | capture (shake event); lifetime is a public reference |
-| Ender pearls, lingering potions, wind charges | not done | measured (row notes in `docs/parity/items.toml`); their actors cannot spawn yet |
+| Ender pearls: cooldown, landing, fall damage, endermites | done | two BDS recordings (`server/game/item_use/thrown_tests/pearl.rs`); landing beside a wall instead of in it is ours |
+| Lingering potions and area effect clouds | done | BDS recording, tick for tick (`thrown_tests/cloud.rs`); instant effects at half strength are a public reference |
+| Wind charges: launch, burst, spared fall, doors and buttons | done | launch from the BDS throwables capture (`thrown_tests/wind.rs`); the burst's push, blocks and fall rule are public references |
+| Firework rockets: from a block, pushing a glide, star damage | done | BDS recording of the climb and of two boosts (`thrown_tests/rocket.rs`); lifetime, star sounds and damage are public references; no crafting or crossbows |
+| Eyes of ender: rise, drop or shatter | partial | public reference; worlds have no strongholds to point to |
 | Tridents | not done | `minecraft:thrown_trident` lacks a measured `AddActor` shape |
-| Potions and ominous bottles: drinking (32 ticks), the effects of all 47 potion data values, instant health and damage, Bad Omen, sounds, glass bottle | done | BDS item-use capture (`server/game/item_use/drink_tests.rs`); tipped arrows not done |
+| Potions and ominous bottles: drinking (32 ticks), the effects of all 47 potion data values, instant health and damage, Bad Omen, sounds, glass bottle | done | BDS item-use capture (`server/game/item_use/drink_tests.rs`); tipped arrows give theirs for an eighth of the time |
 | Effect pulses (poison, wither, regeneration on the duration before the tick), poison as a hurt, invisibility sounds, effect packet order | done | BDS item-use capture |
 | Goat horns (`horn_call<data>`, 140-tick cooldown, using flag) and the spyglass (using flag) | done | BDS item-use capture |
 | Jukeboxes: music discs in and out, popup, actor data, drops, breaking a playing jukebox | done | BDS jukebox capture (`server/game/jukebox/tests.rs`); no redstone signal |
+| Blocks used in place: campfires, composters, cauldrons (buckets and water bottles), bells, note blocks, hives; lecterns, item frames, banners | done, with gaps | BDS utility capture for the first six (`server/game/utility/tests.rs`); lecterns and frames follow public reference; gaps per block in `docs/parity/blocks.toml` |
 | Elytra: a glide needs one with more than 1 durability left, wears it every 20 ticks, ends at 1 left | done | BDS elytra captures (`server/game/elytra/tests.rs`); the glide's movement is the client's |
 | Experience from breaking ores, sculk blocks and the spawner (ranges, orb sizes, Silk Touch, harvesting tool, hoe for sculk) | done | BDS ore captures (`server/game/block_drops/experience_tests.rs`) |
 | Player death from starvation or arrows | not done | entity lane (player death and respawn) |
@@ -1327,6 +1478,19 @@ scenarios); "public reference" rows are not measured yet and are listed in
 The loopback test `tests/item_use_loopback.rs` eats an apple, mines stone
 with an iron pickaxe and shoots a cow with a bow through a real client
 (take the native lock to run it).
+
+### Leads and name tags
+
+A lead on a mob with `minecraft:leashable` ties it to the player; a click on a fence ties every mob the
+player leads to the fence's leash knot, and sneaking and using a mob with `minecraft:leashable_to` ties them
+to that mob. Past the soft distance the mob walks to its holder, past the hard distance the lead pulls it,
+past the maximum it breaks and drops. Leads and knots are saved; a lead whose holder is in an unloaded chunk
+waits for it (`src/entity/mob/leash/`, `src/entity/mob/ai/leash.rs`). A name tag renamed in an anvil names a
+mob as its `minecraft:nameable` allows; the name is saved and the mob no longer despawns, as one named by
+`/summon` (`src/entity/mob/interaction/naming.rs`). Every use of an item on a mob is refused past 6 blocks, 12
+in creative (`within_reach` in `src/entity/mob/interaction/interact.rs`). The packets are replayed against a BDS 1.26.51 recording
+(`src/entity/mob/tests/leads.rs`); unmeasured rules are listed under `mobs.leads` in
+[docs/parity/systems.toml](../../docs/parity/systems.toml).
 
 ### Player-versus-player
 
@@ -1347,7 +1511,8 @@ of `docs/quirks/bds.md`.
 | Feedback: `SetLastHurtBy`, crit and magic-crit `Animate`, the attack sound a tick later to all but the attacker | done | sweep |
 | Order: attacks after their player's input of the tick, and different players' attacks in one tick | not done | needs packets applied in BDS's order (decision 0045); ignored tests |
 | Shields and totems of undying | partial | BDS shield and totem captures of `/damage` hits (`server/game/item_use/shield_totem_tests.rs`); a player's blocked hit is not measured; open points in the `minecraft:shield` and `minecraft:totem_of_undying` rows of `docs/parity/items.toml` |
-| Thrown tridents, mace smash | not done | not measured |
+| Mace smash | done | not measured above a jump's fall, which is a plain crit; numbers from the Minecraft Wiki |
+| Thrown tridents | not done | not measured |
 
 ### Sleeping
 
@@ -1364,7 +1529,7 @@ rows of `docs/quirks/bds.md`.
 | Lying down and waking: event, actor data, the stand-up search; waking when asked, at day and on damage | done | 17 stand-ups, 2 wakes by a command, actor data of the first sleep and wake |
 | Waking by a teleport, a broken bed or leaving (the bed freed, the player saved standing); a stopping server wakes everyone before it saves, and a click frees a bed a crash left occupied | done | not measured on BDS |
 | Lying down ends a sprint, sneak, swim or glide; the inputs from the bed still move the player's input tick on | done | not measured on BDS |
-| Night skip: as many sleepers as needed with 100 ticks each, `playersSleepingPercentage`, the clock to the next sunrise, the weather kept | done | 7 nights with one and two players; not measured: the weather with `doWeatherCycle` on, how the sleepers needed round (up here), and adventure and spectator players (not counted here) |
+| Night skip: as many sleepers as needed with 100 ticks each, `playersSleepingPercentage`, the clock to the next sunrise, the weather kept with `doWeatherCycle` off and ended with it on | done | 7 nights with one and two players; not measured: the weather with `doWeatherCycle` on, how the sleepers needed round (up here), and adventure and spectator players (not counted here) |
 | Respawn at a bed's point; `tile.bed.notValid` once the bed is gone, looked up after its column is loaded | done | death after a bed click |
 | Respawn screen (`entity/player_life/respawn.rs`): searching at the death position, then one answer to the client's request (searching at the point's block or `(0, 32767, 0)`, ready-to-spawn) with the respawn, also with `doImmediateRespawn` | done | six deaths (`scripts/respawn.txt`, `testdata/bds-1.26.51-respawn.json`, `player_life/tests/respawn_screen.rs`); BDS's second search for a dead bed's point and its spread around the world spawn are not copied |
 | A blocked respawn point moves the player up to the first free block, looked up after its column is loaded | done | one death, with two full stone blocks in a `/spawnpoint` point; slabs, liquids and bed points not measured |
@@ -1435,21 +1600,50 @@ it has 24 sections in every dimension, where BDS uses the dimension's bottom and
 height. The column's other records differ from BDS's too: version 41 where BDS
 writes 42, and none of the per-chunk records BDS adds (`0x3f`, `0x40`, `0x41`) or
 deletes (`0x77`) on save. BDS loads unastar's columns either way.
-Loaded columns start clean, while generated or edited columns are saved on
-unload and shutdown. A chunk whose save before unload fails stays loaded, with
+Loaded columns start clean, while generated or edited columns are saved by the
+autosave, on unload and at shutdown. A chunk whose save before unload fails stays loaded, with
 its edits and mobs. Its unload is retried with a per-chunk exponential backoff
 (the grace period doubled per failure in a row, up to 64 times), and one
 rate-limited summary, `N chunks held in memory awaiting save`, is logged when
 the first chunk is held and then every 30 seconds while any stay held. It's a
 warning, or an error from 64 held chunks.
-Shutdown (Ctrl+C or `/stop`) saves every player, then every chunk with something
-to write, then closes the world and player databases so queued writes reach
-disk. If any player or chunk save fails, or a database doesn't close cleanly,
-the process exits with an error naming how many saves failed.
+
+While the server runs, an autosave pass (`src/server/autosave.rs`) starts every
+`autosave.interval_seconds` (60 by default, 0 turns it off; both settings are
+unastar's own, not BDS's). It writes the loaded chunks that changed, then the
+ones with mobs, `autosave.saves_per_tick` (4) per tick. One last tick copies
+every player together with up to 64 chunks that changed meanwhile, so an item
+that moved between a player and a chest is stored once. A mob that gave or took
+an item, or died, counts as a change of its chunk. Then follows the level
+data. The writes run in the background, so slow storage delays the save and not
+the game. Generated chunks nobody touched are written between the passes. A
+crash or a kill loses what changed since the last pass; what a crash can still
+tear apart is listed in [decision 0073](../../docs/decisions/0073-autosave-in-budgeted-passes.md). A write that fails stays in memory and
+is retried on the next pass; each cause is logged once until a pass succeeds.
+`/save hold` first writes what changed, `/save query` lists the files once that
+is done, and nothing changes them until `/save resume`, not even LevelDB's own
+background work, which is suspended meanwhile. Until then chunks with
+changes or mobs don't unload, and generated chunks nobody touched unload
+unsaved; players who leave are saved, to their own database. A
+warning every 5 minutes reminds of a hold, and it ends by itself, with an error
+in the log, once 4096 chunks wait in memory to be written: a copy of the files
+that is still running may then be damaged.
+
+Shutdown (`/stop`, Ctrl+C; SIGTERM and SIGHUP on Unix, the latter unless the
+server runs under `nohup`; Ctrl+Break, closing the console and system shutdown
+on Windows) saves the chunks that changed, then every player, the level data,
+the other chunks with mobs and last the generated chunks nobody touched, then
+closes the world and player databases so queued writes reach
+disk. Windows ends the process a few seconds after the console closes or the
+system shuts down, and `docker stop` after 10 seconds: in a large world that
+can cut off the last of these, which loses the least (decision 0073 says what),
+so prefer `/stop`. If any player or chunk
+save fails, or a database doesn't close cleanly, the process exits with an error
+naming how many saves failed.
 
 Player state is loaded through the configured player provider before StartGame
 and restored before initial inventory, abilities, and attributes are sent.
-Disconnect and shutdown use the same snapshot: position/rotation, dimension,
+The autosave, disconnect and shutdown use the same snapshot: position/rotation, dimension,
 gamemode, main inventory, armour, offhand, cursor, the stacks in an open
 crafting grid or station (given back at the next join), held slot, health, hunger,
 experience and air supply (BDS keeps it across a rejoin; the join packet still
@@ -1472,7 +1666,8 @@ game rules, world spawn, weather, difficulty, and every BDS setting unastar
 does not use, written back as read) and the world database's `scoreboard`,
 `mobevents`, `WorldClocks`, `tickingarea_<uuid>` and `structuretemplate_<name>`
 records (BlazeDB keeps the records in a checked side file). It loads before
-players join and saves at shutdown after the chunks. Like BDS with
+players join and saves in every autosave pass, where a record that did not change is not
+written again, and at shutdown. Like BDS with
 `server.properties`, the configured difficulty applies at every start. Players
 keep their scores through leaving and restarts (their record's `unique_id`),
 and saved mobs through unloading. An unreadable `level.dat`, `scoreboard`,
@@ -1742,8 +1937,10 @@ actor kind. This identity conversion does not translate Java-only payload
 semantics.
 
 LevelDB stores concatenated fixed-little-endian roots under chunk key `0x31`.
-BlazeDB writes format v3 with an explicit metadata length and still reads v1/v2
+BlazeDB writes format v4 with an explicit metadata length and still reads v1/v2
 columns without actors. Flush and close drain queued writes before returning.
+Its `index.dat` has a checksum; one that is empty, damaged or behind the data
+file is completed from `chunks.dat` at the next start.
 Subchunk network responses append the actors belonging to that section;
 request-mode `LevelChunk` biome payloads remain unchanged.
 
@@ -1752,6 +1949,15 @@ authored Bedrock chest/spawner placement through real provider close/reopen,
 negative coordinates, section filtering, stale-data removal and old BlazeDB
 versions. This is metadata retention, not a claim of implemented container
 interaction, loot rolling, mob spawning or interpretation of Java-only fields.
+
+## LevelDB after a full disk
+
+`src/storage/leveldb.rs` holds the world's and the players' LevelDB. After a
+failed write it closes and opens the database again before the next one, once the
+disk has room for that. LevelDB by itself would go on writing where its next start
+does not look, or refuse every write until a restart. Our changes to LevelDB are
+listed in `deps/bleveldb-sys/leveldb/NEWS`, the one to its Rust wrapper in
+`deps/bleveldb/README.md`.
 
 ## LevelDB / BDS SST interoperability
 
