@@ -910,7 +910,7 @@ fn a_moved_player_is_where_the_server_puts_it() {
     let wall = (start + DVec3::Z * 2.0).floor().as_ivec3();
     let stone = crate::world::chunk::blocks::get_block_id("minecraft:stone");
     h.set_block(wall, stone);
-    move_player(h.world(), player, DVec3::Z * 0.8, DVec3::ZERO);
+    move_player(h.world(), player, DVec3::Z * 0.8, None);
     assert!((h.feet() - start - DVec3::Z * 0.8).length() < 1.0e-3);
     for tick in 10..20 {
         if tick == 15 {
@@ -921,7 +921,7 @@ fn a_moved_player_is_where_the_server_puts_it() {
         h.tick();
         assert!((h.feet() - start - DVec3::Z * 0.8).length() < 0.01);
     }
-    move_player(h.world(), player, DVec3::Z * 3.0, DVec3::ZERO);
+    move_player(h.world(), player, DVec3::Z * 3.0, None);
     let ahead = f64::from(wall.z) - h.feet().z;
     assert!((ahead - 0.3).abs() < 1.0e-3, "{ahead} from the wall");
     assert!(corrections(h.drain()).is_empty());

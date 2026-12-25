@@ -495,91 +495,172 @@ fn unastar_is_pushed_out_of_blocks_like_bds() {
     );
 }
 
-/// What the server does to a player that something moves, in its own tick.
-#[derive(Debug, Clone, Copy)]
+/// What a move of a piston does to the player or to the world.
+#[derive(Clone, Copy)]
 enum Move {
-    /// Takes it along this far on z.
-    Along(f32),
-    /// Pushes it on this axis until the near side of its box is here.
-    Out(usize, f32),
-    /// The same, and slime throws it on at a block a tick.
-    Throw(usize, f32),
-    /// The head on its way up carries it at this height.
-    Carry(f32),
-    /// A block of the move is there from now on.
+    /// A block or its place, as `/setblock` has it.
     Set(&'static str),
+    /// Along z by this much, on what it stands on.
+    Along(f32),
+    /// Along the axis until the player's low side is there.
+    Out(usize, f32),
+    /// The same, by a head half way out, which stays there until the next step.
+    Head(usize, f32),
+    /// Slime throws it on along the axis at a block a tick, whatever its speed was.
+    Throw(usize),
 }
+/// What the server does before which input.
+type Moves = &'static [(u32, &'static [Move])];
+use Move::{Along, Head, Out, Set, Throw};
 
-/// The pistons of `corpus-moved.json`: what each does to the player and before which
-/// input it came to that in the recording, for BDS moves it in its own tick. How far
-/// follows from the boxes (`crates/unastar/src/server/game/redstone/piston_actors.rs`):
-/// out of the head at half and at the end of its way, and out of the block where it
-/// lands.
-const PISTONS: &[(&str, &[(u32, Move)])] = &[
+const NORTH_ARM: &str = "0 100 2 piston_arm_collision [\"facing_direction\"=2]";
+const LOW_ARM: &str = "0 99 3 piston_arm_collision [\"facing_direction\"=2]";
+const UP_ARM: &str = "0 100 3 piston_arm_collision [\"facing_direction\"=1]";
+const FLOOR_ARM: &str = "0 99 3 sticky_piston_arm_collision [\"facing_direction\"=1]";
+const GONE: Move = Set("0 99 3 air");
+const STONE_OUT: Move = Set("0 100 3 stone");
+const SLIME_OUT: Move = Set("0 100 3 slime");
+const HONEY_OUT: Move = Set("0 100 3 honey_block");
+const CARRIED_STONE: Move = Set("0 99 4 stone");
+const CARRIED_SLIME: Move = Set("0 99 4 slime");
+const CARRIED_HONEY: Move = Set("0 99 4 honey_block");
+
+/// The pistons of `corpus-moved.json`, all 32: what each does to the player and before
+/// which input it came to that in the recording, for BDS moves it in its own tick. How
+/// far follows from the boxes, by `crates/unastar/src/server/game/redstone/piston_actors.rs`,
+/// which `crates/unastar/src/entity/player_life/tests/moved.rs` plays the scenes with:
+/// here the simulation is to go on from there.
+const PISTONS: &[(&str, Moves)] = &[
     (
         "side_head_plain_in",
-        &[(24, Move::Out(2, 2.5)), (26, Move::Out(2, 3.0))],
+        &[(24, &[Head(2, 2.5)]), (26, &[Out(2, 3.0), Set(NORTH_ARM)])],
+    ),
+    (
+        "side_head_plain_edge",
+        &[(24, &[Out(2, 3.0), Set(NORTH_ARM)])],
     ),
     (
         "side_head_sticky_in",
-        &[(23, Move::Out(2, 2.5)), (24, Move::Out(2, 3.0))],
+        &[(23, &[Head(2, 2.5)]), (24, &[Out(2, 3.0), Set(NORTH_ARM)])],
     ),
-    ("side_stone_plain_in", &[(24, Move::Out(2, 4.0))]),
-    ("side_honey_plain_in", &[(26, Move::Out(2, 3.9375))]),
-    ("side_honey_plain_edge", &[(25, Move::Out(2, 3.9375))]),
-    ("side_honey_sticky_in", &[(24, Move::Out(2, 3.9375))]),
-    ("side_slime_plain_in", &[(26, Move::Throw(2, 4.0))]),
-    ("side_slime_sticky_in", &[(24, Move::Throw(2, 4.0))]),
-    ("side_slime_plain_edge", &[(24, Move::Throw(2, 4.0))]),
+    (
+        "side_head_sticky_edge",
+        &[(24, &[Out(2, 3.0), Set(NORTH_ARM)])],
+    ),
+    (
+        "side_stone_plain_in",
+        &[(24, &[Out(2, 4.0), Set(NORTH_ARM), STONE_OUT])],
+    ),
+    (
+        "side_stone_plain_edge",
+        &[(25, &[Out(2, 4.0), Set(NORTH_ARM), STONE_OUT])],
+    ),
+    (
+        "side_stone_sticky_in",
+        &[(24, &[Out(2, 4.0), Set(NORTH_ARM), STONE_OUT])],
+    ),
+    (
+        "side_stone_sticky_edge",
+        &[(25, &[Out(2, 4.0), Set(NORTH_ARM), STONE_OUT])],
+    ),
+    (
+        "side_honey_plain_in",
+        &[(26, &[Out(2, 3.9375), Set(NORTH_ARM), HONEY_OUT])],
+    ),
+    (
+        "side_honey_plain_edge",
+        &[(25, &[Out(2, 3.9375), Set(NORTH_ARM), HONEY_OUT])],
+    ),
+    (
+        "side_honey_sticky_in",
+        &[(24, &[Out(2, 3.9375), Set(NORTH_ARM), HONEY_OUT])],
+    ),
+    (
+        "side_honey_sticky_edge",
+        &[(25, &[Out(2, 3.9375), Set(NORTH_ARM), HONEY_OUT])],
+    ),
+    (
+        "side_slime_plain_in",
+        &[(26, &[Out(2, 4.0), Throw(2), Set(NORTH_ARM), SLIME_OUT])],
+    ),
+    (
+        "side_slime_plain_edge",
+        &[(24, &[Out(2, 4.0), Throw(2), Set(NORTH_ARM), SLIME_OUT])],
+    ),
+    (
+        "side_slime_sticky_in",
+        &[(24, &[Out(2, 4.0), Throw(2), Set(NORTH_ARM), SLIME_OUT])],
+    ),
+    (
+        "side_slime_sticky_edge",
+        &[(23, &[Out(2, 4.0), Throw(2), Set(NORTH_ARM), SLIME_OUT])],
+    ),
     (
         "up_head_plain",
-        &[
-            (22, Move::Out(1, 100.5)),
-            (22, Move::Carry(100.5)),
-            (23, Move::Out(1, 101.0)),
-            (
-                23,
-                Move::Set("0 100 3 piston_arm_collision [\"facing_direction\"=1]"),
-            ),
-        ],
+        &[(22, &[Head(1, 100.5)]), (23, &[Out(1, 101.0), Set(UP_ARM)])],
     ),
     (
-        "up_stone_plain",
-        &[(24, Move::Out(1, 101.0)), (24, Move::Set("0 100 3 stone"))],
+        "up_head_sticky",
+        &[(23, &[Head(1, 100.5)]), (25, &[Out(1, 101.0), Set(UP_ARM)])],
     ),
-    (
-        "up_stone_sticky",
-        &[(24, Move::Out(1, 101.0)), (24, Move::Set("0 100 3 stone"))],
-    ),
+    ("up_stone_plain", &[(24, &[Out(1, 101.0), STONE_OUT])]),
+    ("up_stone_sticky", &[(24, &[Out(1, 101.0), STONE_OUT])]),
     (
         "up_slime_plain",
-        &[
-            (26, Move::Throw(1, 101.0)),
-            (26, Move::Set("0 100 3 slime")),
-        ],
+        &[(26, &[Out(1, 101.0), Throw(1), SLIME_OUT])],
     ),
     (
         "up_slime_sticky",
-        &[
-            (25, Move::Throw(1, 101.0)),
-            (25, Move::Set("0 100 3 slime")),
-        ],
+        &[(25, &[Out(1, 101.0), Throw(1), SLIME_OUT])],
     ),
     (
         "carry_stone_plain",
         &[
-            (24, Move::Set("0 99 3 air")),
-            (24, Move::Along(1.0)),
-            (26, Move::Along(0.2)),
-            (26, Move::Set("0 99 3 stone")),
-            (26, Move::Set("0 99 4 stone")),
+            (24, &[GONE, Along(1.0)]),
+            (26, &[Along(0.2), Set(LOW_ARM), CARRIED_STONE]),
         ],
     ),
     (
-        "carry_honey_plain",
+        "carry_stone_sticky",
         &[
-            (23, Move::Along(0.5)),
-            (23, Move::Set("0 99 4 honey_block")),
+            (23, &[GONE, Along(1.0)]),
+            (25, &[Along(0.2), Set(LOW_ARM), CARRIED_STONE]),
+        ],
+    ),
+    ("carry_honey_plain", &[(23, &[Along(0.5), CARRIED_HONEY])]),
+    ("carry_honey_sticky", &[(24, &[Along(0.5), CARRIED_HONEY])]),
+    (
+        "carry_slime_plain",
+        &[
+            (22, &[GONE, Along(1.0)]),
+            (23, &[Along(0.2), Throw(2), Set(LOW_ARM), CARRIED_SLIME]),
+        ],
+    ),
+    (
+        "carry_slime_sticky",
+        &[
+            (23, &[GONE, Along(1.0)]),
+            (25, &[Along(0.2), Throw(2), Set(LOW_ARM), CARRIED_SLIME]),
+        ],
+    ),
+    (
+        "walk_side_head",
+        &[(28, &[Head(2, 2.5)]), (30, &[Out(2, 3.0), Set(NORTH_ARM)])],
+    ),
+    (
+        "walk_side_stone",
+        &[(29, &[Out(2, 4.0), Set(NORTH_ARM), STONE_OUT])],
+    ),
+    (
+        "walk_side_slime",
+        &[(29, &[Out(2, 4.0), Throw(2), Set(NORTH_ARM), SLIME_OUT])],
+    ),
+    (
+        "walk_up_slime",
+        &[
+            // Once the slime moves it slows nobody any more: the head is there.
+            (17, &[Set(FLOOR_ARM)]),
+            (19, &[Out(1, 101.0), Throw(1), SLIME_OUT]),
         ],
     ),
 ];
@@ -594,6 +675,17 @@ fn unastar_goes_on_like_bds_after_a_push() {
     .unwrap();
     let bds: Traces =
         serde_json::from_str(include_str!("../testdata/bds-1.26.51-movement-moved.json")).unwrap();
+    let has_piston = |scenario: &&Scenario| {
+        let mut fills = scenario.world.iter();
+        fills.any(|fill| fill.block.name.ends_with("piston"))
+    };
+    let scenes: Vec<&str> = corpus
+        .scenarios
+        .iter()
+        .filter(has_piston)
+        .map(|scenario| scenario.name.as_str())
+        .collect();
+    assert_eq!(scenes.len(), PISTONS.len() + 1, "all but `boat_pushed_in`");
     let mut failures = Vec::new();
     for (name, moves) in PISTONS {
         let scenario = corpus.get(name).unwrap();
@@ -605,29 +697,35 @@ fn unastar_goes_on_like_bds_after_a_push() {
             .iter()
             .zip(&bds.scenarios[*name].ticks)
         {
-            for (_, what) in moves.iter().filter(|(tick, _)| *tick == theirs.tick) {
-                let mut push = |axis: usize, to: f32| {
+            let now = moves.iter().filter(|(tick, _)| *tick == theirs.tick);
+            for what in now.flat_map(|(_, moves)| *moves) {
+                let mut out = |axis: usize, to: f32| {
                     let mut by = [0.0; 3];
                     by[axis] = to - body.aabb().min[axis];
                     body.moved_by(by);
+                    world.solids.clear();
                 };
                 match *what {
-                    Move::Along(way) => body.moved_by([0.0, 0.0, way]),
-                    Move::Out(axis, to) => push(axis, to),
-                    Move::Throw(axis, to) => {
-                        push(axis, to);
-                        body.velocity[axis] = 1.0;
-                    }
-                    Move::Carry(top) => {
-                        let aabb = Aabb::from_feet([0.5, top - 1.0, 3.5], 1.0, 1.0);
-                        world.solids.push(Solid {
-                            aabb,
-                            top_only: true,
-                        });
-                    }
-                    Move::Set(block) => {
+                    Set(block) => {
                         let (pos, block) = set_block(block).unwrap();
                         world.put(pos, block.state, 0).unwrap();
+                    }
+                    Along(way) => body.moved_by([0.0, 0.0, way]),
+                    Out(axis, to) => out(axis, to),
+                    Head(axis, to) => {
+                        out(axis, to);
+                        let mut min = [0.0, 100.0, if axis == 2 { 2.0 } else { 3.0 }];
+                        min[axis] = to - 1.0;
+                        let max = min.map(|low| low + 1.0);
+                        world.solids.push(Solid {
+                            aabb: Aabb { min, max },
+                            top_only: false,
+                        });
+                    }
+                    Throw(axis) => {
+                        body.velocity = [0.0; 3];
+                        body.velocity[axis] = 1.0;
+                        body.on_ground &= axis != 1;
                     }
                 }
             }

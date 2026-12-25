@@ -404,9 +404,12 @@ fn current(world: &World, player: Entity, data: &PlayerActorData) -> Synced {
     let room = room(world, player);
     let crawling = !dead && room.map_or(sent_crawling, |pose| pose == Pose::Low);
     // One that has no room to stand sneaks, whatever its keys (BDS 1.26.51,
-    // `top_slab_at_head` of `tools/movement-diff/corpus-closing.json`).
-    let ducks =
-        room == Some(Pose::Sneaking) && !(dead || sleeping || state.swimming || state.gliding);
+    // `top_slab_at_head` of `tools/movement-diff/corpus-closing.json`), if it is a body
+    // of its own that blocks stop.
+    let bodiless = riding::mount_of(world, player).is_some()
+        || world.get::<GameMode>(player) == Some(&GameMode::Spectator);
+    let ducks = room == Some(Pose::Sneaking)
+        && !(bodiless || dead || sleeping || state.swimming || state.gliding);
     let sneaking = state.sneaking || ducks;
     if ducks {
         flags |= 1 << actor_flags::SNEAKING;

@@ -875,9 +875,15 @@ impl Redstone {
         self.pistons.queued()
     }
 
-    /// The boxes that hold up what stands on them while a piston moves.
-    pub(crate) fn tops(&self) -> Vec<crate::registry::collision::Aabb> {
-        self.pistons.tops(self.now)
+    /// What is solid to players of the piston moves under way, and whether only its top
+    /// is.
+    pub(crate) fn moving_solids(&self) -> Vec<(crate::registry::collision::Aabb, bool)> {
+        self.pistons.solids(self.now)
+    }
+
+    /// Where the heads of the piston moves under way come to stand.
+    pub(crate) fn moving_heads(&self) -> Vec<IVec3> {
+        self.pistons.moving_heads()
     }
 
     /// What the piston moves of the last step do to actors.

@@ -131,6 +131,11 @@ const LATE: u8 = 20;
 /// is played at once: ten seconds, then it may be late again.
 const DEAF: u8 = 200;
 
+/// The moves by something else ([`Motion::moved`]) a client can be behind by: one a tick
+/// for as long as it may be late, by two things at once (a lid and a piston). One that
+/// sends nothing meanwhile counts as having gone the older ones.
+const MOST_MOVES: usize = 2 * LATE as usize;
+
 /// The knockbacks a client can be behind by: a hurt player is safe for ten inputs,
 /// so two, and one more by something else.
 const MOST_LATE: usize = 3;
@@ -654,15 +659,18 @@ impl Motion {
 
     /// Something moved the player by `by` in the server's own tick, as far as there was
     /// room for it: a piston, the lid of a shulker box. BDS moves its own copy of it,
-    /// whatever the client reports (1.26.51, `corpus-moved.json`), and slime gives it
-    /// the speed `thrown` along the axes that are not zero.
+    /// whatever the client reports (1.26.51, `corpus-moved.json`), and slime has it fly
+    /// on at `thrown`, whatever its speed was (`walk_up_slime`, `carry_slime_plain`).
     ///
     /// Its client sees that later and goes there by itself. Until it can have, a place
-    /// it reports counts as if it had: from the way that is still to come.
-    pub fn moved(&mut self, by: [f32; 3], thrown: [f32; 3]) {
-        if !super::finite(by) || !super::finite(thrown) {
+    /// it reports counts as if it had: from the way that is still to come. That is all
+    /// it may be behind by: what the copy does after it by its own speed, a flight or a
+    /// fall, is judged like any other move, as BDS judges it.
+    pub fn moved(&mut self, by: [f32; 3], thrown: Option<[f32; 3]>) {
+        if !super::finite(by) || thrown.is_some_and(|speed| !super::finite(speed)) {
             return;
         }
+        let thrown = thrown.map(|speed| speed.map(|v| v.clamp(-FASTEST, FASTEST)));
         for body in [
             Some(&mut self.body),
             self.unheard.as_mut().map(|unheard| &mut unheard.body),
@@ -671,29 +679,40 @@ impl Motion {
         .flatten()
         {
             body.moved_by(by);
-            for (speed, thrown) in body.velocity.iter_mut().zip(thrown) {
-                if thrown != 0.0 {
-                    *speed = thrown.clamp(-FASTEST, FASTEST);
-                }
+            if let Some(thrown) = thrown {
+                body.velocity = thrown;
+                // Its keys act as in the air right away (`walk_up_slime`), or as on the
+                // ground if it is thrown along it (`walk_side_slime`).
+                body.on_ground &= thrown[1] <= 0.0;
             }
         }
-        self.moves.push((by, LATE));
+        if by != [0.0; 3] {
+            self.moves.push((by, LATE));
+            let most = self.moves.len().saturating_sub(MOST_MOVES);
+            self.moves.drain(..most);
+        }
     }
 
     /// `claim` as if its client had gone every way the server moved the copy by: of
     /// those the last ones may be missing, and which is told by where it comes nearest
-    /// to the copy at `feet`. What it has gone is not asked again.
+    /// to the copy at `feet`. What it has gone is not asked again; where it may have
+    /// gone some or none (there and back again), it still may have to.
     fn caught_up(&mut self, claim: [f32; 3], feet: [f32; 3]) -> [f32; 3] {
-        let mut best = (claim, self.moves.len());
+        let (mut nearest, mut gone) = (claim, self.moves.len());
         let mut to = claim;
         for (which, (by, _)) in self.moves.iter().enumerate().rev() {
             to = [0, 1, 2].map(|axis| to[axis] + by[axis]);
-            if distance(to, feet) < distance(best.0, feet) {
-                best = (to, which);
+            let (left, least) = (distance(to, feet), distance(nearest, feet));
+            if left < least {
+                nearest = to;
+            }
+            // As near, but for the rounding of the sums.
+            if left <= least + TINY {
+                gone = which;
             }
         }
-        self.moves.drain(..best.1);
-        best.0
+        self.moves.drain(..gone);
+        nearest
     }
 
     /// One input, in `situation`. The judgement is [`Judgement::Refused`] when

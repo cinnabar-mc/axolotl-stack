@@ -547,11 +547,19 @@ impl Pistons {
         }
     }
 
-    /// What the moves hold up after their tick `now` ([`Motion::tops`]).
-    pub(crate) fn tops(&self, now: u64) -> Vec<Aabb> {
+    /// What is solid of the moves after their tick `now` ([`Motion::solids`]).
+    pub(crate) fn solids(&self, now: u64) -> Vec<(Aabb, bool)> {
         self.motions
             .iter()
-            .flat_map(|motion| motion.tops(now))
+            .flat_map(|motion| motion.solids(now))
+            .collect()
+    }
+
+    /// Where the heads of the moves under way come to stand.
+    pub(crate) fn moving_heads(&self) -> Vec<IVec3> {
+        self.motions
+            .iter()
+            .filter_map(|motion| motion.head)
             .collect()
     }
 

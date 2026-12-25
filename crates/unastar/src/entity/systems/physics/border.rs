@@ -158,7 +158,7 @@ mod tests {
             assert!((at - 7.45).abs() < 1.0e-9, "y {y}: {at}");
 
             let arrow = Aabb::from_feet(DVec3::new(4.0, y + 0.3, 5.5), 0.1, 0.1);
-            let flown = fly_aabb(&world, arrow, EAST);
+            let flown = fly_aabb(&world, arrow, EAST, &[]);
             assert_eq!(flown.moved != EAST, y == 20.0, "y {y}: {flown:?}");
             if y == 20.0 {
                 assert!((flown.aabb.max.x - 6.0).abs() < 1.0e-9, "at the edge");

@@ -439,7 +439,7 @@ pub fn launch_with(
         let (width, height) = world
             .get::<RawCollisionBox>(projectile)
             .map_or((0.0, 0.0), |b| (f64::from(b.width), f64::from(b.height)));
-        let moved = fly_aabb(world, Aabb::from_feet(feet, width, height), offset);
+        let moved = fly_aabb(world, Aabb::from_feet(feet, width, height), offset, &[]);
         feet = moved.aabb.feet();
     }
     let pitch = look.pitch + rules.angle_offset * f64::from(look.pitch).to_radians().cos() as f32;

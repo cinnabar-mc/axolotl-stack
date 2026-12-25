@@ -252,9 +252,9 @@ fn clip_sequence(boxes: &[Aabb], mut aabb: Aabb, delta: DVec3) -> (Aabb, DVec3) 
 }
 
 /// Move `aabb` by `delta`, stopping at block collision boxes and at the walls of
-/// border blocks ([`border`]), with a step-up
-/// of at most `step_height` when the entity was on the ground and walked into
-/// an obstacle (kept only if it travels further horizontally).
+/// border blocks ([`border`]), with a step-up of at most `step_height` when the entity
+/// was on the ground and walked into an obstacle (kept only if it travels further
+/// horizontally).
 pub fn move_aabb(
     blocks: &impl BlockSource,
     aabb: Aabb,
@@ -267,8 +267,13 @@ pub fn move_aabb(
 
 /// [`move_aabb`] of what border blocks let through above and below them: something
 /// thrown or shot, an operator in creative mode.
-pub(crate) fn fly_aabb(blocks: &impl BlockSource, aabb: Aabb, delta: DVec3) -> MoveResult {
-    let mut boxes = Vec::new();
+pub(crate) fn fly_aabb(
+    blocks: &impl BlockSource,
+    aabb: Aabb,
+    delta: DVec3,
+    others: &[Aabb],
+) -> MoveResult {
+    let mut boxes = others.to_vec();
     collect_block_boxes(blocks, aabb.expand_towards(delta), &mut boxes);
     move_among(&boxes, aabb, delta, 0.0, false)
 }

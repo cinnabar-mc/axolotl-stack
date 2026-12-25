@@ -88,11 +88,12 @@ The server SHALL keep its own copy of each player's movement, simulate every `Pl
 - **WHEN** a standing client reports a position 0.09 blocks from the copy (phase `offset_z_0_09`)
 - **THEN** the copy takes that position and no correction is sent
 
-#### Scenario: Non-finite input
-- **WHEN** a `PlayerAuthInput` carries a NaN position or rotation
-- **THEN** it is rejected whole with the warning `Rejected non-finite PlayerAuthInput` and the player does not move and none of its block actions are processed
+#### Scenario: A number that is none
+- **WHEN** a client sends an input whose rotation, place, speed or keys have a NaN or infinite number
+- **THEN** the input is dropped before it counts as one: it moves and turns nobody, carries out no block action, advances no break, takes none of the player's time and is not answered
+- **AND** the next good input goes on with the speed the player had
 
-Evidence: crates/unastar-rules/src/movement/mod.rs (`step`), crates/unastar-rules/src/movement/authority.rs (`Authority::judge`), crates/unastar/src/entity/player_life/authority.rs (`PlayerMotion::input`), crates/unastar/src/server/game/movement.rs (`process_auth_input`, test `non_finite_positions_and_rotations_are_rejected`), crates/unastar/src/entity/player_life/tests/authority.rs (`the_copy_moves_and_corrects_like_bds`, `close_positions_bds_keeps_are_taken`, `cheated_falls_hurt_like_bds`, `a_teleport_sized_jump_is_corrected`), crates/unastar/src/entity/player_life/testdata/bds-1.26.51-authority.json
+Evidence: crates/unastar-rules/src/movement/mod.rs (`step`), crates/unastar-rules/src/movement/authority.rs (`Authority::judge`), crates/unastar/src/entity/player_life/authority.rs (`PlayerMotion::input`), crates/unastar/src/server/game/movement.rs (`process_auth_input`), crates/unastar/src/server/game/packets.rs (`has_no_number`), crates/unastar/src/entity/player_life/tests/no_number.rs (`an_input_with_a_number_that_is_none_advances_nothing`, `inputs_with_a_number_that_is_none_cost_no_time`), crates/unastar/src/entity/player_life/tests/authority.rs (`the_copy_moves_and_corrects_like_bds`, `close_positions_bds_keeps_are_taken`, `cheated_falls_hurt_like_bds`, `a_teleport_sized_jump_is_corrected`), crates/unastar/src/entity/player_life/testdata/bds-1.26.51-authority.json
 
 ### Requirement: A server teleport is enforced on the next input
 When the server moves a player (a command, a plugin, an ender pearl or chorus fruit), it SHALL NOT simulate the player's next input: the copy MUST stay at rest at the destination, and a reported position beyond the acceptance threshold MUST be corrected to it, whether or not the input says `HandledTeleport` and even when that input would otherwise be trusted. A respawn MUST NOT count as a teleport: the next input is simulated from the spawn point.
@@ -278,6 +279,11 @@ For every trust but flight the copy SHALL simulate the input and follow the clie
 - **WHEN** a piston, its blocks or the lid of a shulker or of its box move a player
 - **THEN** the server moves its own copy in the same tick, as far as there is room, whatever the client reports
 - **AND** a client that is still where it was, or between two pushes, is not corrected for up to 20 inputs, and then it is
+- **AND** that covers the push alone: a client that is late for what the copy does after it by its own speed (the flight slime gives it, the fall off a carried block) is corrected onto it, as on BDS
+
+#### Scenario: Something in the way of a push
+- **WHEN** a piston or a lid moves a player against a block, the head of a piston at rest, an open lid or an actor that carries players
+- **THEN** its copy stops there and does not come out behind it
 
 #### Scenario: Standing on an actor
 - **WHEN** a player stands on a boat, a chest boat, a shulker or a happy ghast, or on the head of a piston
@@ -705,17 +711,17 @@ An attack aimed at another player SHALL be applied only when the attacker is ali
 Evidence: crates/unastar/src/entity/player_life/pvp.rs (`check`, `Refusal`), crates/unastar/src/entity/player_life/tests/pvp.rs (`reach_and_the_claimed_position_limit_hits_like_bds`, `game_modes_and_the_pvp_rule_decide_who_can_be_hit`, `a_spectator_cannot_hit`)
 
 ### Requirement: A reported velocity is finite and bounded
-The velocity a `PlayerAuthInput` reports (`pos_delta`) MUST be finite, or the input is rejected whole, and is clamped on each axis to the per-input movement limit. The velocity a knockback keeps and the velocity it gives MUST be clamped on each axis to 3.92 blocks a tick (a living body's terminal fall speed), after every push of the tick.
+The velocity a `PlayerAuthInput` reports (`pos_delta`) MUST be finite, or the input is dropped whole, and is clamped on each axis to the per-input movement limit. The velocity a knockback keeps and the velocity it gives MUST be clamped on each axis to 3.92 blocks a tick (a living body's terminal fall speed), after every push of the tick.
 
 #### Scenario: Non-finite reported velocity
 - **WHEN** a `PlayerAuthInput` reports a NaN or infinite `pos_delta`
-- **THEN** the input is rejected whole, like a non-finite position
+- **THEN** the input is dropped whole, like one with a non-finite position
 
 #### Scenario: A crafted velocity before a knockback
 - **WHEN** a player whose last input reported a velocity of 64 blocks a tick on each axis is pushed eight times in one tick
 - **THEN** its velocity is at most 3.92 blocks a tick on every axis
 
-Evidence: crates/unastar/src/server/game/movement.rs (`auth_input_is_finite`, test `non_finite_positions_and_rotations_are_rejected`), crates/unastar/src/entity/player_life/hurt.rs (`bounded_knockback`, test `a_crafted_velocity_cannot_launch_a_knocked_back_player`)
+Evidence: crates/unastar/src/server/game/packets.rs (`has_no_number`, test `player_life/tests/no_number.rs::an_input_with_a_number_that_is_none_advances_nothing`), crates/unastar/src/entity/player_life/hurt.rs (`bounded_knockback`, test `a_crafted_velocity_cannot_launch_a_knocked_back_player`)
 
 ### Requirement: Inbound memory is bounded in bytes
 Before decoding a client packet the server SHALL charge its session the most memory the packet can decode to, and MUST hold that charge until the game tick that applied the packet has ended or the session is gone. A session MUST NOT hold over 4 MiB of its own reserve plus 96 MiB (and 2 KiB) of a pool of 256 MiB shared by all sessions. A session without room MUST stop reading, keep sending, and stay connected. A packet that could never fit MUST end the session.
