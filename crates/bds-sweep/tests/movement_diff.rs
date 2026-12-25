@@ -12,10 +12,13 @@
 //! is updated.
 
 use bds_sweep::scenario::{
-    Corpus, DenseVelocities, DenseVelocity, HarnessCheck, HarnessRuns, Scenario, ScenarioTrace,
-    TickState, Traces, simulate,
+    Corpus, DenseVelocities, DenseVelocity, Effect, HarnessCheck, HarnessRuns, Scenario,
+    ScenarioTrace, TickState, Traces, simulate,
 };
-use unastar_rules::movement::authority::{self, Authority, Reported, Verdict};
+use unastar_rules::movement::authority::Verdict;
+use unastar_rules::movement::server::{
+    Flags, Input, Judgement, Motion, MovementEffects, Situation,
+};
 use unastar_rules::movement::{NETWORK_OFFSET, rest, step};
 
 /// Scenarios unastar does not simulate like BDS yet: the first tick that
@@ -347,9 +350,8 @@ const MEASURED_CORRECTIONS: &[(&str, &[&str])] = &[
         ],
     ),
     (
-        "a crawling player moves 0.0648 a tick and stands up by a rule of its own (this replay judges it; the server trusts a crawl space)",
+        "a crawling player moves 0.0648 a tick and stands up by a rule of its own (the server follows it in a crawl space, not out of one)",
         &[
-            "crawl_exit_slow",
             "crawl_jump",
             "crawl_sprint_out",
             "crawl_under_slab",
@@ -395,74 +397,88 @@ fn a_player_moving_as_bds_measured_is_corrected_only_where_listed() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
-/// A client that moves exactly as BDS's trace of `scenario`, judged against
-/// the server's copy as the server judges its inputs: the first input the
-/// server would correct, with how far apart the two are. `teleported` starts
-/// the copy as a teleport leaves it, taking no position until a correction.
+/// A client that moves exactly as BDS's trace of `scenario`, taken as the
+/// server takes its inputs (`movement::server`): the first input the server
+/// would correct, with how far apart the two are. `teleported` starts the copy
+/// as a teleport leaves it, taking no position until a correction.
 fn first_correction(
     scenario: &Scenario,
     trace: &ScenarioTrace,
     teleported: bool,
 ) -> Option<(u32, f32)> {
     let world = scenario.world().unwrap();
-    let mut copy = scenario.start_body();
-    let mut authority = Authority::default();
+    let situation = Situation {
+        glide: true,
+        effects: MovementEffects {
+            jump_boost: scenario.effect_level(Effect::JumpBoost),
+            slow_falling: scenario.effect_level(Effect::SlowFalling) > 0,
+            speed: scenario.effect_level(Effect::Speed),
+            slowness: scenario.effect_level(Effect::Slowness),
+            levitation: scenario.effect_level(Effect::Levitation),
+        },
+        ..Situation::default()
+    };
+    let start = scenario.start.feet;
+    let mut motion = Motion::spawned(start);
+    motion.placed(start);
+    motion.body = scenario.start_body();
     if teleported {
-        authority.teleported();
-        assert_eq!(
-            authority.judge_rest(copy.feet, scenario.start.feet),
-            Verdict::InSync
-        );
+        motion.teleported(start);
+        let still = Input {
+            feet: start,
+            ..Input::default()
+        };
+        let rested = motion.input(&still, &world, &situation);
+        assert_eq!(rested.judgement, Judgement::Judged(Verdict::InSync));
+    } else {
+        rest(&mut motion.body, &world);
     }
-    rest(&mut copy, &world);
     for (input, theirs) in scenario.tick_inputs().iter().zip(&trace.ticks) {
-        if let Some(velocity) = scenario.velocity_after(theirs.tick - 1) {
-            copy.velocity = velocity;
+        let push = scenario.velocity_after(theirs.tick - 1);
+        if let Some(velocity) = push {
+            motion.pushed(velocity);
         }
         let [x, y, z] = theirs.position.0;
         let claim = [x, y - NETWORK_OFFSET, z];
-        for (velocity, pull) in copy.velocity.iter_mut().zip(authority.take_pull()) {
-            *velocity += pull;
-        }
-        if input.glide && !copy.on_ground && !copy.gliding && !copy.in_water {
-            copy.gliding = true;
-        }
-        let start = copy;
         // What the client reports beside its position: the velocity BDS
         // corrected it to where a correction shows it, else the copy's with
-        // the two moves' difference; and whether it swims, as BDS's poses show
-        // it, else as the simulation does.
-        let mut own = copy;
+        // the two moves' difference; whether it swims, as BDS's poses show it,
+        // else as the simulation does; and the simulation's other flags.
+        let mut own = motion.body;
+        own.velocity = push.unwrap_or(own.velocity);
+        if input.glide && !own.on_ground && !own.in_water {
+            own.gliding = true;
+        }
         step(&mut own, &input.controls, &world);
         let velocity = theirs.velocity.map_or_else(
             || [0, 1, 2].map(|axis| own.velocity[axis] + claim[axis] - own.feet[axis]),
             |velocity| velocity.0,
         );
-        if !start.surroundings_confirmed(&world) {
-            // Trusted: the copy takes the client's state.
-            copy = own;
-            copy.feet = claim;
-            copy.velocity = velocity;
-            authority.synced();
-            continue;
-        }
-        let reported = Reported {
-            height: claim[1],
-            rise: velocity[1],
-            swimming: trace
-                .poses
-                .range(..=theirs.tick)
-                .next_back()
-                .map_or(own.swimming, |(_, pose)| pose.swimming),
+        let swims = trace
+            .poses
+            .range(..=theirs.tick)
+            .next_back()
+            .map_or(own.swimming, |(_, pose)| pose.swimming);
+        let sent = Input {
+            feet: claim,
+            velocity,
+            controls: input.controls,
+            flags: Flags {
+                vertical_collision: own.vertical_collision,
+                horizontal_collision: own.horizontal_collision,
+                sprinting: own.sprinting,
+                start_swimming: swims,
+                stop_swimming: !swims,
+                start_gliding: input.glide,
+                ..Flags::default()
+            },
         };
-        authority::follow(&mut copy, &input.controls, &reported, &world);
-        let apart = [0, 1, 2].map(|axis| claim[axis] - copy.feet[axis]);
-        let moved = copy.feet[0] != start.feet[0] || copy.feet[2] != start.feet[2];
-        let height = copy.pose().height();
-        let verdict = authority.judge(&mut copy, claim, moved, |feet| {
-            !authority::inside_blocks(&world, feet, height)
-        });
-        if matches!(verdict, Verdict::Correct | Verdict::Rejected) {
+        let outcome = motion.input(&sent, &world, &situation);
+        if matches!(
+            outcome.judgement,
+            Judgement::Judged(Verdict::Correct | Verdict::Rejected)
+        ) {
+            let apart = [0, 1, 2].map(|axis| claim[axis] - outcome.feet[axis]);
             let apart = apart.iter().map(|d| d * d).sum::<f32>().sqrt();
             return Some((theirs.tick, apart));
         }

@@ -849,6 +849,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - doLimitedCrafting also refuses locked stonecutter and cartography table recipes; smithing recipes have no unlock condition: `crafting.recipe_book`
 - doLimitedCrafting applies in every game mode, and recipes without an unlock condition stay craftable under it: `crafting.recipe_book`
 - experience is half the removed enchantments' lowest enchanting costs plus a draw below that half; two captured grinds of Sharpness III paid 16 and 18: `crafting.grindstone`
+- how far the server follows a client with depth strider (a sprint on land), swift sneak (a walk), soul speed (1.615 times the walk) or a riptide spin (3 blocks an input at its start, then the air's drag and gravity, 10 inputs between two starts), and one in powder snow (carried and climbing at 0.2 an input, with or without leather boots), are limits of ours, no BDS measurements: `player.movement`
 - in creative an enchant needs neither levels nor lapis, and lapis a request pays anyway is taken: `crafting.enchanting`
 - items that arrive while recipesUnlock is off unlock nothing when it is turned on; at the next join everything held counts as arriving: `crafting.recipe_book`
 - light entering a cell loses the cell's dampening, at least 1: `world.lighting`

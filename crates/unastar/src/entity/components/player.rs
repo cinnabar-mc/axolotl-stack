@@ -186,8 +186,8 @@ pub struct PlayerInput {
     pub sprinting: bool,
     /// Client tick this input was sent
     pub tick: i64,
-    /// The player's velocity: what its last input reported (`pos_delta`, the
-    /// motion after that move), or a knockback the server gave it since.
+    /// The player's velocity: that of the server's copy after its last input
+    /// (`player_life::authority`), or a knockback the server gave it since.
     pub velocity: glam::DVec3,
 }
 

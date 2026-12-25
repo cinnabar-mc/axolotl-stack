@@ -1,0 +1,91 @@
+---
+status: proposed
+date: 2026-12-25
+decision-makers: [project owner (delegated)]
+---
+
+# Bound every trust by the copy's own simulation
+
+## Context and Problem Statement
+
+The server judges a player's inputs against its own simulated copy
+([0040](0040-judge-player-movement-with-a-shared-simulation.md)) and trusts those the simulation does
+not cover: a slower client, blocks and gear no BDS run has confirmed, crawl spaces, riptide spins, the
+first input after a join. A trusted input used to hand the copy the client's reported velocity (up to 4
+blocks a tick on each axis) and ground contact, and the next input started from them. A client that fell
+a little short on every input and reported a high velocity moved 82 blocks a second and climbed 80, on
+plain stone and without a correction. This is a hole of ours, not a BDS behaviour. How far may a trusted
+input be believed?
+
+## Decision Drivers
+
+- A client gains nothing by reporting false positions, velocities or landings, in any mix of trusts.
+- An honest player is never corrected for something the server does not simulate, nor more often than
+  before: eating, hunger, enchanted boots, knockbacks and effects it hears of late.
+- One rule, so that a trust added later is safe without thinking of every attack again.
+
+## Considered Options
+
+1. **Keep the copy's own velocity** in a trusted input.
+2. **Scale the reported velocity down** to the copy's for the slower client, and keep the other trusts'
+   reach of 1.5 blocks sideways and 4 up.
+3. **Judge everything:** simulate the enchantments, spins and blocks by best guess.
+4. **Simulate every input, and follow the client as far as the copy could have come itself** with what
+   the trust is about; judge the rest.
+
+## Decision Outcome
+
+Chosen option: 4. Each trust names what it adds to the copy's own move (`Allowance`): a push, a top
+speed, a climb. The copy goes to the nearest place to the client within that, if the player's box fits
+along the way, and keeps the velocity the simulation leaves of such a move. An input within the
+allowance is taken; what is left over is judged as usual.
+
+What a client has not heard of yet is part of what it can be: near a trust the copy also tries the input
+without the last knockback, with it now, with the effects of before, without the sprint it does not
+report, and with the keys let go, and takes the one that fits.
+
+### Consequences
+
+- Good, because in a search over 23 places the best mix of lies, hits, teleports and spins gets no
+  farther with a trust than without one, but for a riptide trident's launch.
+- Good, because honest players are corrected no earlier than before in any of 1,300 runs in random worlds,
+  and less often in made-up play in 23 places (135,858 corrections against 138,142 in 12.7 million
+  inputs, most of them knockbacks heard of late).
+- Good, because the decision left `unastar` for `unastar-rules`, where the attacks and honest players run in
+  seconds.
+- Bad, because the limits of enchanted gear, spins and powder snow are guesses (the parity row's
+  `provisional`): one too low corrects honest players, one too high helps a cheat a little.
+- Bad, because a client that is trusted where a knockback reaches it can still ignore it, as before.
+- Bad, because an input near a trust that does not agree at once is simulated up to two dozen times. An
+  honest player's costs half as much again on average (about 5 µs in the test worlds), and the most a
+  client can force is 22 µs instead of 3.
+
+### Confirmation
+
+`crates/unastar-rules/src/movement/server/` has the tests: a lie for each trust, the search for the best
+hostile sequence (`attack.rs`), and honest clients. `crates/bds-sweep/tests/` replays every BDS trace and
+100 random worlds through the same code. A new trust adds an `Allowance` and a place to the search.
+
+## Pros and Cons of the Options
+
+### 1. Keep the copy's own velocity
+
+- Good, because it is one line.
+- Bad, because it corrects honest players: one that eats keeps the copy's faster walk and falls behind it.
+
+### 2. Scale the slower client's velocity down
+
+- Good, because it closes the largest hole with little code.
+- Bad, because the other trusts still reach 30 blocks a second sideways and 80 up, and their claims only
+  need a free end.
+
+### 3. Judge everything
+
+- Good, because nothing is left to trust.
+- Bad, because nobody has measured the enchantments and spins on BDS, and every wrong guess corrects an
+  honest player.
+
+## More Information
+
+The glitch register is decision 0114's: whether BDS itself takes slightly short positions with a large
+reported velocity is a scenario for it, and changes nothing here.

@@ -432,6 +432,37 @@ fn a_trusted_velocity_is_bounded() {
     assert_eq!(velocity, [0.0, 4.0, -4.0]);
 }
 
+/// The velocity a client reports is not the player's: a knockback keeps half
+/// of the copy's, so a client at rest cannot have itself launched by one.
+#[test]
+fn a_reported_velocity_is_not_the_players() {
+    let mut h = harness(Difficulty::Easy);
+    let player = h.player;
+    let start = h.feet();
+    h.step(start, true);
+    let position = reported(start);
+    h.route(PlayerAuthInputPacket {
+        position: Vec3 {
+            x: position.x as f32,
+            y: position.y as f32,
+            z: position.z as f32,
+        },
+        pos_delta: Vec3 {
+            x: 64.0,
+            y: 64.0,
+            z: -64.0,
+        },
+        input_data: vec![Flag::Verticalcollision],
+        ..Default::default()
+    });
+    h.tick();
+    let input = h
+        .world()
+        .get::<crate::entity::components::PlayerInput>(player);
+    let velocity = input.unwrap().velocity;
+    assert!(velocity.length() < 0.1, "{velocity}");
+}
+
 /// A teleport or a push that is no number leaves the copy as it was.
 #[test]
 fn a_place_or_push_that_is_no_number_is_ignored() {

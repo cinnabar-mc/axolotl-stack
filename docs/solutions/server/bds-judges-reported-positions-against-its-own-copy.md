@@ -58,11 +58,19 @@ else. The client being judged cannot see most of what BDS does.
   which let a trusted input move the copy 1000 blocks; the next input was then in sync there.
   A trusted client still sets state: it must leave the copy's carried state (sprint speed,
   jump delay) consistent, or the first judged input after it is corrected.
+- **A trust is worth what the next input starts from.** The first trusts were bounded in place (1.5
+  blocks) but handed the copy the reported velocity and ground contact, so a client a hair short on
+  every input moved 82 blocks a second. Simulate the trusted input too, and follow the client only as
+  far as the copy could have come ([decision 0135](../../decisions/0135-bound-every-trust-by-the-copys-own-simulation.md)).
+  Let a search play the attacker: it found two holes in the new rule that no thought-out attack had (a
+  glider that reports a fast fall gains speed from it; a push played twice), each within seconds.
+- **Replay through the server's own code.** A replay with its own copy of the judging passed while
+  the server corrected 15 BDS traces: its trusts forgot that a player was held crouching.
 - **Trust only what the server can check, and bound each trust by who brings it about.** A
   survival client's `StartFlying`, a spin without a riptide trident, a claimed crawl space or
   a huge reported velocity each let a client trust itself. Trusts the server grants (game mode,
   effects) can reach far. Ones a client can seek out (blocks, gear, crawl spaces) should cover
-  only one tick of vanilla movement and be judged beyond it.
+  only what the thing itself can do and be judged beyond it.
 - **Slower is never an advantage, except against knockback.** Rather than listing every slowdown
   (item use, low food, items the server does not implement), take a client that is only slower
   than the copy's simulation of its keys. Only keys count: a pull, or momentum after the keys

@@ -328,18 +328,10 @@ fn process_auth_input(
     input.sneaking = input_data.contains(&EnumsPlayerAuthInputPacketPayloadInputData::Sneaking);
     input.sprinting = input_data.contains(&EnumsPlayerAuthInputPacketPayloadInputData::Sprinting);
     input.tick = pk.client_tick.inputtick as i64;
-    // Kept by a knockback (`player_life::hurt`); bounded like a move.
-    input.velocity = DVec3::new(
-        f64::from(pk.pos_delta.x),
-        f64::from(pk.pos_delta.y),
-        f64::from(pk.pos_delta.z),
-    )
-    .clamp(
-        DVec3::splat(-MAX_AUTH_INPUT_MOVE_DELTA_PER_TICK),
-        DVec3::splat(MAX_AUTH_INPUT_MOVE_DELTA_PER_TICK),
-    );
-    // The ground contact after the move: the copy's (a trusted input's
-    // vertical collision).
+    // Kept by a knockback (`player_life::hurt`): the copy's, never what the
+    // client says, which the push would hand back to the copy as its own.
+    input.velocity = outcome.velocity;
+    // The ground contact after the move: the copy's.
     input.on_ground = outcome.on_ground;
 
     // The sneak toggles apply here; sprint, swim and glide are settled with

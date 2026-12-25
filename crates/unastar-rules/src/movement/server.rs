@@ -2,14 +2,38 @@
 //! judged against the simulation ([`super::authority`]), or trusted where the
 //! simulation does not cover what a vanilla client does.
 //!
+//! **One rule for every trust a client can bring about.** The copy simulates
+//! the input all the same, and the client's state is taken only as far as the
+//! copy itself could have come with what the trust is about ([`Allowance`]):
+//!
+//! - its position no farther sideways than the copy's own move, or than the
+//!   boots, spin or current in question can carry it; level with the copy, or
+//!   within what the block in question can do to its height;
+//! - along a way the player's box fits through, not only to a free place;
+//! - its velocity no faster than the copy's own after the input, at that
+//!   distance; up no faster than the copy's, down no faster than a fall;
+//! - its ground contact only where the copy has it or it stands on something.
+//!
+//! What a client reports therefore never adds to what it can do: a false
+//! position, velocity or landing is worth no more than an honest one. An input
+//! outside of that is judged like any other. Only flight, which the server
+//! grants itself, takes the client at its word.
+//!
 //! Free of the server's packets and world: `unastar`
 //! (`entity/player_life/authority.rs`) turns a packet into an [`Input`] and
 //! says what it knows about the player ([`Situation`]).
 
+#[cfg(test)]
+mod attack;
+#[cfg(test)]
+mod tests;
+
 use super::authority::{self, Authority, Reported, TINY, Verdict};
 use super::{
-    Aabb, BlockKind, Body, Controls, JUMP_DELAY, Pose, Terrain, WIDTH, collisions, rest, slack,
-    walk_speed,
+    AIR_FRICTION, Aabb, BASE_GROUND_FRICTION, BlockKind, Body, CLIMB_SPEED, CURRENT, Changes,
+    Controls, GRAVITY, IMPULSE_SCALE, JUMP_DELAY, JUMP_VELOCITY, LiquidKind, Pose,
+    SOUL_SAND_ACCELERATION, STEP_HEIGHT, Terrain, VERTICAL_DRAG, WATER_SPEED, WIDTH, clip_all,
+    collisions, friction_block, rest, slack, walk_speed,
 };
 
 /// One input as a client sends it.
@@ -64,29 +88,6 @@ pub enum Trust {
     Unsimulated,
 }
 
-/// How far a trusted input may move the copy.
-enum Reach {
-    /// Up to [`MAX_TRUSTED_MOVE`]; beyond it the input is rejected whole.
-    Far,
-    /// Each axis within these bounds; beyond them the copy judges the input.
-    Near([f32; 3]),
-}
-
-impl Trust {
-    /// How far the client may be from the copy for this trust to hold: the
-    /// server grants flight, while a client can seek out the
-    /// rest, which only cover about one tick of vanilla movement.
-    fn reach(self) -> Reach {
-        match self {
-            Trust::Riptide => Reach::Near(RIPTIDE_REACH),
-            Trust::Block | Trust::Gear | Trust::Crawl => Reach::Near(NEAR_REACH),
-            // Slowed, Spawn and Unsimulated are bounded where they are
-            // decided.
-            Trust::Flight | Trust::Slowed | Trust::Spawn | Trust::Unsimulated => Reach::Far,
-        }
-    }
-}
-
 /// How the copy took an input.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Judgement {
@@ -106,25 +107,46 @@ const SPAWN_SETTLE: f32 = 2.0;
 /// copy: farther, the input is rejected whole and the copy stays.
 pub const MAX_TRUSTED_MOVE: f32 = 64.0;
 
-/// The per-axis bounds (x, y, z) of a trust a client can seek out (blocks,
-/// gear, crawl spaces): about one tick of the fastest vanilla movement
-/// there, a fall at the terminal 3.92 a tick or a sprint-jump on ice. Not a
-/// BDS measurement: the limit of what this server takes unjudged.
-const NEAR_REACH: [f32; 3] = [1.5, 4.0, 1.5];
-
-/// The same for a riptide spin, which launches the player.
-const RIPTIDE_REACH: [f32; 3] = [4.0, 4.0, 4.0];
-
-/// The inputs a riptide spin is trusted for at most.
-const RIPTIDE_INPUTS: u8 = 20;
-
-/// The fastest velocity, per axis, a trusted input gives the copy (falling
-/// tops out at 3.92 a tick).
+/// The fastest velocity, per axis, a flying client gives the copy.
 const MAX_TRUSTED_SPEED: f32 = 4.0;
+
+/// The vertical velocity of a body at rest on the ground.
+const RESTING: f32 = -GRAVITY * VERTICAL_DRAG;
+
+/// How many times its acceleration a walk on ordinary ground reaches a tick.
+const WALK_TOP: f32 = IMPULSE_SCALE / (1.0 - BASE_GROUND_FRICTION);
+
+/// Soul speed III's share of the walking speed (1 + 0.3 + 3 x 0.105). Not
+/// measured on BDS, where the harness cannot give a player enchanted gear: the
+/// most this server takes.
+const SOUL_SPEED: f32 = 1.615;
+
+/// The speed riptide III launches a player at (3 x (1 + level) / 4), and the
+/// lift one gets that stands on the ground. Not measured on BDS either.
+const RIPTIDE_LAUNCH: f32 = 3.0;
+const RIPTIDE_LIFT: f32 = 1.2;
+
+/// The inputs a riptide spin lasts at most, the first of them that may carry
+/// the launch (whether BDS's client moves by it in the input that says it spins
+/// or in the next is not measured), and the fewest between two spins: a trident
+/// is drawn for half a second.
+const RIPTIDE_INPUTS: u8 = 20;
+const RIPTIDE_START: u8 = 2;
+const RIPTIDE_DRAW: u8 = 10;
 
 /// The inputs after a knockback during which a client slower than the
 /// copy is judged, not taken: the knockback must play out as BDS's.
 const PUSH_SETTLE: u8 = 20;
+
+/// The inputs after which a client has heard of a knockback or a change of its
+/// effects, where it is trusted: a second.
+const LATE: u8 = 20;
+
+/// How far a trusted client may catch up on what it went less far than allowed
+/// before (the copy fell behind it for an input, as when a knockback or a turn
+/// reaches the two apart): half a block, less than BDS lets a client be off
+/// before it corrects it at once.
+const SPARE: f32 = 0.5;
 
 /// A player's movement effects as the simulation reads them: levels are
 /// amplifier + 1, 0 without the effect.
@@ -135,6 +157,22 @@ pub struct MovementEffects {
     pub speed: u8,
     pub slowness: u8,
     pub levitation: u8,
+}
+
+impl MovementEffects {
+    /// The walk speed of speed and slowness, jump boost, slow falling and
+    /// levitation on `body`.
+    fn act_on(&self, body: &mut Body) {
+        body.jump_boost = self.jump_boost;
+        body.slow_falling = self.slow_falling;
+        body.levitation = self.levitation;
+        body.set_walk_speed(walk_speed(self.speed, self.slowness));
+    }
+}
+
+/// `what` with one input less left, until there is none.
+fn count_down<T>(what: Option<(T, u8)>) -> Option<(T, u8)> {
+    what.and_then(|(what, left)| Some((what, left.checked_sub(1)?)))
 }
 
 /// Movement enchantments a player wears, and a riptide trident in hand.
@@ -171,6 +209,8 @@ pub struct Outcome {
     pub on_ground: bool,
     /// The copy jumped.
     pub jumped: bool,
+    /// The copy's velocity after it: what a knockback keeps half of.
+    pub velocity: [f32; 3],
     /// The simulation worked out no finite position or velocity
     /// ([`super::Changes::not_finite`]): a bug to log.
     pub not_finite: bool,
@@ -193,8 +233,26 @@ pub struct Motion {
     pub last: Option<Judgement>,
     /// Inputs left after a knockback in which a slower client is judged.
     pushed: u8,
+    /// A knockback the client had not seen when the copy took its state, and
+    /// the inputs left in which it may still show.
+    late: Option<([f32; 3], u8)>,
+    /// The copy as it would be without the last knockback, for a client that has
+    /// not heard of it, with that and the inputs left in which it may not have.
+    unheard: Option<((Body, [f32; 3]), u8)>,
+    /// The effects of the last input, and those before they last changed with
+    /// the inputs left in which the client may still go by them.
+    effects: MovementEffects,
+    late_effects: Option<(MovementEffects, u8)>,
+    /// How much less far than allowed the client went while it was trusted, at
+    /// most [`SPARE`]: it may still catch up on that.
+    spare: f32,
     /// Inputs left of a riptide spin.
     spin: u8,
+    /// How fast a player launched at the spin's start went at most: as fast as
+    /// it was, and the launch.
+    launched: f32,
+    /// Inputs left until a riptide trident can be drawn for the next spin.
+    drawing: u8,
     /// No input since joining or respawning yet.
     settling: bool,
 }
@@ -202,6 +260,17 @@ pub struct Motion {
 /// `to - from`, per axis.
 fn offset(from: [f32; 3], to: [f32; 3]) -> [f32; 3] {
     [0, 1, 2].map(|axis| to[axis] - from[axis])
+}
+
+/// How fast `velocity` is in all.
+fn speed(velocity: [f32; 3]) -> f32 {
+    let [x, y, z] = velocity;
+    x.hypot(y).hypot(z)
+}
+
+/// The distance between `a` and `b`.
+fn distance(a: [f32; 3], b: [f32; 3]) -> f32 {
+    speed(offset(a, b))
 }
 
 /// The horizontal distance between `a` and `b`.
@@ -228,18 +297,46 @@ fn kind_near(terrain: &impl Terrain, area: &Aabb, test: impl Fn(BlockKind) -> bo
     !every_block(area, 1, |pos| !test(terrain.block(pos).kind))
 }
 
-/// Whether a player box `height` tall moved from `from` to `to` passes
-/// through no block the simulation reproduces (the blocks it does not, a
-/// client moves through as vanilla) and no unloaded one.
-fn clear_path(terrain: &impl Terrain, from: [f32; 3], to: [f32; 3], height: f32) -> bool {
-    let swept = Aabb::from_feet(from, WIDTH, height)
-        .expand(offset(from, to))
-        .inflate(to.map(|v| -slack(v)));
-    terrain.loaded(&swept)
-        && !collisions(terrain, &swept).iter().any(|b| {
-            let middle = [0, 1, 2].map(|axis| ((b.min[axis] + b.max[axis]) * 0.5).floor() as i32);
-            b.intersects(&swept) && terrain.confirmed(middle)
-        })
+/// Whether a player's box `height` tall gets from `from` to `to` the way the
+/// simulation moves one: up or down, then along x, then z, or up a step first.
+/// The blocks the simulation does not reproduce are not in its way (a client
+/// moves through them as vanilla); one that is not loaded is, and so is a
+/// block the box starts beside, however far behind it `to` is.
+fn fits_through(terrain: &impl Terrain, from: [f32; 3], to: [f32; 3], height: f32) -> bool {
+    let start = Aabb::from_feet(from, WIDTH, height);
+    let [dx, dy, dz] = offset(from, to);
+    let area = start.expand([dx, dy, dz]).expand([dx, STEP_HEIGHT, dz]);
+    if !terrain.loaded(&area) {
+        return false;
+    }
+    let mut boxes = collisions(terrain, &area.inflate([1.0e-3; 3]));
+    boxes.retain(|b| {
+        let middle = [0, 1, 2].map(|axis| ((b.min[axis] + b.max[axis]) * 0.5).floor() as i32);
+        terrain.confirmed(middle)
+    });
+    let arrives = |bb: &Aabb| {
+        let at = bb.feet();
+        (0..3).all(|axis| (at[axis] - to[axis]).abs() <= 2.0 * slack(to[axis]))
+    };
+    let (straight, _) = clip_all(start, [dx, dy, dz], &boxes);
+    let (up, risen) = clip_all(start, [0.0, STEP_HEIGHT, 0.0], &boxes);
+    let (across, _) = clip_all(up, [dx, 0.0, dz], &boxes);
+    let (down, _) = clip_all(across, [0.0, dy - risen[1], 0.0], &boxes);
+    arrives(&straight) || arrives(&down)
+}
+
+/// Whether a player's box at `feet` stands on something: a block's top right
+/// under it, or powder snow, which carries one in leather boots.
+fn stands(terrain: &impl Terrain, feet: [f32; 3], height: f32) -> bool {
+    let snow = feet[1] - feet[1].floor() <= slack(feet[1])
+        && snow_at(terrain, [feet[0], feet[1] - 0.5, feet[2]]);
+    let low = Aabb::from_feet(feet, WIDTH, height).offset([0.0, -TINY, 0.0]);
+    snow || (super::collides(terrain, &low) && !authority::inside_blocks(terrain, feet, height))
+}
+
+/// Whether the block at `at` is powder snow.
+fn snow_at(terrain: &impl Terrain, at: [f32; 3]) -> bool {
+    terrain.block(at.map(|v| v.floor() as i32)).kind == BlockKind::PowderSnow
 }
 
 /// Whether a player at `feet` crawls: a block is in its standing box but
@@ -256,6 +353,54 @@ pub fn crawl_space(terrain: &impl Terrain, feet: [f32; 3]) -> Option<bool> {
     )
 }
 
+/// How far past the copy's own simulation of an input a client's state is
+/// taken: what the thing it is trusted for can add. Nothing for a client that
+/// is only slower.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+struct Allowance {
+    /// What it can add to the copy's sideways move in one input.
+    push: f32,
+    /// How far it carries a player sideways in one input, whatever the copy's
+    /// own move.
+    top: f32,
+    /// How far over where it started the input a player can be.
+    climb: Option<f32>,
+    /// How much faster than the copy a player can fall.
+    sink: f32,
+    /// How fast upwards it carries a player, if it does.
+    lift: Option<f32>,
+    /// How fast it carries a player in all, if it does: sideways and up are
+    /// parts of one speed.
+    launch: Option<f32>,
+    /// How much farther sideways it may catch up in all, which gives it no
+    /// speed.
+    spare: f32,
+    /// What it leaves of a move sideways that is faster than the copy's, if less
+    /// than the simulation does.
+    drag: Option<f32>,
+}
+
+/// The higher of what there is.
+fn higher(a: Option<f32>, b: Option<f32>) -> Option<f32> {
+    a.zip(b).map(|(a, b)| a.max(b)).or(a).or(b)
+}
+
+impl Allowance {
+    /// Both at once.
+    fn and(self, other: Self) -> Self {
+        Self {
+            push: self.push + other.push,
+            top: self.top.max(other.top),
+            climb: higher(self.climb, other.climb),
+            sink: self.sink + other.sink,
+            lift: higher(self.lift, other.lift),
+            launch: higher(self.launch, other.launch),
+            spare: self.spare.max(other.spare),
+            drag: higher(self.drag, other.drag),
+        }
+    }
+}
+
 impl Motion {
     /// A player that joined at `feet`, at rest.
     pub fn spawned(feet: [f32; 3]) -> Self {
@@ -268,7 +413,14 @@ impl Motion {
             corrections: 0,
             last: None,
             pushed: 0,
+            late: None,
+            unheard: None,
+            effects: MovementEffects::default(),
+            late_effects: None,
+            spare: 0.0,
             spin: 0,
+            launched: 0.0,
+            drawing: 0,
             settling: true,
         }
     }
@@ -305,6 +457,9 @@ impl Motion {
         self.body.resume_sprint_inputs([0.0; 2]);
         self.push = None;
         self.pushed = 0;
+        self.late = None;
+        self.unheard = None;
+        self.spare = 0.0;
         self.spin = 0;
     }
 
@@ -328,54 +483,134 @@ impl Motion {
         outcome
     }
 
-    /// Why `input` is trusted, if it is: the player's `situation`, the
-    /// blocks around the copy, a riptide spin or a crawl space.
-    fn trust(&self, input: &Input, terrain: &impl Terrain, situation: &Situation) -> Option<Trust> {
-        let search = self.body.reach();
-        let gear = situation.gear;
-        let sneaking = input.controls.sneak || self.body.sneaking;
-        if situation.flight {
-            Some(Trust::Flight)
-        } else if self.spin > 0 {
-            Some(Trust::Riptide)
-        } else if !every_block(&search, 1, |pos| terrain.confirmed(pos)) {
-            Some(Trust::Block)
-        } else if (gear.swift_sneak && sneaking)
-            || (gear.depth_strider && water_near(terrain, &search))
-            || (gear.soul_speed
-                && kind_near(terrain, &search, |kind| {
-                    matches!(kind, BlockKind::SoulSand | BlockKind::SoulSoil)
-                }))
-        {
-            Some(Trust::Gear)
-        } else if crawl_space(terrain, self.body.feet) == Some(true) {
-            Some(Trust::Crawl)
+    /// What `input` is trusted for besides flight and what that allows: the
+    /// blocks around the copy, the player's gear, a riptide spin or a crawl
+    /// space. Several at once add up.
+    fn allowance(
+        &self,
+        input: &Input,
+        terrain: &impl Terrain,
+        gear: &MovementGear,
+    ) -> Option<(Trust, Allowance)> {
+        let body = &self.body;
+        let search = body.reach();
+        let keys = keys(&input.controls);
+        let mut found: Option<(Trust, Allowance)> = None;
+        let mut add = |trust, allowance: Allowance| {
+            found = Some(match found {
+                Some((first, before)) => (first, before.and(allowance)),
+                None => (trust, allowance),
+            });
+        };
+        if self.spin > 0 {
+            add(Trust::Riptide, self.launched());
+        }
+        if !every_block(&search, 1, |pos| terrain.confirmed(pos)) {
+            add(Trust::Block, unmeasured_blocks(body, input, terrain));
+        }
+        if gear.swift_sneak && (input.controls.sneak || body.sneaking) {
+            // At most a walk.
+            let top = if keys {
+                body.walk_speed * WALK_TOP
+            } else {
+                0.0
+            };
+            add(
+                Trust::Gear,
+                Allowance {
+                    top,
+                    ..Allowance::default()
+                },
+            );
+        }
+        if gear.depth_strider && water_near(terrain, &search) {
+            // At most as on land: its speed and its drag.
+            let mut allowance = Allowance::default();
+            if keys && super::water(terrain, &body.water_box()) {
+                let faster = body.sprint_speed() - WATER_SPEED;
+                allowance.push = faster.max(0.0) * IMPULSE_SCALE;
+                allowance.drag = Some(BASE_GROUND_FRICTION);
+            }
+            add(Trust::Gear, allowance);
+        }
+        let soul = |kind| matches!(kind, BlockKind::SoulSand | BlockKind::SoulSoil);
+        if gear.soul_speed && kind_near(terrain, &search, soul) {
+            // The faster walk, without soul sand's own slowdown.
+            let own = match friction_block(body, terrain).kind {
+                BlockKind::SoulSand => SOUL_SAND_ACCELERATION.powi(-3),
+                _ => 1.0,
+            };
+            let push = if keys && body.on_ground {
+                body.sprint_speed() * (SOUL_SPEED - own) * IMPULSE_SCALE
+            } else {
+                0.0
+            };
+            add(
+                Trust::Gear,
+                Allowance {
+                    push,
+                    ..Allowance::default()
+                },
+            );
+        }
+        if crawl_space(terrain, body.feet) == Some(true) {
+            add(Trust::Crawl, Allowance::default());
+        }
+        found
+    }
+
+    /// What a riptide spin allows: as fast as a player launched at its start
+    /// can still be, slowed by nothing but the air.
+    fn launched(&self) -> Allowance {
+        let since = RIPTIDE_INPUTS - self.spin;
+        let flown = i32::from(since.saturating_sub(RIPTIDE_START - 1));
+        // As an upward one falls behind: gravity, then the drag.
+        let rise = (0..flown).fold(self.launched, |rise, _| (rise - GRAVITY) * VERTICAL_DRAG);
+        let lift = if since < RIPTIDE_START {
+            RIPTIDE_LIFT
         } else {
-            None
+            0.0
+        };
+        Allowance {
+            top: self.launched * AIR_FRICTION.powi(flown),
+            climb: Some(rise + lift),
+            sink: rise,
+            lift: Some(rise),
+            launch: Some(rise),
+            ..Allowance::default()
         }
     }
 
     /// Follow the riptide spin `input` starts, goes on with or ends: it
     /// starts in water (this server has no rain) with a riptide trident in
-    /// hand and lasts at most [`RIPTIDE_INPUTS`] inputs.
+    /// hand, [`RIPTIDE_DRAW`] inputs after the last one at the earliest, and
+    /// lasts at most [`RIPTIDE_INPUTS`] inputs.
     fn follow_spin(&mut self, input: &Input, terrain: &impl Terrain, situation: &Situation) {
+        self.drawing = self.drawing.saturating_sub(1);
         self.spin = if !situation.gear.riptide || input.flags.stop_spin {
             0
-        } else if input.flags.start_spin && water_near(terrain, &self.body.reach()) {
+        } else if input.flags.start_spin
+            && self.drawing == 0
+            && water_near(terrain, &self.body.reach())
+        {
+            self.drawing = RIPTIDE_DRAW;
+            self.launched = speed(self.body.velocity) + RIPTIDE_LAUNCH;
             RIPTIDE_INPUTS
         } else {
             self.spin.saturating_sub(1)
         };
     }
 
-    /// Carry the player's movement effects on the copy: the walk speed of
-    /// speed and slowness, jump boost, slow falling and levitation.
+    /// Carry the player's movement effects on the copy, and remember those it
+    /// had before.
     fn follow_effects(&mut self, effects: &MovementEffects) {
-        let body = &mut self.body;
-        body.jump_boost = effects.jump_boost;
-        body.slow_falling = effects.slow_falling;
-        body.levitation = effects.levitation;
-        body.set_walk_speed(walk_speed(effects.speed, effects.slowness));
+        self.late_effects = if self.effects == *effects {
+            count_down(self.late_effects)
+        } else {
+            Some((self.effects, LATE))
+        };
+        self.effects = *effects;
+        effects.act_on(&mut self.body);
     }
 
     /// The input, judged, trusted or refused.
@@ -383,16 +618,8 @@ impl Motion {
         let claim = input.feet;
         self.follow_spin(input, terrain, situation);
         self.follow_effects(&situation.effects);
-        if std::mem::take(&mut self.settling) {
-            // The spawn point is the server's choice (a configured location
-            // can sit inside a block); a client that joined or respawned
-            // there starts the copy where it is. Farther off, the input is
-            // simulated from the spawn and judged, as BDS judges the first
-            // input after a respawn.
-            let d = offset(self.body.feet, claim);
-            if d.iter().map(|v| v * v).sum::<f32>() <= SPAWN_SETTLE * SPAWN_SETTLE {
-                return self.trusted(input, Trust::Spawn, situation.glide);
-            }
+        if std::mem::take(&mut self.settling) && self.settles(input, terrain) {
+            return self.settled(input, terrain);
         }
         if self.authority.resting() {
             // The first input after a teleport: the copy stays at rest at
@@ -403,44 +630,20 @@ impl Motion {
                 feet: self.body.feet,
                 on_ground: true,
                 jumped: false,
+                velocity: self.body.velocity,
                 not_finite: false,
                 correction: (verdict == Verdict::Correct).then_some([0.0; 3]),
                 judgement: Judgement::Judged(verdict),
             };
         }
-        if let Some(trust) = self.trust(input, terrain, situation) {
-            let d = offset(self.body.feet, claim);
-            let height = if trust == Trust::Crawl {
-                Pose::Low.height()
-            } else {
-                self.body.pose().height()
-            };
-            match trust.reach() {
-                Reach::Far
-                    if d.iter().map(|v| v * v).sum::<f32>()
-                        > MAX_TRUSTED_MOVE * MAX_TRUSTED_MOVE =>
-                {
-                    return Outcome {
-                        feet: self.body.feet,
-                        on_ground: self.body.on_ground,
-                        jumped: false,
-                        not_finite: false,
-                        correction: None,
-                        judgement: Judgement::Refused(trust),
-                    };
-                }
-                // Out of a near trust's reach, or through a block the
-                // simulation reproduces: the copy judges the input.
-                Reach::Near(bounds)
-                    if d.iter().zip(bounds).any(|(d, bound)| d.abs() > bound)
-                        || !clear_path(terrain, self.body.feet, claim, height) => {}
-                _ => return self.trusted(input, trust, situation.glide),
-            }
+        if situation.flight {
+            return self.fly(input, situation.glide);
         }
         self.simulate(input, terrain, situation)
     }
 
-    /// Simulate `input` on the copy and judge its position against it.
+    /// Simulate `input` on the copy, then take the client's state as far as
+    /// something it is trusted for allows, or judge its position.
     fn simulate(
         &mut self,
         input: &Input,
@@ -448,7 +651,13 @@ impl Motion {
         situation: &Situation,
     ) -> Outcome {
         let (claim, controls, flags) = (input.feet, input.controls, input.flags);
+        let trusted = self.allowance(input, terrain, &situation.gear);
+        self.late = count_down(self.late);
+        self.unheard = count_down(self.unheard);
         if let Some(push) = self.push.take() {
+            // The copy plays it now; its client may not have heard of it yet.
+            self.late = None;
+            self.unheard = Some(((self.body, push), LATE));
             self.body.velocity = push;
             self.pushed = PUSH_SETTLE;
         } else {
@@ -460,7 +669,7 @@ impl Motion {
         }
         // Only a move the keys drive can be slowed: a pull, or momentum
         // after the keys are let go, moves the copy as BDS's.
-        let driven = pull == [0.0; 3] && (controls.forward != 0.0 || controls.strafe != 0.0);
+        let driven = pull == [0.0; 3] && keys(&controls);
         if situation.glide
             && flags.start_gliding
             && !self.body.on_ground
@@ -469,81 +678,319 @@ impl Motion {
         {
             self.body.gliding = true;
         }
-        let start = self.body.feet;
-        let reported = Reported {
-            height: claim[1],
-            rise: input.velocity[1],
-            swimming: !flags.stop_swimming && (self.body.swimming || flags.start_swimming),
+        let before = self.body;
+        let mut after = Way::of(before, controls, input, terrain);
+        if let Some((velocity, _)) = self.late.filter(|_| trusted.is_none()) {
+            // A push the copy still owes its client, which shows it now.
+            let now = Way::of(Body { velocity, ..before }, controls, input, terrain);
+            if now.apart(claim) < after.apart(claim) {
+                self.late = None;
+                self.pushed = PUSH_SETTLE;
+                after = now;
+            }
+        }
+        let mut heard = Heard::All;
+        if let Some((trust, allowance)) = trusted {
+            let ways = self.ways(after, input, terrain);
+            if let Some(taken) = self.nearest(&ways, &allowance, input, terrain) {
+                let way = taken.way;
+                let far = way.far(taken.body.feet[1], &allowance);
+                let went = horizontal(taken.body.feet, way.before.feet);
+                self.spare = if allowance.launch.is_none() {
+                    (self.spare + far - went).clamp(0.0, SPARE)
+                } else {
+                    0.0
+                };
+                heard = way.heard;
+                if taken.left <= TINY {
+                    if self.pushed == PUSH_SETTLE {
+                        // This input's push reached a client that is trusted
+                        // here: it has it as it says, or later ([`LATE`]).
+                        self.pushed = 0;
+                    }
+                    self.unheard = None;
+                    self.hears(heard, input, terrain);
+                    return self.trusted(taken.body, trust, &way.changes);
+                }
+                // As far as the client can have come, and judged for the rest.
+                after = Way {
+                    after: taken.body,
+                    ..way
+                };
+            }
+        } else if driven
+            && self.pushed == 0
+            && self.authority.trusting()
+            && after.apart(claim) > TINY
+        {
+            let walks = walking(input).map(|controls| Way::of(before, controls, input, terrain));
+            for way in [Some(after), walks].into_iter().flatten() {
+                if way.slowed(claim)
+                    && let Some(body) = way.take(input, &Allowance::default(), terrain)
+                    && distance(body.feet, claim) <= TINY
+                {
+                    return self.trusted(body, Trust::Slowed, &way.changes);
+                }
+            }
+        }
+        self.hears(heard, input, terrain);
+        self.judged(after, claim, terrain)
+    }
+
+    /// Every copy the client can be in this input: `own`, the server's, and
+    /// where that does not agree with it, those without what it has not heard of
+    /// yet, or that it may be for all the server knows.
+    fn ways(&self, own: Way, input: &Input, terrain: &impl Terrain) -> Vec<Way> {
+        if own.apart(input.feet) <= TINY {
+            return vec![own];
+        }
+        let mut ways = Vec::new();
+        let before = own.before;
+        let bodies = [
+            Some((before, Heard::All)),
+            // Held crouching under a ceiling, or crawling there.
+            before.crouched.then_some((
+                Body {
+                    crouched: false,
+                    ..before
+                },
+                Heard::All,
+            )),
+            self.unheard
+                .map(|((body, push), _)| (body, Heard::Not(push))),
+            self.late
+                .map(|(velocity, _)| (Body { velocity, ..before }, Heard::Now)),
+        ];
+        let effects = [Some(self.effects), self.late_effects.map(|late| late.0)];
+        // Any client may let go of the keys, so it need not brake as hard as the
+        // copy.
+        let coasting = Controls {
+            forward: 0.0,
+            strafe: 0.0,
+            ..input.controls
         };
-        let changes = authority::follow(&mut self.body, &controls, &reported, terrain);
+        let coasting = Some(coasting).filter(|_| keys(&input.controls));
+        let pressed = [Some(input.controls), walking(input), coasting];
+        for (body, heard) in bodies.into_iter().flatten() {
+            for effects in effects.into_iter().flatten() {
+                for controls in pressed.into_iter().flatten() {
+                    let mut before = body;
+                    effects.act_on(&mut before);
+                    ways.push(Way {
+                        heard,
+                        coasts: keys(&input.controls) && !keys(&controls),
+                        ..Way::of(before, controls, input, terrain)
+                    });
+                }
+            }
+        }
+        ways
+    }
+
+    /// The nearest to where `input` says the client is that one of `ways` takes
+    /// it: by what `allowance` adds alone, and only if nothing gets there so by
+    /// what the client went less far before ([`SPARE`]). That is for catching
+    /// up, and a spin's launch leaves none: it is far more than a client uses. A
+    /// push the client hears of late is spent once, so the ways without it come
+    /// first; of several that get equally near, the likeliest.
+    fn nearest(
+        &self,
+        ways: &[Way],
+        allowance: &Allowance,
+        input: &Input,
+        terrain: &impl Terrain,
+    ) -> Option<Taken> {
+        let from = self.body.feet;
+        let spare = if allowance.launch.is_none() {
+            self.spare
+        } else {
+            0.0
+        };
+        let catching_up = Allowance {
+            spare,
+            ..*allowance
+        };
+        let left = |way: &Way, allowance| {
+            distance(way.within(input.feet, allowance), input.feet).max(TINY)
+        };
+        let mut nearest: Option<Taken> = None;
+        for (allowance, now) in [
+            (allowance, false),
+            (allowance, true),
+            (&catching_up, false),
+            (&catching_up, true),
+        ] {
+            let most = nearest.as_ref().map_or(f32::INFINITY, |taken| taken.left);
+            if most <= TINY {
+                break;
+            }
+            // Ranked by where each would end: only the best need a way there.
+            let mut ranked: Vec<(f32, &Way)> = ways
+                .iter()
+                .filter(|way| now == matches!(way.heard, Heard::Now))
+                .map(|way| (left(way, allowance), way))
+                .filter(|(left, _)| *left < most)
+                .collect();
+            ranked.sort_by(|(left, a), (other, b)| {
+                let apart = |way: &Way| way.apart(input.feet);
+                left.total_cmp(other)
+                    .then(a.coasts.cmp(&b.coasts))
+                    .then_with(|| apart(a).total_cmp(&apart(b)))
+            });
+            let taken = ranked.into_iter().find_map(|(left, way)| {
+                let body = way.take(input, allowance, terrain)?;
+                // Also from where the copy is, if that is elsewhere.
+                let height = body.pose().height().min(way.before.pose().height());
+                let gets_there =
+                    way.before.feet == from || fits_through(terrain, from, body.feet, height);
+                gets_there.then_some(Taken {
+                    body,
+                    way: *way,
+                    left,
+                })
+            });
+            nearest = taken.or(nearest);
+        }
+        nearest
+    }
+
+    /// What the client has `heard` of the last push by this input, for the next.
+    fn hears(&mut self, heard: Heard, input: &Input, terrain: &impl Terrain) {
+        match heard {
+            // What the copy has not played stays to come.
+            Heard::Not(push) => {
+                self.late = Some((push, LATE));
+                self.unheard = None;
+            }
+            Heard::Now => self.late = None,
+            Heard::All => {}
+        }
+        if let Some(((body, _), _)) = &mut self.unheard {
+            *body = Way::of(*body, input.controls, input, terrain).after;
+        }
+    }
+
+    /// Judge `claim` against the copy after `way`.
+    fn judged(&mut self, way: Way, claim: [f32; 3], terrain: &impl Terrain) -> Outcome {
+        self.body = way.after;
+        let start = way.before.feet;
         let moved = self.body.feet[0] != start[0] || self.body.feet[2] != start[2];
         let height = self.body.pose().height();
         let free = |feet| !authority::inside_blocks(terrain, feet, height);
-        if driven && free(claim) && self.slowed(start, claim) {
-            return self.trusted(input, Trust::Slowed, situation.glide);
-        }
         let verdict = self.authority.judge(&mut self.body, claim, moved, free);
         Outcome {
             feet: self.body.feet,
             on_ground: self.body.on_ground,
-            jumped: changes.jumped,
-            not_finite: changes.not_finite,
+            jumped: way.changes.jumped,
+            velocity: self.body.velocity,
+            not_finite: way.changes.not_finite,
             correction: (verdict == Verdict::Correct).then_some(self.body.velocity),
             judgement: Judgement::Judged(verdict),
         }
     }
 
-    /// Whether `claim` is only slower than the copy's simulation of the
-    /// input from `start`: apart from it, but no farther horizontally and
-    /// level with it. Not while a knockback plays out, nor after a teleport
-    /// until a correction was sent.
-    fn slowed(&self, start: [f32; 3], claim: [f32; 3]) -> bool {
-        let simulated = self.body.feet;
-        let reach = horizontal(simulated, start);
-        self.pushed == 0
-            && self.authority.trusting()
-            && reach > TINY
-            && horizontal(claim, simulated) > TINY
-            && horizontal(claim, start) <= reach
-            && (claim[1] - simulated[1]).abs() <= TINY
+    /// The copy becomes `body`, the client's state as far as it was taken.
+    fn trusted(&mut self, body: Body, trust: Trust, changes: &Changes) -> Outcome {
+        self.body = body;
+        self.authority.synced();
+        Outcome {
+            feet: body.feet,
+            on_ground: body.on_ground,
+            jumped: changes.jumped,
+            velocity: body.velocity,
+            not_finite: changes.not_finite,
+            correction: None,
+            judgement: Judgement::Trusted(trust),
+        }
     }
 
-    /// Take the client's position and velocity (the fail-safe), and the
-    /// state the simulation carries from one input to the next as the
-    /// client's flags report it, so the copy picks up where the client is
-    /// when it judges again.
-    fn trusted(&mut self, input: &Input, trust: Trust, glide: bool) -> Outcome {
+    /// Whether a client that joined or respawned is where it can be by now:
+    /// within [`SPAWN_SETTLE`] of the spawn point, in no block, and with a way
+    /// there. The spawn point is the server's choice (a configured location can
+    /// sit inside a block): from inside one there is no way to ask for.
+    /// Elsewhere the input is simulated from the spawn point and judged, as BDS
+    /// judges the first input after a respawn.
+    fn settles(&self, input: &Input, terrain: &impl Terrain) -> bool {
+        let (spawn, claim) = (self.body.feet, input.feet);
+        let d = offset(spawn, claim);
+        let height = if crawl_space(terrain, claim) == Some(true) {
+            Pose::Low.height()
+        } else {
+            Pose::Standing.height()
+        };
+        let inside = |feet| authority::inside_blocks(terrain, feet, height);
+        d.iter().map(|v| v * v).sum::<f32>() <= SPAWN_SETTLE * SPAWN_SETTLE
+            && (d == [0.0; 3]
+                || (!inside(claim)
+                    && (inside(spawn) || fits_through(terrain, spawn, claim, height))))
+    }
+
+    /// The copy starts where the client is, no faster than a player that came
+    /// to rest at the spawn point can be by its first input: walking off,
+    /// jumping or falling.
+    fn settled(&mut self, input: &Input, terrain: &impl Terrain) -> Outcome {
+        let mut body = self.body;
+        body.feet = input.feet;
+        let walk = body.sprint_speed() * WALK_TOP;
+        body.velocity = slower(input.velocity, walk);
+        // Two blocks of falling, or a jump's first input.
+        let jump = (JUMP_VELOCITY - GRAVITY) * VERTICAL_DRAG;
+        let fall = (2.0 * GRAVITY * SPAWN_SETTLE).sqrt();
+        body.velocity[1] = input.velocity[1].clamp(-fall, jump);
+        let height = body.pose().height();
+        body.on_ground = input.flags.vertical_collision && stands(terrain, body.feet, height);
+        body.vertical_collision = body.on_ground;
+        body.horizontal_collision = input.flags.horizontal_collision;
+        body.sneaking = input.controls.sneak;
+        body.crouched = false;
+        carry_on(&mut body, input);
+        body.jump_delay = if input.controls.jump && input.flags.start_jumping {
+            JUMP_DELAY - 1
+        } else {
+            0
+        };
+        self.push = None;
+        let changes = Changes {
+            jumped: input.flags.start_jumping,
+            ..Changes::default()
+        };
+        self.trusted(body, Trust::Spawn, &changes)
+    }
+
+    /// A flying client's position and velocity, which the server lets it
+    /// choose, and the state the simulation carries from one input to the next
+    /// as the client's flags report it, so the copy picks up where the client
+    /// is when it lands. Too far, the input is rejected whole.
+    fn fly(&mut self, input: &Input, glide: bool) -> Outcome {
         let (controls, flags) = (input.controls, input.flags);
-        let body = &mut self.body;
+        let d = offset(self.body.feet, input.feet);
+        if d.iter().map(|v| v * v).sum::<f32>() > MAX_TRUSTED_MOVE * MAX_TRUSTED_MOVE {
+            return Outcome {
+                feet: self.body.feet,
+                on_ground: self.body.on_ground,
+                jumped: false,
+                velocity: self.body.velocity,
+                not_finite: false,
+                correction: None,
+                judgement: Judgement::Refused(Trust::Flight),
+            };
+        }
+        let mut body = self.body;
         body.feet = input.feet;
         body.velocity = input
             .velocity
             .map(|v| v.clamp(-MAX_TRUSTED_SPEED, MAX_TRUSTED_SPEED));
-        // The landing a trusted client reports, as the server took it before
-        // it simulated movement.
         body.on_ground = flags.vertical_collision;
         body.vertical_collision = flags.vertical_collision;
         body.horizontal_collision = flags.horizontal_collision;
         body.sneaking = controls.sneak;
-        // A client that reports no sneak is taken as standing (a crouch under
-        // a ceiling is a crawl space, trusted on its own).
         body.crouched = false;
-        // A sprint with its speed: the simulation sets the speed only when a
-        // sprint starts.
-        body.sprinting = flags.sprinting;
-        body.resume_sprint_inputs([controls.strafe, controls.forward]);
-        body.set_walk_speed(body.walk_speed);
+        carry_on(&mut body, input);
         if flags.start_swimming {
             body.swimming = true;
         }
-        if flags.stop_swimming {
-            body.swimming = false;
-        }
         if flags.start_gliding && glide {
             body.gliding = true;
-        }
-        if flags.stop_gliding {
-            body.gliding = false;
         }
         // The held jump key's delay as the simulation counts it: a jump
         // leaves it one tick down from the full delay.
@@ -555,14 +1002,280 @@ impl Motion {
             body.jump_delay.saturating_sub(1)
         };
         self.push = None;
-        self.authority.synced();
-        Outcome {
-            feet: input.feet,
-            on_ground: self.body.on_ground,
+        self.late = None;
+        self.unheard = None;
+        let changes = Changes {
             jumped: flags.start_jumping,
-            not_finite: false,
-            correction: None,
-            judgement: Judgement::Trusted(trust),
+            ..Changes::default()
+        };
+        self.trusted(body, Trust::Flight, &changes)
+    }
+}
+
+/// The sprint, swim and glide a client says it goes on with, for a copy that
+/// takes its state: a sprint with its speed, which the simulation sets only when
+/// one starts.
+fn carry_on(body: &mut Body, input: &Input) {
+    let (controls, flags) = (input.controls, input.flags);
+    body.sprinting = flags.sprinting;
+    body.resume_sprint_inputs([controls.strafe, controls.forward]);
+    body.set_walk_speed(body.walk_speed);
+    if flags.stop_swimming {
+        body.swimming = false;
+    }
+    if flags.stop_gliding {
+        body.gliding = false;
+    }
+}
+
+/// `velocity` no faster sideways than `most`, in its own direction.
+fn slower(velocity: [f32; 3], most: f32) -> [f32; 3] {
+    let speed = velocity[0].hypot(velocity[2]);
+    if speed <= most {
+        return velocity;
+    }
+    let share = most / speed;
+    [velocity[0] * share, velocity[1], velocity[2] * share]
+}
+
+/// What the blocks around `body` that no BDS run confirmed can do to it, that
+/// their simulation does not: falling water pulls down as much as a current
+/// pushes (measured, 0.014 an input), flowing lava pushes along its flow
+/// (measured, 0.0035), and powder snow carries a player in leather boots, who
+/// climbs in it with the jump key as on a ladder (not measured; the server does
+/// not ask for the boots).
+fn unmeasured_blocks(body: &Body, input: &Input, terrain: &impl Terrain) -> Allowance {
+    let mut allowance = Allowance::default();
+    let around = body.aabb();
+    let liquid = |kind| {
+        !every_block(&around, 0, |pos| {
+            terrain.confirmed(pos) || terrain.block(pos).liquid.is_none_or(|l| l.kind != kind)
+        })
+    };
+    if liquid(LiquidKind::Water) || liquid(LiquidKind::Lava) {
+        allowance.push = CURRENT;
+        allowance.sink = CURRENT;
+    }
+    let [x, y, z] = body.feet;
+    if snow_at(terrain, [x, y - 0.5, z]) || snow_at(terrain, body.feet) {
+        allowance.climb = Some(0.0);
+        if input.controls.jump {
+            allowance.climb = Some(CLIMB_SPEED);
+            allowance.lift = Some((CLIMB_SPEED - GRAVITY) * VERTICAL_DRAG);
         }
+    }
+    allowance
+}
+
+/// Whether a move key is pressed.
+fn keys(controls: &Controls) -> bool {
+    controls.forward != 0.0 || controls.strafe != 0.0
+}
+
+/// The keys of `input` without the sprint, if its client does not sprint though
+/// it holds the key (too hungry, an item in use): slower, but not only that; it
+/// does not swim either.
+fn walking(input: &Input) -> Option<Controls> {
+    let held = input.controls.sprint && !input.flags.sprinting;
+    held.then_some(Controls {
+        sprint: false,
+        ..input.controls
+    })
+}
+
+/// The client's state as far as a way takes it, and how far from where it says
+/// it is.
+#[derive(Debug, Clone, Copy)]
+struct Taken {
+    body: Body,
+    way: Way,
+    left: f32,
+}
+
+/// What a client a copy stands for has heard of the last knockback.
+#[derive(Debug, Clone, Copy)]
+enum Heard {
+    /// As the server's copy has it.
+    All,
+    /// Nothing yet: this velocity is still to come.
+    Not([f32; 3]),
+    /// Now, later than the copy.
+    Now,
+}
+
+/// One input simulated on the copy, or on one a client that has not heard of
+/// something yet can still be.
+#[derive(Debug, Clone, Copy)]
+struct Way {
+    before: Body,
+    after: Body,
+    changes: Changes,
+    /// The keys the client pressed count as let go.
+    coasts: bool,
+    heard: Heard,
+}
+
+impl Way {
+    fn of(before: Body, controls: Controls, input: &Input, terrain: &impl Terrain) -> Self {
+        let mut after = before;
+        let flags = input.flags;
+        let reported = Reported {
+            height: input.feet[1],
+            rise: input.velocity[1],
+            swimming: !flags.stop_swimming && (before.swimming || flags.start_swimming),
+        };
+        let changes = authority::follow(&mut after, &controls, &reported, terrain);
+        Self {
+            before,
+            after,
+            changes,
+            coasts: false,
+            heard: Heard::All,
+        }
+    }
+
+    /// How far `claim` is from where this ends.
+    fn apart(&self, claim: [f32; 3]) -> f32 {
+        distance(self.after.feet, claim)
+    }
+
+    /// Whether `claim` is only slower than this: apart from it, but no farther
+    /// horizontally and level with it.
+    fn slowed(&self, claim: [f32; 3]) -> bool {
+        let (start, simulated) = (self.before.feet, self.after.feet);
+        let reach = horizontal(simulated, start);
+        reach > TINY
+            && horizontal(claim, simulated) > TINY
+            && horizontal(claim, start) <= reach
+            && (claim[1] - simulated[1]).abs() <= TINY
+    }
+
+    /// The client's state after `input` as far as `allowance` takes it on top
+    /// of this way: at the position it says, or the nearest it can have got to.
+    /// `None` if there is no way there.
+    fn take(&self, input: &Input, allowance: &Allowance, terrain: &impl Terrain) -> Option<Body> {
+        let (before, after) = (&self.before, &self.after);
+        let to = self.within(input.feet, allowance);
+        let low = Pose::Low.height();
+        // A crawling client fits where the copy's pose may not say so yet.
+        let height = if authority::inside_blocks(terrain, to, after.pose().height()) {
+            low
+        } else {
+            after.pose().height()
+        };
+        if authority::inside_blocks(terrain, to, height)
+            || !fits_through(terrain, before.feet, to, height)
+        {
+            return None;
+        }
+        let mut body = *after;
+        body.feet = to;
+        body.on_ground = (after.on_ground && to[1] <= after.feet[1] + TINY)
+            || (input.flags.vertical_collision && stands(terrain, to, height));
+        body.vertical_collision = after.vertical_collision || body.on_ground;
+        // What a body keeps of the move the client made, by the simulation's own
+        // drags, slowdowns and gravity. Not a glider: it trades height for
+        // speed, so it keeps the copy's.
+        let glides = before.gliding || after.gliding;
+        let kept = if glides {
+            after.velocity
+        } else {
+            let mut kept = *before;
+            // A current pushes before the move: it is in it already.
+            kept.velocity = [0.0; 3];
+            if after.in_water {
+                super::push_by_current(&mut kept, terrain);
+            }
+            let gone = slower(offset(before.feet, to), self.far(to[1], allowance));
+            kept.velocity = offset(kept.velocity, gone);
+            let still = Controls {
+                sneak: input.controls.sneak,
+                ..Controls::default()
+            };
+            super::step(&mut kept, &still, terrain);
+            kept.velocity
+        };
+        let fast = |velocity: [f32; 3]| velocity[0].hypot(velocity[2]);
+        let mut keeps = fast(kept);
+        if let Some(drag) = allowance.drag {
+            keeps = keeps.min(self.far(to[1], allowance) * drag);
+        }
+        body.velocity = slower(input.velocity, fast(after.velocity).max(keeps));
+        // Up no faster than the copy, or than what lifts the client; down no
+        // faster than a fall that started with this input.
+        let mut up = after.velocity[1].max(kept[1]);
+        let mut down = if glides {
+            after.velocity[1]
+        } else {
+            (before.velocity[1] - GRAVITY) * VERTICAL_DRAG
+        };
+        if let Some(lift) = allowance.lift {
+            up = up.max(lift);
+        }
+        if body.on_ground {
+            up = up.max(RESTING);
+            down = RESTING;
+        }
+        let down = down.min(after.velocity[1]).min(kept[1]) - allowance.sink;
+        body.velocity[1] = input.velocity[1].clamp(down.min(up), up);
+        if let Some(launch) = allowance.launch {
+            let most = launch.max(speed(after.velocity));
+            let share = most / speed(body.velocity).max(most);
+            body.velocity = body.velocity.map(|v| v * share);
+        }
+        carry_on(&mut body, input);
+        if input.flags.start_swimming && after.in_water {
+            body.swimming = true;
+        }
+        Some(body)
+    }
+
+    /// The nearest place to `claim` that this way and `allowance` reach.
+    fn within(&self, claim: [f32; 3], allowance: &Allowance) -> [f32; 3] {
+        let (start, after) = (self.before.feet, self.after.feet);
+        // Up and down: level with the copy, also where a slower client is not
+        // up the step yet.
+        let stepped = self.after.on_ground && after[1] > start[1];
+        let lowest = if stepped { start[1] } else { after[1] } - allowance.sink;
+        let highest = allowance
+            .climb
+            .map_or(after[1], |climb| after[1].max(start[1] + climb));
+        // A tiny difference more is the wire's rounding, which buys no speed.
+        let reach = |[low, high]: [f32; 2], v: f32| {
+            if (low - TINY..=high + TINY).contains(&v) {
+                v
+            } else {
+                v.clamp(low, high)
+            }
+        };
+        let height = reach([lowest, highest], claim[1]);
+        let far = self.far(height, allowance) + allowance.spare;
+        let by = horizontal(claim, start);
+        if by <= far + TINY {
+            // To the bit: a block's edge can be between it and the next.
+            return [claim[0], height, claim[2]];
+        }
+        let share = far / by;
+        [
+            start[0] + (claim[0] - start[0]) * share,
+            height,
+            start[2] + (claim[2] - start[2]) * share,
+        ]
+    }
+
+    /// How far sideways this way and `allowance` reach in one input that ends at
+    /// `height`: the copy's own move and what is allowed on top.
+    fn far(&self, height: f32, allowance: &Allowance) -> f32 {
+        let start = self.before.feet;
+        let own = horizontal(self.after.feet, start);
+        let far = (own + allowance.push).max(allowance.top);
+        let Some(launch) = allowance.launch else {
+            return far;
+        };
+        // Sideways and up are parts of one speed; the lift off the ground comes
+        // on top of it.
+        let lifted = allowance.climb.map_or(0.0, |climb| climb - launch);
+        let up = ((height - start[1]).abs() - lifted).clamp(0.0, launch);
+        far.min(own.max((launch * launch - up * up).sqrt()))
     }
 }

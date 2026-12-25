@@ -20,24 +20,20 @@
 //! knockback is the copy's velocity from the next input on.
 //!
 //! **Fail safe.** The copy only judges what the simulation covers and BDS
-//! runs of the sweep client confirmed; any other input is trusted, the copy
-//! taking the client's position and velocity ([`Trust`]). How far a trusted
-//! input may move the copy depends on who brings the trust about: the
-//! server grants flight (up to [`MAX_TRUSTED_MOVE`], beyond it
-//! the input is rejected whole), while the blocks, gear, crawl spaces and
-//! riptide spins a client can seek out only cover about one tick of vanilla
-//! movement (beyond it the copy judges the input). Where the simulation
-//! does not know or follow BDS's rule for a height (a swimmer at the surface
-//! or holding the jump key), the copy follows the client's height as far as
-//! the rules in question can take it (`authority::follow`) and judges the
-//! input as any other. A client that is only slower than the copy's own
-//! simulation of an input (an item in use, a sprint its food level forbids:
-//! slowdowns the simulation does not model)
-//! is taken too, except while a knockback must play out. A teleport is
-//! enforced whatever the trust. A client must never be corrected where BDS
-//! would not correct it. The movement differential (`tools/movement-diff`)
-//! decides what the simulation covers: what it matches BDS on bit for bit is
-//! judged.
+//! runs of the sweep client confirmed; any other input is trusted ([`Trust`]).
+//! That is decided in `unastar_rules::movement::server`, by one rule for every
+//! trust a client can bring about: the copy simulates the input all the same,
+//! and follows the client only as far as it could have come itself with the
+//! blocks, boots, trident or crawl space in question. Its velocity and ground
+//! contact are bounded the same way, so a client gains nothing by reporting
+//! false ones, and a knockback keeps half of the copy's velocity, not of the
+//! reported one (`super::hurt`). Only flight, which the server grants, takes
+//! the client at its word (up to [`MAX_TRUSTED_MOVE`], beyond it the input is
+//! rejected whole). A teleport is enforced whatever the trust.
+//!
+//! A client must never be corrected where BDS would not correct it. The
+//! movement differential (`tools/movement-diff`) decides what the simulation
+//! covers: what it matches BDS on bit for bit is judged.
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
@@ -277,6 +273,8 @@ pub struct Outcome {
     pub on_ground: bool,
     /// The copy jumped.
     pub jumped: bool,
+    /// The copy's velocity after it.
+    pub velocity: DVec3,
     /// The correction to send.
     pub correction: Option<CorrectPlayerMovePredictionPacket>,
     pub judgement: Judgement,
@@ -295,6 +293,14 @@ impl Outcome {
             ),
             on_ground: has(Flag::Verticalcollision),
             jumped: has(Flag::Startjumping),
+            // As far as a flying client's is taken, which has no copy to hold
+            // it against either.
+            velocity: DVec3::new(
+                f64::from(input.pos_delta.x),
+                f64::from(input.pos_delta.y),
+                f64::from(input.pos_delta.z),
+            )
+            .clamp(DVec3::splat(-4.0), DVec3::splat(4.0)),
             correction: None,
             judgement: Judgement::Trusted(Trust::Unsimulated),
         }
@@ -451,6 +457,7 @@ impl PlayerMotion {
             position: eyes(taken.feet),
             on_ground: taken.on_ground,
             jumped: taken.jumped,
+            velocity: DVec3::from_array(taken.velocity.map(f64::from)),
             correction: taken
                 .correction
                 .map(|velocity| correction_packet(&self.body, velocity, tick)),
