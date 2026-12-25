@@ -14,9 +14,9 @@ fn measured_dir() -> PathBuf {
 /// Files in `data/measured` that are not sweep artefacts: the manifest, its
 /// README, the capture-derived tables that record their source capture's
 /// SHA-256 inside the file or that a test re-derives from a tracked capture,
-/// and the enchantment, enchantable-item, station and utility-block rules, which
+/// and the enchantment, enchantable-item, firework, station and utility-block rules, which
 /// record their provenance in their `source` objects (see `data/measured/README.md`).
-const NOT_SWEPT: [&str; 14] = [
+const NOT_SWEPT: [&str; 15] = [
     "README.md",
     "manifest.json",
     "actor_pick_items.json",
@@ -25,6 +25,7 @@ const NOT_SWEPT: [&str; 14] = [
     "builtin_recipes.json",
     "enchantable_items.json",
     "enchantments.json",
+    "fireworks.json",
     "give_items.json",
     "pack_stack.json",
     "potion_types.json",

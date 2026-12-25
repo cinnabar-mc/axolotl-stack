@@ -194,6 +194,25 @@ pub(crate) fn placed(world: &mut World, player: Entity, pos: IVec3) {
     }
 }
 
+/// Give the block at `pos`, which no player placed, the actor it has when one
+/// does, and show it.
+pub(crate) fn give_default(world: &mut World, pos: IVec3) {
+    let Some(compound) = super::blocks::block_at(world, (pos.x, pos.y, pos.z))
+        .and_then(|state| {
+            let registry = &world
+                .get_resource::<super::types::BlockRegistryResource>()?
+                .0;
+            Some(registry.get_by_runtime_id(state)?.string_id.clone())
+        })
+        .and_then(|block| default_compound(&block, pos))
+    else {
+        return;
+    };
+    if let Some(stored) = write(world, pos, compound) {
+        broadcast(world, pos, &data_packet(pos, &stored), None);
+    }
+}
+
 /// The actor BDS gives `block` when a player places it
 /// (`block_actor_defaults.json`), at `pos`.
 pub(crate) fn default_compound(block: &str, pos: IVec3) -> Option<tag::Compound> {

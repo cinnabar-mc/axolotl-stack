@@ -31,7 +31,7 @@ use crate::entity::components::{
     OnGround, Player, PlayerInput, PlayerSession, Position, Rotation, Velocity,
 };
 use crate::entity::mob::ai::{set_flag, wire_actor_id};
-use crate::entity::mob::components::WasdControlled;
+use crate::entity::mob::components::{FreeCameraControlled, WasdControlled};
 use crate::entity::riding::{Riders, Riding, mount_of, riders_of};
 
 /// Ticks without an input after which the driver's keys count as let go.
@@ -163,6 +163,17 @@ pub fn hear_drivers(
         let Some(mount) = mount_of(world, player) else {
             continue;
         };
+        // Only who drives a mount can predict it, and only that one. Any other
+        // claim is ignored, so a pig's or a minecart's rider is told of its
+        // moves whatever it sends.
+        let drives = driver(world, mount) == Some(player);
+        let mount_id = wire_actor_id(world, mount);
+        let input = DriverInput {
+            predicted: input
+                .predicted
+                .filter(|predicted| drives && predicted.vehicle == mount_id),
+            ..input
+        };
         let mut player = world.entity_mut(player);
         match player.get_mut::<Driving>() {
             Some(mut driving) if driving.mount == mount => driving.hear(input, now),
@@ -175,10 +186,18 @@ pub fn hear_drivers(
     }
 }
 
+/// Whether the view of its driver steers `mount` up and down too
+/// (`minecraft:free_camera_controlled`).
+fn steered_by_view(world: &World, mount: Entity) -> bool {
+    world.get::<FreeCameraControlled>(mount).is_some()
+}
+
 /// The player that drives `mount`: the first rider, on a mount that heeds
 /// the keys.
 pub fn driver(world: &World, mount: Entity) -> Option<Entity> {
-    world.get::<WasdControlled>(mount)?;
+    if world.get::<WasdControlled>(mount).is_none() && !steered_by_view(world, mount) {
+        return None;
+    }
     riders_of(world, mount)
         .first()
         .copied()
@@ -199,32 +218,43 @@ pub fn keys(world: &World, driver: Entity, now: u64) -> (f32, f32) {
     (strafe / length, forward / length)
 }
 
-/// Somebody drives this mount.
+/// Somebody drives this mount, by its view up and down too or not.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 #[component(storage = "SparseSet")]
-pub struct Driven;
+pub struct Driven {
+    by_view: bool,
+}
 
 /// System (exclusive, after riders got on and off): a mount shows
-/// `WASD_CONTROLLED` while somebody drives it.
+/// `WASD_CONTROLLED` while somebody drives it, or
+/// `WASD_FREE_CAMERA_CONTROLLED` when the view steers it. A nautilus changes
+/// from one to the other as it comes out of the water.
 pub fn show_drivers(
     world: &mut World,
-    ridden: &mut QueryState<(Entity, Has<Driven>), With<Riders>>,
+    ridden: &mut QueryState<(Entity, Option<&Driven>), With<Riders>>,
     left: &mut QueryState<Entity, (With<Driven>, Without<Riders>)>,
-    mut changes: Local<Vec<(Entity, bool)>>,
+    mut changes: Local<Vec<(Entity, Option<Driven>)>>,
 ) {
-    changes.extend(left.iter(world).map(|mount| (mount, false)));
+    changes.extend(left.iter(world).map(|mount| (mount, None)));
     changes.extend(ridden.iter(world).filter_map(|(mount, driven)| {
-        let drives = driver(world, mount).is_some();
-        (drives != driven).then_some((mount, drives))
+        let drives = driver(world, mount).map(|_| Driven {
+            by_view: steered_by_view(world, mount),
+        });
+        (drives != driven.copied()).then_some((mount, drives))
     }));
     for (mount, drives) in changes.drain(..) {
         let mut mount = world.entity_mut(mount);
-        if drives {
-            mount.insert(Driven);
+        if let Some(driven) = drives {
+            mount.insert(driven);
         } else {
             mount.remove::<Driven>();
         }
-        set_flag(&mut mount, actor_flags::WASD_CONTROLLED, drives);
+        for (flag, by_view) in [
+            (actor_flags::WASD_CONTROLLED, false),
+            (actor_flags::WASD_FREE_CAMERA_CONTROLLED, true),
+        ] {
+            set_flag(&mut mount, flag, drives == Some(Driven { by_view }));
+        }
     }
 }
 
@@ -240,7 +270,6 @@ pub fn correct_predictions(
         let predicted = driving.predicted.filter(|_| driving.heard == now)?;
         let mount = driving.mount;
         if driver(world, mount) != Some(player)
-            || predicted.vehicle != wire_actor_id(world, mount)
             || now.saturating_sub(driving.corrected) < CORRECTION_TICKS
         {
             return None;

@@ -1,6 +1,6 @@
 //! The fox's goals: `minecraft:behavior.nap`, `find_cover`,
-//! `eat_carried_item`, `random_look_around_and_sit` and
-//! `defend_trusted_target` (its pounce is `super::pounce`).
+//! `eat_carried_item` and `defend_trusted_target` (its pounce is
+//! `super::pounce`, its sitting about `super::sit`).
 //!
 //! - A fox naps (`SLEEPING`) where its filters allow, by day and under cover,
 //!   while no actor comes within `mob_detect_dist` and `mob_detect_height` of
@@ -12,7 +12,6 @@
 //!   walks to the first covered one a path reaches.
 //! - Food in its mouth is eaten [`CHEW_TICKS`] after `delay_before_eating`:
 //!   30 seconds in all, as the Minecraft Wiki has it.
-//! - A fox with nothing to do sits (`SITTING`) and looks about.
 //! - It takes the actor that last hurt a player it trusts within
 //!   `within_radius` as its target, once per hurt, and never another player it
 //!   trusts.
@@ -26,18 +25,18 @@ use jolyne::valentine::actor_flags;
 use rand::Rng;
 
 use super::flee_sun::covered;
-use super::goals::{Goal, GoalContext, view_range};
+use super::goals::{Goal, GoalContext};
 use super::land::LandWork;
 use super::targeting::{Candidate, TargetSource};
 use super::turns::next_turn;
 use crate::entity::components::GameMode;
 use crate::entity::goal_selector::{GoalKind, GoalSpec};
 use crate::entity::mob::components::fox::{
-    DefendTrustedGoal, EatCarriedGoal, FindCoverGoal, LookAndSitGoal, NapGoal, PounceGoal,
+    DefendTrustedGoal, EatCarriedGoal, FindCoverGoal, NapGoal, PounceGoal,
 };
 use crate::entity::mob::constants::{
     CHEW_SOUND_TICKS, CHEW_TICKS, FIND_COVER_RETRY_TICKS, FLEE_SUN_ATTEMPTS, FLEE_SUN_RANGE_XZ,
-    FLEE_SUN_RANGE_Y, HURT_BY_TARGET_MEMORY_TICKS, LOOK_IDLE_HEAD_TURN, NAP_LOOK_TICKS,
+    FLEE_SUN_RANGE_Y, HURT_BY_TARGET_MEMORY_TICKS, NAP_LOOK_TICKS,
 };
 use crate::entity::mob::events::MobFacts;
 use crate::entity::mob::gear::mainhand;
@@ -57,10 +56,6 @@ pub struct FoxState {
     /// The food in its mouth (item network id) and since when.
     carried: Option<(i32, u64)>,
     chew_until: u64,
-    sit_ready: u64,
-    looks_left: i32,
-    look_until: u64,
-    look_point: DVec3,
     /// The tick of the hurt it last took revenge for.
     defended: Option<u64>,
 }
@@ -80,9 +75,6 @@ pub(super) fn goal_specs(entity: EntityRef<'_>, out: &mut Vec<GoalSpec>) {
         entity
             .get::<EatCarriedGoal>()
             .map(|g| (Goal::EatCarriedItem, g.priority, g.controls)),
-        entity
-            .get::<LookAndSitGoal>()
-            .map(|g| (Goal::LookAndSit, g.priority, g.controls)),
     ];
     out.extend(
         normal
@@ -283,72 +275,6 @@ impl GoalContext<'_> {
         }
     }
 
-    // ----- behavior.random_look_around_and_sit -----
-
-    fn look_and_sit_can_start(&mut self) -> bool {
-        let Some(goal) = self.config::<LookAndSitGoal>() else {
-            return false;
-        };
-        self.tick >= self.states.fox.sit_ready
-            && self.body.on_ground
-            && self.body.liquid.is_none()
-            && self.states.targets.target.is_none()
-            && self.rng.r#gen::<f32>() < goal.probability
-    }
-
-    fn look_and_sit_start(&mut self) {
-        let Some(goal) = self.config::<LookAndSitGoal>() else {
-            return;
-        };
-        self.nav.stop(self.movement);
-        // Both ends are looks it may take.
-        let (min, max) = goal.looks;
-        self.states.fox.looks_left = view_range((min, max.max(min) + 1), self.rng).max(1);
-        self.effects.flags.push((actor_flags::SITTING, true));
-        self.next_look(goal);
-    }
-
-    fn next_look(&mut self, goal: &LookAndSitGoal) {
-        let (min, max) = goal.angles;
-        let offset = if max > min {
-            self.rng.gen_range(min..=max)
-        } else {
-            min
-        };
-        let yaw = f64::from(self.yaw + offset).to_radians();
-        let ticks = view_range(goal.look_ticks, self.rng).max(1);
-        let fox = &mut self.states.fox;
-        fox.look_until = self.tick + ticks.unsigned_abs() as u64;
-        fox.looks_left -= 1;
-        self.states.fox.look_point = self.eye() + DVec3::new(-yaw.sin(), 0.0, yaw.cos());
-    }
-
-    fn look_and_sit_can_continue(&self) -> bool {
-        self.config::<LookAndSitGoal>().is_some()
-            && self.body.liquid.is_none()
-            && self.states.targets.target.is_none()
-            && (self.states.fox.looks_left > 0 || self.tick < self.states.fox.look_until)
-    }
-
-    fn look_and_sit_tick(&mut self) {
-        let Some(goal) = self.config::<LookAndSitGoal>() else {
-            return;
-        };
-        if self.tick >= self.states.fox.look_until && self.states.fox.looks_left > 0 {
-            self.next_look(goal);
-        }
-        self.look
-            .look_at(self.states.fox.look_point, LOOK_IDLE_HEAD_TURN);
-    }
-
-    fn look_and_sit_stop(&mut self) {
-        self.effects.flags.push((actor_flags::SITTING, false));
-        let cooldown = self
-            .config::<LookAndSitGoal>()
-            .map_or(0, |goal| goal.cooldown_ticks);
-        self.states.fox.sit_ready = self.tick + cooldown;
-    }
-
     // ----- behavior.defend_trusted_target -----
 
     fn defend_can_start(&mut self) -> bool {
@@ -402,7 +328,6 @@ impl GoalContext<'_> {
             Goal::FindCover => self.cover_can_start(),
             Goal::Pounce => self.pounce_can_start(),
             Goal::EatCarriedItem => self.eat_carried_can_start(),
-            Goal::LookAndSit => self.look_and_sit_can_start(),
             Goal::DefendTrusted => self.defend_can_start(),
             _ => false,
         }
@@ -414,7 +339,6 @@ impl GoalContext<'_> {
             Goal::FindCover => !self.nav.is_done(),
             Goal::Pounce => self.pounce_can_continue(),
             Goal::EatCarriedItem => self.eat_carried_can_continue(),
-            Goal::LookAndSit => self.look_and_sit_can_continue(),
             Goal::DefendTrusted => self.defend_can_continue(),
             _ => false,
         }
@@ -426,7 +350,6 @@ impl GoalContext<'_> {
             Goal::FindCover => self.cover_start(),
             Goal::Pounce => self.pounce_start(),
             Goal::EatCarriedItem => self.states.fox.chew_until = self.tick + CHEW_TICKS,
-            Goal::LookAndSit => self.look_and_sit_start(),
             Goal::DefendTrusted => self.defend_start(),
             _ => {}
         }
@@ -437,7 +360,6 @@ impl GoalContext<'_> {
             Goal::Nap => self.nap_stop(),
             Goal::FindCover => self.cover_stop(),
             Goal::Pounce => self.pounce_stop(),
-            Goal::LookAndSit => self.look_and_sit_stop(),
             Goal::DefendTrusted => self.target_stop(TargetSource::DefendTrusted),
             _ => {}
         }
@@ -447,7 +369,6 @@ impl GoalContext<'_> {
         match goal {
             Goal::Pounce => self.pounce_tick(),
             Goal::EatCarriedItem => self.eat_carried_tick(),
-            Goal::LookAndSit => self.look_and_sit_tick(),
             Goal::DefendTrusted => self.target_tick(),
             _ => {}
         }

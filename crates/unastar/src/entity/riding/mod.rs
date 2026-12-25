@@ -65,7 +65,8 @@ const MAX_STACK: usize = 8;
 #[relationship(relationship_target = Riders)]
 pub struct Riding(pub Entity);
 
-/// The actors riding this one, in the order they mounted.
+/// The actors riding this one, in the order they mounted, but a player
+/// before the mobs in a vehicle ([`steers_first`]).
 #[derive(Component, Debug, Default)]
 #[component(storage = "SparseSet")]
 #[relationship_target(relationship = Riding)]
@@ -140,7 +141,7 @@ pub fn mount_of(world: &World, actor: Entity) -> Option<Entity> {
     world.get::<Riding>(actor).map(|riding| riding.0)
 }
 
-/// The riders of `actor`, in the order they mounted.
+/// The riders of `actor`, in the order of their seats.
 pub fn riders_of(world: &World, actor: Entity) -> &[Entity] {
     world.get::<Riders>(actor).map_or(&[], Riders::as_slice)
 }
@@ -240,10 +241,30 @@ pub fn mount(
             told_first: true,
         },
     ));
+    if steers_first(world, rider, mount) {
+        world
+            .entity_mut(mount)
+            .insert_related::<Riding>(0, &[rider]);
+    }
     seats::seat_riders_of(world, mount);
     seats::show_seats(world, mount);
     fire(world, mount, rider, |config| config.on_enter.clone());
     Ok(())
+}
+
+/// Whether `rider` takes the first seat of `mount` from the mob on it: a
+/// player that gets into a boat steers it, and clients let only the first
+/// rider do that. Provisional: a mob in a boat before the player was not
+/// tried on BDS.
+fn steers_first(world: &World, rider: Entity, mount: Entity) -> bool {
+    let is_player = |actor: Entity| world.get::<Player>(actor).is_some();
+    world
+        .get::<crate::entity::vehicle::Vehicle>(mount)
+        .is_some()
+        && is_player(rider)
+        && riders_of(world, mount)
+            .first()
+            .is_some_and(|first| !is_player(*first))
 }
 
 /// End `rider`'s ride, if it is on one, and tell the viewers that know of it.

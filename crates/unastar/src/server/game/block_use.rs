@@ -246,6 +246,9 @@ pub(crate) fn used(world: &mut World, player: Entity, pos: IVec3) -> Option<bool
     if let Some(used) = super::respawn_anchor::used(world, player, pos) {
         return Some(used);
     }
+    if let Some(used) = super::golem_statue::used(world, player, pos) {
+        return Some(used);
+    }
     let (entry, state) = entry_at(world, pos)?;
     if let Some(used) = super::growth::harvest::used(world, player, pos, &entry, state) {
         return Some(used);

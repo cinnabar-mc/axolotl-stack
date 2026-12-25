@@ -16,6 +16,7 @@ pub mod ambient;
 pub mod angry;
 pub mod avoid_block;
 pub mod axolotl;
+pub mod ball;
 pub mod bandwidth;
 pub mod block_filter;
 pub mod block_trigger;
@@ -28,6 +29,7 @@ pub mod caravan;
 pub mod carry;
 pub mod color;
 pub mod common;
+pub mod copper_golem;
 pub mod crossbow;
 pub mod damage_sensor;
 pub mod dash;
@@ -38,6 +40,7 @@ pub mod doors;
 pub mod effect_aura;
 pub mod entity_sensor;
 pub mod equipment;
+pub mod equipment_events;
 pub mod explode;
 pub mod flight;
 pub mod fox;
@@ -47,6 +50,7 @@ pub mod glide;
 pub mod goals;
 pub mod golem;
 pub mod group;
+pub mod guardian;
 pub mod home;
 pub mod hostile;
 pub mod hurt_on_condition;
@@ -58,9 +62,11 @@ pub mod leash;
 pub mod liquid;
 pub mod looked_at;
 pub mod loot;
+pub mod motion;
 pub mod mount;
 pub mod move_to_block;
 pub mod movement;
+pub mod nautilus;
 pub mod ocelot;
 pub mod panda;
 pub mod patrol;
@@ -92,6 +98,7 @@ pub mod timer_flags;
 pub mod trader;
 pub mod transformation;
 pub mod variant;
+pub mod vehicle;
 pub mod vex;
 pub mod village;
 pub mod village_life;
@@ -143,6 +150,7 @@ pub use goals::{
 };
 pub use golem::{MoveTowardsTargetGoal, TargetWhenPushedGoal, TrailConfig};
 pub use group::{GroupSize, GroupSizeConfig};
+pub use guardian::GuardianAttackGoal;
 pub use home::{GoHomeGoal, Home, HomeRange, HomeRestrictionGoal};
 pub use hostile::{
     AttackConfig, BurnsInDaylightConfig, HurtByTargetGoal, MeleeAttackGoal, MeleeReach,
@@ -150,7 +158,7 @@ pub use hostile::{
 };
 pub use hurt_on_condition::{HurtCondition, HurtOnConditionConfig};
 pub use interact::{
-    InteractConfig, InteractParticle, Interaction, SpawnEggInteraction, SpawnItems,
+    InteractConfig, InteractParticle, Interaction, RowSlot, SpawnEggInteraction, SpawnItems,
 };
 pub use jump_to_block::JumpToBlockGoal;
 pub use knockback::{KnockbackPower, KnockbackRules};
@@ -162,6 +170,7 @@ pub use loot::{ExperienceRewardConfig, LootConfig};
 pub use mount::{RideTamedGoal, RunAroundGoal, TamemountConfig, WasdControlled};
 pub use move_to_block::{GrowsCrop, MoveToBlockGoal};
 pub use movement::{AutoStepConfig, BasicMovementConfig, JumpConfig, WalkNavigationConfig};
+pub use nautilus::{AquaticChargeGoal, FreeCameraControlled, UnderwaterMountBreathing};
 pub use ocelot::{Gait, OcelotAttackGoal};
 pub use piglin::{
     AdmireItemConfig, AdmireItemGoal, BarterConfig, BarterGoal, BlockSensorConfig,
@@ -251,11 +260,6 @@ pub const ACCEPTED_WITHOUT_BEHAVIOUR: &[(ActorComponent, &str)] = &[
         "a golem does not patrol its village at night",
     ),
     (
-        ActorComponent::BehaviorOfferFlower,
-        "offers a poppy to a village child, which takes none yet \
-         (behavior.take_flower)",
-    ),
-    (
         ActorComponent::PreferredPath,
         "path searches weigh no block costs: the iron golem walks the \
          shortest path instead of preferring village paths",
@@ -325,10 +329,6 @@ pub const ACCEPTED_WITHOUT_BEHAVIOUR: &[(ActorComponent, &str)] = &[
         ActorComponent::BehaviorPlay,
         "village children do not play tag",
     ),
-    (
-        ActorComponent::BehaviorTakeFlower,
-        "no iron golem offers a village child a poppy (behavior.offer_flower)",
-    ),
 ];
 
 /// Register every mob component kind (besides the core kinds of
@@ -338,7 +338,7 @@ pub fn register_component_kinds(
     builder: &mut ComponentKindsBuilder,
     items: &Arc<ItemRegistry>,
 ) -> Result<(), DefinitionError> {
-    goals::register_component_kinds(builder)?;
+    goals::register_component_kinds(builder, items)?;
     flight::register_component_kinds(builder)?;
     glide::register_component_kinds(builder)?;
     move_to_block::register_component_kinds(builder)?;
@@ -362,7 +362,6 @@ pub fn register_component_kinds(
     inert::<bodies::DimensionBound>(builder)?;
     inert::<bodies::Transient>(builder)?;
     inert::<bodies::BehaviorMoveThroughVillage>(builder)?;
-    inert::<bodies::BehaviorOfferFlower>(builder)?;
     inert::<bodies::PreferredPath>(builder)?;
     golem::register_component_kinds(builder)?;
     inert::<bodies::BehaviorPetSleepWithOwner>(builder)?;
@@ -380,7 +379,6 @@ pub fn register_component_kinds(
     trader::register_component_kinds(builder)?;
     inert::<bodies::BehaviorInspectBookshelf>(builder)?;
     inert::<bodies::BehaviorPlay>(builder)?;
-    inert::<bodies::BehaviorTakeFlower>(builder)?;
     village::register_component_kinds(builder)?;
     village_life::register_component_kinds(builder)?;
     inert::<bodies::BehaviorStrollTowardsVillage>(builder)?;
@@ -414,11 +412,13 @@ pub fn register_component_kinds(
     teleport::register_component_kinds(builder)?;
     looked_at::register_component_kinds(builder)?;
     carry::register_component_kinds(builder)?;
+    vehicle::register_component_kinds(builder)?;
     vex::register_component_kinds(builder)?;
     skip::register_component_kinds(builder)?;
     wither::register_component_kinds(builder)?;
     breeze::register_component_kinds(builder)?;
     super::boss::bar::register_component_kinds(builder)?;
+    super::npc::register_component_kinds(builder)?;
     raid_garden::register_component_kinds(builder)?;
     ram::register_component_kinds(builder)?;
     jump_to_block::register_component_kinds(builder)?;
@@ -437,10 +437,15 @@ pub fn register_component_kinds(
     home::register_component_kinds(builder)?;
     piglin::register_component_kinds(builder)?;
     prioritized::register_component_kinds(builder)?;
+    equipment_events::register_component_kinds(builder)?;
+    copper_golem::register_component_kinds(builder)?;
+    motion::register_component_kinds(builder)?;
     shore::register_component_kinds(builder)?;
     dolphin::register_component_kinds(builder)?;
     axolotl::register_component_kinds(builder)?;
     frog::register_component_kinds(builder)?;
+    guardian::register_component_kinds(builder)?;
+    nautilus::register_component_kinds(builder)?;
     storage::register_component_kinds(builder)?;
     mount::register_component_kinds(builder)?;
     buoyant::register_component_kinds(builder)?;

@@ -16,6 +16,7 @@
     "anvil.book_divisor: captured for Unbreaking (3 levels where a sword cost 5) and Sharpness only",
     "repair.combine_bonus_percent at the anvil and the grindstone: their captured cases repair to full durability with or without it",
     "repair.tiers for anything but the iron pickaxe",
+    "repair.materials: the materials of the items without a tier are public reference (minecraft.wiki 'Anvil mechanics'), the amount is the one the packs give for the spears",
     "enchanting.material: only lapis lazuli was put in the slot"
   ],
   "stations": {
@@ -73,7 +74,36 @@
       "minecraft:diamond_tier",
       "minecraft:netherite_tier"
     ],
-    "no_known_material": ["minecraft:mace"]
+    "materials": [
+      {
+        "items": ["minecraft:leather_helmet", "minecraft:leather_chestplate", "minecraft:leather_leggings", "minecraft:leather_boots"],
+        "with": {"items": ["minecraft:leather"], "repair_amount": "query.max_durability * 0.25"}
+      },
+      {
+        "items": ["minecraft:chainmail_helmet", "minecraft:chainmail_chestplate", "minecraft:chainmail_leggings", "minecraft:chainmail_boots"],
+        "with": {"items": ["minecraft:iron_ingot"], "repair_amount": "query.max_durability * 0.25"}
+      },
+      {
+        "items": ["minecraft:turtle_helmet"],
+        "with": {"items": ["minecraft:turtle_scute"], "repair_amount": "query.max_durability * 0.25"}
+      },
+      {
+        "items": ["minecraft:elytra"],
+        "with": {"items": ["minecraft:phantom_membrane"], "repair_amount": "query.max_durability * 0.25"}
+      },
+      {
+        "items": ["minecraft:mace"],
+        "with": {"items": ["minecraft:breeze_rod"], "repair_amount": "query.max_durability * 0.25"}
+      },
+      {
+        "items": ["minecraft:shield"],
+        "with": {"items": [{"tags": "query.any_tag('minecraft:planks')"}], "repair_amount": "query.max_durability * 0.25"}
+      },
+      {
+        "items": ["minecraft:wolf_armor"],
+        "with": {"items": ["minecraft:armadillo_scute"], "repair_amount": "query.max_durability * 0.25"}
+      }
+    ]
   },
   "enchanting": {
     "material": "minecraft:lapis_lazuli",

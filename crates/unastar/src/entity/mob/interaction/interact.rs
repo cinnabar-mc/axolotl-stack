@@ -39,7 +39,7 @@ use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::ai::admire;
 use crate::entity::mob::components::{
-    AgeableConfig, BreedableConfig, InteractConfig, InteractParticle, ItemMatcher,
+    AgeableConfig, BreedableConfig, InteractConfig, InteractParticle, ItemMatcher, RowSlot,
     SpawnEggInteraction,
 };
 use crate::entity::mob::events::{MobFacts, held_item};
@@ -49,7 +49,7 @@ use crate::entity::mob::life::pets::is_tamed;
 use crate::entity::mob::persistence::{Exchanged, mark_exchanged};
 use crate::entity::mob::state::{BreedCooldown, Dead, InLove, Persistent};
 use crate::entity::mob::{
-    Inherited, MobKind, SpawnCause, constants, mounts, spawn_mob, spawn_offspring,
+    Inherited, MobKind, SpawnCause, constants, gear, mounts, spawn_mob, spawn_offspring,
 };
 use crate::entity::player_life::pvp::CREATIVE_REACH;
 use crate::item::ItemStack;
@@ -82,6 +82,9 @@ pub fn player_interact(
         resend_held(world, player);
         return;
     }
+    if crate::entity::mob::npc::dialogue::used(world, player, target) {
+        return;
+    }
     let held = held_item(world, player).cloned();
     if super::leash::interact(world, player, target, held.as_ref()) {
         return;
@@ -97,17 +100,21 @@ pub fn player_interact(
     {
         return;
     }
-    let used = held.is_some_and(|held| {
-        super::naming::apply_name_tag(world, player, target, &held)
-            || apply_dye(world, player, target, &held)
-            || super::pets::use_pet_item(world, player, target, &held)
-            || spawn_baby_from_egg(world, player, target, &held)
-            || ageable_interaction(world, player, target, &held)
-            || super::bribe::bribe(world, player, target, &held)
-            || fall_in_love(world, player, target, &held)
-            || super::give::give(world, player, target, &held)
-            || authored_interaction(world, player, target)
-    });
+    // An empty hand still makes a copper golem let go of what it carries.
+    let used = match held {
+        Some(held) => {
+            super::naming::apply_name_tag(world, player, target, &held)
+                || apply_dye(world, player, target, &held)
+                || super::pets::use_pet_item(world, player, target, &held)
+                || spawn_baby_from_egg(world, player, target, &held)
+                || ageable_interaction(world, player, target, &held)
+                || super::bribe::bribe(world, player, target, &held)
+                || fall_in_love(world, player, target, &held)
+                || super::give::give(world, player, target, &held)
+                || authored_interaction(world, player, target)
+        }
+        None => authored_interaction(world, player, target),
+    };
     if used {
         world.entity_mut(target).insert((Persistent, Exchanged));
     } else if !super::pets::command_pet(world, player, target)
@@ -125,7 +132,7 @@ pub fn player_interact(
 /// Provisional, as BDS's reach for interactions is not measured: that of its
 /// hits, [`constants::MELEE_REACH`] on a mob and, for a creative player,
 /// [`CREATIVE_REACH`] on another player. Walls do not count, as for hits.
-pub(in crate::entity::mob) fn within_reach(world: &World, player: Entity, target: Entity) -> bool {
+pub(crate) fn within_reach(world: &World, player: Entity, target: Entity) -> bool {
     let (Some(eye), Some(feet)) = (
         world.get::<Position>(player).map(|position| position.0),
         world.get::<Position>(target).map(|position| position.0),
@@ -371,7 +378,7 @@ fn ageable_interaction(
 
 /// The item feeding leaves in the player's hand: the water bucket of the
 /// tropical fish an axolotl ate.
-fn left_over(world: &World, item: &ItemMatcher) -> Option<ItemStack> {
+pub(super) fn left_over(world: &World, item: &ItemMatcher) -> Option<ItemStack> {
     let stack = modern_item(item).and_then(|name| world_stack(world, name, 1));
     if stack.is_none() {
         warn!(item = %item.identifier, "a food's result item is not in the registry");
@@ -512,9 +519,9 @@ fn authored_interaction(world: &mut World, player: Entity, target: Entity) -> bo
         resend_held(world, player);
         return true;
     }
-    // One of the held item goes into the mob's slot; nothing happens when the
-    // slot does not take it.
-    if let Some(slot) = row.equip_slot {
+    // One of the held item goes into the mob's inventory slot; nothing happens
+    // when the slot does not take it.
+    if let Some(RowSlot::Inventory(slot)) = row.equip_slot {
         let Some(one) = held_item(world, player).map(|held| held.split(1).0) else {
             return false;
         };
@@ -536,6 +543,11 @@ fn authored_interaction(world: &mut World, player: Entity, target: Entity) -> bo
     if let Some(particle) = row.particle {
         interaction_particle(world, player, target, particle);
     }
+    if let Some(event) = row.copper_event
+        && let Some(centre) = crate::entity::mob::net::sound::body_centre(world, target)
+    {
+        crate::entity::mob::net::sound::level_event(world, centre, event, 0);
+    }
     if row.swing {
         swing_arm(world, player, "interact");
     }
@@ -545,11 +557,24 @@ fn authored_interaction(world: &mut World, player: Entity, target: Entity) -> bo
     if row.use_item || !results.is_empty() {
         use_held_item_with(world, player, row.use_item, results);
     }
-    if let Some((slot, y_offset)) = row.drop_slot
-        && let Some(stack) = mounts::storage::take_out(world, target, slot)
-        && let Some(feet) = world.get::<Position>(target).map(|p| p.0)
+    if let Some((slot, rise)) = row.drop_slot {
+        match slot {
+            RowSlot::Gear(slot) => gear::drop_slot(world, target, slot, rise),
+            RowSlot::Inventory(slot) => {
+                if let Some(stack) = mounts::storage::take_out(world, target, slot)
+                    && let Some(feet) = world.get::<Position>(target).map(|p| p.0)
+                {
+                    let from = feet + DVec3::Y * f64::from(rise);
+                    crate::entity::spawn_item_drop(world, from, stack, None);
+                }
+            }
+        }
+    }
+    if let Some(RowSlot::Gear(slot)) = row.equip_slot
+        && let Some(item) = offered.clone()
     {
-        crate::entity::spawn_item_drop(world, feet + DVec3::Y * f64::from(y_offset), stack, None);
+        gear::put_in_slot(world, target, slot, item);
+        use_held_item(world, player, None);
     }
     if row.hurt_item > 0 {
         crate::server::game::durability::wear_held(world, player, row.hurt_item);

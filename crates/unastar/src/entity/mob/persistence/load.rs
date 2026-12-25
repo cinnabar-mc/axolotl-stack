@@ -17,7 +17,7 @@ use crate::entity::mob::life::ageing::BabyAge;
 use crate::entity::mob::state::{BreedCooldown, InLove, Persistent};
 use crate::entity::mob::{MobKind, MobSpawnError, SpawnCause, derive_entity, spawn_mob};
 
-use super::save::current_tick;
+use super::save::{KeptTags, current_tick};
 use super::{
     ActorIds, FOLLOW_RANGE_ATTRIBUTE, HEALTH_ATTRIBUTE, KNOCKBACK_RESISTANCE_ATTRIBUTE,
     MobUniqueId, SPAWN_BONUS_MODIFIER, TIMER_FIRED, TIMER_REMAINING, TIMER_SPAN, TRANSFORMATION,
@@ -188,6 +188,10 @@ pub fn restore_mob(world: &mut World, nbt: &[u8]) -> Result<Entity, RestoreError
                 .entity_mut(mob)
                 .remove::<super::Restoring>()
                 .insert(MobUniqueId(unique_id));
+            if world.get::<crate::entity::vehicle::Vehicle>(mob).is_some() {
+                world.entity_mut(mob).insert(KeptTags::of(&root.0));
+            }
+            crate::entity::mob::ai::transport::restored(world, mob);
             crate::entity::mob::raid::returned(world, mob, unique_id);
             // Viewers first see the restored state, not the spawn defaults.
             crate::entity::mob::net::network::record_spawn_state(world, mob, None);
@@ -497,6 +501,7 @@ fn restore_state(
     crate::entity::mob::boss::wither::record::restore(world, mob, fields.0)?;
     crate::entity::mob::mounts::stats::restore(world, mob, fields.0);
     crate::entity::mob::mounts::temper::restore(world, mob, fields.0);
+    crate::entity::mob::npc::restore(world, mob, fields.0)?;
     derive_entity(world, mob);
     Ok(())
 }

@@ -33,8 +33,6 @@ pub enum BreedingError {
     Filter(#[from] FilterError),
     #[error(transparent)]
     Event(#[from] SelfEventError),
-    #[error(transparent)]
-    Filter(#[from] FilterError),
 }
 
 impl ComponentError for BreedingError {}
@@ -109,8 +107,9 @@ pub struct OffspringConfig {
     /// `mutation_factor.variant`: the chance that a baby draws its own
     /// variant instead of a parent's.
     pub variant_mutation: f32,
-    /// `mutation_factor.extra_variant`: the same for the mark variant.
-    pub mark_mutation: f32,
+    /// `mutation_factor.extra_variant`: the same for the mark variant. Without
+    /// it a baby inherits no marks (the mooshroom's say what it was fed).
+    pub mark_mutation: Option<f32>,
     /// With `mutation_strategy` `random`, a mutated baby's variant and mark
     /// variant are any of these, `[first, last)`; else the baby's own birth
     /// event decides.
@@ -171,7 +170,7 @@ pub fn register_component_kinds(
             mark_mutation: b
                 .mutation_factor
                 .as_ref()
-                .map_or(BREEDABLE_MUTATION_FACTOR, |factor| factor.extra_variant),
+                .and_then(|factor| factor.extra_variant),
             random_variants: (b.mutation_strategy == MutationStrategy::Random).then(|| {
                 [
                     interval(&b.random_variant_mutation_interval),

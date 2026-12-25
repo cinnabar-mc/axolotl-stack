@@ -45,16 +45,25 @@ const BREACH_PER_LEVEL: f32 = 0.15;
 const THORNS_CHANCE: f32 = 0.15;
 const THORNS_DAMAGE: std::ops::Range<f32> = 1.0..5.0;
 const THORNS_WEAR: i32 = 2;
-/// Defence points and toughness of each horse armour. Provisional: Minecraft
-/// Wiki "Horse Armor"; the BDS armour sweep measured what players wear.
-const HORSE_ARMOUR: [(&str, f32, f32); 6] = [
-    ("minecraft:leather_horse_armor", 3.0, 0.0),
-    ("minecraft:copper_horse_armor", 4.0, 0.0),
-    ("minecraft:iron_horse_armor", 5.0, 0.0),
-    ("minecraft:golden_horse_armor", 7.0, 0.0),
-    ("minecraft:diamond_horse_armor", 11.0, 2.0),
-    ("minecraft:netherite_horse_armor", 19.0, 3.0),
+/// Defence points and toughness of what mounts wear, by its material: horse
+/// armour and nautilus armour give the same. Provisional: Minecraft Wiki "Horse
+/// Armor" and "Nautilus Armor"; the BDS armour sweep measured what players
+/// wear.
+const BODY_ARMOUR: [(&str, f32, f32); 6] = [
+    ("leather", 3.0, 0.0),
+    ("copper", 4.0, 0.0),
+    ("iron", 5.0, 0.0),
+    ("golden", 7.0, 0.0),
+    ("diamond", 11.0, 2.0),
+    ("netherite", 19.0, 3.0),
 ];
+
+/// The material of the mount armour `item`.
+fn body_armour_material(item: &str) -> Option<&str> {
+    let name = item.strip_prefix("minecraft:")?;
+    name.strip_suffix("_horse_armor")
+        .or_else(|| name.strip_suffix("_nautilus_armor"))
+}
 
 /// The piece `actor` wears in `slot`: 0 head, 1 chest, 2 legs, 3 feet.
 fn worn_piece(world: &World, actor: Entity, slot: usize) -> Option<&ItemStack> {
@@ -67,13 +76,14 @@ fn worn_piece(world: &World, actor: Entity, slot: usize) -> Option<&ItemStack> {
     (!stack.is_empty()).then_some(stack)
 }
 
-/// The horse armour a mount wears and the points it gives. The protection
+/// The armour a mount wears and the points it gives. The protection
 /// enchantments of the piece count like any other's.
 fn worn_on_body(world: &World, actor: Entity) -> Option<(&ItemStack, f32, f32)> {
     let stack = crate::entity::mob::mounts::storage::body_armour(world, actor)?;
-    let (defence, toughness) = HORSE_ARMOUR
+    let material = body_armour_material(stack.item_id());
+    let (defence, toughness) = BODY_ARMOUR
         .iter()
-        .find(|(item, ..)| *item == stack.item_id())
+        .find(|(name, ..)| material == Some(*name))
         .map_or((0.0, 0.0), |(_, defence, toughness)| (*defence, *toughness));
     Some((stack, defence, toughness))
 }

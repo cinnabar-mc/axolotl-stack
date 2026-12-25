@@ -33,7 +33,8 @@ const GROUND: DVec3 = DVec3::new(0.5, SURFACE, 0.5);
 
 /// Every spawnable mob with `minecraft:breathable`, and whether its vanilla
 /// definition lets it breathe water.
-const BREATHERS: [(&str, bool); 55] = [
+const BREATHERS: [(&str, bool); 60] = [
+    ("minecraft:sulfur_cube", false),
     ("minecraft:fox", false),
     ("minecraft:panda", false),
     ("minecraft:sniffer", false),
@@ -80,6 +81,10 @@ const BREATHERS: [(&str, bool); 55] = [
     ("minecraft:axolotl", true),
     ("minecraft:turtle", true),
     ("minecraft:frog", true),
+    ("minecraft:guardian", true),
+    ("minecraft:elder_guardian", true),
+    ("minecraft:nautilus", true),
+    ("minecraft:zombie_nautilus", true),
     ("minecraft:camel", false),
     ("minecraft:camel_husk", true),
     ("minecraft:llama", false),
@@ -93,7 +98,9 @@ const BREATHERS: [(&str, bool); 55] = [
 
 /// Every spawnable mob with `minecraft:can_climb` that collides with blocks
 /// (the vex flies through them).
-const CLIMBERS: [&str; 37] = [
+const CLIMBERS: [&str; 39] = [
+    "minecraft:copper_golem",
+    "minecraft:sulfur_cube",
     "minecraft:fox",
     "minecraft:panda",
     "minecraft:sniffer",

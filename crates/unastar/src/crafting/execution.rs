@@ -2,8 +2,9 @@
 //!
 //! Compile after the item registry and CraftingCatalog freeze. Matching uses
 //! only numeric item identities and bounded stack storage; this module never
-//! mutates containers or allocates stack network IDs. Of the multi recipes only
-//! [`super::copying`] is implemented.
+//! mutates containers or allocates stack network IDs. The multi recipes it
+//! knows are in [`super::special`], crafting from the recipe book in
+//! [`super::automatic`].
 //! Smithing recipes match the smithing table's three slots instead of a grid.
 //! The request engine owns consumption, output placement and transaction order.
 
@@ -19,7 +20,8 @@ use unastar_rules::molang::{self, BuiltinQuery, Expr, QueryContext, QueryId, Que
 use unastar_data::stations::StationKind;
 
 use super::CraftingCatalog;
-use super::copying::Copying;
+use super::automatic::Payment;
+use super::special::Special;
 use crate::item::ItemStack;
 use crate::registry::ItemRegistry;
 use crate::registry::item::ItemEntry;
@@ -118,6 +120,62 @@ pub struct CraftOutput<'a> {
     pub count: u32,
 }
 
+impl<'a> CraftOutput<'a> {
+    /// What `num_crafts` crafts, which [`checked_crafts`] allowed, make of one
+    /// result.
+    pub(super) fn of(template: &'a ItemStack, num_crafts: u32) -> Self {
+        Self {
+            template,
+            count: u32::from(template.count)
+                .checked_mul(num_crafts)
+                .expect("output multiplication validated before the craft"),
+        }
+    }
+}
+
+/// Whether `num_crafts` is a number of crafts whose results can be counted.
+fn checked_crafts(templates: &[ItemStack], num_crafts: u32) -> Result<(), ValidationError> {
+    if num_crafts == 0 {
+        return Err(ValidationError::ZeroCrafts);
+    }
+    for output in templates {
+        u32::from(output.count)
+            .checked_mul(num_crafts)
+            .ok_or(ValidationError::OutputCountOverflow)?;
+    }
+    Ok(())
+}
+
+/// An ingredient as the client names it in a recipe-book craft.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NamedIngredient<'a> {
+    Item { name: &'a str, aux: i32 },
+    Tag(&'a str),
+    Molang(&'a str),
+}
+
+/// An advertised ingredient descriptor.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Advertised {
+    key: Box<str>,
+    value: Box<str>,
+    aux: i32,
+}
+
+impl Advertised {
+    fn is(&self, named: &NamedIngredient<'_>) -> bool {
+        match (&*self.key, named) {
+            ("name", NamedIngredient::Item { name, aux }) => {
+                *self.value == **name && self.aux == *aux
+            }
+            ("item_tag", NamedIngredient::Tag(tag)) | ("tags", NamedIngredient::Molang(tag)) => {
+                *self.value == **tag
+            }
+            _ => false,
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct CraftPlan<'a> {
     templates: &'a [ItemStack],
@@ -130,12 +188,9 @@ pub struct CraftPlan<'a> {
 
 impl CraftPlan<'_> {
     pub fn outputs(&self) -> impl ExactSizeIterator<Item = CraftOutput<'_>> {
-        self.templates.iter().map(|template| CraftOutput {
-            template,
-            count: u32::from(template.count)
-                .checked_mul(self.num_crafts)
-                .expect("output multiplication validated before constructing plan"),
-        })
+        self.templates
+            .iter()
+            .map(|template| CraftOutput::of(template, self.num_crafts))
     }
 
     pub fn ui_consumption(&self) -> impl Iterator<Item = (u8, u8)> + '_ {
@@ -155,7 +210,7 @@ impl CraftPlan<'_> {
 }
 
 /// What an advertised ingredient descriptor accepts, by numeric item.
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 pub(super) enum Ingredient {
     Empty,
     Items {
@@ -165,7 +220,15 @@ pub(super) enum Ingredient {
 }
 
 impl Ingredient {
-    fn matches(&self, stack: &ItemStack) -> bool {
+    /// How many items it accepts.
+    pub(super) fn choices(&self) -> usize {
+        match self {
+            Self::Empty => 0,
+            Self::Items { network_ids, .. } => network_ids.len(),
+        }
+    }
+
+    pub(super) fn matches(&self, stack: &ItemStack) -> bool {
         match self {
             Self::Empty => stack.is_empty(),
             Self::Items { network_ids, aux } => {
@@ -194,11 +257,18 @@ enum Layout {
 #[derive(Debug)]
 struct Recipe {
     ingredients: [Ingredient; MAX_CELLS],
+    /// The different descriptors the ingredients are advertised with.
+    advertised: Box<[Advertised]>,
     layout: Layout,
     outputs: Box<[ItemStack]>,
     /// The station whose tag the recipe is advertised with; `None` for the
     /// crafting table and the furnaces.
     station: Option<StationKind>,
+    /// Whether it is advertised for the crafting table.
+    crafting_table: bool,
+    /// Its result carries the user data of the first ingredient: a dyed
+    /// shulker box or bundle keeps what it holds.
+    keeps_data: bool,
 }
 
 /// A smithing-table recipe: one template, one base and one addition.
@@ -295,8 +365,8 @@ pub struct CraftingExecutor {
     recipes: HashMap<u32, Recipe>,
     smithing: HashMap<u32, Smithing>,
     non_grid: HashSet<u32>,
-    /// The multi recipes that copy a book or a banner.
-    copying: HashMap<u32, Copying>,
+    /// The multi recipes that can be crafted.
+    special: HashMap<u32, Special>,
 }
 
 /// The advertised parts of a grid recipe.
@@ -304,6 +374,7 @@ struct WireGrid<'a> {
     ingredients: &'a [WireIngredient],
     outputs: &'a [WireResult],
     tag: &'a str,
+    keeps_data: bool,
 }
 
 impl CraftingExecutor {
@@ -313,7 +384,7 @@ impl CraftingExecutor {
             recipes: HashMap::new(),
             smithing: HashMap::new(),
             non_grid: HashSet::new(),
-            copying: HashMap::new(),
+            special: HashMap::new(),
         };
         for recipe in &packet.shaped_recipes {
             let id = recipe.net_id.raw_id;
@@ -338,6 +409,7 @@ impl CraftingExecutor {
                     ingredients: &recipe.ingredients,
                     outputs: &recipe.results,
                     tag: &recipe.tag,
+                    keeps_data: false,
                 },
                 Layout::Shaped {
                     width,
@@ -346,11 +418,12 @@ impl CraftingExecutor {
                 },
             )?;
         }
-        for recipe in packet
+        let shapeless = packet
             .shapeless_recipes
             .iter()
-            .chain(&packet.user_data_shapeless_recipes)
-        {
+            .map(|recipe| (recipe, false));
+        let keeping = packet.user_data_shapeless_recipes.iter();
+        for (recipe, keeps_data) in shapeless.chain(keeping.map(|recipe| (recipe, true))) {
             let id = recipe.net_id.raw_id;
             if recipe.ingredients.len() > MAX_CELLS {
                 return Err(compile_error(
@@ -366,6 +439,7 @@ impl CraftingExecutor {
                     ingredients: &recipe.ingredients,
                     outputs: &recipe.results,
                     tag: &recipe.tag,
+                    keeps_data,
                 },
                 Layout::Shapeless {
                     len: recipe.ingredients.len(),
@@ -398,8 +472,8 @@ impl CraftingExecutor {
             let id = recipe.net_id.raw_id;
             executor.check_id(catalog, id)?;
             executor.non_grid.insert(id);
-            if let Some(copying) = Copying::of(recipe.multi_recipe_uuid, items) {
-                executor.copying.insert(id, copying);
+            if let Some(special) = Special::of(recipe.multi_recipe_uuid, packet, items) {
+                executor.special.insert(id, special);
             }
         }
         Ok(executor)
@@ -439,13 +513,29 @@ impl CraftingExecutor {
             .iter()
             .map(|output| compile_output(id, output, items))
             .collect::<Result<Box<[_]>, _>>()?;
+        let mut advertised: Vec<Advertised> = Vec::new();
+        for ingredient in wire.ingredients {
+            for descriptor in &ingredient.descriptor {
+                let descriptor = Advertised {
+                    key: Box::from(&*descriptor.key),
+                    value: Box::from(&*descriptor.value),
+                    aux: ingredient.aux_value,
+                };
+                if !advertised.contains(&descriptor) {
+                    advertised.push(descriptor);
+                }
+            }
+        }
         self.recipes.insert(
             id,
             Recipe {
                 ingredients: compiled,
+                advertised: advertised.into_boxed_slice(),
                 layout,
                 outputs,
                 station: wire.tag.parse().ok(),
+                crafting_table: wire.tag == "crafting_table",
+                keeps_data: wire.keeps_data,
             },
         );
         Ok(())
@@ -466,9 +556,51 @@ impl CraftingExecutor {
         self.recipe(net_id).map(|recipe| recipe.station)
     }
 
-    /// The copying recipe `net_id` is, if it is one.
-    pub fn copying(&self, net_id: u32) -> Option<&Copying> {
-        self.copying.get(&net_id)
+    /// The multi recipe `net_id` is, if it is one that can be crafted.
+    pub fn special(&self, net_id: u32) -> Option<&Special> {
+        self.special.get(&net_id)
+    }
+
+    /// Whether every one of `named` is an ingredient recipe `net_id` is
+    /// advertised with.
+    pub fn has_ingredients<'a>(
+        &self,
+        net_id: u32,
+        named: impl IntoIterator<Item = NamedIngredient<'a>>,
+    ) -> Result<bool, ValidationError> {
+        let advertised = &self.recipe(net_id)?.advertised;
+        Ok(named
+            .into_iter()
+            .all(|named| advertised.iter().any(|known| known.is(&named))))
+    }
+
+    /// Whether what recipe `net_id` makes carries the user data of `input`.
+    pub fn keeps_data_of(&self, net_id: u32, input: &ItemStack) -> bool {
+        self.recipes
+            .get(&net_id)
+            .is_some_and(|recipe| recipe.keeps_data && recipe.ingredients[0].matches(input))
+    }
+
+    /// Whether recipe `net_id` is one of the crafting table's, which the grids
+    /// and the recipe book craft, and not a furnace's or another station's.
+    pub fn check_crafting_table(&self, net_id: u32) -> Result<(), ValidationError> {
+        if self.recipe(net_id)?.crafting_table {
+            Ok(())
+        } else {
+            Err(ValidationError::UnsupportedRecipe(net_id))
+        }
+    }
+
+    /// What `num_crafts` recipe-book crafts of `net_id` take and make.
+    pub fn payment(&self, net_id: u32, num_crafts: u32) -> Result<Payment<'_>, ValidationError> {
+        let recipe = self.recipe(net_id)?;
+        self.check_crafting_table(net_id)?;
+        checked_crafts(&recipe.outputs, num_crafts)?;
+        Ok(Payment::new(
+            &recipe.ingredients,
+            &recipe.outputs,
+            num_crafts,
+        ))
     }
 
     /// The first network ID above every advertised recipe; enchanting offers
@@ -509,7 +641,8 @@ impl CraftingExecutor {
         })
     }
 
-    /// Dimensional requirement only: station tag is NOT a grid-screen check.
+    /// Dimensional requirement only: which station it is for is asked by
+    /// [`Self::check_crafting_table`] and [`Self::station`].
     pub fn requires_3x3(&self, net_id: u32) -> Result<bool, ValidationError> {
         self.recipe(net_id).map(Recipe::requires_3x3)
     }
@@ -527,11 +660,7 @@ impl CraftingExecutor {
         if recipe.requires_3x3() && grid.size() == GridSize::TwoByTwo {
             return Err(ValidationError::RequiresThreeByThree);
         }
-        for output in &recipe.outputs {
-            u32::from(output.count)
-                .checked_mul(num_crafts)
-                .ok_or(ValidationError::OutputCountOverflow)?;
-        }
+        checked_crafts(&recipe.outputs, num_crafts)?;
         if !recipe.matches(&grid) {
             return Err(ValidationError::GridMismatch);
         }
@@ -1044,7 +1173,7 @@ mod tests {
             CraftingExecutor::new(&shapeless(vec![input("test:a", 32767, 99)], false), &items)
                 .unwrap();
         assert!(!small.requires_3x3(1).unwrap());
-        // The advertised furnace tag does not restrict matching on this screen.
+        // Matching itself does not ask for the station.
         assert!(
             small
                 .validate(1, CraftingGrid::Inventory([&a, &empty, &empty, &empty]), 1)

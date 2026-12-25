@@ -8,7 +8,7 @@
 
 use jolyne::valentine::{
     EnumsContainerEnumName as Name, ItemStackRequestCerealConsumeActionData,
-    ItemStackRequestCerealCraftRecipeActionData,
+    ItemStackRequestCerealCraftRecipeActionData, ItemStackRequestCerealCraftRecipeAutoActionData,
     ItemStackRequestCerealCraftRecipeOptionalActionData,
     ItemStackRequestCerealCraftRepairAndDisenchantActionData, ItemStackRequestCerealDropActionData,
     ItemStackRequestCerealPlaceActionData, ItemStackRequestCerealSlotInfoData,
@@ -66,7 +66,13 @@ impl Sheet {
             None => (word, None),
         };
         let at = if word == "free" {
-            Some(main(&ItemStack::is_empty)?)
+            // What was made is not in the sheet, so a slot this request changed
+            // may be full by now.
+            let mut slots = self.slots.iter();
+            let free = |(slot, changed): &(Slot, bool)| {
+                slot.name == MAIN && slot.stack.is_empty() && !changed
+            };
+            Some(slots.position(free)?)
         } else if let Some(item) = word.strip_prefix("first:") {
             let has = |stack: &ItemStack| stack.item_id() == item && stack.count >= amount.max(1);
             Some(main(&has)?)
@@ -231,6 +237,15 @@ impl Room {
                 consume(amount, source)
             }
             ["craft", recipe, crafts] => craft(recipe_id(recipe), crafts.parse().expect(crafts)),
+            // From the recipe book: what is consumed may lie anywhere.
+            ["book", recipe, crafts] => {
+                let raw_id = recipe_id(recipe);
+                Action::CraftRecipeAutoActionData(ItemStackRequestCerealCraftRecipeAutoActionData {
+                    recipe_net_id: TypedServerNetIdstructRecipeNetIdTag { raw_id },
+                    numberofrequestedcrafts: crafts.parse().expect(crafts),
+                    ..Default::default()
+                })
+            }
             ["grind", input] => {
                 let input = sheet.find(input, 1)?;
                 Action::CraftRepairAndDisenchantActionData(

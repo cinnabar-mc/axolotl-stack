@@ -31,7 +31,7 @@ const PIG: DVec3 = DVec3::new(HOME.x - 2.0, GROUND, HOME.z);
 /// A saddled pig's seat above its feet (its vanilla definition).
 const SEAT: f64 = 0.63;
 
-fn adult_pig(h: &mut Harness, feet: DVec3) -> Entity {
+pub(super) fn adult_pig(h: &mut Harness, feet: DVec3) -> Entity {
     let reference = "minecraft:pig<minecraft:spawn_adult>".parse().unwrap();
     let world = h.world();
     let pig = spawn_mob_as(world, &reference, feet, 0.0, SpawnCause::Spawned).unwrap();
@@ -59,11 +59,11 @@ fn saddled_pig(h: &mut Harness, feet: DVec3) -> Entity {
     pig
 }
 
-fn id(h: &mut Harness, mob: Entity) -> i64 {
+pub(super) fn id(h: &mut Harness, mob: Entity) -> i64 {
     h.world().get::<RuntimeId>(mob).unwrap().0
 }
 
-fn feet_of(h: &mut Harness, mob: Entity) -> DVec3 {
+pub(super) fn feet_of(h: &mut Harness, mob: Entity) -> DVec3 {
     h.world().get::<Position>(mob).unwrap().0
 }
 
@@ -85,7 +85,7 @@ fn use_on(h: &mut Harness, mob: Entity) {
     h.tick();
 }
 
-fn mounted(h: &mut Harness, mob: Entity) {
+pub(super) fn mounted(h: &mut Harness, mob: Entity) {
     use_on(h, mob);
     let player = h.player;
     assert_eq!(mount_of(h.world(), player), Some(mob), "mounted");
@@ -117,11 +117,11 @@ fn input(at: DVec3, yaw: f32, flags: &[Flag]) -> PlayerAuthInputPacket {
     }
 }
 
-fn sent(joined: &mut Joined) -> Vec<McpePacketData> {
+pub(super) fn sent(joined: &mut Joined) -> Vec<McpePacketData> {
     std::iter::from_fn(|| joined.rx.try_recv().ok().map(|packet| packet.data)).collect()
 }
 
-type Told = (i64, i64, Link, bool);
+pub(super) type Told = (i64, i64, Link, bool);
 
 fn told(link: &ActorLink) -> Told {
     (
@@ -133,7 +133,7 @@ fn told(link: &ActorLink) -> Told {
 }
 
 /// Every `SetActorLink`, in order.
-fn links(packets: &[McpePacketData]) -> Vec<Told> {
+pub(super) fn links(packets: &[McpePacketData]) -> Vec<Told> {
     packets
         .iter()
         .filter_map(|packet| match packet {
@@ -144,7 +144,7 @@ fn links(packets: &[McpePacketData]) -> Vec<Told> {
 }
 
 /// The last value `SetActorData` packets gave `key` of the player.
-fn player_data(packets: &[McpePacketData], key: u32) -> Option<DataItemEntryPayload> {
+pub(super) fn player_data(packets: &[McpePacketData], key: u32) -> Option<DataItemEntryPayload> {
     let value = |data: &SynchedActorDataCopyableDataList| {
         data.data
             .iter()

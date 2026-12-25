@@ -20,7 +20,10 @@ use super::villager::{
 };
 use crate::ecs::resources::TickCounter;
 use crate::entity::components::{DroppedItem, GameMode, ItemEntityStack, PlayerUuid, Position};
+use crate::entity::mob::ai::flower::Offers;
 use crate::entity::mob::combat::hurt_mob;
+use crate::entity::mob::components::RandomStrollGoal;
+use crate::entity::mob::components::copper_golem::{OfferFlowerGoal, TakeFlowerGoal};
 use crate::entity::mob::gear::inventory::MobInventory;
 use crate::entity::mob::persistence::{encode_for_tests, restore_mob};
 use crate::entity::mob::state::{BreedCooldown, Dead};
@@ -248,6 +251,28 @@ fn a_golem_that_left_its_village_walks_back() {
     let outside = DVec3::new(28.5, SURFACE, 0.5);
     a.world().get_mut::<Position>(golem).unwrap().0 = outside;
     wait(&mut a, 900, "it walks back", |a| a.feet(golem).x < 19.0);
+}
+
+/// `behavior.take_flower`: a villager's child walks up to the poppy an iron
+/// golem holds out to it. An adult does not care.
+#[test]
+fn a_child_goes_to_the_golems_poppy() {
+    let mut a = village(54, WORK);
+    let child = a.spawn(VILLAGER, GROUND + DVec3::X * 5.0, true);
+    a.adult(VILLAGER, GROUND - DVec3::X * 2.0);
+    let golem = a.adult(GOLEM, GROUND);
+    for mob in [child, golem] {
+        a.world().entity_mut(mob).remove::<RandomStrollGoal>();
+    }
+    a.ticks(1);
+    a.world().get_mut::<OfferFlowerGoal>(golem).unwrap().chance = 1.0;
+    a.world().get_mut::<TakeFlowerGoal>(child).unwrap().wait = (5, 10);
+    wait(&mut a, 40, "it offers the child one", |a| {
+        a.world().get::<Offers>(golem) == Some(&Offers(child))
+    });
+    wait(&mut a, 600, "the child is there", |a| {
+        a.feet(child).distance(a.feet(golem)) < 3.0
+    });
 }
 
 /// A golem whose chunk is unloaded still counts for its village, and belongs to

@@ -22,7 +22,7 @@ mod command_tests;
 pub(crate) mod commands;
 #[cfg(test)]
 mod conservation;
-mod containers;
+pub(crate) mod containers;
 pub(crate) mod copper;
 pub(crate) mod creaking_heart;
 pub mod durability;
@@ -34,6 +34,7 @@ mod falling;
 pub(crate) mod farming;
 pub(crate) mod fire;
 mod flower_pots;
+pub(crate) mod golem_statue;
 mod golems;
 pub(crate) mod growth;
 pub mod hunger;
@@ -44,6 +45,7 @@ pub(crate) mod join;
 mod join_data;
 pub mod jukebox;
 pub(crate) mod liquids;
+pub(crate) mod locator;
 mod loot;
 pub(crate) mod mending;
 mod mining;
@@ -555,6 +557,8 @@ impl GameServer {
         ecs.world_mut()
             .init_resource::<crate::server::player_view::RelayedMoves>();
         ecs.world_mut()
+            .init_resource::<crate::entity::vehicle::steer::SteerReports>();
+        ecs.world_mut()
             .init_resource::<packet_queues::InventoryEvents>();
         ecs.world_mut().init_resource::<packet_queues::ChatEvents>();
         ecs.world_mut()
@@ -583,9 +587,8 @@ impl GameServer {
         ecs.world_mut()
             .add_observer(jukebox::drop_record_when_replaced);
         utility::install(ecs.world_mut());
+        golem_statue::install(ecs.world_mut());
         creaking_heart::install(ecs.world_mut());
-        ecs.world_mut()
-            .init_resource::<crate::entity::mob::boss::bar::BossBars>();
         ecs.world_mut().init_resource::<fire::FireTicks>();
         ecs.world_mut().init_resource::<fire::FireRandom>();
         ecs.world_mut().add_observer(fire::note_fire);
@@ -676,6 +679,13 @@ impl GameServer {
                 .after(inventory::apply_inventory)
                 .after(blocks::apply_block_actions),
         );
+        // What players tell NPCs, whose commands run before the players' own.
+        ecs.schedule_mut().add_systems(
+            crate::entity::mob::npc::dialogue::apply_npc_inputs
+                .in_set(PacketApplySet)
+                .after(crate::entity::mob::interaction::actions::apply_mob_actions)
+                .before(commands::run_commands),
+        );
         // Air use of the held item (eating, throwing), after the inventory
         // so the held slot reflects this tick's changes; thrown items it
         // queued fly the same tick.
@@ -754,18 +764,17 @@ impl GameServer {
                 .in_set(PhysicsSet)
                 .after(tick_physics)
                 .before(crate::entity::projectile::tick_projectiles),
-        ));
-        // Floating mobs are lifted before they move, and a client that
-        // predicts its mount is corrected after it did.
-        ecs.schedule_mut().add_systems((
-            crate::entity::mob::mounts::buoyancy::float_mobs
+            // Boats and minecarts move by their own rules, then seat riders.
+            crate::entity::vehicle::tick_vehicles
                 .in_set(PhysicsSet)
-                .after(crate::entity::mob::ai::push_mobs)
-                .before(tick_physics),
-            crate::entity::mob::mounts::steer::correct_predictions
-                .in_set(PhysicsSet)
-                .after(crate::entity::riding::seat_riders),
+                .after(tick_physics)
+                .before(crate::entity::riding::seat_riders),
         ));
+        // A client that predicts its mount is corrected after the mount moved.
+        ecs.schedule_mut()
+            .add_systems((crate::entity::mob::mounts::steer::correct_predictions
+                .in_set(PhysicsSet)
+                .after(crate::entity::riding::seat_riders),));
         // Wall climbers show whether their move climbed.
         ecs.schedule_mut().add_systems(
             crate::entity::mob::ai::sync_wall_climbing
@@ -834,6 +843,17 @@ impl GameServer {
         // Leads pull and break on top of the motion the AI chose.
         ecs.schedule_mut().add_systems(
             crate::entity::mob::leash::tick_leashes
+                .in_set(PhysicsSet)
+                .after(crate::entity::mob::ai::push_mobs)
+                .before(tick_physics),
+        );
+        // Players kick balls and liquids lift what floats, before they move.
+        ecs.schedule_mut().add_systems(
+            (
+                crate::entity::mob::ai::ball::kick_balls,
+                crate::entity::mob::mounts::buoyancy::float_mobs,
+            )
+                .chain()
                 .in_set(PhysicsSet)
                 .after(crate::entity::mob::ai::push_mobs)
                 .before(tick_physics),
@@ -1013,6 +1033,7 @@ impl GameServer {
                 crate::entity::player_life::environment::land_players,
                 crate::entity::projectile::wind::settle_thrown,
                 crate::entity::player_life::environment::hurt_players_by_environment,
+                crate::entity::player_life::hazards::expose_players,
                 attributes::sync_player_attributes,
                 crate::entity::player_life::breath::breathe,
                 crate::entity::player_life::actor_data::sync_breath,
@@ -1064,6 +1085,30 @@ impl GameServer {
                 .after(despawn_dead)
                 .before(tick_block_breaking),
         );
+        // What a mob holds changed (`minecraft:on_equipment_changed`).
+        ecs.schedule_mut().add_systems(
+            crate::entity::mob::life::equipment_events::fire_equipment_events
+                .in_set(EntityLogicSet)
+                .after(despawn_dead)
+                .before(tick_block_breaking),
+        );
+        // Golems finish with their chests; statues whose block changed.
+        ecs.schedule_mut().add_systems(
+            (
+                crate::entity::mob::ai::transport::tick_visits,
+                golem_statue::resend_changed,
+            )
+                .chain()
+                .in_set(EntityLogicSet)
+                .after(despawn_dead)
+                .before(tick_block_breaking),
+        );
+        // Mobs that go at once, once they dropped what they leave.
+        ecs.schedule_mut().add_systems(
+            crate::entity::mob::life::instant_despawn::despawn_instantly
+                .in_set(EntityLogicSet)
+                .after(crate::entity::mob::life::spawn_entity::tick_spawn_entity),
+        );
         // `minecraft:spawn_entity` (egg laying), ambient sound names,
         // transformations and `minecraft:trail` (edits chunks).
         ecs.schedule_mut().add_systems(
@@ -1079,8 +1124,6 @@ impl GameServer {
                 .after(despawn_dead)
                 .before(tick_block_breaking),
         );
-        ecs.schedule_mut()
-            .add_systems(crate::entity::riding::dash::end_dash_cooldowns.in_set(EntityLogicSet));
         // Creaking hearts, before their creakings ask whether they are bound.
         ecs.schedule_mut().add_systems(
             creaking_heart::tick_hearts
@@ -1097,6 +1140,8 @@ impl GameServer {
                 .after(crate::entity::mob::combat::death::tick_dying)
                 .before(tick_block_breaking),
         );
+        ecs.schedule_mut()
+            .add_systems(crate::entity::riding::dash::end_dash_cooldowns.in_set(EntityLogicSet));
         // Environment sensors, timers, then anger. Their group changes
         // apply at the next tick's definition barrier (`PhysicsSet`), which
         // is when anger that spread this tick starts on its receivers.
@@ -1126,7 +1171,6 @@ impl GameServer {
             (
                 crate::entity::mob::life::despawn::despawn_mobs,
                 crate::entity::mob::life::despawn::despawn_mobs_by_filters,
-                crate::entity::mob::life::instant_despawn::despawn_instantly,
             )
                 .chain()
                 .in_set(EntityLogicSet)
@@ -1222,6 +1266,7 @@ impl GameServer {
                 appearance::equipment::sync_player_equipment,
                 appearance::equipment::show_reported_hands,
                 crate::server::player_view::sync_player_viewers,
+                locator::sync_locator_bars,
                 broadcast_block_updates,
                 sync_actor_viewers,
                 crate::entity::mob::leash::knot::sync_knot_viewers,

@@ -9,6 +9,9 @@
 //!   (`mob::mounts::steer`): ahead and back, to both sides, and a jump that
 //!   was charged. The mount turns with the driver's view at once.
 //!
+//! A mount with `minecraft:free_camera_controlled` (the nautilus under water)
+//! goes where its driver looks, up and down too, by its underwater speed.
+//!
 //! A driven mount is accelerated like a walking player, not like a walking
 //! mob: 0.98 of its speed on normal ground, less sideways and backwards. That
 //! gives the published speeds (Minecraft Wiki "Horse": 4.86 to 14.57 blocks a
@@ -23,7 +26,9 @@ use super::control::{Body, MoveControl, forward};
 use super::goals::{Goal, GoalContext};
 use crate::entity::components::{Player, Rotation};
 use crate::entity::goal_selector::{GoalKind, GoalSpec};
-use crate::entity::mob::components::{RideTamedGoal, RunAroundGoal, TamemountConfig};
+use crate::entity::mob::components::{
+    FreeCameraControlled, RideTamedGoal, RunAroundGoal, TamemountConfig,
+};
 use crate::entity::mob::constants::{
     LIQUID_JUMP_IMPULSE, LIVING_FRICTION_FACTOR, MOVE_INPUT_DECAY, NORMAL_GROUND_FRICTION,
 };
@@ -59,9 +64,39 @@ pub struct Drive {
     /// The speed off the ground, and the share of the full jump it is, of a
     /// jump that goes off now.
     jump: Option<(f64, f64)>,
+    /// The view steers it up and down too, under water.
+    dive: Option<Dive>,
+}
+
+/// How `minecraft:free_camera_controlled` steers.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Dive {
+    /// The driver's whole pitch.
+    pitch: f32,
+    config: FreeCameraControlled,
 }
 
 impl Drive {
+    /// Whether the mount goes where its driver looks, so that nothing pulls it
+    /// down in water.
+    pub(super) fn dives(&self) -> bool {
+        self.dive.is_some()
+    }
+
+    /// The push of a mount under water that goes where its driver looks, at
+    /// most one long.
+    fn stroke(&self, dive: Dive) -> DVec3 {
+        let along = forward(self.yaw);
+        let left = DVec3::new(along.z, 0.0, -along.x);
+        let (sin, cos) = f64::from(dive.pitch).to_radians().sin_cos();
+        let ahead = if self.ahead < 0.0 {
+            self.ahead * dive.config.backwards
+        } else {
+            self.ahead
+        };
+        (along * cos - DVec3::Y * sin) * ahead + left * (self.strafe * dive.config.strafe)
+    }
+
     /// The mount's velocity after this tick's keys.
     pub(super) fn travel(
         &self,
@@ -72,6 +107,12 @@ impl Drive {
     ) -> DVec3 {
         movement.wanted = None;
         movement.speed = 0.0;
+        if let Some(dive) = self.dive
+            && body.liquid.is_some()
+        {
+            let push = f64::from(body.underwater) * f64::from(MOVE_INPUT_DECAY);
+            return velocity + self.stroke(dive) * push;
+        }
         let along = forward(self.yaw);
         let left = DVec3::new(along.z, 0.0, -along.x);
         if let Some((speed, share)) = self.jump {
@@ -168,12 +209,21 @@ impl GoalContext<'_> {
         self.nav.stop(self.movement);
         let (strafe, ahead) = keys(self.world, player, self.tick);
         let jump = self.charged_jump(player);
+        let dive = self.config::<FreeCameraControlled>().map(|&config| Dive {
+            pitch: view.pitch,
+            config,
+        });
         self.states.mount.drive = Some(Drive {
             yaw: view.yaw,
-            pitch: view.pitch * PITCH_SHARE,
+            pitch: if dive.is_some() {
+                view.pitch
+            } else {
+                view.pitch * PITCH_SHARE
+            },
             strafe: f64::from(strafe),
             ahead: f64::from(ahead),
             jump,
+            dive,
         });
     }
 

@@ -157,11 +157,11 @@ pub(crate) fn egg_coat(world: &mut World, parent: Entity) -> Option<Arc<str>> {
 /// Two parents have their babies at `position`; `false` when one could not be
 /// spawned.
 fn bear(world: &mut World, [a, b]: [Entity; 2], baby_id: &str, position: DVec3) -> bool {
-    let offspring = world.get::<OffspringConfig>(a);
+    let offspring = world.get::<OffspringConfig>(a).cloned();
     let properties = offspring
-        .map(|config| Arc::clone(&config.property_inheritance))
+        .as_ref()
+        .map(|config| std::sync::Arc::clone(&config.property_inheritance))
         .unwrap_or_default();
-    let offspring = offspring.cloned();
     let extra_baby_chance = world
         .get::<BreedableConfig>(a)
         .map_or(0.0, |config| config.extra_baby_chance);
@@ -193,6 +193,7 @@ fn bear(world: &mut World, [a, b]: [Entity; 2], baby_id: &str, position: DVec3) 
         pets::inherit_colour(world, [a, b], baby);
         crate::entity::mob::mounts::stats::inherit(world, [a, b], baby);
         trust::born_to(world, baby, &feeders);
+        crate::entity::mob::mounts::stats::inherit(world, [a, b], baby);
     }
     true
 }
@@ -227,7 +228,8 @@ pub fn surroundings_suit(world: &World, mob: Entity, config: &BreedableConfig) -
 
 /// The component group a baby takes its look (`component`: its
 /// `minecraft:variant` or `minecraft:mark_variant`) from: the one a random
-/// parent wears, unless the roll falls below the mutation chance. A mutated
+/// parent wears, unless the roll falls below the mutation chance. Marks are
+/// only inherited where the definition authors that chance for them. A mutated
 /// baby gets any group of the range `mutation_strategy` `random` gives, or
 /// draws its own when it is born. The baby wears it before `entity_born`, as
 /// that event asks whether the rabbit already has a variant.
@@ -239,11 +241,12 @@ fn inherited_look(
     config: Option<&OffspringConfig>,
 ) -> Option<Arc<str>> {
     let (mutation, random) = match (config, component) {
+        (config, ActorComponent::MarkVariant) => {
+            let config = config?;
+            let marks = config.random_variants.map(|[_, marks]| marks);
+            (config.mark_mutation?, marks)
+        }
         (None, _) => (0.0, None),
-        (Some(config), ActorComponent::MarkVariant) => (
-            config.mark_mutation,
-            config.random_variants.map(|[_, marks]| marks),
-        ),
         (Some(config), _) => (
             config.variant_mutation,
             config.random_variants.map(|[coats, _]| coats),

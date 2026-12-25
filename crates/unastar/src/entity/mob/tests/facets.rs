@@ -307,7 +307,7 @@ impl Arena {
     }
 
     /// Every experience orb's value, removing the orbs from the world.
-    fn take_orbs(&mut self) -> Vec<u32> {
+    pub(super) fn take_orbs(&mut self) -> Vec<u32> {
         let world = self.world();
         let orbs: Vec<(Entity, u32)> = world
             .query::<(Entity, &XpOrb)>()
@@ -322,7 +322,7 @@ impl Arena {
 
     /// The player, two blocks west of `mob`, punches it with less health left
     /// than a punch deals through any armour.
-    fn kill_by_player(&mut self, mob: Entity) {
+    pub(super) fn kill_by_player(&mut self, mob: Entity) {
         let player = self.player;
         let world = self.world();
         world.get_mut::<Health>(mob).unwrap().current = 0.1;

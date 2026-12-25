@@ -1,0 +1,190 @@
+//! A poppy from an iron golem: `minecraft:behavior.offer_flower` and
+//! `minecraft:behavior.take_flower`.
+//!
+//! With its chance a tick an iron golem stops to hold a poppy out to a mob
+//! near it that would take one, for at most `max_offer_flower_duration`. The
+//! mob looks on for its `min_wait_time` to `max_wait_time`, walks up and has
+//! it: its `on_take_flower` fires and the golem stops.
+//!
+//! Provisional: that the golem only offers one to somebody who may take it.
+//! How clients are shown the flower in the golem's hand is not known: no
+//! actor event or flag of the protocol names it.
+
+use bevy_ecs::prelude::*;
+use rand::Rng;
+
+use unastar_rules::filter::Filter;
+
+use super::goals::GoalContext;
+use super::turns::next_turn;
+use crate::entity::components::Position;
+use crate::entity::mob::components::copper_golem::{OfferFlowerGoal, TakeFlowerGoal};
+use crate::entity::mob::constants::PICKUP_HEAD_TURN;
+use crate::entity::mob::events::MobFacts;
+use crate::entity::mob::state::Dead;
+use crate::registry::collision::Aabb;
+
+/// A mob looks for somebody who holds a flower out once in this many ticks: a
+/// bound on the work.
+const LOOK_TICKS: u64 = 10;
+
+/// Runtime state of both goals.
+#[derive(Debug, Default)]
+pub struct FlowerState {
+    /// Whom the mob offers to, or takes from.
+    other: Option<Entity>,
+    /// The offer ends, or the wait is over.
+    until: u64,
+}
+
+/// The mob holds a flower out to another.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+#[component(storage = "SparseSet")]
+pub struct Offers(pub Entity);
+
+fn passes(world: &World, mob: Entity, filter: Option<&Filter>) -> bool {
+    filter.is_none_or(|filter| {
+        filter.evaluate(&MobFacts {
+            world,
+            entity: mob,
+            other: None,
+        })
+    })
+}
+
+impl GoalContext<'_> {
+    pub(super) fn offer_can_start(&mut self) -> bool {
+        let Some(goal) = self.config::<OfferFlowerGoal>() else {
+            return false;
+        };
+        if self.rng.r#gen::<f32>() >= goal.chance
+            || !passes(self.world, self.entity, goal.filter.as_ref())
+        {
+            return false;
+        }
+        let feet = self.body.feet;
+        self.states.flower.other = self
+            .nearby
+            .mobs_in(Aabb::new(feet - goal.search, feet + goal.search))
+            .filter(|mob| mob.entity != self.entity && !mob.dead)
+            .filter(|mob| {
+                self.world
+                    .get::<TakeFlowerGoal>(mob.entity)
+                    .is_some_and(|take| passes(self.world, mob.entity, take.filter.as_ref()))
+            })
+            .min_by(|a, b| {
+                a.feet
+                    .distance_squared(feet)
+                    .total_cmp(&b.feet.distance_squared(feet))
+            })
+            .map(|mob| mob.entity);
+        self.states.flower.other.is_some()
+    }
+
+    pub(super) fn offer_start(&mut self) {
+        let ticks = self
+            .config::<OfferFlowerGoal>()
+            .map_or(0, |goal| goal.ticks);
+        self.nav.stop(self.movement);
+        self.states.flower.until = self.tick + ticks;
+        self.effects.offers = Some(self.states.flower.other);
+    }
+
+    pub(super) fn offer_can_continue(&self) -> bool {
+        self.tick < self.states.flower.until
+            && self.states.flower.other.is_some_and(|other| {
+                self.world
+                    .get::<TakeFlowerGoal>(other)
+                    .is_some_and(|take| passes(self.world, other, take.filter.as_ref()))
+            })
+    }
+
+    pub(super) fn offer_stop(&mut self) {
+        self.states.flower = FlowerState::default();
+        self.effects.offers = Some(None);
+    }
+
+    /// Look at the other mob of the flower; how far it is.
+    fn look_at_flower(&mut self) -> Option<f64> {
+        let other = self.world.get::<Position>(self.states.flower.other?)?.0;
+        self.look
+            .look_at(other + glam::DVec3::Y * self.body.height, PICKUP_HEAD_TURN);
+        Some(other.distance(self.body.feet) - self.body.width / 2.0)
+    }
+
+    pub(super) fn offer_tick(&mut self) {
+        self.look_at_flower();
+    }
+
+    /// Whether `giver` still holds a flower out to this mob.
+    fn offered_by(&self, giver: Entity) -> bool {
+        self.world.get::<Offers>(giver) == Some(&Offers(self.entity))
+            && self.world.get::<Dead>(giver).is_none()
+    }
+
+    pub(super) fn take_flower_can_start(&mut self) -> bool {
+        let Some(goal) = self.config::<TakeFlowerGoal>() else {
+            return false;
+        };
+        if next_turn(self.world, self.entity, self.tick, LOOK_TICKS) != self.tick {
+            return false;
+        }
+        let feet = self.body.feet;
+        let giver = self
+            .nearby
+            .mobs_in(Aabb::new(feet - goal.search, feet + goal.search))
+            .map(|mob| mob.entity)
+            .find(|mob| self.offered_by(*mob));
+        if giver.is_none() || !passes(self.world, self.entity, goal.filter.as_ref()) {
+            return false;
+        }
+        self.states.flower.other = giver;
+        true
+    }
+
+    pub(super) fn take_flower_start(&mut self) {
+        let Some(goal) = self.config::<TakeFlowerGoal>() else {
+            return;
+        };
+        let (least, most) = goal.wait;
+        self.nav.stop(self.movement);
+        self.states.flower.until = self.tick + self.rng.gen_range(least..=most.max(least));
+    }
+
+    pub(super) fn take_flower_can_continue(&self) -> bool {
+        self.states
+            .flower
+            .other
+            .is_some_and(|giver| self.offered_by(giver))
+    }
+
+    pub(super) fn take_flower_tick(&mut self) {
+        let (Some(goal), Some(away)) = (self.config::<TakeFlowerGoal>(), self.look_at_flower())
+        else {
+            return;
+        };
+        if self.tick < self.states.flower.until {
+            return;
+        }
+        if away <= goal.touch {
+            self.effects.events.extend(goal.on_take.clone());
+            self.states.flower.other = None;
+        } else if self.nav.is_done() {
+            let giver = self.states.flower.other;
+            if let Some(place) = giver.and_then(|giver| self.world.get::<Position>(giver)) {
+                let place = place.0;
+                // No way: it waits for the next offer.
+                if self.path_toward(place) {
+                    self.follow_staged(goal.speed);
+                } else {
+                    self.states.flower.other = None;
+                }
+            }
+        }
+    }
+
+    pub(super) fn take_flower_stop(&mut self) {
+        self.nav.stop(self.movement);
+        self.states.flower = FlowerState::default();
+    }
+}

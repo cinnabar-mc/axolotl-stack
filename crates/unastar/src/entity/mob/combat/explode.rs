@@ -11,6 +11,7 @@ use bevy_ecs::prelude::*;
 use glam::DVec3;
 use jolyne::valentine::actor_data_i_ds as ids;
 use jolyne::valentine::actor_flags;
+use unastar_data::actor_identifiers::ActorType;
 
 use crate::entity::components::{PhysicsBody, Player, Position};
 use crate::entity::definition::components::RawCollisionBox;
@@ -96,9 +97,10 @@ pub(crate) fn explode_actor(world: &mut World, actor: Entity) {
         .unwrap_or_default();
     let tnt = world
         .get::<MobKind>(actor)
-        .is_some_and(|kind| kind.0.actor_type == PRIMED_TNT);
+        .is_some_and(|kind| matches!(kind.0.actor_type, PRIMED_TNT | ActorType::TntMinecart));
     // A TNT keeps every drop unless `tntExplosionDropDecay` is on; every
-    // other explosion keeps one in its power.
+    // other explosion keeps one in its power. A TNT minecart does as TNT
+    // (provisional: the rule's published text).
     let drop_chance = if tnt && !rules.tnt_explosion_drop_decay {
         1.0
     } else {

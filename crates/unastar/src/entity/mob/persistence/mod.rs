@@ -37,9 +37,14 @@
 //! | `HomePos`, `HomeDimensionId` | List of 3 Float, Int | where the mob belongs (`minecraft:home`, [`super::life::home`]), when it has a home |
 //! | `Invul`, `AirAttack` | Int, Byte | a wither's ticks left to grow, and whether it is not armoured yet ([`super::boss::wither`]) |
 //! | `Temper` | Int | how near a wild mount is to being tamed ([`super::mounts::temper`]) |
+//! | `RawtextName`, `InteractiveText`, `Actions`, `Variant`, `PlayerSceneMapping` | | what an NPC is called, says, runs and looks like ([`super::npc`]) |
 //! | `Tags` | List of String | the `/tag` tags in the order they were added, when any |
 //! | `Offers`, `TradeTier`, `TradeExperience`, ... | | a trader's offers and level ([`crate::entity::mob::trade::record`]) |
 //! | `UnastarBed`, `UnastarJobSite`, `UnastarBell` | List of Int | a villager's claims ([`crate::entity::mob::village::record`]) |
+//!
+//! A boat's or minecart's record keeps every other tag it was loaded with
+//! ([`save::KeptTags`]), such as a command block minecart's `Command`: BDS
+//! writes them, and this server does not act on them yet.
 //!
 //! Restoring spawns the mob without its lifecycle event, replays the saved
 //! groups (so a baby stays a baby and an adult keeps its adult components)

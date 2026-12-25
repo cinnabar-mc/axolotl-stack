@@ -45,7 +45,7 @@ const ANIMALS: [(&str, &str, f64, f64); 8] = [
     (GOAT, "minecraft:wheat", 0.9, 0.9 * 0.5),
     (ARMADILLO, "minecraft:spider_eye", 0.7, 0.7 * 0.6),
     // The cub's box is 0.72 at half its size.
-    (FOX, "minecraft:sweet_berries", 0.6, 0.6 * 0.6),
+    (FOX, "minecraft:sweet_berries", 0.6, 0.72 * 0.5),
     (PANDA, "minecraft:bamboo", 1.3, 1.3 * 0.4),
     (SNIFFER, "minecraft:torchflower_seeds", 1.9, 1.9 * 0.45),
     (STRIDER, "minecraft:warped_fungus", 0.9, 0.9 * 0.5),
@@ -348,8 +348,7 @@ fn wild_animals_have_babies_that_follow_and_grow_up() {
 /// `type_family`; `health` and `hurt_on_condition`: lava kills it, but not the
 /// strider. `experience_reward` and `loot`: killed by a player it leaves 1 to
 /// 3 experience, the rabbit also hide, meat and rarely its foot, the panda
-/// bamboo, the strider 2 to 5 string, and the fox (`equipment`) what it
-/// carried.
+/// bamboo, the strider 2 to 5 string and the fox (`equipment`) what it carried.
 #[test]
 fn wild_animals_die_as_their_definitions_say() {
     for (identifier, ..) in ANIMALS {
@@ -414,6 +413,7 @@ fn wild_animals_die_as_their_definitions_say() {
             }
             STRIDER => assert_eq!(Vec::from_iter(drops), ["minecraft:string"]),
             PANDA => assert_eq!(Vec::from_iter(drops), ["minecraft:bamboo"]),
+            STRIDER => assert_eq!(Vec::from_iter(drops), ["minecraft:string"]),
             _ => assert!(drops.is_empty(), "{identifier}: {drops:?}"),
         }
     }

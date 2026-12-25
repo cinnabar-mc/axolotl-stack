@@ -150,8 +150,10 @@ impl GameMode {
         !matches!(self, GameMode::Spectator)
     }
 
-    pub fn can_break_blocks(&self) -> bool {
-        matches!(self, GameMode::Survival | GameMode::Creative)
+    /// Whether clicks on blocks do anything. What an adventure player may
+    /// break or place is up to its item (`server::game::blocks::adventure`).
+    pub fn uses_blocks(&self) -> bool {
+        !matches!(self, GameMode::Spectator)
     }
 
     pub fn instant_break(&self) -> bool {

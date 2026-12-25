@@ -63,7 +63,7 @@ pub(super) fn worth(item: &str) -> Option<(Kind, i64)> {
         "writable_book" => ("book", 1),
         "frame" => ("frame", 1),
         "dandelion" => ("flower", 1),
-        "undyed_shulker_box" => ("shulker box", 1),
+        "undyed_shulker_box" | "red_shulker_box" => ("shulker box", 1),
         "diamond_sword" => ("sword", 1),
         "lapis_lazuli" => ("lapis", 1),
         _ => return None,

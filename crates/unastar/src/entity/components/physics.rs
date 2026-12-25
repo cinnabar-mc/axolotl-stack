@@ -95,6 +95,61 @@ impl BlockTraits {
     };
 }
 
+/// How a living body keeps its speed besides its drags (the sulfur cube's
+/// `bounciness`, `friction_modifier` and `air_drag_modifier`).
+///
+/// Provisional: the published description only says that a friction of 2 is
+/// twice as much. Here each modifier multiplies the share of its speed the
+/// body loses a tick, and a body comes off a block it hits with
+/// `bounciness` of its speed.
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+pub struct MotionModifiers {
+    pub friction: f64,
+    pub air_drag: f64,
+    pub bounciness: f64,
+}
+
+/// A body that would come off a block slower than this, in blocks a tick,
+/// stops: more than the pull of one tick, or a body at rest would hop.
+const LEAST_REBOUND: f64 = 0.1;
+
+impl MotionModifiers {
+    pub const NONE: Self = Self {
+        friction: 1.0,
+        air_drag: 1.0,
+        bounciness: 0.0,
+    };
+
+    /// The share of its speed the body keeps where air leaves others `kept`.
+    pub fn through_air(&self, kept: f64) -> f64 {
+        scaled_loss(kept, self.air_drag)
+    }
+
+    /// The share of its speed the body keeps where ground leaves others
+    /// `kept`.
+    pub fn on_ground(&self, kept: f64) -> f64 {
+        scaled_loss(kept, self.friction)
+    }
+
+    /// The speed after a block stopped a body that moved at `speed`.
+    pub fn rebound(&self, speed: f64) -> f64 {
+        let back = speed * self.bounciness;
+        if back.abs() < LEAST_REBOUND {
+            0.0
+        } else {
+            -back
+        }
+    }
+}
+
+fn scaled_loss(kept: f64, modifier: f64) -> f64 {
+    if modifier == 1.0 {
+        kept
+    } else {
+        (1.0 - (1.0 - kept) * modifier).clamp(0.0, 1.0)
+    }
+}
+
 /// Physics body: collision box, gravity, drag and step-up for an entity.
 ///
 /// Entities with `Position`, `Velocity`, `OnGround` and a `PhysicsBody` are
@@ -144,6 +199,8 @@ pub struct PhysicsBody {
     pub collides: bool,
     /// How a living body meets the blocks that carry, hold or slow it.
     pub blocks: BlockTraits,
+    /// How it keeps its speed besides the drags above.
+    pub motion: MotionModifiers,
 }
 
 impl PhysicsBody {
@@ -167,6 +224,7 @@ impl PhysicsBody {
         water_drag: None,
         collides: true,
         blocks: BlockTraits::NONE,
+        motion: MotionModifiers::NONE,
     };
 
     /// Falling block: measured 0.98 box, 0.49 wire offset, 0.04 pre-move
@@ -188,6 +246,7 @@ impl PhysicsBody {
         water_drag: None,
         collides: true,
         blocks: BlockTraits::NONE,
+        motion: MotionModifiers::NONE,
     };
 
     /// Living mob: gravity 0.08 after the move, 0.98 vertical drag, 0.91
@@ -213,6 +272,7 @@ impl PhysicsBody {
             water_drag: None,
             collides: true,
             blocks: BlockTraits::NONE,
+            motion: MotionModifiers::NONE,
         }
     }
 
@@ -234,6 +294,7 @@ impl PhysicsBody {
             water_drag: None,
             collides: true,
             blocks: BlockTraits::NONE,
+            motion: MotionModifiers::NONE,
         }
     }
 }

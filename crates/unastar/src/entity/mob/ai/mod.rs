@@ -10,8 +10,10 @@
 //! then integrates. [`push_mobs`] then pushes nearby pushable mobs apart.
 
 pub(crate) mod admire;
+mod aquatic_charge;
 mod avoid;
 mod avoid_block;
+pub(crate) mod ball;
 pub(crate) mod barter;
 mod beg;
 mod break_door;
@@ -30,6 +32,7 @@ mod effect_aura;
 mod farm;
 mod flee_sun;
 mod flight;
+pub(crate) mod flower;
 pub mod fly;
 mod fox;
 mod frog;
@@ -38,6 +41,7 @@ mod go_home;
 mod goals;
 mod golem;
 mod group;
+mod guardian;
 pub mod hop;
 mod hover;
 mod interest;
@@ -61,6 +65,7 @@ pub(crate) mod play_dead;
 mod potion;
 mod pounce;
 mod prioritized;
+mod pull_in;
 mod raid_garden;
 mod raider;
 mod ram;
@@ -79,9 +84,11 @@ mod swim_flock;
 pub(crate) mod swim_squid;
 mod targeting;
 mod timer_flags;
+pub(crate) mod transport;
 mod turns;
 mod villager;
 
+pub(crate) use self::control::wrap_degrees;
 pub(crate) use raid_garden::Appetite;
 pub(crate) use targeting::{Candidate, untargetable_player};
 
@@ -109,6 +116,7 @@ use self::nearby::{ItemView, MobView, Nearby, PlayerView};
 use self::path::WalkPolicy;
 use super::MobKind;
 use super::boss::wither::{Growing, Wither};
+use super::components::ball::BallPresets;
 use super::components::swim::{FlockingConfig, SwimMovement};
 use super::components::{
     AirNavigation, AmphibiousMovement, BasicMovementConfig, DynamicJump, FloatNavigation,
@@ -117,8 +125,8 @@ use super::components::{
 };
 use super::constants::{
     CLIMB_SPEED, DEFAULT_JUMP_POWER, DEFAULT_MAX_TURN, ENTITY_PUSH_MIN_DISTANCE, ENTITY_PUSH_REACH,
-    ENTITY_PUSH_STRENGTH, MOB_EYE_HEIGHT_RATIO, PLAYER_BOX_HEIGHT, PLAYER_BOX_WIDTH,
-    SCAFFOLDING_CLIMB_SPEED, WATER_MOVE_SPEED,
+    ENTITY_PUSH_STRENGTH, FLOP_DRIFT, FLOP_JUMP, GUARDIAN_HOP, MOB_EYE_HEIGHT_RATIO,
+    PLAYER_BOX_HEIGHT, PLAYER_BOX_WIDTH, SCAFFOLDING_CLIMB_SPEED, WATER_MOVE_SPEED,
 };
 use super::state::{AttackTarget, Dead, InLove, MateRequest, Persistent};
 use crate::ecs::TickCounter;
@@ -137,6 +145,7 @@ use crate::entity::item_drop::PLAYER_EYE_HEIGHT;
 use crate::entity::riding::{self, Riding};
 use crate::entity::systems::physics::contact::{BlockContact, acceleration_friction, jump_scale};
 use crate::entity::systems::physics::{Swimming, living_liquid};
+use crate::entity::vehicle::Vehicle;
 use crate::registry::block::LiquidKind;
 use crate::registry::collision::Aabb;
 
@@ -289,8 +298,14 @@ struct Deferred {
     farms: Vec<(Entity, crate::server::game::farming::FarmWork)>,
     /// Bees going into the hive at a block.
     hives: Vec<(Entity, glam::IVec3)>,
+    /// Beams heard and felt, and players cursed.
+    beams: Vec<(Entity, super::combat::beam::BeamWork)>,
+    /// Charges through the water that hit `(mob, target)`.
+    charges: Vec<(Entity, Entity)>,
     /// What foxes, pandas and sniffers do to the world.
     land: Vec<(Entity, land::LandWork)>,
+    /// Containers looked into and left.
+    transport: Vec<(Entity, transport::TransportWork)>,
 }
 
 type BrainQuery = (Entity, Ref<'static, DefinitionState>, Has<Dead>);
@@ -483,13 +498,23 @@ pub fn tick_mob_ai(
     for (bee, hive) in deferred.hives.drain(..) {
         crate::server::game::utility::bee_returned(world, bee, hive);
     }
+    for (guardian, work) in deferred.beams.drain(..) {
+        super::combat::beam::finish(world, guardian, work);
+    }
+    for (mob, target) in deferred.charges.drain(..) {
+        super::combat::charge::hit(world, mob, target);
+    }
     for (entity, work) in deferred.land.drain(..) {
         land::finish(world, entity, work);
+    }
+    for (entity, work) in deferred.transport.drain(..) {
+        transport::finish(world, entity, work);
     }
     for change in deferred.target_changes.drain(..) {
         fire_target_trigger(world, change);
     }
     effect_aura::tick_effect_auras(world, &scratch.mobs, &scratch.nearby, tick);
+    pull_in::pull_riders_in(world, &scratch.mobs, &scratch.nearby);
     open_door::tick_door_openers(
         world,
         scratch
@@ -714,6 +739,9 @@ fn think(
     if let Some(class) = &vex {
         ctx.vex_wander(class);
     }
+    if kind.0.native.guardian.is_some_and(|class| class.elder) {
+        ctx.seek_cursed();
+    }
     let goal_jump = ctx.jump;
 
     if let Some(steer) = states.mount.steer.take() {
@@ -733,7 +761,7 @@ fn think(
             yaw: drive.yaw,
             head_yaw: drive.yaw,
             velocity: drive.travel(&body, movement, friction, velocity),
-            swimming: false,
+            swimming: in_water && drive.dives(),
             effects,
         });
     }
@@ -765,8 +793,12 @@ fn think(
     }
 
     if let Some(hop) = mob.get::<HopMovementConfig>() {
-        // A hopping mob never paths: its control turns, waits and jumps.
-        // A slime class jumps higher the bigger it is.
+        // Its control turns, waits and jumps, along a path if a goal follows
+        // one. A slime class jumps higher the bigger it is.
+        nav.tick(&body, movement, false);
+        if let Some(wanted) = movement.wanted {
+            states.hop.follow(feet, wanted, movement.speed_multiplier);
+        }
         let jump_power = kind.0.native.slime.map_or(jump_power, |slime| {
             let size = mob
                 .get::<EntityMetadata>()
@@ -887,12 +919,23 @@ fn think(
     if swims {
         // A swimmer has its own control (`swim`), bent to its school.
         let flocking = mob.get::<FlockingConfig>();
+        let guardian = kind.0.native.guardian.is_some();
+        let flop = if guardian {
+            Some(GUARDIAN_HOP)
+        } else {
+            kind.0.native.flops.then_some((FLOP_DRIFT, FLOP_JUMP))
+        };
+        let phase = tick.wrapping_add(u64::from(entity.index()));
+        let sway = mob
+            .get::<SwimMovement>()
+            .map_or((0.0, 0.0), |movement| movement.sway(phase));
         let motion = swim::Motion {
             yaw: rotation.yaw,
             velocity,
             max_turn,
             gravity: physics.gravity,
-            flops: kind.0.native.flops,
+            flop,
+            sway,
         };
         let flock = &mut states.swimmer.flock;
         let stroke =
@@ -913,6 +956,10 @@ fn think(
         effects.swimming = states
             .swimmer
             .flag_change(stroke.in_water && movement.wanted.is_some());
+        if let Some(moving) = effects.swimming.filter(|_| guardian) {
+            // Its spikes lie flat while it swims (`combat::beam`).
+            effects.flags.push((actor_flags::MOVING, moving));
+        }
         let mut head_yaw = rotation.head_yaw;
         look.tick(feet + DVec3::Y * body.height, stroke.yaw, &mut head_yaw);
         // A leap out of the water (`dolphin`).
@@ -1313,8 +1360,24 @@ fn apply(world: &mut World, entity: Entity, output: Output, deferred: &mut Defer
         deferred.hives.push((entity, hive));
     }
     deferred
+        .beams
+        .extend(effects.beam.into_iter().map(|work| (entity, work)));
+    deferred
+        .charges
+        .extend(effects.charged_into.map(|target| (entity, target)));
+    deferred
         .land
         .extend(effects.land.into_iter().map(|work| (entity, work)));
+    deferred
+        .transport
+        .extend(effects.transport.into_iter().map(|work| (entity, work)));
+    if let Some(offers) = effects.offers {
+        let mut mob = world.entity_mut(entity);
+        match offers {
+            Some(other) => mob.insert(flower::Offers(other)),
+            None => mob.remove::<flower::Offers>(),
+        };
+    }
     if effects.swell_hiss
         && let Some(head) = super::life::anger::head(world, entity)
     {
@@ -1504,6 +1567,8 @@ pub struct Pusher {
     /// Whether pushes move this actor (`pushable_by_entity`; players are
     /// pushable, but their own client moves them).
     pushable: bool,
+    /// Players kick it instead (`ball`).
+    ball: bool,
 }
 
 /// System: actors near each other push each other apart, as BDS does once
@@ -1518,7 +1583,8 @@ pub struct Pusher {
 /// [`ENTITY_PUSH_STRENGTH`]; positions closer than
 /// [`ENTITY_PUSH_MIN_DISTANCE`] on both axes do not push. Only mob
 /// velocities change: players are moved by their own client. Riders take no
-/// part: their own mount would push them, and they it.
+/// part: their own mount would push them, and they it. Vehicles push by
+/// their own presets (`entity::vehicle::push`).
 #[allow(clippy::type_complexity)]
 pub fn push_mobs(
     mut mobs: Query<
@@ -1527,21 +1593,28 @@ pub fn push_mobs(
             &Position,
             &PhysicsBody,
             Option<&Pushable>,
+            Has<BallPresets>,
             &mut Velocity,
         ),
-        (With<MobKind>, Without<Dead>, Without<Riding>),
+        (
+            With<MobKind>,
+            Without<Dead>,
+            Without<Riding>,
+            Without<Vehicle>,
+        ),
     >,
     players: Query<&Position, (With<Player>, Without<Riding>)>,
     mut pushers: Local<Vec<Pusher>>,
     mut impulses: Local<Vec<DVec3>>,
 ) {
     pushers.clear();
-    for (entity, position, body, pushable, _) in &mobs {
+    for (entity, position, body, pushable, ball, _) in &mobs {
         pushers.push(Pusher {
             entity: Some(entity),
             aabb: Aabb::from_feet(position.0, body.width, body.height),
             centre: position.0,
             pushable: pushable.is_some_and(|p| p.by_entity),
+            ball,
         });
     }
     for position in &players {
@@ -1551,6 +1624,7 @@ pub fn push_mobs(
             aabb: Aabb::from_feet(feet, PLAYER_BOX_WIDTH, PLAYER_BOX_HEIGHT),
             centre: feet,
             pushable: true,
+            ball: false,
         });
     }
     if pushers.len() < 2 {
@@ -1571,6 +1645,9 @@ pub fn push_mobs(
             if j == i || !other.pushable || !area.intersects(&other.aabb) {
                 continue;
             }
+            if pusher.ball && other.entity.is_none() || other.ball && pusher.entity.is_none() {
+                continue;
+            }
             let Some(push) = push_impulse(other.centre, pusher.centre) else {
                 continue;
             };
@@ -1584,7 +1661,7 @@ pub fn push_mobs(
         if let Some(entity) = pusher.entity
             && pusher.pushable
             && *impulse != DVec3::ZERO
-            && let Ok((_, _, _, _, mut velocity)) = mobs.get_mut(entity)
+            && let Ok((_, _, _, _, _, mut velocity)) = mobs.get_mut(entity)
         {
             velocity.0 += *impulse;
         }

@@ -36,10 +36,12 @@ use crate::command::exec::{FunctionRegistry, PermissionLevel, StopRequested, giv
 use crate::command::parser::tests::every_overload;
 use crate::command::{CommandOutput, CommandSchema, CommandSource, Operator, execute};
 use crate::ecs::events::PluginAction;
-use crate::entity::components::{GameMode, Player, RuntimeEntityId};
-use crate::entity::mob::{MobKind, MobRegistry};
+use crate::entity::components::{GameMode, Player, RuntimeId};
+use crate::entity::mob::MobKind;
 use crate::entity::player_life::Dead;
 use crate::world::rules::{Difficulty, GameRules};
+
+mod npc;
 
 /// The account the config lists as operator.
 const OWNER: Option<&str> = Some("2535400000000001");
@@ -272,19 +274,11 @@ fn an_operators_client_makes_no_operator() {
 }
 
 /// The runtime id of an NPC next to the players, for the packets only an NPC
-/// answers. While the server cannot summon one, an id nobody has; from the
-/// day it can, a real one.
+/// answers.
 fn npc(server: &mut GameServer) -> u64 {
-    let summoned = console(server, "summon npc 2 16 1").is_success();
+    assert!(console(server, "summon npc 2 16 1").is_success());
     let world = server.ecs.world_mut();
-    if !summoned {
-        let reason = world
-            .resource::<MobRegistry>()
-            .unsupported_reason("minecraft:npc");
-        assert!(reason.is_some(), "NPCs can spawn, but this one did not");
-        return u64::from(u32::MAX);
-    }
-    let mut mobs = world.query_filtered::<&RuntimeEntityId, With<MobKind>>();
+    let mut mobs = world.query_filtered::<&RuntimeId, With<MobKind>>();
     mobs.single(world).expect("the NPC is the only mob").0 as u64
 }
 

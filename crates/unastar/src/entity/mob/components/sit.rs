@@ -1,5 +1,5 @@
-//! `minecraft:behavior.random_look_around_and_sit`: the camels sit down for a
-//! while and look about (run by `mob::ai::sit`).
+//! `minecraft:behavior.random_look_around_and_sit`: the camels and
+//! the fox sit down for a while and look about (run by `mob::ai::sit`).
 
 use bevy_ecs::prelude::*;
 use unastar_data::actor_components::body;

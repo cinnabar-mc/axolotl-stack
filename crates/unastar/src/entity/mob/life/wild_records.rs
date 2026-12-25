@@ -35,6 +35,7 @@ use crate::entity::mob::ai::{Appetite, MobBrain};
 use crate::entity::mob::components::variant::appearance_id;
 use crate::entity::mob::components::{GeneticsConfig, RaidGardenGoal};
 use crate::entity::mob::persistence::ActorDecodeError;
+use crate::entity::vehicle::{Vehicle, VehicleClass};
 
 const HORNS: &str = "GoatHornCount";
 const GENES: &str = "GeneArray";
@@ -56,6 +57,11 @@ fn has(world: &World, mob: Entity, component: ActorComponent) -> bool {
     world
         .get::<DefinitionState>(mob)
         .is_some_and(|state| state.has_actor_component(component))
+        // A boat's wood, which its definition only asks for.
+        || component == ActorComponent::Variant
+            && world
+                .get::<Vehicle>(mob)
+                .is_some_and(|vehicle| vehicle.class == VehicleClass::Boat)
 }
 
 /// The tags of `mob`, none for a mob with nothing of the above.

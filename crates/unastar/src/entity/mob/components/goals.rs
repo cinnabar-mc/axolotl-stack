@@ -5,22 +5,24 @@ use std::sync::Arc;
 
 use bevy_ecs::prelude::*;
 use thiserror::Error;
-use unastar_data::actor_components::body::{self, ActorDamageCause, EventTrigger, ItemDescriptor};
+use unastar_data::actor_components::body::{self, ActorDamageCause, EventTrigger};
 use unastar_rules::molang::Expr;
 
 use super::common::{
     ItemMatcher, ItemNameError, MolangError, SelfEvent, SelfEventError, UnknownBlock, block_entry,
-    insert, insert_infallible, items, molang, self_event,
+    insert, insert_infallible, molang, self_event,
 };
+use super::equipment::{EquipmentError, matchers};
 use crate::entity::definition::{ComponentError, ComponentKindsBuilder, DefinitionError};
 use crate::entity::goal_selector::GoalControls;
 use crate::entity::mob::constants;
+use crate::registry::ItemRegistry;
 
 /// Why a goal body cannot be compiled.
 #[derive(Debug, Error)]
 pub enum GoalError {
-    #[error("tag-based tempt items are not implemented")]
-    TaggedTemptItem,
+    #[error(transparent)]
+    TemptItems(#[from] EquipmentError),
     #[error(transparent)]
     Item(#[from] ItemNameError),
     #[error(transparent)]
@@ -91,6 +93,8 @@ pub struct TemptGoal {
     pub can_tempt_while_ridden: bool,
     /// Extra stop distance beyond touching (a negative value means 1.5).
     pub stop_distance: f32,
+    pub on_start: Option<SelfEvent>,
+    pub on_end: Option<SelfEvent>,
 }
 
 /// `minecraft:behavior.follow_parent`.
@@ -173,6 +177,7 @@ pub struct EatBlockGoal {
 /// Register the goal component kinds.
 pub fn register_component_kinds(
     builder: &mut ComponentKindsBuilder,
+    items: &Arc<ItemRegistry>,
 ) -> Result<(), DefinitionError> {
     insert_infallible(builder, |b: body::BehaviorFloat| FloatGoal {
         priority: b.priority,
@@ -206,7 +211,10 @@ pub fn register_component_kinds(
             speed_multiplier: b.speed_multiplier,
         },
     })?;
-    insert(builder, compile_tempt)?;
+    let registry = Arc::clone(items);
+    insert(builder, move |b: body::BehaviorTempt| {
+        compile_tempt(b, &registry)
+    })?;
     insert_infallible(builder, |b: body::BehaviorFollowParent| FollowParentGoal {
         base: GoalBase {
             priority: b.priority,
@@ -262,21 +270,21 @@ pub fn register_component_kinds(
     insert(builder, compile_eat_block)
 }
 
-fn compile_tempt(b: body::BehaviorTempt) -> Result<TemptGoal, GoalError> {
-    let names = b
-        .items
-        .iter()
-        .map(|item| match item {
-            ItemDescriptor::String(name) => Ok(name.as_str()),
-            ItemDescriptor::Map(_) => Err(GoalError::TaggedTemptItem),
-        })
-        .collect::<Result<Vec<_>, _>>()?;
+fn compile_tempt(b: body::BehaviorTempt, items: &ItemRegistry) -> Result<TemptGoal, GoalError> {
+    let event = |trigger: Option<body::ActorDefinitionTrigger>| {
+        trigger
+            .filter(|trigger| !trigger.event.is_empty())
+            .map(|trigger| self_event(&EventTrigger::Trigger(trigger)))
+            .transpose()
+    };
     Ok(TemptGoal {
         base: GoalBase {
             priority: b.priority,
             speed_multiplier: b.speed_multiplier,
         },
-        items: items(names)?,
+        items: matchers(&b.items, items)?,
+        on_start: event(b.on_tempt_start)?,
+        on_end: event(b.on_tempt_end)?,
         within_radius: if b.within_radius > 0.0 {
             b.within_radius
         } else {

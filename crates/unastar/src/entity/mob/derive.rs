@@ -17,7 +17,7 @@ use super::components::{
 };
 use super::environment::exposure::{Freezing, walks_on_powder_snow};
 use super::gear::MobEquipment;
-use crate::entity::components::{AirSupply, BlockTraits, Health, PhysicsBody};
+use crate::entity::components::{AirSupply, BlockTraits, Health, MotionModifiers, PhysicsBody};
 use crate::entity::definition::DefinitionState;
 use crate::entity::definition::attributes::{ActorAttributes, AttributeValue};
 use crate::entity::definition::components::{
@@ -51,14 +51,15 @@ type DeriveInputs<'a> = (
     BlockInputs<'a>,
 );
 
-/// What decides how the mob meets blocks and the air, its cold, and who drives
-/// it.
+/// What decides how the mob meets blocks and the air and keeps its speed, its
+/// cold, and who drives it.
 type BlockInputs<'a> = (
     Option<&'a BlockClimber>,
     Option<&'a StandsOnPowderSnow>,
     Option<&'a SlowdownImmunity>,
     Option<&'a MobEquipment>,
     Option<&'a Freezing>,
+    Option<&'a MotionModifiers>,
     Option<&'a AirNavigation>,
     Option<&'a GlideMovement>,
     Option<&'a RiseToLiquidLevelGoal>,
@@ -104,7 +105,7 @@ fn derive(
         water,
         air,
         modifiers,
-        (climber, light, immunity, gear, cold, flies, glides, rises, lava, driven),
+        (climber, light, immunity, gear, cold, motion, flies, glides, rises, lava, driven),
     ): DeriveInputs<'_>,
     flags: &ActorFlags,
 ) -> Derived {
@@ -117,7 +118,8 @@ fn derive(
     }
     let (gravity, has_collision) =
         physics.map_or((false, false), |p| (p.has_gravity, p.has_collision));
-    let mut body = PhysicsBody::living(f64::from(width * scale), f64::from(height * scale));
+    let (body_width, body_height) = (f64::from(width * scale), f64::from(height * scale));
+    let mut body = PhysicsBody::living(body_width, body_height);
     body.wing_flap_drag = kind.0.native.wing_flap_drag;
     body.wall_climber = walk.is_some_and(|w| w.climbs_walls);
     if let Some(step) = step {
@@ -132,6 +134,10 @@ fn derive(
     body.water_drag = water.map(|w| f64::from(w.drag_factor));
     if !gravity {
         body.gravity = 0.0;
+    }
+    body.motion = motion.copied().unwrap_or(MotionModifiers::NONE);
+    if flags.get(actor_flags::USES_UNIFORM_AIR_DRAG) == Ok(true) {
+        body.vertical_drag = LIVING_FRICTION_FACTOR;
     }
     body.blocks = BlockTraits {
         climbs: flags.get(actor_flags::CANCLIMB) == Ok(true),
@@ -155,6 +161,9 @@ fn derive(
         // do too; provisional, none of BDS's is measured moving.
         body.gravity = 0.0;
         body.vertical_drag = LIVING_FRICTION_FACTOR * kind.0.native.flight_vertical_factor;
+    }
+    if let Some(class) = kind.0.vehicle {
+        body = class.body(body_width, body_height);
     }
     Derived {
         body,
@@ -222,6 +231,23 @@ fn store(
             .expect("archetype attribute layout");
         attributes
             .set_modifiers(id, &derived.modifiers.health_modifiers())
+            .expect("archetype attribute layout");
+    }
+    let motion = derived.body.motion;
+    let motion = [motion.friction, motion.bounciness, motion.air_drag];
+    for (id, current) in archetype.motion_attributes.iter().zip(motion) {
+        let Some(id) = id else {
+            continue;
+        };
+        let value = attributes.get(id).expect("archetype attribute layout");
+        attributes
+            .update(
+                id,
+                AttributeValue {
+                    current: current as f32,
+                    ..value
+                },
+            )
             .expect("archetype attribute layout");
     }
     for (row, authored) in [

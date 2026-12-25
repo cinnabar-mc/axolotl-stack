@@ -427,3 +427,49 @@ fn packets_bds_ignores_get_no_answer() {
     // Interact x6, book edits x7 and the rest x6 per run (party changed twice).
     assert!(checked >= 12, "{checked}");
 }
+
+/// The loading screen of a join opens and closes without an answer, and so
+/// does whatever a client reports without being asked.
+#[test]
+fn reports_nobody_asked_for_get_no_answer() {
+    use jolyne::valentine::types::{
+        EnumsModalFormCancelReason, EnumsServerboundLoadingScreenPacketType as Screen,
+    };
+    use jolyne::valentine::{
+        ModalFormResponsePacket, ServerSettingsRequestPacket, ServerboundLoadingScreenPacket,
+        UpdateClientOptionsPacket,
+    };
+    let loading = |loading_screen_packet_type| ServerboundLoadingScreenPacket {
+        loading_screen_packet_type,
+        loading_screen_id: None,
+    };
+    let packets: [McpePacket; 6] = [
+        loading(Screen::Startloadingscreen).into(),
+        loading(Screen::Endloadingscreen).into(),
+        ServerSettingsRequestPacket {}.into(),
+        ModalFormResponsePacket {
+            form_id: 1,
+            json_response: Some("[true]".into()),
+            form_cancel_reason: None,
+        }
+        .into(),
+        ModalFormResponsePacket {
+            form_id: u32::MAX,
+            json_response: None,
+            form_cancel_reason: Some(EnumsModalFormCancelReason::Userclosed),
+        }
+        .into(),
+        UpdateClientOptionsPacket {
+            graphics_mode_change: None,
+            filter_profanity_change: Some(true),
+        }
+        .into(),
+    ];
+    let (mut world, sender, mut own, mut other) = pair(1);
+    for packet in packets {
+        let id = packet.data.packet_id();
+        GameServer::route_owned_packet(&mut world, sender, 1, packet);
+        assert!(own.try_recv().is_err(), "{id:?}");
+        assert!(other.try_recv().is_err(), "{id:?}");
+    }
+}

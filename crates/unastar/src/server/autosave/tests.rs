@@ -21,6 +21,7 @@ use crate::entity::EntityRandom;
 use crate::entity::components::{HeldSlot, Tags};
 use crate::entity::mob::gear::{GearSlot, MobEquipment};
 use crate::entity::mob::leash::knot;
+use crate::entity::mob::npc::Npc;
 use crate::entity::mob::persistence::unload_mob;
 use crate::entity::mob::state::Dead;
 use crate::entity::mob::{SpawnCause, spawn_mob};
@@ -545,6 +546,35 @@ fn a_crash_after_an_autosave_loses_nothing_on_blazedb() {
             crashed.close().await.unwrap();
             reopened.close().await.unwrap();
         }
+    });
+}
+
+/// An NPC with what an operator made of it: the first edit, and one that
+/// changes nothing else in the chunk.
+#[test]
+fn a_crash_after_an_autosave_keeps_an_npc_and_its_actions() {
+    const ACTIONS: &str = r#"[{"button_name":"Go","data":[{"cmd_line":"say hi","cmd_ver":1}],"mode":0,"text":"say hi","type":1}]"#;
+    on_big_stack(|| async {
+        let directory = tempfile::tempdir().unwrap();
+        let mut live = Live::on_disk(directory.path()).await;
+        live.load_chunk(0, 0);
+        let world = live.world();
+        let at = middle((0, 0));
+        let npc = spawn_mob(world, "minecraft:npc", at, 0.0, SpawnCause::Spawned).unwrap();
+        world.get_mut::<Npc>(npc).unwrap().name = "Guide".to_owned();
+        live.pass().await;
+        let mut state = live.world().get_mut::<Npc>(npc).unwrap();
+        state.set_actions(ACTIONS.parse().unwrap());
+        let edited = state.clone();
+        live.pass().await;
+        drop(live);
+
+        let mut live = Live::on_disk(directory.path()).await;
+        live.load_chunk(0, 0);
+        live.tick_until("the NPC is back", |live| !live.mobs().is_empty())
+            .await;
+        let npc = live.mobs()[0];
+        assert_eq!(live.world().get::<Npc>(npc), Some(&edited));
     });
 }
 

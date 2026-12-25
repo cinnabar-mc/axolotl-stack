@@ -6,6 +6,8 @@
 //! `minecraft:behavior.slime_keep_on_jumping` — and
 //! `minecraft:area_attack` (run by `mob::combat::area_attack`).
 
+use std::sync::Arc;
+
 use bevy_ecs::prelude::*;
 use thiserror::Error;
 use unastar_data::actor_components::body::{self, ActorDamageCause};
@@ -24,10 +26,6 @@ pub enum SlimeError {
     JumpDelay { min: f32, max: f32 },
     #[error("area_attack names no damage cause")]
     NoCause,
-    #[error("area_attack death_message_override is not implemented")]
-    DeathMessageOverride,
-    #[error("area_attack use_self_as_damage_source is not implemented")]
-    UseSelfAsDamageSource,
     #[error(transparent)]
     Filter(#[from] FilterError),
 }
@@ -112,6 +110,11 @@ pub struct AreaAttackConfig {
     pub cooldown_ticks: u32,
     pub filter: Filter,
     pub play_attack_sound: bool,
+    /// The mob is whom the hurt actor blames; without it nobody is, and
+    /// nothing is knocked back.
+    pub blames_mob: bool,
+    /// What a player's death by it says instead of what its cause says.
+    pub death_message: Option<Arc<str>>,
 }
 
 /// Register the hopping component kinds. The goals' native controls: float
@@ -160,12 +163,6 @@ pub fn register_component_kinds(
         grow_tired_ticks: ticks(b.grow_tired_cooldown_time),
     })?;
     insert(builder, |b: body::AreaAttack| {
-        if b.death_message_override.is_some() {
-            return Err(SlimeError::DeathMessageOverride);
-        }
-        if b.use_self_as_damage_source.is_some() {
-            return Err(SlimeError::UseSelfAsDamageSource);
-        }
         Ok::<_, SlimeError>(AreaAttackConfig {
             cause: b.cause.ok_or(SlimeError::NoCause)?,
             damage: b.damage_per_tick,
@@ -176,6 +173,8 @@ pub fn register_component_kinds(
                 None => Filter::always(),
             },
             play_attack_sound: b.play_attack_sound,
+            blames_mob: b.use_self_as_damage_source.unwrap_or(true),
+            death_message: b.death_message_override.as_deref().map(Arc::from),
         })
     })
 }

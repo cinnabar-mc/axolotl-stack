@@ -337,7 +337,7 @@ fn compile_pickup(
 /// `{"name": "name"}`, or `{"tags": "<molang>"}`, an item-tag expression
 /// (`q.all_tags('minecraft:is_spear')`) that expands, once at startup, to
 /// every registered item it holds for (any aux value).
-fn matchers(
+pub(super) fn matchers(
     descriptors: &[ItemDescriptor],
     items: &ItemRegistry,
 ) -> Result<Arc<[ItemMatcher]>, EquipmentError> {

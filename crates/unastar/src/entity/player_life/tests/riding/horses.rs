@@ -725,7 +725,48 @@ fn a_predicting_client_is_corrected_when_its_horse_is_elsewhere() {
 
     let (corrections, _) = run(&mut h, horse_id, DVec3::X * 30.0, 25);
     assert_eq!(corrections, [0, 10, 20]);
-    // Naming an actor it does not ride gets a client nothing.
-    let (corrections, _) = run(&mut h, VIEWER as i64, DVec3::X * 30.0, 15);
+    // One that names another actor predicts nothing: it is told of the moves.
+    let (corrections, own_moves) = run(&mut h, VIEWER as i64, DVec3::X * 30.0, 15);
     assert!(corrections.is_empty(), "{corrections:?}");
+    assert!(own_moves > 3, "{own_moves}");
+}
+
+/// The client of a driver that gets off has the horse where it predicted it;
+/// one update with every axis and the rotation puts that right, although the
+/// horse moved along one axis only.
+#[test]
+fn a_driver_that_gets_off_is_told_where_its_horse_is() {
+    let mut h = harness(Difficulty::Peaceful);
+    let mut alex = join(&mut h.server, VIEWER, "Alex", HOME + DVec3::Z * 3.0, None);
+    let horse = saddled_horse(&mut h, PIG);
+    let horse_id = id(&mut h, horse);
+    mounted(&mut h, horse);
+    h.drain();
+    for tick in 0..6 {
+        let near = feet_of(&mut h, horse) + DVec3::X * 0.4;
+        h.route(predicting(horse_id, near, tick));
+        h.tick();
+    }
+    assert_eq!(moves(&h.drain(), horse_id), 0);
+    assert!(moves(&sent(&mut alex), horse_id) > 1, "Alex was told of it");
+    interact(&mut h, Interact::Stopriding, horse_id as u64);
+    h.ticks(3);
+    let first = h.drain().into_iter().find_map(|packet| match packet {
+        McpePacketData::MoveActorDeltaPacket(moved)
+            if moved.move_data.actor_runtime_id.actor_runtime_id == horse_id as u64 =>
+        {
+            Some(moved.move_data)
+        }
+        _ => None,
+    });
+    let first = first.expect("the driver is told");
+    assert_eq!(first.new_position_y, Some(PIG.y as f32));
+    // The player that got off beside it pushes it a little across.
+    let across = f64::from(first.new_position_x.expect("every axis"));
+    assert!((across - PIG.x).abs() < 0.3, "{across} is not near {PIG}");
+    let feet = feet_of(&mut h, horse);
+    let along = f64::from(first.new_position_z.expect("every axis"));
+    assert!((along - feet.z).abs() < 1.5, "{along} is not near {feet}");
+    let turns = [first.rotation_x, first.rotation_y, first.rotation_y_head];
+    assert!(turns.iter().all(Option::is_some), "{turns:?}");
 }

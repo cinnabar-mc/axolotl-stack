@@ -38,6 +38,7 @@ use crate::entity::mob::constants::{PLAYER_BOX_HEIGHT, PLAYER_BOX_WIDTH};
 use crate::entity::mob::net::sound::{level_event, play_level_sound};
 use crate::entity::projectile::{gaussian, launch_dispensed};
 use crate::entity::systems::BlockSource;
+use crate::entity::vehicle;
 use crate::item::ItemStack;
 use crate::registry::block::{BlockId, LiquidKind, StateValue};
 use crate::registry::collision::Aabb;
@@ -342,6 +343,13 @@ fn act(world: &mut World, shot: &Shot, stack: &ItemStack) -> Fired {
                     ..Used::one_of(stack)
                 }
                 .into()
+            } else {
+                Fired::Popped
+            }
+        }
+        item if vehicle::place::places(world, item) => {
+            if vehicle::place::dispense(world, item, shot.front, shot.step) {
+                Used::one_of(stack).into()
             } else {
                 Fired::Popped
             }

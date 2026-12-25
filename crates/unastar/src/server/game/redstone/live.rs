@@ -5,7 +5,9 @@ use bevy_ecs::prelude::*;
 use glam::{IVec3, Vec3};
 use zuri_nbt::tag;
 
+use super::kinds::Table;
 use super::plates::{Plates, Presser};
+use super::power::View;
 use super::{Circuit, Redstone};
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
@@ -24,6 +26,52 @@ impl BlockSource for Live<'_> {
     fn registry(&self) -> &BlockRegistry {
         self.0.registry()
     }
+}
+
+/// The circuit between two updates: the blocks as they stand.
+struct Settled<'w> {
+    world: &'w World,
+    redstone: &'w Redstone,
+    table: &'w Table,
+}
+
+impl View for Settled<'_> {
+    fn state(&self, pos: IVec3) -> Option<u32> {
+        self.world.block_at(pos)
+    }
+
+    fn registry(&self) -> &BlockRegistry {
+        self.world.registry()
+    }
+
+    fn table(&self) -> &Table {
+        self.table
+    }
+
+    fn comparator(&self, pos: IVec3) -> u8 {
+        self.redstone.comparators.get(&pos).copied().unwrap_or(0)
+    }
+
+    fn observer(&self, pos: IVec3) -> bool {
+        self.redstone.observers.get(&pos).copied().unwrap_or(false)
+    }
+}
+
+/// The redstone strength at `pos` between two updates (the
+/// `redstone_strength_at_position` filter); 0 before the first one.
+pub(crate) fn strength_at(world: &World, pos: IVec3) -> u8 {
+    let Some((redstone, table)) = world
+        .get_resource::<Redstone>()
+        .and_then(|redstone| Some((redstone, redstone.table.as_deref()?)))
+    else {
+        return 0;
+    };
+    let view = Settled {
+        world,
+        redstone,
+        table,
+    };
+    super::power::settled(&view, pos)
 }
 
 impl Circuit for Live<'_> {
@@ -163,14 +211,20 @@ pub(crate) fn tick_redstone(world: &mut World) {
 /// players that are not spectating.
 fn pressers(world: &mut World) -> Vec<Presser> {
     use crate::entity::components::{DroppedItem, GameMode, PhysicsBody, Player, Position};
+    use crate::entity::vehicle::{Vehicle, VehicleClass};
     use crate::registry::collision::Aabb;
     let mut out = Vec::new();
-    let mut actors =
-        world.query_filtered::<(&Position, &PhysicsBody, Has<DroppedItem>), Without<Player>>();
-    for (position, body, item) in actors.iter(world) {
+    let mut actors = world.query_filtered::<(
+        &Position,
+        &PhysicsBody,
+        Has<DroppedItem>,
+        Option<&Vehicle>,
+    ), Without<Player>>();
+    for (position, body, item, vehicle) in actors.iter(world) {
         out.push(Presser {
             aabb: Aabb::from_feet(position.0, body.width, body.height),
             item,
+            cart: vehicle.is_some_and(|vehicle| vehicle.class == VehicleClass::Minecart),
         });
     }
     let mut players = world.query_filtered::<(&Position, Option<&GameMode>), With<Player>>();
@@ -186,6 +240,7 @@ fn pressers(world: &mut World) -> Vec<Presser> {
                 crate::entity::mob::constants::PLAYER_BOX_HEIGHT,
             ),
             item: false,
+            cart: false,
         });
     }
     out.retain(|presser| presser.aabb.min.is_finite() && presser.aabb.max.is_finite());

@@ -6,11 +6,13 @@
 mod actor_data;
 mod appearance;
 mod authority;
+mod boats;
 mod breath;
 mod death;
 mod doors;
 mod enchant;
 mod environment;
+mod hazards;
 mod hurt;
 mod input_tick;
 mod movement;
