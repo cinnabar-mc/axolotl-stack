@@ -472,7 +472,11 @@ fn air_use(
     };
     match transaction {
         T::ItemUseInventoryTransaction(use_item) if use_item.action_type == ItemUse::Use => {
-            Some(UseRequest::UseAir)
+            let place = &use_item.position;
+            Some(UseRequest::UseAirNaming {
+                place: glam::IVec3::new(place.x, place.y, place.z),
+                face: use_item.face,
+            })
         }
         T::ItemUseInventoryTransaction(use_item)
             if use_item.action_type == ItemUse::Useasattack =>

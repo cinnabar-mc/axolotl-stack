@@ -103,10 +103,8 @@ pub fn split(world: &mut World, mob: Entity) -> Result<Vec<Entity>, SplitError> 
         .resource_mut::<EntityRandom>()
         .0
         .gen_range(class.children.0..=class.children.1);
-    let name = class
-        .names_children
-        .then(|| crate::command::context::name_tag(world, mob))
-        .flatten();
+    // Its name goes to all of them (BDS 1.26.51, `measured/mobs/hands.json`).
+    let name = crate::command::context::name_tag(world, mob);
     let mut children = Vec::with_capacity(count as usize);
     for _ in 0..count {
         let child = spawn_mob(world, &kind.identifier, at, yaw, SpawnCause::Born)?;

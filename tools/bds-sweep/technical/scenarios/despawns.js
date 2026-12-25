@@ -5,7 +5,7 @@ export const options = { players: [P], stand: [[0.5, -60, 0.5]], settle: 100, ti
 export const scenarios = {};
 const LONG = 2400;
 const WHO = {
-  zombie: ['zombie'], 'zombie named by a script': ['zombie', (c, e) => (e.nameTag = 'Named')], 'zombie named by /summon': ['zombie', undefined, 'Named'],
+  zombie: ['zombie'], 'zombie named by a script': ['zombie', (c, e) => (e.nameTag = 'Named')], 'zombie named by /summon': ['zombie', undefined, 'Named'], 'zombie by /summon': ['zombie', undefined, ''], 'cow by /summon': ['cow', undefined, ''],
   'zombie with a sword it was given': ['zombie', (c, e) => c.run(`replaceitem entity @e[type=zombie,x=${e.location.x},y=${e.location.y},z=${e.location.z},r=1,c=1] slot.weapon.mainhand 0 iron_sword`, false)],
   'zombie in a boat': ['zombie', (c, e) => c.dimension.spawnEntity('minecraft:boat', e.location).getComponent('minecraft:rideable').addRider(e)],
   creeper: ['creeper'], enderman: ['enderman'], bat: ['bat'], cow: ['cow'], 'cow named by a script': ['cow', (c, e) => (e.nameTag = 'Named')], wolf: ['wolf'], villager: ['villager_v2'], cod: ['cod'], squid: ['squid'], piglin: ['piglin'], iron_golem: ['iron_golem'],
@@ -26,7 +26,7 @@ Object.entries(WHO).forEach(([who, [kind, act, name]], i) => {
         2(c) {
           c.far = Math.round(Math.hypot(at[0], at[2]) * 10) / 10;
           c.note('really', c.far);
-          if (name) c.run(`summon ${kind} ${name} ${c.at([0, 0, 0]).x + 0.5} ${c.origin.y} ${c.at([0, 0, 0]).z + 0.5}`);
+          if (name !== undefined) c.run(`summon ${kind} ${name} ${c.at([0, 0, 0]).x + 0.5} ${c.origin.y} ${c.at([0, 0, 0]).z + 0.5}`);
           else c.dimension.spawnEntity(`minecraft:${kind}`, c.at([0.5, 0, 0.5]));
         },
         3(c) {

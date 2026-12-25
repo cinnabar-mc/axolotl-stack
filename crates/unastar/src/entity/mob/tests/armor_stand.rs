@@ -522,7 +522,7 @@ fn a_stand_is_saved_with_its_pose_and_its_things() {
     };
     assert_eq!(pose_tag.0["PoseIndex"], NBTTag::Int(1i32.into()));
     assert_eq!(pose_tag.0["LastSignal"], NBTTag::Int(15i32.into()));
-    for (name, len) in [("Armor", 4), ("Mainhand", 1), ("Offhand", 1)] {
+    for (name, len) in [("Armor", 5), ("Mainhand", 1), ("Offhand", 1)] {
         let Some(NBTTag::List(items)) = saved.get(name) else {
             panic!("no {name}");
         };
