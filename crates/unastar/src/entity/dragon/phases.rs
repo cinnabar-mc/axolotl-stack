@@ -24,10 +24,11 @@ use jolyne::valentine::actor_flags;
 use jolyne::valentine::types::EnumsActorEvent;
 
 use super::flight::{self, Pace, Turning, heading, wrap, yaw_along};
-use super::{Dragon, LATER_EXPERIENCE, Stage, draw, ground, one_in, perch};
+use super::{
+    Dragon, GROWL_SOUND, LATER_EXPERIENCE, Stage, crystals, draw, ground, one_in, perch,
+};
 use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::{Health, Player, Position, Rotation};
-use crate::entity::end_crystal;
 use crate::entity::mob::ai::sensing::can_see;
 use crate::entity::mob::ai::{set_flag, target_centre, untargetable_player};
 use crate::entity::mob::combat::ranged::shoot_from;
@@ -94,7 +95,6 @@ const RISE: f64 = 0.1;
 const PAID_FROM: u32 = 150;
 const PAID_EVERY: u32 = 5;
 
-const ROAR_SOUND: &str = "roar";
 const DEATH_SOUND: &str = "death";
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -127,7 +127,10 @@ pub enum Phase {
 
 impl Phase {
     pub fn perched(self) -> bool {
-        matches!(self, Self::Scanning(_) | Self::Roaring(_) | Self::Flaming(_))
+        matches!(
+            self,
+            Self::Scanning(_) | Self::Roaring(_) | Self::Flaming(_)
+        )
     }
 
     pub fn dying(self) -> bool {
@@ -185,6 +188,10 @@ pub(super) fn think(world: &mut World, dragon: Entity, state: &mut Dragon, feet:
     let Some(stage) = state.stage else {
         return;
     };
+    if std::mem::take(&mut state.driven_off) && state.phase.perched() {
+        leave(world, dragon, state, None);
+        return;
+    }
     match state.phase {
         Phase::Waking => {}
         Phase::Circling => circle(world, dragon, state, stage, feet),
@@ -268,8 +275,12 @@ fn next_point(world: &mut World, state: &mut Dragon) {
     state.flight.next(lift);
 }
 
-fn crystals(world: &mut World, stage: Stage) -> usize {
-    end_crystal::within(world, stage.centre, CRYSTAL_RANGE).len()
+/// How many crystals stand around the centre.
+fn count(world: &mut World, stage: Stage) -> usize {
+    crystals::all(world)
+        .into_iter()
+        .filter(|&(_, at)| out(stage, at).length() <= CRYSTAL_RANGE)
+        .count()
 }
 
 /// Set off on the next part of a round, if the last one is flown.
@@ -280,7 +291,7 @@ fn fly_round(world: &mut World, dragon: Entity, state: &mut Dragon, stage: Stage
             .map_or(SWITCH, |strafe| strafe.switch);
         let across = draw(world) < switch;
         state.flight.clockwise ^= across;
-        let first = flight::first_point(crystals(world, stage));
+        let first = flight::first_point(count(world, stage));
         let to = flight::round(out(stage, feet), state.flight.clockwise, across, first);
         let way = route(world, stage, feet, (to, first), None);
         state.flight.set_off(way);
@@ -325,7 +336,7 @@ fn circle(world: &mut World, dragon: Entity, state: &mut Dragon, stage: Stage, f
         return;
     }
     if state.flight.arrived() {
-        let crystals = crystals(world, stage);
+        let crystals = count(world, stage);
         if one_in(world, crystals + 3) {
             state.phase = Phase::Approaching;
             return;
@@ -349,7 +360,7 @@ fn turn_on(
     feet: DVec3,
     (player, at): (Entity, DVec3),
 ) {
-    let first = flight::first_point(crystals(world, stage));
+    let first = flight::first_point(count(world, stage));
     let to = flight::nearest(out(stage, at), first);
     let way = route(world, stage, feet, (to, first), Some(above(at, feet)));
     state.flight.set_off(way);
@@ -428,9 +439,10 @@ fn approach(world: &mut World, dragon: Entity, state: &mut Dragon, stage: Stage,
     }
     if state.flight.idle() {
         // It comes in from the side the nearest player is not on.
-        let away = prey(world, stage.centre, PLAYER_RANGE)
-            .map_or(DVec2::X, |(_, at)| -out(stage, at).normalize_or(DVec2::NEG_X));
-        let first = flight::first_point(crystals(world, stage));
+        let away = prey(world, stage.centre, PLAYER_RANGE).map_or(DVec2::X, |(_, at)| {
+            -out(stage, at).normalize_or(DVec2::NEG_X)
+        });
+        let first = flight::first_point(count(world, stage));
         let to = flight::nearest(away * 40.0, first);
         let last = perch(world, stage.centre);
         let way = route(world, stage, feet, (to, first), Some(last));
@@ -479,12 +491,12 @@ fn scan(world: &mut World, dragon: Entity, state: &mut Dragon, feet: DVec3, tick
         return;
     }
     state.phase = Phase::Scanning(ticks);
-    let near = prey(world, feet, SCAN_RANGE)
-        .filter(|(_, at)| (at.y - feet.y).abs() <= SCAN_RANGE / 2.0);
+    let near =
+        prey(world, feet, SCAN_RANGE).filter(|(_, at)| (at.y - feet.y).abs() <= SCAN_RANGE / 2.0);
     if let Some((_, at)) = near {
         if ticks > SCAN_ROAR && world.get::<DragonFlaming>(dragon).is_some() {
             state.phase = Phase::Roaring(0);
-            play_level_sound(world, Some(dragon), head(state, feet), ROAR_SOUND, -1);
+            play_level_sound(world, Some(dragon), head(state, feet), GROWL_SOUND, -1);
         } else {
             face(state, feet, at);
         }
@@ -562,12 +574,7 @@ fn breathe(world: &mut World, dragon: Entity, state: &Dragon, feet: DVec3, rules
 }
 
 /// Leave the perch, to charge at `charge` if there is someone to charge at.
-pub(super) fn leave(
-    world: &mut World,
-    dragon: Entity,
-    state: &mut Dragon,
-    charge: Option<DVec3>,
-) {
+fn leave(world: &mut World, dragon: Entity, state: &mut Dragon, charge: Option<DVec3>) {
     let takeoff = world.get::<OnStartTakeoff>(dragon).map(|on| on.0.clone());
     if let Some(takeoff) = takeoff {
         on_hurt::run(world, dragon, &takeoff, None);
@@ -603,9 +610,15 @@ fn take_off(
     if state.flight.aim.is_none() {
         // Off it goes the way it looks.
         let ahead = heading(state.flight.yaw);
-        let first = flight::first_point(crystals(world, stage));
+        let first = flight::first_point(count(world, stage));
         let to = flight::nearest(DVec2::new(ahead.x, ahead.z) * 40.0, first);
-        let way = route(world, stage, feet, (to, first), Some(place(world, stage, to)));
+        let way = route(
+            world,
+            stage,
+            feet,
+            (to, first),
+            Some(place(world, stage, to)),
+        );
         state.flight.set_off(way);
         next_point(world, state);
     }

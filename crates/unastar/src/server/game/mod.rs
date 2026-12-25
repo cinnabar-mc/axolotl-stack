@@ -23,6 +23,7 @@ pub(crate) mod commands;
 mod containers;
 pub(crate) mod copper;
 pub(crate) mod creaking_heart;
+mod dragon_egg;
 pub mod durability;
 pub mod effects;
 pub mod elytra;
@@ -995,6 +996,13 @@ impl GameServer {
             crate::entity::mob::boss::wither::tick_withers
                 .in_set(EntityLogicSet)
                 .after(crate::entity::mob::combat::death::tick_dying)
+                .before(tick_block_breaking),
+        );
+        // The ender dragon, after this tick's hurts too.
+        ecs.schedule_mut().add_systems(
+            crate::entity::dragon::tick_dragons
+                .in_set(EntityLogicSet)
+                .after(crate::entity::mob::boss::wither::tick_withers)
                 .before(tick_block_breaking),
         );
         // Environment sensors, timers, then anger. Their group changes

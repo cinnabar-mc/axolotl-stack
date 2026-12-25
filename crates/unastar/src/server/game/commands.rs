@@ -466,10 +466,10 @@ mod tests {
             .ecs
             .world()
             .resource::<crate::entity::mob::MobRegistry>()
-            .unsupported_reason("minecraft:ender_dragon")
-            .expect("the ender dragon is not spawnable yet")
+            .unsupported_reason("minecraft:armor_stand")
+            .expect("the armor stand is not spawnable yet")
             .to_owned();
-        command(&mut server, player, "/summon ender_dragon");
+        command(&mut server, player, "/summon armor_stand");
         assert!(mob_positions(&mut server).is_empty());
         let outputs = outputs(&mut rx);
         assert_eq!(outputs.len(), 1);

@@ -53,6 +53,7 @@ use bevy_ecs::prelude::*;
 use glam::DVec3;
 use jolyne::valentine::actor_flags;
 use thiserror::Error;
+use unastar_data::actor_identifiers::ActorType;
 
 pub use archetype::{ArchetypeError, MobArchetype, MobRegistry, MobRegistryError};
 pub(crate) use derive::derive_entity;
@@ -371,6 +372,7 @@ fn spawn_mob_with(
     if archetype.native.wither {
         boss::wither::born(world, entity, cause == SpawnCause::Loaded);
     }
+    crate::entity::dragon::born(world, entity, archetype.actor_type);
     derive_entity(world, entity);
     // What the mob spawned with is what `UpdateAttributes` reports as the
     // defaults; its viewers get every attribute once more after the
@@ -493,6 +495,9 @@ fn spawn_unattached(
         if archetype.native.wither {
             boss::wither::actor_data(&mut metadata);
         }
+        if archetype.actor_type == ActorType::EnderDragon {
+            crate::entity::dragon::actor_data(&mut metadata);
+        }
         if archetype.native.slime.is_some() {
             // The slime classes' summons carry it at 0 (nothing yet).
             metadata.set_byte(jolyne::valentine::actor_data_i_ds::CLIENT_EVENT, 0);
@@ -542,8 +547,11 @@ fn spawn_unattached(
             FallDistance::default(),
             crate::entity::components::WallClimbing::default(),
             crate::entity::systems::physics::contact::BlockContact::default(),
-            ai::MobBrain::default(),
         ));
+        // The dragon thinks for itself (`entity::dragon`).
+        if archetype.actor_type != ActorType::EnderDragon {
+            entity.insert(ai::MobBrain::default());
+        }
         if let Some(resistance) = knockback_resistance {
             entity.insert(resistance);
         }

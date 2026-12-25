@@ -127,6 +127,9 @@ pub fn player_attack(
                 .map(|hitbox| distance_sq(&hitbox.at(feet)))
                 .fold(distance_sq(&mob_box), f64::min)
         });
+    // A dragon is struck on one of its parts, not anywhere in its box.
+    let nearest_sq =
+        crate::entity::dragon::aim_blow(world, target, player, eye).unwrap_or(nearest_sq);
     if nearest_sq > constants::MELEE_REACH * constants::MELEE_REACH {
         return;
     }
@@ -242,6 +245,9 @@ fn hurt_mob_with(
     if crate::entity::mob::boss::wither::shrugs_off(world, target, &hit) {
         return 0.0;
     }
+    let Some(hit) = crate::entity::dragon::taken(world, target, hit) else {
+        return 0.0;
+    };
     let (hit, sensor_trigger) = match damage_sensor::sense(world, target, hit) {
         Sensed::Hurt { hit, after } => (hit, after),
         Sensed::Cancelled => return 0.0,
@@ -300,6 +306,7 @@ fn hurt_mob_with(
         health.is_dead()
     };
     crate::entity::mob::boss::wither::hurt_by(world, target, hit.attacker, to_health);
+    crate::entity::dragon::wounded(world, target, to_health);
     crate::entity::mob::ai::roost::wake_hurt(world, target);
     crate::entity::mob::ai::swim_squid::ink(world, target, hit.attacker);
     crate::entity::mob::life::pets::after_hit(world, target, &hit);

@@ -4,8 +4,8 @@
 //! component groups) but thinks and moves by rules of its own, not by goals over
 //! a path: [`tick_dragons`] runs the phase it is in ([`phases`]), flies it one
 //! step ([`flight`]), lets it break what it flies through and hurt whom it
-//! touches ([`contact`]), and heals it from the crystals near it. What hurts it
-//! depends on the part that was hit ([`parts`], [`hits`]).
+//! touches ([`contact`]), and heals it from the crystals near it ([`crystals`]).
+//! What hurts it depends on the part that was hit ([`parts`], [`hits`]).
 //!
 //! Every place is relative to a centre: the top of the ground there is where it
 //! perches and dies, and it flies around it. A fight gives its dragon one
@@ -21,6 +21,7 @@
 //! open is that dragon's, and provisional.
 
 mod contact;
+mod crystals;
 mod flight;
 mod hits;
 mod parts;
@@ -33,22 +34,19 @@ use unastar_data::actor_identifiers::ActorType;
 
 use self::flight::Flight;
 use self::parts::{Part, Parts, Pose, Trail};
-use self::phases::Phase;
-use crate::ecs::TickCounter;
 use crate::entity::EntityRandom;
-use crate::entity::components::{Health, Position, Rotation, Velocity};
+use crate::entity::components::{Position, Rotation, Velocity};
 use crate::entity::definition::metadata::EntityMetadata;
-use crate::entity::end_crystal::{self, EndCrystal};
 use crate::entity::mob::net::network::MobNetState;
 use crate::entity::mob::net::sound::play_level_sound;
 use crate::entity::mob::state::Dead;
 use crate::world::chunk::MIN_Y;
 use crate::world::ecs::{ChunkData, ChunkManager, world_to_chunk_coords, world_to_local_coords};
 
-pub(crate) use hits::{aim_blast, aim_blow, aim_shot, crystal_destroyed, meets, taken, wounded};
+pub use crystals::{HealsDragons, crystal_destroyed};
+pub use phases::Phase;
 
-/// The native actor this module runs.
-pub(crate) const DRAGON: ActorType = ActorType::EnderDragon;
+pub(crate) use hits::{aim_blast, aim_blow, aim_shot, meets, taken, wounded};
 
 /// The experience of a dragon: a world's first, and every other.
 pub const FIRST_EXPERIENCE: u32 = 12_000;
@@ -58,14 +56,6 @@ pub const LATER_EXPERIENCE: u32 = 500;
 /// safety cap of ours: one dragon looks at up to 250.
 const CELLS_PER_TICK: usize = 4096;
 
-/// A crystal this near its box heals the dragon, one point every so many ticks.
-const HEAL_RANGE: f64 = 32.0;
-const HEAL_TICKS: u64 = 10;
-/// One tick in this many it looks for the nearest crystal.
-const HEAL_LOOK: u32 = 10;
-/// The dragon's box, from its definition.
-const HALF_WIDTH: f64 = 6.5;
-
 /// Ticks between two growls in flight, and a draw on top.
 const GROWL: (u32, u32) = (200, 200);
 /// Wing beats a tick: perched, and in flight at no speed.
@@ -74,6 +64,7 @@ const FLYING_BEAT: f64 = 0.2;
 /// The wings are heard as they pass this point of their beat (its cosine).
 const BEAT_HEARD: f64 = -0.3;
 const FLAP_SOUND: &str = "flap";
+/// Its growl, in flight and before it breathes.
 const GROWL_SOUND: &str = "mad";
 
 /// Where a dragon fights, and what it leaves.
@@ -94,6 +85,8 @@ pub struct Dragon {
     /// Breaths, and damage it took, since it perched.
     breaths: u32,
     borne: f32,
+    /// It bore too much there.
+    driven_off: bool,
     /// The crystal that heals it.
     healer: Option<Entity>,
     /// The part the hit about to hurt it met.
@@ -125,6 +118,20 @@ impl Dragon {
 /// The actor data its class changes: it has no name tag (BDS 1.26.51's summon).
 pub(in crate::entity) fn actor_data(metadata: &mut EntityMetadata) {
     metadata.set_byte(ids::NAMETAG_ALWAYS_SHOW, -1);
+}
+
+/// What a newly spawned `actor` has of this module's: a dragon its state, an end
+/// crystal its power to heal one.
+pub(in crate::entity) fn born(world: &mut World, actor: Entity, class: ActorType) {
+    match class {
+        ActorType::EnderDragon => {
+            world.entity_mut(actor).insert(Dragon::default());
+        }
+        ActorType::EnderCrystal => {
+            world.entity_mut(actor).insert(HealsDragons);
+        }
+        _ => {}
+    }
 }
 
 /// Give `dragon` its place in a fight. It starts over, flying.
@@ -216,7 +223,7 @@ fn tick(world: &mut World, dragon: Entity, cells: &mut usize) -> Option<Parts> {
     let parts = world.get::<Dead>(dragon).is_none().then(|| {
         let parts = state.pose(feet).parts();
         state.braked = contact::crush(world, &parts, cells);
-        heal(world, dragon, &mut state, feet);
+        crystals::heal(world, dragon, &mut state, feet);
         be_heard(world, dragon, &mut state, feet);
         parts
     });
@@ -242,27 +249,6 @@ fn fly(world: &mut World, dragon: Entity, state: &mut Dragon, feet: DVec3) -> DV
         Rotation::new(state.flight.yaw as f32, 0.0),
     ));
     feet
-}
-
-/// The nearest crystal gives the dragon health.
-fn heal(world: &mut World, dragon: Entity, state: &mut Dragon, feet: DVec3) {
-    state.healer = state
-        .healer
-        .filter(|&crystal| world.get::<EndCrystal>(crystal).is_some());
-    let now = world.resource::<TickCounter>().current;
-    if state.healer.is_some()
-        && now.is_multiple_of(HEAL_TICKS)
-        && let Some(mut health) = world.get_mut::<Health>(dragon)
-        && health.current < health.max
-    {
-        health.current = (health.current + 1.0).min(health.max);
-    }
-    if one_in(world, HEAL_LOOK as usize) {
-        state.healer = end_crystal::within(world, feet, HEAL_RANGE + HALF_WIDTH)
-            .into_iter()
-            .min_by(|a, b| a.1.total_cmp(&b.1))
-            .map(|(crystal, _)| crystal);
-    }
 }
 
 /// Its wings and its growl.

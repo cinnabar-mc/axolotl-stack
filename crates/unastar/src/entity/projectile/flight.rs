@@ -163,7 +163,12 @@ fn step(
             continue;
         }
         let aabb = Aabb::from_feet(position.0, body.width, body.height).inflate(DVec3::splat(grow));
-        if let Some(t) = segment_entry(&aabb, from, velocity) {
+        let met = if kind.0.actor_type == ActorType::EnderDragon {
+            crate::entity::dragon::meets(world, entity, from, velocity, grow)
+        } else {
+            segment_entry(&aabb, from, velocity)
+        };
+        if let Some(t) = met {
             hits.push((t, Target::Actor(entity)));
         }
     }
@@ -198,6 +203,9 @@ fn step(
             && super::reflect::bounce(world, projectile, actor, at)
         {
             return;
+        }
+        if let Target::Actor(actor) = target {
+            crate::entity::dragon::aim_shot(world, actor, at);
         }
         removed |= on_hit(world, projectile, flight.owner, rules, from, at, target);
         // A piercing arrow flies on through an actor it hurt.

@@ -323,6 +323,7 @@ fn start_breaking(world: &mut World, player: Entity, position: (i32, i32, i32), 
         breaking.start(position, block, face, speed);
     }
     super::fire::punch(world, IVec3::from(position), face);
+    super::dragon_egg::punched(world, player, IVec3::from(position));
 }
 
 /// `ContinueDestroyBlock` (or `CrackBlock`): the crack restarts (stop, then
@@ -1457,6 +1458,7 @@ fn interact_with_block(
     super::signs::used(world, entity, clicked, held_id.as_deref())
         .or_else(|| super::flower_pots::used(world, entity, clicked, face))
         .or_else(|| super::block_use::used(world, entity, clicked))
+        .or_else(|| super::dragon_egg::used(world, clicked))
         .or_else(|| super::utility::used(world, entity, clicked, face))
         .or_else(|| crate::entity::mob::interaction::leash::use_fence(world, entity, clicked))
         .or_else(|| crate::entity::player_life::sleep::used(world, entity, clicked))
@@ -1925,6 +1927,23 @@ pub(crate) fn destroy_block(world: &mut World, pos: IVec3) {
     if !super::containers::BrokenContainer::is_whole(broken.as_ref()) {
         super::block_drops::drop_block_items_as(world, pos, original, None, held.own.as_ref());
     }
+    if let Some(broken) = broken {
+        super::containers::drop_contents(world, pos, broken);
+    }
+    held.spill(world, pos);
+    break_other_half(world, pos, original);
+    super::block_update::world_changed(world, pos, false);
+}
+
+/// Take away the block at `pos` as the ender dragon does: without its drops, but
+/// with what a container held.
+pub(crate) fn crush_block(world: &mut World, pos: IVec3) {
+    let Some(original) = block_at(world, (pos.x, pos.y, pos.z)) else {
+        return;
+    };
+    let broken = super::containers::breaking(world, pos);
+    let held = super::utility::breaking(world, pos);
+    write_block(world, pos, *blocks::AIR, false);
     if let Some(broken) = broken {
         super::containers::drop_contents(world, pos, broken);
     }
