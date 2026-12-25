@@ -43,6 +43,8 @@ use parking_lot::Mutex;
 use uuid::Uuid;
 use valentine::bedrock::codec::{BedrockCodec, BedrockSized, NbtCompoundBody};
 
+use crate::storage::PlayerData;
+
 /// Player colours (ARGB) in the order BDS 1.26.51 hands them out (21 players
 /// online at once in the `twenty-one-players` roster fixture).
 pub const PLAYER_COLOURS: [u32; 13] = [
@@ -171,6 +173,9 @@ struct Online {
     colours: BTreeMap<u64, u32>,
     /// The session each account is joining, playing or leaving with.
     accounts: HashMap<Uuid, u64>,
+    /// What accounts left with that no save has written yet
+    /// ([`OnlineRoster::leave_behind`]).
+    left: HashMap<Uuid, Arc<PlayerData>>,
 }
 
 impl OnlineRoster {
@@ -205,8 +210,9 @@ impl OnlineRoster {
     }
 
     /// Gives `session`'s place, colour and account back (it left); returns how
-    /// many stay online. A player that leaves is saved before this: its account
-    /// may join again from here on.
+    /// many stay online. What a leaving player has is left behind
+    /// ([`Self::leave_behind`]) or saved before this: its account may join
+    /// again from here on.
     pub fn leave(&self, session: u64) -> usize {
         let mut online = self.0.lock();
         online.accounts.retain(|_, holder| *holder != session);
@@ -217,8 +223,9 @@ impl OnlineRoster {
     /// Leases `account` to `session`, or `None` while another session has it.
     ///
     /// A join takes the lease before it reads the player's record, and the
-    /// game loop gives it back ([`Self::leave`]) once the record of the leaving
-    /// player is written. So an account is in the world once, and no record is
+    /// game loop gives it back ([`Self::leave`]) once the leaving player's
+    /// record is where the next join finds it ([`AccountLease::left_behind`]).
+    /// So an account is in the world once, and no record is
     /// read that a session still playing or being saved is about to replace:
     /// either would double everything the player carries. Dropping the lease
     /// before [`AccountLease::keep`] gives the account back.
@@ -235,6 +242,42 @@ impl OnlineRoster {
             account,
             kept: false,
         })
+    }
+
+    /// `account` left with `record`, which waits here until an autosave pass
+    /// has written it together with the chunks it gave to and took from.
+    pub fn leave_behind(&self, account: Uuid, record: PlayerData) {
+        self.0.lock().left.insert(account, Arc::new(record));
+    }
+
+    /// `account` plays again: what it left with is in the world, and storage
+    /// gets it from there.
+    pub fn take_up(&self, account: Uuid) {
+        self.0.lock().left.remove(&account);
+    }
+
+    /// Everything that accounts left behind.
+    pub fn left_behind(&self) -> Vec<(Uuid, Arc<PlayerData>)> {
+        let online = self.0.lock();
+        let left = online.left.iter();
+        left.map(|(account, record)| (*account, record.clone()))
+            .collect()
+    }
+
+    /// How many accounts left something behind.
+    pub fn left_behind_count(&self) -> usize {
+        self.0.lock().left.len()
+    }
+
+    /// Storage has `record` now. What `account` left with since stays.
+    pub fn written(&self, account: Uuid, record: &Arc<PlayerData>) {
+        let left = &mut self.0.lock().left;
+        if left
+            .get(&account)
+            .is_some_and(|waiting| Arc::ptr_eq(waiting, record))
+        {
+            left.remove(&account);
+        }
     }
 
     /// How many players are online, joining ones included.
@@ -291,6 +334,12 @@ pub struct AccountLease {
 }
 
 impl AccountLease {
+    /// What the account left with, while storage does not have it yet: newer
+    /// than its stored record.
+    pub fn left_behind(&self) -> Option<Arc<PlayerData>> {
+        self.roster.0.lock().left.get(&self.account).cloned()
+    }
+
     /// The game loop has the player now; its leave gives the account back.
     pub fn keep(mut self) {
         self.kept = true;

@@ -152,6 +152,21 @@ pub fn move_synced_sounds(world: &mut World, source: Entity, position: DVec3) {
     }
 }
 
+/// Drop the queued sounds of `source`: an actor that loads as it was makes none.
+pub(crate) fn forget_synced_sounds(world: &mut World, source: Entity) {
+    let Some(unique_id) = world.get::<RuntimeId>(source).map(|id| id.0) else {
+        return;
+    };
+    if let Some(mut queue) = world.get_resource_mut::<SyncedSounds>() {
+        queue.0.retain(|(_, _, packet)| {
+            !matches!(
+                &packet.data,
+                McpePacketData::LevelSoundEventPacket(sound) if sound.actor_unique_id == unique_id
+            )
+        });
+    }
+}
+
 /// System (`NetworkSendSet`, before actor data): send the queued sounds
 /// that are due.
 pub fn flush_synced_sounds(world: &mut World) {

@@ -43,8 +43,8 @@ Each joined session SHALL have its own inbound queue of 512 packets. The tick lo
 
 Evidence: crates/unastar/src/network/inbound.rs (`INBOUND_PACKETS_PER_SESSION`, `MAX_PACKETS_PER_SESSION_PER_TICK`, `InboundQueues::drain_tick`, `InboundGate::receive`, `FloodGauge`), crates/unastar/src/network/inbound/tests.rs (`a_burst_over_the_tick_budget_is_deferred_in_order_not_dropped`, `each_session_gets_its_own_budget`, `the_first_session_of_a_tick_rotates`, `a_full_queue_holds_back_its_own_session_only`, `a_slow_tick_holds_an_honest_client_back_without_a_flood`, `a_flood_is_judged_by_the_clock`), crates/unastar/src/network/tests.rs (`a_flood_of_packets_is_refused_with_a_reason`), crates/unastar/tests/flood_loopback.rs (`a_flooding_client_is_disconnected_with_a_reason`)
 
-### Requirement: A leaving session is saved after its last routed packets
-When a session's network task ends, the tick SHALL route that session's packets within the tick's budget, drop whatever it still has queued (logging the count at debug), run the game tick, and only then save (when `players.save_on_disconnect`) and despawn the player. A client `Disconnect` packet MUST NOT despawn the player itself; the leave path above saves and despawns it.
+### Requirement: A leaving session keeps its last routed packets
+When a session's network task ends, the tick SHALL route that session's packets within the tick's budget, drop whatever it still has queued (logging the count at debug), run the game tick, and only then take the player's record for its save (`world-storage`) and despawn it. A client `Disconnect` packet MUST NOT despawn the player itself; the leave path above does that.
 
 #### Scenario: Leaver with a queued backlog
 - **WHEN** a session with more than 64 queued packets disconnects

@@ -59,6 +59,13 @@ impl UnastarServer {
             warn!("{notice}");
         }
 
+        if !config.players.save_on_disconnect {
+            warn!(
+                "`players.save_on_disconnect` is ignored: a player who leaves is saved with the \
+                 next save of the world, or what it put into chests before would double"
+            );
+        }
+
         // Create ECS-based game server
         let mut server = GameServer::with_config(config.server_config());
         if config.players.save_previous_position {
@@ -430,7 +437,6 @@ impl UnastarServer {
                         &mut self.server,
                         &mut event_rx,
                         &mut inbound,
-                        self.config.players.save_on_disconnect,
                         |server| {
                             // Game tick (queues packets to broadcast systems), then plugins.
                             let ecs_start = std::time::Instant::now();
@@ -565,14 +571,14 @@ fn open_world_provider(
 /// One tick of the server loop as far as the network is concerned, in this order:
 /// apply join events, route each session's packets within its per-tick budget, drop
 /// what leaving sessions still had queued, run `game_tick` (which applies the routed
-/// packets), then the autosave's share of the tick, then save and despawn the leaving
-/// sessions. Saving after the game tick is what makes a leaving player's last routed
-/// packets part of its saved state. Returns how many events and packets were taken.
+/// packets), then the autosave's share of the tick, then take the leaving players out of
+/// the world ([`GameServer::player_leaves`]). Doing that after the game tick is what makes
+/// their last routed packets part of the state they are saved with. Returns how many
+/// events and packets were taken.
 pub(super) async fn network_tick(
     server: &mut GameServer,
     event_rx: &mut mpsc::Receiver<NetworkEvent>,
     inbound: &mut InboundQueues,
-    save_on_disconnect: bool,
     game_tick: impl FnOnce(&mut GameServer),
 ) -> usize {
     let mut events_processed = 0usize;
@@ -636,12 +642,7 @@ pub(super) async fn network_tick(
     inbound.release_routed();
     crate::server::autosave::tick(server.ecs.world_mut());
     for (session_id, place) in disconnected {
-        // An older copy still being written must not land after this save.
-        crate::server::autosave::settle_player(server.ecs.world_mut(), session_id).await;
-        if save_on_disconnect && server.save_player(session_id).await {
-            info!(session_id, "Player data saved on disconnect");
-        }
-        server.despawn_player(session_id);
+        server.player_leaves(session_id).await;
         // Nothing of the session is left: another connection may take its place.
         drop(place);
     }
@@ -1137,7 +1138,6 @@ pub(super) mod network_tick_tests {
                 &mut self.server,
                 &mut self.event_rx,
                 &mut self.inbound,
-                true,
                 GameServer::tick,
             )
             .await
@@ -1293,7 +1293,6 @@ pub(super) mod network_tick_tests {
                 &mut h.server,
                 &mut h.event_rx,
                 &mut h.inbound,
-                true,
                 move |server| {
                     server.tick();
                     assert_eq!(during.available_permits(), 0, "the player is not saved yet");

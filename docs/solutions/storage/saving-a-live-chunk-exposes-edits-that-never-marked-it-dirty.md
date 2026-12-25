@@ -42,6 +42,15 @@ that stays loaded, and going on afterwards, broke assumptions that had held by a
   changed too. What a mob holds is found by change detection; the rest marks it where it happens (`Exchanged`).
 - **A new kind of saved actor needs every query.** Leash knots were saved with their chunk, but a chunk with only
   a knot did not count as unsaved. One type alias (`Savable`) now names what is saved.
+- **Every write without the players is a tear.** Once dropped items were saved, three writes besides the pass had
+  one side of a throw only: a chunk that unloads, a generated chunk "nobody touched" (a thrown item touches no
+  block), and a copy still under way when the item was picked up. List every caller of the chunk write, not only
+  the pass, and let a random test throw and pick up between all of them.
+- **"New" is easier to see than "changed".** An actor that has no saved id yet was never copied, so its chunk has
+  to be. That needs no hook in the thirty places that drop an item.
+- **Look into saved worlds before asking for a measurement.** Worlds kept from other BDS sweeps held items, orbs,
+  pearls and arrows, stuck and in flight: `tools/bds-sweep/leveldb_read.py` lists them without opening the
+  database for writing. A record also says what BDS does not keep.
 - **A timer is not an edit.** A burning furnace marked its chunk dirty on every tick, so every pass wrote it.
   Save a running time in coarse steps, and at once only with what a reload must not lose.
 - **A rename is not a sync.** Writing a temporary file and renaming it survives a kill. After a power cut the
@@ -60,7 +69,8 @@ that stays loaded, and going on afterwards, broke assumptions that had held by a
 
 ## Where it lives
 
-`crates/unastar/src/server/autosave.rs`, `crates/unastar/src/entity/mob/persistence/mod.rs` (`ActorIds`),
+`crates/unastar/src/server/autosave.rs` (`wait_for_pass`), `crates/unastar/src/entity/mob/persistence/mod.rs`
+(`ActorIds`, `note_exchanges`),
 `crates/unastar/src/server/stop_signal.rs`,
 `crates/unastar/src/storage/provider.rs` (`checkpoint`), `crates/unastar/src/world/level_data.rs`
 (`restore_deletes`).

@@ -4,11 +4,15 @@
 //! A *pass* starts `[autosave] interval_seconds` after the previous one ended
 //! and writes, in this order:
 //!
-//! 1. every loaded chunk that changed, then every one holding mobs or with
-//!    actors stored earlier, `saves_per_tick` at a time;
-//! 2. in one tick, every player and the chunks that changed during step 1
-//!    (at most [`MAX_CLOSING_CHUNKS`]): the *closing tick*. An item that moved
-//!    between a player and a chest meanwhile is then stored in one of them;
+//! 1. every loaded chunk that changed by itself, then every one holding mobs or
+//!    with actors stored earlier, and last the ones in which something may have
+//!    changed hands, `saves_per_tick` at a time. From the first of those until
+//!    step 2 storage has them newer than the players, so nothing else is copied
+//!    in between;
+//! 2. in one tick, every player, the ones who left since the last pass, and the
+//!    chunks in which something may have changed hands during step 1 (at most
+//!    [`MAX_CLOSING_CHUNKS`]): the *closing tick*. An item that moved between a
+//!    player and a chest meanwhile is then stored in one of them;
 //! 3. the level data, once those writes ended, so every saved mob has the
 //!    unique id its scores are stored under;
 //! 4. a checkpoint of the world provider.
@@ -30,9 +34,19 @@
 //!   part of every pass. Each cause is logged once until a pass succeeds.
 //! - A map without a record is written before every player and chunk, whichever
 //!   save takes them: their items may name it ([`maps::without_record`]).
-//! - Whoever writes the same record next waits for the write in flight
-//!   ([`settle_player`], [`before_final_save`]), so an older copy never lands
-//!   last.
+//! - Nothing else writes what a pass writes while it runs, and the final save
+//!   waits for the writes in flight ([`before_final_save`]), so an older copy
+//!   never lands last.
+//!
+//! No player and no chunk that exchanged something is written outside a closing
+//! tick, since its record alone would double or lose what the other side has:
+//!
+//! - A player who leaves stays in the [`OnlineRoster`] until the next pass wrote
+//!   its record ([`player_left`]). Its next join reads it there.
+//! - A chunk in which something may have changed hands unloads only after the
+//!   next pass ([`wait_for_pass`]).
+//!
+//! If many wait, or no pass is due, they ask for one ([`Autosave::ask`]).
 //!
 //! `/save hold` ([`SaveState`]) stops the writes of unloading chunks, waits
 //! for the ones in flight and asks for a pass of its own, which ends by telling
@@ -45,6 +59,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::pin::Pin;
+use std::sync::Arc;
 
 use bevy_ecs::prelude::*;
 use parking_lot::Mutex;
@@ -55,16 +70,17 @@ use uuid::Uuid;
 use crate::command::exec::SaveState;
 use crate::config::AutosaveConfig;
 use crate::entity::components::{PlayerUuid, Position};
-use crate::entity::mob::MobKind;
+use crate::entity::mob::persistence::loose::kept::Ages;
 use crate::entity::mob::persistence::{
-    ChunkSnapshot, Exchanged, MobUniqueId, Unsaved, chunk_at, chunks_awaiting_mob_writes,
-    note_exchanges, snapshot_chunks, unsaved_chunks,
+    ChunkSnapshot, Exchanged, MobUniqueId, Unsaved, actors_to_encode, chunks_awaiting_mob_writes,
+    chunks_with_exchanges, encode_ahead, home_chunk, note_exchanges, snapshot_in_passing,
+    unsaved_chunks,
 };
-use crate::network::SessionId;
 use crate::server::game::maps;
+use crate::server::game::player_record;
+use crate::server::game::roster::OnlineRoster;
 use crate::server::game::types::PlayerStores;
-use crate::server::game::{SessionEntityMap, player_record};
-use crate::storage::{ChunkColumn, WorldProvider};
+use crate::storage::{ChunkColumn, PlayerData, WorldProvider};
 use crate::world::ChunkPos;
 use crate::world::ecs::streaming::spawn_job;
 use crate::world::ecs::{
@@ -84,14 +100,32 @@ const MAX_CLOSING_CHUNKS: usize = 64;
 /// tick, to get below [`MAX_CLOSING_CHUNKS`]. A world where more chunks than
 /// that never stop changing closes its passes without the rest.
 const MAX_CATCH_UPS: u32 = 8;
-/// The wait before the pass `/save hold` asked for is tried again when some
-/// of it could not be written.
+/// The wait before the pass `/save hold` or [`Autosave::ask`] asked for is tried
+/// again when some of it could not be written.
 const HOLD_RETRY_TICKS: u64 = 10 * TICKS_PER_SECOND;
 /// Ticks between the warnings that a hold is still on.
 const HOLD_WARNING_TICKS: u64 = 5 * 60 * TICKS_PER_SECOND;
 /// Chunks a hold may keep in memory because they cannot be written, before it
-/// ends by itself: running out of memory would lose all of them.
+/// ends by itself: running out of memory would lose all of them. Players who
+/// left meanwhile count as well.
 const MAX_WAITING_CHUNKS: usize = 4096;
+
+/// Actors a tick encodes for a pass at most, next to its closing tick. An actor
+/// takes a few microseconds, a mob more. A chunk with more items than that is
+/// encoded bit by bit before it is copied; one with more mobs has a tick for
+/// itself. Not measured, like the others.
+const MAX_ENCODED: usize = 256;
+/// Ticks a pass encodes ahead at most: whoever changes hundreds of items on
+/// every tick does not keep it from ending.
+const MAX_AHEAD: u32 = 400;
+/// One pass in so many has the ages of what lies on the ground as they are. In
+/// the others a chunk is not written because its items got older: after a crash
+/// they are that much younger.
+const PASSES_PER_AGE: u64 = 10;
+
+/// More chunks than this that wait to unload, or more players who left, do not
+/// wait for the next pass to be due. Not measured, like the others.
+const MANY_WAITING: usize = 256;
 
 /// The autosave of a world.
 #[derive(Resource)]
@@ -102,12 +136,16 @@ pub struct Autosave {
     saves_per_tick: usize,
     /// Ticks until the next pass starts; `None`: none is due.
     wait: Option<u64>,
+    /// Somebody waits for a pass that starts after now ([`Self::ask`]).
+    asked: bool,
     /// The `/save` state this last ran in.
     state: SaveState,
     /// Ticks since `/save hold`.
     held_for: u64,
     /// See [`MAX_WAITING_CHUNKS`].
     max_waiting: usize,
+    /// Passes begun so far.
+    passes: u64,
     pass: Option<Pass>,
     /// The provider was told to leave its files alone, and not yet that the
     /// hold is over ([`Self::release_files`]).
@@ -121,8 +159,6 @@ pub struct Autosave {
     /// Copies whose write starts when one of the running ones ends. The lock
     /// is only there because futures are not `Sync`; nothing waits for it.
     queued: Mutex<VecDeque<Write>>,
-    /// Players among the writes.
-    players: HashSet<Uuid>,
     /// What storage holds of the actors of the chunks written here (see
     /// [`actors_fingerprint`]): a chunk whose mobs stood still is not written
     /// again.
@@ -138,6 +174,15 @@ struct Pass {
     stage: Stage,
     /// See [`MAX_CATCH_UPS`].
     catch_ups: u32,
+    /// The chunks in which something may have changed hands have their turn.
+    /// Until then such a chunk is not copied.
+    last: bool,
+    /// Chunks to copy with those, because an actor went from them into one.
+    later: Vec<Entity>,
+    /// Ticks spent on [`encode_ahead`].
+    ahead: u32,
+    /// See [`PASSES_PER_AGE`].
+    ages: Ages,
     /// Started for a `/save hold`, so it covers every change before the hold.
     hold: bool,
     saved: usize,
@@ -175,7 +220,11 @@ enum Written {
         /// Nothing had changed the chunk since it was generated.
         untouched: bool,
     },
-    Player(Uuid),
+    Player {
+        uuid: Uuid,
+        /// The record it left with, if it is not in the world.
+        left: Option<Arc<PlayerData>>,
+    },
     Level {
         deletes: Vec<Vec<u8>>,
     },
@@ -188,7 +237,7 @@ impl fmt::Display for Written {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Chunk { pos, .. } => write!(f, "chunk ({}, {})", pos.x, pos.z),
-            Self::Player(uuid) => write!(f, "player {uuid}"),
+            Self::Player { uuid, .. } => write!(f, "player {uuid}"),
             Self::Level { .. } => f.write_str("the level data"),
             Self::Checkpoint => f.write_str("the world database's checkpoint"),
             Self::Hold => f.write_str("the last of the world database for a hold"),
@@ -236,16 +285,46 @@ pub fn tick(world: &mut World) {
     world.try_resource_scope(|world, mut autosave: Mut<Autosave>| autosave.run(world));
 }
 
-/// Waits until no older copy of the session's player is being written.
-pub async fn settle_player(world: &mut World, session_id: SessionId) {
-    let player = world
-        .get_resource::<SessionEntityMap>()
-        .and_then(|sessions| sessions.get(session_id))
-        .and_then(|player| world.get::<PlayerUuid>(player))
-        .map(|uuid| uuid.0);
-    if let Some(player) = player {
-        settle(world, |autosave| autosave.players.contains(&player)).await;
+/// Whether passes save the players here, so that one who leaves has to wait for
+/// the next ([`player_left`]).
+pub(crate) fn saves_players(world: &World) -> bool {
+    world.contains_resource::<Autosave>() && PlayerStores::of(world).is_some()
+}
+
+/// The player of `uuid` left with `record`. Written now, storage would have what
+/// it put into a chest in neither place, and what it took in both, until a pass
+/// saved the chest. So it waits for that pass, wherever the account goes
+/// meanwhile, and as long as storage refuses it.
+pub(crate) fn player_left(world: &mut World, uuid: Uuid, record: PlayerData) {
+    let roster = world.resource::<OnlineRoster>();
+    roster.leave_behind(uuid, record);
+    let many = roster.left_behind_count() > MANY_WAITING;
+    if let Some(mut autosave) = world.get_resource_mut::<Autosave>()
+        && (many || autosave.interval.is_none())
+    {
+        autosave.ask();
     }
+}
+
+/// Those of the `expired` chunks that may unload only after the next pass:
+/// something in them came from a player or went to one
+/// ([`chunks_with_exchanges`]). Written on its own, the chunk would have it
+/// while the player's record has it too, or neither, until that pass.
+pub(crate) fn wait_for_pass(world: &mut World, expired: &[Entity]) -> HashSet<Entity> {
+    if !world.contains_resource::<Autosave>() || world_provider(world).is_none() {
+        return HashSet::new();
+    }
+    // Also what this tick did so far.
+    note_exchanges(world);
+    let waiting = chunks_with_exchanges(world, expired);
+    let mut autosave = world.resource_mut::<Autosave>();
+    // The pass under way may have them already.
+    if autosave.pass.is_none()
+        && (waiting.len() > MANY_WAITING || autosave.interval.is_none() && !waiting.is_empty())
+    {
+        autosave.ask();
+    }
+    waiting.into_iter().collect()
 }
 
 /// Makes the world ready for the save that ends the server: no older copy is
@@ -281,9 +360,11 @@ impl Autosave {
             interval,
             saves_per_tick: config.saves_per_tick.max(1) as usize,
             wait: interval,
+            asked: false,
             state: SaveState::Running,
             held_for: 0,
             max_waiting: MAX_WAITING_CHUNKS,
+            passes: 0,
             pass: None,
             files_held: false,
             untouched: VecDeque::new(),
@@ -291,9 +372,19 @@ impl Autosave {
             rx,
             writes: 0,
             queued: Mutex::default(),
-            players: HashSet::new(),
             actors: HashMap::new(),
             reported: HashSet::new(),
+        }
+    }
+
+    /// Starts a pass at once instead of when the next is due, or after the one
+    /// that runs. While storage refuses writes that would only fail again, and
+    /// during a hold nothing is written: the pass comes when they end.
+    fn ask(&mut self) {
+        self.asked = true;
+        let able = self.state == SaveState::Running && self.reported.is_empty();
+        if self.pass.is_none() && able {
+            self.wait = Some(0);
         }
     }
 
@@ -357,14 +448,19 @@ impl Autosave {
     fn watch_hold(&mut self, world: &mut World) {
         self.held_for += 1;
         let minutes = self.held_for / (60 * TICKS_PER_SECOND);
-        let waiting = world
+        let chunks = world
             .get_resource::<UnloadWritesPaused>()
             .map_or(0, |paused| paused.waiting);
+        let players = world
+            .get_resource::<OnlineRoster>()
+            .map_or(0, OnlineRoster::left_behind_count);
+        let waiting = chunks + players;
         if waiting >= self.max_waiting {
             error!(
-                waiting,
-                "`/save hold` ended by itself after {minutes} minutes: {waiting} chunks were \
-                 waiting in memory to be written. A copy of the world's files that is not \
+                chunks,
+                players,
+                "`/save hold` ended by itself after {minutes} minutes: {chunks} chunks and \
+                 {players} players who left were waiting in memory to be written. A copy of the world's files that is not \
                  finished may be damaged; make it again after a new `/save hold`"
             );
             world.insert_resource(SaveState::Running);
@@ -379,24 +475,34 @@ impl Autosave {
     }
 
     fn begin(&mut self, world: &mut World) {
+        self.asked = false;
         self.actors
             .retain(|&chunk, _| world.get_entity(chunk).is_ok());
         self.untouched.clear();
-        // Edits first: a crash loses a player's work before a mob's steps.
         let (mut queue, mut with_actors) = (VecDeque::new(), Vec::new());
         for (chunk, why) in unsaved(world) {
             match why {
                 Unsaved::Edited => queue.push_back(chunk),
                 Unsaved::Actors => with_actors.push(chunk),
-                Unsaved::Untouched => {}
+                // Exchanged ones have their turn right before the players
+                // (`close`), whichever they are by then.
+                Unsaved::Exchanged | Unsaved::Untouched => {}
             }
         }
         queue.extend(with_actors);
+        self.passes += 1;
+        // A backup is made of what a hold leaves.
+        let hold = self.state == SaveState::Saving;
+        let fresh = hold || self.passes.is_multiple_of(PASSES_PER_AGE);
         self.pass = Some(Pass {
             queue,
             stage: Stage::Chunks,
             catch_ups: 0,
-            hold: self.state == SaveState::Saving,
+            last: false,
+            later: Vec::new(),
+            ahead: 0,
+            ages: if fresh { Ages::Fresh } else { Ages::Kept },
+            hold,
             saved: 0,
             failed: 0,
         });
@@ -437,19 +543,29 @@ impl Autosave {
         }
     }
 
-    /// The pass has written every chunk it began with. Copies in this one
-    /// tick all players and the chunks that changed since they were copied,
-    /// so that what is stored of both is from one moment; or, if those are too
-    /// many for one tick, sends them through the budget first.
+    /// The pass has written every chunk it began with. First come the chunks in
+    /// which something may have changed hands, then this copies in one tick all players and the chunks in which something may have changed
+    /// hands since they were copied, so that what is stored of both is from one
+    /// moment; or, if those are too many for one tick, sends them through the
+    /// budget first. What only grew or flowed since is left to the next pass.
     fn close(&mut self, world: &mut World) {
         let Some(pass) = &mut self.pass else {
             return;
         };
         let mut changed: Vec<Entity> = unsaved(world)
             .into_iter()
-            .filter(|&(_, why)| why == Unsaved::Edited)
+            .filter(|&(_, why)| why == Unsaved::Exchanged)
             .map(|(chunk, _)| chunk)
             .collect();
+        if !std::mem::replace(&mut pass.last, true) {
+            let mut later = std::mem::take(&mut pass.later);
+            later.retain(|chunk| !changed.contains(chunk));
+            later.extend(&changed);
+            if !later.is_empty() {
+                pass.queue = later.into();
+                return;
+            }
+        }
         if changed.len() > MAX_CLOSING_CHUNKS {
             // Failed writes left theirs changed; copying them again now would
             // only fail again.
@@ -463,6 +579,11 @@ impl Autosave {
                 "Autosave pass ends while more chunks change than its last tick copies"
             );
             changed.truncate(MAX_CLOSING_CHUNKS);
+        }
+        // Thousands of new items are not encoded in this tick either.
+        if pass.ahead < MAX_AHEAD && encode_ahead(world, &changed, MAX_ENCODED) == MAX_ENCODED {
+            pass.ahead += 1;
+            return;
         }
         pass.stage = Stage::Closed;
         self.save_players(world);
@@ -503,6 +624,35 @@ impl Autosave {
             }
         }
         queue.extend(busy);
+        if self.pass.as_ref().is_some_and(|pass| !pass.last) {
+            let exchanged = chunks_with_exchanges(world, &chunks);
+            chunks.retain(|chunk| !exchanged.contains(chunk));
+        }
+        // As many of them as a tick may encode, the first in any case.
+        let (mut within, mut to_encode) = (0, 0);
+        for actors in actors_to_encode(world, &chunks) {
+            if within > 0 && to_encode + actors > MAX_ENCODED {
+                break;
+            }
+            within += 1;
+            to_encode += actors;
+        }
+        for chunk in chunks.split_off(within).into_iter().rev() {
+            queue.push_front(chunk);
+        }
+        let ahead = self.pass.as_ref().map_or(0, |pass| pass.ahead);
+        if to_encode > MAX_ENCODED
+            && ahead < MAX_AHEAD
+            && encode_ahead(world, &chunks, MAX_ENCODED) == MAX_ENCODED
+        {
+            for chunk in chunks.into_iter().rev() {
+                queue.push_front(chunk);
+            }
+            if let Some(pass) = &mut self.pass {
+                pass.ahead += 1;
+            }
+            return;
+        }
         let next = self.save_chunks(world, &chunks);
         queue.retain(|chunk| !next.contains(chunk));
         for chunk in next {
@@ -511,8 +661,8 @@ impl Autosave {
     }
 
     /// Between passes: writes the generated chunks nobody touched. One that
-    /// was edited meanwhile is left to the next pass, which copies the players
-    /// with it.
+    /// was edited meanwhile, or into which a player threw something, is left to
+    /// the next pass, which copies the players with it.
     fn save_untouched(&mut self, world: &mut World) {
         if self.state != SaveState::Running {
             return;
@@ -526,6 +676,8 @@ impl Autosave {
                 batch.push_back(chunk);
             }
         }
+        let exchanged = chunks_with_exchanges(world, batch.make_contiguous());
+        batch.retain(|chunk| !exchanged.contains(chunk));
         if batch.is_empty() {
             return;
         }
@@ -535,23 +687,26 @@ impl Autosave {
         }
     }
 
-    /// Copies every player and starts writing them to the configured stores.
+    /// Copies every player, takes the records of those who left, and starts
+    /// writing them to the configured stores.
     fn save_players(&mut self, world: &mut World) {
         let Some(stores) = PlayerStores::of(world) else {
             return;
         };
         let mut players = world.query_filtered::<Entity, With<PlayerUuid>>();
-        let players: Vec<Entity> = players.iter(world).collect();
-        for player in players {
-            let Some((uuid, data)) = player_record(world, player) else {
-                continue;
-            };
-            if !self.players.insert(uuid) {
-                continue;
-            }
+        let here = players
+            .iter(world)
+            .filter_map(|player| player_record(world, player))
+            .map(|(uuid, data)| (uuid, Arc::new(data), None));
+        let mut records: Vec<_> = here.collect();
+        if let Some(roster) = world.get_resource::<OnlineRoster>() {
+            let left = roster.left_behind().into_iter();
+            records.extend(left.map(|(uuid, data)| (uuid, data.clone(), Some(data))));
+        }
+        for (uuid, data, left) in records {
             let stores = stores.clone();
             let maps = maps::without_record(world);
-            self.start(world, Written::Player(uuid), async move {
+            self.start(world, Written::Player { uuid, left }, async move {
                 maps.write_first().await;
                 stores.save(uuid, &data).await
             });
@@ -567,8 +722,18 @@ impl Autosave {
         if chunks.is_empty() {
             return Vec::new();
         }
-        let snapshots = snapshot_chunks(world, chunks, false);
+        let ages = self.pass.as_ref().map_or(Ages::Fresh, |pass| pass.ages);
+        let snapshots = snapshot_in_passing(world, chunks, ages);
         let next = crossed_into(world, &snapshots);
+        // One an actor went into would have to be written next, but it waits for
+        // the players. Then the chunk the actor left waits with it.
+        if let Some(pass) = &mut self.pass
+            && !pass.last
+            && !chunks_with_exchanges(world, &next).is_empty()
+        {
+            pass.later.extend(chunks);
+            return Vec::new();
+        }
         for ChunkSnapshot {
             chunk,
             pos,
@@ -593,13 +758,17 @@ impl Autosave {
                 continue;
             }
             entity.insert(SaveInFlight);
+            let actors: Vec<i64> = column.actors.iter().map(|actor| actor.unique_id).collect();
+            if let Some(mut store) = entity.get_mut::<ChunkActorStore>() {
+                store.writing = actors.clone();
+            }
             for &mob in &mobs {
                 world.entity_mut(mob).insert(SaveInFlight);
             }
             let written = Written::Chunk {
                 chunk,
                 pos,
-                actors: column.actors.iter().map(|actor| actor.unique_id).collect(),
+                actors,
                 fingerprint,
                 mobs,
                 untouched,
@@ -728,8 +897,12 @@ impl Autosave {
                                 flags.mark_dirty();
                             }
                         }
-                    } else if let Some(mut store) = entity.get_mut::<ChunkActorStore>() {
-                        store.stored = actors;
+                    }
+                    if let Some(mut store) = entity.get_mut::<ChunkActorStore>() {
+                        store.writing = Vec::new();
+                        if saved {
+                            store.stored = actors;
+                        }
                     }
                 }
                 if saved {
@@ -738,8 +911,13 @@ impl Autosave {
                     self.actors.remove(&chunk);
                 }
             }
-            Written::Player(uuid) => {
-                self.players.remove(&uuid);
+            Written::Player { uuid, left } => {
+                if saved
+                    && let Some(left) = left
+                    && let Some(roster) = world.get_resource::<OnlineRoster>()
+                {
+                    roster.written(uuid, &left);
+                }
             }
             Written::Level { deletes } => {
                 if !saved {
@@ -794,7 +972,11 @@ impl Autosave {
             // The hold came during this pass, which may have copied a chunk
             // before its last change.
             (SaveState::Saving, false) => Some(0),
-            (SaveState::Running | SaveState::Held, _) => self.interval,
+            (SaveState::Running | SaveState::Held, _) if self.asked && clean => Some(0),
+            // Without an interval somebody may still wait for what failed.
+            (SaveState::Running | SaveState::Held, _) => self
+                .interval
+                .or((self.asked || !clean).then_some(HOLD_RETRY_TICKS)),
         };
         if self.state != SaveState::Held {
             self.release_files(world);
@@ -809,7 +991,7 @@ impl Autosave {
     }
 }
 
-fn world_provider(world: &World) -> Option<(std::sync::Arc<dyn WorldProvider>, i32)> {
+fn world_provider(world: &World) -> Option<(Arc<dyn WorldProvider>, i32)> {
     let manager = world.get_resource::<ChunkManager>()?;
     Some((manager.provider()?, manager.dimension()))
 }
@@ -830,10 +1012,10 @@ fn unloads_settled(world: &World) -> bool {
         .is_none_or(ColumnLoads::unloads_settled)
 }
 
-/// Chunks that mobs stored with the copied chunks have walked into and that
-/// do not list them in storage. Writing a copied chunk takes the mob off its
+/// Chunks that actors stored with the copied chunks have moved into and that
+/// do not list them in storage. Writing a copied chunk takes the actor off its
 /// list, so the chunk it is in now goes next: if it was written before the
-/// mob came, a crash would otherwise lose a mob that was already saved.
+/// actor came, a crash would otherwise lose one that was already saved.
 pub(super) fn crossed_into(world: &mut World, snapshots: &[ChunkSnapshot]) -> Vec<Entity> {
     let mut left = HashSet::new();
     for snapshot in snapshots {
@@ -851,13 +1033,13 @@ pub(super) fn crossed_into(world: &mut World, snapshots: &[ChunkSnapshot]) -> Ve
     if left.is_empty() {
         return Vec::new();
     }
-    let mut mobs = world.query_filtered::<(&MobUniqueId, &Position), With<MobKind>>();
-    let found: Vec<(i64, (i32, i32))> = mobs
+    let mut actors = world.query::<(&MobUniqueId, &Position)>();
+    let manager = world.resource::<ChunkManager>();
+    let found: Vec<(i64, (i32, i32))> = actors
         .iter(world)
         .filter(|(id, _)| left.contains(&id.0))
-        .map(|(id, position)| (id.0, chunk_at(position)))
+        .map(|(id, position)| (id.0, home_chunk(Some(manager), position)))
         .collect();
-    let manager = world.resource::<ChunkManager>();
     let mut next = Vec::new();
     for (id, (x, z)) in found {
         let Some(chunk) = manager.get_by_coords(x, z) else {

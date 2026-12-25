@@ -28,7 +28,7 @@ use crate::registry::block::{BlockId, LiquidKind};
 use crate::server::game::block_update::UpdateTarget;
 use crate::server::game::blocks;
 use crate::server::game::types::BlockRegistryResource;
-use crate::world::ecs::{BlockBroadcastEvent, ChunkManager, ChunkViewers};
+use crate::world::ecs::{BlockBroadcastEvent, ChunkManager, ChunkViewers, by_itself};
 
 /// `UpdateBlock` flags BDS sends liquid changes with (neighbours | network).
 const FLAGS: u32 = BlockBroadcastEvent::FLAGS;
@@ -217,10 +217,12 @@ pub(crate) fn tick_liquids(world: &mut World) {
     if !start_engine(world) {
         return;
     }
-    world.resource_scope(|world, mut liquids: Mut<Liquids>| {
-        liquids.step(&mut Live(world));
+    by_itself(world, |world| {
+        world.resource_scope(|world, mut liquids: Mut<Liquids>| {
+            liquids.step(&mut Live(world));
+        });
+        flush(world);
     });
-    flush(world);
 }
 
 /// A block at `pos` changed outside the engine (a player, a command, block
