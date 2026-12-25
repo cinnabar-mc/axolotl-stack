@@ -145,7 +145,8 @@ fn supported_test(test: BuiltinTest, subject: Subject) -> bool {
         | BuiltinTest::WasLastHurtBy
         | BuiltinTest::HasAbility
         | BuiltinTest::IsLeashedTo
-        | BuiltinTest::IsOwner => subject == Subject::Other,
+        | BuiltinTest::IsOwner
+        | BuiltinTest::Trusts => subject == Subject::Other,
         // The world's clock and game rules: the same for every subject.
         BuiltinTest::IsDaytime | BuiltinTest::IsGameRule => true,
         BuiltinTest::IsFamily
@@ -208,8 +209,18 @@ pub(super) fn check_filter(filter: &Filter) -> Result<(), UnsupportedFilterTest>
     check_filter_with(filter, &[])
 }
 
-/// [`check_filter`], also accepting `extra` tests on `self`: tests only a
-/// particular evaluator answers (the despawn filters' `random_chance`).
+/// Who a test only a particular evaluator answers is about: `is_block` asks
+/// about the evaluator's block, the others about the mob.
+fn extra_subject(test: BuiltinTest) -> Subject {
+    match test {
+        BuiltinTest::IsBlock => Subject::Block,
+        _ => Subject::Self_,
+    }
+}
+
+/// [`check_filter`], also accepting `extra` tests: tests only a particular
+/// evaluator answers (the despawn filters' `random_chance`), each on its
+/// [`extra_subject`].
 pub(super) fn check_filter_with(
     filter: &Filter,
     extra: &[BuiltinTest],
@@ -227,7 +238,8 @@ pub(super) fn check_filter_with(
                 })
             }
             Some(builtin) if supported_test(builtin, test.subject) => {}
-            Some(builtin) if test.subject == Subject::Self_ && extra.contains(&builtin) => {}
+            Some(builtin) if test.subject == extra_subject(builtin) && extra.contains(&builtin) => {
+            }
             _ => {
                 failure = Some(UnsupportedFilterTest {
                     test: test.name.clone(),

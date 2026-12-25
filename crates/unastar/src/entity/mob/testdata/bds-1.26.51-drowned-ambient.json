@@ -1,0 +1,10 @@
+{"method": "sweep.py drowned-ambient --client-capture (tools/bds-sweep/hazards.py): twelve drowned in glass pens one block wide, held still, summoned about ten ticks before tick 0 in `depth` blocks of still water, watched for 1200 ticks at midnight. `names`: every ambient sound event name a drowned was given, `[packet, name, tick, how many drowned]` (tick 0 also holds what came before it). No LevelSoundEvent named an ambient sound.", "bds_version": "1.26.51", "harness": "47272cd8bf8247e7e475e80f2cbff89a38828d61", "sweeps": ["g-drowned-1"], "rows": [
+{"depth":0,"drowned":12,"names":[["AddActor","ambient",0,12],["SetActorData","ambient",0,12]]},
+{"depth":0,"drowned":12,"names":[["AddActor","ambient",0,12],["SetActorData","ambient",0,12]]},
+{"depth":1,"drowned":12,"names":[["AddActor","ambient",0,12],["SetActorData","ambient",0,12]]},
+{"depth":1,"drowned":12,"names":[["AddActor","ambient",0,12],["SetActorData","ambient",0,12]]},
+{"depth":2,"drowned":12,"names":[["AddActor","ambient",0,12],["SetActorData","ambient",0,12],["SetActorData","ambient.in.water",71,12]]},
+{"depth":2,"drowned":12,"names":[["AddActor","ambient",0,12],["SetActorData","ambient",0,12],["SetActorData","ambient.in.water",71,12]]},
+{"depth":3,"drowned":12,"names":[["AddActor","ambient",0,12],["SetActorData","ambient",0,12],["SetActorData","ambient.in.water",71,12]]},
+{"depth":3,"drowned":12,"names":[["AddActor","ambient",0,12],["SetActorData","ambient",0,12],["SetActorData","ambient.in.water",71,12]]}
+]}

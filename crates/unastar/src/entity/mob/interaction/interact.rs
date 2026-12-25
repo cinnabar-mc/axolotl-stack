@@ -42,6 +42,7 @@ use crate::entity::mob::components::{
 };
 use crate::entity::mob::events::{MobFacts, held_item};
 use crate::entity::mob::life::ageing::BabyAge;
+use crate::entity::mob::life::breeding::surroundings_suit;
 use crate::entity::mob::life::pets::is_tamed;
 use crate::entity::mob::state::{BreedCooldown, Dead, InLove, Persistent};
 use crate::entity::mob::{MobKind, SpawnCause, constants, spawn_mob};
@@ -91,6 +92,7 @@ pub fn player_interact(
             || spawn_baby_from_egg(world, player, target, &held)
             || ageable_interaction(world, player, target, &held)
             || fall_in_love(world, player, target, &held)
+            || super::give::give(world, player, target, &held)
             || authored_interaction(world, player, target)
     });
     if used {
@@ -342,7 +344,8 @@ fn ageable_interaction(
 }
 
 /// `minecraft:breedable`: a breed item puts an adult that is neither in
-/// love nor cooling down into love mode for [`constants::LOVE_TICKS`]. The
+/// love nor cooling down, and has the blocks around it that it needs, into
+/// love mode for [`constants::LOVE_TICKS`]. The
 /// item is fed ([`feed_event`]); the in-love flag makes the client draw
 /// hearts.
 fn fall_in_love(world: &mut World, player: Entity, target: Entity, held: &ItemStack) -> bool {
@@ -367,6 +370,7 @@ fn fall_in_love(world: &mut World, player: Entity, target: Entity, held: &ItemSt
             .is_some_and(|cooldown| now < cooldown.until_tick)
         || is_baby(world, target)
         || !accepts(world, target, player, config.love_filter.as_ref())
+        || !surroundings_suit(world, target, config)
     {
         return false;
     }
@@ -614,7 +618,11 @@ fn spawn_interaction_loot(
 
 /// Roll an interaction loot table for `mob` (its colour, mark variant and
 /// fire state are the THIS actor's) into item stacks.
-fn roll_interaction_loot(world: &mut World, mob: Entity, table_name: &str) -> Vec<ItemStack> {
+pub(crate) fn roll_interaction_loot(
+    world: &mut World,
+    mob: Entity,
+    table_name: &str,
+) -> Vec<ItemStack> {
     use rand::SeedableRng;
     let Some(table) = unastar_data::loot::get(table_name) else {
         warn!(table = %table_name, "interaction loot table is not in the loot registry");
@@ -753,7 +761,7 @@ fn resend_held(world: &World, player: Entity) {
 /// network id above [`constants::FEED_EVENT_ITEM_SHIFT`] and its aux value
 /// below. The client spawns the item's crumbs at the mob's mouth and plays
 /// its eating sound.
-pub(super) fn feed_event(world: &World, mob: Entity, held: &ItemStack) {
+pub(crate) fn feed_event(world: &World, mob: Entity, held: &ItemStack) {
     let Some(network_id) = held.item().map(|item| item.network_id()) else {
         return;
     };
