@@ -769,13 +769,14 @@ pub(crate) fn stored(
             .liquid_state(state)
             .is_some_and(|l| l.kind == LiquidKind::Water && l.depth == 0)
     };
-    let water = if registry.liquid_state(old_layer).is_some() {
+    let held = if registry.liquid_state(old_layer).is_some() {
         Some(old_layer)
-    } else if source(old_block) {
-        Some(old_block)
+    } else if stood_in_water(registry, old_block, new_block) {
+        Some(*crate::world::chunk::blocks::WATER)
     } else {
         None
     };
+    let water = held.or_else(|| source(old_block).then_some(old_block));
     let Some(water) = water else {
         let own = if brings_water(registry, new_block) {
             *crate::world::chunk::blocks::WATER
@@ -784,8 +785,10 @@ pub(crate) fn stored(
         };
         return (new_block, own);
     };
-    if new_block == air && registry.liquid_state(old_layer).is_some() {
-        return (old_layer, air);
+    if new_block == air
+        && let Some(held) = held
+    {
+        return (held, air);
     }
     if holds_water(registry, new_block) {
         return (new_block, water);
@@ -811,6 +814,17 @@ pub(crate) fn brings_water(registry: &BlockRegistry, state: u32) -> bool {
                 && !id.starts_with("minecraft:dead_")
         }
     }
+}
+
+/// Whether the block `old`, whose liquid layer is empty, stood in water that
+/// the block `new` finds. Worlds from the Bedrock-style generator have no liquid
+/// layer under their water plants. Kelp and seagrass never stand dry; a fan or a
+/// pickle does once a bucket took its water, so that is given back only when
+/// nothing takes its place.
+fn stood_in_water(registry: &BlockRegistry, old: u32, new: u32) -> bool {
+    registry.is(old, BlockId::KELP)
+        || registry.is(old, BlockId::SEAGRASS)
+        || new == *crate::world::chunk::blocks::AIR && brings_water(registry, old)
 }
 
 /// The measured liquid facts of the block `state` (`liquids/blocks.json`).

@@ -915,7 +915,7 @@ fn sign_direction(yaw: f32) -> i32 {
 
 /// Where-it-may-go rules measured in round 2
 /// (`testdata/bds-placements-crops.json`, `-plants_and_stacks.json`): kelp
-/// only into water, and seagrass with it; cocoa only on the side of a jungle
+/// only into water, and seagrass with it, on a full face; cocoa only on the side of a jungle
 /// log; sugar cane only next to water; a pitcher pod only on farmland, where
 /// alone BDS is seen planting it.
 fn placeable_here(
@@ -934,7 +934,12 @@ fn placeable_here(
             .map_or("", |entry| entry.string_id.as_str())
     };
     match held.string_id.as_str() {
-        "minecraft:kelp" | "minecraft:seagrass" => is_water(registry, target, target_state),
+        "minecraft:kelp" | "minecraft:seagrass" => {
+            is_water(registry, target, target_state)
+                && (plants::full_face(blocks, position, Face::Down)
+                    || held.block_id() == BlockId::KELP
+                        && name_at(position - IVec3::Y) == "minecraft:kelp")
+        }
         "minecraft:pitcher_crop" => name_at(position - IVec3::Y) == "minecraft:farmland",
         "minecraft:cocoa" => matches!(
             name_at(input.clicked),

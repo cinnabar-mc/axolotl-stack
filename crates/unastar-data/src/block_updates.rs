@@ -130,6 +130,32 @@ pub fn support_holders() -> &'static SupportHolders {
     &HOLDERS
 }
 
+/// The blocks that hold whatever needs a full face on this side of it
+/// (`down`, `east`, `up`), though their own box leaves part of the face open:
+/// mud and soul sand below and beside, honey and hoppers below. Every attached
+/// block swept there that follows [`HolderRule::FaceFull`] stayed on them.
+pub fn full_face_holders(side: &str) -> &'static HashSet<String> {
+    static HOLDERS: LazyLock<HashMap<&'static str, HashSet<String>>> = LazyLock::new(|| {
+        ["down", "east", "up"]
+            .into_iter()
+            .map(|side| {
+                let common = support_holders()
+                    .classes
+                    .iter()
+                    .filter(|(name, class)| {
+                        class.rule == HolderRule::FaceFull
+                            && name.rsplit_once('/').is_some_and(|(_, on)| on == side)
+                    })
+                    .map(|(_, class)| class.always.clone())
+                    .reduce(|common, always| &common & &always)
+                    .unwrap_or_default();
+                (side, common)
+            })
+            .collect()
+    });
+    &HOLDERS[side]
+}
+
 #[derive(Deserialize)]
 struct PlantSoilsFile {
     plants: HashMap<String, HashSet<String>>,
@@ -222,6 +248,15 @@ mod tests {
             holders.classes["minecraft:white_carpet/down"].rule,
             HolderRule::Present
         );
+        for (side, holder, holds) in [
+            ("down", "minecraft:mud", true),
+            ("down", "minecraft:soul_sand", true),
+            ("down", "minecraft:farmland", false),
+            ("east", "minecraft:mud", true),
+            ("east", "minecraft:hopper", false),
+        ] {
+            assert_eq!(full_face_holders(side).contains(holder), holds, "{holder}");
+        }
         let soils = plant_soils();
         assert!(soils["minecraft:wheat"].contains("minecraft:farmland"));
         assert!(!soils["minecraft:dandelion"].contains("minecraft:stone"));

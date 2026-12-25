@@ -21,7 +21,7 @@ use super::{LiquidStates, LiquidTarget, Liquids};
 use crate::entity::components::PlayerSession;
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
-use crate::registry::block::LiquidKind;
+use crate::registry::block::{BlockId, LiquidKind};
 use crate::server::game::block_update::UpdateTarget;
 use crate::server::game::blocks;
 use crate::server::game::types::BlockRegistryResource;
@@ -141,6 +141,7 @@ impl UpdateTarget for Live<'_> {
 
     fn pop(&mut self, pos: IVec3, state: u32) {
         blocks::pop_unheld_block(self.0, pos, state);
+        crate::server::game::block_update::settle(self.0, pos, false);
     }
 }
 
@@ -296,6 +297,10 @@ pub(crate) fn take_source(world: &mut World, pos: IVec3) -> Option<LiquidKind> {
         }
         blocks::set_block(world, pos, air, false);
         return Some(liquid.kind);
+    }
+    // A bucket gets no water out of kelp and seagrass (Java Edition).
+    if registry.is(state, BlockId::KELP) || registry.is(state, BlockId::SEAGRASS) {
+        return None;
     }
     let layer = blocks::layer_at(world, pos)?;
     let liquid = registry.liquid_state(layer)?;

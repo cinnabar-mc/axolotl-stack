@@ -9,19 +9,34 @@ use unastar_data::game_rules::GameRuleValue;
 
 use super::tests::{describe, rows, state};
 use super::{coral, scaffold};
+use crate::ecs::events::ServerEvent;
 use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::{
-    DroppedItem, FallingBlock, Health, ItemEntityStack, PlayerInput, PlayerState, Position,
+    ArmourInventory, DroppedItem, FallingBlock, Health, ItemEntityStack, PlayerInput, PlayerState,
+    Position,
 };
 use crate::entity::systems::BlockSource;
 use crate::server::game::block_use::ScheduledBlocks;
-use crate::server::game::blocks::{layer_at, set_block, set_block_by_command, write_block};
+use crate::server::game::blocks::{
+    commit_block_event, destroy_block, layer_at, set_block, set_block_by_command, write_block,
+};
 use crate::server::game::capture_replay::{FEET, Replay};
 use crate::world::chunk::blocks::{AIR, STONE, WATER};
+use crate::world::ecs::ChunkData;
 use crate::world::rules::{Difficulty, GameRules};
 
 /// The cell a scenario plays in, four blocks from the player.
 const CELL: IVec3 = IVec3::new(4, -60, 2);
+
+/// The sides of the stone shell of `support.json`, in the order they go.
+const SHELL: [(&str, IVec3); 6] = [
+    ("east", IVec3::X),
+    ("west", IVec3::NEG_X),
+    ("south", IVec3::Z),
+    ("north", IVec3::NEG_Z),
+    ("up", IVec3::Y),
+    ("down", IVec3::NEG_Y),
+];
 
 /// A server on a stone floor at y = -61 where nothing happens by itself.
 fn server() -> Replay {
@@ -205,20 +220,51 @@ fn a_coral_fan_dies_without_its_water() {
     assert_eq!(h.world().block_at(CELL), Some(dead));
 }
 
+/// Live and dead coral plants in a stone shell whose sides go one at a time
+/// (`support.json`): they die, and break off their floor, at the removal BDS
+/// saw it, five ticks after the change that did it.
+#[test]
+fn coral_plants_lose_their_floor_like_bds() {
+    let mut backward = SHELL;
+    backward.reverse();
+    let mut h = server();
+    let mut compared = 0;
+    for row in rows("support") {
+        let block = row[0].as_str().unwrap();
+        if !block.ends_with("_coral") {
+            continue;
+        }
+        for (order, measured) in [(SHELL, &row[3]), (backward, &row[4])] {
+            clear(&mut h, CELL);
+            for (_, side) in SHELL {
+                write_block(h.world(), CELL + side, *STONE, false);
+            }
+            set_block(h.world(), CELL, state(block, &row[1]), false);
+            ticks(&mut h, 1);
+            let mut changed = None;
+            for (side, at) in order {
+                set_block(h.world(), CELL + at, *AIR, false);
+                ticks(&mut h, 2);
+                let left = name(&mut h, CELL);
+                if changed.is_none() && left != block {
+                    changed = Some((side, left));
+                }
+            }
+            let (side, left) = changed.expect("it goes with its floor");
+            assert_eq!(measured[0], side, "{row}");
+            assert_eq!(measured[1], left, "{row}");
+            compared += 1;
+        }
+    }
+    assert_eq!(compared, 20);
+}
+
 /// Every measured state of scaffolding in a stone shell whose sides go one at a
 /// time (`support.json`): what is stored when it is set, the side that brings it
 /// down, and whether it breaks into its item or falls.
 #[test]
 fn scaffolding_loses_its_hold_like_bds() {
-    let shell = [
-        ("east", IVec3::X),
-        ("west", IVec3::NEG_X),
-        ("south", IVec3::Z),
-        ("north", IVec3::NEG_Z),
-        ("up", IVec3::Y),
-        ("down", IVec3::NEG_Y),
-    ];
-    let mut backward = shell;
+    let mut backward = SHELL;
     backward.reverse();
     let mut h = server();
     let mut compared = 0;
@@ -227,9 +273,9 @@ fn scaffolding_loses_its_hold_like_bds() {
         if row[0] != block {
             continue;
         }
-        for (order, measured) in [(shell, &row[3]), (backward, &row[4])] {
+        for (order, measured) in [(SHELL, &row[3]), (backward, &row[4])] {
             clear(&mut h, CELL);
-            for (_, side) in shell {
+            for (_, side) in SHELL {
                 write_block(h.world(), CELL + side, *STONE, false);
             }
             set_block(h.world(), CELL, state(block, &row[1]), false);
@@ -441,4 +487,176 @@ fn redstone_ore_lights_under_a_player() {
         ticks(&mut h, 1);
         assert_eq!(name(&mut h, ore), format!("minecraft:lit_{block}"));
     }
+}
+
+/// Store `state` at `pos` alone, with nothing in its liquid layer, as the
+/// Bedrock-style generator leaves its water plants.
+fn store_dry(h: &mut Replay, pos: IVec3, state: u32) {
+    let world = h.world();
+    let chunk = crate::server::game::block_actors::chunk_entity(world, pos).unwrap();
+    let mut data = world.get_mut::<ChunkData>(chunk).unwrap();
+    let (x, z) = ((pos.x & 15) as u8, (pos.z & 15) as u8);
+    data.inner.set_block(x, pos.y as i16, z, state);
+}
+
+/// What stood in water leaves water, also where the generator wrote none under
+/// it: a kelp column whose foot a player breaks, and each of the others broken.
+#[test]
+fn water_plants_leave_water_where_the_generator_wrote_none() {
+    let mut h = server();
+    let foot = IVec3::new(2, -60, 0);
+    clear(&mut h, foot);
+    let kelp = state("minecraft:kelp", &json!({}));
+    for up in 0..4 {
+        store_dry(&mut h, foot + IVec3::Y * up, kelp);
+    }
+    let broken = ServerEvent::BlockBreak {
+        entity: h.player,
+        player_id: String::new(),
+        position: (foot.x, foot.y, foot.z),
+        block_id: kelp,
+    };
+    commit_block_event(h.world(), &broken);
+    for up in 0..4 {
+        assert_eq!(
+            name(&mut h, foot + IVec3::Y * up),
+            "minecraft:water",
+            "{up}"
+        );
+    }
+    for (block, states) in [
+        ("minecraft:seagrass", json!({})),
+        ("minecraft:sea_pickle", json!({"dead_bit": false})),
+        ("minecraft:tube_coral_fan", json!({})),
+    ] {
+        clear(&mut h, CELL);
+        store_dry(&mut h, CELL, state(block, &states));
+        destroy_block(h.world(), CELL);
+        assert_eq!(name(&mut h, CELL), "minecraft:water", "{block}");
+    }
+    // Scaffolding set into water has it in its layer.
+    clear(&mut h, CELL);
+    write_block(h.world(), CELL, *WATER, false);
+    let scaffolding = state("minecraft:scaffolding", &json!({"stability_check": true}));
+    set_block(h.world(), CELL, scaffolding, false);
+    set_block(h.world(), CELL - IVec3::Y, *AIR, false);
+    ticks(&mut h, scaffold::CHECK_TICKS);
+    assert_eq!(name(&mut h, CELL), "minecraft:water");
+}
+
+/// Water beside a plant that pops far from the change that brought it down
+/// flows into its place.
+#[test]
+fn water_flows_into_the_cells_that_popped() {
+    let mut h = server();
+    clear(&mut h, CELL);
+    let vines = state(
+        "minecraft:twisting_vines",
+        &json!({"twisting_vines_age": 1}),
+    );
+    for up in 0..3 {
+        write_block(h.world(), CELL + IVec3::Y * up, vines, false);
+    }
+    let top = CELL + IVec3::Y * 2;
+    for down in 1..=2 {
+        write_block(h.world(), top + IVec3::X - IVec3::Y * down, *STONE, false);
+    }
+    write_block(h.world(), top + IVec3::X, *WATER, false);
+    ticks(&mut h, 10);
+    assert_eq!(name(&mut h, top), "minecraft:twisting_vines");
+    destroy_block(h.world(), CELL);
+    assert_eq!(name(&mut h, top), "minecraft:air");
+    ticks(&mut h, 10);
+    assert_eq!(name(&mut h, top), "minecraft:water");
+}
+
+/// Armour takes its share of a falling tip.
+#[test]
+fn armour_softens_a_falling_spike() {
+    let mut h = server();
+    let cell = FEET.floor().as_ivec3();
+    let full = health(&mut h);
+    let player = h.player;
+    let chestplate = crate::item::test_support::stack("minecraft:diamond_chestplate", 1);
+    let mut armour = h.world().get_mut::<ArmourInventory>(player).unwrap();
+    armour.set_chestplate(chestplate).unwrap();
+    let root = hang_spikes(&mut h, cell);
+    set_block(h.world(), root, *AIR, false);
+    ticks(&mut h, 40);
+    let lost = full - health(&mut h);
+    assert!(lost > 0.0 && lost < 6.0, "{lost}");
+}
+
+/// A leaf whose planned tick a restart dropped comes back up: a flat one at a
+/// change beside it, one left halfway under the next player.
+#[test]
+fn a_leaf_left_tilted_comes_back_up() {
+    let mut h = server();
+    let leaf = FEET.floor().as_ivec3();
+    let soil = state("minecraft:grass_block", &json!({}));
+    set_block(h.world(), leaf - IVec3::Y, soil, false);
+    let tilted = |tilt: &str| {
+        state(
+            "minecraft:big_dripleaf",
+            &json!({"big_dripleaf_head": true, "big_dripleaf_tilt": tilt}),
+        )
+    };
+    let tilt = |h: &mut Replay| value(h, leaf, "big_dripleaf_tilt");
+    write_block(h.world(), leaf, tilted("full_tilt"), false);
+    ticks(&mut h, 110);
+    assert_eq!(tilt(&mut h), "full_tilt", "nothing touched it");
+    set_block(h.world(), leaf + IVec3::X, *STONE, false);
+    ticks(&mut h, 100);
+    assert_eq!(tilt(&mut h), "none");
+
+    write_block(h.world(), leaf, tilted("partial_tilt"), false);
+    let player = h.player;
+    let on_leaf = FEET + DVec3::Y * (0.8125 + PLAYER_EYE_HEIGHT);
+    h.world().get_mut::<Position>(player).unwrap().0 = on_leaf;
+    h.world().get_mut::<PlayerInput>(player).unwrap().on_ground = true;
+    ticks(&mut h, 1);
+    h.world().get_mut::<PlayerInput>(player).unwrap().on_ground = false;
+    ticks(&mut h, 10);
+    assert_eq!(tilt(&mut h), "full_tilt");
+    ticks(&mut h, 100);
+    assert_eq!(tilt(&mut h), "none");
+}
+
+/// A column a hundred blocks long does not become a hundred actors at once, and
+/// a field of scaffolding without its floor leaves 256 items a tick.
+#[test]
+fn long_columns_and_large_scaffolds_come_down_over_several_ticks() {
+    let mut h = server();
+    let root = CELL + IVec3::Y * 110;
+    let middle = state(
+        "minecraft:pointed_dripstone",
+        &json!({"hanging": true, "dripstone_thickness": "middle"}),
+    );
+    write_block(h.world(), root, *STONE, false);
+    let segments = (1..=100).map(|down| root - IVec3::Y * down);
+    for at in segments.clone() {
+        write_block(h.world(), at, middle, false);
+    }
+    set_block(h.world(), root, *AIR, false);
+    let world = h.world();
+    assert_eq!(world.query::<&FallingBlock>().iter(world).count(), 64);
+    ticks(&mut h, 2);
+    for at in segments {
+        assert_eq!(name(&mut h, at), "minecraft:air", "{at}");
+    }
+
+    let block = "minecraft:scaffolding";
+    // As far from what held them as scaffolding gets: all go at one check.
+    let checked = state(block, &json!({"stability": 6, "stability_check": true}));
+    let field = (0..17).flat_map(|x| (0..17).map(move |z| IVec3::new(x, 0, z)));
+    for at in field.clone() {
+        write_block(h.world(), at, checked, false);
+    }
+    for at in field {
+        scaffold::changed(h.world(), at);
+    }
+    ticks(&mut h, scaffold::CHECK_TICKS);
+    assert_eq!(dropped(&mut h, block), 256);
+    ticks(&mut h, 1);
+    assert_eq!(dropped(&mut h, block), 17 * 17);
 }

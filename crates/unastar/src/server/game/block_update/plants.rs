@@ -16,17 +16,16 @@
 //!
 //! What no sweep covers, and is therefore ours: the blocks chorus stands on,
 //! the soils of the big dripleaf (those measured for azaleas), a full face as
-//! what holds the others, and the light a mushroom needs.
+//! what holds the others ([`full_face_holds`]), and the light a mushroom needs.
+//! Kelp and seagrass that already stand somewhere stay on anything solid, where
+//! the Bedrock-style generator puts them; a player needs a full face for them.
 
 use glam::IVec3;
 
 use super::spikes;
-use super::support::{Face, face_covered, soil_holds};
+use super::support::{Face, full_face_holds, soil_holds};
 use crate::entity::systems::BlockSource;
 use crate::registry::block::{BlockEntry, BlockId, StateValue};
-
-/// The whole of a block's face.
-pub(crate) const FULL_FACE: [f64; 4] = [0.0, 1.0, 0.0, 1.0];
 
 /// A mushroom off its own soils stays where the light is below this (Java
 /// Edition's limit; BDS keeps one on stone in the dark and not in daylight).
@@ -42,6 +41,10 @@ pub(crate) enum Rule {
         face: Face,
         or_itself: bool,
     },
+    /// Kelp or seagrass: something solid below, or one of the two.
+    WaterPlant,
+    /// A coral plant: any block below. [`super::coral`] looks at it.
+    Coral,
     /// One of `blocks` on `face`.
     On {
         face: Face,
@@ -86,7 +89,8 @@ fn bit(entry: &BlockEntry, state: u32, property: &str) -> bool {
 /// The rule of `state`, if the block has one of its own.
 pub(crate) fn rule(entry: &BlockEntry, state: u32) -> Option<Rule> {
     Some(match entry.block_id() {
-        BlockId::KELP | BlockId::TWISTING_VINES => Rule::FullFace {
+        BlockId::KELP => Rule::WaterPlant,
+        BlockId::TWISTING_VINES => Rule::FullFace {
             face: Face::Down,
             or_itself: true,
         },
@@ -97,10 +101,7 @@ pub(crate) fn rule(entry: &BlockEntry, state: u32) -> Option<Rule> {
         BlockId::SEAGRASS => match text(entry, state, "sea_grass_type") {
             Some("double_top") => Rule::TallSeagrass { upper: true },
             Some("double_bot") => Rule::TallSeagrass { upper: false },
-            _ => Rule::FullFace {
-                face: Face::Down,
-                or_itself: false,
-            },
+            _ => Rule::WaterPlant,
         },
         // It faces away from the block it grows on.
         BlockId::SHELF_MUSHROOM => Rule::FullFace {
@@ -138,6 +139,7 @@ pub(crate) fn rule(entry: &BlockEntry, state: u32) -> Option<Rule> {
         BlockId::POINTED_DRIPSTONE | BlockId::SULFUR_SPIKE => Rule::Spike {
             hanging: spikes::hangs(entry, state),
         },
+        _ if entry.string_id.ends_with("_coral") => Rule::Coral,
         _ => return None,
     })
 }
@@ -165,7 +167,17 @@ fn is_opaque(blocks: &impl BlockSource, state: u32) -> bool {
 pub(crate) fn full_face(blocks: &impl BlockSource, pos: IVec3, face: Face) -> bool {
     blocks
         .block_at(pos + face.offset())
-        .is_none_or(|holder| face_covered(holder, face.opposite(), FULL_FACE))
+        .is_none_or(|holder| full_face_holds(blocks, holder, face.opposite()))
+}
+
+/// Whether a water plant stands on the block at `below`: one that stops
+/// movement, or another water plant.
+fn water_plant_stands(blocks: &impl BlockSource, below: IVec3) -> bool {
+    is_one_of(blocks, below, &[BlockId::KELP, BlockId::SEAGRASS])
+        || blocks
+            .block_at(below)
+            .and_then(|floor| blocks.registry().get_by_runtime_id(floor))
+            .is_some_and(|floor| floor.data.blocks_motion)
 }
 
 impl Rule {
@@ -177,6 +189,7 @@ impl Rule {
             // when a piston moves it (`pistons/pistons_blocks.json`): only the
             // log's side counts here, which is what a player can change.
             Self::Cocoa { face } => from == face,
+            Self::Coral => false,
             _ => true,
         }
     }
@@ -201,7 +214,8 @@ impl Rule {
                 pos + face.offset(),
                 &[BlockId::JUNGLE_LOG, BlockId::JUNGLE_WOOD],
             ),
-            Self::Anything => blocks
+            Self::WaterPlant => water_plant_stands(blocks, below),
+            Self::Anything | Self::Coral => blocks
                 .block_at(below)
                 .is_none_or(|state| blocks.registry().block_id(state) != Some(BlockId::AIR)),
             Self::MossTop => {
@@ -236,7 +250,7 @@ impl Rule {
                     (entry.min_state_id..=entry.max_state_id).contains(&other)
                         && text(entry, other, "sea_grass_type") == Some(half)
                 });
-                whole && (upper || full_face(blocks, pos, Face::Down))
+                whole && (upper || water_plant_stands(blocks, below))
             }
             Self::Spike { hanging } => spikes::holds(blocks, pos, entry, hanging),
         }

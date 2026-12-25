@@ -9,6 +9,7 @@
 //! Edition's rules fill in the rest: a full face holds a spike, two tips that
 //! meet become `merge`, and a hanging column falls when it loses its hold.
 
+use bevy_ecs::prelude::World;
 use glam::IVec3;
 
 use super::plants::full_face;
@@ -100,6 +101,20 @@ fn thickness(
 pub(crate) fn shaped(blocks: &impl BlockSource, pos: IVec3, entry: &BlockEntry, state: u32) -> u32 {
     let merged = entry.state_value(state, "dripstone_thickness") == Some(StateValue::Str("merge"));
     thickness(blocks, pos, entry, state, merged)
+}
+
+/// The check due at `pos`, planned where a long column stopped falling
+/// (`MAX_FALLING_SEGMENTS`): the change above it is told again. Whether the
+/// block is a spike.
+pub(crate) fn check(world: &mut World, pos: IVec3, entry: &BlockEntry, state: u32) -> bool {
+    if !is_spike(entry) {
+        return false;
+    }
+    let hanging = hangs(entry, state);
+    if !holds(&*world, pos, entry, hanging) {
+        super::world_changed(world, pos + root(hanging).offset(), false);
+    }
+    true
 }
 
 /// The spike a player looking at `pitch` places at `pos`: pointing up when it

@@ -79,6 +79,7 @@ pub fn armour_wears_from(cause: ActorDamageCause) -> bool {
             | ActorDamageCause::Thorns
             | ActorDamageCause::FallingBlock
             | ActorDamageCause::Anvil
+            | ActorDamageCause::Stalactite
     )
 }
 

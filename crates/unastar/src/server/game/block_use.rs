@@ -373,6 +373,18 @@ pub(crate) fn used(world: &mut World, player: Entity, pos: IVec3) -> Option<bool
     None
 }
 
+/// Whether the block at `pos` waits for a tick. Goes through everything that
+/// waits: for rare questions.
+pub(crate) fn is_scheduled(world: &World, pos: IVec3) -> bool {
+    world
+        .get_resource::<ScheduledBlocks>()
+        .is_some_and(|scheduled| scheduled.due.values().any(|due| due.contains(&pos)))
+}
+
+/// Most scaffolding checked in one tick. Each may leave an item or a falling
+/// block, so a large scaffold coming down is spread over the ticks after it.
+const MAX_SCAFFOLD_CHECKS: usize = 256;
+
 /// Pops pressed buttons back up when their time is up and runs the due checks
 /// of coral and scaffolding (exclusive: edits chunks). Runs once per server
 /// tick.
@@ -384,10 +396,20 @@ pub(crate) fn tick_scheduled_blocks(world: &mut World) {
         let later = scheduled.due.split_off(&(now + 1));
         std::mem::replace(&mut scheduled.due, later)
     };
+    let mut scaffolds = std::collections::HashSet::new();
     for pos in due.into_values().flatten() {
         let Some((entry, state)) = entry_at(world, pos) else {
             continue;
         };
+        if entry.block_id() == BlockId::SCAFFOLDING {
+            if !scaffolds.insert(pos) {
+                continue;
+            }
+            if scaffolds.len() > MAX_SCAFFOLD_CHECKS {
+                schedule(world, pos, 1);
+                continue;
+            }
+        }
         if super::block_update::check_due(world, pos, &entry, state) {
             continue;
         }

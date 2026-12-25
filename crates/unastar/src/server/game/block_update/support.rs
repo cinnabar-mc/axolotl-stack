@@ -20,7 +20,9 @@
 //! [`super::plants`].
 
 use glam::IVec3;
-use unastar_data::block_updates::{HolderRule, plant_soil_states, plant_soils, support_holders};
+use unastar_data::block_updates::{
+    HolderRule, full_face_holders, plant_soil_states, plant_soils, support_holders,
+};
 
 use super::plants::{Rule, rule};
 use crate::entity::systems::BlockSource;
@@ -453,7 +455,6 @@ pub(crate) fn needs(entry: &BlockEntry, state: u32) -> Needs {
         | BlockId::CAVE_VINES_BODY_WITH_BERRIES
         | BlockId::CAVE_VINES_HEAD_WITH_BERRIES
         | BlockId::PALE_HANGING_MOSS => return class_on(Face::Up, None, None, None),
-        _ if id.ends_with("_coral") => return class_on(Face::Down, None, None, None),
         _ => {}
     }
     soil_plant(id).map_or(Needs::Nothing, |plant| Needs::Soil { plant })
@@ -675,13 +676,42 @@ pub(crate) fn holds(
     match class.rule {
         HolderRule::Present => entry.block_id() != BlockId::AIR,
         HolderRule::Collision => block_collision_aabbs(holder).next().is_some(),
-        HolderRule::FaceFull => face_covered(holder, face, [0.0, 1.0, 0.0, 1.0]),
-        HolderRule::FaceCentre => face_covered(
-            holder,
-            face,
-            [7.0 / 16.0, 9.0 / 16.0, 7.0 / 16.0, 9.0 / 16.0],
-        ),
+        HolderRule::FaceFull => {
+            is_scaffold_top(entry, face) || face_covered(holder, face, [0.0, 1.0, 0.0, 1.0])
+        }
+        HolderRule::FaceCentre => {
+            is_scaffold_top(entry, face)
+                || face_covered(
+                    holder,
+                    face,
+                    [7.0 / 16.0, 9.0 / 16.0, 7.0 / 16.0, 9.0 / 16.0],
+                )
+        }
     }
+}
+
+/// The top of scaffolding holds what needs a face, though it has no collision
+/// box (`surfaces.json`: torches, rails, lanterns, dust, not cakes or signs).
+fn is_scaffold_top(entry: &BlockEntry, face: Face) -> bool {
+    face == Face::Up && entry.block_id() == BlockId::SCAFFOLDING
+}
+
+/// Whether `holder` holds what needs the whole of its `face`: its box covers
+/// that, or BDS holds every such block there all the same
+/// ([`full_face_holders`]: mud, soul sand, ...).
+pub(crate) fn full_face_holds(blocks: &impl BlockSource, holder: u32, face: Face) -> bool {
+    let side = match face {
+        Face::Up => "down",
+        Face::Down => "up",
+        _ => "east",
+    };
+    face_covered(holder, face, [0.0, 1.0, 0.0, 1.0])
+        || blocks
+            .registry()
+            .get_by_runtime_id(holder)
+            .is_some_and(|entry| {
+                is_scaffold_top(entry, face) || full_face_holders(side).contains(&entry.string_id)
+            })
 }
 
 /// Whether `state` of `entry` has every measured property value of `states`

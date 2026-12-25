@@ -16,9 +16,9 @@ use crate::registry::block::StateValue;
 
 /// An in-memory world on the sweep's superflat floor (grass at y = -1,
 /// dirt below) that records what block updates pop.
-struct Cell {
+pub(super) struct Cell {
     blocks: TestBlocks,
-    popped: Vec<(IVec3, u32)>,
+    pub(super) popped: Vec<(IVec3, u32)>,
     /// The light everywhere. Dark unless a test says otherwise: BDS had not
     /// lit a cell again when the blocks set in it were looked at (a mushroom
     /// set in place of a dirt block still stood on dirt).
@@ -26,7 +26,7 @@ struct Cell {
 }
 
 impl Cell {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let mut blocks = TestBlocks::floor("minecraft:grass_block", -1);
         for y in [-2, -3] {
             for x in -4..=4 {
@@ -44,14 +44,14 @@ impl Cell {
 
     /// Set `state` at `pos`, with the block update a placement triggers when
     /// `physics`.
-    fn set(&mut self, pos: IVec3, state: u32, physics: bool) {
+    pub(super) fn set(&mut self, pos: IVec3, state: u32, physics: bool) {
         self.write(pos, state);
         if physics {
             changed(self, pos, true);
         }
     }
 
-    fn get(&self, pos: IVec3) -> u32 {
+    pub(super) fn get(&self, pos: IVec3) -> u32 {
         self.block_at(pos).unwrap()
     }
 }
@@ -450,8 +450,9 @@ fn attached_blocks_stay_on_the_holders_bds_keeps_them_on() {
         }
         for case in row[3].as_array().unwrap() {
             let holder = state(case[0].as_str().unwrap(), &case[1]);
-            // A gravity block as holder varies with its own fall.
-            if falls(holder) {
+            // A gravity block as holder varies with its own fall; scaffolding
+            // stood on its floor.
+            if falls(holder) && case[0] != "minecraft:scaffolding" {
                 skipped += 1;
                 continue;
             }
@@ -598,7 +599,7 @@ fn unmodelled_support(block: &str) -> Option<&'static str> {
         "cactus" | "reeds" | "frog_spawn" | "pitcher_crop" | "bed" | "straw_bed" | "grindstone"
         | "wall_banner" | "chalkboard" => "not modelled",
         // `live_tests` replays the death of coral.
-        _ if name.ends_with("_coral") => "goes or dies some ticks after a change",
+        _ if name.ends_with("_coral") => "goes or dies five ticks after a change",
         _ => return None,
     })
 }

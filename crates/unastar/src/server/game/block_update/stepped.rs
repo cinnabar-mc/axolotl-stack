@@ -7,7 +7,9 @@
 //! (`redstone/redstone_dust_blocks.json`): the leaf moves on by its own ticks.
 //!
 //! - A leaf somebody stands on shakes, tilts halfway, then drops them (it has no
-//!   collision then) and comes back up.
+//!   collision then) and comes back up. A leaf left tilted by a restart or an
+//!   unloaded chunk, which drop the planned ticks, goes on when somebody touches
+//!   it, a flat one also at a change beside it.
 //! - Ore lights when a player hits or clicks it, or when a player who does not
 //!   sneak or a mob walks on it; a random tick turns it dark again
 //!   (`random_ticks`).
@@ -15,13 +17,13 @@
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 
-use super::world_changed;
+use super::{NEIGHBOURS, world_changed};
 use crate::entity::components::{GameMode, OnGround, Player, PlayerInput, PlayerState, Position};
 use crate::entity::mob::MobKind;
 use crate::entity::mob::state::Dead;
 use crate::entity::systems::BlockSource;
 use crate::registry::block::{BlockEntry, BlockId, StateValue};
-use crate::server::game::block_use::schedule;
+use crate::server::game::block_use::{is_scheduled, schedule};
 use crate::server::game::blocks::write_block;
 use crate::server::game::types::BlockRegistryResource;
 
@@ -114,6 +116,11 @@ pub(crate) fn step_on_blocks(world: &mut World) {
             continue;
         }
         let pos = (feet - DVec3::Y * UNDERFOOT).floor().as_ivec3();
+        // A flat leaf has no collision: they stand in it.
+        let inside = feet.floor().as_ivec3();
+        if inside != pos {
+            resume(world, inside, "full_tilt");
+        }
         let Some(state) = world.block_at(pos) else {
             continue;
         };
@@ -129,11 +136,49 @@ pub(crate) fn step_on_blocks(world: &mut World) {
     }
 }
 
-/// Start the leaf `state` at `pos` shaking, if it is one that lies still.
+/// A change at `pos`: a flat leaf there or beside it that waits for no tick
+/// comes back up.
+pub(crate) fn changed(world: &mut World, pos: IVec3) {
+    resume(world, pos, "full_tilt");
+    for offset in NEIGHBOURS {
+        resume(world, pos + offset, "full_tilt");
+    }
+}
+
+/// Plan the next tick of the leaf at `pos` if it is at `stage` and none is
+/// planned.
+fn resume(world: &mut World, pos: IVec3, stage: &str) {
+    let tilted = world.block_at(pos).is_some_and(|state| {
+        world.registry().is(state, BlockId::BIG_DRIPLEAF)
+            && world
+                .registry()
+                .get_by_runtime_id(state)
+                .is_some_and(|leaf| tilt_of(leaf, state) == Some(stage))
+    });
+    if tilted
+        && !is_scheduled(world, pos)
+        && let Some((_, ticks, _)) = TILTS.iter().find(|(at, ..)| *at == stage)
+    {
+        schedule(world, pos, *ticks);
+    }
+}
+
+fn tilt_of(leaf: &BlockEntry, state: u32) -> Option<&'static str> {
+    match leaf.state_value(state, TILT)? {
+        StateValue::Str(tilt) => Some(tilt),
+        _ => None,
+    }
+}
+
+/// Start the leaf `state` at `pos` shaking if it lies still, or let it go on if
+/// it was left halfway.
 fn tilt(world: &mut World, pos: IVec3, state: u32) {
+    for stage in ["unstable", "partial_tilt"] {
+        resume(world, pos, stage);
+    }
     let next = world.registry().get_by_runtime_id(state).and_then(|leaf| {
         let still = leaf.state_value(state, "big_dripleaf_head") == Some(StateValue::Byte(1))
-            && leaf.state_value(state, TILT) == Some(StateValue::Str("none"));
+            && tilt_of(leaf, state) == Some("none");
         let (first, ..) = TILTS[0];
         still
             .then(|| leaf.with_state_value(state, TILT, StateValue::Str(first)))
@@ -153,7 +198,7 @@ pub(crate) fn check(world: &mut World, pos: IVec3, entry: &BlockEntry, state: u3
     }
     let stage = TILTS
         .iter()
-        .position(|&(stage, ..)| entry.state_value(state, TILT) == Some(StateValue::Str(stage)));
+        .position(|&(stage, ..)| tilt_of(entry, state) == Some(stage));
     let Some(stage) = stage else {
         return true;
     };

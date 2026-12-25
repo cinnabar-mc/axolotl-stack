@@ -1003,11 +1003,15 @@ fn apply_break_block(world: &mut World, breaking_player: Entity, x: i32, y: i32,
     // A container hands its contents over before its actor goes with the block.
     let broken = super::containers::breaking(world, IVec3::new(x, y, z));
 
-    // Set block to air
+    // Air takes its place, or the water it stood in.
+    let layer = layer_at(world, IVec3::new(x, y, z)).unwrap_or(*blocks::AIR);
+    let left = world
+        .get_resource::<super::types::BlockRegistryResource>()
+        .map_or(*blocks::AIR, |registry| {
+            super::liquids::stored(&registry.0, original_block_id, layer, *blocks::AIR).0
+        });
     if let Some(mut chunk_data) = world.get_mut::<crate::world::ecs::ChunkData>(chunk_entity) {
-        chunk_data
-            .inner
-            .set_block(local_x, local_y, local_z, *blocks::AIR);
+        chunk_data.inner.set_block(local_x, local_y, local_z, left);
     } else {
         return;
     }
@@ -1022,13 +1026,13 @@ fn apply_break_block(world: &mut World, breaking_player: Entity, x: i32, y: i32,
         chunk_entity,
         block_pos: IVec3::new(x, y, z),
         old_block: original_block_id,
-        new_block: *blocks::AIR,
+        new_block: left,
     });
 
     world.write_message(BlockBroadcastEvent {
         chunk_entity,
         block_pos: IVec3::new(x, y, z),
-        new_block: *blocks::AIR,
+        new_block: left,
     });
 
     super::falling::schedule_gravity_checks(world, IVec3::new(x, y, z));

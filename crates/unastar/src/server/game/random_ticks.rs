@@ -532,7 +532,8 @@ impl UpdateTarget for Live<'_> {
     }
 
     fn pop(&mut self, pos: IVec3, state: u32) {
-        super::blocks::pop_block(self.0, pos, state);
+        super::blocks::pop_unheld_block(self.0, pos, state);
+        super::block_update::settle(self.0, pos, false);
     }
 }
 

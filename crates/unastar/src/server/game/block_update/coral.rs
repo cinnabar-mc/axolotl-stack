@@ -6,7 +6,8 @@
 //!   one whose last water goes, after a draw from [`DRY_TICKS`]. Set beside
 //!   water it is not looked at until a neighbour changes.
 //! - A coral plant set in the open stays as it is until a neighbour changes,
-//!   and is dead [`PLANT_TICKS`] after that.
+//!   and is dead [`PLANT_TICKS`] after that. A plant that lost its floor, dead
+//!   or alive, breaks at the same check (`support.json`).
 //! - A fan brings its own water when it is set (`liquids::stored`) and dies
 //!   only when that is taken from it.
 //!
@@ -17,10 +18,10 @@
 use bevy_ecs::prelude::World;
 use glam::IVec3;
 
-use super::NEIGHBOURS;
-use crate::registry::block::{BlockEntry, LiquidKind};
+use super::{NEIGHBOURS, support};
+use crate::registry::block::{BlockEntry, BlockId, LiquidKind};
 use crate::server::game::block_use::schedule;
-use crate::server::game::blocks::{block_at, layer_at, set_block};
+use crate::server::game::blocks::{block_at, layer_at, pop_unheld_block, set_block};
 use crate::server::game::types::BlockRegistryResource;
 
 /// Ticks after a live coral block is placed out of water (by a player, set
@@ -41,81 +42,103 @@ pub(crate) const DRY_TICKS: std::ops::RangeInclusive<u64> = 54..=184;
 /// `liquids/liquids_logged.json`. Fans, whose water no sweep took, use it too.
 pub(crate) const PLANT_TICKS: u64 = 5;
 
-/// The forms of live coral.
+/// What a coral block is to these checks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Live {
+enum Coral {
+    /// A live block.
     Block,
-    /// A plant or a fan, which can hold water itself.
-    Plant,
+    /// A plant, which also needs its floor.
+    Plant { live: bool },
+    /// A live fan.
+    Fan,
 }
 
-fn live(entry: &BlockEntry) -> Option<Live> {
+fn coral(entry: &BlockEntry) -> Option<Coral> {
     let name = entry.string_id.strip_prefix("minecraft:")?;
-    if name.starts_with("dead_") {
+    let live = !name.starts_with("dead_");
+    if name.ends_with("_coral") {
+        Some(Coral::Plant { live })
+    } else if !live {
         None
     } else if name.ends_with("_coral_block") {
-        Some(Live::Block)
-    } else if ["_coral", "_coral_fan", "_coral_wall_fan"]
-        .iter()
-        .any(|form| name.ends_with(form))
-    {
-        Some(Live::Plant)
+        Some(Coral::Block)
+    } else if name.ends_with("_coral_fan") || name.ends_with("_coral_wall_fan") {
+        Some(Coral::Fan)
     } else {
         None
     }
 }
 
-/// The live coral at `pos` that no water touches.
-fn dry(world: &World, pos: IVec3) -> Option<Live> {
+fn coral_at(world: &World, pos: IVec3) -> Option<Coral> {
     let state = block_at(world, (pos.x, pos.y, pos.z))?;
     let registry = &world.get_resource::<BlockRegistryResource>()?.0;
-    let live = live(registry.get_by_runtime_id(state)?)?;
+    coral(registry.get_by_runtime_id(state)?)
+}
+
+/// Whether water keeps the coral at `pos` alive: in it, or beside it as a
+/// block, inside a block, or frozen (what ice does to coral on BDS is not
+/// measured).
+fn is_wet(world: &World, pos: IVec3) -> bool {
+    let Some(registry) = world.get_resource::<BlockRegistryResource>() else {
+        return true;
+    };
     let is_water = |state: u32| {
         registry
+            .0
             .liquid_state(state)
             .is_some_and(|liquid| liquid.kind == LiquidKind::Water)
     };
-    let wet = NEIGHBOURS.iter().any(|offset| {
-        let at = pos + *offset;
-        block_at(world, (at.x, at.y, at.z)).is_some_and(is_water)
-            || layer_at(world, at).is_some_and(is_water)
-    }) || layer_at(world, pos).is_some_and(is_water);
-    (!wet).then_some(live)
+    layer_at(world, pos).is_some_and(is_water)
+        || NEIGHBOURS.iter().any(|offset| {
+            let at = pos + *offset;
+            block_at(world, (at.x, at.y, at.z))
+                .is_some_and(|state| is_water(state) || registry.0.is(state, BlockId::ICE))
+                || layer_at(world, at).is_some_and(is_water)
+        })
 }
 
 /// The block at `pos` changed (`placed`: a block was set there; otherwise it
-/// went, or only the water in it did): plan the checks of the live coral there
-/// and beside it that is now dry.
+/// went, or only the water in it did): plan the checks of the coral there and
+/// beside it. A plant is always checked, for its floor.
 pub(crate) fn changed(world: &mut World, pos: IVec3, placed: bool) {
-    match dry(world, pos) {
-        Some(Live::Block) if placed => schedule(world, pos, PLACED_TICKS),
-        Some(Live::Plant) if !placed => schedule(world, pos, PLANT_TICKS),
+    match coral_at(world, pos) {
+        Some(Coral::Block) if placed && !is_wet(world, pos) => schedule(world, pos, PLACED_TICKS),
+        Some(Coral::Plant { live: true } | Coral::Fan) if !placed && !is_wet(world, pos) => {
+            schedule(world, pos, PLANT_TICKS);
+        }
         _ => {}
     }
     for offset in NEIGHBOURS {
         let at = pos + offset;
-        let ticks = match dry(world, at) {
-            None => continue,
-            Some(Live::Plant) => PLANT_TICKS,
-            Some(Live::Block) => {
+        let ticks = match coral_at(world, at) {
+            Some(Coral::Plant { .. }) => PLANT_TICKS,
+            Some(Coral::Fan) if !is_wet(world, at) => PLANT_TICKS,
+            Some(Coral::Block) if !is_wet(world, at) => {
                 use rand::Rng;
                 world
                     .get_resource_or_init::<crate::entity::EntityRandom>()
                     .0
                     .gen_range(DRY_TICKS)
             }
+            _ => continue,
         };
         schedule(world, at, ticks);
     }
 }
 
-/// The check due at `pos`, where `state` of `entry` stands: live coral still
-/// dry becomes its dead form. Whether the block is live coral.
+/// The check due at `pos`, where `state` of `entry` stands: a plant without a
+/// floor breaks, and other live coral still dry becomes its dead form. Whether
+/// the block is coral that has checks.
 pub(crate) fn check(world: &mut World, pos: IVec3, entry: &BlockEntry, state: u32) -> bool {
-    if live(entry).is_none() {
+    let Some(coral) = coral(entry) else {
         return false;
+    };
+    if matches!(coral, Coral::Plant { .. }) && !support::stays(&*world, pos, entry, state) {
+        pop_unheld_block(world, pos, state);
+        super::world_changed(world, pos, false);
+        return true;
     }
-    if dry(world, pos).is_some() {
+    if coral != (Coral::Plant { live: false }) && !is_wet(world, pos) {
         let dead = entry.string_id.replacen("minecraft:", "minecraft:dead_", 1);
         let dead = world
             .get_resource::<BlockRegistryResource>()
