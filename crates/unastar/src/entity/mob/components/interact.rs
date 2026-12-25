@@ -8,7 +8,7 @@ use thiserror::Error;
 use unastar_data::actor_components::body::{
     self, CopperEventType, FilterSubject, InteractVibrationType, ParticleType,
 };
-use unastar_rules::filter::Filter;
+use unastar_rules::filter::{BuiltinTest, Filter, Subject};
 
 use super::common::{
     FilterError, ItemMatcher, ItemNameError, SelfEvent, UnknownLootTable, filter, insert,
@@ -16,6 +16,7 @@ use super::common::{
 };
 use crate::entity::definition::{ComponentError, ComponentKindsBuilder, DefinitionError};
 use crate::entity::mob::constants;
+use crate::item::ItemStack;
 use crate::server::game::vibration::GameEvent;
 
 /// Why a `minecraft:interact` body cannot be compiled.
@@ -26,7 +27,7 @@ pub enum InteractError {
          events are not implemented"
     )]
     UnsupportedEffect,
-    #[error("interaction slot {0:?} is no inventory slot")]
+    #[error("interaction slot {0:?} is no inventory slot and not the body")]
     Slot(String),
     #[error("particle_on_start particle {0:?} has no measured particle id")]
     UnmeasuredParticle(ParticleType),
@@ -58,11 +59,14 @@ pub struct Interaction {
     pub transform_to_item: Option<ItemMatcher>,
     /// Durability the held item loses.
     pub hurt_item: i32,
-    /// The mob's inventory slot one held item goes into.
-    pub equip_slot: Option<usize>,
-    /// The mob's inventory slot emptied onto the ground, and how far above
-    /// the mob's feet.
-    pub drop_slot: Option<(usize, f32)>,
+    /// The mob's slot one held item goes into.
+    pub equip_slot: Option<WornSlot>,
+    /// The items its filter asks for in a player's hands: the body slot, which
+    /// has no list of its own, takes only these.
+    pub hand_items: Arc<[ItemMatcher]>,
+    /// The mob's slot emptied onto the ground, and how far above the mob's
+    /// feet.
+    pub drop_slot: Option<(WornSlot, f32)>,
     /// Health the mob gains (the iron golem's repair).
     pub health_amount: f32,
     /// The player gives the mob an item to hold, or takes it back
@@ -93,7 +97,25 @@ pub struct Interaction {
     pub(crate) vibration: Option<GameEvent>,
 }
 
+/// A slot of a mob a row names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WornSlot {
+    /// By its number, a slot of the mob's `minecraft:inventory`.
+    Inventory(usize),
+    /// `slot.armor.body` (`mob::gear::body`).
+    Body,
+}
+
 impl Interaction {
+    /// Whether `item` may go into the row's slot by what the row says.
+    pub fn equips(&self, item: &ItemStack) -> bool {
+        self.equip_slot != Some(WornSlot::Body)
+            || self
+                .hand_items
+                .iter()
+                .any(|wanted| wanted.matches(item.item_id(), item.damage))
+    }
+
     /// Whether the row is about an item changing hands.
     pub fn hands_over(&self) -> bool {
         self.give_item || self.take_item
@@ -136,10 +158,14 @@ pub fn register_component_kinds(
     builder: &mut ComponentKindsBuilder,
 ) -> Result<(), DefinitionError> {
     insert(builder, |b: body::Interact| {
+        let wears_out = b
+            .interactions
+            .iter()
+            .any(|row| row.repair_entity_item.slot.as_deref() == Some(BODY_ARMOUR_SLOT));
         let interactions = b
             .interactions
             .iter()
-            .filter(|row| !wears_body_armour(row))
+            .filter(|row| !(wears_out && wears_body_armour(row)))
             .map(compile_interaction)
             .collect::<Result<Vec<_>, _>>()?;
         Ok::<_, InteractError>(InteractConfig {
@@ -157,9 +183,9 @@ pub fn register_component_kinds(
     )
 }
 
-/// The wolf's rows that put on, take off and repair wolf armour. They are
-/// left out: no mob has a body armour slot yet, and how much damage the
-/// armour takes for the wolf is not measured.
+/// A row that puts on, takes off or repairs something on the mob's body. Those
+/// of the wolf, whose armour is repaired and so wears out, are left out: how
+/// much damage it takes for the wolf is not measured.
 fn wears_body_armour(row: &body::InteractionData) -> bool {
     [
         &row.equip_item_slot,
@@ -171,7 +197,7 @@ fn wears_body_armour(row: &body::InteractionData) -> bool {
     .any(|slot| slot == BODY_ARMOUR_SLOT)
 }
 
-/// The slot horse, llama and wolf armour is worn in.
+/// The slot horse, llama and wolf armour and harnesses are worn in.
 const BODY_ARMOUR_SLOT: &str = "slot.armor.body";
 
 /// Vanilla's interaction rows use only a subset of the published fields;
@@ -208,15 +234,12 @@ fn compile_interaction(row: &body::InteractionData) -> Result<Interaction, Inter
             .then(|| ItemMatcher::parse(&row.transform_to_item))
             .transpose()?,
         hurt_item: row.hurt_item,
-        equip_slot: row
-            .equip_item_slot
-            .as_deref()
-            .map(inventory_slot)
-            .transpose()?,
+        equip_slot: row.equip_item_slot.as_deref().map(worn_slot).transpose()?,
+        hand_items: hand_items(row)?,
         drop_slot: row
             .drop_item_slot
             .as_deref()
-            .map(inventory_slot)
+            .map(worn_slot)
             .transpose()?
             .map(|slot| (slot, row.drop_item_y_offset)),
         health_amount: row.health_amount as f32,
@@ -256,10 +279,32 @@ fn compile_interaction(row: &body::InteractionData) -> Result<Interaction, Inter
     })
 }
 
-/// An inventory slot a row names by its number.
-fn inventory_slot(slot: &str) -> Result<usize, InteractError> {
+/// The slot a row names: an inventory slot by its number, or the body.
+fn worn_slot(slot: &str) -> Result<WornSlot, InteractError> {
+    if slot == BODY_ARMOUR_SLOT {
+        return Ok(WornSlot::Body);
+    }
     slot.parse()
+        .map(WornSlot::Inventory)
         .map_err(|_| InteractError::Slot(slot.to_owned()))
+}
+
+/// The items `row`'s filter asks for in the hands of the player.
+fn hand_items(row: &body::InteractionData) -> Result<Arc<[ItemMatcher]>, InteractError> {
+    let Some(filter) = row.on_interact.filters.as_ref().map(filter).transpose()? else {
+        return Ok(Arc::from([]));
+    };
+    let mut names = Vec::new();
+    filter.for_each_test(&mut |test| {
+        if test.builtin() == Some(BuiltinTest::HasEquipment)
+            && test.subject == Subject::Other
+            && test.domain_str() == Some("hand")
+        {
+            names.extend(test.value.as_str().map(str::to_owned));
+        }
+    });
+    let items = names.iter().map(|name| ItemMatcher::parse(name));
+    Ok(items.collect::<Result<_, _>>()?)
 }
 
 /// The known particle ids; any other particle rejects the definition.
@@ -278,4 +323,25 @@ fn compile_particle(
         y_offset: data.particle_y_offset,
         towards_interactor: data.particle_offset_towards_interactor,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::item::test_support::stack;
+
+    /// The filter of the harness row passes with a harness in either hand, and
+    /// what goes on is the item in the main one: it must be a harness itself.
+    #[test]
+    fn the_body_slot_takes_only_what_its_row_names() {
+        let definition = unastar_data::actor_definitions::get("minecraft:happy_ghast").unwrap();
+        let group = &definition.component_groups["minecraft:adult_unharnessed"];
+        let body: body::Interact =
+            serde_json::from_value(group["minecraft:interact"].clone()).unwrap();
+        let row = compile_interaction(&body.interactions[0]).unwrap();
+        assert_eq!(row.equip_slot, Some(WornSlot::Body));
+        assert_eq!(row.hand_items.len(), 16);
+        assert!(row.equips(&stack("minecraft:pink_harness", 1)));
+        assert!(!row.equips(&stack("minecraft:diamond", 1)));
+    }
 }

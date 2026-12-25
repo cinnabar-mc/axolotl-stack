@@ -14,6 +14,9 @@
 //! own: an item the mob has taken and not put on yet, and a trade it owes for
 //! currency it kept. Without them a save in between would lose the item.
 //!
+//! A mob that wears something on its body ([`super::body`]) has it as a fifth
+//! entry of `Armor`.
+//!
 //! What the mob carries (`minecraft:inventory`) is the list `ChestItems`: an
 //! item compound with its `Slot` (Byte) per filled slot, and
 //! `InventoryVersion` (String) beside it. That is the form the Minecraft Wiki
@@ -26,6 +29,7 @@ use std::collections::HashMap;
 use bevy_ecs::prelude::*;
 use zuri_nbt::{NBTTag, tag};
 
+use super::body::BodyGear;
 use super::inventory::MobInventory;
 use super::{
     CanPickUpLoot, GearItem, GearSlot, MobEquipment, PendingEquip, spawn::roll_loot_pickup,
@@ -189,6 +193,22 @@ pub fn save(world: &World, mob: Entity) -> Vec<(&'static str, NBTTag)> {
             out.push(("SlotDropChances", list(chances)));
         }
     }
+    if let Some(BodyGear(worn)) = world.get::<BodyGear>(mob) {
+        let worn = item_nbt(&GearItem {
+            stack: worn.clone(),
+            picked_up: true,
+        });
+        let armour = out.iter_mut().find_map(|(name, tag)| match tag {
+            NBTTag::List(armour) if *name == "Armor" => Some(armour),
+            _ => None,
+        });
+        if let Some(armour) = armour {
+            armour.0.push(worn);
+        } else {
+            let bare = GearSlot::ARMOUR.map(|_| item_nbt(&GearItem::default()));
+            out.push(("Armor", list(bare.into_iter().chain([worn]))));
+        }
+    }
     if let Some(CanPickUpLoot(can)) = world.get::<CanPickUpLoot>(mob) {
         out.push(("canPickupItems", byte(*can)));
         out.push(("hasSetCanPickupItems", byte(true)));
@@ -290,13 +310,22 @@ pub fn restore(
     fields: &HashMap<String, NBTTag>,
 ) -> Result<(), GearDecodeError> {
     restore_inventory(world, mob, fields)?;
+    let mut worn = ItemStack::empty();
     let mut saved = Vec::new();
     for (name, slots) in [
         ("Mainhand", &[GearSlot::Mainhand][..]),
         ("Offhand", &[GearSlot::Offhand][..]),
         ("Armor", &GearSlot::ARMOUR[..]),
     ] {
-        if let Some(list) = items(fields, name, slots.len())? {
+        let body = match fields.get(name) {
+            Some(NBTTag::List(list)) if name == "Armor" => list.0.get(slots.len()),
+            _ => None,
+        };
+        if let Some(body) = body {
+            worn = read_item(world, body, name)?.0;
+        }
+        let expected = slots.len() + usize::from(body.is_some());
+        if let Some(list) = items(fields, name, expected)? {
             for (slot, tag) in slots.iter().zip(list) {
                 saved.push((*slot, read_item(world, tag, name)?));
             }
@@ -350,6 +379,9 @@ pub fn restore(
         world.entity_mut(mob).insert(OwesTrade);
     }
 
+    if !worn.is_empty() {
+        world.entity_mut(mob).insert(BodyGear(worn));
+    }
     let has_equipment = world.get::<MobEquipment>(mob).is_some();
     if has_equipment || !chances.is_empty() || saved.iter().any(|(_, (s, _))| !s.is_empty()) {
         let mut entity = world.entity_mut(mob);

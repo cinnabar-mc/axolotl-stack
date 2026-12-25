@@ -62,7 +62,19 @@ pub struct FloatWanderGoal {
     /// `must_reach`: a point the mob's box cannot fly straight to is not
     /// kept.
     pub must_reach: bool,
+    /// `navigate_around_surface`: how far, on x and z and on y, a point may be
+    /// from a solid block.
+    pub near_surface: Option<(i32, i32)>,
+    /// `additional_collision_buffer`: blocks of room around the mob's box at
+    /// the point.
+    pub buffer: Option<f64>,
+    /// `use_home_position_restriction`: no point out of `minecraft:home`.
+    pub keeps_home: bool,
 }
+
+/// Blocks of room `additional_collision_buffer` asks for. Provisional: Java
+/// Edition's happy ghast.
+const COLLISION_BUFFER: f64 = 1.0;
 
 impl FloatWanderGoal {
     /// A wander's length in whole ticks for a uniform draw `unit` in
@@ -80,14 +92,10 @@ fn compile_float_wander(b: body::BehaviorFloatWander) -> Result<FloatWanderGoal,
     if !(min >= 0.0 && max >= min) {
         return Err(FlightError::Duration { min, max });
     }
-    // The bat's values are the measured ones; anything else changes how
-    // points are chosen in ways no capture shows yet.
-    // `use_home_position_restriction` only restricts a mob with a
-    // `minecraft:home`, which no spawnable mob has (the component has no
-    // runtime kind).
+    // The bat's values are the measured ones; how the happy ghast's change
+    // the choice of points is provisional (`mob::ai::fly`), and what no vanilla
+    // mob authors is refused.
     for (unmeasured, field) in [
-        (b.navigate_around_surface, "navigate_around_surface"),
-        (b.additional_collision_buffer, "additional_collision_buffer"),
         (
             b.allow_navigating_through_liquids,
             "allow_navigating_through_liquids",
@@ -116,6 +124,11 @@ fn compile_float_wander(b: body::BehaviorFloatWander) -> Result<FloatWanderGoal,
         y_offset: f64::from(b.y_offset),
         duration_ticks: (min * TICKS_PER_SECOND, max * TICKS_PER_SECOND),
         must_reach: b.must_reach,
+        near_surface: b
+            .navigate_around_surface
+            .then(|| (surface(b.surface_xz_dist), surface(b.surface_y_dist))),
+        buffer: b.additional_collision_buffer.then_some(COLLISION_BUFFER),
+        keeps_home: b.use_home_position_restriction,
     })
 }
 
@@ -169,6 +182,11 @@ pub struct RandomFlyGoal {
 /// The farthest a random flight looks for a place, whatever a pack authors:
 /// as far as a path reaches.
 const MAX_FLIGHT_DIST: i32 = 16;
+
+/// How far a surface is looked for.
+fn surface(blocks: i32) -> i32 {
+    blocks.clamp(0, MAX_FLIGHT_DIST)
+}
 
 /// A published distance ("must be at least 1"), within what a path reaches.
 fn flight_dist(blocks: i32) -> i32 {
@@ -278,11 +296,26 @@ mod tests {
                 value: 0
             })
         ));
-        let mut surface = bat;
-        surface["navigate_around_surface"] = true.into();
+        let mut diver = bat;
+        diver["allow_navigating_through_liquids"] = true.into();
         assert!(matches!(
-            compile(surface),
-            Err(FlightError::Unmeasured("navigate_around_surface"))
+            compile(diver),
+            Err(FlightError::Unmeasured("allow_navigating_through_liquids"))
         ));
+    }
+
+    /// The happy ghast's options; the bat authors none of them.
+    #[test]
+    fn a_happy_ghast_keeps_near_surfaces_and_out_of_tight_places() {
+        let mut body = serde_json::json!({"float_duration": [2.0, 7.0], "random_reselect": true});
+        let bat = compile(body.clone()).unwrap();
+        assert_eq!((bat.near_surface, bat.buffer), (None, None));
+        body["navigate_around_surface"] = true.into();
+        body["additional_collision_buffer"] = true.into();
+        body["surface_xz_dist"] = 8.into();
+        body["surface_y_dist"] = 1_000_000.into();
+        let ghast = compile(body).unwrap();
+        assert_eq!(ghast.near_surface, Some((8, MAX_FLIGHT_DIST)));
+        assert_eq!(ghast.buffer, Some(COLLISION_BUFFER));
     }
 }

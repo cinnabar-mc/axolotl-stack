@@ -289,6 +289,7 @@ fn open_seats(count: usize) -> RideableConfig {
         interact_text: "".into(),
         on_enter: None,
         on_exit: None,
+        off_on_top: false,
     }
 }
 

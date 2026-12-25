@@ -71,6 +71,9 @@ pub struct RideableConfig {
     pub interact_text: Arc<str>,
     pub on_enter: Option<SelfEvent>,
     pub on_exit: Option<SelfEvent>,
+    /// Riders get off onto the middle of its top (`dismount_mode`
+    /// `on_top_center`), not beside it.
+    pub off_on_top: bool,
 }
 
 impl RideableConfig {
@@ -204,9 +207,11 @@ fn compile_seat(
 
 /// Compile a mob's or the player's seats.
 pub(crate) fn compile_rideable(b: body::Rideable) -> Result<RideableConfig, RidingError> {
-    if b.dismount_mode != DismountMode::Default {
-        return Err(RidingError::DismountMode(b.dismount_mode));
-    }
+    let off_on_top = match b.dismount_mode {
+        DismountMode::Default => false,
+        DismountMode::OnTopCenter => true,
+        DismountMode::LookDirection => return Err(RidingError::DismountMode(b.dismount_mode)),
+    };
     let seat_count = usize::try_from(b.seat_count)
         .ok()
         .filter(|count| *count <= crate::entity::riding::MAX_SEATS)
@@ -229,6 +234,7 @@ pub(crate) fn compile_rideable(b: body::Rideable) -> Result<RideableConfig, Ridi
         interact_text: Arc::from(b.interact_text.as_str()),
         on_enter: event(&b.on_rider_enter_event),
         on_exit: event(&b.on_rider_exit_event),
+        off_on_top,
     })
 }
 

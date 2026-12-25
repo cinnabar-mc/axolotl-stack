@@ -331,6 +331,7 @@ fn wing_beats_are_heard() {
         ("minecraft:bat", true),
         ("minecraft:bee", true),
         ("minecraft:chicken", true),
+        ("minecraft:parrot", true),
         ("minecraft:phantom", true),
         ("minecraft:cow", false),
         ("minecraft:vex", false),

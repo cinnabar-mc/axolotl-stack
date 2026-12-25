@@ -356,4 +356,5 @@ pub(crate) fn check_due(world: &mut World, pos: IVec3, entry: &BlockEntry, state
         || scaffold::check(world, pos, entry, state)
         || stepped::check(world, pos, entry, state)
         || spikes::check(world, pos, entry, state)
+        || super::dried_ghast::check(world, pos, entry, state)
 }

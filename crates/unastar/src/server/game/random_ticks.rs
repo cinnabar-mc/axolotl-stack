@@ -28,6 +28,7 @@
 //!   copper that is not younger)^2 (x 0.75 for fresh copper); copper
 //!   younger nearby holds it back.
 //! - Lit redstone ore goes dark (not measured: public references).
+//! - A dried ghast takes in water ([`super::dried_ghast`]).
 //! - Every other plant grows by [`super::growth`].
 //!
 //! Crops grow and grass spreads only in light ([`CROP_MIN_LIGHT`],
@@ -112,7 +113,8 @@ enum Rule {
     },
     /// Oxidised copper: counts as age 3 for its neighbours.
     Oxidised,
-    /// Ice, snow layers, fire and lava ([`LitTarget::world_tick`]).
+    /// Ice, snow layers, fire, lava and the dried ghast
+    /// ([`LitTarget::world_tick`]).
     World,
     /// Lit redstone ore and the dark ore it goes back to.
     LitOre {
@@ -154,7 +156,8 @@ impl Rules {
                         | "minecraft:snow_layer"
                         | "minecraft:fire"
                         | "minecraft:lava"
-                        | "minecraft:flowing_lava" => Rule::World,
+                        | "minecraft:flowing_lava"
+                        | "minecraft:dried_ghast" => Rule::World,
                         "minecraft:lit_redstone_ore" | "minecraft:lit_deepslate_redstone_ore" => {
                             registry
                                 .default_state_id_by_name(&id.replacen("lit_", "", 1))
@@ -622,6 +625,7 @@ impl LitTarget for Live<'_> {
             Some(BlockId::LAVA | BlockId::FLOWING_LAVA) => {
                 super::fire::lava_random_tick(self.0, pos, rng);
             }
+            Some(BlockId::DRIED_GHAST) => super::dried_ghast::random_tick(self.0, pos, state),
             _ => crate::world::weather::ground::melt(self.0, pos, state),
         }
     }

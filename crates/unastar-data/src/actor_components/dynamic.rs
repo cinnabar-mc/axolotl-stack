@@ -14,7 +14,9 @@ use super::generated::body::{
     ActorDamageCause, ActorDefinitionTrigger, BlockDescriptor, Color255RGBA, EquipmentSlot,
     FloatRange, GoalsControlFlags, ItemDescriptor, LevelSoundEvent, MolangValue, Vec3,
 };
-use super::mounts::{Buoyant, Equippable, HorseJumpStrength};
+use super::mounts::{
+    Buoyant, Equippable, FreeCameraControlled, HorseJumpStrength, VerticalMovementAction,
+};
 use super::provisional as p;
 use super::taming::{Healable, Sittable, Tameable, Trusting};
 use super::{ActorComponent, ComponentBody, FilterJson, decode};
@@ -408,6 +410,13 @@ pub struct BehaviorTempt {
     #[serde(default = "tempt_within_radius")]
     pub within_radius: f32,
 }
+
+/// `minecraft:behavior.float_tempt`: the fields of `minecraft:behavior.tempt`,
+/// for a mob that floats straight to the player. The published form has the same
+/// defaults; it leaves out `on_tempt_end`, which the happy ghast authors.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(transparent)]
+pub struct BehaviorFloatTempt(pub BehaviorTempt);
 
 /// `minecraft:breathable`.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -2426,6 +2435,7 @@ dynamic_bodies!(
     Attack,
     AttackCooldown,
     Balloonable,
+    BehaviorFloatTempt,
     BehaviorFollowTargetCaptain,
     BehaviorPanic,
     BehaviorSendEvent,
@@ -2451,6 +2461,7 @@ dynamic_bodies!(
     Explode,
     FlyingSpeed,
     FollowRange,
+    FreeCameraControlled,
     Genetics,
     GroupSize,
     Healable,
@@ -2513,5 +2524,6 @@ dynamic_bodies!(
     UnderwaterMovement,
     VariableMaxAutoStep,
     Variant,
+    VerticalMovementAction,
     WaterMovement,
 );

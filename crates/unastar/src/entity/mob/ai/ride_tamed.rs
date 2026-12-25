@@ -7,7 +7,8 @@
 //!   horseman would be on foot within seconds (provisional).
 //! - `minecraft:behavior.player_ride_tamed`: the driver's keys move the mount
 //!   (`mob::mounts::steer`): ahead and back, to both sides, and a jump that
-//!   was charged. The mount turns with the driver's view at once.
+//!   was charged. The mount turns with the driver's view at once. A mount that
+//!   floats is driven by `super::soar` instead.
 //!
 //! A driven mount is accelerated like a walking player, not like a walking
 //! mob: 0.98 of its speed on normal ground, less sideways and backwards. That
@@ -166,6 +167,9 @@ impl GoalContext<'_> {
             return;
         };
         self.nav.stop(self.movement);
+        if self.soar_tick(player, view) {
+            return;
+        }
         let (strafe, ahead) = keys(self.world, player, self.tick);
         let jump = self.charged_jump(player);
         self.states.mount.drive = Some(Drive {

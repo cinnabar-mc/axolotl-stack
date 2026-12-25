@@ -68,6 +68,7 @@ pub mod shearing;
 pub mod silverfish;
 pub mod skip;
 pub mod slime;
+pub mod soar;
 pub mod spawn_entity;
 pub mod spell;
 pub mod stats;
@@ -306,6 +307,7 @@ pub fn register_component_kinds(
     move_to_block::register_component_kinds(builder)?;
     deliver::register_component_kinds(builder)?;
     follow_mob::register_component_kinds(builder)?;
+    soar::register_component_kinds(builder)?;
     movement::register_component_kinds(builder)?;
     body::register_component_kinds(builder)?;
     blocks::register_component_kinds(builder)?;

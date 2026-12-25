@@ -15,6 +15,10 @@
 //! A client that predicts its mount reports the mount's position. It is
 //! compared with the server's, and a mount too far off is corrected with
 //! `CorrectPlayerMovePrediction` for the vehicle ([`correct_predictions`]).
+//!
+//! A `minecraft:free_camera_controlled` mount is driven the same way, through
+//! the air (`mob::ai::soar`); its jump key charges nothing and counts while it
+//! is held ([`holds_jump`]).
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
@@ -32,6 +36,7 @@ use crate::entity::components::{
 };
 use crate::entity::mob::ai::{set_flag, wire_actor_id};
 use crate::entity::mob::components::WasdControlled;
+use crate::entity::mob::components::soar::FreeCameraControlled;
 use crate::entity::riding::{Riders, Riding, mount_of, riders_of};
 
 /// Ticks without an input after which the driver's keys count as let go.
@@ -178,19 +183,33 @@ pub fn hear_drivers(
 /// The player that drives `mount`: the first rider, on a mount that heeds
 /// the keys.
 pub fn driver(world: &World, mount: Entity) -> Option<Entity> {
-    world.get::<WasdControlled>(mount)?;
+    let heeds = world.get::<WasdControlled>(mount).is_some()
+        || world.get::<FreeCameraControlled>(mount).is_some();
     riders_of(world, mount)
         .first()
         .copied()
-        .filter(|rider| world.get::<Player>(*rider).is_some())
+        .filter(|rider| heeds && world.get::<Player>(*rider).is_some())
+}
+
+/// Whether `driver` was heard of lately.
+fn is_heard(world: &World, driver: Entity, now: u64) -> bool {
+    world
+        .get::<Driving>(driver)
+        .is_some_and(|driving| now.saturating_sub(driving.heard) < STALE_TICKS)
+}
+
+/// Whether `driver` holds the jump key down.
+pub fn holds_jump(world: &World, driver: Entity, now: u64) -> bool {
+    is_heard(world, driver, now)
+        && world
+            .get::<Driving>(driver)
+            .is_some_and(|driving| driving.held_since.is_some())
 }
 
 /// The keys `driver` holds, `(strafe to the left, forward)`: together at most
 /// one long, whatever the client sends, and none from one that fell silent.
 pub fn keys(world: &World, driver: Entity, now: u64) -> (f32, f32) {
-    let heard = world
-        .get::<Driving>(driver)
-        .is_some_and(|driving| now.saturating_sub(driving.heard) < STALE_TICKS);
+    let heard = is_heard(world, driver, now);
     let Some(input) = world.get::<PlayerInput>(driver).filter(|_| heard) else {
         return (0.0, 0.0);
     };
@@ -205,7 +224,8 @@ pub fn keys(world: &World, driver: Entity, now: u64) -> (f32, f32) {
 pub struct Driven;
 
 /// System (exclusive, after riders got on and off): a mount shows
-/// `WASD_CONTROLLED` while somebody drives it.
+/// `WASD_CONTROLLED` while somebody drives it, a free camera one
+/// `WASD_FREE_CAMERA_CONTROLLED` (provisional: that BDS shows it then only).
 pub fn show_drivers(
     world: &mut World,
     ridden: &mut QueryState<(Entity, Has<Driven>), With<Riders>>,
@@ -224,7 +244,14 @@ pub fn show_drivers(
         } else {
             mount.remove::<Driven>();
         }
-        set_flag(&mut mount, actor_flags::WASD_CONTROLLED, drives);
+        let free = mount.contains::<FreeCameraControlled>();
+        let ground = drives && !free;
+        set_flag(&mut mount, actor_flags::WASD_CONTROLLED, ground);
+        set_flag(
+            &mut mount,
+            actor_flags::WASD_FREE_CAMERA_CONTROLLED,
+            drives && free,
+        );
     }
 }
 

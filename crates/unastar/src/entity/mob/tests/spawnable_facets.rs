@@ -68,6 +68,7 @@ const BEE: &str = "minecraft:bee";
 const ALLAY: &str = "minecraft:allay";
 const WARDEN: &str = "minecraft:warden";
 const PARROT: &str = "minecraft:parrot";
+const HAPPY_GHAST: &str = "minecraft:happy_ghast";
 const PHANTOM: &str = "minecraft:phantom";
 const SILVERFISH: &str = "minecraft:silverfish";
 const COW: &str = "minecraft:cow";
@@ -290,6 +291,7 @@ fn mobs_die_of_exactly_their_authored_health() {
         (ALLAY, 20.0),
         (WARDEN, 500.0),
         (PARROT, 6.0),
+        (HAPPY_GHAST, 20.0),
         (PHANTOM, 20.0),
         (WOLF, 8.0),
         (CAT, 10.0),
@@ -331,6 +333,7 @@ fn mobs_kept_in_lava_die_of_it() {
         PHANTOM,
         ALLAY,
         PARROT,
+        HAPPY_GHAST,
         HORSE,
         DONKEY,
         MULE,
@@ -384,7 +387,7 @@ fn fire_immune_mobs_ignore_fire_and_never_burn() {
 }
 
 /// `damage_sensor` (`cause: fall`, `deals_damage: no`): a fall never hurts
-/// the bat, the magma cube, the golems, the blaze, the ghast, the bee or the
+/// the bat, the magma cube, the golems, the blaze, the ghasts, the bee or the
 /// parrot, any other hit does; the slime, without the sensor, is hurt by both.
 #[test]
 fn the_fall_sensor_cancels_only_falls() {
@@ -397,6 +400,7 @@ fn the_fall_sensor_cancels_only_falls() {
         (GHAST, 0.0),
         (BEE, 0.0),
         (PARROT, 0.0),
+        (HAPPY_GHAST, 0.0),
         (SLIME, 1.0),
     ] {
         for (cause, dealt) in [
@@ -549,6 +553,7 @@ fn mobs_drop_their_loot_and_experience_when_killed_by_a_player() {
         (OCELOT, None, &[], 1..=3),
         (BEE, None, &[], 1..=3),
         (PARROT, None, &["minecraft:feather"], 1..=3),
+        (HAPPY_GHAST, None, &[], 1..=3),
         (PHANTOM, None, &["minecraft:phantom_membrane"], 5..=5),
         (WARDEN, None, &["minecraft:sculk_catalyst"], 5..=5),
         (HORSE, None, &["minecraft:leather"], 1..=3),
@@ -1352,6 +1357,7 @@ fn mobs_despawn_far_from_players_and_stay_near_them() {
         OCELOT,
         PHANTOM,
         PARROT,
+        HAPPY_GHAST,
         HORSE,
         DONKEY,
         MULE,
@@ -1377,7 +1383,7 @@ fn mobs_despawn_far_from_players_and_stay_near_them() {
 /// definition gives it, and not for one it lacks.
 #[test]
 fn actors_belong_to_their_authored_families() {
-    let cases: [(&str, &[&str], &str); 28] = [
+    let cases: [(&str, &[&str], &str); 29] = [
         (
             DROWNED,
             &["drowned", "zombie", "undead", "monster", "mob"],
@@ -1389,6 +1395,7 @@ fn actors_belong_to_their_authored_families() {
         (ALLAY, &["allay", "mob"], "monster"),
         (WARDEN, &["warden", "monster", "mob"], "undead"),
         (PARROT, &["parrot_wild", "mob"], "parrot_tame"),
+        (HAPPY_GHAST, &["happy_ghast", "mob"], "ghast"),
         (PHANTOM, &["phantom", "undead", "monster", "mob"], "bat"),
         (POLAR_BEAR, &["polarbear", "mob"], "monster"),
         (WOLF, &["wolf", "mob"], "monster"),
@@ -2087,6 +2094,7 @@ fn far_viewers_get_each_actors_moves_at_its_own_cadence() {
         (BEE, 5),
         (ALLAY, 5),
         (PARROT, 5),
+        (HAPPY_GHAST, 5),
         (PHANTOM, 5),
         (SILVERFISH, 5),
         (SNOW_GOLEM, 5),
@@ -2178,12 +2186,14 @@ fn spawn_eggs_spawn_their_mob_on_the_clicked_block() {
         "endermite",
         "evoker",
         "ghast",
+        "happy_ghast",
         "hoglin",
         "husk",
         "iron_golem",
         "magma_cube",
         "mooshroom",
         "parched",
+        "parrot",
         "phantom",
         "pillager",
         "piglin",

@@ -19,6 +19,7 @@ use super::path::{PathBlockTable, WalkPolicy, find_path, ground_below, random_ta
 use crate::entity::components::PhysicsBody;
 use crate::entity::goal_selector::{GoalCallbacks, GoalControls, GoalId, GoalKind, GoalSpec};
 use crate::entity::mob::combat::ram::RamWork;
+use crate::entity::mob::components::soar::FloatTemptGoal;
 use crate::entity::mob::components::{
     AdmireItemGoal, AvoidBlockGoal, AvoidMobTypeGoal, BarterGoal, BreedGoal, BreedableConfig,
     ChargeAttackGoal, ChargeHeldItemGoal, DrinkPotionGoal, EatBlockGoal, EquipItemGoal,
@@ -372,7 +373,10 @@ pub fn goal_specs(world: &World, entity: Entity, out: &mut Vec<GoalSpec>) {
         ),
         (
             Goal::Tempt,
-            entity.get::<TemptGoal>().map(|g| g.base.priority),
+            entity
+                .get::<TemptGoal>()
+                .or_else(|| entity.get::<FloatTemptGoal>().map(|goal| &goal.0))
+                .map(|g| g.base.priority),
         ),
         (
             Goal::FollowParent,
@@ -1345,7 +1349,7 @@ impl GoalCallbacks for GoalContext<'_> {
                 self.prepare_random_path(xz, y, None).is_some()
             }
             Goal::Tempt => {
-                let Some(goal) = self.config::<TemptGoal>() else {
+                let Some(goal) = self.tempt_goal() else {
                     return false;
                 };
                 if !goal.can_tempt_while_ridden
@@ -1624,7 +1628,7 @@ impl GoalCallbacks for GoalContext<'_> {
                 self.breeze_can_continue(goal)
             }
             Goal::Tempt => {
-                let Some(goal) = self.config::<TemptGoal>() else {
+                let Some(goal) = self.tempt_goal() else {
                     return false;
                 };
                 let Some(player) = self.player(self.states.tempt.player) else {
@@ -1927,6 +1931,8 @@ impl GoalCallbacks for GoalContext<'_> {
                 self.states.tempt.last_seen = None;
                 self.states.tempt.cooldown = TEMPT_COOLDOWN_TICKS;
                 self.effects.tempted = Some(false);
+                let ended = self.tempt_goal().and_then(|goal| goal.on_end.clone());
+                self.effects.events.extend(ended);
             }
             Goal::LookAtPlayer => self.states.look_player = None,
             Goal::LookAtEntity => self.states.look_mob = None,
@@ -2071,7 +2077,7 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::SummonEntity => self.summon_tick(),
             Goal::SendEvent => self.send_event_tick(),
             Goal::Tempt => {
-                let Some(goal) = self.config::<TemptGoal>() else {
+                let Some(goal) = self.tempt_goal() else {
                     return;
                 };
                 let Some(player) = self.player(self.states.tempt.player) else {
@@ -2091,6 +2097,9 @@ impl GoalCallbacks for GoalContext<'_> {
                 let close = (PLAYER_BOX_WIDTH + self.body.width) * 0.5 + f64::from(stop);
                 if delta.length_squared() < close * close {
                     self.nav.stop(self.movement);
+                    return;
+                }
+                if self.float_to(player.eye) {
                     return;
                 }
                 if self.states.tempt.repath == 0 || self.nav.is_done() {
