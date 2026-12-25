@@ -40,7 +40,8 @@ class _Reader:
         return struct.unpack(fmt, self.take(struct.calcsize(fmt)))[0]
 
     def string(self) -> str:
-        return self.take(self.unpack('<H')).decode('utf-8')
+        # BDS keeps bytes in a string where it saves an actor's storage key.
+        return self.take(self.unpack('<H')).decode('utf-8', 'surrogateescape')
 
     def payload(self, tag: int, depth: int):
         if depth > MAX_DEPTH:
@@ -86,7 +87,7 @@ def read_all(data: bytes) -> list[tuple[str, tuple]]:
 
 
 def _write_string(out: bytearray, text: str) -> None:
-    raw = text.encode('utf-8')
+    raw = text.encode('utf-8', 'surrogateescape')
     out += struct.pack('<H', len(raw)) + raw
 
 

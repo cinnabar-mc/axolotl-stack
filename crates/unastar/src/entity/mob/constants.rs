@@ -398,8 +398,9 @@ pub const FALL_SAFE_DISTANCE: f64 = 3.0;
 pub const HORSE_SAFE_FALL_BONUS: f64 = 3.0;
 pub const HORSE_FALL_DAMAGE_SHARE: f64 = 0.5;
 /// ... and this much farther for a fox that comes down from its pounce, which
-/// lifts it nearly five blocks. Provisional: the Minecraft Wiki's five safe
-/// blocks; without a pounce BDS 1.26.51 hurts it like others.
+/// lifts it 4.17 blocks: none of 21 pounces hurt a fox on BDS 1.26.51
+/// (`measured/mobs/hands.json`), which without a pounce it hurts like others.
+/// How much farther it could fall is the Minecraft Wiki's (five blocks in all).
 pub const POUNCE_SAFE_FALL_BONUS: f64 = 2.0;
 /// The landing block is the one this far below the feet.
 pub const FALL_LANDING_PROBE: f64 = 0.2;

@@ -783,7 +783,7 @@ fn a_record_with_absurd_links_is_refused() {
         NBTTag::Compound(
             tag::Compound::builder()
                 .with_long("entityID", id)
-                .with_int("LinkID", 0)
+                .with_int("linkID", 0)
                 .build(),
         )
     };

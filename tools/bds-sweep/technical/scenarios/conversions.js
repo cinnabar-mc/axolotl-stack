@@ -15,8 +15,8 @@ const CASES = {
   'a piglin in the Overworld': ['piglin', undefined, 500],
   'a piglin brute in the Overworld': ['piglin_brute', undefined, 500],
   'a hoglin in the Overworld': ['hoglin', undefined, 500],
-  'a slime that dies': ['slime', undefined, 60, kill, 'minecraft:become_large'],
-  'a magma cube that dies': ['magma_cube', undefined, 60, kill],
+  'a slime that dies': ['slime', undefined, 60, kill, 'spawn_large'],
+  'a magma cube that dies': ['magma_cube', undefined, 60, kill, 'spawn_large'],
   'a silverfish on stone': ['silverfish', (c) => (inside(c, 0, 0, 'air'), inside(c, -1, -1, 'stone')), 1100],
   'a pig struck by lightning': ['pig', undefined, 60, bolt],
   'a villager struck by lightning': ['villager', undefined, 60, bolt],
@@ -24,7 +24,7 @@ const CASES = {
   'a creeper struck by lightning': ['creeper', undefined, 60, bolt],
   'a villager killed by a zombie': ['villager', undefined, 1100, (c) => c.dimension.spawnEntity('minecraft:zombie', c.at([-0.4, 0, 0.5])).addEffect('strength', 20000, { amplifier: 4 })],
   'a calf that grows up': ['cow', undefined, 60, (c) => c.one.triggerEvent('minecraft:ageable_grow_up'), 'minecraft:entity_born'],
-  'a tadpole that grows up': ['tadpole', (c) => inside(c, 0, 0, 'water'), 60, (c) => c.one.triggerEvent('minecraft:ageable_grow_up')],
+  'a tadpole that grows up': ['tadpole', (c) => inside(c, 0, 0, 'water'), 60, (c) => c.one.triggerEvent('ageable_grow_up')],
 };
 for (const [name, [kind, build, ticks, act, event]] of Object.entries(CASES))
   for (const named of [true, false])
@@ -49,13 +49,16 @@ for (const [name, [kind, build, ticks, act, event]] of Object.entries(CASES))
       each(c, t) {
         if (t < 3) return;
         const here = c.entities([[-1, 0, -1], [1, 5, 1]]).filter((e) => !['minecraft:item', 'minecraft:xp_orb', 'minecraft:lightning_bolt'].includes(e.typeId)).map((e) => {
-          const worn = ['Head', 'Mainhand'].map((slot) => {
+          // No component says what a mob wears, a selector does.
+          e.addTag('asked');
+          const worn = [['golden_helmet', 'slot.armor.head'], ['iron_sword', 'slot.weapon.mainhand']].filter(([item, location]) => {
             try {
-              return e.getComponent('minecraft:equippable')?.getEquipment(slot)?.typeId.slice(10);
+              return c.dimension.runCommand(`testfor @e[tag=asked,hasitem={item=${item},location=${location}}]`).successCount > 0;
             } catch (error) {
-              return undefined;
+              return false;
             }
-          }).filter(Boolean);
+          }).map(([item]) => item);
+          e.removeTag('asked');
           return [e.typeId.slice(10), e.nameTag, e.getTags().join(' '), worn.join(' ')].join(' | ');
         });
         c.change('here', here.sort());

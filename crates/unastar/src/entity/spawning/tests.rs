@@ -27,6 +27,7 @@ use crate::world::ecs::{ChunkData, ChunkManager, ChunkPosition, ChunkStateFlags}
 use crate::world::rules::{Difficulty, WorldTime};
 use crate::world::{ChunkPos, WorldGenerator};
 
+mod biomes;
 mod end;
 mod horses;
 mod lava;
