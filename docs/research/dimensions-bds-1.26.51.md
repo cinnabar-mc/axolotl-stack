@@ -257,7 +257,7 @@ the bubble column went on carrying the pearl up and down. After the thrower had 
 
 (e) is not a matter of ids: the saved pearl's `OwnerNew` and the player's unique id are the same number before and after the restart.
 
-## Q8: water in the Nether, without a player (`rules`, `water`)
+## Q8: water in the Nether (`rules`, `water`, `buckets`)
 
 On a stone floor in open air, the same in each dimension:
 
@@ -272,7 +272,12 @@ On a stone floor in open air, the same in each dimension:
 | a wet sponge set by `/setblock` | stays wet | a dry sponge at once, `LevelEvent` 3501 |
 
 The dispenser's own packets (`LevelEvent` 2000, `block.click`) are the same; the `fizz` comes between them. Ice from a dispenser drops
-as an item everywhere. Open: buckets, cauldrons and ice used or broken by a player.
+as an item everywhere.
+
+A player in the Nether, in survival: a **water bucket** on stone comes out empty, no water appears, `fizz` at the middle of the cell it would have filled, a tick after the
+click's own block updates; no particle event. In creative the bucket stays full, `fizz` all the same. A **cod bucket** the same, and the cod is there. A **cauldron fills** as elsewhere (`LevelEvent`
+3506). A **wet sponge** placed is dry from the first block update on, with `LevelEvent` 3501 and the plain `place` sound. **Ice** broken with a pickaxe leaves air, in the Overworld water.
+Not measured: ice with Silk Touch (the client never finished that dig).
 
 ## Q10: death and respawn (`deaths`)
 
