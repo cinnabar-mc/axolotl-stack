@@ -161,7 +161,12 @@ the nearest one in space, measured to the middle row of that box; the frame stan
 such a spot, one 4 wide and 1 deep will do. Height counts like any other distance, so a portal at y -60 leads to y 35 to 97.
 Run on 81 places over untouched Nether terrain of seed 12345: 62 of the frames stand on an outer row of such a box, and
 the rule above picks the very same frame for 46 of them; the others are mostly a few blocks from it. Not explained yet.
-All 81 found a natural spot, so what BDS builds without any (rock, lava sea) was not seen in this run.
+**Without any natural spot** (`forced`: the Nether within 21 blocks filled with rock, or with air over a lava sea) it builds at the ideal point itself, always along z, even for a portal along x: portal
+cells at z and z + 1 of the ideal x, the frame's lowest row at the player's height plus 2, **no lower than 69 and no higher than 117** (feet at y 70 gave 72, at -60 gave 69, at 200 gave 117; so the lowest portal cell is the
+height of the search point, feet + 3, held between 70 and 118). Besides the 14 blocks of the frame there are 4 more obsidian, one on either side of the two lowest inner blocks, and air is
+cleared to 3 high above them. In open air there is netherrack round that row too: on both sides of the frame's lowest corners and of the 4 extra blocks. A floor far below, inside the 16 blocks on x and z,
+still counts as a natural spot: with only air from y 1 to 121 and the player at y 110 the portal stood on the bedrock of y 0.
+A ledge one block deep, 5 blocks away, was taken in one of two runs and passed over in the other; not explained.
 
 **Where the player comes out** (17 cases, exact to the float): in the portal's lowest cells, centred across it. Along
 its width the place carries over in proportion: 0.4 of 2 blocks in becomes 1.0 of 5, 4.2 of 21; 4.6 of 5 becomes
@@ -204,7 +209,15 @@ Each actor summoned into a lit 2 x 3 portal of its own in the Overworld, the Net
 - **No return by themselves:** what stays in the portal is still there after 20 s. A slime that hopped out and in again
   went back; items dropped in it (by minecarts killed there) came out in the Overworld.
 
-Not measured: health, age, effects, name, velocity, owner and target afterwards, riders, leads, sitting pets.
+**What they keep** (`kept`: the saved records of travellers beside twins that stayed, 0 to 27 ticks after the arrival):
+
+- **Kept:** unique id, name, tags, health, effects with their time left, age of a baby, worn and held items, a chest minecart's contents, the fuse of primed TNT (60 in both).
+- **`PortalCooldown`** in the record is 300 on arrival and counts down by 1 a tick; 0 in the twins.
+- **Lost: the scoreboard.** A sheep with 5 points had `no scores recorded` after its trip, under the same id; its twin still had 5.
+- **The yaw is 0 on arrival** for the cow, sheep, zombie and baby pig, whose twins faced 90 or -89. (A player keeps the yaw, Q5.)
+- **A boat with a pig in it does not go**, nor does the pig, though empty boats do.
+
+Not measured: velocity, owner and target afterwards, leads, sitting pets.
 
 ## Q7b: ender pearls and their throwers (`pearl`)
 
@@ -480,8 +493,9 @@ the End. In the Overworld it was at (0, 0) after 35 s and stayed there, landing 
 
 **The dragon egg** (`egg`), on a superflat, at (8, -60, 8):
 
-- A click (survival 100 of 100, creative 10 of 10) moves it at once: up to 15 blocks on x and z, both ways, spread like the difference of two rolls of 0 to 15 (mean
-  distance 6.1 and 5.3 in 50 clicks, 4.3 and 4.7 in 50 more, 4.3 and 5.1 in 50 hits; that difference gives 5.3), and up to 7 up. An egg that comes out in the air falls.
+- A click (survival 100 of 100, creative 90 of 90) moves it at once. **On x and z** by the difference of two rolls of 0 to 15: up to 15 both ways (241 moves, chi-square 37.5 at 30
+  degrees of freedom for both axes together). **On y never down**, not even from a lone block 30 blocks up in open air (80 clicks): 0 in 158 of the 241, then 21, 20, 12, 9, 13, 4 and 4 times 1 to 7
+  up. The difference of two rolls of 0 to 7 with everything below 0 taken as 0 comes near (136 zeros expected, chi-square 11.9 at 7), with more zeros than it should have. An egg that comes out in the air falls.
 - One block change each for the new and the old place, and a tick before them `LevelEvent` 2010 at the old block's corner. Its data is
   `signs << 24 | |dx| << 16 | |dy| << 8 | |dz|`, with sign bits 1, 2 and 4 for a positive x, y and z (checked on 55 of 56).
 - A hit in survival moves it too, at the start of the dig (50 of 50, with the crack's `LevelEvent` 3600 in the same tick). **A hit in creative destroys it** (5 of 5): `LevelEvent` 2001, no item.
@@ -573,15 +587,18 @@ So nothing about its owner changes. The hanging is odd, and is BDS's own: the pe
 
 ## Q23: structures (`locate`)
 
-`/locate structure` asked at y 64 from 81 points, 250 blocks apart, within 1,000 blocks of (0, 0), seed 12345. It named 11 fortresses, 22 bastion remnants, 36 ruined portals of the Nether
-and 15 end cities, at most 1,575 blocks from where it was asked. Every question with its answer: `crates/unastar/tests/fixtures/bds_1_26_51_seed_12345_structures.json`.
+`/locate structure` asked at y 64, seed 12345, from 137 points: every 250 blocks out to 1,000 and every 500 blocks out to 2,000 from (0, 0). It named **36 fortresses, 51 bastion
+remnants, 92 ruined portals of the Nether and 33 end cities**. Every question with its answer: `crates/unastar/tests/fixtures/bds_1_26_51_seed_12345_structures.json`
+(each answer's own distance checked against its question).
 
 - The answer is a chunk's corner for a fortress ((-480, -864)) and its **middle** for the others ((-1688, -1432) is 8 mod 16 on both axes). The distance is level, cut down to a whole number.
-- **It is not always the nearest one**: for 9, 35, 20 and 44 of the 81 points another of those found was nearer, by up to 247, 890, 218 and 506 blocks. The list is
+- **It is not always the nearest one**: for 16, 62, 22 and 62 of the 137 points another of those found was nearer. The list is
   therefore what the command says, not proof that nothing else stands there.
 - The answer names the place as `is at block -480, (y?), -864 (537 blocks away)`.
 - A structure of another dimension is not looked for: `No valid structure found within a reasonable distance` for a fortress asked for in the Overworld or the End, and
   for a village or a stronghold in the Nether.
+- `/locate biome` wants the full name: `minecraft:warped_forest` works, `warped_forest` is a syntax error. It does give a height ((32, 127, -672) from (0, 0) in the Nether, 672 blocks away). A biome
+  of another dimension: `Could not find a biome of type minecraft:plains within a reasonable distance`.
 
 ## Q23: more generated terrain (for #198)
 
@@ -610,3 +627,51 @@ An end crystal on each side of the exit portal, by a player's click, the world b
 
 **The second death** goes like the first one but for: **500 points** (ten times 40, orbs of 37 and 3, then 100), **no egg** (the old one had been taken away),
 and the next gateway of the list, number 11, at (-91, 75, -29), 5 ticks after the dragon was gone (13 the first time).
+
+**A server stopped in the middle of it** (stopped with the fourth pillar up, `IsRespawning` 1 and nothing else new in the record) **starts again from tick 0** as soon as the End is
+loaded: the four crystals on the exit portal are there, growls, then all ten pillars from the first one on, and the dragon 602 ticks later. A pillar crystal that
+was already there is replaced.
+
+## Q21: a crystal lost near the dragon (`crystal-loss`)
+
+Nine crystals destroyed by `/damage ... 1` as the dragon came within 20 blocks of them, its health rising from the crystal at the time. **There is no fixed loss for the crystal that
+heals it**: the dragon is hurt by the blast alone, by its distance, through the same quarter plus 1, whoever is named as the source (a player's blow, a player's
+projectile, nobody). `ActorEvent` `Hurt` comes in the tick of the blast, the health a tick later.
+
+| Dragon's middle to the crystal | Lost |
+|---|---|
+| 3.3 blocks | about 21 |
+| 11.6 | about 6 |
+| 12.1 | about 2.5 |
+| 12.8, 13.9, 16.0 | about 1.25, the least there is (1 point of blast) |
+| 14.9, 19.5, 45.8 | nothing, no `Hurt` |
+
+"About", because the health before the blow is known from the boss bar only, to a whole point.
+
+## Q21: the perched dragon in reach of a player (`perch`)
+
+- **Arrows do nothing to it while it perches.** Fifteen at full draw from 23 blocks, three each at both its ends, its middle and its wings: `bow.hit`, the arrow
+  bounces off, no `Hurt` and no change of health (200 to the end), the head included.
+- **With a player near it breathes four times in one landing**, then flies: `ActorEvent` `Puke` four times, 2 ticks apart, the cloud 9 ticks after the first of them; it is gone
+  after 202 ticks; 16 ticks later `mob.warning` and `mad` again, `Puke` 40 ticks after those. From one breath to the next 267 ticks (three such landings: 1119, 1386, 1653,
+  1920 and so on). Every cloud of a landing is in the same place, on the ground, 8 blocks before the dragon.
+- Landings without anybody near alternated with these; there it shot no arrow back and took off after 102 ticks as above.
+
+## Q22: through a gateway (`gateway`)
+
+In the world of `end`, whose first gateway (91, 75, -29) already had its exit and its partner (992, 71, -315).
+
+- **A player in the gateway's cell** is taken in the tick after: `SetActorMotion` 0, `BlockEvent` (type 1, value 0) at the gateway, then its `UpdateBlock` (flags 19) and `BlockActorData`; the new
+  place by `MovePlayer`, no `ChangeDimension`. The yaw is kept. Standing in the exit does nothing.
+- **The exit moves a little after the first use**, as if it were looked up again:
+
+| Use | `ExitPortal` the gateway then sends | Feet come out at |
+|---|---|---|
+| first gateway, 1st | (992, 62, -315), as saved | (992.5, 62, -314.5) |
+| the same, 2nd and every one after | (993, 61, -314) | (993.5, 62, -313.5) |
+| the partner, back, 1st | (96, 56, -27); saved before was (96, 57, -26) | (96.5, 57, -26.5) |
+
+  So the first use takes the saved cell itself, the later ones stand on the block they name.
+- **A cow** set into it goes the same way, comes out at the same place and keeps its unique actor id.
+- **An ender pearl** (3 of 3): it does **not** go through. It hits the gateway's side like any block, pulls its thrower to that point ((91.0, 75.25, -28.5), with the usual `LevelEvent` 2013 and 1032), and there the
+  gateway takes the thrower a tick later. A pearl a little higher hits the bedrock above the gateway and only pulls.

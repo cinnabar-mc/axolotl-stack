@@ -1649,6 +1649,46 @@ def perch(args: argparse.Namespace) -> None:
         print('perches', perches, 'shots', shot, 'clouds', clouds, flush=True)
 
 
+def bottles(args: argparse.Namespace) -> None:
+    """Glass bottles used in the cloud a dragon's fireball leaves (Q21): in the
+    air looking down, level and up, on the floor, from the edge and from
+    outside; then ten more looking down, for how much a cloud gives."""
+    here = f'execute as {PLAYER} in the_end run tp @s'
+    with Session('bottles', args.out, difficulty='normal') as s:
+        s.cmd(*QUIET, 'gamerule naturalregeneration false')
+        s.join(PLAYER)
+        s.order(PLAYER, 'loading-screen off')
+        s.cmd(f'effect {PLAYER} resistance 100000 4 true', f'effect {PLAYER} fire_resistance 100000 0 true')
+        s.load('the_end', 0, 0, 4)
+        s.cmd(f'{IN["the_end"]}fill 20 67 20 50 67 50 bedrock', f'{IN["the_end"]}fill 20 68 20 50 80 50 air', f'{here} 35.5 68 35.5 135 0')
+        deadline = time.monotonic() + args.minutes * 60
+        while time.monotonic() < deadline:
+            time.sleep(0.5)
+            at = pose(s, '@e[type=area_effect_cloud]')
+            if not at or not (21 < at[1] < 50 and 21 < at[3] < 50 and 67.5 < at[2] < 69.5):
+                if at and not where(s, '@e[type=dragon_fireball]'):
+                    s.cmd('kill @e[type=area_effect_cloud]')
+                continue
+            # The dragon would throw more clouds, and the player out of this one.
+            s.cmd(f'kill {BOSS}', 'gamerule mobgriefing false')
+            time.sleep(12)
+            x, y, z = at[1], 68, at[3]
+            block = f'{math.floor(x)} {y - 1} {math.floor(z)}'
+            for label, dx, look, order in (
+                    ('down', 0, '0 80', 'use'), ('level', 0, '0 0', 'use'), ('up', 0, '0 -80', 'use'), ('floor', 0, '0 80', f'use-on {block} 1'),
+                    ('edge', 5, '90 10', 'use'), ('outside', 9, '90 10', 'use'), *((f'more-{n}', 0, '0 80', 'use') for n in range(10))):
+                s.cmd(f'clear {PLAYER}', f'give {PLAYER} glass_bottle 3', f'{here} {x + dx} {y} {z} {look}')
+                time.sleep(0.9)
+                s.order(PLAYER, 'select 0')
+                time.sleep(0.15)
+                s.mark(label)
+                s.order(PLAYER, order)
+                time.sleep(0.6)
+                print(label, s.ask(f'clear {PLAYER} dragon_breath 0 0', r'item|ERROR').string.split('] ', 1)[-1], flush=True)
+            break
+        s.mark('end')
+
+
 def crystals(args: argparse.Namespace) -> None:
     """The End's crystals (Q21): whether they come with doMobSpawning on while
     the island is generated, where they stand, how fast they heal the dragon, and
@@ -2717,7 +2757,7 @@ def main() -> int:
                       'links': links, 'kept': kept, 'builds': builds, 'forced': forced, 'places': places,
                       'waits': waits, 'bubbles': bubbles, 'stasis': stasis, 'pearl-chunk': pearl_chunk, 'pearl': pearl,
                       'rules': rules, 'water': water,
-                      'elsewhere': elsewhere, 'spawning': spawning, 'end': end, 'dragon': dragon, 'perch': perch, 'crystals': crystals, 'crystal-loss': crystal_loss, 'dragon-far': dragon_far, 'egg': egg, 'breeze': breeze,
+                      'elsewhere': elsewhere, 'spawning': spawning, 'end': end, 'dragon': dragon, 'perch': perch, 'bottles': bottles, 'crystals': crystals, 'crystal-loss': crystal_loss, 'dragon-far': dragon_far, 'egg': egg, 'breeze': breeze,
                       'fight-record': fight_record, 'respawn': respawn, 'gateway': gateway, 'shulker': shulker,
                       'compass': compass, 'lights': lights, 'buckets': buckets, 'piglins': piglins, 'filters': filters, 'caps': caps, 'fortress': fortress, 'locate': locate, 'beds': beds, 'deaths': deaths, 'idle': idle}.items():
         command = commands.add_parser(name, help=run.__doc__)
@@ -2746,7 +2786,7 @@ def main() -> int:
             command.add_argument('--region', type=chunk_region, action='append', required=True, help='DIMENSION:X0,Z0,X1,Z1 in chunks')
         if run is egg:
             command.add_argument('--what', choices=['ground', 'high'], default='ground')
-        if run is perch:
+        if run in (perch, bottles):
             command.add_argument('--minutes', type=float, default=7)
         if run is spawning:
             command.add_argument('--minutes', type=float, default=10)

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""What `/locate structure` answered in a run of `dimensions.py locate`, as a
+"""What `/locate structure` answered in runs of `dimensions.py locate`, as a
 fixture: per structure the points asked from, each with the place it named.
 
-    locate_fixture.py CAPTURE
+    locate_fixture.py CAPTURE [CAPTURE ...]
 """
 import json
 import re
@@ -14,15 +14,19 @@ ASKED = re.compile(r'execute in (\w+) positioned (-?\d+) 64 (-?\d+) run locate s
 ANSWER = re.compile(r'is at block (-?\d+), \(?y\?\)?, (-?\d+) \((\d+) blocks away\)')
 
 
-def main() -> int:
-    capture = Path(sys.argv[1])
+def answers_of(capture: Path) -> list[tuple[tuple[str, ...], tuple[str, ...]]]:
     asked = [ASKED.search(event.get('line', '')) for event in json.loads((capture / 'phases.json').read_text('utf-8'))]
     asked = [match.groups() for match in asked if match]
     answers = [match.groups() for match in map(ANSWER.search, (capture / 'bds.log').read_text('utf-8', 'replace').splitlines()) if match]
     if len(asked) != len(answers):
         raise SystemExit(f'{len(asked)} questions, {len(answers)} answers')
+    return list(zip(asked, answers))
+
+
+def main() -> int:
     table: dict[str, dict] = {}
-    for (dimension, x, z, name), (to_x, to_z, away) in zip(asked, answers):
+    # The same point asked twice gives one row.
+    for (dimension, x, z, name), (to_x, to_z, away) in dict.fromkeys(row for capture in sys.argv[1:] for row in answers_of(Path(capture))):
         entry = table.setdefault(name, {'dimension': dimension, 'found': [], 'asked': []})
         spot = [int(to_x), int(to_z)]
         if spot not in entry['found']:
