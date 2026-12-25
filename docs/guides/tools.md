@@ -21,6 +21,7 @@ full instructions. Several need a local BDS or Java server and are run by hand, 
 | [`tools/wire-conformance`](../../tools/wire-conformance/README.md) | Generated protocol puts the same bytes on the wire as gophertunnel (the oracle pinned by protocolgen); checked-in Valentine output regenerates without drift and compiles | CI: `.github/workflows/wire-conformance.yml` on protocol changes |
 | `cargo run -p parity -- check` ([`crates/parity`](../parity/README.md)) | The vanilla-parity catalog: every row has a status, `done` rows name existing tests, claims are valid | CI: `lint` job |
 | `cargo run -p parity -- diff` | Which parity rows a branch moved, and which got weaker | by hand, before a PR and after a merge |
+| [`tools/parity-backlog/backlog.py`](../../tools/parity-backlog/backlog.py) | What the catalog still owes BDS: rows per family by how they are checked, provisional texts with the rows they touch, and which BDS session answers what ([the sessions](../research/verification-backlog.md)) | by hand |
 | [`tools/agents/gate.ts`](../../tools/agents/gate.ts) | Whether CI built exactly what merging a reviewed PR would land | by hand, before and after a merge |
 | [`tools/agents/red-green.sh`](../../tools/agents/red-green.sh) | That a regression test fails without its fix | by hand, one at a time |
 | `openspec validate --all --strict` | Specs and changes are well-formed | CI: `knowledge` job |
