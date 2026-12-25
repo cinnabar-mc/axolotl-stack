@@ -73,3 +73,40 @@ BDS sends no light levels; wheat, grass and monsters are the sensors. Data:
   yes; grass at 8 and dirt at 9: no). A grass block under air does not die in the dark.
 - **The sky counts darkened.** Under the open sky wheat grew at noon in 8 of 8 cells and at midnight in 0
   of 8. Ours counts the undarkened sky, so its crops grow all night.
+- **Monsters need a block light of 0 at their feet.** At midnight, 800 ticks per level (`spawns.json`):
+  under a stone roof 107 and 83 monsters spawned on the dark floor and none on a floor at 1, 2, 4, 7 or
+  8, except slimes (5), which ignore light, and two endermen, which teleport in their spawn tick and
+  may have come down from the roof. The unlit top of the roof made 65 to 87 each time. Same rule as ours,
+  slimes included.
+
+## What a mob hits through
+
+Data: `crates/unastar/src/entity/mob/testdata/bds-1.26.51-melee-sight.json`. A frozen mob and the player
+less than 0.8 blocks apart; blocks put between them for three spells per trial, with hits before and
+after as the control. `tools/bds-sweep/sight_fit.py` looks for the eye height that explains a mob's cases.
+
+- **One rule for all four mobs:** a hit needs a clear straight line from the mob's eye to the player's.
+  Closed doors, open trapdoors, panes, bars, glass, stone and leaves stop it where the line meets them; a
+  one-block gap lets it through if the line passes the gap. One eye height per mob explains all cases of
+  the zombie (1.44 or more), the wither skeleton (1.43 or more) and the silverfish (0.09 to 0.23).
+- **`track_target` changes nothing here.** The silverfish and the wither skeleton, whose goals set it, do
+  not hit what they cannot see. Ours lets every such goal hit unseen targets.
+- **A crawling or swimming player counts with its low eye.** Under a ceiling that starts at its head it is
+  hit in every spell, by all three. Ours uses the standing eye and does not hit it.
+- **A mob in the cell of a block at its feet** (a pane, bars, a fence or a gate) sometimes does not attack
+  at all for a while (12 of 36 spells of the zombie, none of 15 one cell further back). It keeps its
+  target; the likely reason is that it finds no path out of that cell. Not a matter of sight.
+
+## Half-open doors
+
+Data: `crates/unastar/src/entity/mob/testdata/bds-1.26.51-door-halves.json`. A player's click switches only
+the lower half's `open_bit`; `/setblock` of the lower half places both halves alike. With only the lower
+half open a zombie and a walking player pass (3 of 3 each), with only the upper half open neither does (0
+of 3), as with a door that is all open or all closed. As ours.
+
+## Pistons
+
+Data: `crates/unastar-data/data/measured/pistons/pistons_fliers.json`. A piston pushes a bat that is in its
+way like the pig of the control, to the head's edge, half a block a tick, although only the pig has
+`minecraft:pushable_by_block`. It never moves a vex (0 of 8), whose `minecraft:physics` has no collision.
+Ours pushes the vex too.
