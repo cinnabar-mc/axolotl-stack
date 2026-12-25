@@ -10,6 +10,11 @@
 //!   (Short), `StoredXPInt` (Int, XP x 100) and `Items` (slots 0 input,
 //!   1 fuel, 2 output);
 //! - hopper: `Items` (5) and `TransferCooldown` Int;
+//! - dispenser, dropper: `Items` (9);
+//! - brewing stand: `CookTime` (ticks left of the running brew), `FuelAmount`
+//!   and `FuelTotal` (Short) and `Items` (0 ingredient, 1..=3 bottles, 4 fuel);
+//! - shulker box: `Items` (27), `Findable` Byte and `facing` Byte;
+//! - copper chest of any age, waxed or not: a `Chest` actor;
 //! - ender chest: the header only (contents belong to the player).
 //!
 //! Item NBT is `Name`, `Count` Byte, `Damage` Short, `WasPickedUp` Byte and
@@ -43,6 +48,13 @@ pub enum ContainerKind {
     BlastFurnace,
     Smoker,
     Hopper,
+    Dispenser,
+    Dropper,
+    BrewingStand,
+    /// A shulker box of any colour.
+    ShulkerBox,
+    /// A copper chest of any age, waxed or not.
+    CopperChest,
 }
 
 /// Furnace-family constants (cook interval per block type, recipe tag).
@@ -68,6 +80,13 @@ impl ContainerKind {
             "minecraft:blast_furnace" | "minecraft:lit_blast_furnace" => Self::BlastFurnace,
             "minecraft:smoker" | "minecraft:lit_smoker" => Self::Smoker,
             "minecraft:hopper" => Self::Hopper,
+            "minecraft:dispenser" => Self::Dispenser,
+            "minecraft:dropper" => Self::Dropper,
+            "minecraft:brewing_stand" => Self::BrewingStand,
+            _ if is_shulker_box(identifier) => Self::ShulkerBox,
+            _ if identifier.starts_with("minecraft:") && identifier.ends_with("copper_chest") => {
+                Self::CopperChest
+            }
             _ => return None,
         })
     }
@@ -75,31 +94,48 @@ impl ContainerKind {
     /// The block-actor class id BDS saves (`TrappedChest` is a `Chest` actor).
     pub const fn actor_id(self) -> &'static str {
         match self {
-            Self::Chest | Self::TrappedChest => "Chest",
+            Self::Chest | Self::TrappedChest | Self::CopperChest => "Chest",
             Self::EnderChest => "EnderChest",
             Self::Barrel => "Barrel",
             Self::Furnace => "Furnace",
             Self::BlastFurnace => "BlastFurnace",
             Self::Smoker => "Smoker",
             Self::Hopper => "Hopper",
+            Self::Dispenser => "Dispenser",
+            Self::Dropper => "Dropper",
+            Self::BrewingStand => "BrewingStand",
+            Self::ShulkerBox => "ShulkerBox",
         }
     }
 
     /// Slots the block actor itself stores.
     pub const fn size(self) -> usize {
         match self {
-            Self::Chest | Self::TrappedChest | Self::Barrel => 27,
+            Self::Chest
+            | Self::TrappedChest
+            | Self::CopperChest
+            | Self::Barrel
+            | Self::ShulkerBox => 27,
             Self::EnderChest => 0,
             Self::Furnace | Self::BlastFurnace | Self::Smoker => 3,
-            Self::Hopper => 5,
+            Self::Hopper | Self::BrewingStand => 5,
+            Self::Dispenser | Self::Dropper => 9,
         }
     }
 
     /// Signed `ContainerType` of the window it opens.
     pub const fn wire_type(self) -> i8 {
         match self {
-            Self::Chest | Self::TrappedChest | Self::EnderChest | Self::Barrel => 0,
+            Self::Chest
+            | Self::TrappedChest
+            | Self::CopperChest
+            | Self::EnderChest
+            | Self::Barrel
+            | Self::ShulkerBox => 0,
             Self::Furnace => 2,
+            Self::BrewingStand => 4,
+            Self::Dispenser => 6,
+            Self::Dropper => 7,
             Self::Hopper => 8,
             Self::BlastFurnace => 27,
             Self::Smoker => 28,
@@ -133,25 +169,54 @@ impl ContainerKind {
         })
     }
 
-    /// Normal chests pair with normal chests, trapped with trapped.
+    /// Normal chests pair with normal chests, trapped with trapped and copper
+    /// chests of any age with each other.
     pub const fn pairs(self) -> bool {
-        matches!(self, Self::Chest | Self::TrappedChest)
+        matches!(self, Self::Chest | Self::TrappedChest | Self::CopperChest)
+    }
+
+    /// Containers that work every tick.
+    pub const fn ticks(self) -> bool {
+        self.smelter().is_some() || matches!(self, Self::Hopper | Self::BrewingStand)
+    }
+
+    /// Containers that turn into another block and stay the same container:
+    /// a furnace lighting, a copper chest ageing, waxed or scraped.
+    pub const fn changes_block(self) -> bool {
+        self.smelter().is_some() || matches!(self, Self::CopperChest)
     }
 
     /// Chest-family blocks with a lid animation and open/close sounds;
     /// the barrel toggles its `open_bit` state instead of a lid.
     pub const fn viewer_sounds(self) -> Option<(&'static str, &'static str)> {
         match self {
-            Self::Chest | Self::TrappedChest => Some(("chest.open", "chest.closed")),
+            // A copper chest plays the chest's (BDS 1.26.51,
+            // `item_use/testdata/bds-tool-use.jsonl`).
+            Self::Chest | Self::TrappedChest | Self::CopperChest => {
+                Some(("chest.open", "chest.closed"))
+            }
             Self::EnderChest => Some(("enderchest.open", "enderchest.closed")),
             Self::Barrel => Some(("block.barrel.open", "block.barrel.close")),
+            Self::ShulkerBox => Some(("shulkerbox.open", "shulkerbox.closed")),
             _ => None,
         }
     }
 
     pub const fn has_lid(self) -> bool {
-        matches!(self, Self::Chest | Self::TrappedChest | Self::EnderChest)
+        matches!(
+            self,
+            Self::Chest
+                | Self::TrappedChest
+                | Self::CopperChest
+                | Self::EnderChest
+                | Self::ShulkerBox
+        )
     }
+}
+
+/// Whether `identifier` is a shulker box, as a block or an item.
+pub fn is_shulker_box(identifier: &str) -> bool {
+    identifier.starts_with("minecraft:") && identifier.ends_with("shulker_box")
 }
 
 /// Furnace progress, all in ticks (`StoredXPInt` is XP x 100).
@@ -161,6 +226,15 @@ pub struct FurnaceState {
     pub lit_duration: i32,
     pub cook_time: i32,
     pub stored_xp: i32,
+}
+
+/// Brewing stand progress: `brew_time` counts down to 0 while a brew runs;
+/// `fuel_amount` of the `fuel_total` brews of the last blaze powder are left.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct BrewingState {
+    pub brew_time: i32,
+    pub fuel_amount: i32,
+    pub fuel_total: i32,
 }
 
 /// The other half of a double chest; the pre-existing chest is the lead,
@@ -179,8 +253,11 @@ pub struct BlockContainer {
     pub position: IVec3,
     pub items: Inventory,
     pub furnace: FurnaceState,
+    pub brewing: BrewingState,
     pub pair: Option<Pair>,
     pub transfer_cooldown: i32,
+    /// The face a shulker box was placed on (0 down, 1 up, 2..=5 sides).
+    pub facing: u8,
     /// Keys not modelled here, written back verbatim.
     extra: HashMap<String, NBTTag>,
 }
@@ -202,6 +279,9 @@ const MODELLED: &[&str] = &[
     "StoredXPInt",
     "StoredXP",
     "TransferCooldown",
+    "FuelAmount",
+    "FuelTotal",
+    "facing",
 ];
 
 impl BlockContainer {
@@ -211,8 +291,10 @@ impl BlockContainer {
             position,
             items: Inventory::new(kind.size()),
             furnace: FurnaceState::default(),
+            brewing: BrewingState::default(),
             pair: None,
             transfer_cooldown: 0,
+            facing: 1,
             extra: HashMap::new(),
         }
     }
@@ -228,29 +310,7 @@ impl BlockContainer {
     ) -> Self {
         let mut container = Self::new(kind, position);
         if let Some(NBTTag::List(list)) = compound.0.get("Items") {
-            for entry in &list.0 {
-                let NBTTag::Compound(entry) = entry else {
-                    continue;
-                };
-                let slot = match entry.0.get("Slot") {
-                    Some(NBTTag::Byte(slot)) => usize::from(slot.0),
-                    None => 0,
-                    Some(_) => continue,
-                };
-                if slot >= container.items.size() {
-                    continue;
-                }
-                match item_from_nbt(entry, items, blocks) {
-                    Some(stack) => {
-                        let _ = container.items.set_item(slot, stack.into_slot());
-                    }
-                    None => tracing::warn!(
-                        ?position,
-                        item = ?entry.0.get("Name"),
-                        "dropping saved container item the registry does not know"
-                    ),
-                }
-            }
+            container.read_items(list, items, blocks);
         }
         let int = |name: &str| match compound.0.get(name) {
             Some(NBTTag::Int(value)) => Some(value.0),
@@ -258,15 +318,27 @@ impl BlockContainer {
             Some(NBTTag::Byte(value)) => Some(i32::from(value.0)),
             _ => None,
         };
-        container.furnace = FurnaceState {
-            lit_time: int("BurnTime").unwrap_or(0),
-            cook_time: int("CookTime").unwrap_or(0),
-            lit_duration: int("BurnDuration").unwrap_or(0),
-            stored_xp: int("StoredXPInt")
-                .or_else(|| int("StoredXP").map(|xp| i32::from(xp as u16)))
-                .unwrap_or(0),
-        };
+        // Both save their progress as `CookTime`.
+        if kind == ContainerKind::BrewingStand {
+            container.brewing = BrewingState {
+                brew_time: int("CookTime").unwrap_or(0),
+                fuel_amount: int("FuelAmount").unwrap_or(0),
+                fuel_total: int("FuelTotal").unwrap_or(0),
+            };
+        } else {
+            container.furnace = FurnaceState {
+                lit_time: int("BurnTime").unwrap_or(0),
+                cook_time: int("CookTime").unwrap_or(0),
+                lit_duration: int("BurnDuration").unwrap_or(0),
+                stored_xp: int("StoredXPInt")
+                    .or_else(|| int("StoredXP").map(|xp| i32::from(xp as u16)))
+                    .unwrap_or(0),
+            };
+        }
         container.transfer_cooldown = int("TransferCooldown").unwrap_or(0);
+        if let Some(facing) = int("facing").and_then(|facing| u8::try_from(facing).ok()) {
+            container.facing = facing;
+        }
         if kind.pairs()
             && int("forceunpair") != Some(1)
             && let (Some(x), Some(z)) = (int("pairx"), int("pairz"))
@@ -282,6 +354,63 @@ impl BlockContainer {
             .retain(|key, _| !MODELLED.contains(&key.as_str()));
         container.extra = compound.0;
         container
+    }
+
+    /// Fill the slots from an `Items` list (each entry an item plus `Slot`).
+    /// Entries outside the container are skipped, as are items the registry
+    /// does not know, with a warning.
+    fn read_items(&mut self, list: &tag::List, items: &ItemRegistry, blocks: &BlockRegistry) {
+        for entry in &list.0 {
+            let NBTTag::Compound(entry) = entry else {
+                continue;
+            };
+            let slot = match entry.0.get("Slot") {
+                Some(NBTTag::Byte(slot)) => usize::from(slot.0),
+                None => 0,
+                Some(_) => continue,
+            };
+            if slot >= self.items.size() {
+                continue;
+            }
+            match item_from_nbt(entry, items, blocks) {
+                Some(stack) => {
+                    let _ = self.items.set_item(slot, stack.into_slot());
+                }
+                None => tracing::warn!(
+                    position = ?self.position,
+                    item = ?entry.0.get("Name"),
+                    "dropping saved container item the registry does not know"
+                ),
+            }
+        }
+    }
+
+    /// The name an anvil gave the container's item.
+    pub fn custom_name(&self) -> Option<&NBTTag> {
+        self.extra.get("CustomName")
+    }
+
+    /// Fill a new shulker box from the user data of the item it was placed
+    /// from: its `Items` and `display.Name`. A creative client chooses that
+    /// data, so what no box can hold is left out: more entries than slots,
+    /// another shulker box, more items than the item stacks to.
+    pub fn unpack(&mut self, user: &tag::Compound, items: &ItemRegistry, blocks: &BlockRegistry) {
+        if let Some(NBTTag::List(list)) = user.0.get("Items") {
+            let entries = list.0.iter().take(self.items.size()).cloned().collect();
+            self.read_items(&tag::List(entries), items, blocks);
+            for stack in self.items.slots_mut() {
+                if is_shulker_box(stack.item_id()) {
+                    *stack = ItemStack::empty();
+                } else if stack.count > stack.max_stack_size() {
+                    stack.count = stack.max_stack_size();
+                }
+            }
+        }
+        if let Some(NBTTag::Compound(display)) = user.0.get("display")
+            && let Some(name @ NBTTag::String(_)) = display.0.get("Name")
+        {
+            self.extra.insert("CustomName".into(), name.clone());
+        }
     }
 
     /// Remove a pending loot table (`LootTable` path and `LootTableSeed`,
@@ -325,6 +454,13 @@ impl BlockContainer {
         if let Some(name) = self.extra.get("CustomName") {
             out.insert("CustomName".into(), name.clone());
         }
+        // BDS announces an empty box with these too; what a box holds is not
+        // sent to everyone who sees it.
+        if self.kind == ContainerKind::ShulkerBox {
+            out.insert("Findable".into(), byte(0));
+            out.insert("Items".into(), NBTTag::List(tag::List(Vec::new())));
+            out.insert("facing".into(), byte(self.facing));
+        }
         tag::Compound(out)
     }
 
@@ -334,7 +470,11 @@ impl BlockContainer {
         out.extend(self.client_state().0);
         match self.kind {
             ContainerKind::EnderChest => {}
-            ContainerKind::Chest | ContainerKind::TrappedChest | ContainerKind::Barrel => {
+            ContainerKind::Chest
+            | ContainerKind::TrappedChest
+            | ContainerKind::CopperChest
+            | ContainerKind::Barrel
+            | ContainerKind::ShulkerBox => {
                 out.insert("Items".into(), items_list(&self.items));
                 out.insert("Findable".into(), byte(0));
             }
@@ -355,6 +495,19 @@ impl BlockContainer {
                     "TransferCooldown".into(),
                     NBTTag::Int(tag::Int(self.transfer_cooldown)),
                 );
+            }
+            ContainerKind::Dispenser | ContainerKind::Dropper => {
+                out.insert("Items".into(), items_list(&self.items));
+            }
+            ContainerKind::BrewingStand => {
+                for (name, value) in [
+                    ("CookTime", self.brewing.brew_time),
+                    ("FuelAmount", self.brewing.fuel_amount),
+                    ("FuelTotal", self.brewing.fuel_total),
+                ] {
+                    out.insert(name.into(), NBTTag::Short(tag::Short(value as i16)));
+                }
+                out.insert("Items".into(), items_list(&self.items));
             }
         }
         tag::Compound(out)

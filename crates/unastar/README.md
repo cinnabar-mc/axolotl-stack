@@ -1139,7 +1139,7 @@ dispensers, droppers, crafters (`triggered_bit` only) and powered and activator 
 blocks conduct, cut climbing dust and let dust climb are measured per block
 (`unastar_data::redstone`). Levers and buttons switch through `block_use.rs`. Not modelled:
 tripwires pressed by actors, target blocks, daylight measurement, sculk
-sensors, note block sounds and dispensing; a circuit already in a chunk loaded
+sensors and note block sounds; a circuit already in a chunk loaded
 from disk starts working once a block next to it changes.
 
 Pressure plates (`redstone/plates.rs`) press in the tick an actor touches them and release at a
@@ -1225,8 +1225,10 @@ for a measured pick-item table and I8 block entities.
 ### Containers
 
 Chests (single and double), trapped chests, barrels, ender chests, furnaces,
-blast furnaces, smokers and hoppers have block actors
-(`crate::block_entity`, world integration in `server/game/containers.rs`):
+blast furnaces, smokers, hoppers, brewing stands, shulker boxes, copper chests,
+dispensers and droppers have block actors (`crate::block_entity`, world
+integration in `server/game/containers.rs`, the last five in files of their own
+under `server/game/containers/`):
 
 - Placing one creates its actor in the chunk; every committed change
   re-encodes the BDS actor NBT into the chunk and marks it dirty, so contents
@@ -1250,6 +1252,19 @@ blast furnaces, smokers and hoppers have block actors
 - Hoppers move one item per 8 ticks between containers (furnace input from
   above, fuel from the side, output from below) and collect dropped items.
 - Ender chests show the player's own 27 slots, saved in the player record.
+- Brewing stands brew the pack's recipes in 400 ticks, 20 brews to a blaze powder,
+  and show their bottles on the block; a running brew is saved every 100 ticks; what the window is sent matches BDS's
+  recording packet for packet (`containers/testdata/bds-brewing.jsonl`).
+- A broken shulker box is one item holding its contents, however it breaks, and
+  placing it puts them back. No box goes into a box. An item carries at most
+  256 KiB; the rest falls beside it
+  (decision [0089](../../docs/decisions/0089-bound-what-a-dropped-shulker-box-carries.md)).
+- Copper chests keep their contents as they age, are waxed or scraped; the
+  halves of a double chest stay the same block.
+- Dispensers and droppers fire 4 ticks after power reaches them. Dispensers
+  shoot arrows and thrown items, use buckets, bone meal, flint and steel and
+  TNT, and dress a player in front; everything else pops out. Droppers feed the
+  container in front. A shot waiting while its chunk unloads is lost.
 
 Generated chests unpack their loot table the first time they are opened,
 broken or reached by a hopper, with the saved seed and the Java `fill`
@@ -1259,8 +1274,9 @@ different (but table-valid) contents than BDS.
 Not implemented: chest obstruction (Bedrock's default `minecraft:chest_obstruction`
 rule is `shape`, and bottom slabs and sitting cats block opening, but which
 vanilla shapes obstruct needs native evidence the capture bot cannot produce
-yet), trapped-chest redstone, copper chests, redstone-driven hopper locking,
-furnace ambient sounds, and the `Block` compound BDS adds to saved block items.
+yet), a shulker box's lid pushing what is in front of it, trapped-chest
+redstone, furnace ambient sounds, and the `Block` compound BDS adds to saved
+block items (a shulker box item carries it).
 
 BDS evidence: the `BlockActorData` a newly placed chest is announced with is
 compared against a BDS 1.26.51 capture (`containers/testdata`). Windows, lids,

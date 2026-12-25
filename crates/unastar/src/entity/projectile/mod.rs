@@ -69,8 +69,8 @@ pub(crate) use flight::set_invisible as set_actor_invisible;
 pub use flight::tick_projectiles;
 #[cfg(test)]
 pub(crate) use hit::spawn_count;
-pub(crate) use launch::derive_projectile;
 pub use launch::{LaunchError, LaunchSpec, apply_throws, heading, launch, launch_with, thrown_by};
+pub(crate) use launch::{derive_projectile, gaussian, launch_dispensed};
 pub use pickup::pick_up_stuck_projectiles;
 
 /// Flight state of a projectile actor.

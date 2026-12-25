@@ -1,0 +1,523 @@
+{
+ "source": "measured on BDS 1.26.51 with the bds-sweep blocks job, 2026-10-30 UTC",
+ "ticks": "a change at tick n was first seen n server ticks after the step began; the arena floor is y = -61, the block fires at (0, -60, 0) facing east with a lever on the block behind it",
+ "steps": [
+  {
+   "step": "arrow_lever_on",
+   "before": {
+    "back": "minecraft:stone",
+    "dispenser": "minecraft:dispenser[facing_direction=5,triggered_bit=false]",
+    "front": "minecraft:air",
+    "front_2": "minecraft:air",
+    "lever": "minecraft:lever[lever_direction=\"up_east_west\",open_bit=false]",
+    "side": "minecraft:air"
+   },
+   "changes": [
+    {
+     "tick": 2,
+     "cells": {
+      "lever": "minecraft:lever[lever_direction=\"up_east_west\",open_bit=true]"
+     }
+    },
+    {
+     "tick": 5,
+     "cells": {
+      "dispenser": "minecraft:dispenser[facing_direction=5,triggered_bit=true]"
+     }
+    }
+   ],
+   "actors": [
+    {
+     "event": "appeared",
+     "position": [
+      2.261,
+      -59.489,
+      0.556
+     ],
+     "tick": 9,
+     "type": "minecraft:arrow",
+     "velocity": [
+      1.051,
+      0.159,
+      0.056
+     ]
+    }
+   ],
+   "sounds": [
+    {
+     "sound": "button.click_on",
+     "position": [
+      -0.5,
+      -58.5,
+      0.5
+     ],
+     "data": "minecraft:lever[lever_direction=\"up_east_west\",open_bit=true]"
+    },
+    {
+     "sound": "disappeared",
+     "position": [
+      1.2,
+      -58.8,
+      0.5
+     ],
+     "data": -1,
+     "actor": "minecraft:arrow"
+    },
+    {
+     "sound": "block.click",
+     "position": [
+      1.2,
+      -59.7,
+      0.5
+     ],
+     "data": -1
+    },
+    {
+     "sound": "reappeared",
+     "position": [
+      3.312,
+      -59.204,
+      0.612
+     ],
+     "data": -1,
+     "actor": "minecraft:arrow"
+    },
+    {
+     "sound": "bow.hit",
+     "position": [
+      11.787,
+      -60.0,
+      1.06
+     ],
+     "data": -1
+    }
+   ],
+   "level_events": [
+    {
+     "event": 1002,
+     "name": "SoundLaunch",
+     "position": [
+      1.2,
+      -59.7,
+      0.5
+     ],
+     "data": 78642
+    },
+    {
+     "event": 2000,
+     "name": "ParticlesShoot",
+     "position": [
+      1.2,
+      -59.7,
+      0.5
+     ],
+     "data": 5
+    }
+   ]
+  },
+  {
+   "step": "arrow_lever_on_again",
+   "before": {
+    "back": "minecraft:stone",
+    "dispenser": "minecraft:dispenser[facing_direction=5,triggered_bit=false]",
+    "front": "minecraft:air",
+    "front_2": "minecraft:air",
+    "lever": "minecraft:lever[lever_direction=\"up_east_west\",open_bit=false]",
+    "side": "minecraft:air"
+   },
+   "changes": [
+    {
+     "tick": 2,
+     "cells": {
+      "lever": "minecraft:lever[lever_direction=\"up_east_west\",open_bit=true]"
+     }
+    },
+    {
+     "tick": 5,
+     "cells": {
+      "dispenser": "minecraft:dispenser[facing_direction=5,triggered_bit=true]"
+     }
+    }
+   ],
+   "actors": [
+    {
+     "event": "appeared",
+     "position": [
+      2.105,
+      -59.661,
+      0.4
+     ],
+     "tick": 9,
+     "type": "minecraft:arrow",
+     "velocity": [
+      0.896,
+      -0.011,
+      -0.099
+     ]
+    }
+   ],
+   "sounds": [
+    {
+     "sound": "button.click_on",
+     "position": [
+      -0.5,
+      -58.5,
+      0.5
+     ],
+     "data": "minecraft:lever[lever_direction=\"up_east_west\",open_bit=true]"
+    },
+    {
+     "sound": "disappeared",
+     "position": [
+      1.2,
+      -58.8,
+      0.5
+     ],
+     "data": -1,
+     "actor": "minecraft:arrow"
+    },
+    {
+     "sound": "block.click",
+     "position": [
+      1.2,
+      -59.7,
+      0.5
+     ],
+     "data": -1
+    },
+    {
+     "sound": "reappeared",
+     "position": [
+      3.001,
+      -59.547,
+      0.3
+     ],
+     "data": -1,
+     "actor": "minecraft:arrow"
+    },
+    {
+     "sound": "bow.hit",
+     "position": [
+      5.625,
+      -60.0,
+      0.009
+     ],
+     "data": -1
+    }
+   ],
+   "level_events": [
+    {
+     "event": 1002,
+     "name": "SoundLaunch",
+     "position": [
+      1.2,
+      -59.7,
+      0.5
+     ],
+     "data": 78642
+    },
+    {
+     "event": 2000,
+     "name": "ParticlesShoot",
+     "position": [
+      1.2,
+      -59.7,
+      0.5
+     ],
+     "data": 5
+    }
+   ]
+  },
+  {
+   "step": "water_bucket_lever_on",
+   "before": {
+    "back": "minecraft:stone",
+    "dispenser": "minecraft:dispenser[facing_direction=5,triggered_bit=false]",
+    "front": "minecraft:air",
+    "front_2": "minecraft:air",
+    "lever": "minecraft:lever[lever_direction=\"up_east_west\",open_bit=false]",
+    "side": "minecraft:air"
+   },
+   "changes": [
+    {
+     "tick": 2,
+     "cells": {
+      "lever": "minecraft:lever[lever_direction=\"up_east_west\",open_bit=true]"
+     }
+    },
+    {
+     "tick": 5,
+     "cells": {
+      "dispenser": "minecraft:dispenser[facing_direction=5,triggered_bit=true]"
+     }
+    },
+    {
+     "tick": 9,
+     "cells": {
+      "front": "minecraft:water[liquid_depth=0]"
+     }
+    },
+    {
+     "tick": 14,
+     "cells": {
+      "front_2": "minecraft:water[liquid_depth=1]"
+     }
+    },
+    {
+     "tick": 19,
+     "cells": {
+      "side": "minecraft:water[liquid_depth=2]"
+     }
+    }
+   ],
+   "sounds": [
+    {
+     "sound": "button.click_on",
+     "position": [
+      -0.5,
+      -58.5,
+      0.5
+     ],
+     "data": "minecraft:lever[lever_direction=\"up_east_west\",open_bit=true]"
+    },
+    {
+     "sound": "block.click",
+     "position": [
+      1.2,
+      -59.7,
+      0.5
+     ],
+     "data": 1000
+    },
+    {
+     "sound": "splash",
+     "position": [
+      3.5,
+      -59.1,
+      2.5
+     ],
+     "data": 263904,
+     "actor": "minecraft:player"
+    }
+   ],
+   "level_events": [
+    {
+     "event": 2000,
+     "name": "ParticlesShoot",
+     "position": [
+      1.2,
+      -59.7,
+      0.5
+     ],
+     "data": 5
+    }
+   ]
+  },
+  {
+   "step": "water_bucket_lever_on_again",
+   "before": {
+    "back": "minecraft:stone",
+    "dispenser": "minecraft:dispenser[facing_direction=5,triggered_bit=false]",
+    "front": "minecraft:water[liquid_depth=0]",
+    "front_2": "minecraft:water[liquid_depth=1]",
+    "lever": "minecraft:lever[lever_direction=\"up_east_west\",open_bit=false]",
+    "side": "minecraft:water[liquid_depth=2]"
+   },
+   "changes": [
+    {
+     "tick": 2,
+     "cells": {
+      "lever": "minecraft:lever[lever_direction=\"up_east_west\",open_bit=true]"
+     }
+    },
+    {
+     "tick": 5,
+     "cells": {
+      "dispenser": "minecraft:dispenser[facing_direction=5,triggered_bit=true]"
+     }
+    },
+    {
+     "tick": 9,
+     "cells": {
+      "front": "minecraft:air"
+     }
+    },
+    {
+     "tick": 13,
+     "cells": {
+      "front": "minecraft:water[liquid_depth=4]"
+     }
+    },
+    {
+     "tick": 14,
+     "cells": {
+      "front_2": "minecraft:water[liquid_depth=3]"
+     }
+    },
+    {
+     "tick": 19,
+     "cells": {
+      "front_2": "minecraft:water[liquid_depth=5]",
+      "side": "minecraft:water[liquid_depth=4]"
+     }
+    },
+    {
+     "tick": 28,
+     "cells": {
+      "side": "minecraft:water[liquid_depth=6]"
+     }
+    },
+    {
+     "tick": 29,
+     "cells": {
+      "front": "minecraft:water[liquid_depth=6]"
+     }
+    }
+   ],
+   "sounds": [
+    {
+     "sound": "button.click_on",
+     "position": [
+      -0.5,
+      -58.5,
+      0.5
+     ],
+     "data": "minecraft:lever[lever_direction=\"up_east_west\",open_bit=true]"
+    },
+    {
+     "sound": "block.click",
+     "position": [
+      1.2,
+      -59.7,
+      0.5
+     ],
+     "data": -1
+    }
+   ],
+   "level_events": [
+    {
+     "event": 2000,
+     "name": "ParticlesShoot",
+     "position": [
+      1.2,
+      -59.7,
+      0.5
+     ],
+     "data": 5
+    }
+   ]
+  },
+  {
+   "step": "stone_lever_on",
+   "before": {
+    "back": "minecraft:stone",
+    "dispenser": "minecraft:dispenser[facing_direction=5,triggered_bit=false]",
+    "front": "minecraft:air",
+    "front_2": "minecraft:air",
+    "lever": "minecraft:lever[lever_direction=\"up_east_west\",open_bit=false]",
+    "side": "minecraft:air"
+   },
+   "changes": [
+    {
+     "tick": 2,
+     "cells": {
+      "lever": "minecraft:lever[lever_direction=\"up_east_west\",open_bit=true]"
+     }
+    },
+    {
+     "tick": 5,
+     "cells": {
+      "dispenser": "minecraft:dispenser[facing_direction=5,triggered_bit=true]"
+     }
+    }
+   ],
+   "actors": [
+    {
+     "count": 1,
+     "event": "appeared",
+     "item": "minecraft:stone",
+     "position": [
+      1.512,
+      -59.675,
+      0.586
+     ],
+     "tick": 9,
+     "type": "minecraft:item",
+     "velocity": [
+      0.306,
+      0.177,
+      0.084
+     ]
+    }
+   ],
+   "sounds": [
+    {
+     "sound": "button.click_on",
+     "position": [
+      -0.5,
+      -58.5,
+      0.5
+     ],
+     "data": "minecraft:lever[lever_direction=\"up_east_west\",open_bit=true]"
+    },
+    {
+     "sound": "block.click",
+     "position": [
+      1.2,
+      -59.7,
+      0.5
+     ],
+     "data": "minecraft:air"
+    }
+   ],
+   "level_events": [
+    {
+     "event": 2000,
+     "name": "ParticlesShoot",
+     "position": [
+      1.2,
+      -59.7,
+      0.5
+     ],
+     "data": 5
+    }
+   ]
+  },
+  {
+   "step": "dropper_lever_on",
+   "before": {
+    "back": "minecraft:stone",
+    "dropper": "minecraft:dropper[facing_direction=5,triggered_bit=false]",
+    "front": "minecraft:chest[minecraft:cardinal_direction=\"north\"]",
+    "front_2": "minecraft:air",
+    "lever": "minecraft:lever[lever_direction=\"up_east_west\",open_bit=false]",
+    "side": "minecraft:air"
+   },
+   "changes": [
+    {
+     "tick": 2,
+     "cells": {
+      "lever": "minecraft:lever[lever_direction=\"up_east_west\",open_bit=true]"
+     }
+    },
+    {
+     "tick": 5,
+     "cells": {
+      "dropper": "minecraft:dropper[facing_direction=5,triggered_bit=true]"
+     }
+    }
+   ],
+   "sounds": [
+    {
+     "sound": "button.click_on",
+     "position": [
+      -0.5,
+      -58.5,
+      0.5
+     ],
+     "data": "minecraft:lever[lever_direction=\"up_east_west\",open_bit=true]"
+    }
+   ]
+  }
+ ]
+}

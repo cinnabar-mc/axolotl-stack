@@ -242,10 +242,90 @@ impl Default for LaunchSpec {
 }
 
 /// A standard normal sample (Box-Muller).
-fn gaussian(rng: &mut impl rand::Rng) -> f64 {
+pub(crate) fn gaussian(rng: &mut impl rand::Rng) -> f64 {
     let u: f64 = rng.r#gen::<f64>().max(f64::MIN_POSITIVE);
     let v: f64 = rng.r#gen();
     (-2.0 * u.ln()).sqrt() * (std::f64::consts::TAU * v).cos()
+}
+
+/// The spread of an arrow a dispenser shoots, as [`LaunchSpec::inaccuracy`]:
+/// 23 arrows on BDS 1.26.51 (`mob/ai/testdata/bds-1.26.51-enderman.json`)
+/// flew at 1.11 blocks per tick along the facing on average (the arrow's
+/// `power` is 1.1) with a standard deviation of 0.12 on every axis. A snowball
+/// has none (`mob/net/testdata/bds-1.26.51-replication.json`).
+const DISPENSED_ARROW_INACCURACY: f64 = 6.0;
+/// A dispenser aims this much above its facing, a unit vector.
+const DISPENSED_LIFT: f64 = 0.1;
+
+/// Launch the projectile a dispenser makes of one `item`, from `start` along
+/// the unit vector `facing` at the projectile's own speed. `Ok(None)` for an
+/// item dispensers do not launch (an ender pearl drops as an item).
+pub(crate) fn launch_dispensed(
+    world: &mut World,
+    item: &crate::item::ItemStack,
+    start: DVec3,
+    facing: DVec3,
+) -> Result<Option<Entity>, LaunchError> {
+    let is_arrow = item.item_id() == "minecraft:arrow";
+    let launched = if is_arrow {
+        Some((ActorType::Arrow, None))
+    } else {
+        thrown_by(item.item_id()).filter(|(actor, _)| *actor != ActorType::EnderPearl)
+    };
+    let Some((actor, climate)) = launched else {
+        return Ok(None);
+    };
+    let projectile = spawn_mob(world, actor.name(), start, 0.0, SpawnCause::Spawned)
+        .map_err(LaunchError::Spawn)?;
+    let Some(power) = world
+        .get::<ProjectileConfig>(projectile)
+        .map(|config| config.0.power)
+    else {
+        world.despawn(projectile);
+        return Err(LaunchError::NotProjectile(actor.name()));
+    };
+    if let Some(climate) = climate
+        && let Some(mut properties) = world.get_mut::<ActorProperties>(projectile)
+        && let Err(error) =
+            properties.set_named(CLIMATE_VARIANT_PROPERTY, NamedPropertyValue::Enum(climate))
+    {
+        world.despawn(projectile);
+        return Err(LaunchError::Climate(error));
+    }
+    let mut direction = (facing + DVec3::Y * DISPENSED_LIFT).normalize();
+    if is_arrow {
+        let rng = &mut world
+            .get_resource_or_init::<crate::entity::EntityRandom>()
+            .0;
+        let spread = 0.0172275 * DISPENSED_ARROW_INACCURACY;
+        direction += DVec3::new(gaussian(rng), gaussian(rng), gaussian(rng)) * spread;
+    }
+    let velocity = direction * power;
+    let (yaw, pitch) = heading(velocity);
+    let mut entity = world.entity_mut(projectile);
+    entity.insert((
+        Position(start),
+        Velocity(velocity),
+        Rotation::with_head_yaw(yaw, pitch, 0.0),
+    ));
+    if is_arrow {
+        entity.insert(super::ProjectileItem(
+            item.clone().with_count(1).with_net_id(0),
+        ));
+        // A tipped arrow's data value is its aux value.
+        if let Some(aux) = u8::try_from(item.damage).ok().filter(|aux| *aux != 0) {
+            entity.insert(super::ArrowPotion(aux));
+            if let Some(mut metadata) = entity.get_mut::<EntityMetadata>() {
+                metadata.set_byte(ids::CUSTOM_DISPLAY, aux as i8);
+            }
+        }
+    }
+    if matches!(actor, ActorType::SplashPotion | ActorType::LingeringPotion) {
+        set_potion(world, projectile, item.damage);
+    }
+    // Its first viewers see it as launched, not as `spawn_mob` placed it.
+    crate::entity::mob::net::network::record_spawn_state(world, projectile, Some(false));
+    Ok(Some(projectile))
 }
 
 /// Throw a new `actor` projectile from `thrower` (a player: its `Position`

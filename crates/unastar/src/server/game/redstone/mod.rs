@@ -81,6 +81,8 @@ pub(crate) trait Circuit: BlockSource {
     fn note_block(&mut self, _pos: IVec3) {}
     /// Power rings the bell at `pos` (its `toggle_bit` was just written).
     fn bell(&mut self, _pos: IVec3) {}
+    /// The `triggered_bit` of the block at `pos` was set.
+    fn triggered(&mut self, _pos: IVec3) {}
     /// Break the block at `pos` as a piston does: its drops fall and it
     /// becomes air (a circuit change, block updates a tick later).
     fn break_block(&mut self, pos: IVec3);
@@ -864,6 +866,9 @@ impl Redstone {
                     if powered != triggered {
                         let next = with_byte(registry, state, "triggered_bit", powered);
                         self.write(world, table, pos, next);
+                        if powered {
+                            world.triggered(pos);
+                        }
                     }
                 }
                 Consumer::Rail {

@@ -44,6 +44,10 @@ impl Circuit for Live<'_> {
         crate::server::game::utility::ring_powered_bell(self.0, pos);
     }
 
+    fn triggered(&mut self, pos: IVec3) {
+        crate::server::game::containers::triggered(self.0, pos);
+    }
+
     fn break_block(&mut self, pos: IVec3) {
         if let Some(state) = self.0.block_at(pos) {
             crate::server::game::blocks::pop_block(self.0, pos, state);

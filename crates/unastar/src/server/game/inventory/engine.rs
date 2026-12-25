@@ -599,6 +599,8 @@ impl Request<'_, '_> {
                 }
             })
         });
+        let inputs = self.consumption.iter().flatten();
+        let output = super::super::containers::dyed(output, inputs.map(|input| &input.stack));
         self.staging.set((Store::Ui, CREATED_OUTPUT_SLOT), output);
         Ok(())
     }
@@ -1654,6 +1656,43 @@ mod regressions {
                 Name::Inventorycontainer
             );
             assert_eq!(containers[1].slots[0].slot, 13);
+        }
+
+        /// Dyeing a shulker box keeps what it holds: the output carries the
+        /// box's user data, not the recipe's.
+        #[test]
+        fn a_dyed_shulker_box_keeps_its_contents() {
+            let recipes = &test_support::CRAFTING
+                .0
+                .packet()
+                .user_data_shapeless_recipes;
+            let to_red = recipes
+                .iter()
+                .find(|recipe| &*recipe.recipe_id == "shulkerBox_shulker_box_color_block_1_0_0")
+                .expect("black to red")
+                .net_id
+                .raw_id;
+            let held = zuri_nbt::tag::Compound(std::collections::HashMap::from([(
+                "Items".to_owned(),
+                zuri_nbt::NBTTag::List(zuri_nbt::tag::List(Vec::new())),
+            )]));
+            let filled =
+                crate::item::enchant::with_item_tag(&stack("minecraft:black_shulker_box", 1), held);
+            assert!(filled.has_nbt());
+            let mut h = Harness::new();
+            let dye = seed(&mut h, 29, "minecraft:red_dye", 1);
+            h.ui.set_item(28, filled.clone()).unwrap();
+            let id = h.ui.item(28).unwrap().net_id;
+            let actions = vec![
+                craft(to_red, 1),
+                consume(1, 28, id),
+                consume(1, 29, dye),
+                output(1, -1, 3),
+            ];
+            assert_eq!(status(&h.run(-1, actions)), Status::Success);
+            let dyed = h.main.item(3).unwrap();
+            assert_eq!(dyed.item_id(), "minecraft:red_shulker_box");
+            assert_eq!(dyed.nbt(), filled.nbt());
         }
 
         #[test]

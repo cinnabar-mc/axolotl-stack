@@ -518,7 +518,7 @@ fn analog(entry: &BlockEntry, state: u32) -> Analog {
         | "minecraft:lectern"
         | "minecraft:frame"
         | "minecraft:glow_frame" => Analog::Container,
-        _ if id.ends_with("shulker_box") => Analog::Container,
+        _ if id.ends_with("shulker_box") || id.ends_with("copper_chest") => Analog::Container,
         _ => Analog::None,
     }
 }

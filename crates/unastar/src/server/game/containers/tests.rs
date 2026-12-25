@@ -19,7 +19,11 @@ use jolyne::valentine::{
 };
 use tokio::sync::mpsc::Receiver;
 
+mod brewing;
+mod copper;
+mod dispenser;
 mod fuel;
+mod shulker;
 
 struct Harness {
     server: crate::GameServer,
@@ -110,7 +114,7 @@ impl Harness {
         let state = self.state(name, props);
         let world = self.world();
         super::super::blocks::set_block(world, pos, state, false);
-        placed(world, pos);
+        placed(world, pos, None);
     }
 
     fn packets(&mut self) -> Vec<McpePacketData> {

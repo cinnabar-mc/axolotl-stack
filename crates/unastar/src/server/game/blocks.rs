@@ -755,7 +755,9 @@ pub(crate) fn commit_block_event(world: &mut World, event: &ServerEvent) {
             if !measured {
                 place_sound(world, sound_at, *block_id, held_block, merged_slab);
             }
-            super::containers::placed(world, pos);
+            let held = self::held_item(world, *entity);
+            let item = held.as_ref().map(|item| (item, *face));
+            super::containers::placed(world, pos, item);
             super::block_actors::placed(world, *entity, pos);
             if let Some((other, _)) = upper {
                 super::block_actors::placed(world, *entity, other);
@@ -1048,13 +1050,15 @@ fn apply_break_block(world: &mut World, breaking_player: Entity, x: i32, y: i32,
             .is_some_and(|mode| mode.instant_break())
     {
         let tool = held_item(world, breaking_player);
-        super::block_drops::drop_block_items_as(
-            world,
-            IVec3::new(x, y, z),
-            original_block_id,
-            tool.as_ref(),
-            held.own.as_ref(),
-        );
+        if !super::containers::BrokenContainer::is_whole(broken.as_ref()) {
+            super::block_drops::drop_block_items_as(
+                world,
+                IVec3::new(x, y, z),
+                original_block_id,
+                tool.as_ref(),
+                held.own.as_ref(),
+            );
+        }
         super::block_drops::drop_block_experience(
             world,
             IVec3::new(x, y, z),
@@ -1604,6 +1608,9 @@ pub(crate) fn store_block(
         None => (block_runtime_id, *blocks::AIR),
     };
 
+    // A copper chest that ages is still the same chest.
+    let kept = super::containers::actor_kept(world, chunk_entity, pos, old_block_id, block);
+
     // Update chunk data
     let mut chunk_data = world.get_mut::<crate::world::ecs::ChunkData>(chunk_entity)?;
     if layer == *blocks::AIR && old_layer == *blocks::AIR {
@@ -1612,6 +1619,9 @@ pub(crate) fn store_block(
         chunk_data
             .inner
             .set_block_layers(local_x, local_y, local_z, block, Some(layer));
+    }
+    if let Some(actor) = kept {
+        chunk_data.inner.set_block_entity(actor);
     }
 
     if let Some(mut state_flags) = world.get_mut::<crate::world::ecs::ChunkStateFlags>(chunk_entity)
@@ -1746,9 +1756,11 @@ pub(crate) fn pop_block(world: &mut World, pos: IVec3, state: u32) {
     let broken = super::containers::breaking(world, pos);
     let held = super::utility::breaking(world, pos);
     write_block(world, pos, *blocks::AIR, false);
-    for stack in super::block_drops::popped_drops(world, state) {
-        let stack = super::block_drops::as_own(stack, held.own.as_ref());
-        super::block_drops::pop_resource(world, pos, stack);
+    if !super::containers::BrokenContainer::is_whole(broken.as_ref()) {
+        for stack in super::block_drops::popped_drops(world, state) {
+            let stack = super::block_drops::as_own(stack, held.own.as_ref());
+            super::block_drops::pop_resource(world, pos, stack);
+        }
     }
     if let Some(broken) = broken {
         super::containers::drop_contents(world, pos, broken);
@@ -1808,7 +1820,9 @@ pub(crate) fn destroy_block(world: &mut World, pos: IVec3) {
     let broken = super::containers::breaking(world, pos);
     let held = super::utility::breaking(world, pos);
     write_block(world, pos, *blocks::AIR, false);
-    super::block_drops::drop_block_items_as(world, pos, original, None, held.own.as_ref());
+    if !super::containers::BrokenContainer::is_whole(broken.as_ref()) {
+        super::block_drops::drop_block_items_as(world, pos, original, None, held.own.as_ref());
+    }
     if let Some(broken) = broken {
         super::containers::drop_contents(world, pos, broken);
     }
