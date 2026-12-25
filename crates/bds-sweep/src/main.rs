@@ -115,7 +115,21 @@
 //! * `subchunks CX CY CZ COPIES ENTRIES`: `COPIES` identical
 //!   `SubChunkRequest`s centred on sub-chunk (CX, CY, CZ), each naming
 //!   `ENTRIES` offsets: columns -8..7 in x, then in z, then the next sub-chunk
-//!   up (a flooding client).
+//!   up (a flooding client). They name the player's dimension;
+//!   `subchunks-in DIMENSION CX ...` names another.
+//!
+//! Dimension orders ([`dimension`]):
+//!
+//! * `dimension-ack now|loaded|never|INPUTS`: when the client answers the next
+//!   `ChangeDimension`s with `ChangeDimensionAck` (`now` by default);
+//! * `loading-screen on|off`: whether it reports its loading screen around the
+//!   answer (`ServerboundLoadingScreen`, on by default);
+//! * `dimension-done`: answer now, whether a change is pending or not;
+//! * `screen-start` / `screen-done`: only the start or the end of a loading
+//!   screen, with the pending change's id;
+//! * `dimension-stay on|off`: keep the old position through the next changes and
+//!   teleports;
+//! * `credits-done`: say the end credits are over (`ShowCredits`).
 //!
 //! `--script FILE` drives the client without the plugin, against any
 //! server: one `TICK ORDER` line per step, run when the client's input tick
@@ -139,6 +153,7 @@ use bds_sweep::scenario::FlagSource;
 use bds_sweep::{physics, scenario, world};
 use unastar_rules::math;
 
+mod dimension;
 mod lockstep;
 
 use anyhow::{Context, Result, bail, ensure};
@@ -151,7 +166,7 @@ use jolyne::{
     valentine::{
         ActorRuntimeId, ActorUniqueId, AnimatePacket, BlockActorDataPacket, BlockPickRequestPacket,
         BlockPos, CerealizerNetworkItemStackDescriptorSerializedData, CommandOriginDatajson,
-        CommandRequestPacket, ContainerClosePacket, DataItemEntryPayload,
+        CommandRequestPacket, ContainerClosePacket, DataItemEntryPayload, DimensionType,
         EnumsAnimatePacketPayloadAction, EnumsClientPlayMode, EnumsContainerEnumName,
         EnumsHandSlot, EnumsInputMode, EnumsInteractPacketPayloadAction, EnumsInventorySourceType,
         EnumsItemReleaseInventoryTransactionActionType, EnumsItemStackRequestActionType,
@@ -172,8 +187,8 @@ use jolyne::{
         McpePacketData, McpePacketName, MobEquipmentPacket,
         PackedItemUseLegacyInventoryTransaction, PlayerActionPacket, PlayerAuthInputPacket,
         PlayerBlockActionData, PlayerInputTick, RequestPermissionsPacket, RespawnPacket,
-        TypedClientNetIdstructItemStackRequestIdTagint32T0, TypedServerNetIdstructRecipeNetIdTag,
-        Vec2, Vec3, actor_flags,
+        ShowCreditsPacket, TypedClientNetIdstructItemStackRequestIdTagint32T0,
+        TypedServerNetIdstructRecipeNetIdTag, Vec2, Vec3, actor_flags,
     },
 };
 use physics::{Body, Changes, Controls};
@@ -337,10 +352,24 @@ enum Order {
     MissedSwing,
     /// `copies` identical `SubChunkRequest`s ([`subchunk_flood`]).
     SubChunks {
+        /// The dimension named; `None`: the player's.
+        dimension: Option<i32>,
         center: [i32; 3],
         copies: u32,
         entries: u32,
     },
+    /// When a `ChangeDimension` is answered.
+    DimensionAck(dimension::Answer),
+    /// Whether the loading screen is reported around that answer.
+    LoadingScreen(bool),
+    /// Answer a `ChangeDimension` now.
+    DimensionDone,
+    /// Only the start (or end) of a loading screen.
+    Screen(bool),
+    /// Keep the old position through dimension changes and teleports.
+    DimensionStay(bool),
+    /// The end credits are over.
+    CreditsDone,
     /// Item release `Release`.
     ReleaseItem,
     /// Item release `Use` (finish eating or drinking).
@@ -619,7 +648,11 @@ fn face_centre(face: u8) -> [i32; 3] {
 
 /// A `SubChunkRequest` centred on sub-chunk `center` naming `entries`
 /// offsets: columns -8..7 in x, then in z, then the next sub-chunk up.
-fn subchunk_flood(center: [i32; 3], entries: u32) -> jolyne::valentine::SubChunkRequestPacket {
+fn subchunk_flood(
+    dimension: i32,
+    center: [i32; 3],
+    entries: u32,
+) -> jolyne::valentine::SubChunkRequestPacket {
     use jolyne::valentine::types::{SubChunkPacketPayloadSubChunkPosOffset, SubChunkPos};
     let offset = |i: u32| SubChunkPacketPayloadSubChunkPosOffset {
         subchunk_offset_x: (i % 16) as i8 - 8,
@@ -627,7 +660,7 @@ fn subchunk_flood(center: [i32; 3], entries: u32) -> jolyne::valentine::SubChunk
         subchunk_offset_z: ((i / 16) % 16) as i8 - 8,
     };
     jolyne::valentine::SubChunkRequestPacket {
-        dimension_type: Default::default(),
+        dimension_type: DimensionType { value: dimension },
         center_pos: SubChunkPos {
             subchunk_position_x: center[0],
             subchunk_position_y: center[1],
@@ -825,6 +858,10 @@ fn parse_order(text: &str) -> Option<Order> {
         "release-item" => return Some(Order::ReleaseItem),
         "resync" => return Some(Order::Resync),
         "stop-sleeping" => return Some(Order::StopSleeping),
+        "dimension-done" => return Some(Order::DimensionDone),
+        "screen-start" => return Some(Order::Screen(true)),
+        "screen-done" => return Some(Order::Screen(false)),
+        "credits-done" => return Some(Order::CreditsDone),
         "claim" => {
             let values = decimals(words, 3)?;
             return Some(Order::Claim([values[0], values[1], values[2]]));
@@ -838,11 +875,16 @@ fn parse_order(text: &str) -> Option<Order> {
             return (slot < 9).then_some(Order::ClaimSlot(Some(slot)));
         }
         "consume" => return Some(Order::Consume),
-        "subchunks" => {
+        word @ ("subchunks" | "subchunks-in") => {
+            let dimension = match word {
+                "subchunks" => None,
+                _ => Some(i32::try_from(numbers(words.by_ref(), 1)?[0]).ok()?),
+            };
             let values = numbers(words, 5)?;
             let copies = u32::try_from(values[3]).ok()?;
             let entries = u32::try_from(values[4]).ok()?;
             return Some(Order::SubChunks {
+                dimension,
                 center: [values[0] as i32, values[1] as i32, values[2] as i32],
                 copies,
                 entries,
@@ -1083,6 +1125,9 @@ fn parse_order(text: &str) -> Option<Order> {
         word if word.starts_with("quit") && !word[4..].starts_with(char::is_alphanumeric) => {
             Some(Order::Quit)
         }
+        "dimension-ack" => dimension::Answer::parse(words.next()?).map(Order::DimensionAck),
+        "loading-screen" => switch(words.next()).map(Order::LoadingScreen),
+        "dimension-stay" => switch(words.next()).map(Order::DimensionStay),
         "craft" => Some(Order::Craft(CraftOrder::parse(words)?)),
         "enchant" => Some(Order::Enchant(EnchantOrder::parse(words)?)),
         "enchant-take" => {
@@ -1186,6 +1231,8 @@ struct Player {
     /// The next input does not move the body (the first after a teleport).
     rest: bool,
     world: world::World,
+    /// How dimension changes are answered, and one not answered yet.
+    travel: dimension::Travel,
     history: VecDeque<Frame>,
     tick: u64,
     /// Ticks left without input (`Order::Pause`).
@@ -1588,6 +1635,7 @@ impl Player {
             teleported: false,
             rest: false,
             world: world::World::default(),
+            travel: dimension::Travel::default(),
             history: VecDeque::new(),
             tick: 0,
             paused: 0,
@@ -1799,13 +1847,41 @@ impl Player {
             }
             Order::Animate => return Ok(vec![self.animate_swing()]),
             Order::SubChunks {
+                dimension,
                 center,
                 copies,
                 entries,
             } => {
                 self.world.expect_refusals();
-                let request = McpePacket::from(subchunk_flood(center, entries));
+                let dimension = dimension.unwrap_or(self.world.dimension());
+                let request = McpePacket::from(subchunk_flood(dimension, center, entries));
                 return Ok(vec![request; copies as usize]);
+            }
+            Order::DimensionAck(answer) => self.travel.answer = answer,
+            Order::LoadingScreen(on) => self.travel.screens = on,
+            Order::Screen(start) => {
+                return Ok(vec![dimension::screen(start, self.travel.pending_screen())]);
+            }
+            Order::DimensionStay(on) => {
+                self.travel.stay = on;
+                self.teleport_mode = if on {
+                    TeleportMode::Ignore
+                } else {
+                    TeleportMode::Follow
+                };
+            }
+            Order::DimensionDone => {
+                let ack = self.action(EnumsPlayerActionType::Changedimensionack);
+                return Ok(self.travel.finish(ack));
+            }
+            Order::CreditsDone => {
+                return Ok(vec![McpePacket::from(ShowCreditsPacket {
+                    player_runtime_id: ActorRuntimeId {
+                        actor_runtime_id: self.runtime_id,
+                    },
+                    // Finished; the server's own packet says 0, start.
+                    credits_state: 1,
+                })]);
             }
             Order::MissedSwing => self
                 .pressed
@@ -2829,6 +2905,10 @@ impl Player {
                 .into_iter()
                 .map(McpePacket::from),
         );
+        let around = physics::Aabb::from_feet(self.body.feet, 0.6, 1.8).expand([0.0, -1.0, 0.0]);
+        let loaded = self.world.loaded(&around);
+        let ack = self.action(EnumsPlayerActionType::Changedimensionack);
+        packets.extend(self.travel.input(loaded, || ack));
         for command in script.into_iter().flat_map(|s| s.commands) {
             packets.push(self.command(command));
         }
@@ -3245,8 +3325,19 @@ impl Player {
                     .insert([pos.x, pos.y, pos.z], data.actor_data_tags.0.to_vec());
             }
             McpePacketData::ChangeDimensionPacket(packet) => {
-                self.place(&packet.position, false);
-                return Ok(vec![self.action(EnumsPlayerActionType::Changedimensionack)]);
+                info!(
+                    dimension = packet.dimension_id.value,
+                    position = ?packet.position,
+                    respawn = packet.respawn,
+                    screen = ?packet.loading_screen_id,
+                    "dimension change"
+                );
+                self.world.enter(packet.dimension_id.value)?;
+                if !self.travel.stay {
+                    self.place(&packet.position, false);
+                }
+                let ack = self.action(EnumsPlayerActionType::Changedimensionack);
+                return Ok(self.travel.begin(packet.loading_screen_id, ack));
             }
             McpePacketData::RespawnPacket(packet) => match packet.state {
                 EnumsPlayerRespawnState::Searchingforspawn => {
@@ -3516,6 +3607,10 @@ async fn run_session<T: Transport>(
     );
     player.riding.own = game.start_game.entity_id.actor_unique_id;
     player.scenarios = scenarios;
+    // A player saved in the Nether or the End joins there.
+    player
+        .world
+        .enter(game.start_game.settings.spawn_settings.dimension)?;
     if let Some(link) = &link {
         link.runtime_ids
             .lock()
@@ -3877,6 +3972,41 @@ there"
         );
         assert!(parse_script("x mine").is_err());
         assert!(parse_script("5 dance").is_err());
+    }
+
+    #[test]
+    fn dimension_orders_parse_from_tellraw_text() {
+        let order = |text: &str| {
+            let message = format!(r#"{{"rawtext":[{{"text":"bds-sweep:{text}"}}]}}"#) + "\n";
+            parse_order(&format!("{message:?}"))
+        };
+        for (text, expected) in [
+            (
+                "dimension-ack never",
+                Order::DimensionAck(dimension::Answer::Never),
+            ),
+            (
+                "dimension-ack 200",
+                Order::DimensionAck(dimension::Answer::After(200)),
+            ),
+            ("dimension-done", Order::DimensionDone),
+            ("dimension-stay on", Order::DimensionStay(true)),
+            ("loading-screen off", Order::LoadingScreen(false)),
+            ("screen-start", Order::Screen(true)),
+            ("screen-done", Order::Screen(false)),
+            ("credits-done", Order::CreditsDone),
+            (
+                "subchunks-in 2 1 -1 3 4 5",
+                Order::SubChunks {
+                    dimension: Some(2),
+                    center: [1, -1, 3],
+                    copies: 4,
+                    entries: 5,
+                },
+            ),
+        ] {
+            assert_eq!(order(text), Some(expected), "{text}");
+        }
     }
 
     #[test]
