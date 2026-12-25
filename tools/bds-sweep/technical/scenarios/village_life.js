@@ -41,7 +41,9 @@ const count = (c, t, every = 200) => {
 
 if (mode === 'bounds') {
   // [blocks from the first bed to the last, beds beside the first, beds that come between the two later, 700 ticks apart].
-  const pairs = [[[64, 2], [65, 2]], [[65, 1], [80, 1]], [[96, 1], [97, 1]], [[98, 1], [110, 1]], [[110, 1, [50, 60]], [110, 1, [60, 50]]], [[110, 1, [55, 40, 70]], [97, 1, [48]]]][part];
+  const pairs = [[[64, 2], [65, 2]], [[65, 1], [80, 1]], [[96, 1], [97, 1]], [[98, 1], [110, 1]], [[110, 1, [50, 60]], [110, 1, [60, 50]]], [[110, 1, [55, 40, 70]], [97, 1, [48]]],
+    // The west village grown by a bed at 90 has its middle at 29: 110 is nearer to that than to the bed at 200, and further from the bed at 0.
+    [[200, 1, [90, 110]]], [[200, 1, [110, 90]]]][part];
   pairs.forEach(([far, beds, later = []], i) => {
     const west = -Math.floor(far / 2);
     scenarios[`${far} from ${beds === 1 ? 'the only bed' : 'the first of two beds'}${later.length ? `, then ${later.join(', ')}` : ''}`] = {

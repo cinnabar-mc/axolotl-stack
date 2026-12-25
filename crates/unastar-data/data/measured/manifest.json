@@ -9075,45 +9075,61 @@
    "files": [
     {
      "path": "technical/village_bounds.json",
-     "rows": 8,
-     "sha256": "60ca31e1e916c0b82853d64ba28a2f45b1c827f76d01c9f51c023d5e20d66dba"
+     "rows": 12,
+     "sha256": "f051c6a744dc5b2f08dde165375cf0f4c4d4c87201068f0a80438bb2bfed9cc8"
     }
    ],
-   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 207625bbb17f417c4d213c98852766de010a0d05",
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at d95913ddc67016713fa27b1ec64d01ed112f762d",
    "method": "a village of one or two beds, and 1,000 ticks later one more bed with a villager of its own so many blocks east of the first: the villages BDS saved, their bounds and claimed beds as blocks from the head of the first bed; one list a session",
    "source": "bds_sweep",
    "sweeps": [
     {
      "dir": "village_bounds_0-20261225T144314Z",
-     "items": 8
+     "items": 12
     },
     {
      "dir": "village_bounds_0-20261225T164150Z",
-     "items": 8
+     "items": 12
     },
     {
      "dir": "village_bounds_1-20261225T154332Z",
-     "items": 8
+     "items": 12
     },
     {
      "dir": "village_bounds_1-20261225T164402Z",
-     "items": 8
+     "items": 12
     },
     {
      "dir": "village_bounds_2-20261225T154545Z",
-     "items": 8
+     "items": 12
     },
     {
      "dir": "village_bounds_2-20261225T164619Z",
-     "items": 8
+     "items": 12
     },
     {
      "dir": "village_bounds_3-20261225T154757Z",
-     "items": 8
+     "items": 12
     },
     {
      "dir": "village_bounds_3-20261225T164830Z",
-     "items": 8
+     "items": 12
+    },
+    {
+     "dir": "village_bounds_4-20261225T191803Z",
+     "items": 12
+    },
+    {
+     "dir": "village_bounds_4-20261225T192124Z",
+     "items": 12
+    },
+    {
+     "dir": "village_bounds_5-20261225T213456Z",
+     "items": 12
+    },
+    {
+     "dir": "village_bounds_5-20261225T213909Z",
+     "items": 12
     }
    ]
   },
@@ -9149,7 +9165,7 @@
      "sha256": "f64527c7994a39885c392a4bc127a9782eaad4a0595e19a3cd950998158848e1"
     }
    ],
-   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 207625bbb17f417c4d213c98852766de010a0d05",
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at d95913ddc67016713fa27b1ec64d01ed112f762d",
    "method": "a player each does one thing to a villager, child or golem of its own; its standing (S of the PLAYERS record) in the village as BDS saved it, one value a session, that long after the first blow, null where the village has no entry for it",
    "source": "bds_sweep",
    "sweeps": [

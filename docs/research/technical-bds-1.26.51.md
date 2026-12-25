@@ -382,6 +382,11 @@ tick before. The distance of the eyes was 1.5 to 4.1 blocks, asleep and awake al
 blocks from the only bed joined, and the bounds grew by just enough to hold the new bed (32 west of the first one, 96 east), with no margin beyond it. At 98 and 110 the bed began a village of its own, 65 wide around itself. **At 97 it did
 neither, both times**: one village, and the second bed and its villager in none. A first village of two beds changes nothing at 64 and 65.
 
+**A bed two villages could take** [the same fixture; two villages with their first beds at 0 and 110, then more beds 700 ticks apart; two sessions, the same]: they stay two villages, and never become one although their bounds end 10 or 15 blocks from each other. The new bed goes to the village whose
+middle (or first bed: these scenes fit both) is nearer, **not to the one whose edge or nearest bed is nearer**: at 50 to the west one; then at 60 to the east one, although the west one's edge and its bed at 50 were 10 blocks away and the east one's 18 and 50. In the other order the same. At 55, as far
+from both, the west one, which was there first, took it. The bounds grow to hold the bed each time, without a margin.
+With a bed at 97 that is in no village and then one at 48, the two sessions differ: in one the village took the bed at 48 and left the one at 97 out; in the other it ended with the beds at 48 and 97, from 2 to 97, and without its first bed, whose villager had walked off. How the bounds shrink there is open.
+
 **Children** [`village_children`: two villagers with 12 loaves each in a pen and a village of their own, 5,000 ticks; two sessions]: none with 2 beds, one with 3, two with 4, none without bread. A child costs each parent 3 loaves, and is
 born with nothing. The first came 330 to 940 ticks after the bread. **There is no long rest**: the second came 330 and about 400 ticks after the first, hardly longer than one courting takes. In an earlier session whose four pens BDS had made into two
 villages a couple with 2 beds of its own had a child too: free beds count for the whole village.
