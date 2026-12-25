@@ -37,12 +37,15 @@
 //! - `mob_effect` ([`incendiary`]).
 //! - `particle_on_hit`: level events at the hit.
 //! - `remove_on_hit`.
+//! - `spawn_aoe_cloud` ([`cloud`]).
 //! - `spawn_chance`: one roll for the first group and, only when that
 //!   succeeded, one for the second; the spawns appear at the hit (raised
 //!   out of a block it is inside, turned to its yaw) and get the
 //!   `on_spawn` events whose filters pass, with the projectile as `other`.
 //! - `stick_in_ground`: the projectile stays at the hit.
+//! - `teleport_owner` ([`pearl`]).
 //! - `thrown_potion_effect` ([`potion`]).
+//! - `wind_burst_on_hit` ([`wind`]).
 //!
 //! `definition_event` runs last ([`incendiary`]), so that a fireball hurts
 //! what it hit before it explodes there.
@@ -55,18 +58,29 @@
 //! ([`enchanted`]): Power and Punch act in `impact_damage`, Flame sets the
 //! hurt target alight, a piercing arrow flies on.
 //!
+//! The area effect cloud, the firework rocket ([`firework`]) and the thrown
+//! eye of ender ([`eye`]) have no `minecraft:projectile`. They spawn and
+//! replicate as projectiles do, and systems of their own move and end them
+//! (decision 0094).
+//!
 //! Layout: [`config`] compiles the component, [`launch`] throws,
 //! [`flight`] moves and collides, [`hit`] runs the `on_hit` effects.
 
+pub mod cloud;
 pub mod config;
 pub mod enchanted;
+pub mod eye;
+pub mod firework;
+pub mod firework_boost;
 pub mod flight;
 pub mod hit;
 mod incendiary;
 pub mod launch;
+pub mod pearl;
 pub mod pickup;
 pub mod potion;
 pub mod reflect;
+pub mod wind;
 
 use bevy_ecs::prelude::*;
 
@@ -82,6 +96,24 @@ pub(crate) use hit::spawn_count;
 pub use launch::{LaunchError, LaunchSpec, apply_throws, heading, launch, launch_with, thrown_by};
 pub(crate) use launch::{derive_projectile, gaussian, launch_dispensed};
 pub use pickup::pick_up_stuck_projectiles;
+
+/// A cloud, rocket or eye without the state its item gives it.
+type Stray = (
+    With<crate::entity::components::Projectile>,
+    With<crate::entity::mob::MobKind>,
+    Without<ProjectileConfig>,
+    Without<cloud::AreaEffectCloud>,
+    Without<firework::Rocket>,
+    Without<eye::ThrownEye>,
+);
+
+/// System: remove the free actors no item made (a summoned cloud or eye, one
+/// restored from a stored record): nothing would ever end them.
+pub fn end_strays(mut commands: Commands, strays: Query<Entity, Stray>) {
+    for stray in &strays {
+        commands.entity(stray).despawn();
+    }
+}
 
 /// Flight state of a projectile actor.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]

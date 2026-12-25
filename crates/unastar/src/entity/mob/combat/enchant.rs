@@ -292,6 +292,7 @@ fn end_smash(
     if let Some(speed) = wind_burst_speed(burst) {
         hurt::launch_player(world, attacker, speed);
         if let Some(at) = feet(world, attacker) {
+            crate::entity::projectile::wind::throw_up(world, attacker, at.y);
             play_level_sound(world, Some(attacker), at, "wind_charge.burst", -1);
         }
     }

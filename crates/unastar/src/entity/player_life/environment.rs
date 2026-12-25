@@ -303,6 +303,8 @@ pub fn land_players(
         if !hurtable(world, player) {
             continue;
         }
+        let distance =
+            crate::entity::projectile::wind::fall_after_burst(world, player, feet, distance);
         let Some(outcome) = resolve_landing(world, table, player, feet, distance) else {
             continue;
         };

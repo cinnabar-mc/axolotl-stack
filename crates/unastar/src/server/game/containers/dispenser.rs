@@ -14,8 +14,8 @@
 //!
 //! Not recorded, after public references: which slot fires (any filled one,
 //! equally likely), the clicks of a block that has nothing to fire or whose
-//! item cannot act here, and what TNT, flint and steel, bone meal, armour, and
-//! lava and powder snow buckets do.
+//! item cannot act here, and what TNT, flint and steel, bone meal, armour,
+//! firework rockets, and lava and powder snow buckets do.
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
@@ -308,6 +308,18 @@ fn act(world: &mut World, shot: &Shot, stack: &ItemStack) -> Fired {
                 Used::one_of(stack).into()
             } else {
                 Fired::Failed
+            }
+        }
+        "minecraft:firework_rocket" => {
+            use crate::entity::projectile::firework::launch_from_block;
+            if launch_from_block(world, stack, shot.front - shot.step, shot.step) {
+                Used {
+                    launched: true,
+                    ..Used::one_of(stack)
+                }
+                .into()
+            } else {
+                Fired::Popped
             }
         }
         "minecraft:flint_and_steel" => light(world, shot, stack),
