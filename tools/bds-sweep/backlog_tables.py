@@ -1,0 +1,263 @@
+"""Compact tables out of the runs that answer docs/research/verification-backlog.md, with what our own data says.
+
+    python tools/bds-sweep/backlog_tables.py stack-sizes | clicks | picks | living | surroundings
+
+Each command takes the last two runs of its group (`technical.py run GROUP --repeat 2`), stops when they differ
+where nothing is random, writes a file under `crates/unastar-data/data/measured/` with its manifest entry and prints
+the rows that differ from ours.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import bds_runtime  # noqa: E402
+import summarize  # noqa: E402
+
+REPO = Path(__file__).resolve().parents[2]
+
+
+def runs(name: str, count: int = 2) -> list[Path]:
+    """The last runs whose files are called `name`."""
+    found = [path for path in (bds_runtime.RUNTIME / 'captures' / 'technical').glob(f'{name}-*.json')
+             if re.fullmatch(rf'{re.escape(name)}-\d{{8}}T\d{{6}}Z', path.stem)]
+    if len(found) < count:
+        raise SystemExit(f'{name}: {len(found)} runs, {count} needed')
+    return sorted(found)[-count:]
+
+
+def rows(path: Path, scenario: str) -> dict:
+    case = json.loads(path.read_text(encoding='utf-8'))[scenario]
+    if case.get('errors'):
+        raise SystemExit(f'{path.name}: {case["errors"][:3]}')
+    return {what: value for _, what, value in case['rows']}
+
+
+def commit(family: str, path: str, text: str, entries: int, sources: list[Path], method: str) -> None:
+    (summarize.MEASURED / path).parent.mkdir(parents=True, exist_ok=True)
+    (summarize.MEASURED / path).write_bytes(text.encode())
+    summarize.update_manifest(family, {
+        'source': 'bds_sweep', 'bds_version': summarize.BDS_VERSION,
+        'harness': f'tools/bds-sweep (technical.py, backlog_tables.py) at {summarize.harness_revision()}',
+        'sweeps': [{'dir': source.stem, 'items': entries} for source in sources],
+        'files': [{'path': path, 'rows': entries, 'sha256': hashlib.sha256(text.encode()).hexdigest()}],
+        'method': method,
+    })
+
+
+def lines(name: str, table: dict) -> str:
+    """A JSON object, one entry a line."""
+    body = ',\n'.join(f'  {json.dumps(key)}: {json.dumps(value, separators=(", ", ": "))}' for key, value in sorted(table.items()))
+    return f' {json.dumps(name)}: {{\n{body}\n }}'
+
+
+def stack_sizes() -> None:
+    sources = runs('stack_sizes')
+    first, second = (rows(path, 'stack_sizes') for path in sources)
+    if first != second:
+        raise SystemExit('the two runs differ')
+    # [first slot, slots used, last slot, the script API's word, given, names given instead].
+    sizes = {item: row[0] for item, row in first.items()}
+    instead = {item: row[5] for item, row in first.items() if len(row) > 5}
+    if wrong := [item for item, row in first.items() if row[3] != row[0]]:
+        raise SystemExit(f'the script API says something else for {wrong}')
+    text = '{\n' + lines('stack_size', sizes) + ',\n' + lines('gives_instead', instead) + '\n}\n'
+    commit('stack_sizes', 'stack_sizes.json', text, len(sizes), sources,
+           '/give of 65 to an empty inventory for every item /give knows: the count in the first slot; the script API says the '
+           'same for every one. gives_instead: the item a group name hands out.')
+    ours = dict(re.findall(r'^item "?([^\s"]+)"? .*?max_stack_size=(\d+)', (REPO / 'crates/unastar-data/output/items.kdl')
+                           .read_text(encoding='utf-8'), re.M))
+    differ = {item: (size, ours.get(item)) for item, size in sizes.items() if str(size) != ours.get(item)}
+    print(f'{len(sizes)} items, {len(sizes) - len(differ)} as ours; BDS and ours: {differ}')
+
+
+def all_rows(path: Path) -> dict:
+    """The rows of every scenario of a run: the groups that share their trials out over several players."""
+    out = {}
+    for name, case in json.loads(path.read_text(encoding='utf-8')).items():
+        if case.get('errors'):
+            raise SystemExit(f'{path.name}: {name}: {case["errors"][:3]}')
+        out |= {what: value for _, what, value in case['rows']}
+    return out
+
+
+def both(name: str) -> tuple[dict, dict, list[Path]]:
+    """What two runs agree on, and what they say otherwise."""
+    sources = runs(name)
+    first, second = map(all_rows, sources)
+    if first.keys() != second.keys():
+        raise SystemExit(f'{name}: the runs hold different trials: {sorted(first.keys() ^ second.keys())[:5]}')
+    return ({key: value for key, value in first.items() if second[key] == value},
+            {key: [value, second[key]] for key, value in first.items() if second[key] != value}, sources)
+
+
+def clicks() -> None:
+    placing, differ, sources = both('placing')
+    if differ:
+        print('placing differs between the runs:', json.dumps(differ)[:3000])
+    # Most items place alike: one class for all whose clicks give the same, their own name written {}.
+    classes: list[str] = []
+    of_item = {}
+    for item, found in sorted(placing.items()):
+        name = item.removeprefix('minecraft:')
+        text = re.sub(rf'(?<=")(?:{re.escape(name)})(?=["\[ ])', '{}', json.dumps(found, sort_keys=True))
+        if text not in classes:
+            classes.append(text)
+        of_item[item] = classes.index(text)
+    parts = [lines('placing', of_item), ' "placing_classes": [\n  ' + ',\n  '.join(classes) + '\n ]']
+    entries = len(of_item)
+    for part in ('scenes', 'holders', 'hangers', 'dark'):
+        same, other, more = both(part)
+        sources += more
+        if other:
+            print(f'{part}: {len(other)} differ between the runs:', json.dumps(other)[:3000])
+        if part in ('holders', 'hangers', 'dark'):
+            # By item and answer: the supports that gave it.
+            table: dict[str, dict] = {}
+            for name, found in same.items():
+                item, where = re.match(r'(\S+) (.*)', name).groups()
+                table.setdefault(item, {}).setdefault(json.dumps(found, sort_keys=True), []).append(where)
+            same = {item: [{'gives': json.loads(answer), 'on': where} for answer, where in answers.items()] for item, answers in table.items()}
+        parts.append(lines(part, same))
+        entries += len(same)
+    text = '{\n' + ',\n'.join(parts) + '\n}\n'
+    commit('block_clicks', 'block_clicks.json', text, entries, sources,
+           'what a survival player places: every block item clicked seventeen ways on stone (placing), and block items on, under, in and beside '
+           'other blocks (scenes, holders, hangers, dark). Cells are offsets from the clicked cell (placing) or from the player, who looks along +z.')
+    print(f'{entries} entries, {len(classes)} classes of {len(of_item)} items, {len(text) // 1024} KB')
+
+
+def picks() -> None:
+    sources = runs('picks')
+    # BDS gives cave vines a random age as they are placed.
+    same, other = ({block: json.loads(re.sub(r'growing_plant_age=\d+', 'growing_plant_age=any', json.dumps(found))) for block, found in all_rows(path).items()}
+                   for path in sources)
+    if differ := {block: [found, other.get(block)] for block, found in same.items() if other.get(block) != found} or same.keys() ^ other.keys():
+        raise SystemExit(f'the runs differ: {str(differ)[:2000]}')
+    # The answer to one pick: what lands in the first slot of an empty inventory. Anything else is worth stopping for.
+    def answer(block: str, found: list) -> dict | None:
+        if not found:
+            return None
+        if len(found) != 1 or found[0][0] != 0:
+            raise SystemExit(f'{block}: more than one stack, or not in the first slot: {found}')
+        _, item, amount, *text = found[0]
+        return {'item': f'minecraft:{item}', **({'amount': amount} if amount != 1 else {}), **({'text': text[0]} if text else {})}
+    blocks, no_item, not_placed = {}, [], {}
+    for block, found in sorted(same.items()):
+        name = f'minecraft:{block}'
+        if found['block'].split('[')[0] != block:
+            not_placed[name] = found['by'] if found['by'].startswith('refused') else f"becomes {found['block'].split('[')[0]}"
+            continue
+        plain, data = answer(block, found['plain']), answer(block, found['with data'])
+        if plain is None and data is None:
+            no_item.append(name)
+        else:
+            blocks[name] = {'placed': found['block'], **({'by': 'script'} if found['by'] == 'script' else {}), **(plain or {'item': None}), **({'with_data': data} if data != plain else {})}
+    nothing = ' "no_item": [\n  ' + ',\n  '.join(map(json.dumps, no_item)) + '\n ]'
+    text = '{\n' + ',\n'.join([lines('blocks', blocks), nothing, lines('not_placed', not_placed)]) + '\n}\n'
+    commit('block_picks', 'block_picks.json', text, len(same), sources,
+           'every block whose own name /give refuses (and a few it knows), set by /setblock (or by the script API where it does not know the name) with its default states two blocks from a creative '
+           'player with an empty inventory, and picked (BlockPickRequest) without and then with data: what is in the inventory four ticks later. '
+           'no_item: nothing came of either pick. not_placed: the name is refused, or the block is another one a tick later, so it could not be picked.')
+    refused = set(json.loads((summarize.MEASURED / 'item_blocks.json').read_text(encoding='utf-8'))['not_given'])
+    given = {entry.get('item') for entry in blocks.values()} | {(entry.get('with_data') or {}).get('item') for entry in blocks.values()}
+    print(f'{len(same)} blocks: {len(blocks)} give an item, {len(no_item)} nothing, {len(not_placed)} did not stand')
+    print({why: sum(1 for one in not_placed.values() if one == why) for why in set(not_placed.values())}, [name for name, why in not_placed.items() if not why.startswith('refused')])
+    print(f'refused items a pick gives after all: {sorted(refused & given)}')
+    print('data makes a difference for', [name for name, entry in blocks.items() if 'with_data' in entry][:40])
+
+
+def walks(rows: list) -> dict | str:
+    """What a minute alone says of a mob: how fast it goes, how often, how long and how far it walks, where it looks."""
+    place, steps, segments, turns = None, [], [], 0
+    seen: dict[int, dict] = {}
+    for tick, what, value in rows:
+        seen.setdefault(tick, {})[what] = value
+    if not seen or any(value.get('at') == 'gone' for value in seen.values()):
+        return 'gone'
+    still, start = 99, None
+    for tick in range(min(seen), max(seen) + 1):
+        now = seen.get(tick, {})
+        at = now.get('at', place)
+        far = 0.0 if place is None else ((at[0] - place[0]) ** 2 + (at[2] - place[2]) ** 2) ** 0.5
+        if far > 0.004:
+            steps.append((round(far, 3), at[1] == place[1]))
+            if still > 5 or start is None:
+                start = [tick, tick]
+                segments.append(start)
+            start[1] = tick
+            still = 0
+        else:
+            still += 1
+        if 'head' in now and far <= 0.004:
+            turns += 1
+        place = at
+    level = sorted(step for step, flat in steps if flat)
+    long = [end - begin + 1 for begin, end in segments if end - begin > 4]
+    return {
+        # The speed most steps on the level have: the plain walk.
+        'speed': max(set(level), key=level.count) if level else 0,
+        'fastest': max((step for step, _ in steps), default=0),
+        'walks': len(long),
+        'ticks a walk': round(sum(long) / len(long), 1) if long else 0,
+        'ticks moving': len(steps),
+        'ticks turning the head while still': turns,
+    }
+
+
+def living() -> None:
+    sources = runs('living')
+    table: dict[str, list] = {}
+    for path in sources:
+        for kind, case in json.loads(path.read_text(encoding='utf-8')).items():
+            table.setdefault(kind, []).append(walks(case['rows']))
+    text = '{\n' + lines('mobs', table) + '\n}\n'
+    commit('mob_walks', 'mob_walks.json', text, len(table), sources,
+           'every mob alone in a pen for 1,200 ticks, once a run: the horizontal step most ticks on the level have, the longest, walks of more than five '
+           'ticks and their length, ticks in which it moved, and ticks in which only its head did')
+    print(len(table), 'mobs')
+
+
+def surroundings() -> None:
+    """Every mob in every surrounding: what hurts it, from when on, how often, and how it ends."""
+    table: dict[str, dict] = {}
+    sources = []
+    for part in sorted({path.stem.rsplit('-', 1)[0] for path in (bds_runtime.RUNTIME / 'captures' / 'technical').glob('surroundings_*-*.json')}):
+        both_runs = runs(part)
+        sources += both_runs
+        for n, path in enumerate(both_runs):
+            for name, case in json.loads(path.read_text(encoding='utf-8')).items():
+                kind, place = name.split(' ', 1)
+                hurt: dict[str, list] = {}
+                end, last = None, None
+                for tick, what, value in case['rows']:
+                    if what == 'hurt':
+                        hurt.setdefault(value[1], []).append((tick, value[0]))
+                    elif what in ('gone', 'end'):
+                        end = [tick, value] if what == 'gone' else value
+                    elif what == 'state':
+                        last = value
+                said = {'end': end, **({'state': last} if last else {})}
+                for cause, blows in hurt.items():
+                    gaps = sorted(b[0] - a[0] for a, b in zip(blows, blows[1:]))
+                    said[cause] = {'first': blows[0][0] - 2, 'times': len(blows), 'damage': sorted({damage for _, damage in blows}), **({'every': gaps[len(gaps) // 2]} if gaps else {})}
+                table.setdefault(place, {}).setdefault(kind, [None, None])[n] = said
+    # Runs that agree say it once.
+    for mobs in table.values():
+        for kind, (one, two) in mobs.items():
+            mobs[kind] = one if one == two else [one, two]
+    text = '{\n' + ',\n'.join(lines(place, mobs) for place, mobs in sorted(table.items())) + '\n}\n'
+    entries = sum(map(len, table.values()))
+    commit('surroundings', 'surroundings.json', text, entries, sources,
+           'every mob a minute in each surrounding, without a player: by cause the tick of the first hurt, how many, the usual gap and the damage; '
+           'end is [height, health] or [tick, what is there instead]')
+    print(entries, 'cells in', len(table), 'surroundings;', sum(isinstance(v, list) for mobs in table.values() for v in mobs.values()), 'differ between the runs')
+
+
+if __name__ == '__main__':
+    {'stack-sizes': stack_sizes, 'clicks': clicks, 'picks': picks, 'living': living, 'surroundings': surroundings}[sys.argv[1]]()

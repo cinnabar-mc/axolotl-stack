@@ -32,12 +32,19 @@ const COLUMN: i32 = 24;
 /// requested.
 const RADIUS: i32 = 2;
 
+/// The network hash BDS 1.26.51 sends for `minecraft:unknown` (the block a
+/// script placed), which is not the hash of its name.
+const UNKNOWN_HASH: u32 = 0xffff_fffe;
+
 /// Block network hash to canonical state id.
 static STATES: LazyLock<HashMap<u32, u32>> = LazyLock::new(|| {
     let mut states = HashMap::new();
     for block in blocks::ALL_BLOCKS.iter() {
         for (offset, hash) in block.network_hashes.iter().enumerate() {
             states.insert(*hash, block.min_state_id + offset as u32);
+        }
+        if block.identifier == "minecraft:unknown" {
+            states.insert(UNKNOWN_HASH, block.min_state_id);
         }
     }
     states
@@ -469,6 +476,14 @@ mod tests {
 
     fn hash(identifier: &str) -> u32 {
         blocks::get(identifier).unwrap().network_hashes[0]
+    }
+
+    #[test]
+    fn the_unknown_block_has_a_hash_of_its_own() {
+        assert_eq!(
+            state_of(UNKNOWN_HASH).unwrap(),
+            state_of(hash("minecraft:unknown")).unwrap()
+        );
     }
 
     /// A version 9 sub-chunk: stone below y 4, water at y 4, air above, in
