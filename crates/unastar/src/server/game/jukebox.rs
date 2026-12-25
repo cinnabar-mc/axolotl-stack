@@ -175,6 +175,11 @@ fn load(world: &mut World, pos: IVec3) -> Jukebox {
     jukebox
 }
 
+/// Whether the jukebox at `pos` has a disc in it; not for another block.
+pub(super) fn holds_disc(world: &mut World, pos: IVec3) -> bool {
+    is_jukebox(world, pos) && load(world, pos).record.is_some()
+}
+
 /// Read the disc of the jukebox at `pos`, which is about to go. The chunk drops
 /// its actor together with the block, before [`drop_record_when_replaced`]
 /// hears of it, so the disc of a jukebox nobody used since it loaded would be
