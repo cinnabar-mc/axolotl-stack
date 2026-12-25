@@ -57,6 +57,8 @@ mod placement_capture_tests;
 #[cfg(test)]
 mod placement_item_tests;
 mod plugins;
+#[cfg(test)]
+mod privilege_tests;
 pub(crate) mod random_ticks;
 pub(crate) mod redstone;
 pub(crate) mod respawn_anchor;
@@ -2384,7 +2386,7 @@ mod tests {
     }
 
     #[test]
-    fn configured_operators_are_granted_on_join_by_name_or_xuid() {
+    fn configured_operators_are_granted_on_join_by_proven_xuid() {
         let mut server = GameServer::with_config(ServerConfig {
             world: crate::world::WorldConfig::void_spawn_platform(1),
             operators: vec!["MobBot".into(), "2535400000000042".into()],
@@ -2411,10 +2413,12 @@ mod tests {
                 .get::<crate::command::Operator>(entity)
                 .is_some()
         };
-        assert!(join(1, "mobbot", None), "names match case-insensitively");
-        assert!(join(2, "Someone", Some("2535400000000042")));
-        assert!(!join(3, "Someone", Some("2535400000000043")));
-        assert!(!join(4, "MobBot2", None));
+        assert!(join(1, "Someone", Some("2535400000000042")));
+        assert!(!join(2, "Someone", Some("2535400000000043")));
+        // A name is nobody's, listed or not, and neither is an XUID as one.
+        assert!(!join(3, "MobBot", None));
+        assert!(!join(4, "MobBot", Some("2535400000000044")));
+        assert!(!join(5, "2535400000000042", None));
     }
 
     fn join_for_events(server: &mut GameServer, session_id: u64) -> Entity {

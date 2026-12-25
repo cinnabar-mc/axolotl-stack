@@ -947,9 +947,11 @@ One row per command BDS 1.26.51 advertises in `AvailableCommands`: syntax, permi
 Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it and clears the way to `verified`.
 
 - /weather rain in a thunderstorm also sends 3004: `weather`
+- a scheduled function runs with the rights its player still has when it is due, so not at all once that player has left or was deopped (decision 0112): `schedule`
 - a text over 16 selectors or 8 KiB with the names in is refused with commands.generic.invalidMessage: `title`
 - defaults: teleport_rider, until_full, reassign_rides: `ride`
 - no_ride_change summons the ride and leaves the rider where it is: `ride`
+- reload gives every player with an XUID the level it would join with, also one the file no longer lists: `permission`
 - success and refusal messages other than the captured startRiding.failure, summonRide.notRideable and empty answers, their order and success counts: `ride`
 - the abilities of a visitor: none of the six a member has: `permission`
 - what a player says takes from its relay budget by its size with the names in, and is refused with commands.generic.too.many.requests when that is spent; over 16 selectors or 8 KiB of text are refused with commands.generic.invalidMessage: `me`, `tell`, `say`

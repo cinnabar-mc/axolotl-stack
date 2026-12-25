@@ -74,8 +74,8 @@ pub(crate) use gamemode::follow_default_game_mode;
 pub use gamemode::set_game_mode;
 pub use kick::Kicked;
 pub use mobevent::MobEvents;
-pub(crate) use op::give_level;
 pub use op::{OperatorList, PermissionLevel, UnknownPermissionLevel};
+pub(crate) use op::{give_level, same_account};
 pub use recipe::{
     INITIAL_RECIPES, UnlockedRecipes, join_packet as recipes_join_packet, newly_unlocked_packet,
     unlockable_recipes,

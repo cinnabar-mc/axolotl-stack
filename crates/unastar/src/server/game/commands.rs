@@ -183,8 +183,12 @@ pub fn run_commands(world: &mut World) {
     crate::command::exec::run_scheduled_functions(world);
 }
 
-/// Runs one player request and answers it with a `CommandOutputPacket`.
+/// Runs one player request and answers it with a `CommandOutputPacket`. What
+/// a kicked player still had queued does not run.
 fn run_player_request(world: &mut World, entity: Entity, request: CommandRequestPacket) {
+    if world.get::<crate::command::exec::Kicked>(entity).is_some() {
+        return;
+    }
     if request.is_internal {
         trace!("Ignoring internal CommandRequest");
         return;

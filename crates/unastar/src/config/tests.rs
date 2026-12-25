@@ -61,6 +61,24 @@ fn legacy_default_chunk_radius_still_loads() {
     assert_eq!(config.server_config().max_chunk_radius, 12);
 }
 
+/// Operators are listed by XUID: a name stops the start and says what to do,
+/// instead of giving rights to whoever has it.
+#[test]
+fn operators_that_are_not_xuids_are_refused() {
+    let config = |entry: &str| -> UnastarConfig {
+        toml_edit::de::from_str(&format!(
+            "{VOID_WORLD}[server]\noperators = [\"2535400000000000\", \"{entry}\"]\n"
+        ))
+        .unwrap()
+    };
+    config("2535400000000001").validate().unwrap();
+    for entry in ["Steve", "", "2535400000000001 ", "+2535400000000001"] {
+        let error = config(entry).validate().unwrap_err();
+        assert!(error.contains(&format!("`{entry}`")), "{error}");
+        assert!(error.contains("console"), "{error}");
+    }
+}
+
 /// Without `java-worldgen` the default (Java-style) world is refused with an error that
 /// names the feature and the jar, instead of starting a world without structures.
 #[cfg(not(feature = "java-worldgen"))]

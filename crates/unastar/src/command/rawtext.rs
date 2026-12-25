@@ -23,8 +23,8 @@ use super::context::CommandContext;
 use super::output::CommandOutput;
 use super::parser::{Cursor, Target};
 use super::selector::parse_selector;
+use crate::dimension::ActorRef;
 use crate::world::scoreboard::{ScoreHolder, Scoreboard};
-use bevy_ecs::prelude::Entity;
 use serde_json::{Value, json};
 
 /// One element of a `rawtext` list.
@@ -73,7 +73,7 @@ impl RawText {
 
     /// The message as `viewer` sees it, in the form BDS sends: compact JSON
     /// and a newline.
-    pub fn render(&self, ctx: &mut CommandContext<'_>, viewer: Entity) -> String {
+    pub fn render(&self, ctx: &mut CommandContext<'_>, viewer: ActorRef) -> String {
         let components = resolve_list(ctx, viewer, &self.0);
         let value = if components.is_empty() {
             json!({ "rawtext": null })
@@ -156,13 +156,13 @@ fn parse_component(value: &Value) -> Result<Component, CommandOutput> {
     Ok(Component::Empty)
 }
 
-fn resolve_list(ctx: &mut CommandContext<'_>, viewer: Entity, list: &[Component]) -> Vec<Value> {
+fn resolve_list(ctx: &mut CommandContext<'_>, viewer: ActorRef, list: &[Component]) -> Vec<Value> {
     list.iter()
         .filter_map(|component| resolve(ctx, viewer, component))
         .collect()
 }
 
-fn resolve(ctx: &mut CommandContext<'_>, viewer: Entity, component: &Component) -> Option<Value> {
+fn resolve(ctx: &mut CommandContext<'_>, viewer: ActorRef, component: &Component) -> Option<Value> {
     match component {
         Component::Text(text) => Some(json!({ "text": text })),
         Component::Selector(selector) => {
@@ -193,7 +193,7 @@ fn resolve(ctx: &mut CommandContext<'_>, viewer: Entity, component: &Component) 
 }
 
 /// The entities a selector string matches (`None` for none or a bad selector).
-fn select(ctx: &mut CommandContext<'_>, text: &str) -> Option<Vec<Entity>> {
+fn select(ctx: &mut CommandContext<'_>, text: &str) -> Option<Vec<ActorRef>> {
     let mut cursor = Cursor::new(text);
     let selector = parse_selector(&mut cursor).ok()?;
     if !cursor.rest().trim().is_empty() {
@@ -205,20 +205,21 @@ fn select(ctx: &mut CommandContext<'_>, text: &str) -> Option<Vec<Entity>> {
 
 /// A score for `name`: `*` is the viewer, a selector its first match, any
 /// other text a player or fake player of that name.
-fn score(ctx: &mut CommandContext<'_>, viewer: Entity, name: &str, objective: &str) -> Option<i32> {
+fn score(
+    ctx: &mut CommandContext<'_>,
+    viewer: ActorRef,
+    name: &str,
+    objective: &str,
+) -> Option<i32> {
     let holder = if name == "*" {
-        ScoreHolder::of(ctx.world, viewer)
+        ScoreHolder::Entity(viewer)
     } else if name.starts_with('@') {
-        let found = *select(ctx, name)?.first()?;
-        ScoreHolder::of(ctx.world, found)
+        ScoreHolder::Entity(*select(ctx, name)?.first()?)
     } else {
         ctx.entities(Some(&Target::Name(name.to_owned())))
             .ok()
             .and_then(|found| found.first().copied())
-            .map_or_else(
-                || ScoreHolder::Fake(name.to_owned()),
-                |entity| ScoreHolder::of(ctx.world, entity),
-            )
+            .map_or_else(|| ScoreHolder::Fake(name.to_owned()), ScoreHolder::Entity)
     };
     ctx.world
         .get_resource::<Scoreboard>()?

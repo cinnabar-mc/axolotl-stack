@@ -37,9 +37,11 @@ pub fn run(ctx: &mut CommandContext<'_>, args: KickArgs) -> CommandResult {
         }
     };
     let names = ctx.names(&players);
-    let kicks_source = ctx.source.entity().is_some_and(|s| players.contains(&s));
+    let kicks_source = ctx.source.actor().is_some_and(|s| players.contains(&s));
     for &player in &players {
-        ctx.world.entity_mut(player).insert(Kicked);
+        ctx.at(player, |world, player| {
+            world.entity_mut(player).insert(Kicked);
+        });
         ctx.send(
             player,
             DisconnectPacket {

@@ -128,12 +128,11 @@ pub fn run(ctx: &mut CommandContext<'_>, args: RecipeArgs) -> CommandResult {
     }
     let mut output = CommandOutput::default();
     for &player in &players {
-        if ctx.world.get::<Player>(player).is_none() {
+        if ctx.get::<Player>(player).is_none() {
             continue;
         }
         let name = ctx.name(player);
         let mut unlocked = ctx
-            .world
             .get::<UnlockedRecipes>(player)
             .cloned()
             .unwrap_or_default();
@@ -193,7 +192,9 @@ pub fn run(ctx: &mut CommandContext<'_>, args: RecipeArgs) -> CommandResult {
                 ),
             },
         }
-        ctx.world.entity_mut(player).insert(unlocked);
+        ctx.at(player, |world, player| {
+            world.entity_mut(player).insert(unlocked);
+        });
     }
     if output.is_success() {
         Ok(output)

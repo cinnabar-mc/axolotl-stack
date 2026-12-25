@@ -68,6 +68,14 @@ impl Dimension {
         }
     }
 
+    /// Blocks of the Overworld to one of this dimension, on x and z.
+    pub const fn scale(self) -> f64 {
+        match self {
+            Self::Nether => NETHER_SCALE as f64,
+            Self::Overworld | Self::TheEnd => 1.0,
+        }
+    }
+
     /// The name `/execute in` takes.
     pub const fn name(self) -> &'static str {
         match self {

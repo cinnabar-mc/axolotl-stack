@@ -20,6 +20,10 @@
 //! the function as its source that many ticks later (`replace`, the default,
 //! drops earlier schedules of it); `on_area_loaded` queues it until every
 //! chunk of the area is loaded (`commands.schedule.functionQueued`).
+//!
+//! A scheduled function runs with the rights the player who scheduled it has
+//! when it is due ([`CommandSource::resumed`]): not at all once that player
+//! has left or is no operator any more. What BDS does then is not measured.
 
 use crate::command::CommandSource;
 use crate::command::prelude::*;
@@ -110,6 +114,18 @@ fn lines(text: &str) -> Vec<String> {
 pub struct FunctionSchedule {
     delayed: Vec<Delayed>,
     on_area: Vec<OnArea>,
+}
+
+impl FunctionSchedule {
+    /// `old` changed dimension and is `new` now: what it scheduled is still
+    /// its own, with the rights it has when that runs.
+    pub(crate) fn follow(&mut self, old: ActorRef, new: ActorRef) {
+        let delayed = self.delayed.iter_mut().map(|queued| &mut queued.source);
+        let on_area = self.on_area.iter_mut().map(|queued| &mut queued.source);
+        for source in delayed.chain(on_area) {
+            source.follow(old, new);
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -544,11 +560,8 @@ pub fn run_due(world: &mut World) {
     });
     world.insert_resource(schedule);
     for (function, source) in due {
-        // A source whose entity is gone runs as the server.
-        let source = match source.kind.actor() {
-            Some(actor) if actor.get(world).is_none() => CommandSource::server(),
-            _ => source,
-        };
+        // The rights that queued it may be gone by now, and never grow.
+        let source = source.resumed(world);
         let _ = crate::command::execute(world, source, &format!("function {function}"));
     }
 }

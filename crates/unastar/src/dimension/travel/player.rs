@@ -15,7 +15,7 @@ use glam::DVec3;
 use super::exchange;
 use super::{Arrival, Departing};
 use crate::command::Operator;
-use crate::command::exec::{CameraState, FogStack, Kicked, UnlockedRecipes};
+use crate::command::exec::{CameraState, FogStack, FunctionSchedule, Kicked, UnlockedRecipes};
 use crate::crafting::unlocks::RecipeWatch;
 use crate::dimension::{ActorRef, Dimension, OnlinePlayers, within};
 use crate::entity::PLAYER_EYE_HEIGHT;
@@ -210,6 +210,8 @@ fn check_left(world: &World, player: Entity) {
 struct Luggage {
     carried: Carried,
     departing: Departing,
+    /// Who it was.
+    was: ActorRef,
     /// Where its eyes were.
     left: DVec3,
 }
@@ -250,6 +252,7 @@ fn pack(world: &mut World, player: Entity) -> Option<Luggage> {
     Some(Luggage {
         carried,
         departing,
+        was: ActorRef::of(world, player),
         left,
     })
 }
@@ -270,6 +273,7 @@ fn unpack(world: &mut World, luggage: Luggage, arrival: Arrival) {
     let Luggage {
         mut carried,
         departing,
+        was,
         left,
     } = luggage;
     let feet = match arrival {
@@ -322,6 +326,9 @@ fn unpack(world: &mut World, luggage: Luggage, arrival: Arrival) {
         world
             .resource_mut::<OnlinePlayers>()
             .insert(session, unique_id, actor);
+    }
+    if let Some(mut schedule) = world.get_resource_mut::<FunctionSchedule>() {
+        schedule.follow(was, actor);
     }
     let respawns = arrival == Arrival::Respawn;
     if respawns {

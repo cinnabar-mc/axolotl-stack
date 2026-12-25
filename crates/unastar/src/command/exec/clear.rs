@@ -102,11 +102,17 @@ pub fn run(ctx: &mut CommandContext<'_>, args: ClearArgs) -> CommandResult {
     let mut output = CommandOutput::default();
     for target in targets {
         let name = ctx.name(target);
-        let count = if testing {
-            count_matching(ctx.world, target, filter)
-        } else {
-            clear(ctx.world, target, filter, limit)
-        };
+        let count = ctx.at(target, |world, target| {
+            if testing {
+                return count_matching(world, target, filter);
+            }
+            let removed = clear(world, target, filter, limit);
+            if removed > 0 {
+                crate::server::game::send_inventory_contents(world, target);
+            }
+            removed
+        });
+        let count = count.unwrap_or(0);
         if count == 0 {
             if !testing {
                 output.add_failure("commands.clear.failure.no.items", vec![name]);
@@ -116,7 +122,6 @@ pub fn run(ctx: &mut CommandContext<'_>, args: ClearArgs) -> CommandResult {
         if testing {
             output.add_success("commands.clear.testing", vec![name, count.to_string()]);
         } else {
-            crate::server::game::send_inventory_contents(ctx.world, target);
             output.add_success("commands.clear.success", vec![name, count.to_string()]);
         }
     }

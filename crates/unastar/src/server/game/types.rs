@@ -65,6 +65,8 @@ pub struct PlayerDataStoreResource(pub Arc<crate::config::PlayerDataStore>);
 pub struct PlayerSpawnData {
     pub session_id: SessionId,
     pub display_name: String,
+    /// The XUID the login proved, which rights belong to; never one a client
+    /// only claims (`ValidatedIdentity::xuid`, not `claimed_xuid`).
     pub xuid: Option<String>,
     pub uuid: Option<String>,
     pub runtime_id: i64,

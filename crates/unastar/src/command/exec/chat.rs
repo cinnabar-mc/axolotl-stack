@@ -148,17 +148,22 @@ fn spoken(
 ) -> Result<String, CommandOutput> {
     let speaker = ctx
         .source
-        .entity()
-        .filter(|speaker| ctx.world.get::<Player>(*speaker).is_some());
+        .actor()
+        .filter(|speaker| ctx.get::<Player>(*speaker).is_some());
     // Before the selectors are looked up: they cost the server, not the others.
-    if speaker.is_some_and(|speaker| !limits::any_left(ctx.world, speaker)) {
+    if speaker.is_some_and(|speaker| ctx.at(speaker, limits_left) == Some(false)) {
         return failure!("commands.generic.too.many.requests");
     }
     let message = expand(ctx, message)?;
     if let Some(speaker) = speaker {
-        limits::take(ctx.world, speaker, message.len().saturating_mul(copies));
+        let size = message.len().saturating_mul(copies);
+        ctx.at(speaker, |world, speaker| limits::take(world, speaker, size));
     }
     Ok(message)
+}
+
+fn limits_left(world: &mut World, speaker: Entity) -> bool {
+    limits::any_left(world, speaker)
 }
 
 /// The longest a message may get by expanding its selectors, in bytes: the
