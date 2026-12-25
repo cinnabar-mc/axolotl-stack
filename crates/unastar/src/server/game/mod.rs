@@ -15,6 +15,7 @@ pub(crate) mod boots;
 pub(crate) mod bubbles;
 #[cfg(test)]
 pub(crate) mod capture_replay;
+pub(crate) mod chunk_work;
 mod chunks;
 pub(crate) mod client_packets;
 #[cfg(test)]
@@ -691,7 +692,6 @@ impl GameServer {
             .init_resource::<bevy_ecs::message::Messages<crate::entity::mob::state::MateRequest>>();
         ecs.world_mut()
             .init_resource::<crate::entity::EntityRandom>();
-        ecs.world_mut().init_resource::<falling::GravityChecks>();
         ecs.world_mut().insert_resource(EntityGrid::default());
 
         // Per-domain packet queues and event buffers
@@ -743,7 +743,7 @@ impl GameServer {
         maps::install_dimension(ecs.world_mut());
         power::install(ecs.world_mut());
         redstone::install(ecs.world_mut());
-        scheduled::install(ecs.world_mut());
+        chunk_work::install(ecs.world_mut());
         ecs.world_mut().add_observer(waits::take_up);
         ecs.world_mut()
             .init_resource::<crate::world::weather::lightning::RodPulses>();
@@ -1104,23 +1104,32 @@ impl GameServer {
                 .before(tick_block_breaking)
                 .before(plugins::process_plugin_actions),
         );
-        // Falling blocks: land the ones physics stopped this tick, then start
-        // new ones whose gravity check is due (exclusive: they edit chunks).
+        // The work of the blocks, before the entities and after what players and
+        // commands did (exclusive: edits chunks): what is due, then the chunks one
+        // after the other.
         ecs.schedule_mut().add_systems(
             (
-                falling::land_falling_blocks,
-                falling::process_gravity_checks,
+                containers::begin_tick,
+                utility::begin_tick,
+                chunk_work::tick_chunks,
             )
                 .chain()
+                .after(PacketApplySet)
+                .before(PhysicsSet),
+        );
+        // Falling blocks: land the ones physics stopped this tick (exclusive: edits
+        // chunks).
+        ecs.schedule_mut().add_systems(
+            falling::land_falling_blocks
                 .in_set(EntityLogicSet)
                 .after(despawn_dead)
                 .before(tick_block_breaking),
         );
-        // Furnaces, hoppers and container viewers (exclusive: edits chunks).
+        // Hoppers of minecarts and container viewers (exclusive: edits chunks).
         ecs.schedule_mut().add_systems(
-            containers::tick_block_containers
+            containers::end_tick
                 .in_set(EntityLogicSet)
-                .after(falling::process_gravity_checks)
+                .after(falling::land_falling_blocks)
                 .before(tick_block_breaking),
         );
         // Trades that cannot go on, and traders that earned their next tier
@@ -1157,7 +1166,7 @@ impl GameServer {
         ecs.schedule_mut().add_systems(
             inventory::stations::close_lost_stations
                 .in_set(EntityLogicSet)
-                .after(containers::tick_block_containers),
+                .after(containers::end_tick),
         );
         // Jukeboxes: ticks playing and the actor data changed last tick.
         ecs.schedule_mut()
@@ -1181,16 +1190,15 @@ impl GameServer {
             (vibration::emit_movement, vibration::tick)
                 .chain()
                 .in_set(EntityLogicSet)
-                .after(utility::tick)
-                .before(block_use::tick_scheduled_blocks),
+                .after(utility::end_tick)
+                .before(block_update::stepped::step_on_blocks),
         );
-        // Campfires cooking, composters, lecterns and bells (exclusive: edits
-        // chunks), before the circuit sees what they power.
+        // What changed on campfires, lecterns and the like is shown (exclusive).
         ecs.schedule_mut().add_systems(
-            utility::tick
+            utility::end_tick
                 .in_set(EntityLogicSet)
-                .after(containers::tick_block_containers)
-                .before(block_use::tick_scheduled_blocks),
+                .after(containers::end_tick)
+                .before(tick_block_breaking),
         );
         // What follows a finished search of the world (exclusive).
         ecs.schedule_mut().add_systems(
@@ -1200,45 +1208,30 @@ impl GameServer {
         );
         // Held maps, and the maps players see (exclusive: reads chunks).
         ecs.schedule_mut()
-            .add_systems(maps::tick.in_set(EntityLogicSet).after(utility::tick));
-        // Pressed buttons popping back up (exclusive: edits chunks).
-        ecs.schedule_mut().add_systems(
-            block_use::tick_scheduled_blocks
-                .in_set(EntityLogicSet)
-                .after(containers::tick_block_containers)
-                .before(tick_block_breaking),
-        );
-        // Liquids, after the scheduled block changes (exclusive: edits chunks).
-        ecs.schedule_mut().add_systems(
-            liquids::tick_liquids
-                .in_set(EntityLogicSet)
-                .after(block_use::tick_scheduled_blocks)
-                .before(tick_block_breaking),
-        );
-        // The blocks actors stand on, then redstone, after this tick's other
-        // block changes, then random block ticks (exclusive: edit chunks).
+            .add_systems(maps::tick.in_set(EntityLogicSet).after(utility::end_tick));
+        // The blocks actors stand on, then the circuit decides what it does in the
+        // next tick, after this tick's other block changes (exclusive: edit chunks).
         ecs.schedule_mut().add_systems(
             (
                 block_update::stepped::step_on_blocks,
                 boots::walk,
                 redstone::press_plates,
-                redstone::tick_redstone,
+                redstone::decide,
                 crate::entity::mob::armor_stand::tick,
                 redstone::push_actors,
                 // Stored commands, after the circuit that sets them off.
                 operator_blocks::tick,
-                random_ticks::tick_random_blocks,
             )
                 .chain()
                 .in_set(EntityLogicSet)
-                .after(liquids::tick_liquids)
+                .after(utility::end_tick)
                 .before(tick_block_breaking),
         );
         // Paintings whose wall changed, after this tick's block changes.
         ecs.schedule_mut().add_systems(
             crate::entity::painting::drop_unheld
                 .in_set(EntityLogicSet)
-                .after(random_ticks::tick_random_blocks)
+                .after(operator_blocks::tick)
                 .before(tick_block_breaking),
         );
         // The mobs' effect step, mob fall damage, contact damage, condition damage,
@@ -1391,7 +1384,7 @@ impl GameServer {
         ecs.schedule_mut().add_systems(
             power::tick_power_blocks
                 .in_set(EntityLogicSet)
-                .after(random_ticks::tick_random_blocks)
+                .after(operator_blocks::tick)
                 .before(tick_block_breaking),
         );
         // Ravagers break the plants in their way.
@@ -1516,7 +1509,7 @@ impl GameServer {
                 .in_set(EntityLogicSet)
                 .after(crate::world::clock::tick_world_clock)
                 .after(plugins::process_plugin_actions)
-                .after(block_use::tick_scheduled_blocks)
+                .after(chunk_work::tick_chunks)
                 .before(tick_block_breaking),
         );
         // The weather changes before anything asks for it, once a tick for the
@@ -1543,7 +1536,7 @@ impl GameServer {
             )
                 .chain()
                 .in_set(EntityLogicSet)
-                .after(random_ticks::tick_random_blocks)
+                .after(operator_blocks::tick)
                 .before(tick_block_breaking),
         );
         // The world clock advances before anything reads the time of day, once

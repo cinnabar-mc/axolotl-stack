@@ -20,9 +20,9 @@ use glam::IVec3;
 use zuri_nbt::{NBTTag, tag};
 
 use super::block_actors::{header, int};
-use super::scheduled::{ScheduledBlocks, wait_of};
+use super::scheduled::wait_of;
 use super::types::BlockRegistryResource;
-use super::{falling, fire, liquids, redstone};
+use super::{falling, fire, liquids, redstone, scheduled};
 use crate::world::block_entity::BlockEntity;
 use crate::world::chunk::Chunk;
 use crate::world::ecs::{ChunkData, world_to_chunk_coords};
@@ -67,11 +67,9 @@ pub(crate) type Waiting = (IVec3, Wait, u64);
 
 fn all(world: &World) -> Vec<Waiting> {
     let mut all: Vec<Waiting> = Vec::new();
-    if let Some(blocks) = world.get_resource::<ScheduledBlocks>() {
-        all.extend(blocks.left().map(|(pos, ticks)| (pos, Wait::Look, ticks)));
-    }
     all.extend(redstone::left(world));
     let queues = [
+        (Wait::Look, scheduled::left(world)),
         (Wait::Liquid, liquids::left(world)),
         (Wait::Fall, falling::left(world)),
         (Wait::Fire, fire::left(world)),
@@ -257,11 +255,7 @@ fn resume(world: &mut World, waiting: Vec<Waiting>, anew: Vec<(IVec3, u64)>) {
             .map(|&(pos, _, ticks)| (pos, ticks.max(1)))
             .collect::<Vec<_>>()
     };
-    if let Some(mut blocks) = world.get_resource_mut::<ScheduledBlocks>() {
-        for (pos, ticks) in of(Wait::Look).into_iter().chain(anew) {
-            blocks.add_once(pos, ticks);
-        }
-    }
+    scheduled::resume(world, of(Wait::Look).into_iter().chain(anew));
     liquids::resume(world, &of(Wait::Liquid));
     falling::resume(world, &of(Wait::Fall));
     fire::resume(world, &of(Wait::Fire));

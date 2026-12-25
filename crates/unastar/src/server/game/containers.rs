@@ -70,6 +70,7 @@ use crate::world::ecs::{
     world_to_local_coords,
 };
 
+use super::chunk_work::{Column, column_of};
 use super::types::{BlockRegistryResource, ItemRegistryResource, RecipeRegistryResource};
 use super::vibration::{GameEvent, at_block};
 
@@ -1470,9 +1471,9 @@ pub fn register_chunk_tickers(
     }
 }
 
-/// Exclusive per-tick system: furnaces, hoppers (those of minecarts too),
-/// brewing stands, dispensers, copper chest halves, viewer upkeep.
-pub fn tick_block_containers(world: &mut World) {
+/// System (exclusive), before the chunks do their work: what is due in this tick.
+/// Sounds, copper chest halves, lids, dispensers and crafters.
+pub(crate) fn begin_tick(world: &mut World) {
     let tick = {
         let mut containers = world.resource_mut::<BlockContainers>();
         containers.tick += 1;
@@ -1483,29 +1484,57 @@ pub fn tick_block_containers(world: &mut World) {
     lid::tick(world);
     dispenser::fire_due(world, tick);
     crafter::finish_due(world, tick);
-    let ticking: Vec<IVec3> = world
-        .resource::<BlockContainers>()
-        .ticking
-        .iter()
-        .map(|&pos| IVec3::from_array(pos))
-        .collect();
-    for pos in ticking {
-        match load(world, pos) {
-            Some(kind) if kind.smelter().is_some() => tick_furnace(world, pos, kind),
-            Some(ContainerKind::Hopper) => tick_hopper(world, pos),
-            Some(ContainerKind::BrewingStand) => brewing::tick(world, pos),
-            _ => {
-                let mut containers = world.resource_mut::<BlockContainers>();
-                containers.ticking.remove(&pos.to_array());
-                containers.live.remove(&pos);
-            }
+}
+
+/// The furnaces, hoppers and brewing stands of each chunk.
+pub(super) fn ticking_by_chunk(world: &World) -> HashMap<Column, Vec<IVec3>> {
+    let mut out: HashMap<Column, Vec<IVec3>> = HashMap::new();
+    if let Some(containers) = world.get_resource::<BlockContainers>() {
+        for pos in &containers.ticking {
+            let pos = IVec3::from_array(*pos);
+            out.entry(column_of(pos)).or_default().push(pos);
         }
     }
+    out
+}
+
+/// One tick of the furnace, hopper or brewing stand at `pos`. Hoppers act when
+/// `hoppers_move`.
+pub(super) fn tick_one(world: &mut World, pos: IVec3, hoppers_move: bool) {
+    match load(world, pos) {
+        Some(kind) if kind.smelter().is_some() => tick_furnace(world, pos, kind),
+        Some(ContainerKind::Hopper) => tick_hopper(world, pos, hoppers_move),
+        Some(ContainerKind::BrewingStand) => brewing::tick(world, pos),
+        _ => {
+            let mut containers = world.resource_mut::<BlockContainers>();
+            containers.ticking.remove(&pos.to_array());
+            containers.live.remove(&pos);
+        }
+    }
+}
+
+/// System (exclusive), after the chunks did their work: hoppers of minecarts, and the
+/// upkeep of the viewers.
+pub(crate) fn end_tick(world: &mut World) {
+    let tick = world.resource::<BlockContainers>().tick;
     actors::tick_item_hoppers(world);
     upkeep_viewers(world, tick);
     if tick.is_multiple_of(200) {
         evict_unloaded(world);
     }
+}
+
+/// A tick of the containers alone, every one of them in order of position.
+#[cfg(test)]
+pub(crate) fn tick_block_containers(world: &mut World) {
+    begin_tick(world);
+    let ticking: Vec<[i32; 3]> = (world.resource::<BlockContainers>().ticking.iter())
+        .copied()
+        .collect();
+    for pos in ticking {
+        tick_one(world, IVec3::from_array(pos), true);
+    }
+    end_tick(world);
 }
 
 /// Drop viewers whose window closed without a close packet (disconnects),
@@ -1847,7 +1876,9 @@ fn extract_slots(kind: ContainerKind, slots: &Inventory) -> Vec<usize> {
     }
 }
 
-fn tick_hopper(world: &mut World, pos: IVec3) {
+/// A hopper's cooldown runs in every tick; it moves items in every second one, when
+/// `moves` (BDS 1.26.51, `technical/hoppers.json`).
+fn tick_hopper(world: &mut World, pos: IVec3, moves: bool) {
     let disabled = matches!(
         state_value(world, pos, "toggle_bit"),
         Some(StateValue::Byte(1))
@@ -1867,7 +1898,7 @@ fn tick_hopper(world: &mut World, pos: IVec3) {
             return;
         }
     }
-    if disabled {
+    if disabled || !moves {
         return;
     }
     let pushed = hopper_push(world, pos);

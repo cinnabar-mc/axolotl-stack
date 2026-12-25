@@ -23,7 +23,18 @@ async fn open(directory: &Path) -> Live {
             live.load_chunk(x, z);
         }
     }
+    tick_alone(&mut live);
     live
+}
+
+/// Blocks wait only in chunks that tick, and nobody stands here. The area is saved: a
+/// restart has it already.
+fn tick_alone(live: &mut Live) {
+    let _ = live.console("tickingarea add 0 0 0 31 0 31 site");
+    let world = live.world();
+    for mut flags in world.query::<&mut ChunkStateFlags>().iter_mut(world) {
+        flags.set_ticking(true);
+    }
 }
 
 /// Stop the server as its shutdown does, and start another on its files.
@@ -391,10 +402,12 @@ fn waits_go_on_with_what_was_left() {
     });
 }
 
-/// Power that came or went in the last tick is news after the start, and once only.
+/// Power that came or went right before a stop does its work once, whichever tick the
+/// stop comes in: before the circuit saw it, when it has decided and not yet acted
+/// (the tick after), or when it has acted.
 #[test]
-fn what_the_last_tick_powered_acts_after_the_start() {
-    on_big_stack(|| async {
+fn what_the_last_ticks_powered_acts_once() {
+    async fn stopped_after(late: usize) {
         let directory = tempfile::tempdir().unwrap();
         let mut live = open(directory.path()).await;
         floor(&mut live);
@@ -403,27 +416,41 @@ fn what_the_last_tick_powered_acts_after_the_start() {
         set(&mut live, [10, 0, 1], "trapdoor");
         set(&mut live, [9, 0, 1], "redstone_block");
         set(&mut live, [14, 0, 1], "tnt");
+        set(&mut live, [18, 0, 1], "copper_bulb");
+        // A chest that gets its first item, a comparator and a bell.
+        set(&mut live, [2, 0, 5], "chest");
+        let west = r#"unpowered_comparator ["minecraft:cardinal_direction"="west"]"#;
+        set(&mut live, [3, 0, 5], west);
+        set(&mut live, [4, 0, 5], "bell");
         ticks(&mut live, 10).await;
         assert!(bit(&mut live, [10, 0, 1], "open_bit"));
-        let rung = bit(&mut live, [2, 0, 1], "toggle_bit");
-        for x in [1, 5, 13] {
+        let bells = [[2, 0, 1], [4, 0, 5]];
+        let rung = bells.map(|bell| bit(&mut live, bell, "toggle_bit"));
+        for x in [1, 5, 13, 17] {
             set(&mut live, [x, 0, 1], "redstone_block");
         }
         set(&mut live, [9, 0, 1], "stone");
-        let mut live = restart(live, directory.path()).await;
-        ticks(&mut live, 6).await;
-        assert_ne!(
-            bit(&mut live, [2, 0, 1], "toggle_bit"),
-            rung,
-            "the bell rang"
-        );
-        assert!(bit(&mut live, [6, 0, 1], "open_bit"));
-        assert!(!bit(&mut live, [10, 0, 1], "open_bit"));
-        assert_eq!(name(&mut live, [14, 0, 1]), "air", "the TNT is lit");
-        let rung = bit(&mut live, [2, 0, 1], "toggle_bit");
-        let mut live = restart(live, directory.path()).await;
-        ticks(&mut live, 6).await;
-        assert_eq!(bit(&mut live, [2, 0, 1], "toggle_bit"), rung);
+        put(&mut live, [2, 0, 5], 0, "stone 64");
+        ticks(&mut live, late).await;
+        // The second stop finds nothing left to do.
+        for _ in 0..2 {
+            live = restart(live, directory.path()).await;
+            ticks(&mut live, 10).await;
+            for (bell, rung) in bells.into_iter().zip(rung) {
+                let now = bit(&mut live, bell, "toggle_bit");
+                assert_ne!(now, rung, "{late}: the bell at {bell:?} rang once");
+            }
+            assert!(bit(&mut live, [6, 0, 1], "open_bit"), "{late}");
+            assert!(!bit(&mut live, [10, 0, 1], "open_bit"), "{late}");
+            assert!(bit(&mut live, [18, 0, 1], "lit"), "{late}");
+            assert!(bit(&mut live, [3, 0, 5], "output_lit_bit"), "{late}");
+            assert_eq!(name(&mut live, [14, 0, 1]), "air", "{late}: the TNT is lit");
+        }
+    }
+    on_big_stack(|| async {
+        for late in 0..6 {
+            stopped_after(late).await;
+        }
     });
 }
 
@@ -441,6 +468,8 @@ fn an_unloaded_circuit_is_forgotten() {
         set(&mut live, [6, 0, 5], "redstone_lamp");
         ticks(&mut live, 4).await;
         assert_eq!(parts(&mut live), before + 2);
+        // A ticking area would keep the chunk.
+        live.run("tickingarea remove site");
         let chunk = live.load_chunk(0, 0);
         // The floor and the lamp are somebody's edits: an autosave takes them first.
         live.expire(chunk);
@@ -470,6 +499,7 @@ fn a_hold_writes_what_only_time_changed() {
         // Stone has nothing to do at its look, and drops nothing that would move: only
         // time passes in the chunk.
         live.set_block(3, "stone");
+        tick_alone(&mut live);
         let waits_here = IVec3::new(3, 20, 1);
         crate::server::game::scheduled::schedule(live.world(), waits_here, 400);
         live.pass().await;
