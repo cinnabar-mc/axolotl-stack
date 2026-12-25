@@ -96,6 +96,8 @@ pub trait PieceRandom: Send {
     fn next_bool(&mut self) -> bool;
     /// Any integer.
     fn next_int(&mut self) -> i32;
+    /// Another random of this kind, from a seed drawn with [`Self::next_int`].
+    fn seeded(&self, seed: i32) -> Box<dyn PieceRandom>;
 }
 
 impl PieceRandom for LegacyRandom {
@@ -109,6 +111,10 @@ impl PieceRandom for LegacyRandom {
 
     fn next_int(&mut self) -> i32 {
         WorldgenRandom::next_int(self)
+    }
+
+    fn seeded(&self, seed: i32) -> Box<dyn PieceRandom> {
+        Box::new(Self::new(i64::from(seed)))
     }
 }
 

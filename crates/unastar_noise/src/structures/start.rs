@@ -116,13 +116,15 @@ pub struct StructureDef {
     pub kind: StructureKind,
 }
 
-/// A start another edition placed: its structure, the random its pieces are
-/// chosen with, and its rotation in quarter turns, where that is not drawn from
-/// it.
+/// A start another edition placed.
 pub struct Placed {
     pub structure: &'static str,
+    /// Chooses the pieces of fortresses and end cities.
     pub random: Box<dyn PieceRandom>,
+    /// The rotation of an end city or a jigsaw structure.
     pub quarter_turns: usize,
+    /// Which element of its start pool a jigsaw structure begins with.
+    pub first: usize,
 }
 
 /// Inputs of `Structure.findGenerationPoint` (`Structure.GenerationContext`).

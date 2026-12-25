@@ -3,8 +3,12 @@
 //! Unlike `WorldGenRegion`, Bedrock features treat horizontal out-of-region
 //! reads as a nonmatching sentinel. Keep that boundary check before delegating.
 
+use std::collections::HashMap;
+
 use super::generated::{bb, props};
 use super::world::{BlockPos, BlockWorld, OUT_OF_BOUNDS};
+use crate::world::ChunkPos;
+use crate::world::block_entity::BlockEntity;
 use crate::world::generator::{ProtoChunk, WorldGenRegion};
 
 const SPAN: usize = 48;
@@ -186,6 +190,84 @@ impl<R: WorldGenRegion> BlockWorld for RegionWorld<'_, R> {
     }
 }
 
+/// A world where only the writes into one chunk last. Those around it can be read
+/// back and are then forgotten.
+pub(super) struct OwnChunk<'a, W: BlockWorld> {
+    world: &'a mut W,
+    chunk: ChunkPos,
+    around: HashMap<BlockPos, u32>,
+}
+
+impl<'a, W: BlockWorld> OwnChunk<'a, W> {
+    pub(super) fn new(world: &'a mut W, chunk: ChunkPos) -> Self {
+        Self {
+            world,
+            chunk,
+            around: HashMap::new(),
+        }
+    }
+
+    fn owns(&self, x: i32, z: i32) -> bool {
+        (x >> 4, z >> 4) == (self.chunk.x, self.chunk.z)
+    }
+}
+
+impl<W: BlockWorld> BlockWorld for OwnChunk<'_, W> {
+    fn min_y(&self) -> i32 {
+        self.world.min_y()
+    }
+
+    fn max_y(&self) -> i32 {
+        self.world.max_y()
+    }
+
+    fn get(&self, p: BlockPos) -> u32 {
+        match self.around.get(&p) {
+            Some(&id) => id,
+            None => self.world.get(p),
+        }
+    }
+
+    fn get_layer(&self, p: BlockPos, layer: u8) -> u32 {
+        match self.around.get(&p) {
+            Some(&id) if layer == 0 => id,
+            _ => self.world.get_layer(p, layer),
+        }
+    }
+
+    fn set(&mut self, p: BlockPos, id: u32) -> bool {
+        if self.owns(p.x, p.z) {
+            return self.world.set(p, id);
+        }
+        self.around.insert(p, id);
+        true
+    }
+
+    fn set_layers(&mut self, p: BlockPos, primary: u32, secondary: Option<u32>) -> bool {
+        if self.owns(p.x, p.z) {
+            return self.world.set_layers(p, primary, secondary);
+        }
+        self.set(p, primary)
+    }
+
+    fn set_block_entity(&mut self, entity: BlockEntity) -> bool {
+        let [x, _, z] = entity.position();
+        self.owns(x, z) && self.world.set_block_entity(entity)
+    }
+
+    fn biome(&self, p: BlockPos) -> u16 {
+        self.world.biome(p)
+    }
+
+    fn heightmap(&mut self, x: i32, z: i32) -> i32 {
+        self.world.heightmap(x, z)
+    }
+
+    fn above_top_solid(&mut self, x: i32, z: i32) -> i32 {
+        self.world.above_top_solid(x, z)
+    }
+}
+
 /// Pregeneration carvers may write only their own proto, not its neighbours.
 impl BlockWorld for ProtoChunk {
     fn min_y(&self) -> i32 {
@@ -289,7 +371,6 @@ impl BlockWorld for ProtoChunk {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::world::ChunkPos;
     use crate::world::chunk::MIN_Y;
     use crate::world::generator::DecorationRegion;
     use crate::world::generator::proto::WORLD_HEIGHT;

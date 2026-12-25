@@ -20,8 +20,10 @@ use unastar_noise::features::{
     BlockPos as JavaPos, FeatureRandom, FeatureWorld, Heightmap, JavaState,
 };
 use unastar_noise::java_biomes::JavaBiome;
+use unastar_noise::structures::template::is_randomizable_container;
 
 use super::JavaDimension;
+use super::rng::BedrockRandom;
 use super::world::{BlockPos, BlockWorld, OUT_OF_BOUNDS};
 use crate::world::ChunkPos;
 use crate::world::block_entity::BlockEntity;
@@ -89,28 +91,44 @@ pub(super) fn without(features: &DimensionFeatures, names: &[&str]) -> Dimension
     }
 }
 
-/// Place Java's `structures` and `features` in the chunk `origin`; `biomes` are
-/// Java's of it and the eight chunks around.
+/// Java's generation steps.
+const STEPS: usize = 11;
+
+/// Place the pieces of Java's `structures` that lie in the chunk `origin` or up
+/// to `margin` blocks around it.
 ///
 /// Java goes step by step, structures first. In the Nether and the End no
 /// feature of an earlier step meets a structure, so here they all come first.
-pub(super) fn decorate<W: BlockWorld, S: NativeStructureSource>(
+pub(super) fn place_structures<W: BlockWorld, S: NativeStructureSource>(
     world: &mut JavaView<'_, W>,
     structures: &JavaStructures,
     source: &S,
-    features: &DimensionFeatures,
     origin: ChunkPos,
-    biomes: BiomeSet,
+    margin: i32,
 ) {
     let context = structures.context(world.seed, source);
     let mut structures = structures
         .manager
-        .decoration_hook(&context, origin.x, origin.z);
+        .decoration_hook(&context, origin.x, origin.z)
+        .with_margin(margin);
+    let population_seed = super::decorate::population_seed(world.seed, origin);
+    world.loot = Some((origin, BedrockRandom::new(population_seed)));
     let mut rng = FeatureRandom::new(0);
     let seed = rng.set_decoration_seed(world.seed, origin.x * 16, origin.z * 16);
-    for step in 0..features.steps.len() {
+    for step in 0..STEPS {
         structures.place_structures(world, &mut rng, seed, step);
     }
+    world.loot = None;
+}
+
+/// Place Java's `features` in the chunk `origin`; `biomes` are Java's of it and
+/// the eight chunks around.
+pub(super) fn decorate<W: BlockWorld>(
+    world: &mut JavaView<'_, W>,
+    features: &DimensionFeatures,
+    origin: ChunkPos,
+    biomes: BiomeSet,
+) {
     // As an object, so that Java's features are not compiled once more.
     let world: &mut dyn FeatureWorld = world;
     let (x, z) = (origin.x, origin.z);
@@ -124,6 +142,8 @@ pub(super) struct JavaView<'a, W: BlockWorld> {
     settings: DimensionDecoration,
     biome_of: BiomeOf<'a>,
     random: RegionRandom,
+    /// The chunk whose structures are placed and the random of their chests.
+    loot: Option<(ChunkPos, BedrockRandom)>,
 }
 
 impl<'a, W: BlockWorld> JavaView<'a, W> {
@@ -143,7 +163,22 @@ impl<'a, W: BlockWorld> JavaView<'a, W> {
             settings,
             biome_of,
             random,
+            loot: None,
         }
+    }
+
+    /// The seed of a structure's chest at `pos`: BDS takes them from the start of
+    /// the chunk's population random, one per chest in the order of the pieces. An
+    /// end city's chest takes two, one as a block and one for its loot. 179 of the
+    /// 179 chests saved in 1.26.51 captures have it, but not those of ruined
+    /// portals.
+    fn loot_seed(&mut self, pos: JavaPos) -> Option<i64> {
+        if !is_randomizable_container(self.get_state(pos)) {
+            return None;
+        }
+        let (chunk, rng) = self.loot.as_mut()?;
+        ((pos.x >> 4, pos.z >> 4) == (chunk.x, chunk.z))
+            .then(|| i64::from(rng.next_non_negative_int()))
     }
 
     /// Put `actor` into the world as a Bedrock one.
@@ -192,6 +227,12 @@ impl<W: BlockWorld> FeatureWorld for JavaView<'_, W> {
     }
 
     fn set_state(&mut self, pos: JavaPos, state: JavaState) -> bool {
+        // When the chunks' decorations are merged, a thin block does not bury a solid
+        // one, which may be another chunk's. This one is ours: a ladder in place of
+        // a stair, a head after the barrier Java's templates put first. So it goes.
+        if !state.is_air() && !state.blocks_motion() && self.get_state(pos).blocks_motion() {
+            self.world.set(to_bedrock(pos), as_bedrock(states::AIR));
+        }
         let placed = self.world.set(to_bedrock(pos), as_bedrock(state));
         if placed && has_native_actor(state) {
             self.place_actor(BlockEntity::pending_java(
@@ -224,7 +265,10 @@ impl<W: BlockWorld> FeatureWorld for JavaView<'_, W> {
     }
 
     /// The data of the block just placed at `pos`; each block gets it once.
-    fn set_block_entity(&mut self, pos: JavaPos, data: BlockEntityData) {
+    fn set_block_entity(&mut self, pos: JavaPos, mut data: BlockEntityData) {
+        if let Some(seed) = self.loot_seed(pos) {
+            data.loot = data.loot.map(|(table, _)| (table, seed));
+        }
         let state = self.get_state(pos);
         if !has_native_actor(state) {
             return;

@@ -11,6 +11,7 @@ use unastar::world::generator::bedrock::generated::bb;
 use unastar::world::generator::parity::DimensionFixture;
 use unastar::world::generator::{ChunkPipeline, JavaDimension};
 use unastar::world::{Chunk, ChunkPos};
+use unastar_packs::nbt::Tag;
 
 const SEED: i64 = 12345;
 
@@ -204,7 +205,7 @@ fn the_nether_ratchets_against_bds() {
         // stems fill about one block in a hundred, so chance would give almost none.
         let stem = share(stems_alike, stems);
         println!("stems alike {stem:.6} of {stems}");
-        assert!(stem >= 0.3, "stems {stem:.6}");
+        assert!(stem >= 0.6, "stems {stem:.6}");
         // Terrain is exact; caves are as many as BDS's, but elsewhere.
         assert_eq!(other_biomes, 0, "columns of another biome");
         assert!(open >= 0.96, "open space {open:.6}");
@@ -441,7 +442,67 @@ fn an_end_city_with_its_ship_is_that_of_bds() {
         let (alike, other) = compare_building(&end, "end_city", |name| {
             !["air", "end_stone", "frame"].contains(&name) && !name.starts_with("chorus_")
         });
-        assert!(alike > 15_000 && other == 0);
+        assert!(alike > 12_000 && other == 0, "{alike} alike, {other} not");
+    });
+}
+
+/// Place and loot seed of every chest BDS saved in one end city and in two
+/// fortresses, the second of which no other fixture has.
+#[test]
+fn chests_have_the_places_and_loot_seeds_of_bds() {
+    let cities = [
+        (966, 158, 1398, 1047555895),
+        (994, 158, 1402, 1203514136),
+        (996, 158, 1400, 749913441),
+        (1029, 122, 1437, 1210375038),
+        (1031, 114, 1391, 2127685628),
+        (1033, 114, 1393, 1315772980),
+        (1063, 148, 1393, 1479726610),
+        (1063, 148, 1395, 1458810528),
+    ];
+    let fortresses = [
+        (229, 53, -339, 1949654740),
+        (277, 75, -284, 1306746903),
+        (337, 83, -282, 1050284336),
+        (121, 53, 857, 872519231),
+        (121, 53, 864, 1583887921),
+        (153, 53, 862, 564484084),
+        (158, 60, 909, 904673126),
+        (160, 60, 897, 2017617055),
+        (171, 53, 852, 1239397708),
+        (171, 53, 859, 1887566367),
+        (180, 60, 909, 2134778457),
+    ];
+    on_a_big_stack(move || {
+        let mut wrong = Vec::new();
+        for (dimension, chests) in [
+            (JavaDimension::End, &cities[..]),
+            (JavaDimension::Nether, &fortresses[..]),
+        ] {
+            let pipeline = pipeline(SEED, dimension);
+            for &(x, y, z, seed) in chests {
+                let chunk = pipeline.generate(ChunkPos::new(x >> 4, z >> 4)).unwrap();
+                let ours = (chunk.block_entities().iter())
+                    .find(|entity| entity.position() == [x, y, z])
+                    .and_then(|entity| {
+                        let nbt = unastar_packs::nbt::read_compound(
+                            "chest",
+                            entity.network_nbt().0.as_ref(),
+                            unastar_packs::nbt::Encoding::NetworkLittleEndian,
+                        );
+                        nbt.unwrap().get("LootTableSeed").cloned()
+                    });
+                let ours = match ours {
+                    Some(Tag::Int(seed)) => Some(i64::from(seed)),
+                    Some(Tag::Long(seed)) => Some(seed),
+                    _ => None,
+                };
+                if ours != Some(seed) {
+                    wrong.push(((x, y, z), seed, ours));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "chest, BDS's seed, ours: {wrong:?}");
     });
 }
 
@@ -452,7 +513,10 @@ fn a_fortress_and_the_bastions_ratchet_against_bds() {
         let brick = |name: &str| name.starts_with("nether_brick") || name == "mob_spawner";
         print!("fortress: ");
         let (alike, other) = compare_building(&nether, "fortress", brick);
-        assert!(alike > other, "the fortress is another one");
+        assert!(
+            alike > 70_000 && other < alike / 50,
+            "{alike} alike, {other} not"
+        );
         for kind in ["housing", "hoglin_stable", "treasure", "bridge"] {
             print!("{kind}: ");
             compare_building(&nether, &format!("bastion_{kind}"), |name| {

@@ -204,6 +204,50 @@ mod tests {
         }
     }
 
+    /// Glow lichens of 22 natural BDS 1.26.51 chunks as (chunk, attempt, place
+    /// in it). The rule draws how many attempts it makes, but not from its own
+    /// stream: with the count drawn first none of them would lie on an attempt.
+    #[test]
+    fn a_drawn_count_does_not_shift_the_attempts_of_a_rule() {
+        let decorator = Decorator::new(12345);
+        for ((chunk_x, chunk_z), attempt, place) in [
+            ((2, -2), 8, (12, -42, 11)),
+            ((2, -2), 28, (0, 5, 10)),
+            ((2, -2), 46, (3, -35, 15)),
+            ((3, -2), 54, (6, 23, 14)),
+            ((3, -1), 1, (0, 3, 0)),
+            ((4, -3), 31, (14, 26, 12)),
+            ((5, -6), 37, (4, 77, 6)),
+            ((6, -3), 62, (4, 38, 7)),
+            ((6, -3), 92, (0, 112, 1)),
+            ((7, -3), 35, (14, 68, 12)),
+            ((7, 1), 68, (11, 25, 7)),
+            ((8, -2), 25, (13, 120, 1)),
+            ((8, -1), 20, (3, -48, 13)),
+            ((8, 0), 34, (13, 113, 1)),
+            ((8, 0), 91, (15, 28, 13)),
+            ((9, -2), 0, (12, 24, 15)),
+            ((9, -2), 10, (8, 27, 7)),
+            ((9, -2), 89, (14, 117, 9)),
+            ((9, -1), 0, (3, 95, 12)),
+            ((9, 0), 29, (1, 98, 14)),
+            ((9, 0), 55, (7, 67, 8)),
+            ((9, 0), 61, (11, 100, 15)),
+            ((9, 0), 85, (1, 30, 2)),
+            ((9, 0), 93, (10, 70, 9)),
+        ] {
+            let rule = "minecraft:overworld_underground_glow_lichen_feature";
+            let mut rng = BedrockRandom::new(rule_seed(&decorator, rule, chunk_x, chunk_z));
+            rng.skip(3 * attempt);
+            let (x, z) = (rng.next_int(16), rng.next_int(16));
+            let drawn = (x, rng.next_int(320) - 64, z);
+            assert_eq!(
+                drawn, place,
+                "attempt {attempt} in chunk {chunk_x},{chunk_z}"
+            );
+        }
+    }
+
     #[test]
     fn molang_noise_matches_authored_bds_scalar_and_float_controls() {
         let fixture: serde_json::Value = serde_json::from_str(include_str!(concat!(

@@ -163,7 +163,7 @@ pub fn template_box(
 
 /// Whether a block entity of this kind takes a loot seed when placed
 /// (`RandomizableContainer`).
-fn is_randomizable_container(state: JavaState) -> bool {
+pub fn is_randomizable_container(state: JavaState) -> bool {
     matches!(
         state.block().def().kind,
         "minecraft:chest"

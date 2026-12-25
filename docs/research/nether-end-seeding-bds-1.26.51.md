@@ -9,7 +9,7 @@ is counted against the saved ones. All randoms are the 32-bit Mersenne Twister. 
 
 | What | Random | Match |
 |---|---|---|
-| Nether terrain | world seed, 40 octaves | all but 9 to 15 blocks per 2.8 to 3.3 million |
+| Nether terrain | world seed, 40 octaves | all but 9 to 16 blocks per 2.8 to 3.3 million |
 | Nether biomes | world seed, and world seed + 1 | 98,289 of 98,304 columns |
 | End terrain and islands | world seed, 40 octaves, then the island noise | 5 blocks of 939,000 |
 | Chorus, small End islands | population seed, first draw unused | 2,402 of 2,402 and 1,401 of 1,401 blocks |
@@ -20,7 +20,11 @@ is counted against the saved ones. All randoms are the 32-bit Mersenne Twister. 
 | Huge fungus, height and thickness | the rule's stream anew; a failed attempt takes two draws | 67 of 68 heights, 218 of 218 thick or not |
 | Warped fungus, hat | the same, read on | 49 of 64 free-standing hats whole |
 | Fossil, rotation and template | the rule's stream anew, first two draws | all 7 that stand |
-| Bastion rotation | the cell's random, third draw after the place | four of four |
+| Bastion rotation and kind | the cell's random, third and fourth draw after the place (kind = 3 - draw) | four of four |
+| Fortress pieces, spawners, chests, rubble | the cell's random, read on; the rubble's random is seeded with a draw shifted right by one | 147 of 147 pieces, 2 spawners, 3 chests, 18 of 18 end fillers |
+| Loot seeds of the chests in fortresses, bastions and end cities | the chunk's population random from its first draw, shifted right by one; one draw per chest in piece order, two in end cities | 179 of 179; none of six ruined portals |
+| A second fortress, at (64, 816), not used to find any of this | as above | 8 of 8 chests |
+| Which chorus plant gives way | chunks in ascending x, then z | 2,402 of 2,402 blocks; in the other order 81 differ |
 
 ## Not found
 
@@ -33,8 +37,10 @@ is counted against the saved ones. All randoms are the 32-bit Mersenne Twister. 
 - **The patches in the forests' nylium** (8.9 % netherrack, about 10 blocks across, different in each world). Not one octave of
   improved or simplex noise at 0.025 to 0.2 per block correlates above 0.13, from the world seed (first 64 octaves), seeds
   near it, or 13 fixed seeds.
-- **The kind of a bastion.** No plain draw of 4 and no shuffle among the 14 draws after the place gives all four.
-  With four samples, a draw that is different for all four turns up by chance once in ten tries, so the two seen say nothing.
+- **How BDS joins a bastion's pieces.** With Java's assembly on the cell's random the first pieces of all four stand where BDS
+  has them, but the choices between variants (walls, stairs, stables) are right no more often than chance. Tried: ten shuffles, also
+  read from the end; the connectors in file order and in 20 sorted ones; pools in reverse; the mob pieces, which BDS does not
+  ship, present or absent; 230 seeds with up to 8 skipped draws and the cell's own with up to 40.
 - **Hanging vines of the crimson hat.** A vine takes 3 draws and one per block. Its length is `1 + draw % 5` for 11 of 16; what
   the second and third draw do is open. Hats are BDS's up to there: 39 of 145 are whole.
 - **The height of a fossil.** 35 rolls in 92 valley chunks, 7 fossils, on floors above and below the rule's height; no
