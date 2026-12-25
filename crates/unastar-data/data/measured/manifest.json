@@ -8978,6 +8978,29 @@
     }
    ]
   },
+  "technical_player_records": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "technical/player_records.json",
+     "rows": 5,
+     "sha256": "50ae13e33642fb20fdf29c5df5786e16fef6bfc28c5ac80f52e72158d1292faa"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at dd0501f1ec179815f88d557ac6fd10a97b667a61",
+   "method": "tools/bds-sweep/player_records.py: the saved records of three players, a tamed wolf and a cow with a health boost after the group `player_record`; `stopped`: the server was stopped with all of them in it, `left`: the main player had left before (only what is different). Fields that are 0 or empty and empty item slots are left out",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "player-stopped",
+     "items": 5
+    },
+    {
+     "dir": "player-left",
+     "items": 5
+    }
+   ]
+  },
   "technical_tempt_sounds": {
    "bds_version": "1.26.51",
    "files": [

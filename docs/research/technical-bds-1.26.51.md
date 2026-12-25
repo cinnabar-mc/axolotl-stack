@@ -897,3 +897,28 @@ whatever stands between them, it is the same.
   With IV and I it does (40 is one).
 - **Once alight, a player burns by the server's tick; the touch alone needs inputs.** Nobody who sends nothing catches fire. In one trial the last input before the silence fell into the tick of the fire: one touch, and then, in the middle of the fire and without another input, a `fire_tick` every 20 ticks up to the 140th. Without inputs after
   leaving, the same hurts come at the same times.
+
+## What BDS keeps of a player
+
+From two worlds BDS saved with three players in it, once stopped with all of them there, once left by the main one before [`player_records`, written by
+`tools/bds-sweep/player_records.py` after the group `player_record`]. For [decision 0038](../decisions/0038-store-players-as-bds-player-records.md):
+
+- **Respawn points.** `SpawnX/Y/Z` and `SpawnDimension` are where the player will stand, `SpawnBlockPositionX/Y/Z` is the block it comes from. A bed: stands at 10 -60 10, block 12 -60 11. A respawn anchor: stands at
+  40 81 38, block 38 81 38, dimension 1. `/spawnpoint 20 -60 30`: that place, and all three block fields -2147483648.
+- **Health with a boost** (Health Boost III): `Max` 32 with the boost, `DefaultMax` and `Base` 20 without it, `Modifiers` an empty list. A cow with the same effect: `Max` 22, `DefaultMax` and `Base` 10. Absorption is
+  `Current` 8 with `DefaultMax` and `Max` 16.
+  Speed II works the same way: `minecraft:movement` has `Base` 0.1, `Current` 0.14 and empty `Modifiers`. Armour does leave a modifier: the netherite helmet's `knockback_modifier_0`, amount 0.1, with its two UUID halves.
+- **Effects**: an endless one has `Duration` -1, and `DurationEasy`, `DurationNormal`, `DurationHard` -1 as well; in a timed one all four hold the ticks left.
+- **`PlayerUIItems`**: slot 0 is the cursor, slot 28 the first place of the 2 by 2 grid. What lies there is saved and stays there, whether the server stops or the player leaves.
+- **Items**: a filled map holds `map_uuid` and `map_name_index`.
+- **A tamed wolf** names its owner by the player's `UniqueID` in `OwnerNew` (-4294967295 here), which stays the same when the player comes back.
+- The record's key ends in an id BDS made up; `player_<self-signed id>` leads to it.
+
+## Scores of a player who comes back, and `reload`
+
+[protocol captures `rows-3`, `rows-3-score`, `rows-3-renamed`]
+
+- **A player with a score who leaves and comes back** gets the objective (`SetDisplayObjective`) and one `SetScore` with every entry of it among the packets of its join; its own is under the same entry number and the same unique id as
+  before. The others are told by `PlayerList` alone: no `SetScore`, no `SetScoreboardIdentity` to anybody.
+- **The same account under another name keeps its score**: same entry number, same unique id; the watcher's `PlayerList` has the new name with that id, and nothing else is sent about it. `@a[name=<old name>]` finds nobody then.
+- **`reload` and `reload all` on the console** send each player the same six packets: `ClientboundDebugRenderer`, `ClientboundDataDrivenUiCloseScreen` and four `UpdateSoftEnum`. Nobody is transferred or has to join again.
