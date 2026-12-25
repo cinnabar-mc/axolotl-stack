@@ -15,7 +15,7 @@ use crate::entity::mob::constants::{LIQUID_GRAVITY, WATER_DRAG};
 use crate::entity::mob::events::MobFacts;
 use crate::entity::mob::state::Dead;
 use crate::entity::riding::{Riders, Riding, let_off};
-use crate::entity::systems::physics::{BlockSource, LayeredBlocks, WorldBlocks};
+use crate::entity::systems::physics::{LayeredBlocks, WorldBlocks};
 
 /// The share of a floating mob's height below the surface.
 const DRAUGHT: f64 = 0.5;
