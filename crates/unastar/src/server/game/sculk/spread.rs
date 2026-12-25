@@ -373,18 +373,26 @@ impl Patch<'_> {
             (Ground::Sculk, _) => self.creep(pos, self.all()),
             (Ground::Vein(faces), _) => self.creep(pos, faces),
             // Fresh from the dead: on every side of the cell it starts in.
-            (Ground::Other, None) => FACES
-                .into_iter()
-                .fold(false, |grew, face| self.cover(pos, face) || grew),
+            (Ground::Other, None) => self.cover_each(pos, FACES),
             (Ground::Other, Some(0)) => self.creep(pos, self.all()),
             // The vein it was on is gone.
-            (Ground::Other, Some(faces)) => FACES
-                .into_iter()
-                .filter(|&face| faces & self.bit(face) != 0)
-                .collect::<Vec<_>>()
-                .into_iter()
-                .fold(false, |grew, face| self.cover(pos, face) || grew),
+            (Ground::Other, Some(faces)) => {
+                let on = FACES
+                    .into_iter()
+                    .filter(|&face| faces & self.bit(face) != 0)
+                    .collect::<Vec<_>>();
+                self.cover_each(pos, on)
+            }
         }
+    }
+
+    /// Cover every one of `faces` at `pos`; whether any grew.
+    fn cover_each(&mut self, pos: IVec3, faces: impl IntoIterator<Item = Face>) -> bool {
+        let mut grew = false;
+        for face in faces {
+            grew |= self.cover(pos, face);
+        }
+        grew
     }
 
     /// What is left of the charge of `cursor` after this move.

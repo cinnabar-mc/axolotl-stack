@@ -371,12 +371,11 @@ pub fn served(world: &mut World, mob: Entity) {
     }
 }
 
+/// The living traders nobody trades with, that wait for their next tier.
+type IdleTraders = QueryState<(Entity, &'static LevelUpAt), (Without<Customer>, Without<Dead>)>;
+
 /// System (exclusive, `EntityLogicSet`): traders reach their next tier.
-pub fn tick_level_ups(
-    world: &mut World,
-    traders: &mut QueryState<(Entity, &LevelUpAt), (Without<Customer>, Without<Dead>)>,
-    mut due: Local<Vec<Entity>>,
-) {
+pub fn tick_level_ups(world: &mut World, traders: &mut IdleTraders, mut due: Local<Vec<Entity>>) {
     let now = world.resource::<TickCounter>().current;
     due.extend(
         traders

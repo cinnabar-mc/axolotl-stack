@@ -233,6 +233,7 @@ fn difficulty_defaults_to_easy_and_reaches_runtime_configuration() {
 }
 
 /// Loads a config with this `[gameplay]` table.
+#[allow(clippy::result_large_err)]
 fn gameplay(table: &str) -> Result<UnastarConfig, ConfigError> {
     let file = ConfigFile::new();
     std::fs::write(&file.0, format!("{VOID_WORLD}[gameplay]\n{table}")).unwrap();
@@ -604,6 +605,7 @@ fn the_nether_and_the_end_follow_the_overworld() {
 fn the_nether_and_the_end_have_tables_of_their_own() {
     use crate::dimension::Dimension::{Nether, TheEnd};
     let file = ConfigFile::new();
+    #[allow(clippy::result_large_err)]
     let load = |tables: &str| {
         std::fs::write(&file.0, format!("{VOID_WORLD}{tables}")).unwrap();
         UnastarConfig::load_or_create(&file.0)

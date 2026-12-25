@@ -185,7 +185,6 @@ fn creative_request() -> jolyne::valentine::ItemStackRequestPacket {
                     actiontype: EnumsItemStackRequestActionType::Craftcreative,
                     creative_item_net_id: 1,
                     numberofrequestedcrafts: 1,
-                    ..Default::default()
                 },
             )],
             ..Default::default()

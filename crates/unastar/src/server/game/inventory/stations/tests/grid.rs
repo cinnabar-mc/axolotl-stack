@@ -608,7 +608,7 @@ fn fireworks_take_shapes_effects_fades_and_more_gunpowder() {
         &[paper.clone(), paper.clone(), powder.clone()],
         &[paper.clone(), star.clone()],
         &[paper.clone(), powder.clone(), red.clone()],
-        &[powder.clone()],
+        std::slice::from_ref(&powder),
         &[powder.clone(), powder.clone(), red.clone()],
         &[
             powder.clone(),

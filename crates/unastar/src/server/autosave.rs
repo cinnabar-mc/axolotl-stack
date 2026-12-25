@@ -931,13 +931,11 @@ impl Autosave {
                 }
                 if let Some(mut entity) = chunk.get_mut(world) {
                     entity.remove::<SaveInFlight>();
-                    if !saved {
-                        if let Some(mut flags) = entity.get_mut::<ChunkStateFlags>() {
-                            if untouched && !flags.is_dirty() {
-                                flags.mark_untouched();
-                            } else {
-                                flags.mark_dirty();
-                            }
+                    if !saved && let Some(mut flags) = entity.get_mut::<ChunkStateFlags>() {
+                        if untouched && !flags.is_dirty() {
+                            flags.mark_untouched();
+                        } else {
+                            flags.mark_dirty();
                         }
                     }
                     if let Some(mut store) = entity.get_mut::<ChunkActorStore>() {
