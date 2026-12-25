@@ -139,16 +139,22 @@ fn old_actors(mut data: &[u8]) -> Result<Vec<StoredActor>, String> {
     Ok(actors)
 }
 
-/// The actors in the list `digest` of a chunk, in its order, and where else than
-/// under the key of BDS each has a record. What BDS's list and ours have in common is
-/// that they name the keys themselves.
+/// The actors a chunk lists.
+#[derive(Default)]
+struct Listed {
+    actors: Vec<StoredActor>,
+    /// Where else than under the key of BDS they have records, by their unique IDs.
+    elsewhere: Vec<(i64, [u8; 8])>,
+}
+
+/// The actors in the list `digest` of a chunk, in its order. BDS's lists and ours name
+/// the keys of the records, not the IDs.
 fn listed_actors(
     get: impl Fn(Vec<u8>) -> StorageResult<Option<Vec<u8>>>,
     pos: ChunkPos,
     digest: &[u8],
-) -> StorageResult<(Vec<StoredActor>, Vec<(i64, [u8; 8])>)> {
-    let mut actors: Vec<StoredActor> = Vec::with_capacity(digest.len() / 8);
-    let mut elsewhere = Vec::new();
+) -> StorageResult<Listed> {
+    let mut listed = Listed::default();
     let mut seen = HashSet::new();
     for key in digest.chunks_exact(8) {
         let key: [u8; 8] = key.try_into().expect("8 bytes");
@@ -176,18 +182,18 @@ fn listed_actors(
         let unique_id = unique_id_of(&nbt).unwrap_or_else(|| keys::actor_of_key(key));
         let right = keys::actor_key(unique_id);
         if key != right {
-            elsewhere.push((unique_id, key));
+            listed.elsewhere.push((unique_id, key));
         }
         // What this server left behind when BDS saved the actor since.
         let former = keys::former_actor_key(unique_id);
         if former != key && former != right && is_of(&get, former, unique_id)? {
-            elsewhere.push((unique_id, former));
+            listed.elsewhere.push((unique_id, former));
         }
         if seen.insert(unique_id) {
-            actors.push(StoredActor { unique_id, nbt });
+            listed.actors.push(StoredActor { unique_id, nbt });
         }
     }
-    Ok((actors, elsewhere))
+    Ok(listed)
 }
 
 /// Where else the actors `written` have records.
@@ -461,10 +467,10 @@ impl WorldProvider for LevelDBWorldProvider {
                                 digest.len()
                             )));
                         }
-                        let (actors, elsewhere) = listed_actors(get, pos, &digest)?;
-                        column.actors = actors;
+                        let listed = listed_actors(get, pos, &digest)?;
+                        column.actors = listed.actors;
                         let mut other_keys = other_keys.lock();
-                        for (unique_id, key) in elsewhere {
+                        for (unique_id, key) in listed.elsewhere {
                             let keys = other_keys.entry(unique_id).or_default();
                             if !keys.contains(&key) {
                                 keys.push(key);
