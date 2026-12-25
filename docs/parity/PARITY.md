@@ -21,7 +21,7 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 419 | 1657 | 0 | 100.0% | 2069 | 99.7% |
 | [Commands](#commands) | 82 | 0 | 4 | 39 | 38 | 1 | 95.1% | 38 | 46.9% |
 | [Protocol](#protocol) | 231 | 6 | 11 | 131 | 45 | 38 | 91.2% | 45 | 23.3% |
-| [World generation](#world-generation) | 1275 | 29 | 206 | 924 | 9 | 107 | 79.9% | 9 | 0.8% |
+| [World generation](#world-generation) | 1275 | 0 | 31 | 1051 | 84 | 109 | 97.3% | 84 | 7.2% |
 | [Gameplay systems](#gameplay-systems) | 72 | 0 | 18 | 52 | 1 | 1 | 74.6% | 1 | 1.4% |
 
 ## Where to help
@@ -79,11 +79,11 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 
 Nothing in this domain is claimed.
 
-**World generation**: 0 open rows free, 75 claimed.
+**World generation**: 0 open rows free, 31 claimed.
 
 | Claimed area | Claimed by | Since | Open |
 |---|---|---|---:|
-| Bedrock world generation | lane BED | 2026-10-29 | 73 |
+| Bedrock world generation | lane BED | 2026-10-29 | 29 |
 | Java world generation | lane JAVA | 2026-10-29 | 2 |
 
 **Gameplay systems**: 13 open rows free, 5 claimed.
@@ -2046,13 +2046,13 @@ One row per worldgen element (biome, feature, structure, carver, surface rule) p
 | Family | Rows | Missing | Partial | Done | Verified | N/A | Done+verified | Checked | Checked % |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | bedrock/builtin_feature | 76 | 0 | 0 | 76 | 0 | 0 | 100.0% | 0 | 0.0% |
-| bedrock/end/biome | 1 | 0 | 1 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
-| bedrock/end/surface | 1 | 0 | 1 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
-| bedrock/feature | 290 | 0 | 31 | 259 | 0 | 0 | 89.3% | 0 | 0.0% |
-| bedrock/nether/biome | 5 | 0 | 5 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
-| bedrock/nether/carver | 1 | 0 | 1 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
-| bedrock/nether/feature_rule | 19 | 0 | 19 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
-| bedrock/nether/surface | 5 | 0 | 5 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
+| bedrock/end/biome | 1 | 0 | 0 | 1 | 0 | 0 | 100.0% | 0 | 0.0% |
+| bedrock/end/surface | 1 | 0 | 0 | 1 | 0 | 0 | 100.0% | 0 | 0.0% |
+| bedrock/feature | 290 | 0 | 19 | 271 | 0 | 0 | 93.4% | 0 | 0.0% |
+| bedrock/nether/biome | 5 | 0 | 0 | 5 | 0 | 0 | 100.0% | 0 | 0.0% |
+| bedrock/nether/carver | 1 | 0 | 0 | 1 | 0 | 0 | 100.0% | 0 | 0.0% |
+| bedrock/nether/feature_rule | 19 | 0 | 0 | 19 | 0 | 0 | 100.0% | 0 | 0.0% |
+| bedrock/nether/surface | 5 | 0 | 0 | 5 | 0 | 0 | 100.0% | 0 | 0.0% |
 | bedrock/overworld/biome | 83 | 0 | 0 | 0 | 56 | 27 | 100.0% | 56 | 100.0% |
 | bedrock/overworld/carver | 2 | 0 | 0 | 2 | 0 | 0 | 100.0% | 0 | 0.0% |
 | bedrock/overworld/feature_rule | 179 | 0 | 0 | 178 | 0 | 1 | 100.0% | 0 | 0.0% |
@@ -2079,38 +2079,14 @@ One row per worldgen element (biome, feature, structure, carver, surface rule) p
 
 ### World generation gaps
 
-**bedrock/end/biome**
-
-- `bedrock/end/biome/the_end`: Built and tested, but no world uses it: Bedrock-style worlds still have the Java-style Nether and End.
-
-**bedrock/end/surface**
-
-- `bedrock/end/surface/the_end`: Built and tested, but no world uses it: Bedrock-style worlds still have the Java-style Nether and End.
-
 **bedrock/feature**
 
 - `bedrock/feature/birch_tree_with_beehive_feature`, `bedrock/feature/deepslate_feature`, `bedrock/feature/fixup_lapis_position_feature`, `bedrock/feature/fixup_mesa_gold_position_feature`, `bedrock/feature/mangrove_beehive_search_feature`, `bedrock/feature/oak_tree_with_beehive_feature`, `bedrock/feature/optional_ferns_feature`, `bedrock/feature/optional_tall_grass_feature`, `bedrock/feature/scatter_fern_feature`, `bedrock/feature/scatter_tall_grass_around_tree_feature`, `bedrock/feature/sculk_patch_feature_ancient_city`, `bedrock/feature/taiga_tall_grass_feature` and 2 more: Nothing in the server places it: no active feature rule, template pool or built-in reaches it, and /place feature is not implemented.
-- `bedrock/feature/crimson_fungus_feature`, `bedrock/feature/crimson_fungus_scatter_feature`, `bedrock/feature/crimson_roots_feature`, `bedrock/feature/crimson_roots_scatter_feature`, `bedrock/feature/nether_cave_carver_feature`, `bedrock/feature/nether_soul_sand_underground_feature`, `bedrock/feature/nether_sprouts_feature`, `bedrock/feature/nether_sprouts_scatter_feature`, `bedrock/feature/warped_fungus_feature`, `bedrock/feature/warped_fungus_scatter_feature`, `bedrock/feature/warped_roots_feature`, `bedrock/feature/warped_roots_scatter_feature`: Built and tested, but no world uses it: Bedrock-style worlds still have the Java-style Nether and End.
 - `bedrock/feature/moss_patch_bonemeal_feature`: Bone meal on moss grows the Java-style generator's patch, which every build has (decision 0087), not this one.
 - `bedrock/feature/pale_moss_patch_bonemeal_feature`: Bone meal on pale moss grows the Java-style generator's patch, which every build has (decision 0087), not this one.
 - `bedrock/feature/random_oak_tree_from_sapling_feature`: Saplings grow the Java-style generator's trees, which every build has (decision 0087), not this one.
-- 2 more partial rows with other gaps (see [worldgen.toml](worldgen.toml))
-
-**bedrock/nether/biome**
-
-- `bedrock/nether/biome/basalt_deltas`, `bedrock/nether/biome/crimson_forest`, `bedrock/nether/biome/hell`, `bedrock/nether/biome/soulsand_valley`, `bedrock/nether/biome/warped_forest`: Built and tested, but no world uses it: Bedrock-style worlds still have the Java-style Nether and End.
-
-**bedrock/nether/carver**
-
-- `bedrock/nether/carver/nether_cave_carver_feature`: Built and tested, but no world uses it: Bedrock-style worlds still have the Java-style Nether and End.
-
-**bedrock/nether/feature_rule**
-
-- `bedrock/nether/feature_rule/basalt_columns_feature`, `bedrock/nether/feature_rule/basalt_pillar_feature`, `bedrock/nether/feature_rule/crimson_feature`, `bedrock/nether/feature_rule/crimson_fungus_warped_feature`, `bedrock/nether/feature_rule/crimson_roots_feature`, `bedrock/nether/feature_rule/crimson_roots_soul_sand_valley_feature`, `bedrock/nether/feature_rule/crimson_roots_warped_feature`, `bedrock/nether/feature_rule/delta_feature`, `bedrock/nether/feature_rule/huge_crimson_fungus_feature`, `bedrock/nether/feature_rule/huge_warped_fungus_feature`, `bedrock/nether/feature_rule/nether_soul_sand_underground_feature_rules`, `bedrock/nether/feature_rule/nether_sprouts_feature_rules` and 7 more: Built and tested, but no world uses it: Bedrock-style worlds still have the Java-style Nether and End.
-
-**bedrock/nether/surface**
-
-- `bedrock/nether/surface/basalt_deltas`, `bedrock/nether/surface/crimson_forest`, `bedrock/nether/surface/hell`, `bedrock/nether/surface/soulsand_valley`, `bedrock/nether/surface/warped_forest`: Built and tested, but no world uses it: Bedrock-style worlds still have the Java-style Nether and End.
+- `bedrock/feature/random_oak_tree_with_beehive_from_sapling_feature`: Saplings grow the Java-style generator's trees, which every build has (decision 0087), and none gets a nest.
+- 1 more partial rows with other gaps (see [worldgen.toml](worldgen.toml))
 
 **bedrock/overworld/surface**
 

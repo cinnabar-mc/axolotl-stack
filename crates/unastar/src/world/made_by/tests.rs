@@ -2,8 +2,6 @@ use super::*;
 use crate::storage::LevelDBWorldProvider;
 use crate::storage::level::dat::NewWorld;
 use crate::storage::level::records::BIOMES_OF_BDS_KEY;
-#[cfg(feature = "bedrock-worldgen")]
-use crate::world::generator::Generator;
 
 const SEED: i64 = -7;
 
@@ -37,7 +35,7 @@ impl Saved {
         self
     }
 
-    async fn from_bds(self) -> Self {
+    async fn saved_by_bds(self) -> Self {
         let record = (BIOMES_OF_BDS_KEY.to_vec(), b"any".to_vec());
         let put = self.records.save_level_records(vec![record], Vec::new());
         put.await.unwrap();
@@ -87,8 +85,8 @@ async fn an_old_a_new_and_a_world_of_bds_get_their_generators_also_after_a_resta
     let flat = [WorldGenerator::SuperFlat, bedrock, bedrock];
     let new = Saved::new();
     let old = Saved::new().with_level(SEED, 1);
-    let bds = Saved::new().with_level(SEED, 1).from_bds().await;
-    let flat_bds = Saved::new().with_level(SEED, 2).from_bds().await;
+    let bds = Saved::new().with_level(SEED, 1).saved_by_bds().await;
+    let flat_bds = Saved::new().with_level(SEED, 2).saved_by_bds().await;
     for (what, world, config, expected) in [
         ("new", new, bedrock, [bedrock; 3]),
         ("old", old, bedrock, [first, JAVA, JAVA]),
