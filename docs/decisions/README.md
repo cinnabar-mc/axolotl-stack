@@ -121,6 +121,6 @@ documents and still appear in code comments and research docs; the table maps th
 | [0152](0152-number-the-blocks-of-packs-beside-the-vanilla-palette.md) | Number the blocks of packs beside the vanilla palette, and keep what no pack defines | 2026-12-25 | proposed | |
 | [0153](0153-keep-villages-in-the-records-of-bds-too.md) | Keep villages in the records of BDS too, beside what their villagers carry | 2026-12-25 | proposed | |
 | [0154](0154-let-a-world-say-which-generator-made-it.md) | Let a world say which generator made it, and which version of it | 2026-12-25 | proposed | |
-| [0163](0163-raise-a-generators-version-when-a-border-would-show.md) | Raise a generator's version when the border of old and new chunks would show | 2026-12-25 | proposed | |
+| [0163](0163-raise-a-generators-version-when-a-border-would-show.md) | Raise a generator's version when the border of old and new chunks would show | 2026-12-25 | accepted | |
 
 Proposed records await the owner's approval; their work is an open OpenSpec change anyone can pick up.
