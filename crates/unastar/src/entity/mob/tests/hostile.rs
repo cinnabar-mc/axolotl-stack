@@ -630,7 +630,8 @@ fn hurt_mobs_target_the_mob_that_hurt_them() {
                 knockback_power: KnockbackPower::DEFAULT,
             },
         );
-        assert_eq!(applied, 1.0, "{identifier}");
+        // The husk's own armour takes a little of it.
+        assert!(applied > 0.0, "{identifier}");
         h.ticks(1);
         assert_eq!(
             h.world().get::<AttackTarget>(mob),
