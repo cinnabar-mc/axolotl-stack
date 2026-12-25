@@ -1048,9 +1048,26 @@ fn an_operator_gives_levels_and_nobody_else_does() {
     let player = h.player;
     assert!(h.world().get::<Operator>(player).is_some());
 
+    // No packet makes an operator or gives what only operators have.
+    for request in [
+        give(VIEWER, 2, 0),
+        give(VIEWER, 3, 0xFF),
+        give(VIEWER, 3, Ability::OperatorCommands.bit()),
+        give(VIEWER, 3, Ability::Teleport.bit()),
+    ] {
+        h.drain();
+        h.route(request);
+        assert_eq!(
+            shown_access(&h.drain(), VIEWER),
+            Some((EnumsPlayerPermissionLevel::Custom, picked))
+        );
+        assert!(h.world().get::<Operator>(alex).is_none());
+    }
+
     // A custom player with operator commands runs commands and still gives
     // nobody a level.
-    h.route(give(VIEWER, 3, Ability::OperatorCommands.bit()));
+    let custom = Access::custom(Ability::OperatorCommands.bit());
+    set_access(h.world(), alex, custom);
     assert!(h.world().get::<Operator>(alex).is_some());
     h.server.route_packet(VIEWER, McpePacketArgs, {
         let mut buf = BytesMut::new();
@@ -1073,7 +1090,7 @@ fn a_restricted_player_rejoins_restricted() {
     let viewer = h.viewer();
     h.insert(Operator);
     let alex = viewer.entity;
-    h.route(give(VIEWER, 2, 0));
+    crate::command::exec::give_level(h.world(), alex, PermissionLevel::Operator);
     assert!(h.world().get::<Operator>(alex).is_some());
     h.route(give(VIEWER, 3, Ability::Mine.bit()));
     h.server.despawn_player(VIEWER);
