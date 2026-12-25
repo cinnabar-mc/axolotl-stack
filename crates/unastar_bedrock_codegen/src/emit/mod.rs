@@ -9,10 +9,12 @@
 //!   bit mask of biomes it applies to, in execution order;
 //! - `fn rule_*`: one function per feature rule, its scatter unrolled into
 //!   straight-line Rust;
-//! - `fn f_*`: one function per reachable JSON feature; composition features
+//! - `fn f_*`: one function per shipped JSON feature; composition features
 //!   (scatter, aggregate, sequence, weighted_random, search, snap_to_surface,
 //!   surface_relative_threshold) are inlined, block-placing feature types call
 //!   their runtime algorithm with a `static` parameter literal;
+//! - `FEATURES` / `place_feature` and `RULES` / `run_rule`: every feature and
+//!   active rule by identifier;
 //! - `pub static BIOMES`: per-biome surface builder parameters.
 //!
 //! Generated items reference the runtime through these paths inside the
@@ -45,10 +47,11 @@ pub struct Report {
     pub block_constants: usize,
 }
 
-/// Shared emission state: block constant names and the reachable set.
+/// Shared emission state: block constant names and the compiled features.
 pub struct Emitter<'m> {
     pub model: &'m Model,
-    pub reachable: BTreeSet<String>,
+    /// JSON features and built-ins with a Rust function.
+    pub compiled: BTreeSet<String>,
     /// Runtime id -> constant name, filled on demand.
     blocks: BTreeMap<u32, Ident>,
     used_names: BTreeSet<String>,
@@ -58,7 +61,7 @@ impl<'m> Emitter<'m> {
     pub fn new(model: &'m Model) -> Result<Self> {
         Ok(Self {
             model,
-            reachable: model.reachable_features(BUILTIN_FEATURES)?,
+            compiled: model.compiled_features(BUILTIN_FEATURES)?,
             blocks: BTreeMap::new(),
             used_names: BTreeSet::new(),
         })
@@ -304,12 +307,12 @@ pub fn generate(model: &Model) -> Result<(String, Report)> {
     let report = Report {
         rules: model.active_rules().len(),
         features: em
-            .reachable
+            .compiled
             .iter()
             .filter(|f| model.features.contains_key(*f))
             .count(),
         builtins: em
-            .reachable
+            .compiled
             .iter()
             .filter(|f| !model.features.contains_key(*f))
             .count(),
@@ -320,7 +323,7 @@ pub fn generate(model: &Model) -> Result<(String, Report)> {
         use super::rng::{BedrockRandom, feature_rule_seed};
         use super::world::{BlockPos, BlockWorld, Ctx, NoiseSource};
         #[allow(unused_imports)]
-        use super::{builtin, features, scatter, structures, surface};
+        use super::{RuleInfo, UnknownIdentifier, builtin, features, scatter, structures, surface};
 
         #blocks
         #bb

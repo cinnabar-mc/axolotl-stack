@@ -23,6 +23,14 @@
 //! free trunk, and leaves of neighbouring trees simply wrap around each
 //! other's logs (a strict canopy check would empty dense forests).
 //!
+//! # Output position
+//! A sequence hands a tree's output position to its next feature. For a
+//! straight trunk that is the block above the top log: the shipped jungle tree
+//! scatters its cocoa pods 5 and 4 blocks below it, next to the trunk, and the
+//! two jungle-edge chunks with cocoa in the BDS seed-12345 fixture show that BDS
+//! does place them. Nothing shipped uses the output of another trunk kind,
+//! which stays the trunk origin (**unmeasured**).
+//!
 //! # Data conventions (applied by the code generator)
 //! - `{"range_min": a, "range_max": b}` is `[a, b)`: every vanilla tree
 //!   range then reproduces the classic generator formulas exactly (oak
@@ -805,8 +813,9 @@ impl LeafSink {
 
 /// Grow the tree described by `p` on the ground below `pos`. `decorate` is
 /// the compiled `log_decoration_feature` (called on every flagged log when
-/// `p.log_decoration` is set). Returns the trunk origin on success and places
-/// nothing when the ground or a trunk cell rejects the tree.
+/// `p.log_decoration` is set). Returns the output position on success (see the
+/// module docs) and places nothing when the ground or a trunk cell rejects the
+/// tree.
 pub fn place<W, F>(
     ctx: &mut Ctx<'_, W>,
     pos: BlockPos,
@@ -916,7 +925,10 @@ where
             }
         }
     }
-    Some(origin)
+    Some(match &p.trunk {
+        Trunk::Straight(_) => plan.attach.as_slice().first().map_or(origin, |a| a.pos),
+        _ => origin,
+    })
 }
 
 #[inline]
@@ -2673,12 +2685,12 @@ mod tests {
     fn oak_grows_a_trunk_in_range_with_a_crown_on_top() {
         for seed in 0..32 {
             let mut world = TestWorld::floor(8, bb::GRASS_BLOCK);
-            let base = grow(&mut world, seed, &OAK_TREE, |_, _| None);
-            assert_eq!(base, Some(BlockPos::new(0, 1, 0)));
+            let output = grow(&mut world, seed, &OAK_TREE, |_, _| None);
             let h = (1..20)
                 .take_while(|&y| world.get(BlockPos::new(0, y, 0)) == bb::OAK_LOG)
                 .count() as i32;
             assert!((4..=6).contains(&h), "trunk height {h}");
+            assert_eq!(output, Some(BlockPos::new(0, 1 + h, 0)));
             // Grass under the trunk became the first base block.
             assert_eq!(world.get(BlockPos::new(0, 0, 0)), bb::DIRT);
             // A leaf caps the trunk and the widest layers reach radius 2.

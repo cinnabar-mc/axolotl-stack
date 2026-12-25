@@ -111,7 +111,7 @@ fn nested_molang_offsets_place_beside_the_parent_not_the_world_origin() {
     let model = model();
     let em = Emitter {
         model: &model,
-        reachable: BTreeSet::new(),
+        compiled: BTreeSet::new(),
         blocks: BTreeMap::new(),
         used_names: BTreeSet::new(),
     };
@@ -146,7 +146,7 @@ fn uniform_upper_extent_is_exclusive_in_emitted_placements() {
     let model = model();
     let em = Emitter {
         model: &model,
-        reachable: BTreeSet::new(),
+        compiled: BTreeSet::new(),
         blocks: BTreeMap::new(),
         used_names: BTreeSet::new(),
     };
@@ -173,7 +173,7 @@ fn molang_offsets_round_to_nearest_with_ties_away_from_zero_before_translation()
     let model = model();
     let em = Emitter {
         model: &model,
-        reachable: BTreeSet::new(),
+        compiled: BTreeSet::new(),
         blocks: BTreeMap::new(),
         used_names: BTreeSet::new(),
     };
