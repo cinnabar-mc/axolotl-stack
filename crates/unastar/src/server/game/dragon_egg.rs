@@ -37,14 +37,12 @@ pub(super) fn used(world: &mut World, pos: IVec3) -> Option<bool> {
     Some(teleport(world, pos, egg))
 }
 
-/// `player` hits the block at `pos`.
-pub(super) fn punched(world: &mut World, player: Entity, pos: IVec3) {
+/// `player` hits the block at `pos`; whether an egg went away.
+pub(super) fn punched(world: &mut World, player: Entity, pos: IVec3) -> bool {
     if world.get::<GameMode>(player) == Some(&GameMode::Creative) {
-        return;
+        return false;
     }
-    if let Some(egg) = egg_at(world, pos) {
-        teleport(world, pos, egg);
-    }
+    egg_at(world, pos).is_some_and(|egg| teleport(world, pos, egg))
 }
 
 /// Move the `egg` at `from`; whether it found a place.

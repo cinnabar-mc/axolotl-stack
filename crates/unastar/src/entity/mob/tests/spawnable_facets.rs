@@ -78,6 +78,7 @@ const SMALL_FIREBALL: &str = "minecraft:small_fireball";
 const FIREBALL: &str = "minecraft:fireball";
 const WITHER_SKULL: &str = "minecraft:wither_skull";
 const WITHER_SKULL_DANGEROUS: &str = "minecraft:wither_skull_dangerous";
+const DRAGON_FIREBALL: &str = "minecraft:dragon_fireball";
 const SPLASH_POTION: &str = "minecraft:splash_potion";
 const THROWN_TRIDENT: &str = "minecraft:thrown_trident";
 const BREEZE: &str = "minecraft:breeze";
@@ -1248,7 +1249,7 @@ fn mobs_despawn_far_from_players_and_stay_near_them() {
 /// definition gives it, and not for one it lacks.
 #[test]
 fn actors_belong_to_their_authored_families() {
-    let cases: [(&str, &[&str], &str); 18] = [
+    let cases: [(&str, &[&str], &str); 20] = [
         (
             DROWNED,
             &["drowned", "zombie", "undead", "monster", "mob"],
@@ -1275,6 +1276,8 @@ fn actors_belong_to_their_authored_families() {
             &["projectile", "wither_skull_dangerous"],
             "mob",
         ),
+        (DRAGON_FIREBALL, &["projectile", "dragon_fireball"], "mob"),
+        ("minecraft:ender_dragon", &["dragon", "mob"], "monster"),
     ];
     let mut a = floor(132, Difficulty::Normal, GameMode::Creative);
     for (identifier, families, absent) in cases {
@@ -1923,6 +1926,7 @@ fn far_viewers_get_each_actors_moves_at_its_own_cadence() {
         (FIREBALL, 3),
         (WITHER_SKULL, 3),
         (WITHER_SKULL_DANGEROUS, 3),
+        (DRAGON_FIREBALL, 3),
         (SPLASH_POTION, 2),
         ("minecraft:xp_bottle", 2),
         (TNT, 2),
@@ -1990,6 +1994,7 @@ fn spawn_eggs_spawn_their_mob_on_the_clicked_block() {
         "creaking",
         "creeper",
         "drowned",
+        "ender_dragon",
         "endermite",
         "evoker",
         "ghast",

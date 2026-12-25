@@ -166,8 +166,10 @@ fn process_auth_input_block_actions(
                     });
                 }
                 let hit = IVec3::new(position.0, position.1, position.2);
-                if super::utility::punched(world, player_entity, hit) {
-                    trace!(pos = ?position, "The hit took what the block held");
+                if super::utility::punched(world, player_entity, hit)
+                    || super::dragon_egg::punched(world, player_entity, hit)
+                {
+                    trace!(pos = ?position, "The hit took what the block held, or an egg away");
                 } else if !creative {
                     super::block_update::stepped::touched(world, hit);
                     start_breaking(world, player_entity, position, face);
@@ -323,7 +325,6 @@ fn start_breaking(world: &mut World, player: Entity, position: (i32, i32, i32), 
         breaking.start(position, block, face, speed);
     }
     super::fire::punch(world, IVec3::from(position), face);
-    super::dragon_egg::punched(world, player, IVec3::from(position));
 }
 
 /// `ContinueDestroyBlock` (or `CrackBlock`): the crack restarts (stop, then

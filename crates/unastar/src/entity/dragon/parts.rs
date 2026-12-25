@@ -87,9 +87,8 @@ impl Pose<'_> {
         let front = |far: f64| nose * (far * level) + DVec3::Y * (duck + rise * far);
         // The wings lie across its heading.
         let side = heading(self.yaw + 90.0) * 4.5 + DVec3::Y * 2.0;
-        let at = |part, by: DVec3, width, height| {
-            (part, Aabb::from_feet(self.feet + by, width, height))
-        };
+        let at =
+            |part, by: DVec3, width, height| (part, Aabb::from_feet(self.feet + by, width, height));
         let tail = |piece: usize| {
             let (yaw, height) = self.trail.at(TAIL_LATE[piece]);
             let out = 2.0 * (piece + 1) as f64;

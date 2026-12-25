@@ -24,9 +24,7 @@ use jolyne::valentine::actor_flags;
 use jolyne::valentine::types::EnumsActorEvent;
 
 use super::flight::{self, Pace, Turning, heading, wrap, yaw_along};
-use super::{
-    Dragon, GROWL_SOUND, LATER_EXPERIENCE, Stage, crystals, draw, ground, one_in, perch,
-};
+use super::{Dragon, GROWL_SOUND, LATER_EXPERIENCE, Stage, crystals, draw, ground, one_in, perch};
 use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::{Health, Player, Position, Rotation};
 use crate::entity::mob::ai::sensing::can_see;
@@ -85,15 +83,17 @@ const SCAN_LEAVE: u32 = 100;
 /// It turns to a player more than this far off its heading, at most so fast.
 const FACING: f64 = 10.0;
 const SCAN_TURN: f64 = 100.0;
-/// A cloud lies on the ground at most this far below its head.
+/// A cloud lies on the ground at most this far below the dragon.
 const BREATH_DROP: i32 = 32;
 
 /// Ticks it fades for, and how fast it rises.
 const FADING: u32 = 200;
 const RISE: f64 = 0.1;
-/// From this tick on every fifth leaves 8% of its experience, and the last 20%.
+/// After this tick every fifth leaves 8% of its experience, and the last one 20%
+/// more.
 const PAID_FROM: u32 = 150;
 const PAID_EVERY: u32 = 5;
+const PAID: (u32, u32) = (8, 20);
 
 const DEATH_SOUND: &str = "death";
 
@@ -560,7 +560,8 @@ fn flame(world: &mut World, dragon: Entity, state: &mut Dragon, feet: DVec3, tic
 fn breathe(world: &mut World, dragon: Entity, state: &Dragon, feet: DVec3, rules: &DragonFlaming) {
     let radius = f64::from(rules.cloud_radius);
     let mouth = head(state, feet) + heading(state.flight.yaw) * (radius / 2.0);
-    let from = mouth.floor().as_ivec3();
+    // Its head hangs lower than it stands, and may be in the ground.
+    let from = mouth.with_y(feet.y + 1.0).floor().as_ivec3();
     let floor = (0..BREATH_DROP)
         .map(|down| from - IVec3::Y * down)
         .find(|&cell| world.block_at(cell) != Some(*AIR))
@@ -670,9 +671,9 @@ fn pay(world: &mut World, dragon: Entity, stage: Stage, feet: DVec3, ticks: u32)
         // Without its goal there is no show.
         100
     } else if ticks >= FADING {
-        20
+        PAID.0 + PAID.1
     } else if ticks > PAID_FROM && ticks.is_multiple_of(PAID_EVERY) {
-        8
+        PAID.0
     } else {
         0
     };

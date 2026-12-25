@@ -288,7 +288,10 @@ mod tests {
             assert_eq!(round(here, true, true, first), there);
             let last = point(start + count - 1).0;
             assert_eq!(round(last, true, false, first), start);
-            assert_eq!(round(point(start).0, false, false, first), start + count - 1);
+            assert_eq!(
+                round(point(start).0, false, false, first),
+                start + count - 1
+            );
         }
     }
 
