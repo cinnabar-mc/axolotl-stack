@@ -11,6 +11,7 @@ the actors, by the mark before it. `claims`: what a lying player and its watcher
 
 from __future__ import annotations
 
+import ast
 import json
 import os
 import re
@@ -174,7 +175,7 @@ def boats(run: Path) -> dict:
     return {f'corrections: {label}': rows for label, rows in corrections.items()}
 
 
-SHOWN = 'AddActor,AddPlayer,Text,SetActorData,ActorEvent,LevelSoundEvent,SetActorMotion,LevelEvent,BossEvent,MobEffect,Animate,HurtArmor,PlaySound,StopSound'
+SHOWN = 'AddActor,AddPlayer,Text,SetActorData,ActorEvent,LevelSoundEvent,SetActorMotion,LevelEvent,BossEvent,MobEffect,Animate,HurtArmor,PlaySound,StopSound,InventoryContent'
 
 
 def seen(run: Path) -> dict:
@@ -226,6 +227,13 @@ def seen(run: Path) -> dict:
                 value = [f'data of {name}', ' '.join(value)]
             elif packet == 'AddActor':
                 value = ['comes', name]
+        elif packet == 'InventoryContent':
+            # Of what a player carries only the wear of the off hand (container 119), four bytes behind the tag's name.
+            worn = re.search(r'container_id: 119,.*?(b"(?:[^"\\]|\\.)*Damage(?:[^"\\]|\\.)*")', line)
+            if not worn:
+                continue
+            tags = ast.literal_eval(worn[1])
+            value = ['off hand worn', int.from_bytes(tags[(at := tags.index(b'Damage') + 6):at + 4], 'little')]
         elif packet == 'ActorEvent':
             value = [f'event of {who(line)}', re.search(r'event_id: ([^,]+), data: (-?\d+)', body).group(1, 2)]
         elif packet == 'LevelSoundEvent':

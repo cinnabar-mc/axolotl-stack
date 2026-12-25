@@ -452,3 +452,34 @@ boat summoned at whole coordinates, whose middle is 0.5. Outside of 0.3 to 0.7, 
 the same, minecarts, pigs and armor stands stand where they were asked to.
 
 `/kill` leaves the item of every minecart (chest minecarts too) and nothing of a boat or an armor stand.
+
+## Beacons, conduits, frost and light from the side (for #211)
+
+### Beacons
+
+[`beacons`: a player pays through the screen on 1 to 4 layers of iron, a second one stands at the edge]
+
+- **The powers a payment is taken for**: 1 layer speed, haste; 2 resistance and jump boost as well; 3 strength as well; 4 regeneration as well, also as the
+  only power. Any other gets `PrimaryEffectUnavailable`, effect 0 `UnknownPrimaryEffect`, a second power on fewer than four layers
+  `SecondaryEffectUnavailable`; the ingot then stays in the payment slot, also when the window closes, and is there at the next beacon.
+- On four layers the second power is regeneration I or the first one again (level II). Any other second power is paid for (`Success`) and never given: speed and haste gives speed alone.
+- They are given every 80 ticks for **220, 260, 300 and 340 ticks** on 1 to 4 layers, to everyone in reach at once, first at the next beat after the payment.
+- **The reach is a square**: 21, 31, 41 and 51 blocks from the beacon's corner of lowest x and z to the player's place, on both axes at once and
+  to all four sides (tried on 1 and 4 layers: 20.9 and 50.9 yes, 21.1 and 51.1 no; 31 and 41 follow).
+- Stone over the beam ends it at the next beat, and the last power runs out; under glass and under bedrock it goes on. A block missing from the lowest layer
+  of a pyramid of one does the same as stone.
+
+Ours (#211) has the powers, the times and the beam; to the north and west the reach ends a block early (20 and 50 from the corner); an illegal second power it refuses, where BDS takes the ingot.
+
+### Conduits
+
+[`conduits`: a tank with 15 to 42 blocks of frame, a player in its water and one dry above it]
+
+- 16 blocks make it work, 15 do not; prismarine, bricks, dark prismarine and sea lanterns count, a prismarine slab does not. One stone in the
+  three by three by three of water around it stops it.
+- **Conduit Power I for 260 ticks every 40**, the first in the tick after the frame is whole, to who stands in water or in rain; the dry player gets none.
+- **Reach**: 32, 48, 64 and 96 blocks with 16, 21, 28 and 42 blocks of frame, 16 for every whole seven: a wet player whose place is 31.5 (47.5, 63.5, 95.5)
+  from the conduit's corner gets it, one at 32.5 (48.5, 64.5, 96.5) not. Along one axis, five blocks up.
+- **It attacks with all 42 only**, 41 hurt nobody: 4 damage (`magic`) every 40 ticks to **one** mob, the same until it is dead, and 80 ticks after
+  the last blow the next one. Two sessions with a guardian and a drowned 3 blocks away and a drowned at 4.2: guardian, far drowned; near drowned, far
+  drowned, guardian. So it is not the nearest, it is chance. A cow, a salmon and a zombie on dry ground are left alone.

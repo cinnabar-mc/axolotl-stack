@@ -61,7 +61,9 @@ export const scenarios = Object.fromEntries(PLAYERS.map((player, i) => [`meeting
     if (k > 6 && k < ticks + 10) {
       if (c.one.isValid) {
         const { x, y, z } = c.one.location;
-        const row = [n(x - c.origin.x), n(y - c.origin.y), n(z - c.origin.z), Math.round(c.one.getRotation().y)];
+        // How far the player is, too: a blow pushes it off its place.
+        const far = Math.hypot(x - who.location.x, z - who.location.z);
+        const row = [n(x - c.origin.x), n(y - c.origin.y), n(z - c.origin.z), Math.round(c.one.getRotation().y), Math.round(far * 100) / 100];
         if (JSON.stringify(row) !== c.last) c.path.push([k - 6, ...row]);
         c.last = JSON.stringify(row);
         const target = c.one.target?.typeId?.slice(10) ?? 'none';
