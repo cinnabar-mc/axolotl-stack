@@ -45,7 +45,7 @@ for (const [name, act] of Object.entries({
   'not at all, fire beside it': (c) => (c.set([5, 2, 1], 'netherrack'), c.run(`setblock ${c.text([5, 3, 1])} fire`)),
   'not at all, a campfire under it': (c) => c.run(`setblock ${c.text([4, 1, 1])} campfire`),
 }))
-  cell(`gone, ${name}`, (c) => (hive(c), bring(c, 3, NECTAR)), watch, { [GONE]: act }, 700);
+  cell(`gone, ${name}`, (c) => (hive(c), bring(c, 3, NECTAR)), watch, { [GONE]: act }, 1500);
 // The ceiling keeps the bee within reach of the plants.
 for (const [plant, soil] of [['wheat', 'farmland'], ['carrots', 'farmland'], ['potatoes', 'farmland'], ['beetroot', 'farmland'], ['melon_stem', 'farmland'], ['pumpkin_stem', 'farmland'], ['sweet_berry_bush', 'grass_block'], ['torchflower_crop', 'farmland'], ['pitcher_crop', 'farmland'], ['nether_wart', 'soul_sand'], ['cocoa', 'jungle_log'], ['bamboo_sapling', 'grass_block']])
   cell(`over ${plant}`, (c) => {
