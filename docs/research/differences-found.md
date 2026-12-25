@@ -25,8 +25,5 @@ reads the fixture and passes. "Ours" is the code on `join/wave-3` or the pull re
 | dolphins and guardians on land | hop 0.42 up and all the time, dolphins 0.71 in all, guardians 1.26 | dolphins lie still, guardians hop 0.5 (1.71 in all) | `mobs/strolls.json` |
 | squids and glow squids (`mob/ai`, Java Edition's strokes; `measured_swims.rs`, `OPEN`) | drift at 0.015 a tick without strokes, and flee at 0.088 | strokes with a push and a pause | `mobs/swims.json`, `mobs/swim_acts.json` (`after a hit`) |
 | the network numbers of a pack's items (`registry/addons/mod.rs`) | stand from 852 on, before BDS's own data-driven items (red shrub to glow berries), which move up; a replaced vanilla one goes with the pack's | after all vanilla ones, which stay | `packs.json` (`new`) |
-| spawn rules of a pack's new entity (`registry/addons/mod.rs`, `spawn_rules`) | count: zebras stood on the plain before anybody summoned one | left out, and the log says so | the capture of `packs-new` |
-| `minecraft:redstone_conductivity` of a pack's block | `redstone_conductor: true` passes no power of a torch below it to a lamp beside it | nothing is done with it | the capture of `packs-cameras` |
-| `minecraft:replaceable`, `block_placer`, `throwable` and `projectile` of a pack; camera presets | work (see the K1 answers) | nothing is done with them (`feat/packs-cameras` works on it) | `packs.json` (`cameras`), the capture |
 | `force-gamemode=true` (`server/house_rules.rs`) | a player put into creative rejoins in creative, as with `false` | in the default mode | the capture of `packs-force-true` |
 | `player-idle-timeout=1` (`server/game/idle.rs`) | kicked nobody in three minutes | kicks after a minute | the captures of `packs-idle`, `packs-idle-members` |

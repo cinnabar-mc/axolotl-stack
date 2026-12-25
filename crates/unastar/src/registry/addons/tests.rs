@@ -877,13 +877,15 @@ fn a_few_broken_ones_among_many_are_found() {
 fn cameras_of_a_pack_are_told_to_who_joins() {
     let preset = json!({"format_version": "1.21.90", "minecraft:camera_preset": {
         "identifier": "ours:drone", "inherit_from": "minecraft:free"}});
-    let spline = json!({"minecraft:camera_spline": {"identifier": "ours:path", "total_time": 3,
-        "control_points": [[0, 70, 0], [5, 71, 0]]}});
+    let spline = json!({"minecraft:camera_custom_splines": {"splines": [{"name": "ours:path",
+        "total_time": 3, "control_points": [{"position": [0, 70, 0]}, {"position": [5, 71, 0]}],
+        "progress_key_frames": [{"progress": 1, "time": 3}],
+        "rotation_key_frames": [{"rotation": [0, 90, 0], "time": 0}]}]}});
     let broken = json!({"minecraft:camera_preset": {}});
     let documents = [
         ("cameras/presets/drone.json", preset),
         ("cameras/presets/broken.json", broken),
-        ("camera/splines/path.json", spline),
+        ("cameras/splines/path.json", spline),
     ];
     let addons = Addons::read(vec![pack("p", &documents)]);
     problem(&addons, &["p/cameras/presets/broken.json"]);

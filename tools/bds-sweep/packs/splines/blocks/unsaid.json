@@ -1,0 +1,9 @@
+{
+  "format_version": "1.21.100",
+  "minecraft:block": {
+    "description": {
+      "identifier": "things:unsaid"
+    },
+    "components": {}
+  }
+}

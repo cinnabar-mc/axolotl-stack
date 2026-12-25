@@ -1969,7 +1969,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the client's allowaimassist flag is what /aimassist set asks for: `ClientCameraAimAssistPacket`, `CameraAimAssistPacket`
 - the components of a script's volume are written as its definition in a pack has them: `AddVolumeEntityPacket`
 - the custom abilities are the low eight bits in the order of UpdateAbilities: `RequestPermissionsPacket`
-- the document of a spline: root minecraft:camera_spline, in cameras/splines or camera/splines: `CameraInstructionPacket`
 - the first packet of a map lists only its own id as the creation ids: `ClientboundMapItemDataPacket`
 - the icon changes at 128, 230 and 332 blocks (recorded either side: 118.9 and 129.8, 228.7 and 231.3, 304 and 361): `LocatorBarPacket`
 - the last one of a player in a tick counts: `LecternUpdatePacket`
@@ -1981,7 +1980,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the server closes a screen it sent once a button was pressed: `NpcDialoguePacket`
 - the skin is written as BDS writes a login's (never trusted, no PlayFab id, geometry rewritten): `PlayerSkinPacket`
 - the slot of a piece that wore without breaking is not sent beside it: `PlayerArmorDamagePacket`
-- the spline instruction repeats the whole spline beside its name, with type 0 for catmullrom and 1 for linear: `CameraInstructionPacket`
 - the stop of a disc goes to those who heard it start, wherever they are since (recorded with one player, who stood by): `ClientboundUpdateSoundDataPacket`
 - the warning for an amount of 0 or over 64 has only the part of BDS's message that was written down, and a drop is refused like a take and a place, which were measured (0, 152, 168): `ItemStackRequestPacket`
 - those who have its compass, in the inventory or the open container, or asked for its number with one, are told of a lodestone and when it comes or goes; any other number is answered as one that is not there: `PositionTrackingDBClientRequestPacket`, `PositionTrackingDBServerBroadcastPacket`
@@ -2219,7 +2217,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a bite lasts 20 to 40 ticks: `player.fishing`
 - a blast leaves a block that a piston is moving, which lands with what it holds: `world.explosions`
 - a block is in reach up to 5 blocks from the player's eyes to its nearest point, 6 in creative: where BDS draws the line was not measured: `player.block_placing`
-- a block that conducts power also cuts dust that climbs past it: `platform.addons`
+- a block that is told to conduct power cuts dust that climbs past it: `platform.addons`
 - a block the sweep could not stand in a cell (water plants, buttons, frames, fire, portals: every_unmeasured_piston_block_has_a_reason) breaks: `world.pistons`
 - a blocked point moves up past every block with a collision box (measured once, with two full stone blocks in a /spawnpoint point); a slab or another partial block, a liquid and the point of a bed are not measured: `player.death_respawn`
 - a boat or minecart is heard moving like a mob without the tracking component (Java Edition's too): `mobs.game_events`
@@ -2474,7 +2472,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the client names a map recipe with CraftRecipe or CraftRecipeOptional, and the inventory is sent after it: `crafting.stonecutter_loom_cartography`
 - the client's allowaimassist flag is what /aimassist set asks for: `interface.camera`
 - the cursor and both grids also keep their items when the server closes the window (a permission lost, a mount or block that is gone); recorded are the client's own close and, for the slots of a trade, the trader's death: `player.inventory`
-- the document of a spline: root minecraft:camera_spline, in cameras/splines or camera/splines: `interface.camera`
 - the gateway opens in the tick of the portal, on BDS 5 to 13 ticks later; a tower of a respawn stays while everything around it goes, on BDS it is air for a tick: `mobs.end_fight`
 - the golem rule and what golems and trades do to a standing, as in docs/research/mob-runtime-constants.md: `mobs.villages`
 - the hook is removed more than 32 blocks from its owner and 1,200 ticks after it stuck in a block: `player.fishing`
@@ -2496,7 +2493,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the seat keys 56 to 60 go back to zero after a ride: `mobs.riding`
 - the second login of an account is refused (reason LoggedInOtherLocation) and the first plays on; which of the two BDS ends is not measured: `platform.login_auth`
 - the slots take only items that wear or carry enchantments: `crafting.grindstone`
-- the spline instruction repeats the whole spline beside its name, with type 0 for catmullrom and 1 for linear: `interface.camera`
 - the state of loose actors that no BDS record shows is saved under tags of ours: PickupDelay and ThrowDelay (item), FallStart and FallDamage (falling block), FlightTicks, StuckTicks, Critical, enchantPiercing, Item, EyeGoal, Fireworks and ThrownInRun (projectiles): `world.persistence`
 - the statuses of refused trades, but for an offer that is used up and two trades by one click: `crafting.trading`
 - the tridents' enchantments act with the numbers of minecraft:trident/throwable: `crafting.enchantments`

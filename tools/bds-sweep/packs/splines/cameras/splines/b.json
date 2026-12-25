@@ -1,0 +1,33 @@
+{
+  "format_version": "1.26.0",
+  "minecraft:camera_custom_splines": {
+    "splines": [
+      {
+        "name": "things:b",
+        "control_points": [
+          {
+            "position": [
+              0,
+              -50,
+              0
+            ]
+          },
+          {
+            "position": [
+              5,
+              -49,
+              0
+            ]
+          },
+          {
+            "position": [
+              9,
+              -50,
+              4
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

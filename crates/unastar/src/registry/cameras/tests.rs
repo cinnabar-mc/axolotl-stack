@@ -246,12 +246,13 @@ fn a_packs_cameras_come_after_those_of_the_game() {
 }
 
 fn path(name: &str) -> Value {
-    json!({"format_version": "1.26.0", "minecraft:camera_spline": {
-        "identifier": name, "total_time": 6, "spline_type": "linear",
-        "control_points": [[0, 70, 0], [10, 75, 0], [20, 70, 5.5]],
+    json!({"format_version": "1.26.0", "minecraft:camera_custom_splines": {"splines": [{
+        "name": name, "total_time": 6, "spline_type": "linear",
+        "control_points": [{"position": [0, 70, 0]}, {"position": [10, 75, 0]},
+            {"position": [20, 70, 5.5]}],
         "progress_key_frames": [{"progress": 0, "time": 0},
             {"progress": 1, "time": 6, "easing": "in_out_sine"}],
-        "rotation_key_frames": [{"rotation": [10, 90, 0], "time": 0}]}})
+        "rotation_key_frames": [{"rotation": [10, 90, 0], "time": 0}]}]}})
 }
 
 #[test]
@@ -279,27 +280,34 @@ fn a_spline_is_sent_as_its_document_says() {
 fn documents_a_client_could_not_use_are_refused() {
     let with = |field: &str, value: Value| {
         let mut spline = path("ours:path");
-        spline["minecraft:camera_spline"][field] = value;
+        spline["minecraft:camera_custom_splines"]["splines"][0][field] = value;
         ("cameras", "splines/a.json", spline)
     };
     let aim = |aim: Value| {
         let preset = orbit("ours:a", "minecraft:free", aim);
         ("cameras", "presets/a.json", preset)
     };
-    let many: Vec<Value> = (0..=MAX_POINTS).map(|_| json!([0, 0, 0])).collect();
+    let many: Vec<Value> = (0..=MAX_POINTS)
+        .map(|_| json!({"position": [0, 0, 0]}))
+        .collect();
     for wrong in [
         with("total_time", json!(1e30)),
         with("total_time", json!(-1)),
         with("spline_type", json!("round")),
-        with("control_points", json!([[0, 0, 0]])),
+        with("control_points", json!([{"position": [0, 0, 0]}])),
+        with("control_points", json!([[0, 0, 0], [1, 1, 1]])),
         with("control_points", json!(many)),
-        with("control_points", json!([[0, 0], [1, 1]])),
+        with(
+            "control_points",
+            json!([{"position": [0, 0]}, {"position": [1, 1]}]),
+        ),
         with("progress_key_frames", json!([{"progress": 2, "time": 0}])),
         with(
             "progress_key_frames",
             json!([{"progress": 1, "time": 0, "easing": "none"}]),
         ),
         with("rotation_key_frames", json!([{"time": 0}])),
+        with("rotation_key_frames", Value::Null),
         aim(json!({"distance": 17})),
         aim(json!({"angle": [5, 30]})),
         aim(json!({"target_mode": "luck"})),
@@ -325,8 +333,8 @@ fn documents_a_client_could_not_use_are_refused() {
     }
     // What nobody knows is named, and does not matter.
     let mut odd = path("ours:path");
-    odd["minecraft:camera_spline"]["speed"] = json!(3);
-    let (_, said) = read(&[("camera", "splines/a.json", odd)]);
+    odd["minecraft:camera_custom_splines"]["splines"][0]["speed"] = json!(3);
+    let (_, said) = read(&[("cameras", "splines/a.json", odd)]);
     assert_eq!(said, [Ok(vec!["speed".to_owned()])]);
 }
 
@@ -335,13 +343,15 @@ fn documents_a_client_could_not_use_are_refused() {
 #[test]
 fn the_packets_of_the_join_stay_small() {
     let mut documents = Vec::new();
-    let points: Vec<Value> = (0..MAX_POINTS).map(|at| json!([at, 0, 0])).collect();
+    let points: Vec<Value> = (0..MAX_POINTS)
+        .map(|at| json!({"position": [at, 0, 0]}))
+        .collect();
     let blocks: Map<String, Value> = (0..200)
         .map(|at| (format!("ours:{at}{}", "x".repeat(60)), json!(1)))
         .collect();
     for at in 0..300 {
         let mut long = path(&format!("ours:s{at}"));
-        long["minecraft:camera_spline"]["control_points"] = json!(points);
+        long["minecraft:camera_custom_splines"]["splines"][0]["control_points"] = json!(points);
         documents.push(("cameras", "splines/a.json", long));
         let parent = match at {
             0 => "minecraft:free".to_owned(),
@@ -399,13 +409,11 @@ fn a_document_in_a_folder_nobody_reads_is_named() {
         ("cameras", "x.json"),
         ("cameras", "spline/x.json"),
         ("camera", "presets/x.json"),
+        ("camera", "splines/x.json"),
         ("aim_assist", "x.json"),
     ] {
         let (_, said) = read(&[(folder, file, path("ours:path"))]);
         let said = said[0].as_ref().unwrap_err();
-        assert!(
-            said.contains("camera/splines") && said.contains("not known"),
-            "{file}"
-        );
+        assert!(said.contains("cameras/splines"), "{file}");
     }
 }

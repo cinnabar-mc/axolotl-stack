@@ -57,7 +57,7 @@ hold. Of two packs with a document of one name the upper one's counts, and repla
 | `items` | replace vanilla items that have a document in the vanilla pack; add items of `format_version` 1.16.100 or later |
 | `blocks` | add blocks with states, permutations and the `placement_direction` and `placement_position` traits, each with its item |
 | `cameras/presets`, `aim_assist/categories`, `aim_assist/presets` | replace and add |
-| `cameras/splines` or `camera/splines` | add camera paths for `/camera <players> play_spline <name>` |
+| `cameras/splines` | add camera paths for `/camera <players> play_spline <name>` |
 | `functions`, `dialogue` | of every pack in the world's own folder, listed or not |
 
 New items and entities work in `/give` and `/summon`, by their full names. A document that cannot be used is named in
@@ -93,18 +93,22 @@ light and grass for a `minecraft:cow`. The log names a condition that can never 
 
 A camera preset takes what it does not say from its `inherit_from`. One with `aim_assist` switches that on while the
 client uses it. `/aimassist set` works for players whose client reported a camera that allows it. A spline plays on
-`minecraft:free` and cameras that inherit from it. No published document shows a whole spline, so this is our reading:
+`minecraft:free` and cameras that inherit from it. A document of `cameras/splines` is what BDS 1.26.51 takes:
 
 ```json
 {
   "format_version": "1.26.0",
-  "minecraft:camera_spline": {
-    "identifier": "ours:path",
-    "total_time": 3,
-    "spline_type": "catmullrom",
-    "control_points": [[0, 70, 0], [5, 71, 0], [9, 70, 4]],
-    "progress_key_frames": [{ "progress": 0, "time": 0 }, { "progress": 1, "time": 3, "easing": "in_out_sine" }],
-    "rotation_key_frames": [{ "rotation": [0, 90, 0], "time": 0 }]
+  "minecraft:camera_custom_splines": {
+    "splines": [
+      {
+        "name": "ours:path",
+        "total_time": 3,
+        "spline_type": "catmullrom",
+        "control_points": [{ "position": [0, 70, 0] }, { "position": [5, 71, 0] }, { "position": [9, 70, 4] }],
+        "progress_key_frames": [{ "progress": 0, "time": 0 }, { "progress": 1, "time": 3, "easing": "in_out_sine" }],
+        "rotation_key_frames": [{ "rotation": [0, 90, 0], "time": 0 }]
+      }
+    ]
   }
 }
 ```

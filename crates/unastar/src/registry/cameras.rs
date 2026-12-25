@@ -4,14 +4,14 @@
 //! | Folder of a pack | Root of a document |
 //! |---|---|
 //! | `cameras/presets` | `minecraft:camera_preset` |
-//! | `cameras/splines`, `camera/splines` | `minecraft:camera_spline` |
+//! | `cameras/splines` | `minecraft:camera_custom_splines` |
 //! | `aim_assist/categories` | `minecraft:aim_assist_categories` |
 //! | `aim_assist/presets` | `minecraft:aim_assist_preset` |
 //!
 //! The fields are those of the definitions the client is sent (Mojang's protocol
 //! docs), and of the documents in BDS 1.26.51's own packs, which the tests turn
-//! into the packets BDS sends. No published document shows a spline: its root,
-//! and which of the two folders it lies in, are provisional.
+//! into the packets BDS sends. What a document of splines looks like was asked of
+//! BDS (`tools/bds-sweep/packs/splines`).
 //!
 //! All of it is the client's to act on. The server knows names, which camera of
 //! the game a preset comes from, and the aim assist a preset switches on.
@@ -23,8 +23,7 @@ use bevy_ecs::prelude::{Resource, World};
 use jolyne::valentine::bedrock::codec::BedrockSized;
 use jolyne::valentine::types::{
     CameraPresets, CerealizerRecipeIngredientSerializedDataDescriptorItem as ItemSetting,
-    EnumsCameraAimAssistPresetsPacketOperation, EnumsCameraAimAssistTargetMode as TargetMode,
-    EnumsControlSchemeScheme as Scheme,
+    EnumsCameraAimAssistTargetMode as TargetMode, EnumsControlSchemeScheme as Scheme,
     EnumsSharedTypesv12190CameraPresetAudioListener as Listener,
     SharedTypesv1260CameraSplineControlPoint as Point,
     SharedTypesv1260CameraSplineDefinition as Spline,
@@ -70,8 +69,7 @@ const MAX_AIM: usize = 256;
 /// what comes in one message of more than about 700 KB, and all three may.
 const MAX_BYTES: usize = 128 * 1024;
 /// The folders that are read.
-const READ: &str = "cameras/presets, cameras/splines, camera/splines, aim_assist/categories and \
-    aim_assist/presets (in which of the two BDS has splines is not known)";
+const READ: &str = "cameras/presets, cameras/splines, aim_assist/categories and aim_assist/presets";
 /// The largest number of a document, either way, and the longest spline in
 /// seconds (ours).
 const LARGEST: f64 = 1e8;
@@ -226,6 +224,7 @@ impl Cameras {
         self.0.aim_presets.get(&whole).map(String::as_str)
     }
 
+    #[cfg(test)]
     pub fn spline(&self, name: &str) -> Option<&Spline> {
         let splines = &self.0.splines.camera_data_splines;
         splines.iter().find(|spline| &*spline.name == name)
@@ -288,12 +287,21 @@ impl CameraDocuments {
                     .entry(name)
                     .or_insert((origin.to_owned(), preset));
             }
-            ("cameras" | "camera", "splines") => {
-                fields = Fields::of(root("minecraft:camera_spline")?);
-                let spline = spline(&mut fields)?;
-                check_name(&spline.name)?;
-                let name = spline.name.to_string();
-                self.splines.entry(name).or_insert(spline);
+            ("cameras", "splines") => {
+                fields = Fields::of(root("minecraft:camera_custom_splines")?);
+                // BDS refuses the document for one bad spline.
+                let mut all = Vec::new();
+                for one in fields.list("splines")? {
+                    let mut one = Fields::of(object("splines", one)?);
+                    let spline = spline(&mut one)?;
+                    check_name(&spline.name)?;
+                    all.push(spline);
+                    fields.unknown.append(&mut one.rest());
+                }
+                for spline in all {
+                    let name = spline.name.to_string();
+                    self.splines.entry(name).or_insert(spline);
+                }
             }
             ("aim_assist", "categories") => {
                 fields = Fields::of(root("minecraft:aim_assist_categories")?);
@@ -407,7 +415,6 @@ impl CameraDocuments {
             "aim assist preset",
             problems,
         );
-        aim_assist.operation = EnumsCameraAimAssistPresetsPacketOperation::Set;
         let aim_presets: BTreeSet<String> = aim_assist
             .camera_aim_assist_categories
             .iter()
@@ -776,9 +783,7 @@ fn aim_preset(of: &mut Fields<'_>) -> Result<AimPreset, String> {
 }
 
 fn spline(of: &mut Fields<'_>) -> Result<Spline, String> {
-    // The definition that is sent calls it `name`, every other document
-    // `identifier`.
-    let (name, identifier) = (of.text("name")?, of.text("identifier")?);
+    let name = Fields::needed("name", of.text("name")?)?;
     let total_time = Fields::needed("total_time", of.float("total_time")?)?;
     within("total_time", total_time, 0.0, LONGEST)?;
     let spline_type = of.text("spline_type")?.unwrap_or("catmullrom");
@@ -788,8 +793,16 @@ fn spline(of: &mut Fields<'_>) -> Result<Spline, String> {
         ));
     }
     let points = of.list("control_points")?;
-    let progress = of.list("progress_key_frames")?;
-    let turns = of.list("rotation_key_frames")?;
+    let [progress, turns] = ["progress_key_frames", "rotation_key_frames"].map(|name| {
+        // BDS takes no spline without them.
+        let list = of.get(name).is_some();
+        if list {
+            of.list(name)
+        } else {
+            Err(format!("{name} is missing"))
+        }
+    });
+    let (progress, turns) = (progress?, turns?);
     if !(2..=MAX_POINTS).contains(&points.len()) {
         return Err(format!("a spline has 2 to {MAX_POINTS} control_points"));
     }
@@ -840,13 +853,15 @@ fn spline(of: &mut Fields<'_>) -> Result<Spline, String> {
     let control_points = points
         .iter()
         .map(|point| {
-            let position = vec3(numbers("control_points", point)?);
+            let mut point = Fields::of(object("control_points", point)?);
+            let position = Fields::needed("position", point.triple("position")?)?;
+            unknown.append(&mut point.rest());
             Ok(Point { position })
         })
         .collect::<Result<_, String>>()?;
     of.unknown.append(&mut unknown);
     Ok(Spline {
-        name: Fields::needed("identifier", identifier.or(name))?.into(),
+        name: name.into(),
         total_time,
         spline_type: spline_type.into(),
         control_points,

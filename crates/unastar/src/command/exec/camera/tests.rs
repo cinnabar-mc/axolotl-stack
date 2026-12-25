@@ -33,9 +33,10 @@ fn replay() -> Replay {
         (
             "cameras",
             "splines/a.json",
-            json!({"minecraft:camera_spline": {"identifier": "ours:path", "total_time": 3,
-                "control_points": [[0, 70, 0], [5, 71, 0]],
-                "progress_key_frames": [{"progress": 1, "time": 3}]}}),
+            json!({"minecraft:camera_custom_splines": {"splines": [{"name": "ours:path",
+        "total_time": 3, "control_points": [{"position": [0, 70, 0]}, {"position": [5, 71, 0]}],
+        "progress_key_frames": [{"progress": 1, "time": 3}],
+        "rotation_key_frames": [{"rotation": [0, 90, 0], "time": 0}]}]}}),
         ),
     ];
     let mut all = CameraDocuments::default();
@@ -186,8 +187,12 @@ fn a_spline_of_a_pack_plays_on_a_free_camera() {
         };
         assert_eq!(&*spline.spline_identifier, "ours:path");
         assert!(spline.load_from_json);
-        assert_eq!((spline.total_time, spline.curve.len()), (3.0, 2));
+        // Nothing but the name, as on BDS.
+        assert_eq!((spline.total_time, spline.curve.len()), (0.0, 0));
     }
+    // One nobody has is played all the same, one without a namespace is not.
     let (output, _) = replay.run("/camera @s play_spline ours:other");
+    assert_eq!(output.messages[0].key, "commands.camera.success");
+    let (output, _) = replay.run("/camera @s play_spline path");
     assert_eq!(output.messages[0].key, "commands.camera.invalid");
 }

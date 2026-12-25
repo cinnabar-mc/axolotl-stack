@@ -13,9 +13,10 @@
 //!   colours 0-255 (`commands.camera.invalid.color`), sent as fractions of
 //!   255; `fov_set` takes any value;
 //! - `target_entity` and `play_spline` need the free camera
-//!   (`commands.generic.wrongTargetCamera` otherwise); a spline no pack brings
-//!   answers `commands.camera.invalid` (a name without namespace also logs
-//!   `[Camera] Namespace required for category: NAME`);
+//!   (`commands.generic.wrongTargetCamera` otherwise); a spline nobody has
+//!   plays all the same, but a name without namespace answers
+//!   `commands.camera.invalid` and logs
+//!   `[Camera] Namespace required for category: NAME`;
 //! - `clear` resets the camera, and the control scheme too when one was
 //!   ever set;
 //! - `/controlscheme set` works only on the free, fixed boom and follow orbit
@@ -32,8 +33,8 @@
 //! has an `aim_assist` of its own, switches that on (Mojang's protocol docs).
 //! While it is on it counts instead of what `/aimassist` set (Microsoft's guide).
 //! Not measured, so provisional: that the report's flag is what `/aimassist`
-//! asks for; that of several players those without such a camera are passed
-//! over; and what `play_spline` sends beside the name of the spline.
+//! asks for; and that of several players those without such a camera are passed
+//! over.
 
 use crate::command::Args;
 use crate::command::prelude::*;
@@ -51,13 +52,9 @@ use jolyne::valentine::types::{
     CameraInstructionOptionsSetInstructionPosOption,
     CameraInstructionOptionsSetInstructionRotOption,
     CameraInstructionOptionsSetInstructionViewOffsetOption,
-    CameraInstructionOptionsSplineInstruction,
-    CameraInstructionOptionsSplineInstructionSplineProgressOption as SplineProgress,
-    CameraInstructionOptionsSplineInstructionSplineRotationOption as SplineRotation,
-    CameraInstructionOptionsTargetInstruction, EnumsCameraAimAssistPacketPayloadAction,
-    EnumsCameraAimAssistPacketPayloadTargetMode, EnumsClientCameraAimAssistPacketAction,
-    EnumsControlSchemeScheme, SharedTypesv1260CameraSplineDefinition as SplineDefinition, Vec2,
-    Vec3,
+    CameraInstructionOptionsSplineInstruction, CameraInstructionOptionsTargetInstruction,
+    EnumsCameraAimAssistPacketPayloadAction, EnumsCameraAimAssistPacketPayloadTargetMode,
+    EnumsClientCameraAimAssistPacketAction, EnumsControlSchemeScheme, Vec2, Vec3,
 };
 use jolyne::valentine::{
     CameraAimAssistPacket, CameraInstructionPacket, ClientCameraAimAssistPacket,
@@ -243,11 +240,15 @@ pub fn run_camera(ctx: &mut CommandContext<'_>, args: &Args) -> CommandResult {
                 true,
                 format!("[Camera] Namespace required for category: {}\n\n", &*name),
             );
-        }
-        let Some(spline) = cameras.spline(&name) else {
             return failure!("commands.camera.invalid");
-        };
-        instruction.spline = Some(spline_instruction(spline));
+        }
+        // Measured: BDS sends the name and nothing else, of a spline it never heard of
+        // too; the client has them from the join.
+        instruction.spline = Some(CameraInstructionOptionsSplineInstruction {
+            spline_identifier: (&*name).into(),
+            load_from_json: true,
+            ..Default::default()
+        });
     } else {
         return failure!("commands.camera.invalid");
     }
@@ -281,41 +282,6 @@ pub fn run_camera(ctx: &mut CommandContext<'_>, args: &Args) -> CommandResult {
 /// The camera of the game a player looks through, when `/camera` chose one.
 fn root(cameras: &Cameras, state: &CameraState) -> Option<usize> {
     cameras.root(state.preset?)
-}
-
-/// The spline as the client was sent it in the join. It is told to take that one,
-/// by its name; the rest repeats it.
-fn spline_instruction(spline: &SplineDefinition) -> CameraInstructionOptionsSplineInstruction {
-    let linear = || "linear".into();
-    CameraInstructionOptionsSplineInstruction {
-        total_time: spline.total_time,
-        type_: u8::from(&*spline.spline_type == "linear"),
-        curve: spline
-            .control_points
-            .iter()
-            .map(|point| point.position.clone())
-            .collect(),
-        progress_key_frames: spline
-            .progress_key_frames
-            .iter()
-            .map(|frame| SplineProgress {
-                keyframevalue: frame.progress,
-                keyframetime: frame.time,
-                keyframeeasingfunc: frame.easing.clone().unwrap_or_else(linear),
-            })
-            .collect(),
-        rotation_option: spline
-            .rotation_key_frames
-            .iter()
-            .map(|frame| SplineRotation {
-                keyframevalue: frame.rotation.clone(),
-                keyframetime: frame.time,
-                keyframeeasingfunc: frame.easing.clone().unwrap_or_else(linear),
-            })
-            .collect(),
-        spline_identifier: spline.name.clone(),
-        load_from_json: true,
-    }
 }
 
 fn require_free_camera(

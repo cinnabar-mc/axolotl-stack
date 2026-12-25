@@ -65,7 +65,7 @@ pub struct StateFacts {
 /// What a block is to redstone beside it (`minecraft:redstone_conductivity`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Conductivity {
-    /// It can be powered.
+    /// Clients are told that it can be powered; on BDS it cannot.
     pub conductor: bool,
     /// Dust on it powers dust one lower beside it.
     pub steps_down: bool,

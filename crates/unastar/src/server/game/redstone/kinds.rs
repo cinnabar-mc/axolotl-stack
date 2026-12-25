@@ -748,10 +748,11 @@ impl Table {
                     .unwrap_or_else(|| unmeasured_climb(entry, state));
                 let added = unastar_data::added::of(state).map(|added| added.facts(state));
                 let movement = added.map_or(measured_movement, |added| added.movement);
-                // A pack's block that conducts also cuts the dust below it, as nearly
-                // all measured ones do (provisional).
+                // No block of a pack is powered on BDS, whatever its pack says. One that
+                // is told to conduct cuts the dust below it, as nearly all measured ones
+                // do (provisional).
                 let redstone = added.map(|added| added.redstone);
-                let conductor = redstone.map_or(conductor, |redstone| redstone.conductor);
+                let conductor = conductor && redstone.is_none();
                 let cuts = redstone.map_or(cuts, |redstone| redstone.conductor);
                 let climb_down = redstone.map_or(climb.1, |redstone| redstone.steps_down);
                 facts[index] = Facts {

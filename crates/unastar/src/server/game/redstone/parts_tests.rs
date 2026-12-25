@@ -423,13 +423,14 @@ fn a_piston_treats_a_packs_block_as_its_pack_says() {
     }
 }
 
-/// A pack's block is powered, and lets dust climb past it, as its pack says.
+/// A pack's block lets dust climb past it as its pack says, and is never powered,
+/// whatever that says (BDS 1.26.51, `tools/bds-sweep/scripts/packs-splines.txt`).
 #[test]
 fn redstone_treats_a_packs_block_as_its_pack_says() {
     use crate::registry::addons::Addons;
     use crate::registry::addons::tests::{marble, pack};
     use crate::server::game::redstone::kinds::Table;
-    for (says, conductor, steps_down) in [
+    for (says, cuts, steps_down) in [
         (None, false, true),
         (Some(json!({"redstone_conductor": true})), true, true),
         (
@@ -451,9 +452,9 @@ fn redstone_treats_a_packs_block_as_its_pack_says() {
             .0;
         let marble = blocks.default_state_id_by_name("ours:marble").unwrap();
         let facts = Table::build(blocks).unwrap().get(marble);
-        assert_eq!((facts.conductor, facts.cuts), (conductor, conductor));
+        assert_eq!((facts.conductor, facts.cuts), (false, cuts));
         assert_eq!((facts.climb_up, facts.climb_down), (true, steps_down));
-        // A torch's power goes through a conductor above it into the lamp beside that.
+        // A torch's power would go through a conductor above it into the lamp beside that.
         let above = CELL + IVec3::Y;
         let lamp = above + IVec3::X;
         set_block(h.world(), above, marble, false);
@@ -464,7 +465,7 @@ fn redstone_treats_a_packs_block_as_its_pack_says() {
         ticks(&mut h, 6);
         assert!(is(&mut h, CELL, "minecraft:redstone_torch"));
         let lit = is(&mut h, lamp, "minecraft:lit_redstone_lamp");
-        assert_eq!(lit, conductor, "{says:?}");
+        assert!(!lit, "{says:?}");
     }
 }
 

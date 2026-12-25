@@ -1,0 +1,96 @@
+# Session K1, question 6 again: what a spline document has to look like, and which blocks of a pack conduct power.
+#   python tools/bds-sweep/player_script.py tools/bds-sweep/scripts/packs-splines.txt --label packs-splines
+# Read: the content log on the documents, CameraSpline of the join, the CameraInstruction of each play_spline, and which
+# lamps are lit (UpdateBlock). Each row has a block with power below it (torch), against it (repeater), on it (lever, dust)
+# and a lamp beside it.
+property gamemode=creative
+property content-log-console-output-enabled=true
+pack behavior splines
+launch Maker
+cmd gamerule domobspawning false
+cmd tp Maker 0.5 -60 0.5
+wait 2
+mark splines
+cmd camera Maker play_spline things:a
+cmd camera Maker set minecraft:free
+cmd camera Maker play_spline things:a
+cmd camera Maker play_spline things:b
+cmd camera Maker play_spline things:c
+cmd camera Maker play_spline things:d
+cmd camera Maker play_spline things:e
+cmd camera Maker play_spline things:f
+cmd camera Maker play_spline things:nothing
+wait 1
+mark redstone
+cmd setblock 3 -60 4 redstone_torch
+cmd setblock 3 -59 4 stone
+cmd setblock 4 -59 4 redstone_lamp
+cmd setblock 7 -60 4 stone
+cmd setblock 8 -60 4 redstone_lamp
+cmd setblock 7 -59 4 lever ["lever_direction"="up_north_south","open_bit"=true]
+cmd setblock 12 -60 4 stone
+cmd setblock 13 -60 4 redstone_lamp
+cmd setblock 11 -60 4 unpowered_repeater ["minecraft:cardinal_direction"="west"]
+cmd setblock 10 -60 4 redstone_block
+cmd setblock 16 -60 4 stone
+cmd setblock 16 -59 4 redstone_wire
+cmd setblock 17 -60 4 redstone_lamp
+cmd setblock 15 -59 4 redstone_block
+cmd setblock 3 -60 8 redstone_torch
+cmd setblock 3 -59 8 things:conducts
+cmd setblock 4 -59 8 redstone_lamp
+cmd setblock 7 -60 8 things:conducts
+cmd setblock 8 -60 8 redstone_lamp
+cmd setblock 7 -59 8 lever ["lever_direction"="up_north_south","open_bit"=true]
+cmd setblock 12 -60 8 things:conducts
+cmd setblock 13 -60 8 redstone_lamp
+cmd setblock 11 -60 8 unpowered_repeater ["minecraft:cardinal_direction"="west"]
+cmd setblock 10 -60 8 redstone_block
+cmd setblock 16 -60 8 things:conducts
+cmd setblock 16 -59 8 redstone_wire
+cmd setblock 17 -60 8 redstone_lamp
+cmd setblock 15 -59 8 redstone_block
+cmd setblock 3 -60 12 redstone_torch
+cmd setblock 3 -59 12 things:unsaid
+cmd setblock 4 -59 12 redstone_lamp
+cmd setblock 7 -60 12 things:unsaid
+cmd setblock 8 -60 12 redstone_lamp
+cmd setblock 7 -59 12 lever ["lever_direction"="up_north_south","open_bit"=true]
+cmd setblock 12 -60 12 things:unsaid
+cmd setblock 13 -60 12 redstone_lamp
+cmd setblock 11 -60 12 unpowered_repeater ["minecraft:cardinal_direction"="west"]
+cmd setblock 10 -60 12 redstone_block
+cmd setblock 16 -60 12 things:unsaid
+cmd setblock 16 -59 12 redstone_wire
+cmd setblock 17 -60 12 redstone_lamp
+cmd setblock 15 -59 12 redstone_block
+cmd setblock 3 -60 16 redstone_torch
+cmd setblock 3 -59 16 things:insulates
+cmd setblock 4 -59 16 redstone_lamp
+cmd setblock 7 -60 16 things:insulates
+cmd setblock 8 -60 16 redstone_lamp
+cmd setblock 7 -59 16 lever ["lever_direction"="up_north_south","open_bit"=true]
+cmd setblock 12 -60 16 things:insulates
+cmd setblock 13 -60 16 redstone_lamp
+cmd setblock 11 -60 16 unpowered_repeater ["minecraft:cardinal_direction"="west"]
+cmd setblock 10 -60 16 redstone_block
+cmd setblock 16 -60 16 things:insulates
+cmd setblock 16 -59 16 redstone_wire
+cmd setblock 17 -60 16 redstone_lamp
+cmd setblock 15 -59 16 redstone_block
+cmd setblock 3 -60 20 redstone_torch
+cmd setblock 3 -59 20 things:cube
+cmd setblock 4 -59 20 redstone_lamp
+cmd setblock 7 -60 20 things:cube
+cmd setblock 8 -60 20 redstone_lamp
+cmd setblock 7 -59 20 lever ["lever_direction"="up_north_south","open_bit"=true]
+cmd setblock 12 -60 20 things:cube
+cmd setblock 13 -60 20 redstone_lamp
+cmd setblock 11 -60 20 unpowered_repeater ["minecraft:cardinal_direction"="west"]
+cmd setblock 10 -60 20 redstone_block
+cmd setblock 16 -60 20 things:cube
+cmd setblock 16 -59 20 redstone_wire
+cmd setblock 17 -60 20 redstone_lamp
+cmd setblock 15 -59 20 redstone_block
+wait 3
+quit Maker

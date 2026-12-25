@@ -135,8 +135,10 @@ fn a_packs_camera_reaches_a_player_and_its_report_is_answered() {
     let camera = json!({"minecraft:camera_preset": {"identifier": "ours:aiming",
         "inherit_from": "minecraft:follow_orbit",
         "aim_assist": {"angle": [15, 20], "distance": 4}}});
-    let spline = json!({"minecraft:camera_spline": {"identifier": "ours:path", "total_time": 3,
-        "control_points": [[0, 70, 0], [5, 71, 0]]}});
+    let spline = json!({"minecraft:camera_custom_splines": {"splines": [{"name": "ours:path",
+        "total_time": 3, "control_points": [{"position": [0, 70, 0]}, {"position": [5, 71, 0]}],
+        "progress_key_frames": [{"progress": 1, "time": 3}],
+        "rotation_key_frames": [{"rotation": [0, 90, 0], "time": 0}]}]}});
     let documents = [
         ("cameras/presets/aiming.json", camera),
         ("cameras/splines/path.json", spline),
