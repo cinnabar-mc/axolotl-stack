@@ -39,6 +39,10 @@ fn aboard(water: bool) -> (Harness, Entity) {
 
 /// The player beside the boat of [`aboard`].
 fn beside(water: bool) -> (Harness, Entity) {
+    beside_a("minecraft:boat", water)
+}
+
+fn beside_a(identifier: &str, water: bool) -> (Harness, Entity) {
     let mut h = harness(Difficulty::Peaceful);
     if water {
         for x in -4..=9 {
@@ -47,14 +51,7 @@ fn beside(water: bool) -> (Harness, Entity) {
             }
         }
     }
-    let boat = spawn_mob(
-        h.world(),
-        "minecraft:boat",
-        BOAT,
-        NORTH,
-        SpawnCause::Spawned,
-    )
-    .unwrap();
+    let boat = spawn_mob(h.world(), identifier, BOAT, NORTH, SpawnCause::Spawned).unwrap();
     apply_pending_definitions(h.world());
     h.ticks(80);
     h.drain();
@@ -391,6 +388,46 @@ fn a_boat_drifts_on_when_its_driver_falls_silent() {
     assert_eq!(riders_of(h.world(), boat), [player]);
 }
 
+/// The client of a driver that gets off has the boat where it rowed it; one
+/// update with every axis and the rotation puts that right, although the boat
+/// moved along one axis only.
+#[test]
+fn a_driver_that_gets_off_is_told_where_its_boat_is() {
+    let (mut h, boat) = aboard(true);
+    let boat_id = id(&mut h, boat);
+    let mut feet = feet_of(&mut h, boat);
+    for tick in 1..=6 {
+        feet -= DVec3::Z * 0.04;
+        feet.y = feet_of(&mut h, boat).y;
+        let input = rowed(&mut h, boat, feet, tick);
+        h.route(input);
+        h.tick();
+    }
+    assert_eq!(moves(&h.drain(), boat_id), 0);
+    h.route(InteractPacket {
+        action: EnumsInteractPacketPayloadAction::Stopriding,
+        ..Default::default()
+    });
+    h.ticks(3);
+    assert!(riders_of(h.world(), boat).is_empty());
+    let first = h.drain().into_iter().find_map(|packet| match packet {
+        McpePacketData::MoveActorDeltaPacket(moved)
+            if moved.move_data.actor_runtime_id.actor_runtime_id == boat_id as u64 =>
+        {
+            Some(moved.move_data)
+        }
+        _ => None,
+    });
+    let first = first.expect("the driver is told");
+    let at = feet_of(&mut h, boat);
+    let along = f64::from(first.new_position_z.expect("every axis"));
+    assert!((along - at.z).abs() < 0.5, "{along} is not near {at}");
+    assert_eq!(first.new_position_x, Some(at.x as f32));
+    assert!(first.new_position_y.is_some());
+    let turns = [first.rotation_x, first.rotation_y, first.rotation_y_head];
+    assert!(turns.iter().all(Option::is_some), "{turns:?}");
+}
+
 /// A player that gets into a boat with a mob in it steers it, from the first
 /// seat; the mob moves to the second, and every client is told.
 #[test]
@@ -494,7 +531,7 @@ fn a_player_rides_a_minecart() {
     for z in -12..=12 {
         h.set_block(IVec3::new(2, 16, z), along_z);
     }
-    let on_rail = DVec3::new(2.5, GROUND + 1.0 / 16.0, 4.5);
+    let on_rail = DVec3::new(2.5, GROUND + 0.15, 4.5);
     let world = h.world();
     let cart = spawn_mob(
         world,
@@ -530,4 +567,41 @@ fn a_player_rides_a_minecart() {
     });
     h.tick();
     assert!(riders_of(h.world(), cart).is_empty());
+}
+
+/// A boat with a chest is rowed like any other, and its driver opens the
+/// chest with the inventory key.
+#[test]
+fn a_boat_with_a_chest_is_rowed_and_opened_by_its_driver() {
+    let (mut h, boat) = beside_a("minecraft:chest_boat", true);
+    mounted(&mut h, boat);
+    h.drain();
+    let mut feet = feet_of(&mut h, boat);
+    let mut speed = 0.0;
+    for tick in 1..=20 {
+        speed = speed * 0.9 + 0.04;
+        feet -= DVec3::Z * speed;
+        feet.y = feet_of(&mut h, boat).y;
+        let input = rowed(&mut h, boat, feet, tick);
+        h.route(input);
+        h.tick();
+    }
+    let at = feet_of(&mut h, boat);
+    assert!(at.distance(feet) < 1e-3, "{at} for {feet}");
+
+    let opened = |h: &mut Harness| {
+        h.drain().into_iter().find_map(|packet| match packet {
+            McpePacketData::ContainerOpenPacket(open) => {
+                Some((open.container_type, open.target_actor_id.actor_unique_id))
+            }
+            _ => None,
+        })
+    };
+    let boat_id = id(&mut h, boat);
+    h.route(InteractPacket {
+        action: EnumsInteractPacketPayloadAction::Openinventory,
+        ..Default::default()
+    });
+    h.tick();
+    assert_eq!(opened(&mut h), Some((34, boat_id)));
 }

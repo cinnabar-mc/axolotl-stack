@@ -19,6 +19,7 @@ use jolyne::valentine::{
 };
 use tokio::sync::mpsc::Receiver;
 
+mod actors;
 mod brewing;
 mod copper;
 mod crafter;
@@ -182,28 +183,8 @@ impl Harness {
     fn take(&mut self, amount: u8, from: (Name, u8, i32), to: (Name, u8, i32)) -> Status {
         let id = self.next_request;
         self.next_request -= 2;
-        let slot = |(name, slot, net): (Name, u8, i32)| ItemStackRequestCerealSlotInfoData {
-            fullcontainername: FullContainerName {
-                container_name: name,
-                dynamic_id: None,
-            },
-            slot,
-            net_id_variant: net,
-        };
-        self.run_inventory(InventoryAction::ItemStackRequest(ItemStackRequestPacket {
-            requests: vec![ItemStackRequestPacketDataRequestData {
-                client_request_id: TypedClientNetIdstructItemStackRequestIdTagint32T0 { id },
-                actions: vec![Action::TakeActionData(
-                    ItemStackRequestCerealTakeActionData {
-                        amount,
-                        source: slot(from),
-                        destination: slot(to),
-                        ..Default::default()
-                    },
-                )],
-                ..Default::default()
-            }],
-        }));
+        let request = take_request(id, amount, from, to);
+        self.run_inventory(InventoryAction::ItemStackRequest(request));
         self.packets()
             .into_iter()
             .find_map(|packet| match packet {
@@ -252,6 +233,38 @@ impl Harness {
             .unwrap()
             .string_id
             .clone()
+    }
+}
+
+/// The request `id` to take `amount` from `from` to `to`, each a container,
+/// its slot and the net id of the stack there.
+fn take_request(
+    id: i32,
+    amount: u8,
+    from: (Name, u8, i32),
+    to: (Name, u8, i32),
+) -> ItemStackRequestPacket {
+    let slot = |(name, slot, net): (Name, u8, i32)| ItemStackRequestCerealSlotInfoData {
+        fullcontainername: FullContainerName {
+            container_name: name,
+            dynamic_id: None,
+        },
+        slot,
+        net_id_variant: net,
+    };
+    ItemStackRequestPacket {
+        requests: vec![ItemStackRequestPacketDataRequestData {
+            client_request_id: TypedClientNetIdstructItemStackRequestIdTagint32T0 { id },
+            actions: vec![Action::TakeActionData(
+                ItemStackRequestCerealTakeActionData {
+                    amount,
+                    source: slot(from),
+                    destination: slot(to),
+                    ..Default::default()
+                },
+            )],
+            ..Default::default()
+        }],
     }
 }
 

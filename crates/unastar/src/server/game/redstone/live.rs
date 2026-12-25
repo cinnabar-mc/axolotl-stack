@@ -5,9 +5,9 @@ use bevy_ecs::prelude::*;
 use glam::{IVec3, Vec3};
 use zuri_nbt::tag;
 
-use super::kinds::Table;
+use super::kinds::{Kind, Table};
 use super::plates::{Plates, Presser};
-use super::power::View;
+use super::power::{self, View};
 use super::{Circuit, Redstone};
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
@@ -71,7 +71,7 @@ pub(crate) fn strength_at(world: &World, pos: IVec3) -> u8 {
         redstone,
         table,
     };
-    super::power::settled(&view, pos)
+    power::settled(&view, pos)
 }
 
 impl Circuit for Live<'_> {
@@ -83,6 +83,7 @@ impl Circuit for Live<'_> {
         crate::server::game::containers::comparator_signal(self.0, pos)
             .or_else(|| crate::server::game::utility::comparator_signal(self.0, pos))
             .or_else(|| crate::server::game::operator_blocks::comparator_signal(self.0, pos))
+            .or_else(|| crate::server::game::containers::carried_signal(self.0, pos))
     }
 
     fn note_block(&mut self, pos: IVec3) {
@@ -218,6 +219,24 @@ pub(crate) fn tick_redstone(world: &mut World) {
             }
         }
     });
+}
+
+/// The signal at `pos` for an actor there (an armor stand): the level of the
+/// dust it stands in, else what a block in its place would get. `None` in a
+/// chunk that is not loaded and in a world without a circuit.
+pub(crate) fn signal_at(world: &World, pos: IVec3) -> Option<u8> {
+    let redstone = world.get_resource::<Redstone>()?;
+    let view = Settled {
+        world,
+        redstone,
+        table: redstone.table.as_deref()?,
+    };
+    view.state(pos)?;
+    if let Kind::Dust { signal } = view.kind(pos) {
+        return Some(signal);
+    }
+    let dust = power::shown_around(&view, pos);
+    Some(power::power(&view, &dust, pos))
 }
 
 /// The actors that can press plates: mobs (dying ones too), items and

@@ -83,6 +83,7 @@ use bevy_ecs::prelude::*;
 pub(crate) use block_drops::{block_drops, drop_block_items, loot_stacks, tile_drops};
 pub(crate) use blocks::{commit_block_event, reject_block_event};
 pub use commands::ConsoleCommands;
+pub(crate) use containers::unpack_carried;
 pub use containers::{command_container_slots, command_set_container_slot};
 pub(crate) use growth::pollinate;
 pub use inventory::RequestIdAssignments;
@@ -957,6 +958,7 @@ impl GameServer {
                 block_update::stepped::step_on_blocks,
                 redstone::press_plates,
                 redstone::tick_redstone,
+                crate::entity::mob::armor_stand::tick,
                 redstone::push_actors,
                 // Stored commands, after the circuit that sets them off.
                 operator_blocks::tick,

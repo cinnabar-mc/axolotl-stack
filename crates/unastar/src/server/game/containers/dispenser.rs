@@ -34,6 +34,7 @@ use crate::entity::components::{
     ArmourInventory, GameMode, Health, Inventory, PlayerSession, Position, Velocity,
 };
 use crate::entity::item_drop::EntityRandom;
+use crate::entity::mob::armor_stand;
 use crate::entity::mob::constants::{PLAYER_BOX_HEIGHT, PLAYER_BOX_WIDTH};
 use crate::entity::mob::net::sound::{level_event, play_level_sound};
 use crate::entity::projectile::{gaussian, launch_dispensed};
@@ -290,10 +291,16 @@ pub(super) fn throw_out(world: &mut World, shot: &Shot, stack: ItemStack) {
     }
 }
 
-/// An item into the container in front: `None` without one, else
-/// whether it took one item, as a hopper would put it there.
+/// An item into the container in front, a block's or an actor's:
+/// `None` without one, else whether it took one item, as a hopper would put
+/// it there.
 pub(super) fn feed(world: &mut World, shot: &Shot, stack: &ItemStack) -> Option<bool> {
-    let kind = load(world, shot.front).filter(|kind| *kind != ContainerKind::EnderChest)?;
+    let Some(kind) = load(world, shot.front) else {
+        return super::actors::insert(world, shot.front, stack);
+    };
+    if kind == ContainerKind::EnderChest {
+        return None;
+    }
     let (_, mut slots) = view(world, shot.front)?;
     let from_above = shot.step == IVec3::NEG_Y;
     let took = insert_into(world, (shot.front, kind), &mut slots, stack, from_above);
@@ -368,6 +375,13 @@ fn act(world: &mut World, shot: &Shot, stack: &ItemStack) -> Fired {
         }
         item if vehicle::place::places(world, item) => {
             if vehicle::place::dispense(world, item, shot.front, shot.step) {
+                Used::one_of(stack).into()
+            } else {
+                Fired::Popped
+            }
+        }
+        armor_stand::place::ITEM => {
+            if armor_stand::place::dispense(world, shot.front, shot.step) {
                 Used::one_of(stack).into()
             } else {
                 Fired::Popped
@@ -521,7 +535,7 @@ fn harvest(world: &mut World, shot: &Shot, stack: &ItemStack) -> Fired {
 }
 
 /// Put the armour piece `stack` on a player in the block in front whose slot
-/// for it is empty.
+/// for it is empty, else on an armor stand there.
 fn dress(world: &mut World, shot: &Shot, stack: &ItemStack) -> bool {
     let Some(slot) = (0..4).find(|slot| crate::item::equipment::accepts_armour(stack, *slot))
     else {
@@ -546,7 +560,7 @@ fn dress(world: &mut World, shot: &Shot, stack: &ItemStack) -> bool {
         })
         .map(|(player, ..)| player);
     let Some(player) = wearer else {
-        return false;
+        return armor_stand::hands::dress(world, &cell, stack);
     };
     let one = stack.clone().with_count(1).with_net_id(0).into_slot();
     let worn = world

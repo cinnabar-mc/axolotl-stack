@@ -37,7 +37,7 @@ use crate::entity::components::{
 };
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::MobKind;
-use crate::entity::mob::components::vehicle::{FilteredEvent, WatchedBlocks};
+use crate::entity::mob::components::vehicle::{FilteredEvent, RailMovement, WatchedBlocks};
 use crate::entity::mob::events::{MobFacts, fire_named};
 use crate::entity::riding::{Riding, riders_of};
 use crate::entity::systems::BlockSource;
@@ -236,10 +236,13 @@ fn way_is_loaded(world: &World, vehicle: Entity, class: VehicleClass) -> bool {
     if class == VehicleClass::Boat && driver(world, vehicle).is_some() {
         return loaded(feet.0.x, feet.0.z);
     }
+    let most = world
+        .get::<RailMovement>(vehicle)
+        .map_or(LOOK_AHEAD, |rails| rails.max_speed);
     let way = world
         .get::<Velocity>(vehicle)
-        .map_or(glam::DVec3::ZERO, |velocity| velocity.0)
-        .clamp_length_max(LOOK_AHEAD);
+        .map_or(glam::DVec3::ZERO, |velocity| velocity.0.with_y(0.0))
+        .clamp_length_max(most);
     let swept = aabb.expand_towards(way);
     [swept.min.x, swept.max.x]
         .into_iter()

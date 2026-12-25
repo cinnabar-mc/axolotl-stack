@@ -21,8 +21,9 @@
 //! air, climbing and the blocks that act on mobs ([`environment`]),
 //! the rabbit ([`rabbit`]), the goat ([`goat`]), the armadillo
 //! ([`armadillo`]), the fox ([`fox`]), panda ([`panda`]) and sniffer
-//! ([`sniffer`]), the strider ([`strider`]), the wolf and the rules of every
-//! pet ([`pets`]), the cat and the ocelot ([`cats`]),
+//! ([`sniffer`]), the strider ([`strider`]), the armor stand
+//! ([`armor_stand`]), the wolf and the rules of every pet
+//! ([`pets`]), the cat and the ocelot ([`cats`]),
 //! the raiders ([`raiders`]) and what each does alone: the witch against
 //! BDS sweeps ([`witch`]), the vindicator and pillager ([`illagers`]) and
 //! the evoker with its fangs ([`evoker`]), the water mobs ([`aquatic`]),
@@ -39,6 +40,7 @@ mod anger;
 mod aquatic;
 mod aquatic_facets;
 mod armadillo;
+mod armor_stand;
 mod bat;
 mod bds_mob;
 mod bosses;

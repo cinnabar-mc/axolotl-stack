@@ -1,6 +1,7 @@
-//! What a mob carries and wears in slots: `minecraft:inventory` and
+//! What an actor carries and wears in slots: `minecraft:inventory` and
 //! `minecraft:equippable` (run by `mob::mounts::{storage, screen}`; the
-//! slots themselves are `mob::gear::inventory`).
+//! slots themselves are `mob::gear::inventory`), and `minecraft:item_hopper`
+//! (run by `server::game::containers`).
 
 use std::sync::Arc;
 
@@ -11,7 +12,9 @@ use thiserror::Error;
 use unastar_data::actor_components::body;
 use unastar_data::item_identity::qualify;
 
-use super::common::{ItemMatcher, ItemNameError, SelfEvent, SelfEventError, insert, self_event};
+use super::common::{
+    ItemMatcher, ItemNameError, SelfEvent, SelfEventError, insert, insert_infallible, self_event,
+};
 use crate::entity::components::Position;
 use crate::entity::definition::flags::register_flag;
 use crate::entity::definition::metadata::EntityMetadata;
@@ -46,15 +49,33 @@ pub enum InventoryScreen {
     None,
     /// `horse`: the mounts' screen.
     Horse,
+    /// `minecart_chest`.
+    MinecartChest,
+    /// `minecart_hopper`.
+    MinecartHopper,
+    /// `chest_boat`.
+    ChestBoat,
 }
 
 impl InventoryScreen {
     /// The `ContainerType` on the wire: -9 on the BDS 1.26.51 piglin summon,
-    /// 12 for a mount's screen (Mojang's protocol docs).
+    /// 10, 11 and 34 on those of the chest minecart, the hopper minecart and
+    /// the chest boat, 12 for a mount's screen (Mojang's protocol docs).
     pub const fn wire_type(self) -> i8 {
         match self {
             Self::None => -9,
             Self::Horse => 12,
+            Self::MinecartChest => 10,
+            Self::MinecartHopper => 11,
+            Self::ChestBoat => 34,
+        }
+    }
+
+    /// Whether it is a plain container, all of whose slots take anything.
+    pub const fn is_plain(self) -> bool {
+        match self {
+            Self::None | Self::Horse => false,
+            Self::MinecartChest | Self::MinecartHopper | Self::ChestBoat => true,
         }
     }
 }
@@ -71,6 +92,16 @@ pub struct InventoryConfig {
     /// Chest slots for each point of the mob's `minecraft:strength`; 0 when
     /// its strength does not matter.
     pub per_strength: usize,
+    /// `can_be_siphoned_from`: hoppers take items out of it.
+    pub siphoned: bool,
+}
+
+/// `minecraft:item_hopper`: it takes items from the container above it, or
+/// that lie around it.
+#[derive(Component, Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct ItemHopper {
+    /// Ticks until it takes the next item.
+    pub cooldown: u8,
 }
 
 /// One `minecraft:equippable` slot.
@@ -131,7 +162,7 @@ pub fn register_component_kinds(
                 entity.insert(MobInventory::new(config.size, config.private));
             }
             entity.insert(*config);
-            // The command block minecart's class shows its own.
+            // The command block minecart shows its command block's.
             let (container_type, size) = entity
                 .get::<MobKind>()
                 .and_then(|kind| crate::entity::vehicle::container_data(kind.0.actor_type))
@@ -146,6 +177,7 @@ pub fn register_component_kinds(
             empty_out(entity);
         },
     )?;
+    insert_infallible(builder, |_: body::ItemHopper| ItemHopper::default())?;
     insert(builder, compile_equippable)
 }
 
@@ -187,11 +219,11 @@ fn compile_inventory(b: &body::Inventory) -> Result<InventoryConfig, StorageErro
     let screen = match b.container_type.as_str() {
         "none" => InventoryScreen::None,
         "horse" => InventoryScreen::Horse,
+        "minecart_chest" => InventoryScreen::MinecartChest,
+        "minecart_hopper" => InventoryScreen::MinecartHopper,
+        "chest_boat" => InventoryScreen::ChestBoat,
         _ => return Err(StorageError::Inventory("container_type")),
     };
-    if b.can_be_siphoned_from {
-        return Err(StorageError::Inventory("can_be_siphoned_from"));
-    }
     let per_strength = usize::try_from(b.additional_slots_per_strength)
         .map_err(|_| StorageError::Inventory("additional_slots_per_strength"))?;
     if !(0..=MAX_INVENTORY_SLOTS).contains(&b.inventory_size) {
@@ -202,6 +234,7 @@ fn compile_inventory(b: &body::Inventory) -> Result<InventoryConfig, StorageErro
         size: b.inventory_size as usize,
         private: b.private,
         restrict_to_owner: b.restrict_to_owner,
+        siphoned: b.can_be_siphoned_from,
         per_strength,
     })
 }

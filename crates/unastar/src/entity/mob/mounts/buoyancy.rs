@@ -16,6 +16,7 @@ use crate::entity::mob::events::MobFacts;
 use crate::entity::mob::state::Dead;
 use crate::entity::riding::{Riders, Riding, let_off};
 use crate::entity::systems::physics::{BlockSource, LayeredBlocks, WorldBlocks};
+use crate::entity::vehicle::Vehicle;
 
 /// The share of a floating mob's height below the surface.
 const DRAUGHT: f64 = 0.5;
@@ -45,7 +46,8 @@ fn depth(blocks: &impl LayeredBlocks, config: &BuoyantConfig, feet: DVec3, heigh
     (surface - feet.y).max(0.0)
 }
 
-type Floating = (Without<Dead>, Without<Riding>);
+/// Boats float by their own step (`entity::vehicle::boat`).
+type Floating = (Without<Dead>, Without<Riding>, Without<Vehicle>);
 
 /// System (after the mobs decided where to go, before they move): lift the
 /// floating mobs. A body with `apply_gravity` is a vehicle (only boats author

@@ -60,7 +60,7 @@ use crate::registry::block::StateValue;
 use crate::server::game::block_update::support::Face;
 use kinds::{Consumer, FACES, Kind, Table};
 pub(crate) use live::{
-    look_again, note_change, press_plates, push_actors, strength_at, tick_redstone,
+    look_again, note_change, press_plates, push_actors, signal_at, strength_at, tick_redstone,
 };
 use power::View;
 

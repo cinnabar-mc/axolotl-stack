@@ -242,6 +242,37 @@ pub(crate) fn dust(view: &impl View, positions: impl Iterator<Item = IVec3>) -> 
     Dust { levels, pointing }
 }
 
+/// The dust that can power `pos`, at the level its block shows, for what
+/// reads the circuit between two updates: the dust beside it, and that on and
+/// beside the conductors around it.
+pub(crate) fn shown_around(view: &impl View, pos: IVec3) -> Dust {
+    let mut out = Dust::default();
+    let mut note = |at: IVec3| {
+        let Kind::Dust { signal } = view.kind(at) else {
+            return;
+        };
+        if out.levels.insert(at, signal).is_some() {
+            return;
+        }
+        let near = SIDES.into_iter().flat_map(|side| {
+            let beside = at + side.offset();
+            [beside, beside + IVec3::Y, beside - IVec3::Y]
+        });
+        let dust = near.filter(|pos| view.kind(*pos).is_dust()).collect();
+        out.pointing.insert(at, points(view, &dust, at));
+    };
+    for face in super::kinds::FACES {
+        let beside = pos + face.offset();
+        note(beside);
+        if view.facts(beside).conductor {
+            for face in super::kinds::FACES {
+                note(beside + face.offset());
+            }
+        }
+    }
+    out
+}
+
 /// The sides a dust points at: the sides it connects to (dust, a component
 /// that takes dust, or dust a diagonal step away), both ends of a line with
 /// one connection, and every side of a dot.

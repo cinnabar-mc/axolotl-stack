@@ -17,6 +17,7 @@ use crate::entity::mob::life::ageing::BabyAge;
 use crate::entity::mob::state::{BreedCooldown, InLove, Persistent};
 use crate::entity::mob::{MobKind, MobSpawnError, SpawnCause, derive_entity, spawn_mob};
 use crate::entity::painting;
+use crate::server::game::unpack_carried;
 
 use super::save::{KeptTags, current_tick};
 use super::{
@@ -217,7 +218,13 @@ pub fn restore_mob(world: &mut World, nbt: &[u8]) -> Result<Entity, RestoreError
                 .remove::<super::Restoring>()
                 .insert(MobUniqueId(unique_id));
             if world.get::<crate::entity::vehicle::Vehicle>(mob).is_some() {
-                world.entity_mut(mob).insert(KeptTags::of(&root.0));
+                let mut kept = KeptTags::of(&root.0);
+                if let Some((table, seed)) = kept.loot()
+                    && unpack_carried(world, mob, &table, seed)
+                {
+                    kept.forget_loot();
+                }
+                world.entity_mut(mob).insert(kept);
             }
             crate::entity::mob::ai::transport::restored(world, mob);
             // Viewers first see the restored state, not the spawn defaults.
@@ -510,6 +517,7 @@ fn restore_state(
     }
     crate::entity::mob::gear::persist::restore(world, mob, fields.0)?;
     crate::entity::mob::life::wild_records::restore(world, mob, fields.0)?;
+    crate::entity::mob::armor_stand::restore(world, mob, fields.0)?;
     crate::entity::mob::life::shore_records::restore(world, mob, fields.0)?;
     crate::entity::riding::persist::restore(world, mob, fields.0)?;
     crate::entity::mob::life::pets::restore(world, mob, fields.0)?;

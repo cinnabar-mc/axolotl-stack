@@ -33,6 +33,7 @@ use crate::entity::components::{
     ActorViewers, GameMode, Health, PhysicsBody, Player, PlayerSession, Position, RuntimeId,
     Velocity,
 };
+use crate::entity::mob::armor_stand::{self, ArmorStand};
 use crate::entity::mob::components::{
     DamageOverTime, HurtCondition, HurtOnConditionConfig, KnockbackPower, KnockbackRules,
     NotPickableFromInside,
@@ -244,10 +245,15 @@ pub fn hurt_mob(world: &mut World, target: Entity, hit: Hit) -> f32 {
 }
 
 /// Kill `mob` as `/kill` does ([`Hit::kill`]); returns whether it died. A
-/// boat or minecart has no health: it breaks and leaves its item.
+/// boat or minecart has no health: it breaks and leaves its item. An armor
+/// stand is gone within a tick and leaves none (BDS 1.26.51).
 pub(crate) fn kill_mob(world: &mut World, mob: Entity) -> bool {
     if world.get::<Vehicle>(mob).is_some() {
         vehicle::damage::shatter(world, mob, true);
+        return true;
+    }
+    if world.get::<ArmorStand>(mob).is_some() {
+        armor_stand::damage::shatter(world, mob, false);
         return true;
     }
     let Some(health) = world.get::<Health>(mob).map(|health| health.current) else {
@@ -286,6 +292,9 @@ fn hurt_mob_with(
     }
     if world.get::<Health>(target).is_none_or(Health::is_dead) {
         return 0.0;
+    }
+    if world.get::<ArmorStand>(target).is_some() {
+        return armor_stand::damage::hurt(world, target, &hit);
     }
     if constants::FIRE_IMMUNE_CAUSES.contains(&hit.cause) && fire_immune(world, target) {
         return 0.0;

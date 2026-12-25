@@ -2,9 +2,10 @@
 //! water or on the ground, by a player or by a dispenser.
 //!
 //! A minecart's item has its actor's name. A boat is one actor for every
-//! wood; its `VARIANT` says which. BDS 1.26.51's recipes still name boats by
-//! that number (`minecraft:boat:1` is the spruce boat), up to 7, the bamboo
-//! raft, which its definition tests for by number too.
+//! wood, a boat with a chest another; its `VARIANT` says which wood. BDS
+//! 1.26.51's recipes still name both by that number (`minecraft:boat:1` is
+//! the spruce boat), up to 7, the bamboo raft, which their definitions test
+//! for by number too.
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
@@ -19,36 +20,55 @@ use crate::entity::definition::apply_pending_definitions;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::components::variant::appearance_id;
 use crate::entity::mob::events::fire_event;
+use crate::entity::mob::persistence::mark_exchanged;
 use crate::entity::mob::{MobKind, MobRegistry, SpawnCause, derive_entity, spawn_mob};
 use crate::entity::systems::physics::{cell_liquid, collides_with_blocks};
 use crate::registry::block::LiquidKind;
 use crate::registry::collision::Aabb;
 
-/// The old name BDS's recipes give every boat, with its variant as data.
+/// The old names BDS's recipes give every boat, with its variant as data:
+/// one is an ingredient, the other a result.
 const NUMBERED_BOATS: &str = "minecraft:boat";
+const NUMBERED_CHEST_BOATS: &str = "minecraft:chest_boat";
 /// The last variant they name.
 const LAST_NUMBERED: i16 = 7;
-/// The boats added since, by variant. Provisional: no capture numbers them.
-const LATER_BOATS: [(i32, &str); 3] = [
-    (8, "minecraft:cherry_boat"),
-    (9, "minecraft:pale_oak_boat"),
-    (10, "minecraft:poplar_boat"),
+/// The boats added since, by variant, without and with a chest. Provisional:
+/// no capture numbers them.
+const LATER_BOATS: [(i32, &str, &str); 3] = [
+    (8, "minecraft:cherry_boat", "minecraft:cherry_chest_boat"),
+    (
+        9,
+        "minecraft:pale_oak_boat",
+        "minecraft:pale_oak_chest_boat",
+    ),
+    (10, "minecraft:poplar_boat", "minecraft:poplar_chest_boat"),
 ];
 
-/// Every boat item, by variant.
-fn boats() -> impl Iterator<Item = (i32, &'static str)> {
+/// Every item of the boats of `actor`, by variant.
+fn boats(actor: ActorType) -> impl Iterator<Item = (i32, &'static str)> {
+    let chest = actor == ActorType::ChestBoat;
     (0..=LAST_NUMBERED)
-        .filter_map(|variant| {
-            let item = item_identity::input_alias(NUMBERED_BOATS, Some(variant))?;
+        .filter_map(move |variant| {
+            let item = if chest {
+                item_identity::result_alias(NUMBERED_CHEST_BOATS, variant)
+            } else {
+                item_identity::input_alias(NUMBERED_BOATS, Some(variant))
+            }?;
             Some((i32::from(variant), item.name))
         })
-        .chain(LATER_BOATS)
+        .chain(
+            LATER_BOATS.map(|(variant, boat, with_chest)| {
+                (variant, if chest { with_chest } else { boat })
+            }),
+        )
 }
 
 /// The vehicle an item places: its actor and its variant.
 fn vehicle_of(item: &str) -> Option<(ActorType, i32)> {
-    if let Some((variant, _)) = boats().find(|(_, boat)| *boat == item) {
-        return Some((ActorType::Boat, variant));
+    for actor in [ActorType::Boat, ActorType::ChestBoat] {
+        if let Some((variant, _)) = boats(actor).find(|(_, boat)| *boat == item) {
+            return Some((actor, variant));
+        }
     }
     ActorType::from_name(item)
         .filter(|actor| VehicleClass::of(*actor) == Some(VehicleClass::Minecart))
@@ -65,7 +85,7 @@ pub(super) fn item_of(world: &World, vehicle: Entity) -> Option<&'static str> {
         .get::<EntityMetadata>(vehicle)
         .and_then(|data| appearance_id(data, ids::VARIANT))
         .unwrap_or(0);
-    boats()
+    boats(actor)
         .find(|(number, _)| *number == variant)
         .map(|(_, boat)| boat)
 }
@@ -104,8 +124,8 @@ fn spawn(world: &mut World, item: &str, feet: DVec3, yaw: f32) -> Option<Entity>
     }
     apply_pending_definitions(world);
     derive_entity(world, vehicle);
-    // Its item is gone from the hand or dispenser: both are saved together.
-    crate::entity::mob::persistence::mark_exchanged(world, vehicle);
+    // It is saved in the same tick as whoever gave the item for it.
+    mark_exchanged(world, vehicle);
     Some(vehicle)
 }
 
@@ -194,9 +214,15 @@ fn afloat(world: &mut World, item: &str, feet: DVec3, yaw: f32) -> bool {
 /// The collision box of the vehicle `item` places.
 fn size(world: &World, item: &str) -> Option<(f64, f64)> {
     let (actor, _) = vehicle_of(item)?;
+    authored_box(world, actor.name())
+}
+
+/// Width and height of the box the definition of `identifier` gives it, for
+/// an actor that is not there yet.
+pub(crate) fn authored_box(world: &World, identifier: &str) -> Option<(f64, f64)> {
     let archetype = world
         .get_resource::<MobRegistry>()?
-        .get(actor.name())?
+        .get(identifier)?
         .clone();
     let side = |name: &str| {
         archetype

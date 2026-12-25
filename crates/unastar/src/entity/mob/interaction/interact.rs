@@ -14,8 +14,10 @@
 //! that tame or heal ([`super::pets`]); when nothing applied, with or without
 //! an item, the owner's pet sits down or stands up, a sneaking player opens a
 //! mount's screen, and any other mob is mounted if the player can
-//! (`entity::riding::requests`). A wild mount that takes offence at the held
-//! item ends it before all of that (`mounts::temper`).
+//! (`entity::riding::requests`), else a minecart or boat with a chest opens
+//! (`mounts::screen`). A wild mount that takes offence at the held
+//! item ends it before all of that (`mounts::temper`), and an armor stand
+//! takes and gives its pieces instead of it (`armor_stand::hands`).
 //! [`use_spawn_egg_on_block`] is the block-face spawn egg path.
 
 use bevy_ecs::prelude::*;
@@ -49,7 +51,8 @@ use crate::entity::mob::life::pets::is_tamed;
 use crate::entity::mob::persistence::{Exchanged, mark_exchanged};
 use crate::entity::mob::state::{BreedCooldown, Dead, InLove, Persistent};
 use crate::entity::mob::{
-    Inherited, MobKind, SpawnCause, constants, gear, mounts, spawn_mob, spawn_offspring,
+    Inherited, MobKind, SpawnCause, armor_stand, constants, gear, mounts, spawn_mob,
+    spawn_offspring,
 };
 use crate::entity::player_life::pvp::CREATIVE_REACH;
 use crate::item::ItemStack;
@@ -100,6 +103,9 @@ pub fn player_interact(
     {
         return;
     }
+    if armor_stand::hands::interact(world, player, target, held.as_ref()) {
+        return;
+    }
     // An empty hand still makes a copper golem let go of what it carries.
     let used = match held {
         Some(held) => {
@@ -119,8 +125,9 @@ pub fn player_interact(
         world.entity_mut(target).insert((Persistent, Exchanged));
     } else if !super::pets::command_pet(world, player, target)
         && !mounts::screen::open_sneaking(world, player, target)
+        && !crate::entity::riding::requests::use_on(world, player, target)
     {
-        crate::entity::riding::requests::use_on(world, player, target);
+        mounts::screen::open_unridden(world, player, target);
     }
 }
 
