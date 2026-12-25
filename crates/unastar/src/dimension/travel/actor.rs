@@ -48,7 +48,6 @@ use crate::entity::projectile::{
 };
 use crate::entity::riding::persist::PendingRiders;
 use crate::entity::riding::{Riding, riders_of};
-use crate::entity::systems::BlockSource;
 use crate::entity::xp_orb::{XpOrb, spawn_orb};
 use crate::server::game::falling::impact::Impact;
 use crate::server::game::falling::spawn_falling;

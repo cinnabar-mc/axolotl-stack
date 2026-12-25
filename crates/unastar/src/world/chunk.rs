@@ -1361,6 +1361,21 @@ impl Chunk {
         Ok(())
     }
 
+    /// Replace this chunk's biomes with a Data2D value, which BDS wrote before 1.18: the
+    /// height map, then the biome of each column as a byte, `x` fastest.
+    pub fn decode_biomes_2d(&mut self, data: &[u8]) -> Result<(), String> {
+        let columns = data
+            .get(DATA3D_HEIGHTMAP_LEN..)
+            .filter(|columns| columns.len() == 256)
+            .ok_or_else(|| format!("{} bytes are not 256 heights and biomes", data.len()))?;
+        let mut dense = [0u32; BLOCKS_PER_SUBCHUNK];
+        for (cell, biome) in dense.iter_mut().enumerate() {
+            *biome = u32::from(columns[cell % 256]);
+        }
+        self.take_biomes(vec![PalettedStorage::from_dense_yzx(&dense)]);
+        Ok(())
+    }
+
     /// Takes `sections`, at least one, from the bottom up; the last repeats.
     fn take_biomes(&mut self, mut sections: Vec<PalettedStorage>) {
         if let Some(last) = sections.last().cloned() {

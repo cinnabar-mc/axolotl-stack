@@ -95,6 +95,21 @@ impl Room {
             .collect()
     }
 
+    /// The falling block that comes out in the Nether. It comes out on the floor, where
+    /// it lands in its next tick.
+    fn falls_out(&mut self) -> ActorRef {
+        use crate::entity::components::FallingBlock;
+        for _ in 0..3 {
+            self.turn();
+            let falling = self.all::<FallingBlock>();
+            assert!(falling.len() <= 1, "{falling:?}");
+            if let Some(there) = falling.into_iter().find(|it| it.dimension() == Nether) {
+                return there;
+            }
+        }
+        panic!("no falling block came out");
+    }
+
     /// The mobs of a kind, wherever they are.
     fn mobs(&self, name: &str) -> Vec<ActorRef> {
         let mut mobs = self.all::<MobKind>();
@@ -343,12 +358,7 @@ fn a_falling_block_goes_through() {
         let gravel = gravel.default_state_id;
         spawn_falling(world, CORNER[0] + IVec3::Y, gravel, None);
     });
-    room.turn();
-    room.turn();
-    let [falling] = room.all::<FallingBlock>()[..] else {
-        panic!("one falling block");
-    };
-    assert_eq!(falling.dimension(), Nether);
+    room.falls_out();
     for _ in 0..40 {
         room.turn();
     }
@@ -373,7 +383,7 @@ fn a_falling_block_goes_through() {
 /// would have here.
 #[test]
 fn what_falls_through_still_hurts() {
-    use crate::entity::components::FallingBlock;
+    use crate::entity::systems::BlockSource;
     use crate::registry::block::BlockId;
     use crate::server::game::falling::impact::Impact;
     use crate::server::game::falling::spawn_falling;
@@ -388,12 +398,7 @@ fn what_falls_through_still_hurts() {
         let tip = spawn_falling(world, CORNER[0] + IVec3::Y, spike, Some(tip));
         world.entity_mut(tip).insert(Velocity::default());
     });
-    room.turn();
-    room.turn();
-    let [falling] = room.all::<FallingBlock>()[..] else {
-        panic!("one falling block");
-    };
-    assert_eq!(falling.dimension(), Nether);
+    let falling = room.falls_out();
     let falling = falling.get(room.server.ecs.world()).unwrap();
     let (height, per_block) = falling.get::<Impact>().unwrap().saved();
     assert_eq!(per_block, tip.saved().1);

@@ -206,12 +206,13 @@ pub(super) fn place_cells(
         let liquid = template.liquids.as_ref().map(|liquids| liquids[index]);
         if let Some(liquid) = liquid.filter(|liquid| *liquid != VOID) {
             liquids.push((at, liquid));
-        } else if placement.waterlogged
-            && (before == *WATER
-                || layer_at(world, at).is_some_and(|l| l == *WATER || l == *FLOWING_WATER))
+        } else if (before == *WATER
+            || layer_at(world, at).is_some_and(|l| l == *WATER || l == *FLOWING_WATER))
             && holds_water(registry, block)
         {
-            liquids.push((at, *WATER));
+            // Put into water a block keeps it, unless the load says otherwise.
+            let layer = if placement.waterlogged { *WATER } else { *AIR };
+            liquids.push((at, layer));
         }
         if let Some(actor) = template.block_actor(index) {
             actors.push((at, turned_actor(actor.clone(), template, origin, turn)));
