@@ -231,6 +231,12 @@ impl PointsOfInterest {
         self.held.get(&place).copied()
     }
 
+    /// Whether nobody holds a bed or job site of `claims`, not even the mob
+    /// that claims it.
+    pub fn lacks(&self, claims: Claims) -> bool {
+        claims.owned().any(|place| self.holder(place).is_none())
+    }
+
     /// The nearest point within `reach` (sideways, up and down) of `from` that
     /// `wanted` accepts.
     pub fn nearest(

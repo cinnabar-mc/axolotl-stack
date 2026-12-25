@@ -243,6 +243,16 @@ fn look_around(world: &mut World, mob: Entity, config: &DwellerConfig) -> bool {
         }
         true
     });
+    if !read && claims.job.is_none() {
+        // Whether its trade goes with a lost job site is decided by the look
+        // that has seen everything: until then it counts as claimed.
+        claims.job = before.job;
+    }
+    if claims == before && world.resource::<PointsOfInterest>().lacks(claims) {
+        // A restored villager whose bed or job site another one held, which
+        // has left since.
+        world.entity_mut(mob).insert(claims);
+    }
     if claims != before {
         let founded = set_claims(world, mob, claims);
         if let Some(village) = founded

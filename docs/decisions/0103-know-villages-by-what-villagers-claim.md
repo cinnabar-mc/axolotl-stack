@@ -40,7 +40,7 @@ Option 1. The blocks are the only truth about places, and the villager the only 
 | Looking | Each villager every 60 to 100 ticks (the packs' `dweller`), at most 8 villagers a tick |
 | Claims | A component of the villager. Who holds a place follows from it by component hooks, so a villager that dies, turns into something else or is unloaded gives its places up |
 | Order | Bed, then job site, then bell. A job site takes a bed first |
-| Saved | The claims with the villager, under tags of our own (`UnastarBed`, `UnastarJobSite`, `UnastarBell`). BDS ignores them. BDS's village records are neither read nor written |
+| Saved | The claims with the villager, under tags of our own (`UnastarBed`, `UnastarJobSite`, `UnastarBell`). That BDS ignores tags it does not know is assumed, not tested. BDS's village records are neither read nor written |
 | Trades | With the villager, under the tags BDS uses. A BDS villager loads with its offers, tier and profession and looks for its places again |
 
 Three things follow from the packs' data and need no rule of ours: the hours (`scheduler`), restocking
