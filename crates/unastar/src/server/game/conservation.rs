@@ -75,9 +75,18 @@ impl Seat {
         format!("Player{}", self.session)
     }
 
+    fn xuid(&self) -> String {
+        xuid(self.session)
+    }
+
     fn uuid(&self) -> uuid::Uuid {
         uuid::Uuid::from_u128(u128::from(self.session))
     }
+}
+
+/// The account a session proves, by which it is an operator.
+fn xuid(session: u64) -> String {
+    format!("253540000000000{session}")
 }
 
 /// A walled room in one chunk with some survival players in it.
@@ -119,7 +128,7 @@ impl Room {
             default_gamemode: GameMode::Survival,
             world: config,
             // Their steps have commands among them.
-            operators: (1..=players).map(|n| format!("Player{n}")).collect(),
+            operators: (1..=players).map(xuid).collect(),
             ..ServerConfig::default()
         });
         let world = server.ecs.world_mut();
@@ -191,7 +200,7 @@ impl Room {
             .spawn_player(PlayerSpawnData {
                 session_id: seat.session,
                 display_name: seat.name(),
-                xuid: None,
+                xuid: Some(seat.xuid()),
                 uuid: Some(seat.uuid().to_string()),
                 runtime_id: seat.session as i64,
                 position: standing_in(START),

@@ -6,10 +6,11 @@
 //! [name]`.
 
 use crate::command::prelude::*;
-use jolyne::valentine::DisconnectPacket;
+use crate::entity::components::PlayerSession;
 use jolyne::valentine::types::{
     DisconnectPacketMessages, DisconnectPacketMessagesUnion, EnumsConnectionDisconnectFailReason,
 };
+use jolyne::valentine::{DisconnectPacket, McpePacket};
 
 overloads! {
     pub enum KickArgs for "kick" {
@@ -17,11 +18,31 @@ overloads! {
     }
 }
 
-/// A player a `/kick` disconnected: gone for everything that follows in the
-/// tick (BDS sends it no more command broadcasts), until the network drops
-/// its session.
+/// A kicked player: gone for everything that follows in the tick (BDS sends
+/// it no more command broadcasts), until the network drops its session. Its
+/// packets are not read any more, what it had queued does not run, and it has
+/// no rights that something scheduled could use.
 #[derive(bevy_ecs::prelude::Component, Debug, Clone, Copy)]
 pub struct Kicked;
+
+/// Kicks `player`: a `Disconnect` with `reason` and `messages`, and
+/// [`Kicked`]. Every kick goes through here. Whether there is such a player.
+pub(crate) fn kick_player(
+    world: &mut World,
+    player: Entity,
+    reason: EnumsConnectionDisconnectFailReason,
+    messages: DisconnectPacketMessages,
+) -> bool {
+    let Some(session) = world.get::<PlayerSession>(player) else {
+        return false;
+    };
+    let _ = session.send(McpePacket::from(DisconnectPacket {
+        reason,
+        messages: DisconnectPacketMessagesUnion::DisconnectPacketMessages(messages),
+    }));
+    world.entity_mut(player).insert(Kicked);
+    true
+}
 
 pub fn run(ctx: &mut CommandContext<'_>, args: KickArgs) -> CommandResult {
     let KickArgs::Kick { name, reason } = args;
@@ -39,17 +60,13 @@ pub fn run(ctx: &mut CommandContext<'_>, args: KickArgs) -> CommandResult {
     let names = ctx.names(&players);
     let kicks_source = ctx.source.entity().is_some_and(|s| players.contains(&s));
     for &player in &players {
-        ctx.world.entity_mut(player).insert(Kicked);
-        ctx.send(
+        kick_player(
+            ctx.world,
             player,
-            DisconnectPacket {
-                reason: EnumsConnectionDisconnectFailReason::Kicked,
-                messages: DisconnectPacketMessagesUnion::DisconnectPacketMessages(
-                    DisconnectPacketMessages {
-                        message: reason.0.as_str().into(),
-                        filtered_message: "".into(),
-                    },
-                ),
+            EnumsConnectionDisconnectFailReason::Kicked,
+            DisconnectPacketMessages {
+                message: reason.0.as_str().into(),
+                filtered_message: "".into(),
             },
         );
     }

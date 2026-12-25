@@ -35,7 +35,7 @@ use jolyne::valentine::{
 use super::census::{Kind, Snapshot, worth};
 use super::steps::{List, SERVER, Shape, Step, generate};
 use super::{Room, in_room};
-use crate::command::{CommandSource, execute};
+use crate::command::{CommandSource, Operator, execute};
 use crate::ecs::events::{EventBuffer, ServerEvent};
 use crate::entity::components::{DespawnTimer, MainInventory, RuntimeId};
 use crate::entity::mob::interaction::naming::CustomName;
@@ -106,6 +106,11 @@ fn allowed(facts: &Facts, before: &Snapshot, after: &Snapshot) -> (Amounts, Amou
 fn play(list: List, finish: impl FnOnce(&mut Room, &Play) + Send + 'static) {
     let (players, seed) = (list.players.len() as u64, list.seed);
     in_room(players, seed, move |room| {
+        for seat in 0..list.players.len() {
+            let player = room.player(seat);
+            let commands = room.world().get::<Operator>(player).is_some();
+            assert!(commands, "the steps of a player have commands among them");
+        }
         let mut play = Play::default();
         let mut steps = list.steps.iter().peekable();
         let last = list.steps.last().map_or(0, |step| step.tick);

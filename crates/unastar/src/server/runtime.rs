@@ -121,9 +121,15 @@ impl UnastarServer {
         let files = crate::command::exec::ServerFiles(std::env::current_dir().ok());
         {
             let world = server.ecs.world_mut();
-            world
-                .resource_mut::<crate::command::exec::OperatorList>()
-                .load_permissions(&files)?;
+            let mut operators = world.resource_mut::<crate::command::exec::OperatorList>();
+            operators.load_permissions(&files)?;
+            for (xuid, level) in operators.overruled() {
+                warn!(
+                    "`server.operators` lists {xuid}, but permissions.json makes it a {level}, \
+                     which counts: `/deop`, `/permission set` or an operator in the pause screen \
+                     did that. Type `op <name>` here while the player is online to undo it"
+                );
+            }
             world.insert_resource(crate::command::exec::Allowlist {
                 enabled: config.server.allow_list,
                 entries: crate::command::exec::Allowlist::load(&files)?,
@@ -161,6 +167,13 @@ impl UnastarServer {
             warn!(error = %e, "Failed to load plugins");
         }
 
+        if !config.server.online_mode && !config.server.operators.is_empty() {
+            warn!(
+                "`operators` give nobody rights while `online_mode` is off: no login proves its \
+                 XUID. Type `op <name>` here once the player is online"
+            );
+        }
+
         info!("Plugin manager initialized, creating server struct");
         Ok(Self {
             config,
@@ -169,6 +182,13 @@ impl UnastarServer {
             server_key,
             plugin_manager,
         })
+    }
+
+    /// Takes the server console's lines from `console` instead of stdin, for
+    /// a program that runs the server itself. They run with the console's
+    /// rights. Call it before [`Self::run`].
+    pub fn set_console(&mut self, console: crate::server::game::ConsoleCommands) {
+        self.server.ecs.world_mut().insert_resource(console);
     }
 
     /// Run the server main loop.
@@ -323,10 +343,14 @@ impl UnastarServer {
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 
         // Server console: stdin lines run as commands with server permission.
-        self.server
+        if !self
+            .server
             .ecs
-            .world_mut()
-            .insert_resource(crate::server::game::ConsoleCommands::stdin());
+            .world()
+            .contains_resource::<crate::server::game::ConsoleCommands>()
+        {
+            self.set_console(crate::server::game::ConsoleCommands::stdin());
+        }
 
         info!("Server ready, entering tick loop");
 
