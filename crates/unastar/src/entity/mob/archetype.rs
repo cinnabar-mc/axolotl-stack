@@ -117,6 +117,7 @@ pub fn component_kinds(
 fn supported_test(test: BuiltinTest, subject: Subject) -> bool {
     match test {
         BuiltinTest::HasBiomeTag
+        | BuiltinTest::IsBiome
         | BuiltinTest::InLava
         | BuiltinTest::IsBaby
         | BuiltinTest::IsDifficulty

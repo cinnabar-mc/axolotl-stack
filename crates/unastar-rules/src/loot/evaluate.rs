@@ -1,5 +1,5 @@
 use super::*;
-use crate::enchanting::{self, EnchantmentInstance, ItemEnchanting};
+use crate::enchanting::{EnchantmentInstance, ItemEnchanting};
 use crate::ids::Enchantment;
 use rand::Rng;
 
@@ -7,6 +7,9 @@ const MAX_TABLE_DEPTH: u8 = 16;
 /// `enchant_random_gear` level: `BASE + clamped regional difficulty × nextInt(SPREAD)`.
 const GEAR_ENCHANT_BASE_LEVEL: f32 = 5.0;
 const GEAR_ENCHANT_LEVEL_SPREAD: i32 = 18;
+/// The item `set_potion` makes a tipped arrow: its data value is the potion's
+/// plus one (the arrows BDS 1.26.51 strays, bogged and parched shoot).
+const ARROW: &str = "minecraft:arrow";
 
 /// Facts supplied by the entity/item/block caller. Enchantments are typed at
 /// decode, so rolls do not parse item NBT or look up enchantment names.
@@ -36,6 +39,35 @@ pub trait LootContext {
     fn killed_by(&self, _entity_type: &str) -> bool {
         false
     }
+    /// Whether an actor with the namespaced identifier `entity_type` dealt
+    /// THIS its last damage itself (a projectile, not its shooter).
+    fn damaged_by(&self, _entity_type: &str) -> bool {
+        false
+    }
+    /// Whether THIS killed an actor with the namespaced identifier
+    /// `entity_type`; false when the roll is not about a kill of its own.
+    fn victim_is(&self, _entity_type: &str) -> bool {
+        false
+    }
+    /// The THIS actor's variant; `None` without a THIS actor.
+    fn this_variant(&self) -> Option<i32> {
+        None
+    }
+    /// The THIS actor's boolean property; `None` when it has none of that
+    /// name.
+    fn this_bool_property(&self, _property: &str) -> Option<bool> {
+        None
+    }
+    /// Whether the biome at the roll has `tag`; a roll at no place has no
+    /// biome tags.
+    fn biome_has_tag(&self, _tag: &str) -> bool {
+        false
+    }
+    /// Luck of the roll (fishing: the rod's Luck of the Sea level): a pool
+    /// entry weighs `floor(weight + quality × luck)`, at least 0.
+    fn luck(&self) -> f32 {
+        0.0
+    }
     /// Whether the THIS actor rides an actor with the namespaced identifier
     /// `entity_type`; false without a THIS actor or vehicle.
     fn vehicle_is(&self, _entity_type: &str) -> bool {
@@ -50,7 +82,8 @@ pub trait LootContext {
     fn clamped_regional_difficulty(&self) -> Option<f32> {
         None
     }
-    /// Enchantment slots and enchantability of `item` (`enchant_random_gear`).
+    /// Enchantment slots and enchantability of `item` (every slot for a plain
+    /// book), for the random enchanting functions.
     fn item_enchanting(&self, _item: &str) -> Result<ItemEnchanting, LootError> {
         Err(LootError::MissingContext("item enchanting"))
     }
@@ -78,15 +111,21 @@ pub trait LootContext {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct LootDrop {
     pub item_id: String,
     pub count: u32,
     pub data: i16,
     /// Present when an implemented function produces item user data.
     pub nbt: Option<Vec<u8>>,
-    /// Enchantments functions put on the item, in item list order.
+    /// Enchantments functions put on the item, in item list order. A plain
+    /// book that has any is an enchanted book.
     pub enchantments: Vec<EnchantmentInstance>,
+    /// The part of its durability the item has left (`set_damage`).
+    pub durability: Option<f32>,
+    pub trim: Option<ArmorTrim>,
+    /// The banner's type (`set_banner_details`).
+    pub banner_type: Option<i32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -114,6 +153,26 @@ fn sample_int(number: LootNumber, rng: &mut impl Rng) -> i32 {
         }
         LootNumber::Binomial { n, p } => binomial(n, p, rng) as i32,
     }
+}
+
+/// A uniform value of `number`'s range.
+fn sample_float(number: LootNumber, rng: &mut impl Rng) -> f32 {
+    match number {
+        LootNumber::Constant(v) => v,
+        LootNumber::Uniform { min, max } if max > min => rng.gen_range(min..max),
+        LootNumber::Uniform { min, .. } => min,
+        LootNumber::Binomial { n, p } => binomial(n, p, rng) as f32,
+    }
+}
+
+/// What an entry weighs at `luck`.
+fn weight(entry: &LootEntry, luck: f32) -> u32 {
+    if luck == 0.0 || entry.quality == 0 {
+        return entry.weight;
+    }
+    (entry.weight as f32 + entry.quality as f32 * luck)
+        .floor()
+        .max(0.0) as u32
 }
 
 fn binomial(n: u32, p: f32, rng: &mut impl Rng) -> u32 {
@@ -167,6 +226,13 @@ fn condition_passes(
         LootCondition::IsBaby => ctx.is_baby(),
         LootCondition::HasMarkVariant { value } => ctx.this_mark_variant() == Some(*value),
         LootCondition::PassengerOfEntity { entity_type } => ctx.vehicle_is(entity_type),
+        LootCondition::DamagedByEntity { entity_type } => ctx.damaged_by(entity_type),
+        LootCondition::EntityKilled { entity_type } => ctx.victim_is(entity_type),
+        LootCondition::HasVariant { value } => ctx.this_variant() == Some(*value),
+        LootCondition::BoolProperty { property, value } => {
+            ctx.this_bool_property(property) == Some(*value)
+        }
+        LootCondition::BiomeHasTag { tag, present } => ctx.biome_has_tag(tag) == *present,
         LootCondition::KilledByEntity { entity_type } => ctx.killed_by(entity_type),
         LootCondition::RandomDifficultyChance { chances } => {
             let roll = rng.r#gen::<f32>();
@@ -304,17 +370,45 @@ fn apply_functions(
                     let spread = rng.gen_range(0..GEAR_ENCHANT_LEVEL_SPREAD) as f32;
                     let level = (special * spread + GEAR_ENCHANT_BASE_LEVEL) as i32;
                     let item = ctx.item_enchanting(&drop.item_id)?;
-                    for enchantment in enchanting::select_enchantments(item, level, false, rng) {
-                        enchanting::add_enchantment(
-                            &mut drop.enchantments,
-                            item.slots,
-                            enchantment,
-                        );
-                    }
+                    enchant::with_levels(&mut drop.enchantments, item, level, false, rng);
                 }
             }
-            LootFunctionKind::SpecificEnchants { .. } => {
-                return Err(LootError::Unsupported("specific_enchants".to_owned()));
+            LootFunctionKind::EnchantWithLevels { levels, treasure } => {
+                let level = sample_int(*levels, rng);
+                let item = ctx.item_enchanting(&drop.item_id)?;
+                enchant::with_levels(&mut drop.enchantments, item, level, *treasure, rng);
+            }
+            LootFunctionKind::EnchantRandomly { treasure } => {
+                let item = ctx.item_enchanting(&drop.item_id)?;
+                enchant::randomly(&mut drop.enchantments, item, *treasure, rng);
+            }
+            LootFunctionKind::EnchantBookForTrading { enchantments } => {
+                if !enchantments.is_empty() {
+                    let picked = &enchantments[rng.gen_range(0..enchantments.len())];
+                    enchant::specific(&mut drop.enchantments, picked, rng);
+                }
+            }
+            LootFunctionKind::SpecificEnchants { enchants } => {
+                for wanted in enchants {
+                    enchant::specific(&mut drop.enchantments, wanted, rng);
+                }
+            }
+            LootFunctionKind::SetStewEffect { effects } => {
+                if !effects.is_empty() {
+                    drop.data = effects[rng.gen_range(0..effects.len())];
+                }
+            }
+            LootFunctionKind::SetPotion { potion } => {
+                drop.data = potion + i16::from(drop.item_id == ARROW);
+            }
+            LootFunctionKind::SetDamage { remaining } => {
+                drop.durability = Some(sample_float(*remaining, rng).clamp(0.0, 1.0));
+            }
+            LootFunctionKind::SetArmorTrim(trim) => drop.trim = Some(trim.clone()),
+            LootFunctionKind::SetBannerType { kind } => drop.banner_type = Some(*kind),
+            LootFunctionKind::ExplorationMap { .. } => {
+                drop.count = 0;
+                return Ok(());
             }
             LootFunctionKind::Other { name, .. } => {
                 return Err(LootError::Unsupported(name.clone()));
@@ -350,9 +444,7 @@ impl<R: Rng> Roller<'_, R> {
                 let mut drop = LootDrop {
                     item_id: resolved.to_owned(),
                     count: 1,
-                    data: 0,
-                    nbt: None,
-                    enchantments: Vec::new(),
+                    ..LootDrop::default()
                 };
                 apply_functions(&entry.functions, &mut drop, item_id, self.ctx, self.rng)?;
                 if drop.count > 0 {
@@ -407,26 +499,31 @@ impl<R: Rng> Roller<'_, R> {
             }
             return Ok(());
         }
+        let luck = self.ctx.luck();
         for _ in 0..sample_int(pool.rolls, self.rng).max(0) {
             self.eligible.clear();
             for (i, entry) in pool.entries.iter().enumerate() {
-                if entry.weight > 0 && all_pass(&entry.conditions, self.ctx, self.rng)? {
+                if weight(entry, luck) > 0 && all_pass(&entry.conditions, self.ctx, self.rng)? {
                     self.eligible.push(i);
                 }
             }
-            let total: u32 = self.eligible.iter().map(|i| pool.entries[*i].weight).sum();
+            let total: u32 = self
+                .eligible
+                .iter()
+                .map(|i| weight(&pool.entries[*i], luck))
+                .sum();
             if total == 0 {
                 continue;
             }
             let mut pick = self.rng.gen_range(0..total);
             let mut selected = None;
             for i in &self.eligible {
-                let entry = &pool.entries[*i];
-                if pick < entry.weight {
+                let entry_weight = weight(&pool.entries[*i], luck);
+                if pick < entry_weight {
                     selected = Some(*i);
                     break;
                 }
-                pick -= entry.weight;
+                pick -= entry_weight;
             }
             if let Some(i) = selected {
                 self.entry(&pool.entries[i], depth)?;

@@ -721,9 +721,7 @@ fn listed_mobs_belong_to_their_authored_families() {
 /// kill without equipment.
 #[test]
 fn listed_mobs_drop_their_loot_and_experience_when_killed_by_a_player() {
-    // The stray, bogged and parched also drop a tipped arrow on a player
-    // kill (`set_potion`), which loot does not implement.
-    let cases: [(&str, &[&str], Option<&str>, u32); 12] = [
+    let cases: [(&str, &[&str], Option<&str>, u32); 15] = [
         // The music discs need a skeleton kill (`killed_by_entity`).
         (
             CREEPER,
@@ -733,6 +731,25 @@ fn listed_mobs_drop_their_loot_and_experience_when_killed_by_a_player() {
         ),
         (
             SKELETON,
+            &["minecraft:arrow", "minecraft:bone"],
+            Some("minecraft:bone"),
+            5,
+        ),
+        // Their arrows are plain and, for a player, tipped ones.
+        (
+            STRAY,
+            &["minecraft:arrow", "minecraft:bone"],
+            Some("minecraft:bone"),
+            5,
+        ),
+        (
+            BOGGED,
+            &["minecraft:arrow", "minecraft:bone"],
+            Some("minecraft:bone"),
+            5,
+        ),
+        (
+            PARCHED,
             &["minecraft:arrow", "minecraft:bone"],
             Some("minecraft:bone"),
             5,

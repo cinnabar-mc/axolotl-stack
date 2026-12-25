@@ -25,6 +25,8 @@ use unastar_rules::ids::Enchantment;
 use crate::ecs::resources::TickCounter;
 use crate::entity::components::{Health, OnGround, Player, Position};
 use crate::entity::definition::flags::ActorFlags;
+use crate::entity::definition::metadata::EntityMetadata;
+use crate::entity::definition::properties::ActorProperties;
 use crate::entity::mob::combat::send_actor_event;
 use crate::entity::mob::components::{ExperienceRewardConfig, LootConfig};
 use crate::entity::mob::events::{held_item, is_family};
@@ -128,10 +130,20 @@ fn drop_loot(world: &mut World, mob: Entity) {
         // Riding is not implemented: no mob has a vehicle.
         vehicle: None,
         killer: killer_type(world, mob),
+        variant: world.get::<EntityMetadata>(mob).and_then(|metadata| {
+            crate::entity::mob::components::variant::appearance_id(
+                metadata,
+                jolyne::valentine::actor_data_i_ds::VARIANT,
+            )
+        }),
+        properties: world.get::<ActorProperties>(mob),
         level: LootLevel::of(world),
         items: world
             .get_resource::<ItemRegistryResource>()
             .map(|items| &*items.0),
+        // The projectile of the last hit is not kept: no table of a mob that
+        // spawns asks for it (the ghast's does).
+        ..LootContext::default()
     };
     let drops = match unastar_rules::loot::roll(
         unastar_data::loot::vanilla(),

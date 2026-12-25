@@ -326,11 +326,20 @@ fn unpack_loot(world: &mut World, pos: IVec3) {
     let name = path.strip_prefix("loot_tables/").unwrap_or(&path);
     let name = name.strip_suffix(".json").unwrap_or(name);
     let mut rng = <rand::rngs::StdRng as rand::SeedableRng>::seed_from_u64(seed as u64);
+    let items = world
+        .get_resource::<super::types::ItemRegistryResource>()
+        .map(|items| items.0.clone());
+    let context = super::loot::LootContext {
+        level: super::loot::LootLevel::of(world),
+        items: items.as_deref(),
+        biome_tags: super::loot::biome_tags_at(world, pos),
+        ..Default::default()
+    };
     let stacks = match unastar_data::loot::get(name) {
         Some(table) => match unastar_rules::loot::roll(
             unastar_data::loot::vanilla(),
             table,
-            &super::loot::LootContext::default(),
+            &context,
             &mut rng,
         ) {
             Ok(drops) => super::block_drops::loot_stacks(world, drops),

@@ -25,7 +25,7 @@ use unastar_rules::ids::Enchantment;
 use super::items::world_stack;
 use super::loot::LootContext;
 use super::mining::can_harvest;
-use super::types::BlockRegistryResource;
+use super::types::{BlockRegistryResource, ItemRegistryResource};
 use crate::entity::components::PhysicsBody;
 use crate::entity::{EntityRandom, spawn_item_drop};
 use crate::item::ItemStack;
@@ -181,11 +181,11 @@ pub(crate) fn loot_stacks(world: &World, drops: Vec<LootDrop>) -> Vec<ItemStack>
             continue;
         };
         let mut template = template.with_damage(data);
-        if drop.nbt.is_some() {
-            template = template.with_raw_nbt(drop.nbt.map(bytes::Bytes::from));
+        if let Some(nbt) = &drop.nbt {
+            template = template.with_raw_nbt(Some(bytes::Bytes::from(nbt.clone())));
         }
-        if !drop.enchantments.is_empty() {
-            template = crate::item::enchant::with_enchantments(&template, drop.enchantments);
+        if let Some(items) = world.get_resource::<ItemRegistryResource>() {
+            template = super::loot::dress(template, &drop, &items.0);
         }
         let mut left = drop.count;
         while left > 0 {

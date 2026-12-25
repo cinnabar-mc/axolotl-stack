@@ -2,8 +2,15 @@
   "format": 1,
   "server_version": "1.26.51",
   "protocol_version": 2193,
-  "source": "bds-sweep `sweep.py drowned --items all --client-capture` (2026-11-12): the first AddActor of a trident a ranged drowned threw at the sweep player (item drowned|trident-water-0), from the sweep player's packets.jsonl",
+  "source": "bds-sweep `sweep.py drowned --items all --client-capture` (2026-11-12): the first AddActor of a trident a ranged drowned threw at the sweep player (item drowned|trident-water-0), from the sweep player's packets.jsonl; the first AddActor of a cast fishing hook (client-diff scenario `fishing`, 2026-10-30, seq 359 of recording sha256 abfcf12f51279281bfa2974b1e06dca8b45d445f1ff5373238e7bfdddfce0e98)",
   "files": [
+    {
+      "path": "spawns/fishing_hook.bin",
+      "bytes": 437,
+      "sha256": "c0e8c1a4a371285db2dee511080853dd5cc3efe8b0ba302ad68a67b0fde2d4c8",
+      "packet": "AddActorPacket",
+      "seq": 359
+    },
     {
       "path": "spawns/thrown_trident.bin",
       "bytes": 418,
@@ -13,6 +20,11 @@
     }
   ],
   "spawns": [
+    {
+      "identifier": "minecraft:fishing_hook",
+      "actor_type": "minecraft:fishing_hook",
+      "seq": 359
+    },
     {
       "identifier": "minecraft:thrown_trident",
       "actor_type": "minecraft:thrown_trident",

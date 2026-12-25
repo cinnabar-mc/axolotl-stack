@@ -165,6 +165,11 @@ pub const ACCEPTED_WITHOUT_BEHAVIOUR: &[(ActorComponent, &str)] = &[
          is not implemented",
     ),
     (
+        ActorComponent::Transient,
+        "keeps the actor out of saved worlds, and projectiles, the only \
+         actors with it that spawn, are never saved",
+    ),
+    (
         ActorComponent::BlockClimber,
         "lets the mob climb scaffolding, and scaffolding climbing is not \
          implemented for any actor",
@@ -234,6 +239,7 @@ pub fn register_component_kinds(
     inert::<bodies::BehaviorFindMount>(builder)?;
     inert::<bodies::BehaviorUseKineticWeapon>(builder)?;
     inert::<bodies::DimensionBound>(builder)?;
+    inert::<bodies::Transient>(builder)?;
     inert::<bodies::BlockClimber>(builder)?;
     inert::<bodies::CanStandOnPowderSnow>(builder)?;
     inert::<bodies::FreezingImmune>(builder)?;

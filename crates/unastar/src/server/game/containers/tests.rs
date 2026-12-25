@@ -1064,6 +1064,62 @@ fn generated_loot_unpacks_once_on_first_open() {
     });
 }
 
+/// A generated chest whose roll holds an enchanted book is filled: enchanting
+/// needs the item facts a container gives its table.
+#[test]
+fn generated_loot_enchants_its_books() {
+    use crate::item::test_support::VANILLA;
+    use crate::world::block_entity::LootTable;
+    use rand::SeedableRng;
+    const TABLE: &str = "chests/stronghold_library";
+    const BOOK: &str = "minecraft:enchanted_book";
+    with_world(GameMode::Survival, |h| {
+        let context = crate::server::game::loot::LootContext {
+            items: Some(&VANILLA),
+            ..Default::default()
+        };
+        let table = unastar_data::loot::get(TABLE).unwrap();
+        // The first seed that rolls an enchanted book.
+        let seed = (0..200i64)
+            .find(|seed| {
+                let mut rng = rand::rngs::StdRng::seed_from_u64(*seed as u64);
+                unastar_rules::loot::roll(unastar_data::loot::vanilla(), table, &context, &mut rng)
+                    .unwrap()
+                    .iter()
+                    .any(|drop| !drop.enchantments.is_empty())
+            })
+            .unwrap();
+        let pos = IVec3::new(12, 64, 12);
+        let state = h.state("minecraft:chest", &[north()]);
+        let chunk = h.chunk;
+        let world = h.world();
+        super::super::blocks::set_block(world, pos, state, false);
+        world
+            .get_mut::<ChunkData>(chunk)
+            .unwrap()
+            .inner
+            .set_block_entity(BlockEntity::generated(
+                pos.to_array(),
+                "Chest",
+                &[],
+                Some(LootTable::Bedrock(
+                    "loot_tables/chests/stronghold_library.json",
+                    seed,
+                )),
+                None,
+            ));
+        h.open(pos);
+        let saved = h.saved(pos);
+        let book = saved
+            .items
+            .items()
+            .map(|(_, stack)| stack)
+            .find(|stack| stack.item_id() == BOOK)
+            .expect("the rolled book is in the chest");
+        assert!(!crate::item::enchant::enchantment_list(book).is_empty());
+    });
+}
+
 /// `testdata/bds-container-placements.json`: BDS 1.26.51 announces a chest,
 /// trapped chest, ender chest or barrel a survival player placed with
 /// `BlockActorData` (its id), and a furnace, blast furnace, smoker or hopper

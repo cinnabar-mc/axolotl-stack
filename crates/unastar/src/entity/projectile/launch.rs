@@ -185,7 +185,7 @@ fn set_potion(world: &mut World, projectile: Entity, potion: i16) {
 }
 
 /// The unit view vector of a rotation (degrees; Bedrock yaw/pitch).
-fn view_direction(yaw: f32, pitch: f32) -> DVec3 {
+pub(crate) fn view_direction(yaw: f32, pitch: f32) -> DVec3 {
     let (yaw, pitch) = (f64::from(yaw).to_radians(), f64::from(pitch).to_radians());
     DVec3::new(
         -yaw.sin() * pitch.cos(),
@@ -233,7 +233,7 @@ impl Default for LaunchSpec {
 }
 
 /// A standard normal sample (Box-Muller).
-fn gaussian(rng: &mut impl rand::Rng) -> f64 {
+pub(crate) fn gaussian(rng: &mut impl rand::Rng) -> f64 {
     let u: f64 = rng.r#gen::<f64>().max(f64::MIN_POSITIVE);
     let v: f64 = rng.r#gen();
     (-2.0 * u.ln()).sqrt() * (std::f64::consts::TAU * v).cos()
