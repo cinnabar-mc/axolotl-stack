@@ -28,8 +28,8 @@ const LEVEL_EVENT_BLOCK_BREAK_SPEED: i32 = 3602;
 /// north, south, west, east).
 const LEVEL_EVENT_PARTICLES_CRACK_BLOCK: i32 = 3603;
 const LEVEL_EVENT_PARTICLES_DESTROY_BLOCK: i32 = 2001;
-const BLOCK_UPDATE_NEIGHBOURS: u32 = 1;
-const BLOCK_UPDATE_NETWORK: u32 = 1 << 1;
+pub(crate) const BLOCK_UPDATE_NEIGHBOURS: u32 = 1;
+pub(crate) const BLOCK_UPDATE_NETWORK: u32 = 1 << 1;
 
 /// Maximum block actions per PlayerAuthInput packet.
 const MAX_BLOCK_ACTIONS: usize = 64;
@@ -1570,14 +1570,7 @@ pub(crate) fn set_block(world: &mut World, pos: IVec3, block_runtime_id: u32, pl
 /// water itself; `tools/bds-sweep/scripts/liquid-layer-writes.txt`). Water a
 /// block brings into a dry place is sent: the client cannot know of it.
 pub(crate) fn set_block_by_command(world: &mut World, pos: IVec3, block_runtime_id: u32) {
-    let was_dry = world
-        .get_resource::<super::types::BlockRegistryResource>()
-        .is_some_and(|registry| {
-            [block_at(world, (pos.x, pos.y, pos.z)), layer_at(world, pos)]
-                .into_iter()
-                .flatten()
-                .all(|state| registry.0.liquid_state(state).is_none())
-        });
+    let was_dry = is_dry(world, pos);
     let Some(stored) = store_block(world, pos, block_runtime_id, true) else {
         return;
     };
@@ -1587,6 +1580,18 @@ pub(crate) fn set_block_by_command(world: &mut World, pos: IVec3, block_runtime_
     };
     send_block(world, &block_layer, pos, false);
     super::block_update::world_changed(world, pos, true);
+}
+
+/// Whether neither the block nor the liquid layer at `pos` holds a liquid.
+pub(crate) fn is_dry(world: &World, pos: IVec3) -> bool {
+    world
+        .get_resource::<super::types::BlockRegistryResource>()
+        .is_some_and(|registry| {
+            [block_at(world, (pos.x, pos.y, pos.z)), layer_at(world, pos)]
+                .into_iter()
+                .flatten()
+                .all(|state| registry.0.liquid_state(state).is_none())
+        })
 }
 
 /// [`set_block`] without block updates: store the block, broadcast it and
@@ -1658,6 +1663,23 @@ pub(crate) fn store_block(
     block_runtime_id: u32,
     outside: bool,
 ) -> Option<Stored> {
+    let stored = store_block_unsent(world, pos, block_runtime_id, outside)?;
+    world.write_message(BlockBroadcastEvent {
+        chunk_entity: stored.chunk,
+        block_pos: pos,
+        new_block: stored.block,
+    });
+    Some(stored)
+}
+
+/// [`store_block`] for a caller that sends the block itself
+/// ([`super::block_batch::BlockBatch`]): not on the tick's block updates.
+pub(crate) fn store_block_unsent(
+    world: &mut World,
+    pos: IVec3,
+    block_runtime_id: u32,
+    outside: bool,
+) -> Option<Stored> {
     let (x, y, z) = (pos.x, pos.y, pos.z);
     let (cx, cz) = world_to_chunk_coords(x, z);
     let (local_x, local_y, local_z) = world_to_local_coords(x, y, z);
@@ -1718,12 +1740,6 @@ pub(crate) fn store_block(
     if outside {
         super::redstone::note_change(world, pos, old_block_id, block);
     }
-
-    world.write_message(BlockBroadcastEvent {
-        chunk_entity,
-        block_pos: IVec3::new(x, y, z),
-        new_block: block,
-    });
 
     super::falling::schedule_gravity_checks(world, pos);
     Some(Stored {
@@ -1911,6 +1927,14 @@ pub(super) fn break_particles(world: &World, pos: IVec3, state: u32) {
 /// air, and its tool-less drops and any container contents fall as items
 /// (BDS's order: `LevelEvent` 2001, `UpdateBlock`, `AddItemActor`).
 pub(crate) fn destroy_block(world: &mut World, pos: IVec3) {
+    destroy_block_with(world, pos, |world| {
+        write_block(world, pos, *blocks::AIR, false);
+    });
+}
+
+/// [`destroy_block`] for a caller that sends the cleared block itself:
+/// `clear` writes the air.
+pub(crate) fn destroy_block_with(world: &mut World, pos: IVec3, clear: impl FnOnce(&mut World)) {
     let Some(original) = block_at(world, (pos.x, pos.y, pos.z)) else {
         return;
     };
@@ -1920,7 +1944,7 @@ pub(crate) fn destroy_block(world: &mut World, pos: IVec3) {
     break_particles(world, pos, original);
     let broken = super::containers::breaking(world, pos);
     let held = super::utility::breaking(world, pos);
-    write_block(world, pos, *blocks::AIR, false);
+    clear(world);
     if !super::containers::BrokenContainer::is_whole(broken.as_ref()) {
         super::block_drops::drop_block_items_as(world, pos, original, None, held.own.as_ref());
     }

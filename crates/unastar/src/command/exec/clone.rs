@@ -2,7 +2,11 @@
 //! and `/clone … filtered <normal|force|move> <tileName> [blockStates]`.
 //!
 //! Measured (BDS 1.26.51): cloning a 2×1×2 floor answers
-//! `commands.clone.success [4]` (success count 1).
+//! `commands.clone.success [4]` (success count 1). The blocks are sent
+//! together ([`BlockBatch`]): the source a `move` clears, the blocks that
+//! changed, then every copied block again, unchanged ones too, with the
+//! liquid layer it copied. `masked` skips an empty liquid layer as it skips
+//! air. [INFERENCE] So does `filtered`.
 //!
 //! [INFERENCE] As the lang keys and the Java rules describe: the count is
 //! the number of blocks cloned (every block with `replace`, non-air with
@@ -18,8 +22,9 @@
 
 use super::setblock::{BlockSpec, volume};
 use crate::command::prelude::*;
+use crate::server::game::block_batch::{BlockBatch, CLEARED, COPIED, WRITTEN};
 use crate::server::game::block_update::world_changed;
-use crate::server::game::blocks::{block_at, write_block};
+use crate::server::game::blocks::{block_at, layer_at};
 use crate::world::chunk::blocks::AIR;
 
 /// The most blocks one `/clone` may cover.
@@ -125,10 +130,12 @@ pub fn run(ctx: &mut CommandContext<'_>, args: CloneArgs) -> CommandResult {
     }
 
     // Read the whole source first: with `force` the destination may overlap it.
+    // Captured order: x fastest, then z.
     let mut cloned = Vec::new();
-    for x in min.x..=max.x {
-        for y in min.y..=max.y {
-            for z in min.z..=max.z {
+    for y in min.y..=max.y {
+        for z in min.z..=max.z {
+            for x in min.x..=max.x {
+                let pos = IVec3::new(x, y, z);
                 let state = block_at(ctx.world, (x, y, z)).expect("the box is loaded");
                 let keep = match &mask {
                     Mask::All => true,
@@ -136,7 +143,9 @@ pub fn run(ctx: &mut CommandContext<'_>, args: CloneArgs) -> CommandResult {
                     Mask::Matching(filter) => filter.matches(state),
                 };
                 if keep {
-                    cloned.push((IVec3::new(x, y, z) - min, state));
+                    let layer = layer_at(ctx.world, pos)
+                        .filter(|&layer| layer != *AIR || matches!(mask, Mask::All));
+                    cloned.push((pos - min, state, layer));
                 }
             }
         }
@@ -148,27 +157,35 @@ pub fn run(ctx: &mut CommandContext<'_>, args: CloneArgs) -> CommandResult {
     // the source is half moved would pop attached blocks (a torch whose wall
     // moved first) that are also copied, duplicating their drops.
     let mut written = Vec::with_capacity(cloned.len() * 2);
+    let mut batch = BlockBatch::default();
+    let mut write = |world: &mut World, batch: &mut BlockBatch, pos: IVec3, state: u32, flags| {
+        if block_at(world, (pos.x, pos.y, pos.z)) != Some(state) {
+            batch.write(world, pos, state, flags);
+            written.push(pos);
+        }
+    };
     if clone_mode == CloneMode::Move {
-        for &(offset, _) in &cloned {
-            write(ctx.world, min + offset, *AIR, &mut written);
+        for &(offset, ..) in &cloned {
+            write(ctx.world, &mut batch, min + offset, *AIR, CLEARED);
         }
     }
-    for &(offset, state) in &cloned {
-        write(ctx.world, dest_min + offset, state, &mut written);
+    for &(offset, state, _) in &cloned {
+        write(ctx.world, &mut batch, dest_min + offset, state, WRITTEN);
     }
+    for &(offset, state, layer) in &cloned {
+        let pos = dest_min + offset;
+        batch.list(pos, 0, state, COPIED);
+        if let Some(layer) = layer
+            && batch.write_layer(ctx.world, pos, layer, COPIED)
+        {
+            written.push(pos);
+        }
+    }
+    batch.send(ctx.world);
     for pos in written {
         world_changed(ctx.world, pos, true);
     }
     success!("commands.clone.success", cloned.len())
-}
-
-/// Store `state` at `pos` without block updates, noting the position when
-/// the block changed.
-fn write(world: &mut World, pos: IVec3, state: u32, written: &mut Vec<IVec3>) {
-    if block_at(world, (pos.x, pos.y, pos.z)) != Some(state) {
-        write_block(world, pos, state, false);
-        written.push(pos);
-    }
 }
 
 #[cfg(test)]
@@ -182,6 +199,27 @@ mod tests {
     fn enums_cover_the_captured_values() {
         assert_covers::<MaskMode>();
         assert_covers::<CloneMode>();
+    }
+
+    /// `replace` copies the liquid layer, an empty one too; `masked` only
+    /// water.
+    #[test]
+    fn water_in_a_block_is_cloned_with_it() {
+        let mut h = Harness::new();
+        let op = h.player("Op", true);
+        let water = state("minecraft:water");
+        let logged =
+            |h: &mut Harness, x: i32| layer_at(h.world(), IVec3::new(x, 63, 3)) == Some(water);
+        place(&mut h, 3, 63, 3, "minecraft:water");
+        place(&mut h, 3, 63, 3, "minecraft:oak_fence");
+        place(&mut h, 4, 63, 3, "minecraft:oak_fence");
+        assert!(logged(&mut h, 3) && !logged(&mut h, 4));
+        assert!(h.run(op, "/clone 3 63 3 3 63 3 8 63 3 masked").is_success());
+        assert!(logged(&mut h, 8));
+        assert!(h.run(op, "/clone 4 63 3 4 63 3 8 63 3 masked").is_success());
+        assert!(logged(&mut h, 8), "masked leaves the water alone");
+        assert!(h.run(op, "/clone 4 63 3 4 63 3 8 63 3").is_success());
+        assert!(!logged(&mut h, 8));
     }
 
     /// A 2×1×2 floor under the player at (3, 63, 3): stone, dirt / glass, air.
@@ -312,10 +350,29 @@ mod tests {
 /// (`crates/bds-extractor/captures/1.26.51/operator-commands`).
 #[cfg(test)]
 mod bds_capture {
-    use crate::command::exec::evidence::Replay;
+    use crate::command::exec::evidence::{Replay, assert_same_packets};
 
     #[test]
     fn clone_matches_the_bds_capture() {
         Replay::new().assert_segment("clone", &[]);
+    }
+
+    /// The blocks a clone changes and copies, with their flags, liquid
+    /// layers and order; the `/fill` and `/setblock` lines around them too.
+    #[test]
+    fn clones_send_the_blocks_bds_sends() {
+        let mut replay = Replay::new();
+        replay.h.view_chunk(replay.player);
+        let steps = replay.segment("clone");
+        assert_same_packets(
+            &steps,
+            &["UpdateSubChunkBlocksPacket", "UpdateBlockPacket"],
+            &[],
+        );
+        let batches = steps
+            .iter()
+            .map(|step| step.sent_named("UpdateSubChunkBlocksPacket").len())
+            .sum::<usize>();
+        assert_eq!(batches, 7);
     }
 }

@@ -6,6 +6,7 @@
 pub(crate) mod appearance;
 pub mod attributes;
 pub(crate) mod block_actors;
+pub(crate) mod block_batch;
 mod block_drops;
 pub(crate) mod block_update;
 pub(crate) mod block_use;
