@@ -796,6 +796,14 @@ whatever stands between them, it is the same.
 | the right slot with another slot's item, or the other way round | no hit |
 
 - So an attack must name the slot **and** the item the player holds when its turn comes. The input may stand anywhere between them: only the order of the switch and the attack counts. A cow is the same as a player.
+- **A use in the air and a placement stand in the same queue, but the slot they name decides, not the one held** [`switch-use`, `switch-place`]: the named slot's item is thrown or placed and used up, in every order, also while
+  another slot is held. A switch before or after changes only what viewers see in the hand.
+- **A break in the input** [`switch-break`] is done with what is held after everything sent before that input: switch to shears, then the input that starts and ends the break of leaves: broken at once, and the leaves drop; the input first: that
+  input still counts as by hand, and the leaves break with the shears one input later. Shears first and the hand after the input: broken with the shears.
+  - **BDS mines on by itself** once a break has begun, a tick at a time, with the tool held then and keeping what was done: stone breaks in the 6th tick of a diamond pickaxe without the client's word for it; after 8 ticks by hand and a switch to
+    the pickaxe it takes 5 or 6 more. It goes on until the client stops or aborts, also with a block that is set there meanwhile.
+- **An `ItemStackRequest` is not in the queue: it is carried out when it arrives** [`switch-stack`: a diamond sword is swapped for the wooden one held] and answered a tick later, though no input follows. So it comes before an attack that was sent
+  earlier and still waits: that attack hits with the diamond sword (8) if it names it, and not at all if it names the wooden one, in all six orders.
 - **Steps in and out of reach** [`step`: the attacker claims a step of 0.1 over the edge of its reach, which is at 6.70 blocks from feet to feet for a player and at 6.50 for a cow]: an attack is judged from where the attacker is after every
   input sent **before** it. Step in, then attack: a hit; attack, then step in: none; step out, then attack: none; attack, then step out: a hit. In one tick or a tick apart, twelve variants each for a player and a cow, all the same.
 - **Attacks without inputs** [`silent`]: 6 attacks 10, 11 or 20 ticks apart, 12 attacks 5 apart, 60 attacks in 60 ticks and 40 attacks 11 apart, then one input: all come at once, each makes its sound, and **exactly one hits**. Chat in between changes nothing.

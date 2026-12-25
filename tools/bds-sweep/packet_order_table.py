@@ -74,6 +74,9 @@ class Reader:
                 return (who, f'sound {sound}') if sound.startswith(('attack', 'throw', 'place', 'break', 'hit', 'block')) else None
             if name == 'MobEquipment' and 'container_id: 0' in debug:
                 return who, f'{whom} holds {item(debug)}'
+            # The particles of a broken block; the block itself goes to viewers only sometimes.
+            if name == 'LevelEvent' and re.search(r'event_id: \D*2001\b', debug):
+                return who, 'block breaks'
             if name == 'UpdateBlock':
                 at = re.search(r'BlockPos \{ x: (-?\d+), y: (-?\d+), z: (-?\d+) \}', debug)
                 return who, f'block {self.block(debug)}' if at.groups() == ('-1', '-60', '0') else None
