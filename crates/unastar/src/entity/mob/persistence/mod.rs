@@ -299,11 +299,11 @@ pub fn assign_unique_ids(world: &mut World) {
     }
 }
 
-/// The NBT a save writes for `mob` (tests).
+/// The NBT a save writes for the mob or loose actor `mob` (tests).
 #[cfg(test)]
-pub(super) fn encode_for_tests(world: &mut World, mob: Entity) -> Vec<u8> {
+pub(crate) fn encode_for_tests(world: &mut World, mob: Entity) -> Vec<u8> {
     let id = unique_id(world, mob);
-    encode_mob(world, mob, id)
+    encode_actor(world, mob, id).expect("a saved actor")
 }
 
 /// Restore all stored actors waiting on `chunk` ([`restore_some_actors`]).

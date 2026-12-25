@@ -283,6 +283,42 @@ fn a_stalled_tick_stops_reads_and_keeps_the_connection() {
     });
 }
 
+/// A connection task that panics still reports the end of its session, also when the
+/// tick loop is behind and its queue full.
+#[test]
+fn a_connection_task_that_panics_still_says_goodbye() {
+    on_big_stack(|| async {
+        let (event_tx, mut events) = mpsc::channel(1);
+        for full in [false, true] {
+            if full {
+                let other = NetworkEvent::Disconnected {
+                    session_id: SESSION + 1,
+                    place: None,
+                };
+                event_tx.send(other).await.unwrap();
+            }
+            let place = Arc::new(Semaphore::new(1)).try_acquire_owned().ok();
+            let goodbye = Goodbye::new(event_tx.clone(), SESSION, place);
+            let task = tokio::spawn(async move {
+                let _goodbye = goodbye;
+                panic!("the task fails");
+            });
+            assert!(task.await.unwrap_err().is_panic());
+            if full {
+                events.recv().await.unwrap();
+            }
+            let left = timeout(TIMEOUT, events.recv()).await.unwrap();
+            assert!(matches!(
+                left,
+                Some(NetworkEvent::Disconnected {
+                    session_id: SESSION,
+                    place: Some(_)
+                })
+            ));
+        }
+    });
+}
+
 /// A split-screen guest logs in over its host's connection, with a skin as large as the
 /// host's own may be: the packet reaches the tick loop, and so does what follows it.
 #[test]
