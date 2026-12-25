@@ -862,7 +862,7 @@ fn a_bundle_that_went_on_stays_with_one_player() {
     with_world(GameMode::Survival, |h| {
         for tier in Tier::ALL {
             bundle_in_a_dropper(h, tier, Some("minecraft:chest"));
-            let held = container(h.world(), DROPPER).unwrap().items;
+            let held = &container(h.world(), DROPPER).unwrap().items;
             let bundle = held.item(0).unwrap().clone();
             let player = h.player;
             let world = h.world();
