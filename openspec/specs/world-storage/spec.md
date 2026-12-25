@@ -266,7 +266,7 @@ Loading a subchunk whose palette names a block or state set the registry does no
 - **THEN** loading that chunk returns an error naming the block and the states
 
 ### Requirement: Data3D biomes use the BDS layout
-Biomes SHALL be saved as a Data3D value: a 512-byte height map relative to the bottom of the dimension, then one biome storage for each section of the dimension's height (24, 8 in the Nether, 16 in the End), every section stored up to the last one whose biomes differ from the section below and only the sections above it written as `0xFF` (repeat the previous section), as BDS writes them (quirk "World / storage"). Loading MUST also accept `0xFF` anywhere, the 24 sections from y -64 that unastar used to store in every dimension, and unastar's older network biome layout for values shorter than 512 bytes when it parses exactly. Any other malformed value MUST fail the load.
+Biomes SHALL be saved as a Data3D value: a 512-byte height map, then up to 24 biome storages, every section stored up to the last one whose biomes differ from the section below and only the sections above it written as `0xFF` (repeat the previous section), as BDS writes them (quirk "World / storage"). Loading MUST also accept `0xFF` anywhere, and unastar's older network biome layout for values shorter than 512 bytes when it parses exactly. Any other malformed value MUST fail the load.
 
 #### Scenario: Legacy network layout
 - **WHEN** a Data3D record holds the LevelChunk network biome encoding
@@ -276,15 +276,11 @@ Biomes SHALL be saved as a Data3D value: a 512-byte height map relative to the b
 - **WHEN** a Data3D record holds 30 bytes that are neither layout
 - **THEN** `load_column` returns `Err(StorageError::Deserialization(_))`
 
-#### Scenario: A column of the Nether
-- **WHEN** a column of the Nether is saved
-- **THEN** its Data3D record has 8 sections from y 0 and heights relative to y 0, and one with 24 sections still loads with its biomes in place
-
 #### Scenario: Repeat markers only on top
 - **WHEN** a chunk's biomes repeat over some sections and then change above them
 - **THEN** every section up to the last change is stored and only the sections above it are `0xFF`
 
-Evidence: crates/unastar/src/world/chunk.rs (`encode_biomes_disk`, `decode_biomes_disk`, `DATA3D_HEIGHTMAP_LEN`, tests `data3d_decode_hand_made_blob_with_copy_marker`, `data3d_decode_rejects_malformed_values`, `data3d_round_trips_mixed_biomes_and_writes_heights`, `data3d_has_the_sections_and_heights_of_its_dimension`), crates/unastar/src/storage/leveldb_world.rs (tests `legacy_network_data3d_loads_with_its_biomes`, `short_garbage_data3d_is_an_error`), docs/solutions/storage/data3d-copy-markers-below-a-stored-section-stop-bds.md
+Evidence: crates/unastar/src/world/chunk.rs (`encode_biomes_disk`, `decode_biomes_disk`, `DATA3D_HEIGHTMAP_LEN`, tests `data3d_decode_hand_made_blob_with_copy_marker`, `data3d_decode_rejects_malformed_values`, `data3d_round_trips_mixed_biomes_and_writes_heights`), crates/unastar/src/storage/leveldb_world.rs (tests `legacy_network_data3d_loads_with_its_biomes`, `short_garbage_data3d_is_an_error`), docs/solutions/storage/data3d-copy-markers-below-a-stored-section-stop-bds.md
 
 ### Requirement: Block entities and actors are stored with their chunk
 Block entities SHALL be saved as concatenated rooted little-endian NBT compounds; an entity outside its chunk MUST fail the save, and a malformed or out-of-chunk entity MUST fail the load. Actors MUST be stored as rooted little-endian NBT per unique ID; saving replaces the chunk's actor list. A LevelDB digest entry with no record MUST be skipped with a warning.
