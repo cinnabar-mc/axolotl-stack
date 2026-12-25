@@ -2,7 +2,7 @@
 
     python tools/bds-sweep/village_natives.py [--seed 12345] [--out FILE]
 
-`/locate` finds the villages around seventeen places, a ticking area makes each of them, and the saved world is read after the stop. Nothing spawns by
+`/locate` finds the villages around seventeen places, a ticking area makes each of them, and the saved world is read after the stop. No player is there, so nothing spawns by
 itself meanwhile, so what is there came with the village (or, animals above all, with the chunks).
 """
 
@@ -45,7 +45,7 @@ def main() -> None:
     try:
         places: list[tuple[int, int]] = []
         with bds_runtime.Bds(bds_runtime.base_properties(LEVEL, level_type='DEFAULT', level_seed=args.seed), out / 'bds.log', endstone=False) as bds:
-            for rule in ('domobspawning false', 'dodaylightcycle false', 'randomtickspeed 0'):
+            for rule in ('dodaylightcycle false', 'randomtickspeed 0'):
                 bds.command(f'gamerule {rule}')
             for x, z in records.FROM:
                 found = records.ask(bds, f'execute in overworld positioned {x} 64 {z} run locate structure village', AT)

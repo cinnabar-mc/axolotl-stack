@@ -351,15 +351,15 @@ villagers walk, find beds and sleep, but take no job.
 
 The bed's `occupied_bit` never changes, and no bed position is sent.
 
-**What a village thinks of a player** [`village_standings`: seven players, each with a villager or child of its own in a cell; read from the `PLAYERS` record of the saved village; **one session so far**]:
+**What a village thinks of a player** [`village_standings`: seven players, each with a villager or child of its own in a cell; read from the `PLAYERS` record of the saved village; two sessions, the same]:
 
 - A blow at a grown villager costs 1, at a child 3; a deadly blow costs 2, **at a child too**, and does not count as a blow besides (two blows and a deadly one: -4). It stops at **-30** (14 blows at a child).
 - It **does not fade**: the same after 40 and after 280 seconds.
 - A golem that was summoned is no member of the village: hitting and killing it costs nothing, and it goes for nobody, not even at -30.
 
-**Its bounds** [`village_bounds`: read from the `INFO` record; **one session so far**]: 65 blocks from west to east and north to south and 25 high around the head of its first bed. **A bed joins up to 64 blocks outside the bounds**: 65, 80 and 96
-blocks from the only bed joined, and the bounds grew by just enough to hold the new bed (32 west of the first one, 96 east), with no margin beyond it. At 98 and 110 the bed began a village of its own, 65 wide around itself. At 97 it did
-neither: one village, and the second bed in none. The second session shows whether that is a rule or chance. A first village of two beds changes nothing at 64 and 65.
+**Its bounds** [`village_bounds`: read from the `INFO` record; two sessions, the same]: 65 blocks from west to east and north to south and 25 high around the head of its first bed. **A bed joins up to 64 blocks outside the bounds**: 65, 80 and 96
+blocks from the only bed joined, and the bounds grew by just enough to hold the new bed (32 west of the first one, 96 east), with no margin beyond it. At 98 and 110 the bed began a village of its own, 65 wide around itself. **At 97 it did
+neither, both times**: one village, and the second bed and its villager in none. A first village of two beds changes nothing at 64 and 65.
 
 **Children** [`village_children`: two villagers with 12 loaves each in a pen and a village of their own, 5,000 ticks; **one session so far**]: none with 2 beds, one with 3, two with 4, none without bread. A child costs each parent 3 loaves, and is
 born with nothing. **There is no long rest**: the second child came 400 ticks after the first. In an earlier session whose four pens BDS had made into two villages a couple with 2 beds of its own had a child too: free beds count for the whole village.
