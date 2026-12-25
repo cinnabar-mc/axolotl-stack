@@ -147,7 +147,8 @@ pub(super) fn tick_berry_bush<T: LitTarget>(
     state: u32,
     rng: &mut impl Rng,
 ) {
-    if one_in(rng, 5) && world.light_now(pos) >= CROP_MIN_LIGHT {
+    // In the dark as well.
+    if one_in(rng, 5) {
         advance(world, pos, state, "growth", RIPE_BERRY_GROWTH);
     }
 }

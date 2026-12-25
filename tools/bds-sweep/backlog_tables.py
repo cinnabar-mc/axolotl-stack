@@ -1,6 +1,6 @@
 """Compact tables out of the runs that answer docs/research/verification-backlog.md, with what our own data says.
 
-    python tools/bds-sweep/backlog_tables.py stack-sizes | clicks | block-surroundings | picks | pick-names | breaks | drops-many | holders | creative | living | surroundings | meeting | mobs | pushed | handled | swimmers | natural
+    python tools/bds-sweep/backlog_tables.py stack-sizes | clicks | block-surroundings | picks | pick-names | breaks | drops-many | holders | creative | living | surroundings | meeting | mobs | pushed | handled | swimmers | natural | growth | bone-meal | poplars | borders | settling | note-blocks
 
 Each command takes the last two runs of its group (`technical.py run GROUP --repeat 2`), stops when they differ
 where nothing is random, writes a file under `crates/unastar-data/data/measured/` with its manifest entry and prints
@@ -917,5 +917,239 @@ def handled() -> None:
            'despawns: the tick each was gone, by its distance from the only player, within 2,400 ticks')
 
 
+def agree(name: str, first: tuple[float, float], second: tuple[float, float]) -> None:
+    """Says so when two runs' rates (events, chances) are more than four deviations apart; the chances are counted at random too."""
+    (a, m), (b, n) = first, second
+    if not m or not n or not a + b:
+        return
+    p = (a + b) / (m + n)
+    if abs(a / m - b / n) > 4 * max(1e-9, (p * (1 / m + 1 / n)) ** 0.5):
+        print(f'the runs disagree: {name}: {a:g} of {m:.0f} and {b:g} of {n:.0f}')
+
+
+def growth() -> None:
+    """B5: what each plant's random ticks made of it, at noon and at midnight."""
+    sources, table = [], {}
+    for label in ('noon', 'midnight'):
+        pair = runs(f'garden_{label}')
+        sources += pair
+        first, second = ({plant: case['rows'][-1][2] for plant, case in json.loads(path.read_text(encoding='utf-8')).items()} for path in pair)
+        for plant in first:
+            ticks: list[dict[str, float]] = []
+            for run in (first, second):
+                dark, watched = run[plant]['control']
+                ticks.append({state: ticked * dark / watched for state, ticked in run[plant]['stood'].items()})
+            said = table.setdefault(plant, {}).setdefault(label, {})
+            moved = [run[plant]['moved'] for run in (first, second)]
+            for before in {**ticks[0], **ticks[1]}:
+                into = Counter()
+                for run in moved:
+                    into.update({what.split(' > ')[1]: n for what, n in run.items() if what.startswith(f'{before} > ')})
+                one, two = (sum(n for what, n in run.items() if what.startswith(f'{before} > ')) for run in moved)
+                chances = [run.get(before, 0) for run in ticks]
+                if min(chances) > 100:
+                    agree(f'{plant}, {label}, {before}', (one, chances[0]), (two, chances[1]))
+                if sum(chances) >= 1:
+                    said[before] = [round(sum(chances)), dict(into.most_common())]
+            if tall := Counter(moved[0]) + Counter(moved[1]):
+                heights = {int(what.split()[1]): n for what, n in tall.items() if what.startswith('height ')}
+                if heights:
+                    said['heights'] = {str(high): heights[high] for high in sorted(heights)}
+    text = '{\n' + ',\n'.join(f' {json.dumps(plant)}: {{\n' + ',\n'.join(
+        f'  {json.dumps(label)}: {{\n' + ',\n'.join(f'   {json.dumps(state)}: {json.dumps(row, separators=(",", ":"))}' for state, row in said.items()) + '\n  }'
+        for label, said in times.items()) + '\n }' for plant, times in table.items()) + '\n}\n'
+    commit('plant_growth', 'plants/growth.json', text, sum(len(said) for times in table.values() for said in times.values()), sources,
+           'per plant and time of day: by its state (climbers: the head, then the cell it grows into) the random ticks it had, told by lit redstone ore under the same chunk, and what it was '
+           'after those that changed it; a change by two stages is two ticks in one; `heights`: how tall the trees were. A plot that grew up is planted again at once. Cacti and canes of age 0 also count those that cannot grow: with a flower or a block on them, or full')
+    print(len(table), 'plants,', len(text) // 1024, 'KB')
+
+
+def bone_meal() -> None:
+    """B5: what a click with bone meal does to each plant."""
+    sources = runs('bonemeal')
+    first, second = ({what: value for case in json.loads(path.read_text(encoding='utf-8')).values() for _, what, value in case['rows']} for path in sources)
+    table = {}
+    for plant, a in first.items():
+        b = second[plant]
+        for key in ('used', 'changed'):
+            agree(f'{plant}, {key}', (a[key], a['tries']), (b[key], b['tries']))
+        around: dict[str, list[int]] = {}
+        for run in (a, b):
+            for block, (times, blocks) in run['around'].items():
+                kept = around.setdefault(block, [0, 0])
+                kept[0] += times
+                kept[1] += blocks
+        table[plant] = {**{key: a[key] + b[key] for key in ('tries', 'used', 'changed')}, 'plant': dict((Counter(a['plant']) + Counter(b['plant'])).most_common()),
+                        'around': dict(sorted(around.items(), key=lambda row: -row[1][1])),
+                        'cells': {n: k for n, k in sorted((Counter(a['cells']) + Counter(b['cells'])).items(), key=lambda row: int(row[0]))}}
+    text = '{\n' + ',\n'.join(f' {json.dumps(plant)}: {json.dumps(row, separators=(",", ":"))}' for plant, row in table.items()) + '\n}\n'
+    commit('bone_meal', 'plants/bone_meal.json', text, len(table), sources,
+           'survival players click a fresh plant with one bone meal: `tries`, how often the meal was `used` and anything `changed`, what the `plant` became, what came `around` it '
+           '(block, or offset and block: [tries it came in, blocks]) and how many `cells` changed. Plants that otherwise always grow also miss about one try in fifty, with the meal kept: taken for clicks that did not arrive')
+    print(len(table), 'plants,', len(text) // 1024, 'KB')
+
+
+def poplars() -> None:
+    """B5: the trees of 96 poplar saplings."""
+    sources = runs('grown_trees')
+    trees = []
+    for path in sources:
+        for case in json.loads(path.read_text(encoding='utf-8')).values():
+            for _, name, value in case['rows']:
+                if not name.startswith('poplar_sapling'):
+                    continue
+                cells = {kind: [tuple(map(int, at.split())) for at in places] for kind, places in value['blocks'].items()}
+                (leaves,) = (kind for kind in cells if kind.endswith('_leaves'))
+                logs = sorted(at for kind, places in cells.items() if kind.startswith('poplar_log') for at in places)
+                trunk = max(y for x, y, z in logs if x == z == 0) + 1
+                layers = Counter(y for _, y, _ in cells[leaves])
+                trees.append({'leaves': leaves, 'trunk': trunk, 'branches': [list(at) for at in logs if at[0] or at[2]],
+                              'layers': {str(y): layers[y] for y in sorted(layers)}, 'reach': max(max(abs(x), abs(z)) for x, _, z in cells[leaves]),
+                              'shelves': [[*at, kind.split('[')[1][:-1]] for kind, places in cells.items() if kind.startswith('shelf_mushroom') for at in places]})
+    text = '[\n' + ',\n'.join(f' {json.dumps(tree, separators=(",", ":"))}' for tree in trees) + '\n]\n'
+    commit('poplars', 'plants/poplars.json', text, len(trees), sources,
+           'poplars bone-mealed from a ready sapling on open grass: the leaves, the height of the trunk, logs off it, leaves by height over the sapling, how far they reach, shelf mushrooms')
+    print(len(trees), 'trees,', len(text) // 1024, 'KB')
+
+
+def borders() -> None:
+    """B14: who and what a row of border blocks lets through, at its height and far from it, and what is pushed against it."""
+    sources, parts, entries = [], [], 0
+    power = 18  # `PUSH` of border_pushed.js, whose trials take 44 ticks
+    for group in ('border_walls', 'border_rights', 'border_pushed'):
+        pair = runs(group)
+        sources += pair
+        table: dict[str, Counter] = {}
+        for path in pair:
+            for scenario, case in json.loads(path.read_text(encoding='utf-8')).items():
+                paths: dict[str, list] = {}
+                for tick, what, value in case['rows']:
+                    if isinstance(value, list) and len(value) == 3 and what not in ('is', 'ask'):
+                        paths.setdefault(what, []).append([tick, value[0]])
+                for trial, way in paths.items():
+                    name = f'{scenario}: ' + (trial if scenario == 'things' or 'alone' in trial else re.sub(r' \d+$', '', trial))
+                    if group == 'border_pushed':
+                        said = [[tick % 44 - power, round(x, 2)] for tick, x in way]
+                        said = [step for n, step in enumerate(said) if not n or step[1] != said[n - 1][1]]
+                    else:
+                        said = [round(max(x for _, x in way), 1), round(way[-1][1], 1)]
+                    table.setdefault(name, Counter())[json.dumps(said, separators=(',', ':'))] += 1
+        body = ',\n'.join(f'  {json.dumps(name)}: [' + ','.join(f'[{times},{said}]' for said, times in ways.most_common()) + ']' for name, ways in table.items())
+        parts.append(f' {json.dumps(group)}: {{\n{body}\n }}')
+        entries += len(table)
+    text = '{\n' + ',\n'.join(parts) + '\n}\n'
+    commit('borders', 'borders.json', text, entries, sources,
+           'corridors along x across a row at x 6 to 7, its height 0, everything from x 3.5: [times, [furthest x, last x]] of its middle; border_pushed: from beside the row, '
+           '[times, [[ticks after the power or the click that opens the box, x], ...]]. Education features are off (StartGame)')
+    print(entries, 'rows,', len(text) // 1024, 'KB')
+
+
+def settling() -> None:
+    """What the liquids of new terrain do in the first 200 ticks of each chunk."""
+    sources = runs('settling')
+    worlds = [{what: value for case in json.loads(path.read_text(encoding='utf-8')).values() for _, what, value in case['rows'] if isinstance(value, dict)} for path in sources]
+    first, second = worlds
+    chunks, quiet, stay = [], [], []
+    for name in first.keys() & second.keys():
+        place, chunk = name.split(' | ')
+        x, z = map(int, chunk.split())
+        pair = (first[name], second[name])
+        stay += [at for at in pair[0]['stay'] if at in pair[1]['stay']]
+        if not pair[0]['changes'] and not pair[1]['changes']:
+            quiet.append([x, z])
+            continue
+        # A cell is told by what it was at first and what it is in the end; the ticks are the first world's, from the chunk's first change.
+        ends = [{}, {}]
+        for end, world in zip(ends, pair):
+            for tick, at, before, after in world['changes']:
+                was = end.get(at)
+                end[at] = [was[0] if was else tick - world['changes'][0][0], was[1] if was else before, after]
+        same = [[*map(int, at.split()), *row] for at, row in ends[0].items() if at in ends[1] and ends[1][at][1:] == row[1:]]
+        around = [world.get(f'{place} | {x + a} {z + b}') for world in worlds for a in (-1, 0, 1) for b in (-1, 0, 1)]
+        waited = [world[name]['changes'][0][0] + world[name]['since'] - max(world[f'{place} | {x + a} {z + b}']['since'] for a in (-1, 0, 1) for b in (-1, 0, 1))
+                  for world in worlds] if all(around) and all(world['changes'] for world in pair) else None
+        chunks.append({'chunk': [x, z], 'starts': waited, 'cells': sorted(same, key=lambda row: row[3]), 'other': [len(end) - len(same) for end in ends]})
+    chunks.sort(key=lambda one: one['chunk'])
+    text = ('{\n "chunks": [\n' + ',\n'.join(f'  {json.dumps(one, separators=(",", ":"))}' for one in chunks) + '\n ],\n'
+            f' "quiet": {json.dumps(sorted(quiet), separators=(",", ":"))},\n "open": {json.dumps(sorted(stay))}\n}}\n')
+    commit('liquids_settling', 'liquids_settling.json', text, len(chunks), sources,
+           'seed 12345, eight places nobody has seen, heights -60 to 50, each chunk for 200 ticks from the first it is there. `chunks`: those that changed; `starts`: ticks from the last neighbour '
+           'to the first change in either world, where all eight were watched; `cells`: [x, y, z, tick from the first change, before, after] (name and liquid_depth, - for anything else) '
+           'where both worlds agree, `other` how many more changed in each. `quiet`: chunks where nothing did. `open`: sources with air beside or under them that stayed')
+    print(len(chunks), 'chunks,', len(quiet), 'quiet,', sum(len(one['cells']) for one in chunks), 'cells,', sum(sum(one['other']) for one in chunks), 'others,', len(text) // 1024, 'KB')
+
+
+def note_blocks() -> None:
+    """What a note block plays on each block and under each head, as the client is told."""
+    # On redstone a note block has power from the start: those are struck by hand, `HAND=redstone_block,redstone_torch`, label `note_blocks_hand`.
+    sources = [*runs('note_blocks'), *runs('note_blocks_hand')]
+    event = re.compile(r'BlockEventPacket \{ block_position: BlockPos \{ x: (-?\d+), y: (-?\d+), z: (-?\d+) \}, event_type: (-?\d+), event_value: (-?\d+)')
+    sound = re.compile(r'sound_event: "note", position: Vec3 \{ x: (\S+), y: (\S+), z: (\S+) \}, data: (-?\d+)')
+    worlds = []
+    for path in sources:
+        run = json.loads(path.read_text(encoding='utf-8'))
+        strikes = {f'powered {what}': value for _, what, value in run['powered']['rows'] if what.startswith('strike')}
+        (lost,) = (value for _, what, value in run['powered']['rows'] if what == 'lost')
+        struck = [(what.rsplit(' ', 1)[0], value) for _, what, value in run['struck']['rows'] if isinstance(value, list)]
+        under: dict[str, set] = {}
+        tops: dict[str, dict[str, set]] = {}
+        for player in ('BDSSweep', 'Placer1'):
+            dump = subprocess.run([str(DUMP), str(path.with_suffix('') / player / 'packets.jsonl'), '--dir', 's2c', '--name', 'BlockEvent,LevelSoundEvent,Text'],
+                                  capture_output=True, text=True, encoding='utf-8', check=True).stdout
+            here, hand = {}, None
+            for line in dump.splitlines():
+                if mark := re.search(r'bds-sweep:mark (.*?) ;', line):
+                    if mark[1] in strikes:
+                        here = strikes[mark[1]]
+                    elif mark[1].startswith('struck '):
+                        what, name, top = re.fullmatch(r'struck (hit again|hit|tune|power) (\S+) (\S+)', mark[1]).groups()
+                        hand = (what, name, top)
+                elif found := event.search(line) or sound.search(line):
+                    *at, last = found.groups() if found.re is sound else (*found.groups()[:3], [int(n) for n in found.groups()[3:]])
+                    place = ' '.join(str(int(float(v))) for v in at)
+                    said = ('event', *last) if isinstance(last, list) else ('sound', int(last))
+                    if player == 'BDSSweep' and place in here:
+                        under.setdefault(here[place], set()).add(said)
+                    elif player == 'Placer1' and hand and place not in here:
+                        tops.setdefault(f'{hand[1]} {hand[2]}', {}).setdefault(hand[0], set()).add(said)
+        for _, (name, top, *_) in struck:
+            tops.setdefault(f'{name} {top}', {})
+        worlds.append(({name: sorted(said) for name, said in under.items()}, {name: {what: sorted(said) for what, said in by.items()} for name, by in tops.items()}, lost))
+    (first, hands, lost), (second, again, _) = worlds[:2]
+    for world, (_, more, _) in zip((first, second), worlds[2:]):
+        world.update({name.removesuffix(' -'): by['hit'] for name, by in more.items() if by})
+    if differing := [name for name in first.keys() | second.keys() if first.get(name) != second.get(name)]:
+        raise SystemExit(f'the worlds disagree: {differing}')
+    if differing := [name for name in hands if hands[name] != again.get(name)]:
+        raise SystemExit(f'the hand strikes disagree: {[(name, hands[name], again.get(name)) for name in differing]}')
+    table: dict[int, list[str]] = {}
+    for name, said in first.items():
+        (kind, note), (_, data) = [one[1:] for one in said if one[0] == 'event'][0], next(one for one in said if one[0] == 'sound')
+        if len(said) != 2 or note or data != kind << 8:
+            raise SystemExit(f'{name} plays {said}')
+        table.setdefault(kind, []).append(name)
+    heads = {}
+    for name, by in hands.items():
+        base, top = name.split(' ')
+        if top == '-':
+            continue
+        said = {what: sorted({one[1] if one[0] == 'event' else one[1] >> 8 for one in row}) for what, row in by.items()}
+        kinds = {kind for row in said.values() for kind in row}
+        data = {one[1] & 255 for row in by.values() for one in row if one[0] == 'sound'}
+        heads.setdefault(top, {})[base] = [kinds.pop(), sorted(data)] if kinds else None
+    for top, by in heads.items():
+        if len({json.dumps(value) for value in by.values()}) != 1:
+            raise SystemExit(f'{top} hangs on the block below: {by}')
+    text = ('{\n "under": {\n' + ',\n'.join(f'  "{kind}": {json.dumps([f"minecraft:{name}" for name in sorted(table[kind])])}' for kind in sorted(table)) + '\n },\n "above": {\n'
+            + ',\n'.join(f'  {json.dumps("minecraft:" + top)}: {json.dumps(next(iter(by.values())) and {"instrument": next(iter(by.values()))[0], "sound": next(iter(by.values()))[1][0]})}'
+                          for top, by in heads.items()) + '\n },\n'
+            f' "not_measured": {json.dumps(sorted({f"minecraft:{name}" for name, _ in lost if name not in first}))}\n}}\n')
+    commit('note_blocks', 'note_blocks.json', text, len(first) + len(heads), sources,
+           'a note block on every block of the palette, struck by a block of redstone: `under`: the blocks by the instrument, which is the type of the BlockEvent and the data of the level sound '
+           '`note` over 256; its value and the low byte are the note. `above`: what stands on the note block (over dirt, gold and copper alike), struck by hand, tuned and powered: null is silent, '
+           '`sound` the low byte of the sound, whatever the note. No particle is sent')
+    print(len(first), 'blocks,', {kind: len(names) for kind, names in sorted(table.items())}, heads, 'lost', sorted({name for name, _ in lost if name not in first}))
+
+
 if __name__ == '__main__':
-    {'stack-sizes': stack_sizes, 'creative': creative, 'clicks': clicks, 'block-surroundings': block_surroundings, 'picks': picks, 'pick-names': pick_names, 'breaks': breaks, 'drops-many': drops_many, 'holders': holders, 'living': living, 'meeting': meeting, 'surroundings': surroundings, 'mobs': mobs, 'pushed': pushed, 'handled': handled, 'swimmers': swimmers, 'natural': natural}[sys.argv[1]]()
+    {'settling': settling, 'note-blocks': note_blocks, 'borders': borders, 'growth': growth, 'bone-meal': bone_meal, 'poplars': poplars, 'stack-sizes': stack_sizes, 'creative': creative, 'clicks': clicks, 'block-surroundings': block_surroundings, 'picks': picks, 'pick-names': pick_names, 'breaks': breaks, 'drops-many': drops_many, 'holders': holders, 'living': living, 'meeting': meeting, 'surroundings': surroundings, 'mobs': mobs, 'pushed': pushed, 'handled': handled, 'swimmers': swimmers, 'natural': natural}[sys.argv[1]]()

@@ -155,7 +155,6 @@ fn plants_do_not_grow_by_the_night_sky() {
         ("melon_stem", "minecraft:farmland"),
         ("torchflower_crop", "minecraft:farmland"),
         ("pitcher_crop", "minecraft:farmland"),
-        ("sweet_berry_bush", "minecraft:dirt"),
         ("birch_sapling", "minecraft:dirt"),
         ("bamboo_sapling", "minecraft:dirt"),
         ("bamboo", "minecraft:dirt"),

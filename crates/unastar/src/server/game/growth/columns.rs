@@ -117,20 +117,15 @@ pub(super) fn tick_bamboo<T: LitTarget>(world: &mut T, pos: IVec3, state: u32, r
 pub(super) fn feed_bamboo<T: UpdateTarget>(world: &mut T, pos: IVec3, rng: &mut impl Rng) -> bool {
     let up = run(world, pos, IVec3::Y, BlockId::BAMBOO, BAMBOO_HEIGHT);
     let down = run(world, pos, IVec3::NEG_Y, BlockId::BAMBOO, BAMBOO_HEIGHT);
-    let mut grew = false;
-    for i in 0..rng.gen_range(1..=2) {
-        let top = pos + IVec3::Y * (up + i);
-        let height = up + down + 1 + i;
-        let Some(state) = bamboo_at(world, top) else {
-            break;
-        };
-        if !bamboo_grows(world, top, state, height) {
-            break;
-        }
+    let (top, height) = (pos + IVec3::Y * up, up + down + 1);
+    let Some(state) = bamboo_at(world, top) else {
+        return false;
+    };
+    let grows = bamboo_grows(world, top, state, height);
+    if grows {
         raise_bamboo(world, top, state, height, rng);
-        grew = true;
     }
-    grew
+    grows
 }
 
 /// Grow a block on the bamboo top `state` at `top`, `height` tall so far. The
@@ -233,11 +228,12 @@ impl Climber {
         }
     }
 
-    /// Chance that a random tick grows it.
+    /// Chance that a random tick grows it, by day and by night (BDS 1.26.51,
+    /// `plants/growth.json`: 27,313 of 126,048 for the first three).
     fn chance(self) -> f64 {
         match self {
-            Self::Kelp => 0.14,
-            _ => 0.1,
+            Self::Kelp | Self::TwistingVines | Self::WeepingVines => 0.217,
+            Self::CaveVines => 0.1,
         }
     }
 

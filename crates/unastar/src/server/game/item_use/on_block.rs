@@ -705,10 +705,10 @@ fn ignite(world: &mut World, ctx: &Use) -> bool {
 
 /// Growth stages a crop with `growth` 0..=7 advances by from bone meal.
 fn bone_meal_growth(rng: &mut impl Rng) -> i32 {
-    rng.gen_range(2..=5)
+    rng.gen_range(2..=4)
 }
 
-/// Bone meal: grow a crop or stem by 2-5 stages, or plant grass and flowers
+/// Bone meal: grow a crop or stem by 2-4 stages, or plant grass and flowers
 /// around a grass block; everything else grows by [`growth::bone_meal`].
 fn fertilize(world: &mut World, ctx: &Use) -> bool {
     let grown = grow_clicked(world, ctx);
@@ -860,22 +860,48 @@ fn grow_clicked(world: &mut World, ctx: &Use) -> bool {
     }
 }
 
-/// Grass block bone meal: 128 random walks from the block above, each up
-/// to `i / 16` steps over grass, planting short grass (one in eight a
-/// dandelion or poppy) on air above grass.
+/// Walks over the grass that one bone meal starts.
+const GRASS_WALKS: usize = 48;
+/// Every so many of them go a step farther.
+const GRASS_WALKS_A_STEP: usize = 8;
+/// Chance that a walk to short grass grows it tall.
+const GRASS_GROWS_TALL: f64 = 0.15;
+
+/// Grass block bone meal: random walks from the block above over grass, each planting
+/// something on air: a flower of the plains one time in eight, else a fern three times in
+/// twenty, else short grass, which another walk may grow tall. What comes, how much and
+/// how often is BDS 1.26.51's (`plants/bone_meal.json`, 237 clicks on a flat plain); the
+/// numbers of the walks are fitted to it, and other biomes have other flowers there.
 fn grow_grass(world: &mut World, ctx: &Use) {
-    let (Some(grass), Some(short), Some(dandelion), Some(poppy)) = (
+    const FLOWERS: [&str; 5] = [
+        "minecraft:dandelion",
+        "minecraft:poppy",
+        "minecraft:oxeye_daisy",
+        "minecraft:azure_bluet",
+        "minecraft:cornflower",
+    ];
+    let half = |upper| {
+        let tall = ctx.registry.get_by_name("minecraft:tall_grass")?;
+        tall.with_state_value(
+            tall.default_state_id,
+            "upper_block_bit",
+            StateValue::Byte(upper),
+        )
+    };
+    let (Some(grass), Some(short), Some(fern), Some(lower), Some(upper)) = (
         ctx.default_state("minecraft:grass_block"),
         ctx.default_state("minecraft:short_grass"),
-        ctx.default_state("minecraft:dandelion"),
-        ctx.default_state("minecraft:poppy"),
+        ctx.default_state("minecraft:fern"),
+        half(0),
+        half(1),
     ) else {
         return;
     };
+    let flowers = FLOWERS.map(|flower| ctx.default_state(flower).unwrap_or(short));
     let start = ctx.clicked + IVec3::Y;
-    'walks: for i in 0..128 {
+    'walks: for walk in 0..GRASS_WALKS {
         let mut pos = start;
-        for _ in 0..i / 16 {
+        for _ in 0..walk.div_ceil(GRASS_WALKS_A_STEP) {
             let step = {
                 let rng = &mut world.get_resource_or_init::<EntityRandom>().0;
                 IVec3::new(
@@ -889,18 +915,29 @@ fn grow_grass(world: &mut World, ctx: &Use) {
                 continue 'walks;
             }
         }
-        if !ctx.is_air(world, pos) || block_at(world, (pos.x, pos.y - 1, pos.z)) != Some(grass) {
+        if block_at(world, (pos.x, pos.y - 1, pos.z)) != Some(grass) {
             continue;
         }
-        let plant = {
-            let rng = &mut world.get_resource_or_init::<EntityRandom>().0;
-            match rng.gen_range(0..8) {
-                0 if rng.r#gen::<bool>() => dandelion,
-                0 => poppy,
-                _ => short,
-            }
-        };
-        set_block(world, pos, plant, false);
+        let rng = &mut world.get_resource_or_init::<EntityRandom>().0;
+        let (grows_tall, plant) = (
+            rng.gen_bool(GRASS_GROWS_TALL),
+            if rng.gen_range(0..8) == 0 {
+                flowers[rng.gen_range(0..flowers.len())]
+            } else if rng.gen_range(0..20) < 3 {
+                fern
+            } else {
+                short
+            },
+        );
+        if ctx.is_air(world, pos) {
+            set_block(world, pos, plant, false);
+        } else if grows_tall
+            && block_at(world, (pos.x, pos.y, pos.z)) == Some(short)
+            && ctx.is_air(world, pos + IVec3::Y)
+        {
+            set_block(world, pos + IVec3::Y, upper, false);
+            set_block(world, pos, lower, false);
+        }
     }
 }
 
@@ -1158,9 +1195,18 @@ mod tests {
         assert!(plants.contains(&state("minecraft:short_grass")));
         let known = [
             "minecraft:short_grass",
+            "minecraft:fern",
             "minecraft:dandelion",
             "minecraft:poppy",
+            "minecraft:oxeye_daisy",
+            "minecraft:azure_bluet",
+            "minecraft:cornflower",
         ];
+        let tall = BlockRegistry::vanilla().get_by_name("minecraft:tall_grass");
+        let tall = tall
+            .map(|tall| tall.min_state_id..=tall.max_state_id)
+            .unwrap();
+        plants.retain(|plant| !tall.contains(plant));
         assert!(plants.iter().all(|plant| known.map(state).contains(plant)));
     }
 
@@ -1279,7 +1325,7 @@ mod tests {
     }
 
     #[test]
-    fn bone_meal_grows_crops_two_to_five_stages() {
+    fn bone_meal_grows_crops_two_to_four_stages() {
         let (mut world, player, chunk) = world_with("minecraft:wheat", "minecraft:bone_meal", 3);
         assert!(use_on_block(&mut world, player, IVec3::new(1, 64, 1), UP));
         let id = world
@@ -1291,7 +1337,7 @@ mod tests {
         let Some(StateValue::Int(growth)) = wheat.state_value(id, "growth") else {
             panic!("wheat growth");
         };
-        assert!((2..=5).contains(&growth), "{growth}");
+        assert!((2..=4).contains(&growth), "{growth}");
         assert_eq!(held_stack(&world, player).count, 2);
     }
 

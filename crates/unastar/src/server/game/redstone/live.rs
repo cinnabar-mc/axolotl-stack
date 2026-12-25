@@ -725,6 +725,8 @@ pub(crate) fn push_actors(world: &mut World) {
         if way(&aabb, &pushes) == glam::DVec3::ZERO {
             continue;
         }
+        // What has no body of its own was thrown or shot.
+        let thrown = world.get::<PhysicsBody>(actor).is_none();
         let sticks = world.get::<Stuck>(actor).is_some();
         let out = if sticks {
             out_of_blocks(world, &aabb, &pushes)
@@ -733,7 +735,7 @@ pub(crate) fn push_actors(world: &mut World) {
         };
         let aabb = aabb.offset(out);
         let push = way(&aabb, &pushes);
-        let moved = solid::room(world, aabb, push, &[]);
+        let moved = solid::room(world, aabb, push, &[], thrown);
         if let Some(mut position) = world.get_mut::<Position>(actor) {
             position.0 += out + moved;
         }

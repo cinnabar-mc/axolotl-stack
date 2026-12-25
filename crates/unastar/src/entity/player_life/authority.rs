@@ -52,7 +52,7 @@ use std::sync::Arc;
 use unastar_rules::movement::impulse::Impulse;
 use unastar_rules::movement::server::{self, Flags, Input, Motion};
 use unastar_rules::movement::{
-    Aabb, Block, Body, Controls, Enchantments, NETWORK_OFFSET, Pose, Terrain,
+    Aabb, Among, Block, Body, Controls, Enchantments, NETWORK_OFFSET, Pose, Solid, Terrain,
 };
 
 use crate::entity::PLAYER_EYE_HEIGHT;
@@ -63,12 +63,13 @@ use crate::entity::player_life::sleep::Sleeping;
 use crate::entity::projectile::riptide::Riptide;
 use crate::entity::riding::Riding;
 use crate::entity::solid::{self, way_out};
-use crate::entity::systems::physics::collect_block_boxes;
+use crate::entity::systems::physics::{border, collect_block_boxes};
 use crate::entity::systems::{BlockSource, LayeredBlocks, chunk_layer};
 use crate::item::ItemStack;
 use crate::registry::BlockRegistry;
 use crate::registry::collision;
 use crate::world::ChunkManager;
+use crate::world::chunk::Borders;
 use crate::world::ecs::{ChunkData, world_to_chunk_coords};
 use unastar_rules::ids::Enchantment;
 pub use unastar_rules::movement::server::{
@@ -97,6 +98,11 @@ impl BlockSource for LoadedBlocks<'_, '_, '_> {
 
     fn registry(&self) -> &BlockRegistry {
         self.registry
+    }
+
+    fn borders(&self, (cx, cz): (i32, i32)) -> Option<&Borders> {
+        let chunk = self.manager.get_by_coords(cx, cz)?;
+        self.chunks.get(chunk).ok()?.inner.borders()
     }
 }
 
@@ -176,6 +182,78 @@ pub(crate) fn collision_box(area: &Aabb) -> collision::Aabb {
     )
 }
 
+/// The simulation's box of the server's `b`.
+fn simulated(b: collision::Aabb) -> Aabb {
+    Aabb {
+        min: b.min.as_vec3().to_array(),
+        max: b.max.as_vec3().to_array(),
+    }
+}
+
+/// A terrain that knows its border blocks.
+pub trait Bordered: Terrain {
+    /// The columns of `chunk` with one ([`BlockSource::borders`]).
+    fn borders(&self, chunk: (i32, i32)) -> Option<&Borders>;
+}
+
+impl<B: LayeredBlocks> Bordered for WorldTerrain<'_, B> {
+    fn borders(&self, chunk: (i32, i32)) -> Option<&Borders> {
+        self.blocks.borders(chunk)
+    }
+}
+
+impl<T: Bordered> Bordered for Among<'_, T> {
+    fn borders(&self, chunk: (i32, i32)) -> Option<&Borders> {
+        self.terrain.borders(chunk)
+    }
+}
+
+/// The world as it is to a player that border blocks stop ([`border`]).
+struct Walled<'a, T> {
+    terrain: &'a T,
+    /// The player as the input finds it; `None` for one that they let through.
+    body: Option<collision::Aabb>,
+}
+
+impl<T: Bordered> Terrain for Walled<'_, T> {
+    fn collisions(&self, area: &Aabb, out: &mut Vec<Aabb>) {
+        self.terrain.collisions(area, out);
+        if let Some(body) = &self.body {
+            let area = collision_box(area);
+            border::walls(
+                |chunk| self.terrain.borders(chunk),
+                body,
+                &area,
+                |wall| {
+                    // A block on every level, as the simulation asks which one a box is
+                    // (`Body::pushed_out`).
+                    let levels = wall.min.y.floor() as i32..=wall.max.y.floor() as i32;
+                    out.extend(levels.map(|level| {
+                        let min = wall.min.with_y(f64::from(level));
+                        simulated(collision::Aabb::new(min, min + DVec3::ONE))
+                    }));
+                },
+            );
+        }
+    }
+
+    fn loaded(&self, area: &Aabb) -> bool {
+        self.terrain.loaded(area)
+    }
+
+    fn block(&self, pos: [i32; 3]) -> Block {
+        self.terrain.block(pos)
+    }
+
+    fn confirmed(&self, pos: [i32; 3]) -> bool {
+        self.terrain.confirmed(pos)
+    }
+
+    fn actors(&self, area: &Aabb, out: &mut Vec<Solid>) {
+        self.terrain.actors(area, out);
+    }
+}
+
 impl<B: LayeredBlocks> Terrain for WorldTerrain<'_, B> {
     fn collisions(&self, area: &Aabb, out: &mut Vec<Aabb>) {
         let area = collision_box(area);
@@ -184,10 +262,7 @@ impl<B: LayeredBlocks> Terrain for WorldTerrain<'_, B> {
         // Blocks that are not loaded add nothing (the simulation does not
         // move a body whose surroundings are not loaded).
         boxes.retain(|b| self.blocks.block_at(b.min.floor().as_ivec3()).is_some());
-        out.extend(boxes.into_iter().map(|b| Aabb {
-            min: [b.min.x as f32, b.min.y as f32, b.min.z as f32],
-            max: [b.max.x as f32, b.max.y as f32, b.max.z as f32],
-        }));
+        out.extend(boxes.into_iter().map(simulated));
     }
 
     fn loaded(&self, area: &Aabb) -> bool {
@@ -276,6 +351,8 @@ pub struct PlayerMotion {
     motion: Motion,
     /// The push a drawn riptide trident has for one input.
     pub riptide: Riptide,
+    /// Border blocks let the player through. As it is with the next input.
+    pub crosses_borders: bool,
 }
 
 impl Deref for PlayerMotion {
@@ -339,6 +416,11 @@ impl Outcome {
             late_push: false,
         }
     }
+}
+
+/// The way from `from` to `to`.
+fn offset(from: [f32; 3], to: [f32; 3]) -> [f32; 3] {
+    [0, 1, 2].map(|axis| to[axis] - from[axis])
 }
 
 /// The server's `Position` (the eyes, [`PLAYER_EYE_HEIGHT`] above the feet)
@@ -437,11 +519,14 @@ pub(crate) fn movable_players(world: &mut World) -> Vec<(Entity, collision::Aabb
 /// BDS 1.26.51 moves its own copy of the player as any other actor, whatever the client
 /// says ([`Motion::moved`]).
 pub(crate) fn move_player(world: &mut World, player: Entity, by: DVec3, thrown: Option<DVec3>) {
-    let Some(body) = world.get::<PlayerMotion>(player).map(|motion| motion.body) else {
+    let Some((body, crosses)) = world
+        .get::<PlayerMotion>(player)
+        .map(|motion| (motion.body, motion.crosses_borders))
+    else {
         return;
     };
     let others = solid::in_the_way(world, &body, by);
-    let room = solid::room(world, collision_box(&body.aabb()), by, &others);
+    let room = solid::room(world, collision_box(&body.aabb()), by, &others, crosses);
     let Some(mut motion) = world.get_mut::<PlayerMotion>(player) else {
         return;
     };
@@ -471,6 +556,7 @@ impl PlayerMotion {
         Self {
             motion: Motion::spawned(feet_of(eye)),
             riptide: Riptide::default(),
+            crosses_borders: false,
         }
     }
 
@@ -534,13 +620,28 @@ impl PlayerMotion {
     pub fn input(
         &mut self,
         input: &PlayerAuthInputPacket,
-        terrain: &impl Terrain,
+        terrain: &impl Bordered,
         situation: &Situation,
     ) -> Option<Outcome> {
         let tick = input.client_tick.inputtick;
         self.start_spin(input);
         let before = self.body;
-        let taken = self.motion.input(&read(input), terrain, situation);
+        let read = read(input);
+        let terrain = Walled {
+            terrain,
+            body: (!self.crosses_borders).then(|| collision_box(&before.aabb())),
+        };
+        // Flight is not simulated: it is stopped where it would go through.
+        let by = DVec3::from_array(offset(before.feet, read.feet).map(f64::from));
+        let taken = if situation.flight
+            && let Some(body) = terrain.body
+            && by.length_squared() <= f64::from(MAX_TRUSTED_MOVE * MAX_TRUSTED_MOVE)
+            && border::stops(|chunk| terrain.terrain.borders(chunk), body, by)
+        {
+            self.motion.hold(&read)
+        } else {
+            self.motion.input(&read, &terrain, situation)
+        };
         if taken.not_finite {
             tracing::error!(
                 tick,

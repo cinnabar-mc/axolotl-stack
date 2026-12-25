@@ -145,3 +145,84 @@ Fixture: `crates/unastar-data/data/measured/mobs/census.json` (`technical.py run
 
 Ours: the camels, the frog and the goat are spared by the `damage_modifier` of their `minecraft:damage_sensor` (-4, -5 and -10), the seven horses and llamas by a rule of
 their class (`mob/native.rs`). The fox falls like the others; its five safe blocks of the Minecraft Wiki are not BDS's.
+
+## B5. The garden
+
+**Random ticks.** `GARDEN=noon|midnight TICKS=4000 technical.py run garden --label garden_noon|garden_midnight --repeat 2`, `backlog_tables.py growth`: 31 plants, a chunk of each, every plot read
+every tick and planted again as it grows. Fixture: `plants/growth.json`. How often a chunk's blocks tick hangs on its highest sub-chunk, and a neighbour's tree raises that by a
+quarter, so 64 lit redstone ores under each chunk tell its own rate.
+
+| Plant | Chance a random tick, noon | Midnight |
+|---|---|---|
+| wheat, carrots, potatoes, beetroot, stems, torchflower, pitcher | 0.32 to 0.34 (wet farmland, rows of their own kind) | never |
+| oak, spruce, birch, jungle, acacia, cherry sapling, each of its two steps | 1 in 7 | never |
+| mangrove propagule | 0.040 (19 trees) | 0.036 (17) |
+| nether wart | 1 in 10 | the same |
+| **sweet berries** | 1 in 5 | **the same** |
+| cocoa | 1 in 5 | the same |
+| **kelp, twisting vines, weeping vines** | **0.21 to 0.22** | the same |
+| cave vines | 1 in 10 | the same |
+| bamboo shoot | 1 in 3 | never |
+| cactus, sugar cane | an age every tick while they can grow | the same |
+| budding amethyst, one given side | 1 in 30: 1 in 5 on a random side | the same |
+| covered nylium, lit redstone ore | at the first tick | the same |
+
+The light is noon's or midnight's open sky; where between them it starts is measured for wheat alone.
+
+**Bone meal.** `TRIES=120 technical.py run bonemeal --repeat 2`, `backlog_tables.py bone-meal`: 76 plants and soils, 240 clicks of survival players each. Fixture: `plants/bone_meal.json`.
+
+- As ours: a sapling's step 0.45, azaleas 0.45, mushrooms and fungi 0.4 (a fungus on the other nylium uses the meal up for nothing), nether vines with odds that fall by 0.83 a block, small
+  dripleaves of 2 to 5 blocks, and nothing for nether wart, cactus, leaf litter, bare netherrack and single dark and pale oak saplings.
+- Otherwise: `differences-found.md`, from *random ticks of kelp* on. The oddest is short grass: it grows at every click and the meal is mostly kept, in both worlds.
+- The corals around the sea pickles died because the pool did not cover them; that is the scene's doing.
+
+**Poplars.** `technical.py run grown_trees --repeat 2`, `backlog_tables.py poplars`: 96 trees from bone-mealed saplings. Fixture: `plants/poplars.json`. A sapling grows into what the pack's
+`select_poplar_tree_feature` picks: red 36, yellow 32, orange 28, one kind of leaves a tree; trunks of 7 to 10 blocks (27, 23, 28, 18); leaves from 5 below the trunk's top to its top or
+one above, 4 to 7 blocks out, 131 to 566 of them; 1 to 16 logs beside the trunk; one to three shelf mushrooms on 60 of the 96; no vines.
+
+Tests: `crates/unastar/src/server/game/growth/tests/measured.rs`, with the rows known to differ in `GROWTH_DIFFERS` and `BONE_MEAL_DIFFERS`.
+
+## B14. Border blocks as walls
+
+`technical.py run border_walls|border_rights|border_pushed --repeat 2`, `backlog_tables.py borders`; `StartGame` says `education_features_enabled: false`. Fixture: `borders.json`. A row of
+border blocks across a corridor, the same with a cobblestone wall and with nothing; both worlds say the same everywhere.
+
+- **A wall without an end that was found:** at its height, 3 and 100 blocks above it and 5 and 60 below, a player and (3 above, 5 below) a cow and an item stop at the edge of the whole block, `6.0` less half
+  their width. A block that stands alone is as wide: a player whose side is 0.05 clear of it passes, one 0.05 over it does not.
+- **Who passes above and below:** an operator in creative mode, and nobody else of survival operator, creative, adventure and survival member. At the block's own height it stops that operator too.
+  A spectator passes everywhere.
+- **What passes** (3 above): arrow, snowball, splash potion, wind charge, and the vex and the ender dragon. **What does not:** cow, villager, iron golem, wither, armor stand, boat, minecart,
+  lit TNT, item, experience orb. Not seen: ender pearl, trident, fireball, fishing hook (scripts may not make them), zombie and bat (gone at once, no player was near).
+- **Who is pushed** by a piston, a sticky piston's slime or the lid of a shulker box, from beside the row, at its height and 3 above, ten times each: a survival player and a cow are held every time, a
+  creative operator at the block's height alone. Without the row all of them pass its edge. The player stops at 5.7 and is put back to 5.65; the cow is in the wall for one tick
+  (to 5.95 by the piston, 6.45 by the slime) and at its edge in the next. Calves among the cows stop at theirs, 5.78.
+- A cow that follows wheat walks up to the wall above and below, and stops a little sooner (5.29) at the block's own height.
+
+## Liquids of new terrain
+
+`PLACES='1000,1000;-1500,700;2200,-900;-800,-2400;3100,2100;-2600,-1300;400,-3300;5200,300' technical.py run settling --repeat 2`, `backlog_tables.py settling`: seed 12345, eight places
+nobody has seen, y -60 to 50, every liquid block read every tick for the first 200 ticks its chunk is there. Fixture: `liquids_settling.json`.
+
+- **Nearly everything lies still:** 110 of 128 chunks change nothing. In the other 18 some 470 cells do, 438 of them the same in both worlds; the rest hang on the order of the chunks.
+- **A source with air beside or under it does not flow by itself.** There are 11 among some 145,000 liquid blocks (chunk edges not looked at), and all 11 stay as they are.
+- **What moves is what the generator left running:** water and lava that go on at the first tick the chunk ticks, then water every 5 ticks and lava every 30. That first tick is
+  the one the last of the eight neighbours comes in, or up to 5 later (11 of the 12 starts where all eight were watched; the twelfth chunk is flooded from the one beside it after some 60).
+  Where water reaches the lava of an aquifer the lava goes; what stands there then was not kept.
+- **Bubble columns** are not there at first: plain water stands over the magma, and the column rises a block a tick from the first tick on.
+
+## Note blocks
+
+`technical.py run note_blocks --repeat 2`, `backlog_tables.py note-blocks`: a note block on every block of the palette, struck by a block of redstone, and by hand on one block of each
+instrument and under heads. Both worlds say the same. Fixture: `note_blocks.json`; tests: `note_blocks_know_every_block` and `note_blocks_play_what_bds_plays`
+(`crates/unastar-data/src/utility_blocks.rs`), `a_note_block_under_a_mob_head_plays_the_mob` (`crates/unastar/src/server/game/utility/tests.rs`).
+
+- **The numbers:** 0 harp, 1 bass drum, 2 snare, 3 hat, 4 bass, **5 flute (clay), 6 bell (gold), 7 guitar (wool), 8 chime (packed ice)**, 9 xylophone, 10 iron xylophone, 11 cow bell,
+  12 didgeridoo, 13 bit, 14 banjo, 15 pling, 16 to 19 the trumpets of plain, exposed, weathered and oxidized copper, waxed or not. Ours had 5 and 6, and 7 and 8, the other way.
+- The client gets a `BlockEvent` (instrument, note) and the level sound `note` (instrument x 256 + note), no pitch and no particle, the same by hand and by power.
+- **Odd ones:** slabs and stairs of concrete play the bass; infested stone, honeycomb and resin blocks the flute; a heavy core the snare; copper bulbs, grates, doors and trapdoors
+  no trumpet.
+- **Under a mob head:** 20 zombie, 21 skeleton, 22 creeper, 23 dragon, 24 wither skeleton, 25 piglin, whatever is below. The event still carries the note, the sound's low byte is always 9.
+  A player's head, stone, glass, a torch and water on top: silence.
+- A note block set on a block of redstone or a redstone torch is powered from the start and makes no sound then; struck by hand it plays the harp
+  (`HAND=redstone_block,redstone_torch ... --label note_blocks_hand`).
+- **Not measured** (no note block stands on them): bubble columns, chalkboards, flowing water and lava, moving blocks, powered repeaters, unlit redstone torches.

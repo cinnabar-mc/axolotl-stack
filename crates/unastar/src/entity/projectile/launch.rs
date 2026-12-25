@@ -25,7 +25,7 @@ use crate::entity::mob::events::held_item;
 use crate::entity::mob::net::sound::play_level_sound;
 use crate::entity::mob::persistence::Exchanged;
 use crate::entity::mob::{MobSpawnError, SpawnCause, spawn_mob};
-use crate::entity::systems::physics::move_aabb;
+use crate::entity::systems::physics::fly_aabb;
 use crate::registry::collision::Aabb;
 use crate::registry::item::ItemEntry;
 use crate::server::game::send_slot;
@@ -515,13 +515,7 @@ fn launch_named(
         let (width, height) = world
             .get::<RawCollisionBox>(projectile)
             .map_or((0.0, 0.0), |b| (f64::from(b.width), f64::from(b.height)));
-        let moved = move_aabb(
-            world,
-            Aabb::from_feet(feet, width, height),
-            offset,
-            0.0,
-            false,
-        );
+        let moved = fly_aabb(world, Aabb::from_feet(feet, width, height), offset, &[]);
         feet = moved.aabb.feet();
     }
     let pitch = look.pitch + rules.angle_offset * f64::from(look.pitch).to_radians().cos() as f32;

@@ -6587,6 +6587,68 @@
     }
    ]
   },
+  "bone_meal": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "plants/bone_meal.json",
+     "rows": 76,
+     "sha256": "630dea8a4ff6476677fd76a6ee94aade72141aaaa0be573130e5861b9511750c"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 7f0eb37da0608e671b69cb140fd8a205912cf943",
+   "method": "survival players click a fresh plant with one bone meal: `tries`, how often the meal was `used` and anything `changed`, what the `plant` became, what came `around` it (block, or offset and block: [tries it came in, blocks]) and how many `cells` changed. Plants that otherwise always grow also miss about one try in fifty, with the meal kept: taken for clicks that did not arrive",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "bonemeal-20261225T173343Z",
+     "items": 76
+    },
+    {
+     "dir": "bonemeal-20261225T174621Z",
+     "items": 76
+    }
+   ]
+  },
+  "borders": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "borders.json",
+     "rows": 143,
+     "sha256": "bfd301ecb191970878a33d23d974e5684fa94ea5d561c8b91b325aa8e4ab2658"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 7f0eb37da0608e671b69cb140fd8a205912cf943",
+   "method": "corridors along x across a row at x 6 to 7, its height 0, everything from x 3.5: [times, [furthest x, last x]] of its middle; border_pushed: from beside the row, [times, [[ticks after the power or the click that opens the box, x], ...]]. Education features are off (StartGame)",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "border_walls-20261225T180016Z",
+     "items": 143
+    },
+    {
+     "dir": "border_walls-20261225T180247Z",
+     "items": 143
+    },
+    {
+     "dir": "border_rights-20261225T183629Z",
+     "items": 143
+    },
+    {
+     "dir": "border_rights-20261225T183746Z",
+     "items": 143
+    },
+    {
+     "dir": "border_pushed-20261225T183900Z",
+     "items": 143
+    },
+    {
+     "dir": "border_pushed-20261225T184128Z",
+     "items": 143
+    }
+   ]
+  },
   "candles": {
    "bds_version": "1.26.51",
    "files": [
@@ -7400,6 +7462,29 @@
     }
    ]
   },
+  "liquids_settling": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "liquids_settling.json",
+     "rows": 18,
+     "sha256": "7ac98a3b5b2da87aafe2bf18af57918bd5922fb1afa4cbc42bcae023dd6f1be2"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 17bb6f2654916633d4cf0d6af726aad0ac655d67",
+   "method": "seed 12345, eight places nobody has seen, heights -60 to 50, each chunk for 200 ticks from the first it is there. `chunks`: those that changed; `starts`: ticks from the last neighbour to the first change in either world, where all eight were watched; `cells`: [x, y, z, tick from the first change, before, after] (name and liquid_depth, - for anything else) where both worlds agree, `other` how many more changed in each. `quiet`: chunks where nothing did. `open`: sources with air beside or under them that stayed",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "settling-20261225T185455Z",
+     "items": 18
+    },
+    {
+     "dir": "settling-20261225T190445Z",
+     "items": 18
+    }
+   ]
+  },
   "mining_ticks": {
    "bds_version": "1.26.51",
    "files": [
@@ -7565,6 +7650,37 @@
     {
      "dir": "plates-20261225T172859Z",
      "items": 288
+    }
+   ]
+  },
+  "note_blocks": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "note_blocks.json",
+     "rows": 1481,
+     "sha256": "e81e8fa73ae286492f1611ba11072508140d57a58f4855cf6c525248efa6838e"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 14f0a5d77e42068008b2b6cc05866bbad59f423d",
+   "method": "a note block on every block of the palette, struck by a block of redstone: `under`: the blocks by the instrument, which is the type of the BlockEvent and the data of the level sound `note` over 256; its value and the low byte are the note. `above`: what stands on the note block (over dirt, gold and copper alike), struck by hand, tuned and powered: null is silent, `sound` the low byte of the sound, whatever the note. No particle is sent",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "note_blocks-20261225T195126Z",
+     "items": 1481
+    },
+    {
+     "dir": "note_blocks-20261225T195429Z",
+     "items": 1481
+    },
+    {
+     "dir": "note_blocks_hand-20261225T200728Z",
+     "items": 1481
+    },
+    {
+     "dir": "note_blocks_hand-20261225T200751Z",
+     "items": 1481
     }
    ]
   },
@@ -7744,6 +7860,60 @@
        "status": "done"
       }
      ]
+    }
+   ]
+  },
+  "plant_growth": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "plants/growth.json",
+     "rows": 383,
+     "sha256": "42f0fdd9f6335c0d02b928a96d21fd0324e0bf2a628b05a003dcd26259e737f4"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 7f0eb37da0608e671b69cb140fd8a205912cf943",
+   "method": "per plant and time of day: by its state (climbers: the head, then the cell it grows into) the random ticks it had, told by lit redstone ore under the same chunk, and what it was after those that changed it; a change by two stages is two ticks in one; `heights`: how tall the trees were. A plot that grew up is planted again at once. Cacti and canes of age 0 also count those that cannot grow: with a flower or a block on them, or full",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "garden_noon-20261225T180628Z",
+     "items": 383
+    },
+    {
+     "dir": "garden_noon-20261225T181417Z",
+     "items": 383
+    },
+    {
+     "dir": "garden_midnight-20261225T182212Z",
+     "items": 383
+    },
+    {
+     "dir": "garden_midnight-20261225T182943Z",
+     "items": 383
+    }
+   ]
+  },
+  "poplars": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "plants/poplars.json",
+     "rows": 96,
+     "sha256": "91b991b8cf7a9c834d4703663daddcc31e157467f703f6576f5852d6e98dd193"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 7f0eb37da0608e671b69cb140fd8a205912cf943",
+   "method": "poplars bone-mealed from a ready sapling on open grass: the leaves, the height of the trunk, logs off it, leaves by height over the sapling, how far they reach, shelf mushrooms",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "grown_trees-20261225T180518Z",
+     "items": 96
+    },
+    {
+     "dir": "grown_trees-20261225T180557Z",
+     "items": 96
     }
    ]
   },

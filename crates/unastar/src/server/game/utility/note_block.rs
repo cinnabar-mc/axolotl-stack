@@ -2,14 +2,16 @@
 //!
 //! Captured: the note goes out as a `BlockEvent` (type instrument, value
 //! note) and the level sound `note` at the block's corner with the note in the
-//! low byte of its data; no actor data is sent. The note is kept in the
-//! block's `Music` actor. The instrument comes from the block below
-//! (`unastar_data::utility_blocks::instrument`), and under another block a
-//! note block is silent (public reference, minecraft.wiki "Note Block").
+//! low byte of its data; no actor data is sent, and no particle. The note is
+//! kept in the block's `Music` actor. The instrument comes from the block below,
+//! or from a mob head on top, whose sound is the same at every note; under any
+//! other block, a player's head too, a note block is silent
+//! (`unastar_data::utility_blocks`, measured on every block).
 
 use bevy_ecs::prelude::*;
 use glam::IVec3;
 use jolyne::valentine::{BlockEventPacket, McpePacket};
+use unastar_data::utility_blocks;
 use zuri_nbt::{NBTTag, tag};
 
 use super::{Click, at, sound};
@@ -45,22 +47,26 @@ pub(super) fn used(world: &mut World, click: &Click) -> Option<bool> {
 /// Play the note of the note block at `pos`, to players and to the mobs that
 /// listen.
 pub(crate) fn play(world: &mut World, pos: IVec3) {
-    if world.block_at(pos + IVec3::Y) != Some(*blocks::AIR) {
-        return;
-    }
-    let instrument = at(world, pos - IVec3::Y).map_or(0, |(below, _)| {
-        unastar_data::utility_blocks::instrument(&below.string_id, below.data.material, |tag| {
-            below.has_tag(tag)
-        })
-    });
     let note = note(world, pos);
+    let (instrument, low) = if world.block_at(pos + IVec3::Y) == Some(*blocks::AIR) {
+        let instrument = at(world, pos - IVec3::Y)
+            .map_or(0, |(below, _)| utility_blocks::instrument(&below.string_id));
+        (instrument, note)
+    } else {
+        let head =
+            at(world, pos + IVec3::Y).and_then(|(above, _)| utility_blocks::head(&above.string_id));
+        let Some(head) = head else {
+            return;
+        };
+        (head.instrument, head.sound)
+    };
     let event = McpePacket::from(BlockEventPacket {
         block_position: block_actors::block_pos(pos),
         event_type: i32::from(instrument),
         event_value: i32::from(note),
     });
     block_actors::broadcast(world, pos, &event, None);
-    let data = (i32::from(instrument) << 8) | i32::from(note);
+    let data = (i32::from(instrument) << 8) | i32::from(low);
     sound(world, pos.as_dvec3(), "note", data);
     at_block(world, pos, GameEvent::NoteBlockPlay, None);
 }

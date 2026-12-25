@@ -17,7 +17,7 @@ use crate::entity::mob::life::happy_ghast::HappyGhast;
 use crate::entity::mob::life::shulker::Shell;
 use crate::entity::mob::state::Dead;
 use crate::entity::player_life::authority::{MotionTable, WorldTerrain, collision_box};
-use crate::entity::systems::physics::move_aabb_among;
+use crate::entity::systems::physics::{fly_aabb, move_aabb_among};
 use crate::registry::collision;
 use crate::server::game::containers::BlockContainers;
 use crate::server::game::redstone::Redstone;
@@ -77,15 +77,21 @@ fn still(world: &World) -> Vec<Solid> {
 }
 
 /// How far something that moves an actor with box `aabb` by `by` gets it: to the blocks,
-/// and to the boxes `others`. Pistons and lids move every actor through here, so what
+/// and to the boxes `others`; border blocks are walls to it unless it `crosses` them
+/// ([`crate::entity::systems::physics::border`]). Pistons and lids move every actor through here, so what
 /// else is to stop them all belongs here.
 pub(crate) fn room(
     world: &World,
     aabb: collision::Aabb,
     by: DVec3,
     others: &[collision::Aabb],
+    crosses: bool,
 ) -> DVec3 {
-    move_aabb_among(world, aabb, by, others).moved
+    if crosses {
+        fly_aabb(world, aabb, by, others).moved
+    } else {
+        move_aabb_among(world, aabb, by, others).moved
+    }
 }
 
 /// What stops a player with the body `body` that something moves by `by`, beside the

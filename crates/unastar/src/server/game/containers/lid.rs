@@ -117,7 +117,7 @@ pub(super) fn tick(world: &mut World) {
         })
         .collect();
     for (entity, body, way) in pushed {
-        let moved = room(world, body, way, &[]);
+        let moved = room(world, body, way, &[], false);
         if let Some(mut position) = world.get_mut::<Position>(entity) {
             position.0 += moved;
         }

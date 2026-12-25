@@ -15,6 +15,7 @@ use crate::server::game::random_ticks::{CROP_MIN_LIGHT, LitTarget, random_tick, 
 
 mod eggs;
 mod live;
+mod measured;
 mod shade;
 
 /// Where the plant under test stands, on the field's grass.
@@ -497,14 +498,48 @@ fn bone_meal_grows_bamboo_to_its_full_height() {
         feed_until(&mut field, SPOT, |field| height(field) == 2),
         Some(1)
     );
-    // One or two blocks a use.
+    // One block a use.
     let used = feed_until(&mut field, SPOT, |field| height(field) >= 12);
-    assert!(
-        used.is_some_and(|used| (5..=10).contains(&used)),
-        "{used:?}"
-    );
+    assert_eq!(used, Some(10));
     assert_eq!(feed_until(&mut field, SPOT, |_| false), None);
     assert!((12..=16).contains(&height(&field)), "{}", height(&field));
+}
+
+/// Netherrack takes the nylium beside it, where nothing is on it.
+#[test]
+fn bone_meal_turns_netherrack_into_the_nylium_beside_it() {
+    let floor = SPOT - IVec3::Y;
+    for nylium in ["crimson_nylium", "warped_nylium"] {
+        let mut field = Field::new();
+        put(&mut field, floor, "netherrack");
+        assert_eq!(feed_until(&mut field, floor, |_| false), None, "alone");
+        put(&mut field, floor + IVec3::X, nylium);
+        put(&mut field, SPOT, "stone");
+        assert_eq!(feed_until(&mut field, floor, |_| false), None, "covered");
+        put(&mut field, SPOT, "air");
+        let turned = |field: &Field| name(field, floor) == nylium;
+        assert_eq!(feed_until(&mut field, floor, turned), Some(1));
+    }
+}
+
+/// Of the plants that only take bone meal none has a random tick, or all of the Nether's
+/// floor would be asked.
+#[test]
+fn what_only_takes_bone_meal_has_no_random_tick() {
+    let ticks = |block: &str| {
+        let entry = registry().get_by_runtime_id(state(block, &[])).unwrap();
+        kind(entry).unwrap().has_random_ticks()
+    };
+    for block in [
+        "netherrack",
+        "dandelion",
+        "bush",
+        "short_grass",
+        "rose_bush",
+    ] {
+        assert!(!ticks(block), "{block}");
+    }
+    assert!(ticks("kelp") && ticks("sweet_berry_bush"));
 }
 
 #[test]
