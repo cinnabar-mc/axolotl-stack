@@ -14,13 +14,13 @@ Each domain's first line is its headline: the rows its family table, gap list an
 |---|---:|---:|---:|---:|---:|---:|---:|
 | [Entities](#entities): actor rows (summon and replication) | 137 | 94 | 2 | 3 | 34 | 4 | 27.8% |
 | Entities: behaviour sub-rows (components, spawn rules) | 4082 | 850 | 2354 | 663 | 169 | 46 | 20.6% |
-| [Blocks](#blocks) | 1477 | 0 | 325 | 560 | 425 | 167 | 75.2% |
+| [Blocks](#blocks) | 1477 | 0 | 322 | 563 | 425 | 167 | 75.4% |
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 97 | 789 | 640 | 644 | 177 | 59.2% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 2076 | 0 | 0 | 100.0% |
 | [Commands](#commands) | 82 | 1 | 37 | 3 | 40 | 1 | 53.1% |
-| [Protocol](#protocol) | 231 | 90 | 39 | 44 | 42 | 16 | 40.0% |
+| [Protocol](#protocol) | 231 | 89 | 39 | 44 | 43 | 16 | 40.5% |
 | [World generation](#world-generation) | 1275 | 87 | 406 | 666 | 9 | 107 | 57.8% |
-| [Gameplay systems](#gameplay-systems) | 72 | 23 | 45 | 4 | 0 | 0 | 5.6% |
+| [Gameplay systems](#gameplay-systems) | 72 | 18 | 47 | 6 | 1 | 0 | 9.7% |
 
 ## Where to help
 
@@ -45,7 +45,7 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 |---|---|---|---:|
 | Mobs: hostile, tameable and aquatic (with dolphins, turtles, axolotls and bats) | lane ENT | 2026-10-29 | 38 |
 
-**Blocks**: 205 open rows free, 120 claimed.
+**Blocks**: 205 open rows free, 117 claimed.
 
 | Free family | Open | Missing | Partial |
 |---|---:|---:|---:|
@@ -64,7 +64,7 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 | Block behaviour families, gravity, fire, redstone and random ticks | lane BLOCKS | 2026-10-29 | 104 |
 | Respawn anchors and candles | lane BLOCKS | 2026-11-17 | 1 |
 | Liquids: water and lava flow, mixing, the liquid layer | lane LIQUIDS | 2026-11-11 | 5 |
-| Workstation blocks | lane ITEMS | 2026-10-29 | 10 |
+| Workstation blocks | lane ITEMS | 2026-10-29 | 7 |
 
 **Items**: 0 open rows free, 886 claimed.
 
@@ -78,11 +78,11 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 |---|---|---|---:|
 | Commands | lane COMMANDS | 2026-10-29 | 38 |
 
-**Protocol**: 129 open rows free, 0 claimed.
+**Protocol**: 128 open rows free, 0 claimed.
 
 | Free family | Open | Missing | Partial |
 |---|---:|---:|---:|
-| clientbound | 75 | 52 | 23 |
+| clientbound | 74 | 51 | 23 |
 | bidirectional | 54 | 38 | 16 |
 
 Nothing in this domain is claimed.
@@ -94,7 +94,7 @@ Nothing in this domain is claimed.
 | Bedrock world generation | lane BED | 2026-10-29 | 491 |
 | Java world generation | lane JAVA | 2026-10-29 | 2 |
 
-**Gameplay systems**: 46 open rows free, 22 claimed.
+**Gameplay systems**: 46 open rows free, 19 claimed.
 
 | Free family | Open | Missing | Partial |
 |---|---:|---:|---:|
@@ -109,7 +109,7 @@ Nothing in this domain is claimed.
 |---|---|---|---:|
 | Gravity, fire, redstone, explosions, block updates and random ticks | lane BLOCKS | 2026-10-29 | 7 |
 | Liquids: water and lava flow, mixing, the liquid layer | lane LIQUIDS | 2026-11-11 | 1 |
-| Workstations: crafting, smelting, anvil, grindstone, smithing, brewing, enchanting | lane ITEMS | 2026-10-29 | 8 |
+| Workstations: crafting, smelting, anvil, grindstone, smithing, brewing, enchanting | lane ITEMS | 2026-10-29 | 5 |
 | Sleeping in beds, the night skip and respawning | lane SYSTEMS | 2026-11-17 | 3 |
 | Survival block breaking | lane ITEMS | 2026-11-10 | 1 |
 | Generation speed | lane PERF | 2026-10-29 | 1 |
@@ -245,7 +245,7 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 | falling | 5 | 0 | 2 | 3 | 0 | 0 | 60.0% |
 | fence_gates | 13 | 0 | 0 | 0 | 13 | 0 | 100.0% |
 | fences | 14 | 0 | 0 | 0 | 14 | 0 | 100.0% |
-| functional | 83 | 0 | 67 | 9 | 7 | 0 | 19.3% |
+| functional | 83 | 0 | 64 | 12 | 7 | 0 | 22.9% |
 | leaves | 14 | 0 | 3 | 8 | 3 | 0 | 78.6% |
 | liquids | 5 | 0 | 5 | 0 | 0 | 0 | 0.0% |
 | logs_stems | 51 | 0 | 0 | 49 | 2 | 0 | 100.0% |
@@ -327,10 +327,10 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 
 - `minecraft:black_shulker_box`, `minecraft:blue_shulker_box`, `minecraft:brown_shulker_box`, `minecraft:cyan_shulker_box`, `minecraft:gray_shulker_box`, `minecraft:green_shulker_box`, `minecraft:light_blue_shulker_box`, `minecraft:light_gray_shulker_box`, `minecraft:lime_shulker_box`, `minecraft:magenta_shulker_box`, `minecraft:orange_shulker_box`, `minecraft:pink_shulker_box` and 5 more: not a container (no inventory, lid or kept contents in the dropped item)
 - `minecraft:acacia_shelf`, `minecraft:bamboo_shelf`, `minecraft:birch_shelf`, `minecraft:cherry_shelf`, `minecraft:crimson_shelf`, `minecraft:dark_oak_shelf`, `minecraft:jungle_shelf`, `minecraft:mangrove_shelf`, `minecraft:oak_shelf`, `minecraft:pale_oak_shelf`, `minecraft:poplar_shelf`, `minecraft:spruce_shelf` and 1 more: no shelf storage or hotbar swap; no redstone
-- `minecraft:anvil`, `minecraft:chipped_anvil`, `minecraft:damaged_anvil`: no anvil menu; landing does not damage entities or the anvil
+- `minecraft:anvil`, `minecraft:chipped_anvil`, `minecraft:damaged_anvil`: landing does not damage entities or the anvil
 - `minecraft:bee_nest`, `minecraft:beehive`: no bees, honey harvest or block actor
 - `minecraft:dragon_head`, `minecraft:piglin_head`: no redstone animation
-- 30 more partial rows with other gaps (see [blocks.toml](blocks.toml))
+- 27 more partial rows with other gaps (see [blocks.toml](blocks.toml))
 
 **leaves**
 
@@ -406,6 +406,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 
 - grows only with a light of 9 at its own block: the brighter of the undarkened sky light and the block light: `minecraft:beetroot`, `minecraft:carrots`, `minecraft:potatoes`, `minecraft:wheat`
 - spreads only with a light of 9 above it: the brighter of the undarkened sky light and the block light: `minecraft:grass_block`
+- which bookshelf positions count beyond the four captured layouts: `minecraft:enchanting_table`
 
 ## Items
 
@@ -582,7 +583,7 @@ One row per 1.26.51 packet: inbound packets are handled, outbound packets are se
 | Family | Rows | Missing | Partial | Done | Verified | N/A | Done+verified |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | bidirectional | 80 | 38 | 16 | 14 | 6 | 6 | 27.0% |
-| clientbound | 146 | 52 | 23 | 30 | 31 | 10 | 44.9% |
+| clientbound | 146 | 51 | 23 | 30 | 32 | 10 | 45.6% |
 | serverbound | 5 | 0 | 0 | 0 | 5 | 0 | 100.0% |
 
 ### Protocol gaps
@@ -605,7 +606,7 @@ One row per 1.26.51 packet: inbound packets are handled, outbound packets are se
 - `CameraAimAssistPacket`: only /aimassist clear sends it: /aimassist set always answers unsupportedCameraType, because unastar does not learn the camera a client uses, so no aim assist is ever set
 - `CameraInstructionPacket`: no spline is ever played: unastar loads no camera splines from packs, so /camera play_spline always fails (as on BDS without any)
 - 17 more partial rows with other gaps (see [protocol.toml](protocol.toml))
-- missing: `AddBehaviorTreePacket`, `AddPaintingPacket`, `AddVolumeEntityPacket`, `AwardAchievementPacket`, `CameraAimAssistActorPriorityPacket`, `ChangeDimensionPacket`, `ChangeMobPropertyPacket`, `ClientboundAttributeLayerSyncPacket`, `ClientboundCloseFormPacket`, `ClientboundDataDrivenUICloseScreenPacket`, `ClientboundDataDrivenUIReloadPacket`, `ClientboundDataDrivenUIShowScreenPacket` and 40 more
+- missing: `AddBehaviorTreePacket`, `AddPaintingPacket`, `AddVolumeEntityPacket`, `AwardAchievementPacket`, `CameraAimAssistActorPriorityPacket`, `ChangeDimensionPacket`, `ChangeMobPropertyPacket`, `ClientboundAttributeLayerSyncPacket`, `ClientboundCloseFormPacket`, `ClientboundDataDrivenUICloseScreenPacket`, `ClientboundDataDrivenUIReloadPacket`, `ClientboundDataDrivenUIShowScreenPacket` and 39 more
 
 ### Protocol provisional values
 
@@ -731,7 +732,7 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 
 | Family | Rows | Missing | Partial | Done | Verified | N/A | Done+verified |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| crafting | 12 | 8 | 4 | 0 | 0 | 0 | 0.0% |
+| crafting | 12 | 3 | 6 | 2 | 1 | 0 | 25.0% |
 | interface | 6 | 0 | 6 | 0 | 0 | 0 | 0.0% |
 | mobs | 10 | 8 | 2 | 0 | 0 | 0 | 0.0% |
 | performance | 2 | 0 | 2 | 0 | 0 | 0 | 0.0% |
@@ -743,11 +744,13 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 
 **crafting**
 
+- `crafting.anvil`: leather, chainmail and turtle armour, elytra, mace, shield and other items without a tier are not repaired by a material, because no pack or capture names it; shears, shields, flint and steel and other items without measured enchantment slots take no enchantments from books
 - `crafting.crafting_grid`: shaped and shapeless 2x2/3x3 recipes work; recipe-book auto-craft, ingredient remainders (buckets, bottles) and special/multi recipes (repair, dyeing, fireworks) are rejected
 - `crafting.enchantments`: efficiency, aqua affinity, silk touch, fortune, looting, unbreaking, infinity and feather falling (fall damage, as in the BDS movement capture) act; sharpness (melee on mobs and players), knockback and protection (melee on players) act as in the BDS PvP sweep; smite, bane of arthropods, fire aspect, mending, power, punch, flame and the other armour, trident and crossbow enchantments have no effect, and protection against other causes is unmeasured
 - `crafting.loot_tables`: block, mob and generated-chest tables roll; missing functions enchant_randomly, enchant_with_levels, enchant_book_for_trading, exploration_map, random_aux_value, set_armor_trim, set_banner_details, set_damage, set_ominous_bottle_amplifier, set_potion, set_stew_effect, specific_enchants and conditions biome_has_tag, bool_property, damaged_by_entity, entity_killed, entity_properties, has_mark_variant, has_variant fail the roll; no fishing loot
 - `crafting.smelting`: furnace, blast furnace and smoker smelt with fuel, XP and hoppers; campfire and soul campfire cooking missing
-- missing: `crafting.anvil`, `crafting.brewing`, `crafting.enchanting`, `crafting.grindstone`, `crafting.recipe_book`, `crafting.smithing`, `crafting.stonecutter_loom_cartography`, `crafting.trading`
+- 1 more partial rows with other gaps (see [systems.toml](systems.toml))
+- missing: `crafting.brewing`, `crafting.recipe_book`, `crafting.trading`
 
 **interface**
 
@@ -803,8 +806,25 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a chunk that is not loaded gives no light: light that came from it or through it goes when it unloads: `world.lighting`
 - a monster needs a brightness below 8 and no block light at its feet (confirmed on the 26.30 game build, not re-checked on 1.26.51): `mobs.natural_spawning`
 - a sleeping player is hit as the 0.2-block box its viewers are sent, lying on the mattress: `world.explosions`
+- an anvil wears at 5 of 33 uses, the count in the captures: `crafting.anvil`
 - an emitter that lets no light in (glowstone, lava) is as bright inside as it emits: `world.lighting`
+- an enchanted book becomes a plain book that keeps its name: `crafting.grindstone`
+- an enchantment of selection weight 1 costs 8 levels a level, and books of weights 2 and 1 half their price: `crafting.anvil`
+- an item with a curse is refused: `crafting.grindstone`
+- an offer that costs less than its position is refused below its position in levels: `crafting.enchanting`
+- an offer without enchantments is refused: `crafting.enchanting`
 - bodies pass a door whose lower half alone is stored open, at head height too: read from the halves BDS stores and its shape table, no capture has a body crossing one: `mobs.pathfinding`
+- bookshelves count two blocks out on the table's level and the one above unless a block stands between; four layouts are captured, other positions and blockers are not: `crafting.enchanting`
+- combining adds 5 % durability, as in the captured crafting-grid repair: `crafting.grindstone`
+- combining two items adds 5 % durability, as in the captured crafting-grid repair; the anvil captures repair to full either way: `crafting.anvil`
 - crops grow at a light of 9 at their block and grass spreads at 9 above it, both counting the undarkened sky (BDS's fields were measured under the open sky only): `world.random_ticks`
+- experience is half the removed enchantments' lowest enchanting costs plus a draw below that half; two captured grinds of Sharpness III paid 16 and 18: `crafting.grindstone`
+- in creative an enchant needs neither levels nor lapis, and lapis a request pays anyway is taken: `crafting.enchanting`
 - light entering a cell loses the cell's dampening, at least 1: `world.lighting`
+- names over the 30 characters of the vanilla text box are refused: `crafting.anvil`
+- only the iron pickaxe is captured being repaired by its tier's material; the other tools and armour of a tier follow their spear: `crafting.anvil`
+- survival work costing 40 levels or more is refused: BDS did work costing 35, where it stops is not captured: `crafting.anvil`
+- the payment slot takes only lapis lazuli: `crafting.enchanting`
+- the slots take only items that wear or carry enchantments: `crafting.grindstone`
+- work is free and wears nothing in creative: `crafting.anvil`
 

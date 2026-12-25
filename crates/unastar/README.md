@@ -1168,8 +1168,17 @@ and the enderman's teleport still read the sky light alone.
 Using a crafting table (unless sneaking with an item in hand) opens BDS's
 WORKBENCH screen (type 1 at the block, no actor) from the shared window-ID
 counter; ItemStackRequest crafting then uses the 3x3 grid. Closing any screen
-returns the cursor and crafting-grid items to the inventory and throws what
+returns the cursor, crafting-grid and station items to the inventory and throws what
 does not fit (dragonfly's `MoveItemsToInventory`).
+
+Anvils, grindstones, smithing tables, enchanting tables, stonecutters and
+cartography tables open the same way (`server/game/inventory/stations/`); the loom
+does not open yet. Their inputs are slots of the player's UI container. The server
+works every result, price and offer out from those slots and refuses a request that
+does not take exactly them. Rules come from the BDS captures and the packs
+(decision [0074](../../docs/decisions/0074-take-station-rules-from-captures-and-packs.md)),
+enchanting offers from the player's seed
+(decision [0075](../../docs/decisions/0075-draw-enchanting-offers-from-the-players-seed.md)).
 
 `BlockPickRequest` follows the BDS 1.26.51 pick-block behaviour (`server/game/inventory/pick.rs`):
 reach 14 blocks in Creative and 8.7 otherwise from the eye to the block corner,
@@ -1410,9 +1419,11 @@ the process exits with an error naming how many saves failed.
 Player state is loaded through the configured player provider before StartGame
 and restored before initial inventory, abilities, and attributes are sent.
 Disconnect and shutdown use the same snapshot: position/rotation, dimension,
-gamemode, main inventory, armour, offhand, cursor, held slot, health, hunger,
+gamemode, main inventory, armour, offhand, cursor, the stacks in an open
+crafting grid or station (given back at the next join), held slot, health, hunger,
 experience and air supply (BDS keeps it across a rejoin; the join packet still
-says full air and the first update after it carries the saved value). Older
+says full air and the first update after it carries the saved value), and the
+enchanting seed `StartGame` carries. Older
 player records without inventory fields load with empty slots, and without an
 air supply with full air. Missing records use first-join defaults. A record
 that can't be read, parsed or validated (a transient read error included)

@@ -146,6 +146,14 @@ pub struct PlayerData {
     /// before it have full air.
     #[serde(default = "default_air")]
     pub air: i16,
+    /// Stacks in the UI container besides the cursor, by slot: a crafting grid
+    /// or station the player left open. Empty when there are none.
+    #[serde(default)]
+    pub ui: Vec<StoredItemStack>,
+    /// The seed the player's enchanting-table offers are drawn from. Missing
+    /// on records saved before enchanting: a new one.
+    #[serde(default)]
+    pub enchanting_seed: Option<u32>,
 }
 
 impl Default for PlayerData {
@@ -175,6 +183,8 @@ impl Default for PlayerData {
             unlocked_recipes: None,
             unique_id: None,
             air: default_air(),
+            ui: Vec::new(),
+            enchanting_seed: None,
         }
     }
 }
@@ -256,6 +266,7 @@ impl PlayerData {
             || !matches!(self.game_mode, 0 | 1 | 2 | 6)
             || self.inventory.len() > 36
             || self.ender_chest.len() > crate::entity::components::ENDER_CHEST_SIZE
+            || self.ui.len() > crate::entity::components::PLAYER_UI_SIZE
             || self.held_slot > 8
             || !self.health.is_finite()
             || !self.max_health.is_finite()

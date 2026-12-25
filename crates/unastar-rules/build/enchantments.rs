@@ -4,8 +4,9 @@
 //! - ids and names: the BDS 1.26.51 AvailableCommands capture, command enum
 //!   `Enchant` (id = index);
 //! - aliases: the vanilla pack's `mojang-enchantments.json` data module;
-//! - rules (weights, slots, costs, groups, lists, lang keys):
-//!   `unastar-data/data/measured/enchantments.json`.
+//! - rules (weights, slots, costs, groups, lists, lang keys, anvil levels):
+//!   `unastar-data/data/measured/enchantments.json`;
+//! - curses: the `CurseOf` prefix of Mojang's bedrock-protocol-docs enum.
 //!
 //! Mojang's bedrock-protocol-docs enum, the data module and `en_US.lang` are
 //! cross-checks: any disagreement fails the build.
@@ -50,8 +51,9 @@ fn captured_names(crates: &Path) -> Vec<String> {
 }
 
 /// The protocol docs list the same enchantments in the same order, then two
-/// sentinels; only the two curses carry a `CurseOf` prefix there.
-fn check_protocol_docs(crates: &Path, names: &[String]) {
+/// sentinels; only the two curses carry a `CurseOf` prefix there. Returns
+/// whether each enchantment is a curse.
+fn check_protocol_docs(crates: &Path, names: &[String]) -> Vec<bool> {
     let path = crates.join("valentine_gen/bedrock-protocol-docs/json/Enchant__Type.json");
     let docs = read_json(&path);
     let values: Vec<&str> = docs["enum"]
@@ -72,14 +74,21 @@ fn check_protocol_docs(crates: &Path, names: &[String]) {
         "{}: enchantment count differs from the BDS capture",
         path.display()
     );
-    for (id, (name, doc)) in names.iter().zip(&values).enumerate() {
-        let pascal = name.to_case(Case::Pascal);
-        assert!(
-            *doc == pascal || doc.strip_prefix("CurseOf") == Some(pascal.as_str()),
-            "{}: id {id} is {doc}, the BDS capture says {name}",
-            path.display()
-        );
-    }
+    names
+        .iter()
+        .zip(&values)
+        .enumerate()
+        .map(|(id, (name, doc))| {
+            let pascal = name.to_case(Case::Pascal);
+            let cursed = doc.strip_prefix("CurseOf");
+            assert!(
+                cursed.unwrap_or(doc) == pascal,
+                "{}: id {id} is {doc}, the BDS capture says {name}",
+                path.display()
+            );
+            cursed.is_some()
+        })
+        .collect()
 }
 
 /// The vanilla data module names every enchantment; an entry with a `value`
@@ -204,7 +213,7 @@ fn rules(path: &Path, name: &str, row: &Value) -> Rules {
 pub fn write(out_dir: &Path) {
     let crates = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap()).join("..");
     let names = captured_names(&crates);
-    check_protocol_docs(&crates, &names);
+    let curses = check_protocol_docs(&crates, &names);
     let aliases = check_data_module(&crates, &names);
     let lang = lang_keys(&crates);
 
@@ -226,6 +235,22 @@ pub fn write(out_dir: &Path) {
         .map(|(name, row)| (name.as_str(), rules(&data_path, name, row)))
         .collect();
 
+    let anvil_levels = data["anvil_levels"]
+        .as_object()
+        .expect("enchantments.json: anvil_levels");
+    let anvil_levels = |name: &str, weight: u32| -> i32 {
+        anvil_levels
+            .get(&weight.to_string())
+            .and_then(Value::as_i64)
+            .and_then(|levels| levels.try_into().ok())
+            .unwrap_or_else(|| {
+                panic!(
+                    "{}: {name} has weight {weight}, which has no anvil_levels",
+                    data_path.display()
+                )
+            })
+    };
+
     let count = names.len();
     assert!(count <= i16::MAX as usize, "enchantment ids fit i16");
     let variant = |name: &str| format_ident!("{}", name.to_case(Case::Pascal));
@@ -237,8 +262,15 @@ pub fn write(out_dir: &Path) {
     let alias_names: Vec<_> = aliases.iter().map(|(alias, _)| alias.as_str()).collect();
     let alias_targets: Vec<_> = aliases.iter().map(|(_, target)| variant(target)).collect();
 
-    let definitions = names.iter().map(|name| {
+    let definitions = names.iter().zip(&curses).map(|(name, curse)| {
         let r = &rules[name.as_str()];
+        assert_eq!(
+            r.lang_key.starts_with("enchantment.curse."),
+            *curse,
+            "{}: {name} is a curse in only one of its lang key and the protocol docs",
+            data_path.display()
+        );
+        let anvil_levels = anvil_levels(name, r.weight);
         assert!(
             lang.contains(&r.lang_key),
             "{}: {name} lang key {} is not in en_US.lang",
@@ -283,6 +315,8 @@ pub fn write(out_dir: &Path) {
                 list: #list,
                 treasure_only: #treasure,
                 discoverable: #discoverable,
+                curse: #curse,
+                anvil_levels: #anvil_levels,
             }
         }
     });
