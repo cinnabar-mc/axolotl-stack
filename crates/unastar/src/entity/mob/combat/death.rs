@@ -99,6 +99,13 @@ pub fn begin_death(world: &mut World, mob: Entity) {
     // before the blow already gave its saddle or wool.
     apply_pending_definition(world, mob);
     super::regeneration::reward_killer(world, mob);
+    // Everything it leaves falls from its feet.
+    if let Some(feet) = world.get::<Position>(mob).map(|position| position.0) {
+        let feet = crate::entity::riding::above_floor(world, mob, feet);
+        if let Some(mut position) = world.get_mut::<Position>(mob) {
+            position.0 = feet;
+        }
+    }
     if mob_loot(world) {
         drop_loot(world, mob);
         crate::entity::mob::gear::drops::drop_equipment(world, mob, killed_by_player);

@@ -166,21 +166,29 @@ fn check(seed: u64, tick: u32, now: &[&Step], facts: &Facts, before: &Snapshot, 
     let mut kinds: Vec<Kind> = was.keys().chain(is.keys()).copied().collect();
     kinds.sort_unstable();
     kinds.dedup();
+    // All of them: what is missing beside it tells a lost stack from a lost
+    // inventory.
+    let mut wrong = Vec::new();
     for kind in kinds {
         let change = of(&is, kind) - of(&was, kind);
         let (loss, gain) = (of(&loss, kind), of(&gain, kind));
-        assert!(
-            (-loss..=gain).contains(&change),
-            "seed {seed}, tick {tick}: {kind} changed by {change}, from {} (the rules allow -{loss} to +{gain}).\n\
-             What there was and is:\n  {}\nThe steps:\n  {}",
-            of(&was, kind),
-            before.items.moved(&after.items, kind).join("\n  "),
-            now.iter()
-                .map(|step| format!("{} {}", step.who, step.action))
-                .collect::<Vec<_>>()
-                .join("\n  "),
-        );
+        if !(-loss..=gain).contains(&change) {
+            wrong.push(format!(
+                "{kind} changed by {change}, from {} (the rules allow -{loss} to +{gain}).\n  {}",
+                of(&was, kind),
+                before.items.moved(&after.items, kind).join("\n  "),
+            ));
+        }
     }
+    let steps = now
+        .iter()
+        .map(|step| format!("{} {}", step.who, step.action));
+    assert!(
+        wrong.is_empty(),
+        "seed {seed}, tick {tick}: {}\nThe steps:\n  {}",
+        wrong.join("\n"),
+        steps.collect::<Vec<_>>().join("\n  "),
+    );
 }
 
 /// No two stacks a player can name share an id: a request for one would take the
@@ -503,6 +511,16 @@ fn a_piston_pushes_no_mob_through_the_floor() {
 #[test]
 fn a_mob_at_a_wall_does_not_leave_through_it() {
     play_find(include_str!("finds/mob_at_a_wall.steps"));
+}
+
+#[test]
+fn a_boat_that_breaks_leaves_its_lead() {
+    play_find(include_str!("finds/leashed_boat.steps"));
+}
+
+#[test]
+fn a_player_that_dies_in_a_boat_drops_everything_above_the_floor() {
+    play_find(include_str!("finds/death_in_a_boat.steps"));
 }
 
 fn setting(name: &str, default: u64) -> u64 {

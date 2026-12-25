@@ -647,7 +647,11 @@ impl Writer<'_> {
             self.server("/kill @e[type=item]");
         }
         for beast in &BEASTS {
-            let at = feet(self.floor());
+            // Off the walls: a boat or a donkey is wider than a cell, and what
+            // is put half into a wall is not held by it.
+            let [x, y, z] = self.floor();
+            let (low, high) = (low + 1, high - 1);
+            let at = feet([x.clamp(low, high), y, z.clamp(low, high)]);
             let (name, identifier) = (beast.name, beast.identifier);
             let summon = match beast.event {
                 "" => format!("summon {identifier} {name} {at}"),
