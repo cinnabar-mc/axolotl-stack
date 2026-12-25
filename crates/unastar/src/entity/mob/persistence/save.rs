@@ -107,6 +107,8 @@ pub(super) fn encode_mob(world: &World, mob: Entity, unique_id: i64) -> Vec<u8> 
             .unwrap_or(FollowRange::DEFAULT);
         attributes.push(follow_range(range));
     }
+    // What a horse drew for itself.
+    attributes.extend(crate::entity::mob::mounts::stats::save(world, mob));
     if !attributes.is_empty() {
         put("Attributes", list(attributes));
     }
@@ -189,6 +191,9 @@ pub(super) fn encode_mob(world: &World, mob: Entity, unique_id: i64) -> Vec<u8> 
     }
     for (name, value) in crate::entity::mob::life::pets::save(world, mob) {
         put(name, value);
+    }
+    if let Some((name, temper)) = crate::entity::mob::mounts::temper::save(world, mob) {
+        put(name, temper);
     }
     if let Some(tags) = world.get::<Tags>(mob).filter(|tags| !tags.0.is_empty()) {
         put("Tags", list(tags.0.iter().cloned().map(tag::String)));

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use bevy_ecs::prelude::*;
 use thiserror::Error;
 use unastar_data::actor_components::body::{
-    self, BreedItem, BreedsWith, FeedItem, InheritedProperties,
+    self, BreedItem, BreedsWith, FeedItem, InheritedProperties, MutationStrategy, VariantInterval,
 };
 use unastar_data::actor_components::provisional::BREEDABLE_MUTATION_FACTOR;
 
@@ -89,6 +89,16 @@ pub struct OffspringConfig {
     /// `mutation_factor.variant`: the chance that a baby draws its own
     /// variant instead of a parent's.
     pub variant_mutation: f32,
+    /// `mutation_factor.extra_variant`: the same for the mark variant.
+    pub mark_mutation: f32,
+    /// With `mutation_strategy` `random`, a mutated baby's variant and mark
+    /// variant are any of these, `[first, last)`; else the baby's own birth
+    /// event decides.
+    pub random_variants: Option<[(i32, i32); 2]>,
+    /// The baby's own stats are mixed from its parents'
+    /// (`mob::mounts::stats`), those named here around their mean.
+    pub blend_attributes: bool,
+    pub parent_centric: Arc<[Arc<str>]>,
     /// The baby of a pet belongs to the pet's owner.
     pub inherit_tamed: bool,
     /// The baby's `minecraft:color` is its parents' mixed.
@@ -136,11 +146,37 @@ pub fn register_component_kinds(
             property_inheritance: property_inheritance.into(),
             variant_mutation: b
                 .mutation_factor
+                .as_ref()
                 .map_or(BREEDABLE_MUTATION_FACTOR, |factor| factor.variant),
+            mark_mutation: b
+                .mutation_factor
+                .as_ref()
+                .map_or(BREEDABLE_MUTATION_FACTOR, |factor| factor.extra_variant),
+            random_variants: (b.mutation_strategy == MutationStrategy::Random).then(|| {
+                [
+                    interval(&b.random_variant_mutation_interval),
+                    interval(&b.random_extra_variant_mutation_interval),
+                ]
+            }),
+            blend_attributes: b.blend_attributes,
+            parent_centric: b
+                .parent_centric_attribute_blending
+                .iter()
+                .flatten()
+                .map(|name| Arc::from(name.as_str()))
+                .collect(),
             inherit_tamed: b.inherit_tamed,
             combine_parent_colors: b.combine_parent_colors,
         }
     })
+}
+
+/// `[first, last)`: vanilla writes `[0, 7]` for the seven coats 0 to 6.
+fn interval(interval: &VariantInterval) -> (i32, i32) {
+    match interval {
+        VariantInterval::Value(value) => (*value, *value),
+        VariantInterval::Range([first, last]) => (*first, *last),
+    }
 }
 
 fn compile_ageable(b: body::Ageable) -> Result<AgeableConfig, BreedingError> {

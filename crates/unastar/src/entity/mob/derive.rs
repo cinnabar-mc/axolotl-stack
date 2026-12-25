@@ -26,7 +26,8 @@ use crate::entity::definition::components::{
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::effects::EffectModifiers;
-use crate::entity::mob::constants::LIVING_FRICTION_FACTOR;
+use crate::entity::mob::constants::{HORSE_DRIVEN_STEP, LIVING_FRICTION_FACTOR};
+use crate::entity::mob::mounts::steer::Driven;
 
 /// Inputs of the derived state, gathered from the current composition.
 #[allow(clippy::type_complexity)]
@@ -47,13 +48,14 @@ type DeriveInputs<'a> = (
     BlockInputs<'a>,
 );
 
-/// What decides how the mob meets blocks, and its cold.
+/// What decides how the mob meets blocks, its cold, and who drives it.
 type BlockInputs<'a> = (
     Option<&'a BlockClimber>,
     Option<&'a StandsOnPowderSnow>,
     Option<&'a SlowdownImmunity>,
     Option<&'a MobEquipment>,
     Option<&'a Freezing>,
+    Option<&'a Driven>,
 );
 
 /// Derived state of one mob from its composition.
@@ -92,7 +94,7 @@ fn derive(
         water,
         air,
         modifiers,
-        (climber, light, immunity, gear, cold),
+        (climber, light, immunity, gear, cold, driven),
     ): DeriveInputs<'_>,
     flags: &ActorFlags,
 ) -> Derived {
@@ -105,7 +107,13 @@ fn derive(
     body.wing_flap_drag = kind.0.native.wing_flap_drag;
     body.wall_climber = walk.is_some_and(|w| w.climbs_walls);
     if let Some(step) = step {
-        body.step_height = f64::from(step.base);
+        body.step_height = f64::from(if driven.is_some() {
+            step.controlled
+        } else {
+            step.base
+        });
+    } else if driven.is_some() && kind.0.native.rears {
+        body.step_height = HORSE_DRIVEN_STEP;
     }
     body.water_drag = water.map(|w| f64::from(w.drag_factor));
     if !gravity {
@@ -242,6 +250,7 @@ type DeriveTrigger = Or<(
     Changed<AirSupply>,
     Changed<ActorFlags>,
     Changed<MobEquipment>,
+    Changed<Driven>,
 )>;
 
 /// System: re-derive body, flags, metadata and attributes of mobs whose

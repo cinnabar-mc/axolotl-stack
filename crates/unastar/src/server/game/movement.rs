@@ -123,6 +123,7 @@ pub fn apply_movement(
     tick: Option<Res<crate::ecs::resources::TickCounter>>,
     sleepers: Query<(), With<crate::entity::player_life::sleep::Sleeping>>,
     riders: Query<(), With<Riding>>,
+    mut drivers: Option<ResMut<crate::entity::mob::mounts::steer::DriverInputs>>,
 ) {
     let now = tick.map_or(0, |tick| tick.current);
     let _span = tracing::info_span!("apply_movement", count = queue.0.len()).entered();
@@ -209,6 +210,15 @@ pub fn apply_movement(
                         "Sent CorrectPlayerMovePrediction"
                     );
                     let _ = session.send(McpePacket::from(correction));
+                }
+                // What a rider's input says about its mount.
+                if let Some(drivers) = drivers.as_mut()
+                    && riders.contains(entity)
+                {
+                    drivers.0.push((
+                        entity,
+                        crate::entity::mob::mounts::steer::DriverInput::of(&pk),
+                    ));
                 }
                 // Every accepted input is relayed to the player's viewers.
                 if let (Some(relayed), Some((pitch, yaw)), Ok((position, rotation, ..))) =

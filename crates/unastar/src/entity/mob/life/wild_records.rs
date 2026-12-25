@@ -5,6 +5,7 @@
 //! | `GoatHornCount` | Int | the horns a goat still has |
 //! | `GeneArray` | List of Compound | one `MainAllele` and `HiddenAllele` (Int) per gene of `minecraft:genetics` |
 //! | `Variant` | Int | the `minecraft:variant` a mob shows, also one no component group of it sets |
+//! | `MarkVariant` | Int | the `minecraft:mark_variant` a mob shows, likewise |
 //! | `CarrotsEaten` | Int | the bites a crop eater has had since it was last full |
 //! | `MoreCarrotTicks` | Int | ticks until it looks for a crop again |
 //!
@@ -37,6 +38,7 @@ const GENES: &str = "GeneArray";
 const MAIN: &str = "MainAllele";
 const HIDDEN: &str = "HiddenAllele";
 const VARIANT: &str = "Variant";
+const MARK_VARIANT: &str = "MarkVariant";
 const BITES: &str = "CarrotsEaten";
 const HUNGRY_IN: &str = "MoreCarrotTicks";
 
@@ -46,10 +48,10 @@ fn now(world: &World) -> u64 {
         .map_or(0, |tick| tick.current)
 }
 
-fn has_variant(world: &World, mob: Entity) -> bool {
+fn has(world: &World, mob: Entity, component: ActorComponent) -> bool {
     world
         .get::<DefinitionState>(mob)
-        .is_some_and(|state| state.has_actor_component(ActorComponent::Variant))
+        .is_some_and(|state| state.has_actor_component(component))
 }
 
 /// The tags of `mob`, none for a mob with nothing of the above.
@@ -64,10 +66,15 @@ pub fn save(world: &World, mob: Entity) -> Vec<(&'static str, NBTTag)> {
     if horned && let Some(horns) = shown(ids::GOAT_HORN_COUNT) {
         out.push((HORNS, int(horns)));
     }
-    if has_variant(world, mob)
-        && let Some(variant) = shown(ids::VARIANT)
-    {
-        out.push((VARIANT, int(variant)));
+    for (component, key, name) in [
+        (ActorComponent::Variant, ids::VARIANT, VARIANT),
+        (ActorComponent::MarkVariant, ids::MARK_VARIANT, MARK_VARIANT),
+    ] {
+        if has(world, mob, component)
+            && let Some(variant) = shown(key)
+        {
+            out.push((name, int(variant)));
+        }
     }
     if let Some(genes) = world.get::<Genes>(mob) {
         let pairs = genes.0.iter().map(|alleles| {
@@ -101,6 +108,7 @@ pub fn restore(
 ) -> Result<(), ActorDecodeError> {
     let horns = int(fields, HORNS)?;
     let variant = int(fields, VARIANT)?;
+    let mark = int(fields, MARK_VARIANT)?;
     let genes = genes(fields)?;
     let bites = int(fields, BITES)?;
     let hungry_in = int(fields, HUNGRY_IN)?;
@@ -108,13 +116,17 @@ pub fn restore(
     let native_horns = world
         .get::<MobKind>(mob)
         .and_then(|kind| kind.0.native.horns);
-    let variant = variant.filter(|_| has_variant(world, mob));
+    let variant = variant.filter(|_| has(world, mob, ActorComponent::Variant));
+    let mark = mark.filter(|_| has(world, mob, ActorComponent::MarkVariant));
     if let Some(mut metadata) = world.get_mut::<EntityMetadata>(mob) {
         if let (Some(horns), Some(most)) = (horns, native_horns) {
             metadata.set_int(ids::GOAT_HORN_COUNT, horns.clamp(0, most));
         }
         if let Some(variant) = variant {
             metadata.set_int(ids::VARIANT, variant);
+        }
+        if let Some(mark) = mark {
+            metadata.set_int(ids::MARK_VARIANT, mark);
         }
     }
     if let (Some(genes), Some(config)) = (genes, world.get::<GeneticsConfig>(mob)) {
