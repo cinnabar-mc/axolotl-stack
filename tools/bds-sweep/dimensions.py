@@ -948,6 +948,41 @@ def stasis(args: argparse.Namespace) -> None:
         print(f'e-restarted      before {before} after {where(s, PEARL)} thrower {where(s, me)}', flush=True)
 
 
+def pearl_chunk(args: argparse.Namespace) -> None:
+    """Whether a floating ender pearl keeps its chunk running when nobody is
+    near (Q7b c): two minutes with everybody 700 blocks away, first with a cow alone
+    beside the chamber as the control, then with cow and pearl, then with the
+    thrower offline."""
+    with Session('pearl-chunk', args.out, difficulty='peaceful') as s:
+        s.cmd(*QUIET, 'gamerule falldamage false', 'gamerule doimmediaterespawn true')
+        s.join(OBSERVER)
+        s.cmd(f'gamemode creative {OBSERVER}', f'tp {OBSERVER} 14.5 -60 14.5')
+        s.join(PLAYER)
+        time.sleep(1)
+        chamber(s)
+        s.cmd('summon cow control 16 -60 4')
+
+        def leave(label: str, minutes: float) -> None:
+            s.cmd(f'tp {OBSERVER} 720.5 -60 8.5', *([f'tp {PLAYER} 700.5 -60 8.5'] if PLAYER in s.clients else []))
+            start = time.monotonic()
+            while time.monotonic() - start < minutes * 60:
+                time.sleep(10)
+                print(f'{label:14} {time.monotonic() - start:4.0f} s: cow {where(s, "@e[name=control]")} pearl {where(s, PEARL)}', flush=True)
+            s.cmd(f'tp {OBSERVER} 14.5 -60 14.5')
+            time.sleep(4)
+            print(f'{label:14} back: cow {where(s, "@e[name=control]")} pearl {where(s, PEARL)}', flush=True)
+
+        leave('cow alone', 1.5)
+        s.cmd(LID.format('true'))
+        up(s, 'overworld 9.85 -19 8.5', '90 90')
+        time.sleep(7)
+        print('floats at', where(s, PEARL), flush=True)
+        leave('cow and pearl', 2)
+        s.step(['quit', PLAYER])
+        shutil.move(s.out / PLAYER, s.out / f'{PLAYER}-1')
+        leave('thrower gone', 1.5)
+
+
 def pearl(args: argparse.Namespace) -> None:
     """Ender pearls that land while their thrower is elsewhere (Q7b). Thrown
     straight up from the superflat, a pearl flies for about 120 ticks: time to move the
@@ -1972,7 +2007,7 @@ def main() -> int:
     for name, run in {'travel': travel, 'answers': answers, 'terrain': terrain, 'frames': frames,
                       'travellers': travellers, 'pillars': pillars,
                       'links': links, 'kept': kept, 'builds': builds, 'places': places,
-                      'waits': waits, 'bubbles': bubbles, 'stasis': stasis, 'pearl': pearl,
+                      'waits': waits, 'bubbles': bubbles, 'stasis': stasis, 'pearl-chunk': pearl_chunk, 'pearl': pearl,
                       'rules': rules, 'water': water,
                       'elsewhere': elsewhere, 'spawning': spawning, 'end': end, 'dragon': dragon, 'dragon-far': dragon_far, 'egg': egg, 'breeze': breeze,
                       'fight-record': fight_record,

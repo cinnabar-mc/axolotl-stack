@@ -231,8 +231,25 @@ to do something to its thrower first. One run per case, each control in the same
   - The soul sand has to be placed under water that is already there: water filled in over it makes no column.
 - **It is saved** with its chunk like any actor: `Pos`, `Motion`, `OwnerNew` and `OwnerID` (both the thrower's unique id),
   `HasLeftOwner`, `PortalCooldown` 0. After a restart with only the other player online it flew on from there and
-  landed; whom it pulls then is not measured.
+  landed (the thrower is not pulled then: case (e) below).
 - `/summon ender_pearl` is a syntax error.
+
+**The stasis chamber** (`stasis`): a pool 3 x 3 and 41 deep of bubbles over soul sand, a pearl dropped in at full speed, trapdoors over the
+surface. The pearl bobs between about 3 blocks under the surface and 9 over it for as long as it was watched (30 s and more). The
+trapdoors close (`/fill`), one run each:
+
+| Case | The pearl | The thrower |
+|---|---|---|
+| (a) 20 blocks away, after 30 s | gone | **on the trapdoor** |
+| (b) 300 blocks away, another player at the chamber | gone | on the trapdoor |
+| (c) both players 700 blocks away for 20 s, then one back | had gone on bobbing all the time | on the trapdoor |
+| (d) left the server and joined again; the pearl floats on meanwhile | gone | on the trapdoor |
+| (e) after a restart of the server, the pearl back in its place and moving | gone | **stays where it is** |
+| (f) died and respawned | gone | on the trapdoor |
+| (g) in the Nether | gone | stays in the Nether |
+| (h) in the Nether and back | gone | on the trapdoor |
+
+(e) is not a matter of ids: the saved pearl's `OwnerNew` and the player's unique id are the same number before and after the restart.
 
 ## Q8: water in the Nether, without a player (`rules`, `water`)
 
