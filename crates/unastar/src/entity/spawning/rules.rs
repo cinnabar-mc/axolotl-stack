@@ -163,7 +163,7 @@ pub enum SpawnTarget {
 }
 
 impl SpawnTarget {
-    fn resolve(name: &str, actor: Option<ActorType>, mobs: &MobRegistry) -> Self {
+    pub(super) fn resolve(name: &str, actor: Option<ActorType>, mobs: &MobRegistry) -> Self {
         if name.contains('<') {
             return Self::Blocked(format!(
                 "spawning {name} with a spawn event is not implemented"

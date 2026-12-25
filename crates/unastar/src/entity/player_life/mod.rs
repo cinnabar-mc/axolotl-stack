@@ -32,6 +32,7 @@
 //! [`Hit`]: crate::entity::mob::combat::Hit
 
 pub mod actor_data;
+pub mod anchor_spawn;
 pub mod attributes;
 pub mod authority;
 pub mod breath;

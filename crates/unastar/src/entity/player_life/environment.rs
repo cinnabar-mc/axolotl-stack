@@ -33,7 +33,8 @@
 //!   (under the hurt timer, so lava's 4 lands every 10 ticks);
 //! - lava sets the player alight for [`LAVA_IGNITE_TICKS`] and fire blocks
 //!   deal their damage and set it alight for [`FIRE_BLOCK_IGNITE_TICKS`];
-//! - a lit campfire deals its damage ([`CAMPFIRES`]) without setting it alight;
+//! - a lit campfire deals its damage ([`CAMPFIRES`]) without setting it alight
+//!   (magma, cactus and the like: `super::hazards`);
 //! - a burning player takes [`BURN_DAMAGE`] on every tick its remaining
 //!   fire time is a multiple of [`BURN_INTERVAL_TICKS`] (under the hurt
 //!   timer). In a fire block the remaining time stays at the block's 8 s, so

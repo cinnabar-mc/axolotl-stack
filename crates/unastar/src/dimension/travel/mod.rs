@@ -25,6 +25,7 @@ use jolyne::valentine::McpePacket;
 use super::{ActorRef, Dimension, home, runs, within, worlds};
 use crate::ecs::resources::TickCounter;
 use crate::entity::components::Player;
+use crate::entity::player_life::anchor_spawn::AnchorSpawn;
 use crate::entity::player_life::respawn::PlayerSpawnPoint;
 use crate::entity::player_life::{Dead, respawn};
 use crate::world::ecs::{ColumnRequest, request_column, world_to_chunk_coords};
@@ -110,10 +111,15 @@ pub fn send_afterwards(world: &mut World, player: Entity, packet: McpePacket) {
     }
 }
 
-/// The dimension dead players come back in: the Overworld, or the one the
-/// server runs.
-pub fn respawn_dimension(world: &World) -> Dimension {
-    home(world)
+/// The dimension `player` comes back in when it died: that of the respawn
+/// anchor that set its point (BDS 1.26.51,
+/// `docs/research/dimensions-bds-1.26.51.md`, Q9), else the Overworld or the
+/// one dimension the server runs.
+pub fn respawn_dimension(world: &World, player: Entity) -> Dimension {
+    AnchorSpawn::of(world, player)
+        .map(|spawn| spawn.dimension)
+        .filter(|dimension| runs(world, *dimension))
+        .unwrap_or_else(|| home(world))
 }
 
 /// Moves everybody whose destination is ready. Between two ticks, after the

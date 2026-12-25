@@ -26,6 +26,7 @@ use jolyne::valentine::actor_flags;
 use unastar_data::actor_components::body::ActorDamageCause;
 
 use super::{Hit, fire_immune, hurt_mob};
+use crate::dimension;
 use crate::ecs::resources::TickCounter;
 use crate::entity::components::{PhysicsBody, Position};
 use crate::entity::definition::flags::ActorFlags;
@@ -34,7 +35,6 @@ use crate::entity::mob::components::{BurnsInDaylightConfig, KnockbackPower};
 use crate::entity::mob::constants::{
     DAYLIGHT_BURN_BLOCKER, DAYLIGHT_BURN_CHECK_TICKS, DAYLIGHT_BURN_LIGHT_HEIGHT,
     DAYLIGHT_BURN_MAX_SKY_DARKEN, DAYLIGHT_BURN_MIN_BRIGHTNESS, DAYLIGHT_BURN_TICKS,
-    OVERWORLD_BRIGHTNESS_RAMP,
 };
 use crate::entity::mob::gear::{GearSlot, MobEquipment};
 use crate::entity::mob::state::Dead;
@@ -170,7 +170,8 @@ pub fn burn_in_daylight(
     mut due: Local<Vec<(Entity, Option<GearSlot>, Aabb)>>,
 ) {
     let now = world.resource::<TickCounter>().current;
-    if !now.is_multiple_of(DAYLIGHT_BURN_CHECK_TICKS) {
+    // Light of blocks is no daylight: without a sky nothing burns.
+    if !now.is_multiple_of(DAYLIGHT_BURN_CHECK_TICKS) || !dimension::rules(world).sky {
         return;
     }
     let darken = clock::sky_darken(world);
@@ -235,7 +236,7 @@ fn sees_daylight(world: &World, aabb: Aabb, darken: u8) -> bool {
         .floor()
         .as_ivec3();
     let light = light::brightness_with_darken(world, light_pos, darken);
-    if OVERWORLD_BRIGHTNESS_RAMP[usize::from(light.min(15))] <= DAYLIGHT_BURN_MIN_BRIGHTNESS {
+    if dimension::rules(world).brightness_of(light) <= DAYLIGHT_BURN_MIN_BRIGHTNESS {
         return false;
     }
     let top = aabb.max.y.round() as i32;

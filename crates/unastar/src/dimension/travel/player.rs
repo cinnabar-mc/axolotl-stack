@@ -39,6 +39,7 @@ use crate::entity::mob::mounts::steer::Driving;
 use crate::entity::mob::npc::dialogue::{self, OpenDialogue};
 use crate::entity::mob::state::{LastAttack, LastHurt, LastPlayerHit, StruckBy};
 use crate::entity::player_life::actor_data::{ExplicitGameMode, PlayerActorData};
+use crate::entity::player_life::anchor_spawn::{AnchorLost, AnchorPaid, AnchorSpawn};
 use crate::entity::player_life::authority::PlayerMotion;
 use crate::entity::player_life::breath::PlayerBreath;
 use crate::entity::player_life::death::DeathMessageOverride;
@@ -153,6 +154,9 @@ carried! {
     pending_instant: PendingInstant,
     given_by_item: GivenByItem,
     spawn_point: PlayerSpawnPoint,
+    anchor_spawn: AnchorSpawn,
+    anchor_lost: AnchorLost,
+    anchor_paid: AnchorPaid,
     tags: Tags,
     // What it has.
     main_inventory: MainInventory,

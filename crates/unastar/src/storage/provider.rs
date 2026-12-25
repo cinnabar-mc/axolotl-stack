@@ -164,6 +164,13 @@ pub struct PlayerData {
     /// on points set by `/spawnpoint` and on records saved before beds.
     #[serde(default)]
     pub spawn_bed: Option<[i32; 3]>,
+    /// The respawn anchor that set `spawn_point`, if one did; `spawn_bed` is
+    /// missing then. Missing on records saved before anchors.
+    #[serde(default)]
+    pub spawn_anchor: Option<[i32; 3]>,
+    /// The dimension of `spawn_anchor`; 0 without one.
+    #[serde(default)]
+    pub spawn_dimension: i32,
     /// `/tag` tags, in the order they were added.
     #[serde(default)]
     pub tags: Vec<String>,
@@ -220,6 +227,8 @@ impl Default for PlayerData {
             experience_progress: 0.0,
             spawn_point: None,
             spawn_bed: None,
+            spawn_anchor: None,
+            spawn_dimension: 0,
             tags: Vec::new(),
             unlocked_recipes: None,
             unique_id: None,
@@ -397,6 +406,7 @@ impl PlayerData {
             || self
                 .spawn_point
                 .is_some_and(|point| !point.iter().all(|n| n.is_finite()))
+            || crate::dimension::Dimension::try_from(self.spawn_dimension).is_err()
             || matches!(self.unique_id, Some(0 | -1))
             || !(LOWEST_AIR..=default_air()).contains(&self.air)
         {

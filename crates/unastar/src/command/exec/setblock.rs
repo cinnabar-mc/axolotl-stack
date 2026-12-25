@@ -16,6 +16,7 @@ use crate::dimension::build_range;
 use crate::registry::BlockRegistry;
 use crate::registry::block::{BlockEntry, StateValue};
 use crate::server::game::blocks::{block_at, destroy_block, set_block_by_command};
+use crate::server::game::liquids::evaporate::ice_broke;
 use crate::server::game::placement::unclicked_state;
 use crate::world::chunk::blocks::AIR;
 
@@ -79,6 +80,9 @@ pub fn run(ctx: &mut CommandContext<'_>, args: SetBlockArgs) -> CommandResult {
     }
     if block_at(ctx.world, (pos.x, pos.y, pos.z)) != Some(block) {
         set_block_by_command(ctx.world, pos, block);
+    }
+    if mode == SetBlockMode::Destroy && block == *AIR {
+        ice_broke(ctx.world, pos, old);
     }
     success!("commands.setblock.success")
 }

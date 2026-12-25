@@ -559,16 +559,25 @@ impl SpawnClass {
             | A::Allay
             | A::Bat
             | A::CopperGolem
+            // The mobs of the Nether but for skeletons and endermen, and the
+            // silverfish: only pack rules ask for light (provisional: BDS
+            // 1.26.51's own checks for them are not measured). Blazes and
+            // silverfish have no pack rule and come from spawners.
+            | A::Blaze
+            | A::Ghast
             | A::Hoglin
+            | A::MagmaCube
+            | A::Piglin
+            | A::Silverfish
+            | A::Strider
+            | A::ZombiePigman
             | A::Npc
             // Provisional: it spawns in any light (Minecraft Wiki).
             | A::SulfurCube
             | A::SnowGolem
-            // The strider's check is not measured: taken to be the plain
-            // mob's, its rule asks for lava (provisional). So is the camel
-            // husk's, whose rule asks for the dark.
+            // So is the camel husk's check, whose rule asks for the dark
+            // (provisional).
             | A::CamelHusk
-            | A::Strider
             | A::Villager => Self::Mob,
             A::Bee
             // The armadillo's, camel's, mooshroom's, polar bear's and turtle's

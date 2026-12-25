@@ -55,7 +55,8 @@ pub struct PlayerSpawnPoint {
     pub position: DVec3,
     /// The head of the bed that set the point: a point set by a bed is
     /// dropped when the player respawns and the bed is gone
-    /// ([`super::sleep::check_spawn_bed`]).
+    /// ([`super::sleep::check_spawn_bed`]). The block of a respawn anchor that
+    /// set it, if the player has an [`AnchorSpawn`](super::anchor_spawn).
     pub bed: Option<glam::IVec3>,
 }
 
@@ -136,9 +137,16 @@ pub fn respawn_position(world: &World, player: Entity) -> DVec3 {
 }
 
 /// Where a dead `player` is saved: where it comes back. In another dimension
-/// nobody looks whether its point has room; the respawn there would.
+/// nobody looks whether its point has room; the respawn there would. At an
+/// anchor only when that is paid ([`super::anchor_spawn::leaves`]).
 pub(crate) fn saved_at(world: &World, player: Entity) -> (Dimension, DVec3) {
-    let home = travel::respawn_dimension(world);
+    if super::anchor_spawn::saves_elsewhere(world, player) {
+        return (
+            crate::dimension::home(world),
+            world.resource::<WorldSpawn>().0,
+        );
+    }
+    let home = travel::respawn_dimension(world, player);
     let position = if home == Dimension::of(world) {
         respawn_position(world, player)
     } else {
@@ -264,24 +272,27 @@ fn spawn_blocks(world: &mut World, player: Entity) -> ColumnRequest {
 /// keeps its point for the next time.
 pub fn apply_respawn_requests(world: &mut World, mut requests: Local<Vec<Entity>>) {
     std::mem::swap(&mut *requests, &mut world.resource_mut::<RespawnQueue>().0);
+    // Whether an anchor still holds decides where its player goes.
+    let loading = super::anchor_spawn::look_after(world, &requests);
     for player in requests.drain(..) {
         if world.get_entity(player).is_err() || world.get::<Dead>(player).is_none() {
             continue;
         }
-        // A player that died elsewhere goes home first, still dead, and asks
-        // again there.
-        let home = travel::respawn_dimension(world);
+        if loading.contains(&player) {
+            ask_again(world, player);
+            continue;
+        }
+        // A player that died elsewhere goes there first, still dead, and asks
+        // again.
+        let home = travel::respawn_dimension(world, player);
         if home != Dimension::of(world) {
             // Refused while it is on the way already.
             let _ = travel::begin(world, player, home, travel::Arrival::Respawn);
             continue;
         }
         let blocks = spawn_blocks(world, player);
-        if blocks == ColumnRequest::Loading {
-            let mut waiting = world.resource_mut::<RespawnQueue>();
-            if !waiting.0.contains(&player) {
-                waiting.0.push(player);
-            }
+        if blocks == ColumnRequest::Loading || super::anchor_spawn::spent(world, player) {
+            ask_again(world, player);
             continue;
         }
         let unreadable = (blocks == ColumnRequest::Failed)
@@ -297,6 +308,14 @@ pub fn apply_respawn_requests(world: &mut World, mut requests: Local<Vec<Entity>
     }
 }
 
+/// `player` asks to respawn again next tick.
+fn ask_again(world: &mut World, player: Entity) {
+    let mut waiting = world.resource_mut::<RespawnQueue>();
+    if !waiting.0.contains(&player) {
+        waiting.0.push(player);
+    }
+}
+
 /// Bring a dead `player` back at its respawn position.
 pub fn respawn(world: &mut World, player: Entity) {
     if world.get::<Dead>(player).is_none() {
@@ -304,6 +323,7 @@ pub fn respawn(world: &mut World, player: Entity) {
     }
     super::sleep::check_spawn_bed(world, player);
     let spawn = respawn_position(world, player);
+    super::anchor_spawn::deplete(world, player);
     {
         let mut entity = world.entity_mut(player);
         entity.remove::<(Dead, Burning, HurtTimer, LastHurt)>();
@@ -363,4 +383,5 @@ pub fn respawn(world: &mut World, player: Entity) {
         sent.respawned(&hunger);
     }
     super::actor_data::respawned(world, player);
+    super::anchor_spawn::tell_lost(world, player);
 }

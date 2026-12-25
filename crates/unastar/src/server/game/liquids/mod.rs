@@ -7,14 +7,14 @@
 //!   beside it (any block change), a bucket placing it, or its own spread. A
 //!   liquid set by a command stays still (BDS leaves `/setblock` water
 //!   standing until a neighbour changes).
-//! - A woken liquid ticks [`WATER_DELAY`] (water) or [`LAVA_DELAY`] (lava;
-//!   [`NETHER_LAVA_DELAY`] in the nether) game ticks later. A tick
+//! - A woken liquid ticks [`WATER_DELAY`] (water) or 30 (lava; 10 in the
+//!   nether: [`LavaRule::delay`]) game ticks later. A tick
 //!   recomputes a flowing liquid's depth from its neighbours, makes a source
 //!   between two water sources standing on a solid block or a source, then
 //!   flows down if it can, else spreads sideways toward the nearest drop
 //!   within [`WATER_SLOPE`] + 1 (water) or [`LAVA_SLOPE`] + 1 (lava) blocks,
 //!   or every way when no drop is that near. Depth grows by 1 per block
-//!   (lava in the overworld: 2) up to 7; falling liquid has depth 8 plus the
+//!   (lava: 2, in the nether 1: [`LavaRule::step`]) up to 7; falling liquid has depth 8 plus the
 //!   depth it fell from. There is no random part (lava recedes on time too).
 //! - BDS stores and sends flowing liquid as `minecraft:water` /
 //!   `minecraft:lava` with `liquid_depth`, never as `flowing_*`.
@@ -45,6 +45,7 @@ use bevy_ecs::prelude::Resource;
 use glam::IVec3;
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
+use unastar_data::dimensions::LavaRule;
 use unastar_data::liquids::{Holds, LiquidBlock, Reaction};
 
 use super::block_update::shape::{CORNERABLE_STAIRS, stair_facing};
@@ -53,21 +54,18 @@ use crate::registry::BlockRegistry;
 use crate::registry::block::{BlockId, LiquidKind, MissingBlock, StateValue};
 use crate::registry::collision::Side;
 
+pub(crate) mod evaporate;
 pub(crate) mod live;
 #[cfg(test)]
 mod tests;
 
 pub(crate) use live::{
-    note_change, place_source, send_layer, soak_powder, soaked_state, stops_falling, take_source,
-    tick_liquids,
+    Poured, note_change, place_source, send_layer, soak_powder, soaked_state, stops_falling,
+    take_source, tick_liquids,
 };
 
 /// Game ticks from a water wake to its tick.
 pub(crate) const WATER_DELAY: u64 = 5;
-/// Game ticks from a lava wake to its tick in the overworld.
-pub(crate) const LAVA_DELAY: u64 = 30;
-/// Game ticks from a lava wake to its tick in the nether.
-pub(crate) const NETHER_LAVA_DELAY: u64 = 10;
 /// Game ticks from the change beside concrete powder that brought it water to
 /// its hardening.
 pub(crate) const POWDER_DELAY: u64 = 1;
@@ -262,8 +260,8 @@ pub(crate) struct Liquids {
     ranks: HashMap<(i32, i32), u32>,
     ticking: Option<(i32, i32)>,
     rng: StdRng,
-    /// Lava ticks [`NETHER_LAVA_DELAY`] apart and spreads 1 per block.
-    pub nether: bool,
+    /// How lava flows in this dimension.
+    pub lava: LavaRule,
     states: LiquidStates,
 }
 
@@ -273,7 +271,8 @@ impl Liquids {
         Self::seeded(0x6c69_7175_6964, states)
     }
 
-    /// An engine whose chunk order draws come from `seed`.
+    /// An engine whose chunk order draws come from `seed`; its lava is the
+    /// Overworld's.
     pub(crate) fn seeded(seed: u64, states: LiquidStates) -> Self {
         Self {
             now: 0,
@@ -282,7 +281,7 @@ impl Liquids {
             ranks: HashMap::new(),
             ticking: None,
             rng: StdRng::seed_from_u64(seed),
-            nether: false,
+            lava: unastar_data::dimensions::vanilla().overworld.lava,
             states,
         }
     }
@@ -290,8 +289,7 @@ impl Liquids {
     fn delay(&self, kind: LiquidKind) -> u64 {
         match kind {
             LiquidKind::Water => WATER_DELAY,
-            LiquidKind::Lava if self.nether => NETHER_LAVA_DELAY,
-            LiquidKind::Lava => LAVA_DELAY,
+            LiquidKind::Lava => self.lava.delay,
         }
     }
 
@@ -700,8 +698,8 @@ impl Liquids {
         };
         let kind = fluid.kind;
         let step: i32 = match kind {
-            LiquidKind::Lava if !self.nether => 2,
-            _ => 1,
+            LiquidKind::Lava => i32::from(self.lava.step),
+            LiquidKind::Water => 1,
         };
         let mut level = i32::from(fluid.depth);
         if level > 0 {

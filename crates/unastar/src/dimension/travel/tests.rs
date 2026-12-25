@@ -32,23 +32,27 @@ use crate::entity::components::{
 use crate::entity::mob::components::{RideableConfig, riding::Seat};
 use crate::entity::mob::life::pets::LastPetHit;
 use crate::entity::mob::{SpawnCause, spawn_mob};
+use crate::entity::player_life::anchor_spawn::AnchorSpawn;
 use crate::entity::player_life::respawn::{WorldSpawn, standing_in};
-use crate::entity::player_life::sleep::Sleeping;
+use crate::entity::player_life::sleep;
 use crate::entity::projectile::wind::{ThrownUp, throw_up};
 use crate::entity::riding::{Boarding, Riding, Seated, mount};
 use crate::entity::spawning::insomnia::TimeSinceRest;
 use crate::item::ItemStack;
 use crate::server::connect::resolve_join_place;
-use crate::server::game::blocks::{block_at, store_block};
+use crate::server::game::blocks::{block_at, chunk_loaded};
 use crate::server::game::capture_replay::decode;
+use crate::server::game::respawn_anchor::{self, charge_at};
 use crate::server::game::types::{ItemRegistryResource, PlayerDataStoreResource};
-use crate::server::game::{command_container_slots, containers, player_record, queue_actions};
+use crate::server::game::{
+    command_container_slots, containers, player_record, queue_actions, record_of_leaver,
+};
 use crate::server::{GameServer, PlayerSpawnData, ServerConfig};
 use crate::storage::{
     ChunkColumn, LevelDBWorldProvider, PlayerData, StorageError, StorageResult, WorldProvider,
 };
 use crate::world::chunk::blocks;
-use crate::world::ecs::ChunkLoader;
+use crate::world::ecs::{ChunkLoadConfig, ChunkLoader};
 use crate::world::scoreboard::{ScoreHolder, Scoreboard};
 use crate::world::{ChunkManager, ChunkPos, OtherDimensionConfig, WorldConfig};
 
@@ -607,39 +611,6 @@ fn a_plugins_actions_follow_the_player() {
     assert!(told, "it hears that it was kicked");
 }
 
-/// A bed outside the Overworld does nothing yet: no night passes and no spawn
-/// point is set there.
-#[test]
-fn a_bed_in_the_nether_does_nothing() {
-    let mut room = Room::new();
-    room.join(1, "Steve", HOME);
-    room.run("spawnpoint Steve 8 16 8");
-    room.run("time set midnight");
-    room.go(1, Nether);
-    room.settle();
-    let point = |room: &Room| room.get::<PlayerSpawnPoint>(1).map(|point| point.position);
-    let before = point(&room);
-    let used = room.with(1, |world, player| {
-        // The head of a bed is enough to lie down.
-        let head = glam::IVec3::new(5, 16, 8);
-        let registry = crate::registry::BlockRegistry::vanilla();
-        let foot = registry.default_state_id_by_name("minecraft:bed").unwrap();
-        let bed = registry.get_by_runtime_id(foot).unwrap();
-        let one = crate::registry::block::StateValue::Byte(1);
-        let state = bed.with_state_value(foot, "head_piece_bit", one).unwrap();
-        store_block(world, head, state, false).expect("a loaded place");
-        crate::entity::player_life::sleep::used(world, player, head)
-    });
-    assert_eq!(used, Some(false), "it is a bed");
-    assert!(room.with(1, |world, player| world.get::<Sleeping>(player).is_none()));
-    for _ in 0..150 {
-        room.turn();
-    }
-    assert_eq!(point(&room), before);
-    let world = room.server.ecs.world();
-    assert!(!crate::world::clock::is_daytime(world));
-}
-
 /// A window closes before the player leaves. What was in the cursor and the
 /// crafting grid goes to its inventory, or to the ground it leaves when that is
 /// full; no item is lost or there twice.
@@ -1116,6 +1087,295 @@ fn a_death_in_the_nether_ends_in_the_overworld() {
         assert!(main.0.slots().iter().all(ItemStack::is_empty));
         assert_eq!(room.count("minecraft:diamond"), 5);
     }
+}
+
+const ANCHOR: IVec3 = IVec3::new(7, 16, 8);
+
+/// Respawn anchors of the Nether.
+impl Room {
+    /// The block at [`ANCHOR`] in the Nether.
+    fn set_anchor(&mut self, block: &str) {
+        self.run(&format!("execute in nether run setblock 7 16 8 {block}"));
+    }
+
+    fn charged(&mut self, charge: i32) {
+        self.set_anchor(&format!(
+            "respawn_anchor [\"respawn_anchor_charge\"={charge}]"
+        ));
+    }
+
+    fn charge(&mut self) -> Option<i32> {
+        let charge = |world: &mut World| charge_at(world, ANCHOR);
+        within(self.server.ecs.world_mut(), Nether, charge).flatten()
+    }
+
+    /// The player goes to the Nether and clicks an anchor with `charge` there.
+    fn use_anchor(&mut self, charge: i32) {
+        self.go(1, Nether);
+        self.settle();
+        self.charged(charge);
+        let used = self.with(1, |world, player| {
+            respawn_anchor::used(world, player, ANCHOR)
+        });
+        assert_eq!(used, Some(true));
+        assert!(self.get::<AnchorSpawn>(1).is_some());
+    }
+
+    /// The dead player asks to come back and does, in `dimension`. What it was
+    /// sent.
+    fn comes_back(&mut self, dimension: Dimension) -> Vec<McpePacketData> {
+        self.turn();
+        self.got(1);
+        let action = EnumsPlayerActionType::Respawn;
+        self.say(
+            1,
+            PlayerActionPacket {
+                action,
+                ..Default::default()
+            },
+        );
+        self.until("the respawn", |room| room.get::<Dead>(1).is_none());
+        assert_eq!(self.actor(1).dimension(), dimension);
+        self.settle();
+        self.got(1).into_iter().map(|(_, packet)| packet).collect()
+    }
+}
+
+/// The dimensions a client was sent to.
+fn changes(packets: &[McpePacketData]) -> Vec<i32> {
+    let change = |packet: &McpePacketData| match packet {
+        McpePacketData::ChangeDimensionPacket(change) => Some(change.dimension_id.value),
+        _ => None,
+    };
+    packets.iter().filter_map(change).collect()
+}
+
+/// How often a client heard that its anchor is not there, and that it has no
+/// spawn point any more.
+fn lost(packets: &[McpePacketData]) -> (usize, usize) {
+    let told = |packet: &&McpePacketData| {
+        matches!(packet, McpePacketData::TextPacket(_))
+            && format!("{packet:?}").contains("tile.respawn_anchor.notValid")
+    };
+    let cleared = |packet: &&McpePacketData| {
+        matches!(packet, McpePacketData::SetSpawnPositionPacket(set)
+            if set.dimensiontype.value == 3 && set.block_position.x == i32::MIN)
+    };
+    let packets = packets.iter();
+    (
+        packets.clone().filter(told).count(),
+        packets.filter(cleared).count(),
+    )
+}
+
+/// Who dies in the Overworld with a charged anchor in the Nether comes back
+/// there (Q9), and the next death, with the anchor empty, ends in the Overworld
+/// (Q10). Each time the client changes dimension once.
+#[test]
+fn a_nether_anchor_brings_back_who_dies_in_the_overworld() {
+    let mut room = Room::new();
+    room.join(1, "Steve", HOME);
+    room.use_anchor(1);
+    room.go(1, Overworld);
+    room.settle();
+    room.run("kill Steve");
+    let packets = room.comes_back(Nether);
+    assert_eq!((changes(&packets), lost(&packets)), (vec![1], (0, 0)));
+    assert!(room.feet(1).distance(HOME) < 1e-5);
+    assert_eq!(room.charge(), Some(0));
+
+    room.run("kill Steve");
+    let packets = room.comes_back(Overworld);
+    assert_eq!((changes(&packets), lost(&packets)), (vec![0], (1, 1)));
+    assert!(room.get::<PlayerSpawnPoint>(1).is_none());
+    let world_spawn = room.server.ecs.world().resource::<WorldSpawn>().0;
+    assert_eq!(room.get::<Position>(1).unwrap().0, world_spawn);
+
+    // Told once.
+    room.run("kill Steve");
+    let packets = room.comes_back(Overworld);
+    assert_eq!((changes(&packets), lost(&packets)), (vec![], (0, 0)));
+}
+
+/// An anchor that is gone is found out before anybody is sent to the Nether.
+#[test]
+fn nobody_is_sent_to_an_anchor_that_is_gone() {
+    let mut room = Room::new();
+    room.join(1, "Steve", HOME);
+    room.use_anchor(4);
+    room.set_anchor("air");
+    room.go(1, Overworld);
+    room.settle();
+    room.run("kill Steve");
+    let packets = room.comes_back(Overworld);
+    assert_eq!((changes(&packets), lost(&packets)), (vec![], (1, 1)));
+}
+
+/// A bed of the Overworld is where its player comes back after a bed of the
+/// Nether blew it up, and it takes the place of an anchor.
+#[test]
+fn an_overworld_bed_brings_back_who_dies_in_the_nether() {
+    let mut room = Room::new();
+    room.join(1, "Steve", HOME);
+    room.use_anchor(1);
+    room.set_anchor("air");
+    room.go(1, Overworld);
+    room.settle();
+    let foot = IVec3::new(6, 16, 8);
+    let click = |room: &mut Room| {
+        let used = room.with(1, |world, player| sleep::used(world, player, foot));
+        assert_eq!(used, Some(false), "it is a bed");
+    };
+    let bed = |room: &mut Room, dimension: Dimension| {
+        for (x, head) in [(6, false), (7, true)] {
+            room.run(&format!(
+                "execute in {dimension} run setblock {x} 16 8 bed \
+                 [\"direction\"=3,\"head_piece_bit\"={head}]"
+            ));
+        }
+    };
+    room.run("time set noon");
+    bed(&mut room, Overworld);
+    click(&mut room);
+    let point = room.get::<PlayerSpawnPoint>(1).expect("the bed's point");
+    assert_eq!(point.bed, Some(foot + IVec3::X));
+    assert!(room.get::<AnchorSpawn>(1).is_none());
+
+    room.go(1, Nether);
+    room.settle();
+    bed(&mut room, Nether);
+    click(&mut room);
+    assert!(room.get::<Dead>(1).is_some(), "the bed blew up");
+    assert_eq!(room.get::<PlayerSpawnPoint>(1), Some(point));
+    let packets = room.comes_back(Overworld);
+    assert_eq!((changes(&packets), lost(&packets)), (vec![0], (0, 0)));
+    assert_eq!(room.get::<Position>(1).unwrap().0, point.position);
+}
+
+/// The record keeps an anchor's point as what it is: after a rejoin the anchor
+/// still brings its player back, and a player that leaves dead has paid for it.
+#[test]
+fn an_anchors_point_survives_a_rejoin() {
+    let mut room = Room::new();
+    room.join(1, "Steve", HOME);
+    room.use_anchor(2);
+    let point = room.get::<PlayerSpawnPoint>(1);
+    let record = |room: &mut Room| {
+        let (uuid, record) = room.with(1, |world, player| player_record(world, player).unwrap());
+        let stored = serde_json::to_value(&record).unwrap();
+        let record: PlayerData = serde_json::from_value(stored).unwrap();
+        record.validate(uuid).expect("a valid record");
+        record
+    };
+    let saved = record(&mut room);
+    assert_eq!((saved.spawn_bed, saved.spawn_dimension), (None, 1));
+    assert_eq!(saved.spawn_anchor, Some(ANCHOR.to_array()));
+    let mut nowhere = saved.clone();
+    nowhere.spawn_dimension = 7;
+    let uuid = uuid::Uuid::parse_str(&saved.uuid).unwrap();
+    assert!(nowhere.validate(uuid).is_err());
+
+    // It leaves dead: one charge for the respawn it is saved as.
+    room.run("kill Steve");
+    room.turn();
+    let unpaid = record(&mut room);
+    assert_eq!(unpaid.dimension, 0, "an autosave gives nothing for nothing");
+    for _ in 0..2 {
+        room.with(1, |world, player| record_of_leaver(world, player));
+        assert_eq!(room.charge(), Some(1), "paid once");
+    }
+    let dead = record(&mut room);
+    assert_eq!(dead.dimension, 1);
+    assert_eq!(DVec3::from_array(dead.position), point.unwrap().position);
+
+    let mut room = Room::new();
+    let eyes = HOME + DVec3::Y * PLAYER_EYE_HEIGHT;
+    room.join_in(1, "Steve", Nether, eyes, Some(saved.clone()));
+    assert_eq!(room.get::<PlayerSpawnPoint>(1), point);
+    room.charged(1);
+    room.run("kill Steve");
+    let packets = room.comes_back(Nether);
+    assert_eq!((changes(&packets), lost(&packets)), (vec![], (0, 0)));
+    assert_eq!(room.charge(), Some(0));
+
+    // A record from before anchors has none.
+    let mut old = serde_json::to_value(&saved).unwrap();
+    for field in ["spawn_anchor", "spawn_dimension"] {
+        old.as_object_mut().unwrap().remove(field);
+    }
+    let old: PlayerData = serde_json::from_value(old).unwrap();
+    assert_eq!((old.spawn_anchor, old.spawn_dimension), (None, 0));
+}
+
+/// Who leaves dead while its anchor is not in memory is saved at the world spawn
+/// and keeps the point: it did not pay, and may not find the anchor there. The
+/// next death goes to the anchor, for a charge.
+#[test]
+fn leaving_dead_far_from_the_anchor_is_no_free_respawn() {
+    let mut room = Room::new();
+    room.join(1, "Steve", HOME);
+    room.use_anchor(1);
+    let point = room.get::<PlayerSpawnPoint>(1);
+    room.go(1, Overworld);
+    room.settle();
+    within(room.server.ecs.world_mut(), Nether, |world| {
+        world.resource_mut::<ChunkLoadConfig>().unload_grace_ticks = 1;
+    });
+    let loaded = |room: &Room| {
+        worlds(room.server.ecs.world())
+            .any(|world| Dimension::of(world) == Nether && chunk_loaded(world, ANCHOR))
+    };
+    room.until("the anchor's column unloads", |room| !loaded(room));
+    room.run("kill Steve");
+    room.turn();
+    let left = room.with(1, |world, player| record_of_leaver(world, player));
+    let (_, saved) = left.expect("a player with a record");
+    let spawn = room.server.ecs.world().resource::<WorldSpawn>().0;
+    assert_eq!(saved.dimension, 0);
+    assert_eq!(DVec3::from_array(saved.position), spawn);
+    assert_eq!(saved.spawn_anchor, Some(ANCHOR.to_array()));
+
+    let mut room = Room::new();
+    room.join_in(1, "Steve", Overworld, spawn, Some(saved));
+    assert_eq!(room.get::<PlayerSpawnPoint>(1), point);
+    room.go(1, Nether);
+    room.settle();
+    room.charged(1);
+    room.go(1, Overworld);
+    room.settle();
+    room.run("kill Steve");
+    assert_eq!(changes(&room.comes_back(Nether)), [1]);
+    assert_eq!(room.charge(), Some(0));
+}
+
+/// A server that stops takes the charge of who lies dead, before it writes the
+/// chunks. With one charge for two, the second is saved at the world spawn.
+#[test]
+fn the_dead_pay_their_anchor_when_the_server_stops() {
+    let mut room = Room::new();
+    room.join(1, "Steve", HOME);
+    room.join(2, "Alex", HOME);
+    room.use_anchor(1);
+    room.go(2, Nether);
+    room.settle();
+    let used = room.with(2, |world, player| {
+        respawn_anchor::used(world, player, ANCHOR)
+    });
+    assert_eq!(used, Some(true));
+    room.run("kill @a");
+    room.turn();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(room.server.save_and_close_storage());
+    assert_eq!(room.charge(), Some(0));
+    let mut places = [1, 2].map(|session| {
+        let record = room.with(session, |world, player| player_record(world, player));
+        record.unwrap().1.dimension
+    });
+    places.sort_unstable();
+    assert_eq!(places, [0, 1]);
 }
 
 struct TempDir(std::path::PathBuf);

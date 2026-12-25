@@ -129,8 +129,8 @@ Files: `dimension/travel/actor.rs` (new), `entity/mob/components/{mod,bodies}.rs
 
 Files: `entity/spawning/*`, `entity/mob/` (strider). Depends on: 2. Needs: Q11, Q18. Ask the mounts lane about the strider first.
 
-- [ ] 7.1 Claims for the lane's rows
-- [ ] 7.2 Native spawn checks of ghast, zombified piglin, magma cube, piglin, hoglin, strider and wither skeleton; counts per biome compared with Q18 by distribution, seeded
+- [x] 7.1 Claims for the lane's rows
+- [x] 7.2 Native spawn checks of ghast, zombified piglin, magma cube, piglin, hoglin, strider and wither skeleton; counts per biome compared with Q18 by distribution, seeded
 - [ ] 7.3 Fortress spawning from the generator's structure pieces; bastion and fortress actors the generator places arrive in the world
 - [ ] 7.4 The strider: lava walking, shaking out of lava, its rows
 - [ ] 7.5 A test server runs 10 simulated minutes in each Nether biome without an error log, monsters below their caps
@@ -176,10 +176,10 @@ Files: `dimension/rules.rs`, `unastar-data/data/measured/dimensions.json`, `serv
 Depends on: 1; the anchor's respawn on 2. Needs: Q8 to Q15.
 
 - [ ] 11.1 Claims for the lane's rows
-- [ ] 11.2 Every field of `DimensionRules` from the measured file, with its evidence or a `provisional` entry; an unknown field fails the start
-- [ ] 11.3 Water evaporates from every source of it (bucket, dispenser, ice, command as measured); wet sponges dry; `Liquids::nether` from the rules, tested by the existing Nether lava replay in a real Nether world
-- [ ] 11.4 No sky: no daylight, burning, rain, snow, lightning or sleeping weather there; the brightness ramp per dimension
-- [ ] 11.5 Beds explode; anchors set a spawn point (`spawn_dimension` and `spawn_anchor` in the player record), are used up by respawns and explode elsewhere; replay Q9 and Q10
+- [x] 11.2 Every field of `DimensionRules` from the measured file, with its evidence or a `provisional` entry; an unknown field fails the start
+- [x] 11.3 Water evaporates from every source of it (bucket, dispenser, ice, command as measured); wet sponges dry; `Liquids::nether` from the rules, tested by the existing Nether lava replay in a real Nether world
+- [x] 11.4 No sky: no daylight, burning, rain, snow, lightning or sleeping weather there; the brightness ramp per dimension
+- [x] 11.5 Beds explode; anchors set a spawn point (`spawn_dimension` and `spawn_anchor` in the player record), are used up by respawns and explode elsewhere; replay Q9 and Q10
 - [ ] 11.6 Who counts for the night skip with players elsewhere (Q15); clock and weather packets elsewhere (Q12)
 - [ ] 11.7 Lodestone and recovery compasses with their position-tracking packets; a client may ask only for ids its inventory holds
 

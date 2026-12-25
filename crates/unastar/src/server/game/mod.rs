@@ -229,6 +229,17 @@ fn stored_game_mode(world: &World, entity: Entity) -> Option<u8> {
     })
 }
 
+/// The record a player that leaves is saved with. Whoever takes a leaver's
+/// record, to write it now or later, takes it here: a dead one pays its respawn
+/// anchor first.
+pub(crate) fn record_of_leaver(
+    world: &mut World,
+    player: Entity,
+) -> Option<(uuid::Uuid, PlayerData)> {
+    crate::entity::player_life::anchor_spawn::leaves(world, &[player]);
+    player_record(world, player)
+}
+
 /// The stored state of a player. A player saved while dead is stored as it
 /// will respawn (respawn position, full health, fresh hunger, full air), so
 /// it never reloads with zero health.
@@ -257,6 +268,7 @@ pub(crate) fn player_record(world: &World, entity: Entity) -> Option<(uuid::Uuid
         health.current = health.max;
     }
     let experience = world.get::<Experience>(entity).cloned().unwrap_or_default();
+    let anchor = crate::entity::player_life::anchor_spawn::AnchorSpawn::of(world, entity);
     let inventory = world.get::<MainInventory>(entity);
     let armour = world.get::<ArmourInventory>(entity);
     let mut data = PlayerData {
@@ -278,7 +290,10 @@ pub(crate) fn player_record(world: &World, entity: Entity) -> Option<(uuid::Uuid
         spawn_bed: world
             .get::<crate::entity::player_life::respawn::PlayerSpawnPoint>(entity)
             .and_then(|point| point.bed)
+            .filter(|_| anchor.is_none())
             .map(|bed| bed.to_array()),
+        spawn_anchor: anchor.map(|spawn| spawn.anchor.to_array()),
+        spawn_dimension: anchor.map_or(0, |spawn| spawn.dimension.wire()),
         tags: world
             .get::<crate::entity::components::Tags>(entity)
             .map(|tags| tags.0.clone())
@@ -561,7 +576,7 @@ impl GameServer {
         let rules = if home == Dimension::Overworld {
             DimensionRules::vanilla(home)
         } else {
-            DimensionRules::alone()
+            DimensionRules::alone(home)
         };
         ecs.world_mut().insert_resource(dimension::Home);
         ecs.world_mut()
@@ -1290,6 +1305,12 @@ impl GameServer {
                 .in_set(EntityLogicSet)
                 .after(crate::entity::spawning::natural_spawning),
         );
+        ecs.schedule_mut().add_systems(
+            crate::entity::spawning::spawner::tick_spawners
+                .in_set(EntityLogicSet)
+                .after(crate::entity::spawning::natural_spawning)
+                .before(crate::entity::riding::jockeys::spawn_riders),
+        );
         // Riders of this tick's spawns, then the rides that a death (by
         // lightning too), a despawn or a game mode ended.
         ecs.schedule_mut().add_systems(
@@ -1614,6 +1635,12 @@ impl GameServer {
     /// failed close are logged and counted; see [`StorageShutdown::is_clean`].
     pub async fn save_and_close_storage(&mut self) -> StorageShutdown {
         self.in_each_dimension(crate::entity::player_life::sleep::wake_all);
+        // Before the chunks, which have the anchors the dead pay.
+        self.in_each_dimension(|world| {
+            let mut players = world.query_filtered::<Entity, With<PlayerUuid>>();
+            let players: Vec<Entity> = players.iter(world).collect();
+            crate::entity::player_life::anchor_spawn::leaves(world, &players);
+        });
         let mut chunks = self.chunks_to_save().await;
         self.save_chunks(&mut chunks, Unsaved::Edited).await;
         self.checkpoint_chunks().await;
@@ -1667,11 +1694,12 @@ impl GameServer {
         }
     }
 
+    /// Saves the player of `session_id`, which is leaving.
     pub async fn save_player(&mut self, session_id: SessionId) -> bool {
         let player = self.ecs.world().resource::<OnlinePlayers>().get(session_id);
         let record = player.and_then(|player| {
             player.within(self.ecs.world_mut(), |world, entity| {
-                player_record(world, entity)
+                record_of_leaver(world, entity)
             })
         });
         let Some((uuid, data)) = record.flatten() else {
@@ -1780,12 +1808,15 @@ impl GameServer {
             .and_then(|saved| saved.enchanting_seed)
             .unwrap_or_else(|| crate::item::enchanting::new_seed(&mut rand::thread_rng()));
         let awake = saved_data.as_ref().map_or(0, |saved| saved.time_since_rest);
-        let (spawn_point, spawn_bed, tags, unlocked_recipes, unique_id) = saved_data
+        let (spawn_point, spawn_bed, spawn_anchor, tags, unlocked_recipes, unique_id) = saved_data
             .as_mut()
             .map(|saved| {
                 (
                     saved.spawn_point,
                     saved.spawn_bed,
+                    saved
+                        .spawn_anchor
+                        .map(|anchor| (anchor, saved.spawn_dimension)),
                     std::mem::take(&mut saved.tags),
                     saved.unlocked_recipes.take(),
                     saved.unique_id,
@@ -1908,13 +1939,30 @@ impl GameServer {
         );
         // The `/spawnpoint`, `/tag` and `/recipe` state saved with the player,
         // and how long it has been awake.
+        // An anchor of a dimension this server does not run sets no point: its
+        // coordinates mean nothing elsewhere.
+        let anchor = spawn_anchor.map(|(anchor, dimension)| {
+            let dimension = Dimension::try_from(dimension)
+                .ok()
+                .filter(|dimension| dimension::runs(self.ecs.world(), *dimension))?;
+            Some(crate::entity::player_life::anchor_spawn::AnchorSpawn {
+                anchor: glam::IVec3::from_array(anchor),
+                dimension,
+            })
+        });
         let mut player = self.ecs.world_mut().entity_mut(entity);
         player.insert(TimeSinceRest(awake));
-        if let Some(point) = spawn_point {
+        if let Some(point) = spawn_point.filter(|_| anchor != Some(None)) {
+            let anchor = anchor.flatten();
             player.insert(crate::entity::player_life::respawn::PlayerSpawnPoint {
                 position: glam::DVec3::from_array(point),
-                bed: spawn_bed.map(glam::IVec3::from_array),
+                bed: anchor
+                    .map(|spawn| spawn.anchor)
+                    .or(spawn_bed.map(glam::IVec3::from_array)),
             });
+            if let Some(anchor) = anchor {
+                player.insert(anchor);
+            }
         }
         if !tags.is_empty() {
             player.insert(crate::entity::components::Tags(tags));

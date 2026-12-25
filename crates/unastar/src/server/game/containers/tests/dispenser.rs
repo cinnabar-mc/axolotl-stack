@@ -371,11 +371,9 @@ fn buckets_armour_and_tools_act_or_stay() {
     with_world(GameMode::Survival, |h| {
         // A stack of buckets with no room for the full one: it pops out.
         loaded(h, "minecraft:dispenser", &[("minecraft:bucket", 16); 9]);
-        assert!(place_source(
-            h.world(),
-            FRONT,
-            crate::registry::block::LiquidKind::Water
-        ));
+        assert!(
+            place_source(h.world(), FRONT, crate::registry::block::LiquidKind::Water).is_some()
+        );
         fire(h);
         assert_eq!(count(h, AT, "minecraft:bucket"), 143);
         assert_eq!(count(h, AT, "minecraft:water_bucket"), 0);
@@ -702,11 +700,8 @@ fn a_dispenser_sets_vehicles_down_or_drops_them() {
         });
         with_world(GameMode::Survival, move |h| {
             if actor.ends_with("boat") {
-                assert!(place_source(
-                    h.world(),
-                    FRONT,
-                    crate::registry::block::LiquidKind::Water
-                ));
+                let water = crate::registry::block::LiquidKind::Water;
+                assert!(place_source(h.world(), FRONT, water).is_some());
             } else {
                 let east_west = [("rail_direction", StateValue::Int(1))];
                 h.place(FRONT, "minecraft:rail", &east_west);

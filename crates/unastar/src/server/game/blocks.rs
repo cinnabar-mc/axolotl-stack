@@ -12,6 +12,7 @@ use super::client_packets::permissions::{Ability, may};
 use super::packet_queues::{BlockAction, BlockPacketQueue};
 use crate::ecs::events::{EventBuffer, ServerEvent};
 use crate::entity::components::{BreakingState, PlayerSession, PlayerUuid};
+use crate::item::ItemStack;
 use crate::protection::{Exploit, Protection, report};
 use crate::registry::block::BlockId;
 use crate::world::chunk::blocks;
@@ -19,6 +20,7 @@ use crate::world::ecs::{BlockBroadcastEvent, BlockChanged, ChunkManager, ChunkVi
 use crate::world::ecs::{world_to_chunk_coords, world_to_local_coords};
 use jolyne::valentine::types::{BlockPos, EnumsPlayerActionType, Vec3};
 use jolyne::valentine::{LevelEventPacket, McpePacket};
+use unastar_rules::ids::Enchantment;
 
 // LevelEvent ids, carried as canonical i32 values (the names gophertunnel and
 // Dragonfly use).
@@ -1180,6 +1182,10 @@ fn apply_break_block(world: &mut World, breaking_player: Entity, x: i32, y: i32,
             tool.as_ref(),
         );
         wear_held_tool(world, breaking_player, original_block_id);
+        let silk = |tool: &ItemStack| tool.enchantment_level(Enchantment::SilkTouch) > 0;
+        if !tool.as_ref().is_some_and(silk) {
+            super::liquids::evaporate::ice_broke(world, IVec3::new(x, y, z), original_block_id);
+        }
         super::hunger::exhaust_player(world, breaking_player, |values| values.mine);
     }
     if let Some(broken) = broken {
@@ -1653,6 +1659,7 @@ pub(crate) fn replace_block(world: &mut World, pos: IVec3, block_runtime_id: u32
 /// block brings into a dry place is sent: the client cannot know of it.
 pub(crate) fn set_block_by_command(world: &mut World, pos: IVec3, block_runtime_id: u32) {
     let block_runtime_id = super::liquids::soaked_state(world, pos, block_runtime_id);
+    let block_runtime_id = super::liquids::evaporate::dried(world, pos, block_runtime_id);
     let was_dry = is_dry(world, pos);
     let Some(stored) = store_block(world, pos, block_runtime_id, true) else {
         return;
@@ -1689,6 +1696,7 @@ pub(crate) fn write_block_by_command(
     block_runtime_id: u32,
     flags: u32,
 ) {
+    let block_runtime_id = super::liquids::evaporate::dried(world, pos, block_runtime_id);
     let was_dry = is_dry(world, pos);
     let stored = store_block_flagged(world, pos, block_runtime_id, true, flags);
     if stored.is_some_and(|stored| stored.layer.is_some()) && was_dry {
@@ -1717,6 +1725,7 @@ pub(crate) fn queue_update(world: &mut World, pos: IVec3, layer: u8, flags: u32)
 /// [`set_block`] without block updates: store the block, broadcast it and
 /// schedule gravity checks.
 pub(crate) fn write_block(world: &mut World, pos: IVec3, block_runtime_id: u32, place_sound: bool) {
+    let block_runtime_id = super::liquids::evaporate::dried(world, pos, block_runtime_id);
     let Some(stored) = store_block(world, pos, block_runtime_id, true) else {
         return;
     };

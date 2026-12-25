@@ -20,7 +20,7 @@ use jolyne::valentine::types::{
 };
 use jolyne::valentine::{McpePacket, UpdateBlockPacket, UpdateSubChunkBlocksPacket};
 
-use super::{LiquidStates, LiquidTarget, Liquids};
+use super::{LiquidStates, LiquidTarget, Liquids, evaporate};
 use crate::entity::components::PlayerSession;
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
@@ -204,7 +204,9 @@ fn start_engine(world: &mut World) -> bool {
     let Some(states) = world.get_resource::<LiquidStates>().cloned() else {
         return false;
     };
-    world.insert_resource(Liquids::new(states));
+    let mut liquids = Liquids::new(states);
+    liquids.lava = crate::dimension::rules(world).lava;
+    world.insert_resource(liquids);
     true
 }
 
@@ -276,19 +278,28 @@ fn with_engine<R>(
     )
 }
 
+/// What became of the liquid of a bucket.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Poured {
+    /// Its source is there.
+    Placed,
+    /// It went up in steam, and changed nothing.
+    Evaporated,
+}
+
 /// What a filled bucket does at `pos` (the block the liquid goes into):
 /// water goes into the liquid layer of a block that holds water; otherwise
 /// the source replaces air, a liquid, or a block the liquid would break.
 /// The source then wakes (it flows 5 or 30 ticks later) and its neighbours
-/// hear of the change. Returns `false`, changing nothing, when the source
-/// cannot go there.
-pub(crate) fn place_source(world: &mut World, pos: IVec3, kind: LiquidKind) -> bool {
+/// hear of the change. Water where it does not last ([`evaporate`]) goes the
+/// moment it could be placed; the caller sounds [`evaporate::fizz`]. Returns
+/// `None`, changing nothing, when the source cannot go there.
+pub(crate) fn place_source(world: &mut World, pos: IVec3, kind: LiquidKind) -> Option<Poured> {
     if !registry_ready(world) {
-        return false;
+        return None;
     }
-    let Some(state) = world.block_at(pos) else {
-        return false;
-    };
+    let state = world.block_at(pos)?;
+    let evaporates = kind == LiquidKind::Water && evaporate::evaporates(world);
     let registry = world.registry().clone();
     let air = *crate::world::chunk::blocks::AIR;
     let source_state = match kind {
@@ -300,11 +311,12 @@ pub(crate) fn place_source(world: &mut World, pos: IVec3, kind: LiquidKind) -> b
         && super::holds_water(&registry, state);
     if in_layer {
         if blocks::layer_at(world, pos).is_some_and(|layer| layer != air) {
-            return false;
+            return None;
         }
-        let Some(chunk) = blocks::store_layer(world, pos, source_state) else {
-            return false;
-        };
+        if evaporates {
+            return Some(Poured::Evaporated);
+        }
+        let chunk = blocks::store_layer(world, pos, source_state)?;
         let stored = blocks::Stored {
             chunk,
             block: state,
@@ -320,7 +332,10 @@ pub(crate) fn place_source(world: &mut World, pos: IVec3, kind: LiquidKind) -> b
                 Some(unastar_data::liquids::Reaction::Breaks(_))
             );
         if !replaceable {
-            return false;
+            return None;
+        }
+        if evaporates {
+            return Some(Poured::Evaporated);
         }
         if state != air && registry.liquid_state(state).is_none() {
             match kind {
@@ -332,7 +347,7 @@ pub(crate) fn place_source(world: &mut World, pos: IVec3, kind: LiquidKind) -> b
         crate::server::game::block_update::world_changed(world, pos, false);
     }
     wake_placed(world, pos);
-    true
+    Some(Poured::Placed)
 }
 
 /// What an empty bucket does at `pos`: take a still source there (the block
@@ -371,9 +386,9 @@ pub(crate) fn take_source(world: &mut World, pos: IVec3) -> Option<LiquidKind> {
     Some(liquid.kind)
 }
 
-/// A source was just put at `pos` by a bucket: it ticks after its delay
+/// A source was just put at `pos` by a bucket or broken ice: it ticks after its delay
 /// (lava touching water hardens at once).
-fn wake_placed(world: &mut World, pos: IVec3) {
+pub(super) fn wake_placed(world: &mut World, pos: IVec3) {
     if !start_engine(world) {
         return;
     }

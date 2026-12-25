@@ -17,6 +17,7 @@ use super::setblock::{BlockSpec, volume};
 use crate::command::prelude::*;
 use crate::server::game::block_update::world_changed;
 use crate::server::game::blocks::{block_at, destroy_block_with, write_block_by_command};
+use crate::server::game::liquids::evaporate::ice_broke;
 use crate::world::chunk::blocks::AIR;
 use crate::world::ecs::BlockBroadcastEvent;
 
@@ -189,6 +190,9 @@ pub fn run(ctx: &mut CommandContext<'_>, args: FillArgs) -> CommandResult {
                     write_block_by_command(ctx.world, pos, new, BlockBroadcastEvent::WRITTEN);
                     written.push(pos);
                     changed += 1;
+                }
+                if matches!(mode, Mode::Destroy) && new == *AIR {
+                    ice_broke(ctx.world, pos, old);
                 }
             }
         }

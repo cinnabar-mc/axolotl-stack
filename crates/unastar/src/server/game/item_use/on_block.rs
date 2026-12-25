@@ -36,6 +36,7 @@ use crate::server::game::blocks::{block_at, set_block, write_block};
 use crate::server::game::copper::{self, Scrape};
 use crate::server::game::durability::wear_held_predicted;
 use crate::server::game::growth;
+use crate::server::game::liquids::{Poured, evaporate, place_source};
 use crate::server::game::lodestone;
 use crate::server::game::placement::is_replaceable;
 use crate::server::game::types::BlockRegistryResource;
@@ -802,12 +803,19 @@ fn empty_bucket(world: &mut World, ctx: &Use) -> bool {
         let Some(empty) = crate::server::game::world_stack(world, "minecraft:bucket", 1) else {
             return false;
         };
-        let place = crate::server::game::liquids::place_source;
         // The clicked block takes the liquid (waterlogging) before the face.
-        if !place(world, ctx.clicked, kind) && !place(world, ctx.target(), kind) {
+        let cells = [ctx.clicked, ctx.target()];
+        let Some((cell, poured)) = cells
+            .into_iter()
+            .find_map(|cell| Some((cell, place_source(world, cell, kind)?)))
+        else {
             return false;
+        };
+        match poured {
+            Poured::Placed => sound(world, ctx.player, feet(world, ctx.player), sound_name, -1),
+            // Nothing but the fizz (BDS 1.26.51, `evaporate`).
+            Poured::Evaporated => evaporate::fizz(world, cell),
         }
-        sound(world, ctx.player, feet(world, ctx.player), sound_name, -1);
         if world.get::<GameMode>(ctx.player) != Some(&GameMode::Creative) {
             set_slot(world, ctx.player, ctx.slot, empty);
         }

@@ -15,8 +15,8 @@
 //! chunk column. At or above the column's heightmap (the first air block
 //! above the highest non-air block) it is full sky light; below, sky light
 //! falls by the dampening of every block from the heightmap down to and
-//! including the block, and does not spread sideways. The model is the
-//! overworld's: the server runs one dimension and treats it as having a sky.
+//! including the block, and does not spread sideways. A dimension without a
+//! sky (`dimension::DimensionRules::sky`) has none, and no day.
 //!
 //! Gameplay reads the light at a position with [`super::light::brightness`],
 //! which adds the block light.
@@ -195,14 +195,16 @@ pub fn sky_darken(world: &World) -> u8 {
     ((1.0 - daylight) * SKY_DARKEN_MAX) as u8
 }
 
-/// Whether it is day: the sky is darkened by less than 4.
+/// Whether it is day: the sky is darkened by less than 4. It never is where
+/// there is no sky (Java Edition's answer; BDS's is not measured).
 pub fn is_daytime(world: &World) -> bool {
-    sky_darken(world) < DAYTIME_DARKEN_LIMIT
+    dimension::rules(world).sky && sky_darken(world) < DAYTIME_DARKEN_LIMIT
 }
 
 /// Sky light at `pos` after the time of day darkened it, without block light
 /// ([`super::light::brightness`] has both). Below the world it is 0; above it
-/// and in unloaded chunks it is full sky light, as BDS reads it.
+/// and in unloaded chunks it is full sky light, as BDS reads it. Without a sky
+/// it is 0 everywhere.
 pub fn sky_brightness(world: &World, pos: IVec3) -> u8 {
     sky_brightness_with_darken(world, pos, sky_darken(world))
 }
@@ -210,7 +212,7 @@ pub fn sky_brightness(world: &World, pos: IVec3) -> u8 {
 /// [`sky_brightness`] with an explicit darkening instead of the time of
 /// day's (BDS recomputes brightness this way for weather-adjusted checks).
 pub fn sky_brightness_with_darken(world: &World, pos: IVec3, darken: u8) -> u8 {
-    if pos.y < MIN_Y {
+    if pos.y < MIN_Y || !dimension::rules(world).sky {
         return 0;
     }
     if pos.y >= MAX_Y {

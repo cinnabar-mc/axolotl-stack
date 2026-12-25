@@ -19,6 +19,7 @@ pub mod block_updates;
 pub mod blocks;
 pub mod commands;
 pub mod creative;
+pub mod dimensions;
 pub mod enchantable;
 pub mod equipment;
 pub mod fire;

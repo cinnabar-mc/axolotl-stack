@@ -23,6 +23,9 @@
 //! 5. a monster (the `monster` family, a dying one too) has a box in the
 //!    head's block grown by 8, 5 and 8 ([`MONSTER_REACH`]): `notSafe`.
 //!
+//! Outside the Overworld (`DimensionRules::beds`) none of that is asked: the
+//! bed blows up ([`explode`]).
+//!
 //! A block on top of the bed does not stop a sleeper, and creative players
 //! sleep too.
 //!
@@ -81,9 +84,11 @@ use jolyne::valentine::{AnimatePacket, CorrectPlayerMovePredictionPacket, McpePa
 
 use super::Dead;
 use super::actor_data::{self, Keys, PlayerActorData};
+use super::anchor_spawn::AnchorSpawn;
 use super::authority::PlayerMotion;
 use super::motion::PlayerMoves;
 use super::respawn::{PlayerSpawnPoint, feet_block, spawn_position_packet, standing_in};
+use crate::dimension::{self, BedRule};
 use crate::ecs::events::ServerEvent;
 use crate::ecs::resources::TickCounter;
 use crate::entity::PLAYER_EYE_HEIGHT;
@@ -99,7 +104,10 @@ use crate::protection::{Exploit, report};
 use crate::registry::block::StateValue;
 use crate::registry::collision::Aabb;
 use crate::server::game::MovementEvents;
+use crate::server::game::block_update::world_changed;
+use crate::server::game::blocks::write_block;
 use crate::server::game::placement::{Horizontal, placed_boxes};
+use crate::server::game::respawn_anchor::anchor_blast;
 use crate::server::game::roster::{OnlineRoster, SleepingPlayers};
 use crate::server::game::types::BlockRegistryResource;
 use crate::world::clock;
@@ -247,7 +255,7 @@ pub fn bed_message(key: &str) -> TextPacket {
     }))
 }
 
-fn text_object(rawtext: serde_json::Value) -> TextPacket {
+pub(super) fn text_object(rawtext: serde_json::Value) -> TextPacket {
     TextPacket {
         localize: false,
         body: TextPacketBody::MessageOnly(TextPacketPayloadMessageOnly {
@@ -260,7 +268,7 @@ fn text_object(rawtext: serde_json::Value) -> TextPacket {
     }
 }
 
-fn send(world: &World, player: Entity, packet: impl Into<McpePacket>) {
+pub(super) fn send(world: &World, player: Entity, packet: impl Into<McpePacket>) {
     if let Some(session) = world.get::<PlayerSession>(player) {
         let _ = session.send(packet.into());
     }
@@ -397,12 +405,11 @@ pub fn send_sleeping_players(world: &mut World) {
 pub fn used(world: &mut World, player: Entity, pos: IVec3) -> Option<bool> {
     let bed_block = bed_block(world)?;
     let mut bed = bed_at(world, bed_block, pos)?;
-    // Beds of the Nether and the End explode, which is not built yet. A night
-    // there or a spawn point with their coordinates would be the Overworld's.
-    if !crate::dimension::is_home(world) {
+    if world.get::<Sleeping>(player).is_some() || world.get::<Dead>(player).is_some() {
         return Some(false);
     }
-    if world.get::<Sleeping>(player).is_some() || world.get::<Dead>(player).is_some() {
+    if dimension::rules(world).beds == BedRule::Explode {
+        explode(world, bed, pos);
         return Some(false);
     }
     if bed.occupied {
@@ -436,16 +443,40 @@ pub fn used(world: &mut World, player: Entity, pos: IVec3) -> Option<bool> {
     Some(false)
 }
 
+/// Nobody sleeps in `bed` here. Clicked at `pos` it goes and blows up there
+/// like a respawn anchor, or does nothing while `respawnBlocksExplode` is off
+/// (BDS 1.26.51, `docs/research/dimensions-bds-1.26.51.md`, Q9). The
+/// `LevelEvent` (2021) BDS sends first at the half not clicked is left out: what
+/// it carries is not known.
+fn explode(world: &mut World, bed: Bed, pos: IVec3) {
+    if !world.resource::<GameRules>().respawn_blocks_explode {
+        return;
+    }
+    let halves = [bed.head, bed.foot()];
+    let air = *crate::world::chunk::blocks::AIR;
+    // Both are gone before anything hears of it, so neither half drops.
+    for half in halves {
+        write_block(world, half, air, false);
+    }
+    for half in halves {
+        world_changed(world, half, false);
+    }
+    crate::server::game::explosion::explode(world, &anchor_blast(pos));
+}
+
 /// The bed with its head at `head` sets `player`'s respawn point at
 /// `block`.
 fn set_spawn(world: &mut World, player: Entity, block: IVec3, head: IVec3) {
     let new_bed = world
         .get::<PlayerSpawnPoint>(player)
         .is_none_or(|point| point.bed != Some(head));
-    world.entity_mut(player).insert(PlayerSpawnPoint {
-        position: standing_in(block),
-        bed: Some(head),
-    });
+    world
+        .entity_mut(player)
+        .insert(PlayerSpawnPoint {
+            position: standing_in(block),
+            bed: Some(head),
+        })
+        .remove::<AnchorSpawn>();
     send(
         world,
         player,
@@ -826,7 +857,12 @@ pub fn player_died(world: &mut World, player: Entity) {
 /// tell the player (`tile.bed.notValid`, without the grey prefix). The bed's
 /// column has to be in memory (`respawn::apply_respawn_requests` waits for
 /// it): a bed that cannot be looked at counts as there.
+///
+/// An anchor's point is looked after in [`super::anchor_spawn`].
 pub fn check_spawn_bed(world: &mut World, player: Entity) {
+    if AnchorSpawn::of(world, player).is_some() {
+        return;
+    }
     let Some(head) = world
         .get::<PlayerSpawnPoint>(player)
         .and_then(|point| point.bed)
