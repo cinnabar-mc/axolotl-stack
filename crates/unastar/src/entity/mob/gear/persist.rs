@@ -89,7 +89,7 @@ fn item_nbt(item: &GearItem) -> NBTTag {
 const INVENTORY_VERSION: &str = "1.26.51";
 
 /// The tags of what `mob` carries, none for a mob without an inventory.
-fn save_inventory(world: &World, mob: Entity) -> Vec<(&'static str, NBTTag)> {
+pub(crate) fn save_inventory(world: &World, mob: Entity) -> Vec<(&'static str, NBTTag)> {
     let Some(inventory) = world.get::<MobInventory>(mob) else {
         return Vec::new();
     };

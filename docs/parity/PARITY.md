@@ -12,10 +12,10 @@ Each domain's first line is its headline: the rows its family table, gap list an
 
 | Domain | Rows | Missing | Partial | Done | Verified | N/A | Done+verified |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| [Entities](#entities): actor rows (summon and replication) | 137 | 45 | 9 | 25 | 54 | 4 | 59.4% |
-| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 452 | 1543 | 1744 | 297 | 46 | 50.6% |
-| [Blocks](#blocks) | 1477 | 0 | 198 | 680 | 432 | 167 | 84.9% |
-| [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 47 | 187 | 1149 | 789 | 175 | 89.2% |
+| [Entities](#entities): actor rows (summon and replication) | 137 | 41 | 9 | 29 | 54 | 4 | 62.4% |
+| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 447 | 1502 | 1782 | 305 | 46 | 51.7% |
+| [Blocks](#blocks) | 1477 | 0 | 197 | 681 | 432 | 167 | 85.0% |
+| [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 33 | 187 | 1163 | 789 | 175 | 89.9% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 2076 | 0 | 0 | 100.0% |
 | [Commands](#commands) | 82 | 0 | 37 | 7 | 37 | 1 | 54.3% |
 | [Protocol](#protocol) | 231 | 82 | 37 | 55 | 41 | 16 | 44.7% |
@@ -30,12 +30,12 @@ Open rows are missing or partial headline rows (the first summary line of each d
 
 Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for the area: `area`, `owner` (your `@github-handle`), `since` (the date), `domain`, and the `families`, `ids` or id `prefixes` you are taking, and `change` (the OpenSpec change doing the work, if any); remove it when you stop or when the change is archived. `parity check` rejects unknown families or ids and claims that overlap, so talk to the owner of a claimed area before working inside it. The rest of the workflow is in [CONTRIBUTING.md](../../CONTRIBUTING.md).
 
-**Entities**: 38 open rows free, 16 claimed.
+**Entities**: 34 open rows free, 16 claimed.
 
 | Free family | Open | Missing | Partial |
 |---|---:|---:|---:|
 | passive (part claimed) | 13 | 13 | 0 |
-| object | 11 | 7 | 4 |
+| object | 7 | 3 | 4 |
 | projectile | 6 | 2 | 4 |
 | built_in | 3 | 2 | 1 |
 | village | 3 | 3 | 0 |
@@ -45,7 +45,7 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 |---|---|---|---:|
 | Mobs: hostile, tameable and aquatic (with dolphins, turtles, axolotls and bats) | lane ENT | 2026-10-29 | 16 |
 
-**Blocks**: 120 open rows free, 78 claimed.
+**Blocks**: 119 open rows free, 78 claimed.
 
 | Free family | Open | Missing | Partial |
 |---|---:|---:|---:|
@@ -55,8 +55,8 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 | plants | 10 | 0 | 10 |
 | technical | 8 | 0 | 8 |
 | saplings | 5 | 0 | 5 |
-| rails | 2 | 0 | 2 |
 | carpets | 1 | 0 | 1 |
+| rails | 1 | 0 | 1 |
 
 | Claimed area | Claimed by | Since | Open |
 |---|---|---|---:|
@@ -65,11 +65,11 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 | Liquids: water and lava flow, mixing, the liquid layer | lane LIQUIDS | 2026-11-11 | 5 |
 | Workstation blocks | lane ITEMS | 2026-10-29 | 2 |
 
-**Items**: 0 open rows free, 234 claimed.
+**Items**: 0 open rows free, 220 claimed.
 
 | Claimed area | Claimed by | Since | Open |
 |---|---|---|---:|
-| Item use | lane ITEMS | 2026-10-29 | 234 |
+| Item use | lane ITEMS | 2026-10-29 | 220 |
 
 **Commands**: 0 open rows free, 37 claimed.
 
@@ -124,7 +124,7 @@ One row per vanilla actor (`minecraft:cow`): it can be spawned/summoned and is r
 | boss | 2 | 2 | 0 | 0 | 0 | 0 | 0.0% |
 | built_in | 9 | 2 | 1 | 0 | 3 | 3 | 50.0% |
 | hostile | 38 | 9 | 0 | 2 | 27 | 0 | 76.3% |
-| object | 18 | 7 | 4 | 5 | 1 | 1 | 35.3% |
+| object | 18 | 3 | 4 | 9 | 1 | 1 | 58.8% |
 | passive | 39 | 19 | 0 | 1 | 19 | 0 | 51.3% |
 | player | 1 | 0 | 0 | 1 | 0 | 0 | 100.0% |
 | projectile | 18 | 2 | 4 | 8 | 4 | 0 | 66.7% |
@@ -134,36 +134,36 @@ Sub-rows by facet, most incomplete first (30 of 371):
 
 | Facet | Rows | Missing | Partial | Done | Verified | N/A | Done+verified |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| pushable_by_block | 117 | 2 | 63 | 51 | 1 | 0 | 44.4% |
-| conditional_bandwidth_optimization | 116 | 60 | 3 | 44 | 8 | 1 | 45.2% |
-| pushable_by_entity | 109 | 0 | 60 | 49 | 0 | 0 | 45.0% |
+| pushable_by_block | 117 | 2 | 59 | 55 | 1 | 0 | 47.9% |
+| conditional_bandwidth_optimization | 116 | 59 | 0 | 48 | 8 | 1 | 48.7% |
+| pushable_by_entity | 109 | 0 | 57 | 52 | 0 | 0 | 47.7% |
 | jump.static | 79 | 0 | 51 | 26 | 2 | 0 | 35.4% |
-| nameable | 93 | 0 | 47 | 46 | 0 | 0 | 49.5% |
-| collision_box | 124 | 0 | 46 | 31 | 46 | 1 | 62.6% |
+| nameable | 93 | 0 | 46 | 47 | 0 | 0 | 50.5% |
 | breathable | 84 | 1 | 42 | 41 | 0 | 0 | 48.8% |
-| physics | 125 | 0 | 43 | 64 | 17 | 1 | 65.3% |
-| type_family | 124 | 1 | 42 | 80 | 0 | 1 | 65.0% |
-| health | 94 | 1 | 40 | 21 | 31 | 1 | 55.9% |
+| collision_box | 124 | 0 | 42 | 31 | 50 | 1 | 65.9% |
 | spawn_rules | 59 | 5 | 36 | 18 | 0 | 0 | 30.5% |
-| is_hidden_when_invisible | 92 | 1 | 35 | 0 | 56 | 0 | 60.9% |
+| health | 94 | 1 | 39 | 21 | 32 | 1 | 57.0% |
+| physics | 125 | 0 | 39 | 67 | 18 | 1 | 68.5% |
+| type_family | 124 | 1 | 38 | 84 | 0 | 1 | 68.3% |
 | movement | 92 | 0 | 36 | 26 | 30 | 0 | 60.9% |
-| hurt_on_condition | 87 | 0 | 34 | 52 | 0 | 1 | 60.5% |
+| is_hidden_when_invisible | 92 | 1 | 34 | 0 | 57 | 0 | 62.0% |
+| hurt_on_condition | 87 | 0 | 32 | 54 | 0 | 1 | 62.8% |
 | behavior.look_at_player | 69 | 0 | 31 | 38 | 0 | 0 | 55.1% |
 | can_climb | 57 | 0 | 31 | 26 | 0 | 0 | 45.6% |
 | navigation.walk | 66 | 0 | 29 | 36 | 1 | 0 | 56.1% |
 | experience_reward | 80 | 0 | 27 | 53 | 0 | 0 | 66.2% |
 | behavior.float | 49 | 0 | 25 | 24 | 0 | 0 | 49.0% |
-| loot | 78 | 0 | 25 | 52 | 0 | 1 | 67.5% |
 | behavior.random_look_around | 55 | 0 | 24 | 31 | 0 | 0 | 56.4% |
 | behavior.random_stroll | 64 | 0 | 24 | 40 | 0 | 0 | 62.5% |
 | despawn | 76 | 0 | 24 | 52 | 0 | 0 | 68.4% |
+| loot | 78 | 0 | 24 | 52 | 1 | 1 | 68.8% |
 | leashable | 43 | 0 | 23 | 20 | 0 | 0 | 46.5% |
 | movement.basic | 65 | 0 | 23 | 40 | 2 | 0 | 64.6% |
 | offspring | 43 | 0 | 23 | 20 | 0 | 0 | 46.5% |
 | attack | 48 | 0 | 22 | 25 | 1 | 0 | 54.2% |
 | damage_sensor | 39 | 0 | 22 | 16 | 1 | 0 | 43.6% |
 | follow_range | 27 | 0 | 21 | 6 | 0 | 0 | 22.2% |
-| leashable_to | 42 | 0 | 21 | 21 | 0 | 0 | 50.0% |
+| ambient_sound_interval | 32 | 0 | 20 | 7 | 5 | 0 | 37.5% |
 
 ### Entities gaps
 
@@ -192,7 +192,7 @@ Top-level rows only; sub-row gaps are in the status file and rolled up by facet 
 - `minecraft:eye_of_ender_signal`: worlds have no strongholds, so it points nowhere: it rises over its thrower; no sound when thrown; no BDS capture of an eye exists; one still flying when the server stops is lost, and the item it would drop with it
 - `minecraft:lightning_bolt`: storms and /summon strike; its AddActor is compared with BDS, nothing else about a strike is captured: its sounds, how long it stays, how often it hits, dropped items (not hit here), and a summoned bolt takes no spawn event or name tag
 - `minecraft:tnt`: spawned by power and explosions; its block motion is the shared physics, not compared with BDS
-- missing: `minecraft:armor_stand`, `minecraft:chest_boat`, `minecraft:chest_minecart`, `minecraft:cushion`, `minecraft:hopper_minecart`, `minecraft:npc`, `minecraft:ominous_item_spawner`
+- missing: `minecraft:cushion`, `minecraft:npc`, `minecraft:ominous_item_spawner`
 
 **passive**
 
@@ -214,14 +214,17 @@ Top-level rows only; sub-row gaps are in the status file and rolled up by facet 
 
 Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it and clears the way to `verified`.
 
-- /kill leaves the item: `minecraft:boat`, `minecraft:command_block_minecart`, `minecraft:minecart`, `minecraft:tnt_minecart`
+- /kill leaves the item: `minecraft:boat`, `minecraft:chest_boat`, `minecraft:chest_minecart`, `minecraft:command_block_minecart`, `minecraft:hopper_minecart`, `minecraft:minecart`, `minecraft:tnt_minecart`
 - /summon with a name fires the name's event as naming does; names match exactly: `minecraft:vindicator/nameable`
 - 10 random places per try, one block up or down, on x and z within stop_distance + 1 blocks: `minecraft:cat/behavior.follow_owner`, `minecraft:wolf/behavior.follow_owner`, `minecraft:wolf/behavior.teleport_to_owner`
+- 13 poses: the next one for a sneaking use, the number of the redstone signal (12 at most) when the signal in its block changes: `minecraft:armor_stand`
 - 5 damage, 8 seconds of fire, 3 blocks around and 9 up: `minecraft:lightning_bolt`
 - CHARGING, CHARGED, USINGITEM and CHARGE_AMOUNT as public Java-to-Bedrock bridges set them: `minecraft:pillager/behavior.charge_held_item`
 - CHARGING, CHARGED, USINGITEM and CHARGE_AMOUNT as public Java-to-Bedrock bridges set them for the pillager: `minecraft:piglin/behavior.charge_held_item`
 - CarrotsEaten holds the bites since the rabbit was full and MoreCarrotTicks the ticks to its next search (the saved tags are those of the public level format description; no BDS rabbit record is committed to compare with): `minecraft:rabbit/behavior.raid_garden`
+- HURT and HURT_DIR rock it for 10 ticks: `minecraft:armor_stand`
 - LevelEvent 3614's data (0): `minecraft:wind_charge_projectile/explode`
+- Pose holds PoseIndex and LastSignal, as published descriptions of the format say: `minecraft:armor_stand`
 - Quick Charge, Multishot and Piercing on its crossbow act as on a player's (crafting.enchantments): `minecraft:piglin/behavior.charge_held_item`, `minecraft:pillager/behavior.charge_held_item`
 - a baby gets the variant of a random parent: `minecraft:cat/offspring`, `minecraft:wolf/offspring`
 - a baby's colour is the dye its parents' two dyes craft into, else a random parent's: `minecraft:wolf/offspring`
@@ -230,11 +233,11 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a boat placed beside a wall is moved off it: `minecraft:boat`
 - a bolt leaves after 10 ticks and hits everything once, when it strikes: `minecraft:lightning_bolt`
 - a captain wears its banner on the chest: the slot its drop chance of 1 names: `minecraft:pillager/equipment`, `minecraft:vindicator/equipment`
-- a cart that comes to blocks that are not loaded waits for them: `minecraft:minecart/rail_movement`
+- a cart that comes to blocks that are not loaded waits for them: `minecraft:chest_minecart/rail_movement`, `minecraft:hopper_minecart/rail_movement`, `minecraft:minecart/rail_movement`
 - a charge grows 1 a tick while the target is seen in range and falls 1 otherwise, is shown (CHARGED) from charge_shoot_trigger and fires at charge_shoot_trigger + charge_charged_trigger, 60 ticks: `minecraft:ghast/behavior.ranged_attack`
 - a charge grows 1 a tick while the target is seen in range and falls 1 otherwise, is shown (CHARGED) from charge_shoot_trigger and fires at twice charge_shoot_trigger, 160 ticks, also before the first burst: `minecraft:blaze/behavior.ranged_attack`
 - a chested mount that dies drops its chest (Minecraft Wiki); its loot table does not name it: `minecraft:donkey/is_chested`, `minecraft:mule/is_chested`
-- a client reports a boat 0.375 above its feet, where BDS shows it: `minecraft:boat/rideable`
+- a client reports a boat 0.375 above its feet, where BDS shows it: `minecraft:boat/rideable`, `minecraft:chest_boat/rideable`
 - a client that predicts its mount is corrected when it has it more than 0.5 blocks and three ticks of its speed off, at most every 10 ticks: `minecraft:donkey/input_ground_controlled`, `minecraft:horse/input_ground_controlled`, `minecraft:mule/input_ground_controlled`, `minecraft:skeleton_horse/input_ground_controlled`, `minecraft:zombie_horse/input_ground_controlled`
 - a cooldown runs from the start of a cast: `minecraft:evocation_illager/behavior.summon_entity`
 - a dead or spectating owner is not followed: `minecraft:cat/behavior.follow_owner`, `minecraft:wolf/behavior.follow_owner`
@@ -259,13 +262,14 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a lamb's wool is the dye its parents' two colours craft into, else a random parent's: `minecraft:sheep/offspring`
 - a leap adds 1.2 times its own horizontal velocity: measured on one leap of one spider: `minecraft:cave_spider/behavior.leap_at_target`, `minecraft:cat/behavior.leap_at_target`, `minecraft:ocelot/behavior.leap_at_target`, `minecraft:wolf/behavior.leap_at_target`
 - a line's fangs stand at equal steps, the last one `size` away; both rings start at the target's side: `minecraft:evocation_illager/behavior.summon_entity`
+- a loot table is rolled when the cart loads: `minecraft:chest_minecart/inventory`
 - a mob gives one interaction a tick, whoever clicks: `minecraft:donkey/interact`, `minecraft:horse/interact`, `minecraft:mule/interact`, `minecraft:pig/interact`, `minecraft:zombie_horse/interact`
 - a mob is outnumbered when the other group is larger, not when it is as large: `minecraft:hoglin/behavior.avoid_mob_type`
 - a mob keeps its name, its tags and that it never despawns when it transforms; no capture has such a mob transform: `minecraft:piglin/transformation`, `minecraft:piglin_brute/transformation`, `minecraft:hoglin/transformation`, `minecraft:pig/transformation`
-- a mob that touches it gets in at once, water mobs do not, and not within 60 ticks of getting out: `minecraft:boat/rideable`, `minecraft:minecart/rideable`
-- a name keeps every character the anvil takes, control and format codes included: `minecraft:cow/nameable`
-- a name tag reaches a mob 6 blocks from the eye to its box, 12 in creative, walls or not: the reach of BDS hits: `minecraft:blaze/nameable`, `minecraft:bogged/nameable`, `minecraft:cave_spider/nameable`, `minecraft:creeper/nameable`, `minecraft:drowned/nameable`, `minecraft:enderman/nameable`, `minecraft:endermite/nameable`, `minecraft:evocation_illager/nameable`, `minecraft:ghast/nameable`, `minecraft:husk/nameable`, `minecraft:magma_cube/nameable`, `minecraft:parched/nameable` and 34 more
-- a named mob never despawns, whether a name tag or a command named it: `minecraft:blaze/nameable`, `minecraft:bogged/nameable`, `minecraft:cave_spider/nameable`, `minecraft:creeper/nameable`, `minecraft:drowned/nameable`, `minecraft:enderman/nameable`, `minecraft:endermite/nameable`, `minecraft:evocation_illager/nameable`, `minecraft:ghast/nameable`, `minecraft:husk/nameable`, `minecraft:magma_cube/nameable`, `minecraft:parched/nameable` and 34 more
+- a mob that touches it gets in at once, water mobs do not, and not within 60 ticks of getting out: `minecraft:boat/rideable`, `minecraft:chest_boat/rideable`, `minecraft:minecart/rideable`
+- a name keeps every character the anvil takes, control and format codes included: `minecraft:armor_stand/nameable`, `minecraft:cow/nameable`
+- a name tag reaches a mob 6 blocks from the eye to its box, 12 in creative, walls or not: the reach of BDS hits: `minecraft:blaze/nameable`, `minecraft:bogged/nameable`, `minecraft:cave_spider/nameable`, `minecraft:creeper/nameable`, `minecraft:drowned/nameable`, `minecraft:enderman/nameable`, `minecraft:endermite/nameable`, `minecraft:evocation_illager/nameable`, `minecraft:ghast/nameable`, `minecraft:husk/nameable`, `minecraft:magma_cube/nameable`, `minecraft:parched/nameable` and 35 more
+- a named mob never despawns, whether a name tag or a command named it: `minecraft:blaze/nameable`, `minecraft:bogged/nameable`, `minecraft:cave_spider/nameable`, `minecraft:creeper/nameable`, `minecraft:drowned/nameable`, `minecraft:enderman/nameable`, `minecraft:endermite/nameable`, `minecraft:evocation_illager/nameable`, `minecraft:ghast/nameable`, `minecraft:husk/nameable`, `minecraft:magma_cube/nameable`, `minecraft:parched/nameable` and 35 more
 - a named silverfish still goes into stone, and its name is lost: `minecraft:silverfish/nameable`
 - a natural strike leaves a trap with a chance of 0.01 for each point of regional difficulty, not on a rod and not without doMobSpawning (Java Edition): `minecraft:skeleton_horse/behavior.skeleton_horse_trap`
 - a new path to the rider's target every 10 ticks: `minecraft:cave_spider/behavior.mount_pathing`, `minecraft:husk/behavior.mount_pathing`, `minecraft:spider/behavior.mount_pathing`, `minecraft:zombie/behavior.mount_pathing`, `minecraft:zombie_pigman/behavior.mount_pathing`, `minecraft:zombie_villager_v2/behavior.mount_pathing`, `minecraft:chicken/behavior.mount_pathing`, `minecraft:cow/behavior.mount_pathing`, `minecraft:donkey/behavior.mount_pathing`, `minecraft:horse/behavior.mount_pathing`, `minecraft:mooshroom/behavior.mount_pathing`, `minecraft:mule/behavior.mount_pathing` and 4 more
@@ -279,17 +283,18 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a pet's kill does not count as a player's for the drop chance of worn equipment: `minecraft:wolf/is_tamed`
 - a pet's kill gives its victim's experience: its hit counts like its owner's, for 100 ticks: `minecraft:wolf/is_tamed`
 - a piglin hurt while it admires keeps the item and trades nothing: `minecraft:piglin/admire_item`
-- a player that gets into a boat with a mob in it takes the first seat and steers: `minecraft:boat/rideable`
-- a player ties the mobs it leads to this one by sneaking and using it, as in Java Edition 1.21: `minecraft:zoglin/leashable_to`, `minecraft:boat/leashable_to`, `minecraft:armadillo/leashable_to`, `minecraft:cat/leashable_to`, `minecraft:chicken/leashable_to`, `minecraft:cow/leashable_to`, `minecraft:donkey/leashable_to`, `minecraft:goat/leashable_to`, `minecraft:horse/leashable_to`, `minecraft:mooshroom/leashable_to`, `minecraft:mule/leashable_to`, `minecraft:ocelot/leashable_to` and 9 more
+- a player that gets into a boat with a mob in it takes the first seat and steers: `minecraft:boat/rideable`, `minecraft:chest_boat/rideable`
+- a player ties the mobs it leads to this one by sneaking and using it, as in Java Edition 1.21: `minecraft:zoglin/leashable_to`, `minecraft:boat/leashable_to`, `minecraft:chest_boat/leashable_to`, `minecraft:armadillo/leashable_to`, `minecraft:cat/leashable_to`, `minecraft:chicken/leashable_to`, `minecraft:cow/leashable_to`, `minecraft:donkey/leashable_to`, `minecraft:goat/leashable_to`, `minecraft:horse/leashable_to`, `minecraft:mooshroom/leashable_to`, `minecraft:mule/leashable_to` and 10 more
 - a player uses an item on the mob from 6 blocks, the eye to its box, 12 in creative, walls or not: the reach of BDS hits: `minecraft:bogged/interact`, `minecraft:drowned/spawn_egg_interaction`, `minecraft:husk/spawn_egg_interaction`, `minecraft:zoglin/spawn_egg_interaction`, `minecraft:zombie/spawn_egg_interaction`, `minecraft:zombie_pigman/spawn_egg_interaction`, `minecraft:zombie_villager_v2/spawn_egg_interaction`, `minecraft:chicken/ageable`, `minecraft:chicken/breedable`, `minecraft:chicken/spawn_egg_interaction`, `minecraft:cow/ageable`, `minecraft:cow/breedable` and 16 more
 - a player's hit within reach sends it along the player's look at its own speed (Java Edition) and makes it the player's: `minecraft:fireball/projectile`, `minecraft:small_fireball/projectile`
 - a potion without effects leaves its cloud's radius alone: `minecraft:area_effect_cloud`
-- a rider of a falling vehicle takes no fall damage: `minecraft:boat/rideable`, `minecraft:minecart/rideable`
+- a rider of a falling vehicle takes no fall damage: `minecraft:boat/rideable`, `minecraft:chest_boat/rideable`, `minecraft:minecart/rideable`
 - a rider's keys push a cart slower than 0.1 by 0.01 a tick, along its view: `minecraft:minecart/rideable`
 - a rocket lives 10 x (flight + 1) ticks plus two draws up to 5 and 6 (the three recorded ones, 31, 23 and 25 ticks at flight 1, are inside): `minecraft:fireworks_rocket`
 - a rocket with stars goes off when a block stops it, one without stays under it: `minecraft:fireworks_rocket`
 - a roll below its temper, out of max_temper, tames it (Java Edition): `minecraft:donkey/tamemount`, `minecraft:horse/tamemount`, `minecraft:mule/tamemount`, `minecraft:zombie_horse/tamemount`
 - a search every 200 to 400 ticks, the first within 200: `minecraft:rabbit/behavior.raid_garden`
+- a second hit of a player within 5 ticks breaks it into its item, a projectile at once; a creative hit leaves no stand; hits of mobs do nothing: `minecraft:armor_stand`
 - a second rocket in a glide starts the boost's count over and does not push harder: `minecraft:fireworks_rocket`
 - a shot plays crossbow.shoot: `minecraft:piglin/shooter`, `minecraft:pillager/shooter`
 - a steered pig ramps its speed up like a walking mob and jumps at a block it walks into: `minecraft:pig/behavior.controlled_by_player`
@@ -299,10 +304,10 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a targeting goal without a radius of its own uses the 48 blocks of follow_range, as the enderman's does its 64; the BDS bears never had a target beyond 16: `minecraft:polar_bear/follow_range`
 - a trap loaded from storage waits its whole time again: `minecraft:skeleton_horse/behavior.skeleton_horse_trap`
 - a use while a boost runs does nothing and costs nothing: `minecraft:pig/boostable`
-- a vehicle finds what it pushes 0.2 beside its box, once a tick: `minecraft:boat/pushable_by_entity`, `minecraft:command_block_minecart/pushable_by_entity`, `minecraft:minecart/pushable_by_entity`, `minecraft:tnt_minecart/pushable_by_entity`
-- a vehicle stops at and rests on every stackable actor, of another kind too: `minecraft:boat/is_stackable`, `minecraft:minecart/is_stackable`, `minecraft:tnt_minecart/is_stackable`
+- a vehicle finds what it pushes 0.2 beside its box, once a tick: `minecraft:boat/pushable_by_entity`, `minecraft:chest_boat/pushable_by_entity`, `minecraft:chest_minecart/pushable_by_entity`, `minecraft:command_block_minecart/pushable_by_entity`, `minecraft:hopper_minecart/pushable_by_entity`, `minecraft:minecart/pushable_by_entity`, `minecraft:tnt_minecart/pushable_by_entity`
+- a vehicle stops at and rests on every stackable actor, of another kind too: `minecraft:boat/is_stackable`, `minecraft:chest_boat/is_stackable`, `minecraft:chest_minecart/is_stackable`, `minecraft:hopper_minecart/is_stackable`, `minecraft:minecart/is_stackable`, `minecraft:tnt_minecart/is_stackable`
 - a wander keeps its height and turns by 45 degrees at a time from what is look_ahead in front: `minecraft:cod/behavior.swim_wander`, `minecraft:pufferfish/behavior.swim_wander`, `minecraft:salmon/behavior.swim_wander`, `minecraft:tropicalfish/behavior.swim_wander`
-- a waterfall holds no boat up: `minecraft:boat/buoyant`
+- a waterfall holds no boat up: `minecraft:boat/buoyant`, `minecraft:chest_boat/buoyant`
 - a waypoint more than a step up takes an ordinary 0.42 jump: `minecraft:rabbit/jump.dynamic`
 - a witch killed as it drinks never drops the potion: `minecraft:witch/behavior.drink_potion`
 - activation ranges are measured to a player's eyes: `minecraft:evocation_illager/behavior.summon_entity`
@@ -330,12 +335,13 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - food that calms a wild mount heals it with the same item: `minecraft:donkey/healable`, `minecraft:horse/healable`, `minecraft:mule/healable`, `minecraft:zombie_horse/healable`
 - frozen through it takes 5 freezing damage every 40 ticks (Minecraft Wiki): `minecraft:magma_cube/freezing_vulnerable`
 - has_container_open counts chests, barrels, furnaces and hoppers but not the player inventory or a crafting table; which screens BDS counts is not measured: `minecraft:piglin/behavior.nearest_attackable_target`
+- hoppers and droppers reach it in every block its box is in, one item each 8 ticks: `minecraft:chest_boat/inventory`, `minecraft:chest_minecart/inventory`, `minecraft:hopper_minecart/inventory`
 - horn data 0 to 3 from a goat that does not scream, 4 to 7 from one that does, at random each time: `minecraft:goat/behavior.ram_attack`
 - horn_break is played as a horn falls: `minecraft:goat/behavior.ram_attack`
 - horse armour gives the points and toughness the Minecraft Wiki lists: `minecraft:horse/equippable`, `minecraft:zombie_horse/equippable`
 - hovering: rises to a target above it and falls at 0.6 of its speed a tick, with Java Edition's numbers: `minecraft:blaze`
-- how deep a boat floats (0.65 of its height) and how fast it gets there: `minecraft:boat/buoyant`
-- how high a cart sits on a rail (1/16), the pull of a slope (0.0078 a tick), and the friction (0.96 kept empty, 0.997 ridden): `minecraft:command_block_minecart/rail_movement`, `minecraft:minecart/rail_movement`, `minecraft:tnt_minecart/rail_movement`
+- how deep a boat floats (0.65 of its height) and how fast it gets there: `minecraft:boat/buoyant`, `minecraft:chest_boat/buoyant`
+- how high a cart sits on a rail (1/16), the pull of a slope (0.0078 a tick), and the friction (0.96 kept empty, 0.997 ridden): `minecraft:chest_minecart/rail_movement`, `minecraft:command_block_minecart/rail_movement`, `minecraft:hopper_minecart/rail_movement`, `minecraft:minecart/rail_movement`, `minecraft:tnt_minecart/rail_movement`
 - inside a solid block it takes 1 suffocation damage every 10 ticks from the first tick on (Minecraft Wiki), while its air falls: `minecraft:cave_spider/breathable`, `minecraft:creeper/breathable`, `minecraft:enderman/breathable`, `minecraft:endermite/breathable`, `minecraft:magma_cube/breathable`, `minecraft:piglin/breathable`, `minecraft:piglin_brute/breathable`, `minecraft:silverfish/breathable`, `minecraft:slime/breathable`, `minecraft:spider/breathable`, `minecraft:bat/breathable`, `minecraft:chicken/breathable` and 6 more
 - instant effects act at half strength: `minecraft:area_effect_cloud`
 - is_snow_covered holds in a biome colder than 0.15 (every biome tagged spawns_white_rabbits is): `minecraft:rabbit/variant`
@@ -349,6 +355,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - it launches from the middle of the clicked face, just clear of a side or bottom face: `minecraft:fireworks_rocket`
 - it looks for a potion every 6 ticks (all four first drinks of the sweep fit it): `minecraft:witch/behavior.drink_potion`
 - it makes up its mind about its rider with a chance of 1 in 50 a tick, and runs up to 5 blocks for each turn (Java Edition): `minecraft:donkey/behavior.run_around_like_crazy`, `minecraft:horse/behavior.run_around_like_crazy`, `minecraft:mule/behavior.run_around_like_crazy`, `minecraft:zombie_horse/behavior.run_around_like_crazy`
+- it opens on use, a boat only sneaking, riding or when its seat is taken, with ContainerOpen naming the actor and the block it is in, and makes no sound: `minecraft:chest_boat/inventory`, `minecraft:chest_minecart/inventory`, `minecraft:hopper_minecart/inventory`
 - it picks the nearest matching mob and needs no line of sight: `minecraft:evocation_illager/behavior.send_event`
 - it plays `fang` as it rises, and names its evoker in OWNER: `minecraft:evocation_fang`
 - it sounds as the level sounds thunder and explode: `minecraft:lightning_bolt`
@@ -359,6 +366,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - it works blocks behind a wall one block thick, whatever the wall is made of: its rays pay no resistance (max_resistance 0): `minecraft:wind_charge_projectile/explode`
 - its actor data beyond the definition's box and flags: `minecraft:eye_of_ender_signal`
 - its angry filter also refuses a mob in its attack cooldown; here that only keeps the anger from spreading, because ending it would leave every fresh piglin harmless: which of the two BDS does is not measured: `minecraft:piglin/angry`
+- its button reads action.interact.opencontainer: `minecraft:chest_boat/inventory`, `minecraft:chest_minecart/inventory`, `minecraft:hopper_minecart/inventory`
 - its event runs after the impact damage and explodes it where it hit: `minecraft:fireball/explode`, `minecraft:fireball/projectile`, `minecraft:wither_skull/explode`, `minecraft:wither_skull/projectile`
 - its fireball starts 0.5 above its feet (the middle of its box plus the authored offset of -1.5), one block ahead: `minecraft:ghast/shooter`
 - its flight (drawn to 8 blocks above the throw), 80 ticks of life, one in five shattering, and LevelEvent 2003 for that: `minecraft:eye_of_ender_signal`
@@ -380,12 +388,13 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - mounts within sqrt((2 × its width)² + the mount's width) of the mount's feet, walking at its plain speed: `minecraft:drowned/behavior.find_mount`, `minecraft:husk/behavior.find_mount`, `minecraft:zombie/behavior.find_mount`, `minecraft:zombie_pigman/behavior.find_mount`
 - must_reach: a point counts when the ghast's box meets no block on the straight way, checked every block: `minecraft:ghast/behavior.float_wander`
 - needs mobGriefing: `minecraft:snow_golem/trail`
-- no push brings an actor beyond 1 block a tick: `minecraft:boat/pushable_by_entity`, `minecraft:command_block_minecart/pushable_by_entity`, `minecraft:minecart/pushable_by_entity`, `minecraft:tnt_minecart/pushable_by_entity`
+- no push brings an actor beyond 1 block a tick: `minecraft:boat/pushable_by_entity`, `minecraft:chest_boat/pushable_by_entity`, `minecraft:chest_minecart/pushable_by_entity`, `minecraft:command_block_minecart/pushable_by_entity`, `minecraft:hopper_minecart/pushable_by_entity`, `minecraft:minecart/pushable_by_entity`, `minecraft:tnt_minecart/pushable_by_entity`
 - no wind-up before the jump: `minecraft:goat/behavior.jump_to_block`
-- off rails a cart keeps half its speed on the ground and 0.95 in the air: `minecraft:command_block_minecart/rail_movement`, `minecraft:minecart/rail_movement`, `minecraft:tnt_minecart/rail_movement`
+- off rails a cart keeps half its speed on the ground and 0.95 in the air: `minecraft:chest_minecart/rail_movement`, `minecraft:command_block_minecart/rail_movement`, `minecraft:hopper_minecart/rail_movement`, `minecraft:minecart/rail_movement`, `minecraft:tnt_minecart/rail_movement`
 - one bite takes one growth stage off the crop, the last one the crop itself: `minecraft:rabbit/behavior.raid_garden`
 - one block at the feet, tried every tick: `minecraft:snow_golem/trail`
 - one block of water is deep enough, so fish may spawn in a ditch of their biome; the depth BDS asks for is not measured or tested: `minecraft:cod/spawn_rules`, `minecraft:glow_squid/spawn_rules`, `minecraft:pufferfish/spawn_rules`, `minecraft:salmon/spawn_rules`, `minecraft:squid/spawn_rules`, `minecraft:tropicalfish/spawn_rules`
+- one item each 8 ticks from the container a block and a half above its feet, else whole stacks from the ground 0.25 around its box: `minecraft:hopper_minecart/item_hopper`
 - one roll in 5 a tick starts a leap: `minecraft:cave_spider/behavior.leap_at_target`, `minecraft:spider/behavior.leap_at_target`
 - one search for a mount a second, each without one a failed attempt: `minecraft:drowned/behavior.find_mount`, `minecraft:husk/behavior.find_mount`, `minecraft:zombie/behavior.find_mount`, `minecraft:zombie_pigman/behavior.find_mount`
 - one thrower has 64 clouds at most: a limit of ours, more than a full inventory of potions leaves at once: `minecraft:area_effect_cloud`
@@ -414,7 +423,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - speed_modifier is added to the movement speed, so a drinking witch stands still: `minecraft:witch/behavior.drink_potion`
 - start_delay counted in ticks: `minecraft:drowned/behavior.find_mount`, `minecraft:husk/behavior.find_mount`, `minecraft:zombie/behavior.find_mount`, `minecraft:zombie_pigman/behavior.find_mount`
 - strokes, courses and chances are Java Edition's squid; no BDS squid is measured: `minecraft:glow_squid`, `minecraft:glow_squid/behavior.squid_dive`, `minecraft:glow_squid/behavior.squid_flee`, `minecraft:glow_squid/behavior.squid_idle`, `minecraft:glow_squid/behavior.squid_move_away_from_ground`, `minecraft:squid`, `minecraft:squid/behavior.squid_dive`, `minecraft:squid/behavior.squid_flee`, `minecraft:squid/behavior.squid_idle`, `minecraft:squid/behavior.squid_move_away_from_ground`
-- structural integrity: 10 lost a point of damage, 1 regained a tick, 10 ticks of rocking; a creative hit breaks it at once without an item: `minecraft:boat`, `minecraft:command_block_minecart`, `minecraft:minecart`, `minecraft:tnt_minecart`
+- structural integrity: 10 lost a point of damage, 1 regained a tick, 10 ticks of rocking; a creative hit breaks it at once without an item: `minecraft:boat`, `minecraft:chest_boat`, `minecraft:chest_minecart`, `minecraft:command_block_minecart`, `minecraft:hopper_minecart`, `minecraft:minecart`, `minecraft:tnt_minecart`
 - target_distance is measured to a player's eyes (it explains no weakness potion in 18 throws from 3 blocks): `minecraft:witch/shooter`
 - ten ticks of the held key charge a full jump, a tap gives 0.4 of it, and a key held longer keeps it full (Java Edition): `minecraft:donkey/can_power_jump`, `minecraft:horse/can_power_jump`, `minecraft:mule/can_power_jump`, `minecraft:skeleton_horse/can_power_jump`, `minecraft:zombie_horse/can_power_jump`
 - the 1.2 times its own velocity a leap adds is fitted to one leap: `minecraft:spider/behavior.leap_at_target`
@@ -427,7 +436,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the biome test is_snow_covered holds in a biome colder than 0.15: `minecraft:rabbit/spawn_rules`
 - the biome's temperature, not cooled by height: `minecraft:snow_golem/hurt_on_condition`, `minecraft:snow_golem/trail`
 - the blocks that snap a horn off (Java Edition's snaps_goat_horn tag): `minecraft:goat/behavior.ram_attack`
-- the bound on a report: 0.04 gained a tick, 0.9 kept on water and in the air, the block's friction on land, 0.05 blocks of slack; on dry ground the server's height counts: `minecraft:boat/rideable`
+- the bound on a report: 0.04 gained a tick, 0.9 kept on water and in the air, the block's friction on land, 0.05 blocks of slack; on dry ground the server's height counts: `minecraft:boat/rideable`, `minecraft:chest_boat/rideable`
 - the charge is aimed when the 20 tick wind-up ends and runs 1 block past that spot: `minecraft:goat/behavior.ram_attack`
 - the class's native spawn check: feet in water, no light rule: `minecraft:cod/spawn_rules`, `minecraft:glow_squid/spawn_rules`, `minecraft:pufferfish/spawn_rules`, `minecraft:salmon/spawn_rules`, `minecraft:squid/spawn_rules`, `minecraft:tropicalfish/spawn_rules`
 - the cloud looks for actors every 5 ticks (fits the first use, 6 ticks after the hit): `minecraft:area_effect_cloud`
@@ -457,13 +466,13 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the path to the prey is searched every 11 ticks: `minecraft:cat/behavior.ocelotattack`, `minecraft:ocelot/behavior.ocelotattack`
 - the position it reports is taken for the mount's feet: `minecraft:donkey/input_ground_controlled`, `minecraft:horse/input_ground_controlled`, `minecraft:mule/input_ground_controlled`, `minecraft:skeleton_horse/input_ground_controlled`, `minecraft:zombie_horse/input_ground_controlled`
 - the pull past 7 blocks and how the walk to the holder ranks and ends are ours (mobs.leads): `minecraft:zoglin/leashable`, `minecraft:armadillo/leashable`, `minecraft:cat/leashable`, `minecraft:chicken/leashable`, `minecraft:cow/leashable`, `minecraft:donkey/leashable`, `minecraft:goat/leashable`, `minecraft:horse/leashable`, `minecraft:mooshroom/leashable`, `minecraft:mule/leashable`, `minecraft:ocelot/leashable`, `minecraft:pig/leashable` and 8 more
-- the rail acts every tick the vehicle is on it: `minecraft:minecart/rail_sensor`, `minecraft:tnt_minecart/rail_sensor`
+- the rail acts every tick the vehicle is on it: `minecraft:hopper_minecart/rail_sensor`, `minecraft:minecart/rail_sensor`, `minecraft:tnt_minecart/rail_sensor`
 - the reload starts once the crossbow is loaded, so it shoots every 49 ticks: `minecraft:piglin/behavior.ranged_attack`, `minecraft:pillager/behavior.ranged_attack`
 - the rest between hops (jump_delay) counts from the landing: `minecraft:rabbit/jump.dynamic`, `minecraft:rabbit/movement.skip`
 - the rest is drawn uniformly, and starts again in full when the mob loads from storage: `minecraft:piglin/attack_cooldown`, `minecraft:hoglin/attack_cooldown`
 - the row animation advances pi/8 a tick: `minecraft:boat`
 - the saved tags are those of the public level format description; no BDS goat record is committed to compare with: `minecraft:goat/behavior.ram_attack`, `minecraft:goat/genetics`
-- the seat's turn is actor data 59 and 60: `minecraft:boat/rideable`
+- the seat's turn is actor data 59 and 60: `minecraft:boat/rideable`, `minecraft:chest_boat/rideable`
 - the skeleton a stray turns into does not keep its name: `minecraft:stray/nameable`
 - the smaller magma cubes a named one splits into have no name: `minecraft:magma_cube/nameable`
 - the smaller slimes a named one splits into have no name: `minecraft:slime/nameable`
@@ -480,8 +489,8 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the target is thrown at 0.8 x knockback_force blocks a tick (2 measured for 2.5); what knockback_height scales is unknown: `minecraft:goat/behavior.ram_attack`
 - the throw aims like a skeleton's shot, at the middle of the target's box and without spread: over 9 blocks it takes 11 ticks, BDS's slowest took 10: `minecraft:witch/shooter`
 - the time left and the span are saved under names of ours (BDS's TimeStamp is not understood): `minecraft:vex/timer`
-- the top speed 0.4 is the published default: `minecraft:command_block_minecart/rail_movement`, `minecraft:minecart/rail_movement`, `minecraft:tnt_minecart/rail_movement`
-- the variants of the cherry, pale oak and poplar boats (8 to 10); 0 to 7 are the numbers BDS's recipes give: `minecraft:boat`
+- the top speed 0.4 is the published default: `minecraft:chest_minecart/rail_movement`, `minecraft:command_block_minecart/rail_movement`, `minecraft:hopper_minecart/rail_movement`, `minecraft:minecart/rail_movement`, `minecraft:tnt_minecart/rail_movement`
+- the variants of the cherry, pale oak and poplar boats (8 to 10); 0 to 7 are the numbers BDS's recipes give: `minecraft:boat`, `minecraft:chest_boat`
 - the vertical push scales with the forward push (measured on the tadpole only): `minecraft:cod`, `minecraft:cod/movement.sway`, `minecraft:pufferfish`, `minecraft:pufferfish/movement.sway`, `minecraft:salmon`, `minecraft:salmon/movement.sway`, `minecraft:tropicalfish`, `minecraft:tropicalfish/movement.sway`
 - the water a block keeps (kelp, seagrass, a waterlogged block) counts as water for its breath and its motion: `minecraft:cod/breathable`, `minecraft:glow_squid/breathable`, `minecraft:nautilus/breathable`, `minecraft:pufferfish/breathable`, `minecraft:salmon/breathable`, `minecraft:squid/breathable`, `minecraft:tadpole/breathable`, `minecraft:tropicalfish/breathable`, `minecraft:bogged/breathable`, `minecraft:cave_spider/breathable`, `minecraft:creeper/breathable`, `minecraft:drowned/breathable` and 25 more
 - the weighted pulls are added as unit vectors: `minecraft:cod/flocking`, `minecraft:pufferfish/flocking`, `minecraft:salmon/flocking`, `minecraft:tropicalfish/flocking`
@@ -489,11 +498,13 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - throws by its preset alone, 0.43 up from the ground; whether BDS adds more is not measured: `minecraft:iron_golem/apply_knockback_rules`
 - tntExplosionDropDecay counts for it as for TNT: `minecraft:tnt_minecart/explode`
 - turns to its target while it shoots, else to its motion: `minecraft:ghast`
-- two carts meet once a tick when one is ahead of the other: they share their speed and keep a fifth of the difference, up to their top speed: `minecraft:command_block_minecart/pushable_by_entity`, `minecraft:minecart/pushable_by_entity`, `minecraft:tnt_minecart/pushable_by_entity`
+- two carts meet once a tick when one is ahead of the other: they share their speed and keep a fifth of the difference, up to their top speed: `minecraft:chest_minecart/pushable_by_entity`, `minecraft:command_block_minecart/pushable_by_entity`, `minecraft:hopper_minecart/pushable_by_entity`, `minecraft:minecart/pushable_by_entity`, `minecraft:tnt_minecart/pushable_by_entity`
+- using it: armour goes where it is worn, a shield to the off hand, anything else to the main hand, one item, and what was there comes back; an empty hand takes the piece the player looks at (feet 0.1 to 0.55, legs 0.4 to 1.2, chest 0.9 to 1.6, head above): `minecraft:armor_stand`
 - vexes appear at its feet's height, name it in OWNER, and are not bound to it otherwise: `minecraft:evocation_illager/behavior.summon_entity`
 - viewers are sent the armour in the body field of MobArmorEquipment: `minecraft:horse/equippable`, `minecraft:zombie_horse/equippable`
 - walks to a random point up to 16 blocks off on the target's side: `minecraft:iron_golem/behavior.move_towards_target`
 - was_last_hurt_by forgets a hurt after 100 ticks: `minecraft:armadillo/entity_sensor`
+- what it holds falls when it breaks, in creative too: `minecraft:chest_boat/inventory`, `minecraft:chest_minecart/inventory`, `minecraft:hopper_minecart/inventory`
 - which blocks it works: doors, trapdoors, fence gates, buttons, levers and lit candles its rays reach; not bells, chorus flowers or decorated pots: `minecraft:wind_charge_projectile/explode`
 - which spot of the search box is tried: random ones, 20 a cooldown: `minecraft:goat/behavior.jump_to_block`
 - whoever rides it or reaches it with a hit may open it: `minecraft:donkey/inventory`, `minecraft:horse/inventory`, `minecraft:mule/inventory`, `minecraft:zombie_horse/inventory`
@@ -530,7 +541,7 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 | panes_bars | 26 | 0 | 0 | 4 | 22 | 0 | 100.0% |
 | plants | 54 | 0 | 10 | 26 | 18 | 0 | 81.5% |
 | pressure_plates | 17 | 0 | 17 | 0 | 0 | 0 | 0.0% |
-| rails | 4 | 0 | 2 | 1 | 1 | 0 | 50.0% |
+| rails | 4 | 0 | 1 | 2 | 1 | 0 | 75.0% |
 | redstone | 39 | 0 | 15 | 6 | 18 | 0 | 61.5% |
 | saplings | 10 | 0 | 5 | 5 | 0 | 0 | 50.0% |
 | signs | 39 | 0 | 0 | 23 | 16 | 0 | 100.0% |
@@ -620,8 +631,7 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 
 **rails**
 
-- `minecraft:activator_rail`: hopper minecarts cannot spawn yet and command blocks are not implemented, so there is nothing of theirs to switch
-- `minecraft:detector_rail`: a comparator does not read what a minecart on it holds
+- `minecraft:activator_rail`: command blocks are not implemented, so it runs none in a minecart
 
 **redstone**
 
@@ -666,6 +676,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a brew ends without a result when its ingredient is taken out or replaced: `minecraft:brewing_stand`
 - a broken stand drops whole stacks, not random parts: `minecraft:brewing_stand`
 - a bucket takes no water out of it (Java Edition): `minecraft:kelp`, `minecraft:seagrass`
+- a comparator behind it reads the chest or hopper of the minecart on it, and 0 for one that carries nothing: `minecraft:detector_rail`
 - a comparator reads 1 + 14 * page / (pages - 1): `minecraft:lectern`
 - a comparator reads 1 to 8 by the turn, 0 when empty (minecraft.wiki): `minecraft:frame`, `minecraft:glow_frame`
 - a dropped box carries at most 256 KiB of contents, the rest falls beside it (decision 0089): `minecraft:black_shulker_box`, `minecraft:blue_shulker_box`, `minecraft:brown_shulker_box`, `minecraft:cyan_shulker_box`, `minecraft:gray_shulker_box`, `minecraft:green_shulker_box`, `minecraft:light_blue_shulker_box`, `minecraft:light_gray_shulker_box`, `minecraft:lime_shulker_box`, `minecraft:magenta_shulker_box`, `minecraft:orange_shulker_box`, `minecraft:pink_shulker_box` and 5 more
@@ -817,7 +828,7 @@ The family table and gaps below count sub-rows; top-level rows are counted in th
 | block_items | 1568 | 0 | 116 | 1072 | 334 | 46 | 92.4% |
 | buckets | 9 | 2 | 2 | 1 | 4 | 0 | 55.6% |
 | education | 121 | 0 | 0 | 0 | 0 | 121 | n/a |
-| entity_placers | 57 | 17 | 0 | 14 | 24 | 2 | 69.1% |
+| entity_placers | 57 | 3 | 0 | 28 | 24 | 2 | 94.5% |
 | food | 46 | 0 | 1 | 1 | 44 | 0 | 97.8% |
 | materials_misc | 40 | 0 | 0 | 0 | 40 | 0 | 100.0% |
 | melee_weapons | 17 | 0 | 1 | 0 | 16 | 0 | 94.1% |
@@ -835,12 +846,12 @@ Sub-rows by facet, most incomplete first (25 of 25):
 | block_placer | 1504 | 0 | 116 | 1078 | 143 | 167 | 91.3% |
 | spawn_egg | 91 | 0 | 40 | 46 | 4 | 1 | 55.6% |
 | bundle | 17 | 17 | 0 | 0 | 0 | 0 | 0.0% |
-| entity_placer | 33 | 17 | 0 | 14 | 0 | 2 | 45.2% |
 | durability | 83 | 0 | 11 | 3 | 67 | 2 | 86.4% |
 | kinetic_weapon | 7 | 0 | 7 | 0 | 0 | 0 | 0.0% |
 | piercing_weapon | 7 | 0 | 7 | 0 | 0 | 0 | 0.0% |
 | repairable | 7 | 7 | 0 | 0 | 0 | 0 | 0.0% |
 | bucket | 8 | 2 | 2 | 1 | 3 | 0 | 50.0% |
+| entity_placer | 33 | 3 | 0 | 28 | 0 | 2 | 90.3% |
 | compostable | 2 | 2 | 0 | 0 | 0 | 0 | 0.0% |
 | brush | 1 | 1 | 0 | 0 | 0 | 0 | 0.0% |
 | food | 40 | 0 | 1 | 0 | 39 | 0 | 97.5% |
@@ -881,7 +892,7 @@ Sub-rows by facet, most incomplete first (25 of 25):
 
 **entity_placers**
 
-- missing: `minecraft:acacia_chest_boat/entity_placer`, `minecraft:armor_stand/entity_placer`, `minecraft:bamboo_chest_raft/entity_placer`, `minecraft:birch_chest_boat/entity_placer`, `minecraft:boat/entity_placer`, `minecraft:cherry_chest_boat/entity_placer`, `minecraft:chest_boat/entity_placer`, `minecraft:chest_minecart/entity_placer`, `minecraft:dark_oak_chest_boat/entity_placer`, `minecraft:hopper_minecart/entity_placer`, `minecraft:jungle_chest_boat/entity_placer`, `minecraft:mangrove_chest_boat/entity_placer` and 5 more
+- missing: `minecraft:boat/entity_placer`, `minecraft:chest_boat/entity_placer`, `minecraft:painting/entity_placer`
 
 **food**
 
@@ -928,6 +939,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a click on farmland does nothing: BDS describes the stack with no block, but no click with it is captured: `minecraft:wheat/block_placer`, `minecraft:beetroot/block_placer`
 - a creative client makes boxes of up to 64 KiB (decision 0089): `minecraft:black_shulker_box/block_placer`, `minecraft:blue_shulker_box/block_placer`, `minecraft:brown_shulker_box/block_placer`, `minecraft:cyan_shulker_box/block_placer`, `minecraft:gray_shulker_box/block_placer`, `minecraft:green_shulker_box/block_placer`, `minecraft:light_blue_shulker_box/block_placer`, `minecraft:light_gray_shulker_box/block_placer`, `minecraft:lime_shulker_box/block_placer`, `minecraft:magenta_shulker_box/block_placer`, `minecraft:orange_shulker_box/block_placer`, `minecraft:pink_shulker_box/block_placer` and 5 more
 - a creative player gets a bucket for every fish, as in Java Edition: `minecraft:bucket/bucket`
+- a dispenser sets it down in front, turned as it fires: `minecraft:armor_stand/entity_placer`
 - a full face, mud, soul sand, honey or a hopper holds it (Java Edition): `minecraft:pointed_dripstone/block_placer`, `minecraft:sulfur_spike/block_placer`
 - a placed one is the tip, as BDS stores one the sweep set: `minecraft:pale_hanging_moss/block_placer`
 - a player's tipped arrow gives its potion's effect for an eighth of its time, as measured on a mob's: `minecraft:arrow/throwable`
@@ -945,7 +957,8 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - goes only onto a full face, mud, soul sand or kelp, at age 0; no click placing it is captured: `minecraft:kelp/block_placer`
 - goes where chorus stands in Java Edition; BDS is only measured refusing stone, grass and dust: `minecraft:chorus_flower/block_placer`, `minecraft:chorus_plant/block_placer`
 - instant effects act at half strength: `minecraft:lingering_potion/drink`
-- it goes in the middle of the clicked block, along the player's view, and off a wall beside it: `minecraft:acacia_boat/entity_placer`, `minecraft:bamboo_raft/entity_placer`, `minecraft:birch_boat/entity_placer`, `minecraft:cherry_boat/entity_placer`, `minecraft:dark_oak_boat/entity_placer`, `minecraft:jungle_boat/entity_placer`, `minecraft:mangrove_boat/entity_placer`, `minecraft:oak_boat/entity_placer`, `minecraft:pale_oak_boat/entity_placer`, `minecraft:poplar_boat/entity_placer`, `minecraft:spruce_boat/entity_placer`
+- it goes in the middle of the clicked block, along the player's view, and off a wall beside it: `minecraft:acacia_boat/entity_placer`, `minecraft:acacia_chest_boat/entity_placer`, `minecraft:bamboo_chest_raft/entity_placer`, `minecraft:bamboo_raft/entity_placer`, `minecraft:birch_boat/entity_placer`, `minecraft:birch_chest_boat/entity_placer`, `minecraft:cherry_boat/entity_placer`, `minecraft:cherry_chest_boat/entity_placer`, `minecraft:dark_oak_boat/entity_placer`, `minecraft:dark_oak_chest_boat/entity_placer`, `minecraft:jungle_boat/entity_placer`, `minecraft:jungle_chest_boat/entity_placer` and 10 more
+- it goes into the clicked block if that gives way, else beside it, not under a clicked ceiling, turned to the player in steps of 45 degrees, where neither blocks nor an actor are in the way: `minecraft:armor_stand/entity_placer`
 - its age is drawn like the measured one of cave vines (BDS gives one set at age 0 a random age: 5 to 10 in five reads): `minecraft:twisting_vines/block_placer`, `minecraft:weeping_vines/block_placer`
 - its arms and post follow the rule measured on walls; the wall sweeps leave the border block out: `minecraft:border_block/block_placer`
 - its sound (air, ground, heavy above 5 blocks) plays at the target's feet (Minecraft Wiki): `minecraft:mace/weapon`
@@ -1035,7 +1048,7 @@ One row per 1.26.51 packet: inbound packets are handled, outbound packets are se
 **bidirectional**
 
 - `ActorEventPacket`: sent for hurt, death, respawn and mob events; of the events a client sends only its bites while it eats or drinks reach its viewers, whether BDS passes them on is not measured (BDS itself sends an eating player none)
-- `ActorPickRequestPacket`: a pick with data of a chest boat or chest minecart adds its 27 slots as user data; unastar cannot spawn those actors, so the pick is ignored; the survival reach is not measured (the creative 14 blocks is used)
+- `ActorPickRequestPacket`: the survival reach is not measured (the creative 14 blocks is used)
 - `AnimatePacket`: client swings are relayed to nearby players (other client actions are not, as BDS); the server sends critical hits, waking and the swing of a tool used on a block, but not rowing
 - `BlockActorDataPacket`: sent for containers and jukeboxes (matching the BDS chest and jukebox captures); client edits such as signs are not handled
 - `BookEditPacket`: the attribute and full actor-data resend BDS sends on every use of a book on air is not sent (unastar's player actor data does not match BDS's whole list)

@@ -328,3 +328,62 @@ fn a_survival_pick_selects_the_egg_the_player_has_like_bds() {
         0,
     );
 }
+
+/// A pick with data of an empty chest minecart or chest boat gives the item
+/// BDS gave, its user data byte for byte; without data it gives a plain one.
+#[test]
+fn a_pick_with_data_carries_the_chest_like_bds() {
+    use unastar_data::actor_identifiers::ActorType;
+    for (identifier, actor) in [
+        ("minecraft:chest_minecart", ActorType::ChestMinecart),
+        ("minecraft:chest_boat", ActorType::ChestBoat),
+    ] {
+        let measured = &unastar_data::actor_picks::vanilla().items[&actor];
+        let bds = measured.data_user_data.as_deref().unwrap();
+        for with_data in [true, false] {
+            let mut pick = Pick::new(GameMode::Creative);
+            let carrier = pick.mob(identifier);
+            assert_eq!(pick.pick(carrier, with_data).len(), 3, "{identifier}");
+            let world = pick.server.ecs.world_mut();
+            let main = world
+                .get::<crate::entity::components::MainInventory>(pick.player)
+                .unwrap();
+            let stack = main.0.item(0).unwrap();
+            assert_eq!(stack.item_id(), measured.item);
+            if with_data {
+                assert_eq!(stack.nbt().map(|data| &data[..]), Some(bds));
+            } else {
+                assert!(stack.nbt().is_none());
+            }
+        }
+    }
+}
+
+/// What lies in the chest is in the picked item, too.
+#[test]
+fn a_pick_with_data_carries_what_is_in_the_chest() {
+    use crate::entity::mob::mounts::screen::{container_slots, store};
+    use crate::item::enchant::item_tag;
+    let mut pick = Pick::new(GameMode::Creative);
+    let id = pick.mob("minecraft:chest_minecart");
+    let world = pick.server.ecs.world_mut();
+    let (cart, ..) = picked_actor(world, id).unwrap();
+    let mut slots = container_slots(world, cart).unwrap();
+    let sticks = crate::server::game::world_stack(world, "minecraft:stick", 9).unwrap();
+    slots.set_item(4, sticks).unwrap();
+    store(world, cart, None, &slots);
+    pick.pick(id, true);
+    let world = pick.server.ecs.world_mut();
+    let main = world
+        .get::<crate::entity::components::MainInventory>(pick.player)
+        .unwrap();
+    let data = item_tag(main.0.item(0).unwrap()).unwrap();
+    let NBTTag::List(items) = &data.0["ChestItems"] else {
+        panic!("no ChestItems");
+    };
+    let NBTTag::Compound(item) = &items.0[4] else {
+        panic!("no item");
+    };
+    assert_eq!(item.0["Name"], NBTTag::String("minecraft:stick".into()));
+    assert_eq!(item.0["Count"], NBTTag::Byte(9u8.into()));
+}

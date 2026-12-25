@@ -987,19 +987,29 @@ of the complete timing/motion matrix.
 
 ### Boats and minecarts
 
-`src/entity/vehicle/` runs the boat, the minecart, the TNT minecart and the command block minecart (which
-runs no command yet). They come from their definitions as mobs do, but have no health, AI or living physics.
+`src/entity/vehicle/` runs the boats and minecarts, with a chest or hopper and without; the command block
+minecart runs no command yet. They come from their definitions as mobs do, but have no health, AI or living
+physics.
 
 - A boat floats, sinks over a downward bubble column by its definition's own events, carries two, and is
   steered by the first player in it, who takes the first seat from a mob. That client reports where the boat is; the server takes the report only where a
   boat could be, and otherwise corrects it ([decision 0101](../../docs/decisions/0101-bound-what-a-steering-client-reports-of-its-boat.md)).
 - Minecarts are moved by the server alone, on every rail shape. Powered rails drive and brake them, activator
   rails throw riders out and light TNT, detector rails feel them.
-- A vehicle has structural integrity instead of health and breaks into its item.
+- A vehicle has structural integrity instead of health and breaks into its item and what it holds.
+- The chest of a minecart or boat is the inventory of a mount (`src/entity/mob/mounts/{storage,screen}.rs`),
+  opened as a plain container. Hoppers, droppers and comparators reach it, and a hopper minecart fills itself
+  (`src/server/game/containers/actors.rs`).
 
 BDS 1.26.51 was measured for their spawn packets and for how they fall
-(`src/entity/mob/tests/vehicles.rs`). The other numbers are provisional and listed in the parity rows. Chest
-boats and chest and hopper minecarts are refused until actors can open an inventory.
+(`src/entity/mob/tests/vehicles.rs`). The other numbers are provisional and listed in the parity rows.
+
+### Armor stands
+
+`src/entity/mob/armor_stand/` is what an armor stand's definition does not say. It spawns, falls and is saved
+as a mob, but has no AI. A player gives it one item at a time and takes one back, by where it looks; sneaking,
+or a redstone signal, changes its pose. Two quick hits break it into its item, an explosion, `/kill` or fire
+leave only what it wore. Every item is in one place at any time: a use moves it in one step.
 
 ### Mob movement replication
 

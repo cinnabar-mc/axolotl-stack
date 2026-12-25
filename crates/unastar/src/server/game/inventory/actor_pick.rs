@@ -24,8 +24,8 @@
 //!   and `GuiDataPickItem` names it first (`item_name` from the table,
 //!   `item_effect_name` empty, the selected slot).
 //! - A pick with data gives the same item for mobs; for chest boats and chest
-//!   minecarts it adds the actor's contents as user data, which unastar does
-//!   not have: those picks are ignored.
+//!   minecarts it adds the actor's contents as user data, every slot of them,
+//!   and the lore `(+DATA)`.
 
 use std::collections::HashMap;
 
@@ -33,14 +33,19 @@ use bevy_ecs::prelude::*;
 use jolyne::valentine::ActorPickRequestPacket;
 use unastar_data::actor_identifiers::ActorType;
 use unastar_data::actor_picks::ActorPicks;
+use zuri_nbt::{NBTTag, tag};
 
 use crate::entity::components::{GameMode, Health, Position, RuntimeId};
-use crate::entity::mob::MobKind;
+use crate::entity::mob::{MobKind, gear};
 use crate::item::ItemStack;
+use crate::item::enchant::with_item_tag;
 use crate::registry::{ItemRegistry, item::ItemType};
 
 /// How far from the player an actor can be picked, feet to feet.
 pub const PICK_REACH: f64 = super::pick::CREATIVE_PICK_DISTANCE;
+
+/// The lore of an item that carries its actor's data.
+const DATA_LORE: &str = "(+DATA)";
 
 /// What a pick of one actor type gives.
 #[derive(Debug, Clone)]
@@ -49,7 +54,7 @@ pub struct PickedItem {
     aux: i16,
     /// The `GuiDataPickItem` name.
     pub name: String,
-    /// A pick with data adds the actor's own data (unsupported).
+    /// A pick with data adds the actor's own data.
     data_differs: bool,
 }
 
@@ -94,12 +99,25 @@ impl ActorPickItems {
     }
 }
 
-/// The actor type and feet position of the mob with unique id `unique_id`
-/// (unastar's actors use one id as unique and runtime id).
-fn picked_actor(world: &World, unique_id: i64) -> Option<(ActorType, glam::DVec3)> {
-    let mut query = world.try_query::<(&RuntimeId, &MobKind, &Position)>()?;
-    let (_, mob, position) = query.iter(world).find(|(id, ..)| id.0 == unique_id)?;
-    Some((ActorType::from_name(&mob.0.identifier)?, position.0))
+/// The mob with unique id `unique_id` (unastar's actors use one id as unique
+/// and runtime id), its type and the position of its feet.
+fn picked_actor(world: &World, unique_id: i64) -> Option<(Entity, ActorType, glam::DVec3)> {
+    let mut query = world.try_query::<(Entity, &RuntimeId, &MobKind, &Position)>()?;
+    let (actor, _, mob, position) = query.iter(world).find(|(_, id, ..)| id.0 == unique_id)?;
+    Some((actor, ActorType::from_name(&mob.0.identifier)?, position.0))
+}
+
+/// `stack` with what `actor` carries, as it is saved, and the lore that says
+/// so.
+fn with_contents(world: &World, actor: Entity, stack: &ItemStack) -> ItemStack {
+    let mut tags: HashMap<String, NBTTag> = gear::persist::save_inventory(world, actor)
+        .into_iter()
+        .map(|(name, value)| (name.to_owned(), value))
+        .collect();
+    let lore = tag::List(vec![NBTTag::String(DATA_LORE.into())]);
+    let display = tag::Compound::builder().with_list("Lore", lore).build();
+    tags.insert("display".to_owned(), NBTTag::Compound(display));
+    with_item_tag(stack, tags.into())
 }
 
 /// The item a valid actor pick selects and its `GuiDataPickItem` name, or
@@ -117,18 +135,18 @@ pub(super) fn picked_item(
     {
         return None;
     }
-    let (actor, at) = picked_actor(world, pk.actor_id)?;
+    let (picked, actor, at) = picked_actor(world, pk.actor_id)?;
     // A player's position is its eye; the reach is measured feet to feet.
     let feet = world.get::<Position>(entity)?.0 - glam::DVec3::Y * crate::entity::PLAYER_EYE_HEIGHT;
     if !feet.is_finite() || feet.distance(at) > PICK_REACH {
         return None;
     }
-    let picked = world.get_resource::<ActorPickItems>()?.get(actor)?;
-    if pk.with_data && picked.data_differs {
-        return None;
+    let row = world.get_resource::<ActorPickItems>()?.get(actor)?;
+    let mut stack = ItemStack::new(row.item.clone(), 1).with_damage(row.aux);
+    if pk.with_data && row.data_differs {
+        stack = with_contents(world, picked, &stack);
     }
-    let stack = ItemStack::new(picked.item.clone(), 1).with_damage(picked.aux);
-    Some((stack, picked.name.clone()))
+    Some((stack, row.name.clone()))
 }
 
 #[cfg(test)]

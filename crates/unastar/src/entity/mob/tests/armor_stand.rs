@@ -528,3 +528,17 @@ fn a_stand_stays_where_it_is() {
     a.ticks(10);
     assert_eq!(pose(&mut a, stand), POSES - 1, "a lever beside it");
 }
+
+/// Its definition's `minecraft:hurt_on_condition`, with a health of 6; and a
+/// `minecraft:knockback_resistance` of 1: no hit moves it.
+#[test]
+fn a_stand_burns_in_lava_and_is_not_knocked_back() {
+    let (mut a, stand) = standing(13);
+    let player = a.player;
+    crate::entity::mob::combat::player_attack(a.world(), player, stand, &Default::default());
+    a.ticks(8);
+    assert!(a.feet(stand).distance(AT) < 1e-6);
+    a.set_block(AT.floor().as_ivec3(), "minecraft:lava");
+    a.ticks(5);
+    assert!(!exists(&mut a, stand));
+}
