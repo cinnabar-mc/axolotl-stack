@@ -133,9 +133,12 @@ def clicks() -> None:
 
 
 def picks() -> None:
-    same, differ, sources = both('picks')
-    if differ:
-        raise SystemExit(f'the runs differ: {json.dumps(differ)[:2000]}')
+    sources = runs('picks')
+    # BDS gives cave vines a random age as they are placed.
+    same, other = ({block: json.loads(re.sub(r'growing_plant_age=\d+', 'growing_plant_age=any', json.dumps(found))) for block, found in all_rows(path).items()}
+                   for path in sources)
+    if differ := {block: [found, other.get(block)] for block, found in same.items() if other.get(block) != found} or same.keys() ^ other.keys():
+        raise SystemExit(f'the runs differ: {str(differ)[:2000]}')
     # The answer to one pick: what lands in the first slot of an empty inventory. Anything else is worth stopping for.
     def answer(block: str, found: list) -> dict | None:
         if not found:

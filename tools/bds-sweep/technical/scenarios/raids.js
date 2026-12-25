@@ -1,7 +1,8 @@
 // For the raid lane: a village of three beds, three villagers and a bell, and a player in it who gets Bad Omen: what of a
 // raid comes when, who rings the bell, where the villagers go. Every wave is killed 200 ticks after it came, half of it at
-// 160. `SPAWNING=off` turns doMobSpawning off. MODE join: others are summoned during the first wave and left alive; away: the player is 600 blocks off for a minute
-// during the second wave; restart: the server stops during the second wave; bell: no raid, only the bell and a pillager.
+// 160. `SPAWNING=off` turns doMobSpawning off. MODE join: others are summoned during the first wave and left alive; away:
+// the player is 600 blocks off for a minute during the second wave; restart: the server stops during the second wave;
+// bell: no raid, only the bell and a pillager.
 import { bed, villager } from './village.js';
 import { shared } from './shared.js';
 
@@ -68,10 +69,13 @@ export const scenarios = {
         2300: (c) => (c.guest.remove(), c.note('event', 'the pillager is gone')),
       } : { 300: (c) => (c.run(`effect ${P} bad_omen 6000 0`), c.note('event', 'bad omen')) }),
     },
+    over: (c) => c.over,
     each(c, t) {
       const raiders = tell(c, t);
       if (!raiders || mode === 'bell' || !c.came) return;
       const since = t - c.came;
+      // Over for good: no wave for a minute and a quarter.
+      if (mode !== 'away' && since > 1500 && !raiders.length) c.over = true;
       if (since === 0) {
         c.wave = (c.wave ?? 0) + 1;
         c.note('wave', c.wave);

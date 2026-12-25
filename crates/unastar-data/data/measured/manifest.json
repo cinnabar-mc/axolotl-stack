@@ -7894,9 +7894,19 @@
      "sha256": "a07a85a2d82a3672e35f4d6a2280a56eb0080d93dac7ca65375cd26455b08e54"
     },
     {
+     "path": "technical/vehicle_hits.json",
+     "rows": 25,
+     "sha256": "01c9a49bba6ad177673cf8d42a21484a3d24bc3e65643e93fb5bd60b37b3c580"
+    },
+    {
      "path": "technical/vehicle_spawns.json",
      "rows": 52,
      "sha256": "2915bd2efe378912b711b8f94d23aed0234e6f5e858caa138a4951da7370e95a"
+    },
+    {
+     "path": "technical/vehicle_sums.json",
+     "rows": 112,
+     "sha256": "997feba77e7224e2c72bd57202a3b6809a16bbc1620e9df33a26e166ceef2598"
     },
     {
      "path": "technical/village_player.json",
@@ -7904,8 +7914,8 @@
      "sha256": "94dee211d4aebc46356179d4a4034455f3220d9f3e3f02b808e033957f685cdb"
     }
    ],
-   "harness": "tools/bds-sweep (technical.py) at 8b4d6eedc273d0c98f2e4795c8515ada49f58d05",
-   "method": "areas: the same in ticking areas without a player, in each dimension // away: a place with every kind of timed work whose player leaves at tick 130 (to 9 or 60 chunks away, or not at all) and is back at 330 // boat_reports: a client that reports its boat 0.05 to 2 blocks from the server's place, at rest and rowing, on water and stone; and the corrections it gets // boat_spots: a boat summoned at 44 spots of a block, beside walls and above the floor // boats: a client rows a boat on water, land, stone and three ices by keys and paddles, 80 inputs each: place, speed and yaw by the number of inputs (boat_model.py), the vehicle corrections of two trials // border: a hopper line, a minecart, an item and a flying machine crossing out of the chunks that tick at x 16; the far side joins at tick 350 // carts: empty and ridden minecarts over powered, unpowered and detector rails, slopes, a curve, off the end, over an edge and pushed, tick by tick // chunks: the order of command blocks in 5 x 5 chunks of a ticking area, each tick // chunks_player: the same in 7 x 7 chunks around a player, who moves two chunks at tick 80 // distance: the first tick each kind of work showed in a chunk, by its distance from the player (simulation distance 4) // entities: the order of command block minecarts, while others are made, killed, moved and leave the area // flyers: a one-way flying machine in six directions, slime and honey, both phases // hoppers: hoppers over, under, beside and facing containers, blocks and minecarts, locked at ten phases // order: seven instruments at different points of a tick (script, tick function, command blocks in three chunks, command block minecarts) note the first tick they see each change; values are the script's tick counter // order_player: the same instruments watch what a player places, breaks, drops and opens // order_redstone: the same instruments watch redstone components; each gives a circuit its input on both phases of the clock // order_ticks: still water woken for the tick a cell beside it is cleared by a piston (block actor) or by TNT a circuit lights // races: two pistons pushing a stone and a dirt into one gap in the same tick, by axis, building order and power order // random_ticks: what 16 x 16 bare farmland lost in moisture (and cells turned to dirt) in 100 ticks at speed 40, by the chunk's highest sub-chunk and the field's own // restart: the same place as away, the server stopped at tick 63 of the first session and started again // riders: mobs put on mounts with the ride component: the seat, whether the mount took them, their feet against the mount's; wire: the seat a viewer is sent (actor data key 56) // rights: commands of two clients without an XUID after /op, permission requests, /deop, leaving and coming back; scheduled functions of an operator that is deopped or gone // shape: the chunks that tick around a player as rows dz: first..last dx, at six simulation distances (one session each), from the middle and the corner of its chunk and one chunk further // tnt_carts: TNT minecarts dropped from 1 to 10 blocks, driven into obsidian, over an activator rail, in fire and lava, hurt, killed and beside an explosion // trading: a fletcher and one customer: every trade screen (UpdateTrade data) and every answer to a request, what the customer carries, its experience // vehicle_spawns: where /summon puts boats, minecarts, a pig and an armor stand, and what /kill leaves of them // village_player: whether a villager with a bed and a fletching table beside it takes the trade (profession 4), by how far away the player stands; four villages a session",
+   "harness": "tools/bds-sweep (technical.py) at e88b0de5503af036995f9a7655cb745fbfc8f3df",
+   "method": "areas: the same in ticking areas without a player, in each dimension // away: a place with every kind of timed work whose player leaves at tick 130 (to 9 or 60 chunks away, or not at all) and is back at 330 // boat_reports: a client that reports its boat 0.05 to 2 blocks from the server's place, at rest and rowing, on water and stone; and the corrections it gets // boat_spots: a boat summoned at 44 spots of a block, beside walls and above the floor // boats: a client rows a boat on water, land, stone and three ices by keys and paddles, 80 inputs each: place, speed and yaw by the number of inputs (boat_model.py), the vehicle corrections of two trials // border: a hopper line, a minecart, an item and a flying machine crossing out of the chunks that tick at x 16; the far side joins at tick 350 // carts: empty and ridden minecarts over powered, unpowered and detector rails, slopes, a curve, off the end, over an edge and pushed, tick by tick // chunks: the order of command blocks in 5 x 5 chunks of a ticking area, each tick // chunks_player: the same in 7 x 7 chunks around a player, who moves two chunks at tick 80 // distance: the first tick each kind of work showed in a chunk, by its distance from the player (simulation distance 4) // entities: the order of command block minecarts, while others are made, killed, moved and leave the area // flyers: a one-way flying machine in six directions, slime and honey, both phases // hoppers: hoppers over, under, beside and facing containers, blocks and minecarts, locked at ten phases // order: seven instruments at different points of a tick (script, tick function, command blocks in three chunks, command block minecarts) note the first tick they see each change; values are the script's tick counter // order_player: the same instruments watch what a player places, breaks, drops and opens // order_redstone: the same instruments watch redstone components; each gives a circuit its input on both phases of the clock // order_ticks: still water woken for the tick a cell beside it is cleared by a piston (block actor) or by TNT a circuit lights // races: two pistons pushing a stone and a dirt into one gap in the same tick, by axis, building order and power order // random_ticks: what 16 x 16 bare farmland lost in moisture (and cells turned to dirt) in 100 ticks at speed 40, by the chunk's highest sub-chunk and the field's own // restart: the same place as away, the server stopped at tick 63 of the first session and started again // riders: mobs put on mounts with the ride component: the seat, whether the mount took them, their feet against the mount's; wire: the seat a viewer is sent (actor data key 56) // rights: commands of two clients without an XUID after /op, permission requests, /deop, leaving and coming back; scheduled functions of an operator that is deopped or gone // shape: the chunks that tick around a player as rows dz: first..last dx, at six simulation distances (one session each), from the middle and the corner of its chunk and one chunk further // tnt_carts: TNT minecarts dropped from 1 to 10 blocks, driven into obsidian, over an activator rail, in fire and lava, hurt, killed and beside an explosion // trading: a fletcher and one customer: every trade screen (UpdateTrade data) and every answer to a request, what the customer carries, its experience // vehicle_hits: a survival player hits boats and minecarts by hand, sword and axe at several paces, and in creative: when they break, what drops // vehicle_spawns: where /summon puts boats, minecarts, a pig and an armor stand, and what /kill leaves of them // vehicle_sums: blows of known strength at known ticks on every boat and minecart, without a player: at which blow one breaks // village_player: whether a villager with a bed and a fletching table beside it takes the trade (profession 4), by how far away the player stands; four villages a session",
    "source": "bds_sweep",
    "sweeps": [
     {
@@ -8117,12 +8127,28 @@
      "items": 3
     },
     {
+     "dir": "vehicle_hits-20261225T070258Z",
+     "items": 25
+    },
+    {
+     "dir": "vehicle_hits-20261225T070643Z",
+     "items": 25
+    },
+    {
      "dir": "vehicle_spawns-20261225T061616Z",
      "items": 52
     },
     {
      "dir": "vehicle_spawns-20261225T061627Z",
      "items": 52
+    },
+    {
+     "dir": "vehicle_sums-20261225T072047Z",
+     "items": 112
+    },
+    {
+     "dir": "vehicle_sums-20261225T072201Z",
+     "items": 112
     }
    ]
   }

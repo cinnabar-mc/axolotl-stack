@@ -41,6 +41,6 @@ const fall = (vehicle, rider, h, shift = 0) => {
     },
   };
 };
-for (const vehicle of ['boat', 'minecart', undefined]) for (const rider of ['pig', 'husk']) for (const h of [5, 10, 20]) fall(vehicle, rider, h);
+for (const vehicle of ['boat', 'minecart', undefined]) for (const rider of ['husk', 'pig']) for (const h of [5, 10, 20]) fall(vehicle, rider, h);
 let shift = 112;
 for (const vehicle of ['boat', 'minecart', undefined]) for (const h of [5, 10, 20]) (fall(vehicle, 'player', h, shift), (shift += 112));

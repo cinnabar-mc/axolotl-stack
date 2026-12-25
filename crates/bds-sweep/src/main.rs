@@ -200,6 +200,11 @@ struct Args {
     /// Record both packet directions (login included) to DIR/packets.jsonl.
     #[arg(long)]
     capture_dir: Option<PathBuf>,
+    /// Connect from this local address. BDS holds back a second login from
+    /// one address; on Windows and Linux all of 127.0.0.0/8 is the machine
+    /// itself.
+    #[arg(long, requires = "capture_dir")]
+    from: Option<std::net::IpAddr>,
     /// Log in with this identity UUID (a random one otherwise), so a
     /// rejoining player keeps its saved data.
     #[arg(long)]
@@ -3423,7 +3428,8 @@ async fn connect_and_play(
     let session = async {
         if let Some(recorder) = &recorder {
             let (play, game) = tokio::time::timeout(Duration::from_secs(args.timeout), async {
-                let transport = recording::connect(args.addr, recorder.clone()).await?;
+                let local = args.from.map(|ip| SocketAddr::new(ip, 0));
+                let transport = recording::connect_from(args.addr, local, recorder.clone()).await?;
                 let stream = BedrockStream::<Handshake, Client, _>::from_transport(
                     transport,
                     ClientConfig::default(),

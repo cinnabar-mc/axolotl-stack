@@ -364,6 +364,42 @@ braked) and is used up later, so a cart runs at 0.4 long after its last powered 
 - A push (0.5 or 1.5) adds to the speed like a rail does: the first moves are 0.4, the rest is used up later.
 - Against a block it stops with its side 0.01 before it (0.49 from its middle) and does not bounce.
 
+### V3. Punching boats and minecarts
+
+[`vehicle_sums`: blows of known strength at known ticks, from a script; `vehicle_hits`: a survival player hits one by hand every 5, 12, 20, 30 and
+45 ticks, and every 12 with a sword or an axe; what a client is sent of it]
+
+Every boat and minecart starts with **40** and breaks at 0 or below.
+
+| | Boats, chest boats | Minecarts of every kind |
+|---|---|---|
+| a blow takes | 10 × its damage | 8 × its damage |
+| it mends | 1 a tick, up to 40, in the tick of the blow already | 1 a tick, only while it has less than 20 |
+| blows of 1 every tick, every 2, every 5 | breaks at the 5th, 5th, 7th | at the 6th, 6th, 8th |
+| every 8, every 9 | at the 16th, 31st | never |
+| every 10 or slower | never | never: it stays between 12 and 20 |
+| one blow of 4, of 5 | breaks, breaks | stands, breaks |
+
+- What is left goes to the client as actor data 1, a count from 9 down to 0 after each blow as 11, and 12 changes its sign with every blow.
+- So a sword or an axe breaks either with one blow, only a wooden axe needs two for a minecart; by hand a boat has to be hit more than twice a second.
+- Broken in survival it leaves itself as one item (`oak_boat`, `minecart`); in creative one blow does it and nothing is left.
+
+Ours (#172, `vehicle/damage.rs`) is right for boats, and treats minecarts like them: they need 8 instead of 10, and mending only under 20.
+
+### V4. Falling in a boat or a minecart
+
+[`vehicle_falls`]
+
+A husk, a pig and a survival player dropped from 5, 10 and 20 blocks, the floor taken from under them:
+
+| | in a boat | in a minecart | alone |
+|---|---|---|---|
+| loses health | never | never | 2, 7 and 16 of 20 (a pig of 10 dies from 20) |
+| the vehicle | stays whole | stays whole | |
+| lands after (5, 10, 20 blocks) | 17, 24 and 36 ticks | 16, 23 and 33 ticks | 12, 17 and 24 ticks |
+
+The rider stays seated. A TNT minecart is the exception, by itself: from 4 blocks on it goes off (V5).
+
 ### V5. TNT minecarts
 
 [`tnt_carts`, two runs]

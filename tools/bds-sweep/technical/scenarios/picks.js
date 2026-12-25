@@ -12,9 +12,11 @@ const CELL = [0, 0, 2];
 const FLOORS = ['stone', 'grass_block', 'farmland', 'sand', 'soul_sand', 'end_stone', 'redstone_block'];
 // What stands on or hangs from another side than its first state says.
 const STATES = { wall_banner: ' ["facing_direction"=2]' };
+// What only stays lit, or unlit, over power.
+const POWERED = ['lit_redstone_lamp', 'unlit_redstone_torch', 'powered_repeater'];
 const is = (c, block) => c.describe(CELL).split('[')[0] === block;
 const lay = (c, block, floor) => {
-  c.fill([-1, 0, 2], [1, 2, 3], 'stone');
+  c.fill([-2, 0, 1], [2, 2, 1], 'air').fill([-1, 0, 2], [1, 2, 3], 'stone');
   c.run(`setblock ${c.text(CELL)} air`, false);
   c.run(`setblock ${c.text([0, -1, 2])} ${floor}`, false);
   try {
@@ -50,8 +52,8 @@ const scenarios = shifts('picks', shared.blocks, LENGTH, (c) => c.fill([-2, -1, 
   if (k === 0) {
     sweep(c);
     empty(c, player);
-    c.floor = 0;
-    lay(c, block, FLOORS[0]);
+    c.floor = POWERED.includes(block) ? FLOORS.length - 1 : 0;
+    lay(c, block, FLOORS[c.floor]);
   }
   // A block that does not stand is tried on the next floor.
   if (k > 0 && k < 7 && !c.how.startsWith('refused') && !is(c, block) && c.floor + 1 < FLOORS.length) lay(c, block, FLOORS[++c.floor]);
