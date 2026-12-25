@@ -110,7 +110,7 @@ use content::Content;
 pub(crate) use growth::pollinate;
 pub use inventory::RequestIdAssignments;
 pub(crate) use inventory::actor_pick::ActorPickItems;
-pub(crate) use inventory::stations::StationRules;
+pub(crate) use inventory::stations::{StationRules, repair::Repairs};
 pub(crate) use inventory::{
     FatalInventoryRequest, close_block_window, close_every_window, send_armour_slot, send_offhand,
     send_window,
