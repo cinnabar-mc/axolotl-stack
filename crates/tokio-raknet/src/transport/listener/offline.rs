@@ -79,6 +79,12 @@ const RAKNET_UDP_HEADER_SIZE: usize = 28;
 /// `limitConnectionFrequencyFromTheSameIP` uses 100 ms and is off by default).
 const MOJANG_SAME_IP_WINDOW: Duration = Duration::from_millis(50);
 
+/// Messages an accepted stream may leave unread. The bytes they hold are
+/// bounded by `RaknetListenerConfig::max_inbound_bytes`, so this only has to
+/// outlast an application that pauses reading: a Bedrock client sends about
+/// 20 messages a second.
+const LISTENER_RECEIVE_QUEUE: usize = 1024;
+
 /// RakNet `UNASSIGNED_RAKNET_GUID`; Request2 GUID lookups skip it.
 const UNASSIGNED_RAKNET_GUID: u64 = u64::MAX;
 
@@ -266,8 +272,9 @@ fn insert_session(
         },
     );
 
-    let (tx, rx) =
-        mpsc::channel::<Result<crate::transport::ReceivedMessage, crate::RaknetError>>(128);
+    let (tx, rx) = mpsc::channel::<Result<crate::transport::ReceivedMessage, crate::RaknetError>>(
+        LISTENER_RECEIVE_QUEUE,
+    );
     let sess_config = server_session_config(config);
     let managed = ManagedSession::with_config(peer, mtu as usize, now, sess_config);
     sessions.insert(
