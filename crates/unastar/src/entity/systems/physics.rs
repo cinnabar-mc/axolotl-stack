@@ -40,6 +40,12 @@ pub trait BlockSource {
 
     /// Registry used to resolve runtime IDs.
     fn registry(&self) -> &BlockRegistry;
+
+    /// The light at `pos` by day: the brighter of the block light and the
+    /// undarkened sky light. `None` for a source that has no light.
+    fn brightness_at(&self, _pos: IVec3) -> Option<u8> {
+        None
+    }
 }
 
 /// Block sources that also read the second block layer, where a
@@ -112,6 +118,12 @@ impl BlockSource for World {
 
     fn registry(&self) -> &BlockRegistry {
         &self.resource::<BlockRegistryResource>().0
+    }
+
+    fn brightness_at(&self, pos: IVec3) -> Option<u8> {
+        use crate::world::light::{WorldLight, brightness_with_darken};
+        self.contains_resource::<WorldLight>()
+            .then(|| brightness_with_darken(self, pos, 0))
     }
 }
 
@@ -430,8 +442,8 @@ fn item_flotation(
 }
 
 /// Plants that stand only in water. BDS keeps their water in the second
-/// block layer; the Bedrock-style generator (`builtin::aquatic`) writes them
-/// without it, so they count as water themselves.
+/// block layer; worlds the Bedrock-style generator made before it did so too
+/// have them without it, so they count as water themselves.
 const WATER_PLANTS: [BlockId; 2] = [BlockId::KELP, BlockId::SEAGRASS];
 
 /// The liquid that fills the cell at `pos` for a living body: the block

@@ -24,18 +24,31 @@
 //!
 //! BDS applies a few of these a tick or two later (walls, carpets,
 //! lanterns); unastar applies them in the same tick, so the state after the
-//! change settles is the same.
+//! change settles is the same. Live coral ([`coral`]) and scaffolding
+//! ([`scaffold`]) wait for their measured tick ([`check_due`]).
 
 use std::collections::VecDeque;
 
 use bevy_ecs::prelude::World;
 use glam::IVec3;
 
+use super::falling::impact::Impact;
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
+use crate::registry::block::{BlockEntry, BlockId};
+use crate::world::chunk::blocks::AIR;
 
+pub(crate) mod coral;
+#[cfg(test)]
+mod generated_tests;
+#[cfg(test)]
+mod live_tests;
+pub(crate) mod plants;
 pub(crate) mod rails;
+pub(crate) mod scaffold;
 pub(crate) mod shape;
+pub(crate) mod spikes;
+pub(crate) mod stepped;
 pub(crate) mod support;
 #[cfg(test)]
 pub(crate) mod tests;
@@ -214,7 +227,13 @@ fn react(blocks: &impl BlockSource, pos: IVec3, state: u32, update: Update) -> R
     if !support::stays_after(blocks, pos, entry, state, check) {
         return Reaction::Pop;
     }
-    let shaped = shape::shaped(blocks, pos, entry, state);
+    let shaped = match update {
+        Update::Placed if plants::kept_as_set(entry) => state,
+        Update::Placed if entry.block_id() == BlockId::SCAFFOLDING => {
+            scaffold::set(blocks, pos, entry, state)
+        }
+        _ => shape::shaped(blocks, pos, entry, state),
+    };
     if shaped == state {
         Reaction::Keep
     } else {
@@ -223,26 +242,63 @@ fn react(blocks: &impl BlockSource, pos: IVec3, state: u32, update: Update) -> R
 }
 
 /// The live world: writes go through the chunk store and reach viewers;
-/// pops break the block with particles and drops.
-struct Live<'w>(&'w mut World);
+/// pops break the block with particles and drops, and a hanging spike falls.
+struct Live<'w> {
+    world: &'w mut World,
+    /// The column of a spike that is falling, taken apart from its root down:
+    /// where its next segment is, and how many went already.
+    falling_spike: Option<(IVec3, u32)>,
+    /// The cells whose block went, in order.
+    popped: Vec<IVec3>,
+}
+
+/// Segments of a hanging column that fall in one go; the rest follow a tick
+/// later, so a column as tall as the world does not become actors at once.
+const MAX_FALLING_SEGMENTS: u32 = 64;
 
 impl BlockSource for Live<'_> {
     fn block_at(&self, pos: IVec3) -> Option<u32> {
-        self.0.block_at(pos)
+        self.world.block_at(pos)
     }
 
     fn registry(&self) -> &BlockRegistry {
-        self.0.registry()
+        self.world.registry()
+    }
+
+    fn brightness_at(&self, pos: IVec3) -> Option<u8> {
+        self.world.brightness_at(pos)
     }
 }
 
 impl UpdateTarget for Live<'_> {
     fn write(&mut self, pos: IVec3, state: u32) {
-        super::blocks::write_block(self.0, pos, state, false);
+        super::blocks::write_block(self.world, pos, state, false);
     }
 
     fn pop(&mut self, pos: IVec3, state: u32) {
-        super::blocks::pop_block(self.0, pos, state);
+        let hanging_tip = self
+            .registry()
+            .get_by_runtime_id(state)
+            .filter(|entry| spikes::is_spike(entry) && spikes::hangs(entry, state))
+            .map(|entry| spikes::is_tip(entry, state));
+        let Some(is_tip) = hanging_tip else {
+            super::blocks::pop_unheld_block(self.world, pos, state);
+            self.popped.push(pos);
+            return;
+        };
+        let above = match self.falling_spike {
+            Some((next, above)) if next == pos => above,
+            _ => 0,
+        };
+        if above >= MAX_FALLING_SEGMENTS {
+            super::block_use::schedule(self.world, pos, 1);
+            return;
+        }
+        self.popped.push(pos);
+        self.falling_spike = Some((pos - IVec3::Y, above + 1));
+        let impact = is_tip.then(|| Impact::of_spike(above + 1, pos));
+        super::blocks::write_block(self.world, pos, *AIR, false);
+        super::falling::spawn_falling(self.world, pos, state, impact);
     }
 }
 
@@ -255,7 +311,36 @@ pub(crate) fn world_changed(world: &mut World, pos: IVec3, placed: bool) {
     {
         return;
     }
-    changed(&mut Live(world), pos, placed);
-    super::block_use::coral_changed(world, pos, placed);
+    let mut live = Live {
+        world: &mut *world,
+        falling_spike: None,
+        popped: Vec::new(),
+    };
+    changed(&mut live, pos, placed);
+    let popped = live.popped;
+    settle(world, pos, placed);
+    for pos in popped {
+        settle(world, pos, false);
+    }
+}
+
+/// Tell what waits for a tick of its own of the change at `pos` (`placed`: a
+/// block was set there): the coral, the scaffolding, a dripleaf and the liquids
+/// beside it. Every cell whose block goes needs this, also the ones a block
+/// update pops.
+pub(crate) fn settle(world: &mut World, pos: IVec3, placed: bool) {
+    coral::changed(world, pos, placed);
+    scaffold::changed(world, pos);
+    stepped::changed(world, pos);
     super::liquids::note_change(world, pos);
+}
+
+/// The check planned for `pos`, where `state` of `entry` stands, is due
+/// (`super::block_use::schedule`). Whether the block is of a kind that has
+/// such checks here.
+pub(crate) fn check_due(world: &mut World, pos: IVec3, entry: &BlockEntry, state: u32) -> bool {
+    coral::check(world, pos, entry, state)
+        || scaffold::check(world, pos, entry, state)
+        || stepped::check(world, pos, entry, state)
+        || spikes::check(world, pos, entry, state)
 }

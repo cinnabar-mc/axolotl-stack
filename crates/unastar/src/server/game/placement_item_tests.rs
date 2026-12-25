@@ -57,48 +57,7 @@ const PLACES_NOTHING: &[&str] = &["beetroot", "wheat"];
 
 /// Items whose click does not answer as the evidence says, and how; their
 /// `block_placer` rows are `partial` with the same gap.
-const DIFFERS: &[(&str, &str)] = &[
-    ("beetroot", "plants the crop on farmland"),
-    (
-        "big_dripleaf",
-        "placed on stone and over air, where BDS's does not stay",
-    ),
-    (
-        "brown_mushroom",
-        "placed over air and in daylight on soils BDS refuses (placement does not check light)",
-    ),
-    (
-        "chorus_flower",
-        "placed on stone and over air, where BDS's does not stay",
-    ),
-    (
-        "chorus_plant",
-        "placed on stone and over air, where BDS's does not stay",
-    ),
-    (
-        "pale_moss_carpet",
-        "placed over air, where BDS's does not stay",
-    ),
-    (
-        "pointed_dripstone",
-        "stored standing (`hanging` off) under a block, and placed over air",
-    ),
-    (
-        "red_mushroom",
-        "placed over air and in daylight on stone, where BDS's does not stay (placement does not check light)",
-    ),
-    ("scaffolding", "placed over air, where BDS's does not stay"),
-    ("seagrass", "placed over air, where BDS's does not stay"),
-    (
-        "sulfur_spike",
-        "stored standing (`hanging` off) under a block, and placed over air",
-    ),
-    (
-        "twisting_vines",
-        "placed over air, where BDS's does not stay",
-    ),
-    ("wheat", "plants the crop on farmland"),
-];
+const DIFFERS: &[(&str, &str)] = &[];
 
 /// Items the evidence only shows being refused: no capture places them, and
 /// the block BDS keeps them on is not measured.
@@ -169,6 +128,9 @@ const UNMEASURED: &[(&[&str], &[&str])] = &[
         ],
         &["border_block"],
     ),
+    // Off in the stack, and turned on by the check two ticks after the click
+    // (`block_update::scaffold`).
+    (&["stability_check"], &["scaffolding"]),
     // Placed cave vines get a random age; these were not captured.
     (&["twisting_vines_age"], &["twisting_vines"]),
     (&["weeping_vines_age"], &["weeping_vines"]),
