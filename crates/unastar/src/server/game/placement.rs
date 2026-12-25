@@ -1480,6 +1480,56 @@ mod tests {
     /// The blocks whose first state is not the one BDS describes their stack
     /// with. No capture places them: this pins our inference.
     #[test]
+    fn scaffolding_on_scaffolding_goes_up_its_column_or_out_along_its_row() {
+        let scaffolding = entry("minecraft:scaffolding");
+        let mut blocks = world();
+        let foot = IVec3::new(0, 64, 0);
+        for up in 0..3 {
+            blocks.set(foot + IVec3::Y * up, "minecraft:scaffolding");
+        }
+        let side = resolve_placement(&blocks, scaffolding, &input(2, 0.5, 0.0)).unwrap();
+        assert_eq!(side.position, foot + IVec3::Y * 3);
+        // On its top it goes out the way the player looks (yaw 0: south); the
+        // row that is there is passed.
+        let mut top = input(1, 1.0, 0.0);
+        top.clicked = foot + IVec3::Y * 2;
+        blocks.set(top.clicked + IVec3::Z, "minecraft:scaffolding");
+        let out = resolve_placement(&blocks, scaffolding, &top).unwrap();
+        assert_eq!(out.position, top.clicked + IVec3::Z * 2);
+        // Seven out there is no more.
+        for far in 1..=7 {
+            blocks.set(top.clicked + IVec3::Z * far, "minecraft:scaffolding");
+        }
+        assert!(resolve_placement(&blocks, scaffolding, &top).is_none());
+    }
+
+    #[test]
+    fn a_second_shelf_mushroom_joins_the_first_and_cane_needs_its_ground() {
+        let mushroom = entry("minecraft:shelf_mushroom");
+        let mut blocks = world();
+        let foot = IVec3::new(0, 64, 0);
+        blocks.set(foot, "minecraft:shelf_mushroom");
+        let two = resolve_placement(&blocks, mushroom, &input(3, 0.5, 0.0)).unwrap();
+        assert_eq!(two.position, foot);
+        assert_eq!(value(&two, "growth"), Some(StateValue::Int(1)));
+
+        let cane = entry("minecraft:reeds");
+        for (ground, grows) in [
+            ("minecraft:sand", true),
+            ("minecraft:grass_block", true),
+            ("minecraft:stone", false),
+            ("minecraft:farmland", false),
+        ] {
+            let mut blocks = world();
+            blocks.set(foot, ground);
+            assert!(resolve_placement(&blocks, cane, &input(1, 1.0, 0.0)).is_none());
+            blocks.set(foot + IVec3::X, "minecraft:water");
+            let placed = resolve_placement(&blocks, cane, &input(1, 1.0, 0.0));
+            assert_eq!(placed.is_some(), grows, "{ground}");
+        }
+    }
+
+    #[test]
     fn a_block_starts_from_the_state_its_stack_describes() {
         for (name, property) in [
             ("minecraft:big_dripleaf", "big_dripleaf_head"),

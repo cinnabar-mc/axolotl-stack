@@ -974,6 +974,57 @@ mod tests {
         assert_eq!(durability_damage(&held_stack(&world, player)), 1);
     }
 
+    /// Coarse and rooted dirt become dirt, not farmland; the roots fall out.
+    #[test]
+    fn hoes_loosen_coarse_and_rooted_dirt() {
+        use crate::entity::components::ItemEntityStack;
+        for (soil, roots) in [
+            ("minecraft:coarse_dirt", 0),
+            ("minecraft:dirt_with_roots", 1),
+        ] {
+            let (mut world, player, chunk) = world_with(soil, "minecraft:iron_hoe", 1);
+            assert!(use_on_block(&mut world, player, IVec3::new(1, 64, 1), UP));
+            assert_eq!(block(&world, chunk, 64), "minecraft:dirt", "{soil}");
+            let dropped = world
+                .query::<&ItemEntityStack>()
+                .iter(&world)
+                .filter(|stack| stack.0.item_id() == "minecraft:hanging_roots")
+                .count();
+            assert_eq!(dropped, roots, "{soil}");
+        }
+    }
+
+    /// Bone meal on grass plants short grass and flowers on the grass around it.
+    #[test]
+    fn bone_meal_plants_grass_and_flowers() {
+        let (mut world, player, chunk) =
+            world_with("minecraft:grass_block", "minecraft:bone_meal", 2);
+        let mut data = world.get_mut::<ChunkData>(chunk).unwrap();
+        for (x, z) in (0..16).flat_map(|x| (0..16).map(move |z| (x, z))) {
+            data.inner
+                .set_block(x, 64, z, state("minecraft:grass_block"));
+        }
+        assert!(use_on_block(&mut world, player, IVec3::new(1, 64, 1), UP));
+        assert_eq!(held_stack(&world, player).count, 1);
+        let data = world.get::<ChunkData>(chunk).unwrap();
+        let mut plants = std::collections::BTreeSet::new();
+        for (x, z) in (0..16).flat_map(|x| (0..16).map(move |z| (x, z))) {
+            assert_eq!(
+                data.inner.get_block(x, 64, z),
+                state("minecraft:grass_block")
+            );
+            plants.insert(data.inner.get_block(x, 65, z));
+        }
+        plants.remove(&state("minecraft:air"));
+        assert!(plants.contains(&state("minecraft:short_grass")));
+        let known = [
+            "minecraft:short_grass",
+            "minecraft:dandelion",
+            "minecraft:poppy",
+        ];
+        assert!(plants.iter().all(|plant| known.map(state).contains(plant)));
+    }
+
     #[test]
     fn hoes_need_air_above() {
         let (mut world, player, chunk) = world_with("minecraft:dirt", "minecraft:iron_hoe", 1);
