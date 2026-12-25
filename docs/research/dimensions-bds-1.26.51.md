@@ -480,8 +480,9 @@ the End. In the Overworld it was at (0, 0) after 35 s and stayed there, landing 
 
 **The dragon egg** (`egg`), on a superflat, at (8, -60, 8):
 
-- A click (survival 100 of 100, creative 10 of 10) moves it at once: up to 15 blocks on x and z, both ways, spread like the difference of two rolls of 0 to 15 (mean
-  distance 6.1 and 5.3 in 50 clicks, 4.3 and 4.7 in 50 more, 4.3 and 5.1 in 50 hits; that difference gives 5.3), and up to 7 up. An egg that comes out in the air falls.
+- A click (survival 100 of 100, creative 90 of 90) moves it at once. **On x and z** by the difference of two rolls of 0 to 15: up to 15 both ways (241 moves, chi-square 37.5 at 30
+  degrees of freedom for both axes together). **On y never down**, not even from a lone block 30 blocks up in open air (80 clicks): 0 in 158 of the 241, then 21, 20, 12, 9, 13, 4 and 4 times 1 to 7
+  up. The difference of two rolls of 0 to 7 with everything below 0 taken as 0 comes near (136 zeros expected, chi-square 11.9 at 7), with more zeros than it should have. An egg that comes out in the air falls.
 - One block change each for the new and the old place, and a tick before them `LevelEvent` 2010 at the old block's corner. Its data is
   `signs << 24 | |dx| << 16 | |dy| << 8 | |dz|`, with sign bits 1, 2 and 4 for a positive x, y and z (checked on 55 of 56).
 - A hit in survival moves it too, at the start of the dig (50 of 50, with the crack's `LevelEvent` 3600 in the same tick). **A hit in creative destroys it** (5 of 5): `LevelEvent` 2001, no item.
