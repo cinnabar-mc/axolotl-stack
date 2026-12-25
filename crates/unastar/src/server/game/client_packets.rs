@@ -352,19 +352,19 @@ pub fn ddui_close_violation(reason: &str) -> PacketViolationWarningPacket {
     )
 }
 
-/// A closed data-driven screen: nothing to do for a known reason (unastar
-/// opens no such screens); an unknown reason ends the connection as BDS
-/// does.
+/// A closed data-driven screen: the plugin that opened it hears of a known
+/// reason; an unknown one ends the connection as BDS does.
 pub fn screen_closed(
-    world: &World,
+    world: &mut World,
     player: Entity,
     closed: &ServerboundDataDrivenScreenClosedPacket,
 ) {
     let reason: &str = &closed.close_reason;
-    if DDUI_CLOSE_REASONS
+    let known = DDUI_CLOSE_REASONS
         .iter()
-        .any(|known| known.eq_ignore_ascii_case(reason))
-    {
+        .find(|known| known.eq_ignore_ascii_case(reason));
+    if let Some(known) = known {
+        super::shown::screen_closed(world, player, closed.form_id, known);
         return;
     }
     if let Some(session) = world.get::<PlayerSession>(player) {

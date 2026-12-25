@@ -20,7 +20,7 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 2 | 22 | 430 | 1718 | 175 | 98.9% | 1943 | 89.5% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 419 | 1657 | 0 | 100.0% | 2069 | 99.7% |
 | [Commands](#commands) | 82 | 0 | 16 | 27 | 38 | 1 | 80.2% | 38 | 46.9% |
-| [Protocol](#protocol) | 231 | 8 | 43 | 99 | 45 | 36 | 73.8% | 45 | 23.1% |
+| [Protocol](#protocol) | 231 | 8 | 42 | 100 | 45 | 36 | 74.4% | 45 | 23.1% |
 | [World generation](#world-generation) | 1275 | 29 | 206 | 924 | 9 | 107 | 79.9% | 9 | 0.8% |
 | [Gameplay systems](#gameplay-systems) | 72 | 1 | 50 | 19 | 1 | 1 | 28.2% | 1 | 1.4% |
 
@@ -76,12 +76,12 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 |---|---|---|---:|
 | Commands | lane COMMANDS | 2026-10-29 | 16 |
 
-**Protocol**: 51 open rows free, 0 claimed.
+**Protocol**: 50 open rows free, 0 claimed.
 
 | Free family | Open | Missing | Partial |
 |---|---:|---:|---:|
 | clientbound | 26 | 6 | 20 |
-| bidirectional | 25 | 2 | 23 |
+| bidirectional | 24 | 2 | 22 |
 
 Nothing in this domain is claimed.
 
@@ -1763,7 +1763,7 @@ One row per 1.26.51 packet: inbound packets are handled, outbound packets are se
 
 | Family | Rows | Missing | Partial | Done | Verified | N/A | Done+verified | Checked | Checked % |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| bidirectional | 80 | 2 | 23 | 37 | 4 | 14 | 62.1% | 4 | 6.1% |
+| bidirectional | 80 | 2 | 22 | 38 | 4 | 14 | 63.6% | 4 | 6.1% |
 | clientbound | 146 | 6 | 20 | 62 | 36 | 22 | 79.0% | 36 | 29.0% |
 | serverbound | 5 | 0 | 0 | 0 | 5 | 0 | 100.0% | 5 | 100.0% |
 
@@ -1776,7 +1776,7 @@ One row per 1.26.51 packet: inbound packets are handled, outbound packets are se
 - `AnimatePacket`: client swings are relayed to nearby players (other client actions are not, as BDS); the server sends critical hits, waking and the swing of a tool used on a block, of using a mob and of opening a trade; whether somebody watching a rower is sent anything is not measured (the rower is sent nothing)
 - `BlockActorDataPacket`: the actors of jigsaw blocks are neither sent nor edited, nor is an enchanting table's sent; the editors of command and structure blocks have packets of their own, and any other edit of a client than of the sign it has open is ignored (what BDS does with one is not measured)
 - `BookEditPacket`: when a blank book is opened (recorded twice) and when the book just signed is first read (once), BDS also sends six block updates before the attributes, which are not sent: the committed capture keeps their order and not which blocks they name; in the second case it resends the inventory too, which unastar does not
-- 18 more partial rows with other gaps (see [protocol.toml](protocol.toml))
+- 17 more partial rows with other gaps (see [protocol.toml](protocol.toml))
 - missing: `AutomationClientConnectPacket`, `SubClientLoginPacket`
 
 **clientbound**
@@ -1882,6 +1882,7 @@ Limits and storage rules of our own server, on purpose. BDS is not asked about t
 - 128 requests at once and one more a tick; a map in full again after 100 ticks: `MapInfoRequestPacket`
 - BDS shows forms for scripts only, here plugins do; a form has at most 32 KiB, a player at most 8 open: `ModalFormRequestPacket`
 - a client may owe an answer for 1 MiB or 4096 blobs or sub-chunks; past that it is sent the terrain itself: `ClientCacheStatusPacket`
+- a client's script message has 32 KB at most and takes from the budget of relayed packets: `ScriptMessagePacket`
 - a list over 64 emotes is dropped: `EmoteListPacket`
 - a login batch over 3.5 MiB, an auth JSON over 64 KiB, a skin geometry over 512 KiB or nested over 64 levels, and any other text field over 64 KiB refuse the login: `LoginPacket`
 - a name has at most 256 characters, a text 4096, the actions 32 KiB, 6 buttons, one opening and one closing entry: `NpcRequestPacket`

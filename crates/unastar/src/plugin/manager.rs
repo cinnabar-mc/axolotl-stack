@@ -149,8 +149,11 @@ impl HostContext {
     }
 
     fn show(&mut self, entity: Entity, show: Show) {
-        self.pending_actions
-            .push(PluginAction::Show { entity, show });
+        self.pending_actions.push(PluginAction::Show {
+            entity,
+            plugin_id: self.plugin_id.clone(),
+            show,
+        });
     }
 
     /// Shows `player` a packet, or tells the plugin what is wrong with it.
@@ -343,7 +346,7 @@ impl wit_bindings::unastar::plugin::types::HostPlayer for HostContext {
         let form_id = self.next_id();
         self.show(
             entity,
-            Show::packet(ClientboundDataDrivenUiShowScreenPacket {
+            Show::Screen(ClientboundDataDrivenUiShowScreenPacket {
                 screen_id,
                 form_id,
                 data_instance_id: data_instance,
@@ -536,7 +539,10 @@ impl wit_bindings::unastar::plugin::types::HostPlayer for HostContext {
         intent: wit_types::PartyIntent,
         destination: String,
     ) -> wasmtime::Result<Result<(), String>> {
-        self.show_packet(&self_, shown::party_cookie(&cookie, intent, &destination))
+        let entity = self.player_entity(&self_)?;
+        Ok(shown::party_cookie(&cookie, intent, &destination)
+            .map(|cookie| self.show(entity, Show::Cookie(cookie)))
+            .map_err(|wrong| wrong.to_string()))
     }
 
     fn drop(&mut self, rep: Resource<wit_types::Player>) -> wasmtime::Result<()> {
@@ -777,6 +783,9 @@ fn is_delivered_to(event: &ServerEvent, manifest: &PluginManifest) -> bool {
     match event {
         ServerEvent::Timer { plugin_id, .. } | ServerEvent::FormResponse { plugin_id, .. } => {
             *plugin_id == manifest.id
+        }
+        ServerEvent::ClientMessage { plugin_id, .. } => {
+            plugin_id.as_ref().is_none_or(|owner| *owner == manifest.id)
         }
         _ => true,
     }
@@ -1342,6 +1351,19 @@ impl PluginManager {
                         .call_on_form_response(&mut plugin.store, handle, *form_id, &answer)
                         .map(|_| false)
                 }
+                ServerEvent::ClientMessage {
+                    entity, message, ..
+                } => {
+                    let handle = make_player_handle(plugin.store, *entity);
+                    plugin
+                        .bindings
+                        .call_on_client_message(
+                            &mut plugin.store,
+                            handle,
+                            &shown::client_message(message),
+                        )
+                        .map(|_| false)
+                }
                 ServerEvent::Timer { id, .. } => plugin
                     .bindings
                     .call_on_timer(&mut plugin.store, *id)
@@ -1572,6 +1594,12 @@ mod tests {
                 "i32 i32 i32 i32 i32",
                 false,
             ),
+            (
+                "on-client-message",
+                "(param \"player\" (borrow $player)) (param \"message\" $client-message)",
+                "i32 i32 i32 i32 i32 i32 i32 i32 i32 i64 i32",
+                false,
+            ),
         ];
         let mut wat = String::from(
             r#"(component $root
@@ -1582,11 +1610,26 @@ mod tests {
                 (type $vec (record (field "x" f64) (field "y" f64) (field "z" f64)))
                 (export "vec3" (type (eq $vec)))
                 (type $answer (variant (case "answered" string) (case "closed") (case "busy")))
-                (export "form-answer" (type (eq $answer)))))
+                (export "form-answer" (type (eq $answer)))
+                (type $value-def (variant (case "number" f64) (case "truth" bool) (case "text" string)))
+                (export "data-value" (type $value (eq $value-def)))
+                (type $path-def (record (field "store" string) (field "property" string)
+                    (field "path" string) (field "value" $value)))
+                (export "data-path" (type $path (eq $path-def)))
+                (type $closed-def (record (field "id" u32) (field "reason" string)))
+                (export "closed-screen" (type $closed (eq $closed-def)))
+                (type $script-def (record (field "id" string) (field "message" string)))
+                (export "script-message" (type $script (eq $script-def)))
+                (type $party-def (record (field "cookie" string) (field "accepted" bool)))
+                (export "party-answer" (type $party (eq $party-def)))
+                (type $message-def (variant (case "screen-closed" $closed) (case "data-changed" $path)
+                    (case "script" $script) (case "party-answered" $party)))
+                (export "client-message" (type (eq $message-def)))))
             (alias export $types "player" (type $player))
             (alias export $types "block-pos" (type $pos))
             (alias export $types "vec3" (type $vec))
             (alias export $types "form-answer" (type $form-answer))
+            (alias export $types "client-message" (type $client-message))
             (core func $player-drop (canon resource.drop $player))
             (import "unastar:plugin/host@0.3.0" (instance $host
                 (alias outer $root $pos (type $host-pos))
@@ -1629,6 +1672,9 @@ mod tests {
             } else if name == "on-form-response" {
                 // The form's id and the case of its answer, as a position.
                 format!("local.get 1 local.get 2 i32.const 0 i32.const {marker} call $set-block")
+            } else if name == "on-client-message" {
+                // The case of the message, as a position.
+                format!("local.get 1 i32.const 0 i32.const 0 i32.const {marker} call $set-block")
             } else if name == "on-timer" || name == "on-unload" {
                 format!("i32.const 0 i32.const 0 i32.const 0 i32.const {marker} call $set-block")
             } else if returns_bool && trap {
@@ -1807,6 +1853,81 @@ mod tests {
             })
             .collect();
         assert_eq!(called, [((7, 0, 0), 1), ((8, 1, 0), 1), ((9, 2, 0), 1)]);
+    }
+
+    /// What a client answers reaches the plugin that asked; a script's message
+    /// both.
+    #[test]
+    fn a_clients_answer_reaches_the_plugin_that_asked() {
+        use crate::ecs::events::EventKind;
+        use crate::server::game::shown::ClientMessage;
+        use jolyne::valentine::types::BedrockDduiDataStoreUpdateData as Data;
+        let engine = engine();
+        let mut manager = PluginManager {
+            plugins: HashMap::new(),
+            pending: vec![
+                pending(&engine, manifest("owner", &[EventKind::ClientMessage]), 1),
+                pending(&engine, manifest("other", &[EventKind::ClientMessage]), 2),
+            ],
+            engine,
+            tps: TpsMeter::default(),
+        };
+        let mut world = bevy_ecs::world::World::new();
+        world.insert_resource(crate::ecs::resources::TickCounter { current: 42 });
+        world.insert_resource(crate::ecs::events::ActionQueue::default());
+        let entity = world.spawn_empty().id();
+        let mut events = crate::ecs::events::EventBuffer::default();
+        let owner = || Some(PluginId("owner".into()));
+        let changed = |value| ClientMessage::DataChanged {
+            store: "s".into(),
+            property: "p".into(),
+            path: "a".into(),
+            value,
+        };
+        for (plugin_id, message) in [
+            (
+                owner(),
+                ClientMessage::ScreenClosed {
+                    id: 7,
+                    reason: "clientcanceled",
+                },
+            ),
+            (owner(), changed(Data::Double(0.5))),
+            (owner(), changed(Data::String("x".into()))),
+            (
+                None,
+                ClientMessage::Script {
+                    id: "a:b".into(),
+                    message: "hi".into(),
+                },
+            ),
+            (
+                owner(),
+                ClientMessage::PartyAnswered {
+                    cookie: "c".into(),
+                    accepted: true,
+                },
+            ),
+        ] {
+            events.push(ServerEvent::ClientMessage {
+                entity,
+                plugin_id,
+                message,
+            });
+        }
+        world.insert_resource(events);
+        manager.tick(&mut world);
+        let mut called: Vec<(u32, i32)> = world
+            .resource_mut::<crate::ecs::events::ActionQueue>()
+            .drain()
+            .into_iter()
+            .filter_map(|action| match action {
+                PluginAction::SetBlock { position, block_id } => Some((block_id, position.0)),
+                _ => None,
+            })
+            .collect();
+        called.sort_unstable();
+        assert_eq!(called, [(1, 0), (1, 1), (1, 1), (1, 2), (1, 3), (2, 2)]);
     }
 
     fn manifest(id: &str, subscriptions: &[crate::ecs::events::EventKind]) -> PluginManifest {

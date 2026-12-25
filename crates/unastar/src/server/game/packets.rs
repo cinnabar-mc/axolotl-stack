@@ -380,19 +380,26 @@ impl GameServer {
             }
             // BDS 1.26.51 answers none of these (`client_packets`).
             McpePacketData::PartyChangedPacket(_)
-            | McpePacketData::ResourcePacksReadyForValidationPacket(_)
-            | McpePacketData::ServerboundDataStorePacket(_)
-            | McpePacketData::PartyDestinationCookieResponsePacket(_) => {}
+            | McpePacketData::ResourcePacksReadyForValidationPacket(_) => {}
+            // BDS 1.26.51 answers none of these either; the plugin that asked hears.
+            McpePacketData::ServerboundDataStorePacket(pk) => {
+                super::shown::data_changed(world, entity, &pk);
+            }
+            McpePacketData::PartyDestinationCookieResponsePacket(pk) => {
+                super::shown::party_answered(world, entity, &pk);
+            }
+            McpePacketData::ScriptMessagePacket(pk) => {
+                super::shown::script_said(world, entity, &pk);
+            }
             // Nothing here depends on them, and none may change anything: they
             // ask for commands to be switched on, a second login on this
-            // connection, scripts, pack settings or aim assist
+            // connection, pack settings or aim assist
             // (docs/research/unsent-packets-bds-1.26.51.md).
             McpePacketData::SimpleEventPacket(_)
             | McpePacketData::SubClientLoginPacket(_)
             | McpePacketData::AutomationClientConnectPacket(_)
             | McpePacketData::ServerSettingsRequestPacket(_)
             | McpePacketData::StructureTemplateDataResponsePacket(_)
-            | McpePacketData::ScriptMessagePacket(_)
             | McpePacketData::ClientCameraAimAssistPacket(_)
             | McpePacketData::ClientMovementPredictionSyncPacket(_)
             | McpePacketData::UpdateClientOptionsPacket(_)

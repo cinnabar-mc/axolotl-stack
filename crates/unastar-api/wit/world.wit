@@ -4,7 +4,7 @@ world unastar-plugin {
     import types;
     import host;
 
-    use types.{player, vec3, block-pos, form-answer};
+    use types.{player, vec3, block-pos, form-answer, client-message};
 
     export on-load: func();
     export on-unload: func();
@@ -26,4 +26,7 @@ world unastar-plugin {
     export on-timer: func(timer-id: u64);
     /// What became of a form this plugin showed.
     export on-form-response: func(player: borrow<player>, form-id: u32, answer: form-answer);
+    /// The player's client answers something a plugin showed. It is a claim:
+    /// it says what the player did on the screen and proves nothing else.
+    export on-client-message: func(player: borrow<player>, message: client-message);
 }
