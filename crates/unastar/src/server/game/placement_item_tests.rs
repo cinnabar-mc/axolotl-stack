@@ -41,7 +41,7 @@ use unastar_data::{blocks, item_components, items};
 
 use super::block_update::tests::{describe, rows, state};
 use super::capture_replay::Replay;
-use super::operator_blocks::OperatorBlock;
+use super::operator_blocks::is_for_operators;
 use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::{
     DroppedItem, FallingBlock, GameMode, HeldSlot, MainInventory, Position, Rotation,
@@ -138,6 +138,8 @@ const UNMEASURED: &[(&[&str], &[&str])] = &[
     // On in the stack; what a click stores was not captured.
     (&["hanging"], &["suspicious_gravel", "suspicious_sand"]),
     (&["tip"], &["pale_hanging_moss"]),
+    // The light it stands in.
+    (&["redstone_signal"], &["daylight_detector"]),
 ];
 
 /// Properties a click can turn; a block with one needs a capture, a captured
@@ -1330,7 +1332,7 @@ impl Arena {
         // nothing.
         let creative = BlockRegistry::vanilla()
             .get_by_name(item)
-            .is_some_and(|block| OperatorBlock::of(block.block_id()).is_some());
+            .is_some_and(|block| is_for_operators(block.block_id()));
         *world.get_mut::<GameMode>(player).unwrap() = if creative {
             GameMode::Creative
         } else {
