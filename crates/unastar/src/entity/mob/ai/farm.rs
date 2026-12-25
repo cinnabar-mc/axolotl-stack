@@ -6,7 +6,8 @@
 //! sow; or it uses bone meal on a growing crop. Ranges, waits and speeds are
 //! the definition's and the published defaults. A search reads only sections
 //! whose palette lists farmland or a crop. `mobGriefing` off keeps farmers
-//! from both.
+//! from both. A block it finds no way to is left alone for [`SHUN_TICKS`], and
+//! it soon looks for another one.
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
@@ -27,6 +28,12 @@ use crate::world::ecs::{ChunkData, ChunkManager, world_to_chunk_coords, world_to
 
 /// Ticks a walk to a block of the field may take.
 const WALK_TICKS: u32 = 400;
+/// How long a farmer does not go for a block out of its reach, and the most of
+/// those it remembers.
+const SHUN_TICKS: u64 = 2400;
+const MAX_SHUNNED: usize = 64;
+/// Ticks until it looks for another block instead.
+const TRY_NEXT_TICKS: u64 = 20;
 
 /// Runtime state of one farming goal.
 #[derive(Debug, Default)]
@@ -37,6 +44,18 @@ pub struct FarmState {
     walked: u32,
     /// Bone meal used on the block.
     used: u32,
+    /// Blocks out of reach, and until when they are left alone.
+    shunned: Vec<(IVec3, u64)>,
+}
+
+impl FarmState {
+    fn shun(&mut self, block: IVec3, now: u64) {
+        if self.shunned.len() == MAX_SHUNNED {
+            self.shunned.remove(0);
+        }
+        self.shunned.push((block, now + SHUN_TICKS));
+        self.next = Some(now + TRY_NEXT_TICKS);
+    }
 }
 
 fn middle(block: IVec3) -> DVec3 {
@@ -148,25 +167,37 @@ impl GoalContext<'_> {
         if self.tick < next || !griefing(self.world) {
             return false;
         }
+        let tick = self.tick;
         let (world, sows) = (self.world, has_seed(self.world, self.entity));
+        let mut shunned = std::mem::take(&mut self.states.harvest.shunned);
+        shunned.retain(|(_, until)| *until > tick);
         let found = self.field_block(
             &goal.search,
             |state| is_ripe(state) || (sows && is_farmland(state)),
             |at, state| {
-                if is_ripe(state) {
-                    return Some(at);
-                }
-                let above = at + IVec3::Y;
-                (world.block_at(above) == Some(*AIR)).then_some(above)
+                let block = if is_ripe(state) {
+                    at
+                } else {
+                    let above = at + IVec3::Y;
+                    (world.block_at(above) == Some(*AIR)).then_some(above)?
+                };
+                let shuns = shunned.iter().any(|(known, _)| *known == block);
+                (!shuns).then_some(block)
             },
         );
-        let block = found.filter(|&block| self.reaches(&goal.search, block));
-        if block.is_none() {
-            self.states.harvest.next = Some(self.wait_up_to(goal.search.cooldown_ticks));
-        }
-        self.states.harvest.block = block;
+        self.states.harvest.shunned = shunned;
+        self.states.harvest.block = None;
         self.states.harvest.walked = 0;
-        block.is_some()
+        let Some(block) = found else {
+            self.states.harvest.next = Some(self.wait_up_to(goal.search.cooldown_ticks));
+            return false;
+        };
+        if !self.reaches(&goal.search, block) {
+            self.states.harvest.shun(block, tick);
+            return false;
+        }
+        self.states.harvest.block = Some(block);
+        true
     }
 
     pub(super) fn harvest_can_continue(&self) -> bool {
@@ -199,9 +230,15 @@ impl GoalContext<'_> {
 
     pub(super) fn harvest_stop(&mut self) {
         self.nav.stop(self.movement);
-        self.states.harvest.block = None;
         if let Some(goal) = self.config::<HarvestFarmGoal>() {
             self.states.harvest.next = Some(self.tick + goal.rest_ticks);
+        }
+        let state = &mut self.states.harvest;
+        // The walk took too long: something is in the way.
+        if let Some(block) = state.block.take()
+            && state.walked >= WALK_TICKS
+        {
+            state.shun(block, self.tick);
         }
     }
 

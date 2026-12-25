@@ -4,13 +4,14 @@
 //! One census a village every [`CENSUS_TICKS`], at most [`CENSUSES_PER_TICK`]
 //! a tick for the whole server. The beds are the ones in its bounds that have
 //! room above them, claimed or not; they limit how many villagers are born
-//! (`super::love`).
+//! (`super::love`). Where villages overlap a bed counts for one of them.
 //!
 //! A village wants a golem when it has 20 beds and 10 villagers, every villager
 //! has a bed, three in four of those that can work did so in the last day, and
-//! it has fewer golems than one for every ten villagers. Then one tick in 700
-//! tries one random column near its middle: the golem stands on the highest
-//! block there if that is a whole one with room above it.
+//! it has fewer golems than one for every ten villagers, unloaded ones
+//! included. Then one tick in 700 tries one random column near its middle: the
+//! golem stands on the highest block there if that is a whole one with room
+//! above it. The next one waits for the next census.
 //!
 //! These are the Minecraft Wiki's numbers for Bedrock; none is measured.
 //! Provisional too: a villager's work is forgotten when its chunk unloads, and
@@ -106,10 +107,14 @@ fn count(world: &mut World, id: VillageId, now: u64) {
         return;
     };
     let bounds = village.bounds();
+    let around = world.resource::<Villages>().overlapping(bounds);
     let beds = world.resource_scope(|world, mut points: Mut<PointsOfInterest>| {
         let world = &*world;
+        let villages = world.resource::<Villages>();
         points.count(world, (bounds.min, bounds.max), |place, kind| {
-            kind == Poi::Bed && poi::has_headroom(world, place)
+            kind == Poi::Bed
+                && villages.owner_of_bed(place, &around) == Some(id)
+                && poi::has_headroom(world, place)
         })
     });
     let wants_golem = beds.is_some_and(|beds| wants_golem(world, id, beds, now));
@@ -128,11 +133,12 @@ fn count(world: &mut World, id: VillageId, now: u64) {
 }
 
 fn wants_golem(world: &World, id: VillageId, beds: usize, now: u64) -> bool {
-    let Some(village) = world.resource::<Villages>().get(id) else {
+    let villages = world.resource::<Villages>();
+    let Some(village) = villages.get(id) else {
         return false;
     };
     let villagers = village.villagers();
-    if beds < GOLEM_BEDS || village.defenders().len() >= villagers.len() / VILLAGERS_PER_GOLEM {
+    if beds < GOLEM_BEDS || villages.golems(id) >= villagers.len() / VILLAGERS_PER_GOLEM {
         return false;
     }
     let housed = |&mob: &Entity| {
@@ -185,15 +191,21 @@ fn spawn_golem(world: &mut World, id: VillageId) {
         event: Some(event.into()),
     };
     match spawn_mob_as(world, &reference, feet, yaw, SpawnCause::Spawned) {
-        // It counts at once, or a second one would follow before its own look.
-        Ok(golem) => enrol(
-            world,
-            golem,
-            Some(Member {
-                village: id,
-                role: Role::Defender,
-            }),
-        ),
+        // It counts at once, or a second one would follow before its own look
+        // or before the next census.
+        Ok(golem) => {
+            enrol(
+                world,
+                golem,
+                Some(Member {
+                    village: id,
+                    role: Role::Defender,
+                }),
+            );
+            if let Some(village) = world.resource_mut::<Villages>().get_mut(id) {
+                village.census.wants_golem = false;
+            }
+        }
         Err(error) => warn!(%error, "a village could not make its golem"),
     }
 }

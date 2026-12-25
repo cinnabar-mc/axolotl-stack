@@ -35,7 +35,8 @@ use crate::registry::block::StateValue;
 use crate::server::game::blocks::set_block;
 use crate::server::game::farming::{self, FarmWork};
 use crate::server::game::world_stack;
-use crate::world::rules::GameRules;
+use crate::world::ecs::{ChunkData, ChunkManager, world_to_chunk_coords};
+use crate::world::rules::{Difficulty, GameRules};
 
 const GOLEM: &str = "minecraft:iron_golem";
 const FROM_VILLAGE: &str = "minecraft:from_village";
@@ -135,8 +136,8 @@ fn a_village_lives_as_long_as_somebody_claims_a_place_in_it() {
     assert_eq!(village_of(&mut a, golem), None);
 }
 
-/// Hurting and killing villagers costs a player its standing, which the
-/// villagers take along when they unload and give back when they return.
+/// Hurting and killing villagers costs a player its standing, which one of the
+/// villagers takes along when it unloads and gives back when it returns.
 #[test]
 fn a_village_remembers_a_player_over_a_reload() {
     let mut a = village(42, WORK);
@@ -153,6 +154,13 @@ fn a_village_remembers_a_player_over_a_reload() {
     assert_eq!(standing(&mut a, id), before - 4);
     let victim = villager(&mut a, UNSKILLED, GROUND + DVec3::X * 4.0);
     look(&mut a, victim);
+    let saves_standings = |a: &mut Arena, mob: Entity| {
+        let name = b"UnastarStandings";
+        let record = encode_for_tests(a.world(), mob);
+        record.windows(name.len()).any(|bytes| bytes == name)
+    };
+    assert!(saves_standings(&mut a, mob));
+    assert!(!saves_standings(&mut a, victim), "one of them is enough");
     let deadly = combat::Hit {
         damage: 1000.0,
         ..blow(player)
@@ -176,17 +184,25 @@ fn a_village_remembers_a_player_over_a_reload() {
 
 /// `behavior.defend_village_target`: the golem a village made turns on who
 /// hurts a villager and on players in bad standing; one a player built and one
-/// whose village thinks better of the player do not.
+/// whose village thinks better of the player do not. No golem attacks a
+/// creative player, nor any player on Peaceful.
 #[test]
 fn village_golems_defend_their_village() {
-    for (event, hurts, standing_change, attacks) in [
-        (FROM_VILLAGE, true, 0, true),
-        ("minecraft:from_player", true, 0, false),
-        (FROM_VILLAGE, false, HOSTILE - 5, true),
-        (FROM_VILLAGE, false, HOSTILE - 5 + 1, false),
+    const SURVIVAL: (GameMode, Difficulty) = (GameMode::Survival, Difficulty::Normal);
+    const CREATIVE: (GameMode, Difficulty) = (GameMode::Creative, Difficulty::Normal);
+    const PEACEFUL: (GameMode, Difficulty) = (GameMode::Survival, Difficulty::Peaceful);
+    for (event, hurts, standing_change, (mode, difficulty), attacks) in [
+        (FROM_VILLAGE, true, 0, SURVIVAL, true),
+        ("minecraft:from_player", true, 0, SURVIVAL, false),
+        (FROM_VILLAGE, false, HOSTILE - 5, SURVIVAL, true),
+        (FROM_VILLAGE, false, HOSTILE - 5 + 1, SURVIVAL, false),
+        (FROM_VILLAGE, true, HOSTILE - 5, CREATIVE, false),
+        (FROM_VILLAGE, true, HOSTILE - 5, PEACEFUL, false),
     ] {
         let mut a = village(43, WORK);
         let player = steve(&mut a);
+        a.world().entity_mut(player).insert(mode);
+        a.world().insert_resource(difficulty);
         a.move_player(GROUND + DVec3::X * 7.0);
         put_bed(&mut a, BED);
         let mob = villager(&mut a, UNSKILLED, GROUND);
@@ -207,7 +223,10 @@ fn village_golems_defend_their_village() {
             a.ticks(1);
             turned |= target(&mut a, golem) == Some(player);
         }
-        assert_eq!(turned, attacks, "{event} {hurts} {standing_change}");
+        assert_eq!(
+            turned, attacks,
+            "{event} {hurts} {standing_change} {mode:?} {difficulty:?}"
+        );
     }
 }
 
@@ -231,8 +250,42 @@ fn a_golem_that_left_its_village_walks_back() {
     wait(&mut a, 900, "it walks back", |a| a.feet(golem).x < 19.0);
 }
 
+/// A golem whose chunk is unloaded still counts for its village, and belongs to
+/// it when it is back. One that is gone for good does not.
+#[test]
+fn an_unloaded_golem_still_counts() {
+    let mut a = village(53, WORK);
+    put_bed(&mut a, BED);
+    let mob = villager(&mut a, UNSKILLED, GROUND);
+    look(&mut a, mob);
+    let id = village_of(&mut a, mob).unwrap();
+    let golem = summon(&mut a, GOLEM, FROM_VILLAGE, GROUND + DVec3::X * 6.0, 0.0);
+    a.world().entity_mut(golem).insert(NextLook(0));
+    a.ticks(2);
+    let golems = |a: &mut Arena| a.world().resource::<Villages>().golems(id);
+    assert_eq!(golems(&mut a), 1);
+
+    let record = encode_for_tests(a.world(), golem);
+    let feet = a.feet(golem).floor().as_ivec3();
+    let (x, z) = world_to_chunk_coords(feet.x, feet.z);
+    let world = a.world();
+    let chunks = world.resource::<ChunkManager>();
+    let chunk = chunks.get_by_coords(x, z).unwrap();
+    // An unload takes out the blocks and then the mobs.
+    let blocks = world.entity_mut(chunk).take::<ChunkData>().unwrap();
+    world.despawn(golem);
+    world.entity_mut(chunk).insert(blocks);
+    assert_eq!(golems(&mut a), 1, "unloaded");
+    let back = restore_mob(a.world(), &record).unwrap();
+    assert_eq!(village_of(&mut a, back), Some(id));
+    assert_eq!(golems(&mut a), 1, "loaded again");
+    a.world().despawn(back);
+    assert_eq!(golems(&mut a), 0, "gone for good");
+}
+
 /// A village with 20 beds and 10 housed villagers makes one iron golem once
-/// three in four of them worked, and no second one.
+/// three in four of them worked, and no second one, not even before the
+/// village is counted again.
 #[test]
 fn a_working_village_makes_one_golem() {
     let mut a = village(44, WORK);
@@ -277,6 +330,10 @@ fn a_working_village_makes_one_golem() {
         tries += 1;
         assert!(tries < 40_000, "no golem");
     }
+    for _ in 0..5_000 {
+        a.world().run_system_once(tick_villages).unwrap();
+    }
+    assert_eq!(count_of(&mut a, GOLEM), 1, "one at a time");
     a.world().resource_mut::<GameRules>().do_mob_spawning = false;
     assert!(!wants(&mut a), "it has its golem");
     let village = a.world().resource::<Villages>().get(id).unwrap();
@@ -339,12 +396,17 @@ fn villagers_have_a_child_when_there_is_a_bed_for_it() {
 fn villagers_share_their_food() {
     const BREAD: &str = "minecraft:bread";
     const WHEAT: &str = "minecraft:wheat";
-    for (item, count, left, given) in [(BREAD, 10, 5, 5), (WHEAT, 36, 18, 6)] {
+    // The baker has the three loaves it wants itself, or it would get them
+    // back from the other one, whose six are more than that one needs.
+    for (item, count, loaves, left, given) in [(BREAD, 10, 0, 5, 5), (WHEAT, 36, 3, 18, 6)] {
         let mut a = village(46, WORK);
         let farmer = villager(&mut a, FARMER, GROUND);
         fire(&mut a, farmer, FARM_WORK);
         let hungry = villager(&mut a, UNSKILLED, GROUND + DVec3::X * 2.5);
         give(&mut a, farmer, item, count);
+        if loaves > 0 {
+            give(&mut a, farmer, BREAD, loaves);
+        }
         let food = |a: &mut Arena| {
             let bread = has(a, farmer, BREAD) + has(a, hungry, BREAD) + dropped(a, BREAD);
             let wheat = has(a, farmer, WHEAT) + has(a, hungry, WHEAT) + dropped(a, WHEAT);
@@ -413,6 +475,30 @@ fn a_farmer_reaps_and_sows_its_field() {
     fire(&mut a, farmer, FARM_WORK);
     a.ticks(400);
     assert_eq!(a.world().block_at(at), Some(crop(6)), "not ripe");
+}
+
+/// A ripe crop behind a wall does not keep a farmer from one farther off.
+#[test]
+fn a_farmer_leaves_a_crop_out_of_its_reach() {
+    let (mut a, walled) = field(52, 7);
+    for x in -1..=1 {
+        for z in -1..=1 {
+            for y in 0..2 {
+                if (x, z) != (0, 0) {
+                    put(&mut a, walled + IVec3::new(x, y, z), "minecraft:stone");
+                }
+            }
+        }
+    }
+    let open = IVec3::new(-7, 64, 0);
+    put(&mut a, open - IVec3::Y, "minecraft:farmland");
+    set_block(a.world(), open, crop(7), false);
+    let farmer = villager(&mut a, FARMER, GROUND);
+    fire(&mut a, farmer, FARM_WORK);
+    wait(&mut a, 1200, "it reaps the open crop", |a| {
+        a.world().block_at(open) != Some(crop(7))
+    });
+    assert_eq!(a.world().block_at(walled), Some(crop(7)));
 }
 
 /// `behavior.fertilize_farm_block`: a farmer beside a young crop uses its bone

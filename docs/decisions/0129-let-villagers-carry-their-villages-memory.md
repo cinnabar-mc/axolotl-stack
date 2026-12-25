@@ -34,16 +34,19 @@ Option 1.
 
 | | |
 | --- | --- |
-| Exists | From the first bed claimed away from every village to the last claim. 65 x 25 x 65 blocks around that bed, grown by just enough for each further place, at most 257 wide (the limit is ours) |
-| Members | Villagers whose bed is there or, without a bed, that stand there; golems the village made. A component with hooks, so a member that dies, unloads or turns into something else is out at once |
-| Counted | One census a village every 100 ticks, two villages a tick: beds with room above them, whether it may have a golem. It reads the index of decision 0103, not the world |
-| Remembered | At most 32 players a village, from -30 to 30. Every villager saves the list. When two memories meet, the one that changed more often wins, player by player |
+| Exists | From the first bed claimed with 33 blocks (53 up or down) between its border and every other village's, to the last claim. 65 x 25 x 65 blocks around that bed, grown by just enough for each further place within 32 (52) of its border, at most 257 wide (the limit is ours). A bed in between belongs to no village |
+| Members | Villagers whose bed is there or, without a bed, that stand there; golems the village made. A component with hooks, so a member that dies, unloads or turns into something else is out at once. Only an unloaded golem stays counted, by its unique id |
+| Counted | One census a village every 100 ticks, two villages a tick: beds with room above them, whether it may have a golem. A bed counts for one village. It reads the index of decision 0103, not the world |
+| Remembered | At most 32 players a village, from -30 to 30. One villager saves the list, the one that has been loaded longest; when it leaves, the next one does. When two memories meet, the one that changed more often wins, player by player |
 
 ### Consequences
 
 - Good, because there is nothing to repair or clean up: no claims, no village.
 - Good, because the save format gains two tags on villagers and nothing else.
 - Bad, because a village that is only partly loaded is smaller for that time, and may be two.
+- Good, because a blow changes the record of one villager, not of all of them.
+- Bad, because a part of a village that is loaded without the villager that saved the list knows nobody
+  until that one is loaded too.
 - Bad, because the memory dies with the last villager. That may even be what BDS does; it is not known.
 - Two halves of a village that both change while the other is unloaded lose the smaller number of
   changes. A player gains at most the pardon of a few blows by it.
@@ -53,7 +56,7 @@ Option 1.
 
 `crates/unastar/src/entity/mob/tests/village_life.rs`:
 `a_village_lives_as_long_as_somebody_claims_a_place_in_it` (nothing is left),
-`a_village_remembers_a_player_over_a_reload`; the unit tests of `mob/village/settlement.rs` and
+`a_village_remembers_a_player_over_a_reload`, `an_unloaded_golem_still_counts`; the unit tests of `mob/village/settlement.rs` and
 `standing.rs` hold the bounds and the limits.
 
 ## More Information
