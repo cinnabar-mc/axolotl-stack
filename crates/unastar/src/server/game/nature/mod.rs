@@ -21,6 +21,7 @@ mod eyeblossom;
 pub(crate) mod farmland;
 mod sponge;
 mod sulfur;
+pub(super) use sulfur::lift as lift_by_geysers;
 #[cfg(test)]
 mod tests;
 pub(crate) mod zones;

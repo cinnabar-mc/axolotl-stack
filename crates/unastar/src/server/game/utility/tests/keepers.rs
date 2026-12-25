@@ -119,6 +119,43 @@ fn a_block_for_world_builders_is_refused_with_a_word() {
 
 /// A pot keeps its sherds in the world; a pickaxe gives them back, and one that a
 /// client made up of anything else is a plain pot.
+/// A click makes the pot wobble before those who see it, once a tick; what is stored
+/// stands still.
+#[test]
+fn a_clicked_pot_wobbles() {
+    let how = |packets: &[McpePacketData]| -> Vec<u8> {
+        (packets.iter())
+            .filter_map(|packet| {
+                let McpePacketData::BlockActorDataPacket(data) = packet else {
+                    return None;
+                };
+                let NBTTag::Compound(actor) = actor_tag(data) else {
+                    return None;
+                };
+                match actor.0.get("animation") {
+                    Some(NBTTag::Byte(how)) => Some(how.0),
+                    _ => None,
+                }
+            })
+            .collect()
+    };
+    let mut arena = Arena::with("minecraft:decorated_pot");
+    arena.0.drain();
+    for (item, wobble) in [("minecraft:stone", 1), ("minecraft:diamond", 2)] {
+        arena.hold(item, 5);
+        arena.click(AT, TOP);
+        assert_eq!(how(&arena.0.drain()), [wobble], "{item}");
+        let stored = block_actors::read(arena.world(), AT).unwrap();
+        let still = stored.0.get("animation");
+        assert!(matches!(still, None | Some(NBTTag::Byte(tag::Byte(0)))));
+    }
+    for _ in 0..20 {
+        arena.send_click(AT, TOP);
+    }
+    arena.ticks(1);
+    assert_eq!(how(&arena.0.drain()), [2]);
+}
+
 #[test]
 fn a_pot_shatters_into_its_sherds() {
     const SHERD: &str = "minecraft:angler_pottery_sherd";

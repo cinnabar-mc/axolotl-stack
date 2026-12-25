@@ -694,6 +694,32 @@ mod tests {
     use crate::server::game::capture_replay::Replay;
     use crate::world::chunk::blocks::{STONE, WATER};
 
+    /// A world may hold `flowing_lava`, which BDS never sets: it runs and burns out like
+    /// lava, and what it lets out is lava.
+    #[test]
+    fn flowing_lava_of_an_old_world_runs_like_lava() {
+        let runs = |name: &str| {
+            let mut h = Replay::new();
+            let at = IVec3::new(3, -60, 0);
+            h.set(at, name);
+            note_change(h.world(), at);
+            for _ in 0..95 {
+                h.tick();
+            }
+            let depth = |h: &mut Replay, x: i32| {
+                let world = h.world();
+                let state = world.block_at(at + IVec3::X * x).unwrap();
+                let liquid = world.registry().liquid_state(state)?;
+                Some((liquid.kind == LiquidKind::Lava, liquid.depth))
+            };
+            [0, 1, 2, 3].map(|x| depth(&mut h, x))
+        };
+        let lava = runs("minecraft:lava");
+        assert_eq!(lava[0], Some((true, 0)));
+        assert!(lava[1].is_some());
+        assert_eq!(runs("minecraft:flowing_lava"), lava);
+    }
+
     /// What the engine puts into a bubble column (lava that hardened) ends the
     /// bubbles above it, as any other block does.
     #[test]

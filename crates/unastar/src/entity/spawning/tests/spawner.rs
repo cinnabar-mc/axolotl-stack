@@ -150,6 +150,34 @@ fn a_spawner_that_brought_mobs_says_so() {
     assert!(told >= 2, "{told} times, {brought} mobs");
 }
 
+/// The countdown is in the actor, so a restart does not begin it anew.
+#[test]
+fn a_spawner_keeps_its_countdown_in_its_actor() {
+    let delay = |server: &mut TestServer| {
+        let actor = crate::server::game::block_actors::read(server.0.ecs.world_mut(), CAGE);
+        match actor.unwrap().0.get("Delay") {
+            Some(NBTTag::Short(delay)) => i32::from(delay.0),
+            other => panic!("{other:?}"),
+        }
+    };
+    let [mob] = holding(BLAZE);
+    let fields = [mob, ("Delay", NBTTag::Short(tag::Short(350)))];
+    let mut server = caged(Dimension::Nether, &fields, 83);
+    assert!(batches(&mut server, 240).is_empty());
+    let left = delay(&mut server);
+    assert!((100..=200).contains(&left), "{left}");
+    // Another server goes on from there.
+    let fields = [
+        holding(BLAZE)[0].clone(),
+        ("Delay", NBTTag::Short(tag::Short(left as i16))),
+    ];
+    let mut server = caged(Dimension::Nether, &fields, 84);
+    assert!(batches(&mut server, left as usize - 5).is_empty());
+    assert!(!batches(&mut server, 60).is_empty());
+    let next = delay(&mut server);
+    assert!((100..=800).contains(&next), "{next}");
+}
+
 /// It stops at six around it. (The mobs are kept where they are.)
 #[test]
 fn a_spawner_stops_at_six() {

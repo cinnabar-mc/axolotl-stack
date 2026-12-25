@@ -305,12 +305,14 @@ pub(crate) fn block_experience(block: &str) -> Option<BlockExperience> {
     })
 }
 
-/// The experience breaking `block` with `tool` drops, if any.
+/// The experience breaking `state` of `block` with `tool` drops, if any.
 pub(crate) fn experience_drop(
     block: &crate::registry::block::BlockEntry,
+    state: u32,
     tool: Option<&ItemStack>,
 ) -> Option<BlockExperience> {
-    let experience = block_experience(&block.string_id)?;
+    let experience =
+        block_experience(&block.string_id).or_else(|| heart_experience(block, state))?;
     let silk_touch = tool.is_some_and(|tool| tool.enchantment_level(Enchantment::SilkTouch) > 0);
     let hoe = tool
         .and_then(ItemStack::item)
@@ -319,6 +321,22 @@ pub(crate) fn experience_drop(
         && (!experience.needs_hoe || hoe)
         && can_harvest(block, tool);
     drops.then_some(experience)
+}
+
+/// The experience of a creaking heart that the world grew, `state` of `block`: 20 to 24
+/// (Minecraft Wiki, "Creaking Heart"). One a player placed gives none.
+fn heart_experience(
+    block: &crate::registry::block::BlockEntry,
+    state: u32,
+) -> Option<BlockExperience> {
+    let grown = block.block_id() == BlockId::CREAKING_HEART
+        && block.state_value(state, "natural") == Some(StateValue::Byte(1));
+    grown.then_some(BlockExperience {
+        min: 20,
+        max: 24,
+        with_silk_touch: false,
+        needs_hoe: false,
+    })
 }
 
 /// The experience orbs a survival player's break of `block_runtime_id` at
@@ -335,7 +353,7 @@ pub(crate) fn drop_block_experience(
     tool: Option<&ItemStack>,
 ) {
     drop_experience(world, pos, block_runtime_id, |block| {
-        experience_drop(block, tool)
+        experience_drop(block, block_runtime_id, tool)
     });
 }
 
@@ -346,7 +364,9 @@ pub(crate) fn drop_block_experience(
 /// experience to a hoe only gives none.
 pub(crate) fn drop_destroyed_experience(world: &mut World, pos: IVec3, block_runtime_id: u32) {
     drop_experience(world, pos, block_runtime_id, |block| {
-        block_experience(&block.string_id).filter(|experience| !experience.needs_hoe)
+        block_experience(&block.string_id)
+            .or_else(|| heart_experience(block, block_runtime_id))
+            .filter(|experience| !experience.needs_hoe)
     });
 }
 

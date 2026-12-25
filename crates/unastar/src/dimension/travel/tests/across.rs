@@ -328,6 +328,47 @@ fn portals_leave_everything_that_is_bound_to_its_dimension() {
     }
 }
 
+/// A block that falls into a portal falls on in the Nether and lands there, once.
+#[test]
+fn a_falling_block_goes_through() {
+    use crate::entity::components::FallingBlock;
+    use crate::entity::systems::BlockSource;
+    use crate::registry::block::BlockId;
+    use crate::server::game::falling::spawn_falling;
+    let mut room = Room::of_both(server());
+    room.portal(Overworld);
+    room.portal(Nether);
+    room.here(Overworld, |world| {
+        let gravel = world.registry().get(BlockId::GRAVEL.0).unwrap();
+        let gravel = gravel.default_state_id;
+        spawn_falling(world, CORNER[0] + IVec3::Y, gravel, None);
+    });
+    room.turn();
+    room.turn();
+    let [falling] = room.all::<FallingBlock>()[..] else {
+        panic!("one falling block");
+    };
+    assert_eq!(falling.dimension(), Nether);
+    for _ in 0..40 {
+        room.turn();
+    }
+    assert!(room.all::<FallingBlock>().is_empty(), "it landed");
+    let mut lying = 0;
+    for (dimension, corner) in [(Overworld, CORNER[0]), (Nether, CORNER[1])] {
+        lying += room.here(dimension, |world| {
+            let cells =
+                (-2..4).flat_map(|x| (-2..4).flat_map(move |y| (-2..3).map(move |z| (x, y, z))));
+            let gravel = |(x, y, z)| {
+                let state = world.block_at(corner + IVec3::new(x, y, z));
+                state.is_some_and(|state| world.registry().is(state, BlockId::GRAVEL))
+            };
+            cells.filter(|cell| gravel(*cell)).count()
+        });
+    }
+    let dropped = room.count("minecraft:gravel") as usize;
+    assert_eq!(lying + dropped, 1, "{lying} lie, {dropped} dropped");
+}
+
 /// What stays in the portal it came out of is not sent back; it goes back once
 /// it was outside and came in again.
 #[test]

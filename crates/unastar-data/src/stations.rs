@@ -135,8 +135,15 @@ static BY_BLOCK: LazyLock<HashMap<&'static str, StationKind>> = LazyLock::new(||
         .collect()
 });
 
+/// The anvil of old worlds whose damage says broken. It works like the others until it
+/// wears (not measured: BDS 1.26.51 gives it out and calls it broken).
+const LEGACY_ANVIL: &str = "minecraft:deprecated_anvil";
+
 /// The station the block `identifier` is.
 pub fn of_block(identifier: &str) -> Option<StationKind> {
+    if identifier == LEGACY_ANVIL {
+        return Some(StationKind::Anvil);
+    }
     BY_BLOCK.get(identifier).copied()
 }
 
@@ -151,6 +158,9 @@ pub enum Worn {
 
 /// What the anvil block `identifier` wears into; `None` for other blocks.
 pub fn worn_anvil(identifier: &str) -> Option<Worn> {
+    if identifier == LEGACY_ANVIL {
+        return Some(Worn::Broken);
+    }
     let blocks = &TABLE.stations[&StationKind::Anvil].blocks;
     let stage = blocks.iter().position(|block| block == identifier)?;
     Some(
@@ -231,6 +241,10 @@ mod tests {
         assert_eq!(stages.len(), 3);
         assert_eq!(worn_anvil(block), Some(Worn::Broken));
         assert_eq!(worn_anvil("minecraft:grindstone"), None);
+        // The one of old worlds is an anvil too, the last.
+        assert_eq!(of_block(LEGACY_ANVIL), Some(StationKind::Anvil));
+        assert_eq!(worn_anvil(LEGACY_ANVIL), Some(Worn::Broken));
+        assert!(crate::blocks::get(LEGACY_ANVIL).is_some());
     }
 
     #[test]

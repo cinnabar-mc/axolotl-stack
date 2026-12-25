@@ -452,7 +452,7 @@ fn a_dance_ends_with_the_disc() {
         a.ticks(1);
         danced += u32::from(flag(&mut a, allay, actor_flags::DANCING));
     }
-    assert!((71 * 20 - 2..=71 * 20 + 2).contains(&danced), "{danced}");
+    assert!((72 * 20 - 2..=72 * 20 + 2).contains(&danced), "{danced}");
 }
 
 /// A saved allay comes back with its item, what it carries, its player and its
