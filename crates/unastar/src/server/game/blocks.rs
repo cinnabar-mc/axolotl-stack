@@ -1056,6 +1056,12 @@ fn apply_break_block(world: &mut World, breaking_player: Entity, x: i32, y: i32,
             original_block_id,
             tool.as_ref(),
         );
+        crate::entity::mob::life::infested::broken_by_player(
+            world,
+            IVec3::new(x, y, z),
+            original_block_id,
+            tool.as_ref(),
+        );
         wear_held_tool(world, breaking_player, original_block_id);
         super::hunger::exhaust_player(world, breaking_player, |values| values.mine);
     }
@@ -1786,6 +1792,10 @@ pub(crate) fn destroy_block(world: &mut World, pos: IVec3) {
 
 #[cfg(test)]
 mod breaking_tests;
+#[cfg(test)]
+mod infested_tests;
+#[cfg(test)]
+mod tile_drops_tests;
 
 #[cfg(test)]
 mod tests {

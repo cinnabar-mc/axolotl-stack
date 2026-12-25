@@ -365,6 +365,7 @@ fn replay_at(capture: &str, table: Option<&Table>) -> Seen {
                     now: Instant::now(),
                     creative_item: &|_| None,
                     crafting: &CRAFTING.1,
+                    locked_recipes: &[],
                     station,
                 };
                 pending = Some(process(&request, &mut stores, &mut cache, &context));

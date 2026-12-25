@@ -418,10 +418,33 @@ fn upper_half(input: &PlacementInput) -> bool {
     }
 }
 
+/// The state `block` is placed with before the click sets anything: the one
+/// BDS describes its item's stack with (`item_blocks.json`), which every
+/// captured placement agrees with, else its first state. The two differ for a
+/// big dripleaf (its head) and suspicious sand and gravel (`hanging`), which
+/// no capture places: there the stack's state is our inference. Pointed
+/// dripstone, sulfur spikes and small dripleaves describe one of the two
+/// forms a click chooses between, and no click of them is measured: they keep
+/// the first state.
+fn unclicked_state(registry: &BlockRegistry, block: &BlockEntry) -> u32 {
+    match block.block_id() {
+        BlockId::POINTED_DRIPSTONE | BlockId::SULFUR_SPIKE | BlockId::SMALL_DRIPLEAF_BLOCK => {
+            block.default_state_id
+        }
+        _ => crate::registry::item::item_block_state(registry, &block.string_id)
+            .filter(|state| (block.min_state_id..=block.max_state_id).contains(state))
+            .unwrap_or(block.default_state_id),
+    }
+}
+
 /// State of `block` placed by `input`, or `None` when the block cannot go
 /// on that face (torches and ladders under blocks).
-fn placed_state(block: &BlockEntry, input: &PlacementInput) -> Option<u32> {
-    let mut state = block.default_state_id;
+fn placed_state(
+    registry: &BlockRegistry,
+    block: &BlockEntry,
+    input: &PlacementInput,
+) -> Option<u32> {
+    let mut state = unclicked_state(registry, block);
     let looking = Horizontal::from_yaw(input.yaw);
     if block.state_value(state, "pillar_axis").is_some() {
         let axis = match input.face {
@@ -1113,7 +1136,7 @@ pub fn resolve_placement(
         Some(dead) if !is_water(registry, target, target_state) => dead,
         _ => held,
     };
-    let mut state = placed_state(held, input)?;
+    let mut state = placed_state(registry, held, input)?;
     // A sea pickle out of water is placed dead.
     if held.block_id() == BlockId::SEA_PICKLE && !is_water(registry, target, target_state) {
         state = set(held, state, "dead_bit", StateValue::Byte(1));
@@ -1378,6 +1401,29 @@ mod tests {
         BlockRegistry::vanilla()
             .get_by_runtime_id(placement.state)?
             .state_value(placement.state, property)
+    }
+
+    /// The blocks whose first state is not the one BDS describes their stack
+    /// with. No capture places them: this pins our inference.
+    #[test]
+    fn a_block_starts_from_the_state_its_stack_describes() {
+        for (name, property) in [
+            ("minecraft:big_dripleaf", "big_dripleaf_head"),
+            ("minecraft:suspicious_gravel", "hanging"),
+            ("minecraft:suspicious_sand", "hanging"),
+        ] {
+            let described = unastar_data::item_blocks::item_blocks()
+                .get(name)
+                .flatten()
+                .expect(name);
+            assert_eq!(described.states.get(property), Some(&true.into()), "{name}");
+            let placed = resolve_placement(&world(), entry(name), &input(1, 1.0, 0.0)).unwrap();
+            assert_eq!(
+                value(&placed, property),
+                Some(StateValue::Byte(1)),
+                "{name}"
+            );
+        }
     }
 
     #[test]

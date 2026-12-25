@@ -65,6 +65,8 @@ struct Bench {
     creative: bool,
     levels: i32,
     offered: Option<Offered>,
+    /// Recipes the player still has to unlock.
+    locked: Vec<u32>,
     next: i32,
 }
 
@@ -84,6 +86,7 @@ impl Bench {
             creative: false,
             levels: 30,
             offered: None,
+            locked: Vec::new(),
             next: -1,
         }
     }
@@ -122,6 +125,7 @@ impl Bench {
                 now: Instant::now(),
                 creative_item: &|_| None,
                 crafting: &CRAFTING.1,
+                locked_recipes: &self.locked,
                 station,
             },
         )
@@ -608,7 +612,10 @@ fn the_stonecutter_cuts_as_often_as_asked() {
             ]
         }
     };
-    // More than there is, and slabs left behind.
+    // Not unlocked yet, more than there is, and slabs left behind.
+    bench.locked = vec![slab];
+    bench.refuse(Status::Actionrequestnotallowed, &[], cut(2, 4));
+    bench.locked.clear();
     bench.refuse(Status::Mismatchedrecipeforinputgriditems, &[], cut(6, 12));
     bench.refuse(Status::Error, &[], cut(2, 3));
     let used = bench.succeed(&[], cut(2, 4));

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { parseCheckout, reasons, type PrState } from "./gate";
+import { current, parseCheckout, reasons, type PrState } from "./gate";
 
 const [base, head, merge, other] = ["a", "b", "c", "d"].map((c) => c.repeat(40));
 
@@ -32,6 +32,19 @@ test.each([
   ["a closed PR", { state: "CLOSED" }, "CLOSED"],
 ])("%s blocks the merge", (_, change, reason) => {
   expect(reasons({ ...ready, ...change } as PrState).join("\n")).toContain(reason);
+});
+
+test("only a newer check of the same name replaces a cancelled one", () => {
+  const run = (id: number, name: string, result: string) => ({ id, name, result });
+  expect(current([run(1, "test", "cancelled"), run(2, "test", "success")])).toEqual([{ name: "test", result: "success" }]);
+  expect(current([run(1, "test", "cancelled"), run(2, "test", "pending")])).toEqual([{ name: "test", result: "pending" }]);
+  for (const kept of [
+    [run(1, "test", "success"), run(2, "test", "cancelled")],
+    [run(1, "test", "cancelled"), run(2, "lint", "success")],
+    [run(1, "test", "failure"), run(2, "test", "success")],
+  ]) {
+    expect(current(kept)).toEqual(kept.map(({ name, result }) => ({ name, result })));
+  }
 });
 
 test("a PR that changes its own checks needs someone to have read them", () => {

@@ -181,7 +181,7 @@ fn start_engine(world: &mut World) -> bool {
     if world.contains_resource::<Liquids>() {
         return true;
     }
-    let Some(states) = world.get_resource::<LiquidStates>().copied() else {
+    let Some(states) = world.get_resource::<LiquidStates>().cloned() else {
         return false;
     };
     world.insert_resource(Liquids::new(states));
@@ -204,14 +204,18 @@ pub(crate) fn tick_liquids(world: &mut World) {
 }
 
 /// A block at `pos` changed outside the engine (a player, a command, block
-/// updates): wake the liquids beside it. No-op while the engine itself runs
+/// updates, a falling block landing): harden concrete powder set beside
+/// water, and wake the liquids beside it. No-op while the engine itself runs
 /// (its own changes wake their neighbours) and in a world without liquids.
 pub(crate) fn note_change(world: &mut World, pos: IVec3) {
     if !registry_ready(world) || !world.contains_resource::<Liquids>() {
         return;
     }
     world.resource_scope(|world, mut liquids: Mut<Liquids>| {
-        liquids.changed(&mut Live(world), pos);
+        let mut live = Live(world);
+        if !liquids.soak(&mut live, pos) {
+            liquids.changed(&mut live, pos);
+        }
     });
     flush(world);
 }

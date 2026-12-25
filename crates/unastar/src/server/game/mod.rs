@@ -49,6 +49,8 @@ mod place_sounds;
 pub(crate) mod placement;
 #[cfg(test)]
 mod placement_capture_tests;
+#[cfg(test)]
+mod placement_item_tests;
 mod plugins;
 pub(crate) mod random_ticks;
 pub(crate) mod redstone;
@@ -60,7 +62,7 @@ pub(crate) mod test_support;
 pub mod types;
 
 use bevy_ecs::prelude::*;
-pub(crate) use block_drops::{block_drops, drop_block_items, loot_stacks};
+pub(crate) use block_drops::{block_drops, drop_block_items, loot_stacks, tile_drops};
 pub(crate) use blocks::{commit_block_event, reject_block_event};
 pub use commands::ConsoleCommands;
 pub use containers::{command_container_slots, command_set_container_slot};
@@ -996,6 +998,7 @@ impl GameServer {
         ecs.world_mut()
             .insert_resource(types::BlockRegistryResource(Arc::new(blocks)));
         crate::entity::spawning::install(ecs.world_mut());
+        crate::crafting::unlocks::register(&mut ecs);
         crate::entity::player_life::sleep::install(ecs.world_mut())
             .expect("vanilla beds and monster family");
 
@@ -1368,6 +1371,7 @@ impl GameServer {
             actor_data,
             crate::entity::player_life::environment::PlayerFall::default(),
             crate::entity::player_life::motion::PlayerMoves::default(),
+            crate::entity::player_life::motion::InWater::default(),
             crate::entity::player_life::authority::PlayerMotion::spawned(data.position),
             crate::entity::player_life::pvp::InputStart::default(),
         ));

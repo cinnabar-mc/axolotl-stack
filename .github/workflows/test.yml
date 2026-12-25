@@ -4,7 +4,9 @@ on:
   push:
     branches: [main]
   pull_request:
-    # Any base: stacked pull requests and staging branches need the same checks.
+    # Only pull requests into main: the organisation shares one small pool of runners, and a staging
+    # branch is checked by its own pull request (docs/guides/agent-workflow.md).
+    branches: [main]
   merge_group:
 
 # A new push to a pull request replaces its running checks. Pushes to main all run.
@@ -95,7 +97,7 @@ jobs:
           cargo test -p tokio-nethernet --all-features
           cargo test -p axolotl-xbl
           cargo test -p axelerator
-          # Its sine table must equal the Windows runtime's: a test that only runs on Windows.
+          # Its sine table is built with the host's own math library, so test it here too.
           cargo test -p unastar-rules
 
       - name: Data, rules and tools
