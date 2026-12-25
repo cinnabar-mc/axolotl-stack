@@ -604,7 +604,7 @@ fn fly(world: &mut World, rocket: Entity, shot: bool, targets: &mut Targets<'_, 
     let (width, height) = world
         .get::<RawCollisionBox>(rocket)
         .map_or((0.0, 0.0), |b| (f64::from(b.width), f64::from(b.height)));
-    let moved = fly_aabb(world, Aabb::from_feet(feet, width, height), velocity);
+    let moved = fly_aabb(world, Aabb::from_feet(feet, width, height), velocity, &[]);
     let struck = shot
         .then(|| {
             let middle = feet + DVec3::Y * (height / 2.0);

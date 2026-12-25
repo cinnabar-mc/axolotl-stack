@@ -1,6 +1,6 @@
 //! What a player stands on and runs into beside blocks: the actors with
-//! `minecraft:is_collidable` (boats, shulkers, happy ghasts) and what a piston holds up on
-//! its way. The server's copy of a player is told of them
+//! `minecraft:is_collidable` (boats, shulkers, happy ghasts), the lids of open shulker
+//! boxes and what a piston moves. The server's copy of a player is told of them
 //! (`unastar_rules::movement::Solid`), or it falls through and its client is corrected.
 //!
 //! BDS 1.26.51 (`tools/movement-diff/corpus-moved.json`): a boat and a shulker carry a
@@ -10,14 +10,17 @@
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use glam::DVec3;
-use unastar_rules::movement::{Aabb, Solid};
+use unastar_rules::movement::{Aabb, Among, Body, Solid, beside_blocks};
 
 use crate::entity::components::{PhysicsBody, PlayerState, Position};
 use crate::entity::mob::components::vehicle::Collidable;
 use crate::entity::mob::life::happy_ghast::HappyGhast;
 use crate::entity::mob::life::shulker::Shell;
 use crate::entity::mob::state::Dead;
+use crate::entity::player_life::authority::{MotionTable, WorldTerrain, collision_box};
+use crate::entity::systems::physics::{fly_aabb, move_aabb_among};
 use crate::registry::collision;
+use crate::server::game::containers::BlockContainers;
 use crate::server::game::redstone::Redstone;
 
 /// How far from a player what it can meet in its next move is.
@@ -36,24 +39,85 @@ type SolidFilter = (With<Collidable>, Without<Dead>, Without<PlayerState>);
 pub(crate) struct Solids<'w, 's> {
     actors: Query<'w, 's, SolidActor, SolidFilter>,
     redstone: Option<Res<'w, Redstone>>,
+    containers: Option<Res<'w, BlockContainers>>,
 }
 
 impl Solids<'_, '_> {
     pub(crate) fn all(&self) -> Vec<Solid> {
         let mut all: Vec<Solid> = self.actors.iter().map(solid).collect();
-        all.extend(held_up(self.redstone.as_deref()));
+        all.extend(moving(self.redstone.as_deref()));
+        all.extend(lids(self.containers.as_deref()));
         all
     }
 }
 
 /// [`Solids::all`] of `world`.
 pub(crate) fn all(world: &World) -> Vec<Solid> {
+    let mut all = still(world);
+    all.extend(moving(world.get_resource::<Redstone>()));
+    all
+}
+
+/// Those of `world` that are no piston's.
+fn still(world: &World) -> Vec<Solid> {
     let actors = world.try_query_filtered::<SolidActor, SolidFilter>();
-    let mut all: Vec<Solid> = actors.map_or_else(Vec::new, |mut actors| {
+    let mut still: Vec<Solid> = actors.map_or_else(Vec::new, |mut actors| {
         actors.iter(world).map(solid).collect()
     });
-    all.extend(held_up(world.get_resource::<Redstone>()));
-    all
+    still.extend(lids(world.get_resource::<BlockContainers>()));
+    still
+}
+
+/// How far something that moves an actor with box `aabb` by `by` gets it: to the blocks,
+/// and to the boxes `others`; border blocks are walls to it unless it `crosses` them
+/// ([`crate::entity::systems::physics::border`]). Pistons and lids move every actor through here, so what
+/// else is to stop them all belongs here.
+pub(crate) fn room(
+    world: &World,
+    aabb: collision::Aabb,
+    by: DVec3,
+    others: &[collision::Aabb],
+    crosses: bool,
+) -> DVec3 {
+    if crosses {
+        fly_aabb(world, aabb, by, others).moved
+    } else {
+        move_aabb_among(world, aabb, by, others).moved
+    }
+}
+
+/// What stops a player with the body `body` that something moves by `by`, beside the
+/// blocks' own shapes: solid actors, open lids and the heads of pistons. Not a head that
+/// is under way: that is what moves it.
+pub(crate) fn in_the_way(world: &World, body: &Body, by: DVec3) -> Vec<collision::Aabb> {
+    let Some(table) = world.get_resource::<MotionTable>() else {
+        return Vec::new();
+    };
+    let terrain = WorldTerrain {
+        blocks: world,
+        table,
+    };
+    let solids = still(world);
+    let among = Among {
+        terrain: &terrain,
+        solids: &solids,
+    };
+    let area = body
+        .aabb()
+        .expand(by.as_vec3().to_array())
+        .inflate([1.0e-3; 3]);
+    let under_way = world
+        .get_resource::<Redstone>()
+        .map(Redstone::moving_heads)
+        .unwrap_or_default();
+    beside_blocks(&among, body.feet[1], &area)
+        .iter()
+        .map(collision_box)
+        .filter(|solid| {
+            let cell = ((solid.min + solid.max) * 0.5).floor().as_ivec3();
+            !under_way.contains(&cell)
+        })
+        .collect()
 }
 
 /// Those of `all` a player with its eyes at `eye` can meet in its next move.
@@ -99,14 +163,27 @@ fn solid((position, body, shell, ghast): (&Position, &PhysicsBody, Option<&Shell
     }
 }
 
-/// The boxes of the moves of pistons that carry what stands on them.
-fn held_up(redstone: Option<&Redstone>) -> impl Iterator<Item = Solid> {
-    let tops = redstone.map(Redstone::tops).unwrap_or_default();
-    tops.into_iter().map(|top| Solid {
+/// What is solid of the moves of pistons.
+fn moving(redstone: Option<&Redstone>) -> Vec<Solid> {
+    let moving = redstone.map(Redstone::moving_solids).unwrap_or_default();
+    let solid = |(aabb, top_only)| boxed(aabb, top_only);
+    moving.into_iter().map(solid).collect()
+}
+
+/// The lids of shulker boxes that are not shut.
+fn lids(containers: Option<&BlockContainers>) -> Vec<Solid> {
+    let lids = containers
+        .map(BlockContainers::open_lids)
+        .unwrap_or_default();
+    lids.into_iter().map(|lid| boxed(lid, false)).collect()
+}
+
+fn boxed(aabb: collision::Aabb, top_only: bool) -> Solid {
+    Solid {
         aabb: Aabb {
-            min: top.min.as_vec3().to_array(),
-            max: top.max.as_vec3().to_array(),
+            min: aabb.min.as_vec3().to_array(),
+            max: aabb.max.as_vec3().to_array(),
         },
-        top_only: true,
-    })
+        top_only,
+    }
 }

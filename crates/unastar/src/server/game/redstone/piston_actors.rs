@@ -26,9 +26,14 @@
 //!
 //! Two blocks do otherwise, measured on players (`tools/movement-diff/corpus-moved.json`,
 //! where BDS moves its own copy of the player by the rules above): **slime** throws what
-//! it pushes on at a block a tick ([`thrown`]), and **honey** pushes only out of its own
-//! shape, takes what stands on it half a block along in all, and holds it up meanwhile
-//! ([`Motion::tops`]).
+//! it pushes on at a block a tick, and **honey** pushes only out of its own
+//! shape, takes what stands on it half a block along in all, and holds it up meanwhile;
+//! pulled back, it leaves it where it is. A player inside a block that is pulled back, in
+//! the hole it fell into as the block came, goes along like one on top of it
+//! (`carry_stone_sticky`); whether others do is not measured.
+//!
+//! Between two ticks of a move its head is solid to a player where it is, and a block
+//! where it lands ([`Motion::solids`]).
 
 use glam::{DVec3, IVec3};
 
@@ -118,11 +123,7 @@ impl Motion {
             }
         } else {
             pushers.extend(self.blocks.iter().map(|(at, touch)| {
-                let mut pusher = moving_box(*at, self.dir, 1.0);
-                if *touch == Touch::Honey {
-                    pusher.min += DVec3::new(HONEY_INSET, 0.0, HONEY_INSET);
-                    pusher.max -= DVec3::new(HONEY_INSET, 0.0, HONEY_INSET);
-                }
+                let pusher = shape(moving_box(*at, self.dir, 1.0), *touch);
                 (pusher, *touch)
             }));
             if sideways {
@@ -149,23 +150,41 @@ impl Motion {
     }
 }
 
+/// Where a block that is `touch` pushes or stands, of the cell `cell`.
+fn shape(mut cell: Aabb, touch: Touch) -> Aabb {
+    if touch == Touch::Honey {
+        cell.min += DVec3::new(HONEY_INSET, 0.0, HONEY_INSET);
+        cell.max -= DVec3::new(HONEY_INSET, 0.0, HONEY_INSET);
+    }
+    cell
+}
+
 impl Motion {
-    /// What holds up an actor on it after the move's tick `now`: a head on its way up,
-    /// and honey.
-    pub(crate) fn tops(&self, now: u64) -> Vec<Aabb> {
+    /// What a player stands on and runs into of the move after its tick `now`, and
+    /// whether only the top of it is solid. BDS 1.26.51 keeps one on a head half way up
+    /// (`up_head_sticky`) and before one half way out (`walk_side_head`), and one on a
+    /// stone that was pushed up (`up_stone_*`), which is no block of the world yet; a
+    /// block under way holds nobody (`carry_stone_*`) but honey (`carry_honey_*`).
+    pub(crate) fn solids(&self, now: u64) -> Vec<(Aabb, bool)> {
         let first = match now.checked_sub(self.start) {
             Some(0) => true,
             Some(1) => false,
             _ => return Vec::new(),
         };
-        let head = self.head.iter().filter(|_| first && self.dir.y > 0);
-        let honey = self
-            .blocks
-            .iter()
-            .filter(|(_, touch)| *touch == Touch::Honey);
-        head.map(|at| moving_box(*at, self.dir, 0.5))
-            .chain(honey.map(|(at, _)| swept_box(*at, self.dir, 0.0, 1.0)))
-            .collect()
+        let mut solids = Vec::new();
+        if first {
+            let head = self.head.iter();
+            solids.extend(head.map(|at| (moving_box(*at, self.dir, 0.5), false)));
+        }
+        for (at, touch) in &self.blocks {
+            if !first {
+                solids.push((shape(moving_box(*at, self.dir, 1.0), *touch), false));
+            }
+            if *touch == Touch::Honey {
+                solids.push((swept_box(*at, self.dir, 0.0, 1.0), true));
+            }
+        }
+        solids
     }
 }
 
@@ -186,18 +205,22 @@ fn stands_on(actor: &Aabb, carrier: &Aabb) -> bool {
         && actor.max.z > carrier.min.z
 }
 
-/// How far `push` moves an actor with box `actor`.
-fn displacement(actor: &Aabb, push: &ActorPush) -> DVec3 {
+/// How far `push` moves an actor with box `actor`, which is a `player` or not.
+fn displacement(actor: &Aabb, push: &ActorPush, player: bool) -> DVec3 {
     let dir = push.dir.as_dvec3();
+    let pulls = push.pushers.is_empty();
+    let inside = |(carrier, touch): &Part| {
+        player && pulls && *touch != Touch::Honey && overlaps(actor, carrier)
+    };
     let under: Vec<Touch> = push
         .carriers
         .iter()
-        .filter(|(carrier, _)| stands_on(actor, carrier))
+        .filter(|part| stands_on(actor, &part.0) || inside(part))
         .map(|(_, touch)| *touch)
         .collect();
     let carried = if under.contains(&Touch::Honey) {
-        // Once, in the first of the two ticks.
-        if push.carry_once { 0.0 } else { 0.5 }
+        // Once, in the first of the two ticks, and not on a pull (`carry_honey_sticky`).
+        if push.carry_once || pulls { 0.0 } else { 0.5 }
     } else if push.carry_once {
         under.len().min(1) as f64 * push.carry
     } else {
@@ -229,27 +252,24 @@ fn displacement(actor: &Aabb, push: &ActorPush) -> DVec3 {
 /// one after the other (each from where the last left it).
 pub(crate) fn moved(actor: &Aabb, pushes: &[ActorPush]) -> DVec3 {
     pushes.iter().fold(DVec3::ZERO, |total, push| {
-        total + displacement(&actor.offset(total), push)
+        total + displacement(&actor.offset(total), push, false)
     })
 }
 
-/// How fast slime throws an actor with box `actor` that the moves `pushes` of one tick
-/// push out of it: a block a tick along the move, whatever its speed was.
-pub(crate) fn thrown(actor: &Aabb, pushes: &[ActorPush]) -> DVec3 {
+/// [`moved`] of a player, and how fast it goes on if slime pushes it out of itself: a
+/// block a tick along the move, whatever its speed was before, along the move or not.
+pub(crate) fn player_moved(player: &Aabb, pushes: &[ActorPush]) -> (DVec3, Option<DVec3>) {
+    let mut thrown = None;
     let mut total = DVec3::ZERO;
-    let mut speed = DVec3::ZERO;
     for push in pushes {
-        let aabb = actor.offset(total);
-        let slime = push
-            .pushers
-            .iter()
-            .filter(|(_, touch)| *touch == Touch::Slime);
-        if slime.into_iter().any(|(pusher, _)| overlaps(&aabb, pusher)) {
-            speed = push.dir.as_dvec3();
+        let aabb = player.offset(total);
+        let slime = |(pusher, touch): &Part| *touch == Touch::Slime && overlaps(&aabb, pusher);
+        if push.pushers.iter().any(slime) {
+            thrown = Some(push.dir.as_dvec3());
         }
-        total += displacement(&aabb, push);
+        total += displacement(&aabb, push, true);
     }
-    speed
+    (total, thrown)
 }
 
 #[cfg(test)]
@@ -259,14 +279,14 @@ mod tests {
     /// How far each tick of the move moves a player with its feet at `feet`, and how fast
     /// slime throws it. The piston stands at z 1 and pushes south, or at y 98 or 99 and
     /// pushes up.
-    fn pushed(motion: &Motion, mut feet: DVec3) -> Vec<(DVec3, DVec3)> {
+    fn pushed(motion: &Motion, mut feet: DVec3) -> Vec<(DVec3, Option<DVec3>)> {
         (0..2)
             .map(|tick| {
                 let player = Aabb::from_feet(feet, 0.6, 1.8);
                 let pushes: Vec<ActorPush> = motion.push(tick).into_iter().collect();
-                let way = moved(&player, &pushes);
+                let (way, thrown) = player_moved(&player, &pushes);
                 feet += way;
-                (way, thrown(&player, &pushes))
+                (way, thrown)
             })
             .collect()
     }
@@ -299,6 +319,12 @@ mod tests {
             head: Some(IVec3::new(0, 99, 3)),
             blocks: vec![(IVec3::new(0, 99, 4), Touch::Honey)],
         };
+        let pulled_honey = Motion {
+            start: 0,
+            dir: -IVec3::Z,
+            head: None,
+            blocks: vec![(IVec3::new(0, 99, 3), Touch::Honey)],
+        };
         let at = |z: f64| DVec3::new(0.5, 100.0, z);
         let (z, y) = (DVec3::Z, DVec3::Y);
         for (name, motion, feet, steps, speed) in [
@@ -307,77 +333,72 @@ mod tests {
                 south(3, None),
                 at(2.5),
                 [z * 0.3, z * 0.5],
-                DVec3::ZERO,
+                None,
             ),
             (
                 "side_head_edge",
                 south(3, None),
                 at(3.2),
                 [z * 0.0, z * 0.1],
-                DVec3::ZERO,
+                None,
             ),
             (
                 "side_stone_in",
                 south(3, Some(Touch::Plain)),
                 at(3.5),
                 [z * 0.0, z * 0.8],
-                DVec3::ZERO,
+                None,
             ),
             (
                 "side_honey_in",
                 south(3, Some(Touch::Honey)),
                 at(3.5),
                 [z * 0.0, z * 0.7375],
-                DVec3::ZERO,
+                None,
             ),
             (
                 "side_honey_edge",
                 south(3, Some(Touch::Honey)),
                 at(4.2),
                 [z * 0.0, z * 0.0375],
-                DVec3::ZERO,
+                None,
             ),
             (
                 "side_slime_in",
                 south(3, Some(Touch::Slime)),
                 at(3.5),
                 [z * 0.0, z * 0.8],
-                z,
+                Some(z),
             ),
             (
                 "side_slime_edge",
                 south(3, Some(Touch::Slime)),
                 at(4.2),
                 [z * 0.0, z * 0.1],
-                z,
+                Some(z),
             ),
-            (
-                "up_head",
-                up(100, None),
-                at(3.5),
-                [y * 0.5, y * 0.5],
-                DVec3::ZERO,
-            ),
+            ("up_head", up(100, None), at(3.5), [y * 0.5, y * 0.5], None),
             (
                 "up_stone",
                 up(99, Some(Touch::Plain)),
                 at(3.5),
                 [y * 0.0, y],
-                DVec3::ZERO,
+                None,
             ),
             (
                 "up_slime",
                 up(99, Some(Touch::Slime)),
                 at(3.5),
                 [y * 0.0, y],
-                y,
+                Some(y),
             ),
+            ("carry_honey", on_honey, at(3.5), [z * 0.5, z * 0.0], None),
             (
-                "carry_honey",
-                on_honey,
-                at(3.5),
-                [z * 0.5, z * 0.0],
-                DVec3::ZERO,
+                "carry_honey_sticky, pulled",
+                pulled_honey,
+                at(4.0),
+                [z * 0.0, z * 0.0],
+                None,
             ),
         ] {
             let ours = pushed(&motion, feet);
