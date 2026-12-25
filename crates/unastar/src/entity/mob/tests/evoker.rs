@@ -3,6 +3,7 @@
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
+use jolyne::valentine::types::DataItemEntryPayload;
 use jolyne::valentine::{McpePacketData, actor_data_i_ds as ids, actor_flags};
 
 use super::facets::{Arena, SURFACE, arena, block, floor};
@@ -232,9 +233,19 @@ fn a_fangs_add_actor_matches_the_native_summon() {
     let fang = spawn_fang(a.world(), None, GROUND, 0.0, FANG_LIFE);
     assert_eq!(data(&mut a, fang, ids::DATA_LIFETIME_TICKS), Some(22));
     let world = a.world();
-    let mut metadata = world.get::<EntityMetadata>(fang).unwrap().clone();
-    metadata.set_int(ids::DATA_LIFETIME_TICKS, -1);
-    let ours = add_actor_packet(1, GROUND, world.get::<Rotation>(fang).unwrap(), &metadata);
+    let mut ours = add_actor_packet(
+        1,
+        GROUND,
+        world.get::<Rotation>(fang).unwrap(),
+        world.get::<EntityMetadata>(fang).unwrap(),
+    );
+    for entry in &mut ours.actor_data.data {
+        if let DataItemEntryPayload::DataItemIntPayload(row) = &mut entry.payload
+            && entry.id == ids::DATA_LIFETIME_TICKS
+        {
+            row.value = -1;
+        }
+    }
     assert_eq!(ours.actor_type, native.actor_type);
     assert_eq!(ours.actor_data, native.actor_data);
     assert_eq!(ours.attributes_list, native.attributes_list);
