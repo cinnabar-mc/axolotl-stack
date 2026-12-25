@@ -11844,7 +11844,7 @@ pub static CREATIVE_INVENTORY: CreativeInventoryData = CreativeInventoryData {
                 name: "minecraft:enchanted_book",
                 block_states: None,
                 damage: 0i16,
-                user_data: None,
+                user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQAAAIDAGx2bAEAAAAAAAAAAAAAAA=="),
             }),
             items: &[
                 CreativeEntryData {

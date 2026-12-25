@@ -61,7 +61,8 @@ fn read(world: &World, pos: IVec3, entry: &BlockEntry, state: u32) -> u32 {
         .unwrap_or(state)
 }
 
-/// A detector at `pos` that waits for no look takes one in the next tick.
+/// A detector at `pos` looks in the next tick, whatever look it waits for: one
+/// that a block was set over reads that within four (BDS 1.26.51).
 pub(crate) fn wake(world: &mut World, pos: IVec3) {
     let there = world.block_at(pos).is_some_and(|state| {
         world
@@ -69,7 +70,7 @@ pub(crate) fn wake(world: &mut World, pos: IVec3) {
             .get_by_runtime_id(state)
             .is_some_and(is_detector)
     });
-    if there && !is_scheduled(world, pos) {
+    if there {
         schedule(world, pos, 1);
     }
 }

@@ -68,7 +68,13 @@ fn stability_at(blocks: &impl BlockSource, pos: IVec3) -> Option<i32> {
 fn stability(blocks: &impl BlockSource, pos: IVec3) -> Option<i32> {
     let mut least = match stability_at(blocks, pos - IVec3::Y) {
         Some(below) => below,
-        None if full_face(blocks, pos, Face::Down) => 0,
+        None if full_face(blocks, pos, Face::Down)
+            || blocks
+                .block_at(pos - IVec3::Y)
+                .is_some_and(|below| blocks.registry().is(below, BlockId::CAULDRON)) =>
+        {
+            0
+        }
         None => UNHELD,
     };
     for side in SIDES {

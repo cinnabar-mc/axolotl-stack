@@ -1958,7 +1958,7 @@ creative_tab items source_file=creative_inventory.json {
         item minecraft:writable_book
     }
     group itemGroup.name.enchantedBook index=25 {
-        icon minecraft:enchanted_book
+        icon minecraft:enchanted_book user_data="//8BCgAACQQAZW5jaAoBAAAAAgIAaWQAAAIDAGx2bAEAAAAAAAAAAAAAAA=="
         item minecraft:enchanted_book user_data="//8BCgAACQQAZW5jaAoBAAAAAgIAaWQAAAIDAGx2bAEAAAAAAAAAAAAAAA=="
         item minecraft:enchanted_book user_data="//8BCgAACQQAZW5jaAoBAAAAAgIAaWQAAAIDAGx2bAIAAAAAAAAAAAAAAA=="
         item minecraft:enchanted_book user_data="//8BCgAACQQAZW5jaAoBAAAAAgIAaWQAAAIDAGx2bAMAAAAAAAAAAAAAAA=="

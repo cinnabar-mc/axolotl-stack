@@ -42,6 +42,8 @@ struct Group {
     category: Category,
     name: String,
     icon: Option<String>,
+    /// The icon's user data in hexadecimal, where it is not the empty one.
+    icon_data: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -141,22 +143,26 @@ fn group_node(
     ));
     let mut children = KdlDocument::new();
     if let Some(icon) = &group.icon {
-        // The icon is the item as the list first has it, without its user data.
+        // The icon is the item as the list first has it, with user data of its own.
         let shown = inventory
             .items
             .iter()
             .find(|item| item.item == *icon)
             .ok_or_else(|| miette::miette!("creative icon {icon} is no creative item"))?;
-        children.nodes_mut().push(item_node("icon", shown, false)?);
+        children
+            .nodes_mut()
+            .push(item_node("icon", shown, group.icon_data.as_deref())?);
     }
     for item in inventory.items.iter().filter(|item| item.group == number) {
-        children.nodes_mut().push(item_node("item", item, true)?);
+        children
+            .nodes_mut()
+            .push(item_node("item", item, item.user_data.as_deref())?);
     }
     node.set_children(children);
     Ok(node)
 }
 
-fn item_node(kind: &str, item: &Item, with_user_data: bool) -> miette::Result<KdlNode> {
+fn item_node(kind: &str, item: &Item, user_data: Option<&str>) -> miette::Result<KdlNode> {
     let mut node = KdlNode::new(kind);
     node.push(KdlEntry::new(KdlValue::String(item.item.clone())));
     if item.aux != 0 {
@@ -175,7 +181,7 @@ fn item_node(kind: &str, item: &Item, with_user_data: bool) -> miette::Result<Kd
         let states = STANDARD.encode(states_nbt(&item.item, states)?);
         node.push(KdlEntry::new_prop("block_states", KdlValue::String(states)));
     }
-    if let Some(data) = item.user_data.as_ref().filter(|_| with_user_data) {
+    if let Some(data) = user_data {
         let data = hex::decode(data)
             .map_err(|e| miette::miette!("creative item {} user data: {e}", item.item))?;
         node.push(KdlEntry::new_prop(
@@ -232,7 +238,7 @@ mod tests {
     }
 
     #[test]
-    fn an_entry_keeps_its_data_and_the_icon_its_block_only() {
+    fn an_entry_keeps_its_data_and_the_icon_has_its_own() {
         let doc = creative_document(&inventory(serde_json::json!({
             "groups": [
                 {"category": "Construction", "name": "a", "icon": "minecraft:x"},

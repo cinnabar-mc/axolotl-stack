@@ -106,7 +106,7 @@
   {"category": "Items", "name": "itemGroup.name.skull", "icon": "minecraft:creeper_head"},
   {"category": "Items", "name": "itemGroup.name.lightning_rod", "icon": "minecraft:lightning_rod"},
   {"category": "Items", "name": "", "icon": null},
-  {"category": "Items", "name": "itemGroup.name.enchantedBook", "icon": "minecraft:enchanted_book"},
+  {"category": "Items", "name": "itemGroup.name.enchantedBook", "icon": "minecraft:enchanted_book", "icon_data": "ffff010a0000090400656e63680a01000000020200696400000203006c766c010000000000000000000000"},
   {"category": "Items", "name": "itemGroup.name.boat", "icon": "minecraft:oak_boat"},
   {"category": "Items", "name": "itemGroup.name.chestboat", "icon": "minecraft:oak_chest_boat"},
   {"category": "Items", "name": "itemGroup.name.rail", "icon": "minecraft:rail"},

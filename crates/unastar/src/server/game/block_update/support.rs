@@ -746,13 +746,6 @@ pub(crate) fn stays_after(
         // (`redstone_dust*.json`: dust on a bottom slab or leaves, plates and
         // diodes on dust).
         (Check::Placed, _) if kept_when_placed(entry) => false,
-        // So do a lever and hanging roots, though they go by the side that holds
-        // them alone (`measured/block_surroundings.json`).
-        (Check::Placed, _)
-            if matches!(entry.block_id(), BlockId::LEVER | BlockId::HANGING_ROOTS) =>
-        {
-            false
-        }
         (Check::Placed, Needs::Holder { .. } | Needs::Rail { .. }) => true,
         (Check::Neighbour(from), Needs::Rail { slope }) => {
             from == Face::Down || Some(from) == slope
@@ -791,6 +784,8 @@ fn kept_when_placed(entry: &BlockEntry) -> bool {
             | BlockId::POWERED_REPEATER
             | BlockId::UNPOWERED_COMPARATOR
             | BlockId::POWERED_COMPARATOR
+            | BlockId::LEVER
+            | BlockId::HANGING_ROOTS
     ) || id.ends_with("_pressure_plate")
 }
 

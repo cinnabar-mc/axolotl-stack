@@ -6574,11 +6574,11 @@
     {
      "path": "creative_inventory.json",
      "rows": 1980,
-     "sha256": "fe0f35a7229592cba1cc79fb9e2d31c19c77661f863ba295eeb8ffbf72fd41af"
+     "sha256": "d0513f3e7fed8cd3a27a646a81eac500f6b39e4e1e946361b1669a244ccf65f9"
     }
    ],
    "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 7feb215588af8978d2450bef4e2bc2da8b9b8083",
-   "method": "the CreativeContent packet BDS sends a joining player: its groups and its items in order, with the data value, the block state and the user data (hex) where there are any",
+   "method": "the CreativeContent packet BDS sends a joining player: its groups and its items in order, with the data value, the block state and the user data (hex) where there are any; `icon_data` is the user data of an icon, as in the join capture of crates/bds-extractor/captures/1.26.51/member/join",
    "source": "bds_sweep",
    "sweeps": [
     {

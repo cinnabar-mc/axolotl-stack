@@ -110,6 +110,16 @@ const UNMEASURED: &[(&[&str], &[&str])] = &[
         ],
     ),
     (&["facing_direction", "rotation"], &["jigsaw"]),
+    // No click turns them (`clicked`).
+    (
+        &["pillar_axis"],
+        &[
+            "chiseled_quartz_block",
+            "purpur_block",
+            "quartz_block",
+            "smooth_quartz",
+        ],
+    ),
     // It reads the sky at once (`clicked`).
     (&["redstone_signal"], &["daylight_detector"]),
     // It wakes for the player who placed it (`clicked`).

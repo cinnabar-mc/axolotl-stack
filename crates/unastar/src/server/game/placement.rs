@@ -1226,15 +1226,6 @@ pub fn resolve_placement(
         } else {
             (position, target_state, target)
         };
-    // What water washes away does not go into it, nor does a candle; pickles and
-    // coral want a source.
-    if registry
-        .liquid_state(target_state)
-        .is_some_and(|liquid| liquid.kind == LiquidKind::Water)
-        && !goes_into_water(held, registry.liquid_state(target_state))
-    {
-        return None;
-    }
     // Candles and banners do not go where a snow layer lies (BDS 1.26.51).
     if target.block_id() == BlockId::SNOW_LAYER
         && (held.string_id.ends_with("candle") || held.block_id() == BlockId::STANDING_BANNER)
@@ -1257,6 +1248,15 @@ pub fn resolve_placement(
     } else {
         (position, target_state, target)
     };
+    // What water washes away does not go into it, nor does a candle; pickles and
+    // coral want a source.
+    if registry
+        .liquid_state(target_state)
+        .is_some_and(|liquid| liquid.kind == LiquidKind::Water)
+        && !goes_into_water(held, registry.liquid_state(target_state))
+    {
+        return None;
+    }
     if !placeable_here(blocks, held, position, target, target_state, input) {
         return None;
     }

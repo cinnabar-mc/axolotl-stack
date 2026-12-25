@@ -1292,7 +1292,7 @@ fn powder_snow_fills_a_cauldron_and_mixing_empties_it() {
 }
 
 /// Water washes the colour off a shulker box, which keeps what it holds, until
-/// none is left; the next box is placed.
+/// none is left; then a click with a box does nothing.
 #[test]
 fn a_cauldron_washes_a_shulker_box() {
     let mut arena = Arena(Replay::new());
@@ -1325,8 +1325,8 @@ fn a_cauldron_washes_a_shulker_box() {
     arena.hold_stack(dyed);
     arena.click(AT, TOP);
     let block = at(arena.world(), AT + IVec3::Y).unwrap().0;
-    assert_eq!(block.string_id, "minecraft:red_shulker_box");
-    assert!(arena.held().is_none());
+    assert_eq!(block.string_id, "minecraft:air");
+    assert_eq!(arena.held().unwrap().item_id(), "minecraft:red_shulker_box");
 }
 
 #[test]

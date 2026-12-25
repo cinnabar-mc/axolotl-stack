@@ -373,14 +373,18 @@ def creative() -> None:
         return {'item': names[int(number)] if number != '0' else None, **({'aux': int(aux)} if aux != '0' else {}), **({'block': placed} if placed else {}),
                 **({'user_data': text} if text.strip('0') else {})}
 
-    groups = [{'category': category, 'name': name, 'icon': item(rest)['item']} for category, name, *rest in re.findall(r'creative_category: (\w+), name: "([^"]*)", group_icon_item: ' + stack, head)]
+    def icon(rest: tuple) -> dict:
+        shown = item(rest)
+        return {'icon': shown['item'], **({'icon_data': shown['user_data']} if 'user_data' in shown else {})}
+
+    groups = [{'category': category, 'name': name, **icon(rest)} for category, name, *rest in re.findall(r'creative_category: (\w+), name: "([^"]*)", group_icon_item: ' + stack, head)]
     items = [{'group': int(group), **item(rest)} for *rest, group in re.findall(r'item_instance: ' + stack + r', group_index: (\d+)', entries)]
     if (len(groups), len(items)) != (head.count('creative_category'), entries.count('item_instance')):
         raise SystemExit('not every group and item was read')
     body = lambda rows: ',\n  '.join(json.dumps(row, separators=(', ', ': ')) for row in rows)
     text = f'{{\n "groups": [\n  {body(groups)}\n ],\n "items": [\n  {body(items)}\n ]\n}}\n'
     commit('creative_inventory', 'creative_inventory.json', text, len(items), sources,
-           'the CreativeContent packet BDS sends a joining player: its groups and its items in order, with the data value, the block state and the user data (hex) where there are any')
+           'the CreativeContent packet BDS sends a joining player: its groups and its items in order, with the data value, the block state and the user data (hex) where there are any; `icon_data` is the user data of an icon')
     ours = Counter(re.findall(r'^\s+item (\S+)', (REPO / 'crates/unastar-data/output/creative.kdl').read_text(encoding='utf-8'), re.M))
     theirs = Counter(row['item'] for row in items)
     print(f'{len(items)} items in {len(groups)} groups, {len(text) // 1024} KB; ours lacks {sum((theirs - ours).values())} and has {sum((ours - theirs).values())} more')
