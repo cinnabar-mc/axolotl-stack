@@ -121,22 +121,24 @@ fn structures(
     Ok(Some(known.into()))
 }
 
-/// What becomes of BDS's record in `stored` when the chunk at `pos` is saved with
-/// `record`, the one made of what it knows: `None` leaves it, byte for byte, when it
-/// says the same or cannot be read and nothing replaces it.
-fn change_of_bds_record(
+/// What to write over BDS's record in `stored` when the chunk at `pos` is saved with
+/// `record`, the one made of what it knows, if it knows a structure BDS lists. `None`
+/// leaves what is there, byte for byte: it says the same, or it cannot be read and
+/// nothing replaces it. `is_ours` tells whether BDS never saved the chunk.
+fn new_bds_record(
     pos: ChunkPos,
     stored: Option<&[u8]>,
     record: Option<Vec<u8>>,
-) -> Option<Option<Vec<u8>>> {
-    let kinds_we_write = |record: &[u8]| {
-        let mut known = bds_structures::decode(pos, record).unwrap_or_default();
-        known.retain(bds_structures::lists);
-        known
+    is_ours: impl FnOnce() -> StorageResult<bool>,
+) -> StorageResult<Option<Vec<u8>>> {
+    let content = |record: &[u8]| bds_structures::content(pos, record);
+    let known = record.as_deref().map(content).unwrap_or_default();
+    let changed = match stored {
+        Some(stored) => content(stored) != known,
+        // A chunk BDS made has what its seed says already.
+        None => !known.is_empty() || is_ours()?,
     };
-    let stored = stored.map(kinds_we_write).unwrap_or_default();
-    let known = record.as_deref().map(kinds_we_write).unwrap_or_default();
-    (stored != known).then_some(record)
+    Ok(changed.then(|| record.unwrap_or_else(|| bds_structures::NOTHING.to_vec())))
 }
 
 #[async_trait]
@@ -338,6 +340,7 @@ impl WorldProvider for LevelDBWorldProvider {
         });
         let structures_key = keys::structures_key(pos, dim);
         let bds_structures_key = keys::bds_structures_key(pos, dim);
+        let metadata_hash_key = keys::chunk_key(pos, dim, &[keys::KEY_METADATA_HASH]);
 
         self.blocking(move |db| {
             let mut batch = WriteBatch::new();
@@ -354,10 +357,13 @@ impl WorldProvider for LevelDBWorldProvider {
             if let Some((ours, of_bds)) = structures {
                 batch.put(&structures_key, &ours);
                 let stored = db.get(&bds_structures_key)?;
-                match change_of_bds_record(pos, stored.as_deref(), of_bds) {
-                    Some(Some(record)) => batch.put(&bds_structures_key, &record),
-                    Some(None) => batch.delete(&bds_structures_key),
-                    None => {}
+                // No record BDS made in the End was seen.
+                let is_ours = || {
+                    let in_the_end = matches!(Dimension::try_from(dim), Ok(Dimension::TheEnd));
+                    Ok(!in_the_end && db.get(&metadata_hash_key)?.is_none())
+                };
+                if let Some(record) = new_bds_record(pos, stored.as_deref(), of_bds, is_ours)? {
+                    batch.put(&bds_structures_key, &record);
                 }
             }
 
@@ -565,6 +571,34 @@ mod tests {
         put(&provider, &hash, &[0; 8]);
         let by_bds = provider.load_column(pos, 0).await?.unwrap();
         assert_eq!(by_bds.chunk.known_structures(), Some(&[][..]));
+        // Nothing holds BDS back in a chunk it made.
+        provider.save_column(pos, 0, &by_bds).await?;
+        let key = keys::bds_structures_key(pos, 0);
+        assert_eq!(provider.db.get(&key).unwrap(), None);
+        Ok(())
+    }
+
+    /// BDS adds the structures of its seed to a chunk without a record, so one of ours
+    /// that has none says so, once, and where BDS has any.
+    #[tokio::test]
+    async fn a_chunk_of_ours_without_structures_says_so_to_bds() -> StorageResult<()> {
+        let directory = tempfile::tempdir().unwrap();
+        let provider = LevelDBWorldProvider::open(directory.path())?;
+        let pos = ChunkPos::new(4, -9);
+        let mut column = ChunkColumn::new(Chunk::new(pos.x, pos.z));
+        let of_bds = |dim| provider.db.get(&keys::bds_structures_key(pos, dim));
+        // Nobody knows yet what the chunk has.
+        provider.save_column(pos, 0, &column).await?;
+        assert_eq!(of_bds(0).unwrap(), None);
+        column.chunk.set_known_structures(Known::default());
+        for (dim, record) in [
+            (0, Some(bds_structures::NOTHING)),
+            (1, Some(bds_structures::NOTHING)),
+            (2, None),
+        ] {
+            provider.save_column(pos, dim, &column).await?;
+            assert_eq!(of_bds(dim).unwrap().as_deref(), record);
+        }
         Ok(())
     }
 
@@ -611,14 +645,20 @@ mod tests {
         let loaded = provider.load_column(pos, 0).await?.unwrap();
         assert_eq!(loaded.chunk.known_structures(), Some(&both[1..]));
 
-        // Made again without one, the chunk loses the record of BDS.
+        // Made again without one, the chunk has the record that holds BDS back.
         provider.save_column(pos, 0, &column).await?;
         let mut other = ChunkColumn::new(Chunk::new(pos.x, pos.z));
         other.chunk.set_known_structures(Known::default());
         provider.save_column(pos, 0, &other).await?;
-        assert_eq!(provider.db.get(&of_bds).unwrap(), None);
+        let nothing = provider.db.get(&of_bds).unwrap();
+        assert_eq!(nothing.as_deref(), Some(bds_structures::NOTHING));
+        let loaded = provider.load_column(pos, 0).await?.unwrap();
+        assert_eq!(loaded.chunk.known_structures(), Some(&[][..]));
 
         // A world saved before BDS's record was written has all in ours.
+        let mut batch = WriteBatch::new();
+        batch.delete(&of_bds);
+        provider.db.write(&batch).unwrap();
         put(&provider, &key, &known_structures::encode(&both));
         let loaded = provider.load_column(pos, 0).await?.unwrap();
         assert_eq!(loaded.chunk.known_structures(), Some(&both[..]));
