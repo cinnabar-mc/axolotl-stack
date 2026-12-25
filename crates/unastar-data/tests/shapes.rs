@@ -169,7 +169,17 @@ fn shape_table_equals_protocolgen_catalog_for_every_state() {
             shapes::liquid_clip(id),
         ];
         for (kind, (expected, actual)) in expected.iter().zip(actual).enumerate() {
-            match (expected, actual.expect("state in table")) {
+            // What runs into a door meets the thickness measured on BDS, not the catalog's.
+            let measured = expected.clone().map(|boxes| {
+                let door = kind == 0 && name.ends_with("_door");
+                let thin = |v| match v {
+                    0.1875 if door => 0.1825,
+                    0.8125 if door => 1.0 - 0.1825,
+                    v => v,
+                };
+                boxes.into_iter().map(|b| b.map(thin)).collect::<Vec<_>>()
+            });
+            match (&measured, actual.expect("state in table")) {
                 (Some(expected), ShapeRef::Available(actual)) => {
                     assert_eq!(
                         bits(actual),

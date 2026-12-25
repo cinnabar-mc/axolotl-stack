@@ -207,7 +207,10 @@ pub async fn accept_join_sequence<T: Transport>(
         .spawn_rules
         .iter()
         .any(|rule| rule.always_at_location && rule.location.is_some());
-    let first = saved_data.is_none() && left.is_none() && !fixed;
+    let first = saved_data.is_none()
+        && left.is_none()
+        && !fixed
+        && !starts_in_the_middle(&config.world.generator, world_spawn);
     let at_world_spawn = first && {
         let stranger = None;
         let at_spawn = resolve_join_place(
@@ -412,6 +415,17 @@ pub async fn load_player_data(
 pub struct JoinPlace {
     pub dimension: Dimension,
     pub location: SpawnLocation,
+}
+
+/// Whether everybody's first place is the middle of the spawn block: in a flat world of
+/// BDS 1.26.51 whose spawn nobody set all of 418 joins were at 0.5, -60, 0.5
+/// (`unastar-data/data/measured/flat_world.json`). Who dies there comes back somewhere
+/// around it like anywhere else (`player_life::spread`).
+fn starts_in_the_middle(
+    generator: &crate::world::WorldGenerator,
+    world_spawn: Option<glam::IVec3>,
+) -> bool {
+    world_spawn.is_none() && generator.flat_surface().is_some()
 }
 
 /// Resolves the spawn location for a player based on config rules.
@@ -766,6 +780,29 @@ mod tests {
             resolve(vec![previous()], &store.0, None).await,
             template.start_game_template.position.x
         );
+    }
+
+    /// All of BDS's first joins in flat worlds were in the middle of one block; elsewhere,
+    /// and round a spawn somebody set, they are spread.
+    #[test]
+    fn first_joins_in_a_flat_world_are_not_spread() {
+        use crate::world::WorldGenerator;
+        let recorded: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../unastar-data/data/measured/flat_world.json"
+        ))
+        .unwrap();
+        let joins = recorded["joins"].as_object().unwrap();
+        assert_eq!(joins.len(), 1);
+        let flat = WorldGenerator::SuperFlat;
+        let ground = flat.flat_surface().unwrap();
+        assert!(joins["0.5 -60 0.5"].as_u64().unwrap() > 400 && ground == -60);
+        assert!(starts_in_the_middle(&flat, None));
+        assert!(starts_in_the_middle(&WorldGenerator::RaisedFlat, None));
+        assert!(!starts_in_the_middle(
+            &flat,
+            Some(glam::IVec3::new(9, -60, 9))
+        ));
+        assert!(!starts_in_the_middle(&WorldGenerator::bedrock(1), None));
     }
 
     /// The generator's spawn search stays inside `world.bounds`: with a rect far from

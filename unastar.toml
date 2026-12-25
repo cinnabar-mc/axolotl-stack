@@ -157,6 +157,7 @@ mode = "infinite"
 
 [world.generator]
 # kinds: "super_flat" | "void_spawn_platform" | "java" | "bedrock" (the last two have a seed)
+# "super_flat" is BDS's flat world: one stands at y -60 (at 4 in a world saved when it lay there).
 # "bedrock" needs --features bedrock-worldgen and UNASTAR_BDS_DIR at build time.
 # Generator and seed count for a new world only: one that exists keeps those it was made
 # with (its record `unastar_generators`), and one BDS made gets BDS's seed.
@@ -228,9 +229,9 @@ leveldb_enabled = true
 # Spawn rules.
 #
 # Common patterns:
-# - Always spawn at a fixed location:
+# - Always spawn at a fixed location (here on the ground of a "super_flat" world):
 #     always_at_location = true
-#     location = { x = 0.5, y = 17.0, z = 0.5, yaw = 0.0, pitch = 0.0 }
+#     location = { x = 0.5, y = -58.38, z = 0.5, yaw = 0.0, pitch = 0.0 }
 #
 # - Prefer previous position, fallback to fixed spawn:
 #     previous_position = true
@@ -252,4 +253,6 @@ always_at_location = false
 
 # Spawn location in *block coordinates* (floats allowed for smoother centering).
 # `yaw` and `pitch` are optional. Unset: the generator picks the spawn.
-# location = { x = 0.5, y = 17.0, z = 0.5, yaw = 0.0, pitch = 0.0 }
+# `y` is the height of the eyes, 1.62 above the ground: take it from your world. In a
+# "super_flat" one it is -58.38 (5.62 in one that lies at 4); too high is a deadly fall.
+# location = { x = 0.5, y = -58.38, z = 0.5, yaw = 0.0, pitch = 0.0 }

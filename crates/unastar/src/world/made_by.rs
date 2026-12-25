@@ -12,13 +12,17 @@
 //!
 //! It is written before the world's first chunk. A world without it is
 //!
+//! - an **old flat world of ours**, when its saved chunks have the floor of version 1
+//!   ([`floor_of`]), whoever wrote its `level.dat` since, or nobody, and whatever the
+//!   config asks for now;
 //! - **new**, when it has no `level.dat`: each dimension gets what the config says,
 //!   in its newest version;
 //! - **BDS's**, when it has a record BDS puts into every world: the Bedrock-style
 //!   generators with the seed of its `level.dat`, if this build has them. One that
 //!   unastar has already made chunks for is taken for BDS's too;
 //! - **from before the record**: what it got then, the first version of the
-//!   Bedrock-style Overworld and the Java-style Nether and End.
+//!   Bedrock-style Overworld and the Java-style Nether and End, or the first
+//!   version of the flat Overworld.
 //!
 //! The same goes for a field the record lacks: a dimension the world was not yet run
 //! with.
@@ -28,22 +32,28 @@
 use tracing::{info, warn};
 use unastar_noise::structures::template_data::TEMPLATES_EMBEDDED;
 
+use super::chunk::blocks;
 use super::level_data::LevelDataError;
-use super::{OtherDimensionConfig, WorldConfig, WorldGenerator};
+use super::{Chunk, OtherDimensionConfig, WorldConfig, WorldGenerator};
 use crate::config::java_build_requirement;
 use crate::dimension::Dimension;
 use crate::storage::level::dat::LevelDat;
 use crate::storage::level::nbt::{Compound, CompoundExt, Tag, read_record, write_record};
 use crate::storage::level::records::{GENERATORS_KEY, RecordError};
 use crate::storage::level::{LevelFiles, LevelRecordStore};
+use crate::storage::{StorageResult, WorldProvider};
 
 /// Goes up when the output of the Bedrock-style generators changes on purpose. 2:
 /// BDS's random starts from the low half of the world seed, not from both.
 pub const BEDROCK_VERSION: u32 = 2;
 /// The same for the Java-style ones.
 pub const JAVA_VERSION: u32 = 1;
-const FLAT_VERSION: u32 = 1;
-/// `Generator` in the level.dat of a flat world.
+/// The same for the flat one. 2: it lies where BDS's does, with the grass at y -61;
+/// before, it was at y 3.
+const FLAT_VERSION: u32 = 2;
+/// How many saved chunks are looked at for a flat floor, should the first not tell.
+const MOST_CHUNKS: usize = 64;
+/// `Generator` in the level.dat of a flat world, and of one in the void of ours.
 const FLAT_OF_BDS: i32 = 2;
 
 pub(super) const fn newest_bedrock() -> u32 {
@@ -104,6 +114,7 @@ fn entry(generator: WorldGenerator) -> Option<Tag> {
     let (name, version, seed) = match generator {
         WorldGenerator::VoidSpawnPlatform { .. } => return None,
         WorldGenerator::SuperFlat => ("flat", FLAT_VERSION, 0),
+        WorldGenerator::RaisedFlat => ("flat", 1, 0),
         WorldGenerator::Java { seed } => ("java", JAVA_VERSION, seed),
         WorldGenerator::Bedrock { seed, version } => ("bedrock", version, seed),
     };
@@ -121,6 +132,7 @@ fn generator(entry: &Compound) -> Result<WorldGenerator, RecordError> {
     let (name, seed) = (entry.string("Generator")?, entry.long("Seed")?);
     let version = entry.int("Version")?;
     let (newest, generator) = match name {
+        "flat" if version == 1 => (FLAT_VERSION, WorldGenerator::RaisedFlat),
         "flat" => (FLAT_VERSION, WorldGenerator::SuperFlat),
         "java" => (JAVA_VERSION, WorldGenerator::Java { seed }),
         "bedrock" => {
@@ -171,6 +183,9 @@ fn apply(
 
 /// The generators of a world from before the record.
 fn as_before(world: &mut WorldConfig) {
+    if world.generator == WorldGenerator::SuperFlat {
+        world.generator = WorldGenerator::RaisedFlat;
+    }
     let WorldGenerator::Bedrock { seed, version } = &mut world.generator else {
         return;
     };
@@ -208,14 +223,59 @@ fn as_bds(world: &mut WorldConfig, dat: &LevelDat) -> Result<(), LevelDataError>
     Ok(())
 }
 
+/// The flat generator that made the saved chunks of the dimension `world.generator` is
+/// for: the first of them that has a flat floor tells. `None` without one. A chunk that
+/// cannot be read tells nothing: it is no more a reason not to start than later on.
+async fn floor_of(
+    world: &WorldConfig,
+    chunks: &dyn WorldProvider,
+) -> StorageResult<Option<WorldGenerator>> {
+    let dimension = world.dimension;
+    let places = chunks
+        .some_columns(dimension, world.bounds, MOST_CHUNKS)
+        .await?;
+    for pos in places {
+        match chunks.load_column(pos, dimension).await {
+            Ok(Some(column)) => {
+                if let Some(made) = flat_floor(&column.chunk) {
+                    return Ok(Some(made));
+                }
+            }
+            Ok(None) => {}
+            Err(error) => warn!(?pos, %error, "A saved chunk cannot be read"),
+        }
+    }
+    Ok(None)
+}
+
+/// The flat generator whose floor `chunk` has: bedrock with dirt on it, in most columns.
+/// The terrain of other worlds has bedrock at y -64 too, and at 0 before 1.18, but
+/// something else on it.
+fn flat_floor(chunk: &Chunk) -> Option<WorldGenerator> {
+    let layer_of = |block: u32, y: i16| {
+        let columns = (0..16u8).flat_map(|x| (0..16u8).map(move |z| (x, z)));
+        columns
+            .filter(|&(x, z)| chunk.get_block(x, y, z) == block)
+            .count()
+            > 128
+    };
+    let floor_at = |y| layer_of(*blocks::BEDROCK, y) && layer_of(*blocks::DIRT, y + 1);
+    if floor_at(Chunk::STORAGE.start as i16) {
+        Some(WorldGenerator::SuperFlat)
+    } else {
+        floor_at(0).then_some(WorldGenerator::RaisedFlat)
+    }
+}
+
 /// Settles which generators make the world of `files` and `records`, before its
 /// first chunk, and writes that down where it was not.
 pub async fn settle(
     world: &mut WorldConfig,
     files: &LevelFiles,
     records: &dyn LevelRecordStore,
+    chunks: &dyn WorldProvider,
 ) -> Result<(), LevelDataError> {
-    settle_in(THIS_BUILD, world, files, records).await
+    settle_in(THIS_BUILD, world, files, records, chunks).await
 }
 
 async fn settle_in(
@@ -223,6 +283,7 @@ async fn settle_in(
     world: &mut WorldConfig,
     files: &LevelFiles,
     records: &dyn LevelRecordStore,
+    chunks: &dyn WorldProvider,
 ) -> Result<(), LevelDataError> {
     let unreadable = |error| LevelDataError::Record {
         key: String::from_utf8_lossy(GENERATORS_KEY).into_owned(),
@@ -239,9 +300,26 @@ async fn settle_in(
         return can_be_built(build, world);
     }
     let mut chosen = *world;
-    if let Some(dat) = files.read()? {
+    let dat = files.read()?;
+    let called_flat = match &dat {
+        Some(dat) => dat.int("Generator")? == Some(FLAT_OF_BDS),
+        None => false,
+    };
+    let unsaid = missing.iter().any(|(_, of)| *of == Dimension::Overworld);
+    let flat = called_flat || dat.is_none() || chosen.generator == WorldGenerator::SuperFlat;
+    let floor = if unsaid && flat {
+        floor_of(world, chunks).await?
+    } else {
+        None
+    };
+    if floor == Some(WorldGenerator::RaisedFlat) {
+        chosen.generator = WorldGenerator::RaisedFlat;
+    } else if let Some(dat) = dat {
         if !records.saved_by_bds().await? {
-            as_before(&mut chosen);
+            match floor {
+                Some(made) => chosen.generator = made,
+                None => as_before(&mut chosen),
+            }
         } else if build.bedrock {
             as_bds(&mut chosen, &dat)?;
         } else {
