@@ -5,11 +5,10 @@
 //! each infested block by hand, infested stone with a wooden pickaxe, with
 //! Silk Touch and with doTileDrops off, all on normal and on peaceful, and
 //! the actors in the cell tick by tick. Every break is done again here, from
-//! the start action to the commit, and the silverfish that come out are
-//! compared: how many, and where. The items of the Silk Touch break are not
-//! compared: BDS drops the plain block, our drop table still the infested one.
+//! the start action to the commit, and what comes out is compared: how many
+//! silverfish, and where, and the items (the plain block with Silk Touch).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use glam::DVec3;
 use serde::Deserialize;
@@ -47,7 +46,7 @@ type Row = (
     IgnoredAny,
     IgnoredAny,
     Vec<Change>,
-    IgnoredAny,
+    Vec<(String, IgnoredAny, u32)>,
     Vec<(u64, Vec<Actor>)>,
 );
 
@@ -157,7 +156,7 @@ fn infested_blocks_let_silverfish_out_like_bds() {
     let mut wrong = Vec::new();
     let mut mined = BTreeSet::new();
     let mut let_out = 0;
-    for ((block, case, difficulty), _, _, trace, _, actors) in &capture.rows {
+    for ((block, case, difficulty), _, _, trace, items, actors) in &capture.rows {
         let held = match case.as_str() {
             "hand" | "no_tile_drops" => ItemStack::empty(),
             "wooden_pickaxe" => stack("minecraft:wooden_pickaxe", 1),
@@ -194,18 +193,28 @@ fn infested_blocks_let_silverfish_out_like_bds() {
             .filter(|(_, kind, _)| &*kind.0.identifier == "minecraft:silverfish")
             .map(|(entity, _, position)| (entity, position.0 - MINED.as_dvec3()))
             .collect();
-        let bds = bds_released(trace, actors);
-        let same = ours.len() == bds.len()
+        let released = bds_released(trace, actors);
+        let same = ours.len() == released.len()
             && ours
                 .iter()
-                .zip(&bds)
+                .zip(&released)
                 .all(|((_, ours), bds)| ours.abs_diff_eq(*bds, 1e-6));
         if !same {
             wrong.push(format!(
-                "{block} {case} {difficulty:?}: BDS let out {bds:?}, we {ours:?}"
+                "{block} {case} {difficulty:?}: BDS let out {released:?}, we {ours:?}"
             ));
         }
-        let_out += bds.len();
+        let bds: BTreeMap<String, u32> = items
+            .iter()
+            .map(|(item, _, count)| (format!("minecraft:{item}"), *count))
+            .collect();
+        let (dropped, _) = super::tile_drops_tests::take_drops(world);
+        if dropped != bds {
+            wrong.push(format!(
+                "{block} {case} {difficulty:?}: BDS dropped {bds:?}, we {dropped:?}"
+            ));
+        }
+        let_out += released.len();
         mined.insert(name);
         for (entity, _) in ours {
             world.despawn(entity);
