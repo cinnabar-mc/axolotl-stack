@@ -9,6 +9,8 @@ use glam::{DVec3, IVec3};
 use jolyne::valentine::actor_flags;
 use jolyne::valentine::types::EnumsActorEvent;
 use jolyne::valentine::{McpePacket, McpePacketData};
+use rand::SeedableRng;
+use rand::rngs::StdRng;
 use tokio::sync::mpsc;
 use unastar_data::actor_components::body::ActorDamageCause;
 
@@ -33,6 +35,9 @@ use crate::entity::systems::physics::collides_with_blocks;
 use crate::entity::xp_orb::XpOrb;
 use crate::registry::BlockRegistry;
 use crate::registry::collision::Aabb;
+use crate::server::game::explosion::ExplosionRandom;
+use crate::server::game::fire::FireRandom;
+use crate::server::game::random_ticks::RandomTickRandom;
 use crate::server::game::{GameServer, ServerConfig, world_stack};
 use crate::world::chunk::Chunk;
 use crate::world::ecs::{ChunkData, ChunkManager, ChunkPosition, ChunkViewers};
@@ -106,7 +111,11 @@ pub(super) fn arena_of(
         ..ServerConfig::default()
     });
     let world = server.ecs.world_mut();
+    // Every source a mob's doings draw from: two arenas of one seed go alike.
     world.insert_resource(EntityRandom::seeded(seed));
+    world.insert_resource(ExplosionRandom::seeded(seed));
+    world.insert_resource(FireRandom::seeded(seed));
+    world.insert_resource(RandomTickRandom(StdRng::seed_from_u64(seed)));
     *world.resource_mut::<Difficulty>() = difficulty;
     crate::world::clock::set_time(world, MIDNIGHT);
     let (tx, rx) = mpsc::channel(1 << 16);

@@ -61,7 +61,6 @@ fn what_swims_or_flies_never_jumps() {
         ("minecraft:ghast", false),
         ("minecraft:happy_ghast", false),
         ("minecraft:vex", false),
-        ("minecraft:wither", false),
     ] {
         let own = course(identifier, in_water, |mob| {
             assert!(mob.contains::<JumpConfig>(), "{identifier}");

@@ -537,3 +537,24 @@ fn slimes_spawn_in_swamps_by_the_moon() {
         assert_eq!(!found.is_empty(), spawns, "{biome}, day {day}");
     }
 }
+
+/// A cave under a swamp is no swamp to them, dark and at the right height as it
+/// is: they spawn on its roof.
+#[test]
+fn slimes_spawn_in_no_cave_under_a_swamp() {
+    let terrain = Terrain {
+        biome: biome_id("minecraft:swampland"),
+        roof: true,
+        ..Terrain::plains(4)
+    };
+    let (mut server, mut rx) = build_server(&terrain, 45);
+    let world = server.ecs.world_mut();
+    *world.resource_mut::<Difficulty>() = Difficulty::Normal;
+    world.resource_mut::<WorldTime>().ticks = MIDNIGHT;
+    let found = herds_of(&mut server, &mut rx, "minecraft:slime", 5, 6_000);
+    assert!(!found.is_empty(), "none on the roof");
+    for herd in &found {
+        assert!(herd.surface, "{}", herd.feet);
+        assert_eq!(herd.feet.y, f64::from(GROUND_Y + 5));
+    }
+}

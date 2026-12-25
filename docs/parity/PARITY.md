@@ -492,7 +492,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - fired as it turns down onto the perch, not when it touches it: `minecraft:ender_dragon/on_start_landing`
 - fired in the tick after its health ran out, with the Death event: `minecraft:ender_dragon/on_death`
 - first_founding_reward is not read: on BDS the players in a new village had no standing for it (village_standings.json); what else it may give is not known: `minecraft:villager_v2/dweller`
-- flowing water does not carry a boat: `minecraft:boat/buoyant`, `minecraft:chest_boat/buoyant`
+- flowing water carries a boat no player is in with the push it gives a dropped item, and one with a player in it not at all: `minecraft:boat/buoyant`, `minecraft:chest_boat/buoyant`
 - food goes to its hand; the published description names its inventory: `minecraft:panda/giveable`
 - food that calms a wild mount heals it with the same item: `minecraft:donkey/healable`, `minecraft:horse/healable`, `minecraft:mule/healable`, `minecraft:zombie_horse/healable`
 - from any distance, and Regeneration the killer already has is not lengthened: `minecraft:axolotl/combat_regeneration`
@@ -661,6 +661,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - its actor data beyond the definition's box and flags: `minecraft:eye_of_ender_signal`
 - its anger holds its target at any distance: `minecraft:warden/follow_range`
 - its angry filter also refuses a mob in its attack cooldown; here that only keeps the anger from spreading, because ending it would leave every fresh piglin harmless: which of the two BDS does is not measured: `minecraft:piglin/angry`
+- its body faces exactly as its mount does, on every seat (Mojang's text for the component); its head turns by itself: `minecraft:drowned/rotation_locked_to_vehicle`, `minecraft:husk/rotation_locked_to_vehicle`, `minecraft:skeleton/rotation_locked_to_vehicle`, `minecraft:zombie/rotation_locked_to_vehicle`
 - its broadcast_filters' is_leashed_to is read as: the llama is on the trader's lead: `minecraft:wandering_trader/angry`
 - its button reads action.interact.opencontainer: `minecraft:chest_boat/inventory`, `minecraft:chest_minecart/inventory`, `minecraft:hopper_minecart/inventory`
 - its carpet is slot 1 for the client and the first slot of its inventory (decision 0109); to ask BDS: record the InventoryContent of the screen of a tame llama with a carpet and a chest: `minecraft:llama/equippable`, `minecraft:trader_llama/equippable`
@@ -744,7 +745,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - nothing but the void and /kill hurts it on a shoulder (Minecraft Wiki): `minecraft:player/rideable`
 - nothing calls it back once it digs, and nothing hurts it (Java Edition): `minecraft:warden/behavior.dig`
 - nothing hurts it while it emerges but the void and `/kill`, and it hears nothing (Java Edition): `minecraft:warden/behavior.emerge`
-- nothing it jumps for: without a target it keeps 0.6 of its rise a tick (Java Edition's wither), so a jump would end under a block's height: `minecraft:wither/jump.static`
 - nothing makes it jump: it flies without gravity: `minecraft:vex/jump.static`
 - nothing pulls it down while it is ridden so: `minecraft:nautilus/free_camera_controlled`, `minecraft:zombie_nautilus/free_camera_controlled`
 - of several note blocks it keeps to the first it hears until 30 seconds pass without a note (Minecraft Wiki): `minecraft:allay/behavior.stay_near_noteblock`
@@ -911,7 +911,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the first dive comes 10 ticks after it finds a target, the next `delay_range` seconds after the last began: `minecraft:phantom/behavior.swoop_attack`
 - the first projectile near it counts `default_projectile_annoyingness`, another within 100 ticks counts in full (Java Edition): `minecraft:warden/anger_level`
 - the fish is used up and shown as fed: `minecraft:dolphin/bribeable`
-- the flag is shown to clients and changes nothing here: the seat alone limits the rider's turn: `minecraft:drowned/rotation_locked_to_vehicle`, `minecraft:husk/rotation_locked_to_vehicle`, `minecraft:skeleton/rotation_locked_to_vehicle`, `minecraft:zombie/rotation_locked_to_vehicle`
 - the flight ends at least search_range from the block, at a random point within 16 blocks, sprinting within 7: `minecraft:piglin/behavior.avoid_block`, `minecraft:hoglin/behavior.avoid_block`
 - the flop jump (0.4 up, 0.05 aside) is Java Edition's; BDS's flop sound and its place are captured: `minecraft:cod`, `minecraft:pufferfish`, `minecraft:salmon`, `minecraft:tadpole`, `minecraft:tropicalfish`
 - the free beds are those with two free blocks above them, and homeless villagers need one too: `minecraft:villager_v2/behavior.make_love`
@@ -1067,6 +1066,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - with prefer_water it flees to the nearest water within 5 blocks, 4 up or down, as in Java Edition, else as any mob: `minecraft:turtle/behavior.panic`
 - with use_self_as_damage_source false nobody is blamed and nothing is knocked back: `minecraft:sulfur_cube/area_attack`
 - without a chest its screen still shows all sixteen slots, which take nothing: `minecraft:donkey/inventory`, `minecraft:mule/inventory`
+- without a target it jumps at a block in its way and gets up none, at a step or out of a pit one deep: it keeps 0.6 of its rise a tick (Java Edition's wither), so the jump ends about 0.7 up: `minecraft:wither/jump.static`
 
 ### Entities limits of ours
 
