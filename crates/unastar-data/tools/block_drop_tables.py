@@ -58,16 +58,7 @@ HEADER = (
 )
 
 # Blocks this script leaves alone although they were measured.
-KEPT = {
-    "bed": "the sweep's beds had no colour in their block entity and dropped red; the drop follows the entity",
-    **{
-        f"infested_{host}": "infested blocks are changed together with the silverfish they let out"
-        for host in (
-            "chiseled_stone_bricks", "cobblestone", "cracked_stone_bricks", "deepslate",
-            "mossy_stone_bricks", "stone", "stone_bricks",
-        )
-    },
-}
+KEPT = {"bed": "the sweep's beds had no colour in their block entity and dropped red; the drop follows the entity"}
 # One of 24912 samples picked up an item no block dropped (a chicken's egg).
 STRAY = {"pale_oak_hanging_sign": "minecraft:egg"}
 

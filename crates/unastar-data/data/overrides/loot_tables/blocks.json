@@ -6466,14 +6466,14 @@
     ]
   },
   "blocks/infested_chiseled_stone_bricks": {
-    "//source": "Java Edition vanilla loot table of the same block, with Bedrock identifiers (BDS ships no loot table for this block); not yet measured against BDS",
+    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/infested_chiseled_stone_bricks.json): the same drop in every sample",
     "pools": [
       {
         "rolls": 1,
         "entries": [
           {
             "type": "item",
-            "name": "minecraft:infested_chiseled_stone_bricks",
+            "name": "minecraft:chiseled_stone_bricks",
             "conditions": [
               {
                 "condition": "match_tool",
@@ -6493,14 +6493,14 @@
     ]
   },
   "blocks/infested_cobblestone": {
-    "//source": "Java Edition vanilla loot table of the same block, with Bedrock identifiers (BDS ships no loot table for this block); not yet measured against BDS",
+    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/infested_cobblestone.json): the same drop in every sample",
     "pools": [
       {
         "rolls": 1,
         "entries": [
           {
             "type": "item",
-            "name": "minecraft:infested_cobblestone",
+            "name": "minecraft:cobblestone",
             "conditions": [
               {
                 "condition": "match_tool",
@@ -6520,14 +6520,14 @@
     ]
   },
   "blocks/infested_cracked_stone_bricks": {
-    "//source": "Java Edition vanilla loot table of the same block, with Bedrock identifiers (BDS ships no loot table for this block); not yet measured against BDS",
+    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/infested_cracked_stone_bricks.json): the same drop in every sample",
     "pools": [
       {
         "rolls": 1,
         "entries": [
           {
             "type": "item",
-            "name": "minecraft:infested_cracked_stone_bricks",
+            "name": "minecraft:cracked_stone_bricks",
             "conditions": [
               {
                 "condition": "match_tool",
@@ -6547,14 +6547,14 @@
     ]
   },
   "blocks/infested_deepslate": {
-    "//source": "Java Edition vanilla loot table of the same block, with Bedrock identifiers (BDS ships no loot table for this block); not yet measured against BDS",
+    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/infested_deepslate.json): the same drop in every sample",
     "pools": [
       {
         "rolls": 1,
         "entries": [
           {
             "type": "item",
-            "name": "minecraft:infested_deepslate",
+            "name": "minecraft:deepslate",
             "conditions": [
               {
                 "condition": "match_tool",
@@ -6574,14 +6574,14 @@
     ]
   },
   "blocks/infested_mossy_stone_bricks": {
-    "//source": "Java Edition vanilla loot table of the same block, with Bedrock identifiers (BDS ships no loot table for this block); not yet measured against BDS",
+    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/infested_mossy_stone_bricks.json): the same drop in every sample",
     "pools": [
       {
         "rolls": 1,
         "entries": [
           {
             "type": "item",
-            "name": "minecraft:infested_mossy_stone_bricks",
+            "name": "minecraft:mossy_stone_bricks",
             "conditions": [
               {
                 "condition": "match_tool",
@@ -6601,14 +6601,14 @@
     ]
   },
   "blocks/infested_stone": {
-    "//source": "Java Edition vanilla loot table of the same block, with Bedrock identifiers (BDS ships no loot table for this block); not yet measured against BDS",
+    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/infested_stone.json): the same drop in every sample",
     "pools": [
       {
         "rolls": 1,
         "entries": [
           {
             "type": "item",
-            "name": "minecraft:infested_stone",
+            "name": "minecraft:stone",
             "conditions": [
               {
                 "condition": "match_tool",
@@ -6628,14 +6628,14 @@
     ]
   },
   "blocks/infested_stone_bricks": {
-    "//source": "Java Edition vanilla loot table of the same block, with Bedrock identifiers (BDS ships no loot table for this block); not yet measured against BDS",
+    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/infested_stone_bricks.json): the same drop in every sample",
     "pools": [
       {
         "rolls": 1,
         "entries": [
           {
             "type": "item",
-            "name": "minecraft:infested_stone_bricks",
+            "name": "minecraft:stone_bricks",
             "conditions": [
               {
                 "condition": "match_tool",

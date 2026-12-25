@@ -9,12 +9,12 @@
 //! 1. A block that requires the correct tool drops nothing without it
 //!    (`requiresCorrectToolForDrops`, [`super::mining::can_harvest`]).
 //! 2. `blocks/<name>` loot table if one exists. It covers both halves of a
-//!    two-block plant: a mined upper half of tall grass rolls like the lower.
+//!    two-block plant: each half of tall grass rolls for itself.
 //! 3. Otherwise the block's own item, and nothing from the upper half of a
 //!    two-block structure (`upper_block_bit` set: doors, tall flowers).
 //!
-//! A block that pops off or that an explosion breaks skips rule 1, and its
-//! upper half never drops anything.
+//! A block that pops off, or that water, a piston or an explosion breaks,
+//! skips rule 1.
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
@@ -93,10 +93,10 @@ fn resolve_drops(
         .unwrap_or(&block.string_id);
     let table = unastar_data::loot::get(&format!("blocks/{name}"));
     let upper = block.state_value(block_runtime_id, "upper_block_bit") == Some(StateValue::Byte(1));
-    if upper && (table.is_none() || !mined) {
-        return Vec::new();
-    }
     let Some(table) = table else {
+        if upper {
+            return Vec::new();
+        }
         return world_stack(world, &block.string_id, 1)
             .into_iter()
             .collect();
@@ -479,10 +479,11 @@ mod tests {
         );
     }
 
-    /// The upper half of tall grass has drops of its own when mined (BDS
-    /// 1.26.51 drop sweep), and none when it pops off with the lower half.
+    /// The upper half of tall grass has drops of its own (BDS 1.26.51 drop
+    /// sweep), and gives them when it pops off too (`halves.json`: seeds
+    /// after only the lower half was removed): one in eight here, as mined.
     #[test]
-    fn a_mined_upper_half_of_tall_grass_drops_and_a_popped_one_does_not() {
+    fn an_upper_half_of_tall_grass_drops_mined_or_popped() {
         let mut world = world();
         let grass = BlockRegistry::vanilla()
             .get_by_name("minecraft:tall_grass")
@@ -499,9 +500,59 @@ mod tests {
             ids(&block_drops(&mut world, upper, Some(&shears))),
             vec![("minecraft:short_grass", 1), ("minecraft:short_grass", 1)]
         );
-        for _ in 0..200 {
-            assert!(popped_drops(&mut world, upper).is_empty());
+        let mut seeds = 0;
+        for _ in 0..800 {
+            let drops = popped_drops(&mut world, upper);
+            if !drops.is_empty() {
+                assert_eq!(ids(&drops), vec![("minecraft:wheat_seeds", 1)]);
+                seeds += 1;
+            }
         }
+        assert!((50..=150).contains(&seeds), "{seeds} of 800");
+    }
+
+    /// Every block that flowing water breaks drops what BDS 1.26.51 dropped
+    /// (`liquids/blocks.json`, one break each), or can where drops are
+    /// random. A two-block plant goes with its upper half: the large fern
+    /// gave two seeds, and no half ever gave more than one in the drop sweep.
+    #[test]
+    fn blocks_water_breaks_drop_like_bds() {
+        use unastar_data::liquids::Reaction;
+        // Nothing on BDS, their item here: gaps of their parity rows.
+        const GAPS: [&str; 3] = [
+            "minecraft:chorus_flower",
+            "minecraft:snow_layer",
+            "minecraft:straw_bed",
+        ];
+        let mut world = world();
+        let broken: std::collections::BTreeMap<_, _> = unastar_data::liquids::blocks()
+            .iter()
+            .filter_map(|(name, facts)| match &facts.water {
+                Reaction::Breaks(items) => Some((name.as_str(), items)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(broken.len(), 169);
+        let mut wrong = Vec::new();
+        for (name, bds) in broken {
+            let block = BlockRegistry::vanilla().get_by_name(name).unwrap();
+            let lower = block.default_state_id;
+            let upper = block.with_state_value(lower, "upper_block_bit", StateValue::Byte(1));
+            let like_bds = (0..2000).any(|_| {
+                let mut stacks = popped_drops(&mut world, lower);
+                if let Some(upper) = upper {
+                    stacks.extend(popped_drops(&mut world, upper));
+                }
+                stacks
+                    .iter()
+                    .map(|stack| stack.item_id().trim_start_matches("minecraft:"))
+                    .eq(bds)
+            });
+            if !like_bds {
+                wrong.push(name);
+            }
+        }
+        assert_eq!(wrong, GAPS);
     }
 
     /// Every sampled cell of the BDS 1.26.51 drop sweep whose drops are fixed:
@@ -557,7 +608,7 @@ mod tests {
             wrong.len(),
             wrong.join("\n")
         );
-        assert_eq!(blocks, 1468);
+        assert_eq!(blocks, 1475);
         assert!(cells > 280_000, "{cells}");
         let tables: serde_json::Value = serde_json::from_str(include_str!(
             "../../../../unastar-data/data/overrides/loot_tables/blocks.json"

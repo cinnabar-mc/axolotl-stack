@@ -14,20 +14,10 @@ use crate::registry::block::{BlockEntry, StateValue};
 use crate::registry::item::item_block_state;
 
 /// Measured blocks whose drops are not compared, and why.
-pub(super) const NOT_COMPARED: [(&str, &str); 8] = [
-    (
-        "bed",
-        "the sweep's beds had no colour in their block entity and dropped red",
-    ),
-    ("infested_chiseled_stone_bricks", INFESTED),
-    ("infested_cobblestone", INFESTED),
-    ("infested_cracked_stone_bricks", INFESTED),
-    ("infested_deepslate", INFESTED),
-    ("infested_mossy_stone_bricks", INFESTED),
-    ("infested_stone", INFESTED),
-    ("infested_stone_bricks", INFESTED),
-];
-const INFESTED: &str = "still drops itself with silk touch, where BDS drops the host";
+pub(super) const NOT_COMPARED: [(&str, &str); 1] = [(
+    "bed",
+    "the sweep's beds had no colour in their block entity and dropped red",
+)];
 
 /// An egg a chicken laid into one of the sweep's 24912 hanging-sign samples.
 const STRAY: (&str, &str) = ("pale_oak_hanging_sign", "minecraft:egg");

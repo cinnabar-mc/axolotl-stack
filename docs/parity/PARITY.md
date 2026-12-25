@@ -14,7 +14,7 @@ Each domain's first line is its headline: the rows its family table, gap list an
 |---|---:|---:|---:|---:|---:|---:|---:|
 | [Entities](#entities): actor rows (summon and replication) | 137 | 94 | 2 | 3 | 34 | 4 | 27.8% |
 | Entities: behaviour sub-rows (components, spawn rules) | 4082 | 865 | 2536 | 489 | 146 | 46 | 15.7% |
-| [Blocks](#blocks) | 1477 | 0 | 319 | 569 | 422 | 167 | 75.6% |
+| [Blocks](#blocks) | 1477 | 0 | 309 | 569 | 432 | 167 | 76.4% |
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 97 | 810 | 619 | 644 | 177 | 58.2% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 2076 | 0 | 0 | 100.0% |
 | [Commands](#commands) | 82 | 1 | 38 | 2 | 40 | 1 | 51.9% |
@@ -45,7 +45,7 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 |---|---|---|---:|
 | Mobs: hostile, tameable and aquatic (with dolphins, turtles, axolotls and bats) | lane ENT | 2026-10-29 | 38 |
 
-**Blocks**: 202 open rows free, 117 claimed.
+**Blocks**: 192 open rows free, 117 claimed.
 
 | Free family | Open | Missing | Partial |
 |---|---:|---:|---:|
@@ -54,9 +54,9 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 | building_blocks | 26 | 0 | 26 |
 | coral | 20 | 0 | 20 |
 | plants | 15 | 0 | 15 |
-| ores | 14 | 0 | 14 |
 | saplings | 10 | 0 | 10 |
 | technical | 8 | 0 | 8 |
+| ores | 4 | 0 | 4 |
 | 3 more families | 6 | 0 | 6 |
 
 | Claimed area | Claimed by | Since | Open |
@@ -243,7 +243,7 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 | leaves | 14 | 0 | 0 | 14 | 0 | 0 | 100.0% |
 | liquids | 5 | 0 | 5 | 0 | 0 | 0 | 0.0% |
 | logs_stems | 51 | 0 | 0 | 49 | 2 | 0 | 100.0% |
-| ores | 19 | 0 | 14 | 5 | 0 | 0 | 26.3% |
+| ores | 19 | 0 | 4 | 5 | 10 | 0 | 78.9% |
 | panes_bars | 26 | 0 | 0 | 4 | 22 | 0 | 100.0% |
 | plants | 54 | 0 | 15 | 21 | 18 | 0 | 72.2% |
 | pressure_plates | 17 | 0 | 17 | 0 | 0 | 0 | 0.0% |
@@ -272,7 +272,7 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 **beds**
 
 - `minecraft:bed`: sleeping and the spawn point are player.sleeping and player.death_respawn (partial); no explosion outside the Overworld; a placed bed keeps no colour: it shows and drops white
-- `minecraft:straw_bed`: no sleeping, spawn point or explosion outside the Overworld
+- `minecraft:straw_bed`: no sleeping, spawn point or explosion outside the Overworld; drops the bed when water breaks it, where BDS drops nothing (crates/unastar-data/data/measured/liquids/blocks.json)
 
 **building_blocks**
 
@@ -304,7 +304,7 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 - `minecraft:beetroot`, `minecraft:carrots`, `minecraft:potatoes`, `minecraft:wheat`: growth ignores light (unastar has no block light); bone meal follows public references, not a BDS measurement
 - `minecraft:bamboo`, `minecraft:nether_wart`, `minecraft:weeping_vines`: no growth
 - `minecraft:cave_vines_body_with_berries`, `minecraft:cave_vines_head_with_berries`: glow berries cannot be picked; no growth
-- `minecraft:chorus_flower`, `minecraft:twisting_vines`: no growth; no support check (stays when the block holding it is removed)
+- `minecraft:melon_stem`, `minecraft:pumpkin_stem`: no growth or fruit placement
 - 17 more partial rows with other gaps (see [blocks.toml](blocks.toml))
 
 **doors**
@@ -336,9 +336,8 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 
 **ores**
 
-- `minecraft:coal_ore`, `minecraft:deepslate_coal_ore`, `minecraft:deepslate_diamond_ore`, `minecraft:deepslate_emerald_ore`, `minecraft:deepslate_lapis_ore`, `minecraft:diamond_ore`, `minecraft:emerald_ore`, `minecraft:lapis_ore`, `minecraft:nether_gold_ore`, `minecraft:quartz_ore`: no experience orbs on break
-- `minecraft:deepslate_redstone_ore`, `minecraft:redstone_ore`: no experience orbs on break; does not light up when touched or stepped on
-- `minecraft:lit_deepslate_redstone_ore`, `minecraft:lit_redstone_ore`: no experience orbs on break; does not go dark again
+- `minecraft:deepslate_redstone_ore`, `minecraft:redstone_ore`: does not light up when touched or stepped on
+- `minecraft:lit_deepslate_redstone_ore`, `minecraft:lit_redstone_ore`: does not go dark again
 
 **plants**
 
@@ -377,10 +376,10 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 
 - `minecraft:black_concrete_powder`, `minecraft:blue_concrete_powder`, `minecraft:brown_concrete_powder`, `minecraft:cyan_concrete_powder`, `minecraft:gray_concrete_powder`, `minecraft:green_concrete_powder`, `minecraft:light_blue_concrete_powder`, `minecraft:light_gray_concrete_powder`, `minecraft:lime_concrete_powder`, `minecraft:magenta_concrete_powder`, `minecraft:orange_concrete_powder`, `minecraft:pink_concrete_powder` and 4 more: does not harden into concrete next to water
 - `minecraft:crimson_nylium`, `minecraft:warped_nylium`: bone meal does not grow nether vegetation; does not turn to netherrack under blocks
+- `minecraft:sculk`, `minecraft:sculk_vein`: not spread by sculk catalysts
 - `minecraft:cake`: eating in creative and a click with flint and steel or a fire charge (which eats a slice here) are not measured
 - `minecraft:coarse_dirt`: hoe turning it into dirt is not covered by a test
-- `minecraft:dragon_egg`: does not teleport when used or attacked
-- 30 more partial rows with other gaps (see [blocks.toml](blocks.toml))
+- 29 more partial rows with other gaps (see [blocks.toml](blocks.toml))
 
 **technical**
 
@@ -403,6 +402,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - nuggets in 1 of 7 breaks with Fortune I (45 in 400 samples): 1 in 8 fits the drop sweep as well: `minecraft:gilded_blackstone`
 - one stick in 40 breaks with Fortune I: 1 in 45 fits the drop sweep as well: `minecraft:acacia_leaves`, `minecraft:azalea_leaves`, `minecraft:azalea_leaves_flowered`, `minecraft:birch_leaves`, `minecraft:cherry_leaves`, `minecraft:dark_oak_leaves`, `minecraft:jungle_leaves`, `minecraft:mangrove_leaves`, `minecraft:oak_leaves`, `minecraft:orange_poplar_leaves`, `minecraft:pale_oak_leaves`, `minecraft:red_poplar_leaves` and 2 more
 - only a pickaxe breaks it into bricks: axes, shovels, hoes and swords were not swept: `minecraft:decorated_pot`
+- the other half goes with a broken one and drops nothing, even when shears broke it: `minecraft:small_dripleaf_block`
 
 ## Items
 

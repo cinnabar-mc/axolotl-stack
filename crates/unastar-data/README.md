@@ -301,7 +301,7 @@ python crates/unastar-data/tools/block_drop_tables.py --check  # is it current?
   `//source` gives the sweep file, the law with its p-value, and any other law the sweep
   "also fits".
 - `//unmeasured` names the blocks the sweep says nothing about. They keep the table they had, as
-  do the beds and infested blocks in the script's `KEPT` list.
+  do the beds in the script's `KEPT` list.
 - To add a random block or change a law, edit `RANDOM`, never the JSON.
 - `unastar`'s `block_drops.rs` tests compare the running server with every sampled cell.
 
