@@ -71,6 +71,11 @@ const WOLF: &str = "minecraft:wolf";
 const CAT: &str = "minecraft:cat";
 const OCELOT: &str = "minecraft:ocelot";
 const TNT: &str = "minecraft:tnt";
+const HORSE: &str = "minecraft:horse";
+const DONKEY: &str = "minecraft:donkey";
+const MULE: &str = "minecraft:mule";
+const ZOMBIE_HORSE: &str = "minecraft:zombie_horse";
+const SKELETON_HORSE: &str = "minecraft:skeleton_horse";
 const SNOW_GOLEM: &str = "minecraft:snow_golem";
 const IRON_GOLEM: &str = "minecraft:iron_golem";
 const BLAZE: &str = "minecraft:blaze";
@@ -280,6 +285,8 @@ fn mobs_die_of_exactly_their_authored_health() {
         (CAT, 10.0),
         (OCELOT, 10.0),
         (BREEZE, 30.0),
+        (ZOMBIE_HORSE, 25.0),
+        (SKELETON_HORSE, 15.0),
     ] {
         let mut a = floor(101, Difficulty::Easy, GameMode::Creative);
         let mob = a.adult(identifier, GROUND);
@@ -302,7 +309,21 @@ fn mobs_die_of_exactly_their_authored_health() {
 #[test]
 fn mobs_kept_in_lava_die_of_it() {
     for identifier in [
-        DROWNED, SLIME, BAT, POLAR_BEAR, SNOW_GOLEM, WOLF, CAT, OCELOT, BEE, PHANTOM,
+        DROWNED,
+        SLIME,
+        BAT,
+        POLAR_BEAR,
+        SNOW_GOLEM,
+        WOLF,
+        CAT,
+        OCELOT,
+        HORSE,
+        DONKEY,
+        MULE,
+        ZOMBIE_HORSE,
+        SKELETON_HORSE,
+        BEE,
+        PHANTOM,
     ] {
         let mut a = floor(102, Difficulty::Easy, GameMode::Creative);
         a.set_block(IVec3::new(0, 64, 0), "minecraft:lava");
@@ -392,6 +413,8 @@ fn undead_with_the_component_burn_at_noon() {
         (BOGGED, true),
         (DROWNED, true),
         (PHANTOM, true),
+        (ZOMBIE_HORSE, true),
+        (SKELETON_HORSE, false),
         (PARCHED, false),
         (MAGMA_CUBE, false),
     ] {
@@ -513,6 +536,11 @@ fn mobs_drop_their_loot_and_experience_when_killed_by_a_player() {
         (OCELOT, None, &[], 1..=3),
         (BEE, None, &[], 1..=3),
         (PHANTOM, None, &["minecraft:phantom_membrane"], 5..=5),
+        (HORSE, None, &["minecraft:leather"], 1..=3),
+        (DONKEY, None, &["minecraft:leather"], 1..=3),
+        (MULE, None, &["minecraft:leather"], 1..=3),
+        (ZOMBIE_HORSE, None, &["minecraft:rotten_flesh"], 1..=3),
+        (SKELETON_HORSE, None, &["minecraft:bone"], 1..=3),
     ];
     for (event, variant) in SIZES {
         // Only the smallest slime and the two larger magma cubes have loot.
@@ -949,7 +977,19 @@ fn slimes_hop_faster_while_they_have_a_target() {
 #[test]
 fn mobs_stroll_within_their_range_around_obstacles() {
     let stone = block("minecraft:stone");
-    for identifier in [DROWNED, POLAR_BEAR, BLAZE, WOLF, CAT, OCELOT] {
+    for identifier in [
+        DROWNED,
+        POLAR_BEAR,
+        BLAZE,
+        WOLF,
+        CAT,
+        OCELOT,
+        HORSE,
+        DONKEY,
+        MULE,
+        ZOMBIE_HORSE,
+        SKELETON_HORSE,
+    ] {
         let mut a = arena(121, Difficulty::Normal, GameMode::Creative, move |pos| {
             let pillar = matches!((pos.x, pos.z), (3, 1) | (-2, 4) | (1, -3));
             (pillar && (64..=66).contains(&pos.y)).then_some(stone)
@@ -1020,7 +1060,18 @@ fn a_polar_bear_strolls_at_its_authored_speed() {
 /// its head, not its body, toward a creative player four blocks east.
 #[test]
 fn mobs_turn_their_heads_toward_a_nearby_player() {
-    for identifier in [DROWNED, POLAR_BEAR, WOLF, CAT, OCELOT] {
+    for identifier in [
+        DROWNED,
+        POLAR_BEAR,
+        WOLF,
+        CAT,
+        OCELOT,
+        HORSE,
+        DONKEY,
+        MULE,
+        ZOMBIE_HORSE,
+        SKELETON_HORSE,
+    ] {
         let mut a = floor(123, Difficulty::Normal, GameMode::Creative);
         let mob = a.adult(identifier, GROUND);
         settle(&mut a, mob);
@@ -1045,7 +1096,16 @@ fn mobs_turn_their_heads_toward_a_nearby_player() {
 /// goal's angle range of its body without moving.
 #[test]
 fn idle_mobs_look_around_within_the_angle_range() {
-    for identifier in [DROWNED, POLAR_BEAR, BLAZE] {
+    for identifier in [
+        DROWNED,
+        POLAR_BEAR,
+        BLAZE,
+        HORSE,
+        DONKEY,
+        MULE,
+        ZOMBIE_HORSE,
+        SKELETON_HORSE,
+    ] {
         let mut a = floor(124, Difficulty::Normal, GameMode::Creative);
         a.move_player(DVec3::new(-14.5, SURFACE, -14.5));
         let mob = a.adult(identifier, GROUND);
@@ -1113,7 +1173,18 @@ fn a_silverfish_jumps_out_of_a_pit_at_a_player() {
 #[test]
 fn mobs_float_up_in_water() {
     let (glass, water) = (block("minecraft:glass"), block("minecraft:water"));
-    for identifier in [POLAR_BEAR, SILVERFISH, BLAZE, WOLF, CAT, OCELOT] {
+    for identifier in [
+        POLAR_BEAR,
+        SILVERFISH,
+        BLAZE,
+        WOLF,
+        CAT,
+        OCELOT,
+        HORSE,
+        DONKEY,
+        MULE,
+        ZOMBIE_HORSE,
+    ] {
         let mut a = arena(
             127,
             Difficulty::Normal,
@@ -1195,6 +1266,11 @@ fn overlapping_mobs_push_each_other_apart() {
         (CAT, ""),
         (BEE, ""),
         (PHANTOM, ""),
+        (HORSE, ""),
+        (DONKEY, ""),
+        (MULE, ""),
+        (ZOMBIE_HORSE, ""),
+        (SKELETON_HORSE, ""),
         // A kitten: an adult may bring kittens of its own.
         (OCELOT, "minecraft:entity_born"),
     ];
@@ -1230,7 +1306,21 @@ fn overlapping_mobs_push_each_other_apart() {
 #[test]
 fn mobs_despawn_far_from_players_and_stay_near_them() {
     for identifier in [
-        DROWNED, VEX, BAT, POLAR_BEAR, BLAZE, GHAST, WOLF, CAT, OCELOT, PHANTOM,
+        DROWNED,
+        VEX,
+        BAT,
+        POLAR_BEAR,
+        BLAZE,
+        GHAST,
+        WOLF,
+        CAT,
+        OCELOT,
+        HORSE,
+        DONKEY,
+        MULE,
+        ZOMBIE_HORSE,
+        SKELETON_HORSE,
+        PHANTOM,
     ] {
         let mut a = floor(131, Difficulty::Normal, GameMode::Creative);
         let mob = a.adult(identifier, GROUND);
@@ -1250,7 +1340,7 @@ fn mobs_despawn_far_from_players_and_stay_near_them() {
 /// definition gives it, and not for one it lacks.
 #[test]
 fn actors_belong_to_their_authored_families() {
-    let cases: [(&str, &[&str], &str); 20] = [
+    let cases: [(&str, &[&str], &str); 25] = [
         (
             DROWNED,
             &["drowned", "zombie", "undead", "monster", "mob"],
@@ -1264,6 +1354,15 @@ fn actors_belong_to_their_authored_families() {
         (WOLF, &["wolf", "mob"], "monster"),
         (CAT, &["cat", "mob"], "ocelot"),
         (OCELOT, &["ocelot", "mob"], "cat"),
+        (HORSE, &["horse", "mob"], "donkey"),
+        (DONKEY, &["donkey", "mob"], "horse"),
+        (MULE, &["mule", "mob"], "horse"),
+        (ZOMBIE_HORSE, &["zombiehorse", "undead", "mob"], "zombie"),
+        (
+            SKELETON_HORSE,
+            &["skeletonhorse", "undead", "mob"],
+            "skeleton",
+        ),
         (SPLASH_POTION, &["projectile", "splash_potion"], "mob"),
         (THROWN_TRIDENT, &["projectile", "thrown_trident"], "mob"),
         (TNT, &["tnt", "inanimate"], "mob"),
@@ -1314,7 +1413,18 @@ fn shown_scale(world: &World, mob: Entity) -> f32 {
 /// smaller box.
 #[test]
 fn babies_are_flagged_half_scale_and_small() {
-    for identifier in [DROWNED, POLAR_BEAR, WOLF, OCELOT, BEE] {
+    for identifier in [
+        DROWNED,
+        POLAR_BEAR,
+        WOLF,
+        OCELOT,
+        BEE,
+        HORSE,
+        DONKEY,
+        MULE,
+        ZOMBIE_HORSE,
+        SKELETON_HORSE,
+    ] {
         let mut a = floor(133, Difficulty::Normal, GameMode::Creative);
         let adult = a.adult(identifier, GROUND);
         let baby = a.spawn(identifier, GROUND - DVec3::X * 4.0, true);
@@ -1384,7 +1494,18 @@ fn a_polar_bear_cub_grows_up_unless_a_golden_dandelion_stops_it() {
 /// spawns a baby of its kind at its feet and uses one egg.
 #[test]
 fn mobs_have_a_baby_from_their_own_spawn_egg() {
-    for identifier in [DROWNED, POLAR_BEAR, WOLF, CAT, OCELOT] {
+    for identifier in [
+        DROWNED,
+        POLAR_BEAR,
+        WOLF,
+        CAT,
+        OCELOT,
+        HORSE,
+        DONKEY,
+        MULE,
+        ZOMBIE_HORSE,
+        SKELETON_HORSE,
+    ] {
         let mut a = floor(135, Difficulty::Normal, GameMode::Survival);
         let mob = a.adult(identifier, GROUND);
         let egg = world_stack(a.world(), &format!("{identifier}_spawn_egg"), 2).unwrap();
@@ -1496,7 +1617,7 @@ fn ambient_sounds_follow_their_conditions() {
         hold(&mut a, drowned, GROUND, 2);
         assert_eq!(ambient_sound(a.world(), drowned), name, "water up to {y}");
     }
-    for identifier in [POLAR_BEAR, WOLF, CAT] {
+    for identifier in [POLAR_BEAR, WOLF, CAT, HORSE] {
         for (baby, name) in [(false, "ambient"), (true, "ambient.baby")] {
             let mob = a.spawn(identifier, GROUND + DVec3::X * 6.0, baby);
             a.ticks(2);
@@ -1781,6 +1902,10 @@ fn a_piston_pushes_every_pushable_mob_ahead_of_its_head() {
         BREEZE,
         "minecraft:creaking",
         TNT,
+        "minecraft:boat",
+        "minecraft:minecart",
+        "minecraft:tnt_minecart",
+        "minecraft:command_block_minecart",
     ] {
         let mut a = floor(142, Difficulty::Normal, GameMode::Creative);
         let mob = still(&mut a, identifier, DVec3::new(8.5, SURFACE, 0.5));
@@ -1938,6 +2063,11 @@ fn far_viewers_get_each_actors_moves_at_its_own_cadence() {
         (BREEZE_WIND_CHARGE, 3),
         ("minecraft:dolphin", 5),
         ("minecraft:turtle", 5),
+        (HORSE, 5),
+        (DONKEY, 5),
+        (MULE, 5),
+        (ZOMBIE_HORSE, 5),
+        (SKELETON_HORSE, 5),
         (THROWN_TRIDENT, 3),
         (SMALL_FIREBALL, 3),
         (FIREBALL, 3),

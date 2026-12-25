@@ -847,6 +847,18 @@ the interactions (taming, trust, healing, sit and stand) in
 `mob::interaction::pets`. The rules that come from Java Edition or the Minecraft
 Wiki are listed in `docs/research/mob-runtime-constants.md` (Pets).
 
+Horses, donkeys, mules and the undead horses share one engine, `mob::mounts`, that
+other mounts can use, as it only follows their definitions: taming by riding and
+feeding (`temper`), saddle, armour and chest (`storage`), the screen (`screen`), the
+driver's keys, charged jump and corrections (`steer`, with the goals in
+`mob::ai::ride_tamed`; decision 0104), the stats a mob draws, saves and hands on
+(`stats`), floating (`buoyancy`) and the skeleton trap (`trap`). A mount's items are
+in its `MobInventory` and nowhere else; every change goes through
+`storage::change`. Their summons equal the native ones
+(`src/entity/mob/tests/horses.rs`); what a client is told of the seat and the screen
+follows public BDS captures, and the riding values come from Java Edition
+(`docs/research/mob-runtime-constants.md`, Horses).
+
 The bat (`sweep.py bat --client-capture`: bats under the open sky, resting in
 one-block rooms, hurt, unroofed and approached, distilled by
 `tools/bds-sweep/mob_fixture.py` into
@@ -1026,6 +1038,22 @@ Add `--drop-angle-controls` to select fractional/wrapped angle controls instead
 of the complete timing/motion matrix.
 
 
+
+### Boats and minecarts
+
+`src/entity/vehicle/` runs the boat, the minecart, the TNT minecart and the command block minecart (which
+runs no command yet). They come from their definitions as mobs do, but have no health, AI or living physics.
+
+- A boat floats, sinks over a downward bubble column by its definition's own events, carries two, and is
+  steered by the first player in it, who takes the first seat from a mob. That client reports where the boat is; the server takes the report only where a
+  boat could be, and otherwise corrects it ([decision 0101](../../docs/decisions/0101-bound-what-a-steering-client-reports-of-its-boat.md)).
+- Minecarts are moved by the server alone, on every rail shape. Powered rails drive and brake them, activator
+  rails throw riders out and light TNT, detector rails feel them.
+- A vehicle has structural integrity instead of health and breaks into its item.
+
+BDS 1.26.51 was measured for their spawn packets and for how they fall
+(`src/entity/mob/tests/vehicles.rs`). The other numbers are provisional and listed in the parity rows. Chest
+boats and chest and hopper minecarts are refused until actors can open an inventory.
 
 ### Mob movement replication
 

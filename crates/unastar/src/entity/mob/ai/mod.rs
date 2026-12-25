@@ -56,6 +56,7 @@ mod prioritized;
 mod raid_garden;
 mod ram;
 mod ranged;
+mod ride_tamed;
 pub mod roost;
 pub mod sensing;
 pub(crate) mod shore;
@@ -123,6 +124,7 @@ use crate::entity::item_drop::PLAYER_EYE_HEIGHT;
 use crate::entity::riding::{self, Riding};
 use crate::entity::systems::physics::contact::{BlockContact, acceleration_friction, jump_scale};
 use crate::entity::systems::physics::{Swimming, living_liquid};
+use crate::entity::vehicle::Vehicle;
 use crate::registry::block::LiquidKind;
 use crate::registry::collision::Aabb;
 
@@ -226,6 +228,10 @@ struct Deferred {
     events: Vec<(Entity, SelfEvent)>,
     /// Mobs mounting the mob they walked to `(rider, mount)`.
     mounts: Vec<(Entity, Entity)>,
+    /// Wild mounts that make up their mind about their rider, and driven ones
+    /// that jumped.
+    decided: Vec<Entity>,
+    leapt: Vec<Entity>,
     /// Potions taken in hand and drunk.
     potions: Vec<(Entity, potion::PotionWork)>,
     /// Crossbows being loaded.
@@ -380,6 +386,15 @@ pub fn tick_mob_ai(
     for (rider, mount) in deferred.mounts.drain(..) {
         // Another mob may have taken the seat in this tick.
         let _ = riding::mount(world, rider, mount, riding::Boarding::Asked);
+    }
+    for mount in deferred.decided.drain(..) {
+        super::mounts::temper::make_up_its_mind(world, mount);
+    }
+    for mount in deferred.leapt.drain(..) {
+        super::mounts::rear(world, mount);
+        if let Some(centre) = super::net::sound::body_centre(world, mount) {
+            super::net::sound::play_level_sound(world, Some(mount), centre, "jump", -1);
+        }
     }
     for (entity, work) in deferred.potions.drain(..) {
         potion::finish(world, entity, work);
@@ -634,6 +649,17 @@ fn think(
             yaw: steer.yaw,
             head_yaw: steer.yaw,
             velocity,
+            swimming: false,
+            effects,
+        });
+    }
+
+    if let Some(drive) = states.mount.drive.take() {
+        effects.pitch = Some(drive.pitch);
+        return Some(Output {
+            yaw: drive.yaw,
+            head_yaw: drive.yaw,
+            velocity: drive.travel(&body, movement, friction, velocity),
             swimming: false,
             effects,
         });
@@ -1155,6 +1181,8 @@ fn apply(world: &mut World, entity: Entity, output: Output, deferred: &mut Defer
     if let Some(mount) = effects.mount {
         deferred.mounts.push((entity, mount));
     }
+    deferred.decided.extend(effects.decided.then_some(entity));
+    deferred.leapt.extend(effects.leapt.then_some(entity));
     if effects.flopped
         && let Some(feet) = world.get::<Position>(entity).map(|p| p.0)
     {
@@ -1394,7 +1422,8 @@ pub struct Pusher {
 /// [`ENTITY_PUSH_STRENGTH`]; positions closer than
 /// [`ENTITY_PUSH_MIN_DISTANCE`] on both axes do not push. Only mob
 /// velocities change: players are moved by their own client. Riders take no
-/// part: their own mount would push them, and they it.
+/// part: their own mount would push them, and they it. Vehicles push by
+/// their own presets (`entity::vehicle::push`).
 #[allow(clippy::type_complexity)]
 pub fn push_mobs(
     mut mobs: Query<
@@ -1405,7 +1434,12 @@ pub fn push_mobs(
             Option<&Pushable>,
             &mut Velocity,
         ),
-        (With<MobKind>, Without<Dead>, Without<Riding>),
+        (
+            With<MobKind>,
+            Without<Dead>,
+            Without<Riding>,
+            Without<Vehicle>,
+        ),
     >,
     players: Query<&Position, (With<Player>, Without<Riding>)>,
     mut pushers: Local<Vec<Pusher>>,

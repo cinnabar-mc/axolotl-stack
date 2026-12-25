@@ -25,7 +25,8 @@
 //! BDS sweeps ([`witch`]), the vindicator and pillager ([`illagers`]) and
 //! the evoker with its fangs ([`evoker`]), the water mobs ([`aquatic`]),
 //! the hoglin, piglin and piglin brute ([`nether`]), the dolphin, axolotl,
-//! turtle and frog ([`shore`]) with their eggs ([`eggs`]), and
+//! turtle and frog ([`shore`]) with their eggs ([`eggs`]), the horse family
+//! ([`horses`]), and
 //! shared behaviour checked mob by mob for every spawnable mob that uses it
 //! ([`facets`], [`spawnable_facets`], [`wild_facets`], [`shore_facets`]).
 
@@ -51,6 +52,7 @@ mod flyers;
 mod fox;
 mod goat;
 mod golems;
+mod horses;
 mod hostile;
 mod illagers;
 mod interaction;
@@ -75,6 +77,7 @@ mod spawn;
 mod spawnable_facets;
 mod spider;
 mod storm;
+mod vehicles;
 mod vex;
 mod wild_facets;
 mod witch;

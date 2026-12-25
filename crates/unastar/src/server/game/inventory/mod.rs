@@ -121,6 +121,8 @@ use crate::entity::components::{
     ArmourInventory, ContainerWindows, Experience, GameMode, HeldSlot, Inventory, MainInventory,
     OffhandSlot, PlayerSession, PlayerUi, Position, ScreenKind,
 };
+use crate::entity::mob::components::storage::InventoryScreen;
+use crate::entity::mob::mounts;
 use crate::item::{ItemStack, user_data};
 use crate::registry::ItemRegistry;
 use jolyne::valentine::{
@@ -175,6 +177,13 @@ pub fn apply_inventory(world: &mut World, state: &mut InventorySystemState) {
         if world.get::<FatalInventoryRequest>(entity).is_some() {
             continue;
         }
+        // The inventory key of a player on a mount opens the mount's screen.
+        if let InventoryAction::Interact(pk) = &action
+            && pk.action == EnumsInteractPacketPayloadAction::Openinventory
+            && mounts::screen::open_ridden(world, entity)
+        {
+            continue;
+        }
         let can_drop = can_throw(world, entity);
         let position = world.get::<Position>(entity).map(|position| position.0);
         let picked = match &action {
@@ -203,6 +212,24 @@ pub fn apply_inventory(world: &mut World, state: &mut InventorySystemState) {
             (InventoryAction::ItemStackRequest(_), Some(screen)) => {
                 super::containers::window_slots(world, entity, screen)
                     .map(|slots| (screen, slots.clone(), slots))
+            }
+            _ => None,
+        };
+        // A mount's window likewise. One whose mount is gone is closed first.
+        let mount_screen = match world.get::<ContainerWindows>(entity).map(|w| w.screen()) {
+            Some(ScreenKind::Mount(screen)) => Some(screen),
+            _ => None,
+        };
+        let mut mount_window = match (&action, mount_screen) {
+            (InventoryAction::ItemStackRequest(_), Some(screen)) => {
+                let slots = mounts::screen::window_slots(world, entity, screen);
+                if slots.is_none() {
+                    close_block_window(world, entity);
+                }
+                slots.map(|slots| {
+                    let rules = mounts::screen::MountSlots::of(world, screen.mount);
+                    (screen, slots, rules)
+                })
             }
             _ => None,
         };
@@ -237,7 +264,13 @@ pub fn apply_inventory(world: &mut World, state: &mut InventorySystemState) {
                             block_ids,
                             &mut player,
                             can_drop,
-                            block_window.as_mut().map(|(_, _, slots)| slots),
+                            match (&mut block_window, &mut mount_window) {
+                                (Some((_, _, slots)), _) => {
+                                    Some((slots, &mounts::screen::NO_MOUNT))
+                                }
+                                (None, Some((_, slots, rules))) => Some((slots, &*rules)),
+                                (None, None) => None,
+                            },
                         ));
                     }
                 }
@@ -297,6 +330,9 @@ pub fn apply_inventory(world: &mut World, state: &mut InventorySystemState) {
         }
         if let Some((screen, before, after)) = block_window {
             super::containers::commit_window(world, entity, screen, &before, after);
+        }
+        if let Some((screen, after, _)) = mount_window {
+            mounts::screen::commit(world, entity, screen, &after);
         }
         if closing && let Some(screen) = block_screen {
             super::containers::stop_viewing(world, entity, screen);
@@ -401,8 +437,12 @@ fn handle_item_stack_request(
     block_ids: BlockNetworkIds,
     player: &mut PlayerInventoryItem<'_, '_>,
     can_drop: bool,
-    mut block: Option<&mut Inventory>,
+    window: Option<(&mut Inventory, &mounts::screen::MountSlots)>,
 ) -> HandledRequests {
+    let (mut block, mount) = match window {
+        Some((slots, mount)) => (Some(slots), mount),
+        None => (None, &mounts::screen::NO_MOUNT),
+    };
     let creative_item = |net_id: u32| creative_stack(items, world_template, net_id, block_ids);
     let creative = *player.mode == GameMode::Creative;
     let mut ctx = engine::Context {
@@ -421,6 +461,7 @@ fn handle_item_stack_request(
                 .and_then(|enchanting| enchanting.offered()),
         },
         locked_recipes,
+        mount,
     };
     let mut handled = HandledRequests::default();
     for request in &pk.requests {
@@ -674,8 +715,8 @@ fn empty_ui(ui: &mut Inventory, main: &mut Inventory, can_drop: bool) -> (bool, 
     (moved, drops)
 }
 
-/// Close the window of a block (a container, crafting table or station) from
-/// the server side; what the player left in its slots goes back to it.
+/// Close the window of a block (a container, crafting table or station) or a
+/// mount from the server side; what the player left in its slots goes back to it.
 pub(crate) fn close_block_window(world: &mut World, player: Entity) {
     let Some(mut windows) = world.get_mut::<ContainerWindows>(player) else {
         return;
@@ -686,6 +727,7 @@ pub(crate) fn close_block_window(world: &mut World, player: Entity) {
         ScreenKind::Workbench => WireContainerType::Workbench.byte(),
         ScreenKind::Block(block) => block.kind.wire_type() as u8,
         ScreenKind::Station(station) => station.kind.window().container_type as u8,
+        ScreenKind::Mount(_) => InventoryScreen::Horse.wire_type() as u8,
     };
     let Some(container_id) = windows.close() else {
         return;
@@ -1036,8 +1078,14 @@ fn send_inventory(inv: &Inventory, session: &PlayerSession, block_ids: BlockNetw
     send_window(INVENTORY_WINDOW, inv, session, block_ids);
 }
 
-/// Full `InventoryContent` for one of the player's fixed windows.
-fn send_window(window: u8, inv: &Inventory, session: &PlayerSession, block_ids: BlockNetworkIds) {
+/// Full `InventoryContent` for one of the player's fixed windows, or a
+/// mount's.
+pub(crate) fn send_window(
+    window: u8,
+    inv: &Inventory,
+    session: &PlayerSession,
+    block_ids: BlockNetworkIds,
+) {
     let Some(slots) = (0..inv.size())
         .map(|slot| wire_item(inv.item(slot).unwrap(), block_ids))
         .collect::<Option<Vec<_>>>()

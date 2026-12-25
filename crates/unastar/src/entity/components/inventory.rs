@@ -499,6 +499,15 @@ pub enum ScreenKind {
     Block(BlockScreen),
     /// A station's window (anvil, grindstone, enchanting table, ...).
     Station(StationScreen),
+    /// A mount's saddle, armour and chest (`mob::mounts::screen`).
+    Mount(MountScreen),
+}
+
+/// The mount a window shows and how many slots it has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MountScreen {
+    pub mount: Entity,
+    pub slots: u8,
 }
 
 /// The container block a window shows: the clicked block, its kind and the

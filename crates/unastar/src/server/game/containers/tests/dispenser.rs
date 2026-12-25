@@ -668,3 +668,53 @@ fn a_dispenser_puts_skulls_on_a_withers_body() {
         assert_eq!(withers, 1);
     });
 }
+
+/// Every actor that came from a definition: its type and where it is.
+fn spawned(h: &mut Harness) -> Vec<(String, DVec3)> {
+    let world = h.world();
+    world
+        .query::<(&crate::entity::mob::MobKind, &Position)>()
+        .iter(world)
+        .map(|(kind, position)| (kind.0.identifier.to_string(), position.0))
+        .collect()
+}
+
+/// A minecart goes on a rail and a boat on water; anywhere else they pop out
+/// as the item they are. Either way one is used and one is there.
+#[test]
+fn a_dispenser_sets_vehicles_down_or_drops_them() {
+    let lying_item = |h: &mut Harness, item: &str| lying(h.world(), item);
+    for (item, actor) in [
+        ("minecraft:minecart", "minecraft:minecart"),
+        ("minecraft:spruce_boat", "minecraft:boat"),
+    ] {
+        with_world(GameMode::Survival, move |h| {
+            loaded(h, "minecraft:dispenser", &[(item, 1)]);
+            fire(h);
+            assert!(spawned(h).is_empty(), "{item} on nothing");
+            assert_eq!(lying_item(h, item), 1);
+            assert_eq!(count(h, AT, item), 0);
+        });
+        with_world(GameMode::Survival, move |h| {
+            if actor == "minecraft:boat" {
+                assert!(place_source(
+                    h.world(),
+                    FRONT,
+                    crate::registry::block::LiquidKind::Water
+                ));
+            } else {
+                let east_west = [("rail_direction", StateValue::Int(1))];
+                h.place(FRONT, "minecraft:rail", &east_west);
+            }
+            loaded(h, "minecraft:dispenser", &[(item, 1)]);
+            fire(h);
+            let there = spawned(h);
+            assert_eq!(there.len(), 1, "{item}: {there:?}");
+            assert_eq!(there[0].0, actor);
+            let off = there[0].1 - (FRONT.as_dvec3() + DVec3::splat(0.5));
+            assert!(off.abs().max_element() < 1.0, "{item} at {}", there[0].1);
+            assert_eq!(lying_item(h, item), 0);
+            assert_eq!(count(h, AT, item), 0);
+        });
+    }
+}

@@ -11,6 +11,7 @@
 //! - [`player_life`]: player damage, death and respawn.
 //! - [`projectile`]: thrown projectile actors (the egg).
 //! - [`riding`]: actors sitting on mobs.
+//! - [`vehicle`]: boats and minecarts.
 
 #[cfg(test)]
 mod bds_send_range;
@@ -30,6 +31,7 @@ pub mod riding;
 pub mod send_range;
 pub mod spawning;
 pub mod systems;
+pub mod vehicle;
 pub mod xp_orb;
 
 pub use bundles::*;

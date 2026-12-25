@@ -8,11 +8,12 @@ use std::sync::Arc;
 use bevy_ecs::prelude::*;
 use glam::DVec3;
 use thiserror::Error;
-use unastar_data::actor_components::body::{
-    self, DismountMode, MolangString, MolangValue, RideableSeat, Vec3,
-};
+use unastar_data::actor_components::body::{self, DismountMode, RideableSeat, Vec3};
+use unastar_rules::molang::Expr;
 
-use super::common::{ItemMatcher, ItemNameError, SelfEvent, insert, insert_infallible};
+use super::common::{
+    ItemMatcher, ItemNameError, MolangError, SelfEvent, insert, insert_infallible, molang,
+};
 use crate::entity::definition::{ComponentError, ComponentKindsBuilder, DefinitionError};
 use crate::entity::goal_selector::GoalControls;
 use crate::entity::mob::persistence::Restoring;
@@ -23,9 +24,8 @@ use crate::entity::mob::{ActorReference, constants};
 pub enum RidingError {
     #[error(transparent)]
     Item(#[from] ItemNameError),
-    /// Only boats and the cushion turn their riders.
-    #[error("rideable rotate_rider_by is not implemented")]
-    RotatedRider,
+    #[error(transparent)]
+    Turn(#[from] MolangError),
     /// Only the happy ghast and the cushion author another mode.
     #[error("rideable dismount_mode {0:?} is not implemented")]
     DismountMode(DismountMode),
@@ -50,17 +50,25 @@ pub struct Seat {
     pub min_riders: usize,
     /// ... and at most this many.
     pub max_riders: usize,
+    /// How its rider is turned from the mount's yaw: an index into
+    /// [`RideableConfig::turns`]; `None` leaves it as it is.
+    pub turn: Option<usize>,
 }
 
 /// `minecraft:rideable`.
 #[derive(Component, Debug, Clone, PartialEq)]
 pub struct RideableConfig {
     pub seats: Arc<[Seat]>,
+    /// `rotate_rider_by` of the seats that turn their rider, in degrees,
+    /// asked about the rider (a boat turns people and not animals).
+    pub turns: Arc<[Arc<Expr>]>,
     /// How many actors can ride at once.
     pub seat_count: usize,
     /// Families that may ride; empty lets every actor (the boat authors none).
     pub families: Arc<[Arc<str>]>,
     pub crouching_skip_interact: bool,
+    /// Mobs that touch the mount get into a free seat.
+    pub pulls_in: bool,
     /// Widest rider; `None` without a limit.
     pub passenger_max_width: Option<f64>,
     pub interact_text: Arc<str>,
@@ -164,15 +172,17 @@ fn event(name: &str) -> Option<SelfEvent> {
     (!name.is_empty()).then(|| SelfEvent(Arc::from(name)))
 }
 
-fn compile_seat(seat: &RideableSeat, seat_count: usize) -> Result<Seat, RidingError> {
-    let turned = match &seat.rotate_rider_by {
-        MolangValue::Float(degrees) => *degrees != 0.0,
-        MolangValue::MolangString(MolangString::String(text)) => !text.trim().is_empty(),
-        MolangValue::MolangString(MolangString::MolangExpressionObject(_)) => true,
-    };
-    if turned {
-        return Err(RidingError::RotatedRider);
-    }
+fn compile_seat(
+    seat: &RideableSeat,
+    seat_count: usize,
+    turns: &mut Vec<Arc<Expr>>,
+) -> Result<Seat, RidingError> {
+    let turn = molang(&seat.rotate_rider_by)?
+        .filter(|turn| !matches!(**turn, Expr::Num(degrees) if degrees == 0.0))
+        .map(|turn| {
+            turns.push(turn);
+            turns.len() - 1
+        });
     let position = match &seat.position {
         Vec3::Array(position) => DVec3::from_array(position.map(f64::from)),
         Vec3::Vec3Object(v) => DVec3::new(f64::from(v.x), f64::from(v.y), f64::from(v.z)),
@@ -184,6 +194,7 @@ fn compile_seat(seat: &RideableSeat, seat_count: usize) -> Result<Seat, RidingEr
         lock_degrees: (seat.lock_rider_rotation < 181.0).then_some(seat.lock_rider_rotation),
         min_riders: count(seat.min_rider_count),
         max_riders: seat.max_rider_count.map_or(seat_count, count),
+        turn,
     })
 }
 
@@ -195,12 +206,16 @@ fn compile_rideable(b: body::Rideable) -> Result<RideableConfig, RidingError> {
         .ok()
         .filter(|count| *count <= crate::entity::riding::MAX_SEATS)
         .ok_or(RidingError::SeatCount(b.seat_count))?;
+    let mut turns = Vec::new();
+    let seats = b
+        .seats
+        .iter()
+        .map(|seat| compile_seat(seat, seat_count, &mut turns))
+        .collect::<Result<_, _>>()?;
     Ok(RideableConfig {
-        seats: b
-            .seats
-            .iter()
-            .map(|seat| compile_seat(seat, seat_count))
-            .collect::<Result<_, _>>()?,
+        seats,
+        turns: turns.into(),
+        pulls_in: b.pulls_in_entities.unwrap_or(b.pull_in_entities),
         seat_count,
         families: b.family_types.iter().map(|f| Arc::from(&**f)).collect(),
         crouching_skip_interact: b.crouching_skip_interact,
