@@ -27,7 +27,7 @@ pub struct Entry {
     pub measured: Option<&'static str>,
     pub record: Record,
     /// How often a client may do it before `on_violation = "kick"` acts; `None`
-    /// where the code sees no violation.
+    /// where the code counts none, because honest clients do it too.
     pub tolerance: Option<Tolerance>,
 }
 
@@ -43,7 +43,8 @@ pub enum Kind {
 pub enum State {
     /// Open and closed are both built.
     Switch,
-    /// Closed whatever is configured: there is no code for it being open.
+    /// Closed whatever is configured: there is no code for it being open. The
+    /// code asks for it only to count it, if it has a [`Entry::tolerance`].
     AlwaysClosed,
     /// No code asks for it yet, so no setting changes anything.
     NotBuilt,
@@ -62,7 +63,7 @@ pub enum Record {
 }
 
 /// A client may have `strikes` violations standing; one is forgiven every
-/// `forgiven_every` ticks. The numbers are ours: honest clients on bad
+/// `forgiven_every` milliseconds of real time. The numbers are ours: honest clients on bad
 /// connections were not measured.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Tolerance {
@@ -123,7 +124,7 @@ register! {
         state: State::Switch,
         measured: Some("counts every input as progress, however many arrive in a tick"),
         record: player("player.block_breaking"),
-        tolerance: tolerance(200, 5),
+        tolerance: tolerance(200, 250),
     }
     AirBreaking {
         name: "air_breaking",
@@ -143,7 +144,7 @@ register! {
         state: State::Switch,
         measured: Some("simulates every input itself and corrects a client that is too far off"),
         record: player("player.movement"),
-        tolerance: tolerance(40, 40),
+        tolerance: tolerance(40, 2000),
     }
     DistantBlocks {
         name: "distant_blocks",
@@ -153,7 +154,7 @@ register! {
         state: State::Switch,
         measured: None,
         record: player("player.block_placing"),
-        tolerance: tolerance(40, 20),
+        tolerance: tolerance(40, 1000),
     }
     DistantHits {
         name: "distant_hits",
@@ -163,7 +164,7 @@ register! {
         state: State::Switch,
         measured: Some("refuses hits on a player over 6.7 blocks away (12 in creative), and ones from over 6 blocks beside the attacker"),
         record: player("player.combat"),
-        tolerance: tolerance(10, 100),
+        tolerance: tolerance(10, 5000),
     }
     FalseItemRequests {
         name: "false_item_requests",
@@ -173,7 +174,7 @@ register! {
         state: State::AlwaysClosed,
         measured: Some("refuses the whole request and changes nothing"),
         record: player("player.inventory"),
-        tolerance: tolerance(40, 20),
+        tolerance: tolerance(40, 1000),
     }
     RelayFlood {
         name: "relay_flood",
@@ -183,7 +184,27 @@ register! {
         state: State::AlwaysClosed,
         measured: None,
         record: Record::Parity { domain: "protocol", row: "EmotePacket" },
-        tolerance: tolerance(200, 5),
+        tolerance: tolerance(200, 250),
+    }
+    DistantUse {
+        name: "distant_use",
+        kind: Kind::Check,
+        what: "Use mobs, mounts, leads, beds or lecterns out of reach, or pick a block or mob from afar",
+        closed_from: Tier::Vanilla,
+        state: State::AlwaysClosed,
+        measured: None,
+        record: player("player.combat"),
+        tolerance: tolerance(40, 1000),
+    }
+    EarlyUse {
+        name: "early_use",
+        kind: Kind::Check,
+        what: "Finish eating, or hit with an item, before its time is over",
+        closed_from: Tier::Vanilla,
+        state: State::AlwaysClosed,
+        measured: None,
+        record: player("player.hunger"),
+        tolerance: None,
     }
 
     // Checks that judge tighter than BDS.

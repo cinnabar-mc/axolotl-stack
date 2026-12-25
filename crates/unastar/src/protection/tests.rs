@@ -160,7 +160,7 @@ fn names(text: &str, word: &str) -> bool {
     })
 }
 
-/// Every entry that is built is asked by some code, and none that is not. (That
+/// Every entry that is built is asked or counted by some code, and no other. (That
 /// the code names only entries is the compiler's work: there is no name in it,
 /// only [`Exploit`].)
 #[test]
@@ -177,12 +177,137 @@ fn the_code_uses_exactly_the_built_entries() {
             })
             .map(|(name, _)| name.as_str())
             .collect();
+        let entry = exploit.entry();
         assert_eq!(
             !users.is_empty(),
-            exploit.entry().state != State::NotBuilt,
+            entry.state == State::Switch || entry.tolerance.is_some(),
             "{variant} is {:?}, and used in {users:?}",
             exploit.entry().state
         );
+    }
+}
+
+/// The distances in the code that players meet: the entry that a check of the
+/// client with it belongs to, or `None` where it checks no client.
+const DISTANCES: &[(&str, &str, Option<Exploit>)] = &[
+    (
+        "entity/mob/constants.rs",
+        "MELEE_REACH",
+        Some(Exploit::DistantHits),
+    ),
+    (
+        "entity/player_life/authority.rs",
+        "NEAR_REACH",
+        Some(Exploit::FalsePosition),
+    ),
+    (
+        "entity/player_life/authority.rs",
+        "RIPTIDE_REACH",
+        Some(Exploit::FalsePosition),
+    ),
+    (
+        "entity/player_life/constants.rs",
+        "FALL_ACCIDENT_DISTANCE",
+        None,
+    ),
+    ("entity/player_life/motion.rs", "MOVING_DISTANCE_SQ", None),
+    (
+        "entity/player_life/pvp.rs",
+        "CLAIM_TOLERANCE",
+        Some(Exploit::DistantHits),
+    ),
+    (
+        "entity/player_life/pvp.rs",
+        "CREATIVE_REACH",
+        Some(Exploit::DistantHits),
+    ),
+    (
+        "entity/player_life/pvp.rs",
+        "SURVIVAL_REACH",
+        Some(Exploit::DistantHits),
+    ),
+    ("entity/player_life/respawn.rs", "TOLERANCE", None),
+    ("entity/player_life/sleep.rs", "MONSTER_REACH", None),
+    (
+        "entity/player_life/sleep.rs",
+        "REACH",
+        Some(Exploit::DistantUse),
+    ),
+    (
+        "server/game/blocks.rs",
+        "BLOCK_REACH",
+        Some(Exploit::DistantBlocks),
+    ),
+    (
+        "server/game/blocks.rs",
+        "CREATIVE_BLOCK_REACH",
+        Some(Exploit::DistantBlocks),
+    ),
+    (
+        "server/game/inventory/actor_pick.rs",
+        "PICK_REACH",
+        Some(Exploit::DistantUse),
+    ),
+    (
+        "server/game/inventory/pick.rs",
+        "CREATIVE_PICK_DISTANCE",
+        Some(Exploit::DistantUse),
+    ),
+    (
+        "server/game/inventory/pick.rs",
+        "PICK_DISTANCE",
+        Some(Exploit::DistantUse),
+    ),
+    (
+        "server/game/item_use/fishing.rs",
+        "MAX_OWNER_DISTANCE",
+        None,
+    ),
+    ("server/game/item_use/fishing.rs", "PLAYER_REACH", None),
+    ("server/game/item_use/fishing.rs", "SPLASH_DISTANCE", None),
+    ("server/game/items.rs", "PICKUP_REACH", None),
+    (
+        "server/game/utility/mod.rs",
+        "READING_REACH",
+        Some(Exploit::DistantUse),
+    ),
+];
+
+/// A new check of a distance has to name its entry here. It finds constants by
+/// their names, so one written as a bare number is still the reviewer's to see.
+#[test]
+fn every_distance_has_an_entry_or_checks_no_client() {
+    let places = [
+        "server/",
+        "entity/player_life/",
+        "entity/riding/",
+        "entity/mob/interaction/",
+    ];
+    let mut found = Vec::new();
+    for (file, text) in code() {
+        for line in text.lines() {
+            let Some((before, rest)) = line.split_once("const ") else {
+                continue;
+            };
+            let name = rest.split(':').next().unwrap_or_default();
+            let distance = ["REACH", "TOLERANCE", "DISTANCE"]
+                .iter()
+                .any(|word| name.contains(word));
+            let declared = before.trim().is_empty() || before.trim_start().starts_with("pub");
+            let met = places.iter().any(|place| file.starts_with(place)) || name == "MELEE_REACH";
+            if distance && declared && met {
+                found.push((file.clone(), name.to_owned()));
+            }
+        }
+    }
+    found.sort();
+    let known: Vec<_> = DISTANCES
+        .iter()
+        .map(|(file, name, _)| ((*file).to_owned(), (*name).to_owned()))
+        .collect();
+    assert_eq!(found, known);
+    for exploit in DISTANCES.iter().filter_map(|(_, _, exploit)| *exploit) {
+        assert_ne!(exploit.entry().state, State::NotBuilt);
     }
 }
 

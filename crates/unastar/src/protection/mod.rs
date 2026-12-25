@@ -18,6 +18,7 @@
 
 pub mod register;
 pub mod settings;
+pub mod settling;
 pub mod violations;
 
 #[cfg(test)]

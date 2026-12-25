@@ -110,6 +110,7 @@ rules = "bedrock"
 #   modified client can do, such as breaking blocks faster by flooding inputs.
 #   Honest players notice nothing.
 # - "competitive": also without glitches that give an edge, and judged tighter than BDS does.
+#   Not built yet: today it closes nothing more than "standard".
 # No tier and no exception gives anybody operator rights or lifts the limits that
 # protect the server itself.
 protection = "standard"
@@ -122,7 +123,8 @@ exceptions = []
 
 # What follows when a client does what only a modified one does. It always gets the
 # right result; besides that: "correct" (default): nothing. "log": a line in the log.
-# "kick": the line, and a kick for a client that goes on.
+# "kick": the line, and a kick for a client that goes on. Not recommended yet: the server
+# still corrects some movements of honest players, and those count.
 on_violation = "correct"
 
 [autosave]

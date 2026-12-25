@@ -87,7 +87,11 @@ impl Transport for RakNetTransport {
 
     fn send_queue_probe(&self) -> Option<super::SendQueueProbe> {
         let monitor = self.inner.link_monitor();
-        Some(super::SendQueueProbe::new(move || monitor.queued_bytes()))
+        let link = monitor.clone();
+        Some(
+            super::SendQueueProbe::new(move || monitor.queued_bytes())
+                .with_round_trip(move || link.rtt()),
+        )
     }
 
     /// The peer's disconnection notification (`ClosedByRemotePeer`); a

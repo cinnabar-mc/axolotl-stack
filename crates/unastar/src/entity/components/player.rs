@@ -88,6 +88,11 @@ impl PlayerSession {
             .map_or(0, jolyne::stream::transport::SendQueueProbe::queued_bytes)
     }
 
+    /// The transport's smoothed round trip to this player, once measured.
+    pub fn round_trip(&self) -> Option<std::time::Duration> {
+        self.send_queue.as_ref()?.round_trip()
+    }
+
     /// Send a packet to this player.
     ///
     /// Uses `try_send` to avoid blocking the game thread.

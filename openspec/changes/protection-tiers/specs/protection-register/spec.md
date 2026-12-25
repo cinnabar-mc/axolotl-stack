@@ -51,7 +51,7 @@ Permissions, running commands as somebody else, limits on memory, packets and th
 Evidence: crates/unastar/src/server/game/privilege_tests.rs (every test), crates/unastar/src/protection/tests.rs (`rights_and_limits_do_not_know_the_register`, `no_file_opens_more_than_the_loosest_protection`), crates/unastar/src/entity/player_life/tests/protection.rs (`no_setting_grants_a_false_item_request`, `no_setting_lifts_the_relay_budget`, `a_false_position_is_believed_only_by_exception`)
 
 ### Requirement: A violation is corrected, and more only if configured
-A client that does something closed SHALL get the right result whatever `on_violation` says. With `"correct"` nothing else MUST happen and nothing is counted. With `"log"` the server MUST log it, at most one line per player and entry in 100 ticks. With `"kick"` it MUST also disconnect a client that has more violations standing than the entry's tolerance, of which one is forgiven every so many ticks, with a message that does not name the check.
+A client that does something closed SHALL get the right result whatever `on_violation` says. With `"correct"` nothing else MUST happen and nothing is counted. With `"log"` the server MUST log it, at most one line per player and entry in 5 seconds. With `"kick"` it MUST also disconnect a client with more violations standing than the entry's tolerance, without naming the check.
 
 #### Scenario: A client that goes on
 - **WHEN** a client reports a false position for 60 ticks, twelve inputs a tick
@@ -62,3 +62,16 @@ A client that does something closed SHALL get the right result whatever `on_viol
 - **THEN** it is not disconnected
 
 Evidence: crates/unastar/src/protection/violations.rs (tests), crates/unastar/src/entity/player_life/tests/protection.rs (`a_client_that_goes_on_is_kicked_if_configured`)
+
+### Requirement: Nobody is blamed for what others or the server do
+Violations SHALL be counted and forgiven by real time, never by ticks. A corrected position MUST NOT count until two round trips and 500 ms after the server pushed, moved, mounted or dismounted the player, changed its effects, or a block beside it changed; the round trip is the transport's, at most 1 second, which an unmeasured one counts as. An input over the breaking budget MUST count only if the client is ahead of real time.
+
+#### Scenario: Attacked for a minute
+- **WHEN** an honest client 200 ms away is hit, blown by wind charges and shoved by blocks every 10 ticks for a minute with `on_violation = "kick"`
+- **THEN** it is corrected each time it is off and never disconnected
+
+#### Scenario: A server that skips ticks
+- **WHEN** a miner sends 20 inputs a second for a minute to a server that manages 5 or 10 ticks a second
+- **THEN** it is not disconnected, and a miner that sends 80 a second is
+
+Evidence: crates/unastar/src/protection/settling.rs, crates/unastar/src/ecs/resources.rs (`RealTime`), crates/unastar/src/entity/player_life/tests/protection.rs (`an_attacked_player_is_not_kicked`, `a_slow_server_kicks_no_miner`)

@@ -43,6 +43,7 @@ use crate::entity::player_life::environment::PlayerFall;
 use crate::entity::player_life::motion::{Move, PlayerMoves, Toggles, has_elytra};
 use crate::entity::player_life::pvp::{InputStart, Swing};
 use crate::entity::riding::Riding;
+use crate::protection::settling::{Moment, Nearby};
 use crate::protection::{Exploit, Guard};
 use crate::server::game::types::BlockRegistryResource;
 use crate::world::ChunkManager;
@@ -198,15 +199,23 @@ pub fn apply_movement(
                         },
                     };
                 }
+                let counted = guard.counts();
+                if counted && let Some(moment) = moment_of(entity, &players, &world) {
+                    let round_trip = sessions.get(entity).ok().and_then(|s| s.round_trip());
+                    guard.before_input(entity, moment, round_trip);
+                }
                 // A rejected input is rejected whole, block actions included.
                 let Some(correction) =
                     process_auth_input(entity, &pk, &mut players, &mut events, &world)
                 else {
-                    guard.report(entity, Exploit::FalsePosition);
+                    guard.report_false_position(entity);
                     continue;
                 };
+                if counted && let Ok((position, ..)) = players.get(entity) {
+                    guard.after_input(entity, position.0);
+                }
                 if correction.is_some() {
-                    guard.report(entity, Exploit::FalsePosition);
+                    guard.report_false_position(entity);
                 }
                 if let Some(correction) = correction
                     && let Ok(session) = sessions.get(entity)
@@ -434,6 +443,26 @@ fn process_auth_input(
         });
     }
     Some(outcome.correction)
+}
+
+/// The player as its next input finds it, for [`Guard::before_input`].
+fn moment_of(
+    entity: Entity,
+    players: &MovingPlayers,
+    world: &MovementWorld<'_, '_, '_>,
+) -> Option<Moment> {
+    let (position, _, _, _, _, _, motion, condition) = players.get(entity).ok()?;
+    Some(Moment {
+        eye: position.0,
+        pushed: motion.is_some_and(|motion| motion.push.is_some() || motion.authority.resting()),
+        riding: world.riders.contains(entity),
+        effects: movement_effects_of(condition.and_then(|condition| condition.effects)),
+        blocks: world
+            .terrain_parts()
+            .map_or_else(Nearby::none, |(blocks, _)| {
+                Nearby::around(&blocks, position.0)
+            }),
+    })
 }
 
 /// The input's outcome: the server's copy judges it, or, for a player

@@ -1,28 +1,38 @@
 //! What clients did that only a modified one does, for `on_violation`.
 //!
 //! The answer to a violation is given where it happens and is always the same:
-//! the right result. Here it is only counted ([`report`], or [`Guard::report`] in a
-//! system), and once a tick [`settle_violations`] logs it and kicks who went on
+//! the right result. Here it is only counted ([`report`]; movement and breaking have
+//! ways of their own, which leave out what [`super::settling`] says is not the
+//! client's doing), and once a tick [`settle_violations`] logs it and kicks who went on
 //! for too long. With `on_violation = "correct"`, the default, nothing is counted.
+
+use std::time::Duration;
 
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
+use glam::DVec3;
 use jolyne::valentine::types::{DisconnectPacketMessages, EnumsConnectionDisconnectFailReason};
 use tracing::warn;
 
 use super::register::{Exploit, Tolerance};
+use super::settling::{Moment, Pace, Settling};
 use super::{OnViolation, Protection};
 use crate::command::exec::{Kicked, kick_player};
-use crate::ecs::resources::TickCounter;
+use crate::ecs::resources::RealTime;
 use crate::entity::components::PlayerName;
 use crate::server::game::ServerConfigResource;
 
-/// A player's violations are logged at most once in so many ticks, for each entry.
-const LOG_EVERY: u64 = 100;
+/// A player's violations are logged at most once in so long, for each entry.
+const LOG_EVERY: Duration = Duration::from_secs(5);
 
-/// What a player did, by entry of the register: at most one line for each.
+/// What a player did, by entry of the register (at most one line for each), and
+/// what decides whether that is its own doing.
 #[derive(Component, Debug, Clone, Default)]
-pub struct Violations(Vec<Strikes>);
+pub struct Violations {
+    strikes: Vec<Strikes>,
+    settling: Settling,
+    pace: Pace,
+}
 
 /// The violations of one entry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,36 +40,37 @@ struct Strikes {
     exploit: Exploit,
     /// Since the last tick's end.
     new: u32,
-    /// Not forgiven yet, as of tick `at`.
+    /// Not forgiven yet, as of `at` (real time).
     standing: u32,
-    at: u64,
+    at: Duration,
     /// When the last line was logged, and how many came since.
-    logged: Option<u64>,
+    logged: Option<Duration>,
     unlogged: u32,
 }
 
 impl Strikes {
-    /// Takes in the new ones at tick `now`: whether that is more than
+    /// Takes in the new ones at `now`: whether that is more than
     /// `tolerance` bears.
-    fn settle(&mut self, now: u64, tolerance: Tolerance) -> bool {
+    fn settle(&mut self, now: Duration, tolerance: Tolerance) -> bool {
         if self.standing == 0 {
             // The time to the first forgiven one runs from the first.
             self.at = now;
         }
-        let every = u64::from(tolerance.forgiven_every);
-        let forgiven = now.saturating_sub(self.at) / every;
-        self.at += forgiven * every;
+        let passed = now.saturating_sub(self.at).as_millis();
+        let forgiven = passed / u128::from(tolerance.forgiven_every);
+        let forgiven = u32::try_from(forgiven).unwrap_or(u32::MAX);
+        self.at += Duration::from_millis(tolerance.forgiven_every.into()) * forgiven;
         self.standing = self
             .standing
-            .saturating_sub(u32::try_from(forgiven).unwrap_or(u32::MAX))
+            .saturating_sub(forgiven)
             .saturating_add(self.new);
         self.unlogged = self.unlogged.saturating_add(self.new);
         self.new = 0;
         self.standing > tolerance.strikes
     }
 
-    /// How many to log at tick `now`; `None` while the last line is recent.
-    fn take_unlogged(&mut self, now: u64) -> Option<u32> {
+    /// How many to log at `now`; `None` while the last line is recent.
+    fn take_unlogged(&mut self, now: Duration) -> Option<u32> {
         if self
             .logged
             .is_some_and(|last| now.saturating_sub(last) < LOG_EVERY)
@@ -73,13 +84,13 @@ impl Strikes {
 
 impl Violations {
     fn add(&mut self, exploit: Exploit) {
-        match self.0.iter_mut().find(|line| line.exploit == exploit) {
+        match self.strikes.iter_mut().find(|line| line.exploit == exploit) {
             Some(line) => line.new = line.new.saturating_add(1),
-            None => self.0.push(Strikes {
+            None => self.strikes.push(Strikes {
                 exploit,
                 new: 1,
                 standing: 0,
-                at: 0,
+                at: Duration::ZERO,
                 logged: None,
                 unlogged: 0,
             }),
@@ -96,11 +107,24 @@ pub fn report(world: &mut World, player: Entity, exploit: Exploit) {
     }
 }
 
-/// The register, and [`report`], for a system.
+/// [`report`]s one of `player`'s inputs that the per-tick budget of breaking had
+/// no room for, unless real time had: a server that skips ticks refuses honest
+/// inputs too.
+pub fn report_fast_breaking(world: &mut World, player: Entity) {
+    if Protection::of(world).watches(Exploit::FastBreaking)
+        && let Some(mut violations) = world.get_mut::<Violations>(player)
+        && violations.pace.take_excess()
+    {
+        violations.add(Exploit::FastBreaking);
+    }
+}
+
+/// The register and the counting, for the movement system.
 #[derive(SystemParam)]
 pub struct Guard<'w, 's> {
     config: Option<Res<'w, ServerConfigResource>>,
     violations: Query<'w, 's, &'static mut Violations>,
+    time: Option<Res<'w, RealTime>>,
 }
 
 impl Guard<'_, '_> {
@@ -116,20 +140,46 @@ impl Guard<'_, '_> {
         self.protection().allows(exploit)
     }
 
-    pub fn report(&mut self, player: Entity, exploit: Exploit) {
-        if self.protection().watches(exploit)
+    /// Whether anything is counted, so that [`Self::before_input`] is needed.
+    pub fn counts(&self) -> bool {
+        self.protection().on_violation != OnViolation::Correct
+    }
+
+    fn now(&self) -> Duration {
+        self.time.as_ref().map_or(Duration::ZERO, |time| time.now())
+    }
+
+    /// `player`'s next input is about to be judged.
+    pub fn before_input(&mut self, player: Entity, moment: Moment, round_trip: Option<Duration>) {
+        let now = self.now();
+        if let Ok(mut violations) = self.violations.get_mut(player) {
+            violations.pace.input(now);
+            violations.settling.before(now, moment, round_trip);
+        }
+    }
+
+    /// It was judged and left the player at `eye`.
+    pub fn after_input(&mut self, player: Entity, eye: DVec3) {
+        if let Ok(mut violations) = self.violations.get_mut(player) {
+            violations.settling.after(eye);
+        }
+    }
+
+    /// `player` reported a false position. While its client settles after
+    /// something the server did, that is no violation.
+    pub fn report_false_position(&mut self, player: Entity) {
+        let now = self.now();
+        if self.protection().watches(Exploit::FalsePosition)
             && let Ok(mut violations) = self.violations.get_mut(player)
+            && violations.settling.is_over(now)
         {
-            violations.add(exploit);
+            violations.add(Exploit::FalsePosition);
         }
     }
 }
 
-/// The players that did something this tick.
-type Watched = QueryState<
-    (Entity, &'static PlayerName, &'static mut Violations),
-    (Changed<Violations>, Without<Kicked>),
->;
+/// The players whose violations are settled.
+type Watched = QueryState<(Entity, &'static PlayerName, &'static mut Violations), Without<Kicked>>;
 
 /// Exclusive system at the end of a tick: logs what was reported in it, and
 /// with `on_violation = "kick"` kicks who has more standing than the entry's
@@ -139,10 +189,10 @@ pub fn settle_violations(world: &mut World, watched: &mut Watched) {
     if on_violation == OnViolation::Correct {
         return;
     }
-    let now = world.resource::<TickCounter>().current;
+    let now = world.resource::<RealTime>().now();
     let mut over = Vec::new();
     for (player, name, mut violations) in watched.iter_mut(world) {
-        for strikes in violations.0.iter_mut().filter(|line| line.new > 0) {
+        for strikes in violations.strikes.iter_mut().filter(|line| line.new > 0) {
             let entry = strikes.exploit.entry();
             let Some(tolerance) = entry.tolerance else {
                 continue;
@@ -187,70 +237,63 @@ mod tests {
 
     const TOLERANCE: Tolerance = Tolerance {
         strikes: 10,
-        forgiven_every: 20,
+        forgiven_every: 1000,
     };
+    const EVERY: Duration = Duration::from_millis(1000);
+    const TICK: Duration = Duration::from_millis(50);
 
     fn strikes() -> Strikes {
         let mut violations = Violations::default();
         violations.add(Exploit::FalsePosition);
         Strikes {
             new: 0,
-            ..violations.0[0]
+            ..violations.strikes[0]
         }
     }
 
-    /// As many as the tolerance, all at once, are borne; one more is not.
+    /// The tolerance is borne at once and for a whole interval, whenever the
+    /// first strike comes; one more is not.
     #[test]
-    fn more_strikes_than_the_tolerance_are_too_many() {
-        let mut strikes = strikes();
-        strikes.new = TOLERANCE.strikes;
-        assert!(!strikes.settle(1000, TOLERANCE));
-        strikes.new = 1;
-        assert!(strikes.settle(1001, TOLERANCE));
+    fn forgiving_starts_with_the_first_strike() {
+        for start in [Duration::ZERO, 7 * TICK, 1234 * TICK] {
+            let mut strikes = strikes();
+            let mut settle = |now, new| {
+                strikes.new = new;
+                strikes.settle(now, TOLERANCE)
+            };
+            assert!(!settle(start, TOLERANCE.strikes));
+            assert!(settle(start + EVERY - TICK, 1), "from {start:?}");
+            assert!(!settle(start + EVERY, 0), "from {start:?}");
+        }
     }
 
     /// A client that does it now and then is never over, however long it
     /// plays; one twice as fast as it is forgiven is, in the end.
     #[test]
     fn strikes_are_forgiven_with_time() {
-        let after = |every: u64| {
+        let after = |every: Duration| {
             let mut strikes = strikes();
-            (0..100_000).step_by(every as usize).any(|now| {
+            (0..5_000u32).any(|count| {
                 strikes.new = 1;
-                strikes.settle(now, TOLERANCE)
+                strikes.settle(every * count, TOLERANCE)
             })
         };
-        assert!(!after(u64::from(TOLERANCE.forgiven_every)));
-        assert!(after(u64::from(TOLERANCE.forgiven_every) / 2));
+        assert!(!after(EVERY));
+        assert!(after(EVERY / 2));
     }
 
-    /// The first strike stands for a whole interval, whenever it comes.
-    #[test]
-    fn forgiving_starts_with_the_first_strike() {
-        for start in [0, 7, 19, 20, 1234] {
-            let mut strikes = strikes();
-            let mut settle = |now, new| {
-                strikes.new = new;
-                strikes.settle(now, TOLERANCE)
-            };
-            let every = u64::from(TOLERANCE.forgiven_every);
-            assert!(!settle(start, TOLERANCE.strikes));
-            assert!(settle(start + every - 1, 1), "from tick {start}");
-            assert!(!settle(start + every, 0), "from tick {start}");
-        }
-    }
-
-    /// A client that floods fills no log: one line in [`LOG_EVERY`] ticks, and
-    /// the line has them all.
+    /// A client that floods fills no log: one line in [`LOG_EVERY`], and the
+    /// line has them all.
     #[test]
     fn a_flood_is_one_line_with_its_count() {
         let mut strikes = strikes();
         let mut logged = Vec::new();
-        for now in 0..=LOG_EVERY {
+        for tick in 0..=100 {
             strikes.new = 3;
-            strikes.settle(now, TOLERANCE);
-            logged.extend(strikes.take_unlogged(now));
+            strikes.settle(TICK * tick, TOLERANCE);
+            logged.extend(strikes.take_unlogged(TICK * tick));
         }
-        assert_eq!(logged, [3, 3 * LOG_EVERY as u32]);
+        assert_eq!(TICK * 100, LOG_EVERY);
+        assert_eq!(logged, [3, 300]);
     }
 }

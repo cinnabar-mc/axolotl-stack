@@ -358,9 +358,11 @@ fn the_start_says_what_is_protected() {
         assert!(summary.contains(part), "{summary}");
     }
     let notices = config.notices();
-    assert_eq!(notices.len(), 2, "{notices:?}");
-    assert!(notices[0].contains("block:air_breaking") && notices[0].contains("already"));
-    assert!(notices[1].contains("block:zero_tick_farm") && notices[1].contains("no code"));
+    assert_eq!(notices.len(), 4, "{notices:?}");
+    assert!(notices[0].contains("competitive") && notices[0].contains("not built"));
+    assert!(notices[1].contains("kick") && notices[1].contains("honest"));
+    assert!(notices[2].contains("block:air_breaking") && notices[2].contains("already"));
+    assert!(notices[3].contains("block:zero_tick_farm") && notices[3].contains("no code"));
 }
 
 #[test]

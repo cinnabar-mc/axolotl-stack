@@ -37,6 +37,13 @@ A client that does something closed always gets the right result: its block back
 hit ignored. `on_violation` is what follows besides that: nothing, a line in the log, or a kick for a client
 that goes on. How much is borne before a kick is our choice; honest clients on bad connections were not measured.
 
+**`\"kick\"` is not recommended yet.** It is only as good as the judge, and for `false_position` the judge still
+corrects honest players in some movements (65 of 276 measured scenarios). Until those are gone, use `\"log\"` and
+look at the lines yourself. A position is not counted for up to 2.5 seconds, by the measured round trip, after
+the server pushed or moved the player, it mounted or got off, its effects changed, or a block beside it did. A
+cheater can use that time, but is corrected in it like at any other. `fast_breaking` counts against real time, so
+a server that falls behind blames nobody.
+
 `block_breaking`, the setting before this one, is still read: `\"bds\"` is
 `exceptions = [\"allow:fast_breaking\", \"allow:air_breaking\"]`, and `\"guarded\"` blocks both.
 
@@ -101,11 +108,29 @@ fn record(record: Record) -> String {
     }
 }
 
+/// The built checks `on_violation` does nothing about.
+fn uncounted() -> String {
+    let names: Vec<String> = Exploit::ALL
+        .map(Exploit::entry)
+        .iter()
+        .filter(|entry| entry.state != State::NotBuilt && entry.tolerance.is_none())
+        .map(|entry| format!("`{}`", entry.name))
+        .collect();
+    format!(
+        "Never logged and never a reason for a kick, because honest players do the same: {}.",
+        names.join(", ")
+    )
+}
+
 /// The page as the register has it now.
 pub(super) fn page() -> String {
     let mut page = INTRODUCTION.to_owned();
     for (title, note, kind, built) in PARTS {
-        write!(page, "\n## {title}\n\n{note}\n{HEADER}").unwrap();
+        write!(page, "\n## {title}\n\n{note}\n").unwrap();
+        if built {
+            writeln!(page, "\n{}", uncounted()).unwrap();
+        }
+        page.push_str(HEADER);
         for entry in Exploit::ALL.map(Exploit::entry) {
             if entry.kind != kind || (entry.state != State::NotBuilt) != built {
                 continue;

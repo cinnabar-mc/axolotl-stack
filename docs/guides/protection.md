@@ -28,6 +28,13 @@ A client that does something closed always gets the right result: its block back
 hit ignored. `on_violation` is what follows besides that: nothing, a line in the log, or a kick for a client
 that goes on. How much is borne before a kick is our choice; honest clients on bad connections were not measured.
 
+**`"kick"` is not recommended yet.** It is only as good as the judge, and for `false_position` the judge still
+corrects honest players in some movements (65 of 276 measured scenarios). Until those are gone, use `"log"` and
+look at the lines yourself. A position is not counted for up to 2.5 seconds, by the measured round trip, after
+the server pushed or moved the player, it mounted or got off, its effects changed, or a block beside it did. A
+cheater can use that time, but is corrected in it like at any other. `fast_breaking` counts against real time, so
+a server that falls behind blames nobody.
+
 `block_breaking`, the setting before this one, is still read: `"bds"` is
 `exceptions = ["allow:fast_breaking", "allow:air_breaking"]`, and `"guarded"` blocks both.
 
@@ -47,6 +54,8 @@ A duplication that only this server has and BDS does not is a bug: it is fixed a
 
 Only a modified client does these. What is always closed has no switch: its entry is there for `on_violation`.
 
+Never logged and never a reason for a kick, because honest players do the same: `air_breaking`, `early_use`.
+
 | Name | What a player does | `vanilla` | `standard` | `competitive` | BDS 1.26.51 | Record |
 |---|---|---|---|---|---|---|
 | `fast_breaking` | Break blocks faster by sending inputs faster than real time | open | closed | closed | counts every input as progress, however many arrive in a tick | [player.block_breaking](../parity/systems.toml) |
@@ -56,6 +65,8 @@ Only a modified client does these. What is always closed has no switch: its entr
 | `distant_hits` | Hit players or mobs out of reach, or from a place the attacker is not at | closed | closed | closed | refuses hits on a player over 6.7 blocks away (12 in creative), and ones from over 6 blocks beside the attacker | [player.combat](../parity/systems.toml) |
 | `false_item_requests` | Ask to move, craft or take items the player does not have or may not touch | always closed | always closed | always closed | refuses the whole request and changes nothing | [player.inventory](../parity/systems.toml) |
 | `relay_flood` | Flood the players nearby with chat, emotes, arm swings and other relayed packets | always closed | always closed | always closed | not measured | [EmotePacket](../parity/protocol.toml) |
+| `distant_use` | Use mobs, mounts, leads, beds or lecterns out of reach, or pick a block or mob from afar | always closed | always closed | always closed | not measured | [player.combat](../parity/systems.toml) |
+| `early_use` | Finish eating, or hit with an item, before its time is over | always closed | always closed | always closed | not measured | [player.hunger](../parity/systems.toml) |
 
 ## Checks that are not built yet
 

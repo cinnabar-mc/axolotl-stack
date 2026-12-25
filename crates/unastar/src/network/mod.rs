@@ -42,6 +42,51 @@ fn terminates_connection(packet: &McpePacket) -> bool {
     }
 }
 
+/// Reports a session's end to the tick loop, however its connection task ends. Without
+/// the report the player would stay in the world, and its place and account taken, until
+/// the server restarts; so a task that panics makes it from here.
+struct Goodbye {
+    event_tx: mpsc::Sender<NetworkEvent>,
+    /// `None` once it was sent.
+    event: Option<NetworkEvent>,
+}
+
+impl Goodbye {
+    fn new(
+        event_tx: mpsc::Sender<NetworkEvent>,
+        session_id: SessionId,
+        place: Option<OwnedSemaphorePermit>,
+    ) -> Self {
+        Self {
+            event_tx,
+            event: Some(NetworkEvent::Disconnected { session_id, place }),
+        }
+    }
+
+    async fn say(mut self) {
+        if let Some(event) = self.event.take() {
+            let _ = self.event_tx.send(event).await;
+        }
+    }
+}
+
+impl Drop for Goodbye {
+    fn drop(&mut self) {
+        let Some(event) = self.event.take() else {
+            return;
+        };
+        // A full queue is waited for elsewhere: a drop cannot.
+        if let Err(mpsc::error::TrySendError::Full(event)) = self.event_tx.try_send(event)
+            && let Ok(runtime) = tokio::runtime::Handle::try_current()
+        {
+            let event_tx = self.event_tx.clone();
+            runtime.spawn(async move {
+                let _ = event_tx.send(event).await;
+            });
+        }
+    }
+}
+
 /// Network loop: shuttle packets between network and main thread.
 ///
 /// Runs a connected player's play-state transport until disconnect.
@@ -54,7 +99,8 @@ fn terminates_connection(packet: &McpePacket) -> bool {
 ///
 /// Reads one packet at a time and only while `budget` and the inbound queue have room for
 /// it ([`inbound`]); outbound packets keep flowing while a packet waits. `place`, the
-/// connection's under the player limit, goes to the tick loop with `Disconnected`.
+/// connection's under the player limit, goes to the tick loop with `Disconnected`, also
+/// when this panics ([`Goodbye`]).
 #[allow(clippy::too_many_arguments)]
 pub async fn run_network_loop<T: jolyne::stream::Transport>(
     stream: BedrockStream<Play, ServerRole, T>,
@@ -66,6 +112,8 @@ pub async fn run_network_loop<T: jolyne::stream::Transport>(
     mut tick_rx: broadcast::Receiver<()>,
     place: Option<OwnedSemaphorePermit>,
 ) {
+    // The first local, so the last one a panic drops.
+    let goodbye = Goodbye::new(event_tx, session_id, place);
     let mut stream = stream;
     let mut gate = InboundGate::new(inbound_tx, budget, stream.metrics().packets_in);
     // An inbound failure the client should be told about (e.g. a streamed
@@ -214,9 +262,7 @@ pub async fn run_network_loop<T: jolyne::stream::Transport>(
     // Close the inbound queue before reporting `Disconnected`, so what the tick
     // loop drops on `Disconnected` is all this session will ever send.
     drop(gate);
-    let _ = event_tx
-        .send(NetworkEvent::Disconnected { session_id, place })
-        .await;
+    goodbye.say().await;
     info!(session_id, "Network task ended");
 }
 

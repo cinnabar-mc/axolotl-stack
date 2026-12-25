@@ -7,11 +7,15 @@ use super::pvp::{attack_packet, input, route_from};
 use super::*;
 use crate::command::exec::Kicked;
 use crate::command::{CommandSource, execute};
+use crate::ecs::resources::RealTime;
 use crate::entity::components::MainInventory;
 use crate::protection::{Exception, Exploit, OnViolation, Protection, Tier};
 use crate::server::game::ServerConfigResource;
 use crate::server::game::client_packets::limits;
+use jolyne::stream::transport::SendQueueProbe;
 use jolyne::valentine::types::EnumsConnectionDisconnectFailReason;
+use std::collections::VecDeque;
+use std::time::Duration;
 
 const ON_VIOLATION: [OnViolation; 3] = [OnViolation::Correct, OnViolation::Log, OnViolation::Kick];
 
@@ -253,4 +257,209 @@ fn no_setting_lifts_the_relay_budget() {
     flood(&mut h);
     h.tick();
     assert!(kicked(&mut h));
+}
+
+/// The client of [`Harness::player`], half a round trip away: it moves by the
+/// simulation a vanilla client's movement matches, does what the server tells it
+/// when that arrives, and its inputs arrive later still.
+struct Delayed {
+    body: unastar_rules::movement::Body,
+    tick: u64,
+    inputs: VecDeque<(u64, PlayerAuthInputPacket)>,
+    packets: VecDeque<(u64, McpePacketData)>,
+    corrections: u32,
+}
+
+impl Delayed {
+    /// Ticks one way: 100 ms.
+    const WAY: u64 = 2;
+
+    fn of(h: &mut Harness) -> Self {
+        let player = h.player;
+        h.server.attach_send_queue(
+            player,
+            SendQueueProbe::new(|| 0).with_round_trip(|| Some(Duration::from_millis(200))),
+        );
+        let motion = h
+            .world()
+            .get::<crate::entity::player_life::authority::PlayerMotion>(player)
+            .unwrap();
+        Self {
+            body: motion.body,
+            tick: 0,
+            inputs: VecDeque::new(),
+            packets: VecDeque::new(),
+            corrections: 0,
+        }
+    }
+
+    fn step(&mut self, h: &mut Harness) -> PlayerAuthInputPacket {
+        let still = unastar_rules::movement::Controls::default();
+        h.predict(&mut self.body, &still, self.tick)
+    }
+
+    /// One tick of the client and of the server.
+    fn tick(&mut self, h: &mut Harness) {
+        self.tick += 1;
+        while let Some((_, packet)) = self.packets.pop_front_if(|(due, _)| *due <= self.tick) {
+            match packet {
+                McpePacketData::SetActorMotionPacket(push)
+                    if push.target_runtime_id.actor_runtime_id == SESSION =>
+                {
+                    self.body.velocity = [push.motion.x, push.motion.y, push.motion.z];
+                }
+                McpePacketData::CorrectPlayerMovePredictionPacket(to) => {
+                    self.corrections += 1;
+                    self.body.feet = [
+                        to.pos.x,
+                        to.pos.y - unastar_rules::movement::NETWORK_OFFSET,
+                        to.pos.z,
+                    ];
+                    self.body.velocity = [to.pos_delta.x, to.pos_delta.y, to.pos_delta.z];
+                    self.body.on_ground = to.on_ground;
+                    // It goes through its inputs since then again.
+                    for _ in to.tick.inputtick + 1..self.tick {
+                        self.step(h);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let input = self.step(h);
+        self.inputs.push_back((self.tick + Self::WAY, input));
+        while let Some((_, input)) = self.inputs.pop_front_if(|(due, _)| *due <= self.tick) {
+            h.route(input);
+        }
+        h.tick();
+        let due = self.tick + Self::WAY;
+        self.packets
+            .extend(h.drain().into_iter().map(|packet| (due, packet)));
+    }
+}
+
+/// What an attacker does to the player, from one side and then the other.
+type Attack = fn(&mut Harness, f64);
+
+fn punch(h: &mut Harness, side: f64) {
+    let player = h.player;
+    let from = h.world().get::<Position>(player).unwrap().0 + DVec3::X * side;
+    h.world().get_mut::<Health>(player).unwrap().current = 20.0;
+    crate::entity::player_life::hurt::hurt_player(
+        h.world(),
+        player,
+        &Hit {
+            damage: 1.0,
+            cause: ActorDamageCause::EntityAttack,
+            attacker: None,
+            by_player: true,
+            knockback_from: Some(from),
+            knockback_power: KnockbackPower::DEFAULT,
+        },
+    );
+}
+
+/// The push of a wind charge.
+fn blow(h: &mut Harness, side: f64) {
+    let player = h.player;
+    let push = DVec3::new(0.8 * side, 0.6, 0.0);
+    crate::entity::player_life::hurt::push_player(h.world(), player, push);
+}
+
+/// Pistons fill the player's place, and the next time they clear it.
+fn shove(h: &mut Harness, _: f64) {
+    around_feet(h, 1, *blocks::STONE);
+}
+
+fn clear(h: &mut Harness, _: f64) {
+    around_feet(h, 3, *blocks::AIR);
+}
+
+fn around_feet(h: &mut Harness, reach: i32, block: u32) {
+    let feet = h.feet().floor().as_ivec3();
+    for x in -reach..=reach {
+        let at = feet + IVec3::X * x;
+        if (-15..=30).contains(&at.x) && at.y >= GROUND as i32 {
+            h.set_block(at, block);
+        }
+    }
+}
+
+/// Nobody gets another player kicked: an honest client 200 ms away that is
+/// attacked every 10 ticks for a minute is corrected more often than a cheater
+/// is borne, and stays.
+#[test]
+fn an_attacked_player_is_not_kicked() {
+    let attacks: [(&str, &[Attack]); 2] =
+        [("hits", &[punch]), ("all", &[punch, blow, shove, clear])];
+    for (name, attacks) in attacks {
+        let mut h = harness(Difficulty::Easy);
+        h.rules().natural_regeneration = false;
+        protect(
+            &mut h,
+            Protection::default().on_violation(OnViolation::Kick),
+        );
+        let mut client = Delayed::of(&mut h);
+        for tick in 0..1200 {
+            if tick % 10 == 0 {
+                let turn = tick / 10;
+                let side = if turn / attacks.len() % 2 == 0 {
+                    1.0
+                } else {
+                    -1.0
+                };
+                attacks[turn % attacks.len()](&mut h, side);
+            }
+            client.tick(&mut h);
+            assert!(!kicked(&mut h), "{name}: tick {tick}");
+        }
+        let borne = Exploit::FalsePosition.entry().tolerance.unwrap().strikes;
+        assert!(client.corrections > borne, "{name}: {}", client.corrections);
+    }
+}
+
+/// Ticks for a minute of a break that takes longer, `inputs` arriving in every
+/// tick of `length`; whether the miner is kicked.
+fn mines(inputs: usize, length: Duration) -> bool {
+    use crate::entity::components::BreakingState;
+    let mut h = harness(Difficulty::Easy);
+    protect(
+        &mut h,
+        Protection::default().on_violation(OnViolation::Kick),
+    );
+    let home = h.feet();
+    let ore = home.floor().as_ivec3() + IVec3::X * 2;
+    let obsidian = blocks::get_block_id("minecraft:obsidian");
+    h.set_block(ore, obsidian);
+    let player = h.player;
+    h.world()
+        .get_mut::<BreakingState>(player)
+        .unwrap()
+        .start(ore.into(), obsidian, 1, 0.001);
+    let start = h.world().resource::<RealTime>().now();
+    for tick in 1..=(60_000 / length.as_millis() as u32) {
+        for _ in 0..inputs {
+            h.route(claim(home));
+        }
+        h.world()
+            .resource_mut::<RealTime>()
+            .measure(start + length * tick);
+        h.tick();
+        h.drain();
+        if kicked(&mut h) {
+            return true;
+        }
+    }
+    let state = h.world().get::<BreakingState>(player).unwrap();
+    assert!(state.is_breaking(), "it mined all the time");
+    false
+}
+
+/// A server that skips ticks refuses inputs of honest miners, 20 a second
+/// each, and blames none. A client four times as fast is kicked.
+#[test]
+fn a_slow_server_kicks_no_miner() {
+    assert!(!mines(1, Duration::from_millis(50)));
+    assert!(!mines(2, Duration::from_millis(100)));
+    assert!(!mines(4, Duration::from_millis(200)));
+    assert!(mines(4, Duration::from_millis(50)));
 }

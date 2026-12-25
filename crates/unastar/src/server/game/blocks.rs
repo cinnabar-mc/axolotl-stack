@@ -400,7 +400,7 @@ fn advance_breaking(
     if guard_input(world, player, position, &mut state) {
         state.advance(live);
     } else {
-        report(world, player, Exploit::FastBreaking);
+        crate::protection::violations::report_fast_breaking(world, player);
     }
     let block = block_at(world, position).filter(|_| live.is_some());
     state.sounding &= block.is_some();
@@ -578,6 +578,11 @@ fn can_interact(world: &World, entity: Entity, position: (i32, i32, i32)) -> boo
     in_reach(*mode, origin, position) || Protection::of(world).allows(Exploit::DistantBlocks)
 }
 
+/// How far a player's eyes may be from the nearest point of a block it acts on,
+/// and in creative. Ours: BDS's limits were not measured.
+const BLOCK_REACH: f64 = 5.0;
+const CREATIVE_BLOCK_REACH: f64 = 6.0;
+
 /// Whether the block at `position` is in reach of a player at `origin`: from
 /// there to the nearest point of the block.
 fn in_reach(
@@ -592,9 +597,9 @@ fn in_reach(
     );
     let nearest = origin.clamp(min, min + glam::DVec3::ONE);
     let reach = if mode == crate::entity::components::GameMode::Creative {
-        6.0
+        CREATIVE_BLOCK_REACH
     } else {
-        5.0
+        BLOCK_REACH
     };
     origin.distance_squared(nearest) <= reach * reach
 }

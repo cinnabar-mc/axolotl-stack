@@ -323,6 +323,23 @@ impl GameplayConfig {
                 "`gameplay.block_breaking` is an old setting: {instead}"
             ));
         }
+        let stricter = |exploit: &Exploit| {
+            exploit.entry().closed_from == self.protection
+                && exploit.entry().state != State::NotBuilt
+        };
+        if self.protection == Tier::Competitive && !Exploit::ALL.iter().any(stricter) {
+            notices.push(format!(
+                "`protection = \"competitive\"` closes nothing more than \"standard\" yet: what only it \
+                 closes is not built ({PAGE})"
+            ));
+        }
+        if self.on_violation == OnViolation::Kick && !self.resolve().allows(Exploit::FalsePosition)
+        {
+            notices.push(format!(
+                "`on_violation = \"kick\"` can kick honest players: the server still corrects some \
+                 movements of unmodified clients. \"log\" is the safe choice for now ({PAGE})"
+            ));
+        }
         for exception in &self.exceptions {
             let entry = exception.exploit.entry();
             if entry.state == State::NotBuilt {
