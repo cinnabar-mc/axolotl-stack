@@ -789,14 +789,17 @@ pub(crate) fn players_seeing(world: &World, player: Entity) -> Vec<Entity> {
         .collect()
 }
 
+/// The longest swing source that is relayed (ours); the protocol's own have up
+/// to nine letters.
+const MAX_SWING_SOURCE_BYTES: usize = 64;
+
 /// Relay a player's arm swing (`Animate` with the swing action) to the
 /// players around them and raise the `on-player-swing` plugin event.
 ///
 /// The client sends `Animate(Swing)` for its own swings; the server forwards
-/// it to the other players that can see the swinger. Packets for another actor or
-/// with a non-swing action are ignored: clients do not drive those. So is one
-/// whose swing source is longer than any
-/// ([`crate::server::game::client_packets::MAX_RELAYED_TEXT_BYTES`]).
+/// it to the other players that can see the swinger. Packets for another actor,
+/// with a non-swing action or an endless source are ignored: clients do not
+/// send those.
 pub fn relay_player_swing(
     world: &mut World,
     player: Entity,
@@ -807,23 +810,16 @@ pub fn relay_player_swing(
         tracing::debug!(action = ?packet.action, "Ignoring non-swing Animate from client");
         return;
     }
+    let source = packet.swing_source.as_deref().map_or(0, str::len);
+    if source > MAX_SWING_SOURCE_BYTES {
+        tracing::debug!(player = ?player, source, "Ignoring Animate with a long source");
+        return;
+    }
     let Some(runtime_id) = world.get::<RuntimeEntityId>(player).map(|rid| rid.0) else {
         return;
     };
     if packet.target_actor_runtime_id.actor_runtime_id != runtime_id as u64 {
         tracing::debug!(player = ?player, "Ignoring Animate for another actor");
-        return;
-    }
-    let source = packet
-        .swing_source
-        .as_ref()
-        .map_or(0, |source| source.len());
-    if source > crate::server::game::client_packets::MAX_RELAYED_TEXT_BYTES {
-        tracing::debug!(
-            ?player,
-            source,
-            "Ignoring Animate with an oversized swing source"
-        );
         return;
     }
     if let Some(mut events) = world.get_resource_mut::<crate::ecs::events::EventBuffer>() {
@@ -926,6 +922,9 @@ mod swing_tests {
             swinger,
             &swing(1, EnumsAnimatePacketPayloadAction::Criticalhit),
         );
+        let mut long = swing(1, EnumsAnimatePacketPayloadAction::Swing);
+        long.swing_source = Some("x".repeat(MAX_SWING_SOURCE_BYTES + 1).as_str().into());
+        relay_player_swing(&mut world, swinger, &long);
         assert!(near.try_recv().is_err());
         assert!(world.resource_mut::<EventBuffer>().drain().is_empty());
     }

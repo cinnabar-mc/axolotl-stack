@@ -66,14 +66,14 @@ A server connection SHALL accept batches of at most 4 MiB decompressed, before a
 Evidence: crates/unastar/src/network/inbound.rs (`BATCH_BYTES`, `LARGEST_PACKET_BYTES`, `packet_cost`, `connection_options`), crates/unastar/src/network/inbound/tests.rs (`honest_large_packets_fit`), crates/unastar/src/network/tests.rs (`packets_that_can_never_fit_are_refused_with_a_reason`), crates/unastar/tests/inbound_packet_cost.rs (`the_charge_covers_the_memory_of_every_kind_of_packet`)
 
 ### Requirement: What a client's packet makes others receive is bounded
-A packet the server relays from one client to others waits in the send queue of each of them, after the sender's own budget has been given back. The server SHALL NOT relay an `EmoteList` of more than 512 emotes, nor an `Emote` or arm swing whose text fields together exceed 256 bytes. The limits are ours; BDS's are not measured.
+A packet the server relays from one client to others waits in the send queue of each of them, after the sender's own budget has been given back. The server SHALL NOT relay an `EmoteList` of more than 64 emotes, an `Emote` whose text fields together exceed 256 bytes, or an arm swing whose source exceeds 64 bytes. The limits are ours; BDS's are not measured.
 
 #### Scenario: Emotes of an honest client
 - **WHEN** a client sends its emote list, an emote or an arm swing within the limits
 - **THEN** the players who see it receive it, as BDS relays it
 
 #### Scenario: Oversized list or text
-- **WHEN** a client sends a list of 513 emotes, or an emote or swing with 257 bytes of text
+- **WHEN** a client sends a list of 65 emotes, an emote with 257 bytes of text or a swing with a source of 65 bytes
 - **THEN** nobody receives it and the sender stays connected
 
-Evidence: crates/unastar/src/server/game/client_packets.rs (`relay_emote`, `relay_emote_list`, `MAX_RELAYED_EMOTES`, `MAX_RELAYED_TEXT_BYTES`), crates/unastar/src/server/broadcast.rs (`relay_player_swing`), crates/unastar/src/server/game/client_packets/tests.rs (`oversized_emotes_lists_and_swings_are_not_relayed`, `emotes_reach_the_other_players_with_the_server_flag_like_bds`, `emote_lists_reach_the_other_players_unchanged_like_bds`)
+Evidence: crates/unastar/src/server/game/client_packets.rs (`relay_emote`, `relay_emote_list`), crates/unastar/src/server/broadcast.rs (`relay_player_swing`, `forged_or_non_swing_animations_are_ignored`), crates/unastar/src/server/game/client_packets/tests.rs (`oversized_emotes_and_emote_lists_are_not_relayed`, `emotes_reach_the_other_players_with_the_server_flag_like_bds`, `emote_lists_reach_the_other_players_unchanged_like_bds`)

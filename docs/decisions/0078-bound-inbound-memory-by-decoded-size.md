@@ -113,8 +113,8 @@ messages (it was 128), about 50 seconds of an honest client.
   login hold there too; after it, jolyne's default of 16 MiB per batch.
 - **Packet handlers**: what one allocates while it applies a packet, and what it stores.
 - **Outbound queues**: 1,024 packets per player, by count. What a client can make others receive is
-  capped per packet instead: 512 emotes in a list, 256 bytes of text in an emote or arm swing. A chat
-  message may be 65,536 characters, as in BDS.
+  capped per packet instead: 64 emotes in a list, 256 bytes of text in an emote, 64 in an arm swing.
+  A chat message may be 65,536 characters, as in BDS.
 - RakNet's own tables (sequence windows, acknowledgements), under 0.5 MiB a connection.
 
 ### Confirmation

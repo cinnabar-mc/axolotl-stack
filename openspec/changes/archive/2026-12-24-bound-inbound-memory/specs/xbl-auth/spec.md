@@ -24,4 +24,4 @@ Outside the image, geometry and animation fields a string of the client data SHA
 - **WHEN** `SkinId`, or a field that holds a number, is a string over 64 KiB
 - **THEN** the login fails before the client data is parsed
 
-Evidence: crates/jolyne/src/auth/client_data.rs (`check_string_lengths`, `MAX_GEOMETRY_BYTES`, `MAX_SKIN_JSON_DEPTH`, `skin_json_is_bounded_in_depth_and_size`, `only_the_long_fields_may_hold_long_strings`), crates/unastar/src/server/game/roster/skin.rs (`geometry_nests_as_deep_as_a_login_may_and_no_deeper`)
+Evidence: crates/jolyne/src/auth/client_data.rs (`check_string_lengths`, `MAX_GEOMETRY_BYTES`, `MAX_SKIN_JSON_DEPTH`, `skin_json_is_bounded_in_depth_and_size`, `only_the_long_fields_may_hold_long_strings`), crates/unastar/src/server/game/roster/skin.rs (`deeply_nested_geometry_becomes_null`)

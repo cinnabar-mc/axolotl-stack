@@ -338,6 +338,20 @@ fn text_fits(text: &str) -> bool {
 /// characters is kept, 513 dropped; any number of lines).
 const MAX_TEXT_CHARS: usize = 512;
 
+/// The largest sign edit that is read (ours): both sides' text, twice, with
+/// four bytes a character, and the sign's other fields make about 9 KB.
+const MAX_EDIT_BYTES: usize = 12 * 1024;
+
+/// The sign a client sent, unless it is too large: read, NBT takes over a
+/// hundred times its bytes.
+fn read_edit(nbt: &Nbt) -> Option<tag::Compound> {
+    if nbt.0.len() > MAX_EDIT_BYTES {
+        return None;
+    }
+    let sent = BlockEntity::from_network_nbt(nbt.clone()).ok()?;
+    sent.bedrock_compound()?.ok()
+}
+
 /// A client sent `BlockActorData` for `pos` (a sign edit).
 pub(crate) fn client_edit(world: &mut World, player: Entity, pos: IVec3, nbt: &Nbt) {
     let Some((id, _)) = sign_at(world, pos) else {
@@ -347,10 +361,8 @@ pub(crate) fn client_edit(world: &mut World, player: Entity, pos: IVec3, nbt: &N
     let editing = world
         .get_resource::<OpenSigns>()
         .is_some_and(|open| open.0.get(&player) == Some(&pos));
-    let sent = BlockEntity::from_network_nbt(nbt.clone())
-        .ok()
-        .and_then(|sent| sent.bedrock_compound())
-        .and_then(Result::ok);
+    // Only this player's open editor is read.
+    let sent = editing.then(|| read_edit(nbt)).flatten();
     let texts = sent.as_ref().map(|sent| {
         [true, false].map(|front| {
             sent.0
@@ -361,7 +373,13 @@ pub(crate) fn client_edit(world: &mut World, player: Entity, pos: IVec3, nbt: &N
                 })
         })
     });
-    let Some([Some(front), Some(back)]) = texts.filter(|_| editing && !waxed(&actor)) else {
+    let Some([Some(front), Some(back)]) = texts.filter(|_| !waxed(&actor)) else {
+        // A sign that cannot be read ends the edit, so the next one is not
+        // read either.
+        if editing {
+            close(world, player, pos, actor);
+            return;
+        }
         // Not this player's editor: it gets the stored actor back.
         if let Ok(stored) = BlockEntity::from_bedrock_compound(actor) {
             block_actors::send(world, player, block_actors::data_packet(pos, &stored));
@@ -369,6 +387,10 @@ pub(crate) fn client_edit(world: &mut World, player: Entity, pos: IVec3, nbt: &N
         return;
     };
     if !text_fits(&front) || !text_fits(&back) {
+        // Dropped as BDS does, and over: each edit is read once an editor.
+        if let Some(mut open) = world.get_resource_mut::<OpenSigns>() {
+            open.0.remove(&player);
+        }
         return;
     }
     for (is_front, text) in [(true, front), (false, back)] {
@@ -386,6 +408,12 @@ pub(crate) fn client_edit(world: &mut World, player: Entity, pos: IVec3, nbt: &N
             Some(player),
         );
     }
+    close(world, player, pos, actor);
+}
+
+/// `player`'s edit of the sign at `pos` is over: `actor` is stored and sent to
+/// everyone without its lock.
+fn close(world: &mut World, player: Entity, pos: IVec3, mut actor: tag::Compound) {
     actor.0.insert("LockedForEditingBy".into(), long(UNLOCKED));
     if let Some(stored) = block_actors::write(world, pos, actor) {
         block_actors::broadcast(world, pos, &block_actors::data_packet(pos, &stored), None);
@@ -437,6 +465,21 @@ mod tests {
             pos,
             DVec3::new(0.5, 1.0, -3.0)
         ));
+    }
+
+    #[test]
+    fn a_sign_edit_is_read_up_to_a_size() {
+        let edit = |fields: usize| {
+            let mut sign = blank("Sign", IVec3::new(4, -59, 4), UNLOCKED);
+            for field in 0..fields {
+                let text = "x".repeat(4 * MAX_TEXT_CHARS);
+                sign.0.insert(format!("Extra{field}"), string(&text));
+            }
+            let sign = BlockEntity::from_bedrock_compound(sign).unwrap();
+            sign.network_nbt().clone()
+        };
+        assert!(read_edit(&edit(4)).is_some());
+        assert!(read_edit(&edit(16)).is_none());
     }
 
     #[test]

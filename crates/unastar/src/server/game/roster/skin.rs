@@ -26,7 +26,7 @@
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use jolyne::auth::ClientData;
-use jolyne::auth::client_data::{MAX_SKIN_JSON_DEPTH, PersonaPiece};
+use jolyne::auth::client_data::PersonaPiece;
 use jolyne::valentine::types::{
     AnimatedImageData, EnumsSharedTypespersonaArmSizeType, EnumsSharedTypespersonaPieceType,
     EnumspersonaAnimatedTextureType, EnumspersonaAnimationExpression, MceColor,
@@ -220,22 +220,33 @@ pub fn skin(client: &ClientData) -> SerializedSkinRef {
 /// [`float_text`] style (out-of-range numbers become `inf`), followed by a
 /// newline. An empty geometry is `null`.
 /// [INFERENCE] Text that does not parse is forwarded as `null` too; the
-/// login validator only admits JSON objects.
+/// login validator only admits JSON objects, none nested deeper than
+/// [`MAX_JSON_DEPTH`].
 pub fn geometry_json(geometry: &str) -> String {
     let value = if geometry.trim().is_empty() {
         Json::Null
     } else {
-        let mut parser = JsonParser {
-            text: geometry.as_bytes(),
-            at: 0,
-            depth: 0,
-        };
-        parser.document().unwrap_or(Json::Null)
+        parse_json(geometry).unwrap_or(Json::Null)
     };
     let mut out = String::new();
     value.write(&mut out);
     out.push('\n');
     out
+}
+
+/// How deep a geometry's arrays and objects may nest. The parser, the writer
+/// and the value's drop call themselves once per level, so a client's text
+/// must not choose the depth, or its brackets overflow the stack. A login with
+/// a deeper one is refused.
+const MAX_JSON_DEPTH: usize = jolyne::auth::client_data::MAX_SKIN_JSON_DEPTH;
+
+fn parse_json(text: &str) -> Option<Json> {
+    JsonParser {
+        text: text.as_bytes(),
+        at: 0,
+        depth: 0,
+    }
+    .document()
 }
 
 /// A parsed JSON value that keeps each number's text, so integers of any
@@ -330,8 +341,7 @@ fn is_json_number(text: &str) -> bool {
 struct JsonParser<'a> {
     text: &'a [u8],
     at: usize,
-    /// Arrays and objects open at the cursor. Each is a stack frame, so there
-    /// are at most [`MAX_SKIN_JSON_DEPTH`], as many as a login may hold.
+    /// Arrays and objects the cursor is in.
     depth: usize,
 }
 
@@ -368,17 +378,18 @@ impl JsonParser<'_> {
         })
     }
 
+    /// The value at the cursor; `None` past [`MAX_JSON_DEPTH`].
     fn value(&mut self) -> Option<Json> {
-        if self.depth > MAX_SKIN_JSON_DEPTH {
+        if self.depth > MAX_JSON_DEPTH {
             return None;
         }
         self.depth += 1;
-        let value = self.nested_value();
+        let value = self.value_here();
         self.depth -= 1;
         value
     }
 
-    fn nested_value(&mut self) -> Option<Json> {
+    fn value_here(&mut self) -> Option<Json> {
         self.space();
         match *self.text.get(self.at)? {
             b'n' => self.literal("null", Json::Null),
@@ -580,15 +591,6 @@ mod tests {
         }
     }
 
-    /// Whatever a login may hold is parsed; deeper JSON must not use up the stack.
-    #[test]
-    fn geometry_nests_as_deep_as_a_login_may_and_no_deeper() {
-        let nested = |levels: usize| format!("{}{}", "[".repeat(levels), "]".repeat(levels));
-        let deepest = nested(MAX_SKIN_JSON_DEPTH);
-        assert_eq!(geometry_json(&deepest), format!("{deepest}\n"));
-        assert_eq!(geometry_json(&nested(1_000_000)), "null\n");
-    }
-
     #[test]
     fn geometry_is_rewritten_with_sorted_keys() {
         assert_eq!(geometry_json(""), "null\n");
@@ -612,5 +614,16 @@ mod tests {
         // The names jolyne's login validation accepts are exactly the mapped ones.
         let names: Vec<&str> = PIECE_TYPES.iter().map(|(name, _, _)| *name).collect();
         assert_eq!(names, jolyne::auth::client_data::PERSONA_PIECE_TYPES);
+    }
+
+    /// Whatever a login may hold is written again; deeper JSON must not
+    /// overflow the stack.
+    #[test]
+    fn deeply_nested_geometry_becomes_null() {
+        let nested = |depth: usize| format!("{{\"a\":{}{}}}", "[".repeat(depth), "]".repeat(depth));
+        let deepest = nested(MAX_JSON_DEPTH - 1);
+        assert_eq!(geometry_json(&deepest), format!("{deepest}\n"));
+        assert_eq!(geometry_json(&nested(200_000)), "null\n");
+        assert_eq!(geometry_json(&"[".repeat(200_000)), "null\n");
     }
 }
