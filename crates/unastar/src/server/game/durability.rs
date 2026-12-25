@@ -28,7 +28,9 @@ use unastar_data::item_components::IntRange;
 
 use unastar_rules::ids::Enchantment;
 
-use crate::entity::components::{ArmourInventory, GameMode, HeldSlot, MainInventory, Position};
+use crate::entity::components::{
+    ArmourInventory, GameMode, HeldSlot, MainInventory, PlayerSession, Position,
+};
 use crate::item::ItemStack;
 use crate::item::enchant::{durability_damage, is_unbreakable, with_durability_damage};
 use crate::registry::item::ItemEntry;
@@ -234,14 +236,20 @@ pub fn wear_armour(world: &mut World, player: Entity, damage: f32, cause: ActorD
         return;
     };
     let mut broke = false;
+    let mut worn = Vec::new();
     for (slot, piece) in pieces.iter().enumerate() {
         // Only a piece that gives armour points wears (BDS armour-wear
         // sweep: the elytra, measured with no defence, never does).
         if piece.is_empty() || !gives_armour(piece.item_id()) {
             continue;
         }
-        broke |= wear_slot(world, player, slot, piece, points);
+        match wear_slot(world, player, slot, piece, points) {
+            PieceWear::Spared => {}
+            PieceWear::Worn(damage) => worn.push((slot, damage)),
+            PieceWear::Broke => broke = true,
+        }
     }
+    send_armour_damage(world, player, &worn);
     if broke {
         item_broke(world, player);
     }
@@ -260,19 +268,65 @@ pub fn wear_armour_piece(world: &mut World, player: Entity, slot: usize, points:
     else {
         return;
     };
-    if wear_slot(world, player, slot, &piece, points) {
-        item_broke(world, player);
+    match wear_slot(world, player, slot, &piece, points) {
+        PieceWear::Spared => {}
+        PieceWear::Worn(damage) => send_armour_damage(world, player, &[(slot, damage)]),
+        PieceWear::Broke => item_broke(world, player),
     }
 }
 
-/// Wear `piece` in armour `slot` and tell the player; whether it broke.
+/// Tell `player` the new total damage of worn pieces, by armour slot from the
+/// head down. BDS 1.26.51 reports what a hit or a glide wore so, in one packet
+/// that leaves out the pieces without wear; only a broken piece's slot is sent
+/// (Unbreaking sweeps, `tools/bds-sweep/unbreaking_table.py`).
+pub fn send_armour_damage(world: &World, player: Entity, worn: &[(usize, i32)]) {
+    use jolyne::valentine::types::{
+        ArmorSlotAndDamagePair, EnumsSharedTypesLegacyArmorSlot as ArmorSlot,
+    };
+    const SLOTS: [ArmorSlot; 4] = [
+        ArmorSlot::Head,
+        ArmorSlot::Torso,
+        ArmorSlot::Legs,
+        ArmorSlot::Feet,
+    ];
+    let pairs: Vec<ArmorSlotAndDamagePair> = worn
+        .iter()
+        .filter_map(|&(slot, damage)| {
+            Some(ArmorSlotAndDamagePair {
+                armor_slot: *SLOTS.get(slot)?,
+                damage: i16::try_from(damage).unwrap_or(i16::MAX),
+            })
+        })
+        .collect();
+    if pairs.is_empty() {
+        return;
+    }
+    if let Some(session) = world.get::<PlayerSession>(player) {
+        let _ = session.send(jolyne::valentine::McpePacket::from(
+            jolyne::valentine::PlayerArmorDamagePacket {
+                armor_slotand_damage_pairs: pairs,
+            },
+        ));
+    }
+}
+
+/// What a wear event did to a worn piece.
+enum PieceWear {
+    /// It does not wear, or Unbreaking spared it.
+    Spared,
+    /// Its total damage now.
+    Worn(i32),
+    Broke,
+}
+
+/// Wear `piece` in armour `slot`; an empty slot is shown to the player.
 fn wear_slot(
     world: &mut World,
     player: Entity,
     slot: usize,
     piece: &ItemStack,
     points: i32,
-) -> bool {
+) -> PieceWear {
     let Some(worn) = wear(
         piece,
         points,
@@ -280,14 +334,20 @@ fn wear_slot(
             .get_resource_or_init::<crate::entity::EntityRandom>()
             .0,
     ) else {
-        return false;
+        return PieceWear::Spared;
     };
-    let broke = worn.is_empty();
+    let outcome = if worn.is_empty() {
+        PieceWear::Broke
+    } else {
+        PieceWear::Worn(durability_damage(&worn))
+    };
     if let Some(mut armour) = world.get_mut::<ArmourInventory>(player) {
         let _ = armour.set_slot(slot, worn);
     }
-    super::inventory::send_armour_slot(world, player, slot);
-    broke
+    if matches!(outcome, PieceWear::Broke) {
+        super::inventory::send_armour_slot(world, player, slot);
+    }
+    outcome
 }
 
 /// The item break sound at the player.

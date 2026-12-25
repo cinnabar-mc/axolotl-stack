@@ -22,6 +22,7 @@ mod command_tests;
 pub(crate) mod commands;
 mod containers;
 pub(crate) mod copper;
+mod current_structure;
 pub mod durability;
 pub mod effects;
 pub mod elytra;
@@ -1092,6 +1093,7 @@ impl GameServer {
                 crate::entity::mob::derive::sync_mob_health,
                 crate::entity::mob::net::network::sync_mob_viewers,
                 crate::entity::riding::links::sync_links,
+                current_structure::tell_players,
             )
                 .chain()
                 .in_set(NetworkSendSet),

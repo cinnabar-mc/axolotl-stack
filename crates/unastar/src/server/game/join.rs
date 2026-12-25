@@ -425,6 +425,70 @@ mod bds_join_payload_tests {
         out
     }
 
+    /// What the server sends a joining player, where the member join has it:
+    /// `SetCommandsEnabled` between the difficulty and the adventure settings,
+    /// `SetHealth` with the player's health right before the spawn status, and
+    /// each once.
+    #[test]
+    fn commands_and_health_are_told_where_bds_tells_them() {
+        use crate::server::game::PlayerSpawnData;
+        use crate::server::game::capture_replay::{FEET, Replay};
+        use jolyne::valentine::{McpePacketData, McpePacketName as Name};
+
+        let mut h = Replay::new();
+        let (tx, mut rx) = tokio::sync::mpsc::channel(1 << 14);
+        let player = h
+            .server
+            .spawn_player(PlayerSpawnData {
+                session_id: 9,
+                display_name: "Late".into(),
+                xuid: None,
+                uuid: Some(uuid::Uuid::from_u128(9).to_string()),
+                runtime_id: 9,
+                position: FEET + glam::DVec3::Y * crate::entity::PLAYER_EYE_HEIGHT,
+                outbound_tx: tx,
+                saved_data: None,
+                chunk_radius: 1,
+            })
+            .unwrap();
+        h.world().get_mut::<Health>(player).unwrap().current = 13.0;
+        let mut sent = Vec::new();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        let names = |sent: &[McpePacketData]| -> Vec<Name> {
+            sent.iter().map(McpePacketData::packet_id).collect()
+        };
+        while !names(&sent).contains(&Name::PlayStatusPacket) {
+            assert!(std::time::Instant::now() < deadline, "never spawned");
+            h.tick();
+            sent.extend(std::iter::from_fn(|| {
+                rx.try_recv().ok().map(|packet| packet.data)
+            }));
+        }
+        let names = names(&sent);
+        let only = |name: Name| {
+            let mut at = (0..names.len()).filter(|&index| names[index] == name);
+            let first = at.next().unwrap();
+            assert_eq!(at.next(), None, "{name:?} is sent once");
+            first
+        };
+        let commands = only(Name::SetCommandsEnabledPacket);
+        assert_eq!(names[commands - 1], Name::SetDifficultyPacket);
+        assert_eq!(names[commands + 1], Name::UpdateAdventureSettingsPacket);
+        let McpePacketData::SetCommandsEnabledPacket(enabled) = &sent[commands] else {
+            unreachable!("found by its id");
+        };
+        assert_eq!(
+            encode(enabled),
+            captured("00034-SetCommandsEnabledPacket.bin")
+        );
+        let health = only(Name::SetHealthPacket);
+        assert_eq!(names[health + 1], Name::PlayStatusPacket);
+        let McpePacketData::SetHealthPacket(told) = &sent[health] else {
+            unreachable!("found by its id");
+        };
+        assert_eq!(told.health, 13);
+    }
+
     /// The fixed packets of the join are byte-identical to BDS's.
     #[test]
     fn fixed_join_packets_match_the_bds_member_join_byte_for_byte() {

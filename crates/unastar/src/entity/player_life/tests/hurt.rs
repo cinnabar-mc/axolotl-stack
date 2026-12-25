@@ -218,3 +218,92 @@ fn measured_armour_wear_matches_bds() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     assert!(compared > 200, "only {compared} hits compared");
 }
+
+/// Whoever hits is named to the player and its viewers before the push, a mob
+/// by its type; a hit from nobody names none.
+#[test]
+fn the_attacker_is_named_with_every_hit() {
+    use jolyne::valentine::types::EnumsActorType;
+    let mut h = harness(Difficulty::Normal);
+    let mut viewer = h.viewer();
+    let cow = h.cow();
+    drain(&mut viewer);
+    let order = |packets: Vec<McpePacketData>| -> Vec<&'static str> {
+        packets
+            .iter()
+            .filter_map(|packet| match packet {
+                McpePacketData::SetLastHurtByPacket(by) => {
+                    assert_eq!(by.last_hurt_by, EnumsActorType::Cow);
+                    Some("by")
+                }
+                McpePacketData::SetActorMotionPacket(_) => Some("push"),
+                _ => None,
+            })
+            .collect()
+    };
+    h.hit_from(cow, 3.0);
+    assert_eq!(order(h.drain()), ["by", "push"]);
+    assert_eq!(order(drain(&mut viewer)), ["by", "push"]);
+    // One that hurts nothing within the hurt window names nobody.
+    h.hit_from(cow, 1.0);
+    assert!(order(h.drain()).is_empty());
+
+    h.ticks(11);
+    h.drain();
+    let player = h.player;
+    super::super::hurt_player(
+        h.world(),
+        player,
+        &Hit {
+            damage: 1.0,
+            cause: ActorDamageCause::Magic,
+            attacker: None,
+            by_player: false,
+            knockback_from: None,
+            knockback_power: KnockbackPower::DEFAULT,
+        },
+    );
+    assert!(order(h.drain()).is_empty());
+}
+
+/// A hit reports the new damage of the pieces it wore, in one packet; the slot
+/// of a piece is only sent when it broke.
+#[test]
+fn a_hit_reports_the_worn_armour_like_bds() {
+    use crate::item::enchant::with_durability_damage;
+    use crate::server::game::durability::max_durability;
+    use jolyne::valentine::types::EnumsSharedTypesLegacyArmorSlot as ArmorSlot;
+    let mut h = harness(Difficulty::Normal);
+    let player = h.player;
+    let cow = h.cow();
+    let leggings = stack("minecraft:diamond_leggings", 1);
+    let last = max_durability(leggings.item().unwrap());
+    let pieces = [
+        with_durability_damage(&stack("minecraft:diamond_helmet", 1), 5),
+        stack("minecraft:elytra", 1),
+        with_durability_damage(&leggings, last),
+        stack("minecraft:diamond_boots", 1),
+    ];
+    for (slot, piece) in pieces.into_iter().enumerate() {
+        let mut armour = h.world().get_mut::<ArmourInventory>(player).unwrap();
+        armour.set_slot(slot, piece).unwrap();
+    }
+    h.drain();
+    h.hit_from(cow, 8.0);
+    let (mut worn, mut slots) = (Vec::new(), Vec::new());
+    for packet in h.drain() {
+        match packet {
+            McpePacketData::PlayerArmorDamagePacket(packet) => worn.push(packet),
+            McpePacketData::InventorySlotPacket(slot) => slots.push((slot.slot, slot.item.id)),
+            _ => {}
+        }
+    }
+    assert_eq!(worn.len(), 1, "one packet for the hit");
+    let pairs: Vec<_> = worn[0]
+        .armor_slotand_damage_pairs
+        .iter()
+        .map(|pair| (pair.armor_slot, pair.damage))
+        .collect();
+    assert_eq!(pairs, [(ArmorSlot::Head, 7), (ArmorSlot::Feet, 2)]);
+    assert_eq!(slots, [(2, 0)], "the leggings broke");
+}

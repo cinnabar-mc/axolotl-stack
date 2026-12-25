@@ -172,5 +172,6 @@ pub(super) fn replace_block(
         chunk_entity: chunk,
         block_pos: pos,
         new_block: state,
+        flags: BlockBroadcastEvent::FLAGS,
     });
 }

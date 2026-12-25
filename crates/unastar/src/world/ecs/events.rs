@@ -52,6 +52,14 @@ pub struct BlockBroadcastEvent {
     pub block_pos: IVec3,
     /// New block runtime ID.
     pub new_block: u32,
+    /// The `UpdateBlock` flags it is sent with.
+    pub flags: u32,
+}
+
+impl BlockBroadcastEvent {
+    /// The flags of an ordinary change: its neighbours are told, and it goes
+    /// over the network.
+    pub const FLAGS: u32 = 3;
 }
 
 // =============================================================================
@@ -119,6 +127,7 @@ mod tests {
             chunk_entity: Entity::PLACEHOLDER,
             block_pos: IVec3::new(5, 32, 15),
             new_block: 42,
+            flags: BlockBroadcastEvent::FLAGS,
         };
         assert_eq!(event.block_pos.y, 32);
         assert_eq!(event.new_block, 42);

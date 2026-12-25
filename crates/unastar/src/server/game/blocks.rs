@@ -1062,6 +1062,7 @@ fn apply_break_block(world: &mut World, breaking_player: Entity, x: i32, y: i32,
         chunk_entity,
         block_pos: IVec3::new(x, y, z),
         new_block: left,
+        flags: BlockBroadcastEvent::FLAGS,
     });
     // The water is the block now: without this viewers keep it in the liquid
     // layer too, and see it there once the block's water is gone.
@@ -1570,14 +1571,7 @@ pub(crate) fn set_block(world: &mut World, pos: IVec3, block_runtime_id: u32, pl
 /// water itself; `tools/bds-sweep/scripts/liquid-layer-writes.txt`). Water a
 /// block brings into a dry place is sent: the client cannot know of it.
 pub(crate) fn set_block_by_command(world: &mut World, pos: IVec3, block_runtime_id: u32) {
-    let was_dry = world
-        .get_resource::<super::types::BlockRegistryResource>()
-        .is_some_and(|registry| {
-            [block_at(world, (pos.x, pos.y, pos.z)), layer_at(world, pos)]
-                .into_iter()
-                .flatten()
-                .all(|state| registry.0.liquid_state(state).is_none())
-        });
+    let was_dry = is_dry(world, pos);
     let Some(stored) = store_block(world, pos, block_runtime_id, true) else {
         return;
     };
@@ -1587,6 +1581,31 @@ pub(crate) fn set_block_by_command(world: &mut World, pos: IVec3, block_runtime_
     };
     send_block(world, &block_layer, pos, false);
     super::block_update::world_changed(world, pos, true);
+}
+
+/// Whether there is no liquid at `pos`, in either layer.
+fn is_dry(world: &World, pos: IVec3) -> bool {
+    world
+        .get_resource::<super::types::BlockRegistryResource>()
+        .is_some_and(|registry| {
+            [block_at(world, (pos.x, pos.y, pos.z)), layer_at(world, pos)]
+                .into_iter()
+                .flatten()
+                .all(|state| registry.0.liquid_state(state).is_none())
+        })
+}
+
+/// Write one of the many blocks a command changes (`/fill`, `/clone`,
+/// `/structure load`), without block updates: the viewers are told once, with
+/// the tick's batched block updates and the flags BDS 1.26.51 sends there
+/// (network only; the command capture's `UpdateSubChunkBlocks`). The liquid
+/// layer is sent as [`set_block_by_command`] sends it.
+pub(crate) fn write_block_by_command(world: &mut World, pos: IVec3, block_runtime_id: u32) {
+    let was_dry = is_dry(world, pos);
+    let stored = store_block_flagged(world, pos, block_runtime_id, true, BLOCK_UPDATE_NETWORK);
+    if let Some(stored) = stored.filter(|_| was_dry) {
+        super::liquids::send_layer(world, &stored, pos);
+    }
 }
 
 /// [`set_block`] without block updates: store the block, broadcast it and
@@ -1658,6 +1677,23 @@ pub(crate) fn store_block(
     block_runtime_id: u32,
     outside: bool,
 ) -> Option<Stored> {
+    store_block_flagged(
+        world,
+        pos,
+        block_runtime_id,
+        outside,
+        BlockBroadcastEvent::FLAGS,
+    )
+}
+
+/// [`store_block`] that is sent with the `UpdateBlock` `flags`.
+fn store_block_flagged(
+    world: &mut World,
+    pos: IVec3,
+    block_runtime_id: u32,
+    outside: bool,
+    flags: u32,
+) -> Option<Stored> {
     let (x, y, z) = (pos.x, pos.y, pos.z);
     let (cx, cz) = world_to_chunk_coords(x, z);
     let (local_x, local_y, local_z) = world_to_local_coords(x, y, z);
@@ -1723,6 +1759,7 @@ pub(crate) fn store_block(
         chunk_entity,
         block_pos: IVec3::new(x, y, z),
         new_block: block,
+        flags,
     });
 
     super::falling::schedule_gravity_checks(world, pos);

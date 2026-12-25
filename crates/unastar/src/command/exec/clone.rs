@@ -19,7 +19,7 @@
 use super::setblock::{BlockSpec, volume};
 use crate::command::prelude::*;
 use crate::server::game::block_update::world_changed;
-use crate::server::game::blocks::{block_at, write_block};
+use crate::server::game::blocks::{block_at, write_block_by_command};
 use crate::world::chunk::blocks::AIR;
 
 /// The most blocks one `/clone` may cover.
@@ -166,7 +166,7 @@ pub fn run(ctx: &mut CommandContext<'_>, args: CloneArgs) -> CommandResult {
 /// the block changed.
 fn write(world: &mut World, pos: IVec3, state: u32, written: &mut Vec<IVec3>) {
     if block_at(world, (pos.x, pos.y, pos.z)) != Some(state) {
-        write_block(world, pos, state, false);
+        write_block_by_command(world, pos, state);
         written.push(pos);
     }
 }

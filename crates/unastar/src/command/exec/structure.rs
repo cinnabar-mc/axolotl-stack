@@ -24,7 +24,8 @@
 use crate::command::prelude::*;
 use crate::registry::BlockRegistry;
 use crate::registry::block::StateValue;
-use crate::server::game::blocks::{block_at, set_block};
+use crate::server::game::block_update::world_changed;
+use crate::server::game::blocks::{block_at, write_block_by_command};
 use crate::storage::level::nbt::{Compound, Tag};
 use crate::storage::level::records::{BLOCK_STATE_VERSION, StoredBlockState, StoredStructure};
 use crate::world::chunk::blocks::AIR;
@@ -476,7 +477,8 @@ fn load(
                 };
                 let at = origin + IVec3::new(rx, y, rz);
                 if block_at(ctx.world, (at.x, at.y, at.z)).is_some_and(|old| old != block) {
-                    set_block(ctx.world, at, block, false);
+                    write_block_by_command(ctx.world, at, block);
+                    world_changed(ctx.world, at, true);
                 }
             }
         }

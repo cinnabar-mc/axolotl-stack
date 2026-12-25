@@ -4,9 +4,8 @@
 //! Measured (BDS 1.26.51): filling a 3×3×3 box answers
 //! `commands.fill.success [27]` (success count 1), both with glass over air
 //! and with air over that glass; a box over 32768 blocks answers
-//! `commands.fill.tooManyBlocks [<volume>, 32768]`. BDS sends the changes as
-//! `UpdateSubChunkBlocks`; unastar's block path sends one `UpdateBlock` per
-//! block.
+//! `commands.fill.tooManyBlocks [<volume>, 32768]`. The changes are sent
+//! once, batched per sub-chunk (`UpdateSubChunkBlocks`).
 //!
 //! The count is the number of blocks the fill itself changed: a fill that
 //! changes nothing answers `commands.fill.success [0]` as a failure, and so
@@ -17,7 +16,7 @@
 use super::setblock::{BlockSpec, volume};
 use crate::command::prelude::*;
 use crate::server::game::block_update::world_changed;
-use crate::server::game::blocks::{block_at, destroy_block, write_block};
+use crate::server::game::blocks::{block_at, destroy_block, write_block_by_command};
 use crate::world::chunk::blocks::AIR;
 
 /// The most blocks one `/fill` may cover.
@@ -184,7 +183,7 @@ pub fn run(ctx: &mut CommandContext<'_>, args: FillArgs) -> CommandResult {
                     destroy_block(ctx.world, pos);
                 }
                 if block_at(ctx.world, (x, y, z)) != Some(new) {
-                    write_block(ctx.world, pos, new, false);
+                    write_block_by_command(ctx.world, pos, new);
                     written.push(pos);
                     changed += 1;
                 }
@@ -345,6 +344,42 @@ mod bds_capture {
     #[test]
     fn fill_matches_the_bds_capture() {
         Replay::new().assert_segment("fill", &[]);
+    }
+
+    /// The blocks a fill changed reach the viewers in one packet per
+    /// sub-chunk, with BDS's order, flags and ids.
+    #[test]
+    fn fill_batches_its_blocks_like_bds() {
+        use crate::world::ecs::BlockBroadcastEvent;
+        use bevy_ecs::message::Messages;
+        use bevy_ecs::system::RunSystemOnce;
+
+        const BATCH: &str = "UpdateSubChunkBlocksPacket";
+        let mut replay = Replay::new();
+        let player = replay.player;
+        replay.h.view_chunk(player);
+        let mut batches = 0;
+        for captured in crate::command::exec::evidence::segment("fill") {
+            replay
+                .h
+                .world()
+                .resource_mut::<Messages<BlockBroadcastEvent>>()
+                .clear();
+            replay.step(&captured.command);
+            replay
+                .h
+                .world()
+                .run_system_once(crate::server::broadcast::broadcast_block_updates)
+                .unwrap();
+            let sent = replay.h.sent(player);
+            let ours: Vec<_> = sent
+                .iter()
+                .filter(|packet| crate::command::exec::evidence::packet_name(packet) == BATCH)
+                .collect();
+            assert_eq!(ours, captured.named(BATCH), "{}", captured.command);
+            batches += ours.len();
+        }
+        assert!(batches >= 8, "{batches} batches compared");
     }
 
     /// The capture ran with `doTileDrops` off. BDS sent no item actor for the

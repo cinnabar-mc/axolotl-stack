@@ -32,6 +32,7 @@ pub mod riding;
 pub mod send_range;
 pub mod spawning;
 pub mod systems;
+pub mod wire_type;
 pub mod xp_orb;
 
 pub use bundles::*;
