@@ -42,7 +42,7 @@ mod end;
 pub mod features;
 mod generator;
 mod geology;
-mod java_view;
+pub(crate) mod java_view;
 mod legacy_noise;
 pub mod molang_noise;
 mod nether;

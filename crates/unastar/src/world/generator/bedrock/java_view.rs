@@ -136,7 +136,7 @@ pub(super) fn decorate<W: BlockWorld>(
 }
 
 /// A Bedrock world as Java's features see it.
-pub(super) struct JavaView<'a, W: BlockWorld> {
+pub(crate) struct JavaView<'a, W: BlockWorld> {
     world: &'a mut W,
     seed: i64,
     settings: DimensionDecoration,
@@ -148,7 +148,7 @@ pub(super) struct JavaView<'a, W: BlockWorld> {
 
 impl<'a, W: BlockWorld> JavaView<'a, W> {
     /// The view of features that decorate the chunk `origin` of `dimension`.
-    pub(super) fn new(
+    pub(crate) fn new(
         world: &'a mut W,
         dimension: JavaDimension,
         seed: i64,

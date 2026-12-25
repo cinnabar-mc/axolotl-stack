@@ -127,6 +127,15 @@ pub struct Placed {
     pub first: usize,
 }
 
+/// Where a command starts a jigsaw structure.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct At {
+    pub x: i32,
+    pub z: i32,
+    /// `None` for the structure's own height.
+    pub y: Option<i32>,
+}
+
 /// Inputs of `Structure.findGenerationPoint` (`Structure.GenerationContext`).
 pub struct GenContext<'a> {
     pub ctx: &'a dyn StructureContext,
@@ -134,6 +143,8 @@ pub struct GenContext<'a> {
     pub random: LegacyRandom,
     /// What another edition's placement brings along.
     pub placed: Option<Placed>,
+    /// The block a jigsaw structure starts at, when a command says so.
+    pub at: Option<At>,
     pub chunk_x: i32,
     pub chunk_z: i32,
     pub def: &'static StructureDef,
@@ -152,6 +163,7 @@ impl<'a> GenContext<'a> {
             ctx,
             random,
             placed: None,
+            at: None,
             chunk_x,
             chunk_z,
             def,

@@ -24,16 +24,16 @@
 //! which corner of a structure it names, is not measured. Both look in the
 //! dimension the command runs in.
 //!
-//! `place feature` puts the features the Java-style generator has too into the
-//! world ([`crate::server::game::growth::place_feature`]), at once and only
-//! where every block they look at is loaded. Its answers are the ones BDS's
-//! language file has for these cases; no capture has them. Jigsaw structures,
-//! feature rules and other features answer the not-implemented failure.
+//! `place` answers as measured (`tools/bds-sweep/place.py`,
+//! `testdata/bds-place.json`). What it builds comes from the game's packs, so
+//! only builds with `bedrock-worldgen` have all of it
+//! (`server/game/placing.rs`). The others have the features the Java-style
+//! generator has too ([`crate::server::game::growth::place_feature`]) and answer
+//! the not-implemented failure for the rest.
 
 use super::setblock::in_height;
 use crate::command::prelude::*;
 use crate::command::{Asker, answer_late};
-use crate::server::game::growth::{NotBuilt, place_feature};
 use crate::world::ecs::ChunkManager;
 use crate::world::search::{self, Reach, Survey};
 
@@ -87,6 +87,9 @@ pub fn run_place(ctx: &mut CommandContext<'_>, args: PlaceArgs) -> CommandResult
         PlaceArgs::Structure { structure, .. } if !soft_enum_has("JigsawStructure", &structure) => {
             failure!("commands.place.invalidstructure.error")
         }
+        PlaceArgs::Jigsaw { max_depth, .. } if !DEPTHS.contains(&max_depth) => {
+            failure!("commands.place.maxdepth.error")
+        }
         PlaceArgs::Feature {
             feature, position, ..
         } => {
@@ -97,16 +100,153 @@ pub fn run_place(ctx: &mut CommandContext<'_>, args: PlaceArgs) -> CommandResult
             if ctx.block_at(at).is_none() {
                 return failure!("commands.place.chunknotloaded.error");
             }
-            match place_feature(ctx.world, &feature, at) {
-                Some(Ok(())) => success!("commands.place.success"),
-                Some(Err(NotBuilt::NoRoom)) => failure!("commands.place.invalidposition.error"),
-                Some(Err(NotBuilt::NotLoaded)) => {
-                    failure!("commands.place.chunknotloaded.error")
-                }
-                None => Err(CommandOutput::not_implemented("place")),
-            }
+            feature_answer(ctx.world, &feature, at)
         }
-        _ => Err(CommandOutput::not_implemented("place")),
+        PlaceArgs::FeatureRule {
+            featurerule,
+            position,
+            ..
+        } => {
+            // Whatever the height: the rule looks for the ground itself.
+            let at = ctx.block_position(position);
+            let chunks = ctx.world.get_resource::<ChunkManager>();
+            if !chunks.is_some_and(|chunks| chunks.contains_coords(at.x >> 4, at.z >> 4)) {
+                return failure!("commands.place.chunknotloaded.error");
+            }
+            packs::rule(ctx.world, &featurerule, at)
+        }
+        PlaceArgs::Structure {
+            structure,
+            pos,
+            ignore_start_height,
+            keep_jigsaws,
+            liquid_settings,
+            ..
+        } => {
+            let how = How {
+                at: ctx.block_position(pos),
+                at_height: ignore_start_height == Some(true),
+                keeps_jigsaws: keep_jigsaws == Some(true),
+                waterlogs: waterlogs(liquid_settings),
+            };
+            packs::structure(ctx.world, &with_namespace(&structure), how)
+        }
+        PlaceArgs::Jigsaw {
+            pool,
+            jigsaw_target,
+            max_depth,
+            pos,
+            keep_jigsaws,
+            liquid_settings,
+            ..
+        } => {
+            let how = How {
+                at: ctx.block_position(pos),
+                at_height: true,
+                keeps_jigsaws: keep_jigsaws == Some(true),
+                waterlogs: waterlogs(liquid_settings),
+            };
+            // Neither name is given a namespace.
+            packs::jigsaw(ctx.world, &pool.0, &jigsaw_target.0, max_depth as u8, how)
+        }
+    }
+}
+
+/// The depths `/place jigsaw` takes.
+const DEPTHS: std::ops::RangeInclusive<i32> = 1..=20;
+
+/// How a structure is asked for.
+#[derive(Debug, Clone, Copy)]
+#[cfg_attr(not(feature = "bedrock-worldgen"), expect(dead_code))]
+struct How {
+    at: glam::IVec3,
+    at_height: bool,
+    keeps_jigsaws: bool,
+    waterlogs: bool,
+}
+
+fn waterlogs(settings: Option<EnumValue>) -> bool {
+    settings.is_none_or(|settings| &*settings != "ignore_waterlogging")
+}
+
+#[cfg(feature = "bedrock-worldgen")]
+fn feature_answer(world: &mut World, name: &str, at: glam::IVec3) -> CommandResult {
+    packs::answer(crate::server::game::placing::feature(world, name, at))
+}
+
+#[cfg(not(feature = "bedrock-worldgen"))]
+fn feature_answer(world: &mut World, name: &str, at: glam::IVec3) -> CommandResult {
+    use crate::server::game::growth::{NotBuilt, place_feature};
+    match place_feature(world, name, at) {
+        Some(Ok(())) => success!("commands.place.success"),
+        Some(Err(NotBuilt::NoRoom | NotBuilt::NotLoaded)) => {
+            failure!("commands.place.invalidposition.error")
+        }
+        None => Err(CommandOutput::not_implemented("place")),
+    }
+}
+
+/// What the game's packs define.
+#[cfg(feature = "bedrock-worldgen")]
+mod packs {
+    use super::*;
+    use crate::server::game::placing::{self, Asked, NotPlaced};
+
+    pub(super) fn answer(placed: Result<(), NotPlaced>) -> CommandResult {
+        match placed {
+            Ok(()) => success!("commands.place.success"),
+            Err(NotPlaced::Unknown) => Err(CommandOutput::not_implemented("place")),
+            Err(NotPlaced::NoRoom) => failure!("commands.place.invalidposition.error"),
+            Err(NotPlaced::NotStarted) => failure!("commands.place.generation.error"),
+            Err(NotPlaced::OutOfBounds) => failure!("commands.place.outofbounds.error"),
+            Err(NotPlaced::NotLoaded) => failure!("commands.place.chunknotloaded.error"),
+        }
+    }
+
+    fn asked(how: How) -> Result<Asked, CommandOutput> {
+        if how.keeps_jigsaws {
+            return Err(CommandOutput::not_implemented("place"));
+        }
+        Ok(Asked {
+            at: how.at,
+            at_height: how.at_height,
+            waterlogs: how.waterlogs,
+        })
+    }
+
+    pub(super) fn rule(world: &mut World, name: &str, at: glam::IVec3) -> CommandResult {
+        answer(placing::rule(world, name, at))
+    }
+
+    pub(super) fn structure(world: &mut World, name: &str, how: How) -> CommandResult {
+        answer(placing::structure(world, name, asked(how)?))
+    }
+
+    pub(super) fn jigsaw(
+        world: &mut World,
+        pool: &str,
+        target: &str,
+        depth: u8,
+        how: How,
+    ) -> CommandResult {
+        answer(placing::jigsaw(world, pool, target, depth, asked(how)?))
+    }
+}
+
+#[cfg(not(feature = "bedrock-worldgen"))]
+mod packs {
+    use super::*;
+
+    pub(super) fn rule(_: &mut World, _: &str, _: glam::IVec3) -> CommandResult {
+        Err(CommandOutput::not_implemented("place"))
+    }
+
+    pub(super) fn structure(_: &mut World, _: &str, _: How) -> CommandResult {
+        Err(CommandOutput::not_implemented("place"))
+    }
+
+    pub(super) fn jigsaw(_: &mut World, _: &str, _: &str, _: u8, _: How) -> CommandResult {
+        Err(CommandOutput::not_implemented("place"))
     }
 }
 
@@ -256,6 +396,66 @@ mod tests {
         }
     }
 
+    /// The recorded cases of `/place`: the command and what the console showed, without
+    /// the lines BDS logs about a pool.
+    fn recorded(run: &str) -> Vec<(String, Vec<(String, String)>)> {
+        let recorded = include_str!("testdata/bds-place.json");
+        let recorded: serde_json::Value = serde_json::from_str(recorded).unwrap();
+        let text = |value: &serde_json::Value| value.as_str().unwrap().to_owned();
+        let cases = recorded[run].as_array().unwrap().iter();
+        cases
+            .map(|case| {
+                let records = case["records"].as_array().unwrap().iter();
+                let records = records.map(|record| (text(&record["level"]), text(&record["text"])));
+                let answer = records.filter(|(_, text)| !text.starts_with("[Structure]"));
+                (text(&case["command"]), answer.collect())
+            })
+            .collect()
+    }
+
+    fn answered(world: &mut bevy_ecs::prelude::World, line: &str) -> Vec<(String, String)> {
+        let output = execute(world, CommandSource::server(), line);
+        let records = console_records(&output).into_iter();
+        records.map(|record| (record.level, record.text)).collect()
+    }
+
+    /// What every build can answer: depths, and places that are not loaded.
+    #[test]
+    fn place_answers_as_bds_where_nothing_is_built() {
+        use crate::command::exec::test_support::Harness;
+        let mut h = Harness::new();
+        let mut compared = 0;
+        for (line, answer) in recorded("small").into_iter().chain(recorded("pools")) {
+            let is_far = line.ends_with("5000 -60 5000");
+            if is_far || answer[0].1.starts_with("Invalid max depth") {
+                assert_eq!(answered(h.world(), &line), answer, "{line}");
+                compared += 1;
+            }
+        }
+        assert_eq!(compared, 6);
+    }
+
+    /// Where a structure can start, by its own height and the one asked for: every answer
+    /// of the runs whose place BDS had not loaded either.
+    #[cfg(feature = "bedrock-worldgen")]
+    #[test]
+    fn structures_start_where_they_do_on_bds() {
+        use crate::command::exec::test_support::Harness;
+        let mut h = Harness::new();
+        let mut compared = 0;
+        for (line, answer) in recorded("large").into_iter().chain(recorded("pools")) {
+            let words: Vec<&str> = line.split(' ').collect();
+            // The Nether is not in the harness, and what stands on the ground needs some.
+            let is_on_ground = words[1] == "structure" && words.last() != Some(&"true");
+            if !words.contains(&"2000") || is_on_ground {
+                continue;
+            }
+            assert_eq!(answered(h.world(), &line), answer, "{line}");
+            compared += 1;
+        }
+        assert!(compared > 40, "{compared}");
+    }
+
     /// A vein of coal goes into stone, all of it or nothing.
     #[test]
     fn place_feature_builds_in_loaded_chunks_only() {
@@ -290,7 +490,7 @@ mod tests {
             // The vein would reach into the chunk beside.
             (
                 "feature minecraft:coal_ore_feature 0 68 0",
-                "chunknotloaded.error",
+                "invalidposition.error",
             ),
         ] {
             let answer = format!("commands.place.{answer}");
@@ -299,25 +499,80 @@ mod tests {
         let (answer, blocks) = run("place feature minecraft:coal_ore_feature 8 68 8");
         assert_eq!(answer, "commands.place.success");
         assert!((1..100).contains(&blocks), "{blocks}");
-        let (answer, _) = run("place feature minecraft:bush_feature 8 76 8");
-        assert_eq!(answer, "/place is not implemented in unastar yet");
+        if !cfg!(feature = "bedrock-worldgen") {
+            let (answer, _) = run("place feature minecraft:bush_feature 8 76 8");
+            assert_eq!(answer, "/place is not implemented in unastar yet");
+        }
     }
 
-    /// A geode digs through nearly anything, but not through a barrel.
-    #[test]
-    fn place_feature_leaves_what_a_block_holds() {
-        use crate::command::exec::test_support::Harness;
-        use crate::server::game::block_actors;
+    /// Empty chunks beside the harness's own, from -1 to `last` along x.
+    fn with_chunks_around(h: &mut crate::command::exec::test_support::Harness, last: i32) {
         use crate::world::chunk::Chunk;
         use crate::world::ecs::{ChunkData, ChunkManager, ChunkPosition};
-        let mut h = Harness::new();
-        for (x, z) in (-1..=1).flat_map(|x| (-1..=1).map(move |z| (x, z))) {
+        for (x, z) in (-1..=last).flat_map(|x| (-1..=1).map(move |z| (x, z))) {
             if (x, z) != (0, 0) {
                 let chunk = h.world().spawn(ChunkData::new(Chunk::new(x, z))).id();
                 let mut chunks = h.world().resource_mut::<ChunkManager>();
                 chunks.insert(ChunkPosition::new(x, z), chunk);
             }
         }
+    }
+
+    /// A rule asks for no biome and no height, and does the same in every chunk.
+    #[cfg(feature = "bedrock-worldgen")]
+    #[test]
+    fn a_rule_does_the_same_in_every_chunk() {
+        use crate::command::exec::test_support::Harness;
+        use crate::registry::BlockRegistry;
+        use crate::server::game::blocks::block_at;
+        let mut h = Harness::new();
+        with_chunks_around(&mut h, 4);
+        let mut run = |line: &str| answered(h.world(), line).remove(0).1;
+        run("fill -16 70 -16 79 70 31 grass_block");
+        let rule = "place featurerule minecraft:savanna_after_surface_tall_grass_feature_rules";
+        let done = "Place command succeeded.";
+        assert_eq!(run(&format!("{rule} 8 71 8")), done);
+        assert_eq!(run(&format!("{rule} 50 300 1")), done);
+        let grass = BlockRegistry::vanilla().get_by_name("minecraft:short_grass");
+        let grass = grass.unwrap().default_state_id;
+        let mut found = |from: i32| {
+            let cells = (-14..30).flat_map(|x| (-14..30).map(move |z| (x, z)));
+            let is_grass =
+                |&(x, z): &(i32, i32)| block_at(h.world(), (from + x, 71, z)) == Some(grass);
+            cells.filter(is_grass).collect::<Vec<_>>()
+        };
+        let (first, second) = (found(0), found(48));
+        assert!(first.len() > 20, "{}", first.len());
+        assert_eq!(first, second);
+    }
+
+    /// A camp stands where it was asked for, its floor a block below, and takes the place
+    /// of a chest.
+    #[cfg(feature = "bedrock-worldgen")]
+    #[test]
+    fn a_camp_is_built_at_its_block() {
+        use crate::command::exec::test_support::Harness;
+        use crate::server::game::blocks::block_at;
+        use crate::world::chunk::blocks::AIR;
+        let mut h = Harness::new();
+        with_chunks_around(&mut h, 1);
+        let camp = "place structure abandoned_camp_forest 8 80 8 true";
+        let answer = answered(h.world(), camp).remove(0).1;
+        assert_eq!(answer, "Place command succeeded.");
+        let cells = (0..32 * 32 * 40).map(|i| (i % 32 - 8, 60 + i / 1024, i / 32 % 32 - 8));
+        let built = cells.filter(|&at| block_at(h.world(), at) != Some(*AIR));
+        let lowest = built.clone().map(|at| at.1).min();
+        assert_eq!(lowest, Some(79));
+        assert!((100..400).contains(&built.count()));
+    }
+
+    /// A geode digs through nearly anything, but goes round a barrel.
+    #[test]
+    fn place_feature_leaves_what_a_block_holds() {
+        use crate::command::exec::test_support::Harness;
+        use crate::server::game::block_actors;
+        let mut h = Harness::new();
+        with_chunks_around(&mut h, 1);
         // The middle of the geode is five blocks or so from where it is placed.
         let barrel = glam::IVec3::new(13, 85, 13);
         let mut run = |line: &str| {
@@ -329,8 +584,7 @@ mod tests {
         run("setblock 13 85 13 barrel");
         run("replaceitem block 13 85 13 slot.container 0 diamond 3");
         let geode = "place feature minecraft:amethyst_geode_feature 8 80 8";
-        let refused = "commands.place.invalidposition.error".to_owned();
-        assert_eq!(run(geode), (refused, true));
+        assert_eq!(run(geode), ("commands.place.success".to_owned(), true));
         run("setblock 13 85 13 stone");
         assert_eq!(run(geode), ("commands.place.success".to_owned(), false));
     }
