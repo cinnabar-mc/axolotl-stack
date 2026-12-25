@@ -13,6 +13,21 @@ The portals of every dimension SHALL be kept in one level record, in the form BD
 - **WHEN** the record names a portal whose blocks are not there
 - **THEN** the entry is removed and the next portal in range, or a new one, is used
 
+### Requirement: The dragon fight is saved, and won once
+The state of the dragon fight SHALL be saved in the record `TheEnd` in BDS's form, and a world saved by BDS SHALL go on with its fight. After a stop or a crash at any moment the End SHALL have either one dragon of the fight or an open exit portal once a player is in it, never both and never neither, except while a dragon is on its way back; the first reward and the egg MUST NOT be given a second time. A record that is not understood SHALL stop the start instead of being replaced.
+
+#### Scenario: Stopped while the dragon dies
+- **WHEN** the server stops ten ticks before a dying dragon is gone, and starts again
+- **THEN** it dies on with the experience it had not left yet, and then the portal opens
+
+#### Scenario: A record older than the chunks
+- **WHEN** the exit portal is open in the saved chunks and the saved record has the dragon alive
+- **THEN** no dragon comes, the fight counts as won, and there is no second egg
+
+#### Scenario: Stopped while a dragon is called back
+- **WHEN** the server stops during the respawn, and starts again with the four crystals standing
+- **THEN** the respawn starts over; without them the exit portal opens
+
 ## MODIFIED Requirements
 
 ### Requirement: Provider selection and location

@@ -93,7 +93,7 @@ pub struct DragonFlaming {
     pub count: u32,
     pub cloud_radius: f32,
     pub cloud_ticks: u32,
-    /// ARGB.
+    /// RGB, without the alpha other clouds' colours have, as BDS 1.26.51 sends it.
     pub cloud_colour: i32,
 }
 
@@ -115,12 +115,12 @@ fn zone(range: FloatRange) -> Result<(f64, f64), DragonError> {
     Ok((min, max.max(min)))
 }
 
-/// `#RRGGBB` as an opaque ARGB colour.
+/// `#RRGGBB` as a number.
 fn colour(text: &str) -> Result<i32, DragonError> {
     let digits = text.strip_prefix('#').filter(|digits| digits.len() == 6);
     digits
         .and_then(|digits| u32::from_str_radix(digits, 16).ok())
-        .map(|rgb| (0xff00_0000 | rgb) as i32)
+        .map(|rgb| rgb as i32)
         .ok_or_else(|| DragonError::Colour(text.to_owned()))
 }
 

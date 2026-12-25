@@ -13,6 +13,8 @@ CAPTURES is a folder with captures of the runs `end` (two), `pillars`,
   dragon back, tick by tick;
 - `entity/dragon/testdata/bds-1.26.51-perch.json`: what the dragon does on its perch
   with and without a player near it, tick by tick, and where its fireballs start;
+- `entity/dragon/testdata/bds-1.26.51-breath-cloud.bin` and `-fireball-cloud.bin`: the
+  `AddActor` of a cloud of each;
 - `entity/dragon/testdata/bds-1.26.51-crystal-loss.json`: what it loses with a crystal,
   and what a crystal's `/kill` shows;
 - `entity/mob/testdata/bds-1.26.51-dragon-death.json`: a dragon's deaths, by `/kill`
@@ -35,7 +37,7 @@ import subchunk_fixture  # noqa: E402
 SRC = Path(__file__).resolve().parents[2] / 'crates/unastar/src/entity'
 ACTOR_EVENT, REMOVE, MOVE_DELTA, SOUND, BLOCKS = 27, 14, 111, 123, 172
 ADD, LEVEL_EVENT, ACTOR_DATA, BOSS, ATTRIBUTES, TEXT = 13, 25, 39, 74, 29, 9
-BLOCK_TARGET, TARGET, EXPLOSION = 47, 6, 2025
+BLOCK_TARGET, TARGET, RADIUS, EXPLOSION = 47, 6, 61, 2025
 HURT, PUKE = 2, 68
 
 
@@ -367,6 +369,11 @@ def main() -> int:
           respawn(Capture(of('respawn')[-1])))
     last = lambda run: Capture(sorted(folder.glob(f'dimensions-{run}-2*'))[-1])
     perch = perches(last('perch'))
+    for name, radius in ('breath', 5.0), ('fireball', 6.0):
+        wide = bytes([RADIUS, 3, 3]) + struct.pack('<f', radius)
+        cloud = next(bytes.fromhex(row['hex']) for row in last('perch').rows
+                     if row['id'] == ADD and b'area_effect_cloud'.hex() in row['hex'] and wide.hex() in row['hex'])
+        (SRC / f'dragon/testdata/bds-1.26.51-{name}-cloud.bin').write_bytes(cloud)
     far, near = perch['landings'][:2]
     write('dragon/testdata/bds-1.26.51-perch.json',
           'BDS 1.26.51, tools/bds-sweep/dimensions.py perch, by dragon_fixture.py: the first two of six landings of one dragon, the others '

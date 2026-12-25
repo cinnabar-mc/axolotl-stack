@@ -953,6 +953,15 @@ it and a system sets off the marked ones, at most eight a tick, so a field of th
 goes one after the other without recursion. The same hit tells the dragon it heals
 (`entity::dragon::crystal_destroyed`).
 
+The ender dragon (`entity::dragon`) has phases and a flight of its own, not goals over a
+path. The fight around it (`entity::dragon::fight`) is a resource of the End's world: the
+first arrival (towers, crystals, closed exit portal, dragon), a death (open portal,
+gateway, one egg, 12,000 experience once), and the respawn by four crystals. Towers,
+gateways, the portal, a respawn, a perch and three deaths are compared with BDS 1.26.51
+(`testdata/`, made by `tools/bds-sweep/dragon_fixture.py`). It is saved as BDS's `TheEnd`
+record, so a fight goes on in either server. After a crash the exit portal that is built
+decides ([decision 0132](../../docs/decisions/0132-the-built-exit-portal-decides-after-a-crash.md)).
+
 The enderman (`sweep.py enderman --client-capture`, three rounds, distilled
 by `tools/bds-sweep/mob_fixture.py` into
 `src/entity/mob/ai/testdata/bds-1.26.51-enderman.json`;

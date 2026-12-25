@@ -293,7 +293,10 @@ fn a_perched_dragon_breathes_four_clouds_that_can_be_bottled() {
                 continue;
             }
             clouds.push(cloud);
-            assert_eq!(radius(&mut a, cloud), 5.0);
+            let bds = native(include_bytes!(
+                "../../dragon/testdata/bds-1.26.51-breath-cloud.bin"
+            ));
+            assert_add_actor_matches(a.world(), CLOUD, cloud, &bds);
             if cow.is_none() {
                 let at = a.feet(cloud);
                 assert_eq!(at.y, SURFACE, "it lies on the ground");
@@ -366,9 +369,9 @@ fn a_dragon_spits_fireballs_that_leave_clouds() {
     });
     assert!(spat, "{:?}", phase(&mut a, dragon));
     let fireball = fireball.unwrap();
-    let native: serde_json::Value =
+    let recorded: serde_json::Value =
         serde_json::from_str(include_str!("../../dragon/testdata/bds-1.26.51-perch.json")).unwrap();
-    let muzzle = [0usize, 1].map(|at| native["muzzles"][0][at].as_f64().unwrap());
+    let muzzle = [0usize, 1].map(|at| recorded["muzzles"][0][at].as_f64().unwrap());
     // It may have flown on in its first tick.
     let flown = a.world().get::<Velocity>(fireball).unwrap().0;
     let now = a.feet(fireball);
@@ -389,7 +392,10 @@ fn a_dragon_spits_fireballs_that_leave_clouds() {
     assert!(burst);
     let clouds = all(&mut a, CLOUD);
     assert!(!clouds.is_empty());
-    assert_eq!(radius(&mut a, clouds[0]), 6.0);
+    let bds = native(include_bytes!(
+        "../../dragon/testdata/bds-1.26.51-fireball-cloud.bin"
+    ));
+    assert_add_actor_matches(a.world(), CLOUD, clouds[0], &bds);
 }
 
 /// `behavior.dragonchargeplayer`: with nobody near its perch, it charges at a

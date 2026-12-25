@@ -98,5 +98,6 @@ documents and still appear in code comments and research docs; the table maps th
 | [0113](0113-lease-an-account-to-one-session.md) | Lease an account to one session, from before its record is read until its last save is written | 2026-12-24 | proposed | |
 | [0114](0114-choose-rules-and-protection-not-single-switches.md) | Let a server choose its rules and its protection tier, not one switch per glitch | 2026-12-24 | accepted | |
 | [0115](0115-hand-back-what-lies-in-a-closed-enchanting-table.md) | Hand back what lies in an enchanting table when its window closes, although BDS kept the sword | 2026-12-25 | proposed | |
+| [0132](0132-the-built-exit-portal-decides-after-a-crash.md) | Let the exit portal that is built decide, when the record of the dragon fight and the chunks disagree | 2026-12-25 | proposed | |
 
 Proposed records await the owner's approval; their work is an open OpenSpec change anyone can pick up.

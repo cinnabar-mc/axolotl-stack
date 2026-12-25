@@ -139,13 +139,13 @@ in the Overworld: does it run, and does it after a restart with nobody online?
 recording has the ring). The platform: blocks, what it clears, whether a second arrival rebuilds it. Leaving through the
 exit portal: credits packet the first and the second time, where the player comes out with and without a spawn point.
 
-**Q21. The dragon.** From the first arrival: summoning, position, boss bar packets and their distance, crystals and what
+**Q21. The dragon.** *Answered*, and built in `entity/dragon/`; left over: which part of it an arrow at its head, neck and wing
+meets, and where those are; how often it turns on a player and comes down; the respawn when one of its four crystals is destroyed, when one is
+taken with `/kill`, and when everybody leaves the End; a crystal placed off the middle of a side; a dragon that is gone for minutes; what it loses to a
+crystal inside its box (once, about 20). As asked: from the first arrival: summoning, position, boss bar packets and their distance, crystals and what
 heals, damage by arrow, sword and bed, each phase with its actor data, breath and fireball clouds, the death (ticks,
 XP orbs and their sizes), exit portal, egg, gateway. The world database after a stop in the middle of the fight and after
 the death. Four crystals on the exit portal: the respawn, tick by tick.
-What the dragon of `entity/dragon/` assumes and this run can settle: its yaw against its course; `SITTING` and the actor events
-(`Puke`, `DragonStartDeathAnim`) with their ticks; the sounds; the cloud's actor data; the same arrow on its head, body and wing;
-arrows while it perches; what a dragon summoned in the Overworld flies around; `BossEvent` when its health changes.
 
 **Q22. Gateways and shulkers.** Walk into a gateway, throw a pearl through; where one comes out the first and the second time.
 A shulker: peek, bullet path and hit, teleport when hurt at half health, colour, the box it drops.
