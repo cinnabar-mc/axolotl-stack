@@ -173,7 +173,7 @@ impl StructureManager {
     }
 
     fn sets_with<'a>(&'a self, wanted: &'a [u16]) -> impl Iterator<Item = usize> + 'a {
-        self.possible_sets.iter().copied().filter(|set| {
+        self.possible_sets.iter().copied().filter(move |set| {
             STRUCTURE_SETS[*set]
                 .structures
                 .iter()
