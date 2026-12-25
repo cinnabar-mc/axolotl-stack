@@ -17,10 +17,10 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | [Blocks](#blocks) | 1477 | 0 | 322 | 563 | 425 | 167 | 75.4% |
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 97 | 789 | 640 | 644 | 177 | 59.2% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 2076 | 0 | 0 | 100.0% |
-| [Commands](#commands) | 82 | 1 | 37 | 3 | 40 | 1 | 53.1% |
+| [Commands](#commands) | 82 | 1 | 36 | 3 | 41 | 1 | 54.3% |
 | [Protocol](#protocol) | 231 | 89 | 39 | 44 | 43 | 16 | 40.5% |
 | [World generation](#world-generation) | 1275 | 87 | 406 | 666 | 9 | 107 | 57.8% |
-| [Gameplay systems](#gameplay-systems) | 72 | 18 | 47 | 6 | 1 | 0 | 9.7% |
+| [Gameplay systems](#gameplay-systems) | 72 | 17 | 48 | 6 | 1 | 0 | 9.7% |
 
 ## Where to help
 
@@ -72,11 +72,11 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 |---|---|---|---:|
 | Item use | lane ITEMS | 2026-10-29 | 886 |
 
-**Commands**: 0 open rows free, 38 claimed.
+**Commands**: 0 open rows free, 37 claimed.
 
 | Claimed area | Claimed by | Since | Open |
 |---|---|---|---:|
-| Commands | lane COMMANDS | 2026-10-29 | 38 |
+| Commands | lane COMMANDS | 2026-10-29 | 37 |
 
 **Protocol**: 128 open rows free, 0 claimed.
 
@@ -102,7 +102,7 @@ Nothing in this domain is claimed.
 | mobs | 10 | 8 | 2 |
 | world (part claimed) | 10 | 3 | 7 |
 | interface | 6 | 0 | 6 |
-| crafting (part claimed) | 4 | 2 | 2 |
+| crafting (part claimed) | 4 | 1 | 3 |
 | platform | 3 | 0 | 3 |
 
 | Claimed area | Claimed by | Since | Open |
@@ -535,7 +535,7 @@ One row per command BDS 1.26.51 advertises in `AvailableCommands`: syntax, permi
 |---|---:|---:|---:|---:|---:|---:|---:|
 | admin | 7 | 0 | 4 | 1 | 2 | 0 | 42.9% |
 | any | 4 | 0 | 0 | 0 | 4 | 0 | 100.0% |
-| gamedirectors | 60 | 1 | 30 | 1 | 28 | 0 | 48.3% |
+| gamedirectors | 60 | 1 | 29 | 1 | 29 | 0 | 50.0% |
 | host | 1 | 0 | 1 | 0 | 0 | 0 | 0.0% |
 | owner | 10 | 0 | 2 | 1 | 6 | 1 | 77.8% |
 
@@ -555,7 +555,7 @@ One row per command BDS 1.26.51 advertises in `AvailableCommands`: syntax, permi
 - `clone`: block entity data (container contents, sign text) is not cloned; legacy block names with old block states are refused; changes are sent as one UpdateBlock per block instead of UpdateSubChunkBlocks
 - `dialogue`: no actor has the NPC component and no dialogue scenes are loaded, so open and change always answer noNpcComponent (or noTargetMatch and npcNotFound without a target)
 - `effect`: invisibility given with particles is left out of a player's visible-effects actor data, where BDS packs it like any other effect (28; crates/unastar/src/entity/effects/testdata/bds-1.26.51-effects.json, item player|invisibility)
-- 25 more partial rows with other gaps (see [commands.toml](commands.toml))
+- 24 more partial rows with other gaps (see [commands.toml](commands.toml))
 - missing: `ride`
 
 **host**
@@ -732,7 +732,7 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 
 | Family | Rows | Missing | Partial | Done | Verified | N/A | Done+verified |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| crafting | 12 | 3 | 6 | 2 | 1 | 0 | 25.0% |
+| crafting | 12 | 2 | 7 | 2 | 1 | 0 | 25.0% |
 | interface | 6 | 0 | 6 | 0 | 0 | 0 | 0.0% |
 | mobs | 10 | 8 | 2 | 0 | 0 | 0 | 0.0% |
 | performance | 2 | 0 | 2 | 0 | 0 | 0 | 0.0% |
@@ -748,9 +748,9 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 - `crafting.crafting_grid`: shaped and shapeless 2x2/3x3 recipes work; recipe-book auto-craft, ingredient remainders (buckets, bottles) and special/multi recipes (repair, dyeing, fireworks) are rejected
 - `crafting.enchantments`: efficiency, aqua affinity, silk touch, fortune, looting, unbreaking, infinity and feather falling (fall damage, as in the BDS movement capture) act; sharpness (melee on mobs and players), knockback and protection (melee on players) act as in the BDS PvP sweep; smite, bane of arthropods, fire aspect, mending, power, punch, flame and the other armour, trident and crossbow enchantments have no effect, and protection against other causes is unmeasured
 - `crafting.loot_tables`: block, mob and generated-chest tables roll; missing functions enchant_randomly, enchant_with_levels, enchant_book_for_trading, exploration_map, random_aux_value, set_armor_trim, set_banner_details, set_damage, set_ominous_bottle_amplifier, set_potion, set_stew_effect, specific_enchants and conditions biome_has_tag, bool_property, damaged_by_entity, entity_killed, entity_properties, has_mark_variant, has_variant fail the roll; no fishing loot
-- `crafting.smelting`: furnace, blast furnace and smoker smelt with fuel, XP and hoppers; campfire and soul campfire cooking missing
-- 1 more partial rows with other gaps (see [systems.toml](systems.toml))
-- missing: `crafting.brewing`, `crafting.recipe_book`, `crafting.trading`
+- `crafting.recipe_book`: recipe-book auto-craft requests are rejected; the used_contexts number of BDS's player record is not kept, and players are not saved as BDS records yet (the recipe list itself has the same content)
+- 2 more partial rows with other gaps (see [systems.toml](systems.toml))
+- missing: `crafting.brewing`, `crafting.trading`
 
 **interface**
 
@@ -804,7 +804,9 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 
 - a block and the liquid in its cell give off and dampen light by the larger of their two values: `world.lighting`
 - a chunk that is not loaded gives no light: light that came from it or through it goes when it unloads: `world.lighting`
+- a craft doLimitedCrafting refuses answers status 3 (action request not allowed); BDS's status is not measured: `crafting.recipe_book`
 - a monster needs a brightness below 8 and no block light at its feet (confirmed on the 26.30 game build, not re-checked on 1.26.51): `mobs.natural_spawning`
+- a recipe taken with /recipe returns when the main inventory gets more of its item, not while the item is only held or moves between the slots, the cursor, the crafting grid, the armour and the off hand; the chest recipe also returns when a tenth slot fills again: `crafting.recipe_book`
 - a sleeping player is hit as the 0.2-block box its viewers are sent, lying on the mattress: `world.explosions`
 - an anvil wears at 5 of 33 uses, the count in the captures: `crafting.anvil`
 - an emitter that lets no light in (glowstone, lava) is as bright inside as it emits: `world.lighting`
@@ -818,12 +820,16 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - combining adds 5 % durability, as in the captured crafting-grid repair: `crafting.grindstone`
 - combining two items adds 5 % durability, as in the captured crafting-grid repair; the anvil captures repair to full either way: `crafting.anvil`
 - crops grow at a light of 9 at their block and grass spreads at 9 above it, both counting the undarkened sky (BDS's fields were measured under the open sky only): `world.random_ticks`
+- doLimitedCrafting applies in every game mode, and recipes without an unlock condition stay craftable under it: `crafting.recipe_book`
 - experience is half the removed enchantments' lowest enchanting costs plus a draw below that half; two captured grinds of Sharpness III paid 16 and 18: `crafting.grindstone`
 - in creative an enchant needs neither levels nor lapis, and lapis a request pays anyway is taken: `crafting.enchanting`
+- items that arrive while recipesUnlock is off unlock nothing when it is turned on; at the next join everything held counts as arriving: `crafting.recipe_book`
 - light entering a cell loses the cell's dampening, at least 1: `world.lighting`
 - names over the 30 characters of the vanilla text box are refused: `crafting.anvil`
 - only the iron pickaxe is captured being repaired by its tier's material; the other tools and armour of a tier follow their spear: `crafting.anvil`
+- recipes of several items that arrive in one tick are sorted together in the /recipe syntax order; only lists from one item are captured: `crafting.recipe_book`
 - survival work costing 40 levels or more is refused: BDS did work costing 35, where it stops is not captured: `crafting.anvil`
+- the boat and raft recipes (their data names only being in water) unlock when the player gets into water, that is when a block its 0.6 x 1.8 box touches holds water, listed before the recipes of that tick's items; one taken with /recipe returns with the next time in; no capture has a player unlock them: `crafting.recipe_book`
 - the payment slot takes only lapis lazuli: `crafting.enchanting`
 - the slots take only items that wear or carry enchantments: `crafting.grindstone`
 - work is free and wears nothing in creative: `crafting.anvil`

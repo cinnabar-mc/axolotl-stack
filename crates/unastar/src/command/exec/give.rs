@@ -17,9 +17,10 @@
 //! the item list names answer `commands.give.item.notFound` with an empty
 //! name, and `air` is "given" (a success; the slot stays empty).
 //!
-//! Not in unastar: recipe unlocking (BDS follows with `UnlockedRecipes`),
-//! and legacy data values of flattened families (`/give @s wool 3 14` is
-//! red wool on BDS) for which unastar has no measured remapping.
+//! The recipes the items unlock follow at the end of the tick
+//! (`crate::crafting::unlocks`). Not in unastar: legacy data values of
+//! flattened families (`/give @s wool 3 14` is red wool on BDS) for which
+//! unastar has no measured remapping.
 
 use zuri_nbt::{NBTTag, tag};
 

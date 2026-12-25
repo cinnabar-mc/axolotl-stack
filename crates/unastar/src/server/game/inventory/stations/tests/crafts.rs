@@ -122,6 +122,7 @@ impl Bench {
                 now: Instant::now(),
                 creative_item: &|_| None,
                 crafting: &CRAFTING.1,
+                locked_recipes: &[],
                 station,
             },
         )
