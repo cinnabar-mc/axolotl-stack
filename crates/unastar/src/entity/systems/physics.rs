@@ -10,10 +10,17 @@
 //!
 //! Positions are feet positions (bottom-centre of the box). Chunks that are
 //! not loaded count as solid so entities never fall through unloaded terrain.
+//!
+//! Living bodies are also held, slowed and carried by the blocks they are in
+//! or on (cobwebs, powder snow, ladders, honey, ...): see [`contact`].
+
+pub mod contact;
 
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use glam::{DVec3, IVec3};
+
+use self::contact::BlockContact;
 
 use crate::entity::components::*;
 use crate::entity::effects::{EffectPhysics, LEVITATION_ACCELERATION, SLOW_FALLING_GRAVITY};
@@ -198,11 +205,25 @@ pub fn move_aabb(
     step_height: f64,
     was_on_ground: bool,
 ) -> MoveResult {
+    move_aabb_with(blocks, aabb, delta, step_height, was_on_ground, |_, _| {})
+}
+
+/// [`move_aabb`], also stopping at the boxes `carry` adds for the swept
+/// volume: blocks whose shape depends on the body.
+fn move_aabb_with(
+    blocks: &impl BlockSource,
+    aabb: Aabb,
+    delta: DVec3,
+    step_height: f64,
+    was_on_ground: bool,
+    carry: impl FnOnce(Aabb, &mut Vec<Aabb>),
+) -> MoveResult {
     let mut boxes = Vec::new();
     let swept = aabb
         .expand_towards(delta)
         .expand_towards(DVec3::new(0.0, step_height, 0.0));
     collect_block_boxes(blocks, swept, &mut boxes);
+    carry(swept, &mut boxes);
 
     let (mut moved_box, mut moved) = clip_sequence(&boxes, aabb, delta);
     let stopped_falling = delta.y < 0.0 && moved.y != delta.y;
@@ -584,6 +605,65 @@ pub fn step_body_with_effects(
     climbing: Option<&mut WallClimbing>,
     swimming: bool,
 ) -> (DVec3, Option<LiquidKind>) {
+    let step = LivingStep {
+        effects,
+        climbing,
+        swimming,
+        fallen: 0.0,
+    };
+    let moved = step_living(blocks, body, position, velocity, on_ground, age, step);
+    (moved.feet, moved.liquid)
+}
+
+/// What a living body's step depends on besides the body and the blocks.
+#[derive(Default)]
+struct LivingStep<'a> {
+    effects: EffectPhysics,
+    /// A wall climber's climbing state ([`step_body_with_effects`]).
+    climbing: Option<&'a mut WallClimbing>,
+    /// See [`Swimming`].
+    swimming: bool,
+    /// How far the body has fallen before this step.
+    fallen: f64,
+}
+
+/// Where a step took a body.
+struct Moved {
+    feet: DVec3,
+    /// The liquid a living body travelled in, sensed before the move.
+    liquid: Option<LiquidKind>,
+    /// The blocks a living body was in before the move.
+    contact: BlockContact,
+}
+
+/// [`step_body_with_effects`] with everything a mob's step depends on. Out
+/// of liquids the blocks a living body is in hold, slow and carry it
+/// ([`contact`]): a body in a ladder or vines with `minecraft:can_climb`
+/// falls at most
+/// [`CLIMB_SPEED`](crate::entity::mob::constants::CLIMB_SPEED), and when its
+/// move is blocked horizontally there it leaves the move rising at that
+/// speed, with no gravity or drag that tick.
+fn step_living(
+    blocks: &impl BlockSource,
+    body: &PhysicsBody,
+    position: DVec3,
+    velocity: &mut DVec3,
+    on_ground: &mut bool,
+    age: u64,
+    step: LivingStep<'_>,
+) -> Moved {
+    use crate::entity::mob::constants::CLIMB_SPEED;
+    let LivingStep {
+        effects,
+        climbing,
+        swimming,
+        fallen,
+    } = step;
+    let at = |feet: DVec3| Moved {
+        feet,
+        liquid: None,
+        contact: BlockContact::default(),
+    };
     let aabb = Aabb::from_feet(position, body.width, body.height);
     let flotation = if body.model == PhysicsModel::Item {
         let foot_pos = position.floor().as_ivec3();
@@ -605,7 +685,7 @@ pub fn step_body_with_effects(
         // Skipped lava ticks retain those forces, but do not move or apply drag.
         if *on_ground && velocity.length_squared() <= 0.0001 && !in_water && !age.is_multiple_of(4)
         {
-            return (position, None);
+            return at(position);
         }
         flotation
     } else {
@@ -639,9 +719,42 @@ pub fn step_body_with_effects(
                 velocity,
             );
         }
-        return (feet, living_liquid);
+        return Moved {
+            liquid: living_liquid,
+            ..at(feet)
+        };
     }
-    let result = move_aabb(blocks, aabb, *velocity, body.step_height, *on_ground);
+    let living = body.model == PhysicsModel::Living;
+    let mut contact = if living {
+        BlockContact::of(blocks, aabb)
+    } else {
+        BlockContact::default()
+    };
+    let on_land = living && living_liquid.is_none();
+    if on_land && body.blocks.climbs && contact.climbable {
+        velocity.y = velocity.y.max(-CLIMB_SPEED);
+    }
+    let hold = on_land
+        .then(|| contact.hold(body.blocks.slowdown_immunity))
+        .flatten();
+    if let Some(hold) = hold {
+        *velocity *= hold;
+    }
+    let result = move_aabb_with(
+        blocks,
+        aabb,
+        *velocity,
+        body.step_height,
+        *on_ground,
+        |area, boxes| {
+            if living {
+                contact::standing_boxes(blocks, body, position.y, fallen, area, boxes);
+            }
+        },
+    );
+    contact.pricked = contact.thorns
+        && result.moved.x.abs().max(result.moved.z.abs())
+            >= crate::entity::mob::constants::SWEET_BERRY_MIN_MOVE;
     let blocked_horizontally = result.moved.x != velocity.x || result.moved.z != velocity.z;
     if result.moved.x != velocity.x {
         velocity.x = 0.0;
@@ -652,14 +765,18 @@ pub fn step_body_with_effects(
     if result.moved.z != velocity.z {
         velocity.z = 0.0;
     }
+    if hold.is_some() {
+        // The block that holds a body stops it after every move.
+        *velocity = DVec3::ZERO;
+    }
     *on_ground = result.on_ground;
     let feet = result.aabb.feet();
     if body.model == PhysicsModel::FallingBlock && *on_ground {
         *velocity = DVec3::ZERO;
-        return (feet, None);
+        return at(feet);
     }
 
-    if body.model == PhysicsModel::Living {
+    if living {
         apply_living_drag(
             blocks,
             body,
@@ -674,11 +791,24 @@ pub fn step_body_with_effects(
             && body.wall_climber
         {
             if climbing.0 && blocked_horizontally && living_liquid.is_none() {
-                velocity.y = crate::entity::mob::constants::CLIMB_SPEED;
+                velocity.y = CLIMB_SPEED;
             }
             climbing.0 = blocked_horizontally;
         }
-        return (feet, living_liquid);
+        if on_land {
+            if blocked_horizontally
+                && body.blocks.climbs
+                && contact::feet_in_climbable(blocks, feet)
+            {
+                velocity.y = CLIMB_SPEED;
+            }
+            contact::slow_by_sticky_blocks(blocks, body, feet, *on_ground, velocity);
+        }
+        return Moved {
+            feet,
+            liquid: living_liquid,
+            contact,
+        };
     }
 
     let mut horizontal = body.horizontal_drag;
@@ -697,7 +827,7 @@ pub fn step_body_with_effects(
     }
     velocity.x *= horizontal;
     velocity.z *= horizontal;
-    (feet, None)
+    at(feet)
 }
 
 /// System: move every physics body one tick against block collision.
@@ -705,7 +835,9 @@ pub fn step_body_with_effects(
 /// Bodies whose own chunk is not loaded are frozen until it loads. Bodies
 /// with a [`FallDistance`] accumulate the distance they fall: while airborne
 /// every downward move adds to it and any other move resets it, travelling
-/// in water resets it, and touching the ground records it as `landed`.
+/// in water or in a block that breaks falls resets it, and touching the
+/// ground records it as `landed`. Mobs keep the blocks they were in as their
+/// [`BlockContact`].
 #[allow(clippy::type_complexity)]
 pub fn tick_physics(
     blocks: WorldBlocks,
@@ -719,10 +851,21 @@ pub fn tick_physics(
         Option<&EffectPhysics>,
         Option<&mut WallClimbing>,
         Has<Swimming>,
+        Option<&mut BlockContact>,
     )>,
 ) {
-    for (mut position, mut velocity, mut on_ground, body, age, fall, effects, climbing, swimming) in
-        query.iter_mut()
+    for (
+        mut position,
+        mut velocity,
+        mut on_ground,
+        body,
+        age,
+        fall,
+        effects,
+        climbing,
+        swimming,
+        touching,
+    ) in query.iter_mut()
     {
         if blocks.block_at(position.0.floor().as_ivec3()).is_none() {
             continue;
@@ -730,25 +873,38 @@ pub fn tick_physics(
         let mut vel = velocity.0;
         let mut grounded = on_ground.0;
         let mut climb = climbing.as_deref().copied().filter(|_| body.wall_climber);
-        let (feet, liquid) = step_body_with_effects(
+        let Moved {
+            feet,
+            liquid,
+            contact,
+        } = step_living(
             &blocks,
             body,
             position.0,
             &mut vel,
             &mut grounded,
             age.0,
-            effects.copied().unwrap_or_default(),
-            climb.as_mut(),
-            swimming,
+            LivingStep {
+                effects: effects.copied().unwrap_or_default(),
+                climbing: climb.as_mut(),
+                swimming,
+                fallen: fall.as_ref().map_or(0.0, |fall| fall.distance),
+            },
         );
+        if let Some(mut touching) = touching {
+            touching.set_if_neq(contact);
+        }
         if let (Some(mut climbing), Some(climb)) = (climbing, climb) {
             climbing.set_if_neq(climb);
         }
         if let Some(mut fall) = fall {
             let mut next = fall.after_move(feet.y - position.0.y, grounded, liquid);
             // A slow-falling body counts no fall (BDS 1.26.51: a cow slow
-            // falling 20 blocks lands unhurt).
-            if effects.is_some_and(|effects| effects.slow_falling) {
+            // falling 20 blocks lands unhurt), nor does one in a block that
+            // breaks falls.
+            if effects.is_some_and(|effects| effects.slow_falling)
+                || contact.breaks_fall(&body.blocks)
+            {
                 next = FallDistance::default();
             }
             if *fall != next {

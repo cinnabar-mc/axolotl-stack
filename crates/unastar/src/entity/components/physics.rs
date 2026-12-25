@@ -1,6 +1,7 @@
 //! Per-entity-type physics parameters.
 
 use bevy_ecs::prelude::*;
+use unastar_rules::movement::BlockKind;
 
 use super::{Age, ProjectileData};
 
@@ -36,6 +37,57 @@ pub enum GroundFriction {
     /// Multiply by the native `friction` of the supporting block
     /// (0.6 for most blocks, 0.98 for ice, 0.8 for slime).
     Block,
+}
+
+/// A set of the block families that slow a body moving in or on them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct SlowingBlocks(u8);
+
+impl SlowingBlocks {
+    const fn bit(kind: BlockKind) -> u8 {
+        match kind {
+            BlockKind::Cobweb => 1,
+            BlockKind::PowderSnow => 1 << 1,
+            BlockKind::SweetBerryBush => 1 << 2,
+            BlockKind::Honey => 1 << 3,
+            BlockKind::Slime => 1 << 4,
+            BlockKind::SoulSand => 1 << 5,
+            _ => 0,
+        }
+    }
+
+    /// Add `kind`; a family that slows nothing changes nothing.
+    pub fn insert(&mut self, kind: BlockKind) {
+        self.0 |= Self::bit(kind);
+    }
+
+    pub fn contains(self, kind: BlockKind) -> bool {
+        self.0 & Self::bit(kind) != 0
+    }
+}
+
+/// How a living body meets the blocks that carry, hold or slow it
+/// (`entity::systems::physics::contact`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct BlockTraits {
+    /// `minecraft:can_climb`: it climbs ladders and vines.
+    pub climbs: bool,
+    /// `minecraft:block_climber`: a jump inside scaffolding climbs it.
+    pub climbs_scaffolding: bool,
+    /// `minecraft:can_stand_on_powder_snow`, or leather boots: powder snow
+    /// carries it.
+    pub stands_on_powder_snow: bool,
+    /// `minecraft:block_movement_slowdown_immunity`.
+    pub slowdown_immunity: SlowingBlocks,
+}
+
+impl BlockTraits {
+    pub const NONE: Self = Self {
+        climbs: false,
+        climbs_scaffolding: false,
+        stands_on_powder_snow: false,
+        slowdown_immunity: SlowingBlocks(0),
+    };
 }
 
 /// Physics body: collision box, gravity, drag and step-up for an entity.
@@ -85,6 +137,8 @@ pub struct PhysicsBody {
     /// 1.26.51: a vex flew out of a closed glass room through its walls and
     /// ceiling, `sweep.py vex`).
     pub collides: bool,
+    /// How a living body meets the blocks that carry, hold or slow it.
+    pub blocks: BlockTraits,
 }
 
 impl PhysicsBody {
@@ -107,6 +161,7 @@ impl PhysicsBody {
         wall_climber: false,
         water_drag: None,
         collides: true,
+        blocks: BlockTraits::NONE,
     };
 
     /// Falling block: measured 0.98 box, 0.49 wire offset, 0.04 pre-move
@@ -127,6 +182,7 @@ impl PhysicsBody {
         wall_climber: false,
         water_drag: None,
         collides: true,
+        blocks: BlockTraits::NONE,
     };
 
     /// Living mob: gravity 0.08 after the move, 0.98 vertical drag, 0.91
@@ -151,6 +207,7 @@ impl PhysicsBody {
             wall_climber: false,
             water_drag: None,
             collides: true,
+            blocks: BlockTraits::NONE,
         }
     }
 
@@ -171,6 +228,7 @@ impl PhysicsBody {
             wall_climber: false,
             water_drag: None,
             collides: true,
+            blocks: BlockTraits::NONE,
         }
     }
 }

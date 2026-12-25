@@ -15,6 +15,7 @@
 pub mod ambient;
 pub mod angry;
 pub mod bandwidth;
+pub mod blocks;
 pub mod body;
 pub mod breeding;
 pub mod carry;
@@ -54,6 +55,10 @@ use unastar_data::actor_components::{ActorComponent, body as bodies};
 
 pub use ambient::AmbientSoundConfig;
 pub use bandwidth::{BandwidthOptimization, BandwidthValues};
+pub use blocks::{
+    BlockClimber, FreezingImmune, FreezingVulnerable, NamedBlocks, SlowdownImmunity,
+    StandsOnPowderSnow,
+};
 pub use body::{BreathableConfig, NameableConfig, Pushable};
 pub use breeding::{AgeableConfig, BreedableConfig, FeedEntry, OffspringConfig};
 pub use carry::{CarryBlocks, OffsetRange, PlaceBlockGoal, TakeBlockGoal};
@@ -165,34 +170,9 @@ pub const ACCEPTED_WITHOUT_BEHAVIOUR: &[(ActorComponent, &str)] = &[
          is not implemented",
     ),
     (
-        ActorComponent::BlockClimber,
-        "lets the mob climb scaffolding, and scaffolding climbing is not \
-         implemented for any actor",
-    ),
-    (
-        ActorComponent::CanStandOnPowderSnow,
-        "keeps the mob from sinking into powder snow, and powder snow has no \
-         sinking or freezing behaviour on the server",
-    ),
-    (
-        ActorComponent::FreezingImmune,
-        "keeps powder snow from freezing the mob, and powder snow has no \
-         freezing behaviour on the server: no actor freezes",
-    ),
-    (
-        ActorComponent::FreezingVulnerable,
-        "makes freezing hurt the mob more, and powder snow has no freezing \
-         behaviour on the server: no actor freezes",
-    ),
-    (
         ActorComponent::Addrider,
         "riding is not implemented: a spider jockey (one spider in a hundred, \
          at night or underground) spawns without its skeleton rider",
-    ),
-    (
-        ActorComponent::BlockMovementSlowdownImmunity,
-        "no block slows a mob down on the server (cobwebs and sweet berry \
-         bushes have no movement effect), so there is nothing to be immune to",
     ),
     (
         ActorComponent::GameEventMovementTracking,
@@ -212,6 +192,7 @@ pub fn register_component_kinds(
     flight::register_component_kinds(builder)?;
     movement::register_component_kinds(builder)?;
     body::register_component_kinds(builder)?;
+    blocks::register_component_kinds(builder)?;
     hurt_on_condition::register_component_kinds(builder)?;
     despawn::register_component_kinds(builder)?;
     explode::register_component_kinds(builder)?;
@@ -234,12 +215,7 @@ pub fn register_component_kinds(
     inert::<bodies::BehaviorFindMount>(builder)?;
     inert::<bodies::BehaviorUseKineticWeapon>(builder)?;
     inert::<bodies::DimensionBound>(builder)?;
-    inert::<bodies::BlockClimber>(builder)?;
-    inert::<bodies::CanStandOnPowderSnow>(builder)?;
-    inert::<bodies::FreezingImmune>(builder)?;
-    inert::<bodies::FreezingVulnerable>(builder)?;
     inert::<bodies::Addrider>(builder)?;
-    inert::<bodies::BlockMovementSlowdownImmunity>(builder)?;
     ranged::register_component_kinds(builder)?;
     hostile::register_component_kinds(builder)?;
     sensors::register_component_kinds(builder)?;

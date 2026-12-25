@@ -91,9 +91,8 @@ use crate::entity::components::{
     RuntimeEntityId, SpatialChunk,
 };
 use crate::entity::systems::{
-    despawn_dead, despawn_out_of_world, merge_item_entities, tick_age, tick_air_supply,
-    tick_damage_immunity, tick_fire, tick_item_despawn, tick_item_pickup_delay, tick_physics,
-    tick_projectile_lifetime,
+    despawn_dead, despawn_out_of_world, merge_item_entities, tick_age, tick_damage_immunity,
+    tick_fire, tick_item_despawn, tick_item_pickup_delay, tick_physics, tick_projectile_lifetime,
 };
 use crate::network::SessionId;
 use crate::registry::{BiomeRegistry, BlockRegistry, EntityRegistry, ItemRegistry};
@@ -730,7 +729,6 @@ impl GameServer {
         ecs.schedule_mut().add_systems(
             (
                 tick_age,
-                tick_air_supply,
                 tick_fire,
                 tick_damage_immunity,
                 tick_item_pickup_delay,
@@ -803,8 +801,9 @@ impl GameServer {
                 .before(tick_block_breaking),
         );
         // The mobs' effect step, mob fall damage, contact damage, condition damage,
-        // daylight burning and fire, death, then experience orbs. After the
-        // entity chain so deaths from fire/effects are caught the same tick.
+        // thorns and freezing, air, daylight burning and fire, death, then experience
+        // orbs. After the entity chain so deaths from fire/effects are caught the same
+        // tick.
         ecs.schedule_mut().add_systems(
             (
                 crate::entity::effects::tick_mob_effects,
@@ -812,6 +811,8 @@ impl GameServer {
                 crate::entity::mob::combat::area_attack::area_attacks,
                 crate::entity::mob::combat::hurt_on_condition,
                 crate::entity::mob::combat::damage_over_time,
+                crate::entity::mob::environment::exposure::expose,
+                crate::entity::mob::environment::breath::breathe,
                 crate::entity::mob::combat::fire::burn_in_daylight,
                 crate::entity::mob::combat::fire::burn_mobs,
                 crate::entity::mob::combat::explode::tick_fuses,

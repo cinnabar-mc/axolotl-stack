@@ -6,28 +6,46 @@ use bevy_ecs::world::EntityWorldMut;
 use thiserror::Error;
 use unastar_data::actor_components::body;
 
-use super::common::insert;
+use super::blocks::NamedBlocks;
+use super::common::{UnknownBlock, insert};
 use crate::entity::components::AirSupply;
 use crate::entity::definition::{ComponentError, ComponentKindsBuilder, DefinitionError};
+use crate::entity::mob::constants::TICKS_PER_SECOND;
 
 /// Why a body component cannot be compiled.
 #[derive(Debug, Error)]
 pub enum BodyError {
     #[error("name actions are not implemented")]
     NameActions,
+    #[error("breathable {field} {seconds} s is not a time an air supply can have")]
+    BreathTime { field: &'static str, seconds: f32 },
+    #[error("breathable can_dehydrate is not implemented")]
+    Dehydrate,
+    #[error(transparent)]
+    UnknownBlock(#[from] UnknownBlock),
 }
 
 impl ComponentError for BodyError {}
 
-/// `minecraft:breathable`. Applying it also (re)creates the [`AirSupply`] pool.
-#[derive(Component, Debug, Clone, Copy, PartialEq)]
+/// `minecraft:breathable` (run by `mob::environment::breath`). Applying it
+/// also (re)creates the [`AirSupply`] pool.
+#[derive(Component, Debug, Clone, PartialEq)]
 pub struct BreathableConfig {
-    /// Seconds of air.
-    pub total_supply: i32,
-    /// Seconds between suffocation damage once out of air.
-    pub suffocate_time: i32,
+    /// `total_supply`, ticks.
+    pub max_air: i32,
+    /// Air regained a tick while breathing: the full supply over
+    /// `inhale_time`, all of it at once without one.
+    pub inhale_per_tick: i32,
+    /// `suffocate_time`, ticks, 0 or below: a mob out of air is hurt when
+    /// its supply falls to this, and starts again from 0.
+    pub hurt_at: i32,
     pub breathes_air: bool,
     pub breathes_water: bool,
+    pub breathes_lava: bool,
+    pub breathes_solids: bool,
+    /// Blocks it can, and cannot, breathe in whatever the flags above say.
+    pub breathe_blocks: NamedBlocks,
+    pub non_breathe_blocks: NamedBlocks,
 }
 
 /// `minecraft:nameable`.
@@ -49,14 +67,7 @@ pub fn register_component_kinds(
     builder: &mut ComponentKindsBuilder,
 ) -> Result<(), DefinitionError> {
     builder.register(
-        |b: body::Breathable| {
-            Ok(BreathableConfig {
-                total_supply: b.total_supply,
-                suffocate_time: b.suffocate_time,
-                breathes_air: b.breathes_air,
-                breathes_water: b.breathes_water,
-            })
-        },
+        |b: body::Breathable| compile_breathable(&b).map_err(Into::into),
         apply_breathable,
         |entity| {
             entity.remove::<(BreathableConfig, AirSupply)>();
@@ -83,13 +94,42 @@ pub fn register_component_kinds(
     )
 }
 
+fn compile_breathable(b: &body::Breathable) -> Result<BreathableConfig, BodyError> {
+    if b.can_dehydrate {
+        return Err(BodyError::Dehydrate);
+    }
+    // Clients are sent the supply as a short.
+    let ticks = |field, seconds: f32, range: std::ops::RangeInclusive<i16>| {
+        let ticks = seconds * TICKS_PER_SECOND;
+        if (f32::from(*range.start())..=f32::from(*range.end())).contains(&ticks) {
+            Ok(ticks.round() as i32)
+        } else {
+            Err(BodyError::BreathTime { field, seconds })
+        }
+    };
+    let max_air = ticks("total_supply", b.total_supply as f32, 0..=i16::MAX)?;
+    let inhale = ticks("inhale_time", b.inhale_time, 0..=i16::MAX)?;
+    let blocks =
+        |names: &Option<Vec<String>>| NamedBlocks::resolve(names.as_deref().unwrap_or_default());
+    Ok(BreathableConfig {
+        max_air,
+        inhale_per_tick: (max_air / inhale.max(1)).max(1),
+        hurt_at: ticks("suffocate_time", b.suffocate_time as f32, i16::MIN..=0)?,
+        breathes_air: b.breathes_air,
+        breathes_water: b.breathes_water,
+        breathes_lava: b.breathes_lava,
+        breathes_solids: b.breathes_solids,
+        breathe_blocks: blocks(&b.breathe_blocks)?,
+        non_breathe_blocks: blocks(&b.non_breathe_blocks)?,
+    })
+}
+
 fn apply_breathable(value: &BreathableConfig, entity: &mut EntityWorldMut<'_>) {
-    let max_ticks = (value.total_supply * 20).max(0) as u32;
     entity.insert((
-        *value,
+        value.clone(),
         AirSupply {
-            current_ticks: max_ticks,
-            max_ticks,
+            current_ticks: value.max_air,
+            max_ticks: value.max_air,
         },
     ));
 }

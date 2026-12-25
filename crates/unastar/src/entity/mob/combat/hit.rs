@@ -193,8 +193,8 @@ fn attacker_eye(world: &World, player: Entity) -> Option<DVec3> {
 /// returns the health actually removed (0 when the hit was ignored). A hit
 /// that empties the mob's health starts its death. Zero damage still counts
 /// as a hit (hurt animation, hurt timer, knockback), as BDS hurts with it.
-/// A fire-immune mob ignores the [`constants::FIRE_IMMUNE_CAUSES`] before
-/// anything else looks at the hit.
+/// A fire-immune mob ignores the [`constants::FIRE_IMMUNE_CAUSES`], and a
+/// water-breathing one suffocation, before anything else looks at the hit.
 pub fn hurt_mob(world: &mut World, target: Entity, hit: Hit) -> f32 {
     hurt_mob_with(world, target, hit, true)
 }
@@ -213,6 +213,11 @@ fn hurt_mob_with(world: &mut World, target: Entity, hit: Hit, animate: bool) -> 
         return 0.0;
     }
     if constants::FIRE_IMMUNE_CAUSES.contains(&hit.cause) && fire_immune(world, target) {
+        return 0.0;
+    }
+    if hit.cause == ActorDamageCause::Suffocation
+        && crate::entity::mob::environment::breath::ignores_suffocation(world, target)
+    {
         return 0.0;
     }
     let (hit, sensor_trigger) = match damage_sensor::sense(world, target, hit) {

@@ -11,7 +11,7 @@
 //! replayed against BDS sweeps ([`polar_bear`]), the slime and
 //! magma cube replayed against BDS sweeps ([`slime`]), the enderman's
 //! stare, teleports and carried blocks against BDS sweeps ([`enderman`]),
-//! and
+//! air, climbing and the blocks that act on mobs ([`environment`]), and
 //! shared behaviour checked mob by mob for every spawnable mob that uses it
 //! ([`facets`], [`spawnable_facets`]).
 
@@ -23,6 +23,7 @@ mod creeper;
 mod doors;
 mod drowned;
 mod enderman;
+mod environment;
 mod facets;
 mod hostile;
 mod interaction;

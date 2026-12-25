@@ -81,6 +81,7 @@ use crate::entity::mob::components::KnockbackPower;
 use crate::entity::mob::constants::{
     STRENGTH_DAMAGE_ADD, STRENGTH_DAMAGE_SCALE, WEAKNESS_DAMAGE_ADD, WEAKNESS_DAMAGE_SCALE,
 };
+use crate::entity::mob::environment::exposure::Freezing;
 use crate::entity::mob::state::Dead;
 use crate::server::game::attributes::{Absorption, MAX_ABSORPTION};
 
@@ -140,13 +141,27 @@ pub struct EffectModifiers {
 }
 
 impl EffectModifiers {
-    /// `base` with the movement modifiers applied (total multipliers), never
-    /// below 0.
+    /// `base` with the movement modifiers applied (the additions first, then
+    /// the total multipliers), never below 0.
     pub fn movement(&self, base: f32) -> f32 {
-        self.movement
-            .iter()
-            .fold(base, |speed, modifier| speed * (1.0 + modifier.amount))
+        let amounts = |additions: bool| {
+            self.movement
+                .iter()
+                .filter(move |modifier| (modifier.operation == 0) == additions)
+                .map(|modifier| modifier.amount)
+        };
+        let base = amounts(true).fold(base, |speed, amount| speed + amount);
+        amounts(false)
+            .fold(base, |speed, amount| speed * (1.0 + amount))
             .max(0.0)
+    }
+
+    /// These modifiers with the slowdown of a mob's cold before them.
+    pub fn with_cold(mut self, cold: Option<Freezing>) -> Self {
+        if let Some(cold) = cold {
+            self.movement.insert(0, cold.slowdown());
+        }
+        self
     }
 
     /// The `HealthBoost` modifier, if health boost is active.
@@ -161,6 +176,7 @@ impl EffectModifiers {
             amount: self.health_boost,
             operation: 0,
             operand: 1,
+            serializable: false,
         }]
     }
 }
@@ -487,6 +503,7 @@ fn refresh(world: &mut World, entity: Entity) {
             amount: SPEED_PER_LEVEL * levels,
             operation: 2,
             operand: 2,
+            serializable: false,
         });
     }
     if let Some(levels) = level(EffectType::SLOWNESS) {
@@ -497,6 +514,7 @@ fn refresh(world: &mut World, entity: Entity) {
             amount: SLOWNESS_PER_LEVEL * levels,
             operation: 2,
             operand: 2,
+            serializable: false,
         });
     }
     let modifiers = EffectModifiers {
@@ -589,6 +607,9 @@ fn derive_effect_attributes(
         .get::<crate::entity::definition::components::MovementConfig>(entity)
         .map(|movement| movement.value);
     let health = world.get::<Health>(entity).map(|h| (h.current, h.max));
+    let cold = world.get::<Freezing>(entity).copied();
+    let before = before.clone().with_cold(cold);
+    let after = after.clone().with_cold(cold);
     let Some(mut attributes) = world.get_mut::<ActorAttributes>(entity) else {
         return;
     };

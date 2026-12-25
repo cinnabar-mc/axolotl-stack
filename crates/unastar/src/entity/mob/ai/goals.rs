@@ -546,7 +546,8 @@ impl<'a> GoalContext<'a> {
         if self.swimming() {
             return self.path_to(point);
         }
-        let Some(goal) = ground_below(self.world, point, &mut self.states.boxes) else {
+        let Some(goal) = ground_below(self.world, self.physics, point, &mut self.states.boxes)
+        else {
             return false;
         };
         self.path_to(goal)

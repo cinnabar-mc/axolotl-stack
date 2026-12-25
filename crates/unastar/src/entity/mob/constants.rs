@@ -37,7 +37,8 @@ pub const MOB_SPAWN_VELOCITY_Y: f64 = -1.0e-5;
 pub const MOB_AIR_ACCELERATION: f64 = 0.02;
 /// Land mobs step up this high without jumping.
 pub const MOB_STEP_HEIGHT: f64 = 0.5625;
-/// Target height difference (when the mob was in water) that triggers a jump.
+/// Target height difference that triggers a jump of a mob in water, or in a
+/// block it climbs.
 pub const MOVE_JUMP_HEIGHT_IN_WATER: f64 = 0.009;
 /// Minimum ticks between two jumps.
 pub const JUMP_COOLDOWN_TICKS: u32 = 10;
@@ -947,22 +948,25 @@ pub const SNOW_TEMPERATURE: f32 = 0.15;
 
 // --- Leaping (`behavior.leap_at_target`, `mob::ai::leap`) --------------------------
 
-/// The leap needs the target's position at least this squared distance from
-/// the feet; provisional: the closest BDS 1.26.51 leap was 2.2 from the
-/// player's eyes (squared 4.9) and nothing closer was measured.
-pub const LEAP_MIN_DISTANCE_SQ: f64 = 4.0;
+/// A leap starts with the target at least this far (squared, from the mob's
+/// feet to a player's eyes) ...; provisional within the measured bracket:
+/// a BDS 1.26.51 spider leapt at 2.4 (`approach-4`), and another did not in
+/// five ticks from 0.9 to 1.9 (`approach-1`).
+pub const LEAP_MIN_DISTANCE_SQ: f64 = 2.25;
 /// ... and at most this; provisional within the measured bracket: BDS
 /// 1.26.51 spiders 3.9 from the player's eyes (squared 14.9) leapt, 4.8 and
 /// 5.7 away (squared 22.9 and 32.9) never did in 40 cycles.
 pub const LEAP_MAX_DISTANCE_SQ: f64 = 16.0;
-/// One roll in this many per tick starts a leap; provisional: the four
-/// leaps of the `leap` sweep came one or two ticks after they could, too few
+/// One roll in this many per tick starts a leap; provisional: the six
+/// leaps of the sweeps came within a few ticks after they could, too few
 /// to fit a rate.
 pub const LEAP_CHANCE: u32 = 5;
 /// A leap's horizontal speed toward the target (BDS 1.26.51: exactly 0.4
-/// from a standing start; what a moving spider keeps of its own velocity is
-/// not measured).
+/// from a standing start).
 pub const LEAP_HORIZONTAL_SPEED: f64 = 0.4;
+/// ... to which the mob's own horizontal velocity is added this many times
+/// (BDS 1.26.51: 1.2 on both axes of the leap `approach-1` made in mid-air).
+pub const LEAP_KEEPS: f64 = 1.2;
 
 // --- Teleporting (`minecraft:teleport`, `mob::life::teleport`) ---------------------
 
@@ -1090,3 +1094,74 @@ pub const VEX_CHARGE_AIM_DROP: f64 = 0.1;
 /// the native bat summon; its definition's fall damage sensor deals none
 /// either way).
 pub const BAT_FALL_DAMAGE_MULTIPLIER: f32 = 0.0;
+
+// --- Blocks acting on mobs (`systems::physics::contact`, `mob::environment`) --------
+//
+// A mob is held, slowed and carried by blocks as BDS 1.26.51 holds, slows and
+// carries a player, whose rules the movement differential confirmed bit for
+// bit (`unastar_rules::movement`, `tools/movement-diff`); no capture has a mob
+// in these blocks, so each one is provisional for mobs. The tests of
+// `systems::physics::contact` move a mob and the player's simulation side by
+// side.
+
+/// The share of its velocity a body keeps in a cobweb, x, y and z; the
+/// velocity is 0 after the move.
+pub const COBWEB_HOLD: [f64; 3] = [0.25, 0.05, 0.25];
+/// ... with powder snow in the block its feet are in ...
+pub const POWDER_SNOW_HOLD: [f64; 3] = [0.9, 1.5, 0.9];
+/// ... and in a sweet berry bush.
+pub const SWEET_BERRY_HOLD: [f64; 3] = [0.8, 0.75, 0.8];
+/// A body that has fallen farther than this lands on powder snow, at
+/// [`POWDER_SNOW_LANDING_TOP`] of the block, before it sinks in.
+pub const POWDER_SNOW_LANDING_FALL: f64 = 2.5;
+pub const POWDER_SNOW_LANDING_TOP: f64 = 0.9;
+/// A jump inside scaffolding climbs at this speed.
+pub const SCAFFOLDING_CLIMB_SPEED: f64 = 0.15;
+/// Soul sand's friction is this much higher for the acceleration only.
+pub const SOUL_SAND_ACCELERATION: f64 = 1.225;
+/// Standing on slime or honey keeps `STICKY_GROUND_KEEP + |v.y| ×
+/// STICKY_GROUND_VERTICAL` of the horizontal velocity while `|v.y|` is below
+/// [`STICKY_GROUND_MAX_VERTICAL`].
+pub const STICKY_GROUND_KEEP: f64 = 0.4;
+pub const STICKY_GROUND_VERTICAL: f64 = 0.2;
+pub const STICKY_GROUND_MAX_VERTICAL: f64 = 0.1;
+/// Beside a honey block's side a body keeps this much of its horizontal
+/// velocity and slides down no faster than [`HONEY_SLIDE_SPEED`].
+pub const HONEY_SIDE_KEEP: f64 = 0.4;
+pub const HONEY_SLIDE_SPEED: f64 = 0.12;
+/// A jump from honey is this much of a jump.
+pub const HONEY_JUMP: f64 = 0.6;
+
+/// What a tick in powder snow adds to a mob's freezing strength (actor data
+/// `FREEZING_EFFECT_STRENGTH`, 1 at most): 1/140, added up as a float (BDS
+/// 1.26.51, a player, 41 ticks to the last bit;
+/// `player_life/testdata/bds-1.26.51-movement.json`, phase `powder_snow_10`).
+pub const FREEZE_PER_TICK: f32 = 1.0 / 140.0;
+/// The modifier freezing puts on `minecraft:movement`: this times the
+/// strength is taken off the speed (same capture).
+pub const FREEZE_SLOWDOWN: f32 = 0.05;
+pub const FREEZE_MODIFIER: (&str, &str) = ("Freeze effect", "f1800c58-22ab-11eb-adc1-0242ac120002");
+/// The strength lost a tick out of the snow; provisional: Java Edition (two
+/// ticks of freezing).
+pub const THAW_PER_TICK: f32 = 2.0 / 140.0;
+/// A frozen mob is hurt by this every [`FREEZE_DAMAGE_INTERVAL`] ticks of
+/// its age; provisional: Minecraft Wiki "Damage" (1 every 40 ticks).
+pub const FREEZE_DAMAGE: f32 = 1.0;
+pub const FREEZE_DAMAGE_INTERVAL: u64 = 40;
+/// ... times this with `minecraft:freezing_vulnerable`; provisional:
+/// Minecraft Wiki "Damage" (blazes, magma cubes and striders take 5).
+pub const FREEZE_VULNERABLE_FACTOR: f32 = 5.0;
+/// The item tag of the armour that keeps its wearer from freezing.
+pub const FREEZE_PROOF_ARMOUR_TAG: &str = "minecraft:leather_tier";
+
+/// Damage of a tick in a block a mob cannot breathe in, under the hurt
+/// timer (so every 10 ticks); provisional: Minecraft Wiki "Damage" (1 every
+/// half second, from the first tick).
+pub const SUFFOCATION_DAMAGE: f32 = 1.0;
+
+/// Damage of a tick moving inside a grown sweet berry bush, under the hurt
+/// timer; provisional: Minecraft Wiki "Damage" (1 every half second).
+pub const SWEET_BERRY_DAMAGE: f32 = 1.0;
+/// A mob moves in the bush when a move takes it at least this far on x or z;
+/// provisional: Java Edition.
+pub const SWEET_BERRY_MIN_MOVE: f64 = 0.003;

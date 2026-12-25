@@ -66,6 +66,7 @@ pub const XP_ORB_BODY: PhysicsBody = PhysicsBody {
     wall_climber: false,
     water_drag: None,
     collides: true,
+    blocks: crate::entity::components::BlockTraits::NONE,
 };
 
 /// `minecraft:buoyant` of the vanilla orb as BDS serialises it into the
