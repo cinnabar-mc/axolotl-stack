@@ -235,6 +235,8 @@ jobs:
             --timeout 120 \
             -j 2
         continue-on-error: true
+        # Advisory: a large diff must not keep the pull request's checks pending for hours.
+        timeout-minutes: 30
 
       - name: Upload results
         uses: actions/upload-artifact@v4
