@@ -1,6 +1,6 @@
 //! What the blocks a mob is in or on do to it, by what the physics step found
 //! ([`BlockContact`]): freezing in powder snow, the thorns of sweet berry
-//! bushes, cacti, campfires, wither roses and magma.
+//! bushes, cacti, fire, campfires, wither roses and magma.
 //!
 //! In powder snow a mob freezes, [`FREEZE_PER_TICK`] a tick: the strength
 //! goes to viewers as `FREEZING_EFFECT_STRENGTH` and slows the mob through a
@@ -17,7 +17,8 @@
 //! [`SWEET_BERRY_DAMAGE`]. The fox refuses it with its damage sensor's
 //! `is_block` filter (`mob::combat::damage_sensor`).
 //!
-//! A cactus, a burning campfire and magma under its feet hurt a mob as they
+//! Fire hurts a mob as often as the hurt timer lets, 1 and soul fire 2, and sets it
+//! alight. A cactus, a burning campfire and magma under its feet hurt a mob as they
 //! hurt a player (`player_life::{hazards, environment}`), every tick under the
 //! hurt timer. A campfire hurts it as fire does, so what is immune to fire is
 //! spared by both kinds, although `/damage` with their own causes hurts it
@@ -37,7 +38,7 @@ use crate::entity::definition::components::MovementConfig;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::effects::EffectModifiers;
 use crate::entity::mob::MobKind;
-use crate::entity::mob::combat::fire::{Burning, extinguish};
+use crate::entity::mob::combat::fire::{Burning, extinguish, ignite};
 use crate::entity::mob::combat::hurt_mob;
 use crate::entity::mob::components::{FreezingImmune, FreezingVulnerable};
 use crate::entity::mob::constants::{
@@ -48,7 +49,7 @@ use crate::entity::mob::constants::{
 use crate::entity::mob::gear::{GearSlot, MobEquipment};
 use crate::entity::mob::state::Dead;
 use crate::entity::player_life::constants::{
-    CACTUS_DAMAGE, CAMPFIRES, MAGMA_DAMAGE, STANDING_DEPTH,
+    BURNING_BLOCKS, CACTUS_DAMAGE, CAMPFIRES, FIRE_BLOCK_IGNITE_TICKS, MAGMA_DAMAGE, STANDING_DEPTH,
 };
 use crate::entity::player_life::hazards::wither;
 use crate::entity::systems::BlockSource;
@@ -149,6 +150,16 @@ fn campfires(contact: &BlockContact) -> impl Iterator<Item = (f32, ActorDamageCa
         .map(|&(_, damage, _)| (damage, ActorDamageCause::Fire))
 }
 
+/// The damage of the fire a body is in.
+fn fire(contact: &BlockContact) -> Option<f32> {
+    let [(_, fire), (_, soul_fire)] = BURNING_BLOCKS;
+    if contact.soul_fire {
+        Some(soul_fire)
+    } else {
+        contact.fire.then_some(fire)
+    }
+}
+
 type Exposure = (
     Entity,
     &'static BlockContact,
@@ -190,6 +201,8 @@ pub fn expose(
                 || contact.wither_rose
                 || contact.campfire
                 || contact.soul_campfire
+                || contact.fire
+                || contact.soul_fire
                 || on_magma;
             let melts = (burning && contact.powder_snow).then_some(position.0);
             (cold != next || hurts || hurt_by_blocks || melts.is_some()).then_some(Exposed {
@@ -230,6 +243,7 @@ pub fn expose(
         let hits = thorns
             .into_iter()
             .filter_map(|(pricks, damage)| pricks.then_some((damage, ActorDamageCause::Contact)))
+            .chain(fire(&contact).map(|damage| (damage, ActorDamageCause::Fire)))
             .chain(campfires(&contact))
             .chain(
                 exposed
@@ -241,6 +255,9 @@ pub fn expose(
                 break;
             }
             hurt_mob(world, exposed.mob, environment_hit(damage, cause));
+        }
+        if fire(&contact).is_some() && world.get_entity(exposed.mob).is_ok() {
+            ignite(world, exposed.mob, FIRE_BLOCK_IGNITE_TICKS);
         }
         if contact.wither_rose
             && world.get_entity(exposed.mob).is_ok()

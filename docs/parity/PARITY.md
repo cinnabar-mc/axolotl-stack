@@ -15,7 +15,7 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | Domain | Rows | Missing | Partial | Done | Verified | N/A | Done+verified | Checked | Checked % |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | [Entities](#entities): actor rows (summon and replication) | 137 | 0 | 2 | 60 | 71 | 4 | 98.5% | 71 | 53.4% |
-| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 0 | 53 | 3132 | 752 | 145 | 98.7% | 752 | 19.1% |
+| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 0 | 53 | 3161 | 723 | 145 | 98.7% | 723 | 18.4% |
 | [Blocks](#blocks) | 1477 | 0 | 5 | 564 | 741 | 167 | 99.6% | 741 | 56.6% |
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 0 | 0 | 453 | 1718 | 176 | 100.0% | 1943 | 89.5% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 419 | 1657 | 0 | 100.0% | 2069 | 99.7% |
@@ -128,7 +128,7 @@ Sub-rows by facet, most incomplete first (30 of 371):
 | Facet | Rows | Missing | Partial | Done | Verified | N/A | Done+verified | Checked | Checked % |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | pushable_by_entity | 109 | 0 | 28 | 17 | 62 | 2 | 73.8% | 62 | 57.9% |
-| pushable_by_block | 117 | 0 | 11 | 30 | 74 | 2 | 90.4% | 74 | 64.3% |
+| pushable_by_block | 117 | 0 | 11 | 33 | 71 | 2 | 90.4% | 71 | 61.7% |
 | is_collidable | 4 | 0 | 4 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
 | behavior.squid_flee | 2 | 0 | 2 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
 | behavior.squid_idle | 2 | 0 | 2 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |

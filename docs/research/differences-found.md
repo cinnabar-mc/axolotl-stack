@@ -35,3 +35,10 @@ reads the fixture and passes. "Ours" is the code on `join/wave-3` or the pull re
 | attacks on a player (the same list) | cave spiders strike every 20 ticks, wolves every 31; a warden after 297 ticks; guardians and elders for 5; a husk for 3; golems for 10 to 17 | 15, 98, never within the time, 6 and 8, 6, up to 19.9 | the same |
 | who strikes whom (`measured_pairs.rs`, `OPEN`) | zoglins strike 21 kinds within 300 ticks; piglin brutes golems and wither skeletons; drowned and witches snow golems | none of these; ours strike wandering traders, whom drowned, husks and zombies leave alone | `mobs/pairs.json` |
 | axolotls, frogs, turtles and elder guardians in water (`measured_swims.rs`, `OPEN`) | go 0.21, 0.13 and 0.125 a tick; an elder guardian lies on the floor half of the time | 0.10, 0.07 and 0.02 (0.11 at most); it floats 1 or 2 blocks over it | `mobs/swims.json` |
+| a wither rose (`player_life/hazards.rs`, `wither`) | hurts for 1 every 10 ticks, not a wither skeleton | gives the effect, which hurts every 40 ticks, a wither skeleton too | `mobs/surroundings.json`, `in wither_rose` |
+| fire on zombies, husks, drowned and evokers | their armour takes 0.06 of 1 and 0.08 of 2 off | nothing | the same, `in soul fire` |
+| mobs wider than 1.3 blocks inside stone (camels, horses, hoglins, bears, ravagers) | are not hurt in a cell of three by three | suffocate | the same, `in stone` |
+| endermen on ladders and vines, cave spiders on a bare wall (`measured_climbs.rs`, `MAY_DIFFER`) | climb neither | climb | `mobs/climbs.json` |
+| silverfish under water, a nautilus in kelp, seagrass and a wet slab (`measured_breath.rs`) | breathe | drown; suffocate | `mobs/breath.json` |
+| a head of a piston that just touches a mob 0.4 wide at its edge | leaves it | pushes it | `mobs/pushed.json`, `at its edge` |
+| fish on land (`mob/ai`) | hop 0.2, 0.1, 0, -0.1 a tick without drag | lie still without a mind | `mobs/climbs.json` |
