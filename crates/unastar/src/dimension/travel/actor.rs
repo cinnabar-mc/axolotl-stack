@@ -14,8 +14,9 @@
 
 use bevy_ecs::prelude::*;
 
-use super::Departing;
-use crate::dimension::portal::link::{Exit, Passage, come_out};
+use super::{Arrival, Departing};
+use crate::dimension::portal::end;
+use crate::dimension::portal::link::come_out;
 use crate::dimension::portal::passers::CameThrough;
 use crate::dimension::{ActorRef, Dimension, within};
 use crate::entity::bundles::ItemBundle;
@@ -147,7 +148,7 @@ enum Kind {
 /// An actor on its way.
 struct Packed {
     was: Entity,
-    passage: Passage,
+    arrival: Arrival,
     runtime_id: RuntimeId,
     velocity: Velocity,
     /// Of `/tag`; a mob's record has them too.
@@ -159,7 +160,7 @@ struct Packed {
 pub(super) struct Going {
     pub actor: ActorRef,
     pub to: Dimension,
-    pub passage: Passage,
+    pub arrival: Arrival,
 }
 
 /// Moves everybody in `going`, whose destinations are in memory and have a
@@ -182,7 +183,7 @@ fn cross_together(world: &mut World, from: Dimension, to: Dimension, group: &[&G
     let packed = within(world, from, |world| {
         let packed = group
             .iter()
-            .filter_map(|one| pack(world, one.actor.entity(), one.passage));
+            .filter_map(|one| pack(world, one.actor.entity(), one.arrival));
         packed.collect::<Vec<_>>()
     });
     let Some(packed) = packed.filter(|packed| !packed.is_empty()) else {
@@ -222,7 +223,7 @@ impl Kind {
 
 /// Takes from `actor` what goes along. `None`, and it stays, when something
 /// holds it back that was not so when it set out.
-fn pack(world: &mut World, actor: Entity, passage: Passage) -> Option<Packed> {
+fn pack(world: &mut World, actor: Entity, arrival: Arrival) -> Option<Packed> {
     world.get_entity_mut(actor).ok()?.take::<Departing>()?;
     if !may_go(world, actor) {
         return None;
@@ -269,7 +270,7 @@ fn pack(world: &mut World, actor: Entity, passage: Passage) -> Option<Packed> {
     };
     Some(Packed {
         was: actor,
-        passage,
+        arrival,
         runtime_id,
         velocity,
         tags: world.get::<Tags>(actor).cloned(),
@@ -280,10 +281,15 @@ fn pack(world: &mut World, actor: Entity, passage: Passage) -> Option<Packed> {
 /// Puts an actor into the current world, where its portal leads. What cannot
 /// be put there comes back whole.
 fn unpack(world: &mut World, packed: Packed) -> Result<(), Box<Packed>> {
-    let Exit { feet, .. } = come_out(world, &packed.passage);
+    let feet = match packed.arrival {
+        Arrival::NetherPortal(passage) => come_out(world, &passage).feet,
+        Arrival::EndPlatform => end::platform(world),
+        Arrival::At { feet, .. } => feet,
+        Arrival::EndExit | Arrival::Respawn => end::way_out(world),
+    };
     let Packed {
         was,
-        passage,
+        arrival,
         runtime_id,
         velocity,
         tags,
@@ -314,7 +320,7 @@ fn unpack(world: &mut World, packed: Packed) -> Result<(), Box<Packed>> {
                 tracing::error!(id, %error, "An actor could not go through a portal; it stays");
                 return Err(Box::new(Packed {
                     was,
-                    passage,
+                    arrival,
                     runtime_id,
                     velocity,
                     tags,

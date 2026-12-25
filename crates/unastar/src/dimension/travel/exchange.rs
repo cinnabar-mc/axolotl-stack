@@ -25,6 +25,11 @@
 //!   acknowledgement, whichever comes first;
 //! - it is sent its view again every tick.
 //!
+//! A player that leaves the End alive respawns to its client: `Respawn` before
+//! `ChangeDimension`, which says so, the acknowledgement in the same tick, and a
+//! tick later `Respawn` twice, its health and its place
+//! (`testdata/bds-end-exit.jsonl`, Q20).
+//!
 //! There is no limit to that, as BDS has none: a client that never answers
 //! stays where it is and can do nothing. That what else it does to blocks,
 //! actors and to be seen is dropped like its inputs is ours ([`drops`]).
@@ -33,19 +38,20 @@ use bevy_ecs::prelude::*;
 use glam::DVec3;
 use jolyne::valentine::types::{
     ActorRuntimeId, ActorUniqueId, BlockPos, DimensionType, EnumsPlayerActionType,
-    EnumsPlayerPositionModeComponentPositionMode, EnumsServerboundLoadingScreenPacketType, Vec2,
-    Vec3,
+    EnumsPlayerPositionModeComponentPositionMode, EnumsPlayerRespawnState,
+    EnumsServerboundLoadingScreenPacketType, Vec2, Vec3,
 };
 use jolyne::valentine::{
     ChangeDimensionPacket, McpePacket, McpePacketName, MovePlayerPacket,
     NetworkChunkPublisherUpdatePacket, PlayerActionPacket, RemoveActorPacket,
-    ServerboundLoadingScreenPacket,
+    ServerboundLoadingScreenPacket, SetHealthPacket,
 };
 
 use crate::dimension::Dimension;
 use crate::entity::components::{
-    ActorViewers, PlayerSession, Position, Rotation, RuntimeEntityId, RuntimeId,
+    ActorViewers, Health, PlayerSession, Position, Rotation, RuntimeEntityId, RuntimeId,
 };
+use crate::entity::player_life::respawn;
 use crate::world::ecs::{ChunkLoader, LastPublisherState};
 
 /// Numbers the loading screens of the server, over all players, from 0.
@@ -74,9 +80,25 @@ pub struct Arriving {
 pub struct Landing {
     /// Where the player's eyes were in the dimension it left.
     pub(super) left: DVec3,
-    /// `ChangeDimension` named another place than the player's: a `MovePlayer`
-    /// says the real one, directly before the server's acknowledgement.
-    pub(super) moved: bool,
+    /// How it came, which decides what its client is told now.
+    pub(super) way: Way,
+    /// The place `ChangeDimension` named.
+    pub(super) announced: DVec3,
+}
+
+/// How a player came into its dimension, as its client is told.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Way {
+    /// Put at a place somebody named.
+    Sent,
+    /// Through a portal: `ChangeDimension` may have named another place than the
+    /// player's. A `MovePlayer` says the real one, directly before the server's
+    /// acknowledgement.
+    Portal,
+    /// Dead, to respawn.
+    Dead,
+    /// Alive, out of the End.
+    Home,
 }
 
 /// What others still see of a player that left their dimension, for a tick.
@@ -131,23 +153,34 @@ pub fn fade_afterimages(mut commands: Commands, afterimages: Query<Entity, With<
     }
 }
 
-/// `player` is in the current world now; its client is told to follow, to
-/// `place`. A respawning player gets no loading screen of its own (Q10).
-pub(super) fn arrive(
-    world: &mut World,
-    player: Entity,
-    place: DVec3,
-    landing: Landing,
-    respawns: bool,
-) {
-    let screen = (!respawns).then(|| world.get_resource_or_init::<LoadingScreens>().next());
+/// `player`, whose eyes were at `left`, is in the current world now; its client
+/// is told to follow, to `place`. A dead player gets no loading screen of its own
+/// (Q10).
+pub(super) fn arrive(world: &mut World, player: Entity, place: DVec3, left: DVec3, way: Way) {
+    let screen = (way != Way::Dead).then(|| world.get_resource_or_init::<LoadingScreens>().next());
     world.entity_mut(player).insert((
         Arriving {
             screen,
             loaded: false,
         },
-        landing,
+        Landing {
+            left,
+            way,
+            announced: place,
+        },
     ));
+    if way == Way::Home
+        && let Some(eyes) = world.get::<Position>(player)
+    {
+        // BDS names where the player last came back, which this server does not
+        // remember: where it does now.
+        let place = respawn::wire(eyes.0);
+        send(
+            world,
+            player,
+            respawn::respawn_packet_at(place, EnumsPlayerRespawnState::Searchingforspawn),
+        );
+    }
     let place = place.as_vec3();
     send(
         world,
@@ -161,11 +194,30 @@ pub(super) fn arrive(
                 y: place.y,
                 z: place.z,
             },
-            // BDS says no also when a dead player comes back (Q10).
-            respawn: false,
+            // Not for a dead player that comes back (Q10).
+            respawn: way == Way::Home,
             loading_screen_id: screen,
         },
     );
+    if way == Way::Home
+        && let Some(id) = world.get::<RuntimeEntityId>(player)
+    {
+        send(world, player, acknowledgement(id));
+    }
+}
+
+/// The server's side of a change of dimension is done.
+fn acknowledgement(runtime_id: &RuntimeEntityId) -> PlayerActionPacket {
+    let origin = || BlockPos { x: 0, y: 0, z: 0 };
+    PlayerActionPacket {
+        player_runtime_id: ActorRuntimeId {
+            actor_runtime_id: runtime_id.0 as u64,
+        },
+        action: EnumsPlayerActionType::Changedimensionack,
+        block_position: origin(),
+        result_pos: origin(),
+        face: 0,
+    }
 }
 
 /// The rest of the tick of the change: how many could sleep now, to everybody,
@@ -234,23 +286,37 @@ pub fn land(
         &Landing,
         &Position,
         &Rotation,
+        Option<&Health>,
         &mut LastPublisherState,
     )>,
 ) {
-    let origin = || BlockPos { x: 0, y: 0, z: 0 };
-    for (player, session, runtime_id, landing, position, rotation, mut view) in &mut players {
-        if landing.moved {
+    for (player, session, runtime_id, landing, position, rotation, health, mut view) in &mut players
+    {
+        if landing.way == Way::Home {
+            let searching = Vec3 {
+                x: landing.announced.x as f32,
+                y: landing.announced.y as f32,
+                z: landing.announced.z as f32,
+            };
+            let ready = respawn::wire(position.0);
+            for (place, state) in [
+                (searching, EnumsPlayerRespawnState::Searchingforspawn),
+                (ready, EnumsPlayerRespawnState::Readytospawn),
+            ] {
+                let _ = session.send(respawn::respawn_packet_at(place, state));
+            }
+            if let Some(health) = health {
+                let _ = session.send(McpePacket::from(SetHealthPacket {
+                    health: health.current as i32,
+                }));
+            }
+        }
+        if matches!(landing.way, Way::Portal | Way::Home) {
             let _ = session.send(placed(runtime_id, position, rotation));
         }
-        let _ = session.send(McpePacket::from(PlayerActionPacket {
-            player_runtime_id: ActorRuntimeId {
-                actor_runtime_id: runtime_id.0 as u64,
-            },
-            action: EnumsPlayerActionType::Changedimensionack,
-            block_position: origin(),
-            result_pos: origin(),
-            face: 0,
-        }));
+        if landing.way != Way::Home {
+            let _ = session.send(McpePacket::from(acknowledgement(runtime_id)));
+        }
         *view = LastPublisherState::default();
         commands.entity(player).remove::<Landing>();
     }

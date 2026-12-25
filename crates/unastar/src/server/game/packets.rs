@@ -357,6 +357,9 @@ impl GameServer {
             // The server makes the locked map when the table is used, under an
             // id of its own (`maps`).
             McpePacketData::MapCreateLockedCopyPacket(_) => {}
+            McpePacketData::ShowCreditsPacket(pk) => {
+                crate::dimension::portal::end::credits_over(world, entity, &pk);
+            }
             McpePacketData::ServerboundLoadingScreenPacket(pk) => {
                 exchange::loading_screen(world, entity, &pk);
             }

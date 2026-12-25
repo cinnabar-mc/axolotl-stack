@@ -459,6 +459,8 @@ pub enum TeleportCause {
     Dismount = 0,
     Projectile = 1,
     ChorusFruit = 2,
+    /// Through an End gateway, which BDS 1.26.51 sends without a cause.
+    Gateway = -1,
 }
 
 impl TeleportCause {
@@ -469,6 +471,14 @@ impl TeleportCause {
         match self {
             Self::Projectile => 4_194_391,
             Self::Dismount | Self::ChorusFruit => 63,
+            Self::Gateway => 0,
+        }
+    }
+
+    const fn wire(self) -> i32 {
+        match self {
+            Self::Gateway => 0,
+            _ => self as i32,
         }
     }
 }
@@ -519,13 +529,14 @@ pub fn teleport(world: &mut World, player: Entity, feet: glam::DVec3, cause: Tel
         },
         y_head_rotation: rotation.head_yaw,
         position_mode: EnumsPlayerPositionModeComponentPositionMode::Teleport,
-        // A pearl lands its player on the ground (the same capture).
-        on_ground: cause == TeleportCause::Projectile,
+        // A pearl lands its player on the ground (the same capture), and so does
+        // a gateway.
+        on_ground: matches!(cause, TeleportCause::Projectile | TeleportCause::Gateway),
         riding_runtime_id: ActorRuntimeId {
             actor_runtime_id: 0,
         },
         teleport_data: Some(MovePlayerTeleportData {
-            teleportation_cause: cause as i32,
+            teleportation_cause: cause.wire(),
             source_actor_type: cause.source_actor_type(),
         }),
         tick: crate::entity::components::input_tick_of(world, player),

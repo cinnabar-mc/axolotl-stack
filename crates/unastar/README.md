@@ -313,6 +313,14 @@ player waits 80 ticks in it and a creative one none, and it comes out of the nea
 divided or multiplied by 8. Without one, a portal is built within 16 blocks. The world database keeps the lit portals under
 BDS's key `portals`. A server without the Nether lights none.
 
+End portals open with the twelfth eye of ender, in a ring whose frames all face its middle, and lead at once to a platform
+at (100, 50, 0) in the End that every arrival makes new. The exit portal leads home, to where the player would respawn, with
+its health and everything it has. The first time the client shows the credits, and the player waits for it (`ShowCredits`).
+An End gateway is a block with an actor that names its exit, as in BDS's worlds. One without an exit looks for the outer
+islands when somebody first goes in, 1,024 blocks out and at most 32 chunks, and builds the gateway back; until the exit is
+loaded the traveller stands in the gateway. A thrown eye of ender flies towards the nearest stronghold of a Java-style
+Overworld, which is looked for on a thread of its own.
+
 Mobs, items, experience orbs, primed TNT and thrown things go through at once when the other side has a portal within reach;
 only players have one built. A mob goes as its saved record plus its effects, fuse and the like, at most 64 actors a tick, and
 does not go back before it has been outside. A zombified piglin comes out of an Overworld portal now and then.
@@ -1281,7 +1289,7 @@ copied on purpose are in `docs/quirks/bds.md`. Known differences from BDS:
 | `/tickingarea` | Only areas of the world's own dimension load; preloaded areas load like any other, at once and after what players need, and mobs spawn in an area only near a player | One dimension per world; when BDS loads areas is not measured |
 | `/clone`, `/structure` | Whether BDS's `/clone` copies block-entity data, as ours does, is not measured; `/structure` saves no dropped items, plays no animation and leaves out what is not loaded | Not built |
 | `/execute` | `in` a dimension the server does not run fails with a literal message | A server can switch the Nether and the End off |
-| `/tp` | A mob or an item sent to another dimension stays, with a literal message | Mobs and items go through Nether portals only |
+| `/tp` | A mob or an item sent to another dimension stays, with a literal message | Mobs and items go through portals only |
 | `/replaceitem` | What a mob puts on its head sounds above its feet, not at its snout | No head offset per mob |
 | `/mobevent`, `/scriptevent` | Switches and events are kept or acknowledged but nothing acts on them | No mob events or behaviour-pack scripts |
 | `/aimassist` | `set` always answers that the camera type is unsupported | The client's camera type is not tracked |
@@ -1654,7 +1662,7 @@ scenarios); "public reference" rows are not measured yet and are listed in
 | Lingering potions and area effect clouds | done | BDS recording, tick for tick (`thrown_tests/cloud.rs`); instant effects at half strength are a public reference |
 | Wind charges: launch, burst, spared fall, doors and buttons | done | launch from the BDS throwables capture (`thrown_tests/wind.rs`); the burst's push, blocks and fall rule are public references |
 | Firework rockets: from a block, pushing a glide, star damage | done | BDS recording of the climb and of two boosts (`thrown_tests/rocket.rs`); lifetime, star sounds and damage are public references; no crafting or crossbows |
-| Eyes of ender: rise, drop or shatter | partial | public reference; worlds have no strongholds to point to |
+| Eyes of ender: rise, drop or shatter | partial | public reference; they fly to the nearest stronghold of a Java-style Overworld, elsewhere they only rise |
 | Tridents | not done | `minecraft:thrown_trident` lacks a measured `AddActor` shape |
 | Potions and ominous bottles: drinking (32 ticks), the effects of all 47 potion data values, instant health and damage, Bad Omen, sounds, glass bottle | done | BDS item-use capture (`server/game/item_use/drink_tests.rs`); tipped arrows give theirs for an eighth of the time |
 | Effect pulses (poison, wither, regeneration on the duration before the tick), poison as a hurt, invisibility sounds, effect packet order | done | BDS item-use capture |

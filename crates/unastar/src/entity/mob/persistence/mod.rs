@@ -45,6 +45,9 @@
 //! | `PortalCooldown` | Int | ticks until a portal takes it again, for one that came through |
 //! | `DimensionId` | Int | the dimension it is in. Our name: a chunk of the one it left may still list it after a crash, and then leaves it alone |
 //! | `AttachFace` | Byte | the side a shulker's holder is on (0 down, 1 up, 2 north, 3 south, 4 west, 5 east) |
+//! | `OwnerNew`, `OwnerID` | Long, Long | of a pearl: who threw it, by the player's unique id ([`crate::entity::projectile::pearl`]) |
+//! | `PortalCooldown` | Int | ticks until a portal takes it again, for one that came through |
+//! | `DimensionId` | Int | the dimension it is in. Our name: a chunk of the one it left may still list it after a crash, and then leaves it alone |
 //!
 //! The record of a boat, a minecart, an end crystal or a shulker keeps every
 //! other tag it was loaded with ([`save::KeptTags`]), such as a command block

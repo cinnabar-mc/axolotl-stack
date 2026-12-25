@@ -5,10 +5,13 @@
 //! Q6). Going through is a journey like any other
 //! ([`travel`](super::travel), `Arrival::NetherPortal`).
 //!
-//! What goes through besides players is in [`passers`].
+//! What goes through besides players is in [`passers`]. End portals are in
+//! [`end`], the End's gateways in [`gateway`].
 
 pub mod contact;
+pub mod end;
 pub mod frame;
+pub mod gateway;
 pub mod link;
 pub mod passers;
 pub mod records;
