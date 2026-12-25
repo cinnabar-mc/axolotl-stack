@@ -169,8 +169,10 @@ fn launch_shot(
         DVec3::ZERO
     };
     let anchor = match rules.anchor {
-        Anchor::Origin => 0.0,
-        Anchor::EyeHeight => RANGED_SHOT_EYE_RATIO,
+        // `origin` is what a projectile that names no anchor has, the witch's
+        // splash potion. BDS 1.26.51's flew 2 to 10 ticks: from the feet it
+        // would break on the floor at once.
+        Anchor::Origin | Anchor::EyeHeight => RANGED_SHOT_EYE_RATIO,
         Anchor::Middle => RANGED_SHOT_MIDDLE_RATIO,
     };
     let power = power.unwrap_or(rules.power);

@@ -74,6 +74,11 @@ tick are applied by the game tick before the player is saved and despawned; what
 still had queued beyond that tick's budget is dropped (the count is logged at debug),
 since the client has gone and there is no prediction left to keep in step.
 
+An account plays in one session at a time. A join leases the account before it reads the player's record, and the
+tick loop gives it back once the leaving player is saved and despawned. Until then another login with that account
+is refused with a `Disconnect` (reason `Loggedinotherlocation`), also right after a lost connection
+([decision 0113](../../docs/decisions/0113-lease-an-account-to-one-session.md)).
+
 Queued packets are also bounded in bytes (`network/inbound.rs`,
 [decision 0078](../../docs/decisions/0078-bound-inbound-memory-by-decoded-size.md)). Before a
 packet is decoded, its session is charged the most memory it can decode to (48 bytes per
