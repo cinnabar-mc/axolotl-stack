@@ -935,7 +935,7 @@ mod tests {
                     }
                 }
             }
-            let mut nodes = |preferred: Option<&PreferredPath>| {
+            let nodes = |preferred: Option<&PreferredPath>| {
                 let mut scratch = NavigationScratch::default();
                 let feet =
                     |x: i32| DVec3::new(f64::from(x) + 0.5, f64::from(height(x, 0)) + 1.0, 0.5);

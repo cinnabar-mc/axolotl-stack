@@ -590,20 +590,23 @@ impl Autosave {
     }
 
     /// The pass has written every chunk it began with. First come the chunks in
-    /// which something may have changed hands, then this copies in one tick all players and the chunks in which something may have changed
-    /// hands since they were copied, so that what is stored of both is from one
-    /// moment; or, if those are too many for one tick, sends them through the
-    /// budget first. What only grew or flowed since is left to the next pass.
+    /// which something may have changed hands, then this copies in one tick all
+    /// players and the chunks in which something may have changed hands since they
+    /// were copied, so that what is stored of both is from one moment; or, if those
+    /// are too many for one tick, sends them through the budget first. What only grew or flowed since is left to the next pass.
     fn close(&mut self, world: &mut World) {
-        let Some(pass) = &mut self.pass else {
+        if self.pass.is_none() {
             return;
-        };
+        }
         let mut changed: Vec<ActorRef> = self
             .unsaved(world)
             .into_iter()
             .filter(|&(_, why)| why == Unsaved::Exchanged)
             .map(|(chunk, _)| chunk)
             .collect();
+        let Some(pass) = &mut self.pass else {
+            return;
+        };
         if !std::mem::replace(&mut pass.last, true) {
             let mut later = std::mem::take(&mut pass.later);
             later.retain(|chunk| !changed.contains(chunk));

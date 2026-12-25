@@ -95,6 +95,8 @@ pub(crate) mod vibration;
 pub(crate) mod waits;
 mod wither;
 
+use std::collections::HashMap;
+
 use bevy_ecs::prelude::*;
 pub(crate) use block_drops::{block_drops, drop_block_items, loot_stacks, tile_drops};
 pub(crate) use blocks::{commit_block_event, reject_block_event};

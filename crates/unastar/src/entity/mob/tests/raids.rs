@@ -594,7 +594,9 @@ fn guests_join_a_raid_when_bds_counts_them() {
                     }
                     match places.get(index) {
                         Some(&at) => a.world().get_mut::<Position>(raider).unwrap().0 = at,
-                        None => kill_mob(a.world(), raider),
+                        None => {
+                            kill_mob(a.world(), raider);
+                        }
                     }
                 }
             }

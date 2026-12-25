@@ -15,7 +15,7 @@ use bevy_ecs::prelude::With;
 
 use super::*;
 use crate::command::{CommandSource, execute};
-use crate::dimension::within;
+use crate::dimension::{Dimension, within};
 use crate::entity::components::transform::Position;
 use crate::entity::mob::{MobKind, SpawnCause, spawn_mob};
 use crate::entity::spawn_item_drop;

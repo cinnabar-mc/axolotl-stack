@@ -11,7 +11,7 @@
 //! walkable without climbing; they use a lift / horizontal sweep / settle
 //! corridor and do not cut corners, cross unsupported gaps, swim, fly, or
 //! predict a ballistic jump. Open nodes are expanded by the distance walked plus
-//! [`PATH_ESTIMATE_WEIGHT`] times the straight distance left, so paths head
+//! [`PATH_ESTIMATE_WEIGHT`](crate::entity::mob::constants::PATH_ESTIMATE_WEIGHT) times the straight distance left, so paths head
 //! straight for the goal, along diagonals where it lies off a block axis, as
 //! BDS paths do. A state whose collision the caller waives
 //! ([`WalkBlockRole::Collides`], a door the mob opens or breaks) is crossed as
@@ -42,7 +42,6 @@ use glam::{DVec3, IVec3};
 use super::components::PhysicsBody;
 use super::systems::physics::BlockSource;
 use super::systems::physics::contact::standing_top;
-use crate::entity::mob::constants::PATH_ESTIMATE_WEIGHT;
 use crate::registry::collision::{Aabb, block_collision_boxes, collision_state};
 
 const EPSILON: f64 = 1.0e-7;
@@ -271,7 +270,8 @@ impl NavigationScratch {
 }
 
 /// Search an eight-connected walking graph best first: an open node's
-/// estimate is the distance walked to it plus [`PATH_ESTIMATE_WEIGHT`] times
+/// estimate is the distance walked to it plus
+/// [`PATH_ESTIMATE_WEIGHT`](crate::entity::mob::constants::PATH_ESTIMATE_WEIGHT) times
 /// its straight distance to the goal; equal estimates expand in discovery
 /// order, so results are deterministic. A diagonal is only taken between two
 /// sides that are themselves reachable without climbing. The predicate must

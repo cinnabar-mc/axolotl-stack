@@ -220,12 +220,7 @@ fn strike_for(
     if direction.is_some() {
         power_rod(world, struck);
     }
-    clean_copper(
-        world,
-        struck - direction.unwrap_or(IVec3::ZERO),
-        caller,
-        rng,
-    );
+    clean_copper(world, struck - direction.unwrap_or(IVec3::ZERO), doer, rng);
     start_fires(world, at.floor().as_ivec3(), doer, rng);
     hurt_around(world, at, bolt, caller);
     bolt
