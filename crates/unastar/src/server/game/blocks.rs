@@ -1242,6 +1242,7 @@ fn apply_break_block(world: &mut World, breaking_player: Entity, x: i32, y: i32,
     if let Some(broken) = broken {
         super::containers::drop_contents(world, IVec3::new(x, y, z), broken);
     }
+    held.let_bees_out(world, IVec3::new(x, y, z));
     held.spill(world, IVec3::new(x, y, z));
     break_other_half(world, IVec3::new(x, y, z), original_block_id);
     let sheared = held_item(world, breaking_player)

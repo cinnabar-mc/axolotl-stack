@@ -344,12 +344,18 @@ pub(crate) struct Broken {
 }
 
 impl Broken {
-    /// Drop what the block at `pos` held.
+    /// Drop what the block at `pos` held. Bees are gone with a hive that no
+    /// player broke: none came out of one that a command or an explosion took
+    /// on BDS 1.26.51.
     pub(crate) fn spill(self, world: &mut World, pos: IVec3) {
         for stack in self.contents {
             super::block_drops::pop_resource(world, pos, stack);
         }
-        beehive::spill(world, pos, &self.bees);
+    }
+
+    /// A player's break lets the bees of the hive at `pos` out.
+    pub(crate) fn let_bees_out(&mut self, world: &mut World, pos: IVec3) {
+        beehive::spill(world, pos, &std::mem::take(&mut self.bees));
     }
 
     /// A player broke the block with `tool`: with silk touch the bees stay in

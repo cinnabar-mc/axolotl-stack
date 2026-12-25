@@ -293,6 +293,42 @@ fn a_broken_hive_lets_its_bees_out() {
     assert!(hunting.is_some(), "the bee outside did not mind");
 }
 
+/// A campfire does not calm the bees of a hive that is broken, and with one that
+/// a command or an explosion takes they are gone, as on BDS 1.26.51
+/// (`technical.py stings`, `hives`).
+#[test]
+fn only_a_players_break_lets_the_bees_out() {
+    let mut arena = hive(0);
+    let above = AT + IVec3::Y * 2;
+    arena.0.set(AT, "minecraft:air");
+    arena.put(
+        AT,
+        "minecraft:campfire",
+        "extinguished",
+        StateValue::Byte(0),
+    );
+    arena.put(above, HIVE, "honey_level", StateValue::Int(0));
+    let returning = bee(&mut arena);
+    bee_returned(arena.world(), returning, above);
+    arena.break_block(above);
+    assert_eq!(bees(&mut arena).len(), 1);
+    let player = arena.0.player;
+    let hunting = until(&mut arena, 200, |arena| {
+        let out = bees(arena);
+        let world = arena.world();
+        out.iter().any(|bee| {
+            world
+                .get::<AttackTarget>(*bee)
+                .is_some_and(|target| target.0 == player)
+        })
+    });
+    assert!(hunting.is_some(), "the smoke calmed it");
+    let mut arena = hive(0);
+    move_in(&mut arena, 3);
+    crate::server::game::blocks::destroy_block(arena.world(), AT);
+    assert_eq!(bees(&mut arena).len(), 0, "they came out");
+}
+
 /// Broken with silk touch the hive drops with its bees, which angers no one,
 /// and they live on where it is placed.
 #[test]

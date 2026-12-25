@@ -14,13 +14,14 @@
 //! spread over the ticks.
 //!
 //! **Move control.** The mob is pushed toward its waypoint by `flying_speed x
-//! movement x multiplier x 0.98`, the part in front being at most 1, and the
-//! air keeps 0.91 of its motion on every axis. Provisional, no capture shows
-//! one flying: that is the push BDS 1.26.51 gives a cow in mid-air (0.02 x
-//! 0.98 x its speed) with `minecraft:flying_speed`, whose published default is
-//! that 0.02, in its place; the allay's 0.1 and the happy ghast's 0.0833 are
-//! also the factors Java Edition pushes them by. That a flyer slows down where
-//! it is going, and holds its place with the same push, is ours.
+//! speed x multiplier x 0.98`, the part in front being at most 1, and the air
+//! keeps 0.91 of its motion on every axis. A hovering mob's speed is its
+//! `flying_speed` again, not its movement speed, and it is pushed forward by
+//! [`HOVER_FORWARD`] of what it is pushed up or down by: BDS 1.26.51's bees
+//! cruise at 0.163 and its allays at 0.073 blocks a tick, with Speed V and
+//! Slowness IV too (`technical.py flying`). The parrot's speed is its movement,
+//! which is not measured. That a flyer slows down where it is going, and holds
+//! its place with the same push, is ours.
 
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
@@ -71,6 +72,9 @@ impl FlightBudget {
     }
 }
 
+/// The share of its upward push that a hovering mob gets forward.
+const HOVER_FORWARD: f64 = 2.0 / 3.0;
+
 /// How a flyer moves before this tick's push.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Motion {
@@ -98,9 +102,13 @@ pub(super) fn steer(body: &Body, movement: &mut MoveControl, motion: Motion) -> 
     }
     movement.speed = 0.0;
     let way = movement.wanted.map(|wanted| wanted - body.feet);
-    // The push of `multiplier` times its movement speed.
+    let (speed, forward) = match motion.navigation {
+        AirNavigation::Hover => (motion.flying_speed, HOVER_FORWARD),
+        AirNavigation::Fly => (f64::from(body.movement), 1.0),
+    };
+    // The push of `multiplier` times its speed.
     let push = |multiplier: f32| {
-        let input = f64::from(body.movement * multiplier * MOVE_INPUT_DECAY);
+        let input = speed * f64::from(multiplier * MOVE_INPUT_DECAY);
         motion.flying_speed * input.clamp(0.0, 1.0)
     };
     let Some(way) = way.filter(|way| way.length() >= FLY_STOP_DIST) else {
@@ -127,7 +135,9 @@ pub(super) fn steer(body: &Body, movement: &mut MoveControl, motion: Motion) -> 
         speed = speed.max(top * FLY_TURN_SPEED);
     }
     let wanted = way * (speed.min(top) / distance);
-    velocity += (wanted - velocity).clamp_length_max(push);
+    let level = wanted.with_y(0.0).clamp_length_max(top * forward);
+    let more = (level - velocity.with_y(0.0)).clamp_length_max(push * forward);
+    velocity += more.with_y((wanted.y - velocity.y).clamp(-push, push));
     let yaw = if way.x.hypot(way.z) > 0.05 {
         rotate_towards(motion.yaw, yaw_toward(way), motion.max_turn)
     } else {
@@ -429,20 +439,59 @@ mod tests {
             .collect()
     }
 
-    /// The first push from rest is the measured air push with the flying
-    /// speed in place of its 0.02, and a long flight never beats the speed at
-    /// which the air takes as much as that push gives.
+    /// The first push of the parrot's flight from rest is the measured air push
+    /// with the flying speed in place of its 0.02, and a long flight never beats
+    /// the speed at which the air takes as much as that push gives.
     #[test]
     fn a_flyer_is_pushed_by_its_flying_speed() {
-        let path = fly(DVec3::new(0.0, 0.0, 200.0), 80);
+        let mut control = MoveControl::default();
+        let (mut feet, mut velocity) = (DVec3::ZERO, DVec3::ZERO);
+        let steps: Vec<f64> = (0..80)
+            .map(|_| {
+                control.set_wanted(DVec3::Z * 200.0, 1.0, true);
+                let from = motion(velocity, AirNavigation::Fly);
+                velocity = steer(&bee(feet), &mut control, from).1;
+                let step = velocity.z;
+                feet += velocity;
+                velocity *= LIVING_FRICTION_FACTOR;
+                step
+            })
+            .collect();
         let push = 0.15 * 0.3 * 0.98;
-        assert!((path[0].z - push).abs() < 1.0e-6, "{}", path[0].z);
+        assert!((steps[0] - push).abs() < 1.0e-6, "{}", steps[0]);
         let top = push / 0.09;
-        let fastest = path
-            .windows(2)
-            .map(|step| step[1].z - step[0].z)
-            .fold(0.0, f64::max);
+        let fastest = steps.into_iter().fold(0.0, f64::max);
         assert!((fastest - top).abs() < 0.01, "{fastest}, top speed {top}");
+    }
+
+    /// A long level flight is as fast as BDS 1.26.51's bees and allays, whose
+    /// fastest ticks were 0.163 and 0.0735 blocks in eight flights each,
+    /// whatever their movement speed.
+    #[test]
+    fn a_hovering_mob_cruises_as_fast_as_on_bds() {
+        for (flying_speed, bds) in [(0.15, 0.163), (0.1, 0.073)] {
+            for movement in [0.05, 0.3, 0.6] {
+                let mut control = MoveControl::default();
+                let (mut feet, mut velocity) = (DVec3::ZERO, DVec3::ZERO);
+                let mut fastest = 0.0f64;
+                for _ in 0..80 {
+                    control.set_wanted(DVec3::Z * 200.0, 1.0, true);
+                    let from = Motion {
+                        flying_speed,
+                        ..motion(velocity, AirNavigation::Hover)
+                    };
+                    let mob = Body {
+                        movement,
+                        ..bee(feet)
+                    };
+                    velocity = steer(&mob, &mut control, from).1;
+                    fastest = fastest.max(velocity.z);
+                    feet += velocity;
+                    velocity *= LIVING_FRICTION_FACTOR;
+                }
+                assert!((fastest - bds).abs() < 0.001, "{fastest}, BDS {bds}");
+            }
+        }
     }
 
     /// A flyer ends up where it is going, above or beside it, and stays.
