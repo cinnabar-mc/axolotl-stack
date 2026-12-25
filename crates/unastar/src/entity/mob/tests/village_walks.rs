@@ -11,7 +11,7 @@ use jolyne::valentine::{McpePacketData, actor_flags};
 use super::drowned::summon;
 use super::facets::{Arena, SURFACE, arena_of};
 use super::pets::{flag, tame, wait, yard};
-use super::raiders::{GROUND, without};
+use super::raiders::{GROUND, tough_player, without};
 use super::villager::{
     UNSKILLED, VILLAGER, WORK, claims, fire, look, put, put_bed, quiet, village, villager,
 };
@@ -436,4 +436,51 @@ fn a_cure_lowers_the_prices_of_neighbours() {
     }
     assert_eq!(gossip(&mut a, neighbour), [-200, 0]);
     assert_eq!(gossip(&mut a, cured), [-25, -20]);
+}
+
+/// 300 zombies after a player on a pillar nobody can climb: each of their searches
+/// fails and looks everywhere, and four to eight fit in a tick. Everybody gets as
+/// many as the others, and a villager behind them all still walks to its bed.
+#[test]
+fn everybody_gets_a_path_search_in_turn() {
+    const TICKS: u64 = 600;
+    let mut a = plain(142, NIGHT);
+    let player = tough_player(&mut a);
+    for y in 64..70 {
+        put(&mut a, IVec3::new(-20, y, 0), "minecraft:stone");
+    }
+    a.world().entity_mut(player).insert(GameMode::Survival);
+    a.move_player(DVec3::new(-19.5, 70.0, 0.5));
+    let zombies: Vec<Entity> = (0..300)
+        .map(|index| {
+            let (x, z) = (f64::from(index % 20), f64::from(index / 20));
+            let feet = DVec3::new(-34.5 + x * 1.5, SURFACE, -11.5 + z * 1.5);
+            a.adult("minecraft:zombie", feet)
+        })
+        .collect();
+    // Out of their sight, and the last to think.
+    let (mob, _) = founder(&mut a, IVec3::new(40, 64, 40));
+    let far = DVec3::new(52.5, SURFACE, 52.5);
+    a.world().get_mut::<Position>(mob).unwrap().0 = far;
+    let served = |a: &mut Arena| -> Vec<u32> {
+        let world = a.world();
+        let brains = zombies
+            .iter()
+            .filter_map(|&zombie| world.get::<ai::MobBrain>(zombie));
+        brains.map(ai::MobBrain::served).collect()
+    };
+    let before = served(&mut a);
+    a.ticks(TICKS);
+    let mut times: Vec<u32> = served(&mut a)
+        .iter()
+        .zip(before)
+        .map(|(after, before)| after - before)
+        .collect();
+    times.sort_unstable();
+    let (least, most) = (times[times.len() / 50], times[times.len() - 1]);
+    assert!(least >= 3 && most <= 3 * least, "{times:?}");
+    assert!(
+        near(&mut a, mob, IVec3::new(40, 64, 40), 6.0),
+        "the villager"
+    );
 }

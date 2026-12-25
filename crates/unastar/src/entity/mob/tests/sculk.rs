@@ -500,7 +500,10 @@ fn mounts_teleports_and_bells_are_heard() {
     a.world().despawn(cart);
 
     let enderman = a.adult("minecraft:enderman", place);
-    a.world().entity_mut(enderman).remove::<ai::MobBrain>();
+    // It would teleport by itself before.
+    a.world()
+        .entity_mut(enderman)
+        .remove::<(ai::MobBrain, components::TeleportConfig)>();
     a.ticks(60);
     wait(&mut a, 60, "it rests", |a| phase(a) == 0);
     let away = DVec3::new(-12.5, SURFACE, -12.5);

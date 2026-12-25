@@ -288,6 +288,17 @@ pub(crate) fn used(
     used
 }
 
+/// Whether a click may change the block at `pos` for good: it takes an item, turns or
+/// is tuned. A bell only rings, a vault pays who has its key and a lectern with a book
+/// is read.
+pub(crate) fn changed_by_click(world: &World, pos: IVec3) -> bool {
+    match at(world, pos).and_then(|(block, _)| Kind::of(&block)) {
+        None | Some(Kind::Bell | Kind::Vault | Kind::Banner) => false,
+        Some(Kind::Lectern) => lectern::book(world, pos).is_none(),
+        Some(_) => true,
+    }
+}
+
 /// What the item frame at `pos` shows.
 pub(crate) fn framed_item(world: &World, pos: IVec3) -> Option<ItemStack> {
     frame::item(world, pos)

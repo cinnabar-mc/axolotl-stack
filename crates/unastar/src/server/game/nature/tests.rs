@@ -450,6 +450,114 @@ fn a_border_block_rules_its_whole_column() {
     assert!(breaks(&mut h, below + IVec3::Z));
 }
 
+/// Where a member may not build, its click fills no block and sends no dragon egg away;
+/// over an allow block it does. An egg goes into no such column either.
+#[test]
+fn clicks_change_nothing_in_a_guarded_column() {
+    use jolyne::valentine::types::EnumsPlayerPermissionLevel;
+    let member = Access {
+        level: EnumsPlayerPermissionLevel::Member,
+        abilities: MEMBER_ABILITIES,
+    };
+    let at = IVec3::new(2, -60, 0);
+    for (block, item) in [
+        ("minecraft:campfire", "minecraft:beef"),
+        ("minecraft:composter", "minecraft:wheat_seeds"),
+        ("minecraft:cauldron", "minecraft:water_bucket"),
+        ("minecraft:decorated_pot", "minecraft:stone"),
+        ("minecraft:flower_pot", "minecraft:poppy"),
+    ] {
+        for (guard, takes) in [
+            ("minecraft:deny", false),
+            ("minecraft:border_block", false),
+            ("minecraft:allow", true),
+        ] {
+            let mut h = server();
+            let player = h.player;
+            set_access(h.world(), player, member);
+            write_block(h.world(), at - IVec3::Y, plain(guard), false);
+            h.set(at, block);
+            let count = if item.ends_with("bucket") { 1 } else { 5 };
+            let stack = crate::item::test_support::stack(item, count);
+            h.put(0, stack.clone());
+            h.select(0);
+            click(&mut h, at);
+            let left = h
+                .world()
+                .get::<crate::entity::components::MainInventory>(player)
+                .and_then(|main| main.0.item(0).cloned())
+                .unwrap();
+            let same = left.item_id() == stack.item_id() && left.count == stack.count;
+            assert_eq!(!same, takes, "{item} into {block} over {guard}");
+        }
+    }
+
+    let guard = |h: &mut Replay, but: &dyn Fn(i32, i32) -> bool| {
+        for (x, z) in (-14..=18).flat_map(|x| (-16..=16).map(move |z| (x, z))) {
+            if !but(x, z) {
+                write_block(
+                    h.world(),
+                    IVec3::new(x, -62, z),
+                    plain("minecraft:deny"),
+                    false,
+                );
+            }
+        }
+    };
+    let mut h = server();
+    let player = h.player;
+    set_access(h.world(), player, member);
+    guard(&mut h, &|_, _| false);
+    write_block(h.world(), at, plain("minecraft:dragon_egg"), false);
+    click(&mut h, at);
+    assert_eq!(name(&mut h, at), "minecraft:dragon_egg", "it stays");
+    // Only its own column is free: it can but go up in it.
+    let mut h = server();
+    let player = h.player;
+    set_access(h.world(), player, member);
+    guard(&mut h, &|x, z| (x, z) == (at.x, at.z));
+    write_block(h.world(), at, plain("minecraft:dragon_egg"), false);
+    click(&mut h, at);
+    let eggs = (-14..=18)
+        .flat_map(|x| (-60..=-52).flat_map(move |y| (-16..=16).map(move |z| IVec3::new(x, y, z))))
+        .filter(|pos| {
+            let block = h.world().block_at(*pos);
+            block == Some(plain("minecraft:dragon_egg"))
+        });
+    let eggs: Vec<IVec3> = eggs.collect();
+    assert_eq!(eggs.len(), 1, "{eggs:?}");
+    assert_eq!((eggs[0].x, eggs[0].z), (at.x, at.z));
+}
+
+/// The player clicks the top of the block at `pos` with what it holds.
+fn click(h: &mut Replay, pos: IVec3) {
+    use jolyne::valentine::InventoryTransactionPacket;
+    use jolyne::valentine::types::{
+        BlockPos, EnumsItemUseInventoryTransactionActionType,
+        InventoryTransactionPacketTransaction, ItemUseInventoryTransaction,
+    };
+    let use_item = ItemUseInventoryTransaction {
+        action_type: EnumsItemUseInventoryTransactionActionType::Place,
+        position: BlockPos {
+            x: pos.x,
+            y: pos.y,
+            z: pos.z,
+        },
+        face: 1,
+        ..Default::default()
+    };
+    h.route(
+        InventoryTransactionPacket {
+            transaction: InventoryTransactionPacketTransaction::ItemUseInventoryTransaction(
+                Box::new(use_item),
+            ),
+            ..Default::default()
+        }
+        .into(),
+    );
+    h.tick();
+}
+
 /// Place `item` from the hand by an approved placement of `state` at `at`,
 /// clicked on the top of `clicked`; whether anything was placed.
 fn places(h: &mut Replay, item: &str, state: u32, clicked: IVec3, at: IVec3) -> bool {
