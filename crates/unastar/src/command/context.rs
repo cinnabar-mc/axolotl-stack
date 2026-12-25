@@ -5,7 +5,7 @@ use super::output::CommandOutput;
 use super::parser::{CommandPosition, Coordinate, Target};
 use super::registry::CommandRegistry;
 use super::schema::CommandSchema;
-use super::selector::{Candidate, CarriedItem, Selector};
+use super::selector::{Candidate, CarriedItem, Selector, SelectorKind};
 use crate::entity::components::transform::{Position, Rotation};
 use crate::entity::components::{
     ArmourInventory, Experience, GameMode, InputLocks, MainInventory, OffhandSlot, Player,
@@ -13,6 +13,7 @@ use crate::entity::components::{
 };
 use crate::entity::geometry::feet_position;
 use crate::entity::item_drop::{EntityRandom, PLAYER_EYE_HEIGHT};
+use crate::entity::mob::npc::dialogue::Initiator;
 use crate::item::ItemStack;
 use crate::world::scoreboard::{ScoreHolder, Scoreboard};
 use bevy_ecs::prelude::*;
@@ -244,6 +245,17 @@ impl<'w> CommandContext<'w> {
         selector: &Selector,
         candidates: &[Candidate],
     ) -> Result<Vec<Entity>, CommandOutput> {
+        // `@initiator` is `@s` of the player an NPC runs this command for.
+        if selector.kind() == SelectorKind::Initiator {
+            let initiator = self.world.get_resource::<Initiator>().map(|who| who.0);
+            let alone = Selector {
+                kind: Some(SelectorKind::Executor),
+                ..selector.clone()
+            };
+            return alone
+                .resolve(candidates, self.source.position, initiator, &mut |_| 0)
+                .map_err(|error| CommandOutput::failure(error.key(), vec![]));
+        }
         let mut random = self
             .world
             .get_resource_or_insert_with(EntityRandom::default);

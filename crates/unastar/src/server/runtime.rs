@@ -138,6 +138,11 @@ impl UnastarServer {
                     .join("default")
                     .join("behavior_packs"),
             ));
+            world.insert_resource(crate::entity::mob::npc::scenes::DialogueScenes::load(
+                &std::path::Path::new("worlds")
+                    .join("default")
+                    .join("behavior_packs"),
+            ));
             world.insert_resource(files.clone());
         }
 

@@ -38,6 +38,8 @@ use crate::entity::mob::MobKind;
 use crate::entity::player_life::Dead;
 use crate::world::rules::{Difficulty, GameRules};
 
+mod npc;
+
 /// The account the config lists as operator.
 const OWNER: Option<&str> = Some("2535400000000001");
 /// An account nobody gave anything.

@@ -484,6 +484,7 @@ fn restore_state(
         crate::entity::mob::life::home::restore(world, mob, home);
     }
     crate::entity::mob::boss::wither::record::restore(world, mob, fields.0)?;
+    crate::entity::mob::npc::restore(world, mob, fields.0)?;
     derive_entity(world, mob);
     Ok(())
 }

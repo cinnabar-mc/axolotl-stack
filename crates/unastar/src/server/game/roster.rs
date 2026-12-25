@@ -436,7 +436,7 @@ pub fn build_platform(device_os: i32) -> EnumsBuildPlatform {
 }
 
 mod skin;
-pub use skin::{MAX_SKIN_BYTES, SkinRefusal, checked, login_skin, plain};
+pub use skin::{MAX_SKIN_BYTES, SkinRefusal, checked, login_skin, plain, written_geometry};
 
 #[cfg(test)]
 mod probe_tests;

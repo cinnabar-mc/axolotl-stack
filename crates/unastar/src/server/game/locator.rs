@@ -29,8 +29,8 @@
 //! Here a player has its place when it joins, so its waypoint starts there.
 //!
 //! Provisional, because no recording settles it: the exact thresholds between
-//! the dots (recorded are 118.9 and 132.6 blocks beside the first, 228.7 and
-//! about 230 beside the second), that a player in sight but 128 blocks above or
+//! the dots (recorded on either side: 118.9 and 129.8 blocks, 228.7 and 231.3,
+//! 304 and 361), that a player in sight but 128 blocks above or
 //! below is moved by the server (recorded: 361 blocks above), and that
 //! `/gamerule playerwaypoints off` removes the waypoints.
 
@@ -69,8 +69,8 @@ mod field {
 }
 
 /// How far a position moves, seen from the viewer, before it is sent again.
-/// Fitted: the 13 recorded updates of a falling player at 134 to 234 blocks
-/// all went out on the first input past an angle between 3.945 and 4.118.
+/// Fitted: 7 recorded updates of a falling player at 134 to 234 blocks each
+/// went out on the first input past an angle between 3.945 and 4.118.
 const RESEND_DEGREES: f64 = 4.0;
 
 /// `playerWaypoints`: 0 is `off`, 1 `everyone`.

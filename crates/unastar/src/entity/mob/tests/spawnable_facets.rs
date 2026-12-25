@@ -1998,6 +1998,7 @@ fn spawn_eggs_spawn_their_mob_on_the_clicked_block() {
         "iron_golem",
         "magma_cube",
         "mooshroom",
+        "npc",
         "parched",
         "pillager",
         "piglin",

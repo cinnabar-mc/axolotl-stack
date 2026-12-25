@@ -54,6 +54,7 @@ router's last arm and change nothing ([packets.rs:301](../../crates/unastar/src/
 | `InventoryTransaction`, `ItemStackRequest`, `ContainerClose`, `BlockPickRequest`, `ActorPickRequest` | build, mine, container and attack abilities; items come from the server's own stacks and creative list | [packets.rs:188](../../crates/unastar/src/server/game/packets.rs#L188) |
 | `BlockActorData` | the sender's own open sign editor; only its two texts are read | [signs.rs:356](../../crates/unastar/src/server/game/signs.rs#L356) |
 | `BookEdit`, `LecternUpdate` | the book in the sender's inventory; the doors-and-switches ability | [packets.rs:273](../../crates/unastar/src/server/game/packets.rs#L273) |
+| `NpcRequest` | an edit: the operator marker, creative mode, reach, a real NPC. An answer: a dialogue the server knows this player has open, each part once, and the doors-and-switches ability; the commands are the server's, the packet names a button | [dialogue.rs](../../crates/unastar/src/entity/mob/npc/dialogue.rs) |
 | `PlayerSkin`, `Emote`, `EmoteList` | the skin check; the sender's own ids | [packets.rs:248](../../crates/unastar/src/server/game/packets.rs#L248) |
 | `RequestChunkRadius`, `SubChunkRequest`, `ClientCacheBlobStatus`, `SetLocalPlayerAsInitialized`, `ServerboundDataDrivenScreenClosed` | nothing; no rights involved | [packets.rs:107](../../crates/unastar/src/server/game/packets.rs#L107) |
 
@@ -61,7 +62,7 @@ router's last arm and change nothing ([packets.rs:301](../../crates/unastar/src/
 |---|---|---|
 | Ask for operator, custom with the operator bit, for oneself, the operator, nobody or id -1 | `permissions_requested` | T: `no_permission_request_of_a_player_changes_anybody` |
 | Get operator from an operator's client | no packet gives an operator ability; `/op` is the console's | T: `an_operators_client_makes_no_operator` |
-| Send what only a server sends (`UpdateAbilities`, `UpdateAdventureSettings`, `GameRulesChanged`, `UpdatePlayerGameType`), or a command in another packet (`SettingsCommand`, `CommandBlockUpdate`, `NpcRequest`, `StructureBlockUpdate`, `ScriptMessage`) | not handled | T: `packets_that_claim_rights_change_nothing` |
+| Send what only a server sends (`UpdateAbilities`, `UpdateAdventureSettings`, `GameRulesChanged`, `UpdatePlayerGameType`), or a command in another packet (`SettingsCommand`, `CommandBlockUpdate`, `NpcRequest` for something that is no NPC, `StructureBlockUpdate`, `ScriptMessage`) | not handled | T: `packets_that_claim_rights_change_nothing` |
 | Claim to be the console, a command block or another player in a command's origin | the source is the session's player | T: `a_command_request_runs_with_its_senders_rights` |
 | Any overload or alias of any command above `any` | one check before every executor | T: `players_run_no_overload_above_their_level` |
 
@@ -72,7 +73,8 @@ router's last arm and change nothing ([packets.rs:301](../../crates/unastar/src/
 | `/execute as <operator or anybody> run …` | the context keeps the caller's rights; the command is checked again | [execute.rs:351](../../crates/unastar/src/command/exec/execute.rs#L351) | T: `operators_borrow_no_rights_above_their_own` |
 | `/function` with console commands in the file | each line runs with the caller's rights | [function.rs:141](../../crates/unastar/src/command/exec/function.rs#L141) | T: `operators_borrow_no_rights_above_their_own` |
 | `/schedule` a function, then leave, be demoted, or let the actor that ran it vanish | the rights its player has left, never the console's | [context.rs:124](../../crates/unastar/src/command/context.rs#L124), [function.rs:518](../../crates/unastar/src/command/exec/function.rs#L518) | T: `a_scheduled_function_keeps_no_rights_its_operator_lost` |
-| Functions that run every tick, entity events with commands, command blocks and their minecarts, NPC buttons | none of them runs commands yet: see "When one of these is built" | [packets.rs:301](../../crates/unastar/src/server/game/packets.rs#L301) | T: `packets_that_claim_rights_change_nothing` |
+| Functions that run every tick, entity events with commands, command blocks and their minecarts | none of them runs commands yet: see "When one of these is built" | [packets.rs:301](../../crates/unastar/src/server/game/packets.rs#L301) | T: `packets_that_claim_rights_change_nothing` |
+| Answer an NPC whose button holds a console command | the NPC is a source of its own at `gamedirectors`, without a player's authority; `@initiator` only names the player | [dialogue.rs](../../crates/unastar/src/entity/mob/npc/dialogue.rs) | `an_npcs_commands_never_make_an_operator`, `an_answer_counts_once_and_only_for_an_open_dialogue`, `who_may_answer_is_asked_when_the_answer_arrives`, `only_an_operator_in_creative_beside_it_edits_an_npc` [privilege_tests/npc.rs](../../crates/unastar/src/server/game/privilege_tests/npc.rs) |
 | Take a command block with a stored command from the creative inventory | the list has none, and a client names an entry, not a stack | [packets.rs:167](../../crates/unastar/src/server/game/packets.rs#L167) | T: `the_creative_inventory_has_nothing_that_runs_commands` |
 | `/op @a` | the console only; there it is the administrator's word | [op.rs:177](../../crates/unastar/src/command/exec/op.rs#L177) | `operators_cannot_op_like_bds` [op.rs:472](../../crates/unastar/src/command/exec/op.rs#L472) |
 | Plugins | the plugin interface has no call that runs a command or changes a level | [host.wit](../../crates/unastar-api/wit/host.wit), [types.wit](../../crates/unastar-api/wit/types.wit) | none: there is nothing to call |
@@ -116,7 +118,7 @@ router's last arm and change nothing ([packets.rs:301](../../crates/unastar/src/
 
 ## When one of these is built
 
-- **Command blocks, minecarts with one, NPC buttons, entity events, tick functions**: a source of its own with level
+- **Command blocks, minecarts with one, entity events, tick functions** (NPC buttons are built this way): a source of its own with level
   `gamedirectors` at most and no player behind it, never `CommandSource::server`. Only operators in creative may write or
   place a stored command (`CommandBlockUpdate`, item data from the client, `/give` with block data).
 - **Anything that keeps a `CommandSource`** calls `CommandSource::resumed` before it runs it.

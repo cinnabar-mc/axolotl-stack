@@ -1891,6 +1891,16 @@ defaults! {
     looked_at_set_target -> LookedAtSetTarget = LookedAtSetTarget::Never;
 }
 
+/// `minecraft:npc`: a mob players talk to and operators edit.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Npc {
+    /// How clients draw the NPC's screen (`picker_offsets`,
+    /// `portrait_offsets`) and its looks (`skin_list`, each with its `variant`).
+    /// Kept as authored: the server hands it on.
+    pub npc_data: serde_json::Value,
+}
+
 /// `minecraft:reflect_projectiles`: projectiles that hit the owner bounce off
 /// it (the breeze). Fields after the published form
 /// (`minecraft_reflect_projectiles.form.json`).
@@ -2324,6 +2334,7 @@ dynamic_bodies!(
     NavigationFloat,
     NavigationGeneric,
     NavigationWalk,
+    Npc,
     Offspring,
     PushableByBlock,
     ReflectProjectiles,

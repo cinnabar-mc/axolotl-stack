@@ -348,6 +348,7 @@ pub fn register_component_kinds(
     wither::register_component_kinds(builder)?;
     breeze::register_component_kinds(builder)?;
     super::boss::bar::register_component_kinds(builder)?;
+    super::npc::register_component_kinds(builder)?;
     raid_garden::register_component_kinds(builder)?;
     ram::register_component_kinds(builder)?;
     jump_to_block::register_component_kinds(builder)?;

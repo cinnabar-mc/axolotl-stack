@@ -624,6 +624,13 @@ impl GameServer {
                 .after(inventory::apply_inventory)
                 .after(blocks::apply_block_actions),
         );
+        // What players tell NPCs, whose commands run before the players' own.
+        ecs.schedule_mut().add_systems(
+            crate::entity::mob::npc::dialogue::apply_npc_inputs
+                .in_set(PacketApplySet)
+                .after(crate::entity::mob::interaction::actions::apply_mob_actions)
+                .before(commands::run_commands),
+        );
         // Air use of the held item (eating, throwing), after the inventory
         // so the held slot reflects this tick's changes; thrown items it
         // queued fly the same tick.

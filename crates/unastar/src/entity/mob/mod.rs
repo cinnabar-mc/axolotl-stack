@@ -41,6 +41,7 @@ pub mod leash;
 pub mod life;
 pub mod native;
 pub mod net;
+pub mod npc;
 pub mod persistence;
 pub mod state;
 
