@@ -241,8 +241,9 @@ impl RawPacket {
     ///
     /// Raw packets decoded from a batch are slices of the decompressed batch
     /// allocation. Long-lived queues must compact those slices or one small
-    /// packet can keep the entire batch resident.
-    pub(crate) fn into_compact(self) -> Self {
+    /// packet can keep the entire batch resident. A packet that already owns
+    /// its allocation is returned as it is.
+    pub fn into_compact(self) -> Self {
         if self.compact {
             return self;
         }

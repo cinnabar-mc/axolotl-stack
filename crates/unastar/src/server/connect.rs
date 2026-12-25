@@ -42,6 +42,10 @@ pub const ACCOUNT_IN_USE_MESSAGE: &str = "Logged in from other location";
 pub const UNREADABLE_PLAYER_DATA_MESSAGE: &str =
     "Unable to load saved player data. Contact the server operator.";
 
+/// Lets one join at a time write its skin for the player list. That builds a tree of the
+/// skin's geometry, up to about 25 MiB (decision 0078).
+static SKIN_CONVERSION: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
+
 /// What StartGame is built from: the startup template and the live clock,
 /// difficulty and game rules.
 #[derive(Clone, Copy)]
@@ -117,8 +121,6 @@ pub async fn accept_join_sequence(
     // proved it holds the login's key.
     let packs = reasoned(secure.finish_handshake(server_key)).await?;
     let identity = packs.login().identity.clone();
-    // The validated login client data: the skin and platform the player list shows.
-    let client_data = packs.login().client_data.clone();
 
     // 4. Resource packs (from the listener config)
     let start_game_state = reasoned(packs.negotiate_packs()).await?;
@@ -227,24 +229,33 @@ pub async fn accept_join_sequence(
     // opens the StartGame batch with the count, the player's own list entry
     // and the clock state (member join fixtures 00011-00013).
     let reservation = world.roster.reserve(session_id);
-    // On a blocking thread: checking a large skin takes a tenth of a second.
-    let (uuid, colour) = (identity.uuid(), reservation.colour());
-    let (name, xuid) = (
-        identity.display_name().to_owned(),
-        identity.xuid().map(str::to_owned),
-    );
-    let roster_entry = tokio::task::spawn_blocking(move || {
-        crate::server::game::roster::RosterEntry::new(
-            uuid,
-            session_id as i64,
-            &name,
-            xuid.as_deref(),
-            &client_data,
-            colour,
-        )
-    })
-    .await
-    .expect("building a player's list entry panicked");
+    let roster_entry = {
+        let turn = SKIN_CONVERSION
+            .acquire()
+            .await
+            .expect("the semaphore is never closed");
+        // On a blocking thread: checking a large skin takes a tenth of a second.
+        let (uuid, colour) = (identity.uuid(), reservation.colour());
+        let (name, xuid) = (
+            identity.display_name().to_owned(),
+            identity.xuid().map(str::to_owned),
+        );
+        let client_data = start_game_state.login().client_data.clone();
+        tokio::task::spawn_blocking(move || {
+            // Until the skin is written, also when the join is given up meanwhile.
+            let _turn = turn;
+            crate::server::game::roster::RosterEntry::new(
+                uuid,
+                session_id as i64,
+                &name,
+                xuid.as_deref(),
+                &client_data,
+                colour,
+            )
+        })
+        .await
+        .expect("building a player's list entry panicked")
+    };
     join_params.before_start_game = crate::server::game::roster::before_start_game(
         world.state.sleeping_players(reservation.online()),
         &roster_entry,

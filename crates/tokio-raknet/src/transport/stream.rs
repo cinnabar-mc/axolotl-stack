@@ -251,7 +251,11 @@ impl RaknetStream {
     /// Receives the next inbound RakNet user payload without rebuilding the
     /// packet ID byte into a contiguous buffer.
     pub async fn recv_message(&mut self) -> Option<Result<ReceivedMessage, crate::RaknetError>> {
-        self.incoming.recv().await
+        let received = self.incoming.recv().await;
+        if let Some(Ok(message)) = &received {
+            self.link.read(message);
+        }
+        received
     }
 
     /// Returns the local address this stream is bound to.
@@ -304,7 +308,11 @@ impl RaknetStream {
         mut self: Pin<&mut Self>,
         cx: &mut Context<'_>,
     ) -> Poll<Option<Result<ReceivedMessage, crate::RaknetError>>> {
-        self.incoming.poll_recv(cx)
+        let received = self.incoming.poll_recv(cx);
+        if let Poll::Ready(Some(Ok(message))) = &received {
+            self.link.read(message);
+        }
+        received
     }
 }
 
