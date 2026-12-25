@@ -212,6 +212,7 @@ Top-level rows only; sub-row gaps are in the status file and rolled up by facet 
 
 Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it and clears the way to `verified`.
 
+- /kill removes a mob whose sensor cancels every cause: `minecraft:npc/damage_sensor`
 - /summon with a name fires the name's event as naming does; names match exactly: `minecraft:vindicator/nameable`
 - 10 random places per try, one block up or down, on x and z within stop_distance + 1 blocks: `minecraft:cat/behavior.follow_owner`, `minecraft:wolf/behavior.follow_owner`, `minecraft:wolf/behavior.teleport_to_owner`
 - 450 and 600 health on normal and hard; the 300 on easy are measured: `minecraft:wither`

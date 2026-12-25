@@ -58,6 +58,11 @@ pub fn sense(world: &mut World, target: Entity, hit: Hit) -> Sensed {
             hit: Hit { damage, ..hit },
             after: Some(index),
         },
+        // `/kill` still removes a mob that takes no damage at all: nothing else
+        // would remove an NPC. Provisional, as BDS was not asked.
+        DealsDamageRule::No if hit.cause == ActorDamageCause::Override => {
+            Sensed::Hurt { hit, after: None }
+        }
         DealsDamageRule::No => {
             run_trigger(world, target, trigger, hit.attacker);
             Sensed::Cancelled
