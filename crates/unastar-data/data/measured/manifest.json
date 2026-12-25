@@ -6343,6 +6343,16 @@
    "bds_version": "1.26.51",
    "files": [
     {
+     "path": "explosions/creeper_hits.json",
+     "rows": 72,
+     "sha256": "6495edcc187a5e2329e398fd20c96547309aeee93182479b5cd925180f7980bc"
+    },
+    {
+     "path": "explosions/creeper_player.json",
+     "rows": 40,
+     "sha256": "6f8a0aa1f3de116d38406a2ea1bb90c4430cb55398ad6a6c8cc9a9b3dc53207d"
+    },
+    {
      "path": "explosions/tnt_actors.json",
      "rows": 34,
      "sha256": "79fa94d858163d0ec21c6b4b45d74cc57c738f9fe65e5c4b890776a9b33711de"
@@ -6418,7 +6428,7 @@
      "sha256": "c0db8c171338c20d6c5408384b1240037453f553208c87a7ef69db7bd61e810d"
     }
    ],
-   "harness": "tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at a55afb127305c9b3805cb7c138564239a9cedd91; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at a55afb127305c9b3805cb7c138564239a9cedd91; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at a55afb127305c9b3805cb7c138564239a9cedd91; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at a55afb127305c9b3805cb7c138564239a9cedd91; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at a55afb127305c9b3805cb7c138564239a9cedd91; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at d87c689e42c98d9f396f021c835aab33dff2d73a; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at e8e158763d3cd54f3922b2c4b45d5b844e66cb49; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at dbda95a42154ef09b6e3287d3a20894660f222d6; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at dbda95a42154ef09b6e3287d3a20894660f222d6",
+   "harness": "tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at a55afb127305c9b3805cb7c138564239a9cedd91; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at a55afb127305c9b3805cb7c138564239a9cedd91; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at a55afb127305c9b3805cb7c138564239a9cedd91; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at a55afb127305c9b3805cb7c138564239a9cedd91; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at a55afb127305c9b3805cb7c138564239a9cedd91; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at d87c689e42c98d9f396f021c835aab33dff2d73a; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at e8e158763d3cd54f3922b2c4b45d5b844e66cb49; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at dbda95a42154ef09b6e3287d3a20894660f222d6; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at dbda95a42154ef09b6e3287d3a20894660f222d6; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at c9771ace9d77a4955306d1d4236f42d53553d11b; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at c9771ace9d77a4955306d1d4236f42d53553d11b; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at d508eccb50ef241adf1f55b895585e1fab265192",
    "method": "round-2 TNT families: sweep.py scenarios --family <family> (tools/bds-sweep/tnt.py, round 2): cells 16 blocks apart on the superflat grass, a TNT at the cell origin primed by a redstone block (or lit by the scripted player), targets held still with Slowness 255 and Health Boost; per cell the explosions BDS reported (`tick` from the timeline start, `pos` the exploding actor's feet or the exploding block, `blocks` the cells it removes in BDS's order, air included), every damage event in the cell (`damage` before armour, `cause`, the `attacker` and the `damaging` actor), every knockback (`knockback`: the velocity change), and for each target its feet the tick before the explosion and its position change over the tick after (`moved`). Offsets are relative to the cell origin.",
    "source": "bds_sweep",
    "sweeps": [
@@ -6550,6 +6560,30 @@
        "items": 36,
        "seconds": 44.9,
        "started": "20261118T171610Z",
+       "status": "done"
+      }
+     ]
+    },
+    {
+     "dir": "g-creeper-1",
+     "items": 72,
+     "runs": [
+      {
+       "items": 72,
+       "seconds": 36.8,
+       "started": "20261225T003223Z",
+       "status": "done"
+      }
+     ]
+    },
+    {
+     "dir": "g-creeper-2",
+     "items": 40,
+     "runs": [
+      {
+       "items": 40,
+       "seconds": 140.0,
+       "started": "20261225T003300Z",
        "status": "done"
       }
      ]
