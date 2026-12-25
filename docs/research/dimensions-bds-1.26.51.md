@@ -182,7 +182,7 @@ to do something to its thrower first. One run per case, each control in the same
 | stands still; 20, 300 or 700 blocks away | is pulled to it (`MovePlayer`, mode `Teleport`; the pearl's `RemoveActor` a tick later) |
 | switches to creative or to spectator | is pulled |
 | dies and respawns at once | is pulled |
-| goes to the Nether | stays there; the pearl is gone |
+| goes to the Nether; or throws in the Nether and goes to the Overworld | stays there; the pearl is gone |
 | goes to the Nether and comes back, at once or after 2.5 s | is pulled |
 | leaves the server | the pearl is gone; the player joins again where it left |
 
@@ -197,19 +197,22 @@ to do something to its thrower first. One run per case, each control in the same
   landed; whom it pulls then is not measured.
 - `/summon ender_pearl` is a syntax error.
 
-## Q8: water in the Nether, without a player (`rules`)
+## Q8: water in the Nether, without a player (`rules`, `water`)
 
 On a stone floor in open air, the same in each dimension:
 
 | | Overworld, End | Nether |
 |---|---|---|
-| `/setblock water`, then woken | stays and flows | **stays and flows** |
-| a dispenser with a water bucket | water | none, `fizz` |
+| `/setblock water` or `flowing_water` | stays, and flows once woken | **the same** |
+| a dispenser with a water bucket | water in front | none, `fizz` in the middle of that cell |
+| a dispenser with a cod bucket | water and a cod | the cod alone, `fizz`; it flops |
+| the bucket afterwards | empty, in the dispenser | the same |
 | ice beside glowstone, random ticks on | water | air |
 | ice under `/setblock air destroy` | water | air |
 | a wet sponge set by `/setblock` | stays wet | a dry sponge at once, `LevelEvent` 3501 |
 
-Open: buckets, cauldrons and ice used or broken by a player.
+The dispenser's own packets (`LevelEvent` 2000, `block.click`) are the same; the `fizz` comes between them. Ice from a dispenser drops
+as an item everywhere. Open: buckets, cauldrons and ice used or broken by a player.
 
 ## Q10: a death in the Nether (part)
 

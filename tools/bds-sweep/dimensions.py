@@ -37,7 +37,8 @@ DUMP = BUILT / 'bds-sweep-dump.exe'
 SEED = 12345
 PLAYER, OBSERVER, WATCHER = 'BDSSweep', 'BDSObserver', 'BDSWatcher'
 # Fixed identities: a player that leaves and joins again keeps its data.
-UUIDS = {name: f'11111111-2222-4333-8444-55555555550{i}' for i, name in enumerate([PLAYER, OBSERVER, WATCHER], 1)}
+UUIDS = {name: f'11111111-2222-4333-8444-55555555550{i}' for i, name in enumerate(
+    [PLAYER, OBSERVER, WATCHER, 'Crimson', 'Wastes', 'SoulSand', 'Basalt', 'Warped'], 1)}
 # BDS refuses a second login from one address right after another.
 LOGIN_GAP_S = 6.5
 # How a console command reaches a dimension.
@@ -1115,6 +1116,142 @@ def elsewhere(args: argparse.Namespace) -> None:
             time.sleep(2)
 
 
+# A player in each Nether biome of the seed, on ground with a lot of floor 24 to
+# 44 blocks around it; far enough apart not to share a spawn area.
+WATCHTOWERS = {'Crimson': (-112, 88, -104), 'Wastes': (12, 63, -60), 'SoulSand': (-72, 46, 40), 'Basalt': (62, 95, 42),
+               'Warped': (662, 48, 702)}
+
+
+def spawning(args: argparse.Namespace) -> None:
+    """What spawns by itself in each Nether biome (Q18): four minutes left
+    alone, then with every mob removed each 20 s. Read by `spawned`."""
+    with Session('spawning', args.out, difficulty='normal', gamemode='creative') as s:
+        s.cmd('gamerule domobspawning false', 'gamerule commandblockoutput false', 'gamerule dofiretick false',
+              'gamerule domobloot false', 'gamerule mobgriefing false')
+        for name in WATCHTOWERS:
+            s.join(name)
+            s.order(name, 'subchunks 0 0 0 0 1')
+            x, y, z = WATCHTOWERS[name]
+            s.cmd(f'execute as {name} in nether run tp @s {x}.5 {y} {z}.5')
+        time.sleep(8)
+        for name, (x, y, z) in WATCHTOWERS.items():
+            # A glass cell to stand in: nothing walks in, nothing burns.
+            s.cmd(f'execute in nether run fill {x - 1} {y - 1} {z - 1} {x + 1} {y + 2} {z + 1} glass',
+                  f'execute in nether run fill {x} {y} {z} {x} {y + 1} {z} air', f'execute as {name} in nether run tp @s {x}.5 {y} {z}.5')
+        s.cmd('kill @e[type=!player]')
+        time.sleep(3)
+        s.mark('left-alone')
+        s.cmd('gamerule domobspawning true')
+        time.sleep(args.minutes * 24)
+        s.mark('removed')
+        deadline = time.monotonic() + args.minutes * 36
+        while time.monotonic() < deadline:
+            s.mark('kill')
+            s.cmd('gamerule domobspawning false', 'kill @e[type=!player]')
+            time.sleep(1.5)
+            # The small cubes a killed magma cube leaves.
+            s.cmd('kill @e[type=!player]')
+            time.sleep(0.5)
+            s.cmd('kill @e[type=!player]')
+            time.sleep(0.5)
+            s.mark('spawn')
+            s.cmd('gamerule domobspawning true')
+            time.sleep(17)
+        s.mark('end')
+
+
+# An end portal ring around (20, -60, 0): cell offsets and the way each frame faces.
+RING = [(dx, dz, facing) for facing, cells in {
+    'south': [(dx, -2) for dx in (-1, 0, 1)], 'north': [(dx, 2) for dx in (-1, 0, 1)],
+    'east': [(-2, dz) for dz in (-1, 0, 1)], 'west': [(2, dz) for dz in (-1, 0, 1)]}.items() for dx, dz in cells]
+
+
+def platform(s: Session) -> str:
+    """The arrival platform and the three layers over it, as BDS names them:
+    how many of each block, and where something else lies."""
+    layers = []
+    for y in range(48, 53):
+        odd: dict[str, list] = {}
+        for x in range(98, 103):
+            for z in range(-2, 3):
+                odd.setdefault(block_at(s, 'the_end', x, y, z), []).append((x, z))
+        layers.append(f'y {y}: ' + ', '.join(f'{name} x{len(cells)}' + (f' {cells}' if len(cells) < 4 else '')
+                                             for name, cells in odd.items()))
+    return ' | '.join(layers)
+
+
+def end(args: argparse.Namespace) -> None:
+    """Into the End and out of it (Q20): the last eye, the arrival platform the
+    first and the second time, the exit portal, the credits, the way back."""
+    with Session('end', args.out, snapshot=True, difficulty='easy') as s:
+        s.cmd(*QUIET, 'gamerule dodaylightcycle false', 'time set noon')
+        s.load('overworld', 0, 0)
+        s.load('the_end', 100, 0)
+        s.join(OBSERVER)
+        s.cmd('tp BDSObserver 26 -60 6 135 0')
+        s.join(PLAYER)
+        if args.old:
+            s.order(OBSERVER, 'subchunks 0 0 0 0 1')
+            s.order(PLAYER, 'subchunks 0 0 0 0 1')
+        s.cmd(f'effect {PLAYER} resistance 100000 4 true', f'tp {PLAYER} 20.5 -60 4.5 180 40', f'give {PLAYER} ender_eye 4')
+        for dx, dz, facing in RING[:-1]:
+            s.cmd(f'setblock {20 + dx} -60 {dz} end_portal_frame ["minecraft:cardinal_direction"="{facing}","end_portal_eye_bit"=true]')
+        dx, dz, facing = next(cell for cell in RING if cell[:2] == (0, 2))
+        s.cmd(f'setblock {20 + dx} -60 {dz} end_portal_frame ["minecraft:cardinal_direction"="{facing}","end_portal_eye_bit"=false]')
+        dx, dz, facing = RING[-1]
+        s.cmd(f'setblock {20 + dx} -60 {dz} end_portal_frame ["minecraft:cardinal_direction"="{facing}","end_portal_eye_bit"=true]')
+        time.sleep(2)
+        s.mark('eye')
+        s.order(PLAYER, 'select 0')
+        s.order(PLAYER, 'use-on 20 -60 2 1')
+        time.sleep(3)
+        print('ring filled:', block_at(s, 'overworld', 20, -60, 0), block_at(s, 'overworld', 21, -60, 1), flush=True)
+
+        def enter_end(label: str, look: str = '180 0') -> None:
+            s.mark(label)
+            s.cmd(f'execute as {PLAYER} in overworld run tp @s 20.5 -59 0.5 {look}')
+            time.sleep(8)
+            print(label, 'player', where(s, f'@a[name={PLAYER}]'), flush=True)
+            print('   ', platform(s), flush=True)
+
+        enter_end('first')
+        run = IN['the_end']
+        s.cmd(f'{run}setblock 98 48 -2 air', f'{run}setblock 102 48 2 dirt', f'{run}setblock 98 49 0 stone', f'{run}setblock 98 51 0 stone',
+              f'{run}setblock 98 52 0 stone', f'{run}setblock 99 49 2 chest')
+        s.cmd(f'execute as {PLAYER} in overworld run tp @s 20.5 -60 4.5')
+        time.sleep(4)
+        enter_end('second', '45 20')
+        s.cmd(f'execute as {PLAYER} in overworld run tp @s 20.5 -60 4.5')
+        time.sleep(3)
+        s.mark('cow')
+        s.cmd('summon cow through 20 -59 0')
+        time.sleep(3)
+        print('a cow through the portal', where(s, '@e[name=through]'), flush=True)
+        # The dragon dies by command; the exit portal opens.
+        enter_end('third')
+        s.load('the_end', 0, 0, 4)
+        time.sleep(5)
+        print('dragon', where(s, '@e[type=ender_dragon]'), flush=True)
+        s.mark('dragon-dies')
+        s.cmd('kill @e[type=ender_dragon]')
+        time.sleep(25)
+        top = next((y for y in range(75, 50, -1) if 'nd Portal' in block_at(s, 'the_end', 1, y, 0)), None)
+        print('exit portal at y', top, flush=True)
+        if top is None:
+            return
+        for label, before in (('exit-1', []), ('exit-2', []), ('exit-spawnpoint', [f'spawnpoint {PLAYER} 8 -60 8'])):
+            s.cmd(*before, f'execute as {PLAYER} in the_end run tp @s 6.5 {top + 1} 0.5')
+            time.sleep(4)
+            s.mark(label)
+            s.cmd(f'execute as {PLAYER} in the_end run tp @s 1.5 {top} 0.5')
+            time.sleep(6)
+            print(label, 'before the credits end', where(s, f'@a[name={PLAYER}]'), flush=True)
+            s.mark(f'{label}-credits-done')
+            s.order(PLAYER, 'credits-done')
+            time.sleep(6)
+            print(label, 'after', where(s, f'@a[name={PLAYER}]'), flush=True)
+
+
 def idle(args: argparse.Namespace) -> None:
     """A ticking area in the Nether and the End with nobody there, and after a
     restart with nobody online (Q19): how far a cow walks, and how many of 64
@@ -1128,22 +1265,17 @@ def idle(args: argparse.Namespace) -> None:
             run = IN[dimension]
             s.cmd(f'{run}setblock {x} {y + 3} {z} hopper', f'{run}setblock {x} {y + 2} {z} hopper ["facing_direction"=0]',
                   f'{run}setblock {x} {y + 1} {z} chest', f'{run}replaceitem block {x} {y + 3} {z} slot.container 0 dirt 64',
-                  f'{run}summon cow walker {x + 3} {y + 1} {z + 3}', f'{run}summon chicken chick {x - 3} {y + 1} {z - 3} minecraft:entity_born')
+                  f'{run}summon cow walker_{dimension} {x + 3} {y + 1} {z + 3}', f'{run}summon chicken chick {x - 3} {y + 1} {z - 3} minecraft:entity_born')
         for _ in range(3):
             for dimension in PLATE:
-                print(dimension, 'cow', where(s, f'@e[type=cow,{near(dimension)}]'), flush=True)
+                print(dimension, 'cow', where(s, f'@e[name=walker_{dimension}]'), flush=True)
             time.sleep(8)
         out = s.out
     with Session('idle-restarted', world_from=out / 'world', snapshot=True) as s:
         for _ in range(3):
             for dimension in PLATE:
-                print('nobody online:', dimension, 'cow', where(s, f'@e[type=cow,{near(dimension)}]'), flush=True)
+                print('nobody online:', dimension, 'cow', where(s, f'@e[name=walker_{dimension}]'), flush=True)
             time.sleep(8)
-
-
-def near(dimension: str) -> str:
-    x, y, z = PLATE[dimension]
-    return f'x={x},y={y},z={z},r=30'
 
 
 def pillars(args: argparse.Namespace) -> None:
@@ -1220,12 +1352,16 @@ def main() -> int:
                       'links': links, 'builds': builds, 'places': places,
                       'waits': waits, 'bubbles': bubbles, 'pearl': pearl,
                       'rules': rules, 'water': water,
-                      'elsewhere': elsewhere, 'idle': idle}.items():
+                      'elsewhere': elsewhere, 'spawning': spawning, 'end': end, 'idle': idle}.items():
         command = commands.add_parser(name, help=run.__doc__)
         command.add_argument('--out', type=Path)
         if run is builds:
             command.add_argument('--part', type=lambda text: tuple(map(int, text.split(':'))), default=(0, len(BUILDS)),
                                  help='FIRST:COUNT of the spots')
+        if run is end:
+            command.add_argument('--old', action='store_true', help='a client that skips refused sub-chunks')
+        if run is spawning:
+            command.add_argument('--minutes', type=float, default=10)
         if run is pearl:
             command.add_argument('--what', choices=['all', 'nether'], default='all')
         if run is waits:
