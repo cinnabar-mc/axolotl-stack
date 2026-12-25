@@ -15,6 +15,7 @@
 //! | `mobevents` | [`MobEvents`] | restored |
 //! | `tickingarea_<uuid>` | [`TickingAreas`] | restored, in key order |
 //! | `structuretemplate_<name>` | [`Structures`] (`disk` saves) | restored |
+//! | `map_<id>` | [`Maps`] | restored; only maps that changed are written |
 //! | `WorldClocks` | [`WorldTime`] | written with the clock; other clocks kept |
 //!
 //! Every other `level.dat` field and every other record is kept as it was,
@@ -22,7 +23,7 @@
 //!
 //! Corrupt data is never replaced: an unreadable `level.dat`, `scoreboard`,
 //! `mobevents` or `WorldClocks` stops the server before it runs, and an
-//! unreadable ticking area or structure record is skipped with a warning
+//! unreadable ticking area, structure or map record is skipped with a warning
 //! and left on disk (unastar writes and deletes only records it loaded or
 //! made).
 
@@ -36,6 +37,7 @@ use unastar_data::game_rules::GameRuleValue;
 use crate::command::exec::{MobEvents, StructureTemplate, Structures, TickingArea, TickingAreas};
 use crate::ecs::resources::TickCounter;
 use crate::registry::BlockRegistry;
+use crate::server::game::maps::{Maps, UnsavedMaps};
 use crate::storage::StorageError;
 use crate::storage::level::dat::{LevelDat, LevelDatError, NewWorld, UNSET_SPAWN_Y};
 use crate::storage::level::nbt::Tag;
@@ -99,6 +101,7 @@ pub struct LoadedLevel {
     mob_events: Option<StoredMobEvents>,
     areas: Vec<(String, StoredTickingArea)>,
     structures: Vec<(String, StoredStructure)>,
+    maps: Vec<RawRecord>,
 }
 
 /// What a new world's level.dat says, from the configuration: BDS's flat
@@ -199,6 +202,7 @@ fn decode(
         mob_events: None,
         areas: Vec::new(),
         structures: Vec::new(),
+        maps: Vec::new(),
     };
     let single = |key: &[u8], error: RecordError| LevelDataError::Record {
         key: key_text(key),
@@ -246,6 +250,7 @@ fn decode(
                     ),
                 }
             }
+            _ if key.starts_with(records::MAP_PREFIX) => loaded.maps.push((key, value)),
             _ => {}
         }
     }
@@ -370,6 +375,7 @@ impl LoadedLevel {
         world.insert_resource(Structures {
             templates: structures,
         });
+        world.get_resource_or_init::<Maps>().load(self.maps);
         publish(world);
         world.insert_resource(LevelStorage {
             owned,
@@ -407,6 +413,8 @@ pub struct LevelSave {
     level_name: String,
     puts: Vec<RawRecord>,
     deletes: Vec<Vec<u8>>,
+    /// Encoded only when the save is written: 64 KB each.
+    maps: UnsavedMaps,
 }
 
 /// Takes the level data from the world for a save; `None` when the world
@@ -448,6 +456,10 @@ pub fn capture(world: &mut World) -> Option<LevelSave> {
                 .map(|id| records::StoredIdentity::Entity(id.0))
         })
     });
+    let maps = world
+        .get_resource::<Maps>()
+        .map(Maps::unsaved)
+        .unwrap_or_default();
     let mut storage = world.get_resource_mut::<LevelStorage>()?;
 
     let dat = &mut storage.dat;
@@ -527,6 +539,7 @@ pub fn capture(world: &mut World) -> Option<LevelSave> {
         level_name,
         puts,
         deletes,
+        maps,
     })
 }
 
@@ -538,9 +551,11 @@ impl LevelSave {
         tokio::task::spawn_blocking(move || files.write(&dat, &name))
             .await
             .map_err(|e| LevelDataError::Invalid(format!("join error: {e}")))??;
-        self.records
-            .save_level_records(self.puts, self.deletes)
-            .await?;
+        let maps = self.maps;
+        let mut puts = self.puts;
+        puts.extend(maps.records());
+        self.records.save_level_records(puts, self.deletes).await?;
+        maps.saved();
         Ok(())
     }
 }

@@ -183,6 +183,11 @@ pub(crate) fn used(world: &mut World, player: Entity, pos: IVec3, face: u8) -> O
     }
 }
 
+/// What the item frame at `pos` shows.
+pub(crate) fn framed_item(world: &World, pos: IVec3) -> Option<ItemStack> {
+    frame::item(world, pos)
+}
+
 /// `player` starts to break the block at `pos`: whether something came off it
 /// instead (that hit does not begin to break the block).
 pub(crate) fn punched(world: &mut World, player: Entity, pos: IVec3) -> bool {

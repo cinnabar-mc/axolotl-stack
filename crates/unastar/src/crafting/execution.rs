@@ -3,7 +3,7 @@
 //! Compile after the item registry and CraftingCatalog freeze. Matching uses
 //! only numeric item identities and bounded stack storage; this module never
 //! mutates containers or allocates stack network IDs. Of the multi recipes only
-//! [`super::copying`] is implemented.
+//! [`super::copying`] and the maps of the cartography table are implemented.
 //! Smithing recipes match the smithing table's three slots instead of a grid.
 //! The request engine owns consumption, output placement and transaction order.
 
@@ -17,6 +17,7 @@ use unastar_rules::molang::eval::{self, MolangContext, Value};
 use unastar_rules::molang::{self, BuiltinQuery, Expr, QueryContext, QueryId, QueryRegistry};
 
 use unastar_data::stations::StationKind;
+use uuid::{Uuid, uuid};
 
 use super::CraftingCatalog;
 use super::copying::Copying;
@@ -25,6 +26,16 @@ use crate::registry::ItemRegistry;
 use crate::registry::item::ItemEntry;
 
 const MAX_CELLS: usize = 9;
+
+/// The multi recipes that zoom a map out, copy it, show its players and lock
+/// it at the cartography table (UUIDs: public reference). What they make is
+/// worked out in `crate::server::game::maps::items`.
+const MAP_RECIPES: [Uuid; 4] = [
+    uuid!("8b36268c-1829-483c-a0f1-993b7156a8f2"),
+    uuid!("442d85ed-8272-4543-a6f1-418f90ded05d"),
+    uuid!("98c84b38-1085-46bd-b1ce-dd38c159e6cc"),
+    uuid!("602234e4-cac1-4353-8bb7-b1ebff70024b"),
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GridSize {
@@ -297,6 +308,8 @@ pub struct CraftingExecutor {
     non_grid: HashSet<u32>,
     /// The multi recipes that copy a book or a banner.
     copying: HashMap<u32, Copying>,
+    /// The multi recipes for filled maps at the cartography table.
+    maps: HashSet<u32>,
 }
 
 /// The advertised parts of a grid recipe.
@@ -314,6 +327,7 @@ impl CraftingExecutor {
             smithing: HashMap::new(),
             non_grid: HashSet::new(),
             copying: HashMap::new(),
+            maps: HashSet::new(),
         };
         for recipe in &packet.shaped_recipes {
             let id = recipe.net_id.raw_id;
@@ -398,6 +412,9 @@ impl CraftingExecutor {
             let id = recipe.net_id.raw_id;
             executor.check_id(catalog, id)?;
             executor.non_grid.insert(id);
+            if MAP_RECIPES.contains(&recipe.multi_recipe_uuid) {
+                executor.maps.insert(id);
+            }
             if let Some(copying) = Copying::of(recipe.multi_recipe_uuid, items) {
                 executor.copying.insert(id, copying);
             }
@@ -464,6 +481,12 @@ impl CraftingExecutor {
     /// The station grid recipe `net_id` is advertised for.
     pub fn station(&self, net_id: u32) -> Result<Option<StationKind>, ValidationError> {
         self.recipe(net_id).map(|recipe| recipe.station)
+    }
+
+    /// Whether `net_id` is one of the recipes for filled maps at the
+    /// cartography table.
+    pub fn is_map_recipe(&self, net_id: u32) -> bool {
+        self.maps.contains(&net_id)
     }
 
     /// The copying recipe `net_id` is, if it is one.

@@ -8,6 +8,7 @@
 //! | `mobevents` | `events_enabled` and one byte per mob event id |
 //! | `tickingarea_<uuid>` | one area: `Dimension`, `IsCircle`, `MinX`/`MinZ`/`MaxX`/`MaxZ` (block coordinates of the first and last chunk), `Name`, `Preload` (written only when set) |
 //! | `structuretemplate_<name>` | a structure saved in `disk` mode: `format_version` 2, `size`, `structure` (`block_indices`, `entities`, `palette.default`), `structure_world_origin` |
+//! | `map_<id>` | a map: its place, scale and pixels (`crate::server::game::maps::record`; fields by public reference, not measured) |
 //! | `WorldClocks` | `clocks`: `Name`, `Time` (the clock as an int), `IsPaused` |
 //!
 //! Decoders accept exactly the fields BDS writes and fail on anything else:
@@ -20,11 +21,12 @@ pub const MOB_EVENTS_KEY: &[u8] = b"mobevents";
 pub const WORLD_CLOCKS_KEY: &[u8] = b"WorldClocks";
 pub const TICKING_AREA_PREFIX: &[u8] = b"tickingarea_";
 pub const STRUCTURE_PREFIX: &[u8] = b"structuretemplate_";
+pub const MAP_PREFIX: &[u8] = b"map_";
 
 /// Keys of the single records unastar reads and writes.
 pub const SINGLE_KEYS: [&[u8]; 3] = [SCOREBOARD_KEY, MOB_EVENTS_KEY, WORLD_CLOCKS_KEY];
 /// Key prefixes of the record families unastar reads and writes.
-pub const PREFIXES: [&[u8]; 2] = [TICKING_AREA_PREFIX, STRUCTURE_PREFIX];
+pub const PREFIXES: [&[u8]; 3] = [TICKING_AREA_PREFIX, STRUCTURE_PREFIX, MAP_PREFIX];
 
 /// Whether `key` is one of the level-data records unastar keeps.
 pub fn is_level_record(key: &[u8]) -> bool {

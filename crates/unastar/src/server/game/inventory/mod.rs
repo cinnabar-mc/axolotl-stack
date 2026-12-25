@@ -78,6 +78,7 @@ pub(crate) mod test_support {
             rules: &STATION_RULES,
             levels,
             offered: None,
+            maps: None,
         }
     }
 
@@ -161,6 +162,7 @@ pub type InventorySystemState = SystemState<(
     Res<'static, super::types::ServerConfigResource>,
     Query<'static, 'static, PlayerInventory>,
     ResMut<'static, InventoryEvents>,
+    Option<Res<'static, super::maps::Maps>>,
 )>;
 
 /// Exclusive PacketApplySet system. A complete request validates before its
@@ -221,7 +223,7 @@ pub fn apply_inventory(world: &mut World, state: &mut InventorySystemState) {
         let mut drops = Vec::new();
         let mut handled = None;
         {
-            let (items, crafting, rules, world_template, config, mut players, mut events) =
+            let (items, crafting, rules, world_template, config, mut players, mut events, maps) =
                 state.get_mut(world);
             let block_ids = config.0.block_network_ids;
             match action {
@@ -232,6 +234,7 @@ pub fn apply_inventory(world: &mut World, state: &mut InventorySystemState) {
                             &items.0,
                             &crafting.0,
                             &rules,
+                            maps.as_deref(),
                             &locked_recipes,
                             &world_template,
                             block_ids,
@@ -396,6 +399,7 @@ fn handle_item_stack_request(
     items: &ItemRegistry,
     crafting: &crate::crafting::execution::CraftingExecutor,
     rules: &stations::StationRules,
+    maps: Option<&super::maps::Maps>,
     locked_recipes: &[u32],
     world_template: &super::types::ServerWorldTemplate,
     block_ids: BlockNetworkIds,
@@ -419,6 +423,7 @@ fn handle_item_stack_request(
             offered: player
                 .enchanting
                 .and_then(|enchanting| enchanting.offered()),
+            maps,
         },
         locked_recipes,
     };

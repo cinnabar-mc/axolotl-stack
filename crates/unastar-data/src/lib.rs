@@ -34,6 +34,7 @@ pub mod lang;
 pub mod light;
 pub mod liquids;
 pub mod loot;
+pub mod map_colors;
 pub mod melee;
 pub mod motion;
 pub mod pack_manifest;

@@ -40,6 +40,7 @@ mod join_data;
 pub mod jukebox;
 pub(crate) mod liquids;
 mod loot;
+pub(crate) mod maps;
 pub(crate) mod mending;
 mod mining;
 mod movement;
@@ -554,6 +555,7 @@ impl GameServer {
         ecs.world_mut()
             .add_observer(jukebox::drop_record_when_replaced);
         utility::install(ecs.world_mut());
+        maps::install(ecs.world_mut());
         ecs.world_mut().init_resource::<fire::FireTicks>();
         ecs.world_mut().init_resource::<fire::FireRandom>();
         ecs.world_mut().add_observer(fire::note_fire);
@@ -839,6 +841,9 @@ impl GameServer {
                 .after(containers::tick_block_containers)
                 .before(block_use::tick_scheduled_blocks),
         );
+        // Held maps, and the maps players see (exclusive: reads chunks).
+        ecs.schedule_mut()
+            .add_systems(maps::tick.in_set(EntityLogicSet).after(utility::tick));
         // Pressed buttons popping back up (exclusive: edits chunks).
         ecs.schedule_mut().add_systems(
             block_use::tick_scheduled_blocks
