@@ -356,14 +356,14 @@ fn waits_go_on_with_what_was_left() {
         set(&mut live, [3, 0, 3], button);
         let at = SITE + IVec3::new(3, 0, 3);
         crate::server::game::scheduled::schedule(live.world(), at, 20);
-        set(&mut live, [20, 0, 3], "water");
+        set(&mut live, [20, 0, 15], "water");
         let mut done = [0; 2];
         for tick in 1..=30 {
             live.tick().await;
             if !bit(&mut live, [3, 0, 3], "button_pressed_bit") && done[0] == 0 {
                 done[0] = tick;
             }
-            if name(&mut live, [21, 0, 3]) == "water" && done[1] == 0 {
+            if name(&mut live, [21, 0, 15]) == "water" && done[1] == 0 {
                 done[1] = tick;
             }
             if stops.contains(&tick) {
