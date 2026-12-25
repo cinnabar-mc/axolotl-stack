@@ -12,8 +12,8 @@ use unastar_data::actor_components::body::ActorDamageCause;
 
 use super::facets::{Arena, SURFACE, arena, block, floor};
 use crate::entity::components::{
-    ActiveEffect, AirSupply, EffectType, GameMode, Health, OnGround, PhysicsBody, Position,
-    RuntimeId, Velocity,
+    ActiveEffect, AirSupply, EffectType, Effects, GameMode, Health, OnGround, PhysicsBody,
+    Position, RuntimeId, Velocity,
 };
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::effects;
@@ -33,7 +33,13 @@ const GROUND: DVec3 = DVec3::new(0.5, SURFACE, 0.5);
 
 /// Every spawnable mob with `minecraft:breathable`, and whether its vanilla
 /// definition lets it breathe water.
-const BREATHERS: [(&str, bool); 35] = [
+const BREATHERS: [(&str, bool); 76] = [
+    ("minecraft:sulfur_cube", false),
+    ("minecraft:allay", false),
+    ("minecraft:ravager", false),
+    ("minecraft:fox", false),
+    ("minecraft:panda", false),
+    ("minecraft:sniffer", false),
     ("minecraft:bogged", true),
     ("minecraft:cave_spider", false),
     ("minecraft:creeper", false),
@@ -44,13 +50,16 @@ const BREATHERS: [(&str, bool); 35] = [
     ("minecraft:husk", true),
     ("minecraft:magma_cube", false),
     ("minecraft:parched", true),
+    ("minecraft:parrot", false),
     ("minecraft:piglin", false),
+    ("minecraft:phantom", true),
     ("minecraft:piglin_brute", false),
     ("minecraft:silverfish", false),
     ("minecraft:skeleton", true),
     ("minecraft:slime", false),
     ("minecraft:spider", false),
     ("minecraft:stray", true),
+    ("minecraft:warden", false),
     ("minecraft:wither_skeleton", true),
     ("minecraft:zoglin", true),
     ("minecraft:zombie", true),
@@ -63,17 +72,54 @@ const BREATHERS: [(&str, bool); 35] = [
     ("minecraft:pig", false),
     ("minecraft:polar_bear", false),
     ("minecraft:sheep", false),
+    ("minecraft:villager_v2", false),
+    ("minecraft:wandering_trader", false),
     ("minecraft:cod", true),
     ("minecraft:salmon", true),
     ("minecraft:tropicalfish", true),
     ("minecraft:pufferfish", true),
     ("minecraft:squid", true),
     ("minecraft:glow_squid", true),
+    ("minecraft:evocation_illager", false),
+    ("minecraft:pillager", false),
+    ("minecraft:vindicator", false),
+    ("minecraft:witch", false),
+    ("minecraft:armadillo", false),
+    ("minecraft:cat", false),
+    ("minecraft:goat", false),
+    ("minecraft:ocelot", false),
+    ("minecraft:rabbit", false),
+    ("minecraft:wolf", false),
+    ("minecraft:ghast", false),
+    ("minecraft:snow_golem", false),
+    ("minecraft:wither", true),
+    ("minecraft:breeze", false),
+    ("minecraft:axolotl", true),
+    ("minecraft:turtle", true),
+    ("minecraft:frog", true),
+    ("minecraft:guardian", true),
+    ("minecraft:elder_guardian", true),
+    ("minecraft:nautilus", true),
+    ("minecraft:zombie_nautilus", true),
+    ("minecraft:camel", false),
+    ("minecraft:camel_husk", true),
+    ("minecraft:llama", false),
+    ("minecraft:trader_llama", false),
+    ("minecraft:horse", false),
+    ("minecraft:donkey", false),
+    ("minecraft:mule", false),
+    ("minecraft:zombie_horse", true),
+    ("minecraft:skeleton_horse", true),
 ];
 
 /// Every spawnable mob with `minecraft:can_climb` that collides with blocks
 /// (the vex flies through them).
-const CLIMBERS: [&str; 26] = [
+const CLIMBERS: [&str; 53] = [
+    "minecraft:copper_golem",
+    "minecraft:sulfur_cube",
+    "minecraft:fox",
+    "minecraft:panda",
+    "minecraft:sniffer",
     "minecraft:bogged",
     "minecraft:cave_spider",
     "minecraft:creeper",
@@ -89,6 +135,7 @@ const CLIMBERS: [&str; 26] = [
     "minecraft:slime",
     "minecraft:spider",
     "minecraft:stray",
+    "minecraft:warden",
     "minecraft:wither_skeleton",
     "minecraft:zoglin",
     "minecraft:zombie",
@@ -100,6 +147,27 @@ const CLIMBERS: [&str; 26] = [
     "minecraft:pig",
     "minecraft:polar_bear",
     "minecraft:sheep",
+    "minecraft:squid",
+    "minecraft:glow_squid",
+    "minecraft:evocation_illager",
+    "minecraft:witch",
+    "minecraft:armadillo",
+    "minecraft:cat",
+    "minecraft:goat",
+    "minecraft:ocelot",
+    "minecraft:rabbit",
+    "minecraft:wolf",
+    "minecraft:blaze",
+    "minecraft:snow_golem",
+    "minecraft:iron_golem",
+    "minecraft:villager_v2",
+    "minecraft:wandering_trader",
+    "minecraft:wither",
+    "minecraft:breeze",
+    "minecraft:creaking",
+    "minecraft:dolphin",
+    "minecraft:camel",
+    "minecraft:camel_husk",
 ];
 
 /// An adult of `identifier` that neither thinks nor teleports.
@@ -145,9 +213,9 @@ fn pool(seed: u64) -> Arena {
     })
 }
 
-/// The column of `name` at the mob's place, y 64 to 66.
+/// The column of `name` at the mob's place, up over the ghast's eyes.
 fn bury(a: &mut Arena, name: &str) {
-    for y in 64..=66 {
+    for y in 64..=67 {
         a.set_block(IVec3::new(0, y, 0), name);
     }
 }
@@ -214,8 +282,8 @@ fn every_mob_breathes_or_drowns_under_water_by_its_definition() {
             Some(ActorDamageCause::Drowning),
             "{identifier}"
         );
-        // Water itself hurts the enderman, under the same hurt timer.
-        if identifier != "minecraft:enderman" {
+        // Water itself hurts these two, under the same hurt timer.
+        if !["minecraft:enderman", "minecraft:snow_golem"].contains(&identifier) {
             let taken = before - health(world, mob);
             assert_eq!(taken, 2.0f32.min(before), "{identifier}");
         }
@@ -628,6 +696,8 @@ fn only_light_and_booted_mobs_stand_on_powder_snow() {
     for (identifier, boots, stands) in [
         ("minecraft:endermite", None, true),
         ("minecraft:silverfish", None, true),
+        ("minecraft:rabbit", None, true),
+        ("minecraft:fox", None, true),
         ("minecraft:cow", None, false),
         ("minecraft:zombie", Some("minecraft:iron_boots"), false),
         ("minecraft:zombie", Some("minecraft:leather_boots"), true),
@@ -768,9 +838,13 @@ fn frozen_mobs_are_hurt_unless_immune_or_in_leather() {
     for (identifier, chest, damage) in [
         ("minecraft:pig", None, Some(1.0)),
         ("minecraft:magma_cube", None, Some(5.0)),
+        ("minecraft:strider", None, Some(5.0)),
+        ("minecraft:blaze", None, Some(5.0)),
+        ("minecraft:snow_golem", None, None),
         ("minecraft:skeleton", None, None),
         ("minecraft:stray", None, None),
         ("minecraft:polar_bear", None, None),
+        ("minecraft:creaking", None, None),
         (
             "minecraft:zombie",
             Some("minecraft:iron_chestplate"),
@@ -855,6 +929,108 @@ fn a_mob_moving_in_a_sweet_berry_bush_is_pricked() {
         world.get::<LastHurt>(cow).map(|hurt| hurt.cause),
         Some(ActorDamageCause::Contact)
     );
+}
+
+/// Cacti, burning campfires, wither roses and magma act on a mob as on a
+/// player; magma spares what is immune to fire, campfires do not.
+#[test]
+fn blocks_that_hurt_players_hurt_mobs() {
+    use ActorDamageCause as Cause;
+    let feet = IVec3::new(0, 64, 0);
+    for (name, at, identifier, cause) in [
+        (
+            "minecraft:cactus",
+            feet,
+            "minecraft:cow",
+            Some(Cause::Contact),
+        ),
+        (
+            "minecraft:campfire",
+            feet,
+            "minecraft:cow",
+            Some(Cause::Campfire),
+        ),
+        (
+            "minecraft:soul_campfire",
+            feet,
+            "minecraft:cow",
+            Some(Cause::SoulCampfire),
+        ),
+        (
+            "minecraft:campfire",
+            feet,
+            "minecraft:blaze",
+            Some(Cause::Campfire),
+        ),
+        (
+            "minecraft:magma",
+            feet - IVec3::Y,
+            "minecraft:cow",
+            Some(Cause::Magma),
+        ),
+        ("minecraft:magma", feet - IVec3::Y, "minecraft:blaze", None),
+        ("minecraft:stone", feet - IVec3::Y, "minecraft:cow", None),
+    ] {
+        let mut a = floor(315, Difficulty::Normal, GameMode::Creative);
+        a.set_block(at, name);
+        // Beside the middle, where the cactus leaves a sixteenth of its cell.
+        let beside = match name {
+            "minecraft:cactus" => DVec3::new(-0.41, 64.0, 0.5),
+            _ => GROUND,
+        };
+        let mob = still(&mut a, identifier, beside);
+        if at == feet {
+            hold(&mut a, mob, beside, 45);
+        } else {
+            // A body held at rest never falls onto the block under it.
+            a.ticks(45);
+        }
+        let hurt = a.world().get::<LastHurt>(mob).map(|hurt| hurt.cause);
+        assert_eq!(hurt, cause, "{identifier} and {name}");
+    }
+}
+
+#[test]
+fn a_wither_rose_withers_mobs_but_not_on_peaceful() {
+    for (difficulty, withers) in [(Difficulty::Easy, true), (Difficulty::Peaceful, false)] {
+        let mut a = floor(317, difficulty, GameMode::Creative);
+        a.set_block(IVec3::new(0, 64, 0), "minecraft:wither_rose");
+        let cow = still(&mut a, "minecraft:cow", GROUND);
+        hold(&mut a, cow, GROUND, 3);
+        let effects = a.world().get::<Effects>(cow);
+        let withered = effects.is_some_and(|effects| effects.has(EffectType::WITHER));
+        assert_eq!(withered, withers, "{difficulty:?}");
+    }
+}
+
+/// A campfire that was put out hurts nobody.
+#[test]
+fn a_campfire_that_does_not_burn_spares_mobs() {
+    let campfire = BlockRegistry::vanilla()
+        .get_by_name("minecraft:campfire")
+        .unwrap();
+    let out = campfire
+        .with_state_value(
+            campfire.default_state_id,
+            "extinguished",
+            StateValue::Byte(1),
+        )
+        .unwrap();
+    let grass = block("minecraft:grass_block");
+    let mut a = arena(
+        316,
+        Difficulty::Normal,
+        GameMode::Creative,
+        move |pos| match pos.y {
+            63 => Some(grass),
+            64 => Some(out),
+            _ => None,
+        },
+    );
+    let cow = still(&mut a, "minecraft:cow", GROUND);
+    let before = health(a.world(), cow);
+    hold(&mut a, cow, GROUND, 20);
+    assert_eq!(health(a.world(), cow), before);
 }
 
 /// The ground steps a tempted `identifier` makes toward a player holding
@@ -1066,4 +1242,26 @@ fn a_spider_leaps_when_it_takes_its_target_in_mid_air() {
         chased |= a.world().get::<AttackTarget>(spider).is_some();
     }
     assert!(chased, "the spider never took the player");
+}
+
+/// Powder snow puts a burning mob out and melts under it, unless mobs may not
+/// change the world.
+#[test]
+fn a_burning_mob_goes_out_in_powder_snow_and_melts_it() {
+    use crate::entity::mob::combat::fire::{ignite, is_burning};
+    use crate::entity::systems::BlockSource;
+    use crate::world::rules::GameRules;
+    for griefing in [true, false] {
+        let mut a = floor(3, Difficulty::Normal, GameMode::Creative);
+        a.world().resource_mut::<GameRules>().mob_griefing = griefing;
+        bury(&mut a, "minecraft:powder_snow");
+        let pig = still(&mut a, "minecraft:pig", GROUND);
+        ignite(a.world(), pig, 200);
+        assert!(is_burning(a.world(), pig));
+        hold(&mut a, pig, GROUND, 2);
+        assert!(!is_burning(a.world(), pig));
+        let left = a.world().block_at(IVec3::new(0, 64, 0));
+        let snow = left == Some(block("minecraft:powder_snow"));
+        assert_eq!(snow, !griefing);
+    }
 }

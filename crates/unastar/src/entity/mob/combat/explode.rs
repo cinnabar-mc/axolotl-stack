@@ -8,8 +8,10 @@
 //! a TNT primed at tick t at t + 81 ([`Fuse`]).
 
 use bevy_ecs::prelude::*;
+use glam::DVec3;
 use jolyne::valentine::actor_data_i_ds as ids;
 use jolyne::valentine::actor_flags;
+use unastar_data::actor_identifiers::ActorType;
 
 use crate::entity::components::{PhysicsBody, Player, Position};
 use crate::entity::definition::components::RawCollisionBox;
@@ -21,7 +23,8 @@ use crate::entity::mob::net::network::MobNetState;
 use crate::entity::mob::state::Dead;
 use crate::entity::projectile::ProjectileFlight;
 use crate::server::game::explosion::{
-    Blast, BlastSource, Igniter, PRIMED_TNT, blast_centre, damage_centre, explode, in_water,
+    Blast, BlastSource, CREEPER_DAMAGE_HEIGHT, Igniter, PRIMED_TNT, blast_centre, damage_centre,
+    explode, in_water,
 };
 
 /// A lit fuse's actor, whether it is dead, and its spawn-tick state.
@@ -70,6 +73,12 @@ pub(crate) fn explode_actor(world: &mut World, actor: Entity) {
     let at_feet = world
         .get::<MobKind>(actor)
         .is_some_and(|kind| kind.0.native.explodes_at_feet);
+    // So does a crystal, whose distances are measured from its middle all the same
+    // (BDS 1.26.51: the place its explosion is sent with, and what dragons lost to
+    // it, `entity/dragon/testdata/bds-1.26.51-crystal-loss.json`).
+    let crystal = world
+        .get::<MobKind>(actor)
+        .is_some_and(|kind| kind.0.actor_type == ActorType::EnderCrystal);
     // A projectile has no physics body, only its collision box.
     let height = world
         .get::<PhysicsBody>(actor)
@@ -94,9 +103,10 @@ pub(crate) fn explode_actor(world: &mut World, actor: Entity) {
         .unwrap_or_default();
     let tnt = world
         .get::<MobKind>(actor)
-        .is_some_and(|kind| kind.0.actor_type == PRIMED_TNT);
+        .is_some_and(|kind| matches!(kind.0.actor_type, PRIMED_TNT | ActorType::TntMinecart));
     // A TNT keeps every drop unless `tntExplosionDropDecay` is on; every
-    // other explosion keeps one in its power.
+    // other explosion keeps one in its power. A TNT minecart does as TNT
+    // (provisional: the rule's published text).
     let drop_chance = if tnt && !rules.tnt_explosion_drop_decay {
         1.0
     } else {
@@ -117,13 +127,16 @@ pub(crate) fn explode_actor(world: &mut World, actor: Entity) {
     };
     let griefing = rules.mob_griefing;
     let blast = Blast {
-        centre: if at_feet {
+        centre: if at_feet || crystal {
             feet
         } else {
             blast_centre(feet, height)
         },
-        // Measured on TNT; a creeper's damage was never captured.
-        damage_centre: damage_centre(feet, height),
+        damage_centre: if at_feet {
+            feet + DVec3::Y * CREEPER_DAMAGE_HEIGHT
+        } else {
+            damage_centre(feet, height)
+        },
         power: config.power,
         source: Some(source),
         breaks_blocks: config.breaks_blocks && (!config.destroy_affected_by_griefing || griefing),
@@ -134,6 +147,7 @@ pub(crate) fn explode_actor(world: &mut World, actor: Entity) {
         drop_chance,
         sound: config.sound.clone(),
     };
-    world.despawn(actor);
+    // It is there while it hurts: a player it kills is told what blew it up.
     explode(world, &blast);
+    world.despawn(actor);
 }

@@ -29,7 +29,7 @@ use crate::entity::mob::constants::{
 use crate::entity::mob::net::sound::level_event;
 use crate::entity::mob::state::Dead;
 use crate::registry::collision::Aabb;
-use crate::server::game::client_packets::permissions::may_hurt;
+use crate::server::game::client_packets::permissions::{may_affect, may_hurt};
 use crate::server::game::item_use::food::potion_effects;
 use crate::server::game::types::ItemRegistryResource;
 
@@ -45,6 +45,31 @@ pub fn splash_colour(data: i16) -> i32 {
         .and_then(|index| SPLASH_COLOURS.get(index))
         .copied()
         .unwrap_or(SPLASH_COLOURS[0])
+}
+
+/// Whether `thrower` may give `actor` a potion with `effects`: one that harms is an
+/// attack.
+pub(super) fn may_give(
+    world: &World,
+    thrower: Entity,
+    actor: Entity,
+    effects: &[(EffectType, u8, u32)],
+) -> bool {
+    let harms = effects.iter().any(|(effect, ..)| {
+        matches!(
+            *effect,
+            EffectType::INSTANT_DAMAGE
+                | EffectType::POISON
+                | EffectType::SLOWNESS
+                | EffectType::WEAKNESS
+                | EffectType::WITHER
+        )
+    });
+    if harms {
+        may_hurt(world, thrower, actor)
+    } else {
+        may_affect(world, thrower, actor)
+    }
 }
 
 /// How much of a splash potion reaches a player whose box is `distance`
@@ -117,8 +142,8 @@ pub(super) fn splash(
         };
         splashed.extend(factor.map(|factor| (mob, factor)));
     }
-    // Nobody else gets anything from a thrower who may not hurt them.
-    splashed.retain(|(actor, _)| owner.is_none_or(|owner| may_hurt(world, owner, *actor)));
+    // Nobody else gets anything from a thrower who may not touch them.
+    splashed.retain(|(actor, _)| owner.is_none_or(|owner| may_give(world, owner, *actor, effects)));
     for (actor, factor) in splashed {
         for &(effect, amplifier, duration) in effects {
             if matches!(
@@ -142,7 +167,8 @@ pub(super) fn splash(
 }
 
 /// `douse_fire`: a water potion puts out the fire in the block it broke in
-/// and in the four blocks beside it.
+/// and in the four blocks beside it, and wets the mobs that dry out around it
+/// (`mob::life::drying`).
 pub(super) fn douse_fire(world: &mut World, projectile: Entity, at: DVec3) {
     let potion = world
         .get::<ProjectilePotion>(projectile)
@@ -150,6 +176,7 @@ pub(super) fn douse_fire(world: &mut World, projectile: Entity, at: DVec3) {
     if potion != 0 {
         return;
     }
+    crate::entity::mob::life::drying::splash_water(world, at);
     let centre = at.floor().as_ivec3();
     for offset in [IVec3::ZERO, IVec3::X, IVec3::NEG_X, IVec3::Z, IVec3::NEG_Z] {
         crate::server::game::blocks::extinguish_fire(world, centre + offset);

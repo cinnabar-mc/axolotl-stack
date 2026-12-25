@@ -499,6 +499,39 @@ pub enum ScreenKind {
     Block(BlockScreen),
     /// A station's window (anvil, grindstone, enchanting table, ...).
     Station(StationScreen),
+    /// The trade screen of this mob (`server::game::trading`).
+    Trade(Entity),
+    /// What an actor carries: a mount's saddle, armour and chest, or the
+    /// chest of a minecart or boat (`mob::mounts::screen`).
+    Mount(MountScreen),
+    /// The editor of a command block or structure block, which holds no
+    /// items.
+    Editor(EditorKind),
+}
+
+/// The actor a window shows, as which screen, and how many slots it has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MountScreen {
+    pub mount: Entity,
+    pub screen: crate::entity::mob::components::storage::InventoryScreen,
+    pub slots: u8,
+}
+
+/// The blocks whose window is an editor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EditorKind {
+    CommandBlock,
+    StructureBlock,
+}
+
+impl EditorKind {
+    /// The `ContainerType` of its window.
+    pub const fn wire_type(self) -> u8 {
+        match self {
+            Self::StructureBlock => 14,
+            Self::CommandBlock => 16,
+        }
+    }
 }
 
 /// The container block a window shows: the clicked block, its kind and the

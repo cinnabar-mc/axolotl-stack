@@ -41,6 +41,7 @@ use unastar_data::{blocks, item_components, items};
 
 use super::block_update::tests::{describe, rows, state};
 use super::capture_replay::Replay;
+use super::operator_blocks::is_for_operators;
 use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::{
     DroppedItem, FallingBlock, GameMode, HeldSlot, MainInventory, Position, Rotation,
@@ -137,6 +138,8 @@ const UNMEASURED: &[(&[&str], &[&str])] = &[
     // On in the stack; what a click stores was not captured.
     (&["hanging"], &["suspicious_gravel", "suspicious_sand"]),
     (&["tip"], &["pale_hanging_moss"]),
+    // The light it stands in.
+    (&["redstone_signal"], &["daylight_detector"]),
 ];
 
 /// Properties a click can turn; a block with one needs a capture, a captured
@@ -941,6 +944,12 @@ fn as_described(item: &str) -> Vec<Click> {
         }
         // Where the water plants may go was not measured out of water.
         Stays::OnStone if in_water => Vec::new(),
+        // BDS leaves one on stone that `/setblock` put there, which is no click;
+        // a player needs clay or moss for it (public reference).
+        Stays::OnStone if item == "minecraft:small_dripleaf_block" => {
+            let clay = state("minecraft:clay", &json!({}));
+            vec![click("on clay", (IVec3::ZERO, clay), ON_TOP)]
+        }
         Stays::OnStone => vec![click("on stone", (IVec3::ZERO, stone), ON_TOP)],
     }
 }
@@ -1299,7 +1308,7 @@ impl Arena {
         for entity in left {
             world.despawn(entity);
         }
-        world.remove_resource::<super::block_use::ScheduledBlocks>();
+        world.remove_resource::<super::scheduled::ScheduledBlocks>();
         self.0.clear();
     }
 
@@ -1319,7 +1328,16 @@ impl Arena {
         *world.get_mut::<Position>(player).unwrap() = Position(eye);
         *world.get_mut::<Rotation>(player).unwrap() = Rotation::new(spot.yaw, spot.pitch);
         *world.get_mut::<HeldSlot>(player).unwrap() = HeldSlot(0);
-        *world.get_mut::<GameMode>(player).unwrap() = GameMode::Survival;
+        // Only an operator in creative may place these, and creative uses up
+        // nothing.
+        let creative = BlockRegistry::vanilla()
+            .get_by_name(item)
+            .is_some_and(|block| is_for_operators(block.block_id()));
+        *world.get_mut::<GameMode>(player).unwrap() = if creative {
+            GameMode::Creative
+        } else {
+            GameMode::Survival
+        };
         self.0.put(0, stack);
 
         let vec3 = |v: DVec3| Vec3 {
@@ -1361,7 +1379,7 @@ impl Arena {
             .0
             .item(0)
             .map_or(0, |stack| stack.count);
-        let want = click.count - u8::from(click.used);
+        let want = click.count - u8::from(click.used && !creative);
         if left != want {
             problems.push(format!("{left} left in the hand, want {want}"));
         }

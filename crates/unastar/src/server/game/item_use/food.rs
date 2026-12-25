@@ -31,6 +31,7 @@ use crate::entity::item_drop::EntityRandom;
 use crate::item::ItemStack;
 use crate::registry::item::ItemEntry;
 use crate::server::game::effects;
+use crate::server::game::vibration::{GameEvent, by_actor};
 
 /// A consumable item: how long it takes and what kind it is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -177,6 +178,11 @@ pub fn finish(world: &mut World, player: Entity, slot: u8, stack: &ItemStack, ki
     let Some(entry) = stack.item().cloned() else {
         return;
     };
+    let event = match kind {
+        ConsumeKind::Food => GameEvent::Eat,
+        _ => GameEvent::Drink,
+    };
+    by_actor(world, player, event);
     let components = entry.components().clone();
     let left_over = match (kind, components.food.as_ref()) {
         (ConsumeKind::Food, Some(food)) => food.using_converts_to.clone(),

@@ -34,19 +34,18 @@ pub fn run(ctx: &mut CommandContext<'_>, args: XpArgs) -> CommandResult {
     };
     let players = ctx.players(player.as_ref())?;
     for &player in &players {
-        let mut experience = ctx
-            .world
-            .get::<Experience>(player)
-            .cloned()
-            .unwrap_or_default();
-        let level = experience.level;
-        change.apply(&mut experience);
-        send_attributes(
-            ctx.world,
-            player,
-            experience_changes(&experience, experience.level != level),
-        );
-        ctx.world.entity_mut(player).insert(experience);
+        ctx.at(player, |world, player| {
+            let mut experience = world.get::<Experience>(player).cloned().unwrap_or_default();
+            let level = experience.level;
+            change.apply(&mut experience);
+            send_attributes(
+                world,
+                player,
+                experience_changes(&experience, experience.level != level),
+            );
+            world.entity_mut(player).insert(experience);
+            crate::entity::xp_orb::hear_level_up(world, player, level);
+        });
     }
     // Measured: one message naming every player, counting each.
     let names = ctx.names(&players);

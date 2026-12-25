@@ -81,8 +81,9 @@ impl<'a, B: BlockSource> Sight<'a, B> {
         }
     }
 
-    /// Whether the segment `from`–`to` passes no block collision box, as
-    /// [`can_see`](crate::entity::mob::ai::sensing::can_see) tells it.
+    /// Whether the segment `from`–`to` passes no block collision box. Unlike
+    /// a mob's sight ([`can_see`](crate::entity::mob::ai::sensing::can_see))
+    /// it stops at a fence's whole box, 1.5 blocks tall.
     pub(crate) fn clear(&mut self, from: DVec3, to: DVec3) -> bool {
         let delta = to - from;
         segment_clear(from, to, |cell| self.blocks_line(cell, from, delta))

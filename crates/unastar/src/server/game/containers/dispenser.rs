@@ -9,33 +9,41 @@
 //!   the facing and 0.2 up, scattered.
 //! - Arrows and thrown items fly ([`launch_dispensed`]) with `LevelEvent` 1002.
 //! - A water bucket empties into the block in front, an empty one takes the
-//!   source back.
+//!   source back. A fish bucket empties its fish with the water.
 //! - A dropper moves the item into a container in front, without a sound.
 //!
 //! Not recorded, after public references: which slot fires (any filled one,
 //! equally likely), the clicks of a block that has nothing to fire or whose
 //! item cannot act here, and what TNT, flint and steel, bone meal, armour,
-//! firework rockets, and lava and powder snow buckets do.
+//! firework rockets, shulker boxes, wither skeleton skulls (placed on a wither's
+//! body, worn elsewhere), lava and powder snow buckets, and shears and glass
+//! bottles at a hive do.
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 use rand::Rng;
 
+mod acts;
+
+use super::super::item_use::fish_bucket;
 use super::super::items::world_stack;
+use super::super::liquids::Poured;
 use super::super::{durability, explosion, item_use, liquids};
 use super::{
-    BlockContainers, insert_one, insert_range, kind_at, load, refresh_viewers, state_value,
+    BlockContainers, crafter, insert_into, kind_at, load, refresh_viewers, shulker, state_value,
     store_view, view, wire_block,
 };
-use crate::block_entity::ContainerKind;
+use crate::block_entity::{ContainerKind, is_shulker_box};
 use crate::entity::components::{
     ArmourInventory, GameMode, Health, Inventory, PlayerSession, Position, Velocity,
 };
 use crate::entity::item_drop::EntityRandom;
+use crate::entity::mob::armor_stand;
 use crate::entity::mob::constants::{PLAYER_BOX_HEIGHT, PLAYER_BOX_WIDTH};
 use crate::entity::mob::net::sound::{level_event, play_level_sound};
 use crate::entity::projectile::{gaussian, launch_dispensed};
 use crate::entity::systems::BlockSource;
+use crate::entity::vehicle;
 use crate::item::ItemStack;
 use crate::registry::block::{BlockId, LiquidKind, StateValue};
 use crate::registry::collision::Aabb;
@@ -57,8 +65,8 @@ const POP_DROP_VERTICAL: f64 = 0.125;
 /// The scatter of a popped item's speed, per axis.
 const POP_SPREAD: f64 = 0.045;
 
-/// Where a dispenser or dropper fires.
-struct Shot {
+/// Where a dispenser, dropper or crafter fires.
+pub(super) struct Shot {
     step: IVec3,
     /// The block in front.
     front: IVec3,
@@ -67,13 +75,24 @@ struct Shot {
 }
 
 impl Shot {
-    fn new(world: &World, pos: IVec3) -> Self {
-        let step = match state_value(world, pos, "facing_direction") {
+    pub(super) fn new(world: &World, pos: IVec3) -> Self {
+        let facing = state_value(world, pos, "facing_direction")
+            .or_else(|| state_value(world, pos, "orientation"));
+        let step = match facing {
             Some(StateValue::Int(1)) => IVec3::Y,
             Some(StateValue::Int(2)) => IVec3::NEG_Z,
             Some(StateValue::Int(3)) => IVec3::Z,
             Some(StateValue::Int(4)) => IVec3::NEG_X,
             Some(StateValue::Int(5)) => IVec3::X,
+            // A crafter's front, then its top.
+            Some(StateValue::Str(orientation)) => match orientation.split('_').next() {
+                Some("up") => IVec3::Y,
+                Some("north") => IVec3::NEG_Z,
+                Some("south") => IVec3::Z,
+                Some("west") => IVec3::NEG_X,
+                Some("east") => IVec3::X,
+                _ => IVec3::NEG_Y,
+            },
             _ => IVec3::NEG_Y,
         };
         let middle = pos.as_dvec3() + DVec3::new(0.5, 0.3, 0.5);
@@ -104,6 +123,8 @@ struct Used {
     /// The data of the click, if there is one.
     click: Option<i32>,
     launched: bool,
+    /// Its water evaporated.
+    fizzed: bool,
 }
 
 impl Used {
@@ -114,6 +135,7 @@ impl Used {
             extra: ItemStack::empty(),
             click: Some(-1),
             launched: false,
+            fizzed: false,
         }
     }
 
@@ -129,13 +151,13 @@ impl From<Used> for Fired {
     }
 }
 
-/// Power reached the dispenser or dropper at `pos`: it fires in
+/// Power reached the dispenser, dropper or crafter at `pos`: it fires in
 /// [`FIRE_DELAY`] ticks. One that is about to fire already is left at that.
 pub(in crate::server::game) fn triggered(world: &mut World, pos: IVec3) {
     let kind = kind_at(world, pos).map(|(kind, _)| kind);
     if !matches!(
         kind,
-        Some(ContainerKind::Dispenser | ContainerKind::Dropper)
+        Some(ContainerKind::Dispenser | ContainerKind::Dropper | ContainerKind::Crafter)
     ) {
         return;
     }
@@ -143,7 +165,8 @@ pub(in crate::server::game) fn triggered(world: &mut World, pos: IVec3) {
         return;
     };
     let pos = pos.to_array();
-    if containers.firing.values().any(|due| due.contains(&pos)) {
+    if containers.unfired.contains(&pos) || containers.firing.values().any(|due| due.contains(&pos))
+    {
         return;
     }
     let due = containers.tick + FIRE_DELAY;
@@ -162,7 +185,17 @@ pub(super) fn fire_due(world: &mut World, tick: u64) {
             return;
         };
         for pos in due.remove() {
-            fire(world, IVec3::from_array(pos));
+            let pos = IVec3::from_array(pos);
+            // Its chunk went away: BDS 1.26.51 fires it when that is back.
+            if world.block_at(pos).is_none() {
+                let mut containers = world.resource_mut::<BlockContainers>();
+                containers.unfired.insert(pos.to_array());
+                continue;
+            }
+            match kind_at(world, pos) {
+                Some((ContainerKind::Crafter, _)) => crafter::craft(world, pos),
+                _ => fire(world, pos),
+            }
         }
     }
 }
@@ -220,6 +253,9 @@ fn fire(world: &mut World, pos: IVec3) {
                     level_event(world, shot.at, LAUNCH_EVENT, LAUNCH_DATA);
                 }
                 smoke(world, &shot);
+                if used.fizzed {
+                    liquids::evaporate::fizz(world, shot.front);
+                }
                 if let Some(data) = used.click {
                     play_level_sound(world, None, shot.at, CLICK, data);
                 }
@@ -235,21 +271,31 @@ fn fire(world: &mut World, pos: IVec3) {
     refresh_viewers(world, pos, None);
 }
 
-fn smoke(world: &World, shot: &Shot) {
+pub(super) fn smoke(world: &World, shot: &Shot) {
     let data = shot.step.x + 4 + shot.step.z * 3;
     level_event(world, shot.at, SMOKE_EVENT, data);
 }
 
 /// Pop one of `stack` out.
 fn pop(world: &mut World, shot: &Shot, stack: &ItemStack) {
+    throw_out(world, shot, stack.clone().with_count(1));
+    smoke(world, shot);
+    // The click names the block in front.
+    let block = world.block_at(shot.front);
+    let data = block.map_or(0, |state| wire_block(world, state));
+    play_level_sound(world, None, shot.at, CLICK, data);
+}
+
+/// Throw all of `stack` out in front.
+pub(super) fn throw_out(world: &mut World, shot: &Shot, stack: ItemStack) {
     let drop = if shot.step.y == 0 {
         POP_DROP_SIDE
     } else {
         POP_DROP_VERTICAL
     };
-    let one = stack.clone().with_count(1).with_net_id(0).into_slot();
+    let thrown = stack.with_net_id(0).into_slot();
     let start = shot.at - DVec3::Y * drop;
-    let item = crate::entity::spawn_item_drop(world, start, one, None);
+    let item = crate::entity::spawn_item_drop(world, start, thrown, None);
     let velocity = {
         let rng = &mut world.get_resource_or_init::<EntityRandom>().0;
         let speed = rng.gen_range(0.2..0.3);
@@ -260,21 +306,23 @@ fn pop(world: &mut World, shot: &Shot, stack: &ItemStack) {
     if let Some(mut current) = item.and_then(|item| world.get_mut::<Velocity>(item)) {
         current.0 = velocity;
     }
-    smoke(world, shot);
-    // The click names the block in front.
-    let block = world.block_at(shot.front);
-    let data = block.map_or(0, |state| wire_block(world, state));
-    play_level_sound(world, None, shot.at, CLICK, data);
 }
 
-/// A dropper's item into the container in front: `None` without one, else
-/// whether it took one item, as a hopper would put it there.
-fn feed(world: &mut World, shot: &Shot, stack: &ItemStack) -> Option<bool> {
-    let kind = load(world, shot.front).filter(|kind| *kind != ContainerKind::EnderChest)?;
+/// An item into the container in front, a block's or an actor's:
+/// `None` without one, else whether it took one item, as a hopper would put
+/// it there.
+pub(super) fn feed(world: &mut World, shot: &Shot, stack: &ItemStack) -> Option<bool> {
+    let Some(kind) = load(world, shot.front) else {
+        let from_above = shot.step == IVec3::NEG_Y;
+        return super::super::utility::fed(world, shot.front, stack, from_above)
+            .or_else(|| super::actors::insert(world, shot.front, stack));
+    };
+    if kind == ContainerKind::EnderChest {
+        return None;
+    }
     let (_, mut slots) = view(world, shot.front)?;
     let from_above = shot.step == IVec3::NEG_Y;
-    let took = insert_range(world, kind, slots.size(), stack, from_above)
-        .is_some_and(|range| insert_one(&mut slots, range, stack));
+    let took = insert_into(world, (shot.front, kind), &mut slots, stack, from_above);
     if took {
         store_view(world, shot.front, &slots);
         refresh_viewers(world, shot.front, None);
@@ -298,11 +346,15 @@ fn act(world: &mut World, shot: &Shot, stack: &ItemStack) -> Fired {
             return Fired::Popped;
         }
     }
+    if let Some(fired) = acts::act(world, shot, stack) {
+        return fired;
+    }
     match stack.item_id() {
         "minecraft:water_bucket" => empty_bucket(world, shot, Some(LiquidKind::Water)),
         "minecraft:lava_bucket" => empty_bucket(world, shot, Some(LiquidKind::Lava)),
         "minecraft:powder_snow_bucket" => empty_bucket(world, shot, None),
         "minecraft:bucket" => fill_bucket(world, shot, stack),
+        id if fish_bucket::is_fish_bucket(id) => empty_fish_bucket(world, shot, stack),
         "minecraft:bone_meal" => {
             if item_use::on_block::grow(world, shot.front) {
                 Used::one_of(stack).into()
@@ -323,6 +375,24 @@ fn act(world: &mut World, shot: &Shot, stack: &ItemStack) -> Fired {
             }
         }
         "minecraft:flint_and_steel" => light(world, shot, stack),
+        "minecraft:shears" | "minecraft:glass_bottle" => harvest(world, shot, stack),
+        "minecraft:wither_skeleton_skull"
+            if super::super::wither::skull_dispensed(world, shot.front) =>
+        {
+            Used::one_of(stack).into()
+        }
+        "minecraft:carved_pumpkin"
+            if super::super::golems::pumpkin_dispensed(world, shot.front) =>
+        {
+            Used::one_of(stack).into()
+        }
+        "minecraft:glowstone" => {
+            match super::super::respawn_anchor::charge_dispensed(world, shot.front) {
+                Some(true) => Used::one_of(stack).into(),
+                Some(false) => Fired::Failed,
+                None => Fired::Popped,
+            }
+        }
         "minecraft:tnt" => {
             let primed = in_world(world, shot.front)
                 && explosion::tnt_explodes(world)
@@ -336,6 +406,27 @@ fn act(world: &mut World, shot: &Shot, stack: &ItemStack) -> Fired {
                 .into()
             } else {
                 Fired::Popped
+            }
+        }
+        item if vehicle::place::places(world, item) => {
+            if vehicle::place::dispense(world, item, shot.front, shot.step) {
+                Used::one_of(stack).into()
+            } else {
+                Fired::Popped
+            }
+        }
+        armor_stand::place::ITEM => {
+            if armor_stand::place::dispense(world, shot.front, shot.step) {
+                Used::one_of(stack).into()
+            } else {
+                Fired::Popped
+            }
+        }
+        item if is_shulker_box(item) => {
+            if shulker::dispense(world, stack, shot.front, shot.step) {
+                Used::one_of(stack).into()
+            } else {
+                Fired::Failed
             }
         }
         _ if dress(world, shot, stack) => Used::one_of(stack).into(),
@@ -365,8 +456,11 @@ fn empty_bucket(world: &mut World, shot: &Shot, liquid: Option<LiquidKind>) -> F
     let Some(bucket) = world_stack(world, "minecraft:bucket", 1) else {
         return Fired::Popped;
     };
+    let mut fizzed = false;
     let emptied = match liquid {
-        Some(kind) => liquids::place_source(world, shot.front, kind),
+        Some(kind) => liquids::place_source(world, shot.front, kind)
+            .inspect(|poured| fizzed = *poured == Poured::Evaporated)
+            .is_some(),
         None => {
             let snow = world
                 .registry()
@@ -383,6 +477,28 @@ fn empty_bucket(world: &mut World, shot: &Shot, liquid: Option<LiquidKind>) -> F
     }
     Used {
         click: Some(EMPTIED),
+        fizzed,
+        ..Used::leaving(bucket)
+    }
+    .into()
+}
+
+/// Empty a fish bucket into the block in front: its water and its mob, which
+/// comes out alone where water does not last (BDS 1.26.51,
+/// `docs/research/dimensions-bds-1.26.51.md`, Q8).
+fn empty_fish_bucket(world: &mut World, shot: &Shot, stack: &ItemStack) -> Fired {
+    if !in_world(world, shot.front) {
+        return Fired::Popped;
+    }
+    let Some(bucket) = world_stack(world, "minecraft:bucket", 1) else {
+        return Fired::Popped;
+    };
+    let Some((_, poured)) = fish_bucket::pour(world, stack, &[shot.front]) else {
+        return Fired::Popped;
+    };
+    Used {
+        click: Some(EMPTIED),
+        fizzed: poured == Poured::Evaporated,
         ..Used::leaving(bucket)
     }
     .into()
@@ -421,7 +537,7 @@ fn fill_bucket(world: &mut World, shot: &Shot, stack: &ItemStack) -> Fired {
     .into()
 }
 
-/// Flint and steel lights TNT in front or sets fire to the air there, and
+/// Flint and steel lights TNT, a campfire or a candle in front or sets fire to the air there, and
 /// wears.
 fn light(world: &mut World, shot: &Shot, stack: &ItemStack) -> Fired {
     let front = shot.front;
@@ -433,7 +549,7 @@ fn light(world: &mut World, shot: &Shot, stack: &ItemStack) -> Fired {
         super::super::blocks::write_block(world, front, air, false);
         explosion::prime_tnt(world, front, None);
         super::super::block_update::world_changed(world, front, false);
-    } else {
+    } else if !item_use::on_block::light_at(world, front) {
         let registry = world.registry();
         let on_soul = world
             .block_at(front - IVec3::Y)
@@ -462,8 +578,40 @@ fn light(world: &mut World, shot: &Shot, stack: &ItemStack) -> Fired {
     Used::leaving(worn.unwrap_or_else(|| stack.clone())).into()
 }
 
+/// Shears and a glass bottle take the honey of a full hive in front, a bottle
+/// also the water of a source; anywhere else they pop out.
+fn harvest(world: &mut World, shot: &Shot, stack: &ItemStack) -> Fired {
+    let honey = super::super::utility::dispensed_at_hive(world, shot.front, stack).or_else(|| {
+        (stack.item_id() == "minecraft:glass_bottle")
+            .then(|| acts::bottle(world, shot))
+            .flatten()
+    });
+    let cell = Aabb::new(shot.front.as_dvec3(), (shot.front + IVec3::ONE).as_dvec3());
+    let sheared = honey.is_none()
+        && stack.item_id() == "minecraft:shears"
+        && crate::entity::mob::interaction::interact::shear_dispensed(world, cell, stack);
+    let Some(honey) = honey.or_else(|| sheared.then(ItemStack::empty)) else {
+        return Fired::Popped;
+    };
+    if honey.is_empty() {
+        let rng = &mut world.get_resource_or_init::<EntityRandom>().0;
+        let worn = durability::wear(stack, 1, rng);
+        return Used::leaving(worn.unwrap_or_else(|| stack.clone())).into();
+    }
+    let (rest, extra) = if stack.count == 1 {
+        (honey, ItemStack::empty())
+    } else {
+        (stack.grow(-1), honey)
+    };
+    Used {
+        extra,
+        ..Used::leaving(rest)
+    }
+    .into()
+}
+
 /// Put the armour piece `stack` on a player in the block in front whose slot
-/// for it is empty.
+/// for it is empty, else on an armor stand there.
 fn dress(world: &mut World, shot: &Shot, stack: &ItemStack) -> bool {
     let Some(slot) = (0..4).find(|slot| crate::item::equipment::accepts_armour(stack, *slot))
     else {
@@ -488,7 +636,7 @@ fn dress(world: &mut World, shot: &Shot, stack: &ItemStack) -> bool {
         })
         .map(|(player, ..)| player);
     let Some(player) = wearer else {
-        return false;
+        return armor_stand::hands::dress(world, &cell, stack);
     };
     let one = stack.clone().with_count(1).with_net_id(0).into_slot();
     let worn = world

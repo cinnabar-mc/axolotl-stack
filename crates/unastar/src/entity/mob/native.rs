@@ -4,11 +4,14 @@
 use unastar_data::actor_identifiers::ActorType;
 
 use super::constants::{
-    ANIMAL_AMBIENT_SOUND_INTERVAL, BAT_FALL_DAMAGE_MULTIPLIER, BAT_FLIGHT_VERTICAL_FACTOR,
-    BAT_REST_CHANCE, BAT_WAKE_RANGE, BLAZE_FALL_DRAG, BLAZE_HOVER, CAT_FALL_DAMAGE_MULTIPLIER,
-    CHICKEN_FALL_DAMAGE_MULTIPLIER, DEFAULT_AMBIENT_SOUND_INTERVAL, GHAST_AMBIENT_SOUND_INTERVAL,
-    GOAT_HORNS, HUSK_ARMOUR_POINTS, MAGMA_CUBE_FALL_DAMAGE_MULTIPLIER, MAGMA_CUBE_JUMP_PER_SIZE,
-    MOB_CHARGE_SOUND, MOB_SHOOT_SOUND, MOB_THROW_SOUND, NO_FALL_DAMAGE_MULTIPLIER,
+    ALLAY_DANCE, ANIMAL_AMBIENT_SOUND_INTERVAL, BAT_FALL_DAMAGE_MULTIPLIER,
+    BAT_FLIGHT_VERTICAL_FACTOR, BAT_REST_CHANCE, BAT_WAKE_RANGE, BEAM_TICKS, BLAZE_FALL_DRAG,
+    BLAZE_HOVER, CAT_FALL_DAMAGE_MULTIPLIER, CHICKEN_FALL_DAMAGE_MULTIPLIER,
+    CRAWLER_EYE_HEIGHT_RATIO, DEFAULT_AMBIENT_SOUND_INTERVAL, ELDER_BEAM_TICKS,
+    FOX_SAFE_FALL_BONUS, GHAST_AMBIENT_SOUND_INTERVAL, GOAT_HORNS, HUSK_ARMOUR_POINTS,
+    MAGMA_CUBE_FALL_DAMAGE_MULTIPLIER, MAGMA_CUBE_JUMP_PER_SIZE, MOB_ATTACK_SOUND,
+    MOB_CHARGE_SOUND, MOB_EYE_HEIGHT_RATIO, MOB_SHOOT_SOUND, MOB_THROW_SOUND,
+    NO_FALL_DAMAGE_MULTIPLIER, PARROT_DANCE, SPLIT_MAX_CHILDREN, SPLIT_MIN_CHILDREN,
     VEX_ARRIVAL_SLOWDOWN, VEX_PUSH_SCALE, VEX_WANDER_CHANCE, VEX_WANDER_SPEED, VEX_WANDER_XZ,
     VEX_WANDER_Y, WING_FLAP_VERTICAL_DRAG, WITCH_MAGIC_DAMAGE_SHARE,
     ZOMBIE_KNOCKBACK_RESISTANCE_BONUS,
@@ -28,7 +31,7 @@ pub struct NativeTraits {
     /// `None` when the class's check is not modelled.
     pub spawn_class: Option<SpawnClass>,
     /// The wither effect cannot affect the class (the wither skeleton's
-    /// skeleton variant); such a mob may spawn inside a wither rose.
+    /// skeleton variant, the wither); such a mob may spawn inside a wither rose.
     pub immune_to_wither: bool,
     /// The `AMBIENT_SOUND_INTERVAL` actor data before any
     /// `minecraft:ambient_sound_interval` (seconds).
@@ -80,6 +83,9 @@ pub struct NativeTraits {
     pub hover: Option<HoverClass>,
     /// The sounds the class makes as it attacks.
     pub sounds: AttackSounds,
+    /// The horse classes rear (`mob::mounts::rear`) and walk up a whole block
+    /// while somebody drives them.
+    pub rears: bool,
     /// The class flops about on land (`mob::ai::swim`): BDS 1.26.51 plays
     /// `flop` for each of these once its water is gone (buckets-eggs
     /// capture).
@@ -91,12 +97,71 @@ pub struct NativeTraits {
     /// native summon carries 0 with variant 0. Provisional: that it follows
     /// the variant.
     pub puffs: bool,
+    /// The wither (`mob::boss::wither`, `mob::ai::wither`).
+    pub wither: bool,
+    /// The class sends how far it sits and lies (`SITTING_AMOUNT`,
+    /// `LAYING_AMOUNT` and what they were), all 0 in its native summon: the
+    /// panda. The client moves them itself, from the actor flags.
+    pub poses: bool,
+    /// Blocks the class falls unhurt beyond the usual three
+    /// (`mob::combat::fall`): two for the fox, which comes down from nearly
+    /// five after every pounce (Minecraft Wiki; not measured).
+    pub safe_fall_bonus: f64,
     /// The witch class: it takes this share of magic damage, and its summon
     /// carries the `USING_ITEM` actor data (0 until it drinks).
     pub witch: Option<WitchClass>,
     /// An adult's melee hit throws its target up and away on top of the
     /// knockback (`mob::combat::throw`): the hoglin and the zoglin.
     pub throws_target: bool,
+    /// The guardian classes: see [`GuardianClass`].
+    pub guardian: Option<GuardianClass>,
+    /// The allay class: see `mob::life::allay`.
+    pub allay: bool,
+    /// The class dances to jukeboxes (`mob::life::dancing`).
+    pub dance: Option<DanceClass>,
+    /// The parrot class imitates mobs near it (`mob::life::imitation`).
+    pub imitates: bool,
+    /// The happy ghast class heals by itself (`mob::life::happy_ghast`).
+    pub happy_ghast: bool,
+    /// The class lives in a shell on the side of a block (`mob::life::shulker`).
+    pub shell: bool,
+    /// Gravity does not move the class although its summon carries
+    /// `HAS_GRAVITY`: the shulker, whose summon alone among the living has no
+    /// spawn velocity either, and the end crystal (provisional).
+    pub floats: bool,
+    /// Where the class sees from, as a share of its box height
+    /// (`mob::ai::sensing`).
+    pub eye_height_ratio: f64,
+}
+
+/// How a class dances to a jukebox.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DanceClass {
+    /// How far from the middle of the jukebox its feet may be.
+    pub range: f64,
+    /// It joins a disc that is already playing, not only one put in beside
+    /// it.
+    pub joins_late: bool,
+}
+
+/// The share of its box height the class's eyes sit at.
+const fn eye_height_ratio(class: ActorType) -> f64 {
+    match class {
+        ActorType::Silverfish | ActorType::Endermite => CRAWLER_EYE_HEIGHT_RATIO,
+        _ => MOB_EYE_HEIGHT_RATIO,
+    }
+}
+
+/// What the guardian classes do natively: only they use
+/// `behavior.guardian_attack` (`mob::ai::guardian`), they have spikes
+/// (`mob::combat::beam`), and they hop about on land.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GuardianClass {
+    /// The elder guardian: it shows `ELDER` (its BDS 1.26.51 summon), curses
+    /// players and hurts more.
+    pub elder: bool,
+    /// Ticks its beam burns until it hurts.
+    pub beam_ticks: u32,
 }
 
 /// The actor sound events a class makes as it attacks, beyond what its
@@ -162,7 +227,8 @@ pub struct BatClass {
     pub wake_range: f64,
 }
 
-/// What the slime classes do natively: they split into smaller copies when
+/// What the slime classes do natively (the slime, the magma cube and the
+/// sulfur cube): they split into smaller copies when
 /// they die (`mob::life::split`), report leaving the ground and landing in
 /// their `CLIENT_EVENT` actor data (`mob::ai::hop`), and the magma cube
 /// jumps higher the bigger it is.
@@ -172,7 +238,18 @@ pub struct SlimeClass {
     /// magma cubes of size 1, 2 and 4 rose 0.52, 0.62 and 0.82 on the
     /// first tick of a hop, its slimes 0.42 at every size.
     pub jump_per_size: f64,
+    /// How many smaller copies it leaves, at least and at most.
+    pub children: (u32, u32),
+    /// Its name goes to the copies.
+    pub names_children: bool,
 }
+
+/// What the slime does (BDS 1.26.51).
+const SLIME_CLASS: SlimeClass = SlimeClass {
+    jump_per_size: 0.0,
+    children: (SPLIT_MIN_CHILDREN, SPLIT_MAX_CHILDREN),
+    names_children: false,
+};
 
 /// Which native natural-spawn check an actor class runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -193,7 +270,7 @@ pub enum SpawnClass {
 impl NativeTraits {
     pub const fn of(actor_type: ActorType) -> Self {
         let spawn_class = SpawnClass::of(actor_type);
-        let immune_to_wither = matches!(actor_type, ActorType::WitherSkeleton);
+        let immune_to_wither = matches!(actor_type, ActorType::WitherSkeleton | ActorType::Wither);
         let ambient_sound_interval = ambient_sound_interval(actor_type);
         let aux_value = zombie_kind(actor_type);
         // The zombie classes BDS 1.26.51 saved spawn bonuses for (the
@@ -249,7 +326,29 @@ impl NativeTraits {
             }),
             _ => None,
         };
+        let guardian = match actor_type {
+            ActorType::Guardian => Some(GuardianClass {
+                elder: false,
+                beam_ticks: BEAM_TICKS,
+            }),
+            ActorType::ElderGuardian => Some(GuardianClass {
+                elder: true,
+                beam_ticks: ELDER_BEAM_TICKS,
+            }),
+            _ => None,
+        };
         let throws_target = matches!(actor_type, ActorType::Hoglin | ActorType::Zoglin);
+        let allay = matches!(actor_type, ActorType::Allay);
+        let imitates = matches!(actor_type, ActorType::Parrot);
+        let happy_ghast = matches!(actor_type, ActorType::HappyGhast);
+        let dance = match actor_type {
+            ActorType::Allay => Some(ALLAY_DANCE),
+            ActorType::Parrot => Some(PARROT_DANCE),
+            _ => None,
+        };
+        let shell = matches!(actor_type, ActorType::Shulker);
+        let floats = matches!(actor_type, ActorType::Shulker | ActorType::EnderCrystal);
+        let eye_height_ratio = eye_height_ratio(actor_type);
         let flight_vertical_factor = match actor_type {
             ActorType::Bat => BAT_FLIGHT_VERTICAL_FACTOR,
             _ => 1.0,
@@ -262,12 +361,35 @@ impl NativeTraits {
                 | ActorType::Tadpole
                 | ActorType::Tropicalfish
         );
+        let rears = matches!(
+            actor_type,
+            ActorType::Horse
+                | ActorType::Donkey
+                | ActorType::Mule
+                | ActorType::SkeletonHorse
+                | ActorType::ZombieHorse
+        );
         let squid = matches!(actor_type, ActorType::Squid | ActorType::GlowSquid);
         let puffs = matches!(actor_type, ActorType::Pufferfish);
+        let wither = matches!(actor_type, ActorType::Wither);
+        let poses = matches!(actor_type, ActorType::Panda);
+        let safe_fall_bonus = match actor_type {
+            ActorType::Fox => FOX_SAFE_FALL_BONUS,
+            _ => 0.0,
+        };
         let slime = match actor_type {
-            ActorType::Slime => Some(SlimeClass { jump_per_size: 0.0 }),
+            ActorType::Slime => Some(SLIME_CLASS),
             ActorType::MagmaCube => Some(SlimeClass {
                 jump_per_size: MAGMA_CUBE_JUMP_PER_SIZE,
+                ..SLIME_CLASS
+            }),
+            // Its summon carries the class's `CLIENT_EVENT`. Provisional: it
+            // jumps as the slime does and leaves two copies, named like it
+            // (Minecraft Wiki).
+            ActorType::SulfurCube => Some(SlimeClass {
+                children: (2, 2),
+                names_children: true,
+                ..SLIME_CLASS
             }),
             _ => None,
         };
@@ -292,11 +414,23 @@ impl NativeTraits {
                 armour,
                 hover,
                 sounds,
+                rears,
                 flops,
                 squid,
                 puffs,
+                wither,
+                poses,
+                safe_fall_bonus,
                 witch,
                 throws_target,
+                guardian,
+                allay,
+                dance,
+                imitates,
+                happy_ghast,
+                shell,
+                floats,
+                eye_height_ratio,
             },
             _ => Self {
                 wing_flap_drag: match actor_type {
@@ -306,9 +440,18 @@ impl NativeTraits {
                 fall_damage_multiplier: match actor_type {
                     ActorType::MagmaCube => MAGMA_CUBE_FALL_DAMAGE_MULTIPLIER,
                     ActorType::Bat => BAT_FALL_DAMAGE_MULTIPLIER,
-                    ActorType::Blaze
+                    // Those of the bee, the breeze, the ender dragon, the happy
+                    // ghast and the parrot are measured (their BDS 1.26.51
+                    // summons).
+                    ActorType::Bee
+                    | ActorType::Blaze
+                    | ActorType::Breeze
+                    | ActorType::CopperGolem
+                    | ActorType::EnderDragon
                     | ActorType::Ghast
+                    | ActorType::HappyGhast
                     | ActorType::IronGolem
+                    | ActorType::Parrot
                     | ActorType::SnowGolem => NO_FALL_DAMAGE_MULTIPLIER,
                     ActorType::Cat | ActorType::Ocelot => CAT_FALL_DAMAGE_MULTIPLIER,
                     _ => 1.0,
@@ -330,11 +473,23 @@ impl NativeTraits {
                 armour,
                 hover,
                 sounds,
+                rears,
                 flops,
                 squid,
                 puffs,
+                wither,
+                poses,
+                safe_fall_bonus,
                 witch,
                 throws_target,
+                guardian,
+                allay,
+                dance,
+                imitates,
+                happy_ghast,
+                shell,
+                floats,
+                eye_height_ratio,
             },
         }
     }
@@ -344,7 +499,14 @@ impl AttackSounds {
     const fn of(class: ActorType) -> Self {
         let shoots = matches!(
             class,
-            ActorType::Blaze | ActorType::Ghast | ActorType::SnowGolem
+            ActorType::Blaze
+                | ActorType::Breeze
+                | ActorType::Ghast
+                | ActorType::Llama
+                | ActorType::Shulker
+                | ActorType::SnowGolem
+                | ActorType::TraderLlama
+                | ActorType::Wither
         );
         Self {
             shot: if shoots { Some(MOB_SHOOT_SOUND) } else { None },
@@ -354,6 +516,7 @@ impl AttackSounds {
             },
             melee: match class {
                 ActorType::IronGolem => Some(MOB_THROW_SOUND),
+                ActorType::Creaking => Some(MOB_ATTACK_SOUND),
                 _ => None,
             },
         }
@@ -434,14 +597,37 @@ impl SpawnClass {
             | A::Allay
             | A::Bat
             | A::CopperGolem
+            // The mobs of the Nether but for skeletons and endermen, and the
+            // silverfish: only pack rules ask for light (provisional: BDS
+            // 1.26.51's own checks for them are not measured). Blazes and
+            // silverfish have no pack rule and come from spawners.
+            | A::Blaze
+            | A::Ghast
             | A::Hoglin
+            | A::MagmaCube
+            | A::Piglin
+            | A::Silverfish
+            | A::Strider
+            | A::ZombiePigman
             | A::Npc
+            // Provisional: it spawns in any light (Minecraft Wiki).
+            | A::SulfurCube
             | A::SnowGolem
+            // So are the checks of the camel husk and the pillager, whose rules
+            // ask for the dark (provisional).
+            | A::CamelHusk
+            | A::Pillager
             | A::Villager => Self::Mob,
             A::Bee
-            // The armadillo's check is not measured: taken to be the
-            // animals' (provisional).
+            // The armadillo's, camel's, mooshroom's, parrot's, polar bear's and
+            // turtle's checks are not measured: taken to be the animals'
+            // (provisional).
             | A::Armadillo
+            | A::Mooshroom
+            | A::PolarBear
+            | A::Parrot
+            | A::Turtle
+            | A::Camel
             | A::Cat
             | A::Chicken
             | A::Cow
@@ -481,9 +667,18 @@ impl SpawnClass {
             | A::ZombieVillager
             | A::ZombieVillagerV2 => Self::Monster,
             A::Slime => Self::Slime,
-            A::Cod | A::GlowSquid | A::Pufferfish | A::Salmon | A::Squid | A::Tropicalfish => {
-                Self::Water
-            }
+            // The axolotl's, the dolphin's, the guardian's and the nautilus'
+            // checks are not measured: taken to be the fish's (provisional).
+            A::Axolotl
+            | A::Cod
+            | A::Dolphin
+            | A::GlowSquid
+            | A::Guardian
+            | A::Nautilus
+            | A::Pufferfish
+            | A::Salmon
+            | A::Squid
+            | A::Tropicalfish => Self::Water,
             _ => return None,
         })
     }

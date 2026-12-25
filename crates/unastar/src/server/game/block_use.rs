@@ -21,8 +21,6 @@
 //! corrections; the clicking player may not be sent the door it opened (its
 //! client predicted it), the others are.
 
-use std::collections::BTreeMap;
-
 use bevy_ecs::prelude::*;
 use glam::IVec3;
 use jolyne::valentine::{LevelSoundEventPacket, McpePacket, Vec3};
@@ -30,27 +28,11 @@ use jolyne::valentine::{LevelSoundEventPacket, McpePacket, Vec3};
 use super::block_actors;
 use super::item_use::on_block::is_fire_starter;
 use super::placement::Horizontal;
+pub(crate) use super::scheduled::{is_scheduled, schedule, tick_scheduled_blocks};
 use super::types::BlockRegistryResource;
 use crate::entity::components::Rotation;
 use crate::registry::block::BlockId;
 use crate::registry::block::{BlockEntry, StateValue};
-
-/// Block changes waiting for their tick (of [`ScheduledBlocks::now`]):
-/// buttons popping back up, coral checking for water, scaffolding checking
-/// what holds it.
-#[derive(Resource, Debug, Default)]
-pub(crate) struct ScheduledBlocks {
-    now: u64,
-    due: BTreeMap<u64, Vec<IVec3>>,
-}
-
-/// Look at the block at `pos` again in `ticks` ticks
-/// ([`tick_scheduled_blocks`]).
-pub(crate) fn schedule(world: &mut World, pos: IVec3, ticks: u64) {
-    let mut scheduled = world.get_resource_or_insert_with(ScheduledBlocks::default);
-    let due = scheduled.now + ticks;
-    scheduled.due.entry(due).or_default().push(pos);
-}
 
 fn entry_at(world: &World, pos: IVec3) -> Option<(BlockEntry, u32)> {
     let state = super::blocks::block_at(world, (pos.x, pos.y, pos.z))?;
@@ -163,6 +145,7 @@ fn eat_cake(world: &mut World, player: Entity, pos: IVec3, entry: &BlockEntry, s
     if let Some(mut hunger) = world.get_mut::<Hunger>(player) {
         hunger.eat(CAKE_SLICE_FOOD.0, CAKE_SLICE_FOOD.1);
     }
+    super::vibration::by_actor(world, player, super::vibration::GameEvent::Eat);
     if let Some(eye) = world.get::<Position>(player).map(|position| position.0) {
         crate::entity::mob::net::sound::play_level_sound(
             world,
@@ -202,6 +185,46 @@ fn button_ticks(entry: &BlockEntry) -> u64 {
     }
 }
 
+/// Open the closed door (or close the open one) whose lower half at `lower`
+/// is `state`; `used` is the half that sounds.
+fn move_door(world: &mut World, used: IVec3, lower: IVec3, entry: &BlockEntry, state: u32) {
+    let open = byte(entry, state, "open_bit") == Some(true);
+    let next = with_byte(entry, state, "open_bit", !open);
+    // BDS sends both halves in one packet (the upper one unchanged) and plays
+    // the sound after it, with the lower half as it was.
+    super::blocks::together::together(world, |world| {
+        super::blocks::set_block(world, lower, next, false);
+        if let Some(upper) = super::blocks::block_at(world, (lower.x, lower.y + 1, lower.z)) {
+            super::blocks::write_block(world, lower + IVec3::Y, upper, false);
+        }
+        super::blocks::together::tell(world);
+    });
+    let name = if open { "door.close" } else { "door.open" };
+    sound(world, used, name, state);
+}
+
+/// A mob opens or closes the door (not iron) with a half at `pos`, as a click
+/// on it does. Returns its lower half; `None` when there is no such door or it
+/// already is as asked.
+pub(crate) fn swing_door(world: &mut World, pos: IVec3, open: bool) -> Option<IVec3> {
+    let (entry, state) = entry_at(world, pos)?;
+    entry.state_value(state, "door_hinge_bit")?;
+    let lower = if byte(&entry, state, "upper_block_bit") == Some(true) {
+        pos - IVec3::Y
+    } else {
+        pos
+    };
+    let (lower_entry, lower_state) = entry_at(world, lower)?;
+    if is_iron(&entry)
+        || lower_entry.string_id != entry.string_id
+        || byte(&lower_entry, lower_state, "open_bit") == Some(open)
+    {
+        return None;
+    }
+    move_door(world, lower, lower, &lower_entry, lower_state);
+    Some(lower)
+}
+
 /// A player clicked `pos`. `None` when the block there does not react to a
 /// click (the click goes on to place what is held); `Some(false)` when it
 /// did (no block corrections follow).
@@ -209,9 +232,18 @@ pub(crate) fn used(world: &mut World, player: Entity, pos: IVec3) -> Option<bool
     if let Some(used) = super::respawn_anchor::used(world, player, pos) {
         return Some(used);
     }
+    if let Some(used) = super::golem_statue::used(world, player, pos) {
+        return Some(used);
+    }
+    if let Some(used) = crate::dimension::portal::end::used(world, player, pos) {
+        return Some(used);
+    }
     let (entry, state) = entry_at(world, pos)?;
     if let Some(used) = super::growth::harvest::used(world, player, pos, &entry, state) {
         return Some(used);
+    }
+    if super::redstone::daylight::turned(world, pos, &entry, state) {
+        return Some(false);
     }
     let id = entry.string_id.as_str();
     if entry.state_value(state, "door_hinge_bit").is_some() {
@@ -227,16 +259,7 @@ pub(crate) fn used(world: &mut World, player: Entity, pos: IVec3) -> Option<bool
         if lower_entry.string_id != entry.string_id {
             return None;
         }
-        let open = byte(&lower_entry, lower_state, "open_bit") == Some(true);
-        let next = with_byte(&lower_entry, lower_state, "open_bit", !open);
-        super::blocks::set_block(world, lower, next, false);
-        // BDS sends both halves (the upper one unchanged) and plays the sound
-        // with the lower half as it was.
-        if let Some(upper) = super::blocks::block_at(world, (lower.x, lower.y + 1, lower.z)) {
-            super::blocks::write_block(world, lower + IVec3::Y, upper, false);
-        }
-        let name = if open { "door.close" } else { "door.open" };
-        sound(world, pos, name, lower_state);
+        move_door(world, pos, lower, &lower_entry, lower_state);
         return Some(false);
     }
     if entry.has_tag("trapdoors")
@@ -412,51 +435,13 @@ pub(crate) fn blown(world: &mut World, source: Entity, pos: IVec3) {
     }
 }
 
-/// Whether the block at `pos` waits for a tick. Goes through everything that
-/// waits: for rare questions.
-pub(crate) fn is_scheduled(world: &World, pos: IVec3) -> bool {
-    world
-        .get_resource::<ScheduledBlocks>()
-        .is_some_and(|scheduled| scheduled.due.values().any(|due| due.contains(&pos)))
-}
-
-/// Most scaffolding checked in one tick. Each may leave an item or a falling
-/// block, so a large scaffold coming down is spread over the ticks after it.
-const MAX_SCAFFOLD_CHECKS: usize = 256;
-
-/// Pops pressed buttons back up when their time is up and runs the due checks
-/// of coral and scaffolding (exclusive: edits chunks). Runs once per server
-/// tick.
-pub(crate) fn tick_scheduled_blocks(world: &mut World) {
-    let due = {
-        let mut scheduled = world.get_resource_or_insert_with(ScheduledBlocks::default);
-        scheduled.now += 1;
-        let now = scheduled.now;
-        let later = scheduled.due.split_off(&(now + 1));
-        std::mem::replace(&mut scheduled.due, later)
-    };
-    let mut scaffolds = std::collections::HashSet::new();
-    for pos in due.into_values().flatten() {
-        let Some((entry, state)) = entry_at(world, pos) else {
-            continue;
-        };
-        if entry.block_id() == BlockId::SCAFFOLDING {
-            if !scaffolds.insert(pos) {
-                continue;
-            }
-            if scaffolds.len() > MAX_SCAFFOLD_CHECKS {
-                schedule(world, pos, 1);
-                continue;
-            }
-        }
-        if super::block_update::check_due(world, pos, &entry, state) {
-            continue;
-        }
-        if byte(&entry, state, "button_pressed_bit") != Some(true) {
-            continue;
-        }
-        let next = with_byte(&entry, state, "button_pressed_bit", false);
-        super::blocks::set_block(world, pos, next, false);
-        sound(world, pos, "button.click_off", next);
+/// Pop the button `state` of `entry` at `pos` back up if it is pressed: its time
+/// is up.
+pub(super) fn pop_up_button(world: &mut World, pos: IVec3, entry: &BlockEntry, state: u32) {
+    if byte(entry, state, "button_pressed_bit") != Some(true) {
+        return;
     }
+    let next = with_byte(entry, state, "button_pressed_bit", false);
+    super::blocks::set_block(world, pos, next, false);
+    sound(world, pos, "button.click_off", next);
 }

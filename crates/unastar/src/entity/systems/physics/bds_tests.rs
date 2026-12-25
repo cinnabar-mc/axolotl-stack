@@ -206,7 +206,7 @@ impl BlockSource for ContactWorld {
             *crate::world::chunk::blocks::AIR
         } else if pos.y == -61 && (-22..=22).contains(&pos.x) && (8..=32).contains(&pos.z) {
             self.ice
-        } else if (MIN_Y..=-61).contains(&pos.y) {
+        } else if (Chunk::STORAGE.start..=-61).contains(&pos.y) {
             // The probe's flat grass/dirt floor is collision-equivalent to
             // stone here: full cubes, native friction 0.6.
             self.stone

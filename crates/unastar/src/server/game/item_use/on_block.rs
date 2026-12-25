@@ -16,6 +16,8 @@
 //! or count); a creative one with the inventory alone. Bone meal growth
 //! amounts follow public references, recorded in `docs/quirks/bds.md`.
 
+use std::cell::RefCell;
+
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 use rand::Rng;
@@ -26,17 +28,25 @@ use crate::entity::components::GameMode;
 use crate::entity::mob::constants::{
     LEVEL_EVENT_COPPER_SCRAPE, LEVEL_EVENT_WAX_OFF, LEVEL_EVENT_WAX_ON,
 };
+use crate::entity::mob::net::sound::play_level_sound;
+use crate::entity::painting;
 use crate::item::ItemStack;
 use crate::registry::BlockRegistry;
 use crate::registry::block::BlockId;
 use crate::registry::block::{BlockEntry, LiquidKind, StateValue};
+use crate::registry::item::ItemEntry;
 use crate::server::game::block_update::world_changed;
+use crate::server::game::blocks::together::{tell, together};
 use crate::server::game::blocks::{block_at, set_block, write_block};
 use crate::server::game::copper::{self, Scrape};
 use crate::server::game::durability::wear_held_predicted;
 use crate::server::game::growth;
+use crate::server::game::liquids::{Poured, evaporate, place_source};
+use crate::server::game::lodestone;
+use crate::server::game::placement::is_replaceable;
 use crate::server::game::types::BlockRegistryResource;
 use crate::server::game::utility::announce_campfire;
+use crate::server::game::vibration::{GameEvent, at_block};
 
 /// The bottom face of a block click (protocol order).
 const DOWN: u8 = 0;
@@ -75,30 +85,56 @@ pub fn use_on_block(world: &mut World, player: Entity, clicked: IVec3, face: u8)
         face,
         state,
         block: &block,
+        sounds: RefCell::default(),
     };
+    together(world, |world| {
+        let used = apply(world, &ctx, &entry);
+        tell(world);
+        for sound in ctx.sounds.take() {
+            play_level_sound(world, sound.maker, sound.at, sound.name, sound.data);
+        }
+        used
+    })
+}
+
+/// What the item `entry` of `ctx` does to the block it is used on; whether it did
+/// anything. The changed blocks and the sounds go out after this ([`Use::sound`]).
+fn apply(world: &mut World, ctx: &Use, entry: &ItemEntry) -> bool {
     let id = entry.identifier();
     if entry.has_tag("minecraft:is_hoe") {
-        return till(world, &ctx);
+        return till(world, ctx);
     }
     if entry.has_tag("minecraft:is_shovel") {
-        return flatten(world, &ctx);
+        return flatten(world, ctx);
     }
     if entry.has_tag("minecraft:is_axe") {
-        return strip_or_scrape(world, &ctx);
+        return strip_or_scrape(world, ctx);
     }
     match id {
-        "minecraft:shears" => carve(world, &ctx),
-        "minecraft:honeycomb" => wax(world, &ctx),
-        id if is_fire_starter(id) => ignite(world, &ctx),
-        "minecraft:bone_meal" => fertilize(world, &ctx),
-        "minecraft:firework_rocket" => launch_rocket(world, &ctx),
-        "minecraft:bucket" => fill_bucket(world, &ctx),
+        "minecraft:shears" => carve(world, ctx),
+        "minecraft:honeycomb" => wax(world, ctx),
+        "minecraft:brush" => {
+            crate::server::game::utility::brush(world, ctx.player, ctx.clicked, ctx.face)
+        }
+        id if is_fire_starter(id) => ignite(world, ctx),
+        "minecraft:bone_meal" => fertilize(world, ctx),
+        "minecraft:firework_rocket" => launch_rocket(world, ctx),
+        painting::IDENTIFIER => hang_painting(world, ctx),
+        "minecraft:compass" | lodestone::LODESTONE_COMPASS => link_compass(world, ctx),
+        "minecraft:bucket" => fill_bucket(world, ctx),
         "minecraft:water_bucket" | "minecraft:lava_bucket" | "minecraft:powder_snow_bucket" => {
-            empty_bucket(world, &ctx)
+            empty_bucket(world, ctx)
         }
-        id if super::fish_bucket::is_fish_bucket(id) => {
-            super::fish_bucket::empty(world, player, slot, &stack, [clicked, ctx.target()])
-        }
+        id if super::fish_bucket::is_fish_bucket(id) => super::fish_bucket::empty(
+            world,
+            ctx.player,
+            ctx.slot,
+            ctx.stack,
+            [ctx.clicked, ctx.target()],
+        ),
+        crate::entity::mob::armor_stand::place::ITEM => stand_up(world, ctx),
+        id if crate::entity::vehicle::place::places(world, id) => set_down(world, ctx, id),
+        "minecraft:end_crystal" => place_crystal(world, ctx),
         _ => false,
     }
 }
@@ -112,9 +148,30 @@ struct Use<'a> {
     face: u8,
     state: u32,
     block: &'a BlockEntry,
+    /// What is heard of the use when its blocks have been told.
+    sounds: RefCell<Vec<Heard>>,
+}
+
+/// A sound of a use.
+struct Heard {
+    maker: Option<Entity>,
+    at: DVec3,
+    name: &'static str,
+    data: i32,
 }
 
 impl Use<'_> {
+    /// The use is heard at `at`: after the click corrections and the changed
+    /// block, as in every BDS 1.26.51 recording of a click.
+    fn sound(&self, maker: Option<Entity>, at: DVec3, name: &'static str, data: i32) {
+        self.sounds.borrow_mut().push(Heard {
+            maker,
+            at,
+            name,
+            data,
+        });
+    }
+
     fn block_name(&self) -> &str {
         &self.block.string_id
     }
@@ -153,10 +210,10 @@ fn centre(pos: IVec3) -> DVec3 {
 /// block, as tilling, flattening and stripping do.
 fn convert(world: &mut World, ctx: &Use, new_state: u32) {
     set_block(world, ctx.clicked, new_state, false);
+    at_block(world, ctx.clicked, GameEvent::BlockChange, Some(ctx.player));
     let wire = crate::server::game::types::block_network_ids(world).to_wire(new_state);
-    sound(
-        world,
-        ctx.player,
+    ctx.sound(
+        Some(ctx.player),
         centre(ctx.clicked),
         "item.use.on",
         wire as i32,
@@ -171,10 +228,6 @@ fn feet(world: &World, player: Entity) -> DVec3 {
         .map_or(DVec3::ZERO, |eye| {
             eye.0 - DVec3::Y * crate::entity::PLAYER_EYE_HEIGHT
         })
-}
-
-fn sound(world: &World, player: Entity, at: DVec3, name: &str, data: i32) {
-    crate::entity::mob::net::sound::play_level_sound(world, Some(player), at, name, data);
 }
 
 /// The arm swing BDS sends the player who tilled or stripped a block
@@ -214,6 +267,66 @@ fn use_one(world: &mut World, ctx: &Use) {
 fn launch_rocket(world: &mut World, ctx: &Use) -> bool {
     use crate::entity::projectile::firework::launch_from_block;
     if !launch_from_block(world, ctx.stack, ctx.clicked, face_offset(ctx.face)) {
+        return false;
+    }
+    use_one(world, ctx);
+    answer(world, ctx);
+    true
+}
+
+/// End crystal: one stands on the clicked block, whichever side was clicked
+/// (`entity::end_crystal`).
+fn place_crystal(world: &mut World, ctx: &Use) -> bool {
+    if !crate::entity::end_crystal::place_on(world, ctx.clicked) {
+        return false;
+    }
+    use_one(world, ctx);
+    answer(world, ctx);
+    crate::entity::dragon::fight::crystal_placed(world);
+    true
+}
+
+/// Minecart and boat items: the vehicle on the clicked rail, water or ground
+/// (`entity::vehicle::place`).
+fn set_down(world: &mut World, ctx: &Use, item: &str) -> bool {
+    use crate::entity::vehicle::place::use_on_block;
+    if !use_on_block(world, ctx.player, item, ctx.clicked, face_offset(ctx.face)) {
+        return false;
+    }
+    use_one(world, ctx);
+    answer(world, ctx);
+    true
+}
+
+/// Compass: on a lodestone it points there from now on.
+fn link_compass(world: &mut World, ctx: &Use) -> bool {
+    if !lodestone::link(world, ctx.player, ctx.slot, ctx.stack, ctx.clicked) {
+        return false;
+    }
+    answer(world, ctx);
+    true
+}
+
+/// Painting: one of the largest that fit hangs on the clicked face.
+fn hang_painting(world: &mut World, ctx: &Use) -> bool {
+    if !painting::hang(world, ctx.clicked, ctx.face) {
+        return false;
+    }
+    use_one(world, ctx);
+    answer(world, ctx);
+    true
+}
+
+/// Armor stand: into the clicked block if that gives way, else beside it,
+/// but not hanging from a ceiling (`entity::mob::armor_stand::place`).
+fn stand_up(world: &mut World, ctx: &Use) -> bool {
+    use crate::entity::mob::armor_stand::place::by_player;
+    let pos = if is_replaceable(ctx.block, ctx.state) {
+        ctx.clicked
+    } else {
+        ctx.target()
+    };
+    if ctx.face == DOWN || !by_player(world, ctx.player, pos) {
         return false;
     }
     use_one(world, ctx);
@@ -266,10 +379,10 @@ fn flatten(world: &mut World, ctx: &Use) -> bool {
         // BDS sends the campfire's actor data after its block and plays the
         // sound at the block's corner (tool-use capture).
         set_block(world, ctx.clicked, out, false);
+        at_block(world, ctx.clicked, GameEvent::BlockChange, Some(ctx.player));
         announce_campfire(world, ctx.clicked);
-        sound(
-            world,
-            ctx.player,
+        ctx.sound(
+            Some(ctx.player),
             ctx.clicked.as_dvec3(),
             "extinguish.fire",
             -1,
@@ -314,11 +427,16 @@ fn dig_snow(world: &mut World, ctx: &Use) -> bool {
         return false;
     };
     set_block(world, ctx.clicked, air, false);
+    at_block(
+        world,
+        ctx.clicked,
+        GameEvent::BlockDestroy,
+        Some(ctx.player),
+    );
     crate::server::game::drop_block_items(world, ctx.clicked, ctx.state, Some(ctx.stack));
     let wire = crate::server::game::types::block_network_ids(world).to_wire(ctx.state);
-    sound(
-        world,
-        ctx.player,
+    ctx.sound(
+        Some(ctx.player),
         centre(ctx.clicked),
         "item.use.on",
         wire as i32,
@@ -346,6 +464,7 @@ fn change_copper(world: &mut World, ctx: &Use, into: u32, event: i32) -> bool {
         world_changed(world, at, true);
     }
     world_changed(world, ctx.clicked, true);
+    at_block(world, ctx.clicked, GameEvent::BlockChange, Some(ctx.player));
     crate::entity::mob::net::sound::level_event(world, centre(ctx.clicked), event, 0);
     true
 }
@@ -374,6 +493,12 @@ fn strip_or_scrape(world: &mut World, ctx: &Use) -> bool {
     if let Some(stripped) = stripped {
         convert(world, ctx, stripped.state_like(ctx.block, ctx.state));
         swing(world, ctx);
+        wear_and_answer(world, ctx);
+        return true;
+    }
+    if crate::server::game::golem_statue::revive(world, ctx.clicked) {
+        let at = centre(ctx.clicked);
+        crate::entity::mob::net::sound::level_event(world, at, LEVEL_EVENT_COPPER_SCRAPE, 0);
         wear_and_answer(world, ctx);
         return true;
     }
@@ -418,10 +543,11 @@ fn carve(world: &mut World, ctx: &Use) -> bool {
         return false;
     };
     set_block(world, ctx.clicked, carved, false);
+    at_block(world, ctx.clicked, GameEvent::Shear, Some(ctx.player));
     if let Some(seeds) = crate::server::game::world_stack(world, "minecraft:pumpkin_seeds", 1) {
         crate::server::game::block_drops::pop_resource(world, ctx.target(), seeds);
     }
-    sound(world, ctx.player, centre(ctx.clicked), "pumpkin.carve", -1);
+    ctx.sound(Some(ctx.player), centre(ctx.clicked), "pumpkin.carve", -1);
     wear_and_answer(world, ctx);
     true
 }
@@ -514,6 +640,12 @@ fn ignite(world: &mut World, ctx: &Use) -> bool {
         }
     };
     crate::server::game::blocks::set_block_batched(world, pos, state);
+    let heard = if pos == ctx.clicked {
+        GameEvent::BlockChange
+    } else {
+        GameEvent::BlockPlace
+    };
+    at_block(world, pos, heard, Some(ctx.player));
     if lightable == Some(Lightable::Campfire) && pos == ctx.clicked {
         announce_campfire(world, pos);
     }
@@ -539,7 +671,7 @@ fn ignite(world: &mut World, ctx: &Use) -> bool {
     } else {
         centre(pos)
     };
-    crate::entity::mob::net::sound::play_level_sound(world, maker, at, sound_name, -1);
+    ctx.sound(maker, at, sound_name, -1);
     pay_for_light(world, ctx, flint);
     answer(world, ctx);
     true
@@ -556,6 +688,8 @@ fn fertilize(world: &mut World, ctx: &Use) -> bool {
     let grown = grow_clicked(world, ctx);
     if grown {
         use_one(world, ctx);
+        let used = GameEvent::ItemUsed;
+        crate::server::game::vibration::by_actor(world, ctx.player, used);
     }
     grown
 }
@@ -563,6 +697,54 @@ fn fertilize(world: &mut World, ctx: &Use) -> bool {
 /// Bone meal on the block at `pos` with no player (a dispenser's); whether
 /// something grew.
 pub(crate) fn grow(world: &mut World, pos: IVec3) -> bool {
+    without_player(world, pos, grow_clicked)
+}
+
+/// Honeycomb on the block at `pos` with no player; whether it was waxed.
+pub(crate) fn wax_at(world: &mut World, pos: IVec3) -> bool {
+    without_player(world, pos, |world, ctx| {
+        copper::wax(ctx.block.id)
+            .is_some_and(|waxed| change_copper(world, ctx, waxed, LEVEL_EVENT_WAX_ON))
+    })
+}
+
+/// Light the campfire or candle at `pos` with no player; whether it is lit now
+/// and was not.
+pub(crate) fn light_at(world: &mut World, pos: IVec3) -> bool {
+    without_player(world, pos, |world, ctx| {
+        let name = ctx.block_name();
+        let campfire = name.ends_with("campfire");
+        let lit = if campfire {
+            ("extinguished", 0)
+        } else if name.ends_with("candle") || name.ends_with("candle_cake") {
+            ("lit", 1)
+        } else {
+            return false;
+        };
+        let wet = crate::server::game::blocks::layer_at(world, pos)
+            .is_some_and(|layer| ctx.registry.liquid_state(layer).is_some());
+        let next = ctx
+            .block
+            .with_state_value(ctx.state, lit.0, StateValue::Byte(lit.1))
+            .filter(|next| *next != ctx.state && !wet);
+        let Some(next) = next else {
+            return false;
+        };
+        set_block(world, pos, next, false);
+        if campfire {
+            announce_campfire(world, pos);
+        }
+        at_block(world, pos, GameEvent::BlockChange, None);
+        true
+    })
+}
+
+/// Use an item on the block at `pos` with nobody holding it.
+fn without_player(
+    world: &mut World,
+    pos: IVec3,
+    act: impl FnOnce(&mut World, &Use) -> bool,
+) -> bool {
     let Some(registry) = world
         .get_resource::<BlockRegistryResource>()
         .map(|r| r.0.clone())
@@ -584,8 +766,9 @@ pub(crate) fn grow(world: &mut World, pos: IVec3) -> bool {
         face: DOWN,
         state,
         block,
+        sounds: RefCell::default(),
     };
-    grow_clicked(world, &ctx)
+    together(world, |world| act(world, &ctx))
 }
 
 /// What bone meal does to the clicked block; whether it is used up.
@@ -701,7 +884,8 @@ fn fill_bucket(world: &mut World, ctx: &Use) -> bool {
     } else {
         set_block(world, ctx.clicked, air, false);
     }
-    sound(world, ctx.player, feet(world, ctx.player), filled.1, -1);
+    ctx.sound(Some(ctx.player), feet(world, ctx.player), filled.1, -1);
+    at_block(world, ctx.clicked, GameEvent::FluidPickup, Some(ctx.player));
     if world.get::<GameMode>(ctx.player) != Some(&GameMode::Creative) {
         let rest = ctx.stack.grow(-1);
         if rest.is_empty() {
@@ -728,12 +912,22 @@ fn empty_bucket(world: &mut World, ctx: &Use) -> bool {
         let Some(empty) = crate::server::game::world_stack(world, "minecraft:bucket", 1) else {
             return false;
         };
-        let place = crate::server::game::liquids::place_source;
         // The clicked block takes the liquid (waterlogging) before the face.
-        if !place(world, ctx.clicked, kind) && !place(world, ctx.target(), kind) {
+        let cells = [ctx.clicked, ctx.target()];
+        let Some((cell, poured)) = cells
+            .into_iter()
+            .find_map(|cell| Some((cell, place_source(world, cell, kind)?)))
+        else {
             return false;
+        };
+        match poured {
+            Poured::Placed => {
+                ctx.sound(Some(ctx.player), feet(world, ctx.player), sound_name, -1);
+                at_block(world, cell, GameEvent::FluidPlace, Some(ctx.player));
+            }
+            // Nothing but the fizz (BDS 1.26.51, `evaporate`).
+            Poured::Evaporated => evaporate::fizz(world, cell),
         }
-        sound(world, ctx.player, feet(world, ctx.player), sound_name, -1);
         if world.get::<GameMode>(ctx.player) != Some(&GameMode::Creative) {
             set_slot(world, ctx.player, ctx.slot, empty);
         }
@@ -760,7 +954,8 @@ fn empty_bucket(world: &mut World, ctx: &Use) -> bool {
         return false;
     };
     set_block(world, pos, state, false);
-    sound(world, ctx.player, feet(world, ctx.player), sound_name, -1);
+    at_block(world, pos, GameEvent::FluidPlace, Some(ctx.player));
+    ctx.sound(Some(ctx.player), feet(world, ctx.player), sound_name, -1);
     if world.get::<GameMode>(ctx.player) != Some(&GameMode::Creative) {
         set_slot(world, ctx.player, ctx.slot, empty);
     }
@@ -864,6 +1059,57 @@ mod tests {
         assert!(use_on_block(&mut world, player, IVec3::new(1, 64, 1), UP));
         assert_eq!(block(&world, chunk, 64), "minecraft:farmland");
         assert_eq!(durability_damage(&held_stack(&world, player)), 1);
+    }
+
+    /// Coarse and rooted dirt become dirt, not farmland; the roots fall out.
+    #[test]
+    fn hoes_loosen_coarse_and_rooted_dirt() {
+        use crate::entity::components::ItemEntityStack;
+        for (soil, roots) in [
+            ("minecraft:coarse_dirt", 0),
+            ("minecraft:dirt_with_roots", 1),
+        ] {
+            let (mut world, player, chunk) = world_with(soil, "minecraft:iron_hoe", 1);
+            assert!(use_on_block(&mut world, player, IVec3::new(1, 64, 1), UP));
+            assert_eq!(block(&world, chunk, 64), "minecraft:dirt", "{soil}");
+            let dropped = world
+                .query::<&ItemEntityStack>()
+                .iter(&world)
+                .filter(|stack| stack.0.item_id() == "minecraft:hanging_roots")
+                .count();
+            assert_eq!(dropped, roots, "{soil}");
+        }
+    }
+
+    /// Bone meal on grass plants short grass and flowers on the grass around it.
+    #[test]
+    fn bone_meal_plants_grass_and_flowers() {
+        let (mut world, player, chunk) =
+            world_with("minecraft:grass_block", "minecraft:bone_meal", 2);
+        let mut data = world.get_mut::<ChunkData>(chunk).unwrap();
+        for (x, z) in (0..16).flat_map(|x| (0..16).map(move |z| (x, z))) {
+            data.inner
+                .set_block(x, 64, z, state("minecraft:grass_block"));
+        }
+        assert!(use_on_block(&mut world, player, IVec3::new(1, 64, 1), UP));
+        assert_eq!(held_stack(&world, player).count, 1);
+        let data = world.get::<ChunkData>(chunk).unwrap();
+        let mut plants = std::collections::BTreeSet::new();
+        for (x, z) in (0..16).flat_map(|x| (0..16).map(move |z| (x, z))) {
+            assert_eq!(
+                data.inner.get_block(x, 64, z),
+                state("minecraft:grass_block")
+            );
+            plants.insert(data.inner.get_block(x, 65, z));
+        }
+        plants.remove(&state("minecraft:air"));
+        assert!(plants.contains(&state("minecraft:short_grass")));
+        let known = [
+            "minecraft:short_grass",
+            "minecraft:dandelion",
+            "minecraft:poppy",
+        ];
+        assert!(plants.iter().all(|plant| known.map(state).contains(plant)));
     }
 
     #[test]

@@ -16,6 +16,8 @@
 
 pub mod contact;
 
+use std::ops::Range;
+
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use glam::{DVec3, IVec3};
@@ -25,11 +27,12 @@ use self::contact::BlockContact;
 use crate::entity::components::*;
 use crate::entity::effects::{EffectPhysics, LEVITATION_ACCELERATION, SLOW_FALLING_GRAVITY};
 use crate::entity::riding::Riding;
+use crate::entity::vehicle::Vehicle;
 use crate::registry::BlockRegistry;
 use crate::registry::block::{BlockId, LiquidKind, LiquidState};
 use crate::registry::collision::{Aabb, block_collision_aabbs, collision_state};
 use crate::server::game::types::BlockRegistryResource;
-use crate::world::chunk::{MIN_Y, SUBCHUNK_COUNT};
+use crate::world::Chunk;
 use crate::world::ecs::{ChunkData, ChunkManager, world_to_chunk_coords, world_to_local_coords};
 
 /// Read access to block states in loaded chunks.
@@ -46,6 +49,11 @@ pub trait BlockSource {
     fn brightness_at(&self, _pos: IVec3) -> Option<u8> {
         None
     }
+
+    /// The heights blocks can be at, which a dimension decides.
+    fn build_range(&self) -> Range<i32> {
+        Chunk::STORAGE
+    }
 }
 
 /// Block sources that also read the second block layer, where a
@@ -56,14 +64,10 @@ pub trait LayeredBlocks: BlockSource {
     fn second_layer_at(&self, pos: IVec3) -> Option<u32>;
 }
 
-fn in_world_height(y: i32) -> bool {
-    (MIN_Y..MIN_Y + i32::from(SUBCHUNK_COUNT) * 16).contains(&y)
-}
-
 /// The block in `layer` (0, or 1 for a waterlogged block's water) at `pos`
 /// of a loaded chunk; air above and below the world.
 pub fn chunk_layer(chunk: &ChunkData, pos: IVec3, layer: u8) -> u32 {
-    if !in_world_height(pos.y) {
+    if !Chunk::STORAGE.contains(&pos.y) {
         return *crate::world::chunk::blocks::AIR;
     }
     let (x, y, z) = world_to_local_coords(pos.x, pos.y, pos.z);
@@ -93,6 +97,10 @@ impl BlockSource for WorldBlocks<'_, '_> {
 
     fn registry(&self) -> &BlockRegistry {
         &self.registry.0
+    }
+
+    fn build_range(&self) -> Range<i32> {
+        self.manager.build_range()
     }
 }
 
@@ -124,6 +132,10 @@ impl BlockSource for World {
         use crate::world::light::{WorldLight, brightness_with_darken};
         self.contains_resource::<WorldLight>()
             .then(|| brightness_with_darken(self, pos, 0))
+    }
+
+    fn build_range(&self) -> Range<i32> {
+        crate::dimension::build_range(self)
     }
 }
 
@@ -231,6 +243,18 @@ pub fn move_aabb(
     was_on_ground: bool,
 ) -> MoveResult {
     move_aabb_with(blocks, aabb, delta, step_height, was_on_ground, |_, _| {})
+}
+
+/// [`move_aabb`] without a step up, also stopping at the boxes `others`.
+pub(crate) fn move_aabb_among(
+    blocks: &impl BlockSource,
+    aabb: Aabb,
+    delta: DVec3,
+    others: &[Aabb],
+) -> MoveResult {
+    move_aabb_with(blocks, aabb, delta, 0.0, false, |_, boxes| {
+        boxes.extend_from_slice(others);
+    })
 }
 
 /// [`move_aabb`], also stopping at the boxes `carry` adds for the swept
@@ -589,16 +613,17 @@ fn apply_living_drag(
                 velocity.y - SLOW_FALLING_GRAVITY
             }
             None => velocity.y - body.gravity,
-        } * body.vertical_drag;
+        } * body.motion.through_air(body.vertical_drag);
         if let Some(flap) = body.wing_flap_drag
             && velocity.y < 0.0
         {
             velocity.y *= 1.0 - flap;
         }
+        let air = body.motion.through_air(body.horizontal_drag);
         if on_ground {
-            body.horizontal_drag * living_block_friction(blocks, feet)
+            air * body.motion.on_ground(living_block_friction(blocks, feet))
         } else {
-            body.horizontal_drag
+            air
         }
     };
     for axis in [&mut velocity.x, &mut velocity.z] {
@@ -797,6 +822,12 @@ fn step_living(
     let hold = on_land
         .then(|| contact.hold(body.blocks.slowdown_immunity))
         .flatten();
+    // Items hang in cobwebs too (public reference).
+    let hold = hold.or_else(|| {
+        (body.model == PhysicsModel::Item)
+            .then(|| contact::cobweb_hold(blocks, aabb))
+            .flatten()
+    });
     if let Some(hold) = hold {
         *velocity *= hold;
     }
@@ -815,13 +846,17 @@ fn step_living(
     contact.pricked = contact.pricks(result.moved);
     let blocked_horizontally = result.moved.x != velocity.x || result.moved.z != velocity.z;
     if result.moved.x != velocity.x {
-        velocity.x = 0.0;
+        velocity.x = body.motion.rebound(velocity.x);
     }
     if result.moved.y != velocity.y {
-        velocity.y = 0.0;
+        velocity.y = if living && contact::bounces(blocks, result.aabb.feet(), velocity.y) {
+            -velocity.y
+        } else {
+            body.motion.rebound(velocity.y)
+        };
     }
     if result.moved.z != velocity.z {
-        velocity.z = 0.0;
+        velocity.z = body.motion.rebound(velocity.z);
     }
     if hold.is_some() {
         // The block that holds a body stops it after every move.
@@ -883,6 +918,9 @@ fn step_living(
         GravityStage::AfterMove => velocity.y = (velocity.y - body.gravity) * body.vertical_drag,
         GravityStage::AfterDrag => velocity.y = velocity.y * body.vertical_drag - body.gravity,
     }
+    if body.model == PhysicsModel::Item && *on_ground && contact::on_honey(blocks, feet) {
+        horizontal *= contact::HONEY_ITEM_KEEP;
+    }
     velocity.x *= horizontal;
     velocity.z *= horizontal;
     at(feet)
@@ -891,7 +929,8 @@ fn step_living(
 /// System: move every physics body one tick against block collision.
 ///
 /// Bodies whose own chunk is not loaded are frozen until it loads, and a
-/// rider goes where its mount goes (`entity::riding::seats`). Bodies
+/// rider goes where its mount goes (`entity::riding::seats`), and boats and
+/// minecarts move by their own rules (`entity::vehicle`). Bodies
 /// with a [`FallDistance`] accumulate the distance they fall: while airborne
 /// every downward move adds to it and any other move resets it, travelling
 /// in water or in a block that breaks falls resets it, and touching the
@@ -913,7 +952,7 @@ pub fn tick_physics(
             Has<Swimming>,
             Option<&mut BlockContact>,
         ),
-        Without<Riding>,
+        (Without<Riding>, Without<Vehicle>),
     >,
 ) {
     for (
@@ -963,9 +1002,10 @@ pub fn tick_physics(
             let mut next = fall.after_move(feet.y - position.0.y, grounded, liquid);
             // A slow-falling body counts no fall (BDS 1.26.51: a cow slow
             // falling 20 blocks lands unhurt), nor does one in a block that
-            // breaks falls.
+            // breaks falls or on lava that carries it.
             if effects.is_some_and(|effects| effects.slow_falling)
                 || contact.breaks_fall(&body.blocks)
+                || contact::lands_on_lava(&blocks, body, feet)
             {
                 next = FallDistance::default();
             }

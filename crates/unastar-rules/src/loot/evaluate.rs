@@ -126,6 +126,9 @@ pub struct LootDrop {
     pub trim: Option<ArmorTrim>,
     /// The banner's type (`set_banner_details`).
     pub banner_type: Option<i32>,
+    /// The structure the item is a map to (`exploration_map`), whatever
+    /// `item_id` says.
+    pub explorer_map: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -140,7 +143,7 @@ pub enum LootError {
     MissingContext(&'static str),
 }
 
-fn sample_int(number: LootNumber, rng: &mut impl Rng) -> i32 {
+pub(crate) fn sample_int(number: LootNumber, rng: &mut impl Rng) -> i32 {
     match number {
         LootNumber::Constant(v) => v.floor() as i32,
         LootNumber::Uniform { min, max } => {
@@ -269,7 +272,7 @@ fn all_pass(
 
 /// Apply an entry's functions to its item; `authored` is the entry's item
 /// name as written (data-selected legacy names re-resolve from it).
-fn apply_functions(
+pub(crate) fn apply_functions(
     fs: &[LootFunction],
     drop: &mut LootDrop,
     authored: &str,
@@ -406,9 +409,8 @@ fn apply_functions(
             }
             LootFunctionKind::SetArmorTrim(trim) => drop.trim = Some(trim.clone()),
             LootFunctionKind::SetBannerType { kind } => drop.banner_type = Some(*kind),
-            LootFunctionKind::ExplorationMap { .. } => {
-                drop.count = 0;
-                return Ok(());
+            LootFunctionKind::ExplorationMap { destination } => {
+                drop.explorer_map = Some(destination.clone());
             }
             LootFunctionKind::Other { name, .. } => {
                 return Err(LootError::Unsupported(name.clone()));

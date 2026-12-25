@@ -18,7 +18,8 @@ use crate::entity::components::PlayerSession;
 use crate::registry::block::BlockId;
 use crate::world::block_entity::BlockEntity;
 use crate::world::ecs::{
-    ChunkData, ChunkManager, ChunkStateFlags, ChunkViewers, world_to_chunk_coords,
+    BlockBroadcastEvent, ChunkData, ChunkManager, ChunkStateFlags, ChunkViewers,
+    world_to_chunk_coords,
 };
 
 pub(crate) fn chunk_entity(world: &World, pos: IVec3) -> Option<Entity> {
@@ -72,6 +73,172 @@ pub(crate) fn write(world: &mut World, pos: IVec3, compound: tag::Compound) -> O
         flags.mark_dirty();
     }
     Some(actor)
+}
+
+/// The actors stored in the loaded part of the box `min..=max`.
+pub(crate) fn in_box(world: &World, min: IVec3, max: IVec3) -> Vec<(IVec3, tag::Compound)> {
+    let Some(chunks) = world.get_resource::<ChunkManager>() else {
+        return Vec::new();
+    };
+    let (min_cx, min_cz) = world_to_chunk_coords(min.x, min.z);
+    let (max_cx, max_cz) = world_to_chunk_coords(max.x, max.z);
+    let mut out = Vec::new();
+    for (cx, cz) in (min_cx..=max_cx).flat_map(|cx| (min_cz..=max_cz).map(move |cz| (cx, cz))) {
+        let chunk = chunks.get_by_coords(cx, cz);
+        let Some(chunk) = chunk.and_then(|chunk| world.get::<ChunkData>(chunk)) else {
+            continue;
+        };
+        for actor in chunk.inner.block_entities() {
+            let pos = IVec3::from_array(actor.position());
+            if pos.cmpge(min).all()
+                && pos.cmple(max).all()
+                && let Some(Ok(compound)) = actor.bedrock_compound()
+            {
+                out.push((pos, compound));
+            }
+        }
+    }
+    out
+}
+
+/// What runs from more than the actor in the chunk reads the actor at `pos`
+/// again.
+fn read_again(world: &mut World, pos: IVec3) {
+    super::jukebox::forget(world, pos);
+    super::utility::forget(world, pos);
+    super::operator_blocks::copied(world, pos);
+    super::maps::frame_changed(world, pos);
+}
+
+/// Takes the actor at `pos` out of its chunk, whose block stays or moves with
+/// it: a container's viewers go, and nothing drops.
+pub(crate) fn take_away(world: &mut World, pos: IVec3) {
+    super::containers::moving(world, pos);
+    let Some(chunk) = chunk_entity(world, pos) else {
+        return;
+    };
+    if let Some(mut data) = world.get_mut::<ChunkData>(chunk) {
+        data.inner.remove_block_entity(pos.x, pos.y, pos.z);
+    }
+    if let Some(mut flags) = world.get_mut::<ChunkStateFlags>(chunk) {
+        flags.mark_dirty();
+    }
+    read_again(world, pos);
+}
+
+/// What [`paste`] did.
+#[derive(Debug, Default)]
+pub(crate) struct Pasted {
+    /// Where a block changed: for the caller's block updates.
+    pub written: Vec<IVec3>,
+    /// Where an actor was stored: to be sent once the blocks were.
+    pub actors: Vec<IVec3>,
+}
+
+/// Writes `blocks` and, with them, the `actors` other places had, as `/clone`
+/// and `/structure` do: no block update runs before every block is there, or
+/// a torch whose wall comes later would pop. The actors are stored and not
+/// sent: the caller sends them after the blocks ([`send_pasted`]).
+pub(crate) fn paste(
+    world: &mut World,
+    blocks: &[(IVec3, u32)],
+    actors: Vec<(IVec3, tag::Compound)>,
+) -> Pasted {
+    let corners = blocks.iter().map(|(pos, _)| *pos);
+    let (Some(min), Some(max)) = (
+        corners.clone().reduce(IVec3::min),
+        corners.reduce(IVec3::max),
+    ) else {
+        return Pasted::default();
+    };
+    let state_at =
+        |world: &World, pos: IVec3| super::blocks::block_at(world, (pos.x, pos.y, pos.z));
+    // What stands there goes first: a double chest is taken apart before the
+    // halves that replace it are put together, and open windows close. A block
+    // of the same kind would keep its actor, so it is taken away.
+    let here = in_box(world, min, max);
+    if !here.is_empty() {
+        let new: HashMap<IVec3, u32> = blocks.iter().copied().collect();
+        for (pos, _) in here {
+            let Some((old, new)) = state_at(world, pos).zip(new.get(&pos).copied()) else {
+                continue;
+            };
+            let same_kind = world
+                .get_resource::<super::types::BlockRegistryResource>()
+                .is_some_and(|registry| registry.0.block_id(old) == registry.0.block_id(new));
+            if same_kind {
+                take_away(world, pos);
+            } else {
+                super::containers::moving(world, pos);
+            }
+        }
+    }
+    let mut written = Vec::new();
+    for &(pos, state) in blocks {
+        if state_at(world, pos).is_some_and(|old| old != state) {
+            let flags = BlockBroadcastEvent::WRITTEN;
+            super::blocks::write_block_by_command(world, pos, state, flags);
+            written.push(pos);
+        }
+    }
+    let mut stored = Vec::with_capacity(actors.len());
+    for (pos, mut actor) in actors {
+        for (key, value) in [("x", pos.x), ("y", pos.y), ("z", pos.z)] {
+            actor.0.insert(key.into(), int(value));
+        }
+        if write(world, pos, actor).is_some() {
+            read_again(world, pos);
+            stored.push(pos);
+        }
+    }
+    Pasted {
+        written,
+        actors: stored,
+    }
+}
+
+/// Where [`paste`] stored actors that the clients have not been sent.
+#[derive(Resource, Default)]
+struct PastedActors(Vec<IVec3>);
+
+/// Sends the actors [`paste`] stored at `actors` to those who see them, once
+/// they were sent the tick's blocks ([`send_pasted_actors`]): a block sent
+/// after its actor would take it from the client.
+pub(crate) fn send_pasted(world: &mut World, actors: Vec<IVec3>) {
+    for &pos in &actors {
+        super::containers::reload(world, pos);
+    }
+    let mut pasted = world.get_resource_or_insert_with(PastedActors::default);
+    pasted.0.extend(actors);
+}
+
+/// System, after the tick's block updates: the actors that came with them.
+pub(crate) fn send_pasted_actors(world: &mut World) {
+    let Some(mut pasted) = world.get_resource_mut::<PastedActors>() else {
+        return;
+    };
+    for pos in std::mem::take(&mut pasted.0) {
+        if !super::containers::show_state(world, pos) {
+            resend(world, pos);
+        }
+    }
+}
+
+/// Points the actor of half a double chest at where its other half went, or
+/// makes it a single chest when that stayed behind.
+pub(crate) fn move_pair(actor: &mut tag::Compound, moved: impl Fn(i32, i32) -> Option<(i32, i32)>) {
+    let (Some(NBTTag::Int(x)), Some(NBTTag::Int(z))) = (actor.0.get("pairx"), actor.0.get("pairz"))
+    else {
+        return;
+    };
+    if let Some((x, z)) = moved(x.0, z.0) {
+        actor.0.insert("pairx".into(), int(x));
+        actor.0.insert("pairz".into(), int(z));
+    } else {
+        for key in ["pairlead", "pairx", "pairz"] {
+            actor.0.remove(key);
+        }
+    }
 }
 
 /// `BlockActorData` with the actor as stored.
@@ -151,13 +318,21 @@ pub(crate) fn consume_held(world: &mut World, player: Entity) {
     }
 }
 
-/// A block a player placed at `pos`: signs get their editor
+/// A block a player placed at `pos` from the stack `held`: signs get a blank actor
 /// ([`super::signs::placed`]); the other blocks BDS gives an actor when
 /// placed get the measured default one (`block_actor_defaults.json`), a
 /// standing skull turned to the placer's look, and everyone who sees the
 /// block is sent it. Containers keep their own actor.
-pub(crate) fn placed(world: &mut World, player: Entity, pos: IVec3) {
+pub(crate) fn placed(
+    world: &mut World,
+    player: Entity,
+    pos: IVec3,
+    held: Option<&crate::item::ItemStack>,
+) {
     super::signs::placed(world, player, pos);
+    if super::operator_blocks::placed(world, pos) {
+        return;
+    }
     let Some(state) = super::blocks::block_at(world, (pos.x, pos.y, pos.z)) else {
         return;
     };
@@ -170,7 +345,15 @@ pub(crate) fn placed(world: &mut World, player: Entity, pos: IVec3) {
     if crate::block_entity::ContainerKind::from_block(&entry.string_id).is_some() {
         return;
     }
-    let Some(mut compound) = default_compound(&entry.string_id, pos) else {
+    if super::utility::placed_hive(world, held, pos, &entry) {
+        return;
+    }
+    let compound = match entry.block_id() {
+        BlockId::BEACON => Some(super::power::beacon::actor(pos, None)),
+        BlockId::CONDUIT => Some(super::power::conduit::actor(pos)),
+        _ => default_compound(&entry.string_id, pos),
+    };
+    let Some(mut compound) = compound else {
         return;
     };
     if compound.0.contains_key("SkullType") {
@@ -182,11 +365,81 @@ pub(crate) fn placed(world: &mut World, player: Entity, pos: IVec3) {
     if matches!(
         entry.block_id(),
         BlockId::STANDING_BANNER | BlockId::WALL_BANNER
-    ) && let Some((_, held)) = super::item_use::held(world, player)
+    ) && let Some(held) = held
     {
-        super::utility::dress_banner(&mut compound, &held);
+        super::utility::dress_banner(&mut compound, held);
     }
+    if entry.block_id() == BlockId::DECORATED_POT
+        && let Some(held) = held
+    {
+        super::utility::dress_pot(&mut compound, held);
+    }
+    super::golem_statue::dress(held, &entry, &mut compound);
     if let Some(stored) = write(world, pos, compound) {
+        broadcast(world, pos, &data_packet(pos, &stored), None);
+    }
+}
+
+/// Whether the block `state` may have an actor whose data is sent once it is in
+/// place.
+pub(crate) fn may_have_one(world: &World, state: u32) -> bool {
+    world
+        .get_resource::<super::types::BlockRegistryResource>()
+        .and_then(|registry| registry.0.get_by_runtime_id(state))
+        .is_some_and(|entry| {
+            crate::block_entity::ContainerKind::from_block(&entry.string_id).is_some()
+                || super::signs::actor_id(entry).is_some()
+                || unastar_data::block_updates::block_actor_default(&entry.string_id).is_some()
+                || super::operator_blocks::OperatorBlock::of(entry.block_id()).is_some()
+                || matches!(
+                    entry.block_id(),
+                    BlockId::BEACON
+                        | BlockId::CONDUIT
+                        | BlockId::BEEHIVE
+                        | BlockId::BEE_NEST
+                        | BlockId::JUKEBOX
+                )
+        })
+}
+
+/// Give the block at `pos`, which no player placed, the actor it has when one
+/// does, and show it.
+pub(crate) fn give_default(world: &mut World, pos: IVec3) {
+    let Some(compound) = super::blocks::block_at(world, (pos.x, pos.y, pos.z))
+        .and_then(|state| {
+            let registry = &world
+                .get_resource::<super::types::BlockRegistryResource>()?
+                .0;
+            Some(registry.get_by_runtime_id(state)?.string_id.clone())
+        })
+        .and_then(|block| default_compound(&block, pos))
+    else {
+        return;
+    };
+    if let Some(stored) = write(world, pos, compound) {
+        broadcast(world, pos, &data_packet(pos, &stored), None);
+    }
+}
+
+/// Power reached or left the dragon or piglin head at `pos`: its viewers see it
+/// move or stop. `DoingAnimation` is in the actor BDS gives a new head; that power
+/// sets it follows public reference.
+pub(crate) fn animate_head(world: &mut World, pos: IVec3, powered: bool) {
+    let Some(state) = super::blocks::block_at(world, (pos.x, pos.y, pos.z)) else {
+        return;
+    };
+    let name = world
+        .get_resource::<super::types::BlockRegistryResource>()
+        .and_then(|registry| registry.0.get_by_runtime_id(state))
+        .map(|entry| entry.string_id.clone());
+    let actor = read(world, pos).or_else(|| default_compound(&name?, pos));
+    let Some(mut actor) = actor else {
+        return;
+    };
+    actor
+        .0
+        .insert("DoingAnimation".into(), byte(u8::from(powered)));
+    if let Some(stored) = write(world, pos, actor) {
         broadcast(world, pos, &data_packet(pos, &stored), None);
     }
 }
@@ -194,6 +447,13 @@ pub(crate) fn placed(world: &mut World, player: Entity, pos: IVec3) {
 /// The actor BDS gives `block` when a player places it
 /// (`block_actor_defaults.json`), at `pos`.
 pub(crate) fn default_compound(block: &str, pos: IVec3) -> Option<tag::Compound> {
+    // One wood was measured.
+    let block = if super::utility::is_shelf(block) {
+        "minecraft:oak_shelf"
+    } else {
+        block
+    };
+    let block = super::golem_statue::recorded_as(block);
     let template = unastar_data::block_updates::block_actor_default(block)?;
     let template = jolyne::valentine::bedrock::codec::Nbt(template.to_vec().into());
     let Ok(mut compound) = BlockEntity::from_network_nbt(template)
@@ -252,6 +512,38 @@ pub(crate) fn block_tag(entry: &crate::registry::block::BlockEntry, state: u32) 
     compound.insert("states".to_owned(), NBTTag::Compound(tag::Compound(states)));
     compound.insert("version".to_owned(), int(BLOCK_VERSION));
     NBTTag::Compound(tag::Compound(compound))
+}
+
+/// The runtime id of the block state in `tag` ([`block_tag`]).
+pub(crate) fn state_of(
+    registry: &crate::registry::BlockRegistry,
+    tag: &NBTTag,
+) -> Result<u32, String> {
+    use crate::registry::block::SavedStateValue;
+    let NBTTag::Compound(tag) = tag else {
+        return Err("not a block state".to_owned());
+    };
+    let (Some(NBTTag::String(name)), Some(NBTTag::Compound(states))) =
+        (tag.0.get("name"), tag.0.get("states"))
+    else {
+        return Err("a block state without a name or states".to_owned());
+    };
+    let states = states
+        .0
+        .iter()
+        .map(|(key, value)| {
+            let value = match value {
+                NBTTag::Byte(value) => SavedStateValue::Byte(value.0),
+                NBTTag::Int(value) => SavedStateValue::Int(value.0),
+                NBTTag::String(value) => SavedStateValue::Str(&value.0),
+                _ => return Err(format!("{key} has a value no block state has")),
+            };
+            Ok((key.as_str(), value))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    registry
+        .state_by_properties(&name.0, &states)
+        .map_err(|error| error.to_string())
 }
 
 pub(crate) fn string(value: &str) -> NBTTag {

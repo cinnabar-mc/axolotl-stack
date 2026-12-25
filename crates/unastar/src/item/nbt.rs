@@ -8,7 +8,73 @@
 //! little-endian NBT with `u16` string lengths and `i32` list lengths; an
 //! empty list has element type `End` (0), as BDS writes it.
 
+use std::io::{self, Read, Write};
+
+use zuri_nbt::encoding::LittleEndian;
+use zuri_nbt::err::{NBTError, ReadError, WriteError};
+use zuri_nbt::reader::{self, Reader};
+use zuri_nbt::writer::{self, Writer};
 use zuri_nbt::{NBTTag, tag};
+
+/// Little-endian NBT as items and saved records have it. `zuri_nbt` 0.4's own
+/// [`LittleEndian`] takes the length of a string for a signed number: it reads
+/// and writes none of more than 32,767 bytes, and an item with one lost its data,
+/// or kept the chunk of its chest from being saved.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct DiskNbt;
+
+impl Reader for DiskNbt {
+    fn i16<R: Read>(&mut self, input: &mut R) -> reader::Res<i16> {
+        LittleEndian.i16(input)
+    }
+    fn i32<R: Read>(&mut self, input: &mut R) -> reader::Res<i32> {
+        LittleEndian.i32(input)
+    }
+    fn i64<R: Read>(&mut self, input: &mut R) -> reader::Res<i64> {
+        LittleEndian.i64(input)
+    }
+    fn f32<R: Read>(&mut self, input: &mut R) -> reader::Res<f32> {
+        LittleEndian.f32(input)
+    }
+    fn f64<R: Read>(&mut self, input: &mut R) -> reader::Res<f64> {
+        LittleEndian.f64(input)
+    }
+    fn string<R: Read>(&mut self, input: &mut R) -> reader::Res<String> {
+        let len = u64::from(self.i16(input)?.cast_unsigned());
+        let mut bytes = Vec::new();
+        if input.by_ref().take(len).read_to_end(&mut bytes)? as u64 != len {
+            return Err(io::Error::from(io::ErrorKind::UnexpectedEof).into());
+        }
+        String::from_utf8(bytes).map_err(|error| NBTError::new(ReadError::from(error)))
+    }
+}
+
+impl Writer for DiskNbt {
+    fn write_i16<W: Write>(&mut self, out: &mut W, value: i16) -> writer::Res {
+        LittleEndian.write_i16(out, value)
+    }
+    fn write_i32<W: Write>(&mut self, out: &mut W, value: i32) -> writer::Res {
+        LittleEndian.write_i32(out, value)
+    }
+    fn write_i64<W: Write>(&mut self, out: &mut W, value: i64) -> writer::Res {
+        LittleEndian.write_i64(out, value)
+    }
+    fn write_f32<W: Write>(&mut self, out: &mut W, value: f32) -> writer::Res {
+        LittleEndian.write_f32(out, value)
+    }
+    fn write_f64<W: Write>(&mut self, out: &mut W, value: f64) -> writer::Res {
+        LittleEndian.write_f64(out, value)
+    }
+    fn write_string<W: Write>(&mut self, out: &mut W, value: &str) -> writer::Res {
+        let len = u16::try_from(value.len()).map_err(|_| {
+            let most = usize::from(u16::MAX);
+            NBTError::new(WriteError::SeqLengthViolation(most, value.len()))
+        })?;
+        self.write_i16(out, len.cast_signed())?;
+        out.write_all(value.as_bytes())?;
+        Ok(())
+    }
+}
 
 /// The NBT type id of a tag (NBT format numbers).
 fn tag_id(tag: &NBTTag) -> u8 {
@@ -97,29 +163,53 @@ fn payload(out: &mut Vec<u8>, value: &NBTTag) -> Result<(), NbtWriteError> {
 }
 
 fn compound_payload(out: &mut Vec<u8>, compound: &tag::Compound) -> Result<(), NbtWriteError> {
+    compound_payload_noting(out, compound, []).map(|[]| ())
+}
+
+/// Also returns where in `out` the payload of each of `names` begins, `None` for
+/// one that `compound` does not have.
+fn compound_payload_noting<const N: usize>(
+    out: &mut Vec<u8>,
+    compound: &tag::Compound,
+    names: [&str; N],
+) -> Result<[Option<usize>; N], NbtWriteError> {
     let mut entries: Vec<_> = compound.0.iter().collect();
     entries.sort_unstable_by_key(|(name, _)| *name);
+    let mut places = [None; N];
     for (name, value) in entries {
         out.push(tag_id(value));
         string(out, name)?;
+        if let Some(index) = names.iter().position(|wanted| *wanted == name.as_str()) {
+            places[index] = Some(out.len());
+        }
         payload(out, value)?;
     }
     out.push(0);
-    Ok(())
+    Ok(places)
 }
 
 /// Writes `compound` as an unnamed root compound, keys sorted at every level.
 pub fn write_sorted(out: &mut Vec<u8>, compound: &tag::Compound) -> Result<(), NbtWriteError> {
+    write_sorted_noting(out, compound, []).map(|[]| ())
+}
+
+/// [`write_sorted`], which also returns where in `out` the payload of each of the
+/// root's `names` begins, so that a number can be changed there later. `None` for
+/// a name that `compound` does not have.
+pub(crate) fn write_sorted_noting<const N: usize>(
+    out: &mut Vec<u8>,
+    compound: &tag::Compound,
+    names: [&str; N],
+) -> Result<[Option<usize>; N], NbtWriteError> {
     out.push(10);
     string(out, "")?;
-    compound_payload(out, compound)
+    compound_payload_noting(out, compound, names)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::collections::HashMap;
-    use zuri_nbt::encoding::LittleEndian;
 
     fn compound(entries: Vec<(&str, NBTTag)>) -> tag::Compound {
         tag::Compound(
@@ -128,6 +218,27 @@ mod tests {
                 .map(|(name, value)| (name.to_owned(), value))
                 .collect::<HashMap<_, _>>(),
         )
+    }
+
+    /// A string as long as its length can say is read and written.
+    #[test]
+    fn strings_have_an_unsigned_length() {
+        for len in [32_767, 32_768, 65_535] {
+            let long = NBTTag::String(tag::String("x".repeat(len)));
+            let root = compound(vec![("text", long)]);
+            let mut sorted = Vec::new();
+            write_sorted(&mut sorted, &root).unwrap();
+            let root = NBTTag::Compound(root);
+            let mut out = Vec::new();
+            root.write(&mut out, DiskNbt).unwrap();
+            assert_eq!(out, sorted);
+            assert_eq!(NBTTag::read(&mut out.as_slice(), DiskNbt).unwrap(), root);
+            out.truncate(len);
+            assert!(NBTTag::read(&mut out.as_slice(), DiskNbt).is_err());
+        }
+        let long = NBTTag::String(tag::String("x".repeat(65_536)));
+        let root = NBTTag::Compound(compound(vec![("text", long)]));
+        assert!(root.write(&mut Vec::new(), DiskNbt).is_err());
     }
 
     /// Sorted output reads back to the same compound with zuri_nbt.

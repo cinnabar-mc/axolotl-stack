@@ -51,6 +51,8 @@ use crate::entity::mob::combat::enchant::Strike;
 use crate::entity::mob::components::KnockbackPower;
 use crate::entity::mob::events::held_item;
 use crate::entity::mob::state::Dead;
+use crate::item::ItemStack;
+use crate::protection::{Exploit, Protection, report};
 use crate::server::game::client_packets::permissions::{Ability, may};
 use crate::world::rules::GameRules;
 
@@ -149,6 +151,9 @@ pub enum Refusal {
     HeldItem,
     ClaimedTooFar,
     OutOfReach,
+    /// The attack cooldown of the held item (a spear) still runs, as for a hit on
+    /// a mob.
+    Cooling,
 }
 
 /// The player with this runtime id.
@@ -194,8 +199,24 @@ pub fn player_hits_player(
     transaction: &ItemUseOnActorInventoryTransaction,
     arrived: u64,
 ) -> Result<f32, Refusal> {
-    check(world, attacker, victim, swing, transaction)?;
+    if let Err(refusal) = check(world, attacker, victim, swing, transaction) {
+        if matches!(refusal, Refusal::ClaimedTooFar | Refusal::OutOfReach) {
+            report(world, attacker, Exploit::DistantHits);
+        }
+        return Err(refusal);
+    }
     let held = held_item(world, attacker).cloned();
+    let cooldown = held
+        .as_ref()
+        .and_then(ItemStack::item)
+        .and_then(crate::item::cooldown::cooldown)
+        .filter(|cooldown| cooldown.attack);
+    if let Some(cooldown) = &cooldown {
+        if crate::item::cooldown::cooling(world, attacker, &cooldown.category) {
+            return Err(Refusal::Cooling);
+        }
+        crate::item::cooldown::start(world, attacker, cooldown);
+    }
     let strike = Strike::of(world, attacker, victim, held.as_ref(), swing);
     let taken = hurt::apply_player_hit(
         world,
@@ -223,6 +244,9 @@ pub fn player_hits_player(
     if taken.damage > 0.0 {
         queue_hit_sound(world, attacker, swing.eye, strike.critical);
         strike.landed(world, attacker, victim, held.as_ref());
+    }
+    if let (Some(held), Some(_)) = (&held, &cooldown) {
+        crate::entity::mob::combat::spear::lunge(world, attacker, held);
     }
     // The attacker pays food for the swing and, for a hit that landed,
     // weapon durability.
@@ -280,7 +304,8 @@ fn check(
         f64::from(transaction.from_position.y),
         f64::from(transaction.from_position.z),
     );
-    if !claimed.is_finite() || claimed.distance(swing.eye) > CLAIM_TOLERANCE {
+    let distant = Protection::of(world).allows(Exploit::DistantHits);
+    if !claimed.is_finite() || (!distant && claimed.distance(swing.eye) > CLAIM_TOLERANCE) {
         return Err(Refusal::ClaimedTooFar);
     }
     let mode = world.get::<GameMode>(attacker).copied().unwrap_or_default();
@@ -293,7 +318,7 @@ fn check(
         .get::<Position>(victim)
         .map(|position| position.0)
         .ok_or(Refusal::NoVictim)?;
-    if swing.eye.distance(target) > reach {
+    if !distant && swing.eye.distance(target) > reach {
         return Err(Refusal::OutOfReach);
     }
     Ok(())

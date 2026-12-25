@@ -11,6 +11,8 @@
 //!   1 fuel, 2 output);
 //! - hopper: `Items` (5) and `TransferCooldown` Int;
 //! - dispenser, dropper: `Items` (9);
+//! - crafter: `Items` (9), `disabled_slots` Short (a bit per slot) and
+//!   `crafting_ticks_remaining` Int;
 //! - brewing stand: `CookTime` (ticks left of the running brew), `FuelAmount`
 //!   and `FuelTotal` (Short) and `Items` (0 ingredient, 1..=3 bottles, 4 fuel);
 //! - shulker box: `Items` (27), `Findable` Byte and `facing` Byte;
@@ -34,7 +36,7 @@ use zuri_nbt::{NBTTag, tag};
 
 use crate::entity::components::Inventory;
 use crate::item::ItemStack;
-use crate::item::enchant::{item_tag, with_item_tag};
+use crate::item::enchant::{block_lists, item_tag, with_block_lists, with_item_tag};
 use crate::registry::{BlockRegistry, ItemRegistry};
 
 /// A block whose actor is a container this server simulates.
@@ -55,6 +57,7 @@ pub enum ContainerKind {
     ShulkerBox,
     /// A copper chest of any age, waxed or not.
     CopperChest,
+    Crafter,
 }
 
 /// Furnace-family constants (cook interval per block type, recipe tag).
@@ -83,6 +86,7 @@ impl ContainerKind {
             "minecraft:dispenser" => Self::Dispenser,
             "minecraft:dropper" => Self::Dropper,
             "minecraft:brewing_stand" => Self::BrewingStand,
+            "minecraft:crafter" => Self::Crafter,
             _ if is_shulker_box(identifier) => Self::ShulkerBox,
             _ if identifier.starts_with("minecraft:") && identifier.ends_with("copper_chest") => {
                 Self::CopperChest
@@ -105,6 +109,7 @@ impl ContainerKind {
             Self::Dropper => "Dropper",
             Self::BrewingStand => "BrewingStand",
             Self::ShulkerBox => "ShulkerBox",
+            Self::Crafter => "Crafter",
         }
     }
 
@@ -119,7 +124,7 @@ impl ContainerKind {
             Self::EnderChest => 0,
             Self::Furnace | Self::BlastFurnace | Self::Smoker => 3,
             Self::Hopper | Self::BrewingStand => 5,
-            Self::Dispenser | Self::Dropper => 9,
+            Self::Dispenser | Self::Dropper | Self::Crafter => 9,
         }
     }
 
@@ -139,6 +144,7 @@ impl ContainerKind {
             Self::Hopper => 8,
             Self::BlastFurnace => 27,
             Self::Smoker => 28,
+            Self::Crafter => 36,
         }
     }
 
@@ -258,6 +264,10 @@ pub struct BlockContainer {
     pub transfer_cooldown: i32,
     /// The face a shulker box was placed on (0 down, 1 up, 2..=5 sides).
     pub facing: u8,
+    /// A crafter's slots that are off, a bit each.
+    pub disabled_slots: u16,
+    /// Ticks a crafter still shows that it crafted.
+    pub crafting_ticks: i32,
     /// Keys not modelled here, written back verbatim.
     extra: HashMap<String, NBTTag>,
 }
@@ -282,6 +292,8 @@ const MODELLED: &[&str] = &[
     "FuelAmount",
     "FuelTotal",
     "facing",
+    "disabled_slots",
+    "crafting_ticks_remaining",
 ];
 
 impl BlockContainer {
@@ -295,6 +307,8 @@ impl BlockContainer {
             pair: None,
             transfer_cooldown: 0,
             facing: 1,
+            disabled_slots: 0,
+            crafting_ticks: 0,
             extra: HashMap::new(),
         }
     }
@@ -338,6 +352,11 @@ impl BlockContainer {
         container.transfer_cooldown = int("TransferCooldown").unwrap_or(0);
         if let Some(facing) = int("facing").and_then(|facing| u8::try_from(facing).ok()) {
             container.facing = facing;
+        }
+        if kind == ContainerKind::Crafter {
+            let all = (1 << kind.size()) - 1;
+            container.disabled_slots = (int("disabled_slots").unwrap_or(0) & all) as u16;
+            container.crafting_ticks = int("crafting_ticks_remaining").unwrap_or(0);
         }
         if kind.pairs()
             && int("forceunpair") != Some(1)
@@ -461,6 +480,16 @@ impl BlockContainer {
             out.insert("Items".into(), NBTTag::List(tag::List(Vec::new())));
             out.insert("facing".into(), byte(self.facing));
         }
+        if self.kind == ContainerKind::Crafter {
+            out.insert(
+                "disabled_slots".into(),
+                NBTTag::Short(tag::Short(self.disabled_slots as i16)),
+            );
+            out.insert(
+                "crafting_ticks_remaining".into(),
+                NBTTag::Int(tag::Int(self.crafting_ticks)),
+            );
+        }
         tag::Compound(out)
     }
 
@@ -496,7 +525,7 @@ impl BlockContainer {
                     NBTTag::Int(tag::Int(self.transfer_cooldown)),
                 );
             }
-            ContainerKind::Dispenser | ContainerKind::Dropper => {
+            ContainerKind::Dispenser | ContainerKind::Dropper | ContainerKind::Crafter => {
                 out.insert("Items".into(), items_list(&self.items));
             }
             ContainerKind::BrewingStand => {
@@ -563,7 +592,31 @@ pub fn item_to_nbt(stack: &ItemStack) -> tag::Compound {
     if let Some(user) = item_tag(stack) {
         out.insert("tag".into(), NBTTag::Compound(user));
     }
+    let (place_on, destroy) = block_lists(stack);
+    for (key, blocks) in [(CAN_PLACE_ON, place_on), (CAN_DESTROY, destroy)] {
+        if !blocks.is_empty() {
+            let blocks = blocks.iter().map(|block| string(block)).collect();
+            out.insert(key.into(), NBTTag::List(tag::List(blocks)));
+        }
+    }
     tag::Compound(out)
+}
+
+/// The blocks an adventure player may place an item on and destroy with it
+/// (names from the Minecraft Wiki, "Bedrock Edition level format/Item format").
+const CAN_PLACE_ON: &str = "CanPlaceOn";
+const CAN_DESTROY: &str = "CanDestroy";
+
+/// The names in the block list `key` of an item compound.
+fn listed_blocks(entry: &tag::Compound, key: &str) -> Vec<String> {
+    let Some(NBTTag::List(blocks)) = entry.0.get(key) else {
+        return Vec::new();
+    };
+    let name = |block: &NBTTag| match block {
+        NBTTag::String(name) => Some(name.0.clone()),
+        _ => None,
+    };
+    blocks.0.iter().filter_map(name).collect()
 }
 
 /// The stack an item compound names, or `None` for unknown or empty items.
@@ -589,10 +642,18 @@ pub fn item_from_nbt(
     let stack = items
         .stack_with_block(&name.0, count, blocks)?
         .with_damage(damage);
-    Some(match entry.0.get("tag") {
+    let stack = match entry.0.get("tag") {
         Some(NBTTag::Compound(user)) => with_item_tag(&stack, user.clone()),
         _ => stack,
-    })
+    };
+    let (place_on, destroy) = (
+        listed_blocks(entry, CAN_PLACE_ON),
+        listed_blocks(entry, CAN_DESTROY),
+    );
+    if place_on.is_empty() && destroy.is_empty() {
+        return Some(stack);
+    }
+    Some(with_block_lists(&stack, &place_on, &destroy))
 }
 
 #[cfg(test)]

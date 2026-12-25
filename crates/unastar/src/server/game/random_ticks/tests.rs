@@ -547,6 +547,74 @@ impl RngCore for Counting {
     }
 }
 
+/// The bare fields of `technical/random_ticks.json`, which dry by one a random
+/// tick: 1,000 ticks at speed 40 with the chunk's highest block in ten sub-chunks,
+/// on the lowest and on the sixth. BDS drew as many ticks as [`picks`] says, spread
+/// evenly over the height.
+#[test]
+fn a_chunk_gets_as_many_random_ticks_as_on_bds() {
+    const SPEED: f64 = 40.0;
+    let path = format!(
+        "{}/../unastar-data/data/measured/technical/random_ticks.json",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let file: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let cases = file["cases"].as_object().unwrap();
+    assert_eq!(cases.len(), 12);
+    for (name, case) in cases {
+        let top = name.strip_prefix("top").unwrap().split('_').next().unwrap();
+        let sections = top.parse::<u32>().unwrap() + 1;
+        // Both runs: what they share and what each has alone.
+        let lost = |rows: &Value| -> f64 {
+            let rows = rows.as_array().unwrap().iter();
+            rows.map(|row| row[2][0].as_f64().unwrap()).sum()
+        };
+        let runs = case["only"].as_array().unwrap();
+        let measured = lost(&case["rows"]) + runs.iter().map(lost).sum::<f64>() / 2.0;
+        let share = 256.0 / (4096.0 * f64::from(sections));
+        let ours = 1000.0 * SPEED * f64::from(super::picks(sections)) * share;
+        let off = (measured / ours - 1.0).abs();
+        assert!(off < 0.04, "{name}: BDS {measured}, ours {ours}");
+    }
+}
+
+/// Picks reach every sub-chunk of a column alike.
+#[test]
+fn random_ticks_spread_evenly_over_the_height() {
+    struct Picked(Field, std::cell::RefCell<[u32; 5]>);
+    impl BlockSource for Picked {
+        fn block_at(&self, pos: IVec3) -> Option<u32> {
+            self.1.borrow_mut()[(pos.y / 16) as usize] += 1;
+            self.0.block_at(IVec3::new(0, 100, 0))
+        }
+        fn registry(&self) -> &BlockRegistry {
+            self.0.registry()
+        }
+    }
+    impl UpdateTarget for Picked {
+        fn write(&mut self, _pos: IVec3, _state: u32) {}
+        fn pop(&mut self, _pos: IVec3, _state: u32) {}
+    }
+    impl LitTarget for Picked {
+        fn light_at(&self, pos: IVec3) -> u8 {
+            self.0.light_at(pos)
+        }
+        fn light_now(&self, pos: IVec3) -> u8 {
+            self.0.light_now(pos)
+        }
+    }
+    let mut world = Picked(Field::new(), Default::default());
+    let mut rng = Mix(9);
+    for _ in 0..1000 {
+        super::tick_column(&mut world, IVec3::ZERO, 5, 10, &mut rng);
+    }
+    let picked = world.1.into_inner();
+    assert_eq!(picked.iter().sum::<u32>(), 1000 * 10 * super::picks(5));
+    for count in picked {
+        assert!((22_800..=25_200).contains(&count), "{picked:?}");
+    }
+}
+
 /// A huge `randomtickspeed` is capped at one pick per cell of the sub-chunk
 /// (a safety cap; BDS's handling is not measured).
 #[test]

@@ -15,26 +15,46 @@
 pub mod ambient;
 pub mod angry;
 pub mod avoid_block;
+pub mod axolotl;
+pub mod ball;
 pub mod bandwidth;
+pub mod block_filter;
+pub mod block_seat;
+pub mod block_trigger;
 pub mod blocks;
 pub mod body;
 pub mod breeding;
+pub mod breeze;
+pub mod buoyant;
+pub mod caravan;
 pub mod carry;
 pub mod color;
 pub mod common;
+pub mod copper_golem;
 pub mod crossbow;
 pub mod damage_sensor;
+pub mod dash;
+pub mod deliver;
 pub mod despawn;
+pub mod dig;
+pub mod dolphin;
 pub mod doors;
+pub mod dragon;
 pub mod effect_aura;
 pub mod entity_sensor;
 pub mod equipment;
+pub mod equipment_events;
 pub mod explode;
 pub mod flight;
+pub mod follow_mob;
+pub mod fox;
+pub mod frog;
 pub mod genetics;
+pub mod glide;
 pub mod goals;
 pub mod golem;
 pub mod group;
+pub mod guardian;
 pub mod home;
 pub mod hostile;
 pub mod hurt_on_condition;
@@ -43,59 +63,98 @@ pub mod jump_to_block;
 pub mod knockback;
 pub mod leap;
 pub mod leash;
+pub mod liquid;
 pub mod looked_at;
 pub mod loot;
+pub mod motion;
+pub mod mount;
+pub mod move_to_block;
 pub mod movement;
+pub mod nautilus;
 pub mod ocelot;
+pub mod panda;
+pub mod patrol;
+pub mod peek;
 pub mod piglin;
 pub mod potion;
 pub mod prioritized;
 pub mod raid_garden;
+pub mod raider;
 pub mod ram;
 pub mod ranged;
+pub mod ravager;
 pub mod riding;
+pub mod scheduler;
 pub mod sensors;
 pub mod shearing;
+pub mod shore;
 pub mod silverfish;
+pub mod sit;
 pub mod skip;
 pub mod slime;
+pub mod soar;
 pub mod spawn_entity;
+mod spear;
 pub mod spell;
 pub mod stats;
+pub mod storage;
 pub mod swim;
 pub mod tame;
 pub mod target_triggers;
 pub mod teleport;
 pub mod timer_flags;
+pub mod trader;
 pub mod transformation;
 pub mod variant;
+pub mod vehicle;
 pub mod vex;
+pub mod vibration;
+pub mod village;
+pub mod village_life;
+pub mod warden;
+pub mod wither;
 
 use std::sync::Arc;
 
+use bevy_ecs::prelude::Component;
 use unastar_data::actor_components::{ActorComponent, body as bodies};
 
 pub use ambient::AmbientSoundConfig;
 pub use avoid_block::{AvoidBlockGoal, FleeSound};
+pub use axolotl::{CombatRegenerationConfig, PlayDeadGoal};
 pub use bandwidth::{BandwidthOptimization, BandwidthValues};
 pub use blocks::{
     BlockClimber, FreezingImmune, FreezingVulnerable, NamedBlocks, SlowdownImmunity,
     StandsOnPowderSnow,
 };
-pub use body::{BreathableConfig, CannotBeAttacked, NameableConfig, Pushable};
+pub use body::{
+    BreathableConfig, CannotBeAttacked, NameableConfig, NotPickableFromInside, Pushable,
+};
 pub use breeding::{AgeableConfig, BreedableConfig, FeedEntry, OffspringConfig};
+pub use breeze::{
+    FireAtTargetGoal, JumpAroundTargetGoal, MoveAroundTargetGoal, ReflectConfig, ShotPoint,
+};
+pub use buoyant::BuoyantConfig;
+pub use caravan::FollowCaravanGoal;
 pub use carry::{CarryBlocks, OffsetRange, PlaceBlockGoal, TakeBlockGoal};
 pub use color::{ActorColor, DyeableConfig};
 pub use common::{ItemMatcher, SelfEvent, insert, insert_infallible};
 pub use crossbow::ChargeHeldItemGoal;
 pub use damage_sensor::{DamageSensorConfig, DealsDamageRule, SensorTrigger};
-pub use despawn::DespawnConfig;
+pub use dash::DashConfig;
+pub use despawn::{DespawnConfig, InstantDespawn};
+pub use dolphin::{BribeableConfig, RandomBreachGoal, SwimUpForBreathGoal, SwimWithEntityGoal};
 pub use entity_sensor::{EntitySensorClock, EntitySensorConfig};
 pub use equipment::{
     EquipItemConfig, EquipItemGoal, EquipmentConfig, PickupItemsGoal, ShareablesConfig,
 };
-pub use flight::{FloatNavigation, FloatWanderGoal};
+pub use flight::{
+    AirNavigation, FloatNavigation, FloatWanderGoal, FlyingSpeed, RandomFlyGoal, RandomHoverGoal,
+};
+pub use follow_mob::FollowMobGoal;
+pub use frog::{CroakGoal, EatMobGoal};
 pub use genetics::GeneticsConfig;
+pub use glide::{CircleAnchorGoal, GlideMovement, SwoopGoal};
 pub use goals::{
     BreedGoal, EatBlockGoal, EatBlockPair, FleeSunGoal, FloatGoal, FollowParentGoal, GoalBase,
     LookAtEntityGoal, LookAtPlayerGoal, PanicGoal, RandomLookAroundGoal, RandomStrollGoal,
@@ -103,23 +162,29 @@ pub use goals::{
 };
 pub use golem::{MoveTowardsTargetGoal, TargetWhenPushedGoal, TrailConfig};
 pub use group::{GroupSize, GroupSizeConfig};
-pub use home::{GoHomeGoal, Home};
+pub use guardian::GuardianAttackGoal;
+pub use home::{GoHomeGoal, Home, HomeRange, HomeRestrictionGoal};
 pub use hostile::{
     AttackConfig, BurnsInDaylightConfig, HurtByTargetGoal, MeleeAttackGoal, MeleeReach,
     NearestAttackableTargetGoal, SwellGoal,
 };
 pub use hurt_on_condition::{HurtCondition, HurtOnConditionConfig};
 pub use interact::{
-    InteractConfig, InteractParticle, Interaction, SpawnEggInteraction, SpawnItems,
+    InteractConfig, InteractParticle, Interaction, RowSlot, SpawnEggInteraction, SpawnItems,
 };
 pub use jump_to_block::JumpToBlockGoal;
 pub use knockback::{KnockbackPower, KnockbackRules};
 pub use leap::LeapAtTargetGoal;
 pub use leash::{LeashRules, LeashableConfig, LeashableToConfig};
+pub use liquid::{LavaMovementConfig, MoveToLiquidGoal, RiseToLiquidLevelGoal};
 pub use looked_at::LookedAtConfig;
 pub use loot::{ExperienceRewardConfig, LootConfig};
+pub use mount::{RideTamedGoal, RunAroundGoal, TamemountConfig, WasdControlled};
+pub use move_to_block::{GrowsCrop, MoveToBlockGoal};
 pub use movement::{AutoStepConfig, BasicMovementConfig, JumpConfig, WalkNavigationConfig};
+pub use nautilus::{AquaticChargeGoal, UnderwaterMountBreathing};
 pub use ocelot::{Gait, OcelotAttackGoal};
+pub use peek::PeekConfig;
 pub use piglin::{
     AdmireItemConfig, AdmireItemGoal, BarterConfig, BarterGoal, BlockSensorConfig,
     CelebrateHuntConfig,
@@ -133,25 +198,35 @@ pub use ranged::{
 };
 pub use riding::{FindMountGoal, MountPathingGoal, PlayerSteeredGoal, RideableConfig};
 pub use sensors::{EnvironmentSensorConfig, TargetNearbySensorConfig, TargetZone, Timer};
+pub use shore::{
+    AmphibiousMovement, BlockSeek, DryingOutConfig, EggRoom, LayEggGoal, MoveToLandGoal,
+    MoveToWaterGoal, StompTurtleEggGoal,
+};
 pub use silverfish::{InfestedBlocks, MergeWithStoneGoal, WakeUpFriendsGoal};
+pub use sit::LookAroundAndSitGoal;
 pub use skip::{DynamicJump, SkipMovement};
 pub use slime::{
     AreaAttackConfig, HopAttackGoal, HopFloatGoal, HopKeepJumpingGoal, HopMovementConfig,
     HopRandomDirectionGoal,
 };
+pub use soar::FreeCameraControlled;
 pub use spawn_entity::{SpawnEntityConfig, SpawnEntityTimers, SpawnRule, SpawnTimer, Spawned};
+pub use spear::UseKineticWeaponGoal;
 pub use spell::{SendEventGoal, SummonEntityGoal};
+pub use storage::{EquippableConfig, InventoryConfig, ItemHopper};
 pub use tame::{
     BegGoal, FollowOwnerGoal, HealableConfig, OwnerHurtByTargetGoal, OwnerHurtTargetGoal,
     SittableConfig, StayWhileSittingGoal, TameableConfig, TeleportToOwnerGoal, TrustingConfig,
 };
 pub use target_triggers::{
-    OnFriendlyAnger, OnHurt, OnHurtByPlayer, OnTargetAcquired, OnTargetEscape, TargetTrigger,
+    OnDeath, OnFriendlyAnger, OnHurt, OnHurtByPlayer, OnStartLanding, OnStartTakeoff,
+    OnTargetAcquired, OnTargetEscape, TargetTrigger,
 };
 pub use teleport::TeleportConfig;
 pub use timer_flags::{TimerFlagConfig, TimerFlagGoal};
 pub use transformation::{TransformationConfig, TransformationDue};
 pub use vex::{ChargeAttackGoal, DamageOverTime};
+pub use wither::{HighestDamageGoal, LookAtTargetGoal, WitherSkullsGoal};
 
 use crate::entity::definition::{ComponentKindsBuilder, DefinitionError};
 use crate::registry::ItemRegistry;
@@ -167,57 +242,22 @@ pub const ACCEPTED_WITHOUT_BEHAVIOUR: &[(ActorComponent, &str)] = &[
     ),
     (
         ActorComponent::Transformation,
-        "a transformation with added component groups, a delay nearby blocks \
-         shorten (zombie villager curing), a starting sound, dropped equipment \
-         or a kept owner has no behaviour: what BDS keeps across those is \
-         not measured",
+        "a transformation with added component groups or a kept owner has no \
+         behaviour: what BDS keeps across those is not measured",
     ),
     (
-        ActorComponent::BehaviorStompTurtleEgg,
-        "turtle eggs are not implemented: no block in the world is a turtle \
-         egg for the goal to find",
-    ),
-    (
-        ActorComponent::BehaviorUseKineticWeapon,
-        "kinetic (spear) weapon use: the item kinetic_weapon component and \
-         spear charge attacks are not implemented; a zombie holding a spear \
-         still attacks with behavior.melee_box_attack",
-    ),
-    (
-        ActorComponent::DimensionBound,
-        "keeps an arrow or trident out of portals, and changing dimension \
-         is not implemented",
+        ActorComponent::BehaviorFindUnderwaterTreasure,
+        "no structure's place is known once its chunks are generated: a \
+         bribed dolphin has no shipwreck or ruin to lead to",
     ),
     (
         ActorComponent::Transient,
         "keeps the actor out of saved worlds, and projectiles, the only \
-         actors with it that spawn, are never saved",
-    ),
-    (
-        ActorComponent::GameEventMovementTracking,
-        "emits flap/move/swim game events, which only vibration listeners \
-         (sculk sensors, wardens, allays) consume; vibrations are not implemented",
-    ),
-    (
-        ActorComponent::BehaviorDefendVillageTarget,
-        "villages are not implemented: no iron golem is created by one, and \
-         no village has attackers to defend it from",
+         actors with it that spawn, are never saved (a pearl is, and has none)",
     ),
     (
         ActorComponent::BehaviorMoveThroughVillage,
-        "villages are not implemented: there is none to walk through",
-    ),
-    (
-        ActorComponent::BehaviorMoveTowardsDwellingRestriction,
-        "villages are not implemented: no mob has a dwelling to return to",
-    ),
-    (
-        ActorComponent::BehaviorOfferFlower,
-        "offers a poppy to a village child, and villagers cannot spawn",
-    ),
-    (
-        ActorComponent::Dweller,
-        "makes the mob part of a village, and villages are not implemented",
+        "a golem does not patrol its village at night",
     ),
     (
         ActorComponent::PreferredPath,
@@ -239,36 +279,45 @@ pub const ACCEPTED_WITHOUT_BEHAVIOUR: &[(ActorComponent, &str)] = &[
          the group (on_wake_with_owner)",
     ),
     (
-        ActorComponent::BehaviorOcelotSitOnBlock,
-        "a tamed cat does not look for chests, beds and furnaces to sit on",
+        ActorComponent::BehaviorStrollTowardsVillage,
+        "a fox does not stroll to a village at night",
     ),
     (
-        ActorComponent::BehaviorCelebrate,
-        "raiders celebrate a lost raid, and raids are not implemented; \
-         `start_celebrating` alone changes nothing",
+        ActorComponent::Hide,
+        "marks a mob that hides; behavior.hide does it",
     ),
     (
-        ActorComponent::BehaviorFollowTargetCaptain,
-        "patrols are not implemented: a follower has no captain",
+        ActorComponent::BehaviorMoveOutdoors,
+        "only a villager celebrating a survived raid gets the goal",
     ),
     (
-        ActorComponent::BehaviorHoldGround,
-        "patrols are not implemented: a patrolling pillager does not wait \
-         for its target to come near",
+        ActorComponent::BehaviorMoveIndoors,
+        "a villager does not look for a roof in the evening; it goes to its bed \
+         at night",
     ),
     (
-        ActorComponent::BehaviorMoveToRandomBlock,
-        "patrols are not implemented: a captain leads nobody anywhere",
+        ActorComponent::BehaviorExploreOutskirts,
+        "a villager without work strolls instead of walking to the edge of its \
+         village",
     ),
     (
-        ActorComponent::BehaviorMoveToVillage,
-        "villages are not implemented; only raiders use the goal",
+        ActorComponent::ManagedWanderingTrader,
+        "marks the wandering trader the world sent (minecraft:scheduled); what \
+         BDS does with the mark is not known",
     ),
     (
-        ActorComponent::CanJoinRaid,
-        "raids are not implemented; there is none to join",
+        ActorComponent::BehaviorInspectBookshelf,
+        "librarians do not walk to bookshelves",
+    ),
+    (
+        ActorComponent::BehaviorPlay,
+        "village children do not play tag",
     ),
 ];
+
+/// `minecraft:dimension_bound`: portals do not take the actor.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StaysInDimension;
 
 /// Register every mob component kind (besides the core kinds of
 /// `entity::definition`: its literal components, flags and families, and
@@ -277,8 +326,13 @@ pub fn register_component_kinds(
     builder: &mut ComponentKindsBuilder,
     items: &Arc<ItemRegistry>,
 ) -> Result<(), DefinitionError> {
-    goals::register_component_kinds(builder)?;
+    goals::register_component_kinds(builder, items)?;
     flight::register_component_kinds(builder)?;
+    glide::register_component_kinds(builder)?;
+    move_to_block::register_component_kinds(builder)?;
+    deliver::register_component_kinds(builder)?;
+    follow_mob::register_component_kinds(builder)?;
+    soar::register_component_kinds(builder, items)?;
     movement::register_component_kinds(builder)?;
     body::register_component_kinds(builder)?;
     blocks::register_component_kinds(builder)?;
@@ -293,28 +347,42 @@ pub fn register_component_kinds(
     leash::register_component_kinds(builder)?;
     inert::<bodies::Balloonable>(builder)?;
     transformation::register_component_kinds(builder)?;
-    inert::<bodies::GameEventMovementTracking>(builder)?;
-    inert::<bodies::BehaviorStompTurtleEgg>(builder)?;
-    inert::<bodies::BehaviorUseKineticWeapon>(builder)?;
-    inert::<bodies::DimensionBound>(builder)?;
+    inert::<bodies::BehaviorFindUnderwaterTreasure>(builder)?;
+    builder.register(
+        |_: bodies::DimensionBound| Ok(()),
+        |_, entity| {
+            entity.insert(StaysInDimension);
+        },
+        |entity| {
+            entity.remove::<StaysInDimension>();
+        },
+    )?;
     inert::<bodies::Transient>(builder)?;
-    inert::<bodies::BehaviorDefendVillageTarget>(builder)?;
     inert::<bodies::BehaviorMoveThroughVillage>(builder)?;
-    inert::<bodies::BehaviorMoveTowardsDwellingRestriction>(builder)?;
-    inert::<bodies::BehaviorOfferFlower>(builder)?;
-    inert::<bodies::Dweller>(builder)?;
     inert::<bodies::PreferredPath>(builder)?;
     golem::register_component_kinds(builder)?;
     inert::<bodies::BehaviorPetSleepWithOwner>(builder)?;
     inert::<bodies::OnWakeWithOwner>(builder)?;
     inert::<bodies::BehaviorDropItemFor>(builder)?;
-    inert::<bodies::BehaviorOcelotSitOnBlock>(builder)?;
-    inert::<bodies::BehaviorCelebrate>(builder)?;
-    inert::<bodies::BehaviorFollowTargetCaptain>(builder)?;
-    inert::<bodies::BehaviorHoldGround>(builder)?;
-    inert::<bodies::BehaviorMoveToRandomBlock>(builder)?;
-    inert::<bodies::BehaviorMoveToVillage>(builder)?;
-    inert::<bodies::CanJoinRaid>(builder)?;
+    block_seat::register_component_kinds(builder)?;
+    inert::<bodies::Hide>(builder)?;
+    inert::<bodies::BehaviorMoveOutdoors>(builder)?;
+    inert::<bodies::BehaviorMoveIndoors>(builder)?;
+    inert::<bodies::BehaviorExploreOutskirts>(builder)?;
+    inert::<bodies::ManagedWanderingTrader>(builder)?;
+    trader::register_component_kinds(builder)?;
+    inert::<bodies::BehaviorInspectBookshelf>(builder)?;
+    inert::<bodies::BehaviorPlay>(builder)?;
+    village::register_component_kinds(builder)?;
+    village_life::register_component_kinds(builder)?;
+    inert::<bodies::BehaviorStrollTowardsVillage>(builder)?;
+    fox::register_component_kinds(builder)?;
+    panda::register_component_kinds(builder)?;
+    patrol::register_component_kinds(builder)?;
+    raider::register_component_kinds(builder)?;
+    ravager::register_component_kinds(builder)?;
+    dig::register_component_kinds(builder)?;
+    scheduler::register_component_kinds(builder)?;
     ranged::register_component_kinds(builder)?;
     riding::register_component_kinds(builder)?;
     hostile::register_component_kinds(builder)?;
@@ -329,14 +397,26 @@ pub fn register_component_kinds(
     equipment::register_component_kinds(builder, items)?;
     knockback::register_component_kinds(builder)?;
     leap::register_component_kinds(builder)?;
+    liquid::register_component_kinds(builder)?;
+    sit::register_component_kinds(builder)?;
+    caravan::register_component_kinds(builder)?;
+    dash::register_component_kinds(builder)?;
     variant::register_component_kinds(builder)?;
     target_triggers::register_component_kinds(builder)?;
     stats::register_component_kinds(builder)?;
     teleport::register_component_kinds(builder)?;
     looked_at::register_component_kinds(builder)?;
     carry::register_component_kinds(builder)?;
+    vehicle::register_component_kinds(builder)?;
     vex::register_component_kinds(builder)?;
+    vibration::register_component_kinds(builder)?;
+    warden::register_component_kinds(builder)?;
     skip::register_component_kinds(builder)?;
+    wither::register_component_kinds(builder)?;
+    breeze::register_component_kinds(builder)?;
+    super::boss::bar::register_component_kinds(builder)?;
+    super::npc::register_component_kinds(builder)?;
+    dragon::register_component_kinds(builder)?;
     raid_garden::register_component_kinds(builder)?;
     ram::register_component_kinds(builder)?;
     jump_to_block::register_component_kinds(builder)?;
@@ -347,6 +427,7 @@ pub fn register_component_kinds(
     swim::register_component_kinds(builder)?;
     tame::register_component_kinds(builder)?;
     ocelot::register_component_kinds(builder)?;
+    peek::register_component_kinds(builder)?;
     potion::register_component_kinds(builder)?;
     crossbow::register_component_kinds(builder)?;
     spell::register_component_kinds(builder)?;
@@ -355,5 +436,18 @@ pub fn register_component_kinds(
     home::register_component_kinds(builder)?;
     piglin::register_component_kinds(builder)?;
     prioritized::register_component_kinds(builder)?;
+    equipment_events::register_component_kinds(builder)?;
+    copper_golem::register_component_kinds(builder)?;
+    motion::register_component_kinds(builder)?;
+    shore::register_component_kinds(builder)?;
+    dolphin::register_component_kinds(builder)?;
+    axolotl::register_component_kinds(builder)?;
+    frog::register_component_kinds(builder)?;
+    guardian::register_component_kinds(builder)?;
+    nautilus::register_component_kinds(builder)?;
+    spear::register_component_kinds(builder)?;
+    storage::register_component_kinds(builder)?;
+    mount::register_component_kinds(builder)?;
+    buoyant::register_component_kinds(builder)?;
     angry::register_component_kinds(builder)
 }

@@ -3,6 +3,7 @@
 //! - A click with an item puts one in an empty frame; a click on a frame that
 //!   shows one turns it by an eighth.
 //! - Hitting the frame takes the item out before the frame itself breaks.
+//! - A frame with a filled map has `item_frame_map_bit` set.
 //! - A comparator behind the block a frame hangs on, or behind the frame,
 //!   reads 0 for an empty one and 1 to 8 by how far the item is turned.
 //!
@@ -18,13 +19,13 @@ use glam::IVec3;
 use zuri_nbt::{NBTTag, tag};
 
 use super::{
-    Click, MAX_SHOWN_BYTES, actor, at, exchange, holds_item, is_oversized, kept, level_event,
-    may_move_item, stack_in, store_actor,
+    Click, MAX_SHOWN_BYTES, actor, at, bit, exchange, holds_item, is_oversized, kept, level_event,
+    may_move_item, set_state, stack_in, store_actor,
 };
 use crate::block_entity::item_to_nbt;
 use crate::item::ItemStack;
-use crate::registry::block::BlockId;
-use crate::server::game::block_actors;
+use crate::registry::block::{BlockId, StateValue};
+use crate::server::game::{block_actors, maps};
 
 const TEMPLATE: &str = "minecraft:frame";
 const GLOW_FRAME_ACTOR: &str = "GlowItemFrame";
@@ -33,6 +34,8 @@ const LEVEL_EVENT_ROTATE_ITEM: i32 = 1044;
 /// Ways an item can be turned.
 const TURNS: i32 = 8;
 const DEGREES_PER_TURN: f32 = 45.0;
+/// The block state of a frame that shows a map.
+const MAP_BIT: &str = "item_frame_map_bit";
 
 fn frame_actor(world: &World, pos: IVec3) -> Option<tag::Compound> {
     let mut actor = actor(world, pos, TEMPLATE)?;
@@ -68,6 +71,15 @@ pub(super) fn item(world: &World, pos: IVec3) -> Option<ItemStack> {
     stack_in(world, &block_actors::read(world, pos)?, "Item")
 }
 
+/// Whether the frame at `pos` is drawn as the whole map it holds.
+fn show_as_map(world: &mut World, pos: IVec3, map: bool) {
+    let is_map = at(world, pos).is_some_and(|(block, state)| bit(&block, state, MAP_BIT));
+    if is_map != map {
+        set_state(world, pos, MAP_BIT, StateValue::Byte(u8::from(map)));
+    }
+    maps::frame_changed(world, pos);
+}
+
 /// Clicks on frames that show an item since the last tick.
 #[derive(Resource, Debug, Default)]
 struct Turns(BTreeMap<[i32; 3], i32>);
@@ -92,6 +104,7 @@ pub(super) fn used(world: &mut World, click: &Click) -> Option<bool> {
         .0
         .insert("ItemDropChance".to_owned(), NBTTag::Float(tag::Float(1.0)));
     store_actor(world, click.pos, with_turn(actor, 0));
+    show_as_map(world, click.pos, maps::items::shown(&shown).is_some());
     level_event(world, corner, super::LEVEL_EVENT_ADD_ITEM, 0);
     exchange(world, click.player, None);
     Some(true)
@@ -121,6 +134,7 @@ pub(super) fn take_item(world: &mut World, pos: IVec3) -> bool {
         actor.0.remove(key);
     }
     store_actor(world, pos, actor);
+    show_as_map(world, pos, false);
     level_event(world, pos.as_dvec3(), LEVEL_EVENT_REMOVE_ITEM, 0);
     crate::server::game::block_drops::pop_resource(world, pos, shown);
     true

@@ -5,8 +5,9 @@
 //! - World generator/bounds settings
 //! - Spawn rules (including optional previous-position spawning)
 
+use crate::protection::GameplayConfig;
 use crate::server::ServerConfig;
-use crate::world::WorldConfig;
+use crate::world::{WorldBounds, WorldConfig, WorldGenerator};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use thiserror::Error;
@@ -95,7 +96,7 @@ impl UnastarConfig {
             default_gamemode: self.server.default_gamemode,
             difficulty: self.server.difficulty,
             block_network_ids: self.server.block_network_ids,
-            block_breaking: self.gameplay.block_breaking,
+            protection: self.gameplay.resolve(),
             operators: self.server.operators.clone(),
             online_mode: self.server.online_mode,
             allow_list: self.server.allow_list,
@@ -108,10 +109,7 @@ impl UnastarConfig {
 
     pub fn validate(&self) -> Result<(), String> {
         #[cfg(not(feature = "bedrock-worldgen"))]
-        if matches!(
-            self.world.generator,
-            crate::world::WorldGenerator::Bedrock { .. }
-        ) {
+        if matches!(self.world.generator, WorldGenerator::Bedrock { .. }) {
             return Err(crate::world::BEDROCK_BUILD_REQUIREMENT.to_owned());
         }
         if self.spawn_rules.is_empty() {
@@ -138,9 +136,12 @@ impl UnastarConfig {
                  console while the player is online; {kept}"
             ));
         }
+        self.gameplay.validate()?;
         if !(1..=9).contains(&self.server.compression_level) {
             return Err("`server.compression_level` must be 1..=9".into());
         }
+        crate::dimension::Dimension::try_from(self.world.dimension)
+            .map_err(|error| format!("`world.dimension`: {error}"))?;
         if self.autosave.saves_per_tick < 1 {
             return Err(
                 "`autosave.saves_per_tick` must be >= 1 (set `autosave.interval_seconds = 0` to \
@@ -148,18 +149,34 @@ impl UnastarConfig {
                     .into(),
             );
         }
-        if let crate::world::WorldBounds::Rect {
-            min_x,
-            max_x,
-            min_z,
-            max_z,
-        } = self.world.bounds
-            && (min_x > max_x || min_z > max_z)
-        {
-            return Err(format!(
-                "`world.bounds` rect is empty: needs `min_x <= max_x` and `min_z <= max_z` \
-                 (got x {min_x}..={max_x}, z {min_z}..={max_z})"
-            ));
+        check_bounds("world.bounds", self.world.bounds)?;
+        for (name, other) in [
+            ("world.nether", self.world.nether),
+            ("world.the_end", self.world.the_end),
+        ] {
+            let Some(other) = other else {
+                continue;
+            };
+            if self.world.dimension != 0 {
+                return Err(format!(
+                    "`[{name}]` needs `world.dimension = 0`: with {} the server runs only that dimension",
+                    self.world.dimension
+                ));
+            }
+            if let Some(bounds) = other.bounds {
+                check_bounds(&format!("{name}.bounds"), bounds)?;
+            }
+            match other.generator {
+                Some(WorldGenerator::Bedrock { .. }) => {
+                    return Err(format!(
+                        "`{name}.generator`: the Bedrock-style generator makes only the Overworld yet"
+                    ));
+                }
+                Some(WorldGenerator::Java { .. }) => {
+                    check_java_templates(&format!("{name}.generator"))?;
+                }
+                _ => {}
+            }
         }
         // A fixed spawn outside the bounds would drop every player into the void.
         if let Some(rule) = self.spawn_rules.iter().find(|rule| {
@@ -172,20 +189,40 @@ impl UnastarConfig {
                 rule.name, at.x, at.y, at.z
             ));
         }
-        if matches!(
-            self.world.generator,
-            crate::world::WorldGenerator::Java { .. }
-        ) && !unastar_noise::structures::template_data::TEMPLATES_EMBEDDED
-        {
-            return Err(
-                "the Java-style generator (`world.generator.kind = \"java\"`) needs structure templates \
-                 from the Java server jar: build with `--features java-worldgen` and \
-                 UNASTAR_JAVA_SERVER_JAR=<path to the Java Edition 1.21.11 server.jar>"
-                    .into(),
-            );
+        if matches!(self.world.generator, WorldGenerator::Java { .. }) {
+            check_java_templates("world.generator")?;
         }
         Ok(())
     }
+}
+
+/// Refuses a rectangle without a chunk; `name` is its key.
+fn check_bounds(name: &str, bounds: WorldBounds) -> Result<(), String> {
+    match bounds {
+        WorldBounds::Rect {
+            min_x,
+            max_x,
+            min_z,
+            max_z,
+        } if bounds.is_empty() => Err(format!(
+            "`{name}` rect is empty: needs `min_x <= max_x` and `min_z <= max_z` \
+             (got x {min_x}..={max_x}, z {min_z}..={max_z})"
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// Refuses a Java-style generator somebody asked for (its table is `name`) in
+/// a build that cannot make its structures.
+fn check_java_templates(name: &str) -> Result<(), String> {
+    if unastar_noise::structures::template_data::TEMPLATES_EMBEDDED {
+        return Ok(());
+    }
+    Err(format!(
+        "the Java-style generator (`{name}.kind = \"java\"`) needs structure templates \
+         from the Java server jar: build with `--features java-worldgen` and \
+         UNASTAR_JAVA_SERVER_JAR=<path to the Java Edition 1.21.11 server.jar>"
+    ))
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -254,16 +291,6 @@ impl Default for ServerConfigFile {
     }
 }
 
-/// Gameplay rules where unastar offers a choice besides BDS's behaviour.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct GameplayConfig {
-    /// Survival block breaking: "guarded" (default; at most one input of
-    /// progress per server tick, and the progress begins again when the
-    /// block changes) or "bds" (exactly BDS 1.26.51).
-    pub block_breaking: crate::server::config::BlockBreaking,
-}
-
 /// Saving while the server runs (`crate::server::autosave`). Both values are
 /// unastar's own, not BDS's (docs/decisions/0073-autosave-in-budgeted-passes.md).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -295,7 +322,8 @@ pub struct PlayerStorageConfig {
     pub save_previous_position: bool,
     /// Enable LevelDB-based player persistence.
     pub leveldb_enabled: bool,
-    /// Save player data on disconnect (via LevelDB).
+    /// Ignored: a player who leaves is always saved, with the next autosave
+    /// pass (docs/decisions/0073-autosave-in-budgeted-passes.md).
     pub save_on_disconnect: bool,
 }
 

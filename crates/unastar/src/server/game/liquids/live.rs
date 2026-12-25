@@ -10,14 +10,20 @@
 //! changes happened; a position changed twice in a tick is sent once, with
 //! its last state.
 
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
+
 use bevy_ecs::prelude::*;
 use glam::IVec3;
 use jolyne::valentine::types::{
     BlockPos, UpdateSubChunkBlocksChangedInfo, UpdateSubChunkNetworkBlockInfo,
 };
-use jolyne::valentine::{McpePacket, UpdateBlockPacket, UpdateSubChunkBlocksPacket};
+use jolyne::valentine::{
+    McpePacket, UpdateBlockPacket, UpdateBlockSyncedPacket, UpdateSubChunkBlocksPacket,
+};
+use rand::Rng;
 
-use super::{LiquidStates, LiquidTarget, Liquids};
+use super::{LiquidStates, LiquidTarget, Liquids, evaporate};
 use crate::entity::components::PlayerSession;
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
@@ -25,41 +31,102 @@ use crate::registry::block::{BlockId, LiquidKind};
 use crate::server::game::block_update::UpdateTarget;
 use crate::server::game::blocks;
 use crate::server::game::types::BlockRegistryResource;
-use crate::world::ecs::{ChunkManager, ChunkViewers};
+use crate::world::ecs::{BlockBroadcastEvent, ChunkManager, ChunkViewers, by_itself};
 
 /// `UpdateBlock` flags BDS sends liquid changes with (neighbours | network).
-const FLAGS: u32 = 3;
+const FLAGS: u32 = BlockBroadcastEvent::FLAGS;
 
-/// One block change the engine made: the state stored in `layer` (0: the
-/// block, 1: the liquid layer) at `pos`.
+/// The `sync_message` id of a change that is not the start or the end of a
+/// falling block: none (all 2047 changes in the committed BDS 1.26.51 batches).
+const NO_ACTOR: u64 = u64::MAX;
+
+/// The actor a block became, or that became a block: the client swaps the two
+/// in one frame. BDS 1.26.51 names it with every falling block's start and
+/// landing (`falling/testdata/bds-falling-block.json`), and with nothing else.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ActorSync {
+    /// The actor's unique id.
+    pub actor: i64,
+    pub message: SyncMessage,
+}
+
+/// What happened between the block and the actor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SyncMessage {
+    /// The block is gone and the actor is there.
+    BecameActor = 1,
+    /// The actor is gone and the block is there.
+    BecameBlock = 2,
+}
+
+/// One block change: the state stored in `layer` (0: the block, 1: the liquid
+/// layer) at `pos`, and the `UpdateBlock` flags it is sent with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Change {
     pub pos: IVec3,
     pub layer: u32,
     pub state: u32,
+    pub flags: u32,
+    /// The falling block that left or landed with this change.
+    pub sync: Option<ActorSync>,
 }
 
 /// The changes the engine made this tick, in order.
 #[derive(Resource, Default)]
 struct Batch(Vec<Change>);
 
-/// The changes of one subchunk, in order, one per position and layer.
+/// `LevelEvent` of lava that hardens in water or burns a block. BDS 1.26.51
+/// sends it at the middle of the block with a thousand times the pitch: from
+/// 1908 to 3336 in 474 recorded events, which is 2.6 give or take 0.8.
+const LEVEL_EVENT_SOUND_FIZZ: i32 = 1004;
+/// The most of them sent for one step (ours): a lake of lava under a `/fill`
+/// of water hardens thousands of blocks at once.
+const MAX_HISSES: usize = 64;
+
+/// Where lava hissed since the last [`flush`].
+#[derive(Resource, Default)]
+struct Hisses(Vec<IVec3>);
+
+fn hiss(world: &mut World, pos: IVec3) {
+    let mut hisses = world.get_resource_or_insert_with(Hisses::default);
+    if hisses.0.len() < MAX_HISSES {
+        hisses.0.push(pos);
+    }
+}
+
+/// How changes of one block in one batch are listed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Repeats {
+    /// Once, with what it became.
+    Merged,
+    /// Each, in order: a piston's blocks (BDS 1.26.51 lists the place of a
+    /// pushed stone as air and then as the arm).
+    Listed,
+}
+
+/// The changes of one subchunk, in order.
 struct Subchunk {
     origin: IVec3,
     changes: Vec<Change>,
+    /// Where in `changes` a position, layer and flags are.
+    places: HashMap<(IVec3, u32, u32), usize>,
 }
 
 impl Subchunk {
     /// Record `change`: a position and layer already changed this tick keeps
-    /// its place and takes the new state.
-    fn record(&mut self, change: Change) {
-        match self
-            .changes
-            .iter_mut()
-            .find(|c| c.pos == change.pos && c.layer == change.layer)
-        {
-            Some(existing) => existing.state = change.state,
-            None => self.changes.push(change),
+    /// its place and takes the new state. With other flags it is listed again
+    /// (`/clone` lists what it copied after what it wrote).
+    fn record(&mut self, change: Change, repeats: Repeats) {
+        if repeats == Repeats::Listed {
+            self.changes.push(change);
+            return;
+        }
+        match self.places.entry((change.pos, change.layer, change.flags)) {
+            Entry::Occupied(place) => self.changes[*place.get()] = change,
+            Entry::Vacant(place) => {
+                place.insert(self.changes.len());
+                self.changes.push(change);
+            }
         }
     }
 
@@ -70,10 +137,20 @@ impl Subchunk {
             z: pos.z,
         };
         if let [only] = self.changes[..] {
+            if let Some(sync) = only.sync {
+                return McpePacket::from(UpdateBlockSyncedPacket {
+                    block_position: position(only.pos),
+                    block_runtime_id: to_wire(only.state),
+                    flags: only.flags,
+                    layer: only.layer,
+                    unique_actor_id: sync.actor as u64,
+                    actor_sync_message: sync.message as u64,
+                });
+            }
             return McpePacket::from(UpdateBlockPacket {
                 block_position: position(only.pos),
                 block_runtime_id: to_wire(only.state),
-                flags: FLAGS,
+                flags: only.flags,
                 layer: only.layer,
             });
         }
@@ -84,9 +161,11 @@ impl Subchunk {
                 .map(|c| UpdateSubChunkNetworkBlockInfo {
                     pos: position(c.pos),
                     runtime_id: to_wire(c.state),
-                    update_flags: FLAGS,
-                    sync_message_entity_unique_id: 0,
-                    sync_message_message: 0,
+                    update_flags: c.flags,
+                    sync_message_entity_unique_id: c
+                        .sync
+                        .map_or(NO_ACTOR, |sync| sync.actor as u64),
+                    sync_message_message: c.sync.map_or(0, |sync| sync.message as u32),
                 })
                 .collect()
         };
@@ -120,7 +199,8 @@ impl BlockSource for Live<'_> {
 
 impl UpdateTarget for Live<'_> {
     fn write(&mut self, pos: IVec3, state: u32) {
-        let Some(stored) = blocks::store_block(self.0, pos, state, true) else {
+        // Told with [`flush`], so not with the tick's batch too.
+        let Some(stored) = blocks::store_untold(self.0, pos, state, true) else {
             return;
         };
         let mut batch = self.0.get_resource_or_insert_with(Batch::default);
@@ -128,15 +208,21 @@ impl UpdateTarget for Live<'_> {
             pos,
             layer: 0,
             state: stored.block,
+            flags: FLAGS,
+            sync: None,
         });
         if let Some(state) = stored.layer {
             batch.0.push(Change {
                 pos,
                 layer: 1,
                 state,
+                flags: FLAGS,
+                sync: None,
             });
         }
         crate::server::game::block_update::coral::changed(self.0, pos, false);
+        crate::server::game::bubbles::changed(self.0, pos);
+        crate::server::game::nature::changed(self.0, pos, false);
     }
 
     fn pop(&mut self, pos: IVec3, state: u32) {
@@ -159,6 +245,8 @@ impl LiquidTarget for Live<'_> {
                     pos,
                     layer: 1,
                     state,
+                    flags: FLAGS,
+                    sync: None,
                 });
         }
     }
@@ -171,10 +259,15 @@ impl LiquidTarget for Live<'_> {
             LiquidKind::Water => blocks::wash_block(self.0, pos, state),
             // Lava burns it: nothing drops.
             LiquidKind::Lava => {
+                hiss(self.0, pos);
                 blocks::write_block(self.0, pos, *crate::world::chunk::blocks::AIR, false);
                 blocks::break_other_half(self.0, pos, state);
             }
         }
+    }
+
+    fn hiss(&mut self, pos: IVec3) {
+        hiss(self.0, pos);
     }
 }
 
@@ -191,7 +284,9 @@ fn start_engine(world: &mut World) -> bool {
     let Some(states) = world.get_resource::<LiquidStates>().cloned() else {
         return false;
     };
-    world.insert_resource(Liquids::new(states));
+    let mut liquids = Liquids::new(states);
+    liquids.lava = crate::dimension::rules(world).lava;
+    world.insert_resource(liquids);
     true
 }
 
@@ -204,10 +299,12 @@ pub(crate) fn tick_liquids(world: &mut World) {
     if !start_engine(world) {
         return;
     }
-    world.resource_scope(|world, mut liquids: Mut<Liquids>| {
-        liquids.step(&mut Live(world));
+    by_itself(world, |world| {
+        world.resource_scope(|world, mut liquids: Mut<Liquids>| {
+            liquids.step(&mut Live(world));
+        });
+        flush(world);
     });
-    flush(world);
 }
 
 /// A block at `pos` changed outside the engine (a player, a command, block
@@ -227,19 +324,64 @@ pub(crate) fn note_change(world: &mut World, pos: IVec3) {
     flush(world);
 }
 
+/// Concrete powder at `pos` that no change has reached yet hardens when water
+/// is above or beside it.
+pub(crate) fn soak_powder(world: &mut World, pos: IVec3) {
+    with_engine(world, |liquids, live| liquids.soak(live, pos));
+    flush(world);
+}
+
+/// What `state` is once it is set at `pos`: concrete powder beside water is
+/// concrete from the start, and clients never hear of the powder (BDS 1.26.51,
+/// the packets of `liquids_powder_place.json`).
+pub(crate) fn soaked_state(world: &mut World, pos: IVec3, state: u32) -> u32 {
+    with_engine(world, |liquids, live| liquids.soaks(live, pos, state))
+        .flatten()
+        .unwrap_or(state)
+}
+
+/// The concrete the falling powder `state` becomes at `pos`, if it stops there
+/// ([`Liquids::stops_in`]).
+pub(crate) fn stops_falling(world: &mut World, pos: IVec3, state: u32) -> Option<u32> {
+    with_engine(world, |liquids, live| liquids.stops_in(live, pos, state)).flatten()
+}
+
+/// Run `ask` on the engine, if there is one and it is not running itself.
+fn with_engine<R>(
+    world: &mut World,
+    ask: impl FnOnce(&mut Liquids, &mut Live<'_>) -> R,
+) -> Option<R> {
+    if !registry_ready(world) || !world.contains_resource::<Liquids>() {
+        return None;
+    }
+    Some(
+        world
+            .resource_scope(|world, mut liquids: Mut<Liquids>| ask(&mut liquids, &mut Live(world))),
+    )
+}
+
+/// What became of the liquid of a bucket.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Poured {
+    /// Its source is there.
+    Placed,
+    /// It went up in steam, and changed nothing.
+    Evaporated,
+}
+
 /// What a filled bucket does at `pos` (the block the liquid goes into):
 /// water goes into the liquid layer of a block that holds water; otherwise
 /// the source replaces air, a liquid, or a block the liquid would break.
 /// The source then wakes (it flows 5 or 30 ticks later) and its neighbours
-/// hear of the change. Returns `false`, changing nothing, when the source
-/// cannot go there.
-pub(crate) fn place_source(world: &mut World, pos: IVec3, kind: LiquidKind) -> bool {
+/// hear of the change. Water where it does not last ([`evaporate`]) goes the
+/// moment it could be placed; the caller sounds [`evaporate::fizz`]. Returns
+/// `None`, changing nothing, when the source cannot go there.
+pub(crate) fn place_source(world: &mut World, pos: IVec3, kind: LiquidKind) -> Option<Poured> {
     if !registry_ready(world) {
-        return false;
+        return None;
     }
-    let Some(state) = world.block_at(pos) else {
-        return false;
-    };
+    let state = world.block_at(pos)?;
+    let evaporates = kind == LiquidKind::Water && evaporate::evaporates(world);
     let registry = world.registry().clone();
     let air = *crate::world::chunk::blocks::AIR;
     let source_state = match kind {
@@ -251,11 +393,12 @@ pub(crate) fn place_source(world: &mut World, pos: IVec3, kind: LiquidKind) -> b
         && super::holds_water(&registry, state);
     if in_layer {
         if blocks::layer_at(world, pos).is_some_and(|layer| layer != air) {
-            return false;
+            return None;
         }
-        let Some(chunk) = blocks::store_layer(world, pos, source_state) else {
-            return false;
-        };
+        if evaporates {
+            return Some(Poured::Evaporated);
+        }
+        let chunk = blocks::store_layer(world, pos, source_state)?;
         let stored = blocks::Stored {
             chunk,
             block: state,
@@ -271,7 +414,10 @@ pub(crate) fn place_source(world: &mut World, pos: IVec3, kind: LiquidKind) -> b
                 Some(unastar_data::liquids::Reaction::Breaks(_))
             );
         if !replaceable {
-            return false;
+            return None;
+        }
+        if evaporates {
+            return Some(Poured::Evaporated);
         }
         if state != air && registry.liquid_state(state).is_none() {
             match kind {
@@ -283,7 +429,7 @@ pub(crate) fn place_source(world: &mut World, pos: IVec3, kind: LiquidKind) -> b
         crate::server::game::block_update::world_changed(world, pos, false);
     }
     wake_placed(world, pos);
-    true
+    Some(Poured::Placed)
 }
 
 /// What an empty bucket does at `pos`: take a still source there (the block
@@ -318,13 +464,47 @@ pub(crate) fn take_source(world: &mut World, pos: IVec3) -> Option<LiquidKind> {
         layer: Some(air),
     };
     send_layer(world, &stored, pos);
-    crate::server::game::block_update::world_changed(world, pos, false);
+    if registry.is(state, BlockId::BUBBLE_COLUMN) {
+        // Nothing is left of it without its water.
+        blocks::set_block(world, pos, air, false);
+    } else {
+        crate::server::game::block_update::world_changed(world, pos, false);
+    }
     Some(liquid.kind)
 }
 
-/// A source was just put at `pos` by a bucket: it ticks after its delay
+/// Take the water at `pos` away, whatever its depth: the block itself, or what
+/// is in a block's liquid layer. Whether there was some. The caller tells the
+/// blocks around, once it has all it wants.
+pub(crate) fn drain(world: &mut World, pos: IVec3) -> bool {
+    if !registry_ready(world) {
+        return false;
+    }
+    let is_water = |world: &World, state: u32| {
+        let liquid = world.registry().liquid_state(state);
+        liquid.is_some_and(|liquid| liquid.kind == LiquidKind::Water)
+    };
+    let air = *crate::world::chunk::blocks::AIR;
+    let Some(state) = world.block_at(pos) else {
+        return false;
+    };
+    if is_water(world, state) {
+        blocks::write_block(world, pos, air, false);
+        return true;
+    }
+    if !blocks::layer_at(world, pos).is_some_and(|layer| is_water(world, layer)) {
+        return false;
+    }
+    let Some(chunk) = blocks::store_layer(world, pos, air) else {
+        return false;
+    };
+    blocks::show_layer(world, chunk, pos);
+    true
+}
+
+/// A source was just put at `pos` by a bucket or broken ice: it ticks after its delay
 /// (lava touching water hardens at once).
-fn wake_placed(world: &mut World, pos: IVec3) {
+pub(super) fn wake_placed(world: &mut World, pos: IVec3) {
     if !start_engine(world) {
         return;
     }
@@ -366,6 +546,7 @@ pub(crate) fn send_layer(world: &World, stored: &blocks::Stored, pos: IVec3) {
 /// belongs to.
 pub(crate) fn batch_packets(
     changes: &[Change],
+    repeats: Repeats,
     to_wire: impl Fn(u32) -> u32,
 ) -> Vec<((i32, i32), McpePacket)> {
     let mut subchunks: Vec<Subchunk> = Vec::new();
@@ -377,11 +558,12 @@ pub(crate) fn batch_packets(
                 subchunks.push(Subchunk {
                     origin,
                     changes: Vec::new(),
+                    places: HashMap::new(),
                 });
                 subchunks.len() - 1
             }
         };
-        subchunks[index].record(*change);
+        subchunks[index].record(*change, repeats);
     }
     subchunks
         .iter()
@@ -389,8 +571,23 @@ pub(crate) fn batch_packets(
         .collect()
 }
 
-/// Send the batched changes to each subchunk's chunk viewers.
+/// Send the batched changes to each subchunk's chunk viewers, and where lava
+/// hissed.
 fn flush(world: &mut World) {
+    let hisses = world
+        .get_resource_mut::<Hisses>()
+        .map(|mut hisses| std::mem::take(&mut hisses.0))
+        .unwrap_or_default();
+    for pos in hisses {
+        let mut rng = rand::thread_rng();
+        let pitch = 2.6 + (rng.r#gen::<f32>() - rng.r#gen::<f32>()) * 0.8;
+        crate::entity::mob::net::sound::level_event(
+            world,
+            pos.as_dvec3() + glam::DVec3::splat(0.5),
+            LEVEL_EVENT_SOUND_FIZZ,
+            (pitch * 1000.0) as i32,
+        );
+    }
     let Some(batch) = world
         .get_resource_mut::<Batch>()
         .map(|mut b| std::mem::take(&mut b.0))
@@ -400,11 +597,28 @@ fn flush(world: &mut World) {
     if batch.is_empty() {
         return;
     }
-    let network = crate::server::game::types::block_network_ids(world);
+    // What was held back is older than what flowed there since.
+    blocks::together::tell(world);
+    send_batch(world, &batch, Repeats::Merged);
+}
+
+/// Send `changes`, batched per subchunk, to the chunks' viewers.
+pub(crate) fn send_batch(world: &World, changes: &[Change], repeats: Repeats) {
     let Some(chunks) = world.get_resource::<ChunkManager>() else {
         return;
     };
-    for ((cx, cz), packet) in batch_packets(&batch, |state| network.to_wire(state)) {
+    // Nothing is packed for chunks nobody sees.
+    let seen = |pos: IVec3| {
+        chunks
+            .get_by_coords(pos.x >> 4, pos.z >> 4)
+            .and_then(|chunk| world.get::<ChunkViewers>(chunk))
+            .is_some_and(|viewers| !viewers.is_empty())
+    };
+    if !changes.iter().any(|change| seen(change.pos)) {
+        return;
+    }
+    let network = crate::server::game::types::block_network_ids(world);
+    for ((cx, cz), packet) in batch_packets(changes, repeats, |state| network.to_wire(state)) {
         let Some(chunk) = chunks.get_by_coords(cx, cz) else {
             continue;
         };
@@ -414,6 +628,37 @@ fn flush(world: &mut World) {
                     let _ = session.send(packet.clone());
                 }
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::server::game::capture_replay::Replay;
+    use crate::world::chunk::blocks::{STONE, WATER};
+
+    /// What the engine puts into a bubble column (lava that hardened) ends the
+    /// bubbles above it, as any other block does.
+    #[test]
+    fn a_block_the_liquids_make_ends_a_bubble_column() {
+        let mut h = Replay::new();
+        let floor = IVec3::new(3, -61, 0);
+        for up in 1..=4 {
+            h.set(floor + IVec3::Y * up, "minecraft:water");
+        }
+        h.set(floor, "minecraft:soul_sand");
+        let bubbles = |h: &mut Replay, up| {
+            let world = h.world();
+            let state = world.block_at(floor + IVec3::Y * up).unwrap();
+            world.registry().is(state, BlockId::BUBBLE_COLUMN)
+        };
+        assert!((1..=4).all(|up| bubbles(&mut h, up)));
+        Live(h.world()).write(floor + IVec3::Y * 2, *STONE);
+        assert!(bubbles(&mut h, 1));
+        for up in 3..=4 {
+            let above = h.world().block_at(floor + IVec3::Y * up);
+            assert_eq!(above, Some(*WATER));
         }
     }
 }

@@ -86,6 +86,10 @@ pub struct ShareableEntry {
     pub barter: bool,
     /// The item goes to the mob's `minecraft:inventory`.
     pub stored_in_inventory: bool,
+    /// The mob keeps the item to itself (`behavior.share_items`).
+    pub pickup_only: bool,
+    /// What the mob makes of the item before it shares it.
+    pub craft_into: Option<Arc<str>>,
 }
 
 /// `minecraft:shareables`: the wanted items in authored order (the first
@@ -133,6 +137,13 @@ pub struct PickupItemsGoal {
     pub excluded: Arc<[ItemMatcher]>,
     pub on_start: Option<SelfEvent>,
     pub on_end: Option<SelfEvent>,
+}
+
+impl PickupItemsGoal {
+    /// Whether the mob collects what its hand holds into its inventory.
+    pub fn collects(&self) -> bool {
+        self.same_items_as_in_hand && !self.can_pickup_to_hand_or_equipment
+    }
 }
 
 /// `minecraft:behavior.equip_item`.
@@ -228,6 +239,36 @@ fn modern(matcher: ItemMatcher, authored: &str, items: &ItemRegistry) -> ItemMat
     }
 }
 
+/// What a `shareables` entry names: one item, or every item of a tag (the
+/// fox's `minecraft:is_food`).
+fn tagged<'a>(
+    entry: &'a body::ShareableItem,
+    items: &ItemRegistry,
+) -> Vec<(&'a body::ShareableItem, Result<ItemMatcher, ItemNameError>)> {
+    let matcher = match ItemMatcher::parse(&entry.item) {
+        Ok(matcher) => modern(matcher, &entry.item, items),
+        Err(error) => return vec![(entry, Err(error))],
+    };
+    let members: Vec<_> = if items.get_by_name(&matcher.identifier).is_some() {
+        Vec::new()
+    } else {
+        items
+            .iter()
+            .filter(|item| item.has_tag(&matcher.identifier))
+            .map(|item| ItemMatcher {
+                identifier: Arc::from(item.identifier()),
+                aux: None,
+            })
+            .map(|member| (entry, Ok(member)))
+            .collect()
+    };
+    if members.is_empty() {
+        vec![(entry, Ok(matcher))]
+    } else {
+        members
+    }
+}
+
 fn compile_shareables(
     b: body::Shareables,
     items: &ItemRegistry,
@@ -235,18 +276,13 @@ fn compile_shareables(
     let entries = b
         .items
         .iter()
-        .map(|item| {
-            for (set, feature) in [
-                (item.barter && !item.admire, "barter without admire"),
-                (item.pickup_only, "pickup_only"),
-                (item.craft_into.is_some(), "craft_into"),
-            ] {
-                if set {
-                    return Err(EquipmentError::ShareableFeature(feature));
-                }
+        .flat_map(|item| tagged(item, items))
+        .map(|(item, matcher)| {
+            if item.barter && !item.admire {
+                return Err(EquipmentError::ShareableFeature("barter without admire"));
             }
             Ok(ShareableEntry {
-                item: modern(ItemMatcher::parse(&item.item)?, &item.item, items),
+                item: matcher?,
                 priority: item.priority,
                 max_amount: item.max_amount,
                 pickup_limit: item.pickup_limit,
@@ -256,6 +292,8 @@ fn compile_shareables(
                 admire: item.admire,
                 barter: item.barter,
                 stored_in_inventory: item.stored_in_inventory,
+                pickup_only: item.pickup_only,
+                craft_into: item.craft_into.as_deref().map(Arc::from),
             })
         })
         .collect::<Result<Vec<_>, EquipmentError>>()?;
@@ -306,7 +344,7 @@ fn compile_pickup(
 /// `{"name": "name"}`, or `{"tags": "<molang>"}`, an item-tag expression
 /// (`q.all_tags('minecraft:is_spear')`) that expands, once at startup, to
 /// every registered item it holds for (any aux value).
-fn matchers(
+pub(super) fn matchers(
     descriptors: &[ItemDescriptor],
     items: &ItemRegistry,
 ) -> Result<Arc<[ItemMatcher]>, EquipmentError> {

@@ -20,7 +20,8 @@
 //!
 //! Whether a bed's point still holds and whether a point's block has room
 //! are read from the world, so a respawn waits until those columns are in
-//! memory ([`spawn_blocks`]).
+//! memory ([`spawn_blocks`]). Players without a point spread around the world
+//! spawn ([`super::spread`]).
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
@@ -32,6 +33,7 @@ use jolyne::valentine::{McpePacket, MovePlayerPacket, RespawnPacket};
 
 use super::environment::{Burning, PlayerFall};
 use super::{Dead, attributes};
+use crate::dimension::{Dimension, travel};
 use crate::entity::components::{
     Health, Hunger, PlayerSession, Position, Rotation, RuntimeEntityId,
 };
@@ -39,7 +41,6 @@ use crate::entity::mob::combat::HurtTimer;
 use crate::entity::mob::state::LastHurt;
 use crate::entity::systems::BlockSource;
 use crate::server::game::placement::placed_boxes;
-use crate::world::chunk::{MIN_Y, SUBCHUNK_COUNT};
 use crate::world::ecs::{ColumnRequest, request_column, world_to_chunk_coords};
 
 /// Where players respawn, in the players' `Position` convention (eye
@@ -55,7 +56,8 @@ pub struct PlayerSpawnPoint {
     pub position: DVec3,
     /// The head of the bed that set the point: a point set by a bed is
     /// dropped when the player respawns and the bed is gone
-    /// ([`super::sleep::check_spawn_bed`]).
+    /// ([`super::sleep::check_spawn_bed`]). The block of a respawn anchor that
+    /// set it, if the player has an [`AnchorSpawn`](super::anchor_spawn).
     pub bed: Option<glam::IVec3>,
 }
 
@@ -107,7 +109,8 @@ pub fn spawn_position_packet(
     }
 }
 
-/// Where `player` respawns: its own spawn point, else the world spawn. A
+/// Where `player` respawns: its own spawn point, else its place around the
+/// world spawn. A
 /// point whose block or the one above has a collision box moves up to the
 /// first block with room for the player.
 ///
@@ -120,7 +123,9 @@ pub fn spawn_position_packet(
 /// loads them first.
 pub fn respawn_position(world: &World, player: Entity) -> DVec3 {
     let Some(point) = world.get::<PlayerSpawnPoint>(player) else {
-        return world.resource::<WorldSpawn>().0;
+        return world
+            .get::<super::spread::SpreadSpawn>(player)
+            .map_or(world.resource::<WorldSpawn>().0, |place| place.0);
     };
     let open = |pos: glam::IVec3| {
         world
@@ -128,12 +133,32 @@ pub fn respawn_position(world: &World, player: Entity) -> DVec3 {
             .is_none_or(|state| placed_boxes(world.registry(), pos, state).is_empty())
     };
     let feet = feet_block(point.position);
-    let top = MIN_Y + i32::from(SUBCHUNK_COUNT) * 16;
-    let free = (feet.y..top)
+    let free = (feet.y..world.build_range().end)
         .map(|y| feet.with_y(y))
         .find(|&at| open(at) && open(at + glam::IVec3::Y))
         .unwrap_or(feet);
     point.position + DVec3::Y * f64::from(free.y - feet.y)
+}
+
+/// Where a dead `player` is saved: where it comes back. In another dimension
+/// nobody looks whether its point has room; the respawn there would. At an
+/// anchor only when that is paid ([`super::anchor_spawn::leaves`]).
+pub(crate) fn saved_at(world: &World, player: Entity) -> (Dimension, DVec3) {
+    if super::anchor_spawn::saves_elsewhere(world, player) {
+        return (
+            crate::dimension::home(world),
+            world.resource::<WorldSpawn>().0,
+        );
+    }
+    let home = travel::respawn_dimension(world, player);
+    let position = if home == Dimension::of(world) {
+        respawn_position(world, player)
+    } else {
+        world
+            .get::<PlayerSpawnPoint>(player)
+            .map_or(world.resource::<WorldSpawn>().0, |point| point.position)
+    };
+    (home, position)
 }
 
 /// Players whose client asked to respawn, with `Respawn`
@@ -144,7 +169,7 @@ pub struct RespawnQueue(pub Vec<Entity>);
 
 /// A player position (eyes 1.62 above the feet) as BDS reports it: 1.62001
 /// above the feet ([`crate::entity::item_drop::PLAYER_REPORTED_EYE_HEIGHT`]).
-fn wire(position: DVec3) -> Vec3 {
+pub(crate) fn wire(position: DVec3) -> Vec3 {
     use crate::entity::item_drop::{PLAYER_EYE_HEIGHT, PLAYER_REPORTED_EYE_HEIGHT};
     Vec3 {
         x: position.x as f32,
@@ -158,7 +183,7 @@ pub(super) fn respawn_packet(spawn: DVec3, state: EnumsPlayerRespawnState) -> Mc
 }
 
 /// `Respawn` in `state` with `position` as the wire carries it.
-fn respawn_packet_at(position: Vec3, state: EnumsPlayerRespawnState) -> McpePacket {
+pub(crate) fn respawn_packet_at(position: Vec3, state: EnumsPlayerRespawnState) -> McpePacket {
     McpePacket::from(RespawnPacket {
         position,
         state,
@@ -170,11 +195,7 @@ fn respawn_packet_at(position: Vec3, state: EnumsPlayerRespawnState) -> McpePack
 
 /// The searching-for-spawn position BDS names for the world spawn, which it
 /// has not placed yet (BDS 1.26.51 `respawn.txt` capture).
-const WORLD_SPAWN_SEARCH: Vec3 = Vec3 {
-    x: 0.0,
-    y: 32767.0,
-    z: 0.0,
-};
+pub(crate) const WORLD_SPAWN_SEARCH: glam::Vec3 = glam::Vec3::new(0.0, 32767.0, 0.0);
 
 /// Open the respawn screen of a dead `player`: searching for a spawn, at
 /// the position it died at (BDS 1.26.51 `respawn.txt` capture, also with
@@ -201,13 +222,13 @@ fn answer_client(world: &World, player: Entity) {
     let search = world
         .get::<PlayerSpawnPoint>(player)
         .map_or(WORLD_SPAWN_SEARCH, |point| {
-            let block = feet_block(point.position).as_vec3();
-            Vec3 {
-                x: block.x,
-                y: block.y,
-                z: block.z,
-            }
+            feet_block(point.position).as_vec3()
         });
+    let search = Vec3 {
+        x: search.x,
+        y: search.y,
+        z: search.z,
+    };
     let _ = session.send(respawn_packet_at(
         search,
         EnumsPlayerRespawnState::Searchingforspawn,
@@ -218,17 +239,24 @@ fn answer_client(world: &World, player: Entity) {
     ));
 }
 
-/// Whether the blocks `player`'s respawn point depends on are in memory: the
-/// bed of a bed's point ([`super::sleep::check_spawn_bed`]) and the column
-/// the player comes back in ([`respawn_position`]). Asks for those that are
-/// not.
+/// The blocks a respawn at `point` depends on: the bed that set it
+/// ([`super::sleep::check_spawn_bed`]) and the place the player comes back in
+/// ([`respawn_position`]).
+pub(crate) fn point_blocks(point: &PlayerSpawnPoint) -> Vec<glam::IVec3> {
+    [Some(feet_block(point.position)), point.bed]
+        .into_iter()
+        .flatten()
+        .collect()
+}
+
+/// Whether the blocks `player`'s respawn point depends on are in memory. Asks
+/// for those that are not.
 fn spawn_blocks(world: &mut World, player: Entity) -> ColumnRequest {
     let Some(point) = world.get::<PlayerSpawnPoint>(player).copied() else {
         return ColumnRequest::Loaded;
     };
-    [Some(feet_block(point.position)), point.bed]
+    point_blocks(&point)
         .into_iter()
-        .flatten()
         .fold(ColumnRequest::Loaded, |worst, block| {
             worst.max(request_column(
                 world,
@@ -244,16 +272,27 @@ fn spawn_blocks(world: &mut World, player: Entity) -> ColumnRequest {
 /// keeps its point for the next time.
 pub fn apply_respawn_requests(world: &mut World, mut requests: Local<Vec<Entity>>) {
     std::mem::swap(&mut *requests, &mut world.resource_mut::<RespawnQueue>().0);
+    // Whether an anchor still holds decides where its player goes.
+    let loading = super::anchor_spawn::look_after(world, &requests);
     for player in requests.drain(..) {
         if world.get_entity(player).is_err() || world.get::<Dead>(player).is_none() {
             continue;
         }
+        if loading.contains(&player) {
+            ask_again(world, player);
+            continue;
+        }
+        // A player that died elsewhere goes there first, still dead, and asks
+        // again.
+        let home = travel::respawn_dimension(world, player);
+        if home != Dimension::of(world) {
+            // Refused while it is on the way already.
+            let _ = travel::begin(world, player, home, travel::Arrival::Respawn);
+            continue;
+        }
         let blocks = spawn_blocks(world, player);
-        if blocks == ColumnRequest::Loading {
-            let mut waiting = world.resource_mut::<RespawnQueue>();
-            if !waiting.0.contains(&player) {
-                waiting.0.push(player);
-            }
+        if blocks == ColumnRequest::Loading || super::anchor_spawn::spent(world, player) {
+            ask_again(world, player);
             continue;
         }
         let unreadable = (blocks == ColumnRequest::Failed)
@@ -261,11 +300,23 @@ pub fn apply_respawn_requests(world: &mut World, mut requests: Local<Vec<Entity>
             .flatten();
         // Before the answer, which names the respawn position.
         super::sleep::check_spawn_bed(world, player);
+        super::spread::draw(world, player);
         answer_client(world, player);
         respawn(world, player);
+        world
+            .entity_mut(player)
+            .remove::<super::spread::SpreadSpawn>();
         if let Some(point) = unreadable {
             world.entity_mut(player).insert(point);
         }
+    }
+}
+
+/// `player` asks to respawn again next tick.
+fn ask_again(world: &mut World, player: Entity) {
+    let mut waiting = world.resource_mut::<RespawnQueue>();
+    if !waiting.0.contains(&player) {
+        waiting.0.push(player);
     }
 }
 
@@ -276,6 +327,7 @@ pub fn respawn(world: &mut World, player: Entity) {
     }
     super::sleep::check_spawn_bed(world, player);
     let spawn = respawn_position(world, player);
+    super::anchor_spawn::deplete(world, player);
     {
         let mut entity = world.entity_mut(player);
         entity.remove::<(Dead, Burning, HurtTimer, LastHurt)>();
@@ -335,4 +387,5 @@ pub fn respawn(world: &mut World, player: Entity) {
         sent.respawned(&hunger);
     }
     super::actor_data::respawned(world, player);
+    super::anchor_spawn::tell_lost(world, player);
 }

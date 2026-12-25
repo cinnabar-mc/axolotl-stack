@@ -474,6 +474,58 @@ fn a_mob_that_did_not_change_is_encoded_to_the_same_bytes() {
     }
 }
 
+/// What the record of a crystal or a shulker says that this server does not know
+/// comes through a load and a save, always in the same bytes.
+#[test]
+fn crystals_and_shulkers_keep_the_tags_of_their_records() {
+    let mut server = GameServer::with_config(ServerConfig {
+        world: crate::world::WorldConfig::void_spawn_platform(1),
+        ..ServerConfig::default()
+    });
+    let world = server.ecs.world_mut();
+    let fields = |record: &[u8]| match NBTTag::read(&mut &record[..], LittleEndian).unwrap() {
+        NBTTag::Compound(compound) => compound.0,
+        other => panic!("{other:?}"),
+    };
+    // No tag of BDS's: whatever it calls them.
+    let inner =
+        ["a", "b", "c", "d", "e", "f"].map(|key| (key.to_owned(), NBTTag::Int(7i32.into())));
+    let unknown = [
+        ("UnknownFlag", NBTTag::Byte(1u8.into())),
+        ("UnknownPlace", list([1i32, -2, 3].map(tag::Int))),
+        (
+            "UnknownGroup",
+            NBTTag::Compound(std::collections::HashMap::from(inner).into()),
+        ),
+    ];
+    for identifier in ["minecraft:ender_crystal", "minecraft:shulker"] {
+        let mob = spawn_mob(world, identifier, COW_FEET, 0.0, SpawnCause::Spawned).unwrap();
+        let mut record = fields(&encode_for_tests(world, mob));
+        world.despawn(mob);
+        for (name, value) in &unknown {
+            record.insert((*name).to_owned(), value.clone());
+        }
+        let mut bytes = Vec::new();
+        NBTTag::Compound(record.into())
+            .write(&mut bytes, LittleEndian)
+            .unwrap();
+
+        let mob = restore_mob(world, &bytes).unwrap();
+        let first = encode_for_tests(world, mob);
+        for _ in 0..8 {
+            assert_eq!(encode_for_tests(world, mob), first, "{identifier}");
+        }
+        let saved = fields(&first);
+        for (name, value) in &unknown {
+            assert_eq!(saved.get(*name), Some(value), "{identifier}: {name}");
+        }
+        // And once more from the bytes of the save.
+        world.despawn(mob);
+        let mob = restore_mob(world, &first).unwrap();
+        assert_eq!(encode_for_tests(world, mob), first, "{identifier}");
+    }
+}
+
 /// Between taking an item and putting it on or paying for it, a mob has the
 /// item nowhere else.
 #[test]
@@ -608,7 +660,7 @@ fn a_piglins_inventory_round_trips_through_leveldb_across_a_restart() {
                 _ => None,
             })
             .collect();
-        assert_eq!(slots, [Some(0), Some(7)]);
+        assert_eq!(slots, (0..8).map(Some).collect::<Vec<_>>());
         assert_eq!(save_all_chunks(&mut server), 1);
         carried
     };

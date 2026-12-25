@@ -1,6 +1,6 @@
+use super::TempDir;
 use crate::DB;
 use crate::options::{Options, ReadOptions, WriteOptions};
-use super::TempDir;
 
 // Test utilities
 fn setup_test_db(name: &str) -> (DB, TempDir) {

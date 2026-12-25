@@ -20,25 +20,28 @@ use thiserror::Error;
 use unastar_data::actor_components::body::{
     self, ActorDamageCause, ActorDefinitionTrigger, DealsDamage, DealsDamageMode, FilterSubject,
 };
-use unastar_rules::filter::Filter;
+use unastar_rules::filter::{BuiltinTest, Filter};
 
-use super::common::{FilterError, filter, insert};
+use super::common::{FilterError, filter_with, insert};
 use crate::entity::definition::{ComponentError, ComponentKindsBuilder, DefinitionError};
 use unastar_data::actor_components::FilterJson;
+
+/// The one value of the `has_damage` test a sensor answers: the hit kills.
+pub const HAS_DAMAGE_FATAL: &str = "fatal";
 
 /// Why a `minecraft:damage_sensor` body cannot be compiled.
 #[derive(Debug, Error)]
 pub enum DamageSensorError {
     #[error("component-level deals_damage is not implemented")]
     ComponentDealsDamage,
-    #[error("deals_damage no_but_entity_effects_apply is not implemented")]
-    EntityEffectsMode,
     #[error("on_damage event {0} targets another actor; only self is implemented")]
     OtherTarget(String),
     #[error("a trigger sets both on_damage and the legacy event/filters fields")]
     MixedTrigger,
     #[error("filter: {0}")]
     Filter(#[from] FilterError),
+    #[error("has_damage {0} is not implemented")]
+    HasDamage(String),
 }
 
 impl ComponentError for DamageSensorError {}
@@ -50,6 +53,9 @@ pub enum DealsDamageRule {
     No,
     /// Zero damage, but the hurt effects (animation, knockback) still apply.
     NoButSideEffects,
+    /// Zero damage and no hurt effects, but what the hit does to the mob
+    /// besides (its knockback) still happens.
+    NoButEntityEffects,
 }
 
 /// One compiled trigger.
@@ -103,7 +109,7 @@ fn compile_trigger(t: body::DamageSensorTrigger) -> Result<SensorTrigger, Damage
             DealsDamageRule::NoButSideEffects
         }
         DealsDamage::Mode(DealsDamageMode::NoButEntityEffectsApply) => {
-            return Err(DamageSensorError::EntityEffectsMode);
+            DealsDamageRule::NoButEntityEffects
         }
     };
     // `on_damage` carries the filters and event; older content writes them
@@ -125,6 +131,19 @@ fn compile_trigger(t: body::DamageSensorTrigger) -> Result<SensorTrigger, Damage
         None => (t.filters, t.event.filter(|event| !event.is_empty())),
     };
     let filter = filters.as_ref().map(sensor_filter).transpose()?;
+    let mut unknown = None;
+    if let Some(filter) = &filter {
+        filter.for_each_test(&mut |test| {
+            if test.builtin() == Some(BuiltinTest::HasDamage)
+                && test.value.as_str() != Some(HAS_DAMAGE_FATAL)
+            {
+                unknown = Some(format!("{:?}", test.value));
+            }
+        });
+    }
+    if let Some(value) = unknown {
+        return Err(DamageSensorError::HasDamage(value));
+    }
     Ok(SensorTrigger {
         cause: (!matches!(t.cause, ActorDamageCause::All | ActorDamageCause::None))
             .then_some(t.cause),
@@ -146,7 +165,7 @@ fn compile_trigger(t: body::DamageSensorTrigger) -> Result<SensorTrigger, Damage
 /// skeleton given `minecraft:spring_trap` still took an `entity_attack` and
 /// a `fall` hit in full (`sweep.py ranged --items filters`).
 fn sensor_filter(json: &FilterJson) -> Result<Filter, FilterError> {
-    match filter(json) {
+    match filter_with(json, &[BuiltinTest::HasDamage, BuiltinTest::IsBlock]) {
         Err(FilterError::Diagnostics(diagnostics))
             if diagnostics.iter().all(|d| d.message == UNKNOWN_FILTER_KEY) =>
         {

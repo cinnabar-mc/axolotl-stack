@@ -40,6 +40,8 @@ pub struct AvoidState {
     avoided: Option<(Entity, usize)>,
     /// The last look found an actor to avoid.
     alarmed: bool,
+    /// The goal runs (`is_avoiding_mobs`).
+    pub(super) fleeing: bool,
 }
 
 impl GoalContext<'_> {
@@ -79,7 +81,7 @@ impl GoalContext<'_> {
             })
     }
 
-    fn avoids(&self, entry: &AvoidEntry, other: Entity) -> bool {
+    pub(super) fn avoids(&self, entry: &AvoidEntry, other: Entity) -> bool {
         let facts = MobFacts {
             world: self.world,
             entity: self.entity,
@@ -104,6 +106,10 @@ impl GoalContext<'_> {
         if self.swims_only() && !self.swimmer_looks_out() {
             return false;
         }
+        // A glider has no path to flee on (`glide`): it only stops diving.
+        if self.glides() || !self.may_search() {
+            return false;
+        }
         let found = self.avoid_candidate(goal);
         self.states.avoid.alarmed = found.is_some();
         let Some((avoided, entry)) = found else {
@@ -125,6 +131,7 @@ impl GoalContext<'_> {
     }
 
     pub(super) fn avoid_start(&mut self) {
+        self.states.avoid.fleeing = true;
         let speed = self.avoid_entry().map_or(1.0, |e| e.walk_speed_multiplier);
         self.follow_staged(speed);
         if self
@@ -175,6 +182,7 @@ impl GoalContext<'_> {
     /// `on_escape_event` fires.
     pub(super) fn avoid_stop(&mut self) {
         self.states.avoid.avoided = None;
+        self.states.avoid.fleeing = false;
         self.nav.stop(self.movement);
         let Some(goal) = self.config::<AvoidMobTypeGoal>().filter(|_| !self.dying()) else {
             return;

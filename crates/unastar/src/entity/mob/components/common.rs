@@ -13,6 +13,7 @@ use unastar_rules::filter::{Filter, FilterRegistry};
 use unastar_rules::molang::{Expr, QueryContext, QueryRegistry, parse};
 
 use super::ACCEPTED_WITHOUT_BEHAVIOUR;
+use crate::entity::definition::error::ComponentError;
 use crate::entity::definition::{ComponentCompileError, ComponentKindsBuilder, DefinitionError};
 use crate::entity::mob::archetype::UnsupportedFilterTest;
 use crate::entity::mob::constants;
@@ -28,7 +29,8 @@ pub enum ItemNameError {
 
 /// An item a component matches: `wheat`, `minecraft:wheat` or `bucket:0`.
 /// A trailing numeric segment is the legacy aux value; omitted means any.
-/// A legacy name without one (`fish`, `muttonRaw`) means today's item.
+/// A legacy name without one (`fish`, `muttonRaw`) means today's item, and
+/// `carpet`, once one item in sixteen colours, each of them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ItemMatcher {
     pub identifier: Arc<str>,
@@ -54,16 +56,50 @@ impl ItemMatcher {
         } else {
             Arc::from(format!("minecraft:{name}"))
         };
+        // An old name with its data value is one of today's items (`dye:16` is
+        // black dye).
+        if let Some(identity) =
+            aux.and_then(|aux| unastar_data::item_identity::input_alias(&identifier, Some(aux)))
+        {
+            return Ok(Self {
+                identifier: Arc::from(identity.name),
+                aux: identity.data,
+            });
+        }
         let identifier = match aux {
             None => current_item(&identifier).map_or(identifier, Arc::from),
             Some(_) => identifier,
         };
+        // `fireball:0`: the first of a legacy item's variants.
+        if aux == Some(0)
+            && let Some(current) = current_item(&identifier)
+        {
+            return Ok(Self {
+                identifier: Arc::from(current),
+                aux: None,
+            });
+        }
         Ok(Self { identifier, aux })
     }
 
     pub fn matches(&self, item_id: &str, aux: i16) -> bool {
-        self.identifier.as_ref() == item_id && self.aux.is_none_or(|want| want == aux)
+        match self.aux {
+            Some(want) => self.identifier.as_ref() == item_id && want == aux,
+            None => self.identifier.as_ref() == item_id || is_colour_of(item_id, &self.identifier),
+        }
     }
+}
+
+/// Whether `item` is one of the colours of the old item `family`.
+fn is_colour_of(item: &str, family: &str) -> bool {
+    let own = |name: &'static str| name.strip_prefix("minecraft:");
+    let dyes = || constants::DYE_ITEMS.into_iter().filter_map(own);
+    constants::DYED_FAMILIES.contains(&family)
+        && item
+            .strip_prefix("minecraft:")
+            .zip(family.strip_prefix("minecraft:"))
+            .and_then(|(item, family)| item.strip_suffix(family)?.strip_suffix('_'))
+            .is_some_and(|colour| dyes().any(|dye| dye.strip_suffix("_dye") == Some(colour)))
 }
 
 /// The item a legacy `name` stands for; `None` when `name` is a current item
@@ -122,6 +158,8 @@ pub(super) fn self_event(trigger: &EventTrigger) -> Result<SelfEvent, SelfEventE
     }
 }
 
+impl ComponentError for SelfEventError {}
+
 /// Why an authored filter cannot be used by a component.
 #[derive(Debug, Error)]
 pub enum FilterError {
@@ -133,9 +171,23 @@ pub enum FilterError {
     Unsupported(#[from] UnsupportedFilterTest),
 }
 
+impl ComponentError for FilterError {}
+
 /// Parse a component's filter and check the runtime can answer every test.
 pub fn filter(json: &FilterJson) -> Result<Filter, FilterError> {
     filter_with(json, &[])
+}
+
+/// Parse a filter whose tests the component's own evaluator answers; the
+/// caller checks that it knows them.
+pub(super) fn parse_filter(json: &FilterJson) -> Result<Filter, FilterError> {
+    let mut diagnostics = unastar_rules::Diagnostics::default();
+    let filter = Filter::parse(json, FilterRegistry::vanilla(), "filters", &mut diagnostics)?;
+    if diagnostics.items.is_empty() {
+        Ok(filter)
+    } else {
+        Err(FilterError::Diagnostics(diagnostics.items))
+    }
 }
 
 /// [`filter`], also accepting `extra` tests on `self` that the component's
@@ -144,11 +196,7 @@ pub fn filter_with(
     json: &FilterJson,
     extra: &[unastar_rules::filter::BuiltinTest],
 ) -> Result<Filter, FilterError> {
-    let mut diagnostics = unastar_rules::Diagnostics::default();
-    let filter = Filter::parse(json, FilterRegistry::vanilla(), "filters", &mut diagnostics)?;
-    if !diagnostics.items.is_empty() {
-        return Err(FilterError::Diagnostics(diagnostics.items));
-    }
+    let filter = parse_filter(json)?;
     crate::entity::mob::archetype::check_filter_with(&filter, extra)?;
     Ok(filter)
 }

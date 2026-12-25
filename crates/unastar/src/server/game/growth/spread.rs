@@ -299,7 +299,7 @@ pub(super) fn tick_budding_amethyst<T: UpdateTarget>(
     }
     let (side, name) = FACES[rng.gen_range(0..FACES.len())];
     let at = pos + side.offset();
-    let Some(state) = world.block_at(at).filter(|_| in_world(at)) else {
+    let Some(state) = world.block_at(at).filter(|_| in_world(world, at)) else {
         return;
     };
     let face = StateValue::Str(name);

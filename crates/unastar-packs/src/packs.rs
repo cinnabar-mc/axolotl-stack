@@ -53,6 +53,8 @@ pub enum Family {
     Entities,
     /// `loot_tables`: loot tables, keyed by path rather than identifier.
     LootTables,
+    /// `trading`: trade tables, keyed by path.
+    Trading,
     /// Native and addon item documents (`minecraft:item`).
     Items,
     /// Pack recipe documents (`minecraft:recipe_*`).
@@ -73,6 +75,7 @@ impl Family {
             Self::Processors => "worldgen/processors",
             Self::Entities => "entities",
             Self::LootTables => "loot_tables",
+            Self::Trading => "trading",
             Self::Items => "items",
             Self::Recipes => "recipes",
         }

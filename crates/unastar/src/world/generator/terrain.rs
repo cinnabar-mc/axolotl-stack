@@ -9,6 +9,7 @@
 //! - Cave and canyon carvers
 
 mod columns;
+mod locate;
 mod native;
 mod source;
 
@@ -404,6 +405,14 @@ impl Generator for JavaGenerator {
         );
     }
 
+    fn nearest_stronghold(&self, x: i32, z: i32) -> Option<(i32, i32)> {
+        if !self.options.generate_structures {
+            return None;
+        }
+        let context = self.structures.context(self.seed, self);
+        self.structures.manager.nearest_stronghold(&context, x, z)
+    }
+
     fn block_classes(&self) -> &'static [u8] {
         &unastar_noise::java_blocks::JAVA_STATE_CLASSES
     }
@@ -435,5 +444,9 @@ impl Generator for JavaGenerator {
             chunk_at,
             &unastar_noise::java_blocks::BEDROCK_STATE_CLASSES,
         )
+    }
+
+    fn finder(&self) -> Option<&dyn super::Finder> {
+        Some(self)
     }
 }

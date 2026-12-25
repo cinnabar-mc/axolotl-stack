@@ -7,9 +7,12 @@
 //! queued.
 //!
 //! The numbers are ours: what BDS 1.26.51 does with a client that swings,
-//! emotes or talks faster was not measured.
+//! emotes or talks faster was not measured. No setting changes them; a client
+//! over its budget is reported ([`Exploit::RelayFlood`]).
 
 use bevy_ecs::prelude::{Component, Entity, World};
+
+use crate::protection::{Exploit, report};
 
 /// Relays a player may have sent on at once.
 pub const RELAY_BURST: i64 = 40;
@@ -66,9 +69,12 @@ pub fn take(world: &mut World, player: Entity, bytes: usize) -> bool {
         let more = i64::try_from(bytes / RELAY_BYTES).unwrap_or(i64::MAX);
         budget.left = budget.left.saturating_sub(1).saturating_sub(more);
     }
-    let Ok(mut player) = world.get_entity_mut(player) else {
+    let Ok(mut sender) = world.get_entity_mut(player) else {
         return false;
     };
-    player.insert(budget);
+    sender.insert(budget);
+    if !allowed {
+        report(world, player, Exploit::RelayFlood);
+    }
     allowed
 }

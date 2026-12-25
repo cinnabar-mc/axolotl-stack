@@ -15,13 +15,14 @@ use std::sync::mpsc::{Receiver, Sender};
 use tracing::{debug, error, info, trace, warn};
 
 use super::packet_queues::{ChatAction, ChatEvents, ChatPacketQueue};
-use crate::command::{CommandSource, execute};
+use crate::command::{Asker, CommandSource, execute};
 use crate::ecs::events::ServerEvent;
 use crate::entity::components::{PlayerName, PlayerSession, PlayerUuid};
 use jolyne::valentine::types::{
-    EnumsTextPacketType, TextPacketBody, TextPacketPayloadAuthorAndMessageMessageType,
+    CommandOriginDatajson, EnumsTextPacketType, TextPacketBody,
+    TextPacketPayloadAuthorAndMessageMessageType,
 };
-use jolyne::valentine::{CommandRequestPacket, McpePacket, TextPacket};
+use jolyne::valentine::{CommandRequestPacket, McpePacket, SettingsCommandPacket, TextPacket};
 
 /// Player command requests waiting for `run_commands`.
 #[derive(Resource, Default)]
@@ -151,32 +152,57 @@ pub fn run_early_commands(world: &mut World) {
 }
 
 /// Exclusive ECS system: runs queued player commands, then console lines.
+/// Those and the scheduled functions are the home dimension's to run.
 pub fn run_commands(world: &mut World) {
     let requests = std::mem::take(&mut world.resource_mut::<PendingCommands>().0);
     for (entity, request) in requests {
         run_player_request(world, entity, request);
+    }
+    if !crate::dimension::is_home(world) {
+        return;
     }
     let lines = world
         .get_resource::<ConsoleCommands>()
         .map(ConsoleCommands::drain)
         .unwrap_or_default();
     for line in lines {
+        world.insert_resource(Asker::Console);
         let output = execute(world, CommandSource::server(), &line);
+        world.remove_resource::<Asker>();
         print_console_notes(world);
-        // Like BDS: one log record per answer, its messages one per line,
-        // logged as an error when the command failed.
-        if output.messages.is_empty() {
-            continue;
-        }
-        let text = output.to_text().join("\n");
-        if output.is_success() {
-            info!(target: "console", "{text}");
-        } else {
-            error!(target: "console", "{text}");
-        }
+        answer_console(&output);
     }
     // `/schedule`d functions whose time came or whose area loaded.
     crate::command::exec::run_scheduled_functions(world);
+}
+
+/// Prints the answer to a console line. Like BDS: one log record per answer,
+/// its messages one per line, logged as an error when the command failed.
+pub(crate) fn answer_console(output: &crate::command::CommandOutput) {
+    if output.messages.is_empty() {
+        return;
+    }
+    let text = output.to_text().join("\n");
+    if output.is_success() {
+        info!(target: "console", "{text}");
+    } else {
+        error!(target: "console", "{text}");
+    }
+}
+
+/// Sends `player` the answer to the command it asked for with `origin`.
+pub(crate) fn answer_player(
+    world: &World,
+    player: Entity,
+    output: &crate::command::CommandOutput,
+    origin: jolyne::valentine::types::CommandOriginDatajson,
+) {
+    let Some(packet) = player_answer(world, output, origin) else {
+        return;
+    };
+    if let Some(session) = world.get::<PlayerSession>(player) {
+        let _ = session.send(McpePacket::from(packet));
+    }
 }
 
 /// Runs one player request and answers it with a `CommandOutputPacket`. What
@@ -190,15 +216,46 @@ fn run_player_request(world: &mut World, entity: Entity, request: CommandRequest
         return;
     }
     debug!(command = %request.command, "Command");
-    let Some(output) = crate::command::run_as_player(world, entity, &request.command) else {
+    world.insert_resource(Asker::Player {
+        player: crate::dimension::ActorRef::of(world, entity),
+        origin: request.origin.clone(),
+    });
+    let output = crate::command::run_as_player(world, entity, &request.command);
+    world.remove_resource::<Asker>();
+    let Some(output) = output else {
         return;
     };
     print_console_notes(world);
-    let Some(packet) = player_answer(world, &output, request.origin) else {
+    answer_player(world, entity, &output, request.origin);
+}
+
+/// A switch of the settings screen that is a command
+/// (`/gamerule showcoordinates true`, `SettingsCommand`): the same as if the
+/// player had typed it, with the player's rights and the length BDS lets a
+/// typed command have; the client can ask for no answer.
+pub(super) fn settings_command(world: &mut World, player: Entity, packet: SettingsCommandPacket) {
+    use crate::network::packet_limits::COMMAND_REQUEST_MAX_BYTES;
+    if !super::client_packets::limits::take(world, player, packet.command.len())
+        || packet.command.len() > COMMAND_REQUEST_MAX_BYTES
+        || world.get::<crate::command::exec::Kicked>(player).is_some()
+    {
+        return;
+    }
+    let Some(output) = crate::command::run_as_player(world, player, &packet.command) else {
         return;
     };
-    if let Some(session) = world.get::<PlayerSession>(entity) {
-        let _ = session.send(McpePacket::from(packet));
+    print_console_notes(world);
+    if packet.suppress_output {
+        return;
+    }
+    let origin = CommandOriginDatajson {
+        type_: "player".into(),
+        ..Default::default()
+    };
+    if let Some(answer) = player_answer(world, &output, origin)
+        && let Some(session) = world.get::<PlayerSession>(player)
+    {
+        let _ = session.send(McpePacket::from(answer));
     }
 }
 
@@ -229,7 +286,7 @@ pub(crate) fn player_answer(
 
 /// Prints the extra console lines the last command left
 /// ([`crate::command::ConsoleNote`]).
-fn print_console_notes(world: &mut World) {
+pub(super) fn print_console_notes(world: &mut World) {
     let Some(mut notes) = world.get_resource_mut::<crate::command::ConsoleNotes>() else {
         return;
     };
@@ -303,7 +360,7 @@ mod tests {
     use bevy_ecs::system::RunSystemOnce;
     use glam::DVec3;
     use jolyne::valentine::McpePacketData;
-    use jolyne::valentine::types::{CommandOriginDatajson, TextPacketPayloadAuthorAndMessage};
+    use jolyne::valentine::types::TextPacketPayloadAuthorAndMessage;
     use tokio::sync::mpsc;
 
     /// A game server with one player standing (eye height) at x 3.5,
@@ -470,10 +527,10 @@ mod tests {
             .ecs
             .world()
             .resource::<crate::entity::mob::MobRegistry>()
-            .unsupported_reason("minecraft:ender_dragon")
-            .expect("the ender dragon is not spawnable yet")
+            .unsupported_reason("minecraft:cushion")
+            .expect("the cushion is not spawnable yet")
             .to_owned();
-        command(&mut server, player, "/summon ender_dragon");
+        command(&mut server, player, "/summon cushion");
         assert!(mob_positions(&mut server).is_empty());
         let outputs = outputs(&mut rx);
         assert_eq!(outputs.len(), 1);

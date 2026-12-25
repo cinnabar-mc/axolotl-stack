@@ -29,16 +29,19 @@
 //! the player-only slots; the other player-only slots (`slot.saddle`,
 //! `slot.armor`, `slot.chest`, `slot.equippable`) answer like `slot.armor.body`.
 
-use super::give::{given_stack, with_components};
+use super::give::{given_stack, start_map, with_components};
 use crate::command::names;
 use crate::command::prelude::*;
 use crate::entity::components::{
-    ArmourInventory, EnderChestInventory, HeldSlot, MainInventory, OffhandSlot, Player,
+    ArmourInventory, EnderChestInventory, HeldSlot, MainInventory, OffhandSlot, PhysicsBody,
+    Player, Rotation,
 };
 use crate::entity::geometry::{eye_position, feet_position};
 use crate::entity::mob::MobKind;
+use crate::entity::mob::constants::MOB_EYE_HEIGHT_RATIO;
 use crate::entity::mob::gear::{GearSlot, MobEquipment};
 use crate::entity::mob::life::anger::head;
+use crate::entity::mob::native::SpawnClass;
 use crate::entity::mob::net::sound::{body_centre, queue_synced_sound};
 use crate::item::ItemStack;
 use glam::DVec3;
@@ -126,7 +129,7 @@ struct Item {
 }
 
 fn item(
-    ctx: &CommandContext<'_>,
+    ctx: &mut CommandContext<'_>,
     name: &str,
     amount: Option<i32>,
     data: Option<i32>,
@@ -145,6 +148,7 @@ fn item(
     if amount > max {
         return failure!("commands.generic.num.tooBig", amount, max);
     }
+    start_map(ctx, &stack)?;
     Ok(Item {
         name: names::item_name(&stack),
         stack: stack.with_count(amount as u8),
@@ -307,13 +311,16 @@ fn replace_entity(
     let mut output = CommandOutput::default();
     for target in targets {
         let name = ctx.name(target);
-        let placed = if ctx.world.get::<Player>(target).is_some() {
-            replace_player(ctx, target, slot, id, mode, &item)?
-        } else if ctx.world.get::<MobKind>(target).is_some() {
-            replace_mob(ctx.world, target, slot, mode, &item)
-        } else {
-            false
-        };
+        let placed = ctx.at(target, |world, target| {
+            if world.get::<Player>(target).is_some() {
+                replace_player(world, target, slot, id, mode, &item)
+            } else if world.get::<MobKind>(target).is_some() {
+                Ok(replace_mob(world, target, slot, mode, &item))
+            } else {
+                Ok(false)
+            }
+        });
+        let placed = placed.transpose()?.unwrap_or(false);
         let params = vec![slot_name.to_owned(), id.to_string()];
         if placed {
             let mut params = params;
@@ -333,26 +340,23 @@ fn replace_entity(
 
 /// Returns `false` when `keep` finds the slot occupied.
 fn replace_player(
-    ctx: &mut CommandContext<'_>,
+    world: &mut World,
     player: Entity,
     slot: EntitySlot,
     id: i32,
     mode: ReplaceMode,
     item: &Item,
 ) -> Result<bool, CommandOutput> {
-    let slot = player_slot(ctx.world, player, slot, id)?;
+    let slot = player_slot(world, player, slot, id)?;
     let current = match &slot {
-        PlayerSlot::Main(i) => ctx
-            .world
+        PlayerSlot::Main(i) => world
             .get::<MainInventory>(player)
             .and_then(|m| m.0.item(*i).cloned()),
-        PlayerSlot::Armour(i) => ctx
-            .world
+        PlayerSlot::Armour(i) => world
             .get::<ArmourInventory>(player)
             .and_then(|a| a.slot(*i).cloned()),
-        PlayerSlot::Offhand => ctx.world.get::<OffhandSlot>(player).map(|o| o.0.clone()),
-        PlayerSlot::EnderChest(i) => ctx
-            .world
+        PlayerSlot::Offhand => world.get::<OffhandSlot>(player).map(|o| o.0.clone()),
+        PlayerSlot::EnderChest(i) => world
             .get::<EnderChestInventory>(player)
             .and_then(|e| e.0.item(*i).cloned()),
         PlayerSlot::None => None,
@@ -365,10 +369,10 @@ fn replace_player(
     let changed = current.as_ref() != Some(&stack);
     match slot {
         PlayerSlot::Main(i) => {
-            if let Some(mut main) = ctx.world.get_mut::<MainInventory>(player) {
+            if let Some(mut main) = world.get_mut::<MainInventory>(player) {
                 let _ = main.0.set_item(i, stack);
             }
-            crate::server::game::resend_inventory_contents(ctx.world, player);
+            crate::server::game::resend_inventory_contents(world, player);
         }
         PlayerSlot::Armour(i) => {
             // Measured: head takes any item; chest, legs and feet refuse
@@ -376,25 +380,25 @@ fn replace_player(
             if i != 0 && !crate::item::equipment::accepts_armour(&stack, i) {
                 return Ok(true);
             }
-            if changed && let Some(mut armour) = ctx.world.get_mut::<ArmourInventory>(player) {
+            if changed && let Some(mut armour) = world.get_mut::<ArmourInventory>(player) {
                 let _ = armour.inventory_mut().set_item(i, stack);
             }
-            crate::server::game::send_armour_slot(ctx.world, player, i);
+            crate::server::game::send_armour_slot(world, player, i);
             if changed {
-                play_equip_sound(ctx.world, player, GearSlot::ARMOUR[i], &item.stack);
+                play_equip_sound(world, player, GearSlot::ARMOUR[i], &item.stack);
             }
         }
         PlayerSlot::Offhand => {
-            if changed && let Some(mut offhand) = ctx.world.get_mut::<OffhandSlot>(player) {
+            if changed && let Some(mut offhand) = world.get_mut::<OffhandSlot>(player) {
                 offhand.0 = stack;
             }
-            crate::server::game::send_offhand(ctx.world, player);
+            crate::server::game::send_offhand(world, player);
             if changed {
-                play_equip_sound(ctx.world, player, GearSlot::Offhand, &item.stack);
+                play_equip_sound(world, player, GearSlot::Offhand, &item.stack);
             }
         }
         PlayerSlot::EnderChest(i) => {
-            if let Some(mut chest) = ctx.world.get_mut::<EnderChestInventory>(player) {
+            if let Some(mut chest) = world.get_mut::<EnderChestInventory>(player) {
                 let _ = chest.0.set_item(i, stack);
             }
         }
@@ -403,20 +407,37 @@ fn replace_player(
     Ok(true)
 }
 
-/// Where BDS plays the sound of an item put on in `slot`. Measured for a
-/// player: 0.1 below the eyes for the head, the feet for the feet and 0.9
-/// above the feet for the others; for a mob's head, at its eye height.
-/// [INFERENCE] A mob's other slots sound where a player's do: its feet, or
-/// the middle of its body.
+/// Where BDS plays the sound of an item put on in `slot`
+/// (`testdata/bds-equip-sounds.json`): for a player 0.1 below the eyes for the
+/// head, the feet for the feet and 0.9 above the feet for the others; for a mob
+/// its head ([`mob_head`]), its feet and the middle of its body.
 fn equip_sound_at(world: &World, actor: Entity, slot: GearSlot) -> Option<DVec3> {
     let player = world.get::<Player>(actor).is_some();
     match slot {
         GearSlot::Head if player => eye_position(world, actor).map(|eye| eye - DVec3::Y * 0.1),
-        GearSlot::Head => head(world, actor),
+        GearSlot::Head => mob_head(world, actor),
         GearSlot::Feet => feet_position(world, actor),
         _ if player => feet_position(world, actor).map(|feet| feet + DVec3::Y * 0.9),
         _ => body_centre(world, actor),
     }
+}
+
+/// Where a mob's helmet sounds: at its eye height, a zombie's above its feet, a
+/// cow's as far ahead of them as 0.85 of its width (BDS 1.26.51: 0.765). That
+/// the other animals' heads are ahead as the cow's is ours.
+fn mob_head(world: &World, mob: Entity) -> Option<DVec3> {
+    let above = head(world, mob)?;
+    let animal = world.get::<MobKind>(mob)?.0.native.spawn_class == Some(SpawnClass::Animal);
+    let (Some(body), Some(rotation), true) = (
+        world.get::<PhysicsBody>(mob),
+        world.get::<Rotation>(mob),
+        animal,
+    ) else {
+        return Some(above);
+    };
+    let yaw = f64::from(rotation.yaw).to_radians();
+    let ahead = DVec3::new(-yaw.sin(), 0.0, yaw.cos());
+    Some(above + ahead * body.width * MOB_EYE_HEIGHT_RATIO)
 }
 
 /// The equip sound of `stack` put on in `slot` of `actor`, on the next tick
@@ -467,6 +488,9 @@ fn replace_mob(
     true
 }
 
+#[cfg(test)]
+mod equip_tests;
+
 /// Replays of the committed BDS 1.26.51 command capture
 /// (`crates/bds-extractor/captures/1.26.51/operator-commands`).
 #[cfg(test)]
@@ -510,7 +534,6 @@ mod bds_capture {
     /// equip sounds, and nothing where BDS sent nothing.
     #[test]
     fn replaceitem_sends_the_slots_and_sounds_bds_sends() {
-        const COW: &str = "/replaceitem entity @e[type=cow,r=16] slot.armor.head 0 diamond_helmet";
         let mut replay = Replay::new();
         let player = replay.player;
         replay.h.view_chunk(player);
@@ -533,18 +556,10 @@ mod bds_capture {
             if !captured.command.starts_with("/replaceitem") {
                 continue;
             }
-            let mut theirs = comparable(&captured.packets);
-            for packet in &mut theirs {
+            let theirs = comparable(&captured.packets);
+            for packet in &theirs {
                 match packet {
-                    McpePacketData::LevelSoundEventPacket(sound) => {
-                        sounds += 1;
-                        // BDS's cow sounds at its snout, 0.765 ahead of the
-                        // body's middle; unastar's above its feet.
-                        if captured.command == COW {
-                            assert_eq!(sound.position.z, 5.265);
-                            sound.position.z = 4.5;
-                        }
-                    }
+                    McpePacketData::LevelSoundEventPacket(_) => sounds += 1,
                     _ => inventories += 1,
                 }
             }

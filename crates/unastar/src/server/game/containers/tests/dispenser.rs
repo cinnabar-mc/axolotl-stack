@@ -7,7 +7,7 @@ use serde::Deserialize;
 
 use super::*;
 use crate::entity::EntityRandom;
-use crate::entity::components::{ArmourInventory, Velocity};
+use crate::entity::components::{ArmourInventory, Position, Velocity};
 use crate::entity::projectile::ProjectileConfig;
 use crate::server::game::blocks::{block_at, set_block};
 use crate::server::game::liquids::place_source;
@@ -338,16 +338,42 @@ fn bone_meal_from_a_dispenser_grows_a_bush() {
     });
 }
 
+/// A dispenser bottles and shears a hive full of honey; without honey the
+/// bottle pops out.
+#[test]
+fn a_dispenser_takes_the_honey_of_a_hive() {
+    with_world(GameMode::Survival, |h| {
+        let full = [("honey_level", StateValue::Int(5))];
+        let empty = h.state("minecraft:beehive", &[]);
+        loaded(h, "minecraft:dispenser", &[("minecraft:glass_bottle", 3)]);
+        h.place(FRONT, "minecraft:beehive", &full);
+        fire(h);
+        assert_eq!(block_at(h.world(), FRONT.into()), Some(empty));
+        assert_eq!(count(h, AT, "minecraft:glass_bottle"), 2);
+        assert_eq!(count(h, AT, "minecraft:honey_bottle"), 1);
+
+        loaded(h, "minecraft:dispenser", &[("minecraft:glass_bottle", 1)]);
+        fire(h);
+        assert_eq!(count(h, AT, "minecraft:glass_bottle"), 0);
+        assert_eq!(lying(h.world(), "minecraft:glass_bottle"), 1);
+
+        loaded(h, "minecraft:dispenser", &[("minecraft:shears", 1)]);
+        h.place(FRONT, "minecraft:beehive", &full);
+        fire(h);
+        assert_eq!(block_at(h.world(), FRONT.into()), Some(empty));
+        assert_eq!(lying(h.world(), "minecraft:honeycomb"), 3);
+        assert_eq!(count(h, AT, "minecraft:shears"), 1);
+    });
+}
+
 #[test]
 fn buckets_armour_and_tools_act_or_stay() {
     with_world(GameMode::Survival, |h| {
         // A stack of buckets with no room for the full one: it pops out.
         loaded(h, "minecraft:dispenser", &[("minecraft:bucket", 16); 9]);
-        assert!(place_source(
-            h.world(),
-            FRONT,
-            crate::registry::block::LiquidKind::Water
-        ));
+        assert!(
+            place_source(h.world(), FRONT, crate::registry::block::LiquidKind::Water).is_some()
+        );
         fire(h);
         assert_eq!(count(h, AT, "minecraft:bucket"), 143);
         assert_eq!(count(h, AT, "minecraft:water_bucket"), 0);
@@ -604,4 +630,257 @@ fn pistons_move_the_new_containers_with_their_items() {
             assert_eq!(lying(server.ecs.world_mut(), "minecraft:blaze_powder"), 0);
         });
     }
+}
+
+/// A wither skeleton skull goes onto a wither's body in front, and the last one
+/// builds it; anywhere else it stays an item.
+#[test]
+fn a_dispenser_puts_skulls_on_a_withers_body() {
+    use crate::entity::mob::boss::wither::Growing;
+    let skull = "minecraft:wither_skeleton_skull";
+    with_world(GameMode::Survival, move |h| {
+        *h.world().resource_mut::<crate::world::rules::Difficulty>() =
+            crate::world::rules::Difficulty::Easy;
+        loaded(h, "minecraft:dispenser", &[(skull, 3)]);
+        fire(h);
+        assert_eq!(lying(h.world(), skull), 1, "no body: it pops out");
+        assert_eq!(h.block_name(FRONT), "minecraft:air");
+
+        // The body stands across the dispenser's way, one skull short twice.
+        let chest = FRONT - IVec3::Y;
+        for side in [IVec3::ZERO, IVec3::Z, IVec3::NEG_Z] {
+            h.place(chest + side, "minecraft:soul_sand", &[]);
+            h.place(chest + side - IVec3::Y, "minecraft:air", &[]);
+        }
+        h.place(chest - IVec3::Y, "minecraft:soul_sand", &[]);
+        h.place(FRONT + IVec3::Z, skull, &[]);
+        fire(h);
+        assert_eq!(h.block_name(FRONT), skull, "the first skull waits");
+        assert_eq!(count(h, AT, skull), 1);
+
+        h.place(FRONT, "minecraft:air", &[]);
+        h.place(FRONT + IVec3::NEG_Z, skull, &[]);
+        fire(h);
+        assert_eq!(h.block_name(FRONT), "minecraft:air", "it built the wither");
+        assert_eq!(count(h, AT, skull), 0);
+        let world = h.world();
+        let withers = world.query::<&Growing>().iter(world).count();
+        assert_eq!(withers, 1);
+    });
+}
+
+/// Every actor that came from a definition: its type and where it is.
+fn spawned(h: &mut Harness) -> Vec<(String, DVec3)> {
+    let world = h.world();
+    world
+        .query::<(&crate::entity::mob::MobKind, &Position)>()
+        .iter(world)
+        .map(|(kind, position)| (kind.0.identifier.to_string(), position.0))
+        .collect()
+}
+
+/// A minecart goes on a rail and a boat on water; anywhere else they pop out
+/// as the item they are. Either way one is used and one is there.
+#[test]
+fn a_dispenser_sets_vehicles_down_or_drops_them() {
+    let lying_item = |h: &mut Harness, item: &str| lying(h.world(), item);
+    for (item, actor) in [
+        ("minecraft:minecart", "minecraft:minecart"),
+        ("minecraft:chest_minecart", "minecraft:chest_minecart"),
+        ("minecraft:hopper_minecart", "minecraft:hopper_minecart"),
+        ("minecraft:spruce_boat", "minecraft:boat"),
+        ("minecraft:birch_chest_boat", "minecraft:chest_boat"),
+    ] {
+        with_world(GameMode::Survival, move |h| {
+            loaded(h, "minecraft:dispenser", &[(item, 1)]);
+            fire(h);
+            assert!(spawned(h).is_empty(), "{item} on nothing");
+            assert_eq!(lying_item(h, item), 1);
+            assert_eq!(count(h, AT, item), 0);
+        });
+        with_world(GameMode::Survival, move |h| {
+            if actor.ends_with("boat") {
+                let water = crate::registry::block::LiquidKind::Water;
+                assert!(place_source(h.world(), FRONT, water).is_some());
+            } else {
+                let east_west = [("rail_direction", StateValue::Int(1))];
+                h.place(FRONT, "minecraft:rail", &east_west);
+            }
+            loaded(h, "minecraft:dispenser", &[(item, 1)]);
+            fire(h);
+            let there = spawned(h);
+            assert_eq!(there.len(), 1, "{item}: {there:?}");
+            assert_eq!(there[0].0, actor);
+            let off = there[0].1 - (FRONT.as_dvec3() + DVec3::splat(0.5));
+            assert!(off.abs().max_element() < 1.0, "{item} at {}", there[0].1);
+            assert_eq!(lying_item(h, item), 0);
+            assert_eq!(count(h, AT, item), 0);
+        });
+    }
+}
+
+/// A dispenser sets an armor stand down, puts armour on it, one piece, and
+/// drops what has no place there.
+#[test]
+fn a_dispenser_sets_an_armor_stand_down_and_dresses_it() {
+    use crate::entity::mob::gear::{GearSlot, MobEquipment};
+    const STAND: &str = "minecraft:armor_stand";
+    const HELMET: &str = "minecraft:iron_helmet";
+    with_world(GameMode::Survival, |h| {
+        loaded(h, "minecraft:dispenser", &[(STAND, 1)]);
+        fire(h);
+        let there = spawned(h);
+        assert_eq!(there.len(), 1);
+        assert_eq!(there[0].0, STAND);
+        let middle = FRONT.as_dvec3() + DVec3::new(0.5, 0.0, 0.5);
+        assert!(there[0].1.distance(middle) < 1e-6, "{}", there[0].1);
+        assert_eq!(lying(h.world(), STAND), 0);
+        // The second helmet and the second stand find no room.
+        for (item, on_the_ground) in [(HELMET, 0), (HELMET, 1), (STAND, 1)] {
+            let one = stack(item, 1).into_slot();
+            assert!(command_set_container_slot(h.world(), AT, 0, one));
+            fire(h);
+            assert_eq!(lying(h.world(), item), on_the_ground, "{item}");
+            assert_eq!(count(h, AT, item), 0);
+        }
+        assert_eq!(spawned(h).len(), 1);
+        let world = h.world();
+        let mut worn = world.query::<&MobEquipment>();
+        let helmets: Vec<&str> = worn
+            .iter(world)
+            .map(|equipment| equipment.get(GearSlot::Head).item_id())
+            .collect();
+        assert_eq!(helmets, [HELMET]);
+    });
+}
+
+/// Eggs, buckets with a fish, honeycomb, glass bottles, fire charges and flint
+/// and steel act on the block in front as a player's would; what cannot act
+/// pops out, and no item is lost or made.
+#[test]
+fn dispensed_items_act_on_the_block_in_front() {
+    with_world(GameMode::Survival, |h| {
+        loaded(h, "minecraft:dispenser", &[("minecraft:cow_spawn_egg", 2)]);
+        fire(h);
+        assert_eq!(count(h, AT, "minecraft:cow_spawn_egg"), 1);
+        let cows = spawned(h);
+        assert!(
+            cows.iter().any(|(actor, _)| actor == "minecraft:cow"),
+            "{cows:?}"
+        );
+
+        loaded(h, "minecraft:dispenser", &[("minecraft:cod_bucket", 1)]);
+        fire(h);
+        assert_eq!(h.block_name(FRONT), "minecraft:water");
+        assert_eq!(count(h, AT, "minecraft:cod_bucket"), 0);
+        assert_eq!(count(h, AT, "minecraft:bucket"), 1);
+
+        // The water it left fills a bottle.
+        loaded(h, "minecraft:dispenser", &[("minecraft:glass_bottle", 2)]);
+        fire(h);
+        assert_eq!(count(h, AT, "minecraft:glass_bottle"), 1);
+        assert_eq!(count(h, AT, "minecraft:potion"), 1);
+
+        let copper = h.state("minecraft:copper_block", &[]);
+        set_block(h.world(), FRONT, copper, false);
+        loaded(h, "minecraft:dispenser", &[("minecraft:honeycomb", 2)]);
+        fire(h);
+        assert_eq!(h.block_name(FRONT), "minecraft:waxed_copper");
+        assert_eq!(count(h, AT, "minecraft:honeycomb"), 1);
+        fire(h);
+        assert_eq!(count(h, AT, "minecraft:honeycomb"), 0);
+        assert_eq!(lying(h.world(), "minecraft:honeycomb"), 1);
+
+        let out = h.state(
+            "minecraft:campfire",
+            &[("extinguished", StateValue::Byte(1))],
+        );
+        set_block(h.world(), FRONT, out, false);
+        loaded(
+            h,
+            "minecraft:dispenser",
+            &[("minecraft:flint_and_steel", 1)],
+        );
+        fire(h);
+        let lit = h.state(
+            "minecraft:campfire",
+            &[("extinguished", StateValue::Byte(0))],
+        );
+        assert_eq!(block_at(h.world(), FRONT.into()), Some(lit));
+
+        let air = h.state("minecraft:air", &[]);
+        set_block(h.world(), FRONT, air, false);
+        loaded(h, "minecraft:dispenser", &[("minecraft:fire_charge", 1)]);
+        fire(h);
+        assert_eq!(count(h, AT, "minecraft:fire_charge"), 0);
+        assert!(
+            spawned(h)
+                .iter()
+                .any(|(actor, _)| actor == "minecraft:small_fireball")
+        );
+    });
+}
+
+/// Glowstone charges an anchor up to its fourth charge and is kept then; a carved
+/// pumpkin finishes a golem, and pops out where there is none to finish.
+#[test]
+fn glowstone_charges_an_anchor_and_a_pumpkin_builds_a_golem() {
+    with_world(GameMode::Survival, |h| {
+        let anchor = |h: &mut Harness, charge| {
+            h.state(
+                "minecraft:respawn_anchor",
+                &[("respawn_anchor_charge", StateValue::Int(charge))],
+            )
+        };
+        let (three, full) = (anchor(h, 3), anchor(h, 4));
+        set_block(h.world(), FRONT, three, false);
+        loaded(h, "minecraft:dispenser", &[("minecraft:glowstone", 3)]);
+        fire(h);
+        assert_eq!(block_at(h.world(), FRONT.into()), Some(full));
+        assert_eq!(count(h, AT, "minecraft:glowstone"), 2);
+        fire(h);
+        assert_eq!(count(h, AT, "minecraft:glowstone"), 2);
+        assert_eq!(lying(h.world(), "minecraft:glowstone"), 0);
+
+        let air = h.state("minecraft:air", &[]);
+        set_block(h.world(), FRONT, air, false);
+        loaded(h, "minecraft:dispenser", &[("minecraft:carved_pumpkin", 2)]);
+        fire(h);
+        assert_eq!(count(h, AT, "minecraft:carved_pumpkin"), 1);
+        assert_eq!(lying(h.world(), "minecraft:carved_pumpkin"), 1);
+
+        let snow = h.state("minecraft:snow", &[]);
+        for down in 1..=2 {
+            set_block(h.world(), FRONT - IVec3::Y * down, snow, false);
+        }
+        fire(h);
+        assert_eq!(count(h, AT, "minecraft:carved_pumpkin"), 0);
+        assert_eq!(lying(h.world(), "minecraft:carved_pumpkin"), 1);
+        assert_eq!(h.block_name(FRONT), "minecraft:air");
+        assert!(
+            spawned(h)
+                .iter()
+                .any(|(actor, _)| actor == "minecraft:snow_golem")
+        );
+    });
+}
+
+/// A dispenser triggered as its chunk goes away fires once when that is back.
+#[test]
+fn a_shot_waits_for_its_chunk() {
+    use crate::world::ecs::ChunkData;
+    with_world(GameMode::Survival, |h| {
+        loaded(h, "minecraft:dispenser", &[("minecraft:stone", 2)]);
+        triggered(h.world(), AT);
+        h.tick(1);
+        let chunk = crate::server::game::block_actors::chunk_entity(h.world(), AT).unwrap();
+        let data = h.world().entity_mut(chunk).take::<ChunkData>().unwrap();
+        h.tick(8);
+        h.world().entity_mut(chunk).insert(data);
+        assert_eq!(count(h, AT, "minecraft:stone"), 2);
+        h.tick(2);
+        assert_eq!(count(h, AT, "minecraft:stone"), 1);
+        h.tick(8);
+        assert_eq!(count(h, AT, "minecraft:stone"), 1);
+    });
 }

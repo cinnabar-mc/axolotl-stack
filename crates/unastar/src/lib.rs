@@ -9,11 +9,13 @@ pub mod block_entity;
 pub mod command;
 pub mod config;
 pub mod crafting;
+pub mod dimension;
 pub mod ecs;
 pub mod entity;
 pub mod item;
 pub mod network;
 pub mod plugin;
+pub mod protection;
 pub mod registry;
 pub mod server;
 pub mod storage;
@@ -21,6 +23,7 @@ pub mod world;
 
 pub use command::{CommandContext, CommandOutput, CommandSchema, CommandSource};
 pub use config::{ConfigError, UnastarConfig};
+pub use dimension::OnlinePlayers;
 pub use ecs::UnastarEcs;
 pub use network::{NetworkEvent, SessionId};
 pub use registry::{
@@ -29,4 +32,4 @@ pub use registry::{
     entity::{EntityEntry, EntityRegistry},
     item::{ItemEntry, ItemRegistry},
 };
-pub use server::{GameServer, PlayerSpawnData, ServerConfig, SessionEntityMap, UnastarServer};
+pub use server::{GameServer, PlayerSpawnData, ServerConfig, UnastarServer};

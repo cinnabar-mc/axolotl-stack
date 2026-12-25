@@ -9,6 +9,12 @@
 //! the vanilla behaviour dragonfly implements in `block.gravityAffected` and
 //! `entity.FallingBlockBehaviour`.
 //!
+//! Concrete powder hardens at its gravity check when water is above or beside
+//! it, and falling through water it stops, as concrete, in the first cell its
+//! middle reaches that has water above or beside it: the surface of a pool, the
+//! second cell of a shaft one block wide (BDS 1.26.51,
+//! `measured/liquids/liquids_powder_sink.json`).
+//!
 //! Scaffolding and spikes carry the flag too but fall by rules of their own
 //! (`block_update::scaffold`, `block_update::spikes`). Anvils and the tips of
 //! hanging spikes hurt what they land on ([`impact`]).
@@ -18,7 +24,7 @@ use std::collections::HashSet;
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 
-use super::blocks::set_block;
+use super::liquids::live::SyncMessage;
 use super::placement::is_replaceable;
 use super::types::BlockRegistryResource;
 use crate::ecs::resources::TickCounter;
@@ -31,6 +37,7 @@ use crate::registry::block::{BlockEntry, BlockId};
 use impact::Impact;
 
 pub(crate) mod impact;
+pub(crate) mod sync;
 
 /// Ticks between a block change and the gravity check.
 pub const GRAVITY_CHECK_DELAY: u64 = 2;
@@ -127,6 +134,8 @@ pub fn process_gravity_checks(world: &mut World) {
         };
         if is_free(world, pos - IVec3::Y) {
             start_falling(world, pos, state, impact);
+        } else {
+            super::liquids::soak_powder(world, pos);
         }
     }
 }
@@ -134,12 +143,24 @@ pub fn process_gravity_checks(world: &mut World) {
 /// The block `state` leaves `pos` as a falling block, which does `impact`
 /// where it lands.
 pub(crate) fn start_falling(world: &mut World, pos: IVec3, state: u32, impact: Option<Impact>) {
-    set_block(world, pos, *crate::world::chunk::blocks::AIR, false);
-    spawn_falling(world, pos, state, impact);
+    let_go(world, pos, state, impact);
+    super::block_update::world_changed(world, pos, true);
 }
 
-/// [`start_falling`] for a block that is gone already.
-pub(crate) fn spawn_falling(world: &mut World, pos: IVec3, state: u32, impact: Option<Impact>) {
+/// [`start_falling`] without the block updates of the change.
+pub(crate) fn let_go(world: &mut World, pos: IVec3, state: u32, impact: Option<Impact>) {
+    let falling = spawn_falling(world, pos, state, impact);
+    let air = *crate::world::chunk::blocks::AIR;
+    sync::write_block_synced(world, pos, air, falling, SyncMessage::BecameActor);
+}
+
+/// The falling block of [`start_falling`], which leaves the block to its caller.
+pub(crate) fn spawn_falling(
+    world: &mut World,
+    pos: IVec3,
+    state: u32,
+    impact: Option<Impact>,
+) -> Entity {
     let runtime_id = next_actor_id(world);
     let mut falling = world.spawn((
         FallingBlock { state },
@@ -159,6 +180,7 @@ pub(crate) fn spawn_falling(world: &mut World, pos: IVec3, state: u32, impact: O
     if let Some(impact) = impact {
         falling.insert(impact);
     }
+    falling.id()
 }
 
 /// What a falling block does where it stops.
@@ -170,8 +192,29 @@ struct Landing {
     impact: Option<Impact>,
 }
 
-/// Exclusive system: land falling blocks that stopped on the ground.
+/// Falling concrete powder in water that hardens it stops there.
+fn stop_in_water(world: &mut World) {
+    let middle = DVec3::Y * PhysicsBody::FALLING_BLOCK.height / 2.0;
+    let falling: Vec<(Entity, IVec3, u32)> = world
+        .query::<(Entity, &Position, &FallingBlock)>()
+        .iter(world)
+        .map(|(entity, position, block)| {
+            let cell = (position.0 + middle).floor().as_ivec3();
+            (entity, cell, block.state)
+        })
+        .collect();
+    for (entity, cell, state) in falling {
+        if let Some(concrete) = super::liquids::stops_falling(world, cell, state) {
+            sync::land(world, cell, concrete, entity);
+        }
+    }
+}
+
+/// Exclusive system: land falling blocks that stopped on the ground, or in the
+/// water that hardens them.
 pub fn land_falling_blocks(world: &mut World) {
+    sync::remove_landed(world);
+    stop_in_water(world);
     let landed: Vec<Landing> = {
         let mut query = world.query::<(
             Entity,
@@ -194,7 +237,6 @@ pub fn land_falling_blocks(world: &mut World) {
             .collect()
     };
     for landing in landed {
-        world.despawn(landing.entity);
         let cell = landing.position.floor().as_ivec3();
         let mut state = landing.state;
         if landing.on_ground
@@ -202,19 +244,30 @@ pub fn land_falling_blocks(world: &mut World) {
         {
             match impact::land(world, impact, landing.position, state) {
                 Some(left) => state = left,
-                None => continue,
+                None => {
+                    world.despawn(landing.entity);
+                    continue;
+                }
             }
         }
-        // A spike that fell never stands again: it breaks.
+        // A spike that fell never stands again: it breaks. So does suspicious sand.
         let breaks = world
             .get_resource::<BlockRegistryResource>()
             .and_then(|registry| registry.0.get_by_runtime_id(state))
-            .is_some_and(super::block_update::spikes::is_spike);
+            .is_some_and(|entry| {
+                super::block_update::spikes::is_spike(entry) || super::utility::is_suspicious(entry)
+            });
         if landing.on_ground && !breaks && is_free(world, cell) {
-            set_block(world, cell, state, true);
+            sync::land(world, cell, state, landing.entity);
             continue;
         }
-        let drops = if breaks {
+        world.despawn(landing.entity);
+        let drops = if !world
+            .get_resource::<crate::world::rules::GameRules>()
+            .is_none_or(crate::world::rules::GameRules::drops_entities)
+        {
+            Vec::new()
+        } else if breaks {
             super::block_drops::popped_drops(world, state)
         } else {
             super::block_drops::block_drops(world, state, None)
@@ -231,12 +284,14 @@ mod tests {
     use crate::entity::components::DroppedItem;
     use crate::entity::systems::tick_physics;
     use crate::registry::{BlockRegistry, ItemRegistry};
-    use crate::server::game::types::ItemRegistryResource;
+    use crate::server::game::blocks::set_block;
+    use crate::server::game::types::{ItemRegistryResource, ServerConfigResource};
     use crate::world::chunk::blocks;
     use crate::world::ecs::{BlockBroadcastEvent, ChunkData, ChunkManager, ChunkPosition};
     use std::sync::Arc;
 
-    fn world() -> (World, Entity) {
+    /// A world whose chunk (0, 0) has stone at y 60, and that chunk.
+    pub(super) fn world() -> (World, Entity) {
         let mut world = World::new();
         world.insert_resource(ChunkManager::new(
             crate::world::WorldConfig::void_spawn_platform(1),
@@ -247,6 +302,7 @@ mod tests {
         let mut items = ItemRegistry::new();
         items.load_vanilla();
         world.insert_resource(ItemRegistryResource(Arc::new(items)));
+        world.insert_resource(ServerConfigResource(Default::default()));
         world.insert_resource(TickCounter::default());
         world.insert_resource(bevy_ecs::message::Messages::<BlockBroadcastEvent>::default());
         let mut chunk = crate::world::chunk::Chunk::new(0, 0);
@@ -262,7 +318,7 @@ mod tests {
         (world, chunk)
     }
 
-    fn run(world: &mut World, ticks: usize) {
+    pub(super) fn run(world: &mut World, ticks: usize) {
         let mut schedule = Schedule::default();
         schedule.add_systems(
             (
@@ -337,20 +393,28 @@ mod tests {
 
     #[test]
     fn blocks_landing_on_a_torch_drop_as_items() {
-        let (mut world, chunk) = world();
-        let torch = BlockRegistry::vanilla()
-            .default_state_id_by_name("minecraft:torch")
-            .unwrap();
-        set_block(&mut world, IVec3::new(8, 61, 8), torch, false);
-        set_block(&mut world, IVec3::new(8, 66, 8), *blocks::SAND, false);
-        run(&mut world, 60);
-        assert_eq!(block(&world, chunk, 61), torch, "the torch stays");
-        assert_eq!(world.query::<&FallingBlock>().iter(&world).count(), 0);
-        let items: Vec<String> = world
-            .query_filtered::<&crate::entity::components::ItemEntityStack, With<DroppedItem>>()
-            .iter(&world)
-            .map(|s| s.0.item_id().to_owned())
-            .collect();
-        assert_eq!(items, vec!["minecraft:sand".to_string()]);
+        for (entity_drops, expected) in
+            [(true, vec!["minecraft:sand".to_string()]), (false, vec![])]
+        {
+            let (mut world, chunk) = world();
+            let mut rules = crate::world::rules::GameRules::default();
+            let value = unastar_data::game_rules::GameRuleValue::Bool(entity_drops);
+            rules.set_value("doEntityDrops", value).unwrap();
+            world.insert_resource(rules);
+            let torch = BlockRegistry::vanilla()
+                .default_state_id_by_name("minecraft:torch")
+                .unwrap();
+            set_block(&mut world, IVec3::new(8, 61, 8), torch, false);
+            set_block(&mut world, IVec3::new(8, 66, 8), *blocks::SAND, false);
+            run(&mut world, 60);
+            assert_eq!(block(&world, chunk, 61), torch, "the torch stays");
+            assert_eq!(world.query::<&FallingBlock>().iter(&world).count(), 0);
+            let items: Vec<String> = world
+                .query_filtered::<&crate::entity::components::ItemEntityStack, With<DroppedItem>>()
+                .iter(&world)
+                .map(|s| s.0.item_id().to_owned())
+                .collect();
+            assert_eq!(items, expected);
+        }
     }
 }

@@ -9,6 +9,8 @@
 //! torchflowers and pitcher crops need the light measured for wheat;
 //! `docs/parity` lists them as provisional.
 //!
+//! Sniffer eggs keep time instead ([`sniffer_egg`]).
+//!
 //! Growth reads and writes loaded chunks only: a cell that is not loaded is
 //! never empty, and a tree or chorus flower that would look at one does not
 //! grow. The work of one random tick is bounded (the largest is one tree), and
@@ -27,17 +29,21 @@ use crate::entity::EntityRandom;
 use crate::entity::mob::constants::LEVEL_EVENT_PARTICLES_CROP_GROWTH;
 use crate::entity::systems::BlockSource;
 use crate::registry::block::{BlockEntry, BlockId, StateValue};
-use crate::world::chunk::{MIN_Y, SUBCHUNK_COUNT};
 
 mod columns;
 mod crops;
-pub(super) mod harvest;
+pub(crate) mod harvest;
+mod placed;
+pub(crate) mod shade;
+pub(super) mod sniffer_egg;
 mod spread;
 #[cfg(test)]
 mod tests;
 mod trees;
 
 pub(super) use crops::stem_after;
+pub(crate) use placed::place_feature;
+pub(crate) use trees::NotBuilt;
 
 /// What a block that grows by this module is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -65,6 +71,14 @@ pub(super) enum Kind {
     ChorusFlower,
     SeaPickle,
     BuddingAmethyst,
+    BigDripleaf,
+    SmallDripleaf,
+    HangingMoss,
+    Seagrass,
+    MangroveLeaves,
+    ShortGrass,
+    GlowLichen,
+    Petals,
 }
 
 /// The kind of `entry`, if it grows by this module.
@@ -106,6 +120,14 @@ pub(super) fn kind(entry: &BlockEntry) -> Option<Kind> {
         BlockId::CHORUS_FLOWER => Kind::ChorusFlower,
         BlockId::SEA_PICKLE => Kind::SeaPickle,
         BlockId::BUDDING_AMETHYST => Kind::BuddingAmethyst,
+        BlockId::BIG_DRIPLEAF => Kind::BigDripleaf,
+        BlockId::SMALL_DRIPLEAF_BLOCK => Kind::SmallDripleaf,
+        BlockId::PALE_HANGING_MOSS => Kind::HangingMoss,
+        BlockId::SEAGRASS => Kind::Seagrass,
+        BlockId::MANGROVE_LEAVES => Kind::MangroveLeaves,
+        BlockId::SHORT_GRASS | BlockId::FERN => Kind::ShortGrass,
+        BlockId::GLOW_LICHEN => Kind::GlowLichen,
+        BlockId::PINK_PETALS | BlockId::WILDFLOWERS => Kind::Petals,
         _ => return None,
     })
 }
@@ -136,7 +158,19 @@ pub(super) fn tick<T: LitTarget>(
         Kind::Vine => spread::tick_vine(world, pos, state, rng),
         Kind::ChorusFlower => spread::tick_chorus_flower(world, pos, state, rng),
         Kind::BuddingAmethyst => spread::tick_budding_amethyst(world, pos, rng),
-        Kind::Azalea | Kind::Fungus | Kind::Moss | Kind::SugarCane | Kind::SeaPickle => {}
+        Kind::Azalea
+        | Kind::Fungus
+        | Kind::Moss
+        | Kind::SugarCane
+        | Kind::SeaPickle
+        | Kind::BigDripleaf
+        | Kind::SmallDripleaf
+        | Kind::HangingMoss
+        | Kind::Seagrass
+        | Kind::MangroveLeaves
+        | Kind::ShortGrass
+        | Kind::GlowLichen
+        | Kind::Petals => {}
     }
 }
 
@@ -150,8 +184,12 @@ pub(super) fn bone_meal(world: &mut World, pos: IVec3, state: u32) -> Option<boo
     };
     let seed = world.get_resource_or_init::<EntityRandom>().0.next_u64();
     let mut rng = StdRng::seed_from_u64(seed);
-    let used = feed(&mut Live(world), pos, state, kind, &mut rng)?;
+    let used = crate::server::game::blocks::together::together(world, |world| {
+        feed(&mut Live(world), pos, state, kind, &mut rng)
+    })?;
     if used {
+        // Inside a tool's use nothing has been told yet.
+        crate::server::game::blocks::together::tell(world);
         crate::entity::mob::net::sound::level_event(
             world,
             pos.as_dvec3(),
@@ -167,6 +205,57 @@ pub(super) fn bone_meal(world: &mut World, pos: IVec3, state: u32) -> Option<boo
         );
     }
     Some(used)
+}
+
+/// A mob with pollen passes over the block at `pos`: a crop, stem, berry bush
+/// or cave vine there grows by one stage. Returns whether it did.
+///
+/// Provisional: which plants, and that each grows by one stage, are Java
+/// Edition's `bee_growables`.
+pub(crate) fn pollinate(world: &mut World, pos: IVec3) -> bool {
+    let Some((block, state)) = block_id(world, pos).zip(world.block_at(pos)) else {
+        return false;
+    };
+    let target = &mut Live(world);
+    let grown = match block {
+        BlockId::WHEAT
+        | BlockId::CARROTS
+        | BlockId::POTATOES
+        | BlockId::BEETROOT
+        | BlockId::MELON_STEM
+        | BlockId::PUMPKIN_STEM => advance(target, pos, state, "growth", crops::LAST_CROP_GROWTH),
+        BlockId::SWEET_BERRY_BUSH => {
+            advance(target, pos, state, "growth", crops::RIPE_BERRY_GROWTH)
+        }
+        BlockId::TORCHFLOWER_CROP => crops::grow_torchflower(target, pos, state),
+        BlockId::PITCHER_CROP => crops::grow_pitcher_crop(target, pos, state),
+        BlockId::CAVE_VINES | BlockId::CAVE_VINES_HEAD_WITH_BERRIES => {
+            return bone_meal(world, pos, state).unwrap_or(false);
+        }
+        _ => false,
+    };
+    if grown {
+        crate::entity::mob::net::sound::level_event(
+            world,
+            pos.as_dvec3(),
+            LEVEL_EVENT_PARTICLES_CROP_GROWTH,
+            0,
+        );
+    }
+    grown
+}
+
+/// A player placed a block at `pos`: a pale moss carpet climbs the walls beside
+/// it, each with even chance (Java Edition; not measured on BDS).
+pub(super) fn moss_placed(world: &mut World, pos: IVec3) {
+    if !is(&*world, pos, BlockId::PALE_MOSS_CARPET) {
+        return;
+    }
+    let seed = world.get_resource_or_init::<EntityRandom>().0.next_u64();
+    let mut rng = StdRng::seed_from_u64(seed);
+    if let Some(upper) = shade::climbing_moss(&*world, pos, || rng.r#gen::<bool>()) {
+        super::blocks::set_block(world, pos + IVec3::Y, upper, false);
+    }
 }
 
 /// [`bone_meal`] on any world.
@@ -196,6 +285,14 @@ fn feed<T: LitTarget>(
         Kind::BambooShoot => columns::grow_bamboo_shoot(world, pos),
         Kind::Climber(climber) => columns::feed_climber(world, pos, state, climber, rng),
         Kind::SeaPickle => spread::feed_sea_pickle(world, pos, state, rng),
+        Kind::BigDripleaf => shade::feed_big_dripleaf(world, pos, state),
+        Kind::SmallDripleaf => shade::feed_small_dripleaf(world, pos, state, rng),
+        Kind::HangingMoss => shade::feed_hanging_moss(world, pos),
+        Kind::Seagrass => shade::feed_seagrass(world, pos, state),
+        Kind::MangroveLeaves => shade::feed_mangrove_leaves(world, pos),
+        Kind::ShortGrass => shade::feed_short_grass(world, pos),
+        Kind::GlowLichen => shade::feed_glow_lichen(world, pos, state, rng),
+        Kind::Petals => shade::feed_petals(world, pos, state),
         Kind::NetherWart
         | Kind::Cactus
         | Kind::Vine
@@ -206,8 +303,8 @@ fn feed<T: LitTarget>(
 
 /// Whether `pos` is between the bottom and the top of the world. Blocks
 /// outside read as air ([`BlockSource::block_at`]), but nothing grows there.
-fn in_world(pos: IVec3) -> bool {
-    (MIN_Y..MIN_Y + i32::from(SUBCHUNK_COUNT) * 16).contains(&pos.y)
+fn in_world(world: &impl BlockSource, pos: IVec3) -> bool {
+    world.build_range().contains(&pos.y)
 }
 
 fn is(world: &impl BlockSource, pos: IVec3, block: BlockId) -> bool {
@@ -216,7 +313,7 @@ fn is(world: &impl BlockSource, pos: IVec3, block: BlockId) -> bool {
 
 /// Whether something can grow into `pos`: air in a loaded chunk.
 fn empty(world: &impl BlockSource, pos: IVec3) -> bool {
-    in_world(pos) && is(world, pos, BlockId::AIR)
+    in_world(world, pos) && is(world, pos, BlockId::AIR)
 }
 
 /// How many blocks of `block` follow `pos` in direction `step`, up to `most`.

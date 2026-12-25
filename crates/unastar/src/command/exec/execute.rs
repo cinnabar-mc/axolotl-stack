@@ -18,25 +18,24 @@
 //!   after the other (success count: the sum); a run that fails adds
 //!   `commands.execute.failed [command, executor]` after its own messages.
 //!
-//! Only the overworld exists in unastar. `in nether` and `in the_end` run
-//! the chain in a dimension where nothing is loaded and no actor lives, as
-//! the BDS capture (segment `execute_in`) answers there: `@s` and plain `@a`
-//! still find the player, a selector that looks at positions finds nothing,
-//! `setblock`, `testforblock` and `fill` answer their `outOfWorld`, `clone`
-//! `commands.generic.outOfWorld`, `summon` `commands.summon.failed`, and
-//! `if block` `commands.execute.outRangedDetectPosition [x, y, z]` before its
-//! false condition. Every other command run there, and `if blocks`, answer
-//! a literal "not implemented" failure rather than act on the overworld.
-//! `at` moves the context back to the overworld with its actor.
+//! `in` moves the chain to another dimension, whose blocks and actors the
+//! commands then act on. Measured (`docs/research/dimensions-bds-1.26.51.md`,
+//! Q16, and the capture's segment `execute_in`): the position goes along, its
+//! x and z divided by 8 into the Nether and multiplied by 8 out of it; where
+//! nothing is loaded `setblock`, `testforblock` and `fill` answer their
+//! `outOfWorld`, `clone` `commands.generic.outOfWorld`, `summon`
+//! `commands.summon.failed`, and `if block`
+//! `commands.execute.outRangedDetectPosition [x, y, z]` before its false
+//! condition. `at` moves the context to its actor's dimension. A dimension
+//! this server does not run is a literal failure.
 
 use super::setblock::BlockSpec;
 use super::testfor::compare_regions;
 use crate::command::args::{Comparison, Overloads};
-use crate::command::context::{CommandSource, Dimension, SourceKind, entity_name};
+use crate::command::context::{CommandSource, Dimension, SourceKind};
 use crate::command::parser::parse_checked_overloads;
 use crate::command::prelude::*;
-use crate::entity::components::Player;
-use crate::server::game::blocks::block_at;
+use crate::entity::components::{Player, Rotation};
 use crate::world::scoreboard::{ScoreHolder, Scoreboard};
 
 arg_enum! {
@@ -183,7 +182,7 @@ pub fn run(ctx: &mut CommandContext<'_>, args: ExecuteArgs) -> CommandResult {
     let mut end = run_chain(ctx, vec![ctx.source.clone()], args);
     loop {
         match end {
-            ChainEnd::Run(frame) => frames.push(frame),
+            ChainEnd::Run(frame) => frames.push(*frame),
             ChainEnd::TooDeep => {
                 if let Some(frame) = frames.into_iter().next() {
                     ctx.source = frame.source;
@@ -205,13 +204,6 @@ pub fn run(ctx: &mut CommandContext<'_>, args: ExecuteArgs) -> CommandResult {
                 break ChainEnd::Done(run_result(frame.output));
             };
             frame.executor = context.name.clone();
-            if context.dimension != Dimension::Overworld
-                && !RUN_IN_EMPTY_DIMENSIONS.contains(&frame.name.as_str())
-            {
-                frame.add(other_dimension());
-                frames.push(frame);
-                continue;
-            }
             match crate::command::prepare(&ctx.schema, &context, &frame.command) {
                 Ok(args) if args.command().name == "execute" => {
                     // A nested `/execute` runs as a chain of this loop.
@@ -237,7 +229,7 @@ enum ChainEnd {
     /// answers nothing at all.
     TooDeep,
     /// At `run`: the command still runs for each context.
-    Run(RunFrame),
+    Run(Box<RunFrame>),
 }
 
 /// A `run` subcommand running its command for one context after another.
@@ -299,14 +291,14 @@ fn run_chain(
                 let name = crate::command::parser::command_name(&command)
                     .trim_start_matches('/')
                     .to_owned();
-                return ChainEnd::Run(RunFrame {
+                return ChainEnd::Run(Box::new(RunFrame {
                     contexts: contexts.into_iter(),
                     command: String::from(&*command),
                     name,
                     executor: String::new(),
                     output: CommandOutput::default(),
                     source: ctx.source.clone(),
-                });
+                }));
             }
             Ok(Flow::Next(next, chained)) => match next_subcommand(ctx, &chained) {
                 Ok(next_args) => {
@@ -351,14 +343,14 @@ fn step(
         E::As {
             origin, chained, ..
         } => {
-            let next = expand(ctx, &contexts, &origin, |world, context, entity| {
+            let next = expand(ctx, &contexts, &origin, |ctx, context, actor| {
                 let mut context = context.clone();
-                context.kind = if world.get::<Player>(entity).is_some() {
-                    SourceKind::Player(entity)
+                context.kind = if ctx.get::<Player>(actor).is_some() {
+                    SourceKind::Player(actor)
                 } else {
-                    SourceKind::Actor(entity)
+                    SourceKind::Actor(actor)
                 };
-                context.name = entity_name(world, entity);
+                context.name = ctx.name(actor);
                 context
             })?;
             Ok(Flow::Next(next, chained))
@@ -366,15 +358,11 @@ fn step(
         E::At {
             origin, chained, ..
         } => {
-            let next = expand(ctx, &contexts, &origin, |world, context, entity| {
+            let next = expand(ctx, &contexts, &origin, |ctx, context, actor| {
                 let mut context = context.clone();
-                move_to(world, &mut context, entity);
-                // Every actor lives in the overworld.
-                context.dimension = Dimension::Overworld;
-                let rotation = world
-                    .get::<crate::entity::components::transform::Rotation>(entity)
-                    .copied()
-                    .unwrap_or_default();
+                move_to(ctx, &mut context, actor);
+                context.dimension = actor.dimension();
+                let rotation = rotation_of(ctx, actor);
                 context.yaw = rotation.yaw;
                 context.pitch = rotation.pitch;
                 context
@@ -389,9 +377,15 @@ fn step(
                 DimensionName::Nether => Dimension::Nether,
                 DimensionName::TheEnd => Dimension::TheEnd,
             };
+            if !crate::dimension::runs(ctx.world, dimension) {
+                return failure!(format!("This server does not run {dimension}"));
+            }
             let next = contexts
                 .into_iter()
                 .map(|mut context| {
+                    let scale = context.dimension.scale() / dimension.scale();
+                    context.position.x *= scale;
+                    context.position.z *= scale;
                     context.dimension = dimension;
                     context
                 })
@@ -414,9 +408,9 @@ fn step(
         E::PositionedAs {
             origin, chained, ..
         } => {
-            let next = expand(ctx, &contexts, &origin, |world, context, entity| {
+            let next = expand(ctx, &contexts, &origin, |ctx, context, actor| {
                 let mut context = context.clone();
-                move_to(world, &mut context, entity);
+                move_to(ctx, &mut context, actor);
                 context
             })?;
             Ok(Flow::Next(next, chained))
@@ -440,12 +434,9 @@ fn step(
         E::RotatedAs {
             origin, chained, ..
         } => {
-            let next = expand(ctx, &contexts, &origin, |world, context, entity| {
+            let next = expand(ctx, &contexts, &origin, |ctx, context, actor| {
                 let mut context = context.clone();
-                let rotation = world
-                    .get::<crate::entity::components::transform::Rotation>(entity)
-                    .copied()
-                    .unwrap_or_default();
+                let rotation = rotation_of(ctx, actor);
                 context.yaw = rotation.yaw;
                 context.pitch = rotation.pitch;
                 context
@@ -471,11 +462,11 @@ fn step(
             chained,
             ..
         } => {
-            let next = expand(ctx, &contexts, &origin, |world, context, entity| {
+            let next = expand(ctx, &contexts, &origin, |ctx, context, actor| {
                 let mut context = context.clone();
                 let at = match anchor {
-                    Anchor::Eyes => crate::entity::geometry::eye_position(world, entity),
-                    Anchor::Feet => crate::entity::geometry::feet_position(world, entity),
+                    Anchor::Eyes => ctx.eye(actor),
+                    Anchor::Feet => ctx.feet(actor),
                 };
                 if let Some(at) = at {
                     face(&mut context, at);
@@ -522,7 +513,7 @@ fn step(
                 .map(|mut context| {
                     context.anchor = match anchored {
                         Anchor::Feet => 0.0,
-                        Anchor::Eyes => eye_height(ctx.world, &context),
+                        Anchor::Eyes => eye_height(ctx, &context),
                     };
                     context
                 })
@@ -570,9 +561,6 @@ fn step(
                 },
             )
         }
-        E::IfBlocks { .. } if contexts.iter().any(|c| c.dimension != Dimension::Overworld) => {
-            Err(other_dimension())
-        }
         E::IfBlocks {
             condition,
             begin,
@@ -590,13 +578,10 @@ fn step(
             |ctx, context| {
                 let [begin, end, destination] = [begin, end, destination]
                     .map(|p| resolve(ctx, context, p.0).floor().as_ivec3());
-                match compare_regions(
-                    ctx.world,
-                    begin,
-                    end,
-                    destination,
-                    scan_mode == ScanMode::Masked,
-                ) {
+                let masked = scan_mode == ScanMode::Masked;
+                match ctx.with_source(context, |ctx| {
+                    compare_regions(ctx.world, begin, end, destination, masked)
+                }) {
                     Ok(compared) => Check {
                         holds: true,
                         count: Some(compared),
@@ -618,9 +603,7 @@ fn step(
             "entity",
             chained,
             |ctx, context| {
-                Check::holds(with_source(ctx, context, |ctx| {
-                    ctx.entities(Some(&target)).is_ok()
-                }))
+                Check::holds(ctx.with_source(context, |ctx| ctx.entities(Some(&target)).is_ok()))
             },
         ),
         E::IfScoreCompare {
@@ -690,44 +673,24 @@ fn next_subcommand(ctx: &CommandContext<'_>, chained: &str) -> Result<ExecuteArg
     Ok(ExecuteArgs::from_args(&args))
 }
 
-/// Commands whose answers in a dimension where nothing is loaded are
-/// measured and come out of the usual checks ([`Dimension`]).
-const RUN_IN_EMPTY_DIMENSIONS: [&str; 6] = [
-    "testfor",
-    "setblock",
-    "testforblock",
-    "fill",
-    "clone",
-    "summon",
-];
-
-/// What unastar answers for anything else in the nether or the end.
-fn other_dimension() -> CommandOutput {
-    CommandOutput::failure(
-        "/execute in another dimension is not implemented in unastar yet",
-        vec![],
-    )
-}
-
 /// `if block`: the block at `pos` in the context's dimension. Measured in
 /// the nether: where nothing is loaded the test cannot be judged
 /// (`commands.execute.outRangedDetectPosition [x, y, z]`, then the false
 /// condition); [INFERENCE] an unloaded overworld chunk answers the same.
 /// Outside the world's height the block is air, as `testforblock` measured.
 fn detect_block(
-    ctx: &CommandContext<'_>,
+    ctx: &mut CommandContext<'_>,
     context: &CommandSource,
     pos: IVec3,
     matches: impl Fn(u32) -> bool,
 ) -> Check {
-    if !super::setblock::in_height(pos.y) {
-        return Check::holds(matches(*crate::world::chunk::blocks::AIR));
-    }
-    let found = if context.dimension == Dimension::Overworld {
-        block_at(ctx.world, (pos.x, pos.y, pos.z))
-    } else {
-        None
-    };
+    let found = ctx.with_source(context, |ctx| {
+        if super::setblock::in_height(ctx.world, pos.y) {
+            ctx.block_at(pos)
+        } else {
+            Some(*crate::world::chunk::blocks::AIR)
+        }
+    });
     match found {
         Some(state) => Check::holds(matches(state)),
         None => Check {
@@ -808,33 +771,20 @@ fn test(
     }
 }
 
-/// One new context per entity `origin` matches from each context.
+/// One new context per actor `origin` matches from each context.
 fn expand(
     ctx: &mut CommandContext<'_>,
     contexts: &[CommandSource],
     origin: &Target,
-    mut make: impl FnMut(&World, &CommandSource, Entity) -> CommandSource,
+    mut make: impl FnMut(&CommandContext<'_>, &CommandSource, ActorRef) -> CommandSource,
 ) -> Result<Vec<CommandSource>, CommandOutput> {
     let mut next = Vec::new();
     for context in contexts {
-        let entities = with_source(ctx, context, |ctx| ctx.entities(Some(origin)))?;
-        for entity in entities {
-            next.push(make(ctx.world, context, entity));
+        for actor in ctx.with_source(context, |ctx| ctx.entities(Some(origin)))? {
+            next.push(make(ctx, context, actor));
         }
     }
     Ok(next)
-}
-
-/// Runs `f` with `source` as the context's source.
-fn with_source<T>(
-    ctx: &mut CommandContext<'_>,
-    source: &CommandSource,
-    f: impl FnOnce(&mut CommandContext<'_>) -> T,
-) -> T {
-    let saved = std::mem::replace(&mut ctx.source, source.clone());
-    let out = f(ctx);
-    ctx.source = saved;
-    out
 }
 
 fn resolve(
@@ -842,13 +792,17 @@ fn resolve(
     context: &CommandSource,
     position: CommandPosition,
 ) -> DVec3 {
-    with_source(ctx, context, |ctx| ctx.position(Some(position)))
+    ctx.with_source(context, |ctx| ctx.position(Some(position)))
 }
 
-fn move_to(world: &World, context: &mut CommandSource, entity: Entity) {
-    if let Some(feet) = crate::entity::geometry::feet_position(world, entity) {
+fn move_to(ctx: &CommandContext<'_>, context: &mut CommandSource, actor: ActorRef) {
+    if let Some(feet) = ctx.feet(actor) {
         context.position = feet;
     }
+}
+
+fn rotation_of(ctx: &CommandContext<'_>, actor: ActorRef) -> Rotation {
+    ctx.get::<Rotation>(actor).copied().unwrap_or_default()
 }
 
 /// Turns a context to look from its anchor at `at`.
@@ -866,16 +820,14 @@ const PLAYER_ANCHOR_EYES: f64 = 1.52;
 
 /// Height of the context executor's `eyes` anchor (0 for the console).
 /// [INFERENCE] Other actors anchor at their eye height.
-fn eye_height(world: &World, context: &CommandSource) -> f64 {
+fn eye_height(ctx: &CommandContext<'_>, context: &CommandSource) -> f64 {
     context
-        .entity()
-        .and_then(|entity| {
-            if world.get::<Player>(entity).is_some() {
+        .actor()
+        .and_then(|actor| {
+            if ctx.get::<Player>(actor).is_some() {
                 return Some(PLAYER_ANCHOR_EYES);
             }
-            let eye = crate::entity::geometry::eye_position(world, entity)?;
-            let feet = crate::entity::geometry::feet_position(world, entity)?;
-            Some(eye.y - feet.y)
+            Some(ctx.eye(actor)?.y - ctx.feet(actor)?.y)
         })
         .unwrap_or(0.0)
 }
@@ -889,13 +841,13 @@ fn score(
     target: &Target,
     objective: &str,
 ) -> Result<i32, Check> {
-    let found = with_source(ctx, context, |ctx| {
+    let found = ctx.with_source(context, |ctx| {
         ctx.entities(Some(target))
             .ok()
             .and_then(|found| found.first().copied())
     });
     let (holder, name) = match (target, found) {
-        (_, Some(entity)) => (ScoreHolder::Entity(entity), ctx.name(entity)),
+        (_, Some(actor)) => (ScoreHolder::Entity(actor), ctx.name(actor)),
         (Target::Name(name), None) => (ScoreHolder::Fake(name.clone()), name.clone()),
         (Target::Selector(_), None) => return Err(Check::holds(false)),
     };
@@ -965,21 +917,10 @@ mod bds_capture {
         }
     }
 
+    /// `at` brings the context back to its actor's dimension.
     #[test]
-    fn other_commands_in_another_dimension_are_not_implemented() {
+    fn at_goes_to_the_dimension_of_its_actor() {
         let mut replay = Replay::new();
-        for line in [
-            "/execute in nether run tp @s 8 100 8",
-            "/execute in the_end if blocks 0 0 0 0 0 0 1 1 1 all",
-        ] {
-            let (output, _) = replay.run(line);
-            assert!(!output.is_success(), "{line}");
-            assert!(
-                output.messages[0].key.contains("not implemented"),
-                "{line}: {output:?}"
-            );
-        }
-        // `at` brings the context back to the overworld.
         let (output, _) = replay.run("/execute in nether at @s run testfor @e[r=1]");
         assert!(output.is_success(), "{output:?}");
     }

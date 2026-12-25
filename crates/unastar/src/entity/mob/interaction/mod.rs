@@ -1,11 +1,15 @@
 //! Players acting on mobs: packet ingress and dispatch ([`actions`]) and
 //! item interactions ([`interact`]: dyeing, spawn eggs, feeding, authored
-//! `minecraft:interact` rows; [`leash`]: leads; [`naming`]: name tags;
-//! [`pets`]: taming, healing and sitting).
+//! `minecraft:interact` rows; [`give`]: food put in a mob's hand; [`handover`]:
+//! items given to a mob to hold and taken back; [`leash`]: leads; [`naming`]:
+//! name tags; [`pets`]: taming, healing and sitting).
 
 pub mod actions;
 #[cfg(test)]
 mod bds_mooshroom;
+pub mod bribe;
+mod give;
+mod handover;
 pub mod interact;
 pub mod leash;
 pub mod naming;

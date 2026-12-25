@@ -14,9 +14,8 @@
 //! - what slot 0 holds after each survival use (BDS resends the inventory).
 //!
 //! Not compared: water into a slab (it waterlogs on BDS, on a second block
-//! layer this server does not have), the axolotl bucket (its mob cannot
-//! spawn here yet), a spawn egg on a block's side whose neighbour is solid,
-//! and a spawn egg on a monster spawner.
+//! layer this server does not have), a spawn egg on a block's side whose
+//! neighbour is solid, and a spawn egg on a monster spawner.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -37,7 +36,7 @@ struct Scenario {
     inputs: std::ops::Range<u64>,
 }
 
-const SCENARIOS: [Scenario; 10] = [
+const SCENARIOS: [Scenario; 11] = [
     Scenario {
         name: "water",
         inputs: 30..120,
@@ -57,6 +56,10 @@ const SCENARIOS: [Scenario; 10] = [
     Scenario {
         name: "fish buckets",
         inputs: 365..490,
+    },
+    Scenario {
+        name: "an axolotl bucket",
+        inputs: 490..517,
     },
     Scenario {
         name: "a tadpole bucket",
@@ -88,7 +91,7 @@ fn step(h: &mut Replay, input: u64) {
     };
     let put = |h: &mut Replay, item: &str, count: u8| h.put(0, stack(item, count));
     match input {
-        32 | 120 | 180 | 396 | 426 | 456 | 486 | 546 | 605 => {
+        32 | 120 | 180 | 396 | 426 | 456 | 486 | 516 | 546 | 605 => {
             h.set(IVec3::new(2, -61, 0), "minecraft:air")
         }
         40 | 555 => put(h, "minecraft:water_bucket", 1),
@@ -111,6 +114,7 @@ fn step(h: &mut Replay, input: u64) {
         400 => put(h, "minecraft:salmon_bucket", 1),
         430 => put(h, "minecraft:tropical_fish_bucket", 1),
         460 => put(h, "minecraft:pufferfish_bucket", 1),
+        490 => put(h, "minecraft:axolotl_bucket", 1),
         520 => put(h, "minecraft:tadpole_bucket", 1),
         550 | 765 => mode(h, GameMode::Creative),
         607 | 798 => mode(h, GameMode::Survival),
@@ -121,7 +125,7 @@ fn step(h: &mut Replay, input: u64) {
         705 => put(h, "minecraft:zombie_spawn_egg", 1),
         770 => put(h, "minecraft:pig_spawn_egg", 1),
         800 => put(h, "minecraft:cow_spawn_egg", 1),
-        395 | 425 | 455 | 485 | 545 | 640 | 670 | 700 | 730 | 795 => kill_mobs(h),
+        395 | 425 | 455 | 485 | 515 | 545 | 640 | 670 | 700 | 730 | 795 => kill_mobs(h),
         _ => {}
     }
 }

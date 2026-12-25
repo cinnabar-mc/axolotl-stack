@@ -6,30 +6,14 @@
 //! `minecraft:behavior.squid_*` goals (`mob::ai::swim_squid`).
 
 use bevy_ecs::prelude::*;
-use thiserror::Error;
 use unastar_data::actor_components::body;
 
-use super::common::{insert, insert_infallible};
+use super::common::insert_infallible;
 use super::hostile::controls;
 use super::movement::BasicMovementConfig;
-use crate::entity::definition::{
-    ComponentCompileError, ComponentError, ComponentKindsBuilder, DefinitionError,
-};
+use crate::entity::definition::{ComponentKindsBuilder, DefinitionError};
 use crate::entity::goal_selector::GoalControls;
-use crate::entity::mob::constants::TICKS_PER_SECOND;
-
-/// Why a swimming component cannot be compiled.
-#[derive(Debug, Error)]
-pub enum SwimError {
-    /// Every mob that swims here authors 0; the guardians' default of 0.05
-    /// is not measured.
-    #[error("movement.sway sway_amplitude {0} is not implemented (only 0 is)")]
-    Sway(f32),
-    #[error("flocking in_water false is not implemented: only swimmers flock")]
-    FlockingInAir,
-}
-
-impl ComponentError for SwimError {}
+use crate::entity::mob::constants::{SWAY_LIFT_FREQUENCY, SWAY_LIFT_SHARE, TICKS_PER_SECOND};
 
 /// Whole ticks in `seconds` (fractions dropped).
 fn ticks(seconds: f32) -> u32 {
@@ -41,6 +25,24 @@ fn ticks(seconds: f32) -> u32 {
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
 pub struct SwimMovement {
     pub max_turn: f32,
+    /// How strongly and how fast it sways aside; every mob but the guardians
+    /// authors a strength of 0.
+    pub sway_amplitude: f64,
+    pub sway_frequency: f64,
+}
+
+impl SwimMovement {
+    /// The speed the sway adds aside and upward at the tick `phase` of its
+    /// swing. Provisional: Java Edition's guardian, whose two constants the
+    /// defaults of the component are.
+    pub fn sway(&self, phase: u64) -> (f64, f64) {
+        let swing = phase as f64 * self.sway_frequency;
+        let lift = (swing * SWAY_LIFT_FREQUENCY).sin() * SWAY_LIFT_SHARE;
+        (
+            swing.sin() * self.sway_amplitude,
+            lift * self.sway_amplitude,
+        )
+    }
 }
 
 /// `minecraft:behavior.random_swim`: swim to a random water block.
@@ -81,7 +83,9 @@ pub struct SwimIdleGoal {
 }
 
 /// `minecraft:flocking`: how a swimmer keeps to its school. The minimum and
-/// maximum heights and the low flock limit are not used yet.
+/// maximum heights and the low flock limit are not used yet, nor `in_water`:
+/// only the swim control flocks, so the dolphin, which authors `false`,
+/// flocks in water like the fish.
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
 pub struct FlockingConfig {
     pub influence_radius: f64,
@@ -150,11 +154,8 @@ squid_goals! {
     SquidStrandedGoal = BehaviorSquidOutOfWater;
 }
 
-fn compile_flocking(b: body::Flocking) -> Result<FlockingConfig, SwimError> {
-    if !b.in_water {
-        return Err(SwimError::FlockingInAir);
-    }
-    Ok(FlockingConfig {
+fn compile_flocking(b: body::Flocking) -> FlockingConfig {
+    FlockingConfig {
         influence_radius: f64::from(b.influence_radius.max(0.0)),
         neighbours: usize::try_from(b.high_flock_limit.saturating_sub(1))
             .unwrap_or(0)
@@ -171,7 +172,7 @@ fn compile_flocking(b: body::Flocking) -> Result<FlockingConfig, SwimError> {
         block_distance: f64::from(b.block_distance.max(0.0)),
         block_weight: f64::from(b.block_weight),
         breach_influence: f64::from(b.breach_influence),
-    })
+    }
 }
 
 /// Register the swimming component kinds.
@@ -180,13 +181,10 @@ pub fn register_component_kinds(
 ) -> Result<(), DefinitionError> {
     builder.register(
         |b: body::MovementSway| {
-            if b.sway_amplitude != 0.0 {
-                return Err(ComponentCompileError::from(SwimError::Sway(
-                    b.sway_amplitude,
-                )));
-            }
             Ok(SwimMovement {
                 max_turn: b.max_turn,
+                sway_amplitude: f64::from(b.sway_amplitude),
+                sway_frequency: f64::from(b.sway_frequency),
             })
         },
         |movement: &SwimMovement, entity| {
@@ -225,6 +223,6 @@ pub fn register_component_kinds(
         success_rate: b.success_rate,
         idle_ticks: ticks(b.idle_time),
     })?;
-    insert(builder, compile_flocking)?;
+    insert_infallible(builder, compile_flocking)?;
     register_squid_goals(builder)
 }

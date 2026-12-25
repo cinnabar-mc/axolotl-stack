@@ -184,6 +184,7 @@ const ELSEWHERE: Window = &[
     ("furnace-output", 2, 1),
     ("anvil", 1, 1),
     ("lapis", 15, 1),
+    ("beacon", 27, 1),
     ("created", 50, 1),
 ];
 
@@ -192,6 +193,8 @@ struct Fixture {
     pos: [i32; 3],
     block: &'static str,
     states: &'static str,
+    /// The face that is clicked.
+    face: u8,
     /// What a click on it opens.
     window: Window,
     /// What it takes from the hand.
@@ -203,6 +206,7 @@ const fn fixture(x: i32, y: i32, z: i32, block: &'static str, window: Window) ->
         pos: [x, GROUND + y, z],
         block,
         states: "",
+        face: 1,
         window,
         takes: &[],
     }
@@ -213,12 +217,16 @@ impl Fixture {
         Self { states, ..self }
     }
 
+    const fn front(self, face: u8) -> Self {
+        Self { face, ..self }
+    }
+
     const fn takes(self, takes: &'static [&'static str]) -> Self {
         Self { takes, ..self }
     }
 }
 
-static FIXTURES: [Fixture; 23] = [
+static FIXTURES: [Fixture; 28] = [
     fixture(3, 0, 3, "chest", CHEST),
     fixture(3, 0, 6, "barrel", BARREL),
     fixture(
@@ -267,15 +275,35 @@ static FIXTURES: [Fixture; 23] = [
     // A piston lifts a barrel and lets it down.
     fixture(9, 0, 14, "sticky_piston", NONE).states(r#"["facing_direction"=1]"#),
     fixture(9, 1, 14, "barrel", BARREL),
+    // On the pyramid in the floor ([`PYRAMID`]).
+    fixture(10, 0, 11, "beacon", &[("beacon", 27, 1)]),
     fixture(12, 0, 12, "soul_campfire", NONE).takes(&["potato"]),
     fixture(13, 0, 1, HIVE, NONE)
         .states(r#"["honey_level"=5]"#)
         .takes(&["glass_bottle", "shears"]),
+    // Now and then under power, when it swaps with the hotbar.
+    fixture(6, 0, 1, "oak_shelf", NONE)
+        .states(r#"["minecraft:cardinal_direction"="south"]"#)
+        .front(3)
+        .takes(&["gold_ingot", "potato", "bundle", "diamond_sword"]),
+    fixture(3, 0, 14, "chiseled_bookshelf", NONE)
+        .states(r#"["direction"=2]"#)
+        .front(2)
+        .takes(&["writable_book"]),
+    fixture(6, 0, 14, "decorated_pot", NONE).takes(&["gold_ingot", "potato", "bundle"]),
+    fixture(12, 0, 14, "suspicious_gravel", NONE).takes(&["brush"]),
 ];
 
 const HIVE: &str = "beehive";
-/// Where power reaches the dropper, the dispenser and the piston.
-const POWER: [[i32; 3]; 3] = [[12, GROUND + 1, 6], [12, GROUND + 1, 9], [10, GROUND, 14]];
+/// The corners of the layer under the beacon, of a block no blast breaks.
+const PYRAMID: [[i32; 3]; 2] = [[9, GROUND - 1, 10], [11, GROUND - 1, 12]];
+/// Where power reaches the dropper, the dispenser, the piston and the shelf.
+const POWER: [[i32; 3]; 4] = [
+    [12, GROUND + 1, 6],
+    [12, GROUND + 1, 9],
+    [10, GROUND, 14],
+    [6, GROUND + 1, 1],
+];
 
 /// A mob or vehicle the room is kept with, by its name tag.
 struct Beast {
@@ -340,7 +368,7 @@ static BEASTS: [Beast; 9] = [
 ];
 
 /// What players are given: item, how many, data value.
-static SUPPLIES: [(&str, u8, u8); 26] = [
+static SUPPLIES: [(&str, u8, u8); 30] = [
     ("oak_log", 8, 0),
     ("oak_planks", 16, 0),
     ("stick", 8, 0),
@@ -362,13 +390,20 @@ static SUPPLIES: [(&str, u8, u8); 26] = [
     ("frame", 2, 0),
     ("dandelion", 3, 0),
     ("undyed_shulker_box", 1, 0),
+    ("bundle", 2, 0),
+    ("brush", 1, 0),
+    ("red_dye", 4, 0),
     ("diamond_sword", 1, 0),
+    ("trident", 1, 0),
     ("lapis_lazuli", 16, 0),
     ("glass_bottle", 2, 0),
     ("emerald", 8, 0),
     // Strong harming, which kills who is hurt.
     ("potion", 1, 24),
 ];
+
+/// The bundles a screen shows, as a request names them.
+const BUNDLES: [&str; 3] = ["bundle", "bundle2", "bundle3"];
 
 /// What is put on the floor.
 const PLACED: [&str; 8] = [
@@ -384,6 +419,8 @@ const PLACED: [&str; 8] = [
 const MEALS: [&str; 3] = ["bread", "potato", "potion"];
 /// Ticks a meal takes.
 const MEAL_TICKS: u32 = 32;
+/// Ticks a trident is drawn, and a few to spare.
+const DRAW_TICKS: u32 = 14;
 
 /// A grid recipe of one ingredient that keeps its worth.
 struct Recipe {
@@ -408,6 +445,12 @@ static RECIPES: [Recipe; 5] = [
     recipe("gold_ingot_from_block", "gold_block", 1, 9),
     recipe("gold_block", "gold_ingot", 9, 1),
     recipe("gold_ingot_from_nuggets", "gold_nugget", 9, 1),
+];
+
+/// Dyes a shulker box or a bundle with whatever it holds: recipe and item.
+static DYES: [(&str, &str); 2] = [
+    ("shulkerBox_shulker_box_color_dye_1_0", "undyed_shulker_box"),
+    ("bundle_dye_1", "bundle"),
 ];
 
 /// Steps from one round of putting back what the play used up to the next.
@@ -564,6 +607,8 @@ impl Writer<'_> {
         ] {
             self.server(format!("/fill {} {} bedrock", block(from), block(to)));
         }
+        let [from, to] = PYRAMID.map(block);
+        self.server(format!("/fill {from} {to} netherite_block"));
         self.tick += 1;
         for name in NAMES {
             self.server(format!("/spawnpoint {name} 7 {GROUND} 7"));
@@ -576,7 +621,7 @@ impl Writer<'_> {
     fn restock(&mut self, round: u32) {
         let (low, high) = all_of(&INSIDE);
         let room = format!("{low} {GROUND} {low} {high} {} {high}", GROUND + 3);
-        for gone in ["water", "flowing_water", "redstone_block"] {
+        for gone in ["water", "flowing_water", "redstone_block", "gravel"] {
             self.server(format!("/fill {room} air replace {gone}"));
         }
         for fixture in &FIXTURES {
@@ -602,7 +647,11 @@ impl Writer<'_> {
             self.server("/kill @e[type=item]");
         }
         for beast in &BEASTS {
-            let at = feet(self.floor());
+            // Off the walls: a boat or a donkey is wider than a cell, and what
+            // is put half into a wall is not held by it.
+            let [x, y, z] = self.floor();
+            let (low, high) = (low + 1, high - 1);
+            let at = feet([x.clamp(low, high), y, z.clamp(low, high)]);
             let (name, identifier) = (beast.name, beast.identifier);
             let summon = match beast.event {
                 "" => format!("summon {identifier} {name} {at}"),
@@ -820,7 +869,7 @@ impl Writer<'_> {
             return self.with(who, &PLACED, Some(near), click);
         }
         let near = self.beside(fixture.pos);
-        let click = format!("click {} 1", block(fixture.pos));
+        let click = format!("click {} {}", block(fixture.pos), fixture.face);
         if !fixture.takes.is_empty() && self.rng.chance(70) {
             return self.with(who, fixture.takes, Some(near), click);
         }
@@ -867,6 +916,15 @@ impl Writer<'_> {
             let action = *self.rng.pick(&["use", "use", "finish-use", "let-go"]);
             return self.act(who, None, action);
         }
+        if self.rng.chance(20) {
+            return self.with(who, &["bundle"], None, "use");
+        }
+        if self.rng.chance(25) {
+            self.with(who, &["trident"], None, "use");
+            let drawn = 2 + DRAW_TICKS / self.shape.pace;
+            self.players[who].busy = self.step + drawn;
+            return self.later(drawn, who, None, "let-go");
+        }
         if self.rng.chance(50) {
             let hurt = format!("run /damage {} 12 magic", NAMES[who]);
             self.later(1, who, None, hurt);
@@ -900,13 +958,18 @@ impl Writer<'_> {
             45..48 => ("armor", 0, 4),
             48..50 => ("offhand", 1, 1),
             50..52 => *self.rng.pick(ELSEWHERE),
+            52..60 => (*self.rng.pick(&BUNDLES), 0, 64),
             _ if window.is_empty() => MAIN,
             // What is left in the grid is in the way of every craft.
             _ if window[0].0 == "grid" && self.rng.chance(70) => MAIN,
             _ => *self.rng.pick(window),
         };
         // Close together in a chest, so that what one puts another finds.
-        let near = if name == "inv" { len } else { len.min(6) };
+        let near = if name == "inv" || self.rng.chance(10) {
+            len
+        } else {
+            len.min(6)
+        };
         let slot = first + self.rng.below(u32::from(near)) as u8;
         if self.rng.chance(5) {
             let id = self.rng.below(209) as i32 - 9;
@@ -923,10 +986,39 @@ impl Writer<'_> {
             return self.act(who, None, format!("{how} {a} {b}"));
         }
         self.see_to_a_screen(who);
-        let parts: Vec<String> = (0..=self.rng.below(3))
-            .map(|_| self.move_items(who))
+        let bundles = self.rng.chance(20);
+        let parts: Vec<String> = (0..=self.rng.below(if bundles { 5 } else { 3 }))
+            .map(|_| {
+                if bundles {
+                    self.handle_bundles()
+                } else {
+                    self.move_items(who)
+                }
+            })
             .collect();
         self.act(who, None, format!("request {}", parts.join(" ; ")));
+    }
+
+    /// Fill, empty, nest, swap and drop bundles that are much alike, several times
+    /// in one request.
+    fn handle_bundles(&mut self) -> String {
+        let [one, other] = [0; 2].map(|_: u8| {
+            let near = if self.rng.chance(20) { 64 } else { 2 };
+            let slot = self.rng.below(near);
+            format!("{}:{slot}", self.rng.pick(&BUNDLES))
+        });
+        let loose = "first:minecraft:bundle";
+        let (item, ..) = *self.rng.pick(&SUPPLIES);
+        match self.rng.below(12) {
+            0..3 => format!("take all first:minecraft:{item} {one}"),
+            3 => format!("take 1 {one} free"),
+            4 => format!("take all {one} cursor:0"),
+            5 => format!("take 1 cursor:0 {one}"),
+            6 | 7 => format!("take 1 {loose} {one}"),
+            8 | 9 => format!("swap {one} {loose}"),
+            10 => format!("swap {one} {other}"),
+            _ => format!("drop 1 {loose}"),
+        }
     }
 
     fn move_items(&mut self, who: usize) -> String {
@@ -960,6 +1052,7 @@ impl Writer<'_> {
     fn craft(&mut self, who: usize) {
         let window = self.players[who].window;
         match window.first() {
+            Some(&("grid", _, cells)) if self.rng.chance(40) => self.craft_from_book(who, cells),
             Some(&("grid", first, cells)) => self.craft_in_grid(who, first, cells),
             Some(("grindstone", ..)) => self.grind(who),
             Some(("anvil", ..)) => {
@@ -971,11 +1064,16 @@ impl Writer<'_> {
                 self.act(who, None, request);
             }
             Some(("enchanting", ..)) => self.enchant(who),
+            Some(("beacon", ..)) => self.pay_a_beacon(who),
             Some(_) => self.rearrange(who),
             None if self.rng.chance(50) => self.open(who),
             None => {
-                let makes =
-                    |name: &str| matches!(name, "grid" | "grindstone" | "anvil" | "enchanting");
+                let makes = |name: &str| {
+                    matches!(
+                        name,
+                        "grid" | "grindstone" | "anvil" | "enchanting" | "beacon"
+                    )
+                };
                 let stations: Vec<&'static Fixture> = FIXTURES
                     .iter()
                     .filter(|fixture| fixture.window.first().is_some_and(|area| makes(area.0)))
@@ -1037,6 +1135,59 @@ impl Writer<'_> {
         self.act(who, None, format!("request {}", parts.join(" ; ")));
     }
 
+    /// Craft from the recipe book, half of the time dyeing one or two boxes or
+    /// bundles:
+    /// the ingredients come from anywhere, in one or more parts.
+    fn craft_from_book(&mut self, who: usize, cells: u8) {
+        let recipe = self.rng.pick(&RECIPES);
+        let dye = self.rng.chance(50);
+        if !dye && recipe.cells > cells {
+            return self.rearrange(who);
+        }
+        let crafts = 1 + self.rng.below(2);
+        let mut parts = Vec::new();
+        if dye {
+            let (id, item) = *self.rng.pick(&DYES);
+            parts.push(format!("book {id} {crafts}"));
+            for _ in 0..crafts {
+                parts.push(format!("consume 1 first:minecraft:{item}"));
+            }
+            parts.push(format!("consume {crafts} first:minecraft:red_dye"));
+            for _ in 0..crafts {
+                parts.push("take 1 created:50 free".to_owned());
+            }
+        } else {
+            let (id, item) = (recipe.id, recipe.ingredient);
+            parts.push(format!("book minecraft:{id} {crafts}"));
+            let needed = crafts * u32::from(recipe.cells);
+            let first = self.rng.below(needed);
+            for part in [first, needed - first] {
+                if part > 0 {
+                    parts.push(format!("consume {part} first:minecraft:{item}"));
+                }
+            }
+            let made = crafts * u32::from(recipe.makes);
+            parts.push(format!("take {made} created:50 free"));
+        }
+        // As in the grid, some keep, take or claim what is not theirs.
+        match self.rng.below(10) {
+            0 => {
+                parts.pop();
+            }
+            1 => {
+                parts.remove(1);
+            }
+            2 => parts.push("take 1 created:50 free".to_owned()),
+            3 => parts.push(parts[1].clone()),
+            4 => {
+                let last = parts.len() - 1;
+                parts.swap(1, last);
+            }
+            _ => {}
+        }
+        self.act(who, None, format!("request {}", parts.join(" ; ")));
+    }
+
     fn grind(&mut self, who: usize) {
         let two = self.rng.chance(50);
         let more = |part: &'static str| if two { part } else { "" };
@@ -1047,6 +1198,31 @@ impl Writer<'_> {
             more(" ; consume 1 grindstone-more:17"),
         );
         self.act(who, None, request);
+    }
+
+    /// Pay for a power of the beacon: speed and haste are the ones its one layer
+    /// allows. Some ask for more, do not pay, or pay twice.
+    fn pay_a_beacon(&mut self, who: usize) {
+        let item = *self.rng.pick(&["gold_ingot", "emerald"]);
+        let power = *self
+            .rng
+            .pick(&["1 0", "3 0", "1 0", "3 0", "5 0", "1 10", "0 0"]);
+        let mut parts = vec![
+            format!("take 1 first:minecraft:{item} beacon:27"),
+            format!("beacon {power}"),
+            "destroy 1 beacon:27".to_owned(),
+        ];
+        match self.rng.below(8) {
+            0 => {
+                parts.pop();
+            }
+            1 => parts.push(parts[1].clone()),
+            2 => parts.push(parts[2].clone()),
+            3 => parts.swap(1, 2),
+            4 => parts[2] = "take 1 beacon:27 free".to_owned(),
+            _ => {}
+        }
+        self.act(who, None, format!("request {}", parts.join(" ; ")));
     }
 
     /// Put a sword and lapis into the table, then take one of its offers.

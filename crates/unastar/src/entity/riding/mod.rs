@@ -13,6 +13,9 @@
 //! - [`falls`]: a fall goes on through a ride.
 //! - [`links`]: `SetActorLink`, `AddActor` and `AddPlayer` links.
 //! - [`requests`]: what clients ask (use, sneak, leave) and the ride button.
+//! - [`dash`]: the camels' leap ahead.
+//! - [`shoulders`]: pets a player carries, who sits on it by its own
+//!   `minecraft:rideable`.
 //! - [`steer`]: the boost item. The goals a mount runs are `mob::ai::mount`.
 //! - [`jockeys`]: riders a mob spawns with.
 //! - [`persist`]: riders saved with their mount.
@@ -22,6 +25,7 @@
 //! it thinks its player is; that is not read (`server::game::movement`), only
 //! its view, keys and item uses are. Why: decision 0086.
 
+pub mod dash;
 pub mod falls;
 pub mod jockeys;
 pub mod links;
@@ -29,6 +33,7 @@ pub mod persist;
 pub mod place;
 pub mod requests;
 pub mod seats;
+pub mod shoulders;
 pub mod steer;
 
 use bevy_ecs::prelude::*;
@@ -47,7 +52,7 @@ use crate::entity::mob::constants::{PLAYER_BOX_HEIGHT, PLAYER_BOX_WIDTH};
 use crate::entity::mob::events::is_family;
 use crate::entity::mob::state::Dead;
 use crate::entity::player_life::authority::PlayerMotion;
-use crate::entity::player_life::environment::land_fall;
+use crate::entity::player_life::environment::{PlayerFall, Spared, land_fall};
 use crate::entity::player_life::motion::PlayerMoves;
 use crate::entity::player_life::sleep;
 
@@ -63,7 +68,8 @@ const MAX_STACK: usize = 8;
 #[relationship(relationship_target = Riders)]
 pub struct Riding(pub Entity);
 
-/// The actors riding this one, in the order they mounted.
+/// The actors riding this one, in the order they mounted, but a player
+/// before the mobs in a vehicle ([`steers_first`]).
 #[derive(Component, Debug, Default)]
 #[component(storage = "SparseSet")]
 #[relationship_target(relationship = Riding)]
@@ -88,6 +94,10 @@ pub struct Seated {
     announced: DVec3,
     /// The rider mounted by itself ([`Boarding::Asked`]).
     asked: bool,
+    /// The tick it mounted.
+    since: u64,
+    /// The feet of a player where it last stood on the ground.
+    ground: Option<DVec3>,
     /// Viewers that were sent the link, and whether it named this rider the
     /// first one.
     told: Vec<Entity>,
@@ -111,13 +121,22 @@ pub enum Refusal {
     Stack,
 }
 
+/// How far from a rider the ground it mounted on may be for it to be saved
+/// there. Ours: farther, logging out over lava would be a free teleport.
+const SAVED_GROUND_REACH: f64 = 64.0;
+
 /// Who started a ride.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Boarding {
     /// The rider itself (a player using the mount, a mob's goal).
     Asked,
-    /// The server (`addrider`, `/ride`, a loaded chunk).
+    /// The server (`/ride`, a mount that pulls in who touches it).
     Placed,
+    /// The rider belongs to the mount: it came with it (`addrider`) or sat on
+    /// it when both were saved. The seats' `family_types` are not asked: the
+    /// zombified piglin of a strider jockey has no family at all, as the event
+    /// it spawns with adds none, and the strider's seat lists `zombie_pigman`.
+    Belongs,
 }
 
 /// Why a ride ends; it decides where the rider goes.
@@ -138,7 +157,18 @@ pub fn mount_of(world: &World, actor: Entity) -> Option<Entity> {
     world.get::<Riding>(actor).map(|riding| riding.0)
 }
 
-/// The riders of `actor`, in the order they mounted.
+/// `feet` of `rider`, but not lower than those of what it rides. The seat of a
+/// boat or minecart has its rider's feet inside the floor: what falls from there,
+/// a body or an item, falls out of the world.
+pub fn above_floor(world: &World, rider: Entity, mut feet: DVec3) -> DVec3 {
+    let mount = mount_of(world, rider).and_then(|mount| world.get::<Position>(mount));
+    if let Some(mount) = mount {
+        feet.y = feet.y.max(mount.0.y);
+    }
+    feet
+}
+
+/// The riders of `actor`, in the order of their seats.
 pub fn riders_of(world: &World, actor: Entity) -> &[Entity] {
     world.get::<Riders>(actor).map_or(&[], Riders::as_slice)
 }
@@ -154,16 +184,35 @@ fn box_of(world: &World, actor: Entity) -> Option<(f64, f64)> {
 
 fn place_of(world: &World, mount: Entity) -> Option<MountPlace> {
     let (width, height) = box_of(world, mount)?;
+    let seat_rise = if world.get::<Player>(mount).is_some() {
+        PLAYER_EYE_HEIGHT
+    } else {
+        0.0
+    };
     Some(MountPlace {
-        feet: world.get::<Position>(mount)?.0,
+        feet: world.get::<Position>(mount)?.0 - DVec3::Y * seat_rise,
         yaw: world.get::<Rotation>(mount)?.yaw,
         width,
         height,
+        seat_rise,
+        top: world
+            .get::<RideableConfig>(mount)
+            .is_some_and(|config| config.off_on_top),
     })
 }
 
 /// Whether `rider` may take a seat on `mount` now.
 pub fn can_ride(world: &World, rider: Entity, mount: Entity) -> Result<(), Refusal> {
+    may_board(world, rider, mount, Boarding::Asked)
+}
+
+/// [`can_ride`] for a rider that boards as `boarding` says.
+fn may_board(
+    world: &World,
+    rider: Entity,
+    mount: Entity,
+    boarding: Boarding,
+) -> Result<(), Refusal> {
     let config = world
         .get::<RideableConfig>(mount)
         .ok_or(Refusal::NotRideable)?;
@@ -174,7 +223,10 @@ pub fn can_ride(world: &World, rider: Entity, mount: Entity) -> Result<(), Refus
     {
         return Err(Refusal::Unfit);
     }
-    if !config.families.is_empty() && !config.families.iter().any(|f| is_family(world, rider, f)) {
+    if boarding != Boarding::Belongs
+        && !config.families.is_empty()
+        && !config.families.iter().any(|f| is_family(world, rider, f))
+    {
         return Err(Refusal::Family);
     }
     if config.passenger_max_width.is_some_and(|max| width > max) {
@@ -205,9 +257,14 @@ pub fn mount(
     mount: Entity,
     boarding: Boarding,
 ) -> Result<(), Refusal> {
-    can_ride(world, rider, mount)?;
+    may_board(world, rider, mount, boarding)?;
     let place = place_of(world, mount).ok_or(Refusal::Unfit)?;
     let announced = world.get::<Position>(rider).ok_or(Refusal::Unfit)?.0;
+    let ground = world
+        .get::<PlayerMotion>(rider)
+        .filter(|motion| motion.body.on_ground && mount_of(world, rider).is_none())
+        .map(|_| announced - DVec3::Y * PLAYER_EYE_HEIGHT)
+        .or_else(|| world.get::<Seated>(rider)?.ground);
     dismount(world, rider, Leave::Moved);
     if world.get::<Player>(rider).is_some() {
         sleep::wake(world, rider, sleep::WakeCause::Moved);
@@ -226,6 +283,9 @@ pub fn mount(
         crate::entity::mob::persistence::unique_id(world, rider);
     }
     let mount_id = crate::entity::mob::ai::wire_actor_id(world, mount);
+    let now = world
+        .get_resource::<crate::ecs::TickCounter>()
+        .map_or(0, |tick| tick.current);
     world.entity_mut(rider).insert((
         Riding(mount),
         Seated {
@@ -234,14 +294,36 @@ pub fn mount(
             falling: Falling::default(),
             announced,
             asked: boarding == Boarding::Asked,
+            since: now,
+            ground,
             told: Vec::new(),
             told_first: true,
         },
     ));
+    if steers_first(world, rider, mount) {
+        world
+            .entity_mut(mount)
+            .insert_related::<Riding>(0, &[rider]);
+    }
     seats::seat_riders_of(world, mount);
     seats::show_seats(world, mount);
     fire(world, mount, rider, |config| config.on_enter.clone());
     Ok(())
+}
+
+/// Whether `rider` takes the first seat of `mount` from the mob on it: a
+/// player that gets into a boat steers it, and clients let only the first
+/// rider do that. Provisional: a mob in a boat before the player was not
+/// tried on BDS.
+fn steers_first(world: &World, rider: Entity, mount: Entity) -> bool {
+    let is_player = |actor: Entity| world.get::<Player>(actor).is_some();
+    world
+        .get::<crate::entity::vehicle::Vehicle>(mount)
+        .is_some()
+        && is_player(rider)
+        && riders_of(world, mount)
+            .first()
+            .is_some_and(|first| !is_player(*first))
 }
 
 /// End `rider`'s ride, if it is on one, and tell the viewers that know of it.
@@ -269,6 +351,11 @@ pub fn dismount(world: &mut World, rider: Entity, leave: Leave) -> bool {
     }
     if leave != Leave::Died {
         falls::go_on(world, rider, seated.falling);
+    } else if world.get::<Player>(rider).is_none()
+        && let Some(mut position) = world.get_mut::<Position>(rider)
+    {
+        // As `above_floor`: its body lies there, and its experience comes last.
+        position.0.y = position.0.y.max(place.feet.y);
     }
     if let Some(mount) = mount {
         seats::seat_riders_of(world, mount);
@@ -277,6 +364,14 @@ pub fn dismount(world: &mut World, rider: Entity, leave: Leave) -> bool {
     }
     if matches!(leave, Leave::Asked | Leave::Unseated) {
         stand_beside(world, rider, &place, seated.falling);
+        // Off onto the top of a living mount: the server's copy falls through
+        // it, which must not hurt.
+        if place.top
+            && mount.is_some_and(|mount| world.get::<Dead>(mount).is_none())
+            && let Some(mut fall) = world.get_mut::<PlayerFall>(rider)
+        {
+            fall.spared = Some(Spared::default());
+        }
     }
     true
 }
@@ -328,11 +423,34 @@ fn stand_beside(world: &mut World, rider: Entity, place: &MountPlace, mut fallin
     }
 }
 
-/// The eye position a riding `player` is saved at: beside its mount.
+/// The eye position a riding `player` is saved at: beside its mount. One that
+/// would get off onto the top of its mount, or is on its way down from there,
+/// is saved on the ground below, else where it last stood if that is within
+/// [`SAVED_GROUND_REACH`]: the mount may be gone when it comes back.
 pub fn saved_eye(world: &World, player: Entity) -> Option<DVec3> {
-    let place = place_of(world, mount_of(world, player)?)?;
     let (width, height) = box_of(world, player)?;
-    Some(place::beside(world, &place, width, height).feet + DVec3::Y * PLAYER_EYE_HEIGHT)
+    let eye = |feet: DVec3| feet + DVec3::Y * PLAYER_EYE_HEIGHT;
+    let Some(mount) = mount_of(world, player) else {
+        world.get::<PlayerFall>(player)?.spared?;
+        let feet = world.get::<Position>(player)?.0 - DVec3::Y * PLAYER_EYE_HEIGHT;
+        return place::ground_below(world, feet, width, height).map(eye);
+    };
+    let place = place_of(world, mount)?;
+    let ground = place
+        .top
+        .then(|| {
+            place::ground_below(world, place.feet, width, height).or_else(|| {
+                let feet = world.get::<Position>(player)?.0 - DVec3::Y * PLAYER_EYE_HEIGHT;
+                world
+                    .get::<Seated>(player)?
+                    .ground
+                    .filter(|ground| ground.distance(feet) <= SAVED_GROUND_REACH)
+            })
+        })
+        .flatten();
+    Some(eye(ground.unwrap_or_else(|| {
+        place::beside(world, &place, width, height).feet
+    })))
 }
 
 /// Fire the event `pick` names on `mount`, with `rider` as `other`.

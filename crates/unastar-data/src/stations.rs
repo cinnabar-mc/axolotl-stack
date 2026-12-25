@@ -1,6 +1,6 @@
 //! Rules of the blocks whose window works on the player's own items: anvil,
-//! grindstone, smithing table, enchanting table, stonecutter, cartography table
-//! and loom.
+//! grindstone, smithing table, enchanting table, stonecutter, cartography table,
+//! loom and beacon.
 //!
 //! `data/measured/stations.json` holds what the BDS 1.26.51 captures show and,
 //! under `unmeasured`, which values stand in for ones nobody has captured
@@ -13,6 +13,8 @@ use std::sync::LazyLock;
 use serde::Deserialize;
 use serde::de::IntoDeserializer;
 
+use crate::item_components::RepairItem;
+
 /// A block whose window works on items in the player's UI container.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -24,6 +26,7 @@ pub enum StationKind {
     Stonecutter,
     CartographyTable,
     Loom,
+    Beacon,
 }
 
 /// The window a station opens.
@@ -77,16 +80,26 @@ pub struct AnvilRules {
     pub wear: Wear,
 }
 
+/// What repairs items the packs carry no `minecraft:repairable` for and whose
+/// tier says nothing.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MaterialRule {
+    pub items: Vec<String>,
+    /// Written as the component's rows are.
+    pub with: RepairItem,
+}
+
 /// How two items, or an item and a material, repair.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RepairRules {
     /// Durability added when two items combine, in percent of the maximum.
     pub combine_bonus_percent: i32,
     /// Item tags whose items share the repair material of their tier's spear.
     pub tiers: Vec<String>,
-    /// Items of those tiers whose material is not known to be the tier's.
-    pub no_known_material: Vec<String>,
+    /// Goes before the tier's material.
+    pub materials: Vec<MaterialRule>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -158,7 +171,7 @@ impl FromStr for StationKind {
 }
 
 impl StationKind {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Anvil,
         Self::Grindstone,
         Self::SmithingTable,
@@ -166,6 +179,7 @@ impl StationKind {
         Self::Stonecutter,
         Self::CartographyTable,
         Self::Loom,
+        Self::Beacon,
     ];
 
     pub fn window(self) -> Window {
@@ -193,7 +207,7 @@ mod tests {
     fn every_station_has_a_window_and_registered_blocks() {
         for kind in StationKind::ALL {
             let station = &TABLE.stations[&kind];
-            assert!(station.window.slots >= 2, "{kind:?}");
+            assert!(station.window.slots >= 1, "{kind:?}");
             assert!(!station.blocks.is_empty(), "{kind:?}");
             for block in &station.blocks {
                 assert!(crate::blocks::get(block).is_some(), "{block}");
@@ -224,7 +238,7 @@ mod tests {
         let rules = enchanting();
         assert!(crate::items::get(&rules.material).is_some());
         assert!(crate::blocks::get(&rules.bookshelf).is_some());
-        for item in &repair().no_known_material {
+        for item in repair().materials.iter().flat_map(|rule| &rule.items) {
             assert!(crate::items::get(item).is_some(), "{item}");
         }
         assert!(anvil().wear.worn < anvil().wear.uses);

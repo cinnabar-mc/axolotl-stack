@@ -32,7 +32,7 @@ const CHICKEN: &str = "minecraft:chicken";
 const PIG: &str = "minecraft:pig";
 
 /// `reference` (an actor, or `actor<event>`) with its feet at `feet`.
-fn spawn(a: &mut Arena, reference: &str, feet: DVec3) -> Entity {
+pub(super) fn spawn(a: &mut Arena, reference: &str, feet: DVec3) -> Entity {
     let world = a.world();
     let reference: ActorReference = reference.parse().unwrap();
     let mob = spawn_mob_as(world, &reference, feet, 0.0, SpawnCause::Spawned)
@@ -71,7 +71,7 @@ fn seat(a: &mut Arena, mount: Entity) -> DVec3 {
     a.feet(mount) + DVec3::Y * position.y + ahead * position.z
 }
 
-fn assert_seated(a: &mut Arena, rider: Entity, on: Entity) {
+pub(super) fn assert_seated(a: &mut Arena, rider: Entity, on: Entity) {
     assert_eq!(mount_of(a.world(), rider), Some(on));
     let (at, seat) = (a.feet(rider), seat(a, on));
     assert!(at.distance(seat) < 1e-6, "{at} is not on {seat}");
@@ -200,6 +200,14 @@ fn mounts_take_their_rider_to_its_target() {
         "minecraft:mooshroom",
         PIG,
         "minecraft:sheep",
+        "minecraft:horse",
+        "minecraft:donkey",
+        "minecraft:mule",
+        "minecraft:zombie_horse",
+        "minecraft:skeleton_horse",
+        "minecraft:cat",
+        "minecraft:ocelot",
+        "minecraft:wolf",
     ] {
         let mut a = floor(9, Difficulty::Normal, GameMode::Creative);
         let start = DVec3::new(1.5, SURFACE, 12.5);
@@ -221,6 +229,12 @@ fn mounts_take_their_rider_to_its_target() {
         let player = a.player;
         *a.world().get_mut::<GameMode>(player).unwrap() = GameMode::Survival;
         let goal = DVec3::new(12.5, SURFACE, 12.5);
+        // Its `target_dist` is 4.
+        let close = if reference == "minecraft:skeleton_horse" {
+            4.5
+        } else {
+            2.0
+        };
         let mut nearest = f64::MAX;
         for _ in 0..600 {
             a.ticks(1);
@@ -230,11 +244,11 @@ fn mounts_take_their_rider_to_its_target() {
             }
             assert_seated(&mut a, baby, on);
             nearest = nearest.min(a.feet(on).distance(goal));
-            if nearest < 2.0 {
+            if nearest < close {
                 break;
             }
         }
-        assert!(nearest < 2.0, "{reference} came within {nearest}");
+        assert!(nearest < close, "{reference} came within {nearest}");
     }
 }
 
@@ -265,16 +279,20 @@ fn open_seats(count: usize) -> RideableConfig {
         lock_degrees: None,
         min_riders: 0,
         max_riders: count,
+        turn: None,
     };
     RideableConfig {
         seats: vec![seat; count].into(),
+        turns: Vec::new().into(),
         seat_count: count,
         families: Vec::new().into(),
         crouching_skip_interact: true,
+        pulls_in: false,
         passenger_max_width: None,
         interact_text: "".into(),
         on_enter: None,
         on_exit: None,
+        off_on_top: false,
     }
 }
 

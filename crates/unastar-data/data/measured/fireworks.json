@@ -1,0 +1,21 @@
+{
+  "source": {
+    "unmeasured": "What each item does to a firework star in the crafting grid: public reference (minecraft.wiki 'Firework Star', Bedrock Edition). No capture shows such a craft. The dyes, their numbers and their colours are not listed here: they come from the captured recipes of one gunpowder and one dye (builtin_recipes.json)."
+  },
+  "flicker": "minecraft:glowstone_dust",
+  "trail": "minecraft:diamond",
+  "shapes": {
+    "1": ["minecraft:fire_charge"],
+    "2": ["minecraft:gold_nugget"],
+    "3": [
+      "minecraft:creeper_head",
+      "minecraft:dragon_head",
+      "minecraft:piglin_head",
+      "minecraft:player_head",
+      "minecraft:skeleton_skull",
+      "minecraft:wither_skeleton_skull",
+      "minecraft:zombie_head"
+    ],
+    "4": ["minecraft:feather"]
+  }
+}

@@ -18,6 +18,10 @@
 //! 3. When the anger runs out the mob calms the same way as in 1.
 //! 4. Every `sound_interval` it plays `angry_sound` at its head.
 //!
+//! A mob that turns on nobody by itself (the wandering trader has no goal for
+//! it) takes who hurt it for its target when it gets angry: whom its llamas spit
+//! at and which potion it drinks follow from that. Provisional.
+//!
 //! Every swing of an angry mob draws its span again ([`restart_on_attack`]).
 //! Removing the component drops the anger without the calm event.
 //!
@@ -35,7 +39,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::world::EntityWorldMut;
 use glam::DVec3;
 use rand::Rng;
-use tracing::warn;
+use tracing::{debug, warn};
 
 use crate::ecs::TickCounter;
 use crate::entity::EntityRandom;
@@ -43,14 +47,16 @@ use crate::entity::components::{GameMode, Health, PhysicsBody, Player, Position}
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::MobKind;
-use crate::entity::mob::components::OnFriendlyAnger;
 use crate::entity::mob::components::angry::AngryConfig;
+use crate::entity::mob::components::{HurtByTargetGoal, OnFriendlyAnger};
 use crate::entity::mob::constants::{MOB_EYE_HEIGHT_RATIO, TICKS_PER_SECOND};
 use crate::entity::mob::events::{MobFacts, fire_event, is_family};
+use crate::entity::mob::leash::Leashed;
 use crate::entity::mob::state::{AttackTarget, Dead, LastAttack, LastHurt};
 use crate::registry::collision::Aabb;
 use crate::world::rules::Difficulty;
 use jolyne::valentine::actor_flags;
+use unastar_rules::filter::{BuiltinTest, Fact, FilterContext, FilterTest, Subject};
 
 /// An angry mob's running state.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
@@ -165,7 +171,10 @@ pub fn tick_anger(
         ) else {
             continue;
         };
-        let target = world.get::<AttackTarget>(mob).map(|t| t.0);
+        let mut target = world.get::<AttackTarget>(mob).map(|t| t.0);
+        if target.is_none() && !state.broadcast_done {
+            target = take_attacker(world, mob, now);
+        }
         if !can_stay_angry(world, mob, &config, target) {
             calm(world, mob, &config);
             continue;
@@ -201,6 +210,20 @@ pub fn tick_anger(
             }
         }
     }
+}
+
+/// Give a `mob` without a goal that answers a hurt its attacker of a moment ago
+/// for a target. Its anger starts the tick after the hurt that caused it.
+fn take_attacker(world: &mut World, mob: Entity, now: u64) -> Option<Entity> {
+    if world.get::<HurtByTargetGoal>(mob).is_some() {
+        return None;
+    }
+    let hurt = world.get::<LastHurt>(mob)?;
+    let attacker = hurt
+        .attacker
+        .filter(|_| now.saturating_sub(hurt.tick) <= 2)?;
+    (alive(world, attacker) && crate::entity::mob::ai::provoke(world, mob, attacker))
+        .then_some(attacker)
 }
 
 /// The mob's head: its feet plus [`MOB_EYE_HEIGHT_RATIO`] of its height
@@ -357,17 +380,38 @@ fn broadcast(world: &mut World, mob: Entity, config: &AngryConfig, receivers: &m
             continue;
         }
         if let Some(filter) = &config.broadcast_filter
-            && !filter.evaluate(&MobFacts {
+            && !filter.evaluate(&SpreadFacts(MobFacts {
                 world,
                 entity: receiver,
                 other: Some(mob),
-            })
+            }))
         {
             continue;
         }
         if crate::entity::mob::ai::provoke(world, receiver, target) {
             friendly_anger(world, receiver, mob);
         }
+    }
+}
+
+/// The facts of `broadcast_filters`: the receiver's, with the angry mob as
+/// `other`, as the panda's and the bee's need them. `is_leashed_to` asks for a
+/// lead held by the actor that calls the filter, here the angry mob: whether
+/// the receiver is on its lead (the wandering trader's llamas, provisional).
+struct SpreadFacts<'w>(MobFacts<'w>);
+
+impl FilterContext for SpreadFacts<'_> {
+    fn fact(&self, subject: Subject, test: &FilterTest) -> Option<Fact> {
+        if test.builtin() == Some(BuiltinTest::IsLeashedTo) {
+            let MobFacts {
+                world,
+                entity,
+                other,
+            } = self.0;
+            let holder = world.get::<Leashed>(entity).and_then(|lead| lead.holder);
+            return Some(Fact::Bool(holder.is_some() && holder == other));
+        }
+        self.0.fact(subject, test)
     }
 }
 
@@ -392,7 +436,9 @@ fn friendly_anger(world: &mut World, receiver: Entity, angry: Entity) {
         .get::<MobKind>(receiver)
         .and_then(|kind| kind.0.events.event(&event.0))
     else {
-        warn!(event = %event.0, "on_friendly_anger names an event the mob does not define");
+        // The vanilla aggressive panda names `minecraft:on_anger` without
+        // defining it: no warning for every panda a player angers.
+        debug!(event = %event.0, "on_friendly_anger names an event the mob does not define");
         return;
     };
     if let Err(error) = fire_event(world, receiver, &handle, Some(angry)) {

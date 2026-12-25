@@ -37,7 +37,7 @@ pub fn spawn_rider(world: &mut World, on: Entity, reference: &ActorReference) ->
             return None;
         }
     };
-    if let Err(refusal) = mount(world, rider, on, Boarding::Placed) {
+    if let Err(refusal) = mount(world, rider, on, Boarding::Belongs) {
         warn!(%actor, %refusal, "a spawned rider could not mount");
         world.despawn(rider);
         return None;

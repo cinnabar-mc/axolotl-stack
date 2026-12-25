@@ -260,7 +260,7 @@ impl Climber {
     fn fits(self, world: &impl BlockSource, pos: IVec3) -> bool {
         match self {
             Self::Kelp => {
-                in_world(pos)
+                in_world(world, pos)
                     && world
                         .block_at(pos)
                         .and_then(|state| world.registry().liquid_state(state))

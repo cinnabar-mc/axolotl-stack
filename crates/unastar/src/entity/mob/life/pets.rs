@@ -99,6 +99,15 @@ pub fn present_owner(world: &World, mob: Entity) -> Option<Entity> {
 /// Give `mob` to `player`: it stops fighting, sits down, never despawns and
 /// fires its `tame_event`. A player without a UUID owns nothing.
 pub fn tame(world: &mut World, mob: Entity, player: Entity, event: Option<&SelfEvent>) -> bool {
+    let tamed = own(world, mob, player, event);
+    if tamed {
+        set_sitting(world, mob, true);
+    }
+    tamed
+}
+
+/// [`tame`] for a mob that does not sit down (a mount).
+pub fn own(world: &mut World, mob: Entity, player: Entity, event: Option<&SelfEvent>) -> bool {
     let Some(uuid) = world.get::<PlayerUuid>(player).map(|id| id.0) else {
         return false;
     };
@@ -112,8 +121,26 @@ pub fn tame(world: &mut World, mob: Entity, player: Entity, event: Option<&SelfE
     if let Some(event) = event {
         fire_self_event(world, mob, event, Some(player));
     }
-    set_sitting(world, mob, true);
     true
+}
+
+/// Make `player` the one `mob` keeps to although it is not tamed, or nobody
+/// (the allay and who gave it its item). A player without a UUID is nobody.
+pub fn set_keeper(world: &mut World, mob: Entity, player: Option<Entity>) {
+    let keeper = player.and_then(|player| {
+        let uuid = world.get::<PlayerUuid>(player)?.0;
+        Some(PetOwner {
+            player: Some(uuid),
+            native_id: NO_OWNER,
+            online: Some(player),
+        })
+    });
+    let mut entity = world.entity_mut(mob);
+    match keeper {
+        Some(keeper) => entity.insert(keeper),
+        None => entity.remove::<PetOwner>(),
+    };
+    show_owner(world, mob, keeper.and(player));
 }
 
 /// Make `mob` sit down or stand up; a change shows in the `SITTING` flag and
@@ -280,7 +307,7 @@ pub fn save(world: &World, mob: Entity) -> Vec<(&'static str, NBTTag)> {
             out.push((OWNER_UUID, NBTTag::String(tag::String(uuid.to_string()))));
         }
     }
-    if world.get::<Sitting>(mob).is_some() {
+    if world.get::<Sitting>(mob).is_some() || ai::sit::sits_over_reload(world, mob) {
         out.push((SITTING, NBTTag::Byte(1u8.into())));
     }
     out
@@ -334,6 +361,8 @@ pub fn restore(
         let mut entity = world.entity_mut(mob);
         entity.insert(Sitting);
         ai::set_flag(&mut entity, actor_flags::SITTING, true);
+    } else if sitting && ai::sit::resumes_sitting(world, mob) {
+        ai::set_flag(&mut world.entity_mut(mob), actor_flags::SITTING, true);
     }
     Ok(())
 }

@@ -4,6 +4,7 @@ pub mod beardifier;
 pub mod context;
 pub mod jigsaw;
 pub mod kinds;
+pub mod locate;
 pub mod manager;
 pub mod native_actor;
 pub mod piece;

@@ -14,8 +14,9 @@
 //!   not describe; [`persistence`]: saving and restoring mobs.
 //! - [`components`]: the behaviour-pack component kinds, one file per family.
 //! - [`ai`], [`combat`], [`life`] (ageing, breeding, egg laying, despawn),
-//!   [`environment`] (air, freezing, thorns), [`interaction`] and [`net`]
-//!   (replication and sounds): the systems.
+//!   [`environment`] (air, freezing, thorns), [`boss`] (boss bars, the
+//!   wither), [`interaction`] and [`net`] (replication and sounds): the
+//!   systems.
 //!
 //! Tick order (see `server::game`): the definition apply barrier, then
 //! [`derive_mob_state`] (re-derives body/flags/metadata/attributes when the
@@ -24,22 +25,31 @@
 
 pub mod ai;
 pub mod archetype;
+pub mod armor_stand;
 pub mod attributes;
+pub mod boss;
 pub mod combat;
 pub mod components;
 pub mod constants;
 pub mod derive;
 pub mod environment;
+pub mod event_actions;
 pub mod events;
 mod facts;
 pub mod gear;
+mod gear_facts;
 pub mod interaction;
 pub mod leash;
 pub mod life;
+pub mod mounts;
 pub mod native;
 pub mod net;
+pub mod npc;
 pub mod persistence;
+pub mod raid;
 pub mod state;
+pub mod trade;
+pub mod village;
 
 #[cfg(test)]
 mod tests;
@@ -50,6 +60,7 @@ use bevy_ecs::prelude::*;
 use glam::DVec3;
 use jolyne::valentine::actor_flags;
 use thiserror::Error;
+use unastar_data::actor_identifiers::ActorType;
 
 pub use archetype::{ArchetypeError, MobArchetype, MobRegistry, MobRegistryError};
 pub(crate) use derive::derive_entity;
@@ -57,8 +68,8 @@ pub use derive::derive_mob_state;
 pub use events::EventError;
 
 use crate::entity::components::{
-    ActorViewers, Age, FallDistance, Living, Mob, OnGround, PhysicsBody, PhysicsModel, Position,
-    Rotation, RuntimeId, Velocity,
+    ActorViewers, Age, FallDistance, Health, Living, Mob, OnGround, PhysicsBody, PhysicsModel,
+    Position, Rotation, RuntimeId, Velocity,
 };
 use crate::entity::definition::attributes::ActorAttributes;
 use crate::entity::definition::flags::ActorFlags;
@@ -67,7 +78,10 @@ use crate::entity::definition::properties::{ActorProperties, PropertyError};
 use crate::entity::definition::{
     GroupChange, apply_pending_definitions, attach_definition, queue_group_change,
 };
+use crate::entity::end_crystal;
 use crate::entity::item_drop::next_actor_id;
+use crate::entity::projectile::config::namespaced;
+use crate::entity::vehicle::Vehicle;
 
 /// Why [`spawn_mob`] could not create a mob.
 #[derive(Debug, Error)]
@@ -95,7 +109,8 @@ pub enum MobSpawnError {
 
 /// An actor to spawn, as definitions name one: `minecraft:drowned`, or
 /// `minecraft:drowned<minecraft:as_adult>` with the event fired on it
-/// instead of its lifecycle event.
+/// instead of its lifecycle event. The `minecraft:` may be left out (the
+/// wandering trader's `trader_llama`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ActorReference {
     pub identifier: Arc<str>,
@@ -126,7 +141,7 @@ impl std::str::FromStr for ActorReference {
             return Err(malformed());
         }
         Ok(Self {
-            identifier: Arc::from(identifier),
+            identifier: Arc::from(&*namespaced(identifier)),
             event,
         })
     }
@@ -246,8 +261,9 @@ pub fn spawn_mob(
 /// whose filters see it.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Inherited<'a> {
-    /// A component group of the baby's definition, such as a parent's coat.
-    pub group: Option<&'a str>,
+    /// Component groups of the baby's definition: a parent's coat and
+    /// markings, and a strength.
+    pub groups: [Option<&'a str>; 3],
     /// A pet's baby belongs to the pet's owner, so it is born tame.
     pub owner: Option<life::pets::PetOwner>,
 }
@@ -331,9 +347,11 @@ fn spawn_mob_with(
     }
     attach_definition(world, entity, Arc::clone(&archetype.definition))
         .expect("a freshly spawned mob exists and has no definition stack");
-    if let Some(group) = inherited
-        .group
-        .and_then(|name| archetype.definition.group(name))
+    for group in inherited
+        .groups
+        .into_iter()
+        .flatten()
+        .filter_map(|name| archetype.definition.group(name))
     {
         queue_group_change(world, entity, GroupChange::Add(group))
             .expect("the group comes from the mob's own definition");
@@ -365,6 +383,10 @@ fn spawn_mob_with(
         life::genetics::draw_genes(world, entity);
     }
     apply_pending_definitions(world);
+    if archetype.native.wither {
+        boss::wither::born(world, entity, cause == SpawnCause::Loaded);
+    }
+    crate::entity::dragon::born(world, entity, archetype.actor_type);
     derive_entity(world, entity);
     // What the mob spawned with is what `UpdateAttributes` reports as the
     // defaults; its viewers get every attribute once more after the
@@ -437,6 +459,15 @@ fn spawn_unattached(
         archetype.attribute_seed.clone(),
     )
     .expect("an archetype's attribute seed is built with its layout");
+    // The native health, for a definition without `minecraft:health` (the
+    // NPC's); the component replaces it.
+    let native_health = archetype.health_attribute.as_ref().map(|id| {
+        let health = attributes.get(id).expect("archetype attribute layout");
+        Health {
+            current: health.current,
+            max: health.max,
+        }
+    });
     let mut flags = ActorFlags::default();
     if archetype.legacy_friction {
         flags
@@ -449,10 +480,20 @@ fn spawn_unattached(
             .update(actor_flags::RESTING, true)
             .expect("catalogue flag index");
     }
+    if archetype.native.guardian.is_some_and(|class| class.elder) {
+        flags
+            .update(actor_flags::ELDER, true)
+            .expect("catalogue flag index");
+    }
+    let stand = archetype.actor_type == ActorType::ArmorStand;
     let metadata = if archetype.projectile {
         // Turned invisible once its definition applies
         // (`projectile::derive_projectile`).
         EntityMetadata::actor_base()
+    } else if let Some(class) = archetype.vehicle {
+        class.actor_data(archetype.actor_type)
+    } else if archetype.actor_type == end_crystal::CRYSTAL {
+        end_crystal::actor_data()
     } else {
         let mut metadata = EntityMetadata::living_base();
         metadata.set_float(
@@ -478,15 +519,52 @@ fn spawn_unattached(
                 hash as i32,
             );
         }
+        if matches!(
+            archetype.actor_type,
+            ActorType::VillagerV2 | ActorType::WanderingTrader
+        ) {
+            // The trader classes' summons carry it at 0 (no customer).
+            metadata.set_long(jolyne::valentine::actor_data_i_ds::TRADE_TARGET, 0);
+        }
         if archetype.native.puffs {
             metadata.set_byte(jolyne::valentine::actor_data_i_ds::PUFFED_STATE, 0);
+        }
+        if archetype.native.poses {
+            use jolyne::valentine::actor_data_i_ds as ids;
+            for amount in [
+                ids::SITTING_AMOUNT,
+                ids::SITTING_AMOUNT_PREVIOUS,
+                ids::LAYING_AMOUNT,
+                ids::LAYING_AMOUNT_PREVIOUS,
+            ] {
+                metadata.set_float(amount, 0.0);
+            }
         }
         if archetype.native.witch.is_some() {
             metadata.set_byte(jolyne::valentine::actor_data_i_ds::USING_ITEM, 0);
         }
+        if archetype.actor_type == ActorType::Warden {
+            // Of the living mobs' summons only the warden's carries it, at 0.
+            metadata.set_int(jolyne::valentine::actor_data_i_ds::HURT, 0);
+        }
+        if archetype.native.rears {
+            mounts::actor_data(&mut metadata);
+        }
+        if archetype.native.shell {
+            life::shulker::actor_data(&mut metadata, position);
+        }
+        if archetype.native.wither {
+            boss::wither::actor_data(&mut metadata);
+        }
+        if archetype.actor_type == ActorType::EnderDragon {
+            crate::entity::dragon::actor_data(&mut metadata);
+        }
         if archetype.native.slime.is_some() {
             // The slime classes' summons carry it at 0 (nothing yet).
             metadata.set_byte(jolyne::valentine::actor_data_i_ds::CLIENT_EVENT, 0);
+        }
+        if stand {
+            armor_stand::actor_data(&mut metadata);
         }
         metadata
     };
@@ -497,8 +575,9 @@ fn spawn_unattached(
         (
             MobKind(Arc::clone(archetype)),
             Position(position),
-            // A projectile's head yaw is 0 (its BDS 1.26.51 `AddActor`).
-            if archetype.projectile {
+            // A projectile's and a vehicle's head yaw is 0 (their BDS
+            // 1.26.51 `AddActor`).
+            if archetype.projectile || archetype.vehicle.is_some() {
                 Rotation::with_head_yaw(yaw, 0.0, 0.0)
             } else {
                 Rotation::new(yaw, 0.0)
@@ -519,10 +598,14 @@ fn spawn_unattached(
             crate::entity::components::Projectile,
             crate::entity::projectile::ProjectileFlight {
                 owner: None,
+                bounced_off: None,
                 launched_tick,
                 critical: false,
             },
         ));
+    } else if let Some(class) = archetype.vehicle {
+        // Its box is derived with the composition (`derive_mob_state`).
+        entity.insert((Vehicle::new(class), class.body(0.0, 0.0)));
     } else {
         entity.insert((
             Mob,
@@ -532,13 +615,41 @@ fn spawn_unattached(
             FallDistance::default(),
             crate::entity::components::WallClimbing::default(),
             crate::entity::systems::physics::contact::BlockContact::default(),
-            ai::MobBrain::default(),
         ));
+        if let Some(health) = native_health {
+            entity.insert(health);
+        }
+        if stand {
+            entity.insert(armor_stand::ArmorStand::default());
+        } else if archetype.actor_type != ActorType::EnderDragon {
+            // The dragon thinks for itself (`entity::dragon`).
+            entity.insert(ai::MobBrain::default());
+        }
+        if archetype.native.allay {
+            entity.insert(life::allay::Allay::default());
+        }
+        if archetype.native.imitates {
+            entity.insert(life::imitation::Imitates);
+        }
+        if archetype.native.happy_ghast {
+            entity.insert(life::happy_ghast::HappyGhast);
+        }
+        if let Some(dance) = archetype.native.dance {
+            entity.insert(life::dancing::Dances(dance));
+        }
         if let Some(resistance) = knockback_resistance {
             entity.insert(resistance);
         }
         if let Some(range) = follow_range {
             entity.insert(range);
+        }
+        if archetype.native.shell {
+            entity.insert(life::shulker::Shell::default());
+        }
+        if archetype.actor_type == end_crystal::CRYSTAL {
+            // It only stands there.
+            entity.insert(end_crystal::EndCrystal);
+            entity.remove::<ai::MobBrain>();
         }
     }
     Ok(entity.id())

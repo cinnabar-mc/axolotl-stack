@@ -62,6 +62,11 @@ impl LevelSoundEvent {
         }
         NAMES.get(&self).copied()
     }
+
+    /// The name of the sound called `name`, if there is one.
+    pub fn known_name(name: &str) -> Option<&'static str> {
+        NAMES.values().copied().find(|known| *known == name)
+    }
 }
 
 #[cfg(test)]

@@ -9,12 +9,14 @@ use tokio::sync::mpsc;
 
 use super::{NaturalSpawnRules, SurfaceMob};
 use crate::command::{CommandSource, execute};
+use crate::dimension::Dimension;
 use crate::ecs::resources::TickCounter;
 use crate::entity::EntityRandom;
 use crate::entity::components::{
     GameMode, HeldSlot, MainInventory, Player, PlayerSession, Position, Rotation, RuntimeEntityId,
 };
 use crate::entity::mob::{MobKind, SpawnCause, spawn_mob};
+use crate::entity::riding::Riding;
 use crate::registry::BlockRegistry;
 use crate::server::game::{GameServer, ServerConfig};
 use crate::storage::ChunkColumn;
@@ -23,6 +25,12 @@ use crate::world::ecs::manager::chunk_entity_components;
 use crate::world::ecs::{ChunkData, ChunkManager, ChunkPosition, ChunkStateFlags};
 use crate::world::rules::{Difficulty, WorldTime};
 
+mod end;
+mod horses;
+mod lava;
+mod monsters;
+mod nether;
+mod spawner;
 mod water;
 
 /// Noon and midnight on the world clock.
@@ -48,6 +56,8 @@ struct Terrain {
     roof: bool,
     /// Chunks arrive fresh from the generator (world-generation pass).
     generated: bool,
+    /// The one dimension of the server.
+    dimension: Dimension,
 }
 
 impl Terrain {
@@ -59,6 +69,7 @@ impl Terrain {
             biome_stripes: Vec::new(),
             roof: false,
             generated: false,
+            dimension: Dimension::Overworld,
         }
     }
 }
@@ -70,7 +81,10 @@ fn build_server(
     seed: u64,
 ) -> (GameServer, mpsc::Receiver<jolyne::valentine::McpePacket>) {
     let mut server = GameServer::with_config(ServerConfig {
-        world: crate::world::WorldConfig::void_spawn_platform(0),
+        world: crate::world::WorldConfig {
+            dimension: terrain.dimension.wire(),
+            ..crate::world::WorldConfig::void_spawn_platform(0)
+        },
         ..ServerConfig::default()
     });
     let world = server.ecs.world_mut();
@@ -131,9 +145,11 @@ fn build_server(
     (server, rx)
 }
 
+/// Every mob but the riders others brought with them.
 fn mobs(server: &mut GameServer) -> Vec<(Entity, String, DVec3, bool)> {
     let world = server.ecs.world_mut();
-    let mut query = world.query::<(Entity, &MobKind, &Position, Has<SurfaceMob>)>();
+    let mut query =
+        world.query_filtered::<(Entity, &MobKind, &Position, Has<SurfaceMob>), Without<Riding>>();
     query
         .iter(world)
         .map(|(e, kind, pos, surface)| (e, kind.0.identifier.to_string(), pos.0, surface))
@@ -267,12 +283,72 @@ fn animals_never_spawn_on_stone_in_darkness_or_outside_animal_biomes() {
     }
 }
 
-/// The rabbit's, goat's and armadillo's own spawn rules: each appears on the
-/// ground and in the biome its rule names, a rabbit in the coat of that
-/// biome (gold in the desert, white or splotched in the snow).
+/// Leave `mob` alone in the draw of its pool. Returns how many rules it has.
+fn draw_only(server: &mut GameServer, mob: &str) -> usize {
+    let mut rules = server.ecs.world_mut().resource_mut::<NaturalSpawnRules>();
+    let own: Vec<usize> = (0..rules.entries.len())
+        .filter(|&index| &*rules.entries[index].identifier == mob)
+        .collect();
+    for pool in rules.pools.values_mut() {
+        pool.retain(|index| own.contains(index));
+    }
+    own.len()
+}
+
+/// The camel husk's spawn rule, with the other monsters taken out of the draw:
+/// alone on the sand of a dark desert, with its two riders on it.
+#[test]
+fn camel_husks_spawn_with_their_riders_in_the_dark_desert() {
+    let sand = BlockRegistry::vanilla()
+        .default_state_id_by_name("minecraft:sand")
+        .unwrap();
+    for (biome, time, spawns) in [
+        ("minecraft:desert", MIDNIGHT, true),
+        ("minecraft:desert", NOON, false),
+        ("minecraft:beach", MIDNIGHT, false),
+    ] {
+        let terrain = Terrain {
+            ground: sand,
+            biome: biome_id(biome),
+            ..Terrain::plains(2)
+        };
+        let (mut server, mut rx) = monster_server_seeded(&terrain, time, Difficulty::Easy, 22);
+        assert_eq!(draw_only(&mut server, "minecraft:camel_husk"), 1);
+        let mut found = Vec::new();
+        for _ in 0..4000 {
+            tick(&mut server, &mut rx, 1);
+            found = mobs(&mut server);
+            if !found.is_empty() {
+                break;
+            }
+        }
+        assert_eq!(!found.is_empty(), spawns, "{biome} at {time}: {found:?}");
+        if !spawns {
+            continue;
+        }
+        tick(&mut server, &mut rx, 2);
+        let (camel, ..) = found
+            .into_iter()
+            .find(|(_, id, ..)| id == "minecraft:camel_husk")
+            .unwrap();
+        let world = server.ecs.world();
+        let riders: Vec<&str> = crate::entity::riding::riders_of(world, camel)
+            .iter()
+            .map(|rider| &*world.get::<MobKind>(*rider).unwrap().0.identifier)
+            .collect();
+        assert_eq!(riders, ["minecraft:husk", "minecraft:parched"]);
+    }
+}
+
+/// The spawn rules of the rabbit, the goat, the armadillo, the turtle, the
+/// frog, the camel and the llama: each appears on the ground and in the biome
+/// its rule names, a rabbit in the coat of that biome (gold in the desert,
+/// white or splotched in the snow), a frog temperate in the swamp and warm
+/// among mangroves. Each is alone in the draw: a camel has 1 of its many
+/// weights.
 #[test]
 fn rabbits_goats_and_armadillos_spawn_where_their_rules_say() {
-    let cases: [(&str, &str, &str, &[i32]); 4] = [
+    let cases: [(&str, &str, &str, &[i32]); 10] = [
         (
             "minecraft:rabbit",
             "minecraft:desert",
@@ -297,8 +373,76 @@ fn rabbits_goats_and_armadillos_spawn_where_their_rules_say() {
             "minecraft:grass_block",
             &[0],
         ),
+        (
+            "minecraft:turtle",
+            "minecraft:beach",
+            "minecraft:sand",
+            &[0],
+        ),
+        (
+            "minecraft:frog",
+            "minecraft:swampland",
+            "minecraft:grass_block",
+            &[0],
+        ),
+        (
+            "minecraft:frog",
+            "minecraft:mangrove_swamp",
+            "minecraft:grass_block",
+            &[2],
+        ),
+        (
+            "minecraft:camel",
+            "minecraft:desert",
+            "minecraft:sand",
+            &[0],
+        ),
+        (
+            "minecraft:llama",
+            "minecraft:savanna",
+            "minecraft:grass_block",
+            &[0, 1, 2, 3],
+        ),
+        (
+            "minecraft:llama",
+            "minecraft:extreme_hills",
+            "minecraft:grass_block",
+            &[0, 1, 2, 3],
+        ),
     ];
-    for (mob, biome, ground, variants) in cases {
+    spawn_where_ruled(&cases);
+}
+
+/// The fox's and the panda's: red foxes in the taiga, arctic ones where snow
+/// lies (their cubs draw no coat), pandas of any personality on the grass of a
+/// jungle, also without bamboo.
+#[test]
+fn foxes_and_pandas_spawn_where_their_rules_say() {
+    let any = [0, 1, 2, 3, 4, 5, 6];
+    let grass = "minecraft:grass_block";
+    spawn_where_ruled(&[
+        ("minecraft:fox", "minecraft:taiga", grass, &[0]),
+        ("minecraft:fox", "minecraft:cold_taiga", grass, &[0, 1]),
+        ("minecraft:panda", "minecraft:bamboo_jungle", grass, &any),
+        ("minecraft:panda", "minecraft:jungle", grass, &any),
+    ]);
+}
+
+/// Sulfur cubes, small and grown, on Peaceful too.
+#[test]
+fn sulfur_cubes_spawn_in_sulfur_caves() {
+    spawn_where_ruled(&[(
+        "minecraft:sulfur_cube",
+        "minecraft:sulfur_caves",
+        "minecraft:stone",
+        &[1, 2],
+    )]);
+}
+
+/// Each `(mob, biome, ground, variants)`: the mob appears there by itself, as
+/// one of the variants.
+fn spawn_where_ruled(cases: &[(&str, &str, &str, &[i32])]) {
+    for &(mob, biome, ground, variants) in cases {
         let terrain = Terrain {
             ground: crate::registry::BlockRegistry::vanilla()
                 .default_state_id_by_name(ground)
@@ -308,6 +452,7 @@ fn rabbits_goats_and_armadillos_spawn_where_their_rules_say() {
         };
         let (mut server, mut rx) = build_server(&terrain, 43);
         *server.ecs.world_mut().resource_mut::<Difficulty>() = Difficulty::Peaceful;
+        assert!(draw_only(&mut server, mob) > 0, "{mob} has no rule");
         let mut found = Vec::new();
         for _ in 0..6_000 {
             tick(&mut server, &mut rx, 1);
@@ -761,9 +906,27 @@ fn seeded_spawn_report() {
     println!("{report}");
 }
 
-/// The spawn rules of the wolf and the ocelot: fresh forests get wolves in
-/// the woods coat, fresh jungles ocelots, both on the grass, and fresh
-/// plains neither. A herd is a rare draw, so worlds are made until one has
+/// The bee's `biome_filter` is a bare array of three tests, which all have to
+/// pass: no biome is plains, sunflower plains and a flower forest at once, so
+/// the rule draws nowhere, and bees come with their nests.
+#[test]
+fn the_bee_rule_fits_no_biome() {
+    let (server, _rx) = build_server(&Terrain::plains(0), 1);
+    let rules = server.ecs.world().resource::<NaturalSpawnRules>();
+    let own: Vec<usize> = (0..rules.entries.len())
+        .filter(|&index| &*rules.entries[index].identifier == "minecraft:bee")
+        .collect();
+    assert_eq!(own.len(), 1);
+    assert_eq!(rules.entries[own[0]].blocked, None, "a bee can spawn");
+    assert!(rules.pools.contains_key(&biome_id("minecraft:plains")));
+    for (biome, pool) in &rules.pools {
+        assert!(!pool.contains(&own[0]), "biome {biome}");
+    }
+}
+
+/// The spawn rules of the wolf, the ocelot and the parrot: fresh forests get
+/// wolves in the woods coat, fresh jungles ocelots and parrots, all on the
+/// grass, and fresh plains none of them. A herd is a rare draw, so worlds are made until one has
 /// its mob.
 #[test]
 fn forests_get_wolves_and_jungles_ocelots() {
@@ -784,6 +947,7 @@ fn forests_get_wolves_and_jungles_ocelots() {
     for (biome, animal) in [
         ("minecraft:forest", "minecraft:wolf"),
         ("minecraft:jungle", "minecraft:ocelot"),
+        ("minecraft:jungle", "minecraft:parrot"),
     ] {
         let (server, herd) = (0..40)
             .find_map(|seed| {
@@ -808,9 +972,12 @@ fn forests_get_wolves_and_jungles_ocelots() {
     for seed in 0..5 {
         let (_, found) = animals("minecraft:plains", seed);
         assert!(
-            found
-                .iter()
-                .all(|(_, id, _, _)| id != "minecraft:wolf" && id != "minecraft:ocelot"),
+            found.iter().all(|(_, id, _, _)| ![
+                "minecraft:wolf",
+                "minecraft:ocelot",
+                "minecraft:parrot"
+            ]
+            .contains(&id.as_str())),
             "{found:?}"
         );
     }

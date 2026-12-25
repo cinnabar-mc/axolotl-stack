@@ -10,22 +10,26 @@
 //! `{Slot: String, DropChance: Float}`; `canPickupItems` and
 //! `hasSetCanPickupItems` (Bytes) keep the `pickup_based_on_chance` roll.
 //!
+//! A mob that wears something on its body ([`super::body`]) has it as a fifth
+//! entry of `Armor`.
+//!
 //! `PendingEquip` (a list of one item compound) and `OwesTrade` (Byte) are our
 //! own: an item the mob has taken and not put on yet, and a trade it owes for
 //! currency it kept. Without them a save in between would lose the item.
 //!
-//! What the mob carries (`minecraft:inventory`) is the list `ChestItems`: an
-//! item compound with its `Slot` (Byte) per filled slot, and
-//! `InventoryVersion` (String) beside it. That is the form the Minecraft Wiki
-//! gives for Bedrock actors ("Entity format/Components"); no BDS record of a
-//! mob with an inventory has been read here. Empty slots, which BDS may
-//! write, are read as empty.
+//! What the actor carries (`minecraft:inventory`) is the list `ChestItems`: an
+//! item compound with its `Slot` (Byte) per slot, empty ones included, and
+//! `InventoryVersion` (String) beside it. BDS 1.26.51 puts these two into the
+//! item it gives for picking an empty chest minecart or chest boat with its
+//! data (`actor_pick_items.json`), and the Minecraft Wiki gives the same form
+//! for saved actors ("Entity format/Components"). Missing slots are empty.
 
 use std::collections::HashMap;
 
 use bevy_ecs::prelude::*;
 use zuri_nbt::{NBTTag, tag};
 
+use super::body::BodyGear;
 use super::inventory::MobInventory;
 use super::{
     CanPickUpLoot, GearItem, GearSlot, MobEquipment, PendingEquip, spawn::roll_loot_pickup,
@@ -66,7 +70,7 @@ fn byte(value: bool) -> NBTTag {
     NBTTag::Byte(tag::Byte(u8::from(value)))
 }
 
-fn item_nbt(item: &GearItem) -> NBTTag {
+pub(in crate::entity::mob) fn item_nbt(item: &GearItem) -> NBTTag {
     let stack = &item.stack;
     if stack.is_empty() {
         return NBTTag::Compound(
@@ -98,24 +102,21 @@ const PENDING: &str = "PendingEquip";
 const OWES_TRADE: &str = "OwesTrade";
 
 /// The tags of what `mob` carries, none for a mob without an inventory.
-fn save_inventory(world: &World, mob: Entity) -> Vec<(&'static str, NBTTag)> {
+pub(crate) fn save_inventory(world: &World, mob: Entity) -> Vec<(&'static str, NBTTag)> {
     let Some(inventory) = world.get::<MobInventory>(mob) else {
         return Vec::new();
     };
-    let carried = (0u8..)
-        .zip(inventory.slots())
-        .filter(|(_, stack)| !stack.is_empty())
-        .map(|(slot, stack)| {
-            let mut item = item_nbt(&GearItem {
-                stack: stack.clone(),
-                picked_up: true,
-            });
-            if let NBTTag::Compound(item) = &mut item {
-                let slot = NBTTag::Byte(tag::Byte(slot));
-                item.0.insert("Slot".to_owned(), slot);
-            }
-            item
+    let carried = (0u8..).zip(inventory.slots()).map(|(slot, stack)| {
+        let mut item = item_nbt(&GearItem {
+            stack: stack.clone(),
+            picked_up: true,
         });
+        if let NBTTag::Compound(item) = &mut item {
+            let slot = NBTTag::Byte(tag::Byte(slot));
+            item.0.insert("Slot".to_owned(), slot);
+        }
+        item
+    });
     vec![
         ("ChestItems", list(carried)),
         ("InventoryVersion", NBTTag::String(INVENTORY_VERSION.into())),
@@ -189,6 +190,22 @@ pub fn save(world: &World, mob: Entity) -> Vec<(&'static str, NBTTag)> {
             out.push(("SlotDropChances", list(chances)));
         }
     }
+    if let Some(BodyGear(worn)) = world.get::<BodyGear>(mob) {
+        let worn = item_nbt(&GearItem {
+            stack: worn.clone(),
+            picked_up: true,
+        });
+        let armour = out.iter_mut().find_map(|(name, tag)| match tag {
+            NBTTag::List(armour) if *name == "Armor" => Some(armour),
+            _ => None,
+        });
+        if let Some(armour) = armour {
+            armour.0.push(worn);
+        } else {
+            let bare = GearSlot::ARMOUR.map(|_| item_nbt(&GearItem::default()));
+            out.push(("Armor", list(bare.into_iter().chain([worn]))));
+        }
+    }
     if let Some(CanPickUpLoot(can)) = world.get::<CanPickUpLoot>(mob) {
         out.push(("canPickupItems", byte(*can)));
         out.push(("hasSetCanPickupItems", byte(true)));
@@ -219,7 +236,7 @@ fn compound<'a>(
     }
 }
 
-fn read_item(
+pub(in crate::entity::mob) fn read_item(
     world: &World,
     tag: &NBTTag,
     name: &'static str,
@@ -290,13 +307,22 @@ pub fn restore(
     fields: &HashMap<String, NBTTag>,
 ) -> Result<(), GearDecodeError> {
     restore_inventory(world, mob, fields)?;
+    let mut worn = ItemStack::empty();
     let mut saved = Vec::new();
     for (name, slots) in [
         ("Mainhand", &[GearSlot::Mainhand][..]),
         ("Offhand", &[GearSlot::Offhand][..]),
         ("Armor", &GearSlot::ARMOUR[..]),
     ] {
-        if let Some(list) = items(fields, name, slots.len())? {
+        let body = match fields.get(name) {
+            Some(NBTTag::List(list)) if name == "Armor" => list.0.get(slots.len()),
+            _ => None,
+        };
+        if let Some(body) = body {
+            worn = read_item(world, body, name)?.0;
+        }
+        let expected = slots.len() + usize::from(body.is_some());
+        if let Some(list) = items(fields, name, expected)? {
             for (slot, tag) in slots.iter().zip(list) {
                 saved.push((*slot, read_item(world, tag, name)?));
             }
@@ -350,6 +376,9 @@ pub fn restore(
         world.entity_mut(mob).insert(OwesTrade);
     }
 
+    if !worn.is_empty() {
+        world.entity_mut(mob).insert(BodyGear(worn));
+    }
     let has_equipment = world.get::<MobEquipment>(mob).is_some();
     if has_equipment || !chances.is_empty() || saved.iter().any(|(_, (s, _))| !s.is_empty()) {
         let mut entity = world.entity_mut(mob);

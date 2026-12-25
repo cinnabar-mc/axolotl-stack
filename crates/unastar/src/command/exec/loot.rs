@@ -116,20 +116,15 @@ fn is(literal: &'static str) -> impl Fn(&crate::command::parser::ArgValue) -> bo
 
 /// The tool a loot source uses: the source's held items, an item, or none.
 fn tool_stack(ctx: &CommandContext<'_>, tool: Option<&str>) -> Option<ItemStack> {
-    let entity = ctx.source.entity();
+    let entity = ctx.source.actor();
     match tool? {
         "mainhand" => {
             let entity = entity?;
-            let slot = ctx
-                .world
-                .get::<HeldSlot>(entity)
-                .map_or(0, |h| h.0 as usize);
-            ctx.world
-                .get::<MainInventory>(entity)
+            let slot = ctx.get::<HeldSlot>(entity).map_or(0, |h| h.0 as usize);
+            ctx.get::<MainInventory>(entity)
                 .and_then(|main| main.0.item(slot).cloned())
         }
         "offhand" => ctx
-            .world
             .get::<OffhandSlot>(entity?)
             .map(|offhand| offhand.0.clone()),
         item => super::give::given_stack(ctx.world, item, 0).ok(),
@@ -158,10 +153,7 @@ fn roll(
         }
         Source::Kill(target) => {
             let entity = ctx.entity(Some(target))?;
-            match ctx
-                .world
-                .get::<crate::entity::mob::components::LootConfig>(entity)
-            {
+            match ctx.get::<crate::entity::mob::components::LootConfig>(entity) {
                 Some(loot) => loot.table.to_string(),
                 // [INFERENCE] No table (players, unsupported actors): nothing.
                 None => return Ok(Vec::new()),
@@ -240,10 +232,12 @@ fn deliver(
             let players = ctx.players(Some(&target))?;
             let count = item_count(&stacks);
             for &player in &players {
-                for stack in &stacks {
-                    super::give::give(ctx.world, player, stack, u32::from(stack.count));
-                }
-                crate::server::game::send_inventory_contents(ctx.world, player);
+                ctx.at(player, |world, player| {
+                    for stack in &stacks {
+                        super::give::give(world, player, stack, u32::from(stack.count));
+                    }
+                    crate::server::game::send_inventory_contents(world, player);
+                });
             }
             success!("commands.loot.success", count)
         }
@@ -312,21 +306,27 @@ fn deliver(
             let mut output = CommandOutput::default();
             for target in targets {
                 let name = ctx.name(target);
-                if ctx.world.get::<Player>(target).is_none() {
+                if ctx.get::<Player>(target).is_none() {
                     continue;
                 }
-                let first = player_slot(ctx.world, target, slot, id)?;
-                let used = fill(stacks.clone(), count, |offset, stack| {
-                    let at = match &first {
-                        PlayerSlot::Main(i) => PlayerSlot::Main(i + offset),
-                        PlayerSlot::Armour(i) => PlayerSlot::Armour(i + offset),
-                        PlayerSlot::EnderChest(i) => PlayerSlot::EnderChest(i + offset),
-                        PlayerSlot::Offhand if offset == 0 => PlayerSlot::Offhand,
-                        _ => return None,
-                    };
-                    set_player_slot(ctx.world, target, at, stack)
+                let placed = ctx.at(target, |world, target| {
+                    let first = player_slot(world, target, slot, id)?;
+                    let used = fill(stacks.clone(), count, |offset, stack| {
+                        let at = match &first {
+                            PlayerSlot::Main(i) => PlayerSlot::Main(i + offset),
+                            PlayerSlot::Armour(i) => PlayerSlot::Armour(i + offset),
+                            PlayerSlot::EnderChest(i) => PlayerSlot::EnderChest(i + offset),
+                            PlayerSlot::Offhand if offset == 0 => PlayerSlot::Offhand,
+                            _ => return None,
+                        };
+                        set_player_slot(world, target, at, stack)
+                    });
+                    crate::server::game::send_inventory_contents(world, target);
+                    Ok::<_, CommandOutput>(used)
                 });
-                crate::server::game::send_inventory_contents(ctx.world, target);
+                let Some(used) = placed.transpose()? else {
+                    continue;
+                };
                 output.add_success(
                     "commands.loot.replaceSuccess",
                     vec![
@@ -403,14 +403,7 @@ mod bds_capture {
 
     #[test]
     fn loot_matches_the_bds_capture() {
-        let differ = [
-            // unastar's mob runtime cannot spawn armor stands yet (the
-            // summon row's gap); `kill` is tested on a pig below.
-            "/summon armor_stand 4 200 4",
-            "/loot give @s kill @e[type=armor_stand,r=16]",
-            "/kill @e[type=armor_stand,r=16]",
-        ];
-        Replay::new().assert_segment("loot", &differ);
+        Replay::new().assert_segment("loot", &[]);
     }
 
     #[test]

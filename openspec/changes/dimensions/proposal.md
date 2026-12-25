@@ -28,7 +28,7 @@ has portal frame code and two BDS recordings, no travel.
 - What depends on the dimension follows it: beds, anchors, water, lava, sky, weather, compasses, respawn.
 - Worlds, player records and ticking areas keep their dimension. Existing worlds open unchanged.
 - Config: `[world.nether]` and `[world.the_end]`. `world.dimension` stays for old single-dimension worlds.
-- **BREAKING** for plugins: API 0.3.0 adds the dimension. Plugins built for 0.2.0 must be rebuilt.
+- **BREAKING** for plugins: API 0.4.0 adds the dimension. Plugins built for 0.3.0 must be rebuilt.
 
 The work is 12 lanes ([tasks.md](tasks.md)). After the first two, nine run side by side.
 
@@ -44,11 +44,11 @@ The work is 12 lanes ([tasks.md](tasks.md)). After the first two, nine run side 
 - `world-storage`: one provider for all dimensions; biome records by the dimension's height; the record of portals.
 - `server-config`: the two new tables, the meaning of `world.dimension`, spawn rules for a player saved elsewhere.
 - `worldgen-pipeline`: a generator per dimension, one pool for all.
-- `plugin-host`: the 0.3.0 contract and which dimension a call without one means.
+- `plugin-host`: the 0.4.0 contract and which dimension a call without one means.
 
 ## Impact
 
-- Crates: `unastar` (nearly all of it), `unastar-api` and `example-plugin` (0.3.0), `unastar_bedrock_codegen` (Nether rules),
+- Crates: `unastar` (nearly all of it), `unastar-api` and `example-plugin` (0.4.0), `unastar_bedrock_codegen` (Nether rules),
   `unastar-data` (measured rules of the dimensions). `jolyne` and `valentine` have what is needed.
 - Other lanes: block and actor code written for one world stays right, so open branches merge. Lane 3 waits for #145 and
   #146.

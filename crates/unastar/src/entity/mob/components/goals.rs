@@ -5,22 +5,25 @@ use std::sync::Arc;
 
 use bevy_ecs::prelude::*;
 use thiserror::Error;
-use unastar_data::actor_components::body::{self, ActorDamageCause, EventTrigger, ItemDescriptor};
+use unastar_data::actor_components::body::{self, ActorDamageCause, EventTrigger};
+use unastar_rules::filter::Filter;
 use unastar_rules::molang::Expr;
 
 use super::common::{
-    ItemMatcher, ItemNameError, MolangError, SelfEvent, SelfEventError, UnknownBlock, block_entry,
-    insert, insert_infallible, items, molang, self_event,
+    FilterError, ItemMatcher, ItemNameError, MolangError, SelfEvent, SelfEventError, UnknownBlock,
+    block_entry, filter, insert, insert_infallible, molang, self_event,
 };
+use super::equipment::{EquipmentError, matchers};
 use crate::entity::definition::{ComponentError, ComponentKindsBuilder, DefinitionError};
 use crate::entity::goal_selector::GoalControls;
 use crate::entity::mob::constants;
+use crate::registry::ItemRegistry;
 
 /// Why a goal body cannot be compiled.
 #[derive(Debug, Error)]
 pub enum GoalError {
-    #[error("tag-based tempt items are not implemented")]
-    TaggedTemptItem,
+    #[error(transparent)]
+    TemptItems(#[from] EquipmentError),
     #[error(transparent)]
     Item(#[from] ItemNameError),
     #[error(transparent)]
@@ -29,9 +32,8 @@ pub enum GoalError {
     Molang(#[from] MolangError),
     #[error(transparent)]
     Event(#[from] SelfEventError),
-    /// Only the filterless goal is measured (the vex's).
-    #[error("behavior.look_at_entity filters are not implemented")]
-    LookFilters,
+    #[error(transparent)]
+    Filter(#[from] FilterError),
 }
 
 impl ComponentError for GoalError {}
@@ -48,6 +50,9 @@ pub struct GoalBase {
 pub struct FloatGoal {
     pub priority: i32,
     pub chance_per_tick: f32,
+    /// Ticks the mob's head is under water before its riders get off
+    /// (`mob::mounts::buoyancy`).
+    pub dismount_ticks: Option<u32>,
 }
 
 /// `minecraft:behavior.panic`: run from recent damage.
@@ -59,6 +64,15 @@ pub struct PanicGoal {
     pub prefer_water: bool,
     /// Causes that trigger the goal; `None` means any cause.
     pub damage_sources: Option<Arc<[ActorDamageCause]>>,
+    pub cry: Option<Cry>,
+}
+
+/// A sound a goal's mob makes again and again.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Cry {
+    pub sound: Arc<str>,
+    /// Ticks between two, drawn from this range each time.
+    pub ticks: (i32, i32),
 }
 
 /// `minecraft:behavior.breed`.
@@ -79,6 +93,8 @@ pub struct TemptGoal {
     pub can_tempt_while_ridden: bool,
     /// Extra stop distance beyond touching (a negative value means 1.5).
     pub stop_distance: f32,
+    pub on_start: Option<SelfEvent>,
+    pub on_end: Option<SelfEvent>,
 }
 
 /// `minecraft:behavior.follow_parent`.
@@ -121,9 +137,10 @@ pub struct LookAtPlayerGoal {
 /// `minecraft:behavior.look_at_entity`: the [`LookAtPlayerGoal`] rules
 /// over the nearby mobs instead of the players (BDS 1.26.51: a vex looked
 /// at a frozen cow within 6 blocks, `sweep.py vex --items look`). Whether
-/// players count is not measured; the vex also authors `look_at_player`.
+/// players count is not measured; the vex also authors `look_at_player`. The
+/// ravager's has a filter the other mob must pass.
 #[derive(Component, Debug, Clone, PartialEq)]
-pub struct LookAtEntityGoal(pub LookAtPlayerGoal);
+pub struct LookAtEntityGoal(pub LookAtPlayerGoal, pub Option<Filter>);
 
 /// `minecraft:behavior.random_look_around`.
 #[derive(Component, Debug, Clone, PartialEq)]
@@ -161,10 +178,14 @@ pub struct EatBlockGoal {
 /// Register the goal component kinds.
 pub fn register_component_kinds(
     builder: &mut ComponentKindsBuilder,
+    items: &Arc<ItemRegistry>,
 ) -> Result<(), DefinitionError> {
     insert_infallible(builder, |b: body::BehaviorFloat| FloatGoal {
         priority: b.priority,
         chance_per_tick: b.chance_per_tick_to_float,
+        dismount_ticks: (b.time_under_water_to_dismount_passengers > 0.0).then_some(
+            (b.time_under_water_to_dismount_passengers * constants::TICKS_PER_SECOND) as u32,
+        ),
     })?;
     insert_infallible(builder, |b: body::BehaviorPanic| PanicGoal {
         base: GoalBase {
@@ -177,6 +198,13 @@ pub fn register_component_kinds(
         damage_sources: (!b.damage_sources.is_empty()
             && !b.damage_sources.contains(&ActorDamageCause::All))
         .then(|| b.damage_sources.into()),
+        cry: b.panic_sound.sound_name().map(|sound| Cry {
+            sound: Arc::from(sound),
+            ticks: (
+                (b.sound_interval.min * constants::TICKS_PER_SECOND) as i32,
+                (b.sound_interval.max * constants::TICKS_PER_SECOND) as i32,
+            ),
+        }),
     })?;
     insert_infallible(builder, |b: body::BehaviorBreed| BreedGoal {
         base: GoalBase {
@@ -184,7 +212,10 @@ pub fn register_component_kinds(
             speed_multiplier: b.speed_multiplier,
         },
     })?;
-    insert(builder, compile_tempt)?;
+    let registry = Arc::clone(items);
+    insert(builder, move |b: body::BehaviorTempt| {
+        compile_tempt(b, &registry)
+    })?;
     insert_infallible(builder, |b: body::BehaviorFollowParent| FollowParentGoal {
         base: GoalBase {
             priority: b.priority,
@@ -204,10 +235,7 @@ pub fn register_component_kinds(
         ),
     })?;
     insert(builder, |b: body::BehaviorLookAtEntity| {
-        if b.filters.is_some() {
-            return Err(GoalError::LookFilters);
-        }
-        Ok(LookAtEntityGoal(LookAtPlayerGoal {
+        let look = LookAtPlayerGoal {
             priority: b.priority,
             look_distance: b.look_distance,
             probability: b.probability,
@@ -217,7 +245,9 @@ pub fn register_component_kinds(
                 (b.look_time.min * 20.0) as i32,
                 (b.look_time.max * 20.0) as i32,
             ),
-        }))
+        };
+        let wanted = b.filters.as_ref().map(filter).transpose()?;
+        Ok::<_, GoalError>(LookAtEntityGoal(look, wanted))
     })?;
     insert_infallible(builder, |b: body::BehaviorRandomLookAround| {
         RandomLookAroundGoal {
@@ -240,21 +270,24 @@ pub fn register_component_kinds(
     insert(builder, compile_eat_block)
 }
 
-fn compile_tempt(b: body::BehaviorTempt) -> Result<TemptGoal, GoalError> {
-    let names = b
-        .items
-        .iter()
-        .map(|item| match item {
-            ItemDescriptor::String(name) => Ok(name.as_str()),
-            ItemDescriptor::Map(_) => Err(GoalError::TaggedTemptItem),
-        })
-        .collect::<Result<Vec<_>, _>>()?;
+pub(super) fn compile_tempt(
+    b: body::BehaviorTempt,
+    items: &ItemRegistry,
+) -> Result<TemptGoal, GoalError> {
+    let event = |trigger: Option<body::ActorDefinitionTrigger>| {
+        trigger
+            .filter(|trigger| !trigger.event.is_empty())
+            .map(|trigger| self_event(&EventTrigger::Trigger(trigger)))
+            .transpose()
+    };
     Ok(TemptGoal {
         base: GoalBase {
             priority: b.priority,
             speed_multiplier: b.speed_multiplier,
         },
-        items: items(names)?,
+        items: matchers(&b.items, items)?,
+        on_start: event(b.on_tempt_start)?,
+        on_end: event(b.on_tempt_end)?,
         within_radius: if b.within_radius > 0.0 {
             b.within_radius
         } else {

@@ -18,11 +18,12 @@ use tokio::sync::Notify;
 #[cfg(feature = "server")]
 struct Inner {
     count: AtomicUsize,
-    max: usize,
+    max: AtomicUsize,
     changed: Notify,
 }
 
-/// The listener's player counter (gophertunnel `ListenerGroup`).
+/// The listener's player counter (gophertunnel `ListenerGroup`). Clones share
+/// the count and the limit.
 #[cfg(feature = "server")]
 #[derive(Clone)]
 pub struct PlayerSlots {
@@ -36,23 +37,32 @@ impl PlayerSlots {
         Self {
             inner: Arc::new(Inner {
                 count: AtomicUsize::new(0),
-                max,
+                max: AtomicUsize::new(max),
                 changed: Notify::new(),
             }),
         }
     }
 
+    /// Players counted now, from `Login` until their connection drops.
     pub fn count(&self) -> usize {
         self.inner.count.load(Ordering::Acquire)
     }
 
+    /// The limit; 0 means unlimited.
     pub fn max(&self) -> usize {
-        self.inner.max
+        self.inner.max.load(Ordering::Acquire)
+    }
+
+    /// Changes the limit (0 = unlimited) for joins from now on; players
+    /// already counted stay. The listener advertises it at once.
+    pub fn set_max(&self, max: usize) {
+        self.inner.max.store(max, Ordering::Release);
+        self.inner.changed.notify_one();
     }
 
     /// Takes a slot, or `None` when the server is full.
     pub fn try_acquire(&self) -> Option<PlayerSlot> {
-        let max = self.inner.max;
+        let max = self.max();
         self.inner
             .count
             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |count| {
@@ -65,8 +75,9 @@ impl PlayerSlots {
         })
     }
 
-    /// Resolves after a player joined or left since the last call (a change
-    /// is remembered while nobody waits). Meant for one consumer.
+    /// Resolves after a player joined or left or the limit changed since the
+    /// last call (a change is remembered while nobody waits). Meant for one
+    /// consumer.
     pub async fn changed(&self) {
         self.inner.changed.notified().await;
     }
@@ -114,6 +125,16 @@ mod tests {
         drop(a);
         assert_eq!(slots.count(), 1);
         assert!(slots.try_acquire().is_some());
+        // A new limit holds for the next player, not for those here.
+        let slots = PlayerSlots::new(1);
+        let _first = slots.try_acquire().unwrap();
+        assert!(slots.try_acquire().is_none());
+        slots.set_max(2);
+        let second = slots.clone().try_acquire().expect("room for one more");
+        slots.set_max(1);
+        assert_eq!((slots.count(), slots.max()), (2, 1));
+        drop(second);
+        assert!(slots.try_acquire().is_none());
         let unlimited = PlayerSlots::new(0);
         let held: Vec<_> = (0..100).filter_map(|_| unlimited.try_acquire()).collect();
         assert_eq!(held.len(), 100);

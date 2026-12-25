@@ -28,8 +28,6 @@ pub enum RangedError {
     Shooter(&'static str),
     #[error("shooter aux_val {0}: the tipped arrow's hit effect is not measured")]
     TippedArrow(u8),
-    #[error("avoid_mob_type {0} is not implemented")]
-    Avoid(&'static str),
     #[error(transparent)]
     Sound(#[from] UnnamedSound),
     #[error(transparent)]
@@ -259,20 +257,16 @@ fn shot(def: &str, aux_val: i32) -> Result<(Arc<str>, Option<u8>), RangedError> 
     Ok((Arc::from(projectile.as_str()), aux))
 }
 
+/// The published `max_flee` of the goal and of its entries.
+const DEFAULT_MAX_FLEE: f32 = 10.0;
+/// The published `max_dist` of the goal, and the one of its entries.
+const DEFAULT_GOAL_MAX_DIST: f32 = 3.0;
+const DEFAULT_ENTRY_MAX_DIST: f32 = 16.0;
+
 fn compile_avoid_mob_type(b: body::BehaviorAvoidMobType) -> Result<AvoidMobTypeGoal, RangedError> {
-    // Fields only a few vanilla mobs author (the panda, phantom, wandering
-    // trader and dolphin), whose behaviour is not measured: rejected rather
-    // than guessed. `probability_per_strength` is accepted without behaviour:
-    // it scales with the strength of the avoided actor, which only llamas
-    // have, and no llama can spawn yet.
-    for (set, name) in [
-        (b.max_dist != 3.0, "a goal-level max_dist"),
-        (b.max_flee != 10.0, "a goal-level max_flee"),
-    ] {
-        if set {
-            return Err(RangedError::Avoid(name));
-        }
-    }
+    // `probability_per_strength` is accepted without behaviour: the wolf runs
+    // from every llama. The published text lets a strong one scare it less,
+    // Java Edition's more.
     let list: &[MobDescriptor] = match &b.entity_types {
         EntityTypes::List(list) => list,
         EntityTypes::MobDescriptor(one) => std::slice::from_ref(one),
@@ -282,14 +276,29 @@ fn compile_avoid_mob_type(b: body::BehaviorAvoidMobType) -> Result<AvoidMobTypeG
         .map(|entry| {
             // An entry always carries its own distances and speeds (the
             // descriptor's published defaults); only the sprint distance is
-            // the goal's.
+            // the goal's. Provisional: an entry that leaves its flight or its
+            // range at the default takes the goal's `max_flee` (the panda's
+            // 20) or `max_dist` (the wandering trader's 6, "maximum distance
+            // to look for an avoid target"), if the goal has one of its own.
+            let range = if entry.max_dist == DEFAULT_ENTRY_MAX_DIST
+                && b.max_dist != DEFAULT_GOAL_MAX_DIST
+            {
+                b.max_dist
+            } else {
+                entry.max_dist
+            };
+            let max_flee = if entry.max_flee == DEFAULT_MAX_FLEE {
+                b.max_flee
+            } else {
+                entry.max_flee
+            };
             Ok(AvoidEntry {
                 filter: match &entry.filters {
                     Some(json) => filter(json)?,
                     None => Filter::always(),
                 },
-                max_dist: entry.max_dist,
-                max_flee: entry.max_flee,
+                max_dist: range,
+                max_flee,
                 sprint_distance: b.sprint_distance,
                 walk_speed_multiplier: entry.walk_speed_multiplier,
                 sprint_speed_multiplier: entry.sprint_speed_multiplier,
@@ -308,4 +317,25 @@ fn compile_avoid_mob_type(b: body::BehaviorAvoidMobType) -> Result<AvoidMobTypeG
         sound: FleeSound::compile(b.avoid_mob_sound, &b.sound_interval)?,
         on_escape: self_events(std::slice::from_ref(&b.on_escape_event))?,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The goal's own `max_dist` counts for an entry without one (the wandering
+    /// trader's 6), and the entry's where it has one.
+    #[test]
+    fn a_goals_range_counts_for_entries_without_their_own() {
+        let compile = |max_dist: f32| {
+            let goal = serde_json::json!({
+                "max_dist": max_dist,
+                "entity_types": [{"filters": {"test": "is_family", "subject": "other", "value": "cat"}}],
+            });
+            let body = unastar_data::actor_components::decode(&goal).expect("the goal decodes");
+            compile_avoid_mob_type(body)
+        };
+        let range = |max_dist: f32| compile(max_dist).unwrap().entries[0].max_dist;
+        assert_eq!([range(6.0), range(16.0), range(3.0)], [6.0, 16.0, 16.0]);
+    }
 }

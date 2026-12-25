@@ -26,8 +26,8 @@ pub type ChunkStarts = Arc<Vec<StructureStart>>;
 /// Structure generation state of one dimension.
 pub struct StructureManager {
     /// Bit per structure set: sets that can generate in this dimension.
-    possible_sets: Vec<usize>,
-    rings: RingPositions,
+    pub(super) possible_sets: Vec<usize>,
+    pub(super) rings: RingPositions,
     cache: Mutex<HashMap<(i32, i32), ChunkStarts>>,
     /// Most queried chunks have no starts; share that immutable result.
     empty_starts: ChunkStarts,
@@ -61,6 +61,21 @@ impl StructureManager {
         }
     }
 
+    /// The chunk of the nearest stronghold to a block, by the placement alone;
+    /// `None` in a dimension without any.
+    pub fn nearest_stronghold(
+        &self,
+        ctx: &dyn StructureContext,
+        x: i32,
+        z: i32,
+    ) -> Option<(i32, i32)> {
+        let set =
+            self.possible_sets.iter().copied().find(|&set| {
+                super::generated::STRUCTURE_SETS[set].name == "minecraft:strongholds"
+            })?;
+        self.rings.nearest(set, ctx, x, z)
+    }
+
     /// `createStructures` for one chunk: at most one start per set.
     pub fn starts_in_chunk(&self, ctx: &dyn StructureContext, cx: i32, cz: i32) -> ChunkStarts {
         if let Some(s) = self.cache.lock().expect("structure cache").get(&(cx, cz)) {
@@ -72,35 +87,7 @@ impl StructureManager {
             if !is_structure_chunk(&self.rings, set, ctx, cx, cz) {
                 continue;
             }
-            let def = &super::generated::STRUCTURE_SETS[set];
-            if def.structures.len() == 1 {
-                if let Some(s) = try_generate(ctx, def.structures[0].0, cx, cz) {
-                    out.push(s);
-                }
-                continue;
-            }
-            let mut entries: Vec<(u16, i32)> = def.structures.to_vec();
-            let mut random = LegacyRandom::new(0);
-            random.set_large_feature_seed(ctx.seed(), cx, cz);
-            let mut total: i32 = entries.iter().map(|e| e.1).sum();
-            while !entries.is_empty() {
-                let mut roll = random.next_int_bounded(total);
-                let mut k = 0;
-                for (i, e) in entries.iter().enumerate() {
-                    k = i;
-                    roll -= e.1;
-                    if roll < 0 {
-                        break;
-                    }
-                }
-                let (structure, weight) = entries[k];
-                if let Some(s) = try_generate(ctx, structure, cx, cz) {
-                    out.push(s);
-                    break;
-                }
-                entries.remove(k);
-                total -= weight;
-            }
+            out.extend(start_of_set(ctx, set, cx, cz));
         }
         let starts = if out.is_empty() {
             self.empty_starts.clone()
@@ -111,6 +98,12 @@ impl StructureManager {
         // Concurrent geometry requests may race before insertion. Keep the
         // first shared instance rather than replacing its placement flags.
         cache.entry((cx, cz)).or_insert(starts).clone()
+    }
+
+    /// Chunks whose starts are kept.
+    #[cfg(test)]
+    pub(super) fn known_chunks(&self) -> usize {
+        self.cache.lock().expect("structure cache").len()
     }
 
     /// Starts whose box intersects chunk (`cx`, `cz`), from chunks within 8
@@ -168,6 +161,42 @@ impl StructureManager {
             refs,
         }
     }
+}
+
+/// The start of structure set `set` in a chunk its placement picked: the first
+/// of its structures, drawn by weight, that can stand there.
+pub(super) fn start_of_set(
+    ctx: &dyn StructureContext,
+    set: usize,
+    cx: i32,
+    cz: i32,
+) -> Option<StructureStart> {
+    let def = &super::generated::STRUCTURE_SETS[set];
+    if let [(structure, _)] = def.structures {
+        return try_generate(ctx, *structure, cx, cz);
+    }
+    let mut entries: Vec<(u16, i32)> = def.structures.to_vec();
+    let mut random = LegacyRandom::new(0);
+    random.set_large_feature_seed(ctx.seed(), cx, cz);
+    let mut total: i32 = entries.iter().map(|e| e.1).sum();
+    while !entries.is_empty() {
+        let mut roll = random.next_int_bounded(total);
+        let mut k = 0;
+        for (i, e) in entries.iter().enumerate() {
+            k = i;
+            roll -= e.1;
+            if roll < 0 {
+                break;
+            }
+        }
+        let (structure, weight) = entries[k];
+        if let Some(start) = try_generate(ctx, structure, cx, cz) {
+            return Some(start);
+        }
+        entries.remove(k);
+        total -= weight;
+    }
+    None
 }
 
 /// `tryGenerateStructure`: run the structure's generator for this chunk.

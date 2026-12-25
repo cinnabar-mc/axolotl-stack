@@ -4,9 +4,8 @@
 //! Measured (BDS 1.26.51): filling a 3×3×3 box answers
 //! `commands.fill.success [27]` (success count 1), both with glass over air
 //! and with air over that glass; a box over 32768 blocks answers
-//! `commands.fill.tooManyBlocks [<volume>, 32768]`. BDS sends the changes as
-//! `UpdateSubChunkBlocks`; unastar's block path sends one `UpdateBlock` per
-//! block.
+//! `commands.fill.tooManyBlocks [<volume>, 32768]`. The changes are sent
+//! once, batched per sub-chunk (`UpdateSubChunkBlocks`).
 //!
 //! The count is the number of blocks the fill itself changed: a fill that
 //! changes nothing answers `commands.fill.success [0]` as a failure, and so
@@ -17,8 +16,10 @@
 use super::setblock::{BlockSpec, volume};
 use crate::command::prelude::*;
 use crate::server::game::block_update::world_changed;
-use crate::server::game::blocks::{block_at, destroy_block, write_block};
+use crate::server::game::blocks::{block_at, destroy_block_with, write_block_by_command};
+use crate::server::game::liquids::evaporate::ice_broke;
 use crate::world::chunk::blocks::AIR;
+use crate::world::ecs::BlockBroadcastEvent;
 
 /// The most blocks one `/fill` may cover.
 const MAX_BLOCKS: i64 = 32_768;
@@ -181,12 +182,17 @@ pub fn run(ctx: &mut CommandContext<'_>, args: FillArgs) -> CommandResult {
                     continue;
                 };
                 if matches!(mode, Mode::Destroy) {
-                    destroy_block(ctx.world, pos);
+                    destroy_block_with(ctx.world, pos, |world| {
+                        write_block_by_command(world, pos, *AIR, BlockBroadcastEvent::FLAGS);
+                    });
                 }
                 if block_at(ctx.world, (x, y, z)) != Some(new) {
-                    write_block(ctx.world, pos, new, false);
+                    write_block_by_command(ctx.world, pos, new, BlockBroadcastEvent::WRITTEN);
                     written.push(pos);
                     changed += 1;
+                }
+                if matches!(mode, Mode::Destroy) && new == *AIR {
+                    ice_broke(ctx.world, pos, old);
                 }
             }
         }
@@ -210,6 +216,41 @@ mod tests {
     #[test]
     fn enum_covers_the_captured_values() {
         assert_covers::<FillMode>();
+    }
+
+    /// A fill over water changes the block layer only for the viewers, as BDS
+    /// answers `/setblock` there: the client keeps or drops the water itself.
+    #[test]
+    fn a_fill_into_water_sends_no_liquid_layer() {
+        use jolyne::valentine::McpePacketData;
+        let mut h = Harness::new();
+        let player = h.player("Op", true);
+        h.view_chunk(player);
+        for x in 1..=3 {
+            place(&mut h, x, 63, 1, "minecraft:water");
+        }
+        // The water is told in a tick of its own.
+        h.end_tick();
+        h.sent(player);
+        assert!(h.run(player, "/fill 1 63 1 3 63 1 oak_slab").is_success());
+        h.end_tick();
+        let mut slabs = 0;
+        for packet in h.sent(player) {
+            match packet {
+                McpePacketData::UpdateBlockPacket(update) => assert_eq!(update.layer, 0),
+                McpePacketData::UpdateSubChunkBlocksPacket(update) => {
+                    slabs += update.blocks_changed.blocks_changed_standards.len();
+                    assert!(update.blocks_changed.blocks_changed_extras.is_empty());
+                }
+                _ => {}
+            }
+        }
+        assert_eq!(slabs, 3);
+        assert_eq!(
+            crate::server::game::blocks::layer_at(h.world(), IVec3::new(2, 63, 1)),
+            Some(state("minecraft:water")),
+            "the slab keeps the water"
+        );
     }
 
     fn count(h: &mut Harness, min: IVec3, max: IVec3, name: &str) -> usize {
@@ -316,6 +357,99 @@ mod tests {
         assert_eq!(drops(&mut h), [dirt.clone(), dirt]);
     }
 
+    /// A block written twice in a tick, the second time by a fill, ends on the
+    /// clients as the server has it: the tick's own block updates do not bring
+    /// the first one back.
+    #[test]
+    fn no_older_block_reaches_the_client_after_a_fill() {
+        use crate::command::exec::FunctionRegistry;
+        use jolyne::valentine::McpePacketData;
+        use std::collections::HashMap;
+
+        let mut h = Harness::new();
+        let op = h.player("Op", true);
+        h.view_chunk(op);
+        let mut registry = FunctionRegistry::default();
+        registry.insert("twice", "setblock 9 63 9 air\nfill 9 63 9 10 63 9 stone");
+        h.world().insert_resource(registry);
+        // The torch falls when the dirt under it breaks, before it is filled.
+        place(&mut h, 5, 63, 5, "minecraft:dirt");
+        place(&mut h, 5, 64, 5, "minecraft:torch");
+        place(&mut h, 9, 63, 9, "minecraft:dirt");
+        h.server.tick();
+        h.sent(op);
+        assert!(h.run(op, "/fill 5 63 5 5 64 5 stone destroy").is_success());
+        assert!(h.run(op, "/function twice").is_success());
+        h.server.tick();
+        // What the client shows: the last block it was sent for each place.
+        let mut shown = HashMap::new();
+        for packet in h.sent(op) {
+            match packet {
+                McpePacketData::UpdateBlockPacket(p) if p.layer == 0 => {
+                    let pos = p.block_position;
+                    shown.insert((pos.x, pos.y, pos.z), p.block_runtime_id);
+                }
+                McpePacketData::UpdateSubChunkBlocksPacket(p) => {
+                    for b in p.blocks_changed.blocks_changed_standards {
+                        shown.insert((b.pos.x, b.pos.y, b.pos.z), b.runtime_id);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let stone = crate::server::game::types::block_network_ids(h.world())
+            .to_wire(state("minecraft:stone"));
+        for pos in [(5, 63, 5), (5, 64, 5), (9, 63, 9), (10, 63, 9)] {
+            assert_eq!(block(&mut h, pos.0, pos.1, pos.2), state("minecraft:stone"));
+            assert_eq!(shown.get(&pos), Some(&stone), "{pos:?}");
+        }
+    }
+
+    /// Blocks filled into water are sent without the liquid layer, as BDS
+    /// sends them (`tools/bds-sweep/scripts/liquid-layer-writes.txt`), and
+    /// the tick's own block updates do not repeat them.
+    #[test]
+    fn fills_into_water_send_the_block_layer_once() {
+        use crate::world::ecs::BlockBroadcastEvent;
+        use bevy_ecs::message::Messages;
+        use bevy_ecs::system::RunSystemOnce;
+        use jolyne::valentine::McpePacketData;
+        let mut h = Harness::new();
+        let op = h.player("Op", true);
+        h.view_chunk(op);
+        let flush = |h: &mut Harness| {
+            let world = h.world();
+            world
+                .run_system_once(crate::server::broadcast::broadcast_block_updates)
+                .unwrap();
+            // A system run once reads every message still there.
+            world
+                .resource_mut::<Messages<BlockBroadcastEvent>>()
+                .clear();
+            h.sent(op)
+                .into_iter()
+                .filter_map(|packet| match packet {
+                    McpePacketData::UpdateSubChunkBlocksPacket(p) => Some((
+                        p.blocks_changed.blocks_changed_standards.len(),
+                        p.blocks_changed.blocks_changed_extras.len(),
+                    )),
+                    McpePacketData::UpdateBlockPacket(p) => Some((1, p.layer as usize)),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        place(&mut h, 1, 63, 1, "minecraft:water");
+        place(&mut h, 2, 63, 1, "minecraft:water");
+        flush(&mut h);
+        assert!(h.run(op, "/fill 1 63 1 2 63 1 oak_slab").is_success());
+        assert_eq!(flush(&mut h), [(2, 0)]);
+        assert_eq!(
+            crate::server::game::blocks::layer_at(h.world(), IVec3::new(1, 63, 1)),
+            Some(state("minecraft:water")),
+            "the slab keeps the water"
+        );
+    }
+
     #[test]
     fn outline_then_replace_count_the_changed_blocks_like_bds() {
         let mut h = Harness::new();
@@ -339,12 +473,33 @@ mod tests {
 /// (`crates/bds-extractor/captures/1.26.51/operator-commands`).
 #[cfg(test)]
 mod bds_capture {
-    use crate::command::exec::evidence::Replay;
+    use crate::command::exec::evidence::{Replay, assert_same_packets};
     use crate::command::exec::setblock::tests::drops;
 
     #[test]
     fn fill_matches_the_bds_capture() {
         Replay::new().assert_segment("fill", &[]);
+    }
+
+    /// The blocks a fill changes, with their flags and order: one packet per
+    /// subchunk, an `UpdateBlock` for a single block.
+    #[test]
+    fn fills_send_the_blocks_bds_sends() {
+        let mut replay = Replay::new();
+        replay.h.view_chunk(replay.player);
+        let steps = replay.segment_in_ticks("fill");
+        assert_same_packets(&steps, &["UpdateSubChunkBlocksPacket"], &[]);
+        // During the excepted line a random tick changed a block far below.
+        assert_same_packets(
+            &steps,
+            &["UpdateBlockPacket"],
+            &["/fill 0 200 12 1 200 12 air"],
+        );
+        let batches = steps
+            .iter()
+            .map(|step| step.sent_named("UpdateSubChunkBlocksPacket").len())
+            .sum::<usize>();
+        assert_eq!(batches, 8);
     }
 
     /// The capture ran with `doTileDrops` off. BDS sent no item actor for the

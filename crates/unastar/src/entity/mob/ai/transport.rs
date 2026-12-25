@@ -1,0 +1,463 @@
+//! `minecraft:behavior.transport_items`: a copper golem carries items from
+//! copper chests to other chests.
+//!
+//! With an empty hand it walks to a container of its source types, with an
+//! item to one of its destination types, nearest first. Beside one that it
+//! sees and that nobody else looks into, it opens the lid and looks in for
+//! `interaction_time`; then it takes up to `max_stack_size` of the first
+//! stack, or puts in what `place_strategy` lets it. A container that gave or
+//! took nothing, or that it cannot get to, is not tried again until the mob
+//! has moved something or, after `max_visited_containers` of them or when none
+//! is left, rested for `idle_cooldown`.
+//!
+//! What a visit will come to shows when it begins
+//! (`minecraft:transport_items.start_take_succeed` and its like, which the
+//! definition turns into the `chest_interaction` property); the items move
+//! when it ends, whatever is in the container by then
+//! (`server::game::containers::golem`), and
+//! `minecraft:transport_items.stop_interaction` follows. A mob that is
+//! interrupted, dies or unloads closes the lid and has moved nothing.
+//!
+//! Provisional: the reach beside a container (Minecraft Wiki: one block above
+//! the mob to two below it), that a double chest counts twice, and the bounds.
+//!
+//! **Cost.** A search reads the block actors of the chunks in reach, once a
+//! container; a mob looks for one way every [`SEARCH_TICKS`], and mobs loaded
+//! together take turns.
+
+use bevy_ecs::prelude::*;
+use glam::{DVec3, IVec3};
+use rand::Rng;
+
+use super::goals::GoalContext;
+use super::sensing::{Sight, first_hit};
+use super::turns::next_turn;
+use crate::ecs::TickCounter;
+use crate::entity::mob::components::copper_golem::TransportItemsGoal;
+use crate::entity::mob::components::{SelfEvent, carry::CarryBlocks};
+use crate::entity::mob::constants::{GO_HOME_LEG, PICKUP_HEAD_TURN};
+use crate::entity::mob::events::fire_named;
+use crate::entity::mob::gear::{GearSlot, MobEquipment, mainhand, put_in_slot};
+use crate::entity::mob::state::Dead;
+use crate::entity::systems::BlockSource;
+use crate::entity::systems::physics::collides_with_blocks;
+use crate::registry::collision::Aabb;
+use crate::server::game::containers::golem as chests;
+
+/// Ticks between two searches for a way: a bound on the work.
+const SEARCH_TICKS: u64 = 5;
+/// The end of a rest is spread over so many ticks, a multiple of
+/// [`SEARCH_TICKS`]: mobs loaded together do not all search at once.
+const SPREAD_TICKS: u64 = 20;
+/// The mob reaches a container from this far along the ground, from its feet
+/// to the container's middle.
+const TOUCH: f64 = 1.6;
+/// Where it may stand beside a container: how far its feet are above the
+/// container's bottom, best first.
+const STANDS: [i32; 4] = [0, -1, 1, 2];
+const SIDES: [IVec3; 4] = [IVec3::X, IVec3::NEG_X, IVec3::Z, IVec3::NEG_Z];
+/// A path search does not reach as far as the goal looks: a long way is walked
+/// in legs, at most so many of them.
+const MOST_LEGS: u32 = 8;
+/// Ticks it waits for another to leave a container before it gives up on it.
+const PATIENCE_TICKS: u64 = 200;
+
+/// Where the goal stands.
+#[derive(Debug, Default)]
+pub struct TransportState {
+    chest: Option<IVec3>,
+    /// The next place beside `chest` to look for a way to.
+    stand: usize,
+    /// No search before this tick; `None` until the goal first runs.
+    ready: Option<u64>,
+    /// Beside the container since this tick.
+    arrived: Option<u64>,
+    /// Ways searched since it set out.
+    legs: u32,
+}
+
+/// The containers a mob tried in vain since it last moved something.
+#[derive(Component, Debug, Clone, Default)]
+#[component(storage = "SparseSet")]
+pub struct TriedChests(Vec<IVec3>);
+
+/// The mob looks into the container at `chest`.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+#[component(storage = "SparseSet")]
+pub struct ChestVisit {
+    chest: IVec3,
+    lid: IVec3,
+    until: u64,
+}
+
+#[cfg(test)]
+impl ChestVisit {
+    pub fn chest(&self) -> IVec3 {
+        self.chest
+    }
+}
+
+/// What the goal asks of the world.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TransportWork {
+    /// Look into the container, unless another does.
+    Open(IVec3),
+    /// The container is no use.
+    GiveUp(IVec3),
+    /// Start over with every container.
+    Forget,
+    /// Stop looking in.
+    Leave,
+}
+
+impl GoalContext<'_> {
+    /// The containers the mob goes to now: its sources with an empty hand.
+    fn wanted_chests<'g>(&self, goal: &'g TransportItemsGoal) -> &'g CarryBlocks {
+        if mainhand(self.world, self.entity).is_none() {
+            &goal.sources
+        } else {
+            &goal.destinations
+        }
+    }
+
+    /// Whether the block at `chest` is still a container the mob goes to.
+    fn wants_chest(&self, goal: &TransportItemsGoal, chest: IVec3) -> bool {
+        self.world
+            .block_at(chest)
+            .is_some_and(|state| self.wanted_chests(goal).contains(state))
+    }
+
+    /// A container not tried yet.
+    fn next_chest(&mut self, goal: &TransportItemsGoal) -> Option<IVec3> {
+        let tried = self.config::<TriedChests>();
+        let blocks = self.wanted_chests(goal);
+        let mut found = chests::near(self.world, self.body.feet, goal.reach, |state| {
+            blocks.contains(state)
+        });
+        found.retain(|chest| tried.is_none_or(|tried| !tried.0.contains(chest)));
+        if !goal.nearest {
+            return (!found.is_empty()).then(|| found[self.rng.gen_range(0..found.len())]);
+        }
+        let away = |chest: &IVec3| {
+            (chest.as_dvec3() + DVec3::new(0.5, 0.0, 0.5)).distance_squared(self.body.feet)
+        };
+        found.into_iter().min_by(|a, b| {
+            away(a)
+                .total_cmp(&away(b))
+                .then_with(|| a.to_array().cmp(&b.to_array()))
+        })
+    }
+
+    /// The places beside `chest` with room for the mob and ground under it,
+    /// nearest first.
+    fn stands_beside(&self, chest: IVec3) -> Vec<DVec3> {
+        let (width, height) = (self.body.width, self.body.height);
+        let free = |feet: DVec3, height: f64| {
+            !collides_with_blocks(self.world, Aabb::from_feet(feet, width, height))
+        };
+        let mut places: Vec<DVec3> = SIDES
+            .iter()
+            .filter_map(|side| {
+                STANDS.iter().find_map(|up| {
+                    let cell = chest + *side + IVec3::Y * *up;
+                    let feet = cell.as_dvec3() + DVec3::new(0.5, 0.0, 0.5);
+                    let stands = free(feet, height) && !free(feet - DVec3::Y * 0.1, 0.05);
+                    stands.then_some(feet)
+                })
+            })
+            .collect();
+        places.sort_by(|a, b| {
+            let away = |place: &DVec3| place.distance_squared(self.body.feet);
+            away(a).total_cmp(&away(b))
+        });
+        places
+    }
+
+    fn within_reach_of(&self, chest: IVec3) -> bool {
+        let to = chest.as_dvec3() + DVec3::new(0.5, 0.0, 0.5) - self.body.feet;
+        to.with_y(0.0).length() <= TOUCH && (-2.0..=1.5).contains(&to.y)
+    }
+
+    fn sees_chest(&self, chest: IVec3) -> bool {
+        let centre = chest.as_dvec3() + DVec3::splat(0.5);
+        first_hit(self.world, self.eye(), centre) == Sight::Block(chest)
+    }
+
+    pub(super) fn transport_can_start(&mut self) -> bool {
+        let Some(goal) = self.config::<TransportItemsGoal>() else {
+            return false;
+        };
+        let rested = |rest: u64| next_turn(self.world, self.entity, self.tick + rest, SPREAD_TICKS);
+        let (first, again) = (rested(goal.initial_cooldown), rested(goal.idle_cooldown));
+        let ready = *self.states.transport.ready.get_or_insert(first);
+        if self.tick < ready || !self.body.on_ground {
+            return false;
+        }
+        self.states.transport.ready = Some(next_turn(
+            self.world,
+            self.entity,
+            self.tick + 1,
+            SEARCH_TICKS,
+        ));
+        let tried = self
+            .config::<TriedChests>()
+            .map_or(0, |tried| tried.0.len());
+        let known = self
+            .states
+            .transport
+            .chest
+            .filter(|chest| self.wants_chest(goal, *chest));
+        let next = known.or_else(|| {
+            self.states.transport.stand = 0;
+            (tried < goal.most_visited)
+                .then(|| self.next_chest(goal))
+                .flatten()
+        });
+        self.states.transport.chest = next;
+        let Some(chest) = next else {
+            self.states.transport.ready = Some(again);
+            self.effects.transport.push(TransportWork::Forget);
+            return false;
+        };
+        if self.within_reach_of(chest) && self.sees_chest(chest) {
+            self.states.staging.clear();
+            return true;
+        }
+        let place = self
+            .stands_beside(chest)
+            .get(self.states.transport.stand)
+            .copied();
+        self.states.transport.stand += 1;
+        match place {
+            Some(place) => self.path_a_leg(place),
+            None => {
+                self.give_up_on(chest);
+                false
+            }
+        }
+    }
+
+    /// Search the way to `place`, or its next leg.
+    fn path_a_leg(&mut self, place: DVec3) -> bool {
+        let way = place - self.body.feet;
+        if way.length() <= GO_HOME_LEG {
+            self.path_to(place)
+        } else {
+            self.path_toward(self.body.feet + way.normalize() * GO_HOME_LEG)
+        }
+    }
+
+    fn give_up_on(&mut self, chest: IVec3) {
+        self.states.transport.chest = None;
+        self.effects.transport.push(TransportWork::GiveUp(chest));
+    }
+
+    pub(super) fn transport_start(&mut self) {
+        self.states.transport.arrived = None;
+        self.states.transport.legs = 0;
+        if self.states.staging.waypoints.is_empty() {
+            self.nav.stop(self.movement);
+        } else {
+            self.follow_staged(1.0);
+        }
+    }
+
+    pub(super) fn transport_can_continue(&mut self) -> bool {
+        let Some(goal) = self.config::<TransportItemsGoal>() else {
+            return false;
+        };
+        self.config::<ChestVisit>().is_some()
+            || self
+                .states
+                .transport
+                .chest
+                .is_some_and(|chest| self.wants_chest(goal, chest))
+    }
+
+    pub(super) fn transport_tick(&mut self) {
+        let Some(chest) = self
+            .config::<ChestVisit>()
+            .map(|visit| visit.chest)
+            .or(self.states.transport.chest)
+        else {
+            return;
+        };
+        let centre = chest.as_dvec3() + DVec3::splat(0.5);
+        if self.config::<ChestVisit>().is_some() {
+            // The visit ends by itself (`tick_visits`).
+            self.look.look_at(centre, PICKUP_HEAD_TURN);
+            self.states.transport.chest = None;
+            return;
+        }
+        if self.within_reach_of(chest) && self.body.on_ground {
+            self.nav.stop(self.movement);
+            self.look.look_at(centre, PICKUP_HEAD_TURN);
+            let since = *self.states.transport.arrived.get_or_insert(self.tick);
+            if !self.sees_chest(chest) || self.tick - since > PATIENCE_TICKS {
+                self.give_up_on(chest);
+            } else {
+                self.effects.transport.push(TransportWork::Open(chest));
+            }
+        } else if self.nav.is_done() {
+            // A leg of the way ended, or somebody pushed it away.
+            self.states.transport.legs += 1;
+            let place = self.stands_beside(chest).first().copied();
+            if self.states.transport.legs <= MOST_LEGS
+                && place.is_some_and(|place| self.path_a_leg(place))
+            {
+                self.follow_staged(1.0);
+            } else {
+                self.give_up_on(chest);
+            }
+        }
+    }
+
+    pub(super) fn transport_stop(&mut self) {
+        self.nav.stop(self.movement);
+        self.states.transport.chest = None;
+        self.states.transport.stand = 0;
+        if self.config::<ChestVisit>().is_some() {
+            self.effects.transport.push(TransportWork::Leave);
+        }
+    }
+}
+
+fn fire(world: &mut World, mob: Entity, event: &str) {
+    let event = SelfEvent(format!("minecraft:transport_items.{event}").into());
+    fire_named(world, mob, &event, None, "transport_items");
+}
+
+/// `mob` was restored: a visit it was saved in is over, so it no longer shows
+/// one.
+pub fn restored(world: &mut World, mob: Entity) {
+    if world.get::<TransportItemsGoal>(mob).is_some() {
+        fire(world, mob, "stop_interaction");
+    }
+}
+
+/// Do what a transport goal asked for.
+pub fn finish(world: &mut World, mob: Entity, work: TransportWork) {
+    match work {
+        TransportWork::Open(chest) => open(world, mob, chest),
+        TransportWork::GiveUp(chest) => {
+            let mut mob = world.entity_mut(mob);
+            let mut tried = mob.take::<TriedChests>().unwrap_or_default();
+            tried.0.push(chest);
+            mob.insert(tried);
+        }
+        TransportWork::Forget => {
+            world.entity_mut(mob).remove::<TriedChests>();
+        }
+        TransportWork::Leave => leave(world, mob),
+    }
+}
+
+/// `mob` begins to look into the container at `chest`, unless another does.
+fn open(world: &mut World, mob: Entity, chest: IVec3) {
+    let Some(goal) = world.get::<TransportItemsGoal>(mob).cloned() else {
+        return;
+    };
+    if world.get::<ChestVisit>(mob).is_some()
+        || world.get::<Dead>(mob).is_some()
+        || !goal.shares && chests::in_use(world, chest, mob)
+    {
+        return;
+    }
+    let Some(lid) = chests::look_in(world, chest, mob) else {
+        return;
+    };
+    let until = world.resource::<TickCounter>().current + goal.visit;
+    world
+        .entity_mut(mob)
+        .insert(ChestVisit { chest, lid, until });
+    let event = match mainhand(world, mob).cloned() {
+        None if chests::holds_any(world, chest) => "start_take_succeed",
+        None => "start_take_fail",
+        Some(held) if chests::takes(world, chest, &held, goal.place) => "start_place_succeed",
+        Some(_) => "start_place_fail",
+    };
+    fire(world, mob, event);
+}
+
+/// `mob` stops looking into a container.
+fn leave(world: &mut World, mob: Entity) {
+    let Some(visit) = world.entity_mut(mob).take::<ChestVisit>() else {
+        return;
+    };
+    chests::look_away(world, visit.lid, mob);
+    if world.get::<Dead>(mob).is_none() {
+        fire(world, mob, "stop_interaction");
+    }
+}
+
+/// Move the items of a visit that ends. Whether any moved.
+fn transfer(world: &mut World, mob: Entity, chest: IVec3) -> bool {
+    let Some(goal) = world.get::<TransportItemsGoal>(mob).cloned() else {
+        return false;
+    };
+    let source = mainhand(world, mob).is_none();
+    let blocks = if source {
+        &goal.sources
+    } else {
+        &goal.destinations
+    };
+    if !world
+        .block_at(chest)
+        .is_some_and(|state| blocks.contains(state))
+    {
+        return false;
+    }
+    if source {
+        let Some(stack) = chests::take(world, chest, goal.most) else {
+            return false;
+        };
+        put_in_slot(world, mob, GearSlot::Mainhand, stack);
+        return true;
+    }
+    let Some(held) = world
+        .get_mut::<MobEquipment>(mob)
+        .map(|mut gear| gear.take(GearSlot::Mainhand).stack)
+    else {
+        return false;
+    };
+    let count = held.count;
+    let rest = chests::put(world, chest, held, goal.place);
+    let moved = rest.count < count;
+    if !rest.is_empty() {
+        put_in_slot(world, mob, GearSlot::Mainhand, rest);
+    }
+    moved
+}
+
+/// System (exclusive): end the visits that are over, and close the containers
+/// of mobs that are gone.
+pub fn tick_visits(
+    world: &mut World,
+    visits: &mut QueryState<(Entity, &ChestVisit), Without<Dead>>,
+    mut over: Local<Vec<(Entity, IVec3)>>,
+) {
+    let now = world.resource::<TickCounter>().current;
+    over.extend(
+        visits
+            .iter(world)
+            .filter(|(_, visit)| now >= visit.until)
+            .map(|(mob, visit)| (mob, visit.chest)),
+    );
+    for (mob, chest) in over.drain(..) {
+        let work = if transfer(world, mob, chest) {
+            TransportWork::Forget
+        } else {
+            TransportWork::GiveUp(chest)
+        };
+        finish(world, mob, work);
+        leave(world, mob);
+    }
+    for (lid, mob) in chests::lookers(world) {
+        let there = world
+            .get::<ChestVisit>(mob)
+            .is_some_and(|visit| visit.lid == lid);
+        if !there || world.get::<Dead>(mob).is_some() {
+            chests::look_away(world, lid, mob);
+        }
+    }
+}

@@ -7,9 +7,11 @@
 //! - `Emote` for the sender itself reaches the other players with the
 //!   server-side flag (1) added; `EmoteList` reaches them unchanged; neither
 //!   is echoed to the sender.
+//! - `ClientCacheStatus` says whether the client keeps a blob cache; one that
+//!   does is sent chunks by the ids of their blobs ([`BlobCache`]).
 //! - `ClientCacheBlobStatus` is answered with a `ClientCacheMissResponse`
-//!   holding the missing blobs the server has, even when the client claimed
-//!   no blob cache (unastar never has any).
+//!   holding the missing blobs the server told the client of, in the order
+//!   asked for, even when there are none or the client claimed no cache.
 //! - `ServerboundDataDrivenScreenClosed` with a close reason BDS does not know
 //!   ([`DDUI_CLOSE_REASONS`], any case) is a malformed packet: BDS sends a
 //!   terminating `PacketViolationWarning` and closes the connection. A known
@@ -27,23 +29,32 @@
 
 pub mod limits;
 pub mod permissions;
+pub mod screens;
 pub mod settings;
 
-use bevy_ecs::prelude::{Entity, World};
+use std::time::Instant;
+
+use bevy_ecs::prelude::{Entity, QueryState, World};
+use glam::IVec3;
 use jolyne::valentine::types::{
     EnumsActorEvent, EnumsPacketViolationSeverity, EnumsPacketViolationType,
 };
 use jolyne::valentine::{
-    ActorEventPacket, ClientCacheBlobStatusPacket, ClientCacheMissResponsePacket, EmoteListPacket,
-    EmotePacket, McpePacket, McpePacketName, PacketViolationWarningPacket,
-    ServerboundDataDrivenScreenClosedPacket,
+    ActorEventPacket, ClientCacheBlobStatusPacket, ClientCacheMissResponsePacket,
+    ClientCacheStatusPacket, EmoteListPacket, EmotePacket, McpePacket, McpePacketName,
+    PacketViolationWarningPacket, ServerboundDataDrivenScreenClosedPacket,
 };
 use valentine::bedrock::codec::BedrockSized;
 
+use super::block_actors::data_packet;
 use super::item_use::{self, ItemUsing, UseKind};
+use super::liquids::live::{Change, Repeats, batch_packets};
+use super::types::block_network_ids;
 use crate::entity::components::{PlayerSession, RuntimeEntityId};
 use crate::entity::player_life::player_viewers;
 use crate::server::broadcast::players_seeing;
+use crate::world::ecs::blob_cache::Late;
+use crate::world::ecs::{BlobCache, BlockBroadcastEvent, ChunkData, ChunkManager, ChunkNetCache};
 
 /// The `Emote` flag BDS adds to every emote it relays (server side).
 pub const EMOTE_FLAG_SERVER: u8 = 1;
@@ -169,17 +180,157 @@ pub fn relay_eating(world: &mut World, player: Entity, event: &ActorEventPacket)
     }
 }
 
-/// Answers a blob status: the server keeps no blob cache, so no blob is
-/// ever missing on its side and the response is empty.
-pub fn answer_blob_status(world: &World, player: Entity, _status: &ClientCacheBlobStatusPacket) {
-    if let Some(session) = world.get::<PlayerSession>(player) {
-        let _ = session.send(
-            ClientCacheMissResponsePacket {
-                missing_blobs: Vec::new(),
-            }
-            .into(),
-        );
+/// A client says whether it keeps a blob cache: from then on it is sent
+/// chunks by the ids of their blobs, or whole again.
+pub fn blob_cache_claimed(world: &mut World, player: Entity, status: &ClientCacheStatusPacket) {
+    let Ok(mut player) = world.get_entity_mut(player) else {
+        return;
+    };
+    if !status.iscachesupported {
+        player.remove::<BlobCache>();
+    } else if !player.contains::<BlobCache>() {
+        player.insert(BlobCache::default());
     }
+}
+
+/// Blob bytes in one miss response; more go into the next. BDS sent 263 KB in
+/// one; a peer drops messages of about 700 KB (see `chunks`).
+const MISS_RESPONSE_BYTES: usize = 512 * 1024;
+
+/// Answers a blob status with the blobs the client is missing. What does not
+/// go out now does in a later tick ([`send_owed_blobs`]).
+pub fn answer_blob_status(world: &mut World, player: Entity, status: &ClientCacheBlobStatusPacket) {
+    let owes = world
+        .get_mut::<BlobCache>(player)
+        .is_some_and(|mut cache| cache.answered(&status.found_ids, &status.missing_ids));
+    if owes {
+        send_owed(world, player);
+    } else if let Some(session) = world.get::<PlayerSession>(player) {
+        let none = ClientCacheMissResponsePacket {
+            missing_blobs: Vec::new(),
+        };
+        let _ = session.send(none.into());
+    }
+}
+
+/// System: the blobs clients asked for, and the changes to them, that did not
+/// fit their queues before.
+pub fn send_owed_blobs(world: &mut World, caches: &mut QueryState<(Entity, &BlobCache)>) {
+    let behind: Vec<Entity> = caches
+        .iter(world)
+        .filter(|(_, cache)| cache.is_behind())
+        .map(|(player, _)| player)
+        .collect();
+    for player in behind {
+        send_owed(world, player);
+    }
+}
+
+/// Send `player` the blobs it is owed, each packet of them followed by what
+/// changed in their sub-chunks since they were offered, until its queue is
+/// full.
+fn send_owed(world: &mut World, player: Entity) {
+    while send_changes(world, player) {
+        let Some(cache) = world.get::<BlobCache>(player) else {
+            return;
+        };
+        let missing_blobs = cache.owed(MISS_RESPONSE_BYTES);
+        let count = missing_blobs.len();
+        let sent = count > 0
+            && world.get::<PlayerSession>(player).is_some_and(|session| {
+                session.send(ClientCacheMissResponsePacket { missing_blobs }.into())
+            });
+        if !sent {
+            return;
+        }
+        if let Some(mut cache) = world.get_mut::<BlobCache>(player) {
+            cache.sent(count, Instant::now());
+        }
+    }
+}
+
+/// Send `player` what changed in the sub-chunks whose blobs it was just sent.
+/// `false` when its queue is full before that is done; the next call goes on
+/// where this one stopped.
+fn send_changes(world: &mut World, player: Entity) -> bool {
+    while let Some(late) = world
+        .get::<BlobCache>(player)
+        .and_then(BlobCache::late)
+        .cloned()
+    {
+        let packets = changes_since(world, &late);
+        let Some(session) = world.get::<PlayerSession>(player) else {
+            return false;
+        };
+        let total = packets.len();
+        let mut sent = late.sent_of(total);
+        for packet in packets.into_iter().skip(sent) {
+            if !session.send(packet) {
+                break;
+            }
+            sent += 1;
+        }
+        let done = sent == total || late.is_over(Instant::now());
+        let Some(mut cache) = world.get_mut::<BlobCache>(player) else {
+            return false;
+        };
+        if !done {
+            cache.partly_caught_up(sent, total);
+            return false;
+        }
+        cache.caught_up();
+    }
+    true
+}
+
+/// The blocks of both layers and the block actors of a sub-chunk that are not
+/// as the blob has them.
+fn changes_since(world: &World, late: &Late) -> Vec<McpePacket> {
+    let [x, y, z] = late.place;
+    let Some(chunk) = world
+        .get_resource::<ChunkManager>()
+        .and_then(|chunks| chunks.get_by_coords(x, z))
+    else {
+        return Vec::new();
+    };
+    let Some(data) = world.get::<ChunkData>(chunk) else {
+        return Vec::new();
+    };
+    let unchanged = world
+        .get::<ChunkNetCache>(chunk)
+        .is_some_and(|encoded| encoded.still_is(&data.inner, y, late.blob.id));
+    if unchanged {
+        return Vec::new();
+    }
+    let ids = block_network_ids(world);
+    let changes = match data.inner.changes_since(y, ids, &late.blob.data) {
+        Ok(changes) => changes,
+        Err(error) => {
+            tracing::error!(place = ?late.place, %error, "a blob of ours did not decode");
+            return Vec::new();
+        }
+    };
+    let blocks: Vec<Change> = changes
+        .blocks
+        .iter()
+        .map(|&(pos, layer, state)| Change {
+            pos: IVec3::from_array(pos),
+            layer: u32::from(layer),
+            state,
+            flags: BlockBroadcastEvent::FLAGS,
+            sync: None,
+        })
+        .collect();
+    batch_packets(&blocks, Repeats::Merged, |state| ids.to_wire(state))
+        .into_iter()
+        .map(|(_, packet)| packet)
+        .chain(
+            changes
+                .actors
+                .iter()
+                .map(|actor| data_packet(IVec3::from_array(actor.position()), actor)),
+        )
+        .collect()
 }
 
 /// The violation BDS sends for an unknown close reason (without BDS's

@@ -4,8 +4,10 @@
 use super::*;
 use crate::entity::definition::metadata::EntityMetadata;
 
-const WATER_MOBS: [&str; 6] = [
+const WATER_MOBS: [&str; 8] = [
     "minecraft:cod",
+    "minecraft:dolphin",
+    "minecraft:nautilus",
     "minecraft:salmon",
     "minecraft:tropicalfish",
     "minecraft:pufferfish",
@@ -33,7 +35,7 @@ fn sea(
 }
 
 /// Set whole layers of every chunk.
-fn fill(world: &mut World, layers: std::ops::RangeInclusive<i16>, state: u32) {
+pub(super) fn fill(world: &mut World, layers: std::ops::RangeInclusive<i16>, state: u32) {
     let mut chunks = world.query::<&mut ChunkData>();
     for mut chunk in chunks.iter_mut(world) {
         for y in layers.clone() {
@@ -110,8 +112,11 @@ fn a_cool_sea_spawns_schools_of_cod_and_salmon_and_squids() {
     let (mut server, mut rx) = sea("minecraft:ocean", 6, 6, 11);
     let sizes = herd_sizes(&server);
     let herds = herds(&mut server, &mut rx, 1500);
+    let mut found = kinds(&herds);
+    // Rare here: see the dolphins' own test.
+    found.remove("minecraft:dolphin");
     assert_eq!(
-        kinds(&herds),
+        found,
         ["minecraft:cod", "minecraft:salmon", "minecraft:squid"].into()
     );
     let eye = DVec3::new(
@@ -126,7 +131,8 @@ fn a_cool_sea_spawns_schools_of_cod_and_salmon_and_squids() {
         assert_eq!(herd.feet.y, f64::from(GROUND_Y + 1), "{id}");
         assert!(herd.surface, "{id}");
         let distance = herd.feet.distance(eye);
-        if id != "minecraft:squid" {
+        // The squid's and the dolphin's rules name no distance.
+        if !["minecraft:squid", "minecraft:dolphin"].contains(&id.as_str()) {
             assert!((11.0..=33.0).contains(&distance), "{id} at {distance}");
         }
     }
@@ -138,12 +144,35 @@ fn a_cool_sea_spawns_schools_of_cod_and_salmon_and_squids() {
     );
 }
 
+/// The drowned's spawn rule for the ocean: groups under water in the dark,
+/// none on peaceful.
+#[test]
+fn a_night_sea_spawns_groups_of_drowned_unless_it_is_peaceful() {
+    for (difficulty, spawns) in [(Difficulty::Easy, true), (Difficulty::Peaceful, false)] {
+        let (mut server, mut rx) = sea("minecraft:ocean", 4, 6, 14);
+        let world = server.ecs.world_mut();
+        *world.resource_mut::<Difficulty>() = difficulty;
+        world.resource_mut::<WorldTime>().ticks = MIDNIGHT;
+        let mut groups = herds(&mut server, &mut rx, 400);
+        groups.retain(|herd| herd.identifier == "minecraft:drowned");
+        assert_eq!(!groups.is_empty(), spawns, "{difficulty:?}");
+        for group in &groups {
+            assert!((1..=4).contains(&group.looks.len()));
+            assert_eq!(group.feet.y, f64::from(GROUND_Y + 1), "on the sea floor");
+        }
+        let largest = groups.iter().map(|group| group.looks.len()).max();
+        assert!(!spawns || largest >= Some(2), "{largest:?}");
+    }
+}
+
 #[test]
 fn a_warm_sea_spawns_tropical_fish_that_look_alike_and_pufferfish() {
     let (mut server, mut rx) = sea("minecraft:warm_ocean", 6, 6, 12);
     let herds = herds(&mut server, &mut rx, 1500);
+    let mut found = kinds(&herds);
+    found.remove("minecraft:dolphin");
     assert_eq!(
-        kinds(&herds),
+        found,
         [
             "minecraft:pufferfish",
             "minecraft:squid",
@@ -225,4 +254,136 @@ fn a_full_sea_spawns_no_more_fish() {
         peak = peak.max(cod);
     }
     assert!(peak >= 4, "at most {peak} cod at a time");
+}
+
+/// Herds of `wanted` until there are `enough`, for at most `ticks` ticks.
+fn herds_of(
+    server: &mut GameServer,
+    rx: &mut mpsc::Receiver<jolyne::valentine::McpePacket>,
+    wanted: &str,
+    enough: usize,
+    ticks: usize,
+) -> Vec<Spawned> {
+    let mut found = Vec::new();
+    for _ in 0..ticks.div_ceil(100) {
+        let fresh = herds(server, rx, 100);
+        found.extend(fresh.into_iter().filter(|herd| herd.identifier == wanted));
+        if found.len() >= enough {
+            break;
+        }
+    }
+    found
+}
+
+/// Dolphins spawn three to five at a time in a sea that is not cold.
+#[test]
+fn dolphins_spawn_in_the_ocean_and_not_in_the_cold() {
+    let (mut server, mut rx) = sea("minecraft:ocean", 6, 6, 21);
+    let pods = herds_of(&mut server, &mut rx, "minecraft:dolphin", 2, 20_000);
+    assert!(!pods.is_empty(), "no dolphin in the ocean");
+    for pod in &pods {
+        assert!((1..=5).contains(&pod.looks.len()), "{}", pod.looks.len());
+        assert_eq!(pod.feet.y, f64::from(GROUND_Y + 1));
+        assert!(pod.surface);
+    }
+    let (mut server, mut rx) = sea("minecraft:cold_ocean", 6, 6, 22);
+    let cold = herds_of(&mut server, &mut rx, "minecraft:dolphin", 1, 3_000);
+    assert!(cold.is_empty());
+}
+
+/// Nautiluses spawn alone on the floor of an ocean between y 38 and 58, not in
+/// a shallow sea.
+#[test]
+fn nautiluses_spawn_deep_in_the_ocean() {
+    let (mut server, mut rx) = sea("minecraft:deep_ocean", 6, 0, 25);
+    let world = server.ecs.world_mut();
+    fill(world, 39..=39, *blocks::STONE);
+    fill(world, 40..=GROUND_Y + 1, *blocks::WATER);
+    let found = herds_of(&mut server, &mut rx, "minecraft:nautilus", 2, 20_000);
+    assert!(!found.is_empty(), "no nautilus in the deep ocean");
+    for herd in &found {
+        assert_eq!((herd.feet.y, herd.looks.len()), (40.0, 1));
+        assert!(herd.surface);
+    }
+    let (mut server, mut rx) = sea("minecraft:deep_ocean", 6, 6, 26);
+    let shallow = herds_of(&mut server, &mut rx, "minecraft:nautilus", 1, 3_000);
+    assert!(shallow.is_empty());
+}
+
+/// A mob without a spawn rule counts toward the cap its definition's
+/// `spawn_category` names; a rule goes before the definition.
+#[test]
+fn a_zombie_nautilus_counts_as_a_monster() {
+    use unastar_data::actor_identifiers::ActorType;
+
+    use crate::entity::spawning::Category;
+    let (server, _rx) = sea("minecraft:deep_ocean", 6, 0, 27);
+    let rules = server.ecs.world().resource::<NaturalSpawnRules>();
+    for (mob, category) in [
+        (ActorType::ZombieNautilus, Some(Category::Monster)),
+        // `water_creature` in its definition, `animal` in its rule.
+        (ActorType::Nautilus, Some(Category::Animal)),
+        (ActorType::IronGolem, None),
+    ] {
+        assert_eq!(rules.category(mob), category, "{mob:?}");
+    }
+}
+
+/// The guardian's rule asks for water and nothing else: it names neither the
+/// surface nor the underground, so the spawn cycle, which always spawns in one
+/// of the two, never draws it. BDS spawns guardians in ocean monuments only.
+#[test]
+fn no_guardian_spawns_outside_a_monument() {
+    let (mut server, mut rx) = sea("minecraft:deep_ocean", 6, 20, 24);
+    let world = server.ecs.world_mut();
+    *world.resource_mut::<Difficulty>() = Difficulty::Normal;
+    let rules = world.resource::<NaturalSpawnRules>();
+    let own: Vec<_> = rules
+        .entries
+        .iter()
+        .filter(|entry| &*entry.identifier == "minecraft:guardian")
+        .collect();
+    assert_eq!(own.len(), 1);
+    assert!(own[0].underwater && !own[0].surface && !own[0].underground);
+    assert_eq!(own[0].blocked, None, "it can spawn");
+    let found = herds_of(&mut server, &mut rx, "minecraft:guardian", 1, 2_000);
+    assert!(found.is_empty());
+}
+
+/// Axolotls spawn underground in the water of a lush cave, over clay. The
+/// herd's young are born with a coat, so none of them is blue.
+#[test]
+fn axolotls_spawn_over_clay_in_lush_caves() {
+    use jolyne::valentine::actor_data_i_ds::VARIANT;
+    let clay = crate::registry::BlockRegistry::vanilla()
+        .default_state_id_by_name("minecraft:clay")
+        .unwrap();
+    for (floor, spawns) in [(clay, true), (*blocks::STONE, false)] {
+        let (mut server, mut rx) = sea("minecraft:lush_caves", 6, 0, 23);
+        let world = server.ecs.world_mut();
+        fill(world, 10..=10, floor);
+        fill(world, 11..=14, *blocks::WATER);
+        fill(world, 15..=15, *blocks::STONE);
+        let ticks = if spawns { 20_000 } else { 3_000 };
+        let mut found = 0;
+        for _ in 0..ticks {
+            tick(&mut server, &mut rx, 1);
+            for (mob, identifier, feet, surface) in mobs(&mut server) {
+                let world = server.ecs.world_mut();
+                if identifier == "minecraft:axolotl" {
+                    found += 1;
+                    assert_eq!((feet.y, surface), (11.0, false));
+                    let metadata = world.get::<EntityMetadata>(mob).unwrap();
+                    let coat =
+                        crate::entity::mob::components::variant::appearance_id(metadata, VARIANT);
+                    assert!((0..=3).contains(&coat.unwrap()), "{coat:?}");
+                }
+                world.despawn(mob);
+            }
+            if found >= 6 {
+                break;
+            }
+        }
+        assert_eq!(found > 0, spawns, "{found} axolotls");
+    }
 }

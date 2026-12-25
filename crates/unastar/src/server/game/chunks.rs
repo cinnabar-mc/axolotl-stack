@@ -13,12 +13,11 @@ use tracing::{debug, trace};
 use super::packet_queues::{ChunkAction, ChunkPacketQueue};
 use super::types::ServerConfigResource;
 use crate::entity::components::{ChunkRadius, PlayerSession};
-use crate::world::SUBCHUNK_COUNT;
-use crate::world::chunk::MIN_Y;
+use crate::world::Chunk;
 use crate::world::ecs::streaming::ENTRY_OVERHEAD;
 use crate::world::ecs::{
-    ChunkData, ChunkLoader, ChunkManager, ChunkNetCache, ChunkViewers, ColumnLoads, EncodedColumn,
-    SendWindow, StreamStats,
+    Blob, BlobCache, ChunkData, ChunkLoader, ChunkManager, ChunkNetCache, ChunkViewers,
+    ColumnLoads, EncodedColumn, SendWindow, StreamStats,
 };
 use jolyne::valentine::types::{
     EnumsSubChunkPacketPayloadHeightMapDataType, EnumsSubChunkPacketPayloadSubChunkRequestResult,
@@ -48,14 +47,28 @@ const SUBCHUNK_ANSWER_ENTRIES: usize = 1024;
 /// sub-chunks of a full [`SendWindow`] and three times the largest request
 /// measured (5000 entries).
 const MAX_ANSWERS_PER_TICK: usize = 16 * 1024;
-const _: () = assert!(MAX_ANSWERS_PER_TICK >= 2 * SendWindow::MAX * SUBCHUNK_COUNT as usize);
+const _: () = assert!(MAX_ANSWERS_PER_TICK >= 2 * SendWindow::MAX * Chunk::SECTIONS);
 
 /// Entries read of every request, also once a player used up its spare
 /// answers of the tick. Until then requests are read whole.
 const ALWAYS_READ_ENTRIES: usize = 1024;
 
-/// The sub-chunk heights of the world.
-const SUBCHUNK_HEIGHTS: Range<i32> = (MIN_Y >> 4)..(MIN_Y >> 4) + SUBCHUNK_COUNT as i32;
+/// What a request must name to be about the world the player is in.
+struct Here {
+    dimension: i32,
+    /// The sub-chunk heights of the dimension.
+    heights: Range<i32>,
+}
+
+impl Here {
+    fn of(chunks: &ChunkManager) -> Self {
+        let build = chunks.build_range();
+        Self {
+            dimension: chunks.dimension(),
+            heights: build.start >> 4..build.end >> 4,
+        }
+    }
+}
 
 /// What one player's requests came to so far this tick.
 struct Tally {
@@ -120,6 +133,7 @@ pub fn apply_chunk_requests(
     mut loaders: Query<&mut ChunkLoader>,
     mut chunk_data_q: Query<(&ChunkData, Option<&mut ChunkNetCache>)>,
     mut chunk_viewers_q: Query<&mut ChunkViewers>,
+    mut blob_caches: Query<&mut BlobCache>,
 ) {
     let _span = tracing::info_span!("apply_chunk_requests", count = queue.0.len()).entered();
     // Requests that wait (an edited column being encoded again, or the
@@ -132,6 +146,7 @@ pub fn apply_chunk_requests(
     // columns (sub-chunk flood capture), and a sub-chunk already waiting is
     // not queued twice. The refusals may overtake that player's earlier
     // waiting requests. What one tick costs is bounded by [`Tally`].
+    let here = Here::of(&chunk_manager);
     let mut deferred = Vec::new();
     let mut tallies: HashMap<Entity, Tally> = HashMap::new();
     for (entity, action) in queue.0.drain(..) {
@@ -148,7 +163,7 @@ pub fn apply_chunk_requests(
             continue;
         }
         let tally = tallies.entry(entity).or_default();
-        let wanted = take_wanted(entity, &mut req, new, tally, &sessions, &mut loaders);
+        let wanted = take_wanted(entity, &here, &mut req, new, tally, &sessions, &mut loaders);
         let rest = if tally.waits {
             first_offsets(&wanted, |_| true)
         } else {
@@ -165,6 +180,7 @@ pub fn apply_chunk_requests(
                 &mut loaders,
                 &mut chunk_data_q,
                 &mut chunk_viewers_q,
+                &mut blob_caches,
             )
         };
         if !rest.is_empty() {
@@ -194,8 +210,10 @@ fn absolute(center: &SubChunkPos, offset: &SubChunkPacketPayloadSubChunkPosOffse
 /// Takes the entries of `req` and returns those in the player's view, with
 /// repeats marked. The others are answered at once: columns outside the view
 /// with `LevelChunkDoesntExist` (BDS 1.26.51 answers a request 1000 columns
-/// away so), heights outside the world with `IndexOutOfBounds`. A player
-/// without a [`ChunkLoader`] sees every column.
+/// away so), heights outside the world with `IndexOutOfBounds`, and all of a
+/// request about another dimension with `WrongDimension`: Mojang's protocol
+/// notes give it to a request that arrives after its player went elsewhere. A
+/// player without a [`ChunkLoader`] sees every column.
 ///
 /// Repeats and refusals past the player's spare answers are dropped. A first
 /// entry in the view is kept, unless it stands past [`ALWAYS_READ_ENTRIES`]
@@ -204,6 +222,7 @@ fn absolute(center: &SubChunkPos, offset: &SubChunkPacketPayloadSubChunkPosOffse
 /// the view and the spare answers, however long a flood's requests are.
 fn take_wanted(
     entity: Entity,
+    here: &Here,
     req: &mut SubChunkRequestPacket,
     new: bool,
     tally: &mut Tally,
@@ -211,8 +230,9 @@ fn take_wanted(
     loaders: &mut Query<&mut ChunkLoader>,
 ) -> Vec<Wanted> {
     use EnumsSubChunkPacketPayloadSubChunkRequestResult::{
-        Indexoutofbounds, Levelchunkdoesntexist,
+        Indexoutofbounds, Levelchunkdoesntexist, Wrongdimension,
     };
+    let elsewhere = req.dimension_type.value != here.dimension;
     let offsets = std::mem::take(&mut req.sub_chunk_position_offset_list);
     let named = offsets.len();
     let mut read = 0;
@@ -225,9 +245,11 @@ fn take_wanted(
         }
         read += 1;
         let pos = absolute(&req.center_pos, &offset);
-        let refusal = if loader.is_some_and(|loader| !loader.in_view((pos[0], pos[2]))) {
+        let refusal = if elsewhere {
+            Some(Wrongdimension)
+        } else if loader.is_some_and(|loader| !loader.in_view((pos[0], pos[2]))) {
             Some(Levelchunkdoesntexist)
-        } else if !SUBCHUNK_HEIGHTS.contains(&pos[1]) {
+        } else if !here.heights.contains(&pos[1]) {
             Some(Indexoutofbounds)
         } else {
             None
@@ -261,7 +283,7 @@ fn take_wanted(
                 .window_mut()
                 .answered(refused.len() * ENTRY_OVERHEAD, Instant::now());
         }
-        send_answer(session, req, refused);
+        send_answer(session, req, refused, None);
     }
     wanted
 }
@@ -279,15 +301,48 @@ fn first_offsets(
         .collect()
 }
 
-/// Sends `entries` as answers to `req`.
+/// Whether `entries`, sub-chunks around `center`, may be sent by the ids of
+/// their blobs, which `cache` then remembers. An answer without terrain names
+/// none.
+fn by_id(
+    center: &SubChunkPos,
+    entries: &[SubChunkPacketPayloadSubChunkPacketData],
+    cache: &mut BlobCache,
+) -> bool {
+    let blobs: Vec<(Blob, [i32; 3])> = entries
+        .iter()
+        .filter_map(|entry| {
+            let blob = Blob {
+                id: entry.blob_id?,
+                data: entry.serialized_sub_chunk.clone()?,
+            };
+            Some((blob, absolute(center, &entry.sub_chunk_pos_offset)))
+        })
+        .collect();
+    !blobs.is_empty() && cache.offer_sub_chunks(&blobs, Instant::now())
+}
+
+/// Sends `entries` as answers to `req`: the terrain itself or, to a client
+/// with a blob cache that has room for it, its ids.
 fn send_answer(
     session: &PlayerSession,
     req: &SubChunkRequestPacket,
     entries: Vec<SubChunkPacketPayloadSubChunkPacketData>,
+    mut cache: Option<&mut BlobCache>,
 ) {
-    for sub_chunk_data in split_answer(entries) {
+    for mut sub_chunk_data in split_answer(entries) {
+        let cache_enabled = cache
+            .as_deref_mut()
+            .is_some_and(|cache| by_id(&req.center_pos, &sub_chunk_data, cache));
+        for entry in &mut sub_chunk_data {
+            if !cache_enabled {
+                entry.blob_id = None;
+            } else if entry.blob_id.is_some() {
+                entry.serialized_sub_chunk = Some(bytes::Bytes::new());
+            }
+        }
         let answer = SubChunkPacket {
-            cache_enabled: false,
+            cache_enabled,
             dimension_type: req.dimension_type.clone(),
             center_pos: req.center_pos.clone(),
             sub_chunk_data,
@@ -363,6 +418,7 @@ fn handle_subchunk_request(
     loaders: &mut Query<&mut ChunkLoader>,
     chunk_data_q: &mut Query<(&ChunkData, Option<&mut ChunkNetCache>)>,
     chunk_viewers_q: &mut Query<&mut ChunkViewers>,
+    blob_caches: &mut Query<&mut BlobCache>,
 ) -> Vec<SubChunkPacketPayloadSubChunkPosOffset> {
     if wanted.is_empty() {
         return Vec::new();
@@ -477,7 +533,8 @@ fn handle_subchunk_request(
     }
 
     if let Ok(session) = sessions.get(entity) {
-        send_answer(session, req, entries);
+        let mut cache = blob_caches.get_mut(entity).ok();
+        send_answer(session, req, entries, cache.as_deref_mut());
     }
     stats.answered.record(started.elapsed());
     first_offsets(wanted, |column| !answering.contains(&column))
@@ -515,7 +572,7 @@ fn split_answer(
                 column_of(next) != column,
             ),
         };
-        if last && (whole || run >= usize::from(SUBCHUNK_COUNT)) {
+        if last && (whole || run >= Chunk::SECTIONS) {
             packets.push(std::mem::take(&mut packet));
             packet_bytes = 0;
             run = 0;
@@ -760,7 +817,7 @@ mod tests {
             let packets = split_answer(entries);
             assert_eq!(packets.iter().map(Vec::len).sum::<usize>(), 5000);
             for packet in &packets {
-                let most = SUBCHUNK_ANSWER_ENTRIES + usize::from(SUBCHUNK_COUNT);
+                let most = SUBCHUNK_ANSWER_ENTRIES + Chunk::SECTIONS;
                 assert!(packet.len() < most, "{} of {columns} columns", packet.len());
             }
         }
@@ -850,7 +907,7 @@ mod tests {
                 };
                 let entries = answer.sub_chunk_data.len();
                 assert!(
-                    entries < SUBCHUNK_ANSWER_ENTRIES + usize::from(SUBCHUNK_COUNT),
+                    entries < SUBCHUNK_ANSWER_ENTRIES + Chunk::SECTIONS,
                     "{entries} entries in one packet"
                 );
                 answers.extend(answer.sub_chunk_data.iter().map(|entry| {
@@ -1063,6 +1120,32 @@ mod tests {
         }
     }
 
+    /// What is asked about a dimension the player is not in is refused as
+    /// that, whatever it names, and waits for nothing.
+    #[test]
+    fn requests_about_another_dimension_are_refused_whole() {
+        let mut client = Flooded::new(4);
+        client.stall(true);
+        let mut request = flood([0, -4, 0], 1024);
+        for dimension in [1, 2, -1, i32::MAX] {
+            request.dimension_type.value = dimension;
+            client.ask([request.clone()]);
+            let answers = client.tick();
+            assert_eq!(answers.len(), 1024, "{dimension}");
+            assert!(
+                answers
+                    .iter()
+                    .all(|(_, result)| *result == RequestResult::Wrongdimension),
+                "{dimension}"
+            );
+            assert!(client.waiting().is_empty(), "{dimension}");
+        }
+        request.dimension_type.value = 0;
+        client.ask([request]);
+        client.tick();
+        assert!(!client.waiting().is_empty(), "its own dimension's terrain");
+    }
+
     /// Columns at distances whose square wraps or overflows an `i32` are far
     /// away, not in view.
     #[test]
@@ -1099,7 +1182,7 @@ mod tests {
         for x in -reach..=reach {
             let mut row = flood([0, -4, 0], 0);
             for z in (-reach..=reach).filter(|z| x * x + z * z <= reach * reach) {
-                for y in 0..i32::from(SUBCHUNK_COUNT) {
+                for y in 0..Chunk::SECTIONS as i32 {
                     row.sub_chunk_position_offset_list.push(
                         SubChunkPacketPayloadSubChunkPosOffset {
                             subchunk_offset_x: x as i8,

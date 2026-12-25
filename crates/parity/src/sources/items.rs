@@ -14,6 +14,14 @@ use unastar_data::{actor_definitions, actor_identifiers, blocks, equipment, fuel
 
 use crate::catalog::Row;
 
+/// The block an item of the same name places. `minecraft:item.<block>` is the
+/// hidden block item of a block whose name a real item also uses (`item.wheat`
+/// places the wheat crop).
+pub fn placed_block(item: &str) -> String {
+    item.strip_prefix("minecraft:item.")
+        .map_or_else(|| item.to_owned(), |block| format!("minecraft:{block}"))
+}
+
 pub fn rows() -> anyhow::Result<Vec<Row>> {
     let pack: BTreeMap<String, PackItem> = item_components::decode_vanilla()
         .map_err(|e| anyhow::anyhow!("vanilla item documents: {e}"))?
@@ -34,12 +42,7 @@ pub fn rows() -> anyhow::Result<Vec<Row>> {
         let components = pack.map(|p| &p.components);
         let pack_has = |f: fn(&item_components::ItemComponents) -> bool| components.is_some_and(f);
 
-        // `minecraft:item.<block>` is the hidden block item of a block whose
-        // name a real item also uses (`item.wheat` places the wheat crop).
-        let placed_block = id
-            .strip_prefix("minecraft:item.")
-            .map_or_else(|| id.to_owned(), |block| format!("minecraft:{block}"));
-        if blocks::get(&placed_block).is_some()
+        if blocks::get(&placed_block(id)).is_some()
             || pack_has(|c| c.block_placer.is_some() || c.block.is_some() || c.seed.is_some())
         {
             facets.insert("block_placer");

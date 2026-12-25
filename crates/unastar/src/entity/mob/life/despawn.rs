@@ -14,7 +14,10 @@
 //!   `min_distance` resets the inactivity time.
 //!
 //! A `minecraft:despawn` with `filters` replaces all of this: the mob
-//! despawns on the tick its filters pass ([`despawn_mobs_by_filters`]).
+//! despawns on the tick its filters pass ([`despawn_mobs_by_filters`]), and
+//! with `remove_child_entities` the mobs it leads go with it (the wandering
+//! trader's llamas; one that was taken off its lead stays). A tamed one is a
+//! player's, maybe with a chest on it, and is let go instead (ours; not measured).
 //!
 //! Unloading a chunk does not despawn its mobs; they are saved with it.
 
@@ -29,6 +32,8 @@ use crate::entity::mob::components::DespawnConfig;
 use crate::entity::mob::constants::{
     DESPAWN_SHORT_TICK_RANGE, DESPAWN_SHORT_TICK_RANGE_DISTANCE, TICKS_PER_SECOND,
 };
+use crate::entity::mob::leash;
+use crate::entity::mob::life::pets::is_tamed;
 use crate::entity::mob::state::{Dead, Persistent};
 use crate::world::ecs::ChunkLoadConfig;
 
@@ -122,21 +127,24 @@ pub fn despawn_mobs_by_filters(
     world: &mut World,
     mobs: &mut QueryState<DespawnRules<'static>, (With<MobKind>, Without<Dead>)>,
     players: &mut QueryState<(), With<Player>>,
-    mut gone: Local<Vec<Entity>>,
+    mut gone: Local<Vec<(Entity, bool)>>,
 ) {
     if players.iter(world).next().is_none() {
         return;
     }
-    let filtered: Vec<(Entity, std::sync::Arc<unastar_rules::filter::Filter>)> = mobs
+    let filtered: Vec<(Entity, std::sync::Arc<unastar_rules::filter::Filter>, bool)> = mobs
         .iter(world)
-        .filter_map(|(mob, despawn)| Some((mob, std::sync::Arc::clone(despawn.filter.as_ref()?))))
+        .filter_map(|(mob, despawn)| {
+            let filter = std::sync::Arc::clone(despawn.filter.as_ref()?);
+            Some((mob, filter, despawn.with_led))
+        })
         .collect();
     if filtered.is_empty() {
         return;
     }
     world.resource_scope(|world, mut random: Mut<EntityRandom>| {
         let random = std::cell::RefCell::new(&mut random.0);
-        for (mob, filter) in &filtered {
+        for (mob, filter, with_led) in &filtered {
             let facts = DespawnFacts {
                 facts: crate::entity::mob::events::MobFacts {
                     world,
@@ -146,12 +154,24 @@ pub fn despawn_mobs_by_filters(
                 random: &random,
             };
             if filter.evaluate(&facts) {
-                gone.push(*mob);
+                gone.push((*mob, *with_led));
             }
         }
     });
-    for mob in gone.drain(..) {
-        world.despawn(mob);
+    for (mob, with_led) in gone.drain(..) {
+        if with_led {
+            for led in leash::held_by(world, mob) {
+                if is_tamed(world, led) {
+                    leash::release(world, led, None);
+                } else {
+                    world.despawn(led);
+                }
+            }
+        }
+        // It may have gone with the one that led it.
+        if world.get_entity(mob).is_ok() {
+            world.despawn(mob);
+        }
     }
 }
 

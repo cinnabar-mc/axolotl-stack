@@ -11,18 +11,7 @@
 
 [[session]]
 id = "ours"
-title = "Limits and storage rules of ours, for a decision and not for BDS"
-ask = [
-  "decision (0089|0112)", "KiB", "MiB", "^systems:world\\.persistence", "limits? of ours", "bounds of ours", "safety (limit|cap)",
-  "relay(ed)? (actions|budget|packets)", "not heard", "64 KB of user data", "swing whose source", "list over 64 emotes",
-  "emote without a UUID", "at most 16384", "at most 256 blocks of it", "saved every \\d+ ticks",
-  "one change every 10 seconds", "photo name over 256", "kept and listed but loads nothing", "level above the highest vanilla",
-  "64 nuisances", "8 crystals go off", "64 actors change", "128 requests", "1024 search nodes", "1,024 to all",
-  "random number above 2\\^30", "less than 30 seconds", "names? of up to 256", "labels of up to 256", "a name has at most 256",
-  "0\\.05 blocks of slack", "is corrected when", "is corrected$", "predicting client gets", "does not load in 400",
-  "longer than 400 ticks", "a dimension the server does not run", "looks around every 4 ticks", "switches count against",
-  "stop at depth 64",
-]
+title = "Limits of ours that still stand in provisional: a text that is word for word in some row's limits; settle.py moves them"
 
 [[session]]
 id = "answered"
@@ -40,10 +29,6 @@ ask = [
 ]
 
 [[session]]
-id = "ungiven"
-title = "Items no command of BDS gives (backlog.py finds them): no player holds one"
-
-[[session]]
 id = "java"
 title = "Java Edition's generator: compare with Java Edition 1.21.11, not with BDS"
 ask = []
@@ -55,6 +40,50 @@ title = "Stack sizes: give more than fits"
 work = 1
 ask = []
 recheck = ["^items:minecraft:[^/]+$"]
+
+[[session]]
+id = "I4"
+title = "Bundles"
+work = 5
+ask = ["^items:.*bundle/bundle \\|", "ContainerRegistryCleanupPacket"]
+
+[[session]]
+id = "B8"
+title = "Shelves"
+work = 2
+ask = ["^blocks:.*_shelf \\|"]
+
+[[session]]
+id = "B9"
+title = "Bookshelves, pots and brushes"
+work = 2
+ask = ["^blocks:.*(chiseled_bookshelf|decorated_pot|suspicious_sand|suspicious_gravel) \\|", "^items:minecraft:brush/"]
+recheck = ["^items:.*/compostable$"]
+
+[[session]]
+id = "I5"
+title = "Spears and thrown tridents"
+work = 2
+ask = ["^items:minecraft:(trident|\\w+_spear)/", "behavior\\.use_kinetic_weapon"]
+
+[[session]]
+id = "B10"
+title = "Trapped chests, moving heads, jukeboxes and statues beside redstone"
+work = 2
+ask = ["^blocks:minecraft:(trapped_chest|dragon_head|piglin_head|jukebox) \\|", "drops as an item that has both under"]
+gaps = ["how long each disc plays"]
+
+[[session]]
+id = "M16"
+title = "Pistons against a mob or an item with a block behind it"
+work = 1
+ask = ["^systems:world\\.pistons"]
+gaps = ["^systems:world\\.pistons"]
+
+[[session]]
+id = "B11"
+title = "Pick every block whose item BDS refuses to give (backlog.py finds the rows)"
+work = 2
 
 [[session]]
 id = "B2"
@@ -103,7 +132,7 @@ title = "Coral, falling blocks, fire, lightning and the sky"
 work = 2
 ask = [
   "coral", "liquid layer", "^blocks:.*(lightning_rod|:fire|soul_fire|:lava|:ice|snow_layer|campfire|anvil|dripstone|sulfur_spike) \\|",
-  "^systems:world\\.(fire|weather|falling_blocks|lighting|liquids|explosions|game_rules) \\|", "^commands:weather",
+  "^blocks:.*frosted_ice \\|", "daylight that comes in from the side", "^systems:world\\.(fire|weather|falling_blocks|lighting|liquids|explosions|game_rules) \\|", "^commands:weather",
   "lightning_bolt", "SnowGolem|snow_golem/(hurt|trail)", "cooled by height", "blocks to light air", "copper it stands on",
   "^blocks:.*(:cactus|sweet_berry_bush|wither_rose|magma) \\|", "^systems:world\\.difficulty",
 ]
@@ -114,7 +143,7 @@ title = "Lecterns, frames, paintings, statues, command and structure blocks"
 work = 3
 ask = [
   "^blocks:.*(lectern|:frame|glow_frame|banner|loom|copper_golem_statue|command_block|structure_block|lodestone|creaking_heart) \\|",
-  "^blocks:.*(sculk|crafter|enchanting_table|minecraft:grindstone) ?", "painting", "LecternUpdate", "Lodestone|lodestone",
+  "^blocks:.*(:beacon|conduit) \\|", "^blocks:.*(sculk|crafter|enchanting_table|minecraft:grindstone) ?", "painting", "LecternUpdate", "Lodestone|lodestone",
   "CommandBlockUpdate|StructureBlock|StructureTemplate", "^protocol:(PlayerToggleCrafter|SettingsCommand|PositionTracking)",
   "^systems:player\\.books",
 ]
@@ -156,7 +185,7 @@ gaps = ["send cadence a mob gets", "omitted health\\.max", "no capture shows it"
 id = "M3"
 title = "Pushing: pistons, crowds, carts"
 work = 1
-ask = ["/(pushable_by_entity|pushable_by_block|is_stackable|is_collidable) \\|", "finds what it pushes"]
+ask = ["/(pushable_by_entity|pushable_by_block|is_stackable|is_collidable) \\|", "finds what it pushes", "piston pushes an actor"]
 recheck = ["/(pushable_by_block|pushable_by_entity|pushable|is_stackable|is_collidable)$"]
 gaps = ["other non-mob actors are not measured", "what BDS does with (a projectile|one) is not measured"]
 
@@ -235,7 +264,7 @@ ask = ["^entities:minecraft:(bee|phantom|allay|parrot|bat)(/| \\|)", "bee_nest|b
 id = "M13"
 title = "Villages and their villagers"
 work = 3
-ask = ["villager", "wandering_trader", "iron_golem", "^systems:(mobs\\.villages|crafting\\.trading)", "gossip", "UpdateTrade"]
+ask = ["villager", "wandering_trader", "iron_golem", "^systems:(mobs\\.(villages|raids)|crafting\\.trading)", "gossip", "UpdateTrade"]
 
 [[session]]
 id = "M14"
@@ -249,7 +278,7 @@ id = "M15"
 title = "Withers, wardens, sculk, shulkers and the dragon's fight"
 work = 3
 ask = ["^entities:minecraft:(wither|warden|shulker|shulker_bullet|ender_crystal|ender_dragon|dragon_fireball|wither_skull\\w*)(/| \\|)",
-  "^systems:mobs\\.game_events", "dragon"]
+  "^systems:mobs\\.(game_events|end_fight) \\|", "dragon"]
 
 [[session]]
 id = "I1"
@@ -257,7 +286,7 @@ title = "Thrown things: potions, clouds, wind charges, fireworks, fishing"
 work = 2
 ask = ["^entities:minecraft:(area_effect_cloud|ender_pearl|eye_of_ender_signal|fireworks_rocket|splash_potion|lingering_potion)(/| \\|)",
   "^entities:minecraft:(wind_charge_projectile|arrow|thrown_trident|fishing_hook|snowball|egg|xp_bottle)(/| \\|)",
-  "^items:.*(potion|arrow|wind_charge|fishing_rod|firework|bow|crossbow)", "^systems:player\\.fishing"]
+  "^blocks:.*(chorus_flower|pointed_dripstone) \\| .*(snowball|trident)", "^items:.*(potion|arrow|wind_charge|fishing_rod|firework|bow|crossbow)", "^systems:player\\.fishing"]
 
 [[session]]
 id = "I2"
@@ -270,6 +299,7 @@ id = "I3"
 title = "Anvils, grindstones, looms, maps and the crafting grid"
 work = 3
 ask = ["^systems:crafting\\.", "^systems:player\\.maps", "Map\\w*Packet", "^items:"]
+recheck = ["^items:.*/repairable$"]
 
 [[session]]
 id = "C1"
@@ -278,6 +308,16 @@ work = 1
 ask = ["^commands:"]
 recheck = ["^commands:"]
 gaps = ["^commands:.*not (measured|captured)"]
+
+[[session]]
+id = "N1"
+title = "Packets nobody has triggered"
+work = 3
+ask = [
+  "choice that does not exist", "no recorded client chose", "area with preload loads is told", "waits 200 ticks at most",
+  "whose point a bed set gets",
+]
+gaps = ["^protocol:(SimpleEvent|UpdateClientOptions|ClientMovementPredictionSync|MapCreateLockedCopy)Packet"]
 
 [[session]]
 id = "P1"
@@ -300,3 +340,35 @@ work = 2
 ask = ["^worldgen:"]
 recheck = ["^worldgen:bedrock/"]
 gaps = ["absent from the BDS", "unmeasured against BDS"]
+
+# These stand last: they take what the sessions above leave of a block.
+[[session]]
+id = "B5a"
+title = "Blocks that act on their own"
+work = 2
+ask = [
+  "^blocks:minecraft:(target|daylight_detector|daylight_detector_inverted|trip_wire|tripwire_hook|tnt) \\|",
+  "^blocks:minecraft:(potent_sulfur|sponge|wet_sponge|sea_pickle|shelf_mushroom|pale_moss_carpet|pitcher_crop|reeds|cake) \\|",
+  "^blocks:minecraft:(small_dripleaf_block|open_eyeblossom|closed_eyeblossom|mangrove_propagule|grass_block|grass_path) \\|",
+  "^blocks:minecraft:(allow|deny|border_block|slime|honey_block|web|powder_snow|torch|soul_torch|copper_torch) \\|",
+  "^blocks:minecraft:(mob_spawner|bubble_column|structure_void|stonecutter) \\|", "^blocks:minecraft:\\w*copper_door \\|",
+  "^blocks:minecraft:(oak|birch|cherry)_sapling \\| .*bee nest",
+]
+
+[[session]]
+id = "X2"
+title = "Portals"
+work = 2
+ask = ["^blocks:minecraft:(portal|respawn_anchor) \\|"]
+
+[[session]]
+id = "X7"
+title = "The End's doors"
+work = 2
+ask = ["^blocks:minecraft:(end_portal|end_portal_frame|end_gateway) \\|"]
+
+[[session]]
+id = "X5"
+title = "Stops and kills"
+work = 3
+ask = ["^systems:world\\.persistence \\| how often BDS saves"]

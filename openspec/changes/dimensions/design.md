@@ -32,7 +32,7 @@ value built on it goes into the row's `provisional`.
 | Regional difficulty | from difficulty and clock, takes no position | unchanged | - |
 | Commands | `CommandSource::dimension` exists; everything but six commands is refused outside the Overworld (`command/exec/execute.rs`); targets are `Entity` | a command runs in its source's world; targets are `ActorRef` | 2 |
 | `/locate` | answers for a flat world only | runs in the source's world; the search is not part of this change | - |
-| Plugins | positions and players without a dimension; one `World` pointer (`plugin/manager.rs`) | the host enters the event's dimension; API 0.3.0 names it | 12 |
+| Plugins | positions and players without a dimension; one `World` pointer (`plugin/manager.rs`) | the host enters the event's dimension; API 0.4.0 names it | 12 |
 | Player record | `PlayerData::dimension` exists, filled from the config; records of another dimension are skipped at join (`server/connect.rs`) | filled from the player's world and honoured | 2 |
 | Join packets | `StartGame`'s dimension comes from the shared template | per join | 2 |
 | Beds, respawn anchor | a bed works everywhere; an anchor always explodes (`server/game/respawn_anchor.rs`) | `DimensionRules` | 11 |
@@ -61,9 +61,9 @@ New module `dimension/`. Nothing outside it holds two worlds.
 
 | File | Holds | Lane |
 |---|---|---|
-| `dimension/mod.rs` | `Dimension`, `ActorRef`, `within`, `for_each_awake` | 1 |
-| `dimension/worlds.rs` | `ParkedWorlds`, building a world, which worlds are awake | 1 |
-| `dimension/scope.rs` | `ServerWide`, `NoEntity`, the two lists | 1 |
+| `dimension/mod.rs` | `Dimension`, `ActorRef` | 1 |
+| `dimension/worlds.rs` | `ParkedWorlds`, `within`, which worlds are awake, `broadcast` to every player | 1 |
+| `dimension/scope.rs` | the list of server-wide resources, which moves them, and the list of per-dimension ones | 1 |
 | `dimension/online.rs` | `OnlinePlayers` | 1 |
 | `dimension/rules.rs` | `DimensionRules` | 1, values by 11 |
 | `dimension/travel/mod.rs` | `Departing`, `Arrival`, `begin`, `run` | 2 |
@@ -117,6 +117,10 @@ Rules for callers:
 - A `QueryState` belongs to one world. bevy panics on a foreign one, so make it inside the closure.
 - Do not call it inside `resource_scope` of a server-wide resource, except `CommandRegistry`: the target would lack
   the resource. The registry is passed along by reference.
+- **Change detection.** A resource that moved looks added and changed to every reader, in both worlds, because bevy's
+  ticks are counters of one world and are not taken along. `is_changed` of a server-wide resource may skip work that
+  would come out the same; it never proves that something happened. Components are not affected.
+- `command::execute` enters the dimension of the source's actor before it takes the registry out.
 - A panic inside `f` leaves the worlds swapped. The server does not catch panics in a tick, so none survives.
 
 *Alternative:* make every command, plugin and portal function generic over "several worlds". Rejected: about 1,300
@@ -127,46 +131,48 @@ functions take one world today, and all of them work unchanged through `within`.
 A resource is per dimension unless `dimension/scope.rs` lists it as server-wide. The default is the safe side: a
 forgotten entry makes a feature work per dimension, it never mixes two.
 
-```rust
-pub auto trait NoEntity {}
-impl !NoEntity for Entity {}
-impl NoEntity for ActorRef {}          // it names its dimension
-pub trait ServerWide: Resource + NoEntity {}
-server_wide! { TickCounter, WorldTime, ... }   // implements ServerWide and builds the list `within` moves
-```
+`server_wide!` in that file turns the list into the function that moves the resources, so what is listed is moved.
+Two tests read the crate's sources, because no single test server creates every resource (some exist only after a
+certain block was used):
 
-So the compiler refuses a server-wide type with an `Entity` anywhere inside. (`#![feature(auto_traits,
-negative_impls)]`; the toolchain is a pinned nightly and the crate already uses `portable_simd`. A field with a
-`dyn Trait` needs a written `impl NoEntity`, which is the place to look at it. If the features turn out unusable, the
-fallback is the test below plus a review rule; nothing else depends on them.)
+- `every_resource_has_a_scope`: each type that is a `Resource` is on the server-wide list or on the per-dimension one,
+  and on one only. A new resource fails it until somebody decides.
+- `server_wide_state_holds_no_bare_entity`: no server-wide type names bevy's `Entity`, however deep in the crate's own
+  types and aliases; `ActorRef` ends the search, because it names its dimension. A type name that could mean two types
+  fails it.
+
+An auto trait (`NoEntity`, with `impl !NoEntity for Entity`) would let the compiler say the second. It needs the nightly
+features `auto_traits` and `negative_impls`, and a written exception for every `dyn Trait` and foreign type with one
+inside. Lane 1 was written without a compiler at hand and took the test instead; nothing depends on the choice, and the
+trait can replace the test in a small PR of its own.
 
 | Server-wide | Types |
 |---|---|
-| Registries, fixed after the start | `ActorDefinitionRegistry`, `ActorPropertyRegistry`, `MobRegistry`, `EntityRegistryResource`, `ItemRegistryResource`, `BlockRegistryResource`, `RecipeRegistryResource`, `CraftingCatalogResource`, `CraftingExecutorResource`, `RecipeUnlocks`, `PathBlockTable`, `MotionTable`, `LiquidStates`, `CircuitTable`, `NaturalSpawnRules`, `PlayerRules`, `SleepIds`, `AnchorIds`, `GolemBlocks`, `ExplosionBlocks`, `ExhaustionValues`, `BookItems`, `StationRules`, `ActorPickItems`, `ServerConfigResource`, `ServerWorldTemplate`, `CommandRegistry` |
+| Registries, fixed after the start | `ActorDefinitionRegistry`, `ActorPropertyRegistry`, `MobRegistry`, `EntityRegistryResource`, `ItemRegistryResource`, `BlockRegistryResource`, `RecipeRegistryResource`, `CraftingCatalogResource`, `CraftingExecutorResource`, `RecipeUnlocks`, `PathBlockTable`, `MotionTable`, `LiquidStates`, `CircuitTable`, `NaturalSpawnRules`, `PlayerRules`, `SleepIds`, `ExhaustionValues`, `BookItems`, `StationRules`, `ActorPickItems`, `ServerConfigResource`, `ServerWorldTemplate`, `CommandRegistry` |
 | Files and storage | `PlayerProviderResource`, `PlayerDataStoreResource`, `LevelStorage`, `WorldFiles`, `ServerFiles`, `ServerIdentity`, `StreamStats`, `Autosave` (#145) |
 | The world's state | `TickCounter`, `WorldTime`, `ClockSync`, `Weather`, `WeatherLevels`, `WeatherRandom`, `Difficulty`, `GameRules`, `StartGameWorldState`, `Scoreboard`, `MobEvents`, `TickingAreas`, `Structures`, `LevelSpawn`, `WorldSpawn`, `FunctionRegistry`, `FunctionSchedule`, `RunningFunction`, `PortalRecords`, `DragonFight` |
-| Players and administration | `OnlinePlayers`, `OnlineRoster`, `OperatorList`, `Allowlist`, `ServerSettings`, `PlayerLimit`, `SaveState`, `StopRequested`, `ConsoleCommands`, `ConsoleNotes`, `SkinChecks`, `SkinDeliveries`, `TimerManager`, `ItemEntityIdCounter`, `LoadedActorIds` |
+| Players and administration | `OnlinePlayers`, `OnlineRoster`, `OperatorList`, `Allowlist`, `ServerSettings`, `PlayerLimit`, `SaveState`, `StopRequested`, `ConsoleCommands`, `ConsoleNotes`, `SkinChecks`, `SkinDeliveries`, `TimerManager`, `ItemEntityIdCounter`, `ActorIds`, `Autosave`, `UnloadWritesPaused` |
 
-`ItemEntityIdCounter` and `LoadedActorIds` are on the list so that runtime and unique ids stay unique across
+`ItemEntityIdCounter` and `ActorIds` are on the list so that runtime and unique ids stay unique across
 dimensions. Players' runtime ids come from the session, so they survive a change of world.
 
 Everything else is per dimension: chunks, loads, light, block timers, liquids, redstone, fire, containers, grids,
-packet queues, plugin events and actions, random generators, `Messages`, `Schedules`.
+packet queues, plugin events and actions, random generators, `Messages`, `Schedules`. So are `AnchorIds`, `GolemBlocks`
+and `ExplosionBlocks`: block ids that a world looks up when it first needs them, equal in all of them.
 
-Types on the list that hold an `Entity` now, and what they hold instead: `SessionEntityMap` (becomes
-`OnlinePlayers`), `Scoreboard` (`ScoreHolder::Entity`), `FunctionSchedule` (through `CommandSource`), `SkinDeliveries`
-and `SkinChecks` (session ids), `Autosave`. All others become `ActorRef`.
+Types on the list that held an `Entity`, and what they hold instead: `SessionEntityMap` (became `OnlinePlayers`),
+`Scoreboard` (`ScoreHolder::Entity`) and `FunctionSchedule` (through `CommandSource`): `ActorRef`. `SkinDeliveries` and
+`SkinChecks`: session ids. `Autosave` is lane 3's.
 
-**Every player.** `OnlinePlayers` keeps, per session, the `ActorRef`, runtime id, UUID, name, XUID and a clone of the
-outbound sender, and has `broadcast(packet)`. These places mean the whole server and move to it: `command/context.rs`
+**Every player.** `OnlinePlayers` keeps, per session, the `ActorRef` and the unique id the player is saved under, and
+finds a player by either (`get`, `find`). It holds no connection: the `PlayerSession` component is the one place that
+does, and `dimension::broadcast(world, packet)`, or the parameter `Everyone` in a system, visits the players of all
+worlds. These places mean the whole server and use it: `command/context.rs`
 (`broadcast`, `candidates`), `command/mod.rs::run_as_player`, `command/exec/{admin,chat,difficulty,gamemode,op}.rs`,
 `entity/player_life/death.rs` (death messages), `entity/player_life/sleep.rs` (who must sleep, Q15),
 `server/game/client_packets/permissions.rs`, `server/game/roster.rs`, `world/{clock,scoreboard}.rs`,
 `world/weather/cycle.rs`, `plugin/manager.rs` (chat, count, list), `server/game/mod.rs` (save all, quit all).
 All other player queries mean "near me" and stay.
-
-`every_resource_has_a_scope` builds a server, visits all three dimensions, runs a few ticks and checks with
-`World::iter_resources` that each resource is on the server-wide list or on the list of per-dimension ones.
 
 ### 4. The tick
 
@@ -180,17 +186,20 @@ plugins                each dimension's events inside within
 disconnects            save, despawn
 ```
 
-- `GameServer::with_config` splits into `install_server_wide(world, config)` and
-  `install_dimension(ecs, dimension, config)`; the second registers resources, observers and systems and is what builds
-  a parked world. The schedule moves into the world (`Schedules`, label `Tick`), so a world is complete by itself.
-- Systems that must run once per server tick are added to the home world's schedule only: clock, weather cycle,
-  plugin timers, console lines, scheduled functions, score tags, skin deliveries. The home world always ticks, first,
-  so the others see this tick's clock.
+- `GameServer::with_config` creates the server-wide state (`install_rules` the registries and what is compiled from
+  them) and calls `install_dimension`, which registers a dimension's resources, observers and systems and is what
+  `build_world` makes a parked world with. The schedule is in the world (`Schedules`, label `DimensionTick`), so a world
+  is complete by itself.
+- Every world has the same schedule. What must run once per server tick asks for the home world: the clock and the
+  weather cycle with `run_if(dimension::at_home)`, console lines, scheduled functions and skin deliveries with
+  `dimension::is_home`. The home world always ticks, first, so the others see this tick's clock. Score tags stay per
+  dimension: a tag goes to the player and those who see it.
 - Another dimension is **awake** while it has a player, a loaded or loading chunk, a write in flight or a ticking area.
   Chunks unload by the ordinary grace period, then it sleeps. A dimension nobody entered is not built.
 - The server builds the dimensions with ticking areas at start. The others are built by the first `within`: one
   slow tick, measured by lane 1. If it is over 25 ms, build them all at start instead.
-- `InboundQueues::drain_tick` takes the sessions to drain, so budgets and order per session stay as they are. The
+- `InboundQueues::drain_tick` is unchanged (#139 rewrites it), so budgets and order per session stay as they are:
+  `GameServer::route_packets` sorts what it gave by dimension and enters each once. The
   change `ordered-packet-apply` keeps one packet log per world; its two passes run per dimension. Players in
   different dimensions cannot hit each other, so nothing measured there is lost.
 
@@ -199,7 +208,7 @@ disconnects            save, despawn
 ```rust
 #[derive(Resource, Clone, Debug)]
 pub struct DimensionRules {
-    pub build: Range<i32>,        // legal block heights
+    pub build: Range<i32>,        // legal block heights; the only field of lane 1, the others are lane 11's
     pub sky: bool,                // sky light, daylight, rain, lightning
     pub brightness: [f32; 16],    // replaces OVERWORLD_BRIGHTNESS_RAMP
     pub water: WaterRule,         // Places | Evaporates
@@ -210,14 +219,19 @@ pub struct DimensionRules {
 }
 ```
 
-Values come from `crates/unastar-data/data/measured/dimensions.json`, decoded at start with a typed error. What exists
+Values come from `crates/unastar-data/data/measured/dimensions.json`, decoded at start with a typed error. Lane 11 creates
+that file; until then `DimensionRules::vanilla` has the three height ranges. What exists
 as evidence today: heights 0..128 and 0..256 (sub-chunk records of BDS worlds, `world.persistence`), Nether lava
 (`data/measured/liquids/liquids_nether.json`). The rest waits for Q8 to Q14; until then the published value stands and is
 listed as provisional. The packs ship no file for the vanilla dimensions.
 
 `MIN_Y` and `SUBCHUNK_COUNT` stay the size of a chunk's memory in every dimension. They become
 `pub(in crate::world)`, so the compiler lists the 27 files that use them as the world's height. Those ask
-`world.build_range()` (a `BlockSource` method), or the chunk's `block_bounds()`.
+`world.build_range()` (a `BlockSource` method; `dimension::build_range(world)` is the same), or the chunk's
+`block_bounds()`. `Chunk::STORAGE` and `Chunk::SECTIONS` are the memory's size for code outside `world/`.
+
+A chunk is cut to the range when it is loaded or generated (`Chunk::confine`): outside it reads as air and takes no
+block, and `store_block` stores and sends nothing there, so a caller that forgot to ask does no harm.
 
 On the wire a column's biome sections and its sub-chunk limit count from `build.start`. `EncodedColumn` uses the chunk's
 bounds instead of `LOWEST_SUBCHUNK`. How many sections BDS sends is Q2.
@@ -225,8 +239,9 @@ bounds instead of `LOWEST_SUBCHUNK`. How many sections BDS sends is Q2.
 ### 6. Travel
 
 ```rust
-/// Wants to leave this dimension. One at a time; a second request is ignored.
-#[derive(Component)] pub struct Departing { to: Dimension, arrival: Arrival, since: u64 }
+/// Wants to leave this dimension. One at a time; a second request is refused.
+/// `afterwards` is sent to the player once it has left (the message of the `/tp`).
+#[derive(Component)] pub struct Departing { to: Dimension, arrival: Arrival, since: u64, afterwards: Vec<McpePacket> }
 
 pub enum Arrival {
     At { feet: DVec3, yaw: f32, pitch: f32 },             // /tp, plugins                 lane 2
@@ -237,7 +252,10 @@ pub enum Arrival {
 ```
 
 `travel::begin(world, actor, to, arrival)` is the only way to ask. It refuses a dimension the server does not run, an actor
-that is departing or arriving, and a `dimension_bound` actor. `travel::run`, after all schedules, takes every `Departing`:
+that is departing, a dead one that does not respawn, and until lane 6 whatever is not a player (later a `dimension_bound`
+actor). `travel::run` comes after all schedules and after the plugins, whose events still name the actor in its old world. It
+takes every `Departing`, and enters each destination once a tick however many wait. What plugins asked for in that tick goes
+along with the player, but for a teleport, whose place was one of the old dimension:
 
 1. **Loading.** Inside the target it asks for the columns the arrival needs, with the existing `request_column`. Until
    all are loaded, the actor stays where it is, in its old world, and can walk away, be hurt or leave.
@@ -247,24 +265,31 @@ that is departing or arriving, and a `dimension_bound` actor. `travel::run`, aft
 
 A player:
 
-- `leave_world` is what `despawn_player` does today before the entity goes (dismount, wake up, close windows and give
-  their items back, end sign and book edits, reel in), split out and used by both.
-- `take::<PlayerBundle>()` and `take::<PlayerLifeBundle>()` (new: the components `spawn_player_with_entry` inserts one
-  by one today). Both are taken apart with a pattern **without `..`**, so a new field does not compile until someone
-  says whether it is carried or rebuilt. Optional components (tags, spawn point, burning, effects sent, ...) are a
-  typed list; `a_travelling_player_loses_nothing` compares the archetypes of both sides for a player that has all.
+- `leave_world` ends what ties it to the old world: it dismounts, wakes up, its windows close and give their items back, and
+  it stops breaking and editing. A line it cast, leads it holds and mobs after it find it gone, as when it disconnects.
+- What goes along is one typed list, `Carried` in `travel/player.rs`; what is about the old place is another,
+  `stays_behind`. After both, nothing may be left on the entity. A test reads the sources and asks for every
+  component the crate defines whether it goes along, stays, or is never on a player (`travel/not_a_players.txt`); one that is met
+  all the same is logged and left behind.
+  `a_travelling_player_loses_nothing` compares the record and the components of both sides. (Planned were two
+  bundles taken apart without `..`; many components are optional and no bundle has them.)
 - Rebuilt in the target: `Position`, `ChunkLoader`, `LastPublisherState`, `SpatialChunk`, `LastBroadcastPosition`,
   `ActorViewers`, `BreakingState`, `PlayerMotion::spawned`, fall and move state. Everything else is carried.
 - Old viewers get `RemoveActor` from the `ActorViewers` hook that runs today when a player leaves; new ones get
   `AddPlayer` from `sync_player_viewers`. References to the old `Entity` (targets, owners, leads) die as in a despawn.
 
-Then `Arriving { loading_screen: u32, since }`: the player is in the target world, its chunks stream, and until the client
-answers, its movement inputs are dropped, mobs do not target it and nothing hurts it. The change ends with the client's
-`PlayerAction` `ChangeDimensionAck` and `ServerboundLoadingScreen` end. Mojang's protocol documents say that the
-loading screen carries the id `ChangeDimension` gave, and that the acknowledgement also exists from server to client.
-The exact order, and what BDS sends again afterwards, is **Q1**, the first thing to have. `exchange.rs` is written from
-that capture and is the only file it changes. Without it, lane 2 sends the published order and lists it as
-provisional.
+`exchange.rs` tells the clients what BDS tells them, in the same ticks (Q1; replayed from
+`travel/testdata/bds-travel.jsonl`). BDS sends nothing the client knows already, so what was sent to it (attributes, actor
+data, effects, equipment) is carried too. Loading screens are numbered over the whole server.
+
+Then `Arriving`: the player is in the target world and its chunks stream, whatever the client does. Its
+`PlayerAction` `ChangeDimensionAck` ends it. Until then its inputs are dropped, and so, ours, is everything else it does to
+blocks and actors. What it does in its own inventory (`ItemStackRequest`, `MobEquipment`) counts, or its client would show
+another one than the server has. Mobs do not target it and nothing hurts it before the acknowledgement or the `ServerboundLoadingScreen` end that names
+its screen. It may change dimension again before it has answered, and one acknowledgement is enough for both (Q3).
+
+A dead player lies where it died until its client asks to respawn. Then it travels dead (`Arrival::Respawn`) to the Overworld
+and respawns there as always, one tick later. It is saved where it will come back.
 
 Mobs and items (lane 6): a mob travels as its saved record, `encode_mob`, despawn, `restore_mob` with the new
 position and the same unique id. Saving already covers a mob completely, and what it drops (targets, paths) should not
@@ -276,12 +301,12 @@ bundle with their velocity.
 
 - **A thrower is an id, not an `Entity`.** A player's `Entity` changes when it travels or joins again, so today a pearl
   forgets its thrower at both. `Projectile` and `ProjectileFlight` keep the thrower's unique id and find the actor when
-  they need it, through `OnlinePlayers` for a player.
-- **A pearl that lands while its thrower is in another dimension** calls `travel::begin(thrower, here, Arrival::At)`, the
-  call `/tp` across uses, or does nothing: whichever BDS does (Q7b). Nothing else in the design depends on the answer.
-- **Pearls that wait** (held up by a bubble column until a trapdoor closes) need three things the server lacks: bubble
-  columns that lift projectiles, a pearl that is saved with its chunk instead of dropped when the chunk unloads (today's
-  rule is ours, provisional), and the thrower as an id. What BDS does after an unload, a rejoin and a death is Q7b.
+  they need it, a player with `OnlinePlayers::find`. That id is the one the player is saved under (`PlayerUniqueId`), not
+  the id on the wire, which comes from the session and is another one after a rejoin.
+- **A pearl that lands while its thrower is in another dimension** does nothing (Q7b, measured).
+- **Pearls that wait** (held up by a bubble column until a trapdoor closes) need three things: bubble
+  columns that lift projectiles, a pearl that keeps its chunk in memory and is saved with it, and the thrower as an id
+  (`Pearl`). What BDS does after an unload, a rejoin and a death is Q7b.
 - Limits: one pull per player and tick; a pearl never starts a second travel; `Arriving` protects as in every travel.
 
 ### 7. When something goes wrong
@@ -290,7 +315,7 @@ bundle with their velocity.
 |---|---|---|
 | Standing in a portal, waiting | old world | old dimension and place; the wait starts again |
 | `Departing`, target loading | old world | the same. The requested columns unload after their grace period |
-| Target column unreadable, or not loaded after 400 ticks | old world | `Departing` is dropped, the actor must leave the portal before it may try again; one warning |
+| Target column unreadable, or not loaded after 400 ticks | old world | `Departing` is dropped, the actor must leave the portal before it may try again; one warning; a respawn goes on all the same, because nobody can stay dead |
 | `Arriving`, then the client disconnects | new world | new dimension, at the arrival. A player that joins inside a portal must leave it first (BDS: Q6) |
 | Server stops | as above | as above |
 | Crash | - | the last saved player record: its dimension and place are from one snapshot |
@@ -305,9 +330,10 @@ Ours, unless a question answers them. Each gets a test.
 
 | What | Limit |
 |---|---|
-| `ChangeDimensionAck` or loading-screen end without a travel, a second time, or with another id | ignored, debug log (what BDS does: Q3) |
-| A client that never answers | protection ends 600 ticks after the move; the player then stands there like any other, its inputs still dropped |
-| Travels per player | one at a time; after an arrival the portal must be left first |
+| `ChangeDimensionAck` or loading-screen end without a travel, a second time, or with another id | ignored, as BDS does with the first (Q3) |
+| A loading-screen start without a travel | ignored; BDS disconnects the client (Q3). Copy that once a vanilla client's own screens are recorded: its join shows one that has no id |
+| A client that never answers | as on BDS there is no limit: it stands there unhurt, sees its view and can do nothing. (Planned were 600 ticks; Q3 says nobody gives up) |
+| Travels per player | one at a time while the destination loads; after an arrival the portal must be left first |
 | Columns a travel asks for | at most 25 |
 | Actors moved per tick, all dimensions together | 64, the rest wait; a player always goes first |
 | `SubChunkRequest` naming a dimension the player is not in | answered `WrongDimension`, which Mojang documents for this case, counted like refusals now |
@@ -317,7 +343,7 @@ Ours, unless a question answers them. Each gets a test.
 
 ### 9. Portals (lanes 4 and 5)
 
-- `PortalRecords` (server-wide): a list of `{dimension, corner, axis, width}`, bucketed by column. BDS saves the same in its
+- `PortalRecords` (server-wide): a list of `{dimension, corner, axis, width}`. BDS saves the same in its
   `portals` record: dimension, `Span`, the lowest corner cell on the west or north side (`TpX`, `TpY`, `TpZ`) and the
   axis (`Xa`, `Za`), without the entries of broken portals
   (measured: `docs/research/dimensions-bds-1.26.51.md` on `parity/measure-dimensions`). Lane 4 adds it to
@@ -327,6 +353,8 @@ Ours, unless a question answers them. Each gets a test.
   1.26.51 and become fixtures. The rest of that file is a claim to check against the measured frame tables: 2 to 21 wide, 3
   to 21 high, corners free, no crying obsidian, fire in any inner cell, not in the End. One difference is known already:
   a portal block set by a command stays until a block beside it changes, while the old code checks it a tick later.
+- Built for players (lane 4): `portal/{frame,records,contact,link}.rs`. A search reads at most some 600 blocks; `PortalRecords` is a
+  plain list in the order of lighting, read once per journey. A new portal needs one read of the columns around, one per tick.
 - Contact is a component on actors that move, filled where `entity/player_life/environment.rs` and the mobs' block
   contacts already walk a box's blocks. No new scan.
 - Linking: the position times or divided by `scale`, the nearest record in range, else a new portal. Wait times, range,
@@ -366,7 +394,7 @@ which generator its Nether uses.
   `ctx.at(actor, |world, entity| ...)`. Selectors with a position look in the source's dimension, plain `@a` and `@s` in
   all (measured, `docs/quirks/bds.md`, "Commands / execute in"); plain `@e` is Q16.
 - `/tp` within a dimension is what it is today. Into another one it calls `travel::begin` with `Arrival::At`.
-- Plugins, API 0.3.0 (lane 12): `enum dimension`, `player.get-dimension`, `player.teleport-to(dimension, vec3)`,
+- Plugins, API 0.4.0 (lane 12): `enum dimension`, `player.get-dimension`, `player.teleport-to(dimension, vec3)`,
   `host.get-block-in` and `set-block-in`, event `on-player-change-dimension(player, from, to)` after the move.
   `get-block` and `set-block` mean the dimension of the event being handled, and the Overworld in `on-load`, `on-tick`
   and `on-timer`. Events are handled one dimension after the other, in order within each.
@@ -394,7 +422,12 @@ which generator its Nether uses.
   `bounds`. Default bounds: `world.bounds` for the End, and for the Nether the same divided by 8, rounded outwards.
 - Biome records of dimensions 1 and 2: unastar wrote 24 sections from y -64, BDS writes 8 and 16 from y 0. More sections
   than the dimension has means the old form. It is read as such and written in BDS's form at the next save.
-- A stored column with blocks outside its dimension's range keeps its wider range and is not cut.
+- A stored column with blocks outside its dimension's range (a world that once ran with `world.dimension = 1` or `2`) is
+  cut in memory: a client reads as many sections as its dimension has, so a wider column cannot be shown. **What is cut
+  must not be lost at the next save**, and cutting alone would lose it: LevelDB keeps the section records outside the
+  range, but all block entities of a chunk are one record, and `snapshot_chunks` saves every column with actors, so
+  BlazeDB, with a column in one record, loses the blocks without anybody having edited one. So lane 2, before anybody can
+  get there, lets `ChunkColumn` carry the cut sections and block entities and writes them back as they were (task 2.12).
 - `PlayerData` gets `spawn_dimension` (default 0) and `spawn_anchor` (default none). Old records need nothing.
 - A player saved in a dimension that is switched off goes to the next spawn rule, as today.
 - Going back to an older build: it runs the Overworld of the same database and ignores the other keys. Players saved in

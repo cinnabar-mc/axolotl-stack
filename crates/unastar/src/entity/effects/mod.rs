@@ -47,11 +47,11 @@
 //! **Showing them**: a player's client gets `MobEffect` for each of its
 //! effects (`Add`, `Update`, `Remove`, the player's input tick for the
 //! effects that change movement); a mob's viewers get `MobEffect` only for
-//! those movement effects. A mob's visible effects are the
+//! those movement effects. An actor's visible effects are the
 //! `VISIBLE_MOB_EFFECTS` actor data: every effect shown with particles packed
 //! as `(id << 1) | ambient`, 7 bits each, lowest id first. BDS sends no
-//! effect colour or ambience actor data. (A player's visible effects come
-//! from `server::game::effects`.)
+//! effect colour or ambience actor data. (`server::game::effects` sends a
+//! player's.)
 //!
 //! **Attacking** ([`strengthened`]): strength and weakness change a melee
 //! hit's damage, a mob's and a player's alike.
@@ -235,17 +235,12 @@ pub fn hurt_event_data(cause: ActorDamageCause) -> i32 {
 /// The `VISIBLE_MOB_EFFECTS` actor data of `effects`: each effect shown
 /// with particles as `(id << 1) | ambient`, 7 bits each, the lowest id in
 /// the highest bits (BDS 1.26.51: speed, weakness, poison and absorption
-/// pack to 4789036), at most eight.
+/// pack to 4789036), at most eight. A player's invisibility counts like any
+/// other effect (28).
 pub fn visible_effects(effects: &Effects) -> i64 {
-    pack_visible_effects(effects.active.iter())
-}
-
-/// The `VISIBLE_MOB_EFFECTS` packing of [`visible_effects`] over `effects`
-/// (the ones without particles left out).
-pub fn pack_visible_effects<'a>(
-    effects: impl Iterator<Item = (&'a EffectType, &'a ActiveEffect)>,
-) -> i64 {
     let mut visible: Vec<(u8, bool)> = effects
+        .active
+        .iter()
         .filter(|(_, state)| state.show_particles)
         .map(|(effect, state)| (effect.0, state.ambient))
         .collect();
@@ -271,8 +266,20 @@ pub fn is_undead(world: &World, entity: Entity) -> bool {
 
 /// Whether `effect` can affect `entity`: undead mobs take no poison or
 /// regeneration (BDS 1.26.51: neither shows on a zombie), and a mob's
-/// `mob_effect_immunity` keeps its effects away.
+/// `mob_effect_immunity` keeps its effects away. Nothing affects a boat, a
+/// minecart or an armor stand (provisional), nor an actor that is gone: the
+/// hit that brings an effect may have broken it.
 pub fn affects(world: &World, entity: Entity, effect: EffectType) -> bool {
+    if world.get_entity(entity).is_err()
+        || world
+            .get::<crate::entity::vehicle::Vehicle>(entity)
+            .is_some()
+        || world
+            .get::<crate::entity::mob::armor_stand::ArmorStand>(entity)
+            .is_some()
+    {
+        return false;
+    }
     if matches!(effect, EffectType::POISON | EffectType::REGENERATION) && is_undead(world, entity) {
         return false;
     }
@@ -331,6 +338,19 @@ pub fn give(
         refresh(world, entity);
     }
     Some(given)
+}
+
+/// Plays the picture of `effect` over `player`'s screen
+/// (`OnScreenTextureAnimation`). BDS 1.26.51 sends it with Raid Omen, after the
+/// effect, and with Hero of the Village, before it; not with Bad Omen
+/// (`mob/raid/testdata/bds-raid-omens.json`).
+pub(crate) fn show_on_screen(world: &World, player: Entity, effect: EffectType) {
+    if let Some(session) = world.get::<crate::entity::components::PlayerSession>(player) {
+        let picture = jolyne::valentine::OnScreenTextureAnimationPacket {
+            effect_id: u32::from(effect.0),
+        };
+        let _ = session.send(McpePacket::from(picture));
+    }
 }
 
 /// Give `entity` an effect from an item it used (a potion, a food). Instant
@@ -634,7 +654,9 @@ fn derive_effect_attributes(
     }
 }
 
-/// How many modifiers were added, removed or changed between two lists.
+/// How many modifiers were added, removed or changed between two lists. A saved
+/// one that changed counts twice: BDS 1.26.51 lists the movement of a freezing
+/// player once when the cold begins and twice for every change of it.
 pub(crate) fn modifier_changes(before: &[WireModifier], after: &[WireModifier]) -> usize {
     let removed = before
         .iter()
@@ -644,7 +666,12 @@ pub(crate) fn modifier_changes(before: &[WireModifier], after: &[WireModifier]) 
         .iter()
         .filter(|modifier| !before.contains(modifier))
         .count();
-    removed + added_or_changed
+    let saved_ones_changed = after
+        .iter()
+        .filter(|modifier| modifier.serializable && !before.contains(modifier))
+        .filter(|modifier| before.iter().any(|other| other.name == modifier.name))
+        .count();
+    removed + added_or_changed + saved_ones_changed
 }
 
 /// Fire resistance's `FIRE_IMMUNE` and invisibility's `INVISIBLE` on a mob.
@@ -689,7 +716,7 @@ fn update_flag(world: &mut World, entity: Entity, flag: u32, on: bool) {
 }
 
 /// The absorption an actor has (players and mobs alike).
-fn absorption(world: &World, entity: Entity) -> f32 {
+pub(crate) fn absorption(world: &World, entity: Entity) -> f32 {
     world.get::<Absorption>(entity).map_or(0.0, |a| a.0)
 }
 
@@ -927,6 +954,11 @@ fn act(world: &mut World, entity: Entity, effect: EffectType, state: &ActiveEffe
             if pulses(POISON_INTERVAL, level, remaining)
                 && world.get::<Health>(entity).is_some_and(|h| h.current > 1.0) =>
         {
+            hurt(world, entity, 1.0, ActorDamageCause::Magic, true);
+        }
+        // The parrot's cookie. Provisional: it hurts as often as poison, and
+        // unlike poison to the end.
+        EffectType::FATAL_POISON if pulses(POISON_INTERVAL, level, remaining) => {
             hurt(world, entity, 1.0, ActorDamageCause::Magic, true);
         }
         EffectType::WITHER if pulses(WITHER_INTERVAL, level, remaining) => {

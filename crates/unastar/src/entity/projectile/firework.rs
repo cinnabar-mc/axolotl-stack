@@ -72,9 +72,9 @@ const SUMMONED_RISE: f64 = 0.02;
 /// The most a rocket is taken to carry, whatever its NBT says: the seven
 /// stars that fit a crafting grid beside the paper and one gunpowder, eight
 /// dyes a star, three gunpowder.
-const MAX_STARS: usize = 7;
-const MAX_DYES: usize = 8;
-const MAX_FLIGHT: i8 = 3;
+pub(crate) const MAX_STARS: usize = 7;
+pub(crate) const MAX_DYES: usize = 8;
+pub(crate) const MAX_FLIGHT: u8 = 3;
 
 /// The width and height of a rocket (its `minecraft:collision_box`), and what
 /// is kept between it and the block it is launched from.
@@ -89,17 +89,25 @@ const STAR_DAMAGE: f32 = 2.0;
 /// One firework star.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Star {
-    dyes: Vec<u8>,
-    fade: Vec<u8>,
-    flicker: bool,
-    trail: bool,
-    shape: u8,
+    pub(crate) dyes: Vec<u8>,
+    pub(crate) fade: Vec<u8>,
+    pub(crate) flicker: bool,
+    pub(crate) trail: bool,
+    pub(crate) shape: u8,
 }
 
 /// The large ball's shape number.
 const LARGE_BALL: u8 = 1;
 
 impl Star {
+    /// The star a firework star item's compound carries.
+    pub(crate) fn of(item: &tag::Compound) -> Option<Self> {
+        match item.0.get("FireworksItem") {
+            Some(NBTTag::Compound(star)) => Some(Self::read(star)),
+            _ => None,
+        }
+    }
+
     fn read(star: &tag::Compound) -> Self {
         let byte = |key: &str| match star.0.get(key) {
             Some(NBTTag::Byte(value)) => value.0,
@@ -118,7 +126,7 @@ impl Star {
         }
     }
 
-    fn tag(&self) -> NBTTag {
+    pub(crate) fn tag(&self) -> NBTTag {
         let byte = |value: u8| NBTTag::Byte(tag::Byte(value));
         compound([
             (
@@ -160,8 +168,12 @@ impl Fireworks {
         let Some(NBTTag::Compound(fireworks)) = tag.0.get("Fireworks") else {
             return None;
         };
+        Some(Self::read(fireworks))
+    }
+
+    fn read(fireworks: &tag::Compound) -> Self {
         let flight = match fireworks.0.get("Flight") {
-            Some(NBTTag::Byte(flight)) => (flight.0 as i8).clamp(0, MAX_FLIGHT) as u8,
+            Some(NBTTag::Byte(flight)) => ((flight.0 as i8).max(0) as u8).min(MAX_FLIGHT),
             _ => 0,
         };
         let stars = match fireworks.0.get("Explosions") {
@@ -176,20 +188,22 @@ impl Fireworks {
                 .collect(),
             _ => Vec::new(),
         };
-        Some(Self { flight, stars })
+        Self { flight, stars }
     }
 
-    fn tag(&self) -> NBTTag {
-        compound([(
-            "Fireworks",
-            compound([
-                (
-                    "Explosions",
-                    NBTTag::List(tag::List(self.stars.iter().map(Star::tag).collect())),
-                ),
-                ("Flight", NBTTag::Byte(tag::Byte(self.flight))),
-            ]),
-        )])
+    /// The compound of the rocket's item.
+    pub(crate) fn tag(&self) -> NBTTag {
+        compound([("Fireworks", self.body())])
+    }
+
+    fn body(&self) -> NBTTag {
+        compound([
+            (
+                "Explosions",
+                NBTTag::List(tag::List(self.stars.iter().map(Star::tag).collect())),
+            ),
+            ("Flight", NBTTag::Byte(tag::Byte(self.flight))),
+        ])
     }
 }
 
@@ -200,6 +214,9 @@ pub fn lifetime(flight: u8, rng: &mut impl Rng) -> u64 {
     10 * (u64::from(flight) + 1) + rng.gen_range(0..6u64) + rng.gen_range(0..7u64)
 }
 
+/// The most [`lifetime`] draws.
+const LONGEST_LIFE: u64 = 10 * (MAX_FLIGHT as u64 + 1) + 5 + 6;
+
 /// A flying rocket.
 #[derive(Component, Debug, Clone, PartialEq)]
 pub struct Rocket {
@@ -208,6 +225,13 @@ pub struct Rocket {
     /// The player it is on.
     rider: Option<Entity>,
     stars: Vec<Star>,
+}
+
+impl Rocket {
+    /// Whether it is on a gliding player.
+    pub fn is_ridden(&self) -> bool {
+        self.rider.is_some()
+    }
 }
 
 /// Turn a rocket that just spawned into one of `fireworks`, on `rider` or
@@ -270,8 +294,40 @@ pub(super) fn fit_summoned(world: &mut World, rocket: Entity) {
     }
 }
 
-/// Launch a rocket of `stack` at `at`, on `rider` or free; the ticks it lives.
-fn launch(world: &mut World, stack: &ItemStack, at: DVec3, rider: Option<Entity>) -> Option<u64> {
+/// The ticks `rocket` lives and its stars as its item has them, for its saved
+/// record. Its flight only counted for how long it lives.
+pub(crate) fn saved(world: &World, rocket: Entity) -> Option<(u64, NBTTag)> {
+    let rocket = world.get::<Rocket>(rocket)?;
+    let fireworks = Fireworks {
+        flight: 0,
+        stars: rocket.stars.clone(),
+    };
+    Some((rocket.life, fireworks.body()))
+}
+
+/// Make a loaded `rocket` fly on as it was saved, on nobody.
+pub(crate) fn restore(
+    world: &mut World,
+    rocket: Entity,
+    life: Option<u64>,
+    fireworks: Option<&tag::Compound>,
+) {
+    let velocity = world.get::<Velocity>(rocket).map_or(DVec3::ZERO, |v| v.0);
+    let fireworks = fireworks.map(Fireworks::read);
+    let drawn = fit(world, rocket, fireworks.as_ref(), None, velocity);
+    if let Some(mut rocket) = world.get_mut::<Rocket>(rocket) {
+        rocket.life = life.map_or(drawn, |life| life.min(LONGEST_LIFE));
+    }
+}
+
+/// Launch a rocket that carries `fireworks` at `at`, on `rider` or free; the
+/// ticks it lives.
+fn launch(
+    world: &mut World,
+    fireworks: Option<&Fireworks>,
+    at: DVec3,
+    rider: Option<Entity>,
+) -> Option<u64> {
     let rocket = match spawn_mob(
         world,
         ActorType::FireworksRocket.name(),
@@ -290,8 +346,7 @@ fn launch(world: &mut World, stack: &ItemStack, at: DVec3, rider: Option<Entity>
     if rider.is_none() {
         velocity.y += THRUST;
     }
-    let fireworks = Fireworks::of(stack);
-    let life = fit(world, rocket, fireworks.as_ref(), rider, velocity);
+    let life = fit(world, rocket, fireworks, rider, velocity);
     let (yaw, pitch) = heading(velocity);
     world
         .entity_mut(rocket)
@@ -314,7 +369,13 @@ pub fn launch_from_block(world: &mut World, stack: &ItemStack, block: IVec3, out
         _ => ROCKET_SIZE / 2.0 + CLEARANCE,
     };
     let middle = block.as_dvec3() + DVec3::splat(0.5);
-    launch(world, stack, middle + out.as_dvec3() * (0.5 + clear), None).is_some()
+    let at = middle + out.as_dvec3() * (0.5 + clear);
+    launch(world, Fireworks::of(stack).as_ref(), at, None).is_some()
+}
+
+/// Let a rocket off at `at` that comes from no item (a villager's).
+pub(crate) fn launch_free(world: &mut World, fireworks: Fireworks, at: DVec3) {
+    launch(world, Some(&fireworks), at, None);
 }
 
 /// Use a rocket of `stack` in the air: a gliding player is pushed by it,
@@ -329,7 +390,7 @@ pub fn launch_from_hand(world: &mut World, player: Entity, stack: &ItemStack) ->
     let Some(eyes) = world.get::<Position>(player).map(|eyes| eyes.0) else {
         return false;
     };
-    let Some(life) = launch(world, stack, eyes, Some(player)) else {
+    let Some(life) = launch(world, Fireworks::of(stack).as_ref(), eyes, Some(player)) else {
         return false;
     };
     super::firework_boost::start(world, player, life);

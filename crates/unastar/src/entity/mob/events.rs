@@ -12,10 +12,9 @@ use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
 use thiserror::Error;
 use unastar_data::actor_components::ActorComponent;
-use unastar_rules::event::EventAction;
 use unastar_rules::filter::{BuiltinTest, Fact, FilterContext, FilterTest, Subject};
-use unastar_rules::molang::QueryId;
 use unastar_rules::molang::eval::{MolangContext, Value as MolangValue};
+use unastar_rules::molang::{BuiltinQuery, QueryId};
 
 use super::MobKind;
 use super::archetype::MobArchetype;
@@ -30,10 +29,13 @@ use crate::entity::definition::events::{
 };
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
-use crate::entity::definition::properties::{ActorProperties, PropertyError, PropertyValue};
+use crate::entity::definition::properties::{
+    ActorProperties, NamedPropertyValue, PropertyError, PropertyValue,
+};
 use crate::entity::definition::{DefinitionState, GroupChange, queue_group_change};
 use crate::entity::riding;
 use crate::entity::systems::BlockSource;
+use crate::world::weather::sky::{self, Precipitation};
 
 /// The dimension id of the nether (`unastar.toml` `[world] dimension`).
 const NETHER_DIMENSION: i32 = 1;
@@ -77,7 +79,9 @@ pub fn fire_named(
         .get::<MobKind>(mob)
         .and_then(|kind| kind.0.events.event(&event.0))
     else {
-        tracing::warn!(event = %event.0, source, "a component names an event the mob does not define");
+        // Not worth a warning every tick: the vanilla bee's feeding groups
+        // end on two events it defines under another name.
+        tracing::debug!(event = %event.0, source, "a component names an event the mob does not define");
         return;
     };
     if let Err(error) = fire_event(world, mob, &handle, other) {
@@ -98,14 +102,41 @@ impl MobFacts<'_> {
         match subject {
             Subject::Self_ => Some(self.entity),
             Subject::Other => self.other,
+            // A target trigger names its target as `other`, also the one the
+            // mob just dropped.
+            Subject::Target => self
+                .world
+                .get::<super::state::AttackTarget>(self.entity)
+                .map(|target| target.0)
+                .or(self.other),
+            Subject::Damager => self.damager(),
+            // The player of an interaction, whom the horse armour's rows ask
+            // for by this name.
+            Subject::Player => self
+                .other
+                .filter(|other| self.world.get::<Player>(*other).is_some()),
             _ => None,
         }
+    }
+
+    /// What deals the hit being judged: the projectile that struck this tick,
+    /// else the attacker.
+    fn damager(&self) -> Option<Entity> {
+        let now = self
+            .world
+            .get_resource::<crate::ecs::TickCounter>()?
+            .current;
+        self.world
+            .get::<super::state::StruckBy>(self.entity)
+            .filter(|struck| struck.tick == now)
+            .map(|struck| struck.projectile)
+            .or(self.other)
     }
 
     /// The biome at the actor's feet.
     fn biome(&self, entity: Entity) -> Option<&'static unastar_data::biomes::BiomeData> {
         let position = self.world.get::<Position>(entity)?.0.floor().as_ivec3();
-        crate::world::weather::sky::biome_at(self.world, position)
+        sky::biome_at(self.world, position)
     }
 
     fn biome_tags(&self, entity: Entity) -> Option<&'static [String]> {
@@ -155,22 +186,56 @@ impl MobFacts<'_> {
     }
 
     /// `in_contact_with_water`: water overlaps the actor's box (the liquid
-    /// rule of the living physics step), or rain falls on it (BDS 1.26.51
-    /// hurts an enderman in both).
-    pub(crate) fn touches_water(&self, entity: Entity) -> Option<bool> {
+    /// rule of the living physics step), or rain or snow falls on it (BDS
+    /// 1.26.51 hurts an enderman in all three).
+    fn touches_water(&self, entity: Entity) -> Option<bool> {
+        Some(self.wades(entity)? || self.rained_or_snowed_on(entity).unwrap_or(false))
+    }
+
+    /// Whether water overlaps the actor's box or rain falls on it, which is
+    /// what Impaling asks (snowfall is not measured for it: it does not count).
+    pub(crate) fn wet(&self, entity: Entity) -> Option<bool> {
+        Some(self.wades(entity)? || self.rained_on(entity).unwrap_or(false))
+    }
+
+    /// Whether water overlaps the actor's box.
+    fn wades(&self, entity: Entity) -> Option<bool> {
         let aabb = self.body_box(entity)?;
         Some(
             crate::entity::systems::physics::living_liquid(self.world, aabb)
-                == Some(crate::registry::block::LiquidKind::Water)
+                == Some(crate::registry::block::LiquidKind::Water),
+        )
+    }
+
+    /// `in_water_or_rain`: the actor's feet are in water, also water that a
+    /// block keeps (an axolotl in seagrass does not dry out), or rain falls on
+    /// it.
+    pub(crate) fn soaked(&self, entity: Entity) -> Option<bool> {
+        use crate::registry::block::LiquidKind;
+        let feet = self.feet(entity)?.floor().as_ivec3();
+        let liquid = crate::entity::systems::physics::cell_liquid(self.world, feet);
+        Some(
+            liquid.is_some_and(|liquid| liquid.kind == LiquidKind::Water)
                 || self.rained_on(entity).unwrap_or(false),
         )
     }
 
-    /// Whether rain falls on the actor's head.
+    /// Whether rain falls on the actor's head; snow does not count.
     fn rained_on(&self, entity: Entity) -> Option<bool> {
+        Some(self.falls_on(entity)? == Some(Precipitation::Rain))
+    }
+
+    /// Whether rain or snow falls on the actor's head: an enderman on an ice
+    /// plain was hurt as fast as on plains, in a desert never
+    /// (`testdata/bds-1.26.51-enderman-more.json`).
+    fn rained_or_snowed_on(&self, entity: Entity) -> Option<bool> {
+        Some(self.falls_on(entity)?.is_some())
+    }
+
+    /// What falls from the sky on the actor's head.
+    fn falls_on(&self, entity: Entity) -> Option<Option<Precipitation>> {
         let head = self.feet(entity)?.with_y(self.body_box(entity)?.max.y);
-        let head = head.floor().as_ivec3();
-        Some(crate::world::weather::sky::rains_on(self.world, head))
+        Some(sky::falling_on(self.world, head.floor().as_ivec3()))
     }
 
     /// Where the actor breathes: a player's eye, a mob's head at
@@ -223,8 +288,8 @@ impl MobFacts<'_> {
     fn underground(&self, entity: Entity) -> Option<bool> {
         let feet = self.feet(entity)?.floor().as_ivec3();
         let registry = self.world.registry();
-        let top = crate::world::chunk::MIN_Y + crate::world::chunk::SUBCHUNK_COUNT as i32 * 16;
-        Some((feet.y.max(crate::world::chunk::MIN_Y)..top).any(|y| {
+        let build = crate::dimension::build_range(self.world);
+        Some((feet.y.max(build.start)..build.end).any(|y| {
             self.world
                 .block_at(IVec3::new(feet.x, y, feet.z))
                 .and_then(|state| registry.get_by_runtime_id(state))
@@ -232,14 +297,20 @@ impl MobFacts<'_> {
         }))
     }
 
-    /// `is_brightness`: the overworld brightness ramp at the light of the
-    /// feet block (sky light after the time of day darkened it; the block
-    /// light of `world::light` is not read yet: no capture has a light
-    /// source), as the spider's day and night sensors read it.
+    /// `is_brightness`: the dimension's brightness ramp at the light of the
+    /// feet block, as the spider's day and night sensors read it. That lamps
+    /// count is not measured: no capture has a light source.
     fn brightness(&self, entity: Entity) -> Option<f32> {
         let feet = self.feet(entity)?.floor().as_ivec3();
-        let light = crate::world::clock::sky_brightness(self.world, feet);
-        Some(super::constants::OVERWORLD_BRIGHTNESS_RAMP[usize::from(light.min(15))])
+        let light = if self
+            .world
+            .contains_resource::<crate::world::light::WorldLight>()
+        {
+            crate::world::light::brightness(self.world, feet)
+        } else {
+            crate::world::clock::sky_brightness(self.world, feet)
+        };
+        Some(crate::dimension::rules(self.world).brightness_of(light))
     }
 
     /// `is_snow_covered`: snow falls on the biome at the feet (its temperature
@@ -362,14 +433,22 @@ pub(crate) fn under_water_at(world: &World, point: DVec3) -> Option<bool> {
 /// Whether `point` is below the surface of the `liquid` that fills its
 /// block, by the rule of [`under_water_at`] (measured for water only).
 pub(crate) fn under_surface(point: DVec3, liquid: crate::registry::block::LiquidState) -> bool {
+    point.y < point.y.floor() + 1.0 - surface_drop(liquid)
+}
+
+/// How high above the bottom of its block `liquid` stands, by the same rule.
+pub(crate) fn liquid_height(liquid: crate::registry::block::LiquidState) -> f64 {
+    1.0 - surface_drop(liquid)
+}
+
+/// How far below the top of its block the surface of `liquid` lies.
+fn surface_drop(liquid: crate::registry::block::LiquidState) -> f64 {
     let level = if liquid.depth < 8 {
         liquid.depth + 1
     } else {
         1
     };
-    let surface =
-        point.y.floor() + 1.0 - f64::from(level - 1) / super::constants::UNDERWATER_LEVEL_STEPS;
-    point.y < surface
+    f64::from(level - 1) / super::constants::UNDERWATER_LEVEL_STEPS
 }
 
 /// Whether the `has_ability` filter's ability is one [`has_ability`] knows.
@@ -410,6 +489,11 @@ impl FilterContext for MobFacts<'_> {
                     .get::<super::ai::MobBrain>(entity)
                     .is_some_and(super::ai::MobBrain::is_panicking),
             ),
+            BuiltinTest::IsAvoidingMobs => Fact::Bool(
+                self.world
+                    .get::<super::ai::MobBrain>(entity)
+                    .is_some_and(super::ai::MobBrain::is_avoiding),
+            ),
             // Only players sprint.
             BuiltinTest::IsSprinting => Fact::Bool(
                 self.world
@@ -423,6 +507,10 @@ impl FilterContext for MobFacts<'_> {
             BuiltinTest::InWater => Fact::Bool(self.in_liquid(entity, false)?),
             BuiltinTest::IsUnderwater => Fact::Bool(self.under_water(entity)?),
             BuiltinTest::InContactWithWater => Fact::Bool(self.touches_water(entity)?),
+            BuiltinTest::InWaterOrRain => Fact::Bool(self.soaked(entity)?),
+            BuiltinTest::IsRidingSelf => {
+                Fact::Bool(riding::mount_of(self.world, entity) == Some(self.entity))
+            }
             BuiltinTest::IsVehicleFamily => {
                 let want = test.value.as_str()?;
                 Fact::Matches(
@@ -468,7 +556,8 @@ impl FilterContext for MobFacts<'_> {
             BuiltinTest::IsVariant => self.appearance(entity, ids::VARIANT)?,
             BuiltinTest::IsMarkVariant => self.appearance(entity, ids::MARK_VARIANT)?,
             BuiltinTest::IsSkinId => self.appearance(entity, ids::SKIN_ID)?,
-            // Only players sneak.
+            // Only players hold the key. (`is_sneaking` is one of `super::facts`:
+            // a mob sneaks too.)
             BuiltinTest::IsSneakHeld => Fact::Bool(
                 self.world
                     .get::<PlayerState>(entity)
@@ -508,18 +597,31 @@ impl FilterContext for MobFacts<'_> {
             BuiltinTest::HasEquipment => {
                 let want = super::components::ItemMatcher::parse(test.value.as_str()?).ok()?;
                 let domain = test.domain_str().unwrap_or("any");
+                if domain == "inventory"
+                    && super::mounts::storage::carries(self.world, entity, &want)
+                {
+                    return Some(Fact::Matches(true));
+                }
                 let slots = super::gear::domain_slots(domain)?;
                 Fact::Matches(super::gear::has_equipment(self.world, entity, slots, &want))
             }
+            // The first rider is the one that controls.
+            BuiltinTest::IsControllingPassengerFamily => {
+                let want = test.value.as_str()?;
+                Fact::Matches(
+                    riding::riders_of(self.world, entity)
+                        .first()
+                        .is_some_and(|rider| is_family(self.world, *rider, want)),
+                )
+            }
             // A baby born to a pet has its owner before its tamed groups.
             BuiltinTest::IsTamed => Fact::Bool(super::life::pets::is_tamed(self.world, entity)),
-            BuiltinTest::IsSitting => Fact::Bool(
-                self.world
-                    .get::<super::life::pets::Sitting>(entity)
-                    .is_some(),
-            ),
+            BuiltinTest::IsSitting => Fact::Bool(super::ai::sit::is_sitting(self.world, entity)),
             BuiltinTest::IsOwner => {
                 Fact::Bool(super::life::pets::owns(self.world, entity, self.entity))
+            }
+            BuiltinTest::Trusts => {
+                Fact::Bool(super::life::trust::trusts(self.world, self.entity, entity))
             }
             // Unanswered (false) while the owner is offline or dead.
             BuiltinTest::OwnerDistance => {
@@ -528,7 +630,7 @@ impl FilterContext for MobFacts<'_> {
             }
             BuiltinTest::InBlock => Fact::Matches(self.in_block(entity, test.value.as_str()?)?),
             BuiltinTest::IsUnderground => Fact::Bool(self.underground(entity)?),
-            // A server runs one dimension, the configured one.
+            // The dimension this world is.
             BuiltinTest::InNether => Fact::Bool(
                 self.world
                     .get_resource::<crate::world::ecs::ChunkManager>()
@@ -563,7 +665,10 @@ impl FilterContext for MobFacts<'_> {
                     super::constants::RANGED_WEAPONS.contains(&stack.item_id())
                 }))
             }
-            _ => return super::facts::fact(self.world, entity, test),
+            _ => {
+                return super::facts::fact(self.world, entity, test)
+                    .or_else(|| super::gear_facts::fact(self.world, self.entity, entity, test));
+            }
         })
     }
 }
@@ -625,15 +730,45 @@ pub fn held_item(world: &World, player: Entity) -> Option<&crate::item::ItemStac
         .filter(|stack| !stack.is_empty())
 }
 
-/// Molang context for property assignments: random numbers only. Queries
-/// evaluate to 0 (the vanilla passive-mob events assign literals).
+/// Molang context for property assignments: random numbers and the mob's own
+/// properties (the creaking counts its swaying ticks up). Other queries
+/// evaluate to 0.
 struct PropertyMolang<'a> {
     rng: &'a mut StdRng,
+    /// The number and bool properties before the assignment.
+    properties: Vec<(String, f32)>,
+}
+
+impl<'a> PropertyMolang<'a> {
+    fn of(world: &World, mob: Entity, rng: &'a mut StdRng) -> Self {
+        let number = |(name, value): (&str, NamedPropertyValue<'_>)| {
+            let value = match value {
+                NamedPropertyValue::Bool(value) => f32::from(u8::from(value)),
+                NamedPropertyValue::Int(value) => value as f32,
+                NamedPropertyValue::Float(value) => value,
+                NamedPropertyValue::Enum(_) => return None,
+            };
+            Some((name.to_owned(), value))
+        };
+        let properties = world
+            .get::<ActorProperties>(mob)
+            .map(|properties| properties.named_values().filter_map(number).collect())
+            .unwrap_or_default();
+        Self { rng, properties }
+    }
 }
 
 impl MolangContext for PropertyMolang<'_> {
-    fn query(&mut self, _: QueryId, _: &[MolangValue]) -> Option<MolangValue> {
-        None
+    fn query(&mut self, id: QueryId, args: &[MolangValue]) -> Option<MolangValue> {
+        let (Some(BuiltinQuery::Property), [MolangValue::Str(wanted)]) =
+            (BuiltinQuery::from_id(id), args)
+        else {
+            return None;
+        };
+        self.properties
+            .iter()
+            .find(|(name, _)| name.as_str() == wanted.as_ref())
+            .map(|&(_, value)| MolangValue::Num(value))
     }
     fn variable(&self, _: &str) -> Option<MolangValue> {
         None
@@ -718,21 +853,14 @@ fn fire_inner(
                     .expect(SAME_DEFINITION);
             }
             EventEffect::SetProperty(assignment) => {
+                let mut molang = PropertyMolang::of(world, entity, rng);
                 world
                     .get_mut::<ActorProperties>(entity)
                     .expect("every mob carries ActorProperties from spawn_mob")
-                    .apply(assignment, &mut PropertyMolang { rng })?;
+                    .apply(assignment, &mut molang)?;
             }
-            // Heard by nothing yet (`archetype::MobBindings`).
-            EventEffect::Action {
-                kind: EventAction::EmitVibration,
-                ..
-            } => {}
-            EventEffect::Action { kind, .. } => {
-                unreachable!(
-                    "event action {} was bound, but mob archetypes do not bind it",
-                    kind.key()
-                );
+            EventEffect::Action { binding, .. } => {
+                archetype.actions[binding.0 as usize].run(world, entity);
             }
         }
     }
@@ -746,16 +874,21 @@ fn fire_inner(
         for trigger in &outcome.triggers {
             if trigger.passes(&facts)? {
                 match &trigger.event {
-                    TriggerEvent::Internal(handle) => due.push(handle.clone()),
-                    TriggerEvent::External(_) => {
-                        unreachable!("mob archetypes bind no external event triggers")
+                    TriggerEvent::Internal(handle) => due.push(Ok(handle.clone())),
+                    TriggerEvent::External(binding) => {
+                        due.push(Err(archetype.block_events[binding.0 as usize]));
                     }
                 }
             }
         }
     }
-    for handle in due {
-        fire_inner(world, entity, archetype, &handle, other, rng, depth + 1)?;
+    for event in due {
+        match event {
+            Ok(handle) => {
+                fire_inner(world, entity, archetype, &handle, other, rng, depth + 1)?;
+            }
+            Err(block_event) => block_event.fire(world, entity),
+        }
     }
     Ok(())
 }

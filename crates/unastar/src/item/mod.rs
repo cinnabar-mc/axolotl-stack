@@ -2,11 +2,13 @@
 //!
 //! This module provides the core item representation used throughout the server.
 
+pub mod bundle;
 pub mod cooldown;
 pub mod enchant;
 pub mod enchanting;
 pub mod equipment;
 pub mod nbt;
+pub mod pottery;
 mod stack;
 pub mod user_data;
 
