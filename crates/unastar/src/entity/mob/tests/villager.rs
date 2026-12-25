@@ -443,6 +443,10 @@ fn a_villager_looks_as_far_as_on_bds() {
             } else {
                 put_bed(&mut a, aside);
                 if there {
+                    if place.y > base.y {
+                        // It falls off without a block below it.
+                        put(&mut a, place - IVec3::Y, "minecraft:stone");
+                    }
                     put(&mut a, place, "minecraft:bell");
                 }
             }
@@ -608,7 +612,8 @@ fn a_villager_restocks_at_its_job_site_once_in_a_stretch_of_work() {
 #[test]
 fn villagers_meet_at_the_bell() {
     let mut a = village(10, GATHER);
-    let bell = IVec3::new(0, 64, 12);
+    // As far south as they look.
+    let bell = IVec3::new(0, 64, 8);
     put(&mut a, bell, "minecraft:bell");
     put_bed(&mut a, IVec3::new(-8, 64, -7));
     put_bed(&mut a, IVec3::new(8, 64, -7));
