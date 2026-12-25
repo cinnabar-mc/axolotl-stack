@@ -31,14 +31,17 @@
 //! - water puts out [`Burning`]; rain on its head puts it out too;
 //! - each hurt condition whose filter holds deals its damage per tick
 //!   (under the hurt timer, so lava's 4 lands every 10 ticks);
-//! - lava sets the player alight for [`LAVA_IGNITE_TICKS`] and fire blocks
-//!   deal their damage and set it alight for [`FIRE_BLOCK_IGNITE_TICKS`];
+//! - lava sets the player alight for [`LAVA_IGNITE_TICKS`];
+//! - a fire block deals its damage with every input played in it, and sets the
+//!   player alight for [`FIRE_BLOCK_IGNITE_TICKS`] or, if it burns, for a tick
+//!   longer ([`touch_fire`]);
 //! - a lit campfire deals its damage ([`CAMPFIRES`]) without setting it alight
 //!   (magma, cactus and the like: `super::hazards`);
 //! - a burning player takes [`BURN_DAMAGE`] on every tick its remaining
 //!   fire time is a multiple of [`BURN_INTERVAL_TICKS`] (under the hurt
-//!   timer). In a fire block the remaining time stays at the block's 8 s, so
-//!   the burn tries every tick; out of it the burns come 20, 40, ... ticks
+//!   timer). In a fire block an input a tick keeps the remaining time at 8 s, so
+//!   the burn tries every tick, until a tick without an input or with two shifts
+//!   it; out of it the burns come 20, 40, ... ticks
 //!   before the fire goes out (BDS 1.26.51, `fire` phase of
 //!   `testdata/bds-1.26.51-movement.json`: seven burns 20 ticks apart after
 //!   the fire block went, the last 20 ticks before `ONFIRE` went off);
@@ -66,14 +69,15 @@ use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::{
     FallDistance, GameMode, Player, PlayerSession, Position, RuntimeEntityId,
 };
-use crate::entity::mob::combat::Hit;
 use crate::entity::mob::combat::fall::{
     LandingTable, play_block_fall_sound, play_landing_sound, resolve_landing,
 };
+use crate::entity::mob::combat::{Hit, HurtTimer};
 use crate::entity::mob::components::KnockbackPower;
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
 use crate::registry::block::{BlockId, LiquidKind, StateValue};
+use crate::server::game::InputPace;
 use crate::server::game::utility::holds_lava;
 use jolyne::valentine::types::{EnumsActorEvent, Vec3};
 use jolyne::valentine::{LevelSoundEventPacket, McpePacket};
@@ -530,35 +534,66 @@ pub fn hurt_players_by_environment(
                 );
             }
         }
-        if let Some(damage) = overlap.fire
-            && hurtable(world, player)
-        {
-            hurt_player(
-                world,
-                player,
-                &environment_hit(damage, ActorDamageCause::Fire),
-            );
+        if let Some(damage) = overlap.fire {
+            let inputs = world
+                .get::<InputPace>(player)
+                .map_or(1, InputPace::played_this_tick);
+            for _ in 0..inputs {
+                touch_fire(world, player, now, damage, !overlap.water);
+            }
         }
         if let Some((damage, cause)) = overlap.campfire
             && hurtable(world, player)
         {
             hurt_player(world, player, &environment_hit(damage, cause));
         }
-        if !overlap.water {
-            let ignite = if overlap.lava {
-                Some(LAVA_IGNITE_TICKS)
-            } else {
-                overlap.fire.map(|_| FIRE_BLOCK_IGNITE_TICKS)
-            };
-            if let Some(ticks) = ignite
-                && hurtable(world, player)
-            {
-                ignite_player(world, player, now, ticks);
-            }
+        if overlap.lava && !overlap.water && hurtable(world, player) {
+            ignite_player(world, player, now, LAVA_IGNITE_TICKS);
         }
         burn(world, player, now);
     }
     super::actor_data::leave_player_tick(world);
+}
+
+/// One input of `player` in a fire block that deals `damage`, and sets it alight unless it
+/// stands in water too.
+///
+/// BDS 1.26.51 (`testdata/bds-1.26.51-fire.json`): a player that sends nothing is not hurt,
+/// 100 ticks long. With an input a tick the first hurt is the fire's (`fire`) and most of the
+/// next are the burning's (`fire_tick`), with runs of the fire's between them. That fits a
+/// touch that adds one tick to the burning best: it stays at a multiple of
+/// [`BURN_INTERVAL_TICKS`], or beside one, until a tick has no input or two. Soul fire deals its
+/// 2 at once, or 1 by burning and the other with the next input.
+fn touch_fire(world: &mut World, player: Entity, now: u64, damage: f32, lights: bool) {
+    if !hurtable(world, player) {
+        return;
+    }
+    // Inputs come before the tick in which the hurt window runs down: one that ends in this
+    // tick still holds, and one a touch begins is a tick shorter to the burning.
+    let window = world.get::<HurtTimer>(player).copied();
+    let holds = window.is_some_and(|w| w.until_tick == now && damage <= w.last_damage);
+    if !holds {
+        hurt_player(
+            world,
+            player,
+            &environment_hit(damage, ActorDamageCause::Fire),
+        );
+        if let Some(mut begun) = world.get_mut::<HurtTimer>(player)
+            && window != Some(*begun)
+        {
+            begun.until_tick -= 1;
+        }
+    }
+    if !lights || !hurtable(world, player) {
+        return;
+    }
+    if let Some(mut burning) = world.get_mut::<Burning>(player)
+        && burning.until_tick > now
+    {
+        burning.until_tick += 1;
+    } else {
+        ignite_player(world, player, now, FIRE_BLOCK_IGNITE_TICKS);
+    }
 }
 
 /// Set `player` alight for at least `ticks` from `now`.
