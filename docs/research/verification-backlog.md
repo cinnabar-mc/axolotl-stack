@@ -601,7 +601,7 @@ What `feat/blocks-rest` built after public references; every scene settles the `
   ominous key on the wrong vault.
 - **Record:** `vault_state` tick by tick with the player's place, `BlockActorData`, sounds, what comes out.
 - **And:** beat the trial spawner alone and with a second player, watching `trial_spawner_state`, every mob with its tick and place, `BlockActorData`, what comes out and when it starts again. Stop the server before the first player comes, in the middle of a fight, while it pays and while it rests, and read each spawner's saved block actor: every tag with its name and type.
-- **Omens:** a player with Bad Omen I and III, and one with Trial Omen, comes to a spawner that waits, fights with two mobs out, rests, and is ominous already: `ominous`, the effect with its time, the mobs that were there, `MobEffect`, `LevelSoundEvent`, and what it is after the next rest.
+- **Omens:** a player with Bad Omen I and III, and one with Trial Omen, comes to a spawner that waits, fights with two mobs out, rests, and is ominous already: `ominous`, the effect with its time, the mobs that were there, `MobEffect`, `LevelSoundEvent`, and what it is after the next rest. In the ominous fight every ominous item spawner: its `AddActor` and all that is sent of it (how it shows its item), where it hangs, how long, what comes out and how fast, with a roof two and four blocks up.
 - **Settles:** from where and how fast a vault wakes and sleeps (`block_update/vault.rs`: 4 and 4.5 blocks, once a second), what keys do, and under which names BDS keeps a trial spawner's mob, players and rest (`block_update/trial_spawner.rs` leaves such a record alone); the omens of `player.status_effects`.
 - **Client:** can do it.
 

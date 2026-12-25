@@ -6,6 +6,7 @@ use crate::entity::components::{ActiveEffect, EffectType, Effects, ItemEntitySta
 use crate::entity::effects;
 use crate::entity::mob::interaction::interact::use_spawn_egg_on_spawner;
 use crate::entity::mob::persistence::{encode_for_tests, unique_id, unload_mob};
+use crate::entity::projectile::ominous;
 use crate::item::test_support::stack;
 use crate::registry::block::StateValue;
 use crate::server::game::block_actors;
@@ -77,7 +78,11 @@ fn wave((server, rx): &mut TestServer) -> usize {
     for _ in 0..4000 {
         tick(server, rx, 1);
         for (mob, name, ..) in mobs(server) {
-            assert_eq!(name, BLAZE);
+            // An ominous fight has items hanging in the air and what they throw.
+            if name != BLAZE {
+                assert!(is_ominous(server), "{name}");
+                continue;
+            }
             server.ecs.world_mut().despawn(mob);
             came += 1;
         }
@@ -309,6 +314,151 @@ fn a_spawn_egg_changes_a_spawners_mob() {
     }
 }
 
+/// Mobs that went into the chunk (2, 0) and left the world with it, as they are stored.
+fn put_away(world: &mut World, mobs: impl Iterator<Item = Entity>) -> Vec<StoredActor> {
+    mobs.map(|mob| {
+        let there = DVec3::new(34.5, f64::from(GROUND_Y + 1), 8.5);
+        world.get_mut::<Position>(mob).unwrap().0 = there;
+        let unique_id = unique_id(world, mob);
+        let nbt = encode_for_tests(world, mob);
+        unload_mob(world, mob);
+        StoredActor { unique_id, nbt }
+    })
+    .collect()
+}
+
+/// An omen waits for the mobs of the old fight that are not loaded yet: they would come
+/// back as nobody's. Once they are there they vanish with the rest.
+#[test]
+fn an_omen_waits_for_the_mobs_of_the_old_fight() {
+    let (mut server, mut rx) = trial(1, 99);
+    while mobs(&mut server).len() < 2 {
+        tick(&mut server, &mut rx, 1);
+    }
+    let fighting: Vec<Entity> = mobs(&mut server).into_iter().map(|mob| mob.0).collect();
+    let world = server.ecs.world_mut();
+    let stored = put_away(world, fighting.into_iter());
+    let chunk = world.resource::<ChunkManager>().get_by_coords(2, 0);
+    world
+        .entity_mut(chunk.unwrap())
+        .insert(PendingActorRestore(stored));
+    give_omen(&mut server, "bad_omen", 0);
+    // The chunks' work alone: nothing is restored meanwhile.
+    let world = server.ecs.world_mut();
+    for _ in 0..100 {
+        world.resource_mut::<TickCounter>().current += 1;
+        tick_chunks(world);
+    }
+    assert!(!is_ominous(&mut server));
+    assert!(omen(&mut server, "bad_omen").is_some(), "nothing took it");
+
+    for _ in 0..20 {
+        if is_ominous(&mut server) {
+            break;
+        }
+        tick(&mut server, &mut rx, 1);
+    }
+    assert!(is_ominous(&mut server));
+    assert!(mobs(&mut server).is_empty(), "all of the old ones vanish");
+}
+
+const ITEM_SPAWNER: &str = "minecraft:ominous_item_spawner";
+
+/// In an ominous fight an item hangs up over a mob or the player every eight seconds,
+/// one at a time, for three to six seconds; in an ordinary one never.
+#[test]
+fn items_hang_over_an_ominous_fight() {
+    for ominous in [false, true] {
+        let (mut server, mut rx) = trial(1, 100);
+        if ominous {
+            give_omen(&mut server, "trial_omen", 0);
+        }
+        let mut hung: Vec<usize> = Vec::new();
+        let mut last = None;
+        for _ in 0..700 {
+            tick(&mut server, &mut rx, 1);
+            let mut over = None;
+            for (mob, name, at, _) in mobs(&mut server) {
+                if name == BLAZE {
+                    // They stay, and hurt nobody.
+                    let world = server.ecs.world_mut();
+                    world
+                        .entity_mut(mob)
+                        .remove::<crate::entity::mob::ai::MobBrain>();
+                } else if name == ITEM_SPAWNER {
+                    assert_eq!(over.replace(mob), None, "one at a time");
+                    let above = at.y - f64::from(GROUND_Y + 1);
+                    assert!(above > 2.0, "{at}");
+                }
+            }
+            match over {
+                Some(_) if over == last => *hung.last_mut().unwrap() += 1,
+                Some(_) => hung.push(1),
+                None => {}
+            }
+            last = over;
+        }
+        if ominous {
+            assert!((3..=4).contains(&hung.len()), "{hung:?}");
+            for ticks in &hung[..hung.len() - 1] {
+                assert!((59..=121).contains(ticks), "{hung:?}");
+            }
+        } else {
+            assert!(hung.is_empty());
+        }
+    }
+}
+
+/// What a dispenser would throw is thrown down, anything else falls as an item; one of
+/// it, once.
+#[test]
+fn a_hanging_item_comes_down() {
+    for (item, thrown) in [
+        ("minecraft:stone", None),
+        (
+            "minecraft:lingering_potion",
+            Some("minecraft:lingering_potion"),
+        ),
+        (
+            "minecraft:wind_charge",
+            Some("minecraft:wind_charge_projectile"),
+        ),
+        ("minecraft:fire_charge", Some("minecraft:small_fireball")),
+        ("minecraft:arrow", Some("minecraft:arrow")),
+    ] {
+        let (mut server, mut rx) = trial(1, 101);
+        let world = server.ecs.world_mut();
+        set_block(world, CAGE, *blocks::AIR, false);
+        let at = CAGE.as_dvec3() + DVec3::new(0.5, 12.0, 0.5);
+        assert!(ominous::hang(world, at, &stack(item, 3)));
+        let hangs = |server: &mut GameServer| {
+            let mut there = mobs(server).into_iter();
+            there.any(|(_, name, ..)| name == ITEM_SPAWNER)
+        };
+        let mut waited = 0;
+        while hangs(&mut server) {
+            tick(&mut server, &mut rx, 1);
+            waited += 1;
+            assert!(waited <= 122, "{item} still hangs");
+        }
+        assert!(waited >= 59, "{item} hung {waited} ticks");
+        let names: Vec<String> = mobs(&mut server).into_iter().map(|mob| mob.1).collect();
+        let world = server.ecs.world_mut();
+        let mut items = world.query::<&ItemEntityStack>();
+        let fell: Vec<u8> = items.iter(world).map(|item| item.0.count).collect();
+        match thrown {
+            Some(actor) => {
+                assert_eq!(names, [actor], "{item}");
+                assert!(fell.is_empty(), "{item}");
+            }
+            None => {
+                assert!(names.is_empty(), "{names:?}");
+                assert_eq!(fell, [1], "{item}");
+            }
+        }
+    }
+}
+
 /// A trial is not won, and nobody comes instead of them, while its mobs may be in a
 /// chunk that is still loading or whose actors wait to be restored: after a restart or
 /// a return. Once they are back it goes on with them.
@@ -345,15 +495,7 @@ fn a_trial_waits_for_mobs_that_are_not_loaded_yet() {
 
             // Both went into the next chunk and left the world with it.
             let world = server.ecs.world_mut();
-            let mut stored = Vec::new();
-            for (mob, ..) in fighting {
-                let there = DVec3::new(34.5, f64::from(GROUND_Y + 1), 8.5);
-                world.get_mut::<Position>(mob).unwrap().0 = there;
-                let unique_id = unique_id(world, mob);
-                let nbt = encode_for_tests(world, mob);
-                stored.push(StoredActor { unique_id, nbt });
-                unload_mob(world, mob);
-            }
+            let mut stored = put_away(world, fighting.into_iter().map(|(mob, ..)| mob));
             let column = (2, 0);
             let chunk = world.resource::<ChunkManager>().get_by_coords(2, 0);
             let chunk = chunk.unwrap();

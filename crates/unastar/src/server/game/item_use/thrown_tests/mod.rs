@@ -181,6 +181,7 @@ fn no_projectile_bds_spawned_has_attributes() {
         "minecraft:lingering_potion",
         "minecraft:area_effect_cloud",
         "minecraft:eye_of_ender_signal",
+        "minecraft:ominous_item_spawner",
         "minecraft:breeze_wind_charge_projectile",
     ] {
         let archetype = registry.get(unseen);
@@ -202,6 +203,7 @@ fn free_actors_no_item_made_end() {
         "minecraft:area_effect_cloud",
         "minecraft:eye_of_ender_signal",
         "minecraft:fireworks_rocket",
+        "minecraft:ominous_item_spawner",
     ];
     for kind in kinds {
         for cause in [SpawnCause::Spawned, SpawnCause::Loaded] {
@@ -212,6 +214,7 @@ fn free_actors_no_item_made_end() {
     h.tick();
     assert!(actors(&mut h, kinds[0]).is_empty());
     assert!(actors(&mut h, kinds[1]).is_empty());
+    assert!(actors(&mut h, kinds[3]).is_empty());
     assert_eq!(actors(&mut h, kinds[2]).len(), 2);
     for _ in 0..22 {
         h.tick();
