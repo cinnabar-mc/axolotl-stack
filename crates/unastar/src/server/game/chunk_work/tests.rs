@@ -153,7 +153,7 @@ fn a_chunk_whose_turn_is_to_come_is_a_tick_behind() {
 
 #[test]
 fn waits_come_by_time_then_in_the_order_they_were_added() {
-    let mut waits = Waits::default();
+    let mut waits = ChunkWaits::default();
     let [a, b, c] = [0, 1, 2].map(|x| IVec3::new(x, 0, 0));
     waits.add(a, 5);
     waits.add(b, 4);
@@ -167,7 +167,7 @@ fn waits_come_by_time_then_in_the_order_they_were_added() {
 
 #[test]
 fn chunks_that_are_not_loaded_keep_only_so_many_waits() {
-    let mut waits = Waits::default();
+    let mut waits = ChunkWaits::default();
     for y in 0..=MAX_AWAY as i32 {
         waits.add(IVec3::Y * y, 1);
     }

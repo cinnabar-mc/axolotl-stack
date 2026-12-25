@@ -163,9 +163,11 @@ mod tests {
         let ours = vec!["Ours (1.2.3)\n".to_owned()];
         let with_ours = lines(&mut probe, "packstack client");
         assert_eq!(with_ours, [ours.clone(), vanilla].concat());
-        let only = lines(&mut probe, "packstack client exclude-vanilla");
-        assert_eq!(only, ours);
-        let server = lines(&mut probe, "packstack server exclude-vanilla");
+        let only = lines(&mut probe, "packstack client verbose exclude-vanilla");
+        let verbose = "Pack Name: Ours\n  UUID: 11111111-1111-4111-8111-111111111111\n  \
+                       Type: Resources\n  Version: 1.2.3\n\n";
+        assert_eq!(only, [verbose]);
+        let server = lines(&mut probe, "packstack server verbose exclude-vanilla");
         assert_eq!(server, ["No packs found"]);
     }
 }

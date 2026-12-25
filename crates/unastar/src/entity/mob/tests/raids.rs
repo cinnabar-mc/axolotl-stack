@@ -287,7 +287,7 @@ fn a_village_that_beats_every_wave_has_a_hero() {
     assert!(bar.iter().any(|bar| bar.health_percent == 1.0));
 }
 
-/// Who was sent the bar at each of 44 places BDS 1.26.51 put a player at
+/// Who was sent the bar at each of 57 places BDS 1.26.51 put a player at
 /// (`raid_watchers.json`, two sessions). Its village had its middle 11 blocks west of
 /// the bell the places count from.
 #[test]
@@ -309,7 +309,7 @@ fn the_bar_reaches_as_far_as_on_bds() {
         let row = session.as_array().unwrap().iter();
         let mut row = row.filter(|row| row[1] == "bars sent to the walker at");
         let places = row.next().unwrap()[2].as_object().unwrap();
-        assert_eq!(places.len(), 44);
+        assert_eq!(places.len(), 57);
         for (place, bars) in places {
             let reached = *ours.entry(place.clone()).or_insert_with(|| {
                 let axes: Vec<i32> = place.split(' ').map(|axis| axis.parse().unwrap()).collect();
