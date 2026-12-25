@@ -123,10 +123,11 @@ fn a_witchs_throw_flies_as_long_as_on_bds() {
 }
 
 /// The weakness potion is for a poisoned target within 3 blocks of its eyes
-/// with less than 8 health, one time in four.
+/// with less than 8 health, one time in four. (Any nearer than here a potion
+/// breaks in the tick it is thrown, before [`throws`] looks.)
 #[test]
 fn a_witch_throws_weakness_at_a_weak_poisoned_player_beside_it() {
-    let (mut a, witch) = duel(321, 2.0);
+    let (mut a, witch) = duel(321, 2.4);
     let player = a.player;
     let world = a.world();
     let poison = ActiveEffect::new(0, 1_000_000);
