@@ -158,7 +158,7 @@ fn a_mob_with_a_spear_charges_and_goes_back() {
             let world = a.world();
             let up = world.get::<Charging>(entity).is_some();
             let flags = world.get::<ActorFlags>(entity).unwrap();
-            assert_eq!(flags.get(actor_flags::USINGITEM), Some(up), "{mob}");
+            assert_eq!(flags.get(actor_flags::USINGITEM), Ok(up), "{mob}");
             if up && raised.is_none() {
                 raised = Some(tick);
             }

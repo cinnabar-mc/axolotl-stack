@@ -120,10 +120,7 @@ pub(crate) fn extended(
         let out = crate::server::game::placement::Horizontal::from_yaw(yaw).step();
         (out, UNHELD)
     } else {
-        (
-            IVec3::Y,
-            i32::from(crate::world::chunk::SUBCHUNK_COUNT) * 16,
-        )
+        (IVec3::Y, blocks.build_range().len() as i32)
     };
     (1..=most)
         .map(|far| clicked + step * far)

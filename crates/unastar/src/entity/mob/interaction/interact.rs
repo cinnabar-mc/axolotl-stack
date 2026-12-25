@@ -681,7 +681,7 @@ fn finish_row(world: &mut World, target: Entity, row: &Interaction, player: Opti
         }
     }
     if let Some(event) = row.vibration {
-        by_actor(world, player, event);
+        by_actor(world, player.unwrap_or(target), event);
     }
     if row.cooldown_ticks > 0 {
         world.entity_mut(target).insert(InteractCooldown {
