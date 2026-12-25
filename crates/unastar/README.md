@@ -1297,7 +1297,7 @@ scenarios); "public reference" rows are not measured yet and are listed in
 | Break time: tier speed, Efficiency (not on a sword's cobweb speed), Haste `(1 + 0.2L) × 1.2^L`, Mining Fatigue `0.21^L`, harvestability divisor | done | BDS mining sweep, every measured cell within ±1 tick (`server/game/mining/measured_tests.rs`); airborne, riding and underwater divisors are public references |
 | Melee damage: measured per item, Sharpness +1.25 per level truncated to whole points | done | BDS attack sweep (`entity/mob/combat/hit/measured_tests.rs`); critical hits not done |
 | Melee reach (6 blocks from the eye to the mob's box) and a killing hit showing only the death | done | BDS spear capture (`entity/mob/combat/hit/spear_tests.rs`): a sword hit 5.55 blocks away lands, 6.55 does not |
-| Item cooldowns (`minecraft:cooldown`): a spear's attack cooldown starts on a hit and on a jab that hits nothing, `PlayerStartItemCooldown` with the category, every hit and jab of that category refused while it runs | done | BDS spear capture (`entity/mob/combat/hit/spear_tests.rs`); use cooldowns (wind charge) are not wired |
+| Item cooldowns (`minecraft:cooldown`): a spear's attack cooldown starts on a hit and on a jab that hits nothing, `PlayerStartItemCooldown` with the category, every hit and jab of that category refused while it runs | done | BDS spear capture (`entity/mob/combat/hit/spear_tests.rs`); the ender pearl and the wind charge start theirs when thrown |
 | Spear jab (`UseAsAttack`, also packed into the input): the tier's miss sound and the cooldown, no damage; holding a spear sets the using flag | done | BDS spear capture; the charge (kinetic damage) and a jab that pierces several entities are not done |
 | Missed swing (`MissedSwing` input): the item's `swing_sounds` miss sound or `attack.nodamage` | done | BDS spear capture |
 | `/enchant` on spears | done | BDS command capture (`item/spear_enchant_tests.rs`) |
@@ -1314,7 +1314,11 @@ scenarios); "public reference" rows are not measured yet and are listed in
 | Spawn eggs on blocks: survival use, peaceful monsters, the PlayerSpawnedMob event | done | BDS buckets-eggs capture; a spawner set by an egg not done |
 | `/give` user data (Damage 0, banner, map, fireworks) | done | BDS `/give` sweep of every item (`command/exec/give.rs`) |
 | Stuck arrows: shake, pickup, despawn after 1200 ticks | done | capture (shake event); lifetime is a public reference |
-| Ender pearls, lingering potions, wind charges | not done | measured (row notes in `docs/parity/items.toml`); their actors cannot spawn yet |
+| Ender pearls: cooldown, landing, fall damage, endermites | done | two BDS recordings (`server/game/item_use/thrown_tests/pearl.rs`); landing beside a wall instead of in it is ours |
+| Lingering potions and area effect clouds | done | BDS recording, tick for tick (`thrown_tests/cloud.rs`); instant effects at half strength are a public reference |
+| Wind charges: launch, burst, spared fall, doors and buttons | done | launch from the BDS throwables capture (`thrown_tests/wind.rs`); the burst's push, blocks and fall rule are public references; hitting one does not turn it back |
+| Firework rockets: from a block, pushing a glide, star damage | done | BDS recording of the climb and of two boosts (`thrown_tests/rocket.rs`); lifetime, star sounds and damage are public references; no crafting, crossbows or dispensers |
+| Eyes of ender: rise, drop or shatter | partial | public reference; worlds have no strongholds to point to |
 | Tridents | not done | `minecraft:thrown_trident` lacks a measured `AddActor` shape |
 | Potions and ominous bottles: drinking (32 ticks), the effects of all 47 potion data values, instant health and damage, Bad Omen, sounds, glass bottle | done | BDS item-use capture (`server/game/item_use/drink_tests.rs`); tipped arrows not done |
 | Effect pulses (poison, wither, regeneration on the duration before the tick), poison as a hurt, invisibility sounds, effect packet order | done | BDS item-use capture |

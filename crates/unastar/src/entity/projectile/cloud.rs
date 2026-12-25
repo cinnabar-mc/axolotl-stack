@@ -60,6 +60,11 @@ const CLOUD_REACH: f64 = 0.5;
 /// The particle (`mobspellambient`, the component's default) on the wire.
 const CLOUD_PARTICLE: i32 = 35;
 
+/// The most clouds one thrower has at a time; one more ends its oldest. More
+/// than a whole inventory of potions leaves within a cloud's life, so only a
+/// client that throws without end (creative) meets it.
+const MOST_PER_THROWER: usize = 64;
+
 /// `on_hit.spawn_aoe_cloud`, in ticks and blocks.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CloudRules {
@@ -101,8 +106,7 @@ pub struct AreaEffectCloud {
     rules: CloudRules,
     potion: i16,
     radius: f32,
-    /// The thrower, when the cloud spares it.
-    spared: Option<Entity>,
+    thrower: Option<Entity>,
     /// The age each actor inside may be affected again at.
     next_use: HashMap<Entity, u64>,
 }
@@ -154,6 +158,7 @@ pub(super) fn leave(
     });
     let colour = splash_colour(potion);
     level_event(world, at, POTION_SPLASH_LEVEL_EVENT, colour);
+    make_room(world, owner);
     // It faces the way the potion flew.
     let yaw = world.get::<Rotation>(projectile).map_or(0.0, |r| r.yaw);
     let cloud = match spawn_mob(
@@ -202,9 +207,27 @@ pub(super) fn leave(
         rules,
         potion,
         radius: rules.radius,
-        spared: owner.filter(|_| !rules.affect_owner),
+        thrower: owner,
         next_use: HashMap::new(),
     });
+}
+
+/// End `thrower`'s oldest cloud if it has [`MOST_PER_THROWER`].
+fn make_room(world: &mut World, thrower: Option<Entity>) {
+    let Some(thrower) = thrower else {
+        return;
+    };
+    let mut clouds = world.query::<(Entity, &AreaEffectCloud, &ProjectileFlight)>();
+    let left: Vec<(u64, Entity)> = clouds
+        .iter(world)
+        .filter(|(_, state, _)| state.thrower == Some(thrower))
+        .map(|(cloud, _, flight)| (flight.launched_tick, cloud))
+        .collect();
+    if left.len() >= MOST_PER_THROWER
+        && let Some((_, oldest)) = left.into_iter().min()
+    {
+        world.despawn(oldest);
+    }
 }
 
 /// A body a cloud can affect: its feet and height.
@@ -281,7 +304,7 @@ fn look(world: &mut World, cloud: Entity, centre: DVec3, age: u64, bodies: &[Bod
         if !state.usable() {
             break;
         }
-        if state.spared == Some(actor)
+        if (!state.rules.affect_owner && state.thrower == Some(actor))
             || state.next_use.contains_key(&actor)
             || !state.holds(centre, feet, height)
         {

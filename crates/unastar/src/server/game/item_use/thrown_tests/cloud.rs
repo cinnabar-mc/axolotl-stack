@@ -243,3 +243,28 @@ fn a_harming_cloud_hurts() {
             .any(|p| matches!(p, McpePacketData::MobEffectPacket(_)))
     );
 }
+
+/// A client that throws potions without end has 64 clouds at most, and does
+/// not take them from anyone else.
+#[test]
+fn a_thrower_has_a_bounded_number_of_clouds() {
+    let mut h = server();
+    let player = h.player;
+    let throw = |h: &mut Replay, owner: Option<Entity>| {
+        let at = DVec3::new(2.5, -59.9, 2.5);
+        let potion = spawn_mob(h.world(), POTION, at, 0.0, SpawnCause::Spawned).unwrap();
+        h.world()
+            .get_mut::<crate::entity::projectile::ProjectileFlight>(potion)
+            .unwrap()
+            .owner = owner;
+    };
+    throw(&mut h, None);
+    for _ in 0..70 {
+        throw(&mut h, Some(player));
+    }
+    for _ in 0..8 {
+        h.tick();
+    }
+    assert!(actors(&mut h, POTION).is_empty(), "every potion broke");
+    assert_eq!(actors(&mut h, CLOUD).len(), 1 + 64);
+}
