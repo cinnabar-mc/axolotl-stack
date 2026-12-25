@@ -6,12 +6,14 @@
 use bytes::{BufMut, BytesMut};
 use std::ops::Range;
 
+pub mod pending_ticks;
 mod persistent;
 
 use crate::registry::BlockRegistry;
 use crate::world::block_entity::BlockEntity;
 use crate::world::generator::{NativeBiome, QuartBiomes};
 use crate::world::inhabitants::Inhabitant;
+use self::pending_ticks::PendingTicks;
 use crate::world::known_structures::{Known, KnownStructure};
 use crate::world::light::LightLog;
 use unastar_data::light::BlockLight;
@@ -470,6 +472,9 @@ pub struct Chunk {
     /// Who the generator made with its structures, until they are in the world
     /// (`world::inhabitants`). Never saved.
     inhabitants: Vec<Inhabitant>,
+    /// What its blocks wait for, on the way from storage or to it
+    /// (`server::game::waits`); a chunk of the world keeps none here.
+    pending: PendingTicks,
 }
 
 /// What a column was stored with outside the heights its dimension has blocks
@@ -713,6 +718,7 @@ impl Chunk {
             outside: None,
             structures: None,
             inhabitants: Vec::new(),
+            pending: PendingTicks::default(),
         }
     }
 
@@ -785,6 +791,7 @@ impl Chunk {
             outside: None,
             structures: None,
             inhabitants: Vec::new(),
+            pending: PendingTicks::default(),
         }
     }
 
@@ -796,6 +803,21 @@ impl Chunk {
     /// Who came with its structures; nobody the next time.
     pub fn take_inhabitants(&mut self) -> Vec<Inhabitant> {
         std::mem::take(&mut self.inhabitants)
+    }
+
+    /// What its blocks waited for when it was stored, or will be stored with.
+    pub fn pending_ticks(&self) -> &PendingTicks {
+        &self.pending
+    }
+
+    /// They are no change of the chunk.
+    pub fn set_pending_ticks(&mut self, pending: PendingTicks) {
+        self.pending = pending;
+    }
+
+    /// What its blocks waited for when it was stored; nothing the next time.
+    pub fn take_pending_ticks(&mut self) -> PendingTicks {
+        std::mem::take(&mut self.pending)
     }
 
     /// The identity domain of every block id returned by this chunk.

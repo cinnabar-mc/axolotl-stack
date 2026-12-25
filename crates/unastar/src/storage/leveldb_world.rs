@@ -18,6 +18,7 @@ use crate::storage::provider::{
 use crate::storage::{bds_structures, keys};
 use crate::world::block_entity::BlockEntity;
 use crate::world::chunk::DATA3D_HEIGHTMAP_LEN;
+use crate::world::chunk::pending_ticks::{self, PendingTick, PendingTicks};
 use crate::world::known_structures::{Known, KnownStructure};
 use crate::world::{Chunk, ChunkPos, known_structures};
 
@@ -207,6 +208,15 @@ fn put_structures(
     Ok(())
 }
 
+/// The waits in `record` of the chunk at `pos`. One that cannot be read is none: the
+/// blocks are all there, and go on at a change or a random tick.
+fn waiting(record: &[u8], pos: ChunkPos) -> Vec<PendingTick> {
+    pending_ticks::decode(record, (pos.x, pos.z)).unwrap_or_else(|error| {
+        tracing::warn!(chunk = ?(pos.x, pos.z), error, "unreadable waiting ticks; skipping them");
+        Vec::new()
+    })
+}
+
 #[async_trait]
 impl WorldProvider for LevelDBWorldProvider {
     async fn load_column(&self, pos: ChunkPos, dim: i32) -> StorageResult<Option<ChunkColumn>> {
@@ -298,6 +308,16 @@ impl WorldProvider for LevelDBWorldProvider {
                     if let Some(known) = structures(db, &read_opts, pos, dim)? {
                         chunk.set_known_structures(known);
                     }
+
+                    let mut waits = [Vec::new(), Vec::new()];
+                    for (key, waits) in keys::pending_ticks_keys(pos, dim).iter().zip(&mut waits) {
+                        if let Some(data) = db.get(key, &read_opts).map_err(StorageError::Database)?
+                        {
+                            *waits = waiting(&data, pos);
+                        }
+                    }
+                    let [queued, random] = waits;
+                    chunk.set_pending_ticks(PendingTicks { queued, random });
 
                     let mut column = ChunkColumn::new(chunk);
                     // Actors live under `actorprefix<id>` records listed by the
@@ -394,6 +414,9 @@ impl WorldProvider for LevelDBWorldProvider {
             .collect();
 
         let known = col.chunk.known_structures().map(<[_]>::to_vec);
+        let waits = col.chunk.pending_ticks();
+        let waits = [&waits.queued, &waits.random].map(|ticks| pending_ticks::encode(ticks));
+        let waits_keys = keys::pending_ticks_keys(pos, dim);
 
         self.blocking(move |db| {
             let mut batch = WriteBatch::new();
@@ -424,6 +447,14 @@ impl WorldProvider for LevelDBWorldProvider {
                 batch.delete(&block_entities_key);
             } else {
                 batch.put(&block_entities_key, &block_entities);
+            }
+
+            // What waits now is all that waits.
+            for (key, record) in waits_keys.iter().zip(&waits) {
+                match record {
+                    Some(record) => batch.put(key, record),
+                    None => batch.delete(key),
+                }
             }
 
             // The digest replaces the chunk's actor list; records of actors
