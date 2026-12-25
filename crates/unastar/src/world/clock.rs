@@ -114,8 +114,7 @@ pub fn tick_world_clock(
     rules: Res<GameRules>,
     difficulty: Res<Difficulty>,
     tick: Res<TickCounter>,
-    start_game: Res<StartGameWorldState>,
-    operators: Option<Res<OperatorList>>,
+    (start_game, operators): (Res<StartGameWorldState>, Option<Res<OperatorList>>),
     everyone: Everyone,
 ) {
     if rules.do_daylight_cycle {
