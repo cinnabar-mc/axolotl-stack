@@ -1179,7 +1179,8 @@ impl GameServer {
                 redstone::decide,
                 crate::entity::mob::armor_stand::tick,
                 redstone::push_actors,
-                // Stored commands, after the circuit that sets them off.
+                // Structure blocks, after the circuit that sets them off, and minecarts
+                // with commands. Command blocks run in the turn of their chunk.
                 operator_blocks::tick,
             )
                 .chain()

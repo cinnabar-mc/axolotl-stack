@@ -1,7 +1,8 @@
 //! The work of the blocks, one chunk after the other (BDS 1.26.51,
 //! `docs/research/technical-bds-1.26.51.md`, L1).
 //!
-//! A chunk does all of its work before the next one starts: its random ticks, then
+//! A chunk does all of its work before the next one starts: its random ticks, then its
+//! command blocks ([`operator_blocks`]), then
 //! what waits for this tick (scheduled ticks, sand looking down, liquids, fire), then its
 //! block actors, then what the last update of the circuit decided
 //! ([`super::redstone`]). Entities follow, then the circuit decides again.
@@ -35,7 +36,9 @@ use rand::rngs::StdRng;
 use rand::seq::SliceRandom;
 
 use super::utility::campfire;
-use super::{containers, falling, fire, liquids, random_ticks, redstone, scheduled};
+use super::{
+    containers, falling, fire, liquids, operator_blocks, random_ticks, redstone, scheduled,
+};
 use crate::entity::components::Player;
 use crate::world::ecs::{ChunkData, ChunkManager, ChunkStateFlags};
 
@@ -425,6 +428,7 @@ pub(crate) fn tick_chunks(world: &mut World) {
     let chunks = order.order().to_vec();
     let random_ticks = random_ticks::begin(world);
     let hoppers_move = redstone::hopper_tick(world);
+    operator_blocks::begin(world);
     let mut containers = containers::ticking_by_chunk(world);
     let mut campfires = campfire::cooking_by_chunk(world);
     liquids::hold(world);
@@ -433,6 +437,14 @@ pub(crate) fn tick_chunks(world: &mut World) {
         if let Some(speed) = random_ticks {
             random_ticks::tick_chunk(world, chunk, speed);
         }
+        operator_blocks::tick_chunk(world, chunk);
+        #[cfg(test)]
+        if let Some(meddle) = world.get_resource::<Meddling>().map(|with| with.0.clone()) {
+            meddle(world, chunk);
+        }
+        // From here on nothing may count on what was before: a command can have changed
+        // any block and queue, or the chunk is gone. Each step looks for its blocks
+        // when it comes to them.
         end_waits(world, chunk);
         let actors = Actors {
             containers: containers.remove(&chunk).unwrap_or_default(),
@@ -453,6 +465,11 @@ pub(crate) fn tick_chunks(world: &mut World) {
     world.resource_mut::<ChunkOrder>().turn(None);
     liquids::send(world);
 }
+
+/// What a test does to the world in the turn of a chunk, where its commands run.
+#[cfg(test)]
+#[derive(Resource)]
+pub(crate) struct Meddling(pub(crate) Arc<dyn Fn(&mut World, Column) + Send + Sync>);
 
 /// A tick in which every chunk that ticks does nothing but `work` on what is due.
 #[cfg(test)]
