@@ -379,6 +379,45 @@ fn only_a_map_the_player_has_in_view_is_answered() {
     assert_eq!(h.world().resource::<Maps>().count(), 1);
 }
 
+/// Who locks a map stays, whether the map is still promised or read, its record is damaged or
+/// the player has an item of it; who names one that storage has not goes.
+#[test]
+fn only_a_map_that_is_certainly_nowhere_ends_a_session() {
+    let mut h = Replay::new();
+    let drawer = Arc::new(Drawer::default());
+    let record = StoredMap::of(5, &MapData::around(0, 0, 0, 0)).encode();
+    drawer.maps.lock().extend([(5, record), (6, vec![1, 2, 3])]);
+    h.world().resource_mut::<Maps>().keep_in(drawer);
+    let promised = MapData::around(0, 0, 0, 0);
+    let promised = h.world().resource::<Maps>().promise(promised);
+    let empty = stack(&mut h, "minecraft:filled_map", 1);
+    h.put(3, with_map(&empty, 7));
+    let player = h.player;
+    let kicked = |h: &mut Replay| {
+        let kicked = h.world().get::<crate::command::exec::Kicked>(player);
+        kicked.is_some()
+    };
+    let lock = |h: &mut Replay, id: i64| {
+        let named = |actor_unique_id| ActorUniqueId { actor_unique_id };
+        h.route(McpePacket::from(MapCreateLockedCopyPacket {
+            original_map_id: named(id),
+            new_map_id: named(77),
+        }));
+    };
+    for id in [promised, 5, 6, 7] {
+        for _ in 0..3 {
+            lock(&mut h, id);
+            assert!(!kicked(&mut h), "{id}");
+            h.tick();
+        }
+    }
+    lock(&mut h, 8);
+    assert!(!kicked(&mut h), "storage is asked first");
+    h.tick();
+    lock(&mut h, 8);
+    assert!(kicked(&mut h));
+}
+
 #[test]
 fn a_flood_of_requests_is_answered_once() {
     let (mut h, id, _) = with_map_in_hand(false);

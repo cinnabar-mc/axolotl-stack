@@ -17,8 +17,13 @@ use jolyne::valentine::{
     BlockPos, ClientboundUpdateSoundDataPacket, McpePacket, PlaySoundPacket, RecordStartedPacket,
 };
 
-use super::Jukebox;
-use crate::entity::mob::net::sound::send_to_viewers;
+use tokio::sync::mpsc::WeakSender;
+
+use super::chunk_entity;
+use super::playing::length;
+use crate::ecs::TickCounter;
+use crate::entity::components::PlayerSession;
+use crate::world::ecs::ChunkViewers;
 
 /// The handles count from here, over all those of plugins' sounds (`plugin::manager`),
 /// which are 32 bits long.
@@ -30,43 +35,74 @@ const fn handle(music: u64) -> ServerSoundHandle {
     }
 }
 
-/// Starts the disc of the jukebox at `pos` for whoever sees it; the handle of its music.
-pub(super) fn start(world: &World, pos: IVec3, jukebox: &Jukebox) -> Option<u64> {
-    let disc = jukebox.record.as_ref()?.item_id();
+/// A disc that clients hear.
+#[derive(Debug)]
+pub(super) struct Music {
+    handle: u64,
+    /// The tick its sound is over in by itself.
+    pub ends: u64,
+    /// Those who were told of its start. They may see the jukebox no more, or have left:
+    /// this keeps no connection open.
+    listeners: Vec<WeakSender<McpePacket>>,
+}
+
+pub(super) fn now(world: &World) -> u64 {
+    world
+        .get_resource::<TickCounter>()
+        .map_or(0, |ticks| ticks.current)
+}
+
+/// Starts `disc` in the jukebox at `pos` for whoever sees it.
+pub(super) fn start(world: &World, pos: IVec3, disc: &str) -> Option<Music> {
     let tune = disc.strip_prefix("minecraft:music_disc_")?;
     let music = NEXT.fetch_add(1, Ordering::Relaxed);
     let centre = pos.as_dvec3() + DVec3::splat(0.5);
-    let sound = PlaySoundPacket {
+    let sound = McpePacket::from(PlaySoundPacket {
         bypass_listener_range_check: true,
         server_sound_handle: Some(handle(music)),
         ..crate::command::exec::play_sound(&format!("record.{tune}"), centre, 1.0, 1.0)
-    };
-    let started = RecordStartedPacket {
+    });
+    let started = McpePacket::from(RecordStartedPacket {
         block_position: BlockPos {
             x: pos.x,
             y: pos.y,
             z: pos.z,
         },
         server_sound_handle: handle(music),
-    };
-    send_to_viewers(world, centre, &McpePacket::from(sound));
-    send_to_viewers(world, centre, &McpePacket::from(started));
-    Some(music)
+    });
+    let viewers = chunk_entity(world, pos).and_then(|chunk| world.get::<ChunkViewers>(chunk));
+    let mut listeners = Vec::new();
+    for viewer in viewers.into_iter().flat_map(ChunkViewers::iter) {
+        if let Some(session) = world.get::<PlayerSession>(viewer) {
+            let _ = session.send(sound.clone());
+            let _ = session.send(started.clone());
+            listeners.push(session.outbound_tx.downgrade());
+        }
+    }
+    Some(Music {
+        handle: music,
+        ends: now(world) + length(disc).unwrap_or(0),
+        listeners,
+    })
 }
 
-/// Stops the `music` of the jukebox at `pos`. The packet has seven places for a change,
-/// and BDS says it in each.
-pub(super) fn stop(world: &World, pos: IVec3, music: u64) {
-    let stop = SoundDataEventStop {};
-    let packet = ClientboundUpdateSoundDataPacket {
-        server_sound_handle: handle(music),
-        stop: Stop::Stop(stop.clone()),
-        set_volume: SetVolume::Stop(stop.clone()),
-        set_pitch: SetPitch::Stop(stop.clone()),
-        fade: Fade::Stop(stop.clone()),
-        seek_to: SeekTo::Stop(stop.clone()),
-        pause: Pause::Stop(stop.clone()),
-        resume: Resume::Stop(stop),
-    };
-    send_to_viewers(world, pos.as_dvec3(), &McpePacket::from(packet));
+impl Music {
+    /// Stops it for those who hear it. The packet has seven places for a change, and BDS
+    /// says it in each.
+    pub fn stop(self) {
+        let stop = SoundDataEventStop {};
+        let packet = McpePacket::from(ClientboundUpdateSoundDataPacket {
+            server_sound_handle: handle(self.handle),
+            stop: Stop::Stop(stop.clone()),
+            set_volume: SetVolume::Stop(stop.clone()),
+            set_pitch: SetPitch::Stop(stop.clone()),
+            fade: Fade::Stop(stop.clone()),
+            seek_to: SeekTo::Stop(stop.clone()),
+            pause: Pause::Stop(stop.clone()),
+            resume: Resume::Stop(stop),
+        });
+        for listener in self.listeners.iter().filter_map(WeakSender::upgrade) {
+            let _ = listener.try_send(packet.clone());
+        }
+    }
 }

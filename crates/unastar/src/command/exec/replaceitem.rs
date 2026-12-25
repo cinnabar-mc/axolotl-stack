@@ -493,7 +493,8 @@ fn replace_mob(
 }
 
 /// Put a chest on `mob`, as a player does by hand: what its definition can take one on
-/// has the event for it. The chest it has stays, with what is in it. Provisional.
+/// has the event for it. The chest it has stays, with what is in it. A wild one takes none
+/// (BDS 1.26.51, `open-rows`, `open-rows-last`); the rest is provisional.
 fn put_chest_on(world: &mut World, mob: Entity, id: i32, item: &Item) -> Option<bool> {
     use crate::entity::definition::flags::ActorFlags;
     use crate::entity::mob::components::SelfEvent;
@@ -507,7 +508,8 @@ fn put_chest_on(world: &mut World, mob: Entity, id: i32, item: &Item) -> Option<
             .unwrap_or(false)
     });
     let chest = item.stack.item_id() == "minecraft:chest";
-    if id != 0 || !takes || chested || !chest {
+    let tamed = crate::entity::mob::life::pets::is_tamed(world, mob);
+    if id != 0 || !takes || !tamed || chested || !chest {
         return None;
     }
     let event = SelfEvent(TAKES_CHEST.into());

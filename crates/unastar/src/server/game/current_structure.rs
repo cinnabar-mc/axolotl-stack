@@ -14,7 +14,8 @@
 //! (`world::known_structures`), which in a world of BDS is that record.
 //!
 //! A player over a trial chamber is in none. An outpost counts for as high as one gets, and
-//! 30 blocks beside its middle, but not under it (`open-rows`, `open-rows-last`).
+//! 30 blocks beside its middle, but not under it (`open-rows`, `open-rows-last`): BDS saves
+//! the box around one from y 63 to 319.
 //!
 //! Provisional: a player is in another structure while its feet are in a piece of it, and
 //! in an outpost within the box around it. Nobody was recorded in the box around another
@@ -29,7 +30,7 @@ use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::{ActorViewers, Player, PlayerSession, Position};
 use crate::world::chunk::Chunk;
 use crate::world::ecs::{ChunkData, ChunkManager, world_to_chunk_coords};
-use crate::world::known_structures::{BlockBox, KnownStructure};
+use crate::world::known_structures::{BlockBox, KnownStructure, OUTPOST};
 
 /// Ticks between two of a player's packets.
 const INTERVAL: u64 = 80;
@@ -85,8 +86,6 @@ pub fn tell_players(
         }
     }
 }
-
-const OUTPOST: &str = "minecraft:pillager_outpost";
 
 /// The structure of `chunk` a player with its feet at `feet` is in.
 fn structure_at(chunk: &Chunk, feet: IVec3) -> Option<&KnownStructure> {
@@ -197,34 +196,40 @@ mod tests {
         assert_eq!(told(&mut h, 20), "");
     }
 
-    /// An outpost counts beside its pieces and as high as one gets, not under it; a trial
-    /// chamber only where it is (`open-rows`, `open-rows-last`).
+    /// The places by the outpost of seed 12345 where BDS named it, and the one under it where
+    /// it did not (`open-rows`, `open-rows-last`), in the box BDS saved: its part in the
+    /// chunk 33, 6 (`storage/testdata/bds-1.26.51-chunk-structures.json`), drawn out east to
+    /// the farthest place that was named.
     #[test]
     fn an_outpost_counts_upwards_like_bds() {
         let place = |x, y, z| IVec3::new(x, y, z);
-        let around = |low: i32, high: i32| BlockBox {
-            min: place(0, low, 0),
-            max: place(15, high, 15),
+        let around = BlockBox {
+            min: place(528, 63, 97),
+            max: place(566, 319, 111),
         };
         let piece = BlockBox {
-            min: place(6, 60, 6),
-            max: place(9, 80, 9),
+            min: place(528, 151, 101),
+            max: place(532, 156, 107),
         };
         let named = |name: &str, feet: IVec3| {
-            let mut chunk = Chunk::new(0, 0);
-            let pos = crate::world::ChunkPos { x: 0, z: 0 };
-            let known = KnownStructure::of(pos, name, around(60, 80), [piece]).unwrap();
-            chunk.set_known_structures(vec![known].into());
+            let (x, z) = world_to_chunk_coords(feet.x, feet.z);
+            let mut chunk = Chunk::new(x, z);
+            let pos = crate::world::ChunkPos { x, z };
+            let known = KnownStructure::of(pos, name, around, [piece]);
+            chunk.set_known_structures(known.into_iter().collect());
             structure_at(&chunk, feet).is_some()
         };
-        for (feet, outpost, chamber) in [
-            (place(7, 70, 7), true, true),
-            (place(7, 300, 7), true, false),
-            (place(1, 70, 1), true, false),
-            (place(7, 50, 7), false, false),
+        for (feet, outpost, by_pieces) in [
+            (place(536, 70, 100), true, false),
+            (place(530, 152, 104), true, true),
+            (place(536, 200, 100), true, false),
+            (place(536, 300, 100), true, false),
+            (place(566, 100, 100), true, false),
+            (place(536, -50, 100), false, false),
         ] {
             assert_eq!(named(OUTPOST, feet), outpost, "{feet}");
-            assert_eq!(named("minecraft:trial_chambers", feet), chamber, "{feet}");
+            // Every other structure counts in its pieces alone.
+            assert_eq!(named("minecraft:trial_chambers", feet), by_pieces, "{feet}");
         }
     }
 }

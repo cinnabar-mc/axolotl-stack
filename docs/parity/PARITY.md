@@ -1776,7 +1776,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a saved area beyond the command's limits is kept and listed but loads nothing: `tickingarea`
 - a second layer is written only for a box with liquids, its blocks after the first layer's in the palette: `structure`
 - a summoned fang bites once like an evoker's and is gone after 22 ticks, though it tells clients that it has no end (-1), as on BDS: `summon`
-- a tamed mob's saddle, armour and numbered equipment slots take one of what they accept, its inventory slots anything, and slot.chest 0 puts a chest on a donkey, mule or llama that has none; a slot a mob has not, or that does not take the item, answers commands.generic.exception, which BDS answered for a wild horse, donkey and llama and for a zombie's saddle (protocol/open-rows, open-rows-last): `replaceitem`
+- a tamed mob's saddle, armour and numbered equipment slots take one of what they accept, its inventory slots anything, and slot.chest 0 puts a chest on a donkey, mule or llama that has none; a slot a mob has not, or that does not take the item, answers commands.generic.exception, which BDS answered for a wild horse, donkey (slot.chest too) and llama and for a zombie's saddle (protocol/open-rows, open-rows-last): `replaceitem`
 - a ticking area that does not exist yet is waited for: `schedule`
 - air cloned over a waterlogged block leaves its water: `clone`
 - an NPC is in a player's ticking range when the player is sent actors at its place: `dialogue`
@@ -1908,7 +1908,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a map the player neither carries nor sees in a frame gets no answer: `MapInfoRequestPacket`
 - a mob's hit, and a shot, name the attacker's type before the push, as a player's melee hit does (Mojang's protocol docs; only melee hits of players are measured): `SetLastHurtByPacket`
 - a player in send range but 128 blocks above or below is moved by the server (recorded: 361 blocks above): `LocatorBarPacket`
-- a player is in a structure while its feet are in one of its pieces, but in an outpost within the box around it and as high as one gets: BDS names one at the heights 70 to 300 and 30 blocks beside its middle, not at -50, and a trial chamber at -30 and 0, not at 90 (protocol/open-rows, open-rows-last); how far beside an outpost, and whether other structures count like it, is not measured: `CurrentStructureFeaturePacket`
+- a player is in a structure while its feet are in one of its pieces, but in an outpost within the box around it and as high as one gets: BDS names one at the heights 70 to 300 and 30 blocks beside its middle, not at -50, and a trial chamber at -30 and 0, not at 90 (protocol/open-rows, open-rows-last); BDS saves the box of one from y 63 to 319; whether ours is as wide as BDS's, and whether other structures count like it, is not measured: `CurrentStructureFeaturePacket`
 - a player that is not sent the boss as an actor gets no bar: `BossEventPacket`
 - a player that leaves the game is removed for whoever saw it: `RemoveActorPacket`
 - a player waits 200 ticks at most: `TickingAreasLoadStatusPacket`
@@ -1955,6 +1955,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - it changes nothing: movement is judged from the inputs, and no answer is sent: `ClientMovementPredictionSyncPacket`
 - lava hisses (1004) also where it becomes cobblestone, stone or basalt and where it burns a block; recorded for obsidian and for lava flowing in the Nether, 64 at most at once: `LevelEventPacket`
 - no capture has one: container type 15 is the published enum, size 0, every offer numbered from 1 (netId), the new screen and the economy trade flags set, and the fields of an offer follow public servers: `UpdateTradePacket`
+- no real client was tried: one that sends a sound of its own although StartGame says the server makes them would be thrown out, also right after a join or a change of dimension; every client in the recordings is a test client, which sends none unasked: `LevelSoundEventPacket`
 - no recording has this packet: which field carries a name, a text, a look or a button is from its public description: `NpcRequestPacket`
 - no recording has this packet; the action list is the JSON public server software writes: `NpcDialoguePacket`
 - nobody is answered: the published protocol notes say the exchange "is completely disabled and does nothing"; not recorded on BDS: `StructureTemplateDataRequestPacket`
@@ -1996,6 +1997,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the skin is written as BDS writes a login's (never trusted, no PlayFab id, geometry rewritten): `PlayerSkinPacket`
 - the slot of a piece that wore without breaking is not sent beside it: `PlayerArmorDamagePacket`
 - the spline instruction repeats the whole spline beside its name, with type 0 for catmullrom and 1 for linear: `CameraInstructionPacket`
+- the stop of a disc goes to those who heard it start, wherever they are since (recorded with one player, who stood by): `ClientboundUpdateSoundDataPacket`
 - the warning for an amount of 0 or over 64 has only the part of BDS's message that was written down, and a drop is refused like a take and a place, which were measured (0, 152, 168): `ItemStackRequestPacket`
 - those who have its compass, in the inventory or the open container, or asked for its number with one, are told of a lodestone and when it comes or goes; any other number is answered as one that is not there: `PositionTrackingDBClientRequestPacket`, `PositionTrackingDBServerBroadcastPacket`
 - using an NPC sends NPC-open, which opens its dialogue: `InteractPacket`

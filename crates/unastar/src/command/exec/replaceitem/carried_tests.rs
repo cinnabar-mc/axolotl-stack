@@ -61,6 +61,7 @@ fn a_wild_horse_has_no_slots_like_bds() {
         "@e[type=horse,c=1] slot.inventory 0 saddle",
         "@e[type=horse,c=1] slot.equippable 0 saddle",
         "@e[type=donkey,c=1] slot.inventory 0 saddle",
+        "@e[type=donkey,c=1] slot.chest 0 chest",
     ] {
         let output = h.run(player, &format!("replaceitem entity {line}"));
         let keys: Vec<_> = output.messages.iter().map(|said| &*said.key).collect();

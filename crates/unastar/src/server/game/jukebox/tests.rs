@@ -28,6 +28,7 @@ use zuri_nbt::NBTTag;
 use crate::entity::components::{DroppedItem, GameMode};
 use crate::server::game::capture_replay::{Replay, records};
 use crate::world::block_entity::BlockEntity;
+use crate::world::ecs::ChunkViewers;
 
 const BDS: &str = include_str!("testdata/bds-jukebox.jsonl");
 const JUKEBOX: IVec3 = IVec3::new(2, -60, 0);
@@ -339,6 +340,45 @@ fn a_disc_is_heard_until_it_goes_like_bds() {
     };
     assert_eq!(stopped.len(), 1);
     assert_eq!(encode(&stopped[0]), encode(&bds));
+}
+
+/// Who heard a disc start is told when it stops, though its chunk was unloaded meanwhile and
+/// it sees the jukebox no more; once, and nobody after the sound is over by itself.
+#[test]
+fn a_disc_stops_for_who_left_and_after_an_unload() {
+    let stops = |h: &mut Replay| {
+        let sent = h.drain();
+        let is_stop = |packet: &&McpePacketData| {
+            matches!(packet, McpePacketData::ClientboundUpdateSoundDataPacket(_))
+        };
+        sent.iter().filter(is_stop).count()
+    };
+    let mut h = Replay::new();
+    h.set(JUKEBOX, "minecraft:jukebox");
+    h.tick();
+    let player = h.player;
+    let cat = crate::server::game::world_stack(h.world(), &disc("cat"), 1).unwrap();
+    let chunk = super::chunk_entity(h.world(), JUKEBOX).unwrap();
+    for over in [false, true] {
+        assert_eq!(super::fed(h.world(), JUKEBOX, &cat), Some(true));
+        let world = h.world();
+        // As when its chunk goes and comes back.
+        world.resource_mut::<super::Jukeboxes>().live.clear();
+        let mut viewers = world.get_mut::<ChunkViewers>(chunk).unwrap();
+        assert!(viewers.remove(player));
+        if over {
+            let mut jukeboxes = world.resource_mut::<super::Jukeboxes>();
+            jukeboxes.heard.get_mut(&JUKEBOX).unwrap().ends = 0;
+            super::tick_jukeboxes(world);
+        }
+        h.drain();
+        assert!(super::use_jukebox(h.world(), player, JUKEBOX, 4));
+        assert_eq!(stops(&mut h), usize::from(!over), "over: {over}");
+        super::silence(h.world(), JUKEBOX);
+        assert_eq!(stops(&mut h), 0);
+        let world = h.world();
+        world.get_mut::<ChunkViewers>(chunk).unwrap().insert(player);
+    }
 }
 
 #[test]

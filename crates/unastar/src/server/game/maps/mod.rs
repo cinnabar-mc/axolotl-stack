@@ -335,16 +335,23 @@ fn see(world: &mut World, player: Entity, id: i64, players: bool, tick: u64) {
 }
 
 /// A client asks for a locked copy of a map under an id of its own. Nothing is made; one
-/// that names a map nobody has is thrown out, as BDS 1.26.51 does (`open-rows-map`).
+/// that names a map nobody has is thrown out, as BDS 1.26.51 does (`open-rows-map`). Not
+/// while that is uncertain: storage is asked for a map that is not in memory, so only
+/// naming it again ends the session, and never for a map on an item of the player's.
 pub(crate) fn locked_copy_asked(
     world: &mut World,
     player: Entity,
     packet: &MapCreateLockedCopyPacket,
 ) {
-    let known = world
-        .get_resource::<Maps>()
-        .is_some_and(|maps| maps.get(packet.original_map_id.actor_unique_id).is_some());
-    if !known {
+    let (id, tick) = (packet.original_map_id.actor_unique_id, now(world));
+    if carried(world, player).any(|map| map.id == id)
+        || !views_of(world, player).is_some_and(|mut views| views.may_ask(tick))
+    {
+        return;
+    }
+    let mut maps = world.get_resource_or_init::<Maps>();
+    maps.want(id, tick);
+    if maps.has_none(id) {
         super::client_packets::throw_out(world, player);
     }
 }
