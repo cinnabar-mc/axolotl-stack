@@ -158,8 +158,12 @@ pub fn run(ctx: &mut CommandContext<'_>, args: CloneArgs) -> CommandResult {
     for (pos, actor) in &mut actors {
         let y = pos.y;
         block_actors::move_pair(actor, |x, z| {
-            let to = dest_min + (IVec3::new(x, y, z) - min);
-            kept_at(ctx.world, IVec3::new(x, y, z)).then_some((to.x, to.z))
+            // A saved chest can name any place: only one in the box is moved.
+            let other = IVec3::new(x, y, z);
+            kept_at(ctx.world, other).then(|| {
+                let to = dest_min + (other - min);
+                (to.x, to.z)
+            })
         });
         *pos = dest_min + (*pos - min);
     }
