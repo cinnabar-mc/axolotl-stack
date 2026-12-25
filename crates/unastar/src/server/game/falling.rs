@@ -24,7 +24,6 @@ use std::collections::HashSet;
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 
-use super::blocks::set_block;
 use super::chunk_work::{self, ChunkOrder, Column, Waits};
 use super::liquids::live::SyncMessage;
 use super::placement::is_replaceable;
@@ -300,6 +299,7 @@ mod tests {
     use crate::entity::components::DroppedItem;
     use crate::entity::systems::tick_physics;
     use crate::registry::{BlockRegistry, ItemRegistry};
+    use crate::server::game::blocks::set_block;
     use crate::server::game::blocks::set_block;
     use crate::server::game::types::ItemRegistryResource;
     use crate::world::chunk::blocks;

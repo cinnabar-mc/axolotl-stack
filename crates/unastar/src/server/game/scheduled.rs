@@ -27,7 +27,6 @@ use super::redstone::daylight;
 use super::types::BlockRegistryResource;
 use crate::entity::systems::BlockSource;
 use crate::registry::block::{BlockEntry, BlockId};
-use crate::world::ecs::ChunkData;
 
 /// Most scaffolding checked in one tick. Each may leave an item or a falling
 /// block, so a large scaffold coming down is spread over the ticks after it.
@@ -170,6 +169,7 @@ mod tests {
     use crate::command::exec::test_support::Harness;
     use crate::registry::BlockRegistry;
     use crate::registry::block::StateValue;
+    use crate::world::ecs::ChunkData;
     use crate::world::ecs::ChunkManager;
 
     const BUTTON: IVec3 = IVec3::new(1, 64, 1);
