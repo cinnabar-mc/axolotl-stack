@@ -1,6 +1,6 @@
 """Compact tables out of the runs that answer docs/research/verification-backlog.md, with what our own data says.
 
-    python tools/bds-sweep/backlog_tables.py stack-sizes | clicks | block-surroundings | picks | creative | living | surroundings | mobs | pushed | handled
+    python tools/bds-sweep/backlog_tables.py stack-sizes | clicks | block-surroundings | picks | breaks | creative | living | surroundings | mobs | pushed | handled
 
 Each command takes the last two runs of its group (`technical.py run GROUP --repeat 2`), stops when they differ
 where nothing is random, writes a file under `crates/unastar-data/data/measured/` with its manifest entry and prints
@@ -24,7 +24,8 @@ import bds_runtime  # noqa: E402
 import native  # noqa: E402
 import summarize  # noqa: E402
 
-REPO = Path(__file__).resolve().parents[2]
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parents[1]
 DUMP = REPO / 'target' / 'debug' / 'bds-sweep-dump.exe'
 
 
@@ -135,19 +136,29 @@ def palette() -> dict[str, dict[str, set[str]]]:
 def settled(name: str, again: str) -> tuple[dict, list[Path]]:
     """What every run of `name` says; where its two runs differ, what most of them and of the runs of `again` say, which hold those
     trials only (a click of a crowded server comes a tick late now and then)."""
-    sources = runs(name) + runs(again, 3)
+    sources = runs(name) + (runs(again, 3) if any((bds_runtime.RUNTIME / 'captures' / 'technical').glob(f'{again}-*.json')) else [])
     found = [ours_alone(all_rows(path)) for path in sources]
     if found[0].keys() != found[1].keys():
         raise SystemExit(f'{name}: the runs hold different trials')
     out, open_ = {}, {}
     for key, tries in found[0].items():
+        # A trial of `placing` holds its 17 clicks, any other is one.
+        split = name == 'placing'
         out[key] = {}
-        for part in tries:
-            said = [json.dumps(run[key][part], sort_keys=True) for run in found if key in run]
+        for part in tries if split else [None]:
+            said = [json.dumps(run[key][part] if split else run[key], sort_keys=True) for run in found if key in run]
             most = max(set(said), key=said.count)
-            if said[0] != said[1] and (len(said) < 5 or said.count(most) < 3):
-                open_[f'{key} {part}'] = said
-            out[key][part] = json.loads(most)
+            # A trial played again counts by those runs alone: it is played again because the first ones went wrong.
+            if not split and len(said) == 5:
+                most = max(set(said[2:]), key=said[2:].count)
+                if said[2:].count(most) < 2:
+                    open_[key] = said
+            elif said[0] != said[1] and (len(said) < 5 or said.count(most) < 3):
+                open_[f'{key} {part or ""}'] = said
+            if split:
+                out[key][part] = json.loads(most)
+            else:
+                out[key] = json.loads(most)
     if open_:
         raise SystemExit(f'{name}: no answer most runs give: {json.dumps(open_)[:3000]}')
     return out, sources
@@ -172,26 +183,82 @@ def clicks() -> None:
     print(f'{len(classes)} classes of {len(of_item)} items, {len(text) // 1024} KB')
 
 
+def set_block(text: str) -> list:
+    """`name ["state"=value]` of a `/setblock` as [name, {state: value}]."""
+    name, _, states = text.partition(' ')
+    return [name, {key: json.loads(value) for key, value in re.findall(r'"([^"]+)"=("?[\w]+"?)', states)}]
+
+
 def block_surroundings() -> None:
-    parts, entries, sources = [], 0, []
-    for part in ('scenes', 'holders', 'hangers', 'dark'):
-        same, other, more = both(part)
+    sys.path.insert(0, str(HERE / 'technical' / 'scenarios'))
+    import situations
+    supports = {name: set_block(situations.FLOORS.get(name, name)) for name in dict.fromkeys([*situations.FLOORS, *situations.WET, *situations.SIDES])}
+    parts, entries, sources = [lines('supports', supports)], 0, []
+    for part, trials in (('scenes', situations.scenes()), ('facing', situations.facing()), ('holders', None), ('hangers', None), ('dark', None)):
+        same, more = settled(part, f'{part}_again')
         sources += more
-        if other:
-            print(f'{part}: {len(other)} differ between the runs:', json.dumps(other)[:3000])
-        if part in ('holders', 'hangers', 'dark'):
-            # By item and answer: the supports that gave it.
+        entries += len(same)
+        if trials is None:
+            # By item and answer: the supports that gave it. `on NAME`, `in water on NAME`, `under NAME`, `beside NAME`, `on NAME, light N`.
             table: dict[str, dict] = {}
             for name, found in same.items():
                 item, where = re.match(r'(\S+) (.*)', name).groups()
                 table.setdefault(item, {}).setdefault(json.dumps(found, sort_keys=True), []).append(where)
-            same = {item: [{'gives': json.loads(answer), 'on': where} for answer, where in answers.items()] for item, answers in table.items()}
+            same = {item: [{'gives': json.loads(answer), 'where': where} for answer, where in answers.items()] for item, answers in table.items()}
+        else:
+            by_name = {trial['name']: trial for trial in trials}
+            if part == 'facing':
+                # By item, pitch and the way it faces: the cells.
+                faces: dict[str, dict] = {}
+                for name, found in same.items():
+                    item, cell, pitch = re.fullmatch(r'(\S+) at (.*), pitch (.*)', name).groups()
+                    way = re.search(r'facing_direction=(\w+)', found.get(cell, ''))
+                    faces.setdefault(f'{item}, pitch {pitch}', {}).setdefault(way[1] if way else 'refused', []).append(cell)
+                same = faces
+            else:
+                keep = ('item', 'on', 'face', 'yaw', 'pitch', 'point', 'sneak')
+                same = {name: {**{key: by_name[name][key] for key in keep if by_name[name].get(key)}, 'set': [[*at, *set_block(block)] for *at, block in by_name[name]['set']],
+                               'gives': found} for name, found in same.items()}
         parts.append(lines(part, same))
-        entries += len(same)
     text = '{\n' + ',\n'.join(parts) + '\n}\n'
     commit('block_surroundings', 'block_surroundings.json', text, entries, sources,
-           'what a survival player places on, under, in and beside other blocks (scenes, holders, hangers, dark). Cells are offsets from the player, who looks along +z.')
+           'what a survival player places on, under, in and beside other blocks (scenes, holders, hangers, dark, facing). Cells are offsets from the player, who '
+           'stands at 0 0 0 on stone and looks along +z.')
     print(f'{entries} entries, {len(text) // 1024} KB')
+
+
+def breaks() -> None:
+    """Break ticks and wear: what both runs say, a tick apart at most (the first is kept), and which breaks no run finished."""
+    sources = runs('breaking')
+    one, two = map(all_rows, sources)
+    if one.keys() != two.keys():
+        raise SystemExit(f'the runs hold different breaks: {sorted(one.keys() ^ two.keys())[:5]}')
+    table: dict[str, dict] = {}
+    stands, other, open_ = set(), {}, {}
+    for key, first in one.items():
+        second = two[key]
+        block, held, *haste = key.split(' ')
+        level = int(haste[0].removeprefix('haste')) if haste else 0
+        if isinstance(first, str) or isinstance(second, str):
+            if str(first).startswith('stands') and str(second).startswith('stands'):
+                stands.add(block)
+            elif first == second:
+                other[f'{block} {held}'] = first
+            else:
+                open_[key] = [first, second]
+        elif first[0] is None or second[0] is None or abs(first[0] - second[0]) > 2 or first[1:] != second[1:]:
+            open_[key] = [first, second]
+        else:
+            table.setdefault(block, {})[held] = [first[0], first[1], level] if level else first[:2]
+            if len(first) > 2:
+                other[f'{block} {held}'] = f'broken as {first[2]}'
+    if both_ := stands & table.keys():
+        print('stands with one tool and breaks with another:', sorted(both_))
+    text = '{\n' + ',\n'.join([lines('breaks', table), ' "stands": ' + json.dumps(sorted(stands)), lines('other', other)]) + '\n}\n'
+    commit('block_breaks', 'block_breaks.json', text, sum(map(len, table.values())), sources,
+           'how long a survival player takes to break every block by hand and with the diamond tool of its kind (soft ones also with shears and a sword): '
+           '[ticks from the hit to the break, wear, Haste level if any]; stands: not broken in the time its hardness gives; other: what did not stand or went another way')
+    print(f'{sum(map(len, table.values()))} breaks of {len(table)} blocks, {len(stands)} stand, {len(other)} other, {len(open_)} open: {json.dumps(open_)[:1500]}, {len(text) // 1024} KB')
 
 
 def picks() -> None:
@@ -560,4 +627,4 @@ def handled() -> None:
 
 
 if __name__ == '__main__':
-    {'stack-sizes': stack_sizes, 'creative': creative, 'clicks': clicks, 'block-surroundings': block_surroundings, 'picks': picks, 'living': living, 'surroundings': surroundings, 'mobs': mobs, 'pushed': pushed, 'handled': handled}[sys.argv[1]]()
+    {'stack-sizes': stack_sizes, 'creative': creative, 'clicks': clicks, 'block-surroundings': block_surroundings, 'picks': picks, 'breaks': breaks, 'living': living, 'surroundings': surroundings, 'mobs': mobs, 'pushed': pushed, 'handled': handled}[sys.argv[1]]()

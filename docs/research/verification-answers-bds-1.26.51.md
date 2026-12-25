@@ -57,7 +57,7 @@ concrete stairs and slabs, ...) and offers 241 others.
 clicked three times more, and three of the five runs always agree. Fixture: `block_clicks.json`; test:
 `every_block_item_clicked_on_stone_places_what_bds_places` (`crates/unastar/src/server/game/placement_item_tests/clicked.rs`).
 
-1,064 items come out as our code says, 47 do not: they stand in [differences-found.md](differences-found.md) and in the test's `DIFFERS`. A live coral
+1,063 items come out as our code says, 48 do not: they stand in [differences-found.md](differences-found.md) and in the test's `DIFFERS`. A live coral
 block out of water dies after a random time; the table has them alive.
 
 ## B2 and B3: written and tried, not played whole

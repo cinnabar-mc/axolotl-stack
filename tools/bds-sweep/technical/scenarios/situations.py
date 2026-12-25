@@ -66,6 +66,18 @@ def dark() -> list[dict]:
     return out
 
 
+def odd() -> list[dict]:
+    """Full blocks that `support_holders.json` says never hold what every block like them holds: slips of its one sweep?"""
+    under, wall = [0, 2, 3], [0, 1, 4]
+    out = [trial(f'{item} beside {name}', item, [(wall, name)], wall, 2, pitch=0) for item in ('torch', 'dead_brain_coral_fan') for name in (
+        'grass_block light_blue_terracotta light_gray_concrete_double_slab light_gray_wool light_gray_concrete granite lime_glazed_terracotta light_gray_terracotta '
+        'jigsaw structure_block composter beacon stone').split()]
+    out += [trial(f'spore_blossom under {name}', 'spore_blossom', [(under, name)], under, 0, pitch=-30) for name in (
+        'brick_double_slab infested_cobblestone lapis_block lime_concrete_double_slab lime_wool lit_redstone_lamp magenta_concrete shroomlight tuff_double_slab '
+        'light_gray_terracotta light_gray_concrete jigsaw structure_block stone').split()]
+    return out
+
+
 def facing() -> list[dict]:
     """Which way a block faces by where it stands from the player (feet at 0 0 0, eyes 1.62 up) and the pitch."""
     out = []
@@ -190,6 +202,12 @@ def scenes() -> list[dict]:
     for pitch in (-60, 0, 60):
         for yaw in (0, 90):
             add(f'scaffolding on scaffolding, pitch {pitch}, yaw {yaw}', 'scaffolding', [(HERE, 'scaffolding')], HERE, 2, pitch=pitch, yaw=yaw)
+    # What a click on scaffolding and on a cauldron does with a block in the hand.
+    for item in ('scaffolding', 'cobblestone', 'torch'):
+        for block in ('scaffolding', 'cauldron'):
+            for face, side in ((1, 'top'), (2, 'side')):
+                for sneak in (False, True):
+                    add(f'{item} clicked on the {side} of {block}{", sneaking" if sneak else ", standing"}', item, [(HERE, block)], HERE, face, sneak=sneak)
     add('scaffolding on the top of scaffolding', 'scaffolding', [(HERE, 'scaffolding')], HERE, 1, pitch=60)
     add('scaffolding beside a wall over nothing', 'scaffolding', [([0, 2, 4], 'stone')], [0, 2, 4], 2, pitch=0)
     # Blocks a survival player may not place, pots, beacons of a kind.
@@ -217,13 +235,17 @@ def scenes() -> list[dict]:
 
 def extras() -> dict:
     kind = os.environ.get('SITUATIONS', 'scenes')
-    trials = {'holders': holders, 'hangers': hangers, 'dark': dark, 'facing': facing, 'scenes': scenes}[kind]()
+    trials = {'holders': holders, 'hangers': hangers, 'dark': dark, 'facing': facing, 'odd': odd, 'scenes': scenes}[kind]()
+    # `NAMES=FILE` plays the trials named there, one a line.
+    if names := os.environ.get('NAMES'):
+        wanted = set(open(names, encoding='utf-8').read().splitlines())
+        trials = [t for t in trials if t['name'] in wanted]
     part, parts = map(int, os.environ.get('PART', '0/1').split('/'))
     return {'players': ['BDSSweep', *(f'Placer{n}' for n in range(1, 8))],
             'shared': {'trials': trials[part::parts], **({'dark': True} if kind == 'dark' else {})}}
 
 
 if __name__ == '__main__':
-    for kind in (holders, hangers, dark, facing, scenes):
+    for kind in (holders, hangers, dark, facing, odd, scenes):
         names = [t['name'] for t in kind()]
         print(kind.__name__, len(names), len(set(names)))
