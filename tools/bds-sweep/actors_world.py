@@ -3,6 +3,7 @@
     python tools/bds-sweep/actors_world.py make ours|bds FOLDER [SERVER_EXE]                 a flat world with every actor of `ZOO` twice: `FOLDER/worlds/zoo-ours` or `zoo-bds`
     python tools/bds-sweep/actors_world.py open ours|bds FOLDER WORLD [SERVER_EXE]           the server opens a copy of WORLD for 20 seconds: `WORLD-then-ours` or `WORLD-then-bds`
     python tools/bds-sweep/actors_world.py compare FOLDER WORLD COPY                         what each actor kept of its record, and whether it was in the game
+    python tools/bds-sweep/actors_world.py count FOLDER WORLD ...                            records and lists: every actor once, under which key, who rides whom, whose lead holds
     python tools/bds-sweep/actors_world.py owners FOLDER WORLD                               BDS and pets whose `OwnerNew` names nobody: do they answer a player's hand, and what is saved
 
 Between the two sets 130 actors come and go, so that on BDS the second set's ids are past the 127th. FOLDER is one outside the repository. A scripted client (`BDS_SWEEP_BIN`)
@@ -50,8 +51,14 @@ ZOO: dict[str, tuple] = {
     'Hop': ('hopper_minecart', '', ['replaceitem entity {e} slot.inventory 2 gold_ingot 5'], []),
     'Boat': ('boat', '', [], []),
     'Crystal': ('ender_crystal', '', [], []),
+    'Rolf': ('pig', 'minecraft:spawn_adult', [], []),
+    'Mine': ('minecart', '', [], []),
+    'Cluck': ('chicken', 'minecraft:spawn_adult', [], []),
+    'Jock': ('zombie', 'minecraft:as_baby', [], []),
 }
-NAMELESS = ('chest_minecart', 'hopper_minecart', 'boat', 'ender_crystal')
+# Who sits in or on what, once all are there.
+RIDES = {'Porky': 'Boat', 'Rolf': 'Mine', 'Jock': 'Cluck'}
+NAMELESS = ('chest_minecart', 'hopper_minecart', 'boat', 'ender_crystal', 'minecart')
 # Filled once the player's chest is on.
 CHESTED = {'Grey': 'diamond 3', 'Dolly': 'apple 9'}
 NOISE = re.compile(r'(Pos|Motion|Rotation|FallDistance|BodyRot|OnGround|Air|internalComponents|Attributes|definitions|TimeStamp|UniqueID|boundX|boundY|boundZ|LastDimensionId)\b')
@@ -104,8 +111,8 @@ def fill(server: shared.Ours | shared.Theirs, y: int, which: int) -> None:
     # What has no name: a pig in the boat, a frame and a painting, a dropped stack, a stack with a name's worth of data, an orb, an arrow.
     n = len(ZOO)
     x, z = 4 * n + 2, SETS[which]
-    boat = list(ZOO).index('Boat')
-    say(f'ride @e[name=Porky{which}] start_riding @e[type=boat,x={4 * boat + 1},y={y},z={z + 1},r=3,c=1]')
+    for rider, mount in RIDES.items():
+        say(f'ride @e[name={rider}{which}] start_riding @e[type={ZOO[mount][0]},x={4 * list(ZOO).index(mount) + 1},y={y},z={z + 1},r=3,c=1]')
     say(f'fill {x} {y} {z + 3} {x + 6} {y + 3} {z + 3} stone', f'tp {PLAYER} {x + 3} {y} {z + 1} 0 0')
     time.sleep(0.6)
     for item, at in (('frame', x + 1), ('glow_frame', x + 2), ('painting', x + 4)):
@@ -196,6 +203,22 @@ def open_copy(which: str, folder: Path, world: str, exe: Path | None) -> None:
             time.sleep(3)
     run(which, folder, exe, name, world, play)
     print('opened', folder / 'worlds' / name)
+
+
+def count(folder: Path, worlds: list[str]) -> None:
+    """One line a world: its actor records, those a chunk lists, those none does, list entries without a record, ids two listed records have, how many are stored under BDS's key
+    for their id, and by the ids in their records which riders and leads find their other end."""
+    for world in worlds:
+        db = leveldb_read.read_db(folder / 'worlds' / world / 'db')
+        actors = {key[11:]: le_nbt.plain(le_nbt.read(value)[1]) for key, value in db.items() if key.startswith(b'actorprefix')}
+        listed = [value[at:at + 8] for key, value in db.items() if key.startswith(b'digp') for at in range(0, len(value), 8)]
+        here = {key: actors[key] for key in listed if key in actors}
+        ids = [actor['UniqueID'] for actor in here.values()]
+        rule = lambda number: ((-(number >> 32)) & 0xffffffff).to_bytes(4, 'big') + (number & 0xffffffff).to_bytes(4, 'big')  # noqa: E731
+        links = [link['entityID'] for actor in here.values() for link in actor.get('LinksTag', [])]
+        leads = [actor['LeasherID'] for actor in here.values() if actor.get('LeasherID', -1) not in (-1, 0)]
+        print(f'{world}: {len(actors)} records, {len(set(listed))} listed, {len(actors.keys() - set(listed))} unlisted, {len(set(listed) - actors.keys())} listed without a record, {len(listed) - len(set(listed))} listed twice, '
+              f'{len(ids) - len(set(ids))} ids twice, {sum(key == rule(actor["UniqueID"]) for key, actor in here.items())} under BDS\'s key, riders {sum(link in ids for link in links)} of {len(links)}, leads {sum(lead in ids for lead in leads)} of {len(leads)}')
 
 
 # What is written into `OwnerNew` first; the others keep theirs. A sitting pet stands up at its owner's empty hand, and at nobody else's.
@@ -306,11 +329,14 @@ def compare(folder: Path, world: str, copy: str) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('command', choices=['make', 'open', 'compare', 'owners'])
+    parser.add_argument('command', choices=['make', 'open', 'compare', 'count', 'owners'])
     parser.add_argument('what', nargs='+')
     args = parser.parse_args()
     if args.command == 'compare':
         compare(Path(args.what[0]).resolve(), *args.what[1:3])
+        return
+    if args.command == 'count':
+        count(Path(args.what[0]).resolve(), args.what[1:])
         return
     if args.command == 'owners':
         owners(Path(args.what[0]).resolve(), args.what[1])

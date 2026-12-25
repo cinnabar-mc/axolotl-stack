@@ -38,7 +38,7 @@ import technical_wire  # noqa: E402
 REPO = HERE.parents[1]
 CLIENT = Path(os.environ.get('BDS_SWEEP_BIN', REPO / 'target' / 'release')).resolve() / 'bds-sweep-client.exe'
 PLAYER = 'BDSSweep'
-PORT = 19260
+PORT = int(os.environ.get('OURS_PORT', '19260'))
 LEVEL = 'village-world'
 NATIVE = 'native'
 

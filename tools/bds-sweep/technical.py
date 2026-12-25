@@ -113,7 +113,7 @@ def command_cart(line: str) -> list:
 def extras(plan: Path) -> dict:
     """What a group brings besides its scenarios (`extras()` of the Python file beside it): `functions`,
     `tick` (functions run every tick), `blocks` and `carts` (structures of command blocks, bottom up, each
-    (kind, line) and more of `command_block`, and of a command block minecart), `shared` (data for the scenarios), `files` (more files of the pack, by path), `console` (lines typed some seconds after
+    (kind, line) and more of `command_block`, and of a command block minecart), `shared` (data for the scenarios), `files` (more files of the pack, text or bytes, by path), `api` (the version of the script module), `console` (lines typed some seconds after
     the cells loaded), `players` (names of scripted clients the scenarios wait for), `properties` and `restart` (the server is
     stopped at the group's `options.stop` tick, and a second session reads on from its first; with `back` its players join again, with `kill` the server is
     killed there instead of stopped)."""
@@ -142,7 +142,7 @@ def install(world: Path, plan: Path, more: dict) -> None:
         file.write_text('\n'.join(lines) + '\n', encoding='utf-8')
     for name, text in more.get('files', {}).items():
         (pack / name).parent.mkdir(parents=True, exist_ok=True)
-        (pack / name).write_text(text, encoding='utf-8')
+        (pack / name).write_bytes(text if isinstance(text, bytes) else text.encode())
     if more.get('tick'):
         (pack / 'functions' / 'tick.json').write_text(
             json.dumps({'values': [f'tech/{name}' for name in more['tick']]}), encoding='utf-8')
@@ -160,7 +160,7 @@ def install(world: Path, plan: Path, more: dict) -> None:
                    'min_engine_version': [1, 21, 0]},
         'modules': [{'type': 'script', 'language': 'javascript', 'uuid': ids[1], 'version': [1, 0, 0],
                      'entry': 'scripts/main.js'}],
-        'dependencies': [{'module_name': '@minecraft/server', 'version': API}],
+        'dependencies': [{'module_name': '@minecraft/server', 'version': more.get('api', API)}],
     }
     (pack / 'manifest.json').write_text(json.dumps(manifest), encoding='utf-8')
     (world / 'world_behavior_packs.json').write_text(
