@@ -49,7 +49,7 @@ pub const BEDROCK_VERSION: u32 = 2;
 /// The same for the Java-style ones.
 pub const JAVA_VERSION: u32 = 1;
 /// The same for the flat one. 2: it lies where BDS's does, with the grass at y -61;
-/// before, it was at y 3.
+/// before, it was at y 3. A Nether or an End that runs alone stays with version 1.
 const FLAT_VERSION: u32 = 2;
 /// How many saved chunks are looked at for a flat floor, should the first not tell.
 const MOST_CHUNKS: usize = 64;
@@ -329,7 +329,13 @@ async fn settle_in(
         }
     }
     for (field, dimension) in missing {
-        let generator = of_config(&chosen, dimension);
+        let generator = match of_config(&chosen, dimension) {
+            // Also alone these two have no blocks below 0 (`WorldGenerator::build_in`).
+            WorldGenerator::SuperFlat if matches!(world.dimension, 1 | 2) => {
+                WorldGenerator::RaisedFlat
+            }
+            chosen => chosen,
+        };
         set(world, dimension, generator);
         if let Some(entry) = entry(generator) {
             record.insert(field.to_owned(), entry);
