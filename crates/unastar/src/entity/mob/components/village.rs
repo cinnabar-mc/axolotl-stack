@@ -15,6 +15,7 @@ use unastar_rules::trade::TradeTable;
 use super::common::{FilterError, SelfEvent, filter, insert, insert_infallible};
 use super::goals::GoalBase;
 use super::hostile::controls;
+use super::village_life::CompostRules;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::definition::{ComponentError, ComponentKindsBuilder, DefinitionError};
 use crate::entity::goal_selector::GoalControls;
@@ -57,8 +58,7 @@ pub struct EconomyTradeConfig {
 /// `minecraft:dweller`: the mob belongs to a village.
 #[derive(Component, Debug, Clone, PartialEq, Eq)]
 pub struct DwellerConfig {
-    /// It lives there (`inhabitant`), and does not guard or raid it.
-    pub inhabitant: bool,
+    pub role: DwellerRole,
     /// It looks for a bed, a job site and a bell of its own.
     pub can_find_poi: bool,
     /// Its profession; none while it is unskilled.
@@ -67,6 +67,19 @@ pub struct DwellerConfig {
     /// more.
     pub interval: u64,
     pub interval_spread: u64,
+    /// What players in a village gain when the mob founds it, the first time.
+    pub first_founding_reward: i32,
+}
+
+/// `dweller_role`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DwellerRole {
+    /// It lives there.
+    Inhabitant,
+    /// It guards the village: the iron golem one made.
+    Defender,
+    /// `hostile` (raiders) and `passive` (cats): read, without effect yet.
+    Other,
 }
 
 /// `minecraft:scheduler`: the first event whose filter passes is what the mob
@@ -125,7 +138,10 @@ pub struct WorkGoal {
 
 /// The farmer's [`WorkGoal`], a component of its own as the packs give it one.
 #[derive(Component, Debug, Clone, PartialEq)]
-pub struct WorkComposterGoal(pub WorkGoal);
+pub struct WorkComposterGoal {
+    pub work: WorkGoal,
+    pub compost: CompostRules,
+}
 
 /// `minecraft:behavior.mingle`: the mob goes to its village's bell and chats
 /// with others there.
@@ -208,11 +224,16 @@ pub fn register_component_kinds(
         |_| {},
     )?;
     insert_infallible(builder, |b: body::Dweller| DwellerConfig {
-        inhabitant: b.dweller_role == "inhabitant",
+        role: match b.dweller_role.as_str() {
+            "inhabitant" => DwellerRole::Inhabitant,
+            "defender" => DwellerRole::Defender,
+            _ => DwellerRole::Other,
+        },
         can_find_poi: b.can_find_poi,
         profession: b.preferred_profession.as_deref().map(Arc::from),
         interval: u64::try_from(b.update_interval_base).unwrap_or(0).max(1),
         interval_spread: u64::try_from(b.update_interval_variant).unwrap_or(0),
+        first_founding_reward: b.first_founding_reward,
     })?;
     builder.register(
         |b: body::Scheduler| Ok(compile_scheduler(&b)?),
@@ -257,15 +278,18 @@ pub fn register_component_kinds(
         })
     })?;
     insert(builder, |b: body::BehaviorWorkComposter| {
-        Ok::<_, VillageError>(WorkComposterGoal(WorkGoal {
-            base: base(b.priority, b.speed_multiplier),
-            controls: controls(&b.control_flags, GoalControls::MOVE | GoalControls::LOOK),
-            active_ticks: b.active_time.max(0) as u32,
-            cooldown_ticks: b.goal_cooldown.max(0) as u64,
-            on_arrival: arrival(&b.on_arrival)?,
-            in_rain: b.can_work_in_rain,
-            rain_tolerance: b.work_in_rain_tolerance.max(0) as u32,
-        }))
+        Ok::<_, VillageError>(WorkComposterGoal {
+            compost: CompostRules::new(&b),
+            work: WorkGoal {
+                base: base(b.priority, b.speed_multiplier),
+                controls: controls(&b.control_flags, GoalControls::MOVE | GoalControls::LOOK),
+                active_ticks: b.active_time.max(0) as u32,
+                cooldown_ticks: b.goal_cooldown.max(0) as u64,
+                on_arrival: arrival(&b.on_arrival)?,
+                in_rain: b.can_work_in_rain,
+                rain_tolerance: b.work_in_rain_tolerance.max(0) as u32,
+            },
+        })
     })?;
     insert_infallible(builder, |b: body::BehaviorMingle| MingleGoal {
         base: base(b.priority, b.speed_multiplier),

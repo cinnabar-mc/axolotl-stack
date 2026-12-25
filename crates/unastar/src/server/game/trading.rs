@@ -44,6 +44,7 @@ use crate::entity::mob::events::MobFacts;
 use crate::entity::mob::net::sound::{body_centre, play_level_sound};
 use crate::entity::mob::state::{Dead, LastHurt, Persistent};
 use crate::entity::mob::trade::{self, Cost, Customer, Trades, record};
+use crate::entity::mob::village::standing;
 use crate::entity::xp_orb::spawn_experience;
 use crate::item::ItemStack;
 
@@ -244,6 +245,7 @@ pub(crate) fn sold(world: &mut World, player: Entity, index: usize, times: u32) 
     let had_outgrown = trades.outgrown_tier();
     trades.sold(index, times);
     let new_tier = !had_outgrown && trades.outgrown_tier();
+    let next_tier = trades.tier + 1;
     let rewards = trades
         .offers
         .get(index)
@@ -258,6 +260,9 @@ pub(crate) fn sold(world: &mut World, player: Entity, index: usize, times: u32) 
         if let Some(feet) = target_feet(world, mob) {
             spawn_experience(world, feet + glam::DVec3::Y * 0.5, experience);
         }
+    }
+    if new_tier {
+        standing::taught(world, player, mob, next_tier);
     }
     if let Some(centre) = body_centre(world, mob) {
         play_level_sound(world, Some(mob), centre, SOLD, -1);

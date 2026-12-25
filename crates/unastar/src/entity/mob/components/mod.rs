@@ -71,6 +71,7 @@ pub mod transformation;
 pub mod variant;
 pub mod vex;
 pub mod village;
+pub mod village_life;
 
 use std::sync::Arc;
 
@@ -198,13 +199,8 @@ pub const ACCEPTED_WITHOUT_BEHAVIOUR: &[(ActorComponent, &str)] = &[
          (sculk sensors, wardens, allays) consume; vibrations are not implemented",
     ),
     (
-        ActorComponent::BehaviorDefendVillageTarget,
-        "villages are not implemented: no iron golem is created by one, and \
-         no village has attackers to defend it from",
-    ),
-    (
         ActorComponent::BehaviorMoveThroughVillage,
-        "villages are not implemented: there is none to walk through",
+        "a golem does not patrol its village at night",
     ),
     (
         ActorComponent::BehaviorOfferFlower,
@@ -285,7 +281,7 @@ pub const ACCEPTED_WITHOUT_BEHAVIOUR: &[(ActorComponent, &str)] = &[
     (
         ActorComponent::BehaviorExploreOutskirts,
         "a villager without work strolls instead of walking to the edge of its \
-         village: villages have no bounds",
+         village",
     ),
     (
         ActorComponent::BehaviorTradeInterest,
@@ -293,28 +289,8 @@ pub const ACCEPTED_WITHOUT_BEHAVIOUR: &[(ActorComponent, &str)] = &[
          holds",
     ),
     (
-        ActorComponent::BehaviorShareItems,
-        "villagers do not throw each other food",
-    ),
-    (
-        ActorComponent::BehaviorHarvestFarmBlock,
-        "farmers do not reap or sow",
-    ),
-    (
-        ActorComponent::BehaviorFertilizeFarmBlock,
-        "farmers do not use bone meal",
-    ),
-    (
         ActorComponent::BehaviorInspectBookshelf,
         "librarians do not walk to bookshelves",
-    ),
-    (
-        ActorComponent::BehaviorMakeLove,
-        "villagers do not breed: willingness and free beds are not implemented",
-    ),
-    (
-        ActorComponent::BehaviorReceiveLove,
-        "villagers do not breed (behavior.make_love)",
     ),
     (
         ActorComponent::BehaviorPlay,
@@ -354,7 +330,6 @@ pub fn register_component_kinds(
     inert::<bodies::BehaviorUseKineticWeapon>(builder)?;
     inert::<bodies::DimensionBound>(builder)?;
     inert::<bodies::Transient>(builder)?;
-    inert::<bodies::BehaviorDefendVillageTarget>(builder)?;
     inert::<bodies::BehaviorMoveThroughVillage>(builder)?;
     inert::<bodies::BehaviorOfferFlower>(builder)?;
     inert::<bodies::PreferredPath>(builder)?;
@@ -376,15 +351,11 @@ pub fn register_component_kinds(
     inert::<bodies::BehaviorMoveIndoors>(builder)?;
     inert::<bodies::BehaviorExploreOutskirts>(builder)?;
     inert::<bodies::BehaviorTradeInterest>(builder)?;
-    inert::<bodies::BehaviorShareItems>(builder)?;
-    inert::<bodies::BehaviorHarvestFarmBlock>(builder)?;
-    inert::<bodies::BehaviorFertilizeFarmBlock>(builder)?;
     inert::<bodies::BehaviorInspectBookshelf>(builder)?;
-    inert::<bodies::BehaviorMakeLove>(builder)?;
-    inert::<bodies::BehaviorReceiveLove>(builder)?;
     inert::<bodies::BehaviorPlay>(builder)?;
     inert::<bodies::BehaviorTakeFlower>(builder)?;
     village::register_component_kinds(builder)?;
+    village_life::register_component_kinds(builder)?;
     ranged::register_component_kinds(builder)?;
     riding::register_component_kinds(builder)?;
     hostile::register_component_kinds(builder)?;

@@ -248,6 +248,8 @@ mod tests {
             admire: false,
             barter: false,
             stored_in_inventory: false,
+            pickup_only: false,
+            craft_into: None,
         }
     }
 

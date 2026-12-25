@@ -86,7 +86,7 @@ impl VillagerState {
 /// The work goal of `mob`: a farmer's is at its composter.
 fn work_goal(mob: EntityRef<'_>) -> Option<&WorkGoal> {
     mob.get::<WorkGoal>()
-        .or_else(|| mob.get::<WorkComposterGoal>().map(|goal| &goal.0))
+        .or_else(|| mob.get::<WorkComposterGoal>().map(|goal| &goal.work))
 }
 
 /// The villager goals of `entity`'s composition.

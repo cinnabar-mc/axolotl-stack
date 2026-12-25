@@ -86,6 +86,10 @@ pub struct ShareableEntry {
     pub barter: bool,
     /// The item goes to the mob's `minecraft:inventory`.
     pub stored_in_inventory: bool,
+    /// The mob keeps the item to itself (`behavior.share_items`).
+    pub pickup_only: bool,
+    /// What the mob makes of the item before it shares it.
+    pub craft_into: Option<Arc<str>>,
 }
 
 /// `minecraft:shareables`: the wanted items in authored order (the first
@@ -236,9 +240,6 @@ fn compile_shareables(
         .items
         .iter()
         .map(|item| {
-            // `pickup_only` items are not shared and `craft_into` ones are
-            // crafted before they are: nothing shares items yet
-            // (`behavior.share_items`).
             if item.barter && !item.admire {
                 return Err(EquipmentError::ShareableFeature("barter without admire"));
             }
@@ -253,6 +254,8 @@ fn compile_shareables(
                 admire: item.admire,
                 barter: item.barter,
                 stored_in_inventory: item.stored_in_inventory,
+                pickup_only: item.pickup_only,
+                craft_into: item.craft_into.as_deref().map(Arc::from),
             })
         })
         .collect::<Result<Vec<_>, EquipmentError>>()?;

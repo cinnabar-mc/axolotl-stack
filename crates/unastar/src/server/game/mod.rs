@@ -566,6 +566,8 @@ impl GameServer {
             ));
         ecs.world_mut()
             .add_observer(crate::entity::mob::village::poi::note_change);
+        ecs.world_mut()
+            .init_resource::<crate::entity::mob::village::settlement::Villages>();
         register_chunk_systems(ecs.schedule_mut());
 
         // Domain systems in PacketApplySet (movement, inventory, chunks run parallel)
@@ -843,12 +845,13 @@ impl GameServer {
                 .before(tick_block_breaking),
         );
         // Villagers: disturbed sleepers, the hour, then beds, job sites and
-        // bells (exclusive: a freed bed edits its chunk).
+        // bells, and their villages (exclusive: a freed bed edits its chunk).
         ecs.schedule_mut().add_systems(
             (
                 crate::entity::mob::village::bed::tick_asleep,
                 crate::entity::mob::village::tick_schedulers,
                 crate::entity::mob::village::tick_dwellers,
+                crate::entity::mob::village::census::tick_villages,
             )
                 .chain()
                 .in_set(EntityLogicSet)

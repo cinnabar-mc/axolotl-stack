@@ -21,8 +21,13 @@
 //!
 //! The reach of a search and that a job needs a bed are the Minecraft Wiki's
 //! account of Bedrock; a villager is not asked for a way to the place, as
-//! that account has it. None of it is measured. Villages themselves (their
-//! bounds, reputation, golems and raids) are not kept.
+//! that account has it. None of it is measured.
+//!
+//! With its claims a villager joins or founds a village ([`settlement`]). One
+//! without a bed belongs to the village it stands in, and so does an iron
+//! golem a village made, until it strays [`GOLEM_LEASH`] blocks from it. What
+//! villages count is in [`census`], what they think of players in
+//! [`standing`]. Raids do not exist.
 //!
 //! # The day
 //!
@@ -31,8 +36,11 @@
 //! `max_delay_secs` later, so a village does not move as one.
 
 pub mod bed;
+pub mod census;
 pub mod poi;
 pub mod record;
+pub mod settlement;
+pub mod standing;
 
 use bevy_ecs::prelude::*;
 use glam::IVec3;
@@ -41,11 +49,12 @@ use jolyne::valentine::types::EnumsActorEvent;
 use rand::Rng;
 use tracing::warn;
 
-use self::poi::{Claims, Poi, PointsOfInterest, Search};
+use self::poi::{Claims, Poi, PointsOfInterest, Search, set_claims};
+use self::settlement::{Member, Role, VillageId, Villages, enrol};
 use super::MobKind;
 use super::archetype::MobArchetype;
 use super::components::SelfEvent;
-use super::components::village::{DwellerConfig, SchedulerConfig};
+use super::components::village::{DwellerConfig, DwellerRole, SchedulerConfig};
 use super::events::{MobFacts, fire_event, fire_named, is_family};
 use super::interaction::interact::broadcast_actor_event;
 use super::state::Dead;
@@ -66,6 +75,8 @@ const LOOKS_PER_TICK: usize = 8;
 const LOOK_AGAIN_TICKS: u64 = 5;
 /// Ticks between two looks at the clock.
 const SCHEDULE_TICKS: u64 = 20;
+/// How far a village's golem strays before it belongs to it no longer.
+const GOLEM_LEASH: i32 = 16;
 /// The family of villagers that never work.
 const NITWIT: &str = "nitwit";
 /// The event of a villager that lost its profession.
@@ -78,6 +89,12 @@ const SHEPHERD: (&str, &str) = ("shepherd", "minecraft:become_sheperd");
 #[component(storage = "SparseSet")]
 pub struct NextLook(pub u64);
 
+/// The villager has lived in a village: founding another one earns players
+/// nothing (`first_founding_reward`).
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+#[component(storage = "SparseSet")]
+pub struct Settled;
+
 /// Which event of its scheduler a mob follows, and the one it is about to.
 #[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[component(storage = "SparseSet")]
@@ -85,6 +102,13 @@ pub struct DayPlan {
     current: Option<usize>,
     /// The tick it fires.
     due: Option<u64>,
+}
+
+/// Whether `mob` is a child.
+fn is_child(world: &World, mob: Entity) -> bool {
+    world
+        .get::<ActorFlags>(mob)
+        .is_some_and(|flags| flags.get(actor_flags::BABY).unwrap_or(false))
 }
 
 /// The event that gives a mob of `kind` the profession `profession`.
@@ -97,7 +121,7 @@ pub fn becomes(kind: &MobArchetype, profession: &str) -> Option<EventHandle> {
 }
 
 /// System (exclusive, `EntityLogicSet`): villagers whose time has come look
-/// for a bed, a job site and a bell.
+/// for a bed, a job site and a bell, and golems for their village.
 #[allow(clippy::type_complexity)]
 pub fn tick_dwellers(
     world: &mut World,
@@ -110,7 +134,12 @@ pub fn tick_dwellers(
 ) {
     let now = world.resource::<TickCounter>().current;
     for (mob, config, next) in dwellers.iter(world) {
-        if !(config.inhabitant && config.can_find_poi) {
+        let looks = match config.role {
+            DwellerRole::Inhabitant => config.can_find_poi,
+            DwellerRole::Defender => true,
+            DwellerRole::Other => false,
+        };
+        if !looks {
             continue;
         }
         match next {
@@ -130,7 +159,14 @@ pub fn tick_dwellers(
         world.entity_mut(mob).insert(NextLook(now + wait));
     }
     for (mob, config) in due.drain(..) {
-        let wait = if look_around(world, mob, &config) {
+        let done = match config.role {
+            DwellerRole::Defender => {
+                stand_guard(world, mob);
+                true
+            }
+            _ => look_around(world, mob, &config),
+        };
+        let wait = if done {
             let spread = world
                 .resource_mut::<EntityRandom>()
                 .0
@@ -149,10 +185,7 @@ fn look_around(world: &mut World, mob: Entity, config: &DwellerConfig) -> bool {
     let Some(feet) = world.get::<Position>(mob).map(|p| p.0.floor().as_ivec3()) else {
         return true;
     };
-    let baby = world
-        .get::<ActorFlags>(mob)
-        .is_some_and(|flags| flags.get(actor_flags::BABY).unwrap_or(false));
-    let works = !baby && !is_family(world, mob, NITWIT);
+    let works = !is_child(world, mob) && !is_family(world, mob, NITWIT);
     let novice = world.get::<Trades>(mob).is_none_or(Trades::is_novice);
     // Its profession is settled once someone traded with it.
     let settled = config.profession.as_deref().filter(|_| !novice);
@@ -211,7 +244,13 @@ fn look_around(world: &mut World, mob: Entity, config: &DwellerConfig) -> bool {
         true
     });
     if claims != before {
-        world.entity_mut(mob).insert(claims);
+        let founded = set_claims(world, mob, claims);
+        if let Some(village) = founded
+            && config.first_founding_reward > 0
+            && world.get::<Settled>(mob).is_none()
+        {
+            standing::founded(world, village, config.first_founding_reward);
+        }
         let gained = [
             (before.bed, claims.bed),
             (before.job, claims.job),
@@ -226,12 +265,56 @@ fn look_around(world: &mut World, mob: Entity, config: &DwellerConfig) -> bool {
         };
         broadcast_actor_event(world, mob, event, 0);
     }
+    let village = home(world, claims, feet);
+    enrol(
+        world,
+        mob,
+        village.map(|village| Member {
+            village,
+            role: Role::Villager,
+        }),
+    );
+    if village.is_some() && world.get::<Settled>(mob).is_none() {
+        world.entity_mut(mob).insert(Settled);
+    }
     if let Some(profession) = site {
         take_up(world, mob, profession);
     } else if read && novice && before.job.is_some() && claims.job.is_none() {
         lose_profession(world, mob);
     }
     read
+}
+
+/// The village of a villager with `claims` that stands at `feet`.
+fn home(world: &World, claims: Claims, feet: IVec3) -> Option<VillageId> {
+    let villages = world.resource::<Villages>();
+    let bed = claims.bed.and_then(|bed| villages.of_place(bed));
+    bed.or_else(|| villages.at(feet))
+}
+
+/// The golem `mob` belongs to the village it stands in.
+fn stand_guard(world: &mut World, mob: Entity) {
+    let Some(feet) = world.get::<Position>(mob).map(|p| p.0.floor().as_ivec3()) else {
+        return;
+    };
+    let villages = world.resource::<Villages>();
+    let stays = |id: &VillageId| {
+        let village = villages.get(*id);
+        village.is_some_and(|village| village.bounds().grown(GOLEM_LEASH).contains(feet))
+    };
+    let village = world
+        .get::<Member>(mob)
+        .map(|member| member.village)
+        .filter(stays)
+        .or_else(|| villages.at(feet));
+    enrol(
+        world,
+        mob,
+        village.map(|village| Member {
+            village,
+            role: Role::Defender,
+        }),
+    );
 }
 
 /// `mob` works at a site of `profession` from now on.

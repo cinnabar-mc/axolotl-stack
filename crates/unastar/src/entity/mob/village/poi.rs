@@ -9,8 +9,8 @@
 //!
 //! A bed and a job site belong to one mob, a bell to everyone. The holder
 //! keeps its claims itself ([`Claims`], saved with it); the index of who holds
-//! what follows that component, so a mob that dies, leaves or is unloaded
-//! gives its places up.
+//! what and the villages ([`Villages`]) follow that component, so a mob that
+//! dies, leaves or is unloaded gives its places up.
 
 use std::collections::HashMap;
 
@@ -19,10 +19,12 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 use glam::IVec3;
 
+use super::settlement::{VillageId, Villages};
 use crate::ecs::resources::TickCounter;
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
 use crate::registry::block::StateValue;
+use crate::registry::collision::block_collision_boxes;
 use crate::world::chunk::{MIN_Y, SUBCHUNK_COUNT};
 use crate::world::ecs::{BlockChanged, ChunkData, ChunkManager, world_to_chunk_coords};
 
@@ -88,30 +90,72 @@ impl Claims {
     fn owned(self) -> impl Iterator<Item = IVec3> {
         [self.bed, self.job].into_iter().flatten()
     }
+
+    /// Every place, the bed first: it is what founds a village.
+    fn places(self) -> [Option<IVec3>; 3] {
+        [self.bed, self.job, self.bell]
+    }
 }
 
 fn claimed(mut world: DeferredWorld<'_>, context: HookContext) {
-    let Some(claims) = world.get::<Claims>(context.entity).copied() else {
-        return;
-    };
-    if let Some(mut points) = world.get_resource_mut::<PointsOfInterest>() {
-        for place in claims.owned() {
-            points.held.entry(place).or_insert(context.entity);
-        }
+    if let Some(claims) = world.get::<Claims>(context.entity).copied() {
+        hold(&mut world, context.entity, Claims::default(), claims);
     }
 }
 
 fn released(mut world: DeferredWorld<'_>, context: HookContext) {
-    let Some(claims) = world.get::<Claims>(context.entity).copied() else {
-        return;
-    };
+    if let Some(claims) = world.get::<Claims>(context.entity).copied() {
+        hold(&mut world, context.entity, claims, Claims::default());
+    }
+}
+
+/// `mob` held `before` and holds `after` now. Returns the village it founded
+/// by that. New places are taken before old ones are given up, so a villager
+/// that moves keeps its village.
+fn hold(
+    world: &mut DeferredWorld<'_>,
+    mob: Entity,
+    before: Claims,
+    after: Claims,
+) -> Option<VillageId> {
     if let Some(mut points) = world.get_resource_mut::<PointsOfInterest>() {
-        for place in claims.owned() {
-            if points.held.get(&place) == Some(&context.entity) {
+        for place in before.owned() {
+            if points.held.get(&place) == Some(&mob) {
                 points.held.remove(&place);
             }
         }
+        for place in after.owned() {
+            points.held.entry(place).or_insert(mob);
+        }
     }
+    let (old, new) = (before.places(), after.places());
+    let mut villages = world.get_resource_mut::<Villages>()?;
+    let mut founded = None;
+    for place in new
+        .into_iter()
+        .filter(|place| !old.contains(place))
+        .flatten()
+    {
+        founded = villages.claim(place).or(founded);
+    }
+    for place in old
+        .into_iter()
+        .filter(|place| !new.contains(place))
+        .flatten()
+    {
+        villages.release(place);
+    }
+    founded
+}
+
+/// Change what `mob` claims. Returns the village it founded by that.
+pub fn set_claims(world: &mut World, mob: Entity, claims: Claims) -> Option<VillageId> {
+    if world.get::<Claims>(mob).is_none() {
+        world.entity_mut(mob).insert(Claims::default());
+    }
+    let mut held = world.get_mut::<Claims>(mob)?;
+    let before = std::mem::replace(&mut *held, claims);
+    hold(&mut DeferredWorld::from(world), mob, before, claims)
 }
 
 /// A column's points while its chunk is `chunk`.
@@ -232,6 +276,33 @@ impl PointsOfInterest {
         })
     }
 
+    /// How many points between `min` and `max` `wanted` accepts; `None` while
+    /// not every column was read yet.
+    pub fn count(
+        &mut self,
+        world: &World,
+        (min, max): (IVec3, IVec3),
+        wanted: impl Fn(IVec3, Poi) -> bool,
+    ) -> Option<usize> {
+        let first = world_to_chunk_coords(min.x, min.z);
+        let last = world_to_chunk_coords(max.x, max.z);
+        let mut found = Some(0);
+        for x in first.0..=last.0 {
+            for z in first.1..=last.1 {
+                if !self.read(world, (x, z)) {
+                    found = None;
+                    continue;
+                }
+                let points = self.columns.get(&(x, z)).map(|column| &column.points);
+                let here = points.into_iter().flatten().filter(|&&(place, kind)| {
+                    place.cmpge(min).all() && place.cmple(max).all() && wanted(place, kind)
+                });
+                found = found.map(|sum| sum + here.count());
+            }
+        }
+        found
+    }
+
     /// Have the column's points, reading its blocks when this tick may still;
     /// whether it is done. A column that is not loaded has none.
     fn read(&mut self, world: &World, column: (i32, i32)) -> bool {
@@ -315,6 +386,19 @@ impl PointsOfInterest {
 /// The point at `place`; `None` while its column is not loaded.
 pub fn at(world: &World, points: &PointsOfInterest, place: IVec3) -> Option<Option<Poi>> {
     world.block_at(place).map(|state| points.kind(state))
+}
+
+/// Whether the bed with its head at `head` has two free blocks above it.
+pub fn has_headroom(world: &World, head: IVec3) -> bool {
+    let mut boxes = Vec::new();
+    (1..=2).all(|up| {
+        let above = world.block_at(head + IVec3::Y * up);
+        above.is_none_or(|state| {
+            boxes.clear();
+            block_collision_boxes(state, &mut boxes);
+            boxes.is_empty()
+        })
+    })
 }
 
 /// Observer: points placed and removed in the columns read so far.

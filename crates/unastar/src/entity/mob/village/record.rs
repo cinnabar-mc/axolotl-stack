@@ -1,8 +1,15 @@
-//! The claims of a villager in its saved record (`mob::persistence`), under
-//! names of ours: `UnastarBed`, `UnastarJobSite` and `UnastarBell`, each a
-//! List of three Int, the block. BDS keeps them in records of the village,
-//! which this server neither reads nor writes (decision 0103); a villager it
-//! saved looks for its places again.
+//! What ties a villager to its village in its saved record
+//! (`mob::persistence`), under names of ours:
+//!
+//! | Tag | Type | Meaning |
+//! |---|---|---|
+//! | `UnastarBed`, `UnastarJobSite`, `UnastarBell` | List of three Int | the blocks it claims |
+//! | `UnastarSettled` | Byte | it has lived in a village |
+//! | `UnastarStandings` | List of Compound | what its village thinks of players: `Player` (String, a UUID), `Standing` and `Changes` (Int) |
+//!
+//! BDS keeps them in records of the village, which this server neither reads
+//! nor writes (decisions 0103 and 0129); a villager it saved looks for its
+//! places again.
 
 use std::collections::HashMap;
 
@@ -11,14 +18,79 @@ use glam::IVec3;
 use zuri_nbt::{NBTTag, tag};
 
 use super::poi::Claims;
+use super::settlement::{Member, Role, Villages, enrol};
+use super::standing::{MAX_STANDINGS, Standing};
+use super::{Settled, home};
+use crate::entity::components::Position;
 use crate::entity::mob::persistence::ActorDecodeError;
 
 const BED: &str = "UnastarBed";
 const JOB_SITE: &str = "UnastarJobSite";
 const BELL: &str = "UnastarBell";
+const SETTLED: &str = "UnastarSettled";
+const STANDINGS: &str = "UnastarStandings";
+const PLAYER: &str = "Player";
+const STANDING: &str = "Standing";
+const CHANGES: &str = "Changes";
 
-/// The claim tags of `mob`.
+/// The tags of a villager `mob`.
 pub fn save(world: &World, mob: Entity) -> Vec<(&'static str, NBTTag)> {
+    let mut out = claims(world, mob);
+    if world.get::<Settled>(mob).is_some() {
+        out.push((SETTLED, NBTTag::Byte(tag::Byte(1))));
+    }
+    let standings: Vec<NBTTag> = world
+        .get::<Member>(mob)
+        .filter(|member| member.role == Role::Villager)
+        .and_then(|member| world.get_resource::<Villages>()?.get(member.village))
+        .into_iter()
+        .flat_map(|village| village.standings.iter())
+        .map(standing)
+        .collect();
+    if !standings.is_empty() {
+        out.push((STANDINGS, NBTTag::List(tag::List(standings))));
+    }
+    out
+}
+
+fn standing(standing: &Standing) -> NBTTag {
+    let changes = i32::try_from(standing.changes).unwrap_or(i32::MAX);
+    let player = standing.player.to_string();
+    NBTTag::Compound(tag::Compound(
+        [
+            (PLAYER.to_owned(), NBTTag::String(tag::String(player))),
+            (STANDING.to_owned(), NBTTag::Int(tag::Int(standing.value))),
+            (CHANGES.to_owned(), NBTTag::Int(tag::Int(changes))),
+        ]
+        .into(),
+    ))
+}
+
+fn read_standing(entry: &NBTTag) -> Result<Standing, ActorDecodeError> {
+    let wrong = || ActorDecodeError::WrongType {
+        name: STANDINGS,
+        kind: "a list of a player's UUID, standing and changes",
+    };
+    let NBTTag::Compound(fields) = entry else {
+        return Err(wrong());
+    };
+    match (
+        fields.0.get(PLAYER),
+        fields.0.get(STANDING),
+        fields.0.get(CHANGES),
+    ) {
+        (Some(NBTTag::String(player)), Some(NBTTag::Int(value)), Some(NBTTag::Int(changes))) => {
+            Ok(Standing::remembered(
+                player.0.parse().map_err(|_| wrong())?,
+                value.0,
+                u32::try_from(changes.0).unwrap_or(0),
+            ))
+        }
+        _ => Err(wrong()),
+    }
+}
+
+fn claims(world: &World, mob: Entity) -> Vec<(&'static str, NBTTag)> {
     let Some(claims) = world.get::<Claims>(mob) else {
         return Vec::new();
     };
@@ -35,8 +107,9 @@ pub fn save(world: &World, mob: Entity) -> Vec<(&'static str, NBTTag)> {
     .collect()
 }
 
-/// Give a restored `mob` its claims back. Another mob may hold them by now:
-/// the next look around settles that.
+/// Give a restored `mob` its claims back, and its village what the mob
+/// remembers of players. Another mob may hold its places by now: the next look
+/// around settles that.
 pub fn restore(
     world: &mut World,
     mob: Entity,
@@ -61,8 +134,44 @@ pub fn restore(
         job: place(JOB_SITE)?,
         bell: place(BELL)?,
     };
+    let standings = match fields.get(STANDINGS) {
+        None => Vec::new(),
+        Some(NBTTag::List(standings)) => standings
+            .0
+            .iter()
+            .take(MAX_STANDINGS)
+            .map(read_standing)
+            .collect::<Result<_, _>>()?,
+        Some(_) => {
+            return Err(ActorDecodeError::WrongType {
+                name: STANDINGS,
+                kind: "a list",
+            });
+        }
+    };
     if claims != Claims::default() {
         world.entity_mut(mob).insert(claims);
+    }
+    if !fields.contains_key(SETTLED) {
+        return Ok(());
+    }
+    world.entity_mut(mob).insert(Settled);
+    let feet = world.get::<Position>(mob).map(|p| p.0.floor().as_ivec3());
+    let Some(village) = feet.and_then(|feet| home(world, claims, feet)) else {
+        return Ok(());
+    };
+    enrol(
+        world,
+        mob,
+        Some(Member {
+            village,
+            role: Role::Villager,
+        }),
+    );
+    if let Some(village) = world.resource_mut::<Villages>().get_mut(village) {
+        for memory in standings {
+            village.standings.learn(memory);
+        }
     }
     Ok(())
 }
