@@ -722,7 +722,15 @@ impl CraftingExecutor {
             .iter()
             .filter_map(|(_, id)| Some((*id, self.recipes.get(id)?)))
             .find(|(_, recipe)| recipe.matches(&grid))?;
-        let mut made = recipe.outputs.to_vec();
+        // Not the advertised buffer: what a crafter makes stacks with its like.
+        let mut made: Vec<ItemStack> = recipe
+            .outputs
+            .iter()
+            .map(|output| {
+                let nbt = output.nbt().cloned().unwrap_or_default();
+                output.clone().with_nbt(nbt)
+            })
+            .collect();
         let kept = cells.iter().find(|cell| self.keeps_data_of(id, cell));
         if let (Some(kept), Some(first)) = (kept, made.first_mut()) {
             *first = std::mem::take(first).with_raw_nbt(kept.nbt().cloned());

@@ -372,7 +372,6 @@ fn sneaking_invisible_and_masked_players_are_hidden() {
         ("minecraft:wither_skeleton_skull", true),
         ("minecraft:zombie_head", true),
         ("minecraft:iron_helmet", false),
-        ("minecraft:pumpkin", false),
     ] {
         let mut armour = ArmourInventory::default();
         armour
@@ -388,6 +387,9 @@ fn sneaking_invisible_and_masked_players_are_hidden() {
         let expected: &[bool] = if hides { &[true] } else { &[] };
         assert_eq!(visible(&mut stage), expected, "{item} taken off");
     }
+    // Only a carved pumpkin goes on a head.
+    let pumpkin = world_stack(&items, "minecraft:pumpkin", 1).unwrap();
+    assert!(ArmourInventory::default().set_helmet(pumpkin).is_err());
 }
 
 /// A waypoint a full queue dropped is added once there is room.

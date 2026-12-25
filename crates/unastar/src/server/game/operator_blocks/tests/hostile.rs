@@ -13,7 +13,7 @@ use super::*;
 use crate::command::exec::Kicked;
 use crate::command::parser::tests::every_overload;
 use crate::command::{CommandSchema, Operator, SourceKind};
-use crate::entity::components::{HeldSlot, MainInventory, Position, Rotation};
+use crate::entity::components::{HeldSlot, MainInventory, PlayerName, Position, Rotation};
 use crate::entity::player_life::Dead;
 use crate::item::enchant::with_item_tag;
 use crate::server::game::client_packets::permissions::{Access, set_access};
@@ -220,12 +220,15 @@ fn edits_have_a_rate() {
 }
 
 /// No command above `gamedirectors` runs from a block, whatever source the
-/// runner is given and whoever it runs as.
+/// runner is given and whoever it runs as: the refusal is all it answers, but
+/// for the `commands.execute.failed` that `/execute` adds to every failure (the
+/// last message, which the block keeps).
 #[test]
 fn stored_commands_have_no_console_rights() {
     let mut bench = Bench::new();
     let player = bench.0.player;
     set_access(bench.world(), player, Access::from(false));
+    let name = bench.world().get::<PlayerName>(player).unwrap().0.clone();
     let schema = CommandSchema::vanilla();
     let sources = [
         CommandSource::stored_command(
@@ -250,16 +253,37 @@ fn stored_commands_have_no_console_rights() {
         if overload.command.permission <= CommandPermission::GameDirectors {
             continue;
         }
-        for line in [
-            overload.text.clone(),
-            format!("execute as @a run {}", overload.text),
+        let typed = overload.text.split(' ').next().unwrap().to_owned();
+        let refused = (
+            "commands.generic.error.permissions".to_owned(),
+            vec![overload.command.name.clone()],
+        );
+        let failed = (
+            "commands.execute.failed".to_owned(),
+            vec![typed, name.clone()],
+        );
+        for (line, answers) in [
+            (overload.text.clone(), vec![refused.clone()]),
+            (
+                format!("execute as @a run {}", overload.text),
+                vec![refused, failed],
+            ),
         ] {
             for source in &sources {
                 let ran = runner::run_stored(bench.world(), source.clone(), &line);
                 assert_eq!(ran.success_count, 0, "{line}");
-                let (key, params) = ran.last_output.expect("an answer");
-                assert_eq!(key, "commands.generic.error.permissions", "{line}");
-                assert_eq!(params, [overload.command.name.clone()], "{line}");
+                assert_eq!(ran.last_output.as_ref(), answers.last(), "{line}");
+
+                // Every message, with the rights the runner leaves a source.
+                let mut source = source.clone();
+                source.permission = CommandPermission::GameDirectors;
+                let output = execute(bench.world(), source, &line);
+                let messages: Vec<_> = output
+                    .messages
+                    .into_iter()
+                    .map(|message| (message.key, message.params))
+                    .collect();
+                assert_eq!(messages, answers, "{line}");
                 lines += 1;
             }
         }
