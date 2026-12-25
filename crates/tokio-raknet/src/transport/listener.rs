@@ -565,6 +565,29 @@ async fn run_listener_muxer(
 mod tests {
     use super::*;
 
+    /// One port for each family, whatever the system makes of `[::]`.
+    #[tokio::test]
+    async fn an_ipv6_listener_leaves_the_ipv4_port_alone() {
+        if std::net::UdpSocket::bind("[::1]:0").is_err() {
+            return;
+        }
+        // Another program may have the IPv4 port of one, not of all.
+        for _ in 0..20 {
+            let config = RaknetListenerConfig {
+                only_v6: true,
+                ..RaknetListenerConfig::default()
+            };
+            let v6 = RaknetListener::bind_with_config("[::]:0".parse().unwrap(), config)
+                .await
+                .unwrap();
+            let v4 = (std::net::Ipv4Addr::UNSPECIFIED, v6.local_addr().port());
+            if RaknetListener::bind(v4.into()).await.is_ok() {
+                return;
+            }
+        }
+        panic!("the IPv6 listener has the IPv4 port too");
+    }
+
     fn idle_session(peer: SocketAddr) -> SessionState {
         let (to_app, _rx) = mpsc::channel(1);
         SessionState {
