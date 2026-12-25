@@ -342,9 +342,8 @@ impl Arena {
         }
         let world = self.0.world();
         // A dragon egg that went to a place in the air falls: chance, on both.
-        let is_egg = |block: &FallingBlock| {
-            BlockRegistry::vanilla().is(block.state, BlockId::DRAGON_EGG)
-        };
+        let is_egg =
+            |block: &FallingBlock| BlockRegistry::vanilla().is(block.state, BlockId::DRAGON_EGG);
         let mut blocks = world.query::<&FallingBlock>();
         let falling = blocks.iter(world).filter(|block| !is_egg(block)).count();
         let actors = vec!["minecraft:falling_block".to_owned(); falling];
