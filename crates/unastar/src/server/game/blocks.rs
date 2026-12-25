@@ -1068,6 +1068,7 @@ fn apply_break_block(world: &mut World, breaking_player: Entity, x: i32, y: i32,
     if let Some(broken) = broken {
         super::containers::drop_contents(world, IVec3::new(x, y, z), broken);
     }
+    break_other_half(world, IVec3::new(x, y, z), original_block_id);
     // Neighbours react after the break itself (the other half of a door, a
     // torch that stood on the block).
     super::block_update::world_changed(world, IVec3::new(x, y, z), false);
@@ -1743,6 +1744,19 @@ pub(crate) fn pop_block(world: &mut World, pos: IVec3, state: u32) {
     if let Some(broken) = broken {
         super::containers::drop_contents(world, pos, broken);
     }
+    break_other_half(world, pos, state);
+}
+
+/// Break the half that goes with the half `state` of a small dripleaf just
+/// broken at `pos`, whatever broke it. It pops: by hand it drops nothing.
+pub(crate) fn break_other_half(world: &mut World, pos: IVec3, state: u32) {
+    if !world.contains_resource::<super::types::BlockRegistryResource>() {
+        return;
+    }
+    if let Some((at, other)) = super::block_update::support::broken_with(world, pos, state) {
+        pop_block(world, at, other);
+        super::block_update::world_changed(world, at, false);
+    }
 }
 
 /// Send the destroy particles of `state` at `pos` to the chunk's viewers.
@@ -1787,6 +1801,7 @@ pub(crate) fn destroy_block(world: &mut World, pos: IVec3) {
     if let Some(broken) = broken {
         super::containers::drop_contents(world, pos, broken);
     }
+    break_other_half(world, pos, original);
     super::block_update::world_changed(world, pos, false);
 }
 
@@ -2002,6 +2017,73 @@ mod tests {
                 ..Default::default()
             },
             ..Default::default()
+        }
+    }
+
+    /// A small dripleaf goes with either of its halves, whatever broke that,
+    /// and shears give one item. Block updates do not see to it: a lone half
+    /// stays (BDS 1.26.51, `support.json`).
+    #[test]
+    fn breaking_half_a_small_dripleaf_breaks_all_of_it() {
+        use super::super::types::ItemRegistryResource;
+        use crate::entity::components::{DroppedItem, ItemEntityStack};
+        use crate::registry::block::StateValue;
+        type Break = fn(&mut World, Entity, IVec3, u32);
+        let by_player: Break = |world, entity, pos, block_id| {
+            let broken = ServerEvent::BlockBreak {
+                entity,
+                player_id: String::new(),
+                position: (pos.x, pos.y, pos.z),
+                block_id,
+            };
+            commit_block_event(world, &broken);
+        };
+        let by_command: Break = |world, _, pos, _| destroy_block(world, pos);
+        let by_water: Break = |world, _, pos, state| pop_block(world, pos, state);
+        let items = super::super::test_support::drops_world(1)
+            .resource::<ItemRegistryResource>()
+            .0
+            .clone();
+        let dripleaf = crate::registry::BlockRegistry::vanilla()
+            .get_by_name("minecraft:small_dripleaf_block")
+            .unwrap();
+        let halves = [0, 1].map(|upper| {
+            let bit = StateValue::Byte(upper);
+            let state =
+                dripleaf.with_state_value(dripleaf.default_state_id, "upper_block_bit", bit);
+            (IVec3::new(1, 65 + i32::from(upper), 1), state.unwrap())
+        });
+        for (how, tool, break_half, dropped) in [
+            ("by hand", None, by_player, 0),
+            ("with shears", Some("minecraft:shears"), by_player, 1),
+            ("by a command", None, by_command, 0),
+            ("by water", None, by_water, 0),
+        ] {
+            for (pos, state) in halves {
+                let (mut world, player, _) =
+                    block_world(GameMode::Survival, DVec3::new(1.5, 65.62, 1.5));
+                world.insert_resource(ItemRegistryResource(items.clone()));
+                if let Some(tool) = tool {
+                    let tool = crate::item::test_support::stack(tool, 1);
+                    let mut inventory = world.get_mut::<MainInventory>(player).unwrap();
+                    inventory.0.set_item(0, tool).unwrap();
+                }
+                for (pos, state) in halves {
+                    set_block(&mut world, pos, state, false);
+                }
+                break_half(&mut world, player, pos, state);
+                for (pos, _) in halves {
+                    let left = block_at(&world, (pos.x, pos.y, pos.z));
+                    assert_eq!(left, Some(*blocks::AIR), "{pos} after {state} {how}");
+                }
+                let stacks: Vec<(String, u8)> = world
+                    .query_filtered::<&ItemEntityStack, With<DroppedItem>>()
+                    .iter(&world)
+                    .map(|stack| (stack.0.item_id().to_owned(), stack.0.count))
+                    .collect();
+                let one = ("minecraft:small_dripleaf_block".to_owned(), 1);
+                assert_eq!(stacks, vec![one; dropped], "{state} {how}");
+            }
         }
     }
 

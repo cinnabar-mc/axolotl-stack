@@ -875,48 +875,14 @@ fn pistons_push_pistons_like_bds() {
     check_rows("pistons_chains", piston_rows("pistons_chains"), &[]);
 }
 
-/// Blocks whose tool-less drops unastar gets wrong whether a piston breaks
-/// them or a block update pops them (no vanilla loot table, so unastar drops
-/// the block itself; a campfire drops charcoal or soul soil): a drop-table
-/// gap, not a piston rule.
-const POPPED_DROP_GAPS: &[&str] = &[
-    "bush",
-    "campfire",
-    "chorus_plant",
-    "orange_poplar_leaves",
-    "poplar_standing_sign",
-    "red_poplar_leaves",
-    "resin_clump",
-    "sculk_vein",
-    "short_dry_grass",
-    "soul_campfire",
-    "suspicious_gravel",
-    "suspicious_sand",
-    "tall_dry_grass",
-    "twisting_vines",
-    "yellow_poplar_leaves",
-];
-
 /// A block a piston breaks drops what it drops by hand without the
 /// correct-tool requirement, like a popped block: every item BDS dropped is
 /// a possible drop, and blocks whose drops never vary drop exactly BDS's.
 #[test]
 fn blocks_pistons_break_drop_like_bds() {
-    use bevy_ecs::prelude::World;
-
-    use crate::entity::item_drop::EntityRandom;
-    use crate::registry::ItemRegistry;
     use crate::server::game::block_drops::popped_drops;
-    use crate::server::game::types::{BlockRegistryResource, ItemRegistryResource};
 
-    let mut world = World::new();
-    let mut items = ItemRegistry::new();
-    items.load_vanilla();
-    world.insert_resource(ItemRegistryResource(std::sync::Arc::new(items)));
-    world.insert_resource(BlockRegistryResource(std::sync::Arc::new(
-        registry().clone(),
-    )));
-    world.insert_resource(EntityRandom::seeded(4));
+    let mut world = crate::server::game::test_support::drops_world(4);
     let table = table();
     let mut failures = Vec::new();
     let mut compared = 0;
@@ -926,9 +892,6 @@ fn blocks_pistons_break_drop_like_bds() {
             continue;
         }
         let block = name[1].as_str().unwrap();
-        if POPPED_DROP_GAPS.contains(&block) {
-            continue;
-        }
         let state = state(block, &name[2]);
         if table.get(state).movement != unastar_data::pistons::Movement::Breaks {
             continue;
