@@ -143,6 +143,11 @@ The server SHALL take a client's state without judging it where the simulation d
 - **WHEN** a client in such a situation reports the highest position it can, the same position again or a false velocity, for 400 inputs
 - **THEN** a swimmer rises no more than 1.5 blocks over the water, a rider leaves a column no faster than 1.8 blocks an input, and both fall back
 
+#### Scenario: A position a little inside a block
+- **WHEN** a client reports a position up to 0.005 blocks inside a floor, a roof or a wall, again and again
+- **THEN** the copy stays on its side of that block
+- **AND** a client the wire's rounding puts 0.000015 blocks into the floor it stands on is not corrected
+
 #### Scenario: Movement BDS made itself
 - **WHEN** a client reports, input by input, the positions of any committed BDS trace of the movement corpus
 - **THEN** no correction is sent
