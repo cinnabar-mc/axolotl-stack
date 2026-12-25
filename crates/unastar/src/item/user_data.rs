@@ -54,9 +54,151 @@ pub fn stored_user_data(item_id: &str, buffer: &[u8]) -> Option<Bytes> {
     (!is_default(item_id, buffer)).then(|| Bytes::copy_from_slice(buffer))
 }
 
+/// The most bytes of user data an item may have that is shown to other players
+/// or copied (ours). A book with 50 full pages of Latin text has about 40 KB.
+pub const MAX_SHOWN_BYTES: usize = 64 * 1024;
+/// How deep its NBT may nest: an item in a container in an item needs about
+/// ten levels.
+const MAX_DEPTH: usize = 32;
+
+/// Whether a user-data `buffer` has at most `max_bytes` bytes and NBT that is
+/// whole and nests at most [`MAX_DEPTH`] deep. Walks the bytes without
+/// recursion, so it can judge data before a recursive reader sees it.
+pub fn fits(buffer: &[u8], max_bytes: usize) -> bool {
+    buffer.len() <= max_bytes
+        && match buffer {
+            [0xff, 0xff, 1, nbt @ ..] => nests_within_limit(nbt).is_some(),
+            _ => true,
+        }
+}
+
+/// A compound or list whose entries are still to come.
+enum Open {
+    Compound,
+    List { kind: u8, left: usize },
+}
+
+fn take(input: &mut &[u8], len: usize) -> Option<()> {
+    *input = input.get(len..)?;
+    Some(())
+}
+
+fn byte(input: &mut &[u8]) -> Option<u8> {
+    let (first, rest) = input.split_first()?;
+    *input = rest;
+    Some(*first)
+}
+
+/// Step over a string: a `u16` length and its bytes.
+fn string(input: &mut &[u8]) -> Option<()> {
+    let len = u16::from_le_bytes([byte(input)?, byte(input)?]);
+    take(input, usize::from(len))
+}
+
+fn length(input: &mut &[u8]) -> Option<usize> {
+    let bytes = [byte(input)?, byte(input)?, byte(input)?, byte(input)?];
+    usize::try_from(i32::from_le_bytes(bytes)).ok()
+}
+
+/// Step over the payload of a tag of type `kind`, or open it when it holds
+/// other tags.
+fn payload(input: &mut &[u8], kind: u8) -> Option<Option<Open>> {
+    match kind {
+        1 => take(input, 1)?,
+        2 => take(input, 2)?,
+        3 | 5 => take(input, 4)?,
+        4 | 6 => take(input, 8)?,
+        7 | 11 | 12 => {
+            let size = match kind {
+                7 => 1,
+                11 => 4,
+                _ => 8,
+            };
+            let len = length(input)?.checked_mul(size)?;
+            take(input, len)?;
+        }
+        8 => string(input)?,
+        9 => {
+            let kind = byte(input)?;
+            let left = length(input)?;
+            return Some(Some(Open::List { kind, left }));
+        }
+        10 => return Some(Some(Open::Compound)),
+        _ => return None,
+    }
+    Some(None)
+}
+
+fn nests_within_limit(mut nbt: &[u8]) -> Option<()> {
+    let input = &mut nbt;
+    let root = byte(input)?;
+    string(input)?;
+    let mut open = Vec::new();
+    open.extend(payload(input, root)?);
+    while let Some(top) = open.last_mut() {
+        let kind = match top {
+            Open::Compound => match byte(input)? {
+                0 => {
+                    open.pop();
+                    continue;
+                }
+                kind => {
+                    string(input)?;
+                    kind
+                }
+            },
+            Open::List { left: 0, .. } => {
+                open.pop();
+                continue;
+            }
+            Open::List { kind, left } => {
+                *left -= 1;
+                *kind
+            }
+        };
+        if let Some(inner) = payload(input, kind)? {
+            if open.len() == MAX_DEPTH {
+                return None;
+            }
+            open.push(inner);
+        }
+    }
+    Some(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// User data whose NBT is a compound around `depth` lists in each other.
+    fn nested(depth: usize) -> Vec<u8> {
+        let mut data = vec![0xff, 0xff, 1, 10, 0, 0, 9, 1, 0, b'l'];
+        for _ in 1..depth {
+            data.extend([9, 1, 0, 0, 0]);
+        }
+        data.extend([0, 0, 0, 0, 0]);
+        data.push(0);
+        data.extend([0; 8]);
+        data
+    }
+
+    #[test]
+    fn user_data_over_the_size_or_depth_limit_does_not_fit() {
+        let fits = |data: &[u8]| super::fits(data, MAX_SHOWN_BYTES);
+        assert!(fits(&DEFAULT));
+        assert!(fits(&nested(MAX_DEPTH - 1)));
+        assert!(!fits(&nested(MAX_DEPTH)));
+        // Deep enough to end a recursive reader's stack.
+        assert!(!super::fits(&nested(1_000_000), usize::MAX));
+        let mut long = nested(1);
+        assert!(fits(&long));
+        long.resize(MAX_SHOWN_BYTES + 1, 0);
+        assert!(!fits(&long));
+        // Cut short, and a list that claims more entries than there are.
+        assert!(!fits(&nested(2)[..14]));
+        let liar = [0xff, 0xff, 1, 9, 0, 0, 1, 0xff, 0xff, 0xff, 0x7f, 0];
+        assert!(!fits(&liar));
+    }
 
     /// BDS 1.26.51 `CreativeContent` (tools/client-diff capture): plain items
     /// carry ten zero bytes, the shield (network ID 358) eighteen.
