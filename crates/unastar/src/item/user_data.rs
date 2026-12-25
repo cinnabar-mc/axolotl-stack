@@ -68,7 +68,7 @@ pub fn stored_user_data(item_id: &str, buffer: &[u8]) -> Option<Bytes> {
 pub const MAX_SHOWN_BYTES: usize = 64 * 1024;
 /// How deep an item's NBT may nest (ours). Each item inside another adds about
 /// three levels, and bundles go some 16 items deep.
-const MAX_DEPTH: usize = 64;
+pub(crate) const MAX_DEPTH: usize = 64;
 /// How many tags it may have (ours). Read, a tag takes over a hundred bytes
 /// and an entry of a list of bytes is one. A shulker box of full written books
 /// has about 5,000.

@@ -25,7 +25,8 @@
 //! BDS sweeps ([`witch`]), the vindicator and pillager ([`illagers`]) and
 //! the evoker with its fangs ([`evoker`]), the water mobs ([`aquatic`]),
 //! the hoglin, piglin and piglin brute ([`nether`]), the dolphin, axolotl,
-//! turtle and frog ([`shore`]) with their eggs ([`eggs`]), and
+//! turtle and frog ([`shore`]) with their eggs ([`eggs`]), what mobs take and
+//! hold while it changes hands ([`items_kept`]), and
 //! shared behaviour checked mob by mob for every spawnable mob that uses it
 //! ([`facets`], [`spawnable_facets`], [`wild_facets`], [`shore_facets`]).
 
@@ -55,6 +56,7 @@ mod golems;
 mod hostile;
 mod illagers;
 mod interaction;
+mod items_kept;
 mod leads;
 mod nether;
 mod panda;

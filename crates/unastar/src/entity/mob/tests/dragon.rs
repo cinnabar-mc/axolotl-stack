@@ -635,6 +635,7 @@ fn a_dragon_turns_back_where_nothing_is_loaded() {
             "{feet}"
         );
         nearest = nearest.min(feet.x + 32.0).min(48.0 - feet.x);
+        nearest = nearest.min(feet.z + 32.0).min(48.0 - feet.z);
         phase(a, dragon).perched()
     });
     assert!(nearest < 2.0, "it came to the border: {nearest}");

@@ -20,6 +20,8 @@ mod command_order_tests;
 #[cfg(test)]
 mod command_tests;
 pub(crate) mod commands;
+#[cfg(test)]
+mod conservation;
 mod containers;
 pub(crate) mod copper;
 pub(crate) mod creaking_heart;

@@ -8,8 +8,8 @@
 //! What hurts it depends on the part that was hit ([`parts`], [`hits`]).
 //!
 //! Every place is relative to a centre: the top of the ground there is where it
-//! perches and dies, and it flies around it. A fight gives its dragon one
-//! ([`enter`]); any other dragon takes the place it appeared at.
+//! perches, and it flies around it. A fight gives its dragon one ([`enter`]); any
+//! other dragon takes the place it appeared at.
 //!
 //! The definition's groups follow the phases: `on_start_landing` fires as it
 //! comes down, `on_start_takeoff` as it leaves its perch, `on_death` as it dies.
