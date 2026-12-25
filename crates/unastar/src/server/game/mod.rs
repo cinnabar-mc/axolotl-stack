@@ -333,7 +333,11 @@ pub(crate) fn player_record(world: &World, entity: Entity) -> Option<(uuid::Uuid
         air: world
             .get::<crate::entity::player_life::breath::PlayerBreath>(entity)
             .filter(|_| !dead)
-            .map_or(crate::storage::default_air(), |breath| breath.air),
+            .map_or(crate::storage::default_air(), |breath| {
+                // A pack's player can have more; the record keeps vanilla's.
+                let (least, most) = (crate::storage::LOWEST_AIR, crate::storage::default_air());
+                breath.air.clamp(least, most)
+            }),
         inventory: inventory
             .map(|inventory| inventory.0.slots().iter().map(Into::into).collect())
             .unwrap_or_default(),
@@ -558,14 +562,12 @@ impl GameServer {
         ecs.world_mut().insert_resource(ItemEntityIdCounter(100000));
         maps::install(ecs.world_mut());
         ecs.world_mut().init_resource::<StreamStats>();
-        ecs.world_mut().init_resource::<hunger::ExhaustionValues>();
         // Player damage, death and respawn; players respawn where the
         // template spawns them until the runtime resolves the world spawn.
         crate::entity::player_life::install(
             ecs.world_mut(),
             crate::server::connect::spawn_to_dvec3(&world_template.start_game_template.position),
-        )
-        .expect("vanilla player definition");
+        );
 
         // A server configured to run another dimension runs only that one.
         let rules = if home == Dimension::Overworld {

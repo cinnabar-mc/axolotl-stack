@@ -51,7 +51,7 @@ pub(super) fn strike(world: &mut World, projectile: Entity, at: DVec3) -> bool {
         .map_or(DVec3::ZERO, |velocity| velocity.0);
     let Some(kind) = world
         .get::<MobKind>(projectile)
-        .map(|kind| kind.0.actor_type)
+        .and_then(|kind| kind.0.actor_type)
         .filter(|kind| HEAVY.contains(kind))
     else {
         return false;
@@ -95,10 +95,10 @@ pub(super) fn touch(world: &mut World, projectile: Entity, at: DVec3, flight: DV
     let cell = (at + flight.normalize_or_zero() * BEFORE_FACE)
         .floor()
         .as_ivec3();
-    let arrow = matches!(kind, ActorType::Arrow | ActorType::ThrownTrident);
+    let arrow = matches!(kind, Some(ActorType::Arrow | ActorType::ThrownTrident));
     crate::server::game::redstone::target::struck(world, cell, at, arrow);
     crate::server::game::block_update::stepped::shot(world, cell);
-    let fireball = matches!(kind, ActorType::Fireball | ActorType::SmallFireball);
+    let fireball = matches!(kind, Some(ActorType::Fireball | ActorType::SmallFireball));
     // A flaming arrow lights candles too (Minecraft Wiki "Flame").
     let lights = is_flaming(world, projectile) || (fireball && is_campfire(world, cell));
     if lights && may_change_afar(world, super::doer(world, projectile), Ability::Build, cell) {

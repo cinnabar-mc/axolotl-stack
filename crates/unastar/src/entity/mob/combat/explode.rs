@@ -79,7 +79,7 @@ pub(crate) fn explode_actor(world: &mut World, actor: Entity) {
     // it, `entity/dragon/testdata/bds-1.26.51-crystal-loss.json`).
     let crystal = world
         .get::<MobKind>(actor)
-        .is_some_and(|kind| kind.0.actor_type == ActorType::EnderCrystal);
+        .is_some_and(|kind| kind.0.actor_type == Some(ActorType::EnderCrystal));
     // A projectile has no physics body, only its collision box.
     let height = world
         .get::<PhysicsBody>(actor)
@@ -104,7 +104,7 @@ pub(crate) fn explode_actor(world: &mut World, actor: Entity) {
         .unwrap_or_default();
     let tnt = world
         .get::<MobKind>(actor)
-        .is_some_and(|kind| matches!(kind.0.actor_type, PRIMED_TNT | ActorType::TntMinecart));
+        .is_some_and(|kind| matches!(kind.0.actor_type, Some(PRIMED_TNT | ActorType::TntMinecart)));
     // A TNT keeps every drop unless `tntExplosionDropDecay` is on; every
     // other explosion keeps one in its power. A TNT minecart does as TNT
     // (provisional: the rule's published text).
