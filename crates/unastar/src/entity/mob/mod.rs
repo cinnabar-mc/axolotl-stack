@@ -541,6 +541,10 @@ fn spawn_unattached(
         if archetype.native.witch.is_some() {
             metadata.set_byte(jolyne::valentine::actor_data_i_ds::USING_ITEM, 0);
         }
+        if archetype.actor_type == ActorType::Warden {
+            // Of the living mobs' summons only the warden's carries it, at 0.
+            metadata.set_int(jolyne::valentine::actor_data_i_ds::HURT, 0);
+        }
         if archetype.native.rears {
             mounts::actor_data(&mut metadata);
         }
