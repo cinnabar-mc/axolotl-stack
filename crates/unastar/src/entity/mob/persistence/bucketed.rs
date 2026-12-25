@@ -10,15 +10,17 @@ use super::load::{ActorDecodeError, RestoreError, restore_mob};
 use super::save::{encode_mob, list};
 
 /// The record's tags a bucket keeps: its component groups (size, variant and
-/// colours are groups), health, colour, properties and growth. Reading
-/// back takes these tags only, whatever else the item carries.
-const KEPT: [&str; 6] = [
+/// colours are groups), health, colour, properties, growth and the pause after
+/// breeding. Reading back takes these tags only, whatever else the item
+/// carries.
+const KEPT: [&str; 7] = [
     "definitions",
     "Attributes",
     "Color",
     "properties",
     "Age",
     "GrowthPaused",
+    "BreedCooldown",
 ];
 
 /// The tags a bee gets back when it leaves its hive.

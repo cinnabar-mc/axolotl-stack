@@ -41,6 +41,7 @@ use crate::entity::mob::constants::{
 use crate::entity::systems::BlockSource;
 use crate::entity::systems::physics::cell_liquid;
 use crate::registry::block::{BlockId, LiquidKind};
+use crate::server::game::block_update::support::stays;
 use crate::world::chunk::blocks::AIR;
 
 /// Runtime state of these goals.
@@ -131,7 +132,9 @@ fn dry_land(world: &World, cell: IVec3) -> bool {
         && cell_liquid(world, below).is_none()
 }
 
-/// Whether `goal` lays its egg on the block at `on` as it is now.
+/// Whether `goal` lays its egg on the block at `on` as it is now: one the
+/// definition names, with room above it, on which the egg stays. The frog's
+/// names sand too, where frog spawn does not (the measured soils).
 pub(crate) fn takes_egg(world: &World, goal: &LayEggGoal, on: IVec3) -> bool {
     let room = |cell: IVec3| match cell_liquid(world, cell).map(|liquid| liquid.kind) {
         Some(LiquidKind::Water) => Some(EggRoom::Water),
@@ -147,6 +150,10 @@ pub(crate) fn takes_egg(world: &World, goal: &LayEggGoal, on: IVec3) -> bool {
             .iter()
             .zip(1..)
             .all(|(wanted, up)| room(on + IVec3::Y * up) == Some(*wanted))
+        && world
+            .registry()
+            .get_by_runtime_id(goal.egg)
+            .is_some_and(|egg| stays(world, on + IVec3::Y, egg, goal.egg))
 }
 
 /// Whether the block at `pos` is a turtle's clutch.
@@ -171,6 +178,7 @@ impl GoalContext<'_> {
     /// Search a path to `goal` that may lead over land and through water,
     /// whichever the mob is in. It ends as close to `goal` as it gets.
     pub(super) fn path_across_shore(&mut self, goal: DVec3) -> bool {
+        let starts_dry = !self.in_water();
         super::path::find_swim(
             self.world,
             self.table,
@@ -178,6 +186,7 @@ impl GoalContext<'_> {
             self.policy,
             self.body.feet,
             goal,
+            starts_dry,
             &mut self.states.swim,
             &mut self.states.staging,
         )

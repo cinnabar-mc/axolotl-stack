@@ -41,6 +41,9 @@ const JUMP_TO_BLOCK_PICKY_FACTOR: u32 = 8;
 /// Launch speeds are tried in steps of one over this, blocks a tick.
 const SPEED_STEPS: f64 = 20.0;
 
+/// A path that ends this close to a spot ends in its block.
+const SAME_BLOCK: f64 = 1.0;
+
 /// Runtime state of the jump-to-block goal.
 #[derive(Debug, Default)]
 pub struct JumpState {
@@ -167,9 +170,15 @@ impl GoalContext<'_> {
             {
                 continue;
             }
-            // The path starts with the block the mob stands on.
-            let near = self.path_to(spot)
-                && self.states.staging.waypoints.len() <= goal.minimum_path_length;
+            // The path starts with the block the mob stands on. An amphibious
+            // mob's may end short of the spot, which it then cannot walk to.
+            let near = self.path_to(spot) && {
+                let route = &self.states.staging.waypoints;
+                route.len() <= goal.minimum_path_length
+                    && route
+                        .last()
+                        .is_some_and(|end| end.feet.distance(spot) < SAME_BLOCK)
+            };
             return (!near).then_some(spot);
         }
         None

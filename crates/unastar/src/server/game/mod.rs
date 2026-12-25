@@ -31,7 +31,7 @@ mod falling;
 pub(crate) mod fire;
 mod flower_pots;
 mod golems;
-mod growth;
+pub(crate) mod growth;
 pub mod hunger;
 mod inventory;
 pub mod item_use;
@@ -560,6 +560,11 @@ impl GameServer {
         ecs.world_mut().init_resource::<fire::FireRandom>();
         ecs.world_mut().add_observer(fire::note_fire);
         ecs.world_mut()
+            .init_resource::<growth::sniffer_egg::EggTicks>();
+        ecs.world_mut().add_observer(growth::sniffer_egg::note_egg);
+        ecs.world_mut()
+            .add_observer(growth::sniffer_egg::note_loaded);
+        ecs.world_mut()
             .add_observer(crate::entity::mob::leash::knot::break_with_fence);
         register_chunk_systems(ecs.schedule_mut());
 
@@ -990,6 +995,7 @@ impl GameServer {
                 crate::entity::mob::life::sensors::tick_environment_sensors,
                 crate::entity::mob::life::entity_sensor::tick_entity_sensors,
                 crate::entity::mob::life::sensors::tick_timers,
+                crate::entity::mob::life::scheduler::tick_schedulers,
                 crate::entity::mob::life::attack_cooldown::tick_attack_cooldowns,
                 crate::entity::mob::life::drying::tick_drying,
                 crate::entity::mob::interaction::bribe::tick_bribes,
@@ -1065,6 +1071,7 @@ impl GameServer {
         ecs.schedule_mut().add_systems(
             (
                 fire::tick_fires,
+                growth::sniffer_egg::tick_eggs,
                 crate::world::weather::ground::tick_ground,
                 crate::world::weather::lightning::tick_lightning,
             )

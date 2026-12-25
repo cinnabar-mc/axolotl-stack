@@ -420,7 +420,9 @@ fn a_pregnant_turtle_goes_home_to_lay() {
 }
 
 /// `lay_egg` on water: a pregnant frog swims under the surface of the pond
-/// and leaves its spawn on it.
+/// and leaves its spawn on it. Its definition names sand as well, but frog
+/// spawn does not stay there: of all the blocks around, only the pond's top
+/// layer takes it, so the draw of the block does not matter.
 #[test]
 fn a_pregnant_frog_lays_its_spawn_on_water() {
     let mut a = beach(9);
@@ -428,6 +430,23 @@ fn a_pregnant_frog_lays_its_spawn_on_water() {
     calm(&mut a, frog);
     a.world().entity_mut(frog).remove::<CroakGoal>();
     add_group(&mut a, frog, "pregnant");
+    let goal = a.world().get::<LayEggGoal>(frog).unwrap().clone();
+    let sand = BlockRegistry::vanilla().block_id(block("minecraft:sand"));
+    assert!(goal.on.contains(&sand.unwrap().0), "the pack names sand");
+    let mut takes = 0;
+    for x in -14..=14 {
+        for y in 60..=66 {
+            for z in -14..=14 {
+                let on = IVec3::new(x, y, z);
+                if ai::shore::takes_egg(a.world(), &goal, on) {
+                    assert_eq!(a.world().block_at(on), Some(block("minecraft:water")));
+                    takes += 1;
+                }
+            }
+        }
+    }
+    assert_eq!(takes, 10 * 13, "the top of the pond");
+
     let laid = (0..4000).any(|_| {
         a.ticks(1);
         !has::<LayEggGoal>(&mut a, frog)
@@ -471,7 +490,10 @@ fn a_badly_hurt_axolotl_plays_dead_in_water() {
     let effects = world.get::<Effects>(axolotl).unwrap();
     assert!(effects.has(EffectType::REGENERATION));
     let start = a.feet(axolotl);
-    a.ticks(195);
+    a.ticks(50);
+    // Another hit does not keep it down for longer.
+    assert!(combat::hurt_mob(a.world(), axolotl, hit(0.5)) > 0.0);
+    a.ticks(145);
     assert!(flag(&mut a, axolotl, actor_flags::PLAYING_DEAD));
     assert!(a.feet(axolotl).distance(start) < 1.0, "it swam off");
     let healed = a.world().get::<Health>(axolotl).unwrap().current;
@@ -778,6 +800,38 @@ fn a_frog_eats_small_slimes() {
     }
 }
 
+/// Prey on ground a frog cannot get to costs it a search for a way every ten
+/// ticks, not every tick.
+#[test]
+fn a_frog_rests_between_searches_for_prey_out_of_reach() {
+    // The slime's island: nothing under the three blocks around it.
+    let mut a = field(46, GameMode::Creative, 1, |pos| {
+        let off = (pos.x - 7).abs().max(pos.z.abs());
+        (pos.y == 63 && (2..=4).contains(&off)).then(|| block("minecraft:air"))
+    });
+    a.move_player(DVec3::new(-14.5, SURFACE, -14.5));
+    let frog = with_groups(&mut a, FROG, ASHORE, &["temperate_frog"]);
+    calm(&mut a, frog);
+    let island = ASHORE + DVec3::X * 7.0;
+    let slime = super::drowned::summon(&mut a, "minecraft:slime", "spawn_small", island, 0.0);
+    a.world().entity_mut(slime).remove::<ai::MobBrain>();
+    let hunts = |a: &mut Arena| {
+        let target = a.world().get::<AttackTarget>(frog);
+        target.is_some_and(|target| target.0 == slime)
+    };
+    let found = (0..600).any(|_| {
+        a.ticks(1);
+        hunts(&mut a)
+    });
+    assert!(found, "the frog never saw the slime");
+    let searches = |a: &mut Arena| a.world().get::<ai::MobBrain>(frog).unwrap().searches();
+    let before = searches(&mut a);
+    a.ticks(100);
+    assert!(hunts(&mut a));
+    let made = searches(&mut a) - before;
+    assert!((3..=15).contains(&made), "{made} searches in 100 ticks");
+}
+
 /// A frog leaves a slime of a larger size alone.
 #[test]
 fn a_frog_leaves_big_slimes_alone() {
@@ -835,6 +889,27 @@ fn a_frog_leaps_onto_lily_pads() {
         a.world().get_mut::<Velocity>(frog).unwrap().0 = DVec3::ZERO;
     }
     panic!("{leaps} leaps in five minutes");
+}
+
+/// `jump_to_block`: a ledge two blocks up, to which no path leads, is worth a
+/// leap, though the paths of a frog end as close to it as they get.
+#[test]
+fn a_frog_leaps_onto_a_ledge_it_cannot_walk_to() {
+    let stone = block("minecraft:stone");
+    let mut a = field(45, GameMode::Creative, 1, move |pos| {
+        (pos.x >= 4 && (64..=65).contains(&pos.y)).then_some(stone)
+    });
+    a.move_player(DVec3::new(-14.5, SURFACE, -14.5));
+    let frog = a.adult(FROG, DVec3::new(2.5, SURFACE, 0.5));
+    a.world()
+        .entity_mut(frog)
+        .remove::<(RandomStrollGoal, CroakGoal)>();
+    let up = (0..6000).any(|_| {
+        a.ticks(1);
+        let up = (a.feet(frog).y - SURFACE - 2.0).abs() < 1.0e-6;
+        up && a.world().get::<OnGround>(frog).unwrap().0
+    });
+    assert!(up, "it is at {}", a.feet(frog));
 }
 
 /// `variant` and the spawn event: a frog's looks follow the biome it spawns

@@ -37,8 +37,12 @@ pub(crate) fn plays_dead(world: &World, mob: Entity) -> bool {
         .is_some_and(|flags| flags.get(actor_flags::PLAYING_DEAD).unwrap_or(false))
 }
 
-/// `mob` was hurt by `damage` of `cause` and lives.
+/// `mob` was hurt by `damage` of `cause` and lives. A hit on one that plays
+/// dead already does not make it lie still for longer.
 pub(crate) fn hurt(world: &mut World, mob: Entity, damage: f32, cause: ActorDamageCause) {
+    if plays_dead(world, mob) {
+        return;
+    }
     let Some(goal) = world.get::<PlayDeadGoal>(mob) else {
         return;
     };

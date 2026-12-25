@@ -139,13 +139,15 @@ impl GoalContext<'_> {
         self.look.look_at(prey.eye, LOOK_AT_PLAYER_HEAD_TURN);
         if self.states.frog.eating == 0 {
             if self.body.feet.distance(prey.feet()) > goal.reach {
-                if self.states.frog.repath == 0 || self.nav.is_done() {
-                    self.states.frog.repath = EAT_MOB_REPATH_TICKS;
-                    if self.path_toward(prey.feet()) {
-                        self.follow_staged(goal.run_speed);
-                    }
-                } else {
+                // Also when the last path is walked or there was none: prey
+                // that cannot be reached is not searched for every tick.
+                if self.states.frog.repath > 0 {
                     self.states.frog.repath -= 1;
+                    return;
+                }
+                self.states.frog.repath = EAT_MOB_REPATH_TICKS;
+                if self.path_toward(prey.feet()) {
+                    self.follow_staged(goal.run_speed);
                 }
                 return;
             }

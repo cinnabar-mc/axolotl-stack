@@ -6,14 +6,14 @@ use std::sync::Arc;
 use bevy_ecs::prelude::*;
 use thiserror::Error;
 use unastar_data::actor_components::body::{
-    self, BreedItem, BreedsWith, EventTrigger, FeedItem, InheritedProperties,
+    self, BreedItem, BreedsWith, BreedsWithEntry, EventTrigger, FeedItem, InheritedProperties,
 };
 use unastar_data::actor_components::provisional::BREEDABLE_MUTATION_FACTOR;
 use unastar_rules::filter::Filter;
 
 use super::common::{
-    FilterError, ItemMatcher, ItemNameError, SelfEvent, SelfEventError, filter, insert,
-    insert_infallible, items, self_event,
+    FilterError, ItemMatcher, ItemNameError, SelfEvent, SelfEventError, UnknownBlock, block_entry,
+    filter, insert, insert_infallible, items, self_event,
 };
 use crate::entity::definition::{ComponentError, ComponentKindsBuilder, DefinitionError};
 use crate::entity::mob::constants;
@@ -24,8 +24,8 @@ use crate::entity::mob::life::ageing::BabyAge;
 pub enum BreedingError {
     #[error("ageable transform items are not implemented")]
     AgeableExtras,
-    #[error("environment requirements are not implemented")]
-    BreedableExtras,
+    #[error(transparent)]
+    Block(#[from] UnknownBlock),
     #[error(transparent)]
     Item(#[from] ItemNameError),
     #[error(transparent)]
@@ -61,6 +61,16 @@ pub struct AgeableConfig {
     pub interact_filter: Option<Filter>,
 }
 
+/// One `environment_requirements` entry of `minecraft:breedable`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NearbyBlocks {
+    /// First and last state of each block that counts.
+    pub blocks: Arc<[(u32, u32)]>,
+    pub count: u32,
+    /// Blocks around the mob searched on every axis.
+    pub radius: i32,
+}
+
 /// `minecraft:breedable`.
 #[derive(Component, Debug, Clone, PartialEq)]
 pub struct BreedableConfig {
@@ -73,9 +83,12 @@ pub struct BreedableConfig {
     pub breed_results: Arc<[(ItemMatcher, ItemMatcher)]>,
     /// Actor identifiers this mob may mate with.
     pub breeds_with: Arc<[Arc<str>]>,
-    /// Mating makes the mob pregnant instead of giving a baby: the event of
-    /// the mate's kind fires on it.
-    pub pregnancy: Option<Arc<[(Arc<str>, SelfEvent)]>>,
+    /// The event each mate fires on the mob, where one is authored.
+    pub mate_events: Arc<[(Arc<str>, SelfEvent)]>,
+    /// The mob carries instead of having a baby at once (the sniffer).
+    pub causes_pregnancy: bool,
+    /// Blocks the mob needs around it to fall in love.
+    pub surroundings: Arc<[NearbyBlocks]>,
     /// Cooldown after mating, seconds.
     pub breed_cooldown: f32,
     pub extra_baby_chance: f32,
@@ -185,6 +198,13 @@ fn result_item(name: Option<&str>) -> Result<Option<ItemMatcher>, ItemNameError>
     name.map(ItemMatcher::parse).transpose()
 }
 
+/// The largest `environment_requirements.radius` (the published bound).
+const MAX_SURROUNDINGS: i32 = 16;
+
+fn mate(entry: BreedsWithEntry) -> Option<(Arc<str>, Option<EventTrigger>)> {
+    Some((Arc::from(entry.mate_type?), entry.breed_event))
+}
+
 fn compile_breedable(b: body::Breedable) -> Result<BreedableConfig, BreedingError> {
     let mut breed_items = Vec::new();
     let mut breed_results = Vec::new();
@@ -197,28 +217,43 @@ fn compile_breedable(b: body::Breedable) -> Result<BreedableConfig, BreedingErro
         breed_results.extend(result_item(result)?.map(|result| (item.clone(), result)));
         breed_items.push(item);
     }
-    let pregnancy = if b.causes_pregnancy {
-        Some(mate_events(b.breeds_with.as_ref())?)
-    } else {
-        None
-    };
-    let breeds_with: Vec<Arc<str>> = match b.breeds_with {
+    // Each mate with the event it fires.
+    let mates: Vec<(Arc<str>, Option<EventTrigger>)> = match b.breeds_with {
         None => Vec::new(),
-        Some(BreedsWith::ByMate(mates)) => mates.keys().map(|k| Arc::from(k.as_str())).collect(),
-        Some(BreedsWith::One(entry)) => entry
-            .mate_type
-            .iter()
-            .map(|m| Arc::from(m.as_str()))
+        Some(BreedsWith::ByMate(mates)) => mates
+            .into_iter()
+            .map(|(mate, event)| {
+                let event = (!event.event.is_empty()).then_some(EventTrigger::Trigger(event));
+                (Arc::from(mate), event)
+            })
             .collect(),
-        Some(BreedsWith::Many(entries)) => entries
-            .iter()
-            .filter_map(|e| e.mate_type.as_deref())
-            .map(Arc::from)
-            .collect(),
+        Some(BreedsWith::One(entry)) => mate(entry).into_iter().collect(),
+        Some(BreedsWith::Many(entries)) => entries.into_iter().filter_map(mate).collect(),
     };
-    if b.environment_requirements.is_some() {
-        return Err(BreedingError::BreedableExtras);
-    }
+    // What the event of a mob that has its baby at once does is not measured.
+    let mate_events = mates
+        .iter()
+        .filter(|_| b.causes_pregnancy)
+        .filter_map(|(mate, event)| Some((Arc::clone(mate), event.as_ref()?)))
+        .map(|(mate, event)| Ok((mate, self_event(event)?)))
+        .collect::<Result<Vec<_>, BreedingError>>()?;
+    let breeds_with: Vec<Arc<str>> = mates.into_iter().map(|(mate, _)| mate).collect();
+    let surroundings = b
+        .environment_requirements
+        .iter()
+        .flatten()
+        .map(|needed| {
+            let names = needed.blocks.iter().chain(&needed.block_types).flatten();
+            let blocks = names
+                .map(|name| block_entry(name).map(|e| (e.min_state_id, e.max_state_id)))
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(NearbyBlocks {
+                blocks: blocks.into(),
+                count: needed.count.max(0).unsigned_abs(),
+                radius: (needed.radius as i32).clamp(0, MAX_SURROUNDINGS),
+            })
+        })
+        .collect::<Result<Vec<_>, BreedingError>>()?;
     Ok(BreedableConfig {
         require_tame: b.require_tame,
         require_full_health: b.require_full_health,
@@ -226,38 +261,11 @@ fn compile_breedable(b: body::Breedable) -> Result<BreedableConfig, BreedingErro
         breed_items: breed_items.into(),
         breed_results: breed_results.into(),
         breeds_with: breeds_with.into(),
-        pregnancy,
+        mate_events: mate_events.into(),
+        causes_pregnancy: b.causes_pregnancy,
+        surroundings: surroundings.into(),
         breed_cooldown: b.breed_cooldown,
         extra_baby_chance: b.extra_baby_chance,
         love_filter: b.love_filters.as_ref().map(filter).transpose()?,
     })
-}
-
-/// The event each kind of mate brings (`breeds_with`).
-fn mate_events(mates: Option<&BreedsWith>) -> Result<Arc<[(Arc<str>, SelfEvent)]>, SelfEventError> {
-    let trigger =
-        |mate: &str, event: &EventTrigger| -> Result<(Arc<str>, SelfEvent), SelfEventError> {
-            Ok((Arc::from(mate), self_event(event)?))
-        };
-    match mates {
-        None => Ok(Arc::default()),
-        Some(BreedsWith::ByMate(mates)) => mates
-            .iter()
-            .filter(|(_, event)| !event.event.is_empty())
-            .map(|(mate, event)| trigger(mate, &EventTrigger::Trigger(event.clone())))
-            .collect(),
-        Some(BreedsWith::One(entry)) => mate_event_entries(std::slice::from_ref(entry), trigger),
-        Some(BreedsWith::Many(entries)) => mate_event_entries(entries, trigger),
-    }
-}
-
-fn mate_event_entries(
-    entries: &[body::BreedsWithEntry],
-    trigger: impl Fn(&str, &EventTrigger) -> Result<(Arc<str>, SelfEvent), SelfEventError>,
-) -> Result<Arc<[(Arc<str>, SelfEvent)]>, SelfEventError> {
-    entries
-        .iter()
-        .filter_map(|entry| Some((entry.mate_type.as_deref()?, entry.breed_event.as_ref()?)))
-        .map(|(mate, event)| trigger(mate, event))
-        .collect()
 }

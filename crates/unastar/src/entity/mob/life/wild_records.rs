@@ -9,6 +9,8 @@
 //! | `MoreCarrotTicks` | Int | ticks until it looks for a crop again |
 //! | `HomePos` | List of 3 Float | where the home of a mob with `minecraft:home` is |
 //! | `HomeDimensionId` | Int | the dimension it is in: 0, the only one here |
+//! | `TrustedPlayer…` | several | whom a fox trusts (`super::trust`) |
+//! | `DugBlocks` | List of Int | x, y and z of each block a sniffer remembers digging in; a tag of ours |
 //!
 //! Names and types are those the public description of Bedrock's level format
 //! gives BDS's records; no goat or rabbit record of BDS is committed to
@@ -20,7 +22,7 @@
 use std::collections::HashMap;
 
 use bevy_ecs::prelude::*;
-use glam::DVec3;
+use glam::{DVec3, IVec3};
 use jolyne::valentine::actor_data_i_ds as ids;
 use unastar_data::actor_components::ActorComponent;
 use zuri_nbt::{NBTTag, tag};
@@ -44,6 +46,7 @@ const BITES: &str = "CarrotsEaten";
 const HUNGRY_IN: &str = "MoreCarrotTicks";
 const HOME: &str = "HomePos";
 const HOME_DIMENSION: &str = "HomeDimensionId";
+const DUG: &str = "DugBlocks";
 
 fn now(world: &World) -> u64 {
     world
@@ -99,6 +102,16 @@ pub fn save(world: &World, mob: Entity) -> Vec<(&'static str, NBTTag)> {
         out.push((HOME, NBTTag::List(tag::List(axes.to_vec()))));
         out.push((HOME_DIMENSION, int(0)));
     }
+    if let Some(brain) = world.get::<MobBrain>(mob) {
+        let dug: Vec<NBTTag> = brain
+            .dug_blocks()
+            .flat_map(|block| block.to_array().map(int))
+            .collect();
+        if !dug.is_empty() {
+            out.push((DUG, NBTTag::List(tag::List(dug))));
+        }
+    }
+    out.extend(super::trust::save(world, mob));
     out
 }
 
@@ -156,7 +169,35 @@ pub fn restore(
             brain.set_appetite(appetite, now);
         }
     }
-    Ok(())
+    let dug = dug_blocks(fields)?;
+    if let Some(mut brain) = world.get_mut::<MobBrain>(mob) {
+        brain.remember_dug(dug);
+    }
+    super::trust::restore(world, mob, fields)
+}
+
+fn dug_blocks(fields: &HashMap<String, NBTTag>) -> Result<Vec<IVec3>, ActorDecodeError> {
+    let wrong = || ActorDecodeError::WrongType {
+        name: DUG,
+        kind: "a list of block positions",
+    };
+    let numbers = match fields.get(DUG) {
+        None => return Ok(Vec::new()),
+        Some(NBTTag::List(numbers)) => &numbers.0,
+        Some(_) => return Err(wrong()),
+    };
+    let numbers = numbers
+        .iter()
+        .map(|number| match number {
+            NBTTag::Int(number) => Ok(number.0),
+            _ => Err(wrong()),
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let (blocks, rest) = numbers.as_chunks::<3>();
+    if !rest.is_empty() {
+        return Err(wrong());
+    }
+    Ok(blocks.iter().copied().map(IVec3::from_array).collect())
 }
 
 fn int(
