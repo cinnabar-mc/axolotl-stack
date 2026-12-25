@@ -118,6 +118,10 @@ fields that have no published schema). Status per group:
 | Entity sensor (`mob/life/entity_sensor.rs`) | an actor is in range when its box touches the mob's box grown by the range (box of the range around the feet when not relative); looks 1 tick + `cooldown` apart | **Provisional:** the published field descriptions; Java Edition's armadillo looks in the same 7 × 2 box |
 | Damage sensor modifier (`mob/combat/damage_sensor.rs`) | (damage + `damage_modifier`) × `damage_multiplier` | **Provisional:** the sign from the same notes (goats, modifier -10: falls of 16 and 24 blocks dealt 3 and 11), the order from Java Edition's armadillo (half of the damage less one) |
 | Entity sensor and genetics defaults (`provisional.rs`) | `entity_sensor`: `cooldown` -1, `minimum_count` 1, `maximum_count` -1, `range` [10, 10], `relative_range` true, `find_players_only`, `require_all` false, `y_offset` 0; `genetics`: `mutation_rate` 0.03125, a gene's -1 (the component's), `use_simplified_breeding` false | Mojang forms `minecraft_entity_sensor` and `minecraft_genetics`; the form gives `use_simplified_breeding` no default |
+| Pets (`mob/life/pets.rs`, `mob/interaction/pets.rs`, `mob/ai/{owner,beg}.rs`) | a tamed mob sits down at once, a hurt one stands up; a pet beyond 12 blocks teleports instead of walking: 10 draws of a place within the landing ring (`stop_distance` + 1) on x and z and one block up or down, where it stands on a block, fits and touches no liquid or damaging block; a pet on a lead neither walks nor teleports to its owner, and a sitting one does not walk after its holder; path to the owner every 11 ticks; the owner's fights are joined within 60 ticks, once per hit, never against the owner, the owner's pets, other players' pets but wolves, creepers or ghasts, nor against players with `pvp` off; a pet's hit counts for its victim's experience as its owner's does, for 100 ticks, but in loot tables only for `killed_by_player_or_pets` (the packs tell it from `killed_by_player`); `behavior.beg` `look_time` in ticks; a baby gets the variant group of a random parent and the colour the two collar dyes craft into, else a random parent's | Provisional: Java Edition and the Minecraft Wiki; no BDS capture has a tamed mob. Items, chances, amounts, speeds and distances not listed here are the packs' |
+| Ocelot attack (`mob/ai/ocelot_attack.rs`) | hits a target whose position is within width × `reach_multiplier` of the feet; path every 11 ticks | Provisional: Java Edition; ranges, speeds and cooldown are the packs' |
+| Cat and ocelot falls (`mob/native.rs`) | `FALL_DAMAGE_MULTIPLIER` 0 | Measured: their native 1.26.51 summons |
+| Taming defaults (`provisional.rs`) | `tameable` and `trusting` `probability` 1, `healable` `heal_amount` 1 | Defaults: Mojang forms `minecraft_tameable`, `minecraft_trusting`, `minecraft_healable`; every vanilla pet authors its own |
 
 Components accepted without server behaviour so the vanilla cow, pig and
 sheep compile (`entity/mob/components/mod.rs` `ACCEPTED_WITHOUT_BEHAVIOUR`):
@@ -128,11 +132,17 @@ events), and for the pig `boostable`, `item_controllable`,
 `behavior.controlled_by_player` (all need riding) and `transformation` (the
 pig's is only gained from a lightning strike; only a transformation naming
 nothing but its target, the mooshroom's, runs). Removed when riding, vibrations and
-lightning land. The endermite adds `block_climber` (scaffolding climbing is
-not implemented) and `can_stand_on_powder_snow` (powder snow has no sinking
-or freezing behaviour on the server); the skeleton and stray add
-`freezing_immune` (nothing freezes on the server), and the magma cube
-`freezing_vulnerable` (for the same reason); the spider and cave spider add `addrider` (riding is not implemented: the one-in-a-hundred jockey spawns without its rider) and `block_movement_slowdown_immunity` (no block slows a mob on the server); the iron golem adds `behavior.defend_village_target`, `behavior.move_through_village`, `behavior.move_towards_dwelling_restriction`, `behavior.offer_flower` and `dweller` (villages are not implemented) and `preferred_path` (path searches weigh no block costs).
-lightning land. The spider
-and cave spider add `addrider` (riding is not implemented: the one-in-a-hundred jockey
-spawns without its rider).
+lightning land. The spider and cave spider add `addrider` (riding is not
+implemented: the one-in-a-hundred jockey spawns without its rider). The iron
+golem adds `behavior.defend_village_target`, `behavior.move_through_village`,
+`behavior.move_towards_dwelling_restriction`, `behavior.offer_flower` and
+`dweller` (villages are not implemented) and `preferred_path` (path searches
+weigh no block costs). The cat shares `dweller` and
+`behavior.move_towards_dwelling_restriction` with it and adds
+`behavior.pet_sleep_with_owner`, `on_wake_with_owner` and
+`behavior.drop_item_for` (it does not lie down with a sleeping owner, so it
+brings no gift), and, with the ocelot, `behavior.ocelot_sit_on_block`. The
+wolf's `interact` rows for wolf armour are left out (no body armour slot), and
+the ocelot's `behavior.leap_at_target` `target_dist` and the wolf's
+`behavior.avoid_mob_type` `probability_per_strength` (no llamas) are read
+without effect.

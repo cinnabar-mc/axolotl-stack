@@ -118,10 +118,14 @@ fn interact(h: &mut Replay, target: Entity) {
     act(h, target, ActionType::Interact);
 }
 
-/// An adult of `identifier` that stays where it is put.
+/// An adult of `identifier` that stays where it is put and brings no young
+/// (one ocelot in seven has two kittens).
 fn adult(h: &mut Replay, identifier: &str, feet: DVec3) -> Entity {
+    use crate::entity::mob::components::{SpawnEntityConfig, SpawnEntityTimers};
     let mob = thinking_adult(h, identifier, feet);
-    h.world().entity_mut(mob).remove::<MobBrain>();
+    h.world()
+        .entity_mut(mob)
+        .remove::<(MobBrain, SpawnEntityConfig, SpawnEntityTimers)>();
     mob
 }
 

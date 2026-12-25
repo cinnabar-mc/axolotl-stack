@@ -14,8 +14,8 @@ use tokio::sync::mpsc;
 
 use crate::entity::EntityRandom;
 use crate::entity::components::{
-    GameMode, HeldSlot, MainInventory, PhysicsBody, Player, PlayerSession, Position, Rotation,
-    RuntimeEntityId, RuntimeId,
+    GameMode, Health, HeldSlot, MainInventory, PhysicsBody, Player, PlayerSession, PlayerUuid,
+    Position, Rotation, RuntimeEntityId, RuntimeId,
 };
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::mob::components::{AgeableConfig, BreedableConfig};
@@ -508,24 +508,40 @@ fn cow_spawn_egg_on_a_cow_spawns_a_calf() {
 
 /// A client only says which mob it means. One farther from the player's eye
 /// than a hit reaches, 6 blocks to its box and 12 in creative, is not fed,
-/// dyed or milked.
+/// dyed, milked or tamed; nor is one within reach of a dead player.
 #[test]
 fn a_mob_out_of_reach_is_not_fed_dyed_or_milked() {
     use crate::entity::mob::components::color::{ActorColor, set_color};
     use crate::entity::mob::interaction::actions::{MobActionQueue, apply_mob_actions};
+    use crate::entity::mob::life::pets::is_tamed;
     for (mode, reach) in [(GameMode::Survival, 6.0), (GameMode::Creative, 12.0)] {
         let mut h = harness(mode);
+        let player = h.player;
+        h.world()
+            .entity_mut(player)
+            .insert(PlayerUuid(uuid::Uuid::from_u128(1)));
+        let wolf = h.adult("minecraft:wolf", 1.5, 8.5);
         let cow = h.adult_cow(1.5, 8.5);
         let sheep = h.adult("minecraft:sheep", 1.5, 8.5);
         set_color(&mut h.world().entity_mut(sheep), ActorColor(0));
-        for (distance, reached) in [(reach + 0.2, false), (reach - 0.2, true)] {
-            for (item, target) in [
+        for (distance, health, reached) in [
+            (reach + 0.2, 20.0, false),
+            (reach - 0.2, 0.0, false),
+            (reach - 0.2, 20.0, true),
+        ] {
+            h.world()
+                .entity_mut(player)
+                .insert(Health::with_current(health, 20.0));
+            // One bone in three tames. The bucket comes last: its milk may
+            // take the slot the next item would go to.
+            let bones = std::iter::repeat_n(("minecraft:bone", wolf), 60);
+            let uses = [
                 ("minecraft:wheat", cow),
                 ("minecraft:red_dye", sheep),
                 ("minecraft:bucket", cow),
-            ] {
+            ];
+            for (item, target) in bones.chain(uses) {
                 h.hold(item, 1);
-                let player = h.player;
                 let world = h.world();
                 let feet = world.get::<Position>(target).unwrap().0;
                 let side = world.get::<PhysicsBody>(target).unwrap().width * 0.5;
@@ -545,7 +561,7 @@ fn a_mob_out_of_reach_is_not_fed_dyed_or_milked() {
                     .push((player, transaction));
                 apply_mob_actions(world);
             }
-            let case = format!("{mode:?} at {distance}");
+            let case = format!("{mode:?} at {distance}, health {health}");
             let world = h.world();
             assert_eq!(world.get::<InLove>(cow).is_some(), reached, "fed, {case}");
             let colour = if reached { 14 } else { 0 };
@@ -554,6 +570,7 @@ fn a_mob_out_of_reach_is_not_fed_dyed_or_milked() {
                 Some(&ActorColor(colour)),
                 "dyed, {case}"
             );
+            assert_eq!(is_tamed(world, wolf), reached, "tamed, {case}");
             // A creative player keeps the bucket and gets the milk beside it.
             let milk = (0..2).any(|slot| h.slot(slot).item_id() == "minecraft:milk_bucket");
             assert_eq!(milk, reached, "milked, {case}");

@@ -111,6 +111,11 @@ impl PathBlockTable {
         self.get(runtime_id) & GRASS != 0
     }
 
+    /// Whether standing in or on `runtime_id` hurts (lava, fire, cactus).
+    pub fn is_damaging(&self, runtime_id: u32) -> bool {
+        self.get(runtime_id) & DAMAGING != 0
+    }
+
     /// Whether `runtime_id` is a door half (wooden, copper or iron).
     pub fn is_door(&self, runtime_id: u32) -> bool {
         self.get(runtime_id) & DOOR != 0

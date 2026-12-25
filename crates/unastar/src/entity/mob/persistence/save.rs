@@ -176,6 +176,9 @@ pub(super) fn encode_mob(world: &World, mob: Entity, unique_id: i64) -> Vec<u8> 
     if let Some(holder) = crate::entity::mob::leash::stored_holder(world, mob) {
         put("LeasherID", NBTTag::Long(holder.into()));
     }
+    for (name, value) in crate::entity::mob::life::pets::save(world, mob) {
+        put(name, value);
+    }
     if let Some(tags) = world.get::<Tags>(mob).filter(|tags| !tags.0.is_empty()) {
         put("Tags", list(tags.0.iter().cloned().map(tag::String)));
     }

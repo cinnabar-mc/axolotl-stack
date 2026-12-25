@@ -15,6 +15,7 @@ use super::generated::body::{
     GoalsControlFlags, ItemDescriptor, LevelSoundEvent, MolangValue, Vec3,
 };
 use super::provisional as p;
+use super::taming::{Healable, Sittable, Tameable, Trusting};
 use super::{ActorComponent, ComponentBody, FilterJson, decode};
 
 /// `minecraft:underwater_movement`: the movement speed in water (the
@@ -2072,6 +2073,7 @@ dynamic_bodies!(
     Explode,
     FollowRange,
     Genetics,
+    Healable,
     Health,
     HurtOnCondition,
     IsDyeable,
@@ -2100,15 +2102,18 @@ dynamic_bodies!(
     Scale,
     Shareables,
     Shooter,
+    Sittable,
     SkinId,
     SpawnEggInteraction,
     SpawnEntity,
     SpellEffects,
+    Tameable,
     TargetNearbySensor,
     Teleport,
     Trail,
     Transformation,
     Timer,
+    Trusting,
     TypeFamily,
     UnderwaterMovement,
     VariableMaxAutoStep,

@@ -615,3 +615,14 @@ pub const GENE_MUTATION_RATE: f32 = -1.0;
 /// `use_simplified_breeding`: the form publishes no default; the panda, which
 /// leaves it out, is documented to mix both parents' alleles.
 pub const GENE_USE_SIMPLIFIED_BREEDING: bool = false;
+
+// minecraft:tameable and minecraft:trusting (Mojang forms
+// `minecraft_tameable.form.json` and `minecraft_trusting.form.json`)
+
+/// `probability` 1 of each item use.
+pub const TAMEABLE_PROBABILITY: f32 = 1.0;
+
+// minecraft:healable (Mojang form `minecraft_healable.form.json`)
+
+/// `heal_amount` 1.
+pub const HEALABLE_HEAL_AMOUNT: f32 = 1.0;

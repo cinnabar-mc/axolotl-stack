@@ -11,6 +11,9 @@
 //! takes the mob's movement and not its look. It walked towards the side of
 //! the fence nearest to it.
 //!
+//! A sitting pet stays seated: the goal comes before
+//! `behavior.stay_while_sitting` and would walk it otherwise.
+//!
 //! Provisional: the goal's place among the authored ones
 //! ([`LEASH_GOAL_PRIORITY`]), how near it stops ([`STOP_DISTANCE`]) and how
 //! often it looks for a way ([`LeashWalk::wait`]).
@@ -129,13 +132,15 @@ impl GoalContext<'_> {
         let Some((holder, at)) = self.leash_holder() else {
             return false;
         };
-        self.config::<WalkNavigationConfig>().is_some()
+        !self.sitting()
+            && self.config::<WalkNavigationConfig>().is_some()
             && self.past_soft_distance(at)
             && self.path_to_holder(holder, at)
     }
 
     pub(super) fn leash_can_continue(&self) -> bool {
-        !self.nav.is_done()
+        !self.sitting()
+            && !self.nav.is_done()
             && self.leash_holder().is_some_and(|(_, at)| {
                 at.distance_squared(self.body.feet) > STOP_DISTANCE * STOP_DISTANCE
             })

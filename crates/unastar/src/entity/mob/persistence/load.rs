@@ -54,6 +54,8 @@ pub enum ActorDecodeError {
     Property(#[from] PropertyError),
     #[error(transparent)]
     Gear(#[from] crate::entity::mob::gear::persist::GearDecodeError),
+    #[error(transparent)]
+    Pet(#[from] crate::entity::mob::life::pets::PetDecodeError),
     #[error("cannot spawn the actor: {0}")]
     Spawn(#[source] MobSpawnError),
 }
@@ -462,6 +464,7 @@ fn restore_state(
     }
     crate::entity::mob::gear::persist::restore(world, mob, fields.0)?;
     crate::entity::mob::life::wild_records::restore(world, mob, fields.0)?;
+    crate::entity::mob::life::pets::restore(world, mob, fields.0)?;
     derive_entity(world, mob);
     Ok(())
 }

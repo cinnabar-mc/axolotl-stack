@@ -29,6 +29,7 @@ pub enum ItemNameError {
 
 /// An item a component matches: `wheat`, `minecraft:wheat` or `bucket:0`.
 /// A trailing numeric segment is the legacy aux value; omitted means any.
+/// A legacy name without one (`fish`, `muttonRaw`) means today's item.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ItemMatcher {
     pub identifier: Arc<str>,
@@ -54,12 +55,30 @@ impl ItemMatcher {
         } else {
             Arc::from(format!("minecraft:{name}"))
         };
+        let identifier = match aux {
+            None => current_item(&identifier).map_or(identifier, Arc::from),
+            Some(_) => identifier,
+        };
         Ok(Self { identifier, aux })
     }
 
     pub fn matches(&self, item_id: &str, aux: i16) -> bool {
         self.identifier.as_ref() == item_id && self.aux.is_none_or(|want| want == aux)
     }
+}
+
+/// The item a legacy `name` stands for; `None` when `name` is a current item
+/// or unknown.
+fn current_item(name: &str) -> Option<&'static str> {
+    if unastar_data::items::get(name).is_some() {
+        return None;
+    }
+    unastar_data::item_identity::current_name(name).or_else(|| {
+        constants::LEGACY_ITEM_NAMES
+            .iter()
+            .find(|(legacy, _)| legacy.eq_ignore_ascii_case(name))
+            .map(|(_, current)| *current)
+    })
 }
 
 /// Parse every name of an item list.

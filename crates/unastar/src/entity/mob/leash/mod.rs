@@ -426,19 +426,17 @@ pub(super) fn stored_holder(world: &World, mob: Entity) -> Option<i64> {
 }
 
 /// Put a loaded mob back on the lead its record names; [`tick_leashes`] finds
-/// the holder.
+/// the holder. A mob without `minecraft:leashable` was saved on a lead that
+/// does not need it (the angry wolf's), and stays on it.
 pub(super) fn restore(world: &mut World, mob: Entity, holder_id: i64) {
-    let Some(unleash_on_removal) = world
+    let needs_component = world
         .get::<LeashableConfig>(mob)
-        .map(|config| config.unleash_on_removal)
-    else {
-        return;
-    };
+        .is_some_and(|config| config.unleash_on_removal);
     world.entity_mut(mob).insert(Leashed {
         holder: None,
         holder_id: HolderId::Stored(holder_id),
         rules: LeashRules::DEFAULT,
-        needs_component: unleash_on_removal,
+        needs_component,
     });
 }
 

@@ -10,8 +10,10 @@
 //! adult (love mode), then the `minecraft:interact` rows. The first that
 //! applies uses the held item (one is consumed outside creative) and makes
 //! the mob [`Persistent`]. None of them works on a mob out of the player's
-//! reach ([`within_reach`]). [`use_spawn_egg_on_block`] is the block-face
-//! spawn egg path.
+//! reach ([`within_reach`]). After the name tag and the dye come the items
+//! that tame or heal ([`super::pets`]); when nothing applied, with or without
+//! an item, the owner's pet sits down or stands up.
+//! [`use_spawn_egg_on_block`] is the block-face spawn egg path.
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
@@ -38,6 +40,7 @@ use crate::entity::mob::components::{
 };
 use crate::entity::mob::events::{MobFacts, held_item};
 use crate::entity::mob::life::ageing::BabyAge;
+use crate::entity::mob::life::pets::is_tamed;
 use crate::entity::mob::state::{BreedCooldown, Dead, InLove, Persistent};
 use crate::entity::mob::{MobKind, SpawnCause, constants, spawn_mob};
 use crate::entity::player_life::pvp::CREATIVE_REACH;
@@ -73,17 +76,19 @@ pub fn player_interact(
     if super::leash::interact(world, player, target, held.as_ref()) {
         return;
     }
-    let Some(held) = held else {
-        return;
-    };
-    let used = super::naming::apply_name_tag(world, player, target, &held)
-        || apply_dye(world, player, target, &held)
-        || spawn_baby_from_egg(world, player, target, &held)
-        || ageable_interaction(world, player, target, &held)
-        || fall_in_love(world, player, target, &held)
-        || authored_interaction(world, player, target);
+    let used = held.is_some_and(|held| {
+        super::naming::apply_name_tag(world, player, target, &held)
+            || apply_dye(world, player, target, &held)
+            || super::pets::use_pet_item(world, player, target, &held)
+            || spawn_baby_from_egg(world, player, target, &held)
+            || ageable_interaction(world, player, target, &held)
+            || fall_in_love(world, player, target, &held)
+            || authored_interaction(world, player, target)
+    });
     if used {
         world.entity_mut(target).insert(Persistent);
+    } else {
+        super::pets::command_pet(world, player, target);
     }
 }
 
@@ -327,8 +332,11 @@ fn fall_in_love(world: &mut World, player: Entity, target: Entity, held: &ItemSt
         return false;
     };
     let now = world.resource::<TickCounter>().current;
-    // Taming is not implemented, so a mob that must be tamed never breeds.
-    if config.require_tame
+    let at_full_health = world
+        .get::<Health>(target)
+        .is_none_or(|health| health.current >= health.max);
+    if (config.require_tame && !is_tamed(world, target))
+        || (config.require_full_health && !at_full_health)
         || !config
             .breed_items
             .iter()
@@ -687,7 +695,7 @@ fn resend_held(world: &World, player: Entity) {
 /// network id above [`constants::FEED_EVENT_ITEM_SHIFT`] and its aux value
 /// below. The client spawns the item's crumbs at the mob's mouth and plays
 /// its eating sound.
-fn feed_event(world: &World, mob: Entity, held: &ItemStack) {
+pub(super) fn feed_event(world: &World, mob: Entity, held: &ItemStack) {
     let Some(network_id) = held.item().map(|item| item.network_id()) else {
         return;
     };

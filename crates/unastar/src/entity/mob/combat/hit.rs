@@ -289,6 +289,7 @@ fn hurt_mob_with(
         health.is_dead()
     };
     crate::entity::mob::ai::roost::wake_hurt(world, target);
+    crate::entity::mob::life::pets::after_hit(world, target, &hit);
     // BDS sends the teleport before the hurt animation, in the same batch.
     if !dead {
         crate::entity::mob::life::teleport::teleport_on_hurt(world, target);

@@ -222,18 +222,34 @@ pub fn spawn_mob(
     yaw: f32,
     cause: SpawnCause,
 ) -> Result<Entity, MobSpawnError> {
-    spawn_mob_with(world, identifier, position, yaw, cause, None, None)
+    spawn_mob_with(
+        world,
+        identifier,
+        position,
+        yaw,
+        cause,
+        None,
+        Inherited::default(),
+    )
 }
 
-/// [`spawn_mob`] with `SpawnCause::Born` for a baby that inherits: `group`
-/// (a component group of its definition, such as a parent's coat) is on it
-/// before `minecraft:entity_born` fires, whose filters see it. Its genes are
-/// the caller's to give ([`life::genetics`]).
+/// What a baby has from its parents before `minecraft:entity_born` fires,
+/// whose filters see it.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Inherited<'a> {
+    /// A component group of the baby's definition, such as a parent's coat.
+    pub group: Option<&'a str>,
+    /// A pet's baby belongs to the pet's owner, so it is born tame.
+    pub owner: Option<life::pets::PetOwner>,
+}
+
+/// [`spawn_mob`] with `SpawnCause::Born` for a baby that inherits. Its genes
+/// are the caller's to give ([`life::genetics`]).
 pub fn spawn_offspring(
     world: &mut World,
     identifier: &str,
     position: DVec3,
-    group: Option<&str>,
+    inherited: Inherited<'_>,
 ) -> Result<Entity, MobSpawnError> {
     spawn_mob_with(
         world,
@@ -242,7 +258,7 @@ pub fn spawn_offspring(
         0.0,
         SpawnCause::Born,
         None,
-        group,
+        inherited,
     )
 }
 
@@ -263,7 +279,7 @@ pub fn spawn_mob_by(
         yaw,
         SpawnCause::Spawned,
         Some(other),
-        None,
+        Inherited::default(),
     )
 }
 
@@ -291,7 +307,7 @@ fn spawn_mob_with(
     yaw: f32,
     cause: SpawnCause,
     other: Option<Entity>,
-    inherited: Option<&str>,
+    inherited: Inherited<'_>,
 ) -> Result<Entity, MobSpawnError> {
     let archetype = archetype_of(world, identifier)?;
     let entity = spawn_unattached(world, &archetype, position, yaw)?;
@@ -306,9 +322,15 @@ fn spawn_mob_with(
     }
     attach_definition(world, entity, Arc::clone(&archetype.definition))
         .expect("a freshly spawned mob exists and has no definition stack");
-    if let Some(group) = inherited.and_then(|name| archetype.definition.group(name)) {
+    if let Some(group) = inherited
+        .group
+        .and_then(|name| archetype.definition.group(name))
+    {
         queue_group_change(world, entity, GroupChange::Add(group))
             .expect("the group comes from the mob's own definition");
+    }
+    if let Some(owner) = inherited.owner {
+        life::pets::adopt(world, entity, owner);
     }
     apply_pending_definitions(world);
     let event = match cause {

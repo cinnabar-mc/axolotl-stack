@@ -472,6 +472,26 @@ impl FilterContext for MobFacts<'_> {
                 let slots = super::gear::domain_slots(domain)?;
                 Fact::Matches(super::gear::has_equipment(self.world, entity, slots, &want))
             }
+            // A baby born to a pet has its owner before its tamed groups.
+            BuiltinTest::IsTamed => Fact::Bool(super::life::pets::is_tamed(self.world, entity)),
+            BuiltinTest::IsSitting => Fact::Bool(
+                self.world
+                    .get::<super::life::pets::Sitting>(entity)
+                    .is_some(),
+            ),
+            BuiltinTest::IsOwner => {
+                Fact::Bool(super::life::pets::owns(self.world, entity, self.entity))
+            }
+            // Unanswered (false) while the owner is offline or dead.
+            BuiltinTest::OwnerDistance => {
+                let owner = super::life::pets::present_owner(self.world, entity)?;
+                Fact::Number(self.feet(entity)?.distance(self.feet(owner)?))
+            }
+            BuiltinTest::HasTarget => Fact::Bool(
+                self.world
+                    .get::<super::state::AttackTarget>(entity)
+                    .is_some(),
+            ),
             BuiltinTest::InBlock => Fact::Matches(self.in_block(entity, test.value.as_str()?)?),
             BuiltinTest::IsUnderground => Fact::Bool(self.underground(entity)?),
             BuiltinTest::IsDaytime => Fact::Bool(crate::world::clock::is_daytime(self.world)),

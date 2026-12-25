@@ -470,11 +470,13 @@ pub const LEGACY_BUCKET_ITEMS: [(i16, &str); 11] = [
 /// regard to case, as item names are. Provisional: pmmp's
 /// BedrockItemUpgradeSchema, which agrees with the identity BDS reports for
 /// its own `muttonRaw` furnace recipe input.
-pub const LEGACY_ITEM_NAMES: [(&str, &str); 2] = [
+pub const LEGACY_ITEM_NAMES: [(&str, &str); 3] = [
     ("minecraft:muttonRaw", "minecraft:mutton"),
     // `entities/wither_boss` (measured: `/loot … loot "entities/wither_boss"`
     // drops a nether star).
     ("minecraft:netherStar", "minecraft:nether_star"),
+    // The wolf's `healable` items.
+    ("minecraft:clownfish", "minecraft:tropical_fish"),
 ];
 /// The legacy loot item name that picks its wool item by data value
 /// (the palette colour): `minecraft:wool` with data 14 is red wool.
@@ -1229,6 +1231,40 @@ pub const VEX_CHARGE_STEER_DIST: f64 = 3.0;
 /// A charging vex flies at this far below its target's eyes (BDS 1.26.51:
 /// 1.52 above a player's feet in 33 charges, `sweep.py vex --items charge`).
 pub const VEX_CHARGE_AIM_DROP: f64 = 0.1;
+
+// --- Pets (`mob::life::pets`, `mob::ai::{owner, beg, ocelot_attack}`) -------
+//
+// All provisional: no BDS capture of a tamed mob exists yet.
+
+/// How far from its owner a following pet teleports instead of walking.
+/// Java Edition's distance, and the `owner_distance` the packs write for a
+/// panicking pet's `behavior.teleport_to_owner`.
+pub const PET_TELEPORT_DISTANCE: f64 = 12.0;
+/// Random places beside the owner one teleport tries (Java Edition).
+pub const PET_TELEPORT_ATTEMPTS: u32 = 10;
+/// Upper bound of the authored teleport distance, so a pack cannot make a
+/// pet land in chunks far from its owner.
+pub const PET_TELEPORT_MAX_RING: i32 = 16;
+/// Ticks between two path searches of a pet walking to its owner, or of a
+/// cat to its prey (Java Edition: 10).
+pub const PET_REPATH_TICKS: u32 = 10;
+/// Head turn of a pet looking at its owner or at food, degrees per tick
+/// (Java Edition: 10).
+pub const PET_HEAD_TURN: f32 = 10.0;
+/// The one tamed mob of another player a pet fights for its owner (Java
+/// Edition: a wolf attacks no tamed animal but wolves).
+pub const PET_FAIR_GAME: unastar_data::actor_identifiers::ActorType =
+    unastar_data::actor_identifiers::ActorType::Wolf;
+/// Mobs a pet leaves alone although its owner fights them (Java Edition and
+/// the Minecraft Wiki).
+pub const PET_NEVER_ATTACKS: [unastar_data::actor_identifiers::ActorType; 2] = [
+    unastar_data::actor_identifiers::ActorType::Creeper,
+    unastar_data::actor_identifiers::ActorType::Ghast,
+];
+
+/// The cat and ocelot classes start with this `FALL_DAMAGE_MULTIPLIER` (BDS
+/// 1.26.51: their native summons).
+pub const CAT_FALL_DAMAGE_MULTIPLIER: f32 = 0.0;
 
 /// The bat class starts with this `FALL_DAMAGE_MULTIPLIER` (BDS 1.26.51:
 /// the native bat summon; its definition's fall damage sensor deals none

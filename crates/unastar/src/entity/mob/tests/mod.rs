@@ -16,7 +16,8 @@
 //! ([`shooters`]), rain and lightning ([`storm`]),
 //! air, climbing and the blocks that act on mobs ([`environment`]),
 //! the rabbit ([`rabbit`]), the goat ([`goat`]), the armadillo
-//! ([`armadillo`]) and
+//! ([`armadillo`]), the wolf and the rules of every pet ([`pets`]), the cat
+//! and the ocelot ([`cats`]), and
 //! shared behaviour checked mob by mob for every spawnable mob that uses it
 //! ([`facets`], [`spawnable_facets`], [`wild_facets`]).
 
@@ -24,6 +25,7 @@ mod anger;
 mod armadillo;
 mod bat;
 mod bds_mob;
+mod cats;
 mod chicken;
 mod creeper;
 mod doors;
@@ -37,6 +39,7 @@ mod hostile;
 mod interaction;
 mod leads;
 mod passive;
+mod pets;
 mod polar_bear;
 mod projectiles;
 mod rabbit;

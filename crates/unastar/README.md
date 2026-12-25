@@ -788,6 +788,15 @@ carrot are provisional. Their parts are shared: the skip control (`mob::ai::skip
 Horns, alleles, coats and a full rabbit's appetite are saved in the tags of BDS's records
 (`mob::life::wild_records`).
 
+The wolf, the cat and the ocelot follow their definitions; only their summons are
+compared with BDS (`src/entity/mob/tests/{pets,cats}.rs`), as no capture has a
+tamed mob. A tamed mob carries `PetOwner` (`mob::life::pets`), which names the
+player by UUID and is saved as `OwnerUUID` (decision 0082). Its goals (sitting,
+following, teleporting, the owner's fights, begging) are in `mob::ai::{owner, beg}`,
+the interactions (taming, trust, healing, sit and stand) in
+`mob::interaction::pets`. The rules that come from Java Edition or the Minecraft
+Wiki are listed in `docs/research/mob-runtime-constants.md` (Pets).
+
 The bat (`sweep.py bat --client-capture`: bats under the open sky, resting in
 one-block rooms, hurt, unroofed and approached, distilled by
 `tools/bds-sweep/mob_fixture.py` into

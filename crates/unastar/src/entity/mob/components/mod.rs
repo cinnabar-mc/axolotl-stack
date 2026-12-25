@@ -41,6 +41,7 @@ pub mod leash;
 pub mod looked_at;
 pub mod loot;
 pub mod movement;
+pub mod ocelot;
 pub mod raid_garden;
 pub mod ram;
 pub mod ranged;
@@ -51,6 +52,7 @@ pub mod skip;
 pub mod slime;
 pub mod spawn_entity;
 pub mod stats;
+pub mod tame;
 pub mod target_triggers;
 pub mod teleport;
 pub mod timer_flags;
@@ -102,6 +104,7 @@ pub use leash::{LeashRules, LeashableConfig, LeashableToConfig};
 pub use looked_at::LookedAtConfig;
 pub use loot::{ExperienceRewardConfig, LootConfig};
 pub use movement::{AutoStepConfig, BasicMovementConfig, JumpConfig, WalkNavigationConfig};
+pub use ocelot::{Gait, OcelotAttackGoal};
 pub use raid_garden::RaidGardenGoal;
 pub use ram::{AttackCooldown, RamAttackGoal};
 pub use ranged::{AvoidEntry, AvoidMobTypeGoal, ChargedAttack, RangedAttackGoal, ShooterConfig};
@@ -113,6 +116,10 @@ pub use slime::{
     HopRandomDirectionGoal,
 };
 pub use spawn_entity::{SpawnEntityConfig, SpawnEntityTimers, SpawnRule, SpawnTimer, Spawned};
+pub use tame::{
+    BegGoal, FollowOwnerGoal, HealableConfig, OwnerHurtByTargetGoal, OwnerHurtTargetGoal,
+    SittableConfig, StayWhileSittingGoal, TameableConfig, TeleportToOwnerGoal, TrustingConfig,
+};
 pub use target_triggers::{
     OnFriendlyAnger, OnHurt, OnHurtByPlayer, OnTargetAcquired, OnTargetEscape, TargetTrigger,
 };
@@ -217,6 +224,24 @@ pub const ACCEPTED_WITHOUT_BEHAVIOUR: &[(ActorComponent, &str)] = &[
         "path searches weigh no block costs: the iron golem walks the \
          shortest path instead of preferring village paths",
     ),
+    (
+        ActorComponent::BehaviorPetSleepWithOwner,
+        "a cat does not lie down on its sleeping owner's bed",
+    ),
+    (
+        ActorComponent::OnWakeWithOwner,
+        "fires when a pet slept with its owner, which none does \
+         (behavior.pet_sleep_with_owner)",
+    ),
+    (
+        ActorComponent::BehaviorDropItemFor,
+        "the cat's morning gift: only a cat that slept with its owner gets \
+         the group (on_wake_with_owner)",
+    ),
+    (
+        ActorComponent::BehaviorOcelotSitOnBlock,
+        "a tamed cat does not look for chests, beds and furnaces to sit on",
+    ),
 ];
 
 /// Register every mob component kind (besides the core kinds of
@@ -260,6 +285,10 @@ pub fn register_component_kinds(
     inert::<bodies::Dweller>(builder)?;
     inert::<bodies::PreferredPath>(builder)?;
     golem::register_component_kinds(builder)?;
+    inert::<bodies::BehaviorPetSleepWithOwner>(builder)?;
+    inert::<bodies::OnWakeWithOwner>(builder)?;
+    inert::<bodies::BehaviorDropItemFor>(builder)?;
+    inert::<bodies::BehaviorOcelotSitOnBlock>(builder)?;
     ranged::register_component_kinds(builder)?;
     hostile::register_component_kinds(builder)?;
     sensors::register_component_kinds(builder)?;
@@ -287,5 +316,7 @@ pub fn register_component_kinds(
     genetics::register_component_kinds(builder)?;
     entity_sensor::register_component_kinds(builder)?;
     timer_flags::register_component_kinds(builder)?;
+    tame::register_component_kinds(builder)?;
+    ocelot::register_component_kinds(builder)?;
     angry::register_component_kinds(builder)
 }

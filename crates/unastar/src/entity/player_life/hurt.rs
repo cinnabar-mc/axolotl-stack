@@ -267,6 +267,7 @@ pub(crate) fn apply_player_hit(
         health.damage(to_health);
         (before - health.current, health.is_dead())
     };
+    crate::entity::mob::life::pets::after_hit(world, player, hit);
     // A held totem of undying saves the player (`item_use::totem`).
     if dead && crate::server::game::item_use::totem::revive(world, player, hit.cause) {
         dead = false;
