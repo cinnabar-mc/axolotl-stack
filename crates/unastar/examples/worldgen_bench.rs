@@ -157,7 +157,7 @@ fn generator(kind: &str, _seed: i64) -> Result<Arc<dyn Generator>> {
         "java" => {
             bail!("--kind java requires --features java-worldgen and UNASTAR_JAVA_SERVER_JAR")
         }
-        "flat" => Arc::new(FlatGenerator),
+        "flat" => Arc::new(FlatGenerator::BDS),
         #[cfg(feature = "bedrock-worldgen")]
         "bedrock" => Arc::new(unastar::world::generator::bedrock::BedrockGenerator::new(
             _seed,

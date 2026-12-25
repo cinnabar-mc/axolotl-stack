@@ -35,6 +35,7 @@ mod crops;
 pub(crate) mod harvest;
 #[cfg(not(feature = "bedrock-worldgen"))]
 mod placed;
+mod poplar;
 pub(crate) mod shade;
 pub(super) mod sniffer_egg;
 mod spread;
@@ -97,6 +98,7 @@ pub(super) fn kind(entry: &BlockEntry) -> Option<Kind> {
         BlockId::CHERRY_SAPLING => Kind::Sapling(Sapling::Cherry),
         BlockId::DARK_OAK_SAPLING => Kind::Sapling(Sapling::DarkOak),
         BlockId::PALE_OAK_SAPLING => Kind::Sapling(Sapling::PaleOak),
+        BlockId::POPLAR_SAPLING => Kind::Sapling(Sapling::Poplar),
         BlockId::MANGROVE_PROPAGULE => Kind::Propagule,
         BlockId::AZALEA | BlockId::FLOWERING_AZALEA => Kind::Azalea,
         BlockId::RED_MUSHROOM | BlockId::BROWN_MUSHROOM => Kind::Mushroom,

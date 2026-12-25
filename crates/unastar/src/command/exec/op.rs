@@ -42,7 +42,7 @@ const NOT_PERSISTED: &str = "Missing id, won't persist permissions on disk.";
 /// The level a joining player gets: the one `permissions.json` stores for its
 /// XUID, else operator when the config's `operators` list that XUID, else the
 /// config's `default_player_permission_level`. A name gives nothing.
-#[derive(Resource, Debug, Clone, Default)]
+#[derive(Resource, Debug, Clone, Default, PartialEq, Eq)]
 pub struct OperatorList {
     /// XUIDs, from the config.
     operators: Vec<String>,

@@ -120,7 +120,7 @@ fn vanilla_chicken_compiles_to_a_spawnable_archetype() {
     );
     let chicken = chicken.unwrap();
     assert_eq!(
-        chicken.native.wing_flap_drag,
+        chicken.native.wing_flap_drag.map(|flap| flap.drag),
         Some(constants::WING_FLAP_VERTICAL_DRAG)
     );
     assert_eq!(

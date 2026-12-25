@@ -8,7 +8,7 @@
 //! | Tag | Type | Meaning |
 //! |---|---|---|
 //! | `identifier` | String | actor identifier |
-//! | `UniqueID` | Long | unique ID, stable across saves ([`MobUniqueId`]) |
+//! | `UniqueID` | Long | unique ID, stable across saves ([`MobUniqueId`]); the record's key comes of it (`storage::keys::actor_key`). BDS writes the bytes of the key into the record too, as a string that is no text: they are left out as it is read (`item::nbt::without_storage_keys`) |
 //! | `Pos` | List of 3 Float | feet position |
 //! | `Rotation` | List of 2 Float | body yaw, pitch (degrees) |
 //! | `Motion` | List of 3 Float | velocity, blocks per tick |
@@ -35,7 +35,7 @@
 //! | `OwesTrade` | Byte | it kept a player's currency and has not paid for it yet |
 //! | `canPickupItems`, `hasSetCanPickupItems` | Byte | the `pickup_based_on_chance` roll, once made |
 //! | `Pose` | Compound | an armor stand's ([`super::armor_stand`]): `PoseIndex` (Int, 0 to 12) and `LastSignal` (Int, the redstone signal it last saw) |
-//! | `LinksTag` | List of Compound | mob riders ([`crate::entity::riding::persist`]): `entityID` (Long, the rider's `UniqueID`) and `LinkID` (Int, its place) |
+//! | `LinksTag` | List of Compound | mob riders ([`crate::entity::riding::persist`]): `entityID` (Long, the rider's `UniqueID`) and `linkID` (Int, its place) |
 //! | `CustomName` | String | the name a name tag or a command gave the mob, when named |
 //! | `CustomNameVisible` | Byte | the name shows from afar (`minecraft:nameable` `always_show`), with `CustomName` |
 //! | `LeasherID` | Long | the `UniqueID` of the holder of the lead it is on ([`super::leash`]), when leashed |
@@ -71,7 +71,7 @@
 //! list names the same record.
 
 #[cfg(test)]
-mod bds_zombie;
+pub(in crate::entity::mob) mod bds_zombie;
 mod bucketed;
 mod copied;
 mod load;
@@ -103,7 +103,7 @@ use crate::entity::mob::village::saved::SavedVillages;
 use crate::entity::painting::{self, Painting};
 use crate::entity::xp_orb::XpOrb;
 use crate::server::game::item_use::fishing::FishingHook;
-use crate::server::game::waits::{self, StoredWaits, Waits};
+use crate::server::game::waits::{self, StoredWaits, Unused, Waits};
 use crate::storage::{ChunkColumn, StoredActor};
 use crate::world::ChunkPos;
 use crate::world::ecs::{
@@ -829,6 +829,7 @@ fn snapshot(
             .get::<ChunkStateFlags>(chunk)
             .is_some_and(ChunkStateFlags::is_untouched);
         let aged = world.get::<StoredWaits>(chunk).is_some() || !untouched && !waiting.is_empty();
+        let unused = world.get::<Unused>(chunk).cloned();
         let column = if dirty || aged || !actors.is_empty() || !stored.is_empty() {
             let terrain = if take_terrain {
                 world
@@ -839,8 +840,8 @@ fn snapshot(
                 world.get::<ChunkData>(chunk).map(|data| data.inner.clone())
             };
             terrain.map(|mut chunk| {
-                if !waiting.is_empty() {
-                    waits::store(&mut chunk, waiting);
+                if !waiting.is_empty() || unused.is_some() {
+                    waits::store(&mut chunk, waiting, unused.as_ref());
                 }
                 let gone = &world.resource::<ActorIds>().gone;
                 let removed_actors = stored

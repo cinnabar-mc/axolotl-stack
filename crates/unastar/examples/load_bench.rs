@@ -348,7 +348,7 @@ fn write_config(dir: &Path, args: &Args, addr: SocketAddr) {
     config.world.generation_threads = args.generation_threads;
     config.world.generator = match args.generator.as_str() {
         "java" => unastar::world::WorldGenerator::Java { seed: args.seed },
-        "bedrock" => unastar::world::WorldGenerator::Bedrock { seed: args.seed },
+        "bedrock" => unastar::world::WorldGenerator::bedrock(args.seed),
         other => panic!("unsupported --generator {other} for this build"),
     };
     if let Some(level) = args.compression_level {

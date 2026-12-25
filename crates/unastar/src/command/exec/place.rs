@@ -647,8 +647,8 @@ mod tests {
 
     /// Every `locate biome minecraft:plains` of the probe, from where its
     /// `/tp` (or `/execute positioned`) put the source: the same column and
-    /// distance, at the surface of the world that is searched (BDS's flat world
-    /// is lower).
+    /// distance, at the surface of the world that is searched (this one is a void
+    /// world's platform; the height of a flat world is tested with its layers).
     #[test]
     fn locate_biome_finds_the_flat_worlds_plains_where_bds_does() {
         use crate::command::exec::probe::player_steps;

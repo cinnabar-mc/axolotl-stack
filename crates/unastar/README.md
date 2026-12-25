@@ -353,7 +353,8 @@ enters it and sleeps while it has no player, no chunk and no ticking area. With 
 runs that one dimension, as before; any other number is refused.
 
 `[world.nether]` and `[world.the_end]` switch a dimension off (`enabled = false`) or give it a `generator` and `bounds` of
-its own. Without them the two match the Overworld: Java-style terrain has the Java-style Nether and End of its seed, and the
+its own. Without them the two match the Overworld: Java-style terrain has the Java-style Nether and End of its seed,
+Bedrock-style terrain the Bedrock-style ones, and the
 Nether's bounds are an eighth of the Overworld's.
 
 Players change dimension with `/tp` to an actor there or `/execute in nether run tp`, and come back to the Overworld when they
@@ -386,13 +387,21 @@ over soul sand hold it up, so stasis chambers work.
 
 ## World Generation
 
+A world keeps the generators it began with (`src/world/made_by.rs`, decision 0154): its record `unastar_generators` names one for
+each dimension, with a version and a seed, and counts before the config, which chooses for new worlds. A world BDS made gets the
+Bedrock-style ones in a build that has them; one from before the record keeps the Java-style Nether and End.
+
 `[world.generator]` selects the generator; new configs default to Java-style terrain:
 
 | `kind` | Terrain | Spawn without a configured location |
 |---|---|---|
 | `java` (default, `seed = 12345`) | Java Edition 1.21.11-style: noise router, aquifers, ore veins, 3D biomes, surface rules, cave and canyon carvers | Java's world-spawn search (climate target, 11x11 chunk spiral, first standable column), computed once per server process |
-| `super_flat` | bedrock, two dirt, grass | template spawn |
+| `super_flat` | BDS's flat world: bedrock at y -64, two dirt, grass at -61, plains, nothing built | on the ground at 0, -60, 0 |
 | `void_spawn_platform` | stone platform of `platform_radius_chunks` | template spawn |
+
+A flat world from when unastar had its bedrock at y 0 goes on at that height: the world's record of its
+generators has it as version 1 of the flat one (`world/made_by.rs`). A flat Nether or End has its bedrock
+at 0, their lowest block.
 
 The default spawn rule keeps returning players at their saved position and otherwise
 uses the generator's spawn; set `location` (with `always_at_location = true`) to pin it.
@@ -1045,7 +1054,8 @@ squid classes swim in strokes instead (`mob::ai::swim_squid`). The pufferfish
 puffs up through `minecraft:entity_sensor` (`mob::life::entity_sensor`) and
 poisons through `minecraft:mob_effect` (`mob::ai::effect_aura`). A water bucket
 used on a fish keeps its saved record in the item and gives the same fish back
-(`item_use::fish_bucket`). Schools, squids and flopping are not measured on BDS;
+(`item_use::fish_bucket`). How swimmers hop and fall out of the water is BDS's
+(`measured/mobs/census.json`); schools and how squids swim are not measured;
 `docs/research/mob-runtime-constants.md` lists the provisional values.
 
 The dolphin, axolotl, turtle and frog live on both sides of the shore. With
@@ -2068,8 +2078,12 @@ seed = 12345
 
 Startup rejects this configuration if `bedrock-worldgen` was not compiled in.
 
-A Bedrock-style world saved before 2026-12-25 keeps its chunks, and new ones beside them differ in snow, icebergs, badlands
-pillars, camps and two biomes (`sulfur_caves`, `dappled_forest`); with a seed below 0 or over 32 bits also in caves and features.
+A Bedrock-style world saved before 2026-12-25 keeps its chunks and the seed of its random, and new ones beside them differ in snow, icebergs, badlands
+pillars, camps and two biomes (`sulfur_caves`, `dappled_forest`).
+
+The Nether and the End are Bedrock-style too: BDS's own terrain, biomes, chorus and end cities block for block, its fortresses and
+bastions where it has them, with their mobs. How bastions join their pieces, where caves and ore veins lie and the End's gateways
+are not BDS's. `/locate structure` answers there as BDS did all 548 times it was asked.
 
 Both editions use the same `Generator`/`ChunkPipeline` and bounded generation pool.
 Native Java retains chronological source-world decoration; Bedrock retains
