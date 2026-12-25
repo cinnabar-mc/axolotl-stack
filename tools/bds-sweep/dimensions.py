@@ -1651,8 +1651,8 @@ def perch(args: argparse.Namespace) -> None:
 
 def bottles(args: argparse.Namespace) -> None:
     """Glass bottles used in the cloud a dragon's fireball leaves (Q21): in the
-    air looking down, level and up, on the floor, from the edge and from
-    outside; then ten more looking down, for how much a cloud gives."""
+    air looking down and level, on the floor from outside, then on the floor
+    under the player until the cloud gives no more."""
     here = f'execute as {PLAYER} in the_end run tp @s'
     with Session('bottles', args.out, difficulty='normal') as s:
         s.cmd(*QUIET, 'gamerule naturalregeneration false')
@@ -1675,8 +1675,10 @@ def bottles(args: argparse.Namespace) -> None:
             x, y, z = at[1], 68, at[3]
             block = f'{math.floor(x)} {y - 1} {math.floor(z)}'
             for label, dx, look, order in (
-                    ('down', 0, '0 80', 'use'), ('level', 0, '0 0', 'use'), ('up', 0, '0 -80', 'use'), ('floor', 0, '0 80', f'use-on {block} 1'),
-                    ('edge', 5, '90 10', 'use'), ('outside', 9, '90 10', 'use'), *((f'more-{n}', 0, '0 80', 'use') for n in range(10))):
+                    ('down', 0, '0 80', 'use'), ('level', 0, '0 0', 'use'),
+                    ('outside', 9, '90 40', f'use-on {math.floor(x) + 7} {y - 1} {math.floor(z)} 1'),
+                    ('reach', 9, '90 20', f'use-on {math.floor(x) + 5} {y - 1} {math.floor(z)} 1'),
+                    *((f'floor-{n}', 0, '0 80', f'use-on {block} 1') for n in range(14))):
                 s.cmd(f'clear {PLAYER}', f'give {PLAYER} glass_bottle 3', f'{here} {x + dx} {y} {z} {look}')
                 time.sleep(0.9)
                 s.order(PLAYER, 'select 0')
@@ -2298,12 +2300,13 @@ def filters(args: argparse.Namespace) -> None:
                         for level in range(16):
                             cx, cz = x - 6 + 4 * (level % 4), z - 6 + 4 * (level // 4)
                             names.append(f'{dimension}-{level}')
-                            s.cmd(f'{run}summon sweep:probe {names[-1]} {cx} {y + 2} {cz}')
+                            s.cmd(f'{run}summon sweep:probe {cx} {y + 2} {cz}', f'{run}tag @e[type=sweep:probe,x={cx},y={y + 2},z={cz},r=1,c=1] add {names[-1]}')
                     names.append(f'{dimension}-open-{when}')
-                    s.cmd(f'{run}summon sweep:probe {names[-1]} {x - 6} {y + 12} {z - 6}')
+                    s.cmd(f'{run}summon sweep:probe {x - 6} {y + 12 + 2 * (when == "noon")} {z - 6}',
+                          f'{run}tag @e[type=sweep:probe,x={x - 6},y={y + 12 + 2 * (when == "noon")},z={z - 6},r=1,c=1] add {names[-1]}')
                 time.sleep(4)
             for name in names:
-                line = s.ask(f'tag @e[name="{name}"] list', r'has .*tags|No targets|ERROR').string.split('] ', 1)[-1]
+                line = s.ask(f'tag @e[tag={name}] list', r'has .*tags|No targets|ERROR').string.split('] ', 1)[-1]
                 tags = re.findall(r'b\d{3}|day|night', line.replace(name, ''))
                 steps = sorted(int(tag[1:]) for tag in tags if tag.startswith('b'))
                 print(name, 'brightness', steps[-1] / 100 if steps else 0, [t for t in tags if not t.startswith('b')], line[:90] if not tags else '', flush=True)
@@ -2311,14 +2314,14 @@ def filters(args: argparse.Namespace) -> None:
 
 def caps(args: argparse.Namespace) -> None:
     """Whether monsters of the Overworld take room from the Nether's (Q18): a
-    player in each, the Overworld empty by day, then with 220 husks, then empty."""
+    player in each, the Overworld empty by day, then with 224 husks, then empty."""
     with Session('caps', args.out, difficulty='normal', gamemode='creative') as s:
         s.cmd('gamerule domobspawning false', 'gamerule commandblockoutput false', 'gamerule dofiretick false', 'gamerule mobgriefing false',
               'gamerule domobloot false', 'gamerule dodaylightcycle false', 'time set noon', 'gamerule maxentitycramming 0')
         s.join(OBSERVER)
         s.join(PLAYER)
         s.order(PLAYER, 'subchunks 0 0 0 0 1')
-        x, y, z = next(iter(WATCHTOWERS.values()))
+        x, y, z = WATCHTOWERS['SoulSand']  # its skeletons come fast
         s.cmd(f'tp {OBSERVER} 8.5 -60 8.5', f'execute as {PLAYER} in nether run tp @s {x}.5 {y} {z}.5')
         time.sleep(6)
         s.cmd(f'execute in nether run fill {x - 1} {y - 1} {z - 1} {x + 1} {y + 2} {z + 1} glass',
@@ -2328,7 +2331,7 @@ def caps(args: argparse.Namespace) -> None:
             time.sleep(2)
             s.cmd('kill @e[type=!player]')
             if phase == 'full':
-                s.cmd(*(f'summon husk {8 + 12 * dx} -60 {30 + 3 * dz}' for dx in range(-3, 4) for dz in range(32)))
+                s.cmd(*(f'summon husk {-14 + 3 * dx} -60 {14 + 3 * dz}' for dx in range(14) for dz in range(16)))
                 time.sleep(3)
             s.mark(phase)
             s.cmd('gamerule domobspawning true')
@@ -2653,15 +2656,23 @@ def shulker(args: argparse.Namespace) -> None:
             s.mark(f'hurt-{number}')
             s.cmd(f'{run}damage @e[type=shulker] 2 entity_attack entity {PLAYER}')
             time.sleep(1.2)
+        # Twelve health left, then hit after hit of one, healed again in between.
         s.mark('low')
-        s.cmd(f'{run}damage @e[type=shulker] 18 override')
+        s.cmd('kill @e[type=shulker]')
         time.sleep(2)
-        for number in range(16):
+        s.cmd(f'{run}summon shulker {x + 3} {y + 1} {z}')
+        time.sleep(1)
+        s.cmd(f'{run}damage @e[type=shulker] 18 override')
+        time.sleep(1.5)
+        for number in range(30):
             before = pose(s, box)
             s.mark(f'low-{number}')
-            s.cmd(f'{run}effect @e[type=shulker] instant_health 1 0 true' if number % 3 == 2 else f'{run}damage @e[type=shulker] 1 override')
-            time.sleep(1)
-            print('hurt at', before, 'then', pose(s, box), flush=True)
+            s.cmd(f'{run}damage @e[type=shulker] 1 override')
+            time.sleep(0.9)
+            print('hurt at', before and before[1:4], 'then', (after := pose(s, box)) and after[1:4], flush=True)
+            if number % 4 == 3:
+                s.cmd(f'{run}effect @e[type=shulker] instant_health 1 0 true')
+                time.sleep(0.3)
         s.cmd('kill @e[type=shulker]')
         time.sleep(2)
         s.mark('drops')
