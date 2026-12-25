@@ -249,11 +249,16 @@ pub fn helmet(world: &World, mob: Entity) -> Option<&ItemStack> {
         .filter(|stack| !stack.is_empty())
 }
 
-/// Number of equipped items (`query.equipment_count`).
+/// Number of pieces of armour `mob` wears (`query.equipment_count`). What it
+/// holds does not count: BDS 1.26.51 pays the 5 points of a skeleton without
+/// armour, bow or not (`mobs/census.json`, `spoils`).
 pub fn equipment_count(world: &World, mob: Entity) -> u32 {
-    world
-        .get::<MobEquipment>(mob)
-        .map_or(0, MobEquipment::count)
+    world.get::<MobEquipment>(mob).map_or(0, |equipment| {
+        GearSlot::ARMOUR
+            .iter()
+            .filter(|slot| !equipment.get(**slot).is_empty())
+            .count() as u32
+    })
 }
 
 /// The non-empty stack in the mob's main hand.
