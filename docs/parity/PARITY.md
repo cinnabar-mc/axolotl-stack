@@ -20,7 +20,7 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 0 | 12 | 442 | 1718 | 175 | 99.4% | 1943 | 89.5% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 419 | 1657 | 0 | 100.0% | 2069 | 99.7% |
 | [Commands](#commands) | 82 | 0 | 16 | 27 | 38 | 1 | 80.2% | 38 | 46.9% |
-| [Protocol](#protocol) | 231 | 8 | 43 | 99 | 45 | 36 | 73.8% | 45 | 23.1% |
+| [Protocol](#protocol) | 231 | 8 | 42 | 100 | 45 | 36 | 74.4% | 45 | 23.1% |
 | [World generation](#world-generation) | 1275 | 29 | 206 | 924 | 9 | 107 | 79.9% | 9 | 0.8% |
 | [Gameplay systems](#gameplay-systems) | 72 | 1 | 39 | 30 | 1 | 1 | 43.7% | 1 | 1.4% |
 
@@ -76,12 +76,12 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 |---|---|---|---:|
 | Commands | lane COMMANDS | 2026-10-29 | 16 |
 
-**Protocol**: 51 open rows free, 0 claimed.
+**Protocol**: 50 open rows free, 0 claimed.
 
 | Free family | Open | Missing | Partial |
 |---|---:|---:|---:|
 | clientbound | 26 | 6 | 20 |
-| bidirectional | 25 | 2 | 23 |
+| bidirectional | 24 | 2 | 22 |
 
 Nothing in this domain is claimed.
 
@@ -1652,8 +1652,8 @@ One row per command BDS 1.26.51 advertises in `AvailableCommands`: syntax, permi
 **admin**
 
 - `place`: 63 of the 286 features are placed; jigsaw structures, jigsaw pools, feature rules and the other features answer a not-implemented failure; no bee nests
-- `script`: diagnostics stopcapture, which writes and names a capture file on BDS, answers a not-implemented failure; everything else answers as BDS does without add-ons
-- `wsserver`: no websocket connection is made
+- `script`: diagnostics stopcapture, which writes and names a capture file on BDS, answers a not-implemented failure: there is no script runtime whose capture it could write; everything else answers as BDS does without add-ons
+- `wsserver`: no websocket connection is made: an operator is refused as on BDS, and what BDS does for the console's line, from which side it connects and what it then lets the other end do, was never seen (the probe named an address nobody listened on); a client that ran commands for whoever answers would need that measured first (decision 0111)
 
 **gamedirectors**
 
@@ -1685,6 +1685,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a feature is the Java-style generator's of the same kind, matched by name; block by block it is not BDS's: `place`
 - a found block no command can name is called tile.<name>.name: `testforblock`
 - a mob that dies keeps its scores, listed by its unique id: `scoreboard`
+- a mob's saddle, armour and numbered equipment slots take one of what they accept, its inventory slots anything, and anything else is refused: `replaceitem`
 - a mob, item or orb sent to another dimension by a command keeps what one that goes through a portal keeps, leaves its mount and its riders behind and turns as the command says: `teleport`
 - a negative circle radius answers commands.generic.num.tooSmall [radius, 0]: `tickingarea`
 - a player who follows the world default is saved as such, and takes a default that changed while it was away: `gamemode`
@@ -1761,7 +1762,7 @@ One row per 1.26.51 packet: inbound packets are handled, outbound packets are se
 
 | Family | Rows | Missing | Partial | Done | Verified | N/A | Done+verified | Checked | Checked % |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| bidirectional | 80 | 2 | 23 | 37 | 4 | 14 | 62.1% | 4 | 6.1% |
+| bidirectional | 80 | 2 | 22 | 38 | 4 | 14 | 63.6% | 4 | 6.1% |
 | clientbound | 146 | 6 | 20 | 62 | 36 | 22 | 79.0% | 36 | 29.0% |
 | serverbound | 5 | 0 | 0 | 0 | 5 | 0 | 100.0% | 5 | 100.0% |
 
@@ -1774,7 +1775,7 @@ One row per 1.26.51 packet: inbound packets are handled, outbound packets are se
 - `AnimatePacket`: client swings are relayed to nearby players (other client actions are not, as BDS); the server sends critical hits, waking and the swing of a tool used on a block, of using a mob and of opening a trade; whether somebody watching a rower is sent anything is not measured (the rower is sent nothing)
 - `BlockActorDataPacket`: the actors of jigsaw blocks are neither sent nor edited, nor is an enchanting table's sent; the editors of command and structure blocks have packets of their own, and any other edit of a client than of the sign it has open is ignored (what BDS does with one is not measured)
 - `BookEditPacket`: when a blank book is opened (recorded twice) and when the book just signed is first read (once), BDS also sends six block updates before the attributes, which are not sent: the committed capture keeps their order and not which blocks they name; in the second case it resends the inventory too, which unastar does not
-- 18 more partial rows with other gaps (see [protocol.toml](protocol.toml))
+- 17 more partial rows with other gaps (see [protocol.toml](protocol.toml))
 - missing: `AutomationClientConnectPacket`, `SubClientLoginPacket`
 
 **clientbound**
@@ -1801,6 +1802,8 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a client that may run /difficulty changes it from its settings screen, any other is sent the difficulty that stays: `SetDifficultyPacket`
 - a client that may run /gamemode changes its own mode from its settings screen, any other is sent the mode it has: `SetPlayerGameTypePacket`
 - a client's bite (event 57) is relayed with the eaten item as data, network id above 16 bits of data value, as public server software does: `ActorEventPacket`
+- a command's telemetry names the word that was typed, counts the successes and the failed messages of its answer and lists their keys with commas between: `LegacyTelemetryEventPacket`
+- a death by /damage with the cause override is told as one by /kill: `LegacyTelemetryEventPacket`
 - a fraction of a health point is cut off (BDS was recorded at 20): `SetHealthPacket`
 - a head is under water when the eyes are, by the rule of the breath; a move of 8 blocks in a tick is a teleport: `LevelSoundEventPacket`
 - a landing sounds from a fall of 0.8 blocks on (the shortest one captured is 0.84): `LevelSoundEventPacket`
@@ -1880,6 +1883,7 @@ Limits and storage rules of our own server, on purpose. BDS is not asked about t
 - 128 requests at once and one more a tick; a map in full again after 100 ticks: `MapInfoRequestPacket`
 - BDS shows forms for scripts only, here plugins do; a form has at most 32 KiB, a player at most 8 open: `ModalFormRequestPacket`
 - a client may owe an answer for 1 MiB or 4096 blobs or sub-chunks; past that it is sent the terrain itself: `ClientCacheStatusPacket`
+- a client's script message has 32 KB at most and takes from the budget of relayed packets: `ScriptMessagePacket`
 - a list over 64 emotes is dropped: `EmoteListPacket`
 - a login batch over 3.5 MiB, an auth JSON over 64 KiB, a skin geometry over 512 KiB or nested over 64 levels, and any other text field over 64 KiB refuse the login: `LoginPacket`
 - a name has at most 256 characters, a text 4096, the actions 32 KiB, 6 buttons, one opening and one closing entry: `NpcRequestPacket`

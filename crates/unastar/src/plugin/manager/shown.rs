@@ -30,7 +30,7 @@ use crate::dimension::Dimension;
 use crate::entity::components::{Position, RuntimeId};
 use crate::entity::definition::properties::ActorProperties;
 use crate::entity::mob::MobKind;
-use crate::server::game::shown::DataChange;
+use crate::server::game::shown::{ClientMessage, DataChange};
 
 /// The longest name (of a sound, a screen, a store, a fog), in bytes.
 const NAME: usize = 256;
@@ -819,6 +819,40 @@ pub(super) fn party_cookie(
         .into(),
         destination_name: text("the destination", destination, DESTINATION)?,
     })
+}
+
+/// What a client said, in the words of the contract.
+pub(super) fn client_message(message: &ClientMessage) -> wit::ClientMessage {
+    use wire::BedrockDduiDataStoreUpdateData as Data;
+    match message.clone() {
+        ClientMessage::ScreenClosed { id, reason } => {
+            wit::ClientMessage::ScreenClosed(wit::ClosedScreen {
+                id,
+                reason: reason.to_owned(),
+            })
+        }
+        ClientMessage::DataChanged {
+            store,
+            property,
+            path,
+            value,
+        } => wit::ClientMessage::DataChanged(wit::DataPath {
+            store,
+            property,
+            path,
+            value: match value {
+                Data::Double(number) => wit::DataValue::Number(number),
+                Data::Bool(truth) => wit::DataValue::Truth(truth),
+                Data::String(text) => wit::DataValue::Text(text.to_string()),
+            },
+        }),
+        ClientMessage::Script { id, message } => {
+            wit::ClientMessage::Script(wit::ScriptMessage { id, message })
+        }
+        ClientMessage::PartyAnswered { cookie, accepted } => {
+            wit::ClientMessage::PartyAnswered(wit::PartyAnswer { cookie, accepted })
+        }
+    }
 }
 
 #[cfg(test)]

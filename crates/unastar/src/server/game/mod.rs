@@ -85,6 +85,7 @@ pub(crate) mod scheduled;
 pub(crate) mod sculk;
 pub mod shown;
 pub(crate) mod signs;
+pub(crate) mod telemetry;
 #[cfg(test)]
 pub(crate) mod test_support;
 pub(crate) mod trading;

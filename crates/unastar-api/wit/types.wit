@@ -269,6 +269,35 @@ interface types {
         reset,
     }
 
+    record closed-screen {
+        /// The id show-screen returned.
+        id: u32,
+        /// Why, in the client's word, for example "clientcanceled".
+        reason: string,
+    }
+
+    record script-message {
+        id: string,
+        message: string,
+    }
+
+    record party-answer {
+        cookie: string,
+        accepted: bool,
+    }
+
+    /// What a client says about something a plugin showed.
+    variant client-message {
+        /// A data-driven screen this plugin opened is closed.
+        screen-closed(closed-screen),
+        /// The player changed a part of a property this plugin gave.
+        data-changed(data-path),
+        /// A script on the client says something, to every plugin that listens.
+        script(script-message),
+        /// The player's party answered a cookie of this plugin.
+        party-answered(party-answer),
+    }
+
     enum party-intent {
         notify,
         opt-in,

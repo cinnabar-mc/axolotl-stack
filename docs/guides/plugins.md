@@ -104,8 +104,11 @@ A player has two places. `get-feet` is where it stands, `get-eyes` where it look
 | `send-script-message` | A message to a script on the client |
 | `set-presence`, `send-party-cookie` | What friends see the player play; the place a party goes to |
 
-The example plugin's `!mark` draws a frame with a sound and a toast, its `!coldcow` shows a cow in another coat. What a client answers to a
-data-driven screen (its closing and its data) reaches no plugin yet.
+The example plugin's `!mark` draws a frame with a sound and a toast, its `!coldcow` shows a cow in another coat. 
+
+Subscribe to `client_message` for `on-client-message`: a screen of yours was closed, the player changed data you gave, a party answered your cookie, or a
+script on the client sent a message (every subscriber hears those). It is what a client claims, checked only against what the player was shown: never give
+rights or items for it without checking them yourself.
 
 `get-tps` reports ticks per second measured over the last 100 server ticks,
 capped at the nominal 20; before two ticks have run it reports 20. `get-game-mode`

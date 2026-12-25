@@ -5,8 +5,9 @@
 use bevy_ecs::prelude::Entity;
 use jolyne::valentine::{
     ClientboundDataDrivenUiCloseScreenPacket, ClientboundDataDrivenUiReloadPacket,
-    ClientboundDataDrivenUiShowScreenPacket, ClientboundDataStorePacket, McpePacketData,
-    RemoveVolumeEntityPacket,
+    ClientboundDataDrivenUiShowScreenPacket, ClientboundDataStorePacket, McpePacket,
+    McpePacketData, PartyDestinationCookieResponsePacket, RemoveVolumeEntityPacket,
+    ServerboundDataDrivenScreenClosedPacket, ServerboundDataStorePacket,
 };
 use wasmtime::Store;
 use wasmtime::component::Resource;
@@ -15,6 +16,7 @@ use wasmtime_wasi::WasiCtx;
 use super::super::wit_bindings::unastar::plugin::types::HostPlayer;
 use super::super::{HostContext, create_store, with_world};
 use super::*;
+use crate::ecs::events::{EventBuffer, ServerEvent};
 use crate::entity::mob::{SpawnCause, spawn_mob};
 use crate::plugin::manifest::{PluginId, PluginLimits};
 use crate::server::game::capture_replay::Replay;
@@ -898,6 +900,161 @@ fn presence_and_party_cookies_are_sent_as_given() {
     guest.refuses("the destination", |host, player| {
         host.send_party_cookie(player, "c".into(), intent, "x".repeat(65))
     });
+}
+
+impl Guest {
+    /// The client sends `packet`: what plugins hear of it.
+    fn hears(&mut self, packet: impl Into<McpePacket>) -> Vec<ClientMessage> {
+        let world = self.game.world();
+        world.resource_mut::<EventBuffer>().drain();
+        self.game.route(packet.into());
+        self.game
+            .world()
+            .resource_mut::<EventBuffer>()
+            .drain()
+            .into_iter()
+            .filter_map(|event| match event {
+                ServerEvent::ClientMessage {
+                    plugin_id, message, ..
+                } => {
+                    let script = matches!(message, ClientMessage::Script { .. });
+                    let owner = (!script).then(|| PluginId("test".into()));
+                    assert_eq!(plugin_id, owner);
+                    Some(message)
+                }
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+/// A screen is closed once, and one nobody opened never.
+#[test]
+fn the_plugin_hears_of_its_screen_once() {
+    let mut guest = Guest::new();
+    let id = guest
+        .call(|host, player| host.show_screen(player, "example:shop".into(), None))
+        .unwrap();
+    let closed = |form_id| ServerboundDataDrivenScreenClosedPacket {
+        form_id,
+        close_reason: "ClientCanceled".into(),
+    };
+    assert!(guest.hears(closed(id + 1)).is_empty());
+    let heard = ClientMessage::ScreenClosed {
+        id,
+        reason: "clientcanceled",
+    };
+    assert_eq!(guest.hears(closed(id)), [heard]);
+    assert!(guest.hears(closed(id)).is_empty());
+}
+
+#[test]
+fn a_party_cookie_is_answered_once() {
+    let mut guest = Guest::new();
+    let intent = wit::PartyIntent::Notify;
+    guest
+        .call(|host, player| host.send_party_cookie(player, "c".into(), intent, "Lobby".into()))
+        .unwrap();
+    let answer = |cookie: &str| PartyDestinationCookieResponsePacket {
+        cookie: cookie.into(),
+        accepted: true,
+    };
+    assert!(guest.hears(answer("another")).is_empty());
+    let heard = ClientMessage::PartyAnswered {
+        cookie: "c".into(),
+        accepted: true,
+    };
+    assert_eq!(guest.hears(answer("c")), [heard]);
+    assert!(guest.hears(answer("c")).is_empty());
+}
+
+/// Data counts only for a property the player was given, as it was last given;
+/// the next change of the plugin goes on from the client's count.
+#[test]
+fn a_client_changes_only_data_it_was_given() {
+    use wire::BedrockDduiDataStoreUpdateData as Data;
+    let given = wit::DataChange::Property(wit::DataProperty {
+        store: "s".into(),
+        property: "p".into(),
+        json: "{}".into(),
+    });
+    let mut guest = Guest::new();
+    guest
+        .call(|host, player| host.update_data(player, vec![given]))
+        .unwrap();
+    let update = |store: &str, property: &str, whole, data| ServerboundDataStorePacket {
+        update: wire::BedrockDduiDataStoreUpdate {
+            data_store_name: store.into(),
+            property: property.into(),
+            path: "slider".into(),
+            data,
+            property_update_count: whole,
+            path_update_count: 5,
+        },
+    };
+    for lie in [
+        update("t", "p", 1, Data::Bool(true)),
+        update("s", "q", 1, Data::Bool(true)),
+        update("s", "p", 0, Data::Bool(true)),
+        update("s", "p", 1, Data::Double(f64::NAN)),
+        update("s", "p", 1, Data::String("x".repeat(5000).into())),
+        update("s", &"p".repeat(300), 1, Data::Bool(true)),
+    ] {
+        assert!(guest.hears(lie).is_empty());
+    }
+    let heard = ClientMessage::DataChanged {
+        store: "s".into(),
+        property: "p".into(),
+        path: "slider".into(),
+        value: Data::Double(0.5),
+    };
+    assert_eq!(guest.hears(update("s", "p", 1, Data::Double(0.5))), [heard]);
+    let ours = wit::DataChange::Path(wit::DataPath {
+        store: "s".into(),
+        property: "p".into(),
+        path: "slider".into(),
+        value: wit::DataValue::Number(1.0),
+    });
+    guest
+        .call(|host, player| host.update_data(player, vec![ours]))
+        .unwrap();
+    let sent = guest.sent();
+    let [McpePacketData::ClientboundDataStorePacket(data)] = sent.as_slice() else {
+        panic!("{sent:?}");
+    };
+    let [wire::ClientboundDataStorePacketUpdatesItem::DataStoreUpdate(next)] =
+        data.updates.as_slice()
+    else {
+        panic!("{data:?}");
+    };
+    assert_eq!((next.property_update_count, next.path_update_count), (1, 6));
+}
+
+/// A client cannot fill a plugin's ears: names, sizes and the rate are bounded.
+#[test]
+fn script_messages_of_a_client_are_bounded() {
+    let mut guest = Guest::new();
+    let said = |id: &str, message: &[u8]| ScriptMessagePacket {
+        message_id: id.into(),
+        message_value: message.to_vec().into(),
+    };
+    let heard = ClientMessage::Script {
+        id: "example:score".into(),
+        message: "3".into(),
+    };
+    assert_eq!(guest.hears(said("example:score", b"3")), [heard]);
+    for lie in [
+        said("score", b"3"),
+        said(&format!("a:{}", "x".repeat(300)), b"3"),
+        said("example:score", &[0xff, 0xfe]),
+        said("example:score", &vec![b'x'; LONG + 1]),
+    ] {
+        assert!(guest.hears(lie).is_empty());
+    }
+    let flood: usize = (0..500)
+        .map(|_| guest.hears(said("example:score", b"3")).len())
+        .sum();
+    assert!((1..=40).contains(&flood), "{flood} of 500 in one tick");
 }
 
 /// The two places of a player have a name each, and the older call gives the

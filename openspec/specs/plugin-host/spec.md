@@ -65,7 +65,7 @@ At startup the host SHALL scan `plugins/` under the server's working directory (
 
 #### Scenario: Subscription names
 - **WHEN** a manifest lists subscriptions
-- **THEN** the accepted snake_case names are `tick`, `player_join`, `player_chat`, `block_break`, `block_place`, `timer`, `player_move`, `player_jump`, `player_toggle_sneak`, `player_toggle_sprint`, `player_quit`, `player_held_slot_change`, `player_start_break`, `player_interact_block`, `player_item_use`, `player_swing` and `form_response`
+- **THEN** the accepted snake_case names are `tick`, `player_join`, `player_chat`, `block_break`, `block_place`, `timer`, `player_move`, `player_jump`, `player_toggle_sneak`, `player_toggle_sprint`, `player_quit`, `player_held_slot_change`, `player_start_break`, `player_interact_block`, `player_item_use`, `player_swing`, `form_response` and `client_message`
 
 #### Scenario: Missing component file
 - **WHEN** a plugin directory contains `plugin.toml` but no `plugin.wasm`
@@ -186,6 +186,23 @@ The host MUST check each value of those calls before anything is sent: finite nu
 - **THEN** 128 calls succeed and are sent, and the others return an error
 
 Evidence: crates/unastar/src/plugin/manager/shown.rs, crates/unastar/src/plugin/manager/shown/tests.rs
+
+### Requirement: A client's answers reach the plugin that asked
+The host SHALL call `on-client-message` when a client closes a data-driven screen, changes data or answers a party cookie. The call MUST reach only the plugin that opened the screen, gave the data store first or sent the cookie, and only when the answer fits what the player was shown. A script message SHALL reach every subscribed plugin. Data and script messages MUST have a longest size and take from the player's budget of relayed packets.
+
+#### Scenario: A screen nobody opened
+- **WHEN** a client closes a screen it was not sent, or one twice
+- **THEN** no plugin is called for it
+
+#### Scenario: Data of an older value
+- **WHEN** a client changes a property under a count the server has passed
+- **THEN** no plugin is called for it
+
+#### Scenario: A flood of script messages
+- **WHEN** a client sends 500 script messages in one tick
+- **THEN** plugins hear at most 40
+
+Evidence: crates/unastar/src/server/game/shown.rs, crates/unastar/src/plugin/manager/shown/tests.rs, crates/unastar/src/plugin/manager.rs (test `a_clients_answer_reaches_the_plugin_that_asked`)
 
 ### Requirement: Form answers are checked
 The host MUST call `on-form-response` exactly once for a form while its player is online, on the plugin that showed it and no other, with `answered` and the JSON, `closed`, or `busy` when the client had another screen open and never showed the form. An answer MUST reach the plugin only when it answers that form: a button it has, a number inside a slider, one of its options, a text of at most 4,096 characters, one value for each line. Any other answer counts as closed.

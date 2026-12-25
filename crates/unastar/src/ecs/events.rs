@@ -79,6 +79,7 @@ pub enum EventKind {
     PlayerItemUse,
     PlayerSwing,
     FormResponse,
+    ClientMessage,
 }
 
 /// Internal event representation carrying Entity references.
@@ -166,6 +167,13 @@ pub enum ServerEvent {
         form_id: u32,
         answer: crate::server::game::forms::Answer,
     },
+    /// A client's answer to something a plugin showed. Delivered to `plugin_id`,
+    /// or to every plugin that listens when there is none.
+    ClientMessage {
+        entity: Entity,
+        plugin_id: Option<crate::plugin::PluginId>,
+        message: crate::server::game::shown::ClientMessage,
+    },
 }
 
 impl ServerEvent {
@@ -188,6 +196,7 @@ impl ServerEvent {
             ServerEvent::PlayerItemUse { .. } => EventKind::PlayerItemUse,
             ServerEvent::PlayerSwing { .. } => EventKind::PlayerSwing,
             ServerEvent::FormResponse { .. } => EventKind::FormResponse,
+            ServerEvent::ClientMessage { .. } => EventKind::ClientMessage,
         }
     }
 }

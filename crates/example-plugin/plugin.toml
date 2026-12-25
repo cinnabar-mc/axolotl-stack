@@ -17,4 +17,5 @@ subscriptions = [
     "player_interact_block",
     "player_item_use",
     "form_response",
+    "client_message",
 ]
