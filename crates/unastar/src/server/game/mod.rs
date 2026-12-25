@@ -715,6 +715,8 @@ impl GameServer {
         ecs.world_mut()
             .init_resource::<dimension::portal::gateway::Gateways>();
         ecs.world_mut()
+            .add_observer(dimension::portal::gateway::note_loaded);
+        ecs.world_mut()
             .add_observer(dimension::portal::end::note_frame);
         ecs.world_mut().add_observer(fire::note_fire);
         ecs.world_mut()
@@ -764,13 +766,19 @@ impl GameServer {
                 .in_set(PacketApplySet)
                 .before(packet_apply::apply_client_packets),
         );
-        // Gliding needs a usable elytra and wears it. The sneak a shield needs counts
-        // once a tick, before a command's hit: a player's hit in this tick meets the
-        // count of the last one, which BDS's sneaks (none after six inputs, blocked after
-        // eight) allow. Respawn requests come after the inputs.
+        // Gliding needs a usable elytra and wears it, before the tick's input moves
+        // the player: the one whose wear ends the glide already falls.
+        ecs.schedule_mut().add_systems(
+            elytra::tick_gliding
+                .in_set(PacketApplySet)
+                .before(packet_apply::apply_client_packets),
+        );
+        // The sneak a shield needs counts once a tick, before a command's hit: a
+        // player's hit in this tick meets the count of the last one, which BDS's sneaks
+        // (none blocked after six inputs, blocked after eight) allow. Respawn requests
+        // come after the inputs.
         ecs.schedule_mut().add_systems(
             (
-                elytra::tick_gliding,
                 item_use::shield::count_sneak_ticks.before(commands::run_commands),
                 crate::entity::player_life::respawn::apply_respawn_requests,
             )

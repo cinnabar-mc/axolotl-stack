@@ -4,7 +4,7 @@ use super::attack::{
 };
 use super::*;
 use crate::movement::pace::{self, Pace};
-use crate::movement::{Block, pitch_in_range, step, yaw_in_range};
+use crate::movement::{Block, CLOSES_AFTER, pitch_in_range, step, yaw_in_range};
 
 const FLOOR: Field = Field(|[_, y, _]| if y < 0 { STONE } else { Block::AIR });
 
@@ -877,7 +877,10 @@ fn a_glide_ends_when_anybody_ends_it() {
             play(&mut motion, true) && play(&mut motion, true),
             "one press"
         );
-        assert!(play(&mut motion, false));
+        // Long enough that the next press closes it.
+        for _ in 0..CLOSES_AFTER {
+            assert!(play(&mut motion, false));
+        }
         motion
     };
     let mut motion = glider();
@@ -901,7 +904,7 @@ fn a_glide_ends_when_anybody_ends_it() {
     );
     hold(&mut motion, true);
     assert!(play(&mut motion, true), "opened by one that was not played");
-    hold(&mut motion, false);
+    let mut motion = glider();
     hold(&mut motion, true);
     hold(&mut motion, false);
     hold(&mut motion, true);
@@ -913,6 +916,65 @@ fn a_glide_ends_when_anybody_ends_it() {
     let mut motion = glider();
     motion.end_glide();
     assert!(!play(&mut motion, false), "ended by the server");
+}
+
+/// A press in an input that is not played opens an elytra once, also for the copy that
+/// has not heard of a knockback.
+#[test]
+fn a_press_that_is_not_played_counts_once_for_every_copy() {
+    let worn = Situation {
+        elytra: Elytra::Fit,
+        ..Situation::default()
+    };
+    let mut motion = at_rest([0.5, 100.0, 0.5]);
+    motion.body.on_ground = false;
+    motion.give(Impulse::To([0.0, 0.4, 0.3]));
+    let says = agreeing(&motion, jumps(false), &SKY);
+    motion.input(&says, &SKY, &worn);
+    let says = agreeing(&motion, jumps(true), &SKY);
+    motion.hold(&says);
+    motion.input(&says, &SKY, &worn);
+    let unheard = motion.unheard.expect("the client shows no knockback");
+    assert!(motion.body.gliding && unheard.body.gliding);
+}
+
+/// The server hears of a glide that ended between two of its ticks, though another
+/// began since.
+#[test]
+fn a_glide_that_ended_between_two_ticks_is_told() {
+    let worn = Situation {
+        elytra: Elytra::Fit,
+        ..Situation::default()
+    };
+    let mut motion = gliding([0.5, 100.0, 0.5]);
+    motion.body.glided = CLOSES_AFTER;
+    assert!(!motion.take_closed());
+    for jump in [true, false, true] {
+        let says = agreeing(&motion, jumps(jump), &SKY);
+        motion.input(&says, &SKY, &worn);
+    }
+    assert!(motion.body.gliding);
+    assert!(motion.take_closed() && !motion.take_closed());
+}
+
+/// The second press of the double tap that ends a creative flight opens an elytra, in
+/// the same input (BDS 1.26.51, `fly_stop_double` of `corpus-elytra.json`).
+#[test]
+fn the_double_tap_that_ends_a_flight_opens_an_elytra() {
+    for (elytra, glides) in [(Elytra::Fit, true), (Elytra::None, false)] {
+        let mut motion = at_rest([0.5, 100.0, 0.5]);
+        for (jump, flight) in [(false, true), (true, true), (false, true), (true, false)] {
+            let situation = Situation {
+                flight,
+                elytra,
+                ..Situation::default()
+            };
+            assert!(!motion.body.gliding);
+            let says = agreeing(&motion, jumps(jump), &SKY);
+            motion.input(&says, &SKY, &situation);
+        }
+        assert_eq!(motion.body.gliding, glides);
+    }
 }
 
 /// The key of a jump opens nothing until it was let go, in water it opens nothing,

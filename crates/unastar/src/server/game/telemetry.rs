@@ -305,7 +305,7 @@ pub(crate) fn bartered(world: &World, player: Entity, item_id: i32) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use jolyne::valentine::McpePacketData;
 
     use super::*;
@@ -457,6 +457,26 @@ mod tests {
         recorded(ours.event_type)
             .iter()
             .any(|bds| blank(bds) == ours_blank)
+    }
+
+    /// What a player's client was told in `packets`, commands left out, by the kind of the
+    /// event or of what the player did to a mob. BDS sent each with the same content.
+    pub(crate) fn told_as_bds(packets: &[McpePacketData]) -> Vec<String> {
+        packets
+            .iter()
+            .filter_map(|packet| match packet {
+                McpePacketData::LegacyTelemetryEventPacket(event)
+                    if event.event_type != EventType::Slashcommand =>
+                {
+                    assert!(as_bds(event), "{event:?}");
+                    Some(match &event.event_data {
+                        EventData::Interaction(data) => format!("{:?}", data.interaction_type),
+                        _ => format!("{:?}", event.event_type),
+                    })
+                }
+                _ => None,
+            })
+            .collect()
     }
 
     #[test]
