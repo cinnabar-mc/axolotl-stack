@@ -3,12 +3,20 @@
 //! (`technical/restart.json`: coral dies 44 ticks after it was set, however many of
 //! them passed before the stop), and so do we.
 //!
-//! The copy of a chunk that is written gets one record for each block that waits,
-//! under the key [`ID`] of the block's actor, or of an actor with that id if the block
-//! has none; a chunk that loads gives them up before anyone
-//! reads or sends its actors ([`take_up`]). The queues stay the only truth while the
-//! server runs. BDS knows no actor of that id: in a world given back to it such a
-//! block waits for a change beside it.
+//! - Looks, liquids and gravity go into BDS's record 0x33 and fire into 0x3a
+//!   (`world::chunk::pending_ticks`), so a world goes on in either server. A chunk that
+//!   loads gives them up ([`take_up`]); the queues stay the only truth while the server
+//!   runs.
+//! - What BDS's lists were never seen to hold goes into a record of ours, one for each
+//!   block, under the key [`ID`] of the block's actor or of an actor with that id if it
+//!   has none: an observer's pulse, the power a block last acted on, a comparator's
+//!   strength, and what the liquid engine is to do where no liquid is stored (harden
+//!   concrete powder beside water). BDS knows no actor of that id: there such a block waits for a change
+//!   beside it. Worlds we saved before had all waits there, and they are still read.
+//! - Waits of BDS that mean nothing here (kelp and vines grow by random ticks) stay with
+//!   their chunk as they are ([`Unused`]).
+//! - Overdue ticks come [`OVERDUE_PER_TICK`] a tick: BDS saved up to 11,000 of them in a
+//!   chunk of the Nether.
 //!
 //! Dispensers, droppers and crafters say in their own actor that they are to fire
 //! (`containers::dispenser`).
@@ -23,14 +31,21 @@ use super::block_actors::{header, int};
 use super::scheduled::wait_of;
 use super::types::BlockRegistryResource;
 use super::{falling, fire, liquids, redstone, scheduled};
+use crate::registry::BlockRegistry;
+use crate::registry::block::{BlockEntry, BlockId};
 use crate::world::block_entity::BlockEntity;
 use crate::world::chunk::Chunk;
-use crate::world::ecs::{ChunkData, world_to_chunk_coords};
+use crate::world::chunk::pending_ticks::{MAX_TICKS, PendingTick, PendingTicks};
+use crate::world::ecs::{ChunkData, world_to_chunk_coords, world_to_local_coords};
 
 const ID: &str = "unastar:waits";
 /// The most records one chunk is saved with (a safety limit); the blocks beyond it
 /// go on by a random tick or a change beside them.
 const MAX_RECORDS: usize = 4096;
+/// Overdue ticks a chunk that loads does in one tick (a safety limit).
+const OVERDUE_PER_TICK: u64 = 256;
+/// Nothing here waits longer than a day.
+const LONGEST: i64 = 24_000;
 
 /// What a block may wait for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -120,9 +135,75 @@ pub(crate) struct Reckoned(pub(crate) std::sync::atomic::AtomicUsize);
 #[derive(Component)]
 pub(crate) struct StoredWaits;
 
-/// Put `waiting` into the copy of a chunk that is about to be written: into the actor
-/// of the block, or into one that is nothing but the record.
-pub(crate) fn store(chunk: &mut Chunk, waiting: &[Waiting]) {
+/// Waits a chunk of BDS came with that mean nothing to this server. They are saved with
+/// it again while the block stands, with what was left of them.
+#[derive(Component, Debug, Clone, Default)]
+pub(crate) struct Unused(PendingTicks);
+
+/// The state at `pos` of `chunk`: of the liquid there for a `liquid`, else of its block.
+fn state_at(chunk: &Chunk, pos: IVec3, liquid: bool) -> Option<u32> {
+    if !chunk.block_bounds().contains(&pos.y) {
+        return None;
+    }
+    let (x, y, z) = world_to_local_coords(pos.x, pos.y, pos.z);
+    let block = chunk.get_block(x, y, z);
+    let is_liquid = |state| BlockRegistry::vanilla().liquid_state(state).is_some();
+    if liquid && !is_liquid(block) {
+        let layer = chunk.get_block_layer(x, y, z, 1);
+        return is_liquid(layer).then_some(layer);
+    }
+    Some(block)
+}
+
+/// Put `waiting`, and what of `unused` still has its block, into the copy of a chunk that
+/// is about to be written.
+pub(crate) fn store(chunk: &mut Chunk, waiting: &[Waiting], unused: Option<&Unused>) {
+    let mut pending = PendingTicks::default();
+    let mut ours: Vec<Waiting> = Vec::new();
+    for &(pos, wait, ticks) in waiting {
+        let list = match wait {
+            Wait::Look | Wait::Fall | Wait::Liquid => &mut pending.queued,
+            Wait::Fire => &mut pending.random,
+            // BDS's lists have no place for these.
+            Wait::PulseOn | Wait::PulseOff | Wait::Power | Wait::Output => {
+                ours.push((pos, wait, ticks));
+                continue;
+            }
+        };
+        match state_at(chunk, pos, wait == Wait::Liquid) {
+            Some(state) => {
+                let ticks = i64::try_from(ticks).unwrap_or(i64::MAX);
+                list.push(PendingTick { pos, state, ticks });
+            }
+            // No liquid is stored here, and BDS names each wait by its block.
+            None if wait == Wait::Liquid => ours.push((pos, wait, ticks)),
+            None => {}
+        }
+    }
+    if let Some(Unused(unused)) = unused {
+        let registry = BlockRegistry::vanilla();
+        let stands = |tick: &&PendingTick| {
+            let here = state_at(chunk, tick.pos, false);
+            here.is_some_and(|here| registry.block_id(here) == registry.block_id(tick.state))
+        };
+        let of = |ticks: &[PendingTick]| ticks.iter().filter(stands).copied().collect::<Vec<_>>();
+        pending.queued.extend(of(&unused.queued));
+        pending.random.extend(of(&unused.random));
+    }
+    for list in [&mut pending.queued, &mut pending.random] {
+        // The sooner is not lost when there are too many.
+        list.sort_by_key(|tick| tick.ticks);
+        list.truncate(MAX_TICKS);
+    }
+    chunk.set_pending_ticks(pending);
+    if !ours.is_empty() {
+        store_ours(chunk, &ours);
+    }
+}
+
+/// Put `waiting` into the actors of the blocks, or into some that are nothing but the
+/// record.
+fn store_ours(chunk: &mut Chunk, waiting: &[Waiting]) {
     let mut records: HashMap<IVec3, HashMap<String, NBTTag>> = HashMap::new();
     for &(pos, wait, ticks) in waiting {
         if records.len() >= MAX_RECORDS && !records.contains_key(&pos) {
@@ -188,13 +269,16 @@ fn take_out(chunk: &mut Chunk, waiting: &mut Vec<Waiting>) -> bool {
                 && found <= MAX_RECORDS
             {
                 let pos = IVec3::from_array(actor.position());
-                waiting.extend(KEYS.iter().filter_map(|&(wait, key)| {
-                    match record.0.get(key)? {
-                        // Nothing here waits longer than a day.
-                        NBTTag::Int(ticks) => Some((pos, wait, ticks.0.clamp(0, 24_000) as u64)),
-                        _ => None,
-                    }
-                }));
+                waiting.extend(
+                    KEYS.iter()
+                        .filter_map(|&(wait, key)| match record.0.get(key)? {
+                            NBTTag::Int(ticks) => {
+                                let ticks = i64::from(ticks.0).clamp(0, LONGEST);
+                                Some((pos, wait, ticks as u64))
+                            }
+                            _ => None,
+                        }),
+                );
             }
             if !alone && let Ok(whole) = BlockEntity::from_bedrock_compound(whole) {
                 *actor = whole;
@@ -205,11 +289,81 @@ fn take_out(chunk: &mut Chunk, waiting: &mut Vec<Waiting>) -> bool {
     true
 }
 
-/// The records in the copy of a chunk that was written.
+/// Take BDS's lists out of a chunk that loaded: what this server waits for goes to
+/// `waiting`, the rest is returned. Whether there was any.
+fn take_pending(chunk: &mut Chunk, waiting: &mut Vec<Waiting>) -> Option<Unused> {
+    let pending = chunk.take_pending_ticks();
+    if pending.is_empty() {
+        return None;
+    }
+    let registry = BlockRegistry::vanilla();
+    let mut overdue: u64 = 0;
+    let mut unused = Unused::default();
+    let lists = [
+        (pending.queued, &mut unused.0.queued),
+        (pending.random, &mut unused.0.random),
+    ];
+    for (ticks, unused) in lists {
+        for tick in ticks {
+            let liquid = registry.liquid_state(tick.state);
+            let Some(here) = state_at(chunk, tick.pos, liquid.is_some()) else {
+                continue;
+            };
+            // The tick of a block that is gone is over. A liquid may be deeper by now, and
+            // a source called by its other name.
+            let same = match liquid {
+                Some(liquid) => registry
+                    .liquid_state(here)
+                    .is_some_and(|here| here.kind == liquid.kind),
+                None => registry.block_id(here) == registry.block_id(tick.state),
+            };
+            if !same {
+                continue;
+            }
+            let block = registry.get_by_runtime_id(here);
+            let wait = match block {
+                _ if liquid.is_some() => Wait::Liquid,
+                Some(_) if fire::is_fire(here) => Wait::Fire,
+                Some(block) if falling::falls(block) => Wait::Fall,
+                Some(block) if grows_by_chance(block) => {
+                    unused.push(tick);
+                    continue;
+                }
+                _ => Wait::Look,
+            };
+            let ticks = if tick.ticks > 0 {
+                tick.ticks.min(LONGEST) as u64
+            } else {
+                overdue += 1;
+                1 + (overdue - 1) / OVERDUE_PER_TICK
+            };
+            waiting.push((tick.pos, wait, ticks));
+            // Concrete powder has one tick in BDS, whether it is to fall or to harden.
+            if wait == Wait::Fall
+                && block.is_some_and(|block| block.string_id.ends_with("_concrete_powder"))
+            {
+                waiting.push((tick.pos, Wait::Liquid, ticks));
+            }
+        }
+    }
+    Some(unused)
+}
+
+/// Whether `block` waits in BDS until it grows, which it does here by random ticks.
+fn grows_by_chance(block: &BlockEntry) -> bool {
+    matches!(
+        block.block_id(),
+        BlockId::KELP | BlockId::WEEPING_VINES | BlockId::TWISTING_VINES
+    )
+}
+
+/// What waits by the copy of a chunk that was written.
 #[cfg(test)]
 pub(crate) fn records(chunk: &Chunk) -> Vec<Waiting> {
     let mut waiting = Vec::new();
-    take_out(&mut chunk.clone(), &mut waiting);
+    let mut chunk = chunk.clone();
+    take_pending(&mut chunk, &mut waiting);
+    take_out(&mut chunk, &mut waiting);
     waiting
 }
 
@@ -233,8 +387,12 @@ pub(crate) fn take_up(
         return;
     };
     let mut waiting = Vec::new();
-    if take_out(&mut chunk.inner, &mut waiting) {
+    let unused = take_pending(&mut chunk.inner, &mut waiting);
+    if take_out(&mut chunk.inner, &mut waiting) || !waiting.is_empty() {
         commands.entity(added.entity).insert(StoredWaits);
+    }
+    if let Some(unused) = unused.filter(|unused| !unused.0.is_empty()) {
+        commands.entity(added.entity).insert(unused);
     }
     let mut anew = Vec::new();
     let wait = |state: u32| wait_of(blocks.0.get_by_runtime_id(state)?, state);
@@ -255,7 +413,7 @@ fn resume(world: &mut World, waiting: Vec<Waiting>, anew: Vec<(IVec3, u64)>) {
             .map(|&(pos, _, ticks)| (pos, ticks.max(1)))
             .collect::<Vec<_>>()
     };
-    scheduled::resume(world, of(Wait::Look).into_iter().chain(anew));
+    scheduled::resume(world, of(Wait::Look), anew);
     liquids::resume(world, &of(Wait::Liquid));
     falling::resume(world, &of(Wait::Fall));
     fire::resume(world, &of(Wait::Fire));

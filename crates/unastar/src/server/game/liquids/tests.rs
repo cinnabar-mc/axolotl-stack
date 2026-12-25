@@ -497,6 +497,45 @@ fn blocks_that_hold_water_keep_it_and_air_leaves_it() {
     assert_eq!(stored(registry(), fence, water, air), (water, air));
     // A shape change of a waterlogged fence keeps the water.
     assert_eq!(stored(registry(), fence, water, fence), (fence, water));
+    // What a plant brings itself has a name of its own until the plant is gone; what it
+    // was set into has not.
+    let own = id("minecraft:flowing_water");
+    for plant in ["kelp", "seagrass", "tube_coral_fan"] {
+        let plant = id(&format!("minecraft:{plant}"));
+        assert_eq!(stored(registry(), air, air, plant), (plant, own));
+        assert_eq!(stored(registry(), water, air, plant), (plant, water));
+        assert_eq!(stored(registry(), plant, own, air), (water, air));
+        assert_eq!(stored(registry(), plant, own, plant), (plant, own));
+    }
+}
+
+/// The last thing BDS told its client of the liquid layer of a plant set into air is what
+/// the layer has here: `flowing_water` in kelp and seagrass, nothing in a coral.
+#[test]
+fn a_plants_own_water_has_the_name_bds_sent() {
+    let mut named = Vec::new();
+    for row in rows("liquids_logged") {
+        if row[0][0] != "self_watered" {
+            continue;
+        }
+        let base = offset(&row[1]);
+        let mut grid = Grid::new(None);
+        let states = super::LiquidStates::resolve(registry()).unwrap();
+        let mut liquids = Liquids::seeded(1, states);
+        apply(&mut grid, &mut liquids, base, &row[2][0][2][0][1]).unwrap();
+        let sent = row[4].as_array().unwrap().iter();
+        let first_tick = sent.filter(|packet| packet[0] == 0);
+        let last = first_tick
+            .flat_map(|packet| packet[2].as_array().unwrap())
+            .rfind(|entry| entry[3] == 1 && (0..3).all(|axis| entry[axis] == 0));
+        let expected = last.map_or_else(
+            || id("minecraft:air"),
+            |entry| state(entry[5].as_str().unwrap(), &entry[6]),
+        );
+        assert_eq!(grid.layer_at(base), Some(expected), "{}", row[0]);
+        named.extend(last.map(|entry| entry[5].as_str().unwrap().to_owned()));
+    }
+    assert_eq!(named, ["flowing_water", "flowing_water"]);
 }
 
 #[test]

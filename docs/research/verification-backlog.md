@@ -331,6 +331,7 @@ What `feat/blocks-rest` built after public references; every scene settles the `
   - Sea pickles whose water a bucket takes and gives back. Pale moss set 100 times beside walls one, two and three high. Scaffolding clicked on side and top, looking each way, sneaking, rows of 1 to 8. A second shelf mushroom. Cane on each soil.
   - Allow and deny: a member and an operator, survival and creative, break, place, use a bucket, a hoe and a door 0, 1, 64 and 300 above a deny block, with an allow block between; TNT and a piston there.
   - Slime under a cow that falls 2, 5 and 20 blocks. An item dropped into a cobweb and pushed over honey. An arrow through a cobweb.
+  - Poplar saplings by random ticks: how often one gets ready and grows, by day and by night.
   - Oaks, birches and cherries, 1,000 each, grown beside a flower at 1, 2 and 3 blocks: nests, bees, height, side.
   - Pitcher crops of every `growth`, both halves, on farmland, stone, grass and dirt, a neighbour changed on each side in turn: BDS dropped stage 2 on stone and stage 0 on grass and kept others.
   - A dispenser of shears at a sheep, a lamb, a shorn sheep, a mooshroom, a snow golem and a bogged, two of them at once; of glowstone at an anchor of each charge; of carved and lit pumpkins, heads and skulls over each golem body, over none, at a player and an armor stand: slots, sounds, `LevelEvent`, wear.
@@ -338,6 +339,7 @@ What `feat/blocks-rest` built after public references; every scene settles the `
   - Large ferns and tall grass, 400 each, whose lower half water breaks, and 400 whose upper half does: the seeds of each.
   - Border blocks: a trident, a fireball, a fishing hook, a pearl, a rocket, a bat, a zombie and falling sand cross a row 3 above it, and a cow inside its column walks out; the `LevelChunk` of a chunk with none, one and three columns of them, byte for byte.
   - A geyser over magma and over lava under 1 to 6 blocks of water: the height each tick of a cow, an item, a boat and a player over it.
+  - A stop while a button is pressed, coral dies, an observer pulses, a lamp goes out, a dripleaf tilts and ice frosts: which of the records 0x33 and 0x3a has them, with what time (`leveldb_read.py`).
   - A world of ours opened by BDS and by the client, whose chunks hold block actors with an id BDS does not know (`unastar:waits`) and known actors with a key it does not know, some of them beside blocks that have no actor: does it load, warn, keep or drop them, and does the block beside go on?
   - A stop of the server in the 5th tick of a wooden and a stone button, a tilting leaf, frosted ice, a struck lightning rod and a cut tripwire: when each goes on.
   - Torches clicked under a block with a wall on the north, the south and on all sides, and at a top and a side that do not hold them.
