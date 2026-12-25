@@ -2340,8 +2340,7 @@ impl GameServer {
     ) -> jolyne::valentine::CreativeContentPacket {
         use crate::registry::CreativeInventoryData;
         use jolyne::valentine::{
-            CerealizerNetworkItemInstanceDescriptorSerializedData, CreativeContentPacket,
-            CreativeGroupInfoPayload, CreativeItemEntryPayload,
+            CreativeContentPacket, CreativeGroupInfoPayload, CreativeItemEntryPayload,
             EnumsSharedTypesCreativeItemCategory, TypedServerNetIdstructCreativeItemNetIdTag,
         };
 
