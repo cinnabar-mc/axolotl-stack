@@ -87,7 +87,9 @@ fn a_pot_holds_one_kind_and_drops_it() {
     assert_eq!(sounds(&packets, "block.decorated_pot.insert_fail").len(), 1);
     assert_eq!(arena.held().unwrap().count, 1);
     arena.0.put(0, ItemStack::empty());
+    arena.0.drain();
     arena.break_block(AT);
+    assert_eq!(sounds(&arena.0.drain(), "break_pot").len(), 1);
     let expected = ["decorated_pot", "stone"].map(|item| (format!("minecraft:{item}"), 1));
     assert_eq!(arena.dropped_names(), expected);
 }
@@ -173,12 +175,59 @@ fn a_pot_shatters_into_its_sherds() {
         arena.click(AT - IVec3::Y, TOP);
         assert_eq!(arena.block(AT), "minecraft:decorated_pot");
         arena.hold("minecraft:diamond_pickaxe", 1);
+        arena.0.drain();
         arena.break_block(AT);
+        assert_eq!(sounds(&arena.0.drain(), "shatter_pot").len(), 1);
         let mut dropped = Vec::new();
         for (item, count) in arena.dropped_names() {
             dropped.extend(std::iter::repeat_n(item, usize::from(count)));
         }
         assert_eq!(dropped, expected);
+    }
+}
+
+#[test]
+fn frog_spawn_is_heard_as_it_breaks() {
+    let mut arena = Arena::with(AIR);
+    arena.0.set(AT, "minecraft:frog_spawn");
+    arena.0.drain();
+    arena.break_block(AT);
+    let packets = arena.0.drain();
+    assert_eq!(sounds(&packets, "block.frog_spawn.break").len(), 1);
+}
+
+/// Turtle eggs that a player sets down on sand glitter at the corner of their block, and
+/// on stone they do not.
+#[test]
+fn turtle_eggs_glitter_on_sand() {
+    for (ground, glitters) in [("minecraft:sand", true), ("minecraft:stone", false)] {
+        let mut arena = Arena::with(AIR);
+        arena.0.set(AT - IVec3::Y * 2, "minecraft:stone");
+        arena.0.set(AT - IVec3::Y, ground);
+        arena.hold("minecraft:turtle_egg", 1);
+        arena.0.drain();
+        arena.click(AT - IVec3::Y, TOP);
+        assert_eq!(arena.block(AT), "minecraft:turtle_egg");
+        let shown: Vec<_> = arena
+            .0
+            .drain()
+            .into_iter()
+            .filter_map(|packet| match packet {
+                McpePacketData::LevelEventPacket(event) if event.event_id == 2034 => {
+                    let at = event.position;
+                    Some((
+                        DVec3::new(at.x.into(), at.y.into(), at.z.into()),
+                        event.data,
+                    ))
+                }
+                _ => None,
+            })
+            .collect();
+        let world = arena.world();
+        let eggs = at(world, AT).unwrap().1;
+        let data = crate::server::game::types::block_network_ids(world).to_wire(eggs) as i32;
+        let expected = glitters.then_some((AT.as_dvec3(), data));
+        assert_eq!(shown, Vec::from_iter(expected), "{ground}");
     }
 }
 
