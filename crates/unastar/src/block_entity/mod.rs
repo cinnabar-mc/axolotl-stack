@@ -691,10 +691,15 @@ pub(crate) fn item_of_today(
         // One that is saved with a block of another name has that name for itself.
         && crate::registry::item::item_block_state(blocks, &name).and_then(block_of) != Some(block)
     {
-        return Some((block.to_owned(), 0));
+        // Which block it is its data value said, but not that any will do.
+        let data = if data == ANY_DATA { data } else { 0 };
+        return Some((block.to_owned(), data));
     }
     Some((name, data))
 }
+
+/// The data value of a wanted item that takes any.
+pub(crate) const ANY_DATA: i16 = i16::MAX;
 
 /// `stack`, read from a record with the data value `data`: of an item that wears it is the
 /// wear, which BDS keeps in the item's `tag` today.
@@ -703,7 +708,7 @@ pub(crate) fn with_saved_data(stack: ItemStack, data: i16) -> ItemStack {
         let item = stack.item();
         item.is_some_and(|item| crate::server::game::durability::max_durability(item) > 0)
     };
-    if data <= 0 || !wears(&stack) {
+    if data <= 0 || data == ANY_DATA || !wears(&stack) {
         return stack.with_damage(data);
     }
     match durability_damage(&stack) {
@@ -772,6 +777,32 @@ mod tests {
 
     fn short(value: i16) -> NBTTag {
         NBTTag::Short(tag::Short(value))
+    }
+
+    /// 32767 is no wear and no colour: what a trader wants stays any of its kind, also for
+    /// an item that wears, and a block keeps its `Block`.
+    #[test]
+    fn any_data_value_stays_any() {
+        for (name, is_block) in [
+            ("minecraft:iron_pickaxe", false),
+            ("minecraft:gravel", true),
+        ] {
+            let wanted = stack(name, 3).with_damage(ANY_DATA);
+            let written = item_to_nbt(&wanted);
+            assert_eq!(written.0.contains_key("Block"), is_block, "{name}");
+            let read = item_from_nbt(&written, &VANILLA, BlockRegistry::vanilla()).unwrap();
+            assert_eq!((read.item_id(), read.damage), (name, ANY_DATA));
+            assert_eq!(durability_damage(&read), 0, "{name}");
+            assert_eq!(item_to_nbt(&read), written, "{name}");
+        }
+        // Told by its block alone.
+        let mut old = item_to_nbt(&stack("minecraft:gravel", 1).with_damage(ANY_DATA));
+        old.0.insert("Name".into(), string("minecraft:dirt"));
+        let read = item_from_nbt(&old, &VANILLA, BlockRegistry::vanilla()).unwrap();
+        assert_eq!(
+            (read.item_id(), read.damage),
+            ("minecraft:gravel", ANY_DATA)
+        );
     }
 
     /// Items of older games: by number, by a name and a data value, and by their block.
