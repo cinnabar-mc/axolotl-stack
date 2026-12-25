@@ -329,3 +329,83 @@ fn documents_a_client_could_not_use_are_refused() {
     let (_, said) = read(&[("camera", "splines/a.json", odd)]);
     assert_eq!(said, [Ok(vec!["speed".to_owned()])]);
 }
+
+/// However much packs have, each packet of the join stays small enough to arrive, and
+/// what is not in it is named.
+#[test]
+fn the_packets_of_the_join_stay_small() {
+    let mut documents = Vec::new();
+    let points: Vec<Value> = (0..MAX_POINTS).map(|at| json!([at, 0, 0])).collect();
+    let blocks: Map<String, Value> = (0..200)
+        .map(|at| (format!("ours:{at}{}", "x".repeat(60)), json!(1)))
+        .collect();
+    for at in 0..300 {
+        let mut long = path(&format!("ours:s{at}"));
+        long["minecraft:camera_spline"]["control_points"] = json!(points);
+        documents.push(("cameras", "splines/a.json", long));
+        let parent = match at {
+            0 => "minecraft:free".to_owned(),
+            _ => format!("ours:c{}", at - 1),
+        };
+        let camera = orbit(&format!("ours:c{at}"), &parent, Value::Null);
+        documents.push(("cameras", "presets/a.json", camera));
+        documents.push((
+            "aim_assist",
+            "categories/a.json",
+            json!({
+            "minecraft:aim_assist_categories": {"categories": [
+                {"name": format!("ours:g{at}"), "priorities": {"blocks": blocks}}]}}),
+        ));
+        documents.push((
+            "aim_assist",
+            "presets/a.json",
+            json!({
+            "minecraft:aim_assist_preset": {"identifier": format!("ours:p{at}")}}),
+        ));
+    }
+    let (cameras, problems) = compiled(&documents);
+    let (presets, aim, splines) = cameras.join_packets();
+    for size in [
+        presets.encoded_size(),
+        aim.encoded_size(),
+        splines.encoded_size(),
+    ] {
+        assert!(size <= MAX_BYTES, "{size}");
+    }
+    assert!(aim.camera_aim_assist_presets.len() <= MAX_AIM);
+    assert!(aim.camera_aim_assist_categories.len() <= MAX_AIM);
+    assert!(!splines.camera_data_splines.is_empty());
+    let presets = &presets.camera_presets.presets;
+    assert!(presets.len() > PRESETS.len() && presets.len() <= MAX_PRESETS);
+    for preset in &presets[PRESETS.len()..] {
+        assert!(
+            cameras.preset(&preset.inherit_from).is_some(),
+            "{}",
+            preset.name
+        );
+    }
+    let count = |what: &str| problems.iter().filter(|line| line.contains(what)).count();
+    assert_eq!(
+        count("camera spline "),
+        300 - splines.camera_data_splines.len()
+    );
+    assert_eq!(count(": camera "), 300 + PRESETS.len() - presets.len());
+    assert!(count("aim assist category ") > 0 && count("aim assist preset ") > 0);
+}
+
+#[test]
+fn a_document_in_a_folder_nobody_reads_is_named() {
+    for (folder, file) in [
+        ("cameras", "x.json"),
+        ("cameras", "spline/x.json"),
+        ("camera", "presets/x.json"),
+        ("aim_assist", "x.json"),
+    ] {
+        let (_, said) = read(&[(folder, file, path("ours:path"))]);
+        let said = said[0].as_ref().unwrap_err();
+        assert!(
+            said.contains("camera/splines") && said.contains("not known"),
+            "{file}"
+        );
+    }
+}

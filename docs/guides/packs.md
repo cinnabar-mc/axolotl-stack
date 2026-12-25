@@ -109,7 +109,9 @@ client uses it. `/aimassist set` works for players whose client reported a camer
 }
 ```
 
-There can be 256 presets and 256 splines, with 1,024 points and key frames each.
+There can be 256 presets, splines, aim assist categories and aim assist presets each, and 1,024 points and key frames
+in a spline. What clients are sent of the cameras, of aim assist and of the splines is at most 128 KiB each. The log names
+what is left out, and documents in other folders.
 
 Numbers in loot and trade tables must lie between -1,000,000 and 1,000,000.
 

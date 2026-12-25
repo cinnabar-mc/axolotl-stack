@@ -20,6 +20,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, LazyLock};
 
 use bevy_ecs::prelude::{Resource, World};
+use jolyne::valentine::bedrock::codec::BedrockSized;
 use jolyne::valentine::types::{
     CameraPresets, CerealizerRecipeIngredientSerializedDataDescriptorItem as ItemSetting,
     EnumsCameraAimAssistPresetsPacketOperation, EnumsCameraAimAssistTargetMode as TargetMode,
@@ -63,6 +64,14 @@ pub const DEFAULT_AIM: &str = "minecraft:aim_assist_default";
 const MAX_PRESETS: usize = 256;
 const MAX_SPLINES: usize = 256;
 const MAX_POINTS: usize = 1024;
+/// The most aim assist categories, and presets (ours).
+const MAX_AIM: usize = 256;
+/// The most bytes of each of the three packets of the join (ours): some clients drop
+/// what comes in one message of more than about 700 KB, and all three may.
+const MAX_BYTES: usize = 128 * 1024;
+/// The folders that are read.
+const READ: &str = "cameras/presets, cameras/splines, camera/splines, aim_assist/categories and \
+    aim_assist/presets (in which of the two BDS has splines is not known)";
 /// The largest number of a document, either way, and the longest spline in
 /// seconds (ours).
 const LARGEST: f64 = 1e8;
@@ -91,6 +100,64 @@ impl Default for AimSettings {
             by_distance: false,
         }
     }
+}
+
+/// What still fits into a packet.
+struct Room {
+    bytes: usize,
+    count: usize,
+}
+
+impl Room {
+    /// Beside what `packet` has already.
+    fn beside(packet: &impl BedrockSized, count: usize) -> Self {
+        Self {
+            bytes: MAX_BYTES.saturating_sub(packet.encoded_size()),
+            count,
+        }
+    }
+
+    /// Takes the room of `new`, in the place of `old`; whether there was enough.
+    fn take<T: BedrockSized>(&mut self, new: &T, old: Option<&T>) -> bool {
+        let bytes = self.bytes + old.map_or(0, BedrockSized::encoded_size);
+        let count = self.count + usize::from(old.is_some());
+        let fits = new.encoded_size() <= bytes && count > 0;
+        if fits {
+            self.bytes = bytes - new.encoded_size();
+            self.count = count - 1;
+        }
+        fits
+    }
+}
+
+/// Puts `all` into `known`, each in the place of the one of its name or at the end, as
+/// long as there is room.
+fn lay_over<T: BedrockSized>(
+    known: &mut Vec<T>,
+    all: BTreeMap<String, T>,
+    mut room: Room,
+    name_of: impl Fn(&T) -> &str,
+    what: &str,
+    problems: &mut Vec<String>,
+) {
+    for (name, new) in all {
+        let place = known.iter().position(|known| name_of(known) == name);
+        if !room.take(&new, place.map(|place| &known[place])) {
+            problems.push(left_out(what, &name));
+            continue;
+        }
+        match place {
+            Some(place) => known[place] = new,
+            None => known.push(new),
+        }
+    }
+}
+
+fn left_out(what: &str, name: &str) -> String {
+    format!(
+        "{what} {name} is left out: there are too many, or they take more than {} KiB together",
+        MAX_BYTES / 1024
+    )
 }
 
 /// The cameras of a server. A handle.
@@ -246,7 +313,11 @@ impl CameraDocuments {
                 let name = preset.identifier.to_string();
                 self.aim_presets.entry(name).or_insert(preset);
             }
-            _ => return Ok(Vec::new()),
+            _ => {
+                return Err(format!(
+                    "it is in none of the folders that are read: {READ}"
+                ));
+            }
         }
         Ok(fields.rest())
     }
@@ -255,7 +326,9 @@ impl CameraDocuments {
     /// its name, or after them by name (provisional). `problems` gets a line for
     /// each preset that is left out.
     pub fn compile(self, problems: &mut Vec<String>) -> Result<Cameras, String> {
-        let mut presets = join_data::camera_presets().camera_presets.presets;
+        let vanilla = join_data::camera_presets();
+        let mut room = Room::beside(&vanilla, MAX_PRESETS - PRESETS.len());
+        let mut presets = vanilla.camera_presets.presets;
         let names = presets.iter().map(|preset| &*preset.name);
         if !names.eq(PRESETS) {
             return Err("BDS's camera presets are not those known here".into());
@@ -266,11 +339,15 @@ impl CameraDocuments {
             .iter()
             .map(|(name, (_, preset))| (name.as_str(), &*preset.inherit_from))
             .collect();
-        let mut added: Vec<(&String, &(String, Preset))> = Vec::new();
+        let mut added: Vec<(&String, &(String, Preset), usize)> = Vec::new();
         for (name, entry) in &self.presets {
             let (origin, preset) = entry;
             if let Some(place) = PRESETS.iter().position(|known| known == name) {
-                presets[place] = preset.clone();
+                if room.take(preset, Some(&presets[place])) {
+                    presets[place] = preset.clone();
+                } else {
+                    problems.push(format!("{origin}: {}", left_out("camera", name)));
+                }
                 continue;
             }
             let Some(root) = root_of(name, &parents) else {
@@ -279,31 +356,57 @@ impl CameraDocuments {
                 ));
                 continue;
             };
-            if presets.len() + added.len() >= MAX_PRESETS {
-                problems.push(format!("{origin}: more than {MAX_PRESETS} cameras"));
+            if !room.take(preset, None) {
+                problems.push(format!("{origin}: {}", left_out("camera", name)));
+                continue;
+            }
+            added.push((name, entry, root));
+        }
+        // One without the camera it comes from is none.
+        loop {
+            let there: BTreeSet<&str> = added.iter().map(|(name, ..)| name.as_str()).collect();
+            let before = added.len();
+            added.retain(|(name, (origin, preset), _)| {
+                let from = &*preset.inherit_from;
+                let stays = there.contains(from) || PRESETS.contains(&from);
+                if !stays {
+                    problems.push(format!(
+                        "{origin}: camera {name} is left out with {from}, which it inherits from"
+                    ));
+                }
+                stays
+            });
+            if added.len() == before {
                 break;
             }
-            roots.push(root);
-            added.push((name, entry));
         }
-        presets.extend(added.into_iter().map(|(_, (_, preset))| preset.clone()));
+        for (_, (_, preset), root) in added {
+            presets.push(preset.clone());
+            roots.push(root);
+        }
 
         let mut aim_assist = join_data::camera_aim_assist_presets();
         // The packet's names for its two lists are the wrong way round.
-        for (name, category) in self.categories {
-            let known = &mut aim_assist.camera_aim_assist_presets;
-            match known.iter_mut().find(|known| *known.name == *name) {
-                Some(known) => *known = category,
-                None => known.push(category),
-            }
-        }
-        for (name, preset) in self.aim_presets {
-            let known = &mut aim_assist.camera_aim_assist_categories;
-            match known.iter_mut().find(|known| *known.identifier == *name) {
-                Some(known) => *known = preset,
-                None => known.push(preset),
-            }
-        }
+        let count = MAX_AIM.saturating_sub(aim_assist.camera_aim_assist_presets.len());
+        let room = Room::beside(&aim_assist, count);
+        lay_over(
+            &mut aim_assist.camera_aim_assist_presets,
+            self.categories,
+            room,
+            |known| &known.name,
+            "aim assist category",
+            problems,
+        );
+        let count = MAX_AIM.saturating_sub(aim_assist.camera_aim_assist_categories.len());
+        let room = Room::beside(&aim_assist, count);
+        lay_over(
+            &mut aim_assist.camera_aim_assist_categories,
+            self.aim_presets,
+            room,
+            |known| &known.identifier,
+            "aim assist preset",
+            problems,
+        );
         aim_assist.operation = EnumsCameraAimAssistPresetsPacketOperation::Set;
         let aim_presets: BTreeSet<String> = aim_assist
             .camera_aim_assist_categories
@@ -338,14 +441,16 @@ impl CameraDocuments {
             }
             aims.push(aim.filter(|_| known));
         }
-        if self.splines.len() > MAX_SPLINES {
-            problems.push(format!(
-                "only the first {MAX_SPLINES} camera splines are used"
-            ));
-        }
-        let splines = CameraSplinePacket {
-            camera_data_splines: self.splines.into_values().take(MAX_SPLINES).collect(),
-        };
+        let mut splines = CameraSplinePacket::default();
+        let room = Room::beside(&splines, MAX_SPLINES);
+        lay_over(
+            &mut splines.camera_data_splines,
+            self.splines,
+            room,
+            |known| &known.name,
+            "camera spline",
+            problems,
+        );
         Ok(Cameras(Arc::new(Known {
             presets: CameraPresetsPacket {
                 camera_presets: CameraPresets { presets },
