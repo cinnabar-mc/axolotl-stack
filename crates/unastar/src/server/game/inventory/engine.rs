@@ -291,6 +291,32 @@ struct Slot {
     key: Option<(Store, usize)>,
 }
 
+impl<'s, 'a> Request<'s, 'a> {
+    /// A request that did nothing yet.
+    fn new(
+        id: i32,
+        stores: &'s Stores<'a>,
+        cache: &'s RequestIdAssignments,
+        ctx: &'s Context<'s>,
+        strings: &'s [BedrockString],
+    ) -> Self {
+        Self {
+            id,
+            stores,
+            staging: Staging::default(),
+            touched: Vec::new(),
+            cache,
+            ctx,
+            crafted: false,
+            picked: false,
+            consumption: std::array::from_fn(|_| None),
+            drops: Vec::new(),
+            strings,
+            station_use: None,
+        }
+    }
+}
+
 impl Request<'_, '_> {
     fn touch(&mut self, info: &ItemStackRequestCerealSlotInfoData, key: Option<(Store, usize)>) {
         let name = &info.fullcontainername;
@@ -797,20 +823,7 @@ pub fn process(
         return Outcome::refused(Some(response(Status::Error, None)));
     }
 
-    let mut req = Request {
-        id,
-        stores,
-        staging: Staging::default(),
-        touched: Vec::new(),
-        cache,
-        ctx,
-        crafted: false,
-        picked: false,
-        consumption: std::array::from_fn(|_| None),
-        drops: Vec::new(),
-        strings: &request.strings_to_filter,
-        station_use: None,
-    };
+    let mut req = Request::new(id, stores, cache, ctx, &request.strings_to_filter);
     for action in &request.actions {
         if let Err(status) = req.action(action) {
             return Outcome::refused(Some(response(status, None)));
@@ -1870,20 +1883,8 @@ mod regressions {
                 station: test_support::station_context(0),
                 locked_recipes: &[],
             };
-            let mut trade = Request {
-                id: -1,
-                stores: &stores,
-                staging: Staging::default(),
-                touched: Vec::new(),
-                cache: &h.cache,
-                ctx: &context,
-                crafted: true,
-                picked: false,
-                consumption: std::array::from_fn(|_| None),
-                drops: Vec::new(),
-                strings: &[],
-                station_use: None,
-            };
+            let mut trade = Request::new(-1, &stores, &h.cache, &context, &[]);
+            trade.crafted = true;
             assert_eq!(trade.finish(), Ok(()));
             let bread = stack("minecraft:bread", 6);
             trade
