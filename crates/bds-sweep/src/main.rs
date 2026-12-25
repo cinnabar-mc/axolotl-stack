@@ -431,6 +431,8 @@ enum Order {
     Offset([i64; 3]),
     /// Grow the offset by this much (thousandths of a block) every input.
     Drift([i64; 3]),
+    /// Claim this speed in every input, whatever the body does; `None` ends it.
+    ClaimSpeed(Option<[i64; 3]>),
     /// Play the movement corpus given with `--scenarios`.
     Scenarios,
 }
@@ -1032,6 +1034,14 @@ fn parse_order(text: &str) -> Option<Order> {
             let values = numbers(words, 3)?;
             Some(Order::Drift([values[0], values[1], values[2]]))
         }
+        "claim-speed" => {
+            let mut words = words.peekable();
+            if words.peek().is_some_and(|word| word.starts_with("off")) {
+                return Some(Order::ClaimSpeed(None));
+            }
+            let values = numbers(words, 3)?;
+            Some(Order::ClaimSpeed(Some([values[0], values[1], values[2]])))
+        }
         "walk" => {
             let values = numbers(words.by_ref(), 6)?;
             // The optional pitch step; whatever follows the order otherwise.
@@ -1253,6 +1263,8 @@ struct Player {
     /// per input.
     offset: [f32; 3],
     drift: [f32; 3],
+    /// The `pos_delta` of every input, instead of the body's.
+    claimed_speed: Option<[f32; 3]>,
     /// The movement corpus being played (`--scenarios`).
     scenarios: Option<ScenarioScript>,
     /// The controls of the last input.
@@ -1617,6 +1629,7 @@ impl Player {
             follow_corrections: true,
             offset: [0.0; 3],
             drift: [0.0; 3],
+            claimed_speed: None,
             scenarios: None,
             previous_controls: Controls::default(),
             uuid,
@@ -1854,6 +1867,9 @@ impl Player {
                 self.drift = [0.0; 3];
             }
             Order::Drift(drift) => self.drift = drift.map(|v| v as f32 / 1000.0),
+            Order::ClaimSpeed(claimed) => {
+                self.claimed_speed = claimed.map(|speed| speed.map(|v| v as f32 / 1000.0));
+            }
             Order::Scenarios => {
                 let script = self
                     .scenarios
@@ -2769,6 +2785,9 @@ impl Player {
             position = Vec3 { x, y, z };
             [vx, vy, vz] = claim.moved;
         }
+        if let Some(claimed) = self.claimed_speed {
+            [vx, vy, vz] = claimed;
+        }
         let (yaw, pitch) = (controls.yaw.to_radians(), controls.pitch.to_radians());
         let mut packets = vec![McpePacket::from(PlayerAuthInputPacket {
             player_rotation: rotation.clone(),
@@ -3664,6 +3683,14 @@ mod tests {
             parse_order("bds-sweep:offset 0 -450 300"),
             Some(Order::Offset([0, -450, 300]))
         );
+        assert_eq!(
+            parse_order("bds-sweep:claim-speed 0 0 4000 ;"),
+            Some(Order::ClaimSpeed(Some([0, 0, 4000])))
+        );
+        assert_eq!(
+            parse_order("bds-sweep:claim-speed off ;"),
+            Some(Order::ClaimSpeed(None))
+        );
         assert_eq!(parse_order("bds-sweep:teleports sometimes"), None);
     }
 
@@ -3942,6 +3969,19 @@ there"
         .unwrap();
         let held = p.inventory[0].as_ref().unwrap();
         assert_eq!((held.stacksize, held.net_id_variant), (2, Some(8)));
+    }
+
+    #[test]
+    fn a_claimed_speed_is_reported_and_moves_nothing() {
+        let mut p = standing_player();
+        let before = p.position();
+        p.order(Order::ClaimSpeed(Some([0, 0, 4000]))).unwrap();
+        let packets = p.auth_input().unwrap();
+        let McpePacketData::PlayerAuthInputPacket(input) = &packets[0].data else {
+            panic!("expected an input");
+        };
+        assert_eq!(input.pos_delta.z, 4.0);
+        assert_eq!(p.position().z, before.z);
     }
 
     fn synchronize(player: &mut Player, slot: u32, count: u16, net_id: Option<i32>) {

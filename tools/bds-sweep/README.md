@@ -212,6 +212,7 @@ send the same text with `tellraw <player> {"rawtext":[{"text":"bds-sweep:..."}]}
 | `bds-sweep:corrections follow\|ignore` | Rewind on `CorrectPlayerMovePrediction` (the default) or keep the client's own prediction and only count the correction |
 | `bds-sweep:offset DX DY DZ` | Report the position this many thousandths of a block away from the simulated one (`offset 0 0 0` ends it, and a drift) |
 | `bds-sweep:drift DX DY DZ` | Grow that offset by this many thousandths of a block every input |
+| `bds-sweep:claim-speed VX VY VZ` | Report this `pos_delta` (thousandths of a block) in every input, whatever the body does; `claim-speed off` ends it |
 
 `bds-sweep-client --script FILE` plays timed orders without the plugin: one `TICK ORDER` line per
 step at that client input tick, an order above without its `bds-sweep:` prefix, a slash command
