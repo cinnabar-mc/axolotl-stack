@@ -76,10 +76,15 @@ fn fire(world: &mut World, mob: Entity, rule: &SpawnRule) {
         return;
     }
     let passes = rule.filter.as_ref().is_none_or(|filter| {
-        filter.evaluate(&MobFacts {
-            world,
-            entity: mob,
-            other: None,
+        world.resource_scope(|world, mut random: Mut<EntityRandom>| {
+            filter.evaluate(&super::despawn::DespawnFacts {
+                facts: MobFacts {
+                    world,
+                    entity: mob,
+                    other: None,
+                },
+                random: &std::cell::RefCell::new(&mut random.0),
+            })
         })
     });
     let (true, Some(feet), Some(centre)) = (
@@ -89,7 +94,10 @@ fn fire(world: &mut World, mob: Entity, rule: &SpawnRule) {
     ) else {
         return;
     };
-    play_level_sound(world, Some(mob), centre, &rule.sound, -1);
+    // The ocelot's kittens come without a sound.
+    if !rule.sound.is_empty() {
+        play_level_sound(world, Some(mob), centre, &rule.sound, -1);
+    }
     match &rule.spawns {
         Spawned::Item(item) => {
             let Some(stack) = crate::server::game::world_stack(world, item, 1) else {
@@ -105,8 +113,15 @@ fn fire(world: &mut World, mob: Entity, rule: &SpawnRule) {
                 .get::<Rotation>(mob)
                 .map_or(0.0, |rotation| rotation.yaw);
             for _ in 0..rule.count {
-                if let Err(error) = spawn_mob_as(world, actor, feet, yaw, SpawnCause::Spawned) {
-                    warn!(actor = %actor.identifier, %error, "spawn_entity actor cannot be spawned");
+                match spawn_mob_as(world, actor, feet, yaw, SpawnCause::Spawned) {
+                    Ok(spawned) => {
+                        if rule.leash {
+                            crate::entity::mob::leash::attach(world, spawned, mob);
+                        }
+                    }
+                    Err(error) => {
+                        warn!(actor = %actor.identifier, %error, "spawn_entity actor cannot be spawned");
+                    }
                 }
             }
         }

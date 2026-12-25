@@ -14,7 +14,7 @@ use std::sync::Arc;
 use bevy_ecs::prelude::*;
 use thiserror::Error;
 use unastar_data::actor_components::body::{self, ValueOrRange};
-use unastar_rules::filter::Filter;
+use unastar_rules::filter::{Filter, Subject};
 
 use super::common::{FilterError, SelfEvent, SelfEventError, filter, self_event};
 use crate::entity::definition::{ComponentError, ComponentKindsBuilder, DefinitionError};
@@ -59,6 +59,9 @@ pub struct AngryConfig {
     /// angry mob is `self`, the target `other`); with it, a mob without a
     /// target cannot stay angry either.
     pub filter: Option<Arc<Filter>>,
+    /// The parts of `filters` that look at the angry mob alone: they keep its
+    /// anger from spreading and do not end it (see `split_filters`).
+    pub own_filter: Option<Arc<Filter>>,
     /// `angry_sound`, played while angry every `sound_interval` seconds.
     pub sound: Option<Arc<str>>,
     pub sound_interval: (f32, f32),
@@ -83,6 +86,37 @@ fn compile(
     compile_angry(b).map_err(Into::into)
 }
 
+/// `filters` as what the target must pass and what the angry mob itself must
+/// pass to spread its anger.
+///
+/// Only the vanilla piglin authors the second kind: "no `attack_cooldown`".
+/// Each adult piglin spawns with that cooldown, for 30 to 120 seconds, and
+/// gets it again whenever it calms. Read as a condition for staying angry it
+/// would make every fresh piglin drop its target a tick after it took it, so
+/// that none ever fought in the overworld, where they live 15 seconds; public
+/// descriptions have a piglin attack a player without gold on sight and hit
+/// back when hit. The pack tests the cooldown again on the hoglin entry of
+/// the piglin's target goal and not on the player entry. Which of the two BDS
+/// does is not measured.
+fn split_filters(filter: Filter) -> (Filter, Option<Filter>) {
+    let parts = match filter {
+        Filter::AllOf(parts) => parts,
+        other => vec![other],
+    };
+    let (own, target): (Vec<Filter>, Vec<Filter>) = parts.into_iter().partition(|part| {
+        let (mut tests, mut others) = (0, 0);
+        part.for_each_test(&mut |test| {
+            tests += 1;
+            others += u32::from(test.subject != Subject::Self_);
+        });
+        tests > 0 && others == 0
+    });
+    (
+        Filter::AllOf(target),
+        (!own.is_empty()).then_some(Filter::AllOf(own)),
+    )
+}
+
 fn compile_angry(b: body::Angry) -> Result<AngryConfig, AngryError> {
     let sound_interval = match b.sound_interval {
         None => (0.0, 0.0),
@@ -99,6 +133,13 @@ fn compile_angry(b: body::Angry) -> Result<AngryConfig, AngryError> {
             .transpose()
             .map(|filter| filter.map(Arc::new))
     };
+    let (target_filter, own_filter) = match b.filters.as_ref().map(filter).transpose()? {
+        Some(filter) => {
+            let (target, own) = split_filters(filter);
+            (Some(Arc::new(target)), own.map(Arc::new))
+        }
+        None => (None, None),
+    };
     Ok(AngryConfig {
         duration: b.duration,
         duration_delta: b.duration_delta,
@@ -114,7 +155,8 @@ fn compile_angry(b: body::Angry) -> Result<AngryConfig, AngryError> {
             .map(Arc::from)
             .collect(),
         broadcast_filter: optional_filter(&b.broadcast_filters)?,
-        filter: optional_filter(&b.filters)?,
+        filter: target_filter,
+        own_filter,
         sound: b
             .angry_sound
             .filter(|sound| !sound.is_empty())

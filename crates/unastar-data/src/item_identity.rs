@@ -128,6 +128,30 @@ pub fn result_alias(name: &str, data: i16) -> Option<ItemIdentity<'static>> {
         })
 }
 
+/// The current name of an item a behaviour pack names by its legacy name
+/// without a data value (`minecraft:fish` is `minecraft:cod`), from the same
+/// measured identities. Item names compare without regard to case: the wolf
+/// authors both `muttonRaw` and `muttonraw`. `None` for any other name,
+/// current names included.
+pub fn current_name(name: &str) -> Option<&'static str> {
+    static CURRENT: LazyLock<HashMap<String, &'static str>> = LazyLock::new(|| {
+        let identities = vanilla();
+        // Ingredient identities win over result identities.
+        [&identities.outputs, &identities.inputs]
+            .into_iter()
+            .flatten()
+            .filter_map(|(legacy, variants)| {
+                let identity = variants
+                    .by_aux
+                    .get(&None)
+                    .or_else(|| variants.by_aux.get(&Some(0)))?;
+                Some((legacy.to_ascii_lowercase(), identity.name.as_str()))
+            })
+            .collect()
+    });
+    CURRENT.get(&name.to_ascii_lowercase()).copied()
+}
+
 /// Whether the measured family has legacy aux aliases. An unmeasured nonzero
 /// aux in such a family must not silently become the canonical base item.
 pub fn has_aux_aliases(name: &str) -> bool {

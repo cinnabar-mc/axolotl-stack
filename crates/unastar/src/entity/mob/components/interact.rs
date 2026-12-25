@@ -68,6 +68,13 @@ pub struct Interaction {
     pub cooldown_ticks: u32,
     pub play_sounds: Arc<[Arc<str>]>,
     pub interact_text: Arc<str>,
+    /// The mob takes the used item to admire it, and trades for it when its
+    /// `shareables` call the item currency.
+    pub admire: bool,
+    /// Only currency will do.
+    pub barter: bool,
+    /// The row does nothing this long after an actor hurt the mob.
+    pub hurt_ticks: u64,
 }
 
 /// An interaction's `spawn_items`: a loot table rolled for the mob.
@@ -109,6 +116,7 @@ pub fn register_component_kinds(
         let interactions = b
             .interactions
             .iter()
+            .filter(|row| !wears_body_armour(row))
             .map(compile_interaction)
             .collect::<Result<Vec<_>, _>>()?;
         Ok::<_, InteractError>(InteractConfig {
@@ -126,6 +134,23 @@ pub fn register_component_kinds(
     )
 }
 
+/// The wolf's rows that put on, take off and repair wolf armour. They are
+/// left out: no mob has a body armour slot yet, and how much damage the
+/// armour takes for the wolf is not measured.
+fn wears_body_armour(row: &body::InteractionData) -> bool {
+    [
+        &row.equip_item_slot,
+        &row.drop_item_slot,
+        &row.repair_entity_item.slot,
+    ]
+    .into_iter()
+    .flatten()
+    .any(|slot| slot == BODY_ARMOUR_SLOT)
+}
+
+/// The slot horse, llama and wolf armour is worn in.
+const BODY_ARMOUR_SLOT: &str = "slot.armor.body";
+
 /// Vanilla's interaction rows use only a subset of the published fields;
 /// anything that would need an unimplemented effect rejects the definition.
 /// `vibration` is accepted: nothing listens for vibrations yet, so emitting
@@ -133,14 +158,12 @@ pub fn register_component_kinds(
 fn compile_interaction(row: &body::InteractionData) -> Result<Interaction, InteractError> {
     if row.give_item
         || row.take_item
-        || row.admire
-        || row.barter
+        || row.barter && !row.admire
         || !row.spawn_entities.is_empty()
         || row.drop_item_slot.is_some()
         || row.equip_item_slot.is_some()
         || row.repair_entity_item.slot.is_some()
         || row.particle_on_start.copper_event != CopperEventType::None
-        || row.cooldown_after_being_attacked != 0.0
     {
         return Err(InteractError::UnsupportedEffect);
     }
@@ -189,6 +212,10 @@ fn compile_interaction(row: &body::InteractionData) -> Result<Interaction, Inter
             .map(|s| Arc::from(s.as_str()))
             .collect(),
         interact_text: Arc::from(row.interact_text.as_str()),
+        admire: row.admire,
+        barter: row.barter,
+        hurt_ticks: (row.cooldown_after_being_attacked.max(0.0) * constants::TICKS_PER_SECOND)
+            as u64,
     })
 }
 

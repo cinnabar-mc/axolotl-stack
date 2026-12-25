@@ -8,11 +8,12 @@
 //! spawn event (`docs/quirks/bds.md`). The other messages are the game's own
 //! texts for the case they name; their order when several apply is ours.
 
-use super::summon::{name_mob, refused};
+use super::summon::refused;
 use crate::command::prelude::*;
 use crate::command::selector::normalize_type;
 use crate::entity::components::Rotation;
 use crate::entity::mob::components::RideableConfig;
+use crate::entity::mob::interaction::naming::name_mob;
 use crate::entity::mob::{ActorReference, MobKind, SpawnCause, spawn_mob_as};
 use crate::entity::riding::{self, Boarding, Leave, Refusal};
 
@@ -241,7 +242,8 @@ fn summon(
     let mob =
         spawn_mob_as(ctx.world, reference, feet, yaw, SpawnCause::Spawned).map_err(refused)?;
     if let Some(name) = name {
-        name_mob(ctx.world, mob, name);
+        name_mob(ctx.world, mob, name, None);
+        crate::entity::definition::apply_pending_definitions(ctx.world);
     }
     Ok(mob)
 }

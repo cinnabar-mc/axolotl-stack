@@ -3,8 +3,8 @@
 //! The breed goal raises a [`MateRequest`] when two partners in love touch;
 //! [`tick_breeding`] re-checks the pair, spawns the offspring at the first
 //! parent through the `entity_born` path, copies the inherited properties
-//! from a random parent, passes on a coat and genes ([`genetics`]), clears
-//! love mode on both, starts their
+//! from a random parent, passes on a coat, genes ([`genetics`]), a pet's owner
+//! and mixed colours ([`pets`]), clears love mode on both, starts their
 //! `breed_cooldown` and spawns the `experience_reward.on_bred` experience.
 //! Love mode ends [`constants::LOVE_TICKS`] after feeding. Both timers are
 //! deadlines on `TickCounter::current`; only love expiry has a visible
@@ -25,9 +25,9 @@ use crate::entity::definition::properties::ActorProperties;
 use crate::entity::mob::components::variant::appearance_id;
 use crate::entity::mob::components::{BreedableConfig, ExperienceRewardConfig, OffspringConfig};
 use crate::entity::mob::interaction::interact::set_love_flag;
-use crate::entity::mob::life::genetics;
+use crate::entity::mob::life::{genetics, pets};
 use crate::entity::mob::state::{BreedCooldown, Dead, InLove, MateRequest};
-use crate::entity::mob::{MobKind, constants, spawn_offspring};
+use crate::entity::mob::{Inherited, MobKind, constants, spawn_offspring};
 
 /// System (exclusive, `EntityLogicSet`): end expired love mode, then mate
 /// the requested pairs. This is the only reader of [`MateRequest`] and
@@ -89,20 +89,25 @@ fn mate(world: &mut World, MateRequest { a, b }: MateRequest, now: u64) {
         .and_then(|config| config.pairs.iter().find(|(mate, _)| mate.as_ref() == id_b))
         .map_or(id_a, |(_, baby)| baby.as_ref())
         .to_owned();
-    let inherited = offspring
+    let properties = offspring
         .map(|config| std::sync::Arc::clone(&config.property_inheritance))
         .unwrap_or_default();
-    let variant_mutation = offspring.and_then(|config| config.variant_mutation);
+    let variant_mutation = offspring.map_or(0.0, |config| config.variant_mutation);
     let extra_baby_chance = config_a.extra_baby_chance;
     let cooldowns = [config_a.breed_cooldown, config_b.breed_cooldown];
     let Some(position) = world.get::<Position>(a).map(|p| p.0) else {
         return;
     };
 
+    let owner = pets::owner_for_baby(world, a, b);
     let extra = world.resource_mut::<EntityRandom>().0.r#gen::<f32>() < extra_baby_chance;
     for _ in 0..1 + usize::from(extra) {
-        let coat = variant_mutation.and_then(|mutation| inherited_variant(world, [a, b], mutation));
-        let baby = match spawn_offspring(world, &baby_id, position, coat.as_deref()) {
+        let coat = inherited_variant(world, [a, b], variant_mutation);
+        let inherited = Inherited {
+            group: coat.as_deref(),
+            owner,
+        };
+        let baby = match spawn_offspring(world, &baby_id, position, inherited) {
             Ok(baby) => baby,
             Err(error) => {
                 warn!(baby = %baby_id, %error, "offspring could not be spawned");
@@ -114,8 +119,9 @@ fn mate(world: &mut World, MateRequest { a, b }: MateRequest, now: u64) {
         } else {
             b
         };
-        inherit_properties(world, parent, baby, &inherited);
+        inherit_properties(world, parent, baby, &properties);
         genetics::inherit(world, [a, b], baby);
+        pets::inherit_colour(world, [a, b], baby);
     }
     for (parent, cooldown) in [a, b].into_iter().zip(cooldowns) {
         world
