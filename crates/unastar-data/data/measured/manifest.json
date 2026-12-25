@@ -6760,11 +6760,11 @@
     },
     {
      "path": "light/spawns.json",
-     "rows": 12,
-     "sha256": "4aed96c7856ce0d2147a52f0e2b20172247f345e854247ec485faab2aa9dfc34"
+     "rows": 15,
+     "sha256": "5bfd144456eb4cd254db22ae14885396d4890beb075418ff8802c8d34f4f5a06"
     }
    ],
-   "harness": "tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at 9f23104c6656a65a61bf921eacecd4a9cc6e7426; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at a01f1b8f338d404fc5ceb96bfab942b43189b969",
+   "harness": "tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at 9f23104c6656a65a61bf921eacecd4a9cc6e7426; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at a01f1b8f338d404fc5ceb96bfab942b43189b969; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at e1bb1f72555266d79e9aa6cd494255ae3129bdad",
    "method": "sweep.py scenarios --family light_* (tools/bds-sweep/light.py) at midnight, `randomtickspeed` 128 for 1200 ticks, every cell sealed in stone (`open`: under the sky), four cells a case (`open`: eight); sweep.py light-spawn (tools/bds-sweep/light.py): the creative player stands still at the origin of the superflat world at midnight on normal; a layer of light blocks three blocks over the floor of every loaded chunk gives every floor cell the block light `feet` (null: no light blocks; 0: the layer at level 3, its light ending above the floor), `roof` covers it all with stone seven blocks up; every monster is recorded and removed the moment it appears.",
    "source": "bds_sweep",
    "sweeps": [
@@ -6836,6 +6836,18 @@
        "items": 5,
        "seconds": 247.5,
        "started": "20261225T011852Z",
+       "status": "done"
+      }
+     ]
+    },
+    {
+     "dir": "g-spawn-7",
+     "items": 3,
+     "runs": [
+      {
+       "items": 3,
+       "seconds": 149.4,
+       "started": "20261225T033856Z",
        "status": "done"
       }
      ]

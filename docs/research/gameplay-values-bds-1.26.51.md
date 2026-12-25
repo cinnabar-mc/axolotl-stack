@@ -126,8 +126,10 @@ BDS sends no light levels; wheat, grass and monsters are the sensors. Data:
 - **Monsters need a block light of 0 at their feet.** At midnight, 800 ticks per level (`spawns.json`):
   under a stone roof 107 and 83 monsters spawned on the dark floor and none on a floor at 1, 2, 4, 7 or
   8, except slimes (5), which ignore light, and two endermen, which teleport in their spawn tick and
-  may have come down from the roof. The unlit top of the roof made 65 to 87 each time. Same rule as ours,
-  slimes included.
+  may have come down from the roof. The unlit top of the roof made 65 to 87 each time. In the open 86 and 72 on
+  dark ground; on lit ground (1, 4 and 7, twice each) only slimes and, four times, a zombie riding a zombie
+  horse, whose own spawn rule takes light up to 7 and brings the rider. Same rule as ours, slimes included; our
+  zombie horse does not spawn yet, and must not ask for block light 0 when it does.
 
 ## What a mob hits through
 

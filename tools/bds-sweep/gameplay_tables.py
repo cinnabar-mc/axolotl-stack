@@ -290,7 +290,8 @@ def light(sweeps: list[Path]) -> None:
                 cover, feet = name.split('-')
                 kinds = defaultdict(int)
                 for spawn in row['spawns']:
-                    kinds[short(spawn['type'])] += 1
+                    mount = ''.join(f' on {short(other)}' for other in spawn.get('beside', []) if 'horse' in other)
+                    kinds[short(spawn['type']) + mount] += 1
                 spawns.append({'roof': cover == 'roof', 'feet': None if feet == 'none' else int(feet),
                                'ticks': items[row['key']]['ticks'], 'monsters': sum(kinds.values()),
                                'kinds': dict(sorted(kinds.items()))})
