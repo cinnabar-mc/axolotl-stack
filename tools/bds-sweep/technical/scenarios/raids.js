@@ -2,7 +2,8 @@
 // raid comes when, who rings the bell, where the villagers go. Every wave is killed 200 ticks after it came, half of it at
 // 160. `SPAWNING=off` turns doMobSpawning off. MODE join: others are summoned during the first wave and left alive; away:
 // the player is 600 blocks off for a minute during the second wave; restart: the server stops during the second wave;
-// bell: no raid, only the bell and a pillager.
+// bell: no raid, only the bell and a pillager; guests: two of the first wave stay alive, and a vindicator, a ravager and a witch
+// are summoned one after the other: the bar (the health left of the health there was) tells when each is counted in.
 import { bed, villager } from './village.js';
 import { shared } from './shared.js';
 
@@ -10,7 +11,7 @@ const P = 'BDSSweep';
 const { mode } = shared;
 export const options = { players: [P], stand: [[12.5, -60, 8.5]], settle: 5, first: [8, 8], areas: [], stop: shared.stop, back: true, time: 'noon', rules: ['naturalregeneration false', `domobspawning ${shared.spawning}`] };
 const RAIDERS = ['pillager', 'vindicator', 'evocation_illager', 'ravager', 'witch', 'vex'].map((name) => `minecraft:${name}`);
-const LENGTH = { bell: 3000, away: 6500, restart: 6500 }[mode] ?? 6500;
+const LENGTH = { bell: 3000, guests: 4300 }[mode] ?? 6500;
 const round = (n) => Math.round(n * 10) / 10;
 const where = (c, e) => [e.location.x - c.origin.x, e.location.y - c.origin.y, e.location.z - c.origin.z].map(round);
 const all = (c, types) => c.dimension.getEntities().filter((e) => types.includes(e.typeId));
@@ -75,6 +76,20 @@ export const scenarios = {
     over: (c) => c.over,
     each(c, t) {
       const raiders = tell(c, t);
+      if (mode === 'guests' && raiders && c.came !== undefined) {
+        c.first ??= t;
+        const since = t - c.first;
+        if (since === 40) killed(c, raiders.slice(0, 2));
+        const kind = { 100: 'vindicator', 500: 'ravager', 900: 'witch' }[since];
+        if (kind) {
+          const guest = c.dimension.spawnEntity(`minecraft:${kind}`, c.at([14.5, 0, 6.5]));
+          if (shared.still) guest.addEffect('slowness', 20000, { amplifier: 255, showParticles: false });
+          c.note('event', `guest: ${kind}`);
+        }
+        // Nobody hurts them, nor they the villagers: only who is counted in moves the bar.
+        for (const one of raiders) if (since > 41 && since % 20 === 0) one.addEffect('resistance', 200, { amplifier: 255, showParticles: false });
+        return;
+      }
       if (!raiders || mode === 'bell' || c.came === undefined) return;
       const since = t - c.came;
       // Over for good: no wave for a minute and a quarter.

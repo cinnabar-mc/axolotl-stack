@@ -575,6 +575,20 @@ kills every wave 200 ticks after it came; no zombie or golem near]
 
 Ours (#204) waits 600 ticks before the first wave instead of 300, shows the end for 200 instead of 600, and has nobody ring the bell.
 
+### Who joins a raid, a raid without players, and a restart
+
+- **Raiders that were summoned join, but not at once** [`raid_join`: a vindicator, a pillager, a ravager and a witch that cannot move are summoned 14 blocks from
+  the bell 20 ticks after the first wave came]. Waves 2, 3 and 4 come on time although they stand there, and the bar does not count them. During wave 4,
+  1,300 to 1,770 ticks after they were summoned, they are counted in, with their health on both sides of the bar (174 of 324), and **wave 5 waits until they
+  are dead**. A zombie, and a vindicator 70 blocks from the bell, never count. Both sessions alike.
+- **Without a player near the raid stands still** [`raid_away`: 600 blocks off for 1,200 ticks during wave 2, two sessions]: the five raiders are where they were,
+  the bar goes on when the player is back, and the next waves come as always. The bar is not taken away meanwhile: it is just not sent.
+- **A raid is saved** [`raid_restart`: the server stops during wave 2]. After the start the same raiders are there, the bar is full again within ten ticks,
+  waves 3, 4 and 5 follow at their usual times, then the victory and Hero of the Village.
+- **The horn sounds again every 600 ticks** while a wave lives, from the place of one of its raiders.
+
+Ours (#204): nobody joins, a raid is not saved, and the horn sounds once a wave.
+
 ### A bell without a raid
 
 [`raid_bell`: the same village; the player rings the bell, once in peace and once with a pillager that cannot move 24 blocks away; two sessions]
