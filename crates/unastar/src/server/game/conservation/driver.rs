@@ -47,6 +47,7 @@ use crate::entity::player_life::Dead;
 use crate::entity::projectile::Stuck;
 use crate::registry::BlockRegistry;
 use crate::server::game::inventory::bundles::all_named;
+use crate::server::game::operator_blocks::stored as store_command;
 use crate::server::game::packet_queues::{BlockAction, BlockPacketQueue};
 use crate::world::chunk::blocks::AIR;
 
@@ -301,6 +302,15 @@ impl Play {
     fn step(&mut self, room: &mut Room, list: &List, step: &Step) {
         let action = step.action.as_str();
         if step.who == SERVER {
+            if let Some(stored) = action.strip_prefix("stored ") {
+                let words: Vec<&str> = stored.splitn(4, ' ').collect();
+                let [x, y, z, command] = words[..] else {
+                    panic!("where, and what: {action}");
+                };
+                let pos = [x, y, z].map(|at| at.parse().expect(action));
+                store_command(room.world(), IVec3::from_array(pos), command, 7);
+                return;
+            }
             if action.starts_with('/')
                 && execute(room.world(), CommandSource::server(), action).is_success()
             {
