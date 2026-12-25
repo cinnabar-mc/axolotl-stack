@@ -9,7 +9,7 @@
 //! [`physics::NETWORK_OFFSET`], added in `f32`), because that is what BDS
 //! sends; comparing them bit for bit compares the feet too.
 
-use crate::physics::{self, Body, Controls};
+use crate::physics::{self, Body, Controls, Enchantments};
 use crate::world::World;
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
@@ -281,6 +281,134 @@ pub struct Start {
     /// An elytra in the chest slot.
     #[serde(default)]
     pub elytra: bool,
+    /// Other things worn, or an elytra that is worn out.
+    #[serde(default)]
+    pub gear: Vec<Gear>,
+}
+
+/// An armour slot a scenario may fill.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GearSlot {
+    Chest,
+    Legs,
+    Feet,
+}
+
+impl GearSlot {
+    pub const ALL: [Self; 3] = [Self::Chest, Self::Legs, Self::Feet];
+
+    /// The name `/replaceitem` and `/loot` take, after `slot.armor.`.
+    pub fn command_name(self) -> &'static str {
+        match self {
+            Self::Chest => "chest",
+            Self::Legs => "legs",
+            Self::Feet => "feet",
+        }
+    }
+
+    /// Its place in the armour container.
+    pub fn index(self) -> usize {
+        match self {
+            Self::Chest => 1,
+            Self::Legs => 2,
+            Self::Feet => 3,
+        }
+    }
+}
+
+/// The enchantments that change movement.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Enchantment {
+    DepthStrider,
+    SoulSpeed,
+    SwiftSneak,
+}
+
+impl Enchantment {
+    fn name(self) -> &'static str {
+        match self {
+            Self::DepthStrider => "depth_strider",
+            Self::SoulSpeed => "soul_speed",
+            Self::SwiftSneak => "swift_sneak",
+        }
+    }
+
+    /// The one of the loot table a command gives ([`Gear::loot_table`]), and its
+    /// level.
+    fn in_command(command: &str) -> Option<(Self, i16)> {
+        [Self::DepthStrider, Self::SoulSpeed, Self::SwiftSneak]
+            .into_iter()
+            .find_map(|which| {
+                let (_, level) = command.split_once(&format!("_{}_", which.name()))?;
+                Some((which, level.trim_end_matches('"').parse().ok()?))
+            })
+    }
+
+    /// Its numeric id in an item's NBT.
+    fn id(self) -> i16 {
+        match self {
+            Self::DepthStrider => 7,
+            Self::SoulSpeed => 36,
+            Self::SwiftSneak => 37,
+        }
+    }
+}
+
+/// Something the player wears: enchanted, or used already.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Gear {
+    pub slot: GearSlot,
+    /// Without `minecraft:`.
+    pub item: String,
+    /// One enchantment and its level. `/replaceitem` cannot give it: the BDS
+    /// runner writes a loot table for it ([`Gear::loot_table`]).
+    #[serde(default)]
+    pub enchantment: Option<(Enchantment, i16)>,
+    /// How much it is used; an elytra with 431 of 432 no longer glides.
+    #[serde(default)]
+    pub damage: i32,
+}
+
+impl Gear {
+    /// The loot table that gives it, as `bds_run.py` names it.
+    pub fn loot_table(&self) -> Option<String> {
+        let (enchantment, level) = self.enchantment?;
+        Some(format!(
+            "movement/{}_{}_{level}",
+            self.item,
+            enchantment.name()
+        ))
+    }
+
+    fn command(&self) -> String {
+        let slot = self.slot.command_name();
+        match self.loot_table() {
+            Some(table) => {
+                format!("/loot replace entity @s slot.armor.{slot} 0 loot \"{table}\"")
+            }
+            None => format!(
+                "/replaceitem entity @s slot.armor.{slot} 0 {} 1 {}",
+                self.item, self.damage
+            ),
+        }
+    }
+
+    /// Whether an item's user data (little-endian NBT) says the same.
+    pub fn is_in(&self, user_data: &[u8]) -> bool {
+        let entry = |tag: u8, name: &str, value: &[u8]| {
+            let mut bytes = vec![tag, name.len() as u8, 0];
+            bytes.extend_from_slice(name.as_bytes());
+            bytes.extend_from_slice(value);
+            user_data.windows(bytes.len()).any(|at| at == bytes)
+        };
+        let enchanted = self.enchantment.is_none_or(|(enchantment, level)| {
+            entry(2, "id", &enchantment.id().to_le_bytes()) && entry(2, "lvl", &level.to_le_bytes())
+        });
+        enchanted && (self.damage == 0 || entry(3, "Damage", &self.damage.to_le_bytes()))
+    }
 }
 
 /// A status effect active through the scenario.
@@ -306,6 +434,7 @@ pub enum Effect {
     /// No movement effect: takes a fall's damage without a death, and shows
     /// all of it (`minecraft:absorption`, four a level, 16 at most).
     Absorption,
+    Weaving,
 }
 
 impl Effect {
@@ -319,6 +448,7 @@ impl Effect {
             Effect::Levitation => "levitation",
             Effect::FireResistance => "fire_resistance",
             Effect::Absorption => "absorption",
+            Effect::Weaving => "weaving",
         }
     }
 
@@ -332,6 +462,7 @@ impl Effect {
             Effect::Absorption => 22,
             Effect::Levitation => 24,
             Effect::SlowFalling => 27,
+            Effect::Weaving => 33,
         }
     }
 }
@@ -356,10 +487,27 @@ pub struct Segment {
     /// Open the elytra on this segment's first tick.
     pub glide: bool,
     pub yaw: Option<f32>,
+    /// Any number, or the text `NaN`, which JSON has no number for.
+    #[serde(deserialize_with = "angle")]
     pub pitch: Option<f32>,
     /// Degrees per tick.
     pub turn: f32,
     pub tilt: f32,
+}
+
+fn angle<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Option<f32>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Angle {
+        Degrees(f32),
+        Text(String),
+    }
+    match Option::<Angle>::deserialize(from)? {
+        None => Ok(None),
+        Some(Angle::Degrees(degrees)) => Ok(Some(degrees)),
+        Some(Angle::Text(text)) if text == "NaN" => Ok(Some(f32::NAN)),
+        Some(Angle::Text(text)) => Err(serde::de::Error::custom(format!("{text:?} is no angle"))),
+    }
 }
 
 /// Something the server does between two inputs.
@@ -436,6 +584,20 @@ impl Scenario {
             inside(self.start.feet.map(|v| v.floor() as i32)),
             "start outside the scenario area"
         );
+        for (n, gear) in self.start.gear.iter().enumerate() {
+            let slot = gear.slot;
+            ensure!(
+                self.start.gear[..n].iter().all(|other| other.slot != slot)
+                    && !(self.start.elytra && slot == GearSlot::Chest),
+                "two things in one armour slot"
+            );
+            ensure!(
+                gear.enchantment.is_none() || gear.damage == 0,
+                "enchanted gear is new"
+            );
+            unastar_data::items::get(&format!("minecraft:{}", gear.item))
+                .with_context(|| format!("no item {}", gear.item))?;
+        }
         ensure!(!self.inputs.is_empty(), "no inputs");
         // The BDS runner may send the first inputs before it sees the
         // teleport to the start; they go out idle.
@@ -513,6 +675,18 @@ impl Scenario {
             }
         }
         out
+    }
+
+    /// [`Scenario::tick_inputs`] as BDS reads them, for the simulation: it sprints by
+    /// the `Sprinting` flag, not by the held key. A client that takes its flags from
+    /// the simulation or the keys sends it with the key.
+    pub fn read_inputs(&self) -> Vec<TickInput> {
+        let mut inputs = self.tick_inputs();
+        for (tick, input) in (0u32..).zip(&mut inputs) {
+            input.controls.sprint &= self.flags != Some(FlagSource::Held);
+            input.controls.sprint |= self.pressed_after(tick).any(|flag| flag == "sprinting");
+        }
+        inputs
     }
 
     /// The velocity the server sets after input `tick`, if any.
@@ -615,10 +789,19 @@ impl Scenario {
                 effect.amplifier
             ));
         }
-        out.push(format!(
-            "/replaceitem entity @s slot.armor.chest 0 {}",
-            if self.start.elytra { "elytra" } else { "air" }
-        ));
+        for slot in GearSlot::ALL {
+            let worn = self.start.gear.iter().find(|gear| gear.slot == slot);
+            let elytra = self.start.elytra && slot == GearSlot::Chest;
+            // The slot is emptied before anything is put in: BDS goes on with
+            // the old Swift Sneak when leggings change to the same ones with
+            // another level (`sw_swap`).
+            out.push(format!(
+                "/replaceitem entity @s slot.armor.{} 0 {}",
+                slot.command_name(),
+                if elytra { "elytra" } else { "air" }
+            ));
+            out.extend(worn.map(Gear::command));
+        }
         Ok(out)
     }
 
@@ -645,6 +828,53 @@ impl Scenario {
             .unwrap_or(0)
     }
 
+    /// The enchantments worn at input `tick`: the start's, and those the events
+    /// before it put on or take off.
+    pub fn enchantments(&self, tick: u32) -> Enchantments {
+        let mut worn: BTreeMap<GearSlot, (Enchantment, i16)> = self
+            .start
+            .gear
+            .iter()
+            .filter_map(|gear| Some((gear.slot, gear.enchantment?)))
+            .collect();
+        // BDS runs a command an input or two before the player's input it is
+        // numbered after.
+        let events = self.events.iter().filter(|event| event.after <= tick);
+        for command in events.filter_map(|event| event.command.as_deref()) {
+            for slot in GearSlot::ALL {
+                if command.contains(&format!(" slot.armor.{} ", slot.command_name())) {
+                    worn.remove(&slot);
+                    worn.extend(Enchantment::in_command(command).map(|worn| (slot, worn)));
+                }
+            }
+        }
+        let level = |which| {
+            let level = worn.values().find(|(worn, _)| *worn == which);
+            level.map_or(0, |(_, level)| u8::try_from(*level).unwrap_or(0))
+        };
+        Enchantments {
+            depth_strider: level(Enchantment::DepthStrider),
+            soul_speed: level(Enchantment::SoulSpeed),
+            swift_sneak: level(Enchantment::SwiftSneak),
+        }
+    }
+
+    /// Whether an elytra is on at input `tick`: the start's, until a command takes it.
+    pub fn wears_elytra(&self, tick: u32) -> bool {
+        let worn = |gear: &Gear| gear.slot == GearSlot::Chest && gear.item == "elytra";
+        let taken = |event: &Event| {
+            let command = event.command.as_deref().unwrap_or_default();
+            event.after <= tick && command.contains(" slot.armor.chest ")
+        };
+        (self.start.elytra || self.start.gear.iter().any(worn)) && !self.events.iter().any(taken)
+    }
+
+    /// Whether it opens: one with a single use left does not.
+    pub fn elytra(&self, tick: u32) -> bool {
+        let used_up = |gear: &Gear| gear.slot == GearSlot::Chest && gear.damage >= 431;
+        self.wears_elytra(tick) && !self.start.gear.iter().any(used_up)
+    }
+
     /// The body at the start, at rest and on the ground: BDS's `/tp` leaves
     /// its copy on the ground (the teleport's `MovePlayer` says so too), even
     /// in the air, until the first move.
@@ -654,10 +884,11 @@ impl Scenario {
         body.jump_boost = self.effect_level(Effect::JumpBoost);
         body.slow_falling = self.effect_level(Effect::SlowFalling) > 0;
         body.levitation = self.effect_level(Effect::Levitation);
-        body.set_walk_speed(physics::walk_speed(
-            self.effect_level(Effect::Speed),
-            self.effect_level(Effect::Slowness),
-        ));
+        body.weaving = self.effect_level(Effect::Weaving) > 0;
+        body.speed = self.effect_level(Effect::Speed);
+        body.slowness = self.effect_level(Effect::Slowness);
+        body.enchantments = self.enchantments(0);
+        body.follow_speed();
         body
     }
 }
@@ -968,6 +1199,18 @@ pub struct ScenarioRun {
     pub ticks: u32,
 }
 
+/// What powder snow does to `body` after an input, which the server and not the
+/// movement works out: a hundred-and-fortieth colder in it, two warmer out of it.
+pub fn freeze(body: &mut Body, world: &World) {
+    let step = if physics::in_powder_snow(world, &body.aabb()) {
+        1.0
+    } else {
+        -2.0
+    };
+    body.cold = (body.cold + step / 140.0).clamp(0.0, 1.0);
+    body.follow_speed();
+}
+
 /// Play `scenario` through `unastar_rules::movement`.
 pub fn simulate(scenario: &Scenario) -> Result<ScenarioTrace> {
     let world = scenario.world()?;
@@ -975,14 +1218,20 @@ pub fn simulate(scenario: &Scenario) -> Result<ScenarioTrace> {
     // The input BDS rests after the start teleport.
     physics::rest(&mut body, &world);
     let mut trace = ScenarioTrace::default();
-    for (tick, input) in (1u32..).zip(scenario.tick_inputs()) {
+    for (tick, input) in (1u32..).zip(scenario.read_inputs()) {
         if let Some(velocity) = scenario.velocity_after(tick - 1) {
             body.velocity = velocity;
         }
-        if input.glide && !body.on_ground && !body.gliding && !body.in_water {
-            body.gliding = true;
+        if !input.controls.pitch.is_finite() {
+            // BDS throws the whole input away.
+            trace.ticks.push(TickState::from((tick, &body)));
+            continue;
         }
+        body.enchantments = scenario.enchantments(tick);
+        body.elytra = scenario.elytra(tick);
+        body.gliding &= scenario.wears_elytra(tick);
         let changes = physics::step(&mut body, &input.controls, &world);
+        freeze(&mut body, &world);
         if changes.frozen {
             bail!("tick {tick}: the scenario world is not loaded around the player");
         }
@@ -1021,6 +1270,55 @@ mod tests {
             states: BTreeMap::new(),
         };
         assert_eq!(stone.resolve().unwrap().command_text(), "stone");
+    }
+
+    #[test]
+    fn gear_comes_from_loot_tables_and_is_read_back_from_its_nbt() {
+        let boots: Gear = serde_json::from_str(
+            r#"{"slot": "feet", "item": "diamond_boots", "enchantment": ["depth_strider", 3]}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            boots.command(),
+            "/loot replace entity @s slot.armor.feet 0 loot \"movement/diamond_boots_depth_strider_3\""
+        );
+        let enchanted = |id: u8, level: u8| {
+            [
+                b"\x02\x02\x00id".as_slice(),
+                &[id, 0],
+                b"\x02\x03\x00lvl",
+                &[level, 0],
+            ]
+            .concat()
+        };
+        assert!(boots.is_in(&enchanted(7, 3)));
+        assert!(!boots.is_in(&enchanted(7, 2)));
+        assert!(!boots.is_in(&enchanted(36, 3)));
+        let elytra: Gear =
+            serde_json::from_str(r#"{"slot": "chest", "item": "elytra", "damage": 431}"#).unwrap();
+        assert_eq!(
+            elytra.command(),
+            "/replaceitem entity @s slot.armor.chest 0 elytra 1 431"
+        );
+        assert!(elytra.is_in(b"\x03\x06\x00Damage\xaf\x01\x00\x00"));
+        assert!(!elytra.is_in(b""));
+    }
+
+    #[test]
+    fn a_pitch_may_be_no_number() {
+        let pitch = |text: &str| serde_json::from_str::<Segment>(text).map(|s| s.pitch);
+        assert!(
+            pitch(r#"{"ticks": 1, "pitch": "NaN"}"#)
+                .unwrap()
+                .unwrap()
+                .is_nan()
+        );
+        assert_eq!(
+            pitch(r#"{"ticks": 1, "pitch": -320}"#).unwrap(),
+            Some(-320.0)
+        );
+        assert_eq!(pitch(r#"{"ticks": 1}"#).unwrap(), None);
+        assert!(pitch(r#"{"ticks": 1, "pitch": "up"}"#).is_err());
     }
 
     #[test]

@@ -684,7 +684,7 @@ finish line: every line of the technical list `measured`.
 | X3 Cannons and items | P6, P7, P8, M6 | Four pearls in one tick; pearls, arrows and items beside one to 20 TNT, wind bursts and pistons, their speed each tick; arrows on buttons and strings; tridents with Loyalty and Channeling; items that merge, are taken by a hopper, a mob and a player in one tick; five minutes in a chunk that ticks and one that does not | script pack, one client |
 | X4 Doubling | D1 to D9, D12, D14 to D16, D18 to D20 | The step lists of [the comparison](#the-same-random-steps-on-both-servers), then one scene for each that shows a difference | needs the client of I3 |
 | X5 Stops and kills | D8, D11, D13, D17 | A world with everything in flight (items, orbs, sand, TNT, arrows, a trident, a moved chest, a brew, a queued function): `stop`, a kill of the process at 0, 5 and 30 s, an unload; how often BDS writes a running world, and in which order | `restart` group; a kill needs `bds_runtime.py` to allow it |
-| X6 Movement | #131 and "Not measured" in the movement notes | Depth Strider, Swift Sneak, Soul Speed, riptide, dolphins, standing on boats and shulkers, freezing in powder snow | `tools/movement-diff`; it cannot give enchanted gear yet |
+| X6 Movement | #131 and "Not measured" in the movement notes | Riptide, dolphins, standing on boats and shulkers, freezing in powder snow. A pitch of 120 and -320: what a second client is told of it, and a snowball thrown at each; a walk at yaw 1000 and 1e9, and a head yaw of 1000 and 1e9 as the second client is told it | `tools/movement-diff` |
 
 ## Answered already: do not ask again
 

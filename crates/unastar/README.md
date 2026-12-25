@@ -150,43 +150,86 @@ update the copy too (`PlayerMotion::teleported`), or the client's next input is
 corrected back.
 
 The simulation does not reproduce everything yet. Inputs it does not cover
-are trusted (`Trust`): the copy takes the client's position, its velocity
-(capped at 4 blocks a tick per axis) and its flags. How far a trusted input may
-move the copy depends on who brings the trust about.
+are trusted (`Trust`, decided in `unastar_rules::movement::server`).
 
-The server grants this one; a trusted input more than 64 blocks from the copy
-is rejected whole:
-- flying in a game mode that can fly, and spectators (a survival client's
-  `StartFlying` is ignored).
+The server grants one trust itself: flying in a game mode that can fly, and
+spectators (a survival client's `StartFlying` is ignored). The copy takes the
+client's position and velocity (capped at 4 blocks a tick per axis); an input
+more than 64 blocks from the copy is rejected whole.
 
 Effects are judged: speed, slowness, jump boost, slow falling and levitation
 are simulated as BDS moves them, and the movement attribute carries BDS's
 speed and slowness modifiers.
 
-A client can seek these out, so they cover about one tick of movement (1.5
-blocks horizontally, 4 vertically) and never pass through a block the
-simulation reproduces; beyond that the copy judges the input:
-- inputs near blocks with movement rules the simulation does not reproduce
-  yet: falling water, flowing lava and powder snow (`MotionTable`, both
-  block layers; `Block::confirmed`). Water sources and flowing water, bubble
-  columns, ladders, vines and the climbing plants, scaffolding, sweet berry
-  bushes, honey, soul sand, slime, beds, cobwebs, ice and lava sources are judged:
-  the movement differential (`tools/movement-diff`) matches BDS on them;
-- depth strider near water, swift sneak while sneaking, soul speed near soul
-  sand or soil;
-- a crawl space at the copy's feet.
+A client can seek out all the other trusts, so one rule holds for them
+([decision 0135](../../docs/decisions/0135-bound-every-trust-by-the-copys-own-simulation.md)).
+The copy simulates the input all the same and then follows the client as far as
+it could have come itself:
+- no farther sideways than its own move, or than the thing it is trusted for can
+  add; level with it, or within what the block in question can do to its height;
+- along a way the player's box fits through, not only to a free place;
+- with a velocity no faster than its own after such a move, and ground contact
+  only where it has it itself or the player stands on something.
 
-A riptide trident's spin is judged. A trident drawn long enough in water or rain gives
-the copy one push along the look (`entity::projectile::riptide`), in the input that starts
-the spin; that input is the trident's release and wears it.
+What is left between the two is judged like any other input. What each trust adds:
 
-Two more cases are covered:
-- A client only slower than the copy's simulation of its keys is taken (no
-  farther horizontally, level vertically). This covers an item in use and a
-  sprint key held at 6 food or less. It does not apply while a knockback plays
-  out, so refusing knockback is still corrected.
-- The first input after joining or respawning is trusted when it is within 2
-  blocks of the spawn point.
+| Trust | What it adds to the copy's own move | Source |
+|---|---|---|
+| Falling water, flowing lava | 0.014 an input sideways and down | measured (`falling_water_*`, `lava_current_*`; lava pushes 0.0035) |
+| Powder snow at or under the feet, in leather boots | standing on it, 0.2 an input up with the jump key | ours |
+| A crawl space at the copy's feet | nothing | |
+| Only slower than the copy (an item in use) | nothing | |
+| The first input after joining or respawning, within 2 blocks of the spawn point | a walk, a jump or a fall from there | ours |
+
+"Ours" is a limit of this server, not a BDS measurement. Depth strider, soul speed,
+swift sneak and weaving are simulated, by the rules of the recordings
+(`tools/movement-diff/corpus-gear.json`), and trusted for nothing. Near a trust the copy also allows for what a client has not
+heard of yet: a knockback or a change of effects up to 20 inputs ago. A knockback
+it does not show by then is played on the copy and judged, with nothing trusted for
+20 inputs, and each knockback of the ten seconds after counts at once. While a
+knockback plays out nobody is "slower": the client's position, and the velocity it
+reports, must be as near to the copy's as its keys (other ones, or none) and the thing
+it is trusted for can bring them in one input.
+
+What the server does to a player is no trust. It works the velocity out itself and
+gives it to the copy (`PlayerMotion::give`: a knockback, a burst, a lunge, a rocket, the
+push of a riptide trident), at most 4 blocks a tick on each axis; what the client says of
+it is judged. A trident drawn long enough in water or rain gives one push along the look
+(`entity::projectile::riptide`), in the input that starts the spin; that input is the
+trident's release and wears it. One that starts a spin with nothing drawn goes nowhere.
+A knockback that is played on the copy late does not end the fall it finds the player in.
+
+A glide is the copy's: a press of the jump key in the air starts it, with an elytra that
+has 2 durability left, and the next press ends it, as on BDS 1.26.51, which does not go
+by `StartGliding` or `StopGliding`; the ground, water and the server, with the elytra, end
+it too. The player is shown gliding while the copy glides, whatever its client
+says, and a fall is spared by how fast the copy came into a tick of its glide, not by
+how far that took it.
+
+A client can send any number as its pitch, yaw and head yaw. Before anything reads them
+(the copy, throws, shots, clicks, viewers) `server/game/movement.rs` brings the pitch into
+-90 to 90, keeping its sine, by which BDS 1.26.51 steers a swimmer that sends 120, and
+wraps a yaw more than a turn off. No speed makes an input slow: one moves a body at most
+32 blocks along an axis, and reads at most about a thousand blocks for a move.
+
+Each player may send as many inputs as the time that went by has ticks
+(`unastar_rules::movement::pace`, `server/game/movement.rs` `InputPace`): 20 a second of
+real time (`RealTime`), whatever the server's ticks do. It keeps its time when it changes
+dimension or gets on a mount, and a mount hears only of inputs that are played. One that was silent for a
+while (a lag spike) catches up on up to 100, the five seconds after which RakNet gives
+the connection up, and on all it played while the server itself stood still: that time
+counts for the ticks it takes to read it at 16 inputs a tick, a quarter of the packets
+read, and is gone then, whatever the client sends. An input past that is not played: the copy stays, the
+client is corrected, never disconnected, and only what it sends once counts (rotation,
+sneak, sprint, swim and glide toggles, block actions). It moves nobody, begins no fall
+anew, costs no food, advances no break and is not relayed. BDS 1.26.51 answers a burst
+of 15 inputs at once; the limit is ours.
+
+`unastar_rules::movement::server` has a search for the inputs that carry a
+hostile client the farthest or highest (`attack.rs`), with hits, teleports,
+rockets, riptide throws and any lie: `cargo test -p unastar-rules --release -- --ignored --nocapture
+the_best_hostile_sequences` prints its table. No trust gives it more than judging
+alone, which takes a position within a tenth of a block as BDS does.
 
 Where the simulation does not know or not yet follow BDS's rule for a height
 (`Changes::unconfirmed`), the input is judged all the same, but the copy first

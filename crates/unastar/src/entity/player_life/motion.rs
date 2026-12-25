@@ -5,7 +5,9 @@
 //!   refused with the rules BDS applies: a sprint starts only while moving
 //!   forward without sneaking and a stop is refused while the player still
 //!   moves forward; a swim starts only in water; a glide only in the air
-//!   with an elytra in the chest slot and out of water. A swimmer that lets
+//!   with an elytra in the chest slot and out of water, where the server's copy of
+//!   the player starts it (`super::authority`): the player glides while that does.
+//!   A swimmer that lets
 //!   go stops swimming at once and sprinting a tick later. A refused toggle
 //!   is answered with the unchanged flag words and key 139, which also
 //!   travel with the swim's and the late sprint's stop. Accepted changes
@@ -36,12 +38,11 @@ use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::{ArmourInventory, GameMode, Hunger, PlayerState, Position};
 use crate::entity::systems::{BlockSource, LayeredBlocks};
 use crate::registry::block::LiquidKind;
+use crate::server::game::elytra::can_glide_with;
 use crate::server::game::hunger::ExhaustionValues;
 
 /// The squared distance one input must move the player for `MOVING`.
 pub const MOVING_DISTANCE_SQ: f64 = 0.001;
-/// The item a glide needs in the chest slot.
-const ELYTRA: &str = "minecraft:elytra";
 
 /// One accepted input's move.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -92,13 +93,22 @@ impl PlayerMoves {
     pub fn record(&mut self, step: Move, forward: bool, toggles: Toggles) {
         self.moves.push(step);
         self.forward = forward;
+        self.ask(toggles);
+    }
+
+    /// Record what an input asks for beside its move: with the next one that is
+    /// played, if it is not itself (`server::game::movement`).
+    pub fn ask(&mut self, toggles: Toggles) {
         let t = &mut self.toggles;
         t.start_sprint |= toggles.start_sprint;
         t.stop_sprint |= toggles.stop_sprint;
         t.start_swim |= toggles.start_swim;
         t.stop_swim |= toggles.stop_swim;
-        t.start_glide |= toggles.start_glide;
-        t.stop_glide |= toggles.stop_glide;
+        // The last word of a tick counts, as for the server's copy.
+        if toggles.start_glide || toggles.stop_glide {
+            t.start_glide = !toggles.stop_glide;
+            t.stop_glide = toggles.stop_glide;
+        }
     }
 }
 
@@ -136,14 +146,11 @@ fn in_water(world: &World, feet: DVec3) -> bool {
     false
 }
 
-/// Whether `player` wears an elytra.
-fn wears_elytra(world: &World, player: Entity) -> bool {
-    world.get::<ArmourInventory>(player).is_some_and(has_elytra)
-}
-
-/// Whether `armour` has an elytra in the chest slot: a glide may start.
-pub fn has_elytra(armour: &ArmourInventory) -> bool {
-    armour.chestplate().item_id() == ELYTRA
+/// Whether `player` wears an elytra it can start a glide with.
+fn may_glide(world: &World, player: Entity) -> bool {
+    world
+        .get::<ArmourInventory>(player)
+        .is_some_and(|armour| can_glide_with(armour.chestplate()))
 }
 
 /// The exhaustion of one move.
@@ -179,13 +186,14 @@ struct Outcome {
     refused: bool,
 }
 
-/// Apply one tick's toggles to `state` (see the module documentation).
+/// Apply one tick's toggles to `state` (see the module documentation). `glides` is
+/// whether the player does after them: whether the server's copy of it glides, which
+/// started and ended with the inputs that said so and ends where any glide does.
 fn toggle(
     state: &mut PlayerState,
     moves: &mut PlayerMoves,
     in_water: bool,
-    on_ground: bool,
-    elytra: bool,
+    glides: bool,
 ) -> Outcome {
     let mut out = Outcome::default();
     let t = std::mem::take(&mut moves.toggles);
@@ -227,18 +235,16 @@ fn toggle(
             out.refused = true;
         }
     }
-    if t.stop_glide && state.gliding {
-        state.gliding = false;
-        out.changed = true;
-    } else if t.start_glide && !state.gliding {
-        if !on_ground && !in_water && elytra {
-            state.gliding = true;
-            out.changed = true;
-        } else {
-            out.refused = true;
-        }
-    }
+    out.refused |= t.start_glide && !state.gliding && !glides;
+    out.changed |= state.gliding != glides;
+    state.gliding = glides;
     out
+}
+
+/// Whether `state` glides after `asked`, for a player without a copy (no world to
+/// simulate in).
+fn glides_as_asked(state: &PlayerState, asked: Toggles, can_start: bool) -> bool {
+    !asked.stop_glide && (state.gliding || (asked.start_glide && can_start))
 }
 
 /// System (exclusive, right after the movement system): settle every
@@ -267,7 +273,6 @@ pub fn settle_moves(
         if let Some(mut known) = world.get_mut::<InWater>(player) {
             known.set_if_neq(InWater(water));
         }
-        let elytra = wears_elytra(world, player);
         let Some(mut moves) = world.get_mut::<PlayerMoves>(player).map(|m| m.clone()) else {
             continue;
         };
@@ -284,7 +289,12 @@ pub fn settle_moves(
             continue;
         };
         let was_sprinting = state.sprinting;
-        let outcome = toggle(&mut state, &mut moves, water, on_ground, elytra);
+        let copy = world.get::<super::authority::PlayerMotion>(player);
+        let glides = copy.map(|motion| motion.body.gliding).unwrap_or_else(|| {
+            let can_start = !on_ground && !water && may_glide(world, player);
+            glides_as_asked(&state, moves.toggles, can_start)
+        });
+        let outcome = toggle(&mut state, &mut moves, water, glides);
         let sprinting = state.sprinting;
         if sprinting != was_sprinting
             && let Some(mut events) =
@@ -342,22 +352,22 @@ mod tests {
         let mut s = state();
         let mut still = PlayerMoves::default();
         still.toggles.start_sprint = true;
-        let out = toggle(&mut s, &mut still, false, true, false);
+        let out = toggle(&mut s, &mut still, false, false);
         assert!(out.refused && !s.sprinting);
 
         let mut forward = moving_forward();
         forward.toggles.start_sprint = true;
-        let out = toggle(&mut s, &mut forward, false, true, false);
+        let out = toggle(&mut s, &mut forward, false, false);
         assert!(out.changed && s.sprinting);
 
         // Letting go of the sprint key while still running: refused.
         forward.toggles.stop_sprint = true;
-        let out = toggle(&mut s, &mut forward, false, true, false);
+        let out = toggle(&mut s, &mut forward, false, false);
         assert!(out.refused && s.sprinting);
 
         forward.forward = false;
         forward.toggles.stop_sprint = true;
-        let out = toggle(&mut s, &mut forward, false, true, false);
+        let out = toggle(&mut s, &mut forward, false, false);
         assert!(out.changed && !out.refused && !s.sprinting);
     }
 
@@ -371,12 +381,45 @@ mod tests {
         let mut moves = PlayerMoves::default();
         moves.toggles.stop_sprint = true;
         moves.toggles.stop_swim = true;
-        let out = toggle(&mut s, &mut moves, true, false, false);
+        let out = toggle(&mut s, &mut moves, true, false);
         assert!(out.changed && out.refused && !s.swimming && s.sprinting);
-        let out = toggle(&mut s, &mut moves, true, false, false);
+        let out = toggle(&mut s, &mut moves, true, false);
         assert!(out.changed && out.refused && !s.sprinting);
-        let out = toggle(&mut s, &mut moves, true, false, false);
+        let out = toggle(&mut s, &mut moves, true, false);
         assert_eq!(out, Outcome::default());
+    }
+
+    /// A client that starts and stops a glide in one tick does what it said last,
+    /// as its copy does: neither glides without the other.
+    #[test]
+    fn the_last_glide_toggle_of_a_tick_counts() {
+        let start = Toggles {
+            start_glide: true,
+            ..Default::default()
+        };
+        let stop = Toggles {
+            stop_glide: true,
+            ..Default::default()
+        };
+        let both = Toggles {
+            start_glide: true,
+            ..stop
+        };
+        for (gliding, asked, glides) in [
+            (false, vec![start, stop], false),
+            (false, vec![both], false),
+            (true, vec![stop, start], true),
+            (true, vec![start, stop], false),
+        ] {
+            let mut s = PlayerState { gliding, ..state() };
+            let mut moves = moving_forward();
+            for toggles in asked.clone() {
+                moves.ask(toggles);
+            }
+            let now = glides_as_asked(&s, moves.toggles, true);
+            toggle(&mut s, &mut moves, false, now);
+            assert_eq!(s.gliding, glides, "{gliding}, {asked:?}");
+        }
     }
 
     #[test]
@@ -384,21 +427,30 @@ mod tests {
         let mut s = state();
         let mut moves = moving_forward();
         moves.toggles.start_swim = true;
-        assert!(toggle(&mut s, &mut moves, false, true, false).refused);
+        assert!(toggle(&mut s, &mut moves, false, false).refused);
         moves.toggles.start_sprint = true;
         moves.toggles.start_swim = true;
-        let out = toggle(&mut s, &mut moves, true, false, false);
+        let out = toggle(&mut s, &mut moves, true, false);
         assert!(out.changed && s.swimming && s.sprinting);
 
+        // It glides as its copy does, asked or not.
         let mut s = state();
         moves.toggles.start_glide = true;
-        assert!(toggle(&mut s, &mut moves, false, true, true).refused);
+        assert!(toggle(&mut s, &mut moves, false, false).refused);
         moves.toggles.start_glide = true;
-        assert!(toggle(&mut s, &mut moves, false, false, false).refused);
+        let out = toggle(&mut s, &mut moves, false, true);
+        assert!(out.changed && !out.refused && s.gliding);
         moves.toggles.start_glide = true;
-        assert!(toggle(&mut s, &mut moves, false, false, true).changed && s.gliding);
-        moves.toggles.stop_glide = true;
-        assert!(toggle(&mut s, &mut moves, false, true, true).changed && !s.gliding);
+        assert_eq!(toggle(&mut s, &mut moves, false, true), Outcome::default());
+        let out = toggle(&mut s, &mut moves, false, false);
+        assert!(out.changed && !out.refused && !s.gliding);
+        // Without a copy, as it asks: only where one can start.
+        let start = Toggles {
+            start_glide: true,
+            ..Default::default()
+        };
+        assert!(!glides_as_asked(&s, start, false));
+        assert!(glides_as_asked(&s, start, true));
     }
 
     #[test]

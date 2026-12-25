@@ -24,12 +24,19 @@ impl TickCounter {
 #[derive(Resource, Default, Debug)]
 pub struct RealTime {
     now: std::time::Duration,
+    /// Of the tick before.
+    before: std::time::Duration,
     measured: Option<std::time::Duration>,
 }
 
 impl RealTime {
     pub fn now(&self) -> std::time::Duration {
         self.now
+    }
+
+    /// The time since the tick before.
+    pub fn passed(&self) -> std::time::Duration {
+        self.now.saturating_sub(self.before)
     }
 
     /// The server loop's clock, for the tick that follows.
@@ -41,6 +48,7 @@ impl RealTime {
     /// after the last one where nobody measures (tests that call ticks
     /// themselves).
     pub fn pass(&mut self) {
+        self.before = self.now;
         self.now = match self.measured.take() {
             Some(measured) => measured.max(self.now),
             None => self.now + std::time::Duration::from_millis(50),
