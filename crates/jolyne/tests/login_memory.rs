@@ -116,7 +116,7 @@ fn client_data(fields: serde_json::Value) -> String {
 /// Pixels as base64, varied enough to look like an image.
 fn pixels(width: usize, height: usize) -> String {
     let bytes: Vec<u8> = (0..width * height * 4)
-        .map(|at| (at * 31 >> 3) as u8)
+        .map(|at| ((at * 31) >> 3) as u8)
         .collect();
     STANDARD.encode(bytes)
 }
