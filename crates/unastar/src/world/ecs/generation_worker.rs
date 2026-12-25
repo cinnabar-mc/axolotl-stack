@@ -264,7 +264,7 @@ impl ChunkGenerationWorker {
                 bounds,
             } = &req.source;
             let result = (|| {
-                if let Some(provider) = req.provider
+                if let Some(provider) = &req.provider
                     && let Some(mut column) =
                         runtime.block_on(provider.load_column(pos, *dimension))?
                 {
@@ -278,7 +278,15 @@ impl ChunkGenerationWorker {
                         "chunk {pos:?}: native Bedrock adaptation failed: {error}"
                     ))
                 })?;
-                Ok((ChunkColumn::new(chunk), false))
+                let mut column = ChunkColumn::new(chunk);
+                if let Some(provider) = &req.provider {
+                    runtime.block_on(crate::storage::people(
+                        &mut column,
+                        &**provider,
+                        *dimension,
+                    ))?;
+                }
+                Ok((column, false))
             })();
             let _ = req.response_tx.send(result);
         }
