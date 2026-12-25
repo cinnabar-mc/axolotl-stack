@@ -270,7 +270,7 @@ has asked what a creative player gets who picks the placed block. 526 item rows 
 - **Set up:** the glass pool of `tadpole` and `drowned`, 16 x 16 and 8 deep, with a shore on one side.
 - **Do:** each water mob alone, 1,200 ticks, four times; ten cod, salmon and tropical fish together; a player beside, swimming and walking in; each on land until it dies. Pufferfish with a player, a cow, a spectator.
   Squids hurt. Guardians and elders with a player at 3, 8, 14 and 16 blocks, behind glass, on each difficulty, in armour; hit by hand while they swim and rest. Nautiluses tempted and hit. Dolphins with a boat, an item, a
-  cod from the hand, no air. Axolotls hunting, hurt below half health 100 times, in rain and in snowfall (does it keep them wet?). Turtles with a home 40 blocks away, eggs at 21,000 to 22,000 on the clock. Frogs with slimes and magma cubes, lily pads, frog spawn.
+  cod from the hand, no air. A drowned below a player on a one-block pillar at the surface, four times: a player that stays (put back every tick) and one that its hits move, the player's place each tick. Axolotls hunting, hurt below half health 100 times, in rain and in snowfall (does it keep them wet?). Turtles with a home 40 blocks away, eggs at 21,000 to 22,000 on the clock. Frogs with slimes and magma cubes, lily pads, frog spawn.
 - **Record:** as `mob_fixture.py tracked`: position, pitch, velocity, flags, target; hurt events; sounds.
 - **Settles:** the rows of these mobs that are provisional after Java Edition or the wiki.
 - **Client:** can do it, but for riding a nautilus (M10).
