@@ -142,3 +142,16 @@ its spot every five ticks.
   so the share of dodged arrows gives the number of tries: 24 posts, 166 of 300 dodged, 63 tries (95 %
   range 54 to 74); 96 posts, 171 of 179, 63 (50 to 77). 32 would dodge 33 % and 79 %, 128 would dodge
   80 % and over 99 %. As ours.
+- **How often it teleports by itself depends on brightness, block light included, and on the open sky; the
+  time of day alone does not count.** Teleports from its own spot, 2,000 ticks a case, against a model
+  without a fitted number (its random timer, 1 in 300 ticks, plus the chance the component names):
+
+  | Where it stands | Chance a tick on top of the timer | Noon | Midnight |
+  |---|---|---|---|
+  | bright, open sky | `light_teleport_chance`, 0.05 | 57 and 59, expected 65 and 69 (with and without light blocks) | 65, expected 57 (light blocks) |
+  | dark | `dark_teleport_chance`, 0.01 | 17, expected 22 (roofed) | 28 and 24, expected 22 and 22 (open and roofed) |
+  | bright, under a roof | none | 8, expected 6 (light blocks) | 6, expected 6 (light blocks) |
+
+  All eight together: chi-square 7.4. Ours takes sky light by day alone for the high chance and rolls the low
+  one everywhere else (chi-square 210): it teleports too rarely on a torch-lit surface at night and too often
+  in lit rooms. Only light 15 and light 0 were tried, so the brightness where it changes is not measured.
