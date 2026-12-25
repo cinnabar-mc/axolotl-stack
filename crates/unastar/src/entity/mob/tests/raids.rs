@@ -22,8 +22,10 @@ use super::rabbit::field;
 use super::raiders::{GROUND, hit, still, tough_player, without};
 use super::villager::{UNSKILLED, look, put, put_bed, villager};
 use crate::ecs::resources::TickCounter;
+use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::{
-    ActiveEffect, EffectType, Effects, GameMode, Health, PlayerUuid, Position,
+    ActiveEffect, EffectType, Effects, GameMode, Health, Player, PlayerUuid, Position, Rotation,
+    RuntimeEntityId,
 };
 use crate::entity::effects;
 use crate::entity::mob::ai::MobBrain;
@@ -283,6 +285,112 @@ fn a_village_that_beats_every_wave_has_a_hero() {
     assert_eq!(&*bar[0].name, "%raid.name");
     assert_eq!(&*bar.last().unwrap().name, "%raid.name - %raid.victory");
     assert!(bar.iter().any(|bar| bar.health_percent == 1.0));
+}
+
+/// Who was sent the bar at each of 44 places BDS 1.26.51 put a player at
+/// (`raid_watchers.json`, two sessions). Its village had its middle 11 blocks west of
+/// the bell the places count from.
+#[test]
+fn the_bar_reaches_as_far_as_on_bds() {
+    use serde_json::Value;
+    let recording: Value = serde_json::from_str(include_str!(
+        "../../../../../unastar-data/data/measured/technical/raid_watchers.json"
+    ))
+    .unwrap();
+    let (mut a, village, _) = village(86, GameMode::Creative);
+    assert!(begin(a.world(), BED));
+    let villages = a.world().resource::<Villages>();
+    let middle = villages.get(village).unwrap().bounds().centre();
+    let mut ours = std::collections::BTreeMap::new();
+    for session in recording["cases"]["raid: watchers"]["only"]
+        .as_array()
+        .unwrap()
+    {
+        let row = session.as_array().unwrap().iter();
+        let mut row = row.filter(|row| row[1] == "bars sent to the walker at");
+        let places = row.next().unwrap()[2].as_object().unwrap();
+        assert_eq!(places.len(), 44);
+        for (place, bars) in places {
+            let reached = *ours.entry(place.clone()).or_insert_with(|| {
+                let axes: Vec<i32> = place.split(' ').map(|axis| axis.parse().unwrap()).collect();
+                let block = middle + IVec3::new(axes[0] + 11, axes[1], axes[2]);
+                a.move_player(block.as_dvec3() + DVec3::new(0.5, 0.0, 0.5));
+                // No wave comes meanwhile.
+                let mut raids = a.world().resource_mut::<Raids>();
+                let raid = raids.on_mut(village).unwrap();
+                raid.phase = Phase::Gathering { left: 300, of: 300 };
+                a.packets();
+                a.ticks(20);
+                let bars = a.packets().into_iter();
+                bars.filter(|packet| matches!(packet, McpePacketData::BossEventPacket(_)))
+                    .count()
+            });
+            assert_eq!(reached, usize::from(bars.as_u64().unwrap() > 0), "{place}");
+        }
+    }
+}
+
+/// Of five players BDS 1.26.51 made the two heroes who had killed a raider, one of
+/// them with a single kill from 100 blocks away; who hit one or stood by got nothing
+/// (`raid_heroes.json`, two sessions).
+#[test]
+fn who_killed_a_raider_is_a_hero() {
+    use serde_json::Value;
+    let recording: Value = serde_json::from_str(include_str!(
+        "../../../../../unastar-data/data/measured/technical/raid_heroes.json"
+    ))
+    .unwrap();
+    let (mut a, village, _) = village(87, GameMode::Survival);
+    let killer = tough_player(&mut a);
+    a.world()
+        .entity_mut(killer)
+        .insert(PlayerUuid(Uuid::from_u128(1)));
+    a.world().insert_resource(Difficulty::Easy);
+    let mut player = |number: u128, away: f64| {
+        a.world()
+            .spawn((
+                Player,
+                PlayerUuid(Uuid::from_u128(number)),
+                Position(GROUND + DVec3::new(away, PLAYER_EYE_HEIGHT, 0.0)),
+                Rotation::default(),
+                GameMode::Survival,
+                Health::new(10_000.0),
+                RuntimeEntityId(number as i64),
+            ))
+            .id()
+    };
+    let (far, hitter, beside) = (player(1002, 100.0), player(1003, 3.0), player(1004, 5.0));
+    assert!(begin(a.world(), BED));
+    for wave in 0..3 {
+        let raiders = next_wave(&mut a, village);
+        for (index, &raider) in raiders.iter().enumerate() {
+            let cause = ActorDamageCause::EntityAttack;
+            hurt_mob(a.world(), raider, hit(1.0, cause, Some(hitter)));
+            let by = if (wave, index) == (0, 0) { far } else { killer };
+            hurt_mob(a.world(), raider, hit(10_000.0, cause, Some(by)));
+        }
+        a.ticks(u64::from(QUIET_TICKS) + 1);
+    }
+    let hero = effect("village_hero");
+    let mut is_hero = |player: Entity| {
+        let effects = a.world().get::<Effects>(player);
+        effects.is_some_and(|effects| effects.has(hero))
+    };
+    for session in recording["cases"]["watchers"]["only"].as_array().unwrap() {
+        for (name, player) in [
+            ("effects", killer),
+            ("effects of FarOne", far),
+            ("effects of Hitter", hitter),
+            ("effects of Beside", beside),
+        ] {
+            let mut rows = session.as_array().unwrap().iter();
+            let theirs = rows.any(|row| {
+                let mut effects = row[2].as_array().into_iter().flatten();
+                row[1] == name && effects.any(|effect| effect == "village_hero 0")
+            });
+            assert_eq!(is_hero(player), theirs, "{name}");
+        }
+    }
 }
 
 /// Unload `mob` with its chunk, whose blocks are there again at once; its record.
