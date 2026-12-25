@@ -449,14 +449,20 @@ fn identifiers(value: &Value, out: &mut BTreeSet<String>) {
         }
         Value::Array(items) => items.iter().for_each(|item| identifiers(item, out)),
         Value::Object(map) => match map.get("name").and_then(Value::as_str) {
-            // The one block the 1.26.51 features still name as before the flattening.
-            Some("minecraft:tallgrass") => {
-                let fern = value["states"]["tall_grass_type"] == "fern";
-                let name = if fern { "fern" } else { "short_grass" };
-                out.insert(format!("minecraft:{name}"));
-            }
             Some(name) => {
-                out.insert(name.to_owned());
+                // The 1.26.51 features still name two blocks as before the
+                // flattening, when a state said which block it is.
+                let variant = |state: &str| value["states"][state].as_str();
+                out.insert(match name {
+                    "minecraft:tallgrass" if variant("tall_grass_type") == Some("fern") => {
+                        "minecraft:fern".to_owned()
+                    }
+                    "minecraft:tallgrass" => "minecraft:short_grass".to_owned(),
+                    "minecraft:stone" => {
+                        format!("minecraft:{}", variant("stone_type").unwrap_or("stone"))
+                    }
+                    name => name.to_owned(),
+                });
             }
             None => map.values().for_each(|item| identifiers(item, out)),
         },
@@ -868,9 +874,10 @@ fn jungle_trees_carry_cocoa_that_faces_the_trunk() {
     });
 }
 
-/// `beehive_feature` asks for leaves above, a log (for mangroves
-/// `mangrove_roots`, not their logs) on one side and air to the south, where
-/// the nest opens.
+/// `beehive_feature` asks for leaves above and for two of four things around
+/// the nest: a log (for mangroves `mangrove_roots`, not their logs) to the west,
+/// north or east, and air to the south, where the nest opens. A nest between two
+/// branches of a fancy oak may therefore open against a third log.
 #[test]
 fn bee_nests_hang_under_the_leaves_and_open_south() {
     on_a_big_stack(|| {
@@ -893,9 +900,11 @@ fn bee_nests_hang_under_the_leaves_and_open_south() {
                     nests += 1;
                     assert_eq!(direction(nest), 0);
                     assert!(at(x, y + 1, z).ends_with("_leaves"), "{}", at(x, y + 1, z));
-                    assert_eq!(at(x, y, z + 1), "minecraft:air");
-                    let sides = [at(x - 1, y, z), at(x + 1, y, z), at(x, y, z - 1)];
-                    assert!(sides.contains(&beside.as_str()), "{feature}: {sides:?}");
+                    let logs = [at(x - 1, y, z), at(x + 1, y, z), at(x, y, z - 1)];
+                    let south = at(x, y, z + 1);
+                    let attached = logs.iter().filter(|side| **side == beside).count()
+                        + usize::from(south == "minecraft:air");
+                    assert!(attached >= 2, "{feature}: {logs:?}, south {south}");
                 }
             }
             println!("{feature}: {nests} nests in {grown} trees");

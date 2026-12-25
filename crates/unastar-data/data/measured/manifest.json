@@ -1,6 +1,69 @@
 {
  "bds_version": "1.26.51",
  "families": {
+  "armor_causes": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "armor_causes.json",
+     "rows": 36,
+     "sha256": "25753a2d116a747ac14952a7659d5e735c07e32c260e8e466ba82aba4b223e21"
+    }
+   ],
+   "harness": "tools/bds-sweep (sweep.py armor-causes, endstone-sweep plugin) at 1a17ac57434e9714cb52affe2cb416eb19ba871f",
+   "method": "sweep.py armor-causes (tools/bds-sweep/armor.py): the survival player (2000 health, no regeneration, normal difficulty) takes `/damage <player> 40 <cause>` twice per set worn: nothing, four unbreakable diamond pieces, and the same with a level 4 enchantment on each piece (feather falling on the boots only); for some causes also the helmet alone and the set without it. The slots are emptied before each set. `dealt` is the damage of the server's hurt event, the same for both hits and, to a point, the health lost; null: BDS refuses the command for this cause.",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "g-causes-5",
+     "items": 36,
+     "runs": [
+      {
+       "items": 36,
+       "seconds": 86.2,
+       "started": "20261225T035856Z",
+       "status": "done"
+      }
+     ]
+    },
+    {
+     "dir": "g-causes-6",
+     "items": 126,
+     "runs": [
+      {
+       "items": 126,
+       "seconds": 249.8,
+       "started": "20261225T040140Z",
+       "status": "done"
+      }
+     ]
+    },
+    {
+     "dir": "g-causes-7",
+     "items": 126,
+     "runs": [
+      {
+       "items": 126,
+       "seconds": 257.8,
+       "started": "20261225T040551Z",
+       "status": "done"
+      }
+     ]
+    },
+    {
+     "dir": "g-causes-8",
+     "items": 18,
+     "runs": [
+      {
+       "items": 18,
+       "seconds": 51.3,
+       "started": "20261225T041109Z",
+       "status": "done"
+      }
+     ]
+    }
+   ]
+  },
   "armor_slots": {
    "bds_version": "1.26.51",
    "files": [
@@ -6188,6 +6251,11 @@
      "sha256": "c54ef972d29c5ff052519d8b274d65de98d0ef7108786fc4beffc488c7b2348c"
     },
     {
+     "path": "block_updates/tile_drops.json",
+     "rows": 28,
+     "sha256": "f73f903f402833ddb32efe1034b70be76dba4fce8b808ec35e93e6ea1d47490b"
+    },
+    {
      "path": "block_updates/wall_above.json",
      "rows": 1396,
      "sha256": "fd2778cfd60318369c6870ebc1a938ada27a378f6c76fdc18ed10f16719e3063"
@@ -6198,8 +6266,8 @@
      "sha256": "21aaf072a371c26edb231ac5dbb4392232450f7d8d6e0f78b7e3a11271b48fb3"
     }
    ],
-   "harness": "tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at 343b0c5d60e0b4892db053447ab74c4e1998fba7; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at 343b0c5d60e0b4892db053447ab74c4e1998fba7; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at 343b0c5d60e0b4892db053447ab74c4e1998fba7; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at e19a52c8685d1c2e414471576ab960f421669362; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at 9521761a1a33fb0503921cd310efb2d217484102",
-   "method": "block scenarios (tools/bds-sweep/scenarios.py) run by the endstone-sweep `scenarios` job on a superflat world with random ticks off: blocks set through the Endstone block API with or without the block update a placement triggers, read back after the stated wait; see each file's `method`",
+   "harness": "tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at 343b0c5d60e0b4892db053447ab74c4e1998fba7; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at 343b0c5d60e0b4892db053447ab74c4e1998fba7; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at 343b0c5d60e0b4892db053447ab74c4e1998fba7; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at e19a52c8685d1c2e414471576ab960f421669362; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at 9521761a1a33fb0503921cd310efb2d217484102; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at cf58ddceac3f772abb47b91d843f9878250a53a1; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at d9099d932305889ca33d8e20ccc690cd0f5c0b35",
+   "method": "block scenarios (tools/bds-sweep/scenarios.py) run by the endstone-sweep `scenarios` job on a superflat world with random ticks off: blocks set through the Endstone block API with or without the block update a placement triggers, read back after the stated wait; see each file's `method` // sweep.py scenarios --family tile_drops and --family tile_drops_blast (tools/bds-sweep/tile_drops.py): each case with `doTileDrops` on and off, three times. `items` that lay in the cell at the end (the player picks up some of what it mines), `item_actors` the most stacks seen at one time, `orbs` whether an experience orb was seen in it, `silverfish` how many were there at the end, `gone` how many of the watched blocks had changed. The orb of the one `control_break` that has one is not the stone's: it is an actor of the ore a command destroyed six blocks away in the same wave, and rolled over.",
    "source": "bds_sweep",
    "sweeps": [
     {
@@ -6297,6 +6365,30 @@
        "status": "done"
       }
      ]
+    },
+    {
+     "dir": "g-tiledrops-3",
+     "items": 60,
+     "runs": [
+      {
+       "items": 60,
+       "seconds": 122.5,
+       "started": "20261225T034156Z",
+       "status": "done"
+      }
+     ]
+    },
+    {
+     "dir": "g-tiledrops-4",
+     "items": 6,
+     "runs": [
+      {
+       "items": 6,
+       "seconds": 31.8,
+       "started": "20261225T034717Z",
+       "status": "done"
+      }
+     ]
     }
    ]
   },
@@ -6342,6 +6434,16 @@
   "explosions": {
    "bds_version": "1.26.51",
    "files": [
+    {
+     "path": "explosions/creeper_hits.json",
+     "rows": 72,
+     "sha256": "301c131f3495adb66656944412cf4ad3ac67b63088bb611b2f4126cbd913d680"
+    },
+    {
+     "path": "explosions/creeper_player.json",
+     "rows": 40,
+     "sha256": "6f8a0aa1f3de116d38406a2ea1bb90c4430cb55398ad6a6c8cc9a9b3dc53207d"
+    },
     {
      "path": "explosions/tnt_actors.json",
      "rows": 34,
@@ -6418,7 +6520,7 @@
      "sha256": "c0db8c171338c20d6c5408384b1240037453f553208c87a7ef69db7bd61e810d"
     }
    ],
-   "harness": "tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at a55afb127305c9b3805cb7c138564239a9cedd91; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at a55afb127305c9b3805cb7c138564239a9cedd91; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at a55afb127305c9b3805cb7c138564239a9cedd91; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at a55afb127305c9b3805cb7c138564239a9cedd91; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at a55afb127305c9b3805cb7c138564239a9cedd91; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at d87c689e42c98d9f396f021c835aab33dff2d73a; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at e8e158763d3cd54f3922b2c4b45d5b844e66cb49; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at dbda95a42154ef09b6e3287d3a20894660f222d6; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at dbda95a42154ef09b6e3287d3a20894660f222d6",
+   "harness": "tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at a55afb127305c9b3805cb7c138564239a9cedd91; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at a55afb127305c9b3805cb7c138564239a9cedd91; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at a55afb127305c9b3805cb7c138564239a9cedd91; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at a55afb127305c9b3805cb7c138564239a9cedd91; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at a55afb127305c9b3805cb7c138564239a9cedd91; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at d87c689e42c98d9f396f021c835aab33dff2d73a; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at e8e158763d3cd54f3922b2c4b45d5b844e66cb49; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at dbda95a42154ef09b6e3287d3a20894660f222d6; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at dbda95a42154ef09b6e3287d3a20894660f222d6; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at c9771ace9d77a4955306d1d4236f42d53553d11b; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at c9771ace9d77a4955306d1d4236f42d53553d11b; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at d508eccb50ef241adf1f55b895585e1fab265192; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at d9099d932305889ca33d8e20ccc690cd0f5c0b35",
    "method": "round-2 TNT families: sweep.py scenarios --family <family> (tools/bds-sweep/tnt.py, round 2): cells 16 blocks apart on the superflat grass, a TNT at the cell origin primed by a redstone block (or lit by the scripted player), targets held still with Slowness 255 and Health Boost; per cell the explosions BDS reported (`tick` from the timeline start, `pos` the exploding actor's feet or the exploding block, `blocks` the cells it removes in BDS's order, air included), every damage event in the cell (`damage` before armour, `cause`, the `attacker` and the `damaging` actor), every knockback (`knockback`: the velocity change), and for each target its feet the tick before the explosion and its position change over the tick after (`moved`). Offsets are relative to the cell origin.",
    "source": "bds_sweep",
    "sweeps": [
@@ -6553,6 +6655,30 @@
        "status": "done"
       }
      ]
+    },
+    {
+     "dir": "g-creeper-1",
+     "items": 72,
+     "runs": [
+      {
+       "items": 72,
+       "seconds": 36.8,
+       "started": "20261225T003223Z",
+       "status": "done"
+      }
+     ]
+    },
+    {
+     "dir": "g-creeper-2",
+     "items": 40,
+     "runs": [
+      {
+       "items": 40,
+       "seconds": 140.0,
+       "started": "20261225T003300Z",
+       "status": "done"
+      }
+     ]
     }
    ]
   },
@@ -6595,10 +6721,15 @@
      "path": "infested/infested_break.json",
      "rows": 20,
      "sha256": "d44e1f15b15f41401150d42125cb69da8cead102a2bf884bb4c70f1ae602f2cc"
+    },
+    {
+     "path": "infested/infested_release.json",
+     "rows": 81,
+     "sha256": "a1b5b2daed458a68b5c96dcc2068a28183a038a4d1baf41fb3872a22bb5da571"
     }
    ],
-   "harness": "tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at 25eefa4a20c6b80c1cc8705f819182708917ed33",
-   "method": "circuits replayed tick by tick: sweep.py scenarios --family <redstone family> (tools/bds-sweep/circuits.py): each circuit is built in a cell of its own with block updates (`build`), left `wait` ticks, then run for a `timeline` of N server ticks in which `events` ([tick, event]) are applied at their tick and every `watch` offset is read once per tick after them. `trace` lists [tick, watch index, block, states] for the first read and every change. `witness` is the tick (2 or 3) at which a dust beside a redstone block set at tick 0 outside the cells lit in the same wave: BDS works redstone every other tick, and an update shows at the reads whose tick has the parity of `witness`. Offsets are relative to the cell origin on the superflat grass (the floor is y=-1); `minecraft:` is left out of block names. Round 4 rows also keep `items` (the item actors that ended in the cell, [item, data, count]) and `actors` (for timelines with an actor box: [tick, [[id, type, dx, dy, dz, vx, vy, vz, health], ...]] whenever the actors in the cell changed; positions relative to the cell origin).",
+   "harness": "tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at 25eefa4a20c6b80c1cc8705f819182708917ed33; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at f050adb8eff3ea1b1c4576b93af9c1120569468e; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at b03ef1ca3d7dab2a69b63bc6b82c84c4b7e7352b",
+   "method": "circuits replayed tick by tick: sweep.py scenarios --family <redstone family> (tools/bds-sweep/circuits.py): each circuit is built in a cell of its own with block updates (`build`), left `wait` ticks, then run for a `timeline` of N server ticks in which `events` ([tick, event]) are applied at their tick and every `watch` offset is read once per tick after them. `trace` lists [tick, watch index, block, states] for the first read and every change. `witness` is the tick (2 or 3) at which a dust beside a redstone block set at tick 0 outside the cells lit in the same wave: BDS works redstone every other tick, and an update shows at the reads whose tick has the parity of `witness`. Offsets are relative to the cell origin on the superflat grass (the floor is y=-1); `minecraft:` is left out of block names. Round 4 rows also keep `items` (the item actors that ended in the cell, [item, data, count]) and `actors` (for timelines with an actor box: [tick, [[id, type, dx, dy, dz, vx, vy, vz, health], ...]] whenever the actors in the cell changed; positions relative to the cell origin). // sweep.py scenarios --family infested_creative,infested_destroy and --family infested_blast (tools/bds-sweep/infested.py): infested blocks removed by the scripted player, by a command with or without `destroy`, or by a TNT or creeper beside eight of them, with every actor near them read every tick. One row per way, block, difficulty and rules: `gone` infested blocks removed over `trials` runs, `silverfish` that came out of them, all in the tick the block went and all with full health (8). `spots` (first row only): per silverfish let out by a command, the block and where the silverfish stood in it on its first tick. It starts on the block's lowest corner, inside the block that is still there, and is pushed out of it by its half width along x or z, whichever overlap is the smaller in single precision, x when they are equal. // sweep.py scenarios --family infested_creative,infested_destroy and --family infested_blast (tools/bds-sweep/infested.py): infested blocks removed by the scripted player, by a command with or without `destroy`, or by a TNT or creeper beside eight of them, with every actor near them read every tick. One row per way, block, difficulty and rules: `gone` infested blocks removed over `trials` runs, `silverfish` that came out of them, all in the tick the block went and all with full health (8). `spots` (first row only): per silverfish let out by a command, the block and where the silverfish stood in it on its first tick. Every spot is where a silverfish ends up that starts on the block's lowest corner, inside the block that is still there, and is pushed out of it by its half width along x or z, whichever overlap is the smaller in single precision, x when they are equal.",
    "source": "bds_sweep",
    "sweeps": [
     {
@@ -6609,6 +6740,30 @@
        "items": 20,
        "seconds": 190.9,
        "started": "20261112T223129Z",
+       "status": "done"
+      }
+     ]
+    },
+    {
+     "dir": "g-infested-1",
+     "items": 173,
+     "runs": [
+      {
+       "items": 173,
+       "seconds": 103.3,
+       "started": "20261225T002615Z",
+       "status": "done"
+      }
+     ]
+    },
+    {
+     "dir": "g-infested-2",
+     "items": 36,
+     "runs": [
+      {
+       "items": 36,
+       "seconds": 38.0,
+       "started": "20261225T002818Z",
        "status": "done"
       }
      ]
@@ -6667,6 +6822,130 @@
     }
    ]
   },
+  "light": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "light/crops.json",
+     "rows": 70,
+     "sha256": "d48c1377b33d69d40ed6aea35c0ac96ed6a4fa9c8a3ef0a53d463daf6b65ebcc"
+    },
+    {
+     "path": "light/emitters.json",
+     "rows": 6,
+     "sha256": "87f534a0cdbb95a9105b650303087dce9b630e070bf8b6d0874121e71d85bf55"
+    },
+    {
+     "path": "light/grass.json",
+     "rows": 15,
+     "sha256": "ed90a3474a2be8bd2bb85ec122bdfb14d0ce967d7f0f7f15fb8e958ef71a7908"
+    },
+    {
+     "path": "light/ice.json",
+     "rows": 24,
+     "sha256": "be73d67bfebe5f2ba284fb422c7a8c5aebc63269bd693315245ff2c9ae5cc2a8"
+    },
+    {
+     "path": "light/open.json",
+     "rows": 6,
+     "sha256": "8b1559928d06d7ab1d7f6fb5d538f209bf933cb6cf21359c21fb7461cb141ade"
+    },
+    {
+     "path": "light/spawns.json",
+     "rows": 15,
+     "sha256": "ae85e04a0d59db64ee95481ff765099709e7af20a9963f0b41807a3f49763a80"
+    }
+   ],
+   "harness": "tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at 9f23104c6656a65a61bf921eacecd4a9cc6e7426; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at a01f1b8f338d404fc5ceb96bfab942b43189b969; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at e1bb1f72555266d79e9aa6cd494255ae3129bdad; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at d9099d932305889ca33d8e20ccc690cd0f5c0b35",
+   "method": "sweep.py scenarios --family light_* (tools/bds-sweep/light.py) at midnight, `randomtickspeed` 128 for 1200 ticks, every cell sealed in stone, four cells a case; sweep.py scenarios --family light_open (tools/bds-sweep/light.py): `randomtickspeed` 128 for 1200 ticks under the open sky with the time of day held at the one each row names, eight cells a case; sweep.py light-spawn (tools/bds-sweep/light.py): the creative player stands still at the origin of the superflat world at midnight on normal; a layer of light blocks three blocks over the floor of every loaded chunk gives every floor cell the block light `feet` (null: no light blocks; 0: the layer at level 3, its light ending above the floor), `roof` covers it all with stone seven blocks up; every monster is recorded and removed the moment it appears. `monsters` and `kinds` count those on the floor; `on_roof` those that spawned on top of the roof, under the night sky, where the light blocks do not reach.",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "g-light-1",
+     "items": 280,
+     "runs": [
+      {
+       "items": 280,
+       "seconds": 313.0,
+       "started": "20261225T004429Z",
+       "status": "done"
+      }
+     ]
+    },
+    {
+     "dir": "g-light-2",
+     "items": 92,
+     "runs": [
+      {
+       "items": 92,
+       "seconds": 198.4,
+       "started": "20261225T004943Z",
+       "status": "done"
+      }
+     ]
+    },
+    {
+     "dir": "g-light-3",
+     "items": 96,
+     "runs": [
+      {
+       "items": 96,
+       "seconds": 144.3,
+       "started": "20261225T031532Z",
+       "status": "done"
+      }
+     ]
+    },
+    {
+     "dir": "g-light-4",
+     "items": 72,
+     "runs": [
+      {
+       "items": 72,
+       "seconds": 433.1,
+       "started": "20261225T033142Z",
+       "status": "done"
+      }
+     ]
+    },
+    {
+     "dir": "g-spawn-5",
+     "items": 7,
+     "runs": [
+      {
+       "items": 7,
+       "seconds": 346.6,
+       "started": "20261225T011304Z",
+       "status": "done"
+      }
+     ]
+    },
+    {
+     "dir": "g-spawn-6",
+     "items": 5,
+     "runs": [
+      {
+       "items": 5,
+       "seconds": 247.5,
+       "started": "20261225T011852Z",
+       "status": "done"
+      }
+     ]
+    },
+    {
+     "dir": "g-spawn-7",
+     "items": 3,
+     "runs": [
+      {
+       "items": 3,
+       "seconds": 149.4,
+       "started": "20261225T033856Z",
+       "status": "done"
+      }
+     ]
+    }
+   ]
+  },
   "liquids": {
    "bds_version": "1.26.51",
    "files": [
@@ -6709,10 +6988,40 @@
      "path": "liquids/liquids_pilot.json",
      "rows": 23,
      "sha256": "cfd70a817138d9d4369b25c4cbd4fa6a93f63469f85c0830f331e2709dd80bd8"
+    },
+    {
+     "path": "liquids/liquids_powder_click.json",
+     "rows": 11,
+     "sha256": "2bd5920e0bb77feae64bb79894b4368216da87313d30594815ba9ffa779b38fc"
+    },
+    {
+     "path": "liquids/liquids_powder_flow.json",
+     "rows": 9,
+     "sha256": "48aaef52ebdb4fac384b21059c3061ccfbfe51b35078ac4522e1d6e821e930ea"
+    },
+    {
+     "path": "liquids/liquids_powder_land.json",
+     "rows": 11,
+     "sha256": "dc36ef9e2d4c412567bad3bd2e60259926b98ce14d6c538b93a428672a4b235a"
+    },
+    {
+     "path": "liquids/liquids_powder_place.json",
+     "rows": 42,
+     "sha256": "8d60ada64d33b5e6d7a6f1f1528ffde50e467e1c50154b9a64d8fb04a889c697"
+    },
+    {
+     "path": "liquids/liquids_powder_sealed.json",
+     "rows": 13,
+     "sha256": "34deaf54d3b5cbaf9d16af66954ac2951a3c6f266b5465b03df5ca5e95565397"
+    },
+    {
+     "path": "liquids/liquids_powder_sink.json",
+     "rows": 22,
+     "sha256": "5586f853fbe6c90b12fef2a4c1aeda10eaaa7b0c68d44ea112a030469b9daa60"
     }
    ],
-   "harness": "tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at 3062a24422bc3e70591e25990866088dc32535a6",
-   "method": "liquid flow replayed tick by tick: sweep.py scenarios --family <liquid family> (tools/bds-sweep/liquids.py): each cell is laid out on the superflat floor (the floor at y=-1) at `base`; `steps` are the job steps (offsets from `base`; `start` sets a liquid without a block update and a stone on it with one, since BDS leaves a liquid set by a command still until a neighbour changes); in a `timeline` every `watch` position is read once per tick after the tick's events and `trace` keeps [tick, index, block, states] for the first read and each change (the read at tick t shows the world after game tick t - 1). `packets` are the UpdateBlock (`block`) and UpdateSubChunkBlocks (`subchunk`) packets the scripted player was sent in each tick, per entry [dx, dy, dz, layer, flags, block, states] relative to `base`, in packet and entry order.",
+   "harness": "tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at 3062a24422bc3e70591e25990866088dc32535a6; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at f050adb8eff3ea1b1c4576b93af9c1120569468e; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at b03ef1ca3d7dab2a69b63bc6b82c84c4b7e7352b",
+   "method": "liquid flow replayed tick by tick: sweep.py scenarios --family <liquid family> (tools/bds-sweep/liquids.py): each cell is laid out on the superflat floor (the floor at y=-1) at `base`; `steps` are the job steps (offsets from `base`; `start` sets a liquid without a block update and a stone on it with one, since BDS leaves a liquid set by a command still until a neighbour changes); in a `timeline` every `watch` position is read once per tick after the tick's events and `trace` keeps [tick, index, block, states] for the first read and each change (the read at tick t shows the world after game tick t - 1). `packets` are the UpdateBlock (`block`) and UpdateSubChunkBlocks (`subchunk`) packets the scripted player was sent in each tick, per entry [dx, dy, dz, layer, flags, block, states] relative to `base`, in packet and entry order. // concrete powder: sweep.py scenarios --family <liquid family> (tools/bds-sweep/powder.py): each cell is laid out on the superflat floor (the floor at y=-1) at `base`; `steps` are the job steps (offsets from `base`; `start` sets a liquid without a block update and a stone on it with one, since BDS leaves a liquid set by a command still until a neighbour changes); in a `timeline` every `watch` position is read once per tick after the tick's events and `trace` keeps [tick, index, block, states] for the first read and each change (the read at tick t shows the world after game tick t - 1). `packets` are the UpdateBlock (`block`) and UpdateSubChunkBlocks (`subchunk`) packets the scripted player was sent in each tick, per entry [dx, dy, dz, layer, flags, block, states] relative to `base`, in packet and entry order. `repeats` is how often the cell came out exactly so: equal repeats are kept once (the `base` of the first).",
    "source": "bds_sweep",
    "sweeps": [
     {
@@ -6834,6 +7143,42 @@
        "status": "done"
       }
      ]
+    },
+    {
+     "dir": "g-powder-1",
+     "items": 168,
+     "runs": [
+      {
+       "items": 168,
+       "seconds": 48.9,
+       "started": "20261225T002857Z",
+       "status": "done"
+      }
+     ]
+    },
+    {
+     "dir": "g-powder-2",
+     "items": 18,
+     "runs": [
+      {
+       "items": 18,
+       "seconds": 47.2,
+       "started": "20261225T003049Z",
+       "status": "done"
+      }
+     ]
+    },
+    {
+     "dir": "g-powder-3",
+     "items": 105,
+     "runs": [
+      {
+       "items": 105,
+       "seconds": 44.6,
+       "started": "20261225T003137Z",
+       "status": "done"
+      }
+     ]
     }
    ]
   },
@@ -6935,6 +7280,11 @@
      "sha256": "e7487a004aab8c95f7dfc50b8bf2e6ea35e7bd3a03e9b19129295a01b8c51639"
     },
     {
+     "path": "pistons/pistons_fliers.json",
+     "rows": 48,
+     "sha256": "0b966dd868aefa4da1fd97fb72e43809cd376c152bc592321b2711ac44804b43"
+    },
+    {
      "path": "pistons/pistons_power.json",
      "rows": 12,
      "sha256": "0b36e263033b318569cc119bf8fab87dc68df612616df72ee4b777d4cd5ccd39"
@@ -6960,7 +7310,7 @@
      "sha256": "14868493cc600a887006adbd280d36f41c9f4b4363eeafe7be9740b261523c65"
     }
    ],
-   "harness": "tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at 25eefa4a20c6b80c1cc8705f819182708917ed33; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at 3062a24422bc3e70591e25990866088dc32535a6; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at d87c689e42c98d9f396f021c835aab33dff2d73a; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at d87c689e42c98d9f396f021c835aab33dff2d73a; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at d87c689e42c98d9f396f021c835aab33dff2d73a; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at e8e158763d3cd54f3922b2c4b45d5b844e66cb49",
+   "harness": "tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at 25eefa4a20c6b80c1cc8705f819182708917ed33; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at 3062a24422bc3e70591e25990866088dc32535a6; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at d87c689e42c98d9f396f021c835aab33dff2d73a; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at d87c689e42c98d9f396f021c835aab33dff2d73a; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at d87c689e42c98d9f396f021c835aab33dff2d73a; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at e8e158763d3cd54f3922b2c4b45d5b844e66cb49; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at 964d6720ca063b641fc0c423f87c14a791726c11",
    "method": "circuits replayed tick by tick: sweep.py scenarios --family <redstone family> (tools/bds-sweep/circuits.py): each circuit is built in a cell of its own with block updates (`build`), left `wait` ticks, then run for a `timeline` of N server ticks in which `events` ([tick, event]) are applied at their tick and every `watch` offset is read once per tick after them. `trace` lists [tick, watch index, block, states] for the first read and every change. `witness` is the tick (2 or 3) at which a dust beside a redstone block set at tick 0 outside the cells lit in the same wave: BDS works redstone every other tick, and an update shows at the reads whose tick has the parity of `witness`. Offsets are relative to the cell origin on the superflat grass (the floor is y=-1); `minecraft:` is left out of block names. Round 4 rows also keep `items` (the item actors that ended in the cell, [item, data, count]) and `actors` (for timelines with an actor box: [tick, [[id, type, dx, dy, dz, vx, vy, vz, health], ...]] whenever the actors in the cell changed; positions relative to the cell origin).",
    "source": "bds_sweep",
    "sweeps": [
@@ -7044,6 +7394,18 @@
        "items": 19,
        "seconds": 51.0,
        "started": "20261112T223033Z",
+       "status": "done"
+      }
+     ]
+    },
+    {
+     "dir": "g-pistons-1",
+     "items": 48,
+     "runs": [
+      {
+       "items": 48,
+       "seconds": 12.4,
+       "started": "20261225T012859Z",
        "status": "done"
       }
      ]
