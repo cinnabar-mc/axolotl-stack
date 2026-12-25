@@ -520,6 +520,12 @@ struct Hold {
     itself: bool,
 }
 
+/// What a button goes on, but no kelp or seagrass.
+fn not_for_weeds(holder: &BlockEntry, _state: u32) -> bool {
+    matches!(holder.block_id(), BlockId::MAGMA | BlockId::SOUL_SAND)
+        || holder.string_id.contains("_leaves")
+}
+
 /// Where a click may put `state` of `entry`, for the kinds that ask for more than
 /// they need to stay. `attach` is the side of the cell the clicked block is on.
 ///
@@ -565,6 +571,29 @@ fn hold(entry: &BlockEntry, state: u32, attach: Face) -> Option<Hold> {
         return (attach != Face::Up).then(|| like("button", attach));
     }
     Some(match entry.block_id() {
+        BlockId::SEA_PICKLE => Hold {
+            not: |holder, _| holder.block_id() == BlockId::MAGMA,
+            ..like("button", Face::Down)
+        },
+        _ if id.ends_with("_coral") => like("button", Face::Down),
+        _ if id.ends_with("_coral_fan") => Hold {
+            not: |holder, _| holder.block_id() == BlockId::MAGMA,
+            ..like("button", Face::Down)
+        },
+        BlockId::KELP => Hold {
+            also: |holder, _| holder.block_id() == BlockId::FARMLAND,
+            not: |holder, state| not_for_weeds(holder, state) || holder.string_id.contains("glass"),
+            itself: true,
+            ..like("button", Face::Down)
+        },
+        BlockId::SEAGRASS => Hold {
+            not: not_for_weeds,
+            ..like("button", Face::Down)
+        },
+        BlockId::CACTUS_FLOWER => Hold {
+            also: |holder, _| matches!(holder.block_id(), BlockId::FARMLAND | BlockId::CACTUS),
+            ..like("torch", Face::Down)
+        },
         BlockId::TURTLE_EGG => Hold {
             not: |holder, _| {
                 holder.block_id() == BlockId::MAGMA || holder.string_id.ends_with("_fence")
@@ -634,6 +663,7 @@ fn hold(entry: &BlockEntry, state: u32, attach: Face) -> Option<Hold> {
             )
         },
         BlockId::SCAFFOLDING => Hold {
+            also: |holder, _| holder.block_id() == BlockId::CAULDRON,
             itself: true,
             ..like("button", Face::Down)
         },
@@ -716,6 +746,13 @@ pub(crate) fn stays_after(
         // (`redstone_dust*.json`: dust on a bottom slab or leaves, plates and
         // diodes on dust).
         (Check::Placed, _) if kept_when_placed(entry) => false,
+        // So do a lever and hanging roots, though they go by the side that holds
+        // them alone (`measured/block_surroundings.json`).
+        (Check::Placed, _)
+            if matches!(entry.block_id(), BlockId::LEVER | BlockId::HANGING_ROOTS) =>
+        {
+            false
+        }
         (Check::Placed, Needs::Holder { .. } | Needs::Rail { .. }) => true,
         (Check::Neighbour(from), Needs::Rail { slope }) => {
             from == Face::Down || Some(from) == slope

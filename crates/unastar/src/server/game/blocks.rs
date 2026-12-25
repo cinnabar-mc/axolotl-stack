@@ -708,10 +708,7 @@ fn sneaking_with_item(world: &World, entity: Entity) -> bool {
 }
 
 /// Resolve placeable content exclusively from the server's selected stack.
-pub(super) fn held_block(
-    world: &World,
-    entity: Entity,
-) -> Option<(u32, &crate::item::ItemStack, i32)> {
+fn held_block(world: &World, entity: Entity) -> Option<(u32, &crate::item::ItemStack, i32)> {
     use crate::entity::components::{HeldSlot, MainInventory};
     let slot = world.get::<HeldSlot>(entity)?.0;
     if slot > 8 {
@@ -825,6 +822,7 @@ pub(crate) fn commit_block_event(world: &mut World, event: &ServerEvent) {
             // the tick's batch.
             together::together(world, |world| {
                 set_block(world, pos, *block_id, false);
+                super::redstone::door_placed(world, pos, *block_id);
                 to_block(world, pos, *block_id, GameEvent::BlockPlace, Some(*entity));
                 if let Some((above, upper_state)) = upper {
                     set_block(world, above, upper_state, false);
@@ -1570,6 +1568,26 @@ fn interact_with_block(
         })
         .or_else(|| crate::entity::mob::interaction::leash::use_fence(world, entity, clicked))
         .or_else(|| crate::entity::player_life::sleep::used(world, entity, clicked))
+        .or_else(|| takes_no_block(world, entity, clicked))
+}
+
+/// Blocks whose click is used up though nothing happens: no block is placed
+/// against them unless the player sneaks (BDS 1.26.51,
+/// `measured/block_surroundings.json`).
+fn takes_no_block(world: &World, entity: Entity, clicked: IVec3) -> Option<bool> {
+    let block = world
+        .get_resource::<super::types::BlockRegistryResource>()?
+        .0
+        .block_id(block_at(world, (clicked.x, clicked.y, clicked.z))?)?;
+    let answers = matches!(
+        block,
+        BlockId::CAULDRON
+            | BlockId::COMPOSTER
+            | BlockId::LECTERN
+            | BlockId::JUKEBOX
+            | BlockId::VAULT
+    );
+    (answers && held_block(world, entity).is_some()).then_some(false)
 }
 
 /// Whether the click's item is the stack in the player's selected hotbar

@@ -46,7 +46,7 @@ use crate::entity::components::{DroppedItem, PhysicsBody, Player, Position};
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
 use crate::registry::block::BlockId;
-use crate::registry::block::{BlockEntry, StateValue};
+use crate::registry::block::{BlockEntry, LiquidKind, LiquidState, StateValue};
 use crate::registry::collision::{Aabb, block_collision_boxes};
 use crate::server::game::block_update::support::{Face, face_covered};
 use crate::server::game::block_update::{plants, scaffold, spikes};
@@ -306,6 +306,7 @@ pub fn places_as(held: &BlockEntry, placed: &BlockEntry) -> bool {
             .strip_suffix("standing_sign")
             .is_some_and(|prefix| placed.strip_suffix("wall_sign") == Some(prefix))
         || (held == "minecraft:standing_banner" && placed == "minecraft:wall_banner")
+        || (held == "minecraft:bamboo_sapling" && placed == "minecraft:bamboo")
         || (held.ends_with("_coral_fan")
             && [placed.to_owned(), alive(placed).unwrap_or_default()]
                 .iter()
@@ -373,9 +374,12 @@ pub fn is_replaceable(entry: &BlockEntry, state: u32) -> bool {
 pub fn builds_over(held: &BlockEntry, entry: &BlockEntry, state: u32) -> bool {
     match entry.block_id() {
         BlockId::HANGING_ROOTS | BlockId::STRUCTURE_VOID => false,
-        BlockId::LEAF_LITTER | BlockId::RESIN_CLUMP | BlockId::SCULK_VEIN => {
-            held.string_id != entry.string_id
-        }
+        BlockId::BUBBLE_COLUMN => true,
+        BlockId::LEAF_LITTER
+        | BlockId::RESIN_CLUMP
+        | BlockId::SCULK_VEIN
+        | BlockId::GLOW_LICHEN
+        | BlockId::VINE => held.string_id != entry.string_id,
         _ => is_replaceable(entry, state),
     }
 }
@@ -992,12 +996,7 @@ fn placeable_here(
             .map_or("", |entry| entry.string_id.as_str())
     };
     match held.string_id.as_str() {
-        "minecraft:kelp" | "minecraft:seagrass" => {
-            is_water(registry, target, target_state)
-                && (plants::full_face(blocks, position, Face::Down)
-                    || held.block_id() == BlockId::KELP
-                        && name_at(position - IVec3::Y) == "minecraft:kelp")
-        }
+        "minecraft:kelp" | "minecraft:seagrass" => is_water(registry, target, target_state),
         // On clay or moss, and in water on any dirt (public reference: BDS is
         // only seen refusing it a flower pot).
         "minecraft:small_dripleaf_block" => {
@@ -1023,6 +1022,19 @@ fn placeable_here(
         }
         _ => true,
     }
+}
+
+/// Whether a click puts `held` into the water `liquid` (BDS 1.26.51,
+/// `measured/block_surroundings.json`).
+fn goes_into_water(held: &BlockEntry, liquid: Option<LiquidState>) -> bool {
+    use unastar_data::liquids::{Holds, Reaction, blocks};
+    let id = held.string_id.as_str();
+    let washed = blocks().get(id).is_some_and(|facts| {
+        facts.holds == Holds::No && matches!(facts.water, Reaction::Breaks(_))
+    });
+    let source = liquid.is_some_and(|liquid| liquid.depth == 0);
+    let wants_source = held.block_id() == BlockId::SEA_PICKLE || id.ends_with("_coral");
+    !washed && !id.ends_with("candle") && (source || !wants_source)
 }
 
 fn is_water(registry: &BlockRegistry, entry: &BlockEntry, _state: u32) -> bool {
@@ -1150,9 +1162,18 @@ fn stack(
         return Some(grown.and_then(|state| one(target, state)));
     }
     let grown = grown(held, clicked, clicked_state, None)?;
-    // A sneaking player adds no egg to a clutch, though layers, candles, petals
-    // and pickles grow all the same (BDS 1.26.51).
-    if input.sneaking && held.block_id() == BlockId::TURTLE_EGG {
+    // One more layer goes on top of a full stack of them.
+    if grown.is_none() && held.block_id() == BlockId::SNOW_LAYER {
+        return None;
+    }
+    // A sneaking player adds no egg and no petals, though layers, candles, leaf
+    // litter and pickles grow all the same (BDS 1.26.51).
+    if input.sneaking
+        && matches!(
+            held.block_id(),
+            BlockId::TURTLE_EGG | BlockId::PINK_PETALS | BlockId::WILDFLOWERS
+        )
+    {
         return Some(None);
     }
     Some(grown.and_then(|state| one(input.clicked, state)))
@@ -1205,6 +1226,15 @@ pub fn resolve_placement(
         } else {
             (position, target_state, target)
         };
+    // What water washes away does not go into it, nor does a candle; pickles and
+    // coral want a source.
+    if registry
+        .liquid_state(target_state)
+        .is_some_and(|liquid| liquid.kind == LiquidKind::Water)
+        && !goes_into_water(held, registry.liquid_state(target_state))
+    {
+        return None;
+    }
     // Candles and banners do not go where a snow layer lies (BDS 1.26.51).
     if target.block_id() == BlockId::SNOW_LAYER
         && (held.string_id.ends_with("candle") || held.block_id() == BlockId::STANDING_BANNER)
@@ -1229,6 +1259,30 @@ pub fn resolve_placement(
     };
     if !placeable_here(blocks, held, position, target, target_state, input) {
         return None;
+    }
+    // Bamboo clicked onto the top of bamboo is its next stem, not a shoot.
+    let stem = (held.block_id() == BlockId::BAMBOO_SAPLING
+        && input.face == 1
+        && clicked.block_id() == BlockId::BAMBOO)
+        .then(|| registry.get(BlockId::BAMBOO.0))
+        .flatten();
+    if let Some(stem) = stem {
+        let state = set(
+            stem,
+            stem.default_state_id,
+            "bamboo_leaf_size",
+            StateValue::Str("small_leaves"),
+        );
+        return builds_over(held, target, target_state).then_some(Placement {
+            position,
+            state: set(
+                stem,
+                state,
+                "bamboo_stalk_thickness",
+                StateValue::Str("thin"),
+            ),
+            upper: None,
+        });
     }
     // A sign, banner or coral fan clicked onto a side face goes up as its
     // wall variant.
@@ -1277,6 +1331,23 @@ pub fn resolve_placement(
         }
         _ => {}
     }
+    // A rod against the end of another that points at it turns round.
+    if held.block_id() == BlockId::END_ROD
+        && clicked.block_id() == BlockId::END_ROD
+        && let Some(StateValue::Int(facing)) = held.state_value(state, "facing_direction")
+        && clicked.state_value(clicked_state, "facing_direction") == Some(StateValue::Int(facing))
+    {
+        let turned = StateValue::Int(opposite_facing(facing));
+        state = set(held, state, "facing_direction", turned);
+    }
+    // A campfire set into a water source is out.
+    if held.string_id.ends_with("campfire")
+        && registry
+            .liquid_state(target_state)
+            .is_some_and(|liquid| liquid.kind == LiquidKind::Water && liquid.depth == 0)
+    {
+        state = set(held, state, "extinguished", StateValue::Byte(1));
+    }
     // A sea pickle out of water is placed dead.
     if held.block_id() == BlockId::SEA_PICKLE && !is_water(registry, target, target_state) {
         state = set(held, state, "dead_bit", StateValue::Byte(1));
@@ -1298,7 +1369,7 @@ pub fn resolve_placement(
     // sign, `facing_direction` left at 0 (BDS 1.26.51).
     if held.string_id.ends_with("_hanging_sign")
         && input.face == 0
-        && !face_covered(clicked_state, Face::Down, [0.0, 1.0, 0.0, 1.0])
+        && (input.sneaking || !face_covered(clicked_state, Face::Down, [0.0, 1.0, 0.0, 1.0]))
     {
         state = set(held, state, "attached_bit", StateValue::Byte(1));
         state = set(held, state, "facing_direction", StateValue::Int(0));

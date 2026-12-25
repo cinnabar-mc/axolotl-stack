@@ -110,6 +110,8 @@ const UNMEASURED: &[(&[&str], &[&str])] = &[
         ],
     ),
     (&["facing_direction", "rotation"], &["jigsaw"]),
+    // It reads the sky at once (`clicked`).
+    (&["redstone_signal"], &["daylight_detector"]),
     // It wakes for the player who placed it (`clicked`).
     (&["minecraft:cardinal_direction", "vault_state"], &["vault"]),
     // The stack describes the upper half.
@@ -305,7 +307,14 @@ const KINDS: &[Kind] = &[
     // Every block with an axis.
     Kind {
         captured: "oak_log",
-        member: |name| property(entry(&full(name)), "pillar_axis"),
+        // Plain quartz and purpur keep their axis (`clicked`).
+        member: |name| {
+            property(entry(&full(name)), "pillar_axis")
+                && !matches!(
+                    name,
+                    "quartz_block" | "chiseled_quartz_block" | "smooth_quartz" | "purpur_block"
+                )
+        },
     },
 ];
 
@@ -1264,6 +1273,11 @@ impl Arena {
         rules
             .set_value("randomtickspeed", GameRuleValue::Int(0))
             .expect("randomtickspeed is a game rule");
+        // Noon, as the sweeps of `technical.py` keep it.
+        arena
+            .0
+            .world()
+            .insert_resource(crate::world::rules::WorldTime { ticks: 6000 });
         arena.open_the_sky();
         arena.clear();
         arena

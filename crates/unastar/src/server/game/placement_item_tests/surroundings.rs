@@ -92,6 +92,21 @@ fn block(name: &str, states: &States) -> u32 {
     overlay(from, &Value::Object(states.clone()))
 }
 
+/// The upper half of a door or the head of a bed whose other half is `state` at
+/// `pos`.
+fn other_half(pos: IVec3, state: u32) -> Option<(IVec3, u32)> {
+    let half = BlockRegistry::vanilla().get_by_runtime_id(state)?;
+    let turned = |bit| half.with_state_value(state, bit, StateValue::Byte(1));
+    if half.state_value(state, "door_hinge_bit").is_some() {
+        Some((pos + IVec3::Y, turned("upper_block_bit")?))
+    } else if half.state_value(state, "head_piece_bit").is_some() {
+        // Every bed here looks along +z.
+        Some((pos + IVec3::Z, turned("head_piece_bit")?))
+    } else {
+        None
+    }
+}
+
 /// Liquids on their way are no answer (`FLOWS` of `situations.js`).
 fn flows(block: &str) -> bool {
     matches!(
@@ -114,9 +129,23 @@ impl Scene {
         );
         let out = super::super::placement::face_offset(self.face).expect("a face");
         let middle = DVec3::splat(0.5) + out.as_dvec3() / 2.0;
+        // The old name `/give` still knows.
+        let item = match self.item.as_str() {
+            "skull" => "minecraft:skeleton_skull".to_owned(),
+            item => full(item),
+        };
+        // The halves of a door and a bed come together.
+        for at in 0..setup.len() {
+            let (pos, state) = setup[at];
+            if let Some(half) = other_half(pos, state)
+                && !setup.iter().skip(at).any(|(set, _)| *set == half.0)
+            {
+                setup.push(half);
+            }
+        }
         Trial {
             name: name.to_owned(),
-            item: full(&self.item),
+            item: item.clone(),
             click: Click {
                 name: name.to_owned(),
                 setup,
@@ -130,7 +159,7 @@ impl Scene {
                         .point
                         .map_or(middle, |point| DVec3::from_array(point) / 1000.0),
                 },
-                count: items::get(&full(&self.item)).unwrap().max_stack_size.min(2),
+                count: items::get(&item).unwrap().max_stack_size.min(2),
                 used: false,
                 want: Want::Blocks(Vec::new()),
                 unmeasured: &[],
@@ -150,6 +179,12 @@ fn listed(bds: &Measured) -> Vec<Trial> {
     {
         for answer in answers {
             for place in &answer.places {
+                // These fell before the click came.
+                if !place.starts_with("on ")
+                    && (place.ends_with(" scaffolding") || place.ends_with(" snow layer"))
+                {
+                    continue;
+                }
                 let (place, light) = match place.split_once(", light ") {
                     Some((place, light)) => (place, Some(light.parse::<u8>().unwrap())),
                     None => (place.as_str(), None),
@@ -255,7 +290,13 @@ impl Arena {
     /// `state` as the sweep wrote it, with ` in water` for a waterlogged block.
     fn seen(&mut self, at: IVec3) -> String {
         let world = self.0.world();
-        let block = written(world.block_at(ORIGIN + at).unwrap());
+        // The sweep shut each barrel again, and its player had woken the vaults.
+        let mut block = written(world.block_at(ORIGIN + at).unwrap());
+        if block.starts_with("barrel[") {
+            block = block.replace("open_bit=true", "open_bit=false");
+        } else if block.starts_with("vault[") {
+            block = block.replace("vault_state=inactive", "vault_state=active");
+        }
         let water = entry("minecraft:water");
         let wet = world
             .second_layer_at(ORIGIN + at)
@@ -275,8 +316,17 @@ impl Arena {
         let mut state = self.0.world().get_mut::<PlayerState>(player).unwrap();
         state.sneaking = trial.sneak;
         let left = self.act(&trial.item, &trial.click, false);
+        // A bell rings a tick after its circuit is looked at.
+        if trial.item == "minecraft:bell" {
+            self.0.tick();
+            self.0.tick();
+        }
         let mut ours = BTreeMap::new();
         let mut flowed = BTreeSet::new();
+        let was: BTreeMap<String, String> = before
+            .iter()
+            .map(|(at, block)| (format!("{} {} {}", at.x, at.y, at.z), block.clone()))
+            .collect();
         for (at, before) in before {
             let now = self.seen(at);
             let cell = format!("{} {} {}", at.x, at.y, at.z);
@@ -292,7 +342,16 @@ impl Arena {
         let actors = vec!["minecraft:falling_block".to_owned(); falling];
         let used = trial.click.count - left;
 
+        // Cells water ran into on both, and where a dragon egg went.
         let bds = &trial.gives;
+        ours.retain(|at, now| {
+            !(flows(now)
+                && bds
+                    .blocks
+                    .get(at)
+                    .is_some_and(|block| flows(block) && block != "air"))
+                && (!now.starts_with("dragon_egg") || bds.blocks.contains_key(at))
+        });
         let changed = !bds.blocks.is_empty() || !bds.actors.is_empty();
         let bds_used = bds.used.unwrap_or(u8::from(changed));
         let bds_blocks: BTreeMap<String, String> = bds
@@ -305,6 +364,8 @@ impl Arena {
                 let block = block.split_once(" of ").map_or(block.as_str(), |(b, _)| b);
                 (at.clone(), block.to_owned())
             })
+            // Only the slots of the chest there changed.
+            .filter(|(at, block)| was.get(at) != Some(block))
             .collect();
         for (at, want) in &bds_blocks {
             if let Some(way) = want.strip_prefix(FACES)
@@ -348,6 +409,8 @@ fn block_items_answer_what_is_around_them_like_bds() {
                     .stack_size(64 * 1024 * 1024)
                     .spawn_scoped(scope, move || {
                         let mut arena = Arena::new();
+                        // Nobody who is full eats there.
+                        arena.0.world().insert_resource(Difficulty::Normal);
                         trials
                             .iter()
                             .skip(worker)

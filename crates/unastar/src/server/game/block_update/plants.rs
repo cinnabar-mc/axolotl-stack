@@ -250,7 +250,14 @@ impl Rule {
                                 && soil.block_id() != BlockId::FARMLAND
                         })
                 };
-                let water = [BlockId::WATER, BlockId::FLOWING_WATER];
+                // Weeds stand in water.
+                let water = [
+                    BlockId::WATER,
+                    BlockId::FLOWING_WATER,
+                    BlockId::FROSTED_ICE,
+                    BlockId::KELP,
+                    BlockId::SEAGRASS,
+                ];
                 is_one_of(blocks, below, &[BlockId::REEDS])
                     || blocks.block_at(below).is_none_or(ground)
                         && SIDES

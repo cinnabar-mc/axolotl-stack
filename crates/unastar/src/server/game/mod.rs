@@ -2358,10 +2358,7 @@ impl GameServer {
                         .group_icon
                         .as_ref()
                         .and_then(|icon| creative_instance(items, blocks, block_ids, icon))
-                        .unwrap_or(CerealizerNetworkItemInstanceDescriptorSerializedData {
-                            user_data_buffer: crate::item::user_data::network_user_data("", None),
-                            ..Default::default()
-                        }),
+                        .unwrap_or_default(),
                 });
 
                 for entry in group.items {

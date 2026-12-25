@@ -294,6 +294,18 @@ pub(crate) fn note_change(world: &mut World, pos: IVec3, old: u32, new: u32) {
     }
 }
 
+/// A player placed `state` at `pos`: a door set beside power stays shut until the
+/// power comes anew (BDS 1.26.51, `measured/block_surroundings.json`).
+pub(crate) fn door_placed(world: &mut World, pos: IVec3, state: u32) {
+    let is_door = world
+        .registry()
+        .get_by_runtime_id(state)
+        .is_some_and(|entry| entry.state_value(state, "door_hinge_bit").is_some());
+    if is_door && let Some(mut redstone) = world.get_resource_mut::<Redstone>() {
+        redstone.powered.insert(pos, true);
+    }
+}
+
 /// A block actor that keeps whether its block is powered was put at `pos`: the
 /// circuit tells it anew.
 pub(crate) fn look_again(world: &mut World, pos: IVec3) {
