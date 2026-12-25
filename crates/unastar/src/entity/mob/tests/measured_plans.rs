@@ -14,9 +14,10 @@ use super::eggs::{clutch, nest};
 use super::facets::{Arena, SURFACE, floor};
 use super::nether::settled;
 use super::raiders::{freeze, plain_weapon};
-use crate::entity::components::{GameMode, Health};
+use crate::entity::components::{GameMode, Health, Velocity};
 use crate::entity::mob::MobKind;
 use crate::entity::mob::ai::barter::roll;
+use crate::entity::mob::combat::melee::melee_attack;
 use crate::entity::mob::components::{EnvironmentSensorConfig, RandomStrollGoal};
 use crate::entity::mob::gear::{GearSlot, MobEquipment};
 use crate::entity::projectile::ProjectileFlight;
@@ -204,6 +205,14 @@ struct Clutches {
     /// `{mob: [[ticks from its coming within 1.2 blocks to the end of the
     /// eggs, how many there were before]]}`.
     eggs: BTreeMap<String, Vec<(Option<i64>, Vec<String>)>>,
+    blows: BTreeMap<String, Blow>,
+}
+
+#[derive(Deserialize)]
+struct Blow {
+    hits: u32,
+    /// How high its villager is on the tick of the blow and the next five.
+    up: Vec<f64>,
 }
 
 /// A zombie on its way over the eggs may tread on some; what is left goes at
@@ -271,4 +280,32 @@ fn hoglins_and_piglins_shun_the_blocks_they_shun_on_bds() {
     }
     assert_eq!(shunned, 7);
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// A husk's, a hoglin's and a zoglin's blow lift a villager alike.
+#[test]
+fn blows_throw_as_high_as_on_bds() {
+    let bds: Clutches = measured!("clutches.json");
+    assert_eq!(bds.blows.len(), 3);
+    for (kind, blow) in bds.blows {
+        assert!(blow.hits >= 40, "{kind}");
+        let mut a = floor(405, Difficulty::Normal, GameMode::Creative);
+        a.move_player(FAR);
+        let prey = a.adult("minecraft:villager_v2", at(2.5));
+        let mob = settled(&mut a, &format!("minecraft:{kind}"), at(0.5));
+        freeze(&mut a, prey);
+        let world = a.world();
+        *world.get_mut::<Health>(prey).unwrap() = Health::new(10_000.0);
+        world.get_mut::<Velocity>(prey).unwrap().0 = DVec3::ZERO;
+        melee_attack(world, mob, prey);
+        world.despawn(mob);
+        for (tick, up) in blow.up.iter().enumerate() {
+            let ours = a.feet(prey).y - SURFACE;
+            assert!(
+                (ours - up).abs() < 0.002,
+                "{kind}, {tick}: {ours}, BDS {up}"
+            );
+            a.ticks(1);
+        }
+    }
 }

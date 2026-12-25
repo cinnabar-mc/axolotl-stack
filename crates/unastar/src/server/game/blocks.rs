@@ -1181,9 +1181,9 @@ fn apply_break_block(world: &mut World, breaking_player: Entity, x: i32, y: i32,
         GameEvent::BlockDestroy,
         Some(breaking_player),
     );
-    crate::entity::mob::life::block_sensor::broken_by_player(
+    crate::entity::mob::life::block_sensor::broken(
         world,
-        breaking_player,
+        Some(breaking_player),
         IVec3::new(x, y, z),
         original_block_id,
     );
@@ -2255,10 +2255,12 @@ pub(super) fn break_particles(world: &World, pos: IVec3, state: u32) {
 }
 
 /// What the block `state` leaves beside its drops where a command's `destroy`
-/// or an explosion took it from `pos`: its experience and its silverfish.
+/// or an explosion took it from `pos`: its experience, its silverfish and the
+/// mobs that guard it.
 pub(crate) fn destroyed(world: &mut World, pos: IVec3, state: u32) {
     super::block_drops::drop_destroyed_experience(world, pos, state);
     crate::entity::mob::life::infested::broken(world, pos, state, None);
+    crate::entity::mob::life::block_sensor::broken(world, None, pos, state);
 }
 
 /// Break the block at `pos` without a breaker, as `/setblock … destroy` and

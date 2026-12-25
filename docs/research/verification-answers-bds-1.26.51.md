@@ -190,6 +190,8 @@ Tests: `crates/unastar/src/entity/mob/tests/measured_records.rs`.
 
 - **Despawning** is ours: nothing goes within 32 blocks of the player; beyond, by chance, never before 30 seconds (first at tick 603); at once from 128 blocks, from 44 at simulation distance 4, fish and nautiluses from 40, zoglins
   and brutes from 54. Evokers and vindicators outside a raid stay. What a player touched stays (M4).
+- **A hurt mob is not idle:** of 32 creepers 56 to 100 blocks off 29 went within 2,600 ticks; of 64 that were hurt every five seconds, half of them under full resistance, none (`HURT=1 run gone`). So squids and
+  tadpoles that suffocate on land stay (ours went; mended).
 - **Biomes:** 1,455 groups on floors of the biome's own block, by biome, block and time in `mobs/biomes.json`.
 - **The cap:** left alone, the monsters on a platform at midnight settle at 8 around one player, 9 when a group came last; ours is 8.
 - **Not asked:** spawning in water by its depth, phantoms, patrols, traders and structures' own mobs (the last three are with M13).
@@ -208,7 +210,8 @@ Tests: `crates/unastar/src/entity/mob/tests/measured_records.rs`.
 - **Blows:** a hoglin's and a zoglin's throw like any other mob's: 360 of them lifted a villager exactly as high as 316 of husks (ours threw as in Java Edition; mended).
 - **Piglins and players:** a fresh one attacks a player without gold at once, whatever its attack cooldown. One piece of golden armour is enough; gold in either hand is not. The screens of chests of every kind, barrels and
   shulker boxes turn it on the player, those of furnaces, hoppers, dispensers, brewing stands, beacons and stations do not (ours counted every container block; mended).
-- **Guarded blocks:** (being measured)
+- **Guarded blocks:** gold and chests that go near a piglin turn it on the nearest player, whoever takes them: moved by a piston (12 of 12), by `/setblock` (12), blown up (8 of 8), broken by hand (more than half; ours counted
+  hands only; mended but for pistons).
 - **Captains** wear the banner on the chest and always leave it, and nothing else when nobody killed them; followers and raiders wear none.
 - **Turtle eggs** are gone 59 ticks after a zombie came to them, all that are left at once; on its way it may tread on single ones.
 - **Slimes** float up in water and in lava, magma cubes in water only: in lava they stand on the floor and hop (our slimes sank; mended).

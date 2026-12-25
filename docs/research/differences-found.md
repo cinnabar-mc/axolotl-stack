@@ -26,4 +26,5 @@ reads the fixture and passes. "Ours" is the code on `join/wave-3` or the pull re
 | pandas without bamboo about (`mob/interaction`) | eat again and again, each bite takes one | the second is refused | `mobs/hands.json` (`fed`) |
 | a mob named by `/summon`, an NPC (`mob/persistence/save.rs`) | `CustomNameVisible` is 1 | 0 | `mobs/records.json` |
 | an NPC's health (`definition/components.rs`) | 20 of a boundless most | the boundless number | `mobs/records.json` |
+| piglins and pistons (`mob/life/block_sensor.rs`) | a gold block a piston moves turns a piglin on the player, as a broken one does | not sensed | `mobs/gilded.json` |
 | a small sulfur cube | is saved as a baby (`IsBaby`), without the component | no baby | `mobs/records.json` |

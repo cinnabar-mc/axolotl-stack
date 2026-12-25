@@ -639,26 +639,33 @@ fn piglins_collect_gold() {
 }
 
 /// `nearest_attackable_target`: a piglin leaves a player in one piece of gold
-/// armour alone, until the player breaks gold (`block_sensor`) or
+/// armour alone, until gold is broken near it (`block_sensor`) or the player
 /// opens a chest near it (`has_container_open`).
 #[test]
 fn gold_armour_calms_piglins_until_their_gold_is_touched() {
     use crate::block_entity::ContainerKind as Kind;
-    // What was opened near a piglin on BDS 1.26.51 (`technical.py gilded`).
+    // BDS: the tick of the first blow after each deed, none in some rounds.
+    type Blows = std::collections::BTreeMap<String, Vec<Option<u32>>>;
+    let table: std::collections::BTreeMap<String, Blows> =
+        serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../unastar-data/data/measured/mobs/gilded.json"
+        )))
+        .unwrap();
+    let angers = |deed: &str| table["first_blow"][deed].iter().any(Option::is_some);
     let opened = [
         ("chest", Kind::Chest),
-        ("trapped chest", Kind::TrappedChest),
-        ("ender chest", Kind::EnderChest),
-        ("copper chest", Kind::CopperChest),
+        ("trapped_chest", Kind::TrappedChest),
+        ("ender_chest", Kind::EnderChest),
+        ("copper_chest", Kind::CopperChest),
         ("barrel", Kind::Barrel),
-        ("shulker box", Kind::ShulkerBox),
+        ("undyed_shulker_box", Kind::ShulkerBox),
         ("furnace", Kind::Furnace),
         ("hopper", Kind::Hopper),
         ("dispenser", Kind::Dispenser),
-        ("brewing stand", Kind::BrewingStand),
+        ("brewing_stand", Kind::BrewingStand),
     ];
-    let guarded = |name: &str| name.contains("chest") || name == "barrel" || name == "shulker box";
-    let provocations = ["none", "gold ore", "stone"]
+    let provocations = ["none", "gold ore", "stone", "blown up"]
         .into_iter()
         .chain(opened.iter().map(|(name, _)| *name));
     for provocation in provocations {
@@ -676,6 +683,11 @@ fn gold_armour_calms_piglins_until_their_gold_is_touched() {
         assert_eq!(target(&mut a, piglin), None, "gold armour");
         let ore = IVec3::new(8, 64, 0);
         match provocation {
+            "blown up" => {
+                a.set_block(ore, "minecraft:gold_ore");
+                let state = block("minecraft:gold_ore");
+                crate::server::game::blocks::destroyed(a.world(), ore, state);
+            }
             "gold ore" | "stone" => {
                 let name = if provocation == "stone" {
                     "minecraft:stone"
@@ -705,11 +717,14 @@ fn gold_armour_calms_piglins_until_their_gold_is_touched() {
             }
         }
         let angry = until(&mut a, 30, |a| target(a, piglin) == Some(player));
-        assert_eq!(
-            angry,
-            provocation == "gold ore" || guarded(provocation),
-            "{provocation}"
-        );
+        let deed = match provocation {
+            "none" => "wears golden_boots".to_owned(),
+            "gold ore" => "breaks nether_gold_ore".to_owned(),
+            "stone" => "breaks stone".to_owned(),
+            "blown up" => "chest, blown up by nobody".to_owned(),
+            opened => format!("opens {opened}"),
+        };
+        assert_eq!(angry, angers(&deed), "{provocation}");
     }
 }
 

@@ -78,6 +78,8 @@ pub fn run(ctx: &mut CommandContext<'_>, args: SetBlockArgs) -> CommandResult {
     }
     if mode == SetBlockMode::Destroy {
         destroy_block(ctx.world, pos);
+    } else {
+        crate::entity::mob::life::block_sensor::broken(ctx.world, None, pos, old);
     }
     if block_at(ctx.world, (pos.x, pos.y, pos.z)) != Some(block) {
         set_block_by_command(ctx.world, pos, block);

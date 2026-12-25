@@ -1,13 +1,14 @@
-//! `minecraft:block_sensor`: a player breaking a listed block within
+//! `minecraft:block_sensor`: a listed block that goes within
 //! `sensor_radius` of a mob fires that entry's event on it, with the player
-//! as `other`; the piglin guards gold and chests this way. Mobs are looked
+//! that broke it, if one did, as `other`; the piglin guards gold and chests this way. Mobs are looked
 //! up when a block breaks, not every tick. An entry's `sources` may ask
 //! whether the tool has silk touch (the bee: a hive taken whole angers no
 //! one).
 //!
-//! Only players' own breaks are sensed. Whether BDS also counts explosions,
-//! pistons and commands, and where on the mob it measures from (its feet
-//! here), is not measured.
+//! Measured on BDS 1.26.51 with piglins (`measured/mobs/gilded.json`): what
+//! an explosion, `/setblock` or a piston takes away counts like a player's
+//! break. Pistons are not sensed here yet. Where on the mob it measures from
+//! (its feet here) is not measured.
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
@@ -31,11 +32,12 @@ impl FilterContext for Breaker {
     }
 }
 
-/// `player` broke the block `broken` at `pos`.
-pub fn broken_by_player(world: &mut World, player: Entity, pos: IVec3, broken: u32) {
+/// The block `broken` at `pos` went, broken by `player` if anybody.
+pub fn broken(world: &mut World, player: Option<Entity>, pos: IVec3, broken: u32) {
     let centre = pos.as_dvec3() + DVec3::splat(0.5);
     let breaker = Breaker {
-        silk_touch: held_item(world, player)
+        silk_touch: player
+            .and_then(|player| held_item(world, player))
             .is_some_and(|tool| tool.enchantment_level(Enchantment::SilkTouch) > 0),
     };
     let mut sensors = world
@@ -64,6 +66,6 @@ pub fn broken_by_player(world: &mut World, player: Entity, pos: IVec3, broken: u
         })
         .collect();
     for (mob, event) in sensed {
-        fire_named(world, mob, &event, Some(player), "block_sensor");
+        fire_named(world, mob, &event, player, "block_sensor");
     }
 }
