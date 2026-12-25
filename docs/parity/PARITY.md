@@ -269,6 +269,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a pet on a lead neither walks nor teleports to its owner, and a sitting one does not walk after its holder: `minecraft:cat/leashable`, `minecraft:wolf/leashable`
 - a pet's kill does not count as a player's for the drop chance of worn equipment: `minecraft:wolf/is_tamed`
 - a pet's kill gives its victim's experience: its hit counts like its owner's, for 100 ticks: `minecraft:wolf/is_tamed`
+- a pig whose saddle was sheared off drops nothing: BDS restores nothing when a component group goes (measured on a test pack, not on a pig): `minecraft:pig/loot`
 - a piglin hurt while it admires keeps the item and trades nothing: `minecraft:piglin/admire_item`
 - a player that gets into a boat with a mob in it takes the first seat and steers: `minecraft:boat/rideable`
 - a player ties the mobs it leads to this one by sneaking and using it, as in Java Edition 1.21: `minecraft:zoglin/leashable_to`, `minecraft:boat/leashable_to`, `minecraft:armadillo/leashable_to`, `minecraft:cat/leashable_to`, `minecraft:chicken/leashable_to`, `minecraft:cow/leashable_to`, `minecraft:goat/leashable_to`, `minecraft:mooshroom/leashable_to`, `minecraft:ocelot/leashable_to`, `minecraft:pig/leashable_to`, `minecraft:polar_bear/leashable_to`, `minecraft:rabbit/leashable_to` and 4 more

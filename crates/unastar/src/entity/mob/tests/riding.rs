@@ -476,6 +476,10 @@ fn a_mob_gives_one_interaction_a_tick() {
 
 /// Shears and the killing blow in one tick, as a client can send them: the
 /// saddle or the wool goes once, though the mob's groups change after both.
+/// The pig then drops nothing more: its saddled group takes the loot table
+/// away with it, and BDS does not give back what the adult group had set
+/// (`docs/quirks/bds.md`, removing a component group). The sheep's shorn group
+/// brings a table of its own.
 #[test]
 fn a_mob_sheared_and_killed_in_one_tick_gives_once() {
     use interaction::actions::{MobActionQueue, apply_mob_actions};
@@ -483,9 +487,9 @@ fn a_mob_sheared_and_killed_in_one_tick_gives_once() {
         ActorRuntimeId, EnumsItemUseOnActorInventoryTransactionActionType as Action,
         ItemUseOnActorInventoryTransaction,
     };
-    for (identifier, once, loot) in [
-        (PIG, "minecraft:saddle", "minecraft:porkchop"),
-        ("minecraft:sheep", "_wool", "minecraft:mutton"),
+    for (identifier, once, loot, loot_stacks) in [
+        (PIG, "minecraft:saddle", "minecraft:porkchop", 0),
+        ("minecraft:sheep", "_wool", "minecraft:mutton", 1),
     ] {
         let mut a = floor(41, Difficulty::Peaceful, GameMode::Survival);
         let mob = a.adult(identifier, DVec3::new(4.5, SURFACE, 4.5));
@@ -524,7 +528,7 @@ fn a_mob_sheared_and_killed_in_one_tick_gives_once() {
                 .count()
         };
         assert_eq!(stacks(once), 1, "{identifier}: {drops:?}");
-        assert_eq!(stacks(loot), 1, "{identifier}: {drops:?}");
+        assert_eq!(stacks(loot), loot_stacks, "{identifier}: {drops:?}");
     }
 }
 
@@ -815,13 +819,14 @@ fn a_boost_speeds_the_pig_up_and_wears_the_carrot() {
     let after = step(&mut a);
     assert!((after - walking).abs() < 1e-3, "{after} after the boost");
 
-    // The pig waits while the carrot wears out: 25 durability, 2 a boost.
+    // The pig waits while the carrot wears out, 2 a boost. BDS's item table
+    // gives it 26, and an item worn by all of its durability still works.
     a.world().entity_mut(pig).remove::<PlayerSteeredGoal>();
-    for boosts in 2..=13 {
+    for boosts in 2..=14 {
         assert_eq!(held(&mut a).item_id(), "minecraft:carrot_on_a_stick");
         use_held(&mut a);
         a.ticks(61);
-        if boosts < 13 {
+        if boosts < 14 {
             assert_eq!(durability_damage(&held(&mut a)), 2 * boosts);
         }
     }
