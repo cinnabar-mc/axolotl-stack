@@ -836,3 +836,39 @@ fn powder_set_or_landing_beside_water_hardens() {
     });
     assert_eq!(landed, Some(concrete), "never seen as powder");
 }
+
+/// Water flowing or poured onto a snow layer leaves no snowball, where a torch
+/// it breaks drops (BDS 1.26.51 `liquids/blocks.json`).
+#[test]
+fn water_leaves_nothing_of_a_snow_layer() {
+    use crate::entity::components::ItemEntityStack;
+    let at = IVec3::new(8, 64, 8);
+    for (block, poured, dropped) in [
+        ("minecraft:snow_layer", false, 0),
+        ("minecraft:snow_layer", true, 0),
+        ("minecraft:torch", false, 1),
+    ] {
+        let (mut server, _rx) = running_server();
+        server.tick();
+        let world = server.ecs.world_mut();
+        crate::server::game::blocks::set_block(world, at, id(block), false);
+        let source = if poured { at } else { at + IVec3::X };
+        assert!(super::place_source(world, source, LiquidKind::Water));
+        let mut wet = false;
+        for _ in 0..200 {
+            server.tick();
+            let world = server.ecs.world();
+            wet = world
+                .block_at(at)
+                .and_then(|state| world.registry().liquid_state(state))
+                .is_some_and(|liquid| liquid.kind == LiquidKind::Water);
+            if wet {
+                break;
+            }
+        }
+        assert!(wet, "water never reached {block}");
+        let world = server.ecs.world_mut();
+        let mut items = world.query::<&ItemEntityStack>();
+        assert_eq!(items.iter(world).count(), dropped, "{block} {poured}");
+    }
+}

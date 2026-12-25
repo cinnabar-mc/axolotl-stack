@@ -201,13 +201,13 @@ impl MobFacts<'_> {
     }
 
     /// `is_snow_covered`: snow falls on the biome at the feet (its temperature
-    /// is below [`FREEZE_TEMPERATURE`](crate::world::weather::sky::FREEZE_TEMPERATURE)).
+    /// is below [`SNOW_TEMPERATURE`](super::constants::SNOW_TEMPERATURE)).
     /// Provisional and unobservable for now: only the spider's jockey events
     /// test it, and each of their branches adds the same groups but for the
     /// rider, which riding (not implemented) would spawn.
     fn snow_covered(&self, entity: Entity) -> Option<bool> {
         let climate = self.biome(entity)?.climate.as_ref()?;
-        Some(climate.temperature < crate::world::weather::sky::FREEZE_TEMPERATURE)
+        Some(climate.temperature < super::constants::SNOW_TEMPERATURE)
     }
 
     /// `is_underwater`: [`under_water_at`] the breathing point.

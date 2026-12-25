@@ -161,8 +161,9 @@ impl LiquidTarget for Live<'_> {
     fn wash(&mut self, pos: IVec3, state: u32, kind: LiquidKind) {
         match kind {
             // Water breaks the block as if it had lost its support: it drops
-            // what it drops by hand (`liquids/blocks.json` lists the items).
-            LiquidKind::Water => blocks::pop_block(self.0, pos, state),
+            // what it drops by hand, but for a snow layer (`liquids/blocks.json`
+            // lists the items).
+            LiquidKind::Water => blocks::wash_block(self.0, pos, state),
             // Lava burns it: nothing drops.
             LiquidKind::Lava => {
                 blocks::write_block(self.0, pos, *crate::world::chunk::blocks::AIR, false);
@@ -268,7 +269,10 @@ pub(crate) fn place_source(world: &mut World, pos: IVec3, kind: LiquidKind) -> b
             return false;
         }
         if state != air && registry.liquid_state(state).is_none() {
-            blocks::pop_block(world, pos, state);
+            match kind {
+                LiquidKind::Water => blocks::wash_block(world, pos, state),
+                LiquidKind::Lava => blocks::pop_block(world, pos, state),
+            }
         }
         blocks::write_block(world, pos, source_state, false);
         crate::server::game::block_update::world_changed(world, pos, false);

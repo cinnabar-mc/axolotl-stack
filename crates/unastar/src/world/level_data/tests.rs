@@ -226,6 +226,33 @@ async fn level_data_survives_a_restart() {
     }
 }
 
+/// A server saved while rain fades out, or in the tick rain began, starts
+/// again with the weather that was set, not with what the levels still show.
+#[tokio::test]
+async fn weather_saved_mid_fade_comes_back_as_it_was_set() {
+    for (commands, rains) in [
+        (&["weather rain 5000", "weather clear 7000"][..], false),
+        (&["weather rain 7000"][..], true),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let set = {
+            let (mut h, _provider) = harness_in(dir.path()).await;
+            for command in commands {
+                h.world().resource_mut::<TickCounter>().current += 100;
+                console(&mut h, command);
+            }
+            save(&mut h).await;
+            *h.world().resource::<Weather>()
+        };
+        assert_eq!((set.raining, set.rain_time), (rains, 7000));
+        let (mut h, _provider) = harness_in(dir.path()).await;
+        assert_eq!(*h.world().resource::<Weather>(), set, "{commands:?}");
+        h.world().resource_mut::<TickCounter>().current += 100;
+        let (levels, now) = crate::world::weather::levels(h.world());
+        assert_eq!(levels.rain_falls(now), rains, "{commands:?}");
+    }
+}
+
 #[tokio::test]
 async fn removed_areas_and_structures_are_deleted_and_memory_saves_are_not_kept() {
     let dir = tempfile::tempdir().unwrap();

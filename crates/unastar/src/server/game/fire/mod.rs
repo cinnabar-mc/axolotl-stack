@@ -23,8 +23,11 @@
 //!
 //! **Cost.** Every fire waits in [`FireTicks`] once, and a server tick runs
 //! at most [`MAX_TICKS`] of them: a burning forest burns slower instead of
-//! stalling the server. A fire whose chunk was not loaded when its tick came
-//! waits again after its next random tick ([`random_tick`]).
+//! stalling the server. Fire burns within the simulation distance only: in a
+//! chunk that does not tick it sleeps until the chunk ticks again, so a
+//! forest fire never outruns the players. A fire whose chunk was not loaded
+//! when its tick came waits again after its next random tick
+//! ([`random_tick`]).
 
 use std::collections::{BTreeMap, HashSet};
 use std::ops::{Range, RangeInclusive};
@@ -54,6 +57,8 @@ const TICK_DELAY: RangeInclusive<u64> = 30..=39;
 /// The most fires one server tick runs (a safety limit, not BDS's); each
 /// reads some 200 blocks. About 4400 fires burn at full speed under it.
 const MAX_TICKS: usize = 128;
+/// How often the chunks with sleeping fires are looked at.
+const WAKE_INTERVAL: u64 = 20;
 /// The highest age.
 const MAX_AGE: i32 = 15;
 /// Fire with nothing to burn stays up to this age.
@@ -110,6 +115,9 @@ fn age_of(state: u32) -> Option<i32> {
 #[derive(Resource, Debug, Default)]
 pub(crate) struct FireTicks {
     due: BTreeMap<u64, Vec<IVec3>>,
+    /// Fires whose tick came while their chunk did not tick, by chunk.
+    asleep: BTreeMap<(i32, i32), Vec<IVec3>>,
+    /// Every position in `due` or `asleep`.
     waiting: HashSet<IVec3>,
 }
 
@@ -143,6 +151,37 @@ impl FireTicks {
             self.waiting.remove(pos);
         }
         taken
+    }
+}
+
+/// Whether the chunk `column` ticks; `None` when it is not loaded.
+fn chunk_ticks(world: &World, (x, z): (i32, i32)) -> Option<bool> {
+    let chunk = world.get_resource::<ChunkManager>()?.get_by_coords(x, z)?;
+    let flags = world.get::<ChunkStateFlags>(chunk);
+    Some(flags.is_some_and(ChunkStateFlags::is_ticking))
+}
+
+/// Wake the fires of the chunks that tick again and forget those of chunks
+/// that were unloaded (a random tick finds them when they come back).
+fn wake_sleepers(world: &mut World) {
+    let columns: Vec<_> = world
+        .resource::<FireTicks>()
+        .asleep
+        .keys()
+        .copied()
+        .filter(|column| chunk_ticks(world, *column) != Some(false))
+        .collect();
+    for column in columns {
+        let mut ticks = world.resource_mut::<FireTicks>();
+        let fires = ticks.asleep.remove(&column).unwrap_or_default();
+        for pos in &fires {
+            ticks.waiting.remove(pos);
+        }
+        if chunk_ticks(world, column) == Some(true) {
+            for pos in fires {
+                wait(world, pos);
+            }
+        }
     }
 }
 
@@ -277,10 +316,10 @@ pub(crate) fn punch(world: &mut World, pos: IVec3, face: i32) {
 /// System (exclusive: edits chunks): run the fires whose tick has come.
 pub(crate) fn tick_fires(world: &mut World) {
     let now = world.resource::<TickCounter>().current;
-    let Some(mut ticks) = world.get_resource_mut::<FireTicks>() else {
-        return;
-    };
-    let due = ticks.take(now, MAX_TICKS);
+    if now.is_multiple_of(WAKE_INTERVAL) {
+        wake_sleepers(world);
+    }
+    let due = world.resource_mut::<FireTicks>().take(now, MAX_TICKS);
     if due.is_empty() {
         return;
     }
@@ -297,6 +336,13 @@ pub(crate) fn tick_fires(world: &mut World) {
         let Some(age) = world.block_at(pos).and_then(age_of) else {
             continue;
         };
+        let column = world_to_chunk_coords(pos.x, pos.z);
+        if chunk_ticks(world, column) != Some(true) {
+            let mut ticks = world.resource_mut::<FireTicks>();
+            ticks.waiting.insert(pos);
+            ticks.asleep.entry(column).or_default().push(pos);
+            continue;
+        }
         wait(world, pos);
         if burns {
             tick_fire(world, pos, age, difficulty, &mut rng);

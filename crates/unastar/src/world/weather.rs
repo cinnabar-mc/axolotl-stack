@@ -256,6 +256,24 @@ impl WeatherLevels {
         levels
     }
 
+    /// The levels to save at `tick`. level.dat has no other word for whether
+    /// it rains or thunders than a level above 0, so rain on its way out is
+    /// saved as gone and rain that has just begun as its first step.
+    pub fn saved(&self, tick: u64) -> (f32, f32) {
+        let (rain, lightning) = self.at(tick);
+        let kept = |level: f32, target: f32| {
+            if target > 0.0 {
+                level.max(Self::STEP_PER_TICK)
+            } else {
+                0.0
+            }
+        };
+        (
+            kept(rain, self.rain_target),
+            kept(lightning, self.lightning_target),
+        )
+    }
+
     /// What `/weather query` answers at `tick`.
     pub fn reported(&self, tick: u64) -> WeatherState {
         match self.at(tick) {

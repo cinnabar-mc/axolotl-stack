@@ -8,6 +8,7 @@ use jolyne::valentine::{McpePacketData, actor_flags};
 use unastar_data::actor_components::body::ActorDamageCause;
 
 use super::facets::{Arena, arena, block, floor};
+use crate::command::context::name_tag;
 use crate::command::exec::evidence::decode_file;
 use crate::ecs::TickCounter;
 use crate::entity::components::{GameMode, Health};
@@ -16,7 +17,8 @@ use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::MobKind;
 use crate::entity::mob::combat::fire::{ignite, is_burning};
 use crate::entity::mob::components::variant::appearance_id;
-use crate::entity::mob::state::LastHurt;
+use crate::entity::mob::interaction::naming::set_custom_name;
+use crate::entity::mob::state::{LastHurt, Persistent};
 use crate::entity::player_life::environment::{Burning, ignite_player};
 use crate::entity::systems::BlockSource;
 use crate::server::game::blocks::set_block;
@@ -141,6 +143,33 @@ fn lightning_changes_the_mobs_the_packs_name() {
     crate::entity::definition::apply_pending_definitions(a.world());
     assert_ne!(colour(&mut a), before);
     assert!(a.world().get::<LastHurt>(mooshroom).is_none());
+}
+
+/// A struck pig stays a baby and keeps its name, and a named one still never
+/// despawns; an unnamed one becomes a mob like any other.
+#[test]
+fn a_struck_pig_keeps_its_age_and_its_name() {
+    for (baby, name) in [(false, Some("Percy")), (true, Some("Hamlet")), (true, None)] {
+        let mut a = floor(10, Difficulty::Easy, GameMode::Creative);
+        let pig = a.spawn("minecraft:pig", AT, baby);
+        if let Some(name) = name {
+            set_custom_name(&mut a.world().entity_mut(pig), name);
+        }
+        lightning::summon(a.world(), AT);
+        a.ticks(15);
+        let mut kinds = a.world().query_filtered::<Entity, With<MobKind>>();
+        let mobs: Vec<Entity> = kinds.iter(a.world()).collect();
+        let [piglin] = mobs[..] else {
+            panic!("{mobs:?}");
+        };
+        let world = a.world();
+        let kind = &world.get::<MobKind>(piglin).unwrap().0;
+        assert_eq!(&*kind.identifier, "minecraft:zombie_pigman");
+        assert_eq!(name_tag(world, piglin).as_deref(), name);
+        let flags = world.get::<ActorFlags>(piglin).unwrap();
+        assert_eq!(flags.get(actor_flags::BABY).unwrap(), baby, "{name:?}");
+        assert_eq!(world.get::<Persistent>(piglin).is_some(), name.is_some());
+    }
 }
 
 #[test]

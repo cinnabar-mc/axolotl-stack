@@ -937,6 +937,12 @@ pub const SILVERFISH_RELEASE_OFFSET_X: f64 = -0.2;
 /// the top).
 pub const CLIMB_SPEED: f64 = 0.2;
 
+// --- Filters -----------------------------------------------------------------------
+
+/// `is_snow_covered` holds in a biome colder than this: where the weather's
+/// snow falls ([`crate::world::weather::sky`]).
+pub const SNOW_TEMPERATURE: f32 = crate::world::weather::sky::FREEZE_TEMPERATURE;
+
 // --- Leaping (`behavior.leap_at_target`, `mob::ai::leap`) --------------------------
 
 /// The leap needs the target's position at least this squared distance from

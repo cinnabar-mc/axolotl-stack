@@ -295,7 +295,8 @@ fn read_rules(dat: &LevelDat) -> Result<GameRules, LevelDataError> {
 /// The weather saved levels and countdowns stand for: thunder while lightning
 /// remains, rain while rain does. [INFERENCE] BDS saves no weather state
 /// besides them; the measured thunderstorm (both levels 1) reloaded as
-/// thunder.
+/// thunder. Our own saves are written to be read so
+/// ([`WeatherLevels::saved`]).
 fn saved_weather((rain, lightning): (f32, f32), rain_time: i32, thunder_time: i32) -> Weather {
     Weather {
         raining: rain > 0.0,
@@ -473,7 +474,7 @@ pub fn capture(world: &mut World) -> Option<LevelSave> {
         dat.set("SpawnY", Tag::Int(block.y));
         dat.set("SpawnZ", Tag::Int(block.z));
     }
-    let (rain, lightning) = levels.at(tick);
+    let (rain, lightning) = levels.saved(tick);
     dat.set("rainLevel", Tag::Float(rain));
     dat.set("lightningLevel", Tag::Float(lightning));
     dat.set("rainTime", Tag::Int(weather.rain_time));

@@ -1736,10 +1736,25 @@ pub(crate) fn layer_at(world: &World, pos: IVec3) -> Option<u32> {
 /// requirement (a popped grindstone drops itself), plus any container
 /// contents.
 pub(crate) fn pop_block(world: &mut World, pos: IVec3, state: u32) {
+    break_loose(world, pos, state, super::block_drops::popped_drops);
+}
+
+/// [`pop_block`] for a block that water breaks
+/// ([`super::block_drops::washed_drops`]).
+pub(crate) fn wash_block(world: &mut World, pos: IVec3, state: u32) {
+    break_loose(world, pos, state, super::block_drops::washed_drops);
+}
+
+fn break_loose(
+    world: &mut World,
+    pos: IVec3,
+    state: u32,
+    drops: fn(&mut World, u32) -> Vec<crate::item::ItemStack>,
+) {
     break_particles(world, pos, state);
     let broken = super::containers::breaking(world, pos);
     write_block(world, pos, *blocks::AIR, false);
-    for stack in super::block_drops::popped_drops(world, state) {
+    for stack in drops(world, state) {
         super::block_drops::pop_resource(world, pos, stack);
     }
     if let Some(broken) = broken {

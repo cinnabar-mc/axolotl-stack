@@ -1197,7 +1197,8 @@ once in 100000 ticks on average: `weather::lightning` finds a rod or someone nea
 rod, cleans copper, starts fires and hurts what stands around with the bolt as the attacker.
 
 Fire blocks (`server/game/fire/`) tick every 30 to 39 ticks, at most 128 of them in one server
-tick; the rest wait for the next. How readily each block catches fire and burns away is measured
+tick; the rest wait for the next, and fire outside the simulation distance sleeps until its
+chunk ticks again. How readily each block catches fire and burns away is measured
 (`unastar_data::fire`), and `fire/tests.rs` compares how long fire lasts with a BDS recording.
 
 Gameplay reads the light at a position with `world::light::brightness` (the brighter of the

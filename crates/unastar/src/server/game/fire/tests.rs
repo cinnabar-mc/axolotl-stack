@@ -35,12 +35,29 @@ fn recording() -> Recording {
 
 const FLOOR: i32 = 64;
 
-/// A stone floor over the whole harness chunk and a seeded fire.
+fn chunk(world: &World) -> Entity {
+    world
+        .resource::<ChunkManager>()
+        .get_by_coords(0, 0)
+        .expect("the harness chunk")
+}
+
+/// Whether the harness chunk ticks.
+fn set_ticking(world: &mut World, ticking: bool) {
+    let chunk = chunk(world);
+    let mut flags = ChunkStateFlags::default();
+    flags.set_ticking(ticking);
+    world.entity_mut(chunk).insert(flags);
+}
+
+/// A stone floor over the whole harness chunk, which ticks, and a seeded
+/// fire.
 fn field(seed: u64) -> Harness {
     let mut h = Harness::new();
     let world = h.world();
     world.insert_resource(FireRandom(StdRng::seed_from_u64(seed)));
     world.insert_resource(Difficulty::Normal);
+    set_ticking(world, true);
     for x in 0..16 {
         for z in 0..16 {
             put(world, IVec3::new(x, FLOOR, z), "stone");
@@ -238,10 +255,7 @@ fn soul_fire_burns_on_soul_blocks_only() {
 fn rain_puts_fire_out_but_not_on_netherrack_or_under_a_roof() {
     let mut h = field(6);
     let world = h.world();
-    let chunk = world
-        .resource::<ChunkManager>()
-        .get_by_coords(0, 0)
-        .unwrap();
+    let chunk = chunk(world);
     let plains = unastar_data::biomes::get("minecraft:plains").unwrap().id;
     let mut data = world.get_mut::<ChunkData>(chunk).unwrap();
     data.inner.set_biome(plains);
@@ -393,6 +407,45 @@ fn fire_does_not_leave_the_world() {
     assert!(world.resource::<FireTicks>().waiting.is_empty());
     light(world, top + IVec3::X);
     assert!(is(world, top + IVec3::X, "fire"));
+}
+
+/// Outside the simulation distance fire neither ages nor spreads and takes no
+/// room among the fires that burn; it goes on when its chunk ticks again,
+/// without waiting for a random tick.
+#[test]
+fn fire_sleeps_while_its_chunk_does_not_tick() {
+    let mut h = field(13);
+    let world = h.world();
+    let fire = IVec3::new(5, FLOOR + 1, 5);
+    let lonely = IVec3::new(12, FLOOR + 1, 12);
+    let hut: Vec<IVec3> = NEIGHBOURS[2..].iter().map(|side| fire + *side).collect();
+    for pos in &hut {
+        put(world, *pos, "oak_planks");
+    }
+    put(world, fire, "fire");
+    put(world, lonely, "fire");
+    set_ticking(world, false);
+    burn_until(world, 5000, |_, _| false);
+    for pos in [fire, lonely] {
+        assert_eq!(world.block_at(pos).and_then(age_of), Some(0), "{pos}");
+    }
+    assert!(hut.iter().all(|pos| is(world, *pos, "oak_planks")));
+    let ticks = world.resource::<FireTicks>();
+    assert!(ticks.due.is_empty(), "sleeping fires are in no one's way");
+    assert!(ticks.is_waiting(fire));
+
+    set_ticking(world, true);
+    let ticks = burn_until(world, 5000, |world, _| is(world, lonely, "air"));
+    assert!(ticks < 5000, "the fire never woke");
+
+    // Unloaded while asleep: nothing is kept for it.
+    put(world, lonely, "fire");
+    set_ticking(world, false);
+    burn_until(world, 60, |_, _| false);
+    world.resource_mut::<ChunkManager>().remove_by_coords(0, 0);
+    burn_until(world, WAKE_INTERVAL, |_, _| false);
+    let ticks = world.resource::<FireTicks>();
+    assert!(ticks.asleep.is_empty() && !ticks.is_waiting(lonely));
 }
 
 /// A fire that was in an unloaded chunk when its tick came, or was loaded
