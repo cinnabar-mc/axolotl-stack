@@ -37,3 +37,5 @@ reads the fixture and passes. "Ours" is the code on `join/wave-3` or the pull re
 | a llama's screen (#169, `mob/mounts/screen.rs`, `contents`) | `InventoryContent` has 2 slots without a chest and 2 + 3 × strength with one | all of the llama's slots | `technical/llama_chest.json` (the packets are in the note, "A llama's slots") |
 | an input whose pitch is no number | thrown away, the player stands still for it | the simulation glides as at a pitch of 90 (`movement-diff simulate`; whether the server lets such an input reach it was not looked up) | `tools/movement-diff/corpus-nan.json` |
 | `mobs.raids`, the bar (`mob/raid/mod.rs`) | reaches 42 blocks up from the village's middle, not 43 (64 to the sides, as ours) | 44 | `technical/raid_watchers.json` |
+| `mobs.villages`, standings (`mob/village/standing.rs`, `KILLED_CHILD`) | killing a child costs 2, as a grown villager (one session so far) | 5 | `technical/village_standings.json` |
+| `mobs.villages`, bounds (`mob/village/settlement.rs`, `JOIN`) | a bed 33 blocks outside the bounds joins (one session so far; where it ends is still to be played) | 32 at most | `technical/village_bounds.json` |

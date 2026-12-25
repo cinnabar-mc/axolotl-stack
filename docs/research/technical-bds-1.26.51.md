@@ -351,6 +351,15 @@ villagers walk, find beds and sleep, but take no job.
 
 The bed's `occupied_bit` never changes, and no bed position is sent.
 
+**What a village thinks of a player** [`village_standings`: seven players, each with a villager or child of its own in a cell; read from the `PLAYERS` record of the saved village; **one session so far**]:
+
+- A blow at a grown villager costs 1, at a child 3; a deadly blow costs 2, **at a child too**, and does not count as a blow besides (two blows and a deadly one: -4). It stops at **-30** (14 blows at a child).
+- It **does not fade**: the same after 40 and after 280 seconds.
+- A golem that was summoned is no member of the village: hitting and killing it costs nothing, and it goes for nobody, not even at -30.
+
+**Its bounds** [`village_bounds`: read from the `INFO` record; **one session so far, the longer distances are still to come**]: 65 blocks from west to east and north to south and 25 high around the head of its first bed. A bed 64 blocks from the first one, 32
+outside, joins, and one 65 away, **33 outside, does as well**; the bounds grow by just enough to hold it.
+
 **The trade screen** [`trading`: a fletcher and one customer, twice; `screens` holds every `UpdateTrade` whole, `answers` every
 answer to a request]:
 

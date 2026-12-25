@@ -1,0 +1,6 @@
+{
+ "last bed": {
+  "64 from the first of two beds": [[{"west to east": [-32, 64], "down to up": [-12, 12], "north to south": [-32, 32], "claimed beds at": [0, 0, 64]}]],
+  "65 from the first of two beds": [[{"west to east": [-32, 65], "down to up": [-12, 12], "north to south": [-32, 32], "claimed beds at": [0, 0, 65]}]]
+ }
+}
