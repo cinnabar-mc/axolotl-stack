@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
-use jolyne::valentine::actor_flags;
+use jolyne::valentine::{McpePacketData, actor_flags};
 use serde::Deserialize;
 
 use super::drowned::DY;
@@ -478,6 +478,16 @@ fn resting(world: &World, bat: Entity) -> bool {
         .unwrap()
 }
 
+/// How often a bat was heard to take off since the last look.
+fn takeoffs(a: &mut Arena) -> usize {
+    let packets = a.packets();
+    let heard = packets.iter().filter(|packet| {
+        matches!(packet, McpePacketData::LevelSoundEventPacket(sound)
+            if &*sound.sound_event == "takeoff" && &*sound.actor_identifier == BAT)
+    });
+    heard.count()
+}
+
 /// A bat is born resting. In the open it wakes on its first tick; summoned
 /// under a roof it stays, its head against the roof, and does not move
 /// (BDS 1.26.51: every summoned bat of the cave sweeps woke before the
@@ -488,8 +498,10 @@ fn a_bat_is_born_resting_and_wakes_without_a_roof() {
     let mut a = floor(4, Difficulty::Normal, GameMode::Creative);
     let bat = bat_at(&mut a, DVec3::new(8.5, 70.0, 8.5));
     assert!(resting(a.world(), bat));
+    a.packets();
     a.ticks(1);
     assert!(!resting(a.world(), bat));
+    assert_eq!(takeoffs(&mut a), 1);
 
     let mut a = low_room(5);
     let bat = bat_at(&mut a, DVec3::new(14.5, -60.0 + DY, 0.5));
@@ -499,6 +511,7 @@ fn a_bat_is_born_resting_and_wakes_without_a_roof() {
         a.ticks(1);
         assert!(resting(a.world(), bat));
     }
+    assert_eq!(takeoffs(&mut a), 0);
     let feet = a.feet(bat);
     assert!(
         (feet - DVec3::new(14.5, -59.9 + DY, 0.5)).length() < 1.0e-6,
@@ -519,6 +532,7 @@ fn a_resting_bat_wakes_when_hurt_unroofed_or_approached() {
     assert!(resting(a.world(), bat));
     hurt_mob(a.world(), bat, hit(1.0));
     assert!(!resting(a.world(), bat));
+    assert_eq!(takeoffs(&mut a), 1);
 
     let fixture = fixture();
     // BDS's unroofed bats woke on the tick the block went (40); ours on its

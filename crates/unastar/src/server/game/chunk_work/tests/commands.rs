@@ -289,8 +289,11 @@ fn water_a_command_took_away_is_not_told_after_it() {
     let mut scene = Scene::new(1);
     let world = scene.world();
     load(world, (1, 0));
-    for x in 3..=8 {
-        put(world, [x, -1, 8], state("netherrack", &[]));
+    // Wide enough that the water finds no edge to run to.
+    for x in 0..16 {
+        for z in 0..16 {
+            put(world, [x, -1, z], state("netherrack", &[]));
+        }
     }
     // It watches and is no player: without one the chunks have their turns by x.
     let (tx, mut rx) = tokio::sync::mpsc::channel(4096);
@@ -301,7 +304,7 @@ fn water_a_command_took_away_is_not_told_after_it() {
     viewers.insert(viewer);
     let chunk = world.resource::<ChunkManager>().get_by_coords(0, 0);
     world.entity_mut(chunk.unwrap()).insert(viewers);
-    let cell = at([6, 0, 8]);
+    let cell = at([9, 0, 8]);
     let [x, y, z] = cell.to_array();
     stored(
         world,
@@ -311,7 +314,7 @@ fn water_a_command_took_away_is_not_told_after_it() {
     );
     scene.settle();
     while rx.try_recv().is_ok() {}
-    put(scene.world(), [5, 0, 8], state("water", &[]));
+    put(scene.world(), [8, 0, 8], state("water", &[]));
 
     let mut told = 0;
     for tick in 0..18 {

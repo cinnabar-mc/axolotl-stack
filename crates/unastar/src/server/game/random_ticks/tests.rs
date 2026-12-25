@@ -12,7 +12,7 @@ use glam::IVec3;
 use rand::RngCore;
 use serde_json::{Map, Value};
 
-use super::{LitTarget, near_log, tick_subchunk};
+use super::{LitTarget, farmland, near_log, tick_subchunk};
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
 use crate::registry::block::StateValue;
@@ -121,8 +121,8 @@ impl LitTarget for Field {
     }
 }
 
-/// Leaves beside a chunk that is not loaded wait: a log may be in
-/// it. With all of it loaded they decay.
+/// Leaves and farmland beside a chunk that is not loaded wait: a log or water may be in
+/// it. With all of it loaded they decay and dry.
 #[test]
 fn nothing_dies_for_what_is_not_loaded() {
     struct Edge {
@@ -139,6 +139,37 @@ fn nothing_dies_for_what_is_not_loaded() {
             registry()
         }
     }
+    impl UpdateTarget for Edge {
+        fn write(&mut self, pos: IVec3, state: u32) {
+            self.blocks.insert(pos, state);
+        }
+        fn pop(&mut self, pos: IVec3, _state: u32) {
+            self.blocks.remove(&pos);
+        }
+    }
+    impl LitTarget for Edge {
+        fn light_at(&self, _pos: IVec3) -> u8 {
+            15
+        }
+        fn light_now(&self, _pos: IVec3) -> u8 {
+            15
+        }
+    }
+    // Moist farmland that sees no water: it dries unless there may be some.
+    let soil = registry().get_by_name("minecraft:farmland").unwrap();
+    let moist = |amount| {
+        let amount = StateValue::Int(amount);
+        soil.with_state_value(soil.default_state_id, "moisturized_amount", amount)
+    };
+    for (ends, left) in [(5, 2), (4, 3)] {
+        let mut field = Edge {
+            blocks: HashMap::from([(IVec3::ZERO, moist(3).unwrap())]),
+            ends,
+        };
+        farmland(&mut field, IVec3::ZERO, moist(3).unwrap());
+        assert_eq!(field.block_at(IVec3::ZERO), moist(left), "{ends}");
+    }
+
     let leaves = id("minecraft:oak_leaves");
     let row = |ends| Edge {
         blocks: (0..3).map(|x| (IVec3::X * x, leaves)).collect(),

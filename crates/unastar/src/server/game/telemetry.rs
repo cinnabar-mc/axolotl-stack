@@ -248,11 +248,12 @@ pub(crate) fn portal_lit(world: &World, player: Entity) {
     );
 }
 
-/// `player` came here from `source`, through a portal or by a command.
-pub(crate) fn changed_dimension(world: &World, player: Entity, source: Dimension) {
+/// `player` leaves for `target` through a portal. BDS says so before anything else of the
+/// change, and never of one by a command (none in 358) or by a respawn.
+pub(crate) fn used_portal(world: &World, player: Entity, target: Dimension) {
     let data = PortalUsed {
-        source_dimension_id: source.wire(),
-        target_dimension_id: Dimension::of(world).wire(),
+        source_dimension_id: Dimension::of(world).wire(),
+        target_dimension_id: target.wire(),
     };
     send(
         world,
@@ -305,7 +306,7 @@ pub(crate) fn bartered(world: &World, player: Entity, item_id: i32) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use jolyne::valentine::McpePacketData;
 
     use super::*;
@@ -459,6 +460,26 @@ mod tests {
             .any(|bds| blank(bds) == ours_blank)
     }
 
+    /// What a player's client was told in `packets`, commands left out, by the kind of the
+    /// event or of what the player did to a mob. BDS sent each with the same content.
+    pub(crate) fn told_as_bds(packets: &[McpePacketData]) -> Vec<String> {
+        packets
+            .iter()
+            .filter_map(|packet| match packet {
+                McpePacketData::LegacyTelemetryEventPacket(event)
+                    if event.event_type != EventType::Slashcommand =>
+                {
+                    assert!(as_bds(event), "{event:?}");
+                    Some(match &event.event_data {
+                        EventData::Interaction(data) => format!("{:?}", data.interaction_type),
+                        _ => format!("{:?}", event.event_type),
+                    })
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
     #[test]
     fn raids_omens_and_portals_have_the_events_of_bds() {
         let mut h = Replay::new();
@@ -481,9 +502,8 @@ mod tests {
         }
         let event = told(&mut h, |world, player| portal_lit(world, player));
         assert!(as_bds(&event), "{event:?}");
-        // From the Nether to the Overworld, where the test is.
         let event = told(&mut h, |world, player| {
-            changed_dimension(world, player, Dimension::Nether);
+            used_portal(world, player, Dimension::Nether);
         });
         assert!(as_bds(&event), "{event:?}");
     }

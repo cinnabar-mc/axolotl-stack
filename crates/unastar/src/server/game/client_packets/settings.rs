@@ -8,11 +8,12 @@
 
 use bevy_ecs::prelude::{Entity, World};
 use jolyne::valentine::types::{
-    ActorUniqueId, EnumsGameType, SetDefaultGameTypePacketDefaultGameType as DefaultGameType,
+    ActorUniqueId, EnumsGameType, EnumsSimpleEventPacketPayloadSubtype as SimpleEvent,
+    SetDefaultGameTypePacketDefaultGameType as DefaultGameType,
 };
 use jolyne::valentine::{
-    McpePacket, SetDefaultGameTypePacket, SetDifficultyPacket, SetPlayerGameTypePacket,
-    UpdatePlayerGameTypePacket,
+    McpePacket, SetCommandsEnabledPacket, SetDefaultGameTypePacket, SetDifficultyPacket,
+    SetPlayerGameTypePacket, SimpleEventPacket, UpdatePlayerGameTypePacket,
 };
 
 use super::limits;
@@ -31,6 +32,24 @@ use crate::world::rules::Difficulty;
 /// owner allows cheats, as for `/difficulty` and `/gamemode`.
 fn may_set(world: &World, player: Entity) -> bool {
     may(world, player, Ability::OperatorCommands) && cheats_allowed(world)
+}
+
+/// An operator's client asks for commands to be switched on or off. It is told whether
+/// they are on now, and nothing changes: that is the owner's setting (decision 0111).
+pub fn commands_asked(world: &mut World, player: Entity, request: &SimpleEventPacket) {
+    let asks = matches!(
+        request.type_,
+        SimpleEvent::Enablecommands | SimpleEvent::Disablecommands
+    );
+    if !asks || !may(world, player, Ability::OperatorCommands) || !limits::take(world, player, 0) {
+        return;
+    }
+    let commands_enabled = cheats_allowed(world);
+    if let Some(session) = world.get::<PlayerSession>(player) {
+        let _ = session.send(McpePacket::from(SetCommandsEnabledPacket {
+            commands_enabled,
+        }));
+    }
 }
 
 pub fn difficulty_requested(world: &mut World, player: Entity, request: &SetDifficultyPacket) {
@@ -159,6 +178,42 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    /// An operator that asks for commands is told whether they are on, and nothing
+    /// changes; nobody else is answered.
+    #[test]
+    fn who_asks_for_commands_changes_nothing() {
+        use crate::command::exec::ServerSettings;
+        let mut h = Harness::new();
+        let op = h.player("Op", true);
+        let member = h.player("Member", false);
+        for allowed in [false, true] {
+            h.world().insert_resource(ServerSettings {
+                allow_cheats: Some(allowed),
+                ..Default::default()
+            });
+            for (type_, answered) in [
+                (SimpleEvent::Enablecommands, true),
+                (SimpleEvent::Disablecommands, true),
+                (SimpleEvent::Unlockworldtemplatesettings, false),
+                (SimpleEvent::Unknown(9), false),
+            ] {
+                for player in [op, member] {
+                    send(&mut h, player, SimpleEventPacket { type_ });
+                }
+                let told = h.sent(op);
+                assert_eq!(told.len(), usize::from(answered), "{type_:?}");
+                for packet in told {
+                    let McpePacketData::SetCommandsEnabledPacket(now) = packet else {
+                        panic!("{packet:?}");
+                    };
+                    assert_eq!(now.commands_enabled, allowed);
+                }
+                assert!(h.sent(member).is_empty());
+                assert_eq!(cheats_allowed(h.world()), allowed);
+            }
+        }
     }
 
     /// An operator's choice reaches everyone, the players who follow it and

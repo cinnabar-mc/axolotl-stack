@@ -106,8 +106,8 @@ const HANGS: (f64, i32) = (2.0, 3);
 /// How long Trial Omen lasts for each level of the Bad Omen it comes from.
 const TRIAL_OMEN: u32 = 18_000;
 /// What the mobs of an ominous one carry.
-const MELEE: &str = "loot_tables/equipment/trial_chamber_melee.json";
-const RANGED: &str = "loot_tables/equipment/trial_chamber_ranged.json";
+const MELEE: &str = "equipment/trial_chamber_melee";
+const RANGED: &str = "equipment/trial_chamber_ranged";
 
 /// `LevelEvent`s: players were seen, a mob came, a reward came out, players were seen by
 /// an ominous one, one became ominous.
