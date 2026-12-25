@@ -408,9 +408,10 @@ impl GoalContext<'_> {
         if self.config::<Bribed>().is_none() || self.tick < self.states.dolphin.treasure_at {
             return false;
         }
+        // Whatever comes of it, the next look waits.
+        self.states.dolphin.treasure_at = self.tick + SEEK_RETRY_TICKS;
         let feet = self.body.feet;
         let Some(treasure) = self.nearest_treasure(goal.range) else {
-            self.states.dolphin.treasure_at = self.tick + SEEK_RETRY_TICKS;
             return false;
         };
         let state = &mut self.states.dolphin;
@@ -420,7 +421,7 @@ impl GoalContext<'_> {
     }
 
     /// The middle of the nearest treasure the loaded chunks up to `range` away
-    /// know. A look at some thousand short lists, once for a bribe.
+    /// know. A look at some thousand short lists, twice for a bribe at most.
     fn nearest_treasure(&self, range: i32) -> Option<DVec3> {
         let feet = self.body.feet;
         let cell = feet.floor().as_ivec3();

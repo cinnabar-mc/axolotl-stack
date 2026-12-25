@@ -772,3 +772,12 @@ A chunk SHALL carry the names and boxes of the generated structures that reach i
 - **THEN** the chunk loads and the generator's answer is used
 
 Evidence: crates/unastar/src/world/known_structures.rs, crates/unastar/src/storage/leveldb_world.rs, crates/unastar/src/storage/blazedb.rs, crates/unastar/src/world/generator/pipeline.rs (`complete`)
+
+### Requirement: A chunk BDS made has the structures BDS saved
+A chunk of a LevelDB world with no record of ours that BDS saved SHALL have the structures of BDS's own record (tag 119), bounded when read, or none when that is missing or unreadable. They MUST NOT be guessed from the seed, as another generator made the chunk. BDS's record MUST stay as it is when the chunk is saved.
+
+#### Scenario: A fortress of BDS
+- **WHEN** a chunk with a fortress is loaded from a world BDS made
+- **THEN** it knows the pieces BDS saved, not those of our generator
+
+Evidence: crates/unastar/src/storage/bds_structures.rs, crates/unastar/src/storage/leveldb_world.rs

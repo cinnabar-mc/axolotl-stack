@@ -34,6 +34,8 @@ pub struct BedrockGenerator {
     // structure queries. Cache eviction affects work only, never generated output.
     noise_heights: ChunkCache<[i32; 256]>,
     surface_heights: ChunkCache<[i32; 256]>,
+    /// The structures that start in a chunk (`known`): a start reaches into many.
+    starts: ChunkCache<Vec<known::Start>>,
 }
 
 impl BedrockGenerator {
@@ -44,6 +46,7 @@ impl BedrockGenerator {
             decorator: Decorator::new(seed),
             noise_heights: ChunkCache::new(128),
             surface_heights: ChunkCache::new(128),
+            starts: ChunkCache::new(512),
         }
     }
 

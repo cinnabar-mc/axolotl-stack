@@ -5,10 +5,11 @@
 //! a short list. Who asks: the packet that tells a player which structure it is
 //! in, natural spawning, and mobs that look for one.
 //!
-//! The list is a record of ours, beside the chunk's own (`storage`): BDS keeps no
-//! such list and ignores it. It says where a structure was generated, not that it
-//! still stands. A chunk saved without one is asked of the generator again, which
-//! knows from the seed alone.
+//! The list is a record of ours, beside the chunk's own (`storage`), which BDS
+//! ignores. It says where a structure was generated, not that it still stands. A
+//! chunk of ours saved without one is asked of the generator again, which knows from
+//! the seed alone. A chunk BDS made has BDS's own list, which is read instead
+//! (`storage::bds_structures`); no shipwreck was seen in one.
 //!
 //! [`Generator::structures_in`]: super::generator::Generator::structures_in
 
@@ -49,7 +50,7 @@ impl BlockBox {
     }
 
     /// Whether it is a box, and one a structure in the chunk at `pos` can have.
-    fn is_plausible(&self, pos: ChunkPos) -> bool {
+    pub(crate) fn is_plausible(&self, pos: ChunkPos) -> bool {
         let corner = IVec3::new(pos.x.saturating_mul(16), 0, pos.z.saturating_mul(16));
         let near = |place: IVec3| {
             let away = |a: i32, b: i32| i64::from(a).abs_diff(i64::from(b)) <= FARTHEST as u64;

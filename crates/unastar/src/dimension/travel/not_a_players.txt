@@ -163,6 +163,7 @@ FallingBlock
 FertilizeFarmGoal
 FindCoverGoal
 FindMountGoal
+FindTreasureGoal
 FireAtTargetGoal
 FirstHome
 FishingHook
