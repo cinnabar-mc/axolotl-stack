@@ -359,7 +359,6 @@ impl MobArchetype {
         let projectile_name = ActorComponent::Projectile.name();
         let projectile =
             source.components.contains_key(projectile_name) || FREE_ACTORS.contains(&actor_type);
-        let vehicle = VehicleClass::of(actor_type);
         // Before its components: no component that is still missing (the
         // cushion's dismount mode) is what keeps such an actor out.
         let vehicle = VehicleClass::of(actor_type);

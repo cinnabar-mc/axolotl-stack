@@ -46,7 +46,7 @@ pub fn run_particle(ctx: &mut CommandContext<'_>, args: ParticleArgs) -> Command
     let ParticleArgs::Spawn { effect, position } = args;
     let at = ctx.position(position);
     ctx.broadcast(SpawnParticleEffectPacket {
-        dimension_id: ctx.source.dimension.wire(),
+        dimension_id: ctx.source.dimension.wire() as u8,
         actor_id: ActorUniqueId {
             actor_unique_id: -1,
         },

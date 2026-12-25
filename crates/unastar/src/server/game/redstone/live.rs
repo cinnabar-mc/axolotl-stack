@@ -56,6 +56,10 @@ impl View for Settled<'_> {
     fn observer(&self, pos: IVec3) -> bool {
         self.redstone.observers.get(&pos).copied().unwrap_or(false)
     }
+
+    fn sensor(&self, pos: IVec3) -> u8 {
+        crate::server::game::sculk::power(self.world, pos)
+    }
 }
 
 /// The redstone strength at `pos` between two updates (the

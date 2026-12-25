@@ -136,7 +136,7 @@ impl GoalContext<'_> {
             && crate::entity::riding::mount_of(self.world, self.entity).is_none()
     }
 
-    pub(super) fn dig_can_start(&mut self) -> bool {
+    pub(super) fn search_dig_can_start(&mut self) -> bool {
         let Some(goal) = self.config::<SearchAndDigGoal>() else {
             return false;
         };
@@ -181,7 +181,7 @@ impl GoalContext<'_> {
         true
     }
 
-    pub(super) fn dig_start(&mut self) {
+    pub(super) fn search_dig_start(&mut self) {
         let Some(goal) = self.config::<SearchAndDigGoal>() else {
             return;
         };
@@ -193,7 +193,7 @@ impl GoalContext<'_> {
             .extend(goal.events.searching_start.clone());
     }
 
-    pub(super) fn dig_can_continue(&self) -> bool {
+    pub(super) fn search_dig_can_continue(&self) -> bool {
         self.config::<SearchAndDigGoal>().is_some()
             && self.body.liquid.is_none()
             && match self.states.dig.phase {
@@ -203,7 +203,7 @@ impl GoalContext<'_> {
             }
     }
 
-    pub(super) fn dig_tick(&mut self) {
+    pub(super) fn search_dig_tick(&mut self) {
         let Some(goal) = self.config::<SearchAndDigGoal>() else {
             return;
         };
@@ -257,7 +257,7 @@ impl GoalContext<'_> {
             .extend(goal.events.digging_start.clone());
     }
 
-    pub(super) fn dig_stop(&mut self) {
+    pub(super) fn search_dig_stop(&mut self) {
         self.nav.stop(self.movement);
         self.effects.flags.push((actor_flags::SEARCHING, false));
         self.effects.flags.push((actor_flags::DIGGING, false));

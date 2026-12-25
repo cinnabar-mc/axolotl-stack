@@ -369,9 +369,6 @@ impl GameServer {
             McpePacketData::ServerboundDataDrivenScreenClosedPacket(pk) => {
                 super::client_packets::screen_closed(world, entity, &pk);
             }
-            // Both reports of a join's loading screen get no answer. One with
-            // an id belongs to a dimension change, which the server cannot do.
-            McpePacketData::ServerboundLoadingScreenPacket(_) => {}
             // BDS 1.26.51 answers none of these (`client_packets`).
             McpePacketData::PartyChangedPacket(_)
             | McpePacketData::ResourcePacksReadyForValidationPacket(_)

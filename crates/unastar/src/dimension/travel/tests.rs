@@ -543,18 +543,22 @@ fn a_player_leaves_its_riders_and_what_happened_to_it() {
             lock_degrees: None,
             min_riders: 0,
             max_riders: 1,
+            turn: None,
         };
         world.entity_mut(player).insert((
             LastPetHit { tick: 0 },
             RideableConfig {
                 seats: [shoulder].into(),
+                turns: [].into(),
                 seat_count: 1,
                 families: [].into(),
                 crouching_skip_interact: false,
+                pulls_in: false,
                 passenger_max_width: None,
                 interact_text: "".into(),
                 on_enter: None,
                 on_exit: None,
+                off_on_top: false,
             },
         ));
         throw_up(world, player, HOME.y);

@@ -1514,8 +1514,7 @@ impl GameServer {
                 crate::entity::mob::boss::bar::sync_boss_bars,
                 crate::entity::mob::mounts::storage::show_body_armour,
                 crate::entity::riding::links::sync_links,
-                current_structure::tell_players,
-                exchange::land,
+                (current_structure::tell_players, exchange::land).chain(),
             )
                 .chain()
                 .in_set(NetworkSendSet),

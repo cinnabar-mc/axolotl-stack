@@ -2601,11 +2601,6 @@ pub struct BreakBlocks {
     pub breakable_blocks: Vec<String>,
 }
 
-/// `minecraft:is_stunned`: the actor is stunned.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct IsStunned {}
-
 /// `minecraft:ravager_blocked`: what happens when the actor's hit is blocked.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -2752,7 +2747,6 @@ dynamic_bodies!(
     InsideBlockNotifier,
     Inventory,
     IsCollidable,
-    IsStunned,
     IsDyeable,
     ItemControllable,
     KnockbackResistance,

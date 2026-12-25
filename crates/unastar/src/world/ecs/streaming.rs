@@ -287,7 +287,7 @@ impl ChunkNetCache {
             .as_ref()
             .filter(|encoded| encoded.is_current(chunk))
             .and_then(|encoded| {
-                let index = usize::try_from(sub_y - LOWEST_SUBCHUNK).ok()?;
+                let index = usize::try_from(sub_y - encoded.lowest).ok()?;
                 encoded.subchunks.get(index)?.payload.as_ref()
             })
             .is_some_and(|blob| blob.id == id)
