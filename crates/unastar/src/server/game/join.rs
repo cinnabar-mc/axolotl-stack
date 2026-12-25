@@ -26,8 +26,8 @@ use jolyne::valentine::types::{
 };
 use jolyne::valentine::types::{BlockPos, DimensionType, EnumsSpawnPositionType};
 use jolyne::valentine::{
-    CameraSplinePacket, GameRulesChangedPacket, InventoryContentPacket, McpePacket,
-    PlayerFogPacket, SetCommandsEnabledPacket, SetDifficultyPacket, SetSpawnPositionPacket,
+    GameRulesChangedPacket, InventoryContentPacket, McpePacket, PlayerFogPacket,
+    SetCommandsEnabledPacket, SetDifficultyPacket, SetSpawnPositionPacket,
 };
 use jolyne::valentine::{SetActorDataPacket, UpdateAbilitiesPacket, UpdateAttributesPacket};
 use tracing::debug;
@@ -189,11 +189,11 @@ impl GameServer {
         }
 
         let _ = session.send(McpePacket::from(PlayerFogPacket::default()));
-        let _ = session.send(McpePacket::from(super::join_data::camera_presets()));
-        let _ = session.send(McpePacket::from(
-            super::join_data::camera_aim_assist_presets(),
-        ));
-        let _ = session.send(McpePacket::from(CameraSplinePacket::default()));
+        let cameras = crate::registry::cameras::Cameras::of(world);
+        let (presets, aim_assist, splines) = cameras.join_packets();
+        let _ = session.send(McpePacket::from(presets.clone()));
+        let _ = session.send(McpePacket::from(aim_assist.clone()));
+        let _ = session.send(McpePacket::from(splines.clone()));
 
         let health = world.get::<Health>(entity).cloned().unwrap_or_default();
         let hunger = world.get::<Hunger>(entity).cloned().unwrap_or_default();
@@ -554,7 +554,7 @@ mod bds_join_payload_tests {
             captured("00042-PlayerFogPacket.bin")
         );
         assert_eq!(
-            encode(&CameraSplinePacket::default()),
+            encode(&jolyne::valentine::CameraSplinePacket::default()),
             captured("00045-CameraSplinePacket.bin")
         );
         assert_eq!(

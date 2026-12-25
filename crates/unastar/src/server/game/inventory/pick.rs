@@ -632,7 +632,10 @@ mod tests {
     #[test]
     fn picked_items_are_named_like_bds() {
         for (item, name) in unastar_data::pick_names::vanilla() {
-            assert_eq!(item_name(&stack(item, 1)).as_ref(), Some(name), "{item}");
+            // The bed that was picked on BDS was red.
+            let red = if item == "minecraft:bed" { 14 } else { 0 };
+            let picked = stack(item, 1).with_damage(red);
+            assert_eq!(item_name(&picked).as_ref(), Some(name), "{item}");
         }
         let banner = |colour| item_name(&stack("minecraft:banner", 1).with_damage(colour));
         let names: std::collections::BTreeSet<_> = (0..16).map(banner).collect();

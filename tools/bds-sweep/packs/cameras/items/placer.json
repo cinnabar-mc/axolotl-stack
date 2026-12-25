@@ -1,0 +1,20 @@
+{
+  "format_version": "1.21.100",
+  "minecraft:item": {
+    "description": {
+      "identifier": "things:placer",
+      "menu_category": {
+        "category": "items"
+      }
+    },
+    "components": {
+      "minecraft:icon": "apple",
+      "minecraft:block_placer": {
+        "block": "things:soft",
+        "use_on": [
+          "minecraft:stone"
+        ]
+      }
+    }
+  }
+}

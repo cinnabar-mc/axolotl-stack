@@ -14,7 +14,7 @@ use crate::server::game::types::{
 use crate::server::game::{GameServer, ServerConfig};
 use crate::world::WorldConfig;
 
-fn pack(path: &str, documents: &[(&str, Value)]) -> Pack {
+pub(crate) fn pack(path: &str, documents: &[(&str, Value)]) -> Pack {
     Pack {
         path: path.to_owned(),
         documents: documents
@@ -38,7 +38,7 @@ fn gives(item: &str, count: u32) -> Value {
         "functions": [{"function": "set_count", "count": count}]}]}]})
 }
 
-fn item(identifier: &str, components: Value) -> Value {
+pub(crate) fn item(identifier: &str, components: Value) -> Value {
     json!({"format_version": "1.21.100", "minecraft:item": {
         "description": {"identifier": identifier, "menu_category": {"category": "items"}},
         "components": components}})
@@ -49,6 +49,15 @@ fn recipe(identifier: &str, result: &str) -> Value {
         "description": {"identifier": identifier}, "tags": ["crafting_table"],
         "ingredients": [{"item": "minecraft:stick"}], "unlock": [{"item": "minecraft:stick"}],
         "result": {"item": result}}})
+}
+
+/// The vanilla actor `actor` under the name `identifier`, of its class.
+pub(crate) fn like(actor: &str, identifier: &str) -> Value {
+    let mut document = actor_definitions::get(actor).unwrap().to_json();
+    let description = &mut document["minecraft:entity"]["description"];
+    description["identifier"] = identifier.into();
+    description["runtime_identifier"] = actor.into();
+    document
 }
 
 /// The vanilla cow with other health, under the name `identifier`.
@@ -343,7 +352,7 @@ fn broken_documents_are_named_and_left_out() {
         &["minecraft:stone", "in code"],
         &["minecraft:ruby", "namespace"],
         &["ours:fine", "not told of ours:unknown"],
-        &["ours:fine", "nothing with minecraft:throwable"],
+        &["ours:fine", "nothing with minecraft:throwable without"],
     ] {
         problem(&addons, parts);
     }
@@ -357,7 +366,7 @@ fn broken_documents_are_named_and_left_out() {
 }
 
 /// Marble as version `extra` of its pack has it: later ones have a state more.
-fn marble(extra: bool) -> Value {
+pub(crate) fn marble(extra: bool) -> Value {
     let mut states = json!({"ours:lit": [false, true]});
     if extra {
         states["ours:size"] = json!([1, 2, 3]);
@@ -550,13 +559,14 @@ fn blocks_that_cannot_be_are_left_out() {
     let mut idle = marble(false);
     idle["minecraft:block"]["components"]["minecraft:movable"] =
         json!({"movement_type": "push_pull", "sticky": "same"});
-    idle["minecraft:block"]["permutations"][0]["components"]["minecraft:replaceable"] = json!({});
+    idle["minecraft:block"]["permutations"][0]["components"]["minecraft:support"] =
+        json!({"shape": "fence"});
     idle["minecraft:block"]["components"]["minecraft:instrument_sound"] = json!({"up": "note.bit"});
     let mut addons = Addons::read(vec![pack("p", &[("blocks/d.json", idle)])]);
     addons.blocks(BlockNetworkIds::Hashed, Tables::vanilla());
     let all = [
         "p/blocks/d.json",
-        "does nothing with minecraft:instrument_sound, minecraft:replaceable, sticky of",
+        "does nothing with minecraft:instrument_sound, minecraft:support, sticky of",
     ];
     problem(&addons, &all);
 
@@ -857,4 +867,32 @@ fn a_few_broken_ones_among_many_are_found() {
         ]
     );
     assert!(calls.get() < 60, "{} tries", calls.get());
+}
+
+/// The cameras of a pack are in what everybody who joins is sent, and in the names
+/// `/camera` completes.
+#[test]
+fn cameras_of_a_pack_are_told_to_who_joins() {
+    let preset = json!({"format_version": "1.21.90", "minecraft:camera_preset": {
+        "identifier": "ours:drone", "inherit_from": "minecraft:free"}});
+    let spline = json!({"minecraft:camera_spline": {"identifier": "ours:path", "total_time": 3,
+        "control_points": [[0, 70, 0], [5, 71, 0]]}});
+    let broken = json!({"minecraft:camera_preset": {}});
+    let documents = [
+        ("cameras/presets/drone.json", preset),
+        ("cameras/presets/broken.json", broken),
+        ("camera/splines/path.json", spline),
+    ];
+    let addons = Addons::read(vec![pack("p", &documents)]);
+    problem(&addons, &["p/cameras/presets/broken.json"]);
+    let server = server(addons);
+    let cameras = Cameras::of(server.ecs.world());
+    let (presets, _, splines) = cameras.join_packets();
+    let presets = &presets.camera_presets.presets;
+    assert!(presets.iter().any(|preset| &*preset.name == "ours:drone"));
+    assert_eq!(splines.camera_data_splines.len(), 1);
+    let commands = server.ecs.world().resource::<CommandRegistry>();
+    let known = &commands.schema().syntax().soft_enums;
+    let known = known.iter().find(|known| known.name == "CameraPresets");
+    assert!(known.unwrap().values.contains(&"ours:drone".to_owned()));
 }
