@@ -1847,7 +1847,6 @@ pub const BUILTIN_BLOCKS: &[(&str, Spec)] = &[
     ("NETHERRACK", State("minecraft:netherrack", &[])),
     ("QUARTZ_ORE", State("minecraft:quartz_ore", &[])),
     ("NETHER_GOLD_ORE", State("minecraft:nether_gold_ore", &[])),
-    ("MAGMA", State("minecraft:magma", &[])),
     ("BLACKSTONE", State("minecraft:blackstone", &[])),
     ("ANCIENT_DEBRIS", State("minecraft:ancient_debris", &[])),
     (
