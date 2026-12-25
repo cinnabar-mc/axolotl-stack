@@ -1,6 +1,6 @@
 """What BDS sent a scripted client in a `technical.py` group, added to the run's scenarios as cases of its own.
 
-    python tools/bds-sweep/technical_wire.py riders|trading|night|boats|seen|claims|raid|left RUN.json
+    python tools/bds-sweep/technical_wire.py riders|trading|night|boats|seen|claims|raid|left|watchers RUN.json
 
 `riders`: the seat a viewer is told of (actor data key 56) per mount and rider. `trading`: every trade screen
 (`UpdateTrade`) and every answer to a request, by the mark before it. `night`: the villager's actor data as it
@@ -295,6 +295,27 @@ def raid(run: Path) -> dict:
     return {f'raid: {name}': [[tick - (start or 0), what, value] for tick, what, value in rows]}
 
 
+def watchers(run: Path) -> dict:
+    """Who is shown the bar of a raid (`raids.js`, MODE=watchers): for each player every change of whether it is there, by the
+    scene's last mark (where the walker stood), and the walker's places with the bar."""
+    rows: list = []
+    for player in ('BDSSweep', 'Beside', 'Hitter', 'FarOne', 'Walker'):
+        mark, shown, places = 'start', False, {}
+        for line in dump(run, 'BossEvent,Text', player):
+            if found := re.search(r'bds-sweep:mark watchers ([^;"\\]*)', line):
+                mark = found[1].strip()
+                places.setdefault(mark, shown)
+            elif found := re.search(r'event_type: (\w+)', line):
+                now = found[1].lower() not in ('hide', 'remove', 'hidebar', 'removebar', 'unregister')
+                if now != shown:
+                    rows.append([0, f'bar of {player}', [mark, found[1]]])
+                shown = now
+                places[mark] = shown
+        if player == 'Walker':
+            rows.append([0, 'the walker sees the bar', {name: seen for name, seen in places.items() if name.startswith('walker at')}])
+    return {'raid: watchers': rows}
+
+
 def claims(run: Path) -> dict:
     """By trial (the mark before it): what BDS answered the player who lies, and what a second player was told of it: its
     moves (`MovePlayer`: place at the eyes, mode, on the ground) and its speed (`SetActorMotion`, `AddPlayer`). Counted in
@@ -363,7 +384,7 @@ def blob(line: str) -> bytes:
 def main() -> None:
     kind, run = sys.argv[1], Path(sys.argv[2])
     cases = json.loads(run.read_text(encoding='utf-8'))
-    for name, rows in {'riders': riders, 'trading': trading, 'night': night, 'boats': boats, 'seen': seen, 'claims': claims, 'raid': raid, 'left': left}[kind](run).items():
+    for name, rows in {'riders': riders, 'trading': trading, 'night': night, 'boats': boats, 'seen': seen, 'claims': claims, 'raid': raid, 'left': left, 'watchers': watchers}[kind](run).items():
         cases[name] = {'rows': rows}
         print(name, len(rows))
     run.write_text(json.dumps(cases, indent=1), encoding='utf-8')

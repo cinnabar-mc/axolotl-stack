@@ -5,12 +5,15 @@
 // bell: no raid, only the bell and a pillager; guests: two of the first wave stay alive, and a vindicator, a ravager and a witch
 // are summoned one after the other: the bar (the health left of the health there was) tells when each is counted in; near: the three stand
 // 20 blocks south of the bell from the start, and one raider of the wave is put nearer to the bell from FROM step by step.
+// watchers: four more players: one stands by, one hits a raider of each wave and kills none, one kills a single raider from 100 blocks away,
+// and one is put farther and farther off during the second wave, to see from where the bar is shown; who is a hero in the end.
 import { bed, villager } from './village.js';
 import { shared } from './shared.js';
 
 const P = 'BDSSweep';
 const { mode } = shared;
-export const options = { players: [P], stand: [[12.5, -60, 8.5]], settle: 5, first: [8, 8], areas: [], stop: shared.stop, back: true, time: 'noon', rules: ['naturalregeneration false', `domobspawning ${shared.spawning}`] };
+const WATCHERS = mode === 'watchers' ? { Beside: [4.5, -60, 16.5], Hitter: [20.5, -60, 12.5], FarOne: [108.5, -60, 8.5], Walker: [16.5, -60, 20.5] } : {};
+export const options = { players: [P, ...Object.keys(WATCHERS)], stand: [[12.5, -60, 8.5], ...Object.values(WATCHERS)], settle: 5, first: [8, 8], areas: [], stop: shared.stop, back: true, time: 'noon', rules: ['naturalregeneration false', `domobspawning ${shared.spawning}`] };
 const RAIDERS = ['pillager', 'vindicator', 'evocation_illager', 'ravager', 'witch', 'vex'].map((name) => `minecraft:${name}`);
 const LENGTH = { bell: 3000, guests: 4300, near: 3000 }[mode] ?? 6500;
 const round = (n) => Math.round(n * 10) / 10;
@@ -46,7 +49,25 @@ const tell = (c, t) => {
   }
   return raiders;
 };
-const killed = (c, victims) => victims.forEach((e) => e.isValid && e.applyDamage(10000, { cause: 'entityAttack', damagingEntity: c.player(P) }));
+const killed = (c, victims, by = P) => victims.forEach((e) => e.isValid && e.applyDamage(10000, { cause: 'entityAttack', damagingEntity: c.player(by) }));
+// Where the walker goes, 40 ticks each: [east, up, south] of the bell.
+const line = (...far) => far;
+const WALK = [
+  ...line(40, 52, 56, 58, 60, 61, 62, 63, 64, 65, 66, 67, 68, 70, 72, 76, 80, 96).map((n) => [n, 0, 0]),
+  ...line(40, 52, 56, 58, 60, 62, 64, 66, 68, 70, 72, 74, 76, 78, 80, 96).map((n) => [-n, 0, 0]),
+  ...line(20, 36, 40, 42, 43, 44, 45, 46, 48, 52, 56, 60, 64, 68, 80).map((n) => [0, n, 0]),
+  ...line(40, 44, 48, 52, 56, 60, 64, 68).map((n) => [n, 0, n]),
+];
+const watch = (c, t) => {
+  for (const [name, [x, y, z]] of Object.entries(WATCHERS)) {
+    const who = c.player(name);
+    if (!who) continue;
+    c.change(`effects of ${name}`, who.getEffects().map((e) => `${e.typeId.replace('minecraft:', '')} ${e.amplifier}`).filter((e) => !/health_boost|resistance/.test(e)).sort());
+    const at = name === 'Walker' && c.walk ? c.walk : [x - 8, y + 60, z - 8];
+    // The walker hangs in the air; the others are put back when something pushed them.
+    if (name === 'Walker' ? c.walk : t % 20 === 0) who.teleport(c.at([at[0] + 0.5, at[1], at[2] + 0.5]));
+  }
+};
 export const scenarios = {
   [mode]: {
     ticks: LENGTH,
@@ -61,6 +82,7 @@ export const scenarios = {
       }
       c.run(`gamemode survival ${P}`);
       c.run(`effect ${P} resistance infinite 255 true`);
+      for (const name of Object.keys(WATCHERS)) (c.run(`gamemode survival ${name}`), c.run(`effect ${name} resistance infinite 255 true`), c.run(`effect ${name} slow_falling infinite 0 true`));
     },
     at: {
       ...(mode === 'bell' ? {
@@ -77,6 +99,7 @@ export const scenarios = {
     over: (c) => c.over,
     each(c, t) {
       const raiders = tell(c, t);
+      if (mode === 'watchers') watch(c, t);
       if (mode === 'near' && raiders && c.came !== undefined) {
         c.first ??= t;
         const since = t - c.first;
@@ -117,7 +140,7 @@ export const scenarios = {
       if (since === 0) {
         c.wave = (c.wave ?? 0) + 1;
         c.note('wave', c.wave);
-        c.fight = mode === 'away' && c.wave === 2 ? 1500 : 160;
+        c.fight = mode === 'away' && c.wave === 2 ? 1500 : mode === 'watchers' && c.wave === 2 ? WALK.length * 40 + 120 : 160;
       }
       if (mode === 'join' && c.wave === 1 && since === 20) {
         c.guests = ['vindicator', 'pillager', 'ravager', 'witch', 'zombie'].map((name, i) => c.dimension.spawnEntity(`minecraft:${name}`, c.at([14.5, 0, i * 3 - 6])));
@@ -129,6 +152,15 @@ export const scenarios = {
       if (mode === 'away' && c.wave === 2 && since === 1260) ((c.gone = false), c.run(`tp ${P} ${c.text([4, 0, 0])}`), c.note('event', 'back'));
       const guests = new Set((c.guests ?? []).map((e) => e.id));
       const own = raiders.filter((e) => !guests.has(e.id));
+      if (mode === 'watchers') {
+        const step = (since - 40) / 40;
+        if (c.wave === 2 && Number.isInteger(step) && step >= 0 && step <= WALK.length) {
+          c.walk = WALK[step];
+          c.mark(c.walk ? `walker at ${c.walk.join(' ')}` : 'walker back');
+        }
+        if (since === 100 && own[0]?.isValid) own[0].applyDamage(1, { cause: 'entityAttack', damagingEntity: c.player('Hitter') });
+        if (since === c.fight - 10 && c.wave === 1) (killed(c, own.slice(-1), 'FarOne'), c.note('event', 'FarOne kills one'));
+      }
       if (since === c.fight) killed(c, own.slice(0, Math.ceil(own.length / 2)));
       if (since >= c.fight + 40 && since % 20 === 0 && own.length) killed(c, own);
       if (mode === 'join' && since === 900) (c.note('event', 'the guests die'), killed(c, c.guests));

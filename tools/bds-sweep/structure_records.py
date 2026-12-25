@@ -25,18 +25,20 @@ import leveldb_read  # noqa: E402
 LEVEL, TAG = 'bds-sweep-structures', 119
 RADIUS = 4
 KINDS = {
-    'overworld': ['village', 'monument', 'swamp_hut', 'pillager_outpost', 'mansion', 'ocean_ruin', 'shipwreck', 'mineshaft', 'stronghold', 'ancient_city',
-                  'trail_ruins', 'trial_chambers', 'desert_pyramid', 'jungle_pyramid', 'igloo', 'buried_treasure', 'ruined_portal'],
+    'overworld': ['village', 'monument', 'pillager_outpost', 'mansion', 'ruins', 'shipwreck', 'mineshaft', 'stronghold', 'ancient_city',
+                  'trail_ruins', 'trial_chambers', 'buried_treasure', 'ruined_portal', 'swamp_hut', 'desert_pyramid', 'jungle_pyramid', 'igloo'],
     'nether': ['fortress', 'bastion_remnant', 'ruined_portal'],
     'the_end': ['end_city'],
 }
+# `/locate` knows these four as `temple`: it is asked from a biome that has only the one.
+TEMPLES = {'swamp_hut': 'swampland', 'desert_pyramid': 'desert', 'jungle_pyramid': 'jungle', 'igloo': 'ice_plains'}
 NUMBER = {'overworld': 0, 'nether': 1, 'the_end': 2}
 # Where `/locate` is asked from, one after the other, until it finds one.
 FROM = [(0, 0), *((x * reach, z * reach) for reach in (3000, 8000) for x, z in ((1, 0), (0, 1), (-1, 0), (0, -1), (1, 1), (-1, 1), (-1, -1), (1, -1)))]
 # What no terrain has: proof that the structure stands in the chunks read.
 SIGNS = {'village': (b'minecraft:bell', b'minecraft:composter', b'minecraft:bed'), 'monument': (b'minecraft:prismarine', b'minecraft:sea_lantern'),
          'swamp_hut': (b'minecraft:cauldron', b'minecraft:crafting_table', b'minecraft:spruce_planks'), 'mansion': (b'minecraft:dark_oak_planks', b'minecraft:birch_planks'),
-         'ocean_ruin': (b'minecraft:suspicious_', b'minecraft:chest', b'stone_bricks'), 'shipwreck': (b'_planks', b'minecraft:chest'), 'mineshaft': (b'minecraft:rail', b'minecraft:web'),
+         'ruins': (b'minecraft:suspicious_', b'minecraft:chest', b'stone_bricks'), 'shipwreck': (b'_planks', b'minecraft:chest'), 'mineshaft': (b'minecraft:rail', b'minecraft:web'),
          'stronghold': (b'minecraft:end_portal_frame', b'minecraft:stone_bricks', b'minecraft:iron_bars'), 'ancient_city': (b'minecraft:reinforced_deepslate', b'minecraft:soul_lantern'),
          'desert_pyramid': (b'minecraft:tnt', b'minecraft:orange_terracotta'), 'jungle_pyramid': (b'minecraft:mossy_cobblestone', b'minecraft:trip_wire'),
          'igloo': (b'minecraft:snow', b'minecraft:white_carpet'), 'buried_treasure': (b'minecraft:chest',), 'ruined_portal': (b'minecraft:crying_obsidian',),
@@ -53,6 +55,27 @@ def ask(bds: bds_runtime.Bds, line: str, answer: str, timeout: float = 60) -> re
         return bds.wait_for(answer, timeout)
     finally:
         bds.history = seen + bds.history
+
+
+def find(bds: bds_runtime.Bds, dimension: str, kind: str, skip: int = 0) -> tuple[tuple[int, int] | None, str]:
+    """Where `/locate` finds a kind, and its last words."""
+    at = r'is at block (-?\d+), \(?[^,]*\)?, (-?\d+)'
+    answer = ''
+    for x, z in FROM[skip:]:
+        if biome := TEMPLES.get(kind):
+            there = ask(bds, f'execute in {dimension} positioned {x} 64 {z} run locate biome minecraft:{biome}', at + '|ould not find|Syntax error')
+            answer = there[0]
+            if there[1] is None:
+                continue
+            x, z = int(there[1]), int(there[2])
+        found = ask(bds, f'execute in {dimension} positioned {x} 64 {z} run locate structure {"temple" if biome else kind}', at + '|No valid structure|Syntax error|ould not')
+        answer = found[0]
+        # A temple far from the biome asked for is another kind.
+        if found[1] is not None and (not biome or max(abs(int(found[1]) - x), abs(int(found[2]) - z)) < 400):
+            return (int(found[1]), int(found[2])), answer
+        if 'Syntax' in answer:
+            break
+    return None, answer
 
 
 def chunk_of(key: bytes) -> tuple[int, int, int] | None:
@@ -84,15 +107,11 @@ def main() -> None:
                 for kind in kinds:
                     if args.kinds and kind not in args.kinds:
                         continue
-                    for x, z in FROM[args.skip:]:
-                        found = ask(bds, f'execute in {dimension} positioned {x} 64 {z} run locate structure {kind}',
-                                    r'is at block (-?\d+), \(?[^,]*\)?, (-?\d+)|No valid structure|Syntax error|ould not')
-                        if found[1] is not None or 'No valid' not in found[0]:
-                            break
-                    if found[1] is None:
-                        places[f'{dimension}/{kind}'] = {'answer': found[0]}
+                    place, answer = find(bds, dimension, kind, args.skip)
+                    if place is None:
+                        places[f'{dimension}/{kind}'] = {'answer': answer}
                         continue
-                    x, z = int(found[1]), int(found[2])
+                    x, z = place
                     places[f'{dimension}/{kind}'] = {'at': [x, z]}
                     area = f's{len(places)}'
                     bds.command(f'execute in {dimension} run tickingarea add circle {x} 64 {z} {RADIUS} {area} true')
