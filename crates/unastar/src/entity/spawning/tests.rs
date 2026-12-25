@@ -31,6 +31,7 @@ mod lava;
 mod monsters;
 mod nether;
 mod spawner;
+mod trial_spawner;
 mod water;
 
 /// Noon and midnight on the world clock.

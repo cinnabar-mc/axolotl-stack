@@ -57,7 +57,7 @@ ask = ["^blocks:minecraft:(un)?powered_comparator \\|", "^blocks:minecraft:(deny
 id = "B13"
 title = "Vaults"
 work = 1
-ask = ["^blocks:minecraft:vault \\|"]
+ask = ["^blocks:minecraft:trial_spawner \\|", "^blocks:minecraft:vault \\|"]
 
 [[session]]
 id = "B12"
