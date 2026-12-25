@@ -2390,7 +2390,7 @@ mod tests {
     #[test]
     fn the_view_streams_within_the_acknowledged_send_window() {
         use super::packet_queues::{ChunkAction, ChunkPacketQueue};
-        use crate::world::ecs::SendWindow;
+        use crate::world::ecs::{ColumnLoads, SendWindow};
         use jolyne::valentine::SubChunkRequestPacket;
         use jolyne::valentine::types::{
             DimensionType, SubChunkPacketPayloadSubChunkPosOffset, SubChunkPos,
@@ -2431,20 +2431,25 @@ mod tests {
             columns
         };
 
-        // Ticks until `ticks` in a row sent nothing new, giving the background
-        // loads time; returns what was sent.
+        // Ticks until `ticks` in a row sent nothing new with no column left
+        // loading in the background, however long a busy machine takes for
+        // that; returns what was sent.
         let mut settle = |server: &mut GameServer, ticks: usize| {
+            let started = std::time::Instant::now();
             let mut sent = Vec::new();
             let mut quiet = 0;
-            for _ in 0..2000 {
+            while quiet < ticks || sent.is_empty() {
+                assert!(started.elapsed() < std::time::Duration::from_secs(60));
                 std::thread::sleep(std::time::Duration::from_millis(2));
                 server.tick();
                 let more = columns();
-                quiet = if more.is_empty() { quiet + 1 } else { 0 };
+                let idle = server.ecs.world().resource::<ColumnLoads>().is_idle();
+                quiet = if more.is_empty() && idle {
+                    quiet + 1
+                } else {
+                    0
+                };
                 sent.extend(more);
-                if quiet >= ticks && !sent.is_empty() {
-                    break;
-                }
             }
             sent
         };
