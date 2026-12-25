@@ -299,6 +299,16 @@ were given one item every 10 ticks won 960 contests like a tossed coin, neighbou
 Observers, dust and repeaters have one: L1, step 3. What the committed circuit sweeps show stays as it is
 (`measured/redstone/`), the five observers that pulsed a tick early included.
 
+## TNT that is broken as it gets power
+
+[`technical/tnt_race.json`: a block of redstone set, or a lever turned on, beside TNT by a script, and a client in survival or creative that breaks the TNT at nearly the same time; 392 tries in two sessions]
+
+- TNT lights **3 ticks after the power**, always (56 of 56), from either.
+- Broken before that there is the item (survival, 42 of 42) or nothing (creative, 45 of 45), and it no longer lights.
+- In the tick it lights **one of the two happens, never both and never neither** (survival: 31 items, 95 lit; creative: 29 with nothing left, 94 lit): whoever comes first takes the block, the other finds none.
+
+Not tried: a lever pulled by a player, whose packet comes in between the two.
+
 ## R5. Hoppers
 
 All from [`hoppers`], every tick read.
