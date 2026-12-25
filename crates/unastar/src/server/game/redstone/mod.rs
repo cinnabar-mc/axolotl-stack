@@ -64,7 +64,7 @@ use crate::registry::block::StateValue;
 use crate::server::game::block_update::support::Face;
 use kinds::{Consumer, FACES, Kind, Table};
 pub(crate) use live::{
-    give_out, hook_gone, look_again, note_change, press_plates, push_actors, signal_at,
+    give_out, hook_gone, install, look_again, note_change, press_plates, push_actors, signal_at,
     strength_at, string_cut, tick_redstone,
 };
 use power::View;
@@ -110,6 +110,10 @@ pub(crate) trait Circuit: BlockSource {
     }
     /// Store `actor` at `pos` and send it to the players that see it.
     fn put_actor(&mut self, _pos: IVec3, _actor: tag::Compound) {}
+    /// An even chance; `false` where nothing is left to chance.
+    fn coin(&mut self) -> bool {
+        false
+    }
     /// Play `sound` at `pos` for the players near it.
     fn sound(&mut self, _sound: &str, _pos: Vec3) {}
     /// Whether power primes TNT (the `tntExplodes` game rule).
@@ -472,6 +476,11 @@ impl Redstone {
         let mut written = std::mem::take(&mut self.written);
         written.dedup();
         written
+    }
+
+    /// The next step ends the `unfinished` moves of a chunk that loaded.
+    pub(crate) fn finish_moves(&mut self, unfinished: Vec<pistons::Unfinished>) {
+        self.pistons.finish(unfinished, self.now + 1);
     }
 
     /// What the piston moves of the last step do to actors.

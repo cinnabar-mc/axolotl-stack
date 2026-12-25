@@ -328,3 +328,76 @@ fn a_shot_dripleaf_drops_and_power_lifts_it() {
     ticks(&mut h, 2);
     assert_eq!(tilt(&mut h), StateValue::Str("none"));
 }
+
+/// The state of a piston that looks along `facing`.
+fn piston(facing: super::super::block_update::support::Face) -> u32 {
+    state(
+        "piston",
+        &json!({ "facing_direction": super::kinds::piston_facing_value(facing) }),
+    )
+}
+
+/// `technical/restart.json`: what a piston was pushing when the world was saved
+/// has landed after the first tick, with what it held.
+#[test]
+fn a_block_saved_in_motion_lands_when_its_chunk_loads() {
+    use crate::server::game::block_actors;
+    use crate::server::game::block_update::support::Face;
+    use crate::world::ecs::ChunkData;
+    let mut h = server();
+    let goal = CELL + IVec3::X * 2;
+    write_block(h.world(), CELL, piston(Face::East), false);
+    write_block(h.world(), CELL + IVec3::X, STONE, false);
+    set_block(h.world(), CELL - IVec3::X, plain("redstone_block"), false);
+    let moving = (0..10).any(|_| {
+        h.tick();
+        is(&mut h, goal, "minecraft:moving_block")
+    });
+    assert!(moving, "the piston pushed");
+    let chunk = block_actors::chunk_entity(h.world(), CELL).unwrap();
+    let data = h.world().entity_mut(chunk).take::<ChunkData>().unwrap();
+    // Longer than the move takes: the server has forgotten it.
+    ticks(&mut h, 6);
+    h.world().entity_mut(chunk).insert(data);
+    assert!(is(&mut h, goal, "minecraft:moving_block"));
+    ticks(&mut h, 1);
+    assert!(is(&mut h, goal, "minecraft:stone"));
+    assert!(block_actors::read(h.world(), goal).is_none());
+    let arm = block_actors::read(h.world(), CELL).unwrap();
+    assert_eq!(arm.0.get("State"), Some(&block_actors::byte(2)));
+    // Once only.
+    ticks(&mut h, 4);
+    assert!(is(&mut h, goal, "minecraft:stone"));
+}
+
+/// `technical/races.json`: of two pistons that push into one gap in the same tick
+/// one wins, now this one and now that one, and the other stays as it is.
+#[test]
+fn either_of_two_pistons_wins_the_gap_between_them() {
+    use crate::server::game::block_update::support::Face;
+    let mut h = server();
+    let cells: Vec<IVec3> = (0..16).map(|i| CELL + IVec3::Y * (3 * i + 1)).collect();
+    for cell in &cells {
+        write_block(h.world(), *cell, piston(Face::East), false);
+        write_block(h.world(), *cell + IVec3::X, STONE, false);
+        write_block(h.world(), *cell + IVec3::X * 3, plain("dirt"), false);
+        write_block(h.world(), *cell + IVec3::X * 4, piston(Face::West), false);
+    }
+    for cell in &cells {
+        let power = plain("redstone_block");
+        set_block(h.world(), *cell - IVec3::X, power, false);
+        set_block(h.world(), *cell + IVec3::X * 5, power, false);
+    }
+    ticks(&mut h, 12);
+    let mut left = 0;
+    for cell in &cells {
+        let stone = is(&mut h, *cell + IVec3::X * 2, "minecraft:stone");
+        let dirt = is(&mut h, *cell + IVec3::X * 2, "minecraft:dirt");
+        assert!(stone != dirt, "one of them came through");
+        // The loser's block is where it was.
+        assert_eq!(is(&mut h, *cell + IVec3::X * 3, "minecraft:dirt"), stone);
+        assert_eq!(is(&mut h, *cell + IVec3::X, "minecraft:stone"), dirt);
+        left += usize::from(stone);
+    }
+    assert!((1..16).contains(&left), "{left} of 16");
+}

@@ -486,6 +486,38 @@ pub(crate) fn block_tag(entry: &crate::registry::block::BlockEntry, state: u32) 
     NBTTag::Compound(tag::Compound(compound))
 }
 
+/// The runtime id of the block state in `tag` ([`block_tag`]).
+pub(crate) fn state_of(
+    registry: &crate::registry::BlockRegistry,
+    tag: &NBTTag,
+) -> Result<u32, String> {
+    use crate::registry::block::SavedStateValue;
+    let NBTTag::Compound(tag) = tag else {
+        return Err("not a block state".to_owned());
+    };
+    let (Some(NBTTag::String(name)), Some(NBTTag::Compound(states))) =
+        (tag.0.get("name"), tag.0.get("states"))
+    else {
+        return Err("a block state without a name or states".to_owned());
+    };
+    let states = states
+        .0
+        .iter()
+        .map(|(key, value)| {
+            let value = match value {
+                NBTTag::Byte(value) => SavedStateValue::Byte(value.0),
+                NBTTag::Int(value) => SavedStateValue::Int(value.0),
+                NBTTag::String(value) => SavedStateValue::Str(&value.0),
+                _ => return Err(format!("{key} has a value no block state has")),
+            };
+            Ok((key.as_str(), value))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    registry
+        .state_by_properties(&name.0, &states)
+        .map_err(|error| error.to_string())
+}
+
 pub(crate) fn string(value: &str) -> NBTTag {
     NBTTag::String(tag::String(value.to_owned()))
 }

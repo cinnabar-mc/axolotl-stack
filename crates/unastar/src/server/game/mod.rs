@@ -611,6 +611,7 @@ impl GameServer {
         maps::install(ecs.world_mut());
         maps::install_dimension(ecs.world_mut());
         power::install(ecs.world_mut());
+        redstone::install(ecs.world_mut());
         ecs.world_mut().add_observer(scheduled::wake_chunk);
         ecs.world_mut().init_resource::<fire::FireTicks>();
         ecs.world_mut().init_resource::<fire::FireRandom>();
