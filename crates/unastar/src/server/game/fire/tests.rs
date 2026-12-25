@@ -93,6 +93,17 @@ fn burn_until(world: &mut World, ticks: u64, mut done: impl FnMut(&World, u64) -
     ticks
 }
 
+/// The Kolmogorov-Smirnov distance of two samples.
+fn ks_distance(a: &[u64], b: &[u64]) -> f64 {
+    let share = |times: &[u64], at: u64| {
+        times.iter().filter(|time| **time <= at).count() as f64 / times.len() as f64
+    };
+    a.iter()
+        .chain(b)
+        .map(|at| (share(a, *at) - share(b, *at)).abs())
+        .fold(0.0, f64::max)
+}
+
 fn rule(h: &mut Harness, line: &str) {
     let op = h.player("Rules", true);
     assert!(h.run(op, line).is_success(), "{line}");
@@ -124,17 +135,112 @@ fn fire_on_bare_stone_goes_out_like_bds() {
     });
     assert!(burning.is_empty(), "{} never went out", burning.len());
 
-    let share = |times: &[u64], at: u64| {
-        times.iter().filter(|time| **time <= at).count() as f64 / times.len() as f64
-    };
-    let distance = bds
-        .iter()
-        .chain(&ours)
-        .map(|at| (share(&bds, *at) - share(&ours, *at)).abs())
-        .fold(0.0, f64::max);
+    let distance = ks_distance(&bds, &ours);
     let (n, m) = (bds.len() as f64, ours.len() as f64);
     let critical = 1.63 * ((n + m) / (n * m)).sqrt();
     assert!(distance < critical, "{distance} >= {critical}: {ours:?}");
+}
+
+/// `measured/technical/fire_ages_3.json`: every age of forty fires on grass and
+/// forty on stone, in two sessions at `randomTickSpeed` 3.
+#[derive(Deserialize)]
+struct Ages {
+    cases: BTreeMap<String, AgeCase>,
+}
+
+#[derive(Deserialize)]
+struct AgeCase {
+    /// `[tick, "fire", block]` of each session; the fire is lit at tick 10.
+    #[serde(default)]
+    only: Vec<Vec<(u64, String, String)>>,
+}
+
+/// Three things of the fires at `randomTickSpeed` 3 are BDS's: how many age in
+/// the very tick they are lit in, that nothing happens from there until the
+/// tenth tick after, and when they go out (Kolmogorov-Smirnov, p >= 0.01).
+#[test]
+fn fires_keep_the_pace_of_the_random_tick_speed_like_bds() {
+    let ages: Ages = serde_json::from_str(include_str!(
+        "../../../../../unastar-data/data/measured/technical/fire_ages_3.json"
+    ))
+    .expect("the recorded ages");
+    let runs: Vec<Vec<(u64, String)>> = ages
+        .cases
+        .iter()
+        .filter(|(name, _)| !name.starts_with("netherrack"))
+        .flat_map(|(_, case)| &case.only)
+        .map(|run| {
+            let run = run.iter().filter(|(tick, ..)| *tick > 10);
+            run.map(|(tick, _, block)| (tick - 10, block.clone()))
+                .collect()
+        })
+        .collect();
+    assert_eq!(runs.len(), 160);
+    let bds_first = runs.iter().filter(|run| run[0].0 == 1).count();
+    let bds_out: Vec<u64> = runs
+        .iter()
+        .map(|run| {
+            let (tick, block) = run.last().unwrap();
+            assert_eq!(block, "air");
+            *tick
+        })
+        .collect();
+
+    let mut h = field(14);
+    rule(&mut h, "/gamerule randomtickspeed 3");
+    let world = h.world();
+    let mut burning: Vec<IVec3> = (0..256)
+        .map(|i| IVec3::new(i % 16, FLOOR + 1, i / 16))
+        .collect();
+    for pos in &burning {
+        put(world, *pos, "fire");
+    }
+    let aged = |world: &World, fires: &[IVec3]| {
+        let old = fires
+            .iter()
+            .filter(|pos| world.block_at(**pos).and_then(age_of) != Some(0));
+        old.count()
+    };
+    let (mut first, mut out) = (0, Vec::new());
+    let mut between = Vec::new();
+    burn_until(world, 5000, |world, tick| {
+        match tick {
+            1 => first = aged(world, &burning),
+            2..=10 => between.push(aged(world, &burning)),
+            _ => {}
+        }
+        burning.retain(|pos| {
+            let stays = is(world, *pos, "fire");
+            if !stays {
+                out.push(tick);
+            }
+            stays
+        });
+        burning.is_empty()
+    });
+    assert!(between.iter().all(|aged| *aged == first), "{between:?}");
+    let next = runs.iter().flatten().map(|(tick, _)| *tick);
+    assert!(next.clone().all(|tick| tick == 1 || tick > 10));
+    let share = first as f64 / 256.0 - bds_first as f64 / 160.0;
+    // 3.3 standard deviations of the difference of two such samples.
+    assert!(share.abs() < 0.155, "{first} of 256, {bds_first} of 160");
+    let distance = ks_distance(&bds_out, &out);
+    let critical = 1.63 * (416.0f64 / (160.0 * 256.0)).sqrt();
+    assert!(distance < critical, "{distance} >= {critical}: {out:?}");
+}
+
+/// At `randomTickSpeed` 0 no fire ages or spreads, though `doFireTick` is on.
+#[test]
+fn without_random_ticks_fire_only_stays() {
+    let mut h = field(15);
+    rule(&mut h, "/gamerule randomtickspeed 0");
+    let world = h.world();
+    let fire = IVec3::new(5, FLOOR + 1, 5);
+    put(world, fire + IVec3::X, "oak_planks");
+    put(world, fire, "fire");
+    burn_until(world, 5000, |_, _| false);
+    assert_eq!(world.block_at(fire).and_then(age_of), Some(0));
+    assert!(is(world, fire + IVec3::X, "oak_planks"));
 }
 
 #[test]
@@ -275,7 +381,7 @@ fn rain_puts_fire_out_but_not_on_netherrack_or_under_a_roof() {
     for pos in [wet, roofed, forever] {
         put(world, pos, "fire");
     }
-    // A dry fire on stone lasts four ageing steps, 120 ticks at the least;
+    // A dry fire on stone lasts four ageing steps, 90 ticks at the least;
     // rain takes a fifth of the fires and more at every tick of theirs.
     let rows: Vec<IVec3> = (0..64)
         .map(|i| IVec3::new(i % 16, FLOOR + 1, 12 + i / 16))
@@ -283,7 +389,7 @@ fn rain_puts_fire_out_but_not_on_netherrack_or_under_a_roof() {
     for pos in &rows {
         put(world, *pos, "fire");
     }
-    burn_until(world, 118, |_, _| false);
+    burn_until(world, 88, |_, _| false);
     let out = rows.iter().filter(|pos| is(world, **pos, "air")).count();
     assert!(out > 12, "{out} of 64 rained out");
     assert!(is(world, roofed, "fire"), "no rain under the roof");

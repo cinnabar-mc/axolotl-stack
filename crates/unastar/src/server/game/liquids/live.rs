@@ -406,6 +406,7 @@ pub(crate) fn place_source(world: &mut World, pos: IVec3, kind: LiquidKind) -> O
         };
         send_layer(world, &stored, pos);
         crate::server::game::block_update::world_changed(world, pos, false);
+        crate::server::game::item_use::on_block::put_out(world, pos);
     } else {
         let replaceable = state == air
             || registry.liquid_state(state).is_some()

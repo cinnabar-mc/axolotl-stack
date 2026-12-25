@@ -11,8 +11,10 @@
 //!   catch fire. Over soul sand or soul soil it is soul fire, which stays
 //!   nowhere else, never ages and never spreads. Fire that loses its place
 //!   goes out without particles or drops ([`after_update`]).
-//! - **A fire's tick** comes every [`TICK_DELAY`] ticks. With `doFireTick`
-//!   off it does nothing. Otherwise rain may put the fire out; it ages one
+//! - **A fire's first tick** is the one it is lit in, the next come every
+//!   [`TICK_DELAY`] ticks divided by the `randomTickSpeed`, rounded up; at speed
+//!   0 none does anything (`measured/technical/fire_ages_3.json`). With `doFireTick`
+//!   off it does nothing either. Otherwise rain may put the fire out; it ages one
 //!   step in a third of its ticks; with nothing beside it that burns it goes
 //!   out once its age is over 3; at age 15 over a block that does not burn it
 //!   goes out in a quarter of its ticks. Then it may burn each neighbour
@@ -42,6 +44,7 @@ use super::block_update::support::{Face, face_covered};
 use super::block_update::{NEIGHBOURS, world_changed};
 use super::blocks::together::together;
 use super::blocks::{set_block, write_block};
+use super::random_ticks;
 use crate::dimension::portal::PortalWork;
 use crate::dimension::{self, FireRule};
 use crate::ecs::TickCounter;
@@ -54,7 +57,7 @@ use crate::world::ecs::{
 };
 use crate::world::weather::{rule_on, sky};
 
-/// Ticks between two ticks of a fire.
+/// Ticks between two ticks of a fire at `randomTickSpeed` 1.
 const TICK_DELAY: RangeInclusive<u64> = 30..=39;
 /// The most fires one server tick runs (a safety limit, not BDS's); each
 /// reads some 200 blocks. About 4400 fires burn at full speed under it.
@@ -204,16 +207,12 @@ impl Default for FireRandom {
 pub(crate) fn note_fire(
     changed: On<BlockChanged>,
     tick: Res<TickCounter>,
-    mut random: ResMut<FireRandom>,
     mut ticks: ResMut<FireTicks>,
     mut portals: ResMut<PortalWork>,
 ) {
     let event = changed.event();
     if BLOCKS.fire.contains(&event.new_block) {
-        ticks.schedule(
-            event.block_pos,
-            tick.current + random.0.gen_range(TICK_DELAY),
-        );
+        ticks.schedule(event.block_pos, tick.current);
         portals.lit(event.block_pos);
     }
 }
@@ -221,7 +220,9 @@ pub(crate) fn note_fire(
 /// Have the fire at `pos` tick after a fresh delay, unless it already waits.
 fn wait(world: &mut World, pos: IVec3) {
     let now = world.resource::<TickCounter>().current;
+    let speed = u64::from(random_ticks::tick_speed(world)).max(1);
     let delay = world.resource_mut::<FireRandom>().0.gen_range(TICK_DELAY);
+    let delay = delay.div_ceil(speed);
     world.resource_mut::<FireTicks>().schedule(pos, now + delay);
 }
 
@@ -330,7 +331,7 @@ fn run_due_fires(world: &mut World) {
     if due.is_empty() {
         return;
     }
-    let burns = rule_on(world, "doFireTick");
+    let burns = rule_on(world, "doFireTick") && random_ticks::tick_speed(world) > 0;
     let difficulty = world
         .get_resource::<crate::world::rules::Difficulty>()
         .copied()

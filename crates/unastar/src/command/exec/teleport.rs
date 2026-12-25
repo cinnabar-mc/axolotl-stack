@@ -3,9 +3,9 @@
 //! Relative destination coordinates and rotations resolve against the command
 //! source, not each victim, as in Bedrock. Players are moved with a
 //! `MovePlayer` teleport (their chunk loader follows); other actors get a new
-//! position and rotation, which the actor sync broadcasts. A player sent to
-//! another dimension leaves its own ([`travel`]); other actors stay where they
-//! are, with a literal failure, until they can travel.
+//! position and rotation, which the actor sync broadcasts. Who is sent to
+//! another dimension leaves its own as soon as the place is loaded ([`travel`]);
+//! what is bound to its dimension stays, with a literal failure.
 //!
 //! Measured (BDS 1.26.51): the victim gets `commands.tp.successVictim` with
 //! the position; the source gets `commands.tp.success.coordinates [names, x, y,

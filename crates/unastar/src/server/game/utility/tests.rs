@@ -24,8 +24,10 @@ use crate::entity::components::{ItemEntityStack, Rotation};
 use crate::entity::{EntityRandom, PLAYER_EYE_HEIGHT};
 use crate::item::enchant::{item_tag, with_item_tag};
 use crate::registry::BlockRegistry;
+use crate::registry::block::LiquidKind;
 use crate::server::game::blocks::{commit_block_event, set_block};
 use crate::server::game::capture_replay::Replay;
+use crate::server::game::liquids::place_source;
 use crate::server::game::packet_queues::{BlockAction, BlockPacketQueue};
 use crate::world::ecs::ChunkData;
 
@@ -632,6 +634,35 @@ fn a_campfire_cooks_four_items_only_while_it_burns() {
     let cooked: u8 = arena.dropped_names().iter().map(|(_, count)| count).sum();
     assert_eq!(cooked, 4);
     assert_eq!(arena.dropped_names()[0].0, "minecraft:cooked_chicken");
+}
+
+/// Water poured into a burning campfire puts it out, what lies on it stays, and
+/// flint and steel do not light it in the water.
+#[test]
+fn water_puts_a_campfire_out() {
+    let mut arena = Arena::with("minecraft:campfire");
+    arena.hold("minecraft:beef", 1);
+    arena.click(AT, TOP);
+    arena.ticks(1);
+    let burns = |arena: &mut Arena| {
+        let state = arena.world().block_at(AT).unwrap();
+        let block = BlockRegistry::vanilla().get_by_runtime_id(state).unwrap();
+        assert_eq!(block.string_id, "minecraft:campfire");
+        block.state_value(state, "extinguished") == Some(StateValue::Byte(0))
+    };
+    assert!(burns(&mut arena));
+    assert!(place_source(arena.world(), AT, LiquidKind::Water).is_some());
+    assert!(!burns(&mut arena));
+    arena.ticks(700);
+    assert!(arena.dropped().is_empty(), "nothing cooks");
+    arena.hold("minecraft:flint_and_steel", 1);
+    arena.click(AT, TOP);
+    assert!(!burns(&mut arena));
+    let above = arena.world().block_at(AT + IVec3::Y);
+    assert_eq!(above, Some(*crate::world::chunk::blocks::AIR));
+    let lying = campfire::take_all(arena.world(), AT);
+    assert_eq!(lying.len(), 1);
+    assert_eq!(lying[0].item_id(), "minecraft:beef");
 }
 
 #[test]

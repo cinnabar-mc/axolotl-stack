@@ -44,7 +44,7 @@ pub(super) fn on_hit(
     let mut removed = false;
     let broke = target == Target::Block && super::breaks::strike(world, projectile, owner, at);
     if target == Target::Block && !broke {
-        super::breaks::touch(world, projectile, at, at - origin);
+        super::breaks::touch(world, projectile, owner, at, at - origin);
     }
     if let (Target::Block, Some(lights)) = (target, rules.lights_blocks) {
         super::incendiary::light_block(world, owner, lights, at, at - origin);

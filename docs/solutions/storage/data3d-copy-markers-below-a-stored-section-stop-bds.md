@@ -33,8 +33,9 @@ End columns loaded, and so had every column unastar re-saved in a BDS flat world
   multi-biome BDS column unastar re-saved.
 - **What BDS writes otherwise.** Heights are the first air above each column relative to
   the dimension's bottom (nether 128, End 59 to 66), and Data3D has one section per
-  section of the dimension's height (8 nether, 16 End, 24 overworld). unastar still
-  writes heights relative to y -64 and 24 sections in every dimension; BDS loads both.
+  section of the dimension's height (8 nether, 16 End, 24 overworld). unastar
+  writes the same since 2026-12-25; before that it wrote heights relative to y -64 and 24
+  sections in every dimension, which BDS loaded too and unastar still reads.
 
 ## Where it lives
 
