@@ -13,6 +13,9 @@ use zuri_nbt::{NBTTag, tag};
 const BOX: IVec3 = IVec3::new(2, 64, 2);
 const SLOTS: Name = Name::Shulkerboxcontainer;
 
+/// A way to break the box at [`BOX`].
+type Break = fn(&mut Harness);
+
 fn recorded() -> Vec<(String, McpePacketData)> {
     include_str!("../testdata/bds-shulker-box.jsonl")
         .lines()
@@ -191,7 +194,7 @@ fn a_new_box_is_announced_like_bds() {
 
 #[test]
 fn a_box_keeps_its_contents_however_it_breaks_and_gives_them_back() {
-    let causes: [(&str, GameMode, fn(&mut Harness)); 5] = [
+    let causes: [(&str, GameMode, Break); 5] = [
         ("mined", GameMode::Survival, |h| mine(h, BOX)),
         ("creative", GameMode::Creative, |h| mine(h, BOX)),
         ("command", GameMode::Survival, |h| {

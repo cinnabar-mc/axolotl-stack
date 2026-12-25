@@ -10,6 +10,9 @@ use crate::server::game::item_use::on_block::use_on_block;
 const CHEST: IVec3 = IVec3::new(2, 64, 2);
 const OTHER: IVec3 = IVec3::new(3, 64, 2);
 
+/// Something done to a chest.
+type Act = fn(&mut Harness);
+
 /// Use `item` on the chest at `pos`, as a sneaking player does.
 fn use_item(h: &mut Harness, pos: IVec3, item: &str) {
     h.give(0, item, 1);
@@ -35,7 +38,7 @@ fn a_copper_chest_keeps_its_items_as_it_ages_and_is_waxed_and_scraped() {
         h.place(CHEST, "minecraft:copper_chest", &[north()]);
         let gold = stack("minecraft:gold_ingot", 33);
         assert!(command_set_container_slot(h.world(), CHEST, 11, gold));
-        let steps: [(&str, fn(&mut Harness)); 5] = [
+        let steps: [(&str, Act); 5] = [
             ("minecraft:exposed_copper_chest", |h| age(h, CHEST)),
             ("minecraft:weathered_copper_chest", |h| age(h, CHEST)),
             ("minecraft:waxed_weathered_copper_chest", |h| {

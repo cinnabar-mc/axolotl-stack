@@ -87,32 +87,45 @@ impl Shot {
 
 /// What an item did when it was fired.
 enum Fired {
-    /// It acted. The slot keeps `rest`; `extra` goes into the other slots.
-    Used {
-        rest: ItemStack,
-        extra: ItemStack,
-        click: Option<i32>,
-        launched: bool,
-    },
+    /// It acted.
+    Used(Box<Used>),
     /// It cannot act here and stays in its slot.
     Failed,
     /// It does nothing of its own and pops out.
     Popped,
 }
 
-impl Fired {
-    /// One of `stack` was used up.
-    fn one_of(stack: &ItemStack) -> Self {
-        Self::leaving(stack.grow(-1))
-    }
+/// What is left of an item that acted, and what is heard and seen of it.
+struct Used {
+    /// What the slot keeps.
+    rest: ItemStack,
+    /// What goes into the other slots.
+    extra: ItemStack,
+    /// The data of the click, if there is one.
+    click: Option<i32>,
+    launched: bool,
+}
 
+impl Used {
+    /// The slot keeps `rest`; the usual click.
     fn leaving(rest: ItemStack) -> Self {
-        Self::Used {
+        Self {
             rest,
             extra: ItemStack::empty(),
             click: Some(-1),
             launched: false,
         }
+    }
+
+    /// One of `stack` was used up.
+    fn one_of(stack: &ItemStack) -> Self {
+        Self::leaving(stack.grow(-1))
+    }
+}
+
+impl From<Used> for Fired {
+    fn from(used: Used) -> Self {
+        Self::Used(Box::new(used))
     }
 }
 
@@ -202,21 +215,16 @@ fn fire(world: &mut World, pos: IVec3) {
                 pop(world, &shot, &stack);
                 let _ = slots.set_item(slot, stack.grow(-1).into_slot());
             }
-            Fired::Used {
-                rest,
-                extra,
-                click,
-                launched,
-            } => {
-                if launched {
+            Fired::Used(used) => {
+                if used.launched {
                     level_event(world, shot.at, LAUNCH_EVENT, LAUNCH_DATA);
                 }
                 smoke(world, &shot);
-                if let Some(data) = click {
+                if let Some(data) = used.click {
                     play_level_sound(world, None, shot.at, CLICK, data);
                 }
-                let _ = slots.set_item(slot, rest.into_slot());
-                let (_, left) = slots.add_item(extra.into_slot());
+                let _ = slots.set_item(slot, used.rest.into_slot());
+                let (_, left) = slots.add_item(used.extra.into_slot());
                 if !left.is_empty() {
                     pop(world, &shot, &left);
                 }
@@ -279,12 +287,11 @@ fn act(world: &mut World, shot: &Shot, stack: &ItemStack) -> Fired {
     match launch_dispensed(world, stack, shot.at, shot.step.as_dvec3()) {
         Ok(None) => {}
         Ok(Some(_)) => {
-            return Fired::Used {
-                rest: stack.grow(-1),
-                extra: ItemStack::empty(),
-                click: Some(-1),
+            return Used {
                 launched: true,
-            };
+                ..Used::one_of(stack)
+            }
+            .into();
         }
         Err(error) => {
             tracing::warn!(%error, item = stack.item_id(), "a dispenser could not launch");
@@ -298,7 +305,7 @@ fn act(world: &mut World, shot: &Shot, stack: &ItemStack) -> Fired {
         "minecraft:bucket" => fill_bucket(world, shot, stack),
         "minecraft:bone_meal" => {
             if item_use::on_block::grow(world, shot.front) {
-                Fired::one_of(stack)
+                Used::one_of(stack).into()
             } else {
                 Fired::Failed
             }
@@ -309,17 +316,16 @@ fn act(world: &mut World, shot: &Shot, stack: &ItemStack) -> Fired {
                 && explosion::prime_tnt(world, shot.front, None).is_some();
             if primed {
                 // Its fuse is all there is to hear.
-                Fired::Used {
-                    rest: stack.grow(-1),
-                    extra: ItemStack::empty(),
+                Used {
                     click: None,
-                    launched: false,
+                    ..Used::one_of(stack)
                 }
+                .into()
             } else {
                 Fired::Popped
             }
         }
-        _ if dress(world, shot, stack) => Fired::one_of(stack),
+        _ if dress(world, shot, stack) => Used::one_of(stack).into(),
         _ => Fired::Popped,
     }
 }
@@ -353,12 +359,11 @@ fn empty_bucket(world: &mut World, shot: &Shot, liquid: Option<LiquidKind>) -> F
     if !emptied {
         return Fired::Popped;
     }
-    Fired::Used {
-        rest: bucket,
-        extra: ItemStack::empty(),
+    Used {
         click: Some(EMPTIED),
-        launched: false,
+        ..Used::leaving(bucket)
     }
+    .into()
 }
 
 /// Fill one empty bucket of `stack` from the block in front.
@@ -384,12 +389,11 @@ fn fill_bucket(world: &mut World, shot: &Shot, stack: &ItemStack) -> Fired {
     } else {
         (stack.grow(-1), filled)
     };
-    Fired::Used {
-        rest,
+    Used {
         extra,
-        click: Some(-1),
-        launched: false,
+        ..Used::leaving(rest)
     }
+    .into()
 }
 
 /// Flint and steel lights TNT in front or sets fire to the air there, and
@@ -427,7 +431,7 @@ fn light(world: &mut World, shot: &Shot, stack: &ItemStack) -> Fired {
     }
     let rng = &mut world.get_resource_or_init::<EntityRandom>().0;
     let worn = durability::wear(stack, 1, rng);
-    Fired::leaving(worn.unwrap_or_else(|| stack.clone()))
+    Used::leaving(worn.unwrap_or_else(|| stack.clone())).into()
 }
 
 /// Put the armour piece `stack` on a player in the block in front whose slot
