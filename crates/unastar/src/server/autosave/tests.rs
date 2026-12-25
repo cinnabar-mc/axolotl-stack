@@ -771,6 +771,57 @@ fn a_crash_leaves_one_present_of_a_cat() {
     });
 }
 
+/// Somebody generated with one chunk walks into the next before either was saved,
+/// and the server crashes at some tick of the pass: a chunk that is generated again
+/// and brings them again must not find them stored next door.
+#[test]
+fn a_crash_does_not_bring_generated_people_twice() {
+    use crate::entity::components::Position;
+    use crate::world::inhabitants::{Inhabitant, settle};
+    on_big_stack(|| async {
+        let mut kept = 0;
+        for ticks in 0..12 {
+            let directory = tempfile::tempdir().unwrap();
+            let mut live = Live::on_disk(directory.path()).await;
+            // The chunk next door is the older one, and somebody built there.
+            let next = live.load_chunk(1, 0);
+            let home = live.load_chunk(0, 0);
+            live.touch(next);
+            let cow = Inhabitant {
+                identifier: "minecraft:cow",
+                event: None,
+                feet: middle((0, 0)),
+                yaw: 0.0,
+            };
+            settle(live.world(), home, vec![cow]);
+            let cow = live.mobs()[0];
+            live.world().get_mut::<Position>(cow).unwrap().0 = middle((1, 0));
+            live.autosave().saves_per_tick = 1;
+            live.begin_pass().await;
+            for _ in 0..ticks {
+                live.tick().await;
+            }
+            drop(live);
+
+            let mut live = Live::on_disk(directory.path()).await;
+            let home = live.load_chunk(0, 0);
+            live.load_chunk(1, 0);
+            for _ in 0..3 {
+                live.tick().await;
+            }
+            let flags = live.world().get::<ChunkStateFlags>(home).unwrap();
+            let again = usize::from(flags.is_untouched());
+            let stored = live.mobs().len();
+            assert!(
+                stored + again <= 1,
+                "after {ticks} ticks: {stored}, {again}"
+            );
+            kept += stored;
+        }
+        assert!(kept > 0, "no pass got that far");
+    });
+}
+
 /// The chunks of a ticking area never unload, and no player looks at them: the
 /// autosave alone keeps what happens there.
 #[test]

@@ -162,6 +162,7 @@ FertilizeFarmGoal
 FindCoverGoal
 FindMountGoal
 FireAtTargetGoal
+FirstHome
 FishingHook
 FleeSunGoal
 FloatGoal
