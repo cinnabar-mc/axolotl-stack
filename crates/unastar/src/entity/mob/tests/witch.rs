@@ -211,11 +211,11 @@ fn a_witch_drinks_against_water_and_fire() {
     assert!(health(&mut a, witch) >= before, "fire still hurts it");
 }
 
-/// A target 14 blocks away (one that hurt it: it finds none itself beyond
-/// 10) makes it drink swiftness.
+/// `follow_range` (64): a target 20 blocks away (one that hurt it: it finds
+/// none itself beyond 10) is kept and makes it drink swiftness.
 #[test]
 fn a_witch_drinks_swiftness_for_a_far_target() {
-    let (mut a, witch) = duel(326, 14.0);
+    let (mut a, witch) = duel(326, 20.0);
     let player = a.player;
     a.ticks(30);
     assert_eq!(target(&mut a, witch), None, "beyond its range");

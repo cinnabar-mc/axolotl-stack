@@ -9,14 +9,16 @@ use unastar_data::actor_components::body::ActorDamageCause;
 use super::drowned::summon;
 use super::facets::{Arena, arena, block, floor};
 use super::raiders::{
-    EVOKER, GROUND, PILLAGER, VINDICATOR, health, held, hit, still, target, tough_player,
+    EVOKER, GROUND, PILLAGER, VINDICATOR, health, held, hit, still, target, tough_player, without,
 };
 use crate::command::{CommandSource, execute};
 use crate::entity::components::{GameMode, Health, RuntimeId};
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::mob::combat;
 use crate::entity::mob::components::doors::BreakDoorConfig;
-use crate::entity::mob::components::{MeleeAttackGoal, RangedAttackGoal};
+use crate::entity::mob::components::{
+    FloatGoal, MeleeAttackGoal, OnHurt, OnHurtByPlayer, RangedAttackGoal,
+};
 use crate::entity::mob::gear::mainhand;
 use crate::entity::mob::life::naming::named;
 use crate::entity::mob::{MobKind, constants::TICKS_PER_SECOND};
@@ -227,7 +229,7 @@ fn a_pillager_fights_by_hand_under_water() {
     let player = tough_player(&mut a);
     a.move_player(GROUND + DVec3::X * 1.5);
     let mob = a.adult(PILLAGER, GROUND);
-    super::raiders::without::<crate::entity::mob::components::FloatGoal>(&mut a, mob);
+    without::<FloatGoal>(&mut a, mob);
     let hurt = (0..200).find_map(|_| {
         a.world().get_mut::<Health>(player).unwrap().current = 10_000.0;
         a.ticks(1);
@@ -250,35 +252,51 @@ fn a_pillager_fights_by_hand_under_water() {
     assert!(a.world().get::<MeleeAttackGoal>(mob).is_none());
 }
 
-/// `on_hurt`, `on_hurt_by_player`, `is_illager_captain`: a patrolling
-/// pillager that calmed has no attack until a hit gives it its crossbow
-/// attack back; only a captain shows the captain's flag.
+/// `on_hurt`, `on_hurt_by_player`: a patrolling pillager that calmed has no
+/// attack until a hit gives it its crossbow attack back; each trigger does
+/// it alone, the player's only for a player's hit.
 #[test]
 fn a_calm_patrolling_pillager_fights_again_when_hurt() {
-    let mut a = floor(345, Difficulty::Normal, GameMode::Creative);
-    let follower = summon(
-        &mut a,
-        PILLAGER,
-        "minecraft:spawn_as_patrol_follower",
-        GROUND,
-        0.0,
-    );
-    let world = a.world();
-    let calm = world
-        .get::<MobKind>(follower)
-        .unwrap()
-        .0
-        .events
-        .event("minecraft:calm")
-        .unwrap();
-    crate::entity::mob::events::fire_event(world, follower, &calm, None).unwrap();
-    a.ticks(1);
-    assert!(a.world().get::<RangedAttackGoal>(follower).is_none());
-    combat::hurt_mob(a.world(), follower, hit(1.0, ActorDamageCause::Fall, None));
-    a.ticks(1);
-    assert!(a.world().get::<RangedAttackGoal>(follower).is_some());
-    assert!(!flag(&mut a, follower, actor_flags::IS_ILLAGER_CAPTAIN));
+    for (by_player, trigger, wakes) in [
+        (false, "on_hurt", true),
+        (true, "on_hurt_by_player", true),
+        (false, "on_hurt_by_player", false),
+    ] {
+        let mut a = floor(345, Difficulty::Normal, GameMode::Creative);
+        let event = "minecraft:spawn_as_patrol_follower";
+        let mob = summon(&mut a, PILLAGER, event, GROUND, 0.0);
+        if trigger == "on_hurt" {
+            without::<OnHurtByPlayer>(&mut a, mob);
+        } else {
+            without::<OnHurt>(&mut a, mob);
+        }
+        let world = a.world();
+        let events = &world.get::<MobKind>(mob).unwrap().0.events;
+        let calm = events.event("minecraft:calm").unwrap();
+        crate::entity::mob::events::fire_event(world, mob, &calm, None).unwrap();
+        a.ticks(1);
+        assert!(a.world().get::<RangedAttackGoal>(mob).is_none());
+        let blow = combat::Hit {
+            by_player,
+            ..hit(1.0, ActorDamageCause::Fall, None)
+        };
+        combat::hurt_mob(a.world(), mob, blow);
+        a.ticks(1);
+        assert_eq!(
+            a.world().get::<RangedAttackGoal>(mob).is_some(),
+            wakes,
+            "{trigger}, by a player: {by_player}"
+        );
+    }
+}
+
+/// `is_illager_captain`: captains show the captain's flag, others do not.
+#[test]
+fn illager_captains_show_it() {
     for identifier in [PILLAGER, VINDICATOR] {
+        let mut a = floor(346, Difficulty::Normal, GameMode::Creative);
+        let plain = a.adult(identifier, GROUND);
+        assert!(!flag(&mut a, plain, actor_flags::IS_ILLAGER_CAPTAIN));
         let event = "minecraft:spawn_as_illager_captain";
         let captain = summon(&mut a, identifier, event, GROUND, 0.0);
         assert!(flag(&mut a, captain, actor_flags::IS_ILLAGER_CAPTAIN));

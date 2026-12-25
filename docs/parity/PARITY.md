@@ -12,10 +12,10 @@ Each domain's first line is its headline: the rows its family table, gap list an
 
 | Domain | Rows | Missing | Partial | Done | Verified | N/A | Done+verified |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| [Entities](#entities): actor rows (summon and replication) | 137 | 94 | 2 | 3 | 34 | 4 | 27.8% |
-| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 850 | 2354 | 663 | 169 | 46 | 20.6% |
+| [Entities](#entities): actor rows (summon and replication) | 137 | 89 | 3 | 3 | 38 | 4 | 30.8% |
+| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 836 | 2262 | 753 | 185 | 46 | 23.2% |
 | [Blocks](#blocks) | 1477 | 0 | 296 | 579 | 435 | 167 | 77.4% |
-| [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 69 | 244 | 1072 | 787 | 175 | 85.6% |
+| [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 69 | 240 | 1076 | 787 | 175 | 85.8% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 2076 | 0 | 0 | 100.0% |
 | [Commands](#commands) | 82 | 1 | 36 | 3 | 41 | 1 | 54.3% |
 | [Protocol](#protocol) | 231 | 89 | 39 | 44 | 43 | 16 | 40.5% |
@@ -30,20 +30,20 @@ Open rows are missing or partial headline rows (the first summary line of each d
 
 Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for the area: `area`, `owner` (your `@github-handle`), `since` (the date), `domain`, and the `families`, `ids` or id `prefixes` you are taking, and `change` (the OpenSpec change doing the work, if any); remove it when you stop or when the change is archived. `parity check` rejects unknown families or ids and claims that overlap, so talk to the owner of a claimed area before working inside it. The rest of the workflow is in [CONTRIBUTING.md](../../CONTRIBUTING.md).
 
-**Entities**: 58 open rows free, 38 claimed.
+**Entities**: 58 open rows free, 34 claimed.
 
 | Free family | Open | Missing | Partial |
 |---|---:|---:|---:|
 | passive (part claimed) | 19 | 19 | 0 |
 | object | 16 | 15 | 1 |
 | projectile | 13 | 12 | 1 |
-| built_in | 4 | 4 | 0 |
+| built_in | 4 | 3 | 1 |
 | village | 4 | 4 | 0 |
 | boss | 2 | 2 | 0 |
 
 | Claimed area | Claimed by | Since | Open |
 |---|---|---|---:|
-| Mobs: hostile, tameable and aquatic (with dolphins, turtles, axolotls and bats) | lane ENT | 2026-10-29 | 38 |
+| Mobs: hostile, tameable and aquatic (with dolphins, turtles, axolotls and bats) | lane ENT | 2026-10-29 | 34 |
 
 **Blocks**: 179 open rows free, 117 claimed.
 
@@ -66,11 +66,11 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 | Liquids: water and lava flow, mixing, the liquid layer | lane LIQUIDS | 2026-11-11 | 5 |
 | Workstation blocks | lane ITEMS | 2026-10-29 | 7 |
 
-**Items**: 0 open rows free, 313 claimed.
+**Items**: 0 open rows free, 309 claimed.
 
 | Claimed area | Claimed by | Since | Open |
 |---|---|---|---:|
-| Item use | lane ITEMS | 2026-10-29 | 313 |
+| Item use | lane ITEMS | 2026-10-29 | 309 |
 
 **Commands**: 0 open rows free, 37 claimed.
 
@@ -123,8 +123,8 @@ One row per vanilla actor (`minecraft:cow`): it can be spawned/summoned and is r
 |---|---:|---:|---:|---:|---:|---:|---:|
 | aquatic | 8 | 8 | 0 | 0 | 0 | 0 | 0.0% |
 | boss | 2 | 2 | 0 | 0 | 0 | 0 | 0.0% |
-| built_in | 9 | 4 | 0 | 0 | 2 | 3 | 33.3% |
-| hostile | 38 | 17 | 0 | 0 | 21 | 0 | 55.3% |
+| built_in | 9 | 3 | 1 | 0 | 2 | 3 | 33.3% |
+| hostile | 38 | 13 | 0 | 0 | 25 | 0 | 65.8% |
 | object | 18 | 15 | 1 | 0 | 1 | 1 | 5.9% |
 | passive | 39 | 32 | 0 | 0 | 7 | 0 | 17.9% |
 | player | 1 | 0 | 0 | 1 | 0 | 0 | 100.0% |
@@ -135,34 +135,34 @@ Sub-rows by facet, most incomplete first (30 of 371):
 
 | Facet | Rows | Missing | Partial | Done | Verified | N/A | Done+verified |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| pushable_by_block | 117 | 2 | 93 | 21 | 1 | 0 | 18.8% |
 | nameable | 93 | 0 | 93 | 0 | 0 | 0 | 0.0% |
-| physics | 125 | 0 | 89 | 26 | 9 | 1 | 28.2% |
-| type_family | 124 | 1 | 87 | 35 | 0 | 1 | 28.5% |
-| collision_box | 124 | 0 | 87 | 21 | 15 | 1 | 29.3% |
-| pushable_by_entity | 109 | 0 | 85 | 24 | 0 | 0 | 22.0% |
+| pushable_by_block | 117 | 2 | 89 | 25 | 1 | 0 | 22.2% |
+| physics | 125 | 0 | 85 | 30 | 9 | 1 | 31.5% |
 | breathable | 84 | 1 | 83 | 0 | 0 | 0 | 0.0% |
+| type_family | 124 | 1 | 83 | 39 | 0 | 1 | 31.7% |
+| collision_box | 124 | 0 | 83 | 21 | 19 | 1 | 32.5% |
 | conditional_bandwidth_optimization | 116 | 83 | 0 | 26 | 6 | 1 | 27.8% |
-| health | 94 | 1 | 69 | 12 | 11 | 1 | 24.7% |
-| is_hidden_when_invisible | 92 | 1 | 64 | 0 | 27 | 0 | 29.3% |
-| movement | 92 | 0 | 65 | 11 | 16 | 0 | 29.3% |
-| hurt_on_condition | 87 | 0 | 63 | 23 | 0 | 1 | 26.7% |
+| pushable_by_entity | 109 | 0 | 81 | 28 | 0 | 0 | 25.7% |
+| health | 94 | 1 | 65 | 12 | 15 | 1 | 29.0% |
+| is_hidden_when_invisible | 92 | 1 | 60 | 0 | 31 | 0 | 33.7% |
+| movement | 92 | 0 | 61 | 11 | 20 | 0 | 33.7% |
+| hurt_on_condition | 87 | 0 | 59 | 27 | 0 | 1 | 31.4% |
 | jump.static | 79 | 0 | 59 | 18 | 2 | 0 | 25.3% |
 | can_climb | 57 | 0 | 57 | 0 | 0 | 0 | 0.0% |
-| loot | 78 | 0 | 55 | 22 | 0 | 1 | 28.6% |
 | spawn_rules | 59 | 5 | 50 | 4 | 0 | 0 | 6.8% |
-| experience_reward | 80 | 0 | 53 | 27 | 0 | 0 | 33.8% |
-| behavior.look_at_player | 69 | 0 | 51 | 18 | 0 | 0 | 26.1% |
-| despawn | 76 | 0 | 49 | 27 | 0 | 0 | 35.5% |
-| navigation.walk | 66 | 0 | 47 | 18 | 1 | 0 | 28.8% |
-| movement.basic | 65 | 0 | 46 | 18 | 1 | 0 | 29.2% |
-| behavior.random_stroll | 64 | 0 | 45 | 19 | 0 | 0 | 29.7% |
+| loot | 78 | 0 | 53 | 24 | 0 | 1 | 31.2% |
+| experience_reward | 80 | 0 | 49 | 31 | 0 | 0 | 38.8% |
+| behavior.look_at_player | 69 | 0 | 47 | 22 | 0 | 0 | 31.9% |
+| despawn | 76 | 0 | 47 | 29 | 0 | 0 | 38.2% |
+| navigation.walk | 66 | 0 | 44 | 21 | 1 | 0 | 33.3% |
 | leashable | 43 | 38 | 5 | 0 | 0 | 0 | 0.0% |
 | leashable_to | 42 | 37 | 5 | 0 | 0 | 0 | 0.0% |
-| behavior.float | 49 | 0 | 40 | 9 | 0 | 0 | 18.4% |
+| movement.basic | 65 | 0 | 42 | 22 | 1 | 0 | 35.4% |
+| behavior.random_stroll | 64 | 0 | 41 | 23 | 0 | 0 | 35.9% |
 | behavior.random_look_around | 55 | 0 | 37 | 18 | 0 | 0 | 32.7% |
+| behavior.float | 49 | 0 | 36 | 13 | 0 | 0 | 26.5% |
 | rideable | 36 | 26 | 10 | 0 | 0 | 0 | 0.0% |
-| damage_sensor | 39 | 0 | 35 | 3 | 1 | 0 | 10.3% |
+| damage_sensor | 39 | 0 | 34 | 4 | 1 | 0 | 12.8% |
 | scale | 47 | 0 | 34 | 8 | 5 | 0 | 27.7% |
 | is_baby | 44 | 0 | 32 | 11 | 1 | 0 | 27.3% |
 
@@ -180,11 +180,12 @@ Top-level rows only; sub-row gaps are in the status file and rolled up by facet 
 
 **built_in**
 
-- missing: `minecraft:elder_guardian_ghost`, `minecraft:evocation_fang`, `minecraft:leash_knot`, `minecraft:painting`
+- `minecraft:evocation_fang`: only an evoker raises it: /summon refuses it, and what a summoned fang does on BDS is not measured
+- missing: `minecraft:elder_guardian_ghost`, `minecraft:leash_knot`, `minecraft:painting`
 
 **hostile**
 
-- missing: `minecraft:blaze`, `minecraft:breeze`, `minecraft:creaking`, `minecraft:elder_guardian`, `minecraft:evocation_illager`, `minecraft:ghast`, `minecraft:guardian`, `minecraft:phantom`, `minecraft:piglin`, `minecraft:piglin_brute`, `minecraft:pillager`, `minecraft:ravager` and 5 more
+- missing: `minecraft:blaze`, `minecraft:breeze`, `minecraft:creaking`, `minecraft:elder_guardian`, `minecraft:ghast`, `minecraft:guardian`, `minecraft:phantom`, `minecraft:piglin`, `minecraft:piglin_brute`, `minecraft:ravager`, `minecraft:shulker`, `minecraft:warden` and 1 more
 
 **object**
 
@@ -208,20 +209,42 @@ Top-level rows only; sub-row gaps are in the status file and rolled up by facet 
 
 Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it and clears the way to `verified`.
 
+- /summon with a name fires the name's event as naming does; names match exactly: `minecraft:vindicator/nameable`
+- CHARGING, CHARGED, USINGITEM and CHARGE_AMOUNT as public Java-to-Bedrock bridges set them: `minecraft:pillager/behavior.charge_held_item`
 - a block overhead keeps the rain off a mob: `minecraft:enderman/hurt_on_condition`
+- a cooldown runs from the start of a cast: `minecraft:evocation_illager/behavior.summon_entity`
 - a creeper's damage falls off from its middle, as TNT's does; only where it explodes was captured: `minecraft:creeper/explode`
+- a fang bites once, 8 ticks after it rose, for 6 magic damage without knockback (Java Edition's, whose jaws the client animation shares): `minecraft:evocation_fang`
+- a line's fangs stand at equal steps, the last one `size` away; both rings start at the target's side: `minecraft:evocation_illager/behavior.summon_entity`
 - a player's eye counts at its standing height in every pose, so a zombie does not see, and does not hit, one that crawls or swims right under a ceiling: `minecraft:zombie/behavior.melee_box_attack`
+- a shot plays crossbow.shoot: `minecraft:pillager/shooter`
+- a witch killed as it drinks never drops the potion: `minecraft:witch/behavior.drink_potion`
+- activation ranges are measured to a player's eyes: `minecraft:evocation_illager/behavior.summon_entity`
 - an enderman tries 64 places to dodge a projectile (BDS: at least about 5): `minecraft:enderman/teleport`
 - every projectile is dodged like an arrow: `minecraft:enderman/teleport`
+- fangs rise on the highest ground from one block above the higher to one below the lower of evoker and target: `minecraft:evocation_illager/behavior.summon_entity`
 - it also hits a target it cannot see, such as one behind a closed door: its goal sets track_target, which BDS was not measured with: `minecraft:cave_spider/behavior.melee_box_attack`, `minecraft:endermite/behavior.melee_box_attack`, `minecraft:silverfish/behavior.melee_box_attack`, `minecraft:spider/behavior.melee_box_attack`, `minecraft:wither_skeleton/behavior.melee_box_attack`, `minecraft:zoglin/behavior.melee_box_attack`
 - it does not rain where it snows or in a biome without rain: `minecraft:enderman/hurt_on_condition`
 - it hits only what it sees, as measured on the zombie, whose goal does not set track_target either: `minecraft:drowned/behavior.melee_box_attack`, `minecraft:enderman/behavior.melee_box_attack`, `minecraft:husk/behavior.melee_box_attack`, `minecraft:zombie_pigman/behavior.melee_box_attack`, `minecraft:zombie_villager_v2/behavior.melee_box_attack`
+- it looks for a potion every 6 ticks (all four first drinks of the sweep fit it): `minecraft:witch/behavior.drink_potion`
+- it picks the nearest matching mob, needs no line of sight and ignores mobGriefing: `minecraft:evocation_illager/behavior.send_event`
+- it plays `fang` as it rises, and names its evoker in OWNER: `minecraft:evocation_fang`
+- it spares its evoker, illagers and its evoker's vexes: `minecraft:evocation_fang`
+- loading takes a player's 25 ticks with its sounds, standing and facing the target, and only with a target: `minecraft:pillager/behavior.charge_held_item`
+- mobs get a splash by the players' distance rule: `minecraft:splash_potion/projectile`
+- only magma counts as a hot block: `minecraft:witch/behavior.drink_potion`
 - pistons push every mob, also those without minecraft:pushable_by_block (the vex and the bat); what BDS does with those was not measured: `minecraft:bogged/pushable_by_block`
 - rain ends for mobs with /weather clear when our rain level says so: `minecraft:enderman/hurt_on_condition`
 - sight is a line from eye to eye that no collision box crosses; BDS was measured at a closed door only: `minecraft:zombie/behavior.melee_box_attack`
 - sky light alone decides whether daylight makes an enderman teleport: `minecraft:enderman/teleport`
+- speed_modifier is added to the movement speed, so a drinking witch stands still: `minecraft:witch/behavior.drink_potion`
+- target_distance is measured to a player's eyes (it explains no weakness potion in 18 throws from 3 blocks): `minecraft:witch/shooter`
+- the `drink` sound plays as it starts: `minecraft:witch/behavior.drink_potion`
 - the ambient.in.water name is chosen by the is_underwater rule (the breathing point below the water's surface); when BDS chooses it is not measured: `minecraft:drowned/ambient_sound_interval`
 - the jitter of a teleport toward a far target, and its fallback to a random attempt: `minecraft:enderman/teleport`
+- the reload starts once the crossbow is loaded, so it shoots every 49 ticks: `minecraft:pillager/behavior.ranged_attack`
+- the throw aims like a skeleton's shot, without spread: `minecraft:witch/shooter`
+- vexes appear at its feet's height, name it in OWNER, and are not bound to it otherwise: `minecraft:evocation_illager/behavior.summon_entity`
 
 ## Blocks
 
@@ -431,7 +454,7 @@ The family table and gaps below count sub-rows; top-level rows are counted in th
 | other_tools | 1 | 0 | 0 | 0 | 1 | 0 | 100.0% |
 | potions_drinks | 3 | 0 | 0 | 0 | 2 | 1 | 100.0% |
 | ranged_weapons | 8 | 0 | 2 | 2 | 4 | 0 | 75.0% |
-| spawn_eggs | 91 | 0 | 64 | 22 | 4 | 1 | 28.9% |
+| spawn_eggs | 91 | 0 | 60 | 26 | 4 | 1 | 33.3% |
 | throwables | 16 | 6 | 2 | 0 | 8 | 0 | 50.0% |
 | tools | 280 | 29 | 24 | 4 | 219 | 4 | 80.8% |
 
@@ -440,7 +463,7 @@ Sub-rows by facet, most incomplete first (25 of 25):
 | Facet | Rows | Missing | Partial | Done | Verified | N/A | Done+verified |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | block_placer | 1504 | 0 | 147 | 1047 | 143 | 167 | 89.0% |
-| spawn_egg | 91 | 0 | 64 | 22 | 4 | 1 | 28.9% |
+| spawn_egg | 91 | 0 | 60 | 26 | 4 | 1 | 33.3% |
 | entity_placer | 33 | 31 | 0 | 0 | 0 | 2 | 0.0% |
 | bundle | 17 | 17 | 0 | 0 | 0 | 0 | 0.0% |
 | durability | 83 | 2 | 10 | 2 | 67 | 2 | 85.2% |
@@ -512,7 +535,7 @@ Sub-rows by facet, most incomplete first (25 of 25):
 - `minecraft:axolotl_spawn_egg/spawn_egg`: the egg path is generic, but minecraft:axolotl does not spawn on main (its definition does not compile to an archetype)
 - `minecraft:bee_spawn_egg/spawn_egg`: the egg path is generic, but minecraft:bee does not spawn on main (its definition does not compile to an archetype)
 - `minecraft:blaze_spawn_egg/spawn_egg`: the egg path is generic, but minecraft:blaze does not spawn on main (its definition does not compile to an archetype)
-- 59 more partial rows with other gaps (see [items.toml](items.toml))
+- 55 more partial rows with other gaps (see [items.toml](items.toml))
 
 **throwables**
 

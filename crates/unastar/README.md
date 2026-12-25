@@ -789,6 +789,14 @@ push of 0.05 × speed a tick at the point and half its velocity on arrival
 (`mob::ai::vex`, decision 0070). `behavior.charge_attack` hits after the move
 (`tick_charge_hits`), and `damage_over_time` hurts with no cause.
 
+The witch and the illagers: the witch throws and drinks its potions as the witch
+sweep measured (`docs/research/witch-bds-1.26.51.md`, `src/entity/mob/tests/witch.rs`).
+The vindicator, the pillager (`mob::ai::crossbow`) and the evoker (`mob::ai::spell`,
+its fangs in `entity::evocation_fang`) follow their vanilla definitions; their summons
+match BDS, but how they fight was never swept: the provisional values are in their
+parity rows. Raids, patrols and villages are not implemented, so nobody leads,
+celebrates or heals a raider.
+
 The enderman (`sweep.py enderman --client-capture`, three rounds, distilled
 by `tools/bds-sweep/mob_fixture.py` into
 `src/entity/mob/ai/testdata/bds-1.26.51-enderman.json`;
