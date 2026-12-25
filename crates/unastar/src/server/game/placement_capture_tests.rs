@@ -554,7 +554,9 @@ fn skipped(key: &str) -> Skip {
             actors: true,
             ..none
         },
-        // Mushrooms stay where light is low; unastar has no light levels.
+        // Mushrooms stay where light is low, and this arena lies in the dark
+        // under the spawn platform; `placement_item_tests` clicks them in the
+        // open.
         _ if key.starts_with("brown_mushroom_on_") => Skip { case: true, ..none },
         // The banner stack BDS gives carries item user data unastar's stack
         // lacks, so the click does not name the held stack.
