@@ -983,6 +983,35 @@ fn a_bubble_column_ride_past_the_measured_speed_is_followed_within_its_pushes() 
     assert_eq!(ride(2.0, 3.0).0, 1);
 }
 
+/// The wire rounds the feet of a player standing at y 255 to 1.5e-5 into the
+/// floor. Next to a block the simulation does not reproduce (powder snow) the
+/// floor does not count as being in the way: the input is still trusted.
+#[test]
+fn a_floor_the_wire_rounds_into_does_not_end_a_near_trust() {
+    use crate::server::game::types::BlockRegistryResource;
+    let mut h = harness(Difficulty::Easy);
+    let snow = h
+        .world()
+        .resource::<BlockRegistryResource>()
+        .0
+        .default_state_id_by_name("minecraft:powder_snow")
+        .unwrap();
+    let feet = DVec3::new(HOME.x, 255.0, HOME.z);
+    let at = feet.floor().as_ivec3();
+    h.set_block(at - IVec3::Y, *blocks::STONE);
+    h.set_block(at + IVec3::X, snow);
+    h.put(feet);
+    for input in 0..5 {
+        let sent = stand(&mut h, feet, vec![Flag::Verticalcollision]);
+        assert_eq!(
+            judgement(&mut h),
+            Judgement::Trusted(Trust::Block),
+            "{input}"
+        );
+        assert_eq!(sent, 0, "{input}");
+    }
+}
+
 /// The copy reads both block layers: the water of a waterlogged block (in
 /// the second layer) is water to it, as to the sweep client; flowing water
 /// and flowing lava are not supported (a current pushes), sources of water
