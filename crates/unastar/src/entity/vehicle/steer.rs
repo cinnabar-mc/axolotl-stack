@@ -16,8 +16,9 @@
 //! server's: BDS takes a reported height within the same 0.1, which lets a
 //! client climb with its boat, and that is left out. **Walls**: the box goes
 //! to the reported place against every block, and blocks that are not loaded
-//! are solid. **Time**: every input that comes [`in_time`] is one step, so
-//! sending faster moves nobody faster.
+//! are solid. **Time**: every input the player has the time for
+//! (`server::game::movement`'s `InputPace`) is one step, so sending faster moves
+//! nobody faster.
 //!
 //! A driver that sends nothing for [`SILENCE`] ticks leaves the boat to
 //! drift; that way is made, and of the inputs it then sends at once so many do
@@ -38,10 +39,6 @@ use super::boat::{Hull, Motion};
 use crate::entity::components::PlayerSession;
 use crate::entity::systems::physics::LayeredBlocks;
 
-/// Inputs a rider may have in hand after a delay ([`in_time`]).
-const MAX_CREDIT: u32 = 20;
-/// Riders whose pace is kept at once; past that those gone for a while go.
-const PACES_KEPT: usize = 256;
 /// Ticks without an input until a boat drifts by itself. Provisional: BDS
 /// moves a boat in no tick without an input; for how long is not measured.
 const SILENCE: u32 = 10;
@@ -108,34 +105,10 @@ impl SteerReport {
 pub struct SteerReports(pub HashMap<Entity, Vec<SteerReport>>);
 
 impl SteerReports {
-    /// Keep `report`, whose player sent it [`in_time`].
+    /// Keep `report`, whose player had the time for it.
     pub fn push(&mut self, player: Entity, report: SteerReport) {
         self.0.entry(player).or_default().push(report);
     }
-}
-
-/// When each rider last sent an input, and how many it has in hand since.
-#[derive(Debug, Default)]
-pub struct RiderPaces(HashMap<Entity, (u64, u32)>);
-
-/// Whether the input `rider` sends in the server tick `now` counts for what it
-/// rides: one a tick, and [`MAX_CREDIT`] after a delay.
-///
-/// Until the movement's own budget of inputs, by the clock as well as by the
-/// ticks, is there: then its answer for the input is this one, or a server
-/// below 20 ticks a second drops what an honest rower sends.
-pub fn in_time(paces: &mut RiderPaces, rider: Entity, now: u64) -> bool {
-    if paces.0.len() >= PACES_KEPT && !paces.0.contains_key(&rider) {
-        let recent = now.saturating_sub(u64::from(MAX_CREDIT));
-        paces.0.retain(|_, (last, _)| *last > recent);
-    }
-    let (last, left) = paces.0.entry(rider).or_insert((now, 1));
-    let earned = u32::try_from(now.saturating_sub(*last)).unwrap_or(u32::MAX);
-    *left = left.saturating_add(earned).min(MAX_CREDIT);
-    *last = now;
-    let counts = *left > 0;
-    *left = left.saturating_sub(1);
-    counts
 }
 
 /// What is remembered of a rowed boat between two inputs.
@@ -451,26 +424,6 @@ mod tests {
                 );
             }
         }
-    }
-
-    /// Sending faster is no faster, and what a rider could not send in time it
-    /// may catch up on.
-    #[test]
-    fn a_rider_has_one_input_a_tick_and_some_in_hand() {
-        let mut paces = RiderPaces::default();
-        let rider = Entity::from_raw_u32(1).unwrap();
-        let mut taken = |now, sent| {
-            (0..sent)
-                .filter(|_| in_time(&mut paces, rider, now))
-                .count()
-        };
-        for tick in 0..50 {
-            assert_eq!(taken(tick, 3), 1, "tick {tick}");
-        }
-        // Silent for six ticks, and for a hundred.
-        assert_eq!(taken(55, 30), 6);
-        assert_eq!(taken(155, 30), MAX_CREDIT as usize);
-        assert_eq!(taken(156, 30), 1);
     }
 
     /// A driver that lets its boat glide in silence and then sends what it kept

@@ -86,7 +86,8 @@ use crate::server::game::roster::RosterEntry;
 use crate::server::game::sculk::shrieker::WardenWarning;
 use crate::server::game::shown::Shown;
 use crate::server::game::{
-    FatalInventoryRequest, MalformedInput, PlayerEnchanting, RequestIdAssignments, blocks, signs,
+    FatalInventoryRequest, InputPace, MalformedInput, PlayerEnchanting, RequestIdAssignments,
+    blocks, signs,
 };
 use crate::world::ecs::{
     AwaitingSpawnStatus, BlobCache, ChunkLoader, LastPublisherState, world_to_chunk_coords,
@@ -137,6 +138,7 @@ carried! {
     relay_budget: RelayBudget,
     kicked: Kicked,
     malformed_input: MalformedInput,
+    input_pace: InputPace,
     violations: Violations,
     fatal_request: FatalInventoryRequest,
     // How it lives.
