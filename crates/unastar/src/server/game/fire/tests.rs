@@ -1,0 +1,417 @@
+use std::collections::BTreeMap;
+
+use jolyne::valentine::McpePacketData;
+use serde::Deserialize;
+
+use super::*;
+use crate::command::exec::test_support::Harness;
+use crate::world::chunk::blocks::get_block_id;
+use crate::world::rules::Difficulty;
+use crate::world::weather::{Weather, WeatherState, set_weather};
+
+/// `testdata/bds-fire.json`.
+#[derive(Deserialize)]
+struct Recording {
+    bare_stone: Ticks<Vec<u64>>,
+    netherrack: Ticks<u64>,
+    planks: Vec<Planks>,
+}
+
+#[derive(Deserialize)]
+struct Ticks<T> {
+    ticks: T,
+}
+
+#[derive(Deserialize)]
+struct Planks {
+    difficulty: String,
+    /// `[tick, [x, y, z], block, age]`, the age only for fire.
+    changes: Vec<serde_json::Value>,
+}
+
+fn recording() -> Recording {
+    serde_json::from_str(include_str!("testdata/bds-fire.json")).expect("the fire recording")
+}
+
+const FLOOR: i32 = 64;
+
+/// A stone floor over the whole harness chunk and a seeded fire.
+fn field(seed: u64) -> Harness {
+    let mut h = Harness::new();
+    let world = h.world();
+    world.insert_resource(FireRandom(StdRng::seed_from_u64(seed)));
+    world.insert_resource(Difficulty::Normal);
+    for x in 0..16 {
+        for z in 0..16 {
+            put(world, IVec3::new(x, FLOOR, z), "stone");
+        }
+    }
+    h
+}
+
+fn put(world: &mut World, pos: IVec3, name: &str) {
+    set_block(
+        world,
+        pos,
+        get_block_id(&format!("minecraft:{name}")),
+        false,
+    );
+}
+
+fn is(world: &World, pos: IVec3, name: &str) -> bool {
+    let state = world.block_at(pos).expect("a loaded block");
+    let entry = world.registry().get_by_runtime_id(state).unwrap();
+    entry.string_id == format!("minecraft:{name}")
+}
+
+/// Run the fires for `ticks`, or until `done`; the ticks it took.
+fn burn_until(world: &mut World, ticks: u64, mut done: impl FnMut(&World, u64) -> bool) -> u64 {
+    for tick in 1..=ticks {
+        world.resource_mut::<TickCounter>().current += 1;
+        tick_fires(world);
+        if done(world, tick) {
+            return tick;
+        }
+    }
+    ticks
+}
+
+fn rule(h: &mut Harness, line: &str) {
+    let op = h.player("Rules", true);
+    assert!(h.run(op, line).is_success(), "{line}");
+}
+
+/// The eight recorded fires on bare stone and 256 of ours go out after times
+/// of one distribution (Kolmogorov-Smirnov, p >= 0.01).
+#[test]
+fn fire_on_bare_stone_goes_out_like_bds() {
+    let bds = recording().bare_stone.ticks;
+    let mut h = field(1);
+    let world = h.world();
+    let mut burning: Vec<IVec3> = (0..256)
+        .map(|i| IVec3::new(i % 16, FLOOR + 1, i / 16))
+        .collect();
+    for pos in &burning {
+        put(world, *pos, "fire");
+    }
+    let mut ours = Vec::new();
+    burn_until(world, 5000, |world, tick| {
+        burning.retain(|pos| {
+            let stays = is(world, *pos, "fire");
+            if !stays {
+                ours.push(tick);
+            }
+            stays
+        });
+        burning.is_empty()
+    });
+    assert!(burning.is_empty(), "{} never went out", burning.len());
+
+    let share = |times: &[u64], at: u64| {
+        times.iter().filter(|time| **time <= at).count() as f64 / times.len() as f64
+    };
+    let distance = bds
+        .iter()
+        .chain(&ours)
+        .map(|at| (share(&bds, *at) - share(&ours, *at)).abs())
+        .fold(0.0, f64::max);
+    let (n, m) = (bds.len() as f64, ours.len() as f64);
+    let critical = 1.63 * ((n + m) / (n * m)).sqrt();
+    assert!(distance < critical, "{distance} >= {critical}: {ours:?}");
+}
+
+#[test]
+fn fire_on_netherrack_burns_on_like_bds() {
+    let mut h = field(2);
+    let world = h.world();
+    let pos = IVec3::new(5, FLOOR + 1, 5);
+    for (x, base) in [(5, "netherrack"), (9, "magma")] {
+        put(world, IVec3::new(x, FLOOR, 5), base);
+        put(world, IVec3::new(x, FLOOR + 1, 5), "fire");
+    }
+    burn_until(world, recording().netherrack.ticks.max(5000), |_, _| false);
+    assert!(is(world, pos, "fire"));
+    assert!(is(world, pos + IVec3::X * 4, "fire"));
+}
+
+/// The recorded fire beside four planks obeys the rules here: fire appears
+/// only in reach of older fire and is never younger than what could have lit
+/// it (ages after the first are not sent, so an old fire counts as it began).
+#[test]
+fn the_recorded_fires_spread_by_these_rules() {
+    for run in recording().planks {
+        let mut fires: BTreeMap<[i32; 3], i64> = BTreeMap::new();
+        for change in &run.changes {
+            let pos: [i32; 3] = serde_json::from_value(change[1].clone()).unwrap();
+            if change[2] == "air" {
+                fires.remove(&pos);
+                continue;
+            }
+            let age = change[3].as_i64().unwrap();
+            let lit_by = |at: &[i32; 3]| {
+                let away = IVec3::from_array(pos) - IVec3::from_array(*at);
+                away.cmpge(LOW).all() && away.cmple(HIGH).all()
+            };
+            assert!(
+                fires.is_empty() || fires.iter().any(|(at, old)| lit_by(at) && *old <= age),
+                "{}: {change}",
+                run.difficulty
+            );
+            fires.insert(pos, age);
+        }
+    }
+}
+
+/// Nine columns of four planks with a fire beside each: as in the recording
+/// the fires climb, burn planks away without drops and go out in the end.
+#[test]
+fn fire_climbs_and_burns_planks_away() {
+    let mut h = field(3);
+    let world = h.world();
+    let feet: Vec<IVec3> = (0..9)
+        .map(|i| IVec3::new(2 + i % 3 * 5, FLOOR + 1, 2 + i / 3 * 5))
+        .collect();
+    let planks: Vec<IVec3> = feet
+        .iter()
+        .flat_map(|foot| (0..4).map(|y| *foot + IVec3::Y * y))
+        .collect();
+    for pos in &planks {
+        put(world, *pos, "oak_planks");
+    }
+    for foot in &feet {
+        put(world, *foot + IVec3::X, "fire");
+    }
+    let mut climbed = false;
+    let ticks = burn_until(world, 60_000, |world, _| {
+        climbed |= feet.iter().any(|foot| {
+            NEIGHBOURS
+                .iter()
+                .any(|side| is(world, *foot + IVec3::Y * 2 + *side, "fire"))
+        });
+        world.resource::<FireTicks>().waiting.is_empty()
+    });
+    assert!(ticks < 60_000, "the fires never went out");
+    assert!(climbed, "no fire climbed");
+    let burnt = planks
+        .iter()
+        .filter(|pos| !is(world, **pos, "oak_planks"))
+        .count();
+    assert!(burnt >= 9, "only {burnt} of 36 planks burnt");
+    let mut items = world.query::<&crate::entity::components::ItemEntityStack>();
+    assert_eq!(items.iter(world).count(), 0, "burnt blocks drop nothing");
+}
+
+#[test]
+fn without_fire_ticks_fire_only_stays() {
+    let mut h = field(4);
+    rule(&mut h, "/gamerule dofiretick false");
+    let world = h.world();
+    let fire = IVec3::new(5, FLOOR + 1, 5);
+    put(world, fire + IVec3::X, "oak_planks");
+    put(world, fire + IVec3::Z * 3, "fire");
+    put(world, fire, "fire");
+    burn_until(world, 5000, |_, _| false);
+    assert_eq!(world.block_at(fire).and_then(age_of), Some(0));
+    assert!(is(world, fire + IVec3::Z * 3, "fire"));
+    assert!(is(world, fire + IVec3::X, "oak_planks"));
+    // Losing its place still puts it out.
+    put(world, fire + IVec3::X, "air");
+    put(world, fire - IVec3::Y, "air");
+    assert!(is(world, fire, "air"));
+}
+
+#[test]
+fn soul_fire_burns_on_soul_blocks_only() {
+    let mut h = field(5);
+    let world = h.world();
+    let pos = IVec3::new(5, FLOOR + 1, 5);
+    put(world, pos, "fire");
+    put(world, pos - IVec3::Y, "soul_soil");
+    assert!(is(world, pos, "soul_fire"));
+    burn_until(world, 5000, |_, _| false);
+    assert!(is(world, pos, "soul_fire"));
+    put(world, pos - IVec3::Y, "stone");
+    assert!(is(world, pos, "air"));
+}
+
+#[test]
+fn rain_puts_fire_out_but_not_on_netherrack_or_under_a_roof() {
+    let mut h = field(6);
+    let world = h.world();
+    let chunk = world
+        .resource::<ChunkManager>()
+        .get_by_coords(0, 0)
+        .unwrap();
+    let plains = unastar_data::biomes::get("minecraft:plains").unwrap().id;
+    let mut data = world.get_mut::<ChunkData>(chunk).unwrap();
+    data.inner.set_biome(plains);
+    let (wet, roofed, forever) = (
+        IVec3::new(2, FLOOR + 1, 2),
+        IVec3::new(8, FLOOR + 1, 8),
+        IVec3::new(13, FLOOR + 1, 2),
+    );
+    put(world, forever - IVec3::Y, "netherrack");
+    for x in -1..=1 {
+        for z in -1..=1 {
+            put(world, roofed + IVec3::new(x, 6, z), "glass");
+        }
+    }
+    for pos in [wet, roofed, forever] {
+        put(world, pos, "fire");
+    }
+    set_weather(world, Weather::lasting(WeatherState::Rain, 100_000));
+    world.resource_mut::<TickCounter>().current += 100;
+    // A dry fire on stone lasts four ageing steps, 120 ticks at the least;
+    // rain takes a fifth of the fires and more at every tick of theirs.
+    let rows: Vec<IVec3> = (0..64)
+        .map(|i| IVec3::new(i % 16, FLOOR + 1, 12 + i / 16))
+        .collect();
+    for pos in &rows {
+        put(world, *pos, "fire");
+    }
+    burn_until(world, 118, |_, _| false);
+    let out = rows.iter().filter(|pos| is(world, **pos, "air")).count();
+    assert!(out > 12, "{out} of 64 rained out");
+    assert!(is(world, roofed, "fire"), "no rain under the roof");
+    burn_until(world, 5000, |_, _| false);
+    assert!(is(world, wet, "air"));
+    assert!(is(world, forever, "fire"));
+}
+
+#[test]
+fn a_punched_fire_goes_out_with_the_recorded_sound() {
+    let mut h = field(7);
+    let player = h.player("Puncher", false);
+    h.view_chunk(player);
+    let fire = IVec3::new(5, FLOOR + 1, 5);
+    put(h.world(), fire, "fire");
+    h.sent(player);
+    // The underside of the floor and a face that does not exist.
+    punch(h.world(), fire - IVec3::Y, 0);
+    punch(h.world(), fire - IVec3::Y, 6);
+    assert!(is(h.world(), fire, "fire"));
+    punch(h.world(), fire - IVec3::Y, 1);
+    assert!(is(h.world(), fire, "air"));
+    let sounds: Vec<_> = h
+        .sent(player)
+        .into_iter()
+        .filter_map(|packet| match packet {
+            McpePacketData::LevelSoundEventPacket(sound) => Some(sound),
+            _ => None,
+        })
+        .collect();
+    let [sound] = sounds.as_slice() else {
+        panic!("{sounds:?}");
+    };
+    assert_eq!(&*sound.sound_event, "extinguish.fire");
+    assert_eq!(sound.data, -1);
+    let at = &sound.position;
+    assert_eq!((at.x, at.y, at.z), (5.5, FLOOR as f32 + 1.5, 5.5));
+}
+
+/// Clients hear of a fire and of its end, not of its age (as BDS).
+#[test]
+fn an_age_is_stored_but_not_sent() {
+    let mut h = field(8);
+    let player = h.player("Watcher", false);
+    h.view_chunk(player);
+    let fire = IVec3::new(5, FLOOR + 1, 5);
+    put(h.world(), fire, "fire");
+    h.sent(player);
+    burn_until(h.world(), 5000, |world, _| {
+        world.block_at(fire).and_then(age_of) != Some(0)
+    });
+    let age = h.world().block_at(fire).and_then(age_of);
+    assert_eq!(age, Some(1));
+    assert!(h.sent(player).is_empty());
+}
+
+#[test]
+fn lava_lights_what_it_ignites_and_nothing_else() {
+    let lava = IVec3::new(5, FLOOR + 1, 5);
+    let lit = |beside: &str, rule_off: bool| {
+        let mut h = field(9);
+        if rule_off {
+            rule(&mut h, "/gamerule dofiretick false");
+        }
+        let world = h.world();
+        for side in [IVec3::X, IVec3::NEG_X, IVec3::Z, IVec3::NEG_Z] {
+            put(world, lava + side, beside);
+        }
+        let mut rng = StdRng::seed_from_u64(9);
+        for _ in 0..200 {
+            lava_random_tick(world, lava, &mut rng);
+        }
+        (0..3).any(|y| {
+            [-1, 0, 1].into_iter().any(|x| {
+                [-1, 0, 1]
+                    .into_iter()
+                    .any(|z| is(world, lava + IVec3::new(x, y, z), "fire"))
+            })
+        })
+    };
+    assert!(lit("oak_planks", false));
+    assert!(!lit("oak_planks", true), "doFireTick is off");
+    assert!(!lit("stone", false));
+    // Hay burns, but BDS's table keeps lava from lighting it.
+    assert!(!lit("hay_block", false));
+}
+
+#[test]
+fn a_burning_forest_is_worked_off_over_several_ticks() {
+    let mut ticks = FireTicks::default();
+    for i in 0..1000 {
+        ticks.schedule(IVec3::new(i, 0, 0), 5);
+        ticks.schedule(IVec3::new(i, 0, 0), 2);
+    }
+    assert!(ticks.take(4, MAX_TICKS).is_empty(), "a fire waits once");
+    let mut order = Vec::new();
+    for now in 5.. {
+        let taken = ticks.take(now, MAX_TICKS);
+        assert!(taken.len() <= MAX_TICKS);
+        if taken.is_empty() {
+            break;
+        }
+        order.extend(taken.iter().map(|pos| pos.x));
+    }
+    assert_eq!(
+        order,
+        (0..1000).collect::<Vec<_>>(),
+        "first come, first run"
+    );
+    assert!(ticks.waiting.is_empty() && ticks.due.is_empty());
+}
+
+/// A fire that was in an unloaded chunk when its tick came, or was loaded
+/// from disk, burns on after a random tick.
+#[test]
+fn a_random_tick_wakes_a_fire_without_a_tick() {
+    let mut h = field(10);
+    let world = h.world();
+    let fire = IVec3::new(5, FLOOR + 1, 5);
+    put(world, fire, "fire");
+    *world.resource_mut::<FireTicks>() = FireTicks::default();
+    burn_until(world, 1000, |_, _| false);
+    assert_eq!(world.block_at(fire).and_then(age_of), Some(0));
+    random_tick(world, fire);
+    let ticks = burn_until(world, 5000, |world, _| is(world, fire, "air"));
+    assert!(ticks < 5000);
+}
+
+#[test]
+fn burning_tnt_is_primed_unless_tnt_does_not_explode() {
+    for (explodes, left) in [("true", "air"), ("false", "tnt")] {
+        let mut h = field(11);
+        rule(&mut h, &format!("/gamerule tntexplodes {explodes}"));
+        let world = h.world();
+        let tnt = IVec3::new(5, FLOOR + 1, 5);
+        put(world, tnt, "tnt");
+        let mut rng = StdRng::seed_from_u64(1);
+        for _ in 0..200 {
+            burn(world, tnt, BURN_SIDE, 0, &mut rng);
+        }
+        assert!(is(world, tnt, left), "tntexplodes {explodes}");
+        let mut primed = world.query::<&crate::entity::mob::MobKind>();
+        assert_eq!(primed.iter(world).count(), usize::from(left == "air"));
+    }
+}

@@ -317,6 +317,7 @@ fn start_breaking(world: &mut World, player: Entity, position: (i32, i32, i32), 
     if let Some(mut breaking) = world.get_mut::<BreakingState>(player) {
         breaking.start(position, block, face, speed);
     }
+    super::fire::punch(world, IVec3::from(position), face);
 }
 
 /// `ContinueDestroyBlock` (or `CrackBlock`): the crack restarts (stop, then

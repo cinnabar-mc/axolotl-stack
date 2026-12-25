@@ -10,11 +10,10 @@
 //!
 //! Brightness is the light at the block
 //! ([`crate::world::light::brightness`]: the brighter of the block light and
-//! the sky light after the time of day darkened it). The server has no
-//! weather, so `adjust_for_weather` (the brightness recomputed with the sky
-//! darkened by 10 while it rains) never changes the brightness, and no
-//! position is in a bubble column, so `disallow_spawns_in_bubble` never
-//! rejects. `difficulty_filter` compares with the world [`Difficulty`]; on
+//! the sky light after the time of day darkened it). While it rains, an entry
+//! with `adjust_for_weather` judges the brightness under a sky darkened by
+//! [`RAIN_DARKEN`]. No position is in a bubble column, so
+//! `disallow_spawns_in_bubble` never rejects. `difficulty_filter` compares with the world [`Difficulty`]; on
 //! Peaceful only entries whose filter admits Peaceful spawn (vanilla
 //! monster rules start at Easy).
 //!
@@ -32,6 +31,7 @@ use unastar_data::actor_identifiers::ActorType;
 use super::SurfaceMob;
 use super::position::{block, find_spawn_block, material, slab_half, spawn_position_ok};
 use super::rules::{Category, Herd, NaturalSpawnRules, SpawnEntry, SpawnTarget};
+use super::spawn_check::{RAIN_DARKEN, raining};
 use crate::ecs::resources::TickCounter;
 use crate::entity::EntityRandom;
 use crate::entity::components::{GameMode, PhysicsBody, Player, Position};
@@ -50,7 +50,7 @@ use crate::server::game::types::BlockRegistryResource;
 use crate::world::chunk::{MIN_Y, SUBCHUNK_COUNT};
 use crate::world::ecs::systems::{world_to_chunk_coords, world_to_local_coords};
 use crate::world::ecs::{ChunkData, ChunkLoadConfig, ChunkManager, ChunkStateFlags};
-use crate::world::light::brightness;
+use crate::world::light::{brightness, brightness_with_darken};
 use crate::world::rules::{Difficulty, GameRules};
 
 /// One above the highest block (the spawn column search starts here).
@@ -64,6 +64,8 @@ struct Conditions {
     lava: bool,
     underground: bool,
     brightness: i32,
+    /// The brightness for entries that adjust for the weather.
+    weather_brightness: i32,
     /// The spawn block (the mob stands on it).
     pos: IVec3,
 }
@@ -162,6 +164,7 @@ fn populate(world: &mut World, rules: &NaturalSpawnRules, tick: &Tick, (cx, cz):
         lava: above == MATERIAL_LAVA,
         underground: false,
         brightness: 0,
+        weather_brightness: 0,
         pos,
     };
     spawn_cluster(world, rules, tick, (cx, cz), conditions);
@@ -183,6 +186,7 @@ fn spawn_in_chunk(world: &mut World, rules: &NaturalSpawnRules, tick: &Tick, (cx
         lava: both(world, MATERIAL_LAVA),
         underground: false,
         brightness: 0,
+        weather_brightness: 0,
         pos,
     };
     if world.block_at(pos).is_none() {
@@ -224,7 +228,13 @@ fn spawn_cluster(
     {
         return;
     }
-    conditions.brightness = i32::from(brightness(world, conditions.pos + IVec3::Y));
+    let feet = conditions.pos + IVec3::Y;
+    conditions.brightness = i32::from(brightness(world, feet));
+    conditions.weather_brightness = if raining(world) {
+        i32::from(brightness_with_darken(world, feet, RAIN_DARKEN))
+    } else {
+        conditions.brightness
+    };
     let lookup = if conditions.water || conditions.lava {
         Conditions {
             pos: conditions.pos + IVec3::Y,
@@ -257,7 +267,6 @@ fn spawn_cluster(
     if count <= 0 {
         return;
     }
-    let feet = conditions.pos + IVec3::Y;
     if !spawn_position_ok(world, blocks, entry, feet, tick.tick_range, &tick.players) {
         return;
     }
@@ -385,7 +394,11 @@ fn can_spawn_in_conditions(entry: &SpawnEntry, conditions: &Conditions, tick: &T
         && (!conditions.surface || entry.surface)
         && (!conditions.underground || entry.underground)
         && (entry.difficulty.0..=entry.difficulty.1).contains(&tick.difficulty)
-        && (entry.brightness.0..=entry.brightness.1).contains(&conditions.brightness)
+        && (entry.brightness.0..=entry.brightness.1).contains(&if entry.adjust_for_weather {
+            conditions.weather_brightness
+        } else {
+            conditions.brightness
+        })
         && (entry.world_age.0..=entry.world_age.1).contains(&tick.age)
         // The spawn delay ends at world age 0 (no delay filter is compiled).
         && tick.age > 0

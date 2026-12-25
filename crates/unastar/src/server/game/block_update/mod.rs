@@ -194,6 +194,13 @@ fn react(blocks: &impl BlockSource, pos: IVec3, state: u32, update: Update) -> R
     let Some(entry) = blocks.registry().get_by_runtime_id(state) else {
         return Reaction::Keep;
     };
+    if let Some(after) = super::fire::after_update(blocks, pos, state) {
+        return if after == state {
+            Reaction::Keep
+        } else {
+            Reaction::Become(after)
+        };
+    }
     if let Update::Neighbour { from } = update
         && let Some(after) = support::multiface_after(blocks, pos, entry, state, from)
     {

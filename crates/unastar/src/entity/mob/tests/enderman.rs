@@ -852,10 +852,7 @@ fn rain_hurts_the_enderman_and_it_teleports_as_on_bds() {
         bds_ticks += end - first - 1;
     }
 
-    let rain = Weather {
-        state: WeatherState::Rain,
-        duration: None,
-    };
+    let rain = Weather::lasting(WeatherState::Rain, 10_000);
     let mut a = super::facets::floor(70, Difficulty::Normal, GameMode::Creative);
     let home = DVec3::new(8.5, 64.0, 8.5);
     set_weather(a.world(), rain);

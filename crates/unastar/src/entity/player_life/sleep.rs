@@ -17,7 +17,7 @@
 //!    with it ([`PlayerSpawnPoint`]); `SetSpawnPosition` names both, and
 //!    `respawnSet` follows when the bed differs from the point's last one;
 //! 4. it is day: the sky, darkened by the time of day, rain and lightning
-//!    ([`clock::weather_sky_darken`]), is darkened by less than 4:
+//!    ([`clock::sky_darken`]), is darkened by less than 4:
 //!    `noSleep`. In clear weather that is 12542 to 23459 for a sleeper;
 //!    rain and lightning at full level make noon dark enough;
 //! 5. a monster (the `monster` family, a dying one too) has a box in the
@@ -56,7 +56,8 @@
 //! a bed, at least one; [`counts`], [`sleepers_needed`]) have each slept
 //! [`SLEEP_TICKS`] ticks, every sleeper wakes and, with `doDaylightCycle`
 //! on, the clock jumps to the next sunrise (a multiple of 24000), broadcast
-//! at once. Rain and thunder go on (measured with `doWeatherCycle` off).
+//! at once. With `doWeatherCycle` off rain and thunder go on (measured); with
+//! it on they end with the night (`world::weather::cycle::night_passed`).
 //!
 //! **Respawning** at a bed's point: the player comes back in the middle of
 //! the point's block; when the bed's head is gone the point is dropped, the
@@ -100,7 +101,7 @@ use crate::server::game::MovementEvents;
 use crate::server::game::placement::{Horizontal, placed_boxes};
 use crate::server::game::roster::{OnlineRoster, SleepingPlayers};
 use crate::server::game::types::BlockRegistryResource;
-use crate::world::clock::{self, DAYTIME_DARKEN_LIMIT};
+use crate::world::clock;
 use crate::world::rules::{GameRules, StartGameWorldState, WorldTime};
 
 #[cfg(test)]
@@ -404,7 +405,7 @@ pub fn used(world: &mut World, player: Entity, pos: IVec3) -> Option<bool> {
         return Some(false);
     }
     set_spawn(world, player, feet_block(position), bed.head);
-    if clock::weather_sky_darken(world) < DAYTIME_DARKEN_LIMIT {
+    if clock::is_daytime(world) {
         send(world, player, bed_message("noSleep"));
         return Some(false);
     }
@@ -738,7 +739,7 @@ fn wake_sleepers(world: &mut World) {
         .iter(world)
         .map(|(entity, sleeping)| (entity, *sleeping))
         .collect();
-    let day = !sleepers.is_empty() && clock::weather_sky_darken(world) < DAYTIME_DARKEN_LIMIT;
+    let day = !sleepers.is_empty() && clock::is_daytime(world);
     for &(player, sleeping) in &sleepers {
         if day || is_bed_head(world, sleeping.head) == Some(false) {
             wake(world, player, WakeCause::Woken);
@@ -783,6 +784,7 @@ fn pass_the_night(world: &mut World) {
         let morning = (ticks.div_euclid(WorldTime::DAY_TICKS) + 1) * WorldTime::DAY_TICKS;
         clock::jump_to(world, morning.min(WorldTime::MAX));
     }
+    crate::world::weather::cycle::night_passed(world);
 }
 
 /// `player` died: it wakes if asleep, and every player gets the

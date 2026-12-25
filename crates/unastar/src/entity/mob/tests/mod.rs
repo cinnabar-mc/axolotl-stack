@@ -11,7 +11,7 @@
 //! replayed against BDS sweeps ([`polar_bear`]), the slime and
 //! magma cube replayed against BDS sweeps ([`slime`]), the enderman's
 //! stare, teleports and carried blocks against BDS sweeps ([`enderman`]),
-//! and
+//! rain and lightning ([`storm`]), and
 //! shared behaviour checked mob by mob for every spawnable mob that uses it
 //! ([`facets`], [`spawnable_facets`]).
 
@@ -35,5 +35,6 @@ mod slime;
 mod spawn;
 mod spawnable_facets;
 mod spider;
+mod storm;
 mod vex;
 mod zombie;

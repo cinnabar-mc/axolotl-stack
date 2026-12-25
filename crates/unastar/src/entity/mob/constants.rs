@@ -937,14 +937,6 @@ pub const SILVERFISH_RELEASE_OFFSET_X: f64 = -0.2;
 /// the top).
 pub const CLIMB_SPEED: f64 = 0.2;
 
-// --- Filters -----------------------------------------------------------------------
-
-/// `is_snow_covered` holds in a biome colder than this; provisional: the
-/// published Bedrock snowfall temperature (0.15), unmeasured because the
-/// only vanilla use (the spider's jockey events) has no observable effect
-/// until riding exists.
-pub const SNOW_TEMPERATURE: f32 = 0.15;
-
 // --- Leaping (`behavior.leap_at_target`, `mob::ai::leap`) --------------------------
 
 /// The leap needs the target's position at least this squared distance from

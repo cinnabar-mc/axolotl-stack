@@ -9,7 +9,7 @@
 //! | game rules (lower-case names; `locatorbar` is not saved) | [`GameRules`] | restored |
 //! | `Difficulty` | [`Difficulty`] | written, not restored: BDS takes the difficulty from `server.properties` at every start (measured), unastar from its config |
 //! | `SpawnX/Y/Z` (`SpawnY` 32767: never set) | [`LevelSpawn`], `WorldSpawn` | restored when set |
-//! | `rainLevel`, `lightningLevel` (`rainTime`, `lightningTime` kept) | [`Weather`], [`WeatherLevels`] | restored |
+//! | `rainLevel`, `lightningLevel`, `rainTime`, `lightningTime` | [`Weather`], [`WeatherLevels`] | restored |
 //! | `worldStartCount` | — | counted down at every start, as BDS does |
 //! | `scoreboard` | [`Scoreboard`] | restored |
 //! | `mobevents` | [`MobEvents`] | restored |
@@ -46,7 +46,7 @@ use crate::storage::level::records::{
 use crate::storage::level::{LevelFileError, LevelFiles, LevelRecordStore, RawRecord};
 use crate::world::rules::{Difficulty, GameRules, StartGameWorldState, WorldTime};
 use crate::world::scoreboard::{PlayerUniqueId, Scoreboard};
-use crate::world::weather::{Weather, WeatherLevels, WeatherState};
+use crate::world::weather::{Weather, WeatherLevels};
 
 /// The world spawn a command set or the level data holds, if any.
 #[derive(Resource, Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -92,7 +92,9 @@ pub struct LoadedLevel {
     current_tick: u64,
     rules: GameRules,
     spawn: Option<IVec3>,
-    weather: (f32, f32),
+    /// The rain and lightning levels.
+    levels: (f32, f32),
+    weather: Weather,
     scoreboard: Option<StoredScoreboard>,
     mob_events: Option<StoredMobEvents>,
     areas: Vec<(String, StoredTickingArea)>,
@@ -142,6 +144,7 @@ fn decode(
     raw: Vec<RawRecord>,
     new_world: &NewWorld,
 ) -> Result<LoadedLevel, LevelDataError> {
+    let new = dat.is_none();
     let mut dat = dat.unwrap_or_else(|| LevelDat::fresh(new_world));
     let time = dat.long("Time")?.unwrap_or(0);
     if !(WorldTime::MIN..=WorldTime::MAX).contains(&time) {
@@ -166,7 +169,13 @@ fn decode(
         }
         Ok(value)
     };
-    let weather = (level("rainLevel")?, level("lightningLevel")?);
+    let levels = (level("rainLevel")?, level("lightningLevel")?);
+    // The countdowns of `LevelDat::fresh` are one measured world's: a new
+    // world draws its own.
+    let countdown = |name: &str| -> Result<i32, LevelDataError> {
+        Ok(if new { 0 } else { dat.int(name)?.unwrap_or(0) })
+    };
+    let weather = saved_weather(levels, countdown("rainTime")?, countdown("lightningTime")?);
     // BDS counts this down by one at every start (4294967294 after the
     // first start, 4294967293 after the second, measured).
     let starts = dat.long("worldStartCount")?.unwrap_or(i64::from(u32::MAX));
@@ -184,6 +193,7 @@ fn decode(
         current_tick,
         rules,
         spawn,
+        levels,
         weather,
         scoreboard: None,
         mob_events: None,
@@ -282,17 +292,16 @@ fn read_rules(dat: &LevelDat) -> Result<GameRules, LevelDataError> {
     Ok(rules)
 }
 
-/// The weather saved levels stand for: thunder while lightning remains, rain
-/// while rain does. [INFERENCE] BDS saves no weather state besides the
-/// levels and countdowns; the measured thunderstorm (both levels 1) reloaded
-/// as thunder.
-fn weather_state((rain, lightning): (f32, f32)) -> WeatherState {
-    if lightning > 0.0 {
-        WeatherState::Thunder
-    } else if rain > 0.0 {
-        WeatherState::Rain
-    } else {
-        WeatherState::Clear
+/// The weather saved levels and countdowns stand for: thunder while lightning
+/// remains, rain while rain does. [INFERENCE] BDS saves no weather state
+/// besides them; the measured thunderstorm (both levels 1) reloaded as
+/// thunder.
+fn saved_weather((rain, lightning): (f32, f32), rain_time: i32, thunder_time: i32) -> Weather {
+    Weather {
+        raining: rain > 0.0,
+        thundering: lightning > 0.0,
+        rain_time,
+        thunder_time,
     }
 }
 
@@ -333,16 +342,12 @@ impl LoadedLevel {
                 standing_in(block),
             ));
         }
-        let state = weather_state(self.weather);
-        world.insert_resource(Weather {
-            state,
-            duration: None,
-        });
+        world.insert_resource(self.weather);
         world.insert_resource(WeatherLevels::restored(
-            self.weather.0,
-            self.weather.1,
+            self.levels.0,
+            self.levels.1,
             self.current_tick,
-            state,
+            self.weather,
         ));
         if let Some(board) = scoreboard {
             world.insert_resource(board);
@@ -471,12 +476,8 @@ pub fn capture(world: &mut World) -> Option<LevelSave> {
     let (rain, lightning) = levels.at(tick);
     dat.set("rainLevel", Tag::Float(rain));
     dat.set("lightningLevel", Tag::Float(lightning));
-    if let Some(duration) = weather.duration {
-        // Measured for `/weather thunder 12345`: both countdowns hold the
-        // duration. [INFERENCE] The same for rain and clear.
-        dat.set("rainTime", Tag::Int(duration));
-        dat.set("lightningTime", Tag::Int(duration));
-    }
+    dat.set("rainTime", Tag::Int(weather.rain_time));
+    dat.set("lightningTime", Tag::Int(weather.thunder_time));
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as i64);

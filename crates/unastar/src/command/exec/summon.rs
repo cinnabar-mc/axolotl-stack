@@ -8,6 +8,7 @@ use crate::command::selector::normalize_type;
 use crate::entity::EntityMetadata;
 use crate::entity::geometry::yaw_towards;
 use crate::entity::mob::{MobRegistry, MobSpawnError, SpawnCause, spawn_mob};
+use crate::world::weather::lightning;
 
 overloads! {
     pub enum SummonArgs for "summon" {
@@ -93,6 +94,16 @@ pub fn run(ctx: &mut CommandContext<'_>, args: SummonArgs) -> CommandResult {
             ctx.feet(entity).map_or(0.0, |at| yaw_towards(position, at))
         }
     };
+
+    // Lightning is no mob: it strikes and is gone (its events and name tag
+    // have nothing to act on).
+    if identifier == lightning::BOLT.name() {
+        if ctx.source.dimension != crate::command::Dimension::Overworld {
+            return failure!("commands.summon.failed");
+        }
+        lightning::summon(ctx.world, position);
+        return success!("commands.summon.success");
+    }
 
     // A spawn event replaces the default `minecraft:entity_spawned`.
     let event = match &event {

@@ -4,14 +4,14 @@
 //! A burning mob carries [`Burning`], an absolute deadline, and the
 //! `ONFIRE` actor flag (replicated with the other flags). While it burns it
 //! takes the burn damage every burn interval through [`hurt_mob`] with the
-//! `fire_tick` cause (so its damage sensor applies); water puts it out, and
+//! `fire_tick` cause (so its damage sensor applies); water and rain put it out, and
 //! a mob with the `FIRE_IMMUNE` flag never catches fire. Players burn
 //! through `entity::player_life::environment` instead.
 //!
 //! Daylight burning, checked every [`DAYLIGHT_BURN_CHECK_TICKS`] ticks, sets
 //! a mob alight for [`DAYLIGHT_BURN_TICKS`] when all of these hold, in the
-//! native order: it is not burning or fire-immune; it is not in water (the
-//! server has no weather, so it is never in rain); its protection slot is
+//! native order: it is not burning or fire-immune; it is not in water and no
+//! rain falls on it (`wet`); its protection slot is
 //! empty; its box touches no [`DAYLIGHT_BURN_BLOCKER`]; and it sees
 //! daylight: the sky is darkened by at most
 //! [`DAYLIGHT_BURN_MAX_SKY_DARKEN`], the brightness of the light at
@@ -96,7 +96,15 @@ pub fn extinguish(world: &mut World, mob: Entity) {
     }
 }
 
-/// System (exclusive): burning mobs. Water or the deadline puts the fire
+/// Whether a body with box `aabb` is in water or has rain on its head: both
+/// put it out and keep the daylight from lighting it.
+fn wet(world: &World, aabb: Aabb) -> bool {
+    let centre = (aabb.min + aabb.max) / 2.0;
+    living_liquid(world, aabb) == Some(LiquidKind::Water)
+        || crate::world::weather::sky::rains_on(world, centre.with_y(aabb.max.y).floor().as_ivec3())
+}
+
+/// System (exclusive): burning mobs. Water, rain or the deadline puts the fire
 /// out; otherwise the burn damage lands every burn interval.
 #[allow(clippy::type_complexity)]
 pub fn burn_mobs(
@@ -116,7 +124,7 @@ pub fn burn_mobs(
         )
     }));
     for (mob, burning, aabb) in due.drain(..) {
-        if now >= burning.until_tick || living_liquid(world, aabb) == Some(LiquidKind::Water) {
+        if now >= burning.until_tick || wet(world, aabb) {
             extinguish(world, mob);
             continue;
         }
@@ -174,7 +182,7 @@ pub fn burn_in_daylight(
         .map(|entry| entry.id);
     for (mob, slot, aabb) in due.drain(..) {
         if fire_immune(world, mob)
-            || living_liquid(world, aabb) == Some(LiquidKind::Water)
+            || wet(world, aabb)
             || world
                 .get::<MobEquipment>(mob)
                 .is_some_and(|gear| !gear.get(slot).is_empty())

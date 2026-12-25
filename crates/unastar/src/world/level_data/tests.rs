@@ -16,6 +16,7 @@ use crate::storage::LevelDBWorldProvider;
 use crate::storage::level::LevelFiles;
 use crate::storage::level::dat::LevelDat;
 use crate::world::scoreboard::ScoreHolder;
+use crate::world::weather::WeatherState;
 
 /// The BDS level-data capture.
 pub(crate) fn bds() -> &'static serde_json::Value {
@@ -202,6 +203,9 @@ async fn level_data_survives_a_restart() {
     );
     // Difficulty comes from the configuration at every start, as on BDS.
     assert_eq!(*h.world().resource::<Difficulty>(), Difficulty::Easy);
+    // The session set thunder for 12345 ticks with the weather cycle off.
+    let storm = Weather::lasting(WeatherState::Thunder, 12_345);
+    assert_eq!(*h.world().resource::<Weather>(), storm);
     let after = run_queries(&mut h);
     for ((command, before), (_, after)) in before.iter().zip(&after) {
         match command.as_str() {

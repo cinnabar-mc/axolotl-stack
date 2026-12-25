@@ -17,7 +17,8 @@
 //!
 //! Every tick each live player in survival or adventure is checked against
 //! the blocks its collision box overlaps:
-//! - water resets the fall distance and puts out [`Burning`];
+//! - water resets the fall distance and puts out [`Burning`], and so does rain
+//!   put it out;
 //! - powder snow resets the fall distance (BDS 1.26.51: 10 blocks into
 //!   2-deep powder snow, sinking through it onto dirt, did no damage);
 //! - each hurt condition whose filter holds deals its damage per tick
@@ -331,7 +332,12 @@ pub fn hurt_players_by_environment(
         {
             fall.fall = FallDistance::default();
         }
-        if overlap.water {
+        // Rain on its head puts a burning player out as water does.
+        let head = (feet + DVec3::Y * rules.height).floor().as_ivec3();
+        if overlap.water
+            || (world.get::<Burning>(player).is_some()
+                && crate::world::weather::sky::rains_on(world, head))
+        {
             world.entity_mut(player).remove::<Burning>();
         }
         let facts = PlayerFacts { overlap };

@@ -20,12 +20,13 @@ mod command_order_tests;
 mod command_tests;
 pub(crate) mod commands;
 mod containers;
-mod copper;
+pub(crate) mod copper;
 pub mod durability;
 pub mod effects;
 pub mod elytra;
 pub(crate) mod explosion;
 mod falling;
+pub(crate) mod fire;
 mod flower_pots;
 pub mod hunger;
 mod inventory;
@@ -547,6 +548,9 @@ impl GameServer {
         ecs.world_mut().add_observer(containers::forget_replaced);
         ecs.world_mut()
             .add_observer(jukebox::drop_record_when_replaced);
+        ecs.world_mut().init_resource::<fire::FireTicks>();
+        ecs.world_mut().init_resource::<fire::FireRandom>();
+        ecs.world_mut().add_observer(fire::note_fire);
         register_chunk_systems(ecs.schedule_mut());
 
         // Domain systems in PacketApplySet (movement, inventory, chunks run parallel)
@@ -937,6 +941,26 @@ impl GameServer {
                 .after(crate::world::clock::tick_world_clock)
                 .after(plugins::process_plugin_actions)
                 .after(block_use::tick_scheduled_blocks)
+                .before(tick_block_breaking),
+        );
+        // The weather changes before anything asks for it; its work on the
+        // ground and the fires follow the random ticks (exclusive: they edit
+        // chunks), lightning last.
+        ecs.schedule_mut().add_systems(
+            crate::world::weather::cycle::tick_weather
+                .in_set(EntityLogicSet)
+                .before(crate::world::clock::tick_world_clock)
+                .before(tick_age),
+        );
+        ecs.schedule_mut().add_systems(
+            (
+                fire::tick_fires,
+                crate::world::weather::ground::tick_ground,
+                crate::world::weather::lightning::tick_lightning,
+            )
+                .chain()
+                .in_set(EntityLogicSet)
+                .after(random_ticks::tick_random_blocks)
                 .before(tick_block_breaking),
         );
         // The world clock advances before anything reads the time of day.

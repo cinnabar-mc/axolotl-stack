@@ -443,6 +443,22 @@ fn no_zombie_spawns_on_a_sunlit_surface_at_noon() {
     assert!(herds.is_empty(), "{herds:?}");
 }
 
+/// The same noon in the rain: monsters judge the light as under a sky darkened
+/// by 10 and spawn on the open ground, and the rain keeps them from burning.
+#[test]
+fn zombies_spawn_on_the_surface_in_the_rain_at_noon() {
+    use crate::world::weather::{Weather, WeatherLevels, WeatherState};
+    let (mut server, mut rx) = monster_server(&Terrain::plains(2), NOON, Difficulty::Hard);
+    let world = server.ecs.world_mut();
+    let rain = Weather::lasting(WeatherState::Rain, 1_000_000);
+    let now = world.resource::<TickCounter>().current;
+    world.insert_resource(rain);
+    world.insert_resource(WeatherLevels::restored(1.0, 0.0, now, rain));
+    let herds = watch_zombies(&mut server, &mut rx, 4000);
+    assert!(!herds.is_empty(), "no zombie spawned in the rain");
+    assert!(herds.iter().all(|herd| herd.surface), "{herds:?}");
+}
+
 #[test]
 fn zombies_spawn_under_cover_in_daylight() {
     let terrain = Terrain {

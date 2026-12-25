@@ -21,6 +21,9 @@
 //!   above lets light through.
 //! - Leaves waiting for their update (`update_bit`, not persistent) with
 //!   no log near them decay; with a log near they stop waiting.
+//! - Farmland the rain falls on is moist too.
+//! - Ice and snow layers melt by block light (`world::weather::ground`); lava
+//!   sets fires and fire that lost its tick gets a new one ([`super::fire`]).
 //! - Copper oxidises one stage with chance 0.0569 x (the share of nearby
 //!   copper that is not younger)^2 (x 0.75 for fresh copper); copper
 //!   younger nearby holds it back.
@@ -60,6 +63,15 @@ const GRASS_SPREAD_MIN_LIGHT: u8 = 9;
 pub(crate) trait LitTarget: UpdateTarget {
     /// The brighter of the block light and the undarkened sky light at `pos`.
     fn light_at(&self, pos: IVec3) -> u8;
+
+    /// Whether rain falls on `pos`.
+    fn rained_on(&self, _pos: IVec3) -> bool {
+        false
+    }
+
+    /// The random tick of a [`Rule::World`] block: one that needs more of the
+    /// world than its blocks and light.
+    fn world_tick(&mut self, _pos: IVec3, _state: u32, _rng: &mut impl Rng) {}
 }
 
 /// What a block does on a random tick.
@@ -79,6 +91,8 @@ enum Rule {
     },
     /// Oxidised copper: counts as age 3 for its neighbours.
     Oxidised,
+    /// Ice, snow layers, fire and lava ([`LitTarget::world_tick`]).
+    World,
 }
 
 struct Rules {
@@ -110,6 +124,11 @@ impl Rules {
                         "minecraft:cactus" => Rule::Cactus,
                         "minecraft:farmland" => Rule::Farmland,
                         "minecraft:grass_block" => Rule::Grass,
+                        "minecraft:ice"
+                        | "minecraft:snow_layer"
+                        | "minecraft:fire"
+                        | "minecraft:lava"
+                        | "minecraft:flowing_lava" => Rule::World,
                         _ if id.ends_with("_leaves")
                             || id == "minecraft:azalea_leaves_flowered" =>
                         {
@@ -204,6 +223,7 @@ pub(crate) fn random_tick<T: LitTarget>(world: &mut T, pos: IVec3, state: u32, r
         Rule::Grass => grass(world, pos, rng),
         Rule::Leaves => leaves(world, pos, state),
         Rule::Copper { age, next } => copper(world, pos, age, next, rng),
+        Rule::World => world.world_tick(pos, state, rng),
     }
 }
 
@@ -302,9 +322,9 @@ fn near_water(world: &impl BlockSource, pos: IVec3) -> bool {
     })
 }
 
-fn farmland<T: UpdateTarget>(world: &mut T, pos: IVec3, state: u32) {
+fn farmland<T: LitTarget>(world: &mut T, pos: IVec3, state: u32) {
     let moisture = int(world, state, "moisturized_amount").unwrap_or(0);
-    if near_water(world, pos) {
+    if near_water(world, pos) || world.rained_on(pos + IVec3::Y) {
         if moisture < 7 {
             let next = with(world, state, "moisturized_amount", StateValue::Int(7));
             set(world, pos, next);
@@ -524,6 +544,20 @@ impl UpdateTarget for Live<'_> {
 impl LitTarget for Live<'_> {
     fn light_at(&self, pos: IVec3) -> u8 {
         crate::world::light::brightness_with_darken(self.0, pos, 0)
+    }
+
+    fn rained_on(&self, pos: IVec3) -> bool {
+        crate::world::weather::sky::rains_on(self.0, pos)
+    }
+
+    fn world_tick(&mut self, pos: IVec3, state: u32, rng: &mut impl Rng) {
+        match self.0.registry().block_id(state) {
+            Some(BlockId::FIRE) => super::fire::random_tick(self.0, pos),
+            Some(BlockId::LAVA | BlockId::FLOWING_LAVA) => {
+                super::fire::lava_random_tick(self.0, pos, rng);
+            }
+            _ => crate::world::weather::ground::melt(self.0, pos, state),
+        }
     }
 }
 

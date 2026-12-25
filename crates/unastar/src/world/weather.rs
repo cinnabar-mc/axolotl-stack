@@ -1,15 +1,26 @@
-//! The world's weather: whether it rains or thunders, as `/weather` sets it.
+//! The world's weather: rain and thunder that start, last and end by
+//! themselves ([`cycle`]), what falls where ([`sky`]), what it does to the
+//! ground ([`ground`]) and lightning ([`lightning`]).
 //!
-//! Weather is not simulated: there is no natural weather cycle (the
-//! `doWeatherCycle` rule changes nothing), a set duration is recorded but
-//! never counts down, and rain does not darken the sky, put out fires or
-//! fill cauldrons. It does count as water for the mobs it falls on (the
-//! `in_contact_with_water` filter, `mob::events`). Clients render it from the
-//! `LevelEvent`s BDS sends.
+//! Rain and thunder are two switches with a countdown each. While
+//! `doWeatherCycle` is on both countdowns run, and one that ends flips its
+//! switch. Measured on BDS 1.26.51: `/weather <state> <duration>` gives both
+//! countdowns the duration (level.dat's `rainTime` and `lightningTime`), so
+//! after `/weather rain 1` the rain stops one tick later and thunder without
+//! rain starts; while the rule is off neither moves.
+//!
+//! Clients draw the weather from the `LevelEvent`s they are sent, all at the
+//! origin. Commands send [`command_events`], a change of the cycle
+//! [`cycle_events`], a join [`join_packets`].
 
 use bevy_ecs::prelude::*;
 use jolyne::valentine::LevelEventPacket;
 use jolyne::valentine::types::Vec3;
+
+pub mod cycle;
+pub mod ground;
+pub mod lightning;
+pub mod sky;
 
 /// `LevelEvent` ids BDS sends when the weather changes.
 pub const LEVEL_EVENT_START_RAIN: i32 = 3001;
@@ -20,6 +31,11 @@ pub const LEVEL_EVENT_STOP_THUNDER: i32 = 3004;
 /// Rain/lightning level BDS sends with a start event (full intensity).
 const FULL_LEVEL: i32 = 65_535;
 
+/// What BDS 1.26.51 sends with the event of rain that ends by itself; a
+/// command that stops it sends 0 (the `weathercycle` segment of the command
+/// capture).
+const ENDED_BY_ITSELF: i32 = i32::MIN;
+
 /// The three weather states `/weather` sets and queries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum WeatherState {
@@ -29,44 +45,103 @@ pub enum WeatherState {
     Thunder,
 }
 
-/// Current world weather.
+/// Current world weather. A countdown at 0 takes a natural duration the next
+/// time the cycle runs.
 #[derive(Resource, Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Weather {
-    pub state: WeatherState,
-    /// Duration in ticks given to `/weather`, if any. Recorded only: no
-    /// weather cycle runs it down.
-    pub duration: Option<i32>,
+    pub raining: bool,
+    pub thundering: bool,
+    /// Ticks until the rain starts or stops.
+    pub rain_time: i32,
+    /// Ticks until the thunder starts or stops.
+    pub thunder_time: i32,
 }
 
 impl Weather {
-    pub fn is_raining(self) -> bool {
-        self.state != WeatherState::Clear
-    }
-
-    /// The events that bring a client to this weather, as BDS sends them on
-    /// `/weather`: rain starts with 3001, thunder adds 3002 (both at full
-    /// level); clear stops both (3003, 3004, data 0). All at the origin.
-    pub fn level_events(self) -> Vec<LevelEventPacket> {
-        let event = |event_id, data| LevelEventPacket {
-            event_id,
-            position: Vec3 {
-                x: 0.0,
-                y: 0.0,
-                z: 0.0,
-            },
-            data,
-        };
-        match self.state {
-            WeatherState::Clear => vec![
-                event(LEVEL_EVENT_STOP_RAIN, 0),
-                event(LEVEL_EVENT_STOP_THUNDER, 0),
-            ],
-            WeatherState::Rain => vec![event(LEVEL_EVENT_START_RAIN, FULL_LEVEL)],
-            WeatherState::Thunder => vec![
-                event(LEVEL_EVENT_START_RAIN, FULL_LEVEL),
-                event(LEVEL_EVENT_START_THUNDER, FULL_LEVEL),
-            ],
+    /// The weather `/weather` sets: `state` for `duration` ticks.
+    pub fn lasting(state: WeatherState, duration: i32) -> Self {
+        Self {
+            raining: state != WeatherState::Clear,
+            thundering: state == WeatherState::Thunder,
+            rain_time: duration,
+            thunder_time: duration,
         }
+    }
+}
+
+fn event(event_id: i32, data: i32) -> LevelEventPacket {
+    LevelEventPacket {
+        event_id,
+        position: Vec3 {
+            x: 0.0,
+            y: 0.0,
+            z: 0.0,
+        },
+        data,
+    }
+}
+
+/// The events of a command that turns the weather `before` into `state`
+/// (BDS 1.26.51): rain starts with 3001, thunder adds 3002, both at full
+/// level and whatever the weather was; clearing sends 3003 if it rained and
+/// 3004 if it rained or thundered, nothing in clear weather. Provisional:
+/// rain replacing a thunderstorm also stops the thunder.
+pub fn command_events(before: Weather, state: WeatherState) -> Vec<LevelEventPacket> {
+    let mut events = Vec::with_capacity(2);
+    match state {
+        WeatherState::Clear => {
+            if before.raining {
+                events.push(event(LEVEL_EVENT_STOP_RAIN, 0));
+            }
+            if before.raining || before.thundering {
+                events.push(event(LEVEL_EVENT_STOP_THUNDER, 0));
+            }
+        }
+        WeatherState::Rain => {
+            events.push(event(LEVEL_EVENT_START_RAIN, FULL_LEVEL));
+            if before.thundering {
+                events.push(event(LEVEL_EVENT_STOP_THUNDER, 0));
+            }
+        }
+        WeatherState::Thunder => {
+            events.push(event(LEVEL_EVENT_START_RAIN, FULL_LEVEL));
+            events.push(event(LEVEL_EVENT_START_THUNDER, FULL_LEVEL));
+        }
+    }
+    events
+}
+
+/// The events of a change the cycle made. Captured on BDS 1.26.51: rain that
+/// ends sends 3003 with [`ENDED_BY_ITSELF`], and thunder that starts without
+/// rain sends nothing. Provisional: rain that starts and thunder that starts
+/// in rain send what the command sends (rain starting under a thunder that is
+/// already on sends both), and thunder that ends sends 3004.
+pub fn cycle_events(before: Weather, after: Weather) -> Vec<LevelEventPacket> {
+    let mut events = Vec::with_capacity(2);
+    match (before.raining, after.raining) {
+        (false, true) => events.push(event(LEVEL_EVENT_START_RAIN, FULL_LEVEL)),
+        (true, false) => events.push(event(LEVEL_EVENT_STOP_RAIN, ENDED_BY_ITSELF)),
+        _ => {}
+    }
+    let storm = |weather: Weather| weather.raining && weather.thundering;
+    if storm(after) && !storm(before) {
+        events.push(event(LEVEL_EVENT_START_THUNDER, FULL_LEVEL));
+    } else if before.thundering && !after.thundering {
+        events.push(event(LEVEL_EVENT_STOP_THUNDER, 0));
+    }
+    events
+}
+
+/// Weather events for a joining player: none in clear weather (the client
+/// starts clear), 3001 in rain and only 3002 in a thunderstorm (BDS 1.26.51,
+/// the `rain-join` and `thunder-join-leave` captures).
+pub fn join_packets(world: &World) -> Vec<LevelEventPacket> {
+    match world.get_resource::<Weather>() {
+        Some(weather) if weather.thundering => {
+            vec![event(LEVEL_EVENT_START_THUNDER, FULL_LEVEL)]
+        }
+        Some(weather) if weather.raining => vec![event(LEVEL_EVENT_START_RAIN, FULL_LEVEL)],
+        _ => Vec::new(),
     }
 }
 
@@ -78,7 +153,7 @@ pub fn set_weather(world: &mut World, weather: Weather) {
     world.insert_resource(weather);
     world
         .get_resource_or_insert_with(WeatherLevels::default)
-        .retarget(now, weather.state);
+        .retarget(now, weather);
 }
 
 /// The rain level from which rain falls on actors. BDS 1.26.51 first hurt an
@@ -87,6 +162,10 @@ pub fn set_weather(world: &mut World, weather: Weather) {
 /// Provisional while rain fades out: BDS still hurt 29 ticks after
 /// `/weather clear`, and when it stops is not measured.
 const RAIN_FALLS_LEVEL: f32 = 0.185;
+
+/// The lightning level from which lightning strikes, while rain falls.
+/// Provisional: Java Edition's 0.9.
+const LIGHTNING_STRIKES_LEVEL: f32 = 0.9;
 
 /// How far rain and lightning have faded in or out.
 ///
@@ -131,23 +210,23 @@ impl WeatherLevels {
         self.at(tick).0 >= RAIN_FALLS_LEVEL
     }
 
-    /// Starts fading towards `state` at `tick`.
-    pub fn retarget(&mut self, tick: u64, state: WeatherState) {
+    /// Whether lightning strikes at `tick`: a thunderstorm at nearly full
+    /// strength. Thunder without rain strikes nowhere.
+    pub fn lightning_strikes(&self, tick: u64) -> bool {
         let (rain, lightning) = self.at(tick);
+        rain * lightning > LIGHTNING_STRIKES_LEVEL
+    }
+
+    /// Starts fading towards `weather` at `tick`.
+    pub fn retarget(&mut self, tick: u64, weather: Weather) {
+        let (rain, lightning) = self.at(tick);
+        let full = |on: bool| if on { 1.0 } else { 0.0 };
         *self = Self {
             rain,
             lightning,
             since_tick: tick,
-            rain_target: if state == WeatherState::Clear {
-                0.0
-            } else {
-                1.0
-            },
-            lightning_target: if state == WeatherState::Thunder {
-                1.0
-            } else {
-                0.0
-            },
+            rain_target: full(weather.raining),
+            lightning_target: full(weather.thundering),
         };
     }
 
@@ -165,15 +244,15 @@ impl WeatherLevels {
     }
 
     /// Levels a saved world had (`rainLevel`, `lightningLevel`), moving from
-    /// `tick` on towards `state`.
-    pub fn restored(rain: f32, lightning: f32, tick: u64, state: WeatherState) -> Self {
+    /// `tick` on towards `weather`.
+    pub fn restored(rain: f32, lightning: f32, tick: u64, weather: Weather) -> Self {
         let mut levels = Self {
             rain,
             lightning,
             since_tick: tick,
             ..Self::default()
         };
-        levels.retarget(tick, state);
+        levels.retarget(tick, weather);
         levels
     }
 
@@ -187,11 +266,27 @@ impl WeatherLevels {
     }
 }
 
-/// Weather events for a joining player: none in clear weather (the client
-/// starts clear), otherwise the events `/weather` sends.
-pub fn join_packets(world: &World) -> Vec<LevelEventPacket> {
-    match world.get_resource::<Weather>() {
-        Some(weather) if weather.is_raining() => weather.level_events(),
-        _ => Vec::new(),
-    }
+/// The levels now; clear skies in a world without weather.
+pub fn levels(world: &World) -> (WeatherLevels, u64) {
+    (
+        world
+            .get_resource::<WeatherLevels>()
+            .copied()
+            .unwrap_or_default(),
+        world
+            .get_resource::<crate::ecs::TickCounter>()
+            .map_or(0, |tick| tick.current),
+    )
+}
+
+/// Whether the game rule `name` is on (on in a world without rules, as BDS's
+/// defaults for the rules asked about here).
+pub(crate) fn rule_on(world: &World, name: &str) -> bool {
+    use unastar_data::game_rules::GameRuleValue;
+    !matches!(
+        world
+            .get_resource::<crate::world::rules::GameRules>()
+            .and_then(|rules| rules.value(name)),
+        Some((_, GameRuleValue::Bool(false)))
+    )
 }

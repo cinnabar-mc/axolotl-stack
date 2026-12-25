@@ -29,7 +29,6 @@ use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::definition::properties::{ActorProperties, PropertyError, PropertyValue};
 use crate::entity::definition::{DefinitionState, GroupChange, queue_group_change};
 use crate::entity::systems::BlockSource;
-use crate::world::ecs::{ChunkData, ChunkManager, world_to_chunk_coords, world_to_local_coords};
 
 /// Bound on nested `trigger` dispatch. Vanilla chains are at most three deep;
 /// a cycle in addon data stops here instead of hanging the tick.
@@ -74,24 +73,10 @@ impl MobFacts<'_> {
         }
     }
 
-    /// The loaded chunk holding `block`.
-    fn chunk(&self, block: IVec3) -> Option<&ChunkData> {
-        let (cx, cz) = world_to_chunk_coords(block.x, block.z);
-        self.world.get::<ChunkData>(
-            self.world
-                .resource::<ChunkManager>()
-                .get_by_coords(cx, cz)?,
-        )
-    }
-
     /// The biome at the actor's feet.
     fn biome(&self, entity: Entity) -> Option<&'static unastar_data::biomes::BiomeData> {
         let position = self.world.get::<Position>(entity)?.0.floor().as_ivec3();
-        let (lx, ly, lz) = world_to_local_coords(position.x, position.y, position.z);
-        let biome = self.chunk(position)?.inner.biome_at(lx, ly, lz)?;
-        unastar_data::biomes::vanilla()
-            .iter()
-            .find(|row| row.id == biome)
+        crate::world::weather::sky::biome_at(self.world, position)
     }
 
     fn biome_tags(&self, entity: Entity) -> Option<&'static [String]> {
@@ -139,28 +124,11 @@ impl MobFacts<'_> {
         )
     }
 
-    /// Whether rain falls on the actor. Measured in the open on BDS 1.26.51's
-    /// superflat (plains) only. Provisional: any block over its head keeps
-    /// the rain off, and a biome where it snows or never rains has none.
+    /// Whether rain falls on the actor's head.
     fn rained_on(&self, entity: Entity) -> Option<bool> {
-        let now = self
-            .world
-            .get_resource::<crate::ecs::TickCounter>()?
-            .current;
-        let levels = self
-            .world
-            .get_resource::<crate::world::weather::WeatherLevels>()?;
-        if !levels.rain_falls(now)
-            || self.snow_covered(entity)?
-            || self.biome(entity)?.climate?.downfall <= 0.0
-        {
-            return Some(false);
-        }
         let height = self.world.get::<PhysicsBody>(entity)?.height;
         let head = (self.feet(entity)? + DVec3::Y * height).floor().as_ivec3();
-        let (lx, _, lz) = world_to_local_coords(head.x, head.y, head.z);
-        let top = self.chunk(head)?.inner.height_map().at(lx, lz);
-        Some(i32::from(top) <= head.y)
+        Some(crate::world::weather::sky::rains_on(self.world, head))
     }
 
     /// Where the actor breathes: a player's eye, a mob's head at
@@ -233,13 +201,13 @@ impl MobFacts<'_> {
     }
 
     /// `is_snow_covered`: snow falls on the biome at the feet (its temperature
-    /// is below [`SNOW_TEMPERATURE`](super::constants::SNOW_TEMPERATURE)).
+    /// is below [`FREEZE_TEMPERATURE`](crate::world::weather::sky::FREEZE_TEMPERATURE)).
     /// Provisional and unobservable for now: only the spider's jockey events
     /// test it, and each of their branches adds the same groups but for the
     /// rider, which riding (not implemented) would spawn.
     fn snow_covered(&self, entity: Entity) -> Option<bool> {
         let climate = self.biome(entity)?.climate.as_ref()?;
-        Some(climate.temperature < super::constants::SNOW_TEMPERATURE)
+        Some(climate.temperature < crate::world::weather::sky::FREEZE_TEMPERATURE)
     }
 
     /// `is_underwater`: [`under_water_at`] the breathing point.
