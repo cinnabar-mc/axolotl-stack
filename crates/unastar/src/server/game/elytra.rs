@@ -3,10 +3,11 @@
 //! The client simulates the glide's movement; the server decides whether
 //! the player glides. Measured on BDS 1.26.51 (`tools/bds-sweep/scripts/
 //! elytra-2.txt` and `elytra-3.txt`, replayed by `elytra/tests.rs`):
-//! - BDS starts a glide when the jump is pressed and held in the air with an
-//!   elytra in the chest slot; unastar takes the client's `StartGliding` for
-//!   that. Without an elytra with more than 1 durability left there is no
-//!   glide.
+//! - A press of the jump key in the air opens an elytra in the chest slot and
+//!   the next closes it; `StartGliding` and `StopGliding` do nothing. The
+//!   server's copy of the player follows the key
+//!   (`unastar_rules::movement`). Without an elytra with more than 1
+//!   durability left there is no glide.
 //! - Gliding wears the elytra by 1 every 20 ticks: glides of 10, 19, 21, 39,
 //!   41 and 100 ticks cost 0, 1, 1, 1, 2 and 5.
 //! - A wear that finds 1 durability left stops the glide instead. An elytra

@@ -234,6 +234,7 @@ fn unastar_moves_like_bds_in_the_measured_scenarios() {
         include_str!("../../../tools/movement-diff/corpus-measure.json"),
         include_str!("../testdata/bds-1.26.51-movement-measure.json"),
         MEASURED_GAPS,
+        &[],
     );
 }
 
@@ -252,10 +253,49 @@ fn unastar_moves_like_bds_in_enchanted_gear() {
         include_str!("../../../tools/movement-diff/corpus-gear.json"),
         include_str!("../testdata/bds-1.26.51-movement-gear.json"),
         GEAR_GAPS,
+        &[],
     );
 }
 
-fn assert_moves_like_bds(corpus: &str, traces: &str, gaps: &[(&str, &[&str])]) {
+/// The glides and falls (`corpus-glide.json`) unastar does not move like BDS in,
+/// as [`MEASURED_GAPS`].
+const GLIDE_GAPS: &[(&str, &[&str])] = &[
+    (
+        "the fall kills the player, and BDS has it respawn",
+        &["stop_0_55", "stop_0_6", "stop_0_7"],
+    ),
+    (
+        "the server's wear ends the glide, not the movement",
+        &["worn_428", "worn_429", "worn_430"],
+    ),
+];
+
+/// The glides at a pitch no head can have that the server corrects although they
+/// move as on BDS: there they gain speed and height from nothing, and the server
+/// goes by the pitch from -90 to 90 with the same sine (`pitch_in_range`). At 400,
+/// which is 40, it is the same; and so is a swimmer's at any pitch.
+const CORRECTED_PITCHES: &[&str] = &[
+    "pitch_95_glide",
+    "pitch_m95_glide",
+    "pitch_180_glide",
+    "pitch_m320_glide",
+];
+
+/// So do glides, opened and closed by the jump key, falls before and out of them,
+/// and what is sent with a pitch no head can have.
+#[test]
+fn unastar_glides_like_bds() {
+    assert_moves_like_bds(
+        include_str!("../../../tools/movement-diff/corpus-glide.json"),
+        include_str!("../testdata/bds-1.26.51-movement-glide.json"),
+        GLIDE_GAPS,
+        CORRECTED_PITCHES,
+    );
+}
+
+/// Each scenario of `corpus` moves as in BDS's `traces` and is not corrected, but for
+/// the `gaps`, which must still differ, and those `corrected` on purpose.
+fn assert_moves_like_bds(corpus: &str, traces: &str, gaps: &[(&str, &[&str])], corrected: &[&str]) {
     let corpus = Corpus::parse(corpus).unwrap();
     let bds: Traces = serde_json::from_str(traces).unwrap();
     let covers = |entry: &str, name: &str| {
@@ -277,9 +317,14 @@ fn assert_moves_like_bds(corpus: &str, traces: &str, gaps: &[(&str, &[&str])]) {
             }
             (None, true) => failures.push(format!("{name}: matches BDS now; remove its gap")),
             (None, false) => {
+                let meant = corrected.contains(&name.as_str());
                 for teleported in [false, true] {
-                    if let Some((tick, _)) = first_correction(scenario, theirs, teleported) {
-                        failures.push(format!("{name}: corrected at tick {tick}"));
+                    match first_correction(scenario, theirs, teleported) {
+                        Some((tick, _)) if !meant => {
+                            failures.push(format!("{name}: corrected at tick {tick}"));
+                        }
+                        None if meant => failures.push(format!("{name}: not corrected")),
+                        _ => {}
                     }
                 }
             }
@@ -430,16 +475,21 @@ fn first_correction(
         let [x, y, z] = theirs.position.0;
         let claim = [x, y - NETWORK_OFFSET, z];
         situation.gear.enchantments = scenario.enchantments(theirs.tick);
+        situation.elytra = if scenario.elytra(theirs.tick) {
+            Elytra::Fit
+        } else if scenario.wears_elytra(theirs.tick) {
+            Elytra::WornOut
+        } else {
+            Elytra::None
+        };
         // What the client reports beside its position: the velocity BDS
         // corrected it to where a correction shows it, else the copy's with
         // the two moves' difference; whether it swims, as BDS's poses show it,
         // else as the simulation does; and the simulation's other flags.
         let mut own = motion.body;
         own.enchantments = situation.gear.enchantments;
+        own.elytra = situation.elytra == Elytra::Fit;
         own.velocity = push.unwrap_or(own.velocity);
-        if input.glide && !own.on_ground && !own.in_water {
-            own.gliding = true;
-        }
         step(&mut own, &input.controls, &world);
         let velocity = theirs.velocity.map_or_else(
             || [0, 1, 2].map(|axis| own.velocity[axis] + claim[axis] - own.feet[axis]),
@@ -460,7 +510,6 @@ fn first_correction(
                 sprinting: own.sprinting,
                 start_swimming: swims,
                 stop_swimming: !swims,
-                start_gliding: input.glide,
                 ..Flags::default()
             },
         };
@@ -493,9 +542,7 @@ fn only_swimmers_at_the_surface_are_unconfirmed() {
             if let Some(velocity) = scenario.velocity_after(tick - 1) {
                 body.velocity = velocity;
             }
-            if input.glide && !body.on_ground && !body.gliding && !body.in_water {
-                body.gliding = true;
-            }
+            body.elytra = scenario.elytra(tick);
             let changes = step(&mut body, &input.controls, &world);
             if changes.unconfirmed.is_some() {
                 assert!(body.surfaced, "{} input {tick}", scenario.name);

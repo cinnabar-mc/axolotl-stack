@@ -859,6 +859,22 @@ impl Scenario {
         }
     }
 
+    /// Whether an elytra is on at input `tick`: the start's, until a command takes it.
+    pub fn wears_elytra(&self, tick: u32) -> bool {
+        let worn = |gear: &Gear| gear.slot == GearSlot::Chest && gear.item == "elytra";
+        let taken = |event: &Event| {
+            let command = event.command.as_deref().unwrap_or_default();
+            event.after <= tick && command.contains(" slot.armor.chest ")
+        };
+        (self.start.elytra || self.start.gear.iter().any(worn)) && !self.events.iter().any(taken)
+    }
+
+    /// Whether it opens: one with a single use left does not.
+    pub fn elytra(&self, tick: u32) -> bool {
+        let used_up = |gear: &Gear| gear.slot == GearSlot::Chest && gear.damage >= 431;
+        self.wears_elytra(tick) && !self.start.gear.iter().any(used_up)
+    }
+
     /// The body at the start, at rest and on the ground: BDS's `/tp` leaves
     /// its copy on the ground (the teleport's `MovePlayer` says so too), even
     /// in the air, until the first move.
@@ -1206,10 +1222,14 @@ pub fn simulate(scenario: &Scenario) -> Result<ScenarioTrace> {
         if let Some(velocity) = scenario.velocity_after(tick - 1) {
             body.velocity = velocity;
         }
-        if input.glide && !body.on_ground && !body.gliding && !body.in_water {
-            body.gliding = true;
+        if !input.controls.pitch.is_finite() {
+            // BDS throws the whole input away.
+            trace.ticks.push(TickState::from((tick, &body)));
+            continue;
         }
         body.enchantments = scenario.enchantments(tick);
+        body.elytra = scenario.elytra(tick);
+        body.gliding &= scenario.wears_elytra(tick);
         let changes = physics::step(&mut body, &input.controls, &world);
         freeze(&mut body, &world);
         if changes.frozen {

@@ -2166,7 +2166,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a flaming arrow and a use of an item with Fire Aspect light TNT, campfires and candles; the use wears the item by 1 (Minecraft Wiki): `crafting.enchantments`
 - a furnace recipe named for the grid or the book is refused (BDS not asked): `crafting.crafting_grid`
 - a furnace that breaks gives the experience hoppers left in it and that of its output (Java Edition): `player.experience`
-- a glide starts the fall anew, from 1 block, when it comes into a tick sinking less than 0.5 (Java Edition's limit), so one begun just above the ground, which is still fast, spares nobody: `player.damage_sources`
 - a hanging column falls when it loses its hold; its tip deals 6 a block after the first, or its length if longer, at most 40 (Java Edition): `world.falling_blocks`
 - a head is under water when the eyes are, by the rule of the breath; a move of 8 blocks in a tick is a teleport: `interface.sounds_particles`
 - a hit that absorption takes whole hurt all the same: its sound, its enchantments and the wear of weapon and armour follow, and it costs the victim food, and an arrow is used up instead of bouncing: `player.combat`
@@ -2244,6 +2243,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - an anvil lands as silently as sand (what BDS plays is not measured): `world.falling_blocks`
 - an anvil wears at 5 of 33 uses, the count in the captures: `crafting.anvil`
 - an armour trim is stored as Trim with bare Material and Pattern ids (public format): `crafting.loot_tables`
+- an elytra does not open on a ladder or under levitation (Java Edition): `player.movement`
 - an enchanted book becomes a plain book that keeps its name: `crafting.grindstone`
 - an enchanted book in the hand hits like the empty hand, whatever it stores, but Fortune and Silk Touch act on blocks and Fire Aspect lights them (Minecraft Wiki): `crafting.enchantments`
 - an enchantment of selection weight 1 costs 8 levels a level, and books of weights 2 and 1 half their price: `crafting.anvil`
@@ -2395,7 +2395,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - using an item on an actor needs the doors-and-switches ability, and a crafting table or another station the open-containers one: `player.abilities_permissions`
 - using or hitting a knot without leading a mob breaks it; a knot whose last mob is gone stays: `mobs.leads`
 - wears with a chance of 5 % and 5 % more for each of those blocks (Java Edition): `world.falling_blocks`
-- what BDS does with a pitch beyond 90 degrees in a glide, a throw or for viewers, and with a yaw or head yaw more than a turn off, is not measured: unastar goes by the pitch from -90 to 90 with the same sine and wraps the yaws: `player.movement`
+- what BDS does with a pitch beyond 90 degrees in a throw or for viewers, and with a yaw or head yaw more than a turn off, is not measured: unastar goes by the pitch from -90 to 90 with the same sine and wraps the yaws: `player.movement`
 - what a client sends to copy a banner in the grid: the original is not consumed: `crafting.stonecutter_loom_cartography`
 - what a client sends to copy a book in the grid: the original stays and is not consumed, each book and quill makes one copy of the next generation: `player.books`
 - what a join or leave announces with a sleeper or another percentage: `player.sleeping`

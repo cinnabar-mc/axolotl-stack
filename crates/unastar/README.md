@@ -199,9 +199,10 @@ it is judged. A trident drawn long enough in water or rain gives one push along 
 trident's release and wears it. One that starts a spin with nothing drawn goes nowhere.
 A knockback that is played on the copy late does not end the fall it finds the player in.
 
-A glide is the copy's: it starts in the air with an elytra that has 2 durability left,
-and ends where the simulation ends one, when the client stops, or when the server does
-with the elytra. The player is shown gliding while the copy glides, whatever its client
+A glide is the copy's: a press of the jump key in the air starts it, with an elytra that
+has 2 durability left, and the next press ends it, as on BDS 1.26.51, which does not go
+by `StartGliding` or `StopGliding`; the ground, water and the server, with the elytra, end
+it too. The player is shown gliding while the copy glides, whatever its client
 says, and a fall is spared by how fast the copy came into a tick of its glide, not by
 how far that took it.
 

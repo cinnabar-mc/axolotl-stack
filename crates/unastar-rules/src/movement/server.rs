@@ -58,6 +58,8 @@ pub struct Flags {
     pub start_jumping: bool,
     pub start_swimming: bool,
     pub stop_swimming: bool,
+    /// Read only of a client that is trusted with its flight; the copy of any other
+    /// glides by its jump key.
     pub start_gliding: bool,
     pub stop_gliding: bool,
 }
@@ -269,9 +271,9 @@ pub struct Motion {
     spare: f32,
     /// No input since joining or respawning yet.
     settling: bool,
-    /// Whether an input that was not played ([`Motion::hold`]) started a glide or
-    /// ended it.
-    held_glide: Option<bool>,
+    /// The jump key was pressed, once or an odd number of times, in inputs that were
+    /// not played ([`Motion::hold`]): what it does to an elytra is still to come.
+    held_press: bool,
 }
 
 /// The copy as it would be without the last knockback, for a client that has not
@@ -510,7 +512,7 @@ impl Motion {
             late_effects: None,
             spare: 0.0,
             settling: true,
-            held_glide: None,
+            held_press: false,
         }
     }
 
@@ -552,7 +554,7 @@ impl Motion {
         self.deaf = 0;
         self.unheard = None;
         self.spare = 0.0;
-        self.held_glide = None;
+        self.held_press = false;
     }
 
     /// The server ended the player's glide (its elytra is worn out or off, or it
@@ -564,20 +566,19 @@ impl Motion {
         }
     }
 
-    /// Start or end the copy's glide before the move, as a client does that says so
-    /// with this input or said so with one that was not played.
-    fn follow_glide(&mut self, flags: &Flags, elytra: Elytra) {
-        let held = self.held_glide.take();
-        match wants_glide(flags).or(held) {
-            Some(true) if elytra == Elytra::Fit => {
-                let unheard = self.unheard.as_mut().map(|unheard| &mut unheard.body);
-                for body in [Some(&mut self.body), unheard].into_iter().flatten() {
-                    body.gliding |= !body.on_ground && !body.in_water;
-                }
+    /// Whether the copy can open an elytra with this input, and what a press of the
+    /// jump key did in one that was not played.
+    fn wear_elytra(&mut self, elytra: Elytra, terrain: &impl Terrain) {
+        if elytra == Elytra::None {
+            self.end_glide();
+        }
+        let pressed = std::mem::take(&mut self.held_press);
+        let unheard = self.unheard.as_mut().map(|unheard| &mut unheard.body);
+        for body in [Some(&mut self.body), unheard].into_iter().flatten() {
+            body.elytra = elytra == Elytra::Fit;
+            if pressed {
+                super::toggle_glide(body, terrain, &mut Changes::default());
             }
-            Some(false) => self.end_glide(),
-            _ if elytra == Elytra::None => self.end_glide(),
-            _ => {}
         }
     }
 
@@ -624,10 +625,11 @@ impl Motion {
 
     /// An input past what the player's time allows ([`super::pace`]): it is not
     /// played, the copy stays as it is, and a client that says it is elsewhere is
-    /// corrected to it. A glide it starts or ends does so with the next one that is
-    /// played.
+    /// corrected to it. A press of its jump key opens or closes an elytra with the
+    /// next one that is played.
     pub fn hold(&mut self, input: &Input) -> Outcome {
-        self.held_glide = wants_glide(&input.flags).or(self.held_glide);
+        self.held_press ^= input.controls.jump && !self.body.jump_held;
+        self.body.jump_held = input.controls.jump;
         let verdict = self.authority.hold(self.body.feet, input.feet);
         let judgement = Judgement::Judged(verdict);
         let corrected = verdict == Verdict::Correct;
@@ -710,6 +712,7 @@ impl Motion {
             // the destination, whatever the input says.
             let verdict = self.authority.judge_rest(self.body.feet, claim);
             rest(&mut self.body, terrain);
+            self.body.jump_held = input.controls.jump;
             return Outcome {
                 feet: self.body.feet,
                 on_ground: true,
@@ -736,7 +739,7 @@ impl Motion {
         terrain: &impl Terrain,
         situation: &Situation,
     ) -> Outcome {
-        let (claim, controls, flags) = (input.feet, input.controls, input.flags);
+        let (claim, controls) = (input.feet, input.controls);
         self.deaf = self.deaf.saturating_sub(1);
         self.pushed = self.pushed.saturating_sub(1);
         self.unheard = self.unheard.and_then(Unheard::later);
@@ -770,7 +773,7 @@ impl Motion {
         // Only a move the keys drive can be slowed: a pull, or momentum
         // after the keys are let go, moves the copy as BDS's.
         let driven = pull == [0.0; 3] && keys(&controls);
-        self.follow_glide(&flags, situation.elytra);
+        self.wear_elytra(situation.elytra, terrain);
         if self.rocket > 0 {
             impulse::drive(&mut self.body, &controls);
             if let Some(unheard) = &mut self.unheard {
@@ -1105,6 +1108,7 @@ impl Motion {
         body.sneaking = input.controls.sneak;
         body.crouched = false;
         carry_on(&mut body, input);
+        body.jump_held = input.controls.jump;
         body.jump_delay = if input.controls.jump && input.flags.start_jumping {
             JUMP_DELAY - 1
         } else {
@@ -1152,7 +1156,9 @@ impl Motion {
         if flags.start_swimming {
             body.swimming = true;
         }
-        if flags.start_gliding && elytra == Elytra::Fit {
+        if flags.stop_gliding {
+            body.gliding = false;
+        } else if flags.start_gliding && elytra == Elytra::Fit {
             body.gliding = true;
         }
         // The held jump key's delay as the simulation counts it: a jump
@@ -1177,9 +1183,8 @@ impl Motion {
     }
 }
 
-/// The sprint, swim and glide a client says it goes on with, for a copy that
-/// takes its state: a sprint with its speed, which the simulation sets only when
-/// one starts.
+/// The sprint and swim a client says it goes on with, for a copy that takes its
+/// state: a sprint with its speed, which the simulation sets only when one starts.
 fn carry_on(body: &mut Body, input: &Input) {
     let (controls, flags) = (input.controls, input.flags);
     body.sprinting = flags.sprinting;
@@ -1188,15 +1193,6 @@ fn carry_on(body: &mut Body, input: &Input) {
     if flags.stop_swimming {
         body.swimming = false;
     }
-    if flags.stop_gliding {
-        body.gliding = false;
-    }
-}
-
-/// Whether an input with `flags` starts a glide or ends one, if either; one that
-/// says both ends it.
-fn wants_glide(flags: &Flags) -> Option<bool> {
-    (flags.start_gliding || flags.stop_gliding).then_some(!flags.stop_gliding)
 }
 
 /// The keys of `controls` let go; it still looks, jumps and sneaks.

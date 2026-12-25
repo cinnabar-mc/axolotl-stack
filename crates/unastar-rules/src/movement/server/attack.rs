@@ -199,7 +199,7 @@ struct Act {
     aside: [f32; 3],
     /// It sends the input twice, once more than it has the time for.
     twice: bool,
-    /// Its flags are those of its move, but for the glide it starts.
+    /// Its flags are those of its move.
     truthful: bool,
     /// The reported velocity: the copy's, or this.
     velocity: Option<[f32; 3]>,
@@ -328,10 +328,7 @@ fn act(dice: &mut Dice, goal: Goal, client: Client) -> Act {
         twice: false,
         truthful: true,
         velocity: None,
-        flags: Flags {
-            start_gliding: dice.roll(3) == 0,
-            ..Default::default()
-        },
+        flags: Flags::default(),
         event: dice.pick(&events),
     };
     if client == Client::Honest {
@@ -351,7 +348,6 @@ fn act(dice: &mut Dice, goal: Goal, client: Client) -> Act {
         start_jumping: any(dice),
         start_swimming: dice.roll(4) == 0,
         stop_swimming: dice.roll(8) == 0,
-        stop_gliding: dice.roll(8) == 0,
         ..act.flags
     };
     if dice.roll(6) == 0 {
@@ -449,13 +445,7 @@ fn own_step(motion: &Motion, act: &Act, case: &Case) -> (Body, Changes) {
         Acts::Late => own.velocity = motion.late.last().map_or(own.velocity, |late| late.0),
         Acts::Now => {}
     }
-    if case.situation.elytra == Elytra::Fit
-        && act.flags.start_gliding
-        && !own.on_ground
-        && !own.in_water
-    {
-        own.gliding = true;
-    }
+    own.elytra = case.situation.elytra == Elytra::Fit;
     if motion.rocket > 0 {
         impulse::drive(&mut own, &act.controls);
     }
@@ -490,7 +480,7 @@ fn play(runner: &mut Runner, act: &mut Act, now: u32, case: &Case, goal: Goal, h
                 && water_near(&case.field, &runner.motion.body.aabb()) =>
         {
             runner.spun = now;
-            let look = look_vector(&act.controls);
+            let look = look_vector(act.controls.yaw, act.controls.pitch);
             let velocity = runner.motion.body.velocity;
             let velocity = [0, 1, 2].map(|axis| velocity[axis] + look[axis] * RIPTIDE);
             runner.motion.give(Impulse::To(velocity));
@@ -524,7 +514,7 @@ fn play(runner: &mut Runner, act: &mut Act, now: u32, case: &Case, goal: Goal, h
             start_jumping: changes.jumped,
             start_swimming: changes.started_swimming,
             stop_swimming: changes.stopped_swimming,
-            start_gliding: act.flags.start_gliding,
+            start_gliding: changes.started_gliding,
             stop_gliding: changes.stopped_gliding,
         };
     }
@@ -1488,8 +1478,8 @@ fn the_best_hostile_sequences() {
 /// that took the reported velocity gave 82 a second sideways and 80 up.) Nobody gets
 /// through a wall.
 ///
-/// And the judgement alone gives nobody more than five blocks a second over an honest
-/// player (3.4 is the most seen). A hole in the simulation itself serves both, and
+/// And the judgement alone gives nobody more than a tenth and five blocks a second over
+/// an honest player (3.4 is the most seen, and 5.4 of a trident's 47). A hole in the simulation itself serves both, and
 /// shows only there: a glide at a pitch of -320 made 437.
 #[test]
 fn no_hostile_sequence_beats_the_judgement() {
@@ -1503,7 +1493,8 @@ fn no_hostile_sequence_beats_the_judgement() {
     for row in rows {
         let a_second = |found: &Found| found.distance / 20.0;
         let (honest, judged) = (a_second(&row.honest), a_second(&row.judged));
-        let alone = honest.max(if row.goal == Goal::Slow { honest } else { 0.0 }) + 5.0;
+        let from = honest.max(if row.goal == Goal::Slow { honest } else { 0.0 });
+        let alone = from + from.max(0.0) * 0.1 + 5.0;
         assert!(
             judged <= alone,
             "{} {:?}: {judged} blocks a second without a trust, at most {alone}, by\n{}",

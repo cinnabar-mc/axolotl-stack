@@ -52,7 +52,8 @@ copy the velocity (`PlayerMotion::give`), as for a knockback, and judges the cli
 given is faster than 4 blocks a tick, or a throw every ten inputs of a glide adds up to 600 a second.
 
 **A client's angles are ones a head can have.** The rules of a glide are measured from -60 to 60 degrees; at
-a pitch of -320 they dive by the sine, climb by the sign, and give 20 blocks a tick for nothing. BDS neither
+a pitch of -320 they dive by the sine, climb by the sign, and give 20 blocks a tick for nothing. BDS does the
+same (measured since: `pitch_m320_glide`), which is no reason to copy it. It neither
 refuses nor clamps a swimmer's pitch of 120 but steers by its sine, so a pitch out of range counts as the one
 from -90 to 90 with the same sine. Clamping it would have corrected that swimmer, and disconnecting is more
 than BDS does. A yaw counts as sent within a turn, as BDS walks by it, and is wrapped past that.

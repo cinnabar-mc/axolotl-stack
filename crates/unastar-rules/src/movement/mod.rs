@@ -321,16 +321,6 @@ pub struct Controls {
 }
 
 impl Controls {
-    /// The yaw the look vector is taken at: wrapped into -180..180 (BDS
-    /// 1.26.51, `glide_p4` and `glide_pm60`: a glide at yaw 180.33 or 180.86
-    /// moves as at -179.67 and -179.14 bit for bit, where the unwrapped yaw
-    /// reads other sine table entries). The walk and the sprint jump turn by
-    /// the yaw as sent (`sprint_turn_jump` differs from BDS with either
-    /// wrapped).
-    pub fn look_yaw(&self) -> f32 {
-        wrapped(self.yaw)
-    }
-
     /// The same keys with the angles a server goes by ([`pitch_in_range`],
     /// [`yaw_in_range`]): a client can send any number.
     pub fn in_range(self) -> Self {
@@ -357,10 +347,10 @@ fn wrapped(degrees: f32) -> f32 {
 /// The pitch a server goes by: `pitch`, or for one no head can have, the one from
 /// -90 to 90 with the same sine (60 for 120, 40 for -320).
 ///
-/// BDS 1.26.51 neither refuses nor clamps a pitch of 120 or -120: a swimmer steers
-/// by its sine (`pitch_120_swim`, `pitch_m120_swim`). What it makes of one
-/// elsewhere is not measured. A glide must not go by it as sent: at -320 it dives
-/// by the sine and climbs by the sign, and gains 20 blocks a tick out of nothing.
+/// BDS 1.26.51 neither refuses nor clamps one: a swimmer steers by its sine
+/// (`pitch_120_swim`, `pitch_m320_swim`), so this corrects none. A glide it takes as
+/// sent (`pitch_m320_glide`): at -320 that dives by the sine and climbs by the sign,
+/// and gains 20 blocks a tick out of nothing. That is not copied.
 pub fn pitch_in_range(pitch: f32) -> f32 {
     let pitch = wrapped(pitch);
     if pitch > 90.0 {
@@ -630,6 +620,8 @@ pub struct Body {
     pub sprint_tap: u8,
     pub swimming: bool,
     pub gliding: bool,
+    /// It wears an elytra it can open ([`toggle_glide`]).
+    pub elytra: bool,
     pub in_water: bool,
     /// In lava (and not in water), as last checked.
     pub in_lava: bool,
@@ -648,6 +640,8 @@ pub struct Body {
     /// The last input moved the body over soul ground in soul speed boots, which
     /// takes that level anew.
     pub soul_renewed: bool,
+    /// The yaw of the last input, wrapped ([`look_yaw`]).
+    pub yaw: f32,
     /// The last input moved it by more than `MOVING` takes.
     pub moved: bool,
     /// The last input held the jump key.
@@ -695,6 +689,7 @@ impl Body {
             sprint_tap: 0,
             swimming: false,
             gliding: false,
+            elytra: false,
             in_water: false,
             in_lava: false,
             movement_speed: WALK_SPEED,
@@ -704,6 +699,7 @@ impl Body {
             enchantments: Enchantments::default(),
             soul: 0,
             soul_renewed: false,
+            yaw: 0.0,
             moved: false,
             jump_held: false,
             swift_sneak: 0,
@@ -965,6 +961,7 @@ pub struct Changes {
     pub stopped_sneaking: bool,
     pub started_swimming: bool,
     pub stopped_swimming: bool,
+    pub started_gliding: bool,
     pub stopped_gliding: bool,
     pub jumped: bool,
     /// The chunks around the body are not loaded: it stayed put.
@@ -1234,6 +1231,9 @@ fn advance(body: &mut Body, controls: &Controls, terrain: &impl Terrain) -> Chan
     let mut changes = Changes::default();
     // Boots changed since the last input count for the ground it ended on.
     tread(body, terrain);
+    if controls.jump && !body.jump_held {
+        toggle_glide(body, terrain, &mut changes);
+    }
     body.fit(terrain, [0.0; 3]);
     let surroundings = Surroundings::of(body, controls, terrain);
     update_state(body, controls, surroundings, &mut changes);
@@ -1319,6 +1319,26 @@ fn advance(body: &mut Body, controls: &Controls, terrain: &impl Terrain) -> Chan
     changes
 }
 
+/// A press of the jump key in the air opens an elytra, and the next one closes it,
+/// each for the input it comes with; holding the key is one press, and that of a jump
+/// still held after the take-off opens nothing. Nothing else opens or closes it: BDS
+/// does not go by what a client says it starts or stops (1.26.51, `open_*`, `stop_*`
+/// and `jump_open_*` of `corpus-glide.json`). That it does not open in water is
+/// measured (`Items / elytra`); that it does not on a ladder or under levitation is
+/// Java Edition's.
+fn toggle_glide(body: &mut Body, terrain: &impl Terrain, changes: &mut Changes) {
+    if body.gliding {
+        body.gliding = false;
+        changes.stopped_gliding = true;
+        return;
+    }
+    let free = !body.on_ground && !body.in_water && body.levitation == 0;
+    if body.elytra && free && !climbable(body, terrain) {
+        body.gliding = true;
+        changes.started_gliding = true;
+    }
+}
+
 /// The block a body stands on after an input that moved it sets the level of soul
 /// speed of the next one; in the air, or at rest, it keeps what it has (BDS 1.26.51,
 /// `ss_*`).
@@ -1349,6 +1369,7 @@ fn remember(body: &mut Body, controls: &Controls, from: [f32; 3]) {
     let moved = [0, 1, 2].map(|axis| (body.feet[axis] - from[axis]).powi(2));
     body.moved = moved.iter().sum::<f32>() > MOVED_SQ;
     body.jump_held = controls.jump;
+    body.yaw = half_turned(controls.yaw);
     body.swift_sneak = match (body.swift_sneak, body.enchantments.swift_sneak) {
         (_, 0) => 0,
         (0, worn) => worn,
@@ -1416,7 +1437,8 @@ fn unconfirmed_swim(
 /// looking down (below -0.2), 6 % otherwise. The look vector's y (BDS 1.26.51
 /// `water_swim_deep`: only it gives the first swimming tick's bits).
 fn steer(rise: f32, controls: &Controls) -> f32 {
-    let look_y = look_vector(controls)[1];
+    // The pitch wrapped, not as sent like a glide's (`pitch_m320_swim`).
+    let look_y = look_vector(0.0, wrapped(controls.pitch))[1];
     let rate = if look_y < -0.2 { 0.085 } else { 0.06 };
     rise + (look_y - rise) * rate
 }
@@ -2134,15 +2156,40 @@ fn climb_out_of_liquid(body: &mut Body, terrain: &impl Terrain, y: f32) {
     }
 }
 
-/// Where the player looks, from the sine table: the yaw half a turn back
-/// and the pitch negated, in degrees times 0.017453292 (BDS 1.26.51,
-/// `elytra_glide`: every corrected velocity bit for bit, the sideways
+/// The yaw a look vector is taken at, for a body that last looked along `from`: the
+/// way there from it, so past half a turn for the input that crosses it, and wrapped
+/// from the next one on (BDS 1.26.51: a glide at 180.33 or 180.86 all along,
+/// `glide_p4` and `glide_pm60`, moves as at -179.67 and -179.14 bit for bit; one that
+/// turns from 180 to 225, `land_*`, as at 225, and then to 270 and 315 as at -90 and
+/// -45). The walk and the sprint jump turn by the yaw as sent (`sprint_turn_jump`).
+fn look_yaw(from: f32, yaw: f32) -> f32 {
+    let yaw = half_turned(yaw);
+    if yaw - from > 180.0 {
+        yaw - 360.0
+    } else if yaw - from < -180.0 {
+        yaw + 360.0
+    } else {
+        yaw
+    }
+}
+
+/// `degrees` wrapped, with half a turn left as 180.
+fn half_turned(degrees: f32) -> f32 {
+    match wrapped(degrees) {
+        -180.0 => 180.0,
+        degrees => degrees,
+    }
+}
+
+/// Where the player looks at `yaw` ([`look_yaw`]) and `pitch`, from the sine table:
+/// the yaw half a turn back and the pitch negated, in degrees times 0.017453292 (BDS
+/// 1.26.51, `elytra_glide`: every corrected velocity bit for bit, the sideways
 /// residue of table entry 32768 included).
-fn look_vector(controls: &Controls) -> [f32; 3] {
+fn look_vector(yaw: f32, pitch: f32) -> [f32; 3] {
     const DEGREES: f32 = 0.017_453_292;
-    let heading = -controls.look_yaw() * DEGREES - std::f32::consts::PI;
+    let heading = -yaw * DEGREES - std::f32::consts::PI;
     let (heading_cos, heading_sin) = (table_cos(heading), table_sin(heading));
-    let pitch = -controls.pitch * DEGREES;
+    let pitch = -pitch * DEGREES;
     let (pitch_cos, pitch_sin) = (-table_cos(pitch), table_sin(pitch));
     [heading_sin * pitch_cos, pitch_sin, heading_cos * pitch_cos]
 }
@@ -2151,7 +2198,7 @@ fn glide_tick(body: &mut Body, controls: &Controls, terrain: &impl Terrain) {
     let pitch = controls.pitch * (std::f32::consts::PI / 180.0);
     let pitch_cos = table_cos(pitch);
     let pitch_sin = table_sin(pitch);
-    let look = look_vector(controls);
+    let look = look_vector(look_yaw(body.yaw, controls.yaw), controls.pitch);
     let v = &mut body.velocity;
     let horizontal_speed = (v[0] * v[0] + v[2] * v[2]).sqrt();
     let look_horizontal = (look[0] * look[0] + look[2] * look[2]).sqrt();

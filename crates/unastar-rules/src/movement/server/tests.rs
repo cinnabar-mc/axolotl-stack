@@ -737,64 +737,120 @@ fn powder_snow_is_ground_only_in_leather_boots() {
     }
 }
 
-/// A glide ends when the client says so, also with an input that is not played,
-/// when its elytra is gone, and when the server ends it; and a client that says it
-/// starts and stops at once does not glide.
+/// The keys let go, but the jump key pressed if `jump`.
+fn jumps(jump: bool) -> Controls {
+    Controls {
+        jump,
+        ..Controls::default()
+    }
+}
+
+/// A press of the jump key opens an elytra in the air and the next one closes it, also
+/// with an input that is not played; what the client says it starts and stops is
+/// nothing, and holding the key is one press. A glide also ends when its elytra is
+/// gone, and when the server ends it.
 #[test]
 fn a_glide_ends_when_anybody_ends_it() {
     let worn = Situation {
         elytra: Elytra::Fit,
         ..Situation::default()
     };
-    let still = Controls::default();
-    let glider = || {
+    let falls = || {
         let mut motion = at_rest([0.5, 100.0, 0.5]);
         motion.body.on_ground = false;
-        let mut starts = agreeing(&motion, still, &FLOOR);
-        starts.flags.start_gliding = true;
-        motion.input(&starts, &FLOOR, &worn);
-        assert!(motion.body.gliding);
         motion
     };
-    let says = |motion: &Motion, start: bool, stop: bool| {
-        let mut says = agreeing(motion, still, &FLOOR);
-        says.flags.start_gliding = start;
-        says.flags.stop_gliding = stop;
-        says
+    let play = |motion: &mut Motion, jump: bool| {
+        let says = agreeing(motion, jumps(jump), &FLOOR);
+        motion.input(&says, &FLOOR, &worn);
+        motion.body.gliding
+    };
+    let hold = |motion: &mut Motion, jump: bool| {
+        let says = agreeing(motion, jumps(jump), &FLOOR);
+        motion.hold(&says);
+    };
+    let glider = || {
+        let mut motion = falls();
+        assert!(
+            play(&mut motion, true) && play(&mut motion, true),
+            "one press"
+        );
+        assert!(play(&mut motion, false));
+        motion
     };
     let mut motion = glider();
-    motion.input(&says(&motion, false, true), &FLOOR, &worn);
-    assert!(!motion.body.gliding, "stopped");
-    motion.input(&says(&motion, true, true), &FLOOR, &worn);
-    assert!(!motion.body.gliding, "started and stopped");
+    assert!(!play(&mut motion, true), "closed by the key");
+    assert!(!play(&mut motion, true) && !play(&mut motion, false));
+    assert!(play(&mut motion, true), "opened again");
+    for (start, stop, mut motion) in [(true, false, falls()), (false, true, glider())] {
+        let glides = motion.body.gliding;
+        let mut says = agreeing(&motion, Controls::default(), &FLOOR);
+        says.flags.start_gliding = start;
+        says.flags.stop_gliding = stop;
+        motion.input(&says, &FLOOR, &worn);
+        assert_eq!(motion.body.gliding, glides, "a claim is nothing");
+    }
     let mut motion = glider();
-    motion.hold(&says(&motion, false, true));
-    motion.input(&says(&motion, false, false), &FLOOR, &worn);
-    assert!(!motion.body.gliding, "stopped by one that was not played");
-    motion.hold(&says(&motion, true, false));
-    motion.input(&says(&motion, false, false), &FLOOR, &worn);
-    assert!(motion.body.gliding, "started by one that was not played");
+    hold(&mut motion, true);
+    hold(&mut motion, false);
+    assert!(
+        !play(&mut motion, false),
+        "closed by one that was not played"
+    );
+    hold(&mut motion, true);
+    assert!(play(&mut motion, true), "opened by one that was not played");
+    hold(&mut motion, false);
+    hold(&mut motion, true);
+    hold(&mut motion, false);
+    hold(&mut motion, true);
+    assert!(play(&mut motion, true), "closed and opened again");
     let mut motion = glider();
-    motion.input(&says(&motion, false, false), &FLOOR, &Situation::default());
+    let says = agreeing(&motion, Controls::default(), &FLOOR);
+    motion.input(&says, &FLOOR, &Situation::default());
     assert!(!motion.body.gliding, "without an elytra");
     let mut motion = glider();
     motion.end_glide();
-    motion.input(&says(&motion, false, false), &FLOOR, &worn);
-    assert!(!motion.body.gliding, "ended by the server");
+    assert!(!play(&mut motion, false), "ended by the server");
+}
+
+/// The key of a jump opens nothing until it was let go, in water it opens nothing,
+/// nor on a ladder or under levitation.
+#[test]
+fn an_elytra_opens_only_in_free_air() {
+    let worn = Situation {
+        elytra: Elytra::Fit,
+        ..Situation::default()
+    };
+    let mut motion = at_rest([0.5, 0.0, 0.5]);
+    let mut glided = Vec::new();
+    for jump in [true, true, true, false, true] {
+        let says = agreeing(&motion, jumps(jump), &FLOOR);
+        motion.input(&says, &FLOOR, &worn);
+        glided.push(motion.body.gliding);
+    }
+    assert_eq!(glided, [false, false, false, false, true]);
+    let pool = Field(|_| liquid(LiquidKind::Water, 0, BlockKind::Plain));
+    let ladder = Field(|_| solid(BlockKind::Climbable, 0.6));
+    for (field, levitation) in [(pool, 0), (ladder, 0), (SKY, 1)] {
+        let mut motion = at_rest([0.5, 50.0, 0.5]);
+        let mut situation = worn;
+        situation.effects.levitation = levitation;
+        for jump in [false, false, true, false, true] {
+            let says = agreeing(&motion, jumps(jump), &field);
+            motion.input(&says, &field, &situation);
+            assert!(!motion.body.gliding);
+        }
+    }
 }
 
 /// With an elytra too worn for it no input starts a glide, however often a client
-/// says so: after the server ends the glide the copy falls. (It used to start again
-/// with each input: 460 blocks from 60 up.)
+/// presses the key: after the server ends the glide the copy falls. (It used to start
+/// again with each input that said so: 460 blocks from 60 up.)
 #[test]
 fn a_worn_out_elytra_starts_no_glide() {
     let run = |starts: bool| {
         let mut motion = at_rest([0.5, 60.0, 0.5]);
         motion.body.on_ground = false;
-        let ahead = Controls {
-            sprint: true,
-            ..walk()
-        };
         let mut situation = Situation {
             elytra: Elytra::Fit,
             ..Situation::default()
@@ -808,8 +864,12 @@ fn a_worn_out_elytra_starts_no_glide() {
             if input == 1 {
                 situation.elytra = Elytra::WornOut;
             }
-            let mut says = agreeing(&motion, ahead, &FLOOR);
-            says.flags.start_gliding = starts || input == 0;
+            let ahead = Controls {
+                sprint: true,
+                jump: input == 0 || (starts && input > 20 && input % 2 == 0),
+                ..walk()
+            };
+            let says = agreeing(&motion, ahead, &FLOOR);
             motion.input(&says, &FLOOR, &situation);
             assert_eq!(motion.body.gliding, input < 20, "input {input}");
             if motion.body.on_ground {
@@ -839,8 +899,7 @@ fn the_copy_says_what_a_fall_is_counted_by() {
             jump: input == 0,
             ..still
         };
-        let mut says = agreeing(&motion, jump, &FLOOR);
-        says.flags.start_gliding = input == 0;
+        let says = agreeing(&motion, jump, &FLOOR);
         let outcome = motion.input(&says, &FLOOR, &worn);
         assert_eq!(outcome.glide, None, "input {input}");
     }
@@ -849,8 +908,7 @@ fn the_copy_says_what_a_fall_is_counted_by() {
     motion.body.on_ground = false;
     let mut came = Vec::new();
     while !motion.body.on_ground {
-        let mut says = agreeing(&motion, still, &FLOOR);
-        says.flags.start_gliding = motion.body.feet[1] < 4.0;
+        let says = agreeing(&motion, jumps(motion.body.feet[1] < 4.0), &FLOOR);
         let from = motion.body;
         let outcome = motion.input(&says, &FLOOR, &worn);
         let glides = outcome.glide.is_some();
@@ -905,8 +963,7 @@ fn what_the_server_gives_does_not_add_up() {
         ..Situation::default()
     };
     let air = Field(|_| Block::AIR);
-    let mut motion = at_rest([0.5, 200.0, 0.5]);
-    motion.body.on_ground = false;
+    let mut motion = gliding([0.5, 200.0, 0.5]);
     let mut from = 0.0;
     for input in 0..400 {
         if input % 10 == 0 {
@@ -918,16 +975,12 @@ fn what_the_server_gives_does_not_add_up() {
         }
         let mut own = motion.body;
         own.velocity = motion.next_velocity();
-        own.gliding = true;
         step(&mut own, &Controls::default(), &air);
         let says = Input {
             feet: own.feet,
             velocity: own.velocity,
             controls: Controls::default(),
-            flags: Flags {
-                start_gliding: input == 0,
-                ..Flags::default()
-            },
+            flags: Flags::default(),
         };
         motion.input(&says, &air, &worn);
     }
@@ -1157,6 +1210,7 @@ fn corrections(case: &Case, odd: Odd, delay: usize, hit: bool, dice: &mut Dice) 
         effects: Vec::new(),
     };
     case.situation.effects.act_on(&mut client.body);
+    client.body.elytra = case.situation.elytra == Elytra::Fit;
     let mut situation = case.situation;
     let sneaks = if situation.gear.enchantments.swift_sneak > 0 {
         2

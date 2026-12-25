@@ -807,21 +807,25 @@ fn the_copy_glides_only_while_the_player_does() {
     h.idle();
     let mut client = h.world().get::<PlayerMotion>(player).unwrap().body;
     assert!(!client.on_ground);
-    let mut send = |h: &mut Harness, flags: Vec<Flag>| {
-        let mut input = h.predict(&mut client, &Controls::default(), 1);
-        input.input_data.extend(flags);
+    let mut send = |h: &mut Harness, jump: bool| {
+        let controls = Controls {
+            jump,
+            ..Controls::default()
+        };
+        let input = h.predict(&mut client, &controls, 1);
         h.route(input);
         h.tick();
         let copy = h.world().get::<PlayerMotion>(player).unwrap().body.gliding;
         let state = h.world().get::<PlayerState>(player).unwrap().gliding;
         (state, copy)
     };
-    assert_eq!(send(&mut h, vec![Flag::Startgliding]), (true, true));
-    assert_eq!(send(&mut h, Vec::new()), (true, true));
+    assert_eq!(send(&mut h, true), (true, true), "the key opens it");
+    assert_eq!(send(&mut h, false), (true, true));
     h.world().get_mut::<PlayerState>(player).unwrap().gliding = false;
-    assert_eq!(send(&mut h, Vec::new()), (false, false));
-    assert_eq!(send(&mut h, vec![Flag::Startgliding]), (true, true));
-    assert_eq!(send(&mut h, vec![Flag::Stopgliding]), (false, false));
+    assert_eq!(send(&mut h, false), (false, false));
+    assert_eq!(send(&mut h, true), (true, true));
+    assert_eq!(send(&mut h, false), (true, true));
+    assert_eq!(send(&mut h, true), (false, false), "and closes it");
 }
 
 /// Put an elytra with `left` durability on `h`'s player.
@@ -838,15 +842,11 @@ fn wear_elytra(h: &mut Harness, left: i32) {
     armour.set_chestplate(elytra).unwrap();
 }
 
-/// A client whose elytra has one durability left starts no glide, though it says so
-/// with every input: it falls as fast as without, and nobody sees it glide.
+/// A client whose elytra has one durability left starts no glide, though it presses
+/// the jump key again and again and says so: it falls as fast as without, and nobody sees it glide.
 #[test]
 fn a_worn_out_elytra_glides_nowhere() {
     use unastar_rules::movement::Controls;
-    let ahead = Controls {
-        forward: 1.0,
-        ..Controls::default()
-    };
     let run = |left: i32| {
         let mut h = harness_sized(Difficulty::Peaceful, 4, 4);
         let player = h.player;
@@ -856,6 +856,11 @@ fn a_worn_out_elytra_glides_nowhere() {
         let mut client = h.world().get::<PlayerMotion>(player).unwrap().body;
         let mut glided = false;
         for tick in 0..45 {
+            let ahead = Controls {
+                forward: 1.0,
+                jump: tick % 2 == 1,
+                ..Controls::default()
+            };
             let mut input = h.predict(&mut client, &ahead, tick);
             input.input_data.push(Flag::Startgliding);
             h.route(input);
@@ -871,13 +876,13 @@ fn a_worn_out_elytra_glides_nowhere() {
 }
 
 /// No word about a glide takes the damage of a fall away: not one said with the
-/// jump, which starts none, and not one said just above the ground, which does not
-/// slow the fall down.
+/// jump, which starts none, and not a glide begun just above the ground, which does
+/// not slow the fall down (BDS 1.26.51, `late_15_*`).
 #[test]
 fn no_word_about_a_glide_spares_a_fall() {
     use unastar_rules::movement::Controls;
     let still = Controls::default();
-    // The inputs of the fall that say they start a glide, after one on the ground.
+    // The inputs of the fall that hold the jump key, after one on the ground.
     let run = |on_the_ground: bool, says: std::ops::Range<u64>| {
         let mut h = harness(Difficulty::Easy);
         h.rules().natural_regeneration = false;
@@ -901,13 +906,12 @@ fn no_word_about_a_glide_spares_a_fall() {
         h.put(start + DVec3::Y * 15.0);
         let mut client = h.world().get::<PlayerMotion>(player).unwrap().body;
         for tick in 1..80 {
-            if says.contains(&tick) && !client.on_ground {
-                client.gliding = true;
-            }
-            let mut input = h.predict(&mut client, &still, tick);
-            if says.contains(&tick) {
-                input.input_data.push(Flag::Startgliding);
-            }
+            // The jump key pressed, and held.
+            let keys = Controls {
+                jump: says.contains(&tick),
+                ..still
+            };
+            let input = h.predict(&mut client, &keys, tick);
             h.route(input);
             h.tick();
         }
@@ -918,7 +922,7 @@ fn no_word_about_a_glide_spares_a_fall() {
     let plain = run(false, 0..0);
     assert!((10.0..=13.0).contains(&plain), "{plain}");
     assert_eq!(run(true, 0..0), plain, "said with the jump");
-    assert!(run(false, 19..80) >= plain - 1.0, "said above the ground");
+    assert!(run(false, 19..80) >= plain - 1.0, "opened above the ground");
 }
 
 /// Give `h`'s player a riptide trident in hand and still water beside it.

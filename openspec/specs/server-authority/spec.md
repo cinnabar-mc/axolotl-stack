@@ -229,15 +229,17 @@ For every trust but flight the copy SHALL simulate the input and follow the clie
 - **THEN** the copy stops at the snow's 0.9 and sinks in from there, and the correction carries BDS's position and velocity
 
 #### Scenario: A glide that ends
-- **WHEN** a client stops its glide, its elytra is taken off or worn out, or it starts and stops the glide in one input
-- **THEN** its copy falls from the next input on
+- **WHEN** a gliding client presses the jump key, its elytra is taken off, or the server ends the glide
+- **THEN** its copy falls, from the input of the press or from the next one on
+- **AND** a client that sends `StartGliding` or `StopGliding` without the key starts and ends nothing, and one that holds the key has pressed it once
+- **AND** a press in an input that is not played counts with the next one that is
 
 #### Scenario: An elytra that is worn out
-- **WHEN** a client whose elytra has one durability left says with every input that it starts a glide, 60 blocks up
+- **WHEN** a client whose elytra has one durability left presses the jump key again and again, 60 blocks up
 - **THEN** neither its copy nor the player glides, and it falls as without an elytra
 
 #### Scenario: A glide that saves nobody
-- **WHEN** a client says it starts a glide with its jump, or 1 to 4 inputs above the ground after a fall of 15 to 60 blocks, or reports each height up to 0.099 too high
+- **WHEN** a client says it starts a glide with its jump, or opens its elytra 1 to 4 inputs above the ground after a fall of 15 to 60 blocks, or reports each height up to 0.099 too high
 - **THEN** the fall hurts it as much as without, as the copy did not glide or came into each tick faster than 0.5 blocks
 
 #### Scenario: A knockback shown late in a fall
@@ -249,7 +251,7 @@ For every trust but flight the copy SHALL simulate the input and follow the clie
 - **THEN** the player gets no faster than 4 blocks a tick
 
 #### Scenario: Angles no head can have
-- **WHEN** a gliding client sends a pitch of -320 with every input, or for 60 inputs and then -40 for 80
+- **WHEN** a gliding client sends a pitch of -320 with every input, or for 60 inputs and then -40 for 80, which BDS takes as sent and lets gain speed from nothing
 - **THEN** it glides as at a pitch of 40, the one from -90 to 90 with the same sine, gets no faster than an honest glide and never above where it began
 - **AND** a yaw or head yaw more than a whole turn off is wrapped, and throws, shots, clicks and viewers go by the same angles
 
@@ -264,7 +266,7 @@ For every trust but flight the copy SHALL simulate the input and follow the clie
 #### Scenario: The best hostile sequence
 - **WHEN** a client plays the best of the lies, angles no head can have, hits, teleports, rockets, throws and keys a search finds, for 400 inputs
 - **THEN** no trust carries it farther or higher than an honest player gets there or the judgement alone lets it, give or take a tenth
-- **AND** the judgement alone gives it no more than 5 blocks a second over the honest player
+- **AND** the judgement alone gives it no more than a tenth and 5 blocks a second over the honest player
 
 #### Scenario: Honest players
 - **WHEN** a player eats, is too hungry to sprint, wears any of the enchanted boots or leggings, or hears of hits, effects and corrections up to 10 inputs late
