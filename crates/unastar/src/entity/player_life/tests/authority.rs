@@ -432,6 +432,27 @@ fn a_trusted_velocity_is_bounded() {
     assert_eq!(velocity, [0.0, 4.0, -4.0]);
 }
 
+/// A teleport or a push that is no number leaves the copy as it was.
+#[test]
+fn a_place_or_push_that_is_no_number_is_ignored() {
+    let mut motion = PlayerMotion::spawned(DVec3::new(0.5, 65.62, 0.5));
+    let good = motion.clone();
+    for broken in [
+        DVec3::NAN,
+        DVec3::new(0.5, f64::INFINITY, 0.5),
+        DVec3::new(f64::NAN, 65.62, 0.5),
+        DVec3::new(0.5, 1.0e300, 0.5),
+    ] {
+        motion.pushed(broken);
+        assert_eq!(motion, good, "pushed {broken}");
+    }
+    motion.placed(DVec3::NAN);
+    assert_eq!(motion.body, good.body);
+    motion.teleported(DVec3::NAN);
+    assert!(motion.body.is_finite());
+    assert_eq!(motion.body.feet, good.body.feet);
+}
+
 /// A client cannot make itself trusted by claiming flight: in a game mode
 /// that cannot fly its `StartFlying` is ignored, and hovering 5 blocks up
 /// is corrected like any other position out of reach.
@@ -933,11 +954,11 @@ fn situations_the_simulation_does_not_cover_are_trusted() {
     }
 }
 
-/// A bubble column pushes a rider at 0.9 a tick faster than any BDS run
-/// shows, so the copy takes the vertical velocity it reports, as far as the
-/// column's pushes can make it; a height they cannot is corrected.
+/// A bubble column's push is the simulation's: a rider at the height it gives
+/// is not corrected whatever velocity it reports, and the copy keeps its own;
+/// one a block higher is corrected.
 #[test]
-fn a_bubble_column_ride_past_the_measured_speed_is_followed_within_its_pushes() {
+fn a_bubble_column_ride_is_judged() {
     use crate::server::game::types::BlockRegistryResource;
     let ride = |height: f64, rise: f32| {
         let mut h = harness(Difficulty::Easy);
@@ -977,9 +998,9 @@ fn a_bubble_column_ride_past_the_measured_speed_is_followed_within_its_pushes() 
         let velocity = h.world().get::<PlayerMotion>(player).unwrap().body.velocity;
         (sent, velocity[1])
     };
-    assert_eq!(ride(0.9, 0.95), (0, 0.95));
-    let (sent, velocity) = ride(0.9, 3.0);
-    assert!(sent == 0 && velocity < 1.0, "{sent} sent, {velocity}");
+    let (sent, velocity) = ride(0.9, 0.7);
+    assert!(sent == 0 && velocity < 0.8, "{sent} sent, {velocity}");
+    assert_eq!(ride(0.9, 3.0), (0, velocity));
     assert_eq!(ride(2.0, 3.0).0, 1);
 }
 

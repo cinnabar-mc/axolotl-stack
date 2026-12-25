@@ -299,6 +299,8 @@ pub async fn accept_join_sequence(
 /// `Ok(None)` means first join (no provider, no UUID, or no record). A record
 /// that can't be read, parsed or validated is an error and is left untouched:
 /// joining with defaults instead would let that session's save overwrite it.
+/// Only a number that is not finite is replaced ([`PlayerData::mend`]): the
+/// rest of the record is whole.
 pub async fn load_player_data(
     provider: Option<&dyn PlayerProvider>,
     uuid: Option<&str>,
@@ -310,7 +312,15 @@ pub async fn load_player_data(
         return Ok(None);
     };
     match provider.load(uuid).await? {
-        Some(data) => {
+        Some(mut data) => {
+            let mended = data.mend();
+            if !mended.is_empty() {
+                tracing::error!(
+                    %uuid,
+                    fields = ?mended,
+                    "Saved player data has numbers that are not finite; using a new player's"
+                );
+            }
             data.validate(uuid)?;
             Ok(Some(data))
         }
@@ -382,11 +392,12 @@ pub async fn resolve_join_place(
         if rule.previous_position {
             if let Some(saved) = saved_data
                 && let Some(dimension) = run(saved.dimension)
+                && let Some([x, y, z]) = saved.place()
             {
                 let location = SpawnLocation {
-                    x: saved.position[0] as f32,
-                    y: saved.position[1] as f32,
-                    z: saved.position[2] as f32,
+                    x: x as f32,
+                    y: y as f32,
+                    z: z as f32,
                     yaw: saved.rotation[0],
                     pitch: saved.rotation[1],
                 };
@@ -395,8 +406,12 @@ pub async fn resolve_join_place(
                     location,
                 };
             }
+            // A record that lost its position answers for the file too: the
+            // two are saved together.
             if let Some(last) = &last_position
                 && let Some(dimension) = run(last.dimension)
+                && saved_data.is_none_or(|saved| saved.place().is_some())
+                && last.location.is_finite()
             {
                 return JoinPlace {
                     dimension,
@@ -631,6 +646,28 @@ mod tests {
             resolve(vec![previous(), fixed(1.0)], &store.0, Some(&in_world)).await,
             33.25
         );
+    }
+
+    /// A record whose position is no number, and the last-position file saved
+    /// with it, place nobody: the player joins at the spawn.
+    #[tokio::test]
+    async fn a_position_that_is_no_number_joins_at_the_spawn() {
+        let store = Store::new("nowhere");
+        let nowhere = saved(f64::NAN, 0);
+        assert_eq!(
+            resolve(vec![previous(), fallback(3.0)], &store.0, Some(&nowhere)).await,
+            3.0
+        );
+        for (x, spawn) in [(f32::NAN, 3.0), (55.0, 55.0)] {
+            let last = PlayerLastPosition {
+                dimension: 0,
+                location: at(x),
+            };
+            store.0.save_last_position(UUID, &last).await.unwrap();
+            let rules = || vec![previous(), fallback(3.0)];
+            assert_eq!(resolve(rules(), &store.0, None).await, spawn);
+            assert_eq!(resolve(rules(), &store.0, Some(&nowhere)).await, 3.0);
+        }
     }
 
     #[tokio::test]

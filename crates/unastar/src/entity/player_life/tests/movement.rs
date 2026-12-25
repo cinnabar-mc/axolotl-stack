@@ -254,8 +254,12 @@ const TRUST_CARRIES: u64 = 20;
 /// not known). In `slime_10` the round-3 client bounced off slime a little
 /// higher than BDS (its slime physics was fixed since); the copy, which
 /// bounces as BDS does, took each of its positions, BDS kept its copy and
-/// corrected the eleventh disagreement.
-const BDS_KEPT_ITS_COPY: [(&str, u64); 1] = [("slime_10", 713)];
+/// corrected the eleventh disagreement. The same in `bed_10`: from the second
+/// landing (input 821) on the client falls 0.07 an input behind BDS's copy,
+/// and BDS corrects the eleventh, input 832. The bounce itself is BDS's there:
+/// from the state it corrected input 807 to, pulled as BDS pulls, it reaches
+/// the corrected state of 832 within 0.0001.
+const BDS_KEPT_ITS_COPY: [(&str, u64); 2] = [("slime_10", 713), ("bed_10", 832)];
 
 /// [`replay`], calling `after` with each input's tick once the server has
 /// ticked with it. Asserts the corrections match BDS's

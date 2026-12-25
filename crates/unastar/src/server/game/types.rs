@@ -94,12 +94,13 @@ impl PlayerStores {
             Some(records) => records.save(uuid, data).await.map_err(|e| e.to_string()),
             None => Ok(()),
         };
-        let position = match &self.positions {
-            Some(positions) => positions
+        // Without a position there is none to write: the file keeps its last.
+        let position = match (&self.positions, data.place()) {
+            (Some(positions), Some(_)) => positions
                 .save_last_position(&uuid.to_string(), &PlayerLastPosition::from(data))
                 .await
                 .map_err(|e| e.to_string()),
-            None => Ok(()),
+            _ => Ok(()),
         };
         record.and(position)
     }
