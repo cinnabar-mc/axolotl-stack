@@ -9,7 +9,7 @@
 //! world: it holds an [`ActorRef`](super::ActorRef), a session or a unique id.
 //!
 //! The tests `every_resource_has_a_scope` and
-//! `server_wide_state_holds_no_bare_entity` read the crate's sources and
+//! `server_wide_state_holds_no_bare_entity` (`scope_tests.rs`) read the crate's sources and
 //! compare them with these lists, so a new resource fails the first until it is
 //! on one of them.
 

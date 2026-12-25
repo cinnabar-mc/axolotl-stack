@@ -116,8 +116,10 @@ impl Allowlist {
     }
 
     fn save(&self, files: &ServerFiles) {
-        if let Some(path) = files.path("allowlist.json") {
-            write_json(&path, &self.entries);
+        if let Some(path) = files.path("allowlist.json")
+            && let Err(error) = write_json(&path, &self.entries)
+        {
+            tracing::warn!(path = %path.display(), %error, "could not write server file");
         }
     }
 
@@ -137,13 +139,23 @@ impl Allowlist {
     }
 }
 
-pub(super) fn write_json(path: &Path, value: &impl serde::Serialize) {
-    if let Ok(mut text) = serde_json::to_string_pretty(value) {
-        text.push('\n');
-        if let Err(error) = std::fs::write(path, text) {
-            tracing::warn!(path = %path.display(), %error, "could not write server file");
-        }
+/// Replaces the server file `path` with `value`, through a temporary file
+/// next to it: a crash or a full disk leaves the old file, never a part of
+/// the new one, which would stop the next start.
+pub(super) fn write_json(path: &Path, value: &impl serde::Serialize) -> std::io::Result<()> {
+    let mut text = serde_json::to_string_pretty(value)?;
+    text.push('\n');
+    let temporary = path.with_extension("json.tmp");
+    let written = std::fs::File::create(&temporary)
+        .and_then(|mut file| {
+            std::io::Write::write_all(&mut file, text.as_bytes())?;
+            file.sync_all()
+        })
+        .and_then(|()| std::fs::rename(&temporary, path));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&temporary);
     }
+    written
 }
 
 /// A data set as BDS prints it on the console.

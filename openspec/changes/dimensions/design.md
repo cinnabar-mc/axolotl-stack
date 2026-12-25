@@ -138,7 +138,8 @@ certain block was used):
 - `every_resource_has_a_scope`: each type that is a `Resource` is on the server-wide list or on the per-dimension one,
   and on one only. A new resource fails it until somebody decides.
 - `server_wide_state_holds_no_bare_entity`: no server-wide type names bevy's `Entity`, however deep in the crate's own
-  types; `ActorRef` ends the search, because it names its dimension.
+  types and aliases; `ActorRef` ends the search, because it names its dimension. A type name that could mean two types
+  fails it.
 
 An auto trait (`NoEntity`, with `impl !NoEntity for Entity`) would let the compiler say the second. It needs the nightly
 features `auto_traits` and `negative_impls`, and a written exception for every `dyn Trait` and foreign type with one
@@ -408,10 +409,12 @@ which generator its Nether uses.
   `bounds`. Default bounds: `world.bounds` for the End, and for the Nether the same divided by 8, rounded outwards.
 - Biome records of dimensions 1 and 2: unastar wrote 24 sections from y -64, BDS writes 8 and 16 from y 0. More sections
   than the dimension has means the old form. It is read as such and written in BDS's form at the next save.
-- A stored column with blocks outside its dimension's range (a world that once ran with `world.dimension = 1`) is cut in
-  memory: a client reads as many sections as its dimension has, so a wider column cannot be shown. In LevelDB each
-  section is a record and the ones outside stay as they are, also when the column is saved; BlazeDB keeps a column in
-  one record and loses them when it is saved after an edit. Lane 3 logs once when it cuts blocks.
+- A stored column with blocks outside its dimension's range (a world that once ran with `world.dimension = 1` or `2`) is
+  cut in memory: a client reads as many sections as its dimension has, so a wider column cannot be shown. **What is cut
+  must not be lost at the next save**, and cutting alone would lose it: LevelDB keeps the section records outside the
+  range, but all block entities of a chunk are one record, and `snapshot_chunks` saves every column with actors, so
+  BlazeDB, with a column in one record, loses the blocks without anybody having edited one. So lane 2, before anybody can
+  get there, lets `ChunkColumn` carry the cut sections and block entities and writes them back as they were (task 2.12).
 - `PlayerData` gets `spawn_dimension` (default 0) and `spawn_anchor` (default none). Old records need nothing.
 - A player saved in a dimension that is switched off goes to the next spawn rule, as today.
 - Going back to an older build: it runs the Overworld of the same database and ignores the other keys. Players saved in

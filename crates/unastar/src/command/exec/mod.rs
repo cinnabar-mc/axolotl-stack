@@ -73,9 +73,10 @@ pub use function::{FunctionRegistry, FunctionSchedule, run_due as run_scheduled_
 pub(crate) use gamemode::follow_default_game_mode;
 pub use gamemode::set_game_mode;
 pub use kick::Kicked;
+pub(crate) use kick::kick_player;
 pub use mobevent::MobEvents;
-pub(crate) use op::give_level;
 pub use op::{OperatorList, PermissionLevel, UnknownPermissionLevel};
+pub(crate) use op::{give_level, same_account};
 pub use recipe::{
     INITIAL_RECIPES, UnlockedRecipes, join_packet as recipes_join_packet, newly_unlocked_packet,
     unlockable_recipes,

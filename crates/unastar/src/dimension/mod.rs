@@ -23,6 +23,8 @@ mod worlds;
 #[cfg(test)]
 mod bench;
 #[cfg(test)]
+mod scope_tests;
+#[cfg(test)]
 mod tests;
 
 use std::fmt;

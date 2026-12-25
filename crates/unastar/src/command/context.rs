@@ -1,6 +1,7 @@
 //! Who runs a command and the world it runs in.
 
 use super::args::{BlockPosition, RelativeFloat};
+use super::exec::Kicked;
 use super::output::CommandOutput;
 use super::parser::{CommandPosition, Coordinate, Target};
 use super::registry::CommandRegistry;
@@ -54,6 +55,9 @@ pub struct CommandSource {
     /// BDS command permission level: players have `any`, operators
     /// `gamedirectors` (as BDS's `UpdateAbilities` reports), the console `owner`.
     pub permission: CommandPermission,
+    /// The player whose rights `permission` is, whoever `/execute as` makes
+    /// the source; `None` for the console.
+    pub authority: Option<ActorRef>,
     /// Feet position (the console is at the origin).
     pub position: DVec3,
     pub yaw: f32,
@@ -92,6 +96,7 @@ impl CommandSource {
         Some(Self {
             kind: SourceKind::Player(ActorRef::of(world, entity)),
             permission: player_permission(world, entity),
+            authority: Some(ActorRef::of(world, entity)),
             position: position - DVec3::Y * PLAYER_EYE_HEIGHT,
             yaw: rotation.yaw,
             pitch: rotation.pitch,
@@ -106,6 +111,7 @@ impl CommandSource {
         Self {
             kind: SourceKind::Server,
             permission: CommandPermission::Owner,
+            authority: None,
             position: DVec3::ZERO,
             yaw: 0.0,
             pitch: 0.0,
@@ -116,6 +122,31 @@ impl CommandSource {
         }
     }
 
+    /// This source for a command that runs later than it was given
+    /// (`/schedule`): with the rights its player still has, none once that
+    /// player is gone, and never more than it had. A source whose own actor
+    /// is gone runs without one, from the origin.
+    pub fn resumed(self, world: &World) -> Self {
+        let permission = match self.authority {
+            Some(player) => {
+                let has = player.world(world).map_or(CommandPermission::Any, |there| {
+                    player_permission(there, player.entity())
+                });
+                self.permission.min(has)
+            }
+            None => self.permission,
+        };
+        let actor = self.kind.actor();
+        let gone = actor.is_some_and(|actor| actor.get(world).is_none());
+        let authority = self.authority;
+        let source = if gone { Self::server() } else { self };
+        Self {
+            permission,
+            authority,
+            ..source
+        }
+    }
+
     /// The source's actor in the world the command runs in, which is the
     /// actor's own ([`execute`](super::execute) goes there).
     pub fn entity(&self) -> Option<Entity> {
@@ -123,10 +154,11 @@ impl CommandSource {
     }
 }
 
-/// A player's command permission: operators run `gamedirectors` commands.
+/// A player's command permission: operators run `gamedirectors` commands. A
+/// player that has left or was kicked has none beyond everyone's.
 pub fn player_permission(world: &World, entity: Entity) -> CommandPermission {
-    crate::command::exec::PermissionLevel::from_operator(world.get::<Operator>(entity).is_some())
-        .into()
+    let operator = world.get::<Operator>(entity).is_some() && world.get::<Kicked>(entity).is_none();
+    crate::command::exec::PermissionLevel::from_operator(operator).into()
 }
 
 /// Executor access: the whole world plus the source.
