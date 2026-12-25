@@ -5,8 +5,9 @@
 
 use crate::command::prelude::*;
 use crate::command::selector::normalize_type;
-use crate::entity::EntityMetadata;
 use crate::entity::geometry::yaw_towards;
+use crate::entity::mob::interaction::naming::name_mob;
+use crate::entity::mob::leash::knot;
 use crate::entity::mob::{MobRegistry, MobSpawnError, SpawnCause, spawn_mob};
 use crate::world::weather::lightning;
 
@@ -125,6 +126,10 @@ pub fn run(ctx: &mut CommandContext<'_>, args: SummonArgs) -> CommandResult {
     if ctx.source.dimension != crate::command::Dimension::Overworld {
         return failure!("commands.summon.failed");
     }
+    if identifier == knot::IDENTIFIER {
+        knot::spawn(ctx.world, position);
+        return success!("commands.summon.success");
+    }
     // The fireballs and other actors their definition does not let be
     // summoned (what BDS answers for one is not measured).
     if ctx
@@ -144,7 +149,8 @@ pub fn run(ctx: &mut CommandContext<'_>, args: SummonArgs) -> CommandResult {
         crate::entity::definition::apply_pending_definitions(ctx.world);
     }
     if let Some(name) = name {
-        name_mob(ctx.world, entity, &name);
+        name_mob(ctx.world, entity, &name, None);
+        crate::entity::definition::apply_pending_definitions(ctx.world);
     }
     success!("commands.summon.success")
 }
@@ -156,15 +162,6 @@ pub(super) fn refused(error: MobSpawnError) -> CommandOutput {
             CommandOutput::failure(format!("Unable to summon {identifier}: {reason}"), vec![])
         }
         _ => CommandOutput::failure("commands.summon.failed", vec![]),
-    }
-}
-
-/// Give a summoned mob its name tag.
-pub(super) fn name_mob(world: &mut World, mob: Entity, name: &str) {
-    if let Some(mut metadata) = world.get_mut::<EntityMetadata>(mob) {
-        let tagged = std::mem::take(&mut *metadata).with_nametag(name);
-        *metadata = tagged;
-        crate::entity::mob::life::naming::named(world, mob, name);
     }
 }
 

@@ -5,12 +5,13 @@ use unastar_data::actor_identifiers::ActorType;
 
 use super::constants::{
     ANIMAL_AMBIENT_SOUND_INTERVAL, BAT_FALL_DAMAGE_MULTIPLIER, BAT_FLIGHT_VERTICAL_FACTOR,
-    BAT_REST_CHANCE, BAT_WAKE_RANGE, BLAZE_FALL_DRAG, BLAZE_HOVER, CHICKEN_FALL_DAMAGE_MULTIPLIER,
-    DEFAULT_AMBIENT_SOUND_INTERVAL, GHAST_AMBIENT_SOUND_INTERVAL, GOAT_HORNS, HUSK_ARMOUR_POINTS,
-    MAGMA_CUBE_FALL_DAMAGE_MULTIPLIER, MAGMA_CUBE_JUMP_PER_SIZE, MOB_CHARGE_SOUND, MOB_SHOOT_SOUND,
-    MOB_THROW_SOUND, NO_FALL_DAMAGE_MULTIPLIER, VEX_ARRIVAL_SLOWDOWN, VEX_PUSH_SCALE,
-    VEX_WANDER_CHANCE, VEX_WANDER_SPEED, VEX_WANDER_XZ, VEX_WANDER_Y, WING_FLAP_VERTICAL_DRAG,
-    WITCH_MAGIC_DAMAGE_SHARE, ZOMBIE_KNOCKBACK_RESISTANCE_BONUS,
+    BAT_REST_CHANCE, BAT_WAKE_RANGE, BLAZE_FALL_DRAG, BLAZE_HOVER, CAT_FALL_DAMAGE_MULTIPLIER,
+    CHICKEN_FALL_DAMAGE_MULTIPLIER, DEFAULT_AMBIENT_SOUND_INTERVAL, GHAST_AMBIENT_SOUND_INTERVAL,
+    GOAT_HORNS, HUSK_ARMOUR_POINTS, MAGMA_CUBE_FALL_DAMAGE_MULTIPLIER, MAGMA_CUBE_JUMP_PER_SIZE,
+    MOB_CHARGE_SOUND, MOB_SHOOT_SOUND, MOB_THROW_SOUND, NO_FALL_DAMAGE_MULTIPLIER,
+    VEX_ARRIVAL_SLOWDOWN, VEX_PUSH_SCALE, VEX_WANDER_CHANCE, VEX_WANDER_SPEED, VEX_WANDER_XZ,
+    VEX_WANDER_Y, WING_FLAP_VERTICAL_DRAG, WITCH_MAGIC_DAMAGE_SHARE,
+    ZOMBIE_KNOCKBACK_RESISTANCE_BONUS,
 };
 
 /// The native traits of one actor class.
@@ -93,6 +94,9 @@ pub struct NativeTraits {
     /// The witch class: it takes this share of magic damage, and its summon
     /// carries the `USING_ITEM` actor data (0 until it drinks).
     pub witch: Option<WitchClass>,
+    /// An adult's melee hit throws its target up and away on top of the
+    /// knockback (`mob::combat::throw`): the hoglin and the zoglin.
+    pub throws_target: bool,
 }
 
 /// The actor sound events a class makes as it attacks, beyond what its
@@ -245,6 +249,7 @@ impl NativeTraits {
             }),
             _ => None,
         };
+        let throws_target = matches!(actor_type, ActorType::Hoglin | ActorType::Zoglin);
         let flight_vertical_factor = match actor_type {
             ActorType::Bat => BAT_FLIGHT_VERTICAL_FACTOR,
             _ => 1.0,
@@ -291,6 +296,7 @@ impl NativeTraits {
                 squid,
                 puffs,
                 witch,
+                throws_target,
             },
             _ => Self {
                 wing_flap_drag: match actor_type {
@@ -304,6 +310,7 @@ impl NativeTraits {
                     | ActorType::Ghast
                     | ActorType::IronGolem
                     | ActorType::SnowGolem => NO_FALL_DAMAGE_MULTIPLIER,
+                    ActorType::Cat | ActorType::Ocelot => CAT_FALL_DAMAGE_MULTIPLIER,
                     _ => 1.0,
                 },
                 spawn_class,
@@ -327,6 +334,7 @@ impl NativeTraits {
                 squid,
                 puffs,
                 witch,
+                throws_target,
             },
         }
     }

@@ -16,9 +16,8 @@
 //! - [`place`]: vehicles from items, by players and dispensers.
 //!
 //! What BDS 1.26.51 was measured doing: the `AddActor` of each, and how both
-//! fall (`mob/tests/vehicles.rs`; steering in
-//! `player_life/tests/boats.rs`). The rest follows the packs and public descriptions; the
-//! parity rows list what is provisional.
+//! fall (`mob/tests/vehicles.rs`). The rest follows the packs and public
+//! descriptions; the parity rows list what is provisional.
 
 pub mod boat;
 pub mod cart;
@@ -105,9 +104,13 @@ impl VehicleClass {
         }
     }
 
-    /// The actor data BDS 1.26.51's summons carry before their definition's.
-    pub fn actor_data(self) -> EntityMetadata {
+    /// The actor data BDS 1.26.51's summon of `actor` carries before its
+    /// definition's.
+    pub fn actor_data(self, actor: ActorType) -> EntityMetadata {
         let mut data = EntityMetadata::actor_base();
+        if actor == ActorType::CommandBlockMinecart {
+            data.set_byte(ids::HAS_COMMAND_BLOCK, 1);
+        }
         data.set_int(ids::STRUCTURAL_INTEGRITY, damage::INTEGRITY);
         data.set_int(ids::HURT, 0);
         data.set_int(ids::HURT_DIR, 1);
@@ -128,6 +131,13 @@ impl VehicleClass {
         }
         data
     }
+}
+
+/// The container type and size `actor`'s actor data names, when its class has
+/// its own instead of its `minecraft:inventory`'s: the command block minecart
+/// (BDS 1.26.51's summon), whose definition leaves both out.
+pub(crate) fn container_data(actor: ActorType) -> Option<(i8, i32)> {
+    (actor == ActorType::CommandBlockMinecart).then_some((16, 1))
 }
 
 /// A vehicle's state beyond what every actor has.

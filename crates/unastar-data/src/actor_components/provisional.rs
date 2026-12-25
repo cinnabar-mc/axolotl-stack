@@ -630,6 +630,32 @@ pub const GENE_MUTATION_RATE: f32 = -1.0;
 /// leaves it out, is documented to mix both parents' alleles.
 pub const GENE_USE_SIMPLIFIED_BREEDING: bool = false;
 
+// minecraft:group_size (Mojang form `minecraft_group_size.form.json`)
+
+/// `radius` 16 blocks.
+pub const GROUP_SIZE_RADIUS: f32 = 16.0;
+
+// minecraft:block_sensor (Mojang form `minecraft_block_sensor.form.json`)
+
+/// `sensor_radius` 16 blocks.
+pub const BLOCK_SENSOR_RADIUS: f32 = 16.0;
+
+// minecraft:celebrate_hunt (Mojang form `minecraft_celebrate_hunt.form.json`)
+
+/// `broadcast` true.
+pub const CELEBRATE_HUNT_BROADCAST: bool = true;
+/// `duration` 4 seconds.
+pub const CELEBRATE_HUNT_DURATION: i32 = 4;
+/// `radius` 16 blocks.
+pub const CELEBRATE_HUNT_RADIUS: f32 = 16.0;
+
+// minecraft:inventory (Mojang form `minecraft_inventory.form.json`)
+
+/// `container_type` "none".
+pub const INVENTORY_CONTAINER_TYPE: &str = "none";
+/// `inventory_size` 5 slots.
+pub const INVENTORY_SIZE: i32 = 5;
+
 // minecraft:mob_effect (Mojang form `minecraft_mob_effect.form.json`)
 
 /// `effect_range` 0.2.
@@ -660,3 +686,14 @@ pub const RAIL_MOVEMENT_MAX_SPEED: f32 = 0.4;
 pub const RAIL_SENSOR_EJECT_ON_ACTIVATE: bool = true;
 /// `tick_command_block_on_activate` true.
 pub const RAIL_SENSOR_TICK_COMMAND_BLOCK_ON_ACTIVATE: bool = true;
+
+// minecraft:tameable and minecraft:trusting (Mojang forms
+// `minecraft_tameable.form.json` and `minecraft_trusting.form.json`)
+
+/// `probability` 1 of each item use.
+pub const TAMEABLE_PROBABILITY: f32 = 1.0;
+
+// minecraft:healable (Mojang form `minecraft_healable.form.json`)
+
+/// `heal_amount` 1.
+pub const HEALABLE_HEAL_AMOUNT: f32 = 1.0;

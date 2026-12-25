@@ -1075,6 +1075,12 @@ fn apply_break_block(world: &mut World, breaking_player: Entity, x: i32, y: i32,
     }
 
     super::falling::schedule_gravity_checks(world, IVec3::new(x, y, z));
+    crate::entity::mob::life::block_sensor::broken_by_player(
+        world,
+        breaking_player,
+        IVec3::new(x, y, z),
+        original_block_id,
+    );
 
     // The break's particles and block updates, then the tool's wear (BDS's
     // order).
@@ -1451,6 +1457,7 @@ fn interact_with_block(
         .or_else(|| super::flower_pots::used(world, entity, clicked, face))
         .or_else(|| super::block_use::used(world, entity, clicked))
         .or_else(|| super::utility::used(world, entity, clicked, face))
+        .or_else(|| crate::entity::mob::interaction::leash::use_fence(world, entity, clicked))
         .or_else(|| crate::entity::player_life::sleep::used(world, entity, clicked))
 }
 

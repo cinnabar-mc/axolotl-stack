@@ -14,6 +14,7 @@
 
 pub mod ambient;
 pub mod angry;
+pub mod avoid_block;
 pub mod bandwidth;
 pub mod blocks;
 pub mod body;
@@ -33,16 +34,22 @@ pub mod flight;
 pub mod genetics;
 pub mod goals;
 pub mod golem;
+pub mod group;
+pub mod home;
 pub mod hostile;
 pub mod hurt_on_condition;
 pub mod interact;
 pub mod jump_to_block;
 pub mod knockback;
 pub mod leap;
+pub mod leash;
 pub mod looked_at;
 pub mod loot;
 pub mod movement;
+pub mod ocelot;
+pub mod piglin;
 pub mod potion;
+pub mod prioritized;
 pub mod raid_garden;
 pub mod ram;
 pub mod ranged;
@@ -56,6 +63,7 @@ pub mod spawn_entity;
 pub mod spell;
 pub mod stats;
 pub mod swim;
+pub mod tame;
 pub mod target_triggers;
 pub mod teleport;
 pub mod timer_flags;
@@ -69,6 +77,7 @@ use std::sync::Arc;
 use unastar_data::actor_components::{ActorComponent, body as bodies};
 
 pub use ambient::AmbientSoundConfig;
+pub use avoid_block::{AvoidBlockGoal, FleeSound};
 pub use bandwidth::{BandwidthOptimization, BandwidthValues};
 pub use blocks::{
     BlockClimber, FreezingImmune, FreezingVulnerable, NamedBlocks, SlowdownImmunity,
@@ -94,6 +103,8 @@ pub use goals::{
     TemptGoal,
 };
 pub use golem::{MoveTowardsTargetGoal, TargetWhenPushedGoal, TrailConfig};
+pub use group::{GroupSize, GroupSizeConfig};
+pub use home::{GoHomeGoal, Home};
 pub use hostile::{
     AttackConfig, BurnsInDaylightConfig, HurtByTargetGoal, MeleeAttackGoal, MeleeReach,
     NearestAttackableTargetGoal, SwellGoal,
@@ -105,10 +116,17 @@ pub use interact::{
 pub use jump_to_block::JumpToBlockGoal;
 pub use knockback::{KnockbackPower, KnockbackRules};
 pub use leap::LeapAtTargetGoal;
+pub use leash::{LeashRules, LeashableConfig, LeashableToConfig};
 pub use looked_at::LookedAtConfig;
 pub use loot::{ExperienceRewardConfig, LootConfig};
 pub use movement::{AutoStepConfig, BasicMovementConfig, JumpConfig, WalkNavigationConfig};
+pub use ocelot::{Gait, OcelotAttackGoal};
+pub use piglin::{
+    AdmireItemConfig, AdmireItemGoal, BarterConfig, BarterGoal, BlockSensorConfig,
+    CelebrateHuntConfig,
+};
 pub use potion::DrinkPotionGoal;
+pub use prioritized::PrioritizedTargetGoal;
 pub use raid_garden::RaidGardenGoal;
 pub use ram::{AttackCooldown, RamAttackGoal};
 pub use ranged::{
@@ -124,6 +142,10 @@ pub use slime::{
 };
 pub use spawn_entity::{SpawnEntityConfig, SpawnEntityTimers, SpawnRule, SpawnTimer, Spawned};
 pub use spell::{SendEventGoal, SummonEntityGoal};
+pub use tame::{
+    BegGoal, FollowOwnerGoal, HealableConfig, OwnerHurtByTargetGoal, OwnerHurtTargetGoal,
+    SittableConfig, StayWhileSittingGoal, TameableConfig, TeleportToOwnerGoal, TrustingConfig,
+};
 pub use target_triggers::{
     OnFriendlyAnger, OnHurt, OnHurtByPlayer, OnTargetAcquired, OnTargetEscape, TargetTrigger,
 };
@@ -141,24 +163,15 @@ use common::inert;
 /// `docs/research/mob-runtime-constants.md` mirrors this list.
 pub const ACCEPTED_WITHOUT_BEHAVIOUR: &[(ActorComponent, &str)] = &[
     (
-        ActorComponent::Leashable,
-        "leads are not implemented; using a lead on the mob does nothing",
-    ),
-    (
-        ActorComponent::LeashableTo,
-        "leads are not implemented; nothing can be leashed to the mob",
-    ),
-    (
         ActorComponent::Balloonable,
         "balloons are an Education Edition item absent from vanilla survival",
     ),
     (
         ActorComponent::Transformation,
         "a transformation with added component groups, a delay nearby blocks \
-         shorten (zombie villager curing), a starting sound or the \
-         drop/keep flags has no behaviour: what BDS keeps across those is \
-         not measured; the pig gains its transformation only when struck by \
-         lightning (not implemented)",
+         shorten (zombie villager curing), a starting sound, dropped equipment \
+         or a kept owner has no behaviour: what BDS keeps across those is \
+         not measured",
     ),
     (
         ActorComponent::BehaviorStompTurtleEgg,
@@ -213,6 +226,24 @@ pub const ACCEPTED_WITHOUT_BEHAVIOUR: &[(ActorComponent, &str)] = &[
          shortest path instead of preferring village paths",
     ),
     (
+        ActorComponent::BehaviorPetSleepWithOwner,
+        "a cat does not lie down on its sleeping owner's bed",
+    ),
+    (
+        ActorComponent::OnWakeWithOwner,
+        "fires when a pet slept with its owner, which none does \
+         (behavior.pet_sleep_with_owner)",
+    ),
+    (
+        ActorComponent::BehaviorDropItemFor,
+        "the cat's morning gift: only a cat that slept with its owner gets \
+         the group (on_wake_with_owner)",
+    ),
+    (
+        ActorComponent::BehaviorOcelotSitOnBlock,
+        "a tamed cat does not look for chests, beds and furnaces to sit on",
+    ),
+    (
         ActorComponent::BehaviorCelebrate,
         "raiders celebrate a lost raid, and raids are not implemented; \
          `start_celebrating` alone changes nothing",
@@ -260,8 +291,7 @@ pub fn register_component_kinds(
     loot::register_component_kinds(builder)?;
     interact::register_component_kinds(builder)?;
     bandwidth::register_component_kinds(builder)?;
-    inert::<bodies::Leashable>(builder)?;
-    inert::<bodies::LeashableTo>(builder)?;
+    leash::register_component_kinds(builder)?;
     inert::<bodies::Balloonable>(builder)?;
     transformation::register_component_kinds(builder)?;
     inert::<bodies::GameEventMovementTracking>(builder)?;
@@ -276,6 +306,10 @@ pub fn register_component_kinds(
     inert::<bodies::Dweller>(builder)?;
     inert::<bodies::PreferredPath>(builder)?;
     golem::register_component_kinds(builder)?;
+    inert::<bodies::BehaviorPetSleepWithOwner>(builder)?;
+    inert::<bodies::OnWakeWithOwner>(builder)?;
+    inert::<bodies::BehaviorDropItemFor>(builder)?;
+    inert::<bodies::BehaviorOcelotSitOnBlock>(builder)?;
     inert::<bodies::BehaviorCelebrate>(builder)?;
     inert::<bodies::BehaviorFollowTargetCaptain>(builder)?;
     inert::<bodies::BehaviorHoldGround>(builder)?;
@@ -313,8 +347,15 @@ pub fn register_component_kinds(
     timer_flags::register_component_kinds(builder)?;
     effect_aura::register_component_kinds(builder)?;
     swim::register_component_kinds(builder)?;
+    tame::register_component_kinds(builder)?;
+    ocelot::register_component_kinds(builder)?;
     potion::register_component_kinds(builder)?;
     crossbow::register_component_kinds(builder)?;
     spell::register_component_kinds(builder)?;
+    avoid_block::register_component_kinds(builder)?;
+    group::register_component_kinds(builder)?;
+    home::register_component_kinds(builder)?;
+    piglin::register_component_kinds(builder)?;
+    prioritized::register_component_kinds(builder)?;
     angry::register_component_kinds(builder)
 }

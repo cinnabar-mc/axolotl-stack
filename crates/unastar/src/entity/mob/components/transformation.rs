@@ -3,15 +3,18 @@
 //!
 //! A transformation runs when it names its target, optionally with a spawn
 //! event (`minecraft:drowned<minecraft:as_adult>`), a fixed delay, a
-//! transformation sound and `preserve_equipment`. Measured on BDS 1.26.51:
+//! transformation sound, `preserve_equipment`, `drop_inventory` (the carried
+//! items fall where the mob stood) and `keep_level` (a trade level, which no
+//! supported mob has). Measured on BDS 1.26.51:
 //! the mooshroom's cow replaces the sheared mooshroom on the next mob tick
 //! at its feet and facing, spawned with `minecraft:entity_transformed`,
 //! and none of its effects carry over; a zombie (or husk) under water
 //! turns into a drowned (a zombie) the delay after it gained the
 //! component, with the item in its hand (`sweep.py drowned --items
-//! convert`). A transformation with added groups, a delay that nearby
-//! blocks shorten, a starting sound, or the other carry-over flags is
-//! accepted without behaviour (see [`super::ACCEPTED_WITHOUT_BEHAVIOUR`]).
+//! convert`). The new mob's event sees the old one as `other`: the zoglin and
+//! the zombie pigman stay babies that way. A transformation with added
+//! groups, a delay that nearby blocks shorten, a starting sound,
+//! `drop_equipment` or `keep_owner` is accepted without behaviour (see [`super::ACCEPTED_WITHOUT_BEHAVIOUR`]).
 
 use std::sync::Arc;
 
@@ -46,6 +49,8 @@ pub struct TransformationConfig {
     pub sound: Option<Arc<str>>,
     /// The new mob takes the old one's equipment.
     pub preserve_equipment: bool,
+    /// The old mob's inventory drops.
+    pub drop_inventory: bool,
 }
 
 /// The tick a running transformation is due.
@@ -90,9 +95,8 @@ fn compile(b: &body::Transformation) -> Result<Option<TransformationConfig>, Tra
     if &*into.identifier == OLD_ZOMBIE_PIGMAN {
         into.identifier = Arc::from(ActorType::ZombiePigman.name());
     }
-    let plain = b.add.is_none()
-        && b.begin_transform_sound.is_none()
-        && !(b.drop_equipment || b.drop_inventory || b.keep_level || b.keep_owner);
+    let plain =
+        b.add.is_none() && b.begin_transform_sound.is_none() && !(b.drop_equipment || b.keep_owner);
     let Some(seconds) = delay_seconds(&b.delay).filter(|_| plain) else {
         return Ok(None);
     };
@@ -101,6 +105,7 @@ fn compile(b: &body::Transformation) -> Result<Option<TransformationConfig>, Tra
         delay_ticks: (seconds.max(0.0) * TICKS_PER_SECOND).round() as u32,
         sound: b.transformation_sound.as_deref().map(Arc::from),
         preserve_equipment: b.preserve_equipment,
+        drop_inventory: b.drop_inventory,
     }))
 }
 
@@ -121,6 +126,7 @@ mod tests {
                 delay_ticks: 0,
                 sound: None,
                 preserve_equipment: false,
+                drop_inventory: false,
             })
         );
         assert_eq!(
@@ -136,10 +142,11 @@ mod tests {
                 delay_ticks: 300,
                 sound: Some(Arc::from("convert_to_drowned")),
                 preserve_equipment: true,
+                drop_inventory: false,
             })
         );
         for extra in [
-            serde_json::json!({"into": "minecraft:witch", "keep_level": true}),
+            serde_json::json!({"into": "minecraft:witch", "keep_owner": true}),
             serde_json::json!({"into": "minecraft:villager_v2", "add": {"component_groups": ["x"]}}),
             serde_json::json!({"into": "minecraft:villager_v2", "delay": {"value": 100, "block_assist_chance": 0.01, "block_types": ["minecraft:bed"]}}),
             serde_json::json!({"into": "minecraft:zoglin", "begin_transform_sound": "x"}),

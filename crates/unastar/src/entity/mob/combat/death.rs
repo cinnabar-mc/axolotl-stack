@@ -3,8 +3,9 @@
 //! When a mob's health reaches zero it is marked [`Dead`] (AI, interaction
 //! and despawn skip it), its viewers get `ActorEvent` death and its loot
 //! table is rolled and dropped at once, followed by its equipment
-//! (`mob::gear::drops`). The body stays for the death
-//! animation, [`constants::DEATH_TICKS`] after the death tick (the native
+//! (`mob::gear::drops`) and what it carries (`mob::gear::inventory`); a
+//! hunter that killed it may celebrate (`mob::life::celebrate`). The body
+//! stays for the death animation, [`constants::DEATH_TICKS`] after the death tick (the native
 //! death counter is 1 on the death tick and the body goes once it passes
 //! 20); then the mob's `experience_reward.on_death` is spawned as
 //! experience orbs, a slime splits (`mob::life::split`) and the entity is
@@ -31,6 +32,7 @@ use crate::entity::definition::properties::ActorProperties;
 use crate::entity::mob::combat::send_actor_event;
 use crate::entity::mob::components::{ExperienceRewardConfig, LootConfig};
 use crate::entity::mob::events::{held_item, is_family};
+use crate::entity::mob::life::pets::last_hit_by_pet;
 use crate::entity::mob::state::{Dead, LastHurt, LastPlayerHit, StruckBy};
 use crate::entity::mob::{MobKind, constants};
 use crate::entity::xp_orb::spawn_experience;
@@ -88,6 +90,8 @@ pub fn begin_death(world: &mut World, mob: Entity) {
     apply_pending_definition(world, mob);
     drop_loot(world, mob);
     crate::entity::mob::gear::drops::drop_equipment(world, mob, killed_by_player);
+    crate::entity::mob::gear::inventory::drop_inventory(world, mob, true);
+    crate::entity::mob::life::celebrate::hunted(world, mob);
 }
 
 /// The type of the actor that killed `mob` (its last attacker: a player, or
@@ -146,8 +150,7 @@ fn drop_loot(world: &mut World, mob: Entity) {
         tool: tool.as_ref(),
         block: None,
         killed_by_player,
-        // No mob can be tamed yet, so no killer is a player's pet.
-        killed_by_pet: false,
+        killed_by_pet: last_hit_by_pet(world, mob),
         looting: tool.as_ref().map_or(0, |tool| {
             super::enchant::weapon_level(tool, Enchantment::Looting)
         }),
@@ -208,7 +211,8 @@ pub fn experience_reward(world: &mut World, mob: Entity, expr: &Expr) -> u32 {
     let mut ctx = RewardMolang {
         world,
         mob,
-        last_hit_by_player: last_hit_by_player(world, mob),
+        // A pet's bite counts for the experience as its owner's hit does.
+        last_hit_by_player: last_hit_by_player(world, mob) || last_hit_by_pet(world, mob),
         rng: StdRng::seed_from_u64(seed),
     };
     match evaluate_num(expr, &mut ctx) {

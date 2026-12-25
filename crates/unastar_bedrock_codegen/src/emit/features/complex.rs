@@ -34,6 +34,8 @@ mod tree;
 #[path = "vegetation_patch.rs"]
 mod vegetation_patch;
 
+pub(super) use growing_plant::with_state;
+
 pub fn emit(em: &mut Emitter<'_>, kind: &str, o: &Obj<'_>) -> Result<TokenStream> {
     match kind {
         "minecraft:cave_carver_feature" => carver::emit(em, o, carver::Kind::Cave),

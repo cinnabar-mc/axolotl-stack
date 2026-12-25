@@ -15,9 +15,7 @@ use super::common::{
     FilterError, SelfEvent, SelfEventError, filter, insert, insert_infallible, self_event,
 };
 use crate::entity::components::EffectType;
-use crate::entity::definition::{
-    ComponentCompileError, ComponentError, ComponentKindsBuilder, DefinitionError,
-};
+use crate::entity::definition::{ComponentError, ComponentKindsBuilder, DefinitionError};
 use crate::entity::goal_selector::GoalControls;
 use crate::entity::mob::constants::TICKS_PER_SECOND;
 use crate::entity::mob::gear::GearSlot;
@@ -142,9 +140,6 @@ pub struct TargetEntry {
     pub must_see_forget_ticks: i32,
     pub cooldown_ticks: i32,
     pub reevaluate_description: bool,
-    /// `behavior.nearest_prioritized_attackable_target`: targets of the
-    /// lowest number come first, however far (0 for the other goals).
-    pub priority: i32,
 }
 
 /// What every target goal shares (the native target-goal base).
@@ -159,9 +154,9 @@ pub struct TargetGoalBase {
     pub persist_ticks: i32,
 }
 
-/// `minecraft:behavior.nearest_attackable_target`, or
-/// `minecraft:behavior.nearest_prioritized_attackable_target`, whose entries
-/// carry a priority.
+/// `minecraft:behavior.nearest_attackable_target`, or one priority of a
+/// `minecraft:behavior.nearest_prioritized_attackable_target`
+/// (`super::prioritized`).
 #[derive(Component, Debug, Clone, PartialEq)]
 pub struct NearestAttackableTargetGoal {
     pub base: TargetGoalBase,
@@ -205,11 +200,16 @@ pub fn register_component_kinds(
         stop_distance: b.stop_distance,
     })?;
     insert(builder, compile_attack)?;
+    // The cat's and the ocelot's legacy form of `minecraft:attack`.
+    insert_infallible(builder, |b: body::FixedAttackDamage| AttackConfig {
+        damage_min: b.value,
+        damage_max: b.value,
+        effect: None,
+    })?;
     insert(builder, compile_melee_box_attack)?;
     insert(builder, compile_stomp_attack)?;
     insert(builder, compile_melee_attack)?;
     insert(builder, compile_nearest_attackable_target)?;
-    insert(builder, compile_nearest_prioritized_attackable_target)?;
     insert(builder, |b: body::BehaviorHurtByTarget| {
         Ok::<_, HostileError>(HurtByTargetGoal {
             base: TargetGoalBase {
@@ -414,6 +414,23 @@ fn retaliation_entries(types: &EntityTypes) -> Result<Arc<[TargetEntry]>, Hostil
     }
 }
 
+/// The target rules of the owner-hurt goals: like retaliation, an empty
+/// `entity_types` (every vanilla pet) accepts any actor at any distance.
+pub(super) fn owner_target_base(
+    priority: i32,
+    types: &EntityTypes,
+) -> Result<TargetGoalBase, HostileError> {
+    Ok(TargetGoalBase {
+        priority,
+        entries: retaliation_entries(types)?,
+        attack_owner: false,
+        must_reach: false,
+        must_see: false,
+        must_see_forget_ticks: seconds_to_ticks(MUST_SEE_FORGET_SECONDS),
+        persist_ticks: 0,
+    })
+}
+
 pub(super) fn entries(types: &EntityTypes) -> Result<Arc<[TargetEntry]>, HostileError> {
     let list: &[MobDescriptor] = match types {
         EntityTypes::List(list) => list,
@@ -432,14 +449,13 @@ pub(super) fn entries(types: &EntityTypes) -> Result<Arc<[TargetEntry]>, Hostile
                 must_see_forget_ticks: entry.must_see_forget_duration * TICKS_PER_SECOND as i32,
                 cooldown_ticks: entry.cooldown * TICKS_PER_SECOND as i32,
                 reevaluate_description: entry.reevaluate_description,
-                priority: 0,
             })
         })
         .collect::<Result<Vec<_>, HostileError>>()
         .map(Into::into)
 }
 
-fn compile_nearest_attackable_target(
+pub(super) fn compile_nearest_attackable_target(
     b: body::BehaviorNearestAttackableTarget,
 ) -> Result<NearestAttackableTargetGoal, HostileError> {
     Ok(NearestAttackableTargetGoal {
@@ -462,41 +478,4 @@ fn compile_nearest_attackable_target(
         target_search_height: b.target_search_height,
         target_sneak_visibility_multiplier: b.target_sneak_visibility_multiplier,
     })
-}
-
-/// `behavior.nearest_prioritized_attackable_target`: the nearest-target goal
-/// over entries with priorities. What its form does not publish (the
-/// visibility multipliers, the acquisition chance) keeps the plain goal's
-/// published defaults.
-fn compile_nearest_prioritized_attackable_target(
-    b: body::BehaviorNearestPrioritizedAttackableTarget,
-) -> Result<NearestAttackableTargetGoal, ComponentCompileError> {
-    let plain: body::BehaviorNearestAttackableTarget =
-        unastar_data::actor_components::decode(&serde_json::json!({}))
-            .map_err(ComponentCompileError::Decode)?;
-    let list: &[MobDescriptor] = match &b.entity_types {
-        EntityTypes::List(list) => list,
-        EntityTypes::MobDescriptor(one) => std::slice::from_ref(one),
-    };
-    let mut prioritized = entries(&b.entity_types)?.to_vec();
-    for (entry, authored) in prioritized.iter_mut().zip(list) {
-        entry.priority = authored.priority;
-    }
-    let mut goal = compile_nearest_attackable_target(plain)?;
-    goal.base = TargetGoalBase {
-        priority: b.priority,
-        entries: prioritized.into(),
-        attack_owner: b.hurt_owner,
-        must_reach: b.must_reach,
-        must_see: b.must_see,
-        must_see_forget_ticks: seconds_to_ticks(b.must_see_forget_duration),
-        persist_ticks: seconds_to_ticks(b.persist_time),
-    };
-    goal.within_radius = (b.within_radius > 0.0).then_some(b.within_radius);
-    goal.attack_interval_ticks = seconds_to_ticks(b.attack_interval as f32);
-    goal.scan_interval = b.scan_interval.max(1);
-    goal.reselect_targets = b.reselect_targets;
-    goal.set_persistent = b.set_persistent;
-    goal.target_search_height = b.target_search_height;
-    Ok(goal)
 }

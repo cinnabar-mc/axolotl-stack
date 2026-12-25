@@ -36,6 +36,7 @@ use crate::world::rules::Difficulty;
 const BOAT: &str = "minecraft:boat";
 const CART: &str = "minecraft:minecart";
 const TNT_CART: &str = "minecraft:tnt_minecart";
+const COMMAND_CART: &str = "minecraft:command_block_minecart";
 const RAIL: &str = "minecraft:rail";
 const POWERED: &str = "minecraft:golden_rail";
 const ACTIVATOR: &str = "minecraft:activator_rail";
@@ -144,6 +145,13 @@ fn vehicles_spawn_as_bds_sends_them() {
             TNT_CART,
             &include_bytes!(
                 "../../../../../bds-extractor/captures/1.26.51/operator/summons/tnt_minecart.bin"
+            )[..],
+            0.35,
+        ),
+        (
+            COMMAND_CART,
+            &include_bytes!(
+                "../../../../../bds-extractor/captures/1.26.51/operator/summons/command_block_minecart.bin"
             )[..],
             0.35,
         ),

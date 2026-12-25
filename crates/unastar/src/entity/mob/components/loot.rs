@@ -43,12 +43,31 @@ pub fn register_component_kinds(
     builder: &mut ComponentKindsBuilder,
 ) -> Result<(), DefinitionError> {
     insert(builder, compile_experience_reward)?;
-    insert(builder, |b: body::Loot| {
-        let path = b.table.ok_or(RewardError::MissingTable)?;
-        Ok::<_, RewardError>(LootConfig {
-            table: loot_table(&path)?,
-        })
-    })
+    builder.register(
+        |b: body::Loot| Ok(compile_loot(b)?),
+        |loot: &Option<LootConfig>, entity| {
+            if let Some(loot) = loot {
+                entity.insert(loot.clone());
+            }
+        },
+        |entity| {
+            entity.remove::<LootConfig>();
+        },
+    )
+}
+
+/// The piglin and the piglin brute name this table, and the vanilla pack
+/// does not ship it: they drop nothing but what they hold, wear and carry.
+const TABLES_THE_PACK_OMITS: [&str; 1] = ["loot_tables/entities/piglin.json"];
+
+fn compile_loot(b: body::Loot) -> Result<Option<LootConfig>, RewardError> {
+    let path = b.table.ok_or(RewardError::MissingTable)?;
+    if TABLES_THE_PACK_OMITS.contains(&path.as_str()) {
+        return Ok(None);
+    }
+    Ok(Some(LootConfig {
+        table: loot_table(&path)?,
+    }))
 }
 
 /// Compile a `minecraft:experience_reward` body (mobs through the component

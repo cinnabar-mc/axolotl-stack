@@ -26,11 +26,11 @@ use crate::entity::systems::BlockSource;
 pub(super) fn supports(test: BuiltinTest, subject: Subject) -> bool {
     match test {
         BuiltinTest::HasNametag
-        | BuiltinTest::HasTarget
         | BuiltinTest::IsControllingPassengerFamily
         | BuiltinTest::TargetDistance => subject == Subject::Self_,
         BuiltinTest::ActorHealth
         | BuiltinTest::HasMobEffect
+        | BuiltinTest::HasTarget
         | BuiltinTest::IsColor
         | BuiltinTest::IsMissingHealth
         | BuiltinTest::IsRaider

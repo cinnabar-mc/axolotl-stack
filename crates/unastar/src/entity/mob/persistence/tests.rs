@@ -487,3 +487,71 @@ fn unknown_stored_actors_are_kept_and_written_back() {
         [StoredActor { unique_id: 42, nbt }]
     );
 }
+
+/// What a piglin carries comes back after a restart, each stack in its slot
+/// with its data, wear and enchantments, saved as `ChestItems` with a `Slot`
+/// Byte.
+#[test]
+fn a_piglins_inventory_round_trips_through_leveldb_across_a_restart() {
+    use crate::entity::mob::gear::inventory::MobInventory;
+    use crate::item::enchant::{with_durability_damage, with_enchantments};
+    use crate::server::game::world_stack;
+    use unastar_rules::ids::Enchantment;
+
+    let piglins = |world: &mut World| -> Vec<Entity> {
+        world
+            .query::<(Entity, &MobKind)>()
+            .iter(world)
+            .filter(|(_, kind)| &*kind.0.identifier == "minecraft:piglin")
+            .map(|(mob, _)| mob)
+            .collect()
+    };
+    let dir = TempDir::new();
+    let carried = {
+        let mut server = stored_server(&dir.0);
+        let world = server.ecs.world_mut();
+        world.get_or_create_chunk(0, 0).unwrap();
+        let cause = SpawnCause::Spawned;
+        let piglin = spawn_mob(world, "minecraft:piglin", COW_FEET, 0.0, cause).unwrap();
+        let nuggets = world_stack(world, "minecraft:gold_nugget", 20).unwrap();
+        let sword = world_stack(world, "minecraft:golden_sword", 1).unwrap();
+        let sword = with_enchantments(
+            &with_durability_damage(&sword, 5),
+            [(Enchantment::Sharpness, 2)],
+        );
+        let mut inventory = world.get_mut::<MobInventory>(piglin).unwrap();
+        assert!(inventory.set(0, nuggets) && inventory.set(7, sword.clone()));
+        assert!(!inventory.set(8, sword), "a piglin has eight slots");
+        let carried = inventory.slots().to_vec();
+
+        let record = encode_mob(world, piglin, 1);
+        let NBTTag::Compound(record) = NBTTag::read(&mut &record[..], LittleEndian).unwrap() else {
+            panic!("the record is a compound");
+        };
+        let Some(NBTTag::List(items)) = record.0.get("ChestItems") else {
+            panic!("no ChestItems");
+        };
+        let slots: Vec<Option<u8>> = items
+            .0
+            .iter()
+            .map(|item| match item {
+                NBTTag::Compound(item) => match item.0.get("Slot") {
+                    Some(NBTTag::Byte(slot)) => Some(slot.0),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect();
+        assert_eq!(slots, [Some(0), Some(7)]);
+        assert_eq!(save_all_chunks(&mut server), 1);
+        carried
+    };
+    let mut server = stored_server(&dir.0);
+    let world = server.ecs.world_mut();
+    world.get_or_create_chunk(0, 0).unwrap();
+    let [piglin] = piglins(world)[..] else {
+        panic!("exactly one piglin restored");
+    };
+    let inventory = world.get::<MobInventory>(piglin).unwrap();
+    assert_eq!(inventory.slots(), carried);
+}
