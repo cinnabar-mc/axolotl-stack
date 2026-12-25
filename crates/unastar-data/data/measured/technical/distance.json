@@ -1,0 +1,15 @@
+{
+ "cases": {
+  "east0": {"rows":[[11,"loaded",true],[11,"command",true],[11,"furnace",true],[11,"random",true],[12,"sand",true],[12,"power",true],[12,"hopper",true],[13,"lamp",true],[15,"water",true],[16,"piston",true],[16,"pig",true],[18,"item",true],[26,"landed",true],[91,"tnt",true],[111,"pig","InvalidEntityError: Failed to get property 'location' due to"]]},
+  "east1": {"rows":[[11,"loaded",true],[11,"command",true],[11,"furnace",true],[11,"random",true],[12,"sand",true],[12,"power",true],[12,"hopper",true],[13,"lamp",true],[15,"water",true],[16,"piston",true],[16,"pig",true],[18,"item",true],[26,"landed",true],[91,"item","InvalidEntityError: Failed to get property 'location' due to"],[91,"tnt",true],[111,"pig","InvalidEntityError: Failed to get property 'location' due to"]]},
+  "east2": {"rows":[[11,"loaded",true],[11,"command",true],[11,"furnace",true],[11,"random",true],[12,"sand",true],[12,"power",true],[12,"hopper",true],[13,"lamp",true],[15,"water",true],[16,"piston",true],[16,"pig",true],[18,"item",true],[26,"landed",true],[91,"item","InvalidEntityError: Failed to get property 'location' due to"],[91,"tnt",true],[111,"pig","InvalidEntityError: Failed to get property 'location' due to"]]},
+  "east3": {"rows":[[11,"loaded",true],[11,"command",true],[11,"furnace",true],[11,"random",true],[11,"pig","InvalidEntityError: Failed to get property 'location' due to"],[12,"sand",true],[12,"power",true],[12,"hopper",true],[13,"lamp",true],[15,"water",true],[16,"piston",true],[18,"item",true],[26,"landed",true],[91,"item","InvalidEntityError: Failed to get property 'location' due to"],[91,"tnt",true]]},
+  "east4": {"rows":[[11,"loaded",true],[11,"command",true],[11,"furnace",true],[11,"random",true],[11,"pig","InvalidEntityError: Failed to get property 'location' due to"],[12,"sand",true],[12,"power",true],[12,"hopper",true],[13,"lamp",true],[15,"water",true],[16,"piston",true],[18,"item",true],[26,"landed",true],[91,"item","InvalidEntityError: Failed to get property 'location' due to"],[91,"tnt",true]]},
+  "east5": {"rows":[[11,"loaded",false]]},
+  "east6": {"rows":[[11,"loaded",false]]},
+  "diagonal1": {"rows":[[11,"loaded",true],[11,"command",true],[11,"furnace",true],[11,"random",true],[12,"sand",true],[12,"power",true],[12,"hopper",true],[13,"lamp",true],[15,"water",true],[16,"piston",true],[16,"pig",true],[18,"item",true],[26,"landed",true],[91,"tnt",true],[111,"pig","InvalidEntityError: Failed to get property 'location' due to"]]},
+  "diagonal2": {"rows":[[11,"loaded",true],[11,"command",true],[11,"furnace",true],[11,"random",true],[11,"pig","InvalidEntityError: Failed to get property 'location' due to"],[12,"sand",true],[12,"power",true],[12,"hopper",true],[13,"lamp",true],[15,"water",true],[16,"piston",true],[18,"item",true],[26,"landed",true],[91,"tnt",true]]},
+  "diagonal3": {"rows":[[11,"loaded",false]]},
+  "diagonal4": {"rows":[[11,"loaded",false]]}
+ }
+}

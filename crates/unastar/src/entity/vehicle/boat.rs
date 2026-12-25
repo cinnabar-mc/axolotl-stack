@@ -3,13 +3,16 @@
 //!
 //! Measured (BDS 1.26.51, `mob/net/testdata/bds-1.26.51-replication.json`):
 //! a boat moves, then its fall gains 0.04 and keeps 0.98 of it; four blocks
-//! do not break it. Provisional, after public descriptions of the older
-//! editions: the paddle's push, the share of its speed each surface leaves
-//! it, and the lift of the water.
+//! do not break it. How a player rows it is `unastar_rules::boat`, with the
+//! share of its speed water and each block leave it; how deep it floats is
+//! from `unastar-data/data/measured/technical/boats.json`. Provisional: how
+//! an empty boat slows down and how fast water lifts one. Waves are missing:
+//! BDS's boats bob by about 0.035, ours lie still.
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 use jolyne::valentine::actor_data_i_ds as ids;
+use unastar_rules::boat::{Course, Keys};
 
 use super::push::Nearby;
 use super::steer::{self, Paddles, SteerReports};
@@ -24,19 +27,17 @@ use crate::registry::collision::Aabb;
 
 /// Share of its vertical speed a boat keeps in the air (measured).
 pub(crate) const AIR_DRAG: f64 = 0.98;
-/// Blocks a tick a paddled boat gains ahead, and back. Provisional.
-pub(super) const THRUST: f64 = 0.04;
-const BACK_THRUST: f64 = 0.005;
-/// Degrees a tick a boat turns when the server steers it from the keys.
-const TURN: f32 = 4.0;
-/// Shares of its speed a boat keeps on water and in the air. Provisional.
+/// Shares of its speed a boat keeps on water (measured) and in the air
+/// (provisional).
 const WATER_GLIDE: f64 = 0.9;
 const AIR_GLIDE: f64 = 0.9;
 /// The upward push of the water on a boat wholly in it, and the share of its
-/// vertical speed water leaves it: it rests with 0.65 of its height under
-/// the surface. Provisional.
+/// vertical speed water leaves it. Provisional.
 const LIFT: f64 = 0.04 / 0.65;
 const WATER_DRAG: f64 = 0.75;
+/// How far under the surface the lift ends, so that a boat rests with its
+/// feet 0.42 under it, the middle of the 0.38 to 0.45 BDS's bob between.
+const WATERLINE: f64 = 0.124_25;
 /// How far the row animation advances a tick. Provisional.
 const ROW_STEP: f32 = std::f32::consts::PI / 8.0;
 
@@ -63,30 +64,6 @@ pub(super) struct Motion {
     pub velocity: DVec3,
     pub yaw: f32,
     pub on_ground: bool,
-}
-
-/// What a boat's keys do to it this tick.
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub(super) struct Push {
-    pub thrust: f64,
-    pub turn: f32,
-}
-
-impl Push {
-    /// The keys of a move vector (x to the left, z ahead).
-    pub fn of_keys(x: f32, z: f32) -> Self {
-        let thrust = if z > 0.0 {
-            THRUST
-        } else if z < 0.0 {
-            -BACK_THRUST
-        } else {
-            0.0
-        };
-        Self {
-            thrust,
-            turn: -x.clamp(-1.0, 1.0) * TURN,
-        }
-    }
 }
 
 /// What a boat lies in or on.
@@ -155,7 +132,7 @@ impl Hull<'_> {
         let medium = self.medium(blocks, feet, false);
         match (medium.surface, self.buoyant) {
             (Some(surface), Some(buoyant)) => {
-                let under = ((surface - feet.y) / self.height).clamp(0.0, 1.0);
+                let under = ((surface - WATERLINE - feet.y) / self.height).clamp(0.0, 1.0);
                 let gravity = if buoyant.gravity { GRAVITY } else { 0.0 };
                 (speed - gravity + under * LIFT * buoyant.base_buoyancy) * WATER_DRAG
             }
@@ -182,21 +159,59 @@ impl Hull<'_> {
         (to, moved.moved)
     }
 
-    /// One tick of the server's own simulation under `push`.
-    pub fn step(&self, blocks: &impl LayeredBlocks, from: Motion, push: Push) -> Motion {
+    /// One input of a rowed boat that turns by `turning` degrees: its motion
+    /// and its turning after it.
+    pub fn row(
+        &self,
+        blocks: &impl LayeredBlocks,
+        from: Motion,
+        turning: f64,
+        keys: Keys,
+        stroke: bool,
+    ) -> (Motion, f64) {
+        let drag = self.medium(blocks, from.feet, from.on_ground).glide;
+        let mut course = Course {
+            velocity: [from.velocity.x, from.velocity.z],
+            yaw: f64::from(from.yaw),
+            turning,
+        };
+        course.row(drag, keys, stroke);
+        let [x, z] = course.velocity;
+        let mut across = DVec3::new(x, 0.0, z);
+        if keys == Keys::NONE && across.length_squared() < STILL * STILL {
+            across = DVec3::ZERO;
+        }
+        let mut from = from;
+        if course.turning.abs() < STILL {
+            course.turning = 0.0;
+        } else {
+            from.yaw = course.yaw.rem_euclid(360.0) as f32;
+        }
+        let to = self.go(blocks, from, across);
+        (to, course.turning)
+    }
+
+    /// One tick of a boat nobody rows.
+    pub fn drift(&self, blocks: &impl LayeredBlocks, from: Motion) -> Motion {
         let glide = self.medium(blocks, from.feet, from.on_ground).glide;
-        let yaw = from.yaw + push.turn;
-        let ahead = bow(yaw) * push.thrust;
-        let by = DVec3::new(
-            settle(from.velocity.x * glide + ahead.x),
-            from.velocity.y,
-            settle(from.velocity.z * glide + ahead.z),
+        let across = DVec3::new(
+            settle(from.velocity.x * glide),
+            0.0,
+            settle(from.velocity.z * glide),
         );
-        let (mut to, _) = self.slide(blocks, Motion { yaw, ..from }, by);
+        self.go(blocks, from, across)
+    }
+
+    /// Go `across` while it falls or floats as it did.
+    fn go(&self, blocks: &impl LayeredBlocks, from: Motion, across: DVec3) -> Motion {
+        let (mut to, _) = self.slide(blocks, from, across.with_y(from.velocity.y));
         to.velocity.y = self.sink(blocks, to.feet, to.velocity.y);
         to
     }
 }
+
+/// Blocks or degrees an input under which a boat is at rest.
+const STILL: f64 = 1.0e-5;
 
 /// A crawl too slow to see is none.
 fn settle(speed: f64) -> f64 {

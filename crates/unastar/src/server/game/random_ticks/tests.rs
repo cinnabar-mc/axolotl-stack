@@ -547,34 +547,39 @@ impl RngCore for Counting {
     }
 }
 
-/// The bare fields of `technical/random_ticks.json`, which dry by one a random
-/// tick: 1,000 ticks at speed 40 with the chunk's highest block in ten sub-chunks,
-/// on the lowest and on the sixth. BDS drew as many ticks as [`picks`] says, spread
-/// evenly over the height.
+/// Bare farmland dries by one a random tick: what a field of 256 lost in ten
+/// times 100 ticks at speed 40, by the height of its chunk's highest block, is
+/// BDS's within the noise of two sessions.
 #[test]
 fn a_chunk_gets_as_many_random_ticks_as_on_bds() {
-    const SPEED: f64 = 40.0;
-    let path = format!(
-        "{}/../unastar-data/data/measured/technical/random_ticks.json",
-        env!("CARGO_MANIFEST_DIR")
-    );
-    let file: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
-    let cases = file["cases"].as_object().unwrap();
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../../../unastar-data/data/measured/technical/random_ticks.json"
+    ))
+    .unwrap();
+    let cases = fixture["cases"].as_object().unwrap();
     assert_eq!(cases.len(), 12);
     for (name, case) in cases {
-        let top = name.strip_prefix("top").unwrap().split('_').next().unwrap();
-        let sections = top.parse::<u32>().unwrap() + 1;
-        // Both runs: what they share and what each has alone.
-        let lost = |rows: &Value| -> f64 {
-            let rows = rows.as_array().unwrap().iter();
-            rows.map(|row| row[2][0].as_f64().unwrap()).sum()
-        };
-        let runs = case["only"].as_array().unwrap();
-        let measured = lost(&case["rows"]) + runs.iter().map(lost).sum::<f64>() / 2.0;
-        let share = 256.0 / (4096.0 * f64::from(sections));
-        let ours = 1000.0 * SPEED * f64::from(super::picks(sections)) * share;
-        let off = (measured / ours - 1.0).abs();
-        assert!(off < 0.04, "{name}: BDS {measured}, ours {ours}");
+        let top: u32 = name
+            .trim_start_matches("top")
+            .split('_')
+            .next()
+            .unwrap()
+            .parse()
+            .unwrap();
+        let sections = top + 1;
+        // Per tick and block at speed 1.
+        let rate = f64::from(super::picks(sections)) / f64::from(sections * 4096);
+        let ours = rate * 40.0 * 100.0 * 256.0;
+        for session in 0..2 {
+            let rows = case["rows"].as_array().unwrap().iter();
+            let rows = rows.chain(case["only"][session].as_array().unwrap());
+            let lost: Vec<f64> = rows.map(|row| row[2][0].as_f64().unwrap()).collect();
+            assert_eq!(lost.len(), 10, "{name}");
+            let mean = lost.iter().sum::<f64>() / 10.0;
+            // Four standard errors of the mean of ten counts.
+            let noise = 4.0 * (ours / 10.0).sqrt();
+            assert!((mean - ours).abs() < noise, "{name}: {mean} for {ours}");
+        }
     }
 }
 
