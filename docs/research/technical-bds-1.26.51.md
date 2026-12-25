@@ -320,6 +320,8 @@ answer to a request]:
 - An offer holds `buyA`, `buyB`, `sell` (item compounds with `Damage` 32767 for what is bought), `buyCountA` and `buyCountB` (the price
   of the pack), `demand`, `maxUses`, `netId`, both price multipliers, `rewardExp`, `tier`, `traderExp`, `uses`. `TierExpRequirements`
   stands beside them. `buyA.Count` is the price now.
+- **BDS sells the offers of tiers the villager has not reached** [`locked_offers`: a fresh fletcher, asked for seven offers of all five tiers and paid in full, sold every
+  one, two sessions]. Only the client's screen locks them. The trades count for its experience: the next screen shows tier 2.
 - Uses count up at once (1, 6, 16); at 16 of 16 the offer is refused (`Invalidcraftresult`). The tier the screen shows follows the
   trader's experience: 0 up to 5 trades of 2, 1 from 10 points on, 2 from 70.
 - **After a restock** uses are 0 and `demand` is the uses less what was left (16 of 16: 16; 2 of 12: 0, never below).
