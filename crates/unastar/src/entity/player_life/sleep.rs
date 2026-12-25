@@ -115,6 +115,7 @@ use crate::registry::collision::Aabb;
 use crate::server::game::MovementEvents;
 use crate::server::game::block_update::world_changed;
 use crate::server::game::blocks::write_block;
+use crate::server::game::nature::zones;
 use crate::server::game::placement::{Horizontal, placed_boxes};
 use crate::server::game::respawn_anchor::anchor_blast;
 use crate::server::game::roster::{OnlineRoster, SleepingPlayers};
@@ -498,7 +499,10 @@ pub fn used(world: &mut World, player: Entity, pos: IVec3) -> Option<bool> {
         bed = any_bed_at(world, pos)?;
     }
     let position = world.get::<Position>(player)?.0;
-    if !in_reach(position - DVec3::Y * PLAYER_EYE_HEIGHT, bed) {
+    // A bed beyond a border block would be a way over it: ours, not measured.
+    if !in_reach(position - DVec3::Y * PLAYER_EYE_HEIGHT, bed)
+        || zones::walled_off(world, player, position, bed.head.as_dvec3())
+    {
         send(world, player, bed_message("tooFar"));
         // No violation: a client may click a bed 3 to 5 blocks away.
         return Some(false);
@@ -739,7 +743,7 @@ pub(crate) fn bed_foot(world: &World, head: IVec3) -> Option<IVec3> {
 /// at, as a player does.
 pub(crate) fn beside_bed(world: &World, head: IVec3) -> Option<IVec3> {
     let bed = bed_with_head(world, head)?;
-    Some(stand_up(world, head, bed.direction, head.as_dvec3()))
+    Some(stand_up(world, head, bed.direction, head.as_dvec3(), false))
 }
 
 /// The spots a sleeper may stand up at, in the order they are tried, as
@@ -770,8 +774,15 @@ const STAND_UP: [(i32, i32, i32); 12] = [
 /// the bed's direction, or the other one when the sleeper came from there
 /// (BDS 1.26.51: from the west of an east-facing bed or from in line with
 /// it the south side, from the north of it the north side; a bed lying
-/// south, from the west its west side, from the east its east side).
-fn stand_up(world: &World, head: IVec3, direction: Horizontal, entered: DVec3) -> IVec3 {
+/// south, from the west its west side, from the east its east side). Unless it `crosses`
+/// border blocks, none on or beyond one.
+fn stand_up(
+    world: &World,
+    head: IVec3,
+    direction: Horizontal,
+    entered: DVec3,
+    crosses: bool,
+) -> IVec3 {
     let right = direction.clockwise();
     let centre = head.as_dvec3() + DVec3::new(0.5, 0.0, 0.5);
     let side = if (entered - centre).dot(right.step().as_dvec3()) < 0.0 {
@@ -796,6 +807,7 @@ fn stand_up(world: &World, head: IVec3, direction: Horizontal, entered: DVec3) -
             solid(spot - IVec3::Y) == Some(true)
                 && solid(spot) == Some(false)
                 && solid(spot + IVec3::Y) == Some(false)
+                && (crosses || !zones::border_between(world, (head.x, head.z), (spot.x, spot.z)))
         })
         .unwrap_or(head)
 }
@@ -886,7 +898,8 @@ fn standing_eye(world: &World, player: Entity, head: IVec3) -> DVec3 {
         });
     let bed = any_bed_at(world, head).filter(|bed| bed.head == head);
     let spot = bed.map_or(head, |bed| {
-        stand_up(world, bed.head, bed.direction, entered)
+        let crosses = zones::crosses_borders(world, player);
+        stand_up(world, bed.head, bed.direction, entered, crosses)
     });
     spot.as_dvec3() + DVec3::new(0.5, WAKE_RISE + PLAYER_EYE_HEIGHT, 0.5)
 }

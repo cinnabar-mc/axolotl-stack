@@ -1339,3 +1339,41 @@ fn a_teleport_wakes_a_sleeper_and_places_it() {
         assert!(eye.distance(target) < 1.0e-6, "{name}: {eye}");
     }
 }
+
+/// A bed is no way over a border block: nobody lies down in one beyond it, nor stands up
+/// on or beyond one beside it.
+#[test]
+fn nobody_gets_over_a_border_block_by_a_bed() {
+    let fixture = fixture();
+    let click = fixture.click("sleeping", 212);
+    let head = ivec(fixture_head());
+    let stands_up = |walls: &[IVec3]| {
+        let mut room = Bedroom::asleep(&fixture, click);
+        for wall in walls {
+            let under = wall.with_y(-62);
+            room.replay.set(under, "minecraft:border_block");
+        }
+        room.leave_bed();
+        assert!(!room.sleeping());
+        let player = room.replay.player;
+        let at = room.world().get::<Position>(player).unwrap().0;
+        at.floor().as_ivec3().with_y(head.y)
+    };
+    let free = stands_up(&[]);
+    let held = stands_up(&[free]);
+    assert_ne!(held, free);
+    // All around it stays on the bed.
+    let around: Vec<IVec3> = (-3..=3)
+        .flat_map(|x| (-3..=3).map(move |z| IVec3::new(x, 0, z)))
+        .filter(|&by| by != IVec3::ZERO)
+        .map(|by| head + by)
+        .collect();
+    assert_eq!(stands_up(&around), head);
+
+    let mut room = Bedroom::new(&fixture);
+    room.set_up(click);
+    room.replay.set(head.with_y(-62), "minecraft:border_block");
+    room.click(ivec(click.clicked));
+    room.replay.tick();
+    assert!(!room.sleeping(), "the bed is on the other side");
+}
