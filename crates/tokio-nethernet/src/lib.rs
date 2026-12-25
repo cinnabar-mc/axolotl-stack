@@ -34,6 +34,8 @@
 //! See the `client` and `listener` examples for real HTTP endpoint connections.
 
 pub mod dialer;
+#[cfg(any(feature = "discovery", feature = "endpoint"))]
+mod dual_stack;
 pub mod error;
 pub mod framing;
 pub mod identity;

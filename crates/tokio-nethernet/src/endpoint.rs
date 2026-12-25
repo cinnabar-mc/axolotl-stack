@@ -2,6 +2,8 @@
 //! Offers and complete SDP answers use one HTTP round trip; trickle ICE is disabled.
 //! Optional credential providers are called per negotiation, as in upstream.
 
+mod peers;
+
 use crate::signaling::{
     Credentials, Signal, SignalErrorCode, SignalType, Signaling, SignalingChannel,
 };
@@ -12,6 +14,7 @@ use http_body_util::{BodyExt, Full};
 use hyper::body::{Body, Incoming};
 use hyper_util::rt::{TokioIo, TokioTimer};
 use parking_lot::{Mutex, RwLock};
+use peers::{PeerConnection, Peers};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
@@ -47,6 +50,8 @@ const MAX_SUBSCRIBERS: usize = 64;
 const MAX_PENDING: usize = 1024;
 const MAX_HTTP_CONNECTIONS: usize = 1024;
 const MAX_NETWORK_ID_BYTES: usize = 256;
+/// A quarter of the negotiations a listener has room for by default.
+const MAX_OFFERS_PER_ADDRESS: usize = 16;
 
 /// Supplies current credentials for each ICE negotiation, without a refresh timer.
 /// Source: endpoint/client.go:ClientConfig.Credentials and handler.go:HandlerConfig.Credentials.
@@ -346,6 +351,9 @@ pub struct HandlerConfig {
     pub credentials: Option<Arc<dyn CredentialProvider>>,
     pub network_id: String,
     pub disable_pong_data: bool,
+    /// Offers one address (an IPv6 /64) may make in 30 s to a handler that serves by
+    /// itself; more are answered 429. Local resource policy.
+    pub max_offers_per_address: usize,
 }
 
 impl Default for HandlerConfig {
@@ -355,6 +363,7 @@ impl Default for HandlerConfig {
             credentials: None,
             network_id: String::new(),
             disable_pong_data: false,
+            max_offers_per_address: MAX_OFFERS_PER_ADDRESS,
         }
     }
 }
@@ -381,6 +390,15 @@ impl HandlerConfig {
 
     pub async fn serve(self, address: impl ToSocketAddrs) -> anyhow::Result<Arc<Handler>> {
         let listener = TcpListener::bind(address).await?;
+        let handler = self.build();
+        handler.start_server(listener, None)?;
+        Ok(handler)
+    }
+
+    /// [`serve`](Self::serve) at one address; `[::]` takes IPv4 peers as well, on every
+    /// system.
+    pub async fn serve_at(self, address: SocketAddr) -> anyhow::Result<Arc<Handler>> {
+        let listener = crate::dual_stack::tcp(address)?;
         let handler = self.build();
         handler.start_server(listener, None)?;
         Ok(handler)
@@ -480,25 +498,27 @@ impl Handler {
     ) -> anyhow::Result<()> {
         *self.address.write() = Some(listener.local_addr()?);
         let weak = Arc::downgrade(self);
+        let peers = Peers::new(self.config.max_offers_per_address);
         let task = tokio::spawn(async move {
             let mut connections = JoinSet::new();
             loop {
                 tokio::select! {
                     result = listener.accept() => {
-                        let Ok((stream, _)) = result else {
+                        let Ok((stream, address)) = result else {
                             if let Some(handler) = weak.upgrade() { handler.shutdown.send_replace(true); }
                             break;
                         };
                         if connections.len() >= MAX_HTTP_CONNECTIONS { continue; }
+                        let Some(peer) = peers.connect(address.ip()) else { continue };
                         let handler = weak.clone();
                         let tls = tls.clone();
                         connections.spawn(async move {
                             if let Some(tls) = tls {
                                 if let Ok(Ok(stream)) = tokio::time::timeout(READ_TIMEOUT, tls.accept(stream)).await {
-                                    serve_connection(stream, handler).await;
+                                    serve_connection(stream, handler, &peer).await;
                                 }
                             } else {
-                                serve_connection(stream, handler).await;
+                                serve_connection(stream, handler, &peer).await;
                             }
                         });
                     }
@@ -644,7 +664,7 @@ impl Handler {
     }
 }
 
-async fn serve_connection<T>(stream: T, handler: std::sync::Weak<Handler>)
+async fn serve_connection<T>(stream: T, handler: std::sync::Weak<Handler>, peer: &PeerConnection)
 where
     T: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
 {
@@ -652,6 +672,9 @@ where
         let handler = handler.upgrade();
         async move {
             Ok::<_, Infallible>(match handler {
+                Some(_) if request.method() == Method::POST && !peer.may_offer() => {
+                    text_response(StatusCode::TOO_MANY_REQUESTS, "Too many offers")
+                }
                 Some(handler) => handler.handle_request(request).await,
                 None => text_response(StatusCode::SERVICE_UNAVAILABLE, "Service unavailable"),
             })
@@ -1055,6 +1078,28 @@ mod tests {
             "v=0\r\ns=-\r\n"
         );
         assert!(handler.pending.lock().is_empty());
+    }
+
+    /// The offers of one address are counted whatever connection they come over, before
+    /// the listener hears of them; asking for the status stays free.
+    #[tokio::test]
+    async fn one_address_has_a_number_of_offers() {
+        let config = HandlerConfig {
+            max_offers_per_address: 2,
+            ..HandlerConfig::default()
+        };
+        let handler = config
+            .serve_at("127.0.0.1:0".parse().unwrap())
+            .await
+            .unwrap();
+        let url = format!("http://{}/v1/join", handler.local_addr().unwrap());
+        let client = reqwest::Client::new();
+        let offer = || client.post(format!("{url}/1")).body("offer").send();
+        // Nobody listens for offers here: that is what the first two are told.
+        assert_eq!(offer().await.unwrap().status(), 500);
+        assert_eq!(offer().await.unwrap().status(), 500);
+        assert_eq!(offer().await.unwrap().status(), 429);
+        assert_eq!(client.get(&url).send().await.unwrap().status(), 200);
     }
 
     /// go-nethernet endpoint/client_test.go:TestHandlerRejectsOversizedSDPOffer.

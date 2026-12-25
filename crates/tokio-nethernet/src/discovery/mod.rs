@@ -206,6 +206,7 @@ pub struct DiscoveryListener {
 
 impl DiscoveryListener {
     /// Bind to the specified address for LAN discovery.
+    /// `[::]` takes IPv4 peers as well, on every system.
     pub async fn bind(
         addr: &str,
         mut config: DiscoveryListenerConfig,
@@ -219,7 +220,10 @@ impl DiscoveryListener {
                 "broadcast interval must be nonzero",
             ));
         }
-        let socket = Arc::new(UdpSocket::bind(addr).await?);
+        let socket = Arc::new(match addr.parse() {
+            Ok(addr) => crate::dual_stack::udp(addr)?,
+            Err(_) => UdpSocket::bind(addr).await?,
+        });
         socket.set_broadcast(true)?;
 
         let (signal_tx, signal_rx) = mpsc::channel(128);
