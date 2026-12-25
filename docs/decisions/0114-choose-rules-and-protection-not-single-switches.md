@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-12-24
 decision-makers: [project owner]
 ---
@@ -44,6 +44,14 @@ exceptions = []           # glitches to treat differently, e.g. ["allow:piston_d
 | unastar | `bedrock` + `standard` |
 | java | `java` + `vanilla` |
 | unastar+java | `java` + `standard` |
+
+**One edition at a time, with single rules borrowed.** Two complete rule sets cannot hold in one world: the same hit, piston
+or crop has one outcome. So `rules` names the base, and later single Java rules can be laid over it by name in the same list
+(`exceptions = ["java:attack_cooldown"]`). The setting belongs to a world, not to the program, so a server with several worlds
+can run a Bedrock one and a Java one side by side.
+
+**Rules are not the protocol.** Which game a client comes from decides how packets are translated, never what happens in the
+world. If Java clients can join one day, they play by the rules of the world they are in.
 
 **One register.** Every glitch and every check of the anticheat is one entry in one table in the code: a name, what it does,
 its evidence, and the lowest tier that closes it. Code asks the register (`world.allows(Glitch::PistonDuplication)`) and never
