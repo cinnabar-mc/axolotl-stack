@@ -9,8 +9,8 @@
 //! adult (love mode), then the `minecraft:interact` rows. The first that
 //! applies uses the held item (one is consumed outside creative) and makes
 //! the mob [`Persistent`]; when none does, or with an empty hand, the player
-//! mounts the mob if it can (`entity::riding::requests`). [`use_spawn_egg_on_block`] is the block-face
-//! spawn egg path.
+//! mounts the mob if it can (`entity::riding::requests`).
+//! [`use_spawn_egg_on_block`] is the block-face spawn egg path.
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};

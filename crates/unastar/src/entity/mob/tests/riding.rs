@@ -17,7 +17,9 @@ use crate::entity::mob::components::{
 use crate::entity::mob::persistence::{encode_for_tests, restore_mob};
 use crate::entity::mob::state::Dead;
 use crate::entity::mob::*;
-use crate::entity::riding::{Boarding, Refusal, can_ride, mount, mount_of, riders_of};
+use crate::entity::riding::{
+    Boarding, Leave, Refusal, can_ride, dismount, mount, mount_of, riders_of,
+};
 use crate::item::enchant::durability_damage;
 use crate::server::game::item_use::{ItemUseQueue, UseRequest};
 use crate::world::rules::Difficulty;
@@ -190,6 +192,7 @@ fn mounts_take_their_rider_to_its_target() {
         "minecraft:zombie<minecraft:as_adult>",
         "minecraft:husk<minecraft:as_adult>",
         "minecraft:zombie_pigman<spawn_adult>",
+        "minecraft:zombie_villager_v2",
         CHICKEN,
         "minecraft:cow",
         "minecraft:mooshroom",
@@ -478,6 +481,34 @@ fn ridden_pig(a: &mut Arena) -> Entity {
     let player = a.player;
     assert_eq!(mount_of(a.world(), player), Some(pig));
     pig
+}
+
+/// The saddle shows, and shears take it off again, but not from under a
+/// rider.
+#[test]
+fn shears_unsaddle_a_pig_nobody_rides() {
+    let mut a = floor(23, Difficulty::Peaceful, GameMode::Survival);
+    let pig = ridden_pig(&mut a);
+    let saddled = |a: &mut Arena| {
+        let flags = a.world().get::<ActorFlags>(pig).unwrap();
+        flags.get(actor_flags::SADDLED).unwrap()
+    };
+    a.hold("minecraft:shears", 1);
+    a.interact(pig);
+    a.ticks(2);
+    assert!(saddled(&mut a), "ridden");
+    let player = a.player;
+    dismount(a.world(), player, Leave::Asked);
+    a.interact(pig);
+    let drops = a.take_drops();
+    a.ticks(2);
+    assert!(!saddled(&mut a));
+    let world = a.world();
+    assert_eq!(can_ride(world, player, pig), Err(Refusal::Family));
+    assert!(
+        drops.contains(&("minecraft:saddle".to_owned(), 1)),
+        "{drops:?}"
+    );
 }
 
 fn look(a: &mut Arena, yaw: f32) {

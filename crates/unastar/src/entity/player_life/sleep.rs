@@ -443,6 +443,7 @@ pub fn sleeping_eye(head: IVec3) -> DVec3 {
 
 /// `player` falls asleep in `bed` (see the module docs).
 fn lie_down(world: &mut World, player: Entity, bed: Bed) {
+    crate::entity::riding::dismount(world, player, crate::entity::riding::Leave::Moved);
     let Some(entered) = world.get::<Position>(player).map(|position| position.0) else {
         return;
     };
