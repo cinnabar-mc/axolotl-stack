@@ -1281,6 +1281,10 @@ fn apply(world: &mut World, entity: Entity, output: Output, deferred: &mut Defer
     }
     if let Some(resting) = effects.resting {
         set_flag(&mut mob, actor_flags::RESTING, resting);
+        if !resting {
+            roost::takes_off(world, entity);
+            mob = world.entity_mut(entity);
+        }
     }
     for &(flag, on) in &effects.flags {
         set_flag(&mut mob, flag, on);
@@ -1480,6 +1484,7 @@ fn apply(world: &mut World, entity: Entity, output: Output, deferred: &mut Defer
         };
     }
     if let Some(offers) = effects.offers {
+        flower::show(world, entity, offers.is_some());
         let mut mob = world.entity_mut(entity);
         match offers {
             Some(other) => mob.insert(flower::Offers(other)),

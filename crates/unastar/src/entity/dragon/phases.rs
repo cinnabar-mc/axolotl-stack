@@ -732,8 +732,21 @@ fn die(world: &mut World, dragon: Entity, state: &mut Dragon, feet: DVec3) {
     state.phase = if state.killed {
         Phase::Fading(0)
     } else {
-        // BDS tells it twice.
+        let killer = world
+            .get::<crate::entity::mob::state::LastHurt>(dragon)
+            .and_then(|hurt| {
+                hurt.attacker
+                    .filter(|_| hurt.by_player)
+                    .zip(Some(hurt.cause))
+            });
+        // BDS tells it twice, and the killer of both.
+        if let Some((player, cause)) = killer {
+            crate::server::game::telemetry::killed(world, player, dragon, cause);
+        }
         send_actor_event(world, dragon, EnumsActorEvent::Death, 0);
+        if let Some((player, _)) = killer {
+            crate::server::game::telemetry::boss_killed(world, player, dragon);
+        }
         set_health(world, dragon, LAST_HEALTH);
         // It warns the nearest player at once.
         let target = prey(world, feet, PLAYER_RANGE).map(|(player, _)| player);

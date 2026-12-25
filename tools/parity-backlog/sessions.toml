@@ -331,12 +331,14 @@ gaps = ["^commands:.*not (measured|captured)"]
 [[session]]
 id = "N1"
 title = "Packets nobody has triggered"
-work = 3
+work = 1
 ask = [
+  "^protocol:(ActorPickRequest|ClientMovementPredictionSync|CurrentStructureFeature|Interact|MapCreateLockedCopy|PlayerAction|SimpleEvent|UpdateClientOptions)Packet \\|",
+  "^commands:(ride|replaceitem|wsserver) \\|", "stops passing on the actions of a client", "BDS passes on nothing else a client sends", "a client's own sounds are dropped",
   "choice that does not exist", "no recorded client chose", "area with preload loads is told", "waits 200 ticks at most",
   "whose point a bed set gets",
 ]
-gaps = ["^protocol:(SimpleEvent|UpdateClientOptions|ClientMovementPredictionSync|MapCreateLockedCopy)Packet"]
+gaps = ["^protocol:(BookEdit|SetScoreboardIdentity)Packet"]
 
 [[session]]
 id = "K1"

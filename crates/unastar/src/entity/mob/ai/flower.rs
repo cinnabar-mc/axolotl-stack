@@ -11,6 +11,7 @@
 //! actor event or flag of the protocol names it.
 
 use bevy_ecs::prelude::*;
+use jolyne::valentine::types::EnumsActorEvent;
 use rand::Rng;
 
 use unastar_rules::filter::Filter;
@@ -18,6 +19,7 @@ use unastar_rules::filter::Filter;
 use super::goals::GoalContext;
 use super::turns::next_turn;
 use crate::entity::components::Position;
+use crate::entity::mob::combat::send_actor_event;
 use crate::entity::mob::components::copper_golem::{OfferFlowerGoal, TakeFlowerGoal};
 use crate::entity::mob::constants::PICKUP_HEAD_TURN;
 use crate::entity::mob::events::MobFacts;
@@ -41,6 +43,20 @@ pub struct FlowerState {
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 #[component(storage = "SparseSet")]
 pub struct Offers(pub Entity);
+
+/// Tells the viewers of `mob` that it starts or ends to hold a flower out: BDS 1.26.51
+/// sends the start with the ticks of the goal, 400 for an iron golem.
+pub(crate) fn show(world: &World, mob: Entity, offers: bool) {
+    if offers {
+        let ticks = world
+            .get::<OfferFlowerGoal>(mob)
+            .map_or(0, |goal| goal.ticks);
+        let ticks = i32::try_from(ticks).unwrap_or(i32::MAX);
+        send_actor_event(world, mob, EnumsActorEvent::StartOfferFlower, ticks);
+    } else {
+        send_actor_event(world, mob, EnumsActorEvent::StopOfferFlower, 0);
+    }
+}
 
 fn passes(world: &World, mob: Entity, filter: Option<&Filter>) -> bool {
     filter.is_none_or(|filter| {

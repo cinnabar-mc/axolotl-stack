@@ -255,7 +255,7 @@ pub fn bed_message(key: &str) -> TextPacket {
     }))
 }
 
-pub(super) fn text_object(rawtext: serde_json::Value) -> TextPacket {
+pub(crate) fn text_object(rawtext: serde_json::Value) -> TextPacket {
     TextPacket {
         localize: false,
         body: TextPacketBody::MessageOnly(TextPacketPayloadMessageOnly {

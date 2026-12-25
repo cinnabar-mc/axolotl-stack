@@ -29,7 +29,7 @@ use unastar_data::actor_definitions::ActorDefinition;
 
 use crate::ecs::resources::TickCounter;
 use crate::entity::EntityRandom;
-use crate::entity::components::Position;
+use crate::entity::components::{Player, Position};
 use crate::entity::definition::DefinitionState;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::definition::properties::ActorProperties;
@@ -179,6 +179,11 @@ fn bear(world: &mut World, [a, b]: [Entity; 2], baby_id: &str, position: DVec3) 
         .map_or(0.0, |config| config.extra_baby_chance);
     let owner = pets::owner_for_baby(world, a, b);
     let feeders = trust::feeders(world, [a, b]);
+    // Who fed the mob that asked, or else its mate.
+    let breeder = [a, b]
+        .into_iter()
+        .find_map(|parent| world.get::<InLove>(parent)?.player)
+        .filter(|player| world.get::<Player>(*player).is_some());
     let extra = world.resource_mut::<EntityRandom>().0.r#gen::<f32>() < extra_baby_chance;
     for _ in 0..1 + usize::from(extra) {
         let [coat, marks] = [ActorComponent::Variant, ActorComponent::MarkVariant]
@@ -204,6 +209,16 @@ fn bear(world: &mut World, [a, b]: [Entity; 2], baby_id: &str, position: DVec3) 
         genetics::inherit(world, [a, b], baby);
         pets::inherit_colour(world, [a, b], baby);
         crate::entity::mob::mounts::stats::inherit(world, [a, b], baby);
+        if let Some(player) = breeder {
+            use jolyne::valentine::types::EnumsMinecraftEventingInteractionType as Interaction;
+            crate::entity::mob::interaction::leash::interaction_event(
+                world,
+                player,
+                a,
+                Interaction::Breeding,
+            );
+            crate::server::game::telemetry::born(world, player, baby);
+        }
         trust::born_to(world, baby, &feeders);
         crate::entity::mob::mounts::stats::inherit(world, [a, b], baby);
     }

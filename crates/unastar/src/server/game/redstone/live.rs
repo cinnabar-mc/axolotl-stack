@@ -724,8 +724,33 @@ pub(crate) fn press_plates(world: &mut World) {
 /// A plate, string or hook actors changed: stored and announced, with the
 /// block updates of a change (not of a placement).
 fn changed_by_actors(world: &mut World, pos: IVec3, state: u32) {
+    let before = world.block_at(pos);
     crate::server::game::blocks::write_block(world, pos, state, false);
+    if let Some(sound) = before.and_then(|before| plate_sound(world, before, state)) {
+        let at = pos.as_dvec3() + glam::DVec3::new(0.5, 0.1, 0.5);
+        let data = crate::server::game::types::block_network_ids(world).to_wire(state);
+        crate::entity::mob::net::sound::play_level_sound(world, None, at, sound, data as i32);
+    }
     crate::server::game::block_update::world_changed(world, pos, false);
+}
+
+/// The sound of a pressure plate that goes from `before` to `after`. BDS 1.26.51 sends
+/// the click of one that is pressed; that of one let go is provisional, and that a
+/// weighted plate clicks for its first and last actor only.
+fn plate_sound(world: &World, before: u32, after: u32) -> Option<&'static str> {
+    let block = world.registry().get_by_runtime_id(after)?;
+    if !block.string_id.ends_with("_pressure_plate") {
+        return None;
+    }
+    let signal = |state| match block.state_value(state, "redstone_signal") {
+        Some(crate::registry::block::StateValue::Int(signal)) => signal,
+        _ => 0,
+    };
+    match (signal(before) > 0, signal(after) > 0) {
+        (false, true) => Some("pressure_plate.click_on"),
+        (true, false) => Some("pressure_plate.click_off"),
+        _ => None,
+    }
 }
 
 /// Ticks from a player cutting string to its hooks letting go of the line

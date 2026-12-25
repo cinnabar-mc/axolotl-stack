@@ -18,6 +18,7 @@ use super::begin;
 use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::{ActiveEffect, EffectType, Effects, Player, Position, Rotation};
 use crate::entity::mob::village::settlement::Villages;
+use crate::server::game::telemetry::definition_event;
 
 /// How long Raid Omen lasts.
 pub const RAID_OMEN_TICKS: u32 = 600;
@@ -79,6 +80,7 @@ pub fn tick_omens(
         match turn {
             Turn::Looms => {
                 hear_omen(world, player, "apply_effect.bad_omen");
+                definition_event(world, player, "minecraft:gain_raid_omen");
                 crate::entity::effects::take(world, player, bad);
                 let omen = ActiveEffect::new(0, RAID_OMEN_TICKS);
                 if crate::entity::effects::give(world, player, raid, omen).is_some() {
@@ -88,12 +90,16 @@ pub fn tick_omens(
             Turn::Left(ticks) => {
                 if world.get::<Looming>(player).is_none() {
                     hear_omen(world, player, "apply_effect.raid_omen");
+                    definition_event(world, player, "minecraft:clear_add_raid_omen");
                 }
                 world.entity_mut(player).insert(Looming(ticks));
             }
             Turn::Gone(ran_out) => {
                 world.entity_mut(player).remove::<Looming>();
                 if ran_out {
+                    // BDS sends the second two ticks after the first.
+                    definition_event(world, player, "minecraft:trigger_raid");
+                    definition_event(world, player, "minecraft:remove_raid_trigger");
                     begin(world, feet.floor().as_ivec3());
                 }
             }

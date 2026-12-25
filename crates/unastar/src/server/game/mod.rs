@@ -28,6 +28,7 @@ mod conservation;
 pub(crate) mod containers;
 mod content;
 pub(crate) mod copper;
+mod crackle;
 pub(crate) mod creaking_heart;
 pub(crate) mod current_structure;
 mod dragon_egg;
@@ -1065,6 +1066,7 @@ impl GameServer {
                 containers::begin_tick,
                 utility::begin_tick,
                 chunk_work::tick_chunks,
+                crackle::crackle,
             )
                 .chain()
                 .after(PacketApplySet)
@@ -1426,6 +1428,11 @@ impl GameServer {
             crate::entity::spawning::wanderer::send_traders
                 .in_set(EntityLogicSet)
                 .after(crate::entity::spawning::insomnia::spawn_phantoms),
+        );
+        ecs.schedule_mut().add_systems(
+            crate::entity::mob::net::flair::glitter
+                .in_set(EntityLogicSet)
+                .after(crate::entity::spawning::natural_spawning),
         );
         ecs.schedule_mut().add_systems(
             crate::entity::spawning::spawner::tick_spawners

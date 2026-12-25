@@ -13,11 +13,14 @@
 //! the player can touch the mob at all.
 
 use bevy_ecs::prelude::*;
-use jolyne::valentine::types::EnumsActorEvent;
+use jolyne::valentine::types::{
+    EnumsActorEvent, EnumsMinecraftEventingInteractionType as Interaction,
+};
 use rand::Rng;
 
 use super::fire_self_event;
-use super::interact::{broadcast_actor_event, feed_event, left_over, use_held_item};
+use super::interact::{broadcast_actor_event, fed_by, feed_event, left_over, use_held_item};
+use super::leash::interaction_event;
 use crate::entity::EntityRandom;
 use crate::entity::components::{ActiveEffect, Health};
 use crate::entity::effects::give_from_item;
@@ -79,6 +82,7 @@ pub(super) fn use_pet_item(
     {
         if worked {
             pets::tame(world, mob, player, taming.event.as_ref());
+            interaction_event(world, player, mob, Interaction::Taming);
         }
         return true;
     }
@@ -97,6 +101,7 @@ pub(super) fn use_pet_item(
     }
     if eaten {
         feed_event(world, mob, held);
+        fed_by(world, mob, player);
         use_held_item(world, player, None);
     }
     eaten
@@ -137,6 +142,7 @@ fn heal(world: &mut World, player: Entity, mob: Entity, held: &ItemStack) -> boo
         }
     }
     feed_event(world, mob, held);
+    fed_by(world, mob, player);
     let result = food.result.and_then(|result| left_over(world, &result));
     use_held_item(world, player, result);
     true
@@ -149,5 +155,6 @@ pub(super) fn command_pet(world: &mut World, player: Entity, mob: Entity) -> boo
     }
     let sit = world.get::<pets::Sitting>(mob).is_none();
     pets::set_sitting(world, mob, sit);
+    interaction_event(world, player, mob, Interaction::Commanding);
     true
 }

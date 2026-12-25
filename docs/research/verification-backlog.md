@@ -661,14 +661,22 @@ What `feat/blocks-rest` built after public references; every scene settles the `
 
 ### N1. Packets nobody has triggered
 
-- **Set up:** plain BDS, a client that can send any packet from JSON (see P1), one operator and one member; a second world with cheats off.
-- **Do:** `SimpleEvent` 1, 2 and 3 from each, in both worlds; `UpdateClientOptions` with each graphics mode and the profanity filter on, then a chat line with a filtered word; `ClientMovementPredictionSync` after a correction;
-  `SubClientLogin` with a second valid login; `SetPlayerInventoryOptions` and `SetPlayerFurnaceOptions` with other tabs, then with a tab of 99, and a rejoin; `ServerboundPackSettingChange` for a pack without settings;
-  `ClientCameraAimAssist` set and clear; `MapCreateLockedCopy` with the id of somebody else's map. Then with a real client: join an achievement world, get wood (`AwardAchievement`); play a jukebox (`RecordStarted`); a scoreboard with a
-  player that comes back under another name (`SetScoreboardIdentity`); a player whose point a bed set comes back; a world of several preloading areas joined at once and ten seconds after the start.
-- **Record:** every packet back, to the sender and to the other; the console; whether the connection stays.
-- **Settles:** nine `missing` and five `partial` rows of `protocol`.
-- **Client:** **lacks** the order that sends any packet.
+- **Set up:** nothing. `python tools/bds-sweep/protocol_probe.py open-rows OUT` starts plain BDS twice, about 12 minutes in all: an operator and a
+  member beside each other, then the member alone in a world without cheats. The client sends any packet now (`!packet HEX`); the questions are in
+  `tools/bds-sweep/scripts/open-rows-host.txt` and `open-rows-guest.txt`, one block each, and a test of `bds-extractor` reads every line of them.
+  Then `protocol_probe.py book OUT2`, for the six block updates of a book.
+- **It asks:** `SimpleEvent` 1, 2 and 3; `UpdateClientOptions` with each graphics mode and with the filter on, then a line with a word it catches;
+  the start of an item use; a sound, a bite, hearts and a death of the client's own; `MapCreateLockedCopy` of a map nobody has; a pack's setting;
+  inventory tabs of 2 and of 99; another player made an operator; survival picks of a cow 2 to 16 blocks away; an NPC looked at and opened; `/ride`
+  in each mode; `/replaceitem` on a horse, a donkey and a llama; a player with a score that leaves and comes back (`SetScoreboardIdentity`); 60
+  swings and 60 lines in a second; the name of the structure beside and in the pieces of an outpost and of trial chambers; `/wsserver` from the console
+  against a listener of ours; a loading screen nobody asked for.
+- **Record:** every packet back, to the sender and to the other; `websocket.json`; the console; whether the connection stays.
+- **Settles:** the `provisional` texts of 14 rows of `protocol` and of `ride`, `replaceitem` and `wsserver`, and three open rows (`BookEdit`,
+  `SetScoreboardIdentity`, `LegacyTelemetryEvent` in part).
+- **Not in it:** `ClientMovementPredictionSync` (its bytes are a whole body's attributes: from a recorded vanilla client), `SubClientLogin` (a second
+  signed login), a point that a bed set, preloading areas joined at once.
+- **Client:** can do it.
 
 ## Sessions that settle contraptions and glitches
 
@@ -763,7 +771,7 @@ than anybody can write down.
 
 | Piece | Sessions it opens |
 |---|---|
-| One client order that sends any packet from JSON, with its own runtime id filled in | P1, B7 |
+| Nothing more: the client sends any packet (`!packet HEX`, with ids and places filled in) | P1, B7, N1 |
 | A general `ItemStackRequest`, and memory of the open window's slots | I3, B4, M13, X4, the comparison |
 | A reader that turns N saved pads into a distribution, for BDS and for our generator | W1, W2, B5's trees |
 | Steering: `mount`, `dismount`, a predicted vehicle, a simulated mount | M10, the nautilus of M7 |

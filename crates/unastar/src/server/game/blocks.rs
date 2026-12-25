@@ -864,6 +864,7 @@ pub(crate) fn commit_block_event(world: &mut World, event: &ServerEvent) {
             let item = held.as_ref().map(|item| (item, *face));
             super::containers::placed(world, pos, item);
             super::block_actors::placed(world, *entity, pos, held.as_ref());
+            super::eggs::placed(world, pos);
             if let Some((other, _)) = upper {
                 super::block_actors::placed(world, *entity, other, held.as_ref());
             }
@@ -1559,6 +1560,7 @@ fn handle_block_click(
         placement.position.z,
     );
     if placement_upper(world, entity, target, placement.state).is_none() {
+        super::operator_blocks::tell_refused(world, entity, placement.state);
         click_corrections(world, entity, clicked_pos, data.face);
         return;
     }
