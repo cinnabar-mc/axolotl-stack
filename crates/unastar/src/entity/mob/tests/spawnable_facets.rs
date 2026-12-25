@@ -1912,6 +1912,8 @@ fn far_viewers_get_each_actors_moves_at_its_own_cadence() {
         (IRON_GOLEM, 5),
         (BLAZE, 5),
         (GHAST, 5),
+        ("minecraft:dolphin", 5),
+        ("minecraft:turtle", 5),
         (THROWN_TRIDENT, 3),
         (SMALL_FIREBALL, 3),
         (FIREBALL, 3),

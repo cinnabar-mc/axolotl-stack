@@ -332,16 +332,11 @@ fn a_hurt_squid_squirts_ink_and_flees() {
     }
 }
 
-/// `ageable`: a tadpole that grows up is a frog where frogs can spawn, and
-/// goes on living as a tadpole where they cannot.
+/// `ageable`, `transformation`: a tadpole that grows up is a frog.
 #[test]
 fn a_grown_tadpole_never_just_disappears() {
     let (mut a, tadpole) = in_pool(80, TADPOLE);
     let world = a.world();
-    let frogs = world
-        .resource::<MobRegistry>()
-        .get("minecraft:frog")
-        .is_some();
     let grow_up = world
         .get::<MobKind>(tadpole)
         .and_then(|kind| kind.0.events.event("ageable_grow_up"))
@@ -354,8 +349,7 @@ fn a_grown_tadpole_never_just_disappears() {
         .iter(world)
         .map(|kind| kind.0.identifier.to_string())
         .collect();
-    let expected = if frogs { "minecraft:frog" } else { TADPOLE };
-    assert_eq!(kinds, [expected]);
+    assert_eq!(kinds, ["minecraft:frog"]);
 }
 
 fn held(a: &mut Arena) -> ItemStack {
@@ -611,6 +605,10 @@ fn every_water_mob_has_a_working_spawn_egg() {
         ("minecraft:tadpole_spawn_egg", TADPOLE),
         ("minecraft:squid_spawn_egg", SQUID),
         ("minecraft:glow_squid_spawn_egg", GLOW_SQUID),
+        ("minecraft:dolphin_spawn_egg", "minecraft:dolphin"),
+        ("minecraft:axolotl_spawn_egg", "minecraft:axolotl"),
+        ("minecraft:turtle_spawn_egg", "minecraft:turtle"),
+        ("minecraft:frog_spawn_egg", "minecraft:frog"),
     ] {
         a.hold(egg, 1);
         let player = a.player;

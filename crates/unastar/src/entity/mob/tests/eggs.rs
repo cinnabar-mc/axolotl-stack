@@ -217,15 +217,23 @@ fn landing_on_eggs_may_break_one() {
     }
 }
 
-/// `stomp_turtle_egg`: a zombie walks to a clutch and stomps it; not with
-/// `mobGriefing` off, and not without the goal.
+/// `stomp_turtle_egg`: every zombie that has the goal walks to a clutch and
+/// stomps it; not with `mobGriefing` off, and not without the goal.
 #[test]
-fn a_zombie_seeks_and_stomps_a_clutch() {
-    for (griefing, seeks) in [(true, true), (false, true), (true, false)] {
+fn zombies_seek_and_stomp_a_clutch() {
+    for (stomper, griefing, seeks) in [
+        ("minecraft:zombie", true, true),
+        ("minecraft:husk", true, true),
+        ("minecraft:drowned", true, true),
+        ("minecraft:zombie_pigman", true, true),
+        ("minecraft:zombie_villager_v2", true, true),
+        ("minecraft:zombie", false, true),
+        ("minecraft:zombie", true, false),
+    ] {
         // Midnight: by day it would burn.
         let mut a = nest("minecraft:sand", "four_egg", 18_000);
         a.world().resource_mut::<GameRules>().mob_griefing = griefing;
-        let zombie = a.adult("minecraft:zombie", DVec3::new(6.5, SURFACE, 0.5));
+        let zombie = a.adult(stomper, DVec3::new(6.5, SURFACE, 0.5));
         a.world().entity_mut(zombie).remove::<RandomStrollGoal>();
         if !seeks {
             a.world().entity_mut(zombie).remove::<StompTurtleEggGoal>();
@@ -236,7 +244,7 @@ fn a_zombie_seeks_and_stomps_a_clutch() {
             a.ticks(1);
             clutch(&mut a).is_none()
         });
-        assert_eq!(gone, stomped, "griefing {griefing}, seeks {seeks}");
+        assert_eq!(gone, stomped, "{stomper}: {griefing}, {seeks}");
         if stomped {
             let heard = sounds(&mut a);
             assert!(heard.contains(&"block.turtle_egg.attack".to_owned()));

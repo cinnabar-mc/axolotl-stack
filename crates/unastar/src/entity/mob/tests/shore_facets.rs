@@ -394,6 +394,20 @@ fn a_dolphin_fights_back() {
     assert!(flag(&mut a, dolphin, actor_flags::ANGRY));
 }
 
+/// `hurt_by_target`: a turtle a survival player hits takes it as its target,
+/// though it has no attack.
+#[test]
+fn a_hit_turtle_remembers_who_hit_it() {
+    let mut a = dry_field(18, GameMode::Survival);
+    let turtle = calm_adult(&mut a, TURTLE, GROUND);
+    a.ticks(2);
+    punch(&mut a, turtle);
+    a.ticks(2);
+    let player = a.player;
+    let target = a.world().get::<AttackTarget>(turtle).map(|target| target.0);
+    assert_eq!(target, Some(player));
+}
+
 /// `loot`, `experience_reward`: over many kills by a player the dolphin
 /// drops fish and the turtle seagrass, the other two nothing, and each gives
 /// 1 to 3 experience.

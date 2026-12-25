@@ -863,6 +863,17 @@ used on a fish keeps its saved record in the item and gives the same fish back
 (`item_use::fish_bucket`). Schools, squids and flopping are not measured on BDS;
 `docs/research/mob-runtime-constants.md` lists the provisional values.
 
+The dolphin, axolotl, turtle and frog live on both sides of the shore. With
+`minecraft:movement.amphibious` a mob's paths lead over land and through water;
+the goals that look for water, land or a nest (`mob::ai::shore`) read a bounded
+number of blocks a tick. Out of water and rain `minecraft:drying_out_timer`
+(`mob::life::drying`) runs down. A turtle or frog that mates gets pregnant and
+lays eggs or spawn; `server::game::eggs` cracks, hatches and tramples them, and
+zombies seek turtle eggs out. The axolotl plays dead (`mob::ai::play_dead`), the
+frog eats small slimes and magma cubes (`mob::ai::frog`), the dolphin comes up
+for air, leaps and swims with players (`mob::ai::dolphin`). Their summons match
+BDS; none of what they do was swept, so their parity rows list it as provisional.
+
 The enderman (`sweep.py enderman --client-capture`, three rounds, distilled
 by `tools/bds-sweep/mob_fixture.py` into
 `src/entity/mob/ai/testdata/bds-1.26.51-enderman.json`;
