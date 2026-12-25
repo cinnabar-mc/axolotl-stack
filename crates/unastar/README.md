@@ -1455,7 +1455,8 @@ crash or a kill loses what changed since the last pass; what a crash can still
 tear apart is listed in [decision 0073](../../docs/decisions/0073-autosave-in-budgeted-passes.md). A write that fails stays in memory and
 is retried on the next pass; each cause is logged once until a pass succeeds.
 `/save hold` first writes what changed, `/save query` lists the files once that
-is done, and nothing writes to them until `/save resume`. Until then chunks with
+is done, and nothing changes them until `/save resume`, not even LevelDB's own
+background work, which is suspended meanwhile. Until then chunks with
 changes or mobs don't unload, and generated chunks nobody touched unload
 unsaved; players who leave are saved, to their own database. A
 warning every 5 minutes reminds of a hold, and it ends by itself, with an error
@@ -1782,6 +1783,15 @@ authored Bedrock chest/spawner placement through real provider close/reopen,
 negative coordinates, section filtering, stale-data removal and old BlazeDB
 versions. This is metadata retention, not a claim of implemented container
 interaction, loot rolling, mob spawning or interpretation of Java-only fields.
+
+## LevelDB after a full disk
+
+`src/storage/leveldb.rs` holds the world's and the players' LevelDB. After a
+failed write it closes and opens the database again before the next one, once the
+disk has room for that. LevelDB by itself would go on writing where its next start
+does not look, or refuse every write until a restart. Our changes to LevelDB are
+listed in `deps/bleveldb-sys/leveldb/NEWS`, the one to its Rust wrapper in
+`deps/bleveldb/README.md`.
 
 ## LevelDB / BDS SST interoperability
 

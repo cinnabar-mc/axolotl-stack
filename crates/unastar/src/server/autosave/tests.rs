@@ -89,6 +89,9 @@ struct TestWorld {
     gate: Mutex<Vec<GatedWrite>>,
     /// How many more writes land before the server is killed.
     lands_before_kill: Mutex<Option<usize>>,
+    /// The server asked for the files to be left alone, and how often it did.
+    held: AtomicBool,
+    holds: AtomicUsize,
     started: AtomicUsize,
     writing: Mutex<HashSet<(i32, i32)>>,
     /// Two writes of one column ran at once.
@@ -176,6 +179,25 @@ impl WorldProvider for TestWorld {
     }
 
     async fn flush(&self) -> StorageResult<()> {
+        Ok(())
+    }
+
+    /// Stalls and fails as writes do. A failed one may have had its effect.
+    async fn hold_files(&self) -> StorageResult<()> {
+        while self.stalled.load(Ordering::SeqCst) {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        self.held.store(true, Ordering::SeqCst);
+        self.holds.fetch_add(1, Ordering::SeqCst);
+        if self.refusing.load(Ordering::SeqCst) {
+            Err(StorageError::Database("disk full".into()))
+        } else {
+            Ok(())
+        }
+    }
+
+    async fn release_files(&self) -> StorageResult<()> {
+        self.held.store(false, Ordering::SeqCst);
         Ok(())
     }
 
@@ -482,28 +504,36 @@ fn a_crash_after_an_autosave_loses_nothing_saved_by_it() {
     });
 }
 
-/// BlazeDB finds a column only through its index, which a pass has to write.
+/// BlazeDB finds a column through its index, which a pass has to write. A
+/// power cut can leave that file empty: then the data file has to do.
 #[test]
 fn a_crash_after_an_autosave_loses_nothing_on_blazedb() {
     on_big_stack(|| async {
-        let directory = tempfile::tempdir().unwrap();
-        let open = || BlazeDBProvider::open(directory.path(), None).unwrap();
-        let crashed = open();
-        let mut live = Live::new(crashed.clone());
-        live.load_chunk(0, 0);
-        live.set_block(1, "diamond_block");
-        let placed = live.block(1);
-        live.pass().await;
-        drop(live);
+        for power_cut in [false, true] {
+            let directory = tempfile::tempdir().unwrap();
+            let open = || BlazeDBProvider::open(directory.path(), None).unwrap();
+            let crashed = open();
+            let mut live = Live::new(crashed.clone());
+            live.load_chunk(0, 0);
+            live.set_block(1, "diamond_block");
+            let placed = live.block(1);
+            live.pass().await;
+            drop(live);
+            let index = directory.path().join("index.dat");
+            assert!(std::fs::metadata(&index).unwrap().len() > 8, "one column");
+            if power_cut {
+                std::fs::write(&index, []).unwrap();
+            }
 
-        let reopened = open();
-        let mut live = Live::new(reopened.clone());
-        live.load_chunk(0, 0);
-        assert_eq!(live.block(1), placed);
-        drop(live);
-        // Only to let go of the files.
-        crashed.close().await.unwrap();
-        reopened.close().await.unwrap();
+            let reopened = open();
+            let mut live = Live::new(reopened.clone());
+            live.load_chunk(0, 0);
+            assert_eq!(live.block(1), placed, "power cut: {power_cut}");
+            drop(live);
+            // Only to let go of the files.
+            crashed.close().await.unwrap();
+            reopened.close().await.unwrap();
+        }
     });
 }
 
@@ -1598,6 +1628,146 @@ fn a_hold_waits_for_unload_writes_and_then_stops_them() {
         .await;
         live.tick_until("and is written", |_| store.block(17) == Some(placed))
             .await;
+    });
+}
+
+/// Holds the save and ticks until the files are ready to be copied.
+async fn hold(live: &mut Live) {
+    live.run("save hold");
+    live.tick_until("the files are ready", |live| {
+        live.console("save query").is_success()
+    })
+    .await;
+}
+
+/// While its files are held a database does not tidy up, so a hold that is
+/// never ended would make it grow and slow down until the server stops.
+#[test]
+fn every_way_out_of_a_hold_releases_the_files() {
+    on_big_stack(|| async {
+        let store = Arc::new(TestWorld::default());
+        let held = || store.held.load(Ordering::SeqCst);
+        let mut live = Live::new(store.clone());
+        hold(&mut live).await;
+        assert!(held(), "the files are ready only once they rest");
+        live.run("save resume");
+        live.tick_until("the resume releases them", |_| !held())
+            .await;
+
+        // Held again before the last hold was released.
+        hold(&mut live).await;
+        live.run("save resume");
+        live.run("save hold");
+        live.tick_until("the files are ready", |live| {
+            live.console("save query").is_success()
+        })
+        .await;
+        assert!(held());
+        // It ends by itself.
+        live.autosave().max_waiting = 0;
+        live.tick_until("its end releases them", |_| !held()).await;
+        live.autosave().max_waiting = MAX_WAITING_CHUNKS;
+        live.finish_pass().await;
+
+        // Resumed while the database still finishes its work.
+        store.stall(true);
+        live.run("save hold");
+        live.tick_until("the files come to rest", |live| {
+            let pass = &live.autosave().pass;
+            pass.as_ref().is_some_and(|pass| pass.stage == Stage::Rest)
+        })
+        .await;
+        live.run("save resume");
+        for _ in 0..5 {
+            live.tick().await;
+        }
+        let holds = store.holds.load(Ordering::SeqCst);
+        store.stall(false);
+        let undone = |live: &mut Live| {
+            store.holds.load(Ordering::SeqCst) > holds && live.autosave().writes == 0
+        };
+        live.tick_until("the files are held, too late", undone)
+            .await;
+        live.finish_pass().await;
+        live.tick_until("and released", |_| !held()).await;
+
+        // The database fails.
+        let holds = store.holds.load(Ordering::SeqCst);
+        store.refuse(true);
+        live.run("save hold");
+        live.tick_until("the hold fails and is undone", |live| {
+            let tried = store.holds.load(Ordering::SeqCst) > holds;
+            let ended = live.autosave().pass.is_none() && live.autosave().writes == 0;
+            tried && ended && !held()
+        })
+        .await;
+        assert!(!live.console("save query").is_success(), "not ready");
+        store.refuse(false);
+        live.tick_until("the hold is tried again", |live| {
+            live.console("save query").is_success()
+        })
+        .await;
+        assert!(held());
+
+        // The server stops. Its last writes are no longer part of the hold.
+        live.load_chunk(0, 0);
+        live.set_block(1, "diamond_block");
+        before_final_save(live.world()).await;
+        assert!(!held());
+        assert_eq!(live.server.save_all_chunks().await.failed, 0);
+    });
+}
+
+/// A backup copies the listed files while players load chunks, which makes
+/// LevelDB merge files and delete the old ones.
+#[test]
+fn a_leveldb_world_does_not_change_on_disk_during_a_hold() {
+    const COLUMNS: i32 = 64;
+    on_big_stack(|| async {
+        let directory = tempfile::tempdir().unwrap();
+        // Saved and merged by a clean stop, then two columns once more: the
+        // next start makes a table of them that spans all the others.
+        for columns in [(0..COLUMNS).collect(), vec![0, COLUMNS - 1]] {
+            let stops = columns.len() > 2;
+            let mut live = Live::on_disk(directory.path()).await;
+            for x in columns {
+                let chunk = live.load_chunk(x, 5);
+                live.touch(chunk);
+            }
+            live.pass().await;
+            if stops {
+                before_final_save(live.world()).await;
+                assert!(live.server.save_and_close_storage().await.is_clean());
+            }
+        }
+        let mut live = Live::on_disk(directory.path()).await;
+        hold(&mut live).await;
+        let files = || {
+            let database = std::fs::read_dir(directory.path().join("db")).unwrap();
+            let database = database.map(|entry| entry.unwrap().path());
+            let files = database.filter(|path| !path.ends_with("LOCK"));
+            files
+                .chain([directory.path().join("level.dat")])
+                .map(|path| (path.clone(), std::fs::read(path).unwrap()))
+                .collect::<BTreeMap<_, _>>()
+        };
+        let before = files();
+        let provider = live.world().resource::<ChunkManager>().provider().unwrap();
+        for _ in 0..3 {
+            for x in 0..COLUMNS {
+                let column = provider.load_column(ChunkPos::new(x, 5), 0).await;
+                assert!(column.unwrap().is_some());
+            }
+            for _ in 0..20 {
+                live.tick().await;
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+        assert!(files() == before, "a file changed");
+
+        // A stop during a hold waits for nothing.
+        before_final_save(live.world()).await;
+        assert!(live.server.save_and_close_storage().await.is_clean());
     });
 }
 

@@ -21,7 +21,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use async_trait::async_trait;
-use bleveldb::{ReadOptions, WriteBatch, WriteOptions};
+use bleveldb::{DB, ReadOptions, WriteBatch};
 use tokio::task;
 
 use super::provider::{StorageError, StorageResult};
@@ -53,7 +53,7 @@ fn join_error(error: task::JoinError) -> StorageError {
 impl LevelRecordStore for LevelDBWorldProvider {
     async fn load_level_records(&self) -> StorageResult<Vec<RawRecord>> {
         let db = self.database();
-        task::spawn_blocking(move || {
+        let load = |db: &DB| {
             let read = ReadOptions::new();
             let mut out = Vec::new();
             for key in records::SINGLE_KEYS {
@@ -77,9 +77,10 @@ impl LevelRecordStore for LevelDBWorldProvider {
             }
             out.sort();
             Ok(out)
-        })
-        .await
-        .map_err(join_error)?
+        };
+        task::spawn_blocking(move || db.read(load))
+            .await
+            .map_err(join_error)?
     }
 
     async fn save_level_records(
@@ -96,9 +97,7 @@ impl LevelRecordStore for LevelDBWorldProvider {
             for (key, value) in &puts {
                 batch.put(key, value);
             }
-            batch
-                .write(&db, &WriteOptions::new())
-                .map_err(StorageError::Database)
+            db.write(&batch)
         })
         .await
         .map_err(join_error)?

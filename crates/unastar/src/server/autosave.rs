@@ -33,8 +33,9 @@
 //!   last.
 //!
 //! `/save hold` ([`SaveState`]) stops the writes of unloading chunks, waits
-//! for the ones in flight and asks for a pass of its own. Then nothing writes
-//! to the world's files until `/save resume`, which starts a pass at once. A
+//! for the ones in flight and asks for a pass of its own, which ends by telling
+//! the provider to leave its files alone ([`WorldProvider::hold_files`]). Then
+//! nothing changes them until `/save resume`, which starts a pass at once. A
 //! hold nobody resumes is warned about, and ends by itself when
 //! [`MAX_WAITING_CHUNKS`] chunks wait in memory to be written.
 
@@ -105,6 +106,9 @@ pub struct Autosave {
     /// See [`MAX_WAITING_CHUNKS`].
     max_waiting: usize,
     pass: Option<Pass>,
+    /// The provider was told to leave its files alone, and not yet that the
+    /// hold is over ([`Self::release_files`]).
+    files_held: bool,
     /// Untouched generated chunks to write until the next pass.
     untouched: VecDeque<Entity>,
     tx: mpsc::UnboundedSender<Finished>,
@@ -144,6 +148,8 @@ enum Stage {
     Closed,
     Level,
     Checkpoint,
+    /// A hold's pass: the provider's files come to rest.
+    Rest,
 }
 
 /// A copy and the job that writes it.
@@ -171,6 +177,8 @@ enum Written {
         deletes: Vec<Vec<u8>>,
     },
     Checkpoint,
+    /// Nothing is written: the start or the end of a hold.
+    Hold,
 }
 
 impl fmt::Display for Written {
@@ -180,6 +188,7 @@ impl fmt::Display for Written {
             Self::Player(uuid) => write!(f, "player {uuid}"),
             Self::Level { .. } => f.write_str("the level data"),
             Self::Checkpoint => f.write_str("the world database's checkpoint"),
+            Self::Hold => f.write_str("the last of the world database for a hold"),
         }
     }
 }
@@ -236,9 +245,12 @@ pub async fn settle_player(world: &mut World, session_id: SessionId) {
 }
 
 /// Makes the world ready for the save that ends the server: no older copy is
-/// still being written.
+/// still being written, and no hold is on.
 pub async fn before_final_save(world: &mut World) {
-    settle(world, |autosave| autosave.writes > 0).await;
+    let busy = |autosave: &Autosave| autosave.writes > 0;
+    settle(world, busy).await;
+    world.try_resource_scope(|world, mut autosave: Mut<Autosave>| autosave.release_files(world));
+    settle(world, busy).await;
 }
 
 /// Takes the results of finished writes until `busy` no longer holds.
@@ -268,6 +280,7 @@ impl Autosave {
             held_for: 0,
             max_waiting: MAX_WAITING_CHUNKS,
             pass: None,
+            files_held: false,
             untouched: VecDeque::new(),
             tx,
             rx,
@@ -324,9 +337,13 @@ impl Autosave {
         }
         self.state = state;
         match &mut self.pass {
-            // Resumed before the hold's pass ended: it is an ordinary one.
+            // Resumed before the hold's pass ended: it is an ordinary one, and
+            // its end releases the files.
             Some(pass) => pass.hold = false,
-            None => self.wait = Some(0),
+            None => {
+                self.wait = Some(0);
+                self.release_files(world);
+            }
         }
     }
 
@@ -407,7 +424,11 @@ impl Autosave {
                 pass.stage = Stage::Checkpoint;
                 self.checkpoint(world);
             }
-            Stage::Checkpoint => self.end(world),
+            Stage::Checkpoint if pass.hold && pass.failed == 0 => {
+                pass.stage = Stage::Rest;
+                self.hold_files(world);
+            }
+            Stage::Checkpoint | Stage::Rest => self.end(world),
         }
     }
 
@@ -605,6 +626,29 @@ impl Autosave {
         });
     }
 
+    /// Tells the provider to leave its files alone. Every way out of a hold
+    /// leads through [`Self::release_files`].
+    fn hold_files(&mut self, world: &World) {
+        let Some((provider, _)) = world_provider(world) else {
+            return;
+        };
+        self.files_held = true;
+        self.start(world, Written::Hold, async move {
+            provider.hold_files().await.map_err(|e| e.to_string())
+        });
+    }
+
+    /// Ends what [`Self::hold_files`] began, which is no longer under way.
+    fn release_files(&mut self, world: &World) {
+        if std::mem::take(&mut self.files_held)
+            && let Some((provider, _)) = world_provider(world)
+        {
+            self.start(world, Written::Hold, async move {
+                provider.release_files().await.map_err(|e| e.to_string())
+            });
+        }
+    }
+
     fn start(
         &mut self,
         world: &World,
@@ -687,7 +731,7 @@ impl Autosave {
                     level_data::restore_deletes(world, deletes);
                 }
             }
-            Written::Checkpoint => {}
+            Written::Checkpoint | Written::Hold => {}
         }
         if let Some(pass) = &mut self.pass {
             if saved {
@@ -737,6 +781,9 @@ impl Autosave {
             (SaveState::Saving, false) => Some(0),
             (SaveState::Running | SaveState::Held, _) => self.interval,
         };
+        if self.state != SaveState::Held {
+            self.release_files(world);
+        }
         if self.interval.is_some() && self.state == SaveState::Running {
             self.untouched = unsaved(world)
                 .into_iter()

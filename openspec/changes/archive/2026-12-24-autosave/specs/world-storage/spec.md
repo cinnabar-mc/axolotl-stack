@@ -16,7 +16,7 @@ Every `autosave.interval_seconds`, counted in ticks from the end of the last pas
 - **THEN** `level.dat` and the `WorldClocks` record are written, and no other level record
 
 #### Scenario: BlazeDB
-- **WHEN** a pass ends on BlazeDB and the server is dropped without a shutdown
+- **WHEN** a pass ends on BlazeDB and the server is dropped without a shutdown, with its index file or with an empty one
 - **THEN** a server opened on the same directory finds the columns the pass wrote
 
 Evidence: crates/unastar/src/server/autosave.rs (`Autosave`, `actors_fingerprint`), crates/unastar/src/storage/provider.rs (`WorldProvider::checkpoint`), crates/unastar/src/server/runtime.rs (`network_tick`), crates/unastar/src/server/autosave/tests.rs (`a_crash_after_an_autosave_loses_nothing_saved_by_it`, `a_crash_after_an_autosave_loses_nothing_on_blazedb`, `a_chunk_whose_mobs_stood_still_is_not_written_again`), crates/unastar/src/entity/mob/persistence/tests.rs (`a_mob_that_did_not_change_is_encoded_to_the_same_bytes`), crates/unastar/src/world/level_data/tests.rs (`records_that_did_not_change_are_not_written_again`), docs/decisions/0073-autosave-in-budgeted-passes.md
@@ -118,8 +118,30 @@ From `/save hold` to `/save resume` a chunk that changed or that has mobs or sto
 
 Evidence: crates/unastar/src/world/ecs/systems.rs (`UnloadWritesPaused`), crates/unastar/src/world/ecs/streaming.rs (`ColumnLoads::unloads_settled`), crates/unastar/src/server/autosave/tests.rs (`a_hold_waits_for_unload_writes_and_then_stops_them`, `generated_chunks_nobody_touched_unload_during_a_hold_without_a_write`)
 
+### Requirement: A hold keeps the database's files still
+The files of a hold SHALL count as ready only once the world provider's background work ended and none can start, whether for a write or a read. A resume, a hold that ends by itself, a hold that fails and the final save MUST each let that work go on again. `/save query` MUST list the current length of each file. A process on the same machine MUST be able to read every listed file but the database's lock.
+
+#### Scenario: Players load chunks during a hold
+- **WHEN** 64 stored columns are loaded three times during a hold of a LevelDB world in which that makes a merge due
+- **THEN** its files keep their names, lengths and contents, and the merge follows once the files are released
+
+#### Scenario: Stop during a hold
+- **WHEN** the server stops while the files are held
+- **THEN** it saves everything and closes the database without waiting for a resume
+
+Evidence: crates/unastar/src/storage/provider.rs (`WorldProvider::hold_files`), crates/unastar/src/server/autosave.rs (`Autosave::hold_files`, `Autosave::release_files`, `before_final_save`), deps/bleveldb/src/tests/suspend.rs, crates/unastar/src/storage/leveldb_world.rs (test `loading_chunks_changes_no_file_while_they_are_held`), crates/unastar/src/server/autosave/tests.rs (`every_way_out_of_a_hold_releases_the_files`, `a_leveldb_world_does_not_change_on_disk_during_a_hold`)
+
+### Requirement: LevelDB recovers from a failed write
+After a write to a LevelDB database failed, the server SHALL open the database again before the next write, and MUST NOT report a write as done that the next start would drop. While the disk has no room for that, writes MUST fail and reads MUST go on. This holds for the world and for the player database.
+
+#### Scenario: Full disk
+- **WHEN** LevelDB cannot create its next table or log, writes fail, and there is room again
+- **THEN** writes succeed without a restart, and every write that was reported as done is there, also after a kill
+
+Evidence: crates/unastar/src/storage/leveldb.rs (`Database`, tests `a_failed_compaction_does_not_end_all_writes`, `a_failed_log_is_followed_by_a_new_one`, `a_held_database_takes_writes_but_no_compaction`)
+
 ### Requirement: A forgotten hold is reported and bounded
-While a hold lasts, a warning SHALL be logged every 5 minutes. When 4096 chunks wait to unload because of it, the hold MUST end by itself with an error in the log; `/save query` and `/save resume` then answer as when nothing is held.
+While a hold lasts, a warning SHALL be logged every 5 minutes. When 4096 chunks wait to unload because of it, chunks in which mobs spawned or a random tick changed a block included, the hold MUST end by itself with an error in the log; `/save query` and `/save resume` then answer as when nothing is held.
 
 #### Scenario: Forgotten hold
 - **WHEN** nobody resumes a hold

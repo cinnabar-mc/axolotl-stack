@@ -38,8 +38,10 @@ snapshot and the providers that unloading already uses.
   are rolled again, so such a chunk can get a second herd.
 - `/save hold` stops the writes of unloading chunks, waits for the ones in flight and runs a pass of its own
   before the files count as ready, so a backup holds every change made before the hold and no file changes
-  under it. Untouched generated chunks unload unsaved meanwhile. The others wait in memory, and the hold ends
-  by itself when 4096 of them do.
+  under it. LevelDB also merges and deletes files by itself, even for reads, so its background work is suspended
+  until the hold ends. Untouched generated chunks unload unsaved meanwhile. The others wait in memory, and the
+  hold ends by itself when 4096 of them do. A chunk in which animals spawned or a random tick changed a block
+  is no longer untouched, so many players who explore can still end a long hold.
 
 None of these numbers comes from a measurement. They are a starting point to correct with one.
 
@@ -49,6 +51,9 @@ None of these numbers comes from a measurement. They are a starting point to cor
 - Good, because after a finished pass, players and chunks are stored as of one tick. An item that moved between
   a player and a chest during the pass is in one of them.
 - Good, because slow or failing storage delays saves and never the tick.
+- Good, because LevelDB gets over a full disk. After a failed write it is closed and opened again before it takes
+  another one. By itself it would report later writes as done that its next start drops, or refuse every write
+  until a restart. An open needs room for the log, so while there is none the old handle stays, for reads.
 - Bad, because that holds only once a pass ended. A crash can still duplicate or lose an item that moved
   between a player and a chunk since the pass before, in these cases: it comes during a pass, when some of the
   chunks are newer than the players; the chunk unloaded or the player left since, because both are then saved

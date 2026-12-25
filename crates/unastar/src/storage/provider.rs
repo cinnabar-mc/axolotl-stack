@@ -85,7 +85,20 @@ pub trait WorldProvider: Send + Sync + 'static {
         self.flush().await
     }
 
-    /// Close the provider, flushing all data.
+    /// Keep the world's files as they are until [`Self::release_files`], so
+    /// that they can be copied: called once every write ended, and returns when
+    /// nothing in the background changes a file any more, loads included. For
+    /// a provider that only ever writes what it is given, that is so already.
+    async fn hold_files(&self) -> StorageResult<()> {
+        Ok(())
+    }
+
+    /// End a [`Self::hold_files`], if there is one.
+    async fn release_files(&self) -> StorageResult<()> {
+        Ok(())
+    }
+
+    /// Close the provider, flushing all data. Ends a [`Self::hold_files`].
     async fn close(&self) -> StorageResult<()>;
 }
 

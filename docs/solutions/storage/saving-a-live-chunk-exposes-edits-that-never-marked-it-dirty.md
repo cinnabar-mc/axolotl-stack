@@ -44,6 +44,12 @@ that stays loaded, and going on afterwards, broke assumptions that had held by a
   an empty world.
 - **A final save is cut short somewhere.** Put the unbounded part last, and write what must agree (changed
   chunks and players) without anything in between.
+- **No writes does not mean no changes.** LevelDB merges and deletes files in the background, also because of
+  reads, long after the last write returned. An in-memory test storage cannot show that: test a promise about
+  files with the real database, and with a control that shows the work was due.
+- **On Windows an open file is not what it seems.** Its length in a directory listing can be old (0 for a log of
+  100 KB); ask for the file's own metadata. And LevelDB opened its log so that nobody else could read it.
+- **LevelDB does not get over a failed append.** It returns to normal, but its next start drops what followed.
 - **On Windows a signal without a listener ends the process.** tokio's listener stops listening when its future
   is dropped, so a second ctrl-c during the last save killed it. Keep the listeners until the shutdown ends.
 
