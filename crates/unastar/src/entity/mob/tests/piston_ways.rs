@@ -157,6 +157,22 @@ fn a_bat_and_an_npc_are_raised_and_pushed_by_slime_as_on_bds() {
     }
 }
 
+/// The head of another piston, at rest, ends a push and a walk alike.
+#[test]
+fn a_head_at_rest_stops_a_push_and_a_walk() {
+    use crate::entity::solid::room;
+    use crate::entity::systems::physics::move_aabb;
+    use crate::registry::collision::Aabb;
+    let mut a = floor(511, Difficulty::Normal, GameMode::Creative);
+    a.set_block(HEAD + IVec3::X * 2, "minecraft:piston_arm_collision");
+    let body = Aabb::from_feet(HEAD.as_dvec3() + DVec3::new(0.5, 0.0, 0.5), 0.9, 0.9);
+    let way = DVec3::X * 3.0;
+    let pushed = room(a.world(), body, way, &[]);
+    let walked = move_aabb(a.world(), body, way, 0.0, true).moved;
+    assert!((pushed.x - 1.05).abs() < 1e-6, "{pushed}");
+    assert_eq!(pushed, walked);
+}
+
 /// A head that comes into its cell makes it jump a whole cell at once; one from below
 /// sends it down into the piston, where it still is when the head is gone again.
 #[test]

@@ -645,9 +645,9 @@ fn pressers(world: &mut World) -> Vec<Presser> {
 }
 
 /// Move the actors the circuit's piston moves of this tick push or carry
-/// (`super::piston_actors`). Players move themselves (their client is
-/// authoritative) and are left alone, and so is a body that passes through
-/// blocks: BDS 1.26.51 never moves a vex, but a bat like a pig
+/// (`super::piston_actors`), players too: BDS 1.26.51 moves its own copy of one, whatever
+/// its client says (`corpus-moved.json`). A body that passes through blocks is left
+/// alone: BDS 1.26.51 never moves a vex, but a bat like a pig
 /// (`pistons/pistons_fliers.json`). A projectile has no body of its own and is
 /// pushed by its collision box when its definition says so
 /// (`minecraft:pushable_by_block`). One that stuck in a block comes loose with
@@ -666,8 +666,9 @@ pub(crate) fn push_actors(world: &mut World) {
     use crate::entity::mob::MobKind;
     use crate::entity::mob::components::Pushable;
     use crate::entity::mob::life::shulker::Shell;
+    use crate::entity::player_life::authority::{movable_players, move_player};
     use crate::entity::projectile::Stuck;
-    use crate::entity::systems::physics::move_aabb;
+    use crate::entity::solid;
     use crate::registry::collision::Aabb;
     let Some(pushes) = world
         .get_resource::<Redstone>()
@@ -676,6 +677,12 @@ pub(crate) fn push_actors(world: &mut World) {
     else {
         return;
     };
+    for (player, aabb) in movable_players(world) {
+        let (push, thrown) = super::piston_actors::player_moved(&aabb, &pushes);
+        if push != glam::DVec3::ZERO {
+            move_player(world, player, push, thrown);
+        }
+    }
     break_cushions(world, &pushes);
     let mut actors = world.query_filtered::<(Entity, &Position, &PhysicsBody), (
         Without<Player>,
@@ -726,11 +733,7 @@ pub(crate) fn push_actors(world: &mut World) {
         };
         let aabb = aabb.offset(out);
         let push = way(&aabb, &pushes);
-        let around = WithoutHeads {
-            world,
-            pushes: &pushes,
-        };
-        let moved = move_aabb(&around, aabb, push, 0.0, false).moved;
+        let moved = solid::room(world, aabb, push, &[]);
         if let Some(mut position) = world.get_mut::<Position>(actor) {
             position.0 += out + moved;
         }
@@ -742,40 +745,6 @@ pub(crate) fn push_actors(world: &mut World) {
                 .insert(OnGround(false))
                 .remove::<Stuck>();
         }
-    }
-}
-
-/// The world as what `pushes` push meets it. The block of a head is at its place from the
-/// first tick of the move on, but the head is still on its way: it pushes, and is in
-/// nobody's way.
-struct WithoutHeads<'a> {
-    world: &'a World,
-    pushes: &'a [ActorPush],
-}
-
-impl BlockSource for WithoutHeads<'_> {
-    fn block_at(&self, pos: IVec3) -> Option<u32> {
-        use crate::registry::collision::Aabb;
-        let state = self.world.block_at(pos)?;
-        let blocks = self.world.registry();
-        let head = blocks.is(state, BlockId::PISTON_ARM_COLLISION)
-            || blocks.is(state, BlockId::STICKY_PISTON_ARM_COLLISION);
-        if head {
-            let corner = pos.as_dvec3();
-            let cell = Aabb::new(corner, corner + 1.0);
-            if super::piston_actors::touched(&cell, self.pushes) {
-                return Some(*crate::world::chunk::blocks::AIR);
-            }
-        }
-        Some(state)
-    }
-
-    fn registry(&self) -> &BlockRegistry {
-        self.world.registry()
-    }
-
-    fn build_range(&self) -> std::ops::Range<i32> {
-        BlockSource::build_range(self.world)
     }
 }
 

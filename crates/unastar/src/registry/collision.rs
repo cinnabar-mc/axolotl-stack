@@ -3,7 +3,7 @@
 //! Collision boxes come per block state from [`unastar_data::shapes`]: BDS
 //! 1.26.51 geometry from CloudburstMC/Data (Apache-2.0), projected by
 //! protocolgen and checked against the native palette for all 22,091 states.
-//! Only a piston's head is modelled by hand ([`piston_head`]): slabs, stairs (including the
+//! Nothing is modelled by hand: slabs, stairs (including the
 //! `minecraft:corner` state), doors, trapdoors, snow layers (`height` h
 //! collides at h/8), fence gates, carpets, beds etc. read the table.
 //!
@@ -29,8 +29,11 @@
 //! read that state; block updates write only what [`connected_state`]
 //! returns, so the stored halves stay as BDS stores them.
 
+use std::sync::LazyLock;
+
 use glam::{DVec3, IVec3};
 use unastar_data::shapes::{self, ShapeBox, ShapeRef};
+use unastar_rules::movement::{BlockKind, head_boxes};
 
 use super::BlockRegistry;
 use super::block::{BlockEntry, BlockId, StateValue};
@@ -179,9 +182,6 @@ fn to_aabb(b: &ShapeBox) -> Aabb {
 /// unavailable. Neither happens for registry states: every one of the 22,091
 /// vanilla states has collision geometry (`unastar-data`'s `tests/shapes.rs`).
 fn collision_shape(runtime_id: u32) -> &'static [ShapeBox] {
-    if let Some(plate) = piston_head(runtime_id) {
-        return plate;
-    }
     match shapes::collision(runtime_id) {
         Some(ShapeRef::Available(boxes)) => boxes,
         Some(ShapeRef::Unavailable) => {
@@ -191,28 +191,34 @@ fn collision_shape(runtime_id: u32) -> &'static [ShapeBox] {
     }
 }
 
-/// The plate at the front of a piston's head, by its `facing_direction`: 0 down, 1 up,
-/// 2 south, 3 north, 4 east, 5 west. The table has no box for a head, but what BDS
-/// 1.26.51 lifts stands on it until it goes back
-/// (`data/measured/pistons/pistons_riding.json`, `up_head`). How thick the plate is, and
-/// that nothing stops at the rod behind it, was not measured.
-fn piston_head(runtime_id: u32) -> Option<&'static [ShapeBox]> {
-    const PLATES: [[ShapeBox; 1]; 6] = [
-        [[0.0, 0.0, 0.0, 1.0, 0.25, 1.0]],
-        [[0.0, 0.75, 0.0, 1.0, 1.0, 1.0]],
-        [[0.0, 0.0, 0.75, 1.0, 1.0, 1.0]],
-        [[0.0, 0.0, 0.0, 1.0, 1.0, 0.25]],
-        [[0.75, 0.0, 0.0, 1.0, 1.0, 1.0]],
-        [[0.0, 0.0, 0.0, 0.25, 1.0, 1.0]],
-    ];
-    // A block's id is that of its first state, and this one has no other property.
+/// The plate and the rod of a piston's head that is out, if `state` is one. The table has
+/// no box for it, but what BDS 1.26.51 lifts stands on it until it goes back
+/// (`data/measured/pistons/pistons_riding.json`, `up_head`), as a player does. Only what
+/// moves meets it here: what a head is to a block that is placed or held, or to a mob that
+/// looks for its way, was not measured.
+pub(crate) fn piston_head(state: u32) -> Option<&'static [Aabb; 2]> {
+    /// The states of a head: a block's id is that of its first one.
+    const STATES: u32 = 6;
+    static HEADS: LazyLock<[[Aabb; 2]; STATES as usize]> = LazyLock::new(|| {
+        std::array::from_fn(|facing| {
+            let state = BlockId::PISTON_ARM_COLLISION.0 + facing as u32;
+            let BlockKind::PistonHead { towards } = unastar_data::motion::block(state).kind else {
+                unreachable!("{state} is the head of a piston");
+            };
+            let [plate, rod] = head_boxes([0; 3], towards);
+            [plate, rod].map(|part| {
+                let corner = |at: [f32; 3]| DVec3::from_array(at.map(f64::from));
+                Aabb::new(corner(part.min), corner(part.max))
+            })
+        })
+    });
     let heads = [
         BlockId::PISTON_ARM_COLLISION,
         BlockId::STICKY_PISTON_ARM_COLLISION,
     ];
-    let mut facings = heads.iter().map(|head| runtime_id.wrapping_sub(head.0));
-    let facing = facings.find(|facing| *facing < 6)?;
-    Some(&PLATES[facing as usize])
+    let mut facings = heads.iter().map(|head| state.wrapping_sub(head.0));
+    let facing = facings.find(|facing| *facing < STATES)?;
+    Some(&HEADS[facing as usize])
 }
 
 /// Append the block-local collision boxes of state `runtime_id`.
@@ -920,9 +926,10 @@ mod tests {
         f64::from(v)
     }
 
-    /// Its front face is where a push ends, whichever way it looks.
+    /// Its front face is where a push ends, whichever way it looks. The block's own shape
+    /// stays empty.
     #[test]
-    fn a_piston_head_is_a_plate_at_its_front() {
+    fn a_piston_head_is_a_plate_and_a_rod() {
         for name in ["piston_arm_collision", "sticky_piston_arm_collision"] {
             let name = format!("minecraft:{name}");
             let entry = BlockRegistry::vanilla().get_by_name(&name).unwrap();
@@ -938,15 +945,23 @@ mod tests {
                 let state = entry
                     .with_state_value(first, "facing_direction", StateValue::Int(facing))
                     .unwrap();
-                let boxes: Vec<Aabb> = block_collision_aabbs(state).collect();
-                let [plate] = boxes[..] else {
-                    panic!("{name} {facing}: {boxes:?}");
-                };
-                let middle = (plate.min + plate.max) / 2.0;
-                assert_eq!(middle, DVec3::splat(0.5) + way * 0.375, "{name} {facing}");
-                let size = plate.max - plate.min;
-                assert_eq!(size, DVec3::ONE - way.abs() * 0.75, "{name} {facing}");
+                let [plate, rod] = piston_head(state).unwrap();
+                let middle = |part: &Aabb| (part.min + part.max) / 2.0;
+                let ahead = DVec3::splat(0.5) + way * 0.375;
+                assert_eq!(middle(plate), ahead, "{name} {facing}");
+                assert_eq!(plate.max - plate.min, DVec3::ONE - way.abs() * 0.75);
+                let behind = DVec3::splat(0.5) - way * 0.125;
+                assert_eq!(middle(rod), behind, "{name} {facing}");
+                assert_eq!(block_collision_aabbs(state).count(), 0);
             }
+        }
+        for name in [
+            "minecraft:piston",
+            "minecraft:sticky_piston",
+            "minecraft:stone",
+        ] {
+            let entry = BlockRegistry::vanilla().get_by_name(name).unwrap();
+            assert!(piston_head(entry.default_state_id).is_none(), "{name}");
         }
     }
 
