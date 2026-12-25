@@ -937,7 +937,7 @@ pub struct GoalStates {
     #[cfg(test)]
     pub(super) searches: u32,
     scratch: NavigationScratch,
-    swim: crate::entity::navigation::swim::SwimScratch,
+    pub(super) swim: crate::entity::navigation::swim::SwimScratch,
     candidates: Vec<(f32, DVec3)>,
     pub(super) boxes: Vec<Aabb>,
     pub(super) targets: super::targeting::TargetStates,

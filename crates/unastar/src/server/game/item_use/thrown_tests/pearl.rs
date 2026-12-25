@@ -252,8 +252,9 @@ fn a_pearl_does_not_wait_in_an_unloaded_chunk() {
 
 #[test]
 fn a_pearl_leaves_the_dead_the_respawned_and_the_gone_alone() {
-    // Dead, and alive again before it lands.
+    // Dead, and alive again before it lands, a few blocks ahead.
     let mut h = server();
+    look(&mut h, -90.0, 30.0);
     let player = h.player;
     use_item(&mut h, stack(PEARL, 1));
     assert!(kill_player(h.world(), player));
@@ -276,6 +277,7 @@ fn a_pearl_leaves_the_dead_the_respawned_and_the_gone_alone() {
 
     // Gone from the server.
     let mut h = server();
+    look(&mut h, -90.0, 30.0);
     use_item(&mut h, stack(PEARL, 1));
     h.server.despawn_player(SESSION);
     for _ in 0..20 {
