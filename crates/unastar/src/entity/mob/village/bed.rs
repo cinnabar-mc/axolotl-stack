@@ -114,6 +114,7 @@ fn hold(world: &mut World, mob: Entity, head: IVec3) {
 pub fn tick_asleep(
     world: &mut World,
     sleepers: &mut QueryState<(Entity, &Asleep, Option<&LastHurt>)>,
+    players: &mut QueryState<&sleep::Sleeping>,
     mut lying: Local<Vec<(Entity, Asleep, bool)>>,
 ) {
     lying.extend(
@@ -121,11 +122,15 @@ pub fn tick_asleep(
             (mob, *asleep, hurt.is_some_and(|h| h.tick >= asleep.since))
         }),
     );
+    if lying.is_empty() {
+        return;
+    }
+    let taken: Vec<IVec3> = players.iter(world).map(|sleeping| sleeping.head).collect();
     for (mob, asleep, hurt) in lying.drain(..) {
         let disturbed = hurt
             || world.get::<Dead>(mob).is_some()
             || !sleep::bed_is_taken(world, asleep.head)
-            || sleep::player_sleeps_at(world, asleep.head);
+            || taken.contains(&asleep.head);
         if disturbed {
             get_up(world, mob);
         } else {

@@ -70,6 +70,7 @@ const WOLF: &str = "minecraft:wolf";
 const CAT: &str = "minecraft:cat";
 const OCELOT: &str = "minecraft:ocelot";
 const TNT: &str = "minecraft:tnt";
+const VILLAGER: &str = "minecraft:villager_v2";
 const SNOW_GOLEM: &str = "minecraft:snow_golem";
 const IRON_GOLEM: &str = "minecraft:iron_golem";
 const BLAZE: &str = "minecraft:blaze";
@@ -274,6 +275,7 @@ fn mobs_die_of_exactly_their_authored_health() {
         (WOLF, 8.0),
         (CAT, 10.0),
         (OCELOT, 10.0),
+        (VILLAGER, 20.0),
     ] {
         let mut a = floor(101, Difficulty::Easy, GameMode::Creative);
         let mob = a.adult(identifier, GROUND);
@@ -296,7 +298,7 @@ fn mobs_die_of_exactly_their_authored_health() {
 #[test]
 fn mobs_kept_in_lava_die_of_it() {
     for identifier in [
-        DROWNED, SLIME, BAT, POLAR_BEAR, SNOW_GOLEM, WOLF, CAT, OCELOT,
+        DROWNED, SLIME, BAT, POLAR_BEAR, SNOW_GOLEM, WOLF, CAT, OCELOT, VILLAGER,
     ] {
         let mut a = floor(102, Difficulty::Easy, GameMode::Creative);
         a.set_block(IVec3::new(0, 64, 0), "minecraft:lava");
@@ -1760,6 +1762,7 @@ fn a_piston_pushes_every_pushable_mob_ahead_of_its_head() {
         "minecraft:vindicator",
         "minecraft:pillager",
         "minecraft:evocation_illager",
+        VILLAGER,
         TNT,
     ] {
         let mut a = floor(142, Difficulty::Normal, GameMode::Creative);
@@ -1908,6 +1911,7 @@ fn far_viewers_get_each_actors_moves_at_its_own_cadence() {
         (IRON_GOLEM, 5),
         (BLAZE, 5),
         (GHAST, 5),
+        (VILLAGER, 5),
         (THROWN_TRIDENT, 3),
         (SMALL_FIREBALL, 3),
         (FIREBALL, 3),
@@ -1998,6 +2002,7 @@ fn spawn_eggs_spawn_their_mob_on_the_clicked_block() {
         "spider",
         "stray",
         "vex",
+        "villager",
         "vindicator",
         "witch",
         "wither_skeleton",
@@ -2036,9 +2041,9 @@ fn spawn_eggs_spawn_their_mob_on_the_clicked_block() {
             .iter(world)
             .map(|(kind, position)| (kind.0.identifier.to_string(), position.0))
             .collect();
-        // `zombie_villager` names the actor BDS spawns as a `_v2`.
+        // Both villagers name the actor BDS spawns as a `_v2`.
         let actor = match name {
-            "zombie_villager" => "minecraft:zombie_villager_v2".to_owned(),
+            "villager" | "zombie_villager" => format!("minecraft:{name}_v2"),
             "evoker" => "minecraft:evocation_illager".to_owned(),
             _ => format!("minecraft:{name}"),
         };

@@ -69,9 +69,9 @@ const SCHEDULE_TICKS: u64 = 20;
 /// The family of villagers that never work.
 const NITWIT: &str = "nitwit";
 /// The event of a villager that lost its profession.
-const UNSKILLED: &str = "become_unskilled";
+const UNSKILLED: &str = "minecraft:become_unskilled";
 /// The packs' event for the shepherd is misspelt.
-const SHEPHERD: (&str, &str) = ("shepherd", "become_sheperd");
+const SHEPHERD: (&str, &str) = ("shepherd", "minecraft:become_sheperd");
 
 /// The tick a mob looks for points again.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
@@ -93,7 +93,7 @@ pub fn becomes(kind: &MobArchetype, profession: &str) -> Option<EventHandle> {
     if profession == shepherd {
         return kind.events.event(event);
     }
-    kind.events.event(&format!("become_{profession}"))
+    kind.events.event(&format!("minecraft:become_{profession}"))
 }
 
 /// System (exclusive, `EntityLogicSet`): villagers whose time has come look

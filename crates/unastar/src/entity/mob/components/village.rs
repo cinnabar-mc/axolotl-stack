@@ -21,6 +21,7 @@ use crate::entity::goal_selector::GoalControls;
 use crate::entity::mob::constants::TICKS_PER_SECOND;
 use crate::entity::mob::persistence::Restoring;
 use crate::entity::mob::trade::{self, Trades};
+use crate::entity::mob::village::DayPlan;
 
 /// Why one of these bodies cannot be compiled.
 #[derive(Debug, Error)]
@@ -213,7 +214,16 @@ pub fn register_component_kinds(
         interval: u64::try_from(b.update_interval_base).unwrap_or(0).max(1),
         interval_spread: u64::try_from(b.update_interval_variant).unwrap_or(0),
     })?;
-    insert(builder, compile_scheduler)?;
+    builder.register(
+        |b: body::Scheduler| Ok(compile_scheduler(&b)?),
+        |config: &SchedulerConfig, entity| {
+            // Another day: what the mob followed so far says nothing about it.
+            entity.insert(config.clone()).remove::<DayPlan>();
+        },
+        |entity| {
+            entity.remove::<(SchedulerConfig, DayPlan)>();
+        },
+    )?;
     insert(builder, |b: body::BehaviorTradeWithPlayer| {
         Ok::<_, VillageError>(TradeWithPlayerGoal {
             priority: b.priority,
@@ -301,7 +311,7 @@ fn compile_trades(b: &body::EconomyTradeTable) -> Result<Option<EconomyTradeConf
     }))
 }
 
-fn compile_scheduler(b: body::Scheduler) -> Result<SchedulerConfig, VillageError> {
+fn compile_scheduler(b: &body::Scheduler) -> Result<SchedulerConfig, VillageError> {
     let events = b
         .scheduled_events
         .iter()

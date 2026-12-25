@@ -564,7 +564,7 @@ fn set_occupied(world: &mut World, head: IVec3, state: u32, occupied: bool) {
 }
 
 /// Whether a player sleeps in the bed with its head at `head`.
-pub(crate) fn player_sleeps_at(world: &mut World, head: IVec3) -> bool {
+fn player_sleeps_at(world: &mut World, head: IVec3) -> bool {
     world
         .query::<&Sleeping>()
         .iter(world)

@@ -63,6 +63,8 @@ const CREEPER: &str = "minecraft:creeper";
 const HOGLIN: &str = "minecraft:hoglin";
 const PIGLIN: &str = "minecraft:piglin";
 const BRUTE: &str = "minecraft:piglin_brute";
+/// Its summon and its egg are named `villager`.
+const VILLAGER: &str = "minecraft:villager_v2";
 
 pub(super) fn block(name: &str) -> u32 {
     BlockRegistry::vanilla()
@@ -359,6 +361,7 @@ fn listed_mobs_fall_and_stay_on_the_ground() {
         HOGLIN,
         PIGLIN,
         BRUTE,
+        VILLAGER,
     ] {
         let mut a = floor(1, Difficulty::Normal, GameMode::Creative);
         let mob = a.adult(identifier, DVec3::new(0.5, 70.0, 0.5));
@@ -399,6 +402,7 @@ fn listed_mobs_stroll_within_their_range_around_obstacles() {
         HOGLIN,
         PIGLIN,
         BRUTE,
+        VILLAGER,
     ] {
         let mut a = arena(3, Difficulty::Normal, GameMode::Creative, move |pos| {
             let pillar = matches!((pos.x, pos.z), (3, 1) | (-2, 4) | (1, -3));
@@ -455,6 +459,7 @@ fn listed_mobs_jump_a_block_to_reach_a_stroll_target() {
         ZOMBIE_VILLAGER,
         PIGLIN,
         BRUTE,
+        VILLAGER,
     ] {
         let mut a = arena(5, Difficulty::Normal, GameMode::Creative, move |pos| {
             let pit = (-1..=1).contains(&pos.x) && (-1..=1).contains(&pos.z);
@@ -498,6 +503,7 @@ fn overlapping_listed_mobs_push_each_other_apart() {
         HOGLIN,
         PIGLIN,
         BRUTE,
+        VILLAGER,
     ] {
         let mut a = floor(7, Difficulty::Normal, GameMode::Creative);
         let first = a.adult(identifier, DVec3::new(0.4, SURFACE, 0.5));
@@ -517,7 +523,7 @@ fn overlapping_listed_mobs_push_each_other_apart() {
 }
 
 /// Mobs with `behavior.float` (the cow's own test is in `ai::tests`).
-const FLOATERS: &[&str] = &[ENDERMITE, CREEPER];
+const FLOATERS: &[&str] = &[ENDERMITE, CREEPER, VILLAGER];
 
 /// `behavior.float`: a mob sunk in deep water swims up to the surface.
 #[test]
@@ -562,6 +568,7 @@ fn listed_mobs_turn_their_heads_toward_a_nearby_player() {
         HOGLIN,
         PIGLIN,
         BRUTE,
+        VILLAGER,
     ] {
         let mut a = floor(11, Difficulty::Normal, GameMode::Creative);
         let mob = a.adult(identifier, DVec3::new(0.5, SURFACE, 0.5));
@@ -675,7 +682,7 @@ fn listed_mobs_despawn_far_from_players_and_stay_near_them() {
 /// definition gives it, and not for a family it lacks.
 #[test]
 fn listed_mobs_belong_to_their_authored_families() {
-    let cases: [(&str, &[&str], &str); 20] = [
+    let cases: [(&str, &[&str], &str); 21] = [
         (
             HOGLIN,
             &["hoglin", "hoglin_adult", "hoglin_huntable", "mob"],
@@ -752,6 +759,7 @@ fn listed_mobs_belong_to_their_authored_families() {
         ),
         (SLIME, &["slime", "monster", "mob"], "magmacube"),
         (MAGMA_CUBE, &["magmacube", "monster", "mob"], "slime"),
+        (VILLAGER, &["villager", "mob"], "monster"),
     ];
     let mut a = floor(17, Difficulty::Normal, GameMode::Creative);
     for (identifier, families, absent) in cases {
@@ -1235,7 +1243,15 @@ fn listed_babies_are_flagged_half_scale_and_small() {
     use crate::entity::definition::metadata::EntityMetadata;
     use jolyne::valentine::actor_data_i_ds as ids;
     use jolyne::valentine::types::DataItemEntryPayload;
-    for identifier in [HUSK, ZOMBIE_PIGMAN, ZOGLIN, ZOMBIE_VILLAGER, HOGLIN, PIGLIN] {
+    for identifier in [
+        HUSK,
+        ZOMBIE_PIGMAN,
+        ZOGLIN,
+        ZOMBIE_VILLAGER,
+        HOGLIN,
+        PIGLIN,
+        VILLAGER,
+    ] {
         let mut a = floor(33, Difficulty::Normal, GameMode::Creative);
         let adult = a.adult(identifier, DVec3::new(0.5, SURFACE, 0.5));
         let baby = a.spawn(identifier, DVec3::new(-3.5, SURFACE, 0.5), true);
@@ -1272,11 +1288,19 @@ fn listed_mobs_spawn_a_baby_from_their_own_spawn_egg() {
         ActorRuntimeId, EnumsItemUseOnActorInventoryTransactionActionType as ActionType,
         ItemUseOnActorInventoryTransaction,
     };
-    for identifier in [HUSK, ZOMBIE_PIGMAN, ZOGLIN, ZOMBIE_VILLAGER, HOGLIN, PIGLIN] {
+    for identifier in [
+        HUSK,
+        ZOMBIE_PIGMAN,
+        ZOGLIN,
+        ZOMBIE_VILLAGER,
+        HOGLIN,
+        PIGLIN,
+        VILLAGER,
+    ] {
         let mut a = floor(35, Difficulty::Normal, GameMode::Survival);
         let mob = a.adult(identifier, DVec3::new(0.5, SURFACE, 0.5));
         a.without::<RandomStrollGoal>(mob);
-        // The zombie villager's egg is named for the summon identifier.
+        // The villagers' eggs are named for the summon identifiers.
         let egg = format!("{}_spawn_egg", identifier.trim_end_matches("_v2"));
         let stack = world_stack(a.world(), &egg, 2).unwrap();
         let player = a.player;

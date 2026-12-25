@@ -409,31 +409,34 @@ pub fn tick_level_ups(
 
 /// What trading leaves on `mob` when it turns into `into`: its offers and
 /// level, for a trader that keeps them (`persist_trades`) and for a zombie
-/// villager that was one. One that trades again after being a zombie was
-/// cured: that is worth its discounts.
+/// villager that was one. A zombie villager that turns into a trader was
+/// cured, and that is worth its discounts, also when it never traded.
 pub fn carry_over(world: &mut World, mob: Entity, into: Entity) {
-    let kept = world
+    let before = world
         .get::<EconomyTradeConfig>(mob)
-        .is_none_or(|config| config.persist_trades);
-    let Some(mut trades) = world.get::<Trades>(mob).filter(|_| kept).cloned() else {
-        return;
-    };
-    let cured = world.get::<EconomyTradeConfig>(mob).is_none();
-    if let Some(config) = world.get::<EconomyTradeConfig>(into) {
-        if config.path != trades.path {
-            return;
-        }
-        if cured {
-            for kind in 0..2 {
-                trades.cured[kind] = trades.cured[kind]
-                    .saturating_add(config.cured_discount[kind])
-                    .max(config.max_cured_discount[kind]);
-            }
+        .map(|config| config.persist_trades);
+    let kept = world
+        .get::<Trades>(mob)
+        .filter(|_| before != Some(false))
+        .cloned();
+    let now = world.get::<EconomyTradeConfig>(into).cloned();
+    if let Some(trades) = kept
+        && now.as_ref().is_none_or(|config| config.path == trades.path)
+    {
+        world.entity_mut(into).insert(trades);
+    }
+    if let Some(config) = now
+        && before.is_none()
+        && stock(world, into)
+        && let Some(mut trades) = world.get_mut::<Trades>(into)
+    {
+        for kind in 0..2 {
+            trades.cured[kind] = trades.cured[kind]
+                .saturating_add(config.cured_discount[kind])
+                .max(config.max_cured_discount[kind]);
         }
     }
-    let mut entity = world.entity_mut(into);
-    entity.insert(trades);
-    show_level(&mut entity);
+    show_level(&mut world.entity_mut(into));
 }
 
 #[cfg(test)]

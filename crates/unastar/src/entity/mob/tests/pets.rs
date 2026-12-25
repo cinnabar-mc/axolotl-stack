@@ -1060,16 +1060,16 @@ fn a_pets_kill_counts_as_its_owners() {
 
 // ----- the saved record -----
 
-type Fields = std::collections::HashMap<String, NBTTag>;
+pub(super) type Fields = std::collections::HashMap<String, NBTTag>;
 
-fn decode(mut nbt: &[u8]) -> Fields {
+pub(super) fn decode(mut nbt: &[u8]) -> Fields {
     match NBTTag::read(&mut nbt, LittleEndian).unwrap() {
         NBTTag::Compound(fields) => fields.0,
         other => panic!("{other:?}"),
     }
 }
 
-fn encode(fields: Fields) -> Vec<u8> {
+pub(super) fn encode(fields: Fields) -> Vec<u8> {
     let mut nbt = Vec::new();
     NBTTag::Compound(fields.into())
         .write(&mut nbt, LittleEndian)

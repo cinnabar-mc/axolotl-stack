@@ -331,6 +331,3 @@ fn close(world: &mut World, player: Entity) {
     }
     return_ui_items(world, player);
 }
-
-#[cfg(test)]
-mod tests;

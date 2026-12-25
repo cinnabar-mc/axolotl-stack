@@ -24,8 +24,9 @@
 //! ([`super::banner_slot`]) and keeps its weapon; to any other mob a banner
 //! is a hand item.
 //!
-//! `can_pickup_to_hand_or_equipment` is not read: the only supported mob with
-//! an inventory, the piglin, leaves it at its default.
+//! `can_pickup_to_hand_or_equipment` is not read: the piglin leaves it at its
+//! default, and the villager, which turns it off, lists nothing but items for
+//! its inventory.
 
 use bevy_ecs::prelude::*;
 use unastar_rules::ids::Enchantment;
