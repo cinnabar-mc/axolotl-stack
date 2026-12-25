@@ -303,7 +303,11 @@ fn restore_in(
         })?;
     let [yaw, pitch] = fields.floats::<2>("Rotation")?.unwrap_or_default();
     let motion = fields.floats::<3>("Motion")?.unwrap_or_default();
-    let position = DVec3::new(f64::from(x), f64::from(y), f64::from(z));
+    let mut position = DVec3::new(f64::from(x), f64::from(y), f64::from(z));
+    // Until 2026-12-25 this server saved the feet of its vehicles, without the fall.
+    if root.0.contains_key(super::FALL_DISTANCE) {
+        position.y -= super::above_feet(identifier);
+    }
 
     if identifier == crate::entity::mob::leash::knot::IDENTIFIER {
         return Ok(crate::entity::mob::leash::knot::restore(
@@ -312,14 +316,15 @@ fn restore_in(
     }
     if identifier == painting::IDENTIFIER {
         let motif = fields.string("Motif")?;
-        // BDS wrote `Dir` 0 for paintings that look north and hangs one by
-        // `Direction`.
         let direction = match fields.byte("Direction")? {
             Some(direction) => direction,
-            None => fields.byte("Dir")?.ok_or(ActorDecodeError::MissingField {
-                name: "Direction",
-                kind: "Byte",
-            })?,
+            None => {
+                let missing = ActorDecodeError::MissingField {
+                    name: "Direction",
+                    kind: "Byte",
+                };
+                painting::other_direction(fields.byte("Dir")?.ok_or(missing)?)
+            }
         };
         return painting::restore(world, position, direction, motif, unique_id)
             .ok_or_else(|| ActorDecodeError::Painting(motif.to_owned()).into());

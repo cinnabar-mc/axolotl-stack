@@ -116,10 +116,12 @@ pub(super) fn encode_mob(world: &World, mob: Entity, unique_id: i64) -> Vec<u8> 
     let state = world
         .get::<DefinitionState>(mob)
         .expect("every mob has a definition");
-    let position = world
+    let mut position = world
         .get::<Position>(mob)
         .expect("every mob has a position")
         .0;
+    let above_feet = super::above_feet(&archetype.identifier);
+    position.y += above_feet;
     let rotation = world
         .get::<Rotation>(mob)
         .expect("every mob has a rotation");
@@ -138,6 +140,10 @@ pub(super) fn encode_mob(world: &World, mob: Entity, unique_id: i64) -> Vec<u8> 
         "Pos",
         list(position.to_array().map(|v| tag::Float(v as f32))),
     );
+    if above_feet > 0.0 {
+        // BDS has it in every record. Here it says that `Pos` is meant as BDS means it.
+        put(super::FALL_DISTANCE, NBTTag::Float(0.0.into()));
+    }
     put(
         "Rotation",
         list([tag::Float(rotation.yaw), tag::Float(rotation.pitch)]),

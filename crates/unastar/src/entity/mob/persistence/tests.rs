@@ -921,6 +921,7 @@ fn a_menagerie_of_bds_is_written_back_as_it_came() {
             "ActiveEffects",
             "CustomName",
             "CustomNameVisible",
+            "Dir",
             "Direction",
             "HasExecuted",
             "Motif",
@@ -941,7 +942,60 @@ fn a_menagerie_of_bds_is_written_back_as_it_came() {
             let speed = speed.get(crate::entity::components::EffectType::SPEED);
             assert_eq!(speed.expect("it runs").level, 1);
         }
+        if ["boat", "minecart", "hopper_minecart"].contains(&name.as_str()) {
+            assert_eq!(came["Pos"], went["Pos"], "{name}");
+            // On the floor, not as high above it as BDS saves it.
+            let feet = world.get::<Position>(actor).unwrap().0;
+            assert!((feet.y + 60.0).abs() < 1e-5, "{name}: {feet}");
+            // As this server saved it before: its feet.
+            let mut ours = came.clone();
+            assert!(ours.remove("FallDistance").is_some());
+            world.despawn(actor);
+            let mut bytes = Vec::new();
+            NBTTag::Compound(ours.into())
+                .write(&mut bytes, DiskNbt)
+                .unwrap();
+            let actor = restore_mob(world, &bytes).unwrap();
+            let above = world.get::<Position>(actor).unwrap().0.y - feet.y;
+            assert!((0.34..0.38).contains(&above), "{name}: {above}");
+            world.despawn(actor);
+            continue;
+        }
+        // The records are of two worlds, which used an ID each.
+        world.despawn(actor);
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
-    assert_eq!(bds.records.len(), 7);
+    assert_eq!(bds.records.len(), 14);
+}
+
+/// A mob that walked into another chunk, which was not saved since, and died there:
+/// the first chunk was saved without it, and no list names it. Its record goes with the
+/// next save, whichever chunk that is of.
+#[test]
+fn a_mob_that_dies_between_two_lists_leaves_no_record() {
+    let mut server = GameServer::with_config(ServerConfig {
+        world: crate::world::WorldConfig::void_spawn_platform(1),
+        ..ServerConfig::default()
+    });
+    let world = server.ecs.world_mut();
+    let left = world.get_or_create_chunk(0, 0).unwrap();
+    let entered = world.get_or_create_chunk(1, 0).unwrap();
+    let feet = glam::DVec3::new(14.0, 30.0, 8.0);
+    let cause = crate::entity::mob::SpawnCause::Spawned;
+    let mob = crate::entity::mob::spawn_mob(world, "minecraft:chicken", feet, 0.0, cause).unwrap();
+    let save = |world: &mut World, chunk| {
+        let snapshot = snapshot_chunks(world, &[chunk], false).remove(0);
+        mark_saved(world, &snapshot);
+        let column = snapshot.column.expect("something to save");
+        (column.actors.len(), column.removed_actors)
+    };
+    assert_eq!(save(world, left), (1, vec![]));
+    let id = world.get::<MobUniqueId>(mob).unwrap().0;
+    world.get_mut::<Position>(mob).unwrap().0.x = 18.0;
+    assert_eq!(save(world, left), (0, vec![]), "it lives");
+    world.despawn(mob);
+    assert_eq!(save(world, entered), (0, vec![id]));
+    let after = snapshot_chunks(world, &[entered], false).remove(0);
+    let after = after.column.map(|column| column.removed_actors);
+    assert_eq!(after.unwrap_or_default(), Vec::<i64>::new(), "once");
 }

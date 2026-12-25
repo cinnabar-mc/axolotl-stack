@@ -36,7 +36,8 @@ pub(crate) fn copy_record(world: &World, actor: Entity) -> Option<tag::Compound>
     Some(record)
 }
 
-/// A new actor from `record`, standing at `feet` and turned to `yaw`.
+/// A new actor from `record`, standing at `feet` and turned to `yaw`. The place of a
+/// vehicle is meant as its record means it ([`super::above_feet`]).
 pub(crate) fn spawn_copy(
     world: &mut World,
     record: &tag::Compound,
@@ -59,7 +60,10 @@ pub(crate) fn spawn_copy(
     if is_painting {
         // It looks along its yaw, by a number of its own.
         let direction = ((yaw / 90.0).round() as i32).rem_euclid(4) as u8;
-        for name in ["Dir", "Direction"] {
+        for (name, direction) in [
+            ("Dir", painting::other_direction(direction)),
+            ("Direction", direction),
+        ] {
             let direction = NBTTag::Byte(tag::Byte(direction));
             record.0.insert(name.into(), direction);
         }

@@ -87,6 +87,7 @@ use std::collections::{HashMap, HashSet};
 use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
+use unastar_data::actor_identifiers::ActorType;
 
 pub(crate) use bucketed::{bucket_record, release_bucketed, release_housed, whole_record};
 pub(crate) use copied::{copy_record, spawn_copy};
@@ -105,6 +106,7 @@ use crate::entity::mob::leash::knot::LeashKnot;
 use crate::entity::mob::state::Dead;
 use crate::entity::mob::village::saved::SavedVillages;
 use crate::entity::painting::{self, Painting};
+use crate::entity::vehicle::VehicleClass;
 use crate::entity::xp_orb::XpOrb;
 use crate::server::game::item_use::fishing::FishingHook;
 use crate::server::game::waits::{self, StoredWaits, Waits};
@@ -231,6 +233,17 @@ type Savable = (
     Without<FishingHook>,
 );
 
+/// Set in the records of vehicles whose `Pos` is [`above_feet`].
+const FALL_DISTANCE: &str = "FallDistance";
+
+/// How far above the feet of the actor `identifier` the `Pos` of its record is: BDS
+/// 1.26.51 saves a boat and a minecart where it tells clients they are.
+fn above_feet(identifier: &str) -> f64 {
+    ActorType::from_name(identifier)
+        .and_then(VehicleClass::of)
+        .map_or(0.0, VehicleClass::network_y_offset)
+}
+
 /// What became of the actors with a unique ID.
 #[derive(Resource, Debug, Default)]
 pub struct ActorIds {
@@ -241,6 +254,10 @@ pub struct ActorIds {
     /// actor that left the world with its chunk ([`unload_mob`]) is in
     /// neither set.
     gone: HashSet<i64>,
+    /// Have a record that no chunk may list: their chunk was saved after they left it
+    /// for another. The save of that one lists them again; if they die first, any save
+    /// deletes the record.
+    unlisted: HashSet<i64>,
     /// [`Self::gone`] is pruned when it reaches this size (0: not set yet).
     prune_at: usize,
 }
@@ -261,6 +278,7 @@ impl ActorIds {
         let gone = std::mem::take(&mut self.gone);
         self.gone = listed
             .flat_map(|store| store.stored.iter().chain(&store.writing))
+            .chain(&self.unlisted)
             .copied()
             .filter(|id| gone.contains(id))
             .collect();
@@ -835,6 +853,13 @@ fn snapshot(
             .get::<ChunkStateFlags>(chunk)
             .is_some_and(ChunkStateFlags::is_untouched);
         let aged = world.get::<StoredWaits>(chunk).is_some() || !untouched && !waiting.is_empty();
+        world
+            .resource_mut::<ActorIds>()
+            .unlisted
+            .extend(stored.iter().filter(|id| {
+                let id = **id;
+                !actors.iter().any(|actor| actor.unique_id == id)
+            }));
         let column = if dirty || aged || !actors.is_empty() || !stored.is_empty() {
             let terrain = if take_terrain {
                 world
@@ -871,6 +896,14 @@ fn snapshot(
             stores_waits: !waiting.is_empty(),
         });
     }
+    let ids = world.resource::<ActorIds>();
+    if let Some(column) = snapshots.iter_mut().find_map(|s| s.column.as_mut()) {
+        let dead = ids.unlisted.intersection(&ids.gone).copied();
+        let more: Vec<i64> = dead
+            .filter(|id| !column.removed_actors.contains(id))
+            .collect();
+        column.removed_actors.extend(more);
+    }
     snapshots
 }
 
@@ -884,6 +917,10 @@ pub fn mark_saved(world: &mut World, snapshot: &ChunkSnapshot) {
         return;
     };
     note_waits(&mut chunk, snapshot.stores_waits);
+    let listed = column.actors.iter().map(|actor| actor.unique_id);
+    let settled: Vec<i64> = listed
+        .chain(column.removed_actors.iter().copied())
+        .collect();
     if let Some(mut store) = chunk.get_mut::<ChunkActorStore>() {
         store.stored.clear();
         store
@@ -892,6 +929,11 @@ pub fn mark_saved(world: &mut World, snapshot: &ChunkSnapshot) {
     }
     if let Some(mut flags) = chunk.get_mut::<ChunkStateFlags>() {
         flags.clear_dirty();
+    }
+    if let Some(mut ids) = world.get_resource_mut::<ActorIds>() {
+        for id in settled {
+            ids.unlisted.remove(&id);
+        }
     }
     for &mob in &snapshot.mobs {
         if let Ok(mut mob) = world.get_entity_mut(mob) {
