@@ -339,8 +339,8 @@ fn text_fits(text: &str) -> bool {
 const MAX_TEXT_CHARS: usize = 512;
 
 /// The largest sign edit that is read (ours): both sides' text, twice, with
-/// four bytes a character, and the sign's other fields.
-const MAX_EDIT_BYTES: usize = 32 * 1024;
+/// four bytes a character, and the sign's other fields make about 9 KB.
+const MAX_EDIT_BYTES: usize = 12 * 1024;
 
 /// The sign a client sent, unless it is too large: read, NBT takes over a
 /// hundred times its bytes.
@@ -374,6 +374,12 @@ pub(crate) fn client_edit(world: &mut World, player: Entity, pos: IVec3, nbt: &N
         })
     });
     let Some([Some(front), Some(back)]) = texts.filter(|_| !waxed(&actor)) else {
+        // A sign that cannot be read ends the edit, so the next one is not
+        // read either.
+        if editing {
+            close(world, player, pos, actor);
+            return;
+        }
         // Not this player's editor: it gets the stored actor back.
         if let Ok(stored) = BlockEntity::from_bedrock_compound(actor) {
             block_actors::send(world, player, block_actors::data_packet(pos, &stored));
@@ -398,6 +404,12 @@ pub(crate) fn client_edit(world: &mut World, player: Entity, pos: IVec3, nbt: &N
             Some(player),
         );
     }
+    close(world, player, pos, actor);
+}
+
+/// `player`'s edit of the sign at `pos` is over: `actor` is stored and sent to
+/// everyone without its lock.
+fn close(world: &mut World, player: Entity, pos: IVec3, mut actor: tag::Compound) {
     actor.0.insert("LockedForEditingBy".into(), long(UNLOCKED));
     if let Some(stored) = block_actors::write(world, pos, actor) {
         block_actors::broadcast(world, pos, &block_actors::data_packet(pos, &stored), None);
