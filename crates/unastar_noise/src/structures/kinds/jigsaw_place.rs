@@ -681,11 +681,17 @@ fn find_start(g: &mut GenContext<'_>, s: &'static JigsawStructure) -> Option<Sta
         .sample(&mut g.random, ctx.min_y(), ctx.height());
     let pos = BlockPos::new(g.min_block_x(), y, g.min_block_z());
     let aliases = PoolAliasLookup::create(s.pool_aliases, pos, ctx.seed());
-    let rotation = Rotation::random(&mut g.random);
+    let rotation = match &g.placed {
+        Some(placed) => Rotation::ALL[placed.quarter_turns % 4],
+        None => Rotation::random(&mut g.random),
+    };
     let start_pool = find_pool(aliases.lookup(s.start_pool))
         .or_else(|| find_pool(s.start_pool))
         .unwrap_or_else(|| panic!("missing start pool {}", s.start_pool));
-    let element = random_template(start_pool, &mut g.random);
+    let element = match &g.placed {
+        Some(placed) => &start_pool.elements[placed.first].0,
+        None => random_template(start_pool, &mut g.random),
+    };
     if matches!(element, PoolElement::Empty) {
         return None;
     }

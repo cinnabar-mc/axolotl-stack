@@ -1,5 +1,24 @@
 # Spec Delta
 
+## ADDED Requirements
+
+### Requirement: Bedrock-style Nether and End follow BDS
+The Bedrock-style generators of the Nether and the End SHALL shape terrain and biomes as BDS 1.26.51 does at the same seed, from the world seed's own random, and MUST NOT use the Java-exact noise backend of the Overworld (decision 0053). Nether biomes MUST be stored per block column. A chunk of either dimension MUST be a pure function of the seed and its position, whatever was generated before it.
+
+#### Scenario: Terrain at the measured seed
+- **WHEN** the 100 Nether and 100 End chunks of the seed-12345 fixtures are generated
+- **THEN** at most 9 Nether blocks are rock where BDS has open space or the reverse before caves, and at most 5 End blocks of the main island, its rim and the bare outer island differ
+
+#### Scenario: Biome borders
+- **WHEN** the biomes of the 384 Nether chunks in the fixture are generated
+- **THEN** at most 15 of their 98,304 block columns have another biome than on BDS
+
+#### Scenario: Any order
+- **WHEN** neighbouring chunks are generated forwards in one pipeline and backwards in another that keeps nine chunks
+- **THEN** both give the same blocks
+
+Evidence: crates/unastar/src/world/generator/bedrock/nether_noise.rs (`the_terrain_is_that_of_bds`, `the_biomes_are_those_of_bds_to_the_block`), crates/unastar/tests/bedrock_dimensions.rs (`the_end_is_that_of_bds`, `both_dimensions_are_the_same_in_every_order`), docs/decisions/0053-bedrock-terrain-uses-java-exact-noise.md
+
 ## MODIFIED Requirements
 
 ### Requirement: Generator selected by world config

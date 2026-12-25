@@ -46,8 +46,8 @@ fn native_dir() -> PathBuf {
 
 #[test]
 fn every_document_parses_and_every_reachable_feature_resolves() {
-    use unastar_bedrock_codegen::builtin::BUILTIN_FEATURES;
-    use unastar_bedrock_codegen::model::Model;
+    use unastar_bedrock_codegen::builtin::{BUILTIN_FEATURES, NETHER_BUILTIN_FEATURES};
+    use unastar_bedrock_codegen::model::{Dimension, Model};
     let Some(dir) = bds_dir() else { return };
     let model = Model::load(&dir, &native_dir()).unwrap();
     assert_eq!(model.biomes.len(), 89);
@@ -57,6 +57,22 @@ fn every_document_parses_and_every_reachable_feature_resolves() {
     assert!(!model.spawn_rules.is_empty());
     let active = model.active_rules();
     assert_eq!(active.len(), 181);
+    let nether = model.active_rules_in(Dimension::Nether);
+    assert_eq!(nether.len(), 20);
+    assert_eq!(model.biomes_in(Dimension::Nether).count(), 5);
+    assert_eq!(model.biomes_in(Dimension::End).count(), 1);
+    assert!(model.active_rules_in(Dimension::End).is_empty());
+    // Every built-in listed for the Nether is there for a Nether rule, and
+    // none of them for an Overworld one.
+    let compiled = model.compiled_features().unwrap();
+    for builtin in NETHER_BUILTIN_FEATURES {
+        assert!(compiled.contains(*builtin), "{builtin}");
+        assert!(
+            nether.iter().any(|r| r.places_feature == *builtin),
+            "{builtin}"
+        );
+        assert!(!BUILTIN_FEATURES.contains(builtin), "{builtin}");
+    }
     let reachable = model.reachable_features(BUILTIN_FEATURES).unwrap();
     let builtins: Vec<_> = reachable
         .iter()
@@ -83,12 +99,13 @@ fn the_whole_stack_compiles_to_parseable_rust() {
     let Some(dir) = bds_dir() else { return };
     let model = Model::load(&dir, &native_dir()).unwrap();
     let (source, report) = unastar_bedrock_codegen::emit::generate(&model).unwrap();
-    assert_eq!(report.rules, 181);
+    assert_eq!(report.rules, 181 + 20);
     assert_eq!(
         report.builtins,
-        unastar_bedrock_codegen::builtin::BUILTIN_FEATURES.len()
+        unastar_bedrock_codegen::builtin::all_builtin_features().len()
     );
-    assert_eq!(report.biomes, model.overworld_biomes().count());
+    // Every biome BDS ships generates in one of the three dimensions.
+    assert_eq!(report.biomes, model.biomes.len());
     // Every shipped definition compiles, also those no overworld rule reaches.
     assert_eq!(report.features, model.features.len());
     let reachable = model
@@ -96,4 +113,9 @@ fn the_whole_stack_compiles_to_parseable_rust() {
         .unwrap();
     assert!(!reachable.contains("minecraft:crimson_roots_feature"));
     assert!(source.contains("fn f_crimson_roots_feature<"));
+    // The Nether has its rules, its climate and its fossils.
+    assert!(source.contains("fn rule_delta_feature<"));
+    assert!(source.contains("(super::JavaDimension::Nether, super::Pass::Surface)"));
+    assert!(source.contains("pub static NETHER_CLIMATE: [ClimatePoint; 5usize]"));
+    assert!(source.contains("pub static NETHER_FOSSILS: [u16; 14usize]"));
 }

@@ -190,6 +190,7 @@ pub(super) const PER_DIMENSION: &[&str] = &[
     "FireTicks",
     "FramedMaps",
     "Gateways",
+    "Geysers",
     "GravityChecks",
     "HeldChunkReport",
     "Hisses",
@@ -222,6 +223,10 @@ pub(super) const PER_DIMENSION: &[&str] = &[
     "Untold",
     "Vibrations",
     "WorldLight",
+    "Swimmers",
+    "Wobbles",
+    // What a test does in a chunk's turn.
+    "Meddling",
     // Actors, and what players asked for this tick.
     "ActionQueue",
     "BlockPacketQueue",
@@ -272,6 +277,8 @@ pub(super) const PER_DIMENSION: &[&str] = &[
     "EntityRandom",
     "ExplosionRandom",
     "FireRandom",
+    "Fires",
+    "Flair",
     "RandomTickRandom",
     "TickStages",
     // Block ids looked up when first needed: the same in every dimension.

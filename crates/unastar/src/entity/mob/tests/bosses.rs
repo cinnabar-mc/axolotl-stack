@@ -25,6 +25,7 @@ use crate::entity::mob::boss::bar::BEAT_TICKS;
 use crate::entity::mob::boss::wither::{Growing, Wither};
 use crate::entity::mob::components::{
     JumpConfig, KnockbackPower, LookAtPlayerGoal, RandomLookAroundGoal, RandomStrollGoal,
+    WitherSkullsGoal,
 };
 use crate::entity::mob::events::is_family;
 use crate::entity::mob::state::{AttackTarget, Dead, LastHurt};
@@ -635,13 +636,18 @@ fn bosses_and_the_creaking_land_and_stroll() {
 
 /// `jump.static`: a strolling wither jumps at a block in its way, but without a
 /// target it loses so much of its rise that a block holds it, at a step and in a
-/// pit one deep. With a higher jump it gets up both.
+/// pit one deep. With a higher jump it gets up both. A stroll prefers grass: only
+/// what it has to climb is grass.
 #[test]
 fn a_wither_without_a_target_jumps_and_gets_up_no_block() {
     for (scene, low) in [("step", SURFACE), ("pit", SURFACE - 1.0)] {
         for (power, climbs) in [(None, false), (Some(1.2), true)] {
             let build = |pos: IVec3| match scene {
-                "step" => (pos.y == 64 && pos.x >= 3).then(|| block("minecraft:stone")),
+                "step" => match (pos.x >= 3, pos.y) {
+                    (true, 64) => Some(block("minecraft:grass_block")),
+                    (false, 63) => Some(block("minecraft:stone")),
+                    _ => None,
+                },
                 _ if pos.x.abs() > 3 || pos.z.abs() > 3 => None,
                 _ => match pos.y {
                     62 => Some(block("minecraft:stone")),
@@ -654,8 +660,10 @@ fn a_wither_without_a_target_jumps_and_gets_up_no_block() {
             rules.do_mob_spawning = false;
             rules.mob_griefing = false;
             let wither = grown(&mut a, DVec3::new(0.5, low, 0.5));
+            let mut mob = a.world().entity_mut(wither);
+            // The bursts of its skulls would throw it up.
+            mob.remove::<WitherSkullsGoal>();
             if let Some(jump_power) = power {
-                let mut mob = a.world().entity_mut(wither);
                 mob.insert(JumpConfig { jump_power });
             }
             let mut rise = 0.0_f64;

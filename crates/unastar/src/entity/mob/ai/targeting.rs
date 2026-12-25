@@ -75,9 +75,11 @@ pub struct TargetStates {
     /// new goal still judges it (a vindicator's target turns it angry, which
     /// rebuilds them).
     orphaned: bool,
-    /// The target `can_start` found, adopted by `start`.
-    pub(super) staged: Option<Entity>,
-    /// The entry of the nearest-attackable-target goal the target matched.
+    /// The target `can_start` found and the entry of its goal it matched, adopted by
+    /// `start`.
+    staged: Option<(Entity, usize)>,
+    /// The entry the target matched, of the goal that set it (`source`). What other
+    /// goals look for meanwhile is only staged.
     pub(super) entry: Option<usize>,
     /// The tier of the prioritized-target goal the target matched
     /// (`super::prioritized`).
@@ -478,12 +480,13 @@ impl GoalContext<'_> {
     }
 
     /// One acquisition attempt: roll the acquisition probability, find
-    /// the nearest valid target and start its entry's cooldown.
+    /// the nearest valid target and start its entry's cooldown. The target and its
+    /// entry.
     pub(super) fn select_target(
         &mut self,
         goal: &NearestAttackableTargetGoal,
         tier: usize,
-    ) -> Option<Entity> {
+    ) -> Option<(Entity, usize)> {
         if goal.target_acquisition_probability < 1.0
             && self.rng.r#gen::<f32>() >= goal.target_acquisition_probability
         {
@@ -498,13 +501,13 @@ impl GoalContext<'_> {
             Some(slot) => slot.1 = until,
             None => cooldowns.push((key, until)),
         }
-        self.states.targets.entry = Some(index);
-        Some(target)
+        Some((target, index))
     }
 
-    /// Adopt the sight rule of `entry` (or of the goal) for a new target.
+    /// Adopt `entry` and its sight rule (or the goal's) for a new target.
     pub(super) fn adopt(&mut self, base: &TargetGoalBase, entry: Option<usize>) {
         let states = &mut self.states.targets;
+        states.entry = entry;
         match entry.and_then(|i| base.entries.get(i)) {
             Some(entry) if entry.must_see.is_some() => {
                 states.must_see = entry.must_see == Some(true);
@@ -537,16 +540,15 @@ impl GoalContext<'_> {
     /// Remember the target a goal's `can_start` found, for
     /// [`Self::start_staged_target`].
     pub(super) fn stage_target(&mut self, target: Entity, entry: usize) {
-        self.states.targets.staged = Some(target);
-        self.states.targets.entry = Some(entry);
+        self.states.targets.staged = Some((target, entry));
     }
 
     /// Take the staged target for the goal `source` with `base`.
     pub(super) fn start_staged_target(&mut self, base: &TargetGoalBase, source: TargetSource) {
-        let target = self.states.targets.staged.take();
-        self.adopt(base, self.states.targets.entry);
+        let staged = self.states.targets.staged.take();
+        self.adopt(base, staged.map(|(_, entry)| entry));
         self.start_targeting();
-        self.set_target(target);
+        self.set_target(staged.map(|(target, _)| target));
         self.states.targets.source = Some(source);
         self.states.targets.orphaned = false;
     }
@@ -655,8 +657,8 @@ impl GoalContext<'_> {
             return false;
         }
         match self.select_target(goal, 0) {
-            Some(target) => {
-                self.states.targets.staged = Some(target);
+            Some((target, entry)) => {
+                self.stage_target(target, entry);
                 true
             }
             None => false,
@@ -677,9 +679,12 @@ impl GoalContext<'_> {
         if !self.keep_target(&goal.base) {
             return false;
         }
+        // The entry may be of the goal this one replaced: then this goal can have none
+        // for the target.
         let visible = self.states.targets.entry.and_then(|index| {
+            let entry = goal.base.entries.get(index)?;
             let target = Candidate::of(self.world, self.states.targets.target?)?;
-            Some(self.target_visible(goal, &target, &goal.base.entries[index]))
+            Some(self.target_visible(goal, &target, entry))
         });
         if visible == Some(false) {
             self.set_target(None);
@@ -688,10 +693,12 @@ impl GoalContext<'_> {
         if !goal.reselect_targets {
             return true;
         }
-        if let Some(target) = self.select_target(goal, 0) {
+        if let Some((target, entry)) = self.select_target(goal, 0) {
             if Some(target) != self.states.targets.target {
-                self.adopt(&goal.base, self.states.targets.entry);
+                self.adopt(&goal.base, Some(entry));
                 self.set_target(Some(target));
+            } else {
+                self.states.targets.entry = Some(entry);
             }
             return true;
         }
@@ -735,8 +742,7 @@ impl GoalContext<'_> {
         let current = self.states.targets.target == Some(attacker.entity);
         match self.can_attack(&goal.base, &attacker, current) {
             Some(entry) => {
-                self.states.targets.staged = Some(attacker.entity);
-                self.states.targets.entry = Some(entry);
+                self.stage_target(attacker.entity, entry);
                 true
             }
             None => false,
@@ -747,11 +753,7 @@ impl GoalContext<'_> {
         let Some(goal) = self.config::<HurtByTargetGoal>() else {
             return;
         };
-        let target = self.states.targets.staged.take();
-        self.adopt(&goal.base, self.states.targets.entry);
-        self.start_targeting();
-        self.set_target(target);
-        self.states.targets.source = Some(TargetSource::HurtBy);
+        self.start_staged_target(&goal.base, TargetSource::HurtBy);
         self.states.targets.retaliated_for = self
             .world
             .get::<LastHurt>(self.entity)
