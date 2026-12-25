@@ -13,6 +13,9 @@
 //! - **The checking thread:** a player gets one skin checked a turn
 //!   ([`turn`]), a refused one too. The newest skin sent meanwhile waits for
 //!   its turn; older ones are forgotten.
+//! - **Memory:** the thread has one skin at a time. What waits for it waits on
+//!   its player ([`WaitingSkin`]), so there is one per player online and it is
+//!   gone when the player is, before its place is given to another connection.
 //! - **The others' connections:** a skin is copied for each receiver, so they
 //!   get theirs one after the other, [`SKIN_BYTES_PER_TICK`] for the whole
 //!   server. A large skin of a joining or online player comes this way too
@@ -26,6 +29,7 @@ use std::collections::{HashSet, VecDeque};
 use bevy_ecs::prelude::*;
 use jolyne::valentine::types::SerializedSkinRef;
 use jolyne::valentine::{McpePacket, PlayerSkinPacket};
+use tokio::sync::mpsc::error::TryRecvError;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use valentine::bedrock::codec::BedrockSized;
 
@@ -55,12 +59,11 @@ fn turn(size: u64) -> u64 {
 /// The newest skin a player asked for, not checked yet.
 #[derive(Component)]
 #[component(storage = "SparseSet")]
-pub struct WaitingSkin(Box<SerializedSkinRef>);
-
-/// A skin of the player is being checked.
-#[derive(Component)]
-#[component(storage = "SparseSet")]
-pub struct CheckingSkin;
+pub struct WaitingSkin {
+    skin: Box<SerializedSkinRef>,
+    /// The tick the player began to wait. A newer skin takes over its place.
+    since: u64,
+}
 
 /// The tick from which a player may change its skin again.
 #[derive(Component, Debug, Clone, Copy)]
@@ -88,10 +91,12 @@ impl SkinJob {
 }
 
 /// The thread that checks skins, started with the first one and ended with
-/// the server. At most one skin per player online is in it.
+/// the server. It is given a skin only when it has none.
 #[derive(Resource, Default)]
 pub struct SkinChecks {
     thread: Option<(UnboundedSender<SkinJob>, UnboundedReceiver<CheckedSkin>)>,
+    /// It has a skin, or its answer has not been taken.
+    busy: bool,
 }
 
 impl SkinChecks {
@@ -120,17 +125,33 @@ impl SkinChecks {
         let Some((jobs, _)) = &self.thread else {
             return false;
         };
-        let handed_over = jobs.send(job).is_ok();
-        if !handed_over {
+        self.busy = jobs.send(job).is_ok();
+        if !self.busy {
             // The thread is gone; the next change starts another.
             self.thread = None;
         }
-        handed_over
+        self.busy
     }
 
-    /// The next checked skin.
-    fn next(&mut self) -> Option<CheckedSkin> {
-        self.thread.as_mut()?.1.try_recv().ok()
+    /// The answer about the skin the thread has, once it is there.
+    fn answer(&mut self) -> Option<CheckedSkin> {
+        let answer = self.thread.as_mut()?.1.try_recv();
+        match answer {
+            Ok(checked) => {
+                self.busy = false;
+                Some(checked)
+            }
+            Err(TryRecvError::Empty) => None,
+            Err(TryRecvError::Disconnected) => {
+                // It ended over that skin; the next change starts another.
+                *self = Self::default();
+                None
+            }
+        }
+    }
+
+    pub fn is_busy(&self) -> bool {
+        self.busy
     }
 
     /// Checks nobody runs, with the jobs and the way to answer them.
@@ -144,6 +165,7 @@ impl SkinChecks {
         let (done, results) = unbounded_channel();
         let checks = Self {
             thread: Some((jobs, results)),
+            busy: false,
         };
         (checks, waiting, done)
     }
@@ -262,78 +284,96 @@ pub fn change_requested(world: &mut World, player: Entity, packet: PlayerSkinPac
         tracing::debug!(?player, "Ignoring an oversized PlayerSkin");
         return;
     }
-    world
-        .entity_mut(player)
-        .insert(WaitingSkin(Box::new(packet.serialized_skin)));
+    let now = world.resource::<TickCounter>().current;
+    let mut player = world.entity_mut(player);
+    let since = player
+        .get::<WaitingSkin>()
+        .map_or(now, |waiting| waiting.since);
+    player.insert(WaitingSkin {
+        skin: Box::new(packet.serialized_skin),
+        since,
+    });
 }
 
-/// The players whose waiting skin may be next.
-type Waiting = (With<WaitingSkin>, Without<CheckingSkin>);
-
-/// System (exclusive, `NetworkSendSet`): keep the checked skins, send the ones
-/// that are due and hand over the waiting ones whose turn has come. Checks and
-/// deliveries are the server's: the home dimension does them for all, the
-/// waiting skins are those of the dimension's players.
-pub fn change_skins(
-    world: &mut World,
-    waiting: &mut QueryState<(Entity, Option<&NextSkinChange>), Waiting>,
-) {
-    let home = crate::dimension::is_home(world);
-    let mut checks = std::mem::take(&mut *world.get_resource_or_init::<SkinChecks>());
-    while home && let Some(CheckedSkin { player, skin }) = checks.next() {
-        // The player may have left meanwhile.
-        let actor = world.resource::<OnlinePlayers>().get(player);
-        let _ = actor.and_then(|actor| {
-            actor.within(world, |world, entity| {
-                world.entity_mut(entity).remove::<CheckingSkin>();
-                match skin {
-                    Ok(skin) => keep(world, entity, *skin),
-                    Err(refusal) => tracing::debug!(player, %refusal, "Refused a PlayerSkin"),
-                }
-            })
-        });
-    }
-    let now = world.resource::<TickCounter>().current;
-    let due: Vec<Entity> = waiting
-        .iter(world)
-        .filter(|(_, next)| next.is_none_or(|next| next.0 <= now))
-        .map(|(player, _)| player)
-        .collect();
-    for player in due {
-        let Some(session) = session_of(world, player) else {
-            continue;
-        };
-        let mut entity = world.entity_mut(player);
-        let Some(WaitingSkin(skin)) = entity.take::<WaitingSkin>() else {
-            continue;
-        };
-        let next = NextSkinChange(now + turn(skin.encoded_size() as u64));
-        if checks.submit(SkinJob {
-            player: session,
-            skin,
-        }) {
-            // A refused skin takes the turn too: checking it is the cost.
-            entity.insert((CheckingSkin, next));
-        }
-    }
-    world.insert_resource(checks);
-    if !home {
+/// System (exclusive, `NetworkSendSet`): keep the checked skin, send the ones
+/// that are due and hand over the next one whose turn has come. All of it is
+/// the server's, so the home dimension does it for the players of every one.
+pub fn change_skins(world: &mut World) {
+    if !crate::dimension::is_home(world) {
         return;
     }
+    let mut checks = std::mem::take(&mut *world.get_resource_or_init::<SkinChecks>());
+    if let Some(CheckedSkin { player, skin }) = checks.answer() {
+        match skin {
+            // Nothing when the player has left meanwhile.
+            Ok(skin) => keep(world, player, *skin),
+            Err(refusal) => tracing::debug!(player, %refusal, "Refused a PlayerSkin"),
+        }
+    }
+    if !checks.is_busy() {
+        hand_over_next(world, &mut checks);
+    }
+    world.insert_resource(checks);
     let mut deliveries = std::mem::take(&mut *world.get_resource_or_init::<SkinDeliveries>());
     deliveries.deliver(world);
     world.insert_resource(deliveries);
 }
 
-/// Keeps `skin` for later joiners; everyone else online is due it.
-fn keep(world: &mut World, player: Entity, skin: SerializedSkinRef) {
-    let Some(session) = session_of(world, player) else {
+/// Hands over the skin whose player has been due the longest, so everyone
+/// waits for at most one check of each other player. One skin a tick is
+/// enough: sending one of 64 KiB to 16 others takes a tick as well.
+fn hand_over_next(world: &mut World, checks: &mut SkinChecks) {
+    let now = world.resource::<TickCounter>().current;
+    let mut longest: Option<(u64, SessionId, ActorRef)> = None;
+    for world in crate::dimension::worlds(world) {
+        let Some(mut players) = world.try_query::<(Entity, &PlayerSession, &WaitingSkin)>() else {
+            continue;
+        };
+        for (player, session, waiting) in players.iter(world) {
+            let next = world.get::<NextSkinChange>(player).map_or(0, |next| next.0);
+            let due = next.max(waiting.since);
+            if due <= now
+                && longest.is_none_or(|(first, by, _)| (due, session.session_id) < (first, by))
+            {
+                longest = Some((due, session.session_id, ActorRef::of(world, player)));
+            }
+        }
+    }
+    let Some((_, session, player)) = longest else {
         return;
     };
-    let Some(mut entry) = world.get_mut::<RosterEntry>(player) else {
+    player.within(world, |world, player| {
+        let mut entity = world.entity_mut(player);
+        let Some(WaitingSkin { skin, .. }) = entity.take::<WaitingSkin>() else {
+            return;
+        };
+        let next = NextSkinChange(now + turn(skin.encoded_size() as u64));
+        let job = SkinJob {
+            player: session,
+            skin,
+        };
+        if checks.submit(job) {
+            // A refused skin takes the turn too: checking it is the cost.
+            entity.insert(next);
+        }
+    });
+}
+
+/// Keeps `skin` for later joiners; everyone else online is due it. The player
+/// is looked up only now: it may have left, or be in another dimension than
+/// when the check began.
+fn keep(world: &mut World, session: SessionId, skin: SerializedSkinRef) {
+    let Some(player) = world.resource::<OnlinePlayers>().get(session) else {
         return;
     };
-    entry.0.serialized_skin = skin;
+    let kept = player.within(world, |world, player| {
+        let mut entry = world.get_mut::<RosterEntry>(player)?;
+        entry.0.serialized_skin = skin;
+        Some(())
+    });
+    if kept.flatten().is_none() {
+        return;
+    }
     let others = online_sessions(world);
     let mut deliveries = world.get_resource_or_init::<SkinDeliveries>();
     for (other, _) in others {

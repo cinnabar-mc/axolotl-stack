@@ -1,6 +1,7 @@
 //! Who runs a command and the world it runs in.
 
 use super::args::{BlockPosition, RelativeFloat};
+use super::exec::Kicked;
 use super::output::CommandOutput;
 use super::parser::{CommandPosition, Coordinate, Target};
 use super::registry::CommandRegistry;
@@ -126,10 +127,10 @@ impl CommandSource {
     pub fn resumed(self, world: &World) -> Self {
         let permission = match self.authority {
             Some(player) => {
-                let operator = player
-                    .get(world)
-                    .is_some_and(|player| player.contains::<Operator>());
-                self.permission.min(permission(operator))
+                let has = player.world(world).map_or(CommandPermission::Any, |there| {
+                    player_permission(there, player.entity())
+                });
+                self.permission.min(has)
             }
             None => self.permission,
         };
@@ -162,13 +163,9 @@ impl CommandSource {
 }
 
 /// A player's command permission: operators run `gamedirectors` commands. A
-/// player that has left has none beyond everyone's.
+/// player that has left or was kicked has none beyond everyone's.
 pub fn player_permission(world: &World, entity: Entity) -> CommandPermission {
-    permission(world.get::<Operator>(entity).is_some())
-}
-
-/// The command permission of an operator, or of anybody else.
-fn permission(operator: bool) -> CommandPermission {
+    let operator = world.get::<Operator>(entity).is_some() && world.get::<Kicked>(entity).is_none();
     crate::command::exec::PermissionLevel::from_operator(operator).into()
 }
 

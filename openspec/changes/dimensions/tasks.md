@@ -72,6 +72,7 @@ Files: `dimension/travel/{mod,player,exchange}.rs` (new), `entity/bundles.rs`, `
 - [ ] 2.9 Death elsewhere: `Arrival::Respawn`; test: a player dies in the Nether and respawns at its Overworld bed with `ChangeDimension`
 - [ ] 2.10 Loopback test over the network: join, `/tp` to the Nether and the End and back, blocks of each arrive, disconnect on the loading screen, rejoin
 - [ ] 2.11 README sections "World", "Commands", "Persistence"; the memory of three Java-style sessions after a 10-minute flight in each is in the PR
+- [ ] 2.12 A column cut to its dimension's heights keeps what was cut: `ChunkColumn` carries those sections and block entities and both providers write them back; test: a column with blocks and a full chest at y -10 in dimension 1, saved after an actor walked on it, still has both
 
 ## 3. Saving
 
@@ -79,7 +80,7 @@ Files: `storage/*`, `world/level_data.rs`, `server/autosave.rs`, `world/chunk.rs
 Depends on: 1, and #145 and #146 merged. Needs: Q19; the form of the `portals` record (Q4) is lane 4's.
 
 - [ ] 3.1 Claims for the lane's rows
-- [ ] 3.2 Biome records by the dimension's range, the old 24-section form read and rewritten; tests with BDS's Nether and End columns (`tests/fixtures/bds_1_26_51_subchunks.json` has the blocks; add their Data3D) and with a column an older unastar wrote; one log line when a stored column has blocks outside its dimension, which `Chunk::confine` cuts in memory
+- [ ] 3.2 Biome records by the dimension's range, the old 24-section form read and rewritten; tests with BDS's Nether and End columns (`tests/fixtures/bds_1_26_51_subchunks.json` has the blocks; add their Data3D) and with a column an older unastar wrote; one log line when a stored column has blocks outside its dimension
 - [ ] 3.3 One autosave pass over all dimensions: chunks as `ActorRef`, one budget, one closing tick, the final-save order of decision 0073 over all worlds; the crash test of `server/autosave/tests.rs` runs with players in two dimensions
 - [ ] 3.4 `/save hold` pauses the unload writes of every dimension; test with a chunk unloading in the Nether
 - [ ] 3.5 Ticking areas load in their dimension at start and through `/execute in`; test: an area in the Nether keeps a repeater clock running with everyone in the Overworld (Q19)

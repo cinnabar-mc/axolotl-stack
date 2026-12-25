@@ -72,6 +72,11 @@ fn operators_that_are_not_xuids_are_refused() {
         .unwrap()
     };
     config("2535400000000001").validate().unwrap();
+    // Only where logins prove an XUID does the file keep one.
+    let mut offline = config("Steve");
+    assert!(offline.validate().unwrap_err().contains("keeps its XUID"));
+    offline.server.online_mode = false;
+    assert!(offline.validate().unwrap_err().contains("until it leaves"));
     for entry in ["Steve", "", "2535400000000001 ", "+2535400000000001"] {
         let error = config(entry).validate().unwrap_err();
         assert!(error.contains(&format!("`{entry}`")), "{error}");

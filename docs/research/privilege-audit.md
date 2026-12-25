@@ -25,23 +25,23 @@ BDS for it; what BDS does in the cases below is open unless a quirk row says so.
 
 | Way in | What checks it | Where | Test |
 |---|---|---|---|
-| Choose the operator's name | names match nothing; a name can only make its player a visitor | [op.rs:97](../../crates/unastar/src/command/exec/op.rs#L97) | `configured_operators_are_granted_on_join_by_proven_xuid` [game/mod.rs:2276](../../crates/unastar/src/server/game/mod.rs#L2276) |
-| Choose the operator's XUID on a server without `online_mode` | `xuid()` is `None` until a provider signed the token and the client proved its key | [types.rs:244](../../crates/jolyne/src/auth/types.rs#L244) | `a_claimed_identity_gives_no_operator_rights` [identity_loopback.rs:47](../../crates/unastar/tests/identity_loopback.rs#L47) |
-| Unsigned, self-signed, expired or foreign token with `online_mode` | provider keys come from the provider, never from the token; issuer, audience and expiry are required | [openid.rs:177](../../crates/jolyne/src/auth/openid.rs#L177) | `self_signed_header_key_is_not_online_trust` [auth/security_tests.rs:149](../../crates/jolyne/src/auth/security_tests.rs#L149), `trusted_signatures_do_not_override_claim_validation` [auth/security_tests.rs:187](../../crates/jolyne/src/auth/security_tests.rs#L187) |
-| Legacy certificate chain (`allow_legacy_auth`) | refused with `online_mode`; without it the identity is unproven | [auth/mod.rs:138](../../crates/jolyne/src/auth/mod.rs#L138) | `legacy_self_signed_chain_is_offline_only` [auth/security_tests.rs:330](../../crates/jolyne/src/auth/security_tests.rs#L330) |
-| Replay somebody's recorded login | the XUID counts only after the encryption handshake proves the token's key; `online_mode` without encryption is refused | [server.rs:357](../../crates/jolyne/src/proto/server.rs#L357) | `online_identity_is_authenticated_only_after_the_encryption_handshake` [proto/tests.rs:1340](../../crates/jolyne/src/proto/tests.rs#L1340) |
-| A name in `server.operators` that somebody else has or takes | the config refuses every entry that is not an XUID | [config/mod.rs:128](../../crates/unastar/src/config/mod.rs#L128) | `operators_that_are_not_xuids_are_refused` [config/tests.rs:67](../../crates/unastar/src/config/tests.rs#L67) |
-| Take the name of a player who was opped and renamed itself | the level follows the XUID | [op.rs:97](../../crates/unastar/src/command/exec/op.rs#L97) | `changes_apply_to_players_who_rejoin` [op.rs:553](../../crates/unastar/src/command/exec/op.rs#L553) |
-| Join under the name of a player the console opped, after it left | without an XUID operator rights are not remembered | [op.rs:112](../../crates/unastar/src/command/exec/op.rs#L112) | `changes_apply_to_players_who_rejoin` [op.rs:553](../../crates/unastar/src/command/exec/op.rs#L553) |
-| Be online under the same name when the console types `/op <name>` | a name several players have is refused | [op.rs:138](../../crates/unastar/src/command/exec/op.rs#L138) | `a_name_two_players_have_makes_no_operator` [op.rs:601](../../crates/unastar/src/command/exec/op.rs#L601) |
-| Keep a second session of the account when the first is demoted | a level reaches every session of the XUID | [op.rs:225](../../crates/unastar/src/command/exec/op.rs#L225) | `a_level_reaches_every_session_of_the_account` [op.rs:580](../../crates/unastar/src/command/exec/op.rs#L580) |
-| Join as a split-screen guest of an operator | `SubClientLogin` is not handled: there are no guests, and a packet has the rights of its connection | [packets.rs:301](../../crates/unastar/src/server/game/packets.rs#L301) | T: `packets_that_claim_rights_change_nothing` |
-| Bring rights in a saved player record | the record holds no level | [game/mod.rs:1369](../../crates/unastar/src/server/game/mod.rs#L1369) | T: `a_joining_player_has_its_level_before_its_first_packet` |
+| Choose the operator's name | names match nothing; a name can only make its player a visitor | [op.rs:110](../../crates/unastar/src/command/exec/op.rs#L110) | `configured_operators_are_granted_on_join_by_proven_xuid` [game/mod.rs:2277](../../crates/unastar/src/server/game/mod.rs#L2277) |
+| Choose the operator's XUID on a server without `online_mode` | `xuid()` is `None` until a provider signed the token and the client proved its key | [types.rs:271](../../crates/jolyne/src/auth/types.rs#L271) | `a_claimed_identity_gives_no_operator_rights` [identity_loopback.rs:47](../../crates/unastar/tests/identity_loopback.rs#L47) |
+| Unsigned, self-signed, expired or foreign token with `online_mode` | provider keys come from the provider, never from the token; issuer, audience and expiry are required | [openid.rs:180](../../crates/jolyne/src/auth/openid.rs#L180) | `self_signed_header_key_is_not_online_trust` [auth/security_tests.rs:149](../../crates/jolyne/src/auth/security_tests.rs#L149), `trusted_signatures_do_not_override_claim_validation` [auth/security_tests.rs:187](../../crates/jolyne/src/auth/security_tests.rs#L187) |
+| Legacy certificate chain (`allow_legacy_auth`) | refused with `online_mode`; without it the identity is unproven | [auth/mod.rs:151](../../crates/jolyne/src/auth/mod.rs#L151) | `legacy_self_signed_chain_is_offline_only` [auth/security_tests.rs:330](../../crates/jolyne/src/auth/security_tests.rs#L330) |
+| Replay somebody's recorded login | the XUID counts only after the encryption handshake proves the token's key; `online_mode` without encryption is refused | [server.rs:363](../../crates/jolyne/src/proto/server.rs#L363) | `online_identity_is_authenticated_only_after_the_encryption_handshake` [proto/tests.rs:1457](../../crates/jolyne/src/proto/tests.rs#L1457) |
+| A name in `server.operators` that somebody else has or takes | the config refuses every entry that is not an XUID | [config/mod.rs:134](../../crates/unastar/src/config/mod.rs#L134) | `operators_that_are_not_xuids_are_refused` [config/tests.rs:67](../../crates/unastar/src/config/tests.rs#L67) |
+| Take the name of a player who was opped and renamed itself | the level follows the XUID | [op.rs:110](../../crates/unastar/src/command/exec/op.rs#L110) | `changes_apply_to_players_who_rejoin` [op.rs:629](../../crates/unastar/src/command/exec/op.rs#L629) |
+| Join under the name of a player the console opped, after it left | without an XUID operator rights are not remembered | [op.rs:125](../../crates/unastar/src/command/exec/op.rs#L125) | `changes_apply_to_players_who_rejoin` [op.rs:629](../../crates/unastar/src/command/exec/op.rs#L629) |
+| Be online under the same name when the console types `/op <name>`, `/op @a[name=<name>]` or `/execute as <name> run op @s` | a name several accounts online have makes no operator, however it is given | [op.rs:179](../../crates/unastar/src/command/exec/op.rs#L179) | `a_name_two_players_have_makes_no_operator` [op.rs:679](../../crates/unastar/src/command/exec/op.rs#L679) |
+| Keep a second session of the account when the first is demoted | a level reaches every session of the XUID | [op.rs:293](../../crates/unastar/src/command/exec/op.rs#L293) | `a_level_reaches_every_session_of_the_account` [op.rs:656](../../crates/unastar/src/command/exec/op.rs#L656) |
+| Join as a split-screen guest of an operator | `SubClientLogin` is not handled: there are no guests, and a packet has the rights of its connection | [packets.rs:306](../../crates/unastar/src/server/game/packets.rs#L306) | T: `packets_that_claim_rights_change_nothing` |
+| Bring rights in a saved player record | the record holds no level | [game/mod.rs:1370](../../crates/unastar/src/server/game/mod.rs#L1370) | T: `a_joining_player_has_its_level_before_its_first_packet` |
 
 ## 2. Packets
 
 Every packet a client can send that reaches the game, and what it needs beyond being online. Packets not listed end in the
-router's last arm and change nothing ([packets.rs:301](../../crates/unastar/src/server/game/packets.rs#L301)).
+router's last arm and change nothing ([packets.rs:306](../../crates/unastar/src/server/game/packets.rs#L306)).
 
 | Packet | Needs | Where |
 |---|---|---|
@@ -50,12 +50,12 @@ router's last arm and change nothing ([packets.rs:301](../../crates/unastar/src/
 | `RequestAbility` | flying only, in a mode that flies | [permissions.rs:290](../../crates/unastar/src/server/game/client_packets/permissions.rs#L290) |
 | `SetDifficulty`, `SetPlayerGameType` (own mode) | the operator-commands ability, like `/difficulty` and `/gamemode` | [settings.rs:23](../../crates/unastar/src/server/game/client_packets/settings.rs#L23) |
 | `Text` | nothing; the server's name for the sender, never a command | [commands.rs:245](../../crates/unastar/src/server/game/commands.rs#L245) |
-| `PlayerAuthInput`, `PlayerAction`, `MobEquipment`, `Interact`, `Respawn`, `Animate`, `ActorEvent` | what the action needs (abilities, reach, game mode); none touches a level | [packets.rs:141](../../crates/unastar/src/server/game/packets.rs#L141) |
-| `InventoryTransaction`, `ItemStackRequest`, `ContainerClose`, `BlockPickRequest`, `ActorPickRequest` | build, mine, container and attack abilities; items come from the server's own stacks and creative list | [packets.rs:188](../../crates/unastar/src/server/game/packets.rs#L188) |
+| `PlayerAuthInput`, `PlayerAction`, `MobEquipment`, `Interact`, `Respawn`, `Animate`, `ActorEvent` | what the action needs (abilities, reach, game mode); none touches a level | [packets.rs:146](../../crates/unastar/src/server/game/packets.rs#L146) |
+| `InventoryTransaction`, `ItemStackRequest`, `ContainerClose`, `BlockPickRequest`, `ActorPickRequest` | build, mine, container and attack abilities; items come from the server's own stacks and creative list | [packets.rs:193](../../crates/unastar/src/server/game/packets.rs#L193) |
 | `BlockActorData` | the sender's own open sign editor; only its two texts are read | [signs.rs:356](../../crates/unastar/src/server/game/signs.rs#L356) |
-| `BookEdit`, `LecternUpdate` | the book in the sender's inventory; the doors-and-switches ability | [packets.rs:273](../../crates/unastar/src/server/game/packets.rs#L273) |
-| `PlayerSkin`, `Emote`, `EmoteList` | the skin check; the sender's own ids | [packets.rs:248](../../crates/unastar/src/server/game/packets.rs#L248) |
-| `RequestChunkRadius`, `SubChunkRequest`, `ClientCacheBlobStatus`, `SetLocalPlayerAsInitialized`, `ServerboundDataDrivenScreenClosed` | nothing; no rights involved | [packets.rs:107](../../crates/unastar/src/server/game/packets.rs#L107) |
+| `BookEdit`, `LecternUpdate` | the book in the sender's inventory; the doors-and-switches ability | [packets.rs:278](../../crates/unastar/src/server/game/packets.rs#L278) |
+| `PlayerSkin`, `Emote`, `EmoteList` | the skin check; the sender's own ids | [packets.rs:253](../../crates/unastar/src/server/game/packets.rs#L253) |
+| `RequestChunkRadius`, `SubChunkRequest`, `ClientCacheBlobStatus`, `SetLocalPlayerAsInitialized`, `ServerboundDataDrivenScreenClosed` | nothing; no rights involved | [packets.rs:112](../../crates/unastar/src/server/game/packets.rs#L112) |
 
 | Way in | What checks it | Test |
 |---|---|---|
@@ -71,54 +71,64 @@ router's last arm and change nothing ([packets.rs:301](../../crates/unastar/src/
 |---|---|---|---|
 | `/execute as <operator or anybody> run …` | the context keeps the caller's rights; the command is checked again | [execute.rs:351](../../crates/unastar/src/command/exec/execute.rs#L351) | T: `operators_borrow_no_rights_above_their_own` |
 | `/function` with console commands in the file | each line runs with the caller's rights | [function.rs:141](../../crates/unastar/src/command/exec/function.rs#L141) | T: `operators_borrow_no_rights_above_their_own` |
-| `/schedule` a function, then leave, be demoted, or let the actor that ran it vanish | the rights its player has left, never the console's | [context.rs:124](../../crates/unastar/src/command/context.rs#L124), [function.rs:518](../../crates/unastar/src/command/exec/function.rs#L518) | T: `a_scheduled_function_keeps_no_rights_its_operator_lost` |
-| Functions that run every tick, entity events with commands, command blocks and their minecarts, NPC buttons | none of them runs commands yet: see "When one of these is built" | [packets.rs:301](../../crates/unastar/src/server/game/packets.rs#L301) | T: `packets_that_claim_rights_change_nothing` |
-| Take a command block with a stored command from the creative inventory | the list has none, and a client names an entry, not a stack | [packets.rs:167](../../crates/unastar/src/server/game/packets.rs#L167) | T: `the_creative_inventory_has_nothing_that_runs_commands` |
-| `/op @a` | the console only; there it is the administrator's word | [op.rs:177](../../crates/unastar/src/command/exec/op.rs#L177) | `operators_cannot_op_like_bds` [op.rs:472](../../crates/unastar/src/command/exec/op.rs#L472) |
+| `/schedule` a function, then leave, be demoted, or let the actor that ran it vanish | the rights its player has left, never the console's | [context.rs:125](../../crates/unastar/src/command/context.rs#L125), [function.rs:518](../../crates/unastar/src/command/exec/function.rs#L518) | T: `a_scheduled_function_keeps_no_rights_its_operator_lost` |
+| Functions that run every tick, entity events with commands, command blocks and their minecarts, NPC buttons | none of them runs commands yet: see "When one of these is built" | [packets.rs:306](../../crates/unastar/src/server/game/packets.rs#L306) | T: `packets_that_claim_rights_change_nothing` |
+| Take a command block with a stored command from the creative inventory | the list has none, and a client names an entry, not a stack | [packets.rs:172](../../crates/unastar/src/server/game/packets.rs#L172) | T: `the_creative_inventory_has_nothing_that_runs_commands` |
+| `/op @a` | the console only; there it is the administrator's word | [op.rs:218](../../crates/unastar/src/command/exec/op.rs#L218) | `operators_cannot_op_like_bds` [op.rs:548](../../crates/unastar/src/command/exec/op.rs#L548) |
 | Plugins | the plugin interface has no call that runs a command or changes a level | [host.wit](../../crates/unastar-api/wit/host.wit), [types.wit](../../crates/unastar-api/wit/types.wit) | none: there is nothing to call |
 | Console text | only stdin, or the program that runs the server, feeds it | [commands.rs:85](../../crates/unastar/src/server/game/commands.rs#L85) | `console_lines_run_with_server_permission` [commands.rs:485](../../crates/unastar/src/server/game/commands.rs#L485) |
 | Command lines in chat | chat never reaches the command parser | [commands.rs:245](../../crates/unastar/src/server/game/commands.rs#L245) | T: `chat_is_never_a_command` |
-| A player name that reads like a selector or ends an argument | the server builds no command line from a name; quoted, it is a name | [parser.rs:761](../../crates/unastar/src/command/parser.rs#L761) | `a_players_name_is_never_command_text` [op.rs:620](../../crates/unastar/src/command/exec/op.rs#L620) |
+| A player name that reads like a selector or ends an argument | the server builds no command line from a name; quoted, it is a name | [parser.rs:761](../../crates/unastar/src/command/parser.rs#L761) | `a_players_name_is_never_command_text` [op.rs:756](../../crates/unastar/src/command/exec/op.rs#L756) |
 | Signs, books and item names with commands | they are stored and shown as text | [signs.rs:356](../../crates/unastar/src/server/game/signs.rs#L356) | none of its own: nothing reads them as commands |
 
 ## 4. Moments
 
 | Way in | What checks it | Where | Test |
 |---|---|---|---|
-| Send a command in the tick of the join | the level is set while the player is spawned, before its session can be routed | [game/mod.rs:1526](../../crates/unastar/src/server/game/mod.rs#L1526) | T: `a_joining_player_has_its_level_before_its_first_packet` |
+| Send a command in the tick of the join | the level is set while the player is spawned, before its session can be routed | [game/mod.rs:1527](../../crates/unastar/src/server/game/mod.rs#L1527) | T: `a_joining_player_has_its_level_before_its_first_packet` |
 | Have a command queued when `/deop` runs | rights are read when it runs | [command/mod.rs:90](../../crates/unastar/src/command/mod.rs#L90) | T: `a_queued_command_loses_the_rights_its_sender_lost` |
-| Have commands queued when kicked | they do not run | [commands.rs:184](../../crates/unastar/src/server/game/commands.rs#L184) | T: `a_kicked_operator_runs_nothing_more` |
+| Have commands queued when kicked, or go on sending until the connection closes | a kicked player's queue does not run and its packets are not read | [commands.rs:184](../../crates/unastar/src/server/game/commands.rs#L184), [packets.rs:55](../../crates/unastar/src/server/game/packets.rs#L55) | T: `a_kicked_operator_runs_nothing_more` |
+| Have a function due between the kick and the end of the connection | a kicked player has no operator rights | [context.rs:152](../../crates/unastar/src/command/context.rs#L152) | T: `a_scheduled_function_keeps_no_rights_its_operator_lost` |
+| Be kicked by a plugin, whose actions run after the tick's commands | the player counts as kicked when the plugin's call returns; one function does every kick | [plugins.rs:24](../../crates/unastar/src/server/game/plugins.rs#L24), [kick.rs:30](../../crates/unastar/src/command/exec/kick.rs#L30) | T: `an_operator_a_plugin_kicks_runs_nothing_more` |
 | Lose rights while dead, then respawn | respawning restores health and place, no level | [respawn.rs:273](../../crates/unastar/src/entity/player_life/respawn.rs#L273) | T: `respawning_changes_no_rights` |
-| Have a chest, sign or bed open when an ability goes | losing it ends what it was used for | [permissions.rs:154](../../crates/unastar/src/server/game/client_packets/permissions.rs#L154) | `a_player_that_loses_its_abilities_stops_what_it_was_doing` [appearance.rs:1312](../../crates/unastar/src/entity/player_life/tests/appearance.rs#L1312) |
-| Be taken out of `permissions.json` before `/permission reload` | everybody with an XUID gets the level it would join with | [op.rs:379](../../crates/unastar/src/command/exec/op.rs#L379) | `reload_applies_a_level_taken_out_of_the_file` [op.rs:635](../../crates/unastar/src/command/exec/op.rs#L635) |
-| Damage `permissions.json` | the server does not start with it, and a reload keeps the levels in force | [op.rs:63](../../crates/unastar/src/command/exec/op.rs#L63) | `reload_applies_a_level_taken_out_of_the_file` [op.rs:635](../../crates/unastar/src/command/exec/op.rs#L635) |
+| Have a chest, sign or bed open when an ability goes | losing it ends what it was used for | [permissions.rs:154](../../crates/unastar/src/server/game/client_packets/permissions.rs#L154) | `a_player_that_loses_its_abilities_stops_what_it_was_doing` [appearance.rs:1417](../../crates/unastar/src/entity/player_life/tests/appearance.rs#L1417) |
+| Be taken out of `permissions.json` before `/permission reload` | everybody with an XUID gets the level it would join with | [op.rs:452](../../crates/unastar/src/command/exec/op.rs#L452) | `reload_applies_a_level_taken_out_of_the_file` [op.rs:771](../../crates/unastar/src/command/exec/op.rs#L771) |
+| Damage `permissions.json` | the server does not start with it, and a reload keeps the levels in force | [op.rs:65](../../crates/unastar/src/command/exec/op.rs#L65) | `reload_applies_a_level_taken_out_of_the_file` [op.rs:771](../../crates/unastar/src/command/exec/op.rs#L771) |
+| Come back after a restart as the operator one was, because a `/deop` did not reach the file | the file is replaced whole or not at all, and the answer says when it was not | [admin.rs:145](../../crates/unastar/src/command/exec/admin.rs#L145), [op.rs:261](../../crates/unastar/src/command/exec/op.rs#L261) | `a_level_that_was_not_written_is_said_to_be_lost` [op.rs:716](../../crates/unastar/src/command/exec/op.rs#L716) |
 | `/reload` | reads function files; no level changes | [function.rs:509](../../crates/unastar/src/command/exec/function.rs#L509) | T: `players_run_no_overload_above_their_level` (it takes the console) |
-| Send while the server stops | no tick runs after the one that stops it | [runtime.rs:463](../../crates/unastar/src/server/runtime.rs#L463) | none: no code path |
+| Send while the server stops | no tick runs after the one that stops it | [runtime.rs:472](../../crates/unastar/src/server/runtime.rs#L472) | none: no code path |
 
 ## 5. Files
 
 | Path made from | What checks it | Where |
 |---|---|---|
-| The player's UUID (`playerdata/<uuid>.toml`, database keys) | parsed as a UUID before it is used | [types.rs:173](../../crates/jolyne/src/auth/types.rs#L173), [connect.rs:260](../../crates/unastar/src/server/connect.rs#L260) |
-| XUID in `permissions.json` | written as JSON text, compared whole; only a proven one | [op.rs:78](../../crates/unastar/src/command/exec/op.rs#L78) |
+| The player's UUID (`playerdata/<uuid>.toml`, database keys) | parsed as a UUID before it is used | [types.rs:200](../../crates/jolyne/src/auth/types.rs#L200), [connect.rs:271](../../crates/unastar/src/server/connect.rs#L271) |
+| XUID in `permissions.json` | written as JSON text, compared whole; only a proven one | [op.rs:91](../../crates/unastar/src/command/exec/op.rs#L91) |
 | Function names | looked up among the files found at start; never joined to a path | [function.rs:99](../../crates/unastar/src/command/exec/function.rs#L99) |
 | Structure names | keys in the world's records, not files | [structure.rs](../../crates/unastar/src/command/exec/structure.rs) |
-| Plugin folders, pack folders | read from the server's own directories | [runtime.rs:158](../../crates/unastar/src/server/runtime.rs#L158) |
+| Plugin folders, pack folders | read from the server's own directories | [runtime.rs:164](../../crates/unastar/src/server/runtime.rs#L164) |
 
 ## What stays open
 
 - **A server without `online_mode` knows nobody.** Any client can take any name and UUID there, and with the UUID the saved
-  position and items of its player. No right hangs on them, but it is no place for a public server.
+  position, items and tags of its player. No right hangs on them, but it is no place for a public server.
+- **There, the console ops whoever has the name.** With only the impostor online, `/op Steve` makes the impostor an operator
+  until it leaves: nothing tells the server, or the person typing, that it is not Steve. The same goes for a selector by
+  place, tag or score.
+- **There, a visitor is a member again** when it comes back under another name, because a name is all the server had of it.
 - **The allowlist admits by name** as well as by XUID (as BDS writes it). It decides who joins, not what they may do.
 - **Two sessions of one account** can be online at once. They share their level; what they do to one inventory is a matter of
   item conservation.
-- **An operator is trusted.** It can lower another operator from the pause screen, and use every `gamedirectors` command.
+- **An operator is trusted.** It can use every `gamedirectors` command, and lower another operator from the pause screen, the
+  owner too. The level is stored and counts more than `server.operators`, also after a restart; the server names every
+  listed operator that is stored lower when it starts ([runtime.rs:126](../../crates/unastar/src/server/runtime.rs#L126)). `/op` on the console undoes it.
 
 ## When one of these is built
 
 - **Command blocks, minecarts with one, NPC buttons, entity events, tick functions**: a source of its own with level
   `gamedirectors` at most and no player behind it, never `CommandSource::server`. Only operators in creative may write or
   place a stored command (`CommandBlockUpdate`, item data from the client, `/give` with block data).
+- **Another way to remove a player** goes through `kick_player`, or marks it `Kicked` itself.
 - **Anything that keeps a `CommandSource`** calls `CommandSource::resumed` before it runs it.
 - **A plugin call that runs a command** takes the player it runs for, or a level the server's owner gave the plugin.
 - **Dimensions, split screen, transfers between servers**: the level comes from the proven XUID again, not from the packet.

@@ -89,6 +89,7 @@ use jolyne::valentine::types::{BlockPos, Vec3};
 pub(crate) use loot::{LootContext, LootLevel, biome_tags_at};
 pub(crate) use packet_queues::MovementEvents;
 pub(crate) use packets::MalformedInput;
+pub(crate) use plugins::queue_actions;
 use std::sync::Arc;
 use tracing::{error, info, warn};
 
@@ -545,8 +546,15 @@ impl GameServer {
     }
 
     /// Everything a dimension's world has for itself: its chunks and queues,
-    /// its observers and its schedule. The server-wide resources are in the
-    /// world, or come with [`dimension::within`].
+    /// its observers and its schedule.
+    ///
+    /// It must not read or insert a server-wide resource: the Overworld has
+    /// them by now, but in another dimension's world they arrive only after
+    /// it is built ([`dimension::within`]), so that would panic there or bring
+    /// a second one. What a system needs of them it reads when it runs, and
+    /// what is compiled from them belongs to [`Self::install_rules`]. The test
+    /// `nested_dimensions_keep_their_own_things_and_share_the_servers` builds
+    /// all three.
     fn install_dimension(
         ecs: &mut UnastarEcs,
         dimension: Dimension,

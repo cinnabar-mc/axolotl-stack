@@ -35,11 +35,12 @@ Chosen options: XUIDs only, and the console only.
 1. **An operator is an XUID the login proved.** `server.operators` takes XUIDs and refuses to start with anything else;
    `permissions.json` stores XUIDs already. `/op <name>` on the console is the easy way: it takes the XUID of the player online.
 2. **Without a proven XUID, rights last until the player leaves.** The console can still op somebody on an offline server;
-   whoever joins next under that name gets nothing. If two players online share the name, `/op` refuses it.
+   whoever joins next under that name gets nothing. If two players online share the name, no way of naming them makes an
+   operator, neither `/op Steve` nor `/op @a[name=Steve]`. `@a` and other selectors without a name mean whoever they find.
 3. **No packet makes an operator** or gives an operator ability. An operator's pause screen still moves players between
    visitor, member and custom.
 4. **Rights are looked at when they are used.** A queued command and a scheduled function run with what their player may do at
-   that moment, and never as the console unless the console gave them.
+   that moment, and never as the console unless the console gave them. A kicked player may do nothing, connected or not.
 
 Binding names on first use was close: it is easier to configure, but it gives the rights to whoever comes first, needs a
 file of its own, and leaves names in the one place where they do harm.

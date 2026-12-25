@@ -17,9 +17,10 @@
 //! (decision 0112): without one they end when the player leaves, because
 //! whoever joins next under that name chose it.
 
-use crate::command::context::{Who, entity_name};
+use crate::command::context::entity_name;
 use crate::command::prelude::*;
-use crate::dimension;
+use crate::command::selector::SelectorKind;
+use crate::dimension::ActorRef;
 use crate::entity::components::{Player, PlayerSession};
 use crate::server::game::client_packets::permissions::{
     Ability, access_of, announce_abilities, set_access,
@@ -70,10 +71,21 @@ impl OperatorList {
         Ok(())
     }
 
-    fn save_permissions(&self, files: &super::admin::ServerFiles) {
-        if let Some(path) = files.path("permissions.json") {
-            super::admin::write_json(&path, &self.permissions);
+    fn save_permissions(&self, files: &super::admin::ServerFiles) -> std::io::Result<()> {
+        match files.path("permissions.json") {
+            Some(path) => super::admin::write_json(&path, &self.permissions),
+            None => Ok(()),
         }
+    }
+
+    /// The config's operators for whom `permissions.json` stores a lower
+    /// level, which wins.
+    pub fn overruled(&self) -> Vec<(&str, PermissionLevel)> {
+        self.operators
+            .iter()
+            .filter_map(|xuid| Some((xuid.as_str(), self.stored(xuid)?)))
+            .filter(|(_, level)| *level != PermissionLevel::Operator)
+            .collect()
     }
 
     /// The level `permissions.json` stores for an XUID.
@@ -119,11 +131,11 @@ impl OperatorList {
     }
 }
 
-/// The XUID a player's login proved.
-fn xuid_of(world: &World, player: impl Who) -> Option<&str> {
-    let (world, player) = player.find(world)?;
-    world
-        .get::<PlayerSession>(player)?
+/// The XUID `player`'s login proved.
+fn xuid_of(world: &World, player: ActorRef) -> Option<&str> {
+    player
+        .get(world)?
+        .get::<PlayerSession>()?
         .xuid
         .as_deref()
         .filter(|xuid| !xuid.is_empty())
@@ -135,24 +147,52 @@ pub(crate) fn same_account(world: &World, a: ActorRef, b: ActorRef) -> bool {
     a == b || xuid_of(world, a).is_some_and(|xuid| xuid_of(world, b) == Some(xuid))
 }
 
-/// Runs `f` for every player online, in the world of each dimension.
-fn each_session(world: &mut World, mut f: impl FnMut(&mut World, Entity)) {
-    for dimension in dimension::awake(world) {
-        dimension::within(world, dimension, |world| {
-            let online: Vec<Entity> = world
-                .query_filtered::<Entity, (With<Player>, With<PlayerSession>)>()
-                .iter(world)
-                .collect();
-            for player in online {
-                f(world, player);
-            }
-        });
+/// The players of every dimension.
+fn online_players(world: &World) -> Vec<ActorRef> {
+    let mut online = Vec::new();
+    for world in crate::dimension::worlds(world) {
+        if let Some(mut players) = world.try_query_filtered::<Entity, With<Player>>() {
+            online.extend(
+                players
+                    .iter(world)
+                    .map(|player| ActorRef::of(world, player)),
+            );
+        }
+    }
+    online
+}
+
+fn name_of(world: &World, player: ActorRef) -> String {
+    player
+        .world(world)
+        .map(|there| entity_name(there, player.entity()))
+        .unwrap_or_default()
+}
+
+/// Whether `target` picks its players by a name: typed, in a selector's
+/// `name=`, or as `@s`, who is whomever `/execute as` named.
+fn by_name(target: &Target) -> bool {
+    match target {
+        Target::Name(_) => true,
+        Target::Selector(selector) => {
+            selector.kind() == SelectorKind::Executor
+                || selector.names.iter().any(|name| !name.negated)
+        }
     }
 }
 
-/// The players a command changes the level of. To make an operator, a typed
-/// name must mean one player: without online authentication another may have
-/// joined under it.
+/// Whether somebody else online has `player`'s name.
+fn has_namesake(world: &World, player: ActorRef) -> bool {
+    let name = name_of(world, player);
+    online_players(world).into_iter().any(|other| {
+        !same_account(world, player, other) && name_of(world, other).eq_ignore_ascii_case(&name)
+    })
+}
+
+/// The players a command changes the level of. To make an operator, a name
+/// must mean one person: without online authentication another may have
+/// joined under it, and be the one a selector finds. `@a` and the other
+/// selectors without a name mean whoever they find.
 fn targets(
     ctx: &mut CommandContext<'_>,
     target: &Target,
@@ -160,10 +200,10 @@ fn targets(
 ) -> Result<Vec<ActorRef>, CommandOutput> {
     let players = ctx.players(Some(target))?;
     if level == Some(PermissionLevel::Operator)
-        && matches!(target, Target::Name(_))
+        && by_name(target)
         && players
             .iter()
-            .any(|&player| !same_account(ctx.world, players[0], player))
+            .any(|&player| has_namesake(ctx.world, player))
     {
         return failure!("commands.generic.tooManyTargets");
     }
@@ -216,13 +256,16 @@ fn change(ctx: &mut CommandContext<'_>, target: &Target, grant: bool) -> Command
             output.add_failure(format!("{key_prefix}.failed"), vec![name]);
             continue;
         }
-        set_level(ctx, player, PermissionLevel::from_operator(grant));
+        let lost = set_level(ctx, player, PermissionLevel::from_operator(grant));
         // Measured: the target is told before the answer. [INFERENCE] The
         // lang's line to the target, sent as BDS sends its other target
         // messages; BDS sends it before the abilities.
         ctx.notify(player, &format!("{key_prefix}.message"), vec![]);
         ctx.at(player, |world, player| announce_abilities(world, player));
         output.add_success(format!("{key_prefix}.success"), vec![name]);
+        if let Some(lost) = lost {
+            output.add_failure(lost, vec![]);
+        }
     }
     if output.is_success() {
         Ok(output)
@@ -231,41 +274,73 @@ fn change(ctx: &mut CommandContext<'_>, target: &Target, grant: bool) -> Command
     }
 }
 
-/// [`give_level`], telling the console when the level cannot be kept.
-fn set_level(ctx: &mut CommandContext<'_>, player: ActorRef, level: PermissionLevel) {
-    let kept = ctx.at(player, |world, player| give_level(world, player, level));
-    if kept == Some(false) {
-        ctx.console_note(true, NOT_PERSISTED);
+/// [`give_level`], telling the console when a player without an XUID cannot
+/// keep the level. When the file could not be written, what the answer has to
+/// say about it.
+fn set_level(
+    ctx: &mut CommandContext<'_>,
+    player: ActorRef,
+    level: PermissionLevel,
+) -> Option<String> {
+    match ctx.at(player, |world, player| give_level(world, player, level))? {
+        Kept::InFile => None,
+        Kept::NoXuid => {
+            ctx.console_note(true, NOT_PERSISTED);
+            None
+        }
+        Kept::NotWritten(error) => Some(format!(
+            "{} is {level} until the server stops, then has its old level again: \
+             permissions.json could not be written ({error})",
+            ctx.name(player)
+        )),
     }
+}
+
+/// Whether a level outlives the server.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Kept {
+    InFile,
+    /// Only players with an XUID are in the file.
+    NoXuid,
+    /// The file could not be written, for this reason.
+    NotWritten(String),
 }
 
 /// Gives `player` a level: what it may do now, in every session of its
 /// account and every dimension, and the level it rejoins with. The caller resends the player's
-/// abilities. Whether the level outlives the server (only a player with an
-/// XUID's does).
-pub(crate) fn give_level(world: &mut World, player: Entity, level: PermissionLevel) -> bool {
+/// abilities.
+pub(crate) fn give_level(world: &mut World, player: Entity, level: PermissionLevel) -> Kept {
     let name = entity_name(world, player);
-    let xuid = xuid_of(world, player).map(str::to_owned);
+    let given = ActorRef::of(world, player);
+    let xuid = xuid_of(world, given).map(str::to_owned);
     let files = super::admin::server_files(world);
     let mut list = world.get_resource_or_insert_with(OperatorList::default);
-    match &xuid {
+    let kept = match &xuid {
         Some(xuid) => {
             list.store(xuid, level);
-            list.save_permissions(&files);
+            match list.save_permissions(&files) {
+                Ok(()) => Kept::InFile,
+                Err(error) => {
+                    tracing::warn!(%error, %xuid, %level, "could not write permissions.json");
+                    Kept::NotWritten(error.to_string())
+                }
+            }
         }
-        None => list.remember(&name, level),
-    }
+        None => {
+            list.remember(&name, level);
+            Kept::NoXuid
+        }
+    };
     set_access(world, player, level.into());
-    let player = ActorRef::of(world, player);
-    if let Some(xuid) = &xuid {
-        each_session(world, |world, other| {
-            if xuid_of(world, other) == Some(xuid) && ActorRef::of(world, other) != player {
+    for other in online_players(world) {
+        if other != given && same_account(world, given, other) {
+            other.within(world, |world, other| {
                 set_access(world, other, level.into());
                 announce_abilities(world, other);
-            }
-        });
+            });
+        }
     }
-    xuid.is_some()
+    kept
 }
 
 arg_enum! {
@@ -407,17 +482,18 @@ pub fn run_permission(ctx: &mut CommandContext<'_>, args: PermissionArgs) -> Com
             // Every online player's level again, as if it joined now: one
             // the file no longer lists loses what it gave. Players without
             // an XUID are in no file and keep theirs.
-            each_session(ctx.world, |world, player| {
-                let name = entity_name(world, player);
-                let level = xuid_of(world, player).map(|xuid| {
-                    let list = world.resource::<OperatorList>();
-                    list.level(&name, Some(xuid))
+            for player in online_players(ctx.world) {
+                let level = xuid_of(ctx.world, player).map(|xuid| {
+                    let list = ctx.world.resource::<OperatorList>();
+                    list.level(&name_of(ctx.world, player), Some(xuid))
                 });
-                if let Some(level) = level {
-                    set_access(world, player, level.into());
-                }
-                announce_abilities(world, player);
-            });
+                player.within(ctx.world, |world, player| {
+                    if let Some(level) = level {
+                        set_access(world, player, level.into());
+                    }
+                    announce_abilities(world, player);
+                });
+            }
             let mut output = CommandOutput::success("commands.ops.reloaded", vec![]);
             output.add_success("commands.permissions.reloaded", vec![]);
             Ok(output)
@@ -427,15 +503,18 @@ pub fn run_permission(ctx: &mut CommandContext<'_>, args: PermissionArgs) -> Com
                 return Err(CommandOutput::no_targets());
             };
             let players = targets(ctx, &target, level)?;
+            let mut output = CommandOutput::default();
             if let Some(level) = level {
                 for player in players {
-                    set_level(ctx, player, level);
+                    if let Some(lost) = set_level(ctx, player, level) {
+                        output.add_failure(lost, vec![]);
+                    }
                     ctx.at(player, |world, player| announce_abilities(world, player));
                 }
             }
             // Measured: without an XUID only the not-persisted line prints;
             // [INFERENCE] nothing else is printed with one either.
-            Ok(CommandOutput::default())
+            Ok(output)
         }
     }
 }
@@ -601,7 +680,8 @@ mod tests {
             (PermissionLevel::Operator, true),
             (PermissionLevel::Member, false),
         ] {
-            assert!(give_level(h.world(), sessions[1], level), "{level}");
+            let kept = give_level(h.world(), sessions[1], level);
+            assert_eq!(kept, Kept::InFile, "{level}");
             for session in sessions {
                 assert_eq!(is_operator(&mut h, session), operator, "{level}");
             }
@@ -610,23 +690,82 @@ mod tests {
         assert!(console(&mut h, "/op Twin").is_success(), "one person");
     }
 
-    /// Two players who proved nothing can have one name: naming them makes
-    /// neither an operator. Lowering reaches both.
+    /// Two players who proved nothing can have one name: however the console
+    /// names them, neither becomes an operator. Selectors without a name mean
+    /// whoever they find, and lowering reaches both.
     #[test]
     fn a_name_two_players_have_makes_no_operator() {
         let mut h = Harness::new();
-        let players = [70, 71].map(|id| join(&mut h, id, "Carol", None));
+        let players = [(70, "Carol"), (71, "Carol")].map(|(id, name)| join(&mut h, id, name, None));
+        let dave = join(&mut h, 72, "Dave", None);
         let refused = CommandOutput::failure("commands.generic.tooManyTargets", vec![]);
-        assert_eq!(console(&mut h, "/op carol"), refused);
-        assert_eq!(console(&mut h, "/permission set Carol operator"), refused);
+        for named in [
+            "carol",
+            "@a[name=Carol]",
+            "@p[name=Carol]",
+            "@r[name=Carol]",
+            "@a[name=Carol,c=1]",
+            "@e[type=player,name=Carol]",
+        ] {
+            assert_eq!(console(&mut h, &format!("/op {named}")), refused, "{named}");
+            let set = format!("/permission set {named} operator");
+            assert_eq!(console(&mut h, &set), refused, "{named}");
+        }
+        assert!(!console(&mut h, "/execute as Carol run op @s").is_success());
         for player in players {
             assert!(!is_operator(&mut h, player));
-            set_access(h.world(), player, Access::from(true));
         }
-        assert!(console(&mut h, "/deop Carol").is_success());
+
+        assert!(console(&mut h, "/op @a[name=Dave]").is_success());
+        assert!(is_operator(&mut h, dave), "one person has this name");
+        assert!(console(&mut h, "/op @a").is_success());
+        for player in players {
+            assert!(is_operator(&mut h, player), "asked for everybody");
+        }
+        assert!(console(&mut h, "/deop @a[name=Carol]").is_success());
         for player in players {
             assert!(!is_operator(&mut h, player));
         }
+    }
+
+    /// A level that did not reach the file is gone after a restart, and the
+    /// answer says so.
+    #[test]
+    fn a_level_that_was_not_written_is_said_to_be_lost() {
+        let files = tempfile::tempdir().unwrap();
+        // Nothing can be renamed onto a directory with something in it.
+        let path = files.path().join("permissions.json");
+        std::fs::create_dir_all(path.join("in the way")).unwrap();
+        let mut h = Harness::new();
+        h.world()
+            .insert_resource(super::super::admin::ServerFiles(Some(
+                files.path().to_owned(),
+            )));
+        let erin = join(&mut h, 95, "Erin", Some("2535400000000001"));
+        for (line, operator) in [
+            ("/op Erin", true),
+            ("/deop Erin", false),
+            ("/permission set Erin operator", true),
+        ] {
+            let text = console(&mut h, line).to_text().join("\n");
+            assert!(text.contains("could not be written"), "{line}: {text}");
+            assert_eq!(is_operator(&mut h, erin), operator, "{line}");
+        }
+        let left: Vec<_> = std::fs::read_dir(files.path()).unwrap().collect();
+        assert_eq!(left.len(), 1, "no temporary file stays behind: {left:?}");
+    }
+
+    /// A lower level in the file wins over the config's list, so the start
+    /// can say whom that concerns.
+    #[test]
+    fn the_file_overrules_the_configs_operators() {
+        let mut list = OperatorList::new(vec!["1".into(), "2".into(), "3".into()]);
+        list.store("1", PermissionLevel::Member);
+        list.store("2", PermissionLevel::Operator);
+        list.store("4", PermissionLevel::Visitor);
+        assert_eq!(list.overruled(), [("1", PermissionLevel::Member)]);
+        assert_eq!(list.level("Owner", Some("1")), PermissionLevel::Member);
+        assert_eq!(list.level("Owner", Some("3")), PermissionLevel::Operator);
     }
 
     /// A name that reads like a selector or the end of a line is a name:

@@ -73,6 +73,7 @@ pub use function::{FunctionRegistry, FunctionSchedule, run_due as run_scheduled_
 pub(crate) use gamemode::follow_default_game_mode;
 pub use gamemode::set_game_mode;
 pub use kick::Kicked;
+pub(crate) use kick::kick_player;
 pub use mobevent::MobEvents;
 pub use op::{OperatorList, PermissionLevel, UnknownPermissionLevel};
 pub(crate) use op::{give_level, same_account};

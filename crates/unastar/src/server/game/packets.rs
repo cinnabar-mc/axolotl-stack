@@ -77,6 +77,11 @@ impl GameServer {
 
         // Route by packet type into domain queues
         let world = self.ecs.world_mut();
+        // A kicked player is gone, although its connection closes a little
+        // later.
+        if world.get::<crate::command::exec::Kicked>(entity).is_some() {
+            return;
+        }
         // After a malformed input, nothing more from the client counts while
         // the network layer closes its connection (BDS stops reading it).
         if world.get::<MalformedInput>(entity).is_some() {

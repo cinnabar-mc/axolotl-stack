@@ -654,11 +654,8 @@ impl PluginManager {
             });
             match result {
                 Ok(bindings) => {
-                    for action in std::mem::take(&mut pending.store.data_mut().pending_actions) {
-                        world
-                            .resource_mut::<crate::ecs::events::ActionQueue>()
-                            .push(action);
-                    }
+                    let actions = std::mem::take(&mut pending.store.data_mut().pending_actions);
+                    crate::server::game::queue_actions(world, actions);
                     info!(id = %pending.manifest.id, "Plugin loaded (Component Model)");
                     self.plugins.insert(
                         pending.manifest.id.clone(),
@@ -792,14 +789,7 @@ impl PluginManager {
                 // Drain pending actions after each call
                 let actions: Vec<PluginAction> =
                     std::mem::take(&mut plugin.store.data_mut().pending_actions);
-                if !actions.is_empty() {
-                    let mut action_queue = ecs_world
-                        .get_resource_mut::<crate::ecs::events::ActionQueue>()
-                        .unwrap();
-                    for action in actions {
-                        action_queue.push(action);
-                    }
-                }
+                crate::server::game::queue_actions(ecs_world, actions);
 
                 if cancelled {
                     cancelled_indices.insert(index);

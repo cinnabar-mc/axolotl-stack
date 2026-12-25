@@ -43,7 +43,7 @@ use crate::entity::player_life::{Dead, respawn::WorldSpawn, sleep};
 use crate::entity::riding::{self, requests::LooksAt, requests::RideText};
 use crate::item::cooldown::ItemCooldowns;
 use crate::server::game::appearance::equipment::{HandReport, ShownEquipment};
-use crate::server::game::appearance::skin::{CheckingSkin, NextSkinChange, WaitingSkin};
+use crate::server::game::appearance::skin::{NextSkinChange, WaitingSkin};
 use crate::server::game::attributes::{Absorption, SentAttributes};
 use crate::server::game::books::{InteractText, OpenBook};
 use crate::server::game::client_packets::limits::RelayBudget;
@@ -157,7 +157,6 @@ carried! {
     camera: CameraState,
     fog: FogStack,
     waiting_skin: WaitingSkin,
-    checking_skin: CheckingSkin,
     next_skin_change: NextSkinChange,
 }
 

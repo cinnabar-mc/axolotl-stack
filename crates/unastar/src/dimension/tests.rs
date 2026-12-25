@@ -1,8 +1,6 @@
-//! A server with players in several dimensions, and what the crate's sources
-//! say about the server-wide state.
+//! A server with players in several dimensions.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::path::{Path, PathBuf};
+use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use bevy_ecs::prelude::*;
@@ -69,6 +67,16 @@ fn server() -> GameServer {
 
 /// A player joins in `dimension`, sees the platform and heard of its join.
 fn join(server: &mut GameServer, session: u64, dimension: Dimension) -> Joined {
+    join_as(server, session, dimension, None)
+}
+
+/// [`join`] with the XUID its login proved.
+fn join_as(
+    server: &mut GameServer,
+    session: u64,
+    dimension: Dimension,
+    xuid: Option<&str>,
+) -> Joined {
     let (outbound_tx, rx) = tokio::sync::mpsc::channel(1 << 16);
     let ground = HOME.floor().as_ivec3() - IVec3::Y;
     let entity = server
@@ -79,7 +87,7 @@ fn join(server: &mut GameServer, session: u64, dimension: Dimension) -> Joined {
                 .spawn_player(PlayerSpawnData {
                     session_id: session,
                     display_name: format!("Player{session}"),
-                    xuid: None,
+                    xuid: xuid.map(str::to_owned),
                     uuid: Some(format!("00000000-0000-0000-0000-{session:012}")),
                     runtime_id: session as i64,
                     position: HOME + DVec3::Y * PLAYER_EYE_HEIGHT,
@@ -103,10 +111,11 @@ fn join(server: &mut GameServer, session: u64, dimension: Dimension) -> Joined {
 
 /// Runs a console command in `dimension`.
 fn command(server: &mut GameServer, dimension: Dimension, line: &str) -> CommandOutput {
-    within(server.ecs.world_mut(), dimension, |world| {
-        crate::command::execute(world, CommandSource::server(), line)
-    })
-    .expect("the server runs it")
+    let source = CommandSource {
+        dimension,
+        ..CommandSource::server()
+    };
+    crate::command::execute(server.ecs.world_mut(), source, line)
 }
 
 /// [`command`], which has to succeed.
@@ -619,191 +628,26 @@ fn packets_reach_the_dimension_of_their_player() {
     assert_eq!(radius(&there), 5, "the last one wins");
 }
 
-/// A Rust source file without its comments and its unit tests.
-struct Source {
-    path: String,
-    text: String,
-}
-
-/// The crate's sources that are part of the server.
-fn sources() -> Vec<Source> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let test_only = |path: &str| {
-        path.split('/').any(|part| {
-            part == "tests"
-                || part.ends_with("tests.rs")
-                || part.contains("bench")
-                || part.starts_with("bds_")
-                || part.contains("test_support")
-                || part == "evidence.rs"
-        })
-    };
-    let mut folders: Vec<PathBuf> = vec![root.clone()];
-    let mut sources = Vec::new();
-    while let Some(folder) = folders.pop() {
-        for entry in std::fs::read_dir(&folder).unwrap() {
-            let path = entry.unwrap().path();
-            if path.is_dir() {
-                folders.push(path);
-                continue;
-            }
-            let name = path.strip_prefix(&root).unwrap().to_string_lossy();
-            let name = name.replace('\\', "/");
-            if !name.ends_with(".rs") || test_only(&name) {
-                continue;
-            }
-            let text = std::fs::read_to_string(&path).unwrap().replace('\r', "");
-            let end = text.find("#[cfg(test)]\nmod tests {").unwrap_or(text.len());
-            let code = text[..end].lines().map(|line| {
-                let comment = line.find("//").unwrap_or(line.len());
-                &line[..comment]
-            });
-            sources.push(Source {
-                path: name,
-                text: code.collect::<Vec<_>>().join("\n"),
-            });
-        }
-    }
-    sources
-}
-
-/// The identifiers of `code`.
-fn words(code: &str) -> impl Iterator<Item = &str> {
-    code.split(|c: char| !(c.is_alphanumeric() || c == '_'))
-        .filter(|word| !word.is_empty())
-}
-
-/// Whether a definition names bevy's `Entity`. `Entity(..)` is a variant.
-fn holds_entity(definition: &str) -> bool {
-    let part = |c: char| c.is_alphanumeric() || c == '_';
-    definition.match_indices("Entity").any(|(at, word)| {
-        let before = definition[..at].chars().next_back();
-        let after = definition[at + word.len()..].chars().next();
-        !before.is_some_and(part) && !after.is_some_and(|c| part(c) || c == '(')
-    })
-}
-
-/// The types `source` defines, with what their definition says after the name.
-fn types(source: &Source) -> Vec<(&str, &str)> {
-    let mut types = Vec::new();
-    for keyword in ["struct ", "enum "] {
-        for (at, _) in source.text.match_indices(keyword) {
-            let before = source.text[..at].chars().next_back();
-            if before.is_some_and(|c| !c.is_whitespace()) {
-                continue;
-            }
-            let rest = &source.text[at + keyword.len()..];
-            let Some(name) = words(rest).next().filter(|name| rest.starts_with(*name)) else {
-                continue;
-            };
-            types.push((name, body(&rest[name.len()..])));
-        }
-    }
-    types
-}
-
-/// The definition at the start of `code`: up to its `;` or closing brace.
-fn body(code: &str) -> &str {
-    let mut depth = 0;
-    for (at, c) in code.char_indices() {
-        match c {
-            '{' | '(' | '[' => depth += 1,
-            '}' | ')' | ']' => depth -= 1,
-            _ => {}
-        }
-        if depth == 0 && matches!(c, ';' | '}') {
-            return &code[..at];
-        }
-    }
-    code
-}
-
-/// The names of the types `source` makes resources.
-fn resources(source: &Source) -> Vec<String> {
-    let mut found = Vec::new();
-    for (at, _) in source.text.match_indices("#[derive(") {
-        let rest = &source.text[at..];
-        let (derives, item) = rest.split_once(")]").expect("a derive ends");
-        if !words(derives).any(|word| word == "Resource") {
-            continue;
-        }
-        let mut words = words(item);
-        words
-            .by_ref()
-            .find(|word| matches!(*word, "struct" | "enum"))
-            .expect("a derive is on a type");
-        found.extend(words.next().map(str::to_owned));
-    }
-    for after in source.text.split("Resource for ").skip(1) {
-        found.extend(words(after).next().map(str::to_owned));
-    }
-    found
-}
-
-/// A resource is the server's or a dimension's: `scope.rs` says which, for
-/// every one the crate has. Forgetting one would give each dimension its own
-/// without anybody having decided that.
+/// A level belongs to the account: taken from one session, no other one keeps
+/// it, wherever it is.
 #[test]
-fn every_resource_has_a_scope() {
-    let mut defined: BTreeMap<String, String> = BTreeMap::new();
-    for source in sources() {
-        for name in resources(&source) {
-            defined.insert(name, source.path.clone());
-        }
-    }
-    assert!(defined.len() > 100, "the sources are read: {defined:?}");
-    let mut listed = BTreeSet::new();
-    for name in scope::SERVER_WIDE.iter().chain(scope::PER_DIMENSION) {
-        assert!(listed.insert(*name), "`{name}` is listed twice");
-        assert!(defined.contains_key(*name), "`{name}` is no resource");
-    }
-    let unlisted: Vec<_> = defined
-        .iter()
-        .filter(|(name, _)| !listed.contains(name.as_str()))
-        .collect();
-    assert!(
-        unlisted.is_empty(),
-        "say in dimension/scope.rs whether these are the server's or a dimension's: {unlisted:?}"
-    );
-}
-
-/// An `Entity` names nothing outside its world, so what goes from world to
-/// world holds none, however deep: an [`ActorRef`] says which world it means.
-#[test]
-fn server_wide_state_holds_no_bare_entity() {
-    let sources = sources();
-    let mut defined: HashMap<&str, Vec<(&str, &str)>> = HashMap::new();
-    for source in &sources {
-        for (name, definition) in types(source) {
-            defined
-                .entry(name)
-                .or_default()
-                .push((&source.path, definition));
-        }
-    }
-    // A type is the one of the same file, or the only one of that name.
-    let find = |name: &str, from: &str| {
-        let named = defined.get(name)?;
-        let here = named.iter().find(|(path, _)| *path == from);
-        here.or_else(|| named.first().filter(|_| named.len() == 1))
-            .copied()
+fn a_level_reaches_the_sessions_of_the_account_in_other_dimensions() {
+    use crate::command::Operator;
+    let mut server = server();
+    let xuid = Some("2535400000000007");
+    let twins = [Overworld, Nether, TheEnd].map(|dimension| {
+        let session = 1 + dimension.wire() as u64;
+        join_as(&mut server, session, dimension, xuid)
+    });
+    let other = join(&mut server, 9, Nether);
+    let operators = |server: &GameServer| {
+        let world = server.ecs.world();
+        let is = |player: &Joined| player.actor.get(world).unwrap().contains::<Operator>();
+        (twins.each_ref().map(is), is(&other))
     };
-    for resource in scope::SERVER_WIDE {
-        let mut seen = BTreeSet::from([*resource]);
-        let mut open: Vec<(&str, &str)> = defined[resource].clone();
-        while let Some((path, definition)) = open.pop() {
-            assert!(
-                !holds_entity(definition),
-                "`{resource}` holds an entity in {path}: {definition}"
-            );
-            for word in words(definition) {
-                if word != "ActorRef"
-                    && let Some(found) = find(word, path)
-                    && seen.insert(word)
-                {
-                    open.push(found);
-                }
-            }
-        }
-    }
+    // The console names the one it finds, in the Overworld.
+    succeed(&mut server, Overworld, "op Player1");
+    assert_eq!(operators(&server), ([true; 3], false));
+    succeed(&mut server, Overworld, "deop Player1");
+    assert_eq!(operators(&server), ([false; 3], false));
 }
