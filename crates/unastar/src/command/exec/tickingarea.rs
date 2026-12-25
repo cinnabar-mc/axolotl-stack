@@ -22,8 +22,9 @@
 //!
 //! Areas are saved with the world, one `tickingarea_<uuid>` record each
 //! (`crate::world::level_data`); after a restart BDS lists them in the order
-//! of those keys, and so does unastar. Areas of other dimensions (from a world
-//! BDS saved) are kept, counted and listed with `all-dimensions`.
+//! of those keys, and so does unastar. Commands manage the areas of the
+//! dimension the world runs; areas of other dimensions (from a world BDS
+//! saved) are kept, counted and listed with `all-dimensions`.
 //!
 //! The chunks of the world's areas load without a player, stay loaded and
 //! tick like chunks near a player ([`TickingAreas::kept_chunks`];
@@ -36,6 +37,7 @@
 
 use crate::command::prelude::*;
 use crate::storage::level::records::StoredTickingArea;
+use crate::world::ecs::ChunkManager;
 use bevy_ecs::prelude::Resource;
 use std::ops::RangeInclusive;
 
@@ -255,11 +257,11 @@ impl TickingAreas {
             .flat_map(|a| a.shape.chunks())
     }
 
-    /// The chunks of the area called `name` in the dimension commands run in.
-    pub(super) fn named(&self, name: &str) -> Option<&Shape> {
+    /// The chunks of the area called `name` in `dimension`.
+    pub(super) fn named(&self, name: &str, dimension: i32) -> Option<&Shape> {
         self.areas
             .iter()
-            .find(|a| here(a) && a.name == name)
+            .find(|a| a.dimension == dimension && a.name == name)
             .map(|a| &a.shape)
     }
 
@@ -305,15 +307,10 @@ overloads! {
     }
 }
 
-/// The dimension commands manage areas in (unastar runs the overworld).
-const OVERWORLD: i32 = 0;
-
-/// Whether the area is in the dimension the command runs in.
-fn here(area: &TickingArea) -> bool {
-    area.dimension == OVERWORLD
-}
-
 pub fn run(ctx: &mut CommandContext<'_>, args: TickingAreaArgs) -> CommandResult {
+    // The one dimension the world runs, whose areas load.
+    let dimension = ctx.world.resource::<ChunkManager>().dimension();
+    let here = move |area: &TickingArea| area.dimension == dimension;
     let mut areas = ctx
         .world
         .get_resource_or_insert_with(TickingAreas::default)
@@ -342,7 +339,7 @@ pub fn run(ctx: &mut CommandContext<'_>, args: TickingAreaArgs) -> CommandResult
                 format!("{}, 0, {}", min.0 * 16, min.1 * 16),
                 format!("{}, 0, {}", max.0 * 16 + 15, max.1 * 16 + 15),
             ];
-            add(&mut areas, name, shape, preload, key, params)?
+            add(&mut areas, name, shape, preload, dimension, key, params)?
         }
         TickingAreaArgs::AddCircle {
             center,
@@ -364,7 +361,7 @@ pub fn run(ctx: &mut CommandContext<'_>, args: TickingAreaArgs) -> CommandResult
             };
             let (x, y, z) = circle_center((block.x >> 4, block.z >> 4));
             let params = vec![format!("{x}, {y}, {z}"), radius.to_string()];
-            add(&mut areas, name, shape, preload, key, params)?
+            add(&mut areas, name, shape, preload, dimension, key, params)?
         }
         TickingAreaArgs::RemoveAt { position, .. } => {
             let block = ctx.block_position(Some(position));
@@ -451,7 +448,7 @@ pub fn run(ctx: &mut CommandContext<'_>, args: TickingAreaArgs) -> CommandResult
                 if !areas.areas.iter().any(here) {
                     return failure!("commands.tickingarea.noneExist.currentDimension");
                 }
-                let list = listed(OVERWORLD);
+                let list = listed(dimension);
                 let mut output = CommandOutput::success(
                     "\u{a7}a%commands.tickingarea-list.success.currentDimension",
                     vec![],
@@ -498,6 +495,7 @@ fn add(
     name: Option<Text>,
     shape: Shape,
     preload: bool,
+    dimension: i32,
     key: &'static str,
     params: Vec<String>,
 ) -> Result<CommandOutput, CommandOutput> {
@@ -531,7 +529,7 @@ fn add(
         name,
         shape,
         preload,
-        dimension: OVERWORLD,
+        dimension,
         uuid: uuid::Uuid::new_v4().to_string(),
     });
     let mut output = CommandOutput::success(key, params);

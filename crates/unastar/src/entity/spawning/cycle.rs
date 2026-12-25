@@ -6,7 +6,9 @@
 //! draw a spawn entry from the biome's pool, check its conditions and the
 //! spawn position, then spawn a herd within the population caps. A freshly
 //! generated chunk additionally runs one surface cluster in a random column
-//! the first tick it is ticking.
+//! the first tick it is ticking; in a ticking area, which ticks without a
+//! player, once a player is near enough for a mob to spawn there
+//! ([`population_due`]).
 //!
 //! Brightness is the sky light at the block after the time of day darkened
 //! it ([`crate::world::clock::sky_brightness`], which derives sky light
@@ -30,15 +32,18 @@ use rand::Rng;
 use unastar_data::actor_identifiers::ActorType;
 
 use super::SurfaceMob;
-use super::position::{block, find_spawn_block, material, slab_half, spawn_position_ok};
+use super::position::{
+    block, find_spawn_block, material, nearest_player, slab_half, spawn_position_ok,
+};
 use super::rules::{Category, Herd, NaturalSpawnRules, SpawnEntry, SpawnTarget};
 use crate::ecs::resources::TickCounter;
 use crate::entity::EntityRandom;
 use crate::entity::components::{GameMode, PhysicsBody, Player, Position};
 use crate::entity::mob::constants::{
     MATERIAL_LAVA, MATERIAL_LEAVES, MATERIAL_WATER, MOBS_PER_CHUNK_SURFACE,
-    MOBS_PER_CHUNK_UNDERGROUND, SPAWN_CENSUS_RADIUS_CHUNKS, SPAWN_GLOBAL_MOB_LIMIT,
-    SPAWN_POSITION_OFFSET, SPAWN_TICK_ROLL, SPAWN_TICK_ROLL_MAX, TICKS_PER_SECOND,
+    MOBS_PER_CHUNK_UNDERGROUND, SPAWN_CENSUS_RADIUS_CHUNKS, SPAWN_DISTANCE_CAP,
+    SPAWN_GLOBAL_MOB_LIMIT, SPAWN_POSITION_OFFSET, SPAWN_TICK_ROLL, SPAWN_TICK_ROLL_MAX,
+    TICKS_PER_SECOND,
 };
 use crate::entity::mob::state::Persistent;
 use crate::entity::mob::{MobKind, SpawnCause, events, spawn_mob};
@@ -70,6 +75,8 @@ struct Conditions {
 
 /// Per-tick inputs.
 struct Tick {
+    /// The server tick.
+    now: u64,
     tick_range: i32,
     difficulty: Difficulty,
     /// World age in seconds.
@@ -126,20 +133,22 @@ fn run(world: &mut World, rules: &NaturalSpawnRules) {
             ActorType::from_name(&kind.0.identifier).is_some_and(|a| rules.category(a).is_some())
         })
         .count();
+    let now = world.resource::<TickCounter>().current;
     let tick = Tick {
+        now,
         tick_range: world.resource::<ChunkLoadConfig>().simulation_distance,
         difficulty: *world.resource::<Difficulty>(),
-        age: world.resource::<TickCounter>().current / TICKS_PER_SECOND as u64,
+        age: now / TICKS_PER_SECOND as u64,
         players,
         spawnable: u32::try_from(spawnable).unwrap_or(u32::MAX),
         blocks: Arc::clone(&world.resource::<BlockRegistryResource>().0),
     };
     for (coords, entity, needs_population) in chunks {
-        if needs_population {
-            if let Some(mut flags) = world.get_mut::<ChunkStateFlags>(entity) {
-                flags.clear_needs_population();
-            }
-            populate(world, rules, &tick, coords);
+        if needs_population
+            && populate(world, rules, &tick, coords)
+            && let Some(mut flags) = world.get_mut::<ChunkStateFlags>(entity)
+        {
+            flags.clear_needs_population();
         }
         if random_int(world, SPAWN_TICK_ROLL) <= SPAWN_TICK_ROLL_MAX {
             spawn_in_chunk(world, rules, &tick, coords);
@@ -147,13 +156,47 @@ fn run(world: &mut World, rules: &NaturalSpawnRules) {
     }
 }
 
+/// Whether a ticking area's chunk may try its world-generation pass this
+/// tick. The chunk can tick where no mob could spawn for want of a player, so
+/// it waits for one. It asks once a second, on its own tick, so that a large
+/// area nobody visits costs next to nothing.
+fn population_due(world: &World, tick: &Tick, (cx, cz): (i32, i32)) -> bool {
+    let turn = tick.now as i64 + i64::from(cx) + i64::from(cz);
+    if tick.players.is_empty() || turn.rem_euclid(TICKS_PER_SECOND as i64) != 0 {
+        return false;
+    }
+    // Whatever the height, so that no column is searched for a far player.
+    let middle = IVec3::new(cx * 16 + 8, 0, cz * 16 + 8);
+    let players = tick.players.iter().map(|p| DVec3::new(p.x, 0.0, p.z));
+    nearest_player(world, middle, tick.tick_range, SPAWN_DISTANCE_CAP, players).is_some()
+}
+
 /// The world-generation pass: one surface cluster in a random column.
-fn populate(world: &mut World, rules: &NaturalSpawnRules, tick: &Tick, (cx, cz): (i32, i32)) {
+/// `false` when the chunk has to wait for it ([`population_due`]).
+fn populate(
+    world: &mut World,
+    rules: &NaturalSpawnRules,
+    tick: &Tick,
+    (cx, cz): (i32, i32),
+) -> bool {
+    let in_area = world
+        .resource::<ChunkManager>()
+        .area_chunks()
+        .contains(&(cx, cz));
+    if in_area && !population_due(world, tick, (cx, cz)) {
+        return false;
+    }
     let x = cx * 16 + random_int(world, 16);
     let z = cz * 16 + random_int(world, 16);
     let mut pos = IVec3::new(x, MAX_Y, z);
     if !find_spawn_block(world, &tick.blocks, &mut pos, false) || world.block_at(pos).is_none() {
-        return;
+        return true;
+    }
+    if in_area {
+        let (feet, players) = (pos + IVec3::Y, tick.players.iter().copied());
+        if nearest_player(world, feet, tick.tick_range, SPAWN_DISTANCE_CAP, players).is_none() {
+            return false;
+        }
     }
     let above = material(world, &tick.blocks, pos + IVec3::Y);
     let conditions = Conditions {
@@ -165,6 +208,7 @@ fn populate(world: &mut World, rules: &NaturalSpawnRules, tick: &Tick, (cx, cz):
         pos,
     };
     spawn_cluster(world, rules, tick, (cx, cz), conditions);
+    true
 }
 
 /// A spawn attempt: the surface of a random column, then every floor below.

@@ -26,7 +26,8 @@ bitflags! {
 
         /// Freshly generated and not yet populated with mobs: natural
         /// spawning runs its world-generation pass the first tick the chunk
-        /// is ticking, then clears the flag (`entity::spawning`).
+        /// is ticking (in a ticking area, once a player is near enough for
+        /// a mob to spawn), then clears the flag (`entity::spawning`).
         const NEEDS_POPULATION = 1 << 3;
     }
 }

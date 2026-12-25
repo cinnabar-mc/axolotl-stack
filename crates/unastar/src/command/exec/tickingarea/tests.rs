@@ -396,6 +396,33 @@ fn the_command_keeps_areas_within_the_limits() {
     assert_eq!(manager.area_chunks().len(), 10);
 }
 
+/// A world runs one dimension, and the command manages the areas of that one.
+#[test]
+fn areas_added_in_a_nether_or_end_world_load_there() {
+    for dimension in [1, 2] {
+        let mut config = config();
+        config.world.dimension = dimension;
+        let mut server = GameServer::with_config(config);
+        console(&mut server, "tickingarea add 640 0 640 655 0 655 farm");
+        let areas = server.ecs.world().resource::<TickingAreas>();
+        assert_eq!(areas.areas()[0].to_stored().1.dimension, dimension);
+        assert!(areas.named("farm", dimension).is_some());
+        tick_until(&mut server, "the area loads", |world| {
+            is_loaded(world, (40, 40)) && is_ticking(world, (40, 40))
+        });
+        console(&mut server, "tickingarea list");
+        console(&mut server, "tickingarea preload farm true");
+        console(&mut server, "tickingarea remove farm");
+        server.tick();
+        let manager = server.ecs.world().resource::<ChunkManager>();
+        assert!(manager.area_chunks().is_empty(), "dimension {dimension}");
+        assert_eq!(
+            run_line(&mut server, "tickingarea list"),
+            CommandOutput::failure("commands.tickingarea.noneExist.currentDimension", vec![])
+        );
+    }
+}
+
 /// The records of a world may hold anything; what loads stays bounded.
 #[test]
 fn saved_areas_beyond_the_limits_or_of_other_dimensions_load_nothing() {

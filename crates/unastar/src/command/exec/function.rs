@@ -149,7 +149,7 @@ impl AwaitedArea {
             Self::Chunks(shape) => Some(shape),
             Self::TickingArea(name) => world
                 .get_resource::<TickingAreas>()
-                .and_then(|areas| areas.named(name)),
+                .and_then(|areas| areas.named(name, manager.dimension())),
         };
         // Stops at the first missing chunk, however large the area.
         shape.is_some_and(|shape| {
