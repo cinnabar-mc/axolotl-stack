@@ -24,6 +24,7 @@ use crate::entity::mob::state::Dead;
 use crate::entity::mob::{SpawnCause, spawn_mob};
 use crate::network::inbound::session_inbound;
 use crate::network::{InboundQueues, NetworkEvent};
+use crate::registry::BlockRegistry;
 use crate::server::game::types::PlayerProviderResource;
 use crate::server::game::{blocks, command_container_slots};
 use crate::server::runtime::network_tick;
@@ -404,6 +405,14 @@ impl Live {
         self.finish_pass().await;
     }
 
+    /// Waits for a pass that starts after now, and for its end.
+    async fn next_pass(&mut self) {
+        self.finish_pass().await;
+        self.tick_until("a pass starts", |live| live.autosave().pass.is_some())
+            .await;
+        self.finish_pass().await;
+    }
+
     async fn join(&mut self) -> Entity {
         let (outbound_tx, outbound) = mpsc::channel(4096);
         let (_, inbound_rx) = session_inbound();
@@ -534,6 +543,70 @@ fn a_crash_after_an_autosave_loses_nothing_on_blazedb() {
             crashed.close().await.unwrap();
             reopened.close().await.unwrap();
         }
+    });
+}
+
+/// The chunks of a ticking area never unload, and no player looks at them: the
+/// autosave alone keeps what happens there.
+#[test]
+fn a_crash_keeps_a_ticking_area_nobody_visits() {
+    const AREA: (i32, i32) = (40, 40);
+    /// The first `edits` blocks of a row in the area are gold.
+    async fn open(directory: &Path, edits: i32) -> Live {
+        let mut live = Live::on_disk(directory).await;
+        live.tick_until("the area loads", |live| {
+            blocks::block_at(live.world(), (641, 20, 641)).is_some()
+        })
+        .await;
+        let gold = |live: &mut Live, z| {
+            let state = blocks::block_at(live.world(), (641, 20, 641 + z)).unwrap();
+            BlockRegistry::vanilla()
+                .get_by_runtime_id(state)
+                .is_some_and(|block| block.string_id == "minecraft:gold_block")
+        };
+        for z in 0..3 {
+            assert_eq!(gold(&mut live, z), z < edits, "edit {z}");
+        }
+        live
+    }
+    on_big_stack(|| async {
+        let directory = tempfile::tempdir().unwrap();
+        let mut live = Live::on_disk(directory.path()).await;
+        live.run("tickingarea add 640 0 640 640 0 640 farm");
+        live.tick_until("the area loads", |live| {
+            blocks::block_at(live.world(), (641, 20, 641)).is_some()
+        })
+        .await;
+        // A cell the cow cannot leave.
+        live.run("fill 647 15 647 649 17 649 stone");
+        live.run("fill 648 16 648 648 17 648 air");
+        live.run("setblock 641 20 641 gold_block");
+        spawn_mob(
+            live.world(),
+            "minecraft:cow",
+            middle(AREA),
+            0.0,
+            SpawnCause::Spawned,
+        )
+        .unwrap();
+        live.next_pass().await;
+        drop(live);
+
+        // Now the cow comes from storage, and is saved again beside an edit.
+        let mut live = open(directory.path(), 1).await;
+        live.tick_until("the cow is back", |live| live.mobs().len() == 1)
+            .await;
+        live.run("setblock 641 20 642 gold_block");
+        live.next_pass().await;
+        drop(live);
+
+        let mut live = open(directory.path(), 2).await;
+        live.tick_until("the cow is back", |live| live.mobs().len() == 1)
+            .await;
+        for _ in 0..20 {
+            live.tick().await;
+        }
+        assert_eq!(live.mobs().len(), 1, "one cow, once");
     });
 }
 
