@@ -3,7 +3,8 @@
 //! The breed goal raises a [`MateRequest`] when two partners in love touch;
 //! [`tick_breeding`] re-checks the pair, spawns the offspring at the first
 //! parent through the `entity_born` path, copies the inherited properties
-//! from a random parent, clears love mode on both, starts their
+//! from a random parent and the owner, colours and variant of a pet
+//! ([`super::pets`]), clears love mode on both, starts their
 //! `breed_cooldown` and spawns the `experience_reward.on_bred` experience.
 //! Love mode ends [`constants::LOVE_TICKS`] after feeding. Both timers are
 //! deadlines on `TickCounter::current`; only love expiry has a visible
@@ -92,9 +93,14 @@ fn mate(world: &mut World, MateRequest { a, b }: MateRequest, now: u64) {
         return;
     };
 
+    let owner = super::pets::owner_for_baby(world, a, b);
     let extra = world.resource_mut::<EntityRandom>().0.r#gen::<f32>() < extra_baby_chance;
     for _ in 0..1 + usize::from(extra) {
-        let baby = match spawn_mob(world, &baby_id, position, 0.0, SpawnCause::Born) {
+        let born = match owner {
+            Some(owner) => super::pets::spawn_owned_baby(world, &baby_id, position, owner),
+            None => spawn_mob(world, &baby_id, position, 0.0, SpawnCause::Born),
+        };
+        let baby = match born {
             Ok(baby) => baby,
             Err(error) => {
                 warn!(baby = %baby_id, %error, "offspring could not be spawned");
@@ -107,6 +113,7 @@ fn mate(world: &mut World, MateRequest { a, b }: MateRequest, now: u64) {
             b
         };
         inherit_properties(world, parent, baby, &inherited);
+        super::pets::inherit_looks(world, a, b, baby);
     }
     for (parent, cooldown) in [a, b].into_iter().zip(cooldowns) {
         world

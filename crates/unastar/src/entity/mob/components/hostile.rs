@@ -198,6 +198,12 @@ pub fn register_component_kinds(
         stop_distance: b.stop_distance,
     })?;
     insert(builder, compile_attack)?;
+    // The cat's and the ocelot's legacy form of `minecraft:attack`.
+    insert_infallible(builder, |b: body::FixedAttackDamage| AttackConfig {
+        damage_min: b.value,
+        damage_max: b.value,
+        effect: None,
+    })?;
     insert(builder, compile_melee_box_attack)?;
     insert(builder, compile_stomp_attack)?;
     insert(builder, compile_melee_attack)?;
@@ -404,6 +410,23 @@ fn retaliation_entries(types: &EntityTypes) -> Result<Arc<[TargetEntry]>, Hostil
         }
         _ => entries(types),
     }
+}
+
+/// The target rules of the owner-hurt goals: like retaliation, an empty
+/// `entity_types` (every vanilla pet) accepts any actor at any distance.
+pub(super) fn owner_target_base(
+    priority: i32,
+    types: &EntityTypes,
+) -> Result<TargetGoalBase, HostileError> {
+    Ok(TargetGoalBase {
+        priority,
+        entries: retaliation_entries(types)?,
+        attack_owner: false,
+        must_reach: false,
+        must_see: false,
+        must_see_forget_ticks: seconds_to_ticks(MUST_SEE_FORGET_SECONDS),
+        persist_ticks: 0,
+    })
 }
 
 fn entries(types: &EntityTypes) -> Result<Arc<[TargetEntry]>, HostileError> {

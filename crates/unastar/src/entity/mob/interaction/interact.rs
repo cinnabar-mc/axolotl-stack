@@ -8,8 +8,10 @@
 //! items on a baby (feed, pause, resume), `minecraft:breedable` items on an
 //! adult (love mode), then the `minecraft:interact` rows. The first that
 //! applies uses the held item (one is consumed outside creative) and makes
-//! the mob [`Persistent`]. [`use_spawn_egg_on_block`] is the block-face
-//! spawn egg path.
+//! the mob [`Persistent`]. Between the dye and the spawn egg come the items
+//! that tame or heal ([`super::pets`]); when nothing applied, with or without
+//! an item, the owner's pet sits down or stands up.
+//! [`use_spawn_egg_on_block`] is the block-face spawn egg path.
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
@@ -24,8 +26,8 @@ use tracing::warn;
 use crate::ecs::resources::TickCounter;
 use crate::entity::EntityRandom;
 use crate::entity::components::{
-    ActorViewers, GameMode, HeldSlot, MainInventory, PlayerSession, Position, RuntimeEntityId,
-    RuntimeId,
+    ActorViewers, GameMode, Health, HeldSlot, MainInventory, PlayerSession, Position,
+    RuntimeEntityId, RuntimeId,
 };
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
@@ -35,6 +37,7 @@ use crate::entity::mob::components::{
 };
 use crate::entity::mob::events::{MobFacts, held_item};
 use crate::entity::mob::life::ageing::BabyAge;
+use crate::entity::mob::life::pets::is_tamed;
 use crate::entity::mob::state::{BreedCooldown, Dead, InLove, Persistent};
 use crate::entity::mob::{MobKind, SpawnCause, constants, spawn_mob};
 use crate::item::ItemStack;
@@ -64,16 +67,19 @@ pub fn player_interact(
         resend_held(world, player);
         return;
     }
-    let Some(held) = held_item(world, player).cloned() else {
-        return;
-    };
-    let used = apply_dye(world, player, target, &held)
-        || spawn_baby_from_egg(world, player, target, &held)
-        || ageable_interaction(world, player, target, &held)
-        || fall_in_love(world, player, target, &held)
-        || authored_interaction(world, player, target);
+    let held = held_item(world, player).cloned();
+    let used = held.is_some_and(|held| {
+        apply_dye(world, player, target, &held)
+            || super::pets::use_pet_item(world, player, target, &held)
+            || spawn_baby_from_egg(world, player, target, &held)
+            || ageable_interaction(world, player, target, &held)
+            || fall_in_love(world, player, target, &held)
+            || authored_interaction(world, player, target)
+    });
     if used {
         world.entity_mut(target).insert(Persistent);
+    } else {
+        super::pets::command_pet(world, player, target);
     }
 }
 
@@ -286,8 +292,11 @@ fn fall_in_love(world: &mut World, player: Entity, target: Entity, held: &ItemSt
         return false;
     };
     let now = world.resource::<TickCounter>().current;
-    // Taming is not implemented, so a mob that must be tamed never breeds.
-    if config.require_tame
+    let at_full_health = world
+        .get::<Health>(target)
+        .is_none_or(|health| health.current >= health.max);
+    if (config.require_tame && !is_tamed(world, target))
+        || (config.require_full_health && !at_full_health)
         || !config
             .breed_items
             .iter()
@@ -545,7 +554,7 @@ fn is_baby(world: &World, entity: Entity) -> bool {
 }
 
 /// Use one of the held item (kept in creative).
-fn use_held_item(world: &mut World, player: Entity, result: Option<ItemStack>) {
+pub(super) fn use_held_item(world: &mut World, player: Entity, result: Option<ItemStack>) {
     use_held_item_with(world, player, true, result.into_iter().collect());
 }
 
@@ -628,7 +637,7 @@ fn resend_held(world: &World, player: Entity) {
 /// network id above [`constants::FEED_EVENT_ITEM_SHIFT`] and its aux value
 /// below. The client spawns the item's crumbs at the mob's mouth and plays
 /// its eating sound.
-fn feed_event(world: &World, mob: Entity, held: &ItemStack) {
+pub(super) fn feed_event(world: &World, mob: Entity, held: &ItemStack) {
     let Some(network_id) = held.item().map(|item| item.network_id()) else {
         return;
     };

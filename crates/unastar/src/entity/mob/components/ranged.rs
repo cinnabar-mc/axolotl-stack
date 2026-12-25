@@ -173,8 +173,10 @@ fn compile_shooter(b: body::Shooter) -> Result<ShooterConfig, RangedError> {
 
 fn compile_avoid_mob_type(b: body::BehaviorAvoidMobType) -> Result<AvoidMobTypeGoal, RangedError> {
     // Fields only a few vanilla mobs author (the hoglin, piglin, panda,
-    // phantom, wandering trader, wolf and dolphin), whose behaviour is not
-    // measured: rejected rather than guessed.
+    // phantom, wandering trader and dolphin), whose behaviour is not
+    // measured: rejected rather than guessed. `probability_per_strength` is
+    // accepted without behaviour: it scales with the strength of the avoided
+    // actor, which only llamas have, and no llama can spawn yet.
     for (set, name) in [
         (
             b.avoid_mob_sound != body::LevelSoundEvent::Undefined,
@@ -182,10 +184,6 @@ fn compile_avoid_mob_type(b: body::BehaviorAvoidMobType) -> Result<AvoidMobTypeG
         ),
         (b.remove_target, "remove_target"),
         (!b.on_escape_event.event.is_empty(), "on_escape_event"),
-        (
-            b.probability_per_strength != 1.0,
-            "probability_per_strength",
-        ),
         (b.max_dist != 3.0, "a goal-level max_dist"),
         (b.max_flee != 10.0, "a goal-level max_flee"),
     ] {

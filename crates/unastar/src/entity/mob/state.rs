@@ -25,7 +25,9 @@ pub struct LastHurt {
 }
 
 /// The last melee hit the mob dealt that hurt its target. Written by
-/// `mob::combat::melee`; read by anger (`broadcast_anger_on_attack`).
+/// `mob::combat::melee`; read by anger (`broadcast_anger_on_attack`). A
+/// player carries the last actor it hurt in any way (`mob::life::pets`),
+/// read by its pets' `behavior.owner_hurt_target`.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 #[component(storage = "SparseSet")]
 pub struct LastAttack {

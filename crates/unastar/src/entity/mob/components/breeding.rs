@@ -59,6 +59,9 @@ pub struct AgeableConfig {
 #[derive(Component, Debug, Clone, PartialEq)]
 pub struct BreedableConfig {
     pub require_tame: bool,
+    pub require_full_health: bool,
+    /// A sitting mob may breed.
+    pub allow_sitting: bool,
     pub breed_items: Arc<[ItemMatcher]>,
     /// Actor identifiers this mob may mate with.
     pub breeds_with: Arc<[Arc<str>]>,
@@ -74,6 +77,10 @@ pub struct OffspringConfig {
     pub pairs: Arc<[(Arc<str>, Arc<str>)]>,
     /// Properties copied from a parent to the baby.
     pub property_inheritance: Arc<[Arc<str>]>,
+    /// The baby of a pet belongs to the pet's owner.
+    pub inherit_tamed: bool,
+    /// The baby's `minecraft:color` is its parents' mixed.
+    pub combine_parent_colors: bool,
 }
 
 /// Register the ageing and breeding component kinds.
@@ -115,6 +122,8 @@ pub fn register_component_kinds(
         OffspringConfig {
             pairs: pairs.into(),
             property_inheritance: property_inheritance.into(),
+            inherit_tamed: b.inherit_tamed,
+            combine_parent_colors: b.combine_parent_colors,
         }
     })
 }
@@ -186,6 +195,8 @@ fn compile_breedable(b: body::Breedable) -> Result<BreedableConfig, BreedingErro
     }
     Ok(BreedableConfig {
         require_tame: b.require_tame,
+        require_full_health: b.require_full_health,
+        allow_sitting: b.allow_sitting,
         breed_items: breed_items.into(),
         breeds_with: breeds_with.into(),
         breed_cooldown: b.breed_cooldown,

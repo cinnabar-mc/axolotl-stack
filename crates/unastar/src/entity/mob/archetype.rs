@@ -131,8 +131,12 @@ fn supported_test(test: BuiltinTest, subject: Subject) -> bool {
         | BuiltinTest::IsUnderground
         | BuiltinTest::IsBrightness
         | BuiltinTest::IsSnowCovered
+        | BuiltinTest::IsTamed
+        | BuiltinTest::IsSitting
+        | BuiltinTest::HasTarget
+        | BuiltinTest::OwnerDistance
         | BuiltinTest::InContactWithWater => subject == Subject::Self_,
-        BuiltinTest::IsSneakHeld => subject == Subject::Other,
+        BuiltinTest::IsSneakHeld | BuiltinTest::IsOwner => subject == Subject::Other,
         // The world's clock: the same for every subject.
         BuiltinTest::IsDaytime => true,
         BuiltinTest::IsFamily

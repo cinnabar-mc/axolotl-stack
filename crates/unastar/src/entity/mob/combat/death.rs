@@ -113,8 +113,10 @@ fn drop_loot(world: &mut World, mob: Entity) {
         tool: tool.as_ref(),
         block: None,
         killed_by_player,
-        // No mob can be tamed yet, so no killer is a player's pet.
-        killed_by_pet: false,
+        killed_by_pet: world
+            .get::<LastHurt>(mob)
+            .and_then(|hurt| hurt.attacker)
+            .is_some_and(|killer| crate::entity::mob::life::pets::is_players_pet(world, killer)),
         looting: tool
             .as_ref()
             .map_or(0, |tool| tool.enchantment_level(Enchantment::Looting)),

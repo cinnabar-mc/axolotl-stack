@@ -35,6 +35,7 @@ pub mod leap;
 pub mod looked_at;
 pub mod loot;
 pub mod movement;
+pub mod ocelot;
 pub mod ranged;
 pub mod sensors;
 pub mod shearing;
@@ -42,6 +43,7 @@ pub mod silverfish;
 pub mod slime;
 pub mod spawn_entity;
 pub mod stats;
+pub mod tame;
 pub mod target_triggers;
 pub mod teleport;
 pub mod transformation;
@@ -83,6 +85,7 @@ pub use leap::LeapAtTargetGoal;
 pub use looked_at::LookedAtConfig;
 pub use loot::{ExperienceRewardConfig, LootConfig};
 pub use movement::{AutoStepConfig, BasicMovementConfig, JumpConfig, WalkNavigationConfig};
+pub use ocelot::{Gait, OcelotAttackGoal};
 pub use ranged::{AvoidEntry, AvoidMobTypeGoal, RangedAttackGoal, ShooterConfig};
 pub use sensors::{EnvironmentSensorConfig, TargetNearbySensorConfig, TargetZone, Timer};
 pub use silverfish::{InfestedBlocks, MergeWithStoneGoal, WakeUpFriendsGoal};
@@ -91,6 +94,10 @@ pub use slime::{
     HopRandomDirectionGoal,
 };
 pub use spawn_entity::{SpawnEntityConfig, SpawnEntityTimers, SpawnRule, SpawnTimer, Spawned};
+pub use tame::{
+    BegGoal, FollowOwnerGoal, HealableConfig, OwnerHurtByTargetGoal, OwnerHurtTargetGoal,
+    SittableConfig, StayWhileSittingGoal, TameableConfig, TeleportToOwnerGoal, TrustingConfig,
+};
 pub use target_triggers::{OnFriendlyAnger, OnTargetAcquired, OnTargetEscape, TargetTrigger};
 pub use teleport::TeleportConfig;
 pub use transformation::{TransformationConfig, TransformationDue};
@@ -195,6 +202,32 @@ pub const ACCEPTED_WITHOUT_BEHAVIOUR: &[(ActorComponent, &str)] = &[
          bushes have no movement effect), so there is nothing to be immune to",
     ),
     (
+        ActorComponent::Dweller,
+        "villages are not implemented: a cat belongs to none",
+    ),
+    (
+        ActorComponent::BehaviorMoveTowardsDwellingRestriction,
+        "keeps a village's cat near it, and villages are not implemented",
+    ),
+    (
+        ActorComponent::BehaviorPetSleepWithOwner,
+        "a cat does not lie down on its sleeping owner's bed",
+    ),
+    (
+        ActorComponent::OnWakeWithOwner,
+        "fires when a pet slept with its owner, which none does \
+         (behavior.pet_sleep_with_owner)",
+    ),
+    (
+        ActorComponent::BehaviorDropItemFor,
+        "the cat's morning gift: only a cat that slept with its owner gets \
+         the group (on_wake_with_owner)",
+    ),
+    (
+        ActorComponent::BehaviorOcelotSitOnBlock,
+        "a tamed cat does not look for chests, beds and furnaces to sit on",
+    ),
+    (
         ActorComponent::GameEventMovementTracking,
         "emits flap/move/swim game events, which only vibration listeners \
          (sculk sensors, wardens, allays) consume; vibrations are not implemented",
@@ -240,6 +273,12 @@ pub fn register_component_kinds(
     inert::<bodies::FreezingVulnerable>(builder)?;
     inert::<bodies::Addrider>(builder)?;
     inert::<bodies::BlockMovementSlowdownImmunity>(builder)?;
+    inert::<bodies::Dweller>(builder)?;
+    inert::<bodies::BehaviorMoveTowardsDwellingRestriction>(builder)?;
+    inert::<bodies::BehaviorPetSleepWithOwner>(builder)?;
+    inert::<bodies::OnWakeWithOwner>(builder)?;
+    inert::<bodies::BehaviorDropItemFor>(builder)?;
+    inert::<bodies::BehaviorOcelotSitOnBlock>(builder)?;
     ranged::register_component_kinds(builder)?;
     hostile::register_component_kinds(builder)?;
     sensors::register_component_kinds(builder)?;
@@ -260,5 +299,7 @@ pub fn register_component_kinds(
     looked_at::register_component_kinds(builder)?;
     carry::register_component_kinds(builder)?;
     vex::register_component_kinds(builder)?;
+    tame::register_component_kinds(builder)?;
+    ocelot::register_component_kinds(builder)?;
     angry::register_component_kinds(builder)
 }

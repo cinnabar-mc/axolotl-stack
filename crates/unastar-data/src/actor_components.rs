@@ -12,6 +12,7 @@ pub(crate) mod de;
 mod dynamic;
 pub mod provisional;
 mod range;
+mod taming;
 
 mod generated {
     include!(concat!(env!("OUT_DIR"), "/actor_components.rs"));
@@ -39,6 +40,7 @@ pub trait ComponentBody: serde::de::DeserializeOwned + Clone + Send + Sync + 'st
 pub mod body {
     pub use super::dynamic::*;
     pub use super::generated::body::*;
+    pub use super::taming::*;
 }
 
 /// Decode one authored body (as stored in an `ActorDefinition`) into its typed

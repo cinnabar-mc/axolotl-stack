@@ -45,6 +45,8 @@ use jolyne::valentine::actor_flags;
 pub enum TargetSource {
     HurtBy,
     Nearest,
+    OwnerHurtBy,
+    OwnerHurt,
 }
 
 /// Runtime state of the target goals.
@@ -268,6 +270,9 @@ impl GoalContext<'_> {
         if target.player && self.untargetable_player(target.entity) {
             return None;
         }
+        if !base.attack_owner && super::owner::spares(self.world, self.entity, target.entity) {
+            return None;
+        }
         let entry = self.matches(base, target, current)?;
         if base.must_reach && !self.reachable(target) {
             return None;
@@ -461,7 +466,7 @@ impl GoalContext<'_> {
 
     /// Whether the current target stays valid this tick; drops the target
     /// when it does not.
-    fn keep_target(&mut self, base: &TargetGoalBase) -> bool {
+    pub(super) fn keep_target(&mut self, base: &TargetGoalBase) -> bool {
         let keep = self.keep_target_inner(base);
         if !keep {
             self.set_target(None);
@@ -528,6 +533,31 @@ impl GoalContext<'_> {
         }
         self.states.targets.persisting = true;
         self.states.targets.persist_ticks < base.persist_ticks
+    }
+
+    // ----- targets another module picks -----
+
+    /// Stage `actor` as the next target when `base` accepts it.
+    pub(super) fn stage_target(&mut self, base: &TargetGoalBase, actor: Entity) -> bool {
+        let Some(candidate) = Candidate::of(self.world, actor) else {
+            return false;
+        };
+        let current = self.states.targets.target == Some(actor);
+        let Some(entry) = self.can_attack(base, &candidate, current) else {
+            return false;
+        };
+        self.states.targets.staged = Some(actor);
+        self.states.targets.entry = Some(entry);
+        true
+    }
+
+    /// Take the staged target for the goal `source`.
+    pub(super) fn start_staged(&mut self, base: &TargetGoalBase, source: TargetSource) {
+        let target = self.states.targets.staged.take();
+        self.adopt(base, self.states.targets.entry);
+        self.start_targeting();
+        self.set_target(target);
+        self.states.targets.source = Some(source);
     }
 
     // ----- behavior.nearest_attackable_target -----

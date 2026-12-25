@@ -1,0 +1,444 @@
+//! Pets: who owns a tamed mob, whether it sits, and what its babies take
+//! from their parents.
+//!
+//! [`PetOwner`] names the owner by the player's UUID, the one identity of a
+//! player that outlives a session (decision 0082). [`refresh_owners`] looks
+//! up once a tick which owners are in the world and mirrors the owner's
+//! actor id into the `OWNER` actor data, -1 while the owner is away (as the
+//! BDS 1.26.51 summons of the wolf and the cat carry it without an owner).
+//! What taming changes besides the owner comes from the definition: the
+//! `tame_event` swaps the wild component groups for the tamed ones, whose
+//! `minecraft:is_tamed` sets the `TAMED` flag.
+//!
+//! The interactions are in `mob::interaction::pets`, the goals in
+//! `mob::ai::{owner, beg}`.
+
+use std::collections::HashMap;
+
+use bevy_ecs::prelude::*;
+use glam::DVec3;
+use jolyne::valentine::{actor_data_i_ds as ids, actor_flags};
+use rand::Rng;
+use tracing::warn;
+use unastar_data::actor_components::ActorComponent;
+use unastar_data::recipes::{Ingredient, RecipeKind};
+use uuid::Uuid;
+use zuri_nbt::{NBTTag, tag};
+
+use crate::ecs::resources::TickCounter;
+use crate::entity::EntityRandom;
+use crate::entity::components::{GameMode, Health, Player, PlayerUuid};
+use crate::entity::definition::flags::ActorFlags;
+use crate::entity::definition::metadata::EntityMetadata;
+use crate::entity::definition::{
+    DefinitionState, GroupChange, apply_pending_definitions, queue_group_change,
+};
+use crate::entity::mob::components::color::{ActorColor, color_of, set_color};
+use crate::entity::mob::components::{BreedableConfig, OffspringConfig, SelfEvent, SittableConfig};
+use crate::entity::mob::constants::DYE_ITEMS;
+use crate::entity::mob::events::fire_event;
+use crate::entity::mob::state::{Dead, LastAttack, Persistent};
+use crate::entity::mob::{MobKind, MobSpawnError, SpawnCause, ai, derive_entity, spawn_mob};
+use crate::server::game::types::RecipeRegistryResource;
+
+/// `OwnerNew` of an actor nobody owns.
+const NO_OWNER: i64 = -1;
+
+/// The player a tamed mob belongs to.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+#[component(storage = "SparseSet")]
+pub struct PetOwner {
+    /// `None` for a pet saved by BDS: its record names its owner by an actor
+    /// id that belongs to no player unastar knows.
+    pub player: Option<Uuid>,
+    /// The owner's id in a BDS record, kept so that a save returns it.
+    pub native_id: i64,
+    /// The owner's entity while the owner is in the world
+    /// ([`refresh_owners`]).
+    pub online: Option<Entity>,
+}
+
+/// The owner told the mob to sit.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+#[component(storage = "SparseSet")]
+pub struct Sitting;
+
+/// Whether `mob` is tamed: its composition says so, or it was just born to a
+/// pet.
+pub fn is_tamed(world: &World, mob: Entity) -> bool {
+    world.get::<PetOwner>(mob).is_some()
+        || world
+            .get::<ActorFlags>(mob)
+            .is_some_and(|flags| flags.get(actor_flags::TAMED).unwrap_or(false))
+}
+
+/// Whether `player` owns `mob`.
+pub fn owns(world: &World, player: Entity, mob: Entity) -> bool {
+    world
+        .get::<PetOwner>(mob)
+        .and_then(|owner| owner.player)
+        .is_some_and(|owner| {
+            world
+                .get::<PlayerUuid>(player)
+                .is_some_and(|id| id.0 == owner)
+        })
+}
+
+/// Whether both mobs belong to the same player.
+pub fn same_owner(world: &World, a: Entity, b: Entity) -> bool {
+    let owner = |mob| world.get::<PetOwner>(mob).and_then(|owner| owner.player);
+    owner(a).is_some_and(|player| owner(b) == Some(player))
+}
+
+/// The owner of `mob` while it is in the world, alive and not a spectator.
+pub fn present_owner(world: &World, mob: Entity) -> Option<Entity> {
+    let owner = world.get::<PetOwner>(mob)?.online?;
+    let player = world.get_entity(owner).ok()?;
+    (player.contains::<Player>()
+        && player.get::<GameMode>() != Some(&GameMode::Spectator)
+        && !player.get::<Health>().is_some_and(Health::is_dead))
+    .then_some(owner)
+}
+
+/// Give `mob` to `player`: it stops fighting, sits down, never despawns and
+/// fires its `tame_event`. A player without a UUID owns nothing.
+pub fn tame(world: &mut World, mob: Entity, player: Entity, event: Option<&SelfEvent>) -> bool {
+    let Some(uuid) = world.get::<PlayerUuid>(player).map(|id| id.0) else {
+        return false;
+    };
+    let owner = PetOwner {
+        player: Some(uuid),
+        native_id: NO_OWNER,
+        online: Some(player),
+    };
+    world.entity_mut(mob).insert((owner, Persistent));
+    show_owner(world, mob, Some(player));
+    if let Some(event) = event {
+        fire_named(world, mob, event, Some(player));
+    }
+    set_sitting(world, mob, true);
+    true
+}
+
+/// Make `mob` sit down or stand up; a change shows in the `SITTING` flag and
+/// fires the `minecraft:sittable` event.
+pub fn set_sitting(world: &mut World, mob: Entity, sit: bool) {
+    if world.get::<Sitting>(mob).is_some() == sit {
+        return;
+    }
+    if sit {
+        ai::drop_target(world, mob);
+    }
+    let mut entity = world.entity_mut(mob);
+    if sit {
+        entity.insert(Sitting);
+    } else {
+        entity.remove::<Sitting>();
+    }
+    ai::set_flag(&mut entity, actor_flags::SITTING, sit);
+    let event = world.get::<SittableConfig>(mob).and_then(|config| {
+        if sit {
+            config.sit_event.clone()
+        } else {
+            config.stand_event.clone()
+        }
+    });
+    if let Some(event) = event {
+        fire_named(world, mob, &event, None);
+    }
+}
+
+/// Fire the event of `mob` that a component names.
+pub(crate) fn fire_named(world: &mut World, mob: Entity, event: &SelfEvent, other: Option<Entity>) {
+    let Some(handle) = world
+        .get::<MobKind>(mob)
+        .and_then(|kind| kind.0.events.event(&event.0))
+    else {
+        warn!(event = %event.0, "a pet component names an event the mob does not define");
+        return;
+    };
+    if let Err(error) = fire_event(world, mob, &handle, other) {
+        warn!(event = %event.0, %error, "pet event failed");
+    }
+}
+
+/// The `OWNER` actor data viewers receive: the owner's actor id, which the
+/// owner's client compares with its own.
+fn show_owner(world: &mut World, mob: Entity, owner: Option<Entity>) {
+    let id = owner.map_or(NO_OWNER, |owner| ai::wire_actor_id(world, owner));
+    if let Some(mut metadata) = world.get_mut::<EntityMetadata>(mob) {
+        metadata.set_long(ids::OWNER, id);
+    }
+}
+
+/// System (exclusive, `EntityLogicSet`): find the owners that joined or left
+/// since the last tick. Visits only the pets, and the players once.
+pub fn refresh_owners(
+    world: &mut World,
+    pets: &mut QueryState<(Entity, &PetOwner)>,
+    players: &mut QueryState<(Entity, &PlayerUuid), With<Player>>,
+    mut online: Local<HashMap<Uuid, Entity>>,
+    mut changed: Local<Vec<(Entity, Option<Entity>)>>,
+) {
+    if pets.iter(world).next().is_none() {
+        return;
+    }
+    online.clear();
+    online.extend(players.iter(world).map(|(player, uuid)| (uuid.0, player)));
+    changed.extend(pets.iter(world).filter_map(|(pet, owner)| {
+        let now = owner.player.and_then(|uuid| online.get(&uuid).copied());
+        (now != owner.online).then_some((pet, now))
+    }));
+    for (pet, owner) in changed.drain(..) {
+        if let Some(mut state) = world.get_mut::<PetOwner>(pet) {
+            state.online = owner;
+        }
+        show_owner(world, pet, owner);
+    }
+}
+
+// ----- babies -----
+
+/// The owner a baby of `a` and `b` gets (`inherit_tamed`): the first
+/// parent's, else the second's.
+pub(super) fn owner_for_baby(world: &World, a: Entity, b: Entity) -> Option<PetOwner> {
+    world
+        .get::<OffspringConfig>(a)
+        .is_some_and(|config| config.inherit_tamed)
+        .then(|| {
+            [a, b]
+                .into_iter()
+                .find_map(|parent| world.get::<PetOwner>(parent).copied())
+        })
+        .flatten()
+}
+
+/// Spawn the baby of a pet: it has its owner before `minecraft:entity_born`
+/// fires, whose `is_tamed` filters pick the tamed baby's groups.
+pub(super) fn spawn_owned_baby(
+    world: &mut World,
+    identifier: &str,
+    position: DVec3,
+    owner: PetOwner,
+) -> Result<Entity, MobSpawnError> {
+    let baby = spawn_mob(world, identifier, position, 0.0, SpawnCause::Event)?;
+    world.entity_mut(baby).insert((owner, Persistent));
+    show_owner(world, baby, owner.online);
+    let born = world
+        .get::<MobKind>(baby)
+        .and_then(|kind| kind.0.lifecycle.born.clone());
+    if let Some(event) = born
+        && let Err(error) = fire_event(world, baby, &event, None)
+    {
+        world.despawn(baby);
+        return Err(error.into());
+    }
+    apply_pending_definitions(world);
+    derive_entity(world, baby);
+    Ok(baby)
+}
+
+/// What a baby looks like after its parents: their colours mixed
+/// (`combine_parent_colors`), and one parent's `minecraft:variant` group
+/// when its own birth gave it none.
+pub(super) fn inherit_looks(world: &mut World, a: Entity, b: Entity, baby: Entity) {
+    let combine = world
+        .get::<OffspringConfig>(a)
+        .is_some_and(|config| config.combine_parent_colors);
+    if combine && let (Some(first), Some(second)) = (color_of(world, a), color_of(world, b)) {
+        let colour = mixed_colour(world, first, second).unwrap_or_else(|| {
+            let first_wins = world.resource_mut::<EntityRandom>().0.gen_bool(0.5);
+            if first_wins { first } else { second }
+        });
+        set_color(&mut world.entity_mut(baby), ActorColor(colour));
+    }
+    let varies = |world: &World, mob: Entity| {
+        world
+            .get::<DefinitionState>(mob)
+            .is_some_and(|state| state.has_actor_component(ActorComponent::Variant))
+    };
+    if varies(world, baby) || !(varies(world, a) || varies(world, b)) {
+        return;
+    }
+    let parents = if world.resource_mut::<EntityRandom>().0.gen_bool(0.5) {
+        [a, b]
+    } else {
+        [b, a]
+    };
+    let Some(group) = parents
+        .into_iter()
+        .find_map(|parent| variant_group(world, parent))
+    else {
+        return;
+    };
+    let handle = world
+        .get::<MobKind>(baby)
+        .and_then(|kind| kind.0.definition.group(&group));
+    if let Some(handle) = handle {
+        queue_group_change(world, baby, GroupChange::Add(handle))
+            .expect("the group comes from the baby's own definition");
+        apply_pending_definitions(world);
+        derive_entity(world, baby);
+    }
+}
+
+/// The active component group that gives `mob` its `minecraft:variant`.
+fn variant_group(world: &World, mob: Entity) -> Option<String> {
+    let groups = &world.get::<MobKind>(mob)?.0.source.component_groups;
+    world
+        .get::<DefinitionState>(mob)?
+        .group_history()
+        .filter(|(group, added)| {
+            *added
+                && groups
+                    .get(*group)
+                    .is_some_and(|body| body.contains_key(ActorComponent::Variant.name()))
+        })
+        .last()
+        .map(|(group, _)| group.to_owned())
+}
+
+/// The colour two dyes make together, from the vanilla shapeless recipes
+/// (red and yellow dye make orange); the colour itself for two of a kind,
+/// `None` when no recipe mixes them.
+fn mixed_colour(world: &World, a: u8, b: u8) -> Option<u8> {
+    if a == b {
+        return Some(a);
+    }
+    let wanted = [
+        *DYE_ITEMS.get(usize::from(a))?,
+        *DYE_ITEMS.get(usize::from(b))?,
+    ];
+    let recipes = &world.get_resource::<RecipeRegistryResource>()?.0;
+    recipes.recipes().iter().find_map(|recipe| {
+        let RecipeKind::Shapeless {
+            ingredients,
+            results,
+        } = &recipe.kind
+        else {
+            return None;
+        };
+        let [
+            Ingredient::Item { name: x, .. },
+            Ingredient::Item { name: y, .. },
+        ] = &ingredients[..]
+        else {
+            return None;
+        };
+        if ![[x.as_str(), y.as_str()], [y.as_str(), x.as_str()]].contains(&wanted) {
+            return None;
+        }
+        let [result] = &results[..] else { return None };
+        DYE_ITEMS
+            .iter()
+            .position(|dye| *dye == result.name)
+            .map(|index| index as u8)
+    })
+}
+
+/// Whether sitting keeps `mob` from breeding (`allow_sitting` is false).
+pub fn sits_out_breeding(world: &World, mob: Entity) -> bool {
+    world.get::<Sitting>(mob).is_some()
+        && !world
+            .get::<BreedableConfig>(mob)
+            .is_some_and(|config| config.allow_sitting)
+}
+
+// ----- the saved record -----
+
+/// The tags of a pet's saved record. `OwnerNew` and `Sitting` are the names
+/// the Minecraft Wiki lists for Bedrock actor records; `OwnerUUID` is ours
+/// (decision 0082).
+const OWNER_ID: &str = "OwnerNew";
+const OWNER_UUID: &str = "OwnerUUID";
+const SITTING: &str = "Sitting";
+
+/// The tags `mob` saves; none for a mob nobody owns.
+pub fn save(world: &World, mob: Entity) -> Vec<(&'static str, NBTTag)> {
+    let mut out = Vec::new();
+    if let Some(owner) = world.get::<PetOwner>(mob) {
+        out.push((OWNER_ID, NBTTag::Long(owner.native_id.into())));
+        if let Some(uuid) = owner.player {
+            out.push((OWNER_UUID, NBTTag::String(tag::String(uuid.to_string()))));
+        }
+    }
+    if world.get::<Sitting>(mob).is_some() {
+        out.push((SITTING, NBTTag::Byte(1u8.into())));
+    }
+    out
+}
+
+/// Why a pet's saved tags cannot be restored.
+#[derive(Debug, thiserror::Error)]
+pub enum PetDecodeError {
+    #[error("actor {name} is not {kind}")]
+    WrongType {
+        name: &'static str,
+        kind: &'static str,
+    },
+    #[error("actor OwnerUUID: {0}")]
+    Uuid(#[from] uuid::Error),
+}
+
+/// Restore the saved owner and pose of `mob` from its actor compound. The
+/// composition is already re-applied, so a tamed mob is tamed; the owner is
+/// looked up by the next [`refresh_owners`].
+pub fn restore(
+    world: &mut World,
+    mob: Entity,
+    fields: &HashMap<String, NBTTag>,
+) -> Result<(), PetDecodeError> {
+    let wrong = |name, kind| PetDecodeError::WrongType { name, kind };
+    let native_id = match fields.get(OWNER_ID) {
+        None => NO_OWNER,
+        Some(NBTTag::Long(id)) => id.0,
+        Some(_) => return Err(wrong(OWNER_ID, "a Long")),
+    };
+    let player = match fields.get(OWNER_UUID) {
+        None => None,
+        Some(NBTTag::String(text)) => Some(Uuid::parse_str(&text.0)?),
+        Some(_) => return Err(wrong(OWNER_UUID, "a String")),
+    };
+    let sitting = match fields.get(SITTING) {
+        None => false,
+        Some(NBTTag::Byte(value)) => value.0 != 0,
+        Some(_) => return Err(wrong(SITTING, "a Byte")),
+    };
+    if player.is_some() || native_id != NO_OWNER {
+        world.entity_mut(mob).insert(PetOwner {
+            player,
+            native_id,
+            online: None,
+        });
+    }
+    if sitting && world.get::<SittableConfig>(mob).is_some() {
+        // The pose is restored, not taken up: no `sit_event`.
+        let mut entity = world.entity_mut(mob);
+        entity.insert(Sitting);
+        ai::set_flag(&mut entity, actor_flags::SITTING, true);
+    }
+    Ok(())
+}
+
+/// A hurt pet stands up (provisional: Java Edition's rule).
+pub(crate) fn stand_up_hurt(world: &mut World, mob: Entity) {
+    if world.get::<Sitting>(mob).is_some() && world.get::<Dead>(mob).is_none() {
+        set_sitting(world, mob, false);
+    }
+}
+
+/// `player` hurt `target`: its pets may join in.
+pub(crate) fn owner_hurt(world: &mut World, player: Option<Entity>, target: Entity) {
+    let tick = world.resource::<TickCounter>().current;
+    if let Some(player) = player.filter(|player| *player != target)
+        && let Ok(mut player) = world.get_entity_mut(player)
+    {
+        player.insert(LastAttack { tick, target });
+    }
+}
+
+/// Whether `killer` is a living mob a player owns
+/// (`killed_by_player_or_pets`).
+pub fn is_players_pet(world: &World, killer: Entity) -> bool {
+    world.get::<Dead>(killer).is_none() && world.get::<PetOwner>(killer).is_some()
+}

@@ -1,0 +1,331 @@
+//! The cat and the ocelot: shyness, fish, trust, the hunt and kittens,
+//! driven through the real item-use path and the scheduled tick. Their
+//! native `AddActor`s are compared in [`super::pets`].
+
+use bevy_ecs::prelude::*;
+use glam::DVec3;
+use jolyne::valentine::actor_flags;
+use unastar_data::actor_components::body::ActorDamageCause;
+
+use super::drowned::summon;
+use super::facets::{Arena, SURFACE};
+use super::pets::{GROUND, flag, held_count, tame, target, wait, yard};
+use crate::entity::components::{GameMode, Health};
+use crate::entity::definition::apply_pending_definitions;
+use crate::entity::definition::flags::ActorFlags;
+use crate::entity::mob::ai::MobBrain;
+use crate::entity::mob::components::color::color_of;
+use crate::entity::mob::components::{
+    AvoidMobTypeGoal, BreedableConfig, Gait, KnockbackPower, OcelotAttackGoal, RandomStrollGoal,
+    TameableConfig, TrustingConfig,
+};
+use crate::entity::mob::life::pets;
+use crate::entity::mob::state::{Dead, InLove};
+use crate::entity::mob::*;
+
+const CAT: &str = "minecraft:cat";
+const OCELOT: &str = "minecraft:ocelot";
+const COD: &str = "minecraft:cod";
+
+/// An adult without the ocelot's kittens rule and without strolling.
+fn adult(a: &mut Arena, identifier: &str, feet: DVec3) -> Entity {
+    let mob = a.adult(identifier, feet);
+    a.world().entity_mut(mob).remove::<(
+        RandomStrollGoal,
+        crate::entity::mob::components::SpawnEntityConfig,
+        crate::entity::mob::components::SpawnEntityTimers,
+    )>();
+    mob
+}
+
+fn hit(cause: ActorDamageCause, damage: f32) -> combat::Hit {
+    combat::Hit {
+        damage,
+        cause,
+        attacker: None,
+        by_player: false,
+        knockback_from: None,
+        knockback_power: KnockbackPower::DEFAULT,
+    }
+}
+
+/// `tameable`, `sittable`, `health`, `color`, `healable`: cod, which the pack
+/// calls `fish`, tames a cat; it has 20 health and a red collar, sits, and
+/// cod heals it by 2 once it is hurt.
+#[test]
+fn cod_tames_and_heals_a_cat() {
+    let mut a = yard(40, GameMode::Survival);
+    let cat = adult(&mut a, CAT, GROUND);
+    let used = tame(&mut a, cat, COD);
+    assert!(used < 40, "{used} cod");
+    assert!(flag(&mut a, cat, actor_flags::TAMED));
+    assert!(flag(&mut a, cat, actor_flags::SITTING));
+    let world = a.world();
+    assert_eq!(color_of(world, cat), Some(14));
+    assert_eq!(world.get::<Health>(cat).unwrap().max, 20.0);
+    assert!(world.get::<AvoidMobTypeGoal>(cat).is_none(), "still shy");
+    world.get_mut::<Health>(cat).unwrap().current = 15.0;
+    a.hold(COD, 1);
+    a.interact(cat);
+    assert_eq!(held_count(&mut a), 0);
+    assert_eq!(a.world().get::<Health>(cat).unwrap().current, 17.0);
+}
+
+/// `behavior.avoid_mob_type`: a wild cat and a wild ocelot run from a player
+/// three blocks away; a tamed cat stays.
+#[test]
+fn wild_cats_and_ocelots_run_from_players() {
+    for identifier in [CAT, OCELOT] {
+        let mut a = yard(41, GameMode::Survival);
+        let shy = adult(&mut a, identifier, GROUND);
+        let player = GROUND + DVec3::X * 3.0;
+        a.move_player(player);
+        wait(&mut a, 400, "it runs away", |a| {
+            a.feet(shy).distance(player) > 9.0
+        });
+    }
+    let mut a = yard(41, GameMode::Survival);
+    let cat = adult(&mut a, CAT, GROUND);
+    tame(&mut a, cat, COD);
+    pets::set_sitting(a.world(), cat, false);
+    a.ticks(100);
+    assert!(a.feet(cat).distance(GROUND) < 1.0, "a tamed cat ran");
+}
+
+/// `behavior.tempt`: cod in the hand of a player who stands still wins over
+/// the fear, eight blocks away.
+#[test]
+fn fish_tempts_wild_cats_and_ocelots() {
+    for identifier in [CAT, OCELOT] {
+        let mut a = yard(42, GameMode::Survival);
+        let shy = adult(&mut a, identifier, GROUND);
+        let player = GROUND + DVec3::X * 8.0;
+        a.hold(COD, 1);
+        a.move_player(player);
+        wait(&mut a, 600, "it comes for the fish", |a| {
+            a.feet(shy).distance(player) < 3.0
+        });
+    }
+}
+
+/// `trusting`: cod makes an ocelot trust players: it no longer avoids them
+/// and breeds without an owner, but it is nobody's pet.
+#[test]
+fn an_ocelot_that_trusts_belongs_to_nobody() {
+    let mut a = yard(43, GameMode::Survival);
+    let ocelot = adult(&mut a, OCELOT, GROUND);
+    assert!(a.world().get::<BreedableConfig>(ocelot).is_none());
+    let mut trusts = false;
+    for _ in 0..100 {
+        a.hold(COD, 2);
+        a.interact(ocelot);
+        assert_eq!(held_count(&mut a), 1);
+        apply_pending_definitions(a.world());
+        if a.world().get::<TrustingConfig>(ocelot).is_none() {
+            trusts = true;
+            break;
+        }
+    }
+    assert!(trusts, "a hundred cod");
+    let world = a.world();
+    assert!(!pets::is_tamed(world, ocelot));
+    assert!(world.get::<AvoidMobTypeGoal>(ocelot).is_none());
+    a.interact(ocelot);
+    assert!(a.world().get::<InLove>(ocelot).is_some());
+    assert!(!flag(&mut a, ocelot, actor_flags::SITTING));
+}
+
+/// The authored ranges of `behavior.ocelotattack`: sprint within 4 blocks,
+/// creep within 15 and beside the prey, else walk.
+#[test]
+fn an_ocelot_creeps_up_and_sprints_the_last_blocks() {
+    let mut a = yard(44, GameMode::Creative);
+    let ocelot = adult(&mut a, OCELOT, GROUND);
+    let goal = a.world().get::<OcelotAttackGoal>(ocelot).unwrap().clone();
+    let reach = 1.2;
+    for (distance, gait) in [
+        (0.9, Gait::Sneak),
+        (1.3, Gait::Sprint),
+        (3.9, Gait::Sprint),
+        (4.1, Gait::Sneak),
+        (14.9, Gait::Sneak),
+        (15.1, Gait::Walk),
+    ] {
+        assert_eq!(goal.gait(distance, reach), gait, "{distance}");
+    }
+}
+
+/// `behavior.nearest_attackable_target`, `behavior.ocelotattack`,
+/// `behavior.leap_at_target`, `attack_damage`: an ocelot stalks a chicken,
+/// sneaking and then sprinting, and kills it; a wild cat does the same to no
+/// chicken.
+#[test]
+fn an_ocelot_stalks_and_kills_a_chicken() {
+    let mut a = yard(45, GameMode::Creative);
+    a.move_player(DVec3::new(-14.5, SURFACE, -14.5));
+    let ocelot = adult(&mut a, OCELOT, GROUND);
+    let chicken = a.adult("minecraft:chicken", GROUND + DVec3::X * 7.0);
+    a.world().entity_mut(chicken).remove::<MobBrain>();
+    let (mut sneaked, mut sprinted) = (false, false);
+    wait(&mut a, 800, "the ocelot kills the chicken", |a| {
+        sneaked |= flag(a, ocelot, actor_flags::SNEAKING);
+        sprinted |= flag(a, ocelot, actor_flags::SPRINTING);
+        a.world().get_entity(chicken).is_err() || a.world().get::<Dead>(chicken).is_some()
+    });
+    assert!(
+        sneaked && sprinted,
+        "sneaked {sneaked}, sprinted {sprinted}"
+    );
+    wait(&mut a, 40, "the hunt is over", |a| {
+        !flag(a, ocelot, actor_flags::SNEAKING) && !flag(a, ocelot, actor_flags::SPRINTING)
+    });
+
+    let mut a = yard(45, GameMode::Creative);
+    a.move_player(DVec3::new(-14.5, SURFACE, -14.5));
+    let cat = adult(&mut a, CAT, GROUND);
+    a.adult("minecraft:chicken", GROUND + DVec3::X * 4.0);
+    a.ticks(60);
+    assert_eq!(target(&mut a, cat), None, "cats hunt rabbits only");
+}
+
+/// The creeper's `behavior.avoid_mob_type` meets a real cat: it backs off.
+#[test]
+fn a_creeper_runs_from_a_cat() {
+    let mut a = yard(46, GameMode::Creative);
+    a.move_player(DVec3::new(-14.5, SURFACE, -14.5));
+    let cat = adult(&mut a, CAT, GROUND);
+    a.world().entity_mut(cat).remove::<MobBrain>();
+    let creeper = a.adult("minecraft:creeper", GROUND + DVec3::X * 4.0);
+    a.world().entity_mut(creeper).remove::<RandomStrollGoal>();
+    wait(&mut a, 400, "the creeper flees", |a| {
+        a.feet(creeper).distance(GROUND) > 8.0
+    });
+}
+
+/// `damage_sensor`, and the native class's fall multiplier: falls never hurt
+/// a cat or an ocelot, anything else does.
+#[test]
+fn cats_and_ocelots_take_no_fall_damage() {
+    for identifier in [CAT, OCELOT] {
+        let mut a = yard(47, GameMode::Creative);
+        let mob = adult(&mut a, identifier, GROUND);
+        assert_eq!(
+            combat::hurt_mob(a.world(), mob, hit(ActorDamageCause::Fall, 5.0)),
+            0.0
+        );
+        assert_eq!(
+            combat::hurt_mob(a.world(), mob, hit(ActorDamageCause::EntityAttack, 5.0)),
+            5.0
+        );
+    }
+}
+
+/// `spawn_entity` with a `random_chance` filter: about one adult ocelot in
+/// seven arrives with two kittens, which trust players from birth.
+#[test]
+fn some_ocelots_arrive_with_two_kittens() {
+    let mut a = yard(48, GameMode::Creative);
+    a.move_player(DVec3::new(-14.5, SURFACE, -14.5));
+    let adults = 60;
+    for index in 0..adults {
+        let x = f64::from(index % 10) * 2.5;
+        let z = f64::from(index / 10) * 2.5;
+        let mob = a.adult(OCELOT, GROUND + DVec3::new(x, 0.0, z));
+        // Only the rule matters here.
+        a.world().entity_mut(mob).remove::<MobBrain>();
+    }
+    a.ticks(3);
+    let world = a.world();
+    let mut query = world.query_filtered::<(Entity, &ActorFlags), With<MobKind>>();
+    let kittens: Vec<Entity> = query
+        .iter(world)
+        .filter(|(_, flags)| flags.get(actor_flags::BABY).unwrap())
+        .map(|(entity, _)| entity)
+        .collect();
+    // 60 / 7 pairs: 17 kittens on average.
+    assert!(
+        kittens.len().is_multiple_of(2) && (2..=50).contains(&kittens.len()),
+        "{} kittens",
+        kittens.len()
+    );
+    let pairs = kittens.len();
+    for kitten in kittens {
+        assert!(world.get::<TrustingConfig>(kitten).is_none());
+        assert!(world.get::<BreedableConfig>(kitten).is_some());
+    }
+    a.ticks(100);
+    let world = a.world();
+    let total = world
+        .query_filtered::<(), With<MobKind>>()
+        .iter(world)
+        .count();
+    assert_eq!(total, adults as usize + pairs, "the rule ran again");
+}
+
+/// `behavior.breed` (`allow_sitting`), `offspring`, `variant`: two tamed
+/// cats have a kitten of their owner's while they sit beside each other.
+#[test]
+fn sitting_cats_breed() {
+    let mut a = yard(49, GameMode::Survival);
+    let player = a.player;
+    let parents = [0.0, 0.7].map(|z| {
+        let cat = adult(&mut a, CAT, GROUND + DVec3::Z * z);
+        tame(&mut a, cat, COD);
+        cat
+    });
+    a.ticks(3);
+    for cat in parents {
+        a.hold("minecraft:salmon", 1);
+        a.interact(cat);
+        assert!(a.world().get::<InLove>(cat).is_some());
+        assert!(flag(&mut a, cat, actor_flags::SITTING));
+    }
+    let kitten = |a: &mut Arena| -> Option<Entity> {
+        let world = a.world();
+        let mut query = world.query_filtered::<Entity, With<MobKind>>();
+        query.iter(world).find(|mob| !parents.contains(mob))
+    };
+    wait(&mut a, 400, "a kitten is born", |a| kitten(a).is_some());
+    let kitten = kitten(&mut a).unwrap();
+    assert!(flag(&mut a, kitten, actor_flags::BABY));
+    assert!(flag(&mut a, kitten, actor_flags::TAMED));
+    let world = a.world();
+    assert!(pets::owns(world, player, kitten));
+    assert!(world.get::<TameableConfig>(kitten).is_none());
+    let coat = |mob| {
+        crate::entity::mob::components::variant::appearance_id(
+            world
+                .get::<crate::entity::definition::metadata::EntityMetadata>(mob)
+                .unwrap(),
+            jolyne::valentine::actor_data_i_ds::VARIANT,
+        )
+    };
+    assert!(parents.map(coat).contains(&coat(kitten)), "a strange coat");
+}
+
+/// `ageable`, `scale`: a wild-born cat and ocelot grow up; the adult cat is
+/// smaller than the ocelot.
+#[test]
+fn kittens_grow_up() {
+    for (identifier, height) in [(CAT, 0.56), (OCELOT, 0.7)] {
+        let mut a = yard(50, GameMode::Creative);
+        let kitten = summon(&mut a, identifier, "minecraft:entity_born", GROUND, 0.0);
+        assert!(flag(&mut a, kitten, actor_flags::BABY), "{identifier}");
+        let grow_tick = a.world().resource::<crate::ecs::TickCounter>().current + 2;
+        a.world()
+            .entity_mut(kitten)
+            .insert(crate::entity::mob::life::ageing::BabyAge::Growing { grow_tick });
+        wait(&mut a, 10, "it grows up", |a| {
+            !flag(a, kitten, actor_flags::BABY)
+        });
+        a.ticks(1);
+        let body = a
+            .world()
+            .get::<crate::entity::components::PhysicsBody>(kitten)
+            .unwrap();
+        assert!(
+            (body.height - height).abs() < 1e-6,
+            "{identifier}: {body:?}"
+        );
+    }
+}

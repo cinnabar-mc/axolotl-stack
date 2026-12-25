@@ -105,6 +105,7 @@ pub fn register_component_kinds(
         let interactions = b
             .interactions
             .iter()
+            .filter(|row| !wears_body_armour(row))
             .map(compile_interaction)
             .collect::<Result<Vec<_>, _>>()?;
         Ok::<_, InteractError>(InteractConfig {
@@ -121,6 +122,23 @@ pub fn register_component_kinds(
         },
     )
 }
+
+/// The wolf's rows that put on, take off and repair wolf armour. They are
+/// left out: no mob has a body armour slot yet, and how much damage the
+/// armour takes for the wolf is not measured.
+fn wears_body_armour(row: &body::InteractionData) -> bool {
+    [
+        &row.equip_item_slot,
+        &row.drop_item_slot,
+        &row.repair_entity_item.slot,
+    ]
+    .into_iter()
+    .flatten()
+    .any(|slot| slot == BODY_ARMOUR_SLOT)
+}
+
+/// The slot horse, llama and wolf armour is worn in.
+const BODY_ARMOUR_SLOT: &str = "slot.armor.body";
 
 /// Vanilla's interaction rows use only a subset of the published fields;
 /// anything that would need an unimplemented effect rejects the definition.

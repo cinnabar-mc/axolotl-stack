@@ -11,13 +11,15 @@
 //! replayed against BDS sweeps ([`polar_bear`]), the slime and
 //! magma cube replayed against BDS sweeps ([`slime`]), the enderman's
 //! stare, teleports and carried blocks against BDS sweeps ([`enderman`]),
-//! and
+//! the wolf and the rules of every pet ([`pets`]), the cat and the ocelot
+//! ([`cats`]), and
 //! shared behaviour checked mob by mob for every spawnable mob that uses it
 //! ([`facets`], [`spawnable_facets`]).
 
 mod anger;
 mod bat;
 mod bds_mob;
+mod cats;
 mod chicken;
 mod creeper;
 mod doors;
@@ -27,6 +29,7 @@ mod facets;
 mod hostile;
 mod interaction;
 mod passive;
+mod pets;
 mod polar_bear;
 mod projectiles;
 mod sensors;

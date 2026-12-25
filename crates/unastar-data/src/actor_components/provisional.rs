@@ -579,3 +579,14 @@ pub const AREA_ATTACK_DAMAGE_RANGE: f32 = 0.2;
 pub const AREA_ATTACK_DAMAGE_COOLDOWN: f32 = 0.0;
 /// `play_attack_sound` true.
 pub const AREA_ATTACK_PLAY_ATTACK_SOUND: bool = true;
+
+// minecraft:tameable and minecraft:trusting (Mojang forms
+// `minecraft_tameable.form.json` and `minecraft_trusting.form.json`)
+
+/// `probability` 1 of each item use.
+pub const TAMEABLE_PROBABILITY: f32 = 1.0;
+
+// minecraft:healable (Mojang form `minecraft_healable.form.json`)
+
+/// `heal_amount` 1.
+pub const HEALABLE_HEAL_AMOUNT: f32 = 1.0;

@@ -4,7 +4,7 @@
 //! ([`despawn`]), transformations ([`transformation`]), silverfish
 //! hiding in and leaving infested blocks ([`infested`]), slimes splitting
 //! when they die ([`split`]), the enderman's stare ([`looked_at`]) and
-//! teleports ([`teleport`]).
+//! teleports ([`teleport`]), and who owns a tamed mob ([`pets`]).
 
 pub mod ageing;
 pub mod anger;
@@ -12,6 +12,7 @@ pub mod breeding;
 pub mod despawn;
 pub mod infested;
 pub mod looked_at;
+pub mod pets;
 pub mod sensors;
 pub mod spawn_entity;
 pub mod split;
