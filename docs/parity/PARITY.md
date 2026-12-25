@@ -16,7 +16,7 @@ Each domain's first line is its headline: the rows its family table, gap list an
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | [Entities](#entities): actor rows (summon and replication) | 137 | 0 | 2 | 60 | 71 | 4 | 98.5% | 71 | 53.4% |
 | Entities: behaviour sub-rows (components, spawn rules) | 4082 | 0 | 19 | 3471 | 447 | 145 | 99.5% | 447 | 11.4% |
-| [Blocks](#blocks) | 1477 | 0 | 7 | 562 | 741 | 167 | 99.5% | 741 | 56.6% |
+| [Blocks](#blocks) | 1477 | 0 | 6 | 563 | 741 | 167 | 99.5% | 741 | 56.6% |
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 0 | 0 | 453 | 1718 | 176 | 100.0% | 1943 | 89.5% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 419 | 1657 | 0 | 100.0% | 2069 | 99.7% |
 | [Commands](#commands) | 82 | 0 | 4 | 39 | 38 | 1 | 95.1% | 38 | 46.9% |
@@ -43,12 +43,11 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 |---|---|---|---:|
 | Mobs: hostile, tameable and aquatic (with dolphins, turtles, axolotls and bats) | lane ENT | 2026-10-29 | 0 |
 
-**Blocks**: 4 open rows free, 3 claimed.
+**Blocks**: 3 open rows free, 3 claimed.
 
 | Free family | Open | Missing | Partial |
 |---|---:|---:|---:|
 | technical | 3 | 0 | 3 |
-| saplings | 1 | 0 | 1 |
 
 | Claimed area | Claimed by | Since | Open |
 |---|---|---|---:|
@@ -1114,7 +1113,7 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 | pressure_plates | 17 | 0 | 0 | 17 | 0 | 0 | 100.0% | 0 | 0.0% |
 | rails | 4 | 0 | 0 | 3 | 1 | 0 | 100.0% | 1 | 25.0% |
 | redstone | 39 | 0 | 2 | 20 | 17 | 0 | 94.9% | 17 | 43.6% |
-| saplings | 10 | 0 | 1 | 9 | 0 | 0 | 90.0% | 0 | 0.0% |
+| saplings | 10 | 0 | 0 | 10 | 0 | 0 | 100.0% | 0 | 0.0% |
 | signs | 39 | 0 | 0 | 23 | 16 | 0 | 100.0% | 16 | 41.0% |
 | slabs | 202 | 0 | 0 | 44 | 158 | 0 | 100.0% | 158 | 78.2% |
 | stairs | 97 | 0 | 0 | 4 | 93 | 0 | 100.0% | 93 | 95.9% |
@@ -1132,10 +1131,6 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 **redstone**
 
 - `minecraft:piston`, `minecraft:sticky_piston`: players are not pushed (world.pistons)
-
-**saplings**
-
-- `minecraft:poplar_sapling`: does not grow (random ticks or bone meal): neither the packs nor a generator of ours has a poplar tree. Its trees have to be recorded on BDS, or built after pictures, before it can
 
 **technical**
 
@@ -1246,6 +1241,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a random tick starts a wait of 5,000 ticks for each stage of taking in water, or of drying (Minecraft Wiki, both editions): `minecraft:dried_ghast`
 - a reward is a key or provisions, one to one, of an ominous one three to seven: `minecraft:trial_spawner`
 - a ring that loses a frame loses its portal: `minecraft:end_portal_frame`
+- a sapling grows the poplars the world is made with: 7 to 10 logs, leaves of one of the three colours, a shelf mushroom on one log in four: `minecraft:poplar_sapling`
 - a second dye mixes half and half with the water's colour; the dyes have the colours measured on signs, black that of a firework star: `minecraft:cauldron`
 - a sheared lichen is sent with data value 0, as BDS sends /give's: the drop sweep shows the state this stack describes, not its data value on the wire: `minecraft:glow_lichen`
 - a shulker box is placed in front of it, lid up, or away from it with nothing below; without room it stays (Java Edition): `minecraft:dispenser`
@@ -1376,6 +1372,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - it does not open while a block is in the half block its lid opens into (Java Edition): `minecraft:black_shulker_box`, `minecraft:blue_shulker_box`, `minecraft:brown_shulker_box`, `minecraft:cyan_shulker_box`, `minecraft:gray_shulker_box`, `minecraft:green_shulker_box`, `minecraft:light_blue_shulker_box`, `minecraft:light_gray_shulker_box`, `minecraft:lime_shulker_box`, `minecraft:magenta_shulker_box`, `minecraft:orange_shulker_box`, `minecraft:pink_shulker_box` and 5 more
 - it does not wake for a player it paid; any other key, and a second one, only plays vault.insert_item_fail: `minecraft:vault`
 - it does nothing over time: it neither drips nor grows: `minecraft:sulfur_spike`
+- it gets ready and grows as often as the other saplings, by random ticks and by bone meal: `minecraft:poplar_sapling`
 - it gives power 15 to every side while it plays (Minecraft Wiki): the lock of the hopper below fits the two ticks BDS takes longer: `minecraft:jukebox`
 - it has no block actor: BDS saves a CreakingHeart, what is in it is not recorded; a creaking finds its heart by its own record: `minecraft:creaking_heart`
 - it hurts a player reaching into its block for 1 a hit (Minecraft Wiki): `minecraft:cactus`
