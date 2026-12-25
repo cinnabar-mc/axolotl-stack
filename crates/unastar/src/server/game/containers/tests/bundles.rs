@@ -393,6 +393,116 @@ fn using_a_bundle_throws_what_went_in_last() {
     });
 }
 
+/// No two stacks the player can name have one stack ID: not those in its slots,
+/// nor those it was shown in its bundles.
+fn assert_ids_are_distinct(h: &mut Harness, when: &str) {
+    let player = h.player;
+    let world = h.world();
+    let main = world.get::<MainInventory>(player).unwrap();
+    let ui = world.get::<PlayerUi>(player).unwrap();
+    let views = &world.get::<RequestIdAssignments>(player).unwrap().bundles;
+    let mut open: Vec<&ItemStack> = main.0.slots().iter().chain(ui.0.slots()).collect();
+    let mut seen = std::collections::HashSet::new();
+    while let Some(stack) = open.pop() {
+        if !stack.is_empty() {
+            assert!(
+                seen.insert(stack.net_id),
+                "{when}: two stacks {}",
+                stack.net_id
+            );
+            open.extend(views.inside(stack).unwrap_or_default());
+        }
+    }
+}
+
+fn count(h: &mut Harness, item: &str) -> u32 {
+    let player = h.player;
+    let world = h.world();
+    let mut open = world
+        .get::<MainInventory>(player)
+        .unwrap()
+        .0
+        .slots()
+        .to_vec();
+    let mut lying = world.query::<&ItemEntityStack>();
+    open.extend(lying.iter(world).map(|item| item.0.clone()));
+    let mut count = 0;
+    while let Some(stack) = open.pop() {
+        if stack.item_id() == item {
+            count += u32::from(stack.count);
+        }
+        if crate::item::bundle::is_bundle(&stack) {
+            let items = &crate::item::test_support::VANILLA;
+            open.extend(contents(&stack, items, BlockRegistry::vanilla()).unwrap());
+        }
+    }
+    count
+}
+
+/// Swapping a bundle in a bundle for its like leaves the outer one's data as it
+/// was. What the client was shown of it names a stack that is outside now: it must
+/// not be believed, or two bundles go by one ID and one's items end up in both.
+#[test]
+fn an_old_view_of_a_bundle_gives_no_second_stack_with_its_id() {
+    with_world(GameMode::Survival, |h| {
+        let empty = stack("minecraft:bundle", 1);
+        let outer = h.put(
+            0,
+            with_contents(&empty, std::slice::from_ref(&empty)).unwrap(),
+        );
+        let other = h.give(1, "minecraft:red_bundle", 1);
+        let twin = h.give(2, "minecraft:bundle", 1);
+        let gems = h.give(3, "minecraft:diamond", 64);
+        h.open_inventory();
+        let views = shown(&h.show());
+        let view = views.iter().find(|(id, _)| *id == outer as u32).unwrap();
+        let inner = view.1[0].1;
+        h.does(vec![
+            swap(inside(outer, 0, inner), main(2, twin)),
+            take(1, main(0, outer), inside(other, 0, 0)),
+        ]);
+        assert_eq!(h.main_slot(2).net_id, inner);
+        h.does(vec![take(1, inside(other, 0, outer), main(0, 0))]);
+        assert_ids_are_distinct(h, "taken out again");
+        // The old view is gone, in this tick and after it was shown anew.
+        let stale = vec![take(1, inside(outer, 0, inner), main(4, 0))];
+        assert_eq!(
+            h.request(stale.clone()).result,
+            Status::Failedtovalidatesrcslot
+        );
+        h.show();
+        assert_eq!(h.request(stale).result, Status::Failedtovalidatesrcslot);
+        assert_ids_are_distinct(h, "shown anew");
+
+        h.does(vec![take(64, main(3, gems), inside(inner, 0, 0))]);
+        let split = h.request(vec![
+            take(1, inside(inner, 0, gems), main(5, 0)),
+            throw(1, main(2, inner)),
+            take(1, inside(inner, 0, -1), main(6, 0)),
+        ]);
+        assert_ne!(split.result, Status::Success, "it was thrown before");
+        assert_eq!(count(h, "minecraft:diamond"), 64);
+    });
+}
+
+/// Should two stacks ever have one ID, neither is worked in.
+#[test]
+fn an_id_that_two_stacks_have_opens_neither() {
+    with_world(GameMode::Survival, |h| {
+        let bundle = h.give(0, "minecraft:bundle", 1);
+        let stones = h.give(1, "minecraft:stone", 9);
+        h.open_inventory();
+        h.show();
+        let player = h.player;
+        let twin = h.main_slot(0);
+        let mut main_slots = h.world().get_mut::<MainInventory>(player).unwrap();
+        main_slots.0.set_item(2, twin).unwrap();
+        let answer = h.request(vec![take(9, main(1, stones), inside(bundle, 0, 0))]);
+        assert_eq!(answer.result, Status::Failedtovalidatedstslot);
+        assert_eq!(h.main_slot(1).count, 9);
+    });
+}
+
 /// Every stone there is: loose, in bundles however deep, and on the ground.
 fn stones(h: &mut Harness) -> u32 {
     let player = h.player;
@@ -423,7 +533,13 @@ fn stones(h: &mut Harness) -> u32 {
 fn random_requests_keep_every_item() {
     with_world(GameMode::Survival, |h| {
         let mut rng = StdRng::seed_from_u64(143);
-        for slot in 0..3 {
+        // Alike, one of them with another one in it.
+        let empty = stack("minecraft:bundle", 1);
+        h.put(
+            0,
+            with_contents(&empty, std::slice::from_ref(&empty)).unwrap(),
+        );
+        for slot in 1..3 {
             h.give(slot, "minecraft:bundle", 1);
         }
         for slot in 3..6 {
@@ -431,10 +547,13 @@ fn random_requests_keep_every_item() {
         }
         h.open_inventory();
         let mut done = 0;
-        for round in 0..600 {
+        for round in 0..1500 {
             let mut known = vec![At(Name::Cursorcontainer, None, 0, 0)];
             let slots: Vec<ItemStack> = (0..8).map(|slot| h.main_slot(slot)).collect();
-            h.show();
+            // Several requests come in one tick.
+            if rng.gen_bool(0.4) {
+                h.show();
+            }
             let player = h.player;
             let ids = h.world().get::<RequestIdAssignments>(player).unwrap();
             for (slot, stack) in slots.iter().enumerate() {
@@ -475,6 +594,7 @@ fn random_requests_keep_every_item() {
                 done += 1;
             }
             assert_eq!(stones(h), 120, "round {round}");
+            assert_ids_are_distinct(h, &format!("round {round}"));
         }
         assert!(done > 15, "only {done} requests did something");
     });
