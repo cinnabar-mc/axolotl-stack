@@ -391,6 +391,7 @@ pub(crate) fn give_default(world: &mut World, pos: IVec3) {
 /// The actor BDS gives `block` when a player places it
 /// (`block_actor_defaults.json`), at `pos`.
 pub(crate) fn default_compound(block: &str, pos: IVec3) -> Option<tag::Compound> {
+    let block = super::golem_statue::recorded_as(block);
     let template = unastar_data::block_updates::block_actor_default(block)?;
     let template = jolyne::valentine::bedrock::codec::Nbt(template.to_vec().into());
     let Ok(mut compound) = BlockEntity::from_network_nbt(template)

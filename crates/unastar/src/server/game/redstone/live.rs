@@ -180,6 +180,25 @@ impl Circuit for Live<'_> {
 #[derive(Resource, Default)]
 struct Deferred(Vec<(IVec3, u32)>);
 
+/// Whether `world` has its circuit at hand, which starts with the first change
+/// or tick: what is built before the first tick belongs to it too. There is
+/// none in a world without a circuit table (no server loaded it), and it is out
+/// of the world while it steps.
+fn has_circuit(world: &mut World) -> bool {
+    if world.contains_resource::<Redstone>() {
+        return true;
+    }
+    if world.contains_resource::<Deferred>() {
+        return false;
+    }
+    let Some(table) = world.get_resource::<super::CircuitTable>() else {
+        return false;
+    };
+    let redstone = Redstone::new(table.0.clone());
+    world.insert_resource(redstone);
+    true
+}
+
 /// A block at `pos` changed from `old` outside the circuit (no-op in a world
 /// without one). The circuit's own writes are not noted
 /// ([`crate::server::game::blocks::write_circuit_block`]); a change made
@@ -189,8 +208,8 @@ pub(crate) fn note_change(world: &mut World, pos: IVec3, old: u32, new: u32) {
     if old == new {
         return;
     }
-    if let Some(mut redstone) = world.get_resource_mut::<Redstone>() {
-        redstone.outside_change(pos, old);
+    if has_circuit(world) {
+        world.resource_mut::<Redstone>().outside_change(pos, old);
     } else if let Some(mut deferred) = world.get_resource_mut::<Deferred>() {
         deferred.0.push((pos, old));
     }
@@ -199,8 +218,8 @@ pub(crate) fn note_change(world: &mut World, pos: IVec3, old: u32, new: u32) {
 /// A block actor that keeps whether its block is powered was put at `pos`: the
 /// circuit tells it anew.
 pub(crate) fn look_again(world: &mut World, pos: IVec3) {
-    if let Some(mut redstone) = world.get_resource_mut::<Redstone>() {
-        redstone.look_again(pos);
+    if has_circuit(world) {
+        world.resource_mut::<Redstone>().look_again(pos);
     }
 }
 
@@ -214,20 +233,6 @@ pub(crate) fn signal_into(world: &mut World, pos: IVec3, from: Face) -> u8 {
     })
 }
 
-/// Give the world its circuit, if it has none yet. Whether it has one now: a
-/// world without a circuit table (no server loaded it) gets none.
-fn wire_up(world: &mut World) -> bool {
-    if world.contains_resource::<Redstone>() {
-        return true;
-    }
-    let Some(table) = world.get_resource::<super::CircuitTable>() else {
-        return false;
-    };
-    let redstone = Redstone::new(table.0.clone());
-    world.insert_resource(redstone);
-    true
-}
-
 /// Step the circuit one game tick (exclusive: edits chunks).
 pub(crate) fn tick_redstone(world: &mut World) {
     let Some(registry) = world
@@ -236,7 +241,7 @@ pub(crate) fn tick_redstone(world: &mut World) {
     else {
         return;
     };
-    if !wire_up(world) {
+    if !has_circuit(world) {
         return;
     }
     // The block updates of the circuit's changes of the last tick run now,
@@ -392,7 +397,7 @@ pub(crate) fn push_actors(world: &mut World) {
 pub(crate) fn press_plates(world: &mut World) {
     // In the first tick the circuit has not stepped yet, and would never hear
     // of a plate that is pressed in it.
-    wire_up(world);
+    has_circuit(world);
     let now = world
         .get_resource::<crate::ecs::resources::TickCounter>()
         .map_or(0, |ticks| ticks.current);

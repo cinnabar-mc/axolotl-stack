@@ -584,9 +584,21 @@ fn bookshelves_count_like_the_captured_layouts() {
 
 /// Two wooden pickaxes put into the grid and made one: responses, stack IDs and
 /// the wear left.
+///
+/// The committed packets do not say when BDS gave the first pickaxe a new stack
+/// ID: the inventory of seq 270 still has it as 2, the client's request and
+/// BDS's answer to it (seq 319 and 320) as 5.
 #[test]
 fn a_grid_repair_is_answered_like_bds() {
-    let seen = replay(GRID_REPAIR);
+    // The ID as it is sent, before the user data.
+    let id = |id: i32| format!("0001{:02x}001c", id << 1);
+    let last_inventory = GRID_REPAIR
+        .lines()
+        .find(|line| line.contains("\"seq\":270,"))
+        .unwrap();
+    let renumbered = last_inventory.replacen(&id(2), &id(5), 1);
+    assert_ne!(renumbered, last_inventory);
+    let seen = replay(&GRID_REPAIR.replace(last_inventory, &renumbered));
     assert_eq!(seen.statuses, [Status::Success; 3]);
 }
 

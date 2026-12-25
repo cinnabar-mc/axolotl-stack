@@ -699,8 +699,15 @@ fn harden_sheet(side: i32, block: &str, hardened: &str) {
             assert_eq!(grid.block_at(pos), Some(hardened), "{block} at {pos}");
         }
     }
+    // While powder hardens block by block, the water over it flows off the edge.
+    let sheet = IVec3::ZERO..IVec3::new(side, 1, side);
+    let in_sheet = |pos: &&IVec3| {
+        let at = **pos - CORNER;
+        at.cmpge(sheet.start).all() && at.cmplt(sheet.end).all()
+    };
+    let hardenings = grid.written.iter().filter(in_sheet).count();
     let blocks = usize::try_from(side * side).unwrap();
-    assert_eq!(grid.written.len(), blocks, "each block hardens once");
+    assert_eq!(hardenings, blocks, "each block hardens once");
 }
 
 /// Every lava block that hardens wakes the next one: 16,384 in a row here, up
