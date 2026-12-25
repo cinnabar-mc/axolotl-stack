@@ -1,10 +1,10 @@
 """What BDS sent a scripted client in a `technical.py` group, added to the run's scenarios as cases of its own.
 
-    python tools/bds-sweep/technical_wire.py riders|trading|night|boats|seen|claims|raid|left|watchers RUN.json
+    python tools/bds-sweep/technical_wire.py riders|trading|opened|night|boats|seen|claims|raid|left|watchers RUN.json
 
 `riders`: the seat a viewer is told of (actor data key 56) per mount and rider. `trading`: every trade screen
 (`UpdateTrade`) and every answer to a request, by the mark before it. `night`: the villager's actor data as it
-changed. `boats`: BDS's corrections of the steered boat. `seen`: everything told of
+changed. `opened`: `trade_asleep` click by click. `boats`: BDS's corrections of the steered boat. `seen`: everything told of
 the actors, by the mark before it. `claims`: what a lying player and its watcher were told. `raid`: the boss bar, the
 horn, the bell and the player's effects of a raid. `left`: what lies in the players' crafting grids and stations at the
 end, which no script can read. Needs `bds-sweep-dump` built
@@ -131,6 +131,20 @@ def trading(run: Path) -> dict:
             answers.append([label, 'close from ' + ('BDS' if ' s2c ' in line else 'the client'),
                             re.search(r'server_initiated_close: (\w+)', line)[1]])
     return {'screens': screens, 'answers': answers}
+
+
+def opened(run: Path) -> dict:
+    """For `trade_asleep`: every click with the villager's state at it (asleep, on the ground, height, distance of the eyes) and whether a trade screen came
+    before the next one; and the ticks at which it fell asleep or was up again."""
+    screens = {row[0] for row in trading(run)['screens']}
+    rows, asleep = [], None
+    for tick, what, value in json.loads(run.read_text(encoding='utf-8'))['trading']['rows']:
+        if what == 'state':
+            rows.append([tick, 'click', [*value, 'screen' if value[0] in screens else 'no screen']])
+        elif what == 'villager' and value[0] != asleep:
+            asleep = value[0]
+            rows.append([tick, 'asleep' if asleep else 'up', value[2:]])
+    return {'asleep': rows}
 
 
 def night(run: Path, kind: str = 'villager_v2') -> dict:
@@ -410,7 +424,7 @@ def blob(line: str) -> bytes:
 def main() -> None:
     kind, run = sys.argv[1], Path(sys.argv[2])
     cases = json.loads(run.read_text(encoding='utf-8'))
-    for name, rows in {'riders': riders, 'trading': trading, 'night': night, 'boats': boats, 'seen': seen, 'claims': claims, 'raid': raid, 'left': left, 'watchers': watchers, 'mounts': mounts}[kind](run).items():
+    for name, rows in {'riders': riders, 'trading': trading, 'opened': opened, 'night': night, 'boats': boats, 'seen': seen, 'claims': claims, 'raid': raid, 'left': left, 'watchers': watchers, 'mounts': mounts}[kind](run).items():
         cases[name] = {'rows': rows}
         print(name, len(rows))
     run.write_text(json.dumps(cases, indent=1), encoding='utf-8')

@@ -131,4 +131,4 @@ What is left:
 
 - **A chunk of BDS that has a list of actors and no ground**: BDS saves the list of a chunk it has not saved itself. Ours finds no chunk, makes a new one with an empty list, and its actors are gone from the game, their records left behind: all 8 that stood in such chunks (7 in one world, 1 in the other), and no others.
 - **Vehicles are saved at their feet**, 0.35 (minecarts) or 0.375 (boats) too low, as the table above says.
-- To be looked at: ours opened the trade screen of a villager at night (22,000 on the clock), where BDS opened none in the next step.
+- **A villager that sleeps opens no trade screen on BDS, and the click wakes it** [`trade_asleep`: 6 of 6 asleep, 76 of 76 awake got a screen, at any hour]. That is why BDS opened none at night (22,000 on the clock); ours opened one at that hour in the step before.

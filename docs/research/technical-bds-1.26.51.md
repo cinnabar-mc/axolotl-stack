@@ -367,6 +367,11 @@ villagers walk, find beds and sleep, but take no job.
 
 The bed's `occupied_bit` never changes, and no bed position is sent.
 
+**A click at a villager in bed** [`trade_asleep`: a fletcher clicked 41 times in each of two sessions, from midday through the night into the morning]:
+**asleep, it opens no trade screen (6 of 6), and the click wakes it**: one or two ticks later it stands 0.5 up beside the bed, as in the morning.
+Awake it opens its screen every time (76 of 76), whatever the clock says: at dusk, at night, standing on the bed (0.56 up), and for a player who was put onto it the
+tick before. The distance of the eyes was 1.5 to 4.1 blocks, asleep and awake alike. Woken, it was asleep again 78 to 158 ticks later (five times; the clicks at it went on in between).
+
 **What a village thinks of a player** [`village_standings`: seven players, each with a villager or child of its own in a cell; read from the `PLAYERS` record of the saved village; two sessions, the same]:
 
 - A blow at a grown villager costs 1, at a child 3; a deadly blow costs 2, **at a child too**, and does not count as a blow besides (two blows and a deadly one: -4). It stops at **-30** (14 blows at a child).
