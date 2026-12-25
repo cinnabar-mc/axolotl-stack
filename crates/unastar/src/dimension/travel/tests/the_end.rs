@@ -3,6 +3,7 @@
 
 use glam::IVec3;
 use jolyne::valentine::ShowCreditsPacket;
+use jolyne::valentine::types::EnumsLegacyTelemetryEventPacketPayloadType as EventType;
 use unastar_data::actor_identifiers::ActorType;
 use zuri_nbt::{NBTTag, tag};
 
@@ -131,7 +132,27 @@ fn an_end_portal_leads_to_a_platform_that_is_made_new() {
     assert!(room.feet(1).distance(arrived) < 1e-9, "{}", room.feet(1));
     let look: Rotation = room.get(1).unwrap();
     assert_eq!((look.yaw, look.pitch), (45.0, 0.0));
-    let change = room.change(1).expect("told to follow");
+    let got = room.got(1);
+    // Its client hears of the portal before it is told to follow.
+    let place =
+        |wanted: fn(&McpePacketData) -> bool| got.iter().position(|(_, packet)| wanted(packet));
+    let portal = place(|packet| {
+        matches!(packet, McpePacketData::LegacyTelemetryEventPacket(event)
+            if event.event_type == EventType::Portalused)
+    });
+    let follow = place(|packet| matches!(packet, McpePacketData::ChangeDimensionPacket(_)));
+    assert!(
+        portal.is_some() && portal < follow,
+        "{portal:?}, {follow:?}"
+    );
+    let packets: Vec<_> = got.into_iter().map(|(_, packet)| packet).collect();
+    let told = crate::server::game::telemetry::tests::told_as_bds(&packets);
+    assert_eq!(told, ["Portalused"]);
+    let change = packets.iter().find_map(|packet| match packet {
+        McpePacketData::ChangeDimensionPacket(change) => Some(change),
+        _ => None,
+    });
+    let change = change.expect("told to follow");
     let place = &change.position;
     assert_eq!((place.x, place.y, place.z), (100.0, 50.0, 0.0));
     assert!(!change.respawn);
