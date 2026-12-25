@@ -234,10 +234,16 @@ def settle(server: Ours | Theirs, address: str, log: Path, y: int, minutes: floa
         present(server, 'v0')
         server.say(order('select 4'))
         # Until it has its work: a villager without any opens no screen.
-        until = time.monotonic() + 300
+        until, again = time.monotonic() + 300, time.monotonic() + 60
         while not technical_wire.dump(log, 'UpdateTrade', PLAYER):
             if time.monotonic() > until:
                 raise RuntimeError('the first villager took no work in five minutes')
+            if time.monotonic() > again:
+                # One in ten is a nitwit and never takes any.
+                again += 60
+                server.say('kill @e[name=v0]', f'tp {PLAYER} -8.5 {y} -2.5')
+                time.sleep(2)
+                server.say(villager('v0', -4, -6))
             time.sleep(8)
             server.say(f'tp {PLAYER} @e[name=v0]', order('interact-named v0'))
             time.sleep(2)
