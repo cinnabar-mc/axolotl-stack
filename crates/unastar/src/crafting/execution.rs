@@ -3,7 +3,7 @@
 //! Compile after the item registry and CraftingCatalog freeze. Matching uses
 //! only numeric item identities and bounded stack storage; this module never
 //! mutates containers or allocates stack network IDs. Of the multi recipes only
-//! [`super::copying`] and the maps of the cartography table are implemented.
+//! [`super::copying`] and those for maps are implemented.
 //! Smithing recipes match the smithing table's three slots instead of a grid.
 //! The request engine owns consumption, output placement and transaction order.
 
@@ -35,6 +35,14 @@ const MAP_RECIPES: [Uuid; 4] = [
     uuid!("442d85ed-8272-4543-a6f1-418f90ded05d"),
     uuid!("98c84b38-1085-46bd-b1ce-dd38c159e6cc"),
     uuid!("602234e4-cac1-4353-8bb7-b1ebff70024b"),
+];
+
+/// The ones that zoom a map out, copy it and show its players in the crafting
+/// grid.
+const GRID_MAP_RECIPES: [Uuid; 3] = [
+    uuid!("d392b075-4ba1-40ae-8789-af868d56f6ce"),
+    uuid!("85939755-ba10-4d9d-a4cc-efb7a8e943c4"),
+    uuid!("aecd2294-4b94-434b-8667-4499bb2c9327"),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -310,6 +318,8 @@ pub struct CraftingExecutor {
     copying: HashMap<u32, Copying>,
     /// The multi recipes for filled maps at the cartography table.
     maps: HashSet<u32>,
+    /// And in the crafting grid.
+    grid_maps: HashSet<u32>,
 }
 
 /// The advertised parts of a grid recipe.
@@ -328,6 +338,7 @@ impl CraftingExecutor {
             non_grid: HashSet::new(),
             copying: HashMap::new(),
             maps: HashSet::new(),
+            grid_maps: HashSet::new(),
         };
         for recipe in &packet.shaped_recipes {
             let id = recipe.net_id.raw_id;
@@ -415,6 +426,9 @@ impl CraftingExecutor {
             if MAP_RECIPES.contains(&recipe.multi_recipe_uuid) {
                 executor.maps.insert(id);
             }
+            if GRID_MAP_RECIPES.contains(&recipe.multi_recipe_uuid) {
+                executor.grid_maps.insert(id);
+            }
             if let Some(copying) = Copying::of(recipe.multi_recipe_uuid, items) {
                 executor.copying.insert(id, copying);
             }
@@ -487,6 +501,11 @@ impl CraftingExecutor {
     /// cartography table.
     pub fn is_map_recipe(&self, net_id: u32) -> bool {
         self.maps.contains(&net_id)
+    }
+
+    /// Whether `net_id` is one of the recipes for filled maps in the grid.
+    pub fn is_grid_map_recipe(&self, net_id: u32) -> bool {
+        self.grid_maps.contains(&net_id)
     }
 
     /// The copying recipe `net_id` is, if it is one.

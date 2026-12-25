@@ -384,3 +384,60 @@ fn a_command_that_gives_a_map_starts_it() {
     let map = h.world().resource::<Maps>().get(given.id).expect("started");
     assert_eq!((map.center, map.scale), ([0, 0], 0));
 }
+
+/// A chest's map says where it leads only once a player looks at it.
+#[test]
+fn an_explorer_map_leads_to_a_mineshaft_nobody_was_in() {
+    use bevy_ecs::schedule::{IntoScheduleConfigs, Schedule};
+    crate::world::search::tests::with_java_chunks(|chunks| {
+        let mut h = Replay::new();
+        // Not ticked from here on: only the systems of maps and searches run.
+        h.world().insert_resource(chunks);
+        let mut systems = Schedule::default();
+        systems.add_systems((crate::world::search::finish, super::tick).chain());
+        assert!(super::explorer_map(h.world(), "abandoned_camp_swampland").is_none());
+        let map = super::explorer_map(h.world(), "buried_mineshaft").expect("Java has them");
+        assert_eq!(map.damage, 24, "the pack's texture of this map");
+        let id = shown(&map).unwrap().id;
+        h.drain();
+        h.put(20, map.clone());
+        systems.run(h.world());
+        let known = |h: &mut Replay| h.world().resource::<Maps>().get(id).unwrap().clone();
+        assert_eq!(known(&mut h).leads_to.as_deref(), Some("buried_mineshaft"));
+
+        h.put(0, map);
+        h.select(0);
+        let deadline = Instant::now() + Duration::from_secs(120);
+        while known(&mut h).destination.is_none() {
+            assert!(Instant::now() < deadline, "nothing was found");
+            advance(&mut h);
+            systems.run(h.world());
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        let map = known(&mut h);
+        let [x, z] = map.destination.unwrap().block;
+        let starts = crate::world::generator::JavaGenerator::new(12345);
+        let starts = starts.structure_starts(x >> 4, z >> 4);
+        assert!(!starts.is_empty(), "({x}, {z}) has a structure");
+        assert_eq!((map.scale, map.leads_to), (2, None));
+        for _ in 0..10 {
+            advance(&mut h);
+            systems.run(h.world());
+        }
+        let marked = h.drain().into_iter().any(|packet| match packet {
+            McpePacketData::ClientboundMapItemDataPacket(map) => map
+                .decorations
+                .is_some_and(|marks| marks[0].image_type == Icon::Buriedmineshaft),
+            _ => false,
+        });
+        assert!(marked, "the client is shown where it is");
+    });
+}
+
+/// The next tick, without the rest of the server.
+fn advance(h: &mut Replay) {
+    let mut tick = h
+        .world()
+        .resource_mut::<crate::ecs::resources::TickCounter>();
+    tick.increment();
+}

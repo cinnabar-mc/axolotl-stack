@@ -47,7 +47,6 @@ use unastar_data::structure_names;
 pub use data::{Maps, UnsavedMaps};
 pub(crate) use explorer::explorer_map;
 
-use super::inventory::containers::CARTOGRAPHY_INPUT_SLOT;
 use super::inventory::stations::StationRules;
 use crate::ecs::resources::TickCounter;
 use crate::entity::components::{
@@ -379,7 +378,7 @@ pub(crate) fn tick(
 }
 
 /// The players with a map in a hand, another one first each tick. Their maps, and
-/// those on cartography tables, are kept in memory.
+/// those in tables and crafting grids, are kept in memory.
 fn holders(
     world: &mut World,
     players: &mut QueryState<Carrying, With<PlayerSession>>,
@@ -388,8 +387,8 @@ fn holders(
     let mut on_tables = Vec::new();
     let mut holders = Vec::new();
     for (player, main, held, offhand, at, ui) in players.iter(world) {
-        let table = ui.and_then(|ui| ui.0.item(usize::from(CARTOGRAPHY_INPUT_SLOT)));
-        on_tables.extend(table.and_then(shown).map(|map| map.id));
+        let table = ui.into_iter().flat_map(|ui| ui.0.slots());
+        on_tables.extend(table.filter_map(shown).map(|map| map.id));
         let hands = [main.0.item(usize::from(held.0)), Some(&offhand.0)];
         let maps = hands.into_iter().flatten().filter_map(shown);
         holders.extend(maps.map(|map| Holder {

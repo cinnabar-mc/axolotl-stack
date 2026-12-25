@@ -163,6 +163,37 @@ impl MapItems {
     }
 }
 
+impl MapItems {
+    /// What a crafting grid makes of one filled map and one of each other item
+    /// in it: a copy for each empty map, what a cartography table makes with a
+    /// compass, and with paper all around the map what it makes with paper.
+    pub fn worked_in_grid(
+        &self,
+        grid: &[&ItemStack],
+        maps: &Maps,
+    ) -> Option<(ItemStack, Option<NewMap>)> {
+        let mut filled = grid.iter().filter(|stack| is(stack, &self.filled));
+        let (map, None) = (filled.next()?, filled.next()) else {
+            return None;
+        };
+        let others: Vec<&ItemStack> = grid
+            .iter()
+            .copied()
+            .filter(|stack| !stack.is_empty() && !is(stack, &self.filled))
+            .collect();
+        let first = others.first()?;
+        let copies = u8::try_from(others.len()).ok()?;
+        if others.iter().all(|stack| self.is_empty_map(stack)) {
+            let (copy, _) = self.worked(map, first, maps)?;
+            return Some((copy.with_count(copies + 1), None));
+        }
+        let paper = others.iter().all(|stack| is(stack, &self.paper));
+        let around = paper && copies == 8 && is(grid[4], &self.filled);
+        let marked = copies == 1 && is(first, &self.compass);
+        (around || marked).then(|| self.worked(map, first, maps))?
+    }
+}
+
 fn is(stack: &ItemStack, item: &ItemType) -> bool {
     stack.item().is_some_and(|entry| entry.id == item.id)
 }
