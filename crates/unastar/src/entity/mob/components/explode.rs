@@ -26,8 +26,6 @@ pub enum ExplodeError {
     TogglesBlocks,
     #[error("explode negates_fall_damage (wind charges) is not implemented")]
     NegatesFallDamage,
-    #[error("explode causes_fire is not implemented (fire does not spread yet)")]
-    CausesFire,
     #[error("explode allow_underwater is not implemented")]
     AllowUnderwater,
     #[error("explode fuse_length range [{min}, {max}] is reversed")]
@@ -60,6 +58,10 @@ pub struct ExplodeConfig {
     pub power: f32,
     pub breaks_blocks: bool,
     pub destroy_affected_by_griefing: bool,
+    /// The explosion sets fires (a ghast's fireball).
+    pub causes_fire: bool,
+    /// `causes_fire` only applies while `mobGriefing` is on.
+    pub fire_affected_by_griefing: bool,
     pub max_resistance: f32,
     pub damage_scaling: f32,
     pub knockback_scaling: f32,
@@ -123,9 +125,6 @@ fn compile(b: body::Explode) -> Result<ExplodeConfig, ExplodeError> {
     if b.negates_fall_damage {
         return Err(ExplodeError::NegatesFallDamage);
     }
-    if b.causes_fire {
-        return Err(ExplodeError::CausesFire);
-    }
     if b.allow_underwater {
         return Err(ExplodeError::AllowUnderwater);
     }
@@ -152,6 +151,8 @@ fn compile(b: body::Explode) -> Result<ExplodeConfig, ExplodeError> {
         power: b.power,
         breaks_blocks: b.breaks_blocks,
         destroy_affected_by_griefing: b.destroy_affected_by_griefing,
+        causes_fire: b.causes_fire,
+        fire_affected_by_griefing: b.fire_affected_by_griefing,
         max_resistance: b.max_resistance,
         damage_scaling: b.damage_scaling,
         knockback_scaling: b.knockback_scaling,

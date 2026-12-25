@@ -114,6 +114,18 @@ pub fn run(ctx: &mut CommandContext<'_>, args: SummonArgs) -> CommandResult {
     if ctx.source.dimension != crate::command::Dimension::Overworld {
         return failure!("commands.summon.failed");
     }
+    // The fireballs and other actors their definition does not let be
+    // summoned (what BDS answers for one is not measured).
+    if ctx
+        .world
+        .get_resource::<MobRegistry>()
+        .and_then(|registry| registry.get(&identifier))
+        .is_some_and(|archetype| {
+            archetype.projectile && !archetype.source.description.is_summonable
+        })
+    {
+        return failure!("commands.summon.failed");
+    }
     let entity =
         spawn_mob(ctx.world, &identifier, position, yaw, cause).map_err(|error| match error {
             MobSpawnError::Unsupported { identifier, reason } => {

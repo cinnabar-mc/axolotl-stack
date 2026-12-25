@@ -28,7 +28,7 @@ use crate::entity::definition::flags::ActorFlags;
 use crate::entity::mob::combat::send_actor_event;
 use crate::entity::mob::components::{ExperienceRewardConfig, LootConfig};
 use crate::entity::mob::events::{held_item, is_family};
-use crate::entity::mob::state::{Dead, LastHurt};
+use crate::entity::mob::state::{Dead, LastHurt, StruckBy};
 use crate::entity::mob::{MobKind, constants};
 use crate::entity::xp_orb::spawn_experience;
 use crate::entity::{EntityRandom, spawn_item_drop};
@@ -80,6 +80,18 @@ fn killer_type(world: &World, mob: Entity) -> Option<ActorType> {
     world.get::<MobKind>(killer).map(|kind| kind.0.actor_type)
 }
 
+/// The type of the actor that dealt `mob`'s last hit itself: the projectile
+/// that struck it in the tick it was last hurt (its explosion's hurt follows
+/// in the same tick), else its killer.
+fn damager_type(world: &World, mob: Entity) -> Option<ActorType> {
+    let hurt = world.get::<LastHurt>(mob)?;
+    world
+        .get::<StruckBy>(mob)
+        .filter(|struck| struck.tick == hurt.tick)
+        .map(|struck| struck.actor_type)
+        .or_else(|| killer_type(world, mob))
+}
+
 /// Roll the mob's `minecraft:loot` table and drop the result at its feet.
 /// The killer's held item supplies looting; `on_fire` is the mob's fire
 /// state (cooked drops through `furnace_smelt`).
@@ -128,6 +140,7 @@ fn drop_loot(world: &mut World, mob: Entity) {
         // Riding is not implemented: no mob has a vehicle.
         vehicle: None,
         killer: killer_type(world, mob),
+        damager: damager_type(world, mob),
         level: LootLevel::of(world),
         items: world
             .get_resource::<ItemRegistryResource>()

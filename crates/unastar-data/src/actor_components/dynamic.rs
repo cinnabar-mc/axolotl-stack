@@ -1610,6 +1610,50 @@ defaults! {
     shooter_aux_val -> i32 = p::SHOOTER_AUX_VAL;
 }
 
+/// `minecraft:trail`: blocks the actor leaves where it moves (the snow
+/// golem's snow). Fields and defaults: the legacy Mojang form
+/// `minecraft_trail.form.json`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Trail {
+    #[serde(default = "trail_block_type")]
+    pub block_type: BlockDescriptor,
+    /// Conditions on the actor for a block to appear.
+    pub spawn_filter: Option<FilterJson>,
+    /// From the actor's position: x left/right, y down/up, z back/forward,
+    /// at most 16 blocks.
+    #[serde(default = "trail_spawn_offset")]
+    pub spawn_offset: Vec3,
+}
+
+defaults! {
+    trail_block_type -> BlockDescriptor = BlockDescriptor::String(p::TRAIL_BLOCK_TYPE.to_owned());
+    trail_spawn_offset -> Vec3 = Vec3::Array(p::TRAIL_SPAWN_OFFSET);
+}
+
+/// `minecraft:dweller`: the actor lives in a village (the iron golem's
+/// `minecraft:village_created` group).
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Dweller {
+    #[serde(default)]
+    pub dwelling_type: String,
+    #[serde(default)]
+    pub dweller_role: String,
+    #[serde(default)]
+    pub can_find_poi: bool,
+    #[serde(default)]
+    pub can_migrate: bool,
+    #[serde(default)]
+    pub first_founding_reward: i32,
+    #[serde(default)]
+    pub update_interval_base: i32,
+    #[serde(default)]
+    pub update_interval_variant: i32,
+    pub preferred_profession: Option<String>,
+    pub dwelling_bounds_tolerance: Option<f32>,
+}
+
 /// `minecraft:target_nearby_sensor`: events fired as the mob's target comes
 /// within `inside_range`, leaves past `outside_range`, or drops out of
 /// sight inside the range.
@@ -1905,6 +1949,7 @@ dynamic_bodies!(
     CustomHitTest,
     DamageSensor,
     Despawn,
+    Dweller,
     EnvironmentSensor,
     EquipItem,
     Equipment,
@@ -1943,6 +1988,7 @@ dynamic_bodies!(
     SpellEffects,
     TargetNearbySensor,
     Teleport,
+    Trail,
     Transformation,
     Timer,
     TypeFamily,

@@ -1,6 +1,7 @@
 //! Shared behaviour, checked on the spawnable mobs [`facets`](super::facets)
 //! does not cover: the polar bear, the drowned, the skeleton family, the
-//! slime and magma cube, the vex, the bat, and the projectiles and primed TNT.
+//! slime and magma cube, the vex, the bat, the golems, the blaze and the
+//! ghast, and the projectiles and primed TNT.
 //! Each test runs one behaviour for every mob in its list, with the values of
 //! that mob's vanilla definition, so a parity sub-row `<mob>/<component>`
 //! names a test that exercises that mob.
@@ -66,6 +67,14 @@ const SILVERFISH: &str = "minecraft:silverfish";
 const COW: &str = "minecraft:cow";
 const PIG: &str = "minecraft:pig";
 const TNT: &str = "minecraft:tnt";
+const SNOW_GOLEM: &str = "minecraft:snow_golem";
+const IRON_GOLEM: &str = "minecraft:iron_golem";
+const BLAZE: &str = "minecraft:blaze";
+const GHAST: &str = "minecraft:ghast";
+const SMALL_FIREBALL: &str = "minecraft:small_fireball";
+const FIREBALL: &str = "minecraft:fireball";
+const WITHER_SKULL: &str = "minecraft:wither_skull";
+const WITHER_SKULL_DANGEROUS: &str = "minecraft:wither_skull_dangerous";
 const SPLASH_POTION: &str = "minecraft:splash_potion";
 const THROWN_TRIDENT: &str = "minecraft:thrown_trident";
 
@@ -249,7 +258,16 @@ fn body(world: &World, mob: Entity) -> PhysicsBody {
 /// dies of the last one.
 #[test]
 fn mobs_die_of_exactly_their_authored_health() {
-    for (identifier, health) in [(BOGGED, 16.0), (PARCHED, 16.0), (STRAY, 20.0), (VEX, 14.0)] {
+    for (identifier, health) in [
+        (BOGGED, 16.0),
+        (PARCHED, 16.0),
+        (STRAY, 20.0),
+        (VEX, 14.0),
+        (SNOW_GOLEM, 4.0),
+        (IRON_GOLEM, 100.0),
+        (BLAZE, 20.0),
+        (GHAST, 10.0),
+    ] {
         let mut a = floor(101, Difficulty::Easy, GameMode::Creative);
         let mob = a.adult(identifier, GROUND);
         let world = a.world();
@@ -270,7 +288,7 @@ fn mobs_die_of_exactly_their_authored_health() {
 /// lava cause and dies of it.
 #[test]
 fn mobs_kept_in_lava_die_of_it() {
-    for identifier in [DROWNED, SLIME, BAT, POLAR_BEAR] {
+    for identifier in [DROWNED, SLIME, BAT, POLAR_BEAR, SNOW_GOLEM] {
         let mut a = floor(102, Difficulty::Easy, GameMode::Creative);
         a.set_block(IVec3::new(0, 64, 0), "minecraft:lava");
         let mob = a.adult(identifier, GROUND);
@@ -292,11 +310,11 @@ fn mobs_kept_in_lava_die_of_it() {
     }
 }
 
-/// `fire_immune`: the vex and the magma cube take no damage from the causes
+/// `fire_immune`: the vex, magma cube, blaze and ghast take no damage from the causes
 /// BDS's fire-immune mobs ignore, and never catch fire.
 #[test]
 fn fire_immune_mobs_ignore_fire_and_never_burn() {
-    for identifier in [VEX, MAGMA_CUBE] {
+    for identifier in [VEX, MAGMA_CUBE, BLAZE, GHAST] {
         let mut a = floor(103, Difficulty::Easy, GameMode::Creative);
         let mob = a.adult(identifier, GROUND);
         let world = a.world();
@@ -318,11 +336,19 @@ fn fire_immune_mobs_ignore_fire_and_never_burn() {
 }
 
 /// `damage_sensor` (`cause: fall`, `deals_damage: no`): a fall never hurts
-/// the bat or the magma cube, any other hit does; the slime, without the
+/// the bat, the magma cube, the golems, the blaze or the ghast, any other hit does; the slime, without the
 /// sensor, is hurt by both.
 #[test]
 fn the_fall_sensor_cancels_only_falls() {
-    for (identifier, by_fall) in [(BAT, 0.0), (MAGMA_CUBE, 0.0), (SLIME, 1.0)] {
+    for (identifier, by_fall) in [
+        (BAT, 0.0),
+        (MAGMA_CUBE, 0.0),
+        (SNOW_GOLEM, 0.0),
+        (IRON_GOLEM, 0.0),
+        (BLAZE, 0.0),
+        (GHAST, 0.0),
+        (SLIME, 1.0),
+    ] {
         for (cause, dealt) in [
             (ActorDamageCause::Fall, by_fall),
             (ActorDamageCause::EntityAttack, 1.0),
@@ -451,6 +477,20 @@ fn mobs_drop_their_loot_and_experience_when_killed_by_a_player() {
             1..=3,
         ),
         (VEX, None, &[], 5..=5),
+        (BLAZE, None, &["minecraft:blaze_rod"], 10..=10),
+        (
+            GHAST,
+            None,
+            &["minecraft:ghast_tear", "minecraft:gunpowder"],
+            5..=5,
+        ),
+        (SNOW_GOLEM, None, &["minecraft:snowball"], 0..=0),
+        (
+            IRON_GOLEM,
+            None,
+            &["minecraft:iron_ingot", "minecraft:poppy"],
+            0..=0,
+        ),
     ];
     for (event, variant) in SIZES {
         // Only the smallest slime and the two larger magma cubes have loot.
@@ -568,7 +608,9 @@ fn a_burning_polar_bear_drops_cooked_fish() {
 /// on the cow that hurt it.
 #[test]
 fn hurt_mobs_turn_on_the_cow_that_hurt_them() {
-    for identifier in [SKELETON, STRAY, BOGGED, PARCHED, DROWNED, VEX, POLAR_BEAR] {
+    for identifier in [
+        SKELETON, STRAY, BOGGED, PARCHED, DROWNED, VEX, POLAR_BEAR, IRON_GOLEM, BLAZE, GHAST,
+    ] {
         let mut a = floor(112, Difficulty::Normal, GameMode::Creative);
         let mob = a.adult(identifier, GROUND);
         settle(&mut a, mob);
@@ -891,7 +933,7 @@ fn slimes_hop_faster_while_they_have_a_target() {
 #[test]
 fn mobs_stroll_within_their_range_around_obstacles() {
     let stone = block("minecraft:stone");
-    for identifier in [DROWNED, POLAR_BEAR] {
+    for identifier in [DROWNED, POLAR_BEAR, BLAZE] {
         let mut a = arena(121, Difficulty::Normal, GameMode::Creative, move |pos| {
             let pillar = matches!((pos.x, pos.z), (3, 1) | (-2, 4) | (1, -3));
             (pillar && (64..=66).contains(&pos.y)).then_some(stone)
@@ -984,7 +1026,7 @@ fn mobs_turn_their_heads_toward_a_nearby_player() {
 /// goal's angle range of its body without moving.
 #[test]
 fn idle_mobs_look_around_within_the_angle_range() {
-    for identifier in [DROWNED, POLAR_BEAR] {
+    for identifier in [DROWNED, POLAR_BEAR, BLAZE] {
         let mut a = floor(124, Difficulty::Normal, GameMode::Creative);
         a.move_player(DVec3::new(-14.5, SURFACE, -14.5));
         let mob = a.adult(identifier, GROUND);
@@ -1052,7 +1094,7 @@ fn a_silverfish_jumps_out_of_a_pit_at_a_player() {
 #[test]
 fn mobs_float_up_in_water() {
     let (glass, water) = (block("minecraft:glass"), block("minecraft:water"));
-    for identifier in [POLAR_BEAR, SILVERFISH] {
+    for identifier in [POLAR_BEAR, SILVERFISH, BLAZE] {
         let mut a = arena(
             127,
             Difficulty::Normal,
@@ -1124,7 +1166,13 @@ fn a_polar_bear_cub_follows_an_adult() {
 /// each other until their boxes no longer overlap.
 #[test]
 fn overlapping_mobs_push_each_other_apart() {
-    let mut cases = vec![(DROWNED, "minecraft:as_adult"), (POLAR_BEAR, "")];
+    let mut cases = vec![
+        (DROWNED, "minecraft:as_adult"),
+        (POLAR_BEAR, ""),
+        (SNOW_GOLEM, ""),
+        (IRON_GOLEM, ""),
+        (BLAZE, ""),
+    ];
     for (event, _) in SIZES {
         cases.push((SLIME, event));
         cases.push((MAGMA_CUBE, event));
@@ -1156,7 +1204,7 @@ fn overlapping_mobs_push_each_other_apart() {
 /// when the only player is 200 blocks away, and kept while one is near.
 #[test]
 fn mobs_despawn_far_from_players_and_stay_near_them() {
-    for identifier in [DROWNED, VEX, BAT, POLAR_BEAR] {
+    for identifier in [DROWNED, VEX, BAT, POLAR_BEAR, BLAZE, GHAST] {
         let mut a = floor(131, Difficulty::Normal, GameMode::Creative);
         let mob = a.adult(identifier, GROUND);
         without::<RandomStrollGoal>(&mut a, mob);
@@ -1175,7 +1223,7 @@ fn mobs_despawn_far_from_players_and_stay_near_them() {
 /// definition gives it, and not for one it lacks.
 #[test]
 fn actors_belong_to_their_authored_families() {
-    let cases: [(&str, &[&str], &str); 7] = [
+    let cases: [(&str, &[&str], &str); 15] = [
         (
             DROWNED,
             &["drowned", "zombie", "undead", "monster", "mob"],
@@ -1187,6 +1235,18 @@ fn actors_belong_to_their_authored_families() {
         (SPLASH_POTION, &["projectile", "splash_potion"], "mob"),
         (THROWN_TRIDENT, &["projectile", "thrown_trident"], "mob"),
         (TNT, &["tnt", "inanimate"], "mob"),
+        (SNOW_GOLEM, &["snowgolem", "mob"], "monster"),
+        (IRON_GOLEM, &["irongolem", "mob"], "monster"),
+        (BLAZE, &["blaze", "monster", "mob"], "undead"),
+        (GHAST, &["ghast", "monster", "mob"], "undead"),
+        (SMALL_FIREBALL, &["projectile", "small_fireball"], "mob"),
+        (FIREBALL, &["projectile", "fireball"], "mob"),
+        (WITHER_SKULL, &["projectile", "wither_skull"], "mob"),
+        (
+            WITHER_SKULL_DANGEROUS,
+            &["projectile", "wither_skull_dangerous"],
+            "mob",
+        ),
     ];
     let mut a = floor(132, Difficulty::Normal, GameMode::Creative);
     for (identifier, families, absent) in cases {
@@ -1637,6 +1697,8 @@ fn a_piston_pushes_every_pushable_mob_ahead_of_its_head() {
         PIG,
         POLAR_BEAR,
         "minecraft:sheep",
+        IRON_GOLEM,
+        BLAZE,
         TNT,
     ] {
         let mut a = floor(142, Difficulty::Normal, GameMode::Creative);
@@ -1778,7 +1840,15 @@ fn far_viewers_get_each_actors_moves_at_its_own_cadence() {
         (VEX, 5),
         (BAT, 5),
         (SILVERFISH, 5),
+        (SNOW_GOLEM, 5),
+        (IRON_GOLEM, 5),
+        (BLAZE, 5),
+        (GHAST, 5),
         (THROWN_TRIDENT, 3),
+        (SMALL_FIREBALL, 3),
+        (FIREBALL, 3),
+        (WITHER_SKULL, 3),
+        (WITHER_SKULL_DANGEROUS, 3),
         (SPLASH_POTION, 2),
         ("minecraft:xp_bottle", 2),
         (TNT, 2),
@@ -1838,12 +1908,15 @@ fn far_viewers_get_each_actors_moves_at_its_own_cadence() {
 fn spawn_eggs_spawn_their_mob_on_the_clicked_block() {
     for name in [
         "bat",
+        "blaze",
         "bogged",
         "cave_spider",
         "creeper",
         "drowned",
         "endermite",
+        "ghast",
         "husk",
+        "iron_golem",
         "magma_cube",
         "mooshroom",
         "parched",
@@ -1851,6 +1924,7 @@ fn spawn_eggs_spawn_their_mob_on_the_clicked_block() {
         "silverfish",
         "skeleton",
         "slime",
+        "snow_golem",
         "spider",
         "stray",
         "vex",

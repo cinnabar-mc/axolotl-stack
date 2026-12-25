@@ -20,8 +20,8 @@ use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::MobKind;
 use crate::entity::mob::constants::{
     DISAPPEARED_SOUND, PROJECTILE_HIT_INFLATE_DELAY, PROJECTILE_HIT_INFLATE_MAX,
-    PROJECTILE_HIT_INFLATE_STEP, PROJECTILE_ROTATION_SMOOTHING, PROJECTILE_VISIBLE_TICK,
-    REAPPEARED_SOUND,
+    PROJECTILE_HIT_INFLATE_STEP, PROJECTILE_MAX_FLIGHT_TICKS, PROJECTILE_ROTATION_SMOOTHING,
+    PROJECTILE_VISIBLE_TICK, REAPPEARED_SOUND,
 };
 use crate::entity::mob::net::sound::queue_synced_sound;
 use crate::entity::mob::state::Dead;
@@ -115,15 +115,19 @@ fn step(
     ) else {
         return;
     };
-    // Frozen until its chunk loads, like every physics body; a stuck
-    // projectile no longer flies.
-    if world.block_at(from.floor().as_ivec3()).is_none()
-        || world.get::<super::Stuck>(projectile).is_some()
-    {
-        return;
-    }
     let now = world.resource::<TickCounter>().current;
     let ticks = now.saturating_sub(flight.launched_tick) + 1;
+    let stuck = world.get::<super::Stuck>(projectile).is_some();
+    // Before the chunk check: one that flew off the loaded world counts too.
+    if !stuck && ticks > PROJECTILE_MAX_FLIGHT_TICKS {
+        world.despawn(projectile);
+        return;
+    }
+    // Frozen until its chunk loads, like every physics body; a stuck
+    // projectile no longer flies.
+    if stuck || world.block_at(from.floor().as_ivec3()).is_none() {
+        return;
+    }
 
     hits.clear();
     let to = from + velocity;
@@ -182,6 +186,10 @@ fn step(
         if removed || !rules.multiple_targets {
             break;
         }
+    }
+    // It exploded, which removes it.
+    if world.get_entity(projectile).is_err() {
+        return;
     }
     if removed {
         // One that breaks before it showed shows where it hit: BDS 1.26.51

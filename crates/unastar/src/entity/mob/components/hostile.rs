@@ -17,7 +17,7 @@ use super::common::{
 use crate::entity::components::EffectType;
 use crate::entity::definition::{ComponentError, ComponentKindsBuilder, DefinitionError};
 use crate::entity::goal_selector::GoalControls;
-use crate::entity::mob::constants::{DEFAULT_FOLLOW_RANGE, TICKS_PER_SECOND};
+use crate::entity::mob::constants::TICKS_PER_SECOND;
 use crate::entity::mob::gear::GearSlot;
 
 /// Why a hostile component body cannot be compiled.
@@ -158,9 +158,9 @@ pub struct TargetGoalBase {
 #[derive(Component, Debug, Clone, PartialEq)]
 pub struct NearestAttackableTargetGoal {
     pub base: TargetGoalBase,
-    /// The mob's follow range (`within_radius`, else the native default):
-    /// the distance beyond which any target goal drops its target.
-    pub follow_range: f32,
+    /// `within_radius`: the distance beyond which any target goal drops its
+    /// target, instead of the mob's follow range.
+    pub within_radius: Option<f32>,
     /// 1-in-N chance per tick to scan when positive; else scans run every
     /// `scan_interval` ticks.
     pub attack_interval_ticks: i32,
@@ -226,9 +226,9 @@ pub fn register_component_kinds(
 
 /// The published `must_see_forget_duration` default of a target goal
 /// (`behavior.hurt_by_target` has no such field).
-const MUST_SEE_FORGET_SECONDS: f32 = 3.0;
+pub(super) const MUST_SEE_FORGET_SECONDS: f32 = 3.0;
 
-fn seconds_to_ticks(seconds: f32) -> i32 {
+pub(super) fn seconds_to_ticks(seconds: f32) -> i32 {
     (seconds * TICKS_PER_SECOND) as i32
 }
 
@@ -406,7 +406,7 @@ fn retaliation_entries(types: &EntityTypes) -> Result<Arc<[TargetEntry]>, Hostil
     }
 }
 
-fn entries(types: &EntityTypes) -> Result<Arc<[TargetEntry]>, HostileError> {
+pub(super) fn entries(types: &EntityTypes) -> Result<Arc<[TargetEntry]>, HostileError> {
     let list: &[MobDescriptor] = match types {
         EntityTypes::List(list) => list,
         EntityTypes::MobDescriptor(one) => std::slice::from_ref(one),
@@ -443,11 +443,7 @@ fn compile_nearest_attackable_target(
             must_see_forget_ticks: seconds_to_ticks(b.must_see_forget_duration),
             persist_ticks: seconds_to_ticks(b.persist_time),
         },
-        follow_range: if b.within_radius > 0.0 {
-            b.within_radius
-        } else {
-            DEFAULT_FOLLOW_RANGE
-        },
+        within_radius: (b.within_radius > 0.0).then_some(b.within_radius),
         attack_interval_ticks: seconds_to_ticks(b.attack_interval.max),
         scan_interval: b.scan_interval.max(1),
         reselect_targets: b.reselect_targets,

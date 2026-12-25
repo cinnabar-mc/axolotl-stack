@@ -27,6 +27,7 @@ pub mod equipment;
 pub mod explode;
 pub mod flight;
 pub mod goals;
+pub mod golem;
 pub mod hostile;
 pub mod hurt_on_condition;
 pub mod interact;
@@ -54,7 +55,7 @@ use unastar_data::actor_components::{ActorComponent, body as bodies};
 
 pub use ambient::AmbientSoundConfig;
 pub use bandwidth::{BandwidthOptimization, BandwidthValues};
-pub use body::{BreathableConfig, NameableConfig, Pushable};
+pub use body::{BreathableConfig, CannotBeAttacked, NameableConfig, Pushable};
 pub use breeding::{AgeableConfig, BreedableConfig, FeedEntry, OffspringConfig};
 pub use carry::{CarryBlocks, OffsetRange, PlaceBlockGoal, TakeBlockGoal};
 pub use color::{ActorColor, DyeableConfig};
@@ -70,6 +71,7 @@ pub use goals::{
     LookAtEntityGoal, LookAtPlayerGoal, PanicGoal, RandomLookAroundGoal, RandomStrollGoal,
     TemptGoal,
 };
+pub use golem::{MoveTowardsTargetGoal, TargetWhenPushedGoal, TrailConfig};
 pub use hostile::{
     AttackConfig, BurnsInDaylightConfig, HurtByTargetGoal, MeleeAttackGoal, MeleeReach,
     NearestAttackableTargetGoal, SwellGoal,
@@ -83,7 +85,7 @@ pub use leap::LeapAtTargetGoal;
 pub use looked_at::LookedAtConfig;
 pub use loot::{ExperienceRewardConfig, LootConfig};
 pub use movement::{AutoStepConfig, BasicMovementConfig, JumpConfig, WalkNavigationConfig};
-pub use ranged::{AvoidEntry, AvoidMobTypeGoal, RangedAttackGoal, ShooterConfig};
+pub use ranged::{AvoidEntry, AvoidMobTypeGoal, ChargedAttack, RangedAttackGoal, ShooterConfig};
 pub use sensors::{EnvironmentSensorConfig, TargetNearbySensorConfig, TargetZone, Timer};
 pub use silverfish::{InfestedBlocks, MergeWithStoneGoal, WakeUpFriendsGoal};
 pub use slime::{
@@ -91,7 +93,9 @@ pub use slime::{
     HopRandomDirectionGoal,
 };
 pub use spawn_entity::{SpawnEntityConfig, SpawnEntityTimers, SpawnRule, SpawnTimer, Spawned};
-pub use target_triggers::{OnFriendlyAnger, OnTargetAcquired, OnTargetEscape, TargetTrigger};
+pub use target_triggers::{
+    OnFriendlyAnger, OnHurt, OnHurtByPlayer, OnTargetAcquired, OnTargetEscape, TargetTrigger,
+};
 pub use teleport::TeleportConfig;
 pub use transformation::{TransformationConfig, TransformationDue};
 pub use vex::{ChargeAttackGoal, DamageOverTime};
@@ -199,6 +203,32 @@ pub const ACCEPTED_WITHOUT_BEHAVIOUR: &[(ActorComponent, &str)] = &[
         "emits flap/move/swim game events, which only vibration listeners \
          (sculk sensors, wardens, allays) consume; vibrations are not implemented",
     ),
+    (
+        ActorComponent::BehaviorDefendVillageTarget,
+        "villages are not implemented: no iron golem is created by one, and \
+         no village has attackers to defend it from",
+    ),
+    (
+        ActorComponent::BehaviorMoveThroughVillage,
+        "villages are not implemented: there is none to walk through",
+    ),
+    (
+        ActorComponent::BehaviorMoveTowardsDwellingRestriction,
+        "villages are not implemented: no mob has a dwelling to return to",
+    ),
+    (
+        ActorComponent::BehaviorOfferFlower,
+        "offers a poppy to a village child, and villagers cannot spawn",
+    ),
+    (
+        ActorComponent::Dweller,
+        "makes the mob part of a village, and villages are not implemented",
+    ),
+    (
+        ActorComponent::PreferredPath,
+        "path searches weigh no block costs: the iron golem walks the \
+         shortest path instead of preferring village paths",
+    ),
 ];
 
 /// Register every mob component kind (besides the core kinds of
@@ -240,6 +270,13 @@ pub fn register_component_kinds(
     inert::<bodies::FreezingVulnerable>(builder)?;
     inert::<bodies::Addrider>(builder)?;
     inert::<bodies::BlockMovementSlowdownImmunity>(builder)?;
+    inert::<bodies::BehaviorDefendVillageTarget>(builder)?;
+    inert::<bodies::BehaviorMoveThroughVillage>(builder)?;
+    inert::<bodies::BehaviorMoveTowardsDwellingRestriction>(builder)?;
+    inert::<bodies::BehaviorOfferFlower>(builder)?;
+    inert::<bodies::Dweller>(builder)?;
+    inert::<bodies::PreferredPath>(builder)?;
+    golem::register_component_kinds(builder)?;
     ranged::register_component_kinds(builder)?;
     hostile::register_component_kinds(builder)?;
     sensors::register_component_kinds(builder)?;

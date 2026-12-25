@@ -1,4 +1,5 @@
-//! Body components: `minecraft:breathable`, `minecraft:nameable` and
+//! Body components: `minecraft:breathable`, `minecraft:nameable`,
+//! `minecraft:cannot_be_attacked` and
 //! `minecraft:pushable_by_entity`/`minecraft:pushable_by_block`.
 
 use bevy_ecs::prelude::*;
@@ -6,7 +7,7 @@ use bevy_ecs::world::EntityWorldMut;
 use thiserror::Error;
 use unastar_data::actor_components::body;
 
-use super::common::insert;
+use super::common::{insert, insert_infallible};
 use crate::entity::components::AirSupply;
 use crate::entity::definition::{ComponentError, ComponentKindsBuilder, DefinitionError};
 
@@ -44,6 +45,12 @@ pub struct Pushable {
     pub by_block: bool,
 }
 
+/// `minecraft:cannot_be_attacked`: no mob takes the actor as its target (the
+/// ghast). Players still hit it. The component that lifts it,
+/// `minecraft:ignore_cannot_be_attacked`, is in no vanilla definition.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CannotBeAttacked;
+
 /// Register the breathing, naming and pushing component kinds.
 pub fn register_component_kinds(
     builder: &mut ComponentKindsBuilder,
@@ -71,6 +78,7 @@ pub fn register_component_kinds(
             always_show: b.always_show,
         })
     })?;
+    insert_infallible(builder, |_: body::CannotBeAttacked| CannotBeAttacked)?;
     builder.register(
         |_: body::PushableByEntity| Ok(()),
         |_, entity| set_pushable(entity, |p| p.by_entity = true),

@@ -5,10 +5,12 @@ use unastar_data::actor_identifiers::ActorType;
 
 use super::constants::{
     ANIMAL_AMBIENT_SOUND_INTERVAL, BAT_FALL_DAMAGE_MULTIPLIER, BAT_FLIGHT_VERTICAL_FACTOR,
-    BAT_REST_CHANCE, BAT_WAKE_RANGE, CHICKEN_FALL_DAMAGE_MULTIPLIER,
-    DEFAULT_AMBIENT_SOUND_INTERVAL, MAGMA_CUBE_FALL_DAMAGE_MULTIPLIER, MAGMA_CUBE_JUMP_PER_SIZE,
-    VEX_ARRIVAL_SLOWDOWN, VEX_PUSH_SCALE, VEX_WANDER_CHANCE, VEX_WANDER_SPEED, VEX_WANDER_XZ,
-    VEX_WANDER_Y, WING_FLAP_VERTICAL_DRAG, ZOMBIE_KNOCKBACK_RESISTANCE_BONUS,
+    BAT_REST_CHANCE, BAT_WAKE_RANGE, BLAZE_FALL_DRAG, BLAZE_HOVER, CHICKEN_FALL_DAMAGE_MULTIPLIER,
+    DEFAULT_AMBIENT_SOUND_INTERVAL, GHAST_AMBIENT_SOUND_INTERVAL,
+    MAGMA_CUBE_FALL_DAMAGE_MULTIPLIER, MAGMA_CUBE_JUMP_PER_SIZE, MOB_CHARGE_SOUND, MOB_SHOOT_SOUND,
+    MOB_THROW_SOUND, NO_FALL_DAMAGE_MULTIPLIER, VEX_ARRIVAL_SLOWDOWN, VEX_PUSH_SCALE,
+    VEX_WANDER_CHANCE, VEX_WANDER_SPEED, VEX_WANDER_XZ, VEX_WANDER_Y, WING_FLAP_VERTICAL_DRAG,
+    ZOMBIE_KNOCKBACK_RESISTANCE_BONUS,
 };
 
 /// The native traits of one actor class.
@@ -66,6 +68,35 @@ pub struct NativeTraits {
     /// (`server::game::explosion::blast_centre`): BDS 1.26.51's creepers
     /// sent their explosion at their feet (`sweep.py creeper`).
     pub explodes_at_feet: bool,
+    /// The blaze class hovers (`mob::ai::hover`).
+    pub hover: Option<HoverClass>,
+    /// The sounds the class makes as it attacks.
+    pub sounds: AttackSounds,
+}
+
+/// The actor sound events a class makes as it attacks, beyond what its
+/// `minecraft:shooter` names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct AttackSounds {
+    pub shot: Option<&'static str>,
+    /// As the mob starts showing a charged attack.
+    pub charge: Option<&'static str>,
+    pub melee: Option<&'static str>,
+}
+
+/// How a hovering class rises to its target (`mob::ai::hover`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct HoverClass {
+    /// How far its target's eyes may rise above its own before it follows:
+    /// this, plus or minus a triangular draw up to `offset_spread`.
+    pub offset: f64,
+    pub offset_spread: f64,
+    /// Ticks between two draws of the offset.
+    pub redraw_ticks: u32,
+    /// The rising speed it steers toward, and the share of the gap it closes
+    /// each tick.
+    pub climb: f64,
+    pub gain: f64,
 }
 
 /// What the vex class does natively, whatever its definition's walk
@@ -166,6 +197,11 @@ impl NativeTraits {
             _ => None,
         };
         let explodes_at_feet = matches!(actor_type, ActorType::Creeper);
+        let hover = match actor_type {
+            ActorType::Blaze => Some(BLAZE_HOVER),
+            _ => None,
+        };
+        let sounds = AttackSounds::of(actor_type);
         let flight_vertical_factor = match actor_type {
             ActorType::Bat => BAT_FLIGHT_VERTICAL_FACTOR,
             _ => 1.0,
@@ -194,12 +230,21 @@ impl NativeTraits {
                 bat,
                 vex,
                 explodes_at_feet,
+                hover,
+                sounds,
             },
             _ => Self {
-                wing_flap_drag: None,
+                wing_flap_drag: match actor_type {
+                    ActorType::Blaze => Some(BLAZE_FALL_DRAG),
+                    _ => None,
+                },
                 fall_damage_multiplier: match actor_type {
                     ActorType::MagmaCube => MAGMA_CUBE_FALL_DAMAGE_MULTIPLIER,
                     ActorType::Bat => BAT_FALL_DAMAGE_MULTIPLIER,
+                    ActorType::Blaze
+                    | ActorType::Ghast
+                    | ActorType::IronGolem
+                    | ActorType::SnowGolem => NO_FALL_DAMAGE_MULTIPLIER,
                     _ => 1.0,
                 },
                 spawn_class,
@@ -215,6 +260,28 @@ impl NativeTraits {
                 bat,
                 vex,
                 explodes_at_feet,
+                hover,
+                sounds,
+            },
+        }
+    }
+}
+
+impl AttackSounds {
+    const fn of(class: ActorType) -> Self {
+        let shoots = matches!(
+            class,
+            ActorType::Blaze | ActorType::Ghast | ActorType::SnowGolem
+        );
+        Self {
+            shot: if shoots { Some(MOB_SHOOT_SOUND) } else { None },
+            charge: match class {
+                ActorType::Ghast => Some(MOB_CHARGE_SOUND),
+                _ => None,
+            },
+            melee: match class {
+                ActorType::IronGolem => Some(MOB_THROW_SOUND),
+                _ => None,
             },
         }
     }
@@ -253,6 +320,7 @@ const fn ambient_sound_interval(class: ActorType) -> f32 {
         | A::TraderLlama
         | A::Turtle
         | A::Wolf => ANIMAL_AMBIENT_SOUND_INTERVAL,
+        A::Ghast => GHAST_AMBIENT_SOUND_INTERVAL,
         _ => DEFAULT_AMBIENT_SOUND_INTERVAL,
     }
 }

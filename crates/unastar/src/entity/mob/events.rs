@@ -19,7 +19,9 @@ use unastar_rules::molang::eval::{MolangContext, Value as MolangValue};
 use super::MobKind;
 use super::archetype::MobArchetype;
 use crate::entity::EntityRandom;
-use crate::entity::components::{PhysicsBody, Player, PlayerState, Position};
+use crate::entity::components::{
+    EffectType, Effects, Health, PhysicsBody, Player, PlayerState, Position,
+};
 use crate::entity::definition::events::{
     EventContext, EventEffect, EventEvaluationError, EventHandle, EventOutcome, FilterBinding,
     TriggerEvent,
@@ -280,6 +282,31 @@ impl MobFacts<'_> {
         Some(now.saturating_sub(since))
     }
 
+    /// `is_temperature_value`: the temperature of the biome at the feet.
+    /// Provisional: BDS may cool it with height, as its snowfall does.
+    fn temperature(&self, entity: Entity) -> Option<f32> {
+        Some(self.biome(entity)?.climate.as_ref()?.temperature)
+    }
+
+    /// `has_component`: the actor has the component, or for the
+    /// `minecraft:effect.<name>` names (the snow golem's melting) the effect.
+    fn has_component(&self, entity: Entity, name: &str) -> Option<bool> {
+        if let Some(effect) = name.strip_prefix("minecraft:effect.") {
+            let effect = EffectType::from_name(effect)?;
+            return Some(
+                self.world
+                    .get::<Effects>(entity)
+                    .is_some_and(|effects| effects.has(effect)),
+            );
+        }
+        let component = ActorComponent::from_name(name)?;
+        Some(
+            self.world
+                .get::<DefinitionState>(entity)
+                .is_some_and(|state| state.has_actor_component(component)),
+        )
+    }
+
     fn appearance(&self, entity: Entity, key: u32) -> Option<Fact> {
         let metadata = self.world.get::<EntityMetadata>(entity)?;
         let id = super::components::variant::appearance_id(metadata, key)?;
@@ -364,12 +391,12 @@ impl FilterContext for MobFacts<'_> {
             // Riding is not implemented: no mob rides anything.
             BuiltinTest::IsRiding => Fact::Bool(false),
             BuiltinTest::HasComponent => {
-                let component = ActorComponent::from_name(test.value.as_str()?)?;
-                Fact::Matches(
-                    self.world
-                        .get::<DefinitionState>(entity)
-                        .is_some_and(|state| state.has_actor_component(component)),
-                )
+                Fact::Matches(self.has_component(entity, test.value.as_str()?)?)
+            }
+            BuiltinTest::IsTemperatureValue => Fact::Number(f64::from(self.temperature(entity)?)),
+            BuiltinTest::IsMissingHealth => {
+                let health = self.world.get::<Health>(entity)?;
+                Fact::Bool(health.current < health.max)
             }
             // The appearance ids the actor data carries (`components::variant`
             // and the native class values); an actor without one is not

@@ -24,8 +24,8 @@ use tracing::warn;
 use crate::ecs::resources::TickCounter;
 use crate::entity::EntityRandom;
 use crate::entity::components::{
-    ActorViewers, GameMode, HeldSlot, MainInventory, PlayerSession, Position, RuntimeEntityId,
-    RuntimeId,
+    ActorViewers, GameMode, Health, HeldSlot, MainInventory, PlayerSession, Position,
+    RuntimeEntityId, RuntimeId,
 };
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
@@ -321,8 +321,8 @@ pub struct InteractCooldown {
 
 /// The first `minecraft:interact` row whose filter passes (other = the
 /// player) and whose cooldown is not running: shows its particle, swings the
-/// player's arm, uses or wears the held item, hands out `transform_to_item`
-/// and `add_items` loot, drops `spawn_items` loot, plays the row's sounds,
+/// player's arm, uses or wears the held item, heals the mob by
+/// `health_amount`, hands out `transform_to_item` and `add_items` loot, drops `spawn_items` loot, plays the row's sounds,
 /// starts the cooldown and fires the row's event on the mob.
 ///
 /// BDS 1.26.51 sends the particle, the swing and the inventory change while
@@ -376,6 +376,11 @@ fn authored_interaction(world: &mut World, player: Entity, target: Entity) -> bo
     }
     if row.hurt_item > 0 {
         crate::server::game::durability::wear_held(world, player, row.hurt_item);
+    }
+    if row.health_amount > 0.0
+        && let Some(mut health) = world.get_mut::<Health>(target)
+    {
+        health.heal(row.health_amount);
     }
     if let Some(spawn) = &row.spawn_items {
         spawn_interaction_loot(world, target, spawn);

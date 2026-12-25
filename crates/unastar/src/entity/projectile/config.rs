@@ -6,16 +6,17 @@ use bevy_ecs::prelude::*;
 use glam::DVec3;
 use thiserror::Error;
 use unastar_data::actor_components::body::{
-    self, FilterSubject, ParticleType, ProjectileAnchor, ShouldBounce,
+    self, EffectDuration, FilterSubject, ParticleType, ShouldBounce,
 };
 use unastar_data::actor_components::{ActorComponent, decode};
 use unastar_data::actor_identifiers::ActorType;
 use unastar_rules::filter::Filter;
 
+use crate::entity::components::EffectType;
 use crate::entity::definition::{ComponentError, ComponentKindsBuilder, DefinitionError};
 use crate::entity::mob::MobArchetype;
 use crate::entity::mob::components::common::{FilterError, filter as parse_filter, insert};
-use crate::entity::mob::constants::ICONCRACK_PARTICLE;
+use crate::entity::mob::constants::{ICONCRACK_PARTICLE, TICKS_PER_SECOND};
 use crate::registry::ItemRegistry;
 
 /// Why a `minecraft:projectile` body cannot be compiled.
@@ -37,6 +38,12 @@ pub enum ProjectileError {
     OnSpawnTarget(String),
     #[error("filter: {0}")]
     Filter(#[from] FilterError),
+    #[error("definition_event {0} targets another actor than the one it is fired on")]
+    HitEventTarget(String),
+    #[error("mob_effect {0:?} is not a known mob effect")]
+    Effect(String),
+    #[error("mob_effect {0} has a duration that is not a number of ticks")]
+    EffectDuration(String),
     #[error("spawn_chance spawns {0}, which is not a spawnable archetype")]
     SpawnDefinition(&'static str),
     #[error("spawn_chance on_spawn event {0} is not defined by {1}")]
@@ -52,9 +59,13 @@ impl ComponentError for ProjectileError {}
 #[derive(Component, Debug, Clone)]
 pub struct ProjectileConfig(pub Arc<ProjectileRules>);
 
+/// Where on its shooter a projectile starts, before its `offset`.
+pub use unastar_data::actor_components::body::ProjectileAnchor as Anchor;
+
 /// The compiled projectile behaviour.
 #[derive(Debug)]
 pub struct ProjectileRules {
+    pub anchor: Anchor,
     pub power: f64,
     pub gravity: f64,
     pub inertia: f64,
@@ -94,6 +105,48 @@ pub struct ProjectileRules {
     pub thrown_potion_effect: bool,
     /// `douse_fire`: a water potion puts out fire around the hit point.
     pub douse_fire: bool,
+    /// `reflect_on_hurt`: a player's hit sends it where the player looks
+    /// (`super::reflect`), once it has flown this many ticks
+    /// (`reflect_immunity`).
+    pub reflects_after: Option<u64>,
+    /// Played by the shooter as it shoots.
+    pub shoot_sound: Option<Arc<str>>,
+    /// Ticks an actor it hurts burns (`on_fire_time`), when any of
+    /// `catch_fire`, `on_hit.catch_fire` and `impact_damage.catch_fire` is
+    /// set.
+    pub ignites: Option<u64>,
+    /// `on_hit.catch_fire`: it lights the block it hits.
+    pub lights_blocks: Option<LightsBlocks>,
+    /// `on_hit.definition_event`.
+    pub hit_event: Option<HitEvent>,
+    /// `on_hit.mob_effect`: given to an actor it hits.
+    pub effects: Box<[HitEffect]>,
+}
+
+/// `on_hit.catch_fire` for blocks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LightsBlocks {
+    /// A mob's shot lights nothing while `mobGriefing` is off.
+    pub affected_by_griefing: bool,
+}
+
+/// `on_hit.definition_event`: an event fired on the actors of a hit.
+#[derive(Debug)]
+pub struct HitEvent {
+    pub event: Arc<str>,
+    pub filter: Option<Filter>,
+    pub on_projectile: bool,
+    pub on_shooter: bool,
+    pub on_target: bool,
+}
+
+/// One effect of `on_hit.mob_effect`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HitEffect {
+    pub effect: EffectType,
+    pub amplifier: u8,
+    /// Ticks by difficulty (peaceful, easy, normal, hard); 0 gives nothing.
+    pub ticks: [u32; 4],
 }
 
 /// `on_hit.impact_damage`.
@@ -175,29 +228,18 @@ fn reject(unsupported: bool, what: &'static str) -> Result<(), ProjectileError> 
 fn compile(b: body::Projectile, items: &ItemRegistry) -> Result<ProjectileRules, ProjectileError> {
     // Fields with no effect on this server's projectiles: `isolated_physics`
     // only removes mob travel, which projectiles never have; `particle`,
-    // `on_fire_time`, `reflect_immunity`, `shoot_target` and `splash_range`
-    // only matter to the features rejected below.
-    // `eye_height` launches from the thrower's eye, which is where every
-    // launch starts (only players throw on this server; their position is
-    // the eye).
-    reject(
-        !matches!(
-            b.anchor,
-            ProjectileAnchor::Origin | ProjectileAnchor::EyeHeight
-        ),
-        "anchor",
-    )?;
-    reject(b.catch_fire, "catch_fire")?;
+    // `shoot_target` and `splash_range` only matter to the features rejected
+    // below; `is_dangerous` (the blue wither skull) changes how the client
+    // draws it and how mobs react, which is not implemented.
+    // A player's throw starts at its eye whatever the anchor
+    // (`super::launch`); a mob's shot reads it (`mob::combat::ranged`).
     reject(b.crit_particle_on_hurt, "crit_particle_on_hurt")?;
     reject(b.destroy_on_hurt, "destroy_on_hurt")?;
     reject(b.hit_nearest_passenger, "hit_nearest_passenger")?;
     reject(b.hit_water, "hit_water")?;
     reject(b.homing, "homing")?;
-    reject(b.is_dangerous, "is_dangerous")?;
     reject(b.lightning, "lightning")?;
     reject(b.potion_effect != -1, "potion_effect")?;
-    reject(b.reflect_on_hurt, "reflect_on_hurt")?;
-    reject(!b.shoot_sound.is_empty(), "shoot_sound")?;
     reject(
         !matches!(
             b.should_bounce,
@@ -217,7 +259,16 @@ fn compile(b: body::Projectile, items: &ItemRegistry) -> Result<ProjectileRules,
         body::Vec3::Vec3Object(v) => DVec3::new(f64::from(v.x), f64::from(v.y), f64::from(v.z)),
     };
     let sound = |name: String| (!name.is_empty()).then(|| Arc::from(name.as_str()));
+    let ticks = |seconds: f32| (seconds.max(0.0) * TICKS_PER_SECOND) as u64;
+    let on_fire = ticks(b.on_fire_time);
     let mut rules = ProjectileRules {
+        anchor: b.anchor,
+        reflects_after: b.reflect_on_hurt.then(|| ticks(b.reflect_immunity)),
+        shoot_sound: sound(b.shoot_sound),
+        ignites: b.catch_fire.then_some(on_fire),
+        lights_blocks: None,
+        hit_event: None,
+        effects: Box::default(),
         power: f64::from(b.power),
         gravity: f64::from(b.gravity),
         inertia: f64::from(b.inertia),
@@ -246,12 +297,9 @@ fn compile(b: body::Projectile, items: &ItemRegistry) -> Result<ProjectileRules,
         return Ok(rules);
     };
     for (present, name) in [
-        (on_hit.catch_fire.is_some(), "catch_fire"),
-        (on_hit.definition_event.is_some(), "definition_event"),
         (on_hit.freeze_on_hit.is_some(), "freeze_on_hit"),
         (on_hit.hurt_owner.is_some(), "hurt_owner"),
         (on_hit.ignite.is_some(), "ignite"),
-        (on_hit.mob_effect.is_some(), "mob_effect"),
         (on_hit.spawn_aoe_cloud.is_some(), "spawn_aoe_cloud"),
         (on_hit.teleport_owner.is_some(), "teleport_owner"),
         (
@@ -267,6 +315,30 @@ fn compile(b: body::Projectile, items: &ItemRegistry) -> Result<ProjectileRules,
             return Err(ProjectileError::OnHit(name));
         }
     }
+    if let Some(fire) = on_hit.catch_fire {
+        // The subcomponent's own `on_fire_time` defaults to 0: the
+        // projectile's then counts (its published description).
+        let own = ticks(fire.on_fire_time);
+        rules.ignites = Some(if own > 0 { own } else { on_fire });
+        rules.lights_blocks = Some(LightsBlocks {
+            affected_by_griefing: fire.fire_affected_by_griefing,
+        });
+    }
+    if on_hit
+        .impact_damage
+        .as_ref()
+        .is_some_and(|impact| impact.catch_fire)
+    {
+        rules.ignites.get_or_insert(on_fire);
+    }
+    rules.hit_event = on_hit.definition_event.map(compile_hit_event).transpose()?;
+    rules.effects = on_hit
+        .mob_effect
+        .map(|definition| definition.effects)
+        .unwrap_or_default()
+        .into_iter()
+        .map(compile_hit_effect)
+        .collect::<Result<_, _>>()?;
     rules.grant_xp = on_hit.grant_xp.map(|xp| (xp.min_xp, xp.max_xp));
     rules.impact_damage = on_hit.impact_damage.map(compile_impact).transpose()?;
     rules.particle = on_hit
@@ -293,7 +365,6 @@ fn compile_impact(
     // Shield blocking and critical hits do not exist for this server's
     // targets, so `apply_knockback_to_blocking_targets` and the critical
     // damage clamps never apply.
-    reject(b.catch_fire, "impact_damage catch_fire")?;
     reject(b.channeling, "impact_damage channeling")?;
     reject(
         b.difficulty_randomization == DifficultyRandomization::Additive,
@@ -318,6 +389,51 @@ fn compile_impact(
             };
             Arc::from(name.as_str())
         }),
+    })
+}
+
+fn compile_hit_event(
+    b: body::ActorDefinitionEventSubcomponentDefinition,
+) -> Result<HitEvent, ProjectileError> {
+    if b.affect_splash_area {
+        return Err(ProjectileError::OnHit(
+            "definition_event affect_splash_area",
+        ));
+    }
+    if b.event_trigger.target != FilterSubject::SelfValue {
+        return Err(ProjectileError::HitEventTarget(b.event_trigger.event));
+    }
+    Ok(HitEvent {
+        event: Arc::from(b.event_trigger.event.as_str()),
+        filter: b
+            .event_trigger
+            .filters
+            .as_ref()
+            .map(parse_filter)
+            .transpose()?,
+        on_projectile: b.affect_projectile,
+        on_shooter: b.affect_shooter,
+        on_target: b.affect_target,
+    })
+}
+
+fn compile_hit_effect(b: body::MobEffectInstance) -> Result<HitEffect, ProjectileError> {
+    let effect = EffectType::from_name(&b.effect)
+        .ok_or_else(|| ProjectileError::Effect(b.effect.clone()))?;
+    let ticks = |duration: &Option<EffectDuration>| match duration {
+        None => Ok(0),
+        Some(EffectDuration::Int(ticks)) => Ok(u32::try_from(*ticks).unwrap_or(0)),
+        Some(EffectDuration::String(_)) => Err(ProjectileError::EffectDuration(b.effect.clone())),
+    };
+    Ok(HitEffect {
+        effect,
+        amplifier: b.amplifier.clamp(0, i32::from(u8::MAX)) as u8,
+        ticks: [
+            0,
+            ticks(&b.durationeasy)?,
+            ticks(&b.durationnormal)?,
+            ticks(&b.durationhard)?,
+        ],
     })
 }
 

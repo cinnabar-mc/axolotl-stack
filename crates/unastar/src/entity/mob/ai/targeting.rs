@@ -27,7 +27,9 @@ use crate::entity::item_drop::PLAYER_EYE_HEIGHT;
 use crate::entity::mob::MobKind;
 use crate::entity::mob::attributes::FollowRange;
 use crate::entity::mob::components::hostile::{TargetEntry, TargetGoalBase};
-use crate::entity::mob::components::{HurtByTargetGoal, NearestAttackableTargetGoal};
+use crate::entity::mob::components::{
+    CannotBeAttacked, HurtByTargetGoal, NearestAttackableTargetGoal,
+};
 use crate::entity::mob::constants::{
     DEFAULT_FOLLOW_RANGE, DISGUISED_PLAYER_RANGE_FACTOR, HURT_BY_TARGET_MEMORY_TICKS,
     INVISIBLE_MIN_ARMOR_COVER, MOB_EYE_HEIGHT_RATIO, MOB_HEAD_DISGUISES, PLAYER_BOX_HEIGHT,
@@ -45,6 +47,8 @@ use jolyne::valentine::actor_flags;
 pub enum TargetSource {
     HurtBy,
     Nearest,
+    /// `behavior.target_when_pushed` (`super::golem`).
+    Pushed,
 }
 
 /// Runtime state of the target goals.
@@ -202,8 +206,11 @@ impl GoalContext<'_> {
     /// of the zombie classes is kept but not applied: its effect on the AI
     /// is not measured.
     fn follow_range(&self) -> f64 {
-        if let Some(goal) = self.config::<NearestAttackableTargetGoal>() {
-            return f64::from(goal.follow_range);
+        if let Some(radius) = self
+            .config::<NearestAttackableTargetGoal>()
+            .and_then(|goal| goal.within_radius)
+        {
+            return f64::from(radius);
         }
         self.config::<FollowRange>()
             .map_or(f64::from(DEFAULT_FOLLOW_RANGE), |range| {
@@ -256,7 +263,7 @@ impl GoalContext<'_> {
 
     /// The shared target-goal filter: whether `target` may become (or stay) the
     /// target of a goal with `base`.
-    fn can_attack(
+    pub(super) fn can_attack(
         &mut self,
         base: &TargetGoalBase,
         target: &Candidate,
@@ -266,6 +273,9 @@ impl GoalContext<'_> {
             return None;
         }
         if target.player && self.untargetable_player(target.entity) {
+            return None;
+        }
+        if self.world.get::<CannotBeAttacked>(target.entity).is_some() {
             return None;
         }
         let entry = self.matches(base, target, current)?;
@@ -459,9 +469,25 @@ impl GoalContext<'_> {
         states.persist_ticks = 0;
     }
 
+    /// Remember the target a goal's `can_start` found, for
+    /// [`Self::start_staged_target`].
+    pub(super) fn stage_target(&mut self, target: Entity, entry: usize) {
+        self.states.targets.staged = Some(target);
+        self.states.targets.entry = Some(entry);
+    }
+
+    /// Take the staged target for the goal `source` with `base`.
+    pub(super) fn start_staged_target(&mut self, base: &TargetGoalBase, source: TargetSource) {
+        let target = self.states.targets.staged.take();
+        self.adopt(base, self.states.targets.entry);
+        self.start_targeting();
+        self.set_target(target);
+        self.states.targets.source = Some(source);
+    }
+
     /// Whether the current target stays valid this tick; drops the target
     /// when it does not.
-    fn keep_target(&mut self, base: &TargetGoalBase) -> bool {
+    pub(super) fn keep_target(&mut self, base: &TargetGoalBase) -> bool {
         let keep = self.keep_target_inner(base);
         if !keep {
             self.set_target(None);

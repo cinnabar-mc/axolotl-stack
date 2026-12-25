@@ -20,8 +20,6 @@ use crate::entity::mob::constants::TICKS_PER_SECOND;
 /// Why a ranged or avoidance body cannot be compiled.
 #[derive(Debug, Error)]
 pub enum RangedError {
-    #[error("ranged_attack {0} is not implemented (charged and burst attacks)")]
-    Charged(&'static str),
     #[error("ranged_attack in_range_movement_mode follow_target is not implemented")]
     FollowTarget,
     #[error("shooter {0} is not implemented")]
@@ -36,11 +34,32 @@ pub enum RangedError {
 
 impl ComponentError for RangedError {}
 
+/// The charged attack of a `behavior.ranged_attack` with a
+/// `charge_shoot_trigger` (the blaze, the ghast), from the published meaning
+/// of its fields: the charge grows while the target is in sight and in range
+/// and falls while it is not, the mob shows it from `charge_shoot_trigger`
+/// on, and a full charge fires `burst_shots` shots `burst_interval` apart.
+/// It is full at `charge_shoot_trigger` plus `charge_charged_trigger`, or at
+/// twice `charge_shoot_trigger` without the latter. The timing is
+/// provisional: no capture shows a charged shooter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ChargedAttack {
+    /// Ticks of charge from which the mob shows it.
+    pub shown_ticks: i32,
+    /// Ticks of charge that fire the burst.
+    pub full_ticks: i32,
+    pub shots: i32,
+    /// Ticks between the shots of a burst.
+    pub shot_interval_ticks: i32,
+}
+
 /// `minecraft:behavior.ranged_attack`: shoot the target from range.
 #[derive(Component, Debug, Clone, PartialEq)]
 pub struct RangedAttackGoal {
     pub priority: i32,
     pub(crate) controls: GoalControls,
+    /// Charged bursts instead of the reload timer.
+    pub charged: Option<ChargedAttack>,
     /// Reload ticks at no distance and at `range_max` (seconds × 20); the
     /// reload scales with the target's distance between them.
     pub interval_min_ticks: f32,
@@ -65,6 +84,8 @@ pub struct ShooterConfig {
     /// The projectile's aux value (a tipped arrow's potion plus one), if
     /// any.
     pub aux: Option<u8>,
+    /// Launch speed instead of the projectile's own `power`.
+    pub power: Option<f64>,
     /// Played by the shooter as it shoots (none when empty).
     pub sound: Option<Arc<str>>,
 }
@@ -106,17 +127,28 @@ fn seconds_to_ticks(seconds: f32) -> f32 {
     seconds * TICKS_PER_SECOND
 }
 
-fn compile_ranged_attack(b: body::BehaviorRangedAttack) -> Result<RangedAttackGoal, RangedError> {
-    for (set, name) in [
-        (b.burst_shots > 1, "burst_shots"),
-        (b.burst_interval > 0.0, "burst_interval"),
-        (b.charge_charged_trigger > 0.0, "charge_charged_trigger"),
-        (b.charge_shoot_trigger > 0.0, "charge_shoot_trigger"),
-    ] {
-        if set {
-            return Err(RangedError::Charged(name));
-        }
+/// The charged attack of a goal; `charge_shoot_trigger` turns it on (its
+/// published description), and the burst fields only count with it.
+fn charged_attack(b: &body::BehaviorRangedAttack) -> Option<ChargedAttack> {
+    let ticks = |seconds: f32| (seconds * TICKS_PER_SECOND).round() as i32;
+    if b.charge_shoot_trigger <= 0.0 {
+        return None;
     }
+    let full = if b.charge_charged_trigger > 0.0 {
+        b.charge_shoot_trigger + b.charge_charged_trigger
+    } else {
+        b.charge_shoot_trigger * 2.0
+    };
+    Some(ChargedAttack {
+        shown_ticks: ticks(b.charge_shoot_trigger),
+        full_ticks: ticks(full).max(1),
+        shots: b.burst_shots.max(1),
+        shot_interval_ticks: ticks(b.burst_interval).max(1),
+    })
+}
+
+fn compile_ranged_attack(b: body::BehaviorRangedAttack) -> Result<RangedAttackGoal, RangedError> {
+    let charged = charged_attack(&b);
     if b.in_range_movement_mode == RangedAttackGoalDefinitionInRangeMovementMode::FollowTarget {
         return Err(RangedError::FollowTarget);
     }
@@ -130,6 +162,7 @@ fn compile_ranged_attack(b: body::BehaviorRangedAttack) -> Result<RangedAttackGo
     Ok(RangedAttackGoal {
         priority: b.priority,
         controls: controls(&b.control_flags, GoalControls::MOVE | GoalControls::LOOK),
+        charged,
         interval_min_ticks: seconds_to_ticks(interval_min.max(0.0)),
         interval_max_ticks: seconds_to_ticks(interval_max.max(interval_min).max(0.0)),
         range_max,
@@ -146,9 +179,6 @@ fn compile_ranged_attack(b: body::BehaviorRangedAttack) -> Result<RangedAttackGo
 fn compile_shooter(b: body::Shooter) -> Result<ShooterConfig, RangedError> {
     if b.magic {
         return Err(RangedError::Shooter("magic"));
-    }
-    if b.power != 0.0 {
-        return Err(RangedError::Shooter("power"));
     }
     if !b.projectiles.is_empty() {
         return Err(RangedError::Shooter("projectiles"));
@@ -167,6 +197,9 @@ fn compile_shooter(b: body::Shooter) -> Result<ShooterConfig, RangedError> {
     Ok(ShooterConfig {
         projectile: Arc::from(projectile.as_str()),
         aux,
+        // "A power of 0 will be overwritten by the default projectile throw
+        // power" (the published description).
+        power: (b.power > 0.0).then(|| f64::from(b.power)),
         sound: (!b.sound.is_empty()).then(|| Arc::from(b.sound.as_str())),
     })
 }

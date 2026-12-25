@@ -1,5 +1,7 @@
 //! Target triggers: `minecraft:on_target_acquired` and
-//! `minecraft:on_target_escape`.
+//! `minecraft:on_target_escape`; and the hurt triggers `minecraft:on_hurt` and
+//! `minecraft:on_hurt_by_player`, fired by `mob::combat::hurt_mob` on a mob
+//! that lives through a hit, with the attacker as `other`.
 //!
 //! The target goals (`mob::ai::targeting`) decide the mob's target; when the
 //! target they mirror to `AttackTarget` changes to a new actor the mob fires
@@ -53,6 +55,14 @@ pub struct OnTargetEscape(pub TargetTrigger);
 #[derive(Component, Debug, Clone, PartialEq)]
 pub struct OnFriendlyAnger(pub TargetTrigger);
 
+/// `minecraft:on_hurt`: fired when the mob takes damage.
+#[derive(Component, Debug, Clone, PartialEq)]
+pub struct OnHurt(pub TargetTrigger);
+
+/// `minecraft:on_hurt_by_player`: fired when a player hurts the mob.
+#[derive(Component, Debug, Clone, PartialEq)]
+pub struct OnHurtByPlayer(pub TargetTrigger);
+
 fn trigger(
     event: String,
     filters: Option<&unastar_data::actor_components::FilterJson>,
@@ -82,6 +92,12 @@ pub fn register_component_kinds(
     })?;
     insert(builder, |b: body::OnTargetEscape| {
         trigger(b.event, b.filters.as_ref(), b.target).map(OnTargetEscape)
+    })?;
+    insert(builder, |b: body::OnHurt| {
+        trigger(b.event, b.filters.as_ref(), b.target).map(OnHurt)
+    })?;
+    insert(builder, |b: body::OnHurtByPlayer| {
+        trigger(b.event, b.filters.as_ref(), b.target).map(OnHurtByPlayer)
     })?;
     insert(builder, |b: body::OnFriendlyAnger| {
         trigger(b.event, b.filters.as_ref(), b.target).map(OnFriendlyAnger)

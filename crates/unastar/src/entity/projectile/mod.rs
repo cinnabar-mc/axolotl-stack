@@ -14,15 +14,19 @@
 //! Flight ([`tick_projectiles`]): each tick the segment from the position to
 //! position + velocity is tested against block collision boxes and against
 //! the boxes of mobs and players, grown by `(ticks in flight - 2) × 0.05`
-//! (at most 0.3). The thrower is never hit: only a bounced or reflected
-//! projectile may hit its owner, and neither is implemented. Hits run
+//! (at most 0.3). The owner is never hit: a reflected projectile
+//! ([`reflect`]) belongs to the player who hit it back. Hits run
 //! nearest first, only the first unless `multiple_targets`. Then the
 //! projectile moves by its velocity without collision, its velocity is
 //! scaled by `inertia` (`liquid_inertia` in water) and loses `gravity`, and
-//! its rotation turns 20 % of the way to its heading.
+//! its rotation turns 20 % of the way to its heading. One still flying after
+//! `PROJECTILE_MAX_FLIGHT_TICKS` is removed: a fireball that misses has no
+//! gravity to bring it down.
 //!
 //! On a hit the `on_hit` effects run in alphabetical order, at the point
 //! where the flight segment meets the target:
+//! - `catch_fire` ([`incendiary`]): an actor the hit hurt burns, a block is
+//!   lit.
 //! - `douse_fire` ([`potion`]).
 //! - `grant_xp`: the potion-splash level event in the default potion
 //!   colour, then `minXP + random(maxXP - minXP)` experience as orbs.
@@ -30,6 +34,7 @@
 //!   even 0), pushed away from where the projectile flew from this tick by
 //!   the projectile's knockback rules; players have no hurt path on this
 //!   server and only stop the projectile.
+//! - `mob_effect` ([`incendiary`]).
 //! - `particle_on_hit`: level events at the hit.
 //! - `remove_on_hit`.
 //! - `spawn_chance`: one roll for the first group and, only when that
@@ -38,6 +43,9 @@
 //!   `on_spawn` events whose filters pass, with the projectile as `other`.
 //! - `stick_in_ground`: the projectile stays at the hit.
 //! - `thrown_potion_effect` ([`potion`]).
+//!
+//! `definition_event` runs last ([`incendiary`]), so that a fireball hurts
+//! what it hit before it explodes there.
 //!
 //! Then the hit sound plays (on the next tick, attributed to no actor;
 //! `undefined` for a block hit without one) and a removed projectile
@@ -49,16 +57,18 @@
 pub mod config;
 pub mod flight;
 pub mod hit;
+mod incendiary;
 pub mod launch;
 pub mod pickup;
 pub mod potion;
+pub mod reflect;
 
 use bevy_ecs::prelude::*;
 
 pub(crate) use config::check_spawns;
 pub use config::{
-    ImpactDamage, OnSpawn, ParticleOnHit, ProjectileConfig, ProjectileError, ProjectileRules,
-    SpawnChance, register_component_kinds,
+    Anchor, ImpactDamage, OnSpawn, ParticleOnHit, ProjectileConfig, ProjectileError,
+    ProjectileRules, SpawnChance, register_component_kinds,
 };
 pub(crate) use flight::set_invisible as set_actor_invisible;
 pub use flight::tick_projectiles;

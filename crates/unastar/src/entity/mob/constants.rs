@@ -128,6 +128,12 @@ pub const CHICKEN_FALL_DAMAGE_MULTIPLIER: f32 = 0.0;
 /// 6, every other class at 8 (measured from the retained 1.26.51 summons).
 pub const ANIMAL_AMBIENT_SOUND_INTERVAL: f32 = 6.0;
 pub const DEFAULT_AMBIENT_SOUND_INTERVAL: f32 = 8.0;
+/// The ghast class starts at 4 (its retained 1.26.51 summon).
+pub const GHAST_AMBIENT_SOUND_INTERVAL: f32 = 4.0;
+/// `FALL_DAMAGE_MULTIPLIER` actor data of the snow golem, iron golem, blaze
+/// and ghast classes (their retained 1.26.51 summons; their definitions' fall
+/// damage sensors deal none either way).
+pub const NO_FALL_DAMAGE_MULTIPLIER: f32 = 0.0;
 
 // --- Goals --------------------------------------------------------------------
 
@@ -905,6 +911,43 @@ pub const TIPPED_ARROW_DURATION_DIVISOR: u32 = 8;
 /// shooter's box, before the shooter's own `sound` (measured: BDS 1.26.51
 /// sends `undefined` with an empty actor identifier on every shot).
 pub const RANGED_SHOT_SOUND: &str = "undefined";
+
+/// How far up the shooter's box a projectile anchored to its `middle`
+/// starts, plus the projectile's `offset` (the fireballs); provisional: the
+/// published meaning of the anchor, no such shot is captured.
+pub const RANGED_SHOT_MIDDLE_RATIO: f64 = 0.5;
+/// The actor sound events of a mob whose `minecraft:shooter` names no sound:
+/// as it shoots (the blaze, the ghast and the snow golem), and as the ghast
+/// starts showing its charge. Provisional: the vanilla resource pack defines
+/// both for these mobs, no capture shows them sent.
+pub const MOB_SHOOT_SOUND: &str = "shoot";
+pub const MOB_CHARGE_SOUND: &str = "warn";
+/// The actor sound event of the iron golem as it hits; provisional as
+/// [`MOB_SHOOT_SOUND`].
+pub const MOB_THROW_SOUND: &str = "throw";
+/// A projectile still flying after this many ticks is removed. A fireball
+/// has no gravity, so one that misses never lands. Provisional: when BDS
+/// removes one is not measured.
+pub const PROJECTILE_MAX_FLIGHT_TICKS: u64 = 1200;
+
+// --- The blaze and the iron golem (`mob::ai::{hover, golem}`) ------------------
+
+/// The hovering of the blaze class, all provisional: Java Edition's `Blaze`
+/// (see `mob::ai::hover`).
+pub const BLAZE_HOVER: super::native::HoverClass = super::native::HoverClass {
+    offset: 0.5,
+    offset_spread: 6.891,
+    redraw_ticks: 100,
+    climb: 0.3,
+    gain: 0.3,
+};
+/// A sinking blaze loses this share of its fall each tick; provisional: Java
+/// Edition's `Blaze` keeps 0.6 of it.
+pub const BLAZE_FALL_DRAG: f64 = 0.4;
+/// `behavior.move_towards_target` walks to a random point this many blocks
+/// off on x and z, and on y; provisional: Java Edition's goal.
+pub const MOVE_TOWARDS_TARGET_XZ: i32 = 16;
+pub const MOVE_TOWARDS_TARGET_Y: i32 = 7;
 
 // --- Silverfish (`mob::ai::silverfish`, `mob::life::infested`) ---------------------
 

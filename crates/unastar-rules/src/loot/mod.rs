@@ -107,6 +107,11 @@ pub enum LootCondition {
     KilledByEntity {
         entity_type: String,
     },
+    /// The actor that dealt the last hit itself is of this identifier
+    /// (namespaced): the projectile of a projectile kill, not its shooter.
+    DamagedByEntity {
+        entity_type: String,
+    },
     /// The THIS actor rides an actor of this identifier (namespaced).
     PassengerOfEntity {
         entity_type: String,

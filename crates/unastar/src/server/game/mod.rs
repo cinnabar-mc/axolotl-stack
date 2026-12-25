@@ -27,6 +27,7 @@ pub mod elytra;
 pub(crate) mod explosion;
 mod falling;
 mod flower_pots;
+mod golems;
 pub mod hunger;
 mod inventory;
 pub mod item_use;
@@ -884,12 +885,14 @@ impl GameServer {
                 .after(despawn_dead)
                 .before(tick_block_breaking),
         );
-        // `minecraft:spawn_entity` (egg laying) and ambient sound names.
+        // `minecraft:spawn_entity` (egg laying), ambient sound names,
+        // transformations and `minecraft:trail` (edits chunks).
         ecs.schedule_mut().add_systems(
             (
                 crate::entity::mob::life::spawn_entity::tick_spawn_entity,
                 crate::entity::mob::net::ambient::update_ambient_sound_names,
                 crate::entity::mob::life::transformation::tick_transformations,
+                crate::entity::mob::life::trail::tick_trails,
             )
                 .chain()
                 .in_set(EntityLogicSet)

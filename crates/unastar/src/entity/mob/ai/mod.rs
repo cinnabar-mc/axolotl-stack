@@ -18,7 +18,9 @@ mod eat_block;
 mod flee_sun;
 pub mod fly;
 mod goals;
+mod golem;
 pub mod hop;
+mod hover;
 mod leap;
 mod melee;
 mod nearby;
@@ -57,7 +59,8 @@ use super::components::{
 };
 use super::constants::{
     DEFAULT_JUMP_POWER, DEFAULT_MAX_TURN, ENTITY_PUSH_MIN_DISTANCE, ENTITY_PUSH_REACH,
-    ENTITY_PUSH_STRENGTH, PLAYER_BOX_HEIGHT, PLAYER_BOX_WIDTH, WATER_MOVE_SPEED,
+    ENTITY_PUSH_STRENGTH, MOB_EYE_HEIGHT_RATIO, PLAYER_BOX_HEIGHT, PLAYER_BOX_WIDTH,
+    WATER_MOVE_SPEED,
 };
 use super::state::{AttackTarget, Dead, InLove, MateRequest, Persistent};
 use crate::ecs::TickCounter;
@@ -489,9 +492,18 @@ fn think(
         // A float-navigating mob never paths: its control pushes it at the
         // point its goal wants.
         movement.wanted = None;
-        let flight = states
+        let mut flight = states
             .fly
             .control(f64::from(body.movement), feet, rotation.yaw, velocity);
+        // One that aims at a target faces it, not its motion (unmeasured: no
+        // capture has a flyer with a look goal).
+        if let Some(point) = look.take_point() {
+            let to = point - feet;
+            if to.x != 0.0 || to.z != 0.0 {
+                flight.yaw =
+                    control::rotate_towards(rotation.yaw, control::yaw_toward(to), max_turn);
+            }
+        }
         if let Some(class) = bat
             && roost::settles(world, &class, feet, &mut rng.0)
         {
@@ -534,7 +546,16 @@ fn think(
         velocity,
     );
     // A leap replaces the velocity the travel step made.
-    let velocity = effects.leap.take().unwrap_or(velocity);
+    let mut velocity = effects.leap.take().unwrap_or(velocity);
+    if let Some(class) = &kind.0.native.hover {
+        let eye = feet.y + body.height * MOB_EYE_HEIGHT_RATIO;
+        let above = states
+            .targets
+            .target
+            .and_then(|target| targeting::Candidate::of(world, target))
+            .map(|target| target.eye.y - eye);
+        velocity.y = states.hover.lift(class, above, velocity.y, &mut rng.0);
+    }
     Some(Output {
         yaw,
         head_yaw,
@@ -683,6 +704,18 @@ fn apply(world: &mut World, entity: Entity, output: Output, deferred: &mut Defer
             actor_flags::FACING_TARGET_TO_RANGE_ATTACK,
             facing,
         );
+    }
+    if let Some(charged) = effects.charged {
+        set_flag(&mut world.entity_mut(entity), actor_flags::CHARGED, charged);
+        let sound = world
+            .get::<MobKind>(entity)
+            .and_then(|kind| kind.0.native.sounds.charge);
+        if charged
+            && let Some(sound) = sound
+            && let Some(head) = super::life::anger::head(world, entity)
+        {
+            super::net::sound::queue_synced_sound(world, Some(entity), head, sound, -1);
+        }
     }
     if let Some(target) = effects.shoot {
         deferred.shots.push((entity, target));

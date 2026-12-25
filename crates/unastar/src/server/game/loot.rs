@@ -39,6 +39,9 @@ pub struct LootContext<'a> {
     /// The actor that killed the THIS actor, a projectile's shooter for a
     /// projectile kill (`killed_by_entity`).
     pub killer: Option<ActorType>,
+    /// The actor that dealt the last hit itself: the projectile of a
+    /// projectile kill (`damaged_by_entity`).
+    pub damager: Option<ActorType>,
     /// Level facts for difficulty conditions and gear enchanting; tables
     /// that need them fail to evaluate without.
     pub level: Option<LootLevel>,
@@ -115,6 +118,11 @@ impl unastar_rules::loot::LootContext for LootContext<'_> {
     fn killed_by(&self, entity_type: &str) -> bool {
         self.killer
             .is_some_and(|killer| killer.name() == entity_type)
+    }
+
+    fn damaged_by(&self, entity_type: &str) -> bool {
+        self.damager
+            .is_some_and(|damager| damager.name() == entity_type)
     }
 
     fn difficulty(&self) -> Option<LootDifficulty> {

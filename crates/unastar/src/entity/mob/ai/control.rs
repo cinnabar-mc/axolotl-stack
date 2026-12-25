@@ -209,6 +209,12 @@ impl LookControl {
         self.target = Some((point, yaw_speed));
     }
 
+    /// Take the point a goal looked at this tick (the float control turns the
+    /// whole mob to it).
+    pub fn take_point(&mut self) -> Option<DVec3> {
+        self.target.take().map(|(point, _)| point)
+    }
+
     pub fn tick(&mut self, eye: DVec3, body_yaw: f32, head_yaw: &mut f32) {
         match self.target.take() {
             Some((point, speed)) => {

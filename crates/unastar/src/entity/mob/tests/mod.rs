@@ -11,7 +11,8 @@
 //! replayed against BDS sweeps ([`polar_bear`]), the slime and
 //! magma cube replayed against BDS sweeps ([`slime`]), the enderman's
 //! stare, teleports and carried blocks against BDS sweeps ([`enderman`]),
-//! and
+//! the golems ([`golems`]), the blaze, the ghast and their fireballs
+//! ([`shooters`]), and
 //! shared behaviour checked mob by mob for every spawnable mob that uses it
 //! ([`facets`], [`spawnable_facets`]).
 
@@ -24,12 +25,14 @@ mod doors;
 mod drowned;
 mod enderman;
 mod facets;
+mod golems;
 mod hostile;
 mod interaction;
 mod passive;
 mod polar_bear;
 mod projectiles;
 mod sensors;
+mod shooters;
 mod silverfish;
 mod slime;
 mod spawn;

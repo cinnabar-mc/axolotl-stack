@@ -11,13 +11,15 @@ use bevy_ecs::prelude::*;
 use jolyne::valentine::actor_data_i_ds as ids;
 use jolyne::valentine::actor_flags;
 
-use crate::entity::components::{PhysicsBody, Position};
+use crate::entity::components::{PhysicsBody, Player, Position};
+use crate::entity::definition::components::RawCollisionBox;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::MobKind;
 use crate::entity::mob::ai::set_flag;
 use crate::entity::mob::components::explode::{Explode, Fuse};
 use crate::entity::mob::net::network::MobNetState;
 use crate::entity::mob::state::Dead;
+use crate::entity::projectile::ProjectileFlight;
 use crate::server::game::explosion::{
     Blast, BlastSource, Igniter, PRIMED_TNT, blast_centre, damage_centre, explode, in_water,
 };
@@ -68,12 +70,21 @@ pub(crate) fn explode_actor(world: &mut World, actor: Entity) {
     let at_feet = world
         .get::<MobKind>(actor)
         .is_some_and(|kind| kind.0.native.explodes_at_feet);
-    let (Some(config), Some(feet), Some(body)) = (
+    // A projectile has no physics body, only its collision box.
+    let height = world
+        .get::<PhysicsBody>(actor)
+        .map(|body| body.height)
+        .or_else(|| {
+            Some(f64::from(
+                world.get::<RawCollisionBox>(actor)?.height.max(0.0),
+            ))
+        });
+    let (Some(config), Some(feet), Some(height)) = (
         world
             .get::<Explode>(actor)
             .map(|explode| explode.config.clone()),
         world.get::<Position>(actor).map(|position| position.0),
-        world.get::<PhysicsBody>(actor).copied(),
+        height,
     ) else {
         return;
     };
@@ -95,21 +106,28 @@ pub(crate) fn explode_actor(world: &mut World, actor: Entity) {
         entity: actor,
         feet,
         in_water: in_water(world, feet),
-        igniter: world.get::<Igniter>(actor).map(|igniter| igniter.0),
+        // The player who hit a fireball back answers for its explosion.
+        igniter: world
+            .get::<Igniter>(actor)
+            .map(|igniter| igniter.0)
+            .or_else(|| {
+                let owner = world.get::<ProjectileFlight>(actor)?.owner?;
+                world.get::<Player>(owner).map(|_| owner)
+            }),
     };
     let griefing = rules.mob_griefing;
     let blast = Blast {
         centre: if at_feet {
             feet
         } else {
-            blast_centre(feet, body.height)
+            blast_centre(feet, height)
         },
         // Measured on TNT; a creeper's damage was never captured.
-        damage_centre: damage_centre(feet, body.height),
+        damage_centre: damage_centre(feet, height),
         power: config.power,
         source: Some(source),
         breaks_blocks: config.breaks_blocks && (!config.destroy_affected_by_griefing || griefing),
-        causes_fire: false,
+        causes_fire: config.causes_fire && (!config.fire_affected_by_griefing || griefing),
         max_resistance: config.max_resistance,
         damage_scaling: config.damage_scaling,
         knockback_scaling: config.knockback_scaling,
