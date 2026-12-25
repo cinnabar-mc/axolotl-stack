@@ -569,11 +569,20 @@ So nothing about its owner changes. The hanging is odd, and is BDS's own: the pe
 ## Q23: structures (`locate`)
 
 `/locate structure` asked at y 64 from 81 points, 250 blocks apart, within 1,000 blocks of (0, 0), seed 12345. It named 11 fortresses, 22 bastion remnants, 36 ruined portals of the Nether
-and 15 end cities, up to 1,870 blocks away. Every question with its answer: `crates/unastar/tests/fixtures/bds_1_26_51_seed_12345_structures.json`.
+and 15 end cities, at most 1,575 blocks from where it was asked. Every question with its answer: `crates/unastar/tests/fixtures/bds_1_26_51_seed_12345_structures.json`.
 
 - The answer is a chunk's corner for a fortress ((-480, -864)) and its **middle** for the others ((-1688, -1432) is 8 mod 16 on both axes). The distance is level, cut down to a whole number.
-- **It is not always the nearest one**: for 9, 35, 20 and 44 of the 81 points another of those found was nearer, by up to a few hundred blocks. The list is
+- **It is not always the nearest one**: for 9, 35, 20 and 44 of the 81 points another of those found was nearer, by up to 247, 890, 218 and 506 blocks. The list is
   therefore what the command says, not proof that nothing else stands there.
 - The answer names the place as `is at block -480, (y?), -864 (537 blocks away)`.
 - A structure of another dimension is not looked for: `No valid structure found within a reasonable distance` for a fortress asked for in the Overworld or the End, and
   for a village or a stronghold in the Nether.
+
+## Q23: more generated terrain (for #198)
+
+All with random ticks at 0 and fire not ticking, block states and block entities included, by `dimensions.py terrain` or `regions` and `region_fixture.py`. The same files over whole
+regions lie on the lane machine in `C:/Users/jvigu/bds/runtime-1.26.51/captures/terrain-raw/`, the saved worlds beside that folder.
+
+1. **The Nether, seed 12345, chunks -8..7 x -8..7** (256 chunks): `bds_1_26_51_seed_12345_nether_square.json` holds the 176 that
+   `bds_1_26_51_seed_12345_nether.json` does not; raw `seed_12345_nether_-8_-8_7_7.json` has all 256. No block entity in them and no
+   chunk with a second block layer. One ruined portal stands in it, without a chest, at (28 to 32, 84 to 91, 11 to 16): the one `/locate` names (40, 24), the middle of its chunk. No other structure.

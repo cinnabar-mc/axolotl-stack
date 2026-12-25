@@ -310,26 +310,46 @@ TERRAIN = {
 }
 
 
-def terrain(args: argparse.Namespace) -> None:
-    """The Nether and the End BDS generates at the seed, saved."""
-    with Session('terrain', args.out, snapshot=True, level_type='DEFAULT') as s:
-        s.cmd(*QUIET, 'gamerule dofiretick false')
-        areas = [(dimension, *area) for dimension, areas in TERRAIN.items() for area in areas]
-        for area in areas:
+def generate(s: Session, areas: list[tuple[str, int, int, int, int]], at_once: int = 5) -> None:
+    """Have BDS generate and save rectangles of chunks (dimension, x0, z0, x1, z1;
+    both ends in), a few ticking areas at a time."""
+    strips = []
+    for dimension, x0, z0, x1, z1 in areas:
+        deep = 100 // (x1 - x0 + 1)
+        strips += [(dimension, x0, z, x1, min(z + deep - 1, z1)) for z in range(z0, z1 + 1, deep)]
+    for first in range(0, len(strips), at_once):
+        batch = strips[first:first + at_once]
+        for area in batch:
             s.load_chunks(*area)
-        for dimension, x0, z0, x1, z1 in areas:
+        for dimension, x0, z0, x1, z1 in batch:
             s.await_loaded(dimension, [(x * 16, z * 16) for x in range(x0, x1 + 1) for z in range(z0, z1 + 1)], 400)
         # BDS saves a chunk for certain only once a block in it changed: its
         # top layer, set to glass and back (the Nether's is all bedrock at
         # y 127, the End's air at y 255).
-        for dimension, x0, z0, x1, z1 in areas:
+        for dimension, x0, z0, x1, z1 in batch:
             y, block = {'nether': (127, 'bedrock'), 'the_end': (255, 'air')}[dimension]
             s.cmd(*(f'{IN[dimension]}fill {x0 * 16} {y} {z0 * 16} {x1 * 16 + 15} {y} {z1 * 16 + 15} {name}'
                     for name in ('glass', block)))
-        s.await_loaded('nether', [(0, 0)])
+        s.await_loaded(batch[0][0], [(batch[0][1] * 16, batch[0][2] * 16)])
         s.cmd('tickingarea remove_all', 'execute in nether run tickingarea remove_all',
               'execute in the_end run tickingarea remove_all')
-        time.sleep(30)
+        time.sleep(3)
+
+
+def terrain(args: argparse.Namespace) -> None:
+    """The Nether and the End BDS generates at the seed, saved."""
+    with Session('terrain', args.out, snapshot=True, level_type='DEFAULT') as s:
+        s.cmd(*QUIET, 'gamerule dofiretick false')
+        generate(s, [(dimension, *area) for dimension, areas in TERRAIN.items() for area in areas], at_once=10)
+        time.sleep(27)
+
+
+def regions(args: argparse.Namespace) -> None:
+    """Chosen rectangles of chunks at any seed, saved for `region_fixture.py`."""
+    with Session('regions', args.out, world_from=args.world, snapshot=True, level_type='DEFAULT', level_seed=args.seed) as s:
+        s.cmd(*QUIET, 'gamerule dofiretick false')
+        generate(s, args.region)
+        time.sleep(20)
 
 
 # What a frame test builds, relative to the frame's bottom left inner cell,
@@ -2088,7 +2108,7 @@ def lights(args: argparse.Namespace) -> None:
                 s.order(PLAYER, 'use-on 8 -61 8 1')
                 time.sleep(1.5)
                 print(label, number, 'portal blocks', portals(), flush=True)
-        for label, lines in (('lightning', ['summon lightning_bolt 8 -60 8']), ('soul-fire', ['setblock 8 -60 8 soul_fire']),
+        for label, lines in (('lightning', ['difficulty hard', 'summon lightning_bolt 8 -60 8']), ('soul-fire', ['setblock 8 -60 8 soul_fire']),
                              ('dispensed-charge', ['fill 8 -60 9 8 -60 9 stone', 'setblock 8 -60 7 dispenser ["facing_direction"=3]',
                                                    'replaceitem block 8 -60 7 slot.container 0 fire_charge', 'setblock 7 -60 7 redstone_block']),
                              ('beside-lava', ['setblock 8 -60 8 flowing_lava'])):
@@ -2267,15 +2287,87 @@ def caps(args: argparse.Namespace) -> None:
             time.sleep(1)
 
 
+def fortress(args: argparse.Namespace) -> None:
+    """What spawns in a fortress (Q18), seen by a player in a glass cell on its
+    bricks: three minutes left alone, then with every mob removed each 20 s.
+    Read by `fortress-table`, which looks up the block under each one."""
+    import saved_world
+
+    x, z = args.at
+    with Session('fortress-world', args.out, snapshot=True, difficulty='normal', level_type='DEFAULT') as s:
+        s.cmd(*QUIET)
+        s.load('nether', x, z, 4)
+        time.sleep(2)
+        out = s.out
+    world = saved_world.SavedWorld(out / 'world')
+    names = {}
+    for bx in range(x - 40, x + 41):
+        for bz in range(z - 40, z + 41):
+            for y in range(40, 100):
+                names[bx, y, bz] = world.block(1, bx, y, bz)[0]
+    floor = {at for at, name in names.items() if name == 'minecraft:nether_brick' and all(
+        names.get((at[0], at[1] + up_, at[2])) == 'minecraft:air' for up_ in (1, 2))}
+    if not floor:
+        raise SystemExit('no brick floor here')
+    stand = max(floor, key=lambda at: sum((at[0] + dx, at[1], at[2] + dz) in floor for dx in range(-24, 25) for dz in range(-24, 25)))
+    print('floor blocks', len(floor), 'standing on', stand, flush=True)
+    x, y, z = stand[0], stand[1] + 1, stand[2]
+    with Session('fortress', None, world_from=out / 'world', snapshot=True, difficulty='normal', gamemode='creative', level_type='DEFAULT') as s:
+        s.cmd('gamerule domobspawning false', 'gamerule commandblockoutput false', 'gamerule dofiretick false', 'gamerule domobloot false',
+              'gamerule mobgriefing false', 'execute in nether run tickingarea remove_all')
+        s.join(PLAYER)
+        s.order(PLAYER, 'subchunks 0 0 0 0 1')
+        s.cmd(f'execute as {PLAYER} in nether run tp @s {x}.5 {y} {z}.5')
+        time.sleep(6)
+        s.cmd(f'execute in nether run fill {x - 1} {y} {z - 1} {x + 1} {y + 2} {z + 1} glass',
+              f'execute in nether run fill {x} {y} {z} {x} {y + 1} {z} air', f'execute as {PLAYER} in nether run tp @s {x}.5 {y} {z}.5')
+        s.cmd('kill @e[type=!player]')
+        time.sleep(3)
+        s.mark('left-alone')
+        s.cmd('gamerule domobspawning true')
+        time.sleep(180)
+        for _ in range(10):
+            s.mark('kill')
+            s.cmd('gamerule domobspawning false', 'kill @e[type=!player]')
+            time.sleep(1.5)
+            s.cmd('kill @e[type=!player]')
+            time.sleep(1)
+            s.mark('spawn')
+            s.cmd('gamerule domobspawning true')
+            time.sleep(17)
+        s.mark('end')
+
+
+def fortress_table(args: argparse.Namespace) -> None:
+    """Prints what a `fortress` capture saw appear, by the block under it."""
+    import collections
+
+    import saved_world
+
+    world = saved_world.SavedWorld(args.capture / 'world')
+    label, counts = None, {}
+    for _, _, _, name, fields in packets(args.capture / PLAYER, '--name', 'Text,AddActor'):
+        if name == 'Text':
+            label = match[1] if (match := MARK.search(fields)) else label
+        elif label in ('left-alone', 'spawn'):
+            kind = re.search(r'actor_type: "minecraft:(\w+)"', fields)[1]
+            x, y, z = (math.floor(float(value)) for value in
+                       re.search(r'position: Vec3 \{ x: ([^,]+), y: ([^,]+), z: ([^ ]+) \}', fields).groups())
+            under = next((block for down in range(1, 4) if (block := world.block(1, x, y - down, z)[0][10:]) != 'air'), 'air')
+            counts.setdefault(label, collections.Counter())[kind, under] += 1
+    for label, counter in counts.items():
+        print(label, *(f'{kind} on {under}: {count}' for (kind, under), count in counter.most_common()), sep='\n   ')
+
+
 def locate(args: argparse.Namespace) -> None:
     """Where /locate finds structures and biomes of the Nether and the End
-    from a grid of points within 1,000 blocks, and across dimensions (Q23).
+    from a grid of points, and across dimensions (Q23).
     `locate_fixture.py` reads the answers."""
     with Session('locate', args.out, level_type='DEFAULT') as s:
         for dimension, names in () if args.what == 'others' else (('nether', ['fortress', 'bastion_remnant', 'ruined_portal']), ('the_end', ['end_city'])):
             for name in names:
-                for x in range(-1000, 1001, 250):
-                    for z in range(-1000, 1001, 250):
+                for x in range(-args.reach, args.reach + 1, args.step):
+                    for z in range(-args.reach, args.reach + 1, args.step):
                         line = s.ask(f'execute in {dimension} positioned {x} 64 {z} run locate structure {name}', r'nearest|ould not|ERROR|No ').string
                 print(dimension, name, '|', line.split('] ', 1)[-1], flush=True)
         for line in ('locate structure fortress', 'execute in nether run locate structure village', 'execute in the_end run locate structure fortress',
@@ -2601,17 +2693,22 @@ def exchange(args: argparse.Namespace) -> None:
     flush()
 
 
+def chunk_region(text: str) -> tuple[str, int, int, int, int]:
+    dimension, corners = text.split(':')
+    return dimension, *map(int, corners.split(','))
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest='command', required=True)
-    for name, run in {'travel': travel, 'answers': answers, 'terrain': terrain, 'frames': frames,
+    for name, run in {'travel': travel, 'answers': answers, 'terrain': terrain, 'regions': regions, 'frames': frames,
                       'travellers': travellers, 'pillars': pillars,
                       'links': links, 'kept': kept, 'builds': builds, 'forced': forced, 'places': places,
                       'waits': waits, 'bubbles': bubbles, 'stasis': stasis, 'pearl-chunk': pearl_chunk, 'pearl': pearl,
                       'rules': rules, 'water': water,
                       'elsewhere': elsewhere, 'spawning': spawning, 'end': end, 'dragon': dragon, 'perch': perch, 'crystals': crystals, 'crystal-loss': crystal_loss, 'dragon-far': dragon_far, 'egg': egg, 'breeze': breeze,
                       'fight-record': fight_record, 'respawn': respawn, 'gateway': gateway, 'shulker': shulker,
-                      'compass': compass, 'lights': lights, 'buckets': buckets, 'piglins': piglins, 'filters': filters, 'caps': caps, 'locate': locate, 'beds': beds, 'deaths': deaths, 'idle': idle}.items():
+                      'compass': compass, 'lights': lights, 'buckets': buckets, 'piglins': piglins, 'filters': filters, 'caps': caps, 'fortress': fortress, 'locate': locate, 'beds': beds, 'deaths': deaths, 'idle': idle}.items():
         command = commands.add_parser(name, help=run.__doc__)
         command.add_argument('--out', type=Path)
         if run is builds:
@@ -2626,8 +2723,16 @@ def main() -> int:
             command.add_argument('--wait', type=float, default=8, help='seconds from the last crystal to the stop')
         if run in (end, dragon):
             command.add_argument('--old', action='store_true', help='a client that skips refused sub-chunks')
+        if run is fortress:
+            command.add_argument('--at', type=lambda text: tuple(map(int, text.split(','))), default=(64, 816), help='X,Z of the fortress')
         if run is locate:
             command.add_argument('--what', choices=['all', 'others'], default='all')
+            command.add_argument('--reach', type=int, default=1000)
+            command.add_argument('--step', type=int, default=250)
+        if run is regions:
+            command.add_argument('--seed', default=SEED)
+            command.add_argument('--world', type=Path, help='a saved world to go on from')
+            command.add_argument('--region', type=chunk_region, action='append', required=True, help='DIMENSION:X0,Z0,X1,Z1 in chunks')
         if run is egg:
             command.add_argument('--what', choices=['ground', 'high'], default='ground')
         if run is perch:
@@ -2648,6 +2753,9 @@ def main() -> int:
     command = commands.add_parser('kept-table', help=kept_table.__doc__)
     command.add_argument('capture', type=Path)
     command.set_defaults(run=kept_table)
+    command = commands.add_parser('fortress-table', help=fortress_table.__doc__)
+    command.add_argument('capture', type=Path)
+    command.set_defaults(run=fortress_table)
     command = commands.add_parser('exchange', help=exchange.__doc__)
     command.add_argument('capture', type=Path)
     command.add_argument('--mark', help='only these marks (comma separated)')
