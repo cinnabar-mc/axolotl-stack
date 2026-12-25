@@ -7474,6 +7474,29 @@
     }
    ]
   },
+  "mob_cadence": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "mobs/cadence.json",
+     "rows": 107,
+     "sha256": "4529b3f30fb3268822ba134614a73619c516d95f47adf30becc8d7a9c36a35fb"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at d0cad0fd5981cd64e757a3df76f37cbdb50ba7f2",
+   "method": "every actor let go 40 blocks up, 20, 40 and 60 blocks from a still creative player, and pushed a little every tick; of its position updates but the first and those that change its ground contact: the ticks each says it stands for, with the least and the greatest distance from the eye to the place it tells, and how many there were",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "cadence-20261225T172908Z",
+     "items": 107
+    },
+    {
+     "dir": "cadence-20261225T172942Z",
+     "items": 107
+    }
+   ]
+  },
   "mob_census": {
    "bds_version": "1.26.51",
    "files": [
@@ -7510,6 +7533,52 @@
     {
      "dir": "spoils-20261225T111444Z",
      "items": 107
+    }
+   ]
+  },
+  "mob_draws": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "mobs/draws.json",
+     "rows": 55,
+     "sha256": "561575feb8133ca9531b75cf66aede83044cee49004738fcc71fe7a13afce796"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at d0cad0fd5981cd64e757a3df76f37cbdb50ba7f2",
+   "method": "each kind whose spawn draws something, 250 a session, saved within 80 ticks: how many came with each value of a tag that was not the same for all, with each word of `definitions` (added and taken groups), each item in a slot; of an attribute the counts by base value, or where there are more than 30 the least, each tenth and the greatest",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "records_many-20261225T172257Z",
+     "items": 55
+    },
+    {
+     "dir": "records_many-20261225T172423Z",
+     "items": 55
+    }
+   ]
+  },
+  "mob_records": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "mobs/records.json",
+     "rows": 242,
+     "sha256": "f1878aab69cb6a4ae38ec6bab18e29806fd39138c9f7ec6362b3f170c2b7daad"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at d0cad0fd5981cd64e757a3df76f37cbdb50ba7f2",
+   "method": "the actor records BDS saved, tag by tag with its NBT type: every actor /summon makes, as it comes, by its birth event and named, 158 ticks old, and some that hold, wear or remember something, 40 to 60 ticks old. `Attributes` is {name: [Base, Current, DefaultMax, DefaultMin, Max, Min, the rest]}, all floats. `common` is what most living ones share; `is` differs from it, `lacks` is not there, `varies` was another in the second session",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "records-20261225T172231Z",
+     "items": 242
+    },
+    {
+     "dir": "records-20261225T172244Z",
+     "items": 242
     }
    ]
   },
@@ -9025,133 +9094,6 @@
     }
    ]
   },
-  "technical_tnt_race": {
-   "bds_version": "1.26.51",
-   "files": [
-    {
-     "path": "technical/tnt_race.json",
-     "rows": 4,
-     "sha256": "9f18e6582fdad2fbd1d97357f466bbded8bfb422c625c9ef2b9db6f9528a7d68"
-    }
-   ],
-   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 99a2c3ffbeb958a4162b40752c40c566c5054a76",
-   "method": "TNT beside a block of redstone or a lever turned on by script, broken by a client in survival or creative at nearly the same time: how many ticks after the power its block was gone, and what was there then (tnt_race.js)",
-   "source": "bds_sweep",
-   "sweeps": [
-    {
-     "dir": "tnt_race-20261225T151314Z",
-     "items": 4
-    },
-    {
-     "dir": "tnt_race-20261225T151732Z",
-     "items": 4
-    }
-   ]
-  },
-  "technical_village_bounds": {
-   "bds_version": "1.26.51",
-   "files": [
-    {
-     "path": "technical/village_bounds.json",
-     "rows": 8,
-     "sha256": "3cf451a15bcc5e4f55df6ce770a2745e97f25f645d4fc6b4ac4cb324d9f2699e"
-    }
-   ],
-   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 67e0edd075b68ca57317e0ed643fd339ec37b5fe",
-   "method": "a village of one or two beds, and 1,000 ticks later one more bed with a villager of its own so many blocks east of the first: the villages BDS saved, their bounds and claimed beds as blocks from the head of the first bed; one list a session",
-   "source": "bds_sweep",
-   "sweeps": [
-    {
-     "dir": "village_bounds_0-20261225T144314Z",
-     "items": 8
-    },
-    {
-     "dir": "village_bounds_1-20261225T154332Z",
-     "items": 8
-    },
-    {
-     "dir": "village_bounds_2-20261225T154545Z",
-     "items": 8
-    },
-    {
-     "dir": "village_bounds_3-20261225T154757Z",
-     "items": 8
-    }
-   ]
-  },
-  "technical_village_children": {
-   "bds_version": "1.26.51",
-   "files": [
-    {
-     "path": "technical/village_children.json",
-     "rows": 4,
-     "sha256": "8523dfea3205484eb483732357aef0521e1619cb10a011f31ef3e71162a73832"
-    }
-   ],
-   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 21698bf782bcff58af67667f2b050a2173511ada",
-   "method": "two villagers without a trade in a pen, 12 loaves each at 100, a village of their own; the ticks at which one more child was there and what every villager carried at 4,000, one entry a session (the first session looked every 200 ticks, the second every 10)",
-   "source": "bds_sweep",
-   "sweeps": [
-    {
-     "dir": "village_children-20261225T162222Z",
-     "items": 4
-    }
-   ]
-  },
-  "technical_village_records": {
-   "bds_version": "1.26.51",
-   "files": [
-    {
-     "path": "technical/village_records.json",
-     "rows": 5,
-     "sha256": "74f79b4d7608c354de6bb63a32f1ea70bf3ba69c29e100a00c4e684655d0f6f7"
-    }
-   ],
-   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 67e0edd075b68ca57317e0ed643fd339ec37b5fe",
-   "method": "the INFO, DWELLERS, PLAYERS and POI records of every village in the world BDS saved at the end of three sessions (village_life.py), without the types of their tags and without their keys, which the scripts did not keep",
-   "source": "bds_sweep",
-   "sweeps": [
-    {
-     "dir": "village_bounds_0-20261225T144314Z",
-     "items": 2
-    },
-    {
-     "dir": "village_players_0-20261225T152130Z",
-     "items": 1
-    },
-    {
-     "dir": "village_children-20261225T155009Z",
-     "items": 2
-    }
-   ]
-  },
-  "technical_village_standings": {
-   "bds_version": "1.26.51",
-   "files": [
-    {
-     "path": "technical/village_standings.json",
-     "rows": 16,
-     "sha256": "3a143b17782ceb4973df162809b198ef80af62511c9200116834c34733562017"
-    }
-   ],
-   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 67e0edd075b68ca57317e0ed643fd339ec37b5fe",
-   "method": "a player each does one thing to a villager, child or golem of its own; its standing (S of the PLAYERS record) in the village as BDS saved it, one value a session, that long after the first blow, null where the village has no entry for it",
-   "source": "bds_sweep",
-   "sweeps": [
-    {
-     "dir": "village_players_0-20261225T152130Z",
-     "items": 16
-    },
-    {
-     "dir": "village_players_1-20261225T152316Z",
-     "items": 16
-    },
-    {
-     "dir": "village_players_2-20261225T152514Z",
-     "items": 16
-    }
-   ]
-  },
   "technical_nan_pitch": {
    "bds_version": "1.26.51",
    "files": [
@@ -9265,6 +9207,33 @@
     {
      "dir": "village_children-20261225T165041Z",
      "items": 4
+    }
+   ]
+  },
+  "technical_village_records": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "technical/village_records.json",
+     "rows": 5,
+     "sha256": "74f79b4d7608c354de6bb63a32f1ea70bf3ba69c29e100a00c4e684655d0f6f7"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 67e0edd075b68ca57317e0ed643fd339ec37b5fe",
+   "method": "the INFO, DWELLERS, PLAYERS and POI records of every village in the world BDS saved at the end of three sessions (village_life.py), without the types of their tags and without their keys, which the scripts did not keep",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "village_bounds_0-20261225T144314Z",
+     "items": 2
+    },
+    {
+     "dir": "village_players_0-20261225T152130Z",
+     "items": 1
+    },
+    {
+     "dir": "village_children-20261225T155009Z",
+     "items": 2
     }
    ]
   },

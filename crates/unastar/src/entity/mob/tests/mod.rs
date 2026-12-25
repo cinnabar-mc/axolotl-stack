@@ -37,7 +37,8 @@
 //! ([`wanderer`]), pillager patrols ([`patrols`]), raids ([`raids`]), the
 //! ravager ([`ravager`]), the guardians ([`guardian`]), the nautiluses ([`nautilus`]), the NPC ([`npc`]),
 //! what mobs take and hold while it changes hands ([`items_kept`]), every mob against
-//! the census of BDS ([`measured_census`]), and
+//! the census of BDS ([`measured_census`]) and its saved records
+//! ([`measured_records`]), and
 //! shared behaviour checked mob by mob for every spawnable mob that uses it
 //! ([`facets`], [`spawnable_facets`], [`wild_facets`], [`shore_facets`],
 //! [`pack_facets`], [`mob_facets`], [`shared_facets`], [`row_facets`]), and cushions
@@ -82,6 +83,7 @@ mod items_kept;
 mod leads;
 mod loose;
 mod measured_census;
+mod measured_records;
 mod mob_facets;
 mod nautilus;
 mod nether;

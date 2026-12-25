@@ -8,12 +8,12 @@ use super::constants::{
     BAT_FLIGHT_VERTICAL_FACTOR, BAT_REST_CHANCE, BAT_WAKE_RANGE, BEAM_TICKS, BLAZE_FALL_DRAG,
     BLAZE_HOVER, CAT_FALL_DAMAGE_MULTIPLIER, CHICKEN_FALL_DAMAGE_MULTIPLIER,
     CRAWLER_EYE_HEIGHT_RATIO, DEFAULT_AMBIENT_SOUND_INTERVAL, ELDER_BEAM_TICKS,
-    FOX_SAFE_FALL_BONUS, GHAST_AMBIENT_SOUND_INTERVAL, GOAT_HORNS, HUSK_ARMOUR_POINTS,
-    MAGMA_CUBE_FALL_DAMAGE_MULTIPLIER, MAGMA_CUBE_JUMP_PER_SIZE, MOB_ATTACK_SOUND,
-    MOB_CHARGE_SOUND, MOB_EYE_HEIGHT_RATIO, MOB_SHOOT_SOUND, MOB_THROW_SOUND,
-    NO_FALL_DAMAGE_MULTIPLIER, PARROT_DANCE, SPLIT_MAX_CHILDREN, SPLIT_MIN_CHILDREN,
-    VEX_ARRIVAL_SLOWDOWN, VEX_PUSH_SCALE, VEX_WANDER_CHANCE, VEX_WANDER_SPEED, VEX_WANDER_XZ,
-    VEX_WANDER_Y, WING_FLAP_VERTICAL_DRAG, WITCH_MAGIC_DAMAGE_SHARE,
+    FOX_SAFE_FALL_BONUS, GHAST_AMBIENT_SOUND_INTERVAL, GOAT_HORNS, HORSE_FALL_SHARE,
+    HORSE_SAFE_FALL_BONUS, HUSK_ARMOUR_POINTS, MAGMA_CUBE_FALL_DAMAGE_MULTIPLIER,
+    MAGMA_CUBE_JUMP_PER_SIZE, MOB_ATTACK_SOUND, MOB_CHARGE_SOUND, MOB_EYE_HEIGHT_RATIO,
+    MOB_SHOOT_SOUND, MOB_THROW_SOUND, NO_FALL_DAMAGE_MULTIPLIER, PARROT_DANCE, SPLIT_MAX_CHILDREN,
+    SPLIT_MIN_CHILDREN, VEX_ARRIVAL_SLOWDOWN, VEX_PUSH_SCALE, VEX_WANDER_CHANCE, VEX_WANDER_SPEED,
+    VEX_WANDER_XZ, VEX_WANDER_Y, WING_FLAP_VERTICAL_DRAG, WITCH_MAGIC_DAMAGE_SHARE,
     ZOMBIE_KNOCKBACK_RESISTANCE_BONUS,
 };
 
@@ -107,6 +107,10 @@ pub struct NativeTraits {
     /// (`mob::combat::fall`): two for the fox, which comes down from nearly
     /// five after every pounce (Minecraft Wiki; not measured).
     pub safe_fall_bonus: f64,
+    /// The share of a fall's damage the class takes, beside its
+    /// `FALL_DAMAGE_MULTIPLIER` actor data (which says 1): half for horses
+    /// and llamas.
+    pub fall_share: f64,
     /// The witch class: it takes this share of magic damage, and its summon
     /// carries the `USING_ITEM` actor data (0 until it drinks).
     pub witch: Option<WitchClass>,
@@ -373,10 +377,13 @@ impl NativeTraits {
         let puffs = matches!(actor_type, ActorType::Pufferfish);
         let wither = matches!(actor_type, ActorType::Wither);
         let poses = matches!(actor_type, ActorType::Panda);
+        let soft_landing = rears || matches!(actor_type, ActorType::Llama | ActorType::TraderLlama);
         let safe_fall_bonus = match actor_type {
             ActorType::Fox => FOX_SAFE_FALL_BONUS,
+            _ if soft_landing => HORSE_SAFE_FALL_BONUS,
             _ => 0.0,
         };
+        let fall_share = if soft_landing { HORSE_FALL_SHARE } else { 1.0 };
         let slime = match actor_type {
             ActorType::Slime => Some(SLIME_CLASS),
             ActorType::MagmaCube => Some(SlimeClass {
@@ -421,6 +428,7 @@ impl NativeTraits {
                 wither,
                 poses,
                 safe_fall_bonus,
+                fall_share,
                 witch,
                 throws_target,
                 guardian,
@@ -480,6 +488,7 @@ impl NativeTraits {
                 wither,
                 poses,
                 safe_fall_bonus,
+                fall_share,
                 witch,
                 throws_target,
                 guardian,

@@ -394,6 +394,13 @@ pub const LAST_HIT_BY_PLAYER_TICKS: u64 = 100;
 pub const FALL_SAFE_DISTANCE: f64 = 3.0;
 /// ... and this much farther for a fox (Minecraft Wiki: five blocks in all).
 pub const FOX_SAFE_FALL_BONUS: f64 = 2.0;
+/// ... and this much farther for a horse, donkey, mule, llama and the undead
+/// horses, which then lose only [`HORSE_FALL_SHARE`] of the rest (BDS 1.26.51:
+/// 0, 1, 8 and 9 from 4, 8, 23 and 24 blocks, where a cow loses 1, 5, 19 and
+/// 21; `measured/mobs/census.json`).
+pub const HORSE_SAFE_FALL_BONUS: f64 = 3.0;
+/// The share of a fall's damage they take.
+pub const HORSE_FALL_SHARE: f64 = 0.5;
 /// The landing block is the one this far below the feet.
 pub const FALL_LANDING_PROBE: f64 = 0.2;
 /// Fall damage above this plays `fall.big`, else `fall.small`.
