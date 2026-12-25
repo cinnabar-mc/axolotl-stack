@@ -1,7 +1,7 @@
 """What does each server make of the villages the other one saved? (Session M13, "A world of ours in BDS", and the way back.)
 
     python tools/bds-sweep/village_world.py make SERVER_EXE FOLDER [--minutes 21]    our server makes the world, no BDS
-    python tools/bds-sweep/village_world.py native FOLDER [--minutes 21]             BDS makes the same one, called `native`
+    python tools/bds-sweep/village_world.py native FOLDER [--minutes 21] [--steps]   BDS makes the same one, called `native`; with --steps `native-steps`, and copies of it after each step
     python tools/bds-sweep/village_world.py bds FOLDER COPY [--ticks 200] [--of WORLD] [--patch WHAT ...]    BDS plays a copy of it (or of WORLD), called COPY
     python tools/bds-sweep/village_world.py ours SERVER_EXE FOLDER COPY              our server plays that copy again
     python tools/bds-sweep/village_world.py dump WORLD                               every `VILLAGE_` record and every villager, golem and cat, a leaf a line
@@ -182,21 +182,41 @@ def make(exe: Path, folder: Path, minutes: float) -> None:
     print('made', folder / 'worlds' / LEVEL)
 
 
-def native(folder: Path, minutes: float) -> None:
+def native(folder: Path, minutes: float, steps: bool) -> None:
     import bds_runtime
-    world = bds_runtime.SERVER / 'worlds' / NATIVE
+    name = f'{NATIVE}-steps' if steps else NATIVE
+    world = bds_runtime.SERVER / 'worlds' / name
+
+    def keep(step: str) -> None:
+        """The world as it is now: BDS writes everything out and holds still while it is copied."""
+        if not steps:
+            return
+        server.drain()
+        server.say('save hold')
+        for _ in range(40):
+            server.say('save query', pause=0.5)
+            if server.wait_for(r'ready to be copied', 0.5):
+                break
+        else:
+            raise RuntimeError('BDS did not hold its world')
+        shutil.rmtree(folder / 'worlds' / f'{name}-{step}', ignore_errors=True)
+        shutil.copytree(world, folder / 'worlds' / f'{name}-{step}')
+        server.say('save resume')
+        time.sleep(1)
+
     shutil.rmtree(world, ignore_errors=True)
     try:
-        with bds_runtime.Bds(properties(NATIVE), folder / f'{NATIVE}.log', endstone=False) as bds:
-            settle(Theirs(bds), bds_runtime.ADDR, folder / f'{NATIVE}-client.log', ground(NATIVE), minutes)
-        shutil.rmtree(folder / 'worlds' / NATIVE, ignore_errors=True)
-        shutil.copytree(world, folder / 'worlds' / NATIVE)
+        with bds_runtime.Bds(properties(name), folder / f'{name}.log', endstone=False) as bds:
+            server = Theirs(bds)
+            settle(server, bds_runtime.ADDR, folder / f'{name}-client.log', ground(NATIVE), minutes, keep)
+        shutil.rmtree(folder / 'worlds' / name, ignore_errors=True)
+        shutil.copytree(world, folder / 'worlds' / name)
     finally:
         shutil.rmtree(world, ignore_errors=True)
-    print('made', folder / 'worlds' / NATIVE)
+    print('made', folder / 'worlds' / name)
 
 
-def settle(server: Ours | Theirs, address: str, log: Path, y: int, minutes: float) -> None:
+def settle(server: Ours | Theirs, address: str, log: Path, y: int, minutes: float, keep=lambda step: None) -> None:
     """Both villages, the trades and the blows, and then a player between them for so many minutes."""
     player = client(address, log)
     try:
@@ -205,8 +225,8 @@ def settle(server: Ours | Theirs, address: str, log: Path, y: int, minutes: floa
         # `domobspawning` stays on: without it no golem and no cat comes, on BDS as on ours. Peaceful keeps the monsters away.
         server.say(f'op {PLAYER}', 'gamerule doweathercycle false', 'time set 0', f'gamemode survival {PLAYER}', f'tp {PLAYER} -8.5 {y} -2.5')
         time.sleep(8)
-        # The fletcher alone first, so that it takes this table.
-        server.say(*bed(-14, y, -9), f'setblock 4 {y} -8 {JOBS[0]}', villager('v0', -12, -6))
+        # The fletcher alone first, so that it takes this table. Everybody stands between the beds and the tables: on BDS a villager beside its bed found none 16 blocks away.
+        server.say(*bed(-14, y, -9), f'setblock 4 {y} -8 {JOBS[0]}', villager('v0', -4, -6))
         present(server, 'v0')
         server.say(order('select 4'))
         # Until it has its work: a villager without any opens no screen.
@@ -218,6 +238,7 @@ def settle(server: Ours | Theirs, address: str, log: Path, y: int, minutes: floa
             server.say(f'tp {PLAYER} @e[name=v0]', order('interact-named v0'))
             time.sleep(2)
             server.say(order('close-inventory'))
+        keep('1-one-villager')
         server.say(*[f'replaceitem entity {PLAYER} slot.inventory {n} stick 64' for n in range(4)], f'tp {PLAYER} @e[name=v0]')
         time.sleep(2)
         # Eight trades, one a click: BDS refuses two at once, and so does ours. A trade is worth 2 and the second tier begins at 10.
@@ -233,16 +254,21 @@ def settle(server: Ours | Theirs, address: str, log: Path, y: int, minutes: floa
         print('the trades were answered', answers, flush=True)
         if answers.count('Success') < 6:
             raise RuntimeError('too few trades for the second tier')
+        keep('2-after-the-trades')
+        time.sleep(5)
+        keep('3-five-seconds-later')
         for n in range(1, 20):
             server.say(*bed(-14 + 3 * (n % 5), y, -9 + 2 * (n // 5)))
         for n in range(1, 10):
-            server.say(f'setblock {4 + 2 * (n % 5)} {y} {-8 + 6 * (n // 5)} {JOBS[n]}', villager(f'v{n}', -13 + 3 * (n % 5), 1 + 2 * (n // 5)))
+            server.say(f'setblock {4 + 2 * (n % 5)} {y} {-8 + 6 * (n // 5)} {JOBS[n]}', villager(f'v{n}', -4 + n % 5, 1 + 2 * (n // 5)))
         server.say(f'setblock 0 {y} 6 bell')
         time.sleep(3)
         present(server, *[f'v{n}' for n in range(10)])
-        for _ in range(3):
+        keep('4-ten-villagers')
+        for blow in range(3):
             server.say(f'tp {PLAYER} @e[name=v5]', order('attack-named v5'))
             time.sleep(2)
+            keep(f'5-blow-{blow + 1}')
         # The second village: seen once from near, then from between.
         server.say(f'tp {PLAYER} {FAR}.5 {y} 6.5')
         time.sleep(8)
@@ -470,13 +496,14 @@ def main() -> None:
     parser.add_argument('what', nargs='+')
     parser.add_argument('--minutes', type=float, default=21)
     parser.add_argument('--ticks', type=int, default=200)
+    parser.add_argument('--steps', action='store_true')
     parser.add_argument('--of', default=LEVEL)
     parser.add_argument('--patch', nargs='*', default=[])
     args = parser.parse_args()
     if args.command == 'make':
         make(Path(args.what[0]).resolve(), Path(args.what[1]).resolve(), args.minutes)
     elif args.command == 'native':
-        native(Path(args.what[0]).resolve(), args.minutes)
+        native(Path(args.what[0]).resolve(), args.minutes, args.steps)
     elif args.command == 'bds':
         bds(Path(args.what[0]).resolve(), args.what[1], args.ticks, args.of, args.patch)
     elif args.command == 'ours':

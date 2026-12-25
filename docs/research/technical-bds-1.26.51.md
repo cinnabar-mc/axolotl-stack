@@ -401,6 +401,8 @@ villages a couple with 2 beds of its own had a child too: free beds count for th
 - **It fades by 1 towards 0**: a bad one at `BDTime`, a good one at `GDTime`. `BDTime` is then set 12,000 ticks ahead, `GDTime` 120,000: ten minutes and a hundred.
 - **A villager the village takes in for the first time gives every player it knows 5** (`first_founding_reward` of the villager's `minecraft:dweller`): the child born in the third row, and the ten without a home above, which brought our player from -1 to 10.
 - **10 is the most**: whatever changes a standing cuts it there. The least is -30.
+- Step by step in a village BDS made itself [`village_world.py native --steps`: its saved record after each step]: one villager settles, no entry for the player beside it; eight trades that take the villager to its second tier, 1; nine more villagers, 10 (45 more, cut at 10); a blow, 9; two more, 8 (one of them fell into the hurt time or the copy).
+- The times of a new village are 0 until its first dweller is counted, then 12,000 and 120,000 ticks ahead. `HasResupplied` is 1 in a villager once it has worked, `Riches`, `IsInRaid` and `ReactToBell` were 0 throughout.
 
 **The trade screen** [`trading`: a fletcher and one customer, twice; `screens` holds every `UpdateTrade` whole, `answers` every
 answer to a request]:
