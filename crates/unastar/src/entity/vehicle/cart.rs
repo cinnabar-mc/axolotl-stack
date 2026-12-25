@@ -434,6 +434,12 @@ fn sense(world: &mut World, cart: Entity, rail: Option<RailKind>) {
     let Some(sensor) = world.get::<RailSensor>(cart).cloned() else {
         return;
     };
+    let ticks = match rail {
+        Some(RailKind::Activator { on: true }) => sensor.ticks_command_on_activate,
+        Some(RailKind::Activator { on: false }) => sensor.ticks_command_on_deactivate,
+        _ => false,
+    };
+    crate::server::game::operator_blocks::minecart::on_rail(world, cart, ticks);
     let (event, eject) = match rail {
         Some(RailKind::Activator { on: true }) => (&sensor.on_activate, sensor.eject_on_activate),
         Some(RailKind::Activator { on: false }) => {
