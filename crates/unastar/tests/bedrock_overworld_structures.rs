@@ -140,7 +140,8 @@ fn the_chests_of_strongholds_are_those_of_bds() {
             for (x, y, z, table, loot_seed) in &stronghold.chests {
                 chests += 1;
                 let chunk = world.chunk(*x, *z);
-                let entity = (chunk.block_entities()).find(|one| one.position() == [*x, *y, *z]);
+                let entity =
+                    (chunk.block_entities().iter()).find(|one| one.position() == [*x, *y, *z]);
                 let Some(entity) = entity else {
                     wrong.push((stronghold.seed, *x, *y, *z, "no chest".to_owned()));
                     continue;
