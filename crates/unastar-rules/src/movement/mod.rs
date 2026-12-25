@@ -194,6 +194,22 @@ impl Aabb {
         (0..3).all(|axis| self.min[axis] < other.max[axis] && self.max[axis] > other.min[axis])
     }
 
+    /// The box with its top `height` over its bottom.
+    fn with_height(mut self, height: f32) -> Self {
+        self.max[1] = self.min[1] + height;
+        self
+    }
+
+    /// Whether the box is in `block` by more than collisions bridge
+    /// ([`EPSILON`]) on every axis, so that they ignore it: worked out from the
+    /// same differences as [`Aabb::clip`]. Shrinking the box instead rounds
+    /// away an overlap of one `f32` step from 16 up.
+    fn is_in(&self, block: &Aabb) -> bool {
+        (0..3).all(|axis| {
+            self.max[axis] - block.min[axis] > EPSILON && block.max[axis] - self.min[axis] > EPSILON
+        })
+    }
+
     /// The blocks the box covers, inclusive.
     pub fn block_range(&self) -> ([i32; 3], [i32; 3]) {
         (
@@ -509,6 +525,9 @@ pub struct Body {
     /// The sneak key is let go but there is no room to stand: the body keeps
     /// the sneaking box and the sneak's slow move ([`update_state`]).
     pub crouched: bool,
+    /// The body's box does not fit where it is, but a low one does: it is
+    /// simulated as low as a swimmer ([`Body::fit`]).
+    pub crawling: bool,
     /// The move vector is slowed as a sneak's this tick: sneaking, or let
     /// go of the sneak in this input ([`update_state`]).
     pub sneak_slowed: bool,
@@ -559,6 +578,7 @@ impl Body {
             sprinting: false,
             sneaking: false,
             crouched: false,
+            crawling: false,
             sneak_slowed: false,
             sprint_ready: false,
             sprint_tap: 0,
@@ -607,7 +627,7 @@ impl Body {
     }
 
     pub fn pose(&self) -> Pose {
-        if self.swimming || self.gliding {
+        if self.swimming || self.gliding || self.crawling {
             Pose::Low
         } else if self.sneaking || self.crouched {
             Pose::Sneaking
@@ -640,48 +660,89 @@ impl Body {
         !blocks_in(terrain, (min, max), |block| !block.confirmed())
     }
 
-    /// The box the body would have standing up where it is, less the
-    /// collision tolerance on every side ([`EPSILON`]: `random_248`, a box
-    /// touching a top slab's side stands up).
+    /// The box the body would have standing up where it is.
     fn standing_box(&self) -> Aabb {
-        let mut bb = self.aabb();
-        bb.max[1] = bb.min[1] + Pose::Standing.height();
-        bb.inflate([-EPSILON; 3])
+        self.aabb().with_height(Pose::Standing.height())
     }
 
-    /// Moves a body that was put somewhere (a client's position taken, a
-    /// teleport, another pose) out of the blocks it is barely in, through the
-    /// face it is least deep into. Collisions ignore a block the box is in by
-    /// more than [`EPSILON`], while the wire's rounding, and whoever takes a
-    /// client's position, put it in by up to [`slack`]: without this the body
-    /// would fall through that floor or walk through that wall. A body deeper
-    /// in a block stays where it is.
-    fn settle(&mut self, terrain: &impl Terrain) {
-        if self
-            .swept
+    /// Whether the box the last move left is still the body's: neither its
+    /// feet nor its pose changed since.
+    fn has_box(&self) -> bool {
+        self.swept
             .is_some_and(|(_, feet, pose)| feet == self.feet && pose == self.pose())
-        {
-            return;
-        }
-        let start = self.aabb();
+    }
+
+    /// Rebuilds the box at the feet, moved by `push`, and out of the blocks
+    /// that puts it barely in, through the face it is least deep into. A body
+    /// that was put somewhere (a client's position taken, a teleport) is in
+    /// one by up to [`slack`]; and one that changes its pose has its box
+    /// rebuilt from the rounded feet, as on BDS (`flat_sneak` and 46 others),
+    /// where a box carried far from the origin is not [`WIDTH`] wide to the
+    /// last digit any more. Collisions ignore a block the box is in
+    /// ([`Aabb::is_in`]): the body would fall through that floor or walk
+    /// through that wall. A body deeper in a block stays where it is.
+    fn rebuild_box(&mut self, terrain: &impl Terrain, push: [f32; 3]) {
+        let start = Aabb::from_feet(self.feet, WIDTH, self.pose().height()).offset(push);
+        // How far the rebuilt sides are from those the body had here.
+        let drift = match self.swept {
+            Some((was, feet, _)) if feet == self.feet => [0, 2]
+                .map(|axis| {
+                    let low = (start.min[axis] - was.min[axis]).abs();
+                    low.max((start.max[axis] - was.max[axis]).abs())
+                })
+                .into_iter()
+                .fold(0.0, f32::max),
+            _ => 0.0,
+        };
         let mut bb = start;
         let mut blocks = collisions(terrain, &start);
         body_boxes(self, terrain, &start, &mut blocks);
         for block in blocks {
-            if !block.intersects(&bb.inflate([-EPSILON; 3])) {
+            if !bb.is_in(&block) {
                 continue;
             }
             let (axis, by) = way_out(&bb, &block, [0, 1, 2]);
-            // Twice the slack: what a check in `f32` lets through.
-            if by.abs() <= 2.0 * slack(block.max[axis]) {
+            // Twice what [`slack`] allows at most: from x 65,536 on one `f32`
+            // step (0.0078) is more than that, and rounds into it.
+            if by.abs() <= 2.0 * authority::TINY + drift {
                 let mut out = [0.0; 3];
                 out[axis] = by;
                 bb = bb.offset(out);
             }
         }
-        if bb != start {
+        if bb != start || push != [0.0; 3] {
             self.feet = bb.feet();
-            self.swept = Some((bb, self.feet, self.pose()));
+        }
+        self.swept = Some((bb, self.feet, self.pose()));
+    }
+
+    /// Settles the body where it is, moved by `push`: its box
+    /// ([`Body::rebuild_box`]) if something changed since its last move, then
+    /// whether it crawls. Every change of place or pose comes through here
+    /// before the body moves.
+    fn fit(&mut self, terrain: &impl Terrain, push: [f32; 3]) {
+        if push != [0.0; 3] || !self.has_box() {
+            self.rebuild_box(terrain, push);
+        }
+        let now = self.aabb();
+        self.crawling = false;
+        if self.pose() == Pose::Low {
+            return;
+        }
+        // Low, as a swimmer, while the box is in a block a low one would clear:
+        // in a gap a client was trusted into, or that the body swam or glided
+        // into, or under a block just put there. Collisions would ignore that
+        // block. Asked block by block, for another one can be in the gap; and a
+        // low box barely in the roof still clears it.
+        let bb = now.with_height(self.pose().height());
+        let low = now
+            .with_height(Pose::Low.height())
+            .inflate([-2.0 * authority::TINY; 3]);
+        self.crawling = collisions(terrain, &bb)
+            .iter()
+            .any(|b| bb.is_in(b) && !low.is_in(b));
+        if !self.has_box() {
+            self.rebuild_box(terrain, [0.0; 3]);
         }
     }
 
@@ -913,13 +974,13 @@ fn room_to_stand(body: &Body, terrain: &impl Terrain) -> (bool, [f32; 3]) {
     let standing = body.standing_box();
     let blocking: Vec<Aabb> = collisions(terrain, &standing)
         .into_iter()
-        .filter(|b| b.intersects(&standing))
+        .filter(|b| standing.is_in(b))
         .collect();
     if blocking.is_empty() {
         return (true, [0.0; 3]);
     }
     let narrow = standing.inflate([-STAND_PUSH, 0.0, -STAND_PUSH]);
-    if blocking.iter().any(|b| b.intersects(&narrow)) {
+    if blocking.iter().any(|b| narrow.is_in(b)) {
         return (false, [0.0; 3]);
     }
     let bb = Aabb::from_feet(body.feet, WIDTH, Pose::Standing.height());
@@ -959,19 +1020,15 @@ pub fn slack(v: f32) -> f32 {
 /// Move the body one tick.
 pub fn step(body: &mut Body, controls: &Controls, terrain: &impl Terrain) -> Changes {
     let mut changes = Changes::default();
-    body.settle(terrain);
+    body.fit(terrain, [0.0; 3]);
     let surroundings = Surroundings::of(body, controls, terrain);
     update_state(body, controls, surroundings, &mut changes);
     let push = surroundings.stand_push;
-    if push != [0.0; 3] {
-        // Standing up out of a block moves the standing box (rebuilt at the
-        // feet) out to its face, and stops the body on that axis after this
-        // move (`ceil_push_*`: the move is the push and the sneak's, and the
-        // next input walks from rest).
-        let bb = Aabb::from_feet(body.feet, WIDTH, Pose::Standing.height()).offset(push);
-        body.feet = bb.feet();
-        body.swept = Some((bb, body.feet, body.pose()));
-    }
+    // Standing up out of a block moves the standing box (rebuilt at the feet)
+    // out to its face, and stops the body on that axis after this move
+    // (`ceil_push_*`: the move is the push and the sneak's, and the next input
+    // walks from rest).
+    body.fit(terrain, push);
     if !terrain.loaded(&body.aabb().inflate([1.0, 1.0, 1.0])) {
         body.velocity = [0.0; 3];
         changes.frozen = true;
@@ -985,6 +1042,7 @@ pub fn step(body: &mut Body, controls: &Controls, terrain: &impl Terrain) -> Cha
     if body.gliding && (body.on_ground || body.in_water) {
         body.gliding = false;
         changes.stopped_gliding = true;
+        body.fit(terrain, [0.0; 3]);
     }
     let y = body.feet[1];
     let mut swims = None;
