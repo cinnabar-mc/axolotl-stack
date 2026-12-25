@@ -17,11 +17,12 @@ use zuri_nbt::{NBTTag, tag};
 
 use super::{Fields, MAX_NAME_CHARS, OperatorBlock, Refusal, at, bounded};
 use crate::command::exec::structure::{self, Contents, MAX_SIZE, Placement, Turn};
-use crate::registry::block::StateValue;
+use crate::registry::block::{BlockId, StateValue};
 use crate::server::game::block_actors::{byte, header, int, long, string};
 use crate::server::game::types::BlockRegistryResource;
 use crate::server::game::{block_actors, blocks};
 use crate::world::block_entity::BlockEntity;
+use crate::world::ecs::BlockChanged;
 
 const ACTOR_ID: &str = "StructureBlock";
 /// How far from its block a structure may start along each axis (ours: the
@@ -295,6 +296,36 @@ impl StructureBlock {
             out.insert(name.to_owned(), value);
         }
         block_actors::write(world, pos, tag::Compound(out))
+    }
+}
+
+/// Observer: a structure block that is put down as `data` and has no actor becomes one
+/// that saves, as BDS 1.26.51 makes it (`measured/pistons/pistons_blocks.json`). `data`
+/// is the state its item and `/setblock` name.
+pub(super) fn watch_new(
+    changed: On<BlockChanged>,
+    blocks: Option<Res<BlockRegistryResource>>,
+    mut commands: Commands,
+) {
+    let (event, Some(blocks)) = (changed.event(), blocks) else {
+        return;
+    };
+    let is_one = |state: u32| blocks.0.block_id(state) == Some(BlockId::STRUCTURE_BLOCK);
+    if !is_one(event.new_block) || is_one(event.old_block) {
+        return;
+    }
+    let (pos, state) = (event.block_pos, event.new_block);
+    let block = blocks.0.get_by_runtime_id(state);
+    let saves = block
+        .filter(|block| block.state_value(state, MODE) == Some(StateValue::Str("data")))
+        .and_then(|block| block.with_state_value(state, MODE, StateValue::Str("save")));
+    if let Some(saves) = saves {
+        commands.queue(move |world: &mut World| {
+            let still = blocks::block_at(world, (pos.x, pos.y, pos.z)) == Some(state);
+            if still && block_actors::read(world, pos).is_none() {
+                blocks::write_block(world, pos, saves, false);
+            }
+        });
     }
 }
 

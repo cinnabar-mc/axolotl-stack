@@ -24,10 +24,12 @@
 //!   (`mob::life::dancing`) stop then ([`playing`]).
 //! - A hopper puts a disc in, from above or a side, and the one below takes it
 //!   once it has ended: disc 11 after 1,442 ticks, until when a comparator reads
-//!   it (`technical/order_rest.json`, `jukebox`; `hoppers.json`).
+//!   it (`technical/order_rest.json`, `jukebox`; `hoppers.json`). A playing jukebox
+//!   gives power 15 to every side (Minecraft Wiki, "Jukebox"), which locks that
+//!   hopper: 1,440 ticks of playing and two until it is free fit the recording.
 //!
-//! Not measured: what a comparator reads for each disc ([`SIGNALS`]), and that a
-//! playing jukebox gives power 15 to every side (Minecraft Wiki, "Jukebox").
+//! Not measured: what a comparator reads for each disc ([`playing`]) and the power
+//! itself.
 //!
 //! The disc state lives in the jukebox's block actor in the chunk, as BDS
 //! saves it, so it persists; [`Jukeboxes`] keeps the live state of the
@@ -503,7 +505,7 @@ pub fn tick_jukeboxes(world: &mut World) {
             continue;
         };
         jukebox.ticks_playing += 1;
-        jukebox.finished = length(record.item_id()).is_none_or(|ticks| jukebox.ticks_playing > ticks);
+        jukebox.finished = length(record.item_id()).is_none_or(|ticks| jukebox.ticks_playing >= ticks);
         if jukebox.finished || jukebox.ticks_playing.is_multiple_of(SAVE_TICKS) {
             saved.push((pos, jukebox.clone()));
         }

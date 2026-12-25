@@ -212,7 +212,8 @@ fn bad_edits_are_refused() {
     assert!(structures(&mut bench).is_empty());
     assert_eq!(
         bench.state(HERE, "structure_block_type"),
-        Some(StateValue::Str("data"))
+        Some(StateValue::Str("save")),
+        "as BDS makes a new one"
     );
     bench.mode(GameMode::Creative);
     assert_eq!(answer(&mut bench, &packet), Ok(()));

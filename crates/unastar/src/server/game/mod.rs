@@ -1122,8 +1122,11 @@ impl GameServer {
                 .after(containers::end_tick),
         );
         // Jukeboxes: ticks playing and the actor data changed last tick.
-        ecs.schedule_mut()
-            .add_systems(jukebox::tick_jukeboxes.in_set(EntityLogicSet));
+        ecs.schedule_mut().add_systems(
+            jukebox::tick_jukeboxes
+                .in_set(EntityLogicSet)
+                .before(redstone::decide),
+        );
         // Mobs dancing to them, and allays healing.
         ecs.schedule_mut().add_systems(
             (

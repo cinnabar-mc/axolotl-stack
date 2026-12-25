@@ -1,6 +1,6 @@
 //! Which jukeboxes play, how long each disc does and what a comparator reads.
 //!
-//! BDS says nothing when a disc ends (see the parent module), but a hopper takes
+//! BDS says nothing when a disc ends (see the parent module), but a hopper gets
 //! disc 11 a second after its length (`technical/order_rest.json`): every disc
 //! ends a second after its length here. The lengths are the Minecraft Wiki's, to
 //! the second, and so are the readings; no data BDS ships has them.

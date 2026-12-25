@@ -361,6 +361,7 @@ pub(super) fn install(world: &mut World) {
     world.init_resource::<StructureBlocks>();
     world.add_observer(register_chunk);
     world.add_observer(forget_replaced);
+    world.add_observer(structure_block::watch_new);
 }
 
 /// Repeating command blocks of a chunk that just loaded go on.
