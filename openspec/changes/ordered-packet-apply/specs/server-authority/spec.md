@@ -21,7 +21,7 @@
 - **THEN** the packet is in the client packet log and no component or resource other than the log has changed
 
 ### Requirement: Inbound packets are bounded per session and per tick
-Each joined session SHALL have its own inbound queue of 512 packets. The tick loop MUST route at most 64 packets per session per tick, in arrival order, and MUST defer the rest to later ticks, never drop them. Sessions MUST be visited latest joiner first on every tick, the order of the player pass. A network task whose own queue is full MUST send `Disconnect` (`Kicked`, "Too many packets.") and close only its own connection.
+Each joined session SHALL have its own inbound queue of 512 packets. The tick loop MUST route at most 64 packets per session per tick, in arrival order, and MUST defer the rest to later ticks, never drop them. Sessions MUST be visited latest joiner first on every tick, the order of the player pass. A session whose queue is full MUST stop reading until a tick makes room. A client that has sent over 512 packets more than 64 per 50 ms of real time MUST be sent `Disconnect` (`Kicked`, "Too many packets.").
 
 #### Scenario: Burst over the per-tick budget
 - **WHEN** one session delivers 70 packets before a tick
@@ -29,17 +29,21 @@ Each joined session SHALL have its own inbound queue of 512 packets. The tick lo
 
 #### Scenario: Each session has its own budget and queue
 - **WHEN** one session's queue is full and another session sends a packet
-- **THEN** only the full session's network task closes its connection, and the other session's packet is routed
+- **THEN** only the full session waits, and the other session's packet is routed
 
 #### Scenario: Rotating first session
 - **WHEN** two sessions both have queued packets on consecutive ticks
 - **THEN** the first session does not rotate: the one that joined last is routed first on each of those ticks
 
 #### Scenario: Flooding client
-- **WHEN** a client sends more packets than its queue holds before the tick loop drains it
-- **THEN** the server logs `Inbound packet queue full; closing noisy connection` and the client receives a `Disconnect` with reason `Kicked` and message "Too many packets."
+- **WHEN** a client sends 700 packets at once
+- **THEN** the server logs `Too many inbound packets; closing noisy connection` and the client receives a `Disconnect` with reason `Kicked` and message "Too many packets."
 
-Evidence: crates/unastar/src/network/inbound.rs (`INBOUND_PACKETS_PER_SESSION`, `MAX_PACKETS_PER_SESSION_PER_TICK`, `InboundQueues::drain_tick`, tests `a_burst_over_the_tick_budget_is_deferred_in_order_not_dropped`, `each_session_gets_its_own_budget`, `a_full_queue_belongs_to_the_flooding_session_only`), crates/unastar/src/network/mod.rs (`run_network_loop`, `FLOOD_DISCONNECT_MESSAGE`), crates/unastar/tests/flood_loopback.rs (`a_flooding_client_is_disconnected_with_a_reason`)
+#### Scenario: Slow server
+- **WHEN** the tick loop stands still for a minute while a client sends 3 packets every 50 ms
+- **THEN** the client is not a flooder: its session stops reading once 512 packets wait, and they are routed in order when the ticks come back
+
+Evidence: crates/unastar/src/network/inbound.rs (`INBOUND_PACKETS_PER_SESSION`, `MAX_PACKETS_PER_SESSION_PER_TICK`, `InboundQueues::drain_tick`, `InboundGate::receive`, `FloodGauge`), crates/unastar/src/network/inbound/tests.rs (`a_burst_over_the_tick_budget_is_deferred_in_order_not_dropped`, `each_session_gets_its_own_budget`, `a_full_queue_holds_back_its_own_session_only`, `a_slow_tick_holds_an_honest_client_back_without_a_flood`, `a_flood_is_judged_by_the_clock`), crates/unastar/src/network/tests.rs (`a_flood_of_packets_is_refused_with_a_reason`), crates/unastar/tests/flood_loopback.rs (`a_flooding_client_is_disconnected_with_a_reason`)
 
 ## ADDED Requirements
 
