@@ -39,7 +39,7 @@ use tokio::sync::mpsc::Receiver;
 use crate::entity::components::{EffectType, GameMode, HeldSlot, MainInventory};
 use crate::registry::BlockRegistry;
 use crate::server::config::BlockBreaking;
-use crate::server::game::test_support::tick_until_loaded;
+use crate::server::game::test_support::{tick_until_loaded, tick_until_viewed};
 use crate::server::game::{GameServer, PlayerSpawnData, ServerConfig};
 use crate::world::rules::{GameRule, GameRules};
 
@@ -58,6 +58,13 @@ const OBSERVER_SESSION: u64 = 8;
 const FEET: DVec3 = DVec3::new(0.5, -60.0, 0.5);
 /// Where `breaking-2.txt`'s second player stands: 3 blocks west, facing east.
 const OBSERVER_FEET: DVec3 = DVec3::new(-2.5, -60.0, 0.5);
+/// A block of each column the scenarios touch.
+const AROUND: [IVec3; 4] = [
+    IVec3::new(-1, -61, -1),
+    IVec3::new(-1, -61, 1),
+    IVec3::new(1, -61, -1),
+    IVec3::new(1, -61, 1),
+];
 
 /// A capture record: who sent it (the client, or the server to the player
 /// or to the observer), the client tick of the latest input, when it was
@@ -275,8 +282,7 @@ impl Harness {
             rx,
             observer_rx: None,
         };
-        let around = [(-1, -1), (-1, 1), (1, -1), (1, 1)].map(|(x, z)| IVec3::new(x, -61, z));
-        tick_until_loaded(&mut h.server, &around, GameServer::tick);
+        tick_until_loaded(&mut h.server, &AROUND, GameServer::tick);
         *h.world().get_mut::<GameMode>(player).unwrap() = GameMode::Survival;
         for x in -4..=4 {
             for z in -4..=4 {
@@ -312,6 +318,7 @@ impl Harness {
             .expect("valid observer spawn");
         *self.world().get_mut::<GameMode>(observer).unwrap() = GameMode::Survival;
         self.observer_rx = Some(rx);
+        tick_until_viewed(&mut self.server, observer, &AROUND, GameServer::tick);
         for _ in 0..10 {
             self.tick();
         }
