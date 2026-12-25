@@ -223,6 +223,8 @@ export const scenarios = {
       }
       if (t % 40 === 0) c.note('left over', less(count(c), c.credit));
       if (t === LAST + 20) NAMES.filter((name) => attempt(() => c.player(name))).forEach((name) => c.order(name, 'close-inventory'));
+      // The last whole send of the slots a script cannot read (technical_wire.py left).
+      if (t === LAST + 34) NAMES.filter((name) => attempt(() => c.player(name))).forEach((name) => c.order(name, 'resync'));
       if (t === LAST + 40) {
         c.note('left over before the holders are broken', less(count(c), c.credit));
         found(c, HOLDERS).forEach(({ x, y, z }) => c.run(`setblock ${x} ${y} ${z} air destroy`, false));
