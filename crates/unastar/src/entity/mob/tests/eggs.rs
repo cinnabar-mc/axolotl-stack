@@ -10,7 +10,7 @@ use rand::rngs::StdRng;
 
 use super::facets::{Arena, SURFACE, block};
 use super::rabbit::field;
-use crate::entity::components::{GameMode, Position, Velocity};
+use crate::entity::components::{GameMode, OnGround, Position};
 use crate::entity::mob::components::{Home, RandomStrollGoal, StompTurtleEggGoal};
 use crate::entity::mob::life::ageing::BabyAge;
 use crate::entity::mob::*;
@@ -171,9 +171,8 @@ fn frog_spawn_hatches_into_tadpoles() {
 fn stood_on(a: &mut Arena, actor: Entity, ticks: u32) -> Option<&'static str> {
     let feet = on_nest(a);
     for _ in 0..ticks {
-        let world = a.world();
-        world.get_mut::<Position>(actor).unwrap().0 = feet;
-        world.get_mut::<Velocity>(actor).unwrap().0 = DVec3::ZERO;
+        // Its fall stays: a body at rest in the air is not on the ground.
+        a.world().get_mut::<Position>(actor).unwrap().0 = feet;
         a.ticks(1);
         clutch(a)?;
     }
@@ -195,6 +194,7 @@ fn mobs_trample_eggs_but_turtles_do_not() {
         let mob = a.adult(treader, feet);
         a.world().entity_mut(mob).remove::<ai::MobBrain>();
         let left = stood_on(&mut a, mob, 2_000);
+        assert!(a.world().get::<OnGround>(mob).unwrap().0, "{treader}");
         let expected = survives.then_some("four_egg");
         assert_eq!(left, expected, "{treader}, griefing {griefing}");
     }

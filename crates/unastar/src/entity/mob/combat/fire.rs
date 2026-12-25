@@ -26,6 +26,7 @@ use jolyne::valentine::actor_flags;
 use unastar_data::actor_components::body::ActorDamageCause;
 
 use super::{Hit, fire_immune, hurt_mob};
+use crate::dimension;
 use crate::ecs::resources::TickCounter;
 use crate::entity::components::{PhysicsBody, Position};
 use crate::entity::definition::flags::ActorFlags;
@@ -34,7 +35,6 @@ use crate::entity::mob::components::{BurnsInDaylightConfig, KnockbackPower};
 use crate::entity::mob::constants::{
     DAYLIGHT_BURN_BLOCKER, DAYLIGHT_BURN_CHECK_TICKS, DAYLIGHT_BURN_LIGHT_HEIGHT,
     DAYLIGHT_BURN_MAX_SKY_DARKEN, DAYLIGHT_BURN_MIN_BRIGHTNESS, DAYLIGHT_BURN_TICKS,
-    OVERWORLD_BRIGHTNESS_RAMP,
 };
 use crate::entity::mob::gear::{GearSlot, MobEquipment};
 use crate::entity::mob::state::Dead;
@@ -170,7 +170,8 @@ pub fn burn_in_daylight(
     mut due: Local<Vec<(Entity, Option<GearSlot>, Aabb)>>,
 ) {
     let now = world.resource::<TickCounter>().current;
-    if !now.is_multiple_of(DAYLIGHT_BURN_CHECK_TICKS) {
+    // Light of blocks is no daylight: without a sky nothing burns.
+    if !now.is_multiple_of(DAYLIGHT_BURN_CHECK_TICKS) || !dimension::rules(world).sky {
         return;
     }
     let darken = clock::sky_darken(world);
@@ -230,17 +231,17 @@ fn touches_block(world: &World, aabb: Aabb, block: u32) -> bool {
 fn sees_daylight(world: &World, aabb: Aabb, darken: u8) -> bool {
     let feet = aabb.min.with_x((aabb.min.x + aabb.max.x) / 2.0);
     let feet = feet.with_z((aabb.min.z + aabb.max.z) / 2.0);
+    let top = aabb.max.y.round() as i32;
+    let column = feet.floor().as_ivec3();
+    if column_height(world, column.x, column.z).is_some_and(|height| top < height) {
+        return false;
+    }
     let height = aabb.max.y - aabb.min.y;
     let light_pos = (feet + glam::DVec3::Y * height * DAYLIGHT_BURN_LIGHT_HEIGHT)
         .floor()
         .as_ivec3();
     let light = light::brightness_with_darken(world, light_pos, darken);
-    if OVERWORLD_BRIGHTNESS_RAMP[usize::from(light.min(15))] <= DAYLIGHT_BURN_MIN_BRIGHTNESS {
-        return false;
-    }
-    let top = aabb.max.y.round() as i32;
-    let column = feet.floor().as_ivec3();
-    column_height(world, column.x, column.z).is_none_or(|height| top >= height)
+    dimension::rules(world).brightness_of(light) > DAYLIGHT_BURN_MIN_BRIGHTNESS
 }
 
 /// The height map of the column at `x`, `z` (the lowest y with open sky);

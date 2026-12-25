@@ -110,7 +110,7 @@ Evidence: crates/unastar/src/config/mod.rs (`ServerConfigFile::default`), crates
 Evidence: crates/unastar/src/world/mod.rs (`WorldBounds::contains`, `contains_block`), crates/unastar/src/world/generator/pipeline.rs (`ChunkPipeline::generate_within`), crates/unastar/src/world/ecs/manager.rs (`generate_chunk`, test `inline_generation_is_air_outside_world_bounds`), crates/unastar/src/world/ecs/generation_worker.rs (`run_worker`, test `pool_generates_air_outside_world_bounds`), crates/unastar/src/config/tests.rs (`world_bounds_contain_their_inclusive_chunk_ranges`, `strict_world_variants_still_load_valid_options`), crates/unastar/unastar.toml (`[world.bounds]` comments)
 
 ### Requirement: Storage and player settings reach the runtime
-`world.storage_provider`, `world.blazedb_cache_chunks` (default 4096), `world.dimension` (default 0), `world.generation_threads` (default 0) and the `[players]` keys `data_dir` (default `playerdata`), `leveldb_enabled`, `save_on_disconnect` and `save_previous_position` (each default `true`) SHALL reach the runtime unchanged. What each one does is specified in `world-storage`.
+`world.storage_provider`, `world.blazedb_cache_chunks` (default 4096), `world.dimension` (default 0), `world.generation_threads` (default 0) and the `[players]` keys `data_dir` (default `playerdata`), `leveldb_enabled`, `save_on_disconnect` (ignored) and `save_previous_position` (each default `true`) SHALL reach the runtime unchanged. What each one does is specified in `world-storage`.
 
 #### Scenario: Non-default storage
 - **WHEN** a config sets `storage_provider = 'blaze_db'`, `blazedb_cache_chunks = 73`, `data_dir = 'custom-playerdata'` and the three player flags to `false`

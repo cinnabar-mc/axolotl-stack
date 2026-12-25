@@ -53,6 +53,8 @@ use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::MobKind;
 use crate::entity::mob::combat::{Hit, HurtTimer};
 use crate::entity::{EntityRandom, PLAYER_EYE_HEIGHT, spawn_item_drop};
+use crate::server::game::sculk::catalyst;
+use crate::server::game::vibration::{GameEvent, by_actor};
 use crate::world::rules::GameRules;
 
 /// What killed a player.
@@ -62,6 +64,8 @@ pub struct DeathCause {
     pub attacker: Option<Entity>,
     /// Blocks fallen, for a landing.
     pub fall_distance: Option<f64>,
+    /// A bed or a respawn anchor exploded.
+    pub by_bed: bool,
 }
 
 /// A death message: its translation key and parameters.
@@ -106,6 +110,7 @@ pub(super) fn die(world: &mut World, player: Entity, cause: DeathCause) {
         *fall = PlayerFall::default();
     }
     super::hurt::send_player_event(world, player, EnumsActorEvent::Death);
+    by_actor(world, player, GameEvent::EntityDie);
 
     let message = death_message(world, player, cause);
     if let Some(session) = world.get::<PlayerSession>(player) {
@@ -127,10 +132,10 @@ pub(super) fn die(world: &mut World, player: Entity, cause: DeathCause) {
     }
     super::actor_data::died(world, player);
     super::sleep::player_died(world, player);
-    crate::entity::projectile::pearl::forget_thrower(world, player);
     // With `doImmediateRespawn` on BDS still waits for the client's answer
     // (its client skips the screen): BDS 1.26.51 `respawn.txt` capture.
     respawn::open_respawn_screen(world, player);
+    super::spread::prepare(world, player);
 }
 
 /// What the death of a player says while the hit that sets this is dealt
@@ -193,6 +198,9 @@ fn cause_key(cause: DeathCause) -> &'static str {
         ActorDamageCause::FireTick => "death.attack.onFire",
         ActorDamageCause::Lava => "death.attack.lava",
         ActorDamageCause::Drowning => "death.attack.drown",
+        // For an anchor too (BDS 1.26.51,
+        // `docs/research/dimensions-bds-1.26.51.md`, Q9).
+        ActorDamageCause::BlockExplosion if cause.by_bed => "death.attack.explosion.by.bed",
         ActorDamageCause::BlockExplosion | ActorDamageCause::EntityExplosion => {
             "death.attack.explosion"
         }
@@ -244,7 +252,7 @@ pub(crate) fn actor_name(world: &World, actor: Entity) -> String {
 }
 
 /// Send the death message to every player's chat.
-fn broadcast_death_message(world: &mut World, message: &DeathMessage) {
+fn broadcast_death_message(world: &World, message: &DeathMessage) {
     let packet = McpePacket::from(TextPacket {
         localize: true,
         body: TextPacketBody::MessageAndParams(TextPacketPayloadMessageAndParams {
@@ -260,10 +268,7 @@ fn broadcast_death_message(world: &mut World, message: &DeathMessage) {
         platform_id: "".into(),
         filtered_message: None,
     });
-    let mut sessions = world.query_filtered::<&PlayerSession, With<Player>>();
-    for session in sessions.iter(world) {
-        let _ = session.send(packet.clone());
-    }
+    crate::dimension::broadcast(world, &packet);
 }
 
 /// Scatter every item `player` carries at its feet, drop its experience and
@@ -312,11 +317,12 @@ fn drop_everything(world: &mut World, player: Entity) {
         };
         match evaluate_num(&expr, &mut ctx) {
             Ok(amount) => {
-                crate::entity::xp_orb::spawn_experience(
-                    world,
-                    feet,
-                    amount.round().max(0.0) as u32,
-                );
+                let amount = amount.round().max(0.0) as u32;
+                // A sculk catalyst near the player takes it.
+                match catalyst::near(world, feet) {
+                    Some(block) => catalyst::feed(world, block, feet, amount),
+                    None => crate::entity::xp_orb::spawn_experience(world, feet, amount),
+                }
             }
             Err(error) => warn!(%error, "Player experience reward cannot be evaluated"),
         }

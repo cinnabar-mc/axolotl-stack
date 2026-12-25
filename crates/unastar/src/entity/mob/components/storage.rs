@@ -20,8 +20,10 @@ use crate::entity::definition::flags::register_flag;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::definition::{ComponentError, ComponentKindsBuilder, DefinitionError};
 use crate::entity::mob::MobKind;
+use crate::entity::mob::ai::set_flag;
 use crate::entity::mob::gear::inventory::MobInventory;
 use crate::entity::spawn_item_drop;
+use crate::entity::vehicle::container_data;
 use crate::item::ItemStack;
 
 /// Why an inventory or its equipment slots cannot be compiled.
@@ -165,9 +167,11 @@ pub fn register_component_kinds(
             // The command block minecart shows its command block's.
             let (container_type, size) = entity
                 .get::<MobKind>()
-                .and_then(|kind| crate::entity::vehicle::container_data(kind.0.actor_type))
+                .and_then(|kind| container_data(kind.0.actor_type))
                 .unwrap_or((config.screen.wire_type(), config.size as i32));
             show_container(entity, container_type, size);
+            // On BDS 1.26.51's villager and panda summons, not on the piglin's.
+            set_flag(entity, actor_flags::CONTAINER_IS_PRIVATE, config.private);
             show_slots_per_strength(entity, config.per_strength);
         },
         |entity| {

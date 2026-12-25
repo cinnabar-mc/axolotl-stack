@@ -7,7 +7,8 @@
 //!   horseman would be on foot within seconds (provisional).
 //! - `minecraft:behavior.player_ride_tamed`: the driver's keys move the mount
 //!   (`mob::mounts::steer`): ahead and back, to both sides, and a jump that
-//!   was charged. The mount turns with the driver's view at once.
+//!   was charged. The mount turns with the driver's view at once. A mount that
+//!   floats is driven by `super::soar` instead.
 //!
 //! A mount with `minecraft:free_camera_controlled` (the nautilus under water)
 //! goes where its driver looks, up and down too, by its underwater speed.
@@ -90,11 +91,12 @@ impl Drive {
         let left = DVec3::new(along.z, 0.0, -along.x);
         let (sin, cos) = f64::from(dive.pitch).to_radians().sin_cos();
         let ahead = if self.ahead < 0.0 {
-            self.ahead * dive.config.backwards
+            self.ahead * f64::from(dive.config.backwards)
         } else {
             self.ahead
         };
-        (along * cos - DVec3::Y * sin) * ahead + left * (self.strafe * dive.config.strafe)
+        (along * cos - DVec3::Y * sin) * ahead
+            + left * (self.strafe * f64::from(dive.config.strafe))
     }
 
     /// The mount's velocity after this tick's keys.
@@ -207,6 +209,9 @@ impl GoalContext<'_> {
             return;
         };
         self.nav.stop(self.movement);
+        if self.soar_tick(player, view) {
+            return;
+        }
         let (strafe, ahead) = keys(self.world, player, self.tick);
         let jump = self.charged_jump(player);
         let dive = self.config::<FreeCameraControlled>().map(|&config| Dive {

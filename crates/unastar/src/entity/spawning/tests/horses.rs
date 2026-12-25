@@ -75,6 +75,9 @@ fn first_herd_at_light(
         assert_eq!(id, identifier);
         assert!(*surface && feet.y == f64::from(GROUND_Y + 1), "{feet}");
     }
+    // A herd spawns on one spot; another chunk may have got one in that tick.
+    let spot = herd.first().map(|(_, _, feet, _)| *feet);
+    herd.retain(|(_, _, feet, _)| Some(*feet) == spot);
     let herd = herd.into_iter().map(|(mob, ..)| mob).collect();
     (server, herd)
 }

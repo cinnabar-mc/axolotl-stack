@@ -141,7 +141,8 @@ pub struct WalkPolicy {
     pub can_pass_doors: bool,
     pub can_open_doors: bool,
     pub can_open_iron_doors: bool,
-    /// The mob breaks doors (`minecraft:annotation.break_door`).
+    /// The mob breaks doors (`minecraft:annotation.break_door`) or opens them
+    /// (`minecraft:annotation.open_door`).
     pub door_breaker: bool,
     /// The mob swims toward its goal while in water (`navigation::swim`).
     pub can_swim: bool,

@@ -226,8 +226,16 @@ fn a_strider_on_land_walks_to_lava_near_it() {
         over_lake(a.feet(strider))
     });
     assert!(entered, "still at {}", a.feet(strider));
+    // Half its box is still ashore: it slows down as at the end of any path,
+    // takes some 35 ticks for the rest, and only then sinks to its level.
+    let warm = (0..120).any(|_| {
+        a.ticks(1);
+        !shivers(&mut a, strider)
+    });
+    assert!(warm, "it shivers at {}", a.feet(strider));
     a.ticks(40);
     assert!(!shivers(&mut a, strider));
+    assert!((a.feet(strider).y - AFLOAT).abs() < 1.0e-6);
 
     let mut a = field(7, GameMode::Creative, 1, |_| None);
     let strider = calm(&mut a, SHORE);

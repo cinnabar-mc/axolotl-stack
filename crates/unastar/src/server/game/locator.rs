@@ -366,6 +366,25 @@ impl LocatorBar {
     }
 }
 
+/// `player` leaves its world: the waypoints of those who stay go off its bar.
+pub(crate) fn leave(world: &mut World, player: Entity) {
+    let Ok(mut entity) = world.get_entity_mut(player) else {
+        return;
+    };
+    let Some(LocatorBar(bar)) = entity.take::<LocatorBar>() else {
+        return;
+    };
+    let waypoints: Vec<_> = bar
+        .values()
+        .map(|waypoint| waypoint.payload(Action::Remove, 0))
+        .collect();
+    if let Some(session) = entity.get::<PlayerSession>()
+        && !waypoints.is_empty()
+    {
+        let _ = session.send(LocatorBarPacket { waypoints }.into());
+    }
+}
+
 /// The headgear besides mob heads that hides its wearer.
 const CARVED_PUMPKIN: &str = "minecraft:carved_pumpkin";
 

@@ -228,8 +228,21 @@ fn stored_commands_have_no_console_rights() {
     set_access(bench.world(), player, Access::from(false));
     let schema = CommandSchema::vanilla();
     let sources = [
-        CommandSource::stored_command(SourceKind::CommandBlock, HERE.as_dvec3(), "!".into()),
-        CommandSource::stored_command(SourceKind::Actor(player), HERE.as_dvec3(), "!".into()),
+        CommandSource::stored_command(
+            bench.world(),
+            SourceKind::CommandBlock,
+            HERE.as_dvec3(),
+            "!".into(),
+        ),
+        CommandSource::stored_command(
+            bench.world(),
+            SourceKind::Actor(crate::dimension::ActorRef::new(
+                crate::dimension::Dimension::Overworld,
+                player,
+            )),
+            HERE.as_dvec3(),
+            "!".into(),
+        ),
         CommandSource::server(),
     ];
     let mut lines = 0;

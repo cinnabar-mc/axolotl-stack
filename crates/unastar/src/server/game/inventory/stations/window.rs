@@ -26,6 +26,7 @@ use crate::entity::components::{
 };
 use crate::entity::player_life::Dead;
 use crate::server::game::blocks::{block_at, set_block};
+use crate::server::game::power::beacon::{self, Choice};
 use crate::server::game::types::{BlockRegistryResource, block_network_ids};
 
 /// `LevelEvent` of anvil work.
@@ -164,6 +165,8 @@ pub(in crate::server::game::inventory) enum AfterResponse {
     },
     /// Send the inventory: the client cannot know which map it was given.
     ShowInventory,
+    /// Give the beacon at the place its new powers.
+    Beacon(IVec3, Choice),
     Nothing,
 }
 
@@ -183,6 +186,16 @@ pub(in crate::server::game::inventory) fn before_response(
                 crate::server::game::maps::make(world, player, new);
             }
             AfterResponse::ShowInventory
+        }
+        StationUse::Beacon(choice) => world
+            .get::<ContainerWindows>(player)
+            .and_then(ContainerWindows::station)
+            .map_or(AfterResponse::Nothing, |station| {
+                AfterResponse::Beacon(station.at, choice)
+            }),
+        StationUse::Trade { index, times } => {
+            crate::server::game::trading::sold(world, player, index, times);
+            AfterResponse::Nothing
         }
         StationUse::Grindstone { value } => {
             let rng = &mut world.get_resource_or_init::<EntityRandom>().0;
@@ -262,6 +275,7 @@ pub(in crate::server::game::inventory) fn after_response(
         AfterResponse::ShowInventory => {
             crate::server::game::send_inventory_contents(world, player);
         }
+        AfterResponse::Beacon(at, choice) => beacon::chosen(world, at, choice),
         AfterResponse::Orbs { experience } => {
             if let Some(position) = world.get::<Position>(player).map(|position| position.0) {
                 crate::entity::xp_orb::spawn_experience(world, position, experience);

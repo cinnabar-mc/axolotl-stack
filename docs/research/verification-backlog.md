@@ -212,6 +212,8 @@ has asked what a creative player gets who picks the placed block. 525 item rows 
 - **Do:** each mob, each projectile at rest, item, orb, boat, minecart, armor stand, painting, crystal and primed TNT in front of a pushing, a sideways and an upward head, and on slime. Then the same actors walked into
   by a cow and by a minecart at 0.4 a tick. A crowd: 23, 24, 25 and 30 cows in one block, 60 s (M3 of the technical list). A cow, an arrow at rest, an item and each minecart on a stone and on a wooden plate and on a button.
 - **Record:** position each tick, damage events.
+- **Also:** the resting projectiles are an arrow and a trident stuck in the block behind the head, and a snowball, egg, potion, small fireball, wind charge and
+  llama spit summoned at rest with their lower edge a quarter block over the floor, in front of the head on the tick it moves: is each moved to half a block and then a block, or does it break?
 - **Settles:** `pushable_by_block`, `pushable_by_entity`, `is_stackable`, `is_collidable`; the 17 plates and 18 projectile rows that are `partial` for it.
 - **Client:** none needed.
 
@@ -221,6 +223,7 @@ has asked what a creative player gets who picks the placed block. 525 item rows 
   only kelp, sea grass or a waterlogged slab holds; a stone, ice, glass, farmland, a dirt path, a slab, leaves and sand at its head; powder snow two deep, with and without leather boots;
   sweet berries, a cobweb, honey, soul sand; a bubble column up and one down; dry land for what lives in water; rain, snowfall and noon under open sky; lava and fire.
 - **Do:** summon, wait until it dies or 1,200 ticks. `effect @e[...] water_breathing` as the control for air. For ladders give it a target above: a villager for zombies, food for animals.
+  A cow, a zombie and a blaze in a cactus, a lit and a put-out campfire of both kinds, a wither rose and standing on magma, 400 ticks each: every hurt with its amount and cause.
 - **Record:** position, health and every damage event with its cause, each tick; actor data 7 (air) from one session with a player.
 - **Settles:** `breathable`, `can_climb`, `block_climber`, `freezing_vulnerable`, `hurt_on_condition`, `drying_out_timer`, `environment_sensor`; M5 of the technical list.
 - **Client:** only for the air a viewer is sent.
@@ -273,6 +276,8 @@ has asked what a creative player gets who picks the placed block. 525 item rows 
   `/summon lightning_bolt` on a cow, a pig, a creeper, a villager, a mooshroom, an item, TNT and sand. Ice and snow in light 10 to 13; a snowy biome for an hour at `randomtickspeed 100`. Campfires: food over a put-out one, a cow and a player in one,
   rain, a snowball. Cactus, thorns, wither rose and magma against a standing, a sneaking and a moving player and a cow, on each difficulty. Starvation on each difficulty. `/weather rain` in a thunderstorm; the weather's own changes over 20
   saved countdowns; a night slept through in rain; a stop while it fades.
+  Daylight from the side at noon: a stone roof 40 x 40 and two high, open on one side, wheat at randomtickspeed 1000 at 1 to 16 blocks from the edge, then the same behind leaves and behind glass; a spider there, which attacks where it is dark, and beside a lamp at night.
+  Frost Walker I and II boots on a player that walks 20 blocks over water, sneaks, jumps and rides over it, a cow and a boat in the way: which cells freeze in which tick; the ice left at noon, at midnight and under a torch until it is gone, every state with its tick. Soul Speed boots over 1,000 blocks of soul sand and of soul soil: their damage.
 - **Record:** blocks and entities each tick, `LevelEvent`, sounds, `level.dat` after the stop.
 - **Settles:** the coral, rod, anvil, dripstone and fire rows, `world.fire`, `world.weather`, `world.falling_blocks`, `world.lighting`, `world.difficulty`.
 - **Client:** can do it.
@@ -293,6 +298,7 @@ has asked what a creative player gets who picks the placed block. 525 item rows 
 - **Do:** hold, wear, take off and break each piece of armour and the off hand; change skins (small, 512, with a persona, twice in a second); an emote with and without its id, a list of 100; `RequestAbility` for flying in
   survival, creative and spectator; `RequestPermissions` by a member and by an operator; the settings screen's difficulty and game mode by both; 60 swings, chats and emotes in one second; a chat of 512 and 10,000 characters; a visitor with a door, a chest, a cow, an egg, a
   bottle and an item on the ground; an adventure player with and without `can_destroy`. The first player sneaks, is invisible, wears a pumpkin, is in another dimension: the locator bar. A second login of the same account (D10).
+  What earns an achievement, in a survival world made without cheats: open the inventory, mine a log, craft a table and a pickaxe, smelt iron, kill a cow and a zombie, sleep, enter the Nether: every `AwardAchievement` and `LegacyTelemetryEvent` with its content and to whom it goes.
 - **Record:** what each of the other two is sent, in which tick; the result sent back to the sender.
 - **Settles:** the player rows of `protocol`, `player.abilities_permissions`, `player.game_modes`; tells which of our limits an honest client could ever meet.
 - **Client:** **lacks** orders for `PlayerSkin`, `Emote`, `EmoteList`, `RequestAbility`, `RequestPermissions`, `SetDifficulty`, `SetPlayerGameType`, `NpcRequest`, `ActorEvent`. One order that sends any packet from JSON
@@ -305,6 +311,7 @@ has asked what a creative player gets who picks the placed block. 525 item rows 
   joined; one half waxed, scraped, aged 1,000 random ticks, by a standing and a sneaking player. A brewing stand with a hopper on each side; its ingredient taken at half; broken full; stopped at half. 1,000 shots of a dispenser with nine kinds of items (R8);
   each item it can use, with room and without; a dropper into every container, full and empty. A crafter: ticks from power to item, slots switched off, hoppers into it, two recipes that fit. Every note block instrument. A decorated pot,
   a flower pot, a jukebox, a composter (1,000 of each item class) and a bell from each side. A chest in motion and TNT (D21). Chest boats and minecarts beside hoppers and droppers.
+  A furnace that smelted 20 glass into a hopper, and one with 20 glass in its output, broken by hand, by TNT and by `/setblock`: the orbs.
 - **Record:** containers each tick, `BlockEvent`, sounds, `LevelEvent`, items on the ground.
 - **Settles:** shulker boxes, copper chests, brewing, dispensers, droppers, crafters.
 - **Client:** clicks yes; taking an item out of an open brewing stand needs the general stack request of I3.
@@ -331,6 +338,9 @@ has asked what a creative player gets who picks the placed block. 525 item rows 
 
 - **Do:** wolves, cats and parrots tamed by the player: it walks 5 to 20 blocks away, over a wall, dies, goes to spectator, swims; it hits and is hit by a cow, a creeper, a ghast, another player's pet, with `pvp` off. Rabbits: 200 hops at each speed, carrots with `mobgriefing` on and off. Goats: 20 rams with a
   mob in the way, against each kind of block, 20 jumps, 100 horns. Foxes: pounces on level ground and up a block, berries, sleep in light and shade, a trusted player hurt. Pandas of each gene: sitting, rolling, sneezing, bamboo counts for breeding. Sniffers: 50 digs, the egg. Armadillos: who scares them and from where.
+- **Cats and food:** a tamed cat that stands, with a chest, a trapped chest, a barrel, a furnace, a burning furnace, a bed and a copper chest 3 to 10 blocks away, each alone and with a block on top, 12,000 ticks each:
+  which it sits on, how often it looks, how long it stays, and whether a player can open the chest under it. A wild cat and a strider tempted for 600 ticks: every `tempt` sound with its tick (is `sound_interval`
+  in ticks or seconds?). The spawn egg of a frog used on a frog, of a squid, mule and skeleton horse on theirs: the identifier in each `AddActor`.
 - **Set up, record, client:** as M6. The goat's older sweep is only written down in
   [tadpole-and-vex-bds-1.26.51.md](tadpole-and-vex-bds-1.26.51.md): run it again and commit it.
 - **Settles:** the rows of these animals.
@@ -424,6 +434,8 @@ has asked what a creative player gets who picks the placed block. 525 item rows 
 
 - **Do:** a lectern: put a book, turn pages 0 to the last and past it, two readers, a comparator on every page, a hit, from 1 to 10 blocks. Frames: put, turn eight times, hit in creative, a map, a comparator. Banners and looms: every pattern. Paintings on walls of 1 x 1 to 4 x 4, 200 each; the wall broken, an arrow, TNT, the saved record. Lodestones with
   one and 16 compasses, broken, asked for after a restart. Command blocks: every mode, delay and condition, a chain of 20, two due in one tick; where `~ ~ ~` is; `Version` in the saved block. Structure blocks: button and power, saved again after a restart. A crafter's switches. Statues with an axe, honeycomb and an empty hand. Copper doors with an axe, sneaking.
+  A beacon on 1 to 4 layers, one corner missing, under glass, leaves, a slab, water, bedrock and stone: open it (`ContainerOpen`, the slots), pay with each item for each power, without destroying the item, with two, for a power the level has not; the player 19 to 52 blocks away on each side, below and 100 blocks above: every
+  `MobEffect` with its duration, each sound, the block actor before and after, then take a layer, and break it. A conduit in water with 15, 16, 21, 28, 41 and 42 ring blocks: players in the water, in rain and dry at every 16 blocks, a zombie, a drowned and a cow within 8 and 9 blocks: `MobEffect`, hurts, sounds, the block actor.
 - **Set up:** plain BDS, two players, one of them an operator.
 - **Record:** `BlockActorData`, `LevelEvent`, sounds, the answers, the saved blocks.
 - **Settles:** the rows of these blocks and their packets.
@@ -449,7 +461,9 @@ has asked what a creative player gets who picks the placed block. 525 item rows 
 
 - **Do:** a lingering cloud with a cow, a player and an undead beside, inside, above; six bottles; with Instant Health; with no effect. Pearls against a wall, a ceiling, into a hole one high. Wind charges at the feet, at a wall, near doors, buttons, candles, bells, a flying creative player; a fall afterwards from 5, 10 and 20 blocks. Rockets of flight 1 to 3, 200 each; with stars beside a
   cow at 1 to 6 blocks; under a roof; two in a glide. Eyes of ender, 100: way, life, shattering. Bows with every enchantment at three draws; tipped arrows on a player. Fishing: 200 casts with Lure 0 to III, under a roof, in rain; a bite's length; a hook in a cow, an item, a player, four and ten blocks deep, 30 to 40 blocks away, its owner asleep, changing the held item.
+  Each projectile at a chorus flower, a decorated pot with sherds and a dripstone (tridents at three draws), by a survival, an adventure and no player, with `projectilesCanBreakBlocks` and `mobGriefing` on and off: what breaks, what drops, where the arrow ends.
 - **Set up, client:** `script.py` as in `throwables*.txt` and `fishing_fixture.py`: can do it.
+  Each cart and a boat pushed into a cactus, a lit campfire and onto magma for 200 ticks: whether it is hurt or breaks (here none of them does anything to a vehicle).
 - **Record:** projectiles each tick, effects, sounds, `LevelEvent`, rod wear.
 - **Settles:** `player.fishing`, `area_effect_cloud`, `fireworks_rocket`, `wind_charge_projectile`, `eye_of_ender_signal`, bows and crossbows.
 
@@ -477,6 +491,8 @@ finish line: every line of the technical list `measured`.
 |---|---|---|---|
 | X1 Redstone | R2, R3, R4, R6, R7, R8 | Pistons with containers, 12 and 13 blocks on slime and honey, pulses of 1 to 4 ticks; observers on portals, water, crops, cauldrons, note blocks; every position beside and above a piston, powered one at a time; a comparator behind every container and block with a level; water, rails, torches and beds pushed | script pack; no client |
 | X2 Portals | T1 to T4, T8, T9, T11 to T13, P5 | What #168 left of Q7: riders, leads, sitting pets, a crowd of 30, health, effects, name, speed and owner afterwards; each projectile through a Nether portal, an End portal and a gateway; portals of 2 x 3 and 21 x 21 at `randomtickspeed` 1 and 1000 per difficulty; how long an arrival keeps chunks loaded; sand, a dragon egg and concrete powder into an End portal; beds and anchors in each dimension with `respawnblocksexplode` on and off; a player's bucket, cauldron and broken ice in the Nether; `is_brightness` and `is_daytime` of a mob in each; spawns in a fortress | `dimensions.py travellers` and the script pack |
+| X7 The End's doors | - | A ring of twelve frames with one, then two, turned away, and one filled last from each side; a frame of an open ring taken away by a player in creative, by `/setblock` and by TNT; a boat with a cow, a ridden pig and a minecart into an End portal and into a gateway; a cow, an item and a minecart into the exit portal; the way home with a bed, with a bed that is gone and with an anchor as the spawn point; the player killed, or walking out of the portal, while the credits run; two cows and five items into one gateway in one tick; arrows, snowballs and tridents at a gateway's side; the first gateway used, left for a minute and used again on ground that slopes, for the block its exit moves by; a gateway set by a command; a chest with items where the next platform, and where the way back's frame, will be | `dimensions.py end` and `gateway` |
+| X8 Eyes of ender | - | At seed 12345, thrown 1,000, 200, 20 and 5 blocks from a stronghold: `AddActor` and every move, when it ends, how many of 100 shatter, with what event and sound; in the Nether, the End and a flat world | one client |
 | X3 Cannons and items | P6, P7, P8, M6 | Four pearls in one tick; pearls, arrows and items beside one to 20 TNT, wind bursts and pistons, their speed each tick; arrows on buttons and strings; tridents with Loyalty and Channeling; items that merge, are taken by a hopper, a mob and a player in one tick; five minutes in a chunk that ticks and one that does not | script pack, one client |
 | X4 Doubling | D1 to D9, D12, D14 to D16, D18 to D20 | The step lists of [the comparison](#the-same-random-steps-on-both-servers), then one scene for each that shows a difference | needs the client of I3 |
 | X5 Stops and kills | D8, D11, D13, D17 | A world with everything in flight (items, orbs, sand, TNT, arrows, a trident, a moved chest, a brew, a queued function): `stop`, a kill of the process at 0, 5 and 30 s, an unload; how often BDS writes a running world, and in which order | `restart` group; a kill needs `bds_runtime.py` to allow it |

@@ -15,8 +15,8 @@
 //! chunk column. At or above the column's heightmap (the first air block
 //! above the highest non-air block) it is full sky light; below, sky light
 //! falls by the dampening of every block from the heightmap down to and
-//! including the block, and does not spread sideways. The model is the
-//! overworld's: the server runs one dimension and treats it as having a sky.
+//! including the block, and does not spread sideways. A dimension without a
+//! sky (`dimension::DimensionRules::sky`) has none, and no day.
 //!
 //! Gameplay reads the light at a position with [`super::light::brightness`],
 //! which adds the block light.
@@ -36,8 +36,8 @@ use super::chunk::{MIN_Y, SUBCHUNK_COUNT};
 use super::ecs::systems::{world_to_chunk_coords, world_to_local_coords};
 use super::ecs::{ChunkData, ChunkManager};
 use super::rules::{Difficulty, GameRules, StartGameWorldState, WorldTime};
+use crate::dimension::{self, Everyone};
 use crate::ecs::resources::TickCounter;
-use crate::entity::components::PlayerSession;
 
 /// Ticks between two clock-state broadcasts (BDS syncs the clocks when
 /// more than 255 level ticks passed since the last sync; confirmed).
@@ -102,10 +102,7 @@ pub fn jump_to(world: &mut World, ticks: i64) {
     );
     world.resource_mut::<WorldTime>().ticks = ticks;
     let packet = McpePacket::from(clock_state_packet(*world.resource::<WorldTime>()));
-    let mut sessions = world.query::<&PlayerSession>();
-    for session in sessions.iter(world) {
-        let _ = session.send(packet.clone());
-    }
+    dimension::broadcast(world, &packet);
 }
 
 /// System: advance the clock, broadcast its state when it is due or was
@@ -117,17 +114,14 @@ pub fn tick_world_clock(
     difficulty: Res<Difficulty>,
     tick: Res<TickCounter>,
     start_game: Res<StartGameWorldState>,
-    sessions: Query<&PlayerSession>,
+    everyone: Everyone,
 ) {
     if rules.do_daylight_cycle {
         time.advance();
     }
     let due = tick.current >= sync.next_sync;
     if sync.changed || due {
-        let packet = McpePacket::from(clock_state_packet(*time));
-        for session in &sessions {
-            let _ = session.send(packet.clone());
-        }
+        everyone.send(&McpePacket::from(clock_state_packet(*time)));
         sync.changed = false;
     }
     if due {
@@ -201,14 +195,17 @@ pub fn sky_darken(world: &World) -> u8 {
     ((1.0 - daylight) * SKY_DARKEN_MAX) as u8
 }
 
-/// Whether it is day: the sky is darkened by less than 4.
+/// Whether it is day: the sky is darkened by less than 4. It never is where
+/// there is no sky (Java Edition's answer; BDS's is not measured).
 pub fn is_daytime(world: &World) -> bool {
-    sky_darken(world) < DAYTIME_DARKEN_LIMIT
+    dimension::rules(world).sky && sky_darken(world) < DAYTIME_DARKEN_LIMIT
 }
 
-/// Sky light at `pos` after the time of day darkened it, without block light
-/// ([`super::light::brightness`] has both). Below the world it is 0; above it
-/// and in unloaded chunks it is full sky light, as BDS reads it.
+/// Sky light at `pos` from straight above after the time of day darkened it,
+/// without block light and what comes in from the side
+/// ([`super::light::brightness`] has all). Below the world it is 0; above it
+/// and in unloaded chunks it is full sky light, as BDS reads it. Without a sky
+/// it is 0 everywhere.
 pub fn sky_brightness(world: &World, pos: IVec3) -> u8 {
     sky_brightness_with_darken(world, pos, sky_darken(world))
 }
@@ -216,7 +213,7 @@ pub fn sky_brightness(world: &World, pos: IVec3) -> u8 {
 /// [`sky_brightness`] with an explicit darkening instead of the time of
 /// day's (BDS recomputes brightness this way for weather-adjusted checks).
 pub fn sky_brightness_with_darken(world: &World, pos: IVec3, darken: u8) -> u8 {
-    if pos.y < MIN_Y {
+    if pos.y < MIN_Y || !dimension::rules(world).sky {
         return 0;
     }
     if pos.y >= MAX_Y {
@@ -231,17 +228,7 @@ pub fn sky_brightness_with_darken(world: &World, pos: IVec3, darken: u8) -> u8 {
         return SKY_LIGHT_MAX;
     };
     let (lx, _, lz) = world_to_local_coords(pos.x, pos.y, pos.z);
-    let height = i32::from(chunk.inner.height_map().at(lx, lz));
-    let mut sky = SKY_LIGHT_MAX;
-    for y in (pos.y..height).rev() {
-        let (x, ly, z) = world_to_local_coords(pos.x, y, pos.z);
-        let block = unastar_data::light::of(chunk.inner.get_block(x, ly, z));
-        sky = sky.saturating_sub(block.dampening);
-        if sky == 0 {
-            return 0;
-        }
-    }
-    sky.saturating_sub(darken)
+    super::light::sky::column_light(&chunk.inner, lx, pos.y, lz).saturating_sub(darken)
 }
 
 /// The daylight of a clear sky for a clock value, `0..=1`. `cycle` is

@@ -42,6 +42,7 @@ pub(super) fn on_hit(
     target: Target,
 ) -> bool {
     let mut removed = false;
+    let broke = target == Target::Block && super::breaks::strike(world, projectile, owner, at);
     if let (Target::Block, Some(lights)) = (target, rules.lights_blocks) {
         super::incendiary::light_block(world, owner, lights, at, at - origin);
     }
@@ -78,7 +79,10 @@ pub(super) fn on_hit(
     {
         arrow_effect(world, potion, actor);
     }
-    if let (Target::Block, Some(shake)) = (target, rules.stick_in_ground) {
+    // Where the block broke there is nothing to stick in: it flies on.
+    if let (Target::Block, Some(shake)) = (target, rules.stick_in_ground)
+        && !broke
+    {
         stick(world, projectile, at, shake);
     }
     if let Some(particle) = &rules.particle {
@@ -91,10 +95,8 @@ pub(super) fn on_hit(
     if let Some(spawn) = &rules.spawn_chance {
         spawn_on_hit(world, projectile, spawn, at);
     }
-    if rules.teleport_owner
-        && let Some(owner) = owner
-    {
-        super::pearl::teleport_owner(world, owner, at);
+    if rules.teleport_owner {
+        super::pearl::teleport_owner(world, projectile, at);
     }
     if rules.thrown_potion_effect {
         super::potion::splash(world, projectile, owner, at, target);

@@ -50,11 +50,12 @@ use crate::item::user_data::{MAX_SHOWN_BYTES, fits};
 use crate::registry::BlockRegistry;
 use crate::registry::block::{BlockEntry, BlockId, StateValue};
 use crate::world::block_entity::BlockEntity;
-use crate::world::chunk::{Chunk, MIN_Y, SUBCHUNK_COUNT};
+use crate::world::chunk::Chunk;
 use crate::world::ecs::{BlockChanged, ChunkData, world_to_chunk_coords, world_to_local_coords};
 
 pub(crate) use banner::dress as dress_banner;
 pub(crate) use bell::ring_powered as ring_powered_bell;
+pub(crate) use composter::{empty_composter, fill_composter};
 pub(crate) use lectern::turn_page;
 pub(crate) use note_block::play as play_note_block;
 
@@ -103,7 +104,7 @@ fn is_hive(blocks: &BlockRegistry, state: u32) -> bool {
 /// Every hive of `chunk`: the generators leave nests without an actor, so
 /// they are found by their block, in the sections whose palette has one.
 fn hives_of(chunk: &Chunk, blocks: &BlockRegistry, out: &mut Vec<IVec3>) {
-    let sections = (MIN_Y..MIN_Y + i32::from(SUBCHUNK_COUNT) * 16).step_by(16);
+    let sections = chunk.block_bounds().step_by(16);
     for bottom in sections {
         if !chunk.section_may_contain(bottom, |state| is_hive(blocks, state)) {
             continue;
@@ -220,7 +221,7 @@ pub(crate) fn used(world: &mut World, player: Entity, pos: IVec3, face: u8) -> O
         state,
         held: super::item_use::held(world, player).map(|(_, stack)| stack),
     };
-    match kind {
+    let used = match kind {
         Kind::Campfire => campfire::used(world, &click),
         Kind::Lectern => lectern::used(world, &click),
         Kind::Frame => frame::used(world, &click),
@@ -230,7 +231,12 @@ pub(crate) fn used(world: &mut World, player: Entity, pos: IVec3, face: u8) -> O
         Kind::NoteBlock => note_block::used(world, &click),
         Kind::Hive => beehive::used(world, &click),
         Kind::Banner => None,
+    };
+    if used.is_some() && matches!(kind, Kind::Campfire | Kind::Composter | Kind::Cauldron) {
+        use super::vibration::{GameEvent, at_block};
+        at_block(world, pos, GameEvent::BlockChange, Some(player));
     }
+    used
 }
 
 /// What the item frame at `pos` shows.

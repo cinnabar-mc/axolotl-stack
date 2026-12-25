@@ -33,12 +33,15 @@ use crate::entity::components::{
     ActorViewers, GameMode, Health, PhysicsBody, Player, PlayerSession, Position, RuntimeId,
     Velocity,
 };
+use crate::entity::end_crystal;
 use crate::entity::mob::armor_stand::{self, ArmorStand};
 use crate::entity::mob::components::{
     DamageOverTime, HurtCondition, HurtOnConditionConfig, KnockbackPower, KnockbackRules,
     NotPickableFromInside,
 };
 use crate::entity::mob::events::{MobFacts, held_item};
+use crate::entity::mob::life::shulker;
+use crate::entity::mob::life::suspicion;
 use crate::entity::mob::state::{Dead, LastHurt, LastPlayerHit};
 use crate::entity::mob::{MobKind, constants};
 use crate::entity::player_life::pvp::Swing;
@@ -47,6 +50,7 @@ use crate::item::ItemStack;
 use crate::protection::{Exploit, Protection, report};
 use crate::registry::collision::Aabb;
 use crate::server::game::client_packets::permissions::{Ability, may};
+use crate::server::game::vibration::{GameEvent, by_actor};
 
 /// The hurt timer of a mob: the server tick it runs out at and the damage
 /// of the hit that started it.
@@ -158,6 +162,9 @@ pub fn player_attack(
                 .map(|hitbox| distance_sq(&hitbox.at(feet)))
                 .fold(distance_sq(&mob_box), f64::min)
         });
+    // A dragon is struck on one of its parts, not anywhere in its box.
+    let nearest_sq =
+        crate::entity::dragon::aim_blow(world, target, player, eye).unwrap_or(nearest_sq);
     if nearest_sq > constants::MELEE_REACH * constants::MELEE_REACH
         && !Protection::of(world).allows(Exploit::DistantHits)
     {
@@ -250,7 +257,9 @@ pub fn hurt_mob(world: &mut World, target: Entity, hit: Hit) -> f32 {
 
 /// Kill `mob` as `/kill` does ([`Hit::kill`]); returns whether it died. A
 /// boat or minecart has no health: it breaks and leaves its item. An armor
-/// stand is gone within a tick and leaves none (BDS 1.26.51).
+/// stand is gone within a tick and leaves none, and an end crystal is gone
+/// without an explosion (BDS 1.26.51,
+/// `docs/research/dimensions-bds-1.26.51.md`, Q21).
 pub(crate) fn kill_mob(world: &mut World, mob: Entity) -> bool {
     if world.get::<Vehicle>(mob).is_some() {
         vehicle::damage::shatter(world, mob, true);
@@ -259,6 +268,9 @@ pub(crate) fn kill_mob(world: &mut World, mob: Entity) -> bool {
     if world.get::<ArmorStand>(mob).is_some() {
         armor_stand::damage::shatter(world, mob, false);
         return true;
+    }
+    if world.get::<end_crystal::EndCrystal>(mob).is_some() {
+        return world.despawn(mob);
     }
     let Some(health) = world.get::<Health>(mob).map(|health| health.current) else {
         return false;
@@ -309,8 +321,21 @@ fn hurt_mob_with(
         return 0.0;
     }
     let mut shows = true;
-    if crate::entity::mob::boss::wither::shrugs_off(world, target, &hit) {
+    if crate::entity::mob::boss::wither::shrugs_off(world, target, &hit)
+        || crate::entity::riding::shoulders::keeps_from_harm(world, target, hit.cause)
+        || suspicion::shrugs_off(world, target, hit.cause)
+    {
         return 0.0;
+    }
+    let Some(hit) = crate::entity::dragon::taken(world, target, hit) else {
+        return 0.0;
+    };
+    if shulker::deflects(world, target, hit.cause) {
+        return 0.0;
+    }
+    if end_crystal::strike(world, target, &hit) {
+        // It goes off this tick or a later one, and is there until then.
+        return hit.damage;
     }
     let (hit, sensor_trigger) = match damage_sensor::sense(world, target, hit) {
         Sensed::Hurt { hit, after } => (hit, after),
@@ -382,15 +407,21 @@ fn hurt_mob_with(
         health.is_dead()
     };
     crate::entity::mob::boss::wither::hurt_by(world, target, hit.attacker, to_health);
+    crate::entity::dragon::wounded(world, target, to_health);
     crate::entity::mob::ai::roost::wake_hurt(world, target);
     crate::entity::mob::ai::swim_squid::ink(world, target, hit.attacker);
     if !dead {
         crate::entity::mob::ai::play_dead::hurt(world, target, hit.damage, hit.cause);
     }
     crate::entity::mob::life::pets::after_hit(world, target, &hit);
+    suspicion::hurt(world, target, &hit);
+    by_actor(world, target, GameEvent::EntityDamage);
+    crate::entity::mob::village::standing::after_hit(world, target, &hit, dead);
+    crate::entity::mob::raid::after_hit(world, target, &hit, dead);
     // BDS sends the teleport before the hurt animation, in the same batch.
     if !dead {
         crate::entity::mob::life::teleport::teleport_on_hurt(world, target);
+        shulker::after_hurt(world, target, &hit);
     }
     if full && manner != Manner::Quiet {
         // A killing hit shows only the death (`ActorEvent` death from
@@ -424,7 +455,10 @@ fn hurt_mob_with(
         }
     }
     super::beam::spikes(world, target, &hit);
-    if dead {
+    let rises = dead
+        && sensor_trigger.is_some()
+        && crate::entity::mob::life::transformation::rises(world, target);
+    if dead && !rises {
         death::begin_death(world, target);
     } else if applied > 0.0 {
         enchant_armour::thorns(world, target, &hit);
@@ -456,7 +490,12 @@ pub fn fire_immune(world: &World, entity: Entity) -> bool {
 }
 
 /// Push `target` away from `from` (horizontally).
-fn apply_knockback(world: &mut World, target: Entity, from: DVec3, power: KnockbackPower) {
+pub(super) fn apply_knockback(
+    world: &mut World,
+    target: Entity,
+    from: DVec3,
+    power: KnockbackPower,
+) {
     let Some(feet) = world.get::<Position>(target).map(|p| p.0) else {
         return;
     };

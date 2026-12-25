@@ -57,7 +57,7 @@ fn pandas(goal: Goal) -> bool {
 impl GoalContext<'_> {
     pub(super) fn land_can_start(&mut self, goal: Goal) -> bool {
         match goal {
-            Goal::SearchAndDig => self.dig_can_start(),
+            Goal::SearchAndDig => self.search_dig_can_start(),
             goal if pandas(goal) => self.panda_can_start(goal),
             goal => self.fox_can_start(goal),
         }
@@ -65,7 +65,7 @@ impl GoalContext<'_> {
 
     pub(super) fn land_can_continue(&mut self, goal: Goal) -> bool {
         match goal {
-            Goal::SearchAndDig => self.dig_can_continue(),
+            Goal::SearchAndDig => self.search_dig_can_continue(),
             goal if pandas(goal) => self.panda_can_continue(goal),
             goal => self.fox_can_continue(goal),
         }
@@ -73,7 +73,7 @@ impl GoalContext<'_> {
 
     pub(super) fn land_start(&mut self, goal: Goal) {
         match goal {
-            Goal::SearchAndDig => self.dig_start(),
+            Goal::SearchAndDig => self.search_dig_start(),
             goal if pandas(goal) => self.panda_start(goal),
             goal => self.fox_start(goal),
         }
@@ -81,7 +81,7 @@ impl GoalContext<'_> {
 
     pub(super) fn land_stop(&mut self, goal: Goal) {
         match goal {
-            Goal::SearchAndDig => self.dig_stop(),
+            Goal::SearchAndDig => self.search_dig_stop(),
             goal if pandas(goal) => self.panda_stop(goal),
             goal => self.fox_stop(goal),
         }
@@ -89,7 +89,7 @@ impl GoalContext<'_> {
 
     pub(super) fn land_tick(&mut self, goal: Goal) {
         match goal {
-            Goal::SearchAndDig => self.dig_tick(),
+            Goal::SearchAndDig => self.search_dig_tick(),
             goal if pandas(goal) => self.panda_tick(goal),
             goal => self.fox_tick(goal),
         }

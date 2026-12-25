@@ -1,0 +1,52 @@
+{
+  "source": {
+    "measured": "BDS 1.26.51 (tools/bds-sweep/dimensions.py), 2026-12; the tables are in docs/research/dimensions-bds-1.26.51.md under the question each entry below names. What is listed under `unmeasured` stands in for a value nobody has measured.",
+    "build": "The sections of the columns BDS 1.26.51 saves (crates/unastar/tests/fixtures/bds_1_26_51_subchunks.json).",
+    "sky": "Q11: a skeleton and a phantom in the open at noon burned away in the Overworld and lived in the Nether and the End.",
+    "monster_block_light": "The Overworld's from light/spawns.json: no monster on ground with any block light.",
+    "water": "Q8: a dispensed bucket leaves water in the Overworld and the End and none in the Nether; ice, broken or melted, is air there and a wet sponge dries.",
+    "lava": "Q14: ticks a step and how far it runs on a floor; the Nether's is replayed from liquids/liquids_nether.json.",
+    "fire": "Q14: fire on stone, bedrock and end stone was out after 40 s in the Overworld and the Nether and burned on in the End.",
+    "beds": "The Overworld's: crates/unastar/src/entity/player_life/testdata/bds-1.26.51-sleeping.json; Q9: a clicked bed explodes in the Nether and the End.",
+    "anchors": "The Overworld's explode (explosions/tnt_anchor.json); Q9: so do the End's, and a click in the Nether sets the player's spawn point."
+  },
+  "unmeasured": [
+    "ambient_light: the Nether's 0.1 is Java Edition's, and that the other two have none",
+    "monster_block_light of the Nether and the End: Java Edition's (15 and 0)"
+  ],
+  "dimensions": {
+    "overworld": {
+      "build": [-64, 320],
+      "sky": true,
+      "ambient_light": 0.0,
+      "monster_block_light": 0,
+      "water": "places",
+      "lava": {"delay": 30, "step": 2},
+      "fire": "burns_out",
+      "beds": "sleep",
+      "anchors": "explode"
+    },
+    "nether": {
+      "build": [0, 128],
+      "sky": false,
+      "ambient_light": 0.1,
+      "monster_block_light": 15,
+      "water": "evaporates",
+      "lava": {"delay": 10, "step": 1},
+      "fire": "burns_out",
+      "beds": "explode",
+      "anchors": "set_spawn"
+    },
+    "the_end": {
+      "build": [0, 256],
+      "sky": false,
+      "ambient_light": 0.0,
+      "monster_block_light": 0,
+      "water": "places",
+      "lava": {"delay": 30, "step": 2},
+      "fire": "burns_on",
+      "beds": "explode",
+      "anchors": "explode"
+    }
+  }
+}

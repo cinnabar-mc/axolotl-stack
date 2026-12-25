@@ -31,9 +31,6 @@ pub enum RidingError {
     DismountMode(DismountMode),
     #[error("a rideable has {0} seats")]
     SeatCount(i32),
-    /// Only the parrot authors it.
-    #[error("behavior.find_mount avoid_water is not implemented")]
-    AvoidWater,
 }
 
 impl ComponentError for RidingError {}
@@ -74,6 +71,9 @@ pub struct RideableConfig {
     pub interact_text: Arc<str>,
     pub on_enter: Option<SelfEvent>,
     pub on_exit: Option<SelfEvent>,
+    /// Riders get off onto the middle of its top (`dismount_mode`
+    /// `on_top_center`), not beside it.
+    pub off_on_top: bool,
 }
 
 impl RideableConfig {
@@ -116,6 +116,8 @@ pub struct FindMountGoal {
     pub mount_distance: Option<f32>,
     pub start_delay: u32,
     pub target_needed: bool,
+    /// The way there leads through no water.
+    pub avoid_water: bool,
     /// Searches without a mount before it gives up; `None` never does.
     pub max_failed_attempts: Option<u32>,
 }
@@ -193,15 +195,23 @@ fn compile_seat(
         // 181 is the published "no limit".
         lock_degrees: (seat.lock_rider_rotation < 181.0).then_some(seat.lock_rider_rotation),
         min_riders: count(seat.min_rider_count),
-        max_riders: seat.max_rider_count.map_or(seat_count, count),
+        // 0 is no limit either: the player's first shoulder has it, and would
+        // never be sat on if it counted.
+        max_riders: seat
+            .max_rider_count
+            .filter(|most| *most > 0)
+            .map_or(seat_count, count),
         turn,
     })
 }
 
-fn compile_rideable(b: body::Rideable) -> Result<RideableConfig, RidingError> {
-    if b.dismount_mode != DismountMode::Default {
-        return Err(RidingError::DismountMode(b.dismount_mode));
-    }
+/// Compile a mob's or the player's seats.
+pub(crate) fn compile_rideable(b: body::Rideable) -> Result<RideableConfig, RidingError> {
+    let off_on_top = match b.dismount_mode {
+        DismountMode::Default => false,
+        DismountMode::OnTopCenter => true,
+        DismountMode::LookDirection => return Err(RidingError::DismountMode(b.dismount_mode)),
+    };
     let seat_count = usize::try_from(b.seat_count)
         .ok()
         .filter(|count| *count <= crate::entity::riding::MAX_SEATS)
@@ -224,6 +234,7 @@ fn compile_rideable(b: body::Rideable) -> Result<RideableConfig, RidingError> {
         interact_text: Arc::from(b.interact_text.as_str()),
         on_enter: event(&b.on_rider_enter_event),
         on_exit: event(&b.on_rider_exit_event),
+        off_on_top,
     })
 }
 
@@ -243,21 +254,19 @@ fn compile_riders(b: body::Addrider) -> RidersDue {
     )
 }
 
-fn compile_find_mount(b: body::BehaviorFindMount) -> Result<FindMountGoal, RidingError> {
-    if b.avoid_water {
-        return Err(RidingError::AvoidWater);
-    }
-    Ok(FindMountGoal {
+fn compile_find_mount(b: body::BehaviorFindMount) -> FindMountGoal {
+    FindMountGoal {
         priority: b.priority,
         controls: super::hostile::controls(&b.control_flags, GoalControls::MOVE),
         within_radius: b.within_radius,
         mount_distance: (b.mount_distance >= 0.0).then_some(b.mount_distance),
         start_delay: u32::try_from(b.start_delay).unwrap_or(0),
         target_needed: b.target_needed,
+        avoid_water: b.avoid_water,
         max_failed_attempts: u32::try_from(b.max_failed_attempts)
             .ok()
             .filter(|attempts| *attempts > 0),
-    })
+    }
 }
 
 fn compile_boost(b: body::Boostable) -> Result<BoostConfig, RidingError> {
@@ -301,7 +310,7 @@ pub fn register_component_kinds(
         target_distance: b.target_dist,
         track_target: b.track_target,
     })?;
-    insert(builder, compile_find_mount)?;
+    insert_infallible(builder, compile_find_mount)?;
     insert_infallible(builder, |b: body::BehaviorControlledByPlayer| {
         PlayerSteeredGoal {
             priority: b.priority,

@@ -64,11 +64,13 @@ mod weather;
 mod xp;
 
 pub use admin::{
-    Allowlist, PlayerLimit, SaveState, ServerFiles, ServerIdentity, WorldFiles, load_identity,
+    Allowlist, PlayerLimit, SaveState, ServerFiles, ServerIdentity, ServerSettings, WorldFiles,
+    load_identity,
 };
 pub use camera::{CameraState, join_packets as camera_join_packets};
 pub(crate) use difficulty::set_difficulty;
-pub use function::{FunctionRegistry, run_due as run_scheduled_functions};
+pub(crate) use function::RunningFunction;
+pub use function::{FunctionRegistry, FunctionSchedule, run_due as run_scheduled_functions};
 pub use gamemode::set_game_mode;
 pub(crate) use gamemode::{default_game_mode, follow_default_game_mode, set_default_game_mode};
 pub use kick::Kicked;
@@ -86,6 +88,7 @@ pub use stop::StopRequested;
 pub use structure::{StructureTemplate, Structures};
 pub use teleport::move_entity;
 pub use tickingarea::{TickingArea, TickingAreas};
+pub use visuals::FogStack;
 
 use super::registry::CommandRegistry;
 

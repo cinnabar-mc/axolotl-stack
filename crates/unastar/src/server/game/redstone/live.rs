@@ -11,6 +11,7 @@ use super::power::{self, View};
 use super::{Circuit, Redstone};
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
+use crate::server::game::block_update::support::Face;
 use crate::server::game::types::BlockRegistryResource;
 use crate::world::ecs::ChunkData;
 
@@ -55,6 +56,10 @@ impl View for Settled<'_> {
     fn observer(&self, pos: IVec3) -> bool {
         self.redstone.observers.get(&pos).copied().unwrap_or(false)
     }
+
+    fn sensor(&self, pos: IVec3) -> u8 {
+        crate::server::game::sculk::power(self.world, pos)
+    }
 }
 
 /// The redstone strength at `pos` between two updates (the
@@ -84,6 +89,11 @@ impl Circuit for Live<'_> {
             .or_else(|| crate::server::game::utility::comparator_signal(self.0, pos))
             .or_else(|| crate::server::game::operator_blocks::comparator_signal(self.0, pos))
             .or_else(|| crate::server::game::containers::carried_signal(self.0, pos))
+            .or_else(|| crate::server::game::sculk::comparator_signal(self.0, pos))
+    }
+
+    fn sensor_power(&self, pos: IVec3) -> u8 {
+        crate::server::game::sculk::power(self.0, pos)
     }
 
     fn note_block(&mut self, pos: IVec3) {
@@ -138,7 +148,15 @@ impl Circuit for Live<'_> {
     }
 
     fn sound(&mut self, sound: &str, pos: Vec3) {
+        use crate::server::game::vibration::{GameEvent, at_block};
         use jolyne::valentine::{LevelSoundEventPacket, McpePacket};
+        // Only pistons sound here.
+        let event = if sound == "piston.out" {
+            GameEvent::BlockActivate
+        } else {
+            GameEvent::BlockDeactivate
+        };
+        at_block(self.0, pos.floor().as_ivec3(), event, None);
         let packet = McpePacket::from(LevelSoundEventPacket {
             sound_event: sound.into(),
             position: jolyne::valentine::Vec3 {
@@ -186,6 +204,30 @@ pub(crate) fn look_again(world: &mut World, pos: IVec3) {
     }
 }
 
+/// The signal the block on side `from` of `pos` gives it now.
+pub(crate) fn signal_into(world: &mut World, pos: IVec3, from: Face) -> u8 {
+    if !world.contains_resource::<Redstone>() {
+        return 0;
+    }
+    world.resource_scope(|world, redstone: Mut<Redstone>| {
+        redstone.signal_into(&Live(world), pos, from)
+    })
+}
+
+/// Give the world its circuit, if it has none yet. Whether it has one now: a
+/// world without a circuit table (no server loaded it) gets none.
+fn wire_up(world: &mut World) -> bool {
+    if world.contains_resource::<Redstone>() {
+        return true;
+    }
+    let Some(table) = world.get_resource::<super::CircuitTable>() else {
+        return false;
+    };
+    let redstone = Redstone::new(table.0.clone());
+    world.insert_resource(redstone);
+    true
+}
+
 /// Step the circuit one game tick (exclusive: edits chunks).
 pub(crate) fn tick_redstone(world: &mut World) {
     let Some(registry) = world
@@ -194,13 +236,8 @@ pub(crate) fn tick_redstone(world: &mut World) {
     else {
         return;
     };
-    if !world.contains_resource::<Redstone>() {
-        // A world without a circuit table (no server loaded it) has no circuit.
-        let Some(table) = world.get_resource::<super::CircuitTable>() else {
-            return;
-        };
-        let redstone = Redstone::new(table.0.clone());
-        world.insert_resource(redstone);
+    if !wire_up(world) {
+        return;
     }
     // The block updates of the circuit's changes of the last tick run now,
     // as outside changes (a dust on a trapdoor the circuit opened pops).
@@ -283,13 +320,21 @@ fn pressers(world: &mut World) -> Vec<Presser> {
 /// (`super::piston_actors`). Players move themselves (their client is
 /// authoritative) and are left alone, and so is a body that passes through
 /// blocks: BDS 1.26.51 never moves a vex, but a bat like a pig
-/// (`pistons/pistons_fliers.json`).
+/// (`pistons/pistons_fliers.json`). A projectile has no body of its own and is
+/// pushed by its collision box when its definition says so
+/// (`minecraft:pushable_by_block`). One that stuck in a block comes loose with
+/// the last push of a move: it falls, or sticks again in what it still touches.
 ///
-/// Provisional: a push ends at the blocks in its way, as any other move does.
-/// The sweeps have no actor with a block behind it. Without this a block coming
-/// down on a mob put it under the floor, and it fell out of the world.
+/// Provisional: that BDS moves a projectile by the same rule as the actors it
+/// was measured with, and that a push ends at the blocks in its way, as any
+/// other move does. The sweeps have no actor with a block behind it. Without
+/// this a block coming down on a mob put it under the floor, and it fell out of
+/// the world.
 pub(crate) fn push_actors(world: &mut World) {
-    use crate::entity::components::{PhysicsBody, Player, Position};
+    use crate::entity::components::{OnGround, PhysicsBody, Player, Position, Projectile};
+    use crate::entity::definition::components::RawCollisionBox;
+    use crate::entity::mob::components::Pushable;
+    use crate::entity::projectile::Stuck;
     use crate::entity::systems::physics::move_aabb;
     use crate::registry::collision::Aabb;
     let Some(pushes) = world
@@ -300,19 +345,44 @@ pub(crate) fn push_actors(world: &mut World) {
         return;
     };
     let mut actors = world.query_filtered::<(Entity, &Position, &PhysicsBody), Without<Player>>();
-    let pushed: Vec<_> = actors
-        .iter(world)
-        .filter(|(_, _, body)| body.collides)
-        .filter_map(|(actor, position, body)| {
-            let aabb = Aabb::from_feet(position.0, body.width, body.height);
-            let push = super::piston_actors::moved(&aabb, &pushes);
-            (push != glam::DVec3::ZERO).then_some((actor, aabb, push))
-        })
-        .collect();
-    for (actor, aabb, push) in pushed {
+    let bodies =
+        actors
+            .iter(world)
+            .filter(|(_, _, body)| body.collides)
+            .map(|(actor, position, body)| {
+                let aabb = Aabb::from_feet(position.0, body.width, body.height);
+                (actor, aabb)
+            });
+    let mut boxes: Vec<(Entity, Aabb)> = bodies.collect();
+    let mut projectiles = world.query_filtered::<
+        (Entity, &Position, &RawCollisionBox, &Pushable),
+        (With<Projectile>, Without<PhysicsBody>),
+    >();
+    boxes.extend(
+        projectiles
+            .iter(world)
+            .filter(|(.., pushable)| pushable.by_block)
+            .map(|(actor, position, size, _)| {
+                let (width, height) = (f64::from(size.width), f64::from(size.height));
+                (actor, Aabb::from_feet(position.0, width, height))
+            }),
+    );
+    // `carry_once` marks the second and last tick of a move.
+    let last = pushes.iter().any(|push| push.carry_once);
+    for (actor, aabb) in boxes {
+        let push = super::piston_actors::moved(&aabb, &pushes);
+        if push == glam::DVec3::ZERO {
+            continue;
+        }
         let moved = move_aabb(&*world, aabb, push, 0.0, false).moved;
         if let Some(mut position) = world.get_mut::<Position>(actor) {
             position.0 += moved;
+        }
+        if last && world.get::<Stuck>(actor).is_some() {
+            world
+                .entity_mut(actor)
+                .insert(OnGround(false))
+                .remove::<Stuck>();
         }
     }
 }
@@ -320,6 +390,9 @@ pub(crate) fn push_actors(world: &mut World) {
 /// Press and release the pressure plates actors touch (`super::plates`),
 /// before the circuit steps: a plate's change is an outside change.
 pub(crate) fn press_plates(world: &mut World) {
+    // In the first tick the circuit has not stepped yet, and would never hear
+    // of a plate that is pressed in it.
+    wire_up(world);
     let now = world
         .get_resource::<crate::ecs::resources::TickCounter>()
         .map_or(0, |ticks| ticks.current);

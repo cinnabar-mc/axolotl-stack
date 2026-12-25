@@ -97,22 +97,47 @@ fn payload(out: &mut Vec<u8>, value: &NBTTag) -> Result<(), NbtWriteError> {
 }
 
 fn compound_payload(out: &mut Vec<u8>, compound: &tag::Compound) -> Result<(), NbtWriteError> {
+    compound_payload_noting(out, compound, []).map(|[]| ())
+}
+
+/// Also returns where in `out` the payload of each of `names` begins, `None` for
+/// one that `compound` does not have.
+fn compound_payload_noting<const N: usize>(
+    out: &mut Vec<u8>,
+    compound: &tag::Compound,
+    names: [&str; N],
+) -> Result<[Option<usize>; N], NbtWriteError> {
     let mut entries: Vec<_> = compound.0.iter().collect();
     entries.sort_unstable_by_key(|(name, _)| *name);
+    let mut places = [None; N];
     for (name, value) in entries {
         out.push(tag_id(value));
         string(out, name)?;
+        if let Some(index) = names.iter().position(|wanted| *wanted == name.as_str()) {
+            places[index] = Some(out.len());
+        }
         payload(out, value)?;
     }
     out.push(0);
-    Ok(())
+    Ok(places)
 }
 
 /// Writes `compound` as an unnamed root compound, keys sorted at every level.
 pub fn write_sorted(out: &mut Vec<u8>, compound: &tag::Compound) -> Result<(), NbtWriteError> {
+    write_sorted_noting(out, compound, []).map(|[]| ())
+}
+
+/// [`write_sorted`], which also returns where in `out` the payload of each of the
+/// root's `names` begins, so that a number can be changed there later. `None` for
+/// a name that `compound` does not have.
+pub(crate) fn write_sorted_noting<const N: usize>(
+    out: &mut Vec<u8>,
+    compound: &tag::Compound,
+    names: [&str; N],
+) -> Result<[Option<usize>; N], NbtWriteError> {
     out.push(10);
     string(out, "")?;
-    compound_payload(out, compound)
+    compound_payload_noting(out, compound, names)
 }
 
 #[cfg(test)]

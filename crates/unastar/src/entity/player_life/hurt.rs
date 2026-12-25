@@ -69,6 +69,7 @@ use crate::entity::mob::components::KnockbackPower;
 use crate::entity::mob::constants::{HURT_TICKS, LIVING_GRAVITY, LIVING_VERTICAL_DRAG};
 use crate::entity::mob::state::LastHurt;
 use crate::entity::wire_type::wire_type;
+use crate::server::game::vibration::{GameEvent, by_actor};
 use crate::world::rules::{Difficulty, GameRules};
 
 /// Apply `hit` to `player`; returns the health actually removed (0 when the
@@ -139,6 +140,8 @@ pub struct PlayerHit {
     pub enchanted: bool,
     /// The fall a landing ends (death messages).
     pub fall_distance: Option<f64>,
+    /// The explosion of a bed or a respawn anchor (death messages).
+    pub by_bed: bool,
     /// A player's melee hit: the victim and its viewers get
     /// `SetLastHurtBy` (player) before the push.
     pub by_player_hit: bool,
@@ -167,6 +170,7 @@ fn incoming_damage(world: &World, player: Entity, hit: &Hit) -> Option<f32> {
     if hit.damage < 0.0
         || world.get::<Player>(player).is_none()
         || world.get::<Dead>(player).is_some()
+        || crate::dimension::travel::exchange::protected(world, player)
     {
         return None;
     }
@@ -211,7 +215,7 @@ pub(crate) fn apply_player_hit(
     hit: &Hit,
     extras: PlayerHit,
 ) -> Taken {
-    let fall_distance = extras.fall_distance;
+    let (fall_distance, by_bed) = (extras.fall_distance, extras.by_bed);
     let Some(damage) = incoming_damage(world, player, hit) else {
         return Taken::default();
     };
@@ -282,6 +286,9 @@ pub(crate) fn apply_player_hit(
         (before - health.current, health.is_dead())
     };
     crate::entity::mob::life::pets::after_hit(world, player, hit);
+    if dealt > 0.0 {
+        by_actor(world, player, GameEvent::EntityDamage);
+    }
     // A held totem of undying saves the player (`item_use::totem`).
     if dead && crate::server::game::item_use::totem::revive(world, player, hit.cause) {
         dead = false;
@@ -330,6 +337,7 @@ pub(crate) fn apply_player_hit(
                 cause: hit.cause,
                 attacker: hit.attacker,
                 fall_distance,
+                by_bed,
             },
         );
     } else if dealt > 0.0 {
@@ -518,6 +526,11 @@ fn knock_back(
         count += 1;
     }
     set_pushed_velocity(world, player, velocity, count);
+}
+
+/// Push `player` away from `from` with `power`, without hurting it.
+pub(crate) fn knock_player(world: &mut World, player: Entity, from: DVec3, power: KnockbackPower) {
+    knock_back(world, player, from, std::iter::once(power));
 }
 
 /// Add `push` to `player`'s velocity, as an explosion pushes it after its

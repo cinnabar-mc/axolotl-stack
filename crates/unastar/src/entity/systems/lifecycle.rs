@@ -1,10 +1,16 @@
 //! Entity lifecycle systems.
 
-use bevy_ecs::prelude::*;
-use glam::DVec3;
+use std::collections::{HashMap, HashSet};
+use std::hash::{DefaultHasher, Hash, Hasher};
 
+use bevy_ecs::prelude::*;
+use glam::{DVec3, IVec3};
+
+use crate::dimension::DimensionRules;
 use crate::entity::components::*;
+use crate::item::ItemStack;
 use crate::registry::collision::Aabb;
+use crate::world::Chunk;
 
 /// System: Tick entity age.
 pub fn tick_age(mut query: Query<&mut Age>) {
@@ -50,6 +56,51 @@ pub fn tick_item_despawn(
 /// How often (in ticks of age) an item looks for neighbours to merge with.
 pub const ITEM_MERGE_INTERVAL: u64 = 25;
 
+/// The search reaches 0.75 blocks sideways from an item's middle and 0.25 up and
+/// down, so it ends in the cells of a block around it.
+const MERGE_CELL: f64 = 1.0;
+/// Stacks of its kind an item looks at in one search at most. More only lie so
+/// close when none of them fits another, or while a pile merges.
+const MAX_MERGE_LOOKS: usize = 64;
+
+/// The items that could merge, by cell and [`merge_kind`].
+type MergeCells = HashMap<(IVec3, u64), Vec<Entity>>;
+
+type MergeItems<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Position,
+        &'static mut ItemEntityStack,
+        &'static mut PickupDelay,
+        &'static mut DespawnTimer,
+        &'static Age,
+    ),
+    With<DroppedItem>,
+>;
+
+fn merge_cell(position: DVec3) -> IVec3 {
+    (position / MERGE_CELL).floor().as_ivec3()
+}
+
+/// The same for stacks that may merge, and rarely for others. `None` for a stack
+/// that cannot take or join any: a full one, or of an item that does not stack.
+fn merge_kind(stack: &ItemStack, delay: &PickupDelay) -> Option<u64> {
+    if delay.is_never() || stack.is_empty() || stack.count >= stack.max_stack_size() {
+        return None;
+    }
+    let mut hasher = DefaultHasher::new();
+    stack.item().map(|item| item.id).hash(&mut hasher);
+    (stack.runtime_id, stack.damage).hash(&mut hasher);
+    if let Some(data) = stack.nbt() {
+        // Books are long. Where they differ further on, the stacks are compared.
+        data.len().hash(&mut hasher);
+        data[..data.len().min(64)].hash(&mut hasher);
+    }
+    Some(hasher.finish())
+}
+
 /// System: merge nearby identical item stacks.
 ///
 /// Every 25 ticks of age an item searches the items around it (its box grown
@@ -60,79 +111,113 @@ pub const ITEM_MERGE_INTERVAL: u64 = 25;
 /// is removed and viewers see the new count (`ActorEvent` stack-size
 /// update). Behaviour to be confirmed by a BDS capture (see the entities
 /// research doc).
-#[allow(clippy::type_complexity)]
-pub fn merge_item_entities(
-    mut commands: Commands,
-    mut items: Query<
-        (
-            Entity,
-            &Position,
-            &mut ItemEntityStack,
-            &mut PickupDelay,
-            &mut DespawnTimer,
-            &Age,
-        ),
-        With<DroppedItem>,
-    >,
-) {
-    let searchers: Vec<(Entity, DVec3)> = items
-        .iter()
-        .filter(|(_, _, _, delay, _, age)| {
-            age.0 > 0 && age.0 % ITEM_MERGE_INTERVAL == 0 && !delay.is_never()
-        })
-        .map(|(entity, position, ..)| (entity, position.0))
-        .collect();
-    let mut removed: Vec<Entity> = Vec::new();
-    for (searcher, position) in searchers {
+pub fn merge_item_entities(mut commands: Commands, mut items: MergeItems) {
+    merge_items(&mut commands, &mut items);
+}
+
+/// [`merge_item_entities`]; returns how many pairs of stacks it looked at.
+fn merge_items(commands: &mut Commands, items: &mut MergeItems) -> usize {
+    let mut searchers: Vec<(Entity, DVec3, u64)> = Vec::new();
+    for (entity, position, stack, delay, _, age) in items.iter() {
+        if age.0 > 0
+            && age.0.is_multiple_of(ITEM_MERGE_INTERVAL)
+            && let Some(kind) = merge_kind(&stack.0, delay)
+        {
+            searchers.push((entity, position.0, kind));
+        }
+    }
+    if searchers.is_empty() {
+        return 0;
+    }
+    let mut cells = MergeCells::new();
+    for (entity, position, stack, delay, ..) in items.iter() {
+        if let Some(kind) = merge_kind(&stack.0, delay) {
+            let cell = (merge_cell(position.0), kind);
+            cells.entry(cell).or_default().push(entity);
+        }
+    }
+    let mut removed: HashSet<Entity> = HashSet::new();
+    let mut compared = 0;
+    for (searcher, position, kind) in searchers {
         if removed.contains(&searcher) {
             continue;
         }
         let area = Aabb::from_feet(position, PhysicsBody::ITEM.width, PhysicsBody::ITEM.height)
             .inflate(DVec3::new(0.5, 0.0, 0.5));
-        let neighbours: Vec<Entity> = items
-            .iter()
-            .filter(|(other, other_pos, _, delay, _, _)| {
-                *other != searcher
-                    && !removed.contains(other)
-                    && !delay.is_never()
-                    && Aabb::from_feet(
-                        other_pos.0,
-                        PhysicsBody::ITEM.width,
-                        PhysicsBody::ITEM.height,
-                    )
-                    .intersects(&area)
-            })
-            .map(|(other, ..)| other)
-            .collect();
-        for other in neighbours {
-            if removed.contains(&searcher) {
-                break;
-            }
-            let Ok([a, b]) = items.get_many_mut([searcher, other]) else {
+        let mut looks = 0;
+        'search: for offset in 0..27 {
+            let beside = IVec3::new(offset % 3, offset / 3 % 3, offset / 9) - IVec3::ONE;
+            let Some(around) = cells.get_mut(&(merge_cell(position).wrapping_add(beside), kind))
+            else {
                 continue;
             };
-            let (mut keep, mut absorb) = if a.2.0.count >= b.2.0.count {
-                (a, b)
-            } else {
-                (b, a)
-            };
-            let (keep_stack, absorb_stack) = (&keep.2.0, &absorb.2.0);
-            let total = u16::from(keep_stack.count) + u16::from(absorb_stack.count);
-            if !keep_stack.comparable(absorb_stack)
-                || keep_stack.runtime_id != absorb_stack.runtime_id
-                || total > u16::from(keep_stack.max_stack_size())
-            {
-                continue;
+            let mut index = 0;
+            while let Some(&other) = around.get(index) {
+                if removed.contains(&other) || is_full(items, other) {
+                    around.swap_remove(index);
+                    continue;
+                }
+                index += 1;
+                if other == searcher {
+                    continue;
+                }
+                looks += 1;
+                compared += 1;
+                if let Some(absorbed) = merge_pair(items, searcher, other, &area) {
+                    commands.entity(absorbed).despawn();
+                    removed.insert(absorbed);
+                    // One it absorbed is no look at a stack that does not fit.
+                    looks -= 1;
+                    if absorbed == searcher || is_full(items, searcher) {
+                        break 'search;
+                    }
+                }
+                if looks >= MAX_MERGE_LOOKS {
+                    break 'search;
+                }
             }
-            keep.2.0.count = total as u8;
-            keep.3.merge(*absorb.3);
-            keep.4.ticks_remaining = keep.4.ticks_remaining.max(absorb.4.ticks_remaining);
-            absorb.2.0.count = 0;
-            let absorbed = absorb.0;
-            commands.entity(absorbed).despawn();
-            removed.push(absorbed);
         }
     }
+    compared
+}
+
+fn is_full(items: &MergeItems, item: Entity) -> bool {
+    items
+        .get(item)
+        .is_ok_and(|(_, _, stack, ..)| stack.0.count >= stack.0.max_stack_size())
+}
+
+/// Merges `searcher` with `other` if that one lies in `area` and both fit one
+/// stack. Returns the one that is gone.
+fn merge_pair(
+    items: &mut MergeItems,
+    searcher: Entity,
+    other: Entity,
+    area: &Aabb,
+) -> Option<Entity> {
+    let [a, b] = items.get_many_mut([searcher, other]).ok()?;
+    let body = PhysicsBody::ITEM;
+    if !Aabb::from_feet(b.1.0, body.width, body.height).intersects(area) {
+        return None;
+    }
+    let (mut keep, mut absorb) = if a.2.0.count >= b.2.0.count {
+        (a, b)
+    } else {
+        (b, a)
+    };
+    let (keep_stack, absorb_stack) = (&keep.2.0, &absorb.2.0);
+    let total = u16::from(keep_stack.count) + u16::from(absorb_stack.count);
+    if !keep_stack.comparable(absorb_stack)
+        || keep_stack.runtime_id != absorb_stack.runtime_id
+        || total > u16::from(keep_stack.max_stack_size())
+    {
+        return None;
+    }
+    keep.2.0.count = total as u8;
+    keep.3.merge(*absorb.3);
+    keep.4.ticks_remaining = keep.4.ticks_remaining.max(absorb.4.ticks_remaining);
+    absorb.2.0.count = 0;
+    Some(absorb.0)
 }
 
 /// Entities this far below the world floor are removed (64 blocks under the
@@ -143,8 +228,10 @@ pub const OUT_OF_WORLD_DEPTH: f64 = 64.0;
 pub fn despawn_out_of_world(
     mut commands: Commands,
     query: Query<(Entity, &Position), With<PhysicsBody>>,
+    rules: Option<Res<DimensionRules>>,
 ) {
-    let floor = f64::from(crate::world::chunk::MIN_Y) - OUT_OF_WORLD_DEPTH;
+    let bottom = rules.map_or(Chunk::STORAGE.start, |rules| rules.build.start);
+    let floor = f64::from(bottom) - OUT_OF_WORLD_DEPTH;
     for (entity, position) in query.iter() {
         if position.0.y < floor {
             commands.entity(entity).despawn();
@@ -219,6 +306,77 @@ mod tests {
             world.get::<DespawnTimer>(large).unwrap().ticks_remaining,
             5900
         );
+    }
+
+    /// Counts what [`merge_items`] looks at when every item searches at once.
+    fn compared_in_a_pile(items: impl IntoIterator<Item = (f64, u8)>) -> (World, usize) {
+        #[derive(Resource)]
+        struct Compared(usize);
+        let mut world = World::new();
+        world.insert_resource(EntityRandom::seeded(1));
+        for (x, count) in items {
+            item(&mut world, x, "minecraft:dirt", count, 25);
+        }
+        world.insert_resource(Compared(0));
+        let mut schedule = Schedule::default();
+        schedule.add_systems(
+            |mut commands: Commands, mut items: MergeItems, mut compared: ResMut<Compared>| {
+                compared.0 = merge_items(&mut commands, &mut items);
+            },
+        );
+        schedule.run(&mut world);
+        let compared = world.resource::<Compared>().0;
+        (world, compared)
+    }
+
+    #[test]
+    fn a_pile_merges_without_each_item_looking_at_all_others() {
+        // Two thousand single items in one block space.
+        let (mut world, compared) = compared_in_a_pile((0..2000).map(|_| (0.5, 1)));
+        let mut stacks = world.query::<&ItemEntityStack>();
+        let counts: Vec<u8> = stacks.iter(&world).map(|stack| stack.0.count).collect();
+        assert_eq!(
+            counts.iter().map(|&count| u32::from(count)).sum::<u32>(),
+            2000
+        );
+        assert_eq!(counts.len(), 2000usize.div_ceil(64));
+        assert!(compared < 2 * 2000, "{compared}");
+
+        // As many that fit no other, close together and far apart.
+        for apart in [0.0, 5.0] {
+            let pile = (0..2000).map(|index| (f64::from(index) * apart, 40));
+            let (mut world, compared) = compared_in_a_pile(pile);
+            let mut stacks = world.query::<&ItemEntityStack>();
+            assert_eq!(stacks.iter(&world).count(), 2000);
+            let most = if apart > 0.0 {
+                0
+            } else {
+                2000 * MAX_MERGE_LOOKS
+            };
+            assert!(compared <= most, "{apart}: {compared}");
+        }
+    }
+
+    /// Items on both sides of a cell's border are found.
+    #[test]
+    fn items_in_neighbouring_cells_merge() {
+        for (x, z, y) in [
+            (0.7, 0.0, 0.0),
+            (-0.7, 0.0, 0.0),
+            (0.0, 0.7, 0.0),
+            (0.0, 0.0, 0.2),
+        ] {
+            let mut world = World::new();
+            world.insert_resource(EntityRandom::seeded(1));
+            let one = item(&mut world, 0.0, "minecraft:dirt", 1, 25);
+            let other = item(&mut world, 0.0, "minecraft:dirt", 2, 3);
+            let at = world.get::<Position>(one).unwrap().0.with_y(63.9);
+            world.get_mut::<Position>(one).unwrap().0 = at;
+            world.get_mut::<Position>(other).unwrap().0 = at + DVec3::new(x, y, z);
+            run_merge(&mut world);
+            assert!(world.get_entity(one).is_err(), "{x} {y} {z}");
+            assert_eq!(world.get::<ItemEntityStack>(other).unwrap().0.count, 3);
+        }
     }
 
     #[test]

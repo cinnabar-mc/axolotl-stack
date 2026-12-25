@@ -32,6 +32,7 @@
 //! [`Hit`]: crate::entity::mob::combat::Hit
 
 pub mod actor_data;
+pub mod anchor_spawn;
 pub mod attributes;
 pub mod authority;
 pub mod breath;
@@ -45,6 +46,7 @@ pub mod pvp;
 pub mod respawn;
 pub mod rules;
 pub mod sleep;
+pub(crate) mod spread;
 #[cfg(test)]
 mod tests;
 pub mod turtle_helmet;

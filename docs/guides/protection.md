@@ -65,7 +65,7 @@ Never logged and never a reason for a kick, because honest players do the same: 
 | `distant_hits` | Hit players or mobs out of reach, or from a place the attacker is not at | closed | closed | closed | refuses hits on a player over 6.7 blocks away (12 in creative), and ones from over 6 blocks beside the attacker | [player.combat](../parity/systems.toml) |
 | `false_item_requests` | Ask to move, craft or take items the player does not have or may not touch | always closed | always closed | always closed | refuses the whole request and changes nothing | [player.inventory](../parity/systems.toml) |
 | `relay_flood` | Flood the players nearby with chat, emotes, arm swings and other relayed packets | always closed | always closed | always closed | not measured | [EmotePacket](../parity/protocol.toml) |
-| `distant_use` | Use mobs, mounts, leads, beds, lecterns or crafters out of reach, or pick a block or mob from afar | always closed | always closed | always closed | not measured | [player.combat](../parity/systems.toml) |
+| `distant_use` | Use mobs, mounts, leads, lecterns or crafters out of reach, or pick a block or mob from afar | always closed | always closed | always closed | not measured | [player.combat](../parity/systems.toml) |
 | `early_use` | Finish eating, or hit with an item, before its time is over | always closed | always closed | always closed | not measured | [player.hunger](../parity/systems.toml) |
 
 ## Checks that are not built yet

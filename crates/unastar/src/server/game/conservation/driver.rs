@@ -52,6 +52,8 @@ struct Facts {
     actions: i64,
     /// Station crafts that may have used up inputs.
     stations: i64,
+    /// Powers paid for at a beacon.
+    beacons: i64,
     /// TNT that was lit.
     lit: i64,
     /// Blocks broken that drop nothing by hand, and what trades cost.
@@ -86,6 +88,9 @@ fn allowed(facts: &Facts, before: &Snapshot, after: &Snapshot) -> (Amounts, Amou
     lose("gold", 9 * before.owed);
     lose("sword", facts.stations);
     lose("lapis", 3 * facts.stations);
+    // A beacon takes one of either.
+    lose("gold", 9 * facts.beacons);
+    lose("emerald", facts.beacons);
     for (kind, units) in &before.doomed {
         lose(*kind, *units);
     }
@@ -296,6 +301,8 @@ impl Play {
                 room.send_request(seat, rest)?;
                 let used = |part: &str| part.starts_with("grind ") || part.starts_with("offer ");
                 self.facts.stations += rest.split(" ; ").filter(|part| used(part)).count() as i64;
+                let powers = rest.split(" ; ").filter(|part| part.starts_with("beacon "));
+                self.facts.beacons += powers.count() as i64;
             }
             "trade" => {
                 let offer = room.send_trade(seat, rest.parse().expect(rest))?;

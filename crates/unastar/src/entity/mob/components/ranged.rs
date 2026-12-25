@@ -28,8 +28,6 @@ pub enum RangedError {
     Shooter(&'static str),
     #[error("shooter aux_val {0}: the tipped arrow's hit effect is not measured")]
     TippedArrow(u8),
-    #[error("avoid_mob_type {0} is not implemented")]
-    Avoid(&'static str),
     #[error(transparent)]
     Sound(#[from] UnnamedSound),
     #[error(transparent)]
@@ -261,6 +259,9 @@ fn shot(def: &str, aux_val: i32) -> Result<(Arc<str>, Option<u8>), RangedError> 
 
 /// The published `max_flee` of the goal and of its entries.
 const DEFAULT_MAX_FLEE: f32 = 10.0;
+/// The published `max_dist` of the goal, and the one of its entries.
+const DEFAULT_GOAL_MAX_DIST: f32 = 3.0;
+const DEFAULT_ENTRY_MAX_DIST: f32 = 16.0;
 
 fn compile_avoid_mob_type(b: body::BehaviorAvoidMobType) -> Result<AvoidMobTypeGoal, RangedError> {
     // `probability_per_strength` is accepted without behaviour: the wolf runs
@@ -270,20 +271,22 @@ fn compile_avoid_mob_type(b: body::BehaviorAvoidMobType) -> Result<AvoidMobTypeG
         EntityTypes::List(list) => list,
         EntityTypes::MobDescriptor(one) => std::slice::from_ref(one),
     };
-    // The goals of the panda and the phantom have the same `max_dist` as their
-    // entries, the phantom's by default. What the goal's means where they
-    // differ (the wandering trader's 6) is not measured: rejected rather than
-    // guessed.
-    if b.max_dist != 3.0 && list.iter().any(|entry| entry.max_dist != b.max_dist) {
-        return Err(RangedError::Avoid("a goal-level max_dist"));
-    }
     let entries = list
         .iter()
         .map(|entry| {
             // An entry always carries its own distances and speeds (the
             // descriptor's published defaults); only the sprint distance is
-            // the goal's. Provisional: an entry that leaves its flight at the
-            // default takes the goal's `max_flee` (the panda's 20).
+            // the goal's. Provisional: an entry that leaves its flight or its
+            // range at the default takes the goal's `max_flee` (the panda's
+            // 20) or `max_dist` (the wandering trader's 6, "maximum distance
+            // to look for an avoid target"), if the goal has one of its own.
+            let range = if entry.max_dist == DEFAULT_ENTRY_MAX_DIST
+                && b.max_dist != DEFAULT_GOAL_MAX_DIST
+            {
+                b.max_dist
+            } else {
+                entry.max_dist
+            };
             let max_flee = if entry.max_flee == DEFAULT_MAX_FLEE {
                 b.max_flee
             } else {
@@ -294,7 +297,7 @@ fn compile_avoid_mob_type(b: body::BehaviorAvoidMobType) -> Result<AvoidMobTypeG
                     Some(json) => filter(json)?,
                     None => Filter::always(),
                 },
-                max_dist: entry.max_dist,
+                max_dist: range,
                 max_flee,
                 sprint_distance: b.sprint_distance,
                 walk_speed_multiplier: entry.walk_speed_multiplier,
@@ -320,10 +323,10 @@ fn compile_avoid_mob_type(b: body::BehaviorAvoidMobType) -> Result<AvoidMobTypeG
 mod tests {
     use super::*;
 
-    /// The goal's own `max_dist` is taken only where its entries say the same:
-    /// the phantom's does, the wandering trader's does not.
+    /// The goal's own `max_dist` counts for an entry without one (the wandering
+    /// trader's 6), and the entry's where it has one.
     #[test]
-    fn a_goal_range_its_entries_do_not_share_is_refused() {
+    fn a_goals_range_counts_for_entries_without_their_own() {
         let compile = |max_dist: f32| {
             let goal = serde_json::json!({
                 "max_dist": max_dist,
@@ -332,7 +335,7 @@ mod tests {
             let body = unastar_data::actor_components::decode(&goal).expect("the goal decodes");
             compile_avoid_mob_type(body)
         };
-        assert_eq!(compile(16.0).unwrap().entries[0].max_dist, 16.0);
-        assert!(matches!(compile(6.0), Err(RangedError::Avoid(_))));
+        let range = |max_dist: f32| compile(max_dist).unwrap().entries[0].max_dist;
+        assert_eq!([range(6.0), range(16.0), range(3.0)], [6.0, 16.0, 16.0]);
     }
 }

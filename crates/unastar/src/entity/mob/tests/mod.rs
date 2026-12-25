@@ -14,8 +14,8 @@
 //! replayed against BDS sweeps ([`polar_bear`]), the slime and
 //! magma cube replayed against BDS sweeps ([`slime`]), the enderman's
 //! stare, teleports and carried blocks against BDS sweeps ([`enderman`],
-//! [`enderman_places`]), the wither and the breeze ([`bosses`]), the creaking
-//! and its heart ([`creaking`]), the golems ([`golems`]), the blaze, the
+//! [`enderman_places`]), the wither and the breeze ([`bosses`]), the ender
+//! dragon ([`dragon`]), the creaking and its heart ([`creaking`]), the golems ([`golems`]), the blaze, the
 //! ghast and their fireballs
 //! ([`shooters`]), rain and lightning ([`storm`]),
 //! air, climbing and the blocks that act on mobs ([`environment`]),
@@ -26,16 +26,22 @@
 //! ([`pets`]), the cat and the ocelot ([`cats`]),
 //! the raiders ([`raiders`]) and what each does alone: the witch against
 //! BDS sweeps ([`witch`]), the vindicator and pillager ([`illagers`]) and
-//! the evoker with its fangs ([`evoker`]), the water mobs ([`aquatic`]),
-//! the hoglin, piglin and piglin brute ([`nether`]), the dolphin, axolotl,
-//! turtle and frog ([`shore`]) with their eggs ([`eggs`]), what mobs take and
-//! hold while it changes hands ([`items_kept`]), the guardians ([`guardian`]),
-//! the nautiluses ([`nautilus`]), the horse family ([`horses`]), what the
-//! camels and llamas do ([`pack_animals`]), the NPC ([`npc`]), and
+//! the evoker with its fangs ([`evoker`]), the shulker and its bullet
+//! ([`shulkers`]), end crystals ([`crystals`]), the water mobs ([`aquatic`]),
+//! the hoglin, piglin and piglin brute ([`nether`]), the bee and the phantom
+//! ([`flyers`]), the allay ([`allay`]), the sculk blocks ([`sculk`]), the
+//! warden ([`warden`]), the dolphin, axolotl, turtle and frog ([`shore`]) with
+//! their eggs ([`eggs`]), the horse family ([`horses`]), what the camels and
+//! llamas do ([`pack_animals`]), the villager ([`villager`]), trading with it
+//! ([`trading`]) and its village ([`village_life`]), the wandering trader
+//! ([`wanderer`]), pillager patrols ([`patrols`]), raids ([`raids`]), the
+//! ravager ([`ravager`]), the guardians ([`guardian`]), the nautiluses ([`nautilus`]), the NPC ([`npc`]),
+//! what mobs take and hold while it changes hands ([`items_kept`]), and
 //! shared behaviour checked mob by mob for every spawnable mob that uses it
 //! ([`facets`], [`spawnable_facets`], [`wild_facets`], [`shore_facets`],
-//! [`pack_facets`], [`mob_facets`]).
+//! [`pack_facets`], [`mob_facets`], [`shared_facets`]).
 
+mod allay;
 mod anger;
 mod aquatic;
 mod aquatic_facets;
@@ -49,7 +55,9 @@ mod chicken;
 mod copper_golem;
 mod creaking;
 mod creeper;
+mod crystals;
 mod doors;
+mod dragon;
 mod drowned;
 mod eggs;
 mod enderman;
@@ -62,6 +70,7 @@ mod fox;
 mod goat;
 mod golems;
 mod guardian;
+mod happy_ghast;
 mod horses;
 mod hostile;
 mod illagers;
@@ -75,17 +84,24 @@ mod npc;
 mod pack_animals;
 mod pack_facets;
 mod panda;
+mod parrot;
 mod passive;
+mod patrols;
 mod pets;
 mod polar_bear;
 mod projectiles;
 mod rabbit;
 mod raiders;
+mod raids;
+mod ravager;
 mod riding;
+mod sculk;
 mod sensors;
+mod shared_facets;
 mod shooters;
 mod shore;
 mod shore_facets;
+mod shulkers;
 mod sight;
 mod silverfish;
 mod slime;
@@ -96,8 +112,13 @@ mod spider;
 mod storm;
 mod strider;
 mod sulfur_cube;
+mod trading;
 mod vehicles;
 mod vex;
+mod village_life;
+mod villager;
+mod wanderer;
+mod warden;
 mod wild_facets;
 mod witch;
 mod zombie;

@@ -80,6 +80,7 @@ pub(crate) fn touched(world: &mut World, pos: IVec3) {
 
 /// Where an actor stands.
 struct Standing {
+    actor: Entity,
     feet: DVec3,
     /// A sneaking player leaves ore dark.
     careful: bool,
@@ -88,30 +89,39 @@ struct Standing {
 /// Exclusive system: the blocks mobs and players stand on react to them.
 pub(crate) fn step_on_blocks(world: &mut World) {
     let mut standing = Vec::new();
-    let mut mobs = world.query_filtered::<(&Position, &OnGround), (With<MobKind>, Without<Dead>)>();
-    for (position, on_ground) in mobs.iter(world) {
+    let mut mobs =
+        world.query_filtered::<(Entity, &Position, &OnGround), (With<MobKind>, Without<Dead>)>();
+    for (actor, position, on_ground) in mobs.iter(world) {
         if on_ground.0 {
             standing.push(Standing {
+                actor,
                 feet: position.0,
                 careful: false,
             });
         }
     }
     let mut players = world.query_filtered::<(
+        Entity,
         &Position,
         &PlayerInput,
         Option<&PlayerState>,
         Option<&GameMode>,
     ), (With<Player>, Without<Dead>)>();
-    for (position, input, state, mode) in players.iter(world) {
+    for (actor, position, input, state, mode) in players.iter(world) {
         if input.on_ground && mode.is_none_or(GameMode::has_collision) {
             standing.push(Standing {
+                actor,
                 feet: position.0 - DVec3::Y * crate::entity::PLAYER_EYE_HEIGHT,
                 careful: state.is_some_and(|state| state.sneaking),
             });
         }
     }
-    for Standing { feet, careful } in standing {
+    for Standing {
+        actor,
+        feet,
+        careful,
+    } in standing
+    {
         if !feet.is_finite() {
             continue;
         }
@@ -127,6 +137,11 @@ pub(crate) fn step_on_blocks(world: &mut World) {
         match world.registry().block_id(state) {
             Some(BlockId::REDSTONE_ORE | BlockId::DEEPSLATE_REDSTONE_ORE) if !careful => {
                 touched(world, pos);
+            }
+            Some(
+                BlockId::SCULK_SENSOR | BlockId::CALIBRATED_SCULK_SENSOR | BlockId::SCULK_SHRIEKER,
+            ) if !careful => {
+                crate::server::game::sculk::stepped_on(world, actor, pos);
             }
             Some(BlockId::BIG_DRIPLEAF) if feet.y > f64::from(pos.y) + LEAF_TOP => {
                 tilt(world, pos, state);

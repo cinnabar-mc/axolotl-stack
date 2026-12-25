@@ -127,6 +127,7 @@ fn spawned_raiders_add_actor_matches_native_summons() {
         (VINDICATOR, summon!("vindicator")),
         (PILLAGER, summon!("pillager")),
         (EVOKER, summon!("evocation_illager")),
+        ("minecraft:ravager", summon!("ravager")),
     ] {
         let mut a = floor(300, Difficulty::Normal, GameMode::Creative);
         let native = native(bytes);
@@ -469,7 +470,8 @@ fn raiders_killed_in_a_raid_leave_the_raids_loot() {
 }
 
 /// `follow_range` (64): an illager keeps the player that hit it 60 blocks away
-/// and lets it go beyond 64.
+/// and lets it go beyond 64. The `within_radius` of a target goal (12 blocks for
+/// the vindicator, 16 for the pillager) goes before it, so that goal is out.
 #[test]
 fn illagers_keep_their_target_within_their_follow_range() {
     for identifier in [VINDICATOR, PILLAGER, EVOKER] {
@@ -479,6 +481,7 @@ fn illagers_keep_their_target_within_their_follow_range() {
             a.move_player(GROUND + DVec3::Z * distance);
             let mob = a.adult(identifier, GROUND);
             without::<RandomStrollGoal>(&mut a, mob);
+            without::<NearestAttackableTargetGoal>(&mut a, mob);
             a.ticks(1);
             let blow = hit(1.0, ActorDamageCause::EntityAttack, Some(player));
             combat::hurt_mob(a.world(), mob, blow);

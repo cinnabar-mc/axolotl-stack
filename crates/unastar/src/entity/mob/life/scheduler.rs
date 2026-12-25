@@ -1,5 +1,5 @@
 //! `minecraft:scheduler` (compiled in `mob::components::scheduler`): the fox's
-//! voice by day, at night and asleep.
+//! voice by day, at night and asleep, and the hours a villager keeps.
 //!
 //! The first event whose filter passes is on ("If any filter criteria overlap
 //! the first defined event will be picked", says the published description).

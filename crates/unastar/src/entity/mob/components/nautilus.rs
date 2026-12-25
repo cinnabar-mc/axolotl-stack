@@ -1,5 +1,4 @@
 //! What the nautiluses are made of beside the shared mount components:
-//! `minecraft:free_camera_controlled` (steered by `mob::ai::ride_tamed`),
 //! `minecraft:underwater_mount_breathing` (`entity::player_life::breath`) and
 //! `minecraft:behavior.aquatic_charge_attack` (`mob::ai::aquatic_charge`).
 
@@ -25,15 +24,6 @@ impl ComponentError for NautilusError {}
 /// The farthest and fastest charge, whatever a pack authors.
 const MAX_CHARGE_DISTANCE: f32 = 64.0;
 const MAX_CHARGE_SPEED: f32 = 4.0;
-
-/// `minecraft:free_camera_controlled`: the keys of the driver move the mount
-/// along its view, up and down too.
-#[derive(Component, Debug, Clone, Copy, PartialEq)]
-pub struct FreeCameraControlled {
-    /// What the sideways and the backward key count for.
-    pub strafe: f64,
-    pub backwards: f64,
-}
 
 /// `minecraft:underwater_mount_breathing`: the breath of its riders pauses
 /// under water.
@@ -62,12 +52,6 @@ pub struct AquaticChargeGoal {
 pub fn register_component_kinds(
     builder: &mut ComponentKindsBuilder,
 ) -> Result<(), DefinitionError> {
-    insert_infallible(builder, |b: body::FreeCameraControlled| {
-        FreeCameraControlled {
-            strafe: f64::from(b.strafe_speed_modifier),
-            backwards: f64::from(b.backwards_movement_modifier),
-        }
-    })?;
     insert_infallible(builder, |_: body::UnderwaterMountBreathing| {
         UnderwaterMountBreathing
     })?;

@@ -17,7 +17,7 @@ that knows nothing of our types and can be a file. `driver.rs` plays a list in a
 line, a dropper, a dispenser, a piston under a barrel, a frame, a lectern, a jukebox, a campfire, a flower pot, a hive and
 animals, all built by commands. Up to six things happen in one tick, half of the time all at the same block: moves, splits, swaps, drops, crafts,
 grinding, renaming, enchanting, clicks, breaks, eating, drinking, saddling, shearing, leading, milking, bartering, and between
-them explosions, deaths, respawns, leaves, joins and a reload of what is saved of blocks and mobs. Some requests are hostile: wrong stack ids,
+them explosions, deaths, respawns, leaves, joins and a reload of what is saved of blocks, mobs, items on the ground and falling blocks. Some requests are hostile: wrong stack ids,
 absurd amounts, crafts that do not pay or take their result twice.
 
 After every tick all items are counted, those in blocks from the chunk's saved form. Items that recipes turn into each other
@@ -31,9 +31,8 @@ tick. A failure names the seed, the tick, its steps, and where the items were an
 | Lists for BDS, each with what it leads to here | `cargo test -p unastar --lib write_down_what_the_steps_lead_to -- --ignored --nocapture`; `CONSERVATION_OUT` is the folder, `CONSERVATION_LIST` plays a list from a file instead |
 
 It does not play brewing, looms, smithing, bows, endermen, creative mode, real storage or a kill of the server; the tests of
-the autosave have kills. A reload leaves items on the ground as they are, since they are not saved at all, and mobs somebody
-rides or leads. The test holds the despawn timer back and does not count loot, tools or experience. It breaks blocks with the event an approved break
-sends, and moves players by `/tp`, not by movement input. The generator does not see what its steps lead to, so part of them
+the autosave have kills. A reload leaves mobs somebody rides or leads as they are. The test holds the despawn timer back and
+does not count loot, tools or experience. It breaks blocks with the event an approved break sends, and moves players by `/tp`, not by movement input. The generator does not see what its steps lead to, so part of them
 do nothing; the end of a run says how many of each kind could be done.
 
 ### Item paths of other branches
@@ -87,8 +86,8 @@ half does the same, in `requests.rs`.
 | `swap-old A B`, `claim-old A B` | An old inventory transaction that swaps two slots, or only claims to have got B | **Missing** |
 
 The parts of a request are `take N FROM TO`, `place N FROM TO`, `swap A B`, `drop N FROM`, `consume N FROM`,
-`craft RECIPE TIMES` (from the grid), `book RECIPE TIMES` (from the recipe book, paid from anywhere), `grind SLOT` (naming the id of the stack in it), `rename NAME` and `offer N` (of the enchanting table's
-last three). N may be `all`. A slot is `CONTAINER:SLOT`, with `!ID` behind it if the stack id is made up; `first:ITEM` is the
+`craft RECIPE TIMES` (from the grid), `book RECIPE TIMES` (from the recipe book, paid from anywhere), `grind SLOT` (naming the id of the stack in it), `rename NAME` `offer N` (of the enchanting table's
+last three), `beacon PRIMARY SECONDARY` (the effect ids chosen at a beacon) and `destroy N FROM` (its payment). N may be `all`. A slot is `CONTAINER:SLOT`, with `!ID` behind it if the stack id is made up; `first:ITEM` is the
 first of the 36 main slots with at least N of the item, `free` the first empty one. The id of a slot is the one the server
 gave, 0 if it is empty, and the request's own if the request changed it before. The containers are the protocol's:
 
@@ -99,6 +98,7 @@ gave, 0 if it is empty, and the request's own if the request changed it before. 
 | `cursor`, `armor`, `offhand` | the same | `grindstone`, `grindstone-more` | grindstone input, additional |
 | `grid` | crafting input | `enchanting`, `lapis` | enchanting input, material |
 | `chest`, `barrel`, `shulker` | level entity, barrel, shulker box | `created` | created output |
+| `beacon` | beacon payment | | |
 
 ### What BDS's half needs
 
@@ -145,6 +145,11 @@ chunk loaded when the set-up fills it.
 | Two endermen that choose one block in a tick | Both got it; putting two blocks in one place lost one | Unlikely, D19 | `endermen_that_chose_the_same_block_do_not_both_get_it` |
 | A mob killed in the tick it picks an item up | The item went with the body | Unknown, D19 | `a_mob_killed_since_it_chose_an_item_leaves_it` |
 | A mob saved with an item it is about to put on, or a piglin that owes a trade | Both were gone after loading | Unknown, D11 | `what_a_mob_has_between_its_hands_is_saved_with_it` |
+| Items and experience on the ground, falling blocks, arrows and other projectiles when the server stops | Gone. While only their chunk was unloaded they stayed in memory, and items went on ageing | No: BDS saves items, orbs, arrows and pearls with their chunk (`persistence/testdata/bds-1.26.51-loose-actors.json`) | `every_kind_keeps_its_state`, `an_item_thrown_or_picked_up_during_a_pass_is_stored_once`, `items_survive_every_order_of_throws_pickups_saves_and_unloads` |
+| Something thrown into a chunk, put into a chest or block there, or taken from it, and the chunk unloads before the next pass | The chunk was written alone, so a kill left it twice or not at all: now the chunk waits for the pass | Not measured | `a_chunk_with_a_thrown_item_unloads_after_the_next_pass`, `a_chest_a_leaver_used_waits_for_the_pass` |
+| A player leaves, then the server is killed | The leave saved the player alone. An item it took from a chest or the ground or was handed since the last pass was there twice, one it put away or dropped was gone. Now its record is written by the next pass, with the chunks | Unknown, D12 | `what_a_leaver_put_away_or_took_is_stored_once_after_a_kill_at_once`, `items_survive_every_order_of_throws_pickups_saves_and_unloads` |
+| A player leaves while the disk is full | It was despawned with the old record on disk, and its next join started from that. Now the record waits in memory until storage has it, and a join gets it from there | No | `a_leaver_the_disk_has_no_room_for_is_kept` |
+| `players.save_on_disconnect = false` | The next join started from the last save, so what the player put away since was there twice. The setting is ignored now | No such setting | |
 | A jukebox nobody used since the server started | Its disc was gone when it broke | Unlikely, D16 | `a_jukebox_gives_its_disc_back_after_a_restart` |
 | Two shulker boxes or bundles with different contents dyed in one recipe-book request (never in a release: found in the review of #191) | One's contents came out twice, the other's were gone | Unknown: BDS was not asked for two at once | `dyeing_two_at_once_never_mixes_their_contents`, `no_request_makes_or_loses_an_item`, and the driver's `book` steps |
 | Any dyed bundle, harness or cushion | It lost its data; only a shulker box kept it | Unlikely | `dyeing_keeps_what_the_item_carries` |
@@ -160,11 +165,7 @@ chunk loaded when the set-up fills it.
 
 | Case | What happens | What to do |
 |---|---|---|
-| Items and experience on the ground, falling blocks, arrows and other projectiles when the server stops | Lost. While only their chunk is unloaded they stay in memory, and items go on ageing | `snapshot_chunks` in `entity/mob/persistence` picks actors with `MobKind` or `LeashKnot`. Let it pick these too, each with its own encoder, despawn them with their chunk as mobs are, and restore them by identifier in `restore_actors_of_chunk`, which keeps them as foreign records today. Measure BDS's records first (D11) |
-| A player leaves, then the server is killed | The leave saves the player alone. An item it took from a chest or was handed since the last pass is there twice, one it put away is gone, until the next pass has ended: a minute at most, and decision 0073 says so. `what_a_leaver_put_away_or_took_is_stored_once_after_the_next_pass` holds; the same test with the kill at once is ignored, as it fails | A leave copies the changed chunks and the other players in its own tick, as the closing tick of a pass does, at most once every few seconds so that joining and leaving is no load. The account's lease is given back when those writes ended (D12) |
-| A kill during a pass or the final save | A few ticks in which chunks and players differ | Accepted and described by decision 0073 (D8) |
-| The leave save fails (full disk) | The player is despawned with the old record on disk, so its next join starts from that | Keep the record in memory by account, try again with every autosave pass, and give it to the next join before the stored one |
-| `players.save_on_disconnect = false` | The next join starts from the last autosave or shutdown | Drop the setting, or name the consequence beside it |
+| A kill at the end of a pass or in the final save | Chunks and players differ from the first copy of a chunk in which something changed hands until the players are written: in a pass a tick for every 4 such chunks, plus the writes | Accepted and described by decision 0073 (D8) |
 | A block that a piston moves when the server stops or its chunk unloads | It stays a moving block, and a chest keeps its contents where nobody gets at them | When a chunk loads, turn each `MovingBlock` actor into its `movingBlock` state and put its `movingEntity` there; `Pistons::end_due` already leaves such a cell alone. Needs a block state from its tag, the inverse of `block_actors::block_tag` (D17) |
 | A mob that turns into another one | A saddle is gone, and so is picked-up equipment where the pack does not ask to keep it (stray to skeleton) | Follows the pack as far as it says; measure D18 before changing it |
 | A container window of a player that walks away | It stays open at any distance while the chunk is loaded. Nothing doubles, but items travel | Measure the distance (D13) |

@@ -6,6 +6,7 @@
 //!
 //! - [`spawn`]: the `minecraft:equipment` table roll and the
 //!   `pickup_based_on_chance` roll.
+//! - [`body`]: what a mob without an inventory wears on its body.
 //! - [`choice`]: which ground items a mob wants (`minecraft:shareables`).
 //! - [`drops`]: equipment dropped on death.
 //! - [`inventory`]: the items a mob carries in `minecraft:inventory`.
@@ -14,6 +15,7 @@
 //!
 //! The goals that pick items up and equip them are `mob::ai::pickup`.
 
+pub mod body;
 pub mod choice;
 pub mod drops;
 pub mod inventory;
@@ -63,8 +65,8 @@ impl GearSlot {
     ];
 
     /// The slot a behaviour pack names; `slot.armor.body` has no slot here:
-    /// horse armour is in the mount's inventory (`mob::mounts::storage`), and
-    /// wolf armour is not implemented.
+    /// horse armour is in the mount's inventory (`mob::mounts::storage`), a
+    /// harness in [`body`], and wolf armour is not implemented.
     pub fn from_body(slot: EquipmentSlot) -> Option<Self> {
         Some(match slot {
             EquipmentSlot::SlotWeaponMainhand => Self::Mainhand,
@@ -156,6 +158,8 @@ pub struct MobEquipment {
     /// Slots changed since viewers were last told, one bit per slot
     /// ([`replicate`]).
     dirty: u8,
+    /// What the main hand seems to hold ([`Self::show`]).
+    shown: Option<ItemStack>,
 }
 
 impl MobEquipment {
@@ -176,6 +180,21 @@ impl MobEquipment {
             GearItem { stack, picked_up }
         };
         std::mem::replace(&mut self.items[slot as usize], item)
+    }
+
+    /// Have viewers see `stack` in the main hand, or again what is there. The
+    /// mob does not have it: it neither drops nor saves it.
+    pub fn show(&mut self, stack: Option<ItemStack>) {
+        self.dirty |= GearSlot::Mainhand.bit();
+        self.shown = stack;
+    }
+
+    /// What viewers see in `slot`.
+    pub fn seen(&self, slot: GearSlot) -> &ItemStack {
+        match &self.shown {
+            Some(shown) if slot == GearSlot::Mainhand => shown,
+            _ => self.get(slot),
+        }
     }
 
     /// Empty `slot`, returning what was there.
@@ -315,6 +334,15 @@ pub fn put_in_slot(world: &mut World, mob: Entity, slot: GearSlot, stack: ItemSt
     let mut equipment = entity.take::<MobEquipment>().unwrap_or_default();
     equipment.set(slot, stack.with_net_id(0), true);
     entity.insert(equipment);
+}
+
+/// How many of `slots` hold nothing on a mob or a player (`all_slots_empty`,
+/// `any_slot_empty`).
+pub fn empty_slots(world: &World, actor: Entity, slots: &[GearSlot]) -> usize {
+    slots
+        .iter()
+        .filter(|&&slot| worn(world, actor, slot).is_none())
+        .count()
 }
 
 #[cfg(test)]

@@ -9,6 +9,7 @@ use tokio::sync::mpsc;
 
 use super::{NaturalSpawnRules, SurfaceMob};
 use crate::command::{CommandSource, execute};
+use crate::dimension::Dimension;
 use crate::ecs::resources::TickCounter;
 use crate::entity::EntityRandom;
 use crate::entity::components::{
@@ -24,9 +25,12 @@ use crate::world::ecs::manager::chunk_entity_components;
 use crate::world::ecs::{ChunkData, ChunkManager, ChunkPosition, ChunkStateFlags};
 use crate::world::rules::{Difficulty, WorldTime};
 
+mod end;
 mod horses;
 mod lava;
 mod monsters;
+mod nether;
+mod spawner;
 mod water;
 
 /// Noon and midnight on the world clock.
@@ -52,6 +56,8 @@ struct Terrain {
     roof: bool,
     /// Chunks arrive fresh from the generator (world-generation pass).
     generated: bool,
+    /// The one dimension of the server.
+    dimension: Dimension,
 }
 
 impl Terrain {
@@ -63,6 +69,7 @@ impl Terrain {
             biome_stripes: Vec::new(),
             roof: false,
             generated: false,
+            dimension: Dimension::Overworld,
         }
     }
 }
@@ -74,7 +81,10 @@ fn build_server(
     seed: u64,
 ) -> (GameServer, mpsc::Receiver<jolyne::valentine::McpePacket>) {
     let mut server = GameServer::with_config(ServerConfig {
-        world: crate::world::WorldConfig::void_spawn_platform(0),
+        world: crate::world::WorldConfig {
+            dimension: terrain.dimension.wire(),
+            ..crate::world::WorldConfig::void_spawn_platform(0)
+        },
         ..ServerConfig::default()
     });
     let world = server.ecs.world_mut();
@@ -896,27 +906,27 @@ fn seeded_spawn_report() {
     println!("{report}");
 }
 
-/// The spawn rule of the bee: fresh plains get bees, outdoors.
+/// The bee's `biome_filter` is a bare array of three tests, which all have to
+/// pass: no biome is plains, sunflower plains and a flower forest at once, so
+/// the rule draws nowhere, and bees come with their nests.
 #[test]
-fn plains_get_bees() {
-    let bee = (0..40).find_map(|seed| {
-        let terrain = Terrain {
-            generated: true,
-            ..Terrain::plains(4)
-        };
-        let (mut server, mut rx) = build_server(&terrain, seed);
-        tick(&mut server, &mut rx, 2);
-        mobs(&mut server)
-            .into_iter()
-            .find(|(_, id, _, _)| id == "minecraft:bee")
-    });
-    let (_, _, feet, surface) = bee.expect("no bee in 40 worlds of plains");
-    assert!(surface, "at {feet}");
+fn the_bee_rule_fits_no_biome() {
+    let (server, _rx) = build_server(&Terrain::plains(0), 1);
+    let rules = server.ecs.world().resource::<NaturalSpawnRules>();
+    let own: Vec<usize> = (0..rules.entries.len())
+        .filter(|&index| &*rules.entries[index].identifier == "minecraft:bee")
+        .collect();
+    assert_eq!(own.len(), 1);
+    assert_eq!(rules.entries[own[0]].blocked, None, "a bee can spawn");
+    assert!(rules.pools.contains_key(&biome_id("minecraft:plains")));
+    for (biome, pool) in &rules.pools {
+        assert!(!pool.contains(&own[0]), "biome {biome}");
+    }
 }
 
-/// The spawn rules of the wolf and the ocelot: fresh forests get wolves in
-/// the woods coat, fresh jungles ocelots, both on the grass, and fresh
-/// plains neither. A herd is a rare draw, so worlds are made until one has
+/// The spawn rules of the wolf, the ocelot and the parrot: fresh forests get
+/// wolves in the woods coat, fresh jungles ocelots and parrots, all on the
+/// grass, and fresh plains none of them. A herd is a rare draw, so worlds are made until one has
 /// its mob.
 #[test]
 fn forests_get_wolves_and_jungles_ocelots() {
@@ -937,6 +947,7 @@ fn forests_get_wolves_and_jungles_ocelots() {
     for (biome, animal) in [
         ("minecraft:forest", "minecraft:wolf"),
         ("minecraft:jungle", "minecraft:ocelot"),
+        ("minecraft:jungle", "minecraft:parrot"),
     ] {
         let (server, herd) = (0..40)
             .find_map(|seed| {
@@ -961,9 +972,12 @@ fn forests_get_wolves_and_jungles_ocelots() {
     for seed in 0..5 {
         let (_, found) = animals("minecraft:plains", seed);
         assert!(
-            found
-                .iter()
-                .all(|(_, id, _, _)| id != "minecraft:wolf" && id != "minecraft:ocelot"),
+            found.iter().all(|(_, id, _, _)| ![
+                "minecraft:wolf",
+                "minecraft:ocelot",
+                "minecraft:parrot"
+            ]
+            .contains(&id.as_str())),
             "{found:?}"
         );
     }

@@ -3,6 +3,7 @@
 //! ([`fall`]), fire ([`fire`]), mob melee hits ([`melee`]), contact damage
 //! ([`area_attack`]), the guardians' beam and spikes ([`beam`]), the nautilus'
 //! dash ([`charge`]), charges ([`ram`]), the hoglin's throw ([`throw`]),
+//! the ravager's roar ([`roar`]),
 //! weapon and armour enchantments ([`enchant`], [`enchant_armour`]), death
 //! ([`death`]) and fuses ([`explode`]).
 //!
@@ -26,6 +27,7 @@ pub mod on_hurt;
 pub mod ram;
 pub mod ranged;
 mod regeneration;
+pub mod roar;
 pub mod throw;
 
 #[cfg(test)]

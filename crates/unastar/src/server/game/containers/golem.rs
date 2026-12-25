@@ -71,6 +71,17 @@ pub(crate) fn in_use(world: &mut World, pos: IVec3, mob: Entity) -> bool {
             .is_some_and(|mobs| mobs.iter().any(|other| *other != mob))
 }
 
+/// Whether a player or a mob looks into the container at `pos` or into one
+/// beside it, which may be its other half.
+pub(crate) fn looked_into(world: &World, pos: IVec3) -> bool {
+    let Some(containers) = world.get_resource::<BlockContainers>() else {
+        return false;
+    };
+    let beside = [IVec3::X, IVec3::NEG_X, IVec3::Z, IVec3::NEG_Z];
+    let mut lids = beside.into_iter().chain([IVec3::ZERO]).map(|by| pos + by);
+    lids.any(|lid| containers.viewers.contains_key(&lid) || containers.lookers.contains_key(&lid))
+}
+
 /// `mob` looks into the container at `pos`: its lid opens for the first who
 /// does. Returns the lid's place, `None` without a container.
 pub(crate) fn look_in(world: &mut World, pos: IVec3, mob: Entity) -> Option<IVec3> {

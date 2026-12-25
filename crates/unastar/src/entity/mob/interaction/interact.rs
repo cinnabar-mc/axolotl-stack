@@ -3,11 +3,15 @@
 //! feeding a mooshroom flowers).
 //!
 //! [`player_interact`] tries, in order: leads ([`super::leash`], also with an
-//! empty hand), a name tag ([`super::naming`]), a dye on a `minecraft:is_dyeable`
+//! empty hand), handing the mob an item to hold or taking it back
+//! ([`super::handover`], the same), a name tag ([`super::naming`]), a dye on a `minecraft:is_dyeable`
 //! mob of another colour (recolours it), the mob's own spawn egg on a mob
-//! with `minecraft:spawn_egg_interaction` (spawns a baby), `minecraft:ageable`
-//! items on a baby (feed, pause, resume), `minecraft:breedable` items on an
-//! adult (love mode), then the `minecraft:interact` rows. The first that
+//! with `minecraft:spawn_egg_interaction` (spawns a baby), the
+//! `minecraft:interact` rows, `minecraft:ageable` items on a baby (feed, pause,
+//! resume), then `minecraft:breedable` items on an adult (love mode). The rows
+//! go before the food because of the bee's wither rose, the one item both
+//! name: its row would never run otherwise. Provisional: Java Edition poisons
+//! the bee, BDS was not asked. The first that
 //! applies uses the held item (one is consumed outside creative) and makes
 //! the mob [`Persistent`]. None of them works on a mob out of the player's
 //! reach ([`within_reach`]). After the name tag and the dye come the items
@@ -60,6 +64,7 @@ use crate::protection::Exploit;
 use crate::registry::collision::Aabb;
 use crate::server::game::client_packets::permissions::{Ability, may};
 use crate::server::game::types::ItemRegistryResource;
+use crate::server::game::vibration::{GameEvent, Vibration, by_actor, emit};
 use crate::server::game::{send_slot, world_stack};
 
 /// A player uses their held item on `target`. Spectators and dead players
@@ -97,6 +102,10 @@ pub fn player_interact(
     if super::leash::interact(world, player, target, held.as_ref()) {
         return;
     }
+    if super::handover::interact(world, player, target, held.as_ref()) {
+        world.entity_mut(target).insert((Persistent, Exchanged));
+        return;
+    }
     // The bucket takes the mob with it.
     if crate::server::game::item_use::fish_bucket::take(world, player, target) {
         return;
@@ -118,17 +127,18 @@ pub fn player_interact(
                 || apply_dye(world, player, target, &held)
                 || super::pets::use_pet_item(world, player, target, &held)
                 || spawn_baby_from_egg(world, player, target, &held)
+                || authored_interaction(world, player, target)
                 || ageable_interaction(world, player, target, &held)
                 || super::bribe::bribe(world, player, target, &held)
                 || fall_in_love(world, player, target, &held)
                 || super::give::give(world, player, target, &held)
-                || authored_interaction(world, player, target)
         }
         None => authored_interaction(world, player, target),
     };
     if used {
         world.entity_mut(target).insert((Persistent, Exchanged));
     } else if !super::pets::command_pet(world, player, target)
+        && !crate::server::game::trading::open(world, player, target)
         && !mounts::screen::open_sneaking(world, player, target)
         && !crate::entity::riding::requests::use_on(world, player, target)
     {
@@ -249,6 +259,12 @@ pub fn use_spawn_egg_on_block(world: &mut World, player: Entity, adjacent: IVec3
         Ok(mob) => {
             mark_exchanged(world, mob);
             spawned_mob_event(world, player, &actor);
+            let placed = Vibration {
+                event: GameEvent::EntityPlace,
+                at: feet,
+                source: Some(player),
+            };
+            emit(world, placed, None);
             use_held_item(world, player, None);
         }
         Err(error) => {
@@ -289,8 +305,8 @@ fn spawned_mob_event(world: &World, player: Entity, actor: &str) {
     ));
 }
 
-/// `minecraft:spawn_egg_interaction`: the mob's own spawn egg spawns a baby
-/// of its kind at its position (the `entity_born` path).
+/// `minecraft:spawn_egg_interaction`: the mob's own spawn egg spawns its baby
+/// (`life::breeding::egg_baby`) at its position (the `entity_born` path).
 fn spawn_baby_from_egg(
     world: &mut World,
     player: Entity,
@@ -316,11 +332,17 @@ fn spawn_baby_from_egg(
     if !own_egg {
         return false;
     }
-    let identifier = std::sync::Arc::clone(&kind.0.identifier);
-    let Some(position) = world.get::<Position>(target).map(|p| p.0) else {
+    let own = std::sync::Arc::clone(&kind.0.identifier);
+    let (Some(identifier), Some(position)) = (
+        crate::entity::mob::life::breeding::egg_baby(world, target),
+        world.get::<Position>(target).map(|p| p.0),
+    ) else {
         return false;
     };
-    let coat = crate::entity::mob::life::breeding::egg_coat(world, target);
+    // A baby of another kind has none of its parent's coats.
+    let coat = (identifier == own)
+        .then(|| crate::entity::mob::life::breeding::egg_coat(world, target))
+        .flatten();
     let inherited = Inherited {
         groups: [coat.as_deref(), None, None],
         owner: None,
@@ -507,6 +529,10 @@ fn authored_interaction(world: &mut World, player: Entity, target: Entity) -> bo
         one
     });
     let Some(row) = interactions.iter().find(|row| {
+        // `super::handover` answered those.
+        if row.hands_over() {
+            return false;
+        }
         if cooling && row.cooldown_ticks > 0 {
             return false;
         }
@@ -532,11 +558,11 @@ fn authored_interaction(world: &mut World, player: Entity, target: Entity) -> bo
     }
     // One of the held item goes into the mob's inventory slot; nothing happens
     // when the slot does not take it.
-    if let Some(RowSlot::Inventory(slot)) = row.equip_slot {
+    if let Some(slot @ (RowSlot::Inventory(_) | RowSlot::Body)) = row.equip_slot {
         let Some(one) = held_item(world, player).map(|held| held.split(1).0) else {
             return false;
         };
-        if !mounts::storage::equip(world, target, slot, one.with_net_id(0)) {
+        if !row.equips(&one) || !gear::body::put_on(world, target, slot, one.with_net_id(0)) {
             return false;
         }
         use_held_item(world, player, None);
@@ -565,14 +591,16 @@ fn authored_interaction(world: &mut World, player: Entity, target: Entity) -> bo
     if let Some(table) = &row.add_items {
         results.extend(roll_interaction_loot(world, target, table));
     }
-    if row.use_item || !results.is_empty() {
-        use_held_item_with(world, player, row.use_item, results);
+    // An item that went into a slot is used already.
+    let uses = row.use_item && row.equip_slot.is_none();
+    if uses || !results.is_empty() {
+        use_held_item_with(world, player, uses, results);
     }
     if let Some((slot, rise)) = row.drop_slot {
         match slot {
             RowSlot::Gear(slot) => gear::drop_slot(world, target, slot, rise),
-            RowSlot::Inventory(slot) => {
-                if let Some(stack) = mounts::storage::take_out(world, target, slot)
+            slot => {
+                if let Some(stack) = gear::body::take_off(world, target, slot)
                     && let Some(feet) = world.get::<Position>(target).map(|p| p.0)
                 {
                     let from = feet + DVec3::Y * f64::from(rise);
@@ -613,6 +641,9 @@ fn authored_interaction(world: &mut World, player: Entity, target: Entity) -> bo
                 -1,
             );
         }
+    }
+    if let Some(event) = row.vibration {
+        by_actor(world, player, event);
     }
     if row.cooldown_ticks > 0 {
         world.entity_mut(target).insert(InteractCooldown {
@@ -781,7 +812,12 @@ pub(super) fn use_held_item(world: &mut World, player: Entity, result: Option<It
 /// into the inventory (dropped at the player when full). Creative players
 /// only receive a result when they hold none of it yet. Changed slots are
 /// resent.
-fn use_held_item_with(world: &mut World, player: Entity, consume: bool, results: Vec<ItemStack>) {
+pub(super) fn use_held_item_with(
+    world: &mut World,
+    player: Entity,
+    consume: bool,
+    results: Vec<ItemStack>,
+) {
     let creative = world.get::<GameMode>(player) == Some(&GameMode::Creative);
     let (Some(slot), Some(mut inventory)) = (
         world

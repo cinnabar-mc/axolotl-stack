@@ -455,6 +455,31 @@ async fn maps_survive_a_restart_and_are_read_when_someone_wants_them() {
     }
 }
 
+/// An unreadable record of the raids is no raid, and no save touches it, not
+/// even with a raid to save.
+#[tokio::test]
+async fn an_unreadable_raid_record_stays_on_disk() {
+    use crate::entity::mob::raid::Raids;
+    use crate::storage::level::records::RAIDS_KEY;
+    let dir = tempfile::tempdir().unwrap();
+    {
+        let (mut h, _provider) = harness_in(dir.path()).await;
+        save(&mut h).await;
+    }
+    let provider = Arc::new(LevelDBWorldProvider::open(dir.path().join("db")).unwrap());
+    let bad = (RAIDS_KEY.to_vec(), vec![1, 2, 3]);
+    provider
+        .save_level_records(vec![bad.clone()], Vec::new())
+        .await
+        .unwrap();
+    let mut h = Harness::new();
+    load_into(&mut h, dir.path(), provider.clone()).await;
+    assert!(h.world().get_resource::<Raids>().is_none());
+    save(&mut h).await;
+    let kept = provider.load_level_records().await.unwrap();
+    assert!(kept.contains(&bad));
+}
+
 #[test]
 fn players_and_saved_actors_keep_their_scores_while_away() {
     let mut h = Harness::new();
@@ -469,18 +494,20 @@ fn players_and_saved_actors_keep_their_scores_while_away() {
     // Back with the same id: the same scoreboard id and score.
     let player = h.player("Alice", true);
     h.world().entity_mut(player).insert(PlayerUniqueId(77));
+    let holder = ScoreHolder::of(h.world(), player);
     let board = h.world().resource::<Scoreboard>();
-    assert_eq!(board.score(&ScoreHolder::Entity(player), "o"), Some(5));
-    assert_eq!(board.id_of(&ScoreHolder::Entity(player)), Some(1));
+    assert_eq!(board.score(&holder, "o"), Some(5));
+    assert_eq!(board.id_of(&holder), Some(1));
 
     // A saved actor keeps its score under its unique id while unloaded.
     let cow = h
         .world()
         .spawn(crate::entity::mob::persistence::MobUniqueId(-9))
         .id();
+    let holder = ScoreHolder::of(h.world(), cow);
     h.world()
         .resource_mut::<Scoreboard>()
-        .set_score(&ScoreHolder::Entity(cow), "o", 3);
+        .set_score(&holder, "o", 3);
     h.world().despawn(cow);
     assert_eq!(
         h.world()

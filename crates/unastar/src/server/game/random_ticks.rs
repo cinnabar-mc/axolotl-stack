@@ -28,6 +28,7 @@
 //!   copper that is not younger)^2 (x 0.75 for fresh copper); copper
 //!   younger nearby holds it back.
 //! - Lit redstone ore goes dark (not measured: public references).
+//! - A dried ghast takes in water ([`super::dried_ghast`]).
 //! - Turtle eggs crack and hatch, frog spawn hatches ([`super::eggs`]).
 //! - Every other plant grows by [`super::growth`].
 //!
@@ -35,6 +36,7 @@
 //! [`GRASS_SPREAD_MIN_LIGHT`]), by the light of the hour: not under the night
 //! sky alone.
 
+use std::ops::Range;
 use std::sync::LazyLock;
 
 use glam::IVec3;
@@ -118,7 +120,8 @@ enum Rule {
     },
     /// Oxidised copper: counts as age 3 for its neighbours.
     Oxidised,
-    /// Ice, snow layers, fire, lava and eggs ([`LitTarget::world_tick`]).
+    /// Ice, frosted ice, snow layers, fire, lava, eggs, the dried ghast and
+    /// portals ([`LitTarget::world_tick`]).
     World,
     /// Lit redstone ore and the dark ore it goes back to.
     LitOre {
@@ -157,10 +160,13 @@ impl Rules {
                         "minecraft:farmland" => Rule::Farmland,
                         "minecraft:grass_block" | "minecraft:mycelium" => Rule::Grass,
                         "minecraft:ice"
+                        | "minecraft:frosted_ice"
                         | "minecraft:snow_layer"
                         | "minecraft:fire"
                         | "minecraft:lava"
                         | "minecraft:flowing_lava"
+                        | "minecraft:dried_ghast"
+                        | "minecraft:portal"
                         | "minecraft:turtle_egg"
                         | "minecraft:frog_spawn" => Rule::World,
                         "minecraft:lit_redstone_ore" | "minecraft:lit_deepslate_redstone_ore" => {
@@ -588,6 +594,10 @@ impl BlockSource for Live<'_> {
     fn brightness_at(&self, pos: IVec3) -> Option<u8> {
         self.0.brightness_at(pos)
     }
+
+    fn build_range(&self) -> Range<i32> {
+        self.0.build_range()
+    }
 }
 
 impl UpdateTarget for Live<'_> {
@@ -634,9 +644,14 @@ impl LitTarget for Live<'_> {
             Some(BlockId::LAVA | BlockId::FLOWING_LAVA) => {
                 super::fire::lava_random_tick(self.0, pos, rng);
             }
+            Some(BlockId::DRIED_GHAST) => super::dried_ghast::random_tick(self.0, pos, state),
             Some(BlockId::TURTLE_EGG | BlockId::FROG_SPAWN) => {
                 super::eggs::random_tick(self.0, pos, state, rng);
             }
+            Some(BlockId::FROSTED_ICE) => {
+                super::block_update::frosted_ice::random_tick(self.0, pos)
+            }
+            Some(BlockId::PORTAL) => crate::dimension::portal::random_tick(self.0, pos),
             _ => crate::world::weather::ground::melt(self.0, pos, state),
         }
     }
@@ -655,6 +670,10 @@ impl Default for TreesLeft {
 /// Give every non-empty sub-chunk of every ticking chunk its random ticks
 /// (exclusive: edits chunks). Runs once per game tick.
 pub(crate) fn tick_random_blocks(world: &mut bevy_ecs::prelude::World) {
+    crate::world::ecs::by_itself(world, give_random_ticks);
+}
+
+fn give_random_ticks(world: &mut bevy_ecs::prelude::World) {
     use crate::world::ecs::{ChunkData, ChunkFlags, ChunkPosition, ChunkStateFlags};
     use unastar_data::game_rules::GameRuleValue;
 
@@ -688,7 +707,7 @@ pub(crate) fn tick_random_blocks(world: &mut bevy_ecs::prelude::World) {
         // `highest_subchunk` counts sub-chunks from the bottom of the world.
         let count = i32::from(data.inner.highest_subchunk());
         for index in 0..count {
-            let bottom = crate::world::chunk::MIN_Y + index * 16;
+            let bottom = crate::world::Chunk::STORAGE.start + index * 16;
             if data.inner.is_subchunk_empty(bottom >> 4) {
                 continue;
             }

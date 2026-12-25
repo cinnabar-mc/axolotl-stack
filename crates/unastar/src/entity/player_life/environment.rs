@@ -33,7 +33,8 @@
 //!   (under the hurt timer, so lava's 4 lands every 10 ticks);
 //! - lava sets the player alight for [`LAVA_IGNITE_TICKS`] and fire blocks
 //!   deal their damage and set it alight for [`FIRE_BLOCK_IGNITE_TICKS`];
-//! - a lit campfire deals its damage ([`CAMPFIRES`]) without setting it alight;
+//! - a lit campfire deals its damage ([`CAMPFIRES`]) without setting it alight
+//!   (magma, cactus and the like: `super::hazards`);
 //! - a burning player takes [`BURN_DAMAGE`] on every tick its remaining
 //!   fire time is a multiple of [`BURN_INTERVAL_TICKS`] (under the hurt
 //!   timer). In a fire block the remaining time stays at the block's 8 s, so
@@ -59,6 +60,7 @@ use super::hurt::{apply_hit, send_player_event};
 use super::pvp::InputStart;
 use super::rules::PlayerRules;
 use super::{Dead, hurt_player};
+use crate::dimension::portal::{contact, end, gateway};
 use crate::ecs::resources::TickCounter;
 use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::{
@@ -71,7 +73,7 @@ use crate::entity::mob::combat::fall::{
 use crate::entity::mob::components::KnockbackPower;
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
-use crate::registry::block::{LiquidKind, StateValue};
+use crate::registry::block::{BlockId, LiquidKind, StateValue};
 use jolyne::valentine::types::{EnumsActorEvent, Vec3};
 use jolyne::valentine::{LevelSoundEventPacket, McpePacket};
 
@@ -84,7 +86,24 @@ pub struct PlayerFall {
     pub landing: Option<f64>,
     /// The feet before the input of the unresolved landing.
     pub landed_from: Option<DVec3>,
+    /// It got off onto the top of its mount, where the server's copy of it
+    /// finds no ground: the way down from there does not hurt.
+    pub spared: Option<Spared>,
 }
+
+/// The way down from the top of a mount (`entity::riding`). Provisional, until
+/// the movement judge takes such a mount for ground.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Spared {
+    /// The height of the feet over the place it got off.
+    rise: f64,
+    /// Inputs that rested up there: the first after a teleport do.
+    rests: u8,
+}
+
+/// Inputs a player may rest where it got off before that place counts as
+/// ground like any other.
+const MOST_RESTS: u8 = 20;
 
 /// The shortest fall (as [`FallDistance`] counts it) whose landing sounds.
 /// The falls behind the BDS 1.26.51 race captures' `land` sounds are 0.84
@@ -99,12 +118,25 @@ impl PlayerFall {
     pub fn after_move(&mut self, dy: f64, on_ground: bool, flying: bool, gliding: bool) {
         if flying {
             self.fall = FallDistance::default();
+            self.spared = None;
             return;
+        }
+        if let Some(spared) = &mut self.spared {
+            spared.rise += dy;
         }
         if gliding && dy > -GLIDE_SAFE_DESCENT {
             self.fall.distance = 1.0;
         }
         self.fall = self.fall.after_move(dy, on_ground, None);
+        if on_ground && let Some(mut spared) = self.spared.take() {
+            let below = (-spared.rise).max(0.0);
+            if let Some(distance) = &mut self.fall.landed {
+                *distance = (*distance - below).max(0.0);
+            } else if below < 0.5 && spared.rests < MOST_RESTS {
+                spared.rests += 1;
+                self.spared = Some(spared);
+            }
+        }
         if let Some(distance) = self.fall.landed {
             self.landing = Some(
                 self.landing
@@ -162,6 +194,12 @@ enum Contact {
     Fire(f32),
     /// A lit campfire and its damage per tick.
     Campfire(f32, ActorDamageCause),
+    /// A nether portal ([`contact`]).
+    Portal,
+    /// An End portal ([`end`]).
+    EndPortal,
+    /// An End gateway ([`gateway`]).
+    Gateway,
 }
 
 /// [`Contact`] per block runtime ID.
@@ -186,6 +224,16 @@ impl ContactTable {
                 let put_out = entry.state_value(id, "extinguished") == Some(StateValue::Byte(1));
                 if contacts.len() <= index {
                     contacts.resize(index + 1, Contact::None);
+                }
+                let way = match entry.block_id() {
+                    BlockId::PORTAL => Some(Contact::Portal),
+                    BlockId::END_PORTAL => Some(Contact::EndPortal),
+                    BlockId::END_GATEWAY => Some(Contact::Gateway),
+                    _ => None,
+                };
+                if let Some(way) = way {
+                    contacts[index] = way;
+                    continue;
                 }
                 contacts[index] =
                     match (registry.liquid_state(id).map(|l| l.kind), fire) {
@@ -230,6 +278,12 @@ struct Overlap {
     fire: Option<f32>,
     /// The strongest lit campfire's damage and its cause.
     campfire: Option<(f32, ActorDamageCause)>,
+    /// A nether portal block.
+    portal: Option<IVec3>,
+    /// An End portal.
+    end_portal: bool,
+    /// An End gateway.
+    gateway: Option<IVec3>,
 }
 
 fn overlap(world: &World, table: &ContactTable, feet: DVec3, rules: &PlayerRules) -> Overlap {
@@ -254,6 +308,9 @@ fn overlap(world: &World, table: &ContactTable, feet: DVec3, rules: &PlayerRules
                         found.ends_fall = true;
                     }
                     Contact::Lava => found.lava = true,
+                    Contact::Portal => found.portal = Some(IVec3::new(x, y, z)),
+                    Contact::EndPortal => found.end_portal = true,
+                    Contact::Gateway => found.gateway = Some(IVec3::new(x, y, z)),
                     Contact::Holds => found.ends_fall = true,
                     Contact::Climbed => found.ends_fall |= IVec3::new(x, y, z) == foot,
                     Contact::Fire(damage) => {
@@ -419,7 +476,7 @@ pub fn hurt_players_by_environment(
     }
     let table = table.get_or_insert_with(|| ContactTable::new(world.registry()));
     let rules = world.resource::<PlayerRules>().clone();
-    let void = f64::from(crate::world::chunk::MIN_Y) - VOID_DEPTH;
+    let void = f64::from(crate::dimension::build_range(world).start) - VOID_DEPTH;
     super::actor_data::enter_player_tick(world);
     for (player, eyes) in due.drain(..) {
         let feet = eyes - DVec3::Y * PLAYER_EYE_HEIGHT;
@@ -438,6 +495,14 @@ pub fn hurt_players_by_environment(
             && let Some(mut fall) = world.get_mut::<PlayerFall>(player)
         {
             fall.fall = FallDistance::default();
+            fall.spared = None;
+        }
+        contact::tick(world, player, feet, overlap.portal);
+        if overlap.end_portal {
+            end::touched(world, player);
+        }
+        if let Some(gate) = overlap.gateway {
+            gateway::touched(world, player, gate);
         }
         if !hurtable(world, player) {
             continue;
