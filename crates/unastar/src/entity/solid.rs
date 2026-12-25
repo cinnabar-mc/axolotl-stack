@@ -98,7 +98,7 @@ pub(crate) type ObstacleFilter = (
 
 /// A boat or a shulker in the way of what lives.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct Stop {
+pub struct Stop {
     pub aabb: collision::Aabb,
     /// Who stands in it is put beside it, as BDS 1.26.51 did with a cow half in a
     /// shulker. Who stands in a boat stays there: it is taken in, or left.
