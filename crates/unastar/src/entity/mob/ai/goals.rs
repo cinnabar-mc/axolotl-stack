@@ -907,6 +907,7 @@ impl<'a> GoalContext<'a> {
                 self.policy,
                 self.body.feet,
                 goal,
+                false,
                 &mut self.states.swim,
                 &mut self.states.staging,
             );

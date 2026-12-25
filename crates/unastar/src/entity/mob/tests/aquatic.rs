@@ -10,6 +10,7 @@ use jolyne::valentine::{McpePacketData, actor_data_i_ds as ids, actor_flags};
 use super::drowned::pool;
 use super::facets::{Arena, SURFACE, floor};
 use super::hostile::{assert_add_actor_matches, native};
+use crate::ecs::TickCounter;
 use crate::entity::components::{
     EffectType, Effects, GameMode, Health, MainInventory, Player, Position, RuntimeId,
 };
@@ -22,6 +23,7 @@ use crate::entity::mob::components::swim::{
 };
 use crate::entity::mob::components::variant::appearance_id;
 use crate::entity::mob::components::{AvoidMobTypeGoal, Pushable};
+use crate::entity::mob::state::BreedCooldown;
 use crate::entity::mob::*;
 use crate::item::ItemStack;
 use crate::item::enchant::{custom_name, with_custom_name};
@@ -419,6 +421,10 @@ fn a_bucket_gives_back_the_fish_it_took() {
             .unwrap()
             .set_string(ids::NAME, "Bubbles".to_owned());
         world.get_mut::<Health>(fish).unwrap().current = 2.0;
+        let rested = BreedCooldown {
+            until_tick: world.resource::<TickCounter>().current + 900,
+        };
+        world.entity_mut(fish).insert(rested);
         let before = looks(&mut a, fish);
         a.hold("minecraft:water_bucket", 1);
         a.interact(fish);
@@ -433,6 +439,8 @@ fn a_bucket_gives_back_the_fish_it_took() {
         assert_eq!(looks(&mut a, back), before, "{identifier}");
         assert_eq!(a.feet(back), DVec3::new(1.5, SURFACE, 0.5));
         assert_eq!(a.world().get::<Health>(back).unwrap().current, 2.0);
+        let cooldown = a.world().get::<BreedCooldown>(back).map(|c| c.until_tick);
+        assert_eq!(cooldown, Some(rested.until_tick), "{identifier}");
         assert_eq!(held(&mut a).item_id(), "minecraft:bucket");
         let sounds: Vec<String> = a
             .packets()
@@ -450,6 +458,26 @@ fn a_bucket_gives_back_the_fish_it_took() {
                 format!("bucket.empty.{sound}")
             ]
         );
+    }
+}
+
+/// An axolotl tied to a fence leaves its lead behind when it goes into a
+/// bucket, in creative too.
+#[test]
+fn a_bucket_takes_a_tied_axolotl_off_its_lead() {
+    for mode in [GameMode::Survival, GameMode::Creative] {
+        let mut a = floor(94, Difficulty::Easy, mode);
+        a.move_player(DVec3::new(3.5, SURFACE, 0.5));
+        let axolotl = a.adult("minecraft:axolotl", DVec3::new(1.5, SURFACE, 0.5));
+        let fence = IVec3::new(1, 64, 2);
+        a.set_block(fence, "minecraft:oak_fence");
+        let world = a.world();
+        let knot = leash::knot::tie(world, fence);
+        assert!(leash::attach(world, axolotl, knot));
+        a.hold("minecraft:water_bucket", 1);
+        a.interact(axolotl);
+        assert!(a.world().get_entity(axolotl).is_err(), "it stayed");
+        assert_eq!(a.take_drops(), [("minecraft:lead".to_owned(), 1)]);
     }
 }
 
