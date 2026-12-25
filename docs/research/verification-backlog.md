@@ -41,6 +41,7 @@ A closed row is not `verified` yet: the recording has to be committed and a test
 | 8 | [M1](#m1-every-mob-in-water-walls-ladders-and-snow) every mob in water, walls, ladders, snow | 176 (280) | 73 (144) | 17 (25) | 2 | yes, with a new group |
 | 9 | [W1](#w1-every-bedrock-feature-on-a-floor) every Bedrock feature on a floor | 283 (283) | 275 (275) | 5 (5) | 3 | lacks a reader |
 | 10 | [W2](#w2-natural-chunks-of-the-missing-biomes) natural chunks of the missing biomes | 186 (186) | 186 (186) | 0 (0) | 2 | yes |
+| | [W3](#w3-the-overworld-structures-bds-builds-in-code) Overworld structures built in code | 1 | 0 | 0 | 2 | yes |
 | 11 | [M7](#m7-swimmers) swimmers | 36 (102) | 0 (0) | 12 (74) | 2 | yes, with new items |
 | 12 | [M5](#m5-spawning-and-despawning) spawning and despawning | 56 (95) | 47 (71) | 5 (23) | 2 | yes, with new items |
 | 13 | [B6](#b6-coral-things-that-fall-fire-and-the-sky) coral, falling things, fire, the sky | 48 (52) | 0 (0) | 50 (63) | 2 | yes, with a new group |
@@ -264,6 +265,22 @@ has asked what a creative player gets who picks the placed block. 526 item rows 
 - **Record:** the saved columns as `bds_1_26_51_seed_12345.json` holds them, before any random tick.
 - **Settles:** the feature rules, and biome and surface rows that are `partial` because no test runs that biome.
 - **Client:** none needed. #168's terrain fixture script does this for the Nether and the End.
+
+### W3. The Overworld structures BDS builds in code
+
+- **Set up:** plain BDS, `DEFAULT` worlds of seeds 12345, 987654321 and -7. `tools/bds-sweep/code_structures.py` plays all of it.
+- **Do**, about 40 minutes in all, each part in under ten:
+  1. `ask --seed S` for each seed, twice: `/locate structure` for the 12 kinds from 21 to 51 points each, strongholds from 51 points out to
+     10,000 blocks, temples once more beside a desert, jungle, bamboo jungle, swamp, ice plains and cold taiga, so that their kind is known.
+  2. `save RUN --nth 0` for each seed, and once more for seed 12345: the chunks around the nearest place of every kind, about 1,300, nobody online.
+     The second run tells what BDS builds otherwise each time. `--nth 1` for a second place where a builder does not fit yet.
+  3. `people RUN --nth 0` for seed 12345: the kinds with mobs, a creative player ten seconds above each. Villages made without a player had none.
+- **Record:** `table RUN ...` writes the answers as `bds_1_26_51_overworld_structures.json` and stops if two runs of a seed differ. The worlds stay in the
+  slot's `captures/` until the fixtures of each kind are cut from them.
+- **Settles:** `world.structures_hardcoded`: how strongholds are placed (one answer known, at a place of the villages' grid), the area of biomes each kind
+  wants (BDS leaves out places whose middle suits), one or two draws for buried treasure, how pieces join, loot seeds, who lives there.
+- **Control:** the 104 answers recorded before have to come again: a village at (-488, 248) and a mineshaft at (-224, 176) from (0, 0) of seed 12345.
+- **Client:** `bds-sweep-client` for part 3 alone.
 
 ### M7. Swimmers
 

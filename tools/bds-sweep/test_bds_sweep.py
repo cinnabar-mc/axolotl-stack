@@ -4,6 +4,7 @@
 """
 
 import json
+import math
 import re
 import struct
 import sys
@@ -19,6 +20,7 @@ import armor  # noqa: E402
 import authority_fixture  # noqa: E402
 import bds_runtime  # noqa: E402
 import breaking_fixture  # noqa: E402
+import code_structures  # noqa: E402
 import combat_fixture  # noqa: E402
 import experience_table  # noqa: E402
 import items6_table  # noqa: E402
@@ -1515,6 +1517,25 @@ class GameplayQuestions(unittest.TestCase):
             for x, z in posts:
                 self.assertTrue(abs(x - 4) < hazards.CUBE and abs(z) < hazards.CUBE)
                 self.assertFalse(any((x + dx, z + dz) in posts for dx in (-1, 0, 1) for dz in (-1, 0, 1) if dx or dz))
+
+
+class CodeStructures(unittest.TestCase):
+    def test_strongholds_are_asked_for_out_to_ten_thousand_blocks(self):
+        asked = code_structures.points('stronghold')
+        self.assertEqual(len(set(asked)), len(asked))
+        self.assertEqual([sum(abs(math.hypot(*at) - far) < 2 for at in asked) for far in (0, 1000, 4500, 10000)], [1, 10, 10, 10])
+
+    def test_answers_of_the_console_are_read(self):
+        self.assertEqual(code_structures.place_in('The nearest minecraft:stronghold is at block 1458, (y?), -830 (1677 blocks away)'), (1458, -830))
+        self.assertEqual(code_structures.place_in('The nearest minecraft:desert is at block -2272, 84, 416 (2309 blocks away)'), (-2272, 416))
+        self.assertIsNone(code_structures.place_in('No valid structure found within a reasonable distance'))
+
+    def test_a_site_is_the_nth_nearest_and_a_temple_needs_its_biome(self):
+        rows = [['village', 0, 0, 500, 0], ['village', 9, 9, 500, 0], ['village', 0, 0, -40, 30], ['mansion', 0, 0, None, None],
+                ['temple', 0, 0, 1, 1], ['temple in desert', 0, 0, 8, 8]]
+        self.assertEqual(code_structures.choose(rows, 0), {'village': (-40, 30), 'temple in desert': (8, 8)})
+        self.assertEqual(code_structures.choose(rows, 1), {'village': (500, 0)})
+        self.assertEqual(code_structures.choose(rows, 0, 'temple'), {'temple in desert': (8, 8)})
 
 
 if __name__ == '__main__':

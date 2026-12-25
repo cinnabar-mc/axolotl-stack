@@ -368,6 +368,12 @@ ask = ["^worldgen:"]
 recheck = ["^worldgen:bedrock/"]
 gaps = ["absent from the BDS", "unmeasured against BDS"]
 
+[[session]]
+id = "W3"
+title = "Overworld structures BDS builds in code"
+work = 2
+gaps = ["^systems:world\\.structures_hardcoded \\|"]
+
 # These stand last: they take what the sessions above leave of a block.
 [[session]]
 id = "B5a"
