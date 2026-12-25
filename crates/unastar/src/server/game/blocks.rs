@@ -9,6 +9,7 @@ use glam::IVec3;
 use tracing::{debug, trace};
 
 use super::client_packets::permissions::{Ability, may};
+use super::nature::zones;
 use super::packet_queues::{BlockAction, BlockPacketQueue};
 use super::vibration::{GameEvent, caused_by, to_block};
 use crate::ecs::events::{EventBuffer, ServerEvent};
@@ -642,6 +643,7 @@ fn can_mine(world: &World, player: Entity, position: (i32, i32, i32)) -> bool {
         && may(world, player, Ability::Mine)
         && adventure::may_break(world, player, position)
         && super::operator_blocks::may_break(world, player, position.into())
+        && zones::may_change(world, player, position.into())
 }
 
 /// Ends the break a player is at, for it and everyone who sees the crack.
@@ -779,7 +781,8 @@ pub(crate) fn commit_block_event(world: &mut World, event: &ServerEvent) {
             face,
             ..
         } => {
-            let upper = if can_interact(world, *entity, *position)
+            let upper = if (can_interact(world, *entity, *position)
+                || extends_scaffold(world, *entity, *clicked, *face, *position))
                 && may(world, *entity, Ability::Build)
                 && adventure::may_use_item_on(world, *entity, *clicked)
             {
@@ -850,6 +853,7 @@ pub(crate) fn commit_block_event(world: &mut World, event: &ServerEvent) {
                 super::block_actors::placed(world, *entity, other);
             }
             super::golems::block_placed(world, pos);
+            super::growth::moss_placed(world, pos);
             super::wither::block_placed(world, pos);
             if world
                 .get::<crate::entity::components::GameMode>(*entity)
@@ -1162,6 +1166,7 @@ fn apply_break_block(world: &mut World, breaking_player: Entity, x: i32, y: i32,
 
     // Survival breaks drop the block's items as real item entities and wear
     // the tool.
+    let mut primes = false;
     if original_block_id != *blocks::AIR
         && !world
             .get::<crate::entity::components::GameMode>(breaking_player)
@@ -1169,7 +1174,8 @@ fn apply_break_block(world: &mut World, breaking_player: Entity, x: i32, y: i32,
     {
         let tool = held_item(world, breaking_player);
         held.broken_with(world, tool.as_ref());
-        if !super::containers::BrokenContainer::is_whole(broken.as_ref()) {
+        primes = super::explosion::goes_off_broken(world, original_block_id);
+        if !primes && !super::containers::BrokenContainer::is_whole(broken.as_ref()) {
             super::block_drops::drop_block_items_as(
                 world,
                 IVec3::new(x, y, z),
@@ -1202,6 +1208,12 @@ fn apply_break_block(world: &mut World, breaking_player: Entity, x: i32, y: i32,
     }
     held.spill(world, IVec3::new(x, y, z));
     break_other_half(world, IVec3::new(x, y, z), original_block_id);
+    let sheared = held_item(world, breaking_player)
+        .is_some_and(|stack| stack.item_id() == "minecraft:shears");
+    super::redstone::string_cut(world, IVec3::new(x, y, z), original_block_id, sheared);
+    if primes {
+        super::explosion::prime_broken(world, IVec3::new(x, y, z), breaking_player);
+    }
     // Neighbours react after the break itself (the other half of a door, a
     // torch that stood on the block).
     super::block_update::world_changed(world, IVec3::new(x, y, z), false);
@@ -1410,7 +1422,8 @@ fn handle_block_click(
         }
         return;
     }
-    if !may(world, entity, Ability::Build) {
+    let in_zone = |pos: (i32, i32, i32)| zones::may_change(world, entity, pos.into());
+    if !may(world, entity, Ability::Build) || !in_zone(clicked) || !in_zone(position) {
         return refuse(world);
     }
     if !adventure::may_use_item_on(world, entity, clicked) {
@@ -1485,7 +1498,9 @@ fn handle_block_click(
             placement.position.z,
         );
         // BDS places into a clicked air position too.
-        can_interact(world, entity, clicked) && can_interact(world, entity, target)
+        can_interact(world, entity, clicked)
+            && (can_interact(world, entity, target)
+                || extends_scaffold(world, entity, clicked, data.face, target))
     }) else {
         click_corrections(world, entity, clicked_pos, data.face);
         // BDS answers a refused placement with the corrections alone; a click
@@ -1605,7 +1620,7 @@ fn placement_upper(
     position: (i32, i32, i32),
     state: u32,
 ) -> Option<Option<(IVec3, u32)>> {
-    use super::placement::{double_slab, is_replaceable, obstructed, placed_boxes};
+    use super::placement::{double_slab, obstructed, placed_boxes};
     let registry = world
         .get_resource::<super::types::BlockRegistryResource>()?
         .0
@@ -1628,7 +1643,7 @@ fn placement_upper(
         && current_state != state)
         || (current.block_id() == BlockId::CAKE && placed.string_id.ends_with("candle_cake"));
     let fills_free_space = super::placement::places_as(held, placed)
-        && (is_replaceable(current, current_state) || grows);
+        && (super::placement::builds_over(placed, current, current_state) || grows);
     if !(merging_slab || fills_free_space) {
         return None;
     }
@@ -1644,7 +1659,42 @@ fn placement_upper(
     if obstructed(world, &boxes) {
         return None;
     }
-    Some(upper)
+    // Both blocks of a bed or door go where the player may build.
+    let second = upper.map(|(at, _)| at);
+    [Some(pos), second]
+        .into_iter()
+        .flatten()
+        .all(|at| zones::may_change(world, entity, at))
+        .then_some(upper)
+}
+
+/// Whether `player` extends the scaffolding it clicked at `clicked` as far as
+/// `position`, which may be out of its reach: only the click has to be in it, as
+/// in Java Edition (BDS is not measured).
+fn extends_scaffold(
+    world: &World,
+    player: Entity,
+    clicked: (i32, i32, i32),
+    face: u8,
+    position: (i32, i32, i32),
+) -> bool {
+    let holds_scaffolding = held_block(world, player).is_some_and(|(state, ..)| {
+        let registry = world.get_resource::<super::types::BlockRegistryResource>();
+        registry.is_some_and(|registry| registry.0.is(state, BlockId::SCAFFOLDING))
+    });
+    let yaw = world
+        .get::<crate::entity::components::Rotation>(player)
+        .map_or(0.0, |rotation| rotation.yaw);
+    holds_scaffolding
+        && can_interact(world, player, clicked)
+        && named(
+            world,
+            block_at(world, clicked).unwrap_or(*blocks::AIR),
+            "minecraft:scaffolding",
+        )
+        && block_at(world, position).is_some()
+        && super::block_update::scaffold::extended(world, clicked.into(), face, yaw)
+            == Some(position.into())
 }
 
 /// Set a block at world coordinates, broadcast the change to the chunk's
@@ -2057,6 +2107,7 @@ pub(crate) fn break_other_half(world: &mut World, pos: IVec3, state: u32) {
     if !world.contains_resource::<super::types::BlockRegistryResource>() {
         return;
     }
+    super::redstone::hook_gone(world, pos, state);
     if let Some((at, other)) = super::block_update::support::broken_with(world, pos, state) {
         pop_block(world, at, other);
         super::block_update::world_changed(world, at, false);
@@ -2100,14 +2151,29 @@ pub(crate) fn destroyed(world: &mut World, pos: IVec3, state: u32) {
 /// (BDS's order: `LevelEvent` 2001, `UpdateBlock`, `AddItemActor`). Ore gives
 /// its experience and an infested block its silverfish.
 pub(crate) fn destroy_block(world: &mut World, pos: IVec3) {
-    destroy_block_with(world, pos, None, |world| {
+    destroy(world, pos, None, |world| {
         write_block(world, pos, *blocks::AIR, false);
     });
 }
 
-/// [`destroy_block`], its drops those of a break with `tool`, for a caller that
-/// may send the cleared block itself: `clear` writes the air.
-pub(crate) fn destroy_block_with(
+/// [`destroy_block`] for a caller that sends the cleared block itself:
+/// `clear` writes the air.
+pub(crate) fn destroy_block_with(world: &mut World, pos: IVec3, clear: impl FnOnce(&mut World)) {
+    destroy(world, pos, None, clear);
+}
+
+/// [`destroy_block`], its drops those of a break with `tool`.
+pub(crate) fn destroy_block_by(
+    world: &mut World,
+    pos: IVec3,
+    tool: Option<&crate::item::ItemStack>,
+) {
+    destroy(world, pos, tool, |world| {
+        write_block(world, pos, *blocks::AIR, false);
+    });
+}
+
+fn destroy(
     world: &mut World,
     pos: IVec3,
     tool: Option<&crate::item::ItemStack>,

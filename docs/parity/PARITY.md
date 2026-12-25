@@ -14,13 +14,13 @@ Each domain's first line is its headline: the rows its family table, gap list an
 |---|---:|---:|---:|---:|---:|---:|---:|
 | [Entities](#entities): actor rows (summon and replication) | 137 | 2 | 10 | 50 | 71 | 4 | 91.0% |
 | Entities: behaviour sub-rows (components, spawn rules) | 4082 | 51 | 278 | 3228 | 435 | 90 | 91.8% |
-| [Blocks](#blocks) | 1477 | 0 | 127 | 728 | 455 | 167 | 90.3% |
+| [Blocks](#blocks) | 1477 | 0 | 56 | 798 | 456 | 167 | 95.7% |
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 2 | 130 | 1251 | 789 | 175 | 93.9% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 2076 | 0 | 0 | 100.0% |
 | [Commands](#commands) | 82 | 0 | 20 | 23 | 38 | 1 | 75.3% |
 | [Protocol](#protocol) | 231 | 39 | 41 | 76 | 42 | 33 | 59.6% |
 | [World generation](#world-generation) | 1275 | 29 | 206 | 924 | 9 | 107 | 79.9% |
-| [Gameplay systems](#gameplay-systems) | 72 | 2 | 54 | 15 | 1 | 0 | 22.2% |
+| [Gameplay systems](#gameplay-systems) | 72 | 2 | 53 | 16 | 1 | 0 | 23.6% |
 
 ## Where to help
 
@@ -43,25 +43,24 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 |---|---|---|---:|
 | Mobs: hostile, tameable and aquatic (with dolphins, turtles, axolotls and bats) | lane ENT | 2026-10-29 | 0 |
 
-**Blocks**: 53 open rows free, 74 claimed.
+**Blocks**: 29 open rows free, 27 claimed.
 
 | Free family | Open | Missing | Partial |
 |---|---:|---:|---:|
-| functional (part claimed) | 12 | 0 | 12 |
-| surface_dynamic (part claimed) | 11 | 0 | 11 |
-| building_blocks | 9 | 0 | 9 |
-| plants | 9 | 0 | 9 |
-| saplings | 5 | 0 | 5 |
+| functional (part claimed) | 11 | 0 | 11 |
+| building_blocks | 7 | 0 | 7 |
 | technical | 5 | 0 | 5 |
-| carpets | 1 | 0 | 1 |
+| surface_dynamic (part claimed) | 3 | 0 | 3 |
+| plants | 1 | 0 | 1 |
 | rails | 1 | 0 | 1 |
+| saplings | 1 | 0 | 1 |
 
 | Claimed area | Claimed by | Since | Open |
 |---|---|---|---:|
-| Block behaviour families, gravity, fire, redstone and random ticks | lane BLOCKS | 2026-10-29 | 66 |
+| Block behaviour families, gravity, fire, redstone and random ticks | lane BLOCKS | 2026-10-29 | 21 |
 | Respawn anchors and candles | lane BLOCKS | 2026-11-17 | 1 |
-| Liquids: water and lava flow, mixing, the liquid layer | lane LIQUIDS | 2026-11-11 | 5 |
-| Workstation blocks | lane ITEMS | 2026-10-29 | 1 |
+| Liquids: water and lava flow, mixing, the liquid layer | lane LIQUIDS | 2026-11-11 | 4 |
+| Workstation blocks | lane ITEMS | 2026-10-29 | 0 |
 | The Nether in play: ice, sponges, magma, spawners ([`dimensions`](../../openspec/changes/dimensions/proposal.md)) | lane DIM-7 | 2026-12-25 | 1 |
 
 **Items**: 0 open rows free, 132 claimed.
@@ -92,13 +91,13 @@ Nothing in this domain is claimed.
 | Bedrock world generation | lane BED | 2026-10-29 | 233 |
 | Java world generation | lane JAVA | 2026-10-29 | 2 |
 
-**Gameplay systems**: 39 open rows free, 17 claimed.
+**Gameplay systems**: 38 open rows free, 17 claimed.
 
 | Free family | Open | Missing | Partial |
 |---|---:|---:|---:|
 | player (part claimed) | 12 | 0 | 12 |
 | mobs | 8 | 0 | 8 |
-| world (part claimed) | 8 | 2 | 6 |
+| world (part claimed) | 7 | 2 | 5 |
 | interface | 5 | 0 | 5 |
 | crafting (part claimed) | 3 | 0 | 3 |
 | platform | 3 | 0 | 3 |
@@ -995,45 +994,41 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 | Family | Rows | Missing | Partial | Done | Verified | N/A | Done+verified |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | air | 1 | 0 | 0 | 1 | 0 | 0 | 100.0% |
-| attached_lights | 25 | 0 | 3 | 19 | 3 | 0 | 88.0% |
+| attached_lights | 25 | 0 | 0 | 22 | 3 | 0 | 100.0% |
 | banners | 2 | 0 | 0 | 2 | 0 | 0 | 100.0% |
 | beds | 2 | 0 | 2 | 0 | 0 | 0 | 0.0% |
-| building_blocks | 230 | 0 | 9 | 211 | 10 | 0 | 96.1% |
+| building_blocks | 230 | 0 | 7 | 213 | 10 | 0 | 97.0% |
 | buttons | 15 | 0 | 0 | 0 | 15 | 0 | 100.0% |
 | candles | 34 | 0 | 0 | 0 | 34 | 0 | 100.0% |
-| carpets | 18 | 0 | 1 | 0 | 17 | 0 | 94.4% |
+| carpets | 18 | 0 | 0 | 1 | 17 | 0 | 100.0% |
 | copper_oxidising | 51 | 0 | 8 | 43 | 0 | 0 | 84.3% |
 | coral | 40 | 0 | 0 | 25 | 15 | 0 | 100.0% |
-| crops_growing | 32 | 0 | 10 | 22 | 0 | 0 | 68.8% |
-| doors | 22 | 0 | 8 | 0 | 14 | 0 | 63.6% |
+| crops_growing | 32 | 0 | 1 | 31 | 0 | 0 | 96.9% |
+| doors | 22 | 0 | 1 | 7 | 14 | 0 | 95.5% |
 | education | 166 | 0 | 0 | 0 | 0 | 166 | n/a |
 | falling | 5 | 0 | 2 | 3 | 0 | 0 | 60.0% |
 | fence_gates | 13 | 0 | 0 | 0 | 13 | 0 | 100.0% |
 | fences | 14 | 0 | 0 | 0 | 14 | 0 | 100.0% |
-| functional | 83 | 0 | 15 | 61 | 7 | 0 | 81.9% |
+| functional | 83 | 0 | 13 | 63 | 7 | 0 | 84.3% |
 | leaves | 14 | 0 | 0 | 14 | 0 | 0 | 100.0% |
-| liquids | 5 | 0 | 5 | 0 | 0 | 0 | 0.0% |
+| liquids | 5 | 0 | 4 | 1 | 0 | 0 | 20.0% |
 | logs_stems | 51 | 0 | 0 | 49 | 2 | 0 | 100.0% |
 | ores | 19 | 0 | 0 | 9 | 10 | 0 | 100.0% |
 | panes_bars | 26 | 0 | 0 | 4 | 22 | 0 | 100.0% |
-| plants | 54 | 0 | 9 | 27 | 18 | 0 | 83.3% |
-| pressure_plates | 17 | 0 | 17 | 0 | 0 | 0 | 0.0% |
+| plants | 54 | 0 | 1 | 35 | 18 | 0 | 98.1% |
+| pressure_plates | 17 | 0 | 0 | 17 | 0 | 0 | 100.0% |
 | rails | 4 | 0 | 1 | 2 | 1 | 0 | 75.0% |
-| redstone | 39 | 0 | 13 | 8 | 18 | 0 | 66.7% |
-| saplings | 10 | 0 | 5 | 5 | 0 | 0 | 50.0% |
+| redstone | 39 | 0 | 6 | 14 | 19 | 0 | 84.6% |
+| saplings | 10 | 0 | 1 | 9 | 0 | 0 | 90.0% |
 | signs | 39 | 0 | 0 | 23 | 16 | 0 | 100.0% |
 | slabs | 202 | 0 | 0 | 136 | 66 | 0 | 100.0% |
 | stairs | 97 | 0 | 0 | 4 | 93 | 0 | 100.0% |
-| surface_dynamic | 62 | 0 | 14 | 31 | 17 | 0 | 77.4% |
+| surface_dynamic | 62 | 0 | 4 | 41 | 17 | 0 | 93.5% |
 | technical | 31 | 0 | 5 | 25 | 0 | 1 | 83.3% |
 | trapdoors | 22 | 0 | 0 | 4 | 18 | 0 | 100.0% |
 | walls | 32 | 0 | 0 | 0 | 32 | 0 | 100.0% |
 
 ### Blocks gaps
-
-**attached_lights**
-
-- `minecraft:copper_torch`, `minecraft:soul_torch`, `minecraft:torch`: placement refusal and fallback-face rules only partly match BDS
 
 **beds**
 
@@ -1042,16 +1037,12 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 
 **building_blocks**
 
-- `minecraft:deprecated_purpur_block_1`, `minecraft:deprecated_purpur_block_2`: legacy block; load upgrade not checked against BDS
+- `minecraft:deprecated_purpur_block_1`, `minecraft:deprecated_purpur_block_2`: a legacy block: it is loaded and saved as itself; whether BDS turns it into another when it loads is not measured
 - `minecraft:creaking_heart`: comparators do not read how near its creaking is, a natural heart gives no experience, resin is not put into water, no trail shows between the heart and a creaking that was hit, and no block actor is saved for it (BDS saves a CreakingHeart)
 - `minecraft:netherreactor`: no reactor activation
-- `minecraft:potent_sulfur`: potent_sulfur_state changes not modelled
+- `minecraft:potent_sulfur`: a geyser pushes nobody (nothing says how fast it lifts); the gas makes only players sick; it is worked out for the water straight above, not for all water beside it
 - `minecraft:pumpkin`: carving from the top or bottom face with a look other than east is not measured on BDS (it faces south here)
-- 3 more partial rows with other gaps (see [blocks.toml](blocks.toml))
-
-**carpets**
-
-- `minecraft:pale_moss_carpet`: a placed carpet never grows the upper part that climbs a wall
+- 1 more partial rows with other gaps (see [blocks.toml](blocks.toml))
 
 **copper_oxidising**
 
@@ -1059,17 +1050,11 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 
 **crops_growing**
 
-- `minecraft:beetroot`, `minecraft:carrots`, `minecraft:potatoes`, `minecraft:wheat`: bone meal follows public references, not a BDS measurement
-- `minecraft:big_dripleaf`: no bone meal growth; no tilt sounds; redstone does not raise a tilted leaf, which BDS shows; projectiles do not tilt it
-- `minecraft:cactus`: a block set beside it does not break it
-- `minecraft:pitcher_crop`: stays when its farmland goes: BDS drops some stages off farmland and keeps others (block_updates/support.json, redstone/redstone_dust_blocks.json), and the rule is not worked out
-- `minecraft:pointed_dripstone`: no growth or dripping; a check still waiting when the server stops is lost: the rest of a hanging column of more than 64 blocks that was falling floats until something above or below it changes
-- 2 more partial rows with other gaps (see [blocks.toml](blocks.toml))
+- `minecraft:pointed_dripstone`: no drops are seen or heard falling, but for the sound at the cauldron; a check still waiting when the server stops is lost: the rest of a hanging column of more than 64 blocks that was falling floats until something above or below it changes
 
 **doors**
 
-- `minecraft:copper_door`, `minecraft:exposed_copper_door`, `minecraft:oxidized_copper_door`, `minecraft:waxed_copper_door`, `minecraft:waxed_exposed_copper_door`, `minecraft:waxed_oxidized_copper_door`, `minecraft:waxed_weathered_copper_door`: an axe or honeycomb used on it while sneaking is not measured on BDS (both halves change here, as when it ages, with one level event at the clicked half)
-- `minecraft:weathered_copper_door`: an axe or honeycomb used on it while sneaking is not measured on BDS (both halves change here, as when it ages, with one level event at the clicked half); BDS sent no block update when a click opened one set with /setblock, this server sends both halves
+- `minecraft:weathered_copper_door`: BDS sent no block update when a click opened one set with /setblock, this server sends both halves
 
 **falling**
 
@@ -1078,73 +1063,60 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 
 **functional**
 
+- `minecraft:bee_nest`, `minecraft:beehive`: honey does not drip from a full one (particles and sound); an explosion or a command that breaks one lets its bees out disturbed, not compared with BDS; like every block use here it asks for reach, game mode and permission, not for a clear line
 - `minecraft:campfire`, `minecraft:soul_campfire`: does not crackle (BDS played block.campfire.crackle 16 times in about 610 lit ticks); water, rain and projectiles do not put it out or light it; /setblock over a filled one loses what it holds (BDS drops nothing from a chest replaced so; not measured for this block); like every block use here it asks for reach, game mode and permission, not for a clear line
-- `minecraft:bee_nest`: honey does not drip from a full one (particles and sound); an explosion or a command that breaks one lets its bees out disturbed, not compared with BDS; like every block use here it asks for reach, game mode and permission, not for a clear line; none grows on a tree grown from a sapling beside flowers
-- `minecraft:beehive`: honey does not drip from a full one (particles and sound); an explosion or a command that breaks one lets its bees out disturbed, not compared with BDS; like every block use here it asks for reach, game mode and permission, not for a clear line
-- `minecraft:cauldron`: dripstone does not fill it; lava in it hurts nobody; like every block use here it asks for reach, game mode and permission, not for a clear line
+- `minecraft:cauldron`: lava in it hurts nobody; like every block use here it asks for reach, game mode and permission, not for a clear line
 - `minecraft:composter`: like every block use here it asks for reach, game mode and permission, not for a clear line
-- 9 more partial rows with other gaps (see [blocks.toml](blocks.toml))
+- `minecraft:decorated_pot`: it does not wobble
+- 6 more partial rows with other gaps (see [blocks.toml](blocks.toml))
 
 **liquids**
 
-- `minecraft:lava`, `minecraft:water`: ticks due in the same game tick run in the order scheduled, not in BDS's (see world.liquids)
 - `minecraft:bubble_column`: carries players and ender pearls only, no other mobs, items or projectiles; water a bucket or a flow brings on top of a column does not join it
 - `minecraft:flowing_lava`: BDS never places it (flowing lava is lava with liquid_depth); the engine ticks it like lava when a world holds it, untested
 - `minecraft:flowing_water`: BDS never places it in the block layer (flowing water is water with liquid_depth) but shows it in the liquid layer of seagrass, kelp and coral fans; unastar stores water there
+- `minecraft:water`: the order of ticks due in the same game tick is ours, the one they were scheduled in: BDS repeats an order at one place and has another for the same scene elsewhere (liquids_order2.json), so there is no rule to copy (see world.liquids)
 
 **plants**
 
-- `minecraft:closed_eyeblossom`: does not open at night
-- `minecraft:dirt_with_roots`: hoe turning it into dirt with hanging roots is not covered by a test
-- `minecraft:glow_lichen`: no bone meal spread
 - `minecraft:large_fern`: one half that water breaks gave two seeds on BDS (one capture, crates/unastar-data/data/measured/liquids/blocks.json) and at most one here; how often a half gives two is not measured
-- `minecraft:open_eyeblossom`: does not close at day
-- 4 more partial rows with other gaps (see [blocks.toml](blocks.toml))
-
-**pressure_plates**
-
-- `minecraft:acacia_pressure_plate`, `minecraft:bamboo_pressure_plate`, `minecraft:birch_pressure_plate`, `minecraft:cherry_pressure_plate`, `minecraft:crimson_pressure_plate`, `minecraft:dark_oak_pressure_plate`, `minecraft:heavy_weighted_pressure_plate`, `minecraft:jungle_pressure_plate`, `minecraft:light_weighted_pressure_plate`, `minecraft:mangrove_pressure_plate`, `minecraft:pale_oak_pressure_plate`, `minecraft:polished_blackstone_pressure_plate` and 5 more: players press it by their box only; arrows, minecarts and other non-mob actors are not measured
 
 **rails**
 
-- `minecraft:activator_rail`: command blocks are not implemented, so it runs none in a minecart
+- `minecraft:activator_rail`: a command block in a minecart is not run
 
 **redstone**
 
 - `minecraft:piston`, `minecraft:sticky_piston`: players are not pushed (their client moves them); changes are sent as one UpdateBlock each where BDS batches them (UpdateSubChunkBlocks, flags 19 on landing)
-- `minecraft:crafter`: recipes without a fixed pattern (repairing, fireworks, copies of books and banners) are not crafted; whether BDS shows the result in the window is not measured, and none is shown
-- `minecraft:daylight_detector`: does not measure daylight (its signal powers circuits as stored); cannot be inverted on use
-- `minecraft:daylight_detector_inverted`: does not measure daylight (its signal powers circuits as stored); cannot be switched back on use
-- `minecraft:dispenser`: spawn eggs, fire charges, glowstone, honeycomb, heads and pumpkins pop out as items instead of acting, and so do shears and glass bottles anywhere but at a hive full of honey (shears shear no sheep, bottles take no water); armour goes on players and armor stands only; flint and steel lights no campfire or candle; a shot waiting (4 ticks) when the chunk unloads or the server stops is lost; whether BDS keeps it is not measured
-- 7 more partial rows with other gaps (see [blocks.toml](blocks.toml))
+- `minecraft:crafter`: recipes without a fixed pattern (repairing, fireworks, copies of books and banners) are not crafted; whether BDS shows the result in the window is not measured, and none is shown; one waiting to craft when the server stops does not
+- `minecraft:dispenser`: a shot waiting (4 ticks) when the server stops is lost, which BDS fires 2 to 6 ticks after the start
+- `minecraft:dropper`: a shot waiting (4 ticks) when the server stops is lost; BDS fires it 2 to 6 ticks after the start
+- `minecraft:observer`: 5 of 38 measured observer cells pulsed a tick earlier in BDS than the rest and in a second recording nothing told them apart; the replay skips them
 
 **saplings**
 
-- `minecraft:birch_sapling`, `minecraft:cherry_sapling`, `minecraft:oak_sapling`: no bee nest on a tree grown beside flowers
-- `minecraft:mangrove_propagule`: hanging propagules not placed under leaves by a player
 - `minecraft:poplar_sapling`: does not grow (random ticks or bone meal): no tree data for poplar in a default build
 
 **surface_dynamic**
 
-- `minecraft:cake`: eating in creative and a click with flint and steel or a fire charge (which eats a slice here) are not measured
-- `minecraft:coarse_dirt`: hoe turning it into dirt is not covered by a test
 - `minecraft:end_gateway`: its Age does not count and its beam is not shown; BDS moves the exit a block after the first use, ours stays; BDS has the exit and the way back soon after the dragon dies, ours come with the first who goes in
-- `minecraft:farmland`: no trampling
 - `minecraft:fire`: humid biomes, campfires and nether portals (world.fire)
-- 9 more partial rows with other gaps (see [blocks.toml](blocks.toml))
+- `minecraft:portal`: no portal sounds; falling blocks and evoker fangs do not go through; what a traveller was after, its anger, its home and who lit a TNT are lost; of 81 places where BDS built a portal its choice was matched exactly in 46; when the middle block of the east column of a 2 x 3 portal is replaced by stone, BDS leaves the west column's middle block standing alone, here all go
+- `minecraft:powder_snow`: a freezing player is not slowed
 
 **technical**
 
-- `minecraft:allow`, `minecraft:deny`: build permission zones not enforced
-- `minecraft:border_block`: does not stop players or mobs crossing it; connection states not written to the world
+- `minecraft:allow`, `minecraft:deny`: only what a player builds, breaks and uses on blocks is refused: explosions, pistons, liquids and mobs go on
+- `minecraft:border_block`: does not stop players or mobs crossing it
 - `minecraft:jigsaw`: no jigsaw menu or block actor
-- `minecraft:unknown`: unrecognised saved blocks are not kept as this block
+- `minecraft:unknown`: a saved block of a name the server does not know is an error, on purpose, and does not become this block
 
 ### Blocks provisional values
 
 Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it and clears the way to `verified`.
 
 - 1 a hit under the hurt timer, spared by sneaking and Frost Walker (Minecraft Wiki): `minecraft:magma`
+- 15 in the middle of the face, one less for each fifteenth of the way to its edge, at least 1; 20 ticks for an arrow or trident, 8 for any other projectile; a second hit meanwhile changes nothing (Java Edition): `minecraft:target`
 - 20 minutes in three equal cracks, 10 on moss and pale moss, plus up to 15 seconds a crack (Minecraft Wiki and Java Edition; no time is published for Bedrock Edition): `minecraft:sniffer_egg`
 - 260 ticks of darkness within 40 blocks (Java Edition): `minecraft:sculk_shrieker`
 - 90 ticks of shriek, warnings at least 200 ticks apart that fade by one in 12,000, shared within 16 blocks; no warning with a warden within 24 (Java Edition): `minecraft:sculk_shrieker`
@@ -1153,12 +1125,14 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - TNT is primed in the block in front: `minecraft:dispenser`
 - Wither I for 2 seconds, given again after one, not on peaceful (Minecraft Wiki): `minecraft:wither_rose`
 - `doMobSpawning` rules the wardens (Minecraft Wiki): `minecraft:sculk_shrieker`
+- a block clicked onto it goes beside it (one BDS pilot): `minecraft:structure_void`
 - a boat goes on water in front or below, a minecart on a rail there: `minecraft:dispenser`
 - a brew ends without a result when its ingredient is taken out or replaced: `minecraft:brewing_stand`
 - a broken stand drops whole stacks, not random parts: `minecraft:brewing_stand`
 - a bucket takes no water out of it (Java Edition): `minecraft:kelp`, `minecraft:seagrass`
 - a cauldron takes its colour off for one of the six levels of its water: `minecraft:black_shulker_box`, `minecraft:blue_shulker_box`, `minecraft:brown_shulker_box`, `minecraft:cyan_shulker_box`, `minecraft:gray_shulker_box`, `minecraft:green_shulker_box`, `minecraft:light_blue_shulker_box`, `minecraft:light_gray_shulker_box`, `minecraft:lime_shulker_box`, `minecraft:magenta_shulker_box`, `minecraft:orange_shulker_box`, `minecraft:pink_shulker_box` and 4 more
 - a click puts one item in, whatever the hand, and nothing comes out by hand (Minecraft Wiki): `minecraft:decorated_pot`
+- a click turns it into its other kind, without a sound: `minecraft:daylight_detector`, `minecraft:daylight_detector_inverted`
 - a column forms and goes in the tick of the change; BDS was only seen before and long after: `minecraft:bubble_column`
 - a command of up to 32767 bytes and a name of up to 256 characters are taken: `minecraft:chain_command_block`, `minecraft:command_block`, `minecraft:repeating_command_block`
 - a command runs from the centre of its block, looking south, with the name ! or the hover note: `minecraft:chain_command_block`, `minecraft:command_block`, `minecraft:repeating_command_block`
@@ -1169,20 +1143,26 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a comparator reads 1, 2 and 4 for the filled thirds; hoppers and droppers neither fill nor empty a shelf: `minecraft:acacia_shelf`, `minecraft:bamboo_shelf`, `minecraft:birch_shelf`, `minecraft:cherry_shelf`, `minecraft:crimson_shelf`, `minecraft:dark_oak_shelf`, `minecraft:jungle_shelf`, `minecraft:mangrove_shelf`, `minecraft:oak_shelf`, `minecraft:pale_oak_shelf`, `minecraft:poplar_shelf`, `minecraft:spruce_shelf` and 1 more
 - a comparator reads the slots that are filled or off: `minecraft:crafter`
 - a copper golem stands in the pumpkin's place and the copper block becomes a copper chest of its age that faces as the pumpkin did, unwaxed either way (Minecraft Wiki): `minecraft:carved_pumpkin`, `minecraft:lit_pumpkin`
+- a creative player eats it as a survival one does, and flint and steel or a fire charge eats a slice: `minecraft:cake`
 - a death within 8 blocks, whoever caused it, gives the nearest catalyst the experience a player's kill would drop (Minecraft Wiki): `minecraft:sculk_catalyst`
 - a disc plays for its length in the Minecraft Wiki: BDS sends nothing when it ends, and the mobs that dance to it stop then: `minecraft:jukebox`
 - a dispenser lets the bees out without angering them: `minecraft:bee_nest`, `minecraft:beehive`
 - a dispenser places it lid up, or away from the dispenser with nothing below (Java Edition): `minecraft:black_shulker_box`, `minecraft:blue_shulker_box`, `minecraft:brown_shulker_box`, `minecraft:cyan_shulker_box`, `minecraft:gray_shulker_box`, `minecraft:green_shulker_box`, `minecraft:light_blue_shulker_box`, `minecraft:light_gray_shulker_box`, `minecraft:lime_shulker_box`, `minecraft:magenta_shulker_box`, `minecraft:orange_shulker_box`, `minecraft:pink_shulker_box` and 5 more
+- a drop of water fills two of the six levels of a cauldron, one of lava all six: `minecraft:pointed_dripstone`
 - a dropped box carries at most 256 KiB of contents, the rest falls beside it (decision 0089): `minecraft:black_shulker_box`, `minecraft:blue_shulker_box`, `minecraft:brown_shulker_box`, `minecraft:cyan_shulker_box`, `minecraft:gray_shulker_box`, `minecraft:green_shulker_box`, `minecraft:light_blue_shulker_box`, `minecraft:light_gray_shulker_box`, `minecraft:lime_shulker_box`, `minecraft:magenta_shulker_box`, `minecraft:orange_shulker_box`, `minecraft:pink_shulker_box` and 5 more
+- a fall tramples it with a chance of its height less 0.5: by a player in any mode but spectator, or, with mobGriefing on, a mob of more than 0.512 cubic blocks (Java Edition): `minecraft:farmland`
 - a filled box always drops when a creative player or an explosion breaks it: `minecraft:black_shulker_box`, `minecraft:blue_shulker_box`, `minecraft:brown_shulker_box`, `minecraft:cyan_shulker_box`, `minecraft:gray_shulker_box`, `minecraft:green_shulker_box`, `minecraft:light_blue_shulker_box`, `minecraft:light_gray_shulker_box`, `minecraft:lime_shulker_box`, `minecraft:magenta_shulker_box`, `minecraft:orange_shulker_box`, `minecraft:pink_shulker_box` and 5 more
+- a fire charge flies straight ahead at the power of a blaze's fireball: `minecraft:dispenser`
 - a fire's tick comes 30 to 39 ticks after the last, the first one too (Minecraft Wiki; eight recorded lifetimes agree): `minecraft:fire`
 - a firework rocket leaves the middle of the face and flies straight up, with the LevelEvent 1002 of a launch: `minecraft:dispenser`
 - a frame with a filled map has item_frame_map_bit set, and a map that shows players marks its frame: `minecraft:frame`, `minecraft:glow_frame`
 - a full top face, mud, soul sand, honey, a hopper or scaffolding below holds it (BDS: stone and grass do, redstone dust and a wall do not): `minecraft:scaffolding`
+- a geyser over magma rests 15 to 30 seconds and 10 more for each block of water after the first, and erupts for 1 or 2 and one more for each; which, by where it is: `minecraft:potent_sulfur`
 - a golem may be built upright, lying or upside down: `minecraft:carved_pumpkin`, `minecraft:lit_pumpkin`
 - a hanging column falls when it loses its hold; its tip deals 6 a block after the first, or its length if longer, at most 40 (Java Edition), less what armour takes (public references): `minecraft:pointed_dripstone`, `minecraft:sulfur_spike`
 - a hanging one ripens a stage with every random tick: `minecraft:mangrove_propagule`
 - a hit takes the book, in creative too; it drops above the lectern: `minecraft:lectern`
+- a hook looks at most 40 strings along: `minecraft:trip_wire`, `minecraft:tripwire_hook`
 - a leaf a restart left tilted goes on when it is touched, a flat one also at a change beside it: `minecraft:big_dripleaf`
 - a lit campfire deals 1 damage a hit and a soul campfire 2, without setting alight (minecraft.wiki): `minecraft:campfire`, `minecraft:soul_campfire`
 - a lit campfire within 5 blocks below, nothing solid between, keeps them calm at a harvest or a break; fire in a cell around the hive drives them out: `minecraft:bee_nest`, `minecraft:beehive`
@@ -1191,6 +1171,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a mob is withered the same way, by its immunities: `minecraft:wither_rose`
 - a mob on it takes the same, unless it is immune to fire: `minecraft:magma`
 - a mob takes the same: `minecraft:cactus`
+- a mob that falls faster than 0.08 a tick goes back up as fast as it came, as measured on players: `minecraft:slime`
 - a mob walking into a wall behind it climbs it at 0.2 a tick, by the rule measured on the player: `minecraft:cave_vines`, `minecraft:twisting_vines`, `minecraft:vine`, `minecraft:weeping_vines`
 - a mob, an item or a projectile goes again when 300 ticks have passed and it has been outside (BDS saves the 300 and sends nothing back by itself; how the two work together is not measured): `minecraft:portal`
 - a nest the world generator left has three bees: `minecraft:bee_nest`
@@ -1200,7 +1181,10 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a new lodestone gets a random number above 2^30 where BDS counts up: `minecraft:lodestone`
 - a place that is not air is drawn again, 1000 times at most (Java Edition): `minecraft:dragon_egg`
 - a planted one grows on one random tick in 7, in one step and in any light; 85 in 100 are tall: `minecraft:mangrove_propagule`
+- a player cannot hang one under leaves (Java Edition): `minecraft:mangrove_propagule`
+- a player places it on clay or moss, and in water on any dirt (Java Edition): `minecraft:small_dripleaf_block`
 - a player that joins inside a portal has to step out of it before it works: `minecraft:portal`
+- a player that may not build there, by its permissions or a deny block, tramples nothing (ours, so that a visitor cannot spoil a field): `minecraft:farmland`
 - a player that rides does not go through, nor does its mount (measured for a boat with a pig in it): `minecraft:portal`
 - a player whose bed set its spawn point comes home where a death would bring it: `minecraft:end_portal`
 - a player's hit brings two or three resin clumps on the logs up to two away, once in 100 ticks: `minecraft:creaking_heart`
@@ -1210,6 +1194,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a pot from the grid keeps its sherds in the order back, left, right, front, the cells 1, 3, 5 and 7 of the grid: `minecraft:decorated_pot`
 - a potion bottle is two levels, another potion or water on top empties it, a glass bottle takes it out; one, two and three bottles tip 16, 32 and 64 arrows (Minecraft Wiki "Cauldron"): `minecraft:cauldron`
 - a projectile breaks it into four bricks or its sherds, as a pickaxe does (Java Edition): `minecraft:decorated_pot`
+- a projectile tilts it all the way at once (Java Edition): `minecraft:big_dripleaf`
 - a random tick starts a wait of 5,000 ticks for each stage of taking in water, or of drying (Minecraft Wiki, both editions): `minecraft:dried_ghast`
 - a reload takes the stay of a bee indoors back by less than 30 seconds: `minecraft:bee_nest`, `minecraft:beehive`
 - a ring that loses a frame loses its portal: `minecraft:end_portal_frame`
@@ -1238,15 +1223,21 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - an always active impulse block runs once after every edit: `minecraft:command_block`
 - an anchor whose column cannot be read counts as gone; the first of two players gets the last charge; who leaves the server dead, or is dead when it stops, pays its charge then, and is saved at the world spawn with its point kept when the anchor is not in memory: `minecraft:respawn_anchor`
 - an arrow, snowball, egg, fireball, wither skull, wind charge or trident breaks it into its item, a player's where the player may build, a mob's with mobGriefing on (Java Edition): `minecraft:chorus_flower`
+- an axe or honeycomb changes both halves, as age does, with one level event at the clicked half: `minecraft:copper_door`, `minecraft:exposed_copper_door`, `minecraft:oxidized_copper_door`, `minecraft:waxed_copper_door`, `minecraft:waxed_exposed_copper_door`, `minecraft:waxed_oxidized_copper_door`, `minecraft:waxed_weathered_copper_door`, `minecraft:weathered_copper_door`
 - an empty block, or an item that cannot act where it points, only plays block.click.fail: `minecraft:dispenser`
 - an empty hand turns it to its next pose; an axe scrapes it, honeycomb waxes it, and an axe on the clean unwaxed one gives the golem back (Minecraft Wiki): `minecraft:copper_golem_statue`, `minecraft:exposed_copper_golem_statue`, `minecraft:oxidized_copper_golem_statue`, `minecraft:waxed_copper_golem_statue`, `minecraft:waxed_exposed_copper_golem_statue`, `minecraft:waxed_oxidized_copper_golem_statue`, `minecraft:waxed_weathered_copper_golem_statue`, `minecraft:weathered_copper_golem_statue`
 - an exit over nothing gets a round island of end stone 4 blocks wide, at y 75: `minecraft:end_gateway`
+- an item on it keeps 0.4 of its speed a tick: `minecraft:honey_block`
 - an item the container in front does not take stays in the dropper: `minecraft:dropper`
 - an item with more than 64 KB of user data, or NBT nested over 32 deep, is refused (a campfire: 16 KB); changed actors leave a chunk at 8 KB a tick: `minecraft:campfire`, `minecraft:frame`, `minecraft:glow_frame`, `minecraft:lectern`, `minecraft:soul_campfire`
 - an item with no container in front pops out as a dispenser's does: `minecraft:dropper`
 - another liquid poured in empties the cauldron with event 3501: `minecraft:cauldron`
+- any block holds it (measured: stone, and dust below it): `minecraft:grindstone`
+- any block that stops movement, and lava, beside it breaks it (BDS is measured with stone): `minecraft:cactus`
 - any filled slot is equally likely to fire: `minecraft:dispenser`, `minecraft:dropper`
 - apples rise with Fortune (1 in 200, 180, 160 and 120 breaks): a flat 1 in 200 fits the drop sweep as well: `minecraft:dark_oak_leaves`, `minecraft:oak_leaves`
+- arrows, minecarts and boats do not press it, as items do not (Minecraft Wiki; BDS is measured with mobs, armor stands and items): `minecraft:polished_blackstone_pressure_plate`, `minecraft:stone_pressure_plate`
+- arrows, minecarts, boats and other actors press it with the box of their body (Minecraft Wiki; BDS is measured with mobs, armor stands and items): `minecraft:acacia_pressure_plate`, `minecraft:bamboo_pressure_plate`, `minecraft:birch_pressure_plate`, `minecraft:cherry_pressure_plate`, `minecraft:crimson_pressure_plate`, `minecraft:dark_oak_pressure_plate`, `minecraft:heavy_weighted_pressure_plate`, `minecraft:jungle_pressure_plate`, `minecraft:light_weighted_pressure_plate`, `minecraft:mangrove_pressure_plate`, `minecraft:pale_oak_pressure_plate`, `minecraft:poplar_pressure_plate` and 3 more
 - at most 10,000 blocks start in a tick; the rest go first in the next: `minecraft:chain_command_block`, `minecraft:command_block`, `minecraft:repeating_command_block`
 - at most 128 fires tick in one server tick (our safety limit): `minecraft:fire`
 - at most 256 blocks of it are checked in a tick: `minecraft:scaffolding`
@@ -1256,14 +1247,26 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - bone meal gives the clicked block berries: `minecraft:cave_vines`, `minecraft:cave_vines_body_with_berries`, `minecraft:cave_vines_head_with_berries`
 - bone meal grows a huge one with chance 0.4 and is used up either way, in the shape of Java Edition 1.21.11: `minecraft:brown_mushroom`, `minecraft:red_mushroom`
 - bone meal grows a huge one with chance 0.4 on the nylium of its forest and is used up either way: `minecraft:crimson_fungus`, `minecraft:warped_fungus`
-- bone meal grows it 2 to 5 stages: `minecraft:melon_stem`, `minecraft:pumpkin_stem`
+- bone meal grows it 2 to 5 stages: `minecraft:beetroot`, `minecraft:carrots`, `minecraft:melon_stem`, `minecraft:potatoes`, `minecraft:pumpkin_stem`, `minecraft:wheat`
 - bone meal grows it a step with chance 0.45 and is used up either way: `minecraft:acacia_sapling`, `minecraft:birch_sapling`, `minecraft:cherry_sapling`, `minecraft:dark_oak_sapling`, `minecraft:jungle_sapling`, `minecraft:oak_sapling`, `minecraft:pale_oak_sapling`, `minecraft:spruce_sapling`
 - bone meal grows it by one or two blocks: `minecraft:bamboo`
 - bone meal grows it to three blocks at once: `minecraft:reeds`
 - bone meal grows it with chance 0.45 and is used up either way: `minecraft:mangrove_propagule`
 - bone meal grows the tree with chance 0.45 and is used up either way: `minecraft:azalea`, `minecraft:flowering_azalea`
+- bone meal makes it one block longer (Java Edition): `minecraft:pale_hanging_moss`
+- bone meal makes it one block taller, into air or a water source: `minecraft:big_dripleaf`
+- bone meal makes short seagrass tall where a water source is above it: `minecraft:seagrass`
+- bone meal on mangrove leaves hangs one under them (Java Edition): `minecraft:mangrove_propagule`
+- bone meal plants short grass, one in eight a dandelion or poppy, along 128 walks of up to 7 steps: `minecraft:grass_block`
+- bone meal spreads it to one more face, in its block, beside it or around the corner, each spot as likely (Java Edition): `minecraft:glow_lichen`
+- bone meal turns it into a big dripleaf of 2 to 5 blocks, less where there is no room: `minecraft:small_dripleaf_block`
+- both halves give as much power as players look in, up to 15, strong power to the block below (public references): `minecraft:trapped_chest`
+- breaking a hook lets go of the string and of the hook at the other end at once: `minecraft:tripwire_hook`
 - broken ice leaves its water where a block that stops movement or a liquid is under it, and not for silk touch or a creative player (Java Edition; BDS: over stone, by /setblock destroy and by a survival pickaxe): `minecraft:ice`
 - budding amethyst starts or grows a bud on a random side on one random tick in 5: `minecraft:amethyst_cluster`, `minecraft:budding_amethyst`, `minecraft:large_amethyst_bud`, `minecraft:medium_amethyst_bud`, `minecraft:small_amethyst_bud`
+- clicked onto its side another goes on top of the column, onto its top it goes to the end of the row the player looks along, at most 7 out, also for a sneaking player; only the clicked block has to be in reach (Java Edition): `minecraft:scaffolding`
+- clicked under a block it goes to the wall beside it, west before east, or onto the floor (one BDS pilot); north and south come after those; on another face that does not hold it, it is refused: `minecraft:torch`
+- clicked with another it becomes two (it drops two then, which is measured): `minecraft:shelf_mushroom`
 - climbs, branches and dies by Java Edition's rule: `minecraft:chorus_flower`
 - compost loaded with its chunk ripens 20 ticks later: `minecraft:composter`
 - cooking stands still over a put-out campfire: `minecraft:campfire`, `minecraft:soul_campfire`
@@ -1272,10 +1275,14 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - dies 5 ticks after its water is taken, as a coral plant does after a change beside it: `minecraft:brain_coral_fan`, `minecraft:brain_coral_wall_fan`, `minecraft:bubble_coral_fan`, `minecraft:bubble_coral_wall_fan`, `minecraft:fire_coral_fan`, `minecraft:fire_coral_wall_fan`, `minecraft:horn_coral_fan`, `minecraft:horn_coral_wall_fan`, `minecraft:tube_coral_fan`, `minecraft:tube_coral_wall_fan`
 - drops in 3, 5 and 7 of 9 breaks at Fortune 0, I and II: 33%, 55% and 77% fit the drop sweep as well: `minecraft:twisting_vines`, `minecraft:weeping_vines`
 - dust at its input counts with the level it shows, whichever way it points: `minecraft:calibrated_sculk_sensor`
+- dust points at it as at a component (public references): `minecraft:target`
 - dyeing or washing leather armour, a banner's top pattern and a shulker box take one level each, with the events 3502, 3503 and 3509 (a box 3503): `minecraft:cauldron`
 - either half of a double chest can age, and takes the other with it: `minecraft:copper_chest`, `minecraft:exposed_copper_chest`, `minecraft:oxidized_copper_chest`, `minecraft:waxed_copper_chest`, `minecraft:waxed_exposed_copper_chest`, `minecraft:waxed_oxidized_copper_chest`, `minecraft:waxed_weathered_copper_chest`, `minecraft:weathered_copper_chest`
+- every solid, opaque block on it turns it to dirt (BDS is measured with stone): `minecraft:grass_path`
 - flint in 1 of 7 breaks with Fortune I (51 in 400 samples): 1 in 8 fits the drop sweep as well: `minecraft:gravel`
 - frames that do not all face the middle open nothing; BDS was asked with all twelve turned outwards only: `minecraft:end_portal_frame`
+- gas gets through one to four sources with air above, and gives 4 seconds of nausea to players in water within 3 blocks: `minecraft:potent_sulfur`
+- glowstone from a dispenser charges it: `minecraft:respawn_anchor`
 - goes dark at its first random tick (Java Edition): `minecraft:lit_deepslate_redstone_ore`, `minecraft:lit_redstone_ore`
 - grown, it puts a fruit on a random side with the same chance, on any dirt-like block or farmland with room above: `minecraft:melon_stem`, `minecraft:pumpkin_stem`
 - grows on one random tick in 10, in any light: `minecraft:nether_wart`
@@ -1294,6 +1301,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - held by a full face above, or mud, soul sand, honey or a hopper, which held every such attachment BDS was measured with (Java Edition holds it by a full face too); BDS is measured on stone, grass and redstone dust: `minecraft:weeping_vines`
 - held by a full face behind it, or mud, soul sand, honey or a hopper, which held every such attachment BDS was measured with (Java Edition holds it by a full face too); BDS is measured on stone, grass and redstone dust: `minecraft:pointed_dripstone`, `minecraft:sulfur_spike`, `minecraft:shelf_mushroom`
 - held by a full face below, or mud, soul sand, honey or a hopper, which held every such attachment BDS was measured with (Java Edition holds it by a full face too); BDS is measured on stone, grass and redstone dust: `minecraft:twisting_vines`
+- holds mobs by the rule measured on the player, and items alike; projectiles fly through (public references): `minecraft:web`
 - honeycomb and an axe wax and scrape the chest for a sneaking player only: `minecraft:copper_chest`, `minecraft:exposed_copper_chest`, `minecraft:oxidized_copper_chest`, `minecraft:waxed_copper_chest`, `minecraft:waxed_exposed_copper_chest`, `minecraft:waxed_oxidized_copper_chest`, `minecraft:waxed_weathered_copper_chest`, `minecraft:weathered_copper_chest`
 - hoppers and droppers feed it from above alone, a hopper below takes the bone meal at level 8 (Minecraft Wiki): `minecraft:composter`
 - hoppers and droppers fill it from every side and a hopper below empties it: `minecraft:decorated_pot`
@@ -1305,17 +1313,26 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - ice melts to water in a block light over 11 less the 3 it takes itself (Java Edition): `minecraft:ice`
 - it blooms for 8 ticks (Java Edition): `minecraft:sculk_catalyst`
 - it breaks where it falls and gives nothing: `minecraft:suspicious_gravel`, `minecraft:suspicious_sand`
+- it comes alive with water in its block and dies when there is none in it or beside it: `minecraft:sea_pickle`
 - it crafts 4 ticks after power and shows it for 6: `minecraft:crafter`
+- it dies under a block that lets no light through: `minecraft:grass_block`
 - it does not open while a block is in the half block its lid opens into (Java Edition): `minecraft:black_shulker_box`, `minecraft:blue_shulker_box`, `minecraft:brown_shulker_box`, `minecraft:cyan_shulker_box`, `minecraft:gray_shulker_box`, `minecraft:green_shulker_box`, `minecraft:light_blue_shulker_box`, `minecraft:light_gray_shulker_box`, `minecraft:lime_shulker_box`, `minecraft:magenta_shulker_box`, `minecraft:orange_shulker_box`, `minecraft:pink_shulker_box` and 5 more
 - it hurts a player reaching into its block for 1 a hit (Minecraft Wiki): `minecraft:cactus`
 - it looks at itself every 20 ticks: awake from 12600 to 23400 with a pale oak log or wood, stripped or not, along its axis on both ends: `minecraft:creaking_heart`
+- it plays block.eyeblossom.open or close, the long one for the first: `minecraft:closed_eyeblossom`, `minecraft:open_eyeblossom`
 - it powers its neighbours and the block below, as a plate does: `minecraft:detector_rail`
 - it powers the block under it strongly: `minecraft:calibrated_sculk_sensor`, `minecraft:sculk_sensor`
+- it reaches 2.5/16 high (BDS: between 0.125 and 0.1875): `minecraft:trip_wire`
 - it reaches six blocks out, and one set a step farther falls (Java Edition): `minecraft:scaffolding`
 - it rests 40 ticks after it took somebody (Java Edition): `minecraft:end_gateway`
+- it stands on dirt of any kind but farmland, and on sand (Java Edition; BDS is measured on sand, stone, grass and dust), with water or flowing water beside that; ice and waterlogged blocks do not count: `minecraft:reeds`
+- it takes up to 64 blocks of water within 6 steps, a tick after it was set or water came beside it, and breaks kelp and seagrass in it (Java Edition): `minecraft:sponge`
+- it turns at a random tick when the time is not its own, at the hours of the creaking heart; the others within 3 blocks, 2 up or down, follow after 5 to 10 ticks a block (Java Edition): `minecraft:closed_eyeblossom`, `minecraft:open_eyeblossom`
 - its block actor is that of the clean statue, the only one recorded: `minecraft:exposed_copper_golem_statue`, `minecraft:oxidized_copper_golem_statue`, `minecraft:waxed_copper_golem_statue`, `minecraft:waxed_exposed_copper_golem_statue`, `minecraft:waxed_oxidized_copper_golem_statue`, `minecraft:waxed_weathered_copper_golem_statue`, `minecraft:weathered_copper_golem_statue`
 - its block actor, command included, is sent to every player who sees it: `minecraft:chain_command_block`, `minecraft:command_block`, `minecraft:repeating_command_block`
 - its light: a level of 9 at its own block, counting the sky as the time of day darkens it (measured for wheat only): `minecraft:beetroot`, `minecraft:carrots`, `minecraft:potatoes`
+- its root drips water on 17.6 % and lava on 5.9 % of its random ticks, from a source over the block that holds it, through at most 11 segments and into a cauldron at most 10 blocks below (Java Edition): `minecraft:pointed_dripstone`
+- its third stage goes anywhere but on farmland (BDS: on stone; on farmland and other soils not measured), its first on grass: `minecraft:pitcher_crop`
 - its thorns deal a moving player 1 a hit, as mobs (Minecraft Wiki): `minecraft:sweet_berry_bush`
 - its waits, ranges and numbers are Java Edition's defaults (200 to 800 ticks, 4 at once within 4 blocks, 6 around it, a player within 16) unless its block actor names others: `minecraft:mob_spawner`
 - lava and powder snow buckets sound like the measured water bucket: `minecraft:dispenser`
@@ -1323,6 +1340,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - lights when a player hits or clicks it, or a mob or a player who does not sneak walks on it (Java Edition): `minecraft:deepslate_redstone_ore`, `minecraft:redstone_ore`
 - looked at after 60 to 120 ticks and then every 20 to 40; one look in three, and every one with fewer than four frosted neighbours, ages it in light over 11 less its age and its own dampening, and after age 3 it is water; one that melts takes neighbours with it that have fewer than two left (Java Edition): `minecraft:frosted_ice`
 - mined without Silk Touch, not in creative, it leaves water over ground or a liquid (Java Edition): `minecraft:frosted_ice`
+- mud over it dries to clay as often as water drips: `minecraft:pointed_dripstone`
 - needs the room Java Edition's tree checks, where logs, leaves and water are no obstacle (public references say that logs overhead stop it on Bedrock Edition): `minecraft:acacia_sapling`, `minecraft:birch_sapling`, `minecraft:cherry_sapling`, `minecraft:mangrove_propagule`, `minecraft:oak_sapling`
 - needs the room Java Edition's trees check, where logs, leaves and water are no obstacle (public references say that on Bedrock Edition logs overhead stop it and giant trees need more room around them): `minecraft:dark_oak_sapling`, `minecraft:jungle_sapling`, `minecraft:pale_oak_sapling`, `minecraft:spruce_sapling`
 - no ContainerOpen is sent: the client opens the reading screen from the block actor: `minecraft:lectern`
@@ -1330,13 +1348,18 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - of several recipes it takes the one that goes first by the documented priority: `minecraft:crafter`
 - of the pages a player asks for in one tick only the last is turned: `minecraft:lectern`
 - off its own soils it stays on opaque blocks in light below 13 (Java Edition); BDS keeps it on stone in the dark and not in daylight: `minecraft:brown_mushroom`, `minecraft:red_mushroom`
-- on a side face it points the way the player looks, down when level (Java Edition): `minecraft:pointed_dripstone`, `minecraft:sulfur_spike`
+- on a side face it stands on the floor whatever the pitch, if there is one (one BDS pilot), and hangs from a block clicked from below: `minecraft:pointed_dripstone`, `minecraft:sulfur_spike`
+- one a player places climbs each wall two blocks high beside it with even chance (Java Edition): `minecraft:pale_moss_carpet`
+- one in twenty grown within two blocks of a flower has a bee nest with two or three bees under its leaves, open to the south (Java Edition): `minecraft:birch_sapling`, `minecraft:cherry_sapling`, `minecraft:oak_sapling`
+- one in twenty oaks, birches and cherries grown within two blocks of a flower has one with two or three bees under its leaves, open to the south (Java Edition): `minecraft:bee_nest`
 - one new portal is built per tick on the whole server: `minecraft:portal`
 - one oak in ten is a large one: `minecraft:oak_sapling`
 - one powered shelf swaps with the last three hotbar slots, two joined with six, three with nine (Minecraft Wiki): `minecraft:acacia_shelf`, `minecraft:bamboo_shelf`, `minecraft:birch_shelf`, `minecraft:cherry_shelf`, `minecraft:crimson_shelf`, `minecraft:dark_oak_shelf`, `minecraft:jungle_shelf`, `minecraft:mangrove_shelf`, `minecraft:oak_shelf`, `minecraft:pale_oak_shelf`, `minecraft:poplar_shelf`, `minecraft:spruce_shelf` and 1 more
 - one stick in 40 breaks with Fortune I: 1 in 45 fits the drop sweep as well: `minecraft:acacia_leaves`, `minecraft:azalea_leaves`, `minecraft:azalea_leaves_flowered`, `minecraft:birch_leaves`, `minecraft:cherry_leaves`, `minecraft:dark_oak_leaves`, `minecraft:jungle_leaves`, `minecraft:mangrove_leaves`, `minecraft:oak_leaves`, `minecraft:orange_poplar_leaves`, `minecraft:pale_oak_leaves`, `minecraft:red_poplar_leaves` and 2 more
 - one to four full layers of iron, gold, diamond, emerald and netherite blocks; every 80 ticks players within 10 blocks and 10 a level, up to the top of the world, get the power for 9 seconds and 2 a level (Minecraft Wiki): `minecraft:beacon`
+- one whose wait a restart forgot goes on at its next random tick: `minecraft:daylight_detector`, `minecraft:daylight_detector_inverted`
 - only a pickaxe breaks it into bricks: axes, shovels, hoes and swords were not swept: `minecraft:decorated_pot`
+- only an operator in creative mode places it (BDS refuses a survival player) or breaks it (not measured): `minecraft:allow`, `minecraft:border_block`, `minecraft:deny`
 - only level operator in creative may place, open, edit or break one (minecraft.wiki: an operator in creative); others click it like stone and get no message: `minecraft:chain_command_block`, `minecraft:command_block`, `minecraft:repeating_command_block`
 - only pearls stop at its side; other projectiles pass: `minecraft:end_gateway`
 - opens toward the clicked face: `minecraft:black_shulker_box`, `minecraft:blue_shulker_box`, `minecraft:brown_shulker_box`, `minecraft:cyan_shulker_box`, `minecraft:gray_shulker_box`, `minecraft:green_shulker_box`, `minecraft:light_blue_shulker_box`, `minecraft:light_gray_shulker_box`, `minecraft:lime_shulker_box`, `minecraft:magenta_shulker_box`, `minecraft:orange_shulker_box`, `minecraft:pink_shulker_box` and 5 more
@@ -1345,14 +1368,20 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - picking drops what breaking it by hand does and leaves stage 1: `minecraft:sweet_berry_bush`
 - potions, eggs and experience bottles fly at their definition's power without spread, as the measured snowball: `minecraft:dispenser`
 - powder snow goes like the captured water and lava buckets: `minecraft:cauldron`
+- power keeps a leaf from tilting and lifts a tilted one (BDS shows a tilted leaf come up beside redstone): `minecraft:big_dripleaf`
 - power sets DoingAnimation in its block actor, and its absence clears it (Minecraft Wiki): `minecraft:dragon_head`, `minecraft:piglin_head`
+- puts out what burns in it and melts under it, under a mob only with the mobgriefing rule (Java Edition): `minecraft:powder_snow`
 - rain adds nothing to a potion or dyed water: `minecraft:cauldron`
 - rain on it makes farmland fully moist at its random tick: `minecraft:farmland`
 - rain puts fire out with a chance of 0.2 + 0.03 per age at each of its ticks (Java Edition): `minecraft:fire`
+- refused where the clicked face does not hold it: that BDS tries no other face is measured for the underside of a block only: `minecraft:copper_torch`, `minecraft:soul_torch`
+- set on the floor, a wall or the ceiling by the clicked face, like the measured bell (BDS is clicked on a floor only): `minecraft:grindstone`
 - shakes 10 ticks, tilts 10, lies flat 100 (Java Edition): `minecraft:big_dripleaf`
+- shears work on the first mob in front with loot for them (sheep, mooshroom, snow golem, bogged) as a player would, glowstone charges an anchor and stays at a full one, a carved pumpkin finishes a golem (public references): `minecraft:dispenser`
 - silent unless air is above: `minecraft:noteblock`
 - snowfall adds layers up to the biome's largest snow_accumulation, eight a block: `minecraft:snow_layer`
 - soul fire never ages, spreads or goes out in rain, and fire whose base becomes soul sand or soul soil turns into it at once: `minecraft:soul_fire`
+- spawn eggs spawn their mob, fish and tadpole buckets empty, honeycomb waxes copper, a glass bottle fills at a water source and flint and steel lights a campfire or candle in the block in front; what cannot act pops out: `minecraft:dispenser`
 - speed and haste from level 1, resistance and jump boost from 2, strength from 3, regeneration or the first power twice at 4; a pyramid that lost layers loses the powers that need them: `minecraft:beacon`
 - spreads and dies by the rule measured for grass: `minecraft:mycelium`
 - spreads on one random tick in 25 while fewer than 5 are within 4 blocks, to where it would stay: `minecraft:brown_mushroom`, `minecraft:red_mushroom`
@@ -1361,6 +1390,9 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - stands on chorus or end stone, or in the open beside exactly one plant (Java Edition): `minecraft:chorus_flower`
 - stands on the soils measured for azaleas: `minecraft:big_dripleaf`
 - stays on anything solid, where the Bedrock-style generator puts it, but a player needs a full face, mud or soul sand for it; BDS is measured on stone: `minecraft:kelp`, `minecraft:seagrass`
+- stores 15 less the light of the sky every 20 ticks (Java Edition; BDS shows 0 at noon within ten ticks of being set): `minecraft:daylight_detector_inverted`
+- stores the light of the sky by the height of the sun every 20 ticks (Java Edition, whose table the Minecraft Wiki gives for Bedrock but for a tick; BDS shows 15 at noon within ten ticks of being set): `minecraft:daylight_detector`
+- string a player breaks powers its hooks for 10 ticks before the line comes apart, sheared string does not (Java Edition): `minecraft:trip_wire`
 - ten strokes, ten ticks apart, free the item; after 40 ticks without one two strokes are lost every 4 ticks (Minecraft Wiki): `minecraft:suspicious_gravel`, `minecraft:suspicious_sand`
 - the actor keeps `Occupants` (`ActorIdentifier`, `SaveData`, `TicksLeftToStay`) and `ShouldSpawnBees`, the names of the public level format description: `minecraft:bee_nest`, `minecraft:beehive`
 - the actor keys Active and Target, and the sounds conduit.activate, ambient, deactivate and attack: `minecraft:conduit`
@@ -1371,6 +1403,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the blocks due in a tick run in the order of their positions, after the circuit of the tick: `minecraft:chain_command_block`, `minecraft:command_block`, `minecraft:repeating_command_block`
 - the button saves with the world, power saves as the redstone save mode says: `minecraft:structure_block`
 - the chances of every item but wheat seeds follow minecraft.wiki; the capture shows seeds used up on a failed roll, not the rate: `minecraft:composter`
+- the damage of freezing: `minecraft:powder_snow`
 - the delay after losing its water is drawn evenly over the 54 to 184 ticks BDS showed: `minecraft:brain_coral_block`, `minecraft:bubble_coral_block`, `minecraft:fire_coral_block`, `minecraft:horn_coral_block`, `minecraft:tube_coral_block`
 - the end of the credits takes a player home that stands in the exit portal or left it at most 100 ticks ago; BDS was asked only with a player that stayed in it: `minecraft:end_portal`
 - the exit is looked for as in Java Edition: from 1,024 blocks out in the direction of the gateway, up to 16 steps of 16 blocks back while there is land, then up to 16 outwards until there is, and there on the highest block within 16; the one exit BDS was seen to choose, 1,041 blocks out, fits: `minecraft:end_gateway`
@@ -1384,9 +1417,11 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the item a banner drops carries Type and its Patterns, and nothing else: `minecraft:standing_banner`, `minecraft:wall_banner`
 - the keys of its actor (item, type, brush_count, brush_direction) are those of public implementations: `minecraft:suspicious_gravel`, `minecraft:suspicious_sand`
 - the middle half of the front takes a click, in thirds, and the whole held stack is swapped; a creative player keeps what it puts on an empty third (public implementations): `minecraft:acacia_shelf`, `minecraft:bamboo_shelf`, `minecraft:birch_shelf`, `minecraft:cherry_shelf`, `minecraft:crimson_shelf`, `minecraft:dark_oak_shelf`, `minecraft:jungle_shelf`, `minecraft:mangrove_shelf`, `minecraft:oak_shelf`, `minecraft:pale_oak_shelf`, `minecraft:poplar_shelf`, `minecraft:spruce_shelf` and 1 more
+- the nearest allow or deny block at or below a block decides, up to the top of the world; operators are free of it (Minecraft Wiki, whose word for them is the ability to build anywhere): `minecraft:allow`, `minecraft:deny`
 - the nearest rod within 64 blocks that tops its column draws a strike: `minecraft:exposed_lightning_rod`, `minecraft:oxidized_lightning_rod`, `minecraft:waxed_exposed_lightning_rod`, `minecraft:waxed_lightning_rod`, `minecraft:waxed_oxidized_lightning_rod`, `minecraft:waxed_weathered_lightning_rod`, `minecraft:weathered_lightning_rod`, `minecraft:lightning_rod`
 - the note is kept in an actor with id Music: `minecraft:noteblock`
 - the odds of a neighbour burning (its burn odds in 300 sideways, 250 up and down), of leaving fire, and of spreading are the wiki's formulas over BDS's measured odds: `minecraft:fire`
+- the old stonecutter has no menu (Minecraft Wiki): `minecraft:stonecutter`
 - the opening lid moves half a block in 10 ticks and pushes mobs and items along (public references): `minecraft:black_shulker_box`, `minecraft:blue_shulker_box`, `minecraft:brown_shulker_box`, `minecraft:cyan_shulker_box`, `minecraft:gray_shulker_box`, `minecraft:green_shulker_box`, `minecraft:light_blue_shulker_box`, `minecraft:light_gray_shulker_box`, `minecraft:lime_shulker_box`, `minecraft:magenta_shulker_box`, `minecraft:orange_shulker_box`, `minecraft:pink_shulker_box` and 5 more
 - the other half goes with a broken one and drops nothing, even when shears broke it: `minecraft:small_dripleaf_block`
 - the patch bone meal grows is Java Edition 1.21.11's: `minecraft:moss_block`, `minecraft:pale_moss_block`
@@ -1409,15 +1444,20 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the window is container type 13 with one slot, the payment lies in UI slot 27, and the request names two effect ids and destroys one ingot or gem, in creative too (public protocol descriptions and other servers): `minecraft:beacon`
 - those who have its compass, in the inventory or the open container, or asked for its number with one, are told of a lodestone and when it comes or goes; any other number is answered as one that is not there; a player gets 128 answers a tick: `minecraft:lodestone`
 - three bees live in a hive, 600 ticks each and 2400 with nectar, and come out by day in dry weather; one with nectar leaves one level of honey, one time in a hundred two: `minecraft:bee_nest`, `minecraft:beehive`
+- tilt_down.big_dripleaf sounds at half and full tilt, tilt_up.big_dripleaf as it comes up: `minecraft:big_dripleaf`
 - travellers keep their velocity, pets their owner and their seat; a lead comes off and drops: `minecraft:portal`
 - turns to netherrack on its first random tick under a block that lets no light through: `minecraft:crimson_nylium`, `minecraft:warped_nylium`
 - two chests joining both become the younger age, unwaxed when only one was waxed: `minecraft:copper_chest`, `minecraft:exposed_copper_chest`, `minecraft:oxidized_copper_chest`, `minecraft:waxed_copper_chest`, `minecraft:waxed_exposed_copper_chest`, `minecraft:waxed_oxidized_copper_chest`, `minecraft:waxed_weathered_copper_chest`, `minecraft:weathered_copper_chest`
+- two hooks with no string between them are no line (Java Edition): `minecraft:trip_wire`, `minecraft:tripwire_hook`
 - two tips that meet merge, also for a sneaking player: `minecraft:pointed_dripstone`, `minecraft:sulfur_spike`
+- under water on a dripstone block a column of at most 7 grows on 1.1 % of the random ticks, itself or the one below it, evenly (Java Edition): `minecraft:pointed_dripstone`
 - water inside a neighbouring block, and ice, keep it alive like a block of water: `minecraft:brain_coral_block`, `minecraft:bubble_coral_block`, `minecraft:fire_coral_block`, `minecraft:horn_coral_block`, `minecraft:tube_coral_block`
 - water or ice in the plant or beside it keeps it alive, as water beside a coral block is measured to: `minecraft:brain_coral`, `minecraft:bubble_coral`, `minecraft:fire_coral`, `minecraft:horn_coral`, `minecraft:tube_coral`
 - wears with a chance of 5 % and 5 % more for each of those blocks (Java Edition): `minecraft:anvil`, `minecraft:chipped_anvil`, `minecraft:damaged_anvil`
+- wet under water, dormant or erupting over magma, continuous over lava (Minecraft Wiki): `minecraft:potent_sulfur`
 - what `LevelEventGeneric` 2027 carries: `minecraft:calibrated_sculk_sensor`, `minecraft:sculk_sensor`
 - what `LevelEventGeneric` 2035 carries: `minecraft:sculk_shrieker`
+- what a stop of the server left unchecked comes down at the next change beside it: `minecraft:scaffolding`
 - what grows by a catalyst cannot summon (Java Edition): `minecraft:sculk_catalyst`
 - what is under the egg counts when a crack begins: `minecraft:sniffer_egg`
 - whatever is no player comes out of the exit portal at the world spawn: `minecraft:end_portal`
@@ -1427,9 +1467,12 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - which part of the front is which place, and the order of the bits of books_stored (public implementations): `minecraft:chiseled_bookshelf`
 - who is no player goes when its feet are in the block: `minecraft:end_gateway`
 - who rides goes nowhere, nor does who is ridden: `minecraft:end_portal`
+- who stands on farmland that turns to dirt is put on its top, a player by a MovePlayer: `minecraft:farmland`
 - with a player within 32 blocks it calls its creaking within 16 blocks across and 8 up or down, five tries a look: `minecraft:creaking_heart`
 - with all 42 it deals 4 magic damage every 40 ticks to a monster in water or rain within 8 blocks (Minecraft Wiki); that it takes the nearest is ours: `minecraft:conduit`
 - with an empty liquid layer it stands in water where still water would stand without it, under a source or between two: worlds of the Bedrock-style generator: `minecraft:brain_coral`, `minecraft:bubble_coral`, `minecraft:fire_coral`, `minecraft:horn_coral`, `minecraft:tube_coral`
+- with explode_bit set it goes off when a survival player breaks it, and drops nothing (Java Edition): `minecraft:tnt`
+- with the tntExplodes game rule off the block stays, whatever would light it: `minecraft:tnt`
 - without power it halves a cart's speed each tick, and stops it below 0.03: `minecraft:golden_rail`
 - works in 3 x 3 x 3 cells of water with 16 to 42 prismarine blocks or sea lanterns in its rings; every 7 give 16 blocks of reach; players there in water or rain get conduit power for 13 seconds every 40 ticks (Minecraft Wiki): `minecraft:conduit`
 - zombified piglins come out in the Overworld only, 1, 2 or 3 in 2000 random ticks by difficulty (Java Edition): `minecraft:portal`
@@ -1962,7 +2005,7 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 | performance | 2 | 0 | 2 | 0 | 0 | 0 | 0.0% |
 | platform | 6 | 0 | 3 | 3 | 0 | 0 | 50.0% |
 | player | 17 | 0 | 15 | 2 | 0 | 0 | 11.8% |
-| world | 19 | 2 | 15 | 2 | 0 | 0 | 10.5% |
+| world | 19 | 2 | 14 | 3 | 0 | 0 | 15.8% |
 
 ### Gameplay systems gaps
 
@@ -2014,12 +2057,12 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 
 **world**
 
-- `world.block_updates`: neighbour updates, survival checks and shapes follow BDS; any block can wait for a tick (server::game::scheduled: buttons, coral, scaffolding, big dripleaves, long falling spikes and frosted ice do), and a wait outlasts the unloading of its chunk but not a restart; fire, liquids, redstone and gravity have queues of their own
+- `world.block_updates`: neighbour updates, survival checks and shapes follow BDS; any block can wait for a tick (server::game::scheduled: buttons, coral, scaffolding, big dripleaves, long falling spikes, frosted ice, targets, daylight detectors, cut tripwire, sponges, eyeblossoms and potent sulfur do), and a wait outlasts the unloading of its chunk but not a restart; fire, liquids, redstone and gravity have queues of their own
 - `world.chunk_ticking`: chunks load around players in a view disk (nearest first with look-ahead; storage reads, generation and network encoding off the tick; spawning loaded columns, restoring their actors and unloading take at most 4 ms of a tick each; sending paced by acknowledgements and the transport's queue; timings in tools/perf/README.md) and entities tick in loaded chunks; the disk is centred on the player's chunk, BDS appears to centre it on the block position (153 columns at radius 6 against our 149); the chunks of ticking areas load, stay loaded and tick without a player (what is not measured: the tickingarea command row), and ticking chunks get random block ticks (which blocks: world.random_ticks)
 - `world.dimensions`: commands send only players to another dimension; biome records are written as for the Overworld
 - `world.explosions`: the blast pattern, block resistance, waterlogged blocks, drops (by hand, gathered into stacks, one in the power for non-TNT explosions), damage with exposure (from the exploding actor's middle, a creeper's from 1.62 above its feet; mobs less half their width, players the plain distance; also on blocks, slabs and ledges), the hurt knockback and the push towards the eyes, both less worn armour's knockback resistance, water, peaceful, the igniter as attacker, fire and the TNT fuse follow BDS (water and drop decay measured with TNT only; other exploding actors share them unmeasured); missing: beds and exploding actors other than TNT and creepers (their components are not implemented), a TNT as the attacker of an explosion nobody lit (BDS names it, tnt_player.json), the max_resistance of other sources and knockback_scaling (no vanilla source measured), a source inside a solid block; only the husk has armour points of its own (2; no other mob's are measured); block changes are sent at once, not with the next tick; not measured on BDS: what a broken container drops (its whole contents, undecayed, as when mined), tntExplodes off (TNT blocks stay, a primed TNT still explodes), respawnBlocksExplode off, a player's own TNT inside the hurt window (pushed, not lifted)
 - `world.falling_blocks`: suspicious sand and gravel land whole instead of breaking; what BDS plays when an anvil lands is not measured
-- 10 more partial rows with other gaps (see [systems.toml](systems.toml))
+- 9 more partial rows with other gaps (see [systems.toml](systems.toml))
 - missing: `world.structures_hardcoded`, `world.world_border`
 
 ### Gameplay systems provisional values
@@ -2138,6 +2181,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - biomes without map_tints use the vanilla colour maps at their climate; the swamps one green instead of a noise: `player.maps`
 - bookshelves count two blocks out on the table's level and the one above unless a block stands between; four layouts are captured, other positions and blockers are not: `crafting.enchanting`
 - breach takes 15 points a level off the share armour points stop (Minecraft Wiki): `crafting.enchantments`
+- chunks keep the random order they tick in for 20 ticks (measured on BDS, not committed): `world.liquids`
 - clear skies last 12000 to 180000 ticks, rain 12000 to 24000 and thunder 3600 to 15600 (Java Edition; the two countdowns of a new BDS world fit): `world.weather`
 - combining adds 5 % durability, as in the captured crafting-grid repair: `crafting.grindstone`
 - combining two items adds 5 % durability, as in the captured crafting-grid repair; the anvil captures repair to full either way: `crafting.anvil`

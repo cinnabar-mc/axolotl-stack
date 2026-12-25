@@ -126,6 +126,12 @@ pub(crate) enum Kind {
         active: bool,
         input: Option<Face>,
     },
+    /// Target blocks and trapped chests: to every neighbour the power that the
+    /// circuit was told of ([`super::Redstone::give_out`]), which is in no block
+    /// state; a chest's is strong power for the block below.
+    Told {
+        chest: bool,
+    },
     /// Redstone torches: 15 to every neighbour but the one they hang on,
     /// strong power into the block above; off while that block is powered.
     Torch {
@@ -170,6 +176,7 @@ impl Kind {
             | Kind::Hook { .. }
             | Kind::Daylight { .. }
             | Kind::Sensor { .. }
+            | Kind::Told { .. }
             | Kind::Torch { .. }
             | Kind::Comparator { .. }
             // Dust beside a piston powers it whichever way the dust runs
@@ -423,6 +430,8 @@ fn classify(entry: &BlockEntry, state: u32) -> Kind {
                     .map(Face::opposite),
             };
         }
+        "minecraft:target" => return Kind::Told { chest: false },
+        "minecraft:trapped_chest" => return Kind::Told { chest: true },
         "minecraft:redstone_lamp" => return Kind::Consumer(Consumer::Lamp { lit: false }),
         "minecraft:lit_redstone_lamp" => return Kind::Consumer(Consumer::Lamp { lit: true }),
         "minecraft:hopper" => {

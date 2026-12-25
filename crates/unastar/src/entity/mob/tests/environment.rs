@@ -1238,3 +1238,25 @@ fn a_spider_leaps_when_it_takes_its_target_in_mid_air() {
     }
     assert!(chased, "the spider never took the player");
 }
+
+/// Powder snow puts a burning mob out and melts under it, unless mobs may not
+/// change the world.
+#[test]
+fn a_burning_mob_goes_out_in_powder_snow_and_melts_it() {
+    use crate::entity::mob::combat::fire::{ignite, is_burning};
+    use crate::entity::systems::BlockSource;
+    use crate::world::rules::GameRules;
+    for griefing in [true, false] {
+        let mut a = floor(3, Difficulty::Normal, GameMode::Creative);
+        a.world().resource_mut::<GameRules>().mob_griefing = griefing;
+        bury(&mut a, "minecraft:powder_snow");
+        let pig = still(&mut a, "minecraft:pig", GROUND);
+        ignite(a.world(), pig, 200);
+        assert!(is_burning(a.world(), pig));
+        hold(&mut a, pig, GROUND, 2);
+        assert!(!is_burning(a.world(), pig));
+        let left = a.world().block_at(IVec3::new(0, 64, 0));
+        let snow = left == Some(block("minecraft:powder_snow"));
+        assert_eq!(snow, !griefing);
+    }
+}

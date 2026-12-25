@@ -21,6 +21,7 @@ use unastar_noise::features::{BlockPos, FeatureRandom, FeatureWorld, Heightmap, 
 use unastar_noise::java_blocks::JAVA_TO_BEDROCK;
 
 use super::{BlockId, StateValue, advance, block_id, empty, is, one_in, roll, set, with};
+use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
 use crate::server::game::block_update::NEIGHBOURS;
 use crate::server::game::random_ticks::{CROP_MIN_LIGHT, LitTarget, byte};
@@ -286,7 +287,7 @@ impl FeatureWorld for Plot<'_> {
     }
 
     fn set_state(&mut self, pos: BlockPos, state: JavaState) -> bool {
-        // Bees and their nests are not implemented.
+        // A nest needs its bees: [`hang_nest`].
         if self.is_outside_build_height(pos.y) || state.is(java::BEE_NEST) {
             return false;
         }
@@ -335,16 +336,16 @@ pub(crate) enum NotBuilt {
 }
 
 /// Grow `feature` at `origin` in place of the plants on `cleared`. Without
-/// room, or beside chunks that are not loaded, nothing changes.
+/// room, or beside chunks that are not loaded, nothing changes. Whether it grew.
 fn grow<T: LitTarget>(
     world: &mut T,
     feature: Feature,
     origin: IVec3,
     cleared: &[IVec3],
     rng: &mut impl Rng,
-) {
+) -> bool {
     // A plant that did not grow is still there to try again.
-    let _ = build(
+    let grown = build(
         world,
         |plot, random, at| feature.place(plot, random, at),
         origin,
@@ -352,6 +353,86 @@ fn grow<T: LitTarget>(
         false,
         rng,
     );
+    grown.is_ok()
+}
+
+/// Chance that a tree grown beside a flower has a bee nest.
+const NEST_CHANCE: f64 = 0.05;
+/// The highest trunk looked at for a nest.
+const TRUNK: i32 = 16;
+/// Bees a new nest has, at least and at most.
+const NEW_BEES: std::ops::RangeInclusive<usize> = 2..=3;
+
+/// Whether a flower that bees like is within two blocks of the sapling at `pos`,
+/// a block up or down.
+fn beside_flower(world: &impl BlockSource, pos: IVec3) -> bool {
+    (-2..=2)
+        .flat_map(|x| (-1..=1).flat_map(move |y| (-2..=2).map(move |z| IVec3::new(x, y, z))))
+        .filter_map(|offset| block_id(world, pos + offset))
+        .any(|block| FLOWERS.contains(&block))
+}
+
+/// The flowers that stand on the ground, as the vanilla bee lists them.
+const FLOWERS: &[BlockId] = &[
+    BlockId::POPPY,
+    BlockId::BLUE_ORCHID,
+    BlockId::ALLIUM,
+    BlockId::AZURE_BLUET,
+    BlockId::RED_TULIP,
+    BlockId::ORANGE_TULIP,
+    BlockId::WHITE_TULIP,
+    BlockId::PINK_TULIP,
+    BlockId::OXEYE_DAISY,
+    BlockId::CORNFLOWER,
+    BlockId::LILY_OF_THE_VALLEY,
+    BlockId::DANDELION,
+    BlockId::WITHER_ROSE,
+    BlockId::SUNFLOWER,
+    BlockId::LILAC,
+    BlockId::ROSE_BUSH,
+    BlockId::PEONY,
+    BlockId::PITCHER_PLANT,
+    BlockId::TORCHFLOWER,
+    BlockId::PINK_PETALS,
+    BlockId::OPEN_EYEBLOSSOM,
+    BlockId::WILDFLOWERS,
+];
+
+/// Hang a bee nest on the tree that just grew at `foot`: under its lowest
+/// leaves, on a side but the north, facing south into the open (Java Edition's
+/// places; not measured on BDS).
+fn hang_nest<T: LitTarget>(world: &mut T, foot: IVec3, rng: &mut impl Rng) {
+    const SIDES: [IVec3; 3] = [IVec3::X, IVec3::Z, IVec3::NEG_X];
+    let leaves = |at: IVec3| {
+        world
+            .block_at(at)
+            .and_then(|state| world.registry().get_by_runtime_id(state))
+            .is_some_and(|block| block.has_tag("minecraft:leaves"))
+    };
+    let Some(crown) = (1..TRUNK).find(|&up| {
+        let trunk = foot + IVec3::Y * up;
+        SIDES.iter().any(|&side| leaves(trunk + side))
+    }) else {
+        return;
+    };
+    let trunk = foot + IVec3::Y * (crown - 1).max(1);
+    let spots: Vec<IVec3> = SIDES
+        .into_iter()
+        .map(|side| trunk + side)
+        .filter(|&at| empty(world, at) && empty(world, at + IVec3::Z))
+        .collect();
+    if spots.is_empty() {
+        return;
+    }
+    let at = spots[rng.gen_range(0..spots.len())];
+    // `direction` 0 is south.
+    super::place(
+        world,
+        at,
+        BlockId::BEE_NEST,
+        &[("direction", StateValue::Int(0))],
+    );
+    world.house_bees(at, rng.gen_range(NEW_BEES));
 }
 
 /// Put what `place` makes at `origin` into the world, in place of the plants on
@@ -435,7 +516,11 @@ fn grow_sapling<T: LitTarget>(
     {
         grow(world, giant, square[0], &square, rng);
     } else if let Some(single) = sapling.single(rng) {
-        grow(world, single, pos, &[pos], rng);
+        let nests = matches!(sapling, Sapling::Oak | Sapling::Birch | Sapling::Cherry)
+            && beside_flower(world, pos);
+        if grow(world, single, pos, &[pos], rng) && nests && roll(rng, NEST_CHANCE) {
+            hang_nest(world, pos, rng);
+        }
     }
 }
 

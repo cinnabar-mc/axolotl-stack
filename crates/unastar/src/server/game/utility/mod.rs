@@ -382,6 +382,12 @@ pub(crate) fn breaking(world: &mut World, pos: IVec3) -> Broken {
     }
 }
 
+/// Put `count` new bees into the nest at `pos`, which hangs on a tree that just
+/// grew.
+pub(crate) fn populate_nest(world: &mut World, pos: IVec3, count: usize) {
+    beehive::populate(world, pos, count);
+}
+
 /// `bee` flew home to the hive at `pos`.
 pub(crate) fn bee_returned(world: &mut World, bee: Entity, pos: IVec3) {
     beehive::returned(world, bee, pos);

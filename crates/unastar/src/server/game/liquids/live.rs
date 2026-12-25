@@ -150,6 +150,7 @@ impl UpdateTarget for Live<'_> {
         }
         crate::server::game::block_update::coral::changed(self.0, pos, false);
         crate::server::game::bubbles::changed(self.0, pos);
+        crate::server::game::nature::changed(self.0, pos, false);
     }
 
     fn pop(&mut self, pos: IVec3, state: u32) {
@@ -392,6 +393,40 @@ pub(crate) fn take_source(world: &mut World, pos: IVec3) -> Option<LiquidKind> {
         crate::server::game::block_update::world_changed(world, pos, false);
     }
     Some(liquid.kind)
+}
+
+/// Take the water at `pos` away, whatever its depth: the block itself, or what
+/// is in a block's liquid layer. Whether there was some. The caller tells the
+/// blocks around, once it has all it wants.
+pub(crate) fn drain(world: &mut World, pos: IVec3) -> bool {
+    if !registry_ready(world) {
+        return false;
+    }
+    let is_water = |world: &World, state: u32| {
+        let liquid = world.registry().liquid_state(state);
+        liquid.is_some_and(|liquid| liquid.kind == LiquidKind::Water)
+    };
+    let air = *crate::world::chunk::blocks::AIR;
+    let Some(state) = world.block_at(pos) else {
+        return false;
+    };
+    if is_water(world, state) {
+        blocks::write_block(world, pos, air, false);
+        return true;
+    }
+    if !blocks::layer_at(world, pos).is_some_and(|layer| is_water(world, layer)) {
+        return false;
+    }
+    let Some(chunk) = blocks::store_layer(world, pos, air) else {
+        return false;
+    };
+    let stored = blocks::Stored {
+        chunk,
+        block: state,
+        layer: Some(air),
+    };
+    send_layer(world, &stored, pos);
+    true
 }
 
 /// A source was just put at `pos` by a bucket or broken ice: it ticks after its delay

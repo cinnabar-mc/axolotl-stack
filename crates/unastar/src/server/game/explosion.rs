@@ -887,6 +887,26 @@ pub(crate) fn light_tnt(world: &mut World, pos: IVec3, igniter: Entity) -> bool 
     true
 }
 
+/// Whether the TNT `state` goes off when a survival player breaks it: its
+/// `explode_bit` is set (Java Edition's unstable TNT; not measured on BDS).
+pub(crate) fn goes_off_broken(world: &mut World, state: u32) -> bool {
+    use crate::registry::block::StateValue;
+    ExplosionBlocks::of(world).is_some_and(|ids| ids.is_tnt(state))
+        && tnt_explodes(world)
+        && world
+            .registry()
+            .get_by_runtime_id(state)
+            .and_then(|tnt| tnt.state_value(state, "explode_bit"))
+            == Some(StateValue::Byte(1))
+}
+
+/// Prime the TNT `player` just broke at `pos`.
+pub(crate) fn prime_broken(world: &mut World, pos: IVec3, player: Entity) {
+    if let Some(tnt) = prime_tnt(world, pos, None) {
+        world.entity_mut(tnt).insert(Igniter(player));
+    }
+}
+
 /// Spawn a primed TNT at the bottom centre of `pos` (the TNT block there is
 /// already gone), moving off in a random direction; `event` replaces the
 /// spawn event. TNT lit by power plays the fuse sound there first.

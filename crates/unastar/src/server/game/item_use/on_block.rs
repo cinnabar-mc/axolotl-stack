@@ -658,6 +658,54 @@ fn fertilize(world: &mut World, ctx: &Use) -> bool {
 /// Bone meal on the block at `pos` with no player (a dispenser's); whether
 /// something grew.
 pub(crate) fn grow(world: &mut World, pos: IVec3) -> bool {
+    without_player(world, pos, grow_clicked)
+}
+
+/// Honeycomb on the block at `pos` with no player; whether it was waxed.
+pub(crate) fn wax_at(world: &mut World, pos: IVec3) -> bool {
+    without_player(world, pos, |world, ctx| {
+        copper::wax(ctx.block.id)
+            .is_some_and(|waxed| change_copper(world, ctx, waxed, LEVEL_EVENT_WAX_ON))
+    })
+}
+
+/// Light the campfire or candle at `pos` with no player; whether it is lit now
+/// and was not.
+pub(crate) fn light_at(world: &mut World, pos: IVec3) -> bool {
+    without_player(world, pos, |world, ctx| {
+        let name = ctx.block_name();
+        let campfire = name.ends_with("campfire");
+        let lit = if campfire {
+            ("extinguished", 0)
+        } else if name.ends_with("candle") || name.ends_with("candle_cake") {
+            ("lit", 1)
+        } else {
+            return false;
+        };
+        let wet = crate::server::game::blocks::layer_at(world, pos)
+            .is_some_and(|layer| ctx.registry.liquid_state(layer).is_some());
+        let next = ctx
+            .block
+            .with_state_value(ctx.state, lit.0, StateValue::Byte(lit.1))
+            .filter(|next| *next != ctx.state && !wet);
+        let Some(next) = next else {
+            return false;
+        };
+        set_block(world, pos, next, false);
+        if campfire {
+            announce_campfire(world, pos);
+        }
+        at_block(world, pos, GameEvent::BlockChange, None);
+        true
+    })
+}
+
+/// Use an item on the block at `pos` with nobody holding it.
+fn without_player(
+    world: &mut World,
+    pos: IVec3,
+    act: impl FnOnce(&mut World, &Use) -> bool,
+) -> bool {
     let Some(registry) = world
         .get_resource::<BlockRegistryResource>()
         .map(|r| r.0.clone())
@@ -680,7 +728,7 @@ pub(crate) fn grow(world: &mut World, pos: IVec3) -> bool {
         state,
         block,
     };
-    grow_clicked(world, &ctx)
+    act(world, &ctx)
 }
 
 /// What bone meal does to the clicked block; whether it is used up.
@@ -971,6 +1019,57 @@ mod tests {
         assert!(use_on_block(&mut world, player, IVec3::new(1, 64, 1), UP));
         assert_eq!(block(&world, chunk, 64), "minecraft:farmland");
         assert_eq!(durability_damage(&held_stack(&world, player)), 1);
+    }
+
+    /// Coarse and rooted dirt become dirt, not farmland; the roots fall out.
+    #[test]
+    fn hoes_loosen_coarse_and_rooted_dirt() {
+        use crate::entity::components::ItemEntityStack;
+        for (soil, roots) in [
+            ("minecraft:coarse_dirt", 0),
+            ("minecraft:dirt_with_roots", 1),
+        ] {
+            let (mut world, player, chunk) = world_with(soil, "minecraft:iron_hoe", 1);
+            assert!(use_on_block(&mut world, player, IVec3::new(1, 64, 1), UP));
+            assert_eq!(block(&world, chunk, 64), "minecraft:dirt", "{soil}");
+            let dropped = world
+                .query::<&ItemEntityStack>()
+                .iter(&world)
+                .filter(|stack| stack.0.item_id() == "minecraft:hanging_roots")
+                .count();
+            assert_eq!(dropped, roots, "{soil}");
+        }
+    }
+
+    /// Bone meal on grass plants short grass and flowers on the grass around it.
+    #[test]
+    fn bone_meal_plants_grass_and_flowers() {
+        let (mut world, player, chunk) =
+            world_with("minecraft:grass_block", "minecraft:bone_meal", 2);
+        let mut data = world.get_mut::<ChunkData>(chunk).unwrap();
+        for (x, z) in (0..16).flat_map(|x| (0..16).map(move |z| (x, z))) {
+            data.inner
+                .set_block(x, 64, z, state("minecraft:grass_block"));
+        }
+        assert!(use_on_block(&mut world, player, IVec3::new(1, 64, 1), UP));
+        assert_eq!(held_stack(&world, player).count, 1);
+        let data = world.get::<ChunkData>(chunk).unwrap();
+        let mut plants = std::collections::BTreeSet::new();
+        for (x, z) in (0..16).flat_map(|x| (0..16).map(move |z| (x, z))) {
+            assert_eq!(
+                data.inner.get_block(x, 64, z),
+                state("minecraft:grass_block")
+            );
+            plants.insert(data.inner.get_block(x, 65, z));
+        }
+        plants.remove(&state("minecraft:air"));
+        assert!(plants.contains(&state("minecraft:short_grass")));
+        let known = [
+            "minecraft:short_grass",
+            "minecraft:dandelion",
+            "minecraft:poppy",
+        ];
+        assert!(plants.iter().all(|plant| known.map(state).contains(plant)));
     }
 
     #[test]

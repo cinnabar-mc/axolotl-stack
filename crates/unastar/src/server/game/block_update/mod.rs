@@ -243,6 +243,11 @@ fn react(blocks: &impl BlockSource, pos: IVec3, state: u32, update: Update) -> R
             Reaction::Become(after)
         };
     }
+    if let Update::Neighbour { .. } = update
+        && let Some(dirt) = super::nature::farmland::covered(blocks, pos, entry)
+    {
+        return Reaction::Become(dirt);
+    }
     if let Update::Neighbour { from } = update
         && let Some(after) = support::multiface_after(blocks, pos, entry, state, from)
     {
@@ -376,6 +381,7 @@ pub(crate) fn settle(world: &mut World, pos: IVec3, placed: bool) {
     scaffold::changed(world, pos);
     stepped::changed(world, pos);
     super::bubbles::changed(world, pos);
+    super::nature::changed(world, pos, placed);
     super::liquids::note_change(world, pos);
     if placed {
         frosted_ice::placed(world, pos);
@@ -392,4 +398,6 @@ pub(crate) fn check_due(world: &mut World, pos: IVec3, entry: &BlockEntry, state
         || spikes::check(world, pos, entry, state)
         || super::dried_ghast::check(world, pos, entry, state)
         || frosted_ice::check(world, pos, entry, state)
+        || super::redstone::check_due(world, pos, entry, state)
+        || super::nature::check(world, pos, entry, state)
 }

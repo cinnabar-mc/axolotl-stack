@@ -27,7 +27,7 @@ use unastar_data::block_updates::{
 use super::plants::{Rule, rule};
 use crate::entity::systems::BlockSource;
 use crate::registry::block::BlockId;
-use crate::registry::block::{BlockEntry, StateValue};
+use crate::registry::block::{BlockEntry, LiquidKind, StateValue};
 use crate::registry::collision::block_collision_aabbs;
 use unastar_rules::plants::soil_plant;
 
@@ -382,6 +382,23 @@ pub(crate) fn needs(entry: &BlockEntry, state: u32) -> Needs {
             _ => Needs::Nothing,
         };
     }
+    // On a wall it faces away from what holds it, as a hook does; fixed to two
+    // walls (`multiple`, which no click makes) it stays (`support.json`).
+    if entry.block_id() == BlockId::GRINDSTONE {
+        let face = match text(entry, state, "attachment") {
+            Some("standing") => Some(Face::Down),
+            Some("hanging") => Some(Face::Up),
+            Some("side") => usize::try_from(int(entry, state, "direction").unwrap_or(-1))
+                .ok()
+                .and_then(|direction| {
+                    [Face::North, Face::East, Face::South, Face::West]
+                        .get(direction)
+                        .copied()
+                }),
+            _ => None,
+        };
+        return face.map_or(Needs::Nothing, |face| class_on(face, None, None, None));
+    }
     let floor_class = match entry.block_id() {
         BlockId::MOSS_CARPET => Some("minecraft:white_carpet/down"),
         BlockId::REDSTONE_WIRE => Some("minecraft:redstone_wire/down"),
@@ -567,7 +584,9 @@ pub(crate) fn stays(blocks: &impl BlockSource, pos: IVec3, entry: &BlockEntry, s
         Needs::Holder { face, class } => blocks
             .block_at(pos + face.offset())
             .is_none_or(|holder| holds(blocks, holder, face.opposite(), class)),
-        Needs::Soil { plant } => soil(plant),
+        Needs::Soil { plant } => {
+            soil(plant) && (entry.block_id() != BlockId::CACTUS || has_elbow_room(blocks, pos))
+        }
         Needs::Own(rule) => rule.holds(blocks, pos, entry, state),
         Needs::Rail { slope } => [Some(Face::Down), slope].into_iter().flatten().all(|face| {
             blocks
@@ -588,6 +607,25 @@ pub(crate) fn stays(blocks: &impl BlockSource, pos: IVec3, entry: &BlockEntry, s
                 }
         }
     }
+}
+
+/// Whether nothing solid, and no lava, is beside the cactus at `pos`. BDS
+/// 1.26.51 drops one in a stone shell at the first change (`support.json`);
+/// which blocks do it is Java Edition's rule.
+fn has_elbow_room(blocks: &impl BlockSource, pos: IVec3) -> bool {
+    [Face::North, Face::South, Face::West, Face::East]
+        .into_iter()
+        .filter_map(|side| blocks.block_at(pos + side.offset()))
+        .all(|beside| {
+            let registry = blocks.registry();
+            let lava = registry
+                .liquid_state(beside)
+                .is_some_and(|liquid| liquid.kind == LiquidKind::Lava);
+            let solid = registry
+                .get_by_runtime_id(beside)
+                .is_some_and(|entry| entry.data.blocks_motion);
+            !lava && !solid
+        })
 }
 
 /// Whether `plant` stays on the block `below`: a soil all of whose measured

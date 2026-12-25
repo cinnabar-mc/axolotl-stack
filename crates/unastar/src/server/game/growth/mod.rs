@@ -34,6 +34,7 @@ mod columns;
 mod crops;
 pub(crate) mod harvest;
 mod placed;
+pub(crate) mod shade;
 pub(super) mod sniffer_egg;
 mod spread;
 #[cfg(test)]
@@ -70,6 +71,14 @@ pub(super) enum Kind {
     ChorusFlower,
     SeaPickle,
     BuddingAmethyst,
+    BigDripleaf,
+    SmallDripleaf,
+    HangingMoss,
+    Seagrass,
+    MangroveLeaves,
+    ShortGrass,
+    GlowLichen,
+    Petals,
 }
 
 /// The kind of `entry`, if it grows by this module.
@@ -111,6 +120,14 @@ pub(super) fn kind(entry: &BlockEntry) -> Option<Kind> {
         BlockId::CHORUS_FLOWER => Kind::ChorusFlower,
         BlockId::SEA_PICKLE => Kind::SeaPickle,
         BlockId::BUDDING_AMETHYST => Kind::BuddingAmethyst,
+        BlockId::BIG_DRIPLEAF => Kind::BigDripleaf,
+        BlockId::SMALL_DRIPLEAF_BLOCK => Kind::SmallDripleaf,
+        BlockId::PALE_HANGING_MOSS => Kind::HangingMoss,
+        BlockId::SEAGRASS => Kind::Seagrass,
+        BlockId::MANGROVE_LEAVES => Kind::MangroveLeaves,
+        BlockId::SHORT_GRASS | BlockId::FERN => Kind::ShortGrass,
+        BlockId::GLOW_LICHEN => Kind::GlowLichen,
+        BlockId::PINK_PETALS | BlockId::WILDFLOWERS => Kind::Petals,
         _ => return None,
     })
 }
@@ -141,7 +158,19 @@ pub(super) fn tick<T: LitTarget>(
         Kind::Vine => spread::tick_vine(world, pos, state, rng),
         Kind::ChorusFlower => spread::tick_chorus_flower(world, pos, state, rng),
         Kind::BuddingAmethyst => spread::tick_budding_amethyst(world, pos, rng),
-        Kind::Azalea | Kind::Fungus | Kind::Moss | Kind::SugarCane | Kind::SeaPickle => {}
+        Kind::Azalea
+        | Kind::Fungus
+        | Kind::Moss
+        | Kind::SugarCane
+        | Kind::SeaPickle
+        | Kind::BigDripleaf
+        | Kind::SmallDripleaf
+        | Kind::HangingMoss
+        | Kind::Seagrass
+        | Kind::MangroveLeaves
+        | Kind::ShortGrass
+        | Kind::GlowLichen
+        | Kind::Petals => {}
     }
 }
 
@@ -212,6 +241,19 @@ pub(crate) fn pollinate(world: &mut World, pos: IVec3) -> bool {
     grown
 }
 
+/// A player placed a block at `pos`: a pale moss carpet climbs the walls beside
+/// it, each with even chance (Java Edition; not measured on BDS).
+pub(super) fn moss_placed(world: &mut World, pos: IVec3) {
+    if !is(&*world, pos, BlockId::PALE_MOSS_CARPET) {
+        return;
+    }
+    let seed = world.get_resource_or_init::<EntityRandom>().0.next_u64();
+    let mut rng = StdRng::seed_from_u64(seed);
+    if let Some(upper) = shade::climbing_moss(&*world, pos, || rng.r#gen::<bool>()) {
+        super::blocks::set_block(world, pos + IVec3::Y, upper, false);
+    }
+}
+
 /// [`bone_meal`] on any world.
 fn feed<T: LitTarget>(
     world: &mut T,
@@ -239,6 +281,14 @@ fn feed<T: LitTarget>(
         Kind::BambooShoot => columns::grow_bamboo_shoot(world, pos),
         Kind::Climber(climber) => columns::feed_climber(world, pos, state, climber, rng),
         Kind::SeaPickle => spread::feed_sea_pickle(world, pos, state, rng),
+        Kind::BigDripleaf => shade::feed_big_dripleaf(world, pos, state),
+        Kind::SmallDripleaf => shade::feed_small_dripleaf(world, pos, state, rng),
+        Kind::HangingMoss => shade::feed_hanging_moss(world, pos),
+        Kind::Seagrass => shade::feed_seagrass(world, pos, state),
+        Kind::MangroveLeaves => shade::feed_mangrove_leaves(world, pos),
+        Kind::ShortGrass => shade::feed_short_grass(world, pos),
+        Kind::GlowLichen => shade::feed_glow_lichen(world, pos, state, rng),
+        Kind::Petals => shade::feed_petals(world, pos, state),
         Kind::NetherWart
         | Kind::Cactus
         | Kind::Vine

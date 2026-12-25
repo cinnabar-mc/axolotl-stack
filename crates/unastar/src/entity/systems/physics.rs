@@ -822,6 +822,12 @@ fn step_living(
     let hold = on_land
         .then(|| contact.hold(body.blocks.slowdown_immunity))
         .flatten();
+    // Items hang in cobwebs too (public reference).
+    let hold = hold.or_else(|| {
+        (body.model == PhysicsModel::Item)
+            .then(|| contact::cobweb_hold(blocks, aabb))
+            .flatten()
+    });
     if let Some(hold) = hold {
         *velocity *= hold;
     }
@@ -843,7 +849,11 @@ fn step_living(
         velocity.x = body.motion.rebound(velocity.x);
     }
     if result.moved.y != velocity.y {
-        velocity.y = body.motion.rebound(velocity.y);
+        velocity.y = if living && contact::bounces(blocks, result.aabb.feet(), velocity.y) {
+            -velocity.y
+        } else {
+            body.motion.rebound(velocity.y)
+        };
     }
     if result.moved.z != velocity.z {
         velocity.z = body.motion.rebound(velocity.z);
@@ -907,6 +917,9 @@ fn step_living(
         GravityStage::BeforeMove => velocity.y *= body.vertical_drag,
         GravityStage::AfterMove => velocity.y = (velocity.y - body.gravity) * body.vertical_drag,
         GravityStage::AfterDrag => velocity.y = velocity.y * body.vertical_drag - body.gravity,
+    }
+    if body.model == PhysicsModel::Item && *on_ground && contact::on_honey(blocks, feet) {
+        horizontal *= contact::HONEY_ITEM_KEEP;
     }
     velocity.x *= horizontal;
     velocity.z *= horizontal;

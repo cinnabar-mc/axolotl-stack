@@ -117,6 +117,33 @@ pub(crate) fn placed(
     reached.then_some(next)
 }
 
+/// Where scaffolding clicked onto scaffolding at `clicked` goes: on top of its
+/// column, or, clicked on its top `face`, to the end of its row the way the
+/// player looks, at most [`UNHELD`] blocks out. `None` without room.
+///
+/// Java Edition's rule, that of a player who does not sneak; not measured on
+/// BDS.
+pub(crate) fn extended(
+    blocks: &impl BlockSource,
+    clicked: IVec3,
+    face: u8,
+    yaw: f32,
+) -> Option<IVec3> {
+    const TOP: u8 = 1;
+    let (step, most) = if face == TOP {
+        let out = crate::server::game::placement::Horizontal::from_yaw(yaw).step();
+        (out, UNHELD)
+    } else {
+        (
+            IVec3::Y,
+            i32::from(crate::world::chunk::SUBCHUNK_COUNT) * 16,
+        )
+    };
+    (1..=most)
+        .map(|far| clicked + step * far)
+        .find(|&at| !is_scaffold(blocks, at))
+}
+
 /// The block at `pos` changed: check the scaffolding there and beside it.
 pub(crate) fn changed(world: &mut World, pos: IVec3) {
     if is_scaffold(&*world, pos) {

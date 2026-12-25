@@ -1480,10 +1480,9 @@ the dust), then the new outputs of repeaters (delay, pulse stretching, locking),
 blocks power acts on: lamps, doors, trapdoors, fence gates, copper bulbs, hoppers (locked),
 dispensers, droppers, crafters and powered and activator rails. Which
 blocks conduct, cut climbing dust and let dust climb are measured per block
-(`unastar_data::redstone`). Levers and buttons switch through `block_use.rs`. Not modelled:
-tripwires pressed by actors, target blocks, daylight measurement and note block
-sounds; a circuit already in a chunk loaded
-from disk starts working once a block next to it changes.
+(`unastar_data::redstone`). Levers and buttons switch through `block_use.rs`.
+Targets, daylight detectors and trapped chests give power by public references. A circuit already
+in a chunk loaded from disk starts working once a block next to it changes.
 
 Pressure plates (`redstone/plates.rs`) press in the tick an actor touches them and release at a
 check every 20 ticks (10 for weighted plates), replayed against BDS from the measured actor
@@ -1542,7 +1541,7 @@ they appear whole through the normal block writes, or not at all when they do no
 chunk that is not loaded (decision [0087](../../docs/decisions/0087-grow-saplings-with-the-java-style-tree-features.md)).
 Random ticks try at most four trees in a game tick (`TREES_PER_TICK`); the other saplings try
 again later. Liquids and coral beside a plant react to it as to any other block.
-Not modelled: poplar saplings, bee nests and eggs.
+Not modelled: poplar saplings.
 
 Weather (`world/weather/`): rain and thunder each have a countdown that flips them while
 `doWeatherCycle` is on; `/weather` sets both, `level.dat` keeps both. `weather::sky` answers
@@ -1639,8 +1638,9 @@ under `server/game/containers/`):
   halves of a double chest stay the same block.
 - Dispensers and droppers fire 4 ticks after power reaches them. Dispensers
   shoot arrows and thrown items, use buckets, bone meal, flint and steel and
-  TNT, place shulker boxes, and dress a player in front; everything else pops out. Droppers feed the
-  container in front. A shot waiting while its chunk unloads is lost.
+  TNT, place shulker boxes, spawn eggs, wax, shear, light and fill bottles, and dress a player in
+  front (`containers/dispenser/`); everything else pops out. Droppers feed the container in front. A
+  shot waiting while its chunk unloads fires when the chunk is back; one waiting at a stop is lost.
 
 Generated chests unpack their loot table the first time they are opened,
 broken or reached by a hopper, with the saved seed and the Java `fill`
@@ -1702,7 +1702,7 @@ scenarios); "public reference" rows are not measured yet and are listed in
 | Fire charges on blocks | done | public reference; not measured |
 | Flint and steel: the click corrections, update, `ignite` position, relit campfire actor data and wear (no slot update) | done | BDS capture (`server/game/item_use/flint_tests.rs`) |
 | Placed containers announced with actor data: chests, ender chests and barrels, not furnaces or hoppers | done | BDS capture (`server/game/containers/tests.rs`) |
-| Bone meal on crops, stems, grass, saplings, mushrooms, fungi, nylium, moss, bamboo, vines, kelp, sugar cane and sea pickles | done | public reference (`server/game/growth/`); flowers, dripleaves, seagrass and glow lichen not done |
+| Bone meal on crops, stems, grass, saplings, mushrooms, fungi, nylium, moss, bamboo, vines, kelp, sugar cane and sea pickles | done | public reference (`server/game/growth/`); grass, dripleaves, seagrass, glow lichen and petals too |
 | Buckets: take and place water, lava, powder snow; milk | done | BDS buckets capture (`server/game/item_use/bucket_tests.rs`, sounds at the player's feet); liquids do not flow, no waterlogging, fish and tadpole buckets keep their mob (`server/game/item_use/fish_bucket.rs`), the axolotl's is not done (it cannot spawn) |
 | Fishing: cast, flight, bobbing, bite, catch, pulling mobs, wear | done | BDS fishing recording replayed (`server/game/item_use/fishing/tests.rs`); wait and bite lengths, rain, range and the rod's durability provisional (parity `player.fishing`) |
 | Bow, crossbow, snowball, egg | done | capture (speeds 3.0/3.15/1.5, sounds); throws replayed against the BDS throwables capture (`server/game/item_use/throw_tests.rs`); draw curve and spread are public references |

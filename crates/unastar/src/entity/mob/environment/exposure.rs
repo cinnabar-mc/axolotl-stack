@@ -10,6 +10,9 @@
 //! `minecraft:freezing_vulnerable`. Out of the snow it thaws. `minecraft:freezing_immune` and any piece of leather armour keep a
 //! mob from freezing.
 //!
+//! Powder snow puts out what burns in it and melts under it, a mob's only with
+//! the `mobgriefing` rule (Java Edition; not measured).
+//!
 //! A mob moving inside a grown sweet berry bush takes
 //! [`SWEET_BERRY_DAMAGE`]. The fox refuses it with its damage sensor's
 //! `is_block` filter (`mob::combat::damage_sensor`).
@@ -22,7 +25,7 @@
 //! much, is not measured.
 
 use bevy_ecs::prelude::*;
-use glam::DVec3;
+use glam::{DVec3, IVec3};
 use jolyne::valentine::actor_data_i_ds as ids;
 use unastar_data::actor_components::body::ActorDamageCause;
 
@@ -33,6 +36,7 @@ use crate::entity::definition::components::MovementConfig;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::effects::EffectModifiers;
 use crate::entity::mob::MobKind;
+use crate::entity::mob::combat::fire::{Burning, extinguish};
 use crate::entity::mob::combat::hurt_mob;
 use crate::entity::mob::components::{FreezingImmune, FreezingVulnerable};
 use crate::entity::mob::constants::{
@@ -49,6 +53,7 @@ use crate::entity::player_life::hazards::wither;
 use crate::entity::systems::BlockSource;
 use crate::entity::systems::physics::contact::BlockContact;
 use crate::registry::block::BlockId;
+use crate::world::rules::GameRules;
 
 /// A mob that freezes or thaws: how far it is frozen, above 0 and at most
 /// 1. Removed once it has thawed.
@@ -98,6 +103,23 @@ pub struct Exposed {
     hurt_by_cold: Option<f32>,
     contact: BlockContact,
     on_magma: bool,
+    /// It burns in powder snow, with its feet here.
+    melts: Option<DVec3>,
+}
+
+/// What burns in powder snow with its feet at `feet` melts the snow it stands in,
+/// where `may` lets it.
+pub(crate) fn melt_snow(world: &mut World, feet: DVec3, may: impl Fn(&World, IVec3) -> bool) {
+    let feet = feet.floor().as_ivec3();
+    for pos in [feet, feet + IVec3::Y] {
+        let snow = world
+            .block_at(pos)
+            .is_some_and(|state| world.registry().is(state, BlockId::POWDER_SNOW));
+        if snow && may(world, pos) {
+            let air = *crate::world::chunk::blocks::AIR;
+            crate::server::game::blocks::set_block(world, pos, air, false);
+        }
+    }
 }
 
 /// Whether a body with its feet at `feet` stands on magma.
@@ -135,6 +157,7 @@ type Exposure = (
     Has<FreezingImmune>,
     Has<FreezingVulnerable>,
     Option<&'static MobEquipment>,
+    Has<Burning>,
 );
 
 /// System (exclusive, after the mobs moved): what the blocks around them do to
@@ -145,7 +168,7 @@ pub fn expose(
     mut due: Local<Vec<Exposed>>,
 ) {
     due.extend(mobs.iter(world).filter_map(
-        |(mob, contact, age, position, on_ground, freezing, immune, vulnerable, gear)| {
+        |(mob, contact, age, position, on_ground, freezing, immune, vulnerable, gear, burning)| {
             let cold = freezing.map_or(0.0, |freezing| freezing.0);
             let freezes = contact.powder_snow && !immune && !wears_freeze_proof(gear);
             let next = if freezes {
@@ -166,16 +189,26 @@ pub fn expose(
                 || contact.campfire
                 || contact.soul_campfire
                 || on_magma;
-            (cold != next || hurts || hurt_by_blocks).then_some(Exposed {
+            let melts = (burning && contact.powder_snow).then_some(position.0);
+            (cold != next || hurts || hurt_by_blocks || melts.is_some()).then_some(Exposed {
                 mob,
                 cold: (cold, next),
                 hurt_by_cold: hurts.then_some(FREEZE_DAMAGE * factor),
                 contact: *contact,
                 on_magma,
+                melts,
             })
         },
     ));
     for exposed in due.drain(..) {
+        if let Some(feet) = exposed.melts {
+            extinguish(world, exposed.mob);
+            melt_snow(world, feet, |world, _| {
+                world
+                    .get_resource::<GameRules>()
+                    .is_none_or(|rules| rules.mob_griefing)
+            });
+        }
         let (before, after) = exposed.cold;
         if before != after {
             set_cold(world, exposed.mob, before, after);

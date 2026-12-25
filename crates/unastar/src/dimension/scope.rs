@@ -204,6 +204,7 @@ pub(super) const PER_DIMENSION: &[&str] = &[
     "StructureBlocks",
     "TreesLeft",
     "Turns",
+    "UnfinishedMoves",
     "Unseen",
     "Vibrations",
     "WorldLight",

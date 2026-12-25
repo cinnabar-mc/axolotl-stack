@@ -11,14 +11,14 @@ decision-makers: [lane LIQUIDS]
 unastar had no liquid flow. BDS 1.26.51 liquids, measured tick by tick
 (`crates/unastar-data/data/measured/liquids/`), tick 5 (water) or 30 (lava) game ticks after
 being woken. A tick scheduled into another chunk lands one tick early in about half the
-crossings, at random from tick to tick, and ticks due in the same game tick inside a chunk run in
+crossings, as the chunks come in a random order that BDS keeps for 20 ticks (measured later, 2026-12), and ticks due in the same game tick inside a chunk run in
 an order that depends on how they were scheduled but was not reconstructed. The engine needs a
 structure that reproduces the measured traces ([0013](0013-copy-bds-behaviour-exactly.md)).
 
 ## Considered Options
 
 - Reuse the global scheduled-block queue (`block_use::ScheduledBlocks`) with fixed delays.
-- A dedicated liquid engine with per-chunk queues; every game tick it draws a random chunk order,
+- A dedicated liquid engine with per-chunk queues; it draws a random chunk order every 20 game ticks,
   and a tick scheduled into a chunk ranked after the scheduling chunk is due one tick sooner.
   Inside a chunk, due ticks run in the order they were scheduled.
 - The same engine with a reconstructed same-tick order (searched: first-in-first-out,
