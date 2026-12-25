@@ -21,10 +21,10 @@ use crate::entity::mob::components::{
     AvoidMobTypeGoal, BreedGoal, BreedableConfig, ChargeAttackGoal, EatBlockGoal, EquipItemGoal,
     FleeSunGoal, FloatGoal, FloatWanderGoal, FollowParentGoal, HopAttackGoal, HopFloatGoal,
     HopKeepJumpingGoal, HopRandomDirectionGoal, HurtByTargetGoal, LeapAtTargetGoal,
-    LookAtEntityGoal, LookAtPlayerGoal, MeleeAttackGoal, MergeWithStoneGoal,
+    LookAtEntityGoal, LookAtPlayerGoal, MeleeAttackGoal, MergeWithStoneGoal, MoveTowardsTargetGoal,
     NearestAttackableTargetGoal, PanicGoal, PickupItemsGoal, PlaceBlockGoal, RandomLookAroundGoal,
-    RandomStrollGoal, RangedAttackGoal, SwellGoal, TakeBlockGoal, TemptGoal, WakeUpFriendsGoal,
-    WalkNavigationConfig,
+    RandomStrollGoal, RangedAttackGoal, SwellGoal, TakeBlockGoal, TargetWhenPushedGoal, TemptGoal,
+    WakeUpFriendsGoal, WalkNavigationConfig,
 };
 use crate::entity::mob::constants::{
     BREED_CHECK_TICKS, BREED_HEAD_TURN, BREED_MAX_PARTNER_DIST, BREED_SEARCH, BREED_TOUCH_DIST,
@@ -74,10 +74,12 @@ pub enum Goal {
     LeapAtTarget,
     TakeBlock,
     PlaceBlock,
+    MoveTowardsTarget,
+    TargetWhenPushed,
 }
 
 impl Goal {
-    const ALL: [Goal; 30] = [
+    const ALL: [Goal; 32] = [
         Goal::Float,
         Goal::Panic,
         Goal::Breed,
@@ -108,6 +110,8 @@ impl Goal {
         Goal::LeapAtTarget,
         Goal::TakeBlock,
         Goal::PlaceBlock,
+        Goal::MoveTowardsTarget,
+        Goal::TargetWhenPushed,
     ];
 
     pub fn id(self) -> GoalId {
@@ -133,7 +137,10 @@ impl Goal {
             }
             Goal::LookAtPlayer | Goal::LookAtEntity => GoalControls::LOOK,
             Goal::EatBlock => crate::entity::mob::constants::EAT_BLOCK_DEFAULT_CONTROLS,
-            Goal::HurtByTarget | Goal::NearestAttackableTarget => GoalControls::TARGET,
+            Goal::HurtByTarget | Goal::NearestAttackableTarget | Goal::TargetWhenPushed => {
+                GoalControls::TARGET
+            }
+            Goal::MoveTowardsTarget => GoalControls::MOVE,
             Goal::MeleeAttack | Goal::PickupItems => GoalControls::MOVE | GoalControls::LOOK,
             Goal::EquipItem => GoalControls::NONE,
             Goal::RangedAttack => GoalControls::MOVE | GoalControls::LOOK,
@@ -238,6 +245,12 @@ pub fn goal_specs(world: &World, entity: Entity, out: &mut Vec<GoalSpec>) {
                 .get::<NearestAttackableTargetGoal>()
                 .map(|g| g.base.priority),
         ),
+        (
+            Goal::TargetWhenPushed,
+            entity
+                .get::<TargetWhenPushedGoal>()
+                .map(|g| g.base.priority),
+        ),
     ];
     out.extend(targets.into_iter().filter_map(|(goal, priority)| {
         Some(GoalSpec {
@@ -250,6 +263,14 @@ pub fn goal_specs(world: &World, entity: Entity, out: &mut Vec<GoalSpec>) {
     if let Some(goal) = entity.get::<MeleeAttackGoal>() {
         out.push(GoalSpec {
             id: Goal::MeleeAttack.id(),
+            kind: GoalKind::Normal,
+            priority: goal.priority,
+            controls: goal.controls,
+        });
+    }
+    if let Some(goal) = entity.get::<MoveTowardsTargetGoal>() {
+        out.push(GoalSpec {
+            id: Goal::MoveTowardsTarget.id(),
             kind: GoalKind::Normal,
             priority: goal.priority,
             controls: goal.controls,
@@ -396,6 +417,9 @@ pub struct Effects {
     /// The ranged goal started (`true`) or stopped: the
     /// `FACING_TARGET_TO_RANGE_ATTACK` flag follows.
     pub ranged_facing: Option<bool>,
+    /// The `CHARGED` flag changes (a charged attack is shown or over,
+    /// `super::ranged`).
+    pub charged: Option<bool>,
     /// The pickup and equip goals' item work (`super::pickup`).
     pub gear: super::pickup::GearWork,
     /// A silverfish merging into a block or waking its friends.
@@ -463,6 +487,7 @@ pub struct GoalStates {
     pub(super) hop: super::hop::HopState,
     pub(super) fly: super::fly::FlyState,
     pub(super) charge: super::vex::ChargeState,
+    pub(super) hover: super::hover::HoverState,
     /// Ticks the swell goal has run.
     swell_ticks: u32,
 }
@@ -951,6 +976,8 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::LeapAtTarget => self.leap_can_start(),
             Goal::TakeBlock => self.take_can_start(),
             Goal::PlaceBlock => self.place_can_start(),
+            Goal::MoveTowardsTarget => self.approach_can_start(),
+            Goal::TargetWhenPushed => self.pushed_can_start(),
         }
     }
 
@@ -971,6 +998,8 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::LeapAtTarget => !self.body.on_ground,
             // Taking and placing are done the tick they start.
             Goal::TakeBlock | Goal::PlaceBlock => false,
+            Goal::MoveTowardsTarget => self.approach_can_continue(),
+            Goal::TargetWhenPushed => self.pushed_can_continue(),
             Goal::Tempt => {
                 let Some(goal) = self.config::<TemptGoal>() else {
                     return false;
@@ -1121,15 +1150,20 @@ impl GoalCallbacks for GoalContext<'_> {
             }
             Goal::LeapAtTarget => self.leap_start(),
             Goal::TakeBlock | Goal::PlaceBlock => {}
+            Goal::MoveTowardsTarget => self.approach_start(),
+            Goal::TargetWhenPushed => self.pushed_start(),
         }
     }
 
     fn stop(&mut self, id: GoalId) {
         match Goal::from_id(id) {
             Goal::Float => {}
-            Goal::Panic | Goal::RandomStroll | Goal::FleeSun | Goal::MergeWithStone => {
-                self.nav.stop(self.movement)
-            }
+            Goal::Panic
+            | Goal::RandomStroll
+            | Goal::FleeSun
+            | Goal::MergeWithStone
+            | Goal::MoveTowardsTarget => self.nav.stop(self.movement),
+            Goal::TargetWhenPushed => self.target_stop(super::targeting::TargetSource::Pushed),
             Goal::WakeUpFriends
             | Goal::Swell
             | Goal::HopFloat
@@ -1200,7 +1234,8 @@ impl GoalCallbacks for GoalContext<'_> {
             | Goal::MergeWithStone
             | Goal::LeapAtTarget
             | Goal::TakeBlock
-            | Goal::PlaceBlock => {}
+            | Goal::PlaceBlock
+            | Goal::MoveTowardsTarget => {}
             Goal::WakeUpFriends => self.wake_tick(),
             Goal::Swell => {
                 self.nav.stop(self.movement);
@@ -1219,7 +1254,9 @@ impl GoalCallbacks for GoalContext<'_> {
                     self.effects.eat_finished = true;
                 }
             }
-            Goal::HurtByTarget | Goal::NearestAttackableTarget => self.target_tick(),
+            Goal::HurtByTarget | Goal::NearestAttackableTarget | Goal::TargetWhenPushed => {
+                self.target_tick()
+            }
             Goal::MeleeAttack => self.melee_tick(),
             Goal::PickupItems => self.pickup_tick(),
             Goal::EquipItem => self.equip_tick(),

@@ -131,6 +131,8 @@ fn supported_test(test: BuiltinTest, subject: Subject) -> bool {
         | BuiltinTest::IsUnderground
         | BuiltinTest::IsBrightness
         | BuiltinTest::IsSnowCovered
+        | BuiltinTest::IsTemperatureValue
+        | BuiltinTest::IsMissingHealth
         | BuiltinTest::InContactWithWater => subject == Subject::Self_,
         BuiltinTest::IsSneakHeld => subject == Subject::Other,
         // The world's clock: the same for every subject.
@@ -299,7 +301,15 @@ impl MobArchetype {
             QueryRegistry::vanilla(),
             &mut bindings,
         )?;
-        let (attributes, attribute_seed) = attribute_seed(identifier)?;
+        let (attributes, attribute_seed) = match attribute_seed(identifier) {
+            // BDS refuses to summon the fireballs and wither skulls, so no
+            // capture shows them. None of the projectiles it does summon
+            // carries an attribute.
+            Err(ArchetypeError::NoAttributeObservation(_)) if projectile => {
+                (AttributeLayout::new(std::iter::empty())?, Box::default())
+            }
+            observed => observed?,
+        };
         if !projectile && attribute_seed.is_empty() && !IMPLEMENTED_NON_LIVING.contains(&actor_type)
         {
             return Err(ArchetypeError::NotLiving(identifier.to_owned()));

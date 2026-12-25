@@ -273,20 +273,30 @@ fn vanilla_entity_tables_roll_with_looting() {
     assert!(strings.iter().any(|c| *c > 2), "looting adds string");
 }
 
-/// Vanilla features no loot caller implements yet still fail the roll
-/// instead of being skipped (`damaged_by_entity` guards the ghast's
-/// music disc, after `killed_by_entity` names the player).
+/// `damaged_by_entity`: a ghast drops its music disc only when a player killed
+/// it with a fireball, not with another weapon, nor when the fireball is
+/// someone else's.
 #[test]
-fn unsupported_vanilla_features_are_errors_not_skipped() {
-    let ctx = LootContext {
-        killed_by_player: true,
-        killer: Some(ActorType::Player),
-        ..LootContext::default()
-    };
-    assert_eq!(
-        roll(table("entities/ghast"), &ctx, &mut StdRng::seed_from_u64(3)),
-        Err(LootError::Unsupported("damaged_by_entity".into()))
-    );
+fn a_ghast_drops_its_music_disc_when_killed_with_a_players_fireball() {
+    for (killer, damager, discs) in [
+        (ActorType::Player, ActorType::Fireball, 1),
+        (ActorType::Player, ActorType::Arrow, 0),
+        (ActorType::Ghast, ActorType::Fireball, 0),
+    ] {
+        let ctx = LootContext {
+            killed_by_player: killer == ActorType::Player,
+            killer: Some(killer),
+            damager: Some(damager),
+            ..LootContext::default()
+        };
+        for drops in counts("entities/ghast", &ctx, 20) {
+            let dropped = drops
+                .iter()
+                .filter(|d| d.item_id == "minecraft:music_disc_tears")
+                .count();
+            assert_eq!(dropped, discs, "{killer:?} with {damager:?}: {drops:?}");
+        }
+    }
 }
 
 /// `killed_by_entity`: a creeper a skeleton killed drops one music disc

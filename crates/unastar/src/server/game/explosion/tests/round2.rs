@@ -338,7 +338,7 @@ fn hit_cell(feet: DVec3) -> Cell {
 }
 
 /// The boxes of the measured mobs: their vanilla definitions'
-/// `minecraft:collision_box` (the iron golem cannot be spawned yet).
+/// `minecraft:collision_box`.
 pub(super) fn bodies()
 -> std::collections::HashMap<&'static str, crate::entity::components::PhysicsBody> {
     let definitions = crate::registry::entity::ActorDefinitionRegistry::vanilla();

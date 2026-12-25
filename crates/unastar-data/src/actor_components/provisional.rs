@@ -518,6 +518,13 @@ pub const SPELL_EFFECTS_AMPLIFIER: i32 = 0;
 /// ML `minecraftcomponent_shooter`: `aux_val` -1 (no aux value).
 pub const SHOOTER_AUX_VAL: i32 = -1;
 
+// minecraft:trail (Mojang form `minecraft_trail.form.json`)
+
+/// `block_type` air.
+pub const TRAIL_BLOCK_TYPE: &str = "minecraft:air";
+/// `spawn_offset` (0, 0, 0).
+pub const TRAIL_SPAWN_OFFSET: [f32; 3] = [0.0, 0.0, 0.0];
+
 // minecraft:target_nearby_sensor (Mojang form `minecraft_target_nearby_sensor.form.json`)
 
 /// `inside_range` 1 block.

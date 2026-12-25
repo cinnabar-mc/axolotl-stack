@@ -55,6 +55,9 @@ pub struct FloatWanderGoal {
     pub y_offset: f64,
     /// Ticks in `float_duration`, the bounds of the uniform draw.
     pub duration_ticks: (f32, f32),
+    /// `must_reach`: a point the mob's box cannot fly straight to is not
+    /// kept.
+    pub must_reach: bool,
 }
 
 impl FloatWanderGoal {
@@ -79,7 +82,6 @@ fn compile_float_wander(b: body::BehaviorFloatWander) -> Result<FloatWanderGoal,
     // `minecraft:home`, which no spawnable mob has (the component has no
     // runtime kind).
     for (unmeasured, field) in [
-        (b.must_reach, "must_reach"),
         (b.navigate_around_surface, "navigate_around_surface"),
         (b.additional_collision_buffer, "additional_collision_buffer"),
         (
@@ -109,6 +111,7 @@ fn compile_float_wander(b: body::BehaviorFloatWander) -> Result<FloatWanderGoal,
         y_dist: f64::from(b.y_dist),
         y_offset: f64::from(b.y_offset),
         duration_ticks: (min * TICKS_PER_SECOND, max * TICKS_PER_SECOND),
+        must_reach: b.must_reach,
     })
 }
 
@@ -145,11 +148,11 @@ mod tests {
                 value: 0
             })
         ));
-        let mut reaching = bat;
-        reaching["must_reach"] = true.into();
+        let mut surface = bat;
+        surface["navigate_around_surface"] = true.into();
         assert!(matches!(
-            compile(reaching),
-            Err(FlightError::Unmeasured("must_reach"))
+            compile(surface),
+            Err(FlightError::Unmeasured("navigate_around_surface"))
         ));
     }
 }

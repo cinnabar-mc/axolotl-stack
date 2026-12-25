@@ -36,6 +36,10 @@ pub trait LootContext {
     fn killed_by(&self, _entity_type: &str) -> bool {
         false
     }
+    /// The actor that dealt the last hit itself is of this identifier.
+    fn damaged_by(&self, _entity_type: &str) -> bool {
+        false
+    }
     /// Whether the THIS actor rides an actor with the namespaced identifier
     /// `entity_type`; false without a THIS actor or vehicle.
     fn vehicle_is(&self, _entity_type: &str) -> bool {
@@ -168,6 +172,7 @@ fn condition_passes(
         LootCondition::HasMarkVariant { value } => ctx.this_mark_variant() == Some(*value),
         LootCondition::PassengerOfEntity { entity_type } => ctx.vehicle_is(entity_type),
         LootCondition::KilledByEntity { entity_type } => ctx.killed_by(entity_type),
+        LootCondition::DamagedByEntity { entity_type } => ctx.damaged_by(entity_type),
         LootCondition::RandomDifficultyChance { chances } => {
             let roll = rng.r#gen::<f32>();
             let difficulty = ctx

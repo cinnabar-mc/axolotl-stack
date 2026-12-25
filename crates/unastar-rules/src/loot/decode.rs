@@ -200,6 +200,9 @@ fn condition(v: &Value, path: &str) -> Result<LootCondition> {
         "killed_by_entity" => LootCondition::KilledByEntity {
             entity_type: namespaced(text(&v["entity_type"], path)?),
         },
+        "damaged_by_entity" => LootCondition::DamagedByEntity {
+            entity_type: namespaced(text(&v["entity_type"], path)?),
+        },
         "random_difficulty_chance" => {
             let default = float_or(v, "default_chance", 0.0, path)?;
             let mut chances = [default; 4];

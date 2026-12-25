@@ -16,4 +16,5 @@ pub mod sensors;
 pub mod spawn_entity;
 pub mod split;
 pub mod teleport;
+pub mod trail;
 pub mod transformation;

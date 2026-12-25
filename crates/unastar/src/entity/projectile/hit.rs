@@ -41,6 +41,9 @@ pub(super) fn on_hit(
     target: Target,
 ) -> bool {
     let mut removed = false;
+    if let (Target::Block, Some(lights)) = (target, rules.lights_blocks) {
+        super::incendiary::light_block(world, owner, lights, at, at - origin);
+    }
     if rules.douse_fire {
         super::potion::douse_fire(world, projectile, at);
     }
@@ -55,6 +58,16 @@ pub(super) fn on_hit(
         if !destroyed {
             rebound(world, projectile, rules, applied);
         }
+        if let Some(ticks) = rules.ignites
+            && applied > 0.0
+        {
+            super::incendiary::ignite(world, actor, ticks);
+        }
+    }
+    if let Target::Actor(actor) = target
+        && !rules.effects.is_empty()
+    {
+        super::incendiary::give_effects(world, rules, actor);
     }
     if let Target::Actor(actor) = target
         && rules.arrow_effect
@@ -91,6 +104,9 @@ pub(super) fn on_hit(
         (Some(sound), _) => queue_synced_sound(world, None, at, sound, -1),
         (None, Target::Block) => queue_synced_sound(world, None, at, "undefined", -1),
         (None, Target::Actor(_)) => {}
+    }
+    if let Some(event) = &rules.hit_event {
+        removed |= super::incendiary::hit_event(world, projectile, owner, event, at, target);
     }
     removed
 }
@@ -232,6 +248,18 @@ fn impact_damage(
         impact.min
     };
     let owner = owner.filter(|owner| world.get_entity(*owner).is_ok());
+    // What a kill's loot may ask for besides the killer (`damaged_by_entity`).
+    if let Some(actor_type) = world
+        .get::<MobKind>(projectile)
+        .map(|kind| kind.0.actor_type)
+    {
+        let tick = world
+            .resource::<crate::ecs::resources::TickCounter>()
+            .current;
+        world
+            .entity_mut(actor)
+            .insert(crate::entity::mob::state::StruckBy { tick, actor_type });
+    }
     let names_attacker = damage > 0.0 || !impact.last_hurt_requires_damage;
     let attacker = owner.filter(|_| names_attacker);
     let hit = Hit {

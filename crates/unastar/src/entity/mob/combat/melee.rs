@@ -53,6 +53,13 @@ pub fn melee_attack(world: &mut World, attacker: Entity, target: Entity) {
     if holding {
         send_actor_event(world, attacker, EnumsActorEvent::StartAttacking, 0);
     }
+    if let Some(sound) = world
+        .get::<MobKind>(attacker)
+        .and_then(|kind| kind.0.native.sounds.melee)
+        && let Some(centre) = crate::entity::mob::net::sound::body_centre(world, attacker)
+    {
+        crate::entity::mob::net::sound::play_level_sound(world, Some(attacker), centre, sound, -1);
+    }
     // An angry mob stays angry for its full span after every swing.
     crate::entity::mob::life::anger::restart_on_attack(world, attacker);
 

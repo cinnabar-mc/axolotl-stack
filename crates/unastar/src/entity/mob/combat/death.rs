@@ -28,7 +28,7 @@ use crate::entity::definition::flags::ActorFlags;
 use crate::entity::mob::combat::send_actor_event;
 use crate::entity::mob::components::{ExperienceRewardConfig, LootConfig};
 use crate::entity::mob::events::{held_item, is_family};
-use crate::entity::mob::state::{Dead, LastHurt, LastPlayerHit};
+use crate::entity::mob::state::{Dead, LastHurt, LastPlayerHit, StruckBy};
 use crate::entity::mob::{MobKind, constants};
 use crate::entity::xp_orb::spawn_experience;
 use crate::entity::{EntityRandom, spawn_item_drop};
@@ -94,8 +94,20 @@ fn killer_type(world: &World, mob: Entity) -> Option<ActorType> {
     world.get::<MobKind>(killer).map(|kind| kind.0.actor_type)
 }
 
+/// The type of the actor that dealt `mob`'s last hit itself: the projectile
+/// that struck it in the tick it was last hurt (its explosion's hurt follows
+/// in the same tick), else its killer.
+fn damager_type(world: &World, mob: Entity) -> Option<ActorType> {
+    let hurt = world.get::<LastHurt>(mob)?;
+    world
+        .get::<StruckBy>(mob)
+        .filter(|struck| struck.tick == hurt.tick)
+        .map(|struck| struck.actor_type)
+        .or_else(|| killer_type(world, mob))
+}
+
 /// Roll the mob's `minecraft:loot` table and drop the result at its feet.
-/// The killer's held item supplies looting; `on_fire` is the mob's fire
+/// A killing player's held item supplies looting; `on_fire` is the mob's fire
 /// state (cooked drops through `furnace_smelt`).
 fn drop_loot(world: &mut World, mob: Entity) {
     let Some(name) = world.get::<LootConfig>(mob).map(|loot| loot.table.clone()) else {
@@ -112,7 +124,8 @@ fn drop_loot(world: &mut World, mob: Entity) {
     let tool = world
         .get::<LastHurt>(mob)
         .and_then(|hurt| hurt.attacker)
-        .filter(|_| killed_by_player)
+        // A mob that lands the last hit in the player's time is not asked.
+        .filter(|&killer| killed_by_player && world.get::<Player>(killer).is_some())
         .and_then(|killer| held_item(world, killer))
         .cloned();
     let on_fire = super::fire::is_burning(world, mob);
@@ -141,7 +154,9 @@ fn drop_loot(world: &mut World, mob: Entity) {
         mark_variant: crate::entity::mob::components::variant::mark_variant_of(world, mob),
         // Riding is not implemented: no mob has a vehicle.
         vehicle: None,
-        killer: killer_type(world, mob),
+        // Burnt to death after a player's hit, the mob has no last attacker.
+        killer: killer_type(world, mob).or_else(|| killed_by_player.then_some(ActorType::Player)),
+        damager: damager_type(world, mob),
         level: LootLevel::of(world),
         items: world
             .get_resource::<ItemRegistryResource>()

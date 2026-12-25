@@ -27,6 +27,8 @@ pub enum InteractError {
     UnmeasuredParticle(ParticleType),
     #[error("negative hurt_item {0}")]
     NegativeHurtItem(i32),
+    #[error("negative health_amount {0}")]
+    NegativeHealthAmount(i32),
     #[error("interaction event {event} targets {target:?}; only self is supported")]
     OtherTarget {
         event: String,
@@ -51,6 +53,8 @@ pub struct Interaction {
     pub transform_to_item: Option<ItemMatcher>,
     /// Durability the held item loses.
     pub hurt_item: i32,
+    /// Health the mob gains (the iron golem's repair).
+    pub health_amount: f32,
     /// Loot dropped at the mob.
     pub spawn_items: Option<SpawnItems>,
     /// Loot handed to the interacting player (`add_items`): the table name
@@ -131,7 +135,6 @@ fn compile_interaction(row: &body::InteractionData) -> Result<Interaction, Inter
         || row.take_item
         || row.admire
         || row.barter
-        || row.health_amount != 0
         || !row.spawn_entities.is_empty()
         || row.drop_item_slot.is_some()
         || row.equip_item_slot.is_some()
@@ -143,6 +146,9 @@ fn compile_interaction(row: &body::InteractionData) -> Result<Interaction, Inter
     }
     if row.hurt_item < 0 {
         return Err(InteractError::NegativeHurtItem(row.hurt_item));
+    }
+    if row.health_amount < 0 {
+        return Err(InteractError::NegativeHealthAmount(row.health_amount));
     }
     let on_interact = if row.on_interact.event.is_empty() {
         None
@@ -162,6 +168,7 @@ fn compile_interaction(row: &body::InteractionData) -> Result<Interaction, Inter
             .then(|| ItemMatcher::parse(&row.transform_to_item))
             .transpose()?,
         hurt_item: row.hurt_item,
+        health_amount: row.health_amount as f32,
         spawn_items: (!row.spawn_items.table.is_empty())
             .then(|| {
                 Ok::<_, UnknownLootTable>(SpawnItems {

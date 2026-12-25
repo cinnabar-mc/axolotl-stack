@@ -762,6 +762,7 @@ pub(crate) fn commit_block_event(world: &mut World, event: &ServerEvent) {
             if let Some((other, _)) = upper {
                 super::block_actors::placed(world, *entity, other);
             }
+            super::golems::block_placed(world, pos);
             if world.get::<crate::entity::components::GameMode>(*entity)
                 == Some(&crate::entity::components::GameMode::Survival)
             {
@@ -1782,7 +1783,7 @@ pub(crate) fn break_other_half(world: &mut World, pos: IVec3, state: u32) {
 }
 
 /// Send the destroy particles of `state` at `pos` to the chunk's viewers.
-fn break_particles(world: &World, pos: IVec3, state: u32) {
+pub(super) fn break_particles(world: &World, pos: IVec3, state: u32) {
     let (cx, cz) = world_to_chunk_coords(pos.x, pos.z);
     let chunk = world
         .get_resource::<ChunkManager>()

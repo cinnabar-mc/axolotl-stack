@@ -9,6 +9,7 @@
 
 use bevy_ecs::prelude::*;
 use unastar_data::actor_components::body::ActorDamageCause;
+use unastar_data::actor_identifiers::ActorType;
 
 /// The last damage a mob took. Written by combat; read by the panic goal
 /// (recent-hurt window) and by death handling (killer, `last_hit_by_player`).
@@ -33,6 +34,16 @@ pub struct LastHurt {
 pub struct LastPlayerHit {
     /// Server tick (`TickCounter::current`) of the hit.
     pub tick: u64,
+}
+
+/// The last projectile that hit the actor. Written by projectile hits; read
+/// by loot (`damaged_by_entity`, the ghast's music disc) together with the
+/// [`LastHurt`] of the same tick, whose attacker is the shooter.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+#[component(storage = "SparseSet")]
+pub struct StruckBy {
+    pub tick: u64,
+    pub actor_type: ActorType,
 }
 
 /// The last melee hit the mob dealt that hurt its target. Written by

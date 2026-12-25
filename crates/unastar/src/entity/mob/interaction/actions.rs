@@ -51,6 +51,13 @@ pub fn apply_mob_actions(world: &mut World) {
             continue;
         };
         match transaction.action_type {
+            ActionType::Attack
+                if world
+                    .get::<crate::entity::components::Projectile>(target)
+                    .is_some() =>
+            {
+                crate::entity::projectile::reflect::struck_by_player(world, player, target);
+            }
             ActionType::Attack => {
                 crate::entity::mob::combat::player_attack(world, player, target, &transaction)
             }

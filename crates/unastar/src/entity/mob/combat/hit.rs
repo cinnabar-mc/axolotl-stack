@@ -309,6 +309,9 @@ fn hurt_mob_with(
     if let Some(index) = sensor_trigger {
         damage_sensor::after_hurt(world, target, index, hit.attacker);
     }
+    if !dead {
+        super::on_hurt::fire(world, target, &hit);
+    }
     // A hurt player's armour wears and the player pays food for it.
     if world.get::<Player>(target).is_some() && applied > 0.0 {
         crate::server::game::durability::wear_armour(world, target, unreduced, hit.cause);

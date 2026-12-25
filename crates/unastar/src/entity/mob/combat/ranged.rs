@@ -7,17 +7,19 @@
 //! its `minecraft:entity_spawned` seeing the shooter as `other` (the
 //! arrow's `mob_arrow` group, power 1.6). It then starts
 //! [`RANGED_SHOT_FORWARD`] horizontally from the shooter's feet toward the
-//! target's feet, at [`RANGED_SHOT_EYE_RATIO`] of the shooter's height plus
-//! the projectile's `offset`. It aims at the centre of the target's box
+//! target's feet, at [`RANGED_SHOT_EYE_RATIO`] of the shooter's height (its
+//! middle for a projectile anchored there, the fireballs) plus the
+//! projectile's `offset`. It aims at the centre of the target's box
 //! along the drag-free parabola of its power and gravity, measured from
 //! the shooter's horizontal position ([`aim_direction`]); each axis of that
-//! unit direction gets a gaussian times
-//! [`RANGED_SPREAD_SCALE`] × the projectile's uncertainty (`uncertainty_base
-//! - difficulty × uncertainty_multiplier`), and the sum times the power is
-//! its velocity. The projectile carries the shooter as its owner and the
+//! unit direction gets a gaussian times [`RANGED_SPREAD_SCALE`] × the
+//! projectile's uncertainty (`uncertainty_base` less `uncertainty_multiplier`
+//! per difficulty level), and the sum times the power is its velocity. The projectile carries the shooter as its owner and the
 //! shooter's `aux_val` (a tipped arrow's potion) as `CUSTOM_DISPLAY`. The
 //! shot sounds the unnamed [`RANGED_SHOT_SOUND`] and then the shooter's own
-//! `sound`, both at the centre of the shooter's box.
+//! `sound`, both at the centre of the shooter's box; a shooter that names
+//! none makes its class's shot sound, and a projectile's own `shoot_sound`
+//! follows (neither is measured).
 
 use std::sync::Arc;
 
@@ -32,13 +34,13 @@ use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::ai::wire_actor_id;
 use crate::entity::mob::components::ShooterConfig;
 use crate::entity::mob::constants::{
-    RANGED_SHOT_CREATED_CENTRE, RANGED_SHOT_EYE_RATIO, RANGED_SHOT_FORWARD, RANGED_SHOT_SOUND,
-    RANGED_SPREAD_SCALE,
+    RANGED_SHOT_CREATED_CENTRE, RANGED_SHOT_EYE_RATIO, RANGED_SHOT_FORWARD,
+    RANGED_SHOT_MIDDLE_RATIO, RANGED_SHOT_SOUND, RANGED_SPREAD_SCALE,
 };
 use crate::entity::mob::net::sound::play_level_sound;
 use crate::entity::mob::state::Dead;
-use crate::entity::mob::{MobRegistry, spawn_mob_by};
-use crate::entity::projectile::{ArrowPotion, ProjectileConfig, ProjectileFlight, heading};
+use crate::entity::mob::{MobKind, MobRegistry, spawn_mob_by};
+use crate::entity::projectile::{Anchor, ArrowPotion, ProjectileConfig, ProjectileFlight, heading};
 use crate::world::rules::Difficulty;
 
 /// `shooter` shoots at `target` (its ranged goal's timer ran out this tick).
@@ -83,8 +85,14 @@ pub fn shoot(world: &mut World, shooter: Entity, target: Entity) {
     } else {
         DVec3::ZERO
     };
-    let start = feet + forward + DVec3::Y * (height * RANGED_SHOT_EYE_RATIO + rules.offset.y);
-    let direction = aim_direction(feet, start, aim, rules.power, rules.gravity);
+    let anchor = match rules.anchor {
+        Anchor::Origin => 0.0,
+        Anchor::EyeHeight => RANGED_SHOT_EYE_RATIO,
+        Anchor::Middle => RANGED_SHOT_MIDDLE_RATIO,
+    };
+    let power = config.power.unwrap_or(rules.power);
+    let start = feet + forward + DVec3::Y * (height * anchor + rules.offset.y);
+    let direction = aim_direction(feet, start, aim, power, rules.gravity);
     let difficulty = world
         .get_resource::<Difficulty>()
         .copied()
@@ -98,7 +106,7 @@ pub fn shoot(world: &mut World, shooter: Entity, target: Entity) {
         let spread = RANGED_SPREAD_SCALE * uncertainty;
         direction += DVec3::new(gaussian(rng), gaussian(rng), gaussian(rng)) * spread;
     }
-    let velocity = direction * rules.power;
+    let velocity = direction * power;
     let (yaw, pitch) = heading(velocity);
     let owner = wire_actor_id(world, shooter);
     let mut entity = world.entity_mut(projectile);
@@ -123,7 +131,14 @@ pub fn shoot(world: &mut World, shooter: Entity, target: Entity) {
 
     let centre = feet + DVec3::Y * (height / 2.0);
     play_level_sound(world, None, centre, RANGED_SHOT_SOUND, -1);
-    if let Some(sound) = &config.sound {
+    let native = world
+        .get::<MobKind>(shooter)
+        .and_then(|kind| kind.0.native.sounds.shot);
+    let sounds = [
+        config.sound.as_deref().or(native),
+        rules.shoot_sound.as_deref(),
+    ];
+    for sound in sounds.into_iter().flatten() {
         play_level_sound(world, Some(shooter), centre, sound, -1);
     }
 }
