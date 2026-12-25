@@ -220,6 +220,18 @@ pub fn open_respawn_screen(world: &World, player: Entity) {
 /// searching-for-spawn names its own point's block (its coordinates as they
 /// are) or [`WORLD_SPAWN_SEARCH`], ready-to-spawn the position itself.
 fn answer_client(world: &World, player: Entity) {
+    search_for_spawn(world, player);
+    if let Some(session) = world.get::<PlayerSession>(player) {
+        let _ = session.send(respawn_packet(
+            respawn_position(world, player),
+            EnumsPlayerRespawnState::Readytospawn,
+        ));
+    }
+}
+
+/// The searching-for-spawn step of [`answer_client`]. A player whose bed is gone gets
+/// it twice: at the point the bed set, then for the world spawn.
+fn search_for_spawn(world: &World, player: Entity) {
     let Some(session) = world.get::<PlayerSession>(player) else {
         return;
     };
@@ -236,10 +248,6 @@ fn answer_client(world: &World, player: Entity) {
     let _ = session.send(respawn_packet_at(
         search,
         EnumsPlayerRespawnState::Searchingforspawn,
-    ));
-    let _ = session.send(respawn_packet(
-        respawn_position(world, player),
-        EnumsPlayerRespawnState::Readytospawn,
     ));
 }
 
@@ -302,6 +310,9 @@ pub fn apply_respawn_requests(world: &mut World, mut requests: Local<Vec<Entity>
         let unreadable = (blocks == ColumnRequest::Failed)
             .then(|| world.entity_mut(player).take::<PlayerSpawnPoint>())
             .flatten();
+        if super::sleep::lost_its_bed(world, player) {
+            search_for_spawn(world, player);
+        }
         // Before the answer, which names the respawn position.
         super::sleep::check_spawn_bed(world, player);
         super::spread::draw(world, player);

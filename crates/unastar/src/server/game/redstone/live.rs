@@ -17,7 +17,7 @@ use crate::registry::BlockRegistry;
 use crate::registry::block::{BlockEntry, BlockId};
 use crate::server::game::block_update::support::Face;
 use crate::server::game::blocks::together::{apart, in_order, tell};
-use crate::server::game::chunk_work::Column;
+use crate::server::game::chunk_work::{Column, sides_to_come};
 use crate::server::game::types::BlockRegistryResource;
 use crate::server::game::waits::{Wait, Waiting};
 use crate::world::ecs::ChunkData;
@@ -194,6 +194,10 @@ impl Circuit for Live<'_> {
         random.into_inner().0.r#gen()
     }
 
+    fn late_watchers(&self, pos: IVec3) -> u8 {
+        late_watchers(self.0, pos)
+    }
+
     fn tnt_explodes(&self) -> bool {
         crate::server::game::explosion::tnt_explodes(self.0)
     }
@@ -232,6 +236,11 @@ impl Circuit for Live<'_> {
         });
         crate::server::game::block_actors::broadcast(self.0, pos.floor().as_ivec3(), &packet, None);
     }
+}
+
+/// [`Circuit::late_watchers`] of `pos`, now.
+fn late_watchers(world: &World, pos: IVec3) -> u8 {
+    sides_to_come(world, pos, super::FACES.map(|face| -face.offset()))
 }
 
 /// What chunks were saved in the middle of, from their loading to the next step.
@@ -324,7 +333,7 @@ fn find_unfinished(
 /// changes caused), handed to it when the step ends.
 #[derive(Resource, Default)]
 struct Deferred {
-    changes: Vec<(IVec3, u32)>,
+    changes: Vec<(IVec3, u32, u8)>,
     /// What [`give_out`] was told meanwhile.
     told: Vec<(IVec3, u8)>,
 }
@@ -357,10 +366,12 @@ pub(crate) fn note_change(world: &mut World, pos: IVec3, old: u32, new: u32) {
     if old == new {
         return;
     }
+    let late = late_watchers(world, pos);
     if has_circuit(world) {
-        world.resource_mut::<Redstone>().outside_change(pos, old);
+        let mut redstone = world.resource_mut::<Redstone>();
+        redstone.outside_change(pos, old, late);
     } else if let Some(mut deferred) = world.get_resource_mut::<Deferred>() {
-        deferred.changes.push((pos, old));
+        deferred.changes.push((pos, old, late));
     }
 }
 
@@ -418,8 +429,8 @@ fn with_circuit<R>(
             world.insert_resource(Deferred::default());
             let done = work(&mut redstone, &registry, &mut Live(world));
             if let Some(deferred) = world.remove_resource::<Deferred>() {
-                for (pos, old) in deferred.changes {
-                    redstone.outside_change(pos, old);
+                for (pos, old, late) in deferred.changes {
+                    redstone.outside_change(pos, old, late);
                 }
                 for (pos, power) in deferred.told {
                     redstone.give_out(pos, power);

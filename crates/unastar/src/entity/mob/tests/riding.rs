@@ -11,8 +11,8 @@ use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::{GroupChange, apply_pending_definitions, queue_group_change};
 use crate::entity::mob::components::riding::{PlayerSteeredGoal, RidersDue, Seat};
 use crate::entity::mob::components::{
-    HurtByTargetGoal, NearestAttackableTargetGoal, RandomLookAroundGoal, RandomStrollGoal,
-    RideableConfig,
+    FindMountGoal, HurtByTargetGoal, NearestAttackableTargetGoal, RandomLookAroundGoal,
+    RandomStrollGoal, RideableConfig,
 };
 use crate::entity::mob::environment::exposure::Freezing;
 use crate::entity::mob::gear::MobEquipment;
@@ -172,6 +172,27 @@ fn baby_jockeys_find_a_mount() {
         a.ticks(20);
         assert_seated(&mut a, rider, chicken);
     }
+}
+
+/// `behavior.find_mount` of a zombie villager: its spawn event adds a trade after the
+/// child and the jockey, whose families take the place of the child's, and no mount
+/// takes them.
+#[test]
+fn a_zombie_villager_with_a_trade_finds_no_mount() {
+    let mut a = floor(8, Difficulty::Normal, GameMode::Creative);
+    let chicken = a.adult(CHICKEN, DVec3::new(6.5, SURFACE, 4.5));
+    let rider = a.adult(
+        "minecraft:zombie_villager_v2",
+        DVec3::new(4.5, SURFACE, 4.5),
+    );
+    for group in ["baby", "jockey", "farmer"] {
+        add_group(&mut a, rider, group);
+    }
+    a.ticks(1);
+    assert!(a.world().get::<FindMountGoal>(rider).is_some());
+    a.ticks(430);
+    assert_eq!(mount_of(a.world(), rider), None);
+    assert!(riders_of(a.world(), chicken).is_empty());
 }
 
 #[test]

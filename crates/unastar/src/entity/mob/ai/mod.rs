@@ -94,7 +94,7 @@ mod timer_flags;
 pub(crate) mod transport;
 mod turns;
 mod village_walks;
-mod villager;
+pub(in crate::entity::mob) mod villager;
 pub(crate) mod warden;
 
 pub(crate) use self::control::wrap_degrees;
@@ -844,9 +844,11 @@ fn think(
     }
 
     if let Some(flight) = vex_flight {
+        let mut head_yaw = rotation.head_yaw;
+        look.tick(feet + DVec3::Y * body.height, flight.yaw, &mut head_yaw);
         return Some(Output {
             yaw: flight.yaw,
-            head_yaw: flight.yaw,
+            head_yaw,
             velocity: flight.velocity,
             swimming: false,
             effects,

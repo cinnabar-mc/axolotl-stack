@@ -699,6 +699,24 @@ mod tests {
         BlockRegistry::vanilla()
     }
 
+    /// Until 2026-12-25 what a player crafted held the item's default user data as bytes.
+    /// Saved like that, by a player, a container or as an item on the ground, it is one
+    /// with its like again once it is read.
+    #[test]
+    fn default_user_data_that_was_saved_is_none_again() {
+        for (item, length) in [("minecraft:oak_planks", 10), ("minecraft:shield", 18)] {
+            let plain = stack(item, 4);
+            let crafted = plain.clone().with_raw_nbt(Some(vec![0; length].into()));
+            assert_ne!(crafted, plain);
+            let kept = item_from_nbt(&item_to_nbt(&crafted), &VANILLA, blocks()).unwrap();
+            assert_eq!(kept.nbt(), None, "{item} in a container");
+            let stored = crate::storage::StoredItemStack::from(&crafted);
+            let carried = stored.restore(&VANILLA).unwrap();
+            assert_eq!(carried.nbt(), None, "{item} of a player");
+            assert!(carried.same_kind(&plain) && kept.same_kind(&plain));
+        }
+    }
+
     #[test]
     fn chest_items_round_trip_with_slots_pair_and_unknown_keys() {
         let mut chest = BlockContainer::new(ContainerKind::Chest, IVec3::new(4, 70, -9));

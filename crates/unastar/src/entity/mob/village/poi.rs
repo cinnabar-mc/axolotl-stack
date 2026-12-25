@@ -19,7 +19,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 use glam::IVec3;
 
-use super::settlement::{VillageId, Villages};
+use super::settlement::{VillageId, Villages, unloading};
 use crate::ecs::resources::TickCounter;
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
@@ -128,6 +128,7 @@ fn hold(
         }
     }
     let (old, new) = (before.places(), after.places());
+    let unloaded = unloading(world, mob).is_some();
     let mut villages = world.get_resource_mut::<Villages>()?;
     let mut founded = None;
     for place in new
@@ -145,7 +146,7 @@ fn hold(
         .filter(|place| !new.contains(place))
         .flatten()
     {
-        villages.release(place);
+        villages.release(place, unloaded);
     }
     founded
 }

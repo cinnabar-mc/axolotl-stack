@@ -358,9 +358,10 @@ What `feat/blocks-rest` built after public references; every scene settles the `
 - **Do:** hold, wear, take off and break each piece of armour and the off hand; change skins (small, 512, with a persona, twice in a second); an emote with and without its id, a list of 100; `RequestAbility` for flying in
   survival, creative and spectator; `RequestPermissions` by a member and by an operator; the settings screen's difficulty and game mode by both; 60 swings, chats and emotes in one second; a chat of 512 and 10,000 characters; a visitor with a door, a chest, a cow, an egg, a
   bottle and an item on the ground; an adventure player with and without `can_destroy`. The first player sneaks, is invisible, wears a pumpkin, is in another dimension: the locator bar. A second login of the same account (D10).
+  Deaths with a `/spawnpoint` and a bed's point whose block holds a slab, a carpet, a fence, water and lava, and with the bed gone (`Respawn`, `Text` and `MovePlayer` in their order); each of the two respawn requests alone, and both the other way round.
   What earns an achievement, in a survival world made without cheats: open the inventory, mine a log, craft a table and a pickaxe, smelt iron, kill a cow and a zombie, sleep, enter the Nether: every `AwardAchievement` and `LegacyTelemetryEvent` with its content and to whom it goes.
 - **Record:** what each of the other two is sent, in which tick; the result sent back to the sender.
-- **Settles:** the player rows of `protocol`, `player.abilities_permissions`, `player.game_modes`; tells which of our limits an honest client could ever meet.
+- **Settles:** the player rows of `protocol`, `player.death_respawn`, `player.abilities_permissions`, `player.game_modes`; tells which of our limits an honest client could ever meet.
 - **Client:** **lacks** orders for `PlayerSkin`, `Emote`, `EmoteList`, `RequestAbility`, `RequestPermissions`, `SetDifficulty`, `SetPlayerGameType`, `NpcRequest`, `ActorEvent`. One order that sends any packet from JSON
   would cover them all, and most of B7.
 
@@ -375,7 +376,8 @@ What `feat/blocks-rest` built after public references; every scene settles the `
   a flower pot, a jukebox, a composter (1,000 of each item class) and a bell from each side. A chest in motion and TNT (D21). Chest boats and minecarts beside hoppers and droppers.
   A furnace that smelted 20 glass into a hopper, and one with 20 glass in its output, broken by hand, by TNT and by `/setblock`: the orbs.
 - **Record:** containers each tick, `BlockEvent`, sounds, `LevelEvent`, items on the ground.
-- **Settles:** shulker boxes, copper chests, brewing, dispensers, droppers, crafters.
+- **Seeded chests:** a pack of our own with small loot tables, each in a chest with `LootTableSeed` 1 to 64, -1 and 0, set by a structure file and opened once: 100 items of weight 1 (the first draws show the generator); 1 to 27 rolls of one item that stacks to 1 (the order of the slots); a stack of 2, 16 and 64 (how it is split); then one table for each function and condition, two pools, and a table in a table. Last the vanilla `simple_dungeon`, `end_city_treasure` and `bastion_other` with seeds that stand in our world recordings. Every slot with item, count and user data.
+- **Settles:** the seeded containers of `crafting.loot_tables`; shulker boxes, copper chests, brewing, dispensers, droppers, crafters.
 - **Client:** clicks yes; taking an item out of an open brewing stand needs the general stack request of I3.
 
 ### M8. Monsters with a plan
@@ -467,6 +469,12 @@ What `feat/blocks-rest` built after public references; every scene settles the `
   in all rotations and mirrors, with a cow and a chest, integrity 50 with a seed twice; `/damage` in each piece of armour is measured, `/kill` on a player and a mob with Protection IV, Resistance V and absorption is not; `/mobevent`, `/changesetting`, `/save hold`, `query`
   and `resume` before the hold's save is done; `/gamemode default Alice`, a changed default, a rejoin; `permission set` of a signed-in player; five players without a spawn point after `/setworldspawn` with `spawnradius` 10; `/dialogue` on an
   NPC out of range.
+  - `/gametest create demo:room 5 5 5` with and without a creator name.
+  - `/changesetting allow-cheats false` from the console, then `/give` and `/list` as Alice; `/changesetting difficulty peaceful` with a zombie beside her: does it go, and does a new client hear of the difficulty?
+  - `/summon evocation_fang` with a pig on it, and `/summon elder_guardian_ghost`: what each does and when it is gone.
+  - `/structure load` of a tower `layer_by_layer` and `block_by_block` over 5 seconds, with a chest, a torch on a wall and a cow in it: which block comes when; one into chunks nobody loads, with `/tickingarea` there afterwards and with a restart before; a fence into water with `waterlogged` true and false.
+  - `/loot give Alice loot` of a table with an explorer map in a flat world.
+  - A ticking area over new chunks of a natural world, nobody within 200 blocks, a restart, then a visit: are the mobs of world generation there?
 - **Record:** `CommandOutput` with keys and parameters, blocks, the player's packets.
 - **Settles:** the provisional texts of `commands`, and 16 `partial` commands.
 - **Client:** can do it, but for the signed-in player, which needs an online server.
@@ -512,7 +520,13 @@ What `feat/blocks-rest` built after public references; every scene settles the `
   Cats: 4, 8, 20 and 24 owned beds, how many come, where and how often, with a tamed one in the village; a black cat at midnight. A tamed cat 5 and 14 blocks from its sleeping owner: its place, flags and yaw, through a skipped night and an owner that gets up early, 30 mornings for the present. A villager without work for a day; a librarian with a bookshelf 2 and 4 blocks away; one in the open at dusk and in rain; two children for a day; a golem's night among three places; a fox 20 blocks outside a village at night: positions each tick. Which sound each job site makes at work. Two villages that grow until their bounds meet, and the `VILLAGE` records then. A cure with traders 8, 16, 32 and 64 blocks away: their `UpdateTrade`. A villager's way across grass beside a path, and over or round one block.
 - **Record:** entities each tick, `UpdateTrade`, the village records.
 - **Do too:** a wandering trader (`minecraft:scheduled`) whose first llama a player tamed by riding it on its lead and gave a chest with 10 stone, the second as it came; `minecraft:start_despawn`, the player 30 blocks away: is the tamed one still there, on a lead or off it, does its chest or a lead drop; then the player 60 blocks away.
-- **Settles:** `villager_v2`, `iron_golem`, `mobs.villages`, `crafting.trading`; M8 of the technical list.
+- **Raid records:** `raid_restart` with a `between` and an `after` hook that print every record whose key begins with `VILLAGE_`, key and all, through `le_nbt.flat` (which names the tag types; `village_life.villages` drops both): the server stopped while the first wave gathers, during wave 2 and 100 ticks after the victory. The same hook for a village with a golem
+  it made, a cat and a claimed bell: in which list each is, and what the bell's instance holds.
+- **Standings over time:** `village_players` with 13,000 ticks instead of 6,200, and once after `/time add` past the village's `BDTime` (12,000 ticks after it began): do they fade then, by how much, and what do `BDTime` and `GDTime` hold afterwards.
+- **Sent by the world:** a world whose `schedulerWT` is written with a tick just ahead and 3 days, 40 times over: how often a trader comes, where, and what the record holds after each look; again with nobody online. A world older than 100 minutes (`currentTick` 130,000): when a patrol comes, how many it has, how it moves in its first five minutes, and whether one comes on Peaceful.
+- **Around them:** an evoker behind a closed door; a vex in water, on a ladder and beside a player it does not fight (its head); an evoker's vex saved and loaded (whose it is in its record); a golem and its poppy (the actor events); a cat and a fish (how often `tempt` is heard); an outpost and a swamp hut at night for 20 minutes: what spawns, where, in which
+  groups; zombie villager children with `find_mount` beside a chicken.
+- **Settles:** `villager_v2`, `iron_golem`, `mobs.villages`, `mobs.raids`, `mobs.patrols_and_phantoms`, `crafting.trading`, evokers, vexes and outposts; M8 of the technical list.
 - **Client:** watches and hits; taking a trade needs the stack request of I3.
 
 ### M11. Minecarts and armor stands
@@ -526,7 +540,7 @@ What `feat/blocks-rest` built after public references; every scene settles the `
 ### I1. Thrown things
 
 - **Do:** a lingering cloud with a cow, a player and an undead beside, inside, above; six bottles; with Instant Health; with no effect. Pearls against a wall, a ceiling, into a hole one high. Wind charges at the feet, at a wall, near doors, buttons, candles, bells, a flying creative player; a fall afterwards from 5, 10 and 20 blocks. Rockets of flight 1 to 3, 200 each; with stars beside a
-  cow at 1 to 6 blocks; under a roof; two in a glide. Eyes of ender, 100: way, life, shattering. Bows with every enchantment at three draws; tipped arrows on a player. Fishing: 200 casts with Lure 0 to III, under a roof, in rain; a bite's length; a hook in a cow, an item, a player, four and ten blocks deep, 30 to 40 blocks away, its owner asleep, changing the held item.
+  cow at 1 to 6 blocks; under a roof; two in a glide. Eyes of ender, 100: way, life, shattering. Bows with every enchantment at three draws; tipped arrows on a player. Fishing: 200 casts with Lure 0 to III, under a roof, in rain; a bite's length; a hook in a cow, an item, a player, four and ten blocks deep, 30 to 40 blocks away, its owner asleep, changing the held item; the hook's exact height in every tick for 200 ticks after it lands, in still water one, two and three deep and in flowing water, without its movement thresholds (the scripted world reads it), and the angler's flags in the ticks around a cast.
   Each projectile at a chorus flower, a decorated pot with sherds and a dripstone (tridents at three draws), by a survival, an adventure and no player, with `projectilesCanBreakBlocks` and `mobGriefing` on and off: what breaks, what drops, where the arrow ends.
 - **Set up, client:** `script.py` as in `throwables*.txt` and `fishing_fixture.py`: can do it.
   Each cart and a boat pushed into a cactus, a lit campfire and onto magma for 200 ticks: whether it is hurt or breaks (here none of them does anything to a vehicle).
@@ -587,7 +601,8 @@ What `feat/blocks-rest` built after public references; every scene settles the `
   ominous key on the wrong vault.
 - **Record:** `vault_state` tick by tick with the player's place, `BlockActorData`, sounds, what comes out.
 - **And:** beat the trial spawner alone and with a second player, watching `trial_spawner_state`, every mob with its tick and place, `BlockActorData`, what comes out and when it starts again. Stop the server before the first player comes, in the middle of a fight, while it pays and while it rests, and read each spawner's saved block actor: every tag with its name and type.
-- **Settles:** from where and how fast a vault wakes and sleeps (`block_update/vault.rs`: 4 and 4.5 blocks, once a second), what keys do, and under which names BDS keeps a trial spawner's mob, players and rest (`block_update/trial_spawner.rs` leaves such a record alone).
+- **Omens:** a player with Bad Omen I and III, and one with Trial Omen, comes to a spawner that waits, fights with two mobs out, rests, and is ominous already: `ominous`, the effect with its time, the mobs that were there, `MobEffect`, `LevelSoundEvent`, and what it is after the next rest.
+- **Settles:** from where and how fast a vault wakes and sleeps (`block_update/vault.rs`: 4 and 4.5 blocks, once a second), what keys do, and under which names BDS keeps a trial spawner's mob, players and rest (`block_update/trial_spawner.rs` leaves such a record alone); the omens of `player.status_effects`.
 - **Client:** can do it.
 
 ### B12. Shelves
@@ -654,8 +669,10 @@ What `feat/blocks-rest` built after public references; every scene settles the `
   3. `packs-version`: the world lists 1.0.0 of a resource pack that is 1.1.0, and 9.0.0 of a behaviour pack that is 1.0.0.
   4. `packs-seed-hello`, `-glacier`, `-large`: `RandomSeed` in `level.dat`.
   5. `packs-idle`: seven players, each with one kind of activity, and a timeout of a minute.
+  6. Without packs, one start each: `allow-cheats=false` (an operator's `/give`, `/list` and `/kick`, a command block with `/say`), `chat-restriction=Dropped` and `=Disabled` (chat, `/me`, `/tell` and `/say` of an operator and of a member),
+     `force-gamemode=true` (a rejoin after `/gamemode`), `allow-player-joining=false` (the packet the client gets).
 - **Record:** the captures, `bds.log`, `phases.json` and `level.dat` of the output folder.
-- **Settles:** the provisional texts of `systems:platform.addons`, `platform.resource_packs` and three of `platform.server_config`.
+- **Settles:** the provisional texts of `systems:platform.addons`, `platform.resource_packs` and those of `platform.server_config`.
 - **Not in the scenes:** the same pack in two folders, files whose name starts with a dot, and a key that is in `server.properties` twice. They are cheap by hand.
 - **Client:** can do it: every order is one it has.
 
@@ -702,7 +719,7 @@ finish line: every line of the technical list `measured`.
 
 | Session | Questions | Scenes | Harness |
 |---|---|---|---|
-| X1 Redstone | R2, R3, R4, R6, R7, R8 | Pistons with containers, 12 and 13 blocks on slime and honey, pulses of 1 to 4 ticks; observers on portals, water, crops, cauldrons, note blocks; every position beside and above a piston, powered one at a time; a comparator behind every container and block with a level; water, rails, torches and beds pushed; the order of the chunks in a tick with a player and a ticking area at once (sand let go in both in one tick, 200 times: one random order or one after the other); a piston whose move ends in the tick a hopper beside it takes from what it lands, 200 times: always first or in the random order; powered TNT and a powered dropper that another block takes the place of in the tick between | script pack; no client |
+| X1 Redstone | R2, R3, R4, R6, R7, R8 | Pistons with containers, 12 and 13 blocks on slime and honey, pulses of 1 to 4 ticks; observers on portals, water, crops, cauldrons, note blocks; every position beside and above a piston, powered one at a time; a comparator behind every container and block with a level; water, rails, torches and beds pushed; the order of the chunks in a tick with a player and a ticking area at once (sand let go in both in one tick, 200 times: one random order or one after the other); a piston whose move ends in the tick a hopper beside it takes from what it lands, 200 times: always first or in the random order; powered TNT and a powered dropper that another block takes the place of in the tick between; an impulse block powered by a lever, and one by a repeater, delays 0 and 4, in the turn of its chunk: does it see the random tick, sand, coral, hopper and lamp of its own chunk and tick (the instruments of `order`, with impulse and chain blocks for the repeating ones), and in the tick of the power or a later one; eight repeating blocks of one chunk due in one tick, set in another order than their positions, 100 ticks and after a reload: who runs first; a chain over a chunk border, forward and back: at once, or in the turn of the next chunk; a ring of repeaters and a clock of observers over a restart, tick by tick; a circuit half in a chunk that is not loaded; the columns a client is sent at radius 4 to 12 (one client, ten joins each) | script pack; no client |
 | X2 Portals | T1 to T4, T8, T9, T11 to T13, P5 | What #168 left of Q7: riders, leads, sitting pets, a crowd of 30, health, effects, name, speed and owner afterwards; each projectile through a Nether portal, an End portal and a gateway; portals of 2 x 3 and 21 x 21 at `randomtickspeed` 1 and 1000 per difficulty; how long an arrival keeps chunks loaded; sand, a dragon egg and concrete powder into an End portal; beds and anchors in each dimension, two players dead at once on an anchor of one charge and one that leaves while dead, with `respawnblocksexplode` on and off; a player's bucket, cauldron and broken ice in the Nether; `is_brightness` and `is_daytime` of a mob in each; spawns in a fortress | `dimensions.py travellers` and the script pack |
 | X7 The End's doors | - | A ring of twelve frames with one, then two, turned away, and one filled last from each side; a frame of an open ring taken away by a player in creative, by `/setblock` and by TNT; a boat with a cow, a ridden pig and a minecart into an End portal and into a gateway; a cow, an item and a minecart into the exit portal; the way home with a bed, with a bed that is gone and with an anchor as the spawn point; the player killed, or walking out of the portal, while the credits run; two cows and five items into one gateway in one tick; arrows, snowballs and tridents at a gateway's side; a cow at the edge of a portal and of a gateway, with its box in and its feet out; the first gateway used, left for a minute and used again on ground that slopes, for the block its exit moves by; a gateway set by a command; a chest with items where the next platform, and where the way back's frame, will be | `dimensions.py end` and `gateway` |
 | X8 Eyes of ender | - | At seed 12345, thrown 1,000, 200, 20 and 5 blocks from a stronghold: `AddActor` and every move, when it ends, how many of 100 shatter, with what event and sound; in the Nether, the End and a flat world | one client |

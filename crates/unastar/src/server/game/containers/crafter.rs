@@ -12,7 +12,8 @@
 //! reads how many slots are filled or off ([`signal`]); four ticks after power
 //! reached it, a crafter crafts what the crafting table would make of its
 //! slots and puts it into the container in front, or throws out what does not
-//! fit ([`craft`]).
+//! fit ([`craft`]), repairs, fireworks and copies too: a book or banner that is
+//! copied stays in its slot, as it does in a player's grid.
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
@@ -24,6 +25,7 @@ use zuri_nbt::err::{NBTError, WriteError};
 use zuri_nbt::writer::Writer;
 
 use super::super::client_packets::limits;
+use super::super::inventory::stations::StationRules;
 use super::super::types::{BlockRegistryResource, CraftingExecutorResource};
 use super::super::utility::reaches;
 use super::dispenser::{Shot, feed, smoke, throw_out};
@@ -216,12 +218,22 @@ pub(super) fn craft(world: &mut World, pos: IVec3) {
     else {
         return;
     };
-    let Some(made) = executor.craft(cells) else {
+    let fixed = executor.craft(cells).map(|made| {
+        let filled = (0..SLOTS).filter(|slot| !cells[*slot].is_empty());
+        (made, filled.collect::<Vec<_>>())
+    });
+    let crafted = fixed.or_else(|| {
+        let repairs = &world.get_resource::<StationRules>()?.repairs;
+        let mut specials = executor.specials();
+        let made = specials.find_map(|special| special.make(&cells, 1, repairs))?;
+        Some((vec![made.output], made.used))
+    });
+    let Some((made, used)) = crafted else {
         play_level_sound(world, None, centre(pos), FAIL_SOUND, -1);
         return;
     };
-    for slot in 0..SLOTS {
-        if let Some(used) = slots.item(slot).filter(|used| !used.is_empty()).cloned() {
+    for slot in used {
+        if let Some(used) = slots.item(slot).cloned() {
             let _ = slots.set_item(slot, used.grow(-1).into_slot());
         }
     }

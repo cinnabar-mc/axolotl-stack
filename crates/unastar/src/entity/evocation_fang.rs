@@ -101,6 +101,19 @@ pub fn spawn_fang(
     fang
 }
 
+/// Ticks a summoned fang stays, as long as an evoker's. Provisional: what one does on
+/// BDS was not recorded, only that it says it has no end (-1).
+const SUMMONED_LIFE: u64 = 22;
+
+/// `/summon`: a fang nobody raised.
+pub(crate) fn summon_fang(world: &mut World, position: DVec3, yaw: f32) -> Entity {
+    let fang = spawn_fang(world, None, position, yaw, SUMMONED_LIFE);
+    if let Some(mut metadata) = world.get_mut::<EntityMetadata>(fang) {
+        metadata.set_int(ids::DATA_LIFETIME_TICKS, -1);
+    }
+    fang
+}
+
 /// The actor data of a fang (see the module docs).
 fn metadata(owner: Option<i64>, life_ticks: u64) -> EntityMetadata {
     let mut metadata = EntityMetadata::actor_base();

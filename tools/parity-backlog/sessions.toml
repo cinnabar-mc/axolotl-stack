@@ -63,7 +63,7 @@ ask = ["^blocks:minecraft:(un)?powered_comparator \\|", "^blocks:minecraft:(deny
 id = "B13"
 title = "Vaults"
 work = 1
-ask = ["^blocks:minecraft:trial_spawner \\|", "^blocks:minecraft:vault \\|"]
+ask = ["^blocks:minecraft:trial_spawner \\|", "^blocks:minecraft:vault \\|", "^systems:player\\.status_effects .*Trial Omen"]
 
 [[session]]
 id = "B12"
@@ -324,7 +324,7 @@ recheck = ["^items:.*/repairable$"]
 id = "C1"
 title = "Commands that were never asked"
 work = 1
-ask = ["^commands:"]
+ask = ["^commands:", "^systems:world\\.structure_blocks \\|"]
 recheck = ["^commands:"]
 gaps = ["^commands:.*not (measured|captured)"]
 
@@ -344,7 +344,7 @@ gaps = ["^protocol:(BookEdit|SetScoreboardIdentity)Packet"]
 id = "K1"
 title = "Packs and server.properties"
 work = 1
-ask = ["^systems:platform\\.(addons|resource_packs) \\|", "^systems:platform\\.server_config \\| .*(level-seed|player-idle-timeout|key that is there twice)"]
+ask = ["^systems:platform\\.(addons|resource_packs) \\|", "^systems:platform\\.server_config \\| .*(level-seed|player-idle-timeout|key that is there twice|allow-cheats|chat-restriction|allow-player-joining)"]
 
 [[session]]
 id = "P1"
@@ -386,7 +386,7 @@ ask = [
 id = "X1"
 title = "Redstone, and the order of a tick"
 work = 2
-ask = ["^systems:world\\.chunk_ticking \\| (with players and ticking areas at once|the moves of pistons that end|what the circuit decided)"]
+ask = ["^systems:world\\.chunk_ticking \\| (with players and ticking areas at once|the moves of pistons that end|what the circuit decided|a view cuts its corners)", "^systems:world\\.redstone \\|", "^blocks:minecraft:\\w*command_block \\| (an impulse block runs in the turn|a chain runs at once behind|of the blocks of a chunk that are due)"]
 
 [[session]]
 id = "X2"

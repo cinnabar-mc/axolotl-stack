@@ -162,6 +162,10 @@ pub async fn accept_join_sequence(
             return Err(JoinError::SavedPlayerData(error));
         }
     };
+    let house = config.server_config().house;
+    if let Some(saved) = &mut saved_data {
+        saved.game_mode = house.game_mode(saved.game_mode);
+    }
     let world_spawn = world.state.world_spawn();
     let JoinPlace {
         dimension,
@@ -238,6 +242,7 @@ pub async fn accept_join_sequence(
     // The clock, difficulty and game rules as they are now, not as the
     // template was built at startup.
     world.state.apply(&mut join_params.start_game);
+    house.announce(&mut join_params.start_game);
     // The player's game mode travels in StartGame only: BDS sends no
     // SetPlayerGameType during the join.
     // Their own, then the default an operator chose, then the configured one.

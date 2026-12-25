@@ -171,6 +171,7 @@ pub fn run(ctx: &mut CommandContext<'_>, args: CloneArgs) -> CommandResult {
             && pos.cmple(max).all()
             && block_at(world, (pos.x, pos.y, pos.z)).is_some_and(&keeps)
     };
+    crate::server::game::containers::settle_furnaces(ctx.world, min, max);
     let mut actors = block_actors::in_box(ctx.world, min, max);
     actors.retain(|(pos, _)| kept_at(ctx.world, *pos));
     let sources: Vec<IVec3> = actors.iter().map(|(pos, _)| *pos).collect();
@@ -434,6 +435,44 @@ mod tests {
         assert!(h.run(op, "/clone 2 63 2 2 63 2 5 63 5").is_success());
         assert_eq!(first_slot(&mut h, IVec3::new(5, 63, 5)), None);
         assert_eq!(drops(&mut h), []);
+    }
+
+    /// A burning furnace is copied as it is now, not as it was saved last.
+    #[test]
+    fn a_burning_furnace_is_cloned_as_it_burns() {
+        use crate::command::{CommandSource, execute};
+        use crate::server::game::block_actors;
+        use crate::server::game::capture_replay::{FEET, Replay};
+        let mut h = Replay::new();
+        let from = FEET.floor().as_ivec3() + IVec3::new(2, 0, 0);
+        let to = from + IVec3::Z * 2;
+        let console = |h: &mut Replay, line: String| {
+            let answer = execute(h.world(), CommandSource::server(), &line);
+            assert!(answer.is_success(), "{line}: {answer:?}");
+        };
+        let at = |pos: IVec3| format!("{} {} {}", pos.x, pos.y, pos.z);
+        let here = at(from);
+        console(&mut h, format!("setblock {here} furnace"));
+        for (slot, item) in [(0, "raw_iron"), (1, "coal")] {
+            console(
+                &mut h,
+                format!("replaceitem block {here} slot.container {slot} {item}"),
+            );
+        }
+        for _ in 0..37 {
+            h.tick();
+        }
+        console(&mut h, format!("clone {here} {here} {}", at(to)));
+        let cooked = |h: &mut Replay| {
+            [from, to].map(|pos| {
+                let furnace = block_actors::read(h.world(), pos).expect("a furnace");
+                format!("{:?}", furnace.0.get("CookTime"))
+            })
+        };
+        let [ours, copy] = cooked(&mut h);
+        assert_eq!(ours, copy);
+        let lines = ["0", "1", "2"].map(|ticks| format!("Short({ticks})"));
+        assert!(!lines.iter().any(|line| copy.contains(line)), "{copy}");
     }
 
     /// The clients hear of a cloned chest's actor after its block, as BDS

@@ -79,6 +79,14 @@ const WORK_SOUNDS: [(&str, &str); 11] = [
     ("toolsmith", "block.smithing_table.use"),
     ("weaponsmith", "block.grindstone.use"),
 ];
+/// What is heard of `profession` at work.
+pub fn work_sound(profession: &str) -> Option<&'static str> {
+    let mut sounds = WORK_SOUNDS.iter();
+    sounds
+        .find(|(name, _)| *name == profession)
+        .map(|(_, sound)| *sound)
+}
+
 /// Ticks a villager waits for the bed it lay down in to be its own.
 const LIE_DOWN_TICKS: u32 = 3;
 

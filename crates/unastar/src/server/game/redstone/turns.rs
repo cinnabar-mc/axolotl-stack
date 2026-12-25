@@ -55,9 +55,10 @@ impl Act {
         }
     }
 
-    fn carry_out(self, world: &mut (impl Circuit + ?Sized)) {
+    /// Whether it changed the block.
+    fn carry_out(self, world: &mut (impl Circuit + ?Sized)) -> bool {
         let Some(there) = world.block_at(self.pos()) else {
-            return;
+            return false;
         };
         match self {
             // Something else came there since: there is nothing to change.
@@ -65,12 +66,14 @@ impl Act {
                 if there == old {
                     world.write(pos, new);
                 }
+                return there == old;
             }
             Self::PrimeTnt { pos, old, air } => {
                 if there == old {
                     world.write(pos, air);
                     world.prime_tnt(pos);
                 }
+                return there == old;
             }
             Self::Effect { pos, on, what } => match what {
                 // These follow a state the update wrote. Without it the next one
@@ -86,6 +89,7 @@ impl Act {
                 Effect::OperatorBlock(powered) => world.operator_block(pos, powered),
             },
         }
+        false
     }
 }
 
@@ -281,7 +285,7 @@ impl<T> ByChunk<T> {
 #[derive(Debug, Default)]
 pub(super) struct Turn {
     work: ByChunk<Work>,
-    changed: Vec<(IVec3, u64)>,
+    changed: Vec<(IVec3, u64, u8)>,
 }
 
 impl Redstone {
@@ -390,7 +394,7 @@ impl Redstone {
         let now = self.now;
         for pos in written {
             self.written.push(pos);
-            self.track(world, table, pos, now);
+            self.track(world, table, pos, now, world.late_watchers(pos));
             // An observer a piston set down pulses at once.
             if let Some(state) = world.block_at(pos)
                 && let Kind::Observer { powered: true, .. } = table.get(state).kind
@@ -447,7 +451,12 @@ impl Redstone {
                 self.write(world, table, pos, next);
                 world.bell(pos);
             }
-            (Work::Act(act), _) => act.carry_out(world),
+            (Work::Act(act), _) => {
+                if act.carry_out(world) {
+                    let (pos, late) = (act.pos(), world.late_watchers(act.pos()));
+                    self.wake_watchers(world, table, pos, self.now, late);
+                }
+            }
             (Work::Pulse(pos, true), Kind::Observer { .. }) => {
                 let on = with_byte(registry, state, "powered_bit", true);
                 self.write(world, table, pos, on);
@@ -491,7 +500,7 @@ impl Redstone {
         self.pistons.put_off(self.now);
         // A burnt-out torch takes the change near it like any other: from the
         // next update on.
-        for (pos, _) in std::mem::take(&mut self.turn.changed) {
+        for (pos, ..) in std::mem::take(&mut self.turn.changed) {
             self.unburn_near(world, &table, pos);
         }
         self.read_containers(world, &table);
@@ -545,7 +554,9 @@ impl Redstone {
             acts: Vec::new(),
         };
         self.now += 1;
+        self.deciding = true;
         self.update(registry, &mut overlay, &table);
+        self.deciding = false;
         self.now -= 1;
         self.pending = pending;
         self.decided.acts = overlay.acts;

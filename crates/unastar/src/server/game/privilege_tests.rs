@@ -44,6 +44,7 @@ use crate::entity::mob::MobKind;
 use crate::entity::player_life::Dead;
 use crate::world::rules::{Difficulty, GameRules};
 
+mod house;
 mod npc;
 
 /// The account the config lists as operator.
@@ -85,11 +86,15 @@ fn join(server: &mut GameServer, session: u64, name: &str, xuid: Option<&str>) -
 /// A server with its operator and a player without rights, both online on
 /// the loaded platform.
 fn server() -> (GameServer, Client, Client) {
+    server_with(ServerConfig::default())
+}
+
+fn server_with(config: ServerConfig) -> (GameServer, Client, Client) {
     let mut server = GameServer::with_config(ServerConfig {
         world: crate::world::WorldConfig::void_spawn_platform(1),
         operators: OWNER.map(str::to_owned).into_iter().collect(),
         protection: crate::protection::Protection::loosest(),
-        ..ServerConfig::default()
+        ..config
     });
     let mut owner = join(&mut server, OWNER_SESSION, "Owner", OWNER);
     let mut mallory = join(&mut server, MALLORY_SESSION, "Mallory", MALLORY);

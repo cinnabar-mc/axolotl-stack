@@ -4,7 +4,7 @@
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
-use jolyne::valentine::actor_flags;
+use jolyne::valentine::{McpePacketData, actor_flags};
 use unastar_data::actor_components::body::ActorDamageCause;
 
 use super::drowned::summon;
@@ -115,6 +115,35 @@ fn fish_tempts_wild_cats_and_ocelots() {
         wait(&mut a, 600, "it comes for the fish", |a| {
             a.feet(shy).distance(player) < 3.0
         });
+    }
+}
+
+/// `tempt_sound`: a wild cat is heard as the fish tempts it, and again after its
+/// `sound_interval` of up to 100 seconds; the ocelot has none.
+#[test]
+fn a_tempted_cat_is_heard() {
+    for (identifier, sounds) in [(CAT, true), (OCELOT, false)] {
+        let mut a = yard(44, GameMode::Survival);
+        let shy = adult(&mut a, identifier, GROUND);
+        let player = GROUND + DVec3::X * 8.0;
+        let heard = |a: &mut Arena| {
+            let packets = a.packets();
+            let tempted = packets.iter().filter(|packet| {
+                matches!(packet, McpePacketData::LevelSoundEventPacket(sound)
+                    if sound.sound_event == "tempt")
+            });
+            tempted.count()
+        };
+        a.ticks(40);
+        assert_eq!(heard(&mut a), 0, "{identifier}: nobody tempts it");
+        a.hold(COD, 1);
+        a.move_player(player);
+        wait(&mut a, 600, "it comes for the fish", |a| {
+            a.feet(shy).distance(player) < 3.0
+        });
+        let first = heard(&mut a);
+        assert_eq!(first > 0, sounds, "{identifier}");
+        assert!(first < 40, "not every tick: {first}");
     }
 }
 

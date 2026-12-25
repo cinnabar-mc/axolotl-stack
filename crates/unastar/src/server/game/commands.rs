@@ -304,6 +304,17 @@ pub(super) fn print_console_notes(world: &mut World) {
     }
 }
 
+/// `player` writes while its chat is restricted: whether that goes no further. It is told,
+/// as BDS's settings file says it is (which text BDS sends is not recorded).
+pub(super) fn refuse_chat(world: &World, player: Entity) -> bool {
+    let muted = crate::server::house_rules::is_muted(world, player);
+    if muted && let Some(session) = world.get::<PlayerSession>(player) {
+        let told = crate::command::output::translation_text("permissions.chatmute", &[]);
+        let _ = session.send(told.into());
+    }
+    muted
+}
+
 fn handle_text(
     entity: Entity,
     pk: &TextPacket,

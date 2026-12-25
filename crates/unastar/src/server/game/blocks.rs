@@ -797,7 +797,10 @@ pub(crate) fn commit_block_event(world: &mut World, event: &ServerEvent) {
         } => {
             if can_mine(world, *entity, *position) && block_at(world, *position) == Some(*block_id)
             {
-                apply_break_block(world, *entity, position.0, position.1, position.2);
+                // Told in this tick: BDS does so before it reads the next inputs.
+                together::together(world, |world| {
+                    apply_break_block(world, *entity, position.0, position.1, position.2);
+                });
             } else {
                 reject_block_event(world, event);
             }

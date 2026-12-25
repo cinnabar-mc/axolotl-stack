@@ -8868,6 +8868,52 @@
     }
    ]
   },
+  "technical_village_children": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "technical/village_children.json",
+     "rows": 4,
+     "sha256": "8523dfea3205484eb483732357aef0521e1619cb10a011f31ef3e71162a73832"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 21698bf782bcff58af67667f2b050a2173511ada",
+   "method": "two villagers without a trade in a pen, 12 loaves each at 100, a village of their own; the ticks at which one more child was there and what every villager carried at 4,000, one entry a session (the first session looked every 200 ticks, the second every 10)",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "village_children-20261225T162222Z",
+     "items": 4
+    }
+   ]
+  },
+  "technical_village_records": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "technical/village_records.json",
+     "rows": 5,
+     "sha256": "74f79b4d7608c354de6bb63a32f1ea70bf3ba69c29e100a00c4e684655d0f6f7"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 67e0edd075b68ca57317e0ed643fd339ec37b5fe",
+   "method": "the INFO, DWELLERS, PLAYERS and POI records of every village in the world BDS saved at the end of three sessions (village_life.py), without the types of their tags and without their keys, which the scripts did not keep",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "village_bounds_0-20261225T144314Z",
+     "items": 2
+    },
+    {
+     "dir": "village_players_0-20261225T152130Z",
+     "items": 1
+    },
+    {
+     "dir": "village_children-20261225T155009Z",
+     "items": 2
+    }
+   ]
+  },
   "technical_village_standings": {
    "bds_version": "1.26.51",
    "files": [
