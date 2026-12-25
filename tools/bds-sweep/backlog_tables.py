@@ -1,6 +1,6 @@
 """Compact tables out of the runs that answer docs/research/verification-backlog.md, with what our own data says.
 
-    python tools/bds-sweep/backlog_tables.py stack-sizes | clicks | block-surroundings | picks | pick-names | breaks | drops-many | holders | creative | living | strolls | looks | pairs | surroundings | mobs | pushed | breath | climbs | handled | meeting | swimmers | swim-acts | natural | structures | village-records | village-children
+    python tools/bds-sweep/backlog_tables.py stack-sizes | clicks | block-surroundings | picks | pick-names | breaks | drops-many | holders | creative | living | strolls | looks | pairs | surroundings | mobs | pushed | breath | climbs | handled | meeting | swimmers | swim-acts | wilds | natural | structures | village-records | village-children
 
 Each command takes the last two runs of its group (`technical.py run GROUP --repeat 2`), stops when they differ
 where nothing is random, writes a file under `crates/unastar-data/data/measured/` with its manifest entry and prints
@@ -809,6 +809,92 @@ def swimmers() -> None:
     print(len(table), 'scenes')
 
 
+def wilds() -> None:
+    """M9: goats, rabbits, foxes, pandas, sniffers, armadillos and cats without a player."""
+    day, night, seats = (runs(name) for name in ('wilds', 'wilds_night', 'cats'))
+    load = lambda paths: [json.loads(path.read_text(encoding='utf-8')) for path in paths]  # noqa: E731
+    both = load(day)
+
+    def told(what: str, scene: str, source: list[dict] | None = None) -> list[list]:
+        return [[tick, value] for run in source or both for name in run if re.fullmatch(scene, name)
+                for tick, kind, value in run[name]['rows'] if kind == what]
+
+    def each(scene: str, what: str, source: list[dict] | None = None) -> list[list]:
+        return [[[tick, value] for tick, kind, value in run[name]['rows'] if kind == what]
+                for run in source or both for name in run if re.fullmatch(scene, name)]
+
+    jumps = sorted({tuple(value) for _, value in told('jump', r'goat jumps \d')})
+    walls = sorted({name.split(' into ')[1] for name in both[0] if ' into ' in name})
+    horns = {wall: [len(told('item', f'goat rams into {wall}')), sum(value[3] > 4.4 for _, value in told('ram', f'goat rams into {wall}'))] for wall in walls}
+    carrots: dict[str, list] = {}
+    for run in both:
+        for name, case in run.items():
+            if match := re.fullmatch(r'rabbit and carrots (\d) \d', name):
+                bites = [[tick, what, int(re.search(r'growth=(\d)', value)[1])] for tick, what, value in case['rows'] if tick > 3 and 'growth=' in str(value)]
+                carrots.setdefault(match[1], []).append(bites)
+    armadillos: dict[str, list] = {}
+    for run in both:
+        for name, case in run.items():
+            if match := re.fullmatch(r'armadillo and (.*) \d', name):
+                states = [[tick, value] for tick, what, value in case['rows'] if what == 'state' and tick > 3 and 'peeking' not in value]
+                # One that peeked shuts again: only its first time counts.
+                first: dict[str, int] = {}
+                for tick, value in states:
+                    first.setdefault(value, tick)
+                armadillos.setdefault(match[1], []).append(first)
+    for name, seen in armadillos.items():
+        if any(one != seen[0] for one in seen):
+            raise SystemExit(f'{name}: {seen}')
+    rolls = Counter()
+    for ups in each(r'panda cub, .*', 'cub'):
+        hops = [tick for tick, (_, up) in ups if up == 0.27]
+        start = None
+        for tick in hops:
+            if start is None or tick - start > 40:
+                start = tick
+                rolls[()] += 1
+            rolls[tick - start] += 1
+    hop = lambda scene: Counter(tuple(value[1:4]) for _, value in told('hop', scene))  # noqa: E731
+    table = {
+        'jumps': [list(jump) for jump in jumps],
+        'horns': horns,
+        'rams past a pig': Counter(value[0] for _, value in told('hurt', r'goat rams past a pig \d') if value[2] == 'ramAttack'),
+        'hops': {name: [[*way, count] for way, count in hop(scene).most_common()] for name, scene in (('alone', r'rabbit alone \d'), ('from a wolf', r'rabbit and wolf \d'))},
+        'carrots': carrots,
+        'armadillos': {name: seen[0] for name, seen in armadillos.items()},
+        'fox asleep': {roof: [[tick for tick, asleep in run if asleep] for run in each(f'fox by day under {roof} \\d', 'asleep')] for roof in ('a roof', 'half a roof', 'no roof')},
+        'rolls': {'rolls': rolls.pop(()), 'hops after': {str(after): count for after, count in sorted(rolls.items())}},
+        'snacks': {food: [[tick for tick, _ in run[1:]] for run in each(f'panda and {food} \\d', 'left')] for food in ('bamboo', 'cake', 'wheat')},
+        'digs': [[tick, *value[:1]] for tick, value in told('item', r'sniffer digs \d')],
+        'chickens': [[value[0] for _, value in run] for run in each(r'fox and chicken, .*', 'hurt', load(night))],
+        'berries': {str(growth): [[value[0] for _, value in run] for run in each(f'fox and berries {growth} \\d', 'item', load(night))] for growth in (1, 2, 3)},
+        'seats': {seat: seen for seat, seen in cat_seats(load(seats)).items()},
+    }
+    text = '{\n' + ',\n'.join(f' {json.dumps(key)}: {json.dumps(value)}' for key, value in table.items()) + '\n}\n'
+    commit('mobs_wilds', 'mobs/wilds.json', text, sum(len(value) for value in table.values()), [*day, *night, *seats],
+           'M9: walled pens of 14 by 14 without a player (technical.py run wilds, wilds_night, cats); goats rest a second between rams and jumps')
+    print(text[-3000:])
+
+
+def cat_seats(both: list[dict]) -> dict[str, list]:
+    """Of each cat: when it got onto the block and when off it again."""
+    out: dict[str, list] = {}
+    for run in both:
+        for name, case in run.items():
+            seat = re.fullmatch(r'cat and (.*) \d', name)[1]
+            stays, since = [], None
+            for tick, what, value in case['rows']:
+                if what == 'on' and value and value[0] == 4 and since is None:
+                    since = [tick, value[1]]
+                elif what == 'on' and not value and since:
+                    stays.append([since[0], tick - since[0], since[1]])
+                    since = None
+            if since:
+                stays.append([since[0], None, since[1]])
+            out.setdefault(seat, []).append(stays)
+    return out
+
+
 def swim_acts() -> None:
     """M7: what water mobs do when they are hurt, crowded, dried out or beside their prey."""
     sources = runs('swim_acts')
@@ -1430,4 +1516,4 @@ def handled() -> None:
 
 
 if __name__ == '__main__':
-    {'stack-sizes': stack_sizes, 'creative': creative, 'clicks': clicks, 'block-surroundings': block_surroundings, 'picks': picks, 'pick-names': pick_names, 'breaks': breaks, 'drops-many': drops_many, 'holders': holders, 'living': living, 'strolls': strolls, 'looks': looks, 'pairs': pairs, 'meeting': meeting, 'surroundings': surroundings, 'mobs': mobs, 'pushed': pushed, 'breath': breath, 'climbs': climbs, 'handled': handled, 'swimmers': swimmers, 'swim-acts': swim_acts, 'natural': natural, 'structures': structures, 'village-records': village_records, 'village-children': village_children}[sys.argv[1]]()
+    {'stack-sizes': stack_sizes, 'creative': creative, 'clicks': clicks, 'block-surroundings': block_surroundings, 'picks': picks, 'pick-names': pick_names, 'breaks': breaks, 'drops-many': drops_many, 'holders': holders, 'living': living, 'strolls': strolls, 'looks': looks, 'pairs': pairs, 'meeting': meeting, 'surroundings': surroundings, 'mobs': mobs, 'pushed': pushed, 'breath': breath, 'climbs': climbs, 'handled': handled, 'swimmers': swimmers, 'swim-acts': swim_acts, 'wilds': wilds, 'natural': natural, 'structures': structures, 'village-records': village_records, 'village-children': village_children}[sys.argv[1]]()

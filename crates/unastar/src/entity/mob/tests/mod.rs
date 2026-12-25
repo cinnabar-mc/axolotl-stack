@@ -95,6 +95,7 @@ mod measured_pushes;
 mod measured_strolls;
 mod measured_surroundings;
 mod measured_swims;
+mod measured_wilds;
 mod mob_facets;
 mod nautilus;
 mod nether;

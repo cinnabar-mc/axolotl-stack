@@ -1,14 +1,14 @@
-//! `minecraft:behavior.raid_garden`: a mob walks to a ripe crop and eats it
+//! `minecraft:behavior.raid_garden`: a mob walks to a crop and eats it
 //! (the rabbit and carrots) or picks its berries (the fox).
 //!
-//! With mobGriefing on, the goal looks for the nearest ripe crop of its list
+//! With mobGriefing on, the goal looks for the nearest grown crop of its list
 //! within `search_range` blocks sideways and `search_height` up and down
 //! every [`RAID_SEARCH_TICKS`] to twice that many ticks, the first time within
 //! that many. Within
 //! `goal_radius` of the crop the mob stops and, after `initial_eat_delay`,
 //! bites it every `eat_delay` seconds: a bite takes one growth stage off the
-//! crop, and one at the first stage the crop itself, both with the block's
-//! destroy particles. It eats on until the crop is gone or it has had
+//! crop, with the block's destroy particles. It eats on until the first stage is
+//! left, which it leaves, or it has had
 //! `max_to_eat` bites, which keep it full for `full_delay` seconds.
 //!
 //! A plant with berries is picked as a player picks it. The first berry goes in
@@ -16,8 +16,8 @@
 //! the others drop (Minecraft Wiki). Walk paths go around berry bushes, so a
 //! mob that cannot reach the plant itself walks beside it and then straight in.
 //!
-//! What a bite does and how often the goal looks are provisional (Java
-//! Edition's rabbit); the numbers are the definition's and the published
+//! What a bite does is measured (`data/measured/mobs/wilds.json`: 41 ticks apart, six
+//! at most); how often the goal looks is provisional (Java Edition's rabbit), the numbers are the definition's and the published
 //! defaults.
 
 use bevy_ecs::prelude::*;
@@ -30,7 +30,7 @@ use super::MobBrain;
 use super::carry::griefing;
 use super::goals::GoalContext;
 use crate::entity::mob::components::RaidGardenGoal;
-use crate::entity::mob::components::raid_garden::{GROWTH_STATE, RIPE_GROWTH};
+use crate::entity::mob::components::raid_garden::GROWTH_STATE;
 use crate::entity::mob::constants::{
     LEVEL_EVENT_PARTICLES_DESTROY_BLOCK, RAID_HEAD_TURN, RAID_SEARCH_TICKS,
 };
@@ -101,8 +101,14 @@ fn growth(registry: &BlockRegistry, state: u32) -> Option<i32> {
     }
 }
 
+/// A plant with berries, or a crop past its first stage: BDS 1.26.51's rabbits bite
+/// carrots of every other one, and leave a crop of the first alone.
+fn worth_a_bite(registry: &BlockRegistry, goal: &RaidGardenGoal, state: u32) -> bool {
+    goal.picks(state) || goal.eats(state) && growth(registry, state).is_none_or(|growth| growth > 0)
+}
+
 impl GoalContext<'_> {
-    /// The nearest ripe crop in the goal's search box: for the rabbit 33 x 33
+    /// The nearest crop that is worth a bite in the goal's search box: for the rabbit 33 x 33
     /// blocks in three layers. A layer of a chunk is read only when the
     /// palette of its section lists a crop, so away from a garden a search
     /// reads no blocks.
@@ -133,9 +139,7 @@ impl GoalContext<'_> {
                         for z in min.z.max(cz * 16)..=max.z.min(cz * 16 + 15) {
                             let (lx, ly, lz) = world_to_local_coords(x, y, z);
                             let state = chunk.inner.get_block(lx, ly, lz);
-                            let ripe = goal.picks(state)
-                                || goal.eats(state) && growth(registry, state) == Some(RIPE_GROWTH);
-                            if !ripe {
+                            if !worth_a_bite(registry, goal, state) {
                                 continue;
                             }
                             let pos = IVec3::new(x, y, z);
@@ -230,7 +234,7 @@ impl GoalContext<'_> {
             && self
                 .world
                 .block_at(crop)
-                .is_some_and(|state| goal.eats(state))
+                .is_some_and(|state| worth_a_bite(self.world.registry(), goal, state))
     }
 
     pub(super) fn raid_tick(&mut self) {

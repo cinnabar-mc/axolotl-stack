@@ -12,15 +12,16 @@
 //!    having played `pre_ram_sound` and fired `on_start`;
 //! 3. charges at `ram_speed` along the straight line to where the target
 //!    stands at that moment, hopping blocks it can jump, until its box
-//!    touches the target's (`mob::combat::ram` deals the hit), it runs into
+//!    touches the target's or another mob's (`mob::combat::ram` deals the hit), it runs into
 //!    a wall (which can cost it a horn) or it is [`RAM_OVERRUN`] past that
 //!    spot.
 //!
 //! The flag goes down on the tick after the charge ends, the next cooldown
 //! starts and the mob forgets its target; the goat's `minecraft:attack_cooldown`
 //! keeps it from taking a new one (BDS's goats rammed at most once in 600
-//! ticks, although their ram cooldown is shorter). That a target can step out of the charge's line, and
-//! that other mobs in its way are not hit, is not measured.
+//! ticks, although their ram cooldown is shorter). Whoever is
+//! in the charge's way is hit in the target's place (`data/measured/mobs/wilds.json`).
+//! That a target can step out of its line is not measured.
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
@@ -215,6 +216,15 @@ impl GoalContext<'_> {
             && self.aabb().intersects(&target.aabb)
         {
             self.effects.ram = Some(RamWork::Hit(target.entity));
+            return Phase::Over;
+        }
+        // Whoever stands in the way takes the hit, and the ram is over (measured).
+        let in_the_way = self.nearby.mobs_in(self.aabb());
+        if let Some(mob) = in_the_way
+            .map(|mob| mob.entity)
+            .find(|&mob| mob != self.entity)
+        {
+            self.effects.ram = Some(RamWork::Hit(mob));
             return Phase::Over;
         }
         match self.barrier(direction) {

@@ -18,8 +18,6 @@ use crate::server::game::growth::harvest;
 
 /// The state property that holds a crop's growth stage.
 pub const GROWTH_STATE: &str = "growth";
-/// A crop's last growth stage.
-pub const RIPE_GROWTH: i32 = 7;
 /// The largest search the goal makes, whatever a definition asks for.
 const MAX_SEARCH_RANGE: i32 = 16;
 const MAX_SEARCH_HEIGHT: i32 = 8;

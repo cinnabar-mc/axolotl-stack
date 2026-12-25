@@ -1212,9 +1212,11 @@ pub const HORN_BREAKING_BLOCKS: [&str; 15] = [
 pub const JUMP_TO_BLOCK_TRIES: u32 = 20;
 /// Random spots looked at to find one block to try.
 pub const JUMP_TO_BLOCK_SAMPLES: u32 = 10;
-/// Launch angles, degrees above the horizon. Provisional: Java Edition's
-/// long jump; they give the 24 and 27 ticks BDS 1.26.51's goats flew.
-pub const JUMP_TO_BLOCK_ANGLES: [f64; 4] = [65.0, 70.0, 75.0, 80.0];
+/// Launch angles, degrees above the horizon: 187 and 56 of 243 jumps of BDS
+/// 1.26.51's goats.
+pub const JUMP_TO_BLOCK_ANGLES: [f64; 2] = [70.0, 80.0];
+/// The first tick of a jump lifts the mob by this much more than its speed.
+pub const JUMP_TO_BLOCK_LIFT: f64 = 0.26;
 /// A jump clears its target's height by this much.
 pub const JUMP_TO_BLOCK_CLEARANCE: f64 = 0.1;
 /// The level sounds of a goat's long jump and of a horn breaking off; the
@@ -1782,8 +1784,8 @@ pub const SNEEZE_MOST_STARTLED: usize = 32;
 /// A roll's length: the client turns the panda by `roll_counter / 32`.
 pub const ROLL_TICKS: u32 = 32;
 /// The ticks of a roll it hops, the hop's speed up and the roll's along the
-/// ground (half for a baby); provisional: Java Edition's.
-pub const ROLL_HOP_TICKS: [u32; 4] = [1, 7, 15, 23];
+/// ground (half for a baby). The ticks, the hop and the cub's speed are measured.
+pub const ROLL_HOP_TICKS: [u32; 3] = [1, 16, 24];
 pub const ROLL_HOP: f64 = 0.27;
 pub const ROLL_SPEED: f64 = 0.2;
 /// The digs a sniffer remembers (Minecraft Wiki).

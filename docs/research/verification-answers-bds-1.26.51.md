@@ -205,6 +205,20 @@ Fixture: `crates/unastar-data/data/measured/mobs/pushed.json`, read by `crates/u
 - **Frogs** eat a small slime or magma cube 55 to 78 ticks after it comes; drowned, zombies and husks break a turtle egg 137 ticks after they began.
 - **Not asked**: players beside swimmers, beams at players by difficulty, dolphins with boats and treasure, turtles' homes, breaching.
 
+## M9. Wild animals
+
+`technical.py run wilds | wilds_night | cats --repeat 2`, then `backlog_tables.py wilds` (`mobs/wilds.json`); read by `measured_wilds.rs` and `mob/ai/jump_to_block.rs`. Pens of 14 by 14 side by side, no player; goats rested a second between
+rams and jumps instead of up to five minutes.
+
+- **Goats jump** at 70 degrees (three times in four) or 80, keep their speed sideways, lose 0.08 a tick of the one upwards, and are lifted 0.26 more in the first tick; up to 11 blocks high. Mended (we had four angles and the drag of a walk).
+- **Goats ram** at 1.05 to 1.08 a tick for 2; whoever stands in the way is hit in the target's place. Mended. A horn falls at stone, an oak log, packed ice and the coal, iron, copper and emerald ores (3 or 4 in 9 or 10 rams, two horns a goat), at planks, dirt and cobblestone never, as ours.
+- **Rabbits** hop 0.25 up for 7 ticks or, fleeing, 0.15 for 4, two ticks apart. They bite a carrot of any stage but the first, a stage every 41 ticks, six at most, and leave the first stage. Mended (we ate ripe ones only, and the last bite took the crop).
+- **Foxes** sleep by day under a roof or half a roof, never in the open; a cow beside them wakes them within 20 ticks. At night they pick ripe berries (stage 3) and no others in four tries each, and hit a chicken for 2.
+- **Pandas** hop in ticks 1, 16 and 24 of a roll. Mended. They fetch bamboo and cake, one every 100 to 400 ticks, not wheat.
+- **Sniffers** have dug up one seed 170 to 500 ticks after they caught the scent, torchflower seeds and pitcher pods alike.
+- **Armadillos** roll up from a zombie or a skeleton 7.6 blocks off or 2.4 up, not 8.5 or 3.2; not from spiders, wolves or cows. When it leaves they relax after 4 ticks, open after 56 and are open after 85.
+- **Cats** that were tamed by an event and have no owner sat on nothing in 60 pens of 6,000 ticks. **Not asked**: pets with an owner, whom a player hits, milks, feeds or opens a chest under; armadillos and players; pandas sitting and sneezing (a script cannot see it).
+
 ## K1. Packs and `server.properties`
 
 `player_script.py scripts/packs-*.txt`, then `pack_tables.py` (`packs.json`); read by `registry/addons/tests/measured.rs`, `privilege_tests/house.rs` and `config/properties/tests.rs`.

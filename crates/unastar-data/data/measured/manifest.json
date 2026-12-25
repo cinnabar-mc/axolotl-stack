@@ -7811,6 +7811,45 @@
     }
    ]
   },
+  "mobs_wilds": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "mobs/wilds.json",
+     "rows": 395,
+     "sha256": "753a550e3922a8e9cadb96dfeacef2c6c47f3e7dde97c3d1d3e399f671c4e602"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 731a70794f7204b0ac3a93a6e57042df07301048",
+   "method": "M9: walled pens of 14 by 14 without a player (technical.py run wilds, wilds_night, cats); goats rest a second between rams and jumps",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "wilds-20261225T210337Z",
+     "items": 395
+    },
+    {
+     "dir": "wilds-20261225T210721Z",
+     "items": 395
+    },
+    {
+     "dir": "wilds_night-20261225T211037Z",
+     "items": 395
+    },
+    {
+     "dir": "wilds_night-20261225T211157Z",
+     "items": 395
+    },
+    {
+     "dir": "cats-20261225T211318Z",
+     "items": 395
+    },
+    {
+     "dir": "cats-20261225T211824Z",
+     "items": 395
+    }
+   ]
+  },
   "packs": {
    "bds_version": "1.26.51",
    "files": [
