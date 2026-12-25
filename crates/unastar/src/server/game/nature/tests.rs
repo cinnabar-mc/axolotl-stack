@@ -282,7 +282,13 @@ fn dripstone_fills_a_cauldron_and_grows() {
     hang(&mut h, *AIR, cauldron);
     assert!(!tick_until(&mut h, root, |h| level(h) > 0), "it is dry");
     hang(&mut h, *WATER, cauldron);
+    h.drain();
     assert!(tick_until(&mut h, root, |h| level(h) == 2), "two at a time");
+    let falls = |packet: &jolyne::valentine::McpePacketData| {
+        matches!(packet, jolyne::valentine::McpePacketData::LevelEventPacket(event)
+            if event.event_id == 2028)
+    };
+    assert_eq!(h.drain().iter().filter(|packet| falls(packet)).count(), 1);
     assert!(tick_until(&mut h, root, |h| level(h) == 6));
     hang(&mut h, *LAVA, cauldron);
     assert!(tick_until(&mut h, root, |h| level(h) == 6));

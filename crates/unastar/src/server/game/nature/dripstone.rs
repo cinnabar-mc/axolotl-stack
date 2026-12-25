@@ -11,7 +11,7 @@ use glam::{DVec3, IVec3};
 use rand::Rng;
 
 use super::{block, water_depth};
-use crate::entity::mob::net::sound::play_level_sound;
+use crate::entity::mob::net::sound::{level_event, play_level_sound};
 use crate::entity::systems::BlockSource;
 use crate::registry::block::{BlockEntry, BlockId, LiquidKind, StateValue};
 use crate::server::game::block_update::spikes::{hangs, holds, is_tip};
@@ -25,6 +25,9 @@ const GROW_CHANCE: f64 = 0.011_377_778;
 /// The longest column that drips, and that grows.
 const DRIPS: i32 = 11;
 const GROWS: i32 = 7;
+/// `LevelEvent` of a drop that falls from the tip, as public translators between the
+/// editions send it at the same moment (Geyser). The drops in between are the client's.
+const DRIPS_EVENT: i32 = 2028;
 /// Blocks below the tip in which a cauldron, or the ground, is found.
 const BELOW: i32 = 10;
 /// Levels a full cauldron has, and that a drop of water adds.
@@ -114,6 +117,7 @@ fn drip(world: &mut World, root: IVec3, roll: f64) {
         }
         return;
     }
+    level_event(world, tip.as_dvec3() + 0.5, DRIPS_EVENT, 0);
     fill_cauldron(world, tip, liquid);
 }
 

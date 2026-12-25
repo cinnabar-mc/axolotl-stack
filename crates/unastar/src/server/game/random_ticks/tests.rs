@@ -121,6 +121,37 @@ impl LitTarget for Field {
     }
 }
 
+/// Leaves and farmland beside a chunk that is not loaded wait: a log or water may be in
+/// it. With all of it loaded they decay and dry.
+#[test]
+fn nothing_dies_for_what_is_not_loaded() {
+    struct Edge {
+        blocks: HashMap<IVec3, u32>,
+        /// Nothing is loaded from this x on.
+        ends: i32,
+    }
+    impl BlockSource for Edge {
+        fn block_at(&self, pos: IVec3) -> Option<u32> {
+            let there = self.blocks.get(&pos).copied();
+            (pos.x < self.ends).then(|| there.unwrap_or_else(|| id("minecraft:air")))
+        }
+        fn registry(&self) -> &BlockRegistry {
+            registry()
+        }
+    }
+    let leaves = id("minecraft:oak_leaves");
+    let row = |ends| Edge {
+        blocks: (0..3).map(|x| (IVec3::X * x, leaves)).collect(),
+        ends,
+    };
+    assert_eq!(near_log(&row(100), IVec3::ZERO), Some(false));
+    assert_eq!(near_log(&row(3), IVec3::ZERO), None);
+    let mut with_log = row(3);
+    let log = id("minecraft:oak_log");
+    with_log.blocks.insert(IVec3::NEG_X, log);
+    assert_eq!(near_log(&with_log, IVec3::ZERO), Some(true));
+}
+
 fn rows(family: &str) -> Vec<Value> {
     let path = format!(
         "{}/../unastar-data/data/measured/random_ticks/{family}.json",
