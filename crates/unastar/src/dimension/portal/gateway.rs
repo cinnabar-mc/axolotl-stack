@@ -164,9 +164,7 @@ fn grow_up(world: &mut World) {
         if is_gateway(world, gate)
             && let Some(mut actor) = block_actors::read(world, gate)
         {
-            actor
-                .0
-                .insert("Age".into(), block_actors::int(BEAM as i32));
+            actor.0.insert("Age".into(), block_actors::int(BEAM as i32));
             block_actors::write(world, gate, actor);
         }
     }

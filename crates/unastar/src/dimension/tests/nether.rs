@@ -524,7 +524,10 @@ fn a_straw_bed_ends_without_a_blast_outside_the_overworld() {
         } else {
             ("bed", r#""direction"=3"#)
         };
-        arena.set(foot, &format!("{block} [{facing},\"head_piece_bit\"=false]"));
+        arena.set(
+            foot,
+            &format!("{block} [{facing},\"head_piece_bit\"=false]"),
+        );
         arena.set(head, &format!("{block} [{facing},\"head_piece_bit\"=true]"));
         arena.player.drain();
         arena.click(foot);
@@ -532,9 +535,7 @@ fn a_straw_bed_ends_without_a_blast_outside_the_overworld() {
         assert_ne!(arena.name(head), block, "{dimension}");
         let died = health(&arena.server, arena.player.actor) == Some(0.0);
         assert_eq!(died, !straw, "{dimension}");
-        let particles = |event: &McpePacketData| {
-            matches!(event, McpePacketData::LevelEventPacket(event) if event.event_id == 2021)
-        };
+        let particles = |event: &McpePacketData| matches!(event, McpePacketData::LevelEventPacket(event) if event.event_id == 2021);
         assert_eq!(arena.player.count(particles), usize::from(!straw));
         assert!(!arena.has::<PlayerSpawnPoint>() && !arena.has::<Sleeping>());
     }

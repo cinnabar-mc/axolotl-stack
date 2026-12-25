@@ -1065,6 +1065,7 @@ impl GameServer {
                 containers::begin_tick,
                 utility::begin_tick,
                 chunk_work::tick_chunks,
+                nature::lift_by_geysers,
             )
                 .chain()
                 .after(PacketApplySet)

@@ -344,7 +344,9 @@ fn a_hopper_takes_a_disc_when_it_ended_as_on_bds() {
             let rows = case["rows"].as_array().unwrap();
             let discs = |what: &str, held: usize| {
                 (rows.iter().rev())
-                    .find(|row| row[1] == what && row[2].as_array().is_some_and(|d| d.len() == held))
+                    .find(|row| {
+                        row[1] == what && row[2].as_array().is_some_and(|d| d.len() == held)
+                    })
                     .and_then(|row| row[0].as_u64())
                     .unwrap()
             };
@@ -353,7 +355,10 @@ fn a_hopper_takes_a_disc_when_it_ended_as_on_bds() {
                 .map(|row| row[0].as_u64().unwrap())
                 .collect();
             // From when the hopper above is empty again.
-            [discs("in hopper", 1) - discs("in above", 0), reads[2] - reads[1]]
+            [
+                discs("in hopper", 1) - discs("in above", 0),
+                reads[2] - reads[1],
+            ]
         })
         .collect();
     assert!(recorded.len() >= 8);
@@ -376,7 +381,11 @@ fn a_hopper_takes_a_disc_when_it_ended_as_on_bds() {
         scene.server_tick();
         let discs = scene.items([0, 0, 0]).unwrap() + scene.items([0, 2, 0]).unwrap();
         let inside = read(&mut scene);
-        assert_eq!(discs + u64::from(inside == 11), 1, "none lost, none doubled");
+        assert_eq!(
+            discs + u64::from(inside == 11),
+            1,
+            "none lost, none doubled"
+        );
         if inside == 11 {
             went_in.get_or_insert(tick);
         } else if went_in.is_some() {

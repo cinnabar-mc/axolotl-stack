@@ -196,6 +196,10 @@ fn a_portal_breaks_as_on_bds() {
         (AT - IVec3::Y, "stone", 0),
         (AT + IVec3::Y * 3, "stone", 0),
         (AT + IVec3::Y, "air", 0),
+        (AT + IVec3::Y, "stone", 0),
+        // Alone the middle block in the west stays.
+        (AT + IVec3::X + IVec3::Y, "stone", 1),
+        (AT + IVec3::X + IVec3::Y, "air", 0),
         (beside, "water", 6),
         (beside, "stone", 6),
         (AT, "portal [\"portal_axis\"=\"z\"]", 6),
@@ -217,7 +221,7 @@ fn a_portal_breaks_as_on_bds() {
             server.tick();
         }
         assert_eq!(portals(&mut server, Overworld), left, "{name} at {at}");
-        assert_eq!(records(&server).len(), usize::from(left > 0), "{name}");
+        assert_eq!(records(&server).len(), usize::from(left == 6), "{name}");
     }
 }
 

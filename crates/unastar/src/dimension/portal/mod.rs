@@ -191,6 +191,22 @@ fn fill(world: &mut World, frame: &Frame) {
     world.get_resource_or_init::<PortalRecords>().add(portal);
 }
 
+/// The portal block that stays when the others go: in a portal of 2 by 3 along x whose
+/// middle block in the east became a solid one, the middle one in the west (BDS 1.26.51,
+/// three of three; the other way round all go). `gone` is what is left of the portal.
+fn left_alone(world: &World, axis: Axis, gone: &HashSet<IVec3>) -> Option<IVec3> {
+    let corner = gone.iter().copied().reduce(IVec3::min)?;
+    let east = corner + IVec3::new(1, 1, 0);
+    let is_left = |cell: IVec3| gone.contains(&cell) != (cell == east);
+    let shape = (0..2).flat_map(|x| (0..3).map(move |y| corner + IVec3::new(x, y, 0)));
+    let solid = world
+        .registry()
+        .get_by_runtime_id(world.block_at(east)?)
+        .is_some_and(|block| block.data.blocks_motion);
+    (axis == Axis::X && gone.len() == 5 && solid && shape.into_iter().all(is_left))
+        .then_some(corner + IVec3::Y)
+}
+
 /// Looks whether the portal block at `pos` still stands in a frame full of
 /// them. If not, all that are connected go. The cells of a portal found `whole`
 /// need no second look this tick.
@@ -208,7 +224,11 @@ fn check(world: &mut World, pos: IVec3, whole: &mut HashSet<IVec3>) {
         Search::Unloaded => return,
         Search::Found(_) | Search::None => {}
     }
-    let gone = frame::connected(&*world, pos, axis);
+    let mut gone = frame::connected(&*world, pos, axis);
+    if let Some(alone) = left_alone(world, axis, &gone) {
+        gone.retain(|cell| *cell != alone);
+        whole.insert(alone);
+    }
     together(world, |world| {
         for cell in &gone {
             set_block(world, *cell, *crate::world::chunk::blocks::AIR, false);

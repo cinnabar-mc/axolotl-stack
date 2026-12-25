@@ -167,8 +167,7 @@ fn a_disc_from_a_hopper_is_neither_lost_nor_doubled() {
             room.build(AT + IVec3::Y, state("minecraft:hopper"));
             let disc = room.stack("minecraft:music_disc_cat", 1);
             let above = AT + IVec3::Y;
-            let put =
-                crate::server::game::command_set_container_slot(room.world(), above, 0, disc);
+            let put = crate::server::game::command_set_container_slot(room.world(), above, 0, disc);
             assert!(put);
             for _ in 0..20 {
                 room.tick();

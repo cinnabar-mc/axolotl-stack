@@ -1440,7 +1440,11 @@ fn a_jukebox_works_with_hoppers_comparators_and_dust() {
     assert_eq!(comparator_signal(arena.world(), AT), Some(0));
     assert_eq!(power(&mut arena), 0);
     assert_eq!(fed(arena.world(), AT, &disc, false), Some(true));
-    assert_eq!(fed(arena.world(), AT, &disc, true), Some(false), "it is full");
+    assert_eq!(
+        fed(arena.world(), AT, &disc, true),
+        Some(false),
+        "it is full"
+    );
     arena.ticks(700);
     assert_eq!(emptied(arena.world(), AT, |_| true), Some(false));
     assert_eq!(comparator_signal(arena.world(), AT), Some(11));

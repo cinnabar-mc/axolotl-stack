@@ -70,7 +70,9 @@ pub(crate) use lectern::turn_page;
 pub(crate) use note_block::play as play_note_block;
 pub(crate) use pot::{dress as dress_pot, shattered};
 pub(crate) use shelf::{is_shelf, powered as shelf_powered, unpowered as shelf_unpowered};
-pub(crate) use vault::{pay as pay_from_vault, rewarded as rewarded_by_vault};
+pub(crate) use vault::{
+    pay as pay_from_vault, rewarded as rewarded_by_vault, show as show_vault, turned as turn_vault,
+};
 
 /// `LevelEvent` of an item put on a campfire (captured) or in a frame.
 const LEVEL_EVENT_ADD_ITEM: i32 = 1040;

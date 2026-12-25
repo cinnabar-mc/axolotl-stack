@@ -95,10 +95,7 @@ struct Wobbles(HashMap<IVec3, u8>);
 /// The pot at `pos` wobbles: once a tick, whatever is clicked how often, and sent with
 /// the tick's other changes.
 fn wobble(world: &mut World, pos: IVec3, how: u8) {
-    world
-        .get_resource_or_init::<Wobbles>()
-        .0
-        .insert(pos, how);
+    world.get_resource_or_init::<Wobbles>().0.insert(pos, how);
     super::show(world, pos);
 }
 

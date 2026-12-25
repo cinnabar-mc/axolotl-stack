@@ -363,6 +363,66 @@ fn potent_sulfur_follows_the_blocks_around_it() {
     );
 }
 
+/// A geyser lifts an item and throws a player up as high as its water says, not what is
+/// beside it, and stops under a roof.
+#[test]
+fn a_geyser_lifts_what_stands_in_it() {
+    use crate::entity::components::{Position, Velocity};
+    let mut h = server();
+    let water = IVec3::new(3, -60, 0);
+    let sulfur = water - IVec3::Y;
+    for side in [IVec3::X, IVec3::NEG_X, IVec3::Z, IVec3::NEG_Z] {
+        write_block(h.world(), water + side, *STONE, false);
+    }
+    write_block(h.world(), sulfur - IVec3::Y, *LAVA, false);
+    set_block(h.world(), sulfur, plain("minecraft:potent_sulfur"), false);
+    assert!(place_source(h.world(), water, LiquidKind::Water).is_some());
+    ticks(&mut h, 25);
+    assert_eq!(
+        value(&mut h, sulfur, "potent_sulfur_state"),
+        StateValue::Str("continuous")
+    );
+    let speed = |h: &mut Replay, up: f64, across: f64| {
+        let stack = crate::item::test_support::stack("minecraft:stone", 1);
+        let feet = water.as_dvec3() + glam::DVec3::new(0.5 + across, up, 0.5);
+        let item = crate::entity::spawn_item_drop(h.world(), feet, stack, None);
+        let item = item.unwrap();
+        h.world().get_mut::<Velocity>(item).unwrap().0 = glam::DVec3::ZERO;
+        super::lift_by_geysers(h.world());
+        let speed = h.world().get::<Velocity>(item).unwrap().0.y;
+        h.world().despawn(item);
+        speed
+    };
+    for (up, across, lifted) in [
+        (0.1, 0.0, true),
+        (4.5, 0.0, true),
+        (5.5, 0.0, false),
+        (2.0, 1.0, false),
+    ] {
+        assert_eq!(speed(&mut h, up, across) > 0.0, lifted, "{up} {across}");
+    }
+    // A player rises too.
+    let player = h.player;
+    let eye = water.as_dvec3() + glam::DVec3::new(0.5, 1.5 + crate::entity::PLAYER_EYE_HEIGHT, 0.5);
+    h.world().get_mut::<Position>(player).unwrap().0 = eye;
+    h.drain();
+    let mut thrown = 0;
+    for _ in 0..10 {
+        h.world().get_mut::<Position>(player).unwrap().0 = eye;
+        h.tick();
+    }
+    for packet in h.drain() {
+        thrown += usize::from(matches!(packet,
+            jolyne::valentine::McpePacketData::SetActorMotionPacket(push) if push.motion.y > 0.5));
+    }
+    assert_eq!(thrown, 1);
+    // Under a roof it goes no higher.
+    write_block(h.world(), water + IVec3::Y * 3, *STONE, false);
+    ticks(&mut h, 21);
+    assert!(speed(&mut h, 2.5, 0.0) > 0.0);
+    assert_eq!(speed(&mut h, 4.5, 0.0), 0.0);
+}
+
 /// A dead sea pickle comes alive with water and dies again without.
 #[test]
 fn sea_pickles_live_in_water() {

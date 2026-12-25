@@ -5,6 +5,11 @@
 //!   vanilla pack at once and keeps what came out in its actor.
 //! - [`UNLOCKING`] ticks later its shutter opens, and it throws one stack a
 //!   [`BETWEEN`] ticks upwards. After the last it closes and looks for players again.
+//! - One that is awake shows its clients an item it may give, another each second, and
+//!   whom it sees ([`show`]). The client draws both from the actor's `display_item`,
+//!   `connected_players` and `connected_particle_range`; those names and the
+//!   `LevelEvent`s [`WOKE`], [`SLEPT`] and [`EJECTED`] are what a public translator
+//!   between the editions sends (Geyser).
 //! - It remembers the last [`MOST_REWARDED`] players it paid; they neither open nor
 //!   wake it again.
 //!
@@ -20,12 +25,14 @@ use zuri_nbt::{NBTTag, tag};
 use super::{Click, centre, exchange, may_move_item, sound, store_actor};
 use crate::block_entity::{item_from_nbt, item_to_nbt};
 use crate::ecs::TickCounter;
+use crate::entity::mob::net::sound::level_event;
 use crate::item::ItemStack;
 use crate::registry::block::{BlockEntry, StateValue};
 use crate::server::game::block_drops::pop_resource;
 use crate::server::game::blocks::write_block;
 use crate::server::game::types::{BlockRegistryResource, ItemRegistryResource};
 use crate::server::game::{block_actors, containers, scheduled};
+use crate::world::block_entity::BlockEntity;
 use crate::world::scoreboard::PlayerUniqueId;
 
 const ACTOR: &str = "Vault";
@@ -51,6 +58,12 @@ const UNLOCKING: u64 = 14;
 const BETWEEN: u64 = 20;
 const MOST_REWARDED: usize = 128;
 
+const WOKE: i32 = 9811;
+const SLEPT: i32 = 9812;
+const EJECTED: i32 = 9813;
+/// How far the particles between it and those it sees reach.
+const PARTICLES_REACH: f32 = 4.5;
+
 fn actor(world: &World, pos: IVec3) -> tag::Compound {
     block_actors::read(world, pos)
         .unwrap_or_else(|| tag::Compound(block_actors::header(ACTOR, pos)))
@@ -69,6 +82,49 @@ pub(crate) fn rewarded(world: &World, pos: IVec3) -> Vec<i64> {
         _ => None,
     });
     ids.collect()
+}
+
+/// The vault at `pos` woke or fell asleep.
+pub(crate) fn turned(world: &mut World, pos: IVec3, awake: bool) {
+    level_event(world, centre(pos), if awake { WOKE } else { SLEPT }, 0);
+    if !awake {
+        show_to_clients(world, pos, None, &[]);
+    }
+}
+
+/// The vault at `pos`, `state` of `block`, is awake and sees `players`: its clients are
+/// shown one of the items its table rolls.
+pub(crate) fn show(world: &mut World, pos: IVec3, block: &BlockEntry, state: u32, players: &[i64]) {
+    let ominous = block.state_value(state, OMINOUS) == Some(StateValue::Byte(1));
+    let (_, table) = KEYS[usize::from(ominous)];
+    let seed = containers::loot_seed(world, 0);
+    let mut items = containers::rolled_loot(world, table, seed, pos);
+    show_to_clients(world, pos, items.pop(), players);
+}
+
+/// Send the actor of the vault at `pos` with what only clients need. Nothing of it is
+/// kept.
+fn show_to_clients(world: &World, pos: IVec3, item: Option<ItemStack>, players: &[i64]) {
+    let mut actor = actor(world, pos);
+    actor.0.remove(TO_EJECT);
+    let item = item.map_or_else(tag::Compound::default, |item| item_to_nbt(&item));
+    let players = players.iter().map(|id| NBTTag::Long(tag::Long(*id)));
+    for (key, value) in [
+        ("display_item", NBTTag::Compound(item)),
+        (
+            "connected_players",
+            NBTTag::List(tag::List(players.collect())),
+        ),
+        (
+            "connected_particle_range",
+            NBTTag::Float(tag::Float(PARTICLES_REACH)),
+        ),
+    ] {
+        actor.0.insert(key.into(), value);
+    }
+    if let Ok(actor) = BlockEntity::from_bedrock_compound(actor) {
+        block_actors::broadcast(world, pos, &block_actors::data_packet(pos, &actor), None);
+    }
 }
 
 fn set_state(world: &mut World, pos: IVec3, block: &BlockEntry, state: u32, to: &'static str) {
@@ -205,6 +261,7 @@ pub(crate) fn pay(world: &mut World, pos: IVec3, block: &BlockEntry, state: u32)
         put_items(&mut actor, &items);
         pop_resource(world, pos + IVec3::Y, next);
         sound(world, centre(pos), "vault.eject_item", -1);
+        level_event(world, centre(pos), EJECTED, 0);
     }
     wait(world, &mut actor, pos, BETWEEN);
     store_actor(world, pos, actor);

@@ -150,8 +150,7 @@ fn event(packet: &McpePacketData) -> Option<Event> {
         }
         // A lit campfire crackles at random.
         McpePacketData::LevelSoundEventPacket(sound)
-            if sound.sound_event != "pop"
-                && sound.sound_event != "block.campfire.crackle" =>
+            if sound.sound_event != "pop" && sound.sound_event != "block.campfire.crackle" =>
         {
             let p = &sound.position;
             Some(Event::Sound(

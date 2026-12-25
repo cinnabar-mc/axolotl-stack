@@ -505,7 +505,8 @@ pub fn tick_jukeboxes(world: &mut World) {
             continue;
         };
         jukebox.ticks_playing += 1;
-        jukebox.finished = length(record.item_id()).is_none_or(|ticks| jukebox.ticks_playing >= ticks);
+        jukebox.finished =
+            length(record.item_id()).is_none_or(|ticks| jukebox.ticks_playing >= ticks);
         if jukebox.finished || jukebox.ticks_playing.is_multiple_of(SAVE_TICKS) {
             saved.push((pos, jukebox.clone()));
         }
