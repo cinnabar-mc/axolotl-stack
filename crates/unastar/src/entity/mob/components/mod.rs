@@ -16,6 +16,7 @@ pub mod ambient;
 pub mod angry;
 pub mod avoid_block;
 pub mod bandwidth;
+pub mod block_filter;
 pub mod block_trigger;
 pub mod blocks;
 pub mod body;

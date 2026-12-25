@@ -10,8 +10,8 @@
 //! mob from freezing.
 //!
 //! A mob moving inside a grown sweet berry bush takes
-//! [`SWEET_BERRY_DAMAGE`]. (The fox and the bee refuse it with their damage
-//! sensor's `is_block` filter, which no spawnable mob needs yet.)
+//! [`SWEET_BERRY_DAMAGE`]. The fox refuses it with its damage sensor's
+//! `is_block` filter (`mob::combat::damage_sensor`).
 
 use bevy_ecs::prelude::*;
 use jolyne::valentine::actor_data_i_ds as ids;

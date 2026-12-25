@@ -66,14 +66,14 @@ impl GoalContext<'_> {
             let block = home.0.floor().as_ivec3();
             goal.on_home
                 .iter()
-                .any(|trigger| trigger.passes(self.world, block))
+                .any(|trigger| trigger.passes(self.world, self.entity, block))
         })
     }
 
     /// Ask for the events of `triggers` that are due at the block `pos`.
     pub(super) fn fire_at_block(&mut self, triggers: &[BlockTrigger], pos: IVec3) {
         for trigger in triggers {
-            if !trigger.passes(self.world, pos) {
+            if !trigger.passes(self.world, self.entity, pos) {
                 continue;
             }
             match &trigger.event {

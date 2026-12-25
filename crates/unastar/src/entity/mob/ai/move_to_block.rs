@@ -88,7 +88,7 @@ impl GoalContext<'_> {
             && goal
                 .filter
                 .as_ref()
-                .is_none_or(|filter| block_passes(self.world, pos, filter))
+                .is_none_or(|filter| block_passes(self.world, self.entity, pos, filter))
     }
 
     fn find_sought(&mut self, goal: &MoveToBlockGoal) -> Option<IVec3> {

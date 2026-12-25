@@ -863,6 +863,23 @@ used on a fish keeps its saved record in the item and gives the same fish back
 (`item_use::fish_bucket`). Schools, squids and flopping are not measured on BDS;
 `docs/research/mob-runtime-constants.md` lists the provisional values.
 
+Flyers with a path carry `minecraft:navigation.hover` (they stay up) or
+`minecraft:navigation.fly` (they come down when they have nowhere to go). Every
+goal that asks for a path then gets one through the air (`mob::ai::flight`): a
+straight line where nothing is in the way, else the swim search with the air as
+its water, bounded per search and per tick. A mob needs only the components:
+`behavior.random_hover` and `behavior.random_fly` give it places to go,
+`minecraft:home` keeps it near one (`mob::ai::go_home`), and
+`behavior.move_to_block` sends it to a block (`mob::ai::move_to_block`).
+
+The bee lives in its hive between flights. `server::game::utility::beehive` keeps
+the bees indoors in the block's actor, lets them out by day, takes the honey they
+bring and angers them at an unsmoked harvest or break; with silk touch they move
+with the block's item. The phantom glides instead of pathing (`mob::ai::glide`);
+`entity::spawning::insomnia` sends it to players who have not slept for the days
+the player definition gives `minecraft:insomnia`. No capture shows either of them
+flying: only their summons are compared with BDS.
+
 The enderman (`sweep.py enderman --client-capture`, three rounds, distilled
 by `tools/bds-sweep/mob_fixture.py` into
 `src/entity/mob/ai/testdata/bds-1.26.51-enderman.json`;

@@ -6,12 +6,16 @@
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
-use jolyne::valentine::actor_data_i_ds as ids;
+use jolyne::valentine::{actor_data_i_ds as ids, actor_flags};
 
+use super::drowned::pool;
 use super::facets::{Arena, SURFACE, arena, arena_of, block, floor};
 use super::golems::set_biome;
 use super::hostile::{assert_add_actor_matches, native};
-use crate::entity::components::{EffectType, Effects, GameMode, Health, PhysicsBody, Position};
+use crate::entity::components::{
+    EffectType, Effects, GameMode, Health, PhysicsBody, Position, Velocity,
+};
+use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::definition::properties::{ActorProperties, NamedPropertyValue};
 use crate::entity::mob::ai::MobBrain;
@@ -26,6 +30,7 @@ use crate::entity::mob::*;
 use crate::entity::spawning::insomnia::{InsomniaClock, TimeSinceRest};
 use crate::entity::systems::BlockSource;
 use crate::entity::systems::physics::collides_with_blocks;
+use crate::entity::xp_orb::XpOrb;
 use crate::registry::BlockRegistry;
 use crate::registry::block::StateValue;
 use crate::registry::collision::Aabb;
@@ -334,6 +339,136 @@ fn a_bee_stings_once_and_dies() {
         world.get_entity(bee).is_err() || world.get::<Dead>(bee).is_some()
     });
     assert!(gone, "a bee without its sting lives on");
+}
+
+/// `damage_sensor` with `is_block`: the thorns of a grown sweet berry bush hurt
+/// a cow that moves through it and not a bee.
+#[test]
+fn a_bee_flies_through_a_berry_bush_unhurt() {
+    let bush = BlockRegistry::vanilla()
+        .get_by_name("minecraft:sweet_berry_bush")
+        .unwrap();
+    let grown = bush
+        .with_state_value(bush.default_state_id, "growth", StateValue::Int(3))
+        .unwrap();
+    for (identifier, hurt) in [(BEE, false), ("minecraft:cow", true)] {
+        let mut a = arena(420, Difficulty::Normal, GameMode::Creative, |pos| {
+            (pos == IVec3::new(0, 64, 0)).then_some(grown)
+        });
+        let mob = a.adult(identifier, DVec3::new(0.5, SURFACE, 0.5));
+        a.world().entity_mut(mob).remove::<MobBrain>();
+        for tick in 0..30 {
+            let x = 0.4 + 0.2 * f64::from(tick % 2);
+            a.world().get_mut::<Position>(mob).unwrap().0 = DVec3::new(x, SURFACE, 0.5);
+            a.world().get_mut::<Velocity>(mob).unwrap().0 = DVec3::new(0.05, 0.0, 0.0);
+            a.ticks(1);
+        }
+        let health = a.world().get::<Health>(mob).unwrap();
+        assert_eq!(health.current < health.max, hurt, "{identifier}");
+    }
+}
+
+/// `behavior.hurt_by_target`: a bee that a player hits goes for the player.
+#[test]
+fn a_hit_bee_turns_on_the_player() {
+    let mut a = floor(416, Difficulty::Normal, GameMode::Survival);
+    crate::world::clock::set_time(a.world(), MORNING);
+    let bee = a.adult(BEE, ALOFT);
+    a.move_player(ALOFT - DVec3::new(2.0, 2.0, 0.0));
+    let player = a.player;
+    combat::player_attack(a.world(), player, bee, &Default::default());
+    let turned = until(&mut a, 20, |a| {
+        let target = a.world().get::<AttackTarget>(bee);
+        target.is_some_and(|target| target.0 == player)
+    });
+    assert!(turned);
+}
+
+/// `interact`, `spell_effects`: a bee takes a wither rose or an open
+/// eyeblossom from a player, and it does the bee no good.
+#[test]
+fn a_bee_is_poisoned_by_the_flowers_that_poison() {
+    for (flower, effect) in [
+        ("minecraft:wither_rose", EffectType::WITHER),
+        ("minecraft:open_eyeblossom", EffectType::POISON),
+    ] {
+        let mut a = floor(417, Difficulty::Normal, GameMode::Survival);
+        let bee = a.adult(BEE, ALOFT);
+        a.move_player(ALOFT - DVec3::new(2.0, 2.0, 0.0));
+        a.hold(flower, 2);
+        a.interact(bee);
+        a.ticks(2);
+        let player = a.player;
+        let world = a.world();
+        let sick = world.get::<Effects>(bee).is_some_and(|e| e.has(effect));
+        assert!(sick, "{flower}");
+        let left = crate::entity::mob::events::held_item(world, player).unwrap();
+        assert_eq!(left.count, 1, "{flower} is used up");
+    }
+}
+
+/// `behavior.float`: a bee sunk in water comes up again.
+#[test]
+fn a_bee_comes_up_from_under_water() {
+    let mut a = pool(418, GameMode::Creative, false);
+    let bee = a.adult(BEE, DVec3::new(11.5, 65.0, 0.5));
+    a.world()
+        .entity_mut(bee)
+        .remove::<(RandomHoverGoal, MoveToBlockGoal, GoHomeGoal)>();
+    let up = until(&mut a, 200, |a| a.feet(bee).y > 70.0);
+    assert!(up, "it is at {}", a.feet(bee));
+}
+
+/// `breedable`, `behavior.breed`, `offspring`, `experience_reward`,
+/// `is_baby`, `behavior.follow_parent`, `ageable`: two bees fed a flower each
+/// meet in the air and have a baby, which keeps to a grown bee and grows up.
+#[test]
+fn bees_have_a_baby_that_follows_them_and_grows_up() {
+    let (mut a, one) = idle_bee(419, |_| None);
+    let other = a.adult(BEE, ALOFT + DVec3::X * 4.0);
+    let parents = [one, other];
+    for parent in parents {
+        a.world()
+            .entity_mut(parent)
+            .remove::<(RandomHoverGoal, MoveToBlockGoal)>();
+        let feet = a.feet(parent);
+        a.move_player(feet - DVec3::new(0.0, 2.0, 2.0));
+        a.hold("minecraft:dandelion", 1);
+        a.interact(parent);
+        assert!(a.world().get::<state::InLove>(parent).is_some());
+    }
+    a.hold("minecraft:stone", 1);
+    let born = |a: &mut Arena| {
+        let world = a.world();
+        let mut mobs = world.query_filtered::<Entity, With<MobKind>>();
+        mobs.iter(world).find(|mob| !parents.contains(mob))
+    };
+    assert!(until(&mut a, 590, |a| born(a).is_some()), "no baby");
+    let baby = born(&mut a).unwrap();
+    let is_baby = |a: &mut Arena| {
+        let flags = a.world().get::<ActorFlags>(baby).unwrap();
+        flags.get(actor_flags::BABY).unwrap()
+    };
+    assert!(is_baby(&mut a));
+    let world = a.world();
+    let orbs: u32 = world.query::<&XpOrb>().iter(world).map(|o| o.value).sum();
+    assert!((1..=7).contains(&orbs), "{orbs}");
+
+    a.world()
+        .entity_mut(baby)
+        .remove::<(RandomHoverGoal, MoveToBlockGoal)>();
+    let parent = a.feet(one);
+    a.world().get_mut::<Position>(baby).unwrap().0 = parent + DVec3::X * 7.0;
+    let gap = |a: &mut Arena| parents.map(|p| a.feet(p).distance(a.feet(baby)));
+    let near = until(&mut a, 300, |a| gap(a).into_iter().any(|gap| gap < 3.5));
+    assert!(near, "{:?} from its parents", gap(&mut a));
+
+    let now = a.world().resource::<crate::ecs::TickCounter>().current;
+    a.world()
+        .entity_mut(baby)
+        .insert(life::ageing::BabyAge::Growing { grow_tick: now + 2 });
+    a.ticks(5);
+    assert!(!is_baby(&mut a));
 }
 
 /// A phantom at `feet` over a survival player at (8.5, 8.5) who survives it, at

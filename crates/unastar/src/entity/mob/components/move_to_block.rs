@@ -10,7 +10,7 @@ use thiserror::Error;
 use unastar_data::actor_components::body::{self, ItemDescriptor, TargetSelectionMethod, Vec3};
 use unastar_rules::filter::Filter;
 
-use super::block_trigger::{BlockTrigger, BlockTriggerError, block_filter, block_triggers};
+use super::block_trigger::{BlockTrigger, BlockTriggerError, block_triggers, reached_block_filter};
 use super::common::{UnknownBlock, block_entry, insert, insert_infallible};
 use super::hostile::controls;
 use crate::entity::definition::{ComponentError, ComponentKindsBuilder, DefinitionError};
@@ -101,7 +101,7 @@ fn compile(b: body::BehaviorMoveToBlock) -> Result<MoveToBlockGoal, MoveToBlockE
         filter: b
             .target_block_filters
             .as_ref()
-            .map(block_filter)
+            .map(reached_block_filter)
             .transpose()?,
         on_reach: block_triggers(&b.on_reach)?,
         on_stay_completed: block_triggers(&b.on_stay_completed)?,
