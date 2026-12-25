@@ -26,6 +26,7 @@ use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::definition::properties::ActorProperties;
 use crate::entity::mob::combat::{self, fire};
 use crate::entity::mob::components::KnockbackPower;
+use crate::entity::mob::environment::breath::refuses_suffocation;
 use crate::entity::mob::events::MobFacts;
 use crate::entity::mob::net::network::add_actor_packet;
 use crate::entity::mob::*;
@@ -533,14 +534,13 @@ fn fire_immune_mobs_ignore_exactly_the_fire_causes_bds_ignores() {
                 "{name}"
             );
         } else {
-            // Fails on every mob, fire-immune or not: suffocation, which
-            // hurts no mob that breathes water.
+            // Fails on every mob, fire-immune or not: suffocation, which the
+            // command refuses for a mob that breathes water. A block around its
+            // head hurts it (`measured_breath`).
             fails_everywhere.push(name);
-            assert_eq!(
-                (ours_wither, ours_pigman, ours_control),
-                (0.0, 0.0, 0.0),
-                "{name}"
-            );
+            for mob in [wither, pigman, zombie] {
+                assert!(refuses_suffocation(world, mob), "{name}");
+            }
         }
         world.despawn(wither);
         world.despawn(pigman);

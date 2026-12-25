@@ -48,7 +48,7 @@ fn fight(kind: &str, other: &str, seed: u64) -> [bool; 2] {
     // Out of everybody's sight, and near enough that nobody leaves.
     a.move_player(DVec3::new(0.5, SURFACE + 60.0, 0.5));
     let pair: [Entity; 2] = [(kind, -2.5), (other, 3.5)]
-        .map(|(kind, x)| a.adult(&format!("minecraft:{kind}"), DVec3::new(x, SURFACE, 0.5)));
+        .map(|(kind, x)| a.like_bds(&format!("minecraft:{kind}"), DVec3::new(x, SURFACE, 0.5)));
     let mut struck = [false; 2];
     for _ in 0..300 {
         a.ticks(1);

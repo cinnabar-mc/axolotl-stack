@@ -139,7 +139,7 @@ fn every_mob_is_hurt_where_it_is_on_bds() {
                     }
                 }
             }
-            let mob = a.adult(
+            let mob = a.like_bds(
                 &format!("minecraft:{kind}"),
                 DVec3::new(0.5, SURFACE + 0.05, 0.5),
             );
@@ -202,7 +202,7 @@ fn the_mobs_that_burn_on_bds_burn_at_noon() {
         let Some(bds) = harms(row) else { continue };
         let mut a = floor(602, Difficulty::Normal, GameMode::Creative);
         crate::world::clock::set_time(a.world(), 6_000);
-        let mob = a.adult(&format!("minecraft:{kind}"), DVec3::new(0.5, SURFACE, 0.5));
+        let mob = a.like_bds(&format!("minecraft:{kind}"), DVec3::new(0.5, SURFACE, 0.5));
         a.world()
             .entity_mut(mob)
             .remove::<(MobBrain, TeleportConfig)>();

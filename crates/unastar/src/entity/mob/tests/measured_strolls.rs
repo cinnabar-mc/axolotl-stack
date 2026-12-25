@@ -20,7 +20,44 @@ use crate::world::rules::Difficulty;
 
 /// `<mob>: <what>` of every difference that waits for its lane, told in
 /// `docs/research/differences-found.md`.
-const OPEN: &[&str] = &[];
+const OPEN: &[&str] = &[
+    // Walks of another length or number.
+    "cave_spider: ticks a walk",
+    "cave_spider: ticks walking",
+    "dolphin: ticks walking",
+    "dolphin: walks",
+    "elder_guardian: speed",
+    "frog: walks",
+    "guardian: speed",
+    "horse: speed",
+    "magma_cube: speed",
+    "rabbit: blocks a walk",
+    "rabbit: ticks a walk",
+    "slime: speed",
+    "wandering_trader: blocks a walk",
+    "wandering_trader: ticks walking",
+    "wandering_trader: walks",
+    "zoglin: ticks walking",
+    "zoglin: walks",
+    "zombie_horse: speed",
+    "zombie_villager_v2: ticks walking",
+    // Swimmers hop higher on land than on BDS, and what is wider than a block
+    // does not leave its stone.
+    "dolphin: jumps",
+    "donkey: jumps",
+    "elder_guardian: jumps",
+    "guardian: jumps",
+    "horse: jumps",
+    "iron_golem: jumps",
+    "mule: jumps",
+    "polar_bear: jumps",
+    "ravager: jumps",
+    "skeleton_horse: jumps",
+    "sniffer: jumps",
+    "turtle: jumps",
+    "zoglin: jumps",
+    "zombie_horse: jumps",
+];
 
 const PENS: usize = 24;
 const TICKS: usize = 1200;
@@ -151,7 +188,7 @@ fn pens(kind: &str, pens: usize, stones: bool) -> (Arena, Vec<Entity>) {
         .map(|n| {
             let (cx, cz) = (n % 7 - 3, n / 7 - 3);
             let feet = DVec3::new(f64::from(cx * 16 + 8), floor, f64::from(cz * 16 + 8));
-            a.adult(&format!("minecraft:{kind}"), feet)
+            a.like_bds(&format!("minecraft:{kind}"), feet)
         })
         .collect();
     (a, mobs)

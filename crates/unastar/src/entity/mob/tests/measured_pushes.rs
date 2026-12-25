@@ -109,7 +109,7 @@ fn still(a: &mut Arena, kind: &str, feet: DVec3) -> Option<Entity> {
         return Some(thrown);
     }
     // A shell or a crystal has no baby to be told from.
-    let one = a.adult(&identifier, feet);
+    let one = a.like_bds(&identifier, feet);
     a.world().entity_mut(one).remove::<(
         MobBrain,
         TeleportConfig,
@@ -348,7 +348,7 @@ fn vehicles_seat_whom_they_seat_on_bds() {
             for kind in kinds {
                 let mut a = floor(404, Difficulty::Normal, GameMode::Creative);
                 let feet = DVec3::new(8.5, SURFACE, 8.5);
-                let cart = a.adult(&format!("minecraft:{vehicle}"), feet);
+                let cart = a.like_bds(&format!("minecraft:{vehicle}"), feet);
                 let identifier = format!("minecraft:{kind}");
                 let world = a.world();
                 let Ok(one) = spawn_mob(
@@ -426,7 +426,7 @@ fn a_crowd_in_one_block_hurts_nobody() {
             (ring && (64..68).contains(&pos.y)).then_some(glass)
         });
         let crowd: Vec<Entity> = (0..count)
-            .map(|_| a.adult(&format!("minecraft:{kind}"), DVec3::new(8.5, SURFACE, 8.5)))
+            .map(|_| a.like_bds(&format!("minecraft:{kind}"), DVec3::new(8.5, SURFACE, 8.5)))
             .collect();
         a.ticks(200);
         for mob in crowd {

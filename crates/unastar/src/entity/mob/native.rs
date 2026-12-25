@@ -202,7 +202,8 @@ const fn breath_height_ratio(class: ActorType) -> f64 {
         | ActorType::HappyGhast
         | ActorType::Nautilus
         | ActorType::ZombieNautilus => 0.2,
-        ActorType::Endermite => 0.0,
+        // At its feet: just over them, or the floor would be what it breathes in.
+        ActorType::Endermite => 0.01,
         _ => 0.9,
     }
 }

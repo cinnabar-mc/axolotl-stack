@@ -154,7 +154,9 @@ fn a_cactus_and_a_wall_hurt() {
     h.ticks(8);
     assert_eq!(h.health(), 20.0);
     h.ticks(3);
-    assert_eq!(h.health(), 19.0);
+    // Two, as BDS 1.26.51 took from a player between two stones
+    // (docs/research/technical-bds-1.26.51.md) and takes from every mob.
+    assert_eq!(h.health(), 18.0);
     assert_eq!(cause(&mut h), Some(ActorDamageCause::Suffocation));
     for name in ["minecraft:glass", "minecraft:oak_leaves"] {
         let mut h = inside(name);

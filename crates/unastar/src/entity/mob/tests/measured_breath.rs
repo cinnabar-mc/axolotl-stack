@@ -55,7 +55,7 @@ fn table() -> Table {
 
 /// A grown `kind` that has nothing on its mind.
 fn still(a: &mut Arena, kind: &str) -> Entity {
-    let mob = a.adult(&format!("minecraft:{kind}"), DVec3::new(0.5, SURFACE, 0.5));
+    let mob = a.like_bds(&format!("minecraft:{kind}"), DVec3::new(0.5, SURFACE, 0.5));
     a.world()
         .entity_mut(mob)
         .remove::<(MobBrain, TeleportConfig, EnvironmentSensorConfig)>();
@@ -70,10 +70,10 @@ fn breath(a: &mut Arena, mob: Entity, feet: DVec3) -> Option<(f32, ActorDamageCa
     let world = a.world();
     world.get_mut::<Position>(mob).unwrap().0 = feet;
     world.get_mut::<Velocity>(mob).unwrap().0 = DVec3::ZERO;
-    world.get_mut::<AirSupply>(mob).unwrap().current_ticks = 0;
+    world.get_mut::<AirSupply>(mob)?.current_ticks = 0;
     let mut one = world.entity_mut(mob);
     one.remove::<(HurtTimer, LastHurt)>();
-    let mut health = one.get_mut::<Health>().unwrap();
+    let mut health = one.get_mut::<Health>()?;
     health.current = health.max;
     let full = health.max;
     a.ticks(1);
