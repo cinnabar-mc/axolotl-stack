@@ -15,8 +15,9 @@ use crate::entity::player_life::Dead;
 use crate::entity::systems::BlockSource;
 use crate::protection::Protection;
 use crate::registry::BlockRegistry;
-use crate::registry::block::StateValue;
+use crate::registry::block::{LiquidKind, StateValue};
 use crate::server::game::blocks::set_block;
+use crate::server::game::liquids::{Poured, place_source};
 use crate::server::game::operator_blocks::stored;
 use crate::server::game::types::block_network_ids;
 use crate::server::game::{containers, world_stack};
@@ -54,6 +55,13 @@ fn put(world: &mut World, spot: Offset, state: u32) {
     set_block(world, at(spot), state, false);
 }
 
+/// Water as from a bucket, which flows: water set as a block lies still until something
+/// beside it changes.
+fn pour(world: &mut World, spot: Offset) {
+    let poured = place_source(world, at(spot), LiquidKind::Water);
+    assert_eq!(poured, Some(Poured::Placed));
+}
+
 /// Load an empty chunk at `column`.
 fn load(world: &mut World, column: Column) {
     let chunk = world
@@ -78,7 +86,7 @@ fn busy_scene() -> Scene {
     put(world, [1, 0, 1], state("chest", &[]));
     put(world, [1, 1, 1], state("hopper", &[]));
     put(world, [3, 0, 1], state("furnace", &[]));
-    put(world, [5, 0, 1], state("water", &[]));
+    pour(world, [5, 0, 1]);
     put(world, [8, 5, 1], state("sand", &[]));
     put(world, [10, 0, 1], state("fire", &[]));
     put(world, [2, 0, 6], state("piston", &up));
@@ -314,7 +322,7 @@ fn water_a_command_took_away_is_not_told_after_it() {
     );
     scene.settle();
     while rx.try_recv().is_ok() {}
-    put(scene.world(), [8, 0, 8], state("water", &[]));
+    pour(scene.world(), [8, 0, 8]);
 
     let mut told = 0;
     for tick in 0..18 {

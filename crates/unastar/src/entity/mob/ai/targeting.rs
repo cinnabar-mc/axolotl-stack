@@ -806,12 +806,16 @@ impl TargetStates {
     }
 
     /// Forget everything when the goal composition is rebuilt but the target, and
-    /// how the nearest-attackable-target goal judges the one it set.
+    /// how the nearest-attackable-target goal judges the one it set. That goal stays
+    /// its holder while it runs on, unchanged, in the new composition; if it was
+    /// replaced, [`GoalContext::target_stop`] ends that. Never do both judge a target
+    /// in one tick: its unseen ticks would count twice.
     pub fn reset(&mut self) {
         let orphaned = self.orphaned || self.source == Some(TargetSource::Nearest);
         let rule = if orphaned {
             Self {
                 orphaned: self.target.is_some(),
+                source: self.source,
                 entry: self.entry,
                 must_see: self.must_see,
                 forget_ticks: self.forget_ticks,
