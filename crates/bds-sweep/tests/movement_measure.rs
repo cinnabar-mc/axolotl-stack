@@ -1,8 +1,9 @@
 //! The measurements of BDS 1.26.51's player movement that unastar is not held
 //! to in `movement_diff.rs` alone: the measurement corpus
 //! (`tools/movement-diff/corpus-measure.json`), gear and Weaving
-//! (`corpus-gear.json`), falls with an elytra (`corpus-glide.json`), and blocks
-//! that close on a player (`corpus-closing.json`), all played by
+//! (`corpus-gear.json`), falls with an elytra (`corpus-glide.json`), blocks
+//! that close on a player (`corpus-closing.json`), and players that something
+//! else moves (`corpus-moved.json`), all played by
 //! `tools/movement-diff/bds_run.py`; the findings are in
 //! `docs/research/player-movement-measurements-bds-1.26.51.md`. Every
 //! scenario has its trace, and a second BDS session gave the same movement,
@@ -50,13 +51,14 @@ macro_rules! measured {
     };
 }
 
-fn all() -> [Measured; 5] {
+fn all() -> [Measured; 6] {
     [
         measured!("measure"),
         measured!("gear"),
         measured!("glide"),
         measured!("elytra"),
         measured!("closing"),
+        measured!("moved"),
     ]
 }
 
