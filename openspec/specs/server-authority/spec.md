@@ -266,8 +266,9 @@ The server SHALL simulate no more movement inputs of a player than 20 for each s
 
 #### Scenario: A server that stood still
 - **WHEN** the server does nothing for ten seconds and 200 inputs of a client wait for it
-- **THEN** all of them are simulated
+- **THEN** all of them are simulated, also if up to three in four of the packets read with them are others
 - **AND** so are those of a lag of up to five seconds before it
+- **AND** what is left of that time a tick for every 16 inputs later is gone, whatever the client sends
 
 #### Scenario: A slow server
 - **WHEN** a server manages 5 ticks a second and a client stands still for ten minutes, then sends all it can

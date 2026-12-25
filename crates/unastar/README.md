@@ -206,8 +206,9 @@ Each player may send as many inputs as the time that went by has ticks
 real time (`RealTime`), whatever the server's ticks do. It keeps its time when it changes
 dimension or gets on a mount, and a mount hears only of inputs that are played. One that was silent for a
 while (a lag spike) catches up on up to 100, the five seconds after which RakNet gives
-the connection up, and on all it played while the server itself stood still, for as long
-as more of it waits to be read. An input past that is not played: the copy stays, the
+the connection up, and on all it played while the server itself stood still: that time
+counts for the ticks it takes to read it at 16 inputs a tick, a quarter of the packets
+read, and is gone then, whatever the client sends. An input past that is not played: the copy stays, the
 client is corrected, never disconnected, and only what it sends once counts (rotation,
 sneak, sprint, swim and glide toggles, block actions). It moves nobody, begins no fall
 anew, costs no food, advances no break and is not relayed. BDS 1.26.51 answers a burst

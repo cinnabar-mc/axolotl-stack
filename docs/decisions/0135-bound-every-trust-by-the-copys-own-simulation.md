@@ -52,7 +52,10 @@ copy the velocity (`PlayerMotion::give`), as for a knockback, and judges the cli
 given is faster than 4 blocks a tick, or a throw every ten inputs of a glide adds up to 600 a second.
 
 **A player gets the inputs of the time that went by** (`movement::pace`): 20 a second, and up to 100 at
-once for one that was silent, which is as long as a silent connection lives. An input past that is not
+once for one that was silent, which is as long as a silent connection lives. The time of a tick in which the
+server stood still counts on top, for as many ticks as reading its inputs takes at a quarter of the 64
+packets a tick, then it is gone. Going by what was read instead (48 inputs, or 64 packets) held honest
+clients that send other packets too, or let one store time with junk. An input past that is not
 played, in anything a played one decides (falls, food, breaks, jumps), and is answered with a
 correction. BDS answers a burst of 15 at once; whether it
 stops a client that goes on so is not measured. This is a limit on what a client may send, which
