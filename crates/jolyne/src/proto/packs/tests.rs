@@ -390,3 +390,82 @@ fn stack_finished_before_stack_is_rejected() {
     );
     assert!(server.on_packet(&finished, &mut server_conn, now).is_err());
 }
+
+/// A client that asks for everything at once over a link that confirms little:
+/// no more is on its way than there is room for, and every chunk arrives.
+#[test]
+fn a_slow_link_never_holds_more_than_the_bound() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    const CHUNK: usize = DEFAULT_CHUNK_SIZE as usize;
+    const CHUNKS: i32 = 40;
+    for interval in [DEFAULT_CHUNK_INTERVAL, Duration::ZERO] {
+        let mut now = Instant::now();
+        let queued = Arc::new(AtomicUsize::new(0));
+        let mut server_conn = conn();
+        let read = queued.clone();
+        server_conn.set_transport_queue(move || read.load(Ordering::Relaxed));
+        // What the transport takes and the link has not confirmed.
+        let take = |conn: &mut Connection| {
+            let mut sent = 0;
+            while let Some(transmit) = conn.poll_transmit() {
+                sent += transmit.payload.len();
+            }
+            queued.fetch_add(sent, Ordering::Relaxed);
+            sent
+        };
+        // Bytes that no compression makes smaller.
+        let mut state = 1u64;
+        let content: Vec<u8> = (0..CHUNK * CHUNKS as usize)
+            .map(|_| {
+                state = state
+                    .wrapping_mul(6_364_136_223_846_793_005)
+                    .wrapping_add(1);
+                (state >> 56) as u8
+            })
+            .collect();
+        let pack = ResourcePack::new(Uuid::from_u128(7), "1.2.3", content.into()).unwrap();
+        let packs = Arc::new(ServerPacks {
+            packs: vec![Arc::new(pack)],
+            chunk_interval: interval,
+            ..ServerPacks::default()
+        });
+        let mut server = ServerPackExchange::start(packs, &mut server_conn, now).unwrap();
+        let name = format!("{}_1.2.3", Uuid::from_u128(7));
+        let wanted = ResourcePackClientResponsePacketResponse::Downloading(
+            ResourcePackClientResponseDownloadingjson {
+                response_type: "downloading".into(),
+                downloading_packs: vec![name.clone().into()],
+            },
+        );
+        server
+            .on_packet(&response(wanted), &mut server_conn, now)
+            .unwrap();
+        let mut total = take(&mut server_conn);
+        for chunk in 0..CHUNKS {
+            let request = McpePacket::from(ResourcePackChunkRequestPacket {
+                resource_name: name.clone().into(),
+                chunk,
+            });
+            server.on_packet(&request, &mut server_conn, now).unwrap();
+            total += take(&mut server_conn);
+        }
+        let mut most = 0;
+        for _ in 0..100_000 {
+            let Some(at) = server.timer() else { break };
+            // 1 Mbit/s: 125 bytes a millisecond.
+            let passed = at.saturating_duration_since(now).as_millis() as usize;
+            now = now.max(at);
+            let left = queued.load(Ordering::Relaxed);
+            queued.store(left.saturating_sub(passed * 125), Ordering::Relaxed);
+            server.on_timer(&mut server_conn, now).unwrap();
+            total += take(&mut server_conn);
+            most = most.max(queued.load(Ordering::Relaxed));
+        }
+        assert_eq!(server.timer(), None, "every chunk was sent");
+        assert!(total >= CHUNK * CHUNKS as usize);
+        // The chunk itself and what frames it.
+        assert!(most <= MAX_UNCONFIRMED_BYTES + 1024, "{interval:?}: {most}");
+        assert!(most > CHUNK, "it does not wait for each chunk");
+    }
+}

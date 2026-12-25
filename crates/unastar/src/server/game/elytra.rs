@@ -3,15 +3,18 @@
 //! The client simulates the glide's movement; the server decides whether
 //! the player glides. Measured on BDS 1.26.51 (`tools/bds-sweep/scripts/
 //! elytra-2.txt` and `elytra-3.txt`, replayed by `elytra/tests.rs`):
-//! - BDS starts a glide when the jump is pressed and held in the air with an
-//!   elytra in the chest slot; unastar takes the client's `StartGliding` for
-//!   that. Without an elytra with more than 1 durability left there is no
-//!   glide.
-//! - Gliding wears the elytra by 1 every 20 ticks: glides of 10, 19, 21, 39,
-//!   41 and 100 ticks cost 0, 1, 1, 1, 2 and 5.
-//! - A wear that finds 1 durability left stops the glide instead. An elytra
-//!   with 12 left wore 11 times and stopped gliding at the next 20-tick mark
-//!   (239 ticks after it started).
+//! - A press of the jump key in the air opens an elytra in the chest slot and
+//!   the next closes it; `StartGliding` and `StopGliding` do nothing. The
+//!   server's copy of the player follows the key
+//!   (`unastar_rules::movement`). Without an elytra with more than 1
+//!   durability left there is no glide.
+//! - Gliding wears the elytra by 1 every 20 ticks of the server, the one that opens
+//!   it counted: glides of 10, 19, 21, 39, 41 and 100 ticks cost 0, 1, 1, 1, 2 and 5.
+//! - The wear that leaves 1 durability ends the glide, before the input of its tick
+//!   moves the player: elytra with 2, 3, 4 and 12 left glide for 19, 39, 59 and 219
+//!   inputs (`worn_*` of `tools/movement-diff/corpus-glide.json`).
+//! - Closing the elytra starts the 20 ticks anew: glides of 15 inputs with 2 or 3
+//!   between them never wear it (`corpus-elytra.json`).
 //! - No slot update is sent while gliding: `PlayerArmorDamage` has the new
 //!   damage (Unbreaking sweep), and the chest slot shows it at the next
 //!   inventory resync.
@@ -30,7 +33,7 @@ const ELYTRA: &str = "minecraft:elytra";
 /// Gliding ticks per point of wear.
 pub const WEAR_INTERVAL: u32 = 20;
 
-/// Ticks a player has been gliding.
+/// Ticks a player has been gliding, the one that opened its elytra counted.
 #[derive(Component, Debug, Default, Clone, Copy, PartialEq, Eq)]
 #[component(storage = "SparseSet")]
 pub struct GlideTicks(pub u32);
@@ -61,36 +64,44 @@ pub fn worn_elytra(armour: &ArmourInventory) -> Elytra {
     }
 }
 
-/// Exclusive system, after movement: gliding players without a usable
-/// elytra stop, and every 20th gliding tick wears the elytra or, with 1
-/// durability left, ends the glide.
-pub fn tick_gliding(world: &mut World, players: &mut QueryState<(Entity, &PlayerState)>) {
-    let gliding: Vec<(Entity, bool)> = players
-        .iter(world)
-        .map(|(player, state)| (player, state.gliding))
+/// What [`tick_gliding`] reads of every player.
+pub type Gliders = (
+    Entity,
+    &'static PlayerState,
+    Option<&'static mut PlayerMotion>,
+);
+
+/// Exclusive system, before movement: gliding players without a usable
+/// elytra stop, and every 20th gliding tick wears the elytra, which ends the glide
+/// when that leaves 1 durability. A glide that ended, though the same tick's next input
+/// began another, starts the count anew.
+pub fn tick_gliding(world: &mut World, players: &mut QueryState<Gliders>) {
+    let gliding: Vec<(Entity, bool, bool)> = players
+        .iter_mut(world)
+        .map(|(player, state, motion)| {
+            let closed = motion.is_some_and(|mut motion| motion.take_closed());
+            (player, state.gliding, closed)
+        })
         .collect();
-    for (player, is_gliding) in gliding {
-        if !is_gliding {
+    for (player, is_gliding, closed) in gliding {
+        if closed || !is_gliding {
             world.entity_mut(player).remove::<GlideTicks>();
+        }
+        if !is_gliding {
             continue;
         }
         let chest = world
             .get::<ArmourInventory>(player)
             .map(|armour| armour.chestplate().clone())
             .unwrap_or_else(ItemStack::empty);
-        let Some(left) =
-            elytra_left(&chest).filter(|left| *left > 1 || glide_ticks(world, player) > 0)
-        else {
+        if !can_glide_with(&chest) {
             stop(world, player);
-            continue;
-        };
-        let ticks = glide_ticks(world, player) + 1;
-        world.entity_mut(player).insert(GlideTicks(ticks));
-        if !ticks.is_multiple_of(WEAR_INTERVAL) {
             continue;
         }
-        if left <= 1 {
-            stop(world, player);
+        // The tick before this one opened it if there is no count yet.
+        let ticks = glide_ticks(world, player).max(1) + 1;
+        world.entity_mut(player).insert(GlideTicks(ticks));
+        if !ticks.is_multiple_of(WEAR_INTERVAL) {
             continue;
         }
         if world.get::<GameMode>(player) == Some(&GameMode::Creative) {
@@ -104,11 +115,15 @@ pub fn tick_gliding(world: &mut World, players: &mut QueryState<(Entity, &Player
                 .0,
         );
         if let Some(worn) = worn {
+            let used_up = !can_glide_with(&worn);
             let damage = crate::item::enchant::durability_damage(&worn);
             if let Some(mut armour) = world.get_mut::<ArmourInventory>(player) {
                 let _ = armour.set_chestplate(worn);
             }
             send_armour_damage(world, player, &[(CHEST, damage)]);
+            if used_up {
+                stop(world, player);
+            }
         }
     }
 }

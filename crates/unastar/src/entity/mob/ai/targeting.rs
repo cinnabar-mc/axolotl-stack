@@ -73,7 +73,8 @@ pub struct TargetStates {
     source: Option<TargetSource>,
     /// The target `can_start` found, adopted by `start`.
     pub(super) staged: Option<Entity>,
-    /// The entry of the nearest-attackable-target goal the target matched.
+    /// The entry the target matched, of the goal that looked for one last: another goal's
+    /// can have fewer.
     pub(super) entry: Option<usize>,
     /// The tier of the prioritized-target goal the target matched
     /// (`super::prioritized`).
@@ -663,9 +664,12 @@ impl GoalContext<'_> {
         if !self.keep_target(&goal.base) {
             return false;
         }
+        // The entry may be another goal's, which looked for a target since, or one of
+        // the goal this one replaced: then this goal has none for the target.
         let visible = self.states.targets.entry.and_then(|index| {
+            let entry = goal.base.entries.get(index)?;
             let target = Candidate::of(self.world, self.states.targets.target?)?;
-            Some(self.target_visible(goal, &target, &goal.base.entries[index]))
+            Some(self.target_visible(goal, &target, entry))
         });
         if visible == Some(false) {
             self.set_target(None);

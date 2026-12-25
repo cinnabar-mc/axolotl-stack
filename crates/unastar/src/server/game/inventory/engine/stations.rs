@@ -406,7 +406,7 @@ impl Request<'_, '_> {
             .ok()
             .filter(|count| *count != 0)
             .ok_or_else(|| GridCraftError::UnrepresentableOutput.status())?;
-        let output = output.template.clone().with_count(count);
+        let output = output.stack(count);
         let inputs: Vec<(u8, u8)> = slots.into_iter().zip(plan.consumption).collect();
         self.make(output, &inputs, StationUse::Crafted);
         Ok(())

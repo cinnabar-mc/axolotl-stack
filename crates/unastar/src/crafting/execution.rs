@@ -150,6 +150,18 @@ impl<'a> CraftOutput<'a> {
                 .expect("output multiplication validated before the craft"),
         }
     }
+
+    /// `count` of the result, as a player gets it.
+    pub fn stack(&self, count: u8) -> ItemStack {
+        given(self.template).with_count(count)
+    }
+}
+
+/// `template` with the item's default user data stored as none, as on every other
+/// stack: with the advertised buffer it would not stack with its like.
+fn given(template: &ItemStack) -> ItemStack {
+    let advertised = template.nbt().cloned().unwrap_or_default();
+    template.clone().with_nbt(advertised)
 }
 
 /// Whether `num_crafts` is a number of crafts whose results can be counted.
@@ -722,15 +734,7 @@ impl CraftingExecutor {
             .iter()
             .filter_map(|(_, id)| Some((*id, self.recipes.get(id)?)))
             .find(|(_, recipe)| recipe.matches(&grid))?;
-        // Not the advertised buffer: what a crafter makes stacks with its like.
-        let mut made: Vec<ItemStack> = recipe
-            .outputs
-            .iter()
-            .map(|output| {
-                let nbt = output.nbt().cloned().unwrap_or_default();
-                output.clone().with_nbt(nbt)
-            })
-            .collect();
+        let mut made: Vec<ItemStack> = recipe.outputs.iter().map(given).collect();
         let kept = cells.iter().find(|cell| self.keeps_data_of(id, cell));
         if let (Some(kept), Some(first)) = (kept, made.first_mut()) {
             *first = std::mem::take(first).with_raw_nbt(kept.nbt().cloned());
@@ -1002,7 +1006,7 @@ mod tests {
     fn catalog(packet: CraftingDataPacket, origins: Vec<RecipeOrigin>) -> CraftingCatalog {
         CraftingCatalog {
             packet: Arc::new(packet),
-            origins,
+            origins: origins.into(),
         }
     }
 

@@ -38,6 +38,8 @@
 //! grid, the armour or the off hand too, is no new item ([`RecipeWatch`]).
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::ops::Deref;
+use std::sync::Arc;
 
 use bevy_ecs::prelude::*;
 use jolyne::valentine::{
@@ -56,7 +58,6 @@ use crate::entity::components::{
 use crate::entity::player_life::motion::InWater;
 use crate::item::ItemStack;
 use crate::registry::ItemRegistry;
-use crate::server::game::types::{CraftingCatalogResource, ItemRegistryResource};
 use crate::world::ecs::AwaitingSpawnStatus;
 use crate::world::rules::{GameRule, GameRules};
 
@@ -71,10 +72,22 @@ struct Trigger {
     aux: Option<i16>,
 }
 
+/// A handle on the server's [`UnlockIndex`].
+#[derive(Resource, Debug, Clone)]
+pub struct RecipeUnlocks(Arc<UnlockIndex>);
+
+impl Deref for RecipeUnlocks {
+    type Target = UnlockIndex;
+
+    fn deref(&self) -> &UnlockIndex {
+        &self.0
+    }
+}
+
 /// The unlockable recipes, numbered in the order BDS lists them, and what
 /// unlocks each. Built once from the advertised recipes.
-#[derive(Resource, Debug)]
-pub struct RecipeUnlocks {
+#[derive(Debug)]
+pub struct UnlockIndex {
     names: Vec<String>,
     numbers: HashMap<String, u32>,
     /// By item network id.
@@ -113,7 +126,7 @@ impl<'a> Unlockable<'a> {
     }
 }
 
-impl RecipeUnlocks {
+impl UnlockIndex {
     /// `order` is the `/recipe` syntax; recipes it lacks (none in vanilla)
     /// come after it.
     pub fn new<'a>(
@@ -455,14 +468,22 @@ pub fn unlock_in_water(
     }
 }
 
-/// Adds the index and the system, once the recipes and items are resources.
-pub fn install(world: &mut World) {
-    let unlocks = RecipeUnlocks::new(
-        &world.resource::<CraftingCatalogResource>().0,
-        &world.resource::<ItemRegistryResource>().0,
+/// What unlocks the recipes of `catalog`; also the check of a pack's recipes
+/// before a server has them.
+pub(crate) fn compile(
+    catalog: &CraftingCatalog,
+    items: &ItemRegistry,
+) -> Result<RecipeUnlocks, CompileError> {
+    let index = UnlockIndex::new(
+        catalog,
+        items,
         unlockable_recipes(unastar_data::commands::vanilla()),
-    )
-    .expect("vanilla unlock conditions compile");
+    )?;
+    Ok(RecipeUnlocks(Arc::new(index)))
+}
+
+/// Adds the index and what the system counts.
+pub fn install(world: &mut World, unlocks: RecipeUnlocks) {
     world.insert_resource(unlocks);
     world.init_resource::<UnlockWork>();
 }

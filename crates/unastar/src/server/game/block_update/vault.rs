@@ -94,7 +94,7 @@ mod tests {
     use crate::command::exec::test_support::Harness;
     use crate::registry::BlockRegistry;
     use crate::server::game::blocks::set_block;
-    use crate::server::game::scheduled::tick_scheduled_blocks;
+    use crate::server::game::chunk_work::tick_chunks;
 
     /// A vault sleeps while nobody is near, wakes for a player that comes and
     /// sleeps again when it goes, but not for a spectator.
@@ -119,7 +119,7 @@ mod tests {
                 set_block(world, at, vault.default_state_id, false);
             }
             for _ in 0..=EVERY {
-                tick_scheduled_blocks(world);
+                tick_chunks(world);
             }
             vault.state_value(world.block_at(at).unwrap(), STATE)
         };

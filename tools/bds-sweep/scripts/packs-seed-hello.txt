@@ -1,0 +1,5 @@
+# Session K1, question 4: the seed BDS makes of `level-seed`: a word (Java Edition makes 99162322 of it).
+#   python tools/bds-sweep/player_script.py tools/bds-sweep/scripts/packs-seed-hello.txt --label packs-seed-hello
+# Read: RandomSeed in the level.dat of the output folder.
+property level-seed=hello
+wait 5

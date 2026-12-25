@@ -327,6 +327,10 @@ fn silk_touch_takes_a_hive_with_its_bees() {
 #[test]
 fn fire_beside_a_hive_drives_the_bees_out() {
     let mut arena = hive(0);
+    // Or it may burn the hive, whose bees are angry then and do not flee.
+    let off = unastar_data::game_rules::GameRuleValue::Bool(false);
+    let mut rules = arena.world().resource_mut::<GameRules>();
+    rules.set_value("doFireTick", off).unwrap();
     move_in(&mut arena, 2);
     arena
         .0
@@ -334,9 +338,13 @@ fn fire_beside_a_hive_drives_the_bees_out() {
     arena.0.set(AT + IVec3::X, "minecraft:fire");
     let out = until(&mut arena, 30, |arena| bees(arena).len() == 2);
     assert!(out.is_some());
-    arena.ticks(2);
-    let bee = bees(&mut arena)[0];
-    assert!(arena.world().get::<PanicGoal>(bee).is_some());
+    // The first may be done with it when the second comes out.
+    let flees = until(&mut arena, 5, |arena| {
+        let bees = bees(arena);
+        let mut bees = bees.iter();
+        bees.any(|&bee| arena.world().get::<PanicGoal>(bee).is_some())
+    });
+    assert!(flees.is_some());
 }
 
 /// A nest the world generator left without an actor has bees once its chunk

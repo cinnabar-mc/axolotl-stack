@@ -22,6 +22,7 @@ use crate::entity::goal_selector::GoalControls;
 use crate::entity::mob::constants::TICKS_PER_SECOND;
 use crate::entity::mob::persistence::Restoring;
 use crate::entity::mob::trade::{self, Trades};
+use crate::registry::tables::Tables;
 
 /// Why one of these bodies cannot be compiled.
 #[derive(Debug, Error)]
@@ -56,7 +57,8 @@ pub struct EconomyTradeConfig {
     pub persist_trades: bool,
 }
 
-/// `minecraft:dweller`: the mob belongs to a village.
+/// `minecraft:dweller`: the mob belongs to a village. `first_founding_reward` is not
+/// read: BDS 1.26.51 gives the players in a new village no standing for it.
 #[derive(Component, Debug, Clone, PartialEq, Eq)]
 pub struct DwellerConfig {
     pub role: DwellerRole,
@@ -68,8 +70,6 @@ pub struct DwellerConfig {
     /// more.
     pub interval: u64,
     pub interval_spread: u64,
-    /// What players in a village gain when the mob founds it, the first time.
-    pub first_founding_reward: i32,
 }
 
 /// `dweller_role`.
@@ -233,7 +233,6 @@ pub fn register_component_kinds(
         profession: b.preferred_profession.as_deref().map(Arc::from),
         interval: u64::try_from(b.update_interval_base).unwrap_or(0).max(1),
         interval_spread: u64::try_from(b.update_interval_variant).unwrap_or(0),
-        first_founding_reward: b.first_founding_reward,
     })?;
     insert(builder, |b: body::BehaviorTradeWithPlayer| {
         Ok::<_, VillageError>(TradeWithPlayerGoal {
@@ -320,8 +319,10 @@ fn compile_trades(b: &body::EconomyTradeTable) -> Result<Option<EconomyTradeConf
             return Err(VillageError::Trade(feature));
         }
     }
-    let table =
-        unastar_data::trades::get(path).ok_or_else(|| VillageError::UnknownTable(path.clone()))?;
+    let trades = Tables::compiling().trades;
+    let table = trades
+        .get(path)
+        .ok_or_else(|| VillageError::UnknownTable(path.clone()))?;
     Ok(Some(EconomyTradeConfig {
         path: Arc::from(path.as_str()),
         table,

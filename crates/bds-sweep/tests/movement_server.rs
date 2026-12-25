@@ -1,15 +1,17 @@
 //! Honest players in the worlds of the first 100 random scenarios
-//! (`bds_sweep::random`: slabs, stairs, trapdoors, ice, honey, slime, webs),
-//! taken by the server as it takes a client's inputs
+//! (`bds_sweep::random`: slabs, stairs, trapdoors, ice, honey, slime, webs, soul
+//! sand), some with water over the floor or far above it, taken by the server as it takes a client's inputs
 //! (`unastar_rules::movement::server`). They play the scenario's keys, some with
 //! what the server's copy does not know of, and hear of the server late.
 
 use bds_sweep::random;
 use bds_sweep::scenario::{Corpus, Scenario};
-use serde_json::json;
+use serde_json::{Value, json};
 use unastar_rules::movement::impulse::Impulse;
-use unastar_rules::movement::server::{Flags, Input, Motion, MovementEffects, Situation};
-use unastar_rules::movement::{Body, Controls, rest, step, walk_speed};
+use unastar_rules::movement::server::{
+    Elytra, Flags, Input, Motion, MovementEffects, MovementGear, Situation,
+};
+use unastar_rules::movement::{Body, Controls, Enchantments, rest, step};
 
 /// A kind of honest client.
 #[derive(Debug, Clone, Copy, Default)]
@@ -22,6 +24,12 @@ struct Client {
     hit: bool,
     /// Its speed changes every 30th input.
     effects: bool,
+    /// Boots with depth strider III and soul speed III, leggings with swift sneak III.
+    gear: bool,
+    /// Water 2 deep over the floor.
+    wades: bool,
+    /// It starts 20 blocks up in an elytra, which its jump key opens and closes.
+    glides: bool,
     /// The inputs after which it hears of a hit, an effect or a correction.
     late: usize,
 }
@@ -42,7 +50,8 @@ impl Playing {
             self.body.velocity = *velocity;
         }
         if let Some((_, speed)) = self.speeds.iter().find(|(at, _)| *at == now) {
-            self.body.set_walk_speed(walk_speed(*speed, 0));
+            self.body.speed = *speed;
+            self.body.follow_speed();
         }
         let mut pressed = controls;
         if client.eats {
@@ -55,9 +64,10 @@ impl Playing {
         Input {
             feet: body.feet,
             velocity: body.velocity,
-            // As the server reads them: saying it sprints counts as the key.
+            // As the server reads them: the sprint is what the client says it does,
+            // not its key.
             controls: Controls {
-                sprint: controls.sprint || body.sprinting,
+                sprint: body.sprinting,
                 ..controls
             },
             flags: Flags {
@@ -67,8 +77,48 @@ impl Playing {
                 start_jumping: changes.jumped,
                 start_swimming: changes.started_swimming,
                 stop_swimming: changes.stopped_swimming,
-                ..Flags::default()
+                start_gliding: changes.started_gliding,
+                stop_gliding: changes.stopped_gliding,
             },
+        }
+    }
+}
+
+impl Client {
+    /// The scenario of `seed` where this client plays it.
+    fn scenario(self, seed: u64) -> Value {
+        let mut scenario = random::scenario(seed);
+        if self.wades {
+            let water = json!({
+                "from": [-8, 100, -8], "to": [8, 101, 40], "block": {"name": "minecraft:water"}
+            });
+            // Over the floor and under what stands on it.
+            scenario["world"].as_array_mut().unwrap().insert(1, water);
+        }
+        if self.glides {
+            scenario["start"]["feet"][1] = json!(120);
+        }
+        scenario
+    }
+
+    /// What it wears, as the server knows it.
+    fn situation(self) -> Situation {
+        let level = if self.gear { 3 } else { 0 };
+        Situation {
+            elytra: if self.glides {
+                Elytra::Fit
+            } else {
+                Elytra::None
+            },
+            gear: MovementGear {
+                enchantments: Enchantments {
+                    depth_strider: level,
+                    soul_speed: level,
+                    swift_sneak: level,
+                },
+                ..MovementGear::default()
+            },
+            ..Situation::default()
         }
     }
 }
@@ -80,7 +130,10 @@ fn corrections(scenario: &Scenario, world: &Scene, client: Client) -> Vec<usize>
     let mut corrected = Vec::new();
     let mut motion = Motion::spawned(scenario.start.feet);
     motion.placed(scenario.start.feet);
+    let mut situation = client.situation();
     motion.body = scenario.start_body();
+    motion.body.enchantments = situation.gear.enchantments;
+    motion.body.elytra = client.glides;
     rest(&mut motion.body, world);
     let mut playing = Playing {
         body: motion.body,
@@ -88,8 +141,7 @@ fn corrections(scenario: &Scenario, world: &Scene, client: Client) -> Vec<usize>
         speeds: Vec::new(),
         corrections: Vec::new(),
     };
-    let mut situation = Situation::default();
-    let inputs = scenario.tick_inputs();
+    let inputs = scenario.read_inputs();
     for (now, input) in inputs.iter().enumerate() {
         if client.hit && now % 25 == 15 {
             let kept = motion.body.velocity;
@@ -133,19 +185,33 @@ fn corrections(scenario: &Scenario, world: &Scene, client: Client) -> Vec<usize>
 
 /// How often each kind of honest player is corrected in the 100 worlds: at most
 /// as often as here, and not at all when it hears of everything at once and does
-/// what the copy simulates. The second number is what it was while a trusted
-/// client's velocity and place were taken as reported: no player is corrected
-/// earlier now than then, in any of the worlds, and five are again after they
-/// were twice, where a trust used to take them from afar.
+/// what the copy simulates, whatever it wears. The second number is what it was while a
+/// trusted client's velocity and place were taken as reported, where that was measured
+/// with these inputs: only one that hears of a hit late is corrected again a few times
+/// more, after it was once.
 #[test]
 fn honest_players_in_random_worlds_are_corrected_no_more_than_before() {
-    let scenarios: Vec<_> = (1..=100).map(random::scenario).collect();
-    let corpus = Corpus::parse(&json!({ "scenarios": scenarios }).to_string()).unwrap();
     let plain = Client::default();
     let hit = Client { hit: true, ..plain };
     let effects = Client {
         effects: true,
         ..plain
+    };
+    let gear = Client {
+        gear: true,
+        ..plain
+    };
+    let glides = Client {
+        glides: true,
+        ..plain
+    };
+    let wades = |client: Client| Client {
+        wades: true,
+        ..client
+    };
+    let hits = |client: Client| Client {
+        hit: true,
+        ..client
     };
     let late = |client: Client, late| Client { late, ..client };
     let eats = |client: Client| Client {
@@ -157,45 +223,58 @@ fn honest_players_in_random_worlds_are_corrected_no_more_than_before() {
         ..client
     };
     let clients = [
-        ("plain", plain, (0, 0)),
-        ("eating", eats(plain), (1, 1)),
-        ("hungry", hungry(plain), (3, 3)),
-        ("hit", hit, (0, 0)),
-        ("hit while eating", eats(hit), (217, 218)),
-        ("hit while hungry", hungry(hit), (19, 20)),
-        ("hit, heard 4 inputs late", late(hit, 4), (511, 510)),
-        (
-            "hit, heard in a burst 10 inputs late",
-            late(hit, 10),
-            (883, 879),
-        ),
-        ("effects", effects, (0, 0)),
-        ("effects, heard 4 inputs late", late(effects, 4), (3, 3)),
-        (
-            "effects, heard in a burst 10 inputs late",
-            late(effects, 10),
-            (9, 9),
-        ),
+        ("plain", plain, 0, Some(0)),
+        ("eating", eats(plain), 0, Some(0)),
+        ("hungry", hungry(plain), 0, Some(0)),
+        ("hit", hit, 0, Some(0)),
+        ("hit while eating", eats(hit), 90, Some(199)),
+        ("hit while hungry", hungry(hit), 0, Some(0)),
+        ("hit, 4 late", late(hit, 4), 511, Some(510)),
+        ("hit, 10 late", late(hit, 10), 883, Some(879)),
+        ("effects", effects, 0, Some(0)),
+        ("effects, 4 late", late(effects, 4), 3, Some(3)),
+        ("effects, 10 late", late(effects, 10), 9, Some(9)),
         (
             "effects while eating, 4 late",
             late(eats(effects), 4),
-            (1, 1),
+            0,
+            Some(0),
         ),
-        ("hit while eating, 4 late", late(eats(hit), 4), (616, 615)),
+        (
+            "hit while eating, 4 late",
+            late(eats(hit), 4),
+            599,
+            Some(601),
+        ),
+        ("geared", gear, 0, None),
+        ("geared, wading", wades(gear), 0, None),
+        ("wading", wades(plain), 0, None),
+        ("gliding", glides, 0, None),
+        ("geared, hit, 4 late", late(hits(gear), 4), 513, None),
+        (
+            "geared, wading, hit, 4 late",
+            late(hits(wades(gear)), 4),
+            528,
+            None,
+        ),
+        ("gliding, hit, 4 late", late(hits(glides), 4), 543, None),
     ];
     // Per scenario and client, on every thread there is.
-    let scenarios = corpus.scenarios.as_slice();
+    let seeds: Vec<u64> = (1..=100).collect();
     let threads = std::thread::available_parallelism().map_or(4, usize::from);
     let counts: Vec<Vec<Vec<usize>>> = std::thread::scope(|scope| {
-        let parts: Vec<_> = scenarios
-            .chunks(scenarios.len().div_ceil(threads))
+        let parts: Vec<_> = seeds
+            .chunks(seeds.len().div_ceil(threads))
             .map(|part| {
                 scope.spawn(move || {
-                    let play = |scenario: &Scenario| {
-                        let world = scenario.world().unwrap();
-                        clients.map(|(_, client, _)| corrections(scenario, &world, client))
+                    let play = |client: Client, seed: u64| {
+                        let scenario = json!({ "scenarios": [client.scenario(seed)] });
+                        let corpus = Corpus::parse(&scenario.to_string()).unwrap();
+                        let scenario = &corpus.scenarios[0];
+                        corrections(scenario, &scenario.world().unwrap(), client)
                     };
-                    part.iter().map(|s| play(s).to_vec()).collect::<Vec<_>>()
+                    let all = |seed: &u64| clients.map(|(_, client, ..)| play(client, *seed));
+                    part.iter().map(|s| all(s).to_vec()).collect::<Vec<_>>()
                 })
             })
             .collect();
@@ -203,9 +282,9 @@ fn honest_players_in_random_worlds_are_corrected_no_more_than_before() {
         parts.flatten().collect()
     });
     let mut more = Vec::new();
-    for (i, (name, _, (most, before))) in clients.into_iter().enumerate() {
+    for (i, (name, _, most, before)) in clients.into_iter().enumerate() {
         let now: usize = counts.iter().map(|counts| counts[i].len()).sum();
-        println!("{name}: {now} corrections, {before} before");
+        println!("{name}: {now} corrections, {before:?} before");
         if now > most {
             more.push(format!("{name}: {now} corrections, not {most}"));
         }

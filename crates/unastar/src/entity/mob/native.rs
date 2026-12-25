@@ -8,9 +8,9 @@ use super::constants::{
     BAT_FLIGHT_VERTICAL_FACTOR, BAT_REST_CHANCE, BAT_WAKE_RANGE, BEAM_TICKS, BLAZE_FALL_DRAG,
     BLAZE_HOVER, CAT_FALL_DAMAGE_MULTIPLIER, CHICKEN_FALL_DAMAGE_MULTIPLIER,
     CRAWLER_EYE_HEIGHT_RATIO, DEFAULT_AMBIENT_SOUND_INTERVAL, ELDER_BEAM_TICKS,
-    FOX_SAFE_FALL_BONUS, GHAST_AMBIENT_SOUND_INTERVAL, GOAT_HORNS, HUSK_ARMOUR_POINTS,
-    MAGMA_CUBE_FALL_DAMAGE_MULTIPLIER, MAGMA_CUBE_JUMP_PER_SIZE, MOB_ATTACK_SOUND,
-    MOB_CHARGE_SOUND, MOB_EYE_HEIGHT_RATIO, MOB_SHOOT_SOUND, MOB_THROW_SOUND,
+    GHAST_AMBIENT_SOUND_INTERVAL, GOAT_HORNS, HORSE_FALL_DAMAGE_SHARE, HORSE_SAFE_FALL_BONUS,
+    HUSK_ARMOUR_POINTS, MAGMA_CUBE_FALL_DAMAGE_MULTIPLIER, MAGMA_CUBE_JUMP_PER_SIZE,
+    MOB_ATTACK_SOUND, MOB_CHARGE_SOUND, MOB_EYE_HEIGHT_RATIO, MOB_SHOOT_SOUND, MOB_THROW_SOUND,
     NO_FALL_DAMAGE_MULTIPLIER, PARROT_DANCE, SPLIT_MAX_CHILDREN, SPLIT_MIN_CHILDREN,
     VEX_ARRIVAL_SLOWDOWN, VEX_PUSH_SCALE, VEX_WANDER_CHANCE, VEX_WANDER_SPEED, VEX_WANDER_XZ,
     VEX_WANDER_Y, WING_FLAP_VERTICAL_DRAG, WITCH_MAGIC_DAMAGE_SHARE,
@@ -104,9 +104,12 @@ pub struct NativeTraits {
     /// panda. The client moves them itself, from the actor flags.
     pub poses: bool,
     /// Blocks the class falls unhurt beyond the usual three
-    /// (`mob::combat::fall`): two for the fox, which comes down from nearly
-    /// five after every pounce (Minecraft Wiki; not measured).
+    /// (`mob::combat::fall`): the horses and llamas. What camels, frogs and
+    /// goats are spared is in their `minecraft:damage_sensor`.
     pub safe_fall_bonus: f64,
+    /// The share of a fall's damage the class takes. No actor data tells it:
+    /// a horse is summoned with a `FALL_DAMAGE_MULTIPLIER` of 1.
+    pub fall_damage_share: f64,
     /// The witch class: it takes this share of magic damage, and its summon
     /// carries the `USING_ITEM` actor data (0 until it drinks).
     pub witch: Option<WitchClass>,
@@ -268,6 +271,10 @@ pub enum SpawnClass {
 }
 
 impl NativeTraits {
+    /// Those of a mob of no native class: a painting is none that has any trait
+    /// of its own.
+    pub const PLAIN: Self = Self::of(ActorType::Painting);
+
     pub const fn of(actor_type: ActorType) -> Self {
         let spawn_class = SpawnClass::of(actor_type);
         let immune_to_wither = matches!(actor_type, ActorType::WitherSkeleton | ActorType::Wither);
@@ -373,9 +380,15 @@ impl NativeTraits {
         let puffs = matches!(actor_type, ActorType::Pufferfish);
         let wither = matches!(actor_type, ActorType::Wither);
         let poses = matches!(actor_type, ActorType::Panda);
-        let safe_fall_bonus = match actor_type {
-            ActorType::Fox => FOX_SAFE_FALL_BONUS,
-            _ => 0.0,
+        let (safe_fall_bonus, fall_damage_share) = match actor_type {
+            ActorType::Donkey
+            | ActorType::Horse
+            | ActorType::Llama
+            | ActorType::Mule
+            | ActorType::SkeletonHorse
+            | ActorType::TraderLlama
+            | ActorType::ZombieHorse => (HORSE_SAFE_FALL_BONUS, HORSE_FALL_DAMAGE_SHARE),
+            _ => (0.0, 1.0),
         };
         let slime = match actor_type {
             ActorType::Slime => Some(SLIME_CLASS),
@@ -421,6 +434,7 @@ impl NativeTraits {
                 wither,
                 poses,
                 safe_fall_bonus,
+                fall_damage_share,
                 witch,
                 throws_target,
                 guardian,
@@ -480,6 +494,7 @@ impl NativeTraits {
                 wither,
                 poses,
                 safe_fall_bonus,
+                fall_damage_share,
                 witch,
                 throws_target,
                 guardian,

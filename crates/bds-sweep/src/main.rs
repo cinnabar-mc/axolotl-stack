@@ -698,6 +698,7 @@ fn player_reads(name: McpePacketName) -> bool {
             | McpePacketName::InventoryTransactionPacket
             | McpePacketName::ItemStackResponsePacket
             | McpePacketName::UpdateTradePacket
+            | McpePacketName::UpdateEquipPacket
             | McpePacketName::PlayerEnchantOptionsPacket
             | McpePacketName::ContainerOpenPacket
             | McpePacketName::ContainerClosePacket
@@ -1446,6 +1447,8 @@ struct ScenarioTick {
     press: Vec<EnumsPlayerAuthInputPacketPayloadInputData>,
     /// Turn to this yaw and pitch from the next input on.
     look: Option<(f32, f32)>,
+    /// Press the forward key for this idle input.
+    nudge: bool,
 }
 
 impl ScenarioScript {
@@ -1528,6 +1531,11 @@ impl ScenarioScript {
                 } else if let Some(command) = commands.pop_front() {
                     out.commands.push(command);
                 } else if *settle > 0 {
+                    // One step in new gear: a standing player keeps the speed
+                    // Soul Speed gave it, whatever it wears by now
+                    // (`ss_taken_off_standing`).
+                    let geared = |scenario: &scenario::Scenario| !scenario.start.gear.is_empty();
+                    out.nudge = *settle == SCENARIO_SETTLE && self.scenarios.iter().any(geared);
                     *settle -= 1;
                 } else {
                     let scenario = &self.scenarios[self.next];
@@ -1592,7 +1600,6 @@ fn movement_flags(
     body: &Body,
     changes: &Changes,
     jump_was_held: bool,
-    started_gliding: bool,
     teleported: bool,
 ) -> Vec<EnumsPlayerAuthInputPacketPayloadInputData> {
     use EnumsPlayerAuthInputPacketPayloadInputData as Flag;
@@ -1619,7 +1626,7 @@ fn movement_flags(
         (changes.stopped_sneaking, Flag::Sneakreleasedraw),
         (changes.started_swimming, Flag::Startswimming),
         (changes.stopped_swimming, Flag::Stopswimming),
-        (started_gliding, Flag::Startgliding),
+        (changes.started_gliding, Flag::Startgliding),
         (changes.stopped_gliding, Flag::Stopgliding),
         (controls.jump, Flag::Jumpdown),
         (controls.jump, Flag::Jumping),
@@ -2801,9 +2808,11 @@ impl Player {
                     }
                 }
                 None => {
+                    let pitch = self.controls.pitch;
                     self.controls = Controls {
+                        forward: if script.nudge { 1.0 } else { 0.0 },
                         yaw: self.controls.yaw,
-                        pitch: self.controls.pitch,
+                        pitch: if pitch.is_finite() { pitch } else { 0.0 },
                         ..Default::default()
                     };
                     self.offset = [0.0; 3];
@@ -2812,18 +2821,20 @@ impl Player {
         }
         self.follow_late_teleport();
         let walk = self.walk_input();
-        let controls = self.tick_controls();
+        let mut controls = self.tick_controls();
+        // Only the input's own rotation carries a pitch that is no number:
+        // the client's copy would lose its place to it.
+        let sent_pitch = controls.pitch;
+        if !sent_pitch.is_finite() {
+            controls.pitch = 0.0;
+        }
+        let controls = controls;
         let previous = std::mem::replace(&mut self.previous_controls, controls);
         let flags = script.as_ref().and_then(|tick| tick.flags);
         let key_derived = flags.is_some_and(FlagSource::from_keys);
         let glide_key = self.glide;
-        let started_gliding = std::mem::take(&mut self.glide)
-            && !self.body.on_ground
-            && !self.body.gliding
-            && !self.body.in_water;
-        if started_gliding {
-            self.body.gliding = true;
-        }
+        // The jump key opens it, if the client means to.
+        self.body.elytra = std::mem::take(&mut self.glide);
         let was_in_water = self.body.in_water;
         let changes = if let Some((_, step)) = walk {
             for (feet, step) in self.body.feet.iter_mut().zip(step) {
@@ -2868,7 +2879,6 @@ impl Player {
                 &self.body,
                 &changes,
                 self.jump_was_held,
-                started_gliding,
                 teleported,
             ),
         };
@@ -2901,7 +2911,7 @@ impl Player {
             }
         });
         let rotation = Vec2 {
-            x: controls.pitch,
+            x: sent_pitch,
             y: controls.yaw,
         };
         // The keys as pressed: BDS applies the sneak's 0.3 itself (a vector
@@ -3348,6 +3358,10 @@ impl Player {
             McpePacketData::UpdateTradePacket(trade) => {
                 self.inventory_window = Some((trade.container_id, trade.type_));
                 self.stacks.trade(&trade.data.0)?;
+            }
+            // Nor has the one of a mount.
+            McpePacketData::UpdateEquipPacket(equip) => {
+                self.inventory_window = Some((equip.container_id, equip.type_));
             }
             McpePacketData::ItemStackResponsePacket(answer) => {
                 self.stacks.answer(&answer);

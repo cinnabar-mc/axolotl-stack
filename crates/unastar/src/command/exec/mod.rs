@@ -78,6 +78,7 @@ pub(crate) use kick::kick_player;
 pub use mobevent::MobEvents;
 pub use op::{OperatorList, PermissionLevel, UnknownPermissionLevel};
 pub(crate) use op::{give_level, same_account};
+pub use packstack::{ActivePack, ActivePacks};
 pub use recipe::{
     UnlockedRecipes, join_packet as recipes_join_packet, newly_unlocked_packet, unlockable_recipes,
 };

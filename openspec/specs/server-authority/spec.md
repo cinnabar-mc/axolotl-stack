@@ -131,8 +131,18 @@ The server SHALL take a client's state without judging it where the simulation d
 - **THEN** the flag is ignored and the input is judged and corrected
 
 #### Scenario: Situations the simulation does not cover
-- **WHEN** a standing player sends an input sneaking in swift sneak leggings, next to water in depth strider boots, on soul soil in soul speed boots, under a block at eye height
+- **WHEN** a standing player sends an input next to falling water, on powder snow in leather boots, under a block at eye height
 - **THEN** the input is trusted and no correction is sent
+
+#### Scenario: Enchanted gear and weaving
+- **WHEN** a client reports, input by input, the positions of any BDS trace of `corpus-gear.json`, wearing what the scenario wears when it wears it: depth strider in water, soul speed on soul sand and soil, swift sneak, or under weaving in cobwebs
+- **THEN** each input is judged, not trusted, and no correction is sent, but in powder snow
+- **AND** a client that is hit and stands still in any of them is corrected as on plain stone
+
+#### Scenario: A sprint is what the client says it does
+- **WHEN** a client holds the sprint key or sends `StartSprinting`, and does not send `Sprinting`
+- **THEN** its copy walks, as on BDS
+- **AND** one that sends `Sprinting` and never `StartSprinting` sprints, and the player with it: in what it is told, in its speed attribute and in the food it costs
 
 #### Scenario: A riptide spin
 - **WHEN** a client starts a riptide spin twice after one draw of the trident in water
@@ -208,31 +218,43 @@ For every trust but flight the copy SHALL simulate the input and follow the clie
 - **AND** so does one beside a wall that reports a position up to 0.003 blocks inside it
 
 #### Scenario: A knockback ignored where the client is trusted
-- **WHEN** a client in swift sneak leggings, soul speed boots, powder snow, falling water or a crawl space is hit 20 times in 200 inputs and stands still, or shows only the height of each knockback
+- **WHEN** a client in powder snow in leather boots, falling water or a crawl space is hit 20 times in 200 inputs and stands still, or shows only the height of each knockback
 - **THEN** it is corrected, and its copy moves most of the way an honest player's does
 
 #### Scenario: A knockback turned around by the reported velocity
 - **WHEN** the first input after each hit reports an honest position, ground contact and a velocity of 64 blocks a tick towards the attacker, in any of those places
-- **THEN** the hits push the client back as far as one that presses the same keys and reports the truth, but for 5 blocks in 400 inputs
+- **THEN** the hits push the client back as far as one that reports the truth and presses the same keys, or lets go of them for that input, but for 6 blocks in 400 inputs
 
 #### Scenario: A fall into powder snow
 - **WHEN** a client that does not know of the snow falls 10 blocks into it (`powder_snow_10`, input 903)
 - **THEN** the copy stops at the snow's 0.9 and sinks in from there, and the correction carries BDS's position and velocity
 
 #### Scenario: A glide that ends
-- **WHEN** a client stops its glide, its elytra is taken off or worn out, or it starts and stops the glide in one input
-- **THEN** its copy falls from the next input on
+- **WHEN** a gliding client presses the jump key, its elytra is taken off, or the server ends the glide
+- **THEN** its copy falls, from the input of the press or from the next one on
+- **AND** a client that sends `StartGliding` or `StopGliding` without the key starts and ends nothing, and one that holds the key has pressed it once
+- **AND** a press in an input that is not played counts with the next one that is
+- **AND** a press less than 11 inputs after the one that opened the elytra closes nothing, as on BDS
+
+#### Scenario: Several glides in one tick
+- **WHEN** a client's inputs open and close its elytra several times and reach the server within one tick
+- **THEN** the player and its viewers are told of each opening and closing with the input that did it
+- **AND** each closing starts the 20 ticks to the next point of wear anew
+
+#### Scenario: An elytra and creative flight
+- **WHEN** a creative player starts to fly out of a glide, or ends its flight with a double tap of the jump key and `StopFlying`
+- **THEN** the glide ends with the flight's first input, and one begins with the input that ends the flight, as on BDS
 
 #### Scenario: An elytra that is worn out
-- **WHEN** a client whose elytra has one durability left says with every input that it starts a glide, 60 blocks up
+- **WHEN** a client whose elytra has one durability left presses the jump key again and again, 60 blocks up
 - **THEN** neither its copy nor the player glides, and it falls as without an elytra
 
 #### Scenario: A glide that saves nobody
-- **WHEN** a client says it starts a glide with its jump, or 1 to 4 inputs above the ground after a fall of 15 to 60 blocks, or reports each height up to 0.099 too high
+- **WHEN** a client says it starts a glide with its jump, or opens its elytra 1 to 4 inputs above the ground after a fall of 15 to 60 blocks, or reports each height up to 0.099 too high
 - **THEN** the fall hurts it as much as without, as the copy did not glide or came into each tick faster than 0.5 blocks
 
 #### Scenario: A knockback shown late in a fall
-- **WHEN** a client in soul speed boots is hit at the edge of a cliff 15 blocks high and shows it 5 to 19 inputs later, or never
+- **WHEN** a client beside falling water is hit at the edge of a cliff 15 blocks high and shows it 5 to 19 inputs later, or never
 - **THEN** the fall counts for 14 blocks or more
 
 #### Scenario: Throws that add up
@@ -240,7 +262,7 @@ For every trust but flight the copy SHALL simulate the input and follow the clie
 - **THEN** the player gets no faster than 4 blocks a tick
 
 #### Scenario: Angles no head can have
-- **WHEN** a gliding client sends a pitch of -320 with every input, or for 60 inputs and then -40 for 80
+- **WHEN** a gliding client sends a pitch of -320 with every input, or for 60 inputs and then -40 for 80, which BDS takes as sent and lets gain speed from nothing
 - **THEN** it glides as at a pitch of 40, the one from -90 to 90 with the same sine, gets no faster than an honest glide and never above where it began
 - **AND** a yaw or head yaw more than a whole turn off is wrapped, and throws, shots, clicks and viewers go by the same angles
 
@@ -255,13 +277,14 @@ For every trust but flight the copy SHALL simulate the input and follow the clie
 #### Scenario: The best hostile sequence
 - **WHEN** a client plays the best of the lies, angles no head can have, hits, teleports, rockets, throws and keys a search finds, for 400 inputs
 - **THEN** no trust carries it farther or higher than an honest player gets there or the judgement alone lets it, give or take a tenth
-- **AND** the judgement alone gives it no more than 5 blocks a second over the honest player
+- **AND** the judgement alone gives it no more than a tenth and 5 blocks a second over the honest player
 
 #### Scenario: Honest players
-- **WHEN** a player eats, is too hungry to sprint, wears any of the enchanted boots or leggings, or hears of hits, effects and corrections up to 10 inputs late
-- **THEN** it is corrected no more than when its state was taken as reported
+- **WHEN** a player eats, is too hungry to sprint, or hears of hits, effects and corrections up to 10 inputs late
+- **THEN** it is corrected in no more of 100 random worlds than when its state was taken as reported
+- **AND** one that hears of everything in time and presses what the copy knows of is never corrected, also in enchanted boots and leggings, wading, or opening and closing an elytra
 
-Evidence: crates/unastar-rules/src/movement/server.rs (`Motion::input`, `Allowance`, `Way::take`), crates/unastar-rules/src/movement/server/tests.rs (`a_slower_client_gains_no_speed`, `a_slower_client_in_the_air_has_no_ground`, `a_wall_beside_a_slower_client_is_no_ground`, `a_knockback_cannot_be_ignored_where_a_client_is_trusted`, `a_hit_cannot_be_turned_around_by_what_is_said_of_the_velocity`, `a_fall_into_powder_snow_sinks_from_its_top_as_on_bds`, `a_glide_ends_when_anybody_ends_it`, `a_worn_out_elytra_starts_no_glide`, `the_copy_says_what_a_fall_is_counted_by`, `what_the_server_gives_does_not_add_up`, `no_trust_gains_speed`, `powder_snow_is_ground_only_in_leather_boots`, `a_spawn_gives_no_speed_and_no_ground`, `nothing_is_taken_through_a_wall`, `a_pitch_no_head_can_have_carries_no_glide`, `angles_no_head_can_have_are_brought_into_range`, `no_speed_makes_an_input_slow`, `a_long_way_reads_the_blocks_along_it`), crates/unastar-rules/src/movement/server/attack.rs (`no_hostile_sequence_beats_the_judgement`), crates/bds-sweep/tests/movement_server.rs (`honest_players_in_random_worlds_are_corrected_no_more_than_before`), crates/unastar/src/server/game/movement.rs (`process_auth_input`, test `angles_no_head_can_have_are_brought_into_range`), [docs/decisions/0135](../../../docs/decisions/0135-bound-every-trust-by-the-copys-own-simulation.md)
+Evidence: crates/unastar-rules/src/movement/server.rs (`Motion::input`, `Allowance`, `Way::take`), crates/unastar-rules/src/movement/server/tests.rs (`a_slower_client_gains_no_speed`, `a_slower_client_in_the_air_has_no_ground`, `a_wall_beside_a_slower_client_is_no_ground`, `a_knockback_cannot_be_ignored_where_a_client_is_trusted`, `a_hit_cannot_be_turned_around_by_what_is_said_of_the_velocity`, `a_fall_into_powder_snow_sinks_from_its_top_as_on_bds`, `a_glide_ends_when_anybody_ends_it`, `a_worn_out_elytra_starts_no_glide`, `an_elytra_does_not_close_right_after_it_opened`, `a_glide_that_ended_between_two_ticks_is_told`, `the_copy_says_what_a_fall_is_counted_by`, `what_the_server_gives_does_not_add_up`, `no_trust_gains_speed`, `powder_snow_is_ground_only_in_leather_boots`, `a_spawn_gives_no_speed_and_no_ground`, `nothing_is_taken_through_a_wall`, `a_pitch_no_head_can_have_carries_no_glide`, `angles_no_head_can_have_are_brought_into_range`, `no_speed_makes_an_input_slow`, `a_long_way_reads_the_blocks_along_it`), crates/unastar-rules/src/movement/server/attack.rs (`no_hostile_sequence_beats_the_judgement`), crates/bds-sweep/tests/movement_server.rs (`honest_players_in_random_worlds_are_corrected_no_more_than_before`), crates/bds-sweep/tests/movement_diff.rs (`unastar_closes_an_elytra_like_bds`, `an_elytra_opens_and_closes_like_bds`), crates/unastar/src/entity/player_life/tests/movement.rs (`a_glide_in_one_batch_is_told_input_by_input`), crates/unastar/src/entity/player_life/tests/authority.rs (`a_sprint_nobody_named_costs_as_much`), crates/unastar/src/server/game/movement.rs (`process_auth_input`, test `angles_no_head_can_have_are_brought_into_range`), [docs/decisions/0135](../../../docs/decisions/0135-bound-every-trust-by-the-copys-own-simulation.md)
 
 ### Requirement: A client's inputs are held to the server's time
 The server SHALL simulate no more movement inputs of a player than 20 for each second of real time. A client that was silent MUST be able to catch up on up to 100 inputs, and on all it played while the server itself stood still. An input past that MUST NOT be played: the copy stays, and a client that says it is elsewhere is corrected, at most every sixth input, never disconnected. Of such an input only rotation, toggles and block actions count.

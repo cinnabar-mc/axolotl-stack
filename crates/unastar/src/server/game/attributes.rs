@@ -28,6 +28,7 @@ use crate::entity::components::{
 use crate::entity::definition::attributes::WireModifier;
 use crate::entity::effects::EffectModifiers;
 use crate::entity::mob::environment::exposure::Freezing;
+use crate::entity::player_life::authority::PlayerMotion;
 
 /// Maximum food level.
 pub const MAX_FOOD: f32 = 20.0;
@@ -51,6 +52,19 @@ const SPRINT_MODIFIER: WireModifier = WireModifier {
     operand: 2,
     serializable: false,
 };
+
+/// The modifier soul speed `level` puts on the movement of a player on soul ground:
+/// an addition, under the sprint's name (BDS 1.26.51, `movement-gear-attributes`).
+fn soul_modifier(level: u8) -> Option<WireModifier> {
+    (level > 0).then(|| WireModifier {
+        id: "87f46a96-686f-4796-b035-22e16ee9e038",
+        name: "Sprinting speed boost",
+        amount: unastar_rules::movement::soul_speed(level),
+        operation: 0,
+        operand: 2,
+        serializable: false,
+    })
+}
 
 fn attr(name: &str, current: f32, max: f32, default: f32) -> AttributeData {
     AttributeData {
@@ -81,21 +95,23 @@ pub fn boosted_health(health: &Health, effects: &EffectModifiers) -> AttributeDa
     }
 }
 
-/// The modifiers on a player's movement: speed and slowness (effect id
-/// order), then, sprinting, BDS's sprint modifier. [INFERENCE] the sprint
-/// modifier's place after the effects' is not measured.
-fn movement_modifiers(effects: &EffectModifiers, sprinting: bool) -> Vec<WireModifier> {
-    let mut modifiers = effects.movement.clone();
-    if sprinting {
-        modifiers.push(SPRINT_MODIFIER);
-    }
-    modifiers
+/// The modifiers on a player's movement: soul speed's of level `soul` on soul
+/// ground, speed and slowness (effect id order), then, sprinting, BDS's sprint
+/// modifier. [INFERENCE] the sprint modifier's place after the effects' is not
+/// measured.
+fn movement_modifiers(effects: &EffectModifiers, soul: u8, sprinting: bool) -> Vec<WireModifier> {
+    let sprint = sprinting.then_some(SPRINT_MODIFIER);
+    soul_modifier(soul)
+        .into_iter()
+        .chain(effects.movement.iter().cloned())
+        .chain(sprint)
+        .collect()
 }
 
-/// `minecraft:movement` of a player: 0.1 under its movement modifiers, all
-/// total multipliers (BDS 1.26.51: 0.13 sprinting, 0.1 walking).
-pub fn movement(effects: &EffectModifiers, sprinting: bool) -> AttributeData {
-    let modifiers = movement_modifiers(effects, sprinting);
+/// `minecraft:movement` of a player: 0.1 under its movement modifiers (BDS
+/// 1.26.51: 0.13 sprinting, 0.1 walking, 0.1615 on soul ground in soul speed III).
+pub fn movement(effects: &EffectModifiers, soul: u8, sprinting: bool) -> AttributeData {
+    let modifiers = movement_modifiers(effects, soul, sprinting);
     let current = EffectModifiers {
         movement: modifiers.clone(),
         health_boost: 0.0,
@@ -157,6 +173,9 @@ pub fn every_attribute(world: &World, player: Entity) -> Vec<AttributeData> {
     let sprinting = world
         .get::<PlayerState>(player)
         .is_some_and(|state| state.sprinting);
+    let soul = world
+        .get::<PlayerMotion>(player)
+        .map_or(0, |motion| motion.body.soul);
     let absorbs = world.get::<Absorption>(player).map_or(0.0, |a| a.0);
     let [level, progress] = crate::entity::xp_orb::experience_attributes(&xp);
     let luck = AttributeData {
@@ -171,7 +190,7 @@ pub fn every_attribute(world: &World, player: Entity) -> Vec<AttributeData> {
         level,
         progress,
         boosted_health(&health, &effects),
-        movement(&effects, sprinting),
+        movement(&effects, soul, sprinting),
         attr("minecraft:underwater_movement", 0.02, f32::MAX, 0.02),
         attr("minecraft:lava_movement", 0.02, f32::MAX, 0.02),
         absorption(absorbs),
@@ -196,8 +215,11 @@ pub struct SentAttributes {
     exhaustion: Option<f32>,
     /// The effect modifiers last sent (none at join).
     modifiers: EffectModifiers,
-    /// The movement attribute: sprinting or not.
+    /// The movement attribute: sprinting or not, and the level of soul speed in it.
     movement: Option<bool>,
+    soul: u8,
+    /// The input whose walk over soul ground was last looked at.
+    walked: i64,
     /// Whether it swam, and the server tick in which it last stopped.
     swam: bool,
     swim_ended: Option<u64>,
@@ -249,18 +271,27 @@ impl SentAttributes {
         hunger: &Hunger,
         absorb: f32,
         effects: &EffectModifiers,
+        (soul, renewed): (u8, bool),
         sprinting: bool,
     ) -> Vec<AttributeData> {
         let mut out = Vec::new();
-        if self.movement != Some(sprinting) || self.modifiers.movement != effects.movement {
+        // Every input that moves over soul ground takes the modifier off and puts it
+        // on again, and BDS sends a row for either.
+        let renewed = renewed && soul > 0 && soul == self.soul;
+        if self.movement != Some(sprinting)
+            || self.modifiers.movement != effects.movement
+            || self.soul != soul
+            || renewed
+        {
             let entries = crate::entity::effects::modifier_changes(
-                &movement_modifiers(&self.modifiers, self.movement == Some(true)),
-                &movement_modifiers(effects, sprinting),
-            );
+                &movement_modifiers(&self.modifiers, self.soul, self.movement == Some(true)),
+                &movement_modifiers(effects, soul, sprinting),
+            ) + 2 * usize::from(renewed);
             for _ in 0..entries.max(1) {
-                out.push(movement(effects, sprinting));
+                out.push(movement(effects, soul, sprinting));
             }
             self.movement = Some(sprinting);
+            self.soul = soul;
         }
         if self.health != Some((health.current, health.max))
             || self.modifiers.health_boost != effects.health_boost
@@ -302,7 +333,11 @@ pub fn sync_player_attributes(
         &Health,
         &Hunger,
         Option<&Absorption>,
-        (Option<&EffectModifiers>, Option<&Freezing>),
+        (
+            Option<&EffectModifiers>,
+            Option<&Freezing>,
+            Option<&PlayerMotion>,
+        ),
         Option<&PlayerState>,
         Option<&ActorViewers>,
         &mut SentAttributes,
@@ -318,7 +353,7 @@ pub fn sync_player_attributes(
         health,
         hunger,
         absorb,
-        (effects, cold),
+        (effects, cold, motion),
         state,
         shown_to,
         mut sent,
@@ -327,6 +362,11 @@ pub fn sync_player_attributes(
         let effects = effects.unwrap_or(&none);
         let chilled = cold.map(|cold| effects.clone().with_cold(Some(*cold)));
         let sprinting = state.is_some_and(|state| state.sprinting);
+        // Once for each input, not again in a tick without one.
+        let walks = std::mem::replace(&mut sent.walked, input.tick) != input.tick;
+        let soul = motion.map_or((0, false), |motion| {
+            (motion.body.soul, walks && motion.body.soul_renewed)
+        });
         let stopped = sent.movement == Some(true) && !sprinting;
         let after_swim = sent.swims(state.is_some_and(|state| state.swimming), ticks.current);
         let mut changed = sent.diff(
@@ -334,6 +374,7 @@ pub fn sync_player_attributes(
             hunger,
             absorb.map_or(0.0, |a| a.0),
             chilled.as_ref().unwrap_or(effects),
+            soul,
             sprinting,
         );
         if changed.is_empty() {
@@ -382,17 +423,58 @@ mod tests {
         );
     }
 
+    /// Neither soul speed in the attribute, nor soul ground walked over.
+    const NO_SOUL: (u8, bool) = (0, false);
+
+    /// Soul speed's modifier comes first, adds before the others multiply, and has a
+    /// row for being put on and one for being taken off: two for each input that
+    /// goes on over soul ground (BDS 1.26.51, `ss_soil_walk_3`,
+    /// `ss_soil_sprint_3` and `ss_soil_onto_stone_3`).
+    #[test]
+    fn soul_speed_is_listed_as_bds_sends_it() {
+        let (health, hunger) = (Health::new(20.0), Hunger::default());
+        let mut sent = SentAttributes::sent(&health, &hunger, 0.0);
+        let none = EffectModifiers::default();
+        let mut rows = |soul, sprinting| -> Vec<(f32, Vec<(f32, i32)>)> {
+            sent.diff(&health, &hunger, 0.0, &none, soul, sprinting)
+                .into_iter()
+                .map(|row| {
+                    let modifiers = row.modifiers.iter().map(|m| (m.amount, m.operation));
+                    (row.current_value, modifiers.collect())
+                })
+                .collect()
+        };
+        let (soul, sprint) = ((0.061_499_998, 0), (0.3, 2));
+        assert_eq!(rows((3, true), false), [(0.1615, vec![soul])]);
+        assert_eq!(
+            rows((3, true), false),
+            [(0.1615, vec![soul]), (0.1615, vec![soul])]
+        );
+        // In the air, or standing.
+        assert!(rows((3, false), false).is_empty());
+        assert_eq!(
+            rows((3, false), true),
+            [(0.209_95, vec![soul, sprint])],
+            "the sprint alone"
+        );
+        assert_eq!(rows((3, false), false), [(0.1615, vec![soul])]);
+        assert_eq!(rows((0, false), false), [(0.1, Vec::new())]);
+    }
+
     #[test]
     fn diff_sends_only_changed_attributes_once() {
         let health = Health::new(20.0);
         let mut hunger = Hunger::default();
         let mut sent = SentAttributes::sent(&health, &hunger, 0.0);
         let none = EffectModifiers::default();
-        assert!(sent.diff(&health, &hunger, 0.0, &none, false).is_empty());
+        assert!(
+            sent.diff(&health, &hunger, 0.0, &none, NO_SOUL, false)
+                .is_empty()
+        );
         hunger.food_level = 17;
         hunger.exhaustion = 0.5;
         let names: Vec<_> = sent
-            .diff(&health, &hunger, 0.0, &none, false)
+            .diff(&health, &hunger, 0.0, &none, NO_SOUL, false)
             .into_iter()
             .map(|a| a.name.to_string())
             .collect();
@@ -400,7 +482,48 @@ mod tests {
             names,
             ["minecraft:player.hunger", "minecraft:player.exhaustion"]
         );
-        assert!(sent.diff(&health, &hunger, 0.0, &none, false).is_empty());
+        assert!(
+            sent.diff(&health, &hunger, 0.0, &none, NO_SOUL, false)
+                .is_empty()
+        );
+    }
+
+    /// The server's copy of a player walks as fast as the attribute its client is told,
+    /// also under a slowness that leaves no speed.
+    #[test]
+    fn the_copy_walks_at_the_attribute() {
+        use crate::entity::effects::{
+            MOVEMENT_SLOWDOWN_MODIFIER, MOVEMENT_SPEED_MODIFIER, SLOWNESS_PER_LEVEL,
+            SPEED_PER_LEVEL,
+        };
+        let modifier = |(name, id): (&'static str, &'static str), amount| WireModifier {
+            id,
+            name,
+            amount,
+            operation: 2,
+            operand: 2,
+            serializable: false,
+        };
+        for speed in [0u8, 1, 2, 5] {
+            for slowness in [0u8, 1, 2, 6, 7, 8, 100, u8::MAX] {
+                let effects = EffectModifiers {
+                    movement: vec![
+                        modifier(MOVEMENT_SPEED_MODIFIER, SPEED_PER_LEVEL * f32::from(speed)),
+                        modifier(
+                            MOVEMENT_SLOWDOWN_MODIFIER,
+                            SLOWNESS_PER_LEVEL * f32::from(slowness),
+                        ),
+                    ],
+                    health_boost: 0.0,
+                };
+                let told = movement(&effects, 0, false).current_value;
+                let walks = unastar_rules::movement::walk_speed(0, 0.0, speed, slowness);
+                assert!(
+                    (told - walks).abs() < 1.0e-6 && walks >= 0.0,
+                    "speed {speed}, slowness {slowness}: told {told}, walks {walks}"
+                );
+            }
+        }
     }
 
     #[test]
@@ -426,7 +549,7 @@ mod tests {
             )],
             health_boost: 0.0,
         };
-        let slowed = movement(&slowness, true);
+        let slowed = movement(&slowness, 0, true);
         assert_eq!(slowed.current_value, 0.091);
         let names: Vec<_> = slowed
             .modifiers
@@ -442,11 +565,11 @@ mod tests {
             movement: vec![modifier(MOVEMENT_SPEED_MODIFIER, SPEED_PER_LEVEL * 2.0)],
             health_boost: 0.0,
         };
-        let fast = movement(&speed, false);
+        let fast = movement(&speed, 0, false);
         assert_eq!(fast.current_value, 0.14);
         assert_eq!(fast.modifiers[0].id, MOVEMENT_SPEED_MODIFIER.1);
         assert!(
-            movement(&EffectModifiers::default(), false)
+            movement(&EffectModifiers::default(), 0, false)
                 .modifiers
                 .is_empty()
         );

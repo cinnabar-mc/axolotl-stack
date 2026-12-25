@@ -14,6 +14,8 @@
 //! Provisional: how the place is drawn, the legs, and how often a follower looks
 //! for its captain and for a way.
 
+use std::sync::Arc;
+
 use bevy_ecs::prelude::*;
 use glam::DVec3;
 use jolyne::valentine::actor_flags;
@@ -259,7 +261,7 @@ impl GoalContext<'_> {
 /// no target take it, and its event is fired on them.
 pub(super) fn alert(world: &mut World, mob: Entity, alarm: &Alarm) {
     let (Some(kind), Some(feet)) = (
-        world.get::<MobKind>(mob).map(|kind| kind.0.actor_type),
+        world.get::<MobKind>(mob).map(|kind| Arc::clone(&kind.0)),
         world.get::<Position>(mob).map(|position| position.0),
     ) else {
         return;
@@ -271,7 +273,7 @@ pub(super) fn alert(world: &mut World, mob: Entity, alarm: &Alarm) {
         .filter(|(other, other_kind, position)| {
             *other != mob
                 && *other != alarm.target
-                && other_kind.0.actor_type == kind
+                && other_kind.0.is_same_kind(&kind)
                 && position.0.distance(feet) <= alarm.range
         })
         .map(|(other, ..)| other)

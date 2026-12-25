@@ -1226,6 +1226,19 @@ impl Chunk {
         }
     }
 
+    /// Set the biomes of a chunk whose biomes are the same at every height, by
+    /// block column (`z * 16 + x`).
+    pub fn set_column_biomes(&mut self, biomes: &[u32; 256]) {
+        self.revision.touch();
+        let section = if biomes.iter().all(|&id| id == biomes[0]) {
+            PalettedStorage::single_block(biomes[0])
+        } else {
+            let dense: [u32; BLOCKS_PER_SUBCHUNK] = std::array::from_fn(|i| biomes[i & 0xff]);
+            PalettedStorage::from_dense_yzx(&dense)
+        };
+        self.biomes.fill(section);
+    }
+
     /// The biomes of every section there is memory for, in the network
     /// format of [`Self::encode_own_biomes`].
     pub fn encode_biomes(&self) -> Vec<u8> {
@@ -1476,6 +1489,22 @@ impl Chunk {
             changes.actors = actors;
         }
         Ok(changes)
+    }
+
+    /// Puts the blocks of `registry` in the place of the states that stand for
+    /// them in a column that was read from storage.
+    pub fn define(&mut self, registry: &crate::registry::BlockRegistry) {
+        let storages = self.sub_chunks.iter_mut().flat_map(|section| {
+            let second = section.secondary.as_mut().map(|layer| &mut layer.storage);
+            std::iter::once(&mut section.storage).chain(second)
+        });
+        for state in storages.flat_map(|storage| &mut storage.palette) {
+            if *state >= unastar_data::added::FIRST_STATE
+                && let Some(defined) = registry.defined(*state)
+            {
+                *state = defined;
+            }
+        }
     }
 
     /// The first block state in this chunk's saved storages (both layers of

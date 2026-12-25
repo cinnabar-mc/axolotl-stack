@@ -1,9 +1,9 @@
 //! Bevy-free reader for Bedrock behaviour packs.
 //!
 //! One implementation serves every consumer (architecture §2): datagen and
-//! build scripts and the Bedrock-style worldgen codegen. A startup loader for
-//! addon packs is planned (D5) but not built: the server reads only the
-//! vanilla data embedded at build time and loads no pack at runtime.
+//! build scripts, the Bedrock-style worldgen codegen and the server, which finds
+//! the packs of its world with it and lays its behaviour packs over the vanilla
+//! data embedded at build time.
 //!
 //! 1. **Containers** ([`brarchive`], [`json`]): BDS `.brarchive` files and
 //!    JSON with `//` / `/* */` comments.
@@ -15,6 +15,9 @@
 //! 4. **NBT templates** ([`nbt`], [`block_entity`]): one build-time NBT IR and
 //!    lossless block-actor compiler shared by Java and Bedrock worldgen.
 //!
+//! 5. **Installed packs** ([`installed`], [`manifest`], [`zip`]): the packs in a
+//!    server's folders, checked as files of strangers, and the ones a world uses.
+//!
 //! The brarchive reader, JSON comment stripping and pack stack were written
 //! for the Bedrock-style worldgen codegen and moved here when actor
 //! definitions became their second consumer.
@@ -24,8 +27,11 @@ pub mod block_entity;
 pub mod block_state;
 pub mod brarchive;
 pub mod error;
+pub mod installed;
 pub mod json;
+pub mod manifest;
 pub mod nbt;
 pub mod packs;
+pub mod zip;
 
 pub use error::{Error, Result};

@@ -7,6 +7,7 @@ pub mod clock;
 pub mod ecs;
 pub mod generator;
 pub mod inhabitants;
+pub(crate) mod java_states;
 pub mod known_structures;
 pub mod level_data;
 pub mod light;
@@ -143,9 +144,21 @@ pub enum WorldGenerator {
     /// A 3x3 (or larger) stone platform in an otherwise-void world.
     VoidSpawnPlatform { platform_radius_chunks: u32 },
     /// Java-style terrain (Java Edition 1.21.11 parity target).
-    Java { seed: i64 },
+    Java {
+        #[serde(default = "default_seed")]
+        seed: i64,
+    },
     /// Bedrock-style worldgen from a local BDS 1.26.51 install.
-    Bedrock { seed: i64 },
+    Bedrock {
+        #[serde(default = "default_seed")]
+        seed: i64,
+    },
+}
+
+/// The seed of a world whose config names none: that of the Java reference
+/// fixtures.
+const fn default_seed() -> i64 {
+    12345
 }
 
 impl WorldGenerator {
@@ -304,8 +317,9 @@ impl Default for WorldConfig {
         Self {
             dimension: 0,
             bounds: WorldBounds::Infinite,
-            // Java-style terrain; seed 12345 is the seed of the Java reference fixtures.
-            generator: WorldGenerator::Java { seed: 12345 },
+            generator: WorldGenerator::Java {
+                seed: default_seed(),
+            },
             storage_provider: StorageProvider::LevelDb,
             blazedb_cache_chunks: 4096,
             generation_threads: 0,

@@ -43,7 +43,8 @@ pub struct LastPlayerHit {
 #[component(storage = "SparseSet")]
 pub struct StruckBy {
     pub tick: u64,
-    pub actor_type: ActorType,
+    /// `None` for a pack's own that names no native class.
+    pub actor_type: Option<ActorType>,
     pub projectile: Entity,
 }
 

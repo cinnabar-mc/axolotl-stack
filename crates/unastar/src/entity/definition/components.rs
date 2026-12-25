@@ -28,6 +28,21 @@ pub enum CoreComponentError {
     MovementMax,
     #[error("movement requires `value`")]
     MovementValue,
+    #[error("a `{0}` over {most} is not possible", most = LARGEST_BODY)]
+    TooLarge(&'static str),
+}
+
+/// The most blocks an actor is wide or high, its scale counted, and the largest
+/// scale (ours; vanilla's largest is the ender dragon, 13 wide). What moves
+/// looks at every cell of its box, several times a tick.
+pub const LARGEST_BODY: f32 = 32.0;
+
+fn within_largest(name: &'static str, value: f32) -> Result<f32, CoreComponentError> {
+    if value <= LARGEST_BODY {
+        Ok(value)
+    } else {
+        Err(CoreComponentError::TooLarge(name))
+    }
 }
 
 impl ComponentError for CoreComponentError {}
@@ -152,15 +167,19 @@ pub fn register_component_kinds(
     builder.register(
         |b: body::CollisionBox| {
             Ok(RawCollisionBox {
-                width: b.width,
-                height: b.height,
+                width: within_largest("collision_box.width", b.width)?,
+                height: within_largest("collision_box.height", b.height)?,
             })
         },
         apply::<RawCollisionBox>,
         remove::<RawCollisionBox>,
     )?;
     builder.register(
-        |b: body::Scale| Ok(ScaleConfig { value: b.value }),
+        |b: body::Scale| {
+            Ok(ScaleConfig {
+                value: within_largest("scale", b.value)?,
+            })
+        },
         apply::<ScaleConfig>,
         remove::<ScaleConfig>,
     )?;

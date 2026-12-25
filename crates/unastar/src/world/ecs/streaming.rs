@@ -695,7 +695,7 @@ pub struct ColumnLoads {
     drains: u64,
     /// What a tick waits for in tests ([`tick_waits`]).
     #[cfg(test)]
-    pub(crate) waits: tick_waits::Waits,
+    pub(crate) waits: tick_waits::TickWaits,
 }
 
 impl Default for ColumnLoads {
@@ -714,7 +714,7 @@ impl Default for ColumnLoads {
             retries: HashMap::new(),
             drains: 0,
             #[cfg(test)]
-            waits: tick_waits::Waits::default(),
+            waits: tick_waits::TickWaits::default(),
         }
     }
 }

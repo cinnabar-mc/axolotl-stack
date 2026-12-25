@@ -324,6 +324,7 @@ impl Glider {
             .unwrap();
         let mut body = Body::at(feet.as_vec3().to_array());
         body.on_ground = true;
+        body.elytra = true;
         Self {
             body,
             tick: 100,
@@ -336,7 +337,8 @@ impl Glider {
     fn gliding(h: &mut Replay) -> Self {
         let mut glider = Self::new(h);
         for input in 0..7 {
-            let start = (input == 3).then_some(Flag::Startgliding);
+            // The jump key opens the elytra.
+            let start = (input == 3).then_some(Flag::Jumping);
             glider.input(h, start.into_iter().collect());
         }
         assert_eq!(glider.corrections, 0, "a plain glide");
@@ -347,11 +349,9 @@ impl Glider {
     fn send(&mut self, h: &mut Replay, flags: Vec<Flag>) {
         let controls = Controls {
             pitch: Self::PITCH,
+            jump: flags.contains(&Flag::Jumping),
             ..Controls::default()
         };
-        if flags.contains(&Flag::Startgliding) {
-            self.body.gliding = true;
-        }
         if self.boost > 0 {
             self.boost -= 1;
             boost_body(&mut self.body, &controls);

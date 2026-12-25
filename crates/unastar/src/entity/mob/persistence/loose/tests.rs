@@ -562,11 +562,7 @@ fn a_broken_record_is_kept_and_costs_no_other() {
         change(&item_record, "Pos", Some(nowhere(f32::NAN))),
         change(&item_record, "Motion", Some(nowhere(f32::INFINITY))),
         change(&item_record, "Item", None),
-        change(
-            &item_record,
-            "Item",
-            Some(compound("minecraft:no_such_item")),
-        ),
+        change(&item_record, "Item", Some(compound(""))),
         change(&item_record, "Age", Some(float(1.0))),
         change(&orb_record, VALUE, Some(NBTTag::Int(tag::Int(-1)))),
         change(&orb_record, VALUE, None),

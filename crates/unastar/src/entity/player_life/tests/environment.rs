@@ -43,6 +43,67 @@ fn a_knockback_shown_late_ends_no_fall() {
     assert_eq!(landed(true, Some(-0.4)), 1.0);
 }
 
+/// Every landing BDS 1.26.51 was recorded with an elytra on: out of glides that sink
+/// 0.2 to 0.85 a tick, of falls after and before one, and of glides begun 1 to 15
+/// inputs above the ground (`corpus-glide.json`). The player had 20 health and 16
+/// absorption; those that killed it say less and are left out.
+#[test]
+fn falls_with_an_elytra_cost_what_they_do_on_bds() {
+    use crate::entity::mob::constants::FALL_SAFE_DISTANCE;
+    use crate::entity::player_life::environment::{FallStep, PlayerFall};
+    let recorded: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../bds-sweep/testdata/bds-1.26.51-movement-glide.json"
+    ))
+    .unwrap();
+    let number = |value: &serde_json::Value| value.as_f64().unwrap();
+    let mut landings = 0;
+    for (name, scenario) in recorded["scenarios"].as_object().unwrap() {
+        // By input, in order.
+        let by_input = |what: &str| -> std::collections::BTreeMap<u64, serde_json::Value> {
+            let entries = scenario[what].as_object().into_iter().flatten();
+            entries
+                .map(|(input, value)| (input.parse().unwrap(), value.clone()))
+                .collect()
+        };
+        let (poses, harm) = (by_input("poses"), by_input("harm"));
+        let glides = |input: u64| {
+            let pose = poses.range(..=input).next_back();
+            pose.is_some_and(|(_, pose)| pose["gliding"] == true)
+        };
+        // The first input's is the healing.
+        let Some((_, hurt)) = harm.range(2..).next() else {
+            continue;
+        };
+        if number(&hurt["health"]) == 0.0 {
+            continue;
+        }
+        let lost = 36.0 - number(&hurt["health"]) - number(&hurt["absorption"]);
+        let mut fall = PlayerFall::default();
+        // How fast it comes into the next input.
+        let mut speed = 0.0;
+        for pair in scenario["ticks"].as_array().unwrap().windows(2) {
+            let height = |tick: &serde_json::Value| number(&tick["position"]["value"][1]);
+            let dy = height(&pair[1]) - height(&pair[0]);
+            let glides = glides(pair[1]["tick"].as_u64().unwrap());
+            fall.after_move(FallStep {
+                dy,
+                on_ground: pair[1]["on_ground"] == true,
+                glide: glides.then_some(speed),
+                ..FallStep::default()
+            });
+            if fall.landing.is_some() {
+                break;
+            }
+            speed = if glides { dy } else { (dy - 0.08) * 0.98 };
+        }
+        let landed = fall.landing.unwrap_or_else(|| panic!("{name}: no landing"));
+        let damage = (landed - FALL_SAFE_DISTANCE).ceil().max(0.0);
+        assert_eq!(damage, lost, "{name}: fell {landed}");
+        landings += 1;
+    }
+    assert!(landings >= 60, "{landings}");
+}
+
 /// Ten blocks of fall reported by `PlayerAuthInput`: `ceil(10 − 3)` = 7.
 #[test]
 fn a_ten_block_fall_deals_seven_damage() {

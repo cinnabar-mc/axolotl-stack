@@ -81,6 +81,31 @@ impl EntityRegistry {
         }
     }
 
+    /// Lists an actor of a pack after the others, with the next number.
+    ///
+    /// Provisional: the number, the empty base identifier and that it has no
+    /// spawn egg, which is not made yet.
+    pub(super) fn register_addon(&mut self, definition: &ActorDefinition) {
+        let last = self.iter().map(|entity| entity.runtime_id).max();
+        let collision = definition.components.get("minecraft:collision_box");
+        let size = |name: &str| Some(collision?.get(name)?.as_f64()? as f32);
+        let entry = EntityEntry {
+            id: self.len() as u32,
+            runtime_id: last.map_or(1, |last| last + 1),
+            string_id: definition.identifier().to_owned(),
+            base_identifier: String::new(),
+            has_spawn_egg: false,
+            name: entity_display_name(definition.identifier()),
+            spawn_category: definition.description.spawn_category.clone(),
+            is_spawnable: definition.description.is_spawnable,
+            is_summonable: definition.description.is_summonable,
+            height: size("height"),
+            width: size("width"),
+        };
+        self.register(entry)
+            .expect("an identifier and a number nobody has");
+    }
+
     /// Convert registry to an `AvailableActorIdentifiers` packet.
     ///
     /// BDS capture order and all five fields are preserved. Members of each

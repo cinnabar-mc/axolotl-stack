@@ -6,7 +6,8 @@
 //! this module's tests replay every circuit tick by tick. What BDS does, as
 //! seen from outside:
 //!
-//! - The circuit is worked every other game tick (an *update*). A block
+//! - The circuit is worked every other game tick (an *update*), in the order
+//!   [`turns`] describes. A block
 //!   changed in a tick is first seen by the update of a later tick, so a
 //!   redstone block set at tick t lights dust at the first update at or
 //!   after t + 1.
@@ -50,6 +51,7 @@ pub(crate) mod target;
 #[cfg(test)]
 mod tests;
 pub(crate) mod tripwire;
+mod turns;
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
@@ -64,9 +66,12 @@ use crate::registry::block::StateValue;
 use crate::server::game::block_update::support::Face;
 use crate::server::game::waits::{Wait, Waiting};
 use kinds::{Consumer, FACES, Kind, Table};
+#[cfg(test)]
+pub(crate) use live::tick_redstone;
 pub(crate) use live::{
-    door_placed, give_out, hook_gone, install, left, look_again, note_change, press_plates,
-    push_actors, resume, signal_at, signal_into, strength_at, string_cut, tick_redstone,
+    begin, carry_out, decide, door_placed, finish, give_out, hook_gone, hopper_tick, install,
+    is_busy, land_pistons, left, look_again, note_change, press_plates, push_actors, resume,
+    signal_at, signal_into, start_piston, starting_pistons, strength_at, string_cut,
 };
 use power::View;
 
@@ -124,6 +129,7 @@ pub(crate) trait Circuit: PowerSource {
     /// Store `actor` at `pos` and send it to the players that see it.
     fn put_actor(&mut self, _pos: IVec3, _actor: tag::Compound) {}
     /// An even chance; `false` where nothing is left to chance.
+    #[cfg(test)]
     fn coin(&mut self) -> bool {
         false
     }
@@ -133,7 +139,8 @@ pub(crate) trait Circuit: PowerSource {
     fn tnt_explodes(&self) -> bool {
         true
     }
-    /// Spawn a primed TNT at `pos` (its block was just written as air).
+    /// Spawn a primed TNT at `pos`. Its block was just written as air: only where it
+    /// was, or there are two.
     fn prime_tnt(&mut self, _pos: IVec3) {}
 }
 
@@ -216,6 +223,10 @@ pub(crate) struct Redstone {
     /// Container readings: (two steps ago, last step).
     containers: HashMap<IVec3, (u8, u8)>,
     pistons: pistons::Pistons,
+    /// What the update at the end of the last tick decided.
+    decided: turns::Decided,
+    /// What is left to do in this tick.
+    turn: turns::Turn,
 }
 
 /// The update's view: outside changes of this tick hidden.
@@ -597,11 +608,9 @@ impl Redstone {
                 self.fresh.insert(pos);
             }
         }
-        if comparators.is_empty() {
-            return;
-        }
         let positions: Vec<IVec3> = self.components.iter().copied().collect();
-        for _ in 0..CHAIN {
+        let rounds = if comparators.is_empty() { 0 } else { CHAIN };
+        for _ in 0..rounds {
             let given: Vec<(IVec3, u8)> = {
                 let view = self.seen(world, table);
                 let dust = self.dust(&view, &positions);
@@ -622,6 +631,20 @@ impl Redstone {
             if settled {
                 break;
             }
+        }
+        // Who has power now had it before the stop; what this update is about to change
+        // is news.
+        let loaded: Vec<IVec3> = self.unseen.iter().copied().collect();
+        if loaded.is_empty() {
+            return;
+        }
+        let had = {
+            let view = self.seen(world, table);
+            let dust = self.dust(&view, &positions);
+            consumers(&view, &dust, &loaded)
+        };
+        for (pos, _, powered) in had {
+            self.was.entry(pos).or_insert(powered);
         }
     }
 
@@ -668,8 +691,11 @@ impl Redstone {
         // One that is to ring in the next tick has not heard of its power yet.
         let bells = self.bells.values().flatten();
         out.extend(bells.map(|pos| (*pos, Wait::Power, 0)));
-        let given = self.comparators.iter().filter(|(_, given)| **given > 0);
-        out.extend(given.map(|(pos, given)| (*pos, Wait::Output, u64::from(*given))));
+        let given = self.comparators.iter().map(|(pos, given)| {
+            let shown = self.decided.gave.get(pos).unwrap_or(given);
+            (*pos, Wait::Output, u64::from(*shown))
+        });
+        out.extend(given.filter(|(.., given)| *given > 0));
         out
     }
 
@@ -685,7 +711,11 @@ impl Redstone {
             return;
         };
         let mut all = Self {
-            components: self.components.clone(),
+            // TNT that is to be lit is no part of the circuit any more.
+            components: (self.components.iter())
+                .chain(self.decided.acted_on.keys())
+                .copied()
+                .collect(),
             frontier: self.changed.iter().map(|(pos, _)| *pos).collect(),
             ..Self::default()
         };
@@ -719,7 +749,8 @@ impl Redstone {
             if !shows_nothing {
                 continue;
             }
-            let acted_on = match self.powered.get(&pos) {
+            let last = self.decided.acted_on.get(&pos);
+            let acted_on = match last.or_else(|| self.powered.get(&pos)) {
                 Some(acted_on) => *acted_on,
                 // It loaded and still waits for its first update.
                 None if self.unseen.contains(&pos) => match self.was.get(&pos) {
@@ -768,6 +799,7 @@ impl Redstone {
         self.torch_offs.retain(|pos, _| stays(pos));
         self.burnt.retain(stays);
         self.containers.retain(|pos, _| stays(pos));
+        self.decided.forget(stays);
         self.pistons.forget(stays);
     }
 
@@ -805,6 +837,12 @@ impl Redstone {
         }
     }
 
+    /// How many piston moves are yet to start and yet to end.
+    #[cfg(test)]
+    pub(crate) fn queued_moves(&self) -> [usize; 2] {
+        self.pistons.queued()
+    }
+
     /// What the piston moves of the last step do to actors.
     pub(crate) fn actor_pushes(&self) -> Vec<piston_actors::ActorPush> {
         self.pistons.actor_pushes(self.now)
@@ -840,139 +878,23 @@ impl Redstone {
         given.max(dust(behind)).max(through)
     }
 
-    /// One game tick.
-    pub(crate) fn step(&mut self, registry: &BlockRegistry, world: &mut (impl Circuit + ?Sized)) {
-        // Only `Redstone::new` makes a circuit that steps.
-        let Some(table) = self.table.clone() else {
-            return;
-        };
-        self.now += 1;
-        let now = self.now;
-        let changed = std::mem::take(&mut self.changed);
-        for (pos, from) in &changed {
+    /// Take note of the outside changes since the last tick.
+    fn look_at(
+        &mut self,
+        world: &(impl Circuit + ?Sized),
+        table: &Table,
+        changed: &[(IVec3, u64)],
+    ) {
+        for (pos, from) in changed {
             self.frontier.push(*pos);
             // A change of the block itself is news.
             self.unseen.remove(pos);
-            self.track(world, &table, *pos, *from);
+            self.track(world, table, *pos, *from);
             let is_repeater = |state: Option<u32>| {
                 state.is_some_and(|state| matches!(table.get(state).kind, Kind::Repeater { .. }))
             };
             if is_repeater(world.block_at(*pos)) && !is_repeater(self.pending.get(pos).copied()) {
                 self.fresh.insert(*pos);
-            }
-        }
-        self.discover(world, &table);
-        self.run_due(registry, world, &table, now, false);
-        if Self::update_tick(now) {
-            self.update(registry, world, &table);
-        }
-        // A burnt-out torch takes the change near it like any other: from the
-        // next update on.
-        for (pos, _) in &changed {
-            self.unburn_near(world, &table, *pos);
-        }
-        self.pending.clear();
-        self.run_due(registry, world, &table, now, true);
-        self.read_containers(world, &table);
-    }
-
-    /// Work due at `now`: lamps going out, copper bulbs and bells before the
-    /// update, observer pulses after it.
-    fn run_due(
-        &mut self,
-        registry: &BlockRegistry,
-        world: &mut (impl Circuit + ?Sized),
-        table: &Table,
-        now: u64,
-        after: bool,
-    ) {
-        if !after {
-            self.run_pistons(registry, world, table, now);
-            for pos in self.lamps_off.remove(&now).unwrap_or_default() {
-                if self.powered.get(&pos) == Some(&false)
-                    && let Some(state) = world.block_at(pos)
-                    && table.get(state).kind == Kind::Consumer(Consumer::Lamp { lit: true })
-                    && let Some(unlit) = renamed(registry, state, table.blocks.redstone_lamp)
-                {
-                    self.write(world, table, pos, unlit);
-                }
-            }
-            for (pos, powered, rising) in self.bulbs.remove(&now).unwrap_or_default() {
-                let Some(state) = world.block_at(pos) else {
-                    continue;
-                };
-                let Kind::Consumer(Consumer::Bulb { lit, .. }) = table.get(state).kind else {
-                    continue;
-                };
-                let mut next = with_byte(registry, state, "powered_bit", powered);
-                if rising {
-                    next = with_byte(registry, next, "lit", !lit);
-                }
-                self.write(world, table, pos, next);
-            }
-            for pos in self.bells.remove(&now).unwrap_or_default() {
-                if let Some(state) = world.block_at(pos)
-                    && let Kind::Consumer(Consumer::Bell { toggled }) = table.get(state).kind
-                {
-                    let next = with_byte(registry, state, "toggle_bit", !toggled);
-                    self.write(world, table, pos, next);
-                    world.bell(pos);
-                }
-            }
-            return;
-        }
-        for pos in self.observer_on.remove(&now).unwrap_or_default() {
-            match world
-                .block_at(pos)
-                .map(|state| (state, table.get(state).kind))
-            {
-                Some((state, Kind::Observer { .. })) => {
-                    let on = with_byte(registry, state, "powered_bit", true);
-                    self.write(world, table, pos, on);
-                    self.observer_off
-                        .entry(now + OBSERVER_PULSE)
-                        .or_default()
-                        .push(pos);
-                }
-                _ => {
-                    self.observer_busy.remove(&pos);
-                }
-            }
-        }
-        for pos in self.observer_off.remove(&now).unwrap_or_default() {
-            self.observer_busy.remove(&pos);
-            if let Some(state) = world.block_at(pos)
-                && matches!(table.get(state).kind, Kind::Observer { .. })
-            {
-                let off = with_byte(registry, state, "powered_bit", false);
-                self.write(world, table, pos, off);
-            }
-        }
-    }
-
-    /// Piston moves ending and starting at `now`: their writes are circuit
-    /// changes (block updates a tick later).
-    fn run_pistons(
-        &mut self,
-        registry: &BlockRegistry,
-        world: &mut (impl Circuit + ?Sized),
-        table: &Table,
-        now: u64,
-    ) {
-        let mut written = self.pistons.end_due(registry, world, table, now);
-        written.extend(self.pistons.start_due(registry, world, table, now));
-        for pos in written {
-            self.written.push(pos);
-            self.track(world, table, pos, now);
-            // An observer a piston set down pulses at once.
-            if let Some(state) = world.block_at(pos)
-                && let Kind::Observer { powered: true, .. } = table.get(state).kind
-                && self.observer_busy.insert(pos)
-            {
-                self.observer_off
-                    .entry(now + OBSERVER_PULSE)
-                    .or_default()
-                    .push(pos);
             }
         }
     }
@@ -1189,7 +1111,8 @@ impl Redstone {
                     }
                 }
                 Change::Comparator(pos, out) => {
-                    self.comparators.insert(pos, out);
+                    let gave = self.comparators.insert(pos, out).unwrap_or(0);
+                    self.decided.gave.insert(pos, gave);
                     let name = if out > 0 {
                         table.blocks.powered_comparator
                     } else {
@@ -1227,14 +1150,18 @@ impl Redstone {
             let mut before = self.powered.insert(pos, powered);
             if self.unseen.remove(&pos) {
                 // It loaded like this: having power is no news to it.
+                let had = self.was.remove(&pos).unwrap_or(powered);
                 before = before.or(match consumer {
                     Consumer::Bulb { powered, .. } => Some(powered),
                     // Command blocks remember it themselves.
                     Consumer::OperatorBlock => None,
-                    _ => Some(self.was.remove(&pos).unwrap_or(powered)),
+                    _ => Some(had),
                 });
             }
             let was = before.unwrap_or(false);
+            if was != powered {
+                self.decided.acted_on.insert(pos, was);
+            }
             let Some(state) = world.block_at(pos) else {
                 continue;
             };

@@ -317,7 +317,7 @@ ask = ["^systems:(crafting\\.enchantments|player\\.combat|player\\.damage_source
 id = "I3"
 title = "Anvils, grindstones, looms, maps and the crafting grid"
 work = 3
-ask = ["^systems:crafting\\.", "^systems:player\\.maps", "Map\\w*Packet", "^items:"]
+ask = ["^systems:crafting\\.", "^systems:player\\.(maps|inventory)", "Map\\w*Packet", "^items:"]
 recheck = ["^items:.*/repairable$"]
 
 [[session]]
@@ -337,6 +337,12 @@ ask = [
   "whose point a bed set gets",
 ]
 gaps = ["^protocol:(SimpleEvent|UpdateClientOptions|ClientMovementPredictionSync|MapCreateLockedCopy)Packet"]
+
+[[session]]
+id = "K1"
+title = "Packs and server.properties"
+work = 1
+ask = ["^systems:platform\\.(addons|resource_packs) \\|", "^systems:platform\\.server_config \\| .*(level-seed|player-idle-timeout|key that is there twice)"]
 
 [[session]]
 id = "P1"
@@ -373,6 +379,12 @@ ask = [
   "^blocks:minecraft:(mob_spawner|bubble_column|structure_void|stonecutter) \\|", "^blocks:minecraft:\\w*copper_door \\|",
   "^blocks:minecraft:(oak|birch|cherry)_sapling \\| .*bee nest",
 ]
+
+[[session]]
+id = "X1"
+title = "Redstone, and the order of a tick"
+work = 2
+ask = ["^systems:world\\.chunk_ticking \\| (with players and ticking areas at once|the moves of pistons that end|what the circuit decided)"]
 
 [[session]]
 id = "X2"

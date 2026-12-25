@@ -73,7 +73,18 @@ that fill different cells in different sessions: the client is not told when a c
 and the setup check then sees it still there. [`report-measure.md`](report-measure.md) is
 `compare.py`'s table for this corpus.
 
-It uses scenario fields the main corpus does not need, all optional:
+### Gear, Weaving and the elytra
+
+[`corpus-gear.json`](corpus-gear.json) (written by [`gear_corpus.py`](gear_corpus.py)) plays Depth Strider, Soul Speed and Swift
+Sneak at levels 0 to III, Weaving at 0 to II, and gear that changes on the way; [`corpus-glide.json`](corpus-glide.json)
+([`glide_corpus.py`](glide_corpus.py), played with `--no-regeneration`) what a fall costs under and out of an elytra, a worn-out one, and pitches from
+-320 to NaN. Traces and the second session: `bds-1.26.51-movement-gear.json`, `…-glide.json` and their `-checks.json`; findings in the same
+research note. A scenario's `start.gear` lists what is worn, as `{"slot": "feet", "item": "diamond_boots", "enchantment": ["depth_strider",
+3]}` or `{"slot": "chest", "item": "elytra", "damage": 431}`. `bds_run.py` puts enchanted things into loot tables of a behaviour pack, the setup
+takes them from there, and the setup check reads the enchantment back from the packets. Every slot is emptied first, and the player takes one step in
+the lobby in its new gear: BDS keeps an old Swift Sneak or Soul Speed otherwise.
+
+The measurement corpora use scenario fields the main corpus does not need, all optional:
 
 - `top`: the highest block of the area, up to 200 (120 without it); every setup of the run then
   clears that high;

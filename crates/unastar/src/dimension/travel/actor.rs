@@ -58,7 +58,7 @@ use unastar_data::actor_identifiers::ActorType;
 pub(in crate::dimension) fn may_go(world: &World, actor: Entity) -> bool {
     let wither = world
         .get::<MobKind>(actor)
-        .is_some_and(|kind| kind.0.actor_type == ActorType::Wither);
+        .is_some_and(|kind| kind.0.actor_type == Some(ActorType::Wither));
     !wither && may_be_sent(world, actor) && rides_alone(world, actor)
 }
 

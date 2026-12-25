@@ -702,6 +702,28 @@ fn a_saved_villager_keeps_its_trades_and_its_places() {
     }
 }
 
+/// Offers with an item of a pack that was taken out stay in the record.
+#[test]
+fn a_villager_keeps_offers_of_items_nobody_registers() {
+    let mut a = village(17, WORK);
+    let mob = villager(&mut a, FLETCHER, GROUND);
+    assert!(stock(a.world(), mob));
+    let mut trades = a.world().get_mut::<Trades>(mob).unwrap();
+    let offers = trades.offers.len();
+    let gone = crate::registry::BlockRegistry::vanilla();
+    let gone = crate::item::test_support::VANILLA.saved_stack("addon:gone", 3, gone);
+    trades.offers[0].gives = gone.unwrap();
+    let record = encode_for_tests(a.world(), mob);
+    a.world().despawn(mob);
+    let back = restore_mob(a.world(), &record).unwrap();
+    let trades = a.world().get::<Trades>(back).unwrap();
+    assert_eq!(trades.offers.len(), offers);
+    let gives = &trades.offers[0].gives;
+    assert_eq!((gives.item_id(), gives.count), ("addon:gone", 3));
+    let again = decode(&encode_for_tests(a.world(), back));
+    assert_eq!(again.get("Offers"), decode(&record).get("Offers"));
+}
+
 /// A villager as a published dump of a BDS world has it: its definition list
 /// names the base alone, its profession is only in `Variant`, and an item it
 /// wants may have any data value. It loads with its trades and level.

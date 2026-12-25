@@ -57,11 +57,18 @@ flat world's template spawn) is outside them.
 
 World storage is selected with `world.storage_provider = "level_db"` (default)
 or `"blaze_db"`; `world.blazedb_cache_chunks` defaults to `4096` and applies only
-to BlazeDB. World data currently uses `worlds/default/db` relative to the working
-directory. The old sample's `[world.storage]` table and its `data_dir`,
+to BlazeDB. World data is in `worlds/<server.level_name>/db` (`worlds/default/db` by default) relative to
+the working directory. The old sample's `[world.storage]` table and its `data_dir`,
 `leveldb_enabled`, and `save_on_shutdown` keys were never supported and now cause
 a configuration error: remove that table and use the supported `[world]` keys.
 Player storage remains configured separately under `[players]`.
+
+A `server.properties` of BDS in the working directory sets what `unastar.toml` does not
+([docs/guides/server-properties.md](../../docs/guides/server-properties.md)). The resource packs a world lists in its
+`world_resource_packs.json` are read once at the start and offered at the join
+([docs/guides/packs.md](../../docs/guides/packs.md), `src/server/packs.rs`). Its behaviour packs are laid over the vanilla data
+before the registries freeze (`src/registry/addons`). What follows from the data alone is compiled in
+`src/server/game/content.rs`: once per process for servers without packs, for each server with packs on its own.
 
 ### Rules and protection
 
@@ -171,15 +178,13 @@ What is left between the two is judged like any other input. What each trust add
 |---|---|---|
 | Falling water, flowing lava | 0.014 an input sideways and down | measured (`falling_water_*`, `lava_current_*`; lava pushes 0.0035) |
 | Powder snow at or under the feet, in leather boots | standing on it, 0.2 an input up with the jump key | ours |
-| Swift sneak, sneaking | up to a walk | ours |
-| Depth strider, in water | the speed and drag of a sprint on land | ours |
-| Soul speed, on soul sand and soil | 1.615 times the walk | ours |
 | A crawl space at the copy's feet | nothing | |
-| Only slower than the copy (an item in use, a sprint at 6 food or less) | nothing | |
+| Only slower than the copy (an item in use) | nothing | |
 | The first input after joining or respawning, within 2 blocks of the spawn point | a walk, a jump or a fall from there | ours |
 
-"Ours" is a limit of this server, not a BDS measurement: the harness cannot give a
-player enchanted gear. Near a trust the copy also allows for what a client has not
+"Ours" is a limit of this server, not a BDS measurement. Depth strider, soul speed,
+swift sneak and weaving are simulated, by the rules of the recordings
+(`tools/movement-diff/corpus-gear.json`), and trusted for nothing. Near a trust the copy also allows for what a client has not
 heard of yet: a knockback or a change of effects up to 20 inputs ago. A knockback
 it does not show by then is played on the copy and judged, with nothing trusted for
 20 inputs, and each knockback of the ten seconds after counts at once. While a
@@ -195,9 +200,10 @@ it is judged. A trident drawn long enough in water or rain gives one push along 
 trident's release and wears it. One that starts a spin with nothing drawn goes nowhere.
 A knockback that is played on the copy late does not end the fall it finds the player in.
 
-A glide is the copy's: it starts in the air with an elytra that has 2 durability left,
-and ends where the simulation ends one, when the client stops, or when the server does
-with the elytra. The player is shown gliding while the copy glides, whatever its client
+A glide is the copy's: a press of the jump key in the air starts it, with an elytra that
+has 2 durability left, and the next press ends it, as on BDS 1.26.51, which does not go
+by `StartGliding` or `StopGliding`; the ground, water and the server, with the elytra, end
+it too. The player is shown gliding while the copy glides, whatever its client
 says, and a fall is spared by how fast the copy came into a tick of its glide, not by
 how far that took it.
 
@@ -298,8 +304,9 @@ the feet position (the eyes are 1.62 higher). Changes (breath, game mode, sneak,
 sprint, swim, glide, crawl pose, `MOVING`, burning, effects, death) reach the
 player and its viewers as BDS groups them, and so do its attribute updates. The
 viewers are the players in BDS's send range (`entity/send_range.rs`:
-Δx² + Δz² ≤ 17 chunks). The sprint, swim and glide toggles a client asks for
-are accepted or refused with BDS's rules, and each move's food exhaustion is
+Δx² + Δz² ≤ 17 chunks). A player sprints and glides as the server's copy of it does,
+whatever toggles its client sends, and swims as it asks for and BDS allows; a toggle that
+asks for something else is refused as BDS refuses it, and each move's food exhaustion is
 charged as BDS charges it (`entity/player_life/motion.rs`); falls (landing
 blocks, powder snow, a slowed glide, Feather Falling) and burning follow the
 BDS movement capture. The evidence and tests are in `entity/player_life/testdata/`
@@ -1619,9 +1626,11 @@ Using a crafting table (unless sneaking with an item in hand) opens BDS's
 WORKBENCH screen (type 1 at the block, no actor) from the shared window-ID
 counter; ItemStackRequest crafting then uses the 3x3 grid. Crafts from the recipe book
 (`CraftRecipeAuto`) take their ingredients from anywhere in the inventory; the server works
-out the result, creates several results one by one and refuses a request that leaves some. Closing any screen
-returns the cursor, crafting-grid and station items to the inventory and throws what
-does not fit (dragonfly's `MoveItemsToInventory`).
+out the result, creates several results one by one and refuses a request that leaves some. A craft of one
+result in the grid may leave some: the rest is gone, as on BDS. Closing a screen leaves the
+items on the cursor, in both crafting grids and in the slots of a trade where they are, until
+such a screen is opened again; station items return to the inventory, and what does not fit is
+thrown. Leaving the world gives everything back.
 
 Anvils, grindstones, smithing tables, enchanting tables, stonecutters and
 cartography tables open the same way (`server/game/inventory/stations/`; maps in
@@ -1867,7 +1876,7 @@ Trapping plugin callbacks are logged, and cancellable callbacks fail closed.
 
 ## Persistence
 
-The world database opens at `worlds/default/db` (LevelDB by default, or BlazeDB
+The world database opens at `worlds/<server.level_name>/db` (LevelDB by default, or BlazeDB
 with `world.blazedb_cache_chunks` cached columns). If it can't be opened, for
 example because another instance holds it, startup fails rather than running
 without chunk persistence. The same goes for the player database at
@@ -1986,7 +1995,7 @@ Spawn rules retain their ordering, and the player joins in the dimension of its
 saved position; a position in a dimension the server does not run is skipped.
 
 Level data is kept as BDS 1.26.51 keeps it (`src/storage/level/`,
-`src/world/level_data.rs`): `worlds/default/level.dat` (clock, tick count,
+`src/world/level_data.rs`): `worlds/<server.level_name>/level.dat` (clock, tick count,
 game rules, world spawn, weather, difficulty, and every BDS setting unastar
 does not use, written back as read) and the world database's `scoreboard`,
 `mobevents`, `WorldClocks`, `tickingarea_<uuid>` and `structuretemplate_<name>`
@@ -2051,6 +2060,10 @@ seed = 12345
 ```
 
 Startup rejects this configuration if `bedrock-worldgen` was not compiled in.
+
+A Bedrock-style world saved before 2026-12-25 keeps its chunks, and new ones beside them differ in snow, icebergs, badlands
+pillars, camps and two biomes (`sulfur_caves`, `dappled_forest`); with a seed below 0 or over 32 bits also in caves and features.
+
 Both editions use the same `Generator`/`ChunkPipeline` and bounded generation pool.
 Native Java retains chronological source-world decoration; Bedrock retains
 independent cached decoration replay. Bedrock's proto stage uses shared

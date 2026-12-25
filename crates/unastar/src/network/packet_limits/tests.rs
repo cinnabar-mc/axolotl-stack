@@ -12,7 +12,12 @@ use jolyne::valentine::types::{
     CommandOriginDatajson, TextPacketBody, TextPacketPayloadAuthorAndMessage,
     TextPacketPayloadAuthorAndMessageMessageType,
 };
-use jolyne::valentine::{BookEditPacket, CommandRequestPacket, McpePacket, TextPacket};
+use jolyne::valentine::{
+    BookEditPacket, CommandRequestPacket, ItemStackRequestCerealDropActionData,
+    ItemStackRequestCerealPlaceActionData, ItemStackRequestCerealTakeActionData,
+    ItemStackRequestPacket, ItemStackRequestPacketDataRequestData,
+    ItemStackRequestPacketDataRequestDataActionsItem as StackAction, McpePacket, TextPacket,
+};
 
 /// A `/say` command of exactly `length` UTF-8 bytes, filled with `fill`
 /// (the probe's `say`).
@@ -208,4 +213,68 @@ fn book_text_over_768_characters_is_refused() {
     check("book-title", &titles, true);
     let authors: Vec<_> = lengths.map(|n| sign("Title", &"a".repeat(n))).to_vec();
     check("book-author", &authors, true);
+}
+
+/// Clients of BDS 1.26.51 that asked to place 0 and to take 152 and 168 items were
+/// disconnected with nothing of the packet done, also what stood before it.
+#[test]
+fn a_stack_request_moves_1_to_64_items() {
+    let take = |amount| {
+        StackAction::TakeActionData(ItemStackRequestCerealTakeActionData {
+            amount,
+            ..Default::default()
+        })
+    };
+    let place = |amount| {
+        StackAction::PlaceActionData(ItemStackRequestCerealPlaceActionData {
+            amount,
+            ..Default::default()
+        })
+    };
+    let drop = |amount| {
+        StackAction::DropActionData(ItemStackRequestCerealDropActionData {
+            amount,
+            ..Default::default()
+        })
+    };
+    let violation = |requests: Vec<Vec<StackAction>>| {
+        let requests = requests
+            .into_iter()
+            .map(|actions| ItemStackRequestPacketDataRequestData {
+                actions,
+                ..Default::default()
+            });
+        let packet = McpePacket::from(ItemStackRequestPacket {
+            requests: requests.collect(),
+        });
+        let mut buf = bytes::BytesMut::new();
+        packet.data.encode_inner(&mut buf, 0, 0).unwrap();
+        field_violation(&BorrowedMcpePacket::decode_inner(&mut buf.freeze()).unwrap())
+    };
+    let kinds: [&dyn Fn(u8) -> StackAction; 3] = [&take, &place, &drop];
+    for of in kinds {
+        for amount in 0..=u8::MAX {
+            // Alone, behind a good action, and in a second request.
+            for requests in [
+                vec![vec![of(amount)]],
+                vec![vec![take(1), of(amount)]],
+                vec![vec![take(1)], vec![of(amount)]],
+            ] {
+                let violation = violation(requests);
+                assert_eq!(violation.is_none(), (1..=64).contains(&amount), "{amount}");
+                let Some(violation) = violation else {
+                    continue;
+                };
+                assert_eq!(
+                    violation.violation_severity,
+                    EnumsPacketViolationSeverity::Terminatingconnection
+                );
+                assert_eq!(violation.violation_packet_id, 147);
+                assert_eq!(
+                    &*violation.violation_context,
+                    "outside of the accepted range [1, 64]\npacketId: 147"
+                );
+            }
+        }
+    }
 }

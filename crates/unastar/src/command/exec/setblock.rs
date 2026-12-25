@@ -13,6 +13,7 @@
 use crate::command::parser::StateLiteral;
 use crate::command::prelude::*;
 use crate::dimension::build_range;
+use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
 use crate::registry::block::{BlockEntry, StateValue};
 use crate::server::game::blocks::{block_at, destroy_block, set_block_by_command};
@@ -59,7 +60,7 @@ pub fn run(ctx: &mut CommandContext<'_>, args: SetBlockArgs) -> CommandResult {
             old_block_handling,
         } => (position, tile_name, None, old_block_handling),
     };
-    let block = BlockSpec::resolve(&tile_name, states.as_ref())?.state();
+    let block = BlockSpec::resolve(ctx.world.registry(), &tile_name, states.as_ref())?.state();
     let pos = ctx.block_position(Some(position));
     // Measured: a position below the world answers `noChange` ([INFERENCE]
     // above it too); where nothing is loaded (`/execute in nether`) it is
@@ -97,7 +98,9 @@ pub(super) struct BlockSpec {
 impl BlockSpec {
     /// Resolves `tileName` (`stone`, `minecraft:stone`) and its block states
     /// with BDS's block-state errors.
+    /// `blocks` are the server's.
     pub(super) fn resolve(
+        blocks: &BlockRegistry,
         tile_name: &str,
         states: Option<&BlockStates>,
     ) -> Result<Self, CommandOutput> {
@@ -106,7 +109,7 @@ impl BlockSpec {
         } else {
             format!("minecraft:{tile_name}")
         };
-        let Some(entry) = BlockRegistry::vanilla().get_by_name(&identifier) else {
+        let Some(entry) = blocks.lasting_entry(&identifier) else {
             // Every captured `Block` value that is no current identifier is
             // a legacy name.
             let old = states.map_or(&[][..], |s| s.0.as_slice());
@@ -117,7 +120,7 @@ impl BlockSpec {
                 ));
             };
             let (current, states) = now?;
-            return Self::resolve(&current, Some(&BlockStates(states)));
+            return Self::resolve(blocks, &current, Some(&BlockStates(states)));
         };
         let mut resolved = Vec::new();
         for (name, literal) in states.map_or(&[][..], |s| s.0.as_slice()) {
@@ -384,8 +387,9 @@ pub(super) mod tests {
                     .iter()
                     .map(|(name, value)| (name.clone(), value.into()))
                     .collect();
-                let spec = BlockSpec::resolve(name, Some(&BlockStates(states)))
-                    .unwrap_or_else(|e| panic!("{name} {variant:?}: {e:?}"));
+                let spec =
+                    BlockSpec::resolve(BlockRegistry::vanilla(), name, Some(&BlockStates(states)))
+                        .unwrap_or_else(|e| panic!("{name} {variant:?}: {e:?}"));
                 assert_eq!(
                     spec.entry.string_id.as_str(),
                     format!("minecraft:{}", variant.block)
@@ -402,10 +406,16 @@ pub(super) mod tests {
                     assert!(same, "{name} {variant:?} {property}");
                 }
             }
-            assert!(BlockSpec::resolve(name, None).is_ok(), "{name}");
+            assert!(
+                BlockSpec::resolve(BlockRegistry::vanilla(), name, None).is_ok(),
+                "{name}"
+            );
         }
         for name in unastar_data::legacy_names::vanilla().renamed_blocks.keys() {
-            assert!(BlockSpec::resolve(name, None).is_ok(), "{name}");
+            assert!(
+                BlockSpec::resolve(BlockRegistry::vanilla(), name, None).is_ok(),
+                "{name}"
+            );
         }
     }
 

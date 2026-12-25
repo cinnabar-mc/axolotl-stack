@@ -157,8 +157,7 @@ fn put_items(actor: &mut tag::Compound, items: &[ItemStack]) {
         .insert(TO_EJECT.into(), NBTTag::List(tag::List(items)));
 }
 
-/// What the vault at `pos` still has to throw out, the next one last. An item this
-/// server does not know is left out.
+/// What the vault at `pos` still has to throw out, the next one last.
 pub(super) fn contents(world: &World, pos: IVec3) -> Vec<ItemStack> {
     let actor = block_actors::read(world, pos);
     let Some(NBTTag::List(items)) = actor.as_ref().and_then(|actor| actor.0.get(TO_EJECT)) else {

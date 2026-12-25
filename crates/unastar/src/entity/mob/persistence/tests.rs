@@ -538,25 +538,29 @@ fn an_item_in_a_mobs_care_survives_a_reload() {
     });
     let world = server.ecs.world_mut();
     let cause = SpawnCause::Spawned;
-    // A grown one: a young piglin trades nothing.
-    let piglin = loop {
-        let piglin = spawn_mob(world, "minecraft:piglin", COW_FEET, 0.0, cause).unwrap();
-        if !is_baby(world, piglin) {
-            break piglin;
-        }
+    // The second is of a pack that was taken out.
+    for name in ["minecraft:golden_helmet", "addon:gone"] {
+        // A grown one: a young piglin trades nothing.
+        let piglin = loop {
+            let piglin = spawn_mob(world, "minecraft:piglin", COW_FEET, 0.0, cause).unwrap();
+            if !is_baby(world, piglin) {
+                break piglin;
+            }
+            world.despawn(piglin);
+        };
+        let helmet = crate::server::game::saved_stack(world, name, 1).unwrap();
+        world
+            .entity_mut(piglin)
+            .insert((PendingEquip(helmet), OwesTrade));
+        let nbt = encode_for_tests(world, piglin);
         world.despawn(piglin);
-    };
-    let helmet = crate::server::game::world_stack(world, "minecraft:golden_helmet", 1).unwrap();
-    world
-        .entity_mut(piglin)
-        .insert((PendingEquip(helmet), OwesTrade));
-    let nbt = encode_for_tests(world, piglin);
-    world.despawn(piglin);
 
-    let piglin = restore_mob(world, &nbt).expect("restores");
-    let PendingEquip(item) = world.get::<PendingEquip>(piglin).expect("the helmet");
-    assert_eq!((item.item_id(), item.count), ("minecraft:golden_helmet", 1));
-    assert!(world.get::<OwesTrade>(piglin).is_some());
+        let piglin = restore_mob(world, &nbt).expect("restores");
+        let PendingEquip(item) = world.get::<PendingEquip>(piglin).expect("the helmet");
+        assert_eq!((item.item_id(), item.count), (name, 1));
+        assert!(world.get::<OwesTrade>(piglin).is_some());
+        world.despawn(piglin);
+    }
 }
 
 #[test]

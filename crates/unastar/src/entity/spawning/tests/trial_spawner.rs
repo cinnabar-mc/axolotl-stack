@@ -10,7 +10,7 @@ use crate::registry::block::StateValue;
 use crate::server::game::block_actors;
 use crate::server::game::block_update::trial_spawner::{held, hold};
 use crate::server::game::blocks::{block_at, set_block};
-use crate::server::game::scheduled::tick_scheduled_blocks;
+use crate::server::game::chunk_work::tick_chunks;
 use crate::storage::StoredActor;
 use crate::world::ecs::PendingActorRestore;
 use crate::world::rules::GameRules;
@@ -177,24 +177,43 @@ fn a_spawn_egg_changes_a_spawners_mob() {
         let main = world.get::<MainInventory>(player).unwrap();
         main.0.item(0).map_or(0, |stack| stack.count)
     };
-    for (block, changes) in [
-        ("minecraft:mob_spawner", true),
-        ("minecraft:trial_spawner", true),
-        ("minecraft:stone", false),
+    // An egg of a pack's entity names none of the game's, and is not used up on one.
+    let ours = BlockRegistry::vanilla();
+    let ours = crate::item::test_support::VANILLA.saved_stack("ours:cow_spawn_egg", 2, ours);
+    for (block, egg, changes) in [
+        (
+            "minecraft:mob_spawner",
+            stack("minecraft:cow_spawn_egg", 2),
+            true,
+        ),
+        ("minecraft:mob_spawner", ours.clone().unwrap(), false),
+        (
+            "minecraft:trial_spawner",
+            stack("minecraft:cow_spawn_egg", 2),
+            true,
+        ),
+        ("minecraft:trial_spawner", ours.unwrap(), false),
+        (
+            "minecraft:stone",
+            stack("minecraft:cow_spawn_egg", 2),
+            false,
+        ),
     ] {
         let mut main = world.get_mut::<MainInventory>(player).unwrap();
-        main.0
-            .set_item(0, stack("minecraft:cow_spawn_egg", 2))
-            .unwrap();
+        let of_a_pack = egg.item_id().starts_with("ours:");
+        main.0.set_item(0, egg).unwrap();
         let state = BlockRegistry::vanilla().default_state_id_by_name(block);
-        set_block(world, CAGE, state.unwrap(), false);
+        // It holds a cow already where a pack's egg is tried.
+        if !of_a_pack {
+            set_block(world, CAGE, state.unwrap(), false);
+        }
         assert_eq!(use_spawn_egg_on_spawner(world, player, CAGE), changes);
         assert_eq!(eggs(world), if changes { 1 } else { 2 }, "{block}");
         let actor = block_actors::read(world, CAGE);
         let mob = actor.as_ref().and_then(|a| a.0.get("EntityIdentifier"));
         let holds = matches!(mob, Some(NBTTag::String(mob)) if mob.0 == "minecraft:cow")
             || held(world, CAGE).is_some_and(|mob| mob.name() == "minecraft:cow");
-        assert_eq!(holds, changes, "{block}");
+        assert_eq!(holds, changes || of_a_pack, "{block}");
     }
 }
 
@@ -254,10 +273,10 @@ fn a_trial_waits_for_mobs_that_are_not_loaded_yet() {
                 let waiting = PendingActorRestore(std::mem::take(&mut stored));
                 world.entity_mut(chunk).insert(waiting);
             }
-            // The blocks' waits alone: nothing loads or is restored meanwhile.
+            // The chunks' work alone: nothing loads or is restored meanwhile.
             for _ in 0..200 {
                 world.resource_mut::<TickCounter>().current += 1;
-                tick_scheduled_blocks(world);
+                tick_chunks(world);
             }
             assert_eq!(state(&mut server), 2, "{beaten} {missing}");
             assert!(mobs(&mut server).is_empty(), "nobody comes instead");

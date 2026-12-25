@@ -1,6 +1,7 @@
 //! Gravity-affected blocks (sand, gravel, concrete powder, ...).
 //!
-//! Two ticks after a block changes, a block with the native `falling` flag
+//! In the second turn of its chunk after a block was set, and in the first after the
+//! block below it changed ([`chunk_work`]), a block with the native `falling` flag
 //! whose block below is free (air, fire, liquids, replaceable plants) turns
 //! into a `minecraft:falling_block` entity. The entity falls under block
 //! physics (gravity 0.04, 0.98 drag) and, on landing, re-places its block if
@@ -24,10 +25,10 @@ use std::collections::HashSet;
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 
+use super::chunk_work::{self, ChunkWaits, Column, Due};
 use super::liquids::live::SyncMessage;
 use super::placement::is_replaceable;
 use super::types::BlockRegistryResource;
-use crate::ecs::resources::TickCounter;
 use crate::entity::components::{
     ActorViewers, Age, FallingBlock, OnGround, PhysicsBody, Position, Rotation, RuntimeId, Velocity,
 };
@@ -39,18 +40,21 @@ use impact::Impact;
 pub(crate) mod impact;
 pub(crate) mod sync;
 
-/// Ticks between a block change and the gravity check.
-pub const GRAVITY_CHECK_DELAY: u64 = 2;
+/// The turn of its chunk in which a block looks down after it was set (BDS 1.26.51,
+/// `technical/order.json`), and after the block below it changed
+/// (`technical/order_rest.json`).
+const LOOK_WHEN_SET: u64 = 2;
+const LOOK_WHEN_GROUND_CHANGED: u64 = 1;
 
 /// Falling blocks still in the air after this many ticks drop as items.
 pub const MAX_FALL_TICKS: u64 = 600;
 
-/// Positions to check for unsupported falling blocks, with the tick they
-/// are due. A position waits once, in the order it was first asked for.
+/// Positions to check for unsupported falling blocks. A position waits once, in the
+/// order it was first asked for.
 #[derive(Resource, Debug, Default)]
 pub struct GravityChecks {
-    queue: Vec<(IVec3, u64)>,
-    /// The positions of `queue`: every block write asks, and one command can
+    pub(super) waits: ChunkWaits,
+    /// The positions of `waits`: every block write asks, and one command can
     /// write half a million blocks in a tick.
     waiting: HashSet<IVec3>,
 }
@@ -58,64 +62,54 @@ pub struct GravityChecks {
 impl GravityChecks {
     fn schedule(&mut self, pos: IVec3, due: u64) {
         if self.waiting.insert(pos) {
-            self.queue.push((pos, due));
+            self.waits.add(pos, due);
         }
     }
 
-    /// Remove and return the positions due at `now`.
-    fn take_due(&mut self, now: u64) -> Vec<IVec3> {
-        let (due, pending): (Vec<_>, Vec<_>) = self.queue.drain(..).partition(|(_, at)| *at <= now);
-        self.queue = pending;
-        due.into_iter()
-            .map(|(pos, _)| pos)
-            .inspect(|pos| {
-                self.waiting.remove(pos);
-            })
-            .collect()
+    /// Remove and return the positions of `chunk` due at `now`, before `until`.
+    fn take_due(&mut self, chunk: Column, now: u64, until: Due) -> Vec<IVec3> {
+        let due = self.waits.take(chunk, now, until);
+        for pos in &due {
+            self.waiting.remove(pos);
+        }
+        due
+    }
+
+    pub(super) fn unloaded(&mut self, chunk: Column) {
+        for pos in self.waits.unloaded(chunk) {
+            self.waiting.remove(&pos);
+        }
     }
 }
 
 /// Schedule gravity checks for `pos` and the block above it.
 pub(super) fn schedule_gravity_checks(world: &mut World, pos: IVec3) {
-    let due = world
-        .get_resource::<TickCounter>()
-        .map_or(0, |tick| tick.current)
-        + GRAVITY_CHECK_DELAY;
+    let now = chunk_work::time_at(world, pos);
     let mut checks = world.get_resource_or_init::<GravityChecks>();
-    for target in [pos, pos + IVec3::Y] {
-        checks.schedule(target, due);
-    }
-}
-
-fn now(world: &World) -> u64 {
-    world
-        .get_resource::<TickCounter>()
-        .map_or(0, |tick| tick.current)
+    checks.schedule(pos, now + LOOK_WHEN_SET);
+    checks.schedule(pos + IVec3::Y, now + LOOK_WHEN_GROUND_CHANGED);
 }
 
 /// The blocks that wait for their look, and the ticks until it (`super::waits`). Every
 /// block write asks for looks; only those at a block that may fall are worth keeping.
 pub(super) fn left(world: &World) -> Vec<(IVec3, u64)> {
-    let now = now(world);
-    let checks = world.get_resource::<GravityChecks>();
-    let queue = checks.map_or(&[][..], |checks| &checks.queue);
     let may_fall = |pos: IVec3| {
         let registry = &world.get_resource::<BlockRegistryResource>()?.0;
         registry.get_by_runtime_id(world.block_at(pos)?).map(falls)
     };
-    queue
-        .iter()
-        .filter(|(pos, _)| may_fall(*pos) == Some(true))
-        .map(|&(pos, due)| (pos, due.saturating_sub(now)))
-        .collect()
+    let mut left = world
+        .get_resource::<GravityChecks>()
+        .map_or_else(Vec::new, |checks| checks.waits.left(world));
+    left.retain(|(pos, _)| may_fall(*pos) == Some(true));
+    left
 }
 
 /// Look at the blocks of a chunk that loaded once those ticks are over.
 pub(super) fn resume(world: &mut World, waiting: &[(IVec3, u64)]) {
-    let now = now(world);
-    let mut checks = world.get_resource_or_init::<GravityChecks>();
     for &(pos, ticks) in waiting {
-        checks.schedule(pos, now + ticks);
+        let due = chunk_work::time_at(world, pos) + ticks;
+        let mut checks = world.get_resource_or_init::<GravityChecks>();
+        checks.schedule(pos, due);
     }
 }
 
@@ -144,15 +138,20 @@ fn falls(entry: &BlockEntry) -> bool {
         )
 }
 
-/// Exclusive system: start falling blocks whose gravity check is due.
-pub fn process_gravity_checks(world: &mut World) {
-    let now = world
-        .get_resource::<TickCounter>()
-        .map_or(0, |tick| tick.current);
+/// The first gravity check of `chunk` that is due.
+pub(super) fn first(world: &World, chunk: Column, now: u64) -> Option<Due> {
+    world
+        .get_resource::<GravityChecks>()?
+        .waits
+        .first(chunk, now)
+}
+
+/// Start the falling blocks of `chunk` whose gravity check is due before `until`.
+pub(super) fn check_chunk(world: &mut World, chunk: Column, now: u64, until: Due) {
     let Some(mut checks) = world.get_resource_mut::<GravityChecks>() else {
         return;
     };
-    let due = checks.take_due(now);
+    let due = checks.take_due(chunk, now, until);
     for pos in due {
         let Some(state) = world.block_at(pos) else {
             continue;
@@ -313,6 +312,7 @@ pub fn land_falling_blocks(world: &mut World) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ecs::resources::TickCounter;
     use crate::entity::components::DroppedItem;
     use crate::entity::systems::tick_physics;
     use crate::registry::{BlockRegistry, ItemRegistry};
@@ -354,7 +354,7 @@ mod tests {
         let mut schedule = Schedule::default();
         schedule.add_systems(
             (
-                process_gravity_checks,
+                chunk_work::tick_chunks,
                 tick_physics,
                 |mut ages: Query<&mut Age>| ages.iter_mut().for_each(|mut a| a.tick()),
                 land_falling_blocks,
@@ -382,10 +382,10 @@ mod tests {
         checks.schedule(b, 2);
         checks.schedule(a, 2);
         checks.schedule(b, 3);
-        assert!(checks.take_due(1).is_empty());
-        assert_eq!(checks.take_due(2), [b, a]);
+        assert!(checks.take_due((0, 0), 1, (9, 0)).is_empty());
+        assert_eq!(checks.take_due((0, 0), 2, (9, 0)), [b, a]);
         checks.schedule(b, 4);
-        assert_eq!(checks.take_due(4), [b]);
+        assert_eq!(checks.take_due((0, 0), 4, (9, 0)), [b]);
     }
 
     #[test]

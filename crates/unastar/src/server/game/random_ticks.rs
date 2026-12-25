@@ -48,6 +48,7 @@ use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
 use crate::registry::block::{BlockEntry, BlockId, StateValue};
 use crate::server::game::block_update::UpdateTarget;
+use crate::server::game::chunk_work::Column;
 
 /// Random picks a chunk gets in a game tick for each step of `randomtickspeed`,
 /// its highest sub-chunk with a block being the `sections`th from the bottom (BDS
@@ -64,7 +65,7 @@ const MAX_PICKS: u32 = 16 * 16 * 16;
 
 /// Most trees random ticks try to grow in a game tick, all chunks together,
 /// whether they fit or not. The other saplings stay and try again at a later
-/// random tick. A safety cap of ours: at `randomtickspeed` 1 it takes some
+/// random tick, when the chunks may come in another order. A safety cap of ours: at `randomtickspeed` 1 it takes some
 /// 57,000 ready saplings to reach it, at 4096 a small tree farm.
 pub(super) const TREES_PER_TICK: u32 = 4;
 
@@ -221,12 +222,12 @@ impl Rules {
     }
 }
 
-/// The rules for `registry`: `None` unless it is the vanilla registry the
-/// rules are built for (the random tick rules are measured on vanilla
-/// blocks; another registry's runtime ids would pick the wrong rules).
+/// The rules for `registry`: `None` unless it has the vanilla blocks the rules
+/// are built for under their own numbers. The blocks of packs come after those
+/// and have no rule.
 fn rules(registry: &BlockRegistry) -> Option<&'static Rules> {
     static VANILLA: LazyLock<Rules> = LazyLock::new(|| Rules::build(BlockRegistry::vanilla()));
-    (registry.len() == BlockRegistry::vanilla().len()).then(|| &*VANILLA)
+    registry.has_vanilla().then(|| &*VANILLA)
 }
 
 pub(super) fn entry(blocks: &impl BlockSource, state: u32) -> Option<&BlockEntry> {
@@ -725,63 +726,53 @@ pub(super) fn tick_speed(world: &bevy_ecs::prelude::World) -> u32 {
         })
 }
 
-/// Give every ticking chunk its random ticks
-/// (exclusive: edits chunks). Runs once per game tick.
-pub(crate) fn tick_random_blocks(world: &mut bevy_ecs::prelude::World) {
-    crate::world::ecs::by_itself(world, |world| {
-        super::blocks::together::together(world, give_random_ticks);
-    });
-}
-
-fn give_random_ticks(world: &mut bevy_ecs::prelude::World) {
-    use crate::world::ecs::{ChunkData, ChunkFlags, ChunkPosition, ChunkStateFlags};
-
-    let Some(registry) = world.get_resource::<super::types::BlockRegistryResource>() else {
-        return;
-    };
+/// Begin the random ticks of a game tick: the speed they come at, `None` when there
+/// are none.
+pub(super) fn begin(world: &mut bevy_ecs::prelude::World) -> Option<u32> {
+    let registry = world.get_resource::<super::types::BlockRegistryResource>()?;
     if rules(&registry.0).is_none() {
-        // Fail fast once: the rules only know the vanilla registry.
+        // Fail fast once: the rules only know the vanilla blocks.
         static WARNED: std::sync::Once = std::sync::Once::new();
         WARNED.call_once(|| {
-            tracing::warn!("random ticks are off: the block registry is not the vanilla one");
+            tracing::warn!("random ticks are off: the block registry has not the vanilla blocks");
         });
-        return;
+        return None;
     }
     let speed = tick_speed(world);
-    if speed == 0 {
-        return;
-    }
-    let mut origins = Vec::new();
-    let mut chunks = world.query::<(&ChunkPosition, &ChunkStateFlags, &ChunkData)>();
-    for (position, flags, data) in chunks.iter(world) {
-        if !flags.flags.contains(ChunkFlags::TICKING) {
-            continue;
-        }
-        // `highest_subchunk` counts from the bottom of the storage, below that of
-        // the Nether and the End.
-        let bottom = data.inner.block_bounds().start;
-        let below = (bottom - crate::world::Chunk::STORAGE.start) as u32 / 16;
-        let sections = u32::from(data.inner.highest_subchunk()).saturating_sub(below);
-        if sections > 0 {
-            origins.push((
-                IVec3::new(position.x * 16, bottom, position.z * 16),
-                sections,
-            ));
-        }
-    }
-    if origins.is_empty() {
-        return;
-    }
     world.init_resource::<RandomTickRandom>();
     world.insert_resource(TreesLeft::default());
+    (speed > 0).then_some(speed)
+}
+
+/// Give the chunk at `column` its random ticks at `speed`, in its turn. A chunk
+/// without flags, which only tests have, gets none.
+pub(super) fn tick_chunk(world: &mut bevy_ecs::prelude::World, column: Column, speed: u32) {
+    use crate::world::ecs::{ChunkData, ChunkManager, ChunkStateFlags};
+
+    let chunk = world
+        .get_resource::<ChunkManager>()
+        .and_then(|chunks| chunks.get_by_coords(column.0, column.1));
+    let Some(chunk) = chunk.filter(|chunk| world.get::<ChunkStateFlags>(*chunk).is_some()) else {
+        return;
+    };
+    let Some(data) = world.get::<ChunkData>(chunk) else {
+        return;
+    };
+    // `highest_subchunk` counts from the bottom of the storage, below that of
+    // the Nether and the End.
+    let bottom = data.inner.block_bounds().start;
+    let below = (bottom - crate::world::Chunk::STORAGE.start) as u32 / 16;
+    let sections = u32::from(data.inner.highest_subchunk()).saturating_sub(below);
+    if sections == 0 {
+        return;
+    }
+    let origin = IVec3::new(column.0 * 16, bottom, column.1 * 16);
     world.resource_scope(|world, mut rng: bevy_ecs::prelude::Mut<RandomTickRandom>| {
-        // Begin at another chunk each tick, so that saplings without room
-        // in the first ones cannot use up every tick's trees.
-        let first = rng.0.gen_range(0..origins.len());
-        origins.rotate_left(first);
-        for (origin, sections) in origins {
-            tick_column(&mut Live(world), origin, sections, speed, &mut rng.0);
-        }
+        crate::world::ecs::by_itself(world, |world| {
+            super::blocks::together::together(world, |world| {
+                tick_column(&mut Live(world), origin, sections, speed, &mut rng.0);
+            });
+        });
     });
 }
 

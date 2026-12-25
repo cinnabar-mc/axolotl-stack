@@ -41,8 +41,8 @@ along the way, and keeps the velocity the simulation leaves of such a move. An i
 allowance is taken; what is left over is judged as usual.
 
 What a client has not heard of yet is part of what it can be: near a trust the copy also tries the input
-without the last knockback, with it now, with the effects of before, without the sprint it does not
-report, and with the keys let go, and takes the one that fits. A knockback it does not show within 20
+without the last knockback, with it now, with the effects of before, and with the keys let
+go, and takes the one that fits. A knockback it does not show within 20
 inputs is played on the copy after all and judged. While one plays out, a client's position and
 reported velocity count only as far as other keys, or none, and its gear could have brought them.
 
@@ -52,7 +52,8 @@ copy the velocity (`PlayerMotion::give`), as for a knockback, and judges the cli
 given is faster than 4 blocks a tick, or a throw every ten inputs of a glide adds up to 600 a second.
 
 **A client's angles are ones a head can have.** The rules of a glide are measured from -60 to 60 degrees; at
-a pitch of -320 they dive by the sine, climb by the sign, and give 20 blocks a tick for nothing. BDS neither
+a pitch of -320 they dive by the sine, climb by the sign, and give 20 blocks a tick for nothing. BDS does the
+same (measured since: `pitch_m320_glide`), which is no reason to copy it. It neither
 refuses nor clamps a swimmer's pitch of 120 but steers by its sine, so a pitch out of range counts as the one
 from -90 to 90 with the same sine. Clamping it would have corrected that swimmer, and disconnecting is more
 than BDS does. A yaw counts as sent within a turn, as BDS walks by it, and is wrapped past that.
@@ -73,12 +74,15 @@ where it is), to disconnect, and one input a server tick (corrects everybody who
 
 - Good, because in a search over 51 places the best mix of lies, impossible angles, hits, teleports, rockets and throws gets
   no farther with a trust than an honest player gets there or a client gets without one.
-- Good, because honest players are corrected no earlier than before in any of 1,300 runs in random worlds,
-  and less often in made-up play in the 21 places both rules know: 117,729 corrections against 132,526 in
+- Good, because honest players are corrected in no more of 100 random worlds than before, whatever they do of 13
+  things, and one that is hit while it eats 90 times where it was 199. (Measured again on 2026-12-25 with the sprint
+  the server reads; the numbers before that came from inputs no client sends.) Nine of those 1,300 runs are
+  corrected 1 to 27 inputs earlier than before, all of them hit while eating, and 54 later or never; one that hears
+  of a hit late is corrected again a few times more, 511 for 510 and 883 for 879. And less often in made-up play in the 21 places both rules know: 117,729 corrections against 132,526 in
   12 million inputs, most of them knockbacks heard of late.
 - Good, because the decision left `unastar` for `unastar-rules`, where the attacks and honest players run in
   seconds.
-- Bad, because the limits of enchanted gear and powder snow are guesses (the parity row's `provisional`):
+- Bad, because the limits of leather boots in powder snow are guesses (the parity row's `provisional`):
   one too low corrects honest players, one too high helps a cheat a little.
 - Bad, because a client that is trusted where a knockback reaches it can put it off for a second, once in
   ten: the server cannot tell it from one that hears of it late.
@@ -113,6 +117,11 @@ hostile sequence (`attack.rs`), and honest clients; `movement/pace.rs` those of 
   honest player.
 
 ## More Information
+
+Depth strider, soul speed and swift sneak were trusts of this kind until BDS was recorded with them
+(2026-12-25, `corpus-gear.json`). Now they are simulated and judged. That is the way out of a trust: measure
+it, and take it away. It costs players who hear of a hit late the corrections anyone gets on plain stone,
+which the trust had spared them.
 
 The glitch register is decision 0114's: whether BDS itself takes slightly short positions with a large
 reported velocity is a scenario for it, and changes nothing here.

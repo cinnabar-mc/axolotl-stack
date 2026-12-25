@@ -18,6 +18,7 @@
 use bevy_ecs::prelude::*;
 use serde::Deserialize;
 use unastar_data::actor_components::body::ActorDamageCause;
+use unastar_data::actor_definitions::ActorDefinition;
 
 use crate::entity::components::{GameMode, Health, Hunger};
 use crate::entity::mob::combat::Hit;
@@ -30,7 +31,7 @@ pub const FOOD_TICK_INTERVAL: u32 = 80;
 /// Food level needed to regenerate.
 pub const REGENERATION_FOOD_LEVEL: i32 = 18;
 
-/// `minecraft:exhaustion_values` of the vanilla player definition.
+/// `minecraft:exhaustion_values` of the player definition.
 #[derive(Resource, Debug, Clone, Copy, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ExhaustionValues {
@@ -47,15 +48,30 @@ pub struct ExhaustionValues {
 }
 
 impl ExhaustionValues {
+    /// The most one act costs (ours): a full bar of food and saturation is 160.
+    const MOST: f64 = 1000.0;
+
     /// The values the vanilla `minecraft:player` definition authors.
     pub fn vanilla() -> Self {
         let player = unastar_data::actor_definitions::get("minecraft:player")
             .expect("vanilla player definition");
+        Self::of(player).expect("vanilla player.json has minecraft:exhaustion_values")
+    }
+
+    /// The values `player`, a player definition, authors.
+    pub fn of(player: &ActorDefinition) -> Result<Self, String> {
+        const NAME: &str = "minecraft:exhaustion_values";
         let body = player
             .components
-            .get("minecraft:exhaustion_values")
-            .expect("vanilla player.json has minecraft:exhaustion_values");
-        serde_json::from_value(body.clone()).expect("typed minecraft:exhaustion_values")
+            .get(NAME)
+            .ok_or_else(|| format!("player definition lacks {NAME}"))?;
+        for (act, value) in body.as_object().into_iter().flatten() {
+            let value = value.as_f64().unwrap_or(f64::NAN);
+            if !(0.0..=Self::MOST).contains(&value) {
+                return Err(format!("{NAME}: {act} is not 0 to {}", Self::MOST));
+            }
+        }
+        serde_json::from_value(body.clone()).map_err(|error| format!("{NAME}: {error}"))
     }
 }
 

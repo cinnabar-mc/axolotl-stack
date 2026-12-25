@@ -63,12 +63,14 @@ use crate::entity::item_drop::EntityRandom;
 use crate::item::ItemStack;
 use crate::registry::block::StateValue;
 use crate::registry::collision::Aabb;
+use crate::registry::tables::Tables;
 use crate::world::block_entity::BlockEntity;
 use crate::world::ecs::{
     ChunkData, ChunkManager, ChunkStateFlags, ChunkViewers, world_to_chunk_coords,
     world_to_local_coords,
 };
 
+use super::chunk_work::{Column, column_of};
 use super::types::{BlockRegistryResource, ItemRegistryResource, RecipeRegistryResource};
 use super::vibration::{GameEvent, at_block};
 
@@ -471,9 +473,9 @@ fn roll_stacks(
         biome_tags: super::loot::biome_tags_at(world, pos),
         ..Default::default()
     };
-    match unastar_data::loot::get(name) {
+    match Tables::of(world).loot_table(name) {
         Some(table) => {
-            match unastar_rules::loot::roll(unastar_data::loot::vanilla(), table, &context, rng) {
+            match unastar_rules::loot::roll(Tables::of(world).loot, table, &context, rng) {
                 Ok(drops) => super::block_drops::loot_stacks(world, drops),
                 Err(error) => {
                     warn!(table = name, %error, "container loot table cannot be evaluated");
@@ -1475,9 +1477,9 @@ pub fn register_chunk_tickers(
     }
 }
 
-/// Exclusive per-tick system: furnaces, hoppers (those of minecarts too),
-/// brewing stands, dispensers, copper chest halves, viewer upkeep.
-pub fn tick_block_containers(world: &mut World) {
+/// System (exclusive), before the chunks do their work: what is due in this tick.
+/// Sounds, copper chest halves, lids, dispensers and crafters.
+pub(crate) fn begin_tick(world: &mut World) {
     let tick = {
         let mut containers = world.resource_mut::<BlockContainers>();
         containers.tick += 1;
@@ -1488,29 +1490,57 @@ pub fn tick_block_containers(world: &mut World) {
     lid::tick(world);
     dispenser::fire_due(world, tick);
     crafter::finish_due(world, tick);
-    let ticking: Vec<IVec3> = world
-        .resource::<BlockContainers>()
-        .ticking
-        .iter()
-        .map(|&pos| IVec3::from_array(pos))
-        .collect();
-    for pos in ticking {
-        match load(world, pos) {
-            Some(kind) if kind.smelter().is_some() => tick_furnace(world, pos, kind),
-            Some(ContainerKind::Hopper) => tick_hopper(world, pos),
-            Some(ContainerKind::BrewingStand) => brewing::tick(world, pos),
-            _ => {
-                let mut containers = world.resource_mut::<BlockContainers>();
-                containers.ticking.remove(&pos.to_array());
-                containers.live.remove(&pos);
-            }
+}
+
+/// The furnaces, hoppers and brewing stands of each chunk.
+pub(super) fn ticking_by_chunk(world: &World) -> HashMap<Column, Vec<IVec3>> {
+    let mut out: HashMap<Column, Vec<IVec3>> = HashMap::new();
+    if let Some(containers) = world.get_resource::<BlockContainers>() {
+        for pos in &containers.ticking {
+            let pos = IVec3::from_array(*pos);
+            out.entry(column_of(pos)).or_default().push(pos);
         }
     }
+    out
+}
+
+/// One tick of the furnace, hopper or brewing stand at `pos`. Hoppers act when
+/// `hoppers_move`.
+pub(super) fn tick_one(world: &mut World, pos: IVec3, hoppers_move: bool) {
+    match load(world, pos) {
+        Some(kind) if kind.smelter().is_some() => tick_furnace(world, pos, kind),
+        Some(ContainerKind::Hopper) => tick_hopper(world, pos, hoppers_move),
+        Some(ContainerKind::BrewingStand) => brewing::tick(world, pos),
+        _ => {
+            let mut containers = world.resource_mut::<BlockContainers>();
+            containers.ticking.remove(&pos.to_array());
+            containers.live.remove(&pos);
+        }
+    }
+}
+
+/// System (exclusive), after the chunks did their work: hoppers of minecarts, and the
+/// upkeep of the viewers.
+pub(crate) fn end_tick(world: &mut World) {
+    let tick = world.resource::<BlockContainers>().tick;
     actors::tick_item_hoppers(world);
     upkeep_viewers(world, tick);
     if tick.is_multiple_of(200) {
         evict_unloaded(world);
     }
+}
+
+/// A tick of the containers alone, every one of them in order of position.
+#[cfg(test)]
+pub(crate) fn tick_block_containers(world: &mut World) {
+    begin_tick(world);
+    let ticking: Vec<[i32; 3]> = (world.resource::<BlockContainers>().ticking.iter())
+        .copied()
+        .collect();
+    for pos in ticking {
+        tick_one(world, IVec3::from_array(pos), true);
+    }
+    end_tick(world);
 }
 
 /// Drop viewers whose window closed without a close packet (disconnects),
@@ -1588,12 +1618,16 @@ fn upkeep_viewers(world: &mut World, tick: u64) {
     }
 }
 
+/// Forget the containers of unloaded chunks: those somebody used, and those that wait
+/// for a turn, which they never had in a chunk that was loaded and did not tick.
 fn evict_unloaded(world: &mut World) {
-    let stale: Vec<IVec3> = world
-        .resource::<BlockContainers>()
+    let containers = world.resource::<BlockContainers>();
+    let ticking = containers.ticking.iter().copied().map(IVec3::from_array);
+    let stale: Vec<IVec3> = containers
         .live
         .keys()
         .copied()
+        .chain(ticking)
         .filter(|&pos| chunk_entity(world, pos).is_none())
         .collect();
     let mut containers = world.resource_mut::<BlockContainers>();
@@ -1852,7 +1886,9 @@ fn extract_slots(kind: ContainerKind, slots: &Inventory) -> Vec<usize> {
     }
 }
 
-fn tick_hopper(world: &mut World, pos: IVec3) {
+/// A hopper's cooldown runs in every tick; it moves items in every second one, when
+/// `moves` (BDS 1.26.51, `technical/hoppers.json`).
+fn tick_hopper(world: &mut World, pos: IVec3, moves: bool) {
     let disabled = matches!(
         state_value(world, pos, "toggle_bit"),
         Some(StateValue::Byte(1))
@@ -1872,7 +1908,7 @@ fn tick_hopper(world: &mut World, pos: IVec3) {
             return;
         }
     }
-    if disabled {
+    if disabled || !moves {
         return;
     }
     let pushed = hopper_push(world, pos);
@@ -1897,6 +1933,8 @@ fn hopper_push(world: &mut World, pos: IVec3) -> bool {
         return false;
     };
     let from_above = target == pos + IVec3::NEG_Y;
+    let wakes = target_kind == ContainerKind::Hopper
+        && (0..target_slots.size()).all(|slot| target_slots.item(slot).unwrap().is_empty());
     for slot in 0..hopper.size() {
         let stack = hopper.item(slot).unwrap().clone();
         if stack.is_empty() {
@@ -1914,6 +1952,11 @@ fn hopper_push(world: &mut World, pos: IVec3) -> bool {
                 live.items = hopper;
             }
             store_view(world, target, &target_slots);
+            // An empty hopper hands on what it gets a whole wait later, whichever of
+            // the two has its turn first (`technical/hoppers.json`, the row).
+            if wakes && let Some(mut next) = container_mut(world, target) {
+                next.transfer_cooldown = HOPPER_COOLDOWN;
+            }
             refresh_viewers(world, target, None);
             return true;
         }
@@ -2026,7 +2069,8 @@ fn pull_items(world: &mut World, area: Aabb, hopper: &mut Inventory) -> bool {
 }
 
 /// Forget the cached actor when another path replaced a container block with
-/// a different kind (plugins, falling blocks); its chunk actor is gone too.
+/// a different kind (plugins, falling blocks); its chunk actor is gone too. A new
+/// container that works by itself begins to.
 pub fn forget_replaced(
     changed: On<crate::world::ecs::BlockChanged>,
     blocks: Option<Res<BlockRegistryResource>>,
@@ -2048,7 +2092,12 @@ pub fn forget_replaced(
         entry(event.old_block).map(|entry| entry.id) == entry(event.new_block).map(|e| e.id);
     if old != new || !same_block && !new.is_some_and(ContainerKind::changes_block) {
         containers.live.remove(&event.block_pos);
-        containers.ticking.remove(&event.block_pos.to_array());
+        // A hopper that a command set works before anybody looks into it.
+        if new.is_some_and(ContainerKind::ticks) {
+            containers.ticking.insert(event.block_pos.to_array());
+        } else {
+            containers.ticking.remove(&event.block_pos.to_array());
+        }
     } else if !same_block && new == Some(ContainerKind::CopperChest) {
         containers.reaged.push(event.block_pos);
     }

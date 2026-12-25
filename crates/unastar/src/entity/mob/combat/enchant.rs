@@ -37,6 +37,7 @@ use crate::entity::mob::components::KnockbackPower;
 use crate::entity::mob::events::{MobFacts, is_family};
 use crate::entity::mob::net::sound::play_level_sound;
 use crate::entity::mob::state::Dead;
+use crate::entity::player_life::PlayerRules;
 use crate::entity::player_life::environment::{end_fall, ignite_player};
 use crate::entity::player_life::hurt::{self, PlayerHit};
 use crate::entity::player_life::pvp::{self, Swing};
@@ -184,7 +185,9 @@ impl Strike {
         let smash = held
             .filter(|held| held.item_id() == MACE_ITEM && !swing.on_ground)
             .and_then(|held| melee::smash_damage(fall, weapon_level(held, Enchantment::Density)));
-        let base = unastar_data::melee::attack_damage(held.map(ItemStack::item_id));
+        let hand = unastar_data::melee::attack_damage(None);
+        // What an item adds comes on top of what the hand deals.
+        let base = PlayerRules::hand(world) + held.map_or(0.0, |held| held.attack_damage() - hand);
         let damage = melee::melee_damage(base, sharpness) + typed + smash.unwrap_or(0.0);
         let damage = effects::strengthened(world, attacker, damage);
         let critical = pvp::critical(world, attacker, swing);

@@ -37,6 +37,7 @@ use crate::entity::mob::state::{Dead, LastHurt, LastPlayerHit, StruckBy};
 use crate::entity::mob::{MobKind, constants};
 use crate::entity::xp_orb::spawn_experience;
 use crate::entity::{EntityRandom, spawn_item_drop};
+use crate::registry::tables::Tables;
 use crate::server::game::sculk::catalyst;
 use crate::server::game::types::{ItemRegistryResource, RecipeRegistryResource};
 use crate::server::game::vibration::{GameEvent, by_actor};
@@ -151,7 +152,9 @@ fn killer_type(world: &World, mob: Entity) -> Option<ActorType> {
     if world.get::<Player>(killer).is_some() {
         return Some(ActorType::Player);
     }
-    world.get::<MobKind>(killer).map(|kind| kind.0.actor_type)
+    world
+        .get::<MobKind>(killer)
+        .and_then(|kind| kind.0.actor_type)
 }
 
 /// The type of the actor that dealt `mob`'s last hit itself: the projectile
@@ -159,11 +162,11 @@ fn killer_type(world: &World, mob: Entity) -> Option<ActorType> {
 /// in the same tick), else its killer.
 fn damager_type(world: &World, mob: Entity) -> Option<ActorType> {
     let hurt = world.get::<LastHurt>(mob)?;
-    world
-        .get::<StruckBy>(mob)
-        .filter(|struck| struck.tick == hurt.tick)
-        .map(|struck| struck.actor_type)
-        .or_else(|| killer_type(world, mob))
+    let struck = world.get::<StruckBy>(mob);
+    match struck.filter(|struck| struck.tick == hurt.tick) {
+        Some(struck) => struck.actor_type,
+        None => killer_type(world, mob),
+    }
 }
 
 /// Roll the mob's `minecraft:loot` table and drop the result at its feet.
@@ -173,7 +176,7 @@ fn drop_loot(world: &mut World, mob: Entity) {
     let Some(name) = world.get::<LootConfig>(mob).map(|loot| loot.table.clone()) else {
         return;
     };
-    let Some(table) = unastar_data::loot::get(&name) else {
+    let Some(table) = Tables::of(world).loot_table(&name) else {
         warn!(table = %name, "Mob loot table is not in the loot registry");
         return;
     };
@@ -213,7 +216,7 @@ fn drop_loot(world: &mut World, mob: Entity) {
         mark_variant: crate::entity::mob::components::variant::mark_variant_of(world, mob),
         vehicle: crate::entity::riding::mount_of(world, mob)
             .and_then(|mount| world.get::<MobKind>(mount))
-            .map(|kind| kind.0.actor_type),
+            .and_then(|kind| kind.0.actor_type),
         // Burnt to death after a player's hit, the mob has no last attacker.
         killer: killer_type(world, mob).or_else(|| killed_by_player.then_some(ActorType::Player)),
         damager: damager_type(world, mob),
@@ -232,7 +235,7 @@ fn drop_loot(world: &mut World, mob: Entity) {
         ..LootContext::default()
     };
     let drops = match unastar_rules::loot::roll(
-        unastar_data::loot::vanilla(),
+        Tables::of(world).loot,
         table,
         &ctx,
         &mut StdRng::seed_from_u64(seed),
@@ -272,7 +275,7 @@ fn reward_for(world: &mut World, mob: Entity, expr: &Expr, by_player: bool) -> u
         rng: StdRng::seed_from_u64(seed),
     };
     match evaluate_num(expr, &mut ctx) {
-        Ok(value) => value.round().max(0.0) as u32,
+        Ok(value) => crate::entity::xp_orb::reward(value),
         Err(error) => {
             warn!(%error, "Experience reward cannot be evaluated");
             0

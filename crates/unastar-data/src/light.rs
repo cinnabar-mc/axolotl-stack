@@ -35,10 +35,12 @@ impl BlockLight {
 pub fn of(state: u32) -> BlockLight {
     TABLE
         .get(state as usize)
-        .map_or_else(BlockLight::default, |packed| BlockLight {
+        .map(|packed| BlockLight {
             emission: packed >> 4,
             dampening: packed & 15,
         })
+        .or_else(|| Some(crate::added::of(state)?.facts(state).light))
+        .unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -59,7 +61,7 @@ mod tests {
                 block.identifier
             );
         }
-        assert_eq!(of(states), BlockLight::default());
+        assert_eq!(of(u32::MAX), BlockLight::default());
     }
 
     #[test]

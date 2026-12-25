@@ -31,6 +31,7 @@ use crate::entity::mob::components::{CroakGoal, EatMobGoal};
 use crate::entity::mob::constants::{EAT_MOB_REPATH_TICKS, LOOK_AT_PLAYER_HEAD_TURN};
 use crate::entity::mob::events::MobFacts;
 use crate::entity::mob::state::Dead;
+use crate::registry::tables::Tables;
 use crate::server::game::types::ItemRegistryResource;
 use crate::server::game::{LootContext, LootLevel, loot_stacks};
 
@@ -183,12 +184,14 @@ pub(super) fn finish(world: &mut World, frog: Entity, work: MealWork) {
         }
         return;
     }
-    let victim = world.get::<MobKind>(prey).map(|kind| kind.0.actor_type);
+    let victim = world
+        .get::<MobKind>(prey)
+        .and_then(|kind| kind.0.actor_type);
     world.despawn(prey);
     let Some(name) = goal.loot else {
         return;
     };
-    let Some(table) = unastar_data::loot::get(&name) else {
+    let Some(table) = Tables::of(world).loot_table(&name) else {
         warn!(table = %name, "a meal's loot table is not in the loot registry");
         return;
     };
@@ -205,7 +208,7 @@ pub(super) fn finish(world: &mut World, frog: Entity, work: MealWork) {
         ..LootContext::default()
     };
     let drops = match unastar_rules::loot::roll(
-        unastar_data::loot::vanilla(),
+        Tables::of(world).loot,
         table,
         &context,
         &mut StdRng::seed_from_u64(seed),

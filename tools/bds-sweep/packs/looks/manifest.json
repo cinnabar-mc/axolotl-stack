@@ -1,0 +1,29 @@
+{
+  "format_version": 2,
+  "header": {
+    "name": "looks",
+    "description": "A resource pack of version 1.1.0",
+    "uuid": "4fb0ecee-c9a2-520f-b2c9-663b778a92c0",
+    "version": [
+      1,
+      1,
+      0
+    ],
+    "min_engine_version": [
+      1,
+      21,
+      100
+    ]
+  },
+  "modules": [
+    {
+      "type": "resources",
+      "uuid": "c4effd2c-6aff-5148-a8f2-f02f4d438d18",
+      "version": [
+        1,
+        1,
+        0
+      ]
+    }
+  ]
+}

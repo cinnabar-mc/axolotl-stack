@@ -563,8 +563,8 @@ fn a_sprint_goes_on_after_trusted_inputs() {
 
 /// A client only slower than the copy's simulation is taken: one eating
 /// while it walks (it scales its move, the copy, which does not model that,
-/// does not), and one holding the sprint key at 6 food (it cannot sprint,
-/// the copy would). Neither is corrected, and the copy ends where it does.
+/// does not). One holding the sprint key at 6 food does not say it sprints, so its
+/// copy does not either. Neither is corrected, and the copy ends where it does.
 #[test]
 fn a_slower_client_is_taken() {
     for (case, forward, sprint_key) in [("eating", 0.2, false), ("hungry", 1.0, true)] {
@@ -593,7 +593,7 @@ fn a_slower_client_is_taken() {
             sent += corrections(h.drain()).len();
         }
         assert_eq!(sent, 0, "{case}");
-        assert!(slowed > 0, "{case}");
+        assert_eq!(slowed > 0, case == "eating", "{case}");
         let [x, y, z] = client.feet;
         let client_feet = DVec3::new(f64::from(x), f64::from(y), f64::from(z));
         assert!(
@@ -807,21 +807,65 @@ fn the_copy_glides_only_while_the_player_does() {
     h.idle();
     let mut client = h.world().get::<PlayerMotion>(player).unwrap().body;
     assert!(!client.on_ground);
-    let mut send = |h: &mut Harness, flags: Vec<Flag>| {
-        let mut input = h.predict(&mut client, &Controls::default(), 1);
-        input.input_data.extend(flags);
+    let mut send = |h: &mut Harness, jump: bool| {
+        let controls = Controls {
+            jump,
+            ..Controls::default()
+        };
+        let input = h.predict(&mut client, &controls, 1);
         h.route(input);
         h.tick();
         let copy = h.world().get::<PlayerMotion>(player).unwrap().body.gliding;
         let state = h.world().get::<PlayerState>(player).unwrap().gliding;
         (state, copy)
     };
-    assert_eq!(send(&mut h, vec![Flag::Startgliding]), (true, true));
-    assert_eq!(send(&mut h, Vec::new()), (true, true));
+    assert_eq!(send(&mut h, true), (true, true), "the key opens it");
+    assert_eq!(send(&mut h, false), (true, true));
     h.world().get_mut::<PlayerState>(player).unwrap().gliding = false;
-    assert_eq!(send(&mut h, Vec::new()), (false, false));
-    assert_eq!(send(&mut h, vec![Flag::Startgliding]), (true, true));
-    assert_eq!(send(&mut h, vec![Flag::Stopgliding]), (false, false));
+    assert_eq!(send(&mut h, false), (false, false));
+    assert_eq!(send(&mut h, true), (true, true));
+    // Not at once: a press up to ten inputs after the opening does nothing.
+    for _ in 0..10 {
+        assert_eq!(send(&mut h, false), (true, true));
+    }
+    assert_eq!(send(&mut h, true), (false, false), "and closes it");
+}
+
+/// A client that sprints without saying that it starts to pays as much as one that says
+/// so: the player sprints as the server's copy of it does.
+#[test]
+fn a_sprint_nobody_named_costs_as_much() {
+    use crate::entity::components::Hunger;
+    use unastar_rules::movement::Controls;
+    let run = |named: bool| {
+        let mut h = harness_sized(Difficulty::Easy, 4, 4);
+        let player = h.player;
+        let start = h.feet();
+        h.put(start);
+        let mut client = h.world().get::<PlayerMotion>(player).unwrap().body;
+        for tick in 1..=40 {
+            let ahead = Controls {
+                forward: 1.0,
+                sprint: true,
+                jump: tick > 20,
+                ..Controls::default()
+            };
+            let mut input = h.predict(&mut client, &ahead, tick);
+            if !named {
+                input
+                    .input_data
+                    .retain(|flag| *flag != Flag::Startsprinting);
+            }
+            h.route(input);
+            h.tick();
+        }
+        let state = h.world().get::<PlayerState>(player).unwrap();
+        assert!(state.sprinting, "named: {named}");
+        h.world().get::<Hunger>(player).unwrap().exhaustion
+    };
+    let named = run(true);
+    assert!(named > 0.5, "{named}");
+    assert_eq!(run(false), named);
 }
 
 /// Put an elytra with `left` durability on `h`'s player.
@@ -838,15 +882,11 @@ fn wear_elytra(h: &mut Harness, left: i32) {
     armour.set_chestplate(elytra).unwrap();
 }
 
-/// A client whose elytra has one durability left starts no glide, though it says so
-/// with every input: it falls as fast as without, and nobody sees it glide.
+/// A client whose elytra has one durability left starts no glide, though it presses
+/// the jump key again and again and says so: it falls as fast as without, and nobody sees it glide.
 #[test]
 fn a_worn_out_elytra_glides_nowhere() {
     use unastar_rules::movement::Controls;
-    let ahead = Controls {
-        forward: 1.0,
-        ..Controls::default()
-    };
     let run = |left: i32| {
         let mut h = harness_sized(Difficulty::Peaceful, 4, 4);
         let player = h.player;
@@ -856,6 +896,11 @@ fn a_worn_out_elytra_glides_nowhere() {
         let mut client = h.world().get::<PlayerMotion>(player).unwrap().body;
         let mut glided = false;
         for tick in 0..45 {
+            let ahead = Controls {
+                forward: 1.0,
+                jump: tick % 2 == 1,
+                ..Controls::default()
+            };
             let mut input = h.predict(&mut client, &ahead, tick);
             input.input_data.push(Flag::Startgliding);
             h.route(input);
@@ -871,26 +916,46 @@ fn a_worn_out_elytra_glides_nowhere() {
 }
 
 /// No word about a glide takes the damage of a fall away: not one said with the
-/// jump, which starts none, and not one said just above the ground, which does not
-/// slow the fall down.
+/// jump, which starts none, and not a glide begun just above the ground, which lands
+/// with the input it does on BDS 1.26.51 and costs as much (`fall_15` and `late_15_*` of
+/// `corpus-glide.json`, the elytra opened so many inputs before the one that would land):
+/// all of the fall up to 4 inputs before it, and nothing from 6 on.
 #[test]
 fn no_word_about_a_glide_spares_a_fall() {
     use unastar_rules::movement::Controls;
-    let still = Controls::default();
-    // The inputs of the fall that say they start a glide, after one on the ground.
-    let run = |on_the_ground: bool, says: std::ops::Range<u64>| {
-        let mut h = harness(Difficulty::Easy);
+    let recorded: Value = serde_json::from_str(include_str!(
+        "../../../../../bds-sweep/testdata/bds-1.26.51-movement-glide.json"
+    ))
+    .unwrap();
+    // The input that landed on BDS and what it took, of 20 health and 16 absorption.
+    let on_bds = |name: &str| {
+        let scenario = &recorded["scenarios"][name];
+        let mut inputs = scenario["ticks"].as_array().unwrap().iter().skip(5);
+        let landed = inputs.find(|input| input["on_ground"] == true).unwrap();
+        let harm = scenario["harm"].as_object().into_iter().flatten();
+        let left = |what: &Value| what.as_f64().unwrap() as f32;
+        // The first input's is the healing.
+        let lost = harm
+            .filter(|(input, _)| *input != "0")
+            .map(|(_, harm)| 36.0 - left(&harm["health"]) - left(&harm["absorption"]))
+            .next();
+        (landed["tick"].as_u64().unwrap(), lost.unwrap_or(0.0))
+    };
+    // The jump key pressed for one input: with one on the ground before the fall, or
+    // in the fall.
+    let run = |on_the_ground: bool, opens: Option<u64>| {
+        let mut h = harness_sized(Difficulty::Easy, 4, 4);
         h.rules().natural_regeneration = false;
         let player = h.player;
         wear_elytra(&mut h, 400);
         let start = h.feet();
         h.put(start);
-        let jump = Controls {
-            jump: on_the_ground,
-            ..still
+        let keys = |jump| Controls {
+            jump,
+            ..Controls::default()
         };
         let mut client = h.world().get::<PlayerMotion>(player).unwrap().body;
-        let mut input = h.predict(&mut client, &jump, 0);
+        let mut input = h.predict(&mut client, &keys(on_the_ground), 0);
         if on_the_ground {
             input.input_data.push(Flag::Startgliding);
         }
@@ -901,24 +966,26 @@ fn no_word_about_a_glide_spares_a_fall() {
         h.put(start + DVec3::Y * 15.0);
         let mut client = h.world().get::<PlayerMotion>(player).unwrap().body;
         for tick in 1..80 {
-            if says.contains(&tick) && !client.on_ground {
-                client.gliding = true;
-            }
-            let mut input = h.predict(&mut client, &still, tick);
-            if says.contains(&tick) {
-                input.input_data.push(Flag::Startgliding);
-            }
+            let input = h.predict(&mut client, &keys(opens == Some(tick)), tick);
             h.route(input);
             h.tick();
+            let glides = h.world().get::<PlayerState>(player).unwrap().gliding;
+            assert_eq!(glides, client.gliding, "{opens:?}, input {tick}");
+            // Put there at rest it stands for one input.
+            if tick > 1 && client.on_ground {
+                h.tick();
+                return (tick, 20.0 - h.health());
+            }
         }
-        assert!(client.on_ground);
-        20.0 - h.health()
+        panic!("{opens:?}: no landing");
     };
-    // 15 blocks take 22 inputs.
-    let plain = run(false, 0..0);
-    assert!((10.0..=13.0).contains(&plain), "{plain}");
-    assert_eq!(run(true, 0..0), plain, "said with the jump");
-    assert!(run(false, 19..80) >= plain - 1.0, "said above the ground");
+    let fall = on_bds("fall_15");
+    assert_eq!(run(false, None), fall);
+    assert_eq!(run(true, None), fall, "said with the jump");
+    for early in [1, 2, 3, 4, 6, 8] {
+        let name = format!("late_15_{early}");
+        assert_eq!(run(false, Some(fall.0 - early)), on_bds(&name), "{name}");
+    }
 }
 
 /// Give `h`'s player a riptide trident in hand and still water beside it.
@@ -1103,7 +1170,7 @@ fn situations_the_simulation_does_not_cover_are_trusted() {
                 wear(h, "minecraft:iron_leggings", Enchantment::SwiftSneak);
                 vec![Flag::Sneaking]
             },
-            Some(Trust::Gear),
+            None,
         ),
         (
             "swift sneak standing",
@@ -1120,7 +1187,7 @@ fn situations_the_simulation_does_not_cover_are_trusted() {
                 h.set_block(HOME.floor().as_ivec3() + IVec3::X, *blocks::WATER);
                 Vec::new()
             },
-            Some(Trust::Gear),
+            None,
         ),
         (
             "soul speed on soul soil",
@@ -1130,7 +1197,7 @@ fn situations_the_simulation_does_not_cover_are_trusted() {
                 h.set_block(HOME.floor().as_ivec3() - IVec3::Y, soil);
                 Vec::new()
             },
-            Some(Trust::Gear),
+            None,
         ),
         (
             "soul speed on stone",

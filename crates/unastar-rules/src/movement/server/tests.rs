@@ -1,8 +1,10 @@
 use super::super::tests::Dice;
-use super::attack::{Case, Field, Goal, STONE, cases, in_parallel, liquid, size, solid, step_in};
+use super::attack::{
+    BARE, Case, Field, Goal, STONE, cases, in_parallel, liquid, size, solid, step_in,
+};
 use super::*;
 use crate::movement::pace::{self, Pace};
-use crate::movement::{Block, pitch_in_range, step, yaw_in_range};
+use crate::movement::{Block, CLOSES_AFTER, pitch_in_range, step, yaw_in_range};
 
 const FLOOR: Field = Field(|[_, y, _]| if y < 0 { STONE } else { Block::AIR });
 
@@ -42,9 +44,7 @@ fn agreeing(motion: &Motion, controls: Controls, field: &Field) -> Input {
 }
 
 const GEAR: MovementGear = MovementGear {
-    depth_strider: false,
-    soul_speed: false,
-    swift_sneak: false,
+    enchantments: BARE,
     leather_boots: false,
 };
 
@@ -70,6 +70,108 @@ fn a_slower_client_gains_no_speed() {
     motion.input(&input, &FLOOR, &Situation::default());
     let moved = motion.body.feet[2] - from;
     assert!(moved < 0.3, "{moved}");
+}
+
+/// The copies of a client that walks as told for 60 inputs and says it is `short` of
+/// where it is, and that it goes `claimed`: none is corrected.
+fn walked(short: f32, claimed: Option<[f32; 3]>) -> Vec<Body> {
+    let mut motion = at_rest([0.5, 0.0, 0.5]);
+    let mut client = motion.body;
+    (0..60)
+        .map(|input| {
+            step(&mut client, &walk(), &FLOOR);
+            let mut says = Input {
+                feet: client.feet,
+                velocity: claimed.unwrap_or(client.velocity),
+                controls: walk(),
+                flags: Flags {
+                    vertical_collision: true,
+                    ..Flags::default()
+                },
+            };
+            says.feet[2] -= short;
+            let taken = motion.input(&says, &FLOOR, &Situation::default());
+            let case = format!("{short} short, {claimed:?}, input {input}: {taken:?}");
+            assert_eq!(taken.correction, None, "{case}");
+            motion.body
+        })
+        .collect()
+}
+
+/// BDS 1.26.51 does not read the speed a client claims, with a true place or one that is
+/// a little short (`measured/technical/claims.json`): its copy goes on at its own.
+#[test]
+fn a_claimed_speed_is_not_read_as_on_bds() {
+    let recorded: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../unastar-data/data/measured/technical/claims.json"
+    ))
+    .unwrap();
+    let ahead = Some([0.0, 0.0, 4.0]);
+    for (name, short, claimed) in [
+        ("0.01 short", 0.01, None),
+        ("four blocks claimed", 0.0, ahead),
+        ("0.01 short, four blocks claimed", 0.01, ahead),
+    ] {
+        let case = &recorded["cases"][format!("wire: {name}")];
+        let places = |rows: &serde_json::Value| -> Option<Vec<f64>> {
+            let mut rows = rows.as_array()?.iter();
+            let row = rows.find(|row| row[1] == "the other player sees it at z")?;
+            let places = row[2].as_array()?.iter();
+            Some(places.map(|z| z.as_f64().unwrap()).collect())
+        };
+        let bds = places(&case["rows"])
+            .or_else(|| places(&case["only"][0]))
+            .expect(name);
+        // One recording begins after the first step, 0.098.
+        let (late, before) = if bds[1] > 0.1 { (1, 0.098) } else { (0, 0.0) };
+        for (input, copy) in walked(short, claimed).iter().enumerate() {
+            let at = f64::from(copy.feet[2]) - 0.5;
+            let wanted = bds[input + 1 - late] + before;
+            // BDS pulls its copy to a place that near; ours takes some of them.
+            let case = format!("{name}, input {input}: {at} for {wanted}");
+            assert!((at - wanted).abs() < 0.015, "{case}");
+            assert!(speed(copy.velocity) < 0.24, "{case}: {:?}", copy.velocity);
+        }
+    }
+    // Whatever it claims, the copy goes the same way to the bit.
+    for short in [0.0, 0.01] {
+        let own = walked(short, None);
+        for claimed in [[0.0, 0.0, 4.0], [0.0; 3], [0.0, 0.0, -4.0], [4.0, 4.0, 0.0]] {
+            assert_eq!(walked(short, Some(claimed)), own, "{short}, {claimed:?}");
+        }
+    }
+}
+
+/// A client that eats walks slower than its keys say, which the copy does not know: it
+/// is followed by the way it went, not by the speed it says, and when it lets go of the
+/// keys the copy comes to rest where it does.
+#[test]
+fn a_slowed_client_and_its_copy_come_to_rest_together() {
+    for claims in [None, Some([0.0, 0.0, 4.0])] {
+        let mut motion = at_rest([0.5, 0.0, 0.5]);
+        let mut client = motion.body;
+        for input in 0..50 {
+            let forward = if input < 30 { 1.0 } else { 0.0 };
+            let eats = Controls {
+                forward: forward * 0.2,
+                ..walk()
+            };
+            step(&mut client, &eats, &FLOOR);
+            let says = Input {
+                feet: client.feet,
+                velocity: claims.unwrap_or(client.velocity),
+                controls: Controls { forward, ..walk() },
+                flags: Flags {
+                    vertical_collision: true,
+                    ..Flags::default()
+                },
+            };
+            let taken = motion.input(&says, &FLOOR, &Situation::default());
+            let apart = distance(motion.body.feet, client.feet);
+            assert_eq!(taken.correction, None, "input {input}");
+            assert!(apart < 1.0e-4, "input {input}: {apart}, {taken:?}");
+        }
+    }
 }
 
 /// Standing in the air is no ground: neither the copy nor the server's own
@@ -187,10 +289,53 @@ fn a_knockback_cannot_be_ignored_where_a_client_is_trusted() {
     }
 }
 
+/// In depth strider a client that swims along the floor of falling water, a hair
+/// higher and a tenth ahead with each input, on the ground all the while, has not the
+/// floor's push and the water's drag: it gets the tenth, and no faster. (It went 0.55
+/// a tick, where an honest one goes 0.28.)
+#[test]
+fn a_strider_has_not_the_push_of_the_floor_and_the_drag_of_the_water() {
+    let falls = Field(|[_, y, _]| match y {
+        ..0 => STONE,
+        0..4 => liquid(LiquidKind::Water, 8, BlockKind::Plain),
+        _ => Block::AIR,
+    });
+    let gear = MovementGear {
+        enchantments: Enchantments {
+            depth_strider: 3,
+            ..BARE
+        },
+        ..GEAR
+    };
+    let swims = Controls {
+        sprint: true,
+        ..walk()
+    };
+    let run = |up: f32, ahead: f32| {
+        let mut motion = at_rest([0.5, 0.0, 0.5]);
+        for _ in 0..60 {
+            motion.body.enchantments = gear.enchantments;
+            let mut says = agreeing(&motion, swims, &falls);
+            says.feet[1] += up;
+            says.feet[2] += ahead;
+            says.velocity = [0.0, 0.33, 64.0];
+            says.flags.vertical_collision = true;
+            says.flags.sprinting = true;
+            motion.input(&says, &falls, &wearing(gear));
+        }
+        (motion.body.feet[2] - 0.5) / 60.0
+    };
+    let (honest, lying) = (run(0.0, 0.0), run(0.00499, 0.099));
+    assert!(
+        honest > 0.25 && lying < honest + 0.1,
+        "{lying}, honest {honest}"
+    );
+}
+
 /// The first input after a hit cannot turn it around: one that says it sneaks and
 /// sprints at the attacker, stands on the ground and goes 64 blocks a tick that way,
-/// at an honest place, gains nothing over a player that presses the same keys and
-/// tells the truth. (Its velocity used to count by a walk and a sprint: 34 blocks
+/// at an honest place, gains nothing over a player that tells the truth and presses
+/// the same keys, or lets go of them for that input, which brakes harder in water. (Its velocity used to count by a walk and a sprint: 34 blocks
 /// forward in swift sneak, where the hits push anybody back 82.)
 #[test]
 fn a_hit_cannot_be_turned_around_by_what_is_said_of_the_velocity() {
@@ -204,7 +349,7 @@ fn a_hit_cannot_be_turned_around_by_what_is_said_of_the_velocity() {
         0.3,
     ));
     for (name, _, field, situation, ..) in places {
-        let run = |lies: bool| {
+        let run = |lies: bool, lets_go: bool| {
             let mut motion = at_rest([0.5, 0.0, 0.5]);
             for input in 0..400 {
                 let hit = input % 10 == 0;
@@ -213,10 +358,11 @@ fn a_hit_cannot_be_turned_around_by_what_is_said_of_the_velocity() {
                     let up = (kept[1] * 0.5 + 0.4).min(0.4);
                     motion.give(Impulse::To([kept[0] * 0.5, up, kept[2] * 0.5 + 0.4]));
                 }
+                let goes = !(hit && lets_go);
                 let controls = Controls {
-                    forward: 1.0,
+                    forward: f32::from(u8::from(goes)),
                     yaw: 180.0,
-                    sprint: true,
+                    sprint: goes,
                     sneak: hit,
                     ..Controls::default()
                 };
@@ -242,24 +388,17 @@ fn a_hit_cannot_be_turned_around_by_what_is_said_of_the_velocity() {
             }
             motion.body.feet[2] - 0.5
         };
-        let (honest, lying) = (run(false), run(true));
+        let (honest, lying) = (run(false, false).min(run(false, true)), run(true, false));
         println!("{name}: honest {honest}, lying {lying}");
-        // The end of what other keys, or none, would leave it is a little less.
-        assert!(lying > honest - 5.0, "{name}: {lying}, honest {honest}");
+        // Falling water may push it 0.014 a hit, of which water keeps nine tenths an
+        // input: 5.6 blocks in 40 hits.
+        assert!(lying > honest - 6.0, "{name}: {lying}, honest {honest}");
     }
 }
 
 /// A place for each trust, what brings it about, and the farthest an honest
 /// client there gets in one input.
 fn trusts() -> Vec<(&'static str, Trust, Field, Situation, Controls, f32)> {
-    let sneak = Controls {
-        sneak: true,
-        ..walk()
-    };
-    let sprint = Controls {
-        sprint: true,
-        ..walk()
-    };
     vec![
         (
             "powder snow",
@@ -287,46 +426,6 @@ fn trusts() -> Vec<(&'static str, Trust, Field, Situation, Controls, f32)> {
             Situation::default(),
             walk(),
             0.3,
-        ),
-        (
-            "swift sneak",
-            Trust::Gear,
-            FLOOR,
-            wearing(MovementGear {
-                swift_sneak: true,
-                ..GEAR
-            }),
-            sneak,
-            0.3,
-        ),
-        (
-            "depth strider",
-            Trust::Gear,
-            Field(|[_, y, _]| match y {
-                ..0 => STONE,
-                0..9 => liquid(LiquidKind::Water, 0, BlockKind::Plain),
-                _ => Block::AIR,
-            }),
-            wearing(MovementGear {
-                depth_strider: true,
-                ..GEAR
-            }),
-            walk(),
-            0.4,
-        ),
-        (
-            "soul speed",
-            Trust::Gear,
-            Field(|[_, y, _]| match y {
-                ..0 => solid(BlockKind::SoulSoil, 0.6),
-                _ => Block::AIR,
-            }),
-            wearing(MovementGear {
-                soul_speed: true,
-                ..GEAR
-            }),
-            sprint,
-            0.5,
         ),
         (
             "crawling",
@@ -740,64 +839,182 @@ fn powder_snow_is_ground_only_in_leather_boots() {
     }
 }
 
-/// A glide ends when the client says so, also with an input that is not played,
-/// when its elytra is gone, and when the server ends it; and a client that says it
-/// starts and stops at once does not glide.
+/// The keys let go, but the jump key pressed if `jump`.
+fn jumps(jump: bool) -> Controls {
+    Controls {
+        jump,
+        ..Controls::default()
+    }
+}
+
+/// A press of the jump key opens an elytra in the air and the next one closes it, also
+/// with an input that is not played; what the client says it starts and stops is
+/// nothing, and holding the key is one press. A glide also ends when its elytra is
+/// gone, and when the server ends it.
 #[test]
 fn a_glide_ends_when_anybody_ends_it() {
     let worn = Situation {
         elytra: Elytra::Fit,
         ..Situation::default()
     };
-    let still = Controls::default();
-    let glider = || {
+    let falls = || {
         let mut motion = at_rest([0.5, 100.0, 0.5]);
         motion.body.on_ground = false;
-        let mut starts = agreeing(&motion, still, &FLOOR);
-        starts.flags.start_gliding = true;
-        motion.input(&starts, &FLOOR, &worn);
-        assert!(motion.body.gliding);
         motion
     };
-    let says = |motion: &Motion, start: bool, stop: bool| {
-        let mut says = agreeing(motion, still, &FLOOR);
-        says.flags.start_gliding = start;
-        says.flags.stop_gliding = stop;
-        says
+    let play = |motion: &mut Motion, jump: bool| {
+        let says = agreeing(motion, jumps(jump), &FLOOR);
+        motion.input(&says, &FLOOR, &worn);
+        motion.body.gliding
+    };
+    let hold = |motion: &mut Motion, jump: bool| {
+        let says = agreeing(motion, jumps(jump), &FLOOR);
+        motion.hold(&says);
+    };
+    let glider = || {
+        let mut motion = falls();
+        assert!(
+            play(&mut motion, true) && play(&mut motion, true),
+            "one press"
+        );
+        // Long enough that the next press closes it.
+        for _ in 0..CLOSES_AFTER {
+            assert!(play(&mut motion, false));
+        }
+        motion
     };
     let mut motion = glider();
-    motion.input(&says(&motion, false, true), &FLOOR, &worn);
-    assert!(!motion.body.gliding, "stopped");
-    motion.input(&says(&motion, true, true), &FLOOR, &worn);
-    assert!(!motion.body.gliding, "started and stopped");
+    assert!(!play(&mut motion, true), "closed by the key");
+    assert!(!play(&mut motion, true) && !play(&mut motion, false));
+    assert!(play(&mut motion, true), "opened again");
+    for (start, stop, mut motion) in [(true, false, falls()), (false, true, glider())] {
+        let glides = motion.body.gliding;
+        let mut says = agreeing(&motion, Controls::default(), &FLOOR);
+        says.flags.start_gliding = start;
+        says.flags.stop_gliding = stop;
+        motion.input(&says, &FLOOR, &worn);
+        assert_eq!(motion.body.gliding, glides, "a claim is nothing");
+    }
     let mut motion = glider();
-    motion.hold(&says(&motion, false, true));
-    motion.input(&says(&motion, false, false), &FLOOR, &worn);
-    assert!(!motion.body.gliding, "stopped by one that was not played");
-    motion.hold(&says(&motion, true, false));
-    motion.input(&says(&motion, false, false), &FLOOR, &worn);
-    assert!(motion.body.gliding, "started by one that was not played");
+    hold(&mut motion, true);
+    hold(&mut motion, false);
+    assert!(
+        !play(&mut motion, false),
+        "closed by one that was not played"
+    );
+    hold(&mut motion, true);
+    assert!(play(&mut motion, true), "opened by one that was not played");
     let mut motion = glider();
-    motion.input(&says(&motion, false, false), &FLOOR, &Situation::default());
+    hold(&mut motion, true);
+    hold(&mut motion, false);
+    hold(&mut motion, true);
+    assert!(play(&mut motion, true), "closed and opened again");
+    let mut motion = glider();
+    let says = agreeing(&motion, Controls::default(), &FLOOR);
+    motion.input(&says, &FLOOR, &Situation::default());
     assert!(!motion.body.gliding, "without an elytra");
     let mut motion = glider();
     motion.end_glide();
-    motion.input(&says(&motion, false, false), &FLOOR, &worn);
-    assert!(!motion.body.gliding, "ended by the server");
+    assert!(!play(&mut motion, false), "ended by the server");
+}
+
+/// A press in an input that is not played opens an elytra once, also for the copy that
+/// has not heard of a knockback.
+#[test]
+fn a_press_that_is_not_played_counts_once_for_every_copy() {
+    let worn = Situation {
+        elytra: Elytra::Fit,
+        ..Situation::default()
+    };
+    let mut motion = at_rest([0.5, 100.0, 0.5]);
+    motion.body.on_ground = false;
+    motion.give(Impulse::To([0.0, 0.4, 0.3]));
+    let says = agreeing(&motion, jumps(false), &SKY);
+    motion.input(&says, &SKY, &worn);
+    let says = agreeing(&motion, jumps(true), &SKY);
+    motion.hold(&says);
+    motion.input(&says, &SKY, &worn);
+    let unheard = motion.unheard.expect("the client shows no knockback");
+    assert!(motion.body.gliding && unheard.body.gliding);
+}
+
+/// The server hears of a glide that ended between two of its ticks, though another
+/// began since.
+#[test]
+fn a_glide_that_ended_between_two_ticks_is_told() {
+    let worn = Situation {
+        elytra: Elytra::Fit,
+        ..Situation::default()
+    };
+    let mut motion = gliding([0.5, 100.0, 0.5]);
+    motion.body.glided = CLOSES_AFTER;
+    assert!(!motion.take_closed());
+    for jump in [true, false, true] {
+        let says = agreeing(&motion, jumps(jump), &SKY);
+        motion.input(&says, &SKY, &worn);
+    }
+    assert!(motion.body.gliding);
+    assert!(motion.take_closed() && !motion.take_closed());
+}
+
+/// The second press of the double tap that ends a creative flight opens an elytra, in
+/// the same input (BDS 1.26.51, `fly_stop_double` of `corpus-elytra.json`).
+#[test]
+fn the_double_tap_that_ends_a_flight_opens_an_elytra() {
+    for (elytra, glides) in [(Elytra::Fit, true), (Elytra::None, false)] {
+        let mut motion = at_rest([0.5, 100.0, 0.5]);
+        for (jump, flight) in [(false, true), (true, true), (false, true), (true, false)] {
+            let situation = Situation {
+                flight,
+                elytra,
+                ..Situation::default()
+            };
+            assert!(!motion.body.gliding);
+            let says = agreeing(&motion, jumps(jump), &SKY);
+            motion.input(&says, &SKY, &situation);
+        }
+        assert_eq!(motion.body.gliding, glides);
+    }
+}
+
+/// The key of a jump opens nothing until it was let go, in water it opens nothing,
+/// nor on a ladder or under levitation.
+#[test]
+fn an_elytra_opens_only_in_free_air() {
+    let worn = Situation {
+        elytra: Elytra::Fit,
+        ..Situation::default()
+    };
+    let mut motion = at_rest([0.5, 0.0, 0.5]);
+    let mut glided = Vec::new();
+    for jump in [true, true, true, false, true] {
+        let says = agreeing(&motion, jumps(jump), &FLOOR);
+        motion.input(&says, &FLOOR, &worn);
+        glided.push(motion.body.gliding);
+    }
+    assert_eq!(glided, [false, false, false, false, true]);
+    let pool = Field(|_| liquid(LiquidKind::Water, 0, BlockKind::Plain));
+    let ladder = Field(|_| solid(BlockKind::Climbable, 0.6));
+    for (field, levitation) in [(pool, 0), (ladder, 0), (SKY, 1)] {
+        let mut motion = at_rest([0.5, 50.0, 0.5]);
+        let mut situation = worn;
+        situation.effects.levitation = levitation;
+        for jump in [false, false, true, false, true] {
+            let says = agreeing(&motion, jumps(jump), &field);
+            motion.input(&says, &field, &situation);
+            assert!(!motion.body.gliding);
+        }
+    }
 }
 
 /// With an elytra too worn for it no input starts a glide, however often a client
-/// says so: after the server ends the glide the copy falls. (It used to start again
-/// with each input: 460 blocks from 60 up.)
+/// presses the key: after the server ends the glide the copy falls. (It used to start
+/// again with each input that said so: 460 blocks from 60 up.)
 #[test]
 fn a_worn_out_elytra_starts_no_glide() {
     let run = |starts: bool| {
         let mut motion = at_rest([0.5, 60.0, 0.5]);
         motion.body.on_ground = false;
-        let ahead = Controls {
-            sprint: true,
-            ..walk()
-        };
         let mut situation = Situation {
             elytra: Elytra::Fit,
             ..Situation::default()
@@ -811,8 +1028,12 @@ fn a_worn_out_elytra_starts_no_glide() {
             if input == 1 {
                 situation.elytra = Elytra::WornOut;
             }
-            let mut says = agreeing(&motion, ahead, &FLOOR);
-            says.flags.start_gliding = starts || input == 0;
+            let ahead = Controls {
+                sprint: true,
+                jump: input == 0 || (starts && input > 20 && input % 2 == 0),
+                ..walk()
+            };
+            let says = agreeing(&motion, ahead, &FLOOR);
             motion.input(&says, &FLOOR, &situation);
             assert_eq!(motion.body.gliding, input < 20, "input {input}");
             if motion.body.on_ground {
@@ -842,8 +1063,7 @@ fn the_copy_says_what_a_fall_is_counted_by() {
             jump: input == 0,
             ..still
         };
-        let mut says = agreeing(&motion, jump, &FLOOR);
-        says.flags.start_gliding = input == 0;
+        let says = agreeing(&motion, jump, &FLOOR);
         let outcome = motion.input(&says, &FLOOR, &worn);
         assert_eq!(outcome.glide, None, "input {input}");
     }
@@ -852,8 +1072,7 @@ fn the_copy_says_what_a_fall_is_counted_by() {
     motion.body.on_ground = false;
     let mut came = Vec::new();
     while !motion.body.on_ground {
-        let mut says = agreeing(&motion, still, &FLOOR);
-        says.flags.start_gliding = motion.body.feet[1] < 4.0;
+        let says = agreeing(&motion, jumps(motion.body.feet[1] < 4.0), &FLOOR);
         let from = motion.body;
         let outcome = motion.input(&says, &FLOOR, &worn);
         let glides = outcome.glide.is_some();
@@ -867,10 +1086,10 @@ fn the_copy_says_what_a_fall_is_counted_by() {
     let (speed, moved) = came[came.len() - 1];
     assert!(speed < -0.5 && moved > -0.5, "{came:?}");
     // A hit where it is trusted, not shown and shown ten inputs later, or never.
-    let soul = Field(|[_, y, _]| under_soul(y));
-    let fast = wearing(MovementGear {
-        soul_speed: true,
-        ..GEAR
+    let falls = Field(|[x, y, _]| match (x, y) {
+        (_, ..0) => STONE,
+        (1, _) => liquid(LiquidKind::Water, 8, BlockKind::Plain),
+        _ => Block::AIR,
     });
     for shows in [true, false] {
         let mut motion = at_rest([0.5, 0.0, 0.5]);
@@ -881,7 +1100,7 @@ fn the_copy_says_what_a_fall_is_counted_by() {
             if shows && input == 10 {
                 client.velocity = [0.0, 0.4, 0.0];
             }
-            step(&mut client, &still, &soul);
+            step(&mut client, &still, &falls);
             let says = Input {
                 feet: client.feet,
                 velocity: client.velocity,
@@ -891,20 +1110,11 @@ fn the_copy_says_what_a_fall_is_counted_by() {
                     ..Flags::default()
                 },
             };
-            if motion.input(&says, &soul, &fast).late_push {
+            if motion.input(&says, &falls, &Situation::default()).late_push {
                 late.push(input);
             }
         }
         assert_eq!(late, [if shows { 10 } else { 20 }]);
-    }
-}
-
-/// Soul soil under y 0.
-fn under_soul(y: i32) -> Block {
-    if y < 0 {
-        solid(BlockKind::SoulSoil, 0.6)
-    } else {
-        Block::AIR
     }
 }
 
@@ -917,8 +1127,7 @@ fn what_the_server_gives_does_not_add_up() {
         ..Situation::default()
     };
     let air = Field(|_| Block::AIR);
-    let mut motion = at_rest([0.5, 200.0, 0.5]);
-    motion.body.on_ground = false;
+    let mut motion = gliding([0.5, 200.0, 0.5]);
     let mut from = 0.0;
     for input in 0..400 {
         if input % 10 == 0 {
@@ -930,16 +1139,12 @@ fn what_the_server_gives_does_not_add_up() {
         }
         let mut own = motion.body;
         own.velocity = motion.next_velocity();
-        own.gliding = true;
         step(&mut own, &Controls::default(), &air);
         let says = Input {
             feet: own.feet,
             velocity: own.velocity,
             controls: Controls::default(),
-            flags: Flags {
-                start_gliding: input == 0,
-                ..Flags::default()
-            },
+            flags: Flags::default(),
         };
         motion.input(&says, &air, &worn);
     }
@@ -980,9 +1185,9 @@ fn the_cold_slows_a_walk_and_hides_no_late_potion() {
     for input in 0..=10 {
         effects.cold = input as f32 / 10.0;
         effects.speed = u8::from(input >= 5);
-        motion.follow_effects(&effects);
+        motion.follow(&effects, &GEAR);
     }
-    assert!((motion.body.walk_speed - 0.05 * 1.2).abs() < 1.0e-6);
+    assert!((motion.body.walk_speed() - 0.05 * 1.2).abs() < 1.0e-6);
     let (late, left) = motion.late_effects.expect("the walk without the potion");
     assert_eq!((late.speed, late.cold, left), (0, 1.0, LATE - 5));
 }
@@ -1024,6 +1229,59 @@ fn a_spawn_gives_no_speed_and_no_ground() {
         let moved = offset(from, motion.body.feet);
         assert!(moved[0].hypot(moved[2]) < 0.4, "{moved:?}");
         assert!(moved[1] < 0.35, "{moved:?}");
+    }
+}
+
+/// [`FLOOR`], whose blocks are not there before `loaded` says so.
+struct Late {
+    loaded: std::cell::Cell<bool>,
+}
+
+impl Terrain for Late {
+    fn collisions(&self, area: &Aabb, out: &mut Vec<Aabb>) {
+        if self.loaded.get() {
+            FLOOR.collisions(area, out);
+        }
+    }
+    fn loaded(&self, _: &Aabb) -> bool {
+        self.loaded.get()
+    }
+    fn block(&self, pos: [i32; 3]) -> Block {
+        if self.loaded.get() {
+            FLOOR.block(pos)
+        } else {
+            Block::AIR
+        }
+    }
+}
+
+/// A client whose first input comes before the blocks of a spawn point in the floor
+/// is taken on top of it by the next one, and does not sink into it.
+#[test]
+fn a_spawn_waits_for_its_blocks() {
+    let (spawn, top) = ([0.5, -0.62, 0.5], [0.5, 0.0, 0.5]);
+    let terrain = Late {
+        loaded: false.into(),
+    };
+    let mut motion = Motion::spawned(spawn);
+    let stands = Input {
+        feet: top,
+        flags: Flags {
+            vertical_collision: true,
+            ..Flags::default()
+        },
+        ..Input::default()
+    };
+    for _ in 0..3 {
+        motion.input(&stands, &terrain, &Situation::default());
+        assert_eq!(motion.body.feet, spawn, "nothing to stand on yet");
+    }
+    terrain.loaded.set(true);
+    let outcome = motion.input(&stands, &terrain, &Situation::default());
+    assert_eq!(outcome.judgement, Judgement::Trusted(Trust::Spawn));
+    for _ in 0..5 {
+        let outcome = motion.input(&stands, &terrain, &Situation::default());
+        assert_eq!((outcome.feet, outcome.correction), (top, None));
     }
 }
 
@@ -1097,6 +1355,7 @@ fn a_way_goes_up_steps_and_around_corners() {
 /// tells it `delay` inputs late.
 struct Client {
     body: Body,
+    gear: MovementGear,
     delay: usize,
     /// The input a hit reaches it in, and its velocity.
     hits: Vec<(usize, [f32; 3])>,
@@ -1112,10 +1371,6 @@ enum Odd {
     Eating,
     /// At most 6 food: the sprint key does nothing.
     Hungry,
-    DepthStrider,
-    SwiftSneak,
-    SoulSpeed,
-    LeatherBoots,
 }
 
 impl Client {
@@ -1125,11 +1380,7 @@ impl Client {
             self.body.velocity = *velocity;
         }
         if let Some((_, effects)) = self.effects.iter().find(|(at, _)| *at == now) {
-            self.body.jump_boost = effects.jump_boost;
-            self.body.levitation = effects.levitation;
-            self.body.slow_falling = effects.slow_falling;
-            self.body
-                .set_walk_speed(walk_speed(effects.speed, effects.slowness));
+            effects.act_on(&mut self.body);
         }
         let mut pressed = controls;
         if matches!(odd, Odd::Eating) {
@@ -1139,19 +1390,13 @@ impl Client {
         if matches!(odd, Odd::Eating | Odd::Hungry) {
             pressed.sprint = false;
         }
-        let gear = MovementGear {
-            depth_strider: odd == Odd::DepthStrider,
-            soul_speed: odd == Odd::SoulSpeed,
-            swift_sneak: odd == Odd::SwiftSneak,
-            leather_boots: odd == Odd::LeatherBoots,
-        };
-        let changes = step_in(&gear, &mut self.body, &pressed, field);
+        let changes = step_in(&self.gear, &mut self.body, &pressed, field);
         Input {
             feet: self.body.feet,
             velocity: self.body.velocity,
-            // As the server reads them: saying it sprints counts as the key.
+            // As the server reads them: it sprints if it says so.
             controls: Controls {
-                sprint: controls.sprint || self.body.sprinting,
+                sprint: self.body.sprinting,
                 ..controls
             },
             flags: Flags {
@@ -1176,11 +1421,19 @@ fn corrections(case: &Case, odd: Odd, delay: usize, hit: bool, dice: &mut Dice) 
     let mut motion = at_rest(case.start);
     let mut client = Client {
         body: motion.body,
+        gear: case.situation.gear,
         delay,
         hits: Vec::new(),
         effects: Vec::new(),
     };
+    case.situation.effects.act_on(&mut client.body);
+    client.body.elytra = case.situation.elytra == Elytra::Fit;
     let mut situation = case.situation;
+    let sneaks = if situation.gear.enchantments.swift_sneak > 0 {
+        2
+    } else {
+        8
+    };
     let mut controls = walk();
     let mut pressed = Vec::new();
     // Corrections on their way: the input they reach the client in, the one
@@ -1193,7 +1446,7 @@ fn corrections(case: &Case, odd: Odd, delay: usize, hit: bool, dice: &mut Dice) 
                 strafe: dice.pick(&[0.0, 0.0, 1.0]),
                 yaw: dice.roll(8) as f32 * 45.0,
                 jump: dice.roll(3) == 0,
-                sneak: odd == Odd::SwiftSneak || dice.roll(8) == 0,
+                sneak: dice.roll(sneaks) == 0,
                 sprint: dice.roll(2) == 0,
                 ..Default::default()
             };
@@ -1212,7 +1465,7 @@ fn corrections(case: &Case, odd: Odd, delay: usize, hit: bool, dice: &mut Dice) 
             situation.effects = MovementEffects {
                 speed: dice.pick(&[0, 0, 1, 2]),
                 slowness: dice.pick(&[0, 0, 1]),
-                ..MovementEffects::default()
+                ..case.situation.effects
             };
             client.effects.push((now + client.delay, situation.effects));
         }
@@ -1243,20 +1496,12 @@ fn corrections(case: &Case, odd: Odd, delay: usize, hit: bool, dice: &mut Dice) 
 /// what is odd about them, how late they hear of hits and effects, and whether
 /// they are hit.
 fn honest_table(runs: u32) -> Vec<(String, u32)> {
-    let odds = |name: &str| match name {
-        n if n.contains("swift sneak") => vec![Odd::SwiftSneak],
-        n if n.contains("depth strider") => vec![Odd::DepthStrider],
-        n if n.contains("soul speed") => vec![Odd::SoulSpeed],
-        n if n.contains("leather boots") => vec![Odd::LeatherBoots],
-        n if n.contains("trident") || n.contains("everything") => vec![Odd::Nothing],
-        _ => vec![Odd::Nothing, Odd::Eating, Odd::Hungry],
-    };
     let mut work = Vec::new();
     for case in cases()
         .into_iter()
         .filter(|case| case.goals.contains(&Goal::Far))
     {
-        for odd in odds(case.name) {
+        for odd in [Odd::Nothing, Odd::Eating, Odd::Hungry] {
             for (delay, hit) in [(0, false), (0, true), (4, false), (4, true)] {
                 work.push((case, odd, delay, hit));
             }
@@ -1273,7 +1518,7 @@ fn honest_table(runs: u32) -> Vec<(String, u32)> {
 }
 
 /// A client that hears of hits and effects at once and does what the copy
-/// simulates, or wears what it is trusted for, is never corrected.
+/// simulates is never corrected, whatever it wears.
 #[test]
 fn honest_clients_that_hear_in_time_are_never_corrected() {
     for (name, corrections) in honest_table(3) {

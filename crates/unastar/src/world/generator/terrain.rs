@@ -34,13 +34,12 @@ use crate::world::chunk::BlockStateSpace;
 use crate::world::chunk::{Chunk, blocks};
 #[cfg(feature = "bedrock-worldgen")]
 use crate::world::generator::proto::DenseBlocks;
-use crate::world::known_structures::{BlockBox, KnownStructure};
+use crate::world::known_structures::KnownStructure;
 use unastar_noise::features::java_blocks::states;
 use unastar_noise::java_biomes::JavaBiome;
 use unastar_noise::overworld_settings;
 #[cfg(feature = "bedrock-worldgen")]
 use unastar_noise::profile::{self, Stage};
-use unastar_noise::structures::transform::BoundingBox;
 
 /// The shared aquifer's output domain is exactly ordinary air and source water/lava.
 /// Translate that closed producer contract, never an arbitrary Bedrock state or a
@@ -395,20 +394,7 @@ impl Generator for JavaGenerator {
         if !self.options.generate_structures {
             return Vec::new();
         }
-        let block_box = |from: BoundingBox| BlockBox {
-            min: glam::IVec3::new(from.min_x, from.min_y, from.min_z),
-            max: glam::IVec3::new(from.max_x, from.max_y, from.max_z),
-        };
-        let context = self.structures.context(self.seed, self);
-        let reaching = self.structures.manager.references(&context, pos.x, pos.z);
-        reaching
-            .iter()
-            .filter_map(|(starts, index)| {
-                let start = &starts[*index];
-                let pieces = start.pieces.iter().map(|piece| block_box(piece.bbox()));
-                KnownStructure::of(pos, start.def().name, block_box(start.bbox), pieces)
-            })
-            .collect()
+        self.structures.known_in(self.seed, self, pos)
     }
 
     fn decorates_in_order(&self) -> bool {
