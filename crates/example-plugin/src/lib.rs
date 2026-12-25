@@ -35,7 +35,7 @@ fn show_warp(player: &Player, tries: u32) {
 /// Draws a frame around the block the player stands in, for ten seconds, with a
 /// toast and a note. Only this player sees and hears it.
 fn mark(player: &Player) -> Result<(), String> {
-    let at = player.get_position();
+    let at = player.get_feet();
     let whole = Vec3 {
         x: 1.0,
         y: 1.0,
