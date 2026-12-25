@@ -91,7 +91,7 @@ an experience orb and an arrow, whose time was up, and what is said of effects b
 |---|---|---|
 | anything whose id is past the 127th of its session | | **not in the game**: 16 of 16 named mobs of the second set, all 16 of the first set are (the key's bytes, above) |
 | tamed wolf and cat: collar, sitting | whole | whole |
-| their owner | **lost**: ours writes `OwnerNew` -1 and keeps the owner in `OwnerUUID`, which BDS drops. BDS writes the player's unique id into `OwnerNew` | kept |
+| their owner | **lost**: ours writes `OwnerNew` (long) -1 and keeps the owner in `OwnerUUID`, a tag of ours that BDS drops with its first save, so the owner is gone for ours as well then. BDS writes the player's unique id into `OwnerNew` (-4294967295 here), and the pet stays tame without an owner when it is -1 | kept |
 | horse, donkey, llama: tame, saddle, armour, carpet, chest and what is in it, health and speed | whole | whole |
 | pig with a saddle, calf and its age, cow tied to a fence, the knot, allay with a diamond, fox with an emerald, axolotl's colour | whole | whole |
 | sheep's colour | whole | whole |
@@ -101,8 +101,8 @@ an experience orb and an arrow, whose time was up, and what is said of effects b
 | its Speed effect | not in our record | **lost**: ours neither reads nor writes `ActiveEffects` of a mob, so our own restart loses it too |
 | a mob's `CustomNameVisible` | 0 | BDS has 1 in every mob `/summon` named; ours makes it 0 |
 | armor stand with armour, sword, pose | whole | whole |
-| chest and hopper minecart with items | whole | empty ones came back; filled ones are to come |
-| pig in a boat | still in it. Ours writes `LinkID`, BDS `linkID` | to come |
+| chest and hopper minecart with items | whole | whole |
+| pig in a boat | still in it. Ours writes `LinkID`, BDS `linkID` | **the boat is not in the game**, the pig stands there alone: ours reads `LinkID` only (`riding/persist.rs`, `PLACE`) and refuses an actor whose links have none ("LinksTag is not a short list of links"). So it goes with every boat, minecart and mount that has a rider |
 | copper golem | its time to the next stage is lost (`TimerRemaining`, `TimerSpan` are names of ours) | whole but for that time |
 | end crystal, arrow, dropped stack | whole | whole |
 | item frame and glow item frame with an item | whole | whole |
