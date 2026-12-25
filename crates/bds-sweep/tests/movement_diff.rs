@@ -22,111 +22,6 @@ use unastar_rules::movement::{NETWORK_OFFSET, rest, step};
 /// differs, and why.
 const KNOWN_GAPS: &[(&str, u32, &str)] = &[
     (
-        "bed_bounce",
-        12,
-        "a bed's bounce is not BDS's (0.5324 after the landing, unfitted)",
-    ),
-    (
-        "bed_drop_1",
-        6,
-        "a bed's bounce is not BDS's (measured from 20 heights; no f32 formula found)",
-    ),
-    (
-        "bed_drop_2",
-        9,
-        "a bed's bounce is not BDS's (measured from 20 heights; no f32 formula found)",
-    ),
-    (
-        "bed_drop_3",
-        11,
-        "a bed's bounce is not BDS's (measured from 20 heights; no f32 formula found)",
-    ),
-    (
-        "bed_drop_4",
-        12,
-        "a bed's bounce is not BDS's (measured from 20 heights; no f32 formula found)",
-    ),
-    (
-        "bed_drop_7",
-        16,
-        "a bed's bounce is not BDS's (measured from 20 heights; no f32 formula found)",
-    ),
-    (
-        "bedfit_6_1",
-        6,
-        "a bed's bounce is not BDS's (measured from 20 heights; no f32 formula found)",
-    ),
-    (
-        "bedfit_6_3",
-        6,
-        "a bed's bounce is not BDS's (measured from 20 heights; no f32 formula found)",
-    ),
-    (
-        "bedfit_6_5",
-        6,
-        "a bed's bounce is not BDS's (measured from 20 heights; no f32 formula found)",
-    ),
-    (
-        "bedfit_6_7",
-        6,
-        "a bed's bounce is not BDS's (measured from 20 heights; no f32 formula found)",
-    ),
-    (
-        "bedfit_6_9",
-        6,
-        "a bed's bounce is not BDS's (measured from 20 heights; no f32 formula found)",
-    ),
-    (
-        "bedfit_12_1",
-        12,
-        "a bed's bounce is not BDS's (measured from 20 heights; no f32 formula found)",
-    ),
-    (
-        "bedfit_12_3",
-        12,
-        "a bed's bounce is not BDS's (measured from 20 heights; no f32 formula found)",
-    ),
-    (
-        "bedfit_12_5",
-        12,
-        "a bed's bounce is not BDS's (measured from 20 heights; no f32 formula found)",
-    ),
-    (
-        "bedfit_12_7",
-        12,
-        "a bed's bounce is not BDS's (measured from 20 heights; no f32 formula found)",
-    ),
-    (
-        "bedfit_12_9",
-        12,
-        "a bed's bounce is not BDS's (measured from 20 heights; no f32 formula found)",
-    ),
-    (
-        "bedfit_18_1",
-        18,
-        "a bed's bounce is not BDS's (measured from 20 heights; no f32 formula found)",
-    ),
-    (
-        "bedfit_18_3",
-        18,
-        "a bed's bounce is not BDS's (measured from 20 heights; no f32 formula found)",
-    ),
-    (
-        "bedfit_18_5",
-        18,
-        "a bed's bounce is not BDS's (measured from 20 heights; no f32 formula found)",
-    ),
-    (
-        "bedfit_18_7",
-        18,
-        "a bed's bounce is not BDS's (measured from 20 heights; no f32 formula found)",
-    ),
-    (
-        "bedfit_18_9",
-        18,
-        "a bed's bounce is not BDS's (measured from 20 heights; no f32 formula found)",
-    ),
-    (
         "powder_snow_walk_into",
         18,
         "powder snow's freezing slowdown (a movement modifier growing each tick) is not simulated",
@@ -137,126 +32,15 @@ const KNOWN_GAPS: &[(&str, u32, &str)] = &[
         "a sprint jump at the edge of a trapdoor: x off after two air ticks",
     ),
     (
-        "random_354",
-        72,
-        "a slime bounce's corrected velocity an ULP off (as random_291)",
-    ),
-    (
-        "random_386",
-        90,
-        "a slime bounce's corrected velocity an ULP off (as random_291)",
-    ),
-    (
         "random_388",
         20,
         "1 ULP on z in a jump from a sneak let go against a block",
     ),
     (
-        "slimefit_6_2",
-        18,
-        "a slime bounce an ULP off after a landing late in its tick (as random_291); no f32 form of the bounce fits it and the other 17 slime probes",
-    ),
-    (
-        "slimefit_6_4",
-        6,
-        "a slime bounce an ULP off after a landing late in its tick (as random_291); no f32 form of the bounce fits it and the other 17 slime probes",
-    ),
-    (
-        "slimefit_6_6",
-        18,
-        "a slime bounce an ULP off after a landing late in its tick (as random_291); no f32 form of the bounce fits it and the other 17 slime probes",
-    ),
-    (
-        "slimefit_6_8",
-        30,
-        "a slime bounce an ULP off after a landing late in its tick (as random_291); no f32 form of the bounce fits it and the other 17 slime probes",
-    ),
-    (
-        "surface_swim_d2_p20_l20",
-        43,
-        "a swimmer surfacing: when the swim, its steering and the water's drag end is not fitted (held-out probes refute the round-7 candidates)",
-    ),
-    (
-        "surface_swim_d2_p25_l22",
-        42,
-        "a swimmer surfacing: when the swim, its steering and the water's drag end is not fitted (held-out probes refute the round-7 candidates)",
-    ),
-    (
-        "surface_swim_d2_p30_l16",
-        35,
-        "a swimmer surfacing: when the swim, its steering and the water's drag end is not fitted (held-out probes refute the round-7 candidates)",
-    ),
-    (
-        "surface_swim_d2_p35_l18",
-        35,
-        "a swimmer surfacing: when the swim, its steering and the water's drag end is not fitted (held-out probes refute the round-7 candidates)",
-    ),
-    (
-        "surface_swim_d2_p40_l24",
-        40,
-        "a swimmer surfacing: when the swim, its steering and the water's drag end is not fitted (held-out probes refute the round-7 candidates)",
-    ),
-    (
-        "surface_swim_d2_p55_l20",
-        35,
-        "a swimmer surfacing: when the swim, its steering and the water's drag end is not fitted (held-out probes refute the round-7 candidates)",
-    ),
-    (
         "surface_swim_d2_p70_l20",
-        34,
-        "a swimmer surfacing: when the swim, its steering and the water's drag end is not fitted (held-out probes refute the round-7 candidates)",
+        48,
+        "a swimmer falling back into the water after it broke the surface: BDS starts its swim again later than with its eyes under",
     ),
-    (
-        "surface_swim_d3_p35_l26",
-        51,
-        "a swimmer surfacing: when the swim, its steering and the water's drag end is not fitted (held-out probes refute the round-7 candidates)",
-    ),
-    (
-        "surface_swim_d3_p40_l22",
-        45,
-        "a swimmer surfacing: when the swim, its steering and the water's drag end is not fitted (held-out probes refute the round-7 candidates)",
-    ),
-    (
-        "surface_swim_d3_p50_l18",
-        39,
-        "a swimmer surfacing: when the swim, its steering and the water's drag end is not fitted (held-out probes refute the round-7 candidates)",
-    ),
-    (
-        "surface_swim_d3_p75_l20",
-        38,
-        "a swimmer surfacing: when the swim, its steering and the water's drag end is not fitted (held-out probes refute the round-7 candidates)",
-    ),
-    (
-        "surface_swim_d2_p15",
-        47,
-        "a swimmer surfacing: BDS steers it up until about 0.2 under the surface, then holds its height",
-    ),
-    (
-        "surface_swim_d2_p45",
-        36,
-        "a swimmer surfacing: BDS steers it up until about 0.2 under the surface, then holds its height",
-    ),
-    (
-        "surface_swim_d3_p30",
-        47,
-        "a swimmer surfacing: BDS steers it up until about 0.2 under the surface, then holds its height",
-    ),
-    (
-        "surface_swim_d3_p60",
-        39,
-        "a swimmer surfacing: BDS steers it up until about 0.2 under the surface, then holds its height",
-    ),
-    (
-        "random_291",
-        72,
-        "a slime bounce an ULP off after the tick's gravity; no f32 order found",
-    ),
-    (
-        "water_sprint_swim",
-        39,
-        "a swimmer surfacing: BDS holds its height at the surface for four ticks",
-    ),
-    ("water_swim_deep", 46, "1 ULP on x in the tick a swim stops"),
 ];
 
 /// The first tick and field where `ours` differs from BDS's `theirs`.
@@ -346,6 +130,271 @@ fn unastar_moves_like_bds_in_every_scenario() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+/// The measured scenarios (`corpus-measure.json`) unastar does not move like
+/// BDS in yet, by the rule it is missing: a scenario's name, or with a `_` at
+/// the end what several names begin with.
+const MEASURED_GAPS: &[(&str, &[&str])] = &[
+    (
+        "BDS starts a sprint by the client's `Sprinting` flag, not by the held key, and the scenario gives the simulation the key alone",
+        &[
+            "diagonal_key_",
+            "share_start_key_",
+            "sprint_by_sprinting",
+            "sprint_never_",
+        ],
+    ),
+    (
+        "BDS moves a player by the analog move vector or the direction keys, and the scenario gives the simulation the move vector",
+        &[
+            "share_start_claimed_move_",
+            "share_keep_move_",
+            "share_start_claimed_analog_",
+            "share_keep_analog_",
+            "vector_only_analog",
+            "vector_only_analog_claimed",
+            "vector_analog_",
+            "key_up_",
+            "key_left_no_",
+            "move_",
+        ],
+    ),
+    (
+        "the jump key lifts a swimmer instead of steering it, and the sneak key does not end the swim",
+        &["swim_"],
+    ),
+    (
+        "the look two inputs earlier decides whether a swimmer holds at the surface, stops or swims again, and a dive from there starts at once",
+        &[
+            "surface_breach_d3_",
+            "surface_breach_d4_then_pm70",
+            "surface_edge_p20x20_p60x2",
+            "surface_edge_p20x21_",
+            "surface_edge_p25x16_",
+            "surface_edge_p25x18_",
+            "surface_edge_p34_5",
+            "surface_edge_p34_75",
+            "surface_edge_p35",
+            "surface_edge_p60x9_",
+            "surface_edge_p75x7_",
+            "surface_hold_knocked",
+            "surface_hold_then_p30",
+            "surface_hold_then_p45",
+            "surface_hold_then_p75",
+            "surface_hold_then_pm80",
+            "surface_hold_then_pm90",
+            "surface_look_b20_p60_at0",
+            "surface_look_b20_p60_at1",
+            "surface_look_b20_p60_at12",
+            "surface_look_b20_p60_at2",
+            "surface_look_b20_p60_at23",
+            "surface_look_b40_",
+            "surface_look_s3277",
+            "surface_look_s3278",
+            "surface_look_s3279",
+            "surface_look_s328",
+            "surface_look_s329",
+            "surface_look_s330",
+            "surface_look_s331",
+            "surface_look_s332",
+        ],
+    ),
+    (
+        "slime under water still bounces",
+        &["column_launch_", "fall_slime_under_water_2"],
+    ),
+    (
+        "a sign or an open fence gate stops a current's pull towards the water under it",
+        &[
+            "current_drop_gate",
+            "current_drop_gate_",
+            "current_drop_sign",
+            "current_drop_sign_last",
+        ],
+    ),
+    (
+        "a crawling player moves 0.0648 a tick and stands up by a rule of its own",
+        &[
+            "crawl_exit_",
+            "crawl_jump",
+            "crawl_sprint_",
+            "crawl_under_",
+            "crawl_walk_out",
+            "tunnel_",
+        ],
+    ),
+    (
+        "falling water beside a wall and flowing lava push",
+        &["falling_", "lava_"],
+    ),
+];
+
+/// Every measured scenario moves as on BDS, bit for bit, and a player moving
+/// so is not corrected, but for those in [`MEASURED_GAPS`], which must still
+/// differ.
+#[test]
+fn unastar_moves_like_bds_in_the_measured_scenarios() {
+    let corpus = Corpus::parse(include_str!(
+        "../../../tools/movement-diff/corpus-measure.json"
+    ))
+    .unwrap();
+    let bds: Traces = serde_json::from_str(include_str!(
+        "../testdata/bds-1.26.51-movement-measure.json"
+    ))
+    .unwrap();
+    let covers = |entry: &str, name: &str| {
+        name == entry || (entry.ends_with('_') && name.starts_with(entry))
+    };
+    let entries = || MEASURED_GAPS.iter().flat_map(|(_, entries)| *entries);
+    let mut failures: Vec<String> = entries()
+        .filter(|entry| !corpus.scenarios.iter().any(|s| covers(entry, &s.name)))
+        .map(|entry| format!("{entry}: no such scenario"))
+        .collect();
+    for scenario in &corpus.scenarios {
+        let name = &scenario.name;
+        let theirs = &bds.scenarios[name];
+        let difference = first_difference(&simulate(scenario).unwrap().ticks, &theirs.ticks);
+        match (difference, entries().any(|entry| covers(entry, name))) {
+            (Some(_), true) => {}
+            (Some((tick, field)), false) => {
+                failures.push(format!("{name}: {field} differs from BDS at tick {tick}"));
+            }
+            (None, true) => failures.push(format!("{name}: matches BDS now; remove its gap")),
+            (None, false) => {
+                for teleported in [false, true] {
+                    if let Some((tick, _)) = first_correction(scenario, theirs, teleported) {
+                        failures.push(format!("{name}: corrected at tick {tick}"));
+                    }
+                }
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// The measured scenarios whose player, moving as BDS moved it, the server
+/// still corrects, by the rule that is missing.
+const MEASURED_CORRECTIONS: &[(&str, &[&str])] = &[
+    (
+        "the scenario gives the simulation the sprint key alone, or never; the server reads the `Sprinting` flag its client sends too",
+        &[
+            "diagonal_key_only_a_norm",
+            "diagonal_key_only_b_analog_raw_full",
+            "diagonal_key_only_b_raw_full",
+            "diagonal_key_only_c_full",
+            "diagonal_key_only_full_no_analog",
+            "diagonal_key_only_no_analog",
+            "share_start_key_only_all_0",
+            "share_start_key_only_all_1",
+            "share_start_key_only_analog_0",
+            "share_start_key_only_analog_1",
+            "share_start_key_only_move_1",
+            "share_start_key_only_move_no_analog_0",
+            "share_start_key_only_move_no_analog_1",
+            "share_start_key_only_raw_1",
+            "share_start_key_only_slant",
+            "sprint_by_sprinting",
+            "sprint_never_claimed",
+        ],
+    ),
+    (
+        "BDS moves a player by the analog move vector or the direction keys, the server by the move vector",
+        &[
+            "key_left_no_analog",
+            "key_up_down_no_analog",
+            "key_up_left_no_vector",
+            "key_up_no_vector",
+            "move_diagonal_no_analog_slant",
+            "share_keep_analog_0",
+            "share_keep_analog_1",
+            "share_keep_move_1",
+            "share_keep_move_no_analog_0",
+            "share_keep_move_no_analog_1",
+            "share_start_claimed_analog_0",
+            "share_start_claimed_analog_1",
+            "share_start_claimed_move_1",
+            "share_start_claimed_move_no_analog_0",
+            "share_start_claimed_move_no_analog_1",
+            "vector_analog_sideways",
+            "vector_only_analog",
+            "vector_only_analog_claimed",
+        ],
+    ),
+    (
+        "the sneak key does not end a swim",
+        &[
+            "swim_sneak_p0",
+            "swim_sneak_p45",
+            "swim_sneak_p75",
+            "swim_sneak_pm45",
+            "swim_sneak_pm75",
+        ],
+    ),
+    (
+        "slime under water still bounces",
+        &[
+            "column_launch_deep",
+            "column_launch_top",
+            "fall_slime_under_water_2",
+        ],
+    ),
+    (
+        "a sign or an open fence gate stops a current's pull towards the water under it",
+        &[
+            "current_drop_gate",
+            "current_drop_gate_last",
+            "current_drop_sign",
+            "current_drop_sign_last",
+        ],
+    ),
+    (
+        "a crawling player moves 0.0648 a tick and stands up by a rule of its own (this replay judges it; the server trusts a crawl space)",
+        &[
+            "crawl_exit_slow",
+            "crawl_jump",
+            "crawl_sprint_out",
+            "crawl_under_slab",
+            "crawl_walk_out",
+            "tunnel_swim_keys_let_go",
+        ],
+    ),
+];
+
+/// No player who moves as BDS moved it is corrected in the measured scenarios
+/// either, those in [`MEASURED_GAPS`] included, but for the ones listed.
+#[test]
+fn a_player_moving_as_bds_measured_is_corrected_only_where_listed() {
+    let corpus = Corpus::parse(include_str!(
+        "../../../tools/movement-diff/corpus-measure.json"
+    ))
+    .unwrap();
+    let bds: Traces = serde_json::from_str(include_str!(
+        "../testdata/bds-1.26.51-movement-measure.json"
+    ))
+    .unwrap();
+    let listed: Vec<&str> = MEASURED_CORRECTIONS
+        .iter()
+        .flat_map(|(_, names)| *names)
+        .copied()
+        .collect();
+    let mut failures = Vec::new();
+    for scenario in &corpus.scenarios {
+        let name = scenario.name.as_str();
+        let corrected = [false, true]
+            .iter()
+            .find_map(|teleported| first_correction(scenario, &bds.scenarios[name], *teleported));
+        match (corrected, listed.contains(&name)) {
+            (Some((tick, apart)), false) => {
+                failures.push(format!(
+                    "{name}: corrected at tick {tick}, {apart} blocks apart"
+                ));
+            }
+            (None, true) => failures.push(format!("{name}: not corrected now; remove it")),
+            _ => {}
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
 /// A client that moves exactly as BDS's trace of `scenario`, judged against
 /// the server's copy as the server judges its inputs: the first input the
 /// server would correct, with how far apart the two are. `teleported` starts
@@ -381,7 +430,8 @@ fn first_correction(
         let start = copy;
         // What the client reports beside its position: the velocity BDS
         // corrected it to where a correction shows it, else the copy's with
-        // the two moves' difference; and the swim of the simulation.
+        // the two moves' difference; and whether it swims, as BDS's poses show
+        // it, else as the simulation does.
         let mut own = copy;
         step(&mut own, &input.controls, &world);
         let velocity = theirs.velocity.map_or_else(
@@ -399,7 +449,11 @@ fn first_correction(
         let reported = Reported {
             height: claim[1],
             rise: velocity[1],
-            swimming: own.swimming,
+            swimming: trace
+                .poses
+                .range(..=theirs.tick)
+                .next_back()
+                .map_or(own.swimming, |(_, pose)| pose.swimming),
         };
         authority::follow(&mut copy, &input.controls, &reported, &world);
         let apart = [0, 1, 2].map(|axis| claim[axis] - copy.feet[axis]);
@@ -416,12 +470,13 @@ fn first_correction(
     None
 }
 
-/// The simulation leaves a height unconfirmed (so not judged) only in the
-/// scenarios of a swimmer reaching the surface: not in the bubble columns BDS
-/// ran, nor in any other movement a trace shows.
+/// The simulation leaves a height unconfirmed (so not judged by it alone) only
+/// for a swimmer that has come up to the surface: every other movement a trace
+/// of the corpus shows is judged.
 #[test]
-fn only_surfacing_swims_are_unconfirmed() {
+fn only_swimmers_at_the_surface_are_unconfirmed() {
     let corpus = Corpus::parse(include_str!("../../../tools/movement-diff/corpus.json")).unwrap();
+    let mut found = Vec::new();
     for scenario in &corpus.scenarios {
         let world = scenario.world().unwrap();
         let mut body = scenario.start_body();
@@ -435,14 +490,22 @@ fn only_surfacing_swims_are_unconfirmed() {
                 body.gliding = true;
             }
             let changes = step(&mut body, &input.controls, &world);
-            unconfirmed |= changes.unconfirmed.is_some();
+            if changes.unconfirmed.is_some() {
+                assert!(body.surfaced, "{} input {tick}", scenario.name);
+                unconfirmed = true;
+            }
         }
-        // `surface_swim_d3_p20_l20` ends before it gets there.
-        let surfacing = (scenario.name.starts_with("surface_swim_")
-            && scenario.name != "surface_swim_d3_p20_l20")
-            || scenario.name == "water_sprint_swim";
-        assert_eq!(unconfirmed, surfacing, "{}", scenario.name);
+        if unconfirmed {
+            found.push(scenario.name.as_str());
+        }
     }
+    assert!(found.contains(&"surface_swim_d2_p70_l20"), "{found:?}");
+    assert!(
+        found
+            .iter()
+            .all(|name| name.starts_with("surface_swim_") || *name == "water_sprint_swim"),
+        "{found:?}"
+    );
 }
 
 /// The server never corrects a player who moves as BDS moved it, in any

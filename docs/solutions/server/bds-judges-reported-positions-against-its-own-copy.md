@@ -68,6 +68,16 @@ else. The client being judged cannot see most of what BDS does.
   than the copy's simulation of its keys. Only keys count: a pull, or momentum after the keys
   are let go, moves the copy as BDS's own, and taking it there broke the BDS replays. Keep the
   rule off while a knockback plays out.
+- **Judge the known gaps too, with a client that is BDS.** The replay that asks whether an honest
+  player is corrected skipped every measured trace the simulation gets wrong, so seven players
+  corrected for turning their head at the surface showed nowhere. It now runs them all and lists
+  those still corrected. Its client reported the simulation's own swim state, not BDS's: the copy was
+  never told that the swim had ended, which looked like a rule that is wrong. Take every flag from
+  the trace.
+- **One NaN keeps a player out for good.** A stepped-up bed landing took the root of a negative
+  number. NaN compares false with everything, so no correction followed, and JSON stored it as
+  `null`. Check each input's result in the simulation itself, before anything judges it, and again
+  where a record is made. An infinite velocity is worse: a loop over the blocks on its way never ends.
 
 ## Where it lives
 
