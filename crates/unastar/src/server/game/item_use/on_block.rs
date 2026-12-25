@@ -36,6 +36,7 @@ use crate::server::game::blocks::{block_at, set_block, write_block};
 use crate::server::game::copper::{self, Scrape};
 use crate::server::game::durability::wear_held_predicted;
 use crate::server::game::growth;
+use crate::server::game::lodestone;
 use crate::server::game::types::BlockRegistryResource;
 use crate::server::game::utility::announce_campfire;
 
@@ -94,6 +95,7 @@ pub fn use_on_block(world: &mut World, player: Entity, clicked: IVec3, face: u8)
         "minecraft:bone_meal" => fertilize(world, &ctx),
         "minecraft:firework_rocket" => launch_rocket(world, &ctx),
         painting::IDENTIFIER => hang_painting(world, &ctx),
+        "minecraft:compass" | lodestone::LODESTONE_COMPASS => link_compass(world, &ctx),
         "minecraft:bucket" => fill_bucket(world, &ctx),
         "minecraft:water_bucket" | "minecraft:lava_bucket" | "minecraft:powder_snow_bucket" => {
             empty_bucket(world, &ctx)
@@ -219,6 +221,15 @@ fn launch_rocket(world: &mut World, ctx: &Use) -> bool {
         return false;
     }
     use_one(world, ctx);
+    answer(world, ctx);
+    true
+}
+
+/// Compass: on a lodestone it points there from now on.
+fn link_compass(world: &mut World, ctx: &Use) -> bool {
+    if !lodestone::link(world, ctx.player, ctx.slot, ctx.stack, ctx.clicked) {
+        return false;
+    }
     answer(world, ctx);
     true
 }

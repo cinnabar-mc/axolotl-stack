@@ -39,6 +39,7 @@ pub(crate) mod join;
 mod join_data;
 pub mod jukebox;
 pub(crate) mod liquids;
+pub(crate) mod lodestone;
 mod loot;
 pub(crate) mod mending;
 mod mining;
@@ -554,6 +555,7 @@ impl GameServer {
         ecs.world_mut()
             .add_observer(jukebox::drop_record_when_replaced);
         utility::install(ecs.world_mut());
+        lodestone::install(ecs.world_mut());
         ecs.world_mut().init_resource::<fire::FireTicks>();
         ecs.world_mut().init_resource::<fire::FireRandom>();
         ecs.world_mut().add_observer(fire::note_fire);

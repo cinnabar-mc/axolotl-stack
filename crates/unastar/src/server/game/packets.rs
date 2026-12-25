@@ -273,6 +273,9 @@ impl GameServer {
             McpePacketData::BookEditPacket(pk) => {
                 super::books::apply_book_edit(world, entity, &pk);
             }
+            McpePacketData::PositionTrackingDbClientRequestPacket(pk) => {
+                super::lodestone::answer(world, entity, &pk);
+            }
             McpePacketData::LecternUpdatePacket(pk) => {
                 super::utility::turn_page(world, entity, &pk);
             }
