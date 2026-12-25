@@ -40,19 +40,19 @@ const count = (c, t) => {
 };
 
 if (mode === 'bounds') {
-  // [blocks from the first bed to the last, beds beside the first].
-  const pairs = [[[64, 2], [65, 2]], [[65, 1], [80, 1]], [[96, 1], [97, 1]], [[98, 1], [110, 1]]][part];
-  pairs.forEach(([far, beds], i) => {
+  // [blocks from the first bed to the last, beds beside the first, beds that come between the two later, 700 ticks apart].
+  const pairs = [[[64, 2], [65, 2]], [[65, 1], [80, 1]], [[96, 1], [97, 1]], [[98, 1], [110, 1]], [[110, 1, [50, 60]], [110, 1, [60, 50]]], [[110, 1, [55, 40, 70]], [97, 1, [48]]]][part];
+  pairs.forEach(([far, beds, later = []], i) => {
     const west = -Math.floor(far / 2);
-    scenarios[`${far} from ${beds === 1 ? 'the only bed' : 'the first of two beds'}`] = {
+    scenarios[`${far} from ${beds === 1 ? 'the only bed' : 'the first of two beds'}${later.length ? `, then ${later.join(', ')}` : ''}`] = {
       origin: [8 + west, -60, 8 + (i ? 62 : -62)],
-      ticks: 2400,
+      ticks: 2400 + 700 * later.length,
       build(c) {
         for (let n = 0; n < beds; n++) (bed(c, [0, 0, 3 * n]), villager(c, [0, 0, 3 * n + 1]));
         c.set([3, 0, 1], 'fletching_table');
       },
       // The first village is there before the other bed.
-      at: { 1000: (c) => (bed(c, [far, 0, 0]), villager(c, [far, 0, 1])) },
+      at: Object.fromEntries([far, ...later].map((x, n) => [1000 + 700 * n, (c) => (bed(c, [x, 0, 0]), villager(c, [x, 0, 1]))])),
       each: (c, t) => t % 200 || c.change('villagers at', people(c, [[-20, 0, -20], [far + 20, 10, 20]]).map((e) => [Math.round(e.location.x - c.origin.x), Math.round(e.location.z - c.origin.z)])),
     };
   });

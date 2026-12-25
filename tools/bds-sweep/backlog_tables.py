@@ -383,7 +383,7 @@ def village_records() -> None:
            'a player each does one thing to a villager, child or golem of its own; its standing (S of the PLAYERS record) in the village as BDS saved it, one value a session, that long after the first blow, null where the village has no entry for it')
     print(text)
     sources, table = [], {}
-    for part in (0, 1, 2, 3):
+    for part in (0, 1, 2, 3, 4, 5):
         for path in sessions(f'village_bounds_{part}') if list((bds_runtime.RUNTIME / 'captures' / 'technical').glob(f'village_bounds_{part}-2*Z.json')) else []:
             sources.append(path)
             run = json.loads(path.read_text(encoding='utf-8'))

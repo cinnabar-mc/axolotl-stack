@@ -1,4 +1,4 @@
-"""The `village_life` group: `MODE=bounds PART=0..3 | players PART=0..2 | children | golems | cats` (`--label village_bounds_0`), `TAKE=1` to take what
+"""The `village_life` group: `MODE=bounds PART=0..5 | players PART=0..2 | children | golems | cats` (`--label village_bounds_0`), `TAKE=1` to take what
 a village brings forth away, `TICKS=8000` for golems and cats. The villages BDS saved are read out of the world after the stop."""
 
 import os
