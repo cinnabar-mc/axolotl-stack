@@ -759,6 +759,15 @@ impl GameServer {
             )
                 .in_set(PacketApplySet),
         );
+        // An input that starts a riptide spin wears the trident, where it was drawn:
+        // before this tick's inventory moves it or another item is used.
+        ecs.schedule_mut().add_systems(
+            crate::entity::projectile::trident::pay_for_spins
+                .in_set(PacketApplySet)
+                .after(movement::apply_movement)
+                .before(inventory::apply_inventory)
+                .before(blocks::apply_block_actions),
+        );
         // Gliding needs a usable elytra and wears it, right after the input
         // that started or continued the glide.
         ecs.schedule_mut().add_systems(
