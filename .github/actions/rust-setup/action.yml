@@ -1,0 +1,36 @@
+name: Rust setup
+description: Native dependencies, the pinned toolchain and a build cache. Check out the repository first.
+
+inputs:
+  cache-key:
+    description: Name of the build this cache belongs to; jobs that build the same things share it.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Install native dependencies (Linux)
+      if: runner.os == 'Linux'
+      shell: bash
+      run: sudo apt-get update && sudo apt-get install -y zlib1g-dev libsnappy-dev
+
+    - name: Install native dependencies (Windows)
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        vcpkg install zlib:x64-windows-static-md snappy:x64-windows-static-md
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        "VCPKG_ROOT=$env:VCPKG_INSTALLATION_ROOT" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+    - name: Install Rust
+      uses: dtolnay/rust-toolchain@master
+      with:
+        toolchain: nightly-2026-03-05
+        components: clippy, rustfmt
+
+    - name: Cache cargo
+      uses: Swatinem/rust-cache@v2
+      with:
+        shared-key: ${{ inputs.cache-key }}
+        # Pull requests read main's cache; one cache per branch would evict it.
+        save-if: ${{ github.ref == 'refs/heads/main' }}

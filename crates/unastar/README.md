@@ -136,11 +136,11 @@ A client can seek these out, so they cover about one tick of movement (1.5
 blocks horizontally, 4 vertically) and never pass through a block the
 simulation reproduces; beyond that the copy judges the input:
 - inputs near blocks with movement rules the simulation does not reproduce
-  yet: flowing water and lava, bubble columns, beds and powder snow
-  (`MotionTable`, both block layers; `Block::confirmed`). Ladders, vines and
-  the climbing plants, scaffolding, sweet berry bushes, honey, soul sand,
-  slime, cobwebs, ice and lava sources are judged: the movement differential
-  (`tools/movement-diff`) matches BDS on them bit for bit;
+  yet: falling water, flowing lava, beds and powder snow (`MotionTable`, both
+  block layers; `Block::confirmed`). Water sources and flowing water, bubble
+  columns, ladders, vines and the climbing plants, scaffolding, sweet berry
+  bushes, honey, soul sand, slime, cobwebs, ice and lava sources are judged:
+  the movement differential (`tools/movement-diff`) matches BDS on them;
 - depth strider near water, swift sneak while sneaking, soul speed near soul
   sand or soil;
 - a riptide trident's spin started in water, for at most 20 inputs (up to 4
@@ -154,6 +154,19 @@ Two more cases are covered:
   out, so refusing knockback is still corrected.
 - The first input after joining or respawning is trusted when it is within 2
   blocks of the spawn point.
+
+Where the simulation moves the copy by a rule no BDS run confirms
+(`Changes::unconfirmed`), the input is judged all the same, but the copy first
+follows the client's height and vertical speed as far as the rules in question
+can take them (`movement::authority::follow`). A client gains nothing by
+repeating a false one: `a_dishonest_swimmer_gains_nothing_by_repeating` and its
+neighbours in `unastar-rules` try 400 inputs each. The cases:
+- a swimmer holding the jump key;
+- a swimmer in the water at the surface, from the input its head leaves it
+  until it sprints no more, stands or dives;
+- a body in a bubble column faster than the BDS runs show (0.638 a tick up,
+  0.674 in the top block, 0.3 down, 0.275 in the top block), in two columns
+  side by side, or in one with neither a column nor air above it.
 
 A situation leaves the trusted list only with a BDS run of the sweep client that
 covers it without corrections. The movement replays in `entity/player_life/tests/` assert
@@ -604,6 +617,17 @@ typed measured facts supply native recipes absent from pack JSON. Every station
 tag gets its own recipe net id and UUID; native variant groups share UUIDs as BDS
 does. The catalog is compiled once, not rebuilt from JSON for each player.
 
+`crafting::unlocks` derives from it what each item unlocks (`RecipeUnlocks`, an
+index by item). At the end of a tick `unlock_recipes` visits the players whose
+inventory changed, looks up the items the main inventory has more of, and sends
+one `UnlockedRecipes` with what is new; an item that only moves, over the cursor
+or the off hand too, is not. Getting into water unlocks the boats. The book is
+saved in `PlayerData::unlocked_recipes`. The `recipesUnlock` game rule turns it
+off.
+With `doLimitedCrafting` on, a craft request for a recipe the player has not
+unlocked is refused before the grid is read. The rules and their BDS evidence
+are in the module's documentation.
+
 The full 1.26.51 capture acceptance test exercises a real `GameServer` player
 spawn and encodes/decodes the actual outbound advertisement. It compares every
 field after unordered-row matching, arbitrary recipe-id/UUID value normalization,
@@ -707,6 +731,10 @@ they become (the measured table `unastar-data/data/measured/infested_blocks.json
 decision 0059), which faces and how soon by distribution over seeded runs,
 and the wake-up scan's order, range, cadence and stopping coin, the released
 silverfish's position and mobGriefing turning woken blocks back into stone.
+A survival player who breaks an infested block lets a silverfish out too, but
+not with Silk Touch, with doTileDrops off or on peaceful
+(`server/game/blocks/infested_tests.rs` replays
+`unastar-data/data/measured/infested/infested_break.json`).
 The creeper (`sweep.py creeper`, distilled by
 `tools/bds-sweep/creeper_fixture.py` into
 `src/entity/mob/ai/testdata/bds-1.26.51-creeper.json`) is replayed by
@@ -976,7 +1004,7 @@ copied on purpose are in `docs/quirks/bds.md`. Known differences from BDS:
 | Command | Difference | Why |
 |---|---|---|
 | `/give`, `/clear`, `/setblock`, `/fill`, `/clone` | Legacy names with old block states map only for the colour families (and `/give`'s data values also for log, log2 and planks); other legacy names fail with "not implemented" | No full legacy item/block upgrade table yet |
-| `/give`, `/recipe` | Items reaching an inventory unlock no recipes (BDS follows a give with `UnlockedRecipes`); unlocked recipes are not saved; `PlayerHotbar` sent with `shouldselectslot=true` | No recipe-unlock system; shared inventory resync |
+| `/give` | `PlayerHotbar` sent with `shouldselectslot=true` | Shared inventory resync |
 | `/gamemode` | `default` puts the player in the configured mode instead of keeping it on `default` | No `default` player mode |
 | `/weather`, `/toggledownfall` | State, client events and the fading levels `/weather query` reports; no natural cycle, durations do not count down, no gameplay effect | Weather is not simulated |
 | `/setworldspawn` | New players stand in the world spawn block; BDS's `spawnRadius` spread is not applied | Not measured |
@@ -984,8 +1012,7 @@ copied on purpose are in `docs/quirks/bds.md`. Known differences from BDS:
 | `/tickingarea` | Areas do not keep their chunks loaded or ticking | Chunk loading follows players only |
 | `/fill`, `/clone`, `/structure` | One `UpdateBlock` per block instead of `UpdateSubChunkBlocks`; `/clone` copies no block-entity data; `/structure` neither turns block states with the box nor saves block entities or entities | Block update path |
 | `/execute` | `in nether` and `in the_end` answer as BDS does where nothing is loaded for `testfor`, `setblock`, `testforblock`, `fill`, `clone`, `summon` and `if block`; any other command there (and `if blocks`) fails with "not implemented" | One dimension per world |
-| `/damage` | The hurt `ActorEvent` carries no damage cause | Shared hurt path |
-| `/replaceitem` | No armour equip sound; armour and offhand changes resend the whole inventory | No equip-sound table |
+| `/replaceitem` | The turtle helmet makes no equip sound; a mob's sounds above its feet, not at its snout | Not measured; no head offset per mob |
 | `/mobevent`, `/scriptevent` | Switches and events are kept or acknowledged but nothing acts on them | No mob events or behaviour-pack scripts |
 | `/aimassist` | `set` always answers that the camera type is unsupported | The client's camera type is not tracked |
 | `/place`, `/locate` | `/place` answers only an unknown structure name; `/locate` finds no structure in flat and void worlds; placing, structure search in generated terrain and biome search answer "not implemented" | No command-driven placement; BDS's search order is not measured |
@@ -1153,7 +1180,8 @@ still until a block beside it changes or a bucket places it (`liquids::place_sou
 `liquids::take_source`); water then ticks every 5 game ticks, lava every 30 (10 in the
 nether). Flow, falling, the drop search, sources between two sources, obsidian, cobblestone,
 stone and basalt follow the measured rules; per block, a liquid breaks it, fills its liquid
-layer or stays out (`unastar_data::liquids`). A block that holds water keeps the water it is set
+layer or stays out (`unastar_data::liquids`). Concrete powder with water above or beside it
+hardens (measured for a source beside it, lava does nothing). A block that holds water keeps the water it is set
 into, and air set over it leaves the water as a source. Ticks crossing into another chunk land
 early by BDS's random chunk order; changes are sent once per tick, batched per subchunk. Not
 modelled: BDS's order for ticks due in the same game tick, lava fire spread, nether water
@@ -1167,23 +1195,43 @@ chunk gets `2 x randomtickspeed` random positions per game tick (a block is tick
 farmland around them, sugar cane ages and grows to three blocks, farmland dries away from
 water and turns to dirt, grass spreads to dirt, leaves with no log within four steps through
 leaves decay, and copper oxidises (a door's halves together), held back by younger copper
-near it. Not modelled: light levels, cactus flowers, saplings, bamboo, kelp, vines, ice and
-snow, fire and the other random-tick blocks.
+near it. Crops grow and grass spreads only in light; the levels are ours, not measured. Not
+modelled: cactus flowers, saplings, bamboo, kelp, vines, ice and snow, fire and the other
+random-tick blocks.
+
+Gameplay reads the light at a position with `world::light::brightness` (the brighter of the
+darkened sky light and the block light) or `block_light`. Block light is worked out by the read:
+it lights the sub-chunks around the position the first time, and follows the writes chunks logged
+since. Writes, loads and idle ticks cost nothing, and nothing is sent to clients, which light
+their own world (decision 0076). `examples/light_bench.rs` times it. Not modelled: sky light
+spreading sideways, rain darkening it (only beds count the weather). The `is_brightness` filter
+and the enderman's teleport still read the sky light alone.
 
 Using a crafting table (unless sneaking with an item in hand) opens BDS's
 WORKBENCH screen (type 1 at the block, no actor) from the shared window-ID
 counter; ItemStackRequest crafting then uses the 3x3 grid. Closing any screen
-returns the cursor and crafting-grid items to the inventory and throws what
+returns the cursor, crafting-grid and station items to the inventory and throws what
 does not fit (dragonfly's `MoveItemsToInventory`).
+
+Anvils, grindstones, smithing tables, enchanting tables, stonecutters and
+cartography tables open the same way (`server/game/inventory/stations/`); the loom
+does not open yet. Their inputs are slots of the player's UI container. The server
+works every result, price and offer out from those slots and refuses a request that
+does not take exactly them. Rules come from the BDS captures and the packs
+(decision [0074](../../docs/decisions/0074-take-station-rules-from-captures-and-packs.md)),
+enchanting offers from the player's seed
+(decision [0075](../../docs/decisions/0075-draw-enchanting-offers-from-the-players-seed.md)).
 
 `BlockPickRequest` follows the BDS 1.26.51 pick-block behaviour (`server/game/inventory/pick.rs`):
 reach 14 blocks in Creative and 8.7 otherwise from the eye to the block corner,
 hotbar matches are selected, main-inventory matches swap into the hotbar, only
 Creative creates the item, and an `item_lock` held item is never displaced. The
-picked item is the block's own item when it is in the creative content; blocks
-whose pick item differs (wall signs, crops), picks with block-entity data and
-`GuiDataPickItem` wait for a measured pick-item table, I8 block entities and a
-BDS capture respectively.
+picked item is the block's own item when it is in the creative content, or the
+sign item of a standing sign, and `GuiDataPickItem` names it first: a block item
+by its block's measured translation key, another item by its native name key
+when the vanilla language file has it (a bed goes unnamed). Blocks whose pick
+item differs otherwise (wall signs, crops) and picks with block-entity data wait
+for a measured pick-item table and I8 block entities.
 
 ### Containers
 
@@ -1203,7 +1251,8 @@ blast furnaces, smokers and hoppers have block actors
   existing chest leading its 54-slot window; lids open for the first viewer
   and close for the last (barrels flip `open_bit`).
 - Breaking drops the contents (random 10..30 item chunks, furnaces whole
-  stacks), unpairs the partner and closes viewers with a server-initiated close.
+  stacks; also with `doTileDrops` off, when the block itself and every other
+  broken block drop nothing), unpairs the partner and closes viewers with a server-initiated close.
 - Furnaces tick per BDS (cook 200 or 100 ticks, measured fuel times scaled by
   the cook interval, progress decay, lit/unlit swap, `ContainerSetData` 0..3);
   every measured fuel burns a furnace for its BDS time (`containers/tests/fuel.rs`)
@@ -1413,9 +1462,11 @@ the process exits with an error naming how many saves failed.
 Player state is loaded through the configured player provider before StartGame
 and restored before initial inventory, abilities, and attributes are sent.
 Disconnect and shutdown use the same snapshot: position/rotation, dimension,
-gamemode, main inventory, armour, offhand, cursor, held slot, health, hunger,
+gamemode, main inventory, armour, offhand, cursor, the stacks in an open
+crafting grid or station (given back at the next join), held slot, health, hunger,
 experience and air supply (BDS keeps it across a rejoin; the join packet still
-says full air and the first update after it carries the saved value). Older
+says full air and the first update after it carries the saved value), and the
+enchanting seed `StartGame` carries. Older
 player records without inventory fields load with empty slots, and without an
 air supply with full air. Missing records use first-join defaults. A record
 that can't be read, parsed or validated (a transient read error included)

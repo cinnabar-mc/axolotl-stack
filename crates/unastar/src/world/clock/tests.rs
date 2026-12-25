@@ -1,4 +1,5 @@
 use super::*;
+use crate::server::game::types::BlockRegistryResource;
 use crate::server::game::{GameServer, PlayerSpawnData, ServerConfig};
 use crate::world::rules::GameRule;
 use glam::DVec3;

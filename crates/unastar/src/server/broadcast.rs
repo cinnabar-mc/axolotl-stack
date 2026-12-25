@@ -61,8 +61,8 @@ impl EntityGrid {
     }
 }
 
-/// The game type `AddPlayer` names: BDS's `default` unless the player's
-/// mode was set for it
+/// The game type `AddPlayer` and `UpdatePlayerGameType` name: BDS's `default`
+/// unless the player's mode was set for it
 /// ([`ExplicitGameMode`](crate::entity::player_life::actor_data::ExplicitGameMode)).
 pub(crate) fn add_player_game_type(game_mode: GameMode, explicit: bool) -> EnumsGameType {
     if explicit {

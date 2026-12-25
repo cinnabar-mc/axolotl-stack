@@ -32,6 +32,21 @@ impl Enchantment {
         self.definition().max_level
     }
 
+    /// Whether it is a curse (Binding, Vanishing).
+    pub const fn is_curse(self) -> bool {
+        self.definition().curse
+    }
+
+    /// Levels an anvil charges for each level of it added from another item.
+    pub const fn anvil_levels(self) -> i32 {
+        self.definition().anvil_levels
+    }
+
+    /// Lowest enchanting cost that offers it at `level`.
+    pub fn min_cost(self, level: u8) -> i32 {
+        self.definition().min_cost(i32::from(level))
+    }
+
     /// Resource-pack name key (`enchantment.damage.all`).
     pub const fn lang_key(self) -> &'static str {
         self.definition().lang_key
@@ -220,7 +235,15 @@ mod tests {
             assert_eq!(row["max_level"], enchantment.max_level());
             assert_eq!(row["lang_key"], enchantment.lang_key());
             assert_eq!(row["weight"], enchantment.definition().weight);
+            let weight = enchantment.definition().weight.to_string();
+            assert_eq!(data["anvil_levels"][weight], enchantment.anvil_levels());
         }
+        let curses: Vec<_> = Enchantment::ALL
+            .into_iter()
+            .filter(|enchantment| enchantment.is_curse())
+            .collect();
+        assert_eq!(curses, [Enchantment::Binding, Enchantment::Vanishing]);
+        assert_eq!(Enchantment::Sharpness.min_cost(3), 23);
     }
 
     #[test]

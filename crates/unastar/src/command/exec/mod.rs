@@ -70,7 +70,10 @@ pub use gamemode::set_game_mode;
 pub use kick::Kicked;
 pub use mobevent::MobEvents;
 pub use op::{OperatorList, PermissionLevel, UnknownPermissionLevel};
-pub use recipe::{UnlockedRecipes, join_packet as recipes_join_packet};
+pub use recipe::{
+    INITIAL_RECIPES, UnlockedRecipes, join_packet as recipes_join_packet, newly_unlocked_packet,
+    unlockable_recipes,
+};
 pub use scoreboard::join_packets as scoreboard_join_packets;
 pub(crate) use setblock::box_loaded;
 pub use stop::StopRequested;
@@ -232,6 +235,52 @@ mod bds_capture {
     #[test]
     fn permission_and_syntax_answers_match_the_bds_capture() {
         Replay::new().assert_segment("permissions", &[]);
+    }
+
+    /// `/damage` tells the player who is hurt what BDS does: a hurt
+    /// `ActorEvent` with the cause's number (none is -1; a hit of 0 damage
+    /// counts too), a fall's with the place it landed.
+    #[test]
+    fn damage_sends_the_hurt_events_bds_sends() {
+        use crate::entity::components::transform::Position;
+        use crate::entity::item_drop::PLAYER_REPORTED_EYE_HEIGHT;
+        use glam::DVec3;
+        use jolyne::valentine::McpePacketData;
+        use jolyne::valentine::types::EnumsActorEvent;
+        /// The player's runtime id, on both servers.
+        const PLAYER: u64 = 1;
+        let hurts = |packets: &[McpePacketData]| -> Vec<McpePacketData> {
+            packets
+                .iter()
+                .filter(|packet| {
+                    matches!(packet, McpePacketData::ActorEventPacket(event)
+                        if event.target_runtime_id.actor_runtime_id == PLAYER
+                            && event.event_id == EnumsActorEvent::Hurt)
+                })
+                .cloned()
+                .collect()
+        };
+        let mut replay = Replay::new();
+        // A client reports its eyes 1.62001 above its feet; the harness
+        // places a player's at 1.62.
+        let player = replay.player;
+        replay
+            .h
+            .world()
+            .entity_mut(player)
+            .insert(Position(DVec3::new(
+                8.5,
+                200.0 + PLAYER_REPORTED_EYE_HEIGHT,
+                8.5,
+            )));
+        let mut compared = 0;
+        for step in replay.assert_segment("damage", &[]) {
+            let theirs = hurts(&step.captured.packets);
+            assert_eq!(hurts(&step.sent), theirs, "{}", step.captured.command);
+            compared += theirs.len();
+        }
+        // `/damage @s 2`, `… 3 fall`, `… 0` and the cow's hit.
+        assert_eq!(compared, 4);
     }
 
     /// A second player: commands naming or selecting it, what it receives

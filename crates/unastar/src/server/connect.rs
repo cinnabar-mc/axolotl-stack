@@ -55,6 +55,8 @@ pub struct AcceptedJoin {
     pub identity: ValidatedIdentity,
     pub position: Vec3,
     pub saved_data: Option<PlayerData>,
+    /// The enchanting seed sent in StartGame.
+    pub enchanting_seed: u32,
     pub client_data: ClientData,
     /// The player's place in the online roster; give it to the game loop
     /// with [`Reservation::keep`](crate::server::game::roster::Reservation::keep)
@@ -160,6 +162,13 @@ pub async fn accept_join_sequence(
     let mut join_params = world.template.to_join_params(session_id as i64);
     join_params.max_chunk_radius = Some(config.server.max_chunk_radius);
     join_params.start_game.position = initial_position.clone();
+    // The seed the player's enchanting offers are drawn from: BDS sends it to
+    // the client here (the enchanting captures' offers follow from it).
+    let enchanting_seed = saved_data
+        .as_ref()
+        .and_then(|saved| saved.enchanting_seed)
+        .unwrap_or_else(|| crate::item::enchanting::new_seed(&mut rand::thread_rng()));
+    join_params.start_game.enchantment_seed = enchanting_seed as i32;
     // The clock, difficulty and game rules as they are now, not as the
     // template was built at startup.
     world.state.apply(&mut join_params.start_game);
@@ -229,6 +238,7 @@ pub async fn accept_join_sequence(
         identity,
         position: initial_position,
         saved_data,
+        enchanting_seed,
         client_data,
         reservation,
     })

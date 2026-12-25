@@ -91,10 +91,10 @@ pub fn write_manifest(output_dir: &Path, inputs: &ManifestInputs<'_>) -> miette:
         )?,
         source_from_path(
             "unastar_block_loot_tables",
-            "authored_block_loot_tables",
+            "measured_block_loot_tables",
             inputs.block_loot_path,
-            Some("java-vanilla-block-loot-v1".to_string()),
-            "medium",
+            Some("bds-1.26.51-drop-sweep-v1".to_string()),
+            "high",
             false,
         )?,
         source_from_path(

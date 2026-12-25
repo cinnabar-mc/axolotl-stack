@@ -14,8 +14,8 @@ the measurement method. The capture-derived tables (`recipe_legacy_identities.js
 `pack_stack.json`, `actor_pick_items.json`) are not
 sweep artefacts and record their source capture's SHA-256 inside the file
 instead.
-`enchantments.json` is not a sweep artefact either; it records its provenance in
-its `source` object.
+`enchantments.json`, `enchantable_items.json` and `stations.json` are not sweep artefacts
+either; they record their provenance in their `source` objects.
 `tests/measured_manifest.rs` checks every listed hash and that no other file is
 missing from the manifest. Regenerate a family with `sweep.py` (exclusive BDS
 slot; resumable with `--out`) and then `summarize.py`, e.g.:
@@ -54,7 +54,9 @@ $py = 'C:/Users/jvigu/orca/bds-runtime/venv/Scripts/python.exe'
 | `recipe_legacy_identities.json` | canonical input/output item and aux identities for legacy recipe spellings | pinned 1.26.51 CraftingData capture; `../../tools/extract_recipe_identities.py` |
 | `builtin_recipes.json` | native shaped/shapeless/user-data recipes absent from pack JSON, stable UUID groups/multi identities, result NBT and canonical block states (`null` explicitly means no block state) | same pinned capture; transient network ids/random UUID values discarded; source SHA-256 included |
 | `actor_pick_items.json` | `{actors: {actor: {item, aux, name, data_user_data?}}, no_item: [actor]}`: the item and `GuiDataPickItem` name a creative pick of each summonable actor gives, the user data a pick with data gives when it differs, and the actors whose pick gets no answer; `source_sha256` of the run's `packets.jsonl` | `tools/bds-sweep/protocol_probe.py pick-actors` (a creative player with `PlayerAuthInput` summons each actor beside itself and picks it without and with data on an empty inventory) and two rechecks of the actors it missed (`pick-actors ACTORS`), then `tools/bds-sweep/pick_table.py` over the three runs (an answer in any run counts: mobs that move out of reach are missed); the picks' packets are committed under `crates/bds-extractor/captures/1.26.51/protocol/pick-actors/`, `pick-recheck/`, `pick-recheck2/` |
-| `enchantments.json` | `{source, enchantments: {name: {lang_key, max_level, weight, primary_slots, secondary_slots, min_cost, exclusive_group, excludes, list, treasure, discoverable}}}`: the rules of every enchantment, keyed by the bare names of the BDS 1.26.51 `Enchant` command enum; slots are `0x` bit masks (`source.slot_bits` names them) | moved unchanged from the random-enchanting table in `unastar-rules` and the `/enchant` lang keys (provenance in `source`); not a sweep artefact. `unastar-rules/build.rs` generates the `Enchantment` type from it (decision 0052) |
+| `enchantments.json` | `{source, anvil_levels: {weight: levels}, enchantments: {name: {lang_key, max_level, weight, primary_slots, secondary_slots, min_cost, exclusive_group, excludes, list, treasure, discoverable}}}`: the rules of every enchantment, keyed by the bare names of the BDS 1.26.51 `Enchant` command enum; slots are `0x` bit masks (`source.slot_bits` names them) | moved unchanged from the random-enchanting table in `unastar-rules` and the `/enchant` lang keys (provenance in `source`); not a sweep artefact. `unastar-rules/build.rs` generates the `Enchantment` type from it (decision 0052) |
+| `enchantable_items.json` | `{source, items: {item: {slots, value}}, books: {plain, enchanted}}`: the enchantment slot bits and enchantability of every item without a `minecraft:enchantable` component whose slots are known | slots from the masks BDS sends with enchanting-table offers, enchantability moved from `crates/unastar/src/item/enchanting.rs` and checked against every captured offer |
+| `stations.json` | `{source, unmeasured, stations: {station: {window, blocks}}, anvil, repair, enchanting}`: windows, anvil costs and wear, repair and enchanting-table rules; `unmeasured` lists the values no capture settles | read from the station captures in `crates/unastar/src/server/game/inventory/stations/testdata/`, whose replay tests compare them |
 | `potion_types.json` | lowercase pack potion type identifier to measured aux | unique labelled-graph solution against all captured brewing edges; source SHA-256 included |
 | `block_name_keys.json` | block identifier to the translation key command feedback names it by (`minecraft:dirt` → `tile.dirt.default.name`); blocks the `Block` command enum refuses are absent | `capture.py --commands` session of `/testforblock 8 199 8 <block>` for every palette block (default state) against stone, `--command-wait 150`, answers paired in order; `commands.testforblock.failed.tile` names the expected block; source SHA-256 of the session's `command-outputs.json` included |
 | `give_items.json` | item name to the item `/give` gives (the block state its stack carries is `item_blocks.json`'s); `not_found`: names the command's item list has that BDS answers with `commands.give.item.notFound` | `/give @s <item>` for every native registry item, hotbar slot 0 of the inventory BDS resent (`crates/unastar/src/command/exec/testdata/bds-give.json`), cut by the ignored test `writes_the_give_table` in `crates/unastar/src/command/exec/give.rs`; source SHA-256 of that file included |
@@ -69,7 +71,11 @@ entry weighted by how often it was seen. Items are treated as independent of
 each other, and the weights are sample frequencies (see `samples`), not
 derived probabilities. Consumers that need the exact random rule (fortune
 formulas, flint chance and similar) derive it from `observed` and record the
-derivation; the measured histogram stays the evidence. `fit: "unstable_block"`
+derivation (`../../tools/block_drop_tables.py` does, for the server's block
+tables); the measured histogram stays the evidence. A block item's `data` is the
+legacy value of the block state the stack describes, not of the broken state: a
+chest reads 2 (facing north) whichever way it faced, and 0 means the block's
+first state (see `item_blocks.json`). `fit: "unstable_block"`
 (buttons, frames, wall banners, tripwire hooks, … without support) means the
 block popped off during sampling, so `observed` is not a drop table and
 `loot_table` is null; `fit: "not_placeable"` means BDS stores another block
