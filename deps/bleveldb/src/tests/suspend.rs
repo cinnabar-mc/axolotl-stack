@@ -5,9 +5,9 @@ use std::path::Path;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
+use super::TempDir;
 use crate::DB;
 use crate::options::{Options, ReadOptions, WriteOptions};
-use super::TempDir;
 
 const DEADLINE: Duration = Duration::from_secs(60);
 /// More than the memory LevelDB fills before it starts a new log.
@@ -92,10 +92,13 @@ fn reads_change_no_file_while_compaction_is_suspended() {
     db.resume_compaction();
     let started = Instant::now();
     // The manifest records every merge, one that renames no file as well.
-    while before.iter().all(|(name, bytes)| {
-        let file = std::fs::metadata(dir.path().join(name));
-        file.is_ok_and(|file| file.len() == bytes.len() as u64)
-    }) {
+    let mut manifest = before
+        .iter()
+        .filter(|(name, _)| name.starts_with("MANIFEST-"));
+    let (manifest, bytes) = manifest.next().unwrap();
+    while std::fs::metadata(dir.path().join(manifest))
+        .is_ok_and(|file| file.len() == bytes.len() as u64)
+    {
         assert!(started.elapsed() < DEADLINE, "nothing was due");
         std::thread::sleep(Duration::from_millis(5));
     }

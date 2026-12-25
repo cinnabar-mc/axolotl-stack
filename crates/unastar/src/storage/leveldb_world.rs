@@ -599,11 +599,13 @@ mod tests {
 
         // They did make a merge due: it comes with the release.
         provider.release_files().await.unwrap();
+        let (manifest, bytes) = held
+            .iter()
+            .find(|(name, _)| name.to_string_lossy().starts_with("MANIFEST-"))
+            .unwrap();
         let unchanged = || {
-            held.iter().all(|(name, bytes)| {
-                std::fs::metadata(dir.path().join(name))
-                    .is_ok_and(|file| file.len() == bytes.len() as u64)
-            })
+            std::fs::metadata(dir.path().join(manifest))
+                .is_ok_and(|file| file.len() == bytes.len() as u64)
         };
         let started = std::time::Instant::now();
         while unchanged() {
