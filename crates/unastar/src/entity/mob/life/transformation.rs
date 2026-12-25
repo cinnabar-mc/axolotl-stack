@@ -111,6 +111,8 @@ pub fn tick_transformations(
 /// and its `/tag` tags. Provisional: no captured transformation is of a named,
 /// a persistent or a tagged mob.
 fn carry_over(world: &mut World, mob: Entity, into: Entity) {
+    // It has what `mob` was given or wore.
+    crate::entity::mob::persistence::mark_exchanged(world, into);
     if let Some(name) = crate::command::context::name_tag(world, mob) {
         set_custom_name(&mut world.entity_mut(into), &name);
     }

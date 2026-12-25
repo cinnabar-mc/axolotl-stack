@@ -120,6 +120,12 @@ LEVELDB_EXPORT void leveldb_compact_range(leveldb_t* db, const char* start_key,
                                           const char* limit_key,
                                           size_t limit_key_len);
 
+/* axolotl-stack: waits for running background work, then keeps new work from
+   starting until the resume. Writes go on meanwhile, into the current log. */
+LEVELDB_EXPORT void leveldb_suspend_compaction(leveldb_t* db);
+
+LEVELDB_EXPORT void leveldb_resume_compaction(leveldb_t* db);
+
 /* Management operations */
 
 LEVELDB_EXPORT void leveldb_destroy_db(const leveldb_options_t* options,
