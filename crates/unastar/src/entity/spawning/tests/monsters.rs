@@ -482,3 +482,65 @@ fn entities_of_packs_spawn_by_their_rules() {
         assert!(herds(&mut { dark }, 150, 1).is_empty(), "{mob} at night");
     }
 }
+
+/// A rule that can spawn nothing takes no draws from the others, says why, and no
+/// number in it overflows.
+#[test]
+fn broken_rules_of_a_pack_leave_the_others_alone() {
+    use crate::registry::addons::tests::{like, pack};
+    use serde_json::json;
+    let rule = |identifier: &str, control: &str| {
+        let all = json!({
+            "minecraft:spawns_on_surface": {},
+            "minecraft:spawns_on_block_filter": GRASS,
+            "minecraft:weight": {"default": i32::MAX, "rarity": i32::MAX},
+            "minecraft:herd": {"min_size": i32::MIN, "max_size": i32::MAX},
+            "minecraft:permute_type": [
+                {"weight": i32::MAX, "entity_type": identifier},
+                {"weight": i32::MAX, "min_guaranteed": i32::MAX}]});
+        json!({"format_version": "1.8.0", "minecraft:spawn_rules": {
+            "description": {"identifier": identifier, "population_control": control},
+            "conditions": [all, all, all]}})
+    };
+    let documents = [
+        ("entities/cow.json", like("minecraft:cow", "ours:cow")),
+        ("entities/pig.json", like("minecraft:pig", "ours:pig")),
+        ("spawn_rules/nobody.json", rule("ours:nobody", "animal")),
+        ("spawn_rules/cow.json", rule("ours:cow", "animals")),
+        ("spawn_rules/pig.json", rule("ours:pig", "animal")),
+    ];
+    let mut addons = Addons::read(vec![pack("p", &documents)]);
+    let content = crate::server::game::content::Content::of(
+        &mut addons,
+        crate::registry::block::BlockNetworkIds::Hashed,
+    );
+    for (file, reason) in [
+        ("p/spawn_rules/nobody.json", "spawns nothing"),
+        ("p/spawn_rules/cow.json", "population_control \"animals\""),
+    ] {
+        let named = |line: &String| line.contains(file) && line.contains(reason);
+        assert!(addons.problems().iter().any(named), "{file}");
+    }
+    let rules = &content.spawn_rules;
+    let drawn: std::collections::BTreeSet<&str> = rules
+        .pools
+        .values()
+        .flatten()
+        .map(|&index| &*rules.entries[index].identifier)
+        .collect();
+    assert!(drawn.contains("ours:pig") && drawn.contains("minecraft:cow"));
+    assert!(!drawn.contains("ours:nobody") && !drawn.contains("ours:cow"));
+
+    // Drawing among the largest numbers of a rule goes on for some ticks.
+    let day = Place {
+        time: NOON,
+        ..night(PLAINS, GRASS)
+    };
+    let addons = Addons::read(vec![pack("p", &documents)]);
+    let (mut server, mut rx) = alone_with(addons, "ours:pig", day, 5);
+    let world = server.ecs.world_mut();
+    for entry in &mut world.resource_mut::<NaturalSpawnRules>().entries {
+        entry.rarity = 0;
+    }
+    tick(&mut server, &mut rx, 200);
+}

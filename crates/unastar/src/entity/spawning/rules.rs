@@ -9,9 +9,9 @@
 //! - **spawnable**: every condition is implemented and at least one of the
 //!   mobs the entry spawns (its own mob and its `permute_type` targets) can
 //!   be built and has a modelled native spawn check;
-//! - **blocked**: the conditions are evaluated (so the entry keeps its share
-//!   of the weighted draw), but none of its mobs can spawn, so when it is
-//!   drawn nothing spawns;
+//! - **blocked**: none of its mobs can spawn, or no cap counts them. It is in no
+//!   biome's pool, where a broken rule of a pack would take the draws of all others.
+//!   No vanilla rule of a biome is blocked. One of a structure keeps its share there;
 //! - **unsupported**: a condition cannot be evaluated, so the entry is left
 //!   out of every pool.
 //!
@@ -360,6 +360,17 @@ pub enum RuleError {
     BiomeFilterTest(String),
 }
 
+/// The most a weight, a rarity and the seconds of a delay are, and the largest herd
+/// (ours; vanilla ends at 240, 3, 660 and 8).
+const MAX_WEIGHT: u32 = 1_000_000;
+const MAX_HERD: i32 = 100;
+
+/// The weights together, as [`super::cycle::random_int`] takes them.
+pub(super) fn total_weight(weights: impl Iterator<Item = u32>) -> i32 {
+    let total = weights.fold(0, u32::saturating_add);
+    i32::try_from(total).unwrap_or(i32::MAX)
+}
+
 impl NaturalSpawnRules {
     /// Compile `files` against the mob and block registries.
     pub fn compile(files: &[SpawnRuleFile], mobs: &MobRegistry, blocks: &BlockRegistry) -> Self {
@@ -381,7 +392,13 @@ impl NaturalSpawnRules {
             for (index, condition) in file.document.spawn_rules.conditions.iter().enumerate() {
                 let source = format!("{}#{index}", file.source);
                 match compile_entry(&identifier, &source, category, condition, mobs, blocks) {
-                    Ok((entry, filter)) => {
+                    Ok((mut entry, filter)) => {
+                        if category.is_none() {
+                            entry.blocked = Some(format!(
+                                "population_control {:?} is none of animal, monster, water_animal, villager, ambient, cat and pillager",
+                                file.document.spawn_rules.description.population_control
+                            ));
+                        }
                         rules.entries.push(entry);
                         filters.push(filter);
                     }
@@ -441,7 +458,10 @@ impl NaturalSpawnRules {
                     biomes.insert(biome.id);
                 }
             }
-            pool.retain(|&index| rules.entries[index].delay.is_none());
+            pool.retain(|&index| {
+                let entry = &rules.entries[index];
+                entry.delay.is_none() && entry.blocked.is_none()
+            });
             if !pool.is_empty() {
                 rules.pools.insert(biome.id, pool);
             }
@@ -508,7 +528,10 @@ fn compile_entry(
         ));
     }
     let delay = condition.delay_filter.as_ref().map(|delay| {
-        let ticks = |seconds: i32| u32::try_from(seconds).unwrap_or(0) * TICKS_PER_SECOND as u32;
+        let ticks = |seconds: i32| {
+            let seconds = u32::try_from(seconds).unwrap_or(0).min(MAX_WEIGHT);
+            seconds * TICKS_PER_SECOND as u32
+        };
         let least = ticks(delay.min);
         Delay {
             ticks: (least, ticks(delay.max).max(least)),
@@ -579,9 +602,9 @@ fn compile_entry(
         source: source.to_owned(),
         category,
         weight: weight.map_or(DEFAULT_SPAWN_WEIGHT, |w| {
-            u32::try_from(w.default).unwrap_or(0)
+            u32::try_from(w.default).unwrap_or(0).min(MAX_WEIGHT)
         }),
-        rarity: weight.map_or(0, |w| u32::try_from(w.rarity).unwrap_or(0)),
+        rarity: weight.map_or(0, |w| u32::try_from(w.rarity).unwrap_or(0).min(MAX_WEIGHT)),
         herds,
         surface: condition.spawns_on_surface.is_some(),
         underground: condition.spawns_underground.is_some(),
@@ -639,8 +662,7 @@ fn compile_entry(
 
 /// Why none of the targets a drawn entry can spawn spawns, if none does.
 fn blocked_reason(entry: &SpawnEntry) -> Option<String> {
-    let total: u32 = entry.permutations.iter().map(|p| p.weight).sum();
-    let own_drawn = total == 0
+    let own_drawn = entry.permutations.iter().all(|p| p.weight == 0)
         || entry
             .permutations
             .iter()
@@ -693,8 +715,8 @@ fn text(authored: &str) -> Option<String> {
 
 fn herd(herd: &body::SpawnHerd) -> Herd {
     Herd {
-        min_size: herd.min_size,
-        max_size: herd.max_size,
+        min_size: herd.min_size.clamp(0, MAX_HERD),
+        max_size: herd.max_size.clamp(0, MAX_HERD),
         event: text(&herd.event),
         event_skip_count: usize::try_from(herd.event_skip_count).unwrap_or(0),
         initial_event: text(&herd.initial_event),
@@ -707,8 +729,12 @@ fn permutation(permutation: &body::SpawnPermuteType, mobs: &MobRegistry) -> Perm
         (!permutation.entity_type.is_empty()).then(|| Arc::from(permutation.entity_type.as_str()));
     let target = SpawnTarget::resolve(&permutation.entity_type, mobs);
     Permutation {
-        weight: u32::try_from(permutation.weight).unwrap_or(0),
-        min_guaranteed: u32::try_from(permutation.min_guaranteed).unwrap_or(0),
+        weight: u32::try_from(permutation.weight)
+            .unwrap_or(0)
+            .min(MAX_WEIGHT),
+        min_guaranteed: u32::try_from(permutation.min_guaranteed)
+            .unwrap_or(0)
+            .min(MAX_HERD as u32),
         entity_type,
         target,
     }

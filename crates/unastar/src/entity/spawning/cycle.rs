@@ -37,7 +37,7 @@ use super::SurfaceMob;
 use super::position::{
     block, find_spawn_block, material, nearest_player, slab_half, spawn_position_ok,
 };
-use super::rules::{Category, Herd, NaturalSpawnRules, SpawnEntry, SpawnTarget};
+use super::rules::{Category, Herd, NaturalSpawnRules, SpawnEntry, SpawnTarget, total_weight};
 use super::spawn_check::{RAIN_DARKEN, raining};
 use crate::ecs::resources::TickCounter;
 use crate::entity::EntityRandom;
@@ -481,11 +481,11 @@ fn draw_entry<'r>(
         Pool::Structure(entries) => entries.iter().collect(),
     };
     candidates.retain(|entry| can_spawn_in_conditions(entry, lookup, tick));
-    let total: u32 = candidates.iter().map(|entry| entry.weight).sum();
+    let total = total_weight(candidates.iter().map(|entry| entry.weight));
     let mut roll = if total == 0 {
         0
     } else {
-        random_int(world, total as i32)
+        random_int(world, total)
     };
     candidates.into_iter().find(|entry| {
         roll -= entry.weight as i32;
@@ -495,11 +495,11 @@ fn draw_entry<'r>(
 
 /// What a non-guaranteed herd member spawns as.
 fn permuted<'e>(world: &mut World, entry: &'e SpawnEntry) -> &'e SpawnTarget {
-    let total: u32 = entry.permutations.iter().map(|p| p.weight).sum();
+    let total = total_weight(entry.permutations.iter().map(|p| p.weight));
     if total == 0 {
         return &entry.own;
     }
-    let mut roll = random_int(world, total as i32);
+    let mut roll = random_int(world, total);
     for permutation in &entry.permutations {
         roll -= permutation.weight as i32;
         if roll < 0 {
