@@ -57,7 +57,7 @@ Before decoding a client packet the server SHALL charge its session the most mem
 Evidence: crates/unastar/src/network/inbound.rs (`packet_cost`, `SessionBudget`, `InboundGate`, `InboundQueues::release_routed`, `connection_options`, `raknet_config`), crates/unastar/src/network/inbound/tests.rs (`floods_stay_within_the_budget_and_other_sessions_are_routed_each_tick`, `a_session_that_ends_gives_back_its_room`, `honest_large_packets_fit`), crates/unastar/src/network/tests.rs (`a_stalled_tick_stops_reads_and_keeps_the_connection`, `packets_that_can_never_fit_are_refused_with_a_reason`), crates/unastar/src/server/runtime.rs (`a_leaving_session_keeps_its_place_until_it_is_despawned`), crates/unastar/tests/inbound_packet_cost.rs (`the_charge_covers_the_memory_of_every_kind_of_packet`), [decision 0078](../../../../../../docs/decisions/0078-bound-inbound-memory-by-decoded-size.md)
 
 ### Requirement: Batches and packets are bounded in size
-A server connection SHALL accept batches of at most 4 MiB decompressed, before and after the login is answered. A packet over 2 MiB MUST end the session, except a `SubClientLogin`: a split-screen guest's login is as large as its host's and holds nothing that grows when decoded, so it is charged four bytes per byte.
+A server connection SHALL accept batches of at most 3.5 MiB decompressed, before and after the login is answered. A packet over 2 MiB MUST end the session, except a `SubClientLogin`: a split-screen guest's login is as large as its host's and holds nothing that grows when decoded, so it is charged four bytes per byte.
 
 #### Scenario: A split-screen guest
 - **WHEN** a client in play sends a `SubClientLogin` of 3 MB (a 512x512 skin with a cape, geometry and animations)

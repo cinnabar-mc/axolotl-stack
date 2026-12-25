@@ -71,7 +71,10 @@ pub const RAKNET_TOTAL_BYTES: usize = 128 * MIB;
 /// holds a login: its images are in base64 twice, so a 512x512 skin with a cape, 100 KB of
 /// geometry and eight animation frames takes 3.0 MB. A split-screen guest's
 /// `SubClientLogin` is as large and arrives during the host's play.
-pub const BATCH_BYTES: usize = 4 * MIB;
+///
+/// The skin of the largest login is 9/16 of it, so it also fits in a packet: a skin a player
+/// may join with is one it may change to.
+pub const BATCH_BYTES: usize = 7 * MIB / 2;
 /// Largest packet admitted, except `SubClientLogin`. The largest honest one is a skin
 /// change (1 MiB of pixels at 512x512); asking for every sub-chunk at render distance 32
 /// takes about 400 KiB.
@@ -114,6 +117,7 @@ const _: () = {
     // Semaphores count permits, one per byte, and hand them out by `u32`.
     assert!(SESSION_BURST_BYTES < u32::MAX as usize);
     assert!(SHARED_BURST_BYTES <= Semaphore::MAX_PERMITS);
+    assert!(BATCH_BYTES / 16 * 9 <= LARGEST_PACKET_BYTES);
     // A guest's login is never refused for its size.
     assert!(PACKET_BYTES + BATCH_BYTES * SUB_CLIENT_LOGIN_BYTES_PER_BYTE <= SESSION_BURST_BYTES);
     // The sizes the charge is worked out from. A protocol update that breaks one of these

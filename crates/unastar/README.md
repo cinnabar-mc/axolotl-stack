@@ -79,8 +79,8 @@ Queued packets are also bounded in bytes (`network/inbound.rs`,
 packet is decoded, its session is charged the most memory it can decode to (48 bytes per
 wire byte), and the charge is held until the game tick that applied it is over. A session
 has 4 MiB of its own and may take up to 96 MiB of the 256 MiB all sessions share. With RakNet's
-and jolyne's limits and what is kept of the login, that is at most about 117 MiB for a joined
-session, 19 MiB before its login is answered, and `max_players × 22 MiB + 424 MiB` for the
+and jolyne's limits and what is kept of the login, that is at most about 116 MiB for a joined
+session, 17 MiB before its login is answered, and `max_players × 21 MiB + 424 MiB` for the
 server. Outbound queues and what a handler allocates are not counted. The limits are constants,
 not settings.
 
@@ -88,7 +88,7 @@ A session whose queue is full or that has no room stops reading; it keeps sendin
 connected, so a slow tick delays players instead of disconnecting them. Two things no honest
 client does end the connection with a `Disconnect`: sending 512 packets more than 64 per 50 ms of
 real time (reason `Kicked`, "Too many packets."), and a packet over 2 MiB (reason `Badpacket`,
-"Packet too large."; a split-screen guest's login may be 4 MiB, like any batch). A client that keeps sending to a session that does not read is
+"Packet too large."; a split-screen guest's login may be 3.5 MiB, like any batch). A client that keeps sending to a session that does not read is
 dropped by RakNet at 2 MiB or 1,024 messages.
 
 `PlayerAuthInput` is rejected whole (the player stays where it was) when its

@@ -47,7 +47,7 @@ pub struct ConnectionOptions {
     /// not make the server hold much. The login itself is the largest batch
     /// of that stage. Its images are base64 twice (16/9 of their bytes): a
     /// 512x512 skin with a cape, 100 KB of geometry and eight animation
-    /// frames takes 3.0 MB, so the default is 4 MiB. Clients ignore it.
+    /// frames takes 3.0 MB. The default is 3.5 MiB. Clients ignore it.
     pub max_login_decompressed: usize,
     /// Policy for packet IDs valentine does not know.
     pub unknown_packets: UnknownPacketPolicy,
@@ -85,7 +85,7 @@ impl Default for ConnectionOptions {
     fn default() -> Self {
         Self {
             limits: BatchLimits::default(),
-            max_login_decompressed: 4 * 1024 * 1024,
+            max_login_decompressed: 7 * 512 * 1024,
             unknown_packets: UnknownPacketPolicy::Reject,
             custom_packets: PacketRegistry::default(),
             flush: FlushMode::Immediate,

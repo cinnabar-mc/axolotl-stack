@@ -12,7 +12,7 @@ A batch SHALL be `[0xFE when RakNet][algorithm byte once negotiated][(varuint le
 - **THEN** decoding fails with `ProtocolError::BatchTooLarge` (`DecompressionFailed` for a compressed payload) or `ProtocolError::TooManyPackets`, whether the payload was compressed, sent with the none marker, or sent before negotiation
 
 #### Scenario: Before the login is answered
-- **WHEN** a batch over `max_login_decompressed` (default 4 MiB) reaches a server connection that waits for `Login`, or that has verified it but not completed the encryption handshake
+- **WHEN** a batch over `max_login_decompressed` (default 3.5 MiB) reaches a server connection that waits for `Login`, or that has verified it but not completed the encryption handshake
 - **THEN** decoding fails, and the same batch is accepted after `LoginSuccess`
 
 #### Scenario: Oversized auth JSON

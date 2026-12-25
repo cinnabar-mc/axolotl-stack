@@ -201,7 +201,7 @@ Evidence: crates/jolyne/src/auth/openid.rs (`verify_client_data`), crates/jolyne
 Verifying a login SHALL take, besides the request, at most three bytes of memory per character of client data and 1 MiB. A JWT header over 4,096 characters MUST be refused undecoded. The client data's signature MUST be checked over the received text before its payload is decoded, and the payload MUST be parsed into jolyne's own types only. Of a legacy chain at most nine tokens may be kept.
 
 #### Scenario: JSON that grows when parsed
-- **WHEN** a login of 4 MiB holds nested arrays as registered claims or as a header's embedded key, a long text in the place of a number or an object, a struct written as an array, a text full of escapes or a deeply nested geometry, or its auth JSON holds nested arrays or small objects as the certificate or the token's claims
+- **WHEN** a login of 3.5 MiB holds nested arrays as registered claims or as a header's embedded key, a long text in the place of a number or an object, a struct written as an array, a text full of escapes or a deeply nested geometry, or its auth JSON holds nested arrays or small objects as the certificate or the token's claims
 - **THEN** its verification never holds more than the bound, whether the login is accepted or not
 
 #### Scenario: The largest honest skin

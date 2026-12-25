@@ -54,36 +54,37 @@ those of the login in `crates/jolyne/src/auth`.
 | Stage | One session | All sessions |
 | --- | --- | --- |
 | RakNet: fragments, reordering, unread, with what keeping them takes | 2 MiB | 128 MiB |
-| jolyne: decoding a batch: the message and a decrypted copy (0.7 each), and its buffer growing from 2 to 4 MiB | 7.5 MiB | |
-| jolyne: the batch while its packets are read | 4 MiB | |
+| jolyne: decoding a batch: the message and a decrypted copy (0.7 each), and its buffer growing from 2 to 3.5 MiB | 7 MiB | |
+| jolyne: the batch while its packets are read | 3.5 MiB | |
 | jolyne: early packets during the join, 1,024 of them | 1.2 MiB | |
-| Verifying the login: 3 bytes per character, and 1 MiB for its auth JSON | 13 MiB | |
+| Verifying the login: 3 bytes per character, and 1 MiB for its auth JSON | 11.5 MiB | |
 | Decoding a pack answer: 64 KiB × 48 | 3 MiB | |
-| The login's client data, kept while the player is connected; a second copy until it has spawned | 3 MiB each | |
-| The player's own list entry: images decoded (1.75), geometry written again (2.2) | 4.5 MiB | |
-| Sending that entry to the player itself: its packet encoded, then compressed, 4.5 each | 9 MiB | |
+| The login's client data, kept while the player is connected; a second copy until it has spawned | 2.7 MiB each | |
+| The player's own list entry: images decoded (1.5), geometry written again (2.2) | 4 MiB | |
+| Sending that entry to the player itself: its packet encoded, then compressed, 4 each | 8 MiB | |
 | Writing that geometry again: 512 KiB × 73 = 37 MiB, rounded up | | 40 MiB, one join at a time |
 | Decoded packets: a session's own reserve | 4 MiB | |
 | Decoded packets: from the shared pool | 96 MiB + 2 KiB | 256 MiB |
 
 What one connection holds at once, in MiB:
 
-- **Before the login is answered: 19** (RakNet 2 + batch 4 + verifying 13; in the encryption
-  handshake after it 2 + 7.5 + 1.2 + 3 = 13.7).
-- **While it joins: 19.7** (2 + 1.2 + client data 3 + list entry 4.5 + sending it 9), and nothing is
-  read meanwhile. Afterwards, waiting for the client, 18.2 (2 + 7.5 + 1.2 + 3 + the sent packet 4.5).
-- **Joined: 117** (2 + 7.5 + reserve 4 + pool 96 + client data 3 + list entry 4.5), and 3 more
+- **Before the login is answered: 17** (RakNet 2 + batch 3.5 + verifying 11.5; in the encryption
+  handshake after it 2 + 7 + 1.2 + 2.7 = 12.9).
+- **While it joins: 17.9** (2 + 1.2 + client data 2.7 + list entry 4 + sending it 8), and nothing is
+  read meanwhile. Afterwards, waiting for the client, 16.9 (2 + 7 + 1.2 + 2.7 + the sent packet 4).
+- **Joined: 115.7** (2 + 7 + reserve 4 + pool 96 + client data 2.7 + list entry 4), and 2.7 more
   until the tick loop has spawned the player.
 
-**All sessions: `max_players` × 22 MiB + 424 MiB**, so 864 MiB with the default 20 players. 22 is the
-most a connection holds outside the shared limits (7.5 + 4 + 3 + 3 + 4.5), 424 is 128 + 256 + 40,
+**All sessions: `max_players` × 21 MiB + 424 MiB**, so 844 MiB with the default 20 players. 21 is the
+most a connection holds outside the shared limits (7 + 4 + 2.7 + 2.7 + 4 = 20.4), 424 is 128 + 256 + 40,
 and the connection gate admits `max_players` connections, joining ones included. A connection that
 ended keeps its place until the tick loop has despawned its player, so the sum also holds while ticks
 stall and clients leave and return. The tick thread adds one packet at a time while it converts it (at
 most 96 MiB), or one player's geometry.
 
-Batches may be 4 MiB because a login may: a 512x512 skin with a cape, 100 KB of geometry and eight
-animation frames is 3.0 MB. A split-screen guest sends the same during its host's play
+Batches may be 3.5 MiB because a login may: a 512x512 skin with a cape, 100 KB of geometry and eight
+animation frames is 3.0 MB. Its skin is base64 twice there, so at most 1.97 MiB, and fits in a packet: a
+skin a player may join with is one it may change to. A split-screen guest sends the same during its host's play
 (`SubClientLogin`), so the limit does not change with the login. Any other packet may be 2 MiB. The
 guest's login is one byte string and is charged 4 bytes per byte instead of 48.
 
