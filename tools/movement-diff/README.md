@@ -42,7 +42,8 @@ Besides the hand-written situations the corpus holds:
 
 - probes that vary one thing at a time: `sr_*` (letting go of sneak), `ss_*` (sprint stops),
   `dt_*` (double-tap sprints), `sw_*` (sprinting into walls), `bed_drop_*` and `bedfit_*` (bed
-  bounces from 20 heights, measured for a fit), `sinx_*` and `sinh_*` (one sprint jump or walk
+  bounces from 20 heights, measured for a fit), `bedho_*` and `slimeho_*` (bounces held out of
+  that fit), `sinx_*` and `sinh_*` (one sprint jump or walk
   from rest, which shows a sine at full precision: `sinx_*` at angles where the Windows C
   runtime's sine is an ULP off the correctly rounded one, `sinh_*` at random yaws held out of the
   fit), `glide_p*` (glides at eleven pitches), `ceil_*` (a sneak let go under a top slab, the
@@ -53,6 +54,40 @@ Besides the hand-written situations the corpus holds:
   snow, so the same seed now gives another scenario);
 - mutation catchers (see "Harness validation"): `sprint_jump_yaw_*`, `step_lectern_slab`,
   `dive_90`, `slow_fall_tower`, `web_*`, `slime_web_jump`, `wall_slide_east`.
+
+### The measurement corpus
+
+[`corpus-measure.json`](corpus-measure.json) holds the scenarios that answer one question each about
+BDS: which move vector it reads and when it sprints, tall and side-by-side bubble columns, swimmers
+holding jump or sneak, currents beside dry cells, the surface, falls onto springy blocks, crawling.
+[`measure_corpus.py`](measure_corpus.py) writes it; the answers are in
+[docs/research/player-movement-measurements-bds-1.26.51.md](../../docs/research/player-movement-measurements-bds-1.26.51.md).
+Its traces are `crates/bds-sweep/testdata/bds-1.26.51-movement-measure.json` and a second session's
+digests `…-movement-measure-checks.json`; `crates/bds-sweep/tests/movement_measure.rs` checks that
+both sessions agree. unastar is not held to these scenarios: one it should match moves to
+`corpus.json` with its trace. To play it, pass
+`--corpus tools/movement-diff/corpus-measure.json` to `bds_run.py`, with `--no-regeneration` for the
+falls, and with `--offset=-5,-5,-4` for the fast launches (`column_launch_*`,
+`fall_slime_under_water_*`), where BDS would otherwise take the reported height. Play bubble columns
+that fill different cells in different sessions: the client is not told when a column's water goes,
+and the setup check then sees it still there. [`report-measure.md`](report-measure.md) is
+`compare.py`'s table for this corpus.
+
+It uses scenario fields the main corpus does not need, all optional:
+
+- `top`: the highest block of the area, up to 200 (120 without it); every setup of the run then
+  clears that high;
+- `settle`: inputs to wait for the blocks (20 without it; a column 40 tall needs more);
+- `flags`: where the input flags come from: `simulation`, `keys` (starts and stops with the keys) or
+  `held` (the keys, but no sprint claimed); without it the run's `--flag-source`;
+- `analog` and `raw` on an input segment: the analog and raw move vectors as `[strafe, forward]`,
+  when they differ from the move vector;
+- `press` on an event: input flags added to the next input (`startcrawling`);
+- the effect `absorption`, which takes a fall's damage and shows all of it.
+
+A trace then also carries `harm` (the hurt event, health and absorption) and `poses` (the box's
+height and the sneaking, sprinting, swimming, crawling and gliding flags BDS sent), each by the
+input it changed with and with the state at the start as input 0.
 
 ## Traces
 
@@ -274,8 +309,10 @@ record; `report.md` is the comparison as it was when all four implementations la
 A known gap may not reach a player. `a_player_moving_as_bds_did_is_never_corrected` replays every
 BDS trace, the gaps included, through the server's judge (`movement::authority`), as a client that
 reports exactly BDS's positions, and fails on any correction. Movement the simulation gets too
-far wrong, or that no committed trace shows, is marked `Changes::unconfirmed`, with the range of
+far wrong, or whose rule it does not follow yet, is marked `Changes::unconfirmed`, with the range of
 heights and velocities the rules in question allow: the server's copy follows its client inside it.
 Every such range needs a test with a client that lies for 400 inputs
-(`crates/unastar-rules/src/movement/tests.rs`). `only_surfacing_swims_are_unconfirmed` keeps that to the scenarios that
-need it.
+(`crates/unastar-rules/src/movement/tests.rs`). `only_swimmers_at_the_surface_are_unconfirmed` keeps that
+to the scenarios that need it. `a_player_moving_as_bds_measured_is_corrected_only_where_listed` does the
+same for the measured scenarios, also those the simulation is known to get wrong, and names the ones it
+still corrects by the rule that is missing.

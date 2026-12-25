@@ -21,12 +21,16 @@
 use anyhow::{Context, Result, bail, ensure};
 use bds_sweep::capture::{self, Direction};
 use bds_sweep::scenario::{
-    BlockSpec, Corpus, DenseVelocities, DenseVelocity, Exact, HarnessCheck, HarnessRun,
-    HarnessRuns, Implementation, Scenario, ScenarioRun, ScenarioTrace, TickState, Traces, simulate,
+    BlockSpec, Corpus, DenseVelocities, DenseVelocity, Exact, Harm, HarnessCheck, HarnessRun,
+    HarnessRuns, Implementation, PoseState, Scenario, ScenarioRun, ScenarioTrace, TickState,
+    Traces, simulate,
 };
 use bds_sweep::validation::{RunValidation, validate};
 use clap::{Parser, Subcommand};
-use jolyne::valentine::{EnumsPlayerPositionModeComponentPositionMode, McpePacketData};
+use jolyne::valentine::{
+    DataItemEntryPayload, EnumsActorEvent, EnumsPlayerPositionModeComponentPositionMode,
+    McpePacketData, actor_flags,
+};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
@@ -204,6 +208,8 @@ fn main() -> Result<()> {
                     .iter()
                     .map(|(name, trace)| (name.clone(), trace.velocities()))
                     .collect(),
+                harm: observed(&run, |trace| &trace.harm),
+                poses: observed(&run, |trace| &trace.poses),
                 differs: BTreeMap::new(),
             });
             std::fs::write(&into, bds_sweep::json::to_fixture_string(&checks, 4)?)
@@ -375,6 +381,45 @@ fn main() -> Result<()> {
     }
 }
 
+/// The scenarios for which `pick` (harm or poses) holds anything.
+fn observed<T: Clone>(
+    run: &Traces,
+    pick: impl Fn(&ScenarioTrace) -> &BTreeMap<u32, T>,
+) -> BTreeMap<String, BTreeMap<u32, T>> {
+    run.scenarios
+        .iter()
+        .filter(|(_, trace)| !pick(trace).is_empty())
+        .map(|(name, trace)| (name.clone(), pick(trace).clone()))
+        .collect()
+}
+
+/// The changes of `states` during the inputs `first..=last`, numbered from
+/// 1, with the state before them as number 0; empty when that is the default
+/// and nothing changed.
+fn changes<T: Copy + Default + PartialEq>(
+    states: &BTreeMap<u64, T>,
+    first: u64,
+    last: u64,
+) -> Result<BTreeMap<u32, T>> {
+    let before = states
+        .range(..first)
+        .next_back()
+        .map(|(_, state)| *state)
+        .unwrap_or_default();
+    let mut out = BTreeMap::from([(0, before)]);
+    let mut now = before;
+    for (tick, state) in states.range(first..=last) {
+        if *state != now {
+            out.insert(u32::try_from(tick - first + 1)?, *state);
+            now = *state;
+        }
+    }
+    if out.len() == 1 && before == T::default() {
+        out.clear();
+    }
+    Ok(out)
+}
+
 /// The velocity after each input, merged from shifted runs.
 fn dense_velocities(base: &Traces, shifted: &Traces) -> DenseVelocities {
     let mut out = DenseVelocities::default();
@@ -480,6 +525,11 @@ fn write(path: &Path, traces: &Traces) -> Result<()> {
         .with_context(|| format!("writing {}", path.display()))
 }
 
+/// The actor data keys of the flag words and the box's height.
+const FLAGS: u32 = 0;
+const FLAGS_2: u32 = 92;
+const HEIGHT: u32 = 54;
+
 /// What BDS said about the subject after one input.
 #[derive(Debug, Default)]
 struct Observed {
@@ -495,6 +545,14 @@ fn extract(corpus: &Corpus, run: &Path) -> Result<(Traces, RunValidation)> {
     let mut by_tick: BTreeMap<u64, Observed> = BTreeMap::new();
     let mut motions: BTreeMap<u64, [f32; 3]> = BTreeMap::new();
     let mut speeds: Vec<(u64, f32)> = Vec::new();
+    // The harm and pose after each input BDS stamped a change with. A hurt
+    // event carries no tick: it goes with the health update after it.
+    let mut harms: BTreeMap<u64, Harm> = BTreeMap::new();
+    let mut harm = Harm::default();
+    let mut poses: BTreeMap<u64, PoseState> = BTreeMap::new();
+    let mut pose = PoseState::default();
+    // The position each input reported, to see whether BDS took it.
+    let mut reported: BTreeMap<u64, [f32; 3]> = BTreeMap::new();
     for record in capture::records(&run.join("viewer").join("packets.jsonl"))? {
         if record.dir != Direction::S2c || !record.is("MovePlayer") {
             continue;
@@ -526,12 +584,20 @@ fn extract(corpus: &Corpus, run: &Path) -> Result<(Traces, RunValidation)> {
     let mut validation = validate(corpus, &runs, &subject, &relays)?;
     for record in subject {
         if record.dir != Direction::S2c {
+            if record.is("PlayerAuthInput")
+                && let McpePacketData::PlayerAuthInputPacket(packet) = record.decode()?
+            {
+                let at = &packet.position;
+                reported.insert(packet.client_tick.inputtick, [at.x, at.y, at.z]);
+            }
             continue;
         }
         let wanted = [
             "CorrectPlayerMovePrediction",
             "SetActorMotion",
             "UpdateAttributes",
+            "SetActorData",
+            "ActorEvent",
         ];
         if !wanted.iter().any(|name| record.is(name)) {
             continue;
@@ -557,11 +623,51 @@ fn extract(corpus: &Corpus, run: &Path) -> Result<(Traces, RunValidation)> {
             McpePacketData::UpdateAttributesPacket(packet)
                 if packet.target_runtime_id.actor_runtime_id == runtime_id =>
             {
+                let mut hurts = false;
                 for attribute in &packet.attribute_list {
                     if attribute.name == "minecraft:movement" {
                         speeds.push((packet.tick.inputtick, attribute.current_value));
+                    } else if attribute.name == "minecraft:health" {
+                        harm.health = attribute.current_value;
+                        hurts = true;
+                    } else if attribute.name == "minecraft:absorption" {
+                        harm.absorption = attribute.current_value;
+                        hurts = true;
                     }
                 }
+                if hurts {
+                    harms.insert(packet.tick.inputtick, harm);
+                    harm.hurt = None;
+                }
+            }
+            McpePacketData::ActorEventPacket(packet)
+                if packet.target_runtime_id.actor_runtime_id == runtime_id
+                    && packet.event_id == EnumsActorEvent::Hurt =>
+            {
+                harm.hurt = Some(packet.data);
+            }
+            McpePacketData::SetActorDataPacket(packet)
+                if packet.target_runtime_id.actor_runtime_id == runtime_id =>
+            {
+                for row in &packet.actor_data.data {
+                    let bit = |flags: i64, flag: u32| (flags as u64 >> (flag % 64)) & 1 == 1;
+                    match (row.id, &row.payload) {
+                        (FLAGS, DataItemEntryPayload::DataItemInt64Payload(flags)) => {
+                            pose.sneaking = bit(flags.value, actor_flags::SNEAKING);
+                            pose.sprinting = bit(flags.value, actor_flags::SPRINTING);
+                            pose.swimming = bit(flags.value, actor_flags::SWIMMING);
+                            pose.gliding = bit(flags.value, actor_flags::GLIDING);
+                        }
+                        (FLAGS_2, DataItemEntryPayload::DataItemInt64Payload(flags)) => {
+                            pose.crawling = bit(flags.value, actor_flags::CRAWLING);
+                        }
+                        (HEIGHT, DataItemEntryPayload::DataItemFloatPayload(height)) => {
+                            pose.height = height.value;
+                        }
+                        _ => {}
+                    }
+                }
+                poses.insert(packet.tick.inputtick, pose);
             }
             _ => {}
         }
@@ -624,6 +730,34 @@ fn extract(corpus: &Corpus, run: &Path) -> Result<(Traces, RunValidation)> {
             .filter(|(tick, _)| (first..=last).contains(tick))
             .map(|(_, speed)| Exact([*speed]))
             .collect();
+        trace.harm = changes(&harms, first, last)?;
+        if trace.harm.len() == 1 {
+            // Only what an earlier scenario left.
+            trace.harm.clear();
+        }
+        trace.poses = changes(&poses, first, last)?;
+        // BDS takes a reported height, or x and z together, within 0.1 of
+        // its copy, however far the rest is off: a copy that came that close
+        // is the client's from there on, not BDS's simulation. The first
+        // input may go out before the start teleport arrives, from the lobby.
+        let taken = trace.ticks.iter().skip(1).find(|state| {
+            let Some(claim) = reported.get(&(first + u64::from(state.tick) - 1)) else {
+                return false;
+            };
+            let same = |axis: usize| claim[axis].to_bits() == state.position.0[axis].to_bits();
+            same(1) || (same(0) && same(2))
+        });
+        if let Some(state) = taken {
+            let tick = state.tick;
+            validation
+                .scenarios
+                .entry(played.name.clone())
+                .or_default()
+                .inputs
+                .push(format!(
+                    "tick {tick}: BDS took the reported position; play it with another --offset"
+                ));
+        }
         // A knockback must reach BDS's copy when and as the corpus says: a
         // command that ran an input early or late moves everything after it.
         let expected: BTreeMap<u32, [u32; 3]> = (1..=scenario.ticks())
