@@ -11,7 +11,8 @@ bitflags! {
     /// Using bitflags instead of marker components avoids archetype thrashing.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
     pub struct ChunkFlags: u8 {
-        /// Chunk is within simulation distance of at least one player.
+        /// Chunk is within simulation distance of at least one player, or in
+        /// a ticking area.
         /// Receives random ticks and entity updates.
         const TICKING = 1 << 0;
 
@@ -25,7 +26,8 @@ bitflags! {
 
         /// Freshly generated and not yet populated with mobs: natural
         /// spawning runs its world-generation pass the first tick the chunk
-        /// is ticking, then clears the flag (`entity::spawning`).
+        /// is ticking (in a ticking area, once a player is near enough for
+        /// a mob to spawn), then clears the flag (`entity::spawning`).
         const NEEDS_POPULATION = 1 << 3;
 
         /// The generator made the chunk and nothing changed or saved it
