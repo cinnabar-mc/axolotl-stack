@@ -132,7 +132,7 @@ Host imports SHALL be generated as trappable, so a host call can return an error
 Evidence: crates/unastar/src/plugin/manager.rs (`wit_bindings` with `imports: { default: trappable }`, `player_entity`, test `unknown_player_handle_is_an_error_not_a_panic`), docs/guides/plugins.md
 
 ### Requirement: Guest mutations are queued as plugin actions
-Host imports that change game state (`set-block`, and the player methods `send-message`, `teleport`, `give-item`, `kick`, `show-form`, `close-forms`) SHALL NOT mutate the ECS during the guest call; each MUST append a `PluginAction` to the store and the host MUST move those actions into the ECS `ActionQueue` after a call that succeeds, where the server's plugin action system applies them; a kick counts from then on, and forms open and close then. The actions of a call that fails or traps MUST be discarded. Guests MUST NOT receive mutable ECS references.
+Host imports that change game state (`set-block`, and the player methods `send-message`, `teleport`, `give-item`, `kick`) SHALL NOT mutate the ECS during the guest call; each MUST append a `PluginAction` to the store and the host MUST move those actions into the ECS `ActionQueue` after a call that succeeds, where the server's plugin action system applies them; a kick counts from then on. The actions of a call that fails or traps MUST be discarded. Guests MUST NOT receive mutable ECS references.
 
 #### Scenario: Teleport from a chat callback
 - **WHEN** a plugin calls `player.teleport(pos)` inside `on-player-chat`
@@ -144,8 +144,21 @@ Host imports that change game state (`set-block`, and the player methods `send-m
 
 Evidence: crates/unastar/src/plugin/manager.rs (`HostPlayer` and `host::Host` impls, `tick`, `dispatch_event`, test `trapped_call_actions_are_discarded`), crates/unastar/src/server/game/plugins.rs (`queue_actions`, `process_plugin_actions`), crates/unastar/src/server/game/privilege_tests.rs (`an_operator_a_plugin_kicks_runs_nothing_more`), crates/unastar/src/server/game/blocks.rs (test `plugin_given_block_echo_can_be_placed_and_consumed`)
 
-### Requirement: Plugins show forms and hear checked answers
-`player.show-form(form)` SHALL take the JSON of a Bedrock form (`form`, `modal` or `custom_form`, at most 32 KiB) and return the form's id, unique across plugins, or an error that says what is wrong with it. The host MUST call `on-form-response` exactly once for a form while its player is online, on the plugin that showed it and on no other, with the answer's JSON or with none when the form was closed. An answer MUST reach the plugin only when it answers that form: a button it has, a value inside a slider, one of its options, a text of at most 4,096 characters, one value for each line; any other answer counts as closed. A player SHALL have at most 8 forms open; one more closes the oldest. `player.close-forms()` closes every form the player has open, of all plugins.
+### Requirement: Plugins show forms
+`player.show-form(form)` SHALL take the JSON of a Bedrock form (`form`, `modal` or `custom_form`, at most 32 KiB) and return the form's id, unique across plugins, or an error that says what is wrong with it. The form is shown after the call, if the call succeeds. A player SHALL have at most 8 forms open; one more closes the oldest. `player.close-forms()` closes every form the player has open, of all plugins.
+
+#### Scenario: A client that never answers
+- **WHEN** a ninth form is shown to a player that answered none
+- **THEN** the ninth is sent and the plugin of the first is told that it was closed
+
+#### Scenario: A form no client could answer
+- **WHEN** `show-form` is called with text that is not one of the three kinds of form
+- **THEN** it returns an error and the player is sent nothing
+
+Evidence: crates/unastar/src/server/game/forms.rs, crates/unastar/src/server/game/forms/tests.rs, crates/unastar/src/plugin/manager.rs (`show_form`)
+
+### Requirement: Form answers are checked
+The host MUST call `on-form-response` exactly once for a form while its player is online, on the plugin that showed it and no other, with the answer's JSON, or with none when the form was closed. An answer MUST reach the plugin only when it answers that form: a button it has, a number inside a slider, one of its options, a text of at most 4,096 characters, one value for each line. Any other answer counts as closed.
 
 #### Scenario: A button the form does not have
 - **WHEN** a client answers a form of two buttons with `2`
@@ -159,7 +172,7 @@ Evidence: crates/unastar/src/plugin/manager.rs (`HostPlayer` and `host::Host` im
 - **WHEN** plugins A and B both subscribe to `form_response` and a form of A is answered
 - **THEN** A's `on-form-response` is called with the form's id and B's is not
 
-Evidence: crates/unastar/src/server/game/forms.rs, crates/unastar/src/server/game/forms/tests.rs, crates/unastar/src/plugin/manager.rs (`show_form`, `is_delivered_to`, test `an_answered_form_reaches_only_the_plugin_that_showed_it`), docs/decisions/0145-show-forms-as-the-clients-json-and-check-the-answers.md
+Evidence: crates/unastar/src/server/game/forms.rs, crates/unastar/src/server/game/forms/tests.rs, crates/unastar/src/plugin/manager.rs (`is_delivered_to`, test `an_answered_form_reaches_only_the_plugin_that_showed_it`), docs/decisions/0145-show-forms-as-the-clients-json-and-check-the-answers.md
 
 ### Requirement: Manifest memory limit
 Each plugin store SHALL cap every linear memory at the manifest's `limits.max_memory` bytes (default 67108864), enforced both at memory creation and at growth; exceeding the cap MUST trap rather than fail silently.

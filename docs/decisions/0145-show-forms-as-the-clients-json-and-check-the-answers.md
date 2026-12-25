@@ -44,4 +44,4 @@ format and skip every check.
 
 ### Confirmation
 
-`openspec/specs/plugin-host/spec.md` ("Plugins show forms and hear checked answers") and its tests.
+`openspec/specs/plugin-host/spec.md` ("Plugins show forms", "Form answers are checked") and its tests.
