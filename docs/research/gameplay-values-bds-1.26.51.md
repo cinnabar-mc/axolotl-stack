@@ -92,7 +92,10 @@ after as the control. `tools/bds-sweep/sight_fit.py` looks for the eye height th
 - **`track_target` changes nothing here.** The silverfish and the wither skeleton, whose goals set it, do
   not hit what they cannot see. Ours lets every such goal hit unseen targets.
 - **A crawling or swimming player counts with its low eye.** Under a ceiling that starts at its head it is
-  hit in every spell, by all three. Ours uses the standing eye and does not hit it.
+  hit in every spell by the zombie, the silverfish and the wither skeleton. A zombie moved from 0.7 to
+  1.25 blocks away hit a crawling player in 24 of 24 spells; from the nearest spot the ceiling cuts every
+  line to an eye above about 0.38. A swimming one was hit in 18 of 24, the misses spread over all
+  distances, for a reason not found. Ours uses the standing eye, 1.62, and does not hit either.
 - **A mob in the cell of a block at its feet** (a pane, bars, a fence or a gate) sometimes does not attack
   at all for a while (12 of 36 spells of the zombie, none of 15 one cell further back). It keeps its
   target; the likely reason is that it finds no path out of that cell. Not a matter of sight.
