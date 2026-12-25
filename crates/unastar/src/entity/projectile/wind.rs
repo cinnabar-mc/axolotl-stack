@@ -43,7 +43,7 @@ use crate::entity::mob::MobKind;
 use crate::entity::mob::attributes::worn_knockback_resistance;
 use crate::entity::mob::components::explode::{Explode, ExplodeConfig, ExplosionLook};
 use crate::entity::mob::constants::RANGED_SPREAD_SCALE;
-use crate::entity::mob::net::network::{announce, record_spawn_state};
+use crate::entity::mob::net::network::record_spawn_state;
 use crate::entity::mob::net::sound::{level_event, move_synced_sounds, play_level_sound};
 use crate::entity::mob::state::Dead;
 use crate::entity::player_life::authority::{MotionTable, PlayerMotion, WorldTerrain};
@@ -130,7 +130,6 @@ pub(super) fn burst(world: &mut World, projectile: Entity, owner: Option<Entity>
         .get::<Velocity>(projectile)
         .map_or(DVec3::ZERO, |v| v.0.normalize_or_zero());
     let centre = at - flight * BACK_OFF;
-    announce(world, projectile);
     let doer = super::doer(world, projectile);
     go_off(world, &config, (projectile, owner, doer), (at, centre));
 }

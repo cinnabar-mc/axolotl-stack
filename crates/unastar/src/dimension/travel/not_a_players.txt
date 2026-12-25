@@ -308,6 +308,7 @@ MovingIn
 NameableConfig
 NapGoal
 NearestAttackableTargetGoal
+Newborn
 NextAmbientName
 NextBeat
 NextLook

@@ -22,7 +22,7 @@ use crate::entity::mob::constants::{
     THROWN_EGG_ITEMS,
 };
 use crate::entity::mob::events::held_item;
-use crate::entity::mob::net::sound::play_level_sound;
+use crate::entity::mob::net::sound::queue_synced_sound;
 use crate::entity::mob::persistence::Exchanged;
 use crate::entity::mob::{MobSpawnError, SpawnCause, spawn_mob};
 use crate::entity::systems::physics::move_aabb;
@@ -607,10 +607,11 @@ fn launch_named(
     Ok(projectile)
 }
 
-/// The sound of `thrower`, with its eyes at `eye` and turned to `yaw`, throwing.
-pub(super) fn hear_throw(world: &World, thrower: Entity, eye: DVec3, yaw: f32) {
+/// The sound of `thrower`, with its eyes at `eye` and turned to `yaw`, throwing:
+/// heard with what it threw, a tick later.
+pub(super) fn hear_throw(world: &mut World, thrower: Entity, eye: DVec3, yaw: f32) {
     let (sin, cos) = f64::from(yaw).to_radians().sin_cos();
     let ahead = DVec3::new(-sin, 0.0, cos) * THROW_SOUND_AHEAD;
     let at = eye - DVec3::Y * THROW_SOUND_EYE_DROP + ahead;
-    play_level_sound(world, Some(thrower), at, THROW_SOUND, -1);
+    queue_synced_sound(world, Some(thrower), at, THROW_SOUND, -1);
 }

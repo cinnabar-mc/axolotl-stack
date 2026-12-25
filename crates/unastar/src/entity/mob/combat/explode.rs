@@ -13,13 +13,13 @@ use jolyne::valentine::actor_data_i_ds as ids;
 use jolyne::valentine::actor_flags;
 use unastar_data::actor_identifiers::ActorType;
 
+use crate::entity::births::Newborn;
 use crate::entity::components::{PhysicsBody, Player, Position};
 use crate::entity::definition::components::RawCollisionBox;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::MobKind;
 use crate::entity::mob::ai::set_flag;
 use crate::entity::mob::components::explode::{Explode, Fuse};
-use crate::entity::mob::net::network::MobNetState;
 use crate::entity::mob::state::Dead;
 use crate::entity::projectile::{ProjectileFlight, doer};
 use crate::server::game::explosion::{
@@ -28,28 +28,20 @@ use crate::server::game::explosion::{
 };
 use crate::server::game::nature::zones::Doer;
 
-/// A lit fuse's actor, whether it is dead, and its spawn-tick state.
-type FuseQuery = (
-    Entity,
-    &'static Fuse,
-    Has<Dead>,
-    Option<&'static MobNetState>,
-);
+/// A lit fuse's actor and whether it is dead.
+type FuseQuery = (Entity, &'static Fuse, Has<Dead>);
 
 /// System (exclusive, `EntityLogicSet`): burn the lit fuses down and
 /// explode the actors whose fuse ran out.
 pub fn tick_fuses(
     world: &mut World,
-    fuses: &mut QueryState<FuseQuery, With<MobKind>>,
+    fuses: &mut QueryState<FuseQuery, (With<MobKind>, Without<Newborn>)>,
     mut burning: Local<Vec<(Entity, Fuse, bool)>>,
 ) {
     burning.extend(
         fuses
             .iter(world)
-            // An actor spawned this tick (its spawn sync not sent yet) has
-            // no tick of its own until the next.
-            .filter(|(_, _, _, net)| !net.is_some_and(MobNetState::in_spawn_tick))
-            .map(|(entity, fuse, dead, _)| (entity, *fuse, dead)),
+            .map(|(entity, fuse, dead)| (entity, *fuse, dead)),
     );
     for (entity, fuse, dead) in burning.drain(..) {
         let Ok(mut actor) = world.get_entity_mut(entity) else {

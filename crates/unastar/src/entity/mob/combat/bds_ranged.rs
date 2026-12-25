@@ -421,12 +421,10 @@ fn the_first_shot_starts_and_sounds_like_bds() {
             (quantise(heading_pitch), quantise(heading_yaw)),
             "{run_name} {key}: rotation"
         );
-        // Sounds: those of the shot batch and the next (unastar sends the
-        // synchronised `disappeared` a batch later; see the quirks).
+        // The sounds of the batch that shows the arrow.
         let ours: Vec<&(String, String, DVec3)> = seen[index]
             .sounds
             .iter()
-            .chain(seen[index + 1].sounds.iter())
             .filter(|(name, _, _)| ["disappeared", "undefined", "bow"].contains(&name.as_str()))
             .collect();
         let wanted = bds["sounds"].as_array().unwrap();

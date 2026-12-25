@@ -111,7 +111,13 @@ pub fn split(world: &mut World, mob: Entity) -> Result<Vec<Entity>, SplitError> 
     for _ in 0..count {
         let child = spawn_mob(world, &kind.identifier, at, yaw, SpawnCause::Born)?;
         if let Some(eyes) = crate::entity::mob::life::anger::head(world, child) {
-            crate::entity::mob::net::sound::play_level_sound(world, Some(child), eyes, "born", -1);
+            crate::entity::mob::net::sound::queue_synced_sound(
+                world,
+                Some(child),
+                eyes,
+                "born",
+                -1,
+            );
         }
         if let Some(name) = &name {
             name_mob(world, child, name, None);

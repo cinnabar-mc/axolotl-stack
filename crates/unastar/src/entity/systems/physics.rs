@@ -992,7 +992,11 @@ pub fn tick_physics(
             Has<Swimming>,
             Option<&mut BlockContact>,
         ),
-        (Without<Riding>, Without<Vehicle>),
+        (
+            Without<Riding>,
+            Without<Vehicle>,
+            Without<crate::entity::births::Newborn>,
+        ),
     >,
 ) {
     for (

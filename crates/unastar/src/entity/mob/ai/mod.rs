@@ -4,10 +4,11 @@
 //! [`tick_mob_ai`] runs every server tick in the physics set, after the
 //! definition barrier and [`super::derive_mob_state`] and before
 //! `tick_physics`. For every living mob it (re)builds the goal composition
-//! when the definition changed, ticks the goal selector, follows the current
-//! path, runs the move and look controls, and turns the result into body
+//! when the definition changed, follows the current path, ticks the goal
+//! selector, runs the move and look controls, and turns the result into body
 //! yaw, head yaw and velocity (acceleration and jumps) that the physics step
-//! then integrates. [`push_mobs`] then pushes nearby pushable mobs apart.
+//! then integrates. [`push_mobs`] then pushes nearby pushable mobs apart. The
+//! mobs that move by hops think after `tick_physics` ([`tick_hopper_ai`]).
 
 pub(crate) mod admire;
 mod aquatic_charge;
@@ -116,6 +117,7 @@ pub use self::vex::tick_charge_hits;
 pub(crate) use self::wither::SkullShot;
 
 use bevy_ecs::prelude::*;
+use bevy_ecs::query::QueryFilter;
 use glam::DVec3;
 use jolyne::valentine::actor_flags;
 use jolyne::valentine::types::EnumsActorEvent;
@@ -145,6 +147,7 @@ use super::mounts::steer::Driven;
 use super::state::{AttackTarget, Dead, InLove, MateRequest, Persistent};
 use crate::ecs::TickCounter;
 use crate::entity::EntityRandom;
+use crate::entity::births::Newborn;
 use crate::entity::components::{
     ActiveEffect, DroppedItem, EffectType, OnGround, PhysicsBody, Player, Position, Rotation,
     Velocity,
@@ -368,17 +371,47 @@ type ViewQuery = (
     Has<Dead>,
 );
 
-/// System: run every mob's AI for this tick.
-#[allow(clippy::type_complexity)]
+/// Mobs that think before they move.
+type Movers = (With<MobKind>, Without<HopMovementConfig>, Without<Newborn>);
+/// Mobs that think after they moved (`hop`).
+type Hoppers = (With<MobKind>, With<HopMovementConfig>, Without<Newborn>);
+
+/// The players and the items a mob may notice.
+type PlayerViews = QueryState<(Entity, &'static Position, &'static Rotation), With<Player>>;
+type ItemViews = QueryState<(Entity, &'static Position), With<DroppedItem>>;
+
+/// System: run the AI of every mob but the hoppers for this tick.
 pub fn tick_mob_ai(
     world: &mut World,
-    brains: &mut QueryState<BrainQuery, With<MobKind>>,
+    brains: &mut QueryState<BrainQuery, Movers>,
     views: &mut QueryState<ViewQuery, With<MobKind>>,
-    players: &mut QueryState<(Entity, &Position, &Rotation), With<Player>>,
-    items: &mut QueryState<(Entity, &Position), With<DroppedItem>>,
+    players: &mut PlayerViews,
+    items: &mut ItemViews,
     mut scratch: Local<AiScratch>,
 ) {
-    let scratch = &mut *scratch;
+    run_ai(world, brains, views, players, items, &mut scratch);
+}
+
+/// System (after `tick_physics`): run the AI of the mobs that move by hops.
+pub fn tick_hopper_ai(
+    world: &mut World,
+    brains: &mut QueryState<BrainQuery, Hoppers>,
+    views: &mut QueryState<ViewQuery, With<MobKind>>,
+    players: &mut PlayerViews,
+    items: &mut ItemViews,
+    mut scratch: Local<AiScratch>,
+) {
+    run_ai(world, brains, views, players, items, &mut scratch);
+}
+
+fn run_ai<F: QueryFilter>(
+    world: &mut World,
+    brains: &mut QueryState<BrainQuery, F>,
+    views: &mut QueryState<ViewQuery, With<MobKind>>,
+    players: &mut PlayerViews,
+    items: &mut ItemViews,
+    scratch: &mut AiScratch,
+) {
     scratch.mobs.clear();
     scratch
         .mobs
@@ -811,6 +844,28 @@ fn think(
             effects,
         });
     }
+    // The path is followed before the goals think: one a goal finds in this
+    // tick takes its first step in the next, while a leap acts at once and a
+    // goal that stops the mob stops it now (BDS 1.26.51: creepers, spiders and
+    // cave spiders at rest took their first step a tick after their target,
+    // spiders leapt with it, and a creeper stood still in the tick it lit).
+    let paths = vex.is_none()
+        && !kind.0.native.squid
+        && !mob.contains::<GlideMovement>()
+        && !mob.contains::<FloatNavigation>();
+    if paths {
+        let door_hold = ctx.nav.current().is_some_and(|(index, path)| {
+            break_door::held_by_breakable_door(
+                world,
+                entity,
+                table,
+                path,
+                index,
+                Aabb::from_feet(feet, physics.width, physics.height),
+            )
+        });
+        ctx.nav.tick(&ctx.body, ctx.movement, door_hold);
+    }
     ctx.check_unheld_target();
     ctx.count_group();
     selector.tick(&mut ctx);
@@ -902,7 +957,6 @@ fn think(
     if let Some(hop) = mob.get::<HopMovementConfig>() {
         // Its control turns, waits and jumps, along a path if a goal follows
         // one. A slime class jumps higher the bigger it is.
-        nav.tick(&body, movement, false);
         if let Some(wanted) = movement.wanted {
             states.hop.follow(feet, wanted, movement.speed_multiplier);
         }
@@ -995,17 +1049,6 @@ fn think(
         });
     }
 
-    let door_hold = nav.current().is_some_and(|(index, path)| {
-        break_door::held_by_breakable_door(
-            world,
-            entity,
-            table,
-            path,
-            index,
-            Aabb::from_feet(feet, physics.width, physics.height),
-        )
-    });
-    nav.tick(&body, movement, door_hold);
     movement.swim |= afloat;
     if let Some(&navigation) = mob.get::<AirNavigation>() {
         // A flyer has its own control (`flight`).
@@ -1763,6 +1806,7 @@ pub fn push_mobs(
             Without<Vehicle>,
             Without<ArmorStand>,
             Without<Cushion>,
+            Without<Newborn>,
         ),
     >,
     players: Query<&Position, (With<Player>, Without<Riding>)>,

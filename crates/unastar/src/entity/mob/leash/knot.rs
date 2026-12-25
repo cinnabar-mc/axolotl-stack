@@ -220,7 +220,10 @@ pub(crate) fn add_actor_packet(
 /// knot): keep every knot spawned on the clients in its send range.
 pub fn sync_knot_viewers(
     sessions: Query<(Entity, &PlayerSession, Option<&Position>)>,
-    mut knots: Query<(&RuntimeId, &Position, &EntityMetadata, &mut ActorViewers), With<LeashKnot>>,
+    mut knots: Query<
+        (&RuntimeId, &Position, &EntityMetadata, &mut ActorViewers),
+        (With<LeashKnot>, Without<crate::entity::births::Newborn>),
+    >,
 ) {
     if knots.is_empty() {
         return;

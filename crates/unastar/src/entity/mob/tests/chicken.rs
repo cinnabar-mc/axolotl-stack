@@ -545,7 +545,11 @@ fn thrown_egg_follows_its_arc_breaks_on_the_floor_and_uses_one_egg() {
             .count,
         2
     );
-    let egg = the_egg(world).expect("an egg in flight");
+    let egg = the_egg(world).expect("an egg in the air");
+    assert_eq!(world.get::<Position>(egg).unwrap().0, eye, "not flown yet");
+    // It is announced, and flies its first tick, in the next.
+    h.server.tick();
+    let world = h.server.ecs.world_mut();
     assert_eq!(climate(world, egg), "cold");
     let packets = drain(&mut h.rx);
     assert!(packets.iter().any(|p| matches!(p,
@@ -564,7 +568,7 @@ fn thrown_egg_follows_its_arc_breaks_on_the_floor_and_uses_one_egg() {
     assert!(flags.get(actor_flags::INVISIBLE).unwrap());
     assert_eq!(add.synched_properties.int_entries_list[0].data, 2);
     // The AddActor shows the egg as launched (at the eye, with its launch
-    // velocity, head yaw 0) although it has flown one tick when it is sent.
+    // velocity, head yaw 0), before its first move.
     let wire = |v: &jolyne::valentine::types::Vec3| {
         DVec3::new(f64::from(v.x), f64::from(v.y), f64::from(v.z))
     };
@@ -610,6 +614,8 @@ fn thrown_egg_follows_its_arc_breaks_on_the_floor_and_uses_one_egg() {
     // It broke on the tick its next move would have crossed the floor top.
     assert!(expected.y > f64::from(FLOOR + 1));
     assert!(expected.y + velocity.y <= f64::from(FLOOR + 1) + 1e-9);
+    // Its removal follows a tick later.
+    h.server.tick();
     let packets = drain(&mut h.rx);
     let blue_egg = h
         .server

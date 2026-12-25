@@ -969,9 +969,9 @@ pub const PICKUP_HEAD_TURN: f32 = 30.0;
 pub const RANGED_WEAPONS: [&str; 1] = ["minecraft:bow"];
 /// A shot waits one tick more than its `attack_interval`: BDS 1.26.51
 /// skeletons, strays, bogged and parched shoot every 61 / 71 ticks on easy
-/// and normal and every 41 / 51 on hard (intervals 3 / 3.5 / 2 / 2.5 s),
-/// the first shot one tick later still after the target is taken
-/// (measured: `sweep.py ranged`, every difficulty).
+/// and normal and every 41 / 51 on hard (intervals 3 / 3.5 / 2 / 2.5 s), the
+/// first as long after the target is taken; clients see each arrow a tick
+/// after its shot (measured: `sweep.py ranged`, every difficulty).
 pub const RANGED_RELOAD_EXTRA_TICKS: i32 = 1;
 /// The projectile starts this far from the shooter's feet, horizontally,
 /// toward the target's feet (measured: the BDS 1.26.51 off-axis, diagonal

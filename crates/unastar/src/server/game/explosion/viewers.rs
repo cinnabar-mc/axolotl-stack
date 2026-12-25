@@ -1,21 +1,21 @@
 //! What viewers are sent when something explodes (BDS 1.26.51 capture,
 //! `testdata/bds-placements-tnt.json`): `LevelEvent` 2025 at the centre
 //! with the power as data, `LevelEventGeneric` 2026 with the centre, the
-//! power and one in eight broken positions, and the explosion's level
-//! sound (a pushed player's motion goes with its hurt,
+//! power and one in eight broken positions, and a tick later the explosion's
+//! level sound (BDS's creepers, `mob/ai/testdata/bds-1.26.51-creeper.json`: with
+//! the creeper's removal; a pushed player's motion goes with its hurt,
 //! `player_life::hurt::push_player`).
 
 use bevy_ecs::prelude::*;
 use bytes::{BufMut, BytesMut};
 use glam::{DVec3, IVec3};
 use jolyne::valentine::types::Vec3;
-use jolyne::valentine::{
-    LevelEventGenericPacket, LevelEventPacket, LevelSoundEventPacket, McpePacket,
-};
+use jolyne::valentine::{LevelEventGenericPacket, LevelEventPacket, McpePacket};
 use rand::Rng;
 use valentine::bedrock::codec::NbtCompoundBody;
 
 use super::{Blast, ExplosionRandom};
+use crate::entity::mob::net::sound::queue_synced_sound;
 use crate::server::game::block_actors;
 
 /// `LevelEvent` of the explosion's particles (data: the power).
@@ -54,20 +54,11 @@ pub(super) fn explosion(world: &mut World, blast: &Blast, blocks: &[IVec3]) {
             event_id: PARTICLES_BLOCK_EXPLOSION,
             __ctd__: block_particles(blast, &sampled),
         }),
-        McpePacket::from(LevelSoundEventPacket {
-            sound_event: blast.sound.as_ref().into(),
-            position: wire(blast.centre),
-            data: -1,
-            actor_identifier: "".into(),
-            is_baby: false,
-            is_global: false,
-            actor_unique_id: -1,
-            fire_at_position: None,
-        }),
     ];
     for packet in &packets {
         block_actors::broadcast(world, at, packet, None);
     }
+    queue_synced_sound(world, None, blast.centre, &blast.sound, -1);
 }
 
 /// `LevelEvent` of the fuse sound a newly lit TNT plays (data 0).

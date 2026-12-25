@@ -71,7 +71,7 @@ fn eyes_drop_or_shatter() {
     *h.world().get_mut::<GameMode>(player).unwrap() = GameMode::Creative;
     h.put(0, stack(EYE, 1));
     for _ in 0..60 {
-        use_held(&mut h);
+        click(&mut h);
     }
     let mut shattered = 0;
     let mut dropped = 0;

@@ -7,13 +7,14 @@ use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 
 use crate::dimension::DimensionRules;
+use crate::entity::births::Newborn;
 use crate::entity::components::*;
 use crate::item::ItemStack;
 use crate::registry::collision::Aabb;
 use crate::world::Chunk;
 
 /// System: Tick entity age.
-pub fn tick_age(mut query: Query<&mut Age>) {
+pub fn tick_age(mut query: Query<&mut Age, Without<Newborn>>) {
     for mut age in query.iter_mut() {
         age.tick();
     }
@@ -34,7 +35,9 @@ pub fn despawn_dead(
 }
 
 /// System: Tick item pickup delay.
-pub fn tick_item_pickup_delay(mut query: Query<&mut PickupDelay, With<DroppedItem>>) {
+pub fn tick_item_pickup_delay(
+    mut query: Query<&mut PickupDelay, (With<DroppedItem>, Without<Newborn>)>,
+) {
     for mut delay in query.iter_mut() {
         delay.tick();
     }
@@ -44,7 +47,10 @@ pub fn tick_item_pickup_delay(mut query: Query<&mut PickupDelay, With<DroppedIte
 /// (the nether star).
 pub fn tick_item_despawn(
     mut commands: Commands,
-    mut query: Query<(Entity, &mut DespawnTimer, Option<&ItemEntityStack>), With<DroppedItem>>,
+    mut query: Query<
+        (Entity, &mut DespawnTimer, Option<&ItemEntityStack>),
+        (With<DroppedItem>, Without<Newborn>),
+    >,
 ) {
     for (entity, mut timer, stack) in query.iter_mut() {
         let item = stack.and_then(|stack| stack.0.item());

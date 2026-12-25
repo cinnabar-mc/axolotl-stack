@@ -526,9 +526,13 @@ fn an_approaching_creeper_walks_in_lights_and_explodes_like_bds() {
         let first = run.first_move(item.spawn_at());
         let lit = run.lit();
         // BDS samples before the tick's move, so its creeper took its first
-        // step on tick `bds_move - 1`: one tick after it took its target,
-        // where ours steps on the same tick (an open gap). From the first
-        // step on, the light and every step match.
+        // step on tick `bds_move - 1`: one tick after it took its target.
+        assert_eq!(
+            first - targeted,
+            bds_move - 1 - bds_target,
+            "{}: the first step",
+            item.key
+        );
         assert_eq!(lit - first, bds_lit + 1 - bds_move, "{}: light", item.key);
         assert_eq!(run.ignited.len(), 1, "{}: {:?}", item.key, run.ignited);
         let ours = run.steps(item.spawn_at(), first, 34);
@@ -553,13 +557,12 @@ fn an_approaching_creeper_walks_in_lights_and_explodes_like_bds() {
         );
         let (boom, power, at) = run.explosion.expect("explodes");
         assert_eq!((boom - lit, power), (30, bds_power), "{}", item.key);
-        // BDS sent the creeper's removal and the `explode` sound the tick
-        // after the explosion's particles; unastar sends all three with the
-        // explosion (an open gap).
-        assert_eq!(run.removed, Some(boom), "{}", item.key);
+        // The particles come with the explosion, the creeper's removal and the
+        // `explode` sound a tick later.
+        assert_eq!(run.removed, Some(boom + 1), "{}", item.key);
         assert_eq!(run.sound("mob.warning"), Some(targeted + 1));
         assert_eq!(run.sound("fuse"), Some(lit + 2));
-        assert_eq!(run.sound("explode"), Some(boom));
+        assert_eq!(run.sound("explode"), Some(boom + 1));
         assert!(
             near(at, *run.feet.last().unwrap(), 1e-4),
             "{}: {at}",
@@ -789,10 +792,10 @@ fn a_tnt_lit_with_flint_and_steel_burns_from_its_next_tick() {
                 if event.event_id == EXPLOSION_PARTICLES)
         });
         if boom {
-            exploded = Some(t);
+            // The use came before tick 0.
+            exploded = Some(t + 1);
             break;
         }
     }
-    // Ticks count from 0, the tick of the use.
     assert_eq!(exploded, Some(81));
 }

@@ -524,7 +524,7 @@ fn may_meet(middle: DVec3, half: f64, position: DVec3, body: Option<&PhysicsBody
 /// every hook.
 pub fn tick_fishing_hooks(
     world: &mut World,
-    hooks: &mut QueryState<Entity, With<FishingHook>>,
+    hooks: &mut QueryState<Entity, (With<FishingHook>, Without<crate::entity::births::Newborn>)>,
     actors: &mut QueryState<Whereabouts, Catchable>,
     mut scratch: Local<Scratch>,
 ) {

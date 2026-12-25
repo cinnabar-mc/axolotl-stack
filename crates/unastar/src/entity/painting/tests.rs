@@ -134,6 +134,8 @@ fn removed(packets: &[McpePacketData], id: i64) -> bool {
 fn a_click_hangs_the_largest_painting_that_fits_and_shows_it() {
     let mut h = gallery(3);
     click(&mut h, CLICKED, WEST);
+    // Told a tick after the click, as every new actor.
+    h.tick();
     let packets = h.drain();
     let (_, painting, id) = the_painting(&mut h);
     assert_eq!((painting.motif.width, painting.motif.height), (4, 4));

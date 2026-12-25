@@ -815,7 +815,14 @@ pub fn absorbed(world: &mut World, entity: Entity, damage: f32) -> f32 {
 /// System (exclusive): the effect step of every mob.
 pub fn tick_mob_effects(
     world: &mut World,
-    mobs: &mut QueryState<Entity, (With<Effects>, With<MobKind>)>,
+    mobs: &mut QueryState<
+        Entity,
+        (
+            With<Effects>,
+            With<MobKind>,
+            Without<crate::entity::births::Newborn>,
+        ),
+    >,
     mut due: Local<Vec<Entity>>,
 ) {
     due.extend(mobs.iter(world));
