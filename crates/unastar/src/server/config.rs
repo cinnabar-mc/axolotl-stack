@@ -49,8 +49,7 @@ pub struct ServerConfig {
     pub block_network_ids: crate::registry::block::BlockNetworkIds,
     /// Survival block breaking: guarded (default) or exactly BDS.
     pub block_breaking: BlockBreaking,
-    /// Players given operator permission on join: display names
-    /// (ASCII case-insensitive) or XUIDs.
+    /// XUIDs of the players given operator permission on join.
     pub operators: Vec<String>,
     /// Whether players are authenticated with Xbox Live (`/allowlist on`
     /// refuses without it, like BDS).

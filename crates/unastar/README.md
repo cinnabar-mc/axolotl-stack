@@ -65,19 +65,31 @@ Player storage remains configured separately under `[players]`.
 
 ## Client input limits
 
-Each joined session has its own bounded queue of decoded packets (512 packets), so at
-most `max_players × 512` packets wait for the tick loop. That bound is a packet count,
-not bytes, and about four times the old shared channel's `max_players × 128`. The
+Each joined session has its own bounded queue of decoded packets (512 packets). The
 tick loop applies at most 64 packets per session per tick, oldest first, and leaves
 the rest queued for the next tick, so a legitimate burst is delayed, never dropped
 or reordered. The session that goes first rotates each tick, so no session always
-wins a race decided within one tick (a shared chest slot, a contested block). A network task that finds its own queue full (the client has kept
-sending faster than the budget for several ticks) closes its own connection with a
-`Disconnect` (reason `Kicked`, "Too many packets.") so the player and the operator can
-see why; other sessions' queues are unaffected. When a session leaves, the packets routed in that
+wins a race decided within one tick (a shared chest slot, a contested block). When a session leaves, the packets routed in that
 tick are applied by the game tick before the player is saved and despawned; what it
 still had queued beyond that tick's budget is dropped (the count is logged at debug),
 since the client has gone and there is no prediction left to keep in step.
+
+Queued packets are also bounded in bytes (`network/inbound.rs`,
+[decision 0078](../../docs/decisions/0078-bound-inbound-memory-by-decoded-size.md)). Before a
+packet is decoded, its session is charged the most memory it can decode to (48 bytes per
+wire byte), and the charge is held until the game tick that applied it is over. A session
+has 4 MiB of its own and may take up to 96 MiB of the 256 MiB all sessions share. With RakNet's
+and jolyne's limits and what is kept of the login and of changed skins, that is at most about 120 MiB for a joined
+session, 17 MiB before its login is answered, and `max_players × 22 MiB + 438 MiB` for the
+server. Outbound queues and what a handler allocates are not counted. The limits are constants,
+not settings.
+
+A session whose queue is full or that has no room stops reading; it keeps sending and stays
+connected, so a slow tick delays players instead of disconnecting them. Two things no honest
+client does end the connection with a `Disconnect`: sending 512 packets more than 64 per 50 ms of
+real time (reason `Kicked`, "Too many packets."), and a packet over 2 MiB (reason `Badpacket`,
+"Packet too large."; a split-screen guest's login may be 3.5 MiB, like any batch). A client that keeps sending to a session that does not read is
+dropped by RakNet at 2 MiB or 1,024 messages.
 
 `PlayerAuthInput` is rejected whole (the player stays where it was) when its
 position, rotation, head yaw or move vector is not finite.
@@ -238,7 +250,11 @@ by 2 a tick and also pays for every 512 bytes (`client_packets/limits.rs`). A cl
 is dropped.
 
 Permission levels are visitor, member, operator and custom (`client_packets/permissions.rs`), given by
-`/op`, `/deop`, `/permission set` or an operator in the pause screen's player list. The server refuses
+the console's `/op`, `/deop` and `/permission set`; an operator can make others visitors, members or custom
+players in the pause screen's player list, never operators. A level belongs to the XUID the login proved, in
+all its sessions; without one, operator rights end when the player leaves ([decision
+0112](../../docs/decisions/0112-give-operator-rights-to-proven-accounts-only.md), every way in and what
+closes it: [privilege-audit.md](../../docs/research/privilege-audit.md)). The server refuses
 breaking, placing, using blocks, opening containers and hurting that a player's abilities do not
 include, and ends what a player was doing with one it loses. Difficulty and game mode can be changed from
 the settings screen by players who may run `/difficulty` and `/gamemode`.
@@ -1077,12 +1093,13 @@ Commands follow BDS 1.26.51 (`src/command/`):
   is parsed. Selectors read entity tags (`tag=`), the scoreboard (`scores=`) and
   input locks (`haspermission=`).
 - **Permissions:** players have BDS command level `any`; operators
-  (`server.operators` in the config, `permissions.json` by XUID, or `/op` and
-  `/permission` from the console) get `gamedirectors`, BDS's operator
+  (XUIDs in `server.operators` of the config or in `permissions.json`, or `/op`
+  and `/permission` from the console) get `gamedirectors`, BDS's operator
   abilities and permission level. Unknown commands answer
   `commands.generic.unknown`, commands above the source's level
   `commands.generic.error.permissions`. Client-supplied origins never grant
-  permissions. Other operators see a player's successful commands as BDS's grey
+  permissions, and a scheduled function has the rights its player still has when
+  it is due. Other operators see a player's successful commands as BDS's grey
   admin line.
 - **Server console:** lines typed on stdin run as commands with owner level
   (so `/stop`, `/op`, `/deop`, `/allowlist`, `/permission`, `/save` work there);
