@@ -267,7 +267,7 @@ impl UpdateTarget for Live<'_> {
             .filter(|entry| spikes::is_spike(entry) && spikes::hangs(entry, state))
             .map(|entry| spikes::is_tip(entry, state));
         let Some(is_tip) = hanging_tip else {
-            super::blocks::pop_block(self.world, pos, state);
+            super::blocks::pop_unheld_block(self.world, pos, state);
             return;
         };
         let above = match self.falling_spike {

@@ -295,6 +295,32 @@ fn scaffolding_reaches_six_blocks_and_comes_down_with_its_foot() {
     assert_eq!(dropped(&mut h, "minecraft:scaffolding"), 7);
 }
 
+/// What a plant leaves when it loses its hold is what BDS found in the cell
+/// (`support.json`): nothing of a chorus flower, one kelp.
+#[test]
+fn plants_that_lose_their_hold_leave_what_bds_found() {
+    let mut h = server();
+    for (block, holder) in [
+        ("minecraft:chorus_flower", "minecraft:end_stone"),
+        ("minecraft:kelp", "minecraft:stone"),
+    ] {
+        let measured = rows("support")
+            .into_iter()
+            .find(|row| row[0] == block)
+            .unwrap();
+        clear(&mut h, CELL);
+        let floor = CELL - IVec3::Y;
+        write_block(h.world(), floor, state(holder, &json!({})), false);
+        set_block(h.world(), CELL, state(block, &measured[1]), false);
+        ticks(&mut h, 2);
+        assert_eq!(name(&mut h, CELL), block);
+        set_block(h.world(), floor, *AIR, false);
+        assert_ne!(name(&mut h, CELL), block);
+        let items = measured[4][2].as_array().unwrap().len() as u64;
+        assert_eq!(dropped(&mut h, block), items, "{block}");
+    }
+}
+
 /// A column of three spikes hanging under a stone over `cell`, its tip two
 /// blocks above the floor.
 fn hang_spikes(h: &mut Replay, cell: IVec3) -> IVec3 {

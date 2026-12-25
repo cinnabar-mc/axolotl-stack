@@ -140,7 +140,7 @@ impl UpdateTarget for Live<'_> {
     }
 
     fn pop(&mut self, pos: IVec3, state: u32) {
-        blocks::pop_block(self.0, pos, state);
+        blocks::pop_unheld_block(self.0, pos, state);
     }
 }
 
@@ -166,10 +166,11 @@ impl LiquidTarget for Live<'_> {
         match kind {
             // Water breaks the block as if it had lost its support: it drops
             // what it drops by hand (`liquids/blocks.json` lists the items).
-            LiquidKind::Water => blocks::pop_block(self.0, pos, state),
+            LiquidKind::Water => blocks::pop_unheld_block(self.0, pos, state),
             // Lava burns it: nothing drops.
             LiquidKind::Lava => {
-                blocks::write_block(self.0, pos, *crate::world::chunk::blocks::AIR, false)
+                blocks::write_block(self.0, pos, *crate::world::chunk::blocks::AIR, false);
+                blocks::break_other_half(self.0, pos, state);
             }
         }
     }

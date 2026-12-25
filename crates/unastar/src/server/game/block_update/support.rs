@@ -459,6 +459,26 @@ pub(crate) fn needs(entry: &BlockEntry, state: u32) -> Needs {
     soil_plant(id).map_or(Needs::Nothing, |plant| Needs::Soil { plant })
 }
 
+/// The half that goes with the half `state` of a small dripleaf broken at
+/// `pos`. A lone half stays through block updates (`support.json`), so
+/// [`needs`] does not take it as it does the halves of doors and tall plants.
+pub(crate) fn broken_with(
+    blocks: &impl BlockSource,
+    pos: IVec3,
+    state: u32,
+) -> Option<(IVec3, u32)> {
+    let entry = blocks.registry().get_by_runtime_id(state)?;
+    if entry.block_id() != BlockId::SMALL_DRIPLEAF_BLOCK {
+        return None;
+    }
+    let upper = byte(entry, state, "upper_block_bit")?;
+    let at = pos + if upper { IVec3::NEG_Y } else { IVec3::Y };
+    let other = blocks.block_at(at)?;
+    let pair = (entry.min_state_id..=entry.max_state_id).contains(&other)
+        && byte(entry, other, "upper_block_bit") != Some(upper);
+    pair.then_some((at, other))
+}
+
 /// Whether `state` of `entry` may be placed at `pos`: BDS refuses a block
 /// that could not stay there (a sapling on stone; `testdata/bds-placements.json`).
 /// A door or tall plant is checked for its floor only, its upper half being

@@ -512,11 +512,15 @@ fn plants_stay_on_the_soils_bds_keeps_them_on() {
     assert!(checked > 25_000, "{checked}");
 }
 
-/// Doors and tall plants: removing either half or the floor removes both.
+/// Doors and tall plants: removing either half or the floor removes both, and
+/// the halves that pop drop what BDS dropped (or can, where drops are random:
+/// tall grass gave seeds after only its lower half was removed).
 #[test]
 fn two_block_structures_come_apart_like_bds() {
+    use crate::server::game::block_drops::popped_drops;
     let rows = rows("halves");
     assert_eq!(rows.len(), 30);
+    let mut drops = crate::server::game::test_support::drops_world(3);
     for row in &rows {
         let block = row[0].as_str().unwrap();
         let entry = BlockRegistry::vanilla().get_by_name(block).unwrap();
@@ -554,6 +558,27 @@ fn two_block_structures_come_apart_like_bds() {
         };
         cell.set(target, air(), true);
         assert_eq!(reads(&cell), expected(&row[4]), "{row}");
+        let mut roll = || -> Vec<(String, u64)> {
+            let stacks = cell
+                .popped
+                .iter()
+                .flat_map(|&(_, state)| popped_drops(&mut drops, state));
+            stacks
+                .map(|stack| (stack.item_id().to_owned(), u64::from(stack.count)))
+                .collect()
+        };
+        let bds: Vec<(String, u64)> = row[5]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| {
+                (
+                    item[0].as_str().unwrap().to_owned(),
+                    item[2].as_u64().unwrap(),
+                )
+            })
+            .collect();
+        assert!((0..256).any(|_| roll() == bds), "{row}: got {:?}", roll());
     }
 }
 
