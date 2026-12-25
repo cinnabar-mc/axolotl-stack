@@ -18,8 +18,8 @@ the first tick in which each saw a change; a change lies between the last that m
    [`order`, `order_redstone`, `order_ticks`]:
    1. random ticks;
    2. repeating command blocks;
-   3. scheduled ticks: sand looking down, water, coral;
-   4. block actors: hoppers, furnaces, pistons starting and landing;
+   3. scheduled ticks: sand looking down, water, coral, fire;
+   4. block actors: hoppers, furnaces, campfires, pistons starting and landing;
    5. what the last circuit update decided: dust, repeaters, comparators, lamps, rails, trapdoors, dispensers, lit TNT.
 4. Entities: movement, landing sand, items onto plates, TNT going off.
 5. **The circuit update**, every second tick: it reads its inputs here. What it decides is carried out in step 3 of the next
@@ -36,7 +36,33 @@ only from a piston starting a tick after its power arrives.
 changes; in between it stays the same [`chunks_player`: five orders in 80 ticks, each kept for 20]. In ticking areas without
 a player the order is fixed: by z, then x, except in one tick of every 20, which has another order [`chunks`].
 
-**Order of the block actors in a chunk**: random, drawn anew at least every 10 ticks (R1).
+**Order of the block actors in a chunk**: random, drawn anew at least every 10 ticks (R1). **Pistons and hoppers share this one order**
+[`order_rest`, `shared`: a chest over a hopper gets one item about the tick in which a piston carries the chest off; the hopper has it
+when its turn came first]. In the one tick in which both are due the hopper came first 80 times of 160 (five sessions, other cells
+each time); an item that is there a turn earlier goes to the hopper every time (48 of 48 a session), one a tick later never.
+
+**Scheduled ticks that are due in one tick: the one scheduled earlier goes first**, always [`order_rest`, 16 of 16]. Coral (which waits 45 ticks) dies in the
+very tick in which water (which waits 5) comes beside it; a tick earlier the water saves it. Water that wants into the cell of sand that lost its
+ground in that tick still finds the sand, and flows five ticks after it has left. For works with a fixed wait this is the same as an order by kind, the
+longest wait first; the two cannot be told apart. A block set beside living coral starts its 45 ticks anew.
+
+**Campfires take part in the random order of the block actors** [`order_campfire`: a piston breaks the fire in the very tick its food is done]: the food
+came off first 16 times of 30. It comes off 599 ticks after the click that laid it shows in the inventory, always.
+
+**Fire has its turn with the scheduled ticks.** Of eight instruments the command blocks of its own chunk see a new age a tick later, those of the next
+chunk, the carts and the tick function in the same tick [`order_fire`, all seven ages in two sessions]. Against a piston it comes first [`order_burn`: wool set
+beside a fire in the tick a piston starts to carry it off]: it burned before the piston in 154 cells of 944 (four sessions); if fire always came first,
+the rate of the ticks before would give 182 ± 12, by chance 91 ± 9.
+
+- **A fire's first turn is in the tick it is lit**, the next ones every **(30 to 39) / `randomTickSpeed` ticks, rounded up** [`fire_ages_3`: 10, 11, 12 and 13 ticks,
+  13, 48, 54 and 57 times]. At speed 10 every 3 or 4 ticks, at 100 every tick, **at speed 0 never**, though `doFireTick` is on (two sessions at 0 and 1).
+- In a turn it ages by one with a chance of one in three (the first turn: 105 of 320). On grass and stone it goes out with the step after age 3, on netherrack it
+  never ages.
+
+Ours (`fire/mod.rs`): the first turn after 30 to 39 ticks, and the random tick speed is not looked at.
+
+**A record** goes from the jukebox into the hopper below 1,442 ticks after a hopper put it in ("11", 71 seconds), 16 of 16; the comparator beside reads it
+until then [`order_rest`, `jukebox`].
 
 **Order of the entities.** Newest first, whatever chunk they are in [`entities`]. Making, killing or moving others within the area
 keeps it. When one leaves the area by `/tp`, the order changes to one grouped by chunk, oldest first within each, and making a
@@ -206,8 +232,9 @@ Not tried: a knockback, a jump, a glide or an item thrown while a speed is claim
 | by the recipe book (`auto`), paid from the slots called hotbar | `Consumeditemnotallowed`; called hotbar and inventory in one, `Success` |
 | a stack is swapped with an empty slot | `Failedtovalidatedstslot`; an empty slot with a stack `Failedtovalidatesrcslot` |
 
-**A closed screen gives nothing back.** What is left in the player's own grid (slots 28 to 31), in a table's (32 to 40) or on the cursor stays in these
-slots, unseen, until the same screen is opened again; then it can be taken. A client clears the grid itself before it closes. `/clear` empties the
+**A closed screen gives nothing back.** What is left in the player's own grid (slots 28 to 31), in a table's (32 to 40), in the slots of a trade or on the cursor
+stays in these slots, unseen, until the same screen is opened again; then it can be taken. 64 sticks on a trade screen lasted there over 44 blocks of distance, the
+villager's death, the next villager and the player's own death with `keepInventory` on [`trade_left`]. A client clears the grid itself before it closes. `/clear` empties the
 cursor and not the grids.
 
 Ours refuses a craft that leaves some of its result (`Error`, nothing changes), swaps with empty slots, and gives back what lies in a screen when it closes.
@@ -230,6 +257,36 @@ seventy pairs, put on with the ride component; `wire` holds the seat BDS sends a
   or plain spider does not exist on BDS.
 
 Ours: the same (`entity/riding/seats.rs`).
+
+## Mounts that jump, camels and caravans (for #169)
+
+**How long the jump key is held** [`camel`: a ridden camel and a ridden horse, the key held 1, 2, 5, 8, 9, 10, 11, 14, 20 and 40 inputs, two sessions]. With
+`n` = the inputs held less one, the charge is `10 n` for `n` below 10 and `80 + 20 / (n - 9)` from 10 on, whole numbers; the jump has the share
+`0.4 + 0.4 × charge / 90` of its full strength, and all of it from a charge of 90. So 1 input gives 0.40, 2 give 0.44, 9 give 0.76, **10 and 11 all of it, 14 only 0.78
+and 40 only 0.76**: who holds on too long jumps lower. The jump comes in the input after the key was let go, two or three ticks later by the server's clock.
+
+| | Full strength | How it is added |
+|---|---|---|
+| Camel, dash | 1.8 ahead (20 × its movement of 0.09) and 0.6 up | on top of its speed: from a stand the first step is 1.8 and 0.5216 (0.6 less the 0.0784 it rests with), out of a walk 1.998 |
+| Horse, jump | its `horse.jump_strength` up | its speed upwards becomes that: 0.854 for one horse, 0.614 for the other |
+
+A full dash carries a standing camel 10.15 blocks in 25 ticks. It walks 0.198 a tick under a rider that holds forward. In the air the flat speed drops to 0.91 a tick, 0.546 in the
+first one, with 0.009 of steering.
+
+**The rest** after a dash is 55 ticks (`cooldown_time` 2.75). A key held during it charges only from its end on: a camel asked every 12 ticks for ten inputs dashed at
+tick 62, 122 and 182, the second and third time with the charge of 5 or 6 inputs instead of all ten.
+
+**A caravan** [`caravan`: twelve grown llamas, the first on a player's lead, two sessions] is ten llamas long (`entity_count`), the led one included; the other two stayed where they were. The
+row stands 2 blocks apart (1.9 to 2.2), and mostly 2.4 to 2.9 while it walks with the player; the led llama stays 7.4 to 7.9 behind. Nobody joins in the order they stood in.
+
+**A llama's slots** [`llama_chest`: tame llamas of strength 1, 3 and 5 with a rider that opens the screen, two sessions]. The container has 16 slots at every strength. Slot 0
+(`HorseEquipContainer`) takes a carpet and nothing else, a saddle neither; without a chest nothing goes into the others. With one, slots 1 to 3 × strength (`LevelEntityContainer`) take
+anything, and slot 3 × strength + 1 is refused. The rider is sent `UpdateEquip` (type 12, `size` 0) with one entry, slot 0 and the carpet, and an `InventoryContent` of 2 slots without a chest and
+of **2 + 3 × strength** with one, the last of which nobody can use. A refused place is answered `Cannotplaceitem`. (The first `UpdateEquip` of a server also has `Aux` 32767 in the
+accepted item, the later ones do not.)
+
+Ours (`entity/mob/mounts/steer.rs`): the share is `0.4 + 0.5 × charge / 90`, counts one input more, and stays full however long the key is held; a key held during the rest charges as well.
+Caravans and what a llama's slots take agree. Ours sends all of a llama's slots in the `InventoryContent`, BDS 2 or 2 + 3 × strength.
 
 ## R1. Two pistons, one gap
 
@@ -292,12 +349,17 @@ answer to a request]:
 - An offer holds `buyA`, `buyB`, `sell` (item compounds with `Damage` 32767 for what is bought), `buyCountA` and `buyCountB` (the price
   of the pack), `demand`, `maxUses`, `netId`, both price multipliers, `rewardExp`, `tier`, `traderExp`, `uses`. `TierExpRequirements`
   stands beside them. `buyA.Count` is the price now.
+- **BDS sells the offers of tiers the villager has not reached** [`locked_offers`: a fresh fletcher, asked for seven offers of all five tiers and paid in full, sold every
+  one, two sessions]. Only the client's screen locks them. The trades count for its experience: the next screen shows tier 2.
 - Uses count up at once (1, 6, 16); at 16 of 16 the offer is refused (`Invalidcraftresult`). The tier the screen shows follows the
   trader's experience: 0 up to 5 trades of 2, 1 from 10 points on, 2 from 70.
 - **After a restock** uses are 0 and `demand` is the uses less what was left (16 of 16: 16; 2 of 12: 0, never below).
 - **Price** = floor(base + base × demand × multiplier): 32 sticks at demand 16 cost 57.
 - **Hero of the Village** at level I to V takes off floor(base × (0.3 + 0.0625 × (level - 1))), at least 1, and leaves at least 1: 32 without demand costs
   23, 21, 19, 17, 15; an offer for 2 or 3 emeralds costs 1 or 2 at every level.
+- **A cured villager** [`cure`: a fletcher killed by a zombie, risen, given Weakness and a golden apple by the player, two sessions] asks 6 less for the first thing of every
+  offer, whatever its price, and at least 1: 32 sticks become 26, 14 string 8, 8 hooks 2, 3 emeralds 1. (6 is the multiplier 0.05 × 125, cut off.) Its trade, tier, offers and uses are those
+  it had. The cure took 4,597 and 5,349 ticks from the apple on.
 - How a trade is asked for: from the slots, `Place` into `trade2_ingredient1` slot 4, then `CraftRecipe` with the offer's `netId`, `Consume`
   from that slot and `Take` from the created output (slot 50); by a click on the offer, `CraftRecipeAuto`, `Consume` from the inventory and
   `Take`. Both `Success`. Two trades in one request work from the slots and not with `CraftRecipeAuto` (`Consumedtoomuchfromslot`).
@@ -434,11 +496,11 @@ Ours: the same, blow by blow (`vehicle/damage.rs`).
 
 [`vehicle_falls`]
 
-A husk, a pig and a survival player dropped from 5, 10 and 20 blocks, the floor taken from under them:
+A husk and a survival player dropped from 5, 10 and 20 blocks and a pig from 5 and 10, the floor taken from under them:
 
 | | in a boat | in a minecart | alone |
 |---|---|---|---|
-| loses health | never | never | 2, 7 and 16 of 20 (a pig of 10 dies from 20) |
+| loses health | never | never | 2, 7 and 16 |
 | the vehicle | stays whole | stays whole | |
 | lands after (5, 10, 20 blocks) | 17, 24 and 36 ticks | 16, 23 and 33 ticks | 12, 17 and 24 ticks |
 
@@ -522,7 +584,7 @@ With the back turned the shield does nothing: 12 damage, the ordinary push of 0.
 
 ### A raid
 
-[`raid_normal`: a village of three beds, three villagers and a bell on flat ground, a player who gets Bad Omen in it and
+[`raid_normal`, `raid_easy`, `raid_hard`: a village of three beds, three villagers and a bell on flat ground, a player who gets Bad Omen in it and
 kills every wave 200 ticks after it came; no zombie or golem near]
 
 | Tick (normal) | What |
@@ -541,11 +603,33 @@ kills every wave 200 ticks after it came; no zombie or golem near]
 | 45 later, for 600 ticks | the villagers come out and let off fireworks, one every 10 to 60 ticks among three |
 
 - A wave appears together, 52 to 72 blocks from the bell, each raider on a block of its own up to nine blocks from the others, on the ground.
-- **The waves** (normal, five of them, the same in both sessions and as in #204): 4 pillagers; 3 pillagers and 2 vindicators; 3 pillagers and a ravager; 3 pillagers and 3
-  witches; 4 vindicators, an evoker, a ravager and a ravager with a pillager on it.
+- **The waves**, the same in both sessions of each difficulty and as in #204: 4 pillagers; 3 pillagers and 2 vindicators; 3 pillagers and a ravager;
+  3 pillagers and 3 witches; 4 vindicators, an evoker, a ravager and a ravager with a pillager on it; 5 pillagers, 2 vindicators and an evoker;
+  6 vindicators, 2 evokers, a witch, a ravager with a pillager and one with an evoker on it. **Easy has the first three, normal five, hard all seven**, at the
+  same ticks.
 - Two sessions agree in every raider and within one tick in every step; where a wave comes and when the bell rings differ.
 
 Ours: the same in waves, times, places, bell, bar and villagers (`mob/raid/`).
+
+### Who joins a raid, a raid without players, and a restart
+
+- **Raiders that were summoned beside a raid can join it, and then the next wave waits for them** [`raid_join`: a vindicator, a pillager, a ravager and a witch
+  that cannot move stand 14 blocks from the bell from the first wave on]. Waves 2, 3 and 4 come on time although they stand there, and the bar does not
+  count them. During wave 4 they are counted in, with their health on both sides of the bar (174 of 324), and wave 5 waits until they are dead. A zombie, and
+  a vindicator 70 blocks from the bell, never count. Both sessions alike.
+  **What makes them join is not known.** It is not the time: three that stood there for up to 3,000 ticks never joined while the raiders of the wave were 60
+  blocks away. It is not one distance to a raider of the wave either: frozen ones joined when one came from 11 to 7 blocks near, those of wave 4 with
+  the nearest at 17 to 22, but not in wave 1 with one at 20. Free ones that attack joined within 30 to 190 ticks. One raider of the wave 12
+  blocks from the bell did not bring in three that stood 22 blocks from it (single sessions of `raids.js`, modes `guests` and `near`, not committed).
+- **Without a player near the raid stands still** [`raid_away`: 600 blocks off for 1,200 ticks during wave 2, two sessions]: the five raiders are where they were,
+  the bar goes on when the player is back, and the next waves come as always. The bar is not taken away meanwhile: it is just not sent.
+- **A raid is saved** [`raid_restart`: the server stops during wave 2]. After the start the same raiders are there, the bar is full again within ten ticks,
+  waves 3, 4 and 5 follow at their usual times, then the victory and Hero of the Village.
+- **The horn sounds again every 600 ticks** while a wave lives, from the place of one of its raiders.
+- **A lost raid** (one session): when the last villager is dead the bar reads `%raid.name - %raid.defeat` for 600 ticks and keeps standing at the health the raiders have
+  left.
+
+Ours (#204): nobody joins, a raid is not saved, the horn sounds once a wave, and the bar of a lost raid stands at 0 for 200 ticks.
 
 ### A bell without a raid
 
@@ -594,5 +678,27 @@ Ours: the same (`server/game/power/`).
 
 - **It freezes a square, not a circle**: every water block at the height of its feet within 2 blocks and one a level on both axes, 7 by 7 at level I and 9 by 9 at level II, each time it
   enters a new block, on the ground beside the water too. Boots without it freeze nothing.
-- The two sessions agree in every square; the tick a row freezes in moves by one with the client's inputs. With the random tick speed at 0 the ice neither
-  ages nor melts, by day, by night or under a roof.
+- The two sessions agree in every square; the tick a row freezes in moves by one with the client's inputs.
+
+**How the ice melts** [`melting_1`, `melting_20`, `melting_night`: a field of 11 by 11 and 36 single blocks, two sessions each]
+
+- It takes four steps (three cracks, then water). **Every step takes 20 to 40 ticks, the first one too**, at `randomTickSpeed` 1. Single blocks are water after 90 to 148
+  ticks, the last block of a field after 185 to 245.
+- **The wait is divided by the random tick speed**, as a fire's is: at speed 20 single blocks are gone in 8 ticks and the field in 14 to 19; at speed 0 it never
+  melts (one session of 600 ticks).
+- **It needs light**: under the sky at noon and under sea lanterns, day or night, it melts; under a stone roof, and under the sky at midnight, nothing changes in
+  600 to 3,000 ticks.
+- Ice with fewer frosted neighbours goes faster: a block without any cracks at every step, in a field about half of them at the first (the edge, and one in three of
+  the others). When a block melts it takes lonely neighbours along, whatever their stage.
+
+Ours (#211): the same rules, but the first step waits 60 to 120 ticks, and the random tick speed is not looked at.
+
+### Light from the side
+
+[`side_light`: a hall of stone, 21 deep, open at one end, at noon; openings 1, 2 and 4 high, 1 and 7 wide, all alike, two sessions]
+
+- The sky light falls by one a block: 14 in the first block under the roof, 0 from the 15th on. A daylight detector gives this very number.
+- **Wheat grows in the first six blocks (14 to 9), never deeper.** It stands everywhere.
+- A red mushroom pops off in the first two (14 and 13) and stands from 12 on.
+
+Ours (#211) spreads it alike.
