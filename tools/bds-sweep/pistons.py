@@ -270,6 +270,26 @@ def pistons_entities() -> list[dict]:
     return items
 
 
+def pistons_fliers() -> list[dict]:
+    """Actors without `minecraft:pushable_by_block` (the vex and the bat) and a
+    pig as the control, summoned in the cell a piston's head enters two ticks
+    later; the same without power, for how far each goes by itself. Eight
+    times each, at easy (peaceful refuses a vex)."""
+    fam = 'pistons_fliers'
+    items = []
+    for what in ('vex', 'bat', 'pig'):
+        for powered in (True, False):
+            for n in range(8):
+                events = [[8, ['cmd', f'summon minecraft:{what} {{cx}} {{y}} {{cz}}', at(2)]]]
+                if powered:
+                    events.append([10, put(at(0), RB)])
+                row = run(fam, [what, 'pushed' if powered else 'free', n], [(at(1), *piston(PISTON, EAST))], 30, events,
+                          xs(5), actors=True)
+                row['steps'].insert(0, ['cmd', 'difficulty easy', at(0)])
+                items.append(row)
+    return items
+
+
 def pistons_riding() -> list[dict]:
     """Round 5: armour stands riding moving blocks. A piston at x=1 facing
     east pushes one or two stones; the stand is set on top of them and moved
@@ -307,4 +327,5 @@ def pistons_riding() -> list[dict]:
 
 FAMILIES = {'pistons_riding': pistons_riding, 'pistons_pilot': pistons_pilot, 'pistons_push': pistons_push, 'pistons_blocks': pistons_blocks,
             'pistons_slime': pistons_slime, 'pistons_power': pistons_power, 'pistons_timing': pistons_timing,
-            'pistons_chains': pistons_chains, 'pistons_entities': pistons_entities}
+            'pistons_chains': pistons_chains, 'pistons_entities': pistons_entities,
+            'pistons_fliers': pistons_fliers}

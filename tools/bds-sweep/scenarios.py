@@ -734,6 +734,16 @@ def _tnt_families() -> dict:
     return tnt.FAMILIES
 
 
+def _tile_drop_families() -> dict:
+    import tile_drops
+    return tile_drops.FAMILIES
+
+
+def _light_families() -> dict:
+    import light
+    return light.FAMILIES
+
+
 def _candle_families() -> dict:
     import candles
     return candles.FAMILIES
@@ -752,10 +762,13 @@ FAMILIES.update(ROUND_FOUR)
 FAMILIES.update(TNT)
 FAMILIES.update(INFESTED)
 FAMILIES.update(_candle_families())
+FAMILIES.update(_light_families())
+FAMILIES.update(_tile_drop_families())
 # Families that need their own cell layout (name in sweep.ARENAS) and server
 # properties; every family in one run must share a layout.
 LAYOUTS = ({name: 'circuits' for name in ROUND_THREE | ROUND_FOUR | INFESTED} | {name: 'fields' for name in RANDOM_TICKS}
-           | {name: 'coral' for name in CORAL} | {'coral_death': 'coral'} | {name: 'blast' for name in TNT})
+           | {name: 'coral' for name in CORAL} | {'coral_death': 'coral'} | {name: 'blast' for name in TNT}
+           | {'infested_blast': 'blast', 'tile_drops': 'circuits', 'tile_drops_blast': 'blast'})
 
 
 # ------------------------------------------------------------------ liquids
@@ -765,7 +778,14 @@ def _liquid_families() -> tuple[dict, dict]:
     return liquids.FAMILIES, liquids.LAYOUTS
 
 
+def _powder_families() -> dict:
+    import powder
+    return powder.FAMILIES
+
+
 LIQUIDS, LIQUID_LAYOUTS = _liquid_families()
+LIQUIDS = LIQUIDS | _powder_families()
+LIQUID_LAYOUTS = LIQUID_LAYOUTS | {name: 'liquids' for name in _powder_families()}
 FAMILIES.update(LIQUIDS)
 LAYOUTS.update(LIQUID_LAYOUTS)
 
