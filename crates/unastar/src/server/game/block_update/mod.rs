@@ -184,6 +184,13 @@ impl Pass {
                     target.write(at, next);
                     self.queue
                         .extend(NEIGHBOURS.map(|offset| (at + offset, Update::Shape)));
+                    // But a vine that lost a side may have held the vine below by it.
+                    let below = at - IVec3::Y;
+                    let vine = |state| target.registry().is(state, BlockId::VINE);
+                    if vine(next) && target.block_at(below).is_some_and(vine) {
+                        let from = support::Face::Up;
+                        self.queue.push_back((below, Update::Neighbour { from }));
+                    }
                 }
                 Reaction::Pop => {
                     target.pop(at, state);

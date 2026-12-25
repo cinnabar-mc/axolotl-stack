@@ -895,10 +895,10 @@ fn netherite_armour_resists_a_blow() {
     for (mount, kind) in [
         (TAME[0], "nautilus"),
         (TAME[1], "nautilus"),
-        ("minecraft:horse", "horse"),
+        ("minecraft:horse<minecraft:spawn_tame_adult>", "horse"),
     ] {
         let mut resists = |material: Option<&str>| {
-            let mob = a.adult(mount, DEEP);
+            let mob = calm(&mut a, mount, DEEP);
             let world = a.world();
             if let Some(material) = material {
                 let armour = format!("minecraft:{material}_{kind}_armor");
