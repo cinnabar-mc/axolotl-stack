@@ -28,7 +28,15 @@ pub enum JoinError {
     /// session's save overwrite the real one. The player can retry the join.
     #[error("saved player data is unreadable: {0}")]
     SavedPlayerData(StorageError),
+    /// Another session plays with the account, or was not saved yet after it
+    /// left ([`OnlineRoster::lease`](crate::server::game::roster::OnlineRoster::lease)).
+    #[error("the account is in use by another session")]
+    AccountInUse,
 }
+
+/// Disconnect message for a join with an account that is in use (the client's
+/// `disconnectionScreen.loggedinOtherLocation` text).
+pub const ACCOUNT_IN_USE_MESSAGE: &str = "Logged in from other location";
 
 /// Disconnect message for a join refused over its saved record.
 pub const UNREADABLE_PLAYER_DATA_MESSAGE: &str =
@@ -63,6 +71,8 @@ pub struct AcceptedJoin {
     /// with [`Reservation::keep`](crate::server::game::roster::Reservation::keep)
     /// once it has the player, or drop it to free the place.
     pub reservation: crate::server::game::roster::Reservation,
+    /// The player's account; it goes the way of `reservation`.
+    pub lease: crate::server::game::roster::AccountLease,
 }
 
 /// Performs the complete join sequence for a connecting player.
@@ -72,7 +82,8 @@ pub struct AcceptedJoin {
 /// 2. Authentication
 /// 3. Encryption handshake
 /// 4. Resource pack negotiation
-/// 5. Spawn location resolution
+/// 5. The account's lease (one session at a time), the player's record and
+///    the spawn location
 /// 6. A place in the online roster, then the packets BDS sends before
 ///    `StartGame` (sleeping-player count, the player's own list entry, the
 ///    clock state) and `StartGame`, returning at the client's chunk radius
@@ -80,7 +91,7 @@ pub struct AcceptedJoin {
 ///
 /// A failed step sends the client a reasoned disconnect before returning. A
 /// stored player record that can't be loaded refuses the join (see
-/// [`load_player_data`]).
+/// [`load_player_data`]), and so does an account another session has.
 pub async fn accept_join_sequence(
     world: JoinWorld<'_>,
     server_key: &SecretKey,
@@ -114,7 +125,18 @@ pub async fn accept_join_sequence(
     // 4. Resource packs (from the listener config)
     let start_game_state = reasoned(packs.negotiate_packs()).await?;
 
-    // 5. Resolve spawn before StartGame.
+    // 5. The account first: until the session that has it was saved, its
+    // record is not what the player carries.
+    let Some(lease) = world.roster.lease(session_id, identity.uuid()) else {
+        let _ = start_game_state
+            .disconnect(
+                jolyne::valentine::EnumsConnectionDisconnectFailReason::Loggedinotherlocation,
+                ACCOUNT_IN_USE_MESSAGE,
+            )
+            .await;
+        return Err(JoinError::AccountInUse);
+    };
+    // Then the spawn, before StartGame.
     let uuid = identity.uuid().to_string();
     let mut saved_data = match load_player_data(player_provider, Some(&uuid)).await {
         Ok(saved) => saved,
@@ -173,10 +195,12 @@ pub async fn accept_join_sequence(
     world.state.apply(&mut join_params.start_game);
     // The player's game mode travels in StartGame only: BDS sends no
     // SetPlayerGameType during the join.
+    // Their own, then the default an operator chose, then the configured one.
     join_params.start_game.game_type = crate::server::game::join::game_type(
         saved_data
             .as_ref()
             .and_then(|saved| crate::server::game::join::own_game_mode(saved.game_mode))
+            .or_else(|| world.state.default_game_mode())
             .unwrap_or(config.server.default_gamemode),
     );
     // The world spawn when one is set (BDS sends it even to a player who
@@ -248,6 +272,7 @@ pub async fn accept_join_sequence(
         enchanting_seed,
         roster_entry,
         reservation,
+        lease,
     })
 }
 

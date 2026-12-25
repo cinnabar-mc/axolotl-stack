@@ -845,7 +845,14 @@ fn placed_state(
             let facing = look_facing(input.yaw, input.pitch);
             state = set(block, state, "facing_direction", StateValue::Int(facing));
         }
-        "minecraft:dispenser" | "minecraft:dropper" | "minecraft:barrel" => {
+        // Command blocks turn like dispensers (Java's rule; no click of one is
+        // captured).
+        "minecraft:dispenser"
+        | "minecraft:dropper"
+        | "minecraft:barrel"
+        | "minecraft:command_block"
+        | "minecraft:repeating_command_block"
+        | "minecraft:chain_command_block" => {
             let facing = opposite_facing(look_facing(input.yaw, input.pitch));
             state = set(block, state, "facing_direction", StateValue::Int(facing));
         }

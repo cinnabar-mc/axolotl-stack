@@ -50,6 +50,7 @@
 #[cfg(test)]
 mod bds_zombie;
 mod bucketed;
+mod copied;
 mod load;
 mod save;
 
@@ -60,6 +61,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 
 pub(crate) use bucketed::{bucket_record, release_bucketed};
+pub(crate) use copied::{copy_record, spawn_copy};
 pub use load::{ActorDecodeError, RestoreError, restore_mob};
 use save::encode_mob;
 
@@ -260,7 +262,7 @@ pub fn assign_unique_ids(world: &mut World) {
 
 /// The NBT a save writes for `mob` (tests).
 #[cfg(test)]
-pub(super) fn encode_for_tests(world: &mut World, mob: Entity) -> Vec<u8> {
+pub(crate) fn encode_for_tests(world: &mut World, mob: Entity) -> Vec<u8> {
     let id = unique_id(world, mob);
     encode_mob(world, mob, id)
 }

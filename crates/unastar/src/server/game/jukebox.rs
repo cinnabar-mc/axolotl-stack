@@ -171,6 +171,16 @@ fn load(world: &mut World, pos: IVec3) -> Jukebox {
     jukebox
 }
 
+/// Read the disc of the jukebox at `pos`, which is about to go. The chunk drops
+/// its actor together with the block, before [`drop_record_when_replaced`]
+/// hears of it, so the disc of a jukebox nobody used since it loaded would be
+/// gone.
+pub(crate) fn before_break(world: &mut World, pos: IVec3) {
+    if is_jukebox(world, pos) {
+        load(world, pos);
+    }
+}
+
 /// The block actor compound BDS 1.26.51 sends for a jukebox.
 fn compound(pos: IVec3, jukebox: &Jukebox) -> tag::Compound {
     let mut out: HashMap<String, NBTTag> = HashMap::new();
@@ -386,6 +396,15 @@ pub fn tick_jukeboxes(world: &mut World) {
         if is_jukebox(world, pos) {
             send_state(world, pos);
         }
+    }
+}
+
+/// The jukebox at `pos` was taken away with its record, or another one's actor
+/// was put there: what is known of it is read from the chunk again.
+pub(crate) fn forget(world: &mut World, pos: IVec3) {
+    if let Some(mut jukeboxes) = world.get_resource_mut::<Jukeboxes>() {
+        jukeboxes.live.remove(&pos);
+        jukeboxes.pending.remove(&pos.to_array());
     }
 }
 

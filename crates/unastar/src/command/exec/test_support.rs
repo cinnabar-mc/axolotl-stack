@@ -106,7 +106,8 @@ impl Harness {
         crate::command::run_as_player(self.world(), player, line).expect("a player")
     }
 
-    /// The block updates a tick sends when it ends; the next ones start anew.
+    /// The block updates and pasted block actors a tick sends when it ends;
+    /// the next ones start anew.
     pub fn end_tick(&mut self) {
         use bevy_ecs::system::RunSystemOnce;
         let world = self.world();
@@ -117,6 +118,7 @@ impl Harness {
         world
             .resource_mut::<bevy_ecs::message::Messages<crate::world::ecs::BlockBroadcastEvent>>()
             .clear();
+        crate::server::game::block_actors::send_pasted_actors(world);
     }
 
     /// Everything sent to `player` so far.

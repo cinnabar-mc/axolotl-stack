@@ -686,6 +686,7 @@ pub(crate) fn close_block_window(world: &mut World, player: Entity) {
         ScreenKind::Workbench => WireContainerType::Workbench.byte(),
         ScreenKind::Block(block) => block.kind.wire_type() as u8,
         ScreenKind::Station(station) => station.kind.window().container_type as u8,
+        ScreenKind::Editor(editor) => editor.wire_type(),
     };
     let Some(container_id) = windows.close() else {
         return;

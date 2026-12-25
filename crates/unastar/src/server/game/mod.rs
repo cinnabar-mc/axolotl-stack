@@ -20,6 +20,8 @@ mod command_order_tests;
 #[cfg(test)]
 mod command_tests;
 pub(crate) mod commands;
+#[cfg(test)]
+mod conservation;
 mod containers;
 pub(crate) mod copper;
 mod current_structure;
@@ -45,6 +47,7 @@ mod loot;
 pub(crate) mod mending;
 mod mining;
 mod movement;
+pub(crate) mod operator_blocks;
 mod packet_domains;
 // The measured BDS packet order; the schedule does not use it until the
 // `ordered-packet-apply` change (decision 0045) wires it in.
@@ -581,6 +584,7 @@ impl GameServer {
             .add_observer(jukebox::drop_record_when_replaced);
         utility::install(ecs.world_mut());
         lodestone::install(ecs.world_mut());
+        operator_blocks::install(ecs.world_mut());
         ecs.world_mut().init_resource::<fire::FireTicks>();
         ecs.world_mut().init_resource::<fire::FireRandom>();
         ecs.world_mut().add_observer(fire::note_fire);
@@ -890,6 +894,8 @@ impl GameServer {
                 redstone::press_plates,
                 redstone::tick_redstone,
                 redstone::push_actors,
+                // Stored commands, after the circuit that sets them off.
+                operator_blocks::tick,
                 random_ticks::tick_random_blocks,
             )
                 .chain()
@@ -1110,6 +1116,7 @@ impl GameServer {
                 appearance::equipment::show_reported_hands,
                 crate::server::player_view::sync_player_viewers,
                 broadcast_block_updates,
+                block_actors::send_pasted_actors,
                 client_packets::send_owed_blobs,
                 sync_actor_viewers,
                 crate::entity::mob::leash::knot::sync_knot_viewers,

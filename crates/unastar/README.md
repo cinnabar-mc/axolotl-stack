@@ -74,6 +74,11 @@ tick are applied by the game tick before the player is saved and despawned; what
 still had queued beyond that tick's budget is dropped (the count is logged at debug),
 since the client has gone and there is no prediction left to keep in step.
 
+An account plays in one session at a time. A join leases the account before it reads the player's record, and the
+tick loop gives it back once the leaving player is saved and despawned. Until then another login with that account
+is refused with a `Disconnect` (reason `Loggedinotherlocation`), also right after a lost connection
+([decision 0113](../../docs/decisions/0113-lease-an-account-to-one-session.md)).
+
 Queued packets are also bounded in bytes (`network/inbound.rs`,
 [decision 0078](../../docs/decisions/0078-bound-inbound-memory-by-decoded-size.md)). Before a
 packet is decoded, its session is charged the most memory it can decode to (48 bytes per
@@ -1042,6 +1047,12 @@ Commands follow BDS 1.26.51 (`src/command/`):
   Feedback is BDS's `CommandOutputPacket`: the same translation keys,
   parameters, success flags and counts, plus the side packets BDS sends
   (rawtext target messages, `UpdatePlayerGameType`, `MovePlayer`, …).
+- **Command and structure blocks** (`src/server/game/operator_blocks/`) can be
+  placed, opened, edited and broken by operators in creative only. A stored
+  command runs from a source of its own at the level `gamedirectors`, never as
+  the console or as a player; `commandBlocksEnabled`, `commandBlockOutput` and
+  `maxCommandChainLength` are read
+  ([decision 0124](../../docs/decisions/0124-give-stored-commands-a-level-of-their-own.md)).
 - **Evidence is a replayed capture.** `tools/bds-sweep/command-script.txt`
   (908 steps in segments, including server-console lines and a second player
   who joins, watches and leaves) was run on BDS 1.26.51 and its answers
@@ -1087,7 +1098,7 @@ copied on purpose are in `docs/quirks/bds.md`. Known differences from BDS:
 | `/weather` without a duration | Lasts 6000 to 18000 ticks | Not measured |
 | `/setworldspawn` | New players stand in the world spawn block; BDS's `spawnRadius` spread is not applied | Not measured |
 | `/tickingarea` | Only areas of the world's own dimension load; preloaded areas load like any other, at once and after what players need, and mobs spawn in an area only near a player | One dimension per world; when BDS loads areas is not measured |
-| `/clone`, `/structure` | `/clone` copies no block-entity data; `/structure` sends one `UpdateBlock` per block instead of `UpdateSubChunkBlocks`, and neither turns block states with the box nor saves block entities or entities | Not built |
+| `/clone`, `/structure` | Whether BDS's `/clone` copies block-entity data, as ours does, is not measured; `/structure` saves no dropped items, plays no animation and leaves out what is not loaded | Not built |
 | `/execute` | `in nether` and `in the_end` answer as BDS does where nothing is loaded for `testfor`, `setblock`, `testforblock`, `fill`, `clone`, `summon` and `if block`; any other command there (and `if blocks`) fails with "not implemented" | One dimension per world |
 | `/replaceitem` | What a mob puts on its head sounds above its feet, not at its snout | No head offset per mob |
 | `/mobevent`, `/scriptevent` | Switches and events are kept or acknowledged but nothing acts on them | No mob events or behaviour-pack scripts |

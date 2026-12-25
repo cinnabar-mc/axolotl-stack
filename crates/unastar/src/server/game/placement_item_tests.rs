@@ -41,6 +41,7 @@ use unastar_data::{blocks, item_components, items};
 
 use super::block_update::tests::{describe, rows, state};
 use super::capture_replay::Replay;
+use super::operator_blocks::OperatorBlock;
 use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::{
     DroppedItem, FallingBlock, GameMode, HeldSlot, MainInventory, Position, Rotation,
@@ -1319,7 +1320,16 @@ impl Arena {
         *world.get_mut::<Position>(player).unwrap() = Position(eye);
         *world.get_mut::<Rotation>(player).unwrap() = Rotation::new(spot.yaw, spot.pitch);
         *world.get_mut::<HeldSlot>(player).unwrap() = HeldSlot(0);
-        *world.get_mut::<GameMode>(player).unwrap() = GameMode::Survival;
+        // Only an operator in creative may place these, and creative uses up
+        // nothing.
+        let creative = BlockRegistry::vanilla()
+            .get_by_name(item)
+            .is_some_and(|block| OperatorBlock::of(block.block_id()).is_some());
+        *world.get_mut::<GameMode>(player).unwrap() = if creative {
+            GameMode::Creative
+        } else {
+            GameMode::Survival
+        };
         self.0.put(0, stack);
 
         let vec3 = |v: DVec3| Vec3 {
@@ -1361,7 +1371,7 @@ impl Arena {
             .0
             .item(0)
             .map_or(0, |stack| stack.count);
-        let want = click.count - u8::from(click.used);
+        let want = click.count - u8::from(click.used && !creative);
         if left != want {
             problems.push(format!("{left} left in the hand, want {want}"));
         }

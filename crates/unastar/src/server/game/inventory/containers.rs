@@ -381,6 +381,7 @@ impl ScreenKind {
         match self {
             ScreenKind::Block(screen) => return block_rule(screen, name),
             ScreenKind::Station(screen) => return station_rule(screen.kind, name),
+            ScreenKind::Editor(_) => return None,
             ScreenKind::None | ScreenKind::Inventory | ScreenKind::Workbench => {}
         }
         let screen = self.policy();
@@ -397,7 +398,10 @@ impl ScreenKind {
 
     /// Destroy is only legal on the inventory and crafting-table screens.
     pub fn allows_destroy(self) -> bool {
-        !matches!(self, ScreenKind::Block(_) | ScreenKind::Station(_)) && self.policy().destroy
+        !matches!(
+            self,
+            ScreenKind::Block(_) | ScreenKind::Station(_) | ScreenKind::Editor(_)
+        ) && self.policy().destroy
     }
 }
 

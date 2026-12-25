@@ -91,22 +91,33 @@ pub fn run_as_player(world: &mut World, player: Entity, line: &str) -> Option<Co
     let source = CommandSource::player(world, player)?;
     let name = source.name.clone();
     let output = execute(world, source, line);
-    if output.is_success() {
-        let mut operators = world.query_filtered::<
-            (Entity, &crate::entity::components::PlayerSession),
-            (With<Operator>, Without<exec::Kicked>),
-        >();
-        for (operator, session) in operators.iter(world) {
-            if operator == player {
-                continue;
-            }
-            for message in output.messages.iter().filter(|m| m.success) {
-                let _ =
-                    session.send(output::admin_text(&name, &message.key, &message.params).into());
-            }
+    tell_operators(world, &name, &output, Some(player));
+    Some(output)
+}
+
+/// Shows every operator online but `except` what the successful command of
+/// `name` answered ([`run_as_player`]).
+pub(crate) fn tell_operators(
+    world: &mut World,
+    name: &str,
+    output: &CommandOutput,
+    except: Option<Entity>,
+) {
+    if !output.is_success() {
+        return;
+    }
+    let mut operators = world.query_filtered::<
+        (Entity, &crate::entity::components::PlayerSession),
+        (With<Operator>, Without<exec::Kicked>),
+    >();
+    for (operator, session) in operators.iter(world) {
+        if Some(operator) == except {
+            continue;
+        }
+        for message in output.messages.iter().filter(|m| m.success) {
+            let _ = session.send(output::admin_text(name, &message.key, &message.params).into());
         }
     }
-    Some(output)
 }
 
 fn dispatch(

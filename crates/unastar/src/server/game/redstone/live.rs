@@ -34,6 +34,7 @@ impl Circuit for Live<'_> {
     fn container_signal(&mut self, pos: IVec3) -> Option<u8> {
         crate::server::game::containers::comparator_signal(self.0, pos)
             .or_else(|| crate::server::game::utility::comparator_signal(self.0, pos))
+            .or_else(|| crate::server::game::operator_blocks::comparator_signal(self.0, pos))
     }
 
     fn note_block(&mut self, pos: IVec3) {
@@ -42,6 +43,10 @@ impl Circuit for Live<'_> {
 
     fn bell(&mut self, pos: IVec3) {
         crate::server::game::utility::ring_powered_bell(self.0, pos);
+    }
+
+    fn operator_block(&mut self, pos: IVec3, powered: bool) {
+        crate::server::game::operator_blocks::powered(self.0, pos, powered);
     }
 
     fn triggered(&mut self, pos: IVec3) {
@@ -121,6 +126,14 @@ pub(crate) fn note_change(world: &mut World, pos: IVec3, old: u32, new: u32) {
         redstone.outside_change(pos, old);
     } else if let Some(mut deferred) = world.get_resource_mut::<Deferred>() {
         deferred.0.push((pos, old));
+    }
+}
+
+/// A block actor that keeps whether its block is powered was put at `pos`: the
+/// circuit tells it anew.
+pub(crate) fn look_again(world: &mut World, pos: IVec3) {
+    if let Some(mut redstone) = world.get_resource_mut::<Redstone>() {
+        redstone.look_again(pos);
     }
 }
 

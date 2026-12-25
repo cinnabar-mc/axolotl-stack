@@ -1209,10 +1209,24 @@ pub(crate) fn moving(world: &mut World, pos: IVec3) {
 /// setting a moved chest down): send its client state as BDS does. `false`
 /// when no container stands there.
 pub(crate) fn announce(world: &mut World, pos: IVec3) -> bool {
+    reload(world, pos);
+    show_state(world, pos)
+}
+
+/// A container actor was stored at `pos` by another path: what was known of
+/// the one before is forgotten.
+pub(crate) fn reload(world: &mut World, pos: IVec3) {
+    if let Some(mut containers) = world.get_resource_mut::<BlockContainers>() {
+        containers.live.remove(&pos);
+    }
+}
+
+/// Send the client state of the container at `pos`. `false` when none stands
+/// there.
+pub(crate) fn show_state(world: &mut World, pos: IVec3) -> bool {
     if kind_at(world, pos).is_none() || !world.contains_resource::<BlockContainers>() {
         return false;
     }
-    world.resource_mut::<BlockContainers>().live.remove(&pos);
     if load(world, pos).is_some() {
         send_client_state(world, pos);
     }

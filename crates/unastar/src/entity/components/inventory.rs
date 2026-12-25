@@ -499,6 +499,26 @@ pub enum ScreenKind {
     Block(BlockScreen),
     /// A station's window (anvil, grindstone, enchanting table, ...).
     Station(StationScreen),
+    /// The editor of a command block or structure block, which holds no
+    /// items.
+    Editor(EditorKind),
+}
+
+/// The blocks whose window is an editor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EditorKind {
+    CommandBlock,
+    StructureBlock,
+}
+
+impl EditorKind {
+    /// The `ContainerType` of its window.
+    pub const fn wire_type(self) -> u8 {
+        match self {
+            Self::StructureBlock => 14,
+            Self::CommandBlock => 16,
+        }
+    }
 }
 
 /// The container block a window shows: the clicked block, its kind and the
