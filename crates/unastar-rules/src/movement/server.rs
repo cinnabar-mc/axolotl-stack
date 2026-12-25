@@ -274,6 +274,8 @@ pub struct Motion {
     /// The jump key was pressed, once or an odd number of times, in inputs that were
     /// not played ([`Motion::hold`]): what it does to an elytra is still to come.
     held_press: bool,
+    /// A glide of the copy ended since [`Motion::take_closed`] was asked.
+    closed: bool,
 }
 
 /// The copy as it would be without the last knockback, for a client that has not
@@ -513,6 +515,7 @@ impl Motion {
             spare: 0.0,
             settling: true,
             held_press: false,
+            closed: false,
         }
     }
 
@@ -557,9 +560,16 @@ impl Motion {
         self.held_press = false;
     }
 
+    /// Whether a glide of the copy ended since this was last asked, once a server tick:
+    /// more than one input can come in one, and a later one can have begun another.
+    pub fn take_closed(&mut self) -> bool {
+        std::mem::take(&mut self.closed)
+    }
+
     /// The server ended the player's glide (its elytra is worn out or off, or it
     /// never took the start): the copy falls from the next input on.
     pub fn end_glide(&mut self) {
+        self.closed |= self.body.gliding;
         self.body.gliding = false;
         if let Some(unheard) = &mut self.unheard {
             unheard.body.gliding = false;
@@ -615,7 +625,9 @@ impl Motion {
             controls: input.controls.in_range(),
             ..*input
         };
+        let glided = self.body.gliding;
         let outcome = self.take(input, terrain, situation);
+        self.closed |= glided && !self.body.gliding;
         // The rocket burns on through inputs that are not simulated.
         self.rocket = self.rocket.saturating_sub(1);
         self.last = Some(outcome.judgement);
@@ -630,6 +642,9 @@ impl Motion {
     pub fn hold(&mut self, input: &Input) -> Outcome {
         self.held_press ^= input.controls.jump && !self.body.jump_held;
         self.body.jump_held = input.controls.jump;
+        if let Some(unheard) = &mut self.unheard {
+            unheard.body.jump_held = input.controls.jump;
+        }
         let verdict = self.authority.hold(self.body.feet, input.feet);
         let judgement = Judgement::Judged(verdict);
         let corrected = verdict == Verdict::Correct;
@@ -1156,7 +1171,7 @@ impl Motion {
         if flags.start_swimming {
             body.swimming = true;
         }
-        if flags.stop_gliding {
+        if flags.stop_gliding || elytra == Elytra::None {
             body.gliding = false;
         } else if flags.start_gliding && elytra == Elytra::Fit {
             body.gliding = true;

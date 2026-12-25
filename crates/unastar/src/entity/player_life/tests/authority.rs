@@ -824,8 +824,48 @@ fn the_copy_glides_only_while_the_player_does() {
     h.world().get_mut::<PlayerState>(player).unwrap().gliding = false;
     assert_eq!(send(&mut h, false), (false, false));
     assert_eq!(send(&mut h, true), (true, true));
-    assert_eq!(send(&mut h, false), (true, true));
+    // Not at once: a press up to ten inputs after the opening does nothing.
+    for _ in 0..10 {
+        assert_eq!(send(&mut h, false), (true, true));
+    }
     assert_eq!(send(&mut h, true), (false, false), "and closes it");
+}
+
+/// A client that sprints without saying that it starts to pays as much as one that says
+/// so: the player sprints as the server's copy of it does.
+#[test]
+fn a_sprint_nobody_named_costs_as_much() {
+    use crate::entity::components::Hunger;
+    use unastar_rules::movement::Controls;
+    let run = |named: bool| {
+        let mut h = harness_sized(Difficulty::Easy, 4, 4);
+        let player = h.player;
+        let start = h.feet();
+        h.put(start);
+        let mut client = h.world().get::<PlayerMotion>(player).unwrap().body;
+        for tick in 1..=40 {
+            let ahead = Controls {
+                forward: 1.0,
+                sprint: true,
+                jump: tick > 20,
+                ..Controls::default()
+            };
+            let mut input = h.predict(&mut client, &ahead, tick);
+            if !named {
+                input
+                    .input_data
+                    .retain(|flag| *flag != Flag::Startsprinting);
+            }
+            h.route(input);
+            h.tick();
+        }
+        let state = h.world().get::<PlayerState>(player).unwrap();
+        assert!(state.sprinting, "named: {named}");
+        h.world().get::<Hunger>(player).unwrap().exhaustion
+    };
+    let named = run(true);
+    assert!(named > 0.5, "{named}");
+    assert_eq!(run(false), named);
 }
 
 /// Put an elytra with `left` durability on `h`'s player.

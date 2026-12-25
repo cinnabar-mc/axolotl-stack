@@ -259,16 +259,10 @@ fn unastar_moves_like_bds_in_enchanted_gear() {
 
 /// The glides and falls (`corpus-glide.json`) unastar does not move like BDS in,
 /// as [`MEASURED_GAPS`].
-const GLIDE_GAPS: &[(&str, &[&str])] = &[
-    (
-        "the fall kills the player, and BDS has it respawn",
-        &["stop_0_55", "stop_0_6", "stop_0_7"],
-    ),
-    (
-        "the server's wear ends the glide, not the movement",
-        &["worn_428", "worn_429", "worn_430"],
-    ),
-];
+const GLIDE_GAPS: &[(&str, &[&str])] = &[(
+    "the fall kills the player, and BDS has it respawn",
+    &["stop_0_55", "stop_0_6", "stop_0_7"],
+)];
 
 /// The glides at a pitch no head can have that the server corrects although they
 /// move as on BDS: there they gain speed and height from nothing, and the server
@@ -291,6 +285,87 @@ fn unastar_glides_like_bds() {
         GLIDE_GAPS,
         CORRECTED_PITCHES,
     );
+}
+
+/// The scenarios of `corpus-elytra.json` a creative player flies in, which its client
+/// does by itself: only their glides are compared ([`a_flight_opens_and_closes_an_elytra_like_bds`]).
+const FLIGHTS: &[(&str, &[&str])] = &[("a creative flight is the client's", &["fly_"])];
+
+/// So do glides closed and opened again, and presses too soon after an opening to
+/// close it.
+#[test]
+fn unastar_closes_an_elytra_like_bds() {
+    assert_moves_like_bds(
+        include_str!("../../../tools/movement-diff/corpus-elytra.json"),
+        include_str!("../testdata/bds-1.26.51-movement-elytra.json"),
+        FLIGHTS,
+        &[],
+    );
+}
+
+/// The flights that end otherwise than here: BDS ends one by a double tap of the jump
+/// key, claimed or not, and unastar by the client's `StopFlying` alone.
+const ENDED_BY_CLAIM: &[&str] = &["fly_stop_claimed", "fly_stop_tap", "fly_double_unclaimed"];
+
+/// A creative player that starts to fly closes its elytra, and the second press of the
+/// double tap that ends the flight opens it, in the same input.
+#[test]
+fn a_flight_opens_and_closes_an_elytra_like_bds() {
+    let corpus = Corpus::parse(include_str!(
+        "../../../tools/movement-diff/corpus-elytra.json"
+    ))
+    .unwrap();
+    let bds: Traces =
+        serde_json::from_str(include_str!("../testdata/bds-1.26.51-movement-elytra.json")).unwrap();
+    let flights = corpus.scenarios.iter().filter(|scenario| {
+        scenario.name.starts_with("fly_") && !ENDED_BY_CLAIM.contains(&scenario.name.as_str())
+    });
+    let mut seen = 0;
+    for scenario in flights {
+        let trace = &bds.scenarios[&scenario.name];
+        let world = scenario.world().unwrap();
+        let mut motion = Motion::spawned(scenario.start.feet);
+        motion.placed(scenario.start.feet);
+        motion.body = scenario.start_body();
+        rest(&mut motion.body, &world);
+        let mut flies = false;
+        for (input, theirs) in scenario.read_inputs().iter().zip(&trace.ticks) {
+            for event in &scenario.events {
+                if event.after == theirs.tick - 1 {
+                    flies |= event.press.iter().any(|flag| flag == "startflying");
+                    flies &= !event.press.iter().any(|flag| flag == "stopflying");
+                }
+            }
+            let [x, y, z] = theirs.position.0;
+            let before = motion.body.feet;
+            let claim = [x, y - NETWORK_OFFSET, z];
+            let sent = Input {
+                feet: claim,
+                velocity: [0, 1, 2].map(|axis| claim[axis] - before[axis]),
+                controls: input.controls,
+                flags: Flags::default(),
+            };
+            let situation = Situation {
+                flight: flies,
+                elytra: if scenario.elytra(theirs.tick) && !flies {
+                    Elytra::Fit
+                } else {
+                    Elytra::None
+                },
+                ..Situation::default()
+            };
+            motion.input(&sent, &world, &situation);
+            let poses = trace.poses.range(..=theirs.tick);
+            let glides = poses.last().is_some_and(|(_, pose)| pose.gliding);
+            // The fall after some of them kills the player.
+            if theirs.tick < 45 {
+                let name = &scenario.name;
+                assert_eq!(motion.body.gliding, glides, "{name} tick {}", theirs.tick);
+                seen += u32::from(glides);
+            }
+        }
+    }
+    assert!(seen > 30, "{seen}");
 }
 
 /// Each scenario of `corpus` moves as in BDS's `traces` and is not corrected, but for
@@ -467,6 +542,7 @@ fn first_correction(
     } else {
         rest(&mut motion.body, &world);
     }
+    let mut wear = scenario.elytra_wear();
     for (input, theirs) in scenario.read_inputs().iter().zip(&trace.ticks) {
         let push = scenario.velocity_after(theirs.tick - 1);
         if let Some(velocity) = push {
@@ -475,7 +551,10 @@ fn first_correction(
         let [x, y, z] = theirs.position.0;
         let claim = [x, y - NETWORK_OFFSET, z];
         situation.gear.enchantments = scenario.enchantments(theirs.tick);
-        situation.elytra = if scenario.elytra(theirs.tick) {
+        if wear.ends_glide(motion.body.gliding) {
+            motion.end_glide();
+        }
+        situation.elytra = if scenario.elytra(theirs.tick) && !wear.used_up() {
             Elytra::Fit
         } else if scenario.wears_elytra(theirs.tick) {
             Elytra::WornOut

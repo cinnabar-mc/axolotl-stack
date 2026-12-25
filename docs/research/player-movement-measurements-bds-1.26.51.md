@@ -58,8 +58,8 @@ Only a double tap starts without it.
 
 **Ours:** a sprint starts and lasts from a diagonal's forward (0.7071) on, as on BDS. It used to need 0.8, which
 came from our own scripted client: it claimed a sprint only from there on, and `random_14` and `random_a30`, which
-the rule was fitted on, have half a forward vector. **Ours differs** in what starts one: the server takes `Sprinting`,
-the held key or `StartSprinting`, each alone, where BDS goes by `Sprinting`; and it reads `move_vector`.
+the rule was fitted on, have half a forward vector. Since #274 the server goes by `Sprinting` as BDS does, and by nothing
+else a client says of its sprint (`controls` in `entity/player_life/authority.rs`); it reads `move_vector`.
 
 **What the game client sends is not proven.** No capture in this repository has a real client's
 `PlayerAuthInput` with two keys held. All 15,736 committed ones come from scripted clients and none has both
@@ -205,7 +205,8 @@ stays connected. With the next good input it goes on with the speed it had. A cl
 
 ## Falls and an elytra
 
-Measured on 2026-12-25: `tools/movement-diff/corpus-glide.json`, traces `crates/bds-sweep/testdata/bds-1.26.51-movement-glide.json` (one session; the second is still to come). The damage shows how many blocks BDS
+Measured on 2026-12-25: `tools/movement-diff/corpus-glide.json`, traces `crates/bds-sweep/testdata/bds-1.26.51-movement-glide.json` and
+a second session in `…-glide-checks.json`, the same but for what follows three deadly falls. The damage shows how many blocks BDS
 had counted (absorption takes 16 of it beside the 20 of health).
 
 - **What opens and closes it is the press of the jump key**, and nothing else. A press in the air opens it, a press in a glide closes it, each on that input, and one more opens it again (`open_jump_only`, `stop_jump`,
@@ -215,10 +216,19 @@ had counted (absorption takes 16 of it beside the 20 of health).
   kill, with steady glides that sink 0.2 to 0.85 (`land_*`), falls out of them after the elytra is lost (`stop_*`), and falls before them (`before_*`). Landing out of a glide from 30 blocks costs nothing at 0.495 a tick and 9 at 0.505, which it reaches near the end.
 - **Opened just above the ground**, looking level, in falls of 15, 25 and 35 blocks (`late_*`): 1, 2, 3 and 4 inputs before the one that would land, nothing is saved, and the fall may cost one more as it lasts longer
   (12, 21 and 31 without, 12, 22 and 31 to 32 with). **From 6 inputs on nothing is lost**: the level glide slows the fall under 0.5 before the ground comes. Looking 60 up or down it does not, not even 15 inputs before.
-- **A worn elytra**: with 1 use left (431 of 432) it does not open. With 2, 3 and 4 left it closes after 19, 39 and 59 inputs of gliding, on the input that would take the last use, and the player falls from there (`worn_*`).
+- **A worn elytra**: with 1 use left (431 of 432) it does not open. With 2, 3, 4 and 12 left it closes after 19, 39, 59 and 219 inputs of gliding, with the point of wear that leaves one use, and the player falls from there (`worn_*`). Every point is told by
+  `PlayerArmorDamage`. The wear counts the server's ticks, 20 a point: while BDS stalled, the same 11 points took 319 inputs.
 
-unastar's count is the same (`entity/player_life/environment.rs`, `PlayerFall::after_move`). It opens and closes the elytra by the client's `StartGliding` and `StopGliding`, where BDS goes by the key.
-Its simulation gives these glides bit for bit until the yaw passes 180 degrees; from the input with yaw 225 on x and z are a millionth of a block off.
+More of the elytra: `tools/movement-diff/corpus-elytra.json`, traces `crates/bds-sweep/testdata/bds-1.26.51-movement-elytra.json`; `wear_*` and most of `fly_*` were played in two sessions and are the same bit for bit.
+
+- **Closing it sets the count to the next point of wear back.** Ten batches of 15 inputs with the elytra closed for 3 or for 2 inputs in between (`wear_15_*`) cost nothing in 150 inputs of gliding; eight batches of 19 (`wear_19_2`) one
+  point each, on the 19th input after the opening. So whoever closes it in time glides for free. Viewers are told of every opening and closing, on its input.
+- **A press 2 to 10 inputs after the opening does not close it, one 11 after does** (`close_after_*`). Opening it again works 2 inputs after a close.
+- **Out of creative flight**: the double tap of the jump key that ends the flight opens the elytra with its second press, in the same input, with `StopFlying` claimed or not (`fly_stop_double`, `fly_double_unclaimed`: the
+  same path). `StopFlying` without the key, or with a single tap, does not end the flight (`fly_stop_claimed`, `fly_stop_tap`).
+
+unastar's count is the same (`entity/player_life/environment.rs`, `PlayerFall::after_move`). #274 made its simulation go by the jump key too, and explained the last millionth of a block of the circles: **BDS does not wrap
+the yaw for the one input that crosses half a turn** (from 180 to 225 it goes by 225), only from the next one on.
 
 ## Gear and Weaving
 
