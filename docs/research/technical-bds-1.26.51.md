@@ -802,6 +802,8 @@ whatever stands between them, it is the same.
   input still counts as by hand, and the leaves break with the shears one input later. Shears first and the hand after the input: broken with the shears.
   - **BDS mines on by itself** once a break has begun, a tick at a time, with the tool held then and keeping what was done: stone breaks in the 6th tick of a diamond pickaxe without the client's word for it; after 8 ticks by hand and a switch to
     the pickaxe it takes 5 or 6 more. It goes on until the client stops or aborts, also with a block that is set there meanwhile.
+- **A command is not in the queue either** [`command-after-input`: `/setblock` of stone against the input that breaks the leaves there with shears]: whether it is sent before or after that input, on a line of its own or in its batch, the stone is there first and the
+  break begins on it, at the speed of stone; no leaves break or drop, 16 of 16.
 - **An `ItemStackRequest` is not in the queue: it is carried out when it arrives** [`switch-stack`: a diamond sword is swapped for the wooden one held] and answered a tick later, though no input follows. So it comes before an attack that was sent
   earlier and still waits: that attack hits with the diamond sword (8) if it names it, and not at all if it names the wooden one, in all six orders.
 - **Steps in and out of reach** [`step`: the attacker claims a step of 0.1 over the edge of its reach, which is at 6.70 blocks from feet to feet for a player and at 6.50 for a cow]: an attack is judged from where the attacker is after every
