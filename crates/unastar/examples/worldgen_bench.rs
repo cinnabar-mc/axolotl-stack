@@ -74,6 +74,8 @@ struct Options {
     json: bool,
     ratchet: Option<String>,
     seed: Option<i64>,
+    /// Of the Bedrock-style Overworld; the newest if not given.
+    version: Option<u32>,
     side: Option<i32>,
 }
 
@@ -86,6 +88,7 @@ impl Options {
             json: false,
             ratchet: None,
             seed: None,
+            version: None,
             side: None,
         };
         let mut args = std::env::args().skip(1);
@@ -96,6 +99,10 @@ impl Options {
                 "--mode" => options.mode = args.next().context("--mode needs a value")?,
                 "--seed" => {
                     options.seed = Some(args.next().context("--seed needs a value")?.parse()?);
+                }
+                "--version" => {
+                    options.version =
+                        Some(args.next().context("--version needs a value")?.parse()?);
                 }
                 "--side" => {
                     let side = args
@@ -122,7 +129,7 @@ impl Options {
                 }
                 "--help" | "-h" => {
                     println!(
-                        "worldgen_bench [--kind java|bedrock|flat] [--mode serial|throughput|spawn|area|network] [--workers 1,4,8,16] [--json] [--ratchet path]\nArea mode: [--seed N] [--side 101], a cold row-major square centered on chunk 0,0.\nStage breakdown: build with --features worldgen-profile. Ratchets only accept serial stage-enabled runs."
+                        "worldgen_bench [--kind java|bedrock|flat] [--version N of the Bedrock-style Overworld] [--mode serial|throughput|spawn|area|network] [--workers 1,4,8,16] [--json] [--ratchet path]\nArea mode: [--seed N] [--side 101], a cold row-major square centered on chunk 0,0.\nStage breakdown: build with --features worldgen-profile. Ratchets only accept serial stage-enabled runs."
                     );
                     std::process::exit(0);
                 }
@@ -149,7 +156,7 @@ impl Options {
     }
 }
 
-fn generator(kind: &str, _seed: i64) -> Result<Arc<dyn Generator>> {
+fn generator(kind: &str, _seed: i64, _version: Option<u32>) -> Result<Arc<dyn Generator>> {
     Ok(match kind {
         #[cfg(feature = "java-worldgen")]
         "java" => Arc::new(unastar::world::generator::JavaGenerator::new(_seed)),
@@ -159,9 +166,12 @@ fn generator(kind: &str, _seed: i64) -> Result<Arc<dyn Generator>> {
         }
         "flat" => Arc::new(FlatGenerator::BDS),
         #[cfg(feature = "bedrock-worldgen")]
-        "bedrock" => Arc::new(unastar::world::generator::bedrock::BedrockGenerator::new(
-            _seed,
-        )),
+        "bedrock" => Arc::new(
+            unastar::world::generator::bedrock::BedrockGenerator::of_version(
+                _seed,
+                _version.unwrap_or(u32::MAX),
+            ),
+        ),
         #[cfg(not(feature = "bedrock-worldgen"))]
         "bedrock" => {
             bail!("--kind bedrock requires --features bedrock-worldgen and UNASTAR_BDS_DIR")
@@ -203,7 +213,7 @@ struct SerialResult {
 
 fn serial(options: &Options, fixture: &Fixture) -> Result<()> {
     let started = Instant::now();
-    let generator = generator(&options.kind, fixture.seed)?;
+    let generator = generator(&options.kind, fixture.seed, options.version)?;
     let setup_ms = started.elapsed().as_secs_f64() * 1e3;
     let started = Instant::now();
     for pos in &fixture.chunks {
@@ -366,7 +376,11 @@ fn pool_run(
     // Cold-world wall time includes generator setup, spawn search, worker startup,
     // requests, all neighbour generation, and completion of the final requested chunk.
     let started = Instant::now();
-    let pipeline = Arc::new(ChunkPipeline::new(generator(&options.kind, fixture.seed)?));
+    let pipeline = Arc::new(ChunkPipeline::new(generator(
+        &options.kind,
+        fixture.seed,
+        options.version,
+    )?));
     let center = spawn.then(|| pipeline.find_spawn());
     let positions: Vec<_> = if let Some(center) = center {
         let (cx, cz) = (center.x.div_euclid(16), center.z.div_euclid(16));
@@ -495,7 +509,7 @@ fn network(options: &Options, fixture: &Fixture) -> Result<()> {
     use jolyne::valentine::types::{ChunkPos as WireChunkPos, DimensionType};
     use jolyne::valentine::{LevelChunkPacket, McpePacket};
 
-    let pipeline = ChunkPipeline::new(generator(&options.kind, fixture.seed)?);
+    let pipeline = ChunkPipeline::new(generator(&options.kind, fixture.seed, options.version)?);
     let n = fixture.chunks.len() as f64;
     let started = Instant::now();
     let chunks: Vec<_> = fixture
