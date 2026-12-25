@@ -26,6 +26,7 @@ pub mod color;
 pub mod common;
 pub mod crossbow;
 pub mod damage_sensor;
+pub mod deliver;
 pub mod despawn;
 pub mod doors;
 pub mod effect_aura;
@@ -204,7 +205,7 @@ pub const ACCEPTED_WITHOUT_BEHAVIOUR: &[(ActorComponent, &str)] = &[
     (
         ActorComponent::GameEventMovementTracking,
         "emits flap/move/swim game events, which only vibration listeners \
-         (sculk sensors, wardens, allays) consume; vibrations are not implemented",
+         (sculk sensors, wardens) consume; vibrations are not implemented",
     ),
     (
         ActorComponent::BehaviorDefendVillageTarget,
@@ -289,6 +290,7 @@ pub fn register_component_kinds(
     flight::register_component_kinds(builder)?;
     glide::register_component_kinds(builder)?;
     move_to_block::register_component_kinds(builder)?;
+    deliver::register_component_kinds(builder)?;
     movement::register_component_kinds(builder)?;
     body::register_component_kinds(builder)?;
     blocks::register_component_kinds(builder)?;

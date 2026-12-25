@@ -832,6 +832,18 @@ impl GameServer {
         // Jukeboxes: ticks playing and the actor data changed last tick.
         ecs.schedule_mut()
             .add_systems(jukebox::tick_jukeboxes.in_set(EntityLogicSet));
+        // Mobs dancing to them, allays healing, and the notes heard since the
+        // last tick.
+        ecs.schedule_mut().add_systems(
+            (
+                crate::entity::mob::life::dancing::tick_dances,
+                crate::entity::mob::life::hearing::hear_note_blocks,
+                crate::entity::mob::life::allay::tick_allays,
+            )
+                .chain()
+                .in_set(EntityLogicSet)
+                .after(jukebox::tick_jukeboxes),
+        );
         // Campfires cooking, composters, lecterns and bells (exclusive: edits
         // chunks), before the circuit sees what they power.
         ecs.schedule_mut().add_systems(

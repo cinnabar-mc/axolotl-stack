@@ -19,6 +19,7 @@ pub(crate) mod carry;
 mod climb;
 mod control;
 pub(crate) mod crossbow;
+mod deliver;
 mod eat_block;
 mod effect_aura;
 mod flee_sun;
@@ -214,6 +215,8 @@ struct Deferred {
     hands: Vec<(Entity, HandWork)>,
     /// Bees going into the hive at a block.
     hives: Vec<(Entity, glam::IVec3)>,
+    /// Carried items thrown to somebody.
+    throws: Vec<(Entity, deliver::Throw)>,
 }
 
 type BrainQuery = (Entity, Ref<'static, DefinitionState>, Has<Dead>);
@@ -357,6 +360,9 @@ pub fn tick_mob_ai(
     }
     for (bee, hive) in deferred.hives.drain(..) {
         crate::server::game::utility::bee_returned(world, bee, hive);
+    }
+    for (entity, throw) in deferred.throws.drain(..) {
+        deliver::throw_item(world, entity, throw);
     }
     for change in deferred.target_changes.drain(..) {
         fire_target_trigger(world, change);
@@ -1045,6 +1051,9 @@ fn apply(world: &mut World, entity: Entity, output: Output, deferred: &mut Defer
     }
     if let Some(hive) = effects.hive {
         deferred.hives.push((entity, hive));
+    }
+    if let Some(throw) = effects.throw {
+        deferred.throws.push((entity, throw));
     }
     if effects.swell_hiss
         && let Some(head) = super::life::anger::head(world, entity)

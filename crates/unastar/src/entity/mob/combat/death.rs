@@ -245,6 +245,11 @@ impl MolangContext for RewardMolang<'_> {
                     .get::<ActorFlags>(self.mob)
                     .is_some_and(|flags| flags.get(actor_flags::BABY).unwrap_or(false)),
             ),
+            BuiltinQuery::IsUsingItem => molang_bool(
+                self.world
+                    .get::<ActorFlags>(self.mob)
+                    .is_some_and(|flags| flags.get(actor_flags::USINGITEM).unwrap_or(false)),
+            ),
             BuiltinQuery::IsOnGround => {
                 molang_bool(self.world.get::<OnGround>(self.mob).is_some_and(|g| g.0))
             }

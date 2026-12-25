@@ -110,6 +110,8 @@ pub struct FollowOwnerGoal {
     pub max_distance: f64,
     /// How far from the owner a teleport lands, in blocks.
     pub teleport_ring: i32,
+    /// The mob follows whatever it heard.
+    pub ignore_vibration: bool,
 }
 
 /// `minecraft:behavior.teleport_to_owner`.
@@ -189,6 +191,7 @@ pub fn register_component_kinds(
             can_teleport: b.can_teleport,
             max_distance: f64::from(b.max_distance),
             teleport_ring: ring.clamp(1, PET_TELEPORT_MAX_RING),
+            ignore_vibration: b.ignore_vibration,
         })
     })?;
     insert(builder, |b: body::BehaviorTeleportToOwner| {

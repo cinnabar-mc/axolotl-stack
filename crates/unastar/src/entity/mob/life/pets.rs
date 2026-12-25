@@ -116,6 +116,25 @@ pub fn tame(world: &mut World, mob: Entity, player: Entity, event: Option<&SelfE
     true
 }
 
+/// Make `player` the one `mob` keeps to although it is not tamed, or nobody
+/// (the allay and who gave it its item). A player without a UUID is nobody.
+pub fn set_keeper(world: &mut World, mob: Entity, player: Option<Entity>) {
+    let keeper = player.and_then(|player| {
+        let uuid = world.get::<PlayerUuid>(player)?.0;
+        Some(PetOwner {
+            player: Some(uuid),
+            native_id: NO_OWNER,
+            online: Some(player),
+        })
+    });
+    let mut entity = world.entity_mut(mob);
+    match keeper {
+        Some(keeper) => entity.insert(keeper),
+        None => entity.remove::<PetOwner>(),
+    };
+    show_owner(world, mob, keeper.and(player));
+}
+
 /// Make `mob` sit down or stand up; a change shows in the `SITTING` flag and
 /// fires the `minecraft:sittable` event.
 pub fn set_sitting(world: &mut World, mob: Entity, sit: bool) {

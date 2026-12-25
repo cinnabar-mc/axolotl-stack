@@ -22,10 +22,12 @@
 //! the raiders ([`raiders`]) and what each does alone: the witch against
 //! BDS sweeps ([`witch`]), the vindicator and pillager ([`illagers`]) and
 //! the evoker with its fangs ([`evoker`]), the water mobs ([`aquatic`]),
-//! the hoglin, piglin and piglin brute ([`nether`]), and
+//! the hoglin, piglin and piglin brute ([`nether`]), the bee and the phantom
+//! ([`flyers`]), the allay ([`allay`]), and
 //! shared behaviour checked mob by mob for every spawnable mob that uses it
 //! ([`facets`], [`spawnable_facets`], [`wild_facets`]).
 
+mod allay;
 mod anger;
 mod aquatic;
 mod aquatic_facets;

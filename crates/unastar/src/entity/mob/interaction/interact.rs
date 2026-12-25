@@ -3,7 +3,8 @@
 //! feeding a mooshroom flowers).
 //!
 //! [`player_interact`] tries, in order: leads ([`super::leash`], also with an
-//! empty hand), a name tag ([`super::naming`]), a dye on a `minecraft:is_dyeable`
+//! empty hand), handing the mob an item to hold or taking it back
+//! ([`super::handover`], the same), a name tag ([`super::naming`]), a dye on a `minecraft:is_dyeable`
 //! mob of another colour (recolours it), the mob's own spawn egg on a mob
 //! with `minecraft:spawn_egg_interaction` (spawns a baby), `minecraft:ageable`
 //! items on a baby (feed, pause, resume), `minecraft:breedable` items on an
@@ -78,6 +79,10 @@ pub fn player_interact(
     }
     let held = held_item(world, player).cloned();
     if super::leash::interact(world, player, target, held.as_ref()) {
+        return;
+    }
+    if super::handover::interact(world, player, target, held.as_ref()) {
+        world.entity_mut(target).insert(Persistent);
         return;
     }
     // The bucket takes the mob with it.
@@ -444,6 +449,10 @@ fn authored_interaction(world: &mut World, player: Entity, target: Entity) -> bo
         one
     });
     let Some(row) = interactions.iter().find(|row| {
+        // `super::handover` answered those.
+        if row.hands_over() {
+            return false;
+        }
         if cooling && row.cooldown_ticks > 0 {
             return false;
         }
@@ -679,7 +688,12 @@ pub(super) fn use_held_item(world: &mut World, player: Entity, result: Option<It
 /// into the inventory (dropped at the player when full). Creative players
 /// only receive a result when they hold none of it yet. Changed slots are
 /// resent.
-fn use_held_item_with(world: &mut World, player: Entity, consume: bool, results: Vec<ItemStack>) {
+pub(super) fn use_held_item_with(
+    world: &mut World,
+    player: Entity,
+    consume: bool,
+    results: Vec<ItemStack>,
+) {
     let creative = world.get::<GameMode>(player) == Some(&GameMode::Creative);
     let (Some(slot), Some(mut inventory)) = (
         world

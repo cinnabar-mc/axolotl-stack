@@ -13,6 +13,7 @@ use rand::Rng;
 use rand::rngs::StdRng;
 
 use super::control::{Body, LookControl, MoveControl, PathFollower, wrap_degrees, yaw_toward};
+use super::deliver::Recipient;
 use super::nearby::{MobView, Nearby, PlayerView};
 use super::path::{PathBlockTable, WalkPolicy, find_path, ground_below, random_targets};
 use crate::entity::components::PhysicsBody;
@@ -123,10 +124,13 @@ pub enum Goal {
     RandomFly,
     CircleAnchor,
     Swoop,
+    GiveToOwner,
+    GiveToNoteBlock,
+    StayNearNoteBlock,
 }
 
 impl Goal {
-    const ALL: [Goal; 72] = [
+    const ALL: [Goal; 75] = [
         Goal::Float,
         Goal::Panic,
         Goal::Breed,
@@ -199,6 +203,9 @@ impl Goal {
         Goal::RandomFly,
         Goal::CircleAnchor,
         Goal::Swoop,
+        Goal::GiveToOwner,
+        Goal::GiveToNoteBlock,
+        Goal::StayNearNoteBlock,
     ];
 
     /// Its number is its place in [`Goal::ALL`] (checked below).
@@ -266,8 +273,11 @@ impl Goal {
                 GoalControls::MOVE | GoalControls::LOOK
             }
             // These carry their controls (`flight::goal_specs`,
-            // `glide::goal_specs` and below).
-            Goal::HomeRestriction
+            // `glide::goal_specs`, `deliver::goal_specs` and below).
+            Goal::GiveToOwner
+            | Goal::GiveToNoteBlock
+            | Goal::StayNearNoteBlock
+            | Goal::HomeRestriction
             | Goal::MoveToBlock
             | Goal::RandomHover
             | Goal::RandomFly
@@ -298,6 +308,7 @@ pub fn goal_specs(world: &World, entity: Entity, out: &mut Vec<GoalSpec>) {
     out.clear();
     let entity = world.entity(entity);
     super::owner::goal_specs(entity, out);
+    super::deliver::goal_specs(entity, out);
     let priorities = [
         (Goal::Float, entity.get::<FloatGoal>().map(|g| g.priority)),
         (
@@ -753,6 +764,8 @@ pub struct Effects {
     pub hand: Option<super::HandWork>,
     /// The mob goes into the hive at this block.
     pub hive: Option<glam::IVec3>,
+    /// An item it carries is thrown to somebody.
+    pub throw: Option<super::deliver::Throw>,
 }
 
 #[derive(Debug, Default)]
@@ -827,6 +840,7 @@ pub struct GoalStates {
     pub(super) air: super::flight::AirState,
     pub(super) glide: super::glide::GlideState,
     pub(super) to_block: super::move_to_block::ToBlockState,
+    pub(super) deliver: super::deliver::DeliverState,
     /// The next tick a way back into the home restriction is looked for.
     pub(super) home_search: u64,
 }
@@ -1405,6 +1419,9 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::RandomFly => self.random_fly_can_start(),
             Goal::CircleAnchor => self.circle_can_start(),
             Goal::Swoop => self.swoop_can_start(),
+            Goal::GiveToOwner => self.give_can_run(Recipient::Owner),
+            Goal::GiveToNoteBlock => self.give_can_run(Recipient::NoteBlock),
+            Goal::StayNearNoteBlock => self.stay_near_can_start(),
             Goal::NearestPrioritizedTarget => self.prioritized_can_start(),
         }
     }
@@ -1423,6 +1440,9 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::MoveToBlock => self.to_block_can_continue(),
             Goal::CircleAnchor => self.circle_can_start(),
             Goal::Swoop => self.swoop_can_continue(),
+            Goal::GiveToOwner => self.give_can_run(Recipient::Owner),
+            Goal::GiveToNoteBlock => self.give_can_run(Recipient::NoteBlock),
+            Goal::StayNearNoteBlock => self.stay_near_can_continue(),
             Goal::NearestPrioritizedTarget => self.prioritized_can_continue(),
             Goal::WakeUpFriends => self.config::<WakeUpFriendsGoal>().is_some(),
             Goal::Swell => self.lit(),
@@ -1665,6 +1685,9 @@ impl GoalCallbacks for GoalContext<'_> {
             }
             Goal::CircleAnchor => self.circle_start(),
             Goal::Swoop => self.swoop_start(),
+            Goal::GiveToOwner | Goal::GiveToNoteBlock | Goal::StayNearNoteBlock => {
+                self.deliver_start()
+            }
             Goal::NearestPrioritizedTarget => self.prioritized_start(),
         }
     }
@@ -1682,6 +1705,9 @@ impl GoalCallbacks for GoalContext<'_> {
             | Goal::MoveTowardsTarget
             | Goal::MountPathing
             | Goal::Leash
+            | Goal::GiveToOwner
+            | Goal::GiveToNoteBlock
+            | Goal::StayNearNoteBlock
             | Goal::FollowOwner => self.nav.stop(self.movement),
             Goal::StayWhileSitting | Goal::TeleportToOwner => {}
             Goal::TargetWhenPushed => self.target_stop(super::targeting::TargetSource::Pushed),
@@ -1810,6 +1836,9 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::MoveToBlock => self.to_block_tick(),
             Goal::CircleAnchor => self.circle_tick(),
             Goal::Swoop => self.swoop_tick(),
+            Goal::GiveToOwner => self.give_tick(Recipient::Owner),
+            Goal::GiveToNoteBlock => self.give_tick(Recipient::NoteBlock),
+            Goal::StayNearNoteBlock => self.stay_near_tick(),
             Goal::MountPathing => self.mount_pathing_tick(),
             Goal::FindMount => self.find_mount_tick(),
             Goal::ControlledByPlayer => self.steered_tick(),
