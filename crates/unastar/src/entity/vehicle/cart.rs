@@ -192,16 +192,22 @@ pub(super) struct Motion {
 
 impl Cart<'_> {
     /// One tick on `track`, in the measured order: it moves, no farther than
-    /// its top speed; a powered rail pushes it; it is slowed. The speed it
-    /// has may be more than it moves by: many powered rails in a row carry it
-    /// far.
+    /// its top speed; a powered rail pushes it; it is slowed. The speed an
+    /// empty cart has may be more than it moves by, as measured. A ridden one
+    /// was not measured and keeps so much of its speed that it would store
+    /// fifty times its top speed, so it has no more than that (provisional).
     pub fn run(&self, blocks: &impl BlockSource, track: &Track, from: Motion) -> Motion {
         let start = track.point(from.feet);
         let line = track.line();
         let velocity = from.velocity.with_y(0.0) + track.downhill() * SLOPE;
         let along = |v: DVec3| if v.dot(line) < 0.0 { -line } else { line };
         let mut ahead = along(velocity);
-        let mut speed = velocity.length();
+        let most = if self.ridden {
+            self.max_speed
+        } else {
+            f64::INFINITY
+        };
+        let mut speed = velocity.length().min(most);
         if let Some(push) = self.push.filter(|_| speed < RIDER_PUSHES_BELOW) {
             let pushed = ahead * speed + push * RIDER_PUSH;
             ahead = along(pushed);
@@ -268,7 +274,7 @@ impl Cart<'_> {
         }
         Motion {
             feet,
-            velocity: ahead * speed,
+            velocity: ahead * speed.min(most),
             on_ground: on.is_some(),
         }
     }

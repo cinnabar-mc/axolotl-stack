@@ -387,3 +387,40 @@ fn a_pick_with_data_carries_what_is_in_the_chest() {
     assert_eq!(item.0["Name"], NBTTag::String("minecraft:stick".into()));
     assert_eq!(item.0["Count"], NBTTag::Byte(9u8.into()));
 }
+
+/// Chests full of picked chests do not grow without end: a pick that would
+/// carry too much gives the plain item.
+#[test]
+fn a_pick_with_too_much_data_gives_the_plain_item() {
+    use crate::entity::mob::mounts::screen::{container_slots, store};
+    let mut pick = Pick::new(GameMode::Creative);
+    let id = pick.mob("minecraft:chest_minecart");
+    let world = pick.server.ecs.world_mut();
+    let (cart, ..) = picked_actor(world, id).unwrap();
+    let plain = crate::server::game::world_stack(world, "minecraft:chest_minecart", 1).unwrap();
+    let mut full = plain.clone();
+    let mut rounds = 0;
+    loop {
+        let world = pick.server.ecs.world_mut();
+        let mut slots = container_slots(world, cart).unwrap();
+        for slot in 0..slots.size() {
+            slots.set_item(slot, full.clone()).unwrap();
+        }
+        store(world, cart, None, &slots);
+        let request = ActorPickRequestPacket {
+            actor_id: id,
+            max_slots: 9,
+            with_data: true,
+        };
+        let (picked, _) = picked_item(world, pick.player, &request).unwrap();
+        assert_eq!(picked.item_id(), plain.item_id());
+        let Some(data) = picked.nbt() else {
+            break;
+        };
+        assert!(data.len() <= MAX_SHOWN_BYTES, "{}", data.len());
+        full = picked;
+        rounds += 1;
+        assert!(rounds < 4, "it goes on growing");
+    }
+    assert!(rounds > 0, "a chest of plain carts is carried");
+}

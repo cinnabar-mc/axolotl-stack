@@ -101,15 +101,17 @@ fn pose_of(signal: u8) -> u8 {
 
 /// System (exclusive, after the circuit's step): a stand whose redstone
 /// signal changed takes the pose of the new one, and a rocking stand comes to
-/// rest. The circuit works every other tick, and so does the look at it.
+/// rest. The circuit works every other tick, and so does the look at it: half
+/// of the stands in one tick, half in the next.
 pub fn tick(
     world: &mut World,
     stands: &mut QueryState<(Entity, &Position, &ArmorStand), Without<Dead>>,
     mut due: Local<Vec<(Entity, Option<u8>)>>,
 ) {
-    let look = world.resource::<TickCounter>().current.is_multiple_of(2);
+    let now = world.resource::<TickCounter>().current;
     due.extend(stands.iter(world).filter_map(|(stand, position, state)| {
-        let signal = look
+        let signal = (now ^ stand.to_bits())
+            .is_multiple_of(2)
             .then(|| signal_at(world, position.0.floor().as_ivec3()))
             .flatten()
             .filter(|signal| *signal != state.signal);

@@ -25,7 +25,8 @@
 //!   `item_effect_name` empty, the selected slot).
 //! - A pick with data gives the same item for mobs; for chest boats and chest
 //!   minecarts it adds the actor's contents as user data, every slot of them,
-//!   and the lore `(+DATA)`.
+//!   and the lore `(+DATA)`. Ours: only up to [`MAX_SHOWN_BYTES`], else the
+//!   plain item, as chests of picked chests would grow 27 times each round.
 
 use std::collections::HashMap;
 
@@ -39,6 +40,7 @@ use crate::entity::components::{GameMode, Health, Position, RuntimeId};
 use crate::entity::mob::{MobKind, gear};
 use crate::item::ItemStack;
 use crate::item::enchant::with_item_tag;
+use crate::item::user_data::{MAX_SHOWN_BYTES, fits};
 use crate::registry::{ItemRegistry, item::ItemType};
 
 /// How far from the player an actor can be picked, feet to feet.
@@ -144,7 +146,10 @@ pub(super) fn picked_item(
     let row = world.get_resource::<ActorPickItems>()?.get(actor)?;
     let mut stack = ItemStack::new(row.item.clone(), 1).with_damage(row.aux);
     if pk.with_data && row.data_differs {
-        stack = with_contents(world, picked, &stack);
+        let full = with_contents(world, picked, &stack);
+        if full.nbt().is_none_or(|data| fits(data, MAX_SHOWN_BYTES)) {
+            stack = full;
+        }
     }
     Some((stack, row.name.clone()))
 }

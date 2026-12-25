@@ -1361,6 +1361,30 @@ fn an_enderman_teleports_only_while_it_rides_nothing() {
     assert!(teleports(&mut a));
 }
 
+/// However many powered rails sped it up, a ridden cart stops on the first
+/// one without power.
+#[test]
+fn a_ridden_cart_stops_at_a_brake_rail() {
+    let mut a = world_of(49);
+    for x in -15..=14 {
+        let kind = if x <= 5 { POWERED } else { RAIL };
+        rail(&mut a, IVec3::new(x, 64, 8), kind, EAST_WEST, x < 5);
+    }
+    let cart = a.adult(CART, DVec3::new(-14.5, ON_RAIL, 8.5));
+    let pig = still(&mut a, "minecraft:pig", DVec3::new(-10.5, SURFACE, 4.5));
+    mount(a.world(), pig, cart, Boarding::Placed).unwrap();
+    set_velocity(&mut a, cart, DVec3::X * 0.3);
+    for tick in 0..100 {
+        a.ticks(1);
+        let speed = velocity(&mut a, cart).length();
+        assert!(speed <= 0.4 + 1e-9, "tick {tick}: {speed}");
+    }
+    assert_eq!(riders_of(a.world(), cart), [pig]);
+    assert_eq!(velocity(&mut a, cart), DVec3::ZERO);
+    let at = a.feet(cart);
+    assert!((5.0..6.0).contains(&at.x), "{at}");
+}
+
 /// Minecarts on powered and plain rails and off their end, every ten ticks as
 /// BDS 1.26.51 had them (`testdata/bds-1.26.51-minecart.json`).
 #[test]
