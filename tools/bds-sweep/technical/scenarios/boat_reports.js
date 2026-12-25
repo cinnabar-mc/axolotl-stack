@@ -12,8 +12,8 @@ const add = (surface, label, order, { rowing = false } = {}) =>
   });
 const thousandths = (axis, n) => [0, 1, 2].map((i) => (i === axis ? n : 0)).join(' ');
 for (const surface of ['water', 'stone']) {
-  for (const n of [20, 50, 90, 110, 150, 200, 300, 500, 1000, 2000]) add(surface, `${n / 1000} east`, `ride server ${thousandths(0, n)}`);
-  for (const n of [50, 100, 500, 2000, -100, -500]) add(surface, `${n / 1000} up`, `ride server ${thousandths(1, n)}`);
+  for (const n of [50, 90, 110, 500, 900, 1000, 2000]) add(surface, `${n / 1000} east`, `ride server ${thousandths(0, n)}`);
+  for (const n of [90, 100, 500, 2000, -100]) add(surface, `${n / 1000} up`, `ride server ${thousandths(1, n)}`);
 }
 for (const n of [0, 100, 500, 2000, -100]) add('water', `${n / 1000} north`, `ride server ${thousandths(2, -n)}`, { rowing: true });
 export const scenarios = trials(list);

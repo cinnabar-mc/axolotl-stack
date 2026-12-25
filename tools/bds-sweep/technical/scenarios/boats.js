@@ -12,13 +12,16 @@ const add = (surface, name, press, { ticks = 125, more = {} } = {}) =>
 for (const surface of ['water', 'land', 'stone', 'ice', 'packed_ice', 'blue_ice']) add(surface, 'forward and both paddles', (c) => row(c, 1, 'both'));
 for (const surface of ['water', 'packed_ice']) {
   add(surface, 'forward, no paddle', (c) => row(c, 1, 'none'));
-  add(surface, 'both paddles, no key', (c) => row(c, 0, 'both'));
-  add(surface, 'left paddle', (c) => row(c, 0, 'left'));
-  add(surface, 'right paddle', (c) => row(c, 0, 'right'));
   add(surface, 'back', (c) => row(c, -1, 'none'));
+}
+for (const surface of ['lake', 'packed_lake']) {
   add(surface, 'key left', (c) => c.order(RIDER, 'move 0 1'));
   add(surface, 'key forward and left', (c) => c.order(RIDER, 'move 1 1'));
-  // The client turns the boat it reports by 2 degrees an input.
-  add(surface, 'forward, the client turns', (c) => (row(c, 1, 'both'), c.order(RIDER, 'ride yaw 0 2000')));
+  add(surface, 'key back and right', (c) => c.order(RIDER, 'move -1 -1'));
 }
+add('water', 'both paddles, no key', (c) => row(c, 0, 'both'));
+add('water', 'left paddle, no key', (c) => row(c, 0, 'left'));
+add('water', 'right paddle, no key', (c) => row(c, 0, 'right'));
+// The client turns the boat it reports by 2 degrees an input.
+add('water', 'forward, the client turns', (c) => (row(c, 1, 'both'), c.order(RIDER, 'ride yaw 0 2000')));
 export const scenarios = trials(list);

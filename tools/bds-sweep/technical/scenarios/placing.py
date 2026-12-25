@@ -1,5 +1,5 @@
-"""The `placing` group (backlog B2): every item that places a block, clicked fourteen ways. `PART=0/2` plays the
-first half of the items (`--label placing_0`)."""
+"""The `placing` group (backlog B2): every item that places a block, clicked seventeen ways. `PART=0/2` plays
+every second item, `ONLY=oak_stairs,torch` those."""
 
 import os
 import tomllib
@@ -22,4 +22,4 @@ def extras() -> dict:
     only = os.environ.get('ONLY')
     if only:
         every = [f'minecraft:{name}' for name in only.split(',')]
-    return {'players': ['BDSSweep'], 'shared': {'items': every[part::parts]}}
+    return {'players': ['BDSSweep', 'Placer1', 'Placer2', 'Placer3'], 'shared': {'items': every[part::parts]}}

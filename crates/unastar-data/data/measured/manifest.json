@@ -7779,9 +7779,29 @@
      "sha256": "56671d85f8781e60c8d63d819b30b02ec485e8dce8bb4ef4fbd095962e3c372e"
     },
     {
+     "path": "technical/boat_reports.json",
+     "rows": 58,
+     "sha256": "4455acce78eeaa1192f328505154062a7b80b597dfa5da9771445e1c808254f7"
+    },
+    {
+     "path": "technical/boat_spots.json",
+     "rows": 44,
+     "sha256": "4fa760163583deffa6d6841c1b464fa9e4f26ff9378e679b29a5ec98b979aa1a"
+    },
+    {
+     "path": "technical/boats.json",
+     "rows": 22,
+     "sha256": "30af23d68d187f128abca9390e5f1857a5ea9708b757d033e492c78eaaa7a739"
+    },
+    {
      "path": "technical/border.json",
      "rows": 2,
      "sha256": "2a1634fd97841309cb5c2e2a9c28bba302069c0b7a8b12cd7431ef3531665ccb"
+    },
+    {
+     "path": "technical/carts.json",
+     "rows": 25,
+     "sha256": "b69bc2418d84f65e17c6513e4a338a3ffa3fd84b729d306808c3986556ad0afb"
     },
     {
      "path": "technical/chunks.json",
@@ -7864,9 +7884,19 @@
      "sha256": "18c816617c28c182e82d959f73e80b134fd89cbb26ffe05aef4ecc34cde83704"
     },
     {
+     "path": "technical/tnt_carts.json",
+     "rows": 17,
+     "sha256": "ebe97d10b76f19ecb484cf27d4bbdcfa4437209affb618ec4c11670a71ba2883"
+    },
+    {
      "path": "technical/trading.json",
      "rows": 3,
      "sha256": "a07a85a2d82a3672e35f4d6a2280a56eb0080d93dac7ca65375cd26455b08e54"
+    },
+    {
+     "path": "technical/vehicle_spawns.json",
+     "rows": 52,
+     "sha256": "2915bd2efe378912b711b8f94d23aed0234e6f5e858caa138a4951da7370e95a"
     },
     {
      "path": "technical/village_player.json",
@@ -7874,8 +7904,8 @@
      "sha256": "94dee211d4aebc46356179d4a4034455f3220d9f3e3f02b808e033957f685cdb"
     }
    ],
-   "harness": "tools/bds-sweep (technical.py) at 83404b63dfcb2dcdb9f547cef6c9c24f9313080a",
-   "method": "areas: the same in ticking areas without a player, in each dimension // away: a place with every kind of timed work whose player leaves at tick 130 (to 9 or 60 chunks away, or not at all) and is back at 330 // border: a hopper line, a minecart, an item and a flying machine crossing out of the chunks that tick at x 16; the far side joins at tick 350 // chunks: the order of command blocks in 5 x 5 chunks of a ticking area, each tick // chunks_player: the same in 7 x 7 chunks around a player, who moves two chunks at tick 80 // distance: the first tick each kind of work showed in a chunk, by its distance from the player (simulation distance 4) // entities: the order of command block minecarts, while others are made, killed, moved and leave the area // flyers: a one-way flying machine in six directions, slime and honey, both phases // hoppers: hoppers over, under, beside and facing containers, blocks and minecarts, locked at ten phases // order: seven instruments at different points of a tick (script, tick function, command blocks in three chunks, command block minecarts) note the first tick they see each change; values are the script's tick counter // order_player: the same instruments watch what a player places, breaks, drops and opens // order_redstone: the same instruments watch redstone components; each gives a circuit its input on both phases of the clock // order_ticks: still water woken for the tick a cell beside it is cleared by a piston (block actor) or by TNT a circuit lights // races: two pistons pushing a stone and a dirt into one gap in the same tick, by axis, building order and power order // random_ticks: what 16 x 16 bare farmland lost in moisture (and cells turned to dirt) in 100 ticks at speed 40, by the chunk's highest sub-chunk and the field's own // restart: the same place as away, the server stopped at tick 63 of the first session and started again // riders: mobs put on mounts with the ride component: the seat, whether the mount took them, their feet against the mount's; wire: the seat a viewer is sent (actor data key 56) // rights: commands of two clients without an XUID after /op, permission requests, /deop, leaving and coming back; scheduled functions of an operator that is deopped or gone // shape: the chunks that tick around a player as rows dz: first..last dx, at six simulation distances (one session each), from the middle and the corner of its chunk and one chunk further // trading: a fletcher and one customer: every trade screen (UpdateTrade data) and every answer to a request, what the customer carries, its experience // village_player: whether a villager with a bed and a fletching table beside it takes the trade (profession 4), by how far away the player stands; four villages a session",
+   "harness": "tools/bds-sweep (technical.py) at 8b4d6eedc273d0c98f2e4795c8515ada49f58d05",
+   "method": "areas: the same in ticking areas without a player, in each dimension // away: a place with every kind of timed work whose player leaves at tick 130 (to 9 or 60 chunks away, or not at all) and is back at 330 // boat_reports: a client that reports its boat 0.05 to 2 blocks from the server's place, at rest and rowing, on water and stone; and the corrections it gets // boat_spots: a boat summoned at 44 spots of a block, beside walls and above the floor // boats: a client rows a boat on water, land, stone and three ices by keys and paddles, 80 inputs each: place, speed and yaw by the number of inputs (boat_model.py), the vehicle corrections of two trials // border: a hopper line, a minecart, an item and a flying machine crossing out of the chunks that tick at x 16; the far side joins at tick 350 // carts: empty and ridden minecarts over powered, unpowered and detector rails, slopes, a curve, off the end, over an edge and pushed, tick by tick // chunks: the order of command blocks in 5 x 5 chunks of a ticking area, each tick // chunks_player: the same in 7 x 7 chunks around a player, who moves two chunks at tick 80 // distance: the first tick each kind of work showed in a chunk, by its distance from the player (simulation distance 4) // entities: the order of command block minecarts, while others are made, killed, moved and leave the area // flyers: a one-way flying machine in six directions, slime and honey, both phases // hoppers: hoppers over, under, beside and facing containers, blocks and minecarts, locked at ten phases // order: seven instruments at different points of a tick (script, tick function, command blocks in three chunks, command block minecarts) note the first tick they see each change; values are the script's tick counter // order_player: the same instruments watch what a player places, breaks, drops and opens // order_redstone: the same instruments watch redstone components; each gives a circuit its input on both phases of the clock // order_ticks: still water woken for the tick a cell beside it is cleared by a piston (block actor) or by TNT a circuit lights // races: two pistons pushing a stone and a dirt into one gap in the same tick, by axis, building order and power order // random_ticks: what 16 x 16 bare farmland lost in moisture (and cells turned to dirt) in 100 ticks at speed 40, by the chunk's highest sub-chunk and the field's own // restart: the same place as away, the server stopped at tick 63 of the first session and started again // riders: mobs put on mounts with the ride component: the seat, whether the mount took them, their feet against the mount's; wire: the seat a viewer is sent (actor data key 56) // rights: commands of two clients without an XUID after /op, permission requests, /deop, leaving and coming back; scheduled functions of an operator that is deopped or gone // shape: the chunks that tick around a player as rows dz: first..last dx, at six simulation distances (one session each), from the middle and the corner of its chunk and one chunk further // tnt_carts: TNT minecarts dropped from 1 to 10 blocks, driven into obsidian, over an activator rail, in fire and lava, hurt, killed and beside an explosion // trading: a fletcher and one customer: every trade screen (UpdateTrade data) and every answer to a request, what the customer carries, its experience // vehicle_spawns: where /summon puts boats, minecarts, a pig and an armor stand, and what /kill leaves of them // village_player: whether a villager with a bed and a fletching table beside it takes the trade (profession 4), by how far away the player stands; four villages a session",
    "source": "bds_sweep",
    "sweeps": [
     {
@@ -7895,12 +7925,44 @@
      "items": 3
     },
     {
+     "dir": "boat_reports-20261225T064545Z",
+     "items": 58
+    },
+    {
+     "dir": "boat_reports-20261225T064923Z",
+     "items": 58
+    },
+    {
+     "dir": "boat_spots-20261225T062118Z",
+     "items": 44
+    },
+    {
+     "dir": "boat_spots-20261225T062857Z",
+     "items": 44
+    },
+    {
+     "dir": "boats_by_input-20261225T063754Z",
+     "items": 22
+    },
+    {
+     "dir": "boats_by_input-20261225T064142Z",
+     "items": 22
+    },
+    {
      "dir": "border-20261225T050816Z",
      "items": 2
     },
     {
      "dir": "border-20261225T050904Z",
      "items": 2
+    },
+    {
+     "dir": "carts-20261225T061641Z",
+     "items": 25
+    },
+    {
+     "dir": "carts-20261225T062041Z",
+     "items": 25
     },
     {
      "dir": "chunks-20261225T045015Z",
@@ -8039,12 +8101,28 @@
      "items": 6
     },
     {
+     "dir": "tnt_carts-20261225T061412Z",
+     "items": 17
+    },
+    {
+     "dir": "tnt_carts-20261225T061426Z",
+     "items": 17
+    },
+    {
      "dir": "trading-20261225T055648Z",
      "items": 3
     },
     {
      "dir": "trading-20261225T055753Z",
      "items": 3
+    },
+    {
+     "dir": "vehicle_spawns-20261225T061616Z",
+     "items": 52
+    },
+    {
+     "dir": "vehicle_spawns-20261225T061627Z",
+     "items": 52
     }
    ]
   }

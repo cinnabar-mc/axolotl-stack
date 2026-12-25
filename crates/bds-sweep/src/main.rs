@@ -98,7 +98,8 @@
 //!   flagged `MissedSwing`; `animate` and `missed-swing` send only one of
 //!   the two;
 //! * `use-on X Y Z FACE`: `use X Y Z ...` clicking the centre of the face,
-//!   with the block's network id as last sent by the server;
+//!   with the block's network id as last sent by the server; `use-at X Y Z
+//!   FACE CX CY CZ` clicks that point of the block (thousandths);
 //! * `release-item` / `consume`: item release `Release` / `Use`;
 //! * `select SLOT`: `MobEquipment` selecting hotbar index 0..8;
 //! * `flags A,B` / `held-flags A,B`: input flags by any name (`Jumpdown`,
@@ -147,7 +148,7 @@ use jolyne::{
         CerealizerNetworkItemStackDescriptorSerializedData, CommandOriginDatajson,
         CommandRequestPacket, ContainerClosePacket, DataItemEntryPayload,
         EnumsAnimatePacketPayloadAction, EnumsClientPlayMode, EnumsContainerEnumName,
-        EnumsHandSlot, EnumsInputMode, EnumsInteractPacketPayloadAction,
+        EnumsHandSlot, EnumsInputMode, EnumsInteractPacketPayloadAction, EnumsInventorySourceType,
         EnumsItemReleaseInventoryTransactionActionType, EnumsItemStackRequestActionType,
         EnumsItemUseInventoryTransactionActionType,
         EnumsItemUseInventoryTransactionClientCooldownState,
@@ -156,17 +157,18 @@ use jolyne::{
         EnumsItemUseOnActorInventoryTransactionActionType, EnumsMobEffectPacketPayloadEvent,
         EnumsNewInteractionModel, EnumsPlayerActionType,
         EnumsPlayerAuthInputPacketPayloadInputData, EnumsPlayerRespawnState, FullContainerName,
-        InteractPacket, InventoryTransactionPacket, InventoryTransactionPacketTransaction,
-        ItemReleaseInventoryTransaction, ItemStackRequestCerealConsumeActionData,
-        ItemStackRequestCerealCraftRecipeActionData, ItemStackRequestCerealDropActionData,
-        ItemStackRequestCerealPlaceActionData, ItemStackRequestCerealSlotInfoData,
-        ItemStackRequestPacket, ItemStackRequestPacketDataRequestData,
-        ItemStackRequestPacketDataRequestDataActionsItem, ItemUseInventoryTransaction,
-        ItemUseOnActorInventoryTransaction, McpePacket, McpePacketData, McpePacketName,
-        MobEquipmentPacket, PackedItemUseLegacyInventoryTransaction, PlayerActionPacket,
-        PlayerAuthInputPacket, PlayerBlockActionData, PlayerInputTick, RequestPermissionsPacket,
-        RespawnPacket, TypedClientNetIdstructItemStackRequestIdTagint32T0,
-        TypedServerNetIdstructRecipeNetIdTag, Vec2, Vec3, actor_flags,
+        InteractPacket, InventorySlotPacket, InventoryTransactionPacket,
+        InventoryTransactionPacketTransaction, ItemReleaseInventoryTransaction,
+        ItemStackRequestCerealConsumeActionData, ItemStackRequestCerealCraftRecipeActionData,
+        ItemStackRequestCerealDropActionData, ItemStackRequestCerealPlaceActionData,
+        ItemStackRequestCerealSlotInfoData, ItemStackRequestPacket,
+        ItemStackRequestPacketDataRequestData, ItemStackRequestPacketDataRequestDataActionsItem,
+        ItemUseInventoryTransaction, ItemUseOnActorInventoryTransaction, McpePacket,
+        McpePacketData, McpePacketName, MobEquipmentPacket,
+        PackedItemUseLegacyInventoryTransaction, PlayerActionPacket, PlayerAuthInputPacket,
+        PlayerBlockActionData, PlayerInputTick, RequestPermissionsPacket, RespawnPacket,
+        TypedClientNetIdstructItemStackRequestIdTagint32T0, TypedServerNetIdstructRecipeNetIdTag,
+        Vec2, Vec3, actor_flags,
     },
 };
 use physics::{Body, Changes, Controls};
@@ -648,6 +650,7 @@ fn player_reads(name: McpePacketName) -> bool {
             | McpePacketName::TextPacket
             | McpePacketName::InventoryContentPacket
             | McpePacketName::InventorySlotPacket
+            | McpePacketName::InventoryTransactionPacket
             | McpePacketName::ItemStackResponsePacket
             | McpePacketName::UpdateTradePacket
             | McpePacketName::PlayerEnchantOptionsPacket
@@ -895,13 +898,18 @@ fn parse_order(text: &str) -> Option<Order> {
                 flags: u16::try_from(values[2]).ok()?,
             });
         }
-        "use-on" => {
-            let values = numbers(words, 4)?;
+        keyword @ ("use-on" | "use-at") => {
+            let centre = keyword == "use-on";
+            let values = numbers(words, if centre { 4 } else { 7 })?;
             let face = u8::try_from(values[3]).ok().filter(|face| *face <= 5)?;
             return Some(Order::Use(UseOrder {
                 pos: [values[0] as i32, values[1] as i32, values[2] as i32],
                 face,
-                click: face_centre(face),
+                click: if centre {
+                    face_centre(face)
+                } else {
+                    [values[4] as i32, values[5] as i32, values[6] as i32]
+                },
                 target: None,
             }));
         }
@@ -3012,7 +3020,8 @@ impl Player {
             }
             McpePacketData::SubChunkPacket(packet) => self.world.sub_chunk(&packet)?,
             McpePacketData::SetActorLinkPacket(packet) => {
-                if self.riding.link(&packet.link) {
+                let changed = self.riding.link(&packet.link);
+                if changed {
                     info!(link = ?packet.link, tick = self.tick, "the seat changed");
                 }
             }
@@ -3095,6 +3104,28 @@ impl Player {
                 self.stacks.slot(&slot);
                 if slot.container_id == 0 && slot.slot < 36 {
                     self.inventory[slot.slot as usize] = Some(slot.item);
+                }
+            }
+            // How BDS tells of a stack a command or a script put in a slot.
+            McpePacketData::InventoryTransactionPacket(packet) => {
+                let InventoryTransactionPacketTransaction::NormalTransactionData(moved) =
+                    packet.transaction
+                else {
+                    return Ok(Vec::new());
+                };
+                for action in moved.actions.actions {
+                    if action.source.source_type == EnumsInventorySourceType::Containerinventory
+                        && action.source.container_id == Some(0)
+                        && action.slot < 36
+                    {
+                        self.stacks.slot(&InventorySlotPacket {
+                            container_id: 0,
+                            slot: action.slot,
+                            item: action.to_item.clone(),
+                            ..Default::default()
+                        });
+                        self.inventory[action.slot as usize] = Some(action.to_item);
+                    }
                 }
             }
             McpePacketData::PlayerEnchantOptionsPacket(offered) => {
@@ -3555,7 +3586,8 @@ async fn run_session<T: Transport>(
 mod tests {
     use super::*;
     use jolyne::valentine::{
-        ContainerOpenPacket, InventoryContentPacket, InventorySlotPacket, McpePacketArgs,
+        ContainerOpenPacket, InventoryAction, InventoryContentPacket, InventorySource,
+        InventoryTransaction, McpePacketArgs, NormalTransactionData,
     };
 
     fn player() -> Player {
@@ -3840,6 +3872,43 @@ there"
         assert_eq!(p.block_actions(), [], "the mining ended");
         p.order(Order::Burst(3)).unwrap();
         assert_eq!(p.burst, 3);
+    }
+
+    /// A stack a script puts in a slot arrives as a transaction of the server.
+    #[test]
+    fn a_stack_the_server_moves_is_held() {
+        let mut p = player();
+        synchronize(&mut p, 0, 1, Some(6));
+        let stack = |count, id| CerealizerNetworkItemStackDescriptorSerializedData {
+            id: 1,
+            stacksize: count,
+            net_id_variant: Some(id),
+            ..Default::default()
+        };
+        p.handle(McpePacketData::InventoryTransactionPacket(
+            InventoryTransactionPacket {
+                transaction: InventoryTransactionPacketTransaction::NormalTransactionData(
+                    NormalTransactionData {
+                        actions: InventoryTransaction {
+                            actions: vec![InventoryAction {
+                                source: InventorySource {
+                                    source_type: EnumsInventorySourceType::Containerinventory,
+                                    container_id: Some(0),
+                                    bit_flags: None,
+                                },
+                                slot: 0,
+                                from_item: stack(1, 6),
+                                to_item: stack(2, 8),
+                            }],
+                        },
+                    },
+                ),
+                ..Default::default()
+            },
+        ))
+        .unwrap();
+        let held = p.inventory[0].as_ref().unwrap();
+        assert_eq!((held.stacksize, held.net_id_variant), (2, Some(8)));
     }
 
     fn synchronize(player: &mut Player, slot: u32, count: u16, net_id: Option<i32>) {
@@ -4609,6 +4678,10 @@ there"
         }
         assert_eq!(parse_order("bds-sweep:select 9"), None);
         assert_eq!(parse_order("bds-sweep:use-on 1 2 3 6"), None);
+        let Some(Order::Use(at)) = parse_order("bds-sweep:use-at 1 -59 0 3 500 250 1000 ;") else {
+            panic!("a click at a point");
+        };
+        assert_eq!((at.click, at.target), ([500, 250, 1000], None));
     }
 
     #[test]

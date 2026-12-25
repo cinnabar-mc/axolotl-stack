@@ -59,6 +59,9 @@ class Cell {
     if (now !== id(name)) this.errors.push(`t=${this.t} ${name} at ${offset} is ${now}`);
   }
   fill(low, high, name) {
+    // Outside the chunks that tick `/fill` does nothing and says so to nobody.
+    for (const corner of [low, high, [low[0], low[1], high[2]], [high[0], low[1], low[2]]])
+      if (!attempt(() => this.block(corner))) return this.errors.push(`t=${this.t} fill of ${name}: ${corner} is not loaded`);
     this.run(`fill ${this.text(low)} ${this.text(high)} ${name}`, false);
   }
   container(offset) {

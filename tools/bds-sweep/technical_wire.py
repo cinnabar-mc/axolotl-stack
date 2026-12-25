@@ -163,6 +163,7 @@ def boats(run: Path) -> dict:
             label, start = mark[1].strip(), tick
             # The mark names the scenario twice: its own name and the label.
             label = label[:len(label) // 2].strip()
+            corrections.setdefault(label, [])
         elif label and 'prediction_type: Vehicle' in line:
             rotation = re.search(r'rotation: Vec2 \{ x: ([-\d.e]+), y: ([-\d.e]+)', line)
             turning = re.search(r'vehicle_angular_velocity: Some\(([-\d.e]+)\)', line)

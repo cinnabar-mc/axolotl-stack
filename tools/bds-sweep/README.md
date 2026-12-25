@@ -202,7 +202,7 @@ send the same text with `tellraw <player> {"rawtext":[{"text":"bds-sweep:..."}]}
 | `bds-sweep:attack-named NAME` | Attack the actor whose `AddActor` carried the name tag `NAME` (`/summon ... <nameTag>`) |
 | `bds-sweep:jab` / `jab-input` | Item use `UseAsAttack` with the held item, on its own or packed into the next `PlayerAuthInput` (`PerformItemInteraction`) |
 | `bds-sweep:swing` / `animate` / `missed-swing` | An arm swing that hits nothing: `Animate` plus the `MissedSwing` input flag, or one of the two |
-| `bds-sweep:use-on X Y Z FACE` | `use X Y Z FACE ...` clicking the face's centre, with the block's network id as the server last sent it |
+| `bds-sweep:use-on X Y Z FACE` | `use X Y Z FACE ...` clicking the face's centre, with the block's network id as the server last sent it; `use-at X Y Z FACE CX CY CZ` clicks that point of the block (thousandths) |
 | `bds-sweep:release-item` / `consume` | Item release `Release` / `Use` |
 | `bds-sweep:select SLOT` | `MobEquipment` selecting hotbar index 0..8 |
 | `bds-sweep:flags A,B` / `held-flags A,B` | Input flags by any name and case (`Jumpdown`, `Startgliding`, ...) on the next input only, or on every input (replacing the held set) until `held-flags none` |

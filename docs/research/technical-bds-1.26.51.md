@@ -285,7 +285,56 @@ Ours (#180) refuses the first two and stops the scheduled ones, on purpose (deci
 
 ## Vehicles (for #172 and #184)
 
-BOATS_PLACEHOLDER
+### V1. Rowing a boat
+
+**BDS moves the boat itself, from the keys its driver holds** (the move of `PlayerAuthInput`): one step for every input that arrives, none in a
+tick without one, two in a tick with two. The paddle flags do nothing without a key, the vehicle's yaw the client reports is not read, and
+the place it reports is only compared. `tools/bds-sweep/boat_model.py` is the step as code; it follows every trial for 80 inputs to within
+0.001 blocks and 0.01 degrees, and both runs agree to the last digit when counted in inputs [`boats`].
+
+One input, with `f` = 0.9 on water, 0.6 on grass, stone and other plain ground, 0.98 on ice and packed ice, 0.989 on blue ice (the block's friction):
+
+1. speed × f, turning speed × f;
+2. the keys add a push and a turn (below); turning speed × f; the yaw turns by it;
+3. the push goes along the **new** yaw (back: against it); speed × f; the boat moves by its speed.
+
+| Keys held | Push | Turn, degrees |
+|---|---|---|
+| forward | 0.07975 | 0 |
+| back | 0.009625 | 0 |
+| left or right alone | 0.039875 | 1.19625 |
+| forward with left or right | 0.0625625 | 1.0717 |
+| back with left or right | 0.00525 | 0.13125 |
+
+- **Every tenth input is a stroke**, the first one too: 0.00275 more push (left or right alone: 0.001375 more, and 0.04125 more turn).
+- **A slow boat turns harder**: with a side key held and less than 0.1 of speed after the first ×f, the push is × f and the turn × 1.6. That is every
+  turn from rest, and a boat spinning on ice over and over.
+- Right turns to larger yaw, left to smaller. Without keys only the two drags are left.
+
+What comes of it, in blocks an input: 0.379 at best on water (7.6 a second), 0.075 on grass and stone, 1.77 after 60 inputs on ice and
+packed ice, 2.37 on blue ice, 0.048 back on water; 5.68 degrees an input with one side key on water, 5.08 with forward. On ice above one block an
+input BDS now and then moves the boat 0.06 to 0.09 less than its speed in one input, and goes on at the same speed.
+
+The boat floats with its feet 0.38 to 0.45 under the top of the water block and bobs. It is sent 0.375 above its feet; its driver's feet
+are 0.225 under the place that is sent.
+
+**What BDS does with the place the client reports** [`boat_reports`: the client reports the server's last place and so much more, at rest and
+while rowing, on water and stone]:
+
+| Off by, on an axis | BDS |
+|---|---|
+| up to 0.1 | takes the reported place, up, down and aside, at rest and while rowing: a client that adds 0.05 to 0.1 every time walks its boat off; no correction |
+| 0.5 | keeps its own; at rest the boat creeps towards the reported place for about ten inputs and rests for seven (a push of 0.003 to 0.0045 an input, through the same two drags); a correction every 16 inputs |
+| 0.9, 1, 2 | keeps its own and does not creep; a correction every 6 inputs |
+
+At 0.11 it is between the first two: the creep brings the boat within 0.1 every few inputs, and then the report is taken. Where between 0.5 and 0.9 the
+second line ends is not measured. The correction is `CorrectPlayerMovePrediction` for the vehicle, with BDS's place, speed, yaw and turning speed at that
+input. A rowing client that reports the place of the last correction is corrected every 6 inputs.
+
+**Ours (#172, decision 0101)** believes a report that a boat could have made, and moves the boat itself only without one. BDS does the first of the
+options that decision lists: it simulates the boat from the keys and takes a report only within 0.1. The decision was made without a measurement;
+this is one, and the step is short. Until then: ours gives 0.04 an input and keeps 0.9 of the speed (0.98 on ice, 0.6 on stone) once, not twice;
+it reads the paddle flags, which BDS does not; its yaw is the client's, BDS's its own; strokes and the harder turn from rest are missing.
 
 ### V2. Minecarts on rails
 
@@ -308,7 +357,11 @@ braked) and is used up later, so a cart runs at 0.4 long after its last powered 
 - One powered rail carries an empty cart 7.7 blocks, six carry it 21.9; with a rider the one is still at a third of full speed after 36.
 - Six powered rails and a slope of five: an empty cart gets 3.4 up, rolls back and swings; with a rider it goes over at full speed.
 - A curve takes the cart from west to south within two ticks, at its speed; its yaw jumps with it (79, 45, 106.2, 90).
+- From rest on a slope it starts by itself: 0.0078, 0.0157, 0.0236 a tick, and after ten blocks down it runs at the 0.4.
 - **Off the end of the rail** onto the ground it drops the 0.15 at once, keeps its speed for one tick and halves it every tick after.
+  Over an edge it keeps its speed along and falls 0.04 a tick faster each tick, with no drag on either; from the landing on the speed
+  halves again.
+- A push (0.5 or 1.5) adds to the speed like a rail does: the first moves are 0.4, the rest is used up later.
 - Against a block it stops with its side 0.01 before it (0.49 from its middle) and does not bounce.
 
 ### V5. TNT minecarts
