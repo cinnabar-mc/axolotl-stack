@@ -63,7 +63,11 @@ A chunk entity created from a loaded column SHALL start clean, and one created f
 - **WHEN** water is put into the liquid layer of a block in a clean chunk
 - **THEN** the next save writes the chunk with the water
 
-Evidence: crates/unastar/src/world/ecs/manager.rs (`chunk_entity_components`), crates/unastar/src/world/ecs/components.rs (`ChunkStateFlags::new_generated`), crates/unastar/src/entity/mob/persistence/mod.rs (`snapshot_chunks`, `mark_saved`), crates/unastar/src/server/game/blocks.rs (`store_layer`), crates/unastar/src/server/autosave/tests.rs (`water_put_into_a_block_is_saved`), crates/unastar/tests/persistence.rs (`async_stored_chunks_survive_save_cycle_for_both_providers`, `synchronous_world_extension_does_not_replace_stored_column`)
+#### Scenario: Burning furnace
+- **WHEN** a furnace smelts two items in 400 ticks
+- **THEN** its chunk is marked dirty 7 times: when it is lit, with each finished item and every 80 ticks of burn time; what is saved is never 80 ticks behind
+
+Evidence: crates/unastar/src/world/ecs/manager.rs (`chunk_entity_components`), crates/unastar/src/world/ecs/components.rs (`ChunkStateFlags::new_generated`), crates/unastar/src/entity/mob/persistence/mod.rs (`snapshot_chunks`, `mark_saved`), crates/unastar/src/server/game/blocks.rs (`store_layer`), crates/unastar/src/server/autosave/tests.rs (`water_put_into_a_block_is_saved`), crates/unastar/src/server/game/containers.rs (`FURNACE_SAVE_EVERY`), crates/unastar/src/server/game/containers/tests.rs (`a_smelt_is_saved_a_few_times_and_not_every_tick`), crates/unastar/tests/persistence.rs (`async_stored_chunks_survive_save_cycle_for_both_providers`, `synchronous_world_extension_does_not_replace_stored_column`)
 
 ### Requirement: Chunks are saved on unload
 A chunk whose unload grace period expires SHALL be written in the background, if it has something to write, and removed from the world, both with the mobs standing in it; its column MUST NOT be read again until the write has finished. If the write fails, the column MUST come back with its edits and mobs, dirty, and its unload MUST be retried after a backoff. Unloading MUST pause while 64 writes are in flight. A chunk an autosave is writing MUST NOT unload before that write ends.

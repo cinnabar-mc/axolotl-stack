@@ -37,6 +37,8 @@ that stays loaded, and going on afterwards, broke assumptions that had held by a
   a compound in hash-map order, which differs from map to map. Write sorted (`item::nbt::write_sorted`). The
   ECS is no better: adding a component to one chunk's mobs reorders the others in a query. Test such a skip by
   counting writes over several rounds, with a change elsewhere in between.
+- **A timer is not an edit.** A burning furnace marked its chunk dirty on every tick, so every pass wrote it.
+  Save a running time in coarse steps, and at once only with what a reload must not lose.
 - **A rename is not a sync.** Writing a temporary file and renaming it survives a kill. After a power cut the
   new name can point to an empty file, so sync the file first, and treat an empty index as damaged and not as
   an empty world.

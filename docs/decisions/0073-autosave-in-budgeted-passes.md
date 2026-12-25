@@ -67,6 +67,9 @@ None of these numbers comes from a measurement. They are a starting point to cor
   large ones still costs that tick.
 - Bad, because BlazeDB only appends, so its file grows with every pass that writes. A chunk whose mobs stood
   still is not written again, which limits it.
+- Bad, because a reload, also without a crash, takes a running smelt back by up to 80 ticks, fuel and progress
+  alike. A burning furnace, blast furnace or smoker marks its chunk only when its items or its flame change and
+  every 80 ticks: marked on every tick, the chunk would be written by every pass.
 - A finished write survives a crash or a kill of the process. It is not forced to the disk, so a power cut can
   still lose the last ones. Only files that are replaced as a whole and that the world cannot do without
   (BlazeDB's index and level records, `level.dat`) are, so that a power cut leaves the old or the new one.
