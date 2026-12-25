@@ -1654,8 +1654,8 @@ One row per command BDS 1.26.51 advertises in `AvailableCommands`: syntax, permi
 **admin**
 
 - `place`: 63 of the 286 features are placed; jigsaw structures, jigsaw pools, feature rules and the other features answer a not-implemented failure; no bee nests
-- `script`: diagnostics stopcapture, which writes and names a capture file on BDS, answers a not-implemented failure; everything else answers as BDS does without add-ons
-- `wsserver`: no websocket connection is made
+- `script`: diagnostics stopcapture, which writes and names a capture file on BDS, answers a not-implemented failure: there is no script runtime whose capture it could write; everything else answers as BDS does without add-ons
+- `wsserver`: no websocket connection is made: an operator is refused as on BDS, and what BDS does for the console's line, from which side it connects and what it then lets the other end do, was never seen (the probe named an address nobody listened on); a client that ran commands for whoever answers would need that measured first (decision 0111)
 
 **gamedirectors**
 
@@ -1687,6 +1687,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a feature is the Java-style generator's of the same kind, matched by name; block by block it is not BDS's: `place`
 - a found block no command can name is called tile.<name>.name: `testforblock`
 - a mob that dies keeps its scores, listed by its unique id: `scoreboard`
+- a mob's saddle, armour and numbered equipment slots take one of what they accept, its inventory slots anything, and anything else is refused: `replaceitem`
 - a mob, item or orb sent to another dimension by a command keeps what one that goes through a portal keeps, leaves its mount and its riders behind and turns as the command says: `teleport`
 - a negative circle radius answers commands.generic.num.tooSmall [radius, 0]: `tickingarea`
 - a player who follows the world default is saved as such, and takes a default that changed while it was away: `gamemode`
@@ -1803,6 +1804,8 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a client that may run /difficulty changes it from its settings screen, any other is sent the difficulty that stays: `SetDifficultyPacket`
 - a client that may run /gamemode changes its own mode from its settings screen, any other is sent the mode it has: `SetPlayerGameTypePacket`
 - a client's bite (event 57) is relayed with the eaten item as data, network id above 16 bits of data value, as public server software does: `ActorEventPacket`
+- a command's telemetry names the word that was typed, counts the successes and the failed messages of its answer and lists their keys with commas between: `LegacyTelemetryEventPacket`
+- a death by /damage with the cause override is told as one by /kill: `LegacyTelemetryEventPacket`
 - a fraction of a health point is cut off (BDS was recorded at 20): `SetHealthPacket`
 - a head is under water when the eyes are, by the rule of the breath; a move of 8 blocks in a tick is a teleport: `LevelSoundEventPacket`
 - a landing sounds from a fall of 0.8 blocks on (the shortest one captured is 0.84): `LevelSoundEventPacket`

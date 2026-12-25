@@ -171,7 +171,32 @@ fn a_roar_spares_illagers() {
     let full = mobs.map(|other| health(&mut a, other));
     a.world().entity_mut(mob).remove::<MeleeAttackGoal>();
     fire(&mut a, mob, "minecraft:start_roar");
+    a.packets();
     combat::roar::roar(a.world(), mob);
+    // BDS 1.26.51 sends the particles of every roar 1.1 above its feet, at -60.
+    let recorded = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../unastar-data/data/measured/technical/ravager.json"
+    ));
+    let blows: Vec<&str> = recorded.split(r#"["2022","#).skip(1).collect();
+    assert!(blows.len() > 5);
+    for blow in blows {
+        let numbers = blow.split(']').next().unwrap();
+        let numbers: Vec<f64> = numbers.split(',').map(|n| n.parse().unwrap()).collect();
+        assert_eq!((numbers[1], numbers[3]), (-58.9, 0.0));
+    }
+    let shown: Vec<_> = a
+        .packets()
+        .into_iter()
+        .filter_map(|packet| match packet {
+            McpePacketData::LevelEventPacket(event) if event.event_id == 2022 => Some(event),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0].data, 0);
+    let above = f64::from(shown[0].position.y) - GROUND.y;
+    assert!((above - 1.1).abs() < 0.01, "{above}");
     for (index, (identifier, _, hurts, throws)) in near.into_iter().enumerate() {
         let lost = full[index] - health(&mut a, mobs[index]);
         assert_eq!(lost, if hurts { 6.0 } else { 0.0 }, "{identifier}");

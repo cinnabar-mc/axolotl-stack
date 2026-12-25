@@ -180,7 +180,11 @@ fn answer_after(
     };
     match search::run(ctx.world, ctx.source.authority, reach, work, tell) {
         Ok(Some((output, _))) => Ok(output),
-        Ok(None) => Ok(CommandOutput::default()),
+        Ok(None) => {
+            // Taken: whoever ran the command knows that the answer comes later.
+            ctx.world.remove_resource::<Asker>();
+            Ok(CommandOutput::default())
+        }
         Err(search::Busy) => failure!(BUSY),
     }
 }

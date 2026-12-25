@@ -218,14 +218,19 @@ fn run_player_request(world: &mut World, entity: Entity, request: CommandRequest
     debug!(command = %request.command, "Command");
     world.insert_resource(Asker::Player {
         player: crate::dimension::ActorRef::of(world, entity),
+        line: request.command.to_string(),
         origin: request.origin.clone(),
     });
     let output = crate::command::run_as_player(world, entity, &request.command);
-    world.remove_resource::<Asker>();
+    // Work that goes on beside the ticks took it to answer later.
+    let answers_now = world.remove_resource::<Asker>().is_some();
     let Some(output) = output else {
         return;
     };
     print_console_notes(world);
+    if answers_now {
+        super::telemetry::command(world, entity, &request.command, &output);
+    }
     answer_player(world, entity, &output, request.origin);
 }
 

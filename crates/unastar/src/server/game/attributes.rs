@@ -197,6 +197,9 @@ pub struct SentAttributes {
     modifiers: EffectModifiers,
     /// The movement attribute: sprinting or not.
     movement: Option<bool>,
+    /// Whether it swam, and whether the swim ended since the last look.
+    swam: bool,
+    swim_ended: bool,
 }
 
 impl SentAttributes {
@@ -211,6 +214,7 @@ impl SentAttributes {
             exhaustion: Some(hunger.exhaustion),
             modifiers: EffectModifiers::default(),
             movement: Some(false),
+            ..Self::default()
         }
     }
 
@@ -222,6 +226,14 @@ impl SentAttributes {
         self.saturation = Some(hunger.saturation);
         self.exhaustion = Some(hunger.exhaustion);
         self.health = None;
+    }
+
+    /// Looks at whether the player swims, once a tick after [`Self::diff`]. A
+    /// sprint that ends the tick after its swim has its movement twice in BDS
+    /// 1.26.51's update (`swim` and `swim_exhaustion` of the movement capture).
+    fn swims(&mut self, swimming: bool) {
+        self.swim_ended = self.swam && !swimming;
+        self.swam = swimming;
     }
 
     /// The attributes that differ from what was sent, in BDS's order
@@ -240,7 +252,8 @@ impl SentAttributes {
                 &movement_modifiers(&self.modifiers, self.movement == Some(true)),
                 &movement_modifiers(effects, sprinting),
             );
-            for _ in 0..entries.max(1) {
+            let after_swim = self.swim_ended && self.movement == Some(true) && !sprinting;
+            for _ in 0..entries.max(1) + usize::from(after_swim) {
                 out.push(movement(effects, sprinting));
             }
             self.movement = Some(sprinting);
@@ -316,6 +329,7 @@ pub fn sync_player_attributes(
             chilled.as_ref().unwrap_or(effects),
             sprinting,
         );
+        sent.swims(state.is_some_and(|state| state.swimming));
         if changed.is_empty() {
             continue;
         }
