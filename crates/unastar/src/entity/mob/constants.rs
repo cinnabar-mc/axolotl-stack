@@ -376,8 +376,11 @@ pub const LAST_HIT_BY_PLAYER_TICKS: u64 = 100;
 
 /// Blocks a mob falls without damage (also the ground-dust threshold).
 pub const FALL_SAFE_DISTANCE: f64 = 3.0;
-/// ... and this much farther for a fox (Minecraft Wiki: five blocks in all).
-pub const FOX_SAFE_FALL_BONUS: f64 = 2.0;
+/// ... and this much farther for the horses and llamas, which take half of the
+/// rest (BDS 1.26.51, `mobs/census.json`: 0, 1, 8 and 9 from 4, 8, 23 and 24
+/// blocks, where others take 1, 5, 19 and 21).
+pub const HORSE_SAFE_FALL_BONUS: f64 = 3.0;
+pub const HORSE_FALL_DAMAGE_SHARE: f64 = 0.5;
 /// The landing block is the one this far below the feet.
 pub const FALL_LANDING_PROBE: f64 = 0.2;
 /// Fall damage above this plays `fall.big`, else `fall.small`.

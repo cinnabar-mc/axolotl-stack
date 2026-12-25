@@ -34,7 +34,17 @@ const READY_SOUND: &str = "dash_ready";
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 #[component(storage = "SparseSet")]
 pub struct DashCooldown {
-    until_tick: u64,
+    pub(crate) until_tick: u64,
+}
+
+impl DashCooldown {
+    /// The tick from which a held jump key charges the next dash: 54 after the
+    /// one before, a tick before the mount may dash. BDS 1.26.51's camel asked
+    /// every 12 ticks dashed 60 ticks later with six inputs' worth
+    /// (`technical/camel.json`).
+    pub fn charges_from(&self) -> u64 {
+        self.until_tick.saturating_sub(1)
+    }
 }
 
 /// `mount` dashes with `power` (0 to 1) if it can now. Returns whether it did.

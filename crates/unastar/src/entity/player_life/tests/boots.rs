@@ -204,6 +204,118 @@ fn frosted_ice_melts_in_the_light_only() {
     }
 }
 
+/// Ticks after which each of the 36 single blocks had cracked, the first of
+/// them melted and the last was water, in both sessions of `recording`. They
+/// were set in tick 10.
+fn melting_on_bds(recording: &str) -> Vec<[u64; 4]> {
+    let bds: serde_json::Value = serde_json::from_str(recording).unwrap();
+    let case = &bds["cases"]["single blocks under the sky"];
+    let sessions = case["only"].as_array().unwrap();
+    sessions
+        .iter()
+        .map(|session| {
+            let rows = case["rows"].as_array().unwrap().iter();
+            let mut rows: Vec<(u64, &str)> = rows
+                .chain(session.as_array().unwrap())
+                .map(|row| (row[0].as_u64().unwrap() - 10, row[2].as_str().unwrap()))
+                .collect();
+            rows.sort_unstable();
+            let first = |is: &dyn Fn(&str) -> bool| rows.iter().find(|row| is(row.1)).unwrap().0;
+            [
+                first(&|ice| ice.contains("1: ")),
+                first(&|ice| !ice.contains("0: ")),
+                first(&|ice| ice.contains("water")),
+                first(&|ice| ice == "water: 36"),
+            ]
+        })
+        .collect()
+}
+
+/// Four steps of 20 to 40 ticks, the first too, divided by `randomTickSpeed`
+/// and rounded up; at 0 the ice stays.
+#[test]
+fn frosted_ice_melts_at_the_pace_of_bds() {
+    let ice = BlockRegistry::vanilla()
+        .get_by_name("minecraft:frosted_ice")
+        .unwrap();
+    let states = ice.min_state_id..=ice.max_state_id;
+    let whole = ice.default_state_id;
+    let cells: Vec<IVec3> = (0..36)
+        .map(|cell| IVec3::new(-12 + 2 * (cell % 6), 15, -12 + 2 * (cell / 6)))
+        .collect();
+    let field = |speed: i32| {
+        let mut h = harness(Difficulty::Normal);
+        h.rules().do_daylight_cycle = false;
+        h.rules()
+            .set_value("randomTickSpeed", GameRuleValue::Int(speed))
+            .unwrap();
+        set_time(h.world(), NOON);
+        h.idle();
+        for cell in &cells {
+            h.set_block(*cell, whole);
+        }
+        h
+    };
+    for (speed, recording) in [
+        (
+            1,
+            include_str!("../../../../../unastar-data/data/measured/technical/melting_1.json"),
+        ),
+        (
+            20,
+            include_str!("../../../../../unastar-data/data/measured/technical/melting_20.json"),
+        ),
+    ] {
+        let mut h = field(speed);
+        let mut ours = [0; 4];
+        for tick in 1..=200 {
+            h.tick();
+            let now: Vec<u32> = cells
+                .iter()
+                .map(|cell| h.world().block_at(*cell).unwrap())
+                .collect();
+            let melted = now.iter().filter(|state| !states.contains(state)).count();
+            let reached = [
+                now.iter().any(|state| *state != whole),
+                now.iter().all(|state| *state != whole),
+                melted > 0,
+                melted == now.len(),
+            ];
+            for (first, reached) in ours.iter_mut().zip(reached) {
+                if reached && *first == 0 {
+                    *first = tick;
+                }
+            }
+        }
+        let (least, most) = (20u64.div_ceil(speed as u64), 40u64.div_ceil(speed as u64));
+        let bds = melting_on_bds(recording);
+        assert_eq!(bds.len(), 2);
+        for [cracks, cracked, melts, water] in bds.into_iter().chain([ours]) {
+            // A tick between the order to set the ice and the ice.
+            assert!((least..=most).contains(&cracks), "{speed}: {cracks}");
+            assert!((least..=most + 1).contains(&cracked), "{speed}: {cracked}");
+            assert!((4 * least..=4 * most).contains(&melts), "{speed}: {melts}");
+            assert!(
+                (4 * least..=4 * most + 1).contains(&water),
+                "{speed}: {water}"
+            );
+        }
+    }
+    let mut h = field(0);
+    h.ticks(600);
+    let stays = |h: &mut Harness| {
+        cells
+            .iter()
+            .all(|cell| h.world().block_at(*cell) == Some(whole))
+    };
+    assert!(stays(&mut h));
+    h.rules()
+        .set_value("randomTickSpeed", GameRuleValue::Int(4096))
+        .unwrap();
+    h.ticks(20);
+    assert!(!stays(&mut h), "a random tick wakes it");
+}
+
 #[test]
 fn soul_speed_wears_the_boots_on_soul_ground_only() {
     for (ground, wears) in [("minecraft:soul_soil", true), ("minecraft:stone", false)] {

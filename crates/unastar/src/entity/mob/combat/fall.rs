@@ -7,8 +7,8 @@
 //! ([`LandingRule`]); a mob landing after more than 3 blocks on a solid
 //! block shows ground dust; the damage is
 //! `ceil((distance - 3 - jump boost) × fall multiplier × block multiplier)`
-//! (a fox falls two blocks farther unhurt), where the fall multiplier is the mob's `FALL_DAMAGE_MULTIPLIER` actor
-//! data. Positive damage plays `fall.big` (above 4) or `fall.small` at the
+//! (horses and llamas fall three blocks farther unhurt and take half), where
+//! the fall multiplier is the mob's `FALL_DAMAGE_MULTIPLIER` actor data. Positive damage plays `fall.big` (above 4) or `fall.small` at the
 //! feet, hurts the mob (its damage sensor may cancel that) and plays the
 //! landing block's `fall` sound.
 
@@ -210,12 +210,13 @@ pub fn resolve_landing(
             _ => None,
         })
         .unwrap_or(1.0);
-    let class_bonus = world
-        .get::<MobKind>(actor)
-        .map_or(0.0, |kind| kind.0.native.safe_fall_bonus);
+    let (class_bonus, class_share) = world.get::<MobKind>(actor).map_or((0.0, 1.0), |kind| {
+        let native = &kind.0.native;
+        (native.safe_fall_bonus, native.fall_damage_share)
+    });
     let safe = FALL_SAFE_DISTANCE + jump_boost + class_bonus;
     Some(LandingOutcome {
-        damage: ((distance - safe) * actor_multiplier * multiplier).ceil(),
+        damage: ((distance - safe) * class_share * actor_multiplier * multiplier).ceil(),
         cause,
         block,
         dust: dust && distance > FALL_SAFE_DISTANCE,

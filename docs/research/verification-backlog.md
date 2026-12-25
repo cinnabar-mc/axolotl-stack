@@ -560,6 +560,14 @@ What `feat/blocks-rest` built after public references; every scene settles the `
 - **Settles:** the four guesses in every `*bundle/bundle` row, `ContainerRegistryCleanupPacket`, and [decision 0143](../decisions/0143-name-a-bundles-container-by-its-stack-id.md).
 - **Client:** cannot name a dynamic container yet. The unmodified game through the relay can.
 
+### B15. A chest set between two others
+
+- **Set up:** two chests two blocks apart that face north, east, south and west, along the side they can join on; the same with trapped and copper chests.
+- **Do:** place a third of the kind in the gap, looking so that it faces their way, standing and sneaking.
+- **Record:** `pairx`, `pairz` and `pairlead` of all three.
+- **Settles:** which neighbour it joins. Known for north: the one to the east. Ours takes the one clockwise for the other three, as Java Edition does.
+- **Client:** can do it.
+
 ### B14. Repeaters and comparators under a click
 
 - **Set up:** a repeater and a comparator on stone, each once in the open, once over a deny block and once inside a border; a jukebox with a disc.

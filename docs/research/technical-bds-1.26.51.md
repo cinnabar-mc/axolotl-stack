@@ -59,7 +59,7 @@ the rate of the ticks before would give 182 ± 12, by chance 91 ± 9.
 - In a turn it ages by one with a chance of one in three (the first turn: 105 of 320). On grass and stone it goes out with the step after age 3, on netherrack it
   never ages.
 
-Ours (`fire/mod.rs`): the first turn after 30 to 39 ticks, and the random tick speed is not looked at.
+Ours: the same (`fire/mod.rs`).
 
 **A record** goes from the jukebox into the hopper below 1,442 ticks after a hopper put it in ("11", 71 seconds), 16 of 16; the comparator beside reads it
 until then [`order_rest`, `jukebox`].
@@ -237,7 +237,7 @@ stays in these slots, unseen, until the same screen is opened again; then it can
 villager's death, the next villager and the player's own death with `keepInventory` on [`trade_left`]. A client clears the grid itself before it closes. `/clear` empties the
 cursor and not the grids.
 
-Ours refuses a craft that leaves some of its result (`Error`, nothing changes), swaps with empty slots, and gives back what lies in a screen when it closes.
+Ours refuses a craft that leaves some of its result (`Error`, nothing changes) and swaps with an empty slot (as here), and gives back what lies in a screen when it closes.
 
 ## How high mobs sit (riders)
 
@@ -285,8 +285,7 @@ anything, and slot 3 × strength + 1 is refused. The rider is sent `UpdateEquip`
 of **2 + 3 × strength** with one, the last of which nobody can use. A refused place is answered `Cannotplaceitem`. (The first `UpdateEquip` of a server also has `Aux` 32767 in the
 accepted item, the later ones do not.)
 
-Ours (`entity/mob/mounts/steer.rs`): the share is `0.4 + 0.5 × charge / 90`, counts one input more, and stays full however long the key is held; a key held during the rest charges as well.
-Caravans and what a llama's slots take agree. Ours sends all of a llama's slots in the `InventoryContent`, BDS 2 or 2 + 3 × strength.
+Ours: the same (`entity/mob/mounts/steer.rs`, `screen.rs`), by the ticks the server heard the key in, not by the inputs it was sent.
 
 ## R1. Two pistons, one gap
 
@@ -629,7 +628,7 @@ Ours: the same in waves, times, places, bell, bar and villagers (`mob/raid/`).
 - **A lost raid** (one session): when the last villager is dead the bar reads `%raid.name - %raid.defeat` for 600 ticks and keeps standing at the health the raiders have
   left.
 
-Ours (#204): nobody joins, a raid is not saved, the horn sounds once a wave, and the bar of a lost raid stands at 0 for 200 ticks.
+Ours: the same, but for what makes raiders join, where ours follows the recorded looks (`mob/raid/mod.rs`).
 
 ### A bell without a raid
 
@@ -691,7 +690,7 @@ Ours: the same (`server/game/power/`).
 - Ice with fewer frosted neighbours goes faster: a block without any cracks at every step, in a field about half of them at the first (the edge, and one in three of
   the others). When a block melts it takes lonely neighbours along, whatever their stage.
 
-Ours (#211): the same rules, but the first step waits 60 to 120 ticks, and the random tick speed is not looked at.
+Ours: the same (`block_update/frosted_ice.rs`).
 
 ### Light from the side
 

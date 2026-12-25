@@ -557,9 +557,12 @@ impl Request<'_, '_> {
         }
         let a = self.stack(&src).clone();
         let b = self.stack(&dst).clone();
+        // BDS 1.26.51 swaps two stacks, never a stack and nothing.
+        if b.is_empty() {
+            return Err(Status::Failedtovalidatedstslot);
+        }
         let fits = |stack: &ItemStack, slot: &Slot| {
-            stack.is_empty()
-                || (self.accepts(slot, stack) && stack.count <= self.set_count(slot, stack))
+            self.accepts(slot, stack) && stack.count <= self.set_count(slot, stack)
         };
         if !fits(&a, &dst) || !fits(&b, &src) || !self.bundles_take_swap(&src, &dst) {
             return Err(Status::Cannotswapitem);
@@ -1281,6 +1284,37 @@ mod regressions {
             ),
             (diamond, original)
         );
+    }
+
+    /// `technical/crafts.json`, `swap, nothing in the first` and the crafts
+    /// that end in a swap: BDS moves nothing and names the empty slot.
+    #[test]
+    fn a_swap_with_an_empty_slot_is_refused_like_on_bds() {
+        let mut h = Harness::new();
+        let original = h.seed(0, 8);
+        for (request, source, destination, refusal) in [
+            (
+                -1,
+                main(0, original),
+                main(3, 0),
+                Status::Failedtovalidatedstslot,
+            ),
+            (
+                -3,
+                main(3, 0),
+                main(0, original),
+                Status::Failedtovalidatesrcslot,
+            ),
+        ] {
+            let swap = Action::SwapActionData(ItemStackRequestCerealSwapActionData {
+                source,
+                destination,
+                ..Default::default()
+            });
+            assert_eq!(status(&h.run(request, vec![swap])), refusal);
+            assert_eq!(h.main.item(0).unwrap().net_id, original);
+            assert!(h.main.item(3).unwrap().is_empty());
+        }
     }
 
     #[test]

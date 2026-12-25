@@ -5,7 +5,8 @@
 //! (`Interact` open-inventory), one standing next to the mount by using it
 //! while sneaking. `UpdateEquip` opens the screen, without a `ContainerOpen`,
 //! and names what each equipment slot takes; `InventoryContent` follows with
-//! every slot of the mount. That, the slot numbers below and the answer to a
+//! every slot of the mount, of a llama only those its strength gives it
+//! ([`shown_slots`]). That, the slot numbers below and the answer to a
 //! misplaced item are those of a public capture of BDS 1.26.51
 //! (JSPrismarine's `ride-horse` and `chest-donkey` exchanges).
 //!
@@ -210,10 +211,37 @@ fn equip_data(config: Option<&EquippableConfig>) -> bytes::Bytes {
     data.into()
 }
 
-/// Every slot of `mount`.
-fn contents(world: &World, mount: Entity) -> Option<Inventory> {
-    let inventory = world.get::<MobInventory>(mount)?;
-    Some(Inventory::from_slots(inventory.slots().to_vec()))
+/// The slots `mount`'s screen shows.
+pub(crate) fn contents(world: &World, mount: Entity) -> Option<Inventory> {
+    let slots = world.get::<MobInventory>(mount)?.slots();
+    let shown = shown_slots(world, mount).min(slots.len());
+    Some(Inventory::from_slots(slots[..shown].to_vec()))
+}
+
+/// How many slots BDS 1.26.51 sends of `mount`: of a llama 2 without a chest
+/// and 2 + 3 x strength with one, the last of which takes nothing
+/// (`technical/llama_chest.json`); all of any other's.
+fn shown_slots(world: &World, mount: Entity) -> usize {
+    match world.get::<InventoryConfig>(mount) {
+        Some(config) if config.per_strength > 0 => 2 + chest_slots(world, mount, config),
+        _ => usize::MAX,
+    }
+}
+
+/// The slots a chest gives `mount` by its strength, 0 without one.
+fn chest_slots(world: &World, mount: Entity, config: &InventoryConfig) -> usize {
+    let strength = usize::try_from(strength_of(world, mount)).unwrap_or(0);
+    if is_chested(world, mount) {
+        config.per_strength * strength
+    } else {
+        0
+    }
+}
+
+fn is_chested(world: &World, mount: Entity) -> bool {
+    world
+        .get::<ActorFlags>(mount)
+        .is_some_and(|flags| flags.get(actor_flags::CHESTED).unwrap_or(false))
 }
 
 /// The slots an open screen works on; `None` when the player may not use the
@@ -244,20 +272,17 @@ pub static NO_MOUNT: MountSlots = MountSlots {
 impl MountSlots {
     pub fn of(world: &World, mount: Entity) -> Self {
         let equipment = world.get::<EquippableConfig>(mount).cloned();
-        let chested = world
-            .get::<ActorFlags>(mount)
-            .is_some_and(|flags| flags.get(actor_flags::CHESTED).unwrap_or(false));
-        let per_strength = world
+        let by_strength = world
             .get::<InventoryConfig>(mount)
-            .map_or(0, |config| config.per_strength);
+            .filter(|config| config.per_strength > 0);
         let plain = screen_of(world, mount).is_some_and(InventoryScreen::is_plain);
-        let chest_end = match per_strength {
+        let chest_end = match by_strength {
             _ if plain => usize::MAX,
-            _ if !chested => 0,
-            0 => usize::MAX,
-            slots => {
-                let strength = usize::try_from(strength_of(world, mount)).unwrap_or(0);
-                equipment.as_ref().map_or(0, |config| config.0.len()) + slots * strength
+            _ if !is_chested(world, mount) => 0,
+            None => usize::MAX,
+            Some(config) => {
+                equipment.as_ref().map_or(0, |config| config.0.len())
+                    + chest_slots(world, mount, config)
             }
         };
         Self {
@@ -287,7 +312,7 @@ pub fn commit(world: &mut World, player: Entity, screen: MountScreen, after: &In
     store(world, screen.mount, Some(player), after);
 }
 
-/// Every slot of `actor`, if it is a plain container.
+/// The slots of `actor`, if it is a plain container.
 pub fn container_slots(world: &World, actor: Entity) -> Option<Inventory> {
     let open = world.get::<Dead>(actor).is_none()
         && screen_of(world, actor).is_some_and(InventoryScreen::is_plain);

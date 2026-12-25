@@ -10,7 +10,9 @@
 //!
 //! The jump charges while the jump key is held, by the server's ticks, and
 //! goes off when it is let go; no packet carries its strength any more
-//! (Mojang deprecated the horse jump packet).
+//! (Mojang deprecated the horse jump packet). A key held too long gives a weaker
+//! jump again, and one held while the mount rests after a dash charges only from
+//! the end of the rest ([`jump_share`], [`DashCooldown::charges_from`]).
 //!
 //! A client that predicts its mount reports the mount's position. It is
 //! compared with the server's, and a mount too far off is corrected with
@@ -36,14 +38,20 @@ use crate::entity::components::{
 };
 use crate::entity::mob::ai::{set_flag, wire_actor_id};
 use crate::entity::mob::components::{FreeCameraControlled, WasdControlled};
+use crate::entity::riding::dash::DashCooldown;
 use crate::entity::riding::{Riders, Riding, mount_of, riders_of};
 
 /// Ticks without an input after which the driver's keys count as let go.
 const STALE_TICKS: u64 = 20;
-/// Ticks the jump key is held for a full charge, and the charges between
-/// which the jump grows. Provisional: Java Edition's.
-const FULL_CHARGE_TICKS: u64 = 10;
-const FULL_JUMP_CHARGE: f32 = 0.9;
+/// The charge of a held jump key, as BDS 1.26.51 counts it
+/// (`technical/camel.json`): 10 for each tick after the first up to
+/// [`GROWING_TICKS`] of them, then 100 at once and less with every further
+/// tick, down to [`SPENT_CHARGE`]. From [`FULL_CHARGE`] on the jump is the full
+/// one, below it from [`WEAKEST_JUMP`] to twice that.
+const CHARGE_A_TICK: u64 = 10;
+const GROWING_TICKS: u64 = 9;
+const SPENT_CHARGE: u64 = 80;
+const FULL_CHARGE: u64 = 90;
 const WEAKEST_JUMP: f32 = 0.4;
 /// How far a predicted mount may be from the server's before it is corrected,
 /// on top of what it moves in [`SLACK_TICKS`] ticks: inputs arrive unevenly.
@@ -105,6 +113,8 @@ pub struct Driving {
     heard: u64,
     /// The jump key is down since this tick.
     held_since: Option<u64>,
+    /// A key held before this tick did not charge: the mount rested.
+    charges_from: u64,
     /// The tick it last let go of the jump key, and how strong a jump that
     /// is, 0 to 1.
     pub released: Option<(u64, f32)>,
@@ -118,19 +128,25 @@ impl Driving {
             mount,
             heard: 0,
             held_since: None,
+            charges_from: 0,
             released: None,
             predicted: None,
             corrected: 0,
         }
     }
 
-    fn hear(&mut self, input: DriverInput, now: u64) {
+    /// `rest` is that of its mount after a dash, if it rests now.
+    fn hear(&mut self, input: DriverInput, now: u64, rest: Option<&DashCooldown>) {
         self.heard = now;
+        if let Some(rest) = rest {
+            self.charges_from = rest.charges_from();
+        }
         self.predicted = input.predicted;
         if input.jump {
             self.held_since.get_or_insert(now);
         } else if let Some(since) = self.held_since.take() {
-            self.released = Some((now, jump_share(now - since)));
+            let since = since.max(self.charges_from);
+            self.released = Some((now, jump_share(now.saturating_sub(since))));
         }
     }
 
@@ -142,11 +158,16 @@ impl Driving {
 
 /// The share of the full jump a key held for `ticks` gives.
 fn jump_share(ticks: u64) -> f32 {
-    let charge = ticks.min(FULL_CHARGE_TICKS) as f32 / FULL_CHARGE_TICKS as f32;
-    if charge >= FULL_JUMP_CHARGE {
+    let more = ticks.saturating_sub(1);
+    let charge = if more <= GROWING_TICKS {
+        CHARGE_A_TICK * more
+    } else {
+        SPENT_CHARGE + 20 / (more - GROWING_TICKS)
+    };
+    if charge >= FULL_CHARGE {
         1.0
     } else {
-        WEAKEST_JUMP + (FULL_JUMP_CHARGE - WEAKEST_JUMP) / FULL_JUMP_CHARGE * charge
+        WEAKEST_JUMP + WEAKEST_JUMP * charge as f32 / FULL_CHARGE as f32
     }
 }
 
@@ -178,12 +199,15 @@ pub fn hear_drivers(
                 .filter(|predicted| drives && predicted.vehicle == mount_id),
             ..input
         };
+        let rest = world.get::<DashCooldown>(mount).copied();
         let mut player = world.entity_mut(player);
         match player.get_mut::<Driving>() {
-            Some(mut driving) if driving.mount == mount => driving.hear(input, now),
+            Some(mut driving) if driving.mount == mount => {
+                driving.hear(input, now, rest.as_ref());
+            }
             _ => {
                 let mut driving = Driving::new(mount);
-                driving.hear(input, now);
+                driving.hear(input, now, rest.as_ref());
                 player.insert(driving);
             }
         }
@@ -338,12 +362,123 @@ fn correction(world: &World, mount: Entity, tick: u64) -> Option<McpePacket> {
 mod tests {
     use super::*;
 
+    /// A row or a session of `technical/camel.json`: `[tick, what, value]`.
+    type Row = (u64, String, serde_json::Value);
+
+    #[derive(serde::Deserialize)]
+    struct Case {
+        rows: Vec<Row>,
+        #[serde(default)]
+        only: Vec<Vec<Row>>,
+    }
+
+    fn recorded(name: &str) -> Vec<Row> {
+        #[derive(serde::Deserialize)]
+        struct Recording {
+            cases: std::collections::BTreeMap<String, Case>,
+        }
+        let mut recording: Recording = serde_json::from_str(include_str!(
+            "../../../../../unastar-data/data/measured/technical/camel.json"
+        ))
+        .expect("the recording reads");
+        let case = recording.cases.remove(name).expect(name);
+        let mut rows = case.rows;
+        rows.extend(case.only.into_iter().next().into_iter().flatten());
+        rows.sort_by_key(|row| row.0);
+        rows
+    }
+
+    /// The tick and the upward speed of each jump: the first step up.
+    fn jumps(rows: &[Row]) -> Vec<(u64, f64)> {
+        let mut resting = true;
+        let mut jumps = Vec::new();
+        for (tick, _, value) in rows.iter().filter(|row| row.1 == "camel") {
+            let (height, up) = (value[1].as_f64().unwrap(), value[4].as_f64().unwrap());
+            if resting && up > 0.1 {
+                jumps.push((*tick, up));
+            }
+            resting = height == 0.0;
+        }
+        jumps
+    }
+
+    /// A camel's full dash goes 0.6 up, less the 0.0784 it rests with.
+    fn dash_share(up: f64) -> f64 {
+        (up + 0.0784) / 0.6
+    }
+
     #[test]
-    fn a_jump_grows_with_the_ticks_the_key_is_held_and_then_stays_full() {
-        assert!((jump_share(0) - 0.4).abs() < 1.0e-6);
-        assert!(jump_share(4) < jump_share(8));
-        assert_eq!(jump_share(9), 1.0);
-        assert_eq!(jump_share(10_000), 1.0);
+    fn a_held_key_charges_as_on_bds() {
+        for held in [1, 2, 5, 8, 9, 10, 11, 14, 20, 40] {
+            let jumps = jumps(&recorded(&format!("jump {held}")));
+            let bds = dash_share(jumps[0].1);
+            let ours = f64::from(jump_share(held));
+            assert!((ours - bds).abs() < 2e-3, "{held}: {ours}, BDS {bds}");
+        }
+        assert_eq!(jump_share(0), jump_share(1), "within one tick");
+        assert!(jump_share(u64::MAX) < 1.0);
+    }
+
+    /// A horse asked for jumps of many lengths: the share of its full one.
+    #[test]
+    fn a_horse_jumps_by_the_same_charge_as_on_bds() {
+        let rows = recorded("horse");
+        let asked: Vec<(u64, u64)> = rows
+            .iter()
+            .filter(|row| row.1 == "mark")
+            .map(|row| {
+                let held = row.2.as_str().unwrap().strip_prefix("jump ").unwrap();
+                (row.0, held.parse().unwrap())
+            })
+            .collect();
+        let jumps = jumps(&rows);
+        let speed = |from: u64| {
+            let jump = jumps.iter().find(|(tick, _)| *tick >= from);
+            jump.expect("it jumps").1
+        };
+        let full = speed(asked[0].0);
+        assert_eq!(asked.len(), 12);
+        for (from, held) in asked {
+            let bds = speed(from) / full;
+            let ours = f64::from(jump_share(held));
+            assert!((ours - bds).abs() < 2e-3, "{held}: {ours}, BDS {bds}");
+        }
+    }
+
+    /// `dashes again`: a camel asked every 12 ticks, the key held for ten,
+    /// charges only from the end of the rest after its last dash.
+    #[test]
+    fn a_key_held_in_the_rest_after_a_dash_charges_from_its_end() {
+        let jumps = jumps(&recorded("dashes again"));
+        assert_eq!(jumps.len(), 3);
+        let first = jumps[0].0;
+        let mut driving = Driving::new(Entity::PLACEHOLDER);
+        let mut rest: Option<DashCooldown> = None;
+        let mut ours = Vec::new();
+        for tick in first - 12..=jumps[2].0 {
+            rest = rest.filter(|rest| tick < rest.until_tick);
+            // Down for the ten ticks before the one each jump came in.
+            let input = DriverInput {
+                jump: (tick + 12 - first) % 12 >= 2,
+                predicted: None,
+            };
+            driving.hear(input, tick, rest.as_ref());
+            let released = driving.released.filter(|(at, _)| *at == tick);
+            if let Some((_, share)) = released
+                && rest.is_none()
+            {
+                ours.push((tick, f64::from(share)));
+                rest = Some(DashCooldown {
+                    until_tick: tick + 55,
+                });
+            }
+        }
+        assert_eq!(ours.len(), jumps.len(), "{ours:?}, BDS {jumps:?}");
+        for ((tick, share), (bds_tick, up)) in ours.into_iter().zip(jumps) {
+            assert_eq!(tick, bds_tick);
+            let bds = dash_share(up);
+            assert!((share - bds).abs() < 2e-3, "{tick}: {share}, BDS {bds}");
+        }
     }
 
     /// Held by the server's clock: a client that presses and lets go within
@@ -356,12 +491,12 @@ mod tests {
         };
         let mut driving = Driving::new(Entity::PLACEHOLDER);
         for _ in 0..50 {
-            driving.hear(input(true), 7);
+            driving.hear(input(true), 7, None);
         }
-        driving.hear(input(false), 7);
+        driving.hear(input(false), 7, None);
         assert_eq!(driving.released, Some((7, jump_share(0))));
-        driving.hear(input(true), 8);
-        driving.hear(input(false), 20);
-        assert_eq!(driving.released, Some((20, 1.0)));
+        driving.hear(input(true), 8, None);
+        driving.hear(input(false), 18, None);
+        assert_eq!(driving.released, Some((18, 1.0)));
     }
 }
