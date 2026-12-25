@@ -15,14 +15,14 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | Domain | Rows | Missing | Partial | Done | Verified | N/A | Done+verified | Checked | Checked % |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | [Entities](#entities): actor rows (summon and replication) | 137 | 0 | 2 | 60 | 71 | 4 | 98.5% | 71 | 53.4% |
-| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 0 | 49 | 2965 | 923 | 145 | 98.8% | 923 | 23.4% |
-| [Blocks](#blocks) | 1477 | 0 | 5 | 547 | 758 | 167 | 99.6% | 758 | 57.9% |
+| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 0 | 49 | 3136 | 752 | 145 | 98.8% | 752 | 19.1% |
+| [Blocks](#blocks) | 1477 | 0 | 5 | 564 | 741 | 167 | 99.6% | 741 | 56.6% |
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 0 | 0 | 453 | 1718 | 176 | 100.0% | 1943 | 89.5% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 419 | 1657 | 0 | 100.0% | 2069 | 99.7% |
 | [Commands](#commands) | 82 | 0 | 3 | 40 | 38 | 1 | 96.3% | 38 | 46.9% |
 | [Protocol](#protocol) | 231 | 4 | 5 | 138 | 45 | 39 | 95.3% | 45 | 23.4% |
 | [World generation](#world-generation) | 1275 | 0 | 31 | 1051 | 84 | 109 | 97.3% | 84 | 7.2% |
-| [Gameplay systems](#gameplay-systems) | 72 | 0 | 16 | 54 | 1 | 1 | 77.5% | 1 | 1.4% |
+| [Gameplay systems](#gameplay-systems) | 73 | 1 | 16 | 54 | 1 | 1 | 76.4% | 1 | 1.4% |
 
 ## Where to help
 
@@ -85,13 +85,13 @@ Nothing in this domain is claimed.
 | Bedrock world generation | lane BED | 2026-10-29 | 29 |
 | Java world generation | lane JAVA | 2026-10-29 | 2 |
 
-**Gameplay systems**: 12 open rows free, 4 claimed.
+**Gameplay systems**: 13 open rows free, 4 claimed.
 
 | Free family | Open | Missing | Partial |
 |---|---:|---:|---:|
 | player (part claimed) | 5 | 0 | 5 |
+| world (part claimed) | 3 | 1 | 2 |
 | platform | 2 | 0 | 2 |
-| world (part claimed) | 2 | 0 | 2 |
 | crafting (part claimed) | 1 | 0 | 1 |
 | interface | 1 | 0 | 1 |
 | mobs | 1 | 0 | 1 |
@@ -127,13 +127,13 @@ Sub-rows by facet, most incomplete first (30 of 371):
 
 | Facet | Rows | Missing | Partial | Done | Verified | N/A | Done+verified | Checked | Checked % |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| pushable_by_entity | 109 | 0 | 28 | 11 | 68 | 2 | 73.8% | 68 | 63.6% |
-| pushable_by_block | 117 | 0 | 11 | 3 | 101 | 2 | 90.4% | 101 | 87.8% |
+| pushable_by_entity | 109 | 0 | 28 | 17 | 62 | 2 | 73.8% | 62 | 57.9% |
+| pushable_by_block | 117 | 0 | 11 | 30 | 74 | 2 | 90.4% | 74 | 64.3% |
 | is_collidable | 4 | 0 | 4 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
 | behavior.swim_with_entity | 1 | 0 | 1 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
 | interact | 32 | 0 | 1 | 29 | 1 | 1 | 96.8% | 1 | 3.2% |
 | navigation.generic | 14 | 0 | 1 | 13 | 0 | 0 | 92.9% | 0 | 0.0% |
-| physics | 125 | 0 | 1 | 95 | 26 | 3 | 99.2% | 26 | 21.3% |
+| physics | 125 | 0 | 1 | 99 | 22 | 3 | 99.2% | 22 | 18.0% |
 | rideable | 36 | 0 | 1 | 32 | 2 | 1 | 97.1% | 2 | 5.7% |
 | spawn_rules | 59 | 0 | 1 | 58 | 0 | 0 | 98.3% | 0 | 0.0% |
 | addrider | 6 | 0 | 0 | 6 | 0 | 0 | 100.0% | 0 | 0.0% |
@@ -1102,7 +1102,7 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 | ores | 19 | 0 | 0 | 4 | 15 | 0 | 100.0% | 15 | 78.9% |
 | panes_bars | 26 | 0 | 0 | 4 | 22 | 0 | 100.0% | 22 | 84.6% |
 | plants | 54 | 0 | 0 | 36 | 18 | 0 | 100.0% | 18 | 33.3% |
-| pressure_plates | 17 | 0 | 0 | 0 | 17 | 0 | 100.0% | 17 | 100.0% |
+| pressure_plates | 17 | 0 | 0 | 17 | 0 | 0 | 100.0% | 0 | 0.0% |
 | rails | 4 | 0 | 0 | 3 | 1 | 0 | 100.0% | 1 | 25.0% |
 | redstone | 39 | 0 | 2 | 20 | 17 | 0 | 94.9% | 17 | 43.6% |
 | saplings | 10 | 0 | 0 | 10 | 0 | 0 | 100.0% | 0 | 0.0% |
@@ -2129,7 +2129,7 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 | performance | 2 | 0 | 2 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
 | platform | 6 | 0 | 2 | 4 | 0 | 0 | 66.7% | 0 | 0.0% |
 | player | 17 | 0 | 5 | 12 | 0 | 0 | 70.6% | 0 | 0.0% |
-| world | 19 | 0 | 4 | 14 | 0 | 1 | 77.8% | 0 | 0.0% |
+| world | 20 | 1 | 4 | 14 | 0 | 1 | 73.7% | 0 | 0.0% |
 
 ### Gameplay systems gaps
 
@@ -2169,6 +2169,7 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 - `world.persistence`: chunks, block entities, actors, players and level data save to LevelDB, while the server runs, on unload and at shutdown; sub-chunks load from and save to the form BDS 1.26.51 saves, byte for byte (block names and states in every palette width, both layers, all dimensions, palettes compacted as BDS compacts them when a chunk unloads); chunks of older Bedrock versions are read from 1.2.13 on (version key, biomes and actors where those versions keep them), but block names from older Bedrock versions are not upgraded, and an Overworld chunk from before 1.18 has nothing below y 0; the column's version record is 41 where BDS writes 42, and the per-chunk records BDS adds on save (0x3f, 0x40, 0x41) are not written; the structures BDS saves with a chunk (0x77) are read, kept and written for chunks of ours, but only the kinds seen in BDS's records (fortress, monument, outpost, swamp hut, pyramids, igloo, camps, trail ruins, trial chambers; an igloo's whole is at y 90 where BDS has it at 64); a chunk without any gets the record that keeps BDS from adding those of its seed, measured with fortresses in the Nether and trial chambers in the Overworld; the other kinds were added to no saved chunk, with or without it, at one place each; BDS loads unastar's columns; the `Block` tag BDS writes beside a block item's name is not written; whether BDS keeps the running pickup delay of an item, how long an arrow has been stuck and from where a block fell is not measured, and no BDS record of a falling block, trident, thrown potion, firework rocket or eye of ender was read
 - `world.pistons`: players are not pushed or carried yet: their client moves them, and the server's copy of the player does not know the move. Recorded (bds-1.26.51-movement-moved.json of parity/measure-technical: 60 scenes in two sessions; a head from the side 0.3 then 0.5, a stone from the side 0.8 at once, slime and honey, on BDS's own tick and not with the player's inputs); the movement lane builds the push of the copy, from what actors get already (redstone/piston_actors.rs)
 - `world.structures_hardcoded`: a Java-style world, the default, has all 17 kinds by Java Edition's rules (their rows are java/*/structure/*), so at other places and built otherwise than on BDS; the Bedrock-style generator makes the data-driven jigsaw structures and those of the Nether and the End (fortress, bastion, ruined portal, end city), at the places BDS has them. To give it the others takes BDS's own grids and draws for each kind, measured with /locate and saved chunks, and a port of each builder: a lane of its own
+- missing: `world.flat_world`
 
 ### Gameplay systems provisional values
 
