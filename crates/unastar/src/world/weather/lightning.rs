@@ -43,6 +43,7 @@ use crate::entity::systems::BlockSource;
 use crate::registry::block::{BlockEntry, StateValue};
 use crate::server::game::block_update::world_changed;
 use crate::server::game::blocks::{set_block, write_block};
+use crate::server::game::client_packets::permissions::{Ability, may, may_hurt};
 use crate::server::game::{copper, fire as block_fire};
 use crate::world::ecs::ChunkManager;
 use crate::world::rules::Difficulty;
@@ -192,6 +193,12 @@ fn someone_near(world: &mut World, x: i32, z: i32, rng: &mut impl Rng) -> Option
 
 /// A bolt strikes at `at` (feet).
 pub fn strike(world: &mut World, at: DVec3, rng: &mut impl Rng) -> Entity {
+    strike_for(world, at, None, rng)
+}
+
+/// [`strike`], called by the player `caller`: it does nobody and nothing harm that
+/// the caller may not.
+fn strike_for(world: &mut World, at: DVec3, caller: Option<Entity>, rng: &mut impl Rng) -> Entity {
     let bolt = spawn_bolt(world, at);
     // What it lands on, also when it stands exactly on top of a block.
     let struck = (at - DVec3::Y * 1.0e-6).floor().as_ivec3();
@@ -200,16 +207,23 @@ pub fn strike(world: &mut World, at: DVec3, rng: &mut impl Rng) -> Entity {
         power_rod(world, struck);
     }
     clean_copper(world, struck - direction.unwrap_or(IVec3::ZERO), rng);
-    start_fires(world, at.floor().as_ivec3(), rng);
-    hurt_around(world, at, bolt);
+    if caller.is_none_or(|caller| may(world, caller, Ability::Build)) {
+        start_fires(world, at.floor().as_ivec3(), rng);
+    }
+    hurt_around(world, at, bolt, caller);
     bolt
 }
 
 /// [`strike`] with the weather's own random source (`/summon`).
 pub fn summon(world: &mut World, at: DVec3) -> Entity {
+    summon_for(world, at, None)
+}
+
+/// [`summon`] by a trident of `caller`.
+pub fn summon_for(world: &mut World, at: DVec3, caller: Option<Entity>) -> Entity {
     world.init_resource::<super::cycle::WeatherRandom>();
     world.resource_scope(|world, mut random: Mut<super::cycle::WeatherRandom>| {
-        strike(world, at, &mut random.0)
+        strike_for(world, at, caller, &mut random.0)
     })
 }
 
@@ -357,7 +371,7 @@ fn start_fires(world: &mut World, pos: IVec3, rng: &mut impl Rng) {
     }
 }
 
-fn hurt_around(world: &mut World, at: DVec3, bolt: Entity) {
+fn hurt_around(world: &mut World, at: DVec3, bolt: Entity, caller: Option<Entity>) {
     let hit = Hit {
         damage: DAMAGE,
         cause: ActorDamageCause::Lightning,
@@ -372,7 +386,10 @@ fn hurt_around(world: &mut World, at: DVec3, bolt: Entity) {
     );
     let tick = now(world);
     for (entity, feet, player) in living(world) {
-        if feet.cmplt(low).any() || feet.cmpgt(high).any() {
+        if feet.cmplt(low).any()
+            || feet.cmpgt(high).any()
+            || caller.is_some_and(|caller| !may_hurt(world, caller, entity))
+        {
             continue;
         }
         if player {

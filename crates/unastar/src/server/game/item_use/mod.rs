@@ -224,6 +224,7 @@ pub fn start_using(world: &mut World, player: Entity, slot: u8, item: u32) {
 /// Stop using whatever the player uses.
 pub fn stop_using(world: &mut World, player: Entity) {
     if world.entity_mut(player).take::<ItemUsing>().is_some() {
+        crate::entity::projectile::trident::disarm(world, player);
         broadcast_using(world, player);
     }
 }

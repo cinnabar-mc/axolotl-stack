@@ -46,6 +46,7 @@ use unastar_data::actor_components::body::ActorDamageCause;
 use unastar_data::actor_identifiers::ActorType;
 
 use super::block_drops::{as_own, pop_resource, popped_drops};
+use super::client_packets::permissions::may_hurt;
 use super::containers;
 use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::{GameMode, PhysicsBody, Player, Position, Velocity};
@@ -639,6 +640,11 @@ fn hurt_actors(world: &mut World, blast: &Blast) {
     for (target, seen) in targets.into_iter().zip(exposures) {
         let distance = target.distance(blast.damage_centre);
         let (hit, impact) = hit_for(world, blast, distance, seen);
+        // It spares whom the player who lit it may not hurt.
+        let lit = hit.attacker.filter(|_| hit.by_player);
+        if lit.is_some_and(|igniter| !may_hurt(world, igniter, target.entity)) {
+            continue;
+        }
         let resistance = if target.player {
             if !spares_players {
                 if hit.attacker == Some(target.entity) {

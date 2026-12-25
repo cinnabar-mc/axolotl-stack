@@ -523,13 +523,21 @@ fn knock_back(
 /// Add `push` to `player`'s velocity, as an explosion pushes it after its
 /// hurt (`server::game::explosion`): one `SetActorMotion` with the new
 /// velocity.
+///
+/// What it adds to is the velocity of the server's copy, never the one a client
+/// claims: a push the server gives must not carry a made-up one along.
 pub(crate) fn push_player(world: &mut World, player: Entity, push: DVec3) {
-    let velocity = bounded_knockback(
-        world
+    let own = match world.get::<super::authority::PlayerMotion>(player) {
+        Some(motion) => {
+            let velocity = motion.push.unwrap_or(motion.body.velocity);
+            DVec3::from_array(velocity.map(f64::from))
+        }
+        // No world to simulate in.
+        None => world
             .get::<PlayerInput>(player)
-            .map_or(DVec3::ZERO, |input| input.velocity)
-            + push,
-    );
+            .map_or(DVec3::ZERO, |input| input.velocity),
+    };
+    let velocity = bounded_knockback(own + push);
     set_pushed_velocity(world, player, velocity, 1);
 }
 

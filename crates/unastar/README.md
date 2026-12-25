@@ -168,9 +168,11 @@ simulation reproduces; beyond that the copy judges the input:
   the movement differential (`tools/movement-diff`) matches BDS on them;
 - depth strider near water, swift sneak while sneaking, soul speed near soul
   sand or soil;
-- a riptide trident's spin started in water, for at most 20 inputs (up to 4
-  blocks per axis);
 - a crawl space at the copy's feet.
+
+A riptide trident's spin is judged. A trident drawn long enough in water or rain gives
+the copy one push along the look (`entity::projectile::riptide`), in the input that starts
+the spin; that input is the trident's release and wears it.
 
 Two more cases are covered:
 - A client only slower than the copy's simulation of its keys is taken (no

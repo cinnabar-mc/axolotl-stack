@@ -119,11 +119,6 @@ pub(crate) enum Kind {
     Daylight {
         signal: u8,
     },
-    /// Trapped chests: as strong as there are players that look into them, to every
-    /// neighbour, strong power into the block below. The strength is not in the
-    /// block: the circuit asks for it with each update
-    /// ([`super::Circuit::emitted`]).
-    TrappedChest,
     /// Redstone torches: 15 to every neighbour but the one they hang on,
     /// strong power into the block above; off while that block is powered.
     Torch {
@@ -167,7 +162,6 @@ impl Kind {
             | Kind::Plate { .. }
             | Kind::Hook { .. }
             | Kind::Daylight { .. }
-            | Kind::TrappedChest
             | Kind::Torch { .. }
             | Kind::Comparator { .. }
             // Dust beside a piston powers it whichever way the dust runs
@@ -440,7 +434,6 @@ fn classify(entry: &BlockEntry, state: u32) -> Kind {
                 });
         }
         "minecraft:tnt" => return Kind::Consumer(Consumer::Tnt),
-        "minecraft:trapped_chest" => return Kind::TrappedChest,
         "minecraft:dragon_head" | "minecraft:piglin_head" => {
             return Kind::Consumer(Consumer::Head);
         }

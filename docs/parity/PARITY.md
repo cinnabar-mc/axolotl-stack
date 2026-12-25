@@ -14,7 +14,7 @@ Each domain's first line is its headline: the rows its family table, gap list an
 |---|---:|---:|---:|---:|---:|---:|---:|
 | [Entities](#entities): actor rows (summon and replication) | 137 | 15 | 9 | 42 | 67 | 4 | 82.0% |
 | Entities: behaviour sub-rows (components, spawn rules) | 4082 | 215 | 531 | 2860 | 386 | 90 | 81.3% |
-| [Blocks](#blocks) | 1477 | 0 | 162 | 693 | 455 | 167 | 87.6% |
+| [Blocks](#blocks) | 1477 | 0 | 163 | 692 | 455 | 167 | 87.6% |
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 2 | 140 | 1241 | 789 | 175 | 93.5% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 2076 | 0 | 0 | 100.0% |
 | [Commands](#commands) | 82 | 0 | 21 | 22 | 38 | 1 | 74.1% |
@@ -45,11 +45,11 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 |---|---|---|---:|
 | Mobs: hostile, tameable and aquatic (with dolphins, turtles, axolotls and bats) | lane ENT | 2026-10-29 | 4 |
 
-**Blocks**: 86 open rows free, 76 claimed.
+**Blocks**: 87 open rows free, 76 claimed.
 
 | Free family | Open | Missing | Partial |
 |---|---:|---:|---:|
-| functional (part claimed) | 32 | 0 | 32 |
+| functional (part claimed) | 33 | 0 | 33 |
 | surface_dynamic (part claimed) | 22 | 0 | 22 |
 | building_blocks | 10 | 0 | 10 |
 | plants | 10 | 0 | 10 |
@@ -783,7 +783,7 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 | falling | 5 | 0 | 2 | 3 | 0 | 0 | 60.0% |
 | fence_gates | 13 | 0 | 0 | 0 | 13 | 0 | 100.0% |
 | fences | 14 | 0 | 0 | 0 | 14 | 0 | 100.0% |
-| functional | 83 | 0 | 34 | 42 | 7 | 0 | 59.0% |
+| functional | 83 | 0 | 35 | 41 | 7 | 0 | 57.8% |
 | leaves | 14 | 0 | 0 | 14 | 0 | 0 | 100.0% |
 | liquids | 5 | 0 | 5 | 0 | 0 | 0 | 0.0% |
 | logs_stems | 51 | 0 | 0 | 49 | 2 | 0 | 100.0% |
@@ -856,7 +856,7 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 - `minecraft:beacon`: no beacon menu, beam or effects
 - `minecraft:bee_nest`: honey does not drip from a full one (particles and sound); an explosion or a command that breaks one lets its bees out disturbed, not compared with BDS; like every block use here it asks for reach, game mode and permission, not for a clear line; none grows on a tree grown from a sapling beside flowers
 - `minecraft:beehive`: honey does not drip from a full one (particles and sound); an explosion or a command that breaks one lets its bees out disturbed, not compared with BDS; like every block use here it asks for reach, game mode and permission, not for a clear line
-- 12 more partial rows with other gaps (see [blocks.toml](blocks.toml))
+- 13 more partial rows with other gaps (see [blocks.toml](blocks.toml))
 
 **liquids**
 
@@ -1008,6 +1008,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - bone meal grows the tree with chance 0.45 and is used up either way: `minecraft:azalea`, `minecraft:flowering_azalea`
 - budding amethyst starts or grows a bud on a random side on one random tick in 5: `minecraft:amethyst_cluster`, `minecraft:budding_amethyst`, `minecraft:large_amethyst_bud`, `minecraft:medium_amethyst_bud`, `minecraft:small_amethyst_bud`
 - climbs, branches and dies by Java Edition's rule: `minecraft:chorus_flower`
+- compost loaded with its chunk ripens 20 ticks later: `minecraft:composter`
 - cooking stands still over a put-out campfire: `minecraft:campfire`, `minecraft:soul_campfire`
 - cracks and hatches at the hours and chances of Java Edition 1.21.11 (every random tick from 21062 to 21904, else 1 in 500), only on sand and red sand: `minecraft:turtle_egg`
 - deals 2 for each block it fell after the first, at most 40, to every living actor it touches where it lands (Java Edition): `minecraft:anvil`, `minecraft:chipped_anvil`, `minecraft:damaged_anvil`
@@ -1049,7 +1050,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - it reaches six blocks out, and one set a step farther falls (Java Edition): `minecraft:scaffolding`
 - its block actor, command included, is sent to every player who sees it: `minecraft:chain_command_block`, `minecraft:command_block`, `minecraft:repeating_command_block`
 - its light: a level of 9 at its own block, counting the sky as the time of day darkens it (measured for wheat only): `minecraft:beetroot`, `minecraft:carrots`, `minecraft:potatoes`
-- its power is the number of players that look into it or its other half, 15 at most, strong into the block below (Minecraft Wiki); it follows within an update of the circuit: `minecraft:trapped_chest`
 - its thorns deal a moving player 1 a hit, as mobs (Minecraft Wiki): `minecraft:sweet_berry_bush`
 - lava and powder snow buckets sound like the measured water bucket: `minecraft:dispenser`
 - lava climbs up to two blocks to light air beside what it ignites (Java Edition's rule): `minecraft:lava`, `minecraft:fire`
@@ -1235,7 +1235,7 @@ Sub-rows by facet, most incomplete first (25 of 25):
 
 **throwables**
 
-- `minecraft:trident/throwable`: a thrown trident is not saved with its chunk: one that lies there when the server stops is lost, as arrows are; a player thrown ahead by Riptide moves as its client says, within a bound
+- `minecraft:trident/throwable`: a thrown trident is not saved with its chunk: one that lies there when the server stops is lost, as arrows are
 
 **tools**
 
@@ -1250,7 +1250,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - 384 durability (public reference; the native item data declares none, though BDS wears the rod): `minecraft:fishing_rod`
 - Channeling strikes a hit actor or lightning rod under the open sky of a thunderstorm: `minecraft:trident/throwable`
 - Loyalty calls it back 4 ticks after it stuck or at once after a hit, 0.05 blocks a tick faster per level and tick; it drops where it is when its thrower is dead or gone: `minecraft:trident/throwable`
-- Riptide needs water or rain, spins for 20 ticks and hurts the first one in the way by 8: `minecraft:trident/throwable`
+- Riptide needs water or rain, pushes 0.75 blocks a tick and as much again per level along the look on top of the own velocity, once a draw, and spins for 20 ticks; the first one in the way is hurt by 8 (Java Edition's numbers); the input that starts it lets go of the trident and may come up to 5 ticks after the release: `minecraft:trident/throwable`
 - a bow shoots the first arrow of any kind, the off hand before the inventory, and Infinity spares plain arrows only (Minecraft Wiki): `minecraft:bow/shooter`
 - a bundle is numbered by its stack ID from the first time it is sent, and its inside is sent in window 125 once a tick (public implementations): `minecraft:black_bundle/bundle`, `minecraft:blue_bundle/bundle`, `minecraft:brown_bundle/bundle`, `minecraft:bundle/bundle`, `minecraft:cyan_bundle/bundle`, `minecraft:gray_bundle/bundle`, `minecraft:green_bundle/bundle`, `minecraft:light_blue_bundle/bundle`, `minecraft:light_gray_bundle/bundle`, `minecraft:lime_bundle/bundle`, `minecraft:magenta_bundle/bundle`, `minecraft:orange_bundle/bundle` and 5 more
 - a bundle that burns or blows up on the ground takes what is in it along: `minecraft:black_bundle/bundle`, `minecraft:blue_bundle/bundle`, `minecraft:brown_bundle/bundle`, `minecraft:bundle/bundle`, `minecraft:cyan_bundle/bundle`, `minecraft:gray_bundle/bundle`, `minecraft:green_bundle/bundle`, `minecraft:light_blue_bundle/bundle`, `minecraft:light_gray_bundle/bundle`, `minecraft:lime_bundle/bundle`, `minecraft:magenta_bundle/bundle`, `minecraft:orange_bundle/bundle` and 5 more
@@ -1268,6 +1268,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a smash needs a fall of more than 1.5 blocks and adds 4 damage for each of the first 3 blocks, 2 for each of the next 5 and 1 for each after, before Strength and a critical hit; it ends the fall (Minecraft Wiki): `minecraft:mace/weapon`
 - a smash pushes everybody within 3.5 blocks of its target but the attacker's pets away by 0.7 a tick for each block nearer, twice that above 5 blocks of fall, and 0.7 up (Minecraft Wiki, Java Edition's strength): `minecraft:mace/weapon`
 - a throw and a Riptide start wear it by 1; one with a single point left is not thrown (Minecraft Wiki): `minecraft:trident/durability`
+- a throw is spread by 1.0, an arrow's inaccuracy: `minecraft:trident/throwable`
 - a trident is thrown after 10 ticks of drawing, hurts one actor and falls (Minecraft Wiki "Trident", Java Edition's numbers): `minecraft:trident/throwable`
 - a use throws the stack that went in last, once a click (Minecraft Wiki): `minecraft:black_bundle/bundle`, `minecraft:blue_bundle/bundle`, `minecraft:brown_bundle/bundle`, `minecraft:bundle/bundle`, `minecraft:cyan_bundle/bundle`, `minecraft:gray_bundle/bundle`, `minecraft:green_bundle/bundle`, `minecraft:light_blue_bundle/bundle`, `minecraft:light_gray_bundle/bundle`, `minecraft:lime_bundle/bundle`, `minecraft:magenta_bundle/bundle`, `minecraft:orange_bundle/bundle` and 5 more
 - a worn helmet keeps 200 ticks of Water Breathing up while the eyes are out of the water, given again once a second (Minecraft Wiki): `minecraft:turtle_helmet/wearable`
@@ -1293,6 +1294,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - its sound (air, ground, heavy above 5 blocks) plays at the target's feet (Minecraft Wiki): `minecraft:mace/weapon`
 - off its own soils it stays on opaque blocks in light below 13 (Java Edition); BDS keeps it on stone in the dark and not in daylight: `minecraft:brown_mushroom/block_placer`, `minecraft:red_mushroom/block_placer`
 - on a side face it points the way the player looks, down when level (Java Edition): `minecraft:pointed_dripstone/block_placer`, `minecraft:sulfur_spike/block_placer`
+- on its way back it keeps 0.95 of its speed a tick, rises at once by 0.015 of the height left per level, and is caught 1 block beside and half a block above or below the box of its thrower: `minecraft:trident/throwable`
 - one a step too far out is placed and falls (Java Edition): `minecraft:scaffolding/block_placer`
 - only level operator in creative may place it (minecraft.wiki); a refused click is answered like any refused placement: `minecraft:chain_command_block/block_placer`, `minecraft:command_block/block_placer`, `minecraft:repeating_command_block/block_placer`
 - only level operator in creative may place it, as command blocks; a refused click is answered like any refused placement: `minecraft:structure_block/block_placer`

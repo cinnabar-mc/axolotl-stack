@@ -43,6 +43,7 @@ use crate::entity::mob::interaction::naming::CustomName;
 use crate::entity::player_life::Dead;
 use crate::entity::projectile::Stuck;
 use crate::registry::BlockRegistry;
+use crate::server::game::inventory::bundles::all_named;
 use crate::server::game::packet_queues::{BlockAction, BlockPacketQueue};
 use crate::world::chunk::blocks::AIR;
 
@@ -132,6 +133,7 @@ fn play(list: List, finish: impl FnOnce(&mut Room, &Play) + Send + 'static) {
             for seat in std::mem::take(&mut play.leaving) {
                 room.leave(seat);
             }
+            check_ids(room, seed, tick, &now);
             let after = room.snapshot();
             // What the console gives and takes away is no player's doing.
             if !now.iter().any(|step| step.who == SERVER) {
@@ -173,6 +175,32 @@ fn check(seed: u64, tick: u32, now: &[&Step], facts: &Facts, before: &Snapshot, 
                 .collect::<Vec<_>>()
                 .join("\n  "),
         );
+    }
+}
+
+/// No two stacks a player can name share an id: a request for one would take the
+/// other, whatever the counts say.
+fn check_ids(room: &mut Room, seed: u64, tick: u32, now: &[&Step]) {
+    for seat in 0..room.seats.len() {
+        let Some(player) = room.seats[seat].player else {
+            continue;
+        };
+        let mut seen = BTreeMap::new();
+        for stack in all_named(room.world(), player) {
+            let what = format!("{} {}", stack.count, stack.item_id());
+            let id = stack.net_id;
+            if let Some(other) = seen.insert(id, what.clone()) {
+                let steps: Vec<_> = now
+                    .iter()
+                    .map(|step| format!("{} {}", step.who, step.action))
+                    .collect();
+                panic!(
+                    "seed {seed}, tick {tick}: {} has two stacks {id}, {other} and {what}.\n  {}",
+                    room.seats[seat].name(),
+                    steps.join("\n  ")
+                );
+            }
+        }
     }
 }
 

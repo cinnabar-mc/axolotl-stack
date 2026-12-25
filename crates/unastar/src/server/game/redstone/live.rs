@@ -87,10 +87,6 @@ impl Circuit for Live<'_> {
             .or_else(|| crate::server::game::containers::carried_signal(self.0, pos))
     }
 
-    fn emitted(&mut self, pos: IVec3) -> u8 {
-        crate::server::game::containers::trapped_signal(self.0, pos)
-    }
-
     fn head(&mut self, pos: IVec3, powered: bool) {
         crate::server::game::block_actors::animate_head(self.0, pos, powered);
     }

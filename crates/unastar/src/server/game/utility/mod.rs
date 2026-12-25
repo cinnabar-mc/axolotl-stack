@@ -93,7 +93,7 @@ pub(crate) fn install(world: &mut World) {
     world.add_observer(forget_reading);
 }
 
-/// Campfires, lecterns and hives of chunks loaded since the last tick, and the
+/// Campfires, lecterns, hives and rotting composters of chunks loaded since the last tick, and the
 /// blocks that became a hive in it.
 #[derive(Resource, Debug, Default)]
 struct Loaded {
@@ -109,19 +109,29 @@ fn is_hive(blocks: &BlockRegistry, state: u32) -> bool {
         .any(|hive| (hive.min_state_id..=hive.max_state_id).contains(&state))
 }
 
-/// Every hive of `chunk`: the generators leave nests without an actor, so
-/// they are found by their block, in the sections whose palette has one.
-fn hives_of(chunk: &Chunk, blocks: &BlockRegistry, out: &mut Vec<IVec3>) {
+/// Whether the block state `state` is a hive or a composter that rots.
+fn waits_without_actor(blocks: &BlockRegistry, state: u32) -> bool {
+    is_hive(blocks, state)
+        || blocks
+            .get(BlockId::COMPOSTER.0)
+            .filter(|block| (block.min_state_id..=block.max_state_id).contains(&state))
+            .is_some_and(|block| composter::is_rotting(block, state))
+}
+
+/// Every hive and rotting composter of `chunk`: the generators leave nests without
+/// an actor and composters have none, so they are found by their block, in the
+/// sections whose palette has one.
+fn waiting_of(chunk: &Chunk, blocks: &BlockRegistry, out: &mut Vec<IVec3>) {
     let sections = (MIN_Y..MIN_Y + i32::from(SUBCHUNK_COUNT) * 16).step_by(16);
     for bottom in sections {
-        if !chunk.section_may_contain(bottom, |state| is_hive(blocks, state)) {
+        if !chunk.section_may_contain(bottom, |state| waits_without_actor(blocks, state)) {
             continue;
         }
         for y in bottom..bottom + 16 {
             for (x, z) in (0..16).flat_map(|x| (0..16).map(move |z| (x, z))) {
                 let pos = IVec3::new(chunk.x * 16 + x, y, chunk.z * 16 + z);
                 let (local_x, local_y, local_z) = world_to_local_coords(pos.x, pos.y, pos.z);
-                if is_hive(blocks, chunk.get_block(local_x, local_y, local_z)) {
+                if waits_without_actor(blocks, chunk.get_block(local_x, local_y, local_z)) {
                     out.push(pos);
                 }
             }
@@ -143,7 +153,8 @@ fn watch_hives(
     }
 }
 
-/// Observer: note the campfires, lecterns and hives of a chunk that loads.
+/// Observer: note the campfires, lecterns, hives and rotting composters of a chunk
+/// that loads.
 fn watch_loaded(
     add: On<Add, ChunkData>,
     chunks: Query<&ChunkData>,
@@ -164,7 +175,7 @@ fn watch_loaded(
             loaded.blocks.push(IVec3::new(x, y, z));
         }
     }
-    hives_of(&chunk.inner, &blocks.0, &mut loaded.blocks);
+    waiting_of(&chunk.inner, &blocks.0, &mut loaded.blocks);
 }
 
 /// The group of a block of this module.
@@ -636,6 +647,7 @@ pub(crate) fn tick(world: &mut World) {
             Some(Kind::Campfire) => campfire::loaded(world, pos),
             Some(Kind::Lectern) => lectern::loaded(world, pos),
             Some(Kind::Hive) => beehive::loaded(world, pos),
+            Some(Kind::Composter) => composter::loaded(world, pos),
             _ => brushable::loaded(world, pos),
         }
     }

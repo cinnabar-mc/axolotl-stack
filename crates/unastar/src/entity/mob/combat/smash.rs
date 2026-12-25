@@ -18,7 +18,6 @@ use crate::entity::geometry::feet_position;
 use crate::entity::mob::MobKind;
 use crate::entity::player_life::hurt;
 use crate::server::game::client_packets::permissions::may_hurt;
-use crate::world::rules::GameRules;
 
 /// How far from its target a smash pushes, in blocks.
 const RADIUS: f64 = 3.5;
@@ -68,12 +67,9 @@ pub(super) fn push_around(world: &mut World, attacker: Entity, target: Entity, h
         })
         .map(|(actor, _, _, player, ..)| (actor, player))
         .collect();
-    let pvp = world
-        .get_resource::<GameRules>()
-        .is_none_or(|rules| rules.pvp);
     for (actor, player) in near {
         let own = present_owner(world, actor) == Some(attacker);
-        if own || (player && !pvp) || !may_hurt(world, attacker, actor) {
+        if own || !may_hurt(world, attacker, actor) {
             continue;
         }
         let Some(feet) = feet_position(world, actor) else {

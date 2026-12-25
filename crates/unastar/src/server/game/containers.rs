@@ -38,7 +38,7 @@
 //! - Taking from a furnace's result slot pays `count x XP multiplier` plus the
 //!   stored XP, rounded up with probability equal to the fraction.
 //!
-//! Not modelled: chest obstruction, hopper
+//! Not modelled: chest obstruction, trapped-chest redstone, hopper
 //! redstone power other than an existing `toggle_bit`, and XP
 //! orbs (smelting XP goes straight to the taking player).
 
@@ -164,23 +164,6 @@ fn state_value(world: &World, pos: IVec3, property: &str) -> Option<StateValue> 
         .0
         .get_by_runtime_id(runtime_id)?
         .state_value(runtime_id, property)
-}
-
-/// The power a trapped chest at `pos` gives: how many players look into it, or into
-/// its other half, 15 at most (public reference, not measured).
-pub(crate) fn trapped_signal(world: &mut World, pos: IVec3) -> u8 {
-    if !world.contains_resource::<BlockContainers>()
-        || kind_at(world, pos).map(|(kind, _)| kind) != Some(ContainerKind::TrappedChest)
-    {
-        return 0;
-    }
-    let Some(lid) = lid(world, pos) else {
-        return 0;
-    };
-    let viewers = &world.resource::<BlockContainers>().viewers;
-    viewers
-        .get(&lid)
-        .map_or(0, |viewers| viewers.len().min(15) as u8)
 }
 
 /// What a comparator reads from the container at `pos`: 0 when it is empty,

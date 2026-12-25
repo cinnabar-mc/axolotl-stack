@@ -12,8 +12,7 @@
 //! - **Channeling**: under a thunderstorm and the open sky lightning strikes what it
 //!   hit, an actor or a lightning rod;
 //! - **Riptide**: it is not thrown but takes its holder along, only in water or
-//!   rain. The client moves itself (`player_life::authority` trusts it for that
-//!   time); the first one in its way is hurt.
+//!   rain ([`super::riptide`] has the push); the first one in its way is hurt.
 //!
 //! The trident itself is in [`ProjectileItem`], as an arrow is, so it comes back
 //! once: a creative player's has none, and vanishes when it returns.
@@ -42,12 +41,13 @@ use crate::entity::mob::events::MobFacts;
 use crate::entity::mob::net::sound::play_level_sound;
 use crate::entity::mob::state::Dead;
 use crate::entity::player_life::actor_data::{Keys, send_changes};
+use crate::entity::player_life::authority::PlayerMotion;
 use crate::entity::systems::BlockSource;
 use crate::item::ItemStack;
 use crate::item::enchant::durability_damage;
 use crate::registry::collision::Aabb;
 use crate::server::game::client_packets::permissions::may_hurt;
-use crate::server::game::durability::{max_durability, wear, wear_held};
+use crate::server::game::durability::{max_durability, wear};
 use crate::server::game::item_use::{give_or_drop, set_slot};
 use crate::server::game::player_box;
 use crate::world::weather::{lightning, sky};
@@ -83,8 +83,8 @@ pub struct Spent;
 #[derive(Component, Debug, Clone, Copy)]
 pub struct Returning;
 
-/// The player draws a riptide trident in water or rain, or did just now: a spin its
-/// client starts is one the server lets it have.
+/// The player drew a riptide trident long enough in water or rain, until this tick:
+/// its copy has the push ([`super::riptide::Riptide`]).
 #[derive(Component, Debug, Clone, Copy)]
 #[component(storage = "SparseSet")]
 pub struct RiptideReady {
@@ -125,16 +125,39 @@ pub fn may_draw(world: &World, player: Entity, trident: &ItemStack) -> bool {
     sound && (riptide(trident) == 0 || wet(world, player))
 }
 
-/// `player` draws `trident`.
-pub fn drawing(world: &mut World, player: Entity, trident: &ItemStack) {
-    if riptide(trident) > 0 && wet(world, player) {
-        let until = now(world) + READY_TICKS;
+/// `player` has drawn `trident` for `ticks`: from the next tick's inputs on, the
+/// first one after [`DRAW_TICKS`], a Riptide may start.
+pub fn drawing(world: &mut World, player: Entity, trident: &ItemStack, ticks: u64) {
+    if riptide(trident) > 0 && ticks + 1 >= DRAW_TICKS && may_draw(world, player, trident) {
+        arm(world, player, riptide(trident), 1);
+    } else {
+        disarm(world, player);
+    }
+}
+
+fn arm(world: &mut World, player: Entity, level: u8, ticks: u64) {
+    let until = now(world) + ticks;
+    if let Some(mut motion) = world.get_mut::<PlayerMotion>(player) {
+        motion.riptide.arm(level);
         world.entity_mut(player).insert(RiptideReady { until });
     }
 }
 
-/// `player` lets go of `trident`, in hotbar `slot`, after `ticks`; the sound of it,
-/// if it did something.
+/// `player` draws nothing any more.
+pub fn disarm(world: &mut World, player: Entity) {
+    if let Some(mut motion) = world.get_mut::<PlayerMotion>(player) {
+        motion.riptide.disarm();
+    }
+}
+
+fn take_launched(world: &mut World, player: Entity) -> bool {
+    world
+        .get_mut::<PlayerMotion>(player)
+        .is_some_and(|mut motion| motion.riptide.take_launched())
+}
+
+/// `player` lets go of `trident`, in hotbar `slot`, after `ticks`, or an input of it
+/// has started the spin; the sound of it, if it did something.
 pub fn release(
     world: &mut World,
     player: Entity,
@@ -142,17 +165,39 @@ pub fn release(
     trident: &ItemStack,
     ticks: u64,
 ) -> Option<&'static str> {
-    if ticks < DRAW_TICKS || !may_draw(world, player, trident) {
+    let spins = take_launched(world, player);
+    let level = riptide(trident);
+    if spins {
+        // The push is given: it is paid for, whatever has changed since.
+        if level == 0 {
+            return None;
+        }
+    } else if ticks < DRAW_TICKS || !may_draw(world, player, trident) {
         return None;
+    } else if level > 0 {
+        // The input that starts the spin is still to come.
+        arm(world, player, level, READY_TICKS);
     }
-    match riptide(trident) {
+    match level {
         0 => throw(world, player, slot, trident).then_some("item.trident.throw"),
         level => {
             let from = world.get::<Position>(player)?.0;
             let until = now(world) + SPIN_TICKS;
             world.entity_mut(player).insert(Spinning { until, from });
             send_changes(world, player, Keys::All);
-            wear_held(world, player, 1);
+            let creative = world.get::<GameMode>(player) == Some(&GameMode::Creative);
+            let worn = (!creative)
+                .then(|| {
+                    wear(
+                        trident,
+                        1,
+                        &mut world.get_resource_or_init::<EntityRandom>().0,
+                    )
+                })
+                .flatten();
+            if let Some(worn) = worn {
+                set_slot(world, player, slot, worn);
+            }
             Some(match level {
                 1 => "item.trident.riptide_1",
                 2 => "item.trident.riptide_2",
@@ -215,6 +260,15 @@ pub(super) fn landed(
     if !channels {
         return;
     }
+    let owner = world
+        .get::<ProjectileFlight>(projectile)
+        .and_then(|flight| flight.owner)
+        .filter(|owner| world.get_entity(*owner).is_ok());
+    if let (Target::Actor(actor), Some(owner)) = (target, owner)
+        && !may_hurt(world, owner, actor)
+    {
+        return;
+    }
     let struck = match target {
         Target::Actor(actor) => world.get::<Position>(actor).map(|position| {
             let eyes = if world.get::<Player>(actor).is_some() {
@@ -240,7 +294,7 @@ pub(super) fn landed(
     };
     let cell = struck.floor().as_ivec3();
     if sky::storm_over(world, cell) && sky::open_to_sky(world, cell) {
-        lightning::summon(world, struck);
+        lightning::summon_for(world, struck, owner);
         play_level_sound(world, None, struck, "item.trident.thunder", -1);
     }
 }
@@ -269,13 +323,23 @@ pub fn tick_tridents(world: &mut World) {
     }
     let now = now(world);
     let mut ready = world.query::<(Entity, &RiptideReady)>();
-    let over: Vec<Entity> = ready
+    let ready: Vec<(Entity, u64)> = ready
         .iter(world)
-        .filter(|(_, ready)| now > ready.until)
-        .map(|(player, _)| player)
+        .map(|(player, ready)| (player, ready.until))
         .collect();
-    for player in over {
-        world.entity_mut(player).remove::<RiptideReady>();
+    for (player, until) in ready {
+        // A spin that an input started lets go of the trident, if that is not done.
+        if world
+            .get::<PlayerMotion>(player)
+            .is_some_and(|motion| motion.riptide.has_launched())
+        {
+            crate::server::game::item_use::ranged::let_go_of_trident(world, player);
+            take_launched(world, player);
+        }
+        if now > until {
+            disarm(world, player);
+            world.entity_mut(player).remove::<RiptideReady>();
+        }
     }
 }
 

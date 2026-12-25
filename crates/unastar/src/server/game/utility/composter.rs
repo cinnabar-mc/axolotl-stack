@@ -20,7 +20,7 @@ use super::{Click, Due, Kind, at, centre, exchange, int, level_event, schedule, 
 use crate::entity::EntityRandom;
 use crate::entity::mob::constants::LEVEL_EVENT_PARTICLES_CROP_GROWTH;
 use crate::item::ItemStack;
-use crate::registry::block::StateValue;
+use crate::registry::block::{BlockEntry, StateValue};
 
 const LEVEL: &str = "composter_fill_level";
 /// Full of compost: ready after [`READY_TICKS`].
@@ -48,6 +48,9 @@ pub(super) fn insert(world: &mut World, pos: IVec3, stack: &ItemStack) -> bool {
         return false;
     };
     let level = int(&block, state, LEVEL);
+    if level == COMPOST {
+        schedule(world, pos, READY_TICKS, Due::ComposterReady);
+    }
     let Some(chance) = chance(stack).filter(|_| level < COMPOST) else {
         return false;
     };
@@ -115,11 +118,20 @@ fn add(world: &mut World, pos: IVec3, level: i32, chance: u32) {
     level_event(world, above, LEVEL_EVENT_PARTICLES_CROP_GROWTH, 0);
 }
 
+/// Whether `state` of `block` waits to become bone meal.
+pub(super) fn is_rotting(block: &BlockEntry, state: u32) -> bool {
+    Kind::of(block) == Some(Kind::Composter) && int(block, state, LEVEL) == COMPOST
+}
+
+/// The composter at `pos`, full of compost, came with its chunk: its wait was not
+/// saved.
+pub(super) fn loaded(world: &mut World, pos: IVec3) {
+    schedule(world, pos, READY_TICKS, Due::ComposterReady);
+}
+
 /// Compost becomes bone meal.
 pub(super) fn ready(world: &mut World, pos: IVec3) {
-    let full = at(world, pos).is_some_and(|(block, state)| {
-        Kind::of(&block) == Some(Kind::Composter) && int(&block, state, LEVEL) == COMPOST
-    });
+    let full = at(world, pos).is_some_and(|(block, state)| is_rotting(&block, state));
     if full {
         set_state(world, pos, LEVEL, StateValue::Int(READY));
         sound(world, centre(pos), "block.composter.ready", -1);

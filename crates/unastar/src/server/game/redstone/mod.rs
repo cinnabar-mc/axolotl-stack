@@ -82,10 +82,6 @@ pub(crate) trait Circuit: BlockSource {
     /// The comparator reading of the container at `pos` from its contents
     /// ([`container_reading`]).
     fn container_signal(&mut self, pos: IVec3) -> Option<u8>;
-    /// The power the trapped chest at `pos` gives now.
-    fn emitted(&mut self, _pos: IVec3) -> u8 {
-        0
-    }
     /// Power reached or left the dragon or piglin head at `pos`.
     fn head(&mut self, _pos: IVec3, _powered: bool) {}
     /// A note block at `pos` was powered.
@@ -346,7 +342,7 @@ impl Redstone {
         } else if self.components.insert(pos) {
             self.frontier.push(pos);
         }
-        if !matches!(kind, Kind::Comparator { .. } | Kind::TrappedChest) {
+        if !matches!(kind, Kind::Comparator { .. }) {
             self.comparators.remove(&pos);
         }
         if !matches!(kind, Kind::Observer { .. }) {
@@ -621,15 +617,6 @@ impl Redstone {
     ) {
         let now = self.now;
         let positions: Vec<IVec3> = self.components.iter().copied().collect();
-        for pos in &positions {
-            let chest = world
-                .block_at(*pos)
-                .is_some_and(|state| table.get(state).kind == Kind::TrappedChest);
-            if chest {
-                let strength = world.emitted(*pos);
-                self.comparators.insert(*pos, strength);
-            }
-        }
         let containers = self.containers.clone();
         let container = |pos: IVec3| containers.get(&pos).map(|(old, _)| *old);
 
