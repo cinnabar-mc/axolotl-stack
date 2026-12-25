@@ -23,6 +23,7 @@ use crate::entity::mob::state::InLove;
 use crate::entity::mob::*;
 use crate::entity::spawn_item_drop;
 use crate::server::game::world_stack;
+use crate::world::rules::GameRules;
 use crate::world::weather::WeatherLevels;
 
 const PANDA: &str = "minecraft:panda";
@@ -197,6 +198,18 @@ fn a_panda_fetches_a_snack_and_eats_it() {
     lasts(&mut a, panda, actor_flags::EATING, 1000);
     assert!(mainhand(a.world(), panda).is_none(), "eaten");
     assert_eq!(a.take_drops(), [(BAMBOO.to_owned(), 2)]);
+}
+
+#[test]
+fn a_panda_takes_nothing_from_the_ground_without_mob_griefing() {
+    let mut a = quiet(12, GameMode::Creative);
+    a.world().resource_mut::<GameRules>().mob_griefing = false;
+    let panda = panda(&mut a, GROUND, NORMAL);
+    let stack = world_stack(a.world(), BAMBOO, 1).unwrap();
+    spawn_item_drop(a.world(), GROUND + DVec3::X, stack, None);
+    a.ticks(700);
+    assert!(mainhand(a.world(), panda).is_none());
+    assert_eq!(a.take_drops(), [(BAMBOO.to_owned(), 1)]);
 }
 
 /// Bamboo stalks: `count` of them in two rows three and four blocks south.

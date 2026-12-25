@@ -6,7 +6,7 @@
 //!   while no actor comes within `mob_detect_dist` and `mob_detect_height` of
 //!   its box. Actors that pass `wake_mob_exceptions` (sneaking or trusted
 //!   players, foxes) do not count, spectators neither. A hurt or a target
-//!   wakes it too. Whether something is near is looked up once in
+//!   wakes it too. Its filters and what is near are looked up once in
 //!   [`NAP_LOOK_TICKS`], each fox on its own tick.
 //! - Without cover above it, it tries random places around it, ten a try, and
 //!   walks to the first covered one a path reaches.
@@ -51,8 +51,8 @@ pub struct FoxState {
     /// The next tick a nap may start; drawn when first asked.
     nap_ready: Option<u64>,
     nap_since: u64,
-    /// Something kept the fox awake at its last look.
-    disturbed: bool,
+    /// Something spoke against a nap at the fox's last look.
+    restless: bool,
     cover_ready: u64,
     /// The food in its mouth (item network id) and since when.
     carried: Option<(i32, u64)>,
@@ -144,15 +144,15 @@ impl GoalContext<'_> {
             })
     }
 
-    /// The conditions of a nap; who is near is only looked up on its turn.
+    /// Whether the fox has no target and found nothing against a nap when it
+    /// last looked: whether it is under cover (which reads the whole column
+    /// above it) and who is near is only looked up on its turn.
     fn may_nap(&mut self, goal: &NapGoal) -> bool {
-        if self.states.targets.target.is_some() || !goal.can_nap.evaluate(&self.own_facts(None)) {
-            return false;
-        }
         if next_turn(self.world, self.entity, self.tick, NAP_LOOK_TICKS) == self.tick {
-            self.states.fox.disturbed = self.disturbed(goal);
+            self.states.fox.restless =
+                !goal.can_nap.evaluate(&self.own_facts(None)) || self.disturbed(goal);
         }
-        !self.states.fox.disturbed
+        self.states.targets.target.is_none() && !self.states.fox.restless
     }
 
     fn nap_can_start(&mut self) -> bool {
@@ -161,8 +161,8 @@ impl GoalContext<'_> {
         };
         let Some(ready) = self.states.fox.nap_ready else {
             self.states.fox.nap_ready = Some(self.tick + goal.cooldown.draw(self.rng));
-            // Awake until its first look says nobody is near.
-            self.states.fox.disturbed = true;
+            // Awake until its first look.
+            self.states.fox.restless = true;
             return false;
         };
         self.tick >= ready && self.may_nap(goal)

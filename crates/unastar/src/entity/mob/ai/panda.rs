@@ -5,7 +5,7 @@
 //!   its goal's chance a tick, and gets up again with another one. Water, a
 //!   target or a hurt gets it up at once.
 //! - It snacks on what it holds, or walks to an item it likes within
-//!   [`SNACK_SEARCH`] blocks and takes one. It sits and eats (`EATING`, the
+//!   [`SNACK_SEARCH`] blocks and, with mobGriefing on, takes one. It sits and eats (`EATING`, the
 //!   `eat` sound) until `snacking_stop_chance` ends the snack, which uses the
 //!   item up. The wait between two snacks does not hold back food a player
 //!   gave it (`mob::interaction::give`).
@@ -24,6 +24,7 @@ use glam::DVec3;
 use jolyne::valentine::actor_flags;
 use rand::Rng;
 
+use super::carry::griefing;
 use super::control::forward;
 use super::goals::{Goal, GoalContext};
 use super::land::LandWork;
@@ -198,6 +199,7 @@ impl GoalContext<'_> {
         if self.tick < ready
             || next_turn(self.world, self.entity, self.tick, SNACK_SEARCH_TICKS) != self.tick
             || mainhand(self.world, self.entity).is_some()
+            || !griefing(self.world)
         {
             return false;
         }
