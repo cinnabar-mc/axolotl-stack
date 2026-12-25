@@ -281,7 +281,6 @@ impl WorldGenerator {
     }
 }
 
-#[cfg(not(feature = "bedrock-worldgen"))]
 pub(crate) const BEDROCK_BUILD_REQUIREMENT: &str = "the Bedrock-style generator needs vanilla packs from a local BDS 1.26.51 install: \
      build with --features bedrock-worldgen and UNASTAR_BDS_DIR=<server directory>";
 

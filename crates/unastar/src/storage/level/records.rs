@@ -38,8 +38,9 @@ pub const SCHEDULE_KEY: &[u8] = b"unastar_schedule";
 pub const LODESTONES_KEY: &[u8] = b"unastar_lodestones";
 /// Ours: which generator makes each dimension (`world::made_by`).
 pub const GENERATORS_KEY: &[u8] = b"unastar_generators";
-/// Kept by BDS in every world it saves, never read or written here: who made it.
-pub const BIOMES_OF_BDS_KEY: &[u8] = b"BiomeData";
+/// In all 68 worlds recorded of BDS 1.26.51, one of a server that was killed among
+/// them, and never written here: it says that BDS saved the world.
+pub const BDS_KEY: &[u8] = b"AutonomousEntities";
 pub const TICKING_AREA_PREFIX: &[u8] = b"tickingarea_";
 pub const STRUCTURE_PREFIX: &[u8] = b"structuretemplate_";
 

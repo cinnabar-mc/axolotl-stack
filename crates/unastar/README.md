@@ -2077,7 +2077,7 @@ seed = 12345
 
 Startup rejects this configuration if `bedrock-worldgen` was not compiled in.
 
-A Bedrock-style world saved before 2026-12-25 keeps its chunks, and new ones beside them differ in snow, icebergs, badlands
+A Bedrock-style world saved before 2026-12-25 keeps its chunks and the seed of its random, and new ones beside them differ in snow, icebergs, badlands
 pillars, camps and two biomes (`sulfur_caves`, `dappled_forest`).
 
 The Nether and the End are Bedrock-style too: BDS's own terrain, biomes, chorus and end cities block for block, its fortresses and

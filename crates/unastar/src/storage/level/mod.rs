@@ -98,7 +98,7 @@ impl LevelRecordStore for LevelDBWorldProvider {
     async fn saved_by_bds(&self) -> StorageResult<bool> {
         let db = self.database();
         let has = |db: &DB| {
-            db.get(records::BIOMES_OF_BDS_KEY, &ReadOptions::new())
+            db.get(records::BDS_KEY, &ReadOptions::new())
                 .map_err(StorageError::Database)
         };
         task::spawn_blocking(move || Ok(db.read(has)?.is_some()))
