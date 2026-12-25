@@ -152,8 +152,7 @@ their class (`mob/native.rs`). The fox falls like the others; its five safe bloc
 stands until the push, else a fish or a flyer is gone before it. A probe pack repeats the definitions of 12 thrown things with nothing changed but `is_summonable`, so that a script can make them.
 Fixture: `crates/unastar-data/data/measured/mobs/pushed.json`, read by `crates/unastar/src/entity/mob/tests/measured_pushes.rs`.
 
-- **Pistons.** 103 kinds follow one rule: in each half of the push the actor's near side comes to the head's front. Thrown things too, none breaks. A vex is not moved by a head. The exceptions (bat, NPC, shulker, cushion) are in
-  [differences-found.md](differences-found.md).
+- **Pistons.** 103 kinds follow one rule: in each half of the push the actor's near side comes to the head's front. Thrown things too, none breaks. A vex is not moved by a head. Bats and NPCs slip out sideways where the head only brushes them, shulkers jump a whole block, cushions break.
 - **Slime** gives whatever it lands in a speed of 1 along the push, a vex too: that is a whole block in the same tick, then what friction leaves (mobs 0.55, items 0.59, thrown things all of it, boats 0.36, carts 0.2).
   An end crystal is only moved. Ours did not fling; mended.
 - **Mobs** push each other as we had it. New: a bat neither pushes nor is pushed, an end crystal pushes and never moves. Mended.

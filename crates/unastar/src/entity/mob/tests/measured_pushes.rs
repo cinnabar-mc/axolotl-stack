@@ -35,13 +35,7 @@ use crate::world::rules::Difficulty;
 
 /// `<actor>: <what>` of every difference that waits for its lane; each is told
 /// in `docs/research/differences-found.md`.
-const OPEN: &[&str] = &[
-    // The head only brushes them, which squeezes them out sideways.
-    "bat: moved at its edge",
-    "npc: moved at its edge",
-    // It jumps a whole block, and through the floor of the head.
-    "shulker: moved",
-];
+const OPEN: &[&str] = &[];
 
 /// Not made by a definition: tested where they are
 /// (`pistons_entities.json`, `shared_facets::a_piston_pushes_an_experience_orb`).
