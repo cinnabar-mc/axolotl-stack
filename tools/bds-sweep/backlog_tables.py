@@ -368,9 +368,10 @@ def mobs() -> None:
     first, second = (json.loads(path.read_text(encoding='utf-8')) for path in pair)
     for name in first:
         kind, height = name.split(' from ')
-        found = [next((value for _, what, value in run[name]['rows'] if what == 'health'), None) for run in (first, second)]
+        found = [next((value for _, what, value in run[name]['rows'] if what == 'fell'), None) for run in (first, second)]
         if found[0] and found[1]:
-            lost = [value[0] - value[1] if value[2] != 'dead' else 'dead' for value in found]
+            # The damage of the first landing: some hop on afterwards.
+            lost = [value['damage'][0] if value['damage'] else 0 for value in found]
             drops.setdefault(kind, {})[height] = lost[0] if lost[0] == lost[1] else lost
     spoils: dict[str, dict] = {}
     pair = runs('spoils')

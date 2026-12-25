@@ -23,7 +23,8 @@
 //! BDS sweeps ([`witch`]), the vindicator and pillager ([`illagers`]) and
 //! the evoker with its fangs ([`evoker`]), the water mobs ([`aquatic`]),
 //! the hoglin, piglin and piglin brute ([`nether`]), what mobs take and hold
-//! while it changes hands ([`items_kept`]), and
+//! while it changes hands ([`items_kept`]), every mob against the census of
+//! BDS ([`measured_census`]), and
 //! shared behaviour checked mob by mob for every spawnable mob that uses it
 //! ([`facets`], [`spawnable_facets`], [`wild_facets`]).
 
@@ -49,6 +50,7 @@ mod illagers;
 mod interaction;
 mod items_kept;
 mod leads;
+mod measured_census;
 mod nether;
 mod passive;
 mod pets;

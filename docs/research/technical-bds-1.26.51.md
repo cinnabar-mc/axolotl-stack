@@ -233,8 +233,9 @@ Not tried: a knockback, a jump, a glide or an item thrown while a speed is claim
 | by the recipe book (`auto`), paid from the slots called hotbar | `Consumeditemnotallowed`; called hotbar and inventory in one, `Success` |
 | a stack is swapped with an empty slot | `Failedtovalidatedstslot`; an empty slot with a stack `Failedtovalidatesrcslot` |
 
-**A closed screen gives nothing back.** What is left in the player's own grid (slots 28 to 31), in a table's (32 to 40) or on the cursor stays in these
-slots, unseen, until the same screen is opened again; then it can be taken. A client clears the grid itself before it closes. `/clear` empties the
+**A closed screen gives nothing back.** What is left in the player's own grid (slots 28 to 31), in a table's (32 to 40), in the slots of a trade or on the cursor
+stays in these slots, unseen, until the same screen is opened again; then it can be taken. 64 sticks on a trade screen lasted there over 44 blocks of distance, the
+villager's death, the next villager and the player's own death with `keepInventory` on [`trade_left`]. A client clears the grid itself before it closes. `/clear` empties the
 cursor and not the grids.
 
 Ours refuses a craft that leaves some of its result (`Error`, nothing changes), swaps with empty slots, and gives back what lies in a screen when it closes.
