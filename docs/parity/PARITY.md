@@ -16,13 +16,13 @@ Each domain's first line is its headline: the rows its family table, gap list an
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | [Entities](#entities): actor rows (summon and replication) | 137 | 0 | 2 | 60 | 71 | 4 | 98.5% | 71 | 53.4% |
 | Entities: behaviour sub-rows (components, spawn rules) | 4082 | 0 | 11 | 3477 | 449 | 145 | 99.7% | 449 | 11.4% |
-| [Blocks](#blocks) | 1477 | 0 | 7 | 562 | 741 | 167 | 99.5% | 741 | 56.6% |
+| [Blocks](#blocks) | 1477 | 0 | 5 | 564 | 741 | 167 | 99.6% | 741 | 56.6% |
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 0 | 0 | 453 | 1718 | 176 | 100.0% | 1943 | 89.5% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 419 | 1657 | 0 | 100.0% | 2069 | 99.7% |
 | [Commands](#commands) | 82 | 0 | 3 | 40 | 38 | 1 | 96.3% | 38 | 46.9% |
 | [Protocol](#protocol) | 231 | 4 | 5 | 138 | 45 | 39 | 95.3% | 45 | 23.4% |
 | [World generation](#world-generation) | 1275 | 0 | 75 | 1007 | 84 | 109 | 93.6% | 84 | 7.2% |
-| [Gameplay systems](#gameplay-systems) | 72 | 0 | 17 | 53 | 1 | 1 | 76.1% | 1 | 1.4% |
+| [Gameplay systems](#gameplay-systems) | 72 | 0 | 16 | 54 | 1 | 1 | 77.5% | 1 | 1.4% |
 
 ## Where to help
 
@@ -43,18 +43,17 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 |---|---|---|---:|
 | Mobs: hostile, tameable and aquatic (with dolphins, turtles, axolotls and bats) | lane ENT | 2026-10-29 | 0 |
 
-**Blocks**: 4 open rows free, 3 claimed.
+**Blocks**: 3 open rows free, 2 claimed.
 
 | Free family | Open | Missing | Partial |
 |---|---:|---:|---:|
 | technical | 3 | 0 | 3 |
-| saplings | 1 | 0 | 1 |
 
 | Claimed area | Claimed by | Since | Open |
 |---|---|---|---:|
 | Block behaviour families, gravity, fire, redstone and random ticks | lane BLOCKS | 2026-10-29 | 2 |
 | Respawn anchors and candles | lane BLOCKS | 2026-11-17 | 0 |
-| Liquids: water and lava flow, mixing, the liquid layer | lane LIQUIDS | 2026-11-11 | 1 |
+| Liquids: water and lava flow, mixing, the liquid layer | lane LIQUIDS | 2026-11-11 | 0 |
 | Workstation blocks | lane ITEMS | 2026-10-29 | 0 |
 | The Nether in play: ice, sponges, magma, spawners ([`dimensions`](../../openspec/changes/dimensions/proposal.md)) | lane DIM-7 | 2026-12-25 | 0 |
 
@@ -86,7 +85,7 @@ Nothing in this domain is claimed.
 | Bedrock world generation | lane BED | 2026-10-29 | 73 |
 | Java world generation | lane JAVA | 2026-10-29 | 2 |
 
-**Gameplay systems**: 12 open rows free, 5 claimed.
+**Gameplay systems**: 12 open rows free, 4 claimed.
 
 | Free family | Open | Missing | Partial |
 |---|---:|---:|---:|
@@ -99,7 +98,7 @@ Nothing in this domain is claimed.
 
 | Claimed area | Claimed by | Since | Open |
 |---|---|---|---:|
-| Gravity, fire, redstone, explosions, block updates and random ticks | lane BLOCKS | 2026-10-29 | 2 |
+| Gravity, fire, redstone, explosions, block updates and random ticks | lane BLOCKS | 2026-10-29 | 1 |
 | Liquids: water and lava flow, mixing, the liquid layer | lane LIQUIDS | 2026-11-11 | 1 |
 | Workstations: crafting, smelting, anvil, grindstone, smithing, brewing, enchanting | lane ITEMS | 2026-10-29 | 0 |
 | Sleeping in beds, the night skip and respawning | lane SYSTEMS | 2026-11-17 | 0 |
@@ -1109,7 +1108,7 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 | fences | 14 | 0 | 0 | 0 | 14 | 0 | 100.0% | 14 | 100.0% |
 | functional | 83 | 0 | 0 | 77 | 6 | 0 | 100.0% | 6 | 7.2% |
 | leaves | 14 | 0 | 0 | 14 | 0 | 0 | 100.0% | 0 | 0.0% |
-| liquids | 5 | 0 | 1 | 4 | 0 | 0 | 80.0% | 0 | 0.0% |
+| liquids | 5 | 0 | 0 | 5 | 0 | 0 | 100.0% | 0 | 0.0% |
 | logs_stems | 51 | 0 | 0 | 49 | 2 | 0 | 100.0% | 2 | 3.9% |
 | ores | 19 | 0 | 0 | 4 | 15 | 0 | 100.0% | 15 | 78.9% |
 | panes_bars | 26 | 0 | 0 | 4 | 22 | 0 | 100.0% | 22 | 84.6% |
@@ -1117,7 +1116,7 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 | pressure_plates | 17 | 0 | 0 | 17 | 0 | 0 | 100.0% | 0 | 0.0% |
 | rails | 4 | 0 | 0 | 3 | 1 | 0 | 100.0% | 1 | 25.0% |
 | redstone | 39 | 0 | 2 | 20 | 17 | 0 | 94.9% | 17 | 43.6% |
-| saplings | 10 | 0 | 1 | 9 | 0 | 0 | 90.0% | 0 | 0.0% |
+| saplings | 10 | 0 | 0 | 10 | 0 | 0 | 100.0% | 0 | 0.0% |
 | signs | 39 | 0 | 0 | 23 | 16 | 0 | 100.0% | 16 | 41.0% |
 | slabs | 202 | 0 | 0 | 44 | 158 | 0 | 100.0% | 158 | 78.2% |
 | stairs | 97 | 0 | 0 | 4 | 93 | 0 | 100.0% | 93 | 95.9% |
@@ -1128,17 +1127,9 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 
 ### Blocks gaps
 
-**liquids**
-
-- `minecraft:flowing_water`: the liquid layer of seagrass, kelp and coral fans holds `water` where BDS names `flowing_water`, which clients see: in which cases it does is to be read from the recordings first
-
 **redstone**
 
 - `minecraft:piston`, `minecraft:sticky_piston`: players are not pushed (world.pistons)
-
-**saplings**
-
-- `minecraft:poplar_sapling`: does not grow (random ticks or bone meal): neither the packs nor a generator of ours has a poplar tree. Its trees have to be recorded on BDS, or built after pictures, before it can
 
 **technical**
 
@@ -1215,6 +1206,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a legacy block that is loaded and saved as itself; whether BDS turns it into another when it loads is not measured: `minecraft:deprecated_purpur_block_1`, `minecraft:deprecated_purpur_block_2`
 - a lit campfire deals 1 damage a hit and a soul campfire 2, without setting alight (minecraft.wiki): `minecraft:campfire`, `minecraft:soul_campfire`
 - a lit campfire within 5 blocks below, nothing solid between, keeps them calm at a harvest or a break; fire in a cell around the hive drives them out: `minecraft:bee_nest`, `minecraft:beehive`
+- a live coral fan and a live sea pickle bring theirs under this name too, as kelp and seagrass do: `minecraft:flowing_water`
 - a loss of power is not noticed while a known part of the circuit is in a chunk that is not loaded (a clock or lever of such a circuit does nothing meanwhile), nor until its repeaters and torches could have carried the power back: `minecraft:structure_block`, `minecraft:chain_command_block`, `minecraft:command_block`, `minecraft:repeating_command_block`
 - a mob in it takes the same, one that is immune to fire too: /damage with this cause hurts BDS's fire-immune mobs (bds-1.26.51-fire-immune-causes.json); the block itself is not measured on a mob: `minecraft:campfire`, `minecraft:soul_campfire`
 - a mob is withered the same way, by its immunities: `minecraft:wither_rose`
@@ -1317,6 +1309,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - breaking a hook lets go of the string and of the hook at the other end at once: `minecraft:tripwire_hook`
 - broken ice leaves its water where a block that stops movement or a liquid is under it, and not for silk touch or a creative player (Java Edition; BDS: over stone, by /setblock destroy and by a survival pickaxe): `minecraft:ice`
 - budding amethyst starts or grows a bud on a random side on one random tick in 5: `minecraft:amethyst_cluster`, `minecraft:budding_amethyst`, `minecraft:large_amethyst_bud`, `minecraft:medium_amethyst_bud`, `minecraft:small_amethyst_bud`
+- by random ticks it gets ready and grows as often as the other saplings; by bone meal it does (0.46 a step on BDS): `minecraft:poplar_sapling`
 - carved from the top or bottom face with a look other than east it faces south: `minecraft:pumpkin`
 - clicked onto its side another goes on top of the column, onto its top it goes to the end of the row the player looks along, at most 7 out, also for a sneaking player; only the clicked block has to be in reach (Java Edition): `minecraft:scaffolding`
 - clicked under a block it goes to the wall beside it, west before east, or onto the floor (one BDS pilot); north and south come after those; on another face that does not hold it, it is refused: `minecraft:torch`
@@ -2173,7 +2166,7 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 | performance | 2 | 0 | 2 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
 | platform | 6 | 0 | 2 | 4 | 0 | 0 | 66.7% | 0 | 0.0% |
 | player | 17 | 0 | 5 | 12 | 0 | 0 | 70.6% | 0 | 0.0% |
-| world | 19 | 0 | 5 | 13 | 0 | 1 | 72.2% | 0 | 0.0% |
+| world | 19 | 0 | 4 | 14 | 0 | 1 | 77.8% | 0 | 0.0% |
 
 ### Gameplay systems gaps
 
@@ -2209,8 +2202,7 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 
 **world**
 
-- `world.block_updates`: the ticks that blocks wait for in a world BDS saved are not read (it keeps them beside the chunk): pressed buttons, tilting leaves, frosted ice, daylight detectors and struck lightning rods wait anew there, and fire and the others go on at a random tick or a change beside them. The reader belongs into storage, whose record of ours has a place for each of them
-- `world.liquids`: BDS's settling of freshly generated terrain is not copied: which liquids it lets run while it makes a chunk was recorded for whole worlds only, not step by step; the liquid layer holds `water` where BDS names `flowing_water` in seagrass, kelp and coral fans (the row of that block)
+- `world.liquids`: BDS's settling of freshly generated terrain is not copied: which liquids it lets run while it makes a chunk was recorded for whole worlds only, not step by step
 - `world.persistence`: chunks, block entities, actors, players and level data save to LevelDB, while the server runs, on unload and at shutdown; sub-chunks load from and save to the form BDS 1.26.51 saves, byte for byte (block names and states in every palette width, both layers, all dimensions, palettes compacted as BDS compacts them when a chunk unloads); chunks of older Bedrock versions are read from 1.2.13 on (version key, biomes and actors where those versions keep them), but block names from older Bedrock versions are not upgraded, and an Overworld chunk from before 1.18 has nothing below y 0; the column's version record is 41 where BDS writes 42, and the per-chunk records BDS adds on save (0x3f, 0x40, 0x41) are not written; the structures BDS saves with a chunk (0x77) are read, kept and written for chunks of ours, but only the kinds seen in BDS's records (fortress, monument, outpost, swamp hut, pyramids, igloo, camps, trail ruins, trial chambers; an igloo's whole is at y 90 where BDS has it at 64); a chunk without any gets the record that keeps BDS from adding those of its seed, measured with fortresses in the Nether and trial chambers in the Overworld; the other kinds were added to no saved chunk, with or without it, at one place each; BDS loads unastar's columns; the `Block` tag BDS writes beside a block item's name is not written; whether BDS keeps the running pickup delay of an item, how long an arrow has been stuck and from where a block fell is not measured, and no BDS record of a falling block, trident, thrown potion, firework rocket or eye of ender was read
 - `world.pistons`: players are not pushed or carried yet: their client moves them, and the server's copy of the player does not know the move. Recorded (bds-1.26.51-movement-moved.json of parity/measure-technical: 60 scenes in two sessions; a head from the side 0.3 then 0.5, a stone from the side 0.8 at once, slime and honey, on BDS's own tick and not with the player's inputs); the movement lane builds the push of the copy, from what actors get already (redstone/piston_actors.rs)
 - `world.structures_hardcoded`: a Java-style world, the default, has all 17 kinds by Java Edition's rules (their rows are java/*/structure/*), so at other places and built otherwise than on BDS; the Bedrock-style generator makes only the data-driven jigsaw structures (crates/unastar/src/world/generator/bedrock/structures.rs). To give it the others takes BDS's own grids and draws for each kind, measured with /locate and saved chunks, and a port of each builder: a lane of its own
@@ -2223,6 +2215,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - /packstack client lists the world's packs above the vanilla ones: `platform.resource_packs`
 - /weather without a duration lasts 6000 to 18000 ticks: `world.weather`
 - 48,000 ticks at most, and that a raid is lost with the last villager (Minecraft Wiki): `mobs.raids`
+- BDS was seen to keep liquids, gravel, portals, magma and bubble columns in the list 0x33 and fire, soul sand, kelp and vines in 0x3a; other blocks that wait go into 0x33, and are read from both: `world.block_updates`
 - BDS's records of a village are read and written with the tag types and keys of the Minecraft Wiki (the recorded sessions kept neither); golems are in the second list of dwellers and cats in the fourth, a bell is written as if there were none, and every job site as the fletcher's: `mobs.villages`
 - Bad Omen turns into Trial Omen, 15 minutes for each of its levels, near a trial spawner that is not ominous, and Trial Omen makes one ominous (Minecraft Wiki, Java Edition): `player.status_effects`
 - Fire Protection shortens burning and Blast Protection lessens an explosion's push by 15 % a level of the highest piece worn (Minecraft Wiki): `crafting.enchantments`
@@ -2377,6 +2370,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - an item left in the table is offered enchantments again when the window opens, after its content: `crafting.enchanting`
 - an item whose pack is gone is kept with its name, shown as minecraft:unknown, and stacks no higher than it was found; what BDS does with one is not measured: `platform.addons`
 - an item with a curse is refused: `crafting.grindstone`
+- an observer's pulse, the power a door, bell or TNT last acted on, a comparator's strength and what liquids are to do where none is stored (harden concrete powder) are in no list of BDS that was seen: they are in a record of ours, which BDS does not know: `world.block_updates`
 - an offer without enchantments is refused: `crafting.enchanting`
 - another rod in the hand keeps the hook out: `player.fishing`
 - anvils, grindstones, looms, smithing and cartography tables, stonecutters and beacons keep what lies in them when their window closes, as every screen that was measured does: `player.inventory`
@@ -2595,7 +2589,7 @@ Limits and storage rules of our own server, on purpose. BDS is not asked about t
 - 64 packs and 512 MiB for a world; 65,534 files, 256 MiB packed and 1 GiB unpacked for a pack: `platform.resource_packs`
 - `server.default_player_permission_level` takes member and visitor, but not BDS's operator: operators are named: `player.abilities_permissions`
 - a chunk in which something changed hands unloads only after the next save, and more than 256 such chunks or players who left start one at once: ours: `world.persistence`
-- a chunk is saved with what at most 4,096 of its blocks wait for: `world.block_updates`
+- a chunk is saved with at most 16,384 waits in each of BDS's two lists and 4,096 records of ours; overdue ones come 256 a tick after a load: `world.block_updates`
 - a client that repeats long messages is not heard until they are paid off (512 bytes a relay, 40 relays a second): `interface.chat`
 - a destination that does not load in 400 ticks keeps the player where it is: `world.dimensions`
 - a herd of 100, and 1,000,000 for a weight, a rarity and the seconds of a delay in a spawn rule: `platform.addons`
