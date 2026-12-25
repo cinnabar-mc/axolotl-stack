@@ -26,7 +26,7 @@ use glam::DVec3;
 use rand::Rng;
 
 use super::UseMethod;
-use crate::entity::components::{GameMode, Hunger, Position};
+use crate::entity::components::{GameMode, Hunger, MainInventory, Position};
 use crate::entity::item_drop::EntityRandom;
 use crate::item::ItemStack;
 use crate::registry::item::ItemEntry;
@@ -136,13 +136,62 @@ pub fn effect_lands(chance: f32, rng: &mut impl Rng) -> bool {
     rng.r#gen::<f32>() < chance
 }
 
+/// Take one of `stack` out of hotbar `slot` and leave `left_over` there when it
+/// was the last; else what is still to be given to the player is returned. The
+/// client is not told yet.
+fn use_up(
+    world: &mut World,
+    player: Entity,
+    slot: u8,
+    stack: &ItemStack,
+    left_over: Option<String>,
+) -> Option<ItemStack> {
+    let left = stack.grow(-1);
+    let converted = left_over.and_then(|name| {
+        let name = if name.contains(':') {
+            name
+        } else {
+            format!("minecraft:{name}")
+        };
+        world
+            .resource::<crate::server::game::types::ItemRegistryResource>()
+            .0
+            .stack(&name, 1)
+    });
+    let (kept, given) = if left.is_empty() {
+        (converted.unwrap_or(left), None)
+    } else {
+        (left, converted)
+    };
+    if let Some(mut inventory) = world.get_mut::<MainInventory>(player) {
+        let _ = inventory.0.set_item(usize::from(slot), kept);
+    }
+    given
+}
+
 /// Finish eating or drinking `stack` from hotbar `slot`.
+///
+/// It is used up before it acts: a potion that kills its drinker is not among
+/// what the death drops.
 pub fn finish(world: &mut World, player: Entity, slot: u8, stack: &ItemStack, kind: ConsumeKind) {
     let Some(entry) = stack.item().cloned() else {
         return;
     };
     let components = entry.components().clone();
-    let converts_to = match (kind, components.food.as_ref()) {
+    let left_over = match (kind, components.food.as_ref()) {
+        (ConsumeKind::Food, Some(food)) => food.using_converts_to.clone(),
+        (ConsumeKind::Food, None) => return,
+        (ConsumeKind::Milk, _) => Some(BUCKET.to_owned()),
+        (ConsumeKind::Potion, _) => Some(GLASS_BOTTLE.to_owned()),
+        (ConsumeKind::OminousBottle, _) => None,
+    };
+    let creative = world.get::<GameMode>(player) == Some(&GameMode::Creative);
+    let given = if creative {
+        None
+    } else {
+        use_up(world, player, slot, stack, left_over)
+    };
+    match (kind, components.food.as_ref()) {
         (ConsumeKind::Food, Some(food)) => {
             if let Some(mut hunger) = world.get_mut::<Hunger>(player) {
                 hunger.eat(
@@ -197,17 +246,12 @@ pub fn finish(world: &mut World, player: Entity, slot: u8, stack: &ItemStack, ki
                 }
                 None => {}
             }
-            food.using_converts_to.clone()
         }
-        (ConsumeKind::Milk, _) => {
-            effects::clear_effects(world, player);
-            Some(BUCKET.to_owned())
-        }
+        (ConsumeKind::Milk, _) => effects::clear_effects(world, player),
         (ConsumeKind::Potion, _) => {
             for &(effect, amplifier, duration) in potion_effects(stack.damage) {
                 effects::add_effect(world, player, effect, amplifier, duration);
             }
-            Some(GLASS_BOTTLE.to_owned())
         }
         (ConsumeKind::OminousBottle, _) => {
             let mut omen = crate::entity::components::ActiveEffect::new(
@@ -221,32 +265,20 @@ pub fn finish(world: &mut World, player: Entity, slot: u8, stack: &ItemStack, ki
                 crate::entity::components::EffectType(28),
                 omen,
             );
-            None
         }
-        (ConsumeKind::Food, None) => return,
-    };
-    let creative = world.get::<GameMode>(player) == Some(&GameMode::Creative);
+        (ConsumeKind::Food, None) => {}
+    }
     if !creative {
-        let left = stack.grow(-1);
-        let converted = converts_to.and_then(|name| {
-            let name = if name.contains(':') {
-                name
-            } else {
-                format!("minecraft:{name}")
-            };
-            world
-                .resource::<crate::server::game::types::ItemRegistryResource>()
-                .0
-                .stack(&name, 1)
-        });
-        match (left.is_empty(), converted) {
-            (true, Some(converted)) => super::set_slot(world, player, slot, converted),
-            (_, converted) => {
-                super::set_slot(world, player, slot, left);
-                if let Some(converted) = converted {
-                    super::give_or_drop(world, player, converted);
-                }
-            }
+        let slot = usize::from(slot);
+        let shown = world
+            .get::<MainInventory>(player)
+            .and_then(|inventory| inventory.0.item(slot))
+            .cloned();
+        if let Some(shown) = shown {
+            crate::server::game::send_slot(world, player, slot, &shown);
+        }
+        if let Some(given) = given {
+            super::give_or_drop(world, player, given);
         }
     }
     let method = match kind {
