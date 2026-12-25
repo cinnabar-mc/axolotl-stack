@@ -10,6 +10,7 @@
 //! - [`stats`]: health, speed and jump a mount drew for itself, saved and
 //!   handed on to its foals.
 //! - [`buoyancy`]: floating on liquids, and riders of a mount under water.
+//! - [`trap`]: the skeleton horse that is a trap.
 //!
 //! The components are `mob::components::{mount, storage, buoyant}`. Nothing
 //! here names a mob: the definitions decide who does what. The horses' own
@@ -21,6 +22,7 @@ pub mod stats;
 pub mod steer;
 pub mod storage;
 pub mod temper;
+pub mod trap;
 
 use bevy_ecs::prelude::*;
 use jolyne::valentine::actor_flags;

@@ -170,9 +170,9 @@ pub fn save(world: &World, mob: Entity) -> Vec<tag::Compound> {
     speed.into_iter().chain(jump).collect()
 }
 
-/// Give `mob` the speed and jump of its record. Only a stat it draws itself
-/// is taken, and only inside the range it is drawn from: a definition that
-/// changed wins over an old record.
+/// Give `mob` the speed and jump of its record; its health is already
+/// restored. A stat the mob draws itself is only taken inside the range it is
+/// drawn from: a definition that changed wins over an old record.
 pub fn restore(world: &mut World, mob: Entity, fields: &HashMap<String, NBTTag>) {
     let (Some(ranges), Some(NBTTag::List(attributes))) = (
         world.get::<StatRanges>(mob).copied(),
@@ -194,6 +194,13 @@ pub fn restore(world: &mut World, mob: Entity, fields: &HashMap<String, NBTTag>)
         })
     };
     let mut entity = world.entity_mut(mob);
+    if let Some((low, high)) = ranges.health
+        && let Some(mut health) = entity.get_mut::<Health>()
+    {
+        // `max` and `min` also settle a NaN, which `clamp` would keep.
+        health.max = health.max.max(low).min(high);
+        health.current = health.current.max(0.0).min(health.max);
+    }
     if let (Some((low, high)), Some(speed)) = (ranges.movement, base(MOVEMENT)) {
         entity.insert(MovementConfig {
             value: speed.clamp(low, high),

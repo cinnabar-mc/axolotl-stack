@@ -10,12 +10,14 @@
 //! deadlines on `TickCounter::current`; only love expiry has a visible
 //! effect (the hearts flag), so only `InLove` is removed when it runs out.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use bevy_ecs::message::{MessageCursor, Messages};
 use bevy_ecs::prelude::*;
 use jolyne::valentine::actor_data_i_ds as ids;
 use rand::Rng;
+use serde_json::Value;
 use tracing::warn;
 use unastar_data::actor_components::ActorComponent;
 use unastar_data::actor_definitions::ActorDefinition;
@@ -23,6 +25,7 @@ use unastar_data::actor_definitions::ActorDefinition;
 use crate::ecs::resources::TickCounter;
 use crate::entity::EntityRandom;
 use crate::entity::components::Position;
+use crate::entity::definition::DefinitionState;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::definition::properties::ActorProperties;
 use crate::entity::mob::components::variant::appearance_id;
@@ -188,15 +191,36 @@ fn inherited_look(
     look_group(&baby.source, component, value)
 }
 
-/// The component group of `mob` that gives nothing but the look it shows
-/// (`coat_black`).
+/// The component group of `mob` that gives the look it shows: one that gives
+/// nothing else (`coat_black`), or for a coat also one the mob wears that
+/// brings more (the fox's coat comes with what it hunts; that a cub gets both
+/// is provisional). Marks only come alone: the bee's is on the group it dies
+/// by.
 fn worn_look(world: &World, mob: Entity, component: ActorComponent) -> Option<Arc<str>> {
     let key = match component {
         ActorComponent::MarkVariant => ids::MARK_VARIANT,
         _ => ids::VARIANT,
     };
     let shown = appearance_id(world.get::<EntityMetadata>(mob)?, key)?;
-    look_group(&world.get::<MobKind>(mob)?.0.source, component, shown)
+    let source = &world.get::<MobKind>(mob)?.0.source;
+    let alone = look_group(source, component, shown);
+    if alone.is_some() || key == ids::MARK_VARIANT {
+        return alone;
+    }
+    let state = world.get::<DefinitionState>(mob)?;
+    let mut worn = state.group_history().filter(|(_, added)| *added);
+    worn.find(|(group, _)| {
+        let body = source.component_groups.get(*group);
+        body.is_some_and(|body| shows(body, component, shown))
+    })
+    .map(|(group, _)| Arc::from(group))
+}
+
+/// Whether the component group `body` sets `component` to `value`.
+fn shows(body: &BTreeMap<String, Value>, component: ActorComponent, value: i32) -> bool {
+    body.get(component.name())
+        .and_then(|look| look.get("value")?.as_i64())
+        == Some(i64::from(value))
 }
 
 /// The component group of `source` that sets `component` to `value` and
@@ -205,13 +229,7 @@ fn look_group(source: &ActorDefinition, component: ActorComponent, value: i32) -
     source
         .component_groups
         .iter()
-        .find(|(_, body)| {
-            body.len() == 1
-                && body
-                    .get(component.name())
-                    .and_then(|look| look.get("value")?.as_i64())
-                    == Some(i64::from(value))
-        })
+        .find(|(_, body)| body.len() == 1 && shows(body, component, value))
         .map(|(group, _)| Arc::from(group.as_str()))
 }
 

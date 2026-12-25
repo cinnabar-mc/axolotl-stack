@@ -33,7 +33,7 @@ const GROUND: DVec3 = DVec3::new(0.5, SURFACE, 0.5);
 
 /// Every spawnable mob with `minecraft:breathable`, and whether its vanilla
 /// definition lets it breathe water.
-const BREATHERS: [(&str, bool); 35] = [
+const BREATHERS: [(&str, bool); 40] = [
     ("minecraft:bogged", true),
     ("minecraft:cave_spider", false),
     ("minecraft:creeper", false),
@@ -69,6 +69,11 @@ const BREATHERS: [(&str, bool); 35] = [
     ("minecraft:pufferfish", true),
     ("minecraft:squid", true),
     ("minecraft:glow_squid", true),
+    ("minecraft:horse", false),
+    ("minecraft:donkey", false),
+    ("minecraft:mule", false),
+    ("minecraft:zombie_horse", true),
+    ("minecraft:skeleton_horse", true),
 ];
 
 /// Every spawnable mob with `minecraft:can_climb` that collides with blocks

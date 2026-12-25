@@ -11,7 +11,7 @@ use glam::{DVec3, IVec3};
 
 use crate::entity::components::{PhysicsBody, Position, Velocity};
 use crate::entity::mob::components::{BuoyantConfig, FloatGoal};
-use crate::entity::mob::constants::LIQUID_GRAVITY;
+use crate::entity::mob::constants::{LIQUID_GRAVITY, WATER_DRAG};
 use crate::entity::mob::events::MobFacts;
 use crate::entity::mob::state::Dead;
 use crate::entity::riding::{Riders, Riding, let_off};
@@ -59,7 +59,8 @@ pub fn float_mobs(
         let depth = depth(&blocks, config, position.0, body.height);
         if depth > 0.0 && body.height > 0.0 {
             let share = (depth / (body.height * DRAUGHT)).min(MOST_LIFT);
-            velocity.0.y += LIQUID_GRAVITY * config.base_buoyancy * share;
+            // The move drags the lift, then takes the pull off.
+            velocity.0.y += LIQUID_GRAVITY / WATER_DRAG * config.base_buoyancy * share;
         }
     }
 }
