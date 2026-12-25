@@ -26,3 +26,4 @@ reads the fixture and passes. "Ours" is the code on `join/wave-3` or the pull re
 | bone meal on a sea pickle | each place around it gets some 1 time in 3, 1 to 3 of them | 1 in 6, 1 to 4 | `plants/bone_meal.json` |
 | four ready spruce or jungle saplings, bone meal | the giant tree 25 times in 468 clicks, dark and pale oaks 237 in 464; why so rarely is not known | 0.45 for all | `plants/bone_meal.json` |
 | `poplar_sapling` | gets ready and grows like the other saplings under bone meal (0.46 a step) into the pack's poplar: red, orange or yellow alike, trunk 7 to 10, shelf mushrooms on 60 of 96, no vines | does not grow | `plants/poplars.json`, `plants/bone_meal.json` |
+| liquids of new terrain (`world.liquids`) | what the generator left running goes on when the chunk first ticks: water every 5 ticks, lava every 30, in 18 of 128 chunks; open sources stay; bubble columns rise from the magma a block a tick | not copied (the row's `gaps`) | `liquids_settling.json` |
