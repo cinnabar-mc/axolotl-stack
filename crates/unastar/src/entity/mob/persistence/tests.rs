@@ -945,13 +945,24 @@ fn a_chunk_without_its_ground_streams_with_its_actors() {
             loads.start_read(chunk.at, manager, ids, &stats);
         }
     });
-    world.run_system_cached(apply_loaded_columns).unwrap();
+    // A tick does not wait for what is read from storage.
+    let started = std::time::Instant::now();
+    let missing = |world: &World| {
+        let manager = world.resource::<ChunkManager>();
+        let mut chunks = bds.chunks.iter();
+        chunks.any(|chunk| manager.get_by_coords(chunk.at.0, chunk.at.1).is_none())
+    };
+    while missing(world) {
+        assert!(started.elapsed().as_secs() < 60, "they never come");
+        world.run_system_cached(apply_loaded_columns).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
     let mut waiting = 0;
     for chunk in &bds.chunks {
         let manager = world.resource::<ChunkManager>();
         let chunk = manager
             .get_by_coords(chunk.at.0, chunk.at.1)
-            .expect("there after one tick");
+            .expect("it is there");
         let flags = world.get::<ChunkStateFlags>(chunk).unwrap();
         assert!(!flags.needs_population());
         waiting += world.get::<PendingActorRestore>(chunk).unwrap().0.len();
