@@ -461,6 +461,11 @@ pub enum BlockKind {
     BubbleColumn {
         down: bool,
     },
+    /// A door: shut on a player it does nothing, and it does not crawl under one.
+    Door,
+    /// A trapdoor, a fence gate or the arm of a piston: shut on a player, or pushed at
+    /// it, it does not push it out as other blocks do.
+    Gate,
 }
 
 impl BlockKind {
@@ -486,6 +491,14 @@ impl BlockKind {
             "minecraft:soul_sand" => Self::SoulSand,
             "minecraft:honey_block" => Self::Honey,
             "minecraft:soul_soil" => Self::SoulSoil,
+            // The names end alike: `minecraft:trapdoor` is the oak one.
+            name if ["trapdoor", "fence_gate", "piston_arm_collision"]
+                .iter()
+                .any(|end| name.ends_with(end)) =>
+            {
+                Self::Gate
+            }
+            name if name.ends_with("_door") => Self::Door,
             _ => Self::Plain,
         }
     }
@@ -525,6 +538,67 @@ pub trait Terrain {
     fn confirmed(&self, pos: [i32; 3]) -> bool {
         self.block(pos).confirmed()
     }
+    /// Append the actors a body stands on or runs into that can touch `area` to `out`.
+    /// They are no blocks: none pushes a body out of itself, and none has it crawl.
+    fn actors(&self, _area: &Aabb, _out: &mut Vec<Solid>) {}
+}
+
+/// An actor that is solid to others (`minecraft:is_collidable`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Solid {
+    pub aabb: Aabb,
+    /// Only its top is: a happy ghast carries a player and does not stop one that walks
+    /// into its side (BDS 1.26.51, `on_happy_ghast` and `into_happy_ghast` of
+    /// `corpus-moved.json`), while a boat and a shulker do.
+    pub top_only: bool,
+}
+
+/// A terrain with the actors `solids` in it.
+#[derive(Debug, Clone, Copy)]
+pub struct Among<'a, T> {
+    pub terrain: &'a T,
+    pub solids: &'a [Solid],
+}
+
+impl<T: Terrain> Terrain for Among<'_, T> {
+    fn collisions(&self, area: &Aabb, out: &mut Vec<Aabb>) {
+        self.terrain.collisions(area, out);
+    }
+
+    fn loaded(&self, area: &Aabb) -> bool {
+        self.terrain.loaded(area)
+    }
+
+    fn block(&self, pos: [i32; 3]) -> Block {
+        self.terrain.block(pos)
+    }
+
+    fn confirmed(&self, pos: [i32; 3]) -> bool {
+        self.terrain.confirmed(pos)
+    }
+
+    fn actors(&self, area: &Aabb, out: &mut Vec<Solid>) {
+        self.terrain.actors(area, out);
+        out.extend(
+            self.solids
+                .iter()
+                .filter(|solid| solid.aabb.intersects(area)),
+        );
+    }
+}
+
+/// What a body with its feet at `y` stands on and runs into in `area`: blocks and actors.
+fn obstacles(terrain: &impl Terrain, y: f32, area: &Aabb) -> Vec<Aabb> {
+    let mut boxes = collisions(terrain, area);
+    let mut solids = Vec::new();
+    terrain.actors(area, &mut solids);
+    boxes.extend(
+        solids
+            .iter()
+            .filter(|solid| !solid.top_only || y >= solid.aabb.max[1] - slack(y))
+            .map(|solid| solid.aabb),
+    );
+    boxes
 }
 
 /// The collision boxes that can touch `area`.
@@ -594,6 +668,17 @@ pub struct Enchantments {
     pub swift_sneak: u8,
 }
 
+/// How deep in a block a body is set beside it at once: twice what [`slack`] allows.
+const BARELY: f32 = 2.0 * authority::TINY;
+
+/// How fast a block that something set into a body pushes it out (BDS 1.26.51).
+const PUSHED_OUT: f32 = 0.1;
+
+/// The block a collision box belongs to.
+fn cell(block: &Aabb) -> [i32; 3] {
+    block.min.map(|v| v.floor() as i32)
+}
+
 /// The simulated player.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Body {
@@ -639,6 +724,8 @@ pub struct Body {
     /// last moved and stood on soul sand or soul soil, 0 since it moved on other
     /// ground. It stays in the air, and while the body rests.
     pub soul: u8,
+    /// The last input ended in a block, whose push it has already ([`Body::push_out`]).
+    pub squeezed: bool,
     /// The last input moved the body over soul ground in soul speed boots, which
     /// takes that level anew.
     pub soul_renewed: bool,
@@ -686,6 +773,7 @@ impl Body {
             sneaking: false,
             crouched: false,
             crawling: false,
+            squeezed: false,
             sneak_slowed: false,
             sprint_ready: false,
             sprint_tap: 0,
@@ -774,6 +862,14 @@ impl Body {
         }
     }
 
+    /// Something moves the body by `by`, as far as the caller found room, which is no
+    /// move of its own: its speed and its ground stay.
+    pub fn moved_by(&mut self, by: [f32; 3]) {
+        let bb = self.aabb().offset(by);
+        self.feet = bb.feet();
+        self.swept = Some((bb, self.feet, self.pose()));
+    }
+
     /// The space the next move can reach: the box stretched by the velocity
     /// and grown by a block.
     pub fn reach(&self) -> Aabb {
@@ -835,7 +931,7 @@ impl Body {
             let (axis, by) = way_out(&bb, &block, [0, 1, 2]);
             // Twice what [`slack`] allows at most: from x 65,536 on one `f32`
             // step (0.0078) is more than that, and rounds into it.
-            if by.abs() <= 2.0 * authority::TINY + drift {
+            if by.abs() <= BARELY + drift {
                 let mut out = [0.0; 3];
                 out[axis] = by;
                 bb = bb.offset(out);
@@ -869,11 +965,104 @@ impl Body {
         let low = now
             .with_height(Pose::Low.height())
             .inflate([-2.0 * authority::TINY; 3]);
+        let kind = |b: &Aabb| terrain.block(cell(b)).kind;
         self.crawling = collisions(terrain, &bb)
             .iter()
-            .any(|b| bb.is_in(b) && !low.is_in(b));
+            .any(|b| bb.is_in(b) && !low.is_in(b) && kind(b) != BlockKind::Door)
+            // One that a block at its feet pushes out stands (BDS 1.26.51, two blocks
+            // set into a player: `corpus-blocks-on-a-player.json`).
+            && self.pushed_out(terrain).is_none();
         if !self.has_box() {
             self.rebuild_box(terrain, [0.0; 3]);
+        }
+    }
+
+    /// How fast the blocks at its feet push the body out on x and z, if its box is in
+    /// one: put there by something else than its own move, which a block stops.
+    ///
+    /// Away from the mean of their middles, or on it the same way on both axes; a side
+    /// with another block behind it is closed, and turns that part round (BDS 1.26.51,
+    /// `corpus-closing.json`). Doors, trapdoors and fence gates do not push.
+    fn pushed_out(&self, terrain: &impl Terrain) -> Option<[f32; 2]> {
+        let bb = self.aabb();
+        let level = bb.min[1].floor() as i32;
+        let mut area = bb.inflate([1.0, 0.0, 1.0]);
+        area.max[1] = (level + 1) as f32;
+        // Every block at its feet or beside it there, and whether the box is in it.
+        let mut around: Vec<([i32; 2], bool)> = Vec::new();
+        for block in collisions(terrain, &area) {
+            let [x, y, z] = cell(&block);
+            if y != level
+                || matches!(
+                    terrain.block([x, y, z]).kind,
+                    BlockKind::Door | BlockKind::Gate
+                )
+            {
+                continue;
+            }
+            // Until the boxes only touch; one that comes has to be in it by more than
+            // the rounding of a wall it stands at.
+            let inside = if self.squeezed {
+                bb.intersects(&block)
+            } else {
+                bb.is_in(&block)
+            };
+            match around.iter_mut().find(|(at, _)| *at == [x, z]) {
+                Some((_, any)) => *any |= inside,
+                None => around.push(([x, z], inside)),
+            }
+        }
+        let inside: Vec<[i32; 2]> = around
+            .iter()
+            .filter_map(|(at, inside)| inside.then_some(*at))
+            .collect();
+        if inside.is_empty() {
+            return None;
+        }
+        let closed = |axis: usize, step: i32| {
+            inside.iter().any(|at| {
+                let mut beside = *at;
+                beside[axis] += step;
+                around.contains(&(beside, false))
+            })
+        };
+        let mut away = [0, 1].map(|axis| {
+            let sum: i32 = inside.iter().map(|at| at[axis]).sum();
+            // The box's own middle, which its moves round otherwise than the feet.
+            let (low, high) = (bb.min[2 * axis], bb.max[2 * axis]);
+            low + (high - low) * 0.5 - (sum as f32 / inside.len() as f32 + 0.5)
+        });
+        if away.iter().all(|part| part.abs() <= f32::EPSILON) {
+            away = [1.0; 2];
+        }
+        let far = (away[0] * away[0] + away[1] * away[1]).sqrt();
+        Some([0, 1].map(|axis| {
+            let part = away[axis] / far * PUSHED_OUT;
+            let step = if part < 0.0 { -1 } else { 1 };
+            match (closed(axis, step), closed(axis, -step)) {
+                (false, _) => part,
+                (true, false) => -part,
+                (true, true) => 0.0,
+            }
+        }))
+    }
+
+    /// Pushes the body out of the blocks at its feet ([`Body::pushed_out`]): what they
+    /// give is added to its speed, but does not bring it past that. Whether it is in any,
+    /// which [`Body::squeezed`] says from then on.
+    fn push_out(&mut self, terrain: &impl Terrain) {
+        let push = self.pushed_out(terrain);
+        self.squeezed = push.is_some();
+        let Some(push) = push else {
+            return;
+        };
+        for (axis, push) in [0, 2].into_iter().zip(push) {
+            let speed = &mut self.velocity[axis];
+            if push > 0.0 {
+                *speed = speed.max((*speed + push).min(push));
+            } else if push < 0.0 {
+                *speed = speed.min((*speed + push).max(push));
+            }
         }
     }
 
@@ -1245,6 +1434,19 @@ fn advance(body: &mut Body, controls: &Controls, terrain: &impl Terrain) -> Chan
         toggle_glide(body, terrain, &mut changes);
     }
     body.fit(terrain, [0.0; 3]);
+    if !body.squeezed && body.pushed_out(terrain).is_some() {
+        // A block that came since the last input: the body is set beside one it is only
+        // barely in, and pushed out of any other.
+        let bb = body.aabb();
+        let barely = |block: &Aabb| way_out(&bb, block, [0, 1, 2]).1.abs() <= BARELY;
+        if collisions(terrain, &bb)
+            .iter()
+            .any(|b| bb.is_in(b) && barely(b))
+        {
+            body.rebuild_box(terrain, [0.0; 3]);
+        }
+        body.push_out(terrain);
+    }
     let surroundings = Surroundings::of(body, controls, terrain);
     update_state(body, controls, surroundings, &mut changes);
     if changes.stopped_swimming {
@@ -1324,6 +1526,10 @@ fn advance(body: &mut Body, controls: &Controls, terrain: &impl Terrain) -> Chan
         body.jump_delay = 0;
     } else if body.jump_delay > 0 {
         body.jump_delay -= 1;
+    }
+    // After the friction and before the next input's keys, as long as it is in there.
+    if body.squeezed {
+        body.push_out(terrain);
     }
     remember(body, controls, from);
     tread(body, terrain);
@@ -2262,7 +2468,7 @@ fn avoid_edges(body: &mut Body, terrain: &impl Terrain) {
     let drop = -STEP_HEIGHT * 1.01;
     let unsupported = |dx: f32, dz: f32| -> bool {
         let probe = bb.offset([dx, drop, dz]);
-        collisions(terrain, &probe).is_empty()
+        obstacles(terrain, bb.min[1], &probe).is_empty()
     };
     let shorten = |v: f32| {
         if v.abs() < STEP {
@@ -2345,14 +2551,15 @@ fn move_and_collide(body: &mut Body, terrain: &impl Terrain) {
     let velocity = cut_short(velocity);
     let start = body.aabb();
     let area = start.expand(velocity).inflate([1.0e-3; 3]);
-    let mut boxes = collisions(terrain, &area);
+    let feet = start.min[1];
+    let mut boxes = obstacles(terrain, feet, &area);
     body_boxes(body, terrain, &area, &mut boxes);
     let (mut bb, mut moved) = clip_all(start, velocity, &boxes);
     let hit = |axis: usize, moved: &[f32; 3]| (velocity[axis] - moved[axis]).abs() >= 1.0e-5;
     let grounded = body.on_ground || (hit(1, &moved) && velocity[1] < 0.0);
     if grounded && (hit(0, &moved) || hit(2, &moved)) {
         let reach = start.expand([velocity[0], STEP_HEIGHT, velocity[2]]);
-        let step_boxes: Vec<Aabb> = collisions(terrain, &reach.inflate([1.0e-3; 3]))
+        let step_boxes: Vec<Aabb> = obstacles(terrain, feet, &reach.inflate([1.0e-3; 3]))
             .into_iter()
             .filter(|b| b.min[1] < start.max[1])
             .collect();
@@ -2360,7 +2567,7 @@ fn move_and_collide(body: &mut Body, terrain: &impl Terrain) {
         let (across_bb, across) = clip_all(up_bb, [velocity[0], 0.0, velocity[2]], &step_boxes);
         let (down_bb, down) = clip_all(across_bb, [0.0, -up[1], 0.0], &step_boxes);
         let stepped = [across[0], up[1] + down[1], across[2]];
-        let blocked = collisions(terrain, &down_bb)
+        let blocked = obstacles(terrain, feet, &down_bb)
             .iter()
             .any(|b| b.intersects(&down_bb));
         if !blocked

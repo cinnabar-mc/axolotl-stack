@@ -37,7 +37,7 @@ use super::impulse::{self, Impulse};
 use super::{
     Aabb, BASE_GROUND_FRICTION, BlockKind, Body, CLIMB_SPEED, CURRENT, Changes, Controls,
     Enchantments, GRAVITY, IMPULSE_SCALE, JUMP_DELAY, JUMP_VELOCITY, LiquidKind, Pose, STEP_HEIGHT,
-    Terrain, VERTICAL_DRAG, WIDTH, clip_all, collisions, rest, slack,
+    Solid, Terrain, VERTICAL_DRAG, WIDTH, clip_all, collisions, rest, slack,
 };
 
 /// One input as a client sends it.
@@ -278,6 +278,9 @@ pub struct Motion {
     held_press: bool,
     /// A glide of the copy ended since [`Motion::take_closed`] was asked.
     closed: bool,
+    /// Where the server moved the copy to ([`Motion::moved`]) and its client may not
+    /// have gone yet, the oldest first, each with the inputs left in which it may show.
+    moves: Vec<([f32; 3], u8)>,
 }
 
 /// The copy as it would be without the last knockback, for a client that has not
@@ -399,7 +402,9 @@ fn stands(terrain: &impl Terrain, feet: [f32; 3], height: f32, treads_snow: bool
         .offset([0.0, -TINY, 0.0])
         .inflate([-slack(feet[0]), 0.0, -slack(feet[2])]);
     let top_under = |b: &Aabb| b.intersects(&under) && (b.max[1] - feet[1]).abs() <= TINY;
-    snow || (collisions(terrain, &under).iter().any(top_under)
+    snow || (super::obstacles(terrain, feet[1], &under)
+        .iter()
+        .any(top_under)
         && !authority::inside_blocks(terrain, feet, height))
 }
 
@@ -438,6 +443,10 @@ impl<T: Terrain> Terrain for Booted<'_, T> {
 
     fn confirmed(&self, pos: [i32; 3]) -> bool {
         self.terrain.confirmed(pos)
+    }
+
+    fn actors(&self, area: &Aabb, out: &mut Vec<Solid>) {
+        self.terrain.actors(area, out);
     }
 }
 
@@ -528,6 +537,7 @@ impl Motion {
             settling: true,
             held_press: false,
             closed: false,
+            moves: Vec::new(),
         }
     }
 
@@ -570,6 +580,7 @@ impl Motion {
         self.unheard = None;
         self.spare = 0.0;
         self.held_press = false;
+        self.moves.clear();
     }
 
     /// Whether a glide of the copy ended since this was last asked, once a server tick:
@@ -623,6 +634,50 @@ impl Motion {
         }
     }
 
+    /// Something moved the player by `by` in the server's own tick, as far as there was
+    /// room for it: a piston, the lid of a shulker box. BDS moves its own copy of it,
+    /// whatever the client reports (1.26.51, `corpus-moved.json`), and slime gives it
+    /// the speed `thrown` along the axes that are not zero.
+    ///
+    /// Its client sees that later and goes there by itself. Until it can have, a place
+    /// it reports counts as if it had: from the way that is still to come.
+    pub fn moved(&mut self, by: [f32; 3], thrown: [f32; 3]) {
+        if !super::finite(by) || !super::finite(thrown) {
+            return;
+        }
+        for body in [
+            Some(&mut self.body),
+            self.unheard.as_mut().map(|unheard| &mut unheard.body),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            body.moved_by(by);
+            for (speed, thrown) in body.velocity.iter_mut().zip(thrown) {
+                if thrown != 0.0 {
+                    *speed = thrown.clamp(-FASTEST, FASTEST);
+                }
+            }
+        }
+        self.moves.push((by, LATE));
+    }
+
+    /// `claim` as if its client had gone every way the server moved the copy by: of
+    /// those the last ones may be missing, and which is told by where it comes nearest
+    /// to the copy at `feet`. What it has gone is not asked again.
+    fn caught_up(&mut self, claim: [f32; 3], feet: [f32; 3]) -> [f32; 3] {
+        let mut best = (claim, self.moves.len());
+        let mut to = claim;
+        for (which, (by, _)) in self.moves.iter().enumerate().rev() {
+            to = [0, 1, 2].map(|axis| to[axis] + by[axis]);
+            if distance(to, feet) < distance(best.0, feet) {
+                best = (to, which);
+            }
+        }
+        self.moves.drain(..best.1);
+        best.0
+    }
+
     /// One input, in `situation`. The judgement is [`Judgement::Refused`] when
     /// the input is trusted but farther from the copy than the trust reaches:
     /// it is rejected whole and the copy does not change. Its angles count as
@@ -640,6 +695,10 @@ impl Motion {
         let glided = self.body.gliding;
         let outcome = self.take(input, terrain, situation);
         self.closed |= glided && !self.body.gliding;
+        self.moves.retain_mut(|(_, left)| {
+            *left = left.saturating_sub(1);
+            *left > 0
+        });
         // The rocket burns on through inputs that are not simulated.
         self.rocket = self.rocket.saturating_sub(1);
         self.last = Some(outcome.judgement);
@@ -1063,6 +1122,7 @@ impl Motion {
         let moved = self.body.feet[0] != start[0] || self.body.feet[2] != start[2];
         let height = self.body.pose().height();
         let free = |feet| !authority::inside_blocks(terrain, feet, height);
+        let claim = self.caught_up(claim, self.body.feet);
         let verdict = self.authority.judge(&mut self.body, claim, moved, free);
         Outcome {
             feet: self.body.feet,

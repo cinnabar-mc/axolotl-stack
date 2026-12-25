@@ -13,14 +13,14 @@
 
 use bds_sweep::scenario::{
     Corpus, DenseVelocities, DenseVelocity, Effect, HarnessCheck, HarnessRuns, Scenario,
-    ScenarioTrace, TickState, Traces, simulate,
+    ScenarioTrace, TickState, Traces, set_block, simulate,
 };
 use unastar_rules::movement::authority::Verdict;
 use unastar_rules::movement::impulse::Impulse;
 use unastar_rules::movement::server::{
     Elytra, Flags, Input, Judgement, Motion, MovementEffects, Situation,
 };
-use unastar_rules::movement::{NETWORK_OFFSET, rest, step};
+use unastar_rules::movement::{Aabb, NETWORK_OFFSET, Solid, rest, step};
 
 /// Scenarios unastar does not simulate like BDS yet: the first tick that
 /// differs, and why.
@@ -380,6 +380,332 @@ fn an_elytra_opens_and_closes_like_bds() {
     assert!(glided > 500, "{glided}");
 }
 
+/// The scenarios whose blocks the server sets between two inputs: BDS runs a command in
+/// a tick of its own, one input before the one it was sent after to three after it. Each
+/// time the commands of a scenario may come is tried, and one must match to the end.
+fn assert_blocks_move_like_bds(corpus: &Corpus, traces: &str) {
+    let bds: Traces = serde_json::from_str(traces).unwrap();
+    let mut failures = Vec::new();
+    for scenario in &corpus.scenarios {
+        let name = scenario.name.as_str();
+        let theirs = &bds.scenarios[name];
+        let mut times: Vec<u32> = scenario.events.iter().map(|event| event.after).collect();
+        times.dedup();
+        let late = |[first, second]: [u32; 2]| {
+            let mut scenario = scenario.clone();
+            for event in &mut scenario.events {
+                event.after += if event.after == times[0] {
+                    first
+                } else {
+                    second
+                };
+                event.after -= 1;
+            }
+            scenario
+        };
+        let mut best = (0, "nothing");
+        let found = (0..5)
+            .flat_map(|first| (0..5).map(move |second| [first, second]))
+            .find(|delays| {
+                let ours = simulate(&late(*delays)).unwrap();
+                let difference = first_difference(&ours.ticks, &theirs.ticks);
+                if let Some(difference) = difference {
+                    best = best.max(difference);
+                }
+                difference.is_none()
+            });
+        let Some(delays) = found else {
+            failures.push(format!("{name}: {} differs at tick {}", best.1, best.0));
+            continue;
+        };
+        if let Some((tick, apart)) = first_correction(&late(delays), theirs, false) {
+            failures.push(format!("{name}: corrected at tick {tick}, {apart} apart"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// The two sand fall for about 17 inputs: what lands is set here.
+const SAND_LANDS: &[(&str, u32)] = &[
+    ("two_sand_fall_on_open_jump", 26),
+    ("two_sand_fall_on_open_still", 27),
+];
+
+/// So does a player that two blocks, a door or falling sand close on.
+#[test]
+fn unastar_moves_like_bds_when_blocks_close_on_the_player() {
+    let mut corpus = Corpus::parse(include_str!(
+        "../../../tools/movement-diff/corpus-blocks-on-a-player.json"
+    ))
+    .unwrap();
+    for scenario in &mut corpus.scenarios {
+        let Some((_, after)) = SAND_LANDS.iter().find(|(name, _)| *name == scenario.name) else {
+            continue;
+        };
+        for (event, y) in scenario.events.iter_mut().zip([100, 101]) {
+            event.after = *after;
+            event.command = Some(format!("/setblock 0 {y} 2 sand"));
+        }
+    }
+    assert_blocks_move_like_bds(
+        &corpus,
+        include_str!("../testdata/bds-1.26.51-movement-blocks-on-a-player.json"),
+    );
+}
+
+/// So does one that any kind of block is set into: off its middle, between two, with a
+/// wall behind it, in water, or with a key held.
+#[test]
+fn unastar_is_pushed_out_of_blocks_like_bds() {
+    assert_blocks_move_like_bds(
+        &Corpus::parse(include_str!(
+            "../../../tools/movement-diff/corpus-closing.json"
+        ))
+        .unwrap(),
+        include_str!("../testdata/bds-1.26.51-movement-closing.json"),
+    );
+}
+
+/// What the server does to a player that something moves, in its own tick.
+#[derive(Debug, Clone, Copy)]
+enum Move {
+    /// Takes it along this far on z.
+    Along(f32),
+    /// Pushes it on this axis until the near side of its box is here.
+    Out(usize, f32),
+    /// The same, and slime throws it on at a block a tick.
+    Throw(usize, f32),
+    /// The head on its way up carries it at this height.
+    Carry(f32),
+    /// A block of the move is there from now on.
+    Set(&'static str),
+}
+
+/// The pistons of `corpus-moved.json`: what each does to the player and before which
+/// input it came to that in the recording, for BDS moves it in its own tick. How far
+/// follows from the boxes (`crates/unastar/src/server/game/redstone/piston_actors.rs`):
+/// out of the head at half and at the end of its way, and out of the block where it
+/// lands.
+const PISTONS: &[(&str, &[(u32, Move)])] = &[
+    (
+        "side_head_plain_in",
+        &[(24, Move::Out(2, 2.5)), (26, Move::Out(2, 3.0))],
+    ),
+    (
+        "side_head_sticky_in",
+        &[(23, Move::Out(2, 2.5)), (24, Move::Out(2, 3.0))],
+    ),
+    ("side_stone_plain_in", &[(24, Move::Out(2, 4.0))]),
+    ("side_honey_plain_in", &[(26, Move::Out(2, 3.9375))]),
+    ("side_honey_plain_edge", &[(25, Move::Out(2, 3.9375))]),
+    ("side_honey_sticky_in", &[(24, Move::Out(2, 3.9375))]),
+    ("side_slime_plain_in", &[(26, Move::Throw(2, 4.0))]),
+    ("side_slime_sticky_in", &[(24, Move::Throw(2, 4.0))]),
+    ("side_slime_plain_edge", &[(24, Move::Throw(2, 4.0))]),
+    (
+        "up_head_plain",
+        &[
+            (22, Move::Out(1, 100.5)),
+            (22, Move::Carry(100.5)),
+            (23, Move::Out(1, 101.0)),
+            (23, Move::Set("0 100 3 stone")),
+        ],
+    ),
+    (
+        "up_stone_plain",
+        &[(24, Move::Out(1, 101.0)), (24, Move::Set("0 100 3 stone"))],
+    ),
+    (
+        "up_stone_sticky",
+        &[(24, Move::Out(1, 101.0)), (24, Move::Set("0 100 3 stone"))],
+    ),
+    (
+        "up_slime_plain",
+        &[
+            (26, Move::Throw(1, 101.0)),
+            (26, Move::Set("0 100 3 slime")),
+        ],
+    ),
+    (
+        "up_slime_sticky",
+        &[
+            (25, Move::Throw(1, 101.0)),
+            (25, Move::Set("0 100 3 slime")),
+        ],
+    ),
+    (
+        "carry_stone_plain",
+        &[
+            (24, Move::Set("0 99 3 air")),
+            (24, Move::Along(1.0)),
+            (26, Move::Along(0.2)),
+            (26, Move::Set("0 99 3 stone")),
+            (26, Move::Set("0 99 4 stone")),
+        ],
+    ),
+    (
+        "carry_honey_plain",
+        &[
+            (23, Move::Along(0.5)),
+            (23, Move::Set("0 99 4 honey_block")),
+        ],
+    ),
+];
+
+/// A player that a piston pushes, throws or takes along goes on from there as on BDS
+/// 1.26.51, until the piston goes back.
+#[test]
+fn unastar_goes_on_like_bds_after_a_push() {
+    let corpus = Corpus::parse(include_str!(
+        "../../../tools/movement-diff/corpus-moved.json"
+    ))
+    .unwrap();
+    let bds: Traces =
+        serde_json::from_str(include_str!("../testdata/bds-1.26.51-movement-moved.json")).unwrap();
+    let mut failures = Vec::new();
+    for (name, moves) in PISTONS {
+        let scenario = corpus.get(name).unwrap();
+        let mut world = scenario.world().unwrap();
+        let mut body = scenario.start_body();
+        rest(&mut body, &world);
+        for (input, theirs) in scenario
+            .read_inputs()
+            .iter()
+            .zip(&bds.scenarios[*name].ticks)
+        {
+            for (_, what) in moves.iter().filter(|(tick, _)| *tick == theirs.tick) {
+                let mut push = |axis: usize, to: f32| {
+                    let mut by = [0.0; 3];
+                    by[axis] = to - body.aabb().min[axis];
+                    body.moved_by(by);
+                };
+                match *what {
+                    Move::Along(way) => body.moved_by([0.0, 0.0, way]),
+                    Move::Out(axis, to) => push(axis, to),
+                    Move::Throw(axis, to) => {
+                        push(axis, to);
+                        body.velocity[axis] = 1.0;
+                    }
+                    Move::Carry(top) => {
+                        let aabb = Aabb::from_feet([0.5, top - 1.0, 3.5], 1.0, 1.0);
+                        world.solids.push(Solid {
+                            aabb,
+                            top_only: true,
+                        });
+                    }
+                    Move::Set(block) => {
+                        let (pos, block) = set_block(block).unwrap();
+                        world.put(pos, block.state, 0).unwrap();
+                    }
+                }
+            }
+            step(&mut body, &input.controls, &world);
+            let ours = TickState::from((theirs.tick, &body));
+            if let Some((tick, field)) = first_difference(&[ours], std::slice::from_ref(theirs)) {
+                failures.push(format!(
+                    "{name}: {field} differs at tick {tick}: {:?}, BDS {:?}",
+                    body.feet, theirs.position.0
+                ));
+                break;
+            }
+            // The piston goes back after input 50.
+            if theirs.tick == 50 {
+                break;
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// The actors of `corpus-moved.json` a player can stand on, by how wide and high they
+/// are, and whether only their top is solid; a minecart is nothing to it. Some scenarios
+/// count up to an input: a shulker lifts its lid, and a player pushes a boat it walks on
+/// or into, and neither place is recorded.
+const SOLIDS: &[(&str, Option<(f32, f32, bool)>, &[(&str, u32)])] = &[
+    (
+        "boat",
+        Some((1.4, 0.455, false)),
+        &[("on", 45), ("into", 32), ("jump_onto", 29)],
+    ),
+    (
+        "chest_boat",
+        Some((1.4, 0.455, false)),
+        &[("on", 45), ("into", 32), ("jump_onto", 29)],
+    ),
+    (
+        "boat_across",
+        Some((1.4, 0.455, false)),
+        &[("on", 45), ("into", 32), ("jump_onto", 29)],
+    ),
+    ("minecart", None, &[]),
+    ("happy_ghast", Some((4.0, 4.0, true)), &[]),
+    ("shulker", Some((0.9998, 0.98, false)), &[("on", 22)]),
+];
+
+/// A player stands on boats, shulkers and happy ghasts and runs into them as on BDS.
+#[test]
+fn unastar_stands_on_actors_like_bds() {
+    let corpus = Corpus::parse(include_str!(
+        "../../../tools/movement-diff/corpus-moved.json"
+    ))
+    .unwrap();
+    let bds: Traces =
+        serde_json::from_str(include_str!("../testdata/bds-1.26.51-movement-moved.json")).unwrap();
+    let mut failures = Vec::new();
+    let mut played = 0;
+    for (thing, solid, known) in SOLIDS {
+        for way in ["on", "jump_on", "into", "jump_onto"] {
+            let name = format!("{way}_{thing}");
+            let Some(scenario) = corpus.get(&name) else {
+                continue;
+            };
+            played += 1;
+            let mut world = scenario.world().unwrap();
+            // `/summon <thing> <x> <y> <z>`, after the second input.
+            let summoned = scenario
+                .events
+                .iter()
+                .find_map(|e| e.command.as_ref()?.strip_prefix("/summon "));
+            let at: Vec<f32> = summoned
+                .unwrap()
+                .split(' ')
+                .skip(1)
+                .take(3)
+                .map(|v| v.parse().unwrap())
+                .collect();
+            if let Some((width, height, top_only)) = *solid {
+                let aabb = Aabb::from_feet([at[0], at[1], at[2]], width, height);
+                world.solids.push(Solid { aabb, top_only });
+            }
+            let until = known.iter().find(|(known, _)| *known == way);
+            let until = until.map_or(scenario.read_inputs().len() as u32 - 2, |(_, tick)| *tick);
+            let mut body = scenario.start_body();
+            rest(&mut body, &world);
+            for (input, theirs) in scenario
+                .read_inputs()
+                .iter()
+                .zip(&bds.scenarios[&name].ticks)
+            {
+                if theirs.tick >= until {
+                    break;
+                }
+                step(&mut body, &input.controls, &world);
+                let ours = TickState::from((theirs.tick, &body));
+                if let Some((tick, field)) = first_difference(&[ours], std::slice::from_ref(theirs))
+                {
+                    failures.push(format!(
+                        "{name}: {field} differs at tick {tick}: {:?}, BDS {:?}",
+                        body.feet, theirs.position.0
+                    ));
+                    break;
+                }
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+    assert_eq!(played, 22);
+}
+
 /// Each scenario of `corpus` moves as in BDS's `traces` and is not corrected, but for
 /// the `gaps`, which must still differ, and those `corrected` on purpose.
 fn assert_moves_like_bds(corpus: &str, traces: &str, gaps: &[(&str, &[&str])], corrected: &[&str]) {
@@ -525,7 +851,7 @@ fn first_correction(
     trace: &ScenarioTrace,
     teleported: bool,
 ) -> Option<(u32, f32)> {
-    let world = scenario.world().unwrap();
+    let mut world = scenario.world().unwrap();
     let mut situation = Situation {
         elytra: Elytra::Fit,
         effects: MovementEffects {
@@ -556,6 +882,7 @@ fn first_correction(
     }
     let mut wear = scenario.elytra_wear();
     for (input, theirs) in scenario.read_inputs().iter().zip(&trace.ticks) {
+        scenario.change(&mut world, theirs.tick - 1).unwrap();
         let push = scenario.velocity_after(theirs.tick - 1);
         if let Some(velocity) = push {
             motion.give(Impulse::To(velocity));
