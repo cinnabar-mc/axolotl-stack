@@ -572,10 +572,11 @@ What `feat/blocks-rest` built after public references; every scene settles the `
 
 ### B13. Vaults
 
-- **Set up:** a vault and an ominous one on a floor, nobody within 20 blocks.
+- **Set up:** a vault and an ominous one on a floor, nobody within 20 blocks. Beside them a trial spawner with a blaze from a spawn egg, and an ominous one.
 - **Do:** walk a survival player up to each in steps of a quarter block and away again, from the side and from above; the same as spectator, in creative and dead; then use a trial key, a second one, and an
   ominous key on the wrong vault.
 - **Record:** `vault_state` tick by tick with the player's place, `BlockActorData`, sounds, what comes out.
+- **And:** beat the trial spawner alone and with a second player, watching `trial_spawner_state`, every mob with its tick and place, `BlockActorData`, what comes out and when it starts again.
 - **Settles:** from where and how fast a vault wakes and sleeps (`block_update/vault.rs`: 4 and 4.5 blocks, once a second), and what keys do.
 - **Client:** can do it.
 

@@ -1065,7 +1065,7 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 - `minecraft:creaking_heart`: comparators do not read how near its creaking is, a natural heart gives no experience, resin is not put into water, no trail shows between the heart and a creaking that was hit, and no block actor is saved for it (BDS saves a CreakingHeart)
 - `minecraft:netherreactor`: no reactor activation
 - `minecraft:potent_sulfur`: a geyser pushes nobody (nothing says how fast it lifts); the gas makes only players sick; it is worked out for the water straight above, not for all water beside it
-- `minecraft:structure_block`: the save and load modes work from the button and from power, with rotation, mirror, integrity and seed; corner blocks are not detected, 3D export and data blocks do nothing, players are not saved, and animations and waterlogging are kept but not played; BDS turns one set as `data` without an actor into `save` (`measured/pistons/pistons_blocks.json`), ours stays
+- `minecraft:structure_block`: the save and load modes work from the button and from power, with rotation, mirror, integrity and seed; data blocks do nothing, players are not saved, and animations and waterlogging are kept but not played; BDS turns one set as `data` without an actor into `save` (`measured/pistons/pistons_blocks.json`), ours stays
 
 **crops_growing**
 
@@ -1086,7 +1086,7 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 - `minecraft:campfire`, `minecraft:soul_campfire`: does not crackle (BDS played block.campfire.crackle 16 times in about 610 lit ticks); rain does not put it out (whether it does on BDS is not measured); /setblock over a filled one loses what it holds (BDS drops nothing from a chest replaced so; not measured for this block); like every block use here it asks for reach, game mode and permission, not for a clear line
 - `minecraft:decorated_pot`: it does not wobble
 - `minecraft:jukebox`: no redstone output, no comparator reading and no hoppers: how long each disc plays and what a comparator reads for it are not measured; placing one does not announce its block actor as BDS does
-- `minecraft:mob_spawner`: a spawn egg does not change its mob; the countdown is not saved; no particles are sent when mobs come
+- `minecraft:mob_spawner`: the countdown is not saved; no particles are sent when mobs come
 - 3 more partial rows with other gaps (see [blocks.toml](blocks.toml))
 
 **liquids**
@@ -1121,7 +1121,7 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 **technical**
 
 - `minecraft:border_block`: does not stop players or mobs crossing it
-- `minecraft:jigsaw`: no jigsaw menu or block actor
+- `minecraft:jigsaw`: no jigsaw menu or block actor: neither is recorded, and no packet of the protocol is one block's edit alone (BDS keeps `facing_direction` toward the player, as here)
 - `minecraft:unknown`: a saved block of a name the server does not know is an error, on purpose, and does not become this block
 
 ### Blocks provisional values
@@ -1209,6 +1209,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a projectile tilts it all the way at once (Java Edition): `minecraft:big_dripleaf`
 - a pyramid that lost layers loses the powers that need them: `minecraft:beacon`
 - a random tick starts a wait of 5,000 ticks for each stage of taking in water, or of drying (Minecraft Wiki, both editions): `minecraft:dried_ghast`
+- a reward is a key or provisions, one to one, of an ominous one three to seven: `minecraft:trial_spawner`
 - a ring that loses a frame loses its portal: `minecraft:end_portal_frame`
 - a second dye mixes half and half with the water's colour; the dyes have the colours measured on signs, black that of a firework star: `minecraft:cauldron`
 - a sheared lichen is sent with data value 0, as BDS sends /give's: the drop sweep shows the state this stack describes, not its data value on the wire: `minecraft:glow_lichen`
@@ -1217,6 +1218,8 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a side with nothing beside it stays while the vine above has the same side: `minecraft:vine`
 - a silk-touched cap is sent with data value 0, as BDS sends /give's: the drop sweep shows the state this stack describes, not its data value on the wire: `minecraft:brown_mushroom_block`, `minecraft:red_mushroom_block`
 - a snow layer melts in a block light over 11 without drops (Java Edition): `minecraft:snow_layer`
+- a spawn egg gives it its mob and is used up, whoever may build there uses it: `minecraft:mob_spawner`
+- a spawn egg gives it its mob and is used up; its rest and who it remembers stay: `minecraft:trial_spawner`
 - a statue with a pose or a golem drops as an item that has both under the actor's keys Pose and Actor, whatever breaks it, and a comparator reads the pose as 1 to 4 (Minecraft Wiki): `minecraft:copper_golem_statue`, `minecraft:exposed_copper_golem_statue`, `minecraft:oxidized_copper_golem_statue`, `minecraft:waxed_copper_golem_statue`, `minecraft:waxed_exposed_copper_golem_statue`, `minecraft:waxed_oxidized_copper_golem_statue`, `minecraft:waxed_weathered_copper_golem_statue`, `minecraft:weathered_copper_golem_statue`
 - a step breaks an egg one tick in 100, a landing one time in three, as in Java Edition: `minecraft:turtle_egg`
 - a strike on a rod takes all oxidation off the copper it stands on and a stage off copper on 3 to 5 random walks around it (Java Edition): `minecraft:exposed_lightning_rod`, `minecraft:oxidized_lightning_rod`, `minecraft:weathered_lightning_rod`, `minecraft:lightning_rod`
@@ -1287,6 +1290,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - dyeing or washing leather armour, a banner's top pattern and a shulker box take one level each, with the events 3502, 3503 and 3509 (a box 3503): `minecraft:cauldron`
 - either half of a double chest can age, and takes the other with it: `minecraft:copper_chest`, `minecraft:exposed_copper_chest`, `minecraft:oxidized_copper_chest`, `minecraft:waxed_copper_chest`, `minecraft:waxed_exposed_copper_chest`, `minecraft:waxed_oxidized_copper_chest`, `minecraft:waxed_weathered_copper_chest`, `minecraft:weathered_copper_chest`
 - every solid, opaque block on it turns it to dirt (BDS is measured with stone): `minecraft:grass_path`
+- finding corner blocks is left to the client, because no message of the protocol asks for it; not seen on BDS: `minecraft:structure_block`
 - frames that do not all face the middle open nothing; BDS was asked with all twelve turned outwards only: `minecraft:end_portal_frame`
 - gas gets through one to four sources with air above, and gives 4 seconds of nausea to players in water within 3 blocks: `minecraft:potent_sulfur`
 - glowstone from a dispenser charges it: `minecraft:respawn_anchor`
@@ -1341,6 +1345,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - it turns at a random tick when the time is not its own, at the hours of the creaking heart; the others within 3 blocks, 2 up or down, follow after 5 to 10 ticks a block (Java Edition): `minecraft:closed_eyeblossom`, `minecraft:open_eyeblossom`
 - it wakes for a player within 4 blocks and sleeps beyond 4.5, looking once a second (Java Edition); BDS is only seen active beside a survival player: `minecraft:vault`
 - its actor keeps `items_to_eject`, `rewarded_players` and `state_updating_resumes_at`: `minecraft:vault`
+- its actor keeps its mob under EntityIdentifier, as an ordinary spawner, and the rest under names of ours: `minecraft:trial_spawner`
 - its block actor is that of the clean statue, the only one recorded: `minecraft:exposed_copper_golem_statue`, `minecraft:oxidized_copper_golem_statue`, `minecraft:waxed_copper_golem_statue`, `minecraft:waxed_exposed_copper_golem_statue`, `minecraft:waxed_oxidized_copper_golem_statue`, `minecraft:waxed_weathered_copper_golem_statue`, `minecraft:weathered_copper_golem_statue`
 - its block actor, command included, is sent to every player who sees it: `minecraft:chain_command_block`, `minecraft:command_block`, `minecraft:repeating_command_block`
 - its light: a level of 9 at its own block, counting the sky as the time of day darkens it (measured for wheat only): `minecraft:beetroot`, `minecraft:carrots`, `minecraft:potatoes`
@@ -1440,9 +1445,11 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the ranges (8, calibrated 16), the frequency table and the power 15 to 1 over the range (Minecraft Wiki, Java Edition): `minecraft:calibrated_sculk_sensor`, `minecraft:sculk_sensor`
 - the shelf's sounds are named as in the resource pack: `minecraft:acacia_shelf`, `minecraft:bamboo_shelf`, `minecraft:birch_shelf`, `minecraft:cherry_shelf`, `minecraft:crimson_shelf`, `minecraft:dark_oak_shelf`, `minecraft:jungle_shelf`, `minecraft:mangrove_shelf`, `minecraft:oak_shelf`, `minecraft:pale_oak_shelf`, `minecraft:poplar_shelf`, `minecraft:spruce_shelf` and 1 more
 - the sherds are under the key sherds in the item and the actor: `minecraft:decorated_pot`
+- the shutter opens 40 ticks after the last mob, a reward for each player every 30 ticks, then 36,000 ticks of rest: `minecraft:trial_spawner`
 - the sound item.book.put at the centre: `minecraft:lectern`
 - the sounds are the level sounds `state_change` and `spawn`; what BDS sends is not captured: `minecraft:dried_ghast`
 - the sounds crafter.craft, crafter.fail and crafter.disable_slot, and the smoke of a dispenser: `minecraft:crafter`
+- the states 0 to 5 are idle, waiting, fighting, won, rewarding and resting, in the order of Java Edition: `minecraft:trial_spawner`
 - the time does not depend on randomtickspeed, also after its chunk was unloaded: `minecraft:sniffer_egg`
 - the tree's shape is Java Edition 1.21.11's (decision 0087): `minecraft:azalea`, `minecraft:flowering_azalea`, `minecraft:acacia_sapling`, `minecraft:birch_sapling`, `minecraft:cherry_sapling`, `minecraft:dark_oak_sapling`, `minecraft:jungle_sapling`, `minecraft:mangrove_propagule`, `minecraft:oak_sapling`, `minecraft:pale_oak_sapling`, `minecraft:spruce_sapling`
 - the trip is decided when the wait is over: a player that walks out while the other side loads still goes: `minecraft:portal`
@@ -1460,6 +1467,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - two hooks with no string between them are no line (Java Edition): `minecraft:trip_wire`, `minecraft:tripwire_hook`
 - two tips that meet merge, also for a sneaking player: `minecraft:pointed_dripstone`, `minecraft:sulfur_spike`
 - under water on a dripstone block a column of at most 7 grows on 1.1 % of the random ticks, itself or the one below it, evenly (Java Edition): `minecraft:pointed_dripstone`
+- wakes for players in survival or adventure within 14 blocks; 6 mobs and 2 more for each further player, 2 at once and 1 more for each, one every 40 ticks within 4 blocks, in any light (Minecraft Wiki, Java Edition): `minecraft:trial_spawner`
 - water inside a neighbouring block, and ice, keep it alive like a block of water: `minecraft:brain_coral_block`, `minecraft:bubble_coral_block`, `minecraft:fire_coral_block`, `minecraft:horn_coral_block`, `minecraft:tube_coral_block`
 - water or ice in the plant or beside it keeps it alive, as water beside a coral block is measured to: `minecraft:brain_coral`, `minecraft:bubble_coral`, `minecraft:fire_coral`, `minecraft:horn_coral`, `minecraft:tube_coral`
 - water poured into it and a water potion put it out, with the sound of the shovel, and what lies on it stays; a flaming arrow or a fireball lights it (Java Edition): `minecraft:campfire`, `minecraft:soul_campfire`
@@ -1492,6 +1500,7 @@ Limits and storage rules of our own server, on purpose. BDS is not asked about t
 
 - a command of up to 32767 bytes and a name of up to 256 characters are taken: `minecraft:chain_command_block`, `minecraft:command_block`, `minecraft:repeating_command_block`
 - a dropped box carries at most 256 KiB of contents, the rest falls beside it (decision 0089): `minecraft:black_shulker_box`, `minecraft:blue_shulker_box`, `minecraft:brown_shulker_box`, `minecraft:cyan_shulker_box`, `minecraft:gray_shulker_box`, `minecraft:green_shulker_box`, `minecraft:light_blue_shulker_box`, `minecraft:light_gray_shulker_box`, `minecraft:lime_shulker_box`, `minecraft:magenta_shulker_box`, `minecraft:orange_shulker_box`, `minecraft:pink_shulker_box` and 5 more
+- a mob whose chunk is unloaded or that is over 47 blocks away counts as gone: `minecraft:trial_spawner`
 - a new lodestone gets a random number above 2^30 where BDS counts up: `minecraft:lodestone`
 - a player gets 128 answers a tick about lodestones: `minecraft:lodestone`
 - a reload takes the stay of a bee indoors back by less than 30 seconds: `minecraft:bee_nest`, `minecraft:beehive`
@@ -1502,6 +1511,7 @@ Limits and storage rules of our own server, on purpose. BDS is not asked about t
 - at most 256 blocks of it are checked in a tick: `minecraft:scaffolding`
 - broken while it pays, it drops the rest: the key is spent: `minecraft:vault`
 - in a world BDS saved, a lodestone is known once its chunk was loaded here: the list of BDS has a layout nobody recorded, ours is a record of our own: `minecraft:lodestone`
+- it remembers 16 players at most: `minecraft:trial_spawner`
 - one new portal is built per tick on the whole server: `minecraft:portal`
 
 ## Items

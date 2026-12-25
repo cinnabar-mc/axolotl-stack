@@ -94,13 +94,15 @@ pub(crate) fn is_scheduled(world: &World, pos: IVec3) -> bool {
 }
 
 /// The ticks the block `state` of `entry` waits for at first, as far as its state
-/// shows it: a pressed button, a tilting leaf, frosted ice, a daylight detector and a
-/// vault.
+/// shows it: a pressed button, a tilting leaf, frosted ice, a daylight detector, a
+/// vault and a trial spawner.
 pub(super) fn wait_of(entry: &BlockEntry, state: u32) -> Option<u64> {
     button_wait(entry, state)
         .or_else(|| stepped::tilt_wait(entry, state))
         .or_else(|| (entry.block_id() == BlockId::FROSTED_ICE).then_some(LOADED_LOOK))
-        .or_else(|| (entry.block_id() == BlockId::VAULT).then_some(1))
+        .or_else(|| {
+            matches!(entry.block_id(), BlockId::VAULT | BlockId::TRIAL_SPAWNER).then_some(1)
+        })
         .or_else(|| daylight::is_detector(entry).then_some(1))
 }
 

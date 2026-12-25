@@ -269,6 +269,22 @@ pub fn use_spawn_egg_on_block(world: &mut World, player: Entity, adjacent: IVec3
     true
 }
 
+/// `player` clicks the block at `clicked` with a spawn egg: a spawner there holds its
+/// mob from now on and the egg is used up. Whether it did.
+pub fn use_spawn_egg_on_spawner(world: &mut World, player: Entity, clicked: IVec3) -> bool {
+    let Some(actor) = held_item(world, player)
+        .and_then(|held| spawn_egg_actor(held.item_id()))
+        .map(str::to_owned)
+    else {
+        return false;
+    };
+    let holds = crate::entity::spawning::spawner::hold(world, clicked, &actor);
+    if holds {
+        use_held_item(world, player, None);
+    }
+    holds
+}
+
 /// The spawn egg `item` fired by a dispenser into the block at `pos`; whether it
 /// is used up, as a player's is on a peaceful world too.
 pub(crate) fn hatch_dispensed(world: &mut World, item: &str, pos: IVec3) -> bool {

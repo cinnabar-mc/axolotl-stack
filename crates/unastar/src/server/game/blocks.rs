@@ -1451,6 +1451,15 @@ fn handle_block_click(
         return;
     }
     if main_hand_selected
+        && crate::entity::mob::interaction::interact::use_spawn_egg_on_spawner(
+            world,
+            entity,
+            clicked_pos,
+        )
+    {
+        return;
+    }
+    if main_hand_selected
         && block_at(world, clicked).is_some_and(|block| block != *blocks::AIR)
         && crate::entity::mob::interaction::interact::use_spawn_egg_on_block(
             world,
