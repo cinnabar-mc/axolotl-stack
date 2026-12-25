@@ -3279,8 +3279,8 @@ mod tests {
 
             let chunk_loader = world.get::<ChunkLoader>(entity).expect("chunk loader");
             assert_eq!(chunk_loader.position(), (0, 0));
-            // The view disk of radius 2: dx² + dz² <= 9.
-            assert_eq!(chunk_loader.queue_len(), 29);
+            // The whole view of radius 2.
+            assert_eq!(chunk_loader.queue_len(), 25);
             assert_eq!(chunk_loader.queue().first(), Some(&(0, 0)));
             assert!(
                 chunk_loader.has_pending(),
@@ -3392,12 +3392,13 @@ mod tests {
             },
             ..ServerConfig::default()
         });
-        // The view disk: dx² + dz² <= (radius + 1)². It is there before the
+        // The view. It is there before the
         // player joins, encoded too: a column waits only three seconds for its
         // request, and a busy machine may take longer to prepare them all.
-        let in_view = |(x, z): (i32, i32)| x * x + z * z <= (radius + 1) * (radius + 1);
-        let view: Vec<_> = (-radius - 1..=radius + 1)
-            .flat_map(|x| (-radius - 1..=radius + 1).map(move |z| (x, z)))
+        let in_view =
+            |(x, z): (i32, i32)| crate::world::ecs::ChunkLoader::is_in_view_range(x, z, radius);
+        let view: Vec<_> = (-radius..=radius)
+            .flat_map(|x| (-radius..=radius).map(move |z| (x, z)))
             .filter(|&c| in_view(c))
             .collect();
         let world = server.ecs.world_mut();
