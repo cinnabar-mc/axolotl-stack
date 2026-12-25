@@ -7765,6 +7765,52 @@
     }
    ]
   },
+  "mob_swim_acts": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "mobs/swim_acts.json",
+     "rows": 38,
+     "sha256": "b8cfa422c03d5ee3d387072b9b6ba7cb8a294e6ac186d4a61c9c144382d15ca3"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 63b458dae0e0dbfa818f1e11baf0dc30847324dd",
+   "method": "puffs: [tick, stage] of a pufferfish so far from another that comes at tick 20 and goes at 160. plays dead: how many of so many axolotls hit once for so much, or down to such a health. dries: the ticks axolotls and dolphins were hurt in, set on land at tick 2, with a timer of ten seconds instead of their own. beams: [tick, damage, cause] on a held squid at each distance. frogs: [tick, items] of a small slime or magma cube eaten. eggs: the tick three turtle eggs were broken. fights: blows on the prey and on the hunter in 400 ticks. after a hit: the 10th, middle and 90th of 100 steps 20 ticks and more after a blow",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "swim_acts-20261225T200019Z",
+     "items": 38
+    },
+    {
+     "dir": "swim_acts-20261225T200119Z",
+     "items": 38
+    }
+   ]
+  },
+  "mob_swims": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "mobs/swims.json",
+     "rows": 20,
+     "sha256": "2fb1da0531d8e8f5b211885cd69ef34f32f218401bc9ec3c5deb42529a1b88d5"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 63b458dae0e0dbfa818f1e11baf0dc30847324dd",
+   "method": "every water mob in a pool of 16 x 16, 8 deep, with a shore to the south; four of each alone and one school of each fish and of squids a run, for 1,200 ticks: step in blocks a tick (middle, 95th of 100, longest) of the ticks it moved, the share of ticks it did, its height over the floor (least, 5th, middle, 95th, most; the water ends at 8), its pitch, for ten of a kind how far the nearest other is, and what it went for",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "pool-20261225T195733Z",
+     "items": 20
+    },
+    {
+     "dir": "pool-20261225T195905Z",
+     "items": 20
+    }
+   ]
+  },
   "pick_names": {
    "bds_version": "1.26.51",
    "files": [

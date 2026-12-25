@@ -41,7 +41,7 @@
 //! breathes ([`measured_breath`]), climbs ([`measured_climbs`]) and is hurt
 //! ([`measured_surroundings`]), how it strolls ([`measured_strolls`]) and looks
 //! ([`measured_looks`]), what it does to a player ([`measured_meetings`]) and to
-//! another mob ([`measured_pairs`]), and
+//! another mob ([`measured_pairs`]), and how it swims ([`measured_swims`]), and
 //! shared behaviour checked mob by mob for every spawnable mob that uses it
 //! ([`facets`], [`spawnable_facets`], [`wild_facets`], [`shore_facets`],
 //! [`pack_facets`], [`mob_facets`], [`shared_facets`], [`row_facets`]), and cushions
@@ -94,6 +94,7 @@ mod measured_pairs;
 mod measured_pushes;
 mod measured_strolls;
 mod measured_surroundings;
+mod measured_swims;
 mod mob_facets;
 mod nautilus;
 mod nether;

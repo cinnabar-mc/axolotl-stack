@@ -1,5 +1,6 @@
 // M7: water mobs in a pool of 16 by 16 and 8 deep with a shore, a minute each: one alone, ten of a kind together (fish),
 // and one with a player who swims beside it. Place, pitch, yaw and speed each tick.
+import { grown } from './actors.js';
 import { shared } from './shared.js';
 
 const P = 'BDSSweep';
@@ -20,7 +21,8 @@ const add = (name, kind, count, start) => {
     at: {
       0: (c) => pool(c),
       4(c) {
-        c.all = Array.from({ length: count }, (_, i) => c.dimension.spawnEntity(`minecraft:${kind}`, c.at([0.5 + (i % 4) - 1.5 * Math.min(count - 1, 1), 4, 0.5 + Math.floor(i / 4)])));
+        c.all = Array.from({ length: count }, (_, i) => grown(c, kind, { x: 0.5 + (i % 4) - 1.5 * Math.min(count - 1, 1), y: 4, z: 0.5 + Math.floor(i / 4) }));
+        c.all.forEach((one) => one.removeEffect('slowness'));
         if (shared.player) (c.run(`gamemode survival ${P}`, false), c.run(`effect ${P} water_breathing infinite 0 true`, false), c.run(`tp ${P} ${c.at([0, 0, 0]).x + 0.5} ${c.origin.y + 4} ${c.origin.z - 3.5}`, false));
       },
       [LONG + 3]: (c) => c.entities([[-9, 0, -9], [9, 10, 9]]).forEach((e) => e.typeId !== 'minecraft:player' && e.remove()),
@@ -40,5 +42,7 @@ const add = (name, kind, count, start) => {
   };
 };
 const KINDS = ['cod', 'salmon', 'tropicalfish', 'pufferfish', 'squid', 'glow_squid', 'dolphin', 'turtle', 'axolotl', 'tadpole', 'frog', 'guardian', 'elder_guardian', 'nautilus', 'zombie_nautilus', 'drowned'];
-KINDS.forEach((kind, i) => add(`${kind}${shared.player ? ' beside a player' : ' alone'}`, kind, 1, shared.player ? i * (LONG + 8) : 0));
+if (shared.player) KINDS.forEach((kind, i) => add(`${kind} beside a player`, kind, 1, i * (LONG + 8)));
+// Four pools each: what they do is chance.
+else for (const copy of [1, 2, 3, 4]) for (const kind of KINDS) add(`${kind} alone ${copy}`, kind, 1, 0);
 if (!shared.player) for (const kind of ['cod', 'salmon', 'tropicalfish', 'squid']) add(`ten of ${kind}`, kind, 10, 0);

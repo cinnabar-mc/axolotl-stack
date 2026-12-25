@@ -3,10 +3,11 @@
 //!
 //! Every hit is judged as it lands ([`hurt`]) and the goal starts on the
 //! mob's next tick when its `filters` pass (the axolotl's: in water). The
-//! numbers are the pack's. How they combine follows the published field
-//! descriptions and is provisional: a hit that leaves at most
-//! `force_below_health`, or deals more than the damage range, always starts
-//! it; one within the range does with `random_start_chance`.
+//! numbers are the pack's, how they combine is BDS 1.26.51's
+//! (`unastar-data/data/measured/mobs/swim_acts.json`, 1,440 axolotls hit once):
+//! a hit that leaves less than `force_below_health` always starts it. Any other
+//! does with `random_start_chance` if it deals more than a whole number drawn
+//! from the damage range, so one for 3 is not certain either.
 
 use bevy_ecs::prelude::*;
 use jolyne::valentine::actor_flags;
@@ -51,12 +52,14 @@ pub(crate) fn hurt(world: &mut World, mob: Entity, damage: f32, cause: ActorDama
     }
     let (least, most) = goal.damage_range;
     let chance = goal.random_start_chance;
-    let forced = damage > most
-        || world
-            .get::<Health>(mob)
-            .is_some_and(|health| health.current <= goal.force_below_health);
-    let plays = forced
-        || (damage >= least && world.resource_mut::<EntityRandom>().0.r#gen::<f32>() < chance);
+    let forced = world
+        .get::<Health>(mob)
+        .is_some_and(|health| health.current < goal.force_below_health);
+    let plays = forced || {
+        let rng = &mut world.resource_mut::<EntityRandom>().0;
+        let (least, most) = (least.floor() as i32, most.floor() as i32);
+        damage > rng.gen_range(least..=most.max(least)) as f32 && rng.r#gen::<f32>() < chance
+    };
     if plays && let Some(mut brain) = world.get_mut::<MobBrain>(mob) {
         brain.states.play_dead.due = true;
     }

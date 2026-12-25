@@ -1,6 +1,6 @@
 """Compact tables out of the runs that answer docs/research/verification-backlog.md, with what our own data says.
 
-    python tools/bds-sweep/backlog_tables.py stack-sizes | clicks | block-surroundings | picks | pick-names | breaks | drops-many | holders | creative | living | strolls | looks | pairs | surroundings | mobs | pushed | breath | climbs | handled | meeting | swimmers | natural | structures | village-records | village-children
+    python tools/bds-sweep/backlog_tables.py stack-sizes | clicks | block-surroundings | picks | pick-names | breaks | drops-many | holders | creative | living | strolls | looks | pairs | surroundings | mobs | pushed | breath | climbs | handled | meeting | swimmers | swim-acts | natural | structures | village-records | village-children
 
 Each command takes the last two runs of its group (`technical.py run GROUP --repeat 2`), stops when they differ
 where nothing is random, writes a file under `crates/unastar-data/data/measured/` with its manifest entry and prints
@@ -795,18 +795,67 @@ def swum(rows: list) -> dict | str:
 
 
 def swimmers() -> None:
-    """M7: every water mob alone, ten of a kind, and one beside a player."""
-    sources = runs('pool') + runs('pool_player')
+    """M7: every water mob alone and ten of a kind."""
+    sources = runs('pool')
     table: dict[str, list] = {}
     for path in sources:
-        for kind, case in json.loads(path.read_text(encoding='utf-8')).items():
-            table.setdefault(kind, []).append(swum(case['rows']))
+        for scene, case in json.loads(path.read_text(encoding='utf-8')).items():
+            table.setdefault(re.sub(r' alone \d$', ' alone', scene), []).append(swum(case['rows']))
     text = '{\n' + lines('mobs', table) + '\n}\n'
     commit('mob_swims', 'mobs/swims.json', text, len(table), sources,
-           'every water mob in a pool of 16 x 16, 8 deep, with a shore to the south; once a run for 1,200 ticks, 500 beside a player: '
+           'every water mob in a pool of 16 x 16, 8 deep, with a shore to the south; four of each alone and one school of each fish and of squids a run, for 1,200 ticks: '
            'step in blocks a tick (middle, 95th of 100, longest) of the ticks it moved, the share of ticks it did, its height over the floor (least, 5th, middle, 95th, most; the water ends at 8), '
            'its pitch, for ten of a kind how far the nearest other is, and what it went for')
     print(len(table), 'scenes')
+
+
+def swim_acts() -> None:
+    """M7: what water mobs do when they are hurt, crowded, dried out or beside their prey."""
+    sources = runs('swim_acts')
+    both_runs = [json.loads(path.read_text(encoding='utf-8')) for path in sources]
+    rows_of = lambda name: [run[name]['rows'] for run in both_runs]  # noqa: E731
+    puffs: dict[str, dict] = {}
+    dead: dict[str, list] = {}
+    dry, guards, frogs, eggs, fights, usual = {}, {}, {}, {}, {}, {}
+    for name in both_runs[0]:
+        if any(run[name].get('errors') for run in both_runs):
+            raise SystemExit(f'{name}: refused')
+        told = rows_of(name)
+        hurts = [[(tick, *value) for tick, what, value in rows if what == 'hurt'] for rows in told]
+        if match := re.fullmatch(r'pufferfish (\S+) from (\w+)', name):
+            seen = [[[tick, value] for tick, what, value in rows if what == 'puffed'] for rows in told]
+            puffs.setdefault(match[2], {})[match[1]] = seen[0] if seen[0] == seen[1] else {'runs': seen}
+        elif match := re.fullmatch(r'axolotls hit (.*) \d', name):
+            tally = dead.setdefault(match[1], [0, 0])
+            for rows in told:
+                tally[0] += max((value for _, what, value in rows if what == 'playing dead'), default=0)
+                tally[1] += 40
+        elif match := re.fullmatch(r'(\w+) (on land|in a wet slab|on land, .*)', name):
+            dry.setdefault(match[1], {})[match[2]] = [[tick for tick, *_ in run] for run in hurts]
+        elif match := re.fullmatch(r'(\w+) (\S+) from a squid', name):
+            guards.setdefault(match[1], {})[match[2]] = [[[tick, damage, cause] for tick, who, damage, cause, _ in run if who == 'squid'] for run in hurts]
+        elif match := re.fullmatch(r'frog and small (\w+) \d', name):
+            for rows in told:
+                frogs.setdefault(match[1], []).append(next([tick, value] for tick, what, value in rows if what == 'items' and value))
+        elif match := re.fullmatch(r'(\w+) and turtle eggs \d', name):
+            for rows in told:
+                eggs.setdefault(match[1], []).append(next((tick for tick, what, value in rows if what == 'eggs' and value == 'air'), None))
+        elif match := re.fullmatch(r'(\w+) and (\w+) \d', name):
+            for run in hurts:
+                fights.setdefault(f'{match[1]} and {match[2]}', []).append([sum(who == 'prey' for _, who, *_ in run), sum(who == 'hunter' for _, who, *_ in run)])
+        elif match := re.fullmatch(r'(\w+) hit \d', name):
+            for rows in told:
+                path = track(rows, 'at', range(60, 162))
+                steps = [round(math.dist(a, b), 3) for a, b in zip(path, path[1:]) if isinstance(a, list) and isinstance(b, list)]
+                usual.setdefault(match[1], []).extend(step for step in steps if step > 0.004)
+    steps = {kind: [round(sorted(all_steps)[int(part * (len(all_steps) - 1))], 3) for part in (0.1, 0.5, 0.9)] for kind, all_steps in usual.items()}
+    tables = {'puffs': puffs, 'plays dead': dead, 'dries': dry, 'beams': guards, 'frogs': frogs, 'eggs': eggs, 'fights': fights, 'after a hit': steps}
+    text = '{\n' + ',\n'.join(lines(name, table) for name, table in tables.items()) + '\n}\n'
+    commit('mob_swim_acts', 'mobs/swim_acts.json', text, sum(map(len, tables.values())), sources,
+           'puffs: [tick, stage] of a pufferfish so far from another that comes at tick 20 and goes at 160. plays dead: how many of so many axolotls hit once for so much, or down to such a health. dries: the ticks axolotls and dolphins '
+           'were hurt in, set on land at tick 2, with a timer of ten seconds instead of their own. beams: [tick, damage, cause] on a held squid at each distance. frogs: [tick, items] of a small slime or magma cube eaten. '
+           'eggs: the tick three turtle eggs were broken. fights: blows on the prey and on the hunter in 400 ticks. after a hit: the 10th, middle and 90th of 100 steps 20 ticks and more after a blow')
+    print({name: len(table) for name, table in tables.items()}, steps)
 
 
 def natural() -> None:
@@ -1381,4 +1430,4 @@ def handled() -> None:
 
 
 if __name__ == '__main__':
-    {'stack-sizes': stack_sizes, 'creative': creative, 'clicks': clicks, 'block-surroundings': block_surroundings, 'picks': picks, 'pick-names': pick_names, 'breaks': breaks, 'drops-many': drops_many, 'holders': holders, 'living': living, 'strolls': strolls, 'looks': looks, 'pairs': pairs, 'meeting': meeting, 'surroundings': surroundings, 'mobs': mobs, 'pushed': pushed, 'breath': breath, 'climbs': climbs, 'handled': handled, 'swimmers': swimmers, 'natural': natural, 'structures': structures, 'village-records': village_records, 'village-children': village_children}[sys.argv[1]]()
+    {'stack-sizes': stack_sizes, 'creative': creative, 'clicks': clicks, 'block-surroundings': block_surroundings, 'picks': picks, 'pick-names': pick_names, 'breaks': breaks, 'drops-many': drops_many, 'holders': holders, 'living': living, 'strolls': strolls, 'looks': looks, 'pairs': pairs, 'meeting': meeting, 'surroundings': surroundings, 'mobs': mobs, 'pushed': pushed, 'breath': breath, 'climbs': climbs, 'handled': handled, 'swimmers': swimmers, 'swim-acts': swim_acts, 'natural': natural, 'structures': structures, 'village-records': village_records, 'village-children': village_children}[sys.argv[1]]()
