@@ -40,6 +40,7 @@ use crate::entity::mob::gear::mainhand;
 use crate::entity::mob::net::sound::play_level_sound;
 use crate::entity::mob::state::{AttackTarget, Dead};
 use crate::entity::mob::{MobKind, constants::TICKS_PER_SECOND};
+use crate::entity::player_life::authority::PlayerMotion;
 use crate::entity::player_life::hurt::push_player;
 use crate::entity::projectile::{segment_entry, view_direction};
 use crate::entity::riding;
@@ -448,9 +449,13 @@ pub fn lunge(world: &mut World, player: Entity, weapon: &ItemStack) {
     ) else {
         return;
     };
+    // The copy glides on after a client only said that it stopped.
     let gliding = world
         .get::<PlayerState>(player)
-        .is_some_and(|state| state.gliding);
+        .is_some_and(|state| state.gliding)
+        || world
+            .get::<PlayerMotion>(player)
+            .is_some_and(|motion| motion.body.gliding);
     let fed = world.get::<GameMode>(player) == Some(&GameMode::Creative)
         || world
             .get::<Hunger>(player)
