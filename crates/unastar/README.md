@@ -965,15 +965,13 @@ copied on purpose are in `docs/quirks/bds.md`. Known differences from BDS:
 |---|---|---|
 | `/give`, `/clear`, `/setblock`, `/fill`, `/clone` | Legacy names with old block states map only for the colour families (and `/give`'s data values also for log, log2 and planks); other legacy names fail with "not implemented" | No full legacy item/block upgrade table yet |
 | `/give`, `/recipe` | Items reaching an inventory unlock no recipes (BDS follows a give with `UnlockedRecipes`); unlocked recipes are not saved; `PlayerHotbar` sent with `shouldselectslot=true` | No recipe-unlock system; shared inventory resync |
-| `/gamemode` | `default` puts the player in the configured mode instead of keeping it on `default` | No `default` player mode |
 | `/weather`, `/toggledownfall` | State, client events and the fading levels `/weather query` reports; no natural cycle, durations do not count down, no gameplay effect | Weather is not simulated |
 | `/setworldspawn` | New players stand in the world spawn block; BDS's `spawnRadius` spread is not applied | Not measured |
 | `/scoreboard` | `belowname` sends no score actor data | Not built |
 | `/tickingarea` | Areas do not keep their chunks loaded or ticking | Chunk loading follows players only |
 | `/fill`, `/clone`, `/structure` | One `UpdateBlock` per block instead of `UpdateSubChunkBlocks`; `/clone` copies no block-entity data; `/structure` neither turns block states with the box nor saves block entities or entities | Block update path |
 | `/execute` | `in nether` and `in the_end` answer as BDS does where nothing is loaded for `testfor`, `setblock`, `testforblock`, `fill`, `clone`, `summon` and `if block`; any other command there (and `if blocks`) fails with "not implemented" | One dimension per world |
-| `/damage` | The hurt `ActorEvent` carries no damage cause | Shared hurt path |
-| `/replaceitem` | No armour equip sound; armour and offhand changes resend the whole inventory | No equip-sound table |
+| `/replaceitem` | The turtle helmet makes no equip sound; a mob's sounds above its feet, not at its snout | Not measured; no head offset per mob |
 | `/mobevent`, `/scriptevent` | Switches and events are kept or acknowledged but nothing acts on them | No mob events or behaviour-pack scripts |
 | `/aimassist` | `set` always answers that the camera type is unsupported | The client's camera type is not tracked |
 | `/place`, `/locate` | `/place` answers only an unknown structure name; `/locate` finds no structure in flat and void worlds; placing, structure search in generated terrain and biome search answer "not implemented" | No command-driven placement; BDS's search order is not measured |
@@ -1177,10 +1175,12 @@ does not fit (dragonfly's `MoveItemsToInventory`).
 reach 14 blocks in Creative and 8.7 otherwise from the eye to the block corner,
 hotbar matches are selected, main-inventory matches swap into the hotbar, only
 Creative creates the item, and an `item_lock` held item is never displaced. The
-picked item is the block's own item when it is in the creative content; blocks
-whose pick item differs (wall signs, crops), picks with block-entity data and
-`GuiDataPickItem` wait for a measured pick-item table, I8 block entities and a
-BDS capture respectively.
+picked item is the block's own item when it is in the creative content, or the
+sign item of a standing sign, and `GuiDataPickItem` names it first: a block item
+by its block's measured translation key, another item by its native name key
+when the vanilla language file has it (a bed goes unnamed). Blocks whose pick
+item differs otherwise (wall signs, crops) and picks with block-entity data wait
+for a measured pick-item table and I8 block entities.
 
 ### Containers
 

@@ -156,9 +156,10 @@ pub fn apply_inventory(world: &mut World, state: &mut InventorySystemState) {
             && crate::entity::item_drop::drop_thrower_id(world, entity).is_some();
         let position = world.get::<Position>(entity).map(|position| position.0);
         let picked = match &action {
-            InventoryAction::BlockPick(pk) => {
-                pick::picked_item(world, entity, pk).map(|item| (item, None))
-            }
+            InventoryAction::BlockPick(pk) => pick::picked_item(world, entity, pk).map(|item| {
+                let name = pick::item_name(&item);
+                (item, name)
+            }),
             InventoryAction::ActorPick(pk) => {
                 actor_pick::picked_item(world, entity, pk).map(|(item, name)| (item, Some(name)))
             }
