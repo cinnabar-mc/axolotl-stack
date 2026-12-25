@@ -7,8 +7,8 @@ export const options = {
 };
 const WAYS = ['redstone_block', 'lever'];
 // `undefined`: nobody breaks it, to see when it lights by itself.
-const OFFSETS = [undefined, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
-const TRIES = 6;
+const OFFSETS = [undefined, 5, 6, 7, 8, 9, 10];
+const TRIES = 7;
 const EACH = 44;
 export const scenarios = {};
 for (const [who, x] of [['Survivor', 8], ['Creator', 40]]) {
