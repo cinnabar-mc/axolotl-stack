@@ -33,12 +33,12 @@ use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 use rand::Rng;
 
-use super::SurfaceMob;
 use super::position::{
     block, find_spawn_block, material, nearest_player, slab_half, spawn_position_ok,
 };
 use super::rules::{Category, Herd, NaturalSpawnRules, SpawnEntry, SpawnTarget, total_weight};
 use super::spawn_check::{RAIN_DARKEN, raining};
+use super::{NaturalMob, SurfaceMob};
 use crate::ecs::resources::TickCounter;
 use crate::entity::EntityRandom;
 use crate::entity::components::{GameMode, PhysicsBody, Player, Position};
@@ -625,6 +625,7 @@ fn spawn_one(
         world.despawn(mob);
         return;
     }
+    world.entity_mut(mob).insert(NaturalMob);
     if surface {
         world.entity_mut(mob).insert(SurfaceMob);
     }

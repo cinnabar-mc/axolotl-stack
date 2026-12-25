@@ -36,8 +36,9 @@ use crate::world::ecs::streaming::{
     PENDING_GENERATIONS_PER_WORKER, StreamStats, log_stream_stats,
 };
 use crate::world::ecs::{
-    BlobCache, ChunkData, ChunkLoader, ChunkManager, ChunkPendingUnload, ChunkPosition, ChunkState,
-    ChunkStateFlags, ChunkTickingState, ChunkViewers, PendingActorRestore, SaveInFlight,
+    BlobCache, ChunkActorStore, ChunkData, ChunkLoader, ChunkManager, ChunkPendingUnload,
+    ChunkPosition, ChunkState, ChunkStateFlags, ChunkTickingState, ChunkViewers,
+    PendingActorRestore, SaveInFlight,
 };
 use crate::world::inhabitants::{MovingIn, move_in};
 use jolyne::valentine::types::BlockPos;
@@ -1042,7 +1043,7 @@ fn unload_expired_chunks(world: &mut World, expired: &[Entity], waits: &Waits) {
         let pos = snapshot.pos;
         if let Some(column) = snapshot.column {
             let stored = world.get::<ChunkActorStore>(snapshot.chunk);
-            let stored = stored.map_or(&[][..], |store| &store.stored);
+            let stored = stored.map_or(&[][..], |store| store.stored.as_slice());
             let lists = ListsWritten::of(stored, &column);
             let failed = failed_saves.get(&snapshot.chunk).copied().unwrap_or(0);
             world.resource_scope(|world, mut loads: Mut<ColumnLoads>| {

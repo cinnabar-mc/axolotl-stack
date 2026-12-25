@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::EntityWorldMut;
 use rand::Rng;
-use zuri_nbt::{NBTTag, tag};
+use zuri_nbt::NBTTag;
 
 use crate::entity::EntityRandom;
 use crate::entity::components::Health;
@@ -137,38 +137,6 @@ pub fn inherit(world: &mut World, parents: [Entity; 2], baby: Entity) {
 }
 
 // ----- the saved record -----
-
-/// The largest value BDS lets these attributes have.
-const NO_MAXIMUM: f32 = f32::MAX;
-
-fn attribute(name: &str, value: f32) -> tag::Compound {
-    tag::Compound::builder()
-        .with_string("Name", name)
-        .with_float("Base", value)
-        .with_float("Current", value)
-        .with_float("Max", NO_MAXIMUM)
-        .with_float("Min", 0.0)
-        .with_float("DefaultMax", NO_MAXIMUM)
-        .with_float("DefaultMin", 0.0)
-        .build()
-}
-
-/// The `Attributes` entries of the speed and the jump `mob` drew. Its health
-/// is saved with every mob's.
-pub fn save(world: &World, mob: Entity) -> Vec<tag::Compound> {
-    let Some(ranges) = world.get::<StatRanges>(mob) else {
-        return Vec::new();
-    };
-    let speed = world
-        .get::<MovementConfig>(mob)
-        .filter(|_| ranges.movement.is_some())
-        .map(|speed| attribute(MOVEMENT, speed.value));
-    let jump = world
-        .get::<JumpStrength>(mob)
-        .filter(|_| ranges.jump.is_some())
-        .map(|jump| attribute(JUMP, jump.0));
-    speed.into_iter().chain(jump).collect()
-}
 
 /// Give `mob` the speed and jump of its record; its health is already
 /// restored. A stat the mob draws itself is only taken inside the range it is

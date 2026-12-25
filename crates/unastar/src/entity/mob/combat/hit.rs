@@ -42,6 +42,7 @@ use crate::entity::mob::components::{
 };
 use crate::entity::mob::events::{MobFacts, held_item};
 use crate::entity::mob::interaction::interact::reach;
+use crate::entity::mob::life::despawn::Inactivity;
 use crate::entity::mob::life::shulker;
 use crate::entity::mob::life::suspicion;
 use crate::entity::mob::state::{Dead, LastHurt, LastPlayerHit};
@@ -408,6 +409,10 @@ fn hurt_mob_with(
         ));
         if hit.by_player {
             entity.insert(LastPlayerHit { tick: now });
+        }
+        // A hurt mob is not idle, whatever the blow cost it.
+        if let Some(mut inactivity) = entity.get_mut::<Inactivity>() {
+            inactivity.last_near_tick = now;
         }
         let mut health = entity.get_mut::<Health>().expect("health checked above");
         health.damage(to_health);

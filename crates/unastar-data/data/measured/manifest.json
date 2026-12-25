@@ -9597,6 +9597,37 @@
      "items": 16
     }
    ]
+  },
+  "mob_biomes": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "mobs/biomes.json",
+     "rows": 61,
+     "sha256": "3eccacfb97c41bcb01a7ab30c7247ad424a1cdaec513ea8767f15a06790e9cec"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 7a18d04a621196c1fb09714e636ee6283ad9d563",
+   "method": "a still creative player on a floor of 113 x 113 blocks at y 150 over the place /locate names, 900 ticks at midnight and 900 at noon; everything that came by itself on the floor, by the biome it stood in, the block under it and the time: how many of a kind in each tick any came; taken away at once",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "biomes_0-20261225T184601Z",
+     "items": 61
+    },
+    {
+     "dir": "biomes_9-20261225T190353Z",
+     "items": 61
+    },
+    {
+     "dir": "biomes_18-20261225T192011Z",
+     "items": 61
+    },
+    {
+     "dir": "biomes_26-20261225T194605Z",
+     "items": 61
+    }
+   ]
   }
  }
 }

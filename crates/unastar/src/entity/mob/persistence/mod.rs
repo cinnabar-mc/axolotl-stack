@@ -14,9 +14,11 @@
 //! | `Motion` | List of 3 Float | velocity, blocks per tick |
 //! | `OnGround` | Byte | |
 //! | `definitions` | List of String | `+<identifier>`, then every component group added (`+group`) or removed (`-group`) in order of its latest change |
-//! | `Attributes` | List of Compound | `minecraft:health` with `Base`, `Current`, `Max`, `Min`, `DefaultMax`, `DefaultMin`; for a mob with a spawn knockback resistance (the zombie) also `minecraft:knockback_resistance` as BDS saves it: `Base` 0, `Current` the resistance, `Min` -2, `Max` 1 (and the same defaults), `Modifiers` holding one `RandomSpawnBonus` (`Amount` the resistance, `Operation` 0, `Operand` 2, fixed `UUIDMost`/`UUIDLeast`); for the zombie classes also `minecraft:follow_range` at `Base` 16 (`Max` 2048, `Min` 0, the same defaults), with a rolled follow-range bonus as one `RandomSpawnBonus` multiplier (`Amount` the bonus, `Operation` 2, `Operand` 2, the same id) and `Current` base × (1 + bonus); for a mob that drew its speed or jump from a range (the horse) also `minecraft:movement` and `minecraft:horse.jump_strength` ([`super::mounts::stats`]) |
+//! | `Attributes` | List of Compound | every attribute the mob has ([`attributes`]). Read back are its health, the bonuses it rolled, what is left of an Absorption, and the speed and jump it drew ([`super::mounts::stats`]); the others follow from its definition |
+//! | `NaturalSpawn`, `Surface` | Byte | it appeared by itself, and on the surface ([`crate::entity::spawning`]) |
+//! | `OwnerNew` | Long | the `UniqueID` of the player it belongs to, -1 for nobody ([`super::life::pets`]) |
 //! | `properties` | Compound | actor properties by name; enums by value name |
-//! | `Persistent` | Byte | never despawns |
+//! | `Persistent` | Byte | it never despawns by itself; left out otherwise |
 //! | `InLove` | Int | remaining love ticks, when in love |
 //! | `BreedCooldown` | Int | remaining breed-cooldown ticks, when cooling down |
 //! | `Age` | Int | baby age: negative ticks until grown, when growing |
@@ -74,6 +76,7 @@
 //! list names the same record.
 
 #[cfg(test)]
+mod attributes;
 mod bds_zombie;
 mod bucketed;
 mod copied;
@@ -88,6 +91,7 @@ use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 use unastar_data::actor_identifiers::ActorType;
+use zuri_nbt::tag;
 
 pub(crate) use bucketed::{bucket_record, release_bucketed, release_housed, whole_record};
 pub(crate) use copied::{copy_record, spawn_copy};
@@ -935,7 +939,7 @@ pub(crate) fn unlisted(world: &World) -> usize {
 
 /// What the write of a chunk changes about which actors the stored lists name.
 #[derive(Debug, Default)]
-pub(crate) struct ListsWritten {
+pub struct ListsWritten {
     listed: Vec<i64>,
     removed: Vec<i64>,
     /// Listed before, and alive elsewhere.
@@ -983,7 +987,7 @@ pub fn mark_saved(world: &mut World, snapshot: &ChunkSnapshot) {
     note_waits(&mut chunk, snapshot.stores_waits);
     let stored = chunk
         .get::<ChunkActorStore>()
-        .map_or(&[][..], |store| &store.stored);
+        .map_or(&[][..], |store| store.stored.as_slice());
     let written = ListsWritten::of(stored, column);
     if let Some(mut store) = chunk.get_mut::<ChunkActorStore>() {
         store.stored.clear();

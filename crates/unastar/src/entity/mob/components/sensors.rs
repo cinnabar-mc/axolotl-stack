@@ -147,15 +147,6 @@ pub struct Timer {
 }
 
 impl TimerSpan {
-    /// No drawn span is longer, in ticks.
-    pub fn longest(&self) -> u64 {
-        let most = match self {
-            Self::Range { min, max } => (*min).max(*max),
-            Self::Choices(choices) => choices.iter().map(|(ticks, _)| *ticks).max().unwrap_or(0),
-        };
-        u64::try_from(most).unwrap_or(0)
-    }
-
     /// A span drawn as the native timer does.
     pub fn draw(&self, rng: &mut impl Rng) -> i32 {
         match self {

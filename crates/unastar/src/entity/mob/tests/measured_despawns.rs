@@ -12,7 +12,7 @@ use bevy_ecs::prelude::*;
 use glam::DVec3;
 
 use super::facets::{Arena, SURFACE, arena_of};
-use crate::entity::components::{GameMode, Position};
+use crate::entity::components::{GameMode, Health, Position};
 use crate::entity::definition::apply_pending_definitions;
 use crate::entity::mob::ai::MobBrain;
 use crate::entity::mob::components::{EnvironmentSensorConfig, SpawnEntityConfig, TeleportConfig};
@@ -108,6 +108,10 @@ fn every_kind_despawns_where_and_when_it_does_on_bds() {
                 for (.., mob, feet, gone) in &mut here {
                     if gone.is_some() {
                         continue;
+                    }
+                    // BDS's stood under Resistance, on dry land like these.
+                    if let Some(mut health) = world.get_mut::<Health>(*mob) {
+                        health.current = health.max;
                     }
                     match world.get_mut::<Position>(*mob) {
                         Some(mut place) => place.0 = *feet,
