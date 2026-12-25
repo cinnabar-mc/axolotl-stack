@@ -332,6 +332,7 @@ fn hurt_mob_with(
             crate::server::game::hunger::exhaust_player(world, target, |values| values.damage);
         }
     }
+    super::beam::spikes(world, target, &hit);
     if dead {
         death::begin_death(world, target);
     } else if applied > 0.0 {

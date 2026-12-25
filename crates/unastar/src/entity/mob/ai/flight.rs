@@ -289,13 +289,17 @@ impl GoalContext<'_> {
             .find(|below| !self.open_air(*below))
     }
 
-    /// Whether the mob's home lets it wander to `point`.
+    /// Whether the mob's home lets it wander to `point`. One that is too far
+    /// away may always go closer (the published description of
+    /// `restriction_type`).
     pub(super) fn home_allows(&self, point: DVec3) -> bool {
         let Some(restriction) = self.config::<HomeRestriction>() else {
             return true;
         };
-        self.home_centre(restriction)
-            .is_none_or(|home| home.distance_squared(point) <= restriction.radius.powi(2))
+        self.home_centre(restriction).is_none_or(|home| {
+            let limit = home.distance(self.body.feet).max(restriction.radius);
+            home.distance(point) <= limit
+        })
     }
 
     /// A random open cell up to `xz` across and `y` up or down (moved by

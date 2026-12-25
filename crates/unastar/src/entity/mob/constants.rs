@@ -1468,6 +1468,34 @@ pub const SQUID_FLEE_TICKS: u64 = 100;
 /// ... while its attacker is within this many blocks.
 pub const SQUID_FLEE_RANGE: f64 = 10.0;
 
+// --- Guardians (`mob::ai::guardian`, `mob::combat::beam`) --------------------
+// Provisional throughout: no capture shows a guardian do any of it.
+
+/// Ticks a guardian's beam burns until it hurts, and an elder's: the Minecraft
+/// Wiki's 4 and 3 seconds.
+pub const BEAM_TICKS: u32 = 80;
+pub const ELDER_BEAM_TICKS: u32 = 60;
+/// Ticks after a beam in which a guardian takes no new target. With the
+/// one-in-20 draw a tick its definition gives the target goal, about the 3
+/// seconds the wiki gives between two beams.
+pub const BEAM_REST_TICKS: u64 = 40;
+/// What the spikes of a guardian do to whoever hits it by hand; the wiki's.
+pub const SPIKES_DAMAGE: f32 = 2.0;
+/// The sideways and the upward speed of a guardian's hop on land; Java
+/// Edition's.
+pub const GUARDIAN_HOP: (f64, f64) = (0.4, 0.5);
+/// The elder's curse: Mining Fatigue III for five minutes, on every player
+/// within this many blocks that does not have it, looked for this often (the
+/// wiki: at once, for players that lost it too).
+pub const CURSE_RANGE: f64 = 50.0;
+pub const CURSE_CHECK_TICKS: u64 = 20;
+pub const CURSE_LEVEL: u8 = 2;
+pub const CURSE_TICKS: u32 = 6_000;
+/// `movement.sway` also sways up and down: this many times as fast as sideways,
+/// with this share of its strength; Java Edition's guardian.
+pub const SWAY_LIFT_FREQUENCY: f64 = 1.5;
+pub const SWAY_LIFT_SHARE: f64 = 0.25;
+
 // --- Shore animals (`mob::ai::{shore, dolphin, frog}`, `server::game::eggs`) ----
 
 /// Most random blocks a goal that looks for water, land or a nest looks at in

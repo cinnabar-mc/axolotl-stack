@@ -423,6 +423,9 @@ impl GoalContext<'_> {
             let Some(index) = self.can_attack(&goal.base, &candidate, false) else {
                 continue;
             };
+            if self.too_near_for_beam(&candidate) {
+                continue;
+            }
             let entry = &goal.base.entries[index];
             if self
                 .states
@@ -617,7 +620,7 @@ impl GoalContext<'_> {
             return false;
         };
         // A mob admiring an item ignores attackable targets.
-        if self.admiring() || !self.scan_due(goal) {
+        if self.admiring() || self.beam_rests() || !self.scan_due(goal) {
             return false;
         }
         match self.select_target(goal, 0) {

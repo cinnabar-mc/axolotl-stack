@@ -31,6 +31,7 @@ mod go_home;
 mod goals;
 mod golem;
 mod group;
+mod guardian;
 pub mod hop;
 mod hover;
 mod jump_to_block;
@@ -90,12 +91,13 @@ use super::MobKind;
 use super::components::swim::{FlockingConfig, SwimMovement};
 use super::components::{
     AirNavigation, AmphibiousMovement, BasicMovementConfig, DynamicJump, FloatNavigation,
-    GlideMovement, GroupSize, HopMovementConfig, JumpConfig, Pushable, SelfEvent, SkipMovement, WalkNavigationConfig,
+    GlideMovement, GroupSize, HopMovementConfig, JumpConfig, Pushable, SelfEvent, SkipMovement,
+    WalkNavigationConfig,
 };
 use super::constants::{
     CLIMB_SPEED, DEFAULT_JUMP_POWER, DEFAULT_MAX_TURN, ENTITY_PUSH_MIN_DISTANCE, ENTITY_PUSH_REACH,
-    ENTITY_PUSH_STRENGTH, MOB_EYE_HEIGHT_RATIO, PLAYER_BOX_HEIGHT, PLAYER_BOX_WIDTH,
-    SCAFFOLDING_CLIMB_SPEED, WATER_MOVE_SPEED,
+    ENTITY_PUSH_STRENGTH, FLOP_DRIFT, FLOP_JUMP, GUARDIAN_HOP, MOB_EYE_HEIGHT_RATIO,
+    PLAYER_BOX_HEIGHT, PLAYER_BOX_WIDTH, SCAFFOLDING_CLIMB_SPEED, WATER_MOVE_SPEED,
 };
 use super::state::{AttackTarget, Dead, InLove, MateRequest, Persistent};
 use crate::ecs::TickCounter;
@@ -226,6 +228,8 @@ struct Deferred {
     hands: Vec<(Entity, HandWork)>,
     /// Bees going into the hive at a block.
     hives: Vec<(Entity, glam::IVec3)>,
+    /// Beams heard and felt, and players cursed.
+    beams: Vec<(Entity, super::combat::beam::BeamWork)>,
 }
 
 type BrainQuery = (Entity, Ref<'static, DefinitionState>, Has<Dead>);
@@ -379,6 +383,9 @@ pub fn tick_mob_ai(
     }
     for (bee, hive) in deferred.hives.drain(..) {
         crate::server::game::utility::bee_returned(world, bee, hive);
+    }
+    for (guardian, work) in deferred.beams.drain(..) {
+        super::combat::beam::finish(world, guardian, work);
     }
     for change in deferred.target_changes.drain(..) {
         fire_target_trigger(world, change);
@@ -584,6 +591,9 @@ fn think(
     if let Some(class) = &vex {
         ctx.vex_wander(class);
     }
+    if kind.0.native.guardian.is_some_and(|class| class.elder) {
+        ctx.seek_cursed();
+    }
     let goal_jump = ctx.jump;
 
     if let Some(steer) = states.mount.steer.take() {
@@ -746,12 +756,23 @@ fn think(
     if swims {
         // A swimmer has its own control (`swim`), bent to its school.
         let flocking = mob.get::<FlockingConfig>();
+        let guardian = kind.0.native.guardian.is_some();
+        let flop = if guardian {
+            Some(GUARDIAN_HOP)
+        } else {
+            kind.0.native.flops.then_some((FLOP_DRIFT, FLOP_JUMP))
+        };
+        let phase = tick.wrapping_add(u64::from(entity.index()));
+        let sway = mob
+            .get::<SwimMovement>()
+            .map_or((0.0, 0.0), |movement| movement.sway(phase));
         let motion = swim::Motion {
             yaw: rotation.yaw,
             velocity,
             max_turn,
             gravity: physics.gravity,
-            flops: kind.0.native.flops,
+            flop,
+            sway,
         };
         let flock = &mut states.swimmer.flock;
         let stroke =
@@ -772,6 +793,10 @@ fn think(
         effects.swimming = states
             .swimmer
             .flag_change(stroke.in_water && movement.wanted.is_some());
+        if let Some(moving) = effects.swimming.filter(|_| guardian) {
+            // Its spikes lie flat while it swims (`combat::beam`).
+            effects.flags.push((actor_flags::MOVING, moving));
+        }
         let mut head_yaw = rotation.head_yaw;
         look.tick(feet + DVec3::Y * body.height, stroke.yaw, &mut head_yaw);
         // A leap out of the water (`dolphin`).
@@ -1112,6 +1137,9 @@ fn apply(world: &mut World, entity: Entity, output: Output, deferred: &mut Defer
     if let Some(hive) = effects.hive {
         deferred.hives.push((entity, hive));
     }
+    deferred
+        .beams
+        .extend(effects.beam.into_iter().map(|work| (entity, work)));
     if effects.swell_hiss
         && let Some(head) = super::life::anger::head(world, entity)
     {

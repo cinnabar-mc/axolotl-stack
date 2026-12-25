@@ -46,6 +46,7 @@ mod facets;
 mod flyers;
 mod goat;
 mod golems;
+mod guardian;
 mod hostile;
 mod illagers;
 mod interaction;

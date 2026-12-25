@@ -22,14 +22,15 @@ use crate::entity::mob::components::{
     AdmireItemGoal, AvoidBlockGoal, AvoidMobTypeGoal, BarterGoal, BreedGoal, BreedableConfig,
     ChargeAttackGoal, ChargeHeldItemGoal, DrinkPotionGoal, EatBlockGoal, EquipItemGoal,
     FindMountGoal, FleeSunGoal, FloatGoal, FloatWanderGoal, FollowParentGoal, GoHomeGoal,
-    GroupSize, HomeRestrictionGoal, HopAttackGoal, HopFloatGoal, HopKeepJumpingGoal,
-    HopRandomDirectionGoal, HurtByTargetGoal, JumpToBlockGoal, LeapAtTargetGoal, LeashableConfig,
-    LookAtEntityGoal, LookAtPlayerGoal, MeleeAttackGoal, MergeWithStoneGoal, MountPathingGoal,
-    MoveToBlockGoal, MoveTowardsTargetGoal, NearestAttackableTargetGoal, PanicGoal,
-    PickupItemsGoal, PlaceBlockGoal, PlayerSteeredGoal, PrioritizedTargetGoal, RaidGardenGoal,
-    RamAttackGoal, RandomFlyGoal, RandomHoverGoal, RandomLookAroundGoal, RandomStrollGoal,
-    RangedAttackGoal, SelfEvent, SendEventGoal, SummonEntityGoal, SwellGoal, TakeBlockGoal,
-    TargetWhenPushedGoal, TemptGoal, WakeUpFriendsGoal, WalkNavigationConfig,
+    GroupSize, GuardianAttackGoal, HomeRestrictionGoal, HopAttackGoal, HopFloatGoal,
+    HopKeepJumpingGoal, HopRandomDirectionGoal, HurtByTargetGoal, JumpToBlockGoal,
+    LeapAtTargetGoal, LeashableConfig, LookAtEntityGoal, LookAtPlayerGoal, MeleeAttackGoal,
+    MergeWithStoneGoal, MountPathingGoal, MoveToBlockGoal, MoveTowardsTargetGoal,
+    NearestAttackableTargetGoal, PanicGoal, PickupItemsGoal, PlaceBlockGoal, PlayerSteeredGoal,
+    PrioritizedTargetGoal, RaidGardenGoal, RamAttackGoal, RandomFlyGoal, RandomHoverGoal,
+    RandomLookAroundGoal, RandomStrollGoal, RangedAttackGoal, SelfEvent, SendEventGoal,
+    SummonEntityGoal, SwellGoal, TakeBlockGoal, TargetWhenPushedGoal, TemptGoal, WakeUpFriendsGoal,
+    WalkNavigationConfig,
 };
 use crate::entity::mob::constants::{
     BREED_CHECK_TICKS, BREED_HEAD_TURN, BREED_MAX_PARTNER_DIST, BREED_SEARCH, BREED_TOUCH_DIST,
@@ -133,10 +134,11 @@ pub enum Goal {
     RandomFly,
     CircleAnchor,
     Swoop,
+    GuardianAttack,
 }
 
 impl Goal {
-    const ALL: [Goal; 82] = [
+    const ALL: [Goal; 83] = [
         Goal::Float,
         Goal::Panic,
         Goal::Breed,
@@ -219,6 +221,7 @@ impl Goal {
         Goal::RandomFly,
         Goal::CircleAnchor,
         Goal::Swoop,
+        Goal::GuardianAttack,
     ];
 
     /// Its number is its place in [`Goal::ALL`] (checked below).
@@ -304,6 +307,7 @@ impl Goal {
             | Goal::RandomFly
             | Goal::CircleAnchor
             | Goal::Swoop => GoalControls::MOVE,
+            Goal::GuardianAttack => GoalControls::MOVE | GoalControls::LOOK,
         }
     }
 }
@@ -618,6 +622,12 @@ pub fn goal_specs(world: &World, entity: Entity, out: &mut Vec<GoalSpec>) {
                 .get::<MoveToBlockGoal>()
                 .map(|g| (g.priority, g.controls)),
         ),
+        (
+            Goal::GuardianAttack,
+            entity
+                .get::<GuardianAttackGoal>()
+                .map(|g| (g.priority, g.controls)),
+        ),
     ];
     let flags = super::timer_flags::authored(entity)
         .map(|flag| flag.map(|config| (config.priority, config.controls)));
@@ -791,6 +801,8 @@ pub struct Effects {
     pub play_dead: Option<u32>,
     /// The mob goes into the hive at this block.
     pub hive: Option<glam::IVec3>,
+    /// What a guardian's beam and curse do (`super::guardian`).
+    pub beam: Vec<crate::entity::mob::combat::beam::BeamWork>,
 }
 
 #[derive(Debug, Default)]
@@ -871,6 +883,7 @@ pub struct GoalStates {
     pub(super) to_block: super::move_to_block::ToBlockState,
     /// The next tick a way back into the home restriction is looked for.
     pub(super) home_search: u64,
+    pub(super) beam: super::guardian::BeamState,
 }
 
 /// Everything a goal reads and writes during one mob's tick.
@@ -1463,6 +1476,7 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::RandomFly => self.random_fly_can_start(),
             Goal::CircleAnchor => self.circle_can_start(),
             Goal::Swoop => self.swoop_can_start(),
+            Goal::GuardianAttack => self.beam_can_start(),
             Goal::NearestPrioritizedTarget => self.prioritized_can_start(),
         }
     }
@@ -1489,6 +1503,7 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::MoveToBlock => self.to_block_can_continue(),
             Goal::CircleAnchor => self.circle_can_start(),
             Goal::Swoop => self.swoop_can_continue(),
+            Goal::GuardianAttack => self.beam_can_continue(),
             Goal::NearestPrioritizedTarget => self.prioritized_can_continue(),
             Goal::WakeUpFriends => self.config::<WakeUpFriendsGoal>().is_some(),
             Goal::Swell => self.lit(),
@@ -1739,6 +1754,7 @@ impl GoalCallbacks for GoalContext<'_> {
             }
             Goal::CircleAnchor => self.circle_start(),
             Goal::Swoop => self.swoop_start(),
+            Goal::GuardianAttack => self.beam_start(),
             Goal::NearestPrioritizedTarget => self.prioritized_start(),
         }
     }
@@ -1794,6 +1810,7 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::MoveToBlock => self.to_block_stop(),
             Goal::CircleAnchor => {}
             Goal::Swoop => self.swoop_stop(),
+            Goal::GuardianAttack => self.beam_stop(),
             Goal::NearestPrioritizedTarget => {
                 self.target_stop(super::targeting::TargetSource::Prioritized)
             }
@@ -1900,6 +1917,7 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::MoveToBlock => self.to_block_tick(),
             Goal::CircleAnchor => self.circle_tick(),
             Goal::Swoop => self.swoop_tick(),
+            Goal::GuardianAttack => self.beam_tick(),
             Goal::MountPathing => self.mount_pathing_tick(),
             Goal::FindMount => self.find_mount_tick(),
             Goal::ControlledByPlayer => self.steered_tick(),

@@ -5,13 +5,13 @@ use unastar_data::actor_identifiers::ActorType;
 
 use super::constants::{
     ANIMAL_AMBIENT_SOUND_INTERVAL, BAT_FALL_DAMAGE_MULTIPLIER, BAT_FLIGHT_VERTICAL_FACTOR,
-    BAT_REST_CHANCE, BAT_WAKE_RANGE, BLAZE_FALL_DRAG, BLAZE_HOVER, CAT_FALL_DAMAGE_MULTIPLIER,
-    CHICKEN_FALL_DAMAGE_MULTIPLIER, DEFAULT_AMBIENT_SOUND_INTERVAL, GHAST_AMBIENT_SOUND_INTERVAL,
-    GOAT_HORNS, HUSK_ARMOUR_POINTS, MAGMA_CUBE_FALL_DAMAGE_MULTIPLIER, MAGMA_CUBE_JUMP_PER_SIZE,
-    MOB_CHARGE_SOUND, MOB_SHOOT_SOUND, MOB_THROW_SOUND, NO_FALL_DAMAGE_MULTIPLIER,
-    VEX_ARRIVAL_SLOWDOWN, VEX_PUSH_SCALE, VEX_WANDER_CHANCE, VEX_WANDER_SPEED, VEX_WANDER_XZ,
-    VEX_WANDER_Y, WING_FLAP_VERTICAL_DRAG, WITCH_MAGIC_DAMAGE_SHARE,
-    ZOMBIE_KNOCKBACK_RESISTANCE_BONUS,
+    BAT_REST_CHANCE, BAT_WAKE_RANGE, BEAM_TICKS, BLAZE_FALL_DRAG, BLAZE_HOVER,
+    CAT_FALL_DAMAGE_MULTIPLIER, CHICKEN_FALL_DAMAGE_MULTIPLIER, DEFAULT_AMBIENT_SOUND_INTERVAL,
+    ELDER_BEAM_TICKS, GHAST_AMBIENT_SOUND_INTERVAL, GOAT_HORNS, HUSK_ARMOUR_POINTS,
+    MAGMA_CUBE_FALL_DAMAGE_MULTIPLIER, MAGMA_CUBE_JUMP_PER_SIZE, MOB_CHARGE_SOUND, MOB_SHOOT_SOUND,
+    MOB_THROW_SOUND, NO_FALL_DAMAGE_MULTIPLIER, VEX_ARRIVAL_SLOWDOWN, VEX_PUSH_SCALE,
+    VEX_WANDER_CHANCE, VEX_WANDER_SPEED, VEX_WANDER_XZ, VEX_WANDER_Y, WING_FLAP_VERTICAL_DRAG,
+    WITCH_MAGIC_DAMAGE_SHARE, ZOMBIE_KNOCKBACK_RESISTANCE_BONUS,
 };
 
 /// The native traits of one actor class.
@@ -97,6 +97,20 @@ pub struct NativeTraits {
     /// An adult's melee hit throws its target up and away on top of the
     /// knockback (`mob::combat::throw`): the hoglin and the zoglin.
     pub throws_target: bool,
+    /// The guardian classes: see [`GuardianClass`].
+    pub guardian: Option<GuardianClass>,
+}
+
+/// What the guardian classes do natively: only they use
+/// `behavior.guardian_attack` (`mob::ai::guardian`), they have spikes
+/// (`mob::combat::beam`), and they hop about on land.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GuardianClass {
+    /// The elder guardian: it shows `ELDER` (its BDS 1.26.51 summon), curses
+    /// players and hurts more.
+    pub elder: bool,
+    /// Ticks its beam burns until it hurts.
+    pub beam_ticks: u32,
 }
 
 /// The actor sound events a class makes as it attacks, beyond what its
@@ -249,6 +263,17 @@ impl NativeTraits {
             }),
             _ => None,
         };
+        let guardian = match actor_type {
+            ActorType::Guardian => Some(GuardianClass {
+                elder: false,
+                beam_ticks: BEAM_TICKS,
+            }),
+            ActorType::ElderGuardian => Some(GuardianClass {
+                elder: true,
+                beam_ticks: ELDER_BEAM_TICKS,
+            }),
+            _ => None,
+        };
         let throws_target = matches!(actor_type, ActorType::Hoglin | ActorType::Zoglin);
         let flight_vertical_factor = match actor_type {
             ActorType::Bat => BAT_FLIGHT_VERTICAL_FACTOR,
@@ -297,6 +322,7 @@ impl NativeTraits {
                 puffs,
                 witch,
                 throws_target,
+                guardian,
             },
             _ => Self {
                 wing_flap_drag: match actor_type {
@@ -336,6 +362,7 @@ impl NativeTraits {
                 puffs,
                 witch,
                 throws_target,
+                guardian,
             },
         }
     }

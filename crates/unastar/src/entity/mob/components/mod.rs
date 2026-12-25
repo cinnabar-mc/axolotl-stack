@@ -41,6 +41,7 @@ pub mod glide;
 pub mod goals;
 pub mod golem;
 pub mod group;
+pub mod guardian;
 pub mod home;
 pub mod hostile;
 pub mod hurt_on_condition;
@@ -117,6 +118,7 @@ pub use goals::{
 };
 pub use golem::{MoveTowardsTargetGoal, TargetWhenPushedGoal, TrailConfig};
 pub use group::{GroupSize, GroupSizeConfig};
+pub use guardian::GuardianAttackGoal;
 pub use home::{GoHomeGoal, Home, HomeRestriction, HomeRestrictionGoal};
 pub use hostile::{
     AttackConfig, BurnsInDaylightConfig, HurtByTargetGoal, MeleeAttackGoal, MeleeReach,
@@ -380,5 +382,6 @@ pub fn register_component_kinds(
     dolphin::register_component_kinds(builder)?;
     axolotl::register_component_kinds(builder)?;
     frog::register_component_kinds(builder)?;
+    guardian::register_component_kinds(builder)?;
     angry::register_component_kinds(builder)
 }
