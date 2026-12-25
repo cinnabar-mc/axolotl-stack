@@ -238,7 +238,11 @@ by 2 a tick and also pays for every 512 bytes (`client_packets/limits.rs`). A cl
 is dropped.
 
 Permission levels are visitor, member, operator and custom (`client_packets/permissions.rs`), given by
-`/op`, `/deop`, `/permission set` or an operator in the pause screen's player list. The server refuses
+the console's `/op`, `/deop` and `/permission set`; an operator can make others visitors, members or custom
+players in the pause screen's player list, never operators. A level belongs to the XUID the login proved, in
+all its sessions; without one, operator rights end when the player leaves ([decision
+0112](../../docs/decisions/0112-give-operator-rights-to-proven-accounts-only.md), every way in and what
+closes it: [privilege-audit.md](../../docs/research/privilege-audit.md)). The server refuses
 breaking, placing, using blocks, opening containers and hurting that a player's abilities do not
 include, and ends what a player was doing with one it loses. Difficulty and game mode can be changed from
 the settings screen by players who may run `/difficulty` and `/gamemode`.
@@ -1039,12 +1043,13 @@ Commands follow BDS 1.26.51 (`src/command/`):
   is parsed. Selectors read entity tags (`tag=`), the scoreboard (`scores=`) and
   input locks (`haspermission=`).
 - **Permissions:** players have BDS command level `any`; operators
-  (`server.operators` in the config, `permissions.json` by XUID, or `/op` and
-  `/permission` from the console) get `gamedirectors`, BDS's operator
+  (XUIDs in `server.operators` of the config or in `permissions.json`, or `/op`
+  and `/permission` from the console) get `gamedirectors`, BDS's operator
   abilities and permission level. Unknown commands answer
   `commands.generic.unknown`, commands above the source's level
   `commands.generic.error.permissions`. Client-supplied origins never grant
-  permissions. Other operators see a player's successful commands as BDS's grey
+  permissions, and a scheduled function has the rights its player still has when
+  it is due. Other operators see a player's successful commands as BDS's grey
   admin line.
 - **Server console:** lines typed on stdin run as commands with owner level
   (so `/stop`, `/op`, `/deop`, `/allowlist`, `/permission`, `/save` work there);

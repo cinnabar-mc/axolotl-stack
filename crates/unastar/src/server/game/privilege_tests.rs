@@ -586,6 +586,23 @@ fn a_queued_command_loses_the_rights_its_sender_lost() {
     );
 }
 
+/// A kicked player is gone: what it had queued, or still sends until its
+/// connection closes, does not run.
+#[test]
+fn a_kicked_operator_runs_nothing_more() {
+    let (mut server, mut owner, _mallory) = server();
+    owner.command(&mut server, "/difficulty hard");
+    assert!(console(&mut server, "kick Owner bye").is_success());
+    server.tick();
+    owner.command(&mut server, "/difficulty hard");
+    server.tick();
+    assert!(owner.answers().is_empty());
+    assert_eq!(
+        *server.ecs.world().resource::<Difficulty>(),
+        Difficulty::Easy
+    );
+}
+
 /// The level is there before the first packet: a member's command in the
 /// tick it joins is refused, and a visitor comes back a visitor.
 #[test]
