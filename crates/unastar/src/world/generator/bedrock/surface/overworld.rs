@@ -9,8 +9,9 @@
 //!     classic builder's deep-water branch (BDS ocean chunks in the fixture
 //!     hold roughly one gravel per deep column, not a `depth`-thick layer);
 //!   - shallow floors: `mid_material` (grass never generates underwater);
-//! - a sand mid layer is followed by `rng(4) + max(0, y - sea_level)`
-//!   blocks of sandstone (red sand: red sandstone) when `depth > 1`.
+//! - a sand mid layer is followed by sandstone (red sand: red sandstone) when
+//!   `depth > 1`: on land down to the column's floor, 11 to 50 blocks as BDS has it,
+//!   under water `rng(4)` blocks.
 //!
 //! `sea_floor_depth` is the depth below the water level where the sea floor
 //! starts (Mojang's documentation), which is the classic builders' constant 7
@@ -45,6 +46,7 @@ pub(super) fn build<C: SurfaceColumn>(
     let mut remaining = -1;
     let mut mid = base.mid;
     let mut started = false;
+    let mut wet = false;
     let mut lowest = None;
     for y in (c.lo..hi).rev() {
         if c.topmost_only && started && remaining == 0 {
@@ -64,7 +66,8 @@ pub(super) fn build<C: SurfaceColumn>(
             started = true;
             let m = c.materials(base, y);
             foundation = m.foundation;
-            let (top, layer) = if underwater(col, y, c.sea_level) {
+            wet = underwater(col, y, c.sea_level);
+            let (top, layer) = if wet {
                 if y < c.sea_level - m.sea_floor_depth - depth {
                     (m.sea_floor, m.foundation)
                 } else {
@@ -92,7 +95,10 @@ pub(super) fn build<C: SurfaceColumn>(
                     None
                 };
                 if let Some(stone) = stone {
-                    remaining = rng.next_int(4) + (y - c.sea_level).max(0);
+                    remaining = rng.next_int(4);
+                    if !wet {
+                        remaining = (y - c.floor).max(0);
+                    }
                     mid = stone;
                 }
             }
@@ -104,7 +110,7 @@ pub(super) fn build<C: SurfaceColumn>(
 
 #[cfg(test)]
 mod tests {
-    use super::super::test_support::{PLAINS, VecColumn, biome, input};
+    use super::super::test_support::{PLAINS, SEA, VecColumn, biome, input};
     use super::super::{Builder, Materials, SurfaceNoises, build_column};
     use super::*;
 
@@ -133,8 +139,9 @@ mod tests {
                 .count() as i32;
             let below = col.get(79 - sand);
             if sand > 1 {
-                // Depth > 1: at least one sandstone block (80 - 63 = 17 extra).
                 assert_eq!(below, bb::SANDSTONE, "x {x}");
+                assert_eq!(col.get(SEA - 14), bb::SANDSTONE, "x {x}");
+                assert_eq!(col.get(SEA - 15), bb::STONE, "x {x}");
                 found = true;
             }
             assert_eq!(col.count(|id| id == bb::GRASS_BLOCK || id == bb::DIRT), 0);

@@ -155,6 +155,8 @@ impl BedrockNether {
                     sea_level: SEA_LEVEL,
                     // Only mountains look at their neighbours.
                     neighbour_heights: [0; 4],
+                    // Its sands lie on no sandstone.
+                    floor: BOUNDS.end,
                 };
                 let mut column = Column::new(&mut blocks, x, z, BOUNDS);
                 surface::build_column(&mut column, &input, &self.surface_noises, &mut rng);

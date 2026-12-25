@@ -166,7 +166,14 @@ pub struct ColumnInput<'a> {
     /// neighbour columns: north (z - 1), south (z + 1), west (x - 1), east
     /// (x + 1). Used for `mountain_parameters` steep slopes.
     pub neighbour_heights: [i32; 4],
+    /// Lowest y the sandstone under sand reaches: [`SURFACE_REACH`] below the ground
+    /// without its 3D noise (Java's preliminary surface, by cells of 4x8x4).
+    pub floor: i32,
 }
+
+/// How far under the preliminary surface BDS still dresses the ground. In 198 of 198
+/// cells of deserts and beaches the lowest sandstone lies there.
+pub const SURFACE_REACH: i32 = 7;
 
 /// Build the surface of one column: the biome's surface builder on the
 /// surface layer, freezing of the top water in frozen biomes, then the
@@ -258,6 +265,8 @@ struct Column<'a> {
     /// builder only dresses the terrain surface. Nether biomes surface every
     /// floor (the classic builders did, and the nether is all cave).
     topmost_only: bool,
+    /// See [`ColumnInput::floor`].
+    floor: i32,
     /// Steep material replacing top/mid on this column's surface.
     steep: Option<u32>,
     temperature: f32,
@@ -296,6 +305,7 @@ impl<'a> Column<'a> {
             hi,
             surface,
             topmost_only: surface && biome.overworld,
+            floor: input.floor,
             steep,
             temperature: local_temperature(biome, input.x, input.z),
         }
@@ -582,6 +592,7 @@ mod test_support {
             biome,
             sea_level: SEA,
             neighbour_heights: [70; 4],
+            floor: SEA - 14,
         }
     }
 }
@@ -787,6 +798,7 @@ mod tests {
             let mut col = VecColumn::terrain(70, None);
             let inp = ColumnInput {
                 neighbour_heights: heights,
+                floor: SEA - 14,
                 ..input(&b, 0, 0)
             };
             build_column(&mut col, &inp, &noises, &mut BedrockRandom::new(5));

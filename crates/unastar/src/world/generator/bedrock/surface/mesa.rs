@@ -11,7 +11,9 @@
 //!   - lower: `top_material` (red sand), with `mid_material` below it;
 //! - underwater: `sea_floor_material` on deep floors, `mid_material` on
 //!   shallow ones (as the overworld builder);
-//! - the rest of the run: the band at each y.
+//! - the rest of the run: the band at each y;
+//! - of a column [`DRESSED`] blocks at most, counted over caves as well, but for the
+//!   raised spires of the eroded badlands, which are dressed to the end of their run.
 //!
 //! Bands come from the per-seed 64-entry sequence ([`SurfaceNoises`]), whose
 //! base is `hard_clay_material` and whose white bands are `clay_material`
@@ -35,6 +37,10 @@ use std::f64::consts::PI;
 const BAND_TOP: i32 = 127;
 /// Wooded badlands plateaus start above `FOREST_BASE + 2 depth` (vanilla).
 const FOREST_BASE: i32 = 86;
+
+/// Blocks of a column that are dressed: 15 in 2,240 of BDS's 2,304 wooded plateau
+/// columns; trees and plants took the place of some in the others.
+const DRESSED: i32 = 15;
 
 /// Mesa builder parameters.
 #[derive(Debug, Clone, Copy)]
@@ -69,8 +75,13 @@ pub(super) fn build<C: SurfaceColumn>(col: &mut C, c: &Column<'_>, p: &Mesa) -> 
         c.materials(base, c.sea_level - 1).sea
     };
     let mut hi = fill_sea(col, c, sea);
+    let mut left = DRESSED;
     if p.bryce_pillars && c.surface {
-        hi = erode(col, c, base.foundation, hi);
+        let raised;
+        (hi, raised) = erode(col, c, base.foundation, hi);
+        if raised {
+            left = i32::MAX;
+        }
     }
     // Vanilla's `cos(legacy_noise / 3 π) > 0`: the noise bands where plain
     // terracotta (and coarse dirt on plateaus) replaces the colours.
@@ -83,7 +94,7 @@ pub(super) fn build<C: SurfaceColumn>(col: &mut C, c: &Column<'_>, p: &Mesa) -> 
     let mut started = false;
     let mut lowest = None;
     for y in (c.lo..hi).rev() {
-        if c.topmost_only && started && remaining == 0 {
+        if (c.topmost_only && started && remaining == 0) || left == 0 {
             break;
         }
         let b = col.get(y);
@@ -126,9 +137,11 @@ pub(super) fn build<C: SurfaceColumn>(col: &mut C, c: &Column<'_>, p: &Mesa) -> 
                 m.top
             };
             col.set(y, top);
+            left -= 1;
             lowest = Some(y);
         } else if remaining > 0 {
             remaining -= 1;
+            left -= 1;
             col.set(y, if under_sand { m.mid } else { band(y) });
             lowest = Some(y);
         }
@@ -151,22 +164,27 @@ fn pillar_top(c: &Column<'_>) -> Option<i32> {
 /// Raise the spire: fill the air between the surface and the spire top with
 /// foundation (not over water, as in vanilla).
 /// Keep an occupied-height bound through this phase so the dressing scan sees
-/// any new spire without traversing the empty sky again.
-fn erode<C: SurfaceColumn>(col: &mut C, c: &Column<'_>, foundation: u32, occupied_hi: i32) -> i32 {
+/// any new spire without traversing the empty sky again. Also whether it raised one.
+fn erode<C: SurfaceColumn>(
+    col: &mut C,
+    c: &Column<'_>,
+    foundation: u32,
+    occupied_hi: i32,
+) -> (i32, bool) {
     let Some(top) = pillar_top(c) else {
-        return occupied_hi;
+        return (occupied_hi, false);
     };
     let top = top.min(c.hi);
     let Some((surface, b)) = first_non_air(col, c.lo, occupied_hi) else {
-        return occupied_hi;
+        return (occupied_hi, false);
     };
     if is_liquid(b) {
-        return occupied_hi;
+        return (occupied_hi, false);
     }
     for y in surface + 1..top {
         col.set(y, foundation);
     }
-    occupied_hi.max(top)
+    (occupied_hi.max(top), top > surface + 1)
 }
 
 #[cfg(test)]
@@ -204,10 +222,10 @@ mod tests {
                 &noises,
                 &mut BedrockRandom::new(x as u32),
             );
-            // 110 - 63 = 47 extra blocks: the whole top of the hill is banded.
-            for y in 110 - 47..=110 {
+            for y in 110 - 14..=110 {
                 assert!(bb::terracotta(col.get(y)), "x {x} y {y}: {}", col.get(y));
             }
+            assert_eq!(col.get(110 - 15), bb::STONE, "x {x}");
             assert_eq!(col.get(111), bb::AIR);
             assert_eq!(
                 col.count(|id| id == bb::RED_SAND || id == bb::GRASS_BLOCK),

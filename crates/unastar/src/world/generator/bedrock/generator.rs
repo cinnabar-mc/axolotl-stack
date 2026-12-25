@@ -21,6 +21,7 @@ use crate::world::generator::{
 };
 use crate::world::known_structures::KnownStructure;
 use std::ops::Range;
+use unastar_noise::FunctionContext;
 use unastar_noise::overworld_biome_source::find_bedrock;
 
 mod known;
@@ -83,18 +84,32 @@ impl BedrockGenerator {
     }
 
     fn surface_blocks(&self, pos: ChunkPos) -> (DenseBlocks, QuartBiomes) {
-        let (mut blocks, biomes) =
+        let (mut blocks, (biomes, floors)) =
             self.core
                 .generate_noise_with(pos, |noises, pos, grid, columns| {
                     let _biomes =
                         unastar_noise::profile::scope(unastar_noise::profile::Stage::Biomes);
-                    biome_source::fill_overworld_native_with(
+                    let biomes = biome_source::fill_overworld_native_with(
                         noises,
                         pos,
                         grid,
                         columns,
                         find_bedrock,
-                    )
+                    );
+                    // By 4x4 columns, z before x.
+                    let floors: [i32; 16] = std::array::from_fn(|i| {
+                        let at = |corner: i32, i: usize| corner * 16 + i as i32 * 4;
+                        let (x, z) = (at(pos.x, i % 4), at(pos.z, i / 4));
+                        let column = columns.get_block(x, z).as_scalar();
+                        let ground = unastar_noise::compute_preliminary_surface_level_native(
+                            &FunctionContext::new(x, 0, z),
+                            noises,
+                            grid,
+                            &column,
+                        );
+                        ground.floor() as i32 - surface::SURFACE_REACH
+                    });
+                    (biomes, floors)
                 });
         {
             let _noise = unastar_noise::profile::scope(unastar_noise::profile::Stage::Noise);
@@ -144,6 +159,7 @@ impl BedrockGenerator {
                     biome,
                     sea_level: JavaGenerator::SEA_LEVEL,
                     neighbour_heights: neighbor_heights,
+                    floor: floors[usize::from(z >> 2) * 4 + usize::from(x >> 2)],
                 };
                 let mut col = Column::new(&mut blocks, x, z, MIN_Y..MIN_Y + WORLD_HEIGHT);
                 surface::build_column(&mut col, &input, &self.surface_noises, &mut rng);

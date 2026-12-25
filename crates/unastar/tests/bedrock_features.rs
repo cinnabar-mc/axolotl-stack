@@ -1375,10 +1375,6 @@ fn jigsaw_structures_are_those_of_bds() {
 /// same gap. One that matches must leave the list.
 const FEATURES_DIFFER: &[(&str, &str)] = &[
     (
-        "minecraft:fancy_oak_tree_with_beehive_feature",
-        "258 leaves and 19 logs, on BDS 236 and 16: how its branches are drawn is not known",
-    ),
-    (
         "minecraft:fossil_feature",
         "7 coal ores, on BDS 5: the share that is replaced is not known",
     ),

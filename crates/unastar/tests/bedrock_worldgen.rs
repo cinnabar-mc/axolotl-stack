@@ -1046,7 +1046,8 @@ fn sulfur_caves_ratchet_against_bds() {
     }
 }
 
-/// Poplars by their number: beyond the first of a chunk ours are other trees.
+/// Poplars by their number: beyond the first of a chunk ours are other trees. The
+/// litter lies in heaps around some of them, so it is counted over both places.
 #[test]
 fn dappled_forests_ratchet_against_bds() {
     let leaves = [
@@ -1054,16 +1055,15 @@ fn dappled_forests_ratchet_against_bds() {
         "red_poplar_leaves",
         "yellow_poplar_leaves",
     ];
+    let mut litter = [0.0; 2];
     for name in [
         "bds_1_26_51_seed_12345_dappled_forest.json",
         "bds_1_26_51_seed_1_dappled_forest.json",
     ] {
         let amounts = compare_whole(name);
-        for (blocks, share) in [
-            (&leaves[..], 0.18),
-            (&["poplar_log"], 0.25),
-            (&["leaf_litter"], 0.1),
-        ] {
+        let [bds, ours, _] = total(&amounts, &["leaf_litter"]);
+        litter = [litter[0] + bds, litter[1] + ours];
+        for (blocks, share) in [(&leaves[..], 0.18), (&["poplar_log"], 0.25)] {
             let [bds, ours, _] = total(&amounts, blocks);
             assert!(
                 (ours - bds).abs() < bds * share,
@@ -1073,4 +1073,6 @@ fn dappled_forests_ratchet_against_bds() {
         let [bds, _, same] = total(&amounts, &["stone", "deepslate", "tuff", "granite"]);
         assert!(same >= bds * 0.96, "{name}: {same} of {bds}");
     }
+    let [bds, ours] = litter;
+    assert!((ours - bds).abs() < bds * 0.1, "{ours} for {bds} of litter");
 }
