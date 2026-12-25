@@ -65,12 +65,22 @@ and error reports. Plugins are WebAssembly here ([plugins](plugins.md)).
 | `nethernet` | TCP: `bind_address`. Then UDP at a free port for each player, on the same address | UDP 7551 |
 
 `bind_address` has to open, or the server does not start. Each other port that cannot be opened (no IPv6 on the
-machine, or another server has it: two servers on one machine) is a warning in the log, and the server runs
+machine, or another server has it) is a warning in the log, and the server runs
 without it. It is one server at every port: one player limit, one player list, one ban and allow list, the same
 login. Players may join at the ports for the local network too.
+
+**Two servers on one machine:** a server whose own port is 19140 now also takes 19132, if other machines reach its
+address. A second server whose own port is 19132 then does not start, or, if it started first, the first one runs
+without the default port. Turn that off on every server but one: `lan_visibility = false` in `unastar.toml`, or
+`enable-lan-visibility=false`. BDS has the same conflict.
+
+`nethernet` is **not for the open internet** yet, and the log says so: no real client has been tried with it. At UDP
+port 7551 only addresses on the machine's own networks are heard (with a `bind_address` of one interface, on that
+one's), because the sender of a datagram can be forged. If the server that owns the first port loses it for good, it
+saves and stops.
 
 With `nethernet`, `bind_address = "0.0.0.0:…"` takes IPv6 players as well, on one socket as on BDS, unless
 `bind_address_v6` is `""`. A firewall has to let the players' UDP through at any port: `server-udp-ports` has no
 effect here. A sign-in is proven by the signature of the client's offer, or, for clients on the local network that
-sent none, by the game's encryption. One address (an IPv6 /64) may have 16 HTTP connections and make 16 offers in
-30 seconds.
+sent none, by the game's encryption. One address (an IPv6 /64) may have 16 HTTP connections, make 16 offers in
+30 seconds at each of the two ports, and ask 120 times in 30 seconds at UDP port 7551.

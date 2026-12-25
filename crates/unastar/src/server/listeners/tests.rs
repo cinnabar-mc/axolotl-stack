@@ -36,6 +36,9 @@ fn the_default_ports_are_opened_beside_others_where_somebody_can_ask() {
     let lan = [door("192.0.2.1:19132", LAN)];
     assert_eq!(addresses("192.0.2.1:19140", "", true), lan);
     assert_eq!(addresses("[::]:19133", "", true), []);
+    // An address of this machine alone with the default port is not where others ask.
+    let both = [door("[::]:19141", V6), door("[::]:19133", LAN)];
+    assert_eq!(addresses("[::1]:19133", "[::]:19141", true), both);
 }
 
 fn config() -> BedrockListenerConfig {

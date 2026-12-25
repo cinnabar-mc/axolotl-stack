@@ -33,6 +33,13 @@ at the port that answered it; whether BDS does is a question in
 `server.transport` is `raknet` unless `unastar.toml` or a `server.properties` says otherwise. With NetherNet every
 player needs a UDP port of their own through the firewall, and no real client has joined this server over it yet.
 
+Two ports of NetherNet take questions from anybody. At the HTTP port TCP proves the address; at the one for the local
+network nothing does, so it hears neighbours alone. An offer names addresses to check, up to 128: checking them all
+would let one datagram send 38,400 packets to somebody else, so a client is checked only at the address it offered
+from, at four ports at most. One that is reachable elsewhere is found by its own checks.
+
+When the first listener ends, the server saves and stops: running on without a door helps nobody.
+
 Online mode now refuses a login whose key nobody proved, whatever it came over. Before, jolyne let such a login in as
 an unproven one, which only NetherNet can bring about.
 
@@ -45,4 +52,5 @@ an unproven one, which only NetherNet can bring about.
 
 ### Confirmation
 
-`crates/unastar/src/server/listeners/tests.rs` and `joins.rs`; `crates/tokio-nethernet/src/endpoint/peers.rs`.
+`crates/unastar/src/server/listeners/tests.rs` and `joins.rs`; `crates/tokio-nethernet/src/peers.rs`, `discovery/on_link.rs`
+and `listener.rs`.

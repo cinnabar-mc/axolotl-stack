@@ -25,7 +25,7 @@ With `transport = "raknet"` the server SHALL also listen on `server.bind_address
 Evidence: crates/unastar/src/server/listeners.rs (`further`, tests `the_default_ports_are_opened_beside_others_where_somebody_can_ask`, `only_the_first_door_has_to_open`)
 
 ### Requirement: NetherNet as the transport
-With `transport = "nethernet"` the server SHALL take NetherNet players through HTTP signaling at the TCP port of `server.bind_address` and MUST NOT open RakNet. `0.0.0.0` MUST take IPv6 peers too unless `bind_address_v6` is empty. With `lan_visibility`, except on a loopback address, it SHALL answer discovery at UDP port 7551.
+With `transport = "nethernet"` the server SHALL take NetherNet players through HTTP signaling at the TCP port of `server.bind_address` and MUST NOT open RakNet. `0.0.0.0` MUST take IPv6 peers too unless `bind_address_v6` is empty. With `lan_visibility`, except on a loopback address, it SHALL answer discovery at UDP port 7551, to neighbours alone. Unless on loopback, the log MUST warn that it is not for the open internet.
 
 #### Scenario: Status
 - **WHEN** a client asks `GET /v1/join`
@@ -43,6 +43,10 @@ All listeners SHALL share the player limit, the connection gate, the player list
 #### Scenario: One session an account
 - **WHEN** an account plays and signs in again at another listener
 - **THEN** the second login is refused with `Loggedinotherlocation`
+
+#### Scenario: The first listener ends
+- **WHEN** the first listener shuts down while the server runs
+- **THEN** the server saves and ends with an error, while the end of another listener is only logged
 
 #### Scenario: Unproven login
 - **WHEN** a listener passes on a login nobody proved while `online_mode` is on

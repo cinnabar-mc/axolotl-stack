@@ -333,7 +333,7 @@ impl UnastarServer {
             tick_tx.clone(),
             connection_gate,
         ));
-        spawn_accept_loops(doors, state);
+        let mut first_door = spawn_accept_loops(doors, state);
 
         // Main tick loop
         let mut interval = tokio::time::interval(TICK_DURATION);
@@ -462,6 +462,11 @@ impl UnastarServer {
                         info!("Stop requested by command, saving data...");
                         return self.shutdown().await;
                     }
+                }
+                _ = &mut first_door => {
+                    error!("The server's own port is closed: nobody can join any more, stopping");
+                    self.shutdown().await?;
+                    return Err("the server's own port closed".into());
                 }
                 signal = stop_signals.recv() => {
                     info!(signal, "Shutdown signal received, saving data...");
@@ -765,18 +770,24 @@ fn listener_config(
     }
 }
 
-/// Spawn the accept loop of each open door.
-fn spawn_accept_loops(doors: listeners::Doors, state: Arc<AcceptLoopState>) {
-    for listener in doors.raknet {
-        spawn_accept_loop(listener, state.clone());
-    }
-    for listener in doors.nethernet {
-        spawn_accept_loop(listener, state.clone());
-    }
+/// Spawn the accept loop of each open door. What is returned ends with the first one's.
+fn spawn_accept_loops(
+    doors: listeners::Doors,
+    state: Arc<AcceptLoopState>,
+) -> tokio::task::JoinHandle<()> {
+    let raknet = doors.raknet.into_iter();
+    let nethernet = doors.nethernet.into_iter();
+    let raknet = raknet.map(|listener| spawn_accept_loop(listener, state.clone()));
+    let mut loops: Vec<_> = raknet.collect();
+    loops.extend(nethernet.map(|listener| spawn_accept_loop(listener, state.clone())));
+    loops.swap_remove(0)
 }
 
 /// Spawn the accept loop of one listener as a background task.
-fn spawn_accept_loop<L>(mut listener: BedrockListener<L>, state: Arc<AcceptLoopState>)
+fn spawn_accept_loop<L>(
+    mut listener: BedrockListener<L>,
+    state: Arc<AcceptLoopState>,
+) -> tokio::task::JoinHandle<()>
 where
     L: RawListener + 'static,
     L::Transport: Send + 'static,
@@ -916,7 +927,7 @@ where
                 }
             }
         }
-    });
+    })
 }
 
 #[cfg(test)]

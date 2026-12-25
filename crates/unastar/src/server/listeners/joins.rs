@@ -12,14 +12,15 @@ use tokio_nethernet::identity::Identity;
 use tokio_nethernet::{NetherNetDialer, NetherNetDialerConfig, TransportConfig};
 
 use super::*;
-use crate::config::{ServerTransport, SpawnLocation, SpawnRule};
+use crate::config::{ServerConfigFile, ServerTransport, SpawnLocation, SpawnRule};
 use crate::server::listeners::tests::has_v6;
 
 const TIMEOUT: Duration = Duration::from_secs(20);
 
 /// The network side of a server; the tests take the place of its tick loop.
 struct Net {
-    /// The first door and the one for IPv6; over NetherNet there is one.
+    /// The first door and the one for IPv6; over NetherNet the HTTP port, and the one for
+    /// the local network if asked for.
     doors: Vec<SocketAddr>,
     events: mpsc::Receiver<NetworkEvent>,
     state: Arc<AcceptLoopState>,
@@ -33,6 +34,15 @@ struct Net {
 async fn net(
     server: impl FnOnce(&mut UnastarConfig),
     listening: impl FnOnce(&mut BedrockListenerConfig),
+) -> Net {
+    net_at(server, listening, false).await
+}
+
+/// `lan`: over NetherNet, also with the port for the local network, on this machine.
+async fn net_at(
+    server: impl FnOnce(&mut UnastarConfig),
+    listening: impl FnOnce(&mut BedrockListenerConfig),
+    lan: bool,
 ) -> Net {
     let mut config = UnastarConfig::default();
     config.server.bind_address = "127.0.0.1:0".into();
@@ -51,10 +61,15 @@ async fn net(
     let mut listener_config =
         listener_config(&config.server, Default::default(), Duration::from_secs(30));
     listening(&mut listener_config);
-    let open = listeners::bind(&config.server, listener_config)
-        .await
-        .unwrap();
+    let open = if lan {
+        let first = config.server.bind_address.parse().unwrap();
+        listeners::bind_nethernet(&config.server, first, Some(0), listener_config).await
+    } else {
+        listeners::bind(&config.server, listener_config).await
+    };
+    let open = open.unwrap();
     let mut doors = vec![open.address];
+    doors.extend(open.nethernet.iter().filter_map(BedrockListener::lan_addr));
     let further = open.raknet.iter().skip(1);
     doors.extend(further.map(|listener| listener.local_addr().unwrap()));
     let game = GameServer::with_config(config.server_config());
@@ -68,7 +83,7 @@ async fn net(
         broadcast::channel(16).0,
         Arc::new(Semaphore::new(config.server.max_players as usize)),
     ));
-    spawn_accept_loops(open, state.clone());
+    drop(spawn_accept_loops(open, state.clone()));
     Net {
         doors,
         events,
@@ -287,5 +302,139 @@ fn nethernet_logins_are_proven_as_well() {
         // An offer nobody signed gets no connection.
         assert!(dial(door, None).await.is_err());
         assert_eq!(careless.state.sessions.load(Ordering::Relaxed), 1);
+    });
+}
+
+/// Asks at `door` as a client that looks for servers, and offers without an identity.
+async fn dial_lan(
+    door: SocketAddr,
+) -> Result<BedrockStream<Handshake, Client, NetherNetTransport>, JolyneError> {
+    use tokio_nethernet::discovery::{DiscoveryListener, DiscoveryListenerConfig};
+    let config = DiscoveryListenerConfig {
+        broadcast_addr: door,
+        broadcast_interval: Duration::from_millis(50),
+        ..DiscoveryListenerConfig::default()
+    };
+    let discovery = DiscoveryListener::bind("127.0.0.1:0", config)
+        .await
+        .unwrap();
+    let found = async {
+        loop {
+            if let Some(id) = discovery.responses().await.keys().next() {
+                return *id;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    let server = tokio::time::timeout(TIMEOUT, found)
+        .await
+        .expect("an answer");
+    let config = NetherNetDialerConfig {
+        transport: TransportConfig::loopback_v4(),
+        ..NetherNetDialerConfig::default()
+    };
+    let dialer = NetherNetDialer::connect_with_signaling(discovery, config);
+    let stream = dialer.dial(server.to_string()).await;
+    let stream = stream.map_err(|error| JolyneError::Transport(Box::new(error)))?;
+    BedrockStream::from_transport(
+        NetherNetTransport::new(stream),
+        jolyne::ClientConfig::default(),
+    )
+    .await
+}
+
+async fn login_lan(door: SocketAddr, name: &str, account: uuid::Uuid) -> Result<(), JolyneError> {
+    let mut handshake = ClientHandshakeConfig::random(door, name);
+    handshake.uuid = account;
+    let client = dial_lan(door).await?;
+    client.join(handshake).await.map(|_| ())
+}
+
+/// A client on the local network is found by nobody's word but the server's, comes in
+/// without an identity, and is counted with those of the HTTP port.
+#[test]
+fn players_from_the_local_network_meet_the_same_limits() {
+    with_stack(async {
+        let one = |config: &mut UnastarConfig| {
+            over_nethernet(config);
+            config.server.max_players = 1;
+        };
+        let mut net = net_at(one, |_| {}, true).await;
+        let [http, lan] = net.doors[..] else {
+            panic!("two doors");
+        };
+        let _first = tokio::spawn(login_lan(lan, "First", uuid::Uuid::new_v4()));
+        let _stays = net.joined().await;
+        net.refused(http, "Second", uuid::Uuid::new_v4()).await;
+        let third = login_lan(lan, "Third", uuid::Uuid::new_v4());
+        let third = tokio::time::timeout(TIMEOUT, third).await;
+        assert!(third.expect("an answer in time").is_err());
+        assert!(net.events.try_recv().is_err(), "nobody else has a session");
+    });
+}
+
+/// A server for signed-in players has such a client prove its key in the game's
+/// encryption, for want of an identity, and takes no other.
+#[test]
+fn the_local_network_has_to_sign_in_as_well() {
+    with_stack(async {
+        for online in [true, false] {
+            let server = ServerConfigFile {
+                transport: ServerTransport::NetherNet,
+                online_mode: online,
+                ..ServerConfigFile::default()
+            };
+            let config = listener_config(&server, Default::default(), Duration::from_secs(30));
+            let first = "127.0.0.1:0".parse().unwrap();
+            let doors = listeners::bind_nethernet(&server, first, Some(0), config);
+            let doors = doors.await.unwrap().nethernet;
+            let encrypts = |door: usize| doors[door].config().encryption_enabled;
+            assert_eq!((encrypts(0), encrypts(1)), (false, online));
+        }
+        let online = |config: &mut UnastarConfig| {
+            over_nethernet(config);
+            config.server.online_mode = true;
+        };
+        let mut asking = net_at(online, |_| {}, true).await;
+        let refused = login_lan(asking.doors[1], "Nobody", uuid::Uuid::new_v4());
+        let refused = tokio::time::timeout(TIMEOUT, refused).await;
+        assert!(refused.expect("an answer in time").is_err());
+        assert!(asking.events.try_recv().is_err());
+        // And one that a careless listener lets pass is refused behind it.
+        let mut careless = net_at(online, |listener| listener.online_mode = false, true).await;
+        let refused = login_lan(careless.doors[1], "Nobody", uuid::Uuid::new_v4());
+        let refused = tokio::time::timeout(TIMEOUT, refused).await;
+        let refused = refused.expect("an answer in time").unwrap_err();
+        assert_eq!(reason(refused), Reason::Notauthenticated);
+        assert!(careless.events.try_recv().is_err());
+    });
+}
+
+/// A listener that has shut down.
+struct Shut;
+
+impl RawListener for Shut {
+    type Transport = RakNetTransport;
+
+    fn poll_accept(
+        self: std::pin::Pin<&mut Self>,
+        _: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Option<RakNetTransport>> {
+        std::task::Poll::Ready(None)
+    }
+
+    fn local_addr(&self) -> Option<SocketAddr> {
+        None
+    }
+}
+
+/// The tick loop waits for the end of the first door's loop: it must have one.
+#[test]
+fn the_loop_of_a_shut_door_ends() {
+    with_stack(async {
+        let net = net(|_| {}, |_| {}).await;
+        let shut = BedrockListener::from_listener(Shut, BedrockListenerConfig::default());
+        let ended = tokio::time::timeout(TIMEOUT, spawn_accept_loop(shut, net.state.clone()));
+        ended.await.expect("it ends").unwrap();
     });
 }

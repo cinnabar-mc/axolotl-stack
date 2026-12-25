@@ -126,7 +126,7 @@ dropped by RakNet at 2 MiB or 1,024 messages.
 The server listens on `server.bind_address`, on `server.bind_address_v6`, and for the local
 network at the default ports; with `server.transport = "nethernet"` it takes players over WebRTC
 instead ([which ports](../../docs/guides/server-properties.md#which-ports-are-open),
-[decision 0154](../../docs/decisions/0154-every-listener-is-a-door-to-one-server.md)). All
+[decision 0157](../../docs/decisions/0157-every-listener-is-a-door-to-one-server.md)). All
 listeners share the limits above.
 
 `PlayerAuthInput` is rejected whole (the player stays where it was) when its

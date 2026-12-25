@@ -11,7 +11,8 @@
 //! What holds for one holds for all, because they have it in common: the login and what
 //! it asks for, the player limit and the number shown ([`PlayerSlots`]), the gate, the
 //! roster and the accounts (`super::runtime`). The memory for received bytes is shared
-//! out among them. The limits for each address of a peer are each listener's own.
+//! out among them. The limits for each address of a peer are each listener's own. When the
+//! first door ends, the server does; without another one it goes on.
 //!
 //! BDS 1.26.51 describes both settings in its `server.properties`. Not measured, and in
 //! docs/research/verification-backlog.md: what BDS does with a port that is taken, and
@@ -25,11 +26,16 @@
 //! network may come without one: a server for signed-in players has such a client prove
 //! the key in the game's encryption, as over RakNet. A login that is not proven either way
 //! is refused by `super::connect`.
+//!
+//! The port for the local network listens to neighbours alone ([`LanGuard`]), because the
+//! source of a datagram can be forged. At both ports a client is checked at the address
+//! it offered from, whatever addresses its offer names.
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV6};
 
 use jolyne::listener::PlayerSlots;
 use jolyne::{BedrockListener, BedrockListenerConfig, JolyneError};
+use tokio_nethernet::discovery::{DiscoveryListenerConfig, LanGuard};
 use tokio_nethernet::endpoint::HandlerConfig;
 use tokio_nethernet::{NetherNetListener, NetherNetListenerConfig, TransportConfig};
 use tokio_raknet::RaknetListener;
@@ -76,7 +82,10 @@ fn further(first: SocketAddr, v6: Option<SocketAddrV6>, lan: bool) -> Vec<Furthe
     let at_default = own.iter().filter_map(|address| {
         let ip = address.ip();
         let port = LAN_PORTS[usize::from(ip.is_ipv6())];
-        let found = |own: &SocketAddr| own.port() == port && own.is_ipv6() == ip.is_ipv6();
+        // One that only this machine reaches is not where others ask.
+        let found = |own: &SocketAddr| {
+            own.port() == port && own.is_ipv6() == ip.is_ipv6() && reaches_out(own.ip())
+        };
         let needed = lan && reaches_out(ip) && !own.iter().any(found);
         needed.then_some(Further {
             address: SocketAddr::new(ip, port),
@@ -106,7 +115,11 @@ pub(super) async fn bind(
     })?;
     match server.transport {
         ServerTransport::RakNet => bind_raknet(server, first, config).await,
-        ServerTransport::NetherNet => bind_nethernet(server, first, config).await,
+        ServerTransport::NetherNet => {
+            let lan = server.lan_visibility && reaches_out(first.ip());
+            let lan = lan.then_some(NETHERNET_LAN_PORT);
+            bind_nethernet(server, first, lan, config).await
+        }
     }
 }
 
@@ -155,11 +168,20 @@ async fn bind_raknet(
 /// The port at which clients look for NetherNet servers on the local network.
 const NETHERNET_LAN_PORT: u16 = tokio_nethernet::discovery::DEFAULT_PORT;
 
-async fn bind_nethernet(
+/// Opens the HTTP port at `first` and, for clients on the local network, the UDP port
+/// `lan`.
+pub(super) async fn bind_nethernet(
     server: &ServerConfigFile,
     first: SocketAddr,
+    lan: Option<u16>,
     mut config: BedrockListenerConfig,
 ) -> Result<Doors, Box<dyn std::error::Error>> {
+    if reaches_out(first.ip()) {
+        warn!(
+            "server.transport = \"nethernet\" is not for the open internet: no real client \
+             has been tried with it"
+        );
+    }
     // As BDS, one socket for both families where every address is meant.
     let every = first.ip() == IpAddr::V4(Ipv4Addr::UNSPECIFIED);
     let both = SocketAddr::from((Ipv6Addr::UNSPECIFIED, first.port()));
@@ -188,15 +210,26 @@ async fn bind_nethernet(
         .await?;
     let slots = door.player_slots();
     let mut doors = vec![door];
-    if server.lan_visibility && reaches_out(first.ip()) {
+    if let Some(port) = lan {
         config.encryption_enabled = config.online_mode;
-        let every: IpAddr = match takes_v6 {
+        // A question to everybody only reaches a socket on every address, so this is
+        // one, and the guard keeps to the network of `first`.
+        let ip: IpAddr = match takes_v6 {
+            _ if first.ip().is_loopback() => first.ip(),
             true => Ipv6Addr::UNSPECIFIED.into(),
             false => Ipv4Addr::UNSPECIFIED.into(),
         };
-        let address = SocketAddr::new(every, NETHERNET_LAN_PORT);
+        let address = SocketAddr::new(ip, port);
+        let guard = LanGuard {
+            interface: (!first.ip().is_unspecified()).then(|| first.ip()),
+            ..LanGuard::default()
+        };
+        let discovery = DiscoveryListenerConfig {
+            guard: Some(guard),
+            ..DiscoveryListenerConfig::default()
+        };
         let opened = BedrockListener::nethernet()
-            .lan_with(address.to_string(), nethernet)
+            .lan_with(address.to_string(), discovery, nethernet)
             .config(config)
             .bind()
             .await;
