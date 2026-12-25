@@ -140,6 +140,7 @@ fn the_nether_ratchets_against_bds() {
             .collect();
         let (mut cells, mut alike, mut open_alike) = (0_u32, 0_u32, 0_u32);
         let (mut floors, mut floors_alike) = (0_u32, 0_u32);
+        let (mut stems, mut stems_alike) = (0_u32, 0_u32);
         let mut other_biomes = 0;
         let mut histogram: BTreeMap<(&str, &str), [i64; 2]> = BTreeMap::new();
         let is_open = |name: &str| name == "air" || name.contains("lava");
@@ -166,6 +167,9 @@ fn the_nether_ratchets_against_bds() {
                     && chunk.get_block(x as u8, y as i16 + 1, z as u8) == bb::AIR
                     && !is_open(bds)
                     && !is_open(ours);
+                let stem = bds.ends_with("_stem");
+                stems += u32::from(stem);
+                stems_alike += u32::from(stem && ours == bds);
                 floors += u32::from(open);
                 floors_alike += u32::from(open && ours == bds);
             }
@@ -196,6 +200,11 @@ fn the_nether_ratchets_against_bds() {
         let (alike, open) = (share(alike, cells), share(open_alike, cells));
         let floor = share(floors_alike, floors);
         println!("blocks alike {alike:.6}, open or not alike {open:.6}, floors alike {floor:.6}");
+        // The huge fungi stand where BDS's do, unless a cave has moved their floor;
+        // stems fill about one block in a hundred, so chance would give almost none.
+        let stem = share(stems_alike, stems);
+        println!("stems alike {stem:.6} of {stems}");
+        assert!(stem >= 0.3, "stems {stem:.6}");
         // Terrain is exact; caves are as many as BDS's, but elsewhere.
         assert_eq!(other_biomes, 0, "columns of another biome");
         assert!(open >= 0.96, "open space {open:.6}");

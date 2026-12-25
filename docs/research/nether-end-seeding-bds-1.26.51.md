@@ -16,6 +16,10 @@ is counted against the saved ones. All randoms are the 32-bit Mersenne Twister. 
 | Ancient debris | population seed, first draw unused | 2,827 of 3,306 blocks |
 | Places of all structures | one random per grid cell | 212 of 212 |
 | End city pieces | the cell's random, read on; rotation apart | 39,131 of 39,131 blocks |
+| Attempts of the Nether's pack rules | the rule's own stream, from its first draw | huge fungi: 775 of 811 attempts over nylium grow; pillars: 14 of 14 first-ten attempts under a ceiling |
+| Huge fungus, height and thickness | the rule's stream anew; a failed attempt takes two draws | 67 of 68 heights, 218 of 218 thick or not |
+| Warped fungus, hat | the same, read on | 49 of 64 free-standing hats whole |
+| Fossil, rotation and template | the rule's stream anew, first two draws | all 7 that stand |
 | Bastion rotation | the cell's random, third draw after the place | four of four |
 
 ## Not found
@@ -30,4 +34,12 @@ is counted against the saved ones. All randoms are the 32-bit Mersenne Twister. 
   improved or simplex noise at 0.025 to 0.2 per block correlates above 0.13, from the world seed (first 64 octaves), seeds
   near it, or 13 fixed seeds.
 - **The kind of a bastion.** No plain draw of 4 and no shuffle among the 14 draws after the place gives all four.
+  With four samples, a draw that is different for all four turns up by chance once in ten tries, so the two seen say nothing.
+- **Hanging vines of the crimson hat.** A vine takes 3 draws and one per block. Its length is `1 + draw % 5` for 11 of 16; what
+  the second and third draw do is open. Hats are BDS's up to there: 39 of 145 are whole.
+- **The height of a fossil.** 35 rolls in 92 valley chunks, 7 fossils, on floors above and below the rule's height; no
+  uniform start with a fall to the next floor gives which.
+- **Twisting vines.** Attempts on a floor have clusters of 3 to 25 vines around them, Java's spread would mostly give 40 to 250.
+  Only ten clean clusters.
+- **How many basalt pillars a chunk tries.** 10 to 19, but not from the rule's stream.
 - 479 debris blocks, mostly below y 32.

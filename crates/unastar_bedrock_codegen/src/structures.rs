@@ -1403,7 +1403,8 @@ pub struct StructureData {
     pub sets: Vec<StructureSet>,
     /// Templates of `structures/fossils/*`, sorted by location.
     pub fossils: Vec<usize>,
-    /// Templates of `structures/nether_fossils/*`, sorted by location: the
+    /// Templates of `structures/nether_fossils/*` by number, 2 before 10, as
+    /// BDS draws them (its fossils of three seeds): the
     /// built-in `minecraft:nether_fossil_feature` places them.
     pub nether_fossils: Vec<usize>,
     /// `structure_name` of every `structure_template_feature` -> template.
@@ -1505,11 +1506,12 @@ impl StructureData {
         }
 
         // Last, so that no other template's index depends on them.
-        let nether_fossils: Vec<String> = files
+        let mut nether_fossils: Vec<String> = files
             .keys()
             .filter(|k| k.starts_with("nether_fossils/"))
             .cloned()
             .collect();
+        nether_fossils.sort_by_key(|k| (k.len(), k.clone()));
         for key in nether_fossils {
             let index = data.template(palette, &files, &key, "structures/nether_fossils")?;
             data.nether_fossils.push(index);
