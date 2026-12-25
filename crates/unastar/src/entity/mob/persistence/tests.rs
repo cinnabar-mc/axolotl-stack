@@ -13,6 +13,7 @@ use crate::entity::EntityRandom;
 use crate::entity::components::{Health, Position, Rotation};
 use crate::entity::definition::DefinitionState;
 use crate::entity::definition::flags::ActorFlags;
+use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::definition::properties::{ActorProperties, NamedPropertyValue};
 use crate::entity::mob::life::ageing::BabyAge;
 use crate::entity::mob::state::{BreedCooldown, InLove, Persistent};
@@ -712,8 +713,6 @@ fn unhex(text: &str) -> Vec<u8> {
 impl StoredByBds {
     /// Makes a world in `dir` that has these chunks with their actors.
     fn put_into(&self, dir: &Path) {
-        use crate::storage::{entity_data_key, entity_ids_key};
-        use crate::world::ChunkPos;
         let mut server = stored_server(dir);
         for chunk in &self.chunks {
             let world = server.ecs.world_mut();
@@ -721,6 +720,13 @@ impl StoredByBds {
         }
         save_all_chunks(&mut server);
         drop(server);
+        self.put_actors_into(dir);
+    }
+
+    /// Makes a world in `dir` that has these actors in its lists, and adds no chunk.
+    fn put_actors_into(&self, dir: &Path) {
+        use crate::storage::{entity_data_key, entity_ids_key};
+        use crate::world::ChunkPos;
         let provider = LevelDBWorldProvider::open(dir).unwrap();
         let mut batch = bleveldb::WriteBatch::new();
         for (key, record) in self.records.iter().chain(&self.left_behind) {
@@ -917,10 +923,13 @@ fn a_menagerie_of_bds_is_written_back_as_it_came() {
         let record = unhex(record);
         let actor = restore_mob(world, &record).unwrap_or_else(|error| panic!("{name}: {error}"));
         let (came, went) = (read(&record), read(&encode_for_tests(world, actor)));
+        // Not `Attributes`: BDS lists all a mob has, with values that follow from its
+        // definition, and this server those that do not.
         for tag in [
             "ActiveEffects",
             "CustomName",
             "CustomNameVisible",
+            "Dir",
             "Direction",
             "HasExecuted",
             "Motif",
@@ -934,6 +943,44 @@ fn a_menagerie_of_bds_is_written_back_as_it_came() {
                 wrong.push(format!("{name}: {:?}, BDS {:?}", went.get(tag), came[tag]));
             }
         }
+        if came.get("CustomNameVisible") == Some(&NBTTag::Byte(1.into())) {
+            let always = jolyne::valentine::actor_data_i_ds::NAMETAG_ALWAYS_SHOW;
+            let shown = world.get::<EntityMetadata>(actor).unwrap();
+            let mut told = EntityMetadata::living_base();
+            told.set_byte(always, 1);
+            assert_eq!(
+                shown.get(always),
+                told.get(always),
+                "{name}: viewers see it"
+            );
+        }
+        if name == "cow with Health Boost" {
+            use crate::entity::components::EffectType;
+            let health = |world: &World| {
+                let health = world.get::<Health>(actor).unwrap();
+                (health.current, health.max)
+            };
+            assert_eq!(health(world), (7.0, 22.0));
+            let own = |fields: &HashMap<String, NBTTag>| {
+                let Some(NBTTag::List(attributes)) = fields.get("Attributes") else {
+                    panic!("no attributes");
+                };
+                let found = attributes.0.iter().find_map(|attribute| match attribute {
+                    NBTTag::Compound(fields)
+                        if fields.0.get("Name")
+                            == Some(&NBTTag::String("minecraft:health".into())) =>
+                    {
+                        let of = |name: &str| fields.0.get(name).cloned();
+                        Some(["Base", "Current", "Max", "DefaultMax"].map(of))
+                    }
+                    _ => None,
+                });
+                found.expect("its health")
+            };
+            assert_eq!(own(&went), own(&came));
+            crate::entity::effects::take(world, actor, EffectType::HEALTH_BOOST).unwrap();
+            assert_eq!(health(world), (7.0, 10.0));
+        }
         if name.starts_with("zombie") {
             let speed = world
                 .get::<crate::entity::components::Effects>(actor)
@@ -941,7 +988,278 @@ fn a_menagerie_of_bds_is_written_back_as_it_came() {
             let speed = speed.get(crate::entity::components::EffectType::SPEED);
             assert_eq!(speed.expect("it runs").level, 1);
         }
+        if ["boat", "minecart", "hopper_minecart"].contains(&name.as_str()) {
+            assert_eq!(came["Pos"], went["Pos"], "{name}");
+            // On the floor, not as high above it as BDS saves it.
+            let feet = world.get::<Position>(actor).unwrap().0;
+            assert!((feet.y + 60.0).abs() < 1e-5, "{name}: {feet}");
+            // As this server saved it before: its feet.
+            let mut ours = came.clone();
+            assert!(ours.remove("FallDistance").is_some());
+            world.despawn(actor);
+            let mut bytes = Vec::new();
+            NBTTag::Compound(ours.into())
+                .write(&mut bytes, DiskNbt)
+                .unwrap();
+            let actor = restore_mob(world, &bytes).unwrap();
+            let above = world.get::<Position>(actor).unwrap().0.y - feet.y;
+            assert!((0.34..0.38).contains(&above), "{name}: {above}");
+            world.despawn(actor);
+            continue;
+        }
+        // The records are of two worlds, which used an ID each.
+        world.despawn(actor);
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
-    assert_eq!(bds.records.len(), 7);
+    assert_eq!(bds.records.len(), 15);
+}
+
+/// A mob that walked into another chunk, which was not saved since, and died there:
+/// the first chunk was saved without it, and no list names it. Its record goes with the
+/// next save, whichever chunk that is of.
+#[test]
+fn a_mob_that_dies_between_two_lists_leaves_no_record() {
+    let mut server = GameServer::with_config(ServerConfig {
+        world: crate::world::WorldConfig::void_spawn_platform(1),
+        ..ServerConfig::default()
+    });
+    let world = server.ecs.world_mut();
+    let left = world.get_or_create_chunk(0, 0).unwrap();
+    let entered = world.get_or_create_chunk(1, 0).unwrap();
+    let feet = glam::DVec3::new(14.0, 30.0, 8.0);
+    let cause = crate::entity::mob::SpawnCause::Spawned;
+    let mob = crate::entity::mob::spawn_mob(world, "minecraft:chicken", feet, 0.0, cause).unwrap();
+    let save = |world: &mut World, chunk| {
+        let snapshot = snapshot_chunks(world, &[chunk], false).remove(0);
+        mark_saved(world, &snapshot);
+        let column = snapshot.column.expect("something to save");
+        (column.actors.len(), column.removed_actors)
+    };
+    assert_eq!(save(world, left), (1, vec![]));
+    let id = world.get::<MobUniqueId>(mob).unwrap().0;
+    world.get_mut::<Position>(mob).unwrap().0.x = 18.0;
+    assert_eq!(save(world, left), (0, vec![]), "it lives");
+    world.despawn(mob);
+    assert_eq!(save(world, entered), (0, vec![id]));
+    let after = snapshot_chunks(world, &[entered], false).remove(0);
+    let after = after.column.map(|column| column.removed_actors);
+    assert_eq!(after.unwrap_or_default(), Vec::<i64>::new(), "once");
+}
+
+fn fields_of(record: &[u8]) -> HashMap<String, NBTTag> {
+    use crate::item::nbt::DiskNbt;
+    match NBTTag::read(&mut &record[..], DiskNbt).unwrap() {
+        NBTTag::Compound(fields) => fields.0,
+        other => panic!("no compound: {other:?}"),
+    }
+}
+
+fn bytes_of(fields: HashMap<String, NBTTag>) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    NBTTag::Compound(fields.into())
+        .write(&mut bytes, crate::item::nbt::DiskNbt)
+        .unwrap();
+    bytes
+}
+
+fn void_server() -> GameServer {
+    GameServer::with_config(ServerConfig {
+        world: crate::world::WorldConfig::void_spawn_platform(1),
+        ..ServerConfig::default()
+    })
+}
+
+/// However often a mob is saved and loaded, its Health Boost counts once, what was left
+/// of its Absorption is what it has, and both go when they run out.
+#[test]
+fn health_boost_and_absorption_count_once_over_reloads() {
+    use crate::entity::components::{ActiveEffect, EffectType};
+    use crate::entity::effects::{absorption, give, set_absorption, take};
+    let mut server = void_server();
+    let world = server.ecs.world_mut();
+    let mut cow = spawn_cow(world, false);
+    let max = |world: &World, cow| world.get::<Health>(cow).unwrap().max;
+    let plain = max(world, cow);
+    for effect in [EffectType::HEALTH_BOOST, EffectType::ABSORPTION] {
+        give(world, cow, effect, ActiveEffect::new(1, 1000)).unwrap();
+    }
+    assert_eq!(
+        (max(world, cow), absorption(world, cow)),
+        (plain + 8.0, 8.0)
+    );
+    set_absorption(world, cow, 3.0);
+    for round in 0..3 {
+        let record = encode_for_tests(world, cow);
+        world.despawn(cow);
+        cow = restore_mob(world, &record).unwrap();
+        assert_eq!(max(world, cow), plain + 8.0, "round {round}");
+        assert_eq!(absorption(world, cow), 3.0, "round {round}");
+    }
+    for effect in [EffectType::HEALTH_BOOST, EffectType::ABSORPTION] {
+        take(world, cow, effect).unwrap();
+    }
+    assert_eq!((max(world, cow), absorption(world, cow)), (plain, 0.0));
+}
+
+/// A value of another type costs a mob that value. Its composition and its items it
+/// keeps, or it stays in storage as it is.
+#[test]
+fn a_bad_value_costs_the_value_and_not_the_mob() {
+    let mut server = void_server();
+    let world = server.ecs.world_mut();
+    let cow = spawn_cow(world, false);
+    world.entity_mut(cow).insert(Persistent);
+    let whole = fields_of(&encode_for_tests(world, cow));
+    world.despawn(cow);
+    let bad = || NBTTag::String("nonsense".into());
+    let with = |tags: &[&str]| {
+        let mut fields = whole.clone();
+        fields.extend(tags.iter().map(|tag| ((*tag).to_owned(), bad())));
+        bytes_of(fields)
+    };
+    let harmless = [
+        "ActiveEffects",
+        "Age",
+        "Attributes",
+        "BreedCooldown",
+        "Color",
+        "CustomNameVisible",
+        "GrowthPaused",
+        "HasExecuted",
+        "InLove",
+        "LeasherID",
+        "LinksTag",
+        "Motion",
+        "OnGround",
+        "Rotation",
+        "Sheared",
+        "Tags",
+        "TimeStamp",
+        "TimerRemaining",
+        "properties",
+    ];
+    for tag in harmless {
+        let cow =
+            restore_mob(world, &with(&[tag])).unwrap_or_else(|error| panic!("{tag}: {error}"));
+        assert!(
+            world.get::<Persistent>(cow).is_some(),
+            "{tag}: the rest holds"
+        );
+        world.despawn(cow);
+    }
+    // All of them at once.
+    let cow = restore_mob(world, &with(&harmless)).unwrap();
+    assert!(world.get::<Persistent>(cow).is_some());
+    world.despawn(cow);
+    let count = |world: &mut World| world.query::<&MobKind>().iter(world).count();
+    let before = count(world);
+    for tag in ["Pos", "UniqueID", "definitions", "ChestItems", "OwnerNew"] {
+        assert!(restore_mob(world, &with(&[tag])).is_err(), "{tag}");
+    }
+    assert_eq!(count(world), before, "nothing is left of a refused one");
+}
+
+/// `minecraft:timer` in a structure has the ticks that are left, whenever it is loaded.
+/// In a chunk it is a tick of the world: one from an older world waits no longer than a
+/// new timer could. A record of ours from before has what is left, too.
+#[test]
+fn a_timer_goes_on_where_it_was() {
+    use crate::ecs::resources::TickCounter;
+    use crate::entity::mob::components::Timer;
+    let bds: serde_json::Value =
+        serde_json::from_str(include_str!("testdata/bds-1.26.51-menagerie.json")).unwrap();
+    let golem = unhex(bds["records"]["copper_golem"].as_str().unwrap());
+    let mut server = void_server();
+    let world = server.ecs.world_mut();
+    let at = |world: &mut World, tick| world.resource_mut::<TickCounter>().current = tick;
+    let deadline = |world: &World, mob| world.get::<Timer>(mob).unwrap().deadline;
+
+    at(world, 1_000);
+    let mob = restore_mob(world, &golem).unwrap();
+    let longest = world.get::<Timer>(mob).unwrap().config.span.longest();
+    assert!(deadline(world, mob) <= 1_000 + longest);
+    world.get_mut::<Timer>(mob).unwrap().deadline = 1_500;
+    let copy = copy_record(world, mob).unwrap();
+    world.despawn(mob);
+    for now in [1_000_000, 10] {
+        at(world, now);
+        let mob = spawn_copy(world, &copy, COW_FEET, 0.0).unwrap();
+        assert_eq!(deadline(world, mob), now + 500);
+        world.despawn(mob);
+    }
+
+    let mut old = fields_of(&crate::item::nbt::without_storage_keys(&golem));
+    old.remove("TimeStamp").expect("BDS has it");
+    old.insert("TimerRemaining".into(), NBTTag::Int(70.into()));
+    old.insert("TimerSpan".into(), NBTTag::Int(900.into()));
+    at(world, 2_000);
+    let mob = restore_mob(world, &bytes_of(old)).unwrap();
+    assert_eq!(deadline(world, mob), 2_070);
+    assert_eq!(world.get::<Timer>(mob).unwrap().span_ticks, 900);
+}
+
+/// BDS 1.26.51 lists the actors of a chunk that nobody changed and does not save its
+/// ground. They are in the chunk that is made in its place, which gets no animals of its
+/// own, and in its list afterwards.
+#[test]
+fn actors_of_a_chunk_without_its_ground_are_in_the_new_one() {
+    let bds: StoredByBds =
+        serde_json::from_str(include_str!("testdata/bds-1.26.51-groundless-actors.json")).unwrap();
+    assert!(bds.records.len() >= 7);
+    let dir = TempDir::new();
+    bds.put_actors_into(&dir.0);
+    // Twice: the second time the chunks have their ground.
+    for round in 0..2 {
+        let mut server = stored_server(&dir.0);
+        let world = server.ecs.world_mut();
+        for chunk in &bds.chunks {
+            let chunk = world.get_or_create_chunk(chunk.at.0, chunk.at.1).unwrap();
+            let flags = world
+                .get::<crate::world::ecs::ChunkStateFlags>(chunk)
+                .unwrap();
+            assert!(!flags.needs_population(), "round {round}");
+        }
+        let here = world.query::<&MobUniqueId>().iter(world).count();
+        assert_eq!(here, bds.records.len(), "round {round}");
+        save_all_chunks(&mut server);
+        drop(server);
+        let (records, lists) = actors_on_disk(&dir.0);
+        let listed: usize = lists.values().map(|list| list.len() / 8).sum();
+        let all = bds.records.len();
+        assert_eq!((records.len(), listed), (all, all), "round {round}");
+    }
+}
+
+/// The same on the way the chunks around a player take.
+#[test]
+fn a_chunk_without_its_ground_streams_with_its_actors() {
+    use crate::world::ecs::streaming::ColumnLoads;
+    use crate::world::ecs::systems::apply_loaded_columns;
+    use crate::world::ecs::{ChunkStateFlags, StreamStats};
+    let bds: StoredByBds =
+        serde_json::from_str(include_str!("testdata/bds-1.26.51-groundless-actors.json")).unwrap();
+    let dir = TempDir::new();
+    bds.put_actors_into(&dir.0);
+    let mut server = stored_server(&dir.0);
+    let world = server.ecs.world_mut();
+    let ids = world.resource::<ChunkLoadConfig>().block_network_ids;
+    let stats = world.resource::<StreamStats>().clone();
+    world.resource_scope(|world, mut loads: Mut<ColumnLoads>| {
+        let manager = world.resource::<ChunkManager>();
+        for chunk in &bds.chunks {
+            loads.start_read(chunk.at, manager, ids, &stats);
+        }
+    });
+    world.run_system_cached(apply_loaded_columns).unwrap();
+    let mut waiting = 0;
+    for chunk in &bds.chunks {
+        let manager = world.resource::<ChunkManager>();
+        let chunk = manager
+            .get_by_coords(chunk.at.0, chunk.at.1)
+            .expect("there after one tick");
+        let flags = world.get::<ChunkStateFlags>(chunk).unwrap();
+        assert!(!flags.needs_population());
+        waiting += world.get::<PendingActorRestore>(chunk).unwrap().0.len();
+    }
+    assert_eq!(waiting, bds.records.len());
 }

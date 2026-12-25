@@ -327,6 +327,11 @@ pub(super) struct Placed {
     pub rotation: Rotation,
 }
 
+/// Whether [`restore`] makes the actor.
+pub(super) fn is_loose(identifier: &str) -> bool {
+    matches!(identifier, ITEM | ORB | FALLING_BLOCK)
+}
+
 /// Restore the dropped item, orb or falling block of a record; `None` for
 /// another actor. A record that is not whole restores nothing.
 pub(super) fn restore(

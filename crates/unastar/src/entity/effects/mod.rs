@@ -506,6 +506,13 @@ fn send_mob_effect(
     }
 }
 
+/// What a Health Boost among `effects` adds to the maximum health.
+pub(crate) fn health_boost(effects: &Effects) -> f32 {
+    effects.get(EffectType::HEALTH_BOOST).map_or(0.0, |state| {
+        HEALTH_PER_LEVEL * (f32::from(state.level) + 1.0)
+    })
+}
+
 /// Recompute everything the active effects change: modifiers, maximum
 /// health, absorption, flags and (mobs) the visible effects.
 pub(crate) fn refresh(world: &mut World, entity: Entity) {
@@ -542,8 +549,7 @@ pub(crate) fn refresh(world: &mut World, entity: Entity) {
     }
     let modifiers = EffectModifiers {
         movement,
-        health_boost: level(EffectType::HEALTH_BOOST)
-            .map_or(0.0, |levels| HEALTH_PER_LEVEL * levels),
+        health_boost: health_boost(effects),
     };
     let absorbing = effects.has(EffectType::ABSORPTION);
     let fire_immune = effects.has(EffectType::FIRE_RESISTANCE);
@@ -724,7 +730,7 @@ pub(crate) fn absorption(world: &World, entity: Entity) -> f32 {
 }
 
 /// Set an actor's absorption (and a mob's absorption attribute).
-fn set_absorption(world: &mut World, entity: Entity, amount: f32) {
+pub(crate) fn set_absorption(world: &mut World, entity: Entity, amount: f32) {
     if absorption(world, entity) == amount && world.get::<Absorption>(entity).is_some() {
         return;
     }

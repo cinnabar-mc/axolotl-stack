@@ -477,6 +477,8 @@ pub struct Chunk {
     /// What its blocks wait for, on the way from storage or to it
     /// (`server::game::waits`); a chunk of the world keeps none here.
     pending: PendingTicks,
+    /// See [`Self::set_populated`]. Never saved.
+    populated: bool,
 }
 
 /// What a column was stored with outside the heights its dimension has blocks
@@ -721,6 +723,7 @@ impl Chunk {
             structures: None,
             inhabitants: Vec::new(),
             pending: PendingTicks::default(),
+            populated: false,
         }
     }
 
@@ -794,12 +797,24 @@ impl Chunk {
             structures: None,
             inhabitants: Vec::new(),
             pending: PendingTicks::default(),
+            populated: false,
         }
     }
 
     /// These came with a structure in this chunk.
     pub fn add_inhabitants(&mut self, inhabitants: &[Inhabitant]) {
         self.inhabitants.extend_from_slice(inhabitants);
+    }
+
+    /// The animals and inhabitants this generated chunk would get have been in the world
+    /// before: it gets no others.
+    pub(crate) fn set_populated(&mut self) {
+        self.inhabitants.clear();
+        self.populated = true;
+    }
+
+    pub(crate) fn is_populated(&self) -> bool {
+        self.populated
     }
 
     /// Who came with its structures; nobody the next time.

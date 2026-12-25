@@ -6,8 +6,10 @@ use glam::DVec3;
 use zuri_nbt::{NBTTag, tag};
 
 use super::load::{ActorDecodeError, RestoreError, restore_mob};
-use super::save::{encode_mob, list};
+use super::save::{current_tick, encode_mob, list, remaining_ticks};
+use super::{TIMER_AT, TIMER_REMAINING, TIMER_SPAN};
 use crate::entity::mob::MobKind;
+use crate::entity::mob::components::Timer;
 use crate::entity::mob::leash::knot::{self, LeashKnot};
 use crate::entity::painting::{self, Painting};
 use crate::item::nbt::DiskNbt;
@@ -18,7 +20,8 @@ const TIES: [&str; 2] = ["LeasherID", "LinksTag"];
 
 /// The record of `actor`, a mob, a dropped item, an orb, a falling block, a painting or
 /// a leash knot, without
-/// what ties it to other actors.
+/// what ties it to other actors. Its `minecraft:timer` has the ticks that are left, not
+/// the tick of this world it runs out in.
 pub(crate) fn copy_record(world: &World, actor: Entity) -> Option<tag::Compound> {
     let bytes = if world.get::<LeashKnot>(actor).is_some() {
         knot::encode(world, actor, 0)
@@ -33,10 +36,20 @@ pub(crate) fn copy_record(world: &World, actor: Entity) -> Option<tag::Compound>
         return None;
     };
     record.0.retain(|name, _| !TIES.contains(&name.as_str()));
+    // A copy waits outside of the time of the world.
+    if let Some(timer) = world.get::<Timer>(actor)
+        && record.0.remove(TIMER_AT).is_some()
+    {
+        let left = remaining_ticks(timer.deadline, current_tick(world));
+        for (name, ticks) in [(TIMER_REMAINING, left), (TIMER_SPAN, timer.span_ticks)] {
+            record.0.insert(name.into(), NBTTag::Int(ticks.into()));
+        }
+    }
     Some(record)
 }
 
-/// A new actor from `record`, standing at `feet` and turned to `yaw`.
+/// A new actor from `record`, standing at `feet` and turned to `yaw`. The place of a
+/// vehicle is meant as its record means it ([`super::above_feet`]).
 pub(crate) fn spawn_copy(
     world: &mut World,
     record: &tag::Compound,
@@ -59,7 +72,10 @@ pub(crate) fn spawn_copy(
     if is_painting {
         // It looks along its yaw, by a number of its own.
         let direction = ((yaw / 90.0).round() as i32).rem_euclid(4) as u8;
-        for name in ["Dir", "Direction"] {
+        for (name, direction) in [
+            ("Dir", painting::other_direction(direction)),
+            ("Direction", direction),
+        ] {
             let direction = NBTTag::Byte(tag::Byte(direction));
             record.0.insert(name.into(), direction);
         }

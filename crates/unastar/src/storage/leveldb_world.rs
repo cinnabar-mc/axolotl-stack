@@ -16,7 +16,7 @@ use crate::dimension::{Dimension, DimensionRules};
 use crate::item::nbt::{DiskNbt, unique_id_of, without_storage_keys};
 use crate::storage::leveldb::Database;
 use crate::storage::provider::{
-    ChunkColumn, StorageError, StorageResult, StoredActor, WorldProvider,
+    ChunkColumn, Groundless, StorageError, StorageResult, StoredActor, WorldProvider,
 };
 use crate::storage::{bds_structures, keys};
 use crate::world::block_entity::BlockEntity;
@@ -195,6 +195,56 @@ fn listed_actors(
         }
     }
     Ok(listed)
+}
+
+/// The actors the chunk at `pos` lists, `None` without a list.
+fn actors_at(
+    get: impl Fn(Vec<u8>) -> StorageResult<Option<Vec<u8>>>,
+    other_keys: &OtherKeys,
+    pos: ChunkPos,
+    dim: i32,
+) -> StorageResult<Option<Vec<StoredActor>>> {
+    let Some(digest) = get(keys::entity_ids_key(pos, dim))? else {
+        return Ok(None);
+    };
+    if digest.len() % 8 != 0 {
+        return Err(StorageError::Deserialization(format!(
+            "chunk ({}, {}) actor digest is {} bytes, not a list of 8-byte keys",
+            pos.x,
+            pos.z,
+            digest.len()
+        )));
+    }
+    let listed = listed_actors(get, pos, &digest)?;
+    let mut other_keys = other_keys.lock();
+    for (unique_id, key) in listed.elsewhere {
+        let keys = other_keys.entry(unique_id).or_default();
+        if !keys.contains(&key) {
+            keys.push(key);
+        }
+    }
+    Ok(Some(listed.actors))
+}
+
+/// The block entities stored for the chunk at `pos`.
+fn block_entities_at(
+    get: impl Fn(Vec<u8>) -> StorageResult<Option<Vec<u8>>>,
+    pos: ChunkPos,
+    dim: i32,
+) -> StorageResult<Vec<BlockEntity>> {
+    let Some(data) = get(keys::block_entities_key(pos, dim))? else {
+        return Ok(Vec::new());
+    };
+    // A hive has the records of its bees in it.
+    let data = without_storage_keys(&data);
+    let mut input = &data[..];
+    let mut out = Vec::new();
+    while !input.is_empty() {
+        out.push(BlockEntity::read_disk_nbt(&mut input).map_err(|e| {
+            StorageError::Deserialization(format!("chunk ({}, {}) block entity: {e}", pos.x, pos.z))
+        })?);
+    }
+    Ok(out)
 }
 
 /// Where else the actors `written` have records.
@@ -434,27 +484,13 @@ impl WorldProvider for LevelDBWorldProvider {
                         })?;
                     }
 
-                    if let Some(data) = db
-                        .get(&keys::block_entities_key(pos, dim), &read_opts)
-                        .map_err(StorageError::Database)?
-                    {
-                        // A hive has the records of its bees in it.
-                        let data = without_storage_keys(&data);
-                        let mut input = &data[..];
-                        while !input.is_empty() {
-                            let entity = BlockEntity::read_disk_nbt(&mut input).map_err(|e| {
-                                StorageError::Deserialization(format!(
-                                    "chunk ({}, {}) block entity: {e}",
-                                    pos.x, pos.z
-                                ))
-                            })?;
-                            let position = entity.position();
-                            if !chunk.set_block_entity(entity) {
-                                return Err(StorageError::Deserialization(format!(
-                                    "block entity {position:?} is outside chunk ({}, {})",
-                                    pos.x, pos.z
-                                )));
-                            }
+                    for entity in block_entities_at(get, pos, dim)? {
+                        let position = entity.position();
+                        if !chunk.set_block_entity(entity) {
+                            return Err(StorageError::Deserialization(format!(
+                                "block entity {position:?} is outside chunk ({}, {})",
+                                pos.x, pos.z
+                            )));
                         }
                     }
 
@@ -476,28 +512,7 @@ impl WorldProvider for LevelDBWorldProvider {
                     let mut column = ChunkColumn::new(chunk);
                     // Actors live under `actorprefix<key>` records listed by the
                     // chunk's `digp` digest of concatenated 8-byte keys.
-                    if let Some(digest) = db
-                        .get(&keys::entity_ids_key(pos, dim), &read_opts)
-                        .map_err(StorageError::Database)?
-                    {
-                        if digest.len() % 8 != 0 {
-                            return Err(StorageError::Deserialization(format!(
-                                "chunk ({}, {}) actor digest is {} bytes, not a list of 8-byte keys",
-                                pos.x,
-                                pos.z,
-                                digest.len()
-                            )));
-                        }
-                        let listed = listed_actors(get, pos, &digest)?;
-                        column.actors = listed.actors;
-                        let mut other_keys = other_keys.lock();
-                        for (unique_id, key) in listed.elsewhere {
-                            let keys = other_keys.entry(unique_id).or_default();
-                            if !keys.contains(&key) {
-                                keys.push(key);
-                            }
-                        }
-                    }
+                    column.actors = actors_at(get, &other_keys, pos, dim)?.unwrap_or_default();
                     if let Some(data) = get(keys::chunk_key(pos, dim, &[keys::KEY_OLD_ACTORS]))? {
                         let old = old_actors(&data).map_err(|e| {
                             StorageError::Deserialization(format!(
@@ -518,6 +533,21 @@ impl WorldProvider for LevelDBWorldProvider {
                 Ok(false) => Ok(None),
                 Err(e) => Err(e),
             }
+        };
+        task::spawn_blocking(move || db.read(read))
+            .await
+            .map_err(|e| StorageError::Database(format!("Join error: {e}")))?
+    }
+
+    async fn load_groundless(&self, pos: ChunkPos, dim: i32) -> StorageResult<Groundless> {
+        let (db, other_keys) = (self.db.clone(), self.other_keys.clone());
+        let read = move |db: &DB| {
+            let options = ReadOptions::new();
+            let get = |key: Vec<u8>| db.get(&key, &options).map_err(StorageError::Database);
+            Ok(Groundless {
+                actors: actors_at(get, &other_keys, pos, dim)?,
+                block_entities: block_entities_at(get, pos, dim)?,
+            })
         };
         task::spawn_blocking(move || db.read(read))
             .await
@@ -1579,5 +1609,50 @@ mod tests {
         // A close ends a hold instead of waiting for its end.
         provider.hold_files().await.unwrap();
         provider.close().await.unwrap();
+    }
+
+    /// A chest of a ruined portal in a chunk BDS 1.26.51 saved without its ground: `0, 70,
+    /// 942` in the Nether.
+    const LONE_CHEST: &str = "0a0000031200426c6f636b456e7469747956657273696f6e0000000001080046696e6461626c65000905004974656d7300000000000809004c6f6f745461626c6525006c6f6f745f7461626c65732f6368657374732f7275696e65645f706f7274616c2e6a736f6e030d004c6f6f745461626c6553656564c90c127a080200696405004368657374030100780000000003010079460000000301007aae03000000";
+
+    /// It counts where the ground that is made has the same chest, with BDS's seed for its
+    /// loot, and nowhere else.
+    #[tokio::test]
+    async fn a_chest_without_its_ground_needs_the_same_chest() -> StorageResult<()> {
+        let directory = tempfile::tempdir().unwrap();
+        let provider = LevelDBWorldProvider::open(directory.path())?;
+        let pos = ChunkPos::new(0, 58);
+        let chest: Vec<u8> = (0..LONE_CHEST.len())
+            .step_by(2)
+            .map(|at| u8::from_str_radix(&LONE_CHEST[at..at + 2], 16).unwrap())
+            .collect();
+        let mut batch = WriteBatch::new();
+        batch.put(&keys::block_entities_key(pos, 1), &chest);
+        provider.database().write(&batch)?;
+        assert!(provider.load_column(pos, 1).await?.is_none());
+        let stored = BlockEntity::read_disk_nbt(&mut &chest[..]).unwrap();
+        let made = |id: &str| {
+            let mut fields = stored.bedrock_compound().unwrap().unwrap();
+            fields.0.insert("id".into(), NBTTag::String(id.into()));
+            fields
+                .0
+                .insert("LootTableSeed".into(), NBTTag::Int(1.into()));
+            BlockEntity::from_bedrock_compound(fields).unwrap()
+        };
+        for (there, kept) in [
+            (Some(made("Chest")), Some(&stored)),
+            (Some(made("Barrel")), Some(&made("Barrel"))),
+            (None, None),
+        ] {
+            let mut column = ChunkColumn::new(Chunk::new(pos.x, pos.z));
+            if let Some(there) = there {
+                assert!(column.chunk.set_block_entity(there));
+            }
+            crate::storage::people(&mut column, &provider, 1).await?;
+            assert_eq!(column.chunk.block_entities().first(), kept);
+            // Without a list of actors the chunk gets its own animals.
+            assert!(!column.chunk.is_populated());
+        }
+        Ok(())
     }
 }

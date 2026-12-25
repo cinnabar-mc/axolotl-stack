@@ -7,11 +7,12 @@ use bevy_ecs::prelude::*;
 use zuri_nbt::{NBTTag, tag};
 
 use super::ActorDecodeError;
-use crate::entity::components::Effects;
+use crate::entity::components::{EffectType, Effects};
 use crate::entity::effects::{
-    self,
+    self, EffectModifiers,
     saved::{StoredEffect, stored},
 };
+use crate::server::game::attributes::MAX_ABSORPTION;
 
 const EFFECTS_TAG: &str = "ActiveEffects";
 
@@ -87,10 +88,13 @@ pub(crate) fn read(
 
 /// Give a restored `mob` its effects back. It takes none that this version does not
 /// know, that could not affect it, or that acts at once; and of each only one.
+/// `absorption` is what is left of the hearts of an Absorption. The maximum health of
+/// the record has a Health Boost in it already.
 pub(super) fn restore(
     world: &mut World,
     mob: Entity,
     fields: &HashMap<String, NBTTag>,
+    absorption: f32,
 ) -> Result<(), ActorDecodeError> {
     let mut held = Effects::new();
     for (effect, active) in read(fields)?.iter().filter_map(StoredEffect::active) {
@@ -99,8 +103,20 @@ pub(super) fn restore(
         }
     }
     if !held.active.is_empty() {
-        world.entity_mut(mob).insert(held);
+        let boost = effects::health_boost(&held);
+        let absorbs = held.has(EffectType::ABSORPTION);
+        // Or `refresh` would add the boost to the maximum once more.
+        world.entity_mut(mob).insert((
+            held,
+            EffectModifiers {
+                health_boost: boost,
+                ..EffectModifiers::default()
+            },
+        ));
         effects::refresh(world, mob);
+        if absorbs {
+            effects::set_absorption(world, mob, absorption.clamp(0.0, MAX_ABSORPTION));
+        }
     }
     Ok(())
 }

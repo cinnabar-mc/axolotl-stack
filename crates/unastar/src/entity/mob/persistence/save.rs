@@ -10,11 +10,12 @@ use zuri_nbt::{NBTTag, tag};
 use crate::dimension::Dimension;
 use crate::dimension::portal::passers::CameThrough;
 use crate::ecs::resources::TickCounter;
-use crate::entity::components::{Health, OnGround, Position, Rotation, Tags, Velocity};
+use crate::entity::components::{Effects, Health, OnGround, Position, Rotation, Tags, Velocity};
 use crate::entity::definition::DefinitionState;
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::definition::properties::{ActorProperties, NamedPropertyValue};
+use crate::entity::effects::health_boost;
 use crate::entity::mob::MobKind;
 use crate::entity::mob::components::spawn_entity::SpawnEntityTimers;
 use crate::entity::mob::components::variant::appearance_id;
@@ -23,11 +24,12 @@ use crate::entity::mob::interaction::naming::{CustomName, NameShown};
 use crate::entity::mob::life::ageing::BabyAge;
 use crate::entity::mob::state::{BreedCooldown, InLove, Persistent};
 use crate::item::nbt::{COMPONENTS, write_sorted};
+use crate::server::game::attributes::MAX_ABSORPTION;
 
 use super::{
-    DIMENSION, FOLLOW_RANGE_ATTRIBUTE, HEALTH_ATTRIBUTE, KNOCKBACK_RESISTANCE_ATTRIBUTE,
-    PORTAL_COOLDOWN, SPAWN_BONUS_MODIFIER, SPAWN_BONUS_UUID, TIMER_AT, TIMER_FIRED,
-    TIMER_REMAINING, TIMER_SPAN, TRANSFORMATION,
+    ABSORPTION_ATTRIBUTE, DIMENSION, FOLLOW_RANGE_ATTRIBUTE, HEALTH_ATTRIBUTE,
+    KNOCKBACK_RESISTANCE_ATTRIBUTE, PORTAL_COOLDOWN, SPAWN_BONUS_MODIFIER, SPAWN_BONUS_UUID,
+    TIMER_AT, TIMER_FIRED, TIMER_REMAINING, TIMER_SPAN, TRANSFORMATION,
 };
 use crate::entity::mob::attributes::{FollowRange, KnockbackResistance};
 
@@ -116,10 +118,12 @@ pub(super) fn encode_mob(world: &World, mob: Entity, unique_id: i64) -> Vec<u8> 
     let state = world
         .get::<DefinitionState>(mob)
         .expect("every mob has a definition");
-    let position = world
+    let mut position = world
         .get::<Position>(mob)
         .expect("every mob has a position")
         .0;
+    let above_feet = super::above_feet(&archetype.identifier);
+    position.y += above_feet;
     let rotation = world
         .get::<Rotation>(mob)
         .expect("every mob has a rotation");
@@ -138,6 +142,10 @@ pub(super) fn encode_mob(world: &World, mob: Entity, unique_id: i64) -> Vec<u8> 
         "Pos",
         list(position.to_array().map(|v| tag::Float(v as f32))),
     );
+    if above_feet > 0.0 {
+        // BDS has it in every record. Here it says that `Pos` is meant as BDS means it.
+        put(super::FALL_DISTANCE, NBTTag::Float(0.0.into()));
+    }
     put(
         "Rotation",
         list([tag::Float(rotation.yaw), tag::Float(rotation.pitch)]),
@@ -164,14 +172,17 @@ pub(super) fn encode_mob(world: &World, mob: Entity, unique_id: i64) -> Vec<u8> 
     );
     let mut attributes = Vec::new();
     if let Some(health) = world.get::<Health>(mob) {
+        // BDS has a Health Boost in `Max` alone.
+        let boost = world.get::<Effects>(mob).map_or(0.0, health_boost);
+        let own = health.max - boost;
         attributes.push(
             tag::Compound::builder()
                 .with_string("Name", HEALTH_ATTRIBUTE)
-                .with_float("Base", health.max)
+                .with_float("Base", own)
                 .with_float("Current", health.current)
                 .with_float("Max", health.max)
                 .with_float("Min", 0.0)
-                .with_float("DefaultMax", health.max)
+                .with_float("DefaultMax", own)
                 .with_float("DefaultMin", 0.0)
                 .build(),
         );
@@ -192,6 +203,10 @@ pub(super) fn encode_mob(world: &World, mob: Entity, unique_id: i64) -> Vec<u8> 
     }
     // What a horse drew for itself.
     attributes.extend(crate::entity::mob::mounts::stats::save(world, mob));
+    let absorption = crate::entity::effects::absorption(world, mob);
+    if absorption > 0.0 {
+        attributes.push(absorption_left(absorption));
+    }
     if !attributes.is_empty() {
         put("Attributes", list(attributes));
     }
@@ -410,6 +425,19 @@ pub(super) fn follow_range(range: FollowRange) -> tag::Compound {
     attribute.build()
 }
 
+/// What is left of the hearts of an Absorption, as BDS 1.26.51 saves the attribute.
+fn absorption_left(amount: f32) -> tag::Compound {
+    tag::Compound::builder()
+        .with_string("Name", ABSORPTION_ATTRIBUTE)
+        .with_float("Base", 0.0)
+        .with_float("Current", amount)
+        .with_float("Max", MAX_ABSORPTION)
+        .with_float("Min", 0.0)
+        .with_float("DefaultMax", MAX_ABSORPTION)
+        .with_float("DefaultMin", 0.0)
+        .build()
+}
+
 pub(super) fn current_tick(world: &World) -> u64 {
     world
         .get_resource::<TickCounter>()
@@ -417,6 +445,6 @@ pub(super) fn current_tick(world: &World) -> u64 {
 }
 
 /// Ticks from `now` until the deadline `until_tick`, as BDS stores timers.
-fn remaining_ticks(until_tick: u64, now: u64) -> i32 {
+pub(super) fn remaining_ticks(until_tick: u64, now: u64) -> i32 {
     i32::try_from(until_tick.saturating_sub(now)).unwrap_or(i32::MAX)
 }
