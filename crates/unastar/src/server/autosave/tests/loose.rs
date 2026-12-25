@@ -2,11 +2,15 @@
 //! merged while a pass runs, a chunk unloads or the server stops, storage has
 //! every item once.
 
+use zuri_nbt::encoding::LittleEndian;
 use zuri_nbt::tag;
 
 use super::*;
 use crate::block_entity::item_to_nbt;
-use crate::entity::components::{DroppedItem, ItemEntityStack, MainInventory, Velocity};
+use crate::entity::components::{
+    DespawnTimer, DroppedItem, ItemEntityStack, MainInventory, Velocity,
+};
+use crate::entity::mob::persistence::loose::kept::KeptRecord;
 use crate::entity::spawn_item_drop;
 use crate::item::ItemStack;
 use crate::server::connect::player_data;
@@ -42,7 +46,7 @@ fn diamonds_of(item: &NBTTag) -> Option<(u8, i16)> {
 /// The diamonds a stored actor's record holds as an item.
 fn diamonds_in(actor: &StoredActor) -> Option<(u8, i16)> {
     let mut nbt = actor.nbt.as_slice();
-    let record = NBTTag::read(&mut nbt, zuri_nbt::encoding::LittleEndian).unwrap();
+    let record = NBTTag::read(&mut nbt, LittleEndian).unwrap();
     diamonds_of(field(&record, "Item")?)
 }
 
@@ -259,6 +263,58 @@ fn a_chunk_with_a_thrown_item_unloads_after_the_next_pass() {
         live.unload(chunk);
         live.world().resource_mut::<ColumnLoads>().wait_for_saves();
         assert_eq!(stored_diamonds(&store, &players, &[(0, 0)]), [(5, 0)]);
+    });
+}
+
+/// A farm leaves a pile of items. They are encoded over several ticks before
+/// their chunk is copied, and lying there is no reason to write it again: only
+/// now and then for their age.
+#[test]
+fn a_pile_of_items_is_saved_bit_by_bit_and_then_left_alone() {
+    on_big_stack(|| async {
+        const ITEMS: i16 = 1000;
+        let store = Arc::new(TestWorld::default());
+        let mut live = Live::new(store.clone());
+        live.load_chunk(0, 0);
+        for damage in 0..ITEMS {
+            let stack = diamonds(live.world(), 1, damage);
+            drop_at(live.world(), middle((0, 0)), stack);
+        }
+        let encoded = |live: &mut Live| {
+            let mut kept = live.world().query::<&KeptRecord>();
+            kept.iter(live.world()).count()
+        };
+        let mut before = 0;
+        live.autosave().wait = Some(0);
+        let started = Instant::now();
+        while before < ITEMS as usize {
+            tick(live.world());
+            let now = encoded(&mut live);
+            assert!(now - before <= MAX_ENCODED, "{before} to {now}");
+            before = now;
+            assert!(started.elapsed() < DEADLINE, "they are never encoded");
+        }
+        finish_only_autosave(&mut live);
+        assert_eq!(store.actors((0, 0)).len(), ITEMS as usize);
+
+        let age = |store: &TestWorld| {
+            let actor = store.actors((0, 0)).remove(0);
+            let record = NBTTag::read(&mut actor.nbt.as_slice(), LittleEndian).unwrap();
+            field(&record, "Age").cloned()
+        };
+        let writes = store.started();
+        let first = age(&store);
+        while live.autosave().passes < PASSES_PER_AGE {
+            assert_eq!(store.started(), writes, "pass {}", live.autosave().passes);
+            assert_eq!(age(&store), first);
+            let mut timers = live.world().query::<&mut DespawnTimer>();
+            for mut timer in timers.iter_mut(live.world()) {
+                timer.ticks_remaining -= 100;
+            }
+            only_autosave(live.world());
+        }
+        assert_eq!(store.started(), writes + 1);
+        assert_ne!(age(&store), first);
     });
 }
 

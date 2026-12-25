@@ -64,6 +64,7 @@ use bevy_ecs::world::DeferredWorld;
 
 pub(crate) use bucketed::{bucket_record, release_bucketed};
 pub use load::{ActorDecodeError, RestoreError, restore_mob};
+use loose::kept::{self, Ages};
 use save::encode_mob;
 
 use crate::entity::components::{DroppedItem, FallingBlock, ItemEntityStack, Position, Projectile};
@@ -303,7 +304,7 @@ pub fn assign_unique_ids(world: &mut World) {
 #[cfg(test)]
 pub(crate) fn encode_for_tests(world: &mut World, mob: Entity) -> Vec<u8> {
     let id = unique_id(world, mob);
-    encode_actor(world, mob, id).expect("a saved actor")
+    encode_actor(world, mob, id, Ages::Fresh).expect("a saved actor")
 }
 
 /// Restore all stored actors waiting on `chunk` ([`restore_some_actors`]).
@@ -509,6 +510,59 @@ pub fn chunks_awaiting_mob_writes(world: &mut World) -> HashSet<(i32, i32)> {
         .collect()
 }
 
+/// How many actors a copy of each of `chunks` has to encode: all but the items
+/// and orbs whose records are kept ([`loose::kept`]).
+pub fn actors_to_encode(world: &mut World, chunks: &[Entity]) -> Vec<usize> {
+    let mut counts = vec![0; chunks.len()];
+    each_actor(world, chunks, |world, slot, actor, id| {
+        let lies =
+            world.get::<ItemEntityStack>(actor).is_some() || world.get::<XpOrb>(actor).is_some();
+        counts[slot] += usize::from(!lies || kept::is_missing(world, actor, id));
+    });
+    counts
+}
+
+/// Encodes at most `most` of the items and orbs in `chunks` that have no kept
+/// record, so that the copy of a chunk full of them does not have to. Returns
+/// how many it was: fewer than `most` when none is left.
+pub fn encode_ahead(world: &mut World, chunks: &[Entity], most: usize) -> usize {
+    let mut missing = Vec::new();
+    each_actor(world, chunks, |world, _, actor, id| {
+        if missing.len() < most && kept::is_missing(world, actor, id) {
+            missing.push(actor);
+        }
+    });
+    for &actor in &missing {
+        let unique_id = unique_id(world, actor);
+        loose::encode(world, actor, unique_id, Ages::Fresh);
+    }
+    missing.len()
+}
+
+/// Calls `visit` with every actor saved with one of `chunks`, the index of that
+/// chunk and the actor's unique id.
+fn each_actor(
+    world: &mut World,
+    chunks: &[Entity],
+    mut visit: impl FnMut(&World, usize, Entity, Option<i64>),
+) {
+    let slots: HashMap<(i32, i32), usize> = chunks
+        .iter()
+        .enumerate()
+        .filter_map(|(slot, &chunk)| Some((world.get::<ChunkPosition>(chunk)?.as_tuple(), slot)))
+        .collect();
+    if slots.is_empty() {
+        return;
+    }
+    let mut actors = world.query_filtered::<(Entity, &Position, Option<&MobUniqueId>), Savable>();
+    let manager = world.get_resource::<ChunkManager>();
+    for (actor, position, id) in actors.iter(world) {
+        if let Some(&slot) = slots.get(&home_chunk(manager, position)) {
+            visit(world, slot, actor, id.map(|id| id.0));
+        }
+    }
+}
+
 /// A chunk prepared for saving.
 pub struct ChunkSnapshot {
     pub chunk: Entity,
@@ -522,12 +576,12 @@ pub struct ChunkSnapshot {
 }
 
 /// The record of `actor`; `None` for an item somebody just took.
-fn encode_actor(world: &mut World, actor: Entity, unique_id: i64) -> Option<Vec<u8>> {
+fn encode_actor(world: &mut World, actor: Entity, unique_id: i64, ages: Ages) -> Option<Vec<u8>> {
     if world.get::<LeashKnot>(actor).is_some() {
         return Some(super::leash::knot::encode(world, actor, unique_id));
     }
     if world.get::<MobKind>(actor).is_none() {
-        return loose::encode(world, actor, unique_id);
+        return loose::encode(world, actor, unique_id, ages);
     }
     loose::note_owner(world, actor);
     Some(encode_mob(world, actor, unique_id))
@@ -541,6 +595,21 @@ pub fn snapshot_chunks(
     world: &mut World,
     chunks: &[Entity],
     take_terrain: bool,
+) -> Vec<ChunkSnapshot> {
+    snapshot(world, chunks, take_terrain, Ages::Fresh)
+}
+
+/// [`snapshot_chunks`] of chunks that stay loaded, with the `ages` of what lies
+/// there.
+pub fn snapshot_in_passing(world: &mut World, chunks: &[Entity], ages: Ages) -> Vec<ChunkSnapshot> {
+    snapshot(world, chunks, false, ages)
+}
+
+fn snapshot(
+    world: &mut World,
+    chunks: &[Entity],
+    take_terrain: bool,
+    ages: Ages,
 ) -> Vec<ChunkSnapshot> {
     let mut index = HashMap::with_capacity(chunks.len());
     for (slot, &chunk) in chunks.iter().enumerate() {
@@ -579,7 +648,7 @@ pub fn snapshot_chunks(
                 continue;
             }
             let unique_id = unique_id(world, mob);
-            if let Some(nbt) = encode_actor(world, mob, unique_id) {
+            if let Some(nbt) = encode_actor(world, mob, unique_id, ages) {
                 actors.push(StoredActor { unique_id, nbt });
             }
         }

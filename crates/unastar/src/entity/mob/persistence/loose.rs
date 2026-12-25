@@ -7,11 +7,12 @@
 //!
 //! | Tag | Type | Actor | Meaning |
 //! |---|---|---|---|
+//! | `Pos` | List of 3 Float | item, block | where clients are told it is: 0.125 (item) or 0.49 (block) above its feet |
 //! | `Age` | Short | item, orb | ticks it lay in a loaded chunk; both end at 6000 |
 //! | `Health` | Short | item | 5 |
 //! | `Item` | item Compound | item | the stack |
 //! | `OwnerID`, `OwnerNew` | Long | item | the unique id of who threw it, -1 for nobody |
-//! | `PickupDelay`, `ThrowDelay` | Int | item | what is left of its two pickup gates ([`PickupDelay`]), while they are closed. Our names |
+//! | `PickupDelay`, `ThrowDelay` | Int | item | what is left of its two pickup gates ([`PickupDelay`]), if they were closed when it was first saved. Our names |
 //! | `experience value` | Int | orb | the points it is worth |
 //! | `FallingBlock` | Compound | block | `name`, `states`, `version` |
 //! | `Time` | Byte | block | ticks it fell, at most 127 |
@@ -21,8 +22,11 @@
 //! (`testdata/bds-1.26.51-loose-actors.json`). None of its item records has a
 //! pickup delay, the youngest 53 ticks old. No BDS record of a falling block
 //! was read; its two tags are those of the Minecraft Wiki ("Bedrock Edition
-//! level format/Entity format").
+//! level format/Entity format"), its height is taken to follow the items'.
+//!
+//! Items and orbs keep their record encoded ([`kept`]).
 
+pub mod kept;
 pub mod projectile;
 #[cfg(test)]
 mod tests;
@@ -32,6 +36,8 @@ use std::collections::{HashMap, HashSet};
 use bevy_ecs::prelude::*;
 use glam::DVec3;
 use zuri_nbt::{NBTTag, tag};
+
+use kept::{Ages, Numbers};
 
 use super::load::{ActorDecodeError, Fields};
 use super::save::list;
@@ -47,7 +53,7 @@ use crate::entity::item_drop::next_actor_id;
 use crate::entity::mob::MobKind;
 use crate::entity::mob::net::network::record_spawn_state;
 use crate::entity::projectile::ProjectileFlight;
-use crate::entity::xp_orb::{XpOrb, place_orb};
+use crate::entity::xp_orb::{XP_ORB_BODY, XpOrb, place_orb};
 use crate::item::ItemStack;
 use crate::item::nbt::write_sorted;
 use crate::registry::block::SavedStateValue;
@@ -174,11 +180,6 @@ pub fn reunite_owners(
     }
 }
 
-fn short(value: i64) -> NBTTag {
-    let value = value.clamp(i64::from(i16::MIN), i64::from(i16::MAX));
-    NBTTag::Short(tag::Short(value as i16))
-}
-
 fn int(value: u64) -> NBTTag {
     NBTTag::Int(tag::Int(i32::try_from(value).unwrap_or(i32::MAX)))
 }
@@ -193,38 +194,72 @@ fn floats(values: DVec3) -> NBTTag {
 
 /// The record of a dropped item, orb or falling block; `None` for anything
 /// else, an item that was just taken up, and one whose data does not fit NBT.
-pub(super) fn encode(world: &World, actor: Entity, unique_id: i64) -> Option<Vec<u8>> {
+pub(super) fn encode(
+    world: &mut World,
+    actor: Entity,
+    unique_id: i64,
+    ages: Ages,
+) -> Option<Vec<u8>> {
+    if world.get::<FallingBlock>(actor).is_none() {
+        return kept::encode(world, actor, unique_id, ages);
+    }
+    let numbers = Numbers::of(world, actor);
+    let fields = record_fields(world, actor, unique_id, &numbers)?;
+    let mut out = Vec::new();
+    match write_sorted(&mut out, &fields.into()) {
+        Ok(()) => Some(out),
+        Err(error) => {
+            tracing::error!(%error, unique_id, "A falling block cannot be saved");
+            None
+        }
+    }
+}
+
+/// The `Age` of an item or orb.
+fn age_of(world: &World, actor: Entity) -> i16 {
+    let age = match world.get::<DespawnTimer>(actor) {
+        Some(timer) => i64::from(DespawnTimer::ITEM_LIFETIME) - i64::from(timer.ticks_remaining),
+        None => {
+            let age = world.get::<Age>(actor).map_or(0, |age| age.0);
+            i64::try_from(age).unwrap_or(i64::MAX)
+        }
+    };
+    age.clamp(i64::from(i16::MIN), i64::from(i16::MAX)) as i16
+}
+
+/// The tags of a dropped item, orb or falling block.
+fn record_fields(
+    world: &World,
+    actor: Entity,
+    unique_id: i64,
+    numbers: &Numbers,
+) -> Option<HashMap<String, NBTTag>> {
+    let age = (AGE, NBTTag::Short(tag::Short(numbers.age)));
     let (identifier, own) = if let Some(stack) = world.get::<ItemEntityStack>(actor) {
-        (ITEM, item_fields(world, actor, &stack.0)?)
+        let mut own = item_fields(world, actor, &stack.0, numbers)?;
+        own.push(age);
+        (ITEM, own)
     } else if let Some(orb) = world.get::<XpOrb>(actor) {
-        let age = world.get::<Age>(actor).map_or(0, |age| age.0);
-        let age = short(i64::try_from(age).unwrap_or(i64::MAX));
-        (ORB, vec![(AGE, age), (VALUE, int(u64::from(orb.value)))])
+        (ORB, vec![age, (VALUE, int(u64::from(orb.value)))])
     } else {
         let block = world.get::<FallingBlock>(actor)?;
         (FALLING_BLOCK, falling_fields(world, actor, block.state)?)
     };
-    let vector = |vector: Option<DVec3>| floats(vector.unwrap_or_default());
-    let rotation = world.get::<Rotation>(actor).copied().unwrap_or_default();
     let owner = world
         .get::<SavedOwner>(actor)
         .map_or(NOBODY, |owner| owner.id);
     // BDS lists nothing for an item.
     let definitions = (identifier != ITEM).then(|| tag::String(format!("+{identifier}")));
-    let grounded = world.get::<OnGround>(actor).is_some_and(|ground| ground.0);
     let mut fields: HashMap<String, NBTTag> = [
         ("identifier", NBTTag::String(identifier.into())),
         ("UniqueID", long(unique_id)),
-        ("Pos", vector(world.get::<Position>(actor).map(|at| at.0))),
+        ("Pos", list(numbers.at.map(tag::Float))),
+        ("Rotation", list(numbers.rotation.map(tag::Float))),
+        ("Motion", list(numbers.motion.map(tag::Float))),
         (
-            "Rotation",
-            list([tag::Float(rotation.yaw), tag::Float(rotation.pitch)]),
+            "OnGround",
+            NBTTag::Byte(tag::Byte(u8::from(numbers.on_ground))),
         ),
-        (
-            "Motion",
-            vector(world.get::<Velocity>(actor).map(|velocity| velocity.0)),
-        ),
-        ("OnGround", NBTTag::Byte(u8::from(grounded).into())),
         (OWNER_NEW, long(owner)),
         ("definitions", list(definitions)),
     ]
@@ -236,43 +271,27 @@ pub(super) fn encode(world: &World, actor: Entity, unique_id: i64) -> Option<Vec
         let tags = list(tags.0.iter().cloned().map(tag::String));
         fields.insert("Tags".to_owned(), tags);
     }
-    let mut out = Vec::new();
-    match write_sorted(&mut out, &fields.into()) {
-        Ok(()) => Some(out),
-        Err(error) => {
-            tracing::error!(%error, identifier, unique_id, "An actor cannot be saved");
-            None
-        }
-    }
+    Some(fields)
 }
 
 fn item_fields(
     world: &World,
     item: Entity,
     stack: &ItemStack,
+    numbers: &Numbers,
 ) -> Option<Vec<(&'static str, NBTTag)>> {
     if stack.is_empty() {
         return None;
     }
-    let left = world
-        .get::<DespawnTimer>(item)
-        .map_or(DespawnTimer::ITEM_LIFETIME, |timer| timer.ticks_remaining);
     let owner = world
         .get::<SavedOwner>(item)
         .map_or(NOBODY, |owner| owner.id);
     let mut fields = vec![
-        (
-            AGE,
-            short(i64::from(DespawnTimer::ITEM_LIFETIME) - i64::from(left)),
-        ),
-        ("Health", short(i64::from(ITEM_HEALTH))),
+        ("Health", NBTTag::Short(tag::Short(ITEM_HEALTH))),
         ("Item", NBTTag::Compound(item_to_nbt(stack))),
         (OWNER_ID, long(owner)),
     ];
-    let gates = world
-        .get::<PickupDelay>(item)
-        .map_or([0; 2], PickupDelay::left);
-    for (name, left) in [PICKUP_DELAY, THROW_DELAY].into_iter().zip(gates) {
+    for (name, left) in [PICKUP_DELAY, THROW_DELAY].into_iter().zip(numbers.gates) {
         if left > 0 {
             fields.push((name, int(u64::from(left))));
         }
@@ -298,6 +317,7 @@ fn falling_fields(world: &World, actor: Entity, state: u32) -> Option<Vec<(&'sta
 
 /// Where and how a record places its actor.
 pub(super) struct Placed {
+    /// What the record says, which is not where the feet are ([`Numbers::of`]).
     pub position: DVec3,
     pub velocity: DVec3,
     pub rotation: Rotation,
@@ -311,6 +331,16 @@ pub(super) fn restore(
     placed: &Placed,
     fields: &Fields<'_>,
 ) -> Result<Option<Entity>, ActorDecodeError> {
+    let body = match identifier {
+        ITEM => PhysicsBody::ITEM,
+        ORB => XP_ORB_BODY,
+        FALLING_BLOCK => PhysicsBody::FALLING_BLOCK,
+        _ => return Ok(None),
+    };
+    let placed = &Placed {
+        position: placed.position - DVec3::Y * body.network_y_offset,
+        ..*placed
+    };
     let grounded = OnGround(fields.flag("OnGround")?);
     let tags = fields.tags()?;
     let actor = match identifier {

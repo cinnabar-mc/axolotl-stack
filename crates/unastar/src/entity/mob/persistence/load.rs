@@ -17,6 +17,7 @@ use crate::entity::mob::life::ageing::BabyAge;
 use crate::entity::mob::state::{BreedCooldown, InLove, Persistent};
 use crate::entity::mob::{MobKind, MobSpawnError, SpawnCause, derive_entity, spawn_mob};
 
+use super::loose::kept::Ages;
 use super::save::current_tick;
 use super::{
     ActorIds, FOLLOW_RANGE_ATTRIBUTE, HEALTH_ATTRIBUTE, KNOCKBACK_RESISTANCE_ATTRIBUTE,
@@ -281,6 +282,8 @@ pub fn restore_mob(world: &mut World, nbt: &[u8]) -> Result<Entity, RestoreError
     };
     if let Some(actor) = super::loose::restore(world, identifier, &placed, &fields)? {
         world.entity_mut(actor).insert(MobUniqueId(unique_id));
+        // Now, a few a tick: they may all have to be saved in one.
+        super::loose::encode(world, actor, unique_id, Ages::Fresh);
         return Ok(actor);
     }
     let mob = spawn_mob(world, identifier, position, yaw, SpawnCause::Loaded)

@@ -30,6 +30,10 @@ snapshot and the providers that unloading already uses.
 - A pass starts 60 seconds (1200 ticks) after the last one ended: `autosave.interval_seconds`.
 - A tick copies at most 4 chunks: `autosave.saves_per_tick`. That is 80 a second, so 1000 changed chunks take
   about 13 seconds. At most 32 writes run at once.
+- A tick also encodes at most 256 actors. Items and orbs keep their encoded record, and a copy writes only their
+  position, motion and the like into it. A chunk with thousands of new ones is encoded over several ticks before it
+  is copied, so that the closing tick finds them ready. The age of what lies on the ground is written in every tenth
+  pass, at an unload and at a stop; otherwise a pile of items would have its chunk written by every pass.
 - The copying ends with one closing tick: all players, those who left since the last pass, and the chunks in which
   something may have changed hands since the pass copied them, at most 64. Something may have when a block or a
   container changed that does not change by itself, when an actor stored with the chunk died or was picked up,
@@ -76,8 +80,9 @@ None of these numbers comes from a measurement. They are a starting point to cor
   before, and only the chests were older.
 - Bad, because a chunk somebody built in and left stays in memory for up to a minute.
 - Bad, because area effect clouds have no saved form: a stop ends them. Fishing hooks go with their player.
-- Bad, because an item or arrow on the ground gets older every tick, so its chunk is written again by every pass
-  while it lies there: five minutes for an item, one for an arrow.
+- Bad, because an item on the ground can be up to ten passes younger after a crash, which gives it at most its five
+  minutes again.
+- Bad, because a chunk with a thousand mobs, which keep no record, is still encoded in one tick.
 - Bad, because a crash can lose a mob or item that crossed into another chunk, if the chunk it left was written
   and the one it is in was not yet. Within a pass that is a few ticks. If the first chunk unloads, it lasts until the
   next pass.

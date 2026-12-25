@@ -13,6 +13,7 @@ use super::super::{
     ActorIds, encode_actor, restore_mob, restore_some_actors, snapshot_chunks, unique_id,
     unload_mob,
 };
+use super::kept::{Ages, KeptRecord};
 use super::*;
 use crate::ecs::resources::TickCounter;
 use crate::entity::components::{MainInventory, PlayerSession};
@@ -109,7 +110,7 @@ fn fields(record: &[u8]) -> Record {
 
 fn save(world: &mut World, actor: Entity) -> Vec<u8> {
     let id = unique_id(world, actor);
-    encode_actor(world, actor, id).expect("a saved actor")
+    encode_actor(world, actor, id, Ages::Fresh).expect("a saved actor")
 }
 
 /// `actor` after its chunk was unloaded and loaded again.
@@ -135,6 +136,13 @@ fn records_of_bds_load_and_are_written_back() {
         let identifier = format!("{:?}", bds.0["identifier"]);
         let loaded = restore_mob(world, &bytes(&bds.0))
             .unwrap_or_else(|error| panic!("{identifier}: {error}"));
+        // The blocks they lie on end at whole heights. The arrows stick in walls
+        // as well, and are saved where they are.
+        let lies = bds.0["OnGround"] == NBTTag::Byte(tag::Byte(1));
+        if lies && world.get::<MobKind>(loaded).is_none() {
+            let feet = world.get::<Position>(loaded).unwrap().0;
+            assert_eq!(feet.y.fract(), 0.0, "{identifier} lies at {feet}");
+        }
         let ours = fields(&save(world, loaded));
         // The block of a block item follows from its name here.
         if let Some(NBTTag::Compound(item)) = bds.0.get_mut("Item") {
@@ -601,6 +609,75 @@ fn a_chunk_full_of_items_loads_bit_by_bit() {
     }
     assert_eq!(before, ITEMS);
     assert!(ticks >= 3);
+}
+
+/// Only the numbers are written into a kept record. It is the one the actor would
+/// get if it was encoded again, whatever changed, and whatever its name says.
+#[test]
+fn a_kept_record_is_the_one_encoded_now() {
+    type Change = fn(&mut World, Entity);
+    let mut server = void_server();
+    let world = server.ecs.world_mut();
+    let at = DVec3::new(8.5, 20.0, 8.5);
+    let stone = world_stack(world, "minecraft:stone", 7).unwrap();
+    // What precedes the position in a record, in a tag that comes before it.
+    let stone = with_custom_name(&stone, Some("\t\u{3}\u{0}Pos\u{5}\u{3}\u{0}\u{0}\u{0}"));
+    let item = spawn_item_drop(world, at, stone, None).unwrap();
+    let orb = crate::entity::xp_orb::spawn_orb(world, at, 3);
+    let moves: Change = |world, actor| {
+        let mut actor = world.entity_mut(actor);
+        actor.insert((
+            Position(DVec3::new(9.25, 21.5, 7.0)),
+            Velocity(DVec3::new(0.5, -0.25, 0.125)),
+            OnGround(true),
+        ));
+        if let Some(mut timer) = actor.get_mut::<DespawnTimer>() {
+            timer.ticks_remaining -= 1000;
+        }
+        if let Some(mut age) = actor.get_mut::<Age>() {
+            age.0 += 1000;
+        }
+    };
+    let changes: [(&str, bool, Change); 5] = [
+        ("nothing", true, |_, _| {}),
+        ("moves", true, moves),
+        ("gates", true, |world, actor| {
+            if let Some(mut delay) = world.get_mut::<PickupDelay>(actor) {
+                *delay = PickupDelay::restored(3, 7);
+            }
+        }),
+        ("tags", false, |world, actor| {
+            world.entity_mut(actor).insert(Tags(vec!["mine".into()]));
+        }),
+        ("what it is", false, |world, actor| {
+            if let Some(mut stack) = world.get_mut::<ItemEntityStack>(actor) {
+                stack.0.count = 3;
+            }
+            if let Some(mut orb) = world.get_mut::<XpOrb>(actor) {
+                orb.value = 17;
+            }
+        }),
+    ];
+    for actor in [item, orb] {
+        save(world, actor);
+        for (what, keeps, change) in changes {
+            change(world, actor);
+            let id = Some(unique_id(world, actor));
+            assert_eq!(!kept::is_missing(world, actor, id), keeps, "{what}");
+            let kept = save(world, actor);
+            world.entity_mut(actor).remove::<KeptRecord>();
+            let new = save(world, actor);
+            assert_eq!(fields(&kept), fields(&new), "{what}");
+            assert!(kept == new, "{what}");
+        }
+        // Only the age may be older.
+        moves(world, actor);
+        let id = unique_id(world, actor);
+        let older = encode_actor(world, actor, id, Ages::Kept).unwrap();
+        let (mut older, mut now) = (fields(&older), fields(&save(world, actor)));
+        assert_ne!(older.remove(AGE), now.remove(AGE));
+        assert_eq!(older, now);
+    }
 }
 
 /// An arrow that flew out of the loaded chunks waits there in memory. It is

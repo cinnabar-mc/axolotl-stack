@@ -319,6 +319,8 @@ A chunk SHALL be saved and unloaded with the dropped items, experience orbs, fal
 - **WHEN** the records BDS 1.26.51 saved for items, orbs, ender pearls and arrows, stuck and in flight, are loaded and saved again
 - **THEN** every tag this server keeps has the value BDS gave it
 
+- **AND** the feet of the items and orbs that lay on the ground are at the height of the block under them
+
 #### Scenario: Stuck arrow
 - **WHEN** an arrow that stuck 1190 ticks ago unloads and loads again
 - **THEN** it still sticks, a player gets it back only if it was to be got back before, and it is gone after its 1200 ticks in all
@@ -625,6 +627,24 @@ A tick SHALL copy at most `autosave.saves_per_tick` chunks, except for a pass's 
 - **THEN** no tick copies more than 3 and the pass waits at 32 writes in flight
 
 Evidence: crates/unastar/src/server/autosave.rs (`Autosave::save_batch`, `Autosave::run_queued`, `MAX_WRITES_IN_FLIGHT`), crates/unastar/src/server/autosave/tests.rs (`a_tick_copies_no_more_than_the_budget`)
+
+### Requirement: A pass encodes a bounded number of actors a tick
+Next to its closing tick, a pass SHALL encode at most 256 actors a tick, or one chunk with more mobs than that. The records of items and orbs MUST stay encoded, so that later copies only write the numbers that change into them, and the ones without such a record MUST be encoded over several ticks before their chunk is copied, also before the closing tick. A pass MAY give that up after 400 ticks.
+
+#### Scenario: Pile of items
+- **WHEN** 1000 items that nobody saved yet lie in one chunk
+- **THEN** no tick of the pass encodes more than 256, and it stores all of them
+
+Evidence: crates/unastar/src/server/autosave.rs (`MAX_ENCODED`, `Autosave::save_batch`, `Autosave::close`), crates/unastar/src/entity/mob/persistence/loose/kept.rs, crates/unastar/src/entity/mob/persistence/loose/tests.rs (`a_kept_record_is_the_one_encoded_now`), crates/unastar/src/server/autosave/tests/loose.rs (`a_pile_of_items_is_saved_bit_by_bit_and_then_left_alone`)
+
+### Requirement: Items that lie there do not make a pass write
+A chunk SHALL NOT be written because its items and orbs got older, except in every tenth pass. Their ages MUST be as they are in the save before an unload, in a hold's pass and in the final save.
+
+#### Scenario: Pile left alone
+- **WHEN** items lie in a chunk where nothing else changes for ten passes
+- **THEN** the first and the tenth pass write it, and the ages stored are those of the last one
+
+Evidence: crates/unastar/src/server/autosave.rs (`PASSES_PER_AGE`), crates/unastar/src/entity/mob/persistence/loose/kept.rs (`Ages`), crates/unastar/src/server/autosave/tests/loose.rs (`a_pile_of_items_is_saved_bit_by_bit_and_then_left_alone`)
 
 ### Requirement: Autosaving a chunk loses no edit and no mob
 A chunk MUST NOT be written twice at once, and a change made after its copy was taken SHALL be written later in the pass or by a later one. A chunk whose stored mobs are not in the world yet MUST be written with them as they were stored. When a chunk is written without a mob that walked into another chunk whose stored list does not name it, that chunk MUST be written next.

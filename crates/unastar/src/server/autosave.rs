@@ -65,9 +65,11 @@ use uuid::Uuid;
 use crate::command::exec::SaveState;
 use crate::config::AutosaveConfig;
 use crate::entity::components::{PlayerUuid, Position};
+use crate::entity::mob::persistence::loose::kept::Ages;
 use crate::entity::mob::persistence::{
-    ChunkSnapshot, Exchanged, MobUniqueId, Unsaved, chunks_awaiting_mob_writes,
-    chunks_with_exchanges, home_chunk, note_exchanges, snapshot_chunks, unsaved_chunks,
+    ChunkSnapshot, Exchanged, MobUniqueId, Unsaved, actors_to_encode, chunks_awaiting_mob_writes,
+    chunks_with_exchanges, encode_ahead, home_chunk, note_exchanges, snapshot_in_passing,
+    unsaved_chunks,
 };
 use crate::server::game::player_record;
 use crate::server::game::roster::OnlineRoster;
@@ -102,6 +104,19 @@ const HOLD_WARNING_TICKS: u64 = 5 * 60 * TICKS_PER_SECOND;
 /// left meanwhile count as well.
 const MAX_WAITING_CHUNKS: usize = 4096;
 
+/// Actors a tick encodes for a pass at most, next to its closing tick. An actor
+/// takes a few microseconds, a mob more. A chunk with more items than that is
+/// encoded bit by bit before it is copied; one with more mobs has a tick for
+/// itself. Not measured, like the others.
+const MAX_ENCODED: usize = 256;
+/// Ticks a pass encodes ahead at most: whoever changes hundreds of items on
+/// every tick does not keep it from ending.
+const MAX_AHEAD: u32 = 400;
+/// One pass in so many has the ages of what lies on the ground as they are. In
+/// the others a chunk is not written because its items got older: after a crash
+/// they are that much younger.
+const PASSES_PER_AGE: u64 = 10;
+
 /// More chunks than this that wait to unload, or more players who left, do not
 /// wait for the next pass to be due. Not measured, like the others.
 const MANY_WAITING: usize = 256;
@@ -123,6 +138,8 @@ pub struct Autosave {
     held_for: u64,
     /// See [`MAX_WAITING_CHUNKS`].
     max_waiting: usize,
+    /// Passes begun so far.
+    passes: u64,
     pass: Option<Pass>,
     /// The provider was told to leave its files alone, and not yet that the
     /// hold is over ([`Self::release_files`]).
@@ -151,6 +168,10 @@ struct Pass {
     stage: Stage,
     /// See [`MAX_CATCH_UPS`].
     catch_ups: u32,
+    /// Ticks spent on [`encode_ahead`].
+    ahead: u32,
+    /// See [`PASSES_PER_AGE`].
+    ages: Ages,
     /// Started for a `/save hold`, so it covers every change before the hold.
     hold: bool,
     saved: usize,
@@ -332,6 +353,7 @@ impl Autosave {
             state: SaveState::Running,
             held_for: 0,
             max_waiting: MAX_WAITING_CHUNKS,
+            passes: 0,
             pass: None,
             files_held: false,
             untouched: VecDeque::new(),
@@ -459,11 +481,17 @@ impl Autosave {
         }
         queue.extend(by_itself);
         queue.extend(with_actors);
+        self.passes += 1;
+        // A backup is made of what a hold leaves.
+        let hold = self.state == SaveState::Saving;
+        let fresh = hold || self.passes.is_multiple_of(PASSES_PER_AGE);
         self.pass = Some(Pass {
             queue,
             stage: Stage::Chunks,
             catch_ups: 0,
-            hold: self.state == SaveState::Saving,
+            ahead: 0,
+            ages: if fresh { Ages::Fresh } else { Ages::Kept },
+            hold,
             saved: 0,
             failed: 0,
         });
@@ -532,6 +560,11 @@ impl Autosave {
             );
             changed.truncate(MAX_CLOSING_CHUNKS);
         }
+        // Thousands of new items are not encoded in this tick either.
+        if pass.ahead < MAX_AHEAD && encode_ahead(world, &changed, MAX_ENCODED) == MAX_ENCODED {
+            pass.ahead += 1;
+            return;
+        }
         pass.stage = Stage::Closed;
         self.save_players(world);
         // No write is in flight, so none of these chunks has to wait. One a
@@ -571,6 +604,31 @@ impl Autosave {
             }
         }
         queue.extend(busy);
+        // As many of them as a tick may encode, the first in any case.
+        let (mut within, mut to_encode) = (0, 0);
+        for actors in actors_to_encode(world, &chunks) {
+            if within > 0 && to_encode + actors > MAX_ENCODED {
+                break;
+            }
+            within += 1;
+            to_encode += actors;
+        }
+        for chunk in chunks.split_off(within).into_iter().rev() {
+            queue.push_front(chunk);
+        }
+        let ahead = self.pass.as_ref().map_or(0, |pass| pass.ahead);
+        if to_encode > MAX_ENCODED
+            && ahead < MAX_AHEAD
+            && encode_ahead(world, &chunks, MAX_ENCODED) == MAX_ENCODED
+        {
+            for chunk in chunks.into_iter().rev() {
+                queue.push_front(chunk);
+            }
+            if let Some(pass) = &mut self.pass {
+                pass.ahead += 1;
+            }
+            return;
+        }
         let next = self.save_chunks(world, &chunks);
         queue.retain(|chunk| !next.contains(chunk));
         for chunk in next {
@@ -638,7 +696,8 @@ impl Autosave {
         if chunks.is_empty() {
             return Vec::new();
         }
-        let snapshots = snapshot_chunks(world, chunks, false);
+        let ages = self.pass.as_ref().map_or(Ages::Fresh, |pass| pass.ages);
+        let snapshots = snapshot_in_passing(world, chunks, ages);
         let next = crossed_into(world, &snapshots);
         for ChunkSnapshot {
             chunk,

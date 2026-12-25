@@ -1682,7 +1682,7 @@ saved opens with its settings, and BDS opens one unastar saved
 Dropped items, experience orbs, falling blocks and projectiles in flight or stuck are saved with their
 chunk too (`src/entity/mob/persistence/loose.rs` lists the tags and which are unastar's own). Items,
 orbs, arrows and pearls load from the records BDS 1.26.51 saves. Their time counts only while the
-chunk is loaded. Not saved: fishing hooks, and area effect clouds. A record that can't be read stays in
+chunk is loaded. After a crash an item can be younger than it was: its age is not saved by every pass. Not saved: fishing hooks, and area effect clouds. A record that can't be read stays in
 storage as it is, and at most 128 actors of a chunk come into the world per tick.
 
 Mobs are saved as Bedrock actor records with their chunk (`src/entity/mob/persistence`); the zombie
