@@ -2,11 +2,29 @@
 
 use std::time::{Duration, Instant};
 
+use bevy_ecs::prelude::World;
 use glam::IVec3;
 
 use super::GameServer;
+use super::types::{BlockRegistryResource, ItemRegistryResource};
+use crate::entity::EntityRandom;
 use crate::entity::systems::BlockSource;
+use crate::registry::{BlockRegistry, ItemRegistry};
 use crate::world::rules::WorldTime;
+
+/// A world with the vanilla registries, in which blocks can roll their drops
+/// from `seed`.
+pub(crate) fn drops_world(seed: u64) -> World {
+    let mut items = ItemRegistry::new();
+    items.load_vanilla();
+    let mut world = World::new();
+    world.insert_resource(ItemRegistryResource(items.into()));
+    world.insert_resource(BlockRegistryResource(
+        BlockRegistry::vanilla().clone().into(),
+    ));
+    world.insert_resource(EntityRandom::seeded(seed));
+    world
+}
 
 /// Far longer than a column takes to load, on a busy machine too.
 const LOAD_DEADLINE: Duration = Duration::from_secs(30);
