@@ -15,10 +15,10 @@
 //! only in a slime chunk (`super::slime_chunk`), below
 //! `SLIME_CHUNK_MAX_FEET_Y`; its swamp-surface spawning is not modelled.
 //!
-//! Raw brightness is [`crate::world::clock::sky_brightness`]. Block light
-//! is not modelled, so the monster's block-light test always passes. The
-//! server has no weather (see `world::clock`), so the monster's rain
-//! recompute (the sky darkened by 10 while it rains) never applies. The
+//! Raw brightness is [`crate::world::light::brightness`]: the brighter of the
+//! darkened sky light and the block light. The server has no weather (see
+//! `world::clock`), so the monster's rain recompute (the sky darkened by 10
+//! while it rains) never applies. The
 //! spawn check refuses magma ground before it reads the walk-target value,
 //! so only [`walk_target_value`] (goals ranking blocks, such as
 //! `behavior.flee_sun`) reaches the class rules' magma value (-0.5 above
@@ -39,7 +39,7 @@ use crate::entity::mob::constants::{
 use crate::entity::mob::native::SpawnClass;
 use crate::entity::systems::physics::BlockSource;
 use crate::registry::BlockRegistry;
-use crate::world::clock::sky_brightness;
+use crate::world::light::{block_light, brightness};
 
 /// The blocks the native spawn checks test, resolved against the block
 /// registry once.
@@ -87,8 +87,10 @@ impl NativeSpawnBlocks {
         {
             return false;
         }
-        let raw = sky_brightness(world, feet);
-        if class == SpawnClass::Monster && raw >= MONSTER_SPAWN_BRIGHTNESS_LIMIT {
+        let raw = brightness(world, feet);
+        if class == SpawnClass::Monster
+            && (raw >= MONSTER_SPAWN_BRIGHTNESS_LIMIT || block_light(world, feet) > 0)
+        {
             return false;
         }
         self.walk_target(class, ground, raw) >= 0.0
@@ -126,7 +128,7 @@ pub fn walk_target_value(world: &World, class: SpawnClass, fire_immune: bool, po
         class,
         is("minecraft:grass_block"),
         !fire_immune && is(MAGMA_BLOCK),
-        sky_brightness(world, pos),
+        brightness(world, pos),
     )
 }
 

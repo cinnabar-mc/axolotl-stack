@@ -303,7 +303,7 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 **crops_growing**
 
 - `minecraft:amethyst_cluster`, `minecraft:large_amethyst_bud`, `minecraft:medium_amethyst_bud`, `minecraft:small_amethyst_bud`: no growth from budding amethyst
-- `minecraft:beetroot`, `minecraft:carrots`, `minecraft:potatoes`, `minecraft:wheat`: growth ignores light (unastar has no block light); bone meal follows public references, not a BDS measurement
+- `minecraft:beetroot`, `minecraft:carrots`, `minecraft:potatoes`, `minecraft:wheat`: bone meal follows public references, not a BDS measurement; sky light does not spread sideways, so under a solid roof with open sides it needs a torch, where BDS lights it from the sides
 - `minecraft:bamboo`, `minecraft:nether_wart`, `minecraft:weeping_vines`: no growth
 - `minecraft:cave_vines_body_with_berries`, `minecraft:cave_vines_head_with_berries`: glow berries cannot be picked; no growth
 - `minecraft:chorus_flower`, `minecraft:twisting_vines`: no growth; no support check (stays when the block holding it is removed)
@@ -395,6 +395,13 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 - `minecraft:border_block`: does not stop players or mobs crossing it; connection states not written to the world
 - `minecraft:jigsaw`: no jigsaw menu or block actor
 - `minecraft:unknown`: unrecognised saved blocks are not kept as this block
+
+### Blocks provisional values
+
+Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it and clears the way to `verified`.
+
+- grows only with a light of 9 at its own block: the brighter of the undarkened sky light and the block light: `minecraft:beetroot`, `minecraft:carrots`, `minecraft:potatoes`, `minecraft:wheat`
+- spreads only with a light of 9 above it: the brighter of the undarkened sky light and the block light: `minecraft:grass_block`
 
 ## Items
 
@@ -738,7 +745,7 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 
 **mobs**
 
-- `mobs.natural_spawning`: caps, herds, brightness and despawning work for implemented mobs; rules with delay_filter, mob_event_filter, player_in_village_filter, spawn_event, is_experimental or non-tag biome filters never spawn; no weather (adjust_for_weather), sky light only (no block light); block identities resolved by name string
+- `mobs.natural_spawning`: caps, herds, brightness and despawning work for implemented mobs; rules with delay_filter, mob_event_filter, player_in_village_filter, spawn_event, is_experimental or non-tag biome filters never spawn; no weather (adjust_for_weather); block identities resolved by name string; sky light does not spread sideways, so covered ground with open sides is dark by day and monsters spawn there
 - `mobs.pathfinding`: ground navigation with diagonals, doors, jumps and drops; no swimming, flying, hovering or climbing navigation; block identities resolved by name string
 - missing: `mobs.end_fight`, `mobs.game_events`, `mobs.leads`, `mobs.patrols_and_phantoms`, `mobs.raids`, `mobs.riding`, `mobs.villages`, `mobs.wither_summoning`
 
@@ -777,5 +784,11 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 
 Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it and clears the way to `verified`.
 
+- a block and the liquid in its cell give off and dampen light by the larger of their two values: `world.lighting`
+- a chunk that is not loaded gives no light: light that came from it or through it goes when it unloads: `world.lighting`
+- a monster needs a brightness below 8 and no block light at its feet (confirmed on the 26.30 game build, not re-checked on 1.26.51): `mobs.natural_spawning`
 - a sleeping player is hit as the 0.2-block box its viewers are sent, lying on the mattress: `world.explosions`
+- an emitter that lets no light in (glowstone, lava) is as bright inside as it emits: `world.lighting`
+- crops grow at a light of 9 at their block and grass spreads at 9 above it, both counting the undarkened sky (BDS's fields were measured under the open sky only): `world.random_ticks`
+- light entering a cell loses the cell's dampening, at least 1: `world.lighting`
 

@@ -449,6 +449,8 @@ impl GameServer {
         ecs.world_mut()
             .insert_resource(ChunkLoadConfig::from_server_config(&config));
         ecs.world_mut().init_resource::<ColumnLoads>();
+        ecs.world_mut()
+            .init_resource::<crate::world::light::WorldLight>();
         ecs.world_mut().init_resource::<StreamStats>();
         ecs.world_mut().init_resource::<ChunkTickingState>();
         ecs.world_mut()
@@ -909,6 +911,8 @@ impl GameServer {
         );
         ecs.schedule_mut()
             .add_systems(cleanup_despawned_entities.in_set(CleanupSet));
+        ecs.schedule_mut()
+            .add_systems(crate::world::light::forget_unloaded_columns.in_set(CleanupSet));
 
         ecs.world_mut().insert_resource(
             books::BookItems::resolve(&items).expect("vanilla book and quill and written book"),

@@ -223,9 +223,9 @@ impl MobFacts<'_> {
     }
 
     /// `is_brightness`: the overworld brightness ramp at the light of the
-    /// feet block (sky light after the time of day darkened it; block
-    /// light is not modelled), as the spider's day and night sensors read
-    /// it.
+    /// feet block (sky light after the time of day darkened it; the block
+    /// light of `world::light` is not read yet: no capture has a light
+    /// source), as the spider's day and night sensors read it.
     fn brightness(&self, entity: Entity) -> Option<f32> {
         let feet = self.feet(entity)?.floor().as_ivec3();
         let light = crate::world::clock::sky_brightness(self.world, feet);

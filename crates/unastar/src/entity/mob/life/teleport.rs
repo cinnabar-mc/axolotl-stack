@@ -149,7 +149,8 @@ fn chase(world: &mut World, mob: Entity, config: &TeleportConfig) {
 }
 
 /// The light roll applies at the feet block's brightness of at least
-/// [`TELEPORT_LIGHT_BRIGHTNESS`] (sky light only: block light is not modelled).
+/// [`TELEPORT_LIGHT_BRIGHTNESS`] (sky light only: no capture has a block
+/// light source).
 fn in_light(world: &World, mob: Entity) -> bool {
     world.get::<Position>(mob).is_some_and(|feet| {
         crate::world::clock::sky_brightness(world, feet.0.floor().as_ivec3())
