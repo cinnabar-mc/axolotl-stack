@@ -8,6 +8,7 @@ use crate::ecs::events::{EventBuffer, ServerEvent};
 use crate::entity::components::{
     ArmourInventory, ContainerWindows, HeldSlot, Hunger, MainInventory, OffhandSlot, ScreenKind,
 };
+use crate::entity::mob::constants::HURT_TICKS;
 use crate::item::ItemStack;
 use crate::item::test_support::stack;
 use crate::server::game::appearance::equipment::MAX_SHOWN_USER_DATA;
@@ -1622,6 +1623,8 @@ fn a_visitors_splash_potion_reaches_nobody_else() {
         *h.world()
             .get_mut::<crate::entity::components::Rotation>(player)
             .unwrap() = crate::entity::components::Rotation::new(0.0, 90.0);
+        // The last potion's hurt no longer shields anyone from this one's.
+        h.ticks(HURT_TICKS as usize);
         for of in [player, viewer.entity] {
             h.world().get_mut::<Health>(of).unwrap().current = 20.0;
         }
