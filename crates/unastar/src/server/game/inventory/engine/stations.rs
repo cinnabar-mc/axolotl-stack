@@ -286,9 +286,12 @@ impl Request<'_, '_> {
         Ok(())
     }
 
-    /// A station's output is lost unless the request puts all of it somewhere.
-    pub(super) fn station_output_left(&self) -> bool {
-        self.station_use.is_some()
+    /// What a grid, a station or a trader made is lost unless the request puts
+    /// all of it somewhere, however it was paid for. Only a creative player's
+    /// pick costs nothing.
+    pub(super) fn output_left(&self) -> bool {
+        self.crafted
+            && !self.picked
             && !self
                 .staging
                 .get(self.stores, (Store::Ui, CREATED_OUTPUT_SLOT))

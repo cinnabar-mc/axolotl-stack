@@ -1,5 +1,6 @@
 //! Compiling `minecraft:projectile` into [`ProjectileRules`].
 
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use bevy_ecs::prelude::*;
@@ -235,6 +236,16 @@ pub fn register_component_kinds(
     })
 }
 
+/// A name as the packs write it, with the `minecraft:` it may leave out (the
+/// wind charges' `ignored_entities` do).
+fn namespaced(name: &str) -> Cow<'_, str> {
+    if name.contains(':') {
+        Cow::Borrowed(name)
+    } else {
+        Cow::Owned(format!("minecraft:{name}"))
+    }
+}
+
 fn reject(unsupported: bool, what: &'static str) -> Result<(), ProjectileError> {
     if unsupported {
         Err(ProjectileError::Unsupported(what))
@@ -266,7 +277,8 @@ fn compile(b: body::Projectile, items: &ItemRegistry) -> Result<ProjectileRules,
         .ignored_entities
         .iter()
         .map(|name| {
-            ActorType::from_name(name).ok_or_else(|| ProjectileError::ActorType(name.clone()))
+            ActorType::from_name(&namespaced(name))
+                .ok_or_else(|| ProjectileError::ActorType(name.clone()))
         })
         .collect::<Result<Box<[_]>, _>>()?;
     let offset = match b.offset {
@@ -403,15 +415,7 @@ fn compile_impact(
         last_hurt_requires_damage: b.set_last_hurt_requires_damage,
         power_multiplier: b.power_multiplier,
         ceil_pre_critical: b.ceil_pre_critical_damage,
-        filter: (!b.filter.is_empty()).then(|| {
-            let name = b.filter.as_str();
-            let name = if name.contains(':') {
-                name.to_owned()
-            } else {
-                format!("minecraft:{name}")
-            };
-            Arc::from(name.as_str())
-        }),
+        filter: (!b.filter.is_empty()).then(|| Arc::from(&*namespaced(&b.filter))),
     })
 }
 
@@ -475,14 +479,10 @@ fn compile_particle(
         .unwrap_or_default()
         .iter()
         .map(|(name, filter)| {
-            let identifier = if name.contains(':') {
-                name.clone()
-            } else {
-                format!("minecraft:{name}")
-            };
+            let identifier = namespaced(name);
             let item = items
                 .get_by_name(&identifier)
-                .ok_or_else(|| ProjectileError::Item(identifier.clone()))?;
+                .ok_or_else(|| ProjectileError::Item(identifier.to_string()))?;
             let filter = parse_filter(filter)?;
             Ok::<_, ProjectileError>((item.network_id(), filter))
         })

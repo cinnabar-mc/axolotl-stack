@@ -543,7 +543,14 @@ mod tests {
     #[test]
     fn a_drawn_bow_shoots_an_arrow_that_hurts_a_cow() {
         let mut r = range(&[("minecraft:bow", 1), ("minecraft:arrow", 8)]);
+        // At the middle of a cow that stands still: level, the arrow passes
+        // just over its back.
+        let player = r.player;
+        r.world().get_mut::<Rotation>(player).unwrap().pitch = 6.0;
         let cow = r.cow(DVec3::new(4.5, 64.0, 9.5));
+        r.world()
+            .entity_mut(cow)
+            .remove::<crate::entity::mob::ai::MobBrain>();
         r.ticks(1);
         r.send(UseRequest::UseAir);
         r.ticks(24);
