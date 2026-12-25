@@ -353,7 +353,8 @@ enters it and sleeps while it has no player, no chunk and no ticking area. With 
 runs that one dimension, as before; any other number is refused.
 
 `[world.nether]` and `[world.the_end]` switch a dimension off (`enabled = false`) or give it a `generator` and `bounds` of
-its own. Without them the two match the Overworld: Java-style terrain has the Java-style Nether and End of its seed, and the
+its own. Without them the two match the Overworld: Java-style terrain has the Java-style Nether and End of its seed,
+Bedrock-style terrain the Bedrock-style ones, and the
 Nether's bounds are an eighth of the Overworld's.
 
 Players change dimension with `/tp` to an actor there or `/execute in nether run tp`, and come back to the Overworld when they
@@ -386,6 +387,10 @@ over soul sand hold it up, so stasis chambers work.
 
 ## World Generation
 
+A world keeps the generators it began with (`src/world/made_by.rs`, decision 0154): its record `unastar_generators` names one for
+each dimension, with a version and a seed, and counts before the config, which chooses for new worlds. A world BDS made gets the
+Bedrock-style ones in a build that has them; one from before the record keeps the Java-style Nether and End.
+
 `[world.generator]` selects the generator; new configs default to Java-style terrain:
 
 | `kind` | Terrain | Spawn without a configured location |
@@ -394,9 +399,9 @@ over soul sand hold it up, so stasis chambers work.
 | `super_flat` | BDS's flat world: bedrock at y -64, two dirt, grass at -61, plains, nothing built | on the ground at 0, -60, 0 |
 | `void_spawn_platform` | stone platform of `platform_radius_chunks` | template spawn |
 
-A flat world that was saved with its bedrock at y 0, where unastar once put it, goes on at that
-height (`server/flat_height.rs`): the start looks at its saved chunks, and its level.dat then says so
-with 64 layers of air below the others. A flat Nether or End has its bedrock at 0, their lowest block.
+A flat world from when unastar had its bedrock at y 0 goes on at that height: the world's record of its
+generators has it as version 1 of the flat one (`world/made_by.rs`). A flat Nether or End has its bedrock
+at 0, their lowest block.
 
 The default spawn rule keeps returning players at their saved position and otherwise
 uses the generator's spawn; set `location` (with `always_at_location = true`) to pin it.
@@ -2073,7 +2078,11 @@ seed = 12345
 Startup rejects this configuration if `bedrock-worldgen` was not compiled in.
 
 A Bedrock-style world saved before 2026-12-25 keeps its chunks, and new ones beside them differ in snow, icebergs, badlands
-pillars, camps and two biomes (`sulfur_caves`, `dappled_forest`); with a seed below 0 or over 32 bits also in caves and features.
+pillars, camps and two biomes (`sulfur_caves`, `dappled_forest`).
+
+The Nether and the End are Bedrock-style too: BDS's own terrain, biomes, chorus and end cities block for block, its fortresses and
+bastions where it has them, with their mobs. How bastions join their pieces, where caves and ore veins lie and the End's gateways
+are not BDS's. `/locate structure` answers there as BDS did all 548 times it was asked.
 
 Both editions use the same `Generator`/`ChunkPipeline` and bounded generation pool.
 Native Java retains chronological source-world decoration; Bedrock retains

@@ -15,8 +15,8 @@
 //! | `TheEnd` | `data`: `DragonFight` ([`StoredEnd`]) and `LimboEntities` |
 //!
 //! `unastar_raids` (`entity::mob::raid::record`), `unastar_schedule`
-//! (`command::exec::function::saved`) and `unastar_lodestones`
-//! (`server::game::lodestone`) are ours.
+//! (`command::exec::function::saved`), `unastar_lodestones`
+//! (`server::game::lodestone`) and `unastar_generators` (`world::made_by`) are ours.
 //!
 //! Decoders accept exactly the fields BDS writes and fail on anything else:
 //! a record unastar does not understand is left alone, never rewritten.
@@ -36,6 +36,10 @@ pub const RAIDS_END_KEY: &[u8] = b"unastar_raids_the_end";
 pub const SCHEDULE_KEY: &[u8] = b"unastar_schedule";
 /// Ours: where the numbered lodestones are (`server::game::lodestone`).
 pub const LODESTONES_KEY: &[u8] = b"unastar_lodestones";
+/// Ours: which generator makes each dimension (`world::made_by`).
+pub const GENERATORS_KEY: &[u8] = b"unastar_generators";
+/// Kept by BDS in every world it saves, never read or written here: who made it.
+pub const BIOMES_OF_BDS_KEY: &[u8] = b"BiomeData";
 pub const TICKING_AREA_PREFIX: &[u8] = b"tickingarea_";
 pub const STRUCTURE_PREFIX: &[u8] = b"structuretemplate_";
 
@@ -45,7 +49,7 @@ pub const TRADER_KEY: &[u8] = b"schedulerWT";
 pub const VILLAGE_PREFIX: &[u8] = b"VILLAGE_";
 
 /// Keys of the single records unastar reads and writes.
-pub const SINGLE_KEYS: [&[u8]; 11] = [
+pub const SINGLE_KEYS: [&[u8]; 12] = [
     TRADER_KEY,
     SCOREBOARD_KEY,
     MOB_EVENTS_KEY,
@@ -57,6 +61,7 @@ pub const SINGLE_KEYS: [&[u8]; 11] = [
     RAIDS_END_KEY,
     SCHEDULE_KEY,
     LODESTONES_KEY,
+    GENERATORS_KEY,
 ];
 /// Key prefixes of the record families unastar reads and writes.
 pub const PREFIXES: [&[u8]; 3] = [TICKING_AREA_PREFIX, STRUCTURE_PREFIX, VILLAGE_PREFIX];

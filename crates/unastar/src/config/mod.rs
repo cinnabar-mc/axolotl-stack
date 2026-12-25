@@ -250,10 +250,9 @@ impl UnastarConfig {
                 check_bounds(&format!("{name}.bounds"), bounds)?;
             }
             match other.generator {
+                #[cfg(not(feature = "bedrock-worldgen"))]
                 Some(WorldGenerator::Bedrock { .. }) => {
-                    return Err(format!(
-                        "`{name}.generator`: the Bedrock-style generator makes only the Overworld yet"
-                    ));
+                    return Err(crate::world::BEDROCK_BUILD_REQUIREMENT.to_owned());
                 }
                 Some(WorldGenerator::Java { .. }) => {
                     check_java_templates(&format!("{name}.generator"))?;

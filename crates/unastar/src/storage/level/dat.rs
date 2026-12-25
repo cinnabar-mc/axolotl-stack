@@ -137,48 +137,6 @@ impl LevelDat {
         })
     }
 
-    /// The layers of a flat world from its lowest block upwards, as
-    /// `FlatWorldLayers` names them: a block and how many layers of it. `None`
-    /// without a record that can be read.
-    pub fn flat_layers(&self) -> Option<Vec<(String, u32)>> {
-        #[derive(serde::Deserialize)]
-        struct Layers {
-            block_layers: Vec<Layer>,
-        }
-        #[derive(serde::Deserialize)]
-        struct Layer {
-            block_name: String,
-            count: u32,
-        }
-        let Some(Tag::String(text)) = self.root.get("FlatWorldLayers") else {
-            return None;
-        };
-        let layers: Layers = serde_json::from_str(text).ok()?;
-        let layers = layers.block_layers.into_iter();
-        Some(layers.map(|l| (l.block_name, l.count)).collect())
-    }
-
-    /// Whether the layers begin with air up to y 0
-    /// ([`Self::raise_flat_layers`]).
-    pub fn has_raised_flat_layers(&self) -> bool {
-        self.flat_layers().is_some_and(|layers| {
-            layers
-                .first()
-                .is_some_and(|(block, count)| block == "minecraft:air" && *count == RAISED_BY)
-        })
-    }
-
-    /// Puts air below the layers of BDS's default flat world, so that they lie
-    /// from y 0, where unastar once made them. Other layers stay as they are.
-    pub fn raise_flat_layers(&mut self) {
-        let default = Tag::String(FLAT_WORLD_LAYERS.into());
-        if self.root.get("FlatWorldLayers") == Some(&default) {
-            let air = format!("[{{\"block_name\":\"minecraft:air\",\"count\":{RAISED_BY}}},");
-            let raised = FLAT_WORLD_LAYERS.replacen('[', &air, 1);
-            self.set("FlatWorldLayers", Tag::String(raised));
-        }
-    }
-
     pub fn set(&mut self, name: &str, tag: Tag) {
         self.root.insert(name.to_owned(), tag);
     }
@@ -222,9 +180,6 @@ pub struct NewWorld {
     pub game_type: i32,
     /// `Difficulty`: 0 peaceful to 3 hard.
     pub difficulty: i32,
-    /// Whether it is a flat world with its floor at y 0
-    /// ([`LevelDat::raise_flat_layers`]).
-    pub raised: bool,
 }
 
 fn compound(fields: &[(&str, Tag)]) -> Tag {
@@ -391,9 +346,6 @@ fn fresh_fields() -> Vec<(&'static str, Tag)> {
     ]
 }
 
-/// From the lowest block of a world to y 0.
-const RAISED_BY: u32 = 64;
-
 /// `FlatWorldLayers` of BDS's default flat world (one bedrock, two dirt and
 /// one grass block layer), as its first start writes it.
 const FLAT_WORLD_LAYERS: &str = "{\"biome_id\":1,\"block_layers\":[{\"block_name\":\"minecraft:bedrock\",\"count\":1},{\"block_name\":\"minecraft:dirt\",\"count\":2},{\"block_name\":\"minecraft:grass_block\",\"count\":1}],\"encoding_version\":6,\"structure_options\":null,\"world_version\":\"version.post_1_18\"}\n";
@@ -410,7 +362,6 @@ mod tests {
             generator: 1,
             game_type: 0,
             difficulty: 2,
-            raised: false,
         });
         let bytes = dat.write();
         assert_eq!(&bytes[0..4], &10i32.to_le_bytes());
@@ -433,37 +384,6 @@ mod tests {
     }
 
     #[test]
-    fn raised_layers_are_the_same_ones_on_64_blocks_of_air() {
-        let mut dat = LevelDat::fresh(&NewWorld {
-            level_name: "w".into(),
-            seed: 0,
-            generator: 2,
-            game_type: 1,
-            difficulty: 1,
-            raised: true,
-        });
-        let layers = dat.flat_layers().unwrap();
-        assert_eq!(layers.len(), 3);
-        assert!(!dat.has_raised_flat_layers());
-        dat.raise_flat_layers();
-        assert!(dat.has_raised_flat_layers());
-        let raised = dat.flat_layers().unwrap();
-        assert_eq!(raised[0], ("minecraft:air".to_owned(), 64));
-        assert_eq!(raised[1..], layers);
-        // Once is enough, and what somebody chose stays.
-        let once = dat.clone();
-        dat.raise_flat_layers();
-        assert_eq!(dat, once);
-        let own = "{\"block_layers\":[{\"block_name\":\"minecraft:sand\",\"count\":9}]}";
-        dat.set("FlatWorldLayers", Tag::String(own.into()));
-        dat.raise_flat_layers();
-        assert_eq!(
-            dat.flat_layers(),
-            Some(vec![("minecraft:sand".to_owned(), 9)])
-        );
-    }
-
-    #[test]
     fn typed_fields_reject_other_types() {
         let mut dat = LevelDat::fresh(&NewWorld {
             level_name: "w".into(),
@@ -471,7 +391,6 @@ mod tests {
             generator: 2,
             game_type: 1,
             difficulty: 1,
-            raised: false,
         });
         assert_eq!(dat.long("Time"), Ok(Some(0)));
         assert_eq!(dat.int("SpawnY"), Ok(Some(UNSET_SPAWN_Y)));

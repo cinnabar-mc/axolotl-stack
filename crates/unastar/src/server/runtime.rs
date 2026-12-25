@@ -87,9 +87,10 @@ impl UnastarServer {
                     world_db_path.display()
                 )
             })?;
-        crate::server::flat_height::settle(&mut config.world, &level_files, &*provider)
+        // Which generators the world has is settled before anything asks for its terrain.
+        crate::world::made_by::settle(&mut config.world, &level_files, &*level_records)
             .await
-            .map_err(|e| format!("cannot tell the height of the flat world: {e}"))?;
+            .map_err(|e| format!("cannot load the world's level data: {e}"))?;
         let config = Arc::new(config);
 
         // The packs of the world: read once, before anything else knows its data.

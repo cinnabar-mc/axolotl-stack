@@ -6,7 +6,7 @@ use std::io;
 use uuid::Uuid;
 
 use crate::server::game::client_packets::screens::ScreenOptions;
-use crate::world::{Chunk, ChunkPos, WorldBounds};
+use crate::world::{Chunk, ChunkPos};
 
 /// Result type for storage operations.
 pub type StorageResult<T> = Result<T, StorageError>;
@@ -73,19 +73,6 @@ pub trait WorldProvider: Send + Sync + 'static {
     ///
     /// Returns `Ok(None)` if the chunk doesn't exist (needs generation).
     async fn load_column(&self, pos: ChunkPos, dim: i32) -> StorageResult<Option<ChunkColumn>>;
-
-    /// The places of stored columns of `dim` within `bounds`, `most` of them at
-    /// the most, whichever are found first: to see how a world was made. It may
-    /// look through the whole storage, so it is for the start of a server only.
-    async fn some_columns(
-        &self,
-        dim: i32,
-        bounds: WorldBounds,
-        most: usize,
-    ) -> StorageResult<Vec<ChunkPos>> {
-        let _ = (dim, bounds, most);
-        Ok(Vec::new())
-    }
 
     /// Save a chunk column to storage.
     async fn save_column(&self, pos: ChunkPos, dim: i32, col: &ChunkColumn) -> StorageResult<()>;

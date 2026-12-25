@@ -11,6 +11,7 @@ pub(crate) mod java_states;
 pub mod known_structures;
 pub mod level_data;
 pub mod light;
+pub mod made_by;
 pub mod regional_difficulty;
 pub mod rules;
 pub mod scoreboard;
@@ -142,9 +143,8 @@ pub enum WorldGenerator {
     /// at -60.
     #[serde(deserialize_with = "crate::config::deserialize_empty_variant")]
     SuperFlat,
-    /// The same from Y=0, where unastar had it before. No config names it: a
-    /// saved flat world that has its floor there gets it at the start
-    /// (`server::flat_height`).
+    /// The first version of it, from Y=0. No config names it: a world made with it
+    /// keeps it ([`made_by`]).
     #[serde(skip)]
     RaisedFlat,
     /// A 3x3 (or larger) stone platform in an otherwise-void world.
@@ -158,6 +158,10 @@ pub enum WorldGenerator {
     Bedrock {
         #[serde(default = "default_seed")]
         seed: i64,
+        /// Not in the config: the world says which version it began with
+        /// ([`made_by`]).
+        #[serde(skip, default = "made_by::newest_bedrock")]
+        version: u32,
     },
 }
 
@@ -168,6 +172,14 @@ const fn default_seed() -> i64 {
 }
 
 impl WorldGenerator {
+    /// The Bedrock-style generator as it is now.
+    pub const fn bedrock(seed: i64) -> Self {
+        Self::Bedrock {
+            seed,
+            version: made_by::BEDROCK_VERSION,
+        }
+    }
+
     /// Instantiate the generator this config selects.
     pub fn build(&self) -> std::sync::Arc<dyn generator::Generator> {
         match *self {
@@ -179,14 +191,16 @@ impl WorldGenerator {
                 platform_radius_chunks,
             }),
             Self::Java { seed } => std::sync::Arc::new(generator::JavaGenerator::new(seed)),
-            Self::Bedrock { seed } => {
+            Self::Bedrock { seed, version } => {
                 #[cfg(feature = "bedrock-worldgen")]
                 {
-                    std::sync::Arc::new(generator::bedrock::BedrockGenerator::new(seed))
+                    std::sync::Arc::new(generator::bedrock::BedrockGenerator::of_version(
+                        seed, version,
+                    ))
                 }
                 #[cfg(not(feature = "bedrock-worldgen"))]
                 {
-                    let _ = seed;
+                    let _ = (seed, version);
                     panic!("{BEDROCK_BUILD_REQUIREMENT}")
                 }
             }
@@ -198,13 +212,12 @@ impl WorldGenerator {
     ///
     /// A flat world of BDS 1.26.51 has the Nether of a default world with its
     /// seed (`docs/research/dimensions-bds-1.26.51.md`, Q17); a flat world here
-    /// has no seed, so it gets that of seed 0. The Bedrock-style generator has
-    /// no Nether and End yet.
+    /// has no seed, so it gets that of seed 0. The Bedrock-style ones are BDS's own;
+    /// a world from before them keeps the Java-style ones ([`made_by`]).
     pub fn of_the_others(self) -> Self {
         match self {
             Self::SuperFlat | Self::RaisedFlat => Self::Java { seed: 0 },
-            Self::Bedrock { seed } => Self::Java { seed },
-            Self::VoidSpawnPlatform { .. } | Self::Java { .. } => self,
+            Self::VoidSpawnPlatform { .. } | Self::Java { .. } | Self::Bedrock { .. } => self,
         }
     }
 
@@ -212,16 +225,16 @@ impl WorldGenerator {
     /// Overworld. Without the structure templates, which come from the Java
     /// server jar, their terrain has no structures. A flat one lies on the
     /// lowest blocks of these two, at 0.
-    ///
-    /// The Bedrock-style seed gets Java-style terrain too, until the
-    /// Bedrock-style Nether and End are verified (#198). Then it gets its own
-    /// arm here, `generator::bedrock::for_dimension(seed, dimension.into())`,
-    /// [`Self::of_the_others`] keeps it, and the config allows it.
     pub fn build_in(&self, dimension: Dimension) -> std::sync::Arc<dyn generator::Generator> {
-        let seed = match *self {
-            Self::Java { seed } | Self::Bedrock { seed } => seed,
-            Self::SuperFlat => return Self::RaisedFlat.build(),
-            Self::RaisedFlat | Self::VoidSpawnPlatform { .. } => return self.build(),
+        #[cfg(feature = "bedrock-worldgen")]
+        if let Self::Bedrock { seed, .. } = *self {
+            return generator::bedrock::for_dimension(seed, dimension.into());
+        }
+        if *self == Self::SuperFlat {
+            return Self::RaisedFlat.build();
+        }
+        let Self::Java { seed } = *self else {
+            return self.build();
         };
         let options = generator::JavaGenerationOptions {
             dimension: dimension.into(),
