@@ -221,7 +221,8 @@ DOORS_METHOD = (
     'panel on the west side, x 3 to 3.1875), placed by `/setblock` with both halves alike and then clicked by the '
     'player or not, `testforblock` confirming the stored `open_bit` of each half. `zombie`: it starts at x=6.5 and '
     'the survival player stands at x=0.5; `walk`: the player holds forward from x=5.5 to the west for 53 ticks. '
-    '`crossed`: the tick its feet were first west of x=3, null when they never were; `nearest`: its least x.'
+    '`crossed`: the tick its feet were first west of x=3 in the doorway (z 0 to 1), null when they never were; '
+    '`nearest`: its least x there. One zombie walked round the wall\'s end instead.'
 )
 
 
@@ -235,7 +236,8 @@ def doors(sweeps: list[Path]) -> None:
             body, name = row['key'].split('|')
             placed, clicked = HALVES[name.rsplit('-', 1)[0]]
             path = [(s['t'], s['mob' if body == 'zombie' else 'player']) for s in row['samples']]
-            xs = [(t, state['pos'][0]) for t, state in path if state]
+            # Through the doorway (z 0 to 1), not round the wall's end.
+            xs = [(t, state['pos'][0]) for t, state in path if state and 0 <= state['pos'][2] <= 1]
             rows.append({'body': body, 'lower_open': placed != clicked, 'upper_open': placed,
                          'crossed': next((t for t, x in xs if x < 3), None), 'nearest': round(min(x for _, x in xs), 3)})
     rows.sort(key=lambda row: json.dumps(row))
