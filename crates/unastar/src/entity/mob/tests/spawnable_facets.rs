@@ -81,6 +81,9 @@ const WITHER_SKULL_DANGEROUS: &str = "minecraft:wither_skull_dangerous";
 const DRAGON_FIREBALL: &str = "minecraft:dragon_fireball";
 const SPLASH_POTION: &str = "minecraft:splash_potion";
 const THROWN_TRIDENT: &str = "minecraft:thrown_trident";
+const SHULKER: &str = "minecraft:shulker";
+const SHULKER_BULLET: &str = "minecraft:shulker_bullet";
+const ENDER_CRYSTAL: &str = "minecraft:ender_crystal";
 const BREEZE: &str = "minecraft:breeze";
 const BREEZE_WIND_CHARGE: &str = "minecraft:breeze_wind_charge_projectile";
 
@@ -327,7 +330,7 @@ fn mobs_kept_in_lava_die_of_it() {
 /// BDS's fire-immune mobs ignore, and never catch fire.
 #[test]
 fn fire_immune_mobs_ignore_fire_and_never_burn() {
-    for identifier in [VEX, MAGMA_CUBE, BLAZE, GHAST] {
+    for identifier in [VEX, MAGMA_CUBE, BLAZE, GHAST, SHULKER] {
         let mut a = floor(103, Difficulty::Easy, GameMode::Creative);
         let mob = a.adult(identifier, GROUND);
         let world = a.world();
@@ -507,6 +510,7 @@ fn mobs_drop_their_loot_and_experience_when_killed_by_a_player() {
         (WOLF, None, &[], 1..=3),
         (CAT, None, &["minecraft:string"], 1..=3),
         (OCELOT, None, &[], 1..=3),
+        (SHULKER, None, &["minecraft:shulker_shell"], 5..=5),
     ];
     for (event, variant) in SIZES {
         // Only the smallest slime and the two larger magma cubes have loot.
@@ -626,7 +630,7 @@ fn a_burning_polar_bear_drops_cooked_fish() {
 fn hurt_mobs_turn_on_the_cow_that_hurt_them() {
     for identifier in [
         SKELETON, STRAY, BOGGED, PARCHED, DROWNED, VEX, POLAR_BEAR, IRON_GOLEM, BLAZE, GHAST, WOLF,
-        BREEZE,
+        BREEZE, SHULKER,
     ] {
         let mut a = floor(112, Difficulty::Normal, GameMode::Creative);
         let mob = a.adult(identifier, GROUND);
@@ -1021,7 +1025,7 @@ fn a_polar_bear_strolls_at_its_authored_speed() {
 /// its head, not its body, toward a creative player four blocks east.
 #[test]
 fn mobs_turn_their_heads_toward_a_nearby_player() {
-    for identifier in [DROWNED, POLAR_BEAR, WOLF, CAT, OCELOT] {
+    for identifier in [DROWNED, POLAR_BEAR, WOLF, CAT, OCELOT, SHULKER] {
         let mut a = floor(123, Difficulty::Normal, GameMode::Creative);
         let mob = a.adult(identifier, GROUND);
         settle(&mut a, mob);
@@ -1046,7 +1050,7 @@ fn mobs_turn_their_heads_toward_a_nearby_player() {
 /// goal's angle range of its body without moving.
 #[test]
 fn idle_mobs_look_around_within_the_angle_range() {
-    for identifier in [DROWNED, POLAR_BEAR, BLAZE] {
+    for identifier in [DROWNED, POLAR_BEAR, BLAZE, SHULKER] {
         let mut a = floor(124, Difficulty::Normal, GameMode::Creative);
         a.move_player(DVec3::new(-14.5, SURFACE, -14.5));
         let mob = a.adult(identifier, GROUND);
@@ -1249,7 +1253,9 @@ fn mobs_despawn_far_from_players_and_stay_near_them() {
 /// definition gives it, and not for one it lacks.
 #[test]
 fn actors_belong_to_their_authored_families() {
-    let cases: [(&str, &[&str], &str); 20] = [
+    let cases: [(&str, &[&str], &str); 22] = [
+        (SHULKER, &["shulker", "monster", "mob"], "undead"),
+        (SHULKER_BULLET, &["projectile", "shulker_bullet"], "mob"),
         (
             DROWNED,
             &["drowned", "zombie", "undead", "monster", "mob"],
@@ -1771,6 +1777,7 @@ fn a_piston_pushes_every_pushable_mob_ahead_of_its_head() {
         BREEZE,
         "minecraft:creaking",
         TNT,
+        ENDER_CRYSTAL,
         "minecraft:boat",
         "minecraft:minecart",
         "minecraft:tnt_minecart",
@@ -1930,6 +1937,8 @@ fn far_viewers_get_each_actors_moves_at_its_own_cadence() {
         (FIREBALL, 3),
         (WITHER_SKULL, 3),
         (WITHER_SKULL_DANGEROUS, 3),
+        (SHULKER_BULLET, 3),
+        (ENDER_CRYSTAL, 5),
         (DRAGON_FIREBALL, 3),
         (SPLASH_POTION, 2),
         ("minecraft:xp_bottle", 2),
@@ -2012,6 +2021,7 @@ fn spawn_eggs_spawn_their_mob_on_the_clicked_block() {
         "piglin",
         "piglin_brute",
         "polar_bear",
+        "shulker",
         "silverfish",
         "skeleton",
         "slime",
