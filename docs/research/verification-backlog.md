@@ -688,12 +688,15 @@ What `feat/blocks-rest` built after public references; every scene settles the `
   3. `packs-version`: the world lists 1.0.0 of a resource pack that is 1.1.0, and 9.0.0 of a behaviour pack that is 1.0.0.
   4. `packs-seed-hello`, `-glacier`, `-large`: `RandomSeed` in `level.dat`.
   5. `packs-idle`: seven players, each with one kind of activity, and a timeout of a minute.
-  6. Without packs, one start each: `allow-cheats=false` (an operator's `/give`, `/list` and `/kick`, a command block with `/say`), `chat-restriction=Dropped` and `=Disabled` (chat, `/me`, `/tell` and `/say` of an operator and of a member),
+  6. `packs-cameras`: a camera with aim assist of its own, a spline in each of the two folders, spawn rules, and items and blocks with `block_placer`, `throwable`, `replaceable` and `redstone_conductivity`. What the join and
+     `play_spline` send, which folder counts, and what the content log says of the documents. A real client then switches between the cameras: its `ClientCameraAimAssist`, the answer, `/aimassist set` before and after,
+     and whether `CameraAimAssistActorPriority` comes when an entity of the preset's categories is near.
+  7. Without packs, one start each: `allow-cheats=false` (an operator's `/give`, `/list` and `/kick`, a command block with `/say`), `chat-restriction=Dropped` and `=Disabled` (chat, `/me`, `/tell` and `/say` of an operator and of a member),
      `force-gamemode=true` (a rejoin after `/gamemode`), `allow-player-joining=false` (the packet the client gets).
 - **Record:** the captures, `bds.log`, `phases.json` and `level.dat` of the output folder.
-- **Settles:** the provisional texts of `systems:platform.addons`, `platform.resource_packs` and those of `platform.server_config`.
+- **Settles:** the provisional texts of `systems:platform.addons`, `platform.resource_packs`, `interface.camera`, `commands:aimassist` and the camera packets, and those of `platform.server_config`.
 - **Not in the scenes:** the same pack in two folders, files whose name starts with a dot, and a key that is in `server.properties` twice. They are cheap by hand.
-- **Client:** can do it: every order is one it has.
+- **Client:** can do it: every order is one it has, but for the cameras of `packs-cameras`, which it does not report. Those need a real client.
 
 ### N1. Packets nobody has triggered
 

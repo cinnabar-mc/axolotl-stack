@@ -19,10 +19,10 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | [Blocks](#blocks) | 1477 | 0 | 2 | 569 | 739 | 167 | 99.8% | 739 | 56.4% |
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 0 | 0 | 453 | 1718 | 176 | 100.0% | 1943 | 89.5% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 419 | 1657 | 0 | 100.0% | 2069 | 99.7% |
-| [Commands](#commands) | 82 | 0 | 4 | 39 | 38 | 1 | 95.1% | 38 | 46.9% |
-| [Protocol](#protocol) | 231 | 6 | 9 | 133 | 45 | 38 | 92.2% | 45 | 23.3% |
+| [Commands](#commands) | 82 | 0 | 3 | 40 | 38 | 1 | 96.3% | 38 | 46.9% |
+| [Protocol](#protocol) | 231 | 4 | 5 | 138 | 45 | 39 | 95.3% | 45 | 23.4% |
 | [World generation](#world-generation) | 1275 | 0 | 75 | 1007 | 84 | 109 | 93.6% | 84 | 7.2% |
-| [Gameplay systems](#gameplay-systems) | 72 | 0 | 15 | 55 | 1 | 1 | 78.9% | 1 | 1.4% |
+| [Gameplay systems](#gameplay-systems) | 72 | 0 | 14 | 56 | 1 | 1 | 80.3% | 1 | 1.4% |
 
 ## Where to help
 
@@ -63,18 +63,18 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 |---|---|---|---:|
 | Item use | lane ITEMS | 2026-10-29 | 0 |
 
-**Commands**: 0 open rows free, 4 claimed.
+**Commands**: 0 open rows free, 3 claimed.
 
 | Claimed area | Claimed by | Since | Open |
 |---|---|---|---:|
-| Commands | lane COMMANDS | 2026-10-29 | 4 |
+| Commands | lane COMMANDS | 2026-10-29 | 3 |
 
-**Protocol**: 15 open rows free, 0 claimed.
+**Protocol**: 9 open rows free, 0 claimed.
 
 | Free family | Open | Missing | Partial |
 |---|---:|---:|---:|
-| clientbound | 10 | 4 | 6 |
-| bidirectional | 5 | 2 | 3 |
+| clientbound | 7 | 3 | 4 |
+| bidirectional | 2 | 1 | 1 |
 
 Nothing in this domain is claimed.
 
@@ -85,15 +85,15 @@ Nothing in this domain is claimed.
 | Bedrock world generation | lane BED | 2026-10-29 | 73 |
 | Java world generation | lane JAVA | 2026-10-29 | 2 |
 
-**Gameplay systems**: 12 open rows free, 3 claimed.
+**Gameplay systems**: 11 open rows free, 3 claimed.
 
 | Free family | Open | Missing | Partial |
 |---|---:|---:|---:|
 | player (part claimed) | 4 | 0 | 4 |
-| interface | 2 | 0 | 2 |
 | platform | 2 | 0 | 2 |
 | world (part claimed) | 2 | 0 | 2 |
 | crafting (part claimed) | 1 | 0 | 1 |
+| interface | 1 | 0 | 1 |
 | mobs | 1 | 0 | 1 |
 
 | Claimed area | Claimed by | Since | Open |
@@ -1725,7 +1725,7 @@ One row per command BDS 1.26.51 advertises in `AvailableCommands`: syntax, permi
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | admin | 7 | 0 | 1 | 4 | 2 | 0 | 85.7% | 2 | 28.6% |
 | any | 4 | 0 | 0 | 2 | 2 | 0 | 100.0% | 2 | 50.0% |
-| gamedirectors | 60 | 0 | 3 | 29 | 28 | 0 | 95.0% | 28 | 46.7% |
+| gamedirectors | 60 | 0 | 2 | 30 | 28 | 0 | 96.7% | 28 | 46.7% |
 | host | 1 | 0 | 0 | 1 | 0 | 0 | 100.0% | 0 | 0.0% |
 | owner | 10 | 0 | 0 | 3 | 6 | 1 | 100.0% | 6 | 66.7% |
 
@@ -1737,7 +1737,6 @@ One row per command BDS 1.26.51 advertises in `AvailableCommands`: syntax, permi
 
 **gamedirectors**
 
-- `aimassist`: set never applies aim assist: BDS checks the camera type the client reports and unastar learns none, so it always answers unsupportedCameraType (as BDS did for the capture's client)
 - `gametest`: create answers a not-implemented failure (what BDS answers is not measured); every other subcommand answers as BDS does without add-ons
 - `summon`: elder_guardian_ghost is the one actor of BDS's list that is refused (with a literal reason): its AddActor is recorded, what it does and how long it stays is not
 
@@ -1751,6 +1750,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a block that brings water into a dry place is sent with its liquid layer: `fill`
 - a block without states is placed in the state its item describes, as measured for the chest; 22 other blocks whose first state differs are not measured: `setblock`
 - a box covers at most 100 chunks (the capture accepted 63): `tickingarea`
+- a camera's own aim assist counts instead of what /aimassist set until the client leaves it: `aimassist`
 - a chunk an area generates gets its mobs of world generation once a player is within 128 blocks (44 at simulation distance 4) and, from simulation distance 5, the chunks around it tick; it asks once a second; if it unloads or the server stops before that, it gets none: `tickingarea`
 - a circle covers the chunks at most its radius from its centre chunk (dx² + dz² <= r²): `tickingarea`
 - a circle covers the chunks at most its radius from its centre chunk, and a negative radius answers commands.generic.num.tooSmall [radius, 0]: `schedule`
@@ -1758,7 +1758,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a feature is the Java-style generator's of the same kind, matched by name; block by block it is not BDS's: `place`
 - a found block no command can name is called tile.<name>.name: `testforblock`
 - a mob that dies keeps its scores, listed by its unique id: `scoreboard`
-- a mob's saddle, armour and numbered equipment slots take one of what they accept, its inventory slots anything, and anything else is refused: `replaceitem`
 - a mob, item or orb sent to another dimension by a command keeps what one that goes through a portal keeps, leaves its mount and its riders behind and turns as the command says: `teleport`
 - a negative circle radius answers commands.generic.num.tooSmall [radius, 0]: `tickingarea`
 - a player that joins for the first time, or comes back without a point of its own, stands on whole ground up to spawnRadius blocks from the spawn along x and z, every column alike: `setworldspawn`
@@ -1767,6 +1766,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a saved area beyond the command's limits is kept and listed but loads nothing: `tickingarea`
 - a second layer is written only for a box with liquids, its blocks after the first layer's in the palette: `structure`
 - a summoned fang bites once like an evoker's and is gone after 22 ticks, though it tells clients that it has no end (-1), as on BDS: `summon`
+- a tamed mob's saddle, armour and numbered equipment slots take one of what they accept, its inventory slots anything, and slot.chest 0 puts a chest on a donkey, mule or llama that has none; a slot a mob has not, or that does not take the item, answers commands.generic.exception, which BDS answered for a wild horse, donkey (slot.chest too) and llama and for a zombie's saddle (protocol/open-rows, open-rows-last): `replaceitem`
 - a ticking area that does not exist yet is waited for: `schedule`
 - air cloned over a waterlogged block leaves its water: `clone`
 - an NPC is in a player's ticking range when the player is sent actors at its place: `dialogue`
@@ -1792,31 +1792,31 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - kinds that were not recorded are named by the corner block of their chunk or, where the generator knows it, the place Java names: `locate`
 - natural spawning and despawning treat an area as any ticking chunk: mobs spawn there only within spawning distance of a player and despawn by their distance to the players online: `tickingarea`
 - nested calls share one functionCommandLimit budget: `function`
-- no_ride_change summons the ride and leaves the rider where it is: `ride`
 - nobody comes in on a border block, or beyond a border block in a straight line from the spawn: `setworldspawn`
+- of several players those whose client reported no camera with aim assist are passed over: `aimassist`
 - on_area_loaded runs the function once, in the first tick that finds every chunk of the area in the world with its stored mobs, and does not load the area itself: `schedule`
 - one search a player and 32 in all; a second one answers Wait for the last search to end, which BDS does not have: `locate`
 - preload changes only the answers and the saved record, not when an area loads: `tickingarea`
 - reload gives every player with an XUID the level it would join with, also one the file no longer lists: `permission`
 - set of a player with an XUID prints nothing, as BDS does for one without: `permission`
-- slot.chest 0 puts a chest on a donkey, mule or llama that has none: `replaceitem`
 - spawn_egg 130 gives an axolotl bucket, as every version of the upgrade dump has it, and tallgrass 1 short grass, as its block: `give`
 - structures are looked for in up to 100 rings of their spacing, Java also stops after 20,000 starts and the Bedrock-style generator after 2,000: `locate`
-- success and refusal messages other than the captured startRiding.failure, summonRide.notRideable and empty answers, their order and success counts: `ride`
 - suffocation fails on every player and on every mob that breathes water (measured: a player and four such mobs): `damage`
 - the abilities of a visitor: none of the six a member has: `permission`
 - the answer of a run is commands.function.success with the number of its lines that ran, a nested /function counting as one: `function`
 - the answer of queuing a function (the captured world has none), commands.schedule.delay.functionQueued with the tick it is due: `schedule`
 - the answers for a feature that does not fit, reaches chunks that are not loaded or lies outside the world height are chosen from BDS's language file by their text; a feature is placed whole or not at all, and not at all where a block with an actor (a chest, a sign) is in its way: `place`
-- the console's line is taken without an answer and nothing connects: `wsserver`
+- the client's allowaimassist flag is what /aimassist set asks for: `aimassist`
 - the largest area is 524288 blocks: `testforblocks`
 - the nearest start by distance is named; BDS names a farther one now and then (crates/unastar/tests/fixtures/bds_1_26_51_seed_12345_structures.json), by a rule that is not known: `locate`
 - the order of the answers when several apply: `dialogue`
 - the other animals' helmets sound 0.85 of their width ahead of them, as the cow's: `replaceitem`
 - the other mob heads sound as the skeleton skull: `replaceitem`
 - the server list shows the new maximum at once: `setmaxplayers`
+- tooManyRiders, tooManyRides, groupDoesntFit, rideFullRidersLeft, fullRides and ridesWithNoRideableComp, their order and success counts: `ride`
 - useNewChunksOnly takes a chunk that is neither loaded nor saved: `locate`
 - waterlogged keeps the water a block is put into in one that can hold it: `structure`
+- what /aimassist set and a preset leave out: 30 and 45 degrees, 5.7 blocks, by angle, the game's preset: `aimassist`
 - what the console and command blocks scheduled is saved with the world; the record BDS keeps for its own was never read with a function in it: `schedule`
 - when the targets do not fit spreadDistance apart in 10000 tries nobody moves and the answer is commands.spreadplayers.failure.players with twice maxRange over the root of the targets as the spread that fits: `spreadplayers`
 - whether BDS runs a scheduled function whose player has left or lost its rights is not measured: `schedule`
@@ -1843,7 +1843,6 @@ Limits and storage rules of our own server, on purpose. BDS is not asked about t
 - diagnostics stopcapture answers that it is not implemented, where BDS writes a capture of its script runtime to a file: there is no such runtime here: `script`
 - it finds what the world's own generator makes: abandoned camps only in a Bedrock-style world, and without Java templates in the build only the structures built in code: `locate`
 - nested calls stop at depth 64: `function`
-- no WebSocket connection is made: a client that ran commands for whoever answers would need what BDS does measured first (decision 0111): `wsserver`
 - query lists unastar's own world files (worlds/default): `save`
 - what a player says takes from its relay budget by its size with the names in, and is refused with commands.generic.too.many.requests when that is spent; over 16 selectors or 8 KiB of text are refused with commands.generic.invalidMessage: `me`, `tell`, `say`
 - what a player scheduled is gone after a restart: nobody has its rights then (decision 0112): `schedule`
@@ -1854,28 +1853,24 @@ One row per 1.26.51 packet: inbound packets are handled, outbound packets are se
 
 | Family | Rows | Missing | Partial | Done | Verified | N/A | Done+verified | Checked | Checked % |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| bidirectional | 80 | 2 | 3 | 57 | 4 | 14 | 92.4% | 4 | 6.1% |
-| clientbound | 146 | 4 | 6 | 76 | 36 | 24 | 91.8% | 36 | 29.5% |
+| bidirectional | 80 | 1 | 1 | 59 | 4 | 15 | 96.9% | 4 | 6.2% |
+| clientbound | 146 | 3 | 4 | 79 | 36 | 24 | 94.3% | 36 | 29.5% |
 | serverbound | 5 | 0 | 0 | 0 | 5 | 0 | 100.0% | 5 | 100.0% |
 
 ### Protocol gaps
 
 **bidirectional**
 
-- `BookEditPacket`: when a blank book is opened (recorded twice) and when the book just signed is first read (once), BDS also sends six block updates before the attributes, which are not sent: the committed capture keeps their order and not which blocks they name (session N1 plays the book again); in the second case it resends the inventory too, which unastar does not
-- `ClientCameraAimAssistPacket`: taken without effect: no camera preset gives aim assist
 - `PlayerAuthInputPacket`: the keys and rotation are simulated and the position judged as BDS judges it (BDS authority capture), and the sneak, sprint, swim and glide toggles and the jump are read and answered as in the BDS movement capture; where the simulation does not reproduce vanilla yet the position is trusted (systems player.movement); item interactions in the input are ignored
-- missing: `AutomationClientConnectPacket`, `SubClientLoginPacket`
+- missing: `SubClientLoginPacket`
 
 **clientbound**
 
-- `CameraAimAssistPacket`: only /aimassist clear sends it: /aimassist set always answers unsupportedCameraType, because unastar does not learn the camera a client uses, so no aim assist is ever set
-- `CameraInstructionPacket`: no spline is ever played: unastar reads no camera splines from packs, so /camera play_spline always fails (as on BDS without any)
 - `LegacyTelemetryEventPacket`: no achievement is told: BDS sent 580 for four of the 82 the protocol names, and what earns the others is not recorded; nor is the use of a cauldron (303 events whose content is not understood: contents -8192)
 - `MovementEffectPacket`: sent for the push a firework rocket gives a glide (its lifetime and the player's input tick, as BDS 1.26.51 sends it); the dolphin and geyser boosts are not: neither was recorded, and the server's own simulation would have to know them (systems:player.movement)
 - `TransferPacket`: sent for /transfer only; vanilla also uses it to make players leave a world and rejoin (Mojang's protocol docs), and /reload all does not reload the world here
-- 1 more partial rows with other gaps (see [protocol.toml](protocol.toml))
-- missing: `AwardAchievementPacket`, `CameraAimAssistActorPriorityPacket`, `RecordStartedPacket`, `SetScoreboardIdentityPacket`
+- `UpdateAttributesPacket`: BDS also repeats the movement attribute in one update when it refuses a sprint start (seen, not in the committed capture), unastar does not; the repeats of a sprint that ends after a swim, of effects and of the cold are the recorded ones
+- missing: `AwardAchievementPacket`, `CameraAimAssistActorPriorityPacket`, `SetScoreboardIdentityPacket`
 
 ### Protocol provisional values
 
@@ -1883,21 +1878,19 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 
 - /gamerule playerwaypoints off removes the waypoints: `LocatorBarPacket`
 - BDS also sent the fizz 2029 once, as a player died, seen by two clients: why is not known: `LevelEventPacket`
-- BDS passes on nothing else a client sends of its own, a bite with nothing in its hand included: `ActorEventPacket`
 - a banner of another colour than black is named by its colour, as a bed; an item that BDS was not asked for (data/measured/pick_names.json has 348) has the name key of its block, or its native one when the vanilla language file knows it: this rule names 167 of the 348 rightly and none wrongly: `GuiDataPickItemPacket`
 - a blob is forgotten when the client has it or was sent it: `ClientCacheBlobStatusPacket`
 - a block with an actor is sent alone when it is made, ahead of its data, where BDS batches it and sends the data after: `UpdateSubChunkBlocksPacket`
 - a block's item in an item frame is shown by its name alone; BDS saves such items with the block's state (Block), and no recording has one in a frame (two hold a potato): `BlockActorDataPacket`
 - a boss with a name tag shows that name, one whose component has a name that: `BossEventPacket`
 - a button is named by its place in the whole list of actions, and a look by its variant: `NpcRequestPacket`
-- a change of a script's sound stands in all seven places of the packet, as public server software sends it: `ClientboundUpdateSoundDataPacket`
+- a camera's own aim assist counts instead of what /aimassist set until the client leaves it: `ClientCameraAimAssistPacket`, `CameraAimAssistPacket`
 - a choice that does not exist changes nothing: `SetPlayerFurnaceOptionsPacket`, `SetPlayerInventoryOptionsPacket`
 - a client that may run /difficulty changes it from its settings screen, any other is sent the difficulty that stays: `SetDifficultyPacket`
 - a client that may run /gamemode changes its own mode from its settings screen, any other is sent the mode it has: `SetPlayerGameTypePacket`
-- a client's bite (event 57) is relayed with the eaten item as data, network id above 16 bits of data value, as public server software does: `ActorEventPacket`
-- a client's own sounds are dropped; whether BDS relays them is not measured: `LevelSoundEventPacket`
 - a creaking that crumbles brings none; no recording has one: `SpawnParticleEffectPacket`
 - a death by /damage with the cause override is told as one by /kill: `LegacyTelemetryEventPacket`
+- a disc from a player's hand sounds as one from a hopper (recorded), for whoever sees the jukebox; who comes to one that plays already hears nothing: `RecordStartedPacket`
 - a fraction of a health point is cut off (BDS was recorded at 20): `SetHealthPacket`
 - a head is under water when the eyes are, by the rule of the breath; a move of 8 blocks in a tick is a teleport: `LevelSoundEventPacket`
 - a honey bottle ends as other drinks do (method 3): `CompletedUsingItemPacket`
@@ -1905,7 +1898,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a map the player neither carries nor sees in a frame gets no answer: `MapInfoRequestPacket`
 - a mob's hit, and a shot, name the attacker's type before the push, as a player's melee hit does (Mojang's protocol docs; only melee hits of players are measured): `SetLastHurtByPacket`
 - a player in send range but 128 blocks above or below is moved by the server (recorded: 361 blocks above): `LocatorBarPacket`
-- a player is in a structure while its feet are in one of its pieces, not in the box around it: `CurrentStructureFeaturePacket`
+- a player is in a structure while its feet are in one of its pieces, but in an outpost within the box around it and as high as one gets: BDS names one at the heights 70 to 300 and 30 blocks beside its middle, not at -50, and a trial chamber at -30 and 0, not at 90 (protocol/open-rows, open-rows-last); BDS saves the box of one from y 63 to 319; whether ours is as wide as BDS's, and whether other structures count like it, is not measured: `CurrentStructureFeaturePacket`
 - a player that is not sent the boss as an actor gets no bar: `BossEventPacket`
 - a player that leaves the game is removed for whoever saw it: `RemoveActorPacket`
 - a player waits 200 ticks at most: `TickingAreasLoadStatusPacket`
@@ -1926,6 +1919,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a sub-chunk is one blob with its block actors, sent as an id beside an empty payload and its height maps (Mojang's sub-chunk notes; not recorded): `ClientCacheStatusPacket`
 - a trader's drink sends its event two ticks before its effects (each recorded once): `ActorEventPacket`
 - a transaction that is refused is answered with the slots or the blocks as they are, which was compared for books and for clicks on blocks (bds-placements*.json) only: `InventoryTransactionPacket`
+- a vanilla client's bite names the item in its hand as network id above 16 bits of data value, as public server software says: `ActorEventPacket`
 - a warden's sonic boom shows a particle at each block of its way and a sculk catalyst one as it blooms: BDS sent none in 869 recordings, but no warden boomed and no catalyst bloomed in them: `SpawnParticleEffectPacket`
 - a witch's magic comes with Java Edition's chance of 0.00075 a tick, which makes 15 of what BDS sent 12 of in 1,020 seconds of witches: `ActorEventPacket`
 - an NPC's commands run at the level gamedirectors, as the NPC: `NpcRequestPacket`
@@ -1948,16 +1942,17 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - how many are sent and their flags (systems mobs.riding): `SetActorLinkPacket`
 - how often BDS lets a player change its skin, and what it answers a faster client, is not measured: `PlayerSkinPacket`
 - include players is kept with the block and changes nothing: no player is saved in a structure: `StructureBlockUpdatePacket`
-- it changes nothing: chat is not filtered for anybody: `UpdateClientOptionsPacket`
 - it changes nothing: movement is judged from the inputs, and no answer is sent: `ClientMovementPredictionSyncPacket`
-- it changes nothing: the locked map is made when the cartography table is used, under an id of the server: `MapCreateLockedCopyPacket`
 - lava hisses (1004) also where it becomes cobblestone, stone or basalt and where it burns a block; recorded for obsidian and for lava flowing in the Nether, 64 at most at once: `LevelEventPacket`
 - no capture has one: container type 15 is the published enum, size 0, every offer numbered from 1 (netId), the new screen and the economy trade flags set, and the fields of an offer follow public servers: `UpdateTradePacket`
+- no real client was tried: one that sends a sound of its own although StartGame says the server makes them would be thrown out, also right after a join or a change of dimension; every client in the recordings is a test client, which sends none unasked: `LevelSoundEventPacket`
 - no recording has this packet: which field carries a name, a text, a look or a button is from its public description: `NpcRequestPacket`
 - no recording has this packet; the action list is the JSON public server software writes: `NpcDialoguePacket`
 - nobody is answered: the published protocol notes say the exchange "is completely disabled and does nothing"; not recorded on BDS: `StructureTemplateDataRequestPacket`
 - nobody is told what a player shot to kill a mob: `LegacyTelemetryEventPacket`
+- of several players those whose client reported no camera with aim assist are passed over: `ClientCameraAimAssistPacket`, `CameraAimAssistPacket`
 - of the others, a mob's arrow is named as the arrow, everybody who sees a raid's bar is told of its waves, a piglin's trade is told to the player it throws to (within 16 blocks, no spectator), and a birth names the mob that asked: `LegacyTelemetryEventPacket`
+- one that names a map the server has changes nothing: BDS was asked for a map nobody has only: `MapCreateLockedCopyPacket`
 - only a player at operator level may send it, not about itself; a refused sender is shown the abilities the target keeps: `RequestPermissionsPacket`
 - only the player that has the crafter open, from 8 blocks at most, switches a slot, and not one with an item in it: `PlayerToggleCrafterSlotRequestPacket`
 - players who follow the default change with it; it lasts until the server stops; a refused request is answered with the mode that stays: `SetDefaultGameTypePacket`
@@ -1966,17 +1961,20 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - sent again past 4 degrees as the viewer sees it (recorded between 3.945 and 4.118): `PlayerLocationPacket`
 - sent at the end of the tick in which a bundle left what the player sees: `ContainerRegistryCleanupPacket`
 - sent for /dialogue open, and when a player with a scene of its own uses the NPC; an NPC without one is drawn by the client from the actor data: `NpcDialoguePacket`
+- show_debug_render is false: `CameraAimAssistPacket`
 - spectators do not see each other on the bar; the Minecraft Wiki says they do: `LocatorBarPacket`
-- that BDS answers so, and what it does about template settings, follows Mojang's protocol docs; no recording has one: `SimpleEventPacket`
 - that sneaking, invisible and head- or pumpkin-wearing players are hidden is from Mojang's changelog of Bedrock 1.21.90; that they are hidden with the same packets as spectators is assumed: `LocatorBarPacket`, `PlayerLocationPacket`
 - the PlayFab id and the trusted flag are those BDS sent for self-signed logins: `PlayerListPacket`
 - the amounts of the other actions (consume, destroy) refuse the request and keep the client: `ItemStackRequestPacket`
 - the answer's fields, and status 2 for a lodestone that is gone, are those of public server software: `PositionTrackingDBServerBroadcastPacket`
 - the bar goes out every 20 ticks; BDS waits a second of real time, 20 or 21 ticks: `BossEventPacket`
 - the blocks of an explosion's particles (2026) are chosen at random: `LevelEventGenericPacket`
+- the changes other than a stop stand in all seven places of the packet, as public server software sends them: `ClientboundUpdateSoundDataPacket`
 - the chorus fruit cools down for the 20 of its document in ticks, under the category chorusfruit without a namespace, and is not eaten meanwhile: `PlayerStartItemCooldownPacket`
+- the client's allowaimassist flag is what /aimassist set asks for: `ClientCameraAimAssistPacket`, `CameraAimAssistPacket`
 - the components of a script's volume are written as its definition in a pack has them: `AddVolumeEntityPacket`
 - the custom abilities are the low eight bits in the order of UpdateAbilities: `RequestPermissionsPacket`
+- the document of a spline: root minecraft:camera_spline, in cameras/splines or camera/splines: `CameraInstructionPacket`
 - the first packet of a map lists only its own id as the creation ids: `ClientboundMapItemDataPacket`
 - the icon changes at 128, 230 and 332 blocks (recorded either side: 118.9 and 129.8, 228.7 and 231.3, 304 and 361): `LocatorBarPacket`
 - the last one of a player in a tick counts: `LecternUpdatePacket`
@@ -1984,16 +1982,19 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the name beside an override's number is the one of public server software: `PlayerUpdateEntityOverridesPacket`
 - the omen sounds were recorded once; a player that rejoins with Raid Omen hears its sound again: `LevelSoundEventPacket`
 - the page counts from 0; the total the client sends is ignored: `LecternUpdatePacket`
-- the reach in survival is the creative one, 14 blocks: `ActorPickRequestPacket`
+- the reach in survival is 8 blocks: BDS answered at 8.00 and not at 8.64 (protocol/open-rows): `ActorPickRequestPacket`
 - the server closes a screen it sent once a button was pressed: `NpcDialoguePacket`
 - the skin is written as BDS writes a login's (never trusted, no PlayFab id, geometry rewritten): `PlayerSkinPacket`
 - the slot of a piece that wore without breaking is not sent beside it: `PlayerArmorDamagePacket`
-- the start of an item use (37) is taken without effect: no recorded client sent it, and the use follows the transactions: `PlayerActionPacket`
+- the spline instruction repeats the whole spline beside its name, with type 0 for catmullrom and 1 for linear: `CameraInstructionPacket`
+- the stop of a disc goes to those who heard it start, wherever they are since (recorded with one player, who stood by): `ClientboundUpdateSoundDataPacket`
 - the warning for an amount of 0 or over 64 has only the part of BDS's message that was written down, and a drop is refused like a take and a place, which were measured (0, 152, 168): `ItemStackRequestPacket`
 - those who have its compass, in the inventory or the open container, or asked for its number with one, are told of a lodestone and when it comes or goes; any other number is answered as one that is not there: `PositionTrackingDBClientRequestPacket`, `PositionTrackingDBServerBroadcastPacket`
 - using an NPC sends NPC-open, which opens its dialogue: `InteractPacket`
+- what /aimassist set and a preset leave out: 30 and 45 degrees, 5.7 blocks, by angle, the game's preset: `CameraAimAssistPacket`
 - what changed in a sub-chunk between the offer of its blob and the answer is sent again after the blob: `ClientCacheBlobStatusPacket`, `ClientCacheMissResponsePacket`
-- what the client chose is kept as BDS keeps it in its player record; no recorded client chose anything: `SetPlayerFurnaceOptionsPacket`, `SetPlayerInventoryOptionsPacket`
+- what the client chose is kept as BDS keeps it in its player record; BDS answered neither a choice nor one that does not exist, what it wrote is not known: `SetPlayerInventoryOptionsPacket`
+- what the client chose is kept as BDS keeps it in its player record; no recorded client chose anything: `SetPlayerFurnaceOptionsPacket`
 - where BDS stops answering a client that asks for many sub-chunks is not measured: `SubChunkRequestPacket`
 - where a painting hangs around the clicked block and its place and direction on the wire are those of public server software (two agree): `AddPaintingPacket`
 - whether BDS passes on an emote without a UUID, and which XUID viewers get when the packet names a foreign one, is not measured: `EmotePacket`
@@ -2005,6 +2006,7 @@ Limits and storage rules of our own server, on purpose. BDS is not asked about t
 
 - 128 requests at once and one more a tick; a map in full again after 100 ticks: `MapInfoRequestPacket`
 - BDS shows forms for scripts only, here plugins do; a form has at most 32 KiB, a player at most 8 open: `ModalFormRequestPacket`
+- a bite names what the server has in the player's hand, where BDS passes on whatever the client names: `ActorEventPacket`
 - a client may owe an answer for 1 MiB or 4096 blobs or sub-chunks; past that it is sent the terrain itself: `ClientCacheStatusPacket`
 - a client's script message has 32 KB at most and takes from the budget of relayed packets: `ScriptMessagePacket`
 - a list over 64 emotes is dropped: `EmoteListPacket`
@@ -2026,7 +2028,7 @@ Limits and storage rules of our own server, on purpose. BDS is not asked about t
 - an emote without a UUID, longer than 5 minutes or with more than 256 bytes of texts is dropped, and an XUID in it is the sender's: `EmotePacket`
 - an operator cannot make another player an operator or give it operator abilities (decision 0112): `RequestPermissionsPacket`
 - an operator is answered from the budget of relayed actions, 40 at once and 2 more a tick: `SimpleEventPacket`
-- asking changes nothing, whoever does: whether cheats are on is the owner's setting, or /changesetting's (decision 0111): `SimpleEventPacket`
+- an operator's client switches nothing: whether cheats are on is the owner's setting, or /changesetting's (decision 0111); it alone is told that they stay as they are: `SimpleEventPacket`
 - at most 16 mobs of a dimension show their bubbles in a tick; when more hold their breath they take turns: `LevelEventPacket`
 - at most 16384 first answers a tick; the rest waits: `SubChunkRequestPacket`
 - at most 2 MiB, images at most 4096 a side, 65,536 values in a geometry: over that a change is dropped without an answer (a packet over 2 MiB ends the connection), and a player that logs in with such a skin is shown whole in plain grey: `PlayerSkinPacket`
@@ -2156,7 +2158,7 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 | Family | Rows | Missing | Partial | Done | Verified | N/A | Done+verified | Checked | Checked % |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | crafting | 12 | 0 | 1 | 10 | 1 | 0 | 91.7% | 1 | 8.3% |
-| interface | 6 | 0 | 2 | 4 | 0 | 0 | 66.7% | 0 | 0.0% |
+| interface | 6 | 0 | 1 | 5 | 0 | 0 | 83.3% | 0 | 0.0% |
 | mobs | 10 | 0 | 1 | 9 | 0 | 0 | 90.0% | 0 | 0.0% |
 | performance | 2 | 0 | 2 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
 | platform | 6 | 0 | 2 | 4 | 0 | 0 | 66.7% | 0 | 0.0% |
@@ -2171,7 +2173,6 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 
 **interface**
 
-- `interface.camera`: the join's camera presets and the /camera, /camerashake and /aimassist answers and instructions match the BDS captures; no camera splines, and aim assist is never applied (the client's camera type is not known)
 - `interface.sounds_particles`: every sound a committed recording of BDS names is played, but many of the pack's level sounds have no recording and are not sent: buckets with a fish, spyglass, bundle, goat horn, spear and tripod, waxing and scraping copper, bubble columns, anvil, smithing, loom, cartography and stonecutter results, enchanting table, vaults and trial spawners while they wait, geysers, wolf armour, conversions, a player's drowning, freezing and burning. For each a recording has to say whether BDS sends it or the client plays it itself; sent by both it is heard twice
 
 **mobs**
@@ -2185,7 +2186,7 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 
 **platform**
 
-- `platform.addons`: behaviour packs replace and add loot tables, trade tables, recipes, entities and items, add blocks, and replace spawn rules (docs/guides/packs.md); of a pack's player only attack, breathable, exhaustion_values, experience_reward, hurt_on_condition, insomnia and rideable count, no spawn rules for new entities, no blocks of packs with sequential network numbers, no camera presets or splines, no scripts; of a new item clients are told of block_placer, camera, max_damage, piercing_weapon, projectile and throwable, but the server does nothing with them (the log says so); of a new block the server does nothing with chest_obstruction, connection_rule, instrument_sound, liquid_detection, precipitation_interactions, redstone_conductivity, replaceable, support, sticky and item_specific_speeds (the log says so)
+- `platform.addons`: behaviour packs replace and add loot tables, trade tables, recipes, entities, items, spawn rules, cameras and aim assist, and add blocks and splines (docs/guides/packs.md); of a pack's player only attack, breathable, exhaustion_values, experience_reward, hurt_on_condition, insomnia and rideable count, no blocks of packs with sequential network numbers, no scripts; of a new item clients are told of camera, piercing_weapon and a projectile that is only ammunition, but the server does nothing with them (the log says so); block_placer use_on takes names only, and throwable items are thrown at once; of a new block the server does nothing with chest_obstruction, connection_rule, instrument_sound, liquid_detection, precipitation_interactions, support, sticky and item_specific_speeds (the log says so)
 - `platform.server_config`: server.properties is read, but the server listens only with RakNet on one address: transport=nethernet, server-portv6 and enable-lan-visibility (a second pair of sockets on the default ports) have no effect
 
 **player**
@@ -2212,7 +2213,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - BDS was seen to keep liquids, gravel, portals, magma and bubble columns in the list 0x33 and fire, soul sand, kelp and vines in 0x3a; other blocks that wait go into 0x33, and are read from both: `world.block_updates`
 - BDS's records of a village are read and written with the tag types and keys of the Minecraft Wiki (the recorded sessions kept neither); golems are in the second list of dwellers and cats in the fourth, a bell is written as if there were none, and every job site as the fletcher's: `mobs.villages`
 - Bad Omen turns into Trial Omen, 15 minutes for each of its levels, near a trial spawner that is not ominous, and Trial Omen makes one ominous (Minecraft Wiki, Java Edition): `player.status_effects`
-- Fire Protection shortens burning and Blast Protection lessens an explosion's push by 15 % a level of the highest piece worn (Minecraft Wiki): `crafting.enchantments`
+- Blast Protection lessens an explosion's push by 15 % a level of the highest piece worn (Minecraft Wiki): `crafting.enchantments`
 - Infested lets 1 or 2 silverfish out at one hit in ten, a Wind Charged death bursts with power 3 to 5, a Weaving one leaves 2 or 3 cobwebs in the blocks around, a mob's only with mobGriefing on, an Oozing one 2 slimes of the middle size; silverfish and slimes are spared (Minecraft Wiki, Java Edition): `player.status_effects`
 - Raid Omen has no level, as the player definition gives it none: `mobs.raids`
 - SetActorLink: one per ride and client, the first rider as riding, the others as passengers, immediate never set; an AddActor lists the links to its riders and to its mount: `mobs.riding`
@@ -2222,6 +2223,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a bite lasts 20 to 40 ticks: `player.fishing`
 - a blast leaves a block that a piston is moving, which lands with what it holds: `world.explosions`
 - a block is in reach up to 5 blocks from the player's eyes to its nearest point, 6 in creative: where BDS draws the line was not measured: `player.block_placing`
+- a block that conducts power also cuts dust that climbs past it: `platform.addons`
 - a block the sweep could not stand in a cell (water plants, buttons, frames, fire, portals: every_unmeasured_piston_block_has_a_reason) breaks: `world.pistons`
 - a blocked point moves up past every block with a collision box (measured once, with two full stone blocks in a /spawnpoint point); a slab or another partial block, a liquid and the point of a bed are not measured: `player.death_respawn`
 - a boat or minecart is heard moving like a mob without the tracking component (Java Edition's too): `mobs.game_events`
@@ -2231,6 +2233,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a broken container drops all it held, none of it decayed: `world.explosions`
 - a broken stand drops whole stacks, not random parts: `crafting.brewing`
 - a bubble column is water to a rule without disallow_spawns_in_bubble, and to one that wants no water: `mobs.natural_spawning`
+- a camera's own aim assist counts instead of what /aimassist set until the client leaves it: `interface.camera`
 - a cat for every four beds villagers own, at most 5, every cat in the village counted (Minecraft Wiki); it is tried as often as a golem: `mobs.villages`
 - a chest in the way of the portal or of a tower that comes back drops what it holds, not itself: not measured: `mobs.end_fight`
 - a chunk that is not loaded gives no light: light that came from it or through it goes when it unloads: `world.lighting`
@@ -2324,6 +2327,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a strike destroys the dropped items and orbs around it, but not what the struck mobs drop: `world.weather`
 - a strike that is not on a rod leaves a skeleton trap instead with a chance of 0.01 for each point of regional difficulty (Java Edition): `world.weather`
 - a teleport wakes a sleeper, and one that leaves the game frees its bed: `player.sleeping`
+- a thrown item of a pack flies as a wind charge does: 0.1 below the eyes, with the spread of its definition: `platform.addons`
 - a ticking chunk has one column looked at every 16 ticks on average: water freezes and snow settles in block light under 10; ice and snow melt above 11: `world.weather`
 - a ticking chunk is struck once in 100000 ticks at a lightning level over 0.9, only where it rains: `world.weather`
 - a tier the trader reached shows on the next screen at once, and on the trader 40 ticks after the customer left, with 200 ticks of regeneration (Minecraft Wiki): `crafting.trading`
@@ -2351,12 +2355,12 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - an enchanted book in the hand hits like the empty hand, whatever it stores, but Fortune and Silk Touch act on blocks and Fire Aspect lights them (Minecraft Wiki): `crafting.enchantments`
 - an enchantment of selection weight 1 costs 8 levels a level, and books of weights 2 and 1 half their price: `crafting.anvil`
 - an entity without a vanilla class has no native behaviour at all: `platform.addons`
+- an entity without a vanilla class spawns wherever its rule lets it: `platform.addons`
 - an explorer map has 4 blocks a pixel, starts with an outline of oceans and rivers, shows its players and is not zoomed out; the buried treasure is a white cross: `player.maps`
 - an explorer map leads to the nearest structure in a chunk that is neither loaded nor saved, looked for when a player first sees the map, from where that player is; if there is none it becomes a plain map of that place: `player.maps`
 - an explosion sees the whole collision box of a fence, 1.5 blocks tall, where a mob sees over its first block: `world.explosions`
 - an explosion whose source stands in a solid block goes like any other: `world.explosions`
 - an illager banner from set_banner_details has data value 15, as in the creative inventory: `crafting.loot_tables`
-- an input in a fire block adds a tick to the burning: the likelier of two rules by 24 recorded trials, whose ticks without an input or with two are fitted to it (docs/quirks/bds.md, player burning): `player.damage_sources`
 - an input with infinity in the direction it uses, the sticks or the camera is dropped like one with NaN there, and a rider's with a vehicle's rotation that is no number is played: neither is measured: `player.movement`
 - an item left in the table is offered enchantments again when the window opens, after its content: `crafting.enchanting`
 - an item whose pack is gone is kept with its name, shown as minecraft:unknown, and stacks no higher than it was found; what BDS does with one is not measured: `platform.addons`
@@ -2403,6 +2407,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - explosions of other actors than TNT and creepers share the rules of water, drop decay and damage measured with TNT: `world.explosions`
 - falls: mounting lands the rider on the mount; a mount's landing hurts its riders by their own rule on the block the mount stands on, unless falls do nothing to the mount (the chicken); a rider that gets off a falling mount falls on, counting what it fell with the mount: `mobs.riding`
 - files whose name starts with a dot are left out of a pack in a folder: `platform.resource_packs`
+- fire and lava cost a player food like the other hits that go through armour: that they wear it is measured: `player.damage_sources`
 - fire aspect burns 80 ticks a level, flame 100 (Minecraft Wiki): `crafting.enchantments`
 - fire in a chunk that does not tick sleeps and has its next turn 30 to 39 ticks (by the random tick speed) after the chunk ticks again, looked for every 20 ticks: `world.fire`
 - fire leaves a campfire alone (Minecraft Wiki), though BDS gives it burn odds: `world.fire`
@@ -2445,6 +2450,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - none is built on peaceful or in the lowest two layers of the world: `mobs.wither_summoning`
 - of a key that is there twice the last line counts: `platform.server_config`
 - of a pack that is there twice the world's own folder counts, then development_resource_packs: `platform.resource_packs`
+- of several players those whose client reported no camera with aim assist are passed over: `interface.camera`
 - of the block actions BDS cannot read in an input only CreativeDestroyBlock was measured: `player.block_breaking`
 - of the client's two respawn requests the first is answered, once, whichever it is (the captured client sends both at once): `player.death_respawn`
 - of the mobs only the husk has armour points of its own (2): `world.explosions`
@@ -2485,7 +2491,9 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the bar is red and hangs on the viewer's own id, and reaches as far down as up (BDS was not asked below the village): `mobs.raids`
 - the chest recipe, taken with /recipe, returns when a tenth slot fills again or any item arrives while ten are full: `crafting.recipe_book`
 - the client names a map recipe with CraftRecipe or CraftRecipeOptional, and the inventory is sent after it: `crafting.stonecutter_loom_cartography`
+- the client's allowaimassist flag is what /aimassist set asks for: `interface.camera`
 - the cursor and both grids also keep their items when the server closes the window (a permission lost, a mount or block that is gone); recorded are the client's own close and, for the slots of a trade, the trader's death: `player.inventory`
+- the document of a spline: root minecraft:camera_spline, in cameras/splines or camera/splines: `interface.camera`
 - the first value of a state and of a trait is the default; a saved block takes the defaults of states its pack gained: `platform.addons`
 - the gateway opens in the tick of the portal, on BDS 5 to 13 ticks later; a tower of a respawn stays while everything around it goes, on BDS it is air for a tick: `mobs.end_fight`
 - the golem rule and what golems and trades do to a standing, as in docs/research/mob-runtime-constants.md: `mobs.villages`
@@ -2509,6 +2517,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the seat keys 56 to 60 go back to zero after a ride: `mobs.riding`
 - the second login of an account is refused (reason LoggedInOtherLocation) and the first plays on; which of the two BDS ends is not measured: `platform.login_auth`
 - the slots take only items that wear or carry enchantments: `crafting.grindstone`
+- the spline instruction repeats the whole spline beside its name, with type 0 for catmullrom and 1 for linear: `interface.camera`
 - the state of loose actors that no BDS record shows is saved under tags of ours: PickupDelay and ThrowDelay (item), FallStart and FallDamage (falling block), FlightTicks, StuckTicks, Critical, enchantPiercing, Item, EyeGoal, Fireworks and ThrownInRun (projectiles): `world.persistence`
 - the statuses of refused trades, but for an offer that is used up and two trades by one click: `crafting.trading`
 - the tridents' enchantments act with the numbers of minecraft:trident/throwable: `crafting.enchantments`
@@ -2525,6 +2534,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - using or hitting a knot without leading a mob breaks it; a knot whose last mob is gone stays: `mobs.leads`
 - ways over water cells and across the shore are weighed by their length alone: `mobs.pathfinding`
 - wears with a chance of 5 % and 5 % more for each of those blocks (Java Edition): `world.falling_blocks`
+- what /aimassist set and a preset leave out: 30 and 45 degrees, 5.7 blocks, by angle, the game's preset: `interface.camera`
 - what BDS does with a pitch beyond 90 degrees in a throw or for viewers, and with a yaw or head yaw more than a turn off, is not measured: unastar goes by the pitch from -90 to 90 with the same sine and wraps the yaws: `player.movement`
 - what a client sends to copy a banner in the grid: the original is not consumed: `crafting.stonecutter_loom_cartography`
 - what a client sends to copy a book in the grid: the original stays and is not consumed, each book and quill makes one copy of the next generation: `player.books`
@@ -2554,7 +2564,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - who seats itself is heard getting on, who a command or a loaded record seats is not; a teleport is heard where it began, of endermen and chorus fruit only; a bell is heard as a changed block (Java Edition): `mobs.game_events`
 - whoever carries a map that shows players is marked on it, in a hand or not: `player.maps`
 - wind burst throws the attacker up at 1.2, 1.75 and 2.2 blocks a tick (Minecraft Wiki): `crafting.enchantments`
-- with armour, Protection or Resistance the hurt window goes by what is left of the touch and of the burning, so the one that deals more adds what it exceeds the other by: every recorded trial is without them: `player.damage_sources`
 - with doTileDrops off a block a mob breaks (a door) drops no item: `world.game_rules`
 - with its nodes at block edges a body 1.2 to 1.7 blocks wide finds no way between fence posts with one column between them, nor one exactly 1 block wide through a corridor of that width, though both fit; whether they pass on BDS is not measured: `mobs.pathfinding`
 - with players and ticking areas at once all chunks share one random order: `world.chunk_ticking`
@@ -2570,7 +2579,10 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 Limits and storage rules of our own server, on purpose. BDS is not asked about them, and they keep no row from `verified`.
 
 - 100,000 experience for one death: `platform.addons`
+- 128 KiB for each of the join's three camera packets; what does not fit is left out and named: `interface.camera`
 - 20,000 documents of all packs, 4 MiB for one and 128 MiB for a pack: `platform.addons`
+- 256 camera presets, splines, aim assist categories and aim assist presets each, 1,024 points and key frames of a spline: `interface.camera`
+- 32 blocks per tick for a projectile, and 32 for launch_power_scale; inertia from 0 to 1, uncertainty to 100, an offset to 16 blocks: `platform.addons`
 - 4,096 rolls in one evaluation of a loot table, and 4,096 items for one roll: `platform.addons`
 - 43,000 block states of all packs and 100,000 saved ones that stand for some, 4,096 of a block, 16 values of a state, 200 bytes of a state name or text, 1,024 permutations: `platform.addons`
 - 512 KiB of packs on their way to a client unconfirmed; 5 minutes and six times the transfer at full pace for all of them: `platform.resource_packs`
@@ -2581,6 +2593,7 @@ Limits and storage rules of our own server, on purpose. BDS is not asked about t
 - a chunk is saved with at most 16,384 waits in each of BDS's two lists and 4,096 records of ours; overdue ones come 256 a tick after a load: `world.block_updates`
 - a client that repeats long messages is not heard until they are paid off (512 bytes a relay, 40 relays a second): `interface.chat`
 - a destination that does not load in 400 ticks keeps the player where it is: `world.dimensions`
+- a herd of 100, and 1,000,000 for a weight, a rarity and the seconds of a delay in a spawn rule: `platform.addons`
 - a player who left within the last save interval is written with the next save, so a crash before it costs that player everything since the save before, up to 60 s plus the length of the save: ours: `world.persistence`
 - a respawn waits for its point's columns, and one that cannot be read sends the player to the world spawn: `player.death_respawn`
 - a running brew is saved every 100 ticks, so a reload may take it back by up to 5 seconds: `crafting.brewing`

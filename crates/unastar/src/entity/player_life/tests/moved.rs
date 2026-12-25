@@ -12,8 +12,10 @@ use crate::registry::block::StateValue;
 use crate::server::game::blocks::set_block;
 use unastar_rules::movement::{Controls, NETWORK_OFFSET};
 
-/// From a scene's coordinates to the platform's: the floor's top is at 100 there.
-const OFFSET: IVec3 = IVec3::new(4, GROUND as i32 - 100, 4);
+/// From a scene's coordinates to the platform's: the floor's top is at 100 there. Only the
+/// height is another: 4 blocks to a side an `f32` rounds otherwise, and a block pushes a
+/// player out for an input less.
+const OFFSET: IVec3 = IVec3::new(0, GROUND as i32 - 100, 0);
 
 /// How long after the recording's last input a scene goes on: BDS came to its moves a
 /// few inputs earlier or later than this server does.

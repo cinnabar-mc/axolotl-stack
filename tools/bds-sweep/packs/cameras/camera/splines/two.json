@@ -1,0 +1,46 @@
+{
+  "format_version": "1.26.0",
+  "minecraft:camera_spline": {
+    "identifier": "things:in_camera",
+    "total_time": 3,
+    "spline_type": "catmullrom",
+    "control_points": [
+      [
+        0,
+        -50,
+        0
+      ],
+      [
+        5,
+        -49,
+        0
+      ],
+      [
+        9,
+        -50,
+        4
+      ]
+    ],
+    "progress_key_frames": [
+      {
+        "progress": 0,
+        "time": 0
+      },
+      {
+        "progress": 1,
+        "time": 3,
+        "easing": "in_out_sine"
+      }
+    ],
+    "rotation_key_frames": [
+      {
+        "rotation": [
+          0,
+          90,
+          0
+        ],
+        "time": 0
+      }
+    ]
+  }
+}

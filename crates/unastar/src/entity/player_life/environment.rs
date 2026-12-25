@@ -33,15 +33,13 @@
 //!   (under the hurt timer, so lava's 4 lands every 10 ticks);
 //! - lava sets the player alight for [`LAVA_IGNITE_TICKS`];
 //! - a fire block deals its damage with every input played in it, and sets the
-//!   player alight for [`FIRE_BLOCK_IGNITE_TICKS`] or, if it burns, for a tick
-//!   longer ([`touch_fire`]);
+//!   player alight for [`FIRE_BLOCK_IGNITE_TICKS`] ([`touch_fire`]);
 //! - a lit campfire deals its damage ([`CAMPFIRES`]) without setting it alight
 //!   (magma, cactus and the like: `super::hazards`);
 //! - a burning player takes [`BURN_DAMAGE`] on every tick its remaining
 //!   fire time is a multiple of [`BURN_INTERVAL_TICKS`] (under the hurt
-//!   timer). In a fire block an input a tick keeps the remaining time at 8 s, so
-//!   the burn tries every tick, until a tick without an input or with two shifts
-//!   it; out of it the burns come 20, 40, ... ticks
+//!   timer). In a fire block every input sets the remaining time to 8 s, so the
+//!   burn tries in every tick that has one; out of it the burns come 20, 40, ... ticks
 //!   before the fire goes out (BDS 1.26.51, `fire` phase of
 //!   `testdata/bds-1.26.51-movement.json`: seven burns 20 ticks apart after
 //!   the fire block went, the last 20 ticks before `ONFIRE` went off);
@@ -560,10 +558,11 @@ pub fn hurt_players_by_environment(
 ///
 /// BDS 1.26.51 (`testdata/bds-1.26.51-fire.json`): a player that sends nothing is not hurt,
 /// 100 ticks long. With an input a tick the first hurt is the fire's (`fire`) and most of the
-/// next are the burning's (`fire_tick`), with runs of the fire's between them. That fits a
-/// touch that adds one tick to the burning best: it stays at a multiple of
-/// [`BURN_INTERVAL_TICKS`], or beside one, until a tick has no input or two. Soul fire deals its
-/// 2 at once, or 1 by burning and the other with the next input.
+/// next are the burning's (`fire_tick`): each touch sets the burning to its whole length, a
+/// multiple of [`BURN_INTERVAL_TICKS`], so it is due in every tick that had an input, and only
+/// where the hurt window runs out in one without does the next touch come first. Two inputs
+/// in a tick burn no longer than one. Soul fire deals its 2 at once, or 1 by burning and the
+/// other with the next input.
 fn touch_fire(world: &mut World, player: Entity, now: u64, damage: f32, lights: bool) {
     if !hurtable(world, player) {
         return;
@@ -582,14 +581,7 @@ fn touch_fire(world: &mut World, player: Entity, now: u64, damage: f32, lights: 
     if let Some(mut window) = world.get_mut::<HurtTimer>(player) {
         window.until_tick -= 1;
     }
-    if !lights || !hurtable(world, player) {
-        return;
-    }
-    if let Some(mut burning) = world.get_mut::<Burning>(player)
-        && burning.until_tick > now
-    {
-        burning.until_tick += 1;
-    } else {
+    if lights && hurtable(world, player) {
         ignite_player(world, player, now, FIRE_BLOCK_IGNITE_TICKS);
     }
 }

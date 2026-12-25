@@ -187,9 +187,9 @@ fn lava_burns() {
 /// or 1 by burning and 1 by the touch after it.
 ///
 /// The recordings do not say which of BDS's ticks had no input or two, so this shows less
-/// than it seems to: that there are such ticks, few of them, with which the rule gives each
-/// recorded trial. They were fitted to it; with exactly the inputs the client meant to send
-/// no trial comes out.
+/// than it seems to: that there are such ticks with which the rule gives each recorded
+/// trial. They were fitted to it, as few as will do; with exactly the inputs the client
+/// meant to send one trial of the 24 comes out.
 #[test]
 fn fire_hurts_with_the_inputs_like_bds() {
     use crate::entity::player_life::authority::PlayerMotion;
@@ -261,70 +261,185 @@ fn fire_hurts_with_the_inputs_like_bds() {
     assert_eq!(trials, 24);
 }
 
-/// The hurt window goes by what is left of a hit: a touch that Resistance or armour lessens
-/// does not hurt again before its time, nor instead of the burning. Resistance lessens both
-/// alike. Armour lessens the touch alone (`data/measured/armor_causes.json`), so the burning
-/// deals what it exceeds the first touch by at once. That fire does so on BDS is not
-/// measured: no recorded trial has armour or Resistance.
+/// What armour, enchantments and Resistance leave of the touch and of the burning is what
+/// the hurt window goes by: BDS 1.26.51, `technical/armour_hurts.json`, two worlds. Armour
+/// lessens the touch alone, so the burning deals what it exceeds it by at once. Fire
+/// Protection shortens the burning to a time that is never due while inputs come. Resistance
+/// V leaves nothing, and the hurts are told all the same. Each touch wears what is worn by
+/// one, the burning nothing.
 #[test]
-fn fire_hurts_as_often_through_resistance_and_armour() {
+fn fire_hurts_through_armour_like_bds() {
     use crate::entity::components::{ArmourInventory, EffectType, Effects};
     use crate::entity::player_life::authority::PlayerMotion;
+    use crate::item::enchant::{durability_damage, with_enchantments};
     use crate::item::test_support::stack;
+    use unastar_rules::ids::Enchantment;
     use unastar_rules::movement::Controls;
+    static SET: [&str; 4] = ["helmet", "chestplate", "leggings", "boots"];
     let feet = HOME.floor().as_ivec3();
     let fire = crate::world::chunk::blocks::get_block_id("minecraft:fire");
-    let burn = |resists: bool, armoured: bool| {
+    let plate = |with| (&SET[1..2], with, None);
+    let protection = Some((Enchantment::Protection, 4u8));
+    let fire_protection = Some((Enchantment::FireProtection, 4u8));
+    let resistance = |level: u8| (&SET[..0], None, Some(level - 1));
+    // What is worn and its enchantment, Resistance; what the touch and the burning deal.
+    for ((worn, enchantment, resists), touch, burning) in [
+        ((&SET[..], None, None), 0.42, Some(1.0)),
+        (plate(None), 0.78, Some(1.0)),
+        (plate(protection), 0.6552, Some(0.84)),
+        (plate(fire_protection), 0.5304, None),
+        (resistance(1), 0.8, Some(0.8)),
+        (resistance(4), 0.2, Some(0.2)),
+        (resistance(5), 0.0, Some(0.0)),
+    ] {
+        let name = format!("{worn:?} {enchantment:?} {resists:?}");
         let mut h = harness(Difficulty::Normal);
         h.rules().natural_regeneration = false;
         let player = h.player;
-        if resists {
-            let mut effects = h.world().get_mut::<Effects>(player).unwrap();
-            effects.add(EffectType::RESISTANCE, 0, 12_000);
-        }
-        if armoured {
+        for (slot, piece) in SET.iter().enumerate().filter(|(_, of)| worn.contains(of)) {
+            let piece = stack(&format!("minecraft:iron_{piece}"), 1);
+            let piece = with_enchantments(&piece, enchantment);
             let mut armour = h.world().get_mut::<ArmourInventory>(player).unwrap();
-            let plate = stack("minecraft:diamond_chestplate", 1);
-            armour.set_chestplate(plate).unwrap();
+            armour.set_slot(slot, piece).unwrap();
+        }
+        if let Some(amplifier) = resists {
+            let mut effects = h.world().get_mut::<Effects>(player).unwrap();
+            effects.add(EffectType::RESISTANCE, amplifier, 12_000);
         }
         h.idle();
+        h.drain();
         h.set_block(feet, fire);
-        let (mut hurts, mut lost, mut left) = (Vec::new(), Vec::new(), h.health());
+        let mut hurts = Vec::new();
         for tick in 0..45 {
+            let before = h.health();
             let mut body = h.world().get::<PlayerMotion>(player).unwrap().body;
             let input = h.predict(&mut body, &Controls::default(), 0);
             h.route(input);
             h.tick();
-            if h.health() < left {
-                hurts.push((tick, last_cause(&mut h)));
-                lost.push(left - h.health());
-                left = h.health();
+            let causes: Vec<i32> = h
+                .drain()
+                .iter()
+                .filter_map(|packet| match packet {
+                    McpePacketData::ActorEventPacket(event)
+                        if event.event_id == EnumsActorEvent::Hurt
+                            && event.target_runtime_id.actor_runtime_id == SESSION =>
+                    {
+                        Some(event.data)
+                    }
+                    _ => None,
+                })
+                .collect();
+            if !causes.is_empty() {
+                hurts.push((tick, causes, before - h.health()));
             }
         }
-        (hurts, lost)
-    };
-    let (bare, lost) = burn(false, false);
-    assert_eq!(bare.len(), 5);
-    assert_eq!(bare[0].1, ActorDamageCause::Fire);
-    assert!(
-        bare[1..]
-            .iter()
-            .all(|hurt| hurt.1 == ActorDamageCause::FireTick)
-    );
-    assert_eq!(lost, [1.0; 5]);
-    let (resisted, lost) = burn(true, false);
-    assert_eq!(resisted, bare, "with Resistance");
-    assert!(lost.iter().all(|lost| *lost < 0.9), "{lost:?}");
-    for resists in [false, true] {
-        let (armoured, lost) = burn(resists, true);
-        let burning = |tick| (tick, ActorDamageCause::FireTick);
-        assert_eq!(armoured, [0, 10, 20, 30, 40].map(burning), "in armour");
-        let whole = if resists { 0.8 } else { 1.0 };
-        assert!(
-            lost.iter().all(|lost| (lost - whole).abs() < 1.0e-3),
-            "{lost:?}"
-        );
+        let (fire, fire_tick) = (6, 7);
+        let expected: Vec<(i32, Vec<i32>, f32)> = match burning {
+            None => (0..5).map(|n| (10 * n, vec![fire], touch)).collect(),
+            Some(burning) if burning > touch => (0..5)
+                .map(|n| {
+                    let causes = if n == 0 {
+                        vec![fire, fire_tick]
+                    } else {
+                        vec![fire_tick]
+                    };
+                    (10 * n, causes, burning)
+                })
+                .collect(),
+            Some(burning) => std::iter::once((0, vec![fire], touch))
+                .chain((1..5).map(|n| (10 * n - 1, vec![fire_tick], burning)))
+                .collect(),
+        };
+        assert_eq!(hurts.len(), expected.len(), "{name}: {hurts:?}");
+        for (own, bds) in hurts.iter().zip(&expected) {
+            assert_eq!((own.0, &own.1), (bds.0, &bds.1), "{name}");
+            assert!((own.2 - bds.2).abs() < 1.0e-3, "{name}: {own:?}, {bds:?}");
+        }
+        let touches = expected.iter().filter(|hurt| hurt.1.contains(&fire));
+        let touches = touches.count() as i32;
+        let armour = h.world().get::<ArmourInventory>(player).unwrap();
+        for piece in armour.slots().iter().filter(|piece| !piece.is_empty()) {
+            assert_eq!(durability_damage(piece), touches, "{name}");
+        }
     }
+}
+
+/// Out of the fire the burning goes on for what Fire Protection leaves of 160 ticks from the
+/// last touch, 15 % less for every level on all that is worn, and hurts 20, 40, ... ticks
+/// before its end: BDS 1.26.51, `technical/armour_hurts.json`, five sessions, a player 6
+/// inputs in the fire and none after it. Two inputs a tick light it for no longer than one,
+/// and a touch while it burns lights it anew. One that sends nothing after its first touch
+/// is hurt by the burning alone, also in the fire.
+#[test]
+fn burning_after_a_fire_lasts_like_bds() {
+    use crate::entity::components::ArmourInventory;
+    use crate::entity::player_life::authority::PlayerMotion;
+    use crate::item::enchant::with_enchantments;
+    use crate::item::test_support::stack;
+    use unastar_rules::ids::Enchantment;
+    use unastar_rules::movement::Controls;
+    let feet = HOME.floor().as_ivec3();
+    let fire = crate::world::chunk::blocks::get_block_id("minecraft:fire");
+    // The ticks, from 1, in which burning hurts a player in Fire Protection of these levels;
+    // the fire is there in the ticks `burns` says, and it sends so many inputs in each.
+    let burning = |levels: [u8; 4], burns: &dyn Fn(i32) -> bool, inputs: &dyn Fn(i32) -> i32| {
+        let mut h = harness(Difficulty::Normal);
+        h.rules().natural_regeneration = false;
+        let player = h.player;
+        let pieces = ["helmet", "chestplate", "leggings", "boots"];
+        for (slot, (piece, level)) in pieces.into_iter().zip(levels).enumerate() {
+            if level > 0 {
+                let piece = stack(&format!("minecraft:iron_{piece}"), 1);
+                let piece = with_enchantments(&piece, [(Enchantment::FireProtection, level)]);
+                let mut armour = h.world().get_mut::<ArmourInventory>(player).unwrap();
+                armour.set_slot(slot, piece).unwrap();
+            }
+        }
+        h.idle();
+        let mut hurts = Vec::new();
+        for tick in 1..240 {
+            h.set_block(feet, if burns(tick) { fire } else { *blocks::AIR });
+            for _ in 0..inputs(tick) {
+                let mut body = h.world().get::<PlayerMotion>(player).unwrap().body;
+                let input = h.predict(&mut body, &Controls::default(), 0);
+                h.route(input);
+            }
+            // It is to live through all of it.
+            h.world().get_mut::<Health>(player).unwrap().current = 20.0;
+            h.tick();
+            if h.health() < 20.0 && last_cause(&mut h) == ActorDamageCause::FireTick {
+                hurts.push(tick);
+            }
+        }
+        hurts
+    };
+    let first = |ticks: i32| move |tick: i32| tick <= ticks;
+    for (levels, bds) in [
+        ([0; 4], vec![26, 46, 66, 86, 106, 126, 146]),
+        ([0, 1, 0, 0], vec![22, 42, 62, 82, 102, 122]),
+        ([0, 2, 0, 0], vec![18, 38, 58, 78, 98]),
+        ([0, 2, 0, 1], vec![14, 34, 54, 74]),
+        ([0, 4, 0, 0], vec![10, 30, 50]),
+        ([1; 4], vec![10, 30, 50]),
+        ([0, 4, 0, 1], vec![26]),
+        ([0, 4, 0, 2], vec![]),
+    ] {
+        let mut ours = burning(levels, &first(6), &|tick| i32::from(tick <= 6));
+        ours.retain(|tick| *tick > 6);
+        assert_eq!(ours, bds, "Fire Protection {levels:?}");
+    }
+    let last = |inputs: i32| {
+        let hurts = burning([0; 4], &first(60), &|_| inputs);
+        hurts.last().copied()
+    };
+    assert_eq!(last(1), Some(200));
+    assert_eq!(last(2), Some(200), "two inputs a tick");
+    // In it for 10 ticks, and for one again 60 later.
+    let again = |tick: i32| tick <= 10 || tick == 71;
+    let hurts = burning([0; 4], &again, &|_| 1);
+    assert_eq!(hurts.last(), Some(&211), "touched again");
+    let hurts = burning([0; 4], &|_| true, &|tick| i32::from(tick == 1));
+    assert_eq!(hurts, [21, 41, 61, 81, 101, 121, 141], "one touch");
 }
 
 /// Lava in a cauldron burns like any other; water in one, and an empty one, do
