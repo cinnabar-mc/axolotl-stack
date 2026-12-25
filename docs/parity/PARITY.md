@@ -484,7 +484,7 @@ Sub-rows by facet, most incomplete first (25 of 25):
 - `minecraft:black_shulker_box/block_placer`, `minecraft:blue_shulker_box/block_placer`, `minecraft:brown_shulker_box/block_placer`, `minecraft:cyan_shulker_box/block_placer`, `minecraft:gray_shulker_box/block_placer`, `minecraft:green_shulker_box/block_placer`, `minecraft:light_blue_shulker_box/block_placer`, `minecraft:light_gray_shulker_box/block_placer`, `minecraft:lime_shulker_box/block_placer`, `minecraft:magenta_shulker_box/block_placer`, `minecraft:orange_shulker_box/block_placer`, `minecraft:pink_shulker_box/block_placer` and 5 more: the stack's stored contents are not carried into the placed shulker box
 - `minecraft:copper_torch/block_placer`, `minecraft:redstone_torch/block_placer`, `minecraft:soul_torch/block_placer`, `minecraft:torch/block_placer`: only clicks on stone are captured (a click under a block is refused): what BDS does with a torch clicked on a face that cannot hold it is not measured, ours is refused
 - `minecraft:chain_command_block/block_placer`, `minecraft:command_block/block_placer`, `minecraft:repeating_command_block/block_placer`: always stored facing down, the state BDS describes its stack with; which way a click turns it and who may place it is not captured
-- `minecraft:brown_mushroom/block_placer`, `minecraft:red_mushroom/block_placer`: placed on any block and over air; BDS refuses it in daylight on all but mycelium, podzol and nylium, and there are no light levels here
+- `minecraft:brown_mushroom/block_placer`, `minecraft:red_mushroom/block_placer`: placed on any block and over air; BDS refuses it in daylight on all but mycelium, podzol and nylium, and placement does not check light
 - 16 more partial rows with other gaps (see [items.toml](items.toml))
 
 **buckets**
@@ -826,6 +826,7 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it and clears the way to `verified`.
 
 - a block and the liquid in its cell give off and dampen light by the larger of their two values: `world.lighting`
+- a block that is blown up, pops off or is destroyed by a command drops no experience: `player.experience`
 - a bubble column's limits of 0.7 up, 1.8 up in its top block and 0.9 down in its top block: never reached in a BDS run (only the 0.3 down is), so past the speeds the runs show the copy follows its client between a limit just above them and none at all, or 1.8 up: `player.movement`
 - a chunk that is not loaded gives no light: light that came from it or through it goes when it unloads: `world.lighting`
 - a craft doLimitedCrafting refuses answers status 3 (action request not allowed); BDS's status is not measured: `crafting.recipe_book`
@@ -863,6 +864,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - with doTileDrops off a block drops no items either when it pops, is washed away, is broken by an explosion or by a mob, or is snow dug with a shovel (BDS: only a survival player's breaks and the destroy mode of /setblock and /fill are measured): `world.game_rules`
 - with doTileDrops off a container that is mined, destroyed, popped or exploded still drops what it holds (BDS: only a chest replaced by /setblock or /fill with air is measured, and nothing falls out of it): `world.game_rules`
 - with doTileDrops off a falling block that cannot land still drops as an item: `world.game_rules`
+- with doTileDrops off a hurt silverfish still wakes the ones in infested blocks around it: `world.game_rules`
 - with doTileDrops off a mined ore drops no experience: `world.game_rules`
 - work is free and wears nothing in creative: `crafting.anvil`
 
