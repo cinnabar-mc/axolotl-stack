@@ -192,7 +192,7 @@ pub fn sync_player_equipment(
         if now == *shown {
             continue;
         }
-        let viewers = viewers.map_or(&[][..], |viewers| &viewers.viewers);
+        let viewers: &[Entity] = viewers.map_or(&[], |viewers| viewers.viewers.as_slice());
         if !viewers.is_empty() {
             for packet in now.changes(&shown, runtime_id.0) {
                 for viewer in viewers {

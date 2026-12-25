@@ -226,12 +226,13 @@ fn hostile_emotes_are_bounded() {
     };
     assert_eq!(&*relayed.xuid, "", "the sender has no XUID");
 
-    for change in [
-        (|emote| emote.emote_id = "x".repeat(1 << 16).into()) as fn(&mut EmotePacket),
+    let changes: [fn(&mut EmotePacket); 4] = [
+        |emote| emote.emote_id = "x".repeat(1 << 16).into(),
         |emote| emote.emote_length_ticks = u32::MAX,
         |emote| emote.platform_id = "x".repeat(1 << 16).into(),
         |emote| emote.actor_runtime_id.actor_runtime_id = 1000,
-    ] {
+    ];
+    for change in changes {
         let mut hostile = emote.clone();
         change(&mut hostile);
         relay_emote(&mut world, sender, &hostile);
