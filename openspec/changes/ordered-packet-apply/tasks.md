@@ -32,8 +32,9 @@ alone.
 
 ## 3. The rest
 
-- [ ] 3.1 The second session of everything, when it is evaluated
-- [x] 3.2 BDS mines on once a break has begun, keeps the progress when the tool changes and breaks a block set there meanwhile (`switch-break`): built since the breaking capture of 2026-11-10 (`docs/quirks/bds.md`, Blocks / mining). It goes on by inputs, idle ones too, and not in ticks without one; the new sessions send one every tick and cannot tell the two apart
+- [x] 3.1 Both sessions of attacks, steps, switches, uses, breaks, stack requests and commands are the fixtures now and are replayed
+- [ ] 3.1a The last run of placements (`switch-place` is of the first session)
+- [x] 3.2 BDS mines on once a break has begun, keeps the progress when the tool changes and breaks a block set there meanwhile (`switch-break`): built since the breaking capture of 2026-11-10 (`docs/quirks/bds.md`, Blocks / mining). It goes on by inputs, idle ones too, and not in ticks without one: measured again on 2026-12-25 with 10 ticks without inputs in the middle
 - [ ] 3.3 Plugin events in the order things happen: `consolidate_domain_events` goes
 
 ## 4. Close the change

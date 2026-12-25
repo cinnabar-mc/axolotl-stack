@@ -14,7 +14,10 @@ use super::*;
 use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::{BreakingState, HeldSlot};
 use crate::item::test_support::stack;
+use crate::registry::BlockRegistry;
+use crate::registry::block::BlockNetworkIds;
 use crate::server::game::capture_replay::{FEET, Replay};
+use crate::server::game::inventory::wire_item;
 use crate::server::game::packet_order::MAX_HELD_ACTIONS;
 
 fn replay() -> Replay {
@@ -70,6 +73,8 @@ fn tick(h: &mut Replay) {
     h.server.tick();
 }
 
+/// A click on top of `on` with `item`, 16 of it, in hotbar slot `slot`, as a client says
+/// it.
 fn click(slot: i32, item: &str, on: IVec3) -> InventoryTransactionPacket {
     let mut click = ItemUseInventoryTransaction {
         action_type: Used::Place,
@@ -78,7 +83,7 @@ fn click(slot: i32, item: &str, on: IVec3) -> InventoryTransactionPacket {
         ..Default::default()
     };
     (click.position.x, click.position.y, click.position.z) = (on.x, on.y, on.z);
-    click.item.id = stack(item, 1).item().unwrap().network_id() as i16;
+    click.item = wire_item(&stack(item, 16), BlockNetworkIds::Hashed).unwrap();
     InventoryTransactionPacket {
         transaction: Transaction::ItemUseInventoryTransaction(Box::new(click)),
         ..Default::default()
@@ -243,6 +248,29 @@ fn a_flood_is_answered_once() {
     assert!(items > 0);
 }
 
+/// BDS 1.26.51: a sheep had eaten the grass, the click still named it, and nothing was
+/// placed (21 of 21).
+#[test]
+fn a_click_that_names_another_block_places_nothing() {
+    let on = IVec3::new(2, -61, 0);
+    for (named, places) in [("minecraft:stone", true), ("minecraft:grass_block", false)] {
+        let mut h = replay();
+        h.put(0, stack("minecraft:cobblestone", 16));
+        let mut packet = click(0, "minecraft:cobblestone", on);
+        if let Transaction::ItemUseInventoryTransaction(click) = &mut packet.transaction {
+            let state = BlockRegistry::vanilla().default_state_id_by_name(named);
+            click.target_block_id = BlockNetworkIds::Hashed.to_wire(state.unwrap());
+        }
+        h.route(packet.into());
+        h.route(input().into());
+        h.tick();
+        let player = h.player;
+        let main = &h.world().get::<MainInventory>(player).unwrap().0;
+        let left = if places { 15 } else { 16 };
+        assert_eq!(main.item(0).unwrap().count, left, "{named}");
+    }
+}
+
 /// A block is placed once the plugins have seen it: by then its player holds something
 /// else, and still the block comes from the stack it was clicked with.
 #[test]
@@ -304,6 +332,22 @@ fn what_waits_is_small() {
     };
     assert_eq!(action.item.id, 5);
     assert!(action.item.user_data_buffer.is_empty());
+
+    // A click keeps what it says of its item, which has to be the held stack, unless that
+    // is more than any block item has.
+    let mut packet = click(0, "minecraft:cobblestone", IVec3::ZERO);
+    let Transaction::ItemUseInventoryTransaction(said) = packet.transaction.clone() else {
+        unreachable!();
+    };
+    let kept = |packet: InventoryTransactionPacket| match Step::of(McpePacket::from(packet).data) {
+        Some(Step::Click(click)) => click.item,
+        _ => panic!("a click has its turn"),
+    };
+    assert_eq!(kept(packet.clone()), said.item);
+    if let Transaction::ItemUseInventoryTransaction(click) = &mut packet.transaction {
+        click.item.user_data_buffer = vec![7; 1 << 20].into();
+    }
+    assert!(kept(packet).user_data_buffer.is_empty());
 }
 
 #[test]

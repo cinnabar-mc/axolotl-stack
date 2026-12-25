@@ -11,16 +11,19 @@ use std::collections::{BTreeMap, BTreeSet};
 use bytes::BytesMut;
 use glam::{DVec3, IVec3};
 use jolyne::valentine::{
-    BorrowedMcpePacket, EnumsActorEvent, McpePacket, McpePacketArgs, McpePacketData,
+    BorrowedMcpePacket, EnumsActorEvent, ItemStackRequestPacket,
+    ItemStackRequestPacketDataRequestDataActionsItem as RequestAction, McpePacket, McpePacketArgs,
+    McpePacketData,
 };
 use tokio::sync::mpsc::Receiver;
 
 use super::tests::{Fixture, Sent, fixture, pair};
 use crate::ecs::events::{EventBuffer, ServerEvent};
 use crate::entity::EntityRandom;
-use crate::entity::components::{GameMode, MainInventory, PlayerSession};
+use crate::entity::components::{GameMode, Inventory, MainInventory, PlayerSession};
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
+use crate::server::game::types::ItemRegistryResource;
 use crate::server::game::{GameServer, PlayerSpawnData, ServerConfig};
 
 /// Where every trial starts (`tools/bds-sweep/pvp_race_scripts.py`).
@@ -132,21 +135,50 @@ impl Arena {
     fn route(&mut self, player: &str, packet: &McpePacketData) {
         let label = player.chars().next().unwrap();
         let session = self.sessions.iter().find(|(l, _)| *l == label).unwrap().1;
+        let mut packet = packet.clone();
+        if let McpePacketData::ItemStackRequestPacket(request) = &mut packet {
+            self.number_as_here(session, request);
+        }
         let mut buf = BytesMut::new();
         packet.encode_inner(&mut buf, 0, 0).unwrap();
         let borrowed = BorrowedMcpePacket::decode_inner(&mut buf.freeze()).unwrap();
         self.server.route_packet(session, McpePacketArgs, borrowed);
     }
 
-    /// One server tick, and the blocks its players placed.
+    /// One server tick, and the blocks its players placed and broke.
     fn tick(&mut self) {
         self.server.tick();
         let world = self.server.ecs.world_mut();
         for event in world.resource_mut::<EventBuffer>().drain() {
-            if matches!(event, ServerEvent::BlockPlace { .. }) {
+            if matches!(
+                event,
+                ServerEvent::BlockPlace { .. } | ServerEvent::BlockBreak { .. }
+            ) {
                 crate::server::game::commit_block_event(world, &event);
             }
         }
+    }
+
+    /// The stacks of a swap by the numbers this server gave them: the capture has BDS's.
+    fn number_as_here(&mut self, session: u64, packet: &mut ItemStackRequestPacket) {
+        let main = self.main_inventory(session);
+        for request in &mut packet.requests {
+            for action in &mut request.actions {
+                if let RequestAction::SwapActionData(swap) = action {
+                    for at in [&mut swap.source, &mut swap.destination] {
+                        at.net_id_variant = main.item(usize::from(at.slot)).unwrap().net_id;
+                    }
+                }
+            }
+        }
+    }
+
+    fn main_inventory(&mut self, session: u64) -> Inventory {
+        let world = self.server.ecs.world_mut();
+        let mut players = world.query::<(&PlayerSession, &MainInventory)>();
+        let mut players = players.iter(world);
+        let found = players.find(|(player, _)| player.session_id == session);
+        found.unwrap().1.0.clone()
     }
 
     fn drain(&mut self) -> Vec<McpePacketData> {
@@ -380,19 +412,23 @@ fn reach_and_teleports_replay_like_bds() {
 /// attack hits only with the slot and the item that are held when its turn comes.
 #[test]
 fn switches_and_attacks_replay_like_bds() {
-    assert_replays(&[
-        include_str!("testdata/pvp-race-switch-attack.jsonl"),
-        include_str!("testdata/pvp-race-switch-attack-cow.jsonl"),
-    ]);
+    assert_replays_in_short(include_str!("testdata/pvp-race-switch-attack.jsonl"));
+    assert_replays_in_short(include_str!("testdata/pvp-race-switch-attack-cow.jsonl"));
 }
 
 /// A step over the edge of the reach before and after an attack.
 #[test]
 fn steps_and_attacks_replay_like_bds() {
-    assert_replays(&[
-        include_str!("testdata/pvp-race-step.jsonl"),
-        include_str!("testdata/pvp-race-step-cow.jsonl"),
-    ]);
+    assert_replays_in_short(include_str!("testdata/pvp-race-step.jsonl"));
+    assert_replays_in_short(include_str!("testdata/pvp-race-step-cow.jsonl"));
+}
+
+/// A stack request that puts a diamond sword where the wooden one is held is carried out
+/// on arrival: an attack sent before it, which still waits, hits with the diamond sword if
+/// it names that, and not at all if it names the wooden one.
+#[test]
+fn stack_requests_overtake_attacks_like_on_bds() {
+    assert_replays_in_short(include_str!("testdata/pvp-race-switch-stack.jsonl"));
 }
 
 /// The hits and lost health of `seen`, in the words a header's `short` has them in, without
@@ -411,18 +447,33 @@ fn short(seen: &[String]) -> String {
     words.collect::<Vec<_>>().join(" | ")
 }
 
+/// What BDS's trials of a variant came to, by the header's `short`: of each outcome the
+/// events `keep` says, as the bystander saw them.
+fn in_short(race: &Fixture, variant: &str, keep: impl Fn(&str) -> bool) -> BTreeSet<String> {
+    let outcomes = race.header["short"][variant].as_object().unwrap().keys();
+    outcomes
+        .filter(|outcome| *outcome != "STALLED")
+        .map(|outcome| {
+            let events = outcome
+                .split(" | ")
+                .filter_map(|event| event.strip_prefix("C: "));
+            events
+                .filter(|event| keep(event))
+                .collect::<Vec<_>>()
+                .join(" | ")
+        })
+        .collect()
+}
+
 /// Replays every variant of a capture whose header says its outcomes in short, and
 /// compares the hits with those of BDS's trials, which all agree.
 fn assert_replays_in_short(text: &str) {
     let race = fixture(text);
     let mut failures = Vec::new();
     for (variant, sent) in &race.sent {
-        let outcomes = race.header["short"][variant].as_object().unwrap();
-        let bds: BTreeSet<String> = outcomes
-            .keys()
-            .filter(|outcome| *outcome != "STALLED")
-            .map(|outcome| outcome.replace("C: ", ""))
-            .collect();
+        let bds = in_short(&race, variant, |event| {
+            event.ends_with(" hurt") || event.contains(" loses ")
+        });
         let ours = short(&play(&race, sent).0);
         if bds != BTreeSet::from([ours.clone()]) {
             failures.push(format!("{variant}: BDS {bds:?}, ours {ours:?}"));
@@ -473,13 +524,90 @@ fn hotbar(arena: &mut Arena) -> [u8; 2] {
         .find(|(label, _)| *label == 'A')
         .unwrap()
         .1;
-    let world = arena.server.ecs.world_mut();
-    let mut players = world.query::<(&PlayerSession, &MainInventory)>();
-    let (_, main) = players
-        .iter(world)
-        .find(|(player, _)| player.session_id == session)
-        .unwrap();
-    [0, 1].map(|slot| main.0.item(slot).map_or(0, |stack| stack.count))
+    let main = arena.main_inventory(session);
+    [0, 1].map(|slot| main.item(slot).map_or(0, |stack| stack.count))
+}
+
+/// The block beside the attacker that the trials place and break.
+const BESIDE: IVec3 = IVec3::new(-1, -60, 0);
+
+fn beside(arena: &Arena) -> String {
+    let world = arena.server.ecs.world();
+    let state = world.block_at(BESIDE).unwrap();
+    let block = BlockRegistry::vanilla().get_by_runtime_id(state).unwrap();
+    block.string_id.to_string()
+}
+
+/// Leaves and stone broken with what is held after everything sent before the input: the
+/// leaves drop themselves only to shears, the stone only to the pickaxe.
+#[test]
+fn breaks_and_switches_replay_like_bds() {
+    // What leaves give now and then is a matter of luck.
+    let certain = |item: &str| ["oak_leaves", "cobblestone"].contains(&item);
+    let race = fixture(include_str!("testdata/pvp-race-switch-break.jsonl"));
+    let mut failures = Vec::new();
+    for (variant, sent) in &race.sent {
+        let bds = in_short(&race, variant, |event| {
+            let dropped = event
+                .strip_prefix("drops ")
+                .and_then(|drop| drop.strip_suffix("*1"));
+            dropped.is_some_and(certain)
+        });
+        let mut dropped = Vec::new();
+        let (_, arena) = play_on(arena(&race, sent), sent, |packet| {
+            if let McpePacketData::AddItemActorPacket(add) = packet {
+                dropped.push(i32::from(add.item.id));
+            }
+        });
+        let items = &arena
+            .server
+            .ecs
+            .world()
+            .resource::<ItemRegistryResource>()
+            .0;
+        let names = dropped.iter().filter_map(|id| items.get_by_network_id(*id));
+        let ours: Vec<String> = names
+            .map(|item| {
+                item.identifier()
+                    .trim_start_matches("minecraft:")
+                    .to_owned()
+            })
+            .filter(|item| certain(item))
+            .map(|item| format!("drops {item}*1"))
+            .collect();
+        let ours = ours.join(" | ");
+        if bds != BTreeSet::from([ours.clone()]) || beside(&arena) != "minecraft:air" {
+            failures.push(format!(
+                "{variant}: BDS {bds:?}, ours {ours:?}, {}",
+                beside(&arena)
+            ));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// `/setblock` of stone and the input that breaks the leaves there with shears, in either
+/// order: the stone is there first, and stays.
+#[test]
+fn a_command_comes_before_the_input_like_on_bds() {
+    let race = fixture(include_str!("testdata/pvp-race-command-after-input.jsonl"));
+    for (variant, sent) in &race.sent {
+        let bds = in_short(&race, variant, |_| true);
+        assert_eq!(
+            bds,
+            BTreeSet::from([String::new()]),
+            "{variant}: nothing breaks"
+        );
+        let mut drops = 0;
+        let (_, arena) = play_on(arena(&race, sent), sent, |packet| {
+            drops += usize::from(matches!(packet, McpePacketData::AddItemActorPacket(_)));
+        });
+        assert_eq!(
+            (beside(&arena).as_str(), drops),
+            ("minecraft:stone", 0),
+            "{variant}"
+        );
+    }
 }
 
 /// A use and a placement are done with the slot their packet names, in whatever order it
@@ -494,16 +622,8 @@ fn uses_and_placements_take_the_slot_they_name_like_on_bds() {
     };
     let race = fixture(include_str!("testdata/pvp-race-switch-use.jsonl"));
     for (variant, sent) in &race.sent {
-        let thrown = race.majority(variant, |events| {
-            let thrown = events
-                .iter()
-                .filter_map(|event| {
-                    event
-                        .split_once(" spawn ")
-                        .map(|(_, actor)| actor.to_owned())
-                })
-                .filter(|actor| actor != "chicken");
-            thrown.collect::<Vec<_>>()
+        let thrown = in_short(&race, variant, |event| {
+            event.ends_with(" appears") && !event.starts_with("chicken ")
         });
         let mut ours = Vec::new();
         let (_, mut arena) = play_on(arena(&race, sent), sent, |packet| {
@@ -511,27 +631,22 @@ fn uses_and_placements_take_the_slot_they_name_like_on_bds() {
                 && let Some(actor) = add.actor_type.strip_prefix("minecraft:")
                 && actor != "chicken"
             {
-                ours.push(actor.to_owned());
+                ours.push(format!("{actor} appears"));
             }
         });
-        assert_eq!(ours, thrown, "{variant}");
+        assert_eq!(BTreeSet::from([ours.join(" | ")]), thrown, "{variant}");
         assert_eq!(hotbar(&mut arena), left(variant), "{variant}");
     }
 
     let race = fixture(include_str!("testdata/pvp-race-switch-place.jsonl"));
     for (variant, sent) in &race.sent {
         let (_, mut arena) = play_on(arena(&race, sent), sent, |_| {});
-        let world = arena.server.ecs.world();
-        let placed = world
-            .block_at(IVec3::new(-1, -60, 0))
-            .and_then(|state| BlockRegistry::vanilla().get_by_runtime_id(state))
-            .map(|block| block.string_id.to_string());
         let named = match variant.as_str() {
             "E-silent" => "minecraft:air",
             variant if variant.contains("-old") => "minecraft:cobblestone",
             _ => "minecraft:oak_planks",
         };
-        assert_eq!(placed.as_deref(), Some(named), "{variant}");
+        assert_eq!(beside(&arena), named, "{variant}");
         assert_eq!(hotbar(&mut arena), left(variant), "{variant}");
     }
 }

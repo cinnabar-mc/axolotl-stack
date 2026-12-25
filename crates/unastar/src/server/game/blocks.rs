@@ -1558,7 +1558,10 @@ fn handle_block_click(
     }
     let held = held_block(world, entity);
     let names_held_stack = click_names_held_stack(world, entity, data);
-    let matches_held = held.is_some() && names_held_stack;
+    // BDS refuses a placement that names another block than the one that is there: the
+    // client has not heard of a change (a sheep ate the grass it clicked).
+    let matches_held =
+        held.is_some() && names_held_stack && names_clicked_block(world, clicked, data);
     let placement = held
         .as_ref()
         .filter(|_| matches_held)
@@ -1706,6 +1709,29 @@ fn takes_no_block(world: &mut World, entity: Entity, clicked: IVec3) -> Option<b
     );
     // A jukebox gives its disc back first, whatever the hand holds.
     (answers && !super::jukebox::holds_disc(world, clicked)).then_some(false)
+}
+
+/// Whether the click names the kind of block that is at `clicked`, by either of the
+/// numbers a client may know it by. One that names none we know does, and so does one
+/// that names another state of it: what BDS makes of that is not measured.
+fn names_clicked_block(
+    world: &World,
+    clicked: (i32, i32, i32),
+    data: &jolyne::valentine::types::ItemUseInventoryTransaction,
+) -> bool {
+    use crate::registry::block::{BlockNetworkIds, BlockRegistry};
+    let kind = |state| {
+        let block = BlockRegistry::vanilla().get_by_runtime_id(state)?;
+        Some(block.string_id.as_str())
+    };
+    let there = block_at(world, clicked).and_then(kind);
+    let mut named = [BlockNetworkIds::Hashed, BlockNetworkIds::Sequential]
+        .into_iter()
+        .filter(|_| data.target_block_id != 0)
+        .filter_map(|ids| ids.from_wire(data.target_block_id))
+        .filter_map(kind)
+        .peekable();
+    there.is_none() || named.peek().is_none() || named.any(|named| Some(named) == there)
 }
 
 /// Whether the click's item is the stack in the player's selected hotbar

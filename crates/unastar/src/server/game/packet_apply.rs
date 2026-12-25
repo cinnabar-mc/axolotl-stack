@@ -14,8 +14,8 @@
 //! it.
 //!
 //! A client cannot store up more than [`MAX_HELD_ACTIONS`] actions, nor keep them longer
-//! than [`HELD_TICKS`] without an input; what it names of its items is dropped when they
-//! are queued, so they take no memory to speak of. They end when their player dies,
+//! than [`HELD_TICKS`] without an input; most of what it says of its items is dropped when
+//! they are queued, so they take little memory. They end when their player dies,
 //! leaves or changes dimension. No item moves before an action is applied, so none is
 //! lost with it; its client, which showed the block placed and the item gone, is told how
 //! things are ([`Owed`]).
@@ -91,12 +91,15 @@ impl Step {
                     Transaction::ItemUseInventoryTransaction(click) => {
                         let mut click = *click;
                         click.actions = Default::default();
-                        click.item = named(&click.item);
+                        click.item.user_data_buffer = small(&click.item.user_data_buffer);
                         Self::Click(click)
                     }
                     Transaction::ItemUseOnActorInventoryTransaction(mut action) => {
                         action.actions = Default::default();
-                        action.item = named(&action.item);
+                        action.item = NamedItem {
+                            id: action.item.id,
+                            ..NamedItem::default()
+                        };
                         Self::Actor(action)
                     }
                     _ => return None,
@@ -120,13 +123,17 @@ impl Step {
     }
 }
 
-/// Which item a client names, without the data it says the item has: the server knows
-/// its own, and up to 2 MiB of it would wait with every action.
-fn named(item: &NamedItem) -> NamedItem {
-    NamedItem {
-        id: item.id,
-        ..NamedItem::default()
+/// Bytes of user data that wait with a click.
+const MAX_USER_DATA: usize = 1024;
+
+/// The user data a click says its item has, which has to be that of the held stack for a
+/// block to be placed: a copy, since a part of a packet keeps all of it in memory. More
+/// than a block item has is no stack's; it would wait in up to 2 MiB with every click.
+fn small(user_data: &bytes::Bytes) -> bytes::Bytes {
+    if user_data.len() > MAX_USER_DATA {
+        return bytes::Bytes::new();
     }
+    bytes::Bytes::copy_from_slice(user_data)
 }
 
 /// What a player's client sent and that has not had its turn.
