@@ -619,6 +619,23 @@ fn a_map_is_not_copied_for_less_than_the_table_needs() {
     });
 }
 
+/// The anvil of old worlds has the menu too, works, and is gone the first time it wears.
+#[test]
+fn a_legacy_anvil_works_until_it_wears() {
+    with_world(GameMode::Survival, |h| {
+        h.open("minecraft:deprecated_anvil", StationKind::Anvil);
+        for _ in 0..1000 {
+            assert!(outline(&h.rename_stick()).contains(&success(1)));
+            let (block, _) = h.block(AT);
+            if block == "minecraft:air" {
+                return;
+            }
+            assert_eq!(block, "minecraft:deprecated_anvil");
+        }
+        panic!("it never wore");
+    });
+}
+
 #[test]
 fn an_anvil_charges_levels_and_wears_out_under_its_window() {
     with_world(GameMode::Survival, |h| {
