@@ -64,14 +64,17 @@ fills the analog vector or leaves it at zero.
 
 A swimmer whose water no longer reaches 0.4 over its feet either holds its height or stops swimming.
 
-- **Its look decides, not its speed.** `surface_hold_then_pm80` and `_pm90` hold still, look up and stop two inputs
-  later without having moved. Swims that arrive at 0.107 or 0.116 a tick looking 25 or 20 up hold
-  (`surface_edge_p75x7_p25x4`, `_p60x9_p20x2`), slower ones looking higher stop.
-- The change acts late: a swimmer that had looked 60 or 75 up for one input when it reached the surface still held
-  in that input; after two it stopped.
-- Steady looks hold up to 32.5 degrees and stop from 33.5 (0.1029 and 0.1053 a tick).
-- Held there, looking level or 10 up goes on holding, and so does the jump key. **Looking 30, 45 or 75 down dives
-  in the same input**, at the usual 8.5 % (`surface_hold_then_p30`, `_p45`, `_p75`). Ours holds.
+- **Its look two inputs earlier decides, not its speed.** Looking up more than about 32.7 degrees then ends the
+  swim; anything lower holds. `surface_look_*` changes the look for one or two inputs around the edge, and the swim
+  ends exactly where the steep look was two inputs before: 60 up only two inputs before the edge ends it at the
+  edge, only one before an input later, only at the edge two inputs later, only three before not at all; 20 up in a
+  steep swim delays the end the same way.
+- Steady looks of 32.7 degrees hold and of 32.8 stop. They arrive at 0.1033 and 0.1036 a tick, so for a steady look
+  ours (0.1046 a tick) is only a little high. But swims arriving at 0.107 and 0.116 looking 25 and 20 up hold
+  (`surface_edge_p75x7_p25x4`, `_p60x9_p20x2`), and a swimmer held still stops two inputs after it looks 80 up
+  (`surface_hold_then_pm80`).
+- Held there, looking level or 10 up goes on holding, and so does the jump key. **Looking 30, 45 or 75 down dives in
+  the same input**, at the usual 8.5 % (`surface_hold_then_p30`, `_p45`, `_p75`). Ours holds.
 
 After it broke the surface and fell back in, keys held, BDS starts the swim again:
 
@@ -86,5 +89,56 @@ Ours starts at the eyes either way, an input or more early when looking up.
 With water under it, an empty cell beside a current's water pulls the current towards it as ours does: 45 degrees
 for a source under it (`current_drop_air`), and further for water of depth 3 (`current_drop_air_flowing`). **A sign
 or an open fence gate in that cell stops the pull**, though neither stops a body (`current_drop_sign`, `_gate`);
-an open trapdoor too. Ours asks only for collision boxes, so it is pulled sideways at a sign and a gate. A ladder
-could not be measured: the current washes it away.
+an open trapdoor too. Ours asks only for collision boxes, so it is pulled sideways at a sign and a gate.
+
+Falling water pushes a player in it straight down by 0.014 an input, as strongly as a current pushes sideways: in a
+walled shaft it sinks at 0.095 a tick instead of 0.025, and rises at 0.105 instead of 0.175 with the jump key
+(`falling_water_*`). Flowing lava pushes 0.0035 an input along its flow, before its drag, so a player standing in it
+drifts 0.007 a tick (`lava_current_stand`). Ours has neither push.
+
+## Bubble columns
+
+**Every limit ours guessed is BDS's**, bit for bit on every tick of 27 of the 29 columns:
+
+| Question | BDS | Scenarios |
+|---|---|---|
+| Fastest up in a column | 0.7 a tick after the push, at the top of a column 40 tall | `column_up_40` |
+| Fastest up in the top block | 1.8 | `column_launch_top`: thrown up at 2.2, held to 1.8 |
+| Fastest down in the top block | 0.9 | `column_down_fall_20`: a fall of 1.51 a tick leaves the top block at 0.9 |
+| Fastest down below it | 0.3 (0.33 with a push after the clamp) | `column_down_40`, `column_down_fall_*` |
+| The jump and the sneak key in one | as in still water, on top of the pushes | `column_*_40_jump`, `_sneak` |
+| Two or four columns side by side, also up beside down | each block touched pushes, as in one column | `columns_*` |
+| Stone, a slab or a trapdoor over the column | its last block pushes as one below the top (0.06, to 0.7) | `column_*_under_*` |
+
+The limits also cut a speed that is already higher: a fall into the column at 1.51 a tick moves 0.9 in the next input and 0.33 in the one after.
+
+The two others are bounces off slime beside a column (`column_launch_*`): the landing input starts with the body in
+the column's water. BDS bounces it all the same, ours stops it.
+
+## Crawling and swimming under a low ceiling
+
+- A player in a gap one block high crawls: box 0.6 high, the crawling flag, 0.0648 a tick forward, as fast as a sneak
+  and no slower with the sneak key too; it can jump in the gap. A sprint claimed there is refused (`crawl_*`).
+- It crawls because of the blocks, in the input they appear (`crawl_block_overhead`); a `StartCrawling` claimed in the
+  open does nothing (`crawl_claimed_in_the_open`), and walking against such a gap does not enter it (`crawl_walk_in`).
+- It stands up in the first input that starts with at most 0.01 of its standing box in the ceiling: at 0.0042 deep it
+  stands, at 0.0106 it does not (`crawl_exit_slow`). That is the rule for a sneak let go under a slab.
+- Out from under a ceiling of 1 to one of 1.5 it rises to a crouch by itself (1.49 high, the sneaking flag, still
+  0.0648 a tick), and stands once that ends (`crawl_under_slab`).
+- A swimmer that lets go of its keys in a flooded gap stays a swimmer (0.6 high) until there is room
+  (`tunnel_swim_*`).
+
+Ours does not crawl; the server trusts a player in such a gap.
+
+## Pitches out of range
+
+A swimmer that sends a pitch of 120 or -120 is neither refused nor clamped: it steers by the sine of that pitch, as
+ours does (`pitch_*_swim`).
+
+## Not measured
+
+- Depth Strider, Swift Sneak, Soul Speed and riptide: the harness cannot give a player enchanted gear.
+- A current beside a ladder: the water washes the ladder away.
+- What a game client puts in the three move vectors with two keys held.
+- How BDS judges a height reported inside its threshold, firework boosts and riding: not questions a client that
+  reports a far position can answer.

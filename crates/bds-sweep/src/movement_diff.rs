@@ -394,7 +394,8 @@ fn observed<T: Clone>(
 }
 
 /// The changes of `states` during the inputs `first..=last`, numbered from
-/// 1, with the state before them as number 0; empty when nothing changed.
+/// 1, with the state before them as number 0; empty when that is the default
+/// and nothing changed.
 fn changes<T: Copy + Default + PartialEq>(
     states: &BTreeMap<u64, T>,
     first: u64,
@@ -413,7 +414,7 @@ fn changes<T: Copy + Default + PartialEq>(
             now = *state;
         }
     }
-    if out.len() == 1 {
+    if out.len() == 1 && before == T::default() {
         out.clear();
     }
     Ok(out)
@@ -550,6 +551,8 @@ fn extract(corpus: &Corpus, run: &Path) -> Result<(Traces, RunValidation)> {
     let mut harm = Harm::default();
     let mut poses: BTreeMap<u64, PoseState> = BTreeMap::new();
     let mut pose = PoseState::default();
+    // The position each input reported, to see whether BDS took it.
+    let mut reported: BTreeMap<u64, [f32; 3]> = BTreeMap::new();
     for record in capture::records(&run.join("viewer").join("packets.jsonl"))? {
         if record.dir != Direction::S2c || !record.is("MovePlayer") {
             continue;
@@ -581,6 +584,12 @@ fn extract(corpus: &Corpus, run: &Path) -> Result<(Traces, RunValidation)> {
     let mut validation = validate(corpus, &runs, &subject, &relays)?;
     for record in subject {
         if record.dir != Direction::S2c {
+            if record.is("PlayerAuthInput")
+                && let McpePacketData::PlayerAuthInputPacket(packet) = record.decode()?
+            {
+                let at = &packet.position;
+                reported.insert(packet.client_tick.inputtick, [at.x, at.y, at.z]);
+            }
             continue;
         }
         let wanted = [
@@ -723,6 +732,28 @@ fn extract(corpus: &Corpus, run: &Path) -> Result<(Traces, RunValidation)> {
             .collect();
         trace.harm = changes(&harms, first, last)?;
         trace.poses = changes(&poses, first, last)?;
+        // BDS takes a reported height, or x and z together, within 0.1 of
+        // its copy, however far the rest is off: a copy that came that close
+        // is the client's from there on, not BDS's simulation. The first
+        // input may go out before the start teleport arrives, from the lobby.
+        let taken = trace.ticks.iter().skip(1).find(|state| {
+            let Some(claim) = reported.get(&(first + u64::from(state.tick) - 1)) else {
+                return false;
+            };
+            let same = |axis: usize| claim[axis].to_bits() == state.position.0[axis].to_bits();
+            same(1) || (same(0) && same(2))
+        });
+        if let Some(state) = taken {
+            let tick = state.tick;
+            validation
+                .scenarios
+                .entry(played.name.clone())
+                .or_default()
+                .inputs
+                .push(format!(
+                    "tick {tick}: BDS took the reported position; play it with another --offset"
+                ));
+        }
         // A knockback must reach BDS's copy when and as the corpus says: a
         // command that ran an input early or late moves everything after it.
         let expected: BTreeMap<u32, [u32; 3]> = (1..=scenario.ticks())

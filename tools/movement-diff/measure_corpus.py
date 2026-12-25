@@ -401,6 +401,15 @@ PULSES = [
     ('s332', 100.1, 2, 5, ((16, -33.2),), -33.2, -33.2),
     ('s333', 100.1, 2, 10, ((16, -33.3),), -33.3, -33.3),
     ('s334', 100.1, 2, 10, ((16, -33.4),), -33.4, -33.4),
+    ('s3271', 100.1, 2, 5, ((16, -32.71),), -32.71, -32.71),
+    ('s3272', 100.1, 2, 5, ((16, -32.72),), -32.72, -32.72),
+    ('s3273', 100.1, 2, 5, ((16, -32.73),), -32.73, -32.73),
+    ('s3274', 100.1, 2, 5, ((16, -32.74),), -32.74, -32.74),
+    ('s3275', 100.1, 2, 5, ((16, -32.75),), -32.75, -32.75),
+    ('s3276', 100.1, 2, 5, ((16, -32.76),), -32.76, -32.76),
+    ('s3277', 100.1, 2, 5, ((16, -32.77),), -32.77, -32.77),
+    ('s3278', 100.1, 2, 5, ((16, -32.78),), -32.78, -32.78),
+    ('s3279', 100.1, 2, 5, ((16, -32.79),), -32.79, -32.79),
 ]
 for tag, height, lead, dive, rise, edge, after in PULSES:
     said = f'looking steadily {-edge} up' if tag[0] == 's' else \
@@ -466,6 +475,11 @@ for block, sizes in (('slime', ((10, 45), (30, 80), (60, 110))), ('hay', ((10, 2
 for height, ticks in ((19, 60), (25, 70), (40, 90)):
     add(f'fall_slime_floor_{height}', f'Fall {height} blocks onto a slime floor.', [fill([-2, 100, -1], [2, 100, 3], 'slime')],
         [0.5, 101 + height, 1.5], [idle(ticks)], effects=[('absorption', 3)], events=HEAL, top=101 + height + 5)
+for deep in (1, 2):
+    add(f'fall_slime_under_water_{deep}', f'Fall 20 blocks onto slime under {deep} of water.',
+        [fill([-1, 100, 0], [1, 100 + deep, 2], 'glass'), one([0, 100, 1], 'slime'),
+         fill([0, 101, 1], [0, 100 + deep, 1], 'water')], [0.5, 121, 1.5], [idle(50)], effects=[('absorption', 3)],
+        events=HEAL, top=126)
 BED = [one([0, 100, 1], 'bed')]
 BED_FORMED = [one([0, 100, 0], 'bed'), one([0, 100, 1], 'bed', head_piece_bit=True)]
 for height, ticks in ((5, 60), (15, 110)):
@@ -519,7 +533,7 @@ add('tunnel_swim_through', 'Swim through a flooded tunnel one block high.', FLOO
 add('tunnel_swim_sprint_let_go', 'Let go of the sprint key inside the tunnel and go on forward.', FLOODED, [0.5, 100, 2.5],
     [idle(5), idle(24, **SWIM), idle(80, **WALK), idle(5)])
 add('tunnel_swim_keys_let_go', 'Let go of every key inside the tunnel, then walk on.', FLOODED, [0.5, 100, 2.5],
-    [idle(5), idle(24, **SWIM), idle(20), idle(70, **WALK)])
+    [idle(5), idle(42, **SWIM), idle(20), idle(70, **WALK)])
 
 
 # --- 8: what else the parity row trusts or names -------------------------------------------------------
@@ -530,6 +544,10 @@ SHAFT = [fill([-1, 100, 1], [1, 112, 3], 'glass'), one([0, 112, 2], 'water'),
 add('falling_water_sink', 'Sink in a shaft of falling water.', SHAFT, [0.5, 108, 2.5], [idle(60)])
 add('falling_water_jump', 'Hold the jump key in a shaft of falling water.', SHAFT, [0.5, 100, 2.5],
     [idle(5), idle(45, jump=True)])
+add('falling_water_open', 'Sink in falling water with no wall beside it but at its top and foot.',
+    [fill([-1, 100, 1], [1, 100, 3], 'glass'), fill([-1, 112, 1], [1, 112, 3], 'glass'), one([0, 112, 2], 'water'),
+     fill([0, 100, 2], [0, 111, 2], 'water', liquid_depth=8)],
+    [0.5, 110, 2.5], [idle(50)])
 LAVA = [fill([-1, 100, 4], [1, 101, 9], 'glass'), fill([0, 100, 5], [0, 101, 8], 'air'), one([0, 100, 5], 'lava'),
         *(one([0, 100, 5 + d], 'lava', liquid_depth=2 * d) for d in (1, 2, 3))]
 add('lava_current_stand', 'Stand in flowing lava.', LAVA, [0.5, 100, 6.5], [idle(40)], effects=[('fire_resistance', 0)])
