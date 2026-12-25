@@ -1776,7 +1776,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a saved area beyond the command's limits is kept and listed but loads nothing: `tickingarea`
 - a second layer is written only for a box with liquids, its blocks after the first layer's in the palette: `structure`
 - a summoned fang bites once like an evoker's and is gone after 22 ticks, though it tells clients that it has no end (-1), as on BDS: `summon`
-- a tamed mob's saddle, armour and numbered equipment slots take one of what they accept, its inventory slots anything, and slot.chest 0 puts a chest on a donkey, mule or llama that has none; a slot a mob has not, or that does not take the item, answers commands.generic.exception, which BDS answered for a wild horse, donkey (slot.chest too) and llama and for a zombie's saddle (protocol/open-rows, open-rows-last): `replaceitem`
+- a tame mount's armour slot is left alone by what it does not take, as its saddle slot on BDS; slot.chest is a container without slots also on one that carries a chest; what goes into slot.inventory of a donkey without a chest is answered with success, as on BDS, and is not kept; on BDS it was not looked for: `replaceitem`
 - a ticking area that does not exist yet is waited for: `schedule`
 - air cloned over a waterlogged block leaves its water: `clone`
 - an NPC is in a player's ticking range when the player is sent actors at its place: `dialogue`

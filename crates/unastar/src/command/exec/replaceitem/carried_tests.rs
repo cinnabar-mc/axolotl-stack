@@ -15,33 +15,53 @@ fn carried(h: &mut Harness, identifier: &str, slot: usize) -> Option<(String, u8
     (!stack.is_empty()).then(|| (stack.item_id().to_owned(), stack.count))
 }
 
-/// A tame horse takes a saddle and horse armour in their own slots, one of each,
-/// and nothing else there; `keep` leaves what it wears.
+/// What BDS answered for a tame horse and donkey, line by line (`tamed-slots`), and what they
+/// carry then: a stone is no saddle, whatever the answer.
 #[test]
-fn a_horse_is_saddled_and_armoured() {
+fn tame_mounts_answer_like_bds() {
     const HORSE: &str = "minecraft:horse";
     let mut h = Harness::new();
     let player = h.player("Holder", true);
-    let summoned = h.run(player, "summon horse 8 64 8 0 0 minecraft:on_tame");
-    assert!(summoned.is_success(), "{summoned:?}");
-    let mut replace = |rest: &str| {
-        let line = format!("replaceitem entity @e[type=horse] {rest}");
-        h.run(player, &line).is_success()
-    };
-    assert!(!replace("slot.saddle 0 stone"));
-    assert!(!replace("slot.armor 0 saddle"));
-    assert!(replace("slot.saddle 0 saddle"));
-    assert!(replace("slot.armor 0 iron_horse_armor"));
-    assert!(!replace("slot.saddle 0 keep saddle"));
-    assert!(replace("slot.equippable 1 golden_horse_armor"));
-    assert!(!replace("slot.equippable 7 saddle"));
-    assert!(!replace("slot.equippable -1 saddle"));
-    // An untouched wild horse carries no chest.
-    assert!(!replace("slot.inventory 0 dirt"));
-    let saddle = Some(("minecraft:saddle".to_owned(), 1));
-    assert_eq!(carried(&mut h, HORSE, 0), saddle);
-    let armour = Some(("minecraft:golden_horse_armor".to_owned(), 1));
-    assert_eq!(carried(&mut h, HORSE, 1), armour);
+    for mob in ["horse", "donkey"] {
+        let summoned = h.run(
+            player,
+            &format!("summon {mob} 8 64 8 0 0 minecraft:on_tame"),
+        );
+        assert!(summoned.is_success(), "{summoned:?}");
+    }
+    let (done, exception) = (
+        "commands.replaceitem.success.entity",
+        "commands.generic.exception",
+    );
+    let bad_slot = "commands.replaceitem.badSlotNumber";
+    for (line, answer) in [
+        ("horse,c=1] slot.saddle 0 saddle", done),
+        ("horse,c=1] slot.armor 0 iron_horse_armor", done),
+        ("horse,c=1] slot.saddle 0 stone", done),
+        ("horse,c=1] slot.equippable 1 golden_horse_armor", exception),
+        ("donkey,c=1] slot.chest 0 chest", bad_slot),
+        ("donkey,c=1] slot.inventory 1 diamond 3", done),
+        ("donkey,c=1] slot.saddle 0 saddle", done),
+    ] {
+        let output = h.run(player, &format!("replaceitem entity @e[type={line}"));
+        let keys: Vec<_> = output.messages.iter().map(|said| &*said.key).collect();
+        assert_eq!(keys, [answer], "{line}");
+        if answer == bad_slot {
+            let told: Vec<_> = output.messages[0]
+                .parameters
+                .iter()
+                .map(ToString::to_string)
+                .collect();
+            assert_eq!(told, ["0", "0", "-1"]);
+        }
+    }
+    let one = |item: &str| Some((format!("minecraft:{item}"), 1));
+    assert_eq!(carried(&mut h, HORSE, 0), one("saddle"));
+    assert_eq!(carried(&mut h, HORSE, 1), one("iron_horse_armor"));
+    assert_eq!(carried(&mut h, "minecraft:donkey", 0), one("saddle"));
+    // `keep` leaves what it wears.
+    let kept = "replaceitem entity @e[type=horse] slot.saddle 0 keep saddle";
+    assert!(!h.run(player, kept).is_success());
 }
 
 /// A wild horse and a donkey have no slots of their own yet: BDS's answers, line by line.
@@ -95,30 +115,24 @@ fn a_minecarts_chest_is_filled() {
     assert_eq!(carried(&mut h, CART, 0), None);
 }
 
-/// A donkey takes a chest once, and then things in it; a horse takes none.
+/// The chest of a donkey is filled once it carries one.
 #[test]
-fn a_donkey_gets_a_chest() {
+fn a_donkeys_chest_is_filled() {
     const DONKEY: &str = "minecraft:donkey";
     let mut h = Harness::new();
     let player = h.player("Holder", true);
-    for mob in ["donkey", "horse"] {
-        let summoned = h.run(
-            player,
-            &format!("summon {mob} 8 64 8 0 0 minecraft:on_tame"),
-        );
-        assert!(summoned.is_success(), "{summoned:?}");
-    }
-    let mut replace = |mob: &str, rest: &str| {
-        let line = format!("replaceitem entity @e[type={mob}] {rest}");
-        h.run(player, &line).is_success()
+    let put = "replaceitem entity @e[type=donkey] slot.inventory 0 diamond 3";
+    let mut found = |lines: &[&str]| {
+        for line in lines {
+            let output = h.run(player, line);
+            assert!(output.is_success(), "{line}: {output:?}");
+        }
+        (0..20).find_map(|slot| carried(&mut h, DONKEY, slot))
     };
-    assert!(!replace("horse", "slot.chest 0 chest"));
-    assert!(!replace("donkey", "slot.chest 0 stone"));
-    assert!(!replace("donkey", "slot.chest 1 chest"));
-    assert!(replace("donkey", "slot.chest 0 chest"));
-    assert!(!replace("donkey", "slot.chest 0 chest"));
-    assert!(replace("donkey", "slot.inventory 0 diamond 3"));
-    let slots = 0..20;
-    let mut found = slots.filter_map(|slot| carried(&mut h, DONKEY, slot));
-    assert_eq!(found.next(), Some(("minecraft:diamond".to_owned(), 3)));
+    // It answers so without a chest, too, and has nothing.
+    let summon = "summon donkey 8 64 8 0 0 minecraft:on_tame";
+    assert_eq!(found(&[summon, put]), None);
+    let chest = "event entity @e[type=donkey] minecraft:on_chest";
+    let diamonds = Some(("minecraft:diamond".to_owned(), 3));
+    assert_eq!(found(&[chest, put]), diamonds);
 }
