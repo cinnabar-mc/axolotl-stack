@@ -119,8 +119,8 @@ impl BedrockNether {
         biomes
     }
 
-    /// Noise blocks under the surfaces of `biomes` (by `z * 16 + x`), between
-    /// two layers of bedrock.
+    /// Noise blocks between two layers of bedrock, under the surfaces of `biomes`
+    /// (by `z * 16 + x`).
     fn surface_blocks(&self, pos: ChunkPos, biomes: &[u16; 256]) -> DenseBlocks {
         let mut blocks = {
             let _noise = profile::scope(Stage::Noise);
@@ -128,6 +128,13 @@ impl BedrockNether {
         };
         let _surface = profile::scope(Stage::Surface);
         let population_seed = self.decorator.chunk_seed(pos.x, pos.z);
+        // Before the surfaces: the rock right under the roof is their first ground,
+        // and has 40 % of all nylium in BDS's forests.
+        geology::nether(
+            &mut blocks,
+            BOUNDS,
+            &mut BedrockRandom::new(population_seed ^ geology::SALT),
+        );
         let mut rng = BedrockRandom::new(population_seed);
         for z in 0..16u8 {
             for x in 0..16u8 {
@@ -144,11 +151,6 @@ impl BedrockNether {
                 surface::build_column(&mut column, &input, &self.surface_noises, &mut rng);
             }
         }
-        geology::nether(
-            &mut blocks,
-            BOUNDS,
-            &mut BedrockRandom::new(population_seed ^ geology::SALT),
-        );
         blocks
     }
 }

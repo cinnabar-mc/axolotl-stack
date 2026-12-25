@@ -173,7 +173,7 @@ fn the_nether_ratchets_against_bds() {
         for ((area, block), [bds, ours]) in &histogram {
             println!("{area:16} {block:22} BDS {bds:7} ours {ours:7}");
         }
-        // As much of every ore as BDS has; a fifth more or less is chance for the
+        // As much of every ore and of nylium as BDS has; a fifth more or less is chance for the
         // rarest, whose veins lie elsewhere here.
         for ore in [
             "quartz_ore",
@@ -181,6 +181,8 @@ fn the_nether_ratchets_against_bds() {
             "magma",
             "blackstone",
             "ancient_debris",
+            "crimson_nylium",
+            "warped_nylium",
         ] {
             let [bds, ours] = (histogram.iter())
                 .filter(|((_, block), _)| *block == ore)
