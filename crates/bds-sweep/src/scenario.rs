@@ -768,18 +768,16 @@ impl Scenario {
         }
         for slot in GearSlot::ALL {
             let worn = self.start.gear.iter().find(|gear| gear.slot == slot);
-            out.push(match worn {
-                Some(gear) => gear.command(),
-                None => format!(
-                    "/replaceitem entity @s slot.armor.{} 0 {}",
-                    slot.command_name(),
-                    if self.start.elytra && slot == GearSlot::Chest {
-                        "elytra"
-                    } else {
-                        "air"
-                    }
-                ),
-            });
+            let elytra = self.start.elytra && slot == GearSlot::Chest;
+            // The slot is emptied before anything is put in: BDS goes on with
+            // the old Swift Sneak when leggings change to the same ones with
+            // another level (`sw_swap`).
+            out.push(format!(
+                "/replaceitem entity @s slot.armor.{} 0 {}",
+                slot.command_name(),
+                if elytra { "elytra" } else { "air" }
+            ));
+            out.extend(worn.map(Gear::command));
         }
         Ok(out)
     }

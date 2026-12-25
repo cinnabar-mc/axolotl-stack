@@ -17,6 +17,8 @@ HERE = Path(__file__).resolve().parent
 SCENARIOS: list[dict] = []
 FLOOR = {'from': [-8, 99, -8], 'to': [8, 99, 40], 'block': {'name': 'minecraft:stone'}}
 HEAL = {'after': 1, 'command': '/effect @s instant_health 1 10 true'}
+# The way out of a glide in the air: BDS does not listen to a `StopGliding` (`stop_claimed`).
+TAKE = '/replaceitem entity @s slot.armor.chest 0 air'
 # Inputs a scenario idles after it landed.
 AFTER = 8
 
@@ -115,10 +117,10 @@ for sink in SINKS:
     long = next((n for n in range(20, 100) if abs(way[n] - sink) < 0.001), 100)
     drop = sum(way[:5 + long])
     if drop < 60:
-        add(f'stop_{tag(sink)}', f'Glide in a circle until it sinks {sink} a tick, then close the elytra and fall about 8 blocks.', round(drop + 8.3, 1),
-            [idle(5), *circle(long, pitch), idle(landing(8.3) + AFTER)], events=[{'after': 5 + long, 'press': ['stopgliding']}])
-add('stop_taken', 'Glide level in a circle, then lose the elytra and fall about 8 blocks.', round(sum(glide(0, 40)) + 8.3, 1),
-    [idle(5), *circle(40, 0), idle(landing(8.3) + AFTER)], events=[{'after': 45, 'command': '/replaceitem entity @s slot.armor.chest 0 air'}])
+        add(f'stop_{tag(sink)}', f'Glide in a circle until it sinks {sink} a tick, then lose the elytra and fall about 8 blocks.', round(drop + 8.3, 1),
+            [idle(5), *circle(long, pitch), idle(landing(8.3) + AFTER)], events=[{'after': 5 + long, 'command': TAKE}])
+add('stop_claimed', 'Glide level in a circle, then claim to have closed the elytra.', round(sum(glide(0, 20)) + 3.3, 1),
+    [idle(5), *circle(20, 0), idle(30)], events=[{'after': 25, 'press': ['stopgliding']}])
 # What was counted before the elytra opened.
 for pitch, ticks in ((0, 4), (0, 8), (0, 12), (0, 20), (0, 40), (50, 10)):
     first = landing(12)
@@ -128,8 +130,8 @@ for pitch, ticks in ((0, 4), (0, 8), (0, 12), (0, 20), (0, 40), (50, 10)):
         flat = math.cos(math.radians(pitch)) ** 2 if tick > first else 0
         speed = (speed + 0.08 * (1 - 0.75 * flat)) * (1 - 0.1 * flat) * 0.98
         drop += speed
-    add(f'before_p{pitch}_{ticks}', f'Fall about 12 blocks, glide {ticks} inputs at pitch {pitch}, close the elytra and fall about 6 more.', round(drop + 6.3, 1),
-        [idle(first), *circle(ticks, pitch), idle(landing(6.3) + AFTER + 4)], events=[{'after': first + ticks, 'press': ['stopgliding']}])
+    add(f'before_p{pitch}_{ticks}', f'Fall about 12 blocks, glide {ticks} inputs at pitch {pitch}, lose the elytra and fall about 6 more.', round(drop + 6.3, 1),
+        [idle(first), *circle(ticks, pitch), idle(landing(6.3) + AFTER + 4)], events=[{'after': first + ticks, 'command': TAKE}])
 
 # --- A worn-out elytra ------------------------------------------------------------------------------
 for damage in (0, 428, 429, 430, 431):

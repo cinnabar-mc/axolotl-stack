@@ -144,6 +144,36 @@ add('sw_sneak_first', SW, 'Sneak, then claim a sprint too.', [], [0.5, 100, 0.5]
 add('sw_sprint_jump', SW, 'Sneak, claim a sprint and jump all the way.', [], [0.5, 100, 0.5], [idle(5), go(10, sneak=True), go(30, sneak=True, jump=True), idle(10)],
     flags='keys', events=sprinting(8, 45))
 
+# --- Gear that changes on the way ----------------------------------------------------------------
+
+
+def wear(slot, item, enchantment=None, level=0) -> str:
+    """The command of an event that changes what the player wears."""
+    if enchantment:
+        return f'/loot replace entity @s slot.armor.{slot} 0 loot "movement/{item}_{enchantment}_{level}"'
+    return f'/replaceitem entity @s slot.armor.{slot} 0 {item}'
+
+
+ON_SOIL = [fill([-8, 99, -8], [8, 99, 40], 'soul_soil')]
+for name, first, enchantment, description, world, feet, keys, change in (
+    ('sw_swap', 1, SW, 'Sneak in level I, the leggings change to level III after input 20', [], [0.5, 100, 0.5], {'sneak': True}, [(20, wear('legs', 'diamond_leggings', SW, 3))]),
+    ('sw_swap_down', 3, SW, 'Sneak in level III, the leggings change to level I after input 20', [], [0.5, 100, 0.5], {'sneak': True}, [(20, wear('legs', 'diamond_leggings', SW, 1))]),
+    ('sw_swap_other', 1, SW, 'Sneak in level I, the leggings change to golden ones of level III after input 20', [], [0.5, 100, 0.5], {'sneak': True}, [(20, wear('legs', 'golden_leggings', SW, 3))]),
+    ('sw_swap_empty', 1, SW, 'Sneak in level I, take the leggings off after input 15 and put level III on after 25', [], [0.5, 100, 0.5], {'sneak': True}, [(15, wear('legs', 'air')), (25, wear('legs', 'diamond_leggings', SW, 3))]),
+    ('sw_taken_off', 3, SW, 'Sneak in level III, the leggings go after input 20', [], [0.5, 100, 0.5], {'sneak': True}, [(20, wear('legs', 'air'))]),
+    ('sw_put_on', 0, SW, 'Sneak without leggings, level III comes after input 20', [], [0.5, 100, 0.5], {'sneak': True}, [(20, wear('legs', 'diamond_leggings', SW, 3))]),
+    ('ds_swap', 1, DS, 'Walk under water in level I, the boots change to level III after input 20', pool(3), [0.5, 100, 4.5], {}, [(20, wear('feet', 'diamond_boots', DS, 3))]),
+    ('ds_taken_off', 3, DS, 'Walk under water in level III, the boots go after input 20', pool(3), [0.5, 100, 4.5], {}, [(20, wear('feet', 'air'))]),
+    ('ss_swap', 1, SS, 'Walk on soul soil in level I, the boots change to level III after input 20', ON_SOIL, [0.5, 100, 0.5], {}, [(20, wear('feet', 'diamond_boots', SS, 3))]),
+    ('ss_taken_off', 3, SS, 'Walk on soul soil in level III, the boots go after input 20', ON_SOIL, [0.5, 100, 0.5], {}, [(20, wear('feet', 'air'))]),
+    ('ss_put_on', 0, SS, 'Walk on soul soil without boots, level III comes after input 20', ON_SOIL, [0.5, 100, 0.5], {}, [(20, wear('feet', 'diamond_boots', SS, 3))]),
+):
+    add(name, enchantment, description + '.', world, feet, [idle(5), go(40, **keys), idle(8)], levels=(first,), events=[{'after': after, 'command': command} for after, command in change])
+add('ss_taken_off_standing', SS, 'Walk on soul soil, stand still, lose the boots there after input 30 and walk again.', ON_SOIL, [0.5, 100, 0.5],
+    [idle(5), go(12), idle(25), go(12), idle(5)], levels=(3,), events=[{'after': 30, 'command': wear('feet', 'air')}])
+add('ss_taken_off_air', SS, 'Jump off soul soil and lose the boots in the air.', ON_SOIL, [0.5, 100, 0.5],
+    [idle(5), go(12), go(1, jump=True), go(25), idle(5)], levels=(3,), events=[{'after': 22, 'command': wear('feet', 'air')}])
+
 # --- Weaving -----------------------------------------------------------------------------------
 WV = 'weaving'
 LEVELS = (0, 1, 2)
