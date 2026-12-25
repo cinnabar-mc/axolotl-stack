@@ -9,7 +9,7 @@
 //! Layout:
 //! - [`archetype`]: per-identifier archetypes compiled once at startup;
 //!   [`derive`]: the derived body/flags/metadata/attributes; [`events`]:
-//!   firing authored events; [`state`]: runtime state shared between the
+//!   firing authored events; [`leash`]: leads; [`state`]: runtime state shared between the
 //!   subsystems; [`constants`] and [`native`]: native behaviour the packs do
 //!   not describe; [`persistence`]: saving and restoring mobs.
 //! - [`components`]: the behaviour-pack component kinds, one file per family.
@@ -33,6 +33,7 @@ pub mod environment;
 pub mod events;
 pub mod gear;
 pub mod interaction;
+pub mod leash;
 pub mod life;
 pub mod native;
 pub mod net;

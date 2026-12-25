@@ -105,8 +105,15 @@ fn fire(world: &mut World, mob: Entity, rule: &SpawnRule) {
                 .get::<Rotation>(mob)
                 .map_or(0.0, |rotation| rotation.yaw);
             for _ in 0..rule.count {
-                if let Err(error) = spawn_mob_as(world, actor, feet, yaw, SpawnCause::Spawned) {
-                    warn!(actor = %actor.identifier, %error, "spawn_entity actor cannot be spawned");
+                match spawn_mob_as(world, actor, feet, yaw, SpawnCause::Spawned) {
+                    Ok(spawned) => {
+                        if rule.leash {
+                            crate::entity::mob::leash::attach(world, spawned, mob);
+                        }
+                    }
+                    Err(error) => {
+                        warn!(actor = %actor.identifier, %error, "spawn_entity actor cannot be spawned");
+                    }
                 }
             }
         }

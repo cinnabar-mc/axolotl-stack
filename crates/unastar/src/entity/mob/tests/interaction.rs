@@ -14,8 +14,8 @@ use tokio::sync::mpsc;
 
 use crate::entity::EntityRandom;
 use crate::entity::components::{
-    GameMode, HeldSlot, MainInventory, Player, PlayerSession, Position, Rotation, RuntimeEntityId,
-    RuntimeId,
+    GameMode, HeldSlot, MainInventory, PhysicsBody, Player, PlayerSession, Position, Rotation,
+    RuntimeEntityId, RuntimeId,
 };
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::mob::components::{AgeableConfig, BreedableConfig};
@@ -35,7 +35,7 @@ struct Harness {
 }
 
 /// A grass floor at y = 63 over chunk (0, 0), viewed by one player
-/// standing on it.
+/// standing on it at (8.5, 64, 5.5).
 fn harness(mode: GameMode) -> Harness {
     let mut server = GameServer::with_config(ServerConfig {
         world: crate::world::WorldConfig::void_spawn_platform(1),
@@ -58,9 +58,9 @@ fn harness(mode: GameMode) -> Harness {
         .spawn((
             Player,
             Position(DVec3::new(
-                3.5,
+                8.5,
                 64.0 + crate::entity::PLAYER_EYE_HEIGHT,
-                3.5,
+                5.5,
             )),
             Rotation::default(),
             mode,
@@ -145,21 +145,25 @@ impl Harness {
 
     /// An adult cow (the spawn event picks adult 95 % of the time).
     fn adult_cow(&mut self, x: f64, z: f64) -> Entity {
+        self.adult("minecraft:cow", x, z)
+    }
+
+    fn adult(&mut self, identifier: &str, x: f64, z: f64) -> Entity {
         for _ in 0..200 {
-            let cow = spawn_mob(
+            let mob = spawn_mob(
                 self.world(),
-                "minecraft:cow",
+                identifier,
                 DVec3::new(x, 64.0, z),
                 0.0,
                 SpawnCause::Spawned,
             )
             .unwrap();
-            if !is_baby(self.world(), cow) {
-                return cow;
+            if !is_baby(self.world(), mob) {
+                return mob;
             }
-            self.world().despawn(cow);
+            self.world().despawn(mob);
         }
-        panic!("no adult cow in 200 spawns");
+        panic!("no adult {identifier} in 200 spawns");
     }
 }
 
@@ -500,4 +504,59 @@ fn cow_spawn_egg_on_a_cow_spawns_a_calf() {
         world.get::<Position>(calves[0]).unwrap().0,
         world.get::<Position>(cow).unwrap().0
     );
+}
+
+/// A client only says which mob it means. One farther from the player's eye
+/// than a hit reaches, 6 blocks to its box and 12 in creative, is not fed,
+/// dyed or milked.
+#[test]
+fn a_mob_out_of_reach_is_not_fed_dyed_or_milked() {
+    use crate::entity::mob::components::color::{ActorColor, set_color};
+    use crate::entity::mob::interaction::actions::{MobActionQueue, apply_mob_actions};
+    for (mode, reach) in [(GameMode::Survival, 6.0), (GameMode::Creative, 12.0)] {
+        let mut h = harness(mode);
+        let cow = h.adult_cow(1.5, 8.5);
+        let sheep = h.adult("minecraft:sheep", 1.5, 8.5);
+        set_color(&mut h.world().entity_mut(sheep), ActorColor(0));
+        for (distance, reached) in [(reach + 0.2, false), (reach - 0.2, true)] {
+            for (item, target) in [
+                ("minecraft:wheat", cow),
+                ("minecraft:red_dye", sheep),
+                ("minecraft:bucket", cow),
+            ] {
+                h.hold(item, 1);
+                let player = h.player;
+                let world = h.world();
+                let feet = world.get::<Position>(target).unwrap().0;
+                let side = world.get::<PhysicsBody>(target).unwrap().width * 0.5;
+                // At the height of its feet, so the distance is level.
+                world.get_mut::<Position>(player).unwrap().0 = feet + DVec3::X * (side + distance);
+                let transaction = ItemUseOnActorInventoryTransaction {
+                    runtime_id: ActorRuntimeId {
+                        actor_runtime_id: world.get::<RuntimeId>(target).unwrap().0 as u64,
+                    },
+                    action_type: ActionType::Interact,
+                    slot: 0,
+                    ..Default::default()
+                };
+                world
+                    .resource_mut::<MobActionQueue>()
+                    .0
+                    .push((player, transaction));
+                apply_mob_actions(world);
+            }
+            let case = format!("{mode:?} at {distance}");
+            let world = h.world();
+            assert_eq!(world.get::<InLove>(cow).is_some(), reached, "fed, {case}");
+            let colour = if reached { 14 } else { 0 };
+            assert_eq!(
+                world.get::<ActorColor>(sheep),
+                Some(&ActorColor(colour)),
+                "dyed, {case}"
+            );
+            // A creative player keeps the bucket and gets the milk beside it.
+            let milk = (0..2).any(|slot| h.slot(slot).item_id() == "minecraft:milk_bucket");
+            assert_eq!(milk, reached, "milked, {case}");
+        }
+    }
 }

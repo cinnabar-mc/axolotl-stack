@@ -23,6 +23,7 @@ pub mod hop;
 mod hover;
 mod jump_to_block;
 mod leap;
+mod leash;
 mod melee;
 pub(crate) mod nearby;
 mod path;

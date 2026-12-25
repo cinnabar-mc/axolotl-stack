@@ -356,6 +356,7 @@ fn goats_pass_their_scream_on() {
 fn a_goat_gives_milk_with_its_own_sound() {
     for (kind, sound) in [(DEFAULT, "milk_suspiciously"), (SCREAMER, "milk.screamer")] {
         let mut a = field(29, GameMode::Survival, 1, |_| None);
+        a.move_player(GROUND + DVec3::X * 2.0);
         let goat = adult_with_variant(&mut a, GOAT, GROUND, kind);
         a.hold("minecraft:bucket", 1);
         a.packets();

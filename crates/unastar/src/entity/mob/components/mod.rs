@@ -37,6 +37,7 @@ pub mod interact;
 pub mod jump_to_block;
 pub mod knockback;
 pub mod leap;
+pub mod leash;
 pub mod looked_at;
 pub mod loot;
 pub mod movement;
@@ -97,6 +98,7 @@ pub use interact::{
 pub use jump_to_block::JumpToBlockGoal;
 pub use knockback::{KnockbackPower, KnockbackRules};
 pub use leap::LeapAtTargetGoal;
+pub use leash::{LeashRules, LeashableConfig, LeashableToConfig};
 pub use looked_at::LookedAtConfig;
 pub use loot::{ExperienceRewardConfig, LootConfig};
 pub use movement::{AutoStepConfig, BasicMovementConfig, JumpConfig, WalkNavigationConfig};
@@ -127,14 +129,6 @@ use common::inert;
 /// server-side behaviour implemented yet, and why that is acceptable now.
 /// `docs/research/mob-runtime-constants.md` mirrors this list.
 pub const ACCEPTED_WITHOUT_BEHAVIOUR: &[(ActorComponent, &str)] = &[
-    (
-        ActorComponent::Leashable,
-        "leads are not implemented; using a lead on the mob does nothing",
-    ),
-    (
-        ActorComponent::LeashableTo,
-        "leads are not implemented; nothing can be leashed to the mob",
-    ),
     (
         ActorComponent::Balloonable,
         "balloons are an Education Edition item absent from vanilla survival",
@@ -245,8 +239,7 @@ pub fn register_component_kinds(
     loot::register_component_kinds(builder)?;
     interact::register_component_kinds(builder)?;
     bandwidth::register_component_kinds(builder)?;
-    inert::<bodies::Leashable>(builder)?;
-    inert::<bodies::LeashableTo>(builder)?;
+    leash::register_component_kinds(builder)?;
     inert::<bodies::Balloonable>(builder)?;
     inert::<bodies::Rideable>(builder)?;
     inert::<bodies::BehaviorMountPathing>(builder)?;

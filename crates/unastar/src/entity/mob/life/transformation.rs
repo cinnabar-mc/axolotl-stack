@@ -79,6 +79,8 @@ pub fn tick_transformations(
                 {
                     play_level_sound(world, Some(into), centre, sound, -1);
                 }
+                // Its lead stays behind instead of vanishing with it.
+                crate::entity::mob::leash::release(world, mob, None);
                 world.despawn(mob);
             }
             Err(error) => {

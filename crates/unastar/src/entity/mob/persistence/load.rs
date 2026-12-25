@@ -172,6 +172,11 @@ pub fn restore_mob(world: &mut World, nbt: &[u8]) -> Result<Entity, RestoreError
     let motion = fields.floats::<3>("Motion")?.unwrap_or_default();
     let position = DVec3::new(f64::from(x), f64::from(y), f64::from(z));
 
+    if identifier == crate::entity::mob::leash::knot::IDENTIFIER {
+        return Ok(crate::entity::mob::leash::knot::restore(
+            world, position, unique_id,
+        ));
+    }
     let mob = spawn_mob(world, identifier, position, yaw, SpawnCause::Loaded)
         .map_err(ActorDecodeError::Spawn)?;
     match restore_state(world, mob, &fields, pitch, motion) {
@@ -328,6 +333,15 @@ fn restore_state(
             });
         }
     };
+    let custom_name = match fields.0.get("CustomName") {
+        None => None,
+        Some(_) => Some(fields.string("CustomName")?),
+    };
+    // BDS records of mobs on no lead name 0 or -1, no actor.
+    let leasher = match fields.0.get("LeasherID") {
+        None => None,
+        Some(_) => Some(fields.long("LeasherID")?).filter(|id| !matches!(id, 0 | -1)),
+    };
     let in_love = fields.int("InLove")?;
     let cooldown = fields.int("BreedCooldown")?;
     let age = fields.int("Age")?;
@@ -405,6 +419,9 @@ fn restore_state(
     if persistent {
         entity.insert(Persistent);
     }
+    if let Some(name) = custom_name {
+        crate::entity::mob::interaction::naming::set_custom_name(&mut entity, name);
+    }
     if !tags.is_empty() {
         entity.insert(Tags(tags));
     }
@@ -432,6 +449,9 @@ fn restore_state(
                 grow_tick: now + remaining,
             }
         });
+    }
+    if let Some(holder) = leasher {
+        crate::entity::mob::leash::restore(world, mob, holder);
     }
     if let Some(mut timers) = world.get_mut::<SpawnEntityTimers>(mob) {
         let legacy = match fields.0.get("SpawnTimer") {

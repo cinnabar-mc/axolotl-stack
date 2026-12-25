@@ -258,6 +258,8 @@ fn an_armadillo_sheds_scutes_by_itself_and_under_a_brush() {
             if &*p.sound_event == "mob.armadillo.scute_drop")));
 
     a.hold("minecraft:brush", 1);
+    let feet = a.feet(mob);
+    a.move_player(feet + DVec3::X * 2.0);
     let player = a.player;
     for brushed in 1..=5 {
         a.interact(mob);

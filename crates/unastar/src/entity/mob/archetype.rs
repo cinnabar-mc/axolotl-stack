@@ -127,9 +127,10 @@ fn supported_test(test: BuiltinTest, subject: Subject) -> bool {
         | BuiltinTest::OnGround
         | BuiltinTest::OnFire
         | BuiltinTest::IsPanicking
-        | BuiltinTest::IsLeashed
         | BuiltinTest::ActorHealth
         | BuiltinTest::IsPersistent
+        | BuiltinTest::IsLeashed
+        | BuiltinTest::HasNametag
         | BuiltinTest::DistanceToNearestPlayer
         | BuiltinTest::InactivityTimer
         | BuiltinTest::InBlock
@@ -139,9 +140,10 @@ fn supported_test(test: BuiltinTest, subject: Subject) -> bool {
         | BuiltinTest::IsTemperatureValue
         | BuiltinTest::IsMissingHealth
         | BuiltinTest::InContactWithWater => subject == Subject::Self_,
-        BuiltinTest::IsSneakHeld | BuiltinTest::IsSprinting | BuiltinTest::WasLastHurtBy => {
-            subject == Subject::Other
-        }
+        BuiltinTest::IsSneakHeld
+        | BuiltinTest::IsSprinting
+        | BuiltinTest::WasLastHurtBy
+        | BuiltinTest::IsLeashedTo => subject == Subject::Other,
         // The world's clock: the same for every subject.
         BuiltinTest::IsDaytime => true,
         BuiltinTest::IsFamily
