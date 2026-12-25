@@ -11,7 +11,9 @@
 //!   within what the block in question can do to its height;
 //! - along a way the player's box fits through, not only to a free place;
 //! - its velocity no faster than the copy's own after the input, at that
-//!   distance; up no faster than the copy's, down no faster than a fall;
+//!   distance; up no faster than the copy's, down no faster than a fall. Of a client
+//!   that is only slower the velocity is not read at all, as BDS 1.26.51 never reads it
+//!   (`technical/claims.json`): it follows from the way the client went;
 //! - its ground contact only where the copy has it or it stands on something;
 //! - and while a knockback plays out, its position and velocity no farther from
 //!   the copy's than its keys and the thing in question bring them in one input.
@@ -470,6 +472,9 @@ struct Allowance {
     treads_snow: bool,
     /// How much a current pushes it in one input, any way.
     current: f32,
+    /// Whether the velocity it reports counts, within the bounds: where the simulation
+    /// may not know what the place does to it.
+    claims_velocity: bool,
 }
 
 /// The higher of what there is.
@@ -488,6 +493,7 @@ impl Allowance {
             spare: self.spare.max(other.spare),
             treads_snow: self.treads_snow || other.treads_snow,
             current: self.current + other.current,
+            claims_velocity: self.claims_velocity || other.claims_velocity,
         }
     }
 }
@@ -681,7 +687,11 @@ impl Motion {
             add(Trust::Block, unmeasured_blocks(body, input, terrain, gear));
         }
         if crawl_space(terrain, body.feet) == Some(true) {
-            add(Trust::Crawl, Allowance::default());
+            let crawls = Allowance {
+                claims_velocity: true,
+                ..Allowance::default()
+            };
+            add(Trust::Crawl, crawls);
         }
         found
     }
@@ -1225,7 +1235,10 @@ fn unmeasured_blocks(
     terrain: &impl Terrain,
     gear: &MovementGear,
 ) -> Allowance {
-    let mut allowance = Allowance::default();
+    let mut allowance = Allowance {
+        claims_velocity: true,
+        ..Allowance::default()
+    };
     let around = body.aabb();
     let liquid = |kind| {
         !every_block(&around, 0, |pos| {
@@ -1406,7 +1419,12 @@ impl Way {
             kept.velocity
         };
         let fast = |velocity: [f32; 3]| velocity[0].hypot(velocity[2]);
-        body.velocity = slower(input.velocity, fast(after.velocity).max(fast(kept)));
+        let velocity = if allowance.claims_velocity {
+            input.velocity
+        } else {
+            [kept[0], after.velocity[1], kept[2]]
+        };
+        body.velocity = slower(velocity, fast(after.velocity).max(fast(kept)));
         if let Some(Near { velocity, .. }) = self.near {
             for (axis, range) in [0, 2].into_iter().zip(velocity) {
                 body.velocity[axis] = body.velocity[axis].clamp(range[0], range[1]);
@@ -1441,7 +1459,7 @@ impl Way {
             down = down.max(RESTING);
         }
         let down = down.min(after.velocity[1]) - allowance.sink;
-        body.velocity[1] = input.velocity[1].clamp(down.min(up), up);
+        body.velocity[1] = velocity[1].clamp(down.min(up), up);
         carry_on(&mut body, input);
         if input.flags.start_swimming && after.in_water {
             body.swimming = true;

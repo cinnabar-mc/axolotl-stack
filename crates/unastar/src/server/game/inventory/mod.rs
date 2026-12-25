@@ -350,6 +350,12 @@ pub fn apply_inventory(world: &mut World, state: &mut InventorySystemState) {
         if let Some(mut handled) = handled {
             drops = std::mem::take(&mut handled.drops);
             fatal = handled.fatal;
+            #[cfg(test)]
+            if let Some(mut destroyed) =
+                world.get_resource_mut::<crate::entity::loose_harm::Destroyed>()
+            {
+                destroyed.0.append(&mut handled.wasted);
+            }
             if !handled.filled.is_empty() {
                 match filled.iter_mut().find(|(player, _)| *player == entity) {
                     Some((_, slots)) => slots.merge(handled.filled),
@@ -436,6 +442,9 @@ struct HandledRequests {
     filled: super::appearance::equipment::Filled,
     /// Station work of committed frames, in order.
     station_uses: Vec<stations::StationUse>,
+    /// What crafts made and nobody took, for the count of all items.
+    #[cfg(test)]
+    wasted: Vec<ItemStack>,
     /// A request ID was invalid: the connection is terminated.
     fatal: bool,
 }
@@ -542,6 +551,15 @@ fn handle_item_stack_request(
             .filled
             .add(&outcome.equipment.armor, outcome.equipment.offhand);
         handled.drops.extend(outcome.drops);
+        if let Some(wasted) = outcome.wasted {
+            debug!(
+                item = wasted.item_id(),
+                count = wasted.count,
+                "a craft left some of its result: it is gone"
+            );
+            #[cfg(test)]
+            handled.wasted.push(wasted);
+        }
         handled.responses.extend(outcome.response);
         if let Some(used) = outcome.station_use {
             // Later requests of the packet pay from what is left, and an
@@ -729,10 +747,9 @@ impl WireContainerType {
 /// BDS answers a client close with the ID of the window it had open (the
 /// client names window 0 for its own inventory) and type `NONE`.
 ///
-/// Closing a screen never leaves items in the cursor, a crafting grid or a
-/// station: they return to the inventory and what does not fit is thrown, as
-/// dragonfly's `MoveItemsToInventory` does ([`empty_ui`]). Returns those
-/// throws.
+/// What lies on the cursor, in a crafting grid or in a trade's slots stays there
+/// ([`outlasts_its_screen`]); what lies in a station returns to the inventory, and what
+/// does not fit is thrown ([`empty_ui`]). Returns those throws.
 fn handle_container_close(
     entity: Entity,
     pk: &ContainerClosePacket,
@@ -747,7 +764,8 @@ fn handle_container_close(
         container_type: WireContainerType::None.byte(),
         server_initiated_close: false,
     }));
-    let (moved, drops) = empty_ui(&mut player.ui.0, &mut player.main.0, can_drop);
+    let in_station = |slot| !outlasts_its_screen(slot);
+    let (moved, drops) = empty_ui(&mut player.ui.0, &mut player.main.0, in_station, can_drop);
     if moved {
         send_inventory(&player.main.0, player.session, block_ids);
         send_window(UI_WINDOW, &player.ui.0, player.session, block_ids);
@@ -755,13 +773,30 @@ fn handle_container_close(
     drops
 }
 
-/// Move every stack in the UI container to the inventory. Returns whether
-/// there was one and the stacks to throw because they do not fit; without a
-/// valid thrower those stay in the UI container instead of being lost.
-fn empty_ui(ui: &mut Inventory, main: &mut Inventory, can_drop: bool) -> (bool, Vec<ItemStack>) {
+/// Whether BDS 1.26.51 leaves what lies in the UI container's `slot` there when its
+/// screen closes, unseen until the player opens such a screen again: on the cursor, in
+/// the player's own grid or a crafting table's, and in the two slots of a trade
+/// (`measured/technical/crafts.json`, `trade_left.json`). The stations' slots are not
+/// among them (`docs/decisions/0115-hand-back-what-lies-in-a-closed-enchanting-table.md`).
+fn outlasts_its_screen(slot: usize) -> bool {
+    let trade = [containers::TRADE_FIRST_SLOT, containers::TRADE_SECOND_SLOT];
+    slot == crate::entity::components::CURSOR_SLOT
+        || (28..=40).contains(&slot)
+        || trade.map(usize::from).contains(&slot)
+}
+
+/// Move the stacks in the UI container's slots that `which` names to the inventory.
+/// Returns whether there was one and the stacks to throw because they do not fit;
+/// without a valid thrower those stay in the UI container instead of being lost.
+fn empty_ui(
+    ui: &mut Inventory,
+    main: &mut Inventory,
+    which: impl Fn(usize) -> bool,
+    can_drop: bool,
+) -> (bool, Vec<ItemStack>) {
     let mut drops = Vec::new();
     let mut moved = false;
-    for slot in 0..ui.size() {
+    for slot in (0..ui.size()).filter(|&slot| which(slot)) {
         let stack = ui.item(slot).expect("slot within UI").clone();
         if stack.is_empty() {
             continue;
@@ -780,8 +815,8 @@ fn empty_ui(ui: &mut Inventory, main: &mut Inventory, can_drop: bool) -> (bool, 
 }
 
 /// Close the window of a block (a container, crafting table or station) or a
-/// mount or a trader from the server side; what the player left in its slots
-/// goes back to it.
+/// mount or a trader from the server side, with what becomes of the items in it
+/// when the client closes it.
 pub(crate) fn close_block_window(world: &mut World, player: Entity) {
     let Some(mut windows) = world.get_mut::<ContainerWindows>(player) else {
         return;
@@ -828,19 +863,24 @@ pub(crate) fn close_every_window(world: &mut World, player: Entity) {
             server_initiated_close: true,
         }));
     }
-    return_ui_items(world, player);
+    // What BDS does with items in a closed screen's slots then is not measured.
+    give_back(world, player, |_| true);
 }
 
-/// Give `player` back what a window the server closed held, as a close by the
-/// client does.
+/// Give `player` back what lay in the station whose window the server closed, as a
+/// close by the client does.
 pub(super) fn return_ui_items(world: &mut World, player: Entity) {
+    give_back(world, player, |slot| !outlasts_its_screen(slot));
+}
+
+fn give_back(world: &mut World, player: Entity, which: impl Fn(usize) -> bool) {
     let position = world.get::<Position>(player).map(|position| position.0);
     let can_drop = position.is_some() && can_throw(world, player);
     let mut inventories = world.query::<(&mut PlayerUi, &mut MainInventory)>();
     let Ok((mut ui, mut main)) = inventories.get_mut(world, player) else {
         return;
     };
-    let (moved, drops) = empty_ui(&mut ui.0, &mut main.0, can_drop);
+    let (moved, drops) = empty_ui(&mut ui.0, &mut main.0, which, can_drop);
     if moved {
         let block_ids = super::types::block_network_ids(world);
         if let (Some(session), Some(ui), Some(main)) = (
@@ -1837,40 +1877,49 @@ mod tests {
         schedule.run(world);
     }
 
-    #[test]
-    fn closing_returns_cursor_and_grid_items_to_the_inventory() {
+    /// The slots that keep their items in a closed screen, and one of a station.
+    const LEFT: [(usize, &str, u8); 5] = [
+        (0, "minecraft:gold_ingot", 2),
+        (4, "minecraft:stick", 64),
+        (28, "minecraft:gold_ingot", 3),
+        (40, "minecraft:oak_log", 7),
+        (16, "minecraft:diamond_sword", 1),
+    ];
+
+    fn leave_items(world: &mut World, entity: Entity) {
         use crate::item::test_support::stack;
-        let (mut world, entity, mut rx) = close_world(GameMode::Survival);
-        {
-            let mut main = world.get_mut::<MainInventory>(entity).unwrap();
-            main.0
-                .set_item(0, stack("minecraft:oak_log", 60).into_slot())
-                .unwrap();
+        let mut ui = world.get_mut::<PlayerUi>(entity).unwrap();
+        for (slot, item, count) in LEFT {
+            ui.0.set_item(slot, stack(item, count).into_slot()).unwrap();
         }
-        {
-            let mut ui = world.get_mut::<PlayerUi>(entity).unwrap();
-            ui.0.set_item(0, stack("minecraft:stick", 2).into_slot())
-                .unwrap();
-            ui.0.set_item(28, stack("minecraft:oak_log", 7).into_slot())
-                .unwrap();
-        }
-        run_close(&mut world, entity);
-        let main = &world.get::<MainInventory>(entity).unwrap().0;
-        assert_eq!(main.item(0).unwrap().count, 64);
-        let rest: Vec<_> = main
+    }
+
+    fn in_slots(inventory: &Inventory) -> Vec<(usize, String, u8)> {
+        inventory
             .items()
             .filter(|(_, item)| !item.is_empty())
             .map(|(slot, item)| (slot, item.item_id().to_owned(), item.count))
+            .collect()
+    }
+
+    /// `technical/crafts.json` and `trade_left.json`: what lies on the cursor, in a grid
+    /// or in a trade is not carried while the screen is closed, and is taken from its slot
+    /// when it is open again. Only leaving the world gives it back.
+    #[test]
+    fn a_closed_screen_keeps_what_lies_in_it_like_bds() {
+        let (mut world, entity, mut rx) = close_world(GameMode::Survival);
+        leave_items(&mut world, entity);
+        run_close(&mut world, entity);
+        let sword = (0, "minecraft:diamond_sword".to_owned(), 1);
+        let main = &world.get::<MainInventory>(entity).unwrap().0;
+        assert_eq!(in_slots(main), [sword]);
+        let mut hidden: Vec<_> = LEFT[..4]
+            .iter()
+            .map(|&(slot, item, count)| (slot, item.to_owned(), count))
             .collect();
-        assert_eq!(
-            rest,
-            [
-                (0, "minecraft:oak_log".to_owned(), 64),
-                (1, "minecraft:stick".to_owned(), 2),
-                (2, "minecraft:oak_log".to_owned(), 3),
-            ]
-        );
-        assert!(world.get::<PlayerUi>(entity).unwrap().0.is_empty());
+        hidden.sort();
+        let ui = &world.get::<PlayerUi>(entity).unwrap().0;
+        assert_eq!(in_slots(ui), hidden);
         let McpePacketData::ContainerClosePacket(_) = rx.try_recv().unwrap().data else {
             panic!("close answered first");
         };
@@ -1881,6 +1930,18 @@ mod tests {
             };
             assert_eq!(content.container_id, window);
         }
+
+        // Closed again there is nothing to move or to say.
+        run_close(&mut world, entity);
+        assert_eq!(in_slots(&world.get::<PlayerUi>(entity).unwrap().0), hidden);
+        rx.try_recv().expect("the close is answered");
+        assert!(rx.try_recv().is_err());
+
+        close_every_window(&mut world, entity);
+        assert!(world.get::<PlayerUi>(entity).unwrap().0.is_empty());
+        let main = &world.get::<MainInventory>(entity).unwrap().0;
+        let held: u32 = main.items().map(|(_, item)| u32::from(item.count)).sum();
+        assert_eq!(held, LEFT.iter().map(|left| u32::from(left.2)).sum::<u32>());
     }
 
     #[test]
@@ -1898,18 +1959,11 @@ mod tests {
                     .unwrap();
             }
         }
-        world
-            .get_mut::<PlayerUi>(entity)
-            .unwrap()
-            .0
-            .set_item(28, stack("minecraft:oak_log", 7).into_slot())
-            .unwrap();
+        leave_items(&mut world, entity);
+        let before = in_slots(&world.get::<PlayerUi>(entity).unwrap().0);
         run_close(&mut world, entity);
-        let ui = &world.get::<PlayerUi>(entity).unwrap().0;
-        assert_eq!(
-            (ui.item(28).unwrap().item_id(), ui.item(28).unwrap().count),
-            ("minecraft:oak_log", 7)
-        );
+        close_every_window(&mut world, entity);
+        assert_eq!(in_slots(&world.get::<PlayerUi>(entity).unwrap().0), before);
     }
 
     #[test]

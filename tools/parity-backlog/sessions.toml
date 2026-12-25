@@ -317,7 +317,7 @@ ask = ["^systems:(crafting\\.enchantments|player\\.combat|player\\.damage_source
 id = "I3"
 title = "Anvils, grindstones, looms, maps and the crafting grid"
 work = 3
-ask = ["^systems:crafting\\.", "^systems:player\\.maps", "Map\\w*Packet", "^items:"]
+ask = ["^systems:crafting\\.", "^systems:player\\.(maps|inventory)", "Map\\w*Packet", "^items:"]
 recheck = ["^items:.*/repairable$"]
 
 [[session]]

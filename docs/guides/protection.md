@@ -54,13 +54,14 @@ A duplication that only this server has and BDS does not is a bug: it is fixed a
 
 Only a modified client does these. What is always closed has no switch: its entry is there for `on_violation`.
 
-Never logged and never a reason for a kick, because honest players do the same: `air_breaking`, `early_use`.
+Never logged and never a reason for a kick under their own names, because honest players do the same or another entry counts them (`locked_offers` as `false_item_requests`): `air_breaking`, `locked_offers`, `early_use`.
 
 | Name | What a player does | `vanilla` | `standard` | `competitive` | BDS 1.26.51 | Record |
 |---|---|---|---|---|---|---|
 | `fast_breaking` | Break blocks faster by sending inputs faster than real time | open | closed | closed | counts every input as progress, however many arrive in a tick | [player.block_breaking](../parity/systems.toml) |
 | `air_breaking` | Go on breaking the air of a broken block, so that a block put there breaks at once | open | closed | closed | keeps the progress of a position while its block changes | [player.block_breaking](../parity/systems.toml) |
 | `false_position` | Report a position the player cannot have reached: too fast, flying, through a wall, or on the ground while it falls | closed | closed | closed | simulates every input itself and corrects a client that is too far off | [player.movement](../parity/systems.toml) |
+| `locked_offers` | Buy an offer of a level the villager has not reached, for its full price | open | closed | closed | sells every offer to a client that asks; only the client's screen locks them | [crafting.trading](../parity/systems.toml) |
 | `distant_blocks` | Break, use or place blocks out of reach (over 5 blocks away, 6 in creative) | closed | closed | closed | not measured | [player.block_placing](../parity/systems.toml) |
 | `distant_hits` | Hit players or mobs out of reach, or from a place the attacker is not at | closed | closed | closed | refuses hits on a player over 6.7 blocks away (12 in creative), and ones from over 6 blocks beside the attacker | [player.combat](../parity/systems.toml) |
 | `false_item_requests` | Ask to move, craft or take items the player does not have or may not touch | always closed | always closed | always closed | refuses the whole request and changes nothing | [player.inventory](../parity/systems.toml) |

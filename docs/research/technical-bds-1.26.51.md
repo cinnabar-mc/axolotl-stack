@@ -233,7 +233,7 @@ Not tried: a knockback, a jump, a glide or an item thrown while a speed is claim
 slots, unseen, until the same screen is opened again; then it can be taken. A client clears the grid itself before it closes. `/clear` empties the
 cursor and not the grids.
 
-Ours refuses a craft that leaves some of its result (`Error`, nothing changes), swaps with empty slots, and gives back what lies in a screen when it closes.
+Ours does the same, but swaps with empty slots.
 
 ## How high mobs sit (riders)
 
