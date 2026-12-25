@@ -55,7 +55,8 @@ use crate::server::game::client_packets::permissions::{Ability, may, may_hurt};
 use crate::server::game::explosion::{
     ExplosionBlocks, ExplosionRandom, Sight, Target, blasted_blocks, exposure, impact, push,
 };
-use crate::world::rules::{Difficulty, GameRules};
+use crate::server::game::nature::zones::{Doer, mob_griefing};
+use crate::world::rules::Difficulty;
 
 /// How far below the thrower's eyes the item launches its projectile.
 pub(super) const HAND_DROP: f64 = 0.1;
@@ -129,15 +130,16 @@ pub(super) fn burst(world: &mut World, projectile: Entity, owner: Option<Entity>
         .get::<Velocity>(projectile)
         .map_or(DVec3::ZERO, |v| v.0.normalize_or_zero());
     let centre = at - flight * BACK_OFF;
-    go_off(world, &config, (projectile, owner), (at, centre));
+    let doer = super::doer(world, projectile);
+    go_off(world, &config, (projectile, owner, doer), (at, centre));
 }
 
 /// A burst of wind as `config` says, seen and heard at `at` and pushing from
-/// `centre`. `source` bursts, for `owner`.
+/// `centre`. `source` bursts, for `owner`, and `doer` works the blocks.
 pub(crate) fn go_off(
     world: &mut World,
     config: &ExplodeConfig,
-    (source, owner): (Entity, Option<Entity>),
+    (source, owner, doer): (Entity, Option<Entity>, Doer),
     (at, centre): (DVec3, DVec3),
 ) {
     let event = match config.look {
@@ -150,16 +152,12 @@ pub(crate) fn go_off(
     }
     play_level_sound(world, None, at, &config.sound, -1);
     push_actors(world, owner, config, centre);
-    let thrower = owner.filter(|owner| world.get::<Player>(*owner).is_some());
-    // Whoever is gone works nothing: nobody can tell what it might.
-    let gone = owner.is_some_and(|owner| world.get_entity(owner).is_err());
-    let allowed = !gone
-        && match thrower {
-            Some(player) => may(world, player, Ability::DoorsAndSwitches),
-            None => world
-                .get_resource::<GameRules>()
-                .is_none_or(|rules| rules.mob_griefing),
-        };
+    let allowed = match doer {
+        Doer::Player(Some(player)) => may(world, player, Ability::DoorsAndSwitches),
+        // Nobody can tell what one that is gone might.
+        Doer::Player(None) => false,
+        Doer::Mob | Doer::Nobody => mob_griefing(world),
+    };
     if config.toggles_blocks && allowed {
         work_blocks(world, config, source, centre);
     }
