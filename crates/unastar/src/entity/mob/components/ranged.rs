@@ -270,9 +270,10 @@ fn compile_avoid_mob_type(b: body::BehaviorAvoidMobType) -> Result<AvoidMobTypeG
         EntityTypes::List(list) => list,
         EntityTypes::MobDescriptor(one) => std::slice::from_ref(one),
     };
-    // The panda's goal and its entry have the same `max_dist`. What the goal's
-    // means where they differ (the phantom, the wandering trader) is not
-    // measured: rejected rather than guessed.
+    // The goals of the panda and the phantom have the same `max_dist` as their
+    // entries, the phantom's by default. What the goal's means where they
+    // differ (the wandering trader's 6) is not measured: rejected rather than
+    // guessed.
     if b.max_dist != 3.0 && list.iter().any(|entry| entry.max_dist != b.max_dist) {
         return Err(RangedError::Avoid("a goal-level max_dist"));
     }
@@ -313,4 +314,25 @@ fn compile_avoid_mob_type(b: body::BehaviorAvoidMobType) -> Result<AvoidMobTypeG
         sound: FleeSound::compile(b.avoid_mob_sound, &b.sound_interval)?,
         on_escape: self_events(std::slice::from_ref(&b.on_escape_event))?,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The goal's own `max_dist` is taken only where its entries say the same:
+    /// the phantom's does, the wandering trader's does not.
+    #[test]
+    fn a_goal_range_its_entries_do_not_share_is_refused() {
+        let compile = |max_dist: f32| {
+            let goal = serde_json::json!({
+                "max_dist": max_dist,
+                "entity_types": [{"filters": {"test": "is_family", "subject": "other", "value": "cat"}}],
+            });
+            let body = unastar_data::actor_components::decode(&goal).expect("the goal decodes");
+            compile_avoid_mob_type(body)
+        };
+        assert_eq!(compile(16.0).unwrap().entries[0].max_dist, 16.0);
+        assert!(matches!(compile(6.0), Err(RangedError::Avoid(_))));
+    }
 }

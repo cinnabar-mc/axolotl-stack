@@ -47,7 +47,9 @@ use crate::entity::mob::life::ageing::BabyAge;
 use crate::entity::mob::life::breeding::surroundings_suit;
 use crate::entity::mob::life::pets::is_tamed;
 use crate::entity::mob::state::{BreedCooldown, Dead, InLove, Persistent};
-use crate::entity::mob::{MobKind, SpawnCause, constants, mounts, spawn_mob};
+use crate::entity::mob::{
+    Inherited, MobKind, SpawnCause, constants, mounts, spawn_mob, spawn_offspring,
+};
 use crate::entity::player_life::pvp::CREATIVE_REACH;
 use crate::item::ItemStack;
 use crate::registry::collision::Aabb;
@@ -100,6 +102,7 @@ pub fn player_interact(
             || super::pets::use_pet_item(world, player, target, &held)
             || spawn_baby_from_egg(world, player, target, &held)
             || ageable_interaction(world, player, target, &held)
+            || super::bribe::bribe(world, player, target, &held)
             || fall_in_love(world, player, target, &held)
             || super::give::give(world, player, target, &held)
             || authored_interaction(world, player, target)
@@ -297,7 +300,12 @@ fn spawn_baby_from_egg(
     let Some(position) = world.get::<Position>(target).map(|p| p.0) else {
         return false;
     };
-    match spawn_mob(world, &identifier, position, 0.0, SpawnCause::Born) {
+    let coat = crate::entity::mob::life::breeding::egg_coat(world, target);
+    let inherited = Inherited {
+        groups: [coat.as_deref(), None, None],
+        owner: None,
+    };
+    match spawn_offspring(world, &identifier, position, inherited) {
         Ok(baby) => {
             crate::entity::mob::life::genetics::draw_genes(world, baby);
             use_held_item(world, player, None);
@@ -335,11 +343,11 @@ fn ageable_interaction(
             .iter()
             .any(|item| item.matches(held.item_id(), held.damage))
     };
-    let fed = config
+    let food = config
         .feed_items
         .iter()
-        .find(|entry| entry.item.matches(held.item_id(), held.damage))
-        .is_some_and(|entry| age.feed(&config, entry.growth));
+        .find(|entry| entry.item.matches(held.item_id(), held.damage));
+    let fed = food.is_some_and(|entry| age.feed(&config, entry.growth));
     let used = fed
         || (matches(&config.pause_growth_items) && age.pause(now))
         || (matches(&config.reset_growth_items) && age.resume(now));
@@ -351,8 +359,21 @@ fn ageable_interaction(
     if fed && !matches!(age, BabyAge::Paused { .. }) {
         broadcast_actor_event(world, target, EnumsActorEvent::BabyAge, 0);
     }
-    use_held_item(world, player, None);
+    let result = food
+        .filter(|_| fed)
+        .and_then(|entry| left_over(world, entry.result.as_ref()?));
+    use_held_item(world, player, result);
     true
+}
+
+/// The item feeding leaves in the player's hand: the water bucket of the
+/// tropical fish an axolotl ate.
+fn left_over(world: &World, item: &ItemMatcher) -> Option<ItemStack> {
+    let stack = modern_item(item).and_then(|name| world_stack(world, name, 1));
+    if stack.is_none() {
+        warn!(item = %item.identifier, "a food's result item is not in the registry");
+    }
+    stack
 }
 
 /// `minecraft:breedable`: a breed item puts an adult that is neither in
@@ -386,13 +407,18 @@ fn fall_in_love(world: &mut World, player: Entity, target: Entity, held: &ItemSt
     {
         return false;
     }
+    let result = config
+        .breed_results
+        .iter()
+        .find(|(food, _)| food.matches(held.item_id(), held.damage))
+        .and_then(|(_, result)| left_over(world, result));
     world.entity_mut(target).insert(InLove {
         until_tick: now + u64::from(constants::LOVE_TICKS),
         player: Some(player),
     });
     set_love_flag(world, target, true);
     feed_event(world, target, held);
-    use_held_item(world, player, None);
+    use_held_item(world, player, result);
     true
 }
 

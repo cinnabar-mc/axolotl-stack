@@ -33,7 +33,7 @@ const GROUND: DVec3 = DVec3::new(0.5, SURFACE, 0.5);
 
 /// Every spawnable mob with `minecraft:breathable`, and whether its vanilla
 /// definition lets it breathe water.
-const BREATHERS: [(&str, bool); 50] = [
+const BREATHERS: [(&str, bool); 54] = [
     ("minecraft:fox", false),
     ("minecraft:panda", false),
     ("minecraft:sniffer", false),
@@ -48,6 +48,7 @@ const BREATHERS: [(&str, bool); 50] = [
     ("minecraft:magma_cube", false),
     ("minecraft:parched", true),
     ("minecraft:piglin", false),
+    ("minecraft:phantom", true),
     ("minecraft:piglin_brute", false),
     ("minecraft:silverfish", false),
     ("minecraft:skeleton", true),
@@ -73,6 +74,11 @@ const BREATHERS: [(&str, bool); 50] = [
     ("minecraft:pufferfish", true),
     ("minecraft:squid", true),
     ("minecraft:glow_squid", true),
+    ("minecraft:wither", true),
+    ("minecraft:breeze", false),
+    ("minecraft:axolotl", true),
+    ("minecraft:turtle", true),
+    ("minecraft:frog", true),
     ("minecraft:camel", false),
     ("minecraft:camel_husk", true),
     ("minecraft:llama", false),
@@ -82,13 +88,11 @@ const BREATHERS: [(&str, bool); 50] = [
     ("minecraft:mule", false),
     ("minecraft:zombie_horse", true),
     ("minecraft:skeleton_horse", true),
-    ("minecraft:wither", true),
-    ("minecraft:breeze", false),
 ];
 
 /// Every spawnable mob with `minecraft:can_climb` that collides with blocks
 /// (the vex flies through them).
-const CLIMBERS: [&str; 35] = [
+const CLIMBERS: [&str; 36] = [
     "minecraft:fox",
     "minecraft:panda",
     "minecraft:sniffer",
@@ -119,11 +123,12 @@ const CLIMBERS: [&str; 35] = [
     "minecraft:polar_bear",
     "minecraft:sheep",
     "minecraft:villager_v2",
-    "minecraft:camel",
-    "minecraft:camel_husk",
     "minecraft:wither",
     "minecraft:breeze",
     "minecraft:creaking",
+    "minecraft:dolphin",
+    "minecraft:camel",
+    "minecraft:camel_husk",
 ];
 
 /// An adult of `identifier` that neither thinks nor teleports.

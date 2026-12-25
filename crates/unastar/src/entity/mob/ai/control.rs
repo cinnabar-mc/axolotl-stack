@@ -10,10 +10,11 @@
 use glam::DVec3;
 
 use crate::entity::mob::constants::{
-    JUMP_COOLDOWN_TICKS, LIQUID_JUMP_IMPULSE, LOOK_IDLE_HEAD_TURN, MOB_AIR_ACCELERATION,
-    MOVE_ARRIVAL_FLOOR, MOVE_ARRIVE_DIST_SQ, MOVE_ARRIVE_HEIGHT, MOVE_DESCEND_CAP,
-    MOVE_INPUT_DECAY, MOVE_JUMP_HEIGHT_IN_WATER, MOVE_SPEED_RAMP, NORMAL_GROUND_FRICTION,
-    PATH_STUCK_CHECK_TICKS, PATH_STUCK_DISTANCE_FACTOR, PATH_WAYPOINT_REACH,
+    FLY_END_REACH, JUMP_COOLDOWN_TICKS, LIQUID_JUMP_IMPULSE, LOOK_IDLE_HEAD_TURN,
+    MOB_AIR_ACCELERATION, MOVE_ARRIVAL_FLOOR, MOVE_ARRIVE_DIST_SQ, MOVE_ARRIVE_HEIGHT,
+    MOVE_DESCEND_CAP, MOVE_INPUT_DECAY, MOVE_JUMP_HEIGHT_IN_WATER, MOVE_SPEED_RAMP,
+    NORMAL_GROUND_FRICTION, PATH_STUCK_CHECK_TICKS, PATH_STUCK_DISTANCE_FACTOR,
+    PATH_WAYPOINT_REACH,
 };
 use crate::entity::navigation::{WalkMovement, WalkNavigation, WalkWaypoint};
 use crate::registry::block::LiquidKind;
@@ -323,8 +324,15 @@ impl PathFollower {
         let level = body.feet.y.floor();
         for (k, waypoint) in self.path.waypoints.iter().enumerate().skip(self.index) {
             let node = waypoint.feet;
-            if waypoint.movement == WalkMovement::Swim {
-                // A swim waypoint is passed within reach in three dimensions.
+            if matches!(waypoint.movement, WalkMovement::Swim | WalkMovement::Fly) {
+                // A swim or flight waypoint is passed within reach in three
+                // dimensions; a flyer comes closer to where it ends.
+                let last = k + 1 == self.path.waypoints.len();
+                let reach = if waypoint.movement == WalkMovement::Fly && last {
+                    FLY_END_REACH
+                } else {
+                    reach
+                };
                 if body.feet.distance_squared(node) < reach * reach {
                     self.index = k + 1;
                     continue;

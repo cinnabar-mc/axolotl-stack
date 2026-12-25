@@ -132,7 +132,7 @@ pub fn register_component_kinds(
             }
             entity.insert(*config);
             show_container(entity, config.screen.wire_type(), config.size);
-            // BDS 1.26.51's villager summon carries it, the piglin's does not.
+            // On BDS 1.26.51's villager and panda summons, not on the piglin's.
             set_flag(entity, actor_flags::CONTAINER_IS_PRIVATE, config.private);
             show_slots_per_strength(entity, config.per_strength);
         },

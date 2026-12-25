@@ -47,7 +47,7 @@ fn quiet(seed: u64, mode: GameMode) -> Arena {
     a
 }
 
-fn set_biome(a: &mut Arena, biome: &str) {
+pub(super) fn set_biome(a: &mut Arena, biome: &str) {
     let id = unastar_data::biomes::get(biome).expect(biome).id;
     let world = a.world();
     let mut chunks = world.query::<&mut ChunkData>();

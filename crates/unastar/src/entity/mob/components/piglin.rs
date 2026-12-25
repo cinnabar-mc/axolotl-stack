@@ -9,14 +9,15 @@ use std::sync::Arc;
 use bevy_ecs::prelude::*;
 use jolyne::valentine::actor_flags;
 use thiserror::Error;
+use unastar_data::actor_components::FilterJson;
 use unastar_data::actor_components::body::{
     self, ActorDefinitionTrigger, EventTrigger, ValueOrRange,
 };
-use unastar_rules::filter::Filter;
+use unastar_rules::filter::{BuiltinTest, Filter, Subject};
 
 use super::common::{
     FilterError, SelfEvent, SelfEventError, UnknownBlock, UnknownLootTable, block_entry, filter,
-    insert, loot_table, self_event,
+    insert, loot_table, parse_filter, self_event,
 };
 use super::hostile::controls;
 use crate::entity::definition::flags::register_flag;
@@ -35,8 +36,10 @@ pub enum PiglinError {
     Filter(#[from] FilterError),
     #[error(transparent)]
     Block(#[from] UnknownBlock),
-    #[error("block_sensor sources are not implemented")]
-    BlockSources,
+    /// The only source test a vanilla mob authors is `has_silk_touch` on
+    /// the breaker.
+    #[error("block_sensor source test {test} on {subject} is not implemented")]
+    BlockSource { test: String, subject: &'static str },
 }
 
 impl ComponentError for PiglinError {}
@@ -82,6 +85,8 @@ pub struct BarterGoal {
 pub struct BlockSensorConfig {
     pub radius: f64,
     pub on_break: Arc<[BrokenBlocks]>,
+    /// The break counts when this passes with the breaker as `other`.
+    pub source: Option<Filter>,
 }
 
 /// One `on_break` entry: the listed blocks' states, lowest and highest id,
@@ -153,9 +158,7 @@ fn optional(trigger: ActorDefinitionTrigger) -> Result<Option<SelfEvent>, SelfEv
 }
 
 fn compile_block_sensor(b: body::BlockSensor) -> Result<BlockSensorConfig, PiglinError> {
-    if b.sources.is_some() {
-        return Err(PiglinError::BlockSources);
-    }
+    let source = b.sources.as_ref().map(compile_source).transpose()?;
     let on_break = b
         .on_break
         .iter()
@@ -174,7 +177,26 @@ fn compile_block_sensor(b: body::BlockSensor) -> Result<BlockSensorConfig, Pigli
     Ok(BlockSensorConfig {
         radius: f64::from(b.sensor_radius.max(0.0)),
         on_break: on_break.into(),
+        source,
     })
+}
+
+/// The filter of a block sensor's `sources`, which only asks whether the
+/// breaker's tool has silk touch.
+fn compile_source(json: &FilterJson) -> Result<Filter, PiglinError> {
+    let filter = parse_filter(json)?;
+    let mut unknown = None;
+    filter.for_each_test(&mut |test| {
+        let known = test.subject == Subject::Other
+            && matches!(test.builtin(), Some(BuiltinTest::HasSilkTouch));
+        if !known && unknown.is_none() {
+            unknown = Some(PiglinError::BlockSource {
+                test: test.name.clone(),
+                subject: test.subject.name(),
+            });
+        }
+    });
+    unknown.map_or(Ok(filter), Err)
 }
 
 fn compile_celebrate_hunt(b: body::CelebrateHunt) -> Result<CelebrateHuntConfig, PiglinError> {

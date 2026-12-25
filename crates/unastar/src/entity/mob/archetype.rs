@@ -142,7 +142,8 @@ fn supported_test(test: BuiltinTest, subject: Subject) -> bool {
         | BuiltinTest::IsSitting
         | BuiltinTest::OwnerDistance
         | BuiltinTest::InNether
-        | BuiltinTest::InContactWithWater => subject == Subject::Self_,
+        | BuiltinTest::InContactWithWater
+        | BuiltinTest::InWaterOrRain => subject == Subject::Self_,
         BuiltinTest::IsSneakHeld
         | BuiltinTest::IsSneaking
         | BuiltinTest::IsSprinting
@@ -152,7 +153,7 @@ fn supported_test(test: BuiltinTest, subject: Subject) -> bool {
         | BuiltinTest::IsOwner
         | BuiltinTest::Trusts => subject == Subject::Other,
         // The world's clock and game rules: the same for every subject.
-        BuiltinTest::IsDaytime | BuiltinTest::IsGameRule => true,
+        BuiltinTest::IsDaytime | BuiltinTest::HourlyClockTime | BuiltinTest::IsGameRule => true,
         // Also asked of what hit the mob, and of its target (the llamas and
         // their wolf).
         BuiltinTest::IsFamily => matches!(

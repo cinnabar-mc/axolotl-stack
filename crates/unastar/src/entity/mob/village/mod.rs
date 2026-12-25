@@ -44,7 +44,7 @@ use jolyne::valentine::types::EnumsActorEvent;
 use rand::Rng;
 use tracing::warn;
 
-use self::poi::{Claims, Poi, PointsOfInterest, Search, set_claims};
+use self::poi::{Claims, Poi, PointsOfInterest, Search, set_claims, settle};
 use self::settlement::{Member, Role, VillageId, Villages, enrol};
 use super::MobKind;
 use super::archetype::MobArchetype;
@@ -237,14 +237,18 @@ fn look_around(world: &mut World, mob: Entity, config: &DwellerConfig) -> bool {
         // has left since.
         set_claims(world, mob, claims);
     }
+    let founded = if claims == before {
+        settle(world, claims)
+    } else {
+        set_claims(world, mob, claims)
+    };
+    if let Some(village) = founded
+        && config.first_founding_reward > 0
+        && world.get::<Settled>(mob).is_none()
+    {
+        standing::founded(world, village, config.first_founding_reward);
+    }
     if claims != before {
-        let founded = set_claims(world, mob, claims);
-        if let Some(village) = founded
-            && config.first_founding_reward > 0
-            && world.get::<Settled>(mob).is_none()
-        {
-            standing::founded(world, village, config.first_founding_reward);
-        }
         let gained = [
             (before.bed, claims.bed),
             (before.job, claims.job),

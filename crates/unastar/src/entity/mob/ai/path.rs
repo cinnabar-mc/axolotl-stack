@@ -20,13 +20,13 @@ use rand::rngs::StdRng;
 use crate::entity::components::PhysicsBody;
 use crate::entity::mob::components::WalkNavigationConfig;
 use crate::entity::mob::constants::{
-    DOOR_HINGE_STATE, DOOR_OPEN_STATE, GRASS_WALK_TARGET_SCORE, IRON_DOOR_BLOCK,
+    DOOR_HINGE_STATE, DOOR_OPEN_STATE, FLY_NODE_BUDGET, GRASS_WALK_TARGET_SCORE, IRON_DOOR_BLOCK,
     PATH_DAMAGING_BLOCKS, PATH_MAX_DROP, PATH_MAX_RANGE, RANDOM_POS_ATTEMPTS,
 };
 use crate::entity::navigation::swim::{SwimCell, SwimPathRequest, SwimScratch, find_swim_path};
 use crate::entity::navigation::{
-    NavigationScratch, WalkBlockRole, WalkNavigation, WalkPathOutcome, WalkPathRequest,
-    find_walk_path,
+    NavigationScratch, WalkBlockRole, WalkMovement, WalkNavigation, WalkPathOutcome,
+    WalkPathRequest, find_walk_path,
 };
 use crate::entity::systems::physics::contact::{lava_feet, standing_top};
 use crate::entity::systems::physics::{
@@ -294,7 +294,8 @@ pub fn find_path(
 
 /// Search a swim path from `start` to the target's feet `goal` into `out`
 /// (`navigation::swim`): lava and damaging blocks count as solid, and water
-/// that a block keeps (kelp, seagrass) as water.
+/// that a block keeps (kelp, seagrass) as water. A mob that `starts_dry` may
+/// step down banks on its way.
 #[allow(clippy::too_many_arguments)]
 pub fn find_swim(
     blocks: &impl LayeredBlocks,
@@ -303,12 +304,14 @@ pub fn find_swim(
     policy: WalkPolicy,
     start: DVec3,
     goal: DVec3,
+    starts_dry: bool,
     scratch: &mut SwimScratch,
     out: &mut WalkNavigation,
 ) -> bool {
     let request = SwimPathRequest {
         start,
         goal,
+        starts_dry,
         width: body.width,
         height: body.height,
         max_range: PATH_MAX_RANGE as i32,
@@ -332,7 +335,63 @@ pub fn find_swim(
     !out.waypoints.is_empty() && outcome != WalkPathOutcome::BudgetExceeded
 }
 
-fn solid(blocks: &impl BlockSource, pos: IVec3) -> bool {
+/// Whether a flyer with `policy` passes through the cell `pos`: loaded, with
+/// nothing in it that collides, nor a door it may not use, and nothing its
+/// navigation avoids (water never holds back one that is `in_water`).
+pub(super) fn air_cell(
+    blocks: &impl LayeredBlocks,
+    table: &PathBlockTable,
+    policy: &WalkPolicy,
+    in_water: bool,
+    pos: IVec3,
+) -> bool {
+    let Some(state) = blocks.block_at(pos) else {
+        return false;
+    };
+    let flags = table.get(state);
+    let avoided = policy.avoid_damage_blocks && flags & DAMAGING != 0
+        || !policy.can_pass_doors && flags & DOOR != 0
+        || policy.avoid_water
+            && !in_water
+            && cell_liquid(blocks, pos).is_some_and(|liquid| liquid.kind == LiquidKind::Water);
+    !avoided && !solid(blocks, pos)
+}
+
+/// Search a flight from the first of `ends` to the second into `out`, through
+/// the cells `open` accepts: the search of `navigation::swim` with the air as
+/// its water. A route that only comes closer counts too.
+pub(super) fn find_flight(
+    body: &PhysicsBody,
+    ends: (DVec3, DVec3),
+    scratch: &mut SwimScratch,
+    out: &mut WalkNavigation,
+    open: impl Fn(IVec3) -> bool,
+) -> bool {
+    let request = SwimPathRequest {
+        start: ends.0,
+        goal: ends.1,
+        starts_dry: false,
+        width: body.width,
+        height: body.height,
+        max_range: PATH_MAX_RANGE as i32,
+        node_budget: FLY_NODE_BUDGET,
+        can_breach: false,
+        can_walk: false,
+    };
+    find_swim_path(request, scratch, out, |cell| {
+        if open(cell) {
+            SwimCell::Water
+        } else {
+            SwimCell::Solid
+        }
+    });
+    for waypoint in &mut out.waypoints {
+        waypoint.movement = WalkMovement::Fly;
+    }
+    !out.waypoints.is_empty()
+}
+
+pub(super) fn solid(blocks: &impl BlockSource, pos: IVec3) -> bool {
     let min = pos.as_dvec3();
     collides_with_blocks(blocks, Aabb::new(min, min + DVec3::ONE))
 }

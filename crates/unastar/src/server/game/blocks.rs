@@ -1031,7 +1031,7 @@ fn apply_break_block(world: &mut World, breaking_player: Entity, x: i32, y: i32,
 
     // A container hands its contents over before its actor goes with the block.
     let broken = super::containers::breaking(world, IVec3::new(x, y, z));
-    let held = super::utility::breaking(world, IVec3::new(x, y, z));
+    let mut held = super::utility::breaking(world, IVec3::new(x, y, z));
 
     // Air takes its place, or the water it stood in.
     let layer = layer_at(world, IVec3::new(x, y, z)).unwrap_or(*blocks::AIR);
@@ -1103,6 +1103,7 @@ fn apply_break_block(world: &mut World, breaking_player: Entity, x: i32, y: i32,
             .is_some_and(|mode| mode.instant_break())
     {
         let tool = held_item(world, breaking_player);
+        held.broken_with(world, tool.as_ref());
         if !super::containers::BrokenContainer::is_whole(broken.as_ref()) {
             super::block_drops::drop_block_items_as(
                 world,

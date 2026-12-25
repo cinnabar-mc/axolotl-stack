@@ -95,6 +95,8 @@ pub struct NativeTraits {
     /// native summon carries 0 with variant 0. Provisional: that it follows
     /// the variant.
     pub puffs: bool,
+    /// The wither (`mob::boss::wither`, `mob::ai::wither`).
+    pub wither: bool,
     /// The class sends how far it sits and lies (`SITTING_AMOUNT`,
     /// `LAYING_AMOUNT` and what they were), all 0 in its native summon: the
     /// panda. The client moves them itself, from the actor flags.
@@ -103,8 +105,6 @@ pub struct NativeTraits {
     /// (`mob::combat::fall`): two for the fox, which comes down from nearly
     /// five after every pounce (Minecraft Wiki; not measured).
     pub safe_fall_bonus: f64,
-    /// The wither (`mob::boss::wither`, `mob::ai::wither`).
-    pub wither: bool,
     /// The witch class: it takes this share of magic damage, and its summon
     /// carries the `USING_ITEM` actor data (0 until it drinks).
     pub witch: Option<WitchClass>,
@@ -286,12 +286,12 @@ impl NativeTraits {
         );
         let squid = matches!(actor_type, ActorType::Squid | ActorType::GlowSquid);
         let puffs = matches!(actor_type, ActorType::Pufferfish);
+        let wither = matches!(actor_type, ActorType::Wither);
         let poses = matches!(actor_type, ActorType::Panda);
         let safe_fall_bonus = match actor_type {
             ActorType::Fox => FOX_SAFE_FALL_BONUS,
             _ => 0.0,
         };
-        let wither = matches!(actor_type, ActorType::Wither);
         let slime = match actor_type {
             ActorType::Slime => Some(SlimeClass { jump_per_size: 0.0 }),
             ActorType::MagmaCube => Some(SlimeClass {
@@ -324,9 +324,9 @@ impl NativeTraits {
                 flops,
                 squid,
                 puffs,
+                wither,
                 poses,
                 safe_fall_bonus,
-                wither,
                 witch,
                 throws_target,
             },
@@ -338,8 +338,10 @@ impl NativeTraits {
                 fall_damage_multiplier: match actor_type {
                     ActorType::MagmaCube => MAGMA_CUBE_FALL_DAMAGE_MULTIPLIER,
                     ActorType::Bat => BAT_FALL_DAMAGE_MULTIPLIER,
-                    // The breeze's is measured (its BDS 1.26.51 summon).
-                    ActorType::Blaze
+                    // The breeze's is measured (its BDS 1.26.51 summon), as is
+                    // the bee's.
+                    ActorType::Bee
+                    | ActorType::Blaze
                     | ActorType::Breeze
                     | ActorType::Ghast
                     | ActorType::IronGolem
@@ -368,9 +370,9 @@ impl NativeTraits {
                 flops,
                 squid,
                 puffs,
+                wither,
                 poses,
                 safe_fall_bonus,
-                wither,
                 witch,
                 throws_target,
             },
@@ -489,10 +491,11 @@ impl SpawnClass {
             | A::Strider
             | A::Villager => Self::Mob,
             A::Bee
-            // The armadillo's and the camel's checks are not measured: taken
-            // to be the animals' (provisional).
+            // The armadillo's, the camel's and the turtle's checks are not
+            // measured: taken to be the animals' (provisional).
             | A::Armadillo
             | A::Camel
+            | A::Turtle
             | A::Cat
             | A::Chicken
             | A::Cow
@@ -532,9 +535,16 @@ impl SpawnClass {
             | A::ZombieVillager
             | A::ZombieVillagerV2 => Self::Monster,
             A::Slime => Self::Slime,
-            A::Cod | A::GlowSquid | A::Pufferfish | A::Salmon | A::Squid | A::Tropicalfish => {
-                Self::Water
-            }
+            // The axolotl's and the dolphin's checks are not measured: taken
+            // to be the fish's (provisional).
+            A::Axolotl
+            | A::Cod
+            | A::Dolphin
+            | A::GlowSquid
+            | A::Pufferfish
+            | A::Salmon
+            | A::Squid
+            | A::Tropicalfish => Self::Water,
             _ => return None,
         })
     }

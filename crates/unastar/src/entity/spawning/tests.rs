@@ -328,13 +328,15 @@ fn camel_husks_spawn_with_their_riders_in_the_dark_desert() {
     }
 }
 
-/// The spawn rules of the rabbit, the goat, the armadillo, the camel and the
-/// llama: each appears on the ground and in the biome its rule names, a rabbit
-/// in the coat of that biome (gold in the desert, white or splotched in the
-/// snow). Each is alone in the draw: a camel has 1 of its many weights.
+/// The spawn rules of the rabbit, the goat, the armadillo, the turtle, the
+/// frog, the camel and the llama: each appears on the ground and in the biome
+/// its rule names, a rabbit in the coat of that biome (gold in the desert,
+/// white or splotched in the snow), a frog temperate in the swamp and warm
+/// among mangroves. Each is alone in the draw: a camel has 1 of its many
+/// weights.
 #[test]
 fn rabbits_goats_and_armadillos_spawn_where_their_rules_say() {
-    let cases: [(&str, &str, &str, &[i32]); 7] = [
+    let cases: [(&str, &str, &str, &[i32]); 10] = [
         (
             "minecraft:rabbit",
             "minecraft:desert",
@@ -358,6 +360,24 @@ fn rabbits_goats_and_armadillos_spawn_where_their_rules_say() {
             "minecraft:savanna",
             "minecraft:grass_block",
             &[0],
+        ),
+        (
+            "minecraft:turtle",
+            "minecraft:beach",
+            "minecraft:sand",
+            &[0],
+        ),
+        (
+            "minecraft:frog",
+            "minecraft:swampland",
+            "minecraft:grass_block",
+            &[0],
+        ),
+        (
+            "minecraft:frog",
+            "minecraft:mangrove_swamp",
+            "minecraft:grass_block",
+            &[2],
         ),
         (
             "minecraft:camel",
@@ -806,6 +826,24 @@ fn seeded_spawn_report() {
         mobs(&mut server).len()
     ));
     println!("{report}");
+}
+
+/// The spawn rule of the bee: fresh plains get bees, outdoors.
+#[test]
+fn plains_get_bees() {
+    let bee = (0..40).find_map(|seed| {
+        let terrain = Terrain {
+            generated: true,
+            ..Terrain::plains(4)
+        };
+        let (mut server, mut rx) = build_server(&terrain, seed);
+        tick(&mut server, &mut rx, 2);
+        mobs(&mut server)
+            .into_iter()
+            .find(|(_, id, _, _)| id == "minecraft:bee")
+    });
+    let (_, _, feet, surface) = bee.expect("no bee in 40 worlds of plains");
+    assert!(surface, "at {feet}");
 }
 
 /// The spawn rules of the wolf and the ocelot: fresh forests get wolves in

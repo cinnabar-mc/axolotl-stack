@@ -156,6 +156,11 @@ pub struct PlayerData {
     /// on records saved before enchanting: a new one.
     #[serde(default)]
     pub enchanting_seed: Option<u32>,
+    /// Ticks in the world since the player last slept or died (insomnia). Our
+    /// name: no committed BDS player record shows its own. Missing on records
+    /// saved before it: a rested player.
+    #[serde(default)]
+    pub time_since_rest: u32,
 }
 
 impl Default for PlayerData {
@@ -187,6 +192,7 @@ impl Default for PlayerData {
             air: default_air(),
             ui: Vec::new(),
             enchanting_seed: None,
+            time_since_rest: 0,
         }
     }
 }

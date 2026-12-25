@@ -8,6 +8,10 @@
 //! | `UnastarSettled` | Byte | it has lived in a village |
 //! | `UnastarStandings` | List of Compound | what its village thinks of players: `Player` (String, a UUID), `Standing` and `Changes` (Int) |
 //!
+//! One villager of a village saves its standings, the one that has been there
+//! longest, so that a blow changes one record and not everyone's. When that one
+//! unloads or dies the next one saves them.
+//!
 //! BDS keeps them in records of the village, which this server neither reads
 //! nor writes (decisions 0103 and 0129); a villager it saved looks for its
 //! places again.
@@ -20,7 +24,7 @@ use zuri_nbt::{NBTTag, tag};
 
 use super::love::Willing;
 use super::poi::Claims;
-use super::settlement::{Member, Role, Villages, enrol};
+use super::settlement::{Member, Role, Villages, enrol, returned};
 use super::standing::{MAX_STANDINGS, Standing};
 use super::{Settled, home};
 use crate::entity::components::Position;
@@ -47,8 +51,8 @@ pub fn save(world: &World, mob: Entity) -> Vec<(&'static str, NBTTag)> {
     }
     let standings: Vec<NBTTag> = world
         .get::<Member>(mob)
-        .filter(|member| member.role == Role::Villager)
         .and_then(|member| world.get_resource::<Villages>()?.get(member.village))
+        .filter(|village| village.villagers().first() == Some(&mob))
         .into_iter()
         .flat_map(|village| village.standings.iter())
         .map(standing)
@@ -114,13 +118,17 @@ fn claims(world: &World, mob: Entity) -> Vec<(&'static str, NBTTag)> {
 }
 
 /// Give a restored `mob` its claims back, and its village what the mob
-/// remembers of players. Another mob may hold its places by now: the next look
-/// around settles that.
+/// remembers of players; a golem its village counted meanwhile belongs to it
+/// again. Another mob may hold its places by now: the next look around settles
+/// that.
 pub fn restore(
     world: &mut World,
     mob: Entity,
     fields: &HashMap<String, NBTTag>,
 ) -> Result<(), ActorDecodeError> {
+    if let Some(NBTTag::Long(id)) = fields.get("UniqueID") {
+        returned(world, mob, id.0);
+    }
     let place = |name: &'static str| match fields.get(name) {
         None => Ok(None),
         Some(NBTTag::List(axes)) => match axes.0.as_slice() {

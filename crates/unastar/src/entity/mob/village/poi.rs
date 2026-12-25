@@ -136,7 +136,10 @@ fn hold(
         .filter(|place| !old.contains(place))
         .flatten()
     {
-        founded = villages.claim(place).or(founded);
+        villages.claim(place);
+        if after.bed == Some(place) {
+            founded = villages.found(place);
+        }
     }
     for place in old
         .into_iter()
@@ -156,6 +159,16 @@ pub fn set_claims(world: &mut World, mob: Entity, claims: Claims) -> Option<Vill
     let mut held = world.get_mut::<Claims>(mob)?;
     let before = std::mem::replace(&mut *held, claims);
     hold(&mut DeferredWorld::from(world), mob, before, claims)
+}
+
+/// Places of `claims` that no village had room for get one if there is room by
+/// now. Returns the village they found by that.
+pub fn settle(world: &mut World, claims: Claims) -> Option<VillageId> {
+    let mut villages = world.resource_mut::<Villages>();
+    for place in claims.places().into_iter().flatten() {
+        villages.join(place);
+    }
+    villages.found(claims.bed?)
 }
 
 /// A column's points while its chunk is `chunk`.
