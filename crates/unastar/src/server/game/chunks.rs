@@ -696,12 +696,12 @@ mod tests {
         world.init_resource::<StreamStats>();
         world.init_resource::<ColumnLoads>();
         let chunk = world.get_or_create_chunk(0, 0).unwrap();
-        // Replace the grass at y=3 with stone.
+        // Replace the grass at y=-61 with stone.
         let edited = {
             let mut data = world.get_mut::<ChunkData>(chunk).unwrap();
-            data.inner.set_block(1, 3, 1, *blocks::STONE);
+            data.inner.set_block(1, -61, 1, *blocks::STONE);
             data.inner
-                .encode_subchunk(0, crate::registry::block::BlockNetworkIds::Hashed)
+                .encode_subchunk(-4, crate::registry::block::BlockNetworkIds::Hashed)
                 .unwrap()
         };
 
@@ -720,7 +720,7 @@ mod tests {
                 }],
                 center_pos: SubChunkPos {
                     subchunk_position_x: 0,
-                    subchunk_position_y: 0,
+                    subchunk_position_y: -4,
                     subchunk_position_z: 0,
                 },
             }),
@@ -749,13 +749,13 @@ mod tests {
         assert_eq!(served.as_ref(), edited.as_slice());
         // The generator template differs, so a template cache would fail this test.
         let template = crate::world::generator::Generator::generate_proto(
-            &crate::world::generator::FlatGenerator,
+            &crate::world::generator::FlatGenerator::BDS,
             crate::world::ChunkPos::new(0, 0),
         );
         assert_ne!(
             template
                 .chunk
-                .encode_subchunk(0, crate::registry::block::BlockNetworkIds::Hashed)
+                .encode_subchunk(-4, crate::registry::block::BlockNetworkIds::Hashed)
                 .unwrap(),
             edited
         );

@@ -51,8 +51,8 @@ unsafe impl GlobalAlloc for CountingAlloc {
 #[global_allocator]
 static GLOBAL: CountingAlloc = CountingAlloc;
 
-/// Feet height on the superflat surface (bedrock, two dirt, grass at y 0..=3).
-const SURFACE: f64 = 4.0;
+/// Feet height on the superflat surface (bedrock, two dirt, grass at y -64..=-61).
+const SURFACE: f64 = -60.0;
 /// Distance between players: beyond each other's simulation distance.
 const PLAYER_SPACING: f64 = 96.0;
 

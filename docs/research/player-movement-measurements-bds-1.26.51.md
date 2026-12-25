@@ -198,10 +198,10 @@ Ours does not crawl; the server trusts a player in such a gap.
 
 A swimmer that sends a pitch of 120 or -120 is neither refused nor clamped: it steers by the sine of that pitch, as
 ours does (`pitch_*_swim`). The same with 95, -95, 180, 400 and -320, walking, swimming and gliding (`corpus-glide.json`, `pitch_*`): taken as it is, and the
-glide goes where the formula sends it, and ours is the same bit for bit but for swimming at -320 (0.00001 a tick in height).
+glide goes where the formula sends it, and ours is the same bit for bit; a swimmer's pitch is wrapped first (-320 swims as 40, #274).
 
-**A pitch that is no number** (`corpus-nan.json`) is different: BDS throws the whole input away. The player does not move, viewers are told nothing, no correction comes, and the player
-stays connected. With the next good input it goes on with the speed it had. A client that keeps sending it hangs in the air as long as it likes.
+**A pitch that is no number** (`corpus-nan.json`; `crates/unastar-data/data/measured/technical/nan_pitch.json`, two sessions, the same) is different: BDS throws the whole input away. The player does not move, viewers are told nothing, no correction comes, and the player
+stays connected. With the next good input it goes on with the speed it had. A client that keeps sending it hangs in the air as long as it likes: a fall stood still for 40 inputs (`pitch_nan_fall`).
 
 ## Falls and an elytra
 
@@ -288,6 +288,66 @@ counts from.
 
 In a cobweb the move is scaled by **0.5 along the ground and 0.25 in height**, instead of 0.25 and 0.05: 0.049 a tick for a walk, 0.0637 for a sprint, 0.0196 down, 0.105 up on a jump. Level II is the same as I.
 Sweet berry bushes and powder snow are not touched by it.
+
+## Moved by something else
+
+Measured on 2026-12-25 for #131: `tools/movement-diff/corpus-moved.json` (60 scenarios, written by `moved_corpus.py`), two sessions; traces in `bds-1.26.51-movement-moved.json`. The client reports a place some blocks off, so whatever moves here is BDS's own copy.
+
+**BDS moves its own copy of the player, whatever the client says, and on its own tick, not with the player's inputs**: a command sent after input 20 moves the player at input 22 to 26, and now and then two steps come with one input or none does. So the steps below are the same in both sessions, the inputs they fall on are not.
+
+| What | What the copy does, in blocks a tick |
+|---|---|
+| a piston's head from the side, into the player's cell | 0.3, then 0.5: it stands half its width before the head. Where the head only just reaches it: 0.1, once |
+| a stone a piston pushes from the side | 0.8 at once; only just reached: 0.1. No speed is left, `on_ground` stays |
+| a honey block from the side | to where it touches the block's own shape, 0.737 or 0.037, and no further |
+| **a slime block from the side** | 1.8, only just reached 1.1: pushed out and given a speed of 1.0, which runs out over the ground (0.546, 0.298, 0.163 and so on), 2.3 to 3.1 blocks in all |
+| the same against a walking player | the same push, and the walk goes on against it: 0.5 and 0.5 (head), 1.0 (stone), 1.9 (slime), then back up to the block |
+| a piston's head from below | 0.5 and 0.5 up; when it goes back the player falls as from any block |
+| a stone from below | 1.0 up at once |
+| a slime block from below | 2.0 up and a speed of 1.0: 0.902, 0.805, 0.711 and so on, up to 6.9 over where it stood. It comes down on the slime, bounces to 5.3, then to 4.2 |
+| the stone it stands on goes sideways | 1.0 and, a tick or two later, 0.2 along with it, while it falls from the first of them on: a block on its way takes it along and does not hold it up |
+| the slime it stands on goes sideways | the same; in one of four plays the player stayed on it, 1.0 along and nothing after |
+| the honey it stands on goes sideways | 0.5 along, once, and it stays on the ground. It is not taken back |
+| a shulker box that opens under it | 0.071, 0.064, 0.057 and so on up, from the tick after the click, 0.5 in all within 20 ticks |
+| a shulker box that opens sideways into it | 0.036, 0.057, 0.051, 0.045, 0.039, 0.034 and so on, to half its width before the opened box |
+
+**What it can stand on or run into:**
+
+| | Ground? | Its side |
+|---|---|---|
+| boat, chest boat, along and across | yes, at 0.455 over the floor | a step like a bottom slab's: a walk goes up 0.455 in one input, over it and down again |
+| minecart | **no**, the player falls through it | nothing |
+| shulker | yes, up and down with its lid | stops the player, half its width before it |
+| happy ghast | yes, at 4.0; it walks and jumps on it as on a block | nothing |
+
+A minecart that rolls down a slope at a standing player does not move it. A boat that a piston pushes at a standing player does not take it along; some 30 ticks later the player was 0.093 to the side, once, in both sessions.
+
+## Blocks that close on a player
+
+Measured on 2026-12-25 with `tools/movement-diff/corpus-closing.json` (47 scenarios of the movement lane and 12 of ours that have a key held), two sessions each; traces in `bds-1.26.51-movement-closing.json`. Blocks are set by command after
+input 10; the client reports 3 blocks off.
+
+**A block set into a player pushes it out at 0.1 an input until the boxes only touch.** Then the 0.1 runs out as any speed does (on the ground 0.0546, 0.0298 and so on; in water times 0.8). Each input anew, after friction and before the keys:
+
+1. Take the blocks at the player's feet whose own shape its box is in. The direction is from the mean of their middles (of the cells, not of the shapes) to the player's, on x and z, made 1 long. On that middle itself it is +x +z, 0.0707 each.
+2. A side with a block beside one of them, that the player is not in, is closed: that part of the direction turns round. With both sides closed it is 0, so in a well nothing moves.
+3. 0.1 along it is **added to the speed, on x and on z, but only up to that 0.1**: a speed that is higher the same way already stays as it is.
+4. Then the keys add their step as always, and the block the player is in does not stand in its way.
+
+So **keys work against it**: with a key held away from the block the player leaves faster (0.198), walking against it, it is still pushed out, 0.002 an input for as long as the key is held (0.1 less 0.098), sneaking against it 0.071, and **a sprinting player gets through the stone**: 0.027, 0.042 and up to 0.06 an input as far as the middle, and 0.28 behind it. Jumping, it is pushed the same.
+
+Played by this rule outside BDS every scenario of both sessions comes out within 0.0003 at every input, all but one within 0.00005. The exception is a depth of 0.001: no push, the player is set to touching at once. Not played by it: water, jumping, and what does not push.
+
+| What closes | Answer |
+|---|---|
+| stone, glass, leaves, ice, honey, soul sand, chest, wall, fence | pushes, until the player is out of the block's own shape |
+| a bottom slab or a carpet at the feet, one stone at the feet | pushes the same |
+| a stone or a top slab at the head only | nothing |
+| a door, an open or shut trapdoor, a shut fence gate | nothing, at the middle or the edge, standing or walking |
+| a stone in a crawling player's gap | pushes the same |
+| gone again after one input | a push of 0.1 for each input it was there, none when both commands fall into one tick, and it runs out |
+
+A player that walks up to where a stone or a door has just come is stopped by it as by any other. One a door shuts in walks out through it either way.
 
 ## Not measured
 
