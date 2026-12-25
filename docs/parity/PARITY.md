@@ -14,7 +14,7 @@ Each domain's first line is its headline: the rows its family table, gap list an
 |---|---:|---:|---:|---:|---:|---:|---:|
 | [Entities](#entities): actor rows (summon and replication) | 137 | 94 | 2 | 3 | 34 | 4 | 27.8% |
 | Entities: behaviour sub-rows (components, spawn rules) | 4082 | 850 | 2354 | 663 | 169 | 46 | 20.6% |
-| [Blocks](#blocks) | 1477 | 0 | 296 | 579 | 435 | 167 | 77.4% |
+| [Blocks](#blocks) | 1477 | 0 | 266 | 609 | 435 | 167 | 79.7% |
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 69 | 244 | 1072 | 787 | 175 | 85.6% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 2076 | 0 | 0 | 100.0% |
 | [Commands](#commands) | 82 | 1 | 36 | 3 | 41 | 1 | 54.3% |
@@ -45,23 +45,23 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 |---|---|---|---:|
 | Mobs: hostile, tameable and aquatic (with dolphins, turtles, axolotls and bats) | lane ENT | 2026-10-29 | 38 |
 
-**Blocks**: 179 open rows free, 117 claimed.
+**Blocks**: 165 open rows free, 101 claimed.
 
 | Free family | Open | Missing | Partial |
 |---|---:|---:|---:|
 | functional (part claimed) | 56 | 0 | 56 |
-| surface_dynamic (part claimed) | 31 | 0 | 31 |
 | building_blocks | 27 | 0 | 27 |
+| surface_dynamic (part claimed) | 26 | 0 | 26 |
 | coral | 20 | 0 | 20 |
-| plants | 17 | 0 | 17 |
-| saplings | 10 | 0 | 10 |
+| plants | 13 | 0 | 13 |
 | technical | 8 | 0 | 8 |
+| saplings | 5 | 0 | 5 |
 | ores | 4 | 0 | 4 |
 | 3 more families | 6 | 0 | 6 |
 
 | Claimed area | Claimed by | Since | Open |
 |---|---|---|---:|
-| Block behaviour families, gravity, fire, redstone and random ticks | lane BLOCKS | 2026-10-29 | 104 |
+| Block behaviour families, gravity, fire, redstone and random ticks | lane BLOCKS | 2026-10-29 | 88 |
 | Respawn anchors and candles | lane BLOCKS | 2026-11-17 | 1 |
 | Liquids: water and lava flow, mixing, the liquid layer | lane LIQUIDS | 2026-11-11 | 5 |
 | Workstation blocks | lane ITEMS | 2026-10-29 | 7 |
@@ -239,7 +239,7 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 | carpets | 18 | 0 | 1 | 0 | 17 | 0 | 94.4% |
 | copper_oxidising | 51 | 0 | 16 | 35 | 0 | 0 | 68.6% |
 | coral | 40 | 0 | 20 | 5 | 15 | 0 | 50.0% |
-| crops_growing | 32 | 0 | 32 | 0 | 0 | 0 | 0.0% |
+| crops_growing | 32 | 0 | 16 | 16 | 0 | 0 | 50.0% |
 | doors | 22 | 0 | 8 | 0 | 14 | 0 | 63.6% |
 | education | 166 | 0 | 0 | 0 | 0 | 166 | n/a |
 | falling | 5 | 0 | 2 | 3 | 0 | 0 | 60.0% |
@@ -251,15 +251,15 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 | logs_stems | 51 | 0 | 0 | 49 | 2 | 0 | 100.0% |
 | ores | 19 | 0 | 4 | 5 | 10 | 0 | 78.9% |
 | panes_bars | 26 | 0 | 0 | 4 | 22 | 0 | 100.0% |
-| plants | 54 | 0 | 17 | 19 | 18 | 0 | 68.5% |
+| plants | 54 | 0 | 13 | 23 | 18 | 0 | 75.9% |
 | pressure_plates | 17 | 0 | 17 | 0 | 0 | 0 | 0.0% |
 | rails | 4 | 0 | 3 | 0 | 1 | 0 | 25.0% |
 | redstone | 39 | 0 | 17 | 4 | 18 | 0 | 56.4% |
-| saplings | 10 | 0 | 10 | 0 | 0 | 0 | 0.0% |
+| saplings | 10 | 0 | 5 | 5 | 0 | 0 | 50.0% |
 | signs | 39 | 0 | 0 | 23 | 16 | 0 | 100.0% |
 | slabs | 202 | 0 | 0 | 136 | 66 | 0 | 100.0% |
 | stairs | 97 | 0 | 0 | 4 | 93 | 0 | 100.0% |
-| surface_dynamic | 62 | 0 | 35 | 26 | 1 | 0 | 43.5% |
+| surface_dynamic | 62 | 0 | 30 | 31 | 1 | 0 | 51.6% |
 | technical | 31 | 0 | 8 | 22 | 0 | 1 | 73.3% |
 | trapdoors | 22 | 0 | 0 | 4 | 18 | 0 | 100.0% |
 | walls | 32 | 0 | 0 | 0 | 32 | 0 | 100.0% |
@@ -306,12 +306,12 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 
 **crops_growing**
 
-- `minecraft:amethyst_cluster`, `minecraft:large_amethyst_bud`, `minecraft:medium_amethyst_bud`, `minecraft:small_amethyst_bud`: no growth from budding amethyst
 - `minecraft:beetroot`, `minecraft:carrots`, `minecraft:potatoes`, `minecraft:wheat`: bone meal follows public references, not a BDS measurement; sky light does not spread sideways, so under a solid roof with open sides it needs a torch, where BDS lights it from the sides
-- `minecraft:bamboo`, `minecraft:nether_wart`, `minecraft:weeping_vines`: no growth
-- `minecraft:cave_vines_body_with_berries`, `minecraft:cave_vines_head_with_berries`: glow berries cannot be picked; no growth
-- `minecraft:chorus_flower`, `minecraft:twisting_vines`: no growth; no support check (stays when the block holding it is removed)
-- 17 more partial rows with other gaps (see [blocks.toml](blocks.toml))
+- `minecraft:chorus_flower`, `minecraft:twisting_vines`: no support check (stays when the block holding it is removed)
+- `minecraft:big_dripleaf`: does not tilt under entities; no bone meal growth; no support check (stays when the block holding it is removed)
+- `minecraft:cactus`: no placement or survival rules; no contact damage
+- `minecraft:chorus_plant`: connections and survival not modelled; no support check (stays when the block holding it is removed)
+- 7 more partial rows with other gaps (see [blocks.toml](blocks.toml))
 
 **doors**
 
@@ -351,12 +351,12 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 
 **plants**
 
-- `minecraft:azalea`, `minecraft:flowering_azalea`: bone meal does not grow an azalea tree
-- `minecraft:brown_mushroom`, `minecraft:red_mushroom`: no spreading in low light; no soil or support check (placed anywhere; stays when the block below is removed)
+- `minecraft:brown_mushroom`, `minecraft:red_mushroom`: no soil or support check (placed anywhere; stays when the block below is removed)
 - `minecraft:brown_mushroom_block`, `minecraft:red_mushroom_block`: drops itself without silk touch (vanilla drops 0-2 mushrooms)
-- `minecraft:crimson_fungus`, `minecraft:warped_fungus`: bone meal does not grow huge fungi
 - `minecraft:closed_eyeblossom`: does not open at night
-- 8 more partial rows with other gaps (see [blocks.toml](blocks.toml))
+- `minecraft:dirt_with_roots`: hoe turning it into dirt with hanging roots is not covered by a test
+- `minecraft:glow_lichen`: no bone meal spread
+- 6 more partial rows with other gaps (see [blocks.toml](blocks.toml))
 
 **pressure_plates**
 
@@ -379,17 +379,18 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 
 **saplings**
 
-- `minecraft:acacia_sapling`, `minecraft:birch_sapling`, `minecraft:cherry_sapling`, `minecraft:dark_oak_sapling`, `minecraft:jungle_sapling`, `minecraft:oak_sapling`, `minecraft:pale_oak_sapling`, `minecraft:poplar_sapling`, `minecraft:spruce_sapling`: no growth into trees (random ticks or bone meal)
-- `minecraft:mangrove_propagule`: hanging propagules not placed under leaves; no growth into trees (random ticks or bone meal); a hanging propagule does not need the leaves above it
+- `minecraft:birch_sapling`, `minecraft:cherry_sapling`, `minecraft:oak_sapling`: no bee nest on a tree grown beside flowers
+- `minecraft:mangrove_propagule`: hanging propagules not placed under leaves by a player; a hanging propagule does not need the leaves above it
+- `minecraft:poplar_sapling`: does not grow (random ticks or bone meal): no tree data for poplar in a default build
 
 **surface_dynamic**
 
-- `minecraft:crimson_nylium`, `minecraft:warped_nylium`: bone meal does not grow nether vegetation; does not turn to netherrack under blocks
 - `minecraft:sculk`, `minecraft:sculk_vein`: not spread by sculk catalysts
 - `minecraft:cake`: eating in creative and a click with flint and steel or a fire charge (which eats a slice here) are not measured
 - `minecraft:coarse_dirt`: hoe turning it into dirt is not covered by a test
 - `minecraft:dragon_egg`: does not teleport when used or attacked
-- 28 more partial rows with other gaps (see [blocks.toml](blocks.toml))
+- `minecraft:end_gateway`: no gateway teleporting; no block actor
+- 24 more partial rows with other gaps (see [blocks.toml](blocks.toml))
 
 **technical**
 
@@ -403,11 +404,48 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 
 Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it and clears the way to `verified`.
 
+- a hanging one ripens a stage with every random tick: `minecraft:mangrove_propagule`
+- a planted one grows on one random tick in 7, in one step and in any light; 85 in 100 are tall: `minecraft:mangrove_propagule`
+- becomes bamboo on one random tick in 3 at a light of 9 above it, or with bone meal: `minecraft:bamboo_sapling`
+- bone meal fills it to four and grows others over the coral within 2 blocks, each spot with chance 1 in 6: `minecraft:sea_pickle`
+- bone meal gives the clicked block berries: `minecraft:cave_vines`, `minecraft:cave_vines_body_with_berries`, `minecraft:cave_vines_head_with_berries`
+- bone meal grows a huge one with chance 0.4 and is used up either way, in the shape of Java Edition 1.21.11: `minecraft:brown_mushroom`, `minecraft:red_mushroom`
+- bone meal grows a huge one with chance 0.4 on the nylium of its forest and is used up either way: `minecraft:crimson_fungus`, `minecraft:warped_fungus`
+- bone meal grows it 2 to 5 stages: `minecraft:melon_stem`, `minecraft:pumpkin_stem`
+- bone meal grows it a step with chance 0.45 and is used up either way: `minecraft:acacia_sapling`, `minecraft:birch_sapling`, `minecraft:cherry_sapling`, `minecraft:dark_oak_sapling`, `minecraft:jungle_sapling`, `minecraft:oak_sapling`, `minecraft:pale_oak_sapling`, `minecraft:spruce_sapling`
+- bone meal grows it by one or two blocks: `minecraft:bamboo`
+- bone meal grows it to three blocks at once: `minecraft:reeds`
+- bone meal grows it with chance 0.45 and is used up either way: `minecraft:mangrove_propagule`
+- bone meal grows the tree with chance 0.45 and is used up either way: `minecraft:azalea`, `minecraft:flowering_azalea`
+- budding amethyst starts or grows a bud on a random side on one random tick in 5: `minecraft:amethyst_cluster`, `minecraft:budding_amethyst`, `minecraft:large_amethyst_bud`, `minecraft:medium_amethyst_bud`, `minecraft:small_amethyst_bud`
+- climbs, branches and dies by Java Edition's rule: `minecraft:chorus_flower`
+- grown, it puts a fruit on a random side with the same chance, on any dirt-like block or farmland with room above: `minecraft:melon_stem`, `minecraft:pumpkin_stem`
+- grows on one random tick in 10, in any light: `minecraft:nether_wart`
+- grows on one random tick in 3 at a light of 9 above it, to between 12 and 16 blocks: `minecraft:bamboo`
+- grows on one random tick in 5 at a light of 9; bone meal grows it a stage: `minecraft:sweet_berry_bush`
+- grows on one random tick in 5; bone meal grows it a stage: `minecraft:cocoa`
+- grows on one random tick in 7, in two steps, at a light of 9 at the sapling: `minecraft:acacia_sapling`, `minecraft:birch_sapling`, `minecraft:cherry_sapling`, `minecraft:dark_oak_sapling`, `minecraft:jungle_sapling`, `minecraft:oak_sapling`, `minecraft:pale_oak_sapling`, `minecraft:spruce_sapling`
 - grows only with a light of 9 at its own block: the brighter of the undarkened sky light and the block light: `minecraft:beetroot`, `minecraft:carrots`, `minecraft:potatoes`, `minecraft:wheat`
+- grows with chance 0.1 a random tick up to age 25; a new block has berries with chance 0.11: `minecraft:cave_vines`, `minecraft:cave_vines_body_with_berries`, `minecraft:cave_vines_head_with_berries`
+- grows with chance 0.1 a random tick up to age 25; bone meal grows several blocks, each less likely by 0.826: `minecraft:twisting_vines`, `minecraft:weeping_vines`
+- grows with chance 0.14 a random tick up to age 25, also into flowing water; bone meal grows it a block: `minecraft:kelp`
+- grows with the chance measured for wheat, at a light of 9: `minecraft:melon_stem`, `minecraft:pumpkin_stem`
+- grows with the chance measured for wheat, at a light of 9; bone meal grows it a stage: `minecraft:pitcher_crop`, `minecraft:torchflower_crop`
+- half of the giant trees have the short crown: `minecraft:spruce_sapling`
 - no silverfish comes out when a creative player, an explosion or a command's destroy mode breaks an infested block: `minecraft:infested_chiseled_stone_bricks`, `minecraft:infested_cobblestone`, `minecraft:infested_cracked_stone_bricks`, `minecraft:infested_deepslate`, `minecraft:infested_mossy_stone_bricks`, `minecraft:infested_stone`, `minecraft:infested_stone_bricks`
+- one oak in ten is a large one: `minecraft:oak_sapling`
+- picking drops what breaking it by hand does and leaves stage 1: `minecraft:sweet_berry_bush`
 - powder placed or landing with water above or beside it hardens in that tick: `minecraft:black_concrete_powder`, `minecraft:blue_concrete_powder`, `minecraft:brown_concrete_powder`, `minecraft:cyan_concrete_powder`, `minecraft:gray_concrete_powder`, `minecraft:green_concrete_powder`, `minecraft:light_blue_concrete_powder`, `minecraft:light_gray_concrete_powder`, `minecraft:lime_concrete_powder`, `minecraft:magenta_concrete_powder`, `minecraft:orange_concrete_powder`, `minecraft:pink_concrete_powder` and 4 more
 - powder that takes the place of the only water there stays powder: `minecraft:black_concrete_powder`, `minecraft:blue_concrete_powder`, `minecraft:brown_concrete_powder`, `minecraft:cyan_concrete_powder`, `minecraft:gray_concrete_powder`, `minecraft:green_concrete_powder`, `minecraft:light_blue_concrete_powder`, `minecraft:light_gray_concrete_powder`, `minecraft:lime_concrete_powder`, `minecraft:magenta_concrete_powder`, `minecraft:orange_concrete_powder`, `minecraft:pink_concrete_powder` and 4 more
+- spreads and dies by the rule measured for grass: `minecraft:mycelium`
+- spreads on one random tick in 25 while fewer than 5 are within 4 blocks, onto mycelium, podzol, nylium, or any opaque block at a light under 13: `minecraft:brown_mushroom`, `minecraft:red_mushroom`
+- spreads on one random tick in 4 by Java Edition's rule, sideways and up only with fewer than 5 vines within 4 blocks: `minecraft:vine`
 - spreads only with a light of 9 above it: the brighter of the undarkened sky light and the block light: `minecraft:grass_block`
+- the huge fungus' shape is Java Edition 1.21.11's (decision 0087): `minecraft:crimson_fungus`, `minecraft:warped_fungus`
+- the patch bone meal grows is Java Edition 1.21.11's: `minecraft:moss_block`, `minecraft:pale_moss_block`
+- the plants bone meal grows and where are Java Edition 1.21.11's: `minecraft:crimson_nylium`, `minecraft:warped_nylium`
+- the tree's shape is Java Edition 1.21.11's (decision 0087): `minecraft:azalea`, `minecraft:flowering_azalea`, `minecraft:acacia_sapling`, `minecraft:birch_sapling`, `minecraft:cherry_sapling`, `minecraft:dark_oak_sapling`, `minecraft:jungle_sapling`, `minecraft:mangrove_propagule`, `minecraft:oak_sapling`, `minecraft:pale_oak_sapling`, `minecraft:spruce_sapling`
+- turns to netherrack on its first random tick under a block that lets no light through: `minecraft:crimson_nylium`, `minecraft:warped_nylium`
 - water arriving above or beside powder, also inside a waterlogged block, hardens it in that tick: `minecraft:black_concrete_powder`, `minecraft:blue_concrete_powder`, `minecraft:brown_concrete_powder`, `minecraft:cyan_concrete_powder`, `minecraft:gray_concrete_powder`, `minecraft:green_concrete_powder`, `minecraft:light_blue_concrete_powder`, `minecraft:light_gray_concrete_powder`, `minecraft:lime_concrete_powder`, `minecraft:magenta_concrete_powder`, `minecraft:orange_concrete_powder`, `minecraft:pink_concrete_powder` and 4 more
 - water below powder does not harden it: `minecraft:black_concrete_powder`, `minecraft:blue_concrete_powder`, `minecraft:brown_concrete_powder`, `minecraft:cyan_concrete_powder`, `minecraft:gray_concrete_powder`, `minecraft:green_concrete_powder`, `minecraft:light_blue_concrete_powder`, `minecraft:light_gray_concrete_powder`, `minecraft:lime_concrete_powder`, `minecraft:magenta_concrete_powder`, `minecraft:orange_concrete_powder`, `minecraft:pink_concrete_powder` and 4 more
 - which bookshelf positions count beyond the four captured layouts: `minecraft:enchanting_table`
@@ -851,6 +889,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - names over the 30 characters of the vanilla text box are refused: `crafting.anvil`
 - only the iron pickaxe is captured being repaired by its tier's material; the other tools and armour of a tier follow their spear: `crafting.anvil`
 - recipes of several items that arrive in one tick are sorted together in the /recipe syntax order; only lists from one item are captured: `crafting.recipe_book`
+- saplings, stems, cocoa, berries, bamboo, kelp, vines, chorus, mushrooms and amethyst grow at the rates of public references, listed in their rows: `world.random_ticks`
 - survival work costing 40 levels or more is refused: BDS did work costing 35, where it stops is not captured: `crafting.anvil`
 - the boat and raft recipes (their data names only being in water) unlock when the player gets into water, that is when a block its 0.6 x 1.8 box touches holds water, listed before the recipes of that tick's items; one taken with /recipe returns with the next time in; no capture has a player unlock them: `crafting.recipe_book`
 - the payment slot takes only lapis lazuli: `crafting.enchanting`
