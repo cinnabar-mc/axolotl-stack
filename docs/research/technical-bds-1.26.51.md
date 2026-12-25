@@ -111,7 +111,7 @@ In the Overworld, the Nether and the End alike, everything of L2's list goes on 
 included, random ticks as well, and nothing in the chunk next to it [`areas`]. No mob spawned in 890 ticks at midnight on
 bare ground with `domobspawning` on, and the six zombies and six cows in the Overworld's area were all still there.
 
-Ours: no chunk ticks without a player (`update_chunk_ticking`); ticking areas are stored but do nothing.
+Ours: ticking areas load and tick without a player as well; no test compares them with this.
 
 ## L6. Random ticks
 
