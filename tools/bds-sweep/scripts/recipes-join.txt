@@ -1,11 +1,12 @@
-# Items that arrive while recipesUnlock is off, then the rule on again while
+# Items that arrive while doLimitedCrafting is on (it keeps them from
+# unlocking; recipesUnlock off does not), then the rule off again while
 # the player is away: what the next join unlocks (player_script.py). JoinA and
-# JoinB get their items with the rule off, JoinC (the control) with it on. The
+# JoinB get their items with the rule on, JoinC (the control) with it off. The
 # second launch of a name does not wait for its spawn, so eight seconds do.
 property level-type=FLAT
 launch JoinA 11111111-1111-4111-8111-111111111111
 wait 2
-cmd gamerule recipesunlock false
+cmd gamerule dolimitedcrafting true
 cmd give JoinA oak_log 1
 cmd give JoinA bone 1
 wait 1
@@ -16,7 +17,7 @@ cmd give JoinB oak_log 1
 cmd give JoinB bone 1
 wait 1
 quit JoinB
-cmd gamerule recipesunlock true
+cmd gamerule dolimitedcrafting false
 launch JoinC 33333333-3333-4333-8333-333333333333
 wait 2
 cmd give JoinC oak_log 1

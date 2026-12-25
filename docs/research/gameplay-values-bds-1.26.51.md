@@ -78,9 +78,6 @@ So on BDS `doLimitedCrafting` is what stops unlocking, and nothing on the server
 locked recipe this way; that is left to the client. Crafting from the recipe book (its own request) was not
 tried. The saved player our `recipesUnlock` rule came from had `doLimitedCrafting` on as well.
 
-At a join BDS sends the saved list only (`scripts/recipes-join.txt`, one player per case): items held at the
-join unlock nothing new, and recipes unlocked while `recipesUnlock` was off are in the list.
-
 ## Block light
 
 BDS sends no light levels; wheat, grass and monsters are the sensors. Data:
