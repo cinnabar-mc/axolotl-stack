@@ -1038,7 +1038,24 @@ the search. No other biome moves, and no chunk of the seed-12345 fixture has one
 | `sulfur_pool`, `sulfur_spring_trail_to_surface_feature`, spikes | no definition in the packs. Java 26.3 defines features with the same parts and weights: a lake of water in sulfur, a root system under a weighted spring, spikes from sulfur and cinnabar only. We had guessed other shapes, and no spring. BDS's numbers and draws are not measured |
 | Camps and trail ruins | Java's 48-bit random throughout, not BDS's own: see "Camps and trail ruins follow Java's random" in `docs/research/bedrock-overworld-places.md` |
 
-`deep_warm_ocean` has no point in either Java list, so nothing places it.
+`deep_warm_ocean` has no point in either Java list and BDS's `/locate biome` does not know it, so nothing places it.
+
+**Sulfur pools** are BDS's draw for draw: the rule's attempts (x, z, y) of chunk (86, 50) at seed 12345 give two of its pools at the
+right places, from draws 0 and 878 of the feature's stream (98 % and 96 % of the water), and the rock above the water that did
+not become sulfur is the one whose draw says so (11 of 11). The box is centred on the attempt.
+
+**Poplars** (47 in 18 chunks, seeds 12345 and 1), where our crowns had been a column five wide:
+
+| | BDS |
+|---|---|
+| Tree of a chunk's first attempt, trunk height | the first two draws; the height leaves out its maximum: 7 to 10 (8 of 8) |
+| Layer of reach r | a diamond, one cell wider towards north-west and south-east |
+| Reaches from the top | w - 3, w - 2, w - 1, w (twice when the canopy is 6 high), w - 1, then 2 around the stubs |
+| Widest reach w | the pack's `radius` less one: 4, 5, 6, 7 for 19 to 23, 14 to 17, 4 and 6 to 7 trees |
+| Canopy height, stubs | 5 or 6, 1 to 4: here the maximum counts |
+| Holes | only on the outside of a layer, 10 to 23 % (pack: 15) |
+| Logs in the crown | four arms of w - 4 in the fourth layer |
+| Order of the draws after the height | not found: six clean first trees do not tell |
 
 ### The Nether and the End (2026-12-25)
 

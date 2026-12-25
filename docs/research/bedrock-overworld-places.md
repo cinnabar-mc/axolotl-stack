@@ -32,11 +32,15 @@ Java's 48-bit random. Checked against the saved blocks of seeds 12345 and 1 (tes
 | Rotation, first piece, all further pieces | start chunk, anew | 95 of 95 pieces |
 | Weathered gravel and mud bricks | the block's position | 3,690 of 3,690 |
 | Suspicious gravel | world seed and the piece's position | 176 of 176 |
-| Loot seeds of gravel, chests and barrels | not found: not the next draws of the position's random | none |
+| Loot seeds of gravel, chests and barrels | not found | none |
 
 `/locate` answers with the middle of the first piece, `(min + max) / 2`, which can lie in the chunk before the start's.
 The sulfur caves' bands are Java's noise as well (`minecraft:sulfur_cave_gradient`, first octave -5): where it gives neither
 sulfur nor cinnabar, 96 of 90,994 blocks have one of them.
+
+**Not found:** the loot seeds. Two runs agree on them, so there is a rule. Tried on 394 of them: the chunk's population random
+(700 draws, whole and shifted right by one, as for the chests of fortresses and end cities), Java's decoration and
+feature seeds with both of its randoms, the position's random in both kinds, the random of the suspicious gravel read on.
 
 **Not found:** the noise behind the coarse dirt of dappled forests and the depth of the soil. None of Java's named noises, no octave
 0 to 87 of the world seed's Mersenne Twister (improved or simplex, 8 scales) and no stack of 1 to 8 octaves from the 36th

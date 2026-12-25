@@ -19,7 +19,7 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 2076 | 0 | 0 | 100.0% |
 | [Commands](#commands) | 82 | 0 | 37 | 7 | 37 | 1 | 54.3% |
 | [Protocol](#protocol) | 231 | 83 | 37 | 54 | 41 | 16 | 44.2% |
-| [World generation](#world-generation) | 1275 | 27 | 85 | 1039 | 17 | 107 | 90.4% |
+| [World generation](#world-generation) | 1275 | 26 | 84 | 1019 | 37 | 109 | 90.6% |
 | [Gameplay systems](#gameplay-systems) | 72 | 12 | 50 | 9 | 1 | 0 | 13.9% |
 
 ## Where to help
@@ -86,11 +86,11 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 
 Nothing in this domain is claimed.
 
-**World generation**: 0 open rows free, 112 claimed.
+**World generation**: 0 open rows free, 110 claimed.
 
 | Claimed area | Claimed by | Since | Open |
 |---|---|---|---:|
-| Bedrock world generation | lane BED | 2026-10-29 | 110 |
+| Bedrock world generation | lane BED | 2026-10-29 | 108 |
 | Java world generation | lane JAVA | 2026-10-29 | 2 |
 
 **Gameplay systems**: 45 open rows free, 17 claimed.
@@ -1053,12 +1053,12 @@ One row per worldgen element (biome, feature, structure, carver, surface rule) p
 | bedrock/nether/carver | 1 | 1 | 0 | 0 | 0 | 0 | 0.0% |
 | bedrock/nether/feature_rule | 19 | 19 | 0 | 0 | 0 | 0 | 0.0% |
 | bedrock/nether/surface | 5 | 0 | 5 | 0 | 0 | 0 | 0.0% |
-| bedrock/overworld/biome | 83 | 1 | 43 | 5 | 8 | 26 | 22.8% |
+| bedrock/overworld/biome | 83 | 0 | 43 | 5 | 8 | 27 | 23.2% |
 | bedrock/overworld/carver | 2 | 0 | 0 | 2 | 0 | 0 | 100.0% |
 | bedrock/overworld/feature_rule | 179 | 0 | 0 | 178 | 0 | 1 | 100.0% |
-| bedrock/overworld/surface | 82 | 0 | 3 | 54 | 0 | 25 | 94.7% |
-| bedrock/structure | 19 | 0 | 0 | 19 | 0 | 0 | 100.0% |
-| bedrock/structure_set | 2 | 0 | 0 | 2 | 0 | 0 | 100.0% |
+| bedrock/overworld/surface | 82 | 0 | 2 | 54 | 0 | 26 | 96.4% |
+| bedrock/structure | 19 | 0 | 0 | 1 | 18 | 0 | 100.0% |
+| bedrock/structure_set | 2 | 0 | 0 | 0 | 2 | 0 | 100.0% |
 | bedrock/unmatched/carver | 1 | 0 | 0 | 0 | 0 | 1 | n/a |
 | bedrock/unmatched/feature_rule | 54 | 0 | 0 | 0 | 0 | 54 | n/a |
 | java/end/biome | 5 | 0 | 0 | 5 | 0 | 0 | 100.0% |
@@ -1116,13 +1116,11 @@ One row per worldgen element (biome, feature, structure, carver, surface rule) p
 **bedrock/overworld/biome**
 
 - `bedrock/overworld/biome/bamboo_jungle`, `bedrock/overworld/biome/beach`, `bedrock/overworld/biome/birch_forest`, `bedrock/overworld/biome/birch_forest_mutated`, `bedrock/overworld/biome/cherry_grove`, `bedrock/overworld/biome/cold_ocean`, `bedrock/overworld/biome/deep_cold_ocean`, `bedrock/overworld/biome/deep_frozen_ocean`, `bedrock/overworld/biome/deep_lukewarm_ocean`, `bedrock/overworld/biome/deep_ocean`, `bedrock/overworld/biome/dripstone_caves`, `bedrock/overworld/biome/extreme_hills` and 29 more: Placement not compared with BDS. The climate table fits BDS where both were compared (22 chunks, seven /locate places).
-- `bedrock/overworld/biome/dappled_forest`, `bedrock/overworld/biome/sulfur_caves`: Placement not compared with BDS: docs/research/bedrock-overworld-places.md says what to save.
-- missing: `bedrock/overworld/biome/deep_warm_ocean`
+- `bedrock/overworld/biome/dappled_forest`, `bedrock/overworld/biome/sulfur_caves`: BDS has it at the predicted place at seeds 12345 and 1; the test there compares amounts and has no limits yet.
 
 **bedrock/overworld/surface**
 
 - `bedrock/overworld/surface/deep_dark`, `bedrock/overworld/surface/dripstone_caves`: Never seen at work: a cave biome's surface builder only runs where the biome reaches the surface, and no test has such a place.
-- `bedrock/overworld/surface/deep_warm_ocean`: Never runs: the generator never places deep_warm_ocean. Neither Java list has a climate point for it; /locate biome was not asked on BDS.
 
 **java/overworld/feature**
 
@@ -1133,15 +1131,10 @@ One row per worldgen element (biome, feature, structure, carver, surface rule) p
 Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it and clears the way to `verified`.
 
 - auto_rotate is on unless the definition turns it off: inferred, because every shipped feature that must not turn says false: `bedrock/feature/cocoa_age_0_feature`, `bedrock/feature/cocoa_age_1_feature`, `bedrock/feature/cocoa_age_2_feature`
-- its climate points: Java 26.3's, decision 0149: `bedrock/overworld/biome/dappled_forest`, `bedrock/overworld/biome/sulfur_caves`
 - positions of one layer are searched x before z (Bedrock Wiki, not measured by us): `bedrock/feature/creaking_heart_search_feature`
 - that the trail places it: Java 26.3's rooted sulfur spring does, with the same weights: `bedrock/feature/random_sulfur_spring_with_tuff_feature`, `bedrock/feature/sulfur_spring_extra_large_1_feature`, `bedrock/feature/sulfur_spring_extra_large_1_with_tuff_feature`, `bedrock/feature/sulfur_spring_extra_large_scatter_tuff_feature`, `bedrock/feature/sulfur_spring_large_1_feature`, `bedrock/feature/sulfur_spring_large_1_with_tuff_feature`, `bedrock/feature/sulfur_spring_large_2_feature`, `bedrock/feature/sulfur_spring_large_2_with_tuff_feature`, `bedrock/feature/sulfur_spring_large_scatter_tuff_feature`, `bedrock/feature/sulfur_spring_medium_1_feature`, `bedrock/feature/sulfur_spring_medium_1_with_tuff_feature`, `bedrock/feature/sulfur_spring_medium_2_feature` and 15 more
 - the grid wraps by the remainder with the sign of the dividend, which leaves the west side of the trunk without pods (Bedrock Wiki, not measured by us): `bedrock/feature/scatter_jungle_tree_lower_cocoa_feature`, `bedrock/feature/scatter_jungle_tree_upper_cocoa_feature`
-- the seed of a region's random: the one that fits all 212 places BDS named in the Nether and the End; no Overworld start was measured: `bedrock/structure_set/abandoned_camp`, `bedrock/structure_set/trail_ruins`
-- where its biome lies: Java 26.3's climate: `bedrock/feature/fallen_poplar_tree_feature`, `bedrock/feature/orange_poplar_tree_with_leaf_litter_feature`, `bedrock/feature/potent_sulfur_feature`, `bedrock/feature/potent_sulfur_search_feature`, `bedrock/feature/red_poplar_tree_with_leaf_litter_feature`, `bedrock/feature/red_shrub_single_block_feature`, `bedrock/feature/scatter_red_shrub_bush_feature`, `bedrock/feature/select_dappled_forest_fallen_tree_decoration`, `bedrock/feature/select_tree_dappled_forest_feature`, `bedrock/feature/sulfur_pool_with_potent_sulfur`, `bedrock/feature/sulfur_pool_with_potent_sulfur_snap_to_surface_feature`, `bedrock/feature/sulfur_spring_trail_to_surface_snap_to_ceiling_feature` and 9 more
-- where the biome lies: Java 26.3's climate: `bedrock/overworld/surface/dappled_forest`, `bedrock/overworld/surface/sulfur_caves`
-- which pieces a start gets: the order of the random's draws is not measured on BDS: `bedrock/structure/abandoned_camp_bamboo_jungle`, `bedrock/structure/abandoned_camp_birch_forest`, `bedrock/structure/abandoned_camp_birch_forest_mutated`, `bedrock/structure/abandoned_camp_cherry_grove`, `bedrock/structure/abandoned_camp_cold_taiga`, `bedrock/structure/abandoned_camp_dappled_forest`, `bedrock/structure/abandoned_camp_extreme_hills_plus_trees`, `bedrock/structure/abandoned_camp_flower_forest`, `bedrock/structure/abandoned_camp_forest`, `bedrock/structure/abandoned_camp_jungle_edge`, `bedrock/structure/abandoned_camp_meadow`, `bedrock/structure/abandoned_camp_mega_taiga` and 7 more
-- which shape, sizes and draws it has: Java 26.3's feature of the same parts, not measured on BDS: `bedrock/builtin_feature/sulfur_pool`, `bedrock/builtin_feature/sulfur_spike_cluster_feature`, `bedrock/builtin_feature/sulfur_spike_feature`, `bedrock/builtin_feature/sulfur_spring_trail_to_surface_feature`
+- which shape, sizes and draws it has: Java 26.3's feature of the same parts, not measured on BDS: `bedrock/builtin_feature/sulfur_spike_cluster_feature`, `bedrock/builtin_feature/sulfur_spike_feature`, `bedrock/builtin_feature/sulfur_spring_trail_to_surface_feature`
 - with logs on several sides the pod faces the first of south, west, north, east: `bedrock/feature/cocoa_age_0_feature`, `bedrock/feature/cocoa_age_1_feature`, `bedrock/feature/cocoa_age_2_feature`
 - without min_sides_must_attach every listed side must match, inferred from natural hearts being enclosed by logs: `bedrock/feature/creaking_heart_feature`
 
