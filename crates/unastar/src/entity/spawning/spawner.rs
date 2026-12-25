@@ -266,8 +266,12 @@ pub(crate) fn bring_one(
     put(world, actor, feet).ok().flatten()
 }
 
-/// The spawner at `pos` holds `mob` from now on; whether there is one.
+/// The spawner at `pos` holds `mob` from now on; whether there is one, and `mob` is
+/// one of the game's: a pack's would leave it empty.
 pub(crate) fn hold(world: &mut World, pos: IVec3, mob: &str) -> bool {
+    if ActorType::from_name(mob).is_none() {
+        return false;
+    }
     let block = world
         .block_at(pos)
         .and_then(|state| world.registry().block_id(state));

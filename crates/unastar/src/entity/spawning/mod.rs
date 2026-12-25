@@ -39,6 +39,7 @@ pub use rules::{Category, NaturalSpawnRules, SpawnEntry};
 
 use crate::entity::mob::MobRegistry;
 use crate::entity::player_life::PlayerRules;
+use crate::registry::BlockRegistry;
 
 /// Marks a mob the natural cycle spawned on the surface; it counts towards
 /// the surface population caps. Every other mob (spawn eggs, `/summon`,
@@ -48,19 +49,21 @@ use crate::entity::player_life::PlayerRules;
 #[component(storage = "SparseSet")]
 pub struct SurfaceMob;
 
-/// Compile the spawn rules in `files` against the server's mob and block
-/// registries, log a one-line summary (per-rule reasons at DEBUG), and
-/// install the rules resource.
-pub fn install(world: &mut World, files: &[SpawnRuleFile]) {
-    let rules = {
-        let mobs = world.resource::<MobRegistry>();
-        let blocks = &world
-            .resource::<crate::server::game::types::BlockRegistryResource>()
-            .0;
-        let mut rules = NaturalSpawnRules::compile(files, mobs, blocks);
-        rules.add_structures(unastar_data::structure_spawns::vanilla(), mobs, blocks);
-        rules
-    };
+/// Compile the spawn rules in `files`, and those of the structures, against a
+/// server's mob and block registries.
+pub fn compile(
+    files: &[SpawnRuleFile],
+    mobs: &MobRegistry,
+    blocks: &BlockRegistry,
+) -> NaturalSpawnRules {
+    let mut rules = NaturalSpawnRules::compile(files, mobs, blocks);
+    rules.add_structures(unastar_data::structure_spawns::vanilla(), mobs, blocks);
+    rules
+}
+
+/// Log a one-line summary of the rules (per-rule reasons at DEBUG), and
+/// install them.
+pub fn install(world: &mut World, rules: NaturalSpawnRules) {
     let mut active = std::collections::BTreeSet::<&str>::new();
     let mut skipped = std::collections::BTreeSet::<&str>::new();
     let mut active_rules = 0usize;

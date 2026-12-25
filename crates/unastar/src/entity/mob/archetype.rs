@@ -26,6 +26,7 @@ use super::native::NativeTraits;
 use crate::entity::definition::attributes::{
     AttributeError, AttributeId, AttributeLayout, AttributeValue,
 };
+use crate::entity::definition::components::LARGEST_BODY;
 use crate::entity::definition::events::{
     ActionBinding, CompiledEvents, EventBindings, EventCompileError, EventHandle,
     ExternalEventBinding, FilterBinding,
@@ -66,6 +67,9 @@ pub enum ArchetypeError {
     NotNativeActor(String),
     #[error(transparent)]
     Definition(#[from] DefinitionError),
+    /// The largest box and the largest scale of the definition together.
+    #[error("with its scale it is {0} blocks large, more than {}", LARGEST_BODY)]
+    TooLarge(f64),
     #[error("a projectile component in a component group is not implemented")]
     ProjectileInGroup,
     #[error(transparent)]
@@ -401,6 +405,10 @@ impl MobArchetype {
             return Err(ArchetypeError::NotLiving(identifier.to_owned()));
         }
         let definition = CompiledDefinition::compile(source, Arc::clone(kinds))?;
+        let size = largest_size(source);
+        if size > f64::from(LARGEST_BODY) {
+            return Err(ArchetypeError::TooLarge(size));
+        }
         if !projectile
             && source
                 .component_groups
@@ -481,6 +489,24 @@ impl MobArchetype {
                 .unwrap_or(0.0),
         })
     }
+}
+
+/// The largest side any box of `source` has at any scale of it, whether or not
+/// the two ever come together.
+fn largest_size(source: &ActorDefinition) -> f64 {
+    let largest = |component: ActorComponent, fields: &[&str]| {
+        let groups = source.component_groups.values();
+        std::iter::once(&source.components)
+            .chain(groups)
+            .filter_map(|components| components.get(component.name()))
+            .flat_map(|body| {
+                let sides = fields.iter();
+                sides.filter_map(move |field| body.get(*field)?.as_f64())
+            })
+            .fold(0.0, f64::max)
+    };
+    let scale = largest(ActorComponent::Scale, &["value"]).max(1.0);
+    largest(ActorComponent::CollisionBox, &["width", "height"]) * scale
 }
 
 /// What BDS's own summon of the actor showed, or the actor it is emitted as.

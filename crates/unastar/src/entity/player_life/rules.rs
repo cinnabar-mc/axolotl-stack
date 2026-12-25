@@ -187,6 +187,14 @@ pub(crate) fn of_pack(pack: &ActorDefinition) -> Result<(ActorDefinition, Vec<St
 }
 
 impl PlayerRules {
+    /// What a player's bare hand deals in `world`.
+    pub fn hand(world: &World) -> f32 {
+        world.get_resource::<Self>().map_or_else(
+            || unastar_data::melee::attack_damage(None),
+            |rules| rules.attack,
+        )
+    }
+
     /// Compile the vanilla player definition.
     pub fn vanilla() -> Result<Self, PlayerRulesError> {
         let name = ActorType::Player.name();

@@ -68,7 +68,9 @@ effect here, such as `replaceable`, `support`, `instrument_sound` and `redstone_
 `minecraft:movable` says, and pushes a block without it. Names and texts of states have at most 200 bytes. All packs together can have 43,000 block states, one block 4,096.
 
 An entity without a `runtime_identifier` is what its components say. With one it also behaves as that vanilla entity
-does in code: a `minecraft:slime` splits, a `minecraft:chicken` glides. What dies gives at most 100,000 experience.
+does in code: a `minecraft:slime` splits, a `minecraft:chicken` glides. New entities need a namespace of their own.
+An entity is at most 32 blocks wide and high, with the largest scale it has anywhere in its document. What dies gives
+at most 100,000 experience. The spawn egg of a new entity does nothing to a spawner.
 
 Of a pack's `player.json` these components count: `attack` (one number), `breathable`, `exhaustion_values`,
 `experience_reward`, `hurt_on_condition`, `insomnia` and `rideable`. All others, component groups, events and

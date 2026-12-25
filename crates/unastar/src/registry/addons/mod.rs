@@ -103,6 +103,10 @@ pub struct Addons {
     problems: Vec<String>,
 }
 
+fn spawn_egg(actor: &str) -> String {
+    format!("{actor}_spawn_egg")
+}
+
 /// Whether `name` can go into packets, files and commands.
 fn check_identifier(name: &str) -> Result<(), String> {
     let known = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | '/');
@@ -166,6 +170,13 @@ impl Addons {
                     }
                     return Ok(());
                 }
+                let identifier = definition.identifier();
+                if identifier.starts_with("minecraft:")
+                    && actor_definitions::get(identifier).is_none()
+                {
+                    let reason = "only the game adds entities to the minecraft namespace";
+                    return Err(refuse(reason.into()));
+                }
                 check_actor(&definition).map_err(refuse)?;
                 let identifier = definition.identifier().to_owned();
                 let definition = (origin.to_owned(), Arc::from(definition));
@@ -216,6 +227,35 @@ impl Addons {
         Ok(())
     }
 
+    /// Whether the packs leave everything as vanilla has it. They may still
+    /// have [`Self::problems`].
+    pub fn is_vanilla(&self) -> bool {
+        // By name, so that a new field has to be thought of here.
+        let Self {
+            actors,
+            player,
+            loot,
+            trades,
+            spawn_rules,
+            recipes,
+            items,
+            blocks,
+            shown,
+            plain_items,
+            problems: _,
+        } = self;
+        actors.is_empty()
+            && player.is_none()
+            && loot.is_empty()
+            && trades.is_empty()
+            && spawn_rules.is_empty()
+            && recipes.is_empty()
+            && items.is_empty()
+            && blocks.is_empty()
+            && shown.is_empty()
+            && plain_items.is_empty()
+    }
+
     /// The loot and trade tables with those of the packs.
     pub fn tables(&mut self) -> Tables {
         if self.loot.is_empty() && self.trades.is_empty() {
@@ -236,18 +276,17 @@ impl Addons {
 
     /// The blocks with those of the packs. Clients number the states of blocks
     /// they learn of only by hash, so another numbering has none.
-    pub fn blocks(&mut self, ids: BlockNetworkIds, tables: Tables) -> BlockRegistry {
-        let mut registry = BlockRegistry::new();
-        registry.load_vanilla();
+    pub fn blocks(&mut self, ids: BlockNetworkIds, tables: Tables) -> Arc<BlockRegistry> {
         let packs = std::mem::take(&mut self.blocks);
         if packs.is_empty() {
-            return registry;
+            return BlockRegistry::shared_vanilla();
         }
         if !ids.is_hashed() {
             let problem = "blocks of packs need `server.block_network_ids = \"hashed\"`";
             self.problems.push(problem.into());
-            return registry;
+            return BlockRegistry::shared_vanilla();
         }
+        let mut registry = BlockRegistry::vanilla().clone();
         for (place, (identifier, block)) in packs.into_iter().enumerate() {
             let number = FIRST_BLOCK_NUMBER + place as i32;
             let added = block
@@ -306,7 +345,7 @@ impl Addons {
             }
         }
         registry.connect_added();
-        registry
+        Arc::new(registry)
     }
 
     /// The items with those of the packs. `usable` is what the server compiles
@@ -345,7 +384,7 @@ impl Addons {
                     .push(format!("{}: item {identifier}: {reason}", item.origin)),
             }
         }
-        self.add_spawn_eggs(&wanted, &mut plain, next);
+        self.add_spawn_eggs(&vanilla, &wanted, &mut plain, next);
         let load = |wanted: &[(Option<ItemData>, PackItem)]| -> Result<ItemRegistry, String> {
             let rows = wanted.iter().filter_map(|(row, _)| row.clone());
             let rows = rows.chain(plain.iter().cloned()).collect();
@@ -361,18 +400,21 @@ impl Addons {
         load(&accepted).unwrap_or(vanilla)
     }
 
-    /// An egg for each new entity that is spawnable, after the other items. Provisional: their numbers and order.
+    /// An egg for each new entity that is spawnable, after the other items.
+    /// Provisional: their numbers and order.
     fn add_spawn_eggs(
         &mut self,
+        vanilla: &ItemRegistry,
         items: &[(Option<ItemData>, PackItem)],
         plain: &mut Vec<ItemData>,
         last: Option<i32>,
     ) {
         let mut last = last.unwrap_or(0);
         for (identifier, (_, actor)) in &self.actors {
-            let egg = format!("{identifier}_spawn_egg");
+            let egg = spawn_egg(identifier);
             if !actor.description.is_spawnable
                 || actor_definitions::get(identifier).is_some()
+                || vanilla.get_by_name(&egg).is_some()
                 || items.iter().any(|(_, item)| item.identifier == egg)
                 || plain.iter().any(|item| item.identifier == egg)
                 || i16::try_from(last + 1).is_err()
@@ -538,6 +580,9 @@ impl Addons {
                 self.problems.push(format!(
                     "{origin}: entity {identifier} is left out: {reason}{kept}"
                 ));
+                // Its egg is an item already, but nobody is offered it.
+                let egg = spawn_egg(&identifier);
+                self.shown.retain(|shown| shown.item != egg);
                 left_out.insert(identifier);
             }
         }

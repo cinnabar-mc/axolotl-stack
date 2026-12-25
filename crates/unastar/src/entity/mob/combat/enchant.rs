@@ -186,11 +186,8 @@ impl Strike {
             .filter(|held| held.item_id() == MACE_ITEM && !swing.on_ground)
             .and_then(|held| melee::smash_damage(fall, weapon_level(held, Enchantment::Density)));
         let hand = unastar_data::melee::attack_damage(None);
-        let own = world
-            .get_resource::<PlayerRules>()
-            .map_or(hand, |rules| rules.attack);
         // What an item adds comes on top of what the hand deals.
-        let base = own + held.map_or(0.0, |held| held.attack_damage() - hand);
+        let base = PlayerRules::hand(world) + held.map_or(0.0, |held| held.attack_damage() - hand);
         let damage = melee::melee_damage(base, sharpness) + typed + smash.unwrap_or(0.0);
         let damage = effects::strengthened(world, attacker, damage);
         let critical = pvp::critical(world, attacker, swing);

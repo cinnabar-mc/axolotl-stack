@@ -11,10 +11,10 @@ pub use unastar_data::blocks::{BlockId, StateValue};
 
 const MISSING_INDEX: usize = usize::MAX;
 
-static VANILLA_BLOCK_REGISTRY: LazyLock<BlockRegistry> = LazyLock::new(|| {
+static VANILLA_BLOCK_REGISTRY: LazyLock<Arc<BlockRegistry>> = LazyLock::new(|| {
     let mut registry = BlockRegistry::new();
     registry.load_vanilla();
-    registry
+    Arc::new(registry)
 });
 
 /// The liquid of a block state (material and `liquid_depth`), resolved once
@@ -340,6 +340,12 @@ impl BlockRegistry {
     /// explicit `BlockRegistry` resources instead of this global snapshot.
     pub fn vanilla() -> &'static Self {
         &VANILLA_BLOCK_REGISTRY
+    }
+
+    /// [`Self::vanilla`] for a server to hold: every server without blocks of
+    /// packs has this one.
+    pub fn shared_vanilla() -> Arc<Self> {
+        Arc::clone(&VANILLA_BLOCK_REGISTRY)
     }
 
     /// Load vanilla blocks from the normalized block artifact.

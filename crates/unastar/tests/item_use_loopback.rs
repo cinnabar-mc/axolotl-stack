@@ -292,58 +292,68 @@ fn eat_mine_and_shoot_over_loopback() {
         );
 
         // Draw the bow, then summon a cow four blocks south (just before
-        // letting go, so it has no time to wander off) and shoot it. The
+        // letting go, so it has little time to wander off) and shoot it. The
         // cow's default spawn event makes 1 in 20 a baby, which the shot
-        // flies over: `ageable_grow_up` always gives an adult.
+        // flies over: `ageable_grow_up` always gives an adult. One can still
+        // walk out of the way, so there are a few tries, each with its cow.
         send(&mut client, select(runtime_id, 2)).await;
-        send(&mut client, auth_input(40, 10.0, vec![])).await;
-        send(&mut client, use_air(2)).await;
-        tokio::time::sleep(Duration::from_millis(1200)).await;
-        send(
-            &mut client,
-            CommandRequestPacket {
-                command: "/summon minecraft:cow 0.5 16 4.5 0 0 minecraft:ageable_grow_up".into(),
-                ..Default::default()
-            },
-        )
-        .await;
-        let cow = recv_until(&mut client, "cow appears", |data| match data {
-            McpePacketData::AddActorPacket(actor) if &*actor.actor_type == "minecraft:cow" => {
-                Some(actor.target_runtime_id.actor_runtime_id)
-            }
-            _ => None,
-        })
-        .await;
-        send(&mut client, release(2)).await;
-        // The arrow is announced and the cow hurt, in either order. A full
-        // draw's critical bonus is a roll from an unseeded RNG: up to 11
-        // damage kills the cow, and a killing hit sends only its death.
         let (mut arrow, mut hurt) = (false, false);
-        recv_until(
-            &mut client,
-            "the arrow and the cow's hurt or death",
-            |data| {
-                match data {
-                    McpePacketData::AddActorPacket(actor)
-                        if &*actor.actor_type == "minecraft:arrow" =>
-                    {
-                        arrow = true;
-                    }
-                    McpePacketData::ActorEventPacket(event)
-                        if event.target_runtime_id.actor_runtime_id == cow
-                            && matches!(
-                                event.event_id,
-                                EnumsActorEvent::Hurt | EnumsActorEvent::Death
-                            ) =>
-                    {
-                        hurt = true;
-                    }
-                    _ => {}
+        let mut cows = Vec::new();
+        for shot in 0..5 {
+            send(&mut client, auth_input(40 + shot, 10.0, vec![])).await;
+            send(&mut client, use_air(2)).await;
+            tokio::time::sleep(Duration::from_millis(1200)).await;
+            send(
+                &mut client,
+                CommandRequestPacket {
+                    command: "/summon minecraft:cow 0.5 16 4.5 0 0 minecraft:ageable_grow_up"
+                        .into(),
+                    ..Default::default()
+                },
+            )
+            .await;
+            let cow = recv_until(&mut client, "cow appears", |data| match data {
+                McpePacketData::AddActorPacket(actor) if &*actor.actor_type == "minecraft:cow" => {
+                    Some(actor.target_runtime_id.actor_runtime_id)
                 }
-                (arrow && hurt).then_some(())
-            },
-        )
-        .await;
+                _ => None,
+            })
+            .await;
+            cows.push(cow);
+            send(&mut client, release(2)).await;
+            // The arrow is announced and the cow hurt, in either order. A full
+            // draw's critical bonus is a roll from an unseeded RNG: up to 11
+            // damage kills the cow, and a killing hit sends only its death.
+            let both = tokio::time::timeout(Duration::from_secs(4), async {
+                while !(arrow && hurt) {
+                    match client.recv_packet().await.expect("client receives").data {
+                        McpePacketData::AddActorPacket(actor)
+                            if &*actor.actor_type == "minecraft:arrow" =>
+                        {
+                            arrow = true;
+                        }
+                        McpePacketData::ActorEventPacket(event)
+                            if cows.contains(&event.target_runtime_id.actor_runtime_id)
+                                && matches!(
+                                    event.event_id,
+                                    EnumsActorEvent::Hurt | EnumsActorEvent::Death
+                                ) =>
+                        {
+                            hurt = true;
+                        }
+                        _ => {}
+                    }
+                }
+            });
+            if both.await.is_ok() {
+                break;
+            }
+        }
+        assert!(
+            arrow && hurt,
+            "after {} shots: an arrow was announced: {arrow}, a cow hurt: {hurt}",
+            cows.len()
+        );
         server_task.abort();
     });
 }

@@ -161,7 +161,8 @@ fn a_new_entity_with_a_vanilla_class_is_listed_and_summoned() {
         .iter()
         .map(|vanilla| vanilla.rid)
         .max();
-    assert_eq!(Some(listed.runtime_id - 1), highest);
+    // After `ours:classless`, by name.
+    assert_eq!(Some(listed.runtime_id - 2), highest);
     assert!(listed.is_summonable);
     assert!(entities.get_by_name("ours:classless").is_some());
     let sent = &world.resource::<ServerWorldTemplate>().0.available_entities;
@@ -728,12 +729,89 @@ fn a_packs_player_is_followed_in_part() {
     }
 }
 
+/// An egg takes no vanilla item's place, and one of an entity that was left out is
+/// not offered.
+#[test]
+fn eggs_that_would_hatch_nothing_are_not_offered() {
+    // Vanilla's evoker is `minecraft:evocation_illager`, its egg is not.
+    let mut document = cow("minecraft:evoker", None, 10);
+    document["minecraft:entity"]["description"]["is_spawnable"] = true.into();
+    let mut broken = cow("ours:broken", None, 10);
+    broken["minecraft:entity"]["description"]["is_spawnable"] = true.into();
+    broken["minecraft:entity"]["components"]["minecraft:loot"] =
+        json!({"table": "loot_tables/nothing.json"});
+    let documents = [("entities/a.json", document), ("entities/b.json", broken)];
+    let mut addons = Addons::read(vec![pack("p", &documents)]);
+    problem(&addons, &["p/entities/a.json", "minecraft namespace"]);
+    let tables = addons.tables();
+    let items = Arc::new(addons.items(crate::server::game::check_station_rules));
+    let vanilla = unastar_data::items::vanilla().iter();
+    let native = vanilla.filter(|item| item.identifier == "minecraft:evoker_spawn_egg");
+    let native: Vec<i32> = native.map(|item| item.network_id).collect();
+    let egg = items.get_by_name("minecraft:evoker_spawn_egg").unwrap();
+    assert_eq!([egg.network_id()], native[..]);
+    let offered = |addons: &Addons| {
+        addons
+            .shown
+            .iter()
+            .any(|s| s.item == "ours:broken_spawn_egg")
+    };
+    assert!(offered(&addons));
+    let (_, _, mobs) = addons.mobs(&items, tables);
+    assert!(mobs.get("ours:broken").is_none() && !offered(&addons));
+}
+
+/// No box is so large that looking at its cells holds up a tick, whatever scale
+/// comes with it, from the start or later.
+#[test]
+fn entities_are_no_larger_than_the_server_can_move() {
+    use crate::entity::components::PhysicsBody;
+    use crate::entity::definition::components::{LARGEST_BODY, RawCollisionBox, ScaleConfig};
+    let sized = |identifier: &str, width: f32, scale: f32| {
+        let mut document = cow(identifier, None, 10);
+        let entity = &mut document["minecraft:entity"];
+        entity["components"]["minecraft:collision_box"] = json!({"width": width, "height": 1});
+        entity["component_groups"]["ours:grown"] = json!({"minecraft:scale": {"value": scale}});
+        document
+    };
+    let documents = [
+        ("entities/a.json", sized("ours:wide", 1e6, 1.0)),
+        ("entities/b.json", sized("ours:grown", 10.0, 4.0)),
+        ("entities/c.json", sized("ours:scaled", 1.0, 1e30)),
+        ("entities/d.json", sized("ours:large", 10.0, 3.0)),
+    ];
+    let mut addons = Addons::read(vec![pack("p", &documents)]);
+    let tables = addons.tables();
+    let items = Arc::new(addons.items(crate::server::game::check_station_rules));
+    let (_, _, mobs) = addons.mobs(&items, tables);
+    for (file, name) in [("a", "wide"), ("b", "grown"), ("c", "scaled")] {
+        assert!(mobs.get(&format!("ours:{name}")).is_none(), "{name}");
+        let file = format!("p/entities/{file}.json");
+        problem(&addons, &[file.as_str(), "32"]);
+    }
+    assert!(mobs.get("ours:large").is_some());
+
+    let documents = [("entities/d.json", sized("ours:large", 10.0, 3.0))];
+    let mut server = server(Addons::read(vec![pack("p", &documents)]));
+    let world = server.ecs.world_mut();
+    let at = glam::DVec3::new(0.5, 17.0, 0.5);
+    let mob = spawn_mob(world, "ours:large", at, 0.0, SpawnCause::Spawned).unwrap();
+    assert_eq!(world.get::<PhysicsBody>(mob).unwrap().width, 10.0);
+    // However it came to that.
+    let mut raw = world.get_mut::<RawCollisionBox>(mob).unwrap();
+    raw.width = 30.0;
+    world.entity_mut(mob).insert(ScaleConfig { value: 1e6 });
+    crate::entity::mob::derive::derive_entity(world, mob);
+    let body = world.get::<PhysicsBody>(mob).unwrap();
+    assert_eq!(body.width, f64::from(LARGEST_BODY));
+}
+
 /// An axe is repaired with an ingot, whose name comes later. A third document
 /// that is broken makes the pack be read piece by piece.
 #[test]
 fn what_needs_a_later_document_is_taken_beside_a_broken_one() {
     let repaired = |with: &str| {
-        let rows = json!({"repair_items": [{"items": [with], "repair_amount": 10}]});
+        let rows = json!({"repair_items": [{"items": [with], "repair_amount": "10"}]});
         json!({"minecraft:repairable": rows, "minecraft:durability": {"max_durability": 100}})
     };
     let mut addons = Addons::read(vec![pack(

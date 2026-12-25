@@ -89,3 +89,17 @@ A death SHALL give at most 100,000 experience, whatever its definition's express
 #### Scenario: A pack's huge reward
 - **WHEN** the reward of an entity is 1e30
 - **THEN** its death makes fewer than 60 orbs
+
+### Requirement: Entities have a bounded size
+An entity whose largest box times its largest scale is over 32 blocks SHALL be left out, and a body MUST NOT be larger than that whatever changes box or scale while it lives.
+
+#### Scenario: A box of a million blocks
+- **WHEN** a pack's entity has a `collision_box` 1,000,000 wide
+- **THEN** it is named in the log and left out, and no tick looks at its cells
+
+### Requirement: Eggs hatch or are not offered
+A pack SHALL NOT add entities to the `minecraft` namespace or take the place of a vanilla spawn egg. The egg of an entity that was left out MUST NOT be in the creative menu, and an egg of a pack used on a spawner MUST NOT change the spawner.
+
+#### Scenario: A spawner that holds cows
+- **WHEN** a player uses `ours:cow_spawn_egg` on it
+- **THEN** it still holds cows, and the egg is not used up by it

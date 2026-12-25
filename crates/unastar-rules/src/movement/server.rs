@@ -714,8 +714,14 @@ impl Motion {
     fn take(&mut self, input: &Input, terrain: &impl Terrain, situation: &Situation) -> Outcome {
         let claim = input.feet;
         self.follow(&situation.effects, &situation.gear);
-        if std::mem::take(&mut self.settling) && self.settles(input, terrain) {
-            return self.settled(input, terrain, &situation.gear);
+        // Asked of the first input after the blocks around the spawn point are loaded:
+        // before that nobody can say where the client may be, and the copy stays put.
+        let spawn = Aabb::from_feet(self.body.feet, WIDTH, Pose::Standing.height());
+        if self.settling && terrain.loaded(&spawn) {
+            self.settling = false;
+            if self.settles(input, terrain) {
+                return self.settled(input, terrain, &situation.gear);
+            }
         }
         if self.authority.resting() {
             // The first input after a teleport: the copy stays at rest at
