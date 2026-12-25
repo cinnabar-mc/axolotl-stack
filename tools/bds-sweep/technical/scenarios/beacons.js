@@ -61,7 +61,7 @@ const pay = (at, first, second, label) => ({
 });
 // One payment after the other, each as long as it takes until the powers come again (four seconds).
 const EACH = 104;
-const PAIRS = [['speed', 'speed'], ['speed', 'regeneration'], ['speed', 'haste'], ['strength', 'strength'], ['regeneration', 'regeneration']];
+const PAIRS = [['speed', 'speed'], ['speed', 'regeneration'], ['speed', 'haste'], ['strength', 'strength'], ['regeneration', 'regeneration'], ['speed', 'haste'], ['jump boost', 'speed']];
 for (const layers of [1, 2, 3, 4]) {
   const payments = [...Object.keys(POWERS).map((name) => [name, 'no power']), ...(layers > 2 ? PAIRS : PAIRS.slice(0, 1))];
   scene(`${layers} layers, each power`, 100 + EACH * payments.length, {
@@ -75,11 +75,13 @@ for (const layers of [1, 4]) {
   const reach = 10 + 10 * layers;
   scene(`${layers} layers, how far and how long`, 1900, {
     0: (c) => start(c, layers), ...pay(100, 1, 0, 'speed'),
-    ...Object.fromEntries([-2, -1, -0.5, 0, 0.5, 1, 1.5, 2].flatMap((more, i) => [[210 + i * 90, (c) => {
-      c.run(`tp ${W} ${c.at([0, 0, 0]).x + 0.5} ${c.at([0, 0, 0]).y} ${c.at([0, 0, 0]).z + 0.5 - reach - more}`);
+    ...Object.fromEntries([[0, 0, -1.4], [0, 0, -1.6], [0, 0, -1.9], [0, 0, 0.4], [0, 0, 0.6], [0, 0, 1.4], [0, 0, 1.6], [1, 0, 1], [0, -1, 0]].map(([x, y, z], i) => [210 + i * 82, (c) => {
+      // Out along an axis, by so much more than the reach; [1, 0, 1] is the corner, within reach on both axes.
+      const at = [x ? reach - 1 : 0.5, y ? 4 : 0, x ? reach - 1 : z < 0 ? 0.5 - reach + z : z > 0 ? 0.5 + reach + z : 0.5 + reach];
+      c.run(`tp ${W} ${c.at(at).x} ${c.at(at).y} ${c.at(at).z}`);
       c.run(`effect ${W} clear`, false);
-      c.note('event', `the second player ${reach + more} from the middle, on an axis`);
-    }]])),
+      c.note('event', `the second player at ${at.map((n) => Math.round(n * 100) / 100).join(' ')} from the beacon's corner`);
+    }])),
     950: (c) => (c.set([0, 9, 0], 'stone'), c.note('event', 'stone over the beam')),
     1130: (c) => (c.set([0, 9, 0], 'glass'), c.note('event', 'glass over the beam')),
     1300: (c) => (c.set([0, 9, 0], 'bedrock'), c.note('event', 'bedrock over the beam')),

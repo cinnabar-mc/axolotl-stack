@@ -13,10 +13,10 @@ const FLOORS = ['stone', 'grass_block', 'farmland', 'sand', 'soul_sand', 'end_st
 // What stands on or hangs from another side than its first state says.
 const STATES = { wall_banner: ' ["facing_direction"=2]' };
 // What only stays lit, or unlit, over power.
-const POWERED = ['lit_redstone_lamp', 'unlit_redstone_torch', 'powered_repeater'];
+const POWERED = ['lit_redstone_lamp', 'unlit_redstone_torch'];
 const is = (c, block) => c.describe(CELL).split('[')[0] === block;
 const lay = (c, block, floor) => {
-  c.fill([-2, 0, 1], [2, 2, 1], 'air').fill([-1, 0, 2], [1, 2, 3], 'stone');
+  c.fill([-7, 0, -7], [7, 2, 1], 'air').fill([-1, 0, 2], [1, 2, 3], 'stone');
   c.run(`setblock ${c.text(CELL)} air`, false);
   c.run(`setblock ${c.text([0, -1, 2])} ${floor}`, false);
   try {

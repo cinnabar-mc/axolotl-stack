@@ -23,6 +23,29 @@ the slots afterwards. Both runs agree on all. Fixture: `crates/unastar-data/data
 36 names give another item than they say (`gives_instead`: `dye` an ink sac, `log` an oak log, `monster_egg` an infested stone, ...).
 `/give` of 65 items that do not stack fills all 36 slots with one each; where the other 29 go was not looked at.
 
+## Creative block picks
+
+`tools/bds-sweep/technical.py run picks --repeat 2`, then `backlog_tables.py picks`: a creative player with an empty inventory picks every block whose own name
+`/give` refuses (376 of them, two of which `/give` spells otherwise) and five it knows, two blocks away, without the block's data and with it. Fixture:
+`crates/unastar-data/data/measured/block_picks.json`. Both runs agree on all.
+
+| Blocks | |
+|---|---|
+| give an item | 368 |
+| give nothing | 8: air, water, fire, soul fire, lava, both portals, the end gateway |
+| cannot be there | 5: a bubble column alone, moving blocks and chalkboards are air a tick later, flowing water and lava are still ones |
+
+- **Of the blocks `/setblock` can place, one gives an item `/give` refuses**, all others an ordinary one: a wall sign gives its sign, a double slab its slab, a lit furnace the furnace, a crop its
+  seeds, and so on. The one is `daylight_detector_inverted`, which gives itself.
+- 212 of the refused blocks are unknown to `/setblock` as well (elements, hard glass, coloured torches, concrete and wool double slabs, the chemistry
+  tables): only the script API places them. **Picked, 177 of them give themselves**, items `/give` refuses, the camera an
+  `item.camera`, and the concrete and wool double slabs their slabs. In the table they carry `by: script`. A check that asks whether a player can ever hold such an item has to say whether a script counts.
+- With data, a block with a block actor gives its item with the lore line `(+DATA)`; for one that has none the data makes no difference.
+- `minecraft:unknown` is sent to clients under the network hash `0xfffffffe`, which is not the hash of its name (147887818 in our table).
+
+Ours (`inventory/pick.rs`) hands out only items of the creative inventory, so wall signs other than through their standing sign, double slabs, crops and lit
+blocks give nothing, and a pick with data of a block with a block actor gives nothing either.
+
 ## B2 and B3: written and tried, not played whole
 
 For whoever plays them. The scenes run on plain BDS with `tools/bds-sweep/technical.py run GROUP --repeat 2` and eight scripted players; one pilot of each part
