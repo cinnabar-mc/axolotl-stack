@@ -75,6 +75,7 @@ wrote it. Fixture: `technical/village_takeover.json`; made by `tools/bds-sweep/v
 | `p_good` | the same; `GDTime` 10 ticks past, `BDTime` to come | 2 | 10 of 10 | 10 of 10 | by all ten | the bad ones unchanged, 1 5 10 20 30 became 0 4 9 10 10 |
 
 - **Needed: `DwellingUniqueID` in the actor's record**, for villagers, golems and cats alike. Nothing else was, not even `last_worked`, `PreferredProfession` or the bell in `POI`, which ours leaves out: BDS puts them in itself.
-- `RewardPlayersOnFirstFounding` (byte) is 1 in a villager that came with its village named and 0 once its village has rewarded the players for it. Ours leaves it out; BDS then takes it as 1, but gives nothing for a villager that names its village.
+- `RewardPlayersOnFirstFounding` (byte), which ours leaves out, was 1 afterwards in all villagers that named their village (they brought no 5), and 0 in the ten that were taken in anew, in the one whose village was deleted and in the newborn child (they had brought their 5). So 1 seems to
+  say that the 5 is still to be given.
 - `BDTime` and `GDTime` are moved on by BDS, 12,000 and 120,000 ticks from the look at which they were past. Ours writes them once, so in an older world of ours both are long past: every bad and good standing loses 1 at BDS's first look, no more than that.
 - The ids, of villages and actors, may be ours. The keys the actors are stored under are another matter, above.
