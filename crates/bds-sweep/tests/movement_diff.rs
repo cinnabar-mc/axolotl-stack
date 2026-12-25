@@ -416,6 +416,7 @@ fn first_correction(
             speed: scenario.effect_level(Effect::Speed),
             slowness: scenario.effect_level(Effect::Slowness),
             levitation: scenario.effect_level(Effect::Levitation),
+            weaving: scenario.effect_level(Effect::Weaving) > 0,
             cold: 0.0,
         },
         ..Situation::default()

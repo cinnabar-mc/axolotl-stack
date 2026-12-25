@@ -33,10 +33,9 @@ mod tests;
 use super::authority::{self, Authority, Reported, TINY, Verdict};
 use super::impulse::{self, Impulse};
 use super::{
-    AIR_FRICTION, Aabb, BASE_GROUND_FRICTION, BlockKind, Body, CLIMB_SPEED, CURRENT, Changes,
-    Controls, FREEZE_SLOWDOWN, GRAVITY, IMPULSE_SCALE, JUMP_DELAY, JUMP_VELOCITY, LiquidKind, Pose,
-    SNEAK_IMPULSE, SOUL_SAND_ACCELERATION, STEP_HEIGHT, Terrain, VERTICAL_DRAG, WALK_SPEED,
-    WATER_SPEED, WIDTH, clip_all, collisions, friction_block, rest, slack, walk_speed,
+    Aabb, BASE_GROUND_FRICTION, BlockKind, Body, CLIMB_SPEED, CURRENT, Changes, Controls,
+    Enchantments, GRAVITY, IMPULSE_SCALE, JUMP_DELAY, JUMP_VELOCITY, LiquidKind, Pose, STEP_HEIGHT,
+    Terrain, VERTICAL_DRAG, WIDTH, clip_all, collisions, rest, slack,
 };
 
 /// One input as a client sends it.
@@ -71,9 +70,6 @@ pub enum Trust {
     Flight,
     /// A block the simulation does not reproduce is near.
     Block,
-    /// A movement enchantment where it acts: depth strider near water,
-    /// swift sneak sneaking, soul speed near soul sand or soil.
-    Gear,
     /// The copy is in a space only a crawling player fits.
     Crawl,
     /// Only slower than the copy's own simulation of the input, which does
@@ -116,11 +112,6 @@ const RESTING: f32 = -GRAVITY * VERTICAL_DRAG;
 /// How many times its acceleration a walk on ordinary ground reaches a tick.
 const WALK_TOP: f32 = IMPULSE_SCALE / (1.0 - BASE_GROUND_FRICTION);
 
-/// Soul speed III's share of the walking speed (1 + 0.3 + 3 x 0.105). Not
-/// measured on BDS, where the harness cannot give a player enchanted gear: the
-/// most this server takes.
-const SOUL_SPEED: f32 = 1.615;
-
 /// The inputs after a knockback during which a client slower than the
 /// copy is judged, not taken: the knockback must play out as BDS's.
 const PUSH_SETTLE: u8 = 20;
@@ -155,21 +146,22 @@ pub struct MovementEffects {
     pub speed: u8,
     pub slowness: u8,
     pub levitation: u8,
+    pub weaving: bool,
     /// How far the player is frozen, from 0 to 1.
     pub cold: f32,
 }
 
 impl MovementEffects {
-    /// The walk speed of speed, slowness and the cold, jump boost, slow falling and
-    /// levitation on `body`.
+    /// Carry them on `body`.
     fn act_on(&self, body: &mut Body) {
         body.jump_boost = self.jump_boost;
         body.slow_falling = self.slow_falling;
         body.levitation = self.levitation;
-        // The cold is taken off before the effects multiply, as in the attribute the
-        // client is sent.
-        let warm = 1.0 - FREEZE_SLOWDOWN * self.cold / WALK_SPEED;
-        body.set_walk_speed(walk_speed(self.speed, self.slowness) * warm);
+        body.weaving = self.weaving;
+        body.speed = self.speed;
+        body.slowness = self.slowness;
+        body.cold = self.cold;
+        body.follow_speed();
     }
 
     /// These with the cold of `now`: it changes a little with every input, which is
@@ -190,12 +182,7 @@ fn count_down<T>(what: Option<(T, u8)>) -> Option<(T, u8)> {
 /// What a player wears that changes how it moves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct MovementGear {
-    /// Depth strider boots: faster in water.
-    pub depth_strider: bool,
-    /// Soul speed boots: faster on soul sand and soil.
-    pub soul_speed: bool,
-    /// Swift sneak leggings: faster sneaking.
-    pub swift_sneak: bool,
+    pub enchantments: Enchantments,
     /// Leather boots: powder snow carries it.
     pub leather_boots: bool,
 }
@@ -338,17 +325,6 @@ fn every_block(area: &Aabb, below: i32, test: impl Fn([i32; 3]) -> bool) -> bool
         .all(|x| (min[1] - below..=max[1]).all(|y| (min[2]..=max[2]).all(|z| test([x, y, z]))))
 }
 
-/// Whether water is in or around `area`.
-fn water_near(terrain: &impl Terrain, area: &Aabb) -> bool {
-    !every_block(area, 0, |pos| !terrain.block(pos).water())
-}
-
-/// Whether a block whose family passes `test` is in or around `area` (and the
-/// layer under it).
-fn kind_near(terrain: &impl Terrain, area: &Aabb, test: impl Fn(BlockKind) -> bool) -> bool {
-    !every_block(area, 1, |pos| !test(terrain.block(pos).kind))
-}
-
 /// Whether a player's box `height` tall gets from `from` to `to` the way the
 /// simulation moves one: up or down, then along x, then z, or up a step first
 /// ([`go`]). A block the box starts beside is in its way, however far behind it
@@ -479,9 +455,6 @@ pub fn crawl_space(terrain: &impl Terrain, feet: [f32; 3]) -> Option<bool> {
 struct Allowance {
     /// What it can add to the copy's sideways move in one input.
     push: f32,
-    /// How far it carries a player sideways in one input, whatever the copy's
-    /// own move.
-    top: f32,
     /// How far over where it started the input a player can be.
     climb: Option<f32>,
     /// How much faster than the copy a player can fall.
@@ -491,13 +464,8 @@ struct Allowance {
     /// How much farther sideways it may catch up in all, which gives it no
     /// speed.
     spare: f32,
-    /// What it leaves of a move sideways that is faster than the copy's, if less
-    /// than the simulation does.
-    drag: Option<f32>,
     /// Whether powder snow is ground.
     treads_snow: bool,
-    /// How much more than the copy's the keys push it in one input.
-    press: f32,
     /// How much a current pushes it in one input, any way.
     current: f32,
 }
@@ -512,14 +480,11 @@ impl Allowance {
     fn and(self, other: Self) -> Self {
         Self {
             push: self.push + other.push,
-            top: self.top.max(other.top),
             climb: higher(self.climb, other.climb),
             sink: self.sink + other.sink,
             lift: higher(self.lift, other.lift),
             spare: self.spare.max(other.spare),
-            drag: higher(self.drag, other.drag),
             treads_snow: self.treads_snow || other.treads_snow,
-            press: self.press + other.press,
             current: self.current + other.current,
         }
     }
@@ -693,7 +658,7 @@ impl Motion {
     }
 
     /// What `input` is trusted for besides flight and what that allows: the
-    /// blocks around the copy, the player's gear or a crawl space. Several at once add up.
+    /// blocks around the copy or a crawl space. Both at once add up.
     fn allowance(
         &self,
         input: &Input,
@@ -702,7 +667,6 @@ impl Motion {
     ) -> Option<(Trust, Allowance)> {
         let body = &self.body;
         let search = body.reach();
-        let keys = keys(&input.controls);
         let mut found: Option<(Trust, Allowance)> = None;
         let mut add = |trust, allowance: Allowance| {
             found = Some(match found {
@@ -713,60 +677,15 @@ impl Motion {
         if !every_block(&search, 1, |pos| terrain.confirmed(pos)) {
             add(Trust::Block, unmeasured_blocks(body, input, terrain, gear));
         }
-        if gear.swift_sneak && (input.controls.sneak || body.sneaking) {
-            // At most a walk.
-            let mut allowance = Allowance::default();
-            if keys {
-                allowance.top = body.walk_speed * WALK_TOP;
-                if body.on_ground {
-                    allowance.press = body.walk_speed * (1.0 - SNEAK_IMPULSE) * IMPULSE_SCALE;
-                }
-            }
-            add(Trust::Gear, allowance);
-        }
-        if gear.depth_strider && water_near(terrain, &search) {
-            // At most as on land: its speed and its drag.
-            let mut allowance = Allowance::default();
-            if super::water(terrain, &body.water_box()) {
-                allowance.drag = Some(BASE_GROUND_FRICTION);
-                if keys {
-                    let faster = body.sprint_speed() - WATER_SPEED;
-                    allowance.push = faster.max(0.0) * IMPULSE_SCALE;
-                    allowance.press = allowance.push;
-                }
-            }
-            add(Trust::Gear, allowance);
-        }
-        let soul = |kind| matches!(kind, BlockKind::SoulSand | BlockKind::SoulSoil);
-        if gear.soul_speed && kind_near(terrain, &search, soul) {
-            // The faster walk, without soul sand's own slowdown.
-            let own = match friction_block(body, terrain).kind {
-                BlockKind::SoulSand => SOUL_SAND_ACCELERATION.powi(-3),
-                _ => 1.0,
-            };
-            let push = if keys && body.on_ground {
-                body.sprint_speed() * (SOUL_SPEED - own) * IMPULSE_SCALE
-            } else {
-                0.0
-            };
-            add(
-                Trust::Gear,
-                Allowance {
-                    push,
-                    press: push,
-                    ..Allowance::default()
-                },
-            );
-        }
         if crawl_space(terrain, body.feet) == Some(true) {
             add(Trust::Crawl, Allowance::default());
         }
         found
     }
 
-    /// Carry the player's movement effects on the copy, and remember those it
-    /// had before.
-    fn follow_effects(&mut self, effects: &MovementEffects) {
+    /// Carry the player's movement effects and `gear` on the copy, and remember the
+    /// effects it had before.
+    fn follow(&mut self, effects: &MovementEffects, gear: &MovementGear) {
         let before = self.effects.as_cold_as(effects);
         self.late_effects = if before == *effects {
             count_down(self.late_effects).map(|(late, left)| (late.as_cold_as(effects), left))
@@ -774,13 +693,14 @@ impl Motion {
             Some((before, LATE))
         };
         self.effects = *effects;
+        self.body.enchantments = gear.enchantments;
         effects.act_on(&mut self.body);
     }
 
     /// The input, judged, trusted or refused.
     fn take(&mut self, input: &Input, terrain: &impl Terrain, situation: &Situation) -> Outcome {
         let claim = input.feet;
-        self.follow_effects(&situation.effects);
+        self.follow(&situation.effects, &situation.gear);
         if std::mem::take(&mut self.settling) && self.settles(input, terrain) {
             return self.settled(input, terrain, &situation.gear);
         }
@@ -903,7 +823,7 @@ impl Motion {
                 }
                 let near = (self.pushed > 0).then(|| {
                     let still = Way::of(before, let_go(&controls), input, terrain);
-                    Near::of(&still, &way, &controls, &Allowance::default(), terrain)
+                    Near::of(&still, &way, &Allowance::default())
                 });
                 let way = Way { near, ..way };
                 if let Some(body) = way.take(input, &Allowance::default(), terrain)
@@ -934,7 +854,7 @@ impl Motion {
             // Where the client is agrees; how fast it says it goes may not.
             let near = (self.pushed > 0).then(|| {
                 let still = Way::of(own.before, let_go(&input.controls), input, terrain);
-                Near::of(&still, &own, &input.controls, allowance, terrain)
+                Near::of(&still, &own, allowance)
             });
             return vec![Way { near, ..own }];
         }
@@ -968,14 +888,13 @@ impl Motion {
             };
             for effects in effects.into_iter().flatten() {
                 let mut before = body;
+                before.enchantments = self.body.enchantments;
                 effects.act_on(&mut before);
                 let mut add = |of: &dyn Fn(Controls) -> Way| {
                     // Any client may let go of the keys, so it need not brake as
                     // hard as the copy.
                     let still = of(let_go(&input.controls));
-                    let near = |way: &Way| {
-                        knocked.then(|| Near::of(&still, way, &input.controls, allowance, terrain))
-                    };
+                    let near = |way: &Way| knocked.then(|| Near::of(&still, way, allowance));
                     let pressed = [Some(input.controls), walking(input)];
                     let pressed = pressed.into_iter().flatten();
                     let pressed: Vec<Way> = pressed
@@ -1270,7 +1189,7 @@ fn carry_on(body: &mut Body, input: &Input) {
     let (controls, flags) = (input.controls, input.flags);
     body.sprinting = flags.sprinting;
     body.resume_sprint_inputs([controls.strafe, controls.forward]);
-    body.set_walk_speed(body.walk_speed);
+    body.follow_speed();
     if flags.stop_swimming {
         body.swimming = false;
     }
@@ -1402,40 +1321,11 @@ struct Near {
 }
 
 impl Near {
-    /// Between `still`, without the keys, and `way`, with `controls` pressed.
-    fn of(
-        still: &Way,
-        way: &Way,
-        controls: &Controls,
-        allowance: &Allowance,
-        terrain: &impl Terrain,
-    ) -> Self {
-        let mut pressed = way.before;
-        pressed.velocity = [0.0; 3];
-        pressed.sneak_slowed = false;
-        super::move_relative(&mut pressed, controls, allowance.press / IMPULSE_SCALE);
-        // What the ground leaves of a move, and the thing in question.
-        let ground = friction_block(&way.before, terrain).friction * AIR_FRICTION;
-        let drag = allowance.drag;
-        let range = |ends: &[f32]| {
-            let low = ends.iter().copied().fold(f32::INFINITY, f32::min);
-            let high = ends.iter().copied().fold(f32::NEG_INFINITY, f32::max);
-            [low - allowance.current, high + allowance.current]
-        };
-        let feet = |axis: usize| {
-            let (still, way) = (still.after.feet[axis], way.after.feet[axis]);
-            range(&[still, way, way + pressed.velocity[axis]])
-        };
-        let velocity = |axis: usize| {
-            let more = pressed.velocity[axis];
-            let own = way.after.velocity[axis];
-            let still = still.after.velocity[axis];
-            let moved = way.after.feet[axis] - way.before.feet[axis];
-            match drag {
-                Some(drag) => range(&[still, own, moved * drag, (moved + more) * drag]),
-                None => range(&[still, own, own + more * ground]),
-            }
-        };
+    /// Between `still`, without the keys, and `way`, with them pressed.
+    fn of(still: &Way, way: &Way, allowance: &Allowance) -> Self {
+        let range = |a: f32, b: f32| [a.min(b) - allowance.current, a.max(b) + allowance.current];
+        let feet = |axis: usize| range(still.after.feet[axis], way.after.feet[axis]);
+        let velocity = |axis: usize| range(still.after.velocity[axis], way.after.velocity[axis]);
         Self {
             feet: [feet(0), feet(2)],
             velocity: [velocity(0), velocity(2)],
@@ -1536,11 +1426,7 @@ impl Way {
             kept.velocity
         };
         let fast = |velocity: [f32; 3]| velocity[0].hypot(velocity[2]);
-        let mut keeps = fast(kept);
-        if let Some(drag) = allowance.drag {
-            keeps = keeps.min(self.far(allowance) * drag);
-        }
-        body.velocity = slower(input.velocity, fast(after.velocity).max(keeps));
+        body.velocity = slower(input.velocity, fast(after.velocity).max(fast(kept)));
         if let Some(Near { velocity, .. }) = self.near {
             for (axis, range) in [0, 2].into_iter().zip(velocity) {
                 body.velocity[axis] = body.velocity[axis].clamp(range[0], range[1]);
@@ -1608,7 +1494,6 @@ impl Way {
     /// How far sideways this way and `allowance` reach in one input: the copy's
     /// own move and what is allowed on top.
     fn far(&self, allowance: &Allowance) -> f32 {
-        let own = horizontal(self.after.feet, self.before.feet);
-        (own + allowance.push).max(allowance.top)
+        horizontal(self.after.feet, self.before.feet) + allowance.push
     }
 }

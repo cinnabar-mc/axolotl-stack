@@ -9,7 +9,7 @@ use bds_sweep::scenario::{Corpus, Scenario};
 use serde_json::json;
 use unastar_rules::movement::impulse::Impulse;
 use unastar_rules::movement::server::{Flags, Input, Motion, MovementEffects, Situation};
-use unastar_rules::movement::{Body, Controls, rest, step, walk_speed};
+use unastar_rules::movement::{Body, Controls, rest, step};
 
 /// A kind of honest client.
 #[derive(Debug, Clone, Copy, Default)]
@@ -42,7 +42,8 @@ impl Playing {
             self.body.velocity = *velocity;
         }
         if let Some((_, speed)) = self.speeds.iter().find(|(at, _)| *at == now) {
-            self.body.set_walk_speed(walk_speed(*speed, 0));
+            self.body.speed = *speed;
+            self.body.follow_speed();
         }
         let mut pressed = controls;
         if client.eats {

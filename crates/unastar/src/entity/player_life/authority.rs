@@ -50,7 +50,7 @@ use jolyne::valentine::{CorrectPlayerMovePredictionPacket, PlayerAuthInputPacket
 use std::ops::{Deref, DerefMut};
 use unastar_rules::movement::impulse::Impulse;
 use unastar_rules::movement::server::{self, Flags, Input, Motion};
-use unastar_rules::movement::{Aabb, Block, Body, Controls, NETWORK_OFFSET, Terrain};
+use unastar_rules::movement::{Aabb, Block, Body, Controls, Enchantments, NETWORK_OFFSET, Terrain};
 
 use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::{ArmourInventory, EffectType, Effects};
@@ -239,6 +239,7 @@ pub fn movement_effects_of(
         speed: level(EffectType::SPEED),
         slowness: level(EffectType::SLOWNESS),
         levitation: level(EffectType::LEVITATION),
+        weaving: effects.has(EffectType::WEAVING),
         cold,
     }
 }
@@ -247,12 +248,14 @@ pub fn movement_effects_of(
 /// the server gives the push of a drawn one, [`PlayerMotion::riptide`].)
 pub fn movement_gear_of(armour: Option<&ArmourInventory>) -> MovementGear {
     let worn = |slot: fn(&ArmourInventory) -> &ItemStack, enchantment| {
-        armour.is_some_and(|armour| slot(armour).enchantment_level(enchantment) > 0)
+        armour.map_or(0, |armour| slot(armour).enchantment_level(enchantment))
     };
     MovementGear {
-        depth_strider: worn(ArmourInventory::boots, Enchantment::DepthStrider),
-        soul_speed: worn(ArmourInventory::boots, Enchantment::SoulSpeed),
-        swift_sneak: worn(ArmourInventory::leggings, Enchantment::SwiftSneak),
+        enchantments: Enchantments {
+            depth_strider: worn(ArmourInventory::boots, Enchantment::DepthStrider),
+            soul_speed: worn(ArmourInventory::boots, Enchantment::SoulSpeed),
+            swift_sneak: worn(ArmourInventory::leggings, Enchantment::SwiftSneak),
+        },
         leather_boots: armour
             .is_some_and(|armour| armour.boots().item_id() == "minecraft:leather_boots"),
     }

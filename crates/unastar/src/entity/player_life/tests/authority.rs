@@ -1103,7 +1103,7 @@ fn situations_the_simulation_does_not_cover_are_trusted() {
                 wear(h, "minecraft:iron_leggings", Enchantment::SwiftSneak);
                 vec![Flag::Sneaking]
             },
-            Some(Trust::Gear),
+            None,
         ),
         (
             "swift sneak standing",
@@ -1120,7 +1120,7 @@ fn situations_the_simulation_does_not_cover_are_trusted() {
                 h.set_block(HOME.floor().as_ivec3() + IVec3::X, *blocks::WATER);
                 Vec::new()
             },
-            Some(Trust::Gear),
+            None,
         ),
         (
             "soul speed on soul soil",
@@ -1130,7 +1130,7 @@ fn situations_the_simulation_does_not_cover_are_trusted() {
                 h.set_block(HOME.floor().as_ivec3() - IVec3::Y, soil);
                 Vec::new()
             },
-            Some(Trust::Gear),
+            None,
         ),
         (
             "soul speed on stone",

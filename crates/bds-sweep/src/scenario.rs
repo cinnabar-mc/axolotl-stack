@@ -9,7 +9,7 @@
 //! [`physics::NETWORK_OFFSET`], added in `f32`), because that is what BDS
 //! sends; comparing them bit for bit compares the feet too.
 
-use crate::physics::{self, Body, Controls};
+use crate::physics::{self, Body, Controls, Enchantments};
 use crate::world::World;
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
@@ -333,6 +333,17 @@ impl Enchantment {
             Self::SoulSpeed => "soul_speed",
             Self::SwiftSneak => "swift_sneak",
         }
+    }
+
+    /// The one of the loot table a command gives ([`Gear::loot_table`]), and its
+    /// level.
+    fn in_command(command: &str) -> Option<(Self, i16)> {
+        [Self::DepthStrider, Self::SoulSpeed, Self::SwiftSneak]
+            .into_iter()
+            .find_map(|which| {
+                let (_, level) = command.split_once(&format!("_{}_", which.name()))?;
+                Some((which, level.trim_end_matches('"').parse().ok()?))
+            })
     }
 
     /// Its numeric id in an item's NBT.
@@ -805,6 +816,35 @@ impl Scenario {
             .unwrap_or(0)
     }
 
+    /// The enchantments worn at input `tick`: the start's, and those the events
+    /// before it put on or take off.
+    pub fn enchantments(&self, tick: u32) -> Enchantments {
+        let mut worn: BTreeMap<GearSlot, (Enchantment, i16)> = self
+            .start
+            .gear
+            .iter()
+            .filter_map(|gear| Some((gear.slot, gear.enchantment?)))
+            .collect();
+        let events = self.events.iter().filter(|event| event.after < tick);
+        for command in events.filter_map(|event| event.command.as_deref()) {
+            for slot in GearSlot::ALL {
+                if command.contains(&format!(" slot.armor.{} ", slot.command_name())) {
+                    worn.remove(&slot);
+                    worn.extend(Enchantment::in_command(command).map(|worn| (slot, worn)));
+                }
+            }
+        }
+        let level = |which| {
+            let level = worn.values().find(|(worn, _)| *worn == which);
+            level.map_or(0, |(_, level)| u8::try_from(*level).unwrap_or(0))
+        };
+        Enchantments {
+            depth_strider: level(Enchantment::DepthStrider),
+            soul_speed: level(Enchantment::SoulSpeed),
+            swift_sneak: level(Enchantment::SwiftSneak),
+        }
+    }
+
     /// The body at the start, at rest and on the ground: BDS's `/tp` leaves
     /// its copy on the ground (the teleport's `MovePlayer` says so too), even
     /// in the air, until the first move.
@@ -814,10 +854,11 @@ impl Scenario {
         body.jump_boost = self.effect_level(Effect::JumpBoost);
         body.slow_falling = self.effect_level(Effect::SlowFalling) > 0;
         body.levitation = self.effect_level(Effect::Levitation);
-        body.set_walk_speed(physics::walk_speed(
-            self.effect_level(Effect::Speed),
-            self.effect_level(Effect::Slowness),
-        ));
+        body.weaving = self.effect_level(Effect::Weaving) > 0;
+        body.speed = self.effect_level(Effect::Speed);
+        body.slowness = self.effect_level(Effect::Slowness);
+        body.enchantments = self.enchantments(0);
+        body.follow_speed();
         body
     }
 }
@@ -1142,6 +1183,7 @@ pub fn simulate(scenario: &Scenario) -> Result<ScenarioTrace> {
         if input.glide && !body.on_ground && !body.gliding && !body.in_water {
             body.gliding = true;
         }
+        body.enchantments = scenario.enchantments(tick);
         let changes = physics::step(&mut body, &input.controls, &world);
         if changes.frozen {
             bail!("tick {tick}: the scenario world is not loaded around the player");

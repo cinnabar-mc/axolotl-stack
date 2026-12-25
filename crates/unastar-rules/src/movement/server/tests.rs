@@ -1,5 +1,7 @@
 use super::super::tests::Dice;
-use super::attack::{Case, Field, Goal, STONE, cases, in_parallel, liquid, size, solid, step_in};
+use super::attack::{
+    BARE, Case, Field, Goal, STONE, cases, in_parallel, liquid, size, solid, step_in,
+};
 use super::*;
 use crate::movement::pace::{self, Pace};
 use crate::movement::{Block, pitch_in_range, step, yaw_in_range};
@@ -42,9 +44,7 @@ fn agreeing(motion: &Motion, controls: Controls, field: &Field) -> Input {
 }
 
 const GEAR: MovementGear = MovementGear {
-    depth_strider: false,
-    soul_speed: false,
-    swift_sneak: false,
+    enchantments: BARE,
     leather_boots: false,
 };
 
@@ -252,14 +252,6 @@ fn a_hit_cannot_be_turned_around_by_what_is_said_of_the_velocity() {
 /// A place for each trust, what brings it about, and the farthest an honest
 /// client there gets in one input.
 fn trusts() -> Vec<(&'static str, Trust, Field, Situation, Controls, f32)> {
-    let sneak = Controls {
-        sneak: true,
-        ..walk()
-    };
-    let sprint = Controls {
-        sprint: true,
-        ..walk()
-    };
     vec![
         (
             "powder snow",
@@ -287,46 +279,6 @@ fn trusts() -> Vec<(&'static str, Trust, Field, Situation, Controls, f32)> {
             Situation::default(),
             walk(),
             0.3,
-        ),
-        (
-            "swift sneak",
-            Trust::Gear,
-            FLOOR,
-            wearing(MovementGear {
-                swift_sneak: true,
-                ..GEAR
-            }),
-            sneak,
-            0.3,
-        ),
-        (
-            "depth strider",
-            Trust::Gear,
-            Field(|[_, y, _]| match y {
-                ..0 => STONE,
-                0..9 => liquid(LiquidKind::Water, 0, BlockKind::Plain),
-                _ => Block::AIR,
-            }),
-            wearing(MovementGear {
-                depth_strider: true,
-                ..GEAR
-            }),
-            walk(),
-            0.4,
-        ),
-        (
-            "soul speed",
-            Trust::Gear,
-            Field(|[_, y, _]| match y {
-                ..0 => solid(BlockKind::SoulSoil, 0.6),
-                _ => Block::AIR,
-            }),
-            wearing(MovementGear {
-                soul_speed: true,
-                ..GEAR
-            }),
-            sprint,
-            0.5,
         ),
         (
             "crawling",
@@ -867,10 +819,10 @@ fn the_copy_says_what_a_fall_is_counted_by() {
     let (speed, moved) = came[came.len() - 1];
     assert!(speed < -0.5 && moved > -0.5, "{came:?}");
     // A hit where it is trusted, not shown and shown ten inputs later, or never.
-    let soul = Field(|[_, y, _]| under_soul(y));
-    let fast = wearing(MovementGear {
-        soul_speed: true,
-        ..GEAR
+    let falls = Field(|[x, y, _]| match (x, y) {
+        (_, ..0) => STONE,
+        (1, _) => liquid(LiquidKind::Water, 8, BlockKind::Plain),
+        _ => Block::AIR,
     });
     for shows in [true, false] {
         let mut motion = at_rest([0.5, 0.0, 0.5]);
@@ -881,7 +833,7 @@ fn the_copy_says_what_a_fall_is_counted_by() {
             if shows && input == 10 {
                 client.velocity = [0.0, 0.4, 0.0];
             }
-            step(&mut client, &still, &soul);
+            step(&mut client, &still, &falls);
             let says = Input {
                 feet: client.feet,
                 velocity: client.velocity,
@@ -891,20 +843,11 @@ fn the_copy_says_what_a_fall_is_counted_by() {
                     ..Flags::default()
                 },
             };
-            if motion.input(&says, &soul, &fast).late_push {
+            if motion.input(&says, &falls, &Situation::default()).late_push {
                 late.push(input);
             }
         }
         assert_eq!(late, [if shows { 10 } else { 20 }]);
-    }
-}
-
-/// Soul soil under y 0.
-fn under_soul(y: i32) -> Block {
-    if y < 0 {
-        solid(BlockKind::SoulSoil, 0.6)
-    } else {
-        Block::AIR
     }
 }
 
@@ -980,9 +923,9 @@ fn the_cold_slows_a_walk_and_hides_no_late_potion() {
     for input in 0..=10 {
         effects.cold = input as f32 / 10.0;
         effects.speed = u8::from(input >= 5);
-        motion.follow_effects(&effects);
+        motion.follow(&effects, &GEAR);
     }
-    assert!((motion.body.walk_speed - 0.05 * 1.2).abs() < 1.0e-6);
+    assert!((motion.body.walk_speed() - 0.05 * 1.2).abs() < 1.0e-6);
     let (late, left) = motion.late_effects.expect("the walk without the potion");
     assert_eq!((late.speed, late.cold, left), (0, 1.0, LATE - 5));
 }
@@ -1097,6 +1040,7 @@ fn a_way_goes_up_steps_and_around_corners() {
 /// tells it `delay` inputs late.
 struct Client {
     body: Body,
+    gear: MovementGear,
     delay: usize,
     /// The input a hit reaches it in, and its velocity.
     hits: Vec<(usize, [f32; 3])>,
@@ -1112,10 +1056,6 @@ enum Odd {
     Eating,
     /// At most 6 food: the sprint key does nothing.
     Hungry,
-    DepthStrider,
-    SwiftSneak,
-    SoulSpeed,
-    LeatherBoots,
 }
 
 impl Client {
@@ -1125,11 +1065,7 @@ impl Client {
             self.body.velocity = *velocity;
         }
         if let Some((_, effects)) = self.effects.iter().find(|(at, _)| *at == now) {
-            self.body.jump_boost = effects.jump_boost;
-            self.body.levitation = effects.levitation;
-            self.body.slow_falling = effects.slow_falling;
-            self.body
-                .set_walk_speed(walk_speed(effects.speed, effects.slowness));
+            effects.act_on(&mut self.body);
         }
         let mut pressed = controls;
         if matches!(odd, Odd::Eating) {
@@ -1139,13 +1075,7 @@ impl Client {
         if matches!(odd, Odd::Eating | Odd::Hungry) {
             pressed.sprint = false;
         }
-        let gear = MovementGear {
-            depth_strider: odd == Odd::DepthStrider,
-            soul_speed: odd == Odd::SoulSpeed,
-            swift_sneak: odd == Odd::SwiftSneak,
-            leather_boots: odd == Odd::LeatherBoots,
-        };
-        let changes = step_in(&gear, &mut self.body, &pressed, field);
+        let changes = step_in(&self.gear, &mut self.body, &pressed, field);
         Input {
             feet: self.body.feet,
             velocity: self.body.velocity,
@@ -1176,11 +1106,18 @@ fn corrections(case: &Case, odd: Odd, delay: usize, hit: bool, dice: &mut Dice) 
     let mut motion = at_rest(case.start);
     let mut client = Client {
         body: motion.body,
+        gear: case.situation.gear,
         delay,
         hits: Vec::new(),
         effects: Vec::new(),
     };
+    case.situation.effects.act_on(&mut client.body);
     let mut situation = case.situation;
+    let sneaks = if situation.gear.enchantments.swift_sneak > 0 {
+        2
+    } else {
+        8
+    };
     let mut controls = walk();
     let mut pressed = Vec::new();
     // Corrections on their way: the input they reach the client in, the one
@@ -1193,7 +1130,7 @@ fn corrections(case: &Case, odd: Odd, delay: usize, hit: bool, dice: &mut Dice) 
                 strafe: dice.pick(&[0.0, 0.0, 1.0]),
                 yaw: dice.roll(8) as f32 * 45.0,
                 jump: dice.roll(3) == 0,
-                sneak: odd == Odd::SwiftSneak || dice.roll(8) == 0,
+                sneak: dice.roll(sneaks) == 0,
                 sprint: dice.roll(2) == 0,
                 ..Default::default()
             };
@@ -1212,7 +1149,7 @@ fn corrections(case: &Case, odd: Odd, delay: usize, hit: bool, dice: &mut Dice) 
             situation.effects = MovementEffects {
                 speed: dice.pick(&[0, 0, 1, 2]),
                 slowness: dice.pick(&[0, 0, 1]),
-                ..MovementEffects::default()
+                ..case.situation.effects
             };
             client.effects.push((now + client.delay, situation.effects));
         }
@@ -1243,20 +1180,12 @@ fn corrections(case: &Case, odd: Odd, delay: usize, hit: bool, dice: &mut Dice) 
 /// what is odd about them, how late they hear of hits and effects, and whether
 /// they are hit.
 fn honest_table(runs: u32) -> Vec<(String, u32)> {
-    let odds = |name: &str| match name {
-        n if n.contains("swift sneak") => vec![Odd::SwiftSneak],
-        n if n.contains("depth strider") => vec![Odd::DepthStrider],
-        n if n.contains("soul speed") => vec![Odd::SoulSpeed],
-        n if n.contains("leather boots") => vec![Odd::LeatherBoots],
-        n if n.contains("trident") || n.contains("everything") => vec![Odd::Nothing],
-        _ => vec![Odd::Nothing, Odd::Eating, Odd::Hungry],
-    };
     let mut work = Vec::new();
     for case in cases()
         .into_iter()
         .filter(|case| case.goals.contains(&Goal::Far))
     {
-        for odd in odds(case.name) {
+        for odd in [Odd::Nothing, Odd::Eating, Odd::Hungry] {
             for (delay, hit) in [(0, false), (0, true), (4, false), (4, true)] {
                 work.push((case, odd, delay, hit));
             }
@@ -1273,7 +1202,7 @@ fn honest_table(runs: u32) -> Vec<(String, u32)> {
 }
 
 /// A client that hears of hits and effects at once and does what the copy
-/// simulates, or wears what it is trusted for, is never corrected.
+/// simulates is never corrected, whatever it wears.
 #[test]
 fn honest_clients_that_hear_in_time_are_never_corrected() {
     for (name, corrections) in honest_table(3) {

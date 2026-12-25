@@ -6,7 +6,7 @@
 
 use super::super::tests::Dice;
 use super::*;
-use crate::movement::{Block, LiquidKind, LiquidState, look_vector, move_relative, step};
+use crate::movement::{Block, LiquidKind, LiquidState, look_vector, step};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -30,6 +30,11 @@ pub const fn liquid(kind: LiquidKind, depth: u8, block: BlockKind) -> Block {
         kind: block,
         liquid: Some(LiquidState { kind, depth }),
     }
+}
+
+/// Whether water is in or around `area`.
+fn water_near(terrain: &impl Terrain, area: &Aabb) -> bool {
+    !every_block(area, 0, |pos| !terrain.block(pos).water())
 }
 
 /// The collision box of a block of the field, from its corner: the families
@@ -71,70 +76,22 @@ impl Terrain for Field {
     }
 }
 
-/// An input of a vanilla client that wears `gear`, enchanted to the highest level:
-/// the simulation's, with what the gear adds as Java has it (no BDS run has
-/// measured it). Depth strider III walks and drags in water as on land, swift
-/// sneak III keeps 0.75 of a walk where sneaking keeps 0.3, and leather boots stand
-/// on powder snow and climb in it with the jump key.
+/// An input of a vanilla client that wears `gear`: the simulation's, but that leather
+/// boots stand on powder snow and climb in it with the jump key, as Java has it (no
+/// BDS run has measured it).
 pub fn step_in(gear: &MovementGear, body: &mut Body, pressed: &Controls, field: &Field) -> Changes {
-    let was = *body;
-    let mut plain = was;
-    let changes = step(&mut plain, pressed, field);
-    if *gear == MovementGear::default() {
-        *body = plain;
-        return changes;
+    body.enchantments = gear.enchantments;
+    if !gear.leather_boots {
+        return step(body, pressed, field);
     }
-    if gear.leather_boots {
-        let feet = body.feet[1];
-        let changes = step(
-            body,
-            pressed,
-            &Booted {
-                terrain: field,
-                feet,
-            },
-        );
-        if pressed.jump && snow_at(field, body.feet) {
-            body.velocity[1] = (CLIMB_SPEED - GRAVITY) * VERTICAL_DRAG;
-        }
-        return changes;
-    }
-    let speed = if plain.sprinting {
-        was.sprint_speed()
-    } else {
-        was.walk_speed
+    let feet = body.feet[1];
+    let booted = Booted {
+        terrain: field,
+        feet,
     };
-    let mut more = 0.0;
-    if gear.swift_sneak && pressed.sneak && was.on_ground {
-        more += 0.45 * speed;
-    }
-    let soul = |kind| matches!(kind, BlockKind::SoulSand | BlockKind::SoulSoil);
-    if gear.soul_speed && was.on_ground && soul(friction_block(&was, field).kind) {
-        let own = match friction_block(&was, field).kind {
-            BlockKind::SoulSand => SOUL_SAND_ACCELERATION.powi(-3),
-            _ => 1.0,
-        };
-        more += (SOUL_SPEED - own) * speed;
-    }
-    if gear.depth_strider && plain.in_water {
-        more += speed - WATER_SPEED;
-    }
-    // Along the keys, as the walk itself.
-    let mut pushed = Body {
-        velocity: [0.0; 3],
-        sneak_slowed: false,
-        ..was
-    };
-    move_relative(&mut pushed, pressed, more);
-    body.velocity[0] += pushed.velocity[0];
-    body.velocity[2] += pushed.velocity[2];
-    let changes = step(body, pressed, field);
-    if gear.depth_strider && body.in_water {
-        // The land's drag on what was the water's.
-        let drag = if plain.sprinting { 0.9 } else { 0.8 };
-        for axis in [0, 2] {
-            body.velocity[axis] *= BASE_GROUND_FRICTION / drag;
-        }
+    let changes = step(body, pressed, &booted);
+    if pressed.jump && snow_at(field, body.feet) {
+        body.velocity[1] = (CLIMB_SPEED - GRAVITY) * VERTICAL_DRAG;
     }
     changes
 }
@@ -799,15 +756,35 @@ const PLAIN: Situation = Situation {
         speed: 0,
         slowness: 0,
         levitation: 0,
+        weaving: false,
         cold: 0.0,
     },
     gear: MovementGear {
-        depth_strider: false,
-        soul_speed: false,
-        swift_sneak: false,
+        enchantments: BARE,
         leather_boots: false,
     },
 };
+
+pub const BARE: Enchantments = Enchantments {
+    depth_strider: 0,
+    soul_speed: 0,
+    swift_sneak: 0,
+};
+
+/// Every enchantment that changes how a player moves, at its highest level. (Boots
+/// have one at most, but a glitch could give two.)
+const ENCHANTED: Enchantments = Enchantments {
+    depth_strider: 3,
+    soul_speed: 3,
+    swift_sneak: 3,
+};
+
+const fn enchanted(enchantments: Enchantments) -> Situation {
+    wearing(MovementGear {
+        enchantments,
+        leather_boots: false,
+    })
+}
 
 const fn wearing(gear: MovementGear) -> Situation {
     Situation { gear, ..PLAIN }
@@ -821,11 +798,9 @@ const WATER: Block = liquid(LiquidKind::Water, 0, BlockKind::Plain);
 const FALLS: Block = liquid(LiquidKind::Water, 8, BlockKind::Plain);
 const SNOW: Block = solid(BlockKind::PowderSnow, 0.6);
 
-/// Everything a player can wear at once, but that boots have one enchantment.
+/// Everything a player can wear at once.
 const WORN: MovementGear = MovementGear {
-    depth_strider: true,
-    soul_speed: true,
-    swift_sneak: true,
+    enchantments: ENCHANTED,
     leather_boots: true,
 };
 
@@ -1007,6 +982,22 @@ pub fn cases() -> Vec<Case> {
             }),
         ),
         case(
+            "in cobwebs under weaving",
+            |[_, y, _]| match y {
+                ..0 => STONE,
+                0..40 => solid(BlockKind::Cobweb, 0.6),
+                _ => Block::AIR,
+            },
+            [0.5, 20.0, 0.5],
+            Situation {
+                effects: MovementEffects {
+                    weaving: true,
+                    ..PLAIN.effects
+                },
+                ..PLAIN
+            },
+        ),
+        case(
             "in a crawl tunnel",
             |[_, y, _]| match y {
                 0 => Block::AIR,
@@ -1029,9 +1020,9 @@ pub fn cases() -> Vec<Case> {
             "swift sneak on stone",
             |[_, y, _]| under(STONE, y),
             ground,
-            wearing(MovementGear {
-                swift_sneak: true,
-                ..gear
+            enchanted(Enchantments {
+                swift_sneak: 3,
+                ..BARE
             }),
         ),
         case(
@@ -1042,9 +1033,9 @@ pub fn cases() -> Vec<Case> {
                 _ => Block::AIR,
             },
             [0.5, 20.0, 0.5],
-            wearing(MovementGear {
-                depth_strider: true,
-                ..gear
+            enchanted(Enchantments {
+                depth_strider: 3,
+                ..BARE
             }),
         ),
         case(
@@ -1055,27 +1046,27 @@ pub fn cases() -> Vec<Case> {
                 _ => Block::AIR,
             },
             ground,
-            wearing(MovementGear {
-                depth_strider: true,
-                ..gear
+            enchanted(Enchantments {
+                depth_strider: 3,
+                ..BARE
             }),
         ),
         case(
             "soul speed on soul sand",
             |[_, y, _]| under(solid(BlockKind::SoulSand, 0.6), y),
             [0.5, -0.125, 0.5],
-            wearing(MovementGear {
-                soul_speed: true,
-                ..gear
+            enchanted(Enchantments {
+                soul_speed: 3,
+                ..BARE
             }),
         ),
         case(
             "soul speed on soul soil",
             |[_, y, _]| under(solid(BlockKind::SoulSoil, 0.6), y),
             ground,
-            wearing(MovementGear {
-                soul_speed: true,
-                ..gear
+            enchanted(Enchantments {
+                soul_speed: 3,
+                ..BARE
             }),
         ),
         Case {
@@ -1157,9 +1148,7 @@ pub fn cases() -> Vec<Case> {
                 Situation {
                     elytra: Elytra::Fit,
                     gear: MovementGear {
-                        depth_strider: true,
-                        soul_speed: true,
-                        swift_sneak: true,
+                        enchantments: ENCHANTED,
                         leather_boots: false,
                     },
                     ..PLAIN
@@ -1415,8 +1404,12 @@ pub fn search_all(effort: Effort, wanted: impl Fn(&Case) -> bool) -> Vec<Row> {
             },
             ..case
         };
-        // How best to walk against hits takes a longer search.
-        let more = if goal == Goal::Against { 3 } else { 1 };
+        // How best to walk against hits, or to swim up beside a fall, takes a longer
+        // search.
+        let more = match goal {
+            Goal::Against | Goal::Slow => 3,
+            _ => 1,
+        };
         let knows = Effort {
             kept: effort.kept * more,
             tried: effort.tried * more,
@@ -1497,7 +1490,7 @@ fn no_hostile_sequence_beats_the_judgement() {
         tried: 12,
     };
     let rows = search_all(effort, |_| true);
-    assert!(rows.len() >= 80);
+    assert!(rows.len() >= 82);
     for row in rows {
         let a_second = |found: &Found| found.distance / 20.0;
         let (honest, judged) = (a_second(&row.honest), a_second(&row.judged));
