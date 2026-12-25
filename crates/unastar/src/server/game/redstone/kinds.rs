@@ -61,6 +61,11 @@ pub(crate) enum Consumer {
         activator: bool,
         powered: bool,
     },
+    /// Shelves: `powered_bit` follows the power, and powered ones join
+    /// (`crate::server::game::utility`).
+    Shelf {
+        powered: bool,
+    },
     /// TNT and note blocks: act on a rising edge only.
     Tnt,
     NoteBlock,
@@ -446,6 +451,11 @@ fn classify(entry: &BlockEntry, state: u32) -> Kind {
         }
         _ => {}
     }
+    if crate::server::game::utility::is_shelf(id) {
+        return Kind::Consumer(Consumer::Shelf {
+            powered: byte(entry, state, "powered_bit") == Some(true),
+        });
+    }
     if id.ends_with("_button") {
         let attached = int(entry, state, "facing_direction")
             .and_then(facing_ordinal)
@@ -540,7 +550,12 @@ fn analog(entry: &BlockEntry, state: u32) -> Analog {
         | "minecraft:command_block"
         | "minecraft:repeating_command_block"
         | "minecraft:chain_command_block" => Analog::Container,
-        _ if id.ends_with("shulker_box") || id.ends_with("copper_chest") => Analog::Container,
+        _ if id.ends_with("shulker_box")
+            || id.ends_with("copper_chest")
+            || crate::server::game::utility::is_shelf(id) =>
+        {
+            Analog::Container
+        }
         "minecraft:detector_rail" if byte(entry, state, "rail_data_bit") == Some(true) => {
             Analog::Container
         }

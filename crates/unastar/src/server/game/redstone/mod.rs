@@ -91,6 +91,9 @@ pub(crate) trait Circuit: BlockSource {
     fn operator_block(&mut self, _pos: IVec3, _powered: bool) {}
     /// The `triggered_bit` of the block at `pos` was set.
     fn triggered(&mut self, _pos: IVec3) {}
+    /// The shelf at `pos` was powered (its `powered_bit` was just written), or is
+    /// about to lose its power.
+    fn shelf(&mut self, _pos: IVec3, _powered: bool) {}
     /// Break the block at `pos` as a piston does: its drops fall and it
     /// becomes air (a circuit change, block updates a tick later).
     fn break_block(&mut self, pos: IVec3);
@@ -904,6 +907,24 @@ impl Redstone {
                     if powered != was_on {
                         let next = with_byte(registry, state, "rail_data_bit", powered);
                         self.write(world, table, pos, next);
+                    }
+                }
+                Consumer::Shelf {
+                    powered: was_powered,
+                } => {
+                    if powered != was_powered {
+                        if !powered {
+                            world.shelf(pos, false);
+                        }
+                        let mut next = with_byte(registry, state, "powered_bit", powered);
+                        if !powered {
+                            // Joined with nothing any more.
+                            next = with(registry, next, "powered_shelf_type", StateValue::Int(0));
+                        }
+                        self.write(world, table, pos, next);
+                        if powered {
+                            world.shelf(pos, true);
+                        }
                     }
                 }
                 Consumer::NoteBlock => {

@@ -94,6 +94,15 @@ impl Circuit for Live<'_> {
         crate::server::game::utility::ring_powered_bell(self.0, pos);
     }
 
+    fn shelf(&mut self, pos: IVec3, powered: bool) {
+        use crate::server::game::utility::{shelf_powered, shelf_unpowered};
+        if powered {
+            shelf_powered(self.0, pos);
+        } else {
+            shelf_unpowered(self.0, pos);
+        }
+    }
+
     fn operator_block(&mut self, pos: IVec3, powered: bool) {
         crate::server::game::operator_blocks::powered(self.0, pos, powered);
     }
