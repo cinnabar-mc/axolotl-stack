@@ -657,8 +657,8 @@ fn a_working_village_makes_one_golem() {
     assert_eq!(count_of(&mut a, GOLEM), 1);
 }
 
-/// Two villagers have as many children as there are free beds and bread for, a few
-/// hundred ticks apart, and each child costs both three loaves: as many as on BDS
+/// Two villagers have as many children as there are free beds and bread for, no sooner
+/// one after the other than on BDS, and each child costs both three loaves: as many as on BDS
 /// 1.26.51 with the same beds and bread, in every session.
 #[test]
 fn villagers_have_the_children_they_have_on_bds() {
@@ -694,10 +694,21 @@ fn villagers_have_the_children_they_have_on_bds() {
             look(&mut a, mob);
         }
         let children = sessions[0].children.len();
-        if children > 0 {
-            wait(&mut a, 6000, "the children", |a| {
-                count_of(a, VILLAGER) == 2 + children
+        let mut births = Vec::new();
+        for born in 1..=children {
+            wait(&mut a, 6000, "a child", |a| {
+                count_of(a, VILLAGER) == 2 + born
             });
+            births.push(a.world().resource::<TickCounter>().current);
+        }
+        // Never sooner than BDS's, whose birth was seen up to 10 ticks late: a breeder
+        // here is no faster. The bread came at 100.
+        let gaps = |times: &[u64]| times.windows(2).map(|two| two[1] - two[0]).min();
+        let seen = sessions
+            .iter()
+            .filter_map(|session| gaps(&[&[100][..], session.children.as_slice()].concat()));
+        if let (Some(ours), Some(least)) = (gaps(&births), seen.min()) {
+            assert!(ours + 10 >= least, "{scene}: {ours} after {least}");
         }
         // There is no bed for another one.
         a.ticks(1500);
