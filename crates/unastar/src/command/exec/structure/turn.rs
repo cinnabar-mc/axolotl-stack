@@ -380,10 +380,11 @@ mod tests {
             // Java turns a stair's corner by a rule of its own; here the
             // blocks around it decide it again.
             "minecraft:corner" => true,
-            // A hanging sign on one chain keeps its sixteenth of a turn.
-            "facing_direction" => {
-                entry.state_value(state, "attached_bit") == Some(StateValue::Byte(1))
-            }
+            // A hanging sign between two sides: the mapping has it face north.
+            "facing_direction" => matches!(
+                entry.state_value(state, "ground_sign_direction"),
+                Some(StateValue::Int(sixteenth)) if sixteenth % 4 != 0
+            ),
             // Java has caps Bedrock has no number for.
             "huge_mushroom_bits" | "coral_fan_direction" => true,
             "open_bit" => id == "minecraft:lever",
