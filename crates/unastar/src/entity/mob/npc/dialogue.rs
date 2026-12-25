@@ -36,12 +36,11 @@ use jolyne::valentine::types::{
     EnumsNpcRequestPacketPayloadRequestType as Request,
 };
 use jolyne::valentine::{InteractPacket, McpePacket, NpcDialoguePacket, NpcRequestPacket};
-use unastar_data::commands::CommandPermission;
 
 use super::actions::{CommandLine, MAX_ACTIONS_BYTES, NpcActions, Trigger};
 use super::scenes::{DialogueScenes, Scene};
 use super::{Npc, NpcConfig, edit};
-use crate::command::context::{Dimension, SourceKind};
+use crate::command::context::SourceKind;
 use crate::command::exec::Kicked;
 use crate::command::{CommandSource, Operator};
 use crate::entity::components::{GameMode, Health, PlayerSession, Position, Rotation, RuntimeId};
@@ -419,19 +418,14 @@ fn close_screen(world: &World, player: Entity, npc: Entity) {
 /// level operators run commands at and no player's rights behind it.
 fn source(world: &World, npc: Entity) -> CommandSource {
     let rotation = world.get::<Rotation>(npc).copied().unwrap_or_default();
+    let position = world.get::<Position>(npc).map_or(DVec3::ZERO, |at| at.0);
+    let name = world
+        .get::<Npc>(npc)
+        .map_or_else(String::new, |npc| npc.name.clone());
     CommandSource {
-        kind: SourceKind::Actor(npc),
-        permission: CommandPermission::GameDirectors,
-        authority: None,
-        position: world.get::<Position>(npc).map_or(DVec3::ZERO, |at| at.0),
         yaw: rotation.yaw,
         pitch: rotation.pitch,
-        name: world
-            .get::<Npc>(npc)
-            .map_or_else(String::new, |npc| npc.name.clone()),
-        anchor: 0.0,
-        dimension: Dimension::Overworld,
-        depth: 0,
+        ..CommandSource::stored_command(SourceKind::Actor(npc), position, name)
     }
 }
 

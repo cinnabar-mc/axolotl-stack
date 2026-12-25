@@ -561,7 +561,7 @@ pub(crate) fn block_at(world: &World, position: (i32, i32, i32)) -> Option<u32> 
 
 /// Reach is measured from server-tracked position to the target block's box.
 /// Missing/non-finite player state and spectators fail closed.
-fn can_interact(world: &World, entity: Entity, position: (i32, i32, i32)) -> bool {
+pub(super) fn can_interact(world: &World, entity: Entity, position: (i32, i32, i32)) -> bool {
     use crate::entity::components::{GameMode, Position};
     let Some(mode) = world.get::<GameMode>(entity) else {
         return false;
@@ -592,6 +592,7 @@ fn can_mine(world: &World, player: Entity, position: (i32, i32, i32)) -> bool {
     can_interact(world, player, position)
         && may(world, player, Ability::Mine)
         && adventure::may_break(world, player, position)
+        && super::operator_blocks::may_break(world, player, position.into())
 }
 
 /// Ends the break a player is at, for it and everyone who sees the crack.
@@ -1068,7 +1069,8 @@ fn apply_break_block(world: &mut World, breaking_player: Entity, x: i32, y: i32,
     world.write_message(BlockBroadcastEvent {
         chunk_entity,
         block_pos: IVec3::new(x, y, z),
-        new_block: left,
+        layer: 0,
+        flags: BlockBroadcastEvent::FLAGS,
     });
     // The water is the block now: without this viewers keep it in the liquid
     // layer too, and see it there once the block's water is gone.
@@ -1470,6 +1472,7 @@ fn interact_with_block(
     let held_id = held.as_ref().map(|stack| stack.item_id().to_owned());
     super::signs::used(world, entity, clicked, held_id.as_deref())
         .or_else(|| super::flower_pots::used(world, entity, clicked, face))
+        .or_else(|| super::operator_blocks::used(world, entity, clicked))
         .or_else(|| super::block_use::used(world, entity, clicked))
         .or_else(|| super::utility::used(world, entity, clicked, face))
         .or_else(|| crate::entity::mob::interaction::leash::use_fence(world, entity, clicked))
@@ -1537,6 +1540,9 @@ fn placement_upper(
     let (held_state, _, _) = held_block(world, entity)?;
     let held = registry.get_by_runtime_id(held_state)?;
     let placed = registry.get_by_runtime_id(state)?;
+    if !super::operator_blocks::may_place(world, entity, placed) {
+        return None;
+    }
     let pos = IVec3::new(position.0, position.1, position.2);
     let current_state = block_at(world, position)?;
     let current = registry.get_by_runtime_id(current_state)?;
@@ -1587,14 +1593,7 @@ pub(crate) fn set_block(world: &mut World, pos: IVec3, block_runtime_id: u32, pl
 /// block brings into a dry place is sent: the client cannot know of it.
 pub(crate) fn set_block_by_command(world: &mut World, pos: IVec3, block_runtime_id: u32) {
     let block_runtime_id = super::liquids::soaked_state(world, pos, block_runtime_id);
-    let was_dry = world
-        .get_resource::<super::types::BlockRegistryResource>()
-        .is_some_and(|registry| {
-            [block_at(world, (pos.x, pos.y, pos.z)), layer_at(world, pos)]
-                .into_iter()
-                .flatten()
-                .all(|state| registry.0.liquid_state(state).is_none())
-        });
+    let was_dry = is_dry(world, pos);
     let Some(stored) = store_block(world, pos, block_runtime_id, true) else {
         return;
     };
@@ -1604,6 +1603,55 @@ pub(crate) fn set_block_by_command(world: &mut World, pos: IVec3, block_runtime_
     };
     send_block(world, &block_layer, pos, false);
     super::block_update::world_changed(world, pos, true);
+}
+
+/// Whether neither the block nor the liquid layer at `pos` holds a liquid.
+fn is_dry(world: &World, pos: IVec3) -> bool {
+    world
+        .get_resource::<super::types::BlockRegistryResource>()
+        .is_some_and(|registry| {
+            [block_at(world, (pos.x, pos.y, pos.z)), layer_at(world, pos)]
+                .into_iter()
+                .flatten()
+                .all(|state| registry.0.liquid_state(state).is_none())
+        })
+}
+
+/// Write one of the many blocks a command changes (`/fill`, `/clone`,
+/// `/structure load`), without block updates: the viewers are told once, with
+/// the tick's batched block updates and the `flags` BDS 1.26.51 sends there
+/// (the command capture's `UpdateSubChunkBlocks`). The liquid layer is sent
+/// only where the block brought water into a dry place, as
+/// [`set_block_by_command`] does.
+pub(crate) fn write_block_by_command(
+    world: &mut World,
+    pos: IVec3,
+    block_runtime_id: u32,
+    flags: u32,
+) {
+    let was_dry = is_dry(world, pos);
+    let stored = store_block_flagged(world, pos, block_runtime_id, true, flags);
+    if stored.is_some_and(|stored| stored.layer.is_some()) && was_dry {
+        queue_update(world, pos, 1, flags);
+    }
+}
+
+/// Send what `layer` (0: the block, 1: the liquid) at `pos` holds with the
+/// tick's batched block updates, without writing it.
+pub(crate) fn queue_update(world: &mut World, pos: IVec3, layer: u8, flags: u32) {
+    let (cx, cz) = world_to_chunk_coords(pos.x, pos.z);
+    let Some(chunk_entity) = world
+        .get_resource::<ChunkManager>()
+        .and_then(|chunks| chunks.get_by_coords(cx, cz))
+    else {
+        return;
+    };
+    world.write_message(BlockBroadcastEvent {
+        chunk_entity,
+        block_pos: pos,
+        layer,
+        flags,
+    });
 }
 
 /// [`set_block`] without block updates: store the block, broadcast it and
@@ -1675,6 +1723,23 @@ pub(crate) fn store_block(
     block_runtime_id: u32,
     outside: bool,
 ) -> Option<Stored> {
+    store_block_flagged(
+        world,
+        pos,
+        block_runtime_id,
+        outside,
+        BlockBroadcastEvent::FLAGS,
+    )
+}
+
+/// [`store_block`] that is sent with the `UpdateBlock` `flags`.
+fn store_block_flagged(
+    world: &mut World,
+    pos: IVec3,
+    block_runtime_id: u32,
+    outside: bool,
+    flags: u32,
+) -> Option<Stored> {
     let (x, y, z) = (pos.x, pos.y, pos.z);
     let (cx, cz) = world_to_chunk_coords(x, z);
     let (local_x, local_y, local_z) = world_to_local_coords(x, y, z);
@@ -1741,7 +1806,8 @@ pub(crate) fn store_block(
     world.write_message(BlockBroadcastEvent {
         chunk_entity,
         block_pos: IVec3::new(x, y, z),
-        new_block: block,
+        layer: 0,
+        flags,
     });
 
     super::falling::schedule_gravity_checks(world, pos);
@@ -1940,6 +2006,14 @@ pub(crate) fn destroyed(world: &mut World, pos: IVec3, state: u32) {
 /// (BDS's order: `LevelEvent` 2001, `UpdateBlock`, `AddItemActor`). Ore gives
 /// its experience and an infested block its silverfish.
 pub(crate) fn destroy_block(world: &mut World, pos: IVec3) {
+    destroy_block_with(world, pos, |world| {
+        write_block(world, pos, *blocks::AIR, false);
+    });
+}
+
+/// [`destroy_block`] for a caller that sends the cleared block itself:
+/// `clear` writes the air.
+pub(crate) fn destroy_block_with(world: &mut World, pos: IVec3, clear: impl FnOnce(&mut World)) {
     let Some(original) = block_at(world, (pos.x, pos.y, pos.z)) else {
         return;
     };
@@ -1949,7 +2023,7 @@ pub(crate) fn destroy_block(world: &mut World, pos: IVec3) {
     break_particles(world, pos, original);
     let broken = super::containers::breaking(world, pos);
     let held = super::utility::breaking(world, pos);
-    write_block(world, pos, *blocks::AIR, false);
+    clear(world);
     if !super::containers::BrokenContainer::is_whole(broken.as_ref()) {
         super::block_drops::drop_block_items_as(world, pos, original, None, held.own.as_ref());
     }

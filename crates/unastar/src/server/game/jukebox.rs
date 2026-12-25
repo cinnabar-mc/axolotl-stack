@@ -399,6 +399,15 @@ pub fn tick_jukeboxes(world: &mut World) {
     }
 }
 
+/// The jukebox at `pos` was taken away with its record, or another one's actor
+/// was put there: what is known of it is read from the chunk again.
+pub(crate) fn forget(world: &mut World, pos: IVec3) {
+    if let Some(mut jukeboxes) = world.get_resource_mut::<Jukeboxes>() {
+        jukeboxes.live.remove(&pos);
+        jukeboxes.pending.remove(&pos.to_array());
+    }
+}
+
 /// Observer: a jukebox replaced by another block drops its disc, and its
 /// actor goes.
 pub fn drop_record_when_replaced(

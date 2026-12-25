@@ -19,7 +19,7 @@ use thiserror::Error;
 pub const MAX_BUTTONS: usize = 6;
 /// The most entries besides the buttons: one for opening, one for closing.
 const MAX_ENTRIES: usize = MAX_BUTTONS + 2;
-/// The longest JSON list taken, in bytes. Provisional: BDS's limit is not
+/// The longest JSON list taken from a client, in bytes. Provisional: BDS's limit is not
 /// measured. Everybody near the NPC gets the list as actor data.
 pub const MAX_ACTIONS_BYTES: usize = 32 * 1024;
 
@@ -148,7 +148,7 @@ impl FromStr for NpcActions {
     type Err = ActionsError;
 
     fn from_str(text: &str) -> Result<Self, ActionsError> {
-        if text.len() > MAX_ACTIONS_BYTES {
+        if text.len() > MAX_SAVED_BYTES {
             return Err(ActionsError::TooLong(text.len()));
         }
         if text.trim().is_empty() {

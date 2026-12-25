@@ -10,6 +10,9 @@
 //! changes happened; a position changed twice in a tick is sent once, with
 //! its last state.
 
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
+
 use bevy_ecs::prelude::*;
 use glam::IVec3;
 use jolyne::valentine::types::{
@@ -25,41 +28,48 @@ use crate::registry::block::{BlockId, LiquidKind};
 use crate::server::game::block_update::UpdateTarget;
 use crate::server::game::blocks;
 use crate::server::game::types::BlockRegistryResource;
-use crate::world::ecs::{ChunkManager, ChunkViewers};
+use crate::world::ecs::{BlockBroadcastEvent, ChunkManager, ChunkViewers};
 
 /// `UpdateBlock` flags BDS sends liquid changes with (neighbours | network).
-const FLAGS: u32 = 3;
+const FLAGS: u32 = BlockBroadcastEvent::FLAGS;
 
-/// One block change the engine made: the state stored in `layer` (0: the
-/// block, 1: the liquid layer) at `pos`.
+/// The `sync_message` id of a change that is not the end of a falling block or
+/// the like: none (all 2047 changes in the committed BDS 1.26.51 batches).
+const NO_ACTOR: u64 = u64::MAX;
+
+/// One block change: the state stored in `layer` (0: the block, 1: the liquid
+/// layer) at `pos`, and the `UpdateBlock` flags it is sent with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Change {
     pub pos: IVec3,
     pub layer: u32,
     pub state: u32,
+    pub flags: u32,
 }
 
 /// The changes the engine made this tick, in order.
 #[derive(Resource, Default)]
 struct Batch(Vec<Change>);
 
-/// The changes of one subchunk, in order, one per position and layer.
+/// The changes of one subchunk, in order, one per position, layer and flags.
 struct Subchunk {
     origin: IVec3,
     changes: Vec<Change>,
+    /// Where in `changes` a position, layer and flags are.
+    places: HashMap<(IVec3, u32, u32), usize>,
 }
 
 impl Subchunk {
     /// Record `change`: a position and layer already changed this tick keeps
-    /// its place and takes the new state.
+    /// its place and takes the new state. With other flags it is listed again
+    /// (`/clone` lists what it copied after what it wrote).
     fn record(&mut self, change: Change) {
-        match self
-            .changes
-            .iter_mut()
-            .find(|c| c.pos == change.pos && c.layer == change.layer)
-        {
-            Some(existing) => existing.state = change.state,
-            None => self.changes.push(change),
+        match self.places.entry((change.pos, change.layer, change.flags)) {
+            Entry::Occupied(place) => self.changes[*place.get()] = change,
+            Entry::Vacant(place) => {
+                place.insert(self.changes.len());
+                self.changes.push(change);
+            }
         }
     }
 
@@ -73,7 +83,7 @@ impl Subchunk {
             return McpePacket::from(UpdateBlockPacket {
                 block_position: position(only.pos),
                 block_runtime_id: to_wire(only.state),
-                flags: FLAGS,
+                flags: only.flags,
                 layer: only.layer,
             });
         }
@@ -84,8 +94,8 @@ impl Subchunk {
                 .map(|c| UpdateSubChunkNetworkBlockInfo {
                     pos: position(c.pos),
                     runtime_id: to_wire(c.state),
-                    update_flags: FLAGS,
-                    sync_message_entity_unique_id: 0,
+                    update_flags: c.flags,
+                    sync_message_entity_unique_id: NO_ACTOR,
                     sync_message_message: 0,
                 })
                 .collect()
@@ -128,12 +138,14 @@ impl UpdateTarget for Live<'_> {
             pos,
             layer: 0,
             state: stored.block,
+            flags: FLAGS,
         });
         if let Some(state) = stored.layer {
             batch.0.push(Change {
                 pos,
                 layer: 1,
                 state,
+                flags: FLAGS,
             });
         }
         crate::server::game::block_update::coral::changed(self.0, pos, false);
@@ -159,6 +171,7 @@ impl LiquidTarget for Live<'_> {
                     pos,
                     layer: 1,
                     state,
+                    flags: FLAGS,
                 });
         }
     }
@@ -413,6 +426,7 @@ pub(crate) fn batch_packets(
                 subchunks.push(Subchunk {
                     origin,
                     changes: Vec::new(),
+                    places: HashMap::new(),
                 });
                 subchunks.len() - 1
             }

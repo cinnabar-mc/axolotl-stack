@@ -22,6 +22,7 @@ use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use unastar_data::game_rules::{GameRuleDefault, GameRuleValue};
 
+use crate::entity::components::GameMode;
 use crate::entity::player_life::sleep::Tally;
 use crate::server::game::roster::SleepingPlayers;
 
@@ -308,6 +309,37 @@ impl GameRules {
         )
     }
 
+    /// The value of a rule without a typed field, by BDS's spelling. Cheap
+    /// enough for every tick, unlike [`Self::value`].
+    fn untyped(&self, name: &str) -> Option<GameRuleValue> {
+        let changed = self.other.iter().find(|(rule, _)| *rule == name);
+        changed.map(|(_, value)| *value).or_else(|| {
+            let rules = unastar_data::game_rules::vanilla();
+            Some(rules.iter().find(|rule| rule.name == name)?.value)
+        })
+    }
+
+    /// `commandBlocksEnabled`: whether stored commands run.
+    pub fn command_blocks_enabled(&self) -> bool {
+        self.untyped("commandBlocksEnabled") != Some(GameRuleValue::Bool(false))
+    }
+
+    /// `commandBlockOutput`: whether operators are told what command blocks
+    /// did.
+    pub fn command_block_output(&self) -> bool {
+        self.untyped("commandBlockOutput") != Some(GameRuleValue::Bool(false))
+    }
+
+    /// `maxCommandChainLength`: the most chain blocks run in a tick. Never
+    /// more than BDS's default, whatever the rule says.
+    pub fn max_command_chain_length(&self) -> u32 {
+        const DEFAULT: i32 = 65_535;
+        match self.untyped("maxCommandChainLength") {
+            Some(GameRuleValue::Int(length)) => length.clamp(0, DEFAULT) as u32,
+            _ => DEFAULT as u32,
+        }
+    }
+
     /// One gameplay rule as `GameRulesChanged` carries it.
     pub fn wire(&self, rule: GameRule) -> WireGameRule {
         self.wire_named(rule.name())
@@ -445,6 +477,8 @@ struct StartGameSnapshot {
     world_spawn: Option<glam::IVec3>,
     /// Who sleeps and who does not count for the night skip.
     sleepers: Tally,
+    /// The default game mode an operator chose since the start.
+    default_game_mode: Option<GameMode>,
 }
 
 impl StartGameWorldState {
@@ -474,6 +508,15 @@ impl StartGameWorldState {
         snapshot
             .sleepers
             .counts(online, snapshot.rules.players_sleeping_percentage)
+    }
+
+    pub fn set_default_game_mode(&self, mode: GameMode) {
+        self.0.lock().default_game_mode = Some(mode);
+    }
+
+    /// The default game mode an operator chose since the start, if one did.
+    pub fn default_game_mode(&self) -> Option<GameMode> {
+        self.0.lock().default_game_mode
     }
 
     pub fn set_level_tick(&self, tick: u64) {

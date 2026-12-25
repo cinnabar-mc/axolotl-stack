@@ -364,6 +364,13 @@ fn forget_reading(changed: On<BlockChanged>, mut readings: ResMut<Readings>) {
     readings.0.remove(&changed.event().block_pos);
 }
 
+/// Another actor was put at `pos`: its reading is taken again.
+pub(crate) fn forget(world: &mut World, pos: IVec3) {
+    if let Some(mut readings) = world.get_resource_mut::<Readings>() {
+        readings.0.remove(&pos);
+    }
+}
+
 /// What a comparator reads from the actor of the block at `pos`; `None` for a
 /// block without such a reading.
 pub(crate) fn comparator_signal(world: &mut World, pos: IVec3) -> Option<u8> {
@@ -659,7 +666,7 @@ fn centre(pos: IVec3) -> DVec3 {
 
 /// Whether the eyes of `player`, alive, are within `reach` of the block at
 /// `pos`.
-fn reaches(world: &World, player: Entity, pos: IVec3, reach: f64) -> bool {
+pub(super) fn reaches(world: &World, player: Entity, pos: IVec3, reach: f64) -> bool {
     let Some(eyes) = world.get::<Position>(player).map(|position| position.0) else {
         return false;
     };

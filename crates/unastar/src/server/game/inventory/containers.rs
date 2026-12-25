@@ -199,8 +199,9 @@ const BLOCK_SCREEN_STANDARD: &[Name] = &[
 ];
 
 /// The block's own containers on its screen: chest, ender chest, hopper,
-/// dispenser and dropper windows address `LevelEntityContainer`, the barrel
-/// `BarrelContainer`, a shulker box `ShulkerBoxContainer`, furnaces their
+/// dispenser and dropper windows address `LevelEntityContainer`, the crafter
+/// that (as public server software reads it) or `CrafterLevelEntityContainer`,
+/// the barrel `BarrelContainer`, a shulker box `ShulkerBoxContainer`, furnaces their
 /// ingredient (by block), fuel and result containers and a brewing stand its
 /// input, result (bottles) and fuel containers.
 fn block_rule(screen: BlockScreen, name: Name) -> Option<ContainerRule> {
@@ -214,6 +215,14 @@ fn block_rule(screen: BlockScreen, name: Name) -> Option<ContainerRule> {
         | ContainerKind::Dispenser
         | ContainerKind::Dropper => {
             (name == Name::Levelentitycontainer).then_some(())?;
+            block(0, screen.size, SlotKind::Plain)
+        }
+        ContainerKind::Crafter => {
+            matches!(
+                name,
+                Name::Levelentitycontainer | Name::Crafterlevelentitycontainer
+            )
+            .then_some(())?;
             block(0, screen.size, SlotKind::Plain)
         }
         ContainerKind::Barrel => {
@@ -393,6 +402,7 @@ impl ScreenKind {
             ScreenKind::Block(screen) => return block_rule(screen, name),
             ScreenKind::Station(screen) => return station_rule(screen.kind, name),
             ScreenKind::Mount(screen) => return mount_rule(screen, name),
+            ScreenKind::Editor(_) => return None,
             ScreenKind::None | ScreenKind::Inventory | ScreenKind::Workbench => {}
         }
         let screen = self.policy();
@@ -411,7 +421,10 @@ impl ScreenKind {
     pub fn allows_destroy(self) -> bool {
         !matches!(
             self,
-            ScreenKind::Block(_) | ScreenKind::Station(_) | ScreenKind::Mount(_)
+            ScreenKind::Block(_)
+                | ScreenKind::Station(_)
+                | ScreenKind::Mount(_)
+                | ScreenKind::Editor(_)
         ) && self.policy().destroy
     }
 }

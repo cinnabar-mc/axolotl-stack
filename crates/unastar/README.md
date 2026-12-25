@@ -1142,6 +1142,12 @@ Commands follow BDS 1.26.51 (`src/command/`):
   Feedback is BDS's `CommandOutputPacket`: the same translation keys,
   parameters, success flags and counts, plus the side packets BDS sends
   (rawtext target messages, `UpdatePlayerGameType`, `MovePlayer`, …).
+- **Command and structure blocks** (`src/server/game/operator_blocks/`) can be
+  placed, opened, edited and broken by operators in creative only. A stored
+  command runs from a source of its own at the level `gamedirectors`, never as
+  the console or as a player; `commandBlocksEnabled`, `commandBlockOutput` and
+  `maxCommandChainLength` are read
+  ([decision 0124](../../docs/decisions/0124-give-stored-commands-a-level-of-their-own.md)).
 - **Evidence is a replayed capture.** `tools/bds-sweep/command-script.txt`
   (908 steps in segments, including server-console lines and a second player
   who joins, watches and leaves) was run on BDS 1.26.51 and its answers
@@ -1182,16 +1188,14 @@ copied on purpose are in `docs/quirks/bds.md`. Known differences from BDS:
 
 | Command | Difference | Why |
 |---|---|---|
-| `/give`, `/clear`, `/setblock`, `/fill`, `/clone` | Legacy names with old block states map only for the colour families (and `/give`'s data values also for log, log2 and planks); other legacy names fail with "not implemented" | No full legacy item/block upgrade table yet |
+| Old block and item names (`unastar_data::legacy_names`) | A data value no item has answers `commands.give.item.invalid` | Not measured |
 | `/give` | `PlayerHotbar` sent with `shouldselectslot=true` | Shared inventory resync |
-| `/gamemode` | `default` puts the player in the configured mode instead of keeping it on `default` | No `default` player mode |
 | `/weather` without a duration | Lasts 6000 to 18000 ticks | Not measured |
 | `/setworldspawn` | New players stand in the world spawn block; BDS's `spawnRadius` spread is not applied | Not measured |
-| `/scoreboard` | `belowname` sends no score actor data | Not built |
 | `/tickingarea` | Only areas of the world's own dimension load; preloaded areas load like any other, at once and after what players need, and mobs spawn in an area only near a player | One dimension per world; when BDS loads areas is not measured |
-| `/fill`, `/clone`, `/structure` | One `UpdateBlock` per block instead of `UpdateSubChunkBlocks`; `/clone` copies no block-entity data; `/structure` neither turns block states with the box nor saves block entities or entities | Block update path |
+| `/clone`, `/structure` | Whether BDS's `/clone` copies block-entity data, as ours does, is not measured; `/structure` saves no dropped items, plays no animation and leaves out what is not loaded | Not built |
 | `/execute` | `in nether` and `in the_end` answer as BDS does where nothing is loaded for `testfor`, `setblock`, `testforblock`, `fill`, `clone`, `summon` and `if block`; any other command there (and `if blocks`) fails with "not implemented" | One dimension per world |
-| `/replaceitem` | The turtle helmet makes no equip sound; a mob's sounds above its feet, not at its snout | Not measured; no head offset per mob |
+| `/replaceitem` | What a mob puts on its head sounds above its feet, not at its snout | No head offset per mob |
 | `/mobevent`, `/scriptevent` | Switches and events are kept or acknowledged but nothing acts on them | No mob events or behaviour-pack scripts |
 | `/aimassist` | `set` always answers that the camera type is unsupported | The client's camera type is not tracked |
 | `/place`, `/locate` | `/place` answers only an unknown structure name; `/locate` finds no structure in flat and void worlds; placing, structure search in generated terrain and biome search answer "not implemented" | No command-driven placement; BDS's search order is not measured |
@@ -1327,7 +1331,7 @@ later tick. An update takes each dust's level from the outputs as they stand (an
 the dust), then the new outputs of repeaters (delay, pulse stretching, locking), comparators
 (compare, subtract, block and container readings), torches (burnout) and observers, then the
 blocks power acts on: lamps, doors, trapdoors, fence gates, copper bulbs, hoppers (locked),
-dispensers, droppers, crafters (`triggered_bit` only) and powered and activator rails. Which
+dispensers, droppers, crafters and powered and activator rails. Which
 blocks conduct, cut climbing dust and let dust climb are measured per block
 (`unastar_data::redstone`). Levers and buttons switch through `block_use.rs`. Not modelled:
 tripwires pressed by actors, target blocks, daylight measurement, sculk

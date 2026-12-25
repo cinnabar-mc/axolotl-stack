@@ -1,7 +1,8 @@
 //! Container blocks in the world (I8/I9): chests (single and double),
 //! trapped chests, barrels, ender chests, furnaces, blast furnaces, smokers
 //! and hoppers; brewing stands ([`brewing`]), shulker boxes ([`shulker`]),
-//! copper chests ([`copper`]), dispensers and droppers ([`dispenser`]).
+//! copper chests ([`copper`]), dispensers and droppers ([`dispenser`]) and
+//! crafters ([`crafter`]).
 //!
 //! The chunk's block actor NBT stays the source of truth for persistence and
 //! chunk sends: every committed change re-encodes the actor
@@ -70,11 +71,13 @@ use super::types::{BlockRegistryResource, ItemRegistryResource, RecipeRegistryRe
 
 mod brewing;
 mod copper;
+mod crafter;
 mod dispenser;
 pub(crate) mod golem;
 mod shulker;
 
 pub(super) use brewing::{is_bottle, is_fuel};
+pub(super) use crafter::toggle_slot;
 pub(super) use dispenser::triggered;
 
 /// Ticks between hopper transfers.
@@ -99,8 +102,17 @@ pub struct BlockContainers {
     sounds: Vec<DueSound>,
     /// Copper chests that became another block since the last tick.
     reaged: Vec<IVec3>,
-    /// Dispensers and droppers to fire, by tick.
+    /// Dispensers, droppers and crafters to fire, by tick.
     firing: BTreeMap<u64, BTreeSet<[i32; 3]>>,
+    /// Crafters that show they crafted, by the tick they are done.
+    crafting: BTreeMap<u64, BTreeSet<[i32; 3]>>,
+}
+
+impl BlockContainers {
+    /// The crafter at `pos` stops showing that it crafted in tick `done`.
+    fn show_crafting_until(&mut self, done: u64, pos: [i32; 3]) {
+        self.crafting.entry(done).or_default().insert(pos);
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -149,7 +161,9 @@ fn state_value(world: &World, pos: IVec3, property: &str) -> Option<StateValue> 
 /// else 1 + 14 x the average fullness of its slots, rounded down (BDS
 /// 1.26.51, `redstone_comparators.json`); `None` when there is no container.
 pub(crate) fn comparator_signal(world: &mut World, pos: IVec3) -> Option<u8> {
-    load(world, pos)?;
+    if load(world, pos)? == ContainerKind::Crafter {
+        return crafter::signal(world, pos);
+    }
     let container = world.resource::<BlockContainers>().live.get(&pos)?;
     Some(crate::server::game::redstone::container_reading(
         container.items.size(),
@@ -808,6 +822,9 @@ pub(super) fn commit_window(
         brewing::ingredient_changed(world, screen.at, before, &after);
     }
     store_view(world, screen.at, &after);
+    if screen.kind == ContainerKind::Crafter {
+        crafter::filled_by_player(world, screen.at);
+    }
     refresh_viewers(world, screen.at, Some(player));
 }
 
@@ -1048,6 +1065,9 @@ pub(super) fn placed(world: &mut World, pos: IVec3, item: Option<(&ItemStack, u8
     if announced_on_placement(kind) {
         send_client_state(world, pos);
     }
+    if kind == ContainerKind::Crafter {
+        crafter::show(world, pos);
+    }
     if kind.pairs() {
         try_pair(world, pos, kind);
     }
@@ -1191,10 +1211,24 @@ pub(crate) fn moving(world: &mut World, pos: IVec3) {
 /// setting a moved chest down): send its client state as BDS does. `false`
 /// when no container stands there.
 pub(crate) fn announce(world: &mut World, pos: IVec3) -> bool {
+    reload(world, pos);
+    show_state(world, pos)
+}
+
+/// A container actor was stored at `pos` by another path: what was known of
+/// the one before is forgotten.
+pub(crate) fn reload(world: &mut World, pos: IVec3) {
+    if let Some(mut containers) = world.get_resource_mut::<BlockContainers>() {
+        containers.live.remove(&pos);
+    }
+}
+
+/// Send the client state of the container at `pos`. `false` when none stands
+/// there.
+pub(crate) fn show_state(world: &mut World, pos: IVec3) -> bool {
     if kind_at(world, pos).is_none() || !world.contains_resource::<BlockContainers>() {
         return false;
     }
-    world.resource_mut::<BlockContainers>().live.remove(&pos);
     if load(world, pos).is_some() {
         send_client_state(world, pos);
     }
@@ -1267,6 +1301,12 @@ pub fn register_chunk_tickers(
         if kind.is_some_and(ContainerKind::ticks) {
             containers.ticking.insert([x, y, z]);
         }
+        if kind == Some(ContainerKind::Crafter)
+            && let Some(ticks) = crafter::ticks_left(actor)
+        {
+            let done = containers.tick + ticks;
+            containers.show_crafting_until(done, [x, y, z]);
+        }
     }
 }
 
@@ -1281,6 +1321,7 @@ pub fn tick_block_containers(world: &mut World) {
     play_due_sounds(world);
     copper::match_halves(world);
     dispenser::fire_due(world, tick);
+    crafter::finish_due(world, tick);
     let ticking: Vec<IVec3> = world
         .resource::<BlockContainers>()
         .ticking
@@ -1604,6 +1645,22 @@ fn insert_range(
     }
 }
 
+/// Put one item of `stack` into `slots`, those of the container at `pos`, as
+/// a hopper does that enters from above or a side.
+fn insert_into(
+    world: &World,
+    (pos, kind): (IVec3, ContainerKind),
+    slots: &mut Inventory,
+    stack: &ItemStack,
+    from_above: bool,
+) -> bool {
+    if kind == ContainerKind::Crafter {
+        return crafter::insert(world, pos, slots, stack);
+    }
+    insert_range(world, kind, slots.size(), stack, from_above)
+        .is_some_and(|range| insert_one(slots, range, stack))
+}
+
 /// Slots a hopper below may pull from.
 fn extract_slots(kind: ContainerKind, slots: &Inventory) -> Vec<usize> {
     match kind {
@@ -1673,11 +1730,13 @@ fn hopper_push(world: &mut World, pos: IVec3) -> bool {
         if stack.is_empty() {
             continue;
         }
-        let Some(range) = insert_range(world, target_kind, target_slots.size(), &stack, from_above)
-        else {
-            continue;
-        };
-        if insert_one(&mut target_slots, range, &stack) {
+        if insert_into(
+            world,
+            (target, target_kind),
+            &mut target_slots,
+            &stack,
+            from_above,
+        ) {
             let _ = hopper.set_item(slot, stack.grow(-1));
             if let Some(mut live) = container_mut(world, pos) {
                 live.items = hopper;

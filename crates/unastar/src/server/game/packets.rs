@@ -275,6 +275,21 @@ impl GameServer {
             McpePacketData::SetPlayerGameTypePacket(pk) => {
                 super::client_packets::settings::game_type_requested(world, entity, &pk);
             }
+            McpePacketData::SetDefaultGameTypePacket(pk) => {
+                super::client_packets::settings::default_game_type_requested(world, entity, &pk);
+            }
+            McpePacketData::SettingsCommandPacket(pk) => {
+                super::commands::settings_command(world, entity, pk);
+            }
+            McpePacketData::CommandBlockUpdatePacket(pk) => {
+                super::operator_blocks::command_block_requested(world, entity, &pk);
+            }
+            McpePacketData::StructureBlockUpdatePacket(pk) => {
+                super::operator_blocks::structure_block_requested(world, entity, &pk);
+            }
+            McpePacketData::StructureTemplateDataRequestPacket(pk) => {
+                super::operator_blocks::structure_data_requested(world, entity, &pk);
+            }
             // The server plays the sounds itself; a client's would let it
             // play any sound anywhere (`client_packets`).
             McpePacketData::LevelSoundEventPacket(_) => {}
@@ -288,8 +303,17 @@ impl GameServer {
             McpePacketData::BookEditPacket(pk) => {
                 super::books::apply_book_edit(world, entity, &pk);
             }
+            McpePacketData::PlayerToggleCrafterSlotRequestPacket(pk) => {
+                super::containers::toggle_slot(world, entity, &pk);
+            }
+            McpePacketData::PositionTrackingDbClientRequestPacket(pk) => {
+                super::lodestone::answer(world, entity, &pk);
+            }
             McpePacketData::LecternUpdatePacket(pk) => {
                 super::utility::turn_page(world, entity, &pk);
+            }
+            McpePacketData::ClientCacheStatusPacket(pk) => {
+                super::client_packets::blob_cache_claimed(world, entity, &pk);
             }
             McpePacketData::ClientCacheBlobStatusPacket(pk) => {
                 super::client_packets::answer_blob_status(world, entity, &pk);

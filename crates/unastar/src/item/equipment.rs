@@ -65,11 +65,10 @@ fn equip_sound(data: &ItemData) -> Option<&'static str> {
         "minecraft:elytra" => return Some("armor.equip_elytra"),
         "minecraft:shield" => return Some("armor.equip_generic"),
         "minecraft:turtle_helmet" => return Some("armor.equip_leather"),
-        _ if data.head => return Some("armor.equip_generic"),
         _ => {}
     }
     if !data.has_tag("minecraft:is_armor") {
-        return None;
+        return data.head.then_some("armor.equip_generic");
     }
     MATERIAL_EQUIP_SOUNDS
         .iter()
@@ -292,13 +291,23 @@ mod tests {
                 .expect("vanilla equipment")
                 .equip_sound
         };
-        assert_eq!(
-            sound("minecraft:diamond_helmet"),
-            Some("armor.equip_diamond")
-        );
-        assert_eq!(sound("minecraft:iron_boots"), Some("armor.equip_iron"));
-        assert_eq!(sound("minecraft:elytra"), Some("armor.equip_elytra"));
-        assert_eq!(sound("minecraft:shield"), Some("armor.equip_generic"));
+        // Every item BDS put on: its sound, or none.
+        #[derive(serde::Deserialize)]
+        struct Capture {
+            sounds: Vec<(String, Option<String>)>,
+        }
+        let capture: Capture = serde_json::from_str(include_str!(
+            "../command/exec/testdata/bds-equip-sounds.json"
+        ))
+        .expect("the committed capture");
+        assert!(capture.sounds.len() > 30);
+        for (item, bds) in &capture.sounds {
+            assert_eq!(
+                sound(&format!("minecraft:{item}")),
+                bds.as_deref(),
+                "{item}"
+            );
+        }
         // A tool shares the material's tag but is not put on.
         assert_eq!(sound("minecraft:diamond_sword"), None);
         assert_eq!(sound("minecraft:nether_star"), None);

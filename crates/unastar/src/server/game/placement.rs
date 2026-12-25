@@ -144,7 +144,7 @@ impl Horizontal {
     }
 
     /// Legacy `direction` ordinal (0 south, 1 west, 2 north, 3 east).
-    fn legacy(self) -> i32 {
+    pub(crate) fn legacy(self) -> i32 {
         match self {
             Self::South => 0,
             Self::West => 1,
@@ -436,8 +436,9 @@ fn upper_half(input: &PlacementInput) -> bool {
 /// no capture places: there the stack's state is our inference. Pointed
 /// dripstone, sulfur spikes and small dripleaves describe one of the two
 /// forms a click chooses between, and no click of them is measured: they start
-/// from the first state ([`spikes::placed`] turns the spikes).
-fn unclicked_state(registry: &BlockRegistry, block: &BlockEntry) -> u32 {
+/// from the first state ([`spikes::placed`] turns the spikes). `/setblock`
+/// writes a block it names without states the same way (a chest faces north).
+pub(crate) fn unclicked_state(registry: &BlockRegistry, block: &BlockEntry) -> u32 {
     match block.block_id() {
         BlockId::POINTED_DRIPSTONE | BlockId::SULFUR_SPIKE | BlockId::SMALL_DRIPLEAF_BLOCK => {
             block.default_state_id
@@ -844,7 +845,14 @@ fn placed_state(
             let facing = look_facing(input.yaw, input.pitch);
             state = set(block, state, "facing_direction", StateValue::Int(facing));
         }
-        "minecraft:dispenser" | "minecraft:dropper" | "minecraft:barrel" => {
+        // Command blocks turn like dispensers (Java's rule; no click of one is
+        // captured).
+        "minecraft:dispenser"
+        | "minecraft:dropper"
+        | "minecraft:barrel"
+        | "minecraft:command_block"
+        | "minecraft:repeating_command_block"
+        | "minecraft:chain_command_block" => {
             let facing = opposite_facing(look_facing(input.yaw, input.pitch));
             state = set(block, state, "facing_direction", StateValue::Int(facing));
         }
@@ -866,7 +874,7 @@ fn placed_state(
 }
 
 /// The direction a side face points (`None` for the top and bottom faces).
-fn horizontal_of_face(face: u8) -> Option<Horizontal> {
+pub(crate) fn horizontal_of_face(face: u8) -> Option<Horizontal> {
     Some(match face {
         2 => Horizontal::North,
         3 => Horizontal::South,

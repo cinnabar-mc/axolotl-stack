@@ -35,7 +35,7 @@ use crate::world::ecs::streaming::{
     PENDING_GENERATIONS_PER_WORKER, StreamStats, log_stream_stats,
 };
 use crate::world::ecs::{
-    ChunkData, ChunkLoader, ChunkManager, ChunkPendingUnload, ChunkPosition, ChunkState,
+    BlobCache, ChunkData, ChunkLoader, ChunkManager, ChunkPendingUnload, ChunkPosition, ChunkState,
     ChunkStateFlags, ChunkTickingState, ChunkViewers, PendingActorRestore, SaveInFlight,
 };
 use jolyne::valentine::types::BlockPos;
@@ -395,19 +395,25 @@ pub fn apply_loaded_columns(
     }
 }
 
-/// Sends a column's `LevelChunk` to one player and records it in the
+/// Sends a column's `LevelChunk` to one player (by the id of its blob when
+/// the player has a blob `cache` with room for it) and records it in the
 /// player's loader. Returns `false` when the session's queue is full.
 fn send_column(
     session: &PlayerSession,
     loader: &mut ChunkLoader,
+    cache: Option<&mut BlobCache>,
     encoded: &EncodedColumn,
     pos: (i32, i32),
     dimension: i32,
     now: Instant,
 ) -> bool {
-    if !session.send(McpePacket::from(
-        encoded.level_chunk(pos.0, pos.1, dimension),
-    )) {
+    let by_id = cache.is_some_and(|cache| cache.offer(encoded.biome_blob(), now));
+    let packet = if by_id {
+        encoded.cached_level_chunk(pos.0, pos.1, dimension)
+    } else {
+        encoded.level_chunk(pos.0, pos.1, dimension)
+    };
+    if !session.send(McpePacket::from(packet)) {
         return false;
     }
     loader
@@ -449,6 +455,7 @@ pub fn stream_chunks(
             &PlayerSession,
             &mut ChunkLoader,
             &LastPublisherState,
+            Option<&mut BlobCache>,
         ),
         With<Player>,
     >,
@@ -478,7 +485,7 @@ pub fn stream_chunks(
     let mut wishes: Vec<Wish> = Vec::new();
     let mut prefetches: Vec<Wish> = Vec::new();
 
-    for (player, session, mut loader, publisher) in players.iter_mut() {
+    for (player, session, mut loader, publisher, mut cache) in players.iter_mut() {
         // `send_chunk_publisher_updates` ran first; terrain waits for the view.
         if !publisher.published() {
             continue;
@@ -502,7 +509,7 @@ pub fn stream_chunks(
                     continue;
                 }
                 // Spawned by this tick's loads only once commands apply.
-                let Ok((data, cache)) = chunks.get_mut(entity) else {
+                let Ok((data, net_cache)) = chunks.get_mut(entity) else {
                     continue;
                 };
                 // Being encoded: it goes out once the encoding finished.
@@ -511,7 +518,7 @@ pub fn stream_chunks(
                     entity,
                     pos,
                     &data.inner,
-                    cache,
+                    net_cache,
                     &mut loads,
                     manager.runtime(),
                     ids,
@@ -523,7 +530,15 @@ pub fn stream_chunks(
                     can_send = false;
                     continue;
                 }
-                if !send_column(session, &mut loader, &encoded, pos, config.dimension, now) {
+                if !send_column(
+                    session,
+                    &mut loader,
+                    cache.as_deref_mut(),
+                    &encoded,
+                    pos,
+                    config.dimension,
+                    now,
+                ) {
                     debug!(chunk = ?pos, player = ?player, "Session queue full; the chunk waits for the next tick");
                     can_send = false;
                     continue;
@@ -566,7 +581,7 @@ pub fn stream_chunks(
     if (*ticks).is_multiple_of(200) {
         let wanted: HashSet<(i32, i32)> = players
             .iter()
-            .flat_map(|(_, _, loader, _)| loader.queue().iter().copied().chain(loader.prefetch()))
+            .flat_map(|(_, _, loader, ..)| loader.queue().iter().copied().chain(loader.prefetch()))
             .collect();
         loads.forget_unwanted(|pos| wanted.contains(&pos) || manager.area_chunks().contains(&pos));
     }

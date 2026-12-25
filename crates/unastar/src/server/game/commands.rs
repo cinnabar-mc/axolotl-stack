@@ -19,9 +19,10 @@ use crate::command::{CommandSource, execute};
 use crate::ecs::events::ServerEvent;
 use crate::entity::components::{PlayerName, PlayerSession, PlayerUuid};
 use jolyne::valentine::types::{
-    EnumsTextPacketType, TextPacketBody, TextPacketPayloadAuthorAndMessageMessageType,
+    CommandOriginDatajson, EnumsTextPacketType, TextPacketBody,
+    TextPacketPayloadAuthorAndMessageMessageType,
 };
-use jolyne::valentine::{CommandRequestPacket, McpePacket, TextPacket};
+use jolyne::valentine::{CommandRequestPacket, McpePacket, SettingsCommandPacket, TextPacket};
 
 /// Player command requests waiting for `run_commands`.
 #[derive(Resource, Default)]
@@ -202,6 +203,36 @@ fn run_player_request(world: &mut World, entity: Entity, request: CommandRequest
     }
 }
 
+/// A switch of the settings screen that is a command
+/// (`/gamerule showcoordinates true`, `SettingsCommand`): the same as if the
+/// player had typed it, with the player's rights and the length BDS lets a
+/// typed command have; the client can ask for no answer.
+pub(super) fn settings_command(world: &mut World, player: Entity, packet: SettingsCommandPacket) {
+    use crate::network::packet_limits::COMMAND_REQUEST_MAX_BYTES;
+    if !super::client_packets::limits::take(world, player, packet.command.len())
+        || packet.command.len() > COMMAND_REQUEST_MAX_BYTES
+        || world.get::<crate::command::exec::Kicked>(player).is_some()
+    {
+        return;
+    }
+    let Some(output) = crate::command::run_as_player(world, player, &packet.command) else {
+        return;
+    };
+    print_console_notes(world);
+    if packet.suppress_output {
+        return;
+    }
+    let origin = CommandOriginDatajson {
+        type_: "player".into(),
+        ..Default::default()
+    };
+    if let Some(answer) = player_answer(world, &output, origin)
+        && let Some(session) = world.get::<PlayerSession>(player)
+    {
+        let _ = session.send(McpePacket::from(answer));
+    }
+}
+
 /// The `CommandOutput` a player gets for its command, if any. BDS answers
 /// `/say` and `/me` with their chat line only. While `sendCommandFeedback`
 /// is off it sends nothing for a success and a failure with output type
@@ -229,7 +260,7 @@ pub(crate) fn player_answer(
 
 /// Prints the extra console lines the last command left
 /// ([`crate::command::ConsoleNote`]).
-fn print_console_notes(world: &mut World) {
+pub(super) fn print_console_notes(world: &mut World) {
     let Some(mut notes) = world.get_resource_mut::<crate::command::ConsoleNotes>() else {
         return;
     };
@@ -303,7 +334,7 @@ mod tests {
     use bevy_ecs::system::RunSystemOnce;
     use glam::DVec3;
     use jolyne::valentine::McpePacketData;
-    use jolyne::valentine::types::{CommandOriginDatajson, TextPacketPayloadAuthorAndMessage};
+    use jolyne::valentine::types::TextPacketPayloadAuthorAndMessage;
     use tokio::sync::mpsc;
 
     /// A game server with one player standing (eye height) at x 3.5,

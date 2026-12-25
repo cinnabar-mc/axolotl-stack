@@ -18,9 +18,10 @@
 //! name, and `air` is "given" (a success; the slot stays empty).
 //!
 //! The recipes the items unlock follow at the end of the tick
-//! (`crate::crafting::unlocks`). Not in unastar: legacy data values of
-//! flattened families (`/give @s wool 3 14` is red wool on BDS) for which
-//! unastar has no measured remapping.
+//! (`crate::crafting::unlocks`). Names and data values from before the
+//! flattening give what they became (`/give @s wool 3 14` is red wool;
+//! [`crate::command::legacy`]). [INFERENCE] A data value that names nothing
+//! answers `commands.give.item.invalid`.
 
 use zuri_nbt::{NBTTag, tag};
 
@@ -98,12 +99,6 @@ pub(super) fn given_stack(
     let invalid = || CommandOutput::failure("commands.give.item.invalid", vec![name.to_owned()]);
     let items = &world.resource::<ItemRegistryResource>().0;
     let blocks = &world.resource::<BlockRegistryResource>().0;
-    // Flattened families take their data value as the item (`wool 1 14`).
-    if data != 0
-        && let Some(current) = crate::command::legacy::item(name, data)
-    {
-        return given_stack(world, &current, 0);
-    }
     // Measured (`unastar_data::give`): a few listed items are not given,
     // with an empty item name, and a legacy name gives its flattened item.
     let qualified = unastar_data::item_identity::qualify(name);
@@ -117,6 +112,10 @@ pub(super) fn given_stack(
         && given.item != qualified
     {
         return given_stack(world, &given.item, 0);
+    }
+    // What an old name or data value became is current, so this looks once.
+    if let Some((current, data)) = crate::command::legacy::item(name, data) {
+        return given_stack(world, current, data);
     }
     let spelled = if data == 0 {
         name.to_owned()
@@ -144,13 +143,7 @@ pub(super) fn given_stack(
     if entry.stacked_by_data() {
         return Ok(stack.with_damage(aux));
     }
-    Err(CommandOutput::failure(
-        format!(
-            "Legacy data value {data} of {} is not implemented in unastar yet",
-            entry.identifier()
-        ),
-        vec![],
-    ))
+    Err(invalid())
 }
 
 /// The NBT compound BDS 1.26.51 writes into a stack it gives, beyond
@@ -445,22 +438,30 @@ mod tests {
             crate::item::enchant::durability_damage(&slot(&mut h, op, 1)),
             17
         );
-        assert_eq!(
-            h.run(op, "/give @s bucket 1 2"),
-            CommandOutput::failure("commands.give.item.invalid", vec!["bucket".into()])
-        );
-        // Flattened families take the data value as the item.
-        assert!(h.run(op, "/give @s wool 3 14").is_success());
-        assert_eq!(slot(&mut h, op, 2).item_id(), "minecraft:red_wool");
-        // Other legacy data values are not mapped.
-        let legacy = h.run(op, "/give @s stone 3 1");
-        assert!(!legacy.is_success());
-        assert!(
-            legacy.messages[0]
-                .key
-                .contains("not implemented in unastar yet")
-        );
-        assert_eq!(main_slots(&mut h, op)[3].1, 0, "nothing given");
+        // Names and data values of old give what they became, a current
+        // name's old data values too.
+        for (index, (line, item)) in [
+            ("wool 3 14", "minecraft:red_wool"),
+            ("stone 3 1", "minecraft:granite"),
+            ("stone_slab 3 3", "minecraft:cobblestone_slab"),
+            ("reeds 3", "minecraft:sugar_cane"),
+            ("fish 3", "minecraft:cod"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let output = h.run(op, &format!("/give @s {line}"));
+            assert!(output.is_success(), "{line}: {output:?}");
+            assert_eq!(slot(&mut h, op, 2 + index).item_id(), item, "{line}");
+        }
+        // A data value that names nothing.
+        for name in ["bucket", "wool", "diamond"] {
+            assert_eq!(
+                h.run(op, &format!("/give @s {name} 1 99")),
+                CommandOutput::failure("commands.give.item.invalid", vec![name.into()])
+            );
+        }
+        assert_eq!(main_slots(&mut h, op)[7].1, 0, "nothing given");
     }
 
     #[test]

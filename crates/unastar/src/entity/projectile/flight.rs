@@ -26,10 +26,12 @@ use crate::entity::mob::constants::{
 };
 use crate::entity::mob::net::sound::queue_synced_sound;
 use crate::entity::mob::state::Dead;
+use crate::entity::painting;
 use crate::entity::systems::OUT_OF_WORLD_DEPTH;
 use crate::entity::systems::physics::{collect_block_boxes, living_liquid};
 use crate::registry::block::LiquidKind;
 use crate::registry::collision::Aabb;
+use crate::server::game::client_packets::permissions::may_hurt;
 use crate::server::game::player_box;
 use crate::world::chunk::{MIN_Y, SUBCHUNK_COUNT};
 
@@ -181,6 +183,38 @@ fn step(
     }
     // Fractions of one segment order like distances from its start.
     hits.sort_by(|a, b| a.0.total_cmp(&b.0));
+
+    // A painting it meets first comes off its wall and ends the flight (not
+    // measured on BDS).
+    let painting = painting::touching(world, &swept)
+        .into_iter()
+        .filter_map(|(painting, aabb)| Some((segment_entry(&aabb, from, velocity)?, painting)))
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .filter(|&(t, _)| hits.first().is_none_or(|&(first, _)| t <= first));
+    if let Some((t, painting)) = painting
+        && flight
+            .owner
+            .is_none_or(|owner| may_hurt(world, owner, painting))
+    {
+        // What sticks in blocks has none to stick in there.
+        if rules.stick_in_ground.is_none() {
+            let at = from + velocity * t;
+            on_hit(
+                world,
+                projectile,
+                flight.owner,
+                rules,
+                from,
+                at,
+                Target::Block,
+            );
+        }
+        painting::take_down(world, painting, true);
+        if world.get_entity(projectile).is_ok() {
+            world.despawn(projectile);
+        }
+        return;
+    }
 
     let mut removed = false;
     for &(t, target) in hits.iter() {

@@ -501,6 +501,9 @@ pub enum ScreenKind {
     Station(StationScreen),
     /// A mount's saddle, armour and chest (`mob::mounts::screen`).
     Mount(MountScreen),
+    /// The editor of a command block or structure block, which holds no
+    /// items.
+    Editor(EditorKind),
 }
 
 /// The mount a window shows and how many slots it has.
@@ -508,6 +511,23 @@ pub enum ScreenKind {
 pub struct MountScreen {
     pub mount: Entity,
     pub slots: u8,
+}
+
+/// The blocks whose window is an editor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EditorKind {
+    CommandBlock,
+    StructureBlock,
+}
+
+impl EditorKind {
+    /// The `ContainerType` of its window.
+    pub const fn wire_type(self) -> u8 {
+        match self {
+            Self::StructureBlock => 14,
+            Self::CommandBlock => 16,
+        }
+    }
 }
 
 /// The container block a window shows: the clicked block, its kind and the

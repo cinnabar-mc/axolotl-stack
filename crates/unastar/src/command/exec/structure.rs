@@ -17,159 +17,31 @@
 //! Structures live in [`Structures`]; those saved in `disk` mode are saved
 //! with the world as `structuretemplate_<name>` records in BDS's layout
 //! (`crate::world::level_data`): `memory` saves are gone after a restart, as
-//! on BDS. Block states are not rotated with the box, block entities and
-//! entities are not saved, and integrity drops blocks at random from the
-//! seed.
+//! on BDS.
+//!
+//! Block states and block actors turn with the box ([`turn`]). [INFERENCE] A
+//! save keeps the block actors and the mobs in the box, and a load puts them
+//! back, as the `.mcstructure` format has room for and the lang describes; the
+//! capture has neither. Integrity drops blocks at random from the seed, with a
+//! random of our own.
+//!
+//! A structure can hold command blocks with their commands. Only an operator's
+//! `/structure` or structure block puts one into the world.
+
+mod template;
+mod turn;
+mod world;
 
 use crate::command::prelude::*;
-use crate::registry::BlockRegistry;
-use crate::registry::block::StateValue;
-use crate::server::game::blocks::{block_at, set_block};
-use crate::storage::level::nbt::{Compound, Tag};
-use crate::storage::level::records::{BLOCK_STATE_VERSION, StoredBlockState, StoredStructure};
-use crate::world::chunk::blocks::AIR;
 use bevy_ecs::prelude::Resource;
-use rand::{Rng, SeedableRng};
 use std::collections::BTreeMap;
 
+pub use template::StructureTemplate;
+pub(crate) use turn::Turn;
+pub(crate) use world::{Contents, Placement};
+
 /// The largest structure (blocks per axis).
-const MAX_SIZE: IVec3 = IVec3::new(64, 384, 64);
-
-/// One saved box of blocks.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct StructureTemplate {
-    pub size: IVec3,
-    /// Block states, z fastest, then y, then x (the `.mcstructure` order).
-    pub blocks: Vec<u32>,
-    /// Saved in `disk` mode: kept with the world (`structuretemplate_<name>`).
-    pub disk: bool,
-    /// The box's lowest corner when it was saved.
-    pub origin: IVec3,
-}
-
-impl StructureTemplate {
-    fn index(&self, x: i32, y: i32, z: i32) -> usize {
-        ((x * self.size.y + y) * self.size.z + z) as usize
-    }
-
-    /// The structure as its `structuretemplate_<name>` record stores it
-    /// (BDS's layout: the palette in the order blocks first appear, one
-    /// layer of indices, no actors or block entity data).
-    pub fn to_stored(&self, blocks: &BlockRegistry) -> StoredStructure {
-        let mut palette: Vec<u32> = Vec::new();
-        let indices = self
-            .blocks
-            .iter()
-            .map(
-                |block| match palette.iter().position(|known| known == block) {
-                    Some(index) => index as i32,
-                    None => {
-                        palette.push(*block);
-                        palette.len() as i32 - 1
-                    }
-                },
-            )
-            .collect();
-        StoredStructure {
-            size: self.size.to_array(),
-            origin: self.origin.to_array(),
-            layers: vec![indices],
-            palette: palette
-                .iter()
-                .map(|block| stored_state(blocks, *block))
-                .collect(),
-            entities: Vec::new(),
-            block_position_data: Compound::new(),
-        }
-    }
-
-    /// The structure a record holds. Fails for what unastar's structures
-    /// cannot hold (structure void, a second layer, actors, block entity
-    /// data) and for blocks that are not in the 1.26.51 palette, so such a
-    /// record stays as it is instead of loading without part of it.
-    pub fn from_stored(stored: &StoredStructure, blocks: &BlockRegistry) -> Result<Self, String> {
-        if !stored.entities.is_empty() {
-            return Err("it holds actors, which unastar's structures do not".into());
-        }
-        if !stored.block_position_data.is_empty() {
-            return Err("it holds block entity data, which unastar's structures do not".into());
-        }
-        if stored.layers[1..]
-            .iter()
-            .any(|layer| layer.iter().any(|index| *index != -1))
-        {
-            return Err("it has a second block layer, which unastar's structures do not".into());
-        }
-        let palette = stored
-            .palette
-            .iter()
-            .map(|state| runtime_state(blocks, state))
-            .collect::<Result<Vec<u32>, String>>()?;
-        let blocks = stored.layers[0]
-            .iter()
-            .map(|index| {
-                usize::try_from(*index)
-                    .ok()
-                    .and_then(|index| palette.get(index).copied())
-                    .ok_or_else(|| {
-                        "it has structure void, which unastar's structures do not".to_owned()
-                    })
-            })
-            .collect::<Result<Vec<u32>, String>>()?;
-        Ok(Self {
-            size: IVec3::from_array(stored.size),
-            blocks,
-            disk: true,
-            origin: IVec3::from_array(stored.origin),
-        })
-    }
-}
-
-fn state_tag(value: StateValue) -> Tag {
-    match value {
-        StateValue::Byte(v) => Tag::Byte(v as i8),
-        StateValue::Int(v) => Tag::Int(v),
-        StateValue::Str(v) => Tag::String(v.to_owned()),
-    }
-}
-
-/// The states of a canonical block state, as palette entries hold them.
-fn state_compound(entry: &crate::registry::block::BlockEntry, runtime_id: u32) -> Compound {
-    entry
-        .data
-        .properties
-        .iter()
-        .filter_map(|property| {
-            entry
-                .state_value(runtime_id, property.name)
-                .map(|value| (property.name.to_owned(), state_tag(value)))
-        })
-        .collect()
-}
-
-/// A block state as a structure palette entry (BDS writes the 1.26.51 block
-/// version with every entry).
-fn stored_state(blocks: &BlockRegistry, runtime_id: u32) -> StoredBlockState {
-    let entry = blocks
-        .get_by_runtime_id(runtime_id)
-        .expect("structures hold canonical block states");
-    StoredBlockState {
-        name: entry.string_id.clone(),
-        states: state_compound(entry, runtime_id),
-        version: BLOCK_STATE_VERSION,
-    }
-}
-
-/// The canonical state a palette entry names: its block and exactly its
-/// states. Names from older versions are not upgraded.
-fn runtime_state(blocks: &BlockRegistry, state: &StoredBlockState) -> Result<u32, String> {
-    let entry = blocks
-        .get_by_name(&state.name)
-        .ok_or_else(|| format!("block {} is not in the 1.26.51 palette", state.name))?;
-    (entry.min_state_id..=entry.max_state_id)
-        .find(|runtime_id| state_compound(entry, *runtime_id) == state.states)
-        .ok_or_else(|| format!("{} has no state {:?}", state.name, state.states))
-}
+pub(crate) const MAX_SIZE: IVec3 = IVec3::new(64, 384, 64);
 
 /// Saved structures by full name (`mystructure:s1`).
 #[derive(Resource, Debug, Clone, Default)]
@@ -270,13 +142,27 @@ overloads! {
     }
 }
 
-/// What a load places.
-struct Placement {
-    rotation: Rotation,
-    mirror: Mirror,
-    include_blocks: bool,
-    integrity: f32,
-    seed: Option<String>,
+impl Turn {
+    fn typed(rotation: Option<Rotation>, mirror: Option<Mirror>) -> Self {
+        let quarter_turns = match rotation {
+            None | Some(Rotation::R0) => 0,
+            Some(Rotation::R90) => 1,
+            Some(Rotation::R180) => 2,
+            Some(Rotation::R270) => 3,
+        };
+        Self::new(
+            quarter_turns,
+            matches!(mirror, Some(Mirror::X | Mirror::Xz)),
+            matches!(mirror, Some(Mirror::Z | Mirror::Xz)),
+        )
+    }
+}
+
+fn contents(include_blocks: Option<bool>, include_entities: Option<bool>) -> Contents {
+    Contents {
+        blocks: include_blocks.unwrap_or(true),
+        actors: include_entities.unwrap_or(true),
+    }
 }
 
 pub fn run(ctx: &mut CommandContext<'_>, args: StructureArgs) -> CommandResult {
@@ -287,21 +173,21 @@ pub fn run(ctx: &mut CommandContext<'_>, args: StructureArgs) -> CommandResult {
             to,
             save_mode,
             ..
-        } => save(ctx, &name, from, to, save_mode, true),
+        } => save(ctx, &name, (from, to), save_mode, contents(None, None)),
         StructureArgs::SaveWith {
             name,
             from,
             to,
             save_mode,
+            include_entities,
             include_blocks,
             ..
         } => save(
             ctx,
             &name,
-            from,
-            to,
+            (from, to),
             save_mode,
-            include_blocks.unwrap_or(true),
+            contents(include_blocks, include_entities),
         ),
         StructureArgs::Delete { name, .. } => {
             let full = full_name(&name);
@@ -320,6 +206,7 @@ pub fn run(ctx: &mut CommandContext<'_>, args: StructureArgs) -> CommandResult {
             to,
             rotation,
             mirror,
+            include_entities,
             include_blocks,
             integrity,
             seed,
@@ -329,11 +216,10 @@ pub fn run(ctx: &mut CommandContext<'_>, args: StructureArgs) -> CommandResult {
             &name,
             to,
             Placement {
-                rotation: rotation.unwrap_or(Rotation::R0),
-                mirror: mirror.unwrap_or(Mirror::None),
-                include_blocks: include_blocks.unwrap_or(true),
+                turn: Turn::typed(rotation, mirror),
+                contents: contents(include_blocks, include_entities),
                 integrity: integrity.unwrap_or(100.0),
-                seed: seed.map(|s| s.0),
+                seed: seed_value(seed.as_deref()),
             },
         ),
         StructureArgs::LoadAnimated {
@@ -342,6 +228,7 @@ pub fn run(ctx: &mut CommandContext<'_>, args: StructureArgs) -> CommandResult {
             rotation,
             mirror,
             animation_seconds,
+            include_entities,
             include_blocks,
             integrity,
             seed,
@@ -356,11 +243,10 @@ pub fn run(ctx: &mut CommandContext<'_>, args: StructureArgs) -> CommandResult {
                 &name,
                 to,
                 Placement {
-                    rotation: rotation.unwrap_or(Rotation::R0),
-                    mirror: mirror.unwrap_or(Mirror::None),
-                    include_blocks: include_blocks.unwrap_or(true),
+                    turn: Turn::typed(rotation, mirror),
+                    contents: contents(include_blocks, include_entities),
                     integrity: integrity.unwrap_or(100.0),
-                    seed: seed.map(|s| s.0),
+                    seed: seed_value(seed.as_deref()),
                 },
             )
         }
@@ -370,10 +256,9 @@ pub fn run(ctx: &mut CommandContext<'_>, args: StructureArgs) -> CommandResult {
 fn save(
     ctx: &mut CommandContext<'_>,
     name: &str,
-    from: BlockPosition,
-    to: BlockPosition,
+    (from, to): (BlockPosition, BlockPosition),
     mode: Option<SaveMode>,
-    include_blocks: bool,
+    contents: Contents,
 ) -> CommandResult {
     let (from, to) = (ctx.block_position(Some(from)), ctx.block_position(Some(to)));
     let min = from.min(to);
@@ -390,35 +275,44 @@ fn save(
             size.z
         );
     }
-    let size = size.as_ivec3();
-    let mut blocks = Vec::with_capacity((size.x * size.y * size.z) as usize);
-    for x in 0..size.x {
-        for y in 0..size.y {
-            for z in 0..size.z {
-                let at = min + IVec3::new(x, y, z);
-                let block = if include_blocks {
-                    block_at(ctx.world, (at.x, at.y, at.z)).unwrap_or(*AIR)
-                } else {
-                    *AIR
-                };
-                blocks.push(block);
-            }
-        }
-    }
+    let to_disk = mode == Some(SaveMode::Disk);
+    let full = save_box(ctx.world, name, min, size.as_ivec3(), contents, to_disk);
+    success!("commands.structure.save.success", full)
+}
+
+/// Saves the box of `size` (at most [`MAX_SIZE`]) from `min` on as the
+/// structure `name`, with the world when `to_disk`. Returns its full name.
+pub(crate) fn save_box(
+    world: &mut World,
+    name: &str,
+    min: IVec3,
+    size: IVec3,
+    contents: Contents,
+    to_disk: bool,
+) -> String {
+    let mut template = world::capture(world, min, size, contents);
+    template.disk = to_disk;
     let full = full_name(name);
-    ctx.world
+    world
         .get_resource_or_insert_with(Structures::default)
         .templates
-        .insert(
-            full.clone(),
-            StructureTemplate {
-                size,
-                blocks,
-                disk: mode == Some(SaveMode::Disk),
-                origin: min,
-            },
-        );
-    success!("commands.structure.save.success", full)
+        .insert(full.clone(), template);
+    full
+}
+
+/// Loads the structure `name` with its lowest corner at `origin`; whether
+/// there is one.
+pub(crate) fn load_at(world: &mut World, name: &str, origin: IVec3, placement: &Placement) -> bool {
+    let Some(template) = template(world, &full_name(name)) else {
+        return false;
+    };
+    world::place(world, &template, origin, placement);
+    true
+}
+
+fn template(world: &World, full_name: &str) -> Option<StructureTemplate> {
+    let structures = world.get_resource::<Structures>()?;
+    structures.templates.get(full_name).cloned()
 }
 
 fn load(
@@ -428,12 +322,7 @@ fn load(
     placement: Placement,
 ) -> CommandResult {
     let full = full_name(name);
-    let Some(template) = ctx
-        .world
-        .get_resource::<Structures>()
-        .and_then(|s| s.templates.get(&full))
-        .cloned()
-    else {
+    let Some(template) = template(ctx.world, &full) else {
         return failure!("commands.structure.notFound", full);
     };
     if !(0.0..=100.0).contains(&placement.integrity) {
@@ -445,42 +334,10 @@ fn load(
     if origin.y < bottom {
         return failure!("commands.structure.y.tooLow", bottom);
     }
-    if origin.y + template.size.y > top {
+    if origin.y.saturating_add(template.size.y) > top {
         return failure!("commands.structure.y.tooHigh", top - template.size.y);
     }
-    if !placement.include_blocks {
-        return success!("commands.structure.load.success", name);
-    }
-    let mut random = rand::rngs::StdRng::seed_from_u64(seed_value(placement.seed.as_deref()));
-    let size = template.size;
-    for x in 0..size.x {
-        for y in 0..size.y {
-            for z in 0..size.z {
-                if placement.integrity < 100.0
-                    && random.gen_range(0.0..100.0) >= placement.integrity
-                {
-                    continue;
-                }
-                let block = template.blocks[template.index(x, y, z)];
-                let (mx, mz) = match placement.mirror {
-                    Mirror::None => (x, z),
-                    Mirror::X => (x, size.z - 1 - z),
-                    Mirror::Z => (size.x - 1 - x, z),
-                    Mirror::Xz => (size.x - 1 - x, size.z - 1 - z),
-                };
-                let (rx, rz) = match placement.rotation {
-                    Rotation::R0 => (mx, mz),
-                    Rotation::R90 => (size.z - 1 - mz, mx),
-                    Rotation::R180 => (size.x - 1 - mx, size.z - 1 - mz),
-                    Rotation::R270 => (mz, size.x - 1 - mx),
-                };
-                let at = origin + IVec3::new(rx, y, rz);
-                if block_at(ctx.world, (at.x, at.y, at.z)).is_some_and(|old| old != block) {
-                    set_block(ctx.world, at, block, false);
-                }
-            }
-        }
-    }
+    world::place(ctx.world, &template, origin, &placement);
     success!("commands.structure.load.success", name)
 }
 
@@ -504,6 +361,11 @@ fn seed_value(seed: Option<&str>) -> u64 {
 mod tests {
     use super::*;
     use crate::command::args::assert_covers;
+    use crate::command::exec::setblock::tests::{block, place};
+    use crate::command::exec::test_support::Harness;
+    use crate::registry::BlockRegistry;
+    use crate::registry::block::StateValue;
+    use crate::server::game::blocks::{layer_at, set_block};
 
     #[test]
     fn enums_cover_the_captured_values() {
@@ -512,13 +374,154 @@ mod tests {
         assert_covers::<Mirror>();
         assert_covers::<AnimationMode>();
     }
+
+    /// `name` with these states.
+    fn state(name: &str, states: &[(&str, StateValue)]) -> u32 {
+        let entry = BlockRegistry::vanilla().get_by_name(name).unwrap();
+        states
+            .iter()
+            .fold(entry.default_state_id, |state, (name, value)| {
+                entry.with_state_value(state, name, *value).unwrap()
+            })
+    }
+
+    /// Stairs, a chest with something in it and water: turned a quarter, each
+    /// is where the box puts it and faces the way the box does.
+    #[test]
+    fn blocks_actors_and_water_turn_with_the_box() {
+        let mut h = Harness::new();
+        let op = h.player("Op", true);
+        let facing = |name, side| {
+            state(
+                name,
+                &[("minecraft:cardinal_direction", StateValue::Str(side))],
+            )
+        };
+        let stairs = |side| {
+            state(
+                "minecraft:oak_stairs",
+                &[("weirdo_direction", StateValue::Int(side))],
+            )
+        };
+        set_block(h.world(), IVec3::new(1, 70, 1), stairs(0), false);
+        set_block(
+            h.world(),
+            IVec3::new(2, 70, 1),
+            facing("minecraft:chest", "north"),
+            false,
+        );
+        let water = state("minecraft:water", &[]);
+        crate::server::game::blocks::store_layer(h.world(), IVec3::new(1, 70, 1), water);
+        let diamonds = crate::item::test_support::stack("minecraft:diamond", 5).into_slot();
+        let chest = IVec3::new(2, 70, 1);
+        assert!(crate::server::game::command_set_container_slot(
+            h.world(),
+            chest,
+            3,
+            diamonds
+        ));
+
+        assert!(h.run(op, "/structure save s 1 70 1 2 70 1").is_success());
+        // Through its record, as a world that is saved and loaded has it.
+        let registry = BlockRegistry::vanilla();
+        let mut structures = h.world().resource_mut::<Structures>();
+        let saved = structures.templates.get_mut("mystructure:s").unwrap();
+        let read = StructureTemplate::from_stored(&saved.to_stored(registry), registry).unwrap();
+        assert_eq!(
+            (&read.blocks, &read.liquids),
+            (&saved.blocks, &saved.liquids)
+        );
+        assert_eq!(read.place_data, saved.place_data);
+        *saved = read;
+
+        assert!(
+            h.run(op, "/structure load s 5 70 5 90_degrees")
+                .is_success()
+        );
+        // East is south now, north east.
+        assert_eq!(block(&mut h, 5, 70, 5), stairs(2));
+        assert_eq!(block(&mut h, 5, 70, 6), facing("minecraft:chest", "east"));
+        assert_eq!(layer_at(h.world(), IVec3::new(5, 70, 5)), Some(water));
+        let there = IVec3::new(5, 70, 6);
+        let slots = crate::server::game::command_container_slots(h.world(), there).unwrap();
+        assert_eq!(
+            (slots[3].item_id(), slots[3].count),
+            ("minecraft:diamond", 5)
+        );
+
+        // Mirror `x` turns north to south; without blocks nothing is placed.
+        assert!(
+            h.run(op, "/structure load s 8 70 8 0_degrees x")
+                .is_success()
+        );
+        assert_eq!(block(&mut h, 9, 70, 8), facing("minecraft:chest", "south"));
+        assert!(
+            h.run(op, "/structure load s 8 72 8 0_degrees none true false")
+                .is_success()
+        );
+        assert_eq!(block(&mut h, 9, 72, 8), state("minecraft:air", &[]));
+    }
+
+    /// Mobs in the box are kept and put back as new mobs, turned with it, and
+    /// only when asked for.
+    #[test]
+    fn mobs_are_saved_and_loaded() {
+        use crate::entity::components::transform::Position;
+        use crate::entity::mob::MobKind;
+        let mut h = Harness::new();
+        let op = h.player("Op", true);
+        assert!(h.run(op, "/summon cow 1 70 2").is_success());
+        assert!(h.run(op, "/summon pig 9 70 9").is_success());
+        assert!(h.run(op, "/structure save herd 0 70 0 3 72 3").is_success());
+        let cows = |h: &mut Harness| -> Vec<DVec3> {
+            let world = h.world();
+            let mut mobs = world.query::<(&Position, &MobKind)>();
+            let mut at: Vec<DVec3> = mobs
+                .iter(world)
+                .filter(|(_, kind)| &*kind.0.identifier == "minecraft:cow")
+                .map(|(position, _)| position.0)
+                .collect();
+            at.sort_by(|a, b| a.x.total_cmp(&b.x));
+            at
+        };
+        let first = cows(&mut h)[0];
+        assert!(
+            h.run(op, "/structure load herd 8 70 0 180_degrees none false")
+                .is_success()
+        );
+        assert_eq!(cows(&mut h), [first]);
+        assert!(
+            h.run(op, "/structure load herd 8 70 0 180_degrees")
+                .is_success()
+        );
+        let both = cows(&mut h);
+        assert_eq!(both.len(), 2);
+        let want = DVec3::new(12.0 - first.x, first.y, 4.0 - first.z);
+        assert!(both[1].distance(want) < 1e-3, "{both:?}, want {want}");
+    }
+
+    /// The edge of the numbers is far from everything loaded.
+    #[test]
+    fn far_corners_place_nothing() {
+        let mut h = Harness::new();
+        let op = h.player("Op", true);
+        place(&mut h, 1, 70, 1, "minecraft:stone");
+        let edge = i32::MAX;
+        assert!(h.run(op, "/structure save s 1 70 1 2 71 2").is_success());
+        h.run(
+            op,
+            &format!("/structure save far {edge} 70 {edge} {edge} 70 {edge}"),
+        );
+        h.run(op, &format!("/structure load s {edge} 70 {edge}"));
+        h.run(op, &format!("/structure load s -{edge} 70 -{edge}"));
+    }
 }
 
 /// Replays of the committed BDS 1.26.51 command capture
 /// (`crates/bds-extractor/captures/1.26.51/operator-commands`).
 #[cfg(test)]
 mod bds_capture {
-    use crate::command::exec::evidence::{Replay, segment};
+    use crate::command::exec::evidence::{Replay, assert_same_packets, segment};
     use crate::registry::block::BlockNetworkIds;
     use crate::server::game::blocks::block_at;
     use jolyne::valentine::McpePacketData;
@@ -526,6 +529,21 @@ mod bds_capture {
     #[test]
     fn structure_matches_the_bds_capture() {
         Replay::new().assert_segment("structure", &[]);
+    }
+
+    /// A load sends the blocks that changed and then every block of the box
+    /// again, air too, in BDS's order and with its flags.
+    #[test]
+    fn loads_send_the_blocks_bds_sends() {
+        let mut replay = Replay::new();
+        replay.h.view_chunk(replay.player);
+        let steps = replay.segment_in_ticks("structure");
+        assert_same_packets(&steps, &["UpdateSubChunkBlocksPacket"], &[]);
+        let batches = steps
+            .iter()
+            .map(|step| step.sent_named("UpdateSubChunkBlocksPacket").len())
+            .sum::<usize>();
+        assert_eq!(batches, 5);
     }
 
     /// Every block BDS placed for a load (its first `UpdateSubChunkBlocks`,

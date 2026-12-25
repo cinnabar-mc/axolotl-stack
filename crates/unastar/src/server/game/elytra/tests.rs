@@ -164,6 +164,38 @@ fn gliding_wears_the_elytra_like_bds() {
     }
 }
 
+/// The glider hears of each wear (Unbreaking sweep: the points a glide wore
+/// were read from these packets).
+#[test]
+fn gliding_reports_the_worn_elytra() {
+    use jolyne::valentine::types::EnumsSharedTypesLegacyArmorSlot as ArmorSlot;
+    let mut h = crate::server::game::capture_replay::Replay::new();
+    let player = h.player;
+    let elytra = crate::item::test_support::stack(ELYTRA, 1);
+    let world = h.world();
+    world
+        .get_mut::<ArmourInventory>(player)
+        .unwrap()
+        .set_chestplate(with_durability_damage(&elytra, 7))
+        .unwrap();
+    world.get_mut::<PlayerState>(player).unwrap().gliding = true;
+    let mut players = world.query::<(Entity, &PlayerState)>();
+    for _ in 0..2 * WEAR_INTERVAL {
+        tick_gliding(world, &mut players);
+    }
+    let told: Vec<_> = h
+        .drain()
+        .into_iter()
+        .filter_map(|packet| match packet {
+            McpePacketData::PlayerArmorDamagePacket(worn) => Some(worn),
+            _ => None,
+        })
+        .flat_map(|worn| worn.armor_slotand_damage_pairs)
+        .map(|pair| (pair.armor_slot, pair.damage))
+        .collect();
+    assert_eq!(told, [(ArmorSlot::Torso, 8), (ArmorSlot::Torso, 9)]);
+}
+
 #[test]
 fn no_glide_without_an_elytra_with_two_durability_left() {
     for (chest, glides) in [

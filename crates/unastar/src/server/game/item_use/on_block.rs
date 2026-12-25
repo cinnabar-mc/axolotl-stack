@@ -26,6 +26,7 @@ use crate::entity::components::GameMode;
 use crate::entity::mob::constants::{
     LEVEL_EVENT_COPPER_SCRAPE, LEVEL_EVENT_WAX_OFF, LEVEL_EVENT_WAX_ON,
 };
+use crate::entity::painting;
 use crate::item::ItemStack;
 use crate::registry::BlockRegistry;
 use crate::registry::block::BlockId;
@@ -35,6 +36,7 @@ use crate::server::game::blocks::{block_at, set_block, write_block};
 use crate::server::game::copper::{self, Scrape};
 use crate::server::game::durability::wear_held_predicted;
 use crate::server::game::growth;
+use crate::server::game::lodestone;
 use crate::server::game::types::BlockRegistryResource;
 use crate::server::game::utility::announce_campfire;
 
@@ -92,6 +94,8 @@ pub fn use_on_block(world: &mut World, player: Entity, clicked: IVec3, face: u8)
         id if is_fire_starter(id) => ignite(world, &ctx),
         "minecraft:bone_meal" => fertilize(world, &ctx),
         "minecraft:firework_rocket" => launch_rocket(world, &ctx),
+        painting::IDENTIFIER => hang_painting(world, &ctx),
+        "minecraft:compass" | lodestone::LODESTONE_COMPASS => link_compass(world, &ctx),
         "minecraft:bucket" => fill_bucket(world, &ctx),
         "minecraft:water_bucket" | "minecraft:lava_bucket" | "minecraft:powder_snow_bucket" => {
             empty_bucket(world, &ctx)
@@ -227,6 +231,25 @@ fn launch_rocket(world: &mut World, ctx: &Use) -> bool {
 fn set_down(world: &mut World, ctx: &Use, item: &str) -> bool {
     use crate::entity::vehicle::place::use_on_block;
     if !use_on_block(world, ctx.player, item, ctx.clicked, face_offset(ctx.face)) {
+        return false;
+    }
+    use_one(world, ctx);
+    answer(world, ctx);
+    true
+}
+
+/// Compass: on a lodestone it points there from now on.
+fn link_compass(world: &mut World, ctx: &Use) -> bool {
+    if !lodestone::link(world, ctx.player, ctx.slot, ctx.stack, ctx.clicked) {
+        return false;
+    }
+    answer(world, ctx);
+    true
+}
+
+/// Painting: one of the largest that fit hangs on the clicked face.
+fn hang_painting(world: &mut World, ctx: &Use) -> bool {
+    if !painting::hang(world, ctx.clicked, ctx.face) {
         return false;
     }
     use_one(world, ctx);

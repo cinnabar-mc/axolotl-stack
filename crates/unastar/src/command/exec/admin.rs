@@ -307,10 +307,43 @@ pub fn run_changesetting(ctx: &mut CommandContext<'_>, args: ChangeSettingArgs) 
 /// BDS's bound on `/setmaxplayers` ("maximum allowed connections").
 const MAX_CONNECTIONS: i32 = 40;
 
-/// The connection gate the network accepts players through, resized by
-/// `/setmaxplayers`.
+/// What limits the players online, resized by `/setmaxplayers`.
 #[derive(Resource, Clone)]
-pub struct PlayerLimit(pub Arc<tokio::sync::Semaphore>);
+pub struct PlayerLimit {
+    /// The gate the network accepts connections through.
+    pub gate: Arc<tokio::sync::Semaphore>,
+    /// The listener's player count and limit, which the server list shows.
+    pub slots: jolyne::listener::PlayerSlots,
+    /// Permits a lower maximum still has to take away: connections that are
+    /// joining held them, and players who have not joined yet do not count as
+    /// online.
+    owed: usize,
+}
+
+impl PlayerLimit {
+    pub fn new(gate: Arc<tokio::sync::Semaphore>, slots: jolyne::listener::PlayerSlots) -> Self {
+        Self {
+            gate,
+            slots,
+            owed: 0,
+        }
+    }
+
+    /// Lets `value` players in instead of `previous`. Only free permits can be
+    /// taken away; the next change settles the rest first.
+    fn resize(&mut self, previous: usize, value: usize) {
+        if value > previous {
+            let settled = self.owed.min(value - previous);
+            self.owed -= settled;
+            self.gate.add_permits(value - previous - settled);
+        } else {
+            let wanted = previous - value + self.owed;
+            self.owed = wanted - self.gate.forget_permits(wanted);
+        }
+        // 0 would lift the listener's limit; the empty gate lets nobody in.
+        self.slots.set_max(value.max(1));
+    }
+}
 
 overloads! {
     pub enum SetMaxPlayersArgs for "setmaxplayers" {
@@ -343,14 +376,8 @@ pub fn run_setmaxplayers(ctx: &mut CommandContext<'_>, args: SetMaxPlayersArgs) 
     if let Some(mut config) = ctx.world.get_resource_mut::<ServerConfigResource>() {
         config.0.max_players = value as u32;
     }
-    if let Some(limit) = ctx.world.get_resource::<PlayerLimit>() {
-        let (previous, value) = (previous as usize, value as usize);
-        if value > previous {
-            limit.0.add_permits(value - previous);
-        } else {
-            // Never below the players online, so these permits are free.
-            limit.0.forget_permits(previous - value);
-        }
+    if let Some(mut limit) = ctx.world.get_resource_mut::<PlayerLimit>() {
+        limit.resize(previous as usize, value as usize);
     }
     let mut output =
         CommandOutput::success("commands.setmaxplayers.success", vec![value.to_string()]);
@@ -647,6 +674,38 @@ pub fn run_sendshowstoreoffer(
 mod tests {
     use super::*;
     use crate::command::args::assert_covers;
+
+    /// `/setmaxplayers` moves the listener's limit too, which refuses
+    /// logins and is what the server list shows.
+    #[test]
+    fn a_new_maximum_reaches_the_gate_and_the_listener() {
+        use crate::command::exec::test_support::Harness;
+        use crate::command::{CommandSource, execute};
+        let mut h = Harness::new();
+        h.world()
+            .resource_mut::<ServerConfigResource>()
+            .0
+            .max_players = 2;
+        let limit = PlayerLimit::new(
+            Arc::new(tokio::sync::Semaphore::new(2)),
+            jolyne::listener::PlayerSlots::new(2),
+        );
+        h.world().insert_resource(limit.clone());
+        for (command, players) in [("setmaxplayers 5", 5), ("setmaxplayers 3", 3)] {
+            let output = execute(h.world(), CommandSource::server(), command);
+            assert!(output.is_success(), "{command}: {output:?}");
+            assert_eq!(limit.gate.available_permits(), players, "{command}");
+            assert_eq!(limit.slots.max(), players, "{command}");
+        }
+        // Two connections are joining: only one permit is free to take away,
+        // and the one still owed is not handed out again.
+        let joining = limit.gate.clone().try_acquire_many_owned(2).unwrap();
+        for command in ["setmaxplayers 1", "setmaxplayers 4"] {
+            assert!(execute(h.world(), CommandSource::server(), command).is_success());
+        }
+        drop(joining);
+        assert_eq!(limit.gate.available_permits(), 4);
+    }
 
     #[test]
     fn the_allowlist_file_and_switch_decide_who_joins() {

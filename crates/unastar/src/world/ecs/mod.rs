@@ -32,6 +32,7 @@
 //! ChunkLoader has an on_remove hook that automatically removes the player from
 //! all ChunkViewers when the entity is despawned. No explicit cleanup system needed.
 
+pub mod blob_cache;
 pub mod components;
 pub mod events;
 pub mod generation_worker;
@@ -40,6 +41,7 @@ pub mod manager;
 pub mod streaming;
 pub mod systems;
 
+pub use blob_cache::{Blob, BlobCache};
 pub use components::{
     ChunkActorStore, ChunkData, ChunkFlags, ChunkPendingUnload, ChunkPosition, ChunkState,
     ChunkStateFlags, ChunkTickingState, ChunkViewers, PendingActorRestore, SaveInFlight,

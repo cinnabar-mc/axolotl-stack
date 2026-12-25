@@ -130,6 +130,21 @@ fn saved_actions(world: &World, npc: Entity) -> String {
     }
 }
 
+/// A list a client may give is written longer than it may give it, and still
+/// runs once its NPC was saved and loaded.
+#[test]
+fn a_list_that_grew_when_it_was_saved_still_runs() {
+    let line = "x".repeat(20_000);
+    let command = format!(r#"{{"cmd_line":"{line}","cmd_ver":3}}"#);
+    let given = format!(r#"[{{"button_name":"Go","data":[{command}],"mode":0,"type":1}}]"#);
+    assert!(given.len() <= MAX_ACTIONS_BYTES);
+    let written = given.parse::<NpcActions>().unwrap().to_string();
+    assert!(written.len() > MAX_ACTIONS_BYTES);
+    let (world, npc) = reloaded(&written);
+    let commands = &world.get::<Npc>(npc).unwrap().actions;
+    assert_eq!(commands.button(0).unwrap()[0].line, line);
+}
+
 /// Actions over our limits or of a kind we do not run are saved as they were,
 /// also after another edit, until the NPC gets others.
 #[test]

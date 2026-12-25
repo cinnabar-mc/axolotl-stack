@@ -16,6 +16,7 @@ use crate::entity::mob::components::spawn_entity::SpawnEntityTimers;
 use crate::entity::mob::life::ageing::BabyAge;
 use crate::entity::mob::state::{BreedCooldown, InLove, Persistent};
 use crate::entity::mob::{MobKind, MobSpawnError, SpawnCause, derive_entity, spawn_mob};
+use crate::entity::painting;
 
 use super::save::{KeptTags, current_tick};
 use super::{
@@ -57,6 +58,8 @@ pub enum ActorDecodeError {
     Gear(#[from] crate::entity::mob::gear::persist::GearDecodeError),
     #[error(transparent)]
     Pet(#[from] crate::entity::mob::life::pets::PetDecodeError),
+    #[error("no painting {0:?} can hang there")]
+    Painting(String),
     #[error("cannot spawn the actor: {0}")]
     Spawn(#[source] MobSpawnError),
 }
@@ -105,6 +108,17 @@ impl Fields<'_> {
         match self.0.get(name) {
             None => Ok(false),
             Some(NBTTag::Byte(value)) => Ok(value.0 != 0),
+            Some(_) => Err(ActorDecodeError::WrongType {
+                name,
+                kind: "a Byte",
+            }),
+        }
+    }
+
+    fn byte(&self, name: &'static str) -> Result<Option<u8>, ActorDecodeError> {
+        match self.0.get(name) {
+            None => Ok(None),
+            Some(NBTTag::Byte(value)) => Ok(Some(value.0)),
             Some(_) => Err(ActorDecodeError::WrongType {
                 name,
                 kind: "a Byte",
@@ -179,6 +193,20 @@ pub fn restore_mob(world: &mut World, nbt: &[u8]) -> Result<Entity, RestoreError
         return Ok(crate::entity::mob::leash::knot::restore(
             world, position, unique_id,
         ));
+    }
+    if identifier == painting::IDENTIFIER {
+        let motif = fields.string("Motif")?;
+        let direction = match fields.byte("Dir")? {
+            Some(direction) => direction,
+            None => fields
+                .byte("Direction")?
+                .ok_or(ActorDecodeError::MissingField {
+                    name: "Dir",
+                    kind: "Byte",
+                })?,
+        };
+        return painting::restore(world, position, direction, motif, unique_id)
+            .ok_or_else(|| ActorDecodeError::Painting(motif.to_owned()).into());
     }
     let mob = spawn_mob(world, identifier, position, yaw, SpawnCause::Loaded)
         .map_err(ActorDecodeError::Spawn)?;
