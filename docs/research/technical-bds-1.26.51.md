@@ -781,7 +781,7 @@ Ours (#211) spreads it alike.
 
 Asked for batch 8 (decision 0045, `openspec/changes/ordered-packet-apply`). Three scripted players in one process (`order_probe`) decide the order and the batches of what they send within one tick; `tools/bds-sweep/pvp_race.py`, cases `switch-hit`,
 `switch-other`, `breaks`, `silent` and `step`; read with `packet_order_table.py`. Two sessions, 8 or 10 trials a variant, each variant with one outcome only (stalls of BDS aside); what has one session so far says so. The packets of one trial of each variant and all
-outcomes: `crates/unastar/src/server/game/testdata/pvp-race-{switch-attack,switch-attack-cow,switch-use,switch-break,switch-stack,command-after-input,silent,step,step-cow}.jsonl`.
+outcomes: `crates/unastar/src/server/game/testdata/pvp-race-{switch-attack,switch-attack-cow,switch-use,switch-break,switch-stack,command-after-input,break-time,silent,step,step-cow}.jsonl`.
 
 **One queue a player: a switch of the hotbar slot (`MobEquipment`), an attack and what else the player does wait for its next `PlayerAuthInput` and then happen in the order they were sent, before that input.** On lines of their own or in one batch,
 whatever stands between them, it is the same.
@@ -802,7 +802,7 @@ whatever stands between them, it is the same.
   - **A placement that names another block than the one clicked is refused**: a sheep had eaten the grass, the packet still said grass, and nothing was placed 21 of 21 times. Nor was it with a chicken in the cell.
 - **A break in the input** [`switch-break`] is done with what is held after everything sent before that input: switch to shears, then the input that starts and ends the break of leaves: broken at once, and the leaves drop; the input first: that
   input still counts as by hand, and the leaves break with the shears one input later. Shears first and the hand after the input: broken with the shears.
-  - **Once begun a break goes on with every input of the player, whatever is in it, and with nothing else** [`break-time`, one session so far: stone with a diamond pickaxe takes 6 inputs, dirt by hand 15]: the start alone and then idle inputs
+  - **Once begun a break goes on with every input of the player, whatever is in it, and with nothing else** [`break-time`, 8 trials a variant: stone with a diamond pickaxe takes 6 inputs, dirt by hand 15]: the start alone and then idle inputs
     is as fast as an action in each. **Ten ticks without an input are ten ticks lost** (16 and 25), and when those inputs come at once afterwards, the break makes up for them in that tick. BDS breaks the block at the end without the client's word for it.
   - It uses the tool held with each input and keeps what was done: after 8 inputs by hand and a switch to the pickaxe stone takes 5 or 6 more.
   - **`StopDestroyBlock` does not end it**, with the default position or the block's own: the block breaks on time. **`AbortDestroyBlock` does**, with either. Without one BDS goes on with whatever block is set there later.
