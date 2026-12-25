@@ -14,6 +14,7 @@ use bytes::Bytes;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
 use crate::protocol::{reliability::Reliability, state::RakPriority};
+use crate::session::held;
 
 mod handshake;
 pub mod listener;
@@ -328,9 +329,13 @@ pub struct ReceivedMessage {
 }
 
 impl ReceivedMessage {
-    /// Memory the message holds while it waits to be read.
-    fn held_bytes(&self) -> usize {
-        self.payload.len() + std::mem::size_of::<Self>()
+    /// The most memory the message holds while it waits to be read: its
+    /// payload with the ID byte before it, the shared count of a sliced
+    /// payload, and its place in the queue.
+    pub(crate) fn held_bytes(&self) -> usize {
+        const SHARED: usize = 3 * std::mem::size_of::<usize>();
+        const PLACE: usize = std::mem::size_of::<Result<ReceivedMessage, crate::RaknetError>>() + 8;
+        self.payload.len() + 1 + SHARED + PLACE + 2 * held::ALLOCATION
     }
 }
 

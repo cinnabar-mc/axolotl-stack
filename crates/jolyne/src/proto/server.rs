@@ -26,13 +26,15 @@ use rand::RngCore;
 
 use super::conn::{Connection, Framing};
 use super::handshake;
-use super::packs::{PackProgress, ServerPackExchange, ServerPacks};
+use super::packs::{MAX_PACK_ANSWER_BYTES, PackProgress, ServerPackExchange, ServerPacks};
 use super::phase::{Deferred, Failure, Owner, Phase, Step, deadline_after, unexpected};
 use super::raw::RawPacket;
 use super::session::Session;
 use crate::auth::{AuthenticatedLogin, Trust};
 use crate::config::BedrockListenerConfig;
-use crate::error::{AuthError, HandshakePhase, JolyneError, LoginRefusal, ProtocolError};
+use crate::error::{
+    AuthError, HandshakePhase, JolyneError, LoginRefusal, PackError, ProtocolError,
+};
 use crate::valentine::{
     BorrowedMcpePacketData, ChunkRadiusUpdatedPacket, EnumsConnectionDisconnectFailReason,
     McpePacket, McpePacketData, McpePacketName, NetworkSettingsPacket,
@@ -551,6 +553,11 @@ impl Phase for ServerPacksPhase {
                 Ok(()) => Ok(Step::Wait(self)),
                 Err(error) => Err(Failure::new(error, self)),
             };
+        }
+        let size = packet.inner_frame().len();
+        if size > MAX_PACK_ANSWER_BYTES {
+            let max = MAX_PACK_ANSWER_BYTES;
+            return Err(Failure::new(PackError::AnswerTooLarge { size, max }, self));
         }
         let decoded = match packet.decode() {
             Ok(decoded) => decoded,

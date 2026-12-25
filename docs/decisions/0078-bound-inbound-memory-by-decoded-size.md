@@ -48,28 +48,50 @@ Queueing raw packets looks simpler but is not enough: the tick decodes 64 packet
 into its own queues, so it needs the same ceiling there, the packet checks of decision 0064 need
 the decoded packet before the queue, and decoding would move onto the tick thread.
 
-The limits, all in `crates/unastar/src/network/inbound.rs`:
+The limits. Those of the network path are constants in `crates/unastar/src/network/inbound.rs`,
+those of the login in `crates/jolyne/src/auth`.
 
-| | One session | All sessions |
+| Stage | One session | All sessions |
 | --- | --- | --- |
-| RakNet: fragments, reordering, unread | 2 MiB | 128 MiB |
-| jolyne: message being decoded | 0.7 MiB | |
-| jolyne: decompressed batch (its buffer may be twice as large) | 2 MiB; 3 MiB before the login is answered | |
-| jolyne: early packets during the join | 1 MiB | |
-| Decoded: a session's own reserve | 4 MiB | |
-| Decoded: from the shared pool | 96 MiB + 2 KiB | 256 MiB |
+| RakNet: fragments, reordering, unread, with what keeping them takes | 2 MiB | 128 MiB |
+| jolyne: decoding a batch: the message and a decrypted copy (0.7 each), and its buffer growing from 2 to 4 MiB | 7.5 MiB | |
+| jolyne: the batch while its packets are read | 4 MiB | |
+| jolyne: early packets during the join, 1,024 of them | 1.2 MiB | |
+| Verifying the login: 3 bytes per character, and 1 MiB for its auth JSON | 13 MiB | |
+| Decoding a pack answer: 64 KiB × 48 | 3 MiB | |
+| The login's client data, kept while the player is connected; a second copy until it has spawned | 3 MiB each | |
+| The player's own list entry: images decoded (1.75), geometry written again (2.2) | 4.5 MiB | |
+| Writing that geometry again: 512 KiB × 73 = 37 MiB, rounded up | | 40 MiB, one join at a time |
+| Decoded packets: a session's own reserve | 4 MiB | |
+| Decoded packets: from the shared pool | 96 MiB + 2 KiB | 256 MiB |
 
-- **One joined session: at most about 108 MiB** (2 + 0.7 + 4 + 1 + 4 + 96).
-- **Before the login is answered: at most about 22 MiB** (2 + 0.7 + 6 + 1, and about 12 MiB of
-  copies while the login is verified).
-- **All sessions: at most `max_players` × 20 MiB + 384 MiB**, 784 MiB with the default 20 players,
-  because the connection gate admits `max_players` connections, joining ones included. The tick
-  thread adds one packet at a time while it converts it (at most 96 MiB).
+What one connection holds at once, in MiB:
+
+- **Before the login is answered: 19** (RakNet 2 + batch 4 + verifying 13; in the encryption
+  handshake after it 2 + 7.5 + 1.2 + 3 = 13.7).
+- **While it joins: 21.2** (2 + 7.5 + 1.2 + client data 3 + 3 + list entry 4.5).
+- **Joined: 117** (2 + 7.5 + reserve 4 + pool 96 + client data 3 + list entry 4.5), and 3 more
+  until the tick loop has spawned the player.
+
+**All sessions: `max_players` × 22 MiB + 424 MiB**, so 864 MiB with the default 20 players. 22 is the
+most a connection holds outside the shared limits (7.5 + 4 + 3 + 3 + 4.5), 424 is 128 + 256 + 40,
+and the connection gate admits `max_players` connections, joining ones included. The tick thread adds
+one packet at a time while it converts it (at most 96 MiB), or one player's geometry.
+
+Batches may be 4 MiB because a login may: a 512x512 skin with a cape, 100 KB of geometry and eight
+animation frames is 3.0 MB. A split-screen guest sends the same during its host's play
+(`SubClientLogin`), so the limit does not change with the login. Any other packet may be 2 MiB. The
+guest's login is one byte string and is charged 4 bytes per byte instead of 48.
+
+Nothing of a login is trusted while it is parsed, so its JSON goes into types that cannot grow:
+the JWT header is capped, the signature is checked over the received text, and only then is the
+payload parsed, into our own struct. A JWT library's `decode` also reads the claims it knows
+(`iss`, `aud`) and an embedded key into free-form values, 72 bytes per byte of JSON.
 
 A session without room stops reading. The reserve is never lent out, so an ordinary player's
 packets find room while others hold the whole pool; a full queue of movement inputs fits in it.
-The largest charge a session may take is that of a packet as large as a batch, so whatever an
-accepted batch holds can be admitted sooner or later, except a server's own `SubChunk` packet.
+The largest charge a session may take is that of a 2 MiB packet, so whatever is not refused for
+its size is admitted sooner or later.
 
 Nobody is disconnected for a slow server: a full queue also only stops reads now, and a flood is
 judged by the clock (512 packets ahead of 64 per 50 ms). RakNet then holds up to 1,024 unread
@@ -85,13 +107,25 @@ messages (it was 128), about 50 seconds of an honest client.
   [the solution note](../solutions/protocol/decoded-packets-take-up-to-32-bytes-per-wire-byte.md).
 - Bad, because every packet is now copied out of its batch.
 
+### Not covered
+
+- **NetherNet** (axelerator): the transport's own buffers have no byte limit. jolyne's limits on a
+  login hold there too; after it, jolyne's default of 16 MiB per batch.
+- **Packet handlers**: what one allocates while it applies a packet, and what it stores.
+- **Outbound queues**: 1,024 packets per player, by count. What a client can make others receive is
+  capped per packet instead: 512 emotes in a list, 256 bytes of text in an emote or arm swing. A chat
+  message may be 65,536 characters, as in BDS.
+- RakNet's own tables (sequence windows, acknowledgements), under 0.5 MiB a connection.
+
 ### Confirmation
 
 `crates/unastar/tests/inbound_packet_cost.rs` measures the packets that grow most with a counting
-allocator and fails when one takes more than its charge. `crates/unastar/src/network/inbound/tests.rs`
-and `crates/unastar/src/network/tests.rs` check the limits, the backpressure and the release.
+allocator and fails when one takes more than its charge. `crates/jolyne/tests/login_memory.rs` does the
+same for verifying a login, and `crates/tokio-raknet/src/session/held.rs` for what RakNet keeps.
+`crates/unastar/src/network/inbound/tests.rs` and `crates/unastar/src/network/tests.rs` check the
+limits, the backpressure and the release.
 
 ## More Information
 
-The numbers are ours, not measured from BDS. NetherNet connections (axelerator) have no such
-limit in their transport yet.
+The limits are ours, not measured from BDS. The parity rows of the login, the pack answer and the
+relayed packets list them as `provisional`.

@@ -34,6 +34,11 @@ pub enum JoinError {
 pub const UNREADABLE_PLAYER_DATA_MESSAGE: &str =
     "Unable to load saved player data. Contact the server operator.";
 
+/// Lets one join at a time rewrite its skin for the player list. That builds a tree of the
+/// skin's geometry, up to about 40 MiB for the largest a login may carry
+/// (`jolyne::auth::client_data::MAX_GEOMETRY_BYTES`).
+static SKIN_CONVERSION: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
+
 /// What StartGame is built from: the startup template and the live clock,
 /// difficulty and game rules.
 #[derive(Clone, Copy)]
@@ -194,14 +199,20 @@ pub async fn accept_join_sequence(
     // opens the StartGame batch with the count, the player's own list entry
     // and the clock state (member join fixtures 00011-00013).
     let reservation = world.roster.reserve(session_id);
-    let own = crate::server::game::roster::RosterEntry::new(
-        identity.uuid(),
-        session_id as i64,
-        identity.display_name(),
-        identity.xuid(),
-        &client_data,
-        reservation.colour(),
-    );
+    let own = {
+        let _turn = SKIN_CONVERSION
+            .acquire()
+            .await
+            .expect("the semaphore is never closed");
+        crate::server::game::roster::RosterEntry::new(
+            identity.uuid(),
+            session_id as i64,
+            identity.display_name(),
+            identity.xuid(),
+            &client_data,
+            reservation.colour(),
+        )
+    };
     join_params.before_start_game = crate::server::game::roster::before_start_game(
         world.state.sleeping_players(reservation.online()),
         &own,

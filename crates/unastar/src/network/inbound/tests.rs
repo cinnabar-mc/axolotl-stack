@@ -3,7 +3,9 @@ use std::time::Duration;
 use jolyne::valentine::types::{
     SerializedSkinRef, SkinImage, SubChunkPacketPayloadSubChunkPosOffset,
 };
-use jolyne::valentine::{McpePacket, PlayerSkinPacket, SubChunkRequestPacket};
+use jolyne::valentine::{
+    McpePacket, PlayerSkinPacket, SubChunkRequestPacket, SubClientLoginPacket,
+};
 use tokio::task::yield_now;
 
 use super::*;
@@ -315,14 +317,24 @@ fn honest_large_packets_fit() {
         ],
         ..Default::default()
     };
-    for (name, packet) in [
-        ("skin", McpePacket::from(skin)),
-        ("view", McpePacket::from(view)),
+    // A split-screen guest's login: a 512x512 skin with a cape, geometry and animations.
+    let guest = SubClientLoginPacket {
+        sub_client_connection_request: vec![b'A'; 3_000_000].into(),
+    };
+    for (name, packet, largest) in [
+        ("skin", McpePacket::from(skin), LARGEST_PACKET_BYTES),
+        ("view", McpePacket::from(view), LARGEST_PACKET_BYTES),
+        ("guest", McpePacket::from(guest), BATCH_BYTES),
     ] {
         let packet = RawPacket::from_packet(&packet).unwrap();
         let size = packet.inner_frame().len();
-        assert!(size <= BATCH_BYTES, "{name}: {size} bytes on the wire");
+        assert!(size <= largest, "{name}: {size} bytes on the wire");
         let cost = packet_cost(&packet);
         assert!(cost <= SESSION_BURST_BYTES, "{name}: costs {cost}");
     }
+    let options = connection_options();
+    assert_eq!(
+        options.max_login_decompressed, options.limits.max_decompressed,
+        "a guest's login is as large as a host's"
+    );
 }

@@ -1036,6 +1036,65 @@ async fn deferring_more_than_the_configured_bound_fails_the_join() {
     }
 }
 
+/// The answer of a client that wants 1,000 packs is read; one with room for many more, in
+/// names of no length at all, is refused before it is decoded.
+#[tokio::test]
+async fn a_pack_answer_larger_than_any_offer_is_refused_undecoded() {
+    use crate::error::PackError;
+    use crate::proto::packs::MAX_PACK_ANSWER_BYTES;
+    use crate::valentine::{
+        ResourcePackClientResponseDownloadingjson, ResourcePackClientResponsePacket,
+        ResourcePackClientResponsePacketResponse as Response,
+    };
+    let harness = Harness::new(BedrockListenerConfig {
+        online_mode: false,
+        ..Default::default()
+    });
+    let answer = |names: Vec<String>| async {
+        let (ready, mut client) = harness.through_login().await.unwrap();
+        let mut packs = ready
+            .start_packs(Instant::now())
+            .map_err(|f| f.error)
+            .unwrap();
+        let packet = McpePacket::from(ResourcePackClientResponsePacket {
+            response: Response::Downloading(ResourcePackClientResponseDownloadingjson {
+                downloading_packs: names.into_iter().map(Into::into).collect(),
+                ..Default::default()
+            }),
+        });
+        client
+            .connection()
+            .queue_packet(&packet, Instant::now())
+            .unwrap();
+        client.connection().flush().unwrap();
+        pump(&mut client, &mut packs);
+        packs
+            .advance(Instant::now())
+            .map(|_| ())
+            .map_err(|f| f.error)
+            .unwrap_err()
+    };
+
+    let names = (0..1000u128).map(|id| format!("{}_1.21.130", uuid::Uuid::from_u128(id)));
+    let error = answer(names.collect()).await;
+    // Read: the server offers no pack of that name.
+    assert!(
+        matches!(
+            &error,
+            JolyneError::Protocol(ProtocolError::Pack(PackError::UnknownPack(_)))
+        ),
+        "{error:?}"
+    );
+    let error = answer(vec![String::new(); MAX_PACK_ANSWER_BYTES]).await;
+    assert!(
+        matches!(
+            &error,
+            JolyneError::Protocol(ProtocolError::Pack(PackError::AnswerTooLarge { .. }))
+        ),
+        "{error:?}"
+    );
+}
+
 /// A server takes only small batches until it has answered `LoginSuccess`,
 /// and the configured ones afterwards.
 #[tokio::test]

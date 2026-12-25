@@ -19,15 +19,18 @@ not enough because the bytes live elsewhere, for the outbound side).
   the game tick that applied it is over: a reserve and a capped part of a shared pool per session.
 - A session without room, or with a full queue, stops reading instead of being disconnected. A
   flood is judged by the clock, not by how far the tick loop has got.
-- jolyne accepts smaller batches until the login is answered (`max_login_decompressed`) and at
-  most 64 KiB of login auth JSON.
-- tokio-raknet's listener bounds the received bytes a session holds, and all sessions together.
+- jolyne accepts smaller batches until the login is answered (`max_login_decompressed`), at
+  most 64 KiB of login auth JSON and of a pack answer, and parses a login in bounded memory.
+- tokio-raknet's listener bounds the received bytes a session holds, and all sessions together,
+  counting what keeping each message takes.
+- unastar does not relay an emote list, emote or arm swing larger than an honest client's.
 
 ## Impact
 
 - `crates/unastar` (`network/inbound.rs`, `network/mod.rs`, `server/runtime.rs`),
-  `crates/jolyne` (`config.rs`, `proto/conn.rs`, `proto/server.rs`, `auth/mod.rs`),
+  `crates/jolyne` (`config.rs`, `proto/conn.rs`, `proto/server.rs`, `proto/compression.rs`, `auth/`),
   `crates/tokio-raknet` (listener, session buffers).
-- No parity rows: the limits are ours, BDS's are not measured.
+- Parity rows of the login, pack answer, emote and swing packets list the limits as `provisional`:
+  they are ours, BDS's are not measured.
 - Out of scope: the NetherNet transport's own buffers, what handlers allocate while they apply a
   packet, and outbound queues.

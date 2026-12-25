@@ -20,7 +20,7 @@ Evidence: crates/tokio-raknet/tests/integration_handshake.rs (`client_buffers_40
 ## ADDED Requirements
 
 ### Requirement: Received bytes are bounded
-A listener session SHALL NOT hold more than `max_inbound_bytes` (default 2 MiB) of received data: fragments of incomplete messages, ordered messages waiting for an earlier one, and messages its stream has not read. Over it the listener MUST notify the peer (`QueueTooLong`) and drop the session at once, without draining it. While all sessions together hold more than `max_total_inbound_bytes` (default 128 MiB), each maintenance tick MUST drop every session holding more than an even share of it.
+A listener session SHALL NOT hold more than `max_inbound_bytes` (default 2 MiB) of received data: fragments, ordered messages waiting for an earlier one and unread messages, each with the memory that keeping it takes. Over it the listener MUST notify the peer (`QueueTooLong`) and drop the session at once, without draining it. While all sessions hold more than `max_total_inbound_bytes` (default 128 MiB), each maintenance tick MUST drop every session holding over an even share.
 
 #### Scenario: Unread messages
 - **WHEN** a stream with `max_inbound_bytes` of 256 KiB is not read and its client sends two messages of 200 KiB
@@ -32,6 +32,10 @@ A listener session SHALL NOT hold more than `max_inbound_bytes` (default 2 MiB) 
 
 #### Scenario: Messages waiting for an earlier one
 - **WHEN** ordered messages arrive ahead of a missing index
-- **THEN** their bytes count until the missing one arrives or is skipped
+- **THEN** they count until the missing one arrives or is skipped
 
-Evidence: crates/tokio-raknet/src/transport/listener.rs (`RaknetListenerConfig`, `invalid_listener_config_is_rejected`), crates/tokio-raknet/src/transport/listener/online.rs (`refuse_excess_inbound`, `inbound_allowance`), crates/tokio-raknet/src/session/ordering_channels.rs (`buffered_bytes_follow_what_waits_for_an_earlier_index`), crates/tokio-raknet/src/session/split_assembler.rs (`buffered_bytes_count_incomplete_messages_only`), crates/jolyne/tests/raknet_listener.rs (`unread_messages_are_bounded_by_bytes`)
+#### Scenario: One-byte messages
+- **WHEN** 1,999 messages of one byte wait for an earlier one, in whatever order they arrived
+- **THEN** they count as at least the heap memory they take, and as at most twice that
+
+Evidence: crates/tokio-raknet/src/transport/listener.rs (`RaknetListenerConfig`, `invalid_listener_config_is_rejected`), crates/tokio-raknet/src/transport/listener/online.rs (`refuse_excess_inbound`, `inbound_allowance`), crates/tokio-raknet/src/session/ordering_channels.rs (`buffered_bytes_follow_what_waits_for_an_earlier_index`), crates/tokio-raknet/src/session/split_assembler.rs (`buffered_bytes_count_incomplete_messages_only`), crates/tokio-raknet/src/session/held.rs (`reordered_messages_take_no_more_than_they_count`, `fragments_take_no_more_than_they_count`, `unread_messages_take_no_more_than_they_count`), crates/jolyne/tests/raknet_listener.rs (`unread_messages_are_bounded_by_bytes`)

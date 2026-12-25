@@ -322,7 +322,9 @@ fn packets_that_can_never_fit_are_refused_with_a_reason() {
         };
         for (packet, message) in [
             (terrain.into(), "Packet too large."),
-            (view_request(0, 1_000_000), "Received an invalid packet."),
+            // 3 MB: only a guest's login may be over 2 MiB. 4.5 MB: over a batch's limit.
+            (view_request(0, 1_000_000), "Packet too large."),
+            (view_request(0, 1_500_000), "Received an invalid packet."),
         ] {
             let mut session = session().await;
             session.client.send_packet(packet).await.unwrap();

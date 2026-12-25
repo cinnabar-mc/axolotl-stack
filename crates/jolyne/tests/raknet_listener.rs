@@ -142,17 +142,18 @@ async fn unread_messages_are_bounded_by_bytes() {
     .await
     .unwrap();
     let address = listener.local_addr();
-    let message = |byte: u8, len: usize| {
-        Message::new(vec![byte; len]).reliability(Reliability::ReliableOrdered)
+    // Always the game batch's ID: others, such as 0xa0 and 0xc0, are RakNet's own.
+    let message = |index: u32, len: usize| {
+        let mut payload = vec![0; len];
+        payload[0] = 0xfe;
+        payload[1..5].copy_from_slice(&index.to_le_bytes());
+        Message::new(payload).reliability(Reliability::ReliableOrdered)
     };
 
     let mut client = RaknetStream::connect(address).await.unwrap();
     let mut server = listener.accept().await.unwrap();
     for index in 0..300u32 {
-        client
-            .send_encoded(message(0x80 + (index % 100) as u8, 200))
-            .await
-            .unwrap();
+        client.send_encoded(message(index, 200)).await.unwrap();
     }
     tokio::time::sleep(Duration::from_millis(500)).await;
     for index in 0..300u32 {
@@ -161,19 +162,14 @@ async fn unread_messages_are_bounded_by_bytes() {
             .expect("every message was kept")
             .expect("the connection is open")
             .expect("the connection is open");
-        assert_eq!(received.id, 0x80 + (index % 100) as u8);
+        assert_eq!(received.id, 0xfe);
+        assert_eq!(received.payload[..4], index.to_le_bytes());
     }
 
     // Read messages no longer count: this one alone is under the limit.
-    client
-        .send_encoded(message(0xfe, 200 * 1024))
-        .await
-        .unwrap();
+    client.send_encoded(message(0, 200 * 1024)).await.unwrap();
     // This one is not, with the first still unread.
-    client
-        .send_encoded(message(0xfe, 200 * 1024))
-        .await
-        .unwrap();
+    client.send_encoded(message(0, 200 * 1024)).await.unwrap();
     let ended = tokio::time::timeout(Duration::from_secs(10), async {
         while let Some(Ok(_)) = client.recv_message().await {}
     });

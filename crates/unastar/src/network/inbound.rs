@@ -67,13 +67,15 @@ pub const RAKNET_SESSION_BYTES: usize = 2 * MIB;
 /// The same for all sessions together.
 pub const RAKNET_TOTAL_BYTES: usize = 128 * MIB;
 
-/// Largest decompressed batch before the login is answered. The login holds the skin
-/// image in base64 twice, so this fits a 512x512 skin with its geometry.
-pub const LOGIN_BATCH_BYTES: usize = 3 * MIB;
-/// Largest decompressed batch after it. A client batches what it sends in a tick; the
-/// largest honest packet is a skin change (1 MiB of pixels at 512x512), and asking for
-/// every sub-chunk at render distance 32 takes about 400 KiB.
-pub const BATCH_BYTES: usize = 2 * MIB;
+/// Largest decompressed batch, before the login is answered and after it. The largest one
+/// holds a login: its images are in base64 twice, so a 512x512 skin with a cape, 100 KB of
+/// geometry and eight animation frames takes 3.0 MB. A split-screen guest's
+/// `SubClientLogin` is as large and arrives during the host's play.
+pub const BATCH_BYTES: usize = 4 * MIB;
+/// Largest packet admitted, except `SubClientLogin`. The largest honest one is a skin
+/// change (1 MiB of pixels at 512x512); asking for every sub-chunk at render distance 32
+/// takes about 400 KiB.
+pub const LARGEST_PACKET_BYTES: usize = 2 * MIB;
 /// Packets and bytes of early packets kept during the join.
 pub const DEFERRED_PACKETS: usize = 1024;
 pub const DEFERRED_BYTES: usize = MIB;
@@ -81,9 +83,9 @@ pub const DEFERRED_BYTES: usize = MIB;
 /// Decoded bytes each session may hold whatever other sessions do. A full queue of
 /// movement inputs (about 110 bytes, so a cost of 7.3 KB each) fits in it.
 pub const SESSION_RESERVE_BYTES: usize = 4 * MIB;
-/// Decoded bytes one session may hold beyond its reserve: one packet as large as a batch
-/// may be, so a session can always make progress with whatever its batches hold.
-pub const SESSION_BURST_BYTES: usize = PACKET_BYTES + BATCH_BYTES * DECODED_BYTES_PER_BYTE;
+/// Decoded bytes one session may hold beyond its reserve: one packet of the largest size,
+/// so a session can always make progress. A packet that costs more is refused.
+pub const SESSION_BURST_BYTES: usize = PACKET_BYTES + LARGEST_PACKET_BYTES * DECODED_BYTES_PER_BYTE;
 /// Decoded bytes all sessions together may hold beyond their reserves.
 pub const SHARED_BURST_BYTES: usize = 256 * MIB;
 
@@ -100,6 +102,9 @@ const DECODED_BYTES_PER_BYTE: usize = 48;
 /// The exception: a `SubChunk` entry is 856 bytes in memory and 10 on the wire. Only servers
 /// send that packet.
 const SUB_CHUNK_BYTES_PER_BYTE: usize = 96;
+/// `SubClientLogin` is one byte string, nothing in it grows: the packet's bytes, and room for
+/// the three copies that verifying a login takes (`jolyne::auth::authenticate_login`).
+const SUB_CLIENT_LOGIN_BYTES_PER_BYTE: usize = 4;
 /// What a packet takes whatever its size: the packet itself (`StartGame`, the largest, has
 /// 1184 bytes) and its boxes.
 const PACKET_BYTES: usize = 2048;
@@ -109,7 +114,8 @@ const _: () = {
     // Semaphores count permits, one per byte, and hand them out by `u32`.
     assert!(SESSION_BURST_BYTES < u32::MAX as usize);
     assert!(SHARED_BURST_BYTES <= Semaphore::MAX_PERMITS);
-    assert!(LOGIN_BATCH_BYTES < SESSION_BURST_BYTES);
+    // A guest's login is never refused for its size.
+    assert!(PACKET_BYTES + BATCH_BYTES * SUB_CLIENT_LOGIN_BYTES_PER_BYTE <= SESSION_BURST_BYTES);
     // The sizes the charge is worked out from. A protocol update that breaks one of these
     // needs the whole list of collection entries checked again.
     assert!(size_of::<BorrowedStr>() <= 32 && size_of::<BedrockString>() <= 32);
@@ -122,10 +128,10 @@ const _: () = {
 
 /// The most memory `packet` can take while it is decoded, queued and applied.
 pub fn packet_cost(packet: &RawPacket) -> usize {
-    let per_byte = if packet.is(McpePacketName::SubChunkPacket) {
-        SUB_CHUNK_BYTES_PER_BYTE
-    } else {
-        DECODED_BYTES_PER_BYTE
+    let per_byte = match packet.name() {
+        Some(McpePacketName::SubChunkPacket) => SUB_CHUNK_BYTES_PER_BYTE,
+        Some(McpePacketName::SubClientLoginPacket) => SUB_CLIENT_LOGIN_BYTES_PER_BYTE,
+        _ => DECODED_BYTES_PER_BYTE,
     };
     PACKET_BYTES + packet.inner_frame().len() * per_byte
 }
@@ -137,7 +143,7 @@ pub fn connection_options() -> ConnectionOptions {
             max_decompressed: BATCH_BYTES,
             ..BatchLimits::default()
         },
-        max_login_decompressed: LOGIN_BATCH_BYTES,
+        max_login_decompressed: BATCH_BYTES,
         max_deferred_packets: DEFERRED_PACKETS,
         max_deferred_bytes: DEFERRED_BYTES,
         ..ConnectionOptions::default()

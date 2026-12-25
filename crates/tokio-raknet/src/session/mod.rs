@@ -10,6 +10,7 @@
 //! - Congestion Control (sliding window)
 
 pub mod ack_queue;
+pub(crate) mod held;
 mod inbound;
 pub mod manager;
 mod ordering_channels;
@@ -297,8 +298,8 @@ impl Session {
         Ok(())
     }
 
-    /// Received bytes not yet deliverable: fragments of incomplete messages
-    /// and messages waiting for an earlier ordering index.
+    /// Received bytes not yet deliverable, with what keeping them takes: fragments
+    /// of incomplete messages and messages waiting for an earlier ordering index.
     pub(crate) fn buffered_inbound_bytes(&self) -> usize {
         self.split_assembler.buffered_bytes() + self.ordering.buffered_bytes()
     }

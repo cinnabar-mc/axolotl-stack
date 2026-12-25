@@ -336,10 +336,12 @@ impl Connection {
         for packet in self.inbound.range(start..) {
             if packet.is(McpePacketName::PacketViolationWarningPacket) {
                 // The peer rejected one of our packets; the connection
-                // usually closes next without a reason.
+                // usually closes next without a reason. Any peer can send this, so a
+                // long report is not decoded and written out.
+                let short = packet.inner_frame().len() <= 4096;
                 tracing::warn!(
                     report = %HexPreview(packet.body()),
-                    decoded = ?packet.clone().decode().map(|packet| packet.data),
+                    decoded = ?short.then(|| packet.clone().decode().map(|packet| packet.data)),
                     "peer reported a packet violation"
                 );
             }

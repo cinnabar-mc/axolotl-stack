@@ -26,6 +26,15 @@ packet, which no generated type reports.
   ceiling is the largest `size_of::<Entry>() / min` over all of them (175 in 1.26.51, none without
   a minimum). NBT stays raw bytes. Add up to 31 bytes of allocator overhead per allocation, which
   needs at least two wire bytes, and the packet's own bytes.
+- **JSON grows more than packets do.** A tree of values (`serde_json::Value`, or anything serde
+  buffers for an `untagged` or `flatten` type) takes up to 72 bytes per character for nested arrays.
+  `jsonwebtoken::decode` builds one of `iss` and `aud` whatever the validation says, and one of the
+  header's `jwk` before it checks the signature. A struct of plain fields does not grow, except in
+  its error: serde repeats a string found in the place of a number, at up to eight times its size.
+- **`IgnoredAny` accepts any depth.** `serde_json` skips values without recursing, so JSON it has
+  validated can still overflow the stack of a recursive parser that reads it next.
+- **Per-entry overhead is most of a small message.** A one-byte RakNet message waiting in a `BTreeMap`
+  takes about 190 bytes: tree nodes are half full, and the byte is an allocation.
 - **Counting messages hides bytes one layer down too.** RakNet's reorder buffers were bounded by
   2,047 messages per channel, and a message is up to 732 KiB.
 - A closing RakNet session (`Optimized`) still accepts data for up to five seconds while it
@@ -37,4 +46,6 @@ packet, which no generated type reports.
   adjust `DECODED_BYTES_PER_BYTE` or add an exception in `crates/unastar/src/network/inbound.rs`.
   `crates/unastar/tests/inbound_packet_cost.rs` measures the shapes known to be the worst; add new
   ones there.
+- Parse what an unverified peer sends into plain structs, check depth before recursing, and measure
+  the peak with a counting allocator (`crates/jolyne/tests/login_memory.rs`).
 - Charge before decoding, not after: by then the memory is already taken.

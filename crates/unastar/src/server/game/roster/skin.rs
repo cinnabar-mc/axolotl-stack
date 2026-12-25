@@ -26,7 +26,7 @@
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use jolyne::auth::ClientData;
-use jolyne::auth::client_data::PersonaPiece;
+use jolyne::auth::client_data::{MAX_SKIN_JSON_DEPTH, PersonaPiece};
 use jolyne::valentine::types::{
     AnimatedImageData, EnumsSharedTypespersonaArmSizeType, EnumsSharedTypespersonaPieceType,
     EnumspersonaAnimatedTextureType, EnumspersonaAnimationExpression, MceColor,
@@ -228,6 +228,7 @@ pub fn geometry_json(geometry: &str) -> String {
         let mut parser = JsonParser {
             text: geometry.as_bytes(),
             at: 0,
+            depth: 0,
         };
         parser.document().unwrap_or(Json::Null)
     };
@@ -329,6 +330,9 @@ fn is_json_number(text: &str) -> bool {
 struct JsonParser<'a> {
     text: &'a [u8],
     at: usize,
+    /// Arrays and objects open at the cursor. Each is a stack frame, so there
+    /// are at most [`MAX_SKIN_JSON_DEPTH`], as many as a login may hold.
+    depth: usize,
 }
 
 impl JsonParser<'_> {
@@ -365,6 +369,16 @@ impl JsonParser<'_> {
     }
 
     fn value(&mut self) -> Option<Json> {
+        if self.depth > MAX_SKIN_JSON_DEPTH {
+            return None;
+        }
+        self.depth += 1;
+        let value = self.nested_value();
+        self.depth -= 1;
+        value
+    }
+
+    fn nested_value(&mut self) -> Option<Json> {
         self.space();
         match *self.text.get(self.at)? {
             b'n' => self.literal("null", Json::Null),
@@ -564,6 +578,15 @@ mod tests {
         ] {
             assert_eq!(float_text(value), bds, "{value:e}");
         }
+    }
+
+    /// Whatever a login may hold is parsed; deeper JSON must not use up the stack.
+    #[test]
+    fn geometry_nests_as_deep_as_a_login_may_and_no_deeper() {
+        let nested = |levels: usize| format!("{}{}", "[".repeat(levels), "]".repeat(levels));
+        let deepest = nested(MAX_SKIN_JSON_DEPTH);
+        assert_eq!(geometry_json(&deepest), format!("{deepest}\n"));
+        assert_eq!(geometry_json(&nested(1_000_000)), "null\n");
     }
 
     #[test]

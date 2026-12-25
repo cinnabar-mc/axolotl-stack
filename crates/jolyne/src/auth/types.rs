@@ -1,6 +1,7 @@
 //! Login authentication payload shapes, token claims and the validated identity.
 
 use crate::auth::client_data::ClientData;
+use crate::auth::legacy::LegacyChain;
 use crate::error::AuthError;
 use md5::{Digest, Md5};
 use serde::Deserialize;
@@ -41,9 +42,9 @@ pub struct AuthInfo {
     pub token: Option<String>,
     /// Legacy JWT chain container, as a JSON object or a JSON-encoded string.
     #[serde(rename = "Certificate")]
-    pub certificate: Option<serde_json::Value>,
+    pub certificate: Option<LegacyChain>,
     /// Legacy JWT chain sent at the JSON root by some clients instead of `Certificate`.
-    pub chain: Option<serde_json::Value>,
+    pub chain: Option<LegacyChain>,
 }
 
 /// Legacy chain `extraData` (gophertunnel `login.IdentityData` JSON shape).

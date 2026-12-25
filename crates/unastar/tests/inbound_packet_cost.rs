@@ -17,6 +17,7 @@ use jolyne::valentine::types::{
 use jolyne::valentine::{
     AvailableCommandsPacket, ClientCacheBlobStatusPacket, EmoteListPacket, ItemStackRequestPacket,
     McpePacket, McpePacketArgs, PlayerSkinPacket, SubChunkPacket, SubChunkRequestPacket,
+    SubClientLoginPacket,
 };
 use unastar::network::inbound::packet_cost;
 
@@ -175,6 +176,13 @@ fn packets_never_take_more_memory_than_they_are_charged() {
                 ..Default::default()
             },
             ..Default::default()
+        }
+        .into(),
+    );
+    measure(
+        "a guest's login",
+        SubClientLoginPacket {
+            sub_client_connection_request: vec![b'A'; 3_000_000].into(),
         }
         .into(),
     );

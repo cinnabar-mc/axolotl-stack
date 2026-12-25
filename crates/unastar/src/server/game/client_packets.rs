@@ -6,7 +6,9 @@
 //!
 //! - `Emote` for the sender itself reaches the other players with the
 //!   server-side flag (1) added; `EmoteList` reaches them unchanged; neither
-//!   is echoed to the sender.
+//!   is echoed to the sender. Ours, not measured: ones larger than an honest
+//!   client's ([`MAX_RELAYED_EMOTES`], [`MAX_RELAYED_TEXT_BYTES`]) are not
+//!   relayed, because each waits in the send queue of every viewer.
 //! - `ClientCacheBlobStatus` is answered with a `ClientCacheMissResponse`
 //!   holding the missing blobs the server has, even when the client claimed
 //!   no blob cache (unastar never has any).
@@ -32,6 +34,16 @@ use crate::server::broadcast::players_seeing;
 
 /// The `Emote` flag BDS adds to every emote it relays (server side).
 pub const EMOTE_FLAG_SERVER: u8 = 1;
+
+/// Longest emote list relayed, in emotes of 16 bytes. Every viewer gets a copy of
+/// its own. Ours: far more than a player can equip, but how many BDS relays is
+/// not measured.
+pub const MAX_RELAYED_EMOTES: usize = 512;
+
+/// Most text relayed from a client's emote or arm swing, all its fields
+/// together. They hold short names and IDs: an emote's UUID, an XUID, a platform
+/// ID, the kind of swing. Ours: BDS's limit is not measured.
+pub const MAX_RELAYED_TEXT_BYTES: usize = 256;
 
 /// Close reasons BDS accepts in `ServerboundDataDrivenScreenClosed`, in any
 /// ASCII case (`ProgrammaticClose` is accepted); the first three are the
@@ -64,15 +76,26 @@ pub fn relay_emote(world: &World, player: Entity, emote: &EmotePacket) {
         tracing::debug!(?player, "Ignoring Emote for another actor");
         return;
     }
+    let text = emote.emote_id.len() + emote.xuid.len() + emote.platform_id.len();
+    if text > MAX_RELAYED_TEXT_BYTES {
+        tracing::debug!(?player, text, "Not relaying an oversized Emote");
+        return;
+    }
     let mut relayed = emote.clone();
     relayed.flags |= EMOTE_FLAG_SERVER;
     send_to_viewers(world, player, relayed.into());
 }
 
-/// Relays a player's own emote list, unchanged, to the players who see it.
+/// Relays a player's own emote list, unchanged, to the players who see it, or
+/// not at all when it is over [`MAX_RELAYED_EMOTES`].
 pub fn relay_emote_list(world: &World, player: Entity, list: &EmoteListPacket) {
     if own_runtime_id(world, player, list.runtimeid.actor_runtime_id).is_none() {
         tracing::debug!(?player, "Ignoring EmoteList for another actor");
+        return;
+    }
+    let emotes = list.emotepieceids.len();
+    if emotes > MAX_RELAYED_EMOTES {
+        tracing::debug!(?player, emotes, "Not relaying an oversized EmoteList");
         return;
     }
     send_to_viewers(world, player, list.clone().into());

@@ -7,3 +7,4 @@
 - [x] 1.5 Tests: floods within the budget with other sessions routed each tick, a stalled tick keeps the connection, room given back when a session ends, the charge covers measured memory
 - [x] 1.6 Decision 0078, solution note, READMEs
 - [x] 1.7 `cargo clippy -p jolyne --all-targets -- -D warnings` and `-p unastar` (tests type-checked; the coordinator runs them)
+- [x] 1.8 Review: login JSON, pack answers, relayed packets, RakNet's per-message overhead, the split-screen guest's login

@@ -8,7 +8,7 @@ use crate::entity::components::{Position, SpatialChunk};
 use crate::server::broadcast::EntityGrid;
 use crate::server::game::GameServer;
 use glam::DVec3;
-use jolyne::valentine::types::EnumsAnimatePacketPayloadAction;
+use jolyne::valentine::types::{ActorRuntimeId, EnumsAnimatePacketPayloadAction};
 use jolyne::valentine::{AnimatePacket, McpePacketData};
 use tokio::sync::mpsc;
 use valentine::bedrock::codec::BedrockCodec;
@@ -202,6 +202,56 @@ fn emote_lists_reach_the_other_players_unchanged_like_bds() {
         assert!(own.try_recv().is_err());
         assert_eq!(answers(run, "guest", seq(sent)), Vec::<String>::new());
     }
+}
+
+/// What is relayed waits in every viewer's send queue, so a client cannot make it large.
+#[test]
+fn oversized_emotes_lists_and_swings_are_not_relayed() {
+    let list = |emotes: usize| {
+        let (world, sender, _own, mut other) = pair(1);
+        let list = EmoteListPacket {
+            runtimeid: ActorRuntimeId {
+                actor_runtime_id: 1,
+            },
+            emotepieceids: vec![Default::default(); emotes],
+        };
+        relay_emote_list(&world, sender, &list);
+        other.try_recv().is_ok()
+    };
+    assert!(list(MAX_RELAYED_EMOTES));
+    assert!(!list(MAX_RELAYED_EMOTES + 1));
+
+    let emote = |emote_id: usize, platform_id: usize| {
+        let (world, sender, _own, mut other) = pair(1);
+        let emote = EmotePacket {
+            actor_runtime_id: ActorRuntimeId {
+                actor_runtime_id: 1,
+            },
+            emote_id: "e".repeat(emote_id).into(),
+            platform_id: "p".repeat(platform_id).into(),
+            ..Default::default()
+        };
+        relay_emote(&world, sender, &emote);
+        other.try_recv().is_ok()
+    };
+    assert!(emote(36, MAX_RELAYED_TEXT_BYTES - 36));
+    assert!(!emote(36, MAX_RELAYED_TEXT_BYTES - 35));
+
+    let swing = |source: usize| {
+        let (mut world, sender, _own, mut other) = pair(1);
+        let animate = AnimatePacket {
+            action: EnumsAnimatePacketPayloadAction::Swing,
+            target_actor_runtime_id: ActorRuntimeId {
+                actor_runtime_id: 1,
+            },
+            data: 0.0,
+            swing_source: Some("s".repeat(source).into()),
+        };
+        crate::server::broadcast::relay_player_swing(&mut world, sender, &animate);
+        other.try_recv().is_ok()
+    };
+    assert!(swing(MAX_RELAYED_TEXT_BYTES));
+    assert!(!swing(MAX_RELAYED_TEXT_BYTES + 1));
 }
 
 #[test]

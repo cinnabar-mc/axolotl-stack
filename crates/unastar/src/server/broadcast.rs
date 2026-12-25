@@ -794,7 +794,9 @@ pub(crate) fn players_seeing(world: &World, player: Entity) -> Vec<Entity> {
 ///
 /// The client sends `Animate(Swing)` for its own swings; the server forwards
 /// it to the other players that can see the swinger. Packets for another actor or
-/// with a non-swing action are ignored: clients do not drive those.
+/// with a non-swing action are ignored: clients do not drive those. So is one
+/// whose swing source is longer than any
+/// ([`crate::server::game::client_packets::MAX_RELAYED_TEXT_BYTES`]).
 pub fn relay_player_swing(
     world: &mut World,
     player: Entity,
@@ -810,6 +812,18 @@ pub fn relay_player_swing(
     };
     if packet.target_actor_runtime_id.actor_runtime_id != runtime_id as u64 {
         tracing::debug!(player = ?player, "Ignoring Animate for another actor");
+        return;
+    }
+    let source = packet
+        .swing_source
+        .as_ref()
+        .map_or(0, |source| source.len());
+    if source > crate::server::game::client_packets::MAX_RELAYED_TEXT_BYTES {
+        tracing::debug!(
+            ?player,
+            source,
+            "Ignoring Animate with an oversized swing source"
+        );
         return;
     }
     if let Some(mut events) = world.get_resource_mut::<crate::ecs::events::EventBuffer>() {

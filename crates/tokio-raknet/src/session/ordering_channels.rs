@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
 
+use super::held;
 use super::receive_window::RECEIVE_WINDOW_SIZE;
 use crate::protocol::encapsulated_packet::EncapsulatedPacket;
 use crate::protocol::packet::DecodeError;
@@ -15,9 +16,12 @@ pub struct OrderingChannels {
     buffered_bytes: usize,
 }
 
-/// Memory one buffered packet holds: its payload and its entry.
+/// The most memory one buffered packet holds: its payload and its place in the map. For a
+/// message of one byte that is all but one of them.
 fn held_bytes(packet: &EncapsulatedPacket) -> usize {
-    packet.payload.len() + std::mem::size_of::<EncapsulatedPacket>()
+    packet.payload.len()
+        + held::ALLOCATION
+        + const { held::map_entry::<Sequence24, EncapsulatedPacket>() }
 }
 
 impl OrderingChannels {
@@ -30,7 +34,8 @@ impl OrderingChannels {
         }
     }
 
-    /// Bytes held by packets waiting for an earlier ordering index.
+    /// Memory held by packets waiting for an earlier ordering index. Not
+    /// counted: one map node (about 1 KB) per channel used.
     pub fn buffered_bytes(&self) -> usize {
         self.buffered_bytes
     }
@@ -189,7 +194,7 @@ mod tests {
         channels.handle_ordered(make_ordered_packet(0, 1, &[0; 1000]));
         channels.handle_ordered(make_ordered_packet(0, 1, &[0; 9000]));
         channels.handle_ordered(make_ordered_packet(1, 2, &[0; 500]));
-        let entry = std::mem::size_of::<EncapsulatedPacket>();
+        let entry = held_bytes(&make_ordered_packet(0, 0, b""));
         assert_eq!(channels.buffered_bytes(), 1500 + 2 * entry);
 
         channels.handle_ordered(make_ordered_packet(0, 0, b"zero"));

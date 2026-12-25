@@ -18,7 +18,7 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 97 | 810 | 619 | 644 | 177 | 58.2% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 2076 | 0 | 0 | 100.0% |
 | [Commands](#commands) | 82 | 1 | 38 | 2 | 40 | 1 | 51.9% |
-| [Protocol](#protocol) | 231 | 112 | 33 | 40 | 31 | 15 | 32.9% |
+| [Protocol](#protocol) | 231 | 112 | 33 | 42 | 29 | 15 | 32.9% |
 | [World generation](#world-generation) | 1275 | 87 | 430 | 642 | 9 | 107 | 55.7% |
 | [Gameplay systems](#gameplay-systems) | 72 | 23 | 45 | 4 | 0 | 0 | 5.6% |
 
@@ -559,7 +559,7 @@ One row per 1.26.51 packet: inbound packets are handled, outbound packets are se
 
 | Family | Rows | Missing | Partial | Done | Verified | N/A | Done+verified |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| bidirectional | 80 | 39 | 16 | 14 | 5 | 6 | 25.7% |
+| bidirectional | 80 | 39 | 16 | 16 | 3 | 6 | 25.7% |
 | clientbound | 146 | 73 | 17 | 26 | 21 | 9 | 34.3% |
 | serverbound | 5 | 0 | 0 | 0 | 5 | 0 | 100.0% |
 
@@ -589,8 +589,13 @@ One row per 1.26.51 packet: inbound packets are handled, outbound packets are se
 
 Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it and clears the way to `verified`.
 
+- a list of more than 512 emotes is not relayed: `EmoteListPacket`
+- a login batch over 4 MiB, an auth JSON over 64 KiB, a skin geometry over 512 KiB or nested over 64 levels, and any other text field over 64 KiB refuse the login: `LoginPacket`
 - a player gets at most 16384 answers a tick to copies and to sub-chunks outside its view or the world; the rest is dropped, and of each further request that tick only the first 1024 entries are read: `SubChunkRequestPacket`
+- a swing whose source is over 256 bytes is ignored: `AnimatePacket`
 - an answer is split at 1024 entries or 128 KiB: `SubChunkRequestPacket`
+- an answer over 64 KiB (about 1,400 pack names) ends the join: `ResourcePackClientResponsePacket`
+- an emote whose ID, XUID and platform ID together are over 256 bytes is not relayed: `EmotePacket`
 - at most 16384 first answers a tick; the rest waits: `SubChunkRequestPacket`
 
 ## World generation

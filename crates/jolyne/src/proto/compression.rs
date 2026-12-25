@@ -205,7 +205,10 @@ impl Compression {
                         break;
                     }
                     size = size.saturating_mul(2).max(1).min(ceiling);
-                    out.resize(size, 0);
+                    // Nothing to keep: the old buffer goes first, and the new one has
+                    // exactly this size.
+                    drop(out);
+                    out = BytesMut::zeroed(size);
                 }
             }
         }
@@ -226,6 +229,13 @@ impl Compression {
             let written = (decoder.total_out() - before_out) as usize;
             if written > max.saturating_sub(out.len()) {
                 return Err(too_large(max));
+            }
+            if written > out.capacity() - out.len() {
+                // `BytesMut` would double past `max`, and packets keep the whole buffer.
+                let doubled = out.capacity().saturating_mul(2).min(max);
+                let mut larger = BytesMut::with_capacity(doubled);
+                larger.extend_from_slice(&out);
+                out = larger;
             }
             out.extend_from_slice(&chunk[..written]);
             if status == flate2::Status::StreamEnd {
@@ -444,6 +454,36 @@ mod tests {
             }
         }
         assert!(codec.decompress(&[], BatchCompression::Deflate, 0).is_err());
+    }
+
+    /// Packets keep the buffer they were decompressed into, so it may not be larger than
+    /// the limit, whatever growing it by doubling would give.
+    #[test]
+    fn the_inflated_buffer_is_no_larger_than_the_limit() {
+        let max = 3 * 1024 * 1024;
+        for (len, compressible) in [
+            (max, true),
+            (max - 1, true),
+            (2_500_000, false),
+            (9000, true),
+        ] {
+            let mut input = if compressible {
+                vec![7; len]
+            } else {
+                noise(len)
+            };
+            input.truncate(len);
+            let mut encoder =
+                flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::fast());
+            encoder.write_all(&input).unwrap();
+            let deflated = encoder.finish().unwrap();
+            let mut codec = Compression::new(BatchCompression::Deflate, 7).unwrap();
+            let output = codec
+                .decompress(&deflated, BatchCompression::Deflate, max)
+                .unwrap();
+            assert_eq!(output, input);
+            assert!(output.capacity() <= max, "{len}: {}", output.capacity());
+        }
     }
 
     /// Level 0 and algorithm `None` send batches uncompressed; deflate levels
