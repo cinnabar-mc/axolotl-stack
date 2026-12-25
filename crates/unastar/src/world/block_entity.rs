@@ -9,7 +9,7 @@ use unastar_noise::structures::native_actor::{self, Tag as JavaTag};
 use valentine::bedrock::codec::Nbt;
 use zuri_nbt::{NBTTag, encoding::NetworkLittleEndian, reader::Reader};
 
-use crate::item::nbt::DiskNbt;
+use crate::item::nbt::{DiskNbt, read_world};
 
 include!("native_actor_blocks.rs");
 
@@ -106,7 +106,7 @@ impl BlockEntity {
 
     /// Read one standard Bedrock block actor; leave subsequent actors in `input`.
     pub fn read_disk_nbt(input: &mut &[u8]) -> io::Result<Self> {
-        let tag = NBTTag::read(input, DiskNbt).map_err(invalid_nbt)?;
+        let tag = read_world(input).map_err(invalid_nbt)?;
         let position = position_of(&tag)?;
         let mut bytes = Vec::new();
         tag.write(&mut bytes, NetworkLittleEndian)

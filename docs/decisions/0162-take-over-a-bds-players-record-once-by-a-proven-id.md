@@ -37,7 +37,14 @@ By the proven account with `online_mode`, and set aside after ours is saved.
 A player whose record is refused (an item nobody registers, a damaged record) joins without it and has a record of ours
 from then on. BDS's is still theirs: it was never given out, so taking it over at a later join doubles nothing. That
 happens once it can be read and the player has nothing in any slot here: inventory, armour, off hand, ender chest,
-cursor and crafting grid. Somebody who has anything keeps what they earned here, and the log says how to get the other.
+cursor and crafting grid, and no experience. Somebody who has anything keeps what they earned here, and the log says how
+to get the other. Whoever has a record of ours already gets the things and levels alone: place, spawn point, tags,
+recipes and the id that scores and pets go by stay ours.
+
+Without `online_mode` one person can come under many accounts at once and say the same self-signed id each time. So one
+takeover runs at a time, a mark in the world names the account a record goes to before it has anything, and BDS's record
+is set aside only while it is still what was read. The keys a player was given are kept with the player for good: a world
+that comes back from a copy has the record once more.
 
 ### Consequences
 

@@ -13,7 +13,7 @@ use std::sync::Arc;
 use tokio::task;
 
 use crate::dimension::{Dimension, DimensionRules};
-use crate::item::nbt::{DiskNbt, unique_id_of, without_storage_keys};
+use crate::item::nbt::{read_world, unique_id_of, without_storage_keys};
 use crate::storage::leveldb::Database;
 use crate::storage::provider::{
     ChunkColumn, Groundless, StorageError, StorageResult, StoredActor, WorldProvider,
@@ -125,7 +125,7 @@ fn old_actors(mut data: &[u8]) -> Result<Vec<StoredActor>, String> {
     let mut actors = Vec::new();
     while !data.is_empty() {
         let before = data;
-        let actor = NBTTag::read(&mut data, DiskNbt).map_err(|error| error.to_string())?;
+        let actor = read_world(&mut data).map_err(|error| error.to_string())?;
         let NBTTag::Compound(actor) = actor else {
             return Err("an actor is not a compound".to_owned());
         };
@@ -772,6 +772,7 @@ impl WorldProvider for LevelDBWorldProvider {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::item::nbt::DiskNbt;
     use crate::world::generator::QuartBiomes;
 
     fn put(provider: &LevelDBWorldProvider, key: &[u8], value: &[u8]) {

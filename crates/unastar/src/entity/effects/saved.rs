@@ -22,10 +22,15 @@ pub struct StoredEffect {
 }
 
 impl StoredEffect {
+    /// Whether this version has an effect of that number.
+    pub(crate) fn is_known(&self) -> bool {
+        EFFECTS.iter().any(|info| info.effect.0 == self.id)
+    }
+
     /// The effect, if this version knows it and it can last: a record is a file.
     pub(crate) fn active(&self) -> Option<(EffectType, ActiveEffect)> {
         let effect = EffectType(self.id);
-        let known = EFFECTS.iter().any(|info| info.effect == effect);
+        let known = self.is_known();
         let infinite = self.ticks == ENDLESS;
         let lasts = known && !effect.is_instant() && (infinite || self.ticks > 0);
         lasts.then(|| {
@@ -39,6 +44,17 @@ impl StoredEffect {
             (effect, active)
         })
     }
+}
+
+/// What a Health Boost among `saved` adds to the maximum health.
+pub(crate) fn boost_of(saved: &[StoredEffect]) -> f32 {
+    let boost = saved
+        .iter()
+        .filter_map(StoredEffect::active)
+        .find(|(effect, _)| *effect == EffectType::HEALTH_BOOST);
+    boost.map_or(0.0, |(_, active)| {
+        HEALTH_PER_LEVEL * (f32::from(active.level) + 1.0)
+    })
 }
 
 /// The effects `entity` has, in the order it got them.
@@ -67,6 +83,13 @@ pub(crate) fn stored(world: &World, entity: Entity) -> Vec<StoredEffect> {
 /// Gives a player that comes back its effects, and what was `left` of its
 /// absorption. The health it was saved with counts a health boost in already.
 pub(crate) fn restore(world: &mut World, player: Entity, saved: &[StoredEffect], left: f32) {
+    for unknown in saved.iter().filter(|effect| !effect.is_known()) {
+        tracing::warn!(
+            effect = unknown.id,
+            level = unknown.level,
+            "A player comes back without an effect this version does not know"
+        );
+    }
     let mut effects: Vec<(EffectType, ActiveEffect)> = Vec::new();
     for (effect, active) in saved.iter().filter_map(StoredEffect::active) {
         let twice = effects.iter().any(|(other, _)| *other == effect);

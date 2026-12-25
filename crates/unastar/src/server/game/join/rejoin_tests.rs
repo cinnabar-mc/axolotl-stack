@@ -183,6 +183,33 @@ fn a_player_that_comes_back_has_its_effects() {
     assert_eq!(absorption(world, player), 0.0);
 }
 
+/// Who dies with a Health Boost and leaves comes back with its own health; and so does one
+/// whom this server saved with the raised maximum before it saved effects.
+#[test]
+fn a_health_boost_does_not_outlive_its_player() {
+    use crate::entity::components::Health;
+    let mut first = join(server(), None);
+    for command in ["effect Alice health_boost 1000 4", "kill Alice"] {
+        let world = first.server.ecs.world_mut();
+        let output = execute(world, CommandSource::server(), command);
+        assert!(output.is_success(), "{command}: {output:?}");
+    }
+    first.server.tick();
+    let record = first.record();
+    assert_eq!((record.health, record.max_health), (20.0, 20.0));
+    assert!(record.effects.is_empty());
+
+    let old = PlayerData {
+        uuid: uuid::Uuid::from_u128(45).to_string(),
+        health: 40.0,
+        max_health: 40.0,
+        ..PlayerData::default()
+    };
+    let back = join(server(), Some(old));
+    let health = back.server.ecs.world().get::<Health>(back.player).unwrap();
+    assert_eq!((health.current, health.max), (20.0, 20.0));
+}
+
 /// What the client chose is what it gets back; a choice that does not exist
 /// changes nothing, whatever else the packet says.
 #[test]

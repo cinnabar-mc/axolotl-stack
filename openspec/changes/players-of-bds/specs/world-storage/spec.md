@@ -22,6 +22,21 @@ once for each record, and the record SHALL be kept byte for byte.
 - **WHEN** the record can be read later and the player has nothing in any slot here
 - **THEN** it is taken over at that join; a player who has something keeps it, and the record stays
 
+### Requirement: Of many who claim one record one gets it
+At most one account MUST ever be given what a record of BDS says, however many claim it at once and at whatever step the server stops.
+
+#### Scenario: Many logins with one self-signed id
+- **WHEN** `online_mode` is off and several clients join at once, each with an account of its own and all with the self-signed id of one player
+- **THEN** one of them gets the record's items, and the others start anew
+
+#### Scenario: Another account after a stop
+- **WHEN** the server stopped during a takeover and another account claims the record
+- **THEN** it gets nothing, and the first account gets the rest of what was begun at its next join
+
+#### Scenario: The world comes back from a copy
+- **WHEN** a player who was given the record joins and the record stands in its place again
+- **THEN** the player gets nothing from it, and it is set aside
+
 ### Requirement: A record is taken over by its owner only
 With `online_mode` the server MUST take a record over only for the account that the login proved and that the record names. It MUST NOT
 go by a display name or by an id the client chooses.

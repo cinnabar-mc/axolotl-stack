@@ -220,10 +220,32 @@ impl<'a> Walk<'a> {
     }
 }
 
+/// Why a record of the world cannot be read.
+#[derive(Debug, thiserror::Error)]
+pub enum WorldNbtError {
+    #[error(transparent)]
+    Nbt(#[from] zuri_nbt::err::NBTError<zuri_nbt::err::ReadError>),
+    #[error("it ends early, is no NBT, or is more than 512 compounds and lists deep")]
+    NoEnd,
+}
+
+/// Reads one record from `input`, data of a world: a file anybody may have made. The
+/// reader calls itself for each compound and list, so one that is too deep would end the
+/// server with its stack. It is looked through first, without that.
+pub(crate) fn read_world(input: &mut &[u8]) -> Result<NBTTag, WorldNbtError> {
+    let mut walk = Walk {
+        data: *input,
+        at: 0,
+        cuts: Vec::new(),
+    };
+    walk.root().ok_or(WorldNbtError::NoEnd)?;
+    Ok(NBTTag::read(input, DiskNbt)?)
+}
+
 /// The unique ID the actor record `nbt` says it is of.
 pub(crate) fn unique_id_of(nbt: &[u8]) -> Option<i64> {
     let nbt = without_storage_keys(nbt);
-    match NBTTag::read(&mut &nbt[..], DiskNbt) {
+    match read_world(&mut &nbt[..]) {
         Ok(NBTTag::Compound(record)) => match record.0.get("UniqueID") {
             Some(NBTTag::Long(id)) => Some(id.0),
             _ => None,
@@ -456,6 +478,36 @@ mod tests {
         out.extend((-8_589_934_592 + i64::from(counter)).to_le_bytes());
         out.push(0);
         out
+    }
+
+    /// What is as deep as the bound is read on the stack of a storage thread; deeper is
+    /// refused before the reader sees it, and so is what lies about its length.
+    #[test]
+    fn a_record_of_the_world_is_only_so_deep() {
+        let nested = |depth: usize| {
+            let mut bytes = [10u8, 0, 0].repeat(depth);
+            bytes.extend(vec![0; depth]);
+            bytes
+        };
+        let read = move || {
+            for (depth, fits) in [
+                (1, true),
+                (DEEPEST, true),
+                (DEEPEST + 2, false),
+                (200_000, false),
+            ] {
+                let bytes = nested(depth);
+                assert_eq!(read_world(&mut &bytes[..]).is_ok(), fits, "{depth}");
+            }
+            let lists = [&[10, 0, 0, 9, 0, 0][..], &[9, 1, 0, 0, 0].repeat(200_000)].concat();
+            assert!(read_world(&mut &lists[..]).is_err());
+        };
+        std::thread::Builder::new()
+            .stack_size(2 * 1024 * 1024)
+            .spawn(read)
+            .unwrap()
+            .join()
+            .expect("it ends no server");
     }
 
     #[test]

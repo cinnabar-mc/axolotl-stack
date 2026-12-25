@@ -6,7 +6,6 @@ use std::sync::Arc;
 use bevy_ecs::prelude::*;
 use glam::DVec3;
 use jolyne::valentine::{actor_data_i_ds as ids, actor_flags};
-use zuri_nbt::err::{NBTError, ReadError};
 use zuri_nbt::{NBTTag, tag};
 
 use crate::dimension::Dimension;
@@ -29,7 +28,7 @@ use crate::entity::mob::state::{BreedCooldown, InLove, Persistent};
 use crate::entity::mob::{MobKind, MobSpawnError, SpawnCause, derive_entity, spawn_mob};
 use crate::entity::painting;
 use crate::entity::spawning::{NaturalMob, SurfaceMob};
-use crate::item::nbt::{DiskNbt, without_storage_keys};
+use crate::item::nbt::{WorldNbtError, read_world, without_storage_keys};
 use crate::server::game::unpack_carried;
 
 use super::loose::kept::Ages;
@@ -45,7 +44,7 @@ use crate::entity::mob::attributes::{FollowRange, KnockbackResistance};
 #[derive(Debug, thiserror::Error)]
 pub enum ActorDecodeError {
     #[error("actor NBT: {0}")]
-    Nbt(#[from] NBTError<ReadError>),
+    Nbt(#[from] WorldNbtError),
     #[error("trailing bytes after the actor compound")]
     TrailingBytes,
     #[error("actor root is not a compound")]
@@ -316,7 +315,7 @@ fn restore_in(
 ) -> Result<Entity, RestoreError> {
     let nbt = without_storage_keys(nbt);
     let mut input = &nbt[..];
-    let root = NBTTag::read(&mut input, DiskNbt).map_err(ActorDecodeError::from)?;
+    let root = read_world(&mut input).map_err(ActorDecodeError::from)?;
     if !input.is_empty() {
         return Err(ActorDecodeError::TrailingBytes.into());
     }

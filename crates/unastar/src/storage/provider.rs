@@ -288,10 +288,10 @@ pub struct PlayerData {
     /// What was left of the extra health of its Absorption.
     #[serde(default, deserialize_with = "number")]
     pub absorption: f32,
-    /// The key of the record of BDS this one was made from, until that record is
-    /// set aside ([`crate::server::bds_players`]).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub from_bds: Option<String>,
+    /// The keys of the records of BDS the player was given, for good: a world that
+    /// comes back from a copy has them once more ([`crate::server::bds_players`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub taken_from_bds: Vec<String>,
 }
 
 impl Default for PlayerData {
@@ -330,7 +330,7 @@ impl Default for PlayerData {
             seen_credits: false,
             effects: Vec::new(),
             absorption: 0.0,
-            from_bds: None,
+            taken_from_bds: Vec::new(),
         }
     }
 }

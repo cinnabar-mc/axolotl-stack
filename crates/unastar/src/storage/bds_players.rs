@@ -24,6 +24,8 @@ const TAKEN: &str = "unastar_taken_";
 /// The most records of one player set aside: a world that goes to BDS and back makes
 /// one each time.
 const MOST_TAKEN: u32 = 1_000;
+/// Before the key of a record that is being taken over, with the account it goes to.
+const TAKING: &str = "unastar_taking_";
 
 /// Whose record is asked for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,6 +49,8 @@ pub struct FoundPlayer {
     record_key: Vec<u8>,
     /// The record as BDS wrote it, unless the link names one that is not there.
     pub record: Option<Vec<u8>>,
+    /// The account whose takeover of it began and did not end: the server stopped.
+    pub begun_by: Option<Uuid>,
 }
 
 impl FoundPlayer {
@@ -70,8 +74,12 @@ pub enum PlayerOfBds {
 pub trait BdsPlayers: Send + Sync + 'static {
     async fn find(&self, claim: Claim) -> StorageResult<PlayerOfBds>;
 
+    /// Says that `account` takes the record over, before it has anything of it. It is on
+    /// the disk when this returns; until [`Self::set_aside`] no other account gets it.
+    async fn begin(&self, found: &FoundPlayer, account: Uuid) -> StorageResult<()>;
+
     /// Moves the record and its link out of the way of BDS, in one write that is on
-    /// the disk when this returns.
+    /// the disk when this returns. An error when they are not what was `found` any more.
     async fn set_aside(&self, found: FoundPlayer) -> StorageResult<()>;
 }
 
@@ -107,8 +115,20 @@ fn read(db: &Database, claim: Claim) -> StorageResult<PlayerOfBds> {
             return Err(damaged(format!("names {record_key:?}, no player")));
         }
         let record_key = record_key.as_bytes().to_vec();
+        let begun_by = match db.get(&taking_key(&record_key))? {
+            None => None,
+            Some(account) => {
+                let account = std::str::from_utf8(&account).ok();
+                let account = account.and_then(|text| Uuid::parse_str(text).ok());
+                Some(
+                    account
+                        .ok_or_else(|| damaged("an account that is none took it over".into()))?,
+                )
+            }
+        };
         return Ok(PlayerOfBds::Found(FoundPlayer {
             record: db.get(&record_key)?,
+            begun_by,
             link_key,
             link,
             record_key,
@@ -125,7 +145,32 @@ fn read(db: &Database, claim: Claim) -> StorageResult<PlayerOfBds> {
     Ok(PlayerOfBds::None)
 }
 
+fn taking_key(record_key: &[u8]) -> Vec<u8> {
+    [TAKING.as_bytes(), record_key].concat()
+}
+
+/// Whether both still stand as they were read.
+fn unchanged(db: &Database, found: &FoundPlayer) -> StorageResult<()> {
+    let link = db.get(&found.link_key)?;
+    if link.as_ref() == Some(&found.link) && db.get(&found.record_key)? == found.record {
+        return Ok(());
+    }
+    let name = found.name();
+    Err(StorageError::Database(format!(
+        "{name} is not what it was when it was read"
+    )))
+}
+
+fn begin(db: &Database, found: &FoundPlayer, account: Uuid) -> StorageResult<()> {
+    unchanged(db, found)?;
+    let mut batch = WriteBatch::new();
+    let account = account.hyphenated().to_string();
+    batch.put(&taking_key(&found.record_key), account.as_bytes());
+    db.write_to_disk(&batch)
+}
+
 fn aside(db: &Database, found: &FoundPlayer) -> StorageResult<()> {
+    unchanged(db, found)?;
     let key = |key: &[u8], number: u32| {
         let mut out = TAKEN.as_bytes().to_vec();
         out.extend(key);
@@ -153,6 +198,7 @@ fn aside(db: &Database, found: &FoundPlayer) -> StorageResult<()> {
         batch.put(&key(&found.record_key, number), record);
         batch.delete(&found.record_key);
     }
+    batch.delete(&taking_key(&found.record_key));
     db.write_to_disk(&batch)
 }
 
@@ -161,6 +207,13 @@ impl BdsPlayers for LevelDBWorldProvider {
     async fn find(&self, claim: Claim) -> StorageResult<PlayerOfBds> {
         let db = self.database();
         task::spawn_blocking(move || read(&db, claim))
+            .await
+            .map_err(|error| StorageError::Database(format!("Join error: {error}")))?
+    }
+
+    async fn begin(&self, found: &FoundPlayer, account: Uuid) -> StorageResult<()> {
+        let (db, found) = (self.database(), found.clone());
+        task::spawn_blocking(move || begin(&db, &found, account))
             .await
             .map_err(|error| StorageError::Database(format!("Join error: {error}")))?
     }
@@ -268,6 +321,59 @@ pub(crate) mod tests {
                 Some(record.clone())
             );
         }
+    }
+
+    /// What was read before somebody else set it aside, or changed it, is not set aside
+    /// once more, and nobody begins with it.
+    #[tokio::test]
+    async fn what_is_not_there_any_more_is_not_set_aside() {
+        let dir = tempfile::tempdir().unwrap();
+        let world = LevelDBWorldProvider::open(dir.path()).unwrap();
+        let id = put(&world, recorded());
+        let read = async || match world.find(Claim::SelfSigned(id)).await.unwrap() {
+            PlayerOfBds::Found(found) => found,
+            other => panic!("{other:?}"),
+        };
+        let (first, second) = (read().await, read().await);
+        world.set_aside(first).await.unwrap();
+        assert!(world.begin(&second, Uuid::from_u128(1)).await.is_err());
+        assert!(world.set_aside(second).await.is_err());
+
+        put(&world, recorded());
+        let found = read().await;
+        let mut batch = WriteBatch::new();
+        batch.put(&found.record_key, b"another");
+        world.database().write(&batch).unwrap();
+        assert!(world.set_aside(found).await.is_err());
+        assert_eq!(read().await.record.as_deref(), Some(&b"another"[..]));
+    }
+
+    /// Whose takeover began is known after a stop, until the record is set aside.
+    #[tokio::test]
+    async fn a_takeover_that_began_names_its_account() {
+        let dir = tempfile::tempdir().unwrap();
+        let (id, account) = (recorded().0, Uuid::from_u128(9));
+        let begun = async |world: &LevelDBWorldProvider| match world
+            .find(Claim::SelfSigned(id))
+            .await
+            .unwrap()
+        {
+            PlayerOfBds::Found(found) => found,
+            other => panic!("{other:?}"),
+        };
+        {
+            let world = LevelDBWorldProvider::open(dir.path()).unwrap();
+            put(&world, recorded());
+            let found = begun(&world).await;
+            assert_eq!(found.begun_by, None);
+            world.begin(&found, account).await.unwrap();
+        }
+        let world = LevelDBWorldProvider::open(dir.path()).unwrap();
+        let found = begun(&world).await;
+        assert_eq!(found.begun_by, Some(account));
+        world.set_aside(found).await.unwrap();
+        put(&world, recorded());
+        assert_eq!(begun(&world).await.begun_by, None);
     }
 
     /// With `online_mode` the id a client signs for itself opens nothing, whoever

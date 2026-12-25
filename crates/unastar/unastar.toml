@@ -207,6 +207,9 @@ save_previous_position = true
 
 # Enable LevelDB-based player persistence (recommended).
 leveldb_enabled = true
+# Give players what BDS had saved of them in a world it made, once
+# (docs/guides/worlds-of-bds.md).
+take_over_from_bds = true
 
 # Spawn rules.
 #

@@ -12,7 +12,8 @@
 
 ### Once, although there are two databases
 
-1. The player's first record of ours is saved with the `ServerId` it came from.
+0. A mark in the world names the account that takes the record over.
+1. The player's record of ours is saved with the `ServerId` of BDS's, which stays in it for good.
 2. Then one write to the world moves BDS's record and its link to keys of ours (`unastar_taken_...`), byte for byte.
 
 A stop between the two: the player's record names the one it came from, so nothing is taken over again, and step 2 is made up for at

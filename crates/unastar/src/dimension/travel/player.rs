@@ -63,6 +63,7 @@ use crate::entity::riding::{self, requests::LooksAt, requests::RideText};
 use crate::entity::spawning::insomnia::TimeSinceRest;
 use crate::item::cooldown::ItemCooldowns;
 use crate::protection::Violations;
+use crate::server::bds_players::TakenFromBds;
 use crate::server::game::appearance::equipment::{HandReport, ShownEquipment};
 use crate::server::game::appearance::skin::{NextSkinChange, WaitingSkin};
 use crate::server::game::attributes::{Absorption, SentAttributes};
@@ -181,6 +182,7 @@ carried! {
     warden_warning: WardenWarning,
     looming: Looming,
     seen_credits: SeenCredits,
+    taken_from_bds: TakenFromBds,
     tags: Tags,
     // What it has.
     main_inventory: MainInventory,

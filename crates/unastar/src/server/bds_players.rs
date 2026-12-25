@@ -4,17 +4,23 @@
 //! A player who joins without a record of ours gets what BDS saved. Nothing may be
 //! there twice, although two databases are written:
 //!
-//! 1. our record is saved, with the key of BDS's in `from_bds`;
-//! 2. BDS's record and its link are set aside in the world, byte for byte.
+//! 1. a mark in the world says which account takes the record over;
+//! 2. our record is saved, with the key of BDS's in `taken_from_bds`;
+//! 3. BDS's record and its link are set aside in the world, byte for byte, and the mark
+//!    goes with them.
 //!
-//! The join waits until both are on the disk, before `StartGame`: so nobody sees an
-//! empty inventory, and the world has nothing of the player's before 2. After a stop
-//! between the two, the next join finds `from_bds` and does only 2. If 2 fails the
-//! join is refused, and the next one tries again.
+//! The join waits until all three are on the disk, before `StartGame`: so nobody sees an
+//! empty inventory, and the world has nothing of the player's before 3. After a stop
+//! between two of them the same account goes on where it was, and no other gets the
+//! record. If one fails the join is refused, and the next one tries again. One takeover
+//! runs at a time: without `online_mode` anybody can come under many accounts at once and
+//! say the same id each time.
 //!
-//! A record that cannot be read whole, or that has an item nobody registers here,
-//! stays where it is and gives nothing. The player joins without it, and gets it at a
-//! later join, once it can be read, unless there are things in our record by then.
+//! A record that cannot be read whole, or that has an item or an effect nobody knows
+//! here, stays where it is and gives nothing. The player joins without it, and gets its
+//! things at a later join, once it can be read, unless there is something in our record by
+//! then ([`has_something`]). What else our record says stays: only items and levels
+//! come from BDS's then.
 //!
 //! What the fields of the record are (BDS 1.26.51, `storage/testdata/
 //! bds-1.26.51-player.json`):
@@ -38,6 +44,7 @@ use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use bevy_ecs::prelude::Component;
 use glam::IVec3;
 use jolyne::auth::ClientData;
 use parking_lot::Mutex;
@@ -49,7 +56,7 @@ use crate::block_entity::item_from_nbt;
 use crate::entity::components::{ENDER_CHEST_SIZE, PLAYER_UI_SIZE};
 use crate::entity::mob::persistence::effects;
 use crate::entity::player_life::respawn::standing_in;
-use crate::item::nbt::{DiskNbt, without_storage_keys};
+use crate::item::nbt::{read_world, without_storage_keys};
 use crate::registry::{BlockRegistry, ItemRegistry};
 use crate::server::game::client_packets::screens::ScreenOptions;
 use crate::storage::bds_players::{BdsPlayers, Claim, FoundPlayer, PlayerOfBds};
@@ -71,6 +78,8 @@ pub struct Takeover {
     store: Arc<dyn BdsPlayers>,
     items: Arc<ItemRegistry>,
     blocks: Arc<BlockRegistry>,
+    /// Held from the look at a record until it is set aside.
+    turn: tokio::sync::Mutex<()>,
     /// The self-signed ids whose record nobody could prove to be theirs, which the
     /// log had already. Only ids that have a record come here.
     unproven: Mutex<HashSet<Uuid>>,
@@ -90,15 +99,43 @@ pub fn claim(online_mode: bool, account: Uuid, client: &ClientData) -> Option<Cl
     }
 }
 
-/// Whether `record` has anything in any slot.
-fn carries(record: &PlayerData) -> bool {
+/// The keys of the records of BDS a player was given; saved with it.
+#[derive(Component, Debug, Clone, PartialEq, Eq)]
+#[component(storage = "SparseSet")]
+pub struct TakenFromBds(pub Vec<String>);
+
+/// Whether `record` has anything a player earns: something in any slot, or experience.
+fn has_something(record: &PlayerData) -> bool {
     let one = [&record.offhand, &record.cursor];
-    (record.inventory.iter())
-        .chain(&record.armour)
-        .chain(&record.ender_chest)
-        .chain(&record.ui)
-        .chain(one)
-        .any(|stack| stack.count > 0 && !stack.item_id.is_empty())
+    record.experience > 0
+        || record.experience_progress > 0.0
+        || (record.inventory.iter())
+            .chain(&record.armour)
+            .chain(&record.ender_chest)
+            .chain(&record.ui)
+            .chain(one)
+            .any(|stack| stack.count > 0 && !stack.item_id.is_empty())
+}
+
+/// `ours`, which has nothing ([`has_something`]), with the things and levels of `bds`.
+fn with_things_of(ours: PlayerData, bds: PlayerData) -> PlayerData {
+    PlayerData {
+        inventory: bds.inventory,
+        armour: bds.armour,
+        offhand: bds.offhand,
+        cursor: bds.cursor,
+        ui: bds.ui,
+        ender_chest: bds.ender_chest,
+        experience: bds.experience,
+        experience_progress: bds.experience_progress,
+        ..ours
+    }
+}
+
+/// An id a client signs for itself, short: who has it whole can come as that player.
+fn short(id: Uuid) -> String {
+    let id = id.hyphenated().to_string();
+    format!("{}...", &id[..8])
 }
 
 impl Takeover {
@@ -111,6 +148,7 @@ impl Takeover {
             store,
             items,
             blocks,
+            turn: tokio::sync::Mutex::new(()),
             unproven: Mutex::default(),
         }
     }
@@ -125,38 +163,42 @@ impl Takeover {
         uuid: Uuid,
         claim: Claim,
     ) -> StorageResult<Option<PlayerData>> {
-        let found = match self.store.find(claim).await {
-            Ok(PlayerOfBds::Found(found)) => found,
-            Ok(PlayerOfBds::None) => return Ok(ours),
-            Ok(PlayerOfBds::Unproven) => {
-                self.say_unproven(claim);
-                return Ok(ours);
-            }
-            Err(error) => {
-                // Ours may be made from the record that cannot be found now.
-                if ours.as_ref().is_some_and(|ours| ours.from_bds.is_some()) {
-                    return Err(error);
-                }
-                warn!(%uuid, %error, "BDS's record of the player cannot be looked up; it stays as it is");
-                return Ok(ours);
-            }
-        };
-        let key = found.name();
-        if ours
-            .as_ref()
-            .is_some_and(|ours| ours.from_bds.as_ref() == Some(&key))
-        {
-            info!(%uuid, key, "The record of BDS was taken over before the server stopped; setting it aside");
-            self.store.set_aside(found).await?;
+        // Most have none, and wait for nobody.
+        if !matches!(self.find(uuid, claim).await, Some(PlayerOfBds::Found(_))) {
             return Ok(ours);
         }
-        if ours.as_ref().is_some_and(carries) {
+        // Read again: whoever had the turn before may have taken it.
+        let _turn = self.turn.lock().await;
+        let Some(PlayerOfBds::Found(found)) = self.find(uuid, claim).await else {
+            return Ok(ours);
+        };
+        let key = found.name();
+        if let Some(ours) = ours
+            .as_ref()
+            .filter(|ours| ours.taken_from_bds.contains(&key))
+        {
+            info!(%uuid, key, "The player was given this record of BDS before; setting it aside");
+            self.store.set_aside(found).await?;
+            return Ok(Some(ours.clone()));
+        }
+        if let Some(account) = found.begun_by.filter(|account| *account != uuid) {
+            warn!(
+                %uuid,
+                %account,
+                key,
+                "BDS's record of the player goes to another account, whose takeover the \
+                 server's stop broke off: nobody else gets it"
+            );
+            return Ok(ours);
+        }
+        if ours.as_ref().is_some_and(has_something) {
             warn!(
                 %uuid,
                 key,
                 "BDS has a record of the player in this world that was not taken over, and the \
-                 player has things here already: those count. To get BDS's instead, the player \
-                 leaves with nothing in inventory and ender chest, and joins again"
+                 player has things or levels here already: those count. To get BDS's instead, \
+                 the player leaves with nothing in inventory and ender chest and without \
+                 experience, and joins again"
             );
             return Ok(ours);
         }
@@ -167,16 +209,49 @@ impl Takeover {
                     %uuid,
                     key,
                     "BDS's record of the player is not taken over: {why}. It stays as it is, and \
-                     the player joins without it. Once this is mended, the player gets it at the \
-                     next join, if inventory and ender chest are empty then"
+                     the player joins without it. Once this is mended, the player gets its things \
+                     at the next join, if it has nothing here then"
                 );
                 return Ok(ours);
             }
         };
+        let had_one = ours.is_some();
+        let mut record = match ours {
+            Some(ours) => with_things_of(ours, record),
+            None => record,
+        };
+        record.taken_from_bds.push(key.clone());
+        self.store.begin(&found, uuid).await?;
         provider.save_to_disk(uuid, &record).await?;
         self.store.set_aside(found).await?;
-        info!(%uuid, key, "Took over BDS's record of the player, and set it aside in the world");
+        if had_one {
+            info!(
+                %uuid,
+                key,
+                "Took the things and levels of BDS's record of the player over, and set it \
+                 aside in the world. The player was here before: its place, spawn point, tags, \
+                 recipes, scores, health and effects stay those of here"
+            );
+        } else {
+            info!(%uuid, key, "Took over BDS's record of the player, and set it aside in the world");
+        }
         Ok(Some(record))
+    }
+
+    /// What there is of `claim`; `None` when that cannot be said, which costs the player
+    /// what it was to get and nothing it has.
+    async fn find(&self, uuid: Uuid, claim: Claim) -> Option<PlayerOfBds> {
+        match self.store.find(claim).await {
+            Ok(PlayerOfBds::Unproven) => {
+                self.say_unproven(claim);
+                Some(PlayerOfBds::Unproven)
+            }
+            Ok(found) => Some(found),
+            Err(error) => {
+                warn!(%uuid, %error, "BDS's record of the player cannot be looked up; it stays as it is");
+                None
+            }
+        }
     }
 
     fn say_unproven(&self, claim: Claim) {
@@ -189,7 +264,7 @@ impl Takeover {
         };
         if self.unproven.lock().insert(id) {
             warn!(
-                %id,
+                id = short(id),
                 "The world has a record of BDS under an id that a client signs for itself. With \
                  `online_mode` that proves nothing, so nobody gets it"
             );
@@ -202,7 +277,7 @@ impl Takeover {
         let bytes: Cow<'_, [u8]> = without_storage_keys(bytes);
         let mut rest = &bytes[..];
         let NBTTag::Compound(tag::Compound(fields)) =
-            NBTTag::read(&mut rest, DiskNbt).map_err(|error| error.to_string())?
+            read_world(&mut rest).map_err(|error| error.to_string())?
         else {
             return Err("it is no compound".into());
         };
@@ -211,7 +286,12 @@ impl Takeover {
         }
         let mut record = self.record(&Reader(&fields))?;
         record.uuid = uuid.to_string();
-        record.from_bds = Some(found.name());
+        if let Some(unknown) = record.effects.iter().find(|effect| !effect.is_known()) {
+            return Err(format!(
+                "it has effect {}, which this server does not know",
+                unknown.id
+            ));
+        }
         record.mend();
         record.validate(uuid).map_err(|error| error.to_string())?;
         Ok(record)

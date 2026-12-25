@@ -162,6 +162,7 @@ impl UnastarServer {
             .world_mut()
             .resource_mut::<crate::world::ecs::ChunkManager>()
             .set_provider(provider);
+        let bds_players = bds_players.filter(|_| config.players.take_over_from_bds);
         let bds_players = bds_players.map(|store| {
             let world = server.ecs.world();
             let items = &world.resource::<ItemRegistryResource>().0;

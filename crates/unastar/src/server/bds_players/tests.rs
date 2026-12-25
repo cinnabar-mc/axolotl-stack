@@ -9,6 +9,8 @@ use crate::storage::{LevelDBPlayerProvider, LevelDBWorldProvider, StorageError};
 
 /// The account that joins; it has no part in finding a record without `online_mode`.
 const UUID: Uuid = Uuid::from_u128(0x51);
+/// Another one, which says the same self-signed id.
+const OTHER: Uuid = Uuid::from_u128(0x52);
 
 /// A world of BDS with the recorded player in it, and our players' database. The
 /// writes of either can be made to fail, which leaves what a stop there leaves.
@@ -16,25 +18,42 @@ struct Server {
     world: Arc<LevelDBWorldProvider>,
     players: Arc<LevelDBPlayerProvider>,
     takeover: Takeover,
+    begin_fails: Arc<AtomicBool>,
     aside_fails: Arc<AtomicBool>,
     ours_fails: AtomicBool,
     id: Uuid,
     _dir: tempfile::TempDir,
 }
 
-struct Failing(Arc<LevelDBWorldProvider>, Arc<AtomicBool>);
+struct Failing {
+    world: Arc<LevelDBWorldProvider>,
+    begin_fails: Arc<AtomicBool>,
+    aside_fails: Arc<AtomicBool>,
+}
+
+fn full_disk(fails: &AtomicBool) -> StorageResult<()> {
+    if fails.load(Ordering::Relaxed) {
+        return Err(StorageError::Database("the disk is full".into()));
+    }
+    Ok(())
+}
 
 #[async_trait]
 impl BdsPlayers for Failing {
     async fn find(&self, claim: Claim) -> StorageResult<PlayerOfBds> {
-        self.0.find(claim).await
+        // Others get a turn between two looks, as on a busy disk.
+        tokio::task::yield_now().await;
+        self.world.find(claim).await
+    }
+
+    async fn begin(&self, found: &FoundPlayer, account: Uuid) -> StorageResult<()> {
+        full_disk(&self.begin_fails)?;
+        self.world.begin(found, account).await
     }
 
     async fn set_aside(&self, found: FoundPlayer) -> StorageResult<()> {
-        if self.1.load(Ordering::Relaxed) {
-            return Err(StorageError::Database("the disk is full".into()));
-        }
-        self.0.set_aside(found).await
+        full_disk(&self.aside_fails)?;
+        self.world.set_aside(found).await
     }
 }
 
@@ -45,9 +64,7 @@ impl PlayerProvider for Server {
     }
 
     async fn save(&self, uuid: Uuid, data: &PlayerData) -> StorageResult<()> {
-        if self.ours_fails.load(Ordering::Relaxed) {
-            return Err(StorageError::Database("the disk is full".into()));
-        }
+        full_disk(&self.ours_fails)?;
         self.players.save(uuid, data).await
     }
 
@@ -66,15 +83,22 @@ impl Server {
         let world = Arc::new(LevelDBWorldProvider::open(dir.path().join("world")).unwrap());
         let players = LevelDBPlayerProvider::open(dir.path().join("players")).unwrap();
         let id = put_player(&world, player);
+        let begin_fails = Arc::new(AtomicBool::new(false));
         let aside_fails = Arc::new(AtomicBool::new(false));
+        let store = Failing {
+            world: world.clone(),
+            begin_fails: begin_fails.clone(),
+            aside_fails: aside_fails.clone(),
+        };
         Self {
             takeover: Takeover::new(
-                Arc::new(Failing(world.clone(), aside_fails.clone())),
+                Arc::new(store),
                 Arc::new(crate::item::test_support::VANILLA.clone()),
                 Arc::new(BlockRegistry::vanilla().clone()),
             ),
             world,
             players: Arc::new(players),
+            begin_fails,
             aside_fails,
             ours_fails: AtomicBool::new(false),
             id,
@@ -84,9 +108,24 @@ impl Server {
 
     /// The player joins, as `accept_join_sequence` does it.
     async fn joins(&self) -> StorageResult<Option<PlayerData>> {
-        let ours = self.players.load(UUID).await?;
+        self.joins_as(UUID).await
+    }
+
+    /// Somebody joins under the account `uuid` and says the id of the player.
+    async fn joins_as(&self, uuid: Uuid) -> StorageResult<Option<PlayerData>> {
+        let ours = self.players.load(uuid).await?;
         let claim = Claim::SelfSigned(self.id);
-        self.takeover.at_join(ours, self, UUID, claim).await
+        self.takeover.at_join(ours, self, uuid, claim).await
+    }
+
+    /// The sticks all of `accounts` have together.
+    async fn sticks_of(&self, accounts: &[Uuid]) -> u32 {
+        let mut all = 0;
+        for account in accounts {
+            let record = self.players.load(*account).await.unwrap();
+            all += record.as_ref().map_or(0, sticks);
+        }
+        all
     }
 
     /// Whether BDS would find its player.
@@ -97,8 +136,6 @@ impl Server {
 
     /// The player leaves with nothing but what `change` makes of `record`.
     async fn leaves(&self, mut record: PlayerData, change: impl FnOnce(&mut PlayerData)) {
-        // The record of one who played does not say what it was made from.
-        record.from_bds = None;
         change(&mut record);
         self.players.save(UUID, &record).await.unwrap();
     }
@@ -261,6 +298,354 @@ async fn bds_finds_its_record_whole_or_not_at_all() {
     assert_eq!(stands().await, None);
 }
 
+/// Many come at once, each under an account of its own, and say the id of the same
+/// player. One gets the things; all of them together have what BDS had.
+#[test]
+fn many_at_once_get_it_once() {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(8)
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        for _ in 0..5 {
+            let server = Arc::new(Server::new());
+            let accounts: Vec<Uuid> = (1..=32).map(Uuid::from_u128).collect();
+            let joins: Vec<_> = accounts
+                .iter()
+                .map(|&account| {
+                    let server = server.clone();
+                    tokio::spawn(async move { server.joins_as(account).await })
+                })
+                .collect();
+            let mut given = 0;
+            for join in joins {
+                let record = join.await.unwrap().unwrap();
+                given += record.as_ref().map_or(0, sticks);
+            }
+            assert_eq!(given, 9);
+            assert_eq!(server.sticks_of(&accounts).await, 9);
+            assert!(!server.bds_has_it().await);
+        }
+    });
+}
+
+/// The server stops at each step of a takeover. The same account goes on; another that
+/// says the same id gets nothing of what the first was given. Whoever comes back first,
+/// together they have what BDS had.
+#[tokio::test]
+async fn a_stop_at_any_step_gives_nobody_else_the_things() {
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Step {
+        Mark,
+        Ours,
+        Aside,
+    }
+    for step in [Step::Mark, Step::Ours, Step::Aside] {
+        for other_first in [false, true] {
+            let at = format!("{step:?}, other first: {other_first}");
+            let server = Server::new();
+            let fails = |fails: bool| {
+                server
+                    .begin_fails
+                    .store(fails && step == Step::Mark, Ordering::Relaxed);
+                server
+                    .ours_fails
+                    .store(fails && step == Step::Ours, Ordering::Relaxed);
+                server
+                    .aside_fails
+                    .store(fails && step == Step::Aside, Ordering::Relaxed);
+            };
+            fails(true);
+            assert!(
+                server.joins().await.is_err(),
+                "{at}: nobody plays with half of it"
+            );
+            assert!(server.bds_has_it().await, "{at}");
+            fails(false);
+            let order = if other_first {
+                [OTHER, UUID]
+            } else {
+                [UUID, OTHER]
+            };
+            let mut given = Vec::new();
+            for account in order {
+                given.push(server.joins_as(account).await.unwrap());
+            }
+            assert_eq!(server.sticks_of(&order).await, 9, "{at}");
+            let whose = given
+                .iter()
+                .position(|record| record.as_ref().is_some_and(|r| sticks(r) == 9));
+            let first = whose.map(|at| order[at]);
+            // Without a mark nothing had begun: whoever comes first is that player.
+            let right = if step == Step::Mark { order[0] } else { UUID };
+            assert_eq!(first, Some(right), "{at}");
+            assert!(!server.bds_has_it().await, "{at}");
+        }
+    }
+}
+
+/// One who was here before keeps all that is no thing and no level: its spawn point,
+/// tags, recipes, the id its scores and pets go by, its place and health.
+#[tokio::test]
+async fn who_was_here_before_gets_the_things_and_keeps_the_rest() {
+    let server = Server::new();
+    let here = PlayerData {
+        uuid: UUID.to_string(),
+        spawn_point: Some([1.5, 70.0, 2.5]),
+        spawn_bed: Some([1, 69, 2]),
+        tags: vec!["builder".into()],
+        unlocked_recipes: Some(vec!["minecraft:stick".into()]),
+        unique_id: Some(77),
+        position: [10.5, 65.0, -3.5],
+        health: 7.0,
+        game_mode: 0,
+        ..PlayerData::default()
+    };
+    server.leaves(here.clone(), |_| ()).await;
+    let given = server.joins().await.unwrap().unwrap();
+    assert_eq!(sticks(&given), 9);
+    // It had no experience, so it has BDS's.
+    assert!((given.experience_progress - 2.0 / 7.0).abs() < 1e-6);
+    let rest = |record: &PlayerData| {
+        let mut record = record.clone();
+        record.inventory = Vec::new();
+        record.armour = Default::default();
+        record.offhand = StoredItemStack::default();
+        record.cursor = StoredItemStack::default();
+        record.ui = Vec::new();
+        record.ender_chest = Vec::new();
+        record.experience_progress = 0.0;
+        record.taken_from_bds = Vec::new();
+        serde_json::to_value(&record).unwrap()
+    };
+    assert_eq!(rest(&given), rest(&here));
+}
+
+/// Levels are earned as things are: who has some keeps them, and gets nothing.
+#[tokio::test]
+async fn levels_count_as_something() {
+    for (levels, progress) in [(30, 0.0), (0, 0.5)] {
+        let server = Server::new();
+        let here = PlayerData {
+            uuid: UUID.to_string(),
+            experience: levels,
+            experience_progress: progress,
+            ..PlayerData::default()
+        };
+        server.leaves(here, |_| ()).await;
+        let kept = server.joins().await.unwrap().unwrap();
+        assert_eq!((kept.experience, sticks(&kept)), (levels, 0));
+        assert!(server.bds_has_it().await);
+    }
+}
+
+/// The owner puts the copy of the world back, with BDS's record in its place. The player
+/// was given that one: it is set aside again and gives nothing, also after a game in
+/// between.
+#[tokio::test]
+async fn a_world_from_a_copy_gives_nothing_twice() {
+    let server = Server::new();
+    let given = server.joins().await.unwrap().unwrap();
+    let played = play(given);
+    assert_eq!(
+        played.taken_from_bds.len(),
+        1,
+        "it is saved with the player"
+    );
+    server
+        .leaves(played, |record| {
+            record.inventory.clear();
+            (record.experience, record.experience_progress) = (0, 0.0);
+        })
+        .await;
+    put_player(&server.world, recorded());
+    let again = server.joins().await.unwrap().unwrap();
+    assert!(!has_something(&again));
+    assert!(!server.bds_has_it().await);
+}
+
+/// An effect nobody knows here stops the takeover as an item does: it would be gone.
+#[tokio::test]
+async fn an_unknown_effect_stops_the_takeover() {
+    let server = Server::new();
+    server.change(|fields| {
+        let mut effect = Compound::new();
+        effect.insert("Id".into(), Tag::Byte(120));
+        effect.insert("Amplifier".into(), Tag::Byte(0));
+        effect.insert("Duration".into(), Tag::Int(400));
+        fields.insert(
+            "ActiveEffects".into(),
+            Tag::list(vec![Tag::Compound(effect)]),
+        );
+    });
+    assert!(server.joins().await.unwrap().is_none());
+    assert!(server.bds_has_it().await);
+}
+
+/// A record of a hundred thousand compounds in one another ends no server.
+#[tokio::test]
+async fn a_record_too_deep_is_refused() {
+    let server = Server::new();
+    let (_, link, _) = recorded();
+    let deep = [10u8, 0, 0].repeat(100_000);
+    server.write(&link, &deep);
+    assert!(server.joins().await.unwrap().is_none());
+    assert!(server.bds_has_it().await);
+}
+
+/// The logins come over the network and through `accept_join_sequence`: each client says
+/// the self-signed id of the player, under an account of its own. What each joins with.
+fn log_in(server: &Arc<Server>, online_mode: bool, clients: u64) -> Vec<Option<PlayerData>> {
+    let server = server.clone();
+    let on_a_thread = move || {
+        tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(4)
+            .thread_stack_size(16 * 1024 * 1024)
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(door(server, online_mode, clients))
+    };
+    std::thread::Builder::new()
+        .stack_size(64 * 1024 * 1024)
+        .spawn(on_a_thread)
+        .unwrap()
+        .join()
+        .expect("the logins")
+}
+
+/// An account that only its XUID tells from the others.
+struct Account(u64);
+
+impl jolyne::stream::client::MultiplayerTokenSource for Account {
+    fn multiplayer_token<'a>(
+        &'a self,
+        public_key_der: &'a [u8],
+    ) -> std::pin::Pin<Box<dyn Future<Output = Result<String, jolyne::error::AuthError>> + Send + 'a>>
+    {
+        use base64::Engine as _;
+        use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
+        let claims = serde_json::json!({
+            "cpk": STANDARD.encode(public_key_der),
+            "xname": format!("Player{}", self.0),
+            "xid": (2_535_400_000_000_000 + self.0).to_string(),
+        });
+        let token = format!("e30.{}.e30", URL_SAFE_NO_PAD.encode(claims.to_string()));
+        Box::pin(async move { Ok(token) })
+    }
+}
+
+async fn door(server: Arc<Server>, online_mode: bool, clients: u64) -> Vec<Option<PlayerData>> {
+    use crate::config::{PlayerDataStore, SpawnLocation, SpawnRule, UnastarConfig};
+    use crate::server::connect::{JoinWorld, accept_join_sequence};
+    use jolyne::stream::client::ClientHandshakeConfig;
+    use jolyne::stream::transport::RakNetTransport;
+    use jolyne::stream::{Client, Handshake};
+    use jolyne::{BedrockListener, BedrockListenerConfig, BedrockStream, WorldTemplate};
+
+    let (game, _) = in_game(PlayerData {
+        uuid: UUID.to_string(),
+        ..PlayerData::default()
+    });
+    let world = game.ecs.world();
+    let state = world
+        .resource::<crate::world::rules::StartGameWorldState>()
+        .clone();
+    let roster = crate::server::game::roster::OnlineRoster::default();
+    let mut config = UnastarConfig {
+        world: crate::world::WorldConfig::void_spawn_platform(1),
+        spawn_rules: vec![SpawnRule {
+            always_at_location: true,
+            location: Some(SpawnLocation::default()),
+            ..SpawnRule::default()
+        }],
+        ..UnastarConfig::default()
+    };
+    // The listener lets everybody in, so that what the join makes of it is seen.
+    config.server.online_mode = online_mode;
+    let config = Arc::new(config);
+    let store = Arc::new(PlayerDataStore::new(server._dir.path().join("places")));
+    let mut listener = BedrockListener::raknet()
+        .addr("127.0.0.1:0")
+        .config(BedrockListenerConfig {
+            online_mode: false,
+            ..Default::default()
+        })
+        .bind()
+        .await
+        .unwrap();
+    let address = listener.local_addr().expect("a bound socket");
+    let mut players = Vec::new();
+    for client in 1..=clients {
+        let id = server.id;
+        players.push(tokio::spawn(async move {
+            let stream = BedrockStream::<Handshake, Client, RakNetTransport>::connect(address)
+                .await
+                .expect("connect");
+            let key = p384::SecretKey::random(&mut rand::thread_rng());
+            let name = format!("Player{client}");
+            let login = ClientHandshakeConfig::with_xbox_live(
+                address,
+                key,
+                name,
+                id,
+                Arc::new(Account(client)),
+            );
+            // It waits for chunks nobody sends.
+            let _ = stream.join(login).await;
+        }));
+    }
+    let mut joins = Vec::new();
+    for session in 1..=clients {
+        let stream = listener.accept().await.expect("a client");
+        let (server, config, store) = (server.clone(), config.clone(), store.clone());
+        let (state, roster) = (state.clone(), roster.clone());
+        joins.push(tokio::spawn(async move {
+            let key = p384::SecretKey::random(&mut rand::thread_rng());
+            let world = JoinWorld {
+                template: &WorldTemplate::default(),
+                state: &state,
+                roster: &roster,
+                bds_players: Some(&server.takeover),
+            };
+            let players = Some(&*server as &dyn PlayerProvider);
+            accept_join_sequence(world, &key, &config, &store, players, session, stream)
+                .await
+                .map(|joined| joined.saved_data)
+                .map_err(|error| error.to_string())
+        }));
+    }
+    let mut out = Vec::new();
+    for join in joins {
+        let joined = tokio::time::timeout(std::time::Duration::from_secs(60), join).await;
+        out.push(joined.expect("in time").unwrap().expect("a join"));
+    }
+    for player in players {
+        player.abort();
+    }
+    out
+}
+
+/// Through the door, as an attacker comes: eight at once with one id.
+#[test]
+fn eight_logins_with_one_id_get_it_once() {
+    let server = Arc::new(Server::new());
+    let given = log_in(&server, false, 8);
+    let all: u32 = given.iter().flatten().map(sticks).sum();
+    assert_eq!(all, 9);
+    assert_eq!(given.iter().flatten().count(), 1, "the others start anew");
+}
+
+/// With `online_mode` the join goes by the account, whatever id the client says.
+#[test]
+fn a_login_with_online_mode_gets_nothing_by_an_id() {
+    let server = Arc::new(Server::new());
+    assert!(log_in(&server, true, 2).iter().all(Option::is_none));
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    assert!(runtime.block_on(server.bds_has_it()));
+}
+
 /// An item nobody knows here stops the whole takeover. The player joins without
 /// anything; once the item is known, an empty-handed player gets all of it.
 #[tokio::test]
@@ -336,7 +721,10 @@ async fn one_who_was_refused_gets_the_record_later_and_once() {
             .await;
         let kept = server.joins().await.unwrap().unwrap();
         assert_eq!(sticks(&kept), 0, "place {place}");
-        assert!(carries(&kept) && server.bds_has_it().await, "place {place}");
+        assert!(
+            has_something(&kept) && server.bds_has_it().await,
+            "place {place}"
+        );
     }
     server.leaves(here.clone(), |_| ()).await;
     let given = server.joins().await.unwrap().unwrap();
@@ -345,7 +733,7 @@ async fn one_who_was_refused_gets_the_record_later_and_once() {
     for _ in 0..3 {
         server.leaves(here.clone(), |_| ()).await;
         let again = server.joins().await.unwrap().unwrap();
-        assert!(!carries(&again));
+        assert!(!has_something(&again));
         assert!(!server.bds_has_it().await);
     }
 }

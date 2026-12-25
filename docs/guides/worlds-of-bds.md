@@ -26,10 +26,17 @@ then set aside inside the world, under a name BDS does not look at, unchanged.
 - **With `online_mode` nobody's things come over yet.** BDS files a player without an account under a number the
   player's own game makes up, and anybody could send that number. How BDS files players who are signed in is not
   known yet. The log says so once for each such record.
-- **Without `online_mode`** that number is what counts, as on BDS. Whoever sends it gets the things.
-- **A player who has things here already** keeps those, and BDS's record stays where it is. To get
-  BDS's instead, the player leaves with an empty inventory and an empty ender chest and joins again.
-- **When a record cannot be read whole**, or has an item this server does not know, the log names the
+- **Without `online_mode` that number proves nothing.** It is what counts all the same, as on BDS itself: whoever sends
+  the number of a player joins as that player and gets their things, once. Anybody who has played with them on
+  another server may know it. If that is not good enough for your players, switch `online_mode` on, or don't
+  take the players over: `take_over_from_bds = false` under `[players]` in `unastar.toml`. Let them put their
+  things into chests on BDS first then.
+- **A player who has things or levels here already** keeps those, and BDS's record stays where it is. To get
+  BDS's instead, the player leaves with nothing in inventory and ender chest and without experience, and joins
+  again. Then the things and levels come over; place, spawn point, tags, recipes and scores stay those of here.
+- **A world you put back from a copy** has the records once more. Whoever was given theirs before gets nothing
+  a second time.
+- **When a record cannot be read whole**, or has an item or an effect this server does not know, the log names the
   reason and the item. The player joins without it, and nothing is changed. Install the missing pack and let
   the player join again, empty-handed.
 

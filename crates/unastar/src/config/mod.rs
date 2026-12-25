@@ -490,6 +490,9 @@ pub struct PlayerStorageConfig {
     pub save_previous_position: bool,
     /// Enable LevelDB-based player persistence.
     pub leveldb_enabled: bool,
+    /// Give players what BDS had saved of them in a world it made, once, at their
+    /// first join (docs/guides/worlds-of-bds.md).
+    pub take_over_from_bds: bool,
     /// Ignored: a player who leaves is always saved, with the next autosave
     /// pass (docs/decisions/0073-autosave-in-budgeted-passes.md).
     pub save_on_disconnect: bool,
@@ -501,6 +504,7 @@ impl Default for PlayerStorageConfig {
             data_dir: PathBuf::from("playerdata"),
             save_previous_position: true,
             leveldb_enabled: true,
+            take_over_from_bds: true,
             save_on_disconnect: true,
         }
     }
