@@ -110,6 +110,8 @@ pub(crate) enum WalkMovement {
     Drop,
     /// Swimming toward the waypoint (`navigation::swim`).
     Swim,
+    /// Flying toward the waypoint (`mob::ai::flight`).
+    Fly,
 }
 
 /// One supported destination. For the edge from the preceding point, a clear

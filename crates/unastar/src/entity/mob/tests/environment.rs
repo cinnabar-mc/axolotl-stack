@@ -33,7 +33,10 @@ const GROUND: DVec3 = DVec3::new(0.5, SURFACE, 0.5);
 
 /// Every spawnable mob with `minecraft:breathable`, and whether its vanilla
 /// definition lets it breathe water.
-const BREATHERS: [(&str, bool); 47] = [
+const BREATHERS: [(&str, bool); 56] = [
+    ("minecraft:fox", false),
+    ("minecraft:panda", false),
+    ("minecraft:sniffer", false),
     ("minecraft:bogged", true),
     ("minecraft:cave_spider", false),
     ("minecraft:creeper", false),
@@ -45,6 +48,7 @@ const BREATHERS: [(&str, bool); 47] = [
     ("minecraft:magma_cube", false),
     ("minecraft:parched", true),
     ("minecraft:piglin", false),
+    ("minecraft:phantom", true),
     ("minecraft:piglin_brute", false),
     ("minecraft:silverfish", false),
     ("minecraft:skeleton", true),
@@ -81,11 +85,19 @@ const BREATHERS: [(&str, bool); 47] = [
     ("minecraft:wolf", false),
     ("minecraft:ghast", false),
     ("minecraft:snow_golem", false),
+    ("minecraft:wither", true),
+    ("minecraft:breeze", false),
+    ("minecraft:axolotl", true),
+    ("minecraft:turtle", true),
+    ("minecraft:frog", true),
 ];
 
 /// Every spawnable mob with `minecraft:can_climb` that collides with blocks
 /// (the vex flies through them).
-const CLIMBERS: [&str; 39] = [
+const CLIMBERS: [&str; 46] = [
+    "minecraft:fox",
+    "minecraft:panda",
+    "minecraft:sniffer",
     "minecraft:bogged",
     "minecraft:cave_spider",
     "minecraft:creeper",
@@ -125,6 +137,10 @@ const CLIMBERS: [&str; 39] = [
     "minecraft:blaze",
     "minecraft:snow_golem",
     "minecraft:iron_golem",
+    "minecraft:wither",
+    "minecraft:breeze",
+    "minecraft:creaking",
+    "minecraft:dolphin",
 ];
 
 /// An adult of `identifier` that neither thinks nor teleports.
@@ -654,6 +670,7 @@ fn only_light_and_booted_mobs_stand_on_powder_snow() {
         ("minecraft:endermite", None, true),
         ("minecraft:silverfish", None, true),
         ("minecraft:rabbit", None, true),
+        ("minecraft:fox", None, true),
         ("minecraft:cow", None, false),
         ("minecraft:zombie", Some("minecraft:iron_boots"), false),
         ("minecraft:zombie", Some("minecraft:leather_boots"), true),
@@ -799,6 +816,7 @@ fn frozen_mobs_are_hurt_unless_immune_or_in_leather() {
         ("minecraft:skeleton", None, None),
         ("minecraft:stray", None, None),
         ("minecraft:polar_bear", None, None),
+        ("minecraft:creaking", None, None),
         (
             "minecraft:zombie",
             Some("minecraft:iron_chestplate"),

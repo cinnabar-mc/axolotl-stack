@@ -6,8 +6,9 @@ use unastar_data::actor_identifiers::ActorType;
 use super::constants::{
     ANIMAL_AMBIENT_SOUND_INTERVAL, BAT_FALL_DAMAGE_MULTIPLIER, BAT_FLIGHT_VERTICAL_FACTOR,
     BAT_REST_CHANCE, BAT_WAKE_RANGE, BLAZE_FALL_DRAG, BLAZE_HOVER, CAT_FALL_DAMAGE_MULTIPLIER,
-    CHICKEN_FALL_DAMAGE_MULTIPLIER, DEFAULT_AMBIENT_SOUND_INTERVAL, GHAST_AMBIENT_SOUND_INTERVAL,
-    GOAT_HORNS, HUSK_ARMOUR_POINTS, MAGMA_CUBE_FALL_DAMAGE_MULTIPLIER, MAGMA_CUBE_JUMP_PER_SIZE,
+    CHICKEN_FALL_DAMAGE_MULTIPLIER, DEFAULT_AMBIENT_SOUND_INTERVAL, FOX_SAFE_FALL_BONUS,
+    GHAST_AMBIENT_SOUND_INTERVAL, GOAT_HORNS, HUSK_ARMOUR_POINTS,
+    MAGMA_CUBE_FALL_DAMAGE_MULTIPLIER, MAGMA_CUBE_JUMP_PER_SIZE, MOB_ATTACK_SOUND,
     MOB_CHARGE_SOUND, MOB_SHOOT_SOUND, MOB_THROW_SOUND, NO_FALL_DAMAGE_MULTIPLIER,
     VEX_ARRIVAL_SLOWDOWN, VEX_PUSH_SCALE, VEX_WANDER_CHANCE, VEX_WANDER_SPEED, VEX_WANDER_XZ,
     VEX_WANDER_Y, WING_FLAP_VERTICAL_DRAG, WITCH_MAGIC_DAMAGE_SHARE,
@@ -28,7 +29,7 @@ pub struct NativeTraits {
     /// `None` when the class's check is not modelled.
     pub spawn_class: Option<SpawnClass>,
     /// The wither effect cannot affect the class (the wither skeleton's
-    /// skeleton variant); such a mob may spawn inside a wither rose.
+    /// skeleton variant, the wither); such a mob may spawn inside a wither rose.
     pub immune_to_wither: bool,
     /// The `AMBIENT_SOUND_INTERVAL` actor data before any
     /// `minecraft:ambient_sound_interval` (seconds).
@@ -91,6 +92,16 @@ pub struct NativeTraits {
     /// native summon carries 0 with variant 0. Provisional: that it follows
     /// the variant.
     pub puffs: bool,
+    /// The wither (`mob::boss::wither`, `mob::ai::wither`).
+    pub wither: bool,
+    /// The class sends how far it sits and lies (`SITTING_AMOUNT`,
+    /// `LAYING_AMOUNT` and what they were), all 0 in its native summon: the
+    /// panda. The client moves them itself, from the actor flags.
+    pub poses: bool,
+    /// Blocks the class falls unhurt beyond the usual three
+    /// (`mob::combat::fall`): two for the fox, which comes down from nearly
+    /// five after every pounce (Minecraft Wiki; not measured).
+    pub safe_fall_bonus: f64,
     /// The witch class: it takes this share of magic damage, and its summon
     /// carries the `USING_ITEM` actor data (0 until it drinks).
     pub witch: Option<WitchClass>,
@@ -193,7 +204,7 @@ pub enum SpawnClass {
 impl NativeTraits {
     pub const fn of(actor_type: ActorType) -> Self {
         let spawn_class = SpawnClass::of(actor_type);
-        let immune_to_wither = matches!(actor_type, ActorType::WitherSkeleton);
+        let immune_to_wither = matches!(actor_type, ActorType::WitherSkeleton | ActorType::Wither);
         let ambient_sound_interval = ambient_sound_interval(actor_type);
         let aux_value = zombie_kind(actor_type);
         // The zombie classes BDS 1.26.51 saved spawn bonuses for (the
@@ -264,6 +275,12 @@ impl NativeTraits {
         );
         let squid = matches!(actor_type, ActorType::Squid | ActorType::GlowSquid);
         let puffs = matches!(actor_type, ActorType::Pufferfish);
+        let wither = matches!(actor_type, ActorType::Wither);
+        let poses = matches!(actor_type, ActorType::Panda);
+        let safe_fall_bonus = match actor_type {
+            ActorType::Fox => FOX_SAFE_FALL_BONUS,
+            _ => 0.0,
+        };
         let slime = match actor_type {
             ActorType::Slime => Some(SlimeClass { jump_per_size: 0.0 }),
             ActorType::MagmaCube => Some(SlimeClass {
@@ -295,6 +312,9 @@ impl NativeTraits {
                 flops,
                 squid,
                 puffs,
+                wither,
+                poses,
+                safe_fall_bonus,
                 witch,
                 throws_target,
             },
@@ -306,7 +326,11 @@ impl NativeTraits {
                 fall_damage_multiplier: match actor_type {
                     ActorType::MagmaCube => MAGMA_CUBE_FALL_DAMAGE_MULTIPLIER,
                     ActorType::Bat => BAT_FALL_DAMAGE_MULTIPLIER,
-                    ActorType::Blaze
+                    // The breeze's is measured (its BDS 1.26.51 summon), as is
+                    // the bee's.
+                    ActorType::Bee
+                    | ActorType::Blaze
+                    | ActorType::Breeze
                     | ActorType::Ghast
                     | ActorType::IronGolem
                     | ActorType::SnowGolem => NO_FALL_DAMAGE_MULTIPLIER,
@@ -333,6 +357,9 @@ impl NativeTraits {
                 flops,
                 squid,
                 puffs,
+                wither,
+                poses,
+                safe_fall_bonus,
                 witch,
                 throws_target,
             },
@@ -344,7 +371,11 @@ impl AttackSounds {
     const fn of(class: ActorType) -> Self {
         let shoots = matches!(
             class,
-            ActorType::Blaze | ActorType::Ghast | ActorType::SnowGolem
+            ActorType::Blaze
+                | ActorType::Breeze
+                | ActorType::Ghast
+                | ActorType::SnowGolem
+                | ActorType::Wither
         );
         Self {
             shot: if shoots { Some(MOB_SHOOT_SOUND) } else { None },
@@ -354,6 +385,7 @@ impl AttackSounds {
             },
             melee: match class {
                 ActorType::IronGolem => Some(MOB_THROW_SOUND),
+                ActorType::Creaking => Some(MOB_ATTACK_SOUND),
                 _ => None,
             },
         }
@@ -439,11 +471,12 @@ impl SpawnClass {
             | A::SnowGolem
             | A::Villager => Self::Mob,
             A::Bee
-            // The armadillo's, mooshroom's and polar bear's checks are not
-            // measured: taken to be the animals' (provisional).
+            // The armadillo's, mooshroom's, polar bear's and turtle's checks
+            // are not measured: taken to be the animals' (provisional).
             | A::Armadillo
             | A::Mooshroom
             | A::PolarBear
+            | A::Turtle
             | A::Cat
             | A::Chicken
             | A::Cow
@@ -483,9 +516,16 @@ impl SpawnClass {
             | A::ZombieVillager
             | A::ZombieVillagerV2 => Self::Monster,
             A::Slime => Self::Slime,
-            A::Cod | A::GlowSquid | A::Pufferfish | A::Salmon | A::Squid | A::Tropicalfish => {
-                Self::Water
-            }
+            // The axolotl's and the dolphin's checks are not measured: taken
+            // to be the fish's (provisional).
+            A::Axolotl
+            | A::Cod
+            | A::Dolphin
+            | A::GlowSquid
+            | A::Pufferfish
+            | A::Salmon
+            | A::Squid
+            | A::Tropicalfish => Self::Water,
             _ => return None,
         })
     }

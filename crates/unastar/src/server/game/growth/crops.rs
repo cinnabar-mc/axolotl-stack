@@ -19,6 +19,8 @@ use crate::server::game::random_ticks::{
 
 /// Last stage of a stem; it bears fruit from there.
 const LAST_STEM_GROWTH: i32 = 7;
+/// Last stage of wheat, carrots, potatoes, beetroots and stems.
+pub(super) const LAST_CROP_GROWTH: i32 = LAST_STEM_GROWTH;
 /// The side a stem's fruit is on, and its `facing_direction` (0: no fruit).
 const STEM_SIDES: [(Face, i32); 4] = [
     (Face::North, 2),
