@@ -23,11 +23,12 @@ use crate::entity::mob::interaction::naming::{CustomName, NameShown};
 use crate::entity::mob::life::ageing::BabyAge;
 use crate::entity::mob::state::{BreedCooldown, InLove, Persistent};
 use crate::item::nbt::{COMPONENTS, write_sorted};
+use crate::server::game::attributes::MAX_ABSORPTION;
 
 use super::{
-    DIMENSION, FOLLOW_RANGE_ATTRIBUTE, HEALTH_ATTRIBUTE, KNOCKBACK_RESISTANCE_ATTRIBUTE,
-    PORTAL_COOLDOWN, SPAWN_BONUS_MODIFIER, SPAWN_BONUS_UUID, TIMER_AT, TIMER_FIRED,
-    TIMER_REMAINING, TIMER_SPAN, TRANSFORMATION,
+    ABSORPTION_ATTRIBUTE, DIMENSION, FOLLOW_RANGE_ATTRIBUTE, HEALTH_ATTRIBUTE,
+    KNOCKBACK_RESISTANCE_ATTRIBUTE, PORTAL_COOLDOWN, SPAWN_BONUS_MODIFIER, SPAWN_BONUS_UUID,
+    TIMER_AT, TIMER_FIRED, TIMER_REMAINING, TIMER_SPAN, TRANSFORMATION,
 };
 use crate::entity::mob::attributes::{FollowRange, KnockbackResistance};
 
@@ -198,6 +199,10 @@ pub(super) fn encode_mob(world: &World, mob: Entity, unique_id: i64) -> Vec<u8> 
     }
     // What a horse drew for itself.
     attributes.extend(crate::entity::mob::mounts::stats::save(world, mob));
+    let absorption = crate::entity::effects::absorption(world, mob);
+    if absorption > 0.0 {
+        attributes.push(absorption_left(absorption));
+    }
     if !attributes.is_empty() {
         put("Attributes", list(attributes));
     }
@@ -416,6 +421,19 @@ pub(super) fn follow_range(range: FollowRange) -> tag::Compound {
     attribute.build()
 }
 
+/// What is left of the hearts of an Absorption, as BDS 1.26.51 saves the attribute.
+fn absorption_left(amount: f32) -> tag::Compound {
+    tag::Compound::builder()
+        .with_string("Name", ABSORPTION_ATTRIBUTE)
+        .with_float("Base", 0.0)
+        .with_float("Current", amount)
+        .with_float("Max", MAX_ABSORPTION)
+        .with_float("Min", 0.0)
+        .with_float("DefaultMax", MAX_ABSORPTION)
+        .with_float("DefaultMin", 0.0)
+        .build()
+}
+
 pub(super) fn current_tick(world: &World) -> u64 {
     world
         .get_resource::<TickCounter>()
@@ -423,6 +441,6 @@ pub(super) fn current_tick(world: &World) -> u64 {
 }
 
 /// Ticks from `now` until the deadline `until_tick`, as BDS stores timers.
-fn remaining_ticks(until_tick: u64, now: u64) -> i32 {
+pub(super) fn remaining_ticks(until_tick: u64, now: u64) -> i32 {
     i32::try_from(until_tick.saturating_sub(now)).unwrap_or(i32::MAX)
 }

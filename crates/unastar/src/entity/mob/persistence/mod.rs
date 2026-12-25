@@ -118,6 +118,7 @@ use crate::world::ecs::{
 };
 
 pub(super) const HEALTH_ATTRIBUTE: &str = "minecraft:health";
+pub(super) const ABSORPTION_ATTRIBUTE: &str = "minecraft:absorption";
 pub(super) const KNOCKBACK_RESISTANCE_ATTRIBUTE: &str = "minecraft:knockback_resistance";
 pub(super) const FOLLOW_RANGE_ATTRIBUTE: &str = "minecraft:follow_range";
 /// The attribute modifier a zombie's random knockback resistance is saved

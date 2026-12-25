@@ -770,10 +770,10 @@ fn links(bytes: &[u8]) -> Vec<i64> {
         .collect()
 }
 
-/// A record that links more riders than any mob has seats is refused whole
-/// (and so kept in storage), not worked through.
+/// The links of a record that names more riders than any mob has seats are not worked
+/// through: the mob comes back alone.
 #[test]
-fn a_record_with_absurd_links_is_refused() {
+fn absurd_links_are_left_out() {
     let mut a = floor(17, Difficulty::Normal, GameMode::Creative);
     let cow = a.adult("minecraft:cow", DVec3::new(4.5, SURFACE, 4.5));
     let world = a.world();
@@ -795,7 +795,9 @@ fn a_record_with_absurd_links_is_refused() {
     NBTTag::Compound(root)
         .write(&mut bytes, LittleEndian)
         .unwrap();
-    assert!(restore_mob(world, &bytes).is_err());
+    let cow = restore_mob(world, &bytes).unwrap();
+    let saved = record(&encode_for_tests(world, cow));
+    assert!(!saved.0.contains_key("LinksTag"));
 }
 
 /// The chicken jockey's disc needs its table to know what the baby rode.
