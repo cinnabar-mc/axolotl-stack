@@ -5,13 +5,13 @@
 
 use crate::command::prelude::*;
 use crate::command::selector::normalize_type;
-use crate::entity::evocation_fang::summon_fang;
 use crate::entity::geometry::yaw_towards;
 use crate::entity::mob::interaction::naming::name_mob;
 use crate::entity::mob::leash::knot;
 use crate::entity::mob::{MobRegistry, MobSpawnError, SpawnCause, spawn_mob};
 use crate::entity::vehicle;
 use crate::entity::xp_orb::spawn_orb;
+use crate::entity::{evocation_fang, guardian_ghost};
 use crate::world::weather::lightning;
 use unastar_data::actor_identifiers::ActorType;
 
@@ -134,13 +134,17 @@ pub fn run(ctx: &mut CommandContext<'_>, args: SummonArgs) -> CommandResult {
         knot::spawn(ctx.world, position);
         return success!("commands.summon.success");
     }
-    // Two that are no mobs. BDS's summoned orb is worth 1 (its captured actor data).
+    // Three that are no mobs. BDS's summoned orb is worth 1 (its captured actor data).
     if identifier == ActorType::XpOrb.name() {
         spawn_orb(ctx.world, position, 1);
         return success!("commands.summon.success");
     }
-    if identifier == ActorType::EvocationFang.name() {
-        summon_fang(ctx.world, position, yaw);
+    if identifier == guardian_ghost::IDENTIFIER {
+        guardian_ghost::spawn(ctx.world, position, yaw);
+        return success!("commands.summon.success");
+    }
+    if identifier == evocation_fang::IDENTIFIER {
+        evocation_fang::summon(ctx.world, position, yaw);
         return success!("commands.summon.success");
     }
     // The fireballs and other actors their definition does not let be

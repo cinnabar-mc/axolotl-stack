@@ -623,6 +623,12 @@ pub fn actor_type(world: &World, entity: Entity) -> Option<String> {
     {
         return Some("minecraft:evocation_fang".into());
     }
+    if world
+        .get::<crate::entity::guardian_ghost::GuardianGhost>(entity)
+        .is_some()
+    {
+        return Some(crate::entity::guardian_ghost::IDENTIFIER.into());
+    }
     None
 }
 

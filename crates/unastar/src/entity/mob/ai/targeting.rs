@@ -241,9 +241,10 @@ impl GoalContext<'_> {
     /// The follow range: the nearest-attackable-target goal's
     /// `within_radius` (or the prioritized one's), else the follow range
     /// attribute's base
-    /// (`minecraft:follow_range`, else the native default). The spawn bonus
-    /// of the zombie classes is kept but not applied: its effect on the AI
-    /// is not measured.
+    /// (`minecraft:follow_range`, else the native default) with the bonus the
+    /// zombie classes roll at spawn. A pigman of BDS 1.26.51 that was hit from
+    /// 24 blocks away kept its target, one 40 away lost it
+    /// (`testdata/bds-1.26.51-pigman-anger.json`).
     pub(super) fn follow_range(&self) -> f64 {
         if let Some(radius) = self
             .config::<NearestAttackableTargetGoal>()
@@ -260,7 +261,7 @@ impl GoalContext<'_> {
         }
         self.config::<FollowRange>()
             .map_or(f64::from(DEFAULT_FOLLOW_RANGE), |range| {
-                f64::from(range.base)
+                f64::from(range.base * (1.0 + range.spawn_bonus.unwrap_or(0.0)))
             })
     }
 

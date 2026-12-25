@@ -16,7 +16,13 @@ pub enum GameEvent {
     ProjectileShoot,
     /// An item is used up on a block that has no event of its own: bone meal.
     ItemUsed,
+    /// A goat horn.
+    InstrumentPlay,
     EntityAct,
+    /// A player glides on its elytra.
+    Glide,
+    Unequip,
+    Equip,
     EntityDismount,
     EntityInteract,
     EntityMount,
@@ -68,9 +74,9 @@ impl GameEvent {
             Self::Resonate(frequency) => frequency,
             Self::Step | Self::Swim | Self::Flap => 1,
             Self::HitGround | Self::Splash | Self::ProjectileLand => 2,
-            Self::ProjectileShoot | Self::ItemUsed => 3,
-            Self::EntityAct => 4,
-            Self::EntityDismount => 5,
+            Self::ProjectileShoot | Self::ItemUsed | Self::InstrumentPlay => 3,
+            Self::EntityAct | Self::Glide | Self::Unequip => 4,
+            Self::EntityDismount | Self::Equip => 5,
             Self::EntityInteract | Self::EntityMount | Self::Shear => 6,
             Self::EntityDamage => 7,
             Self::Eat | Self::Drink => 8,

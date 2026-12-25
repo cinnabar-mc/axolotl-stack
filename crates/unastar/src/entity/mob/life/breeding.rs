@@ -154,16 +154,22 @@ pub(crate) fn egg_baby(world: &World, parent: Entity) -> Option<Arc<str>> {
 
 /// The coat of a baby from the spawn egg used on `parent`, when the parent's
 /// definition says how often a coat mutates: without one an axolotl's baby
-/// would be the rare blue. Provisional: Java Edition breeds the mob with
-/// itself.
+/// would be the rare blue. So does a llama's, whose cria is born with neither
+/// coat nor strength. Provisional: Java Edition breeds the mob with itself.
 pub(crate) fn egg_coat(world: &mut World, parent: Entity) -> Option<Arc<str>> {
     let config = world.get::<OffspringConfig>(parent)?.clone();
-    if config.variant_mutation <= 0.0 {
+    if config.variant_mutation <= 0.0 && strength_of(world, parent) <= 0 {
         return None;
     }
     let kind = Arc::clone(&world.get::<MobKind>(parent)?.0.identifier);
     let component = ActorComponent::Variant;
     inherited_look(world, [parent, parent], &kind, component, Some(&config))
+}
+
+/// The strength of a baby from the spawn egg used on `parent`, as [`egg_coat`].
+pub(crate) fn egg_strength(world: &mut World, parent: Entity) -> Option<Arc<str>> {
+    let kind = Arc::clone(&world.get::<MobKind>(parent)?.0.identifier);
+    inherited_strength(world, [parent, parent], &kind)
 }
 
 /// Two parents have their babies at `position`; `false` when one could not be
@@ -279,6 +285,11 @@ fn inherited_look(
             config.random_variants.map(|[coats, _]| coats),
         ),
     };
+    if component == ActorComponent::Variant
+        && let Some(other) = denied_look(world, parents, baby_id, config)
+    {
+        return Some(other);
+    }
     let groups = parents.map(|parent| worn_look(world, parent, component));
     if groups.iter().all(Option::is_none) {
         return None;
@@ -294,6 +305,41 @@ fn inherited_look(
     let baby = world.resource::<MobRegistry>().get(baby_id)?;
     look_group(&baby.source, component, value)
 }
+
+/// The group of the variant the baby of two parents of one variant gets
+/// instead of theirs, when `deny_parents_variant` says so this time. That it is
+/// never theirs is provisional: Java Edition's mooshrooms, whose chance (1 in
+/// 1024) is the authored one.
+fn denied_look(
+    world: &mut World,
+    parents: [Entity; 2],
+    baby_id: &str,
+    config: Option<&OffspringConfig>,
+) -> Option<Arc<str>> {
+    let (chance, first, last) = config?.denied?;
+    let [a, b] = parents.map(|parent| {
+        world
+            .get::<EntityMetadata>(parent)
+            .and_then(|metadata| appearance_id(metadata, ids::VARIANT))
+    });
+    let theirs = a.filter(|_| a == b)?;
+    // The variants there are, less theirs: `last` stands in for it.
+    let last = last.min(first.saturating_add(MAX_VARIANTS)) - 1;
+    if last < first {
+        return None;
+    }
+    let rng = &mut world.resource_mut::<EntityRandom>().0;
+    if rng.r#gen::<f32>() >= chance {
+        return None;
+    }
+    let drawn = rng.gen_range(first..=last);
+    let value = drawn + i32::from(drawn >= theirs);
+    let baby = world.resource::<MobRegistry>().get(baby_id)?;
+    look_group(&baby.source, ActorComponent::Variant, value)
+}
+
+/// More variants than any mob has.
+const MAX_VARIANTS: i32 = 1 << 16;
 
 /// The chance that a baby may be one stronger than its roll.
 const STRONGER_THAN_PARENTS: f64 = 0.03;

@@ -13,7 +13,9 @@ use zuri_nbt::{NBTTag, encoding::LittleEndian, tag};
 use super::facets::{Arena, SURFACE, block};
 use super::hostile::{assert_add_actor_matches, native};
 use super::rabbit::{adult_with_variant, breed, field, variant};
-use crate::entity::components::{DroppedItem, GameMode, Health, ItemEntityStack, MainInventory};
+use crate::entity::components::{
+    DroppedItem, GameMode, Health, ItemEntityStack, MainInventory, PhysicsBody,
+};
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::components::ram::TickRange;
@@ -293,12 +295,21 @@ fn a_goat_jumps_out_of_a_well() {
         if flag(a.world(), goat, actor_flags::JUMP_GOAL_JUMP) {
             first.get_or_insert(tick);
             flown += 1;
+            if flown == 3 {
+                // `scale_factor`.
+                let body = a.world().get::<PhysicsBody>(goat).unwrap();
+                let (width, height) = (body.width, body.height);
+                assert!((width - 0.54).abs() < 1.0e-6 && (height - 0.78).abs() < 1.0e-6);
+            }
         } else if flown > 0 {
             break;
         }
     }
     assert!(first.expect("it jumps") >= 600, "{first:?}");
     assert!((10..=45).contains(&flown), "flew {flown} ticks");
+    a.ticks(2);
+    let width = a.world().get::<PhysicsBody>(goat).unwrap().width;
+    assert!((width - 0.9).abs() < 1.0e-6, "{width}");
     let feet = a.feet(goat);
     let across = (feet.x - 0.5).abs().max((feet.z - 0.5).abs());
     assert!(

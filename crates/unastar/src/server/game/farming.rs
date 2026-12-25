@@ -21,6 +21,7 @@ use super::blocks::{break_particles, set_block};
 use super::item_use::on_block::grow;
 use super::placement::item_placed_block;
 use super::types::BlockRegistryResource;
+use super::vibration::{GameEvent, to_block};
 use super::{utility, world_stack};
 use crate::entity::mob::components::ShareablesConfig;
 use crate::entity::mob::components::village::WorkComposterGoal;
@@ -150,6 +151,7 @@ fn tend(world: &mut World, mob: Entity, pos: IVec3) {
     };
     if is_ripe(state) {
         break_particles(world, pos, state);
+        to_block(world, pos, state, GameEvent::BlockDestroy, Some(mob));
         set_block(world, pos, *AIR, false);
         drop_block_items(world, pos, state, None);
         return;
@@ -166,6 +168,7 @@ fn tend(world: &mut World, mob: Entity, pos: IVec3) {
         && !inventory.take(slot, 1).is_empty()
     {
         set_block(world, pos, crop, true);
+        to_block(world, pos, crop, GameEvent::BlockPlace, Some(mob));
     }
 }
 

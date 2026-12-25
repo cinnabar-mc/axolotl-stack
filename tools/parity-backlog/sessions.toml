@@ -152,7 +152,7 @@ work = 2
 ask = [
   "coral", "liquid layer", "^blocks:.*(lightning_rod|:fire|soul_fire|:lava|:ice|snow_layer|campfire|anvil|dripstone|sulfur_spike) \\|",
   "^blocks:.*frosted_ice \\|", "daylight that comes in from the side", "^systems:world\\.(fire|weather|falling_blocks|lighting|liquids|explosions|game_rules) \\|", "^commands:weather",
-  "lightning_bolt", "SnowGolem|snow_golem/(hurt|trail)", "xp_orb/buoyant", "cooled by height", "blocks to light air", "copper it stands on",
+  "lightning_bolt", "SnowGolem|snow_golem/(hurt|trail)", "xp_orb/buoyant", "^entities:minecraft:tnt \\|", "cooled by height", "blocks to light air", "copper it stands on",
   "^blocks:.*(:cactus|sweet_berry_bush|wither_rose|magma) \\|", "^systems:world\\.difficulty",
 ]
 

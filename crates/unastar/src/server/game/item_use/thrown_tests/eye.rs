@@ -20,6 +20,7 @@ fn a_thrown_eye_rises_and_ends() {
     let sent = use_item(&mut h, stack(EYE, 3));
     let eye = &added(&sent, SIGNAL)[0];
     assert!(eye.attributes_list.is_empty());
+    assert!(sounds(&sent).iter().any(|(name, ..)| name == "throw"));
     let left = |h: &mut Replay| {
         let inventory = h.world().get::<MainInventory>(player).unwrap();
         inventory.0.item(0).unwrap().count

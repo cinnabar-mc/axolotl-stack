@@ -770,6 +770,33 @@ fn tame_llamas_breed_on_hay() {
     }
 }
 
+/// A llama's spawn egg used on it gives a cria with its coat and a strength no
+/// more than one over its own; its born event alone gives neither.
+#[test]
+fn an_egg_used_on_a_llama_gives_its_own_kind_of_cria() {
+    let mut a = field(76, GameMode::Creative, 1, |_| None);
+    let parent = llama(&mut a, GROUND);
+    let kind = a.world().get::<MobKind>(parent).unwrap().0.clone();
+    for (coat, strength) in [(1, 4), (3, 2)] {
+        for (key, value) in [(ids::VARIANT, coat), (ids::STRENGTH, strength)] {
+            let mut metadata = a.world().get_mut::<EntityMetadata>(parent).unwrap();
+            metadata.set_int(key, value);
+        }
+        a.hold("minecraft:llama_spawn_egg", 1);
+        let feet = a.feet(parent);
+        a.move_player(feet + DVec3::X * 2.0);
+        a.interact(parent);
+        let [cria] = others(&mut a, &[parent])[..] else {
+            panic!("no cria from the egg");
+        };
+        assert!(flag(&mut a, cria, actor_flags::BABY), "{}", kind.identifier);
+        assert_eq!(int(&mut a, cria, ids::VARIANT), coat);
+        let theirs = int(&mut a, cria, ids::STRENGTH);
+        assert!((1..=strength + 1).contains(&theirs), "{theirs}");
+        a.world().despawn(cria);
+    }
+}
+
 /// A saved llama loads with its owner, coat, strength, health, carpet, chest
 /// and load.
 #[test]

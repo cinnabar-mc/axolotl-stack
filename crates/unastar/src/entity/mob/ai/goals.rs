@@ -1313,7 +1313,7 @@ pub struct GoalContext<'a> {
     pub archetype: &'a Arc<MobArchetype>,
     pub body: Body,
     pub physics: &'a PhysicsBody,
-    pub policy: WalkPolicy,
+    pub policy: WalkPolicy<'a>,
     /// The mob's velocity after its last move.
     pub velocity: DVec3,
     pub yaw: f32,
@@ -2893,7 +2893,7 @@ impl GoalCallbacks for GoalContext<'_> {
             }
             Goal::LookAtEntity => {
                 if let Some(mob) = self.mob(self.states.look_mob) {
-                    self.look.look_at(mob_eye(&mob), LOOK_AT_PLAYER_HEAD_TURN);
+                    self.look.glance_at(mob_eye(&mob), LOOK_AT_PLAYER_HEAD_TURN);
                 }
                 self.states.look_ticks -= 1;
             }

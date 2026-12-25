@@ -32,15 +32,20 @@ const EASY_LOCAL_SCALE: f32 = 0.5;
 const CLAMP_FROM: f32 = 2.0;
 const CLAMP_TO: f32 = 4.0;
 
+/// How bright the moon of the day of level time `time` is, 1 when it is full.
+pub fn moon_brightness(time: i32) -> f32 {
+    let day = time / DAY_TICKS;
+    let phase = (((time >> 31) ^ day.abs()) & 7) as usize;
+    MOON_BRIGHTNESS[phase]
+}
+
 /// Regional difficulty for `difficulty` at level time `time` (BDS keeps the
 /// level time as a 32-bit tick count).
 pub fn regional_difficulty_at(difficulty: Difficulty, time: i32) -> f32 {
     if difficulty == Difficulty::Peaceful {
         return 0.0;
     }
-    let day = time / DAY_TICKS;
-    let phase = (((time >> 31) ^ day.abs()) & 7) as usize;
-    let moon = MOON_BRIGHTNESS[phase];
+    let moon = moon_brightness(time);
     let time_term = (time as f32 + TIME_OFFSET).clamp(0.0, 1.0) * TIME_SCALE;
     let inhabited = if difficulty == Difficulty::Hard {
         INHABITED_TERM_HARD

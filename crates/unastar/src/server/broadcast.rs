@@ -408,7 +408,7 @@ pub fn sync_actor_viewers(
                 Option<&crate::entity::mob::components::BandwidthOptimization>,
             )>,
             Option<(
-                &crate::entity::evocation_fang::EvocationFang,
+                Has<crate::entity::guardian_ghost::GuardianGhost>,
                 &crate::entity::components::Rotation,
                 &crate::entity::EntityMetadata,
             )>,
@@ -552,13 +552,13 @@ pub fn sync_actor_viewers(
 
         if !changes.fresh.is_empty()
             && let Some(spawn) = fang
-                .map(|(_, rotation, metadata)| {
-                    McpePacket::from(crate::entity::evocation_fang::add_actor_packet(
-                        runtime_id.0,
-                        wire_position,
-                        rotation,
-                        metadata,
-                    ))
+                .map(|(ghost, rotation, metadata)| {
+                    let packet = if ghost {
+                        crate::entity::guardian_ghost::add_actor_packet
+                    } else {
+                        crate::entity::evocation_fang::add_actor_packet
+                    };
+                    McpePacket::from(packet(runtime_id.0, wire_position, rotation, metadata))
                 })
                 .or_else(|| {
                     actor_spawn_packet(

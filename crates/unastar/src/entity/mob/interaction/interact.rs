@@ -392,12 +392,15 @@ fn spawn_baby_from_egg(
     ) else {
         return false;
     };
-    // A baby of another kind has none of its parent's coats.
+    // A baby of another kind has nothing of its parent's.
     let coat = (identifier == own)
         .then(|| crate::entity::mob::life::breeding::egg_coat(world, target))
         .flatten();
+    let strength = (identifier == own)
+        .then(|| crate::entity::mob::life::breeding::egg_strength(world, target))
+        .flatten();
     let inherited = Inherited {
-        groups: [coat.as_deref(), None, None],
+        groups: [coat.as_deref(), None, strength.as_deref()],
         owner: None,
     };
     match spawn_offspring(world, &identifier, position, inherited) {
@@ -678,6 +681,9 @@ fn authored_interaction(world: &mut World, player: Entity, target: Entity) -> bo
     }
     if row.hurt_item > 0 {
         crate::server::game::durability::wear_held(world, player, row.hurt_item);
+    }
+    if row.mends > 0 {
+        gear::wolf_armour::mend(world, target, row.mends);
     }
     if row.health_amount > 0.0
         && let Some(mut health) = world.get_mut::<Health>(target)

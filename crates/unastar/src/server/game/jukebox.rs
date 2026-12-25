@@ -41,6 +41,7 @@ use rand::Rng;
 use zuri_nbt::{NBTTag, tag};
 
 use super::types::{BlockRegistryResource, ItemRegistryResource};
+use super::vibration::GameEvent;
 use crate::block_entity::{item_from_nbt, item_to_nbt};
 use crate::entity::components::{GameMode, PlayerSession, PlayerState};
 use crate::entity::{EntityRandom, PhysicsBody, spawn_item_drop};
@@ -319,6 +320,7 @@ pub fn use_jukebox(world: &mut World, player: Entity, clicked: IVec3, face: u8) 
         store(world, clicked, jukebox);
         send_state(world, clicked);
         pop_record(world, clicked, record);
+        super::vibration::at_block(world, clicked, GameEvent::BlockChange, Some(player));
         world
             .get_resource_or_init::<Jukeboxes>()
             .pending
@@ -370,6 +372,7 @@ pub fn use_jukebox(world: &mut World, player: Entity, clicked: IVec3, face: u8) 
             ticks_playing: 0,
         },
     );
+    super::vibration::at_block(world, clicked, GameEvent::BlockChange, Some(player));
     world
         .get_resource_or_init::<Jukeboxes>()
         .pending

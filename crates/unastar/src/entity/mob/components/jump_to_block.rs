@@ -25,11 +25,12 @@ impl ComponentError for JumpToBlockError {}
 
 /// The fastest launch looked for, whatever a definition asks for.
 const MAX_LAUNCH: f64 = 4.0;
+/// The smallest share of its box a mob flies with, whatever a pack asks for.
+const SMALLEST: f64 = 0.1;
 /// The published bounds of the search box.
 const SEARCH_BOUNDS: (i32, i32) = (1, 15);
 
-/// `minecraft:behavior.jump_to_block`. `scale_factor` (a smaller box while
-/// the mob jumps) is not kept: the mob keeps its own box in flight.
+/// `minecraft:behavior.jump_to_block`.
 #[derive(Component, Debug, Clone, PartialEq)]
 pub struct JumpToBlockGoal {
     pub priority: i32,
@@ -41,6 +42,8 @@ pub struct JumpToBlockGoal {
     /// A block the mob can walk to in fewer steps is not jumped to.
     pub minimum_path_length: usize,
     pub max_velocity: f64,
+    /// `scale_factor`: how large the mob's box is while it jumps, in its own.
+    pub flying_size: f64,
     pub cooldown: TickRange,
     /// Blocks it looks for first, with `preferred_chance` a try, and blocks
     /// it never jumps onto.
@@ -69,6 +72,7 @@ fn compile(b: body::BehaviorJumpToBlock) -> Result<JumpToBlockGoal, JumpToBlockE
         minimum_distance: f64::from(b.minimum_distance),
         minimum_path_length: usize::try_from(b.minimum_path_length).unwrap_or(0),
         max_velocity: f64::from(b.max_velocity).clamp(0.0, MAX_LAUNCH),
+        flying_size: f64::from(b.scale_factor).clamp(SMALLEST, 1.0),
         cooldown: TickRange::seconds(b.cooldown_range),
         preferred: blocks("preferred_blocks", &b.preferred_blocks)?,
         preferred_chance: b.preferred_blocks_chance,

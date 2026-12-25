@@ -22,7 +22,7 @@ mod breeze;
 pub(crate) mod caravan;
 pub(crate) mod carry;
 mod climb;
-mod control;
+pub(in crate::entity::mob) mod control;
 mod courtship;
 pub(crate) mod crossbow;
 mod defend;
@@ -87,7 +87,7 @@ mod soar;
 mod spear;
 pub(crate) mod spell;
 mod swim;
-mod swim_flock;
+pub(in crate::entity::mob) mod swim_flock;
 pub(crate) mod swim_squid;
 pub(crate) mod targeting;
 mod timer_flags;
@@ -118,6 +118,7 @@ pub(crate) use self::wither::SkullShot;
 use bevy_ecs::prelude::*;
 use glam::DVec3;
 use jolyne::valentine::actor_flags;
+use jolyne::valentine::types::EnumsActorEvent;
 
 use self::control::{Body, LookControl, MoveControl, PathFollower, travel};
 use self::goals::{Effects, Goal, GoalContext, GoalStates, goal_specs};
@@ -127,6 +128,8 @@ use super::MobKind;
 use super::armor_stand::ArmorStand;
 use super::boss::wither::{Growing, Wither};
 use super::components::ball::BallPresets;
+use super::components::blocks::ShunnedBlocks;
+use super::components::body::SteadyUnderway;
 use super::components::swim::{FlockingConfig, SwimMovement};
 use super::components::{
     AirNavigation, AmphibiousMovement, BasicMovementConfig, DynamicJump, FloatNavigation,
@@ -135,9 +138,11 @@ use super::components::{
 };
 use super::constants::{
     CLIMB_SPEED, DEFAULT_JUMP_POWER, DEFAULT_MAX_TURN, ENTITY_PUSH_MIN_DISTANCE, ENTITY_PUSH_REACH,
-    ENTITY_PUSH_STRENGTH, FLOP_DRIFT, FLOP_JUMP, GUARDIAN_HOP, MOB_EYE_HEIGHT_RATIO,
-    PLAYER_BOX_HEIGHT, PLAYER_BOX_WIDTH, SCAFFOLDING_CLIMB_SPEED, WATER_MOVE_SPEED,
+    ENTITY_PUSH_STRENGTH, FLOP_DRIFT, FLOP_JUMP, GUARDIAN_HOP, LIQUID_JUMP_IMPULSE,
+    MOB_EYE_HEIGHT_RATIO, PLAYER_BOX_HEIGHT, PLAYER_BOX_WIDTH, SCAFFOLDING_CLIMB_SPEED,
+    VEX_LOOK_HEIGHT_RATIO, WATER_MOVE_SPEED,
 };
+use super::mounts::steer::Driven;
 use super::state::{AttackTarget, Dead, InLove, MateRequest, Persistent};
 use crate::ecs::TickCounter;
 use crate::entity::EntityRandom;
@@ -195,6 +200,12 @@ impl MobBrain {
     #[cfg(test)]
     pub fn seeks_a_seat(&self) -> bool {
         self.selector.is_running(Goal::SitOnBlock.id())
+    }
+
+    /// Whether the mob's `behavior.swim_idle` runs (tests).
+    #[cfg(test)]
+    pub fn idles_in_water(&self) -> bool {
+        self.selector.is_running(Goal::SwimIdle.id())
     }
 
     /// The path searches its goals have made (tests).
@@ -658,6 +669,7 @@ fn think(
         jump_power,
         physics.gravity,
     );
+    policy.shuns = mob.get::<ShunnedBlocks>().map(|shunned| &shunned.0);
     // Door openers (`minecraft:annotation.open_door`, `open_door`) tell
     // doors apart as breakers do: they cross the wooden ones.
     if policy.can_open_doors
@@ -808,6 +820,14 @@ fn think(
         ctx.seek_cursed();
     }
     let goal_jump = ctx.jump;
+    let eyes = body.height * MOB_EYE_HEIGHT_RATIO;
+    // What `behavior.float` asks of a flyer that no path and no gravity moves:
+    // the push up that any mob gets from it in a liquid.
+    let lift = if goal_jump && body.liquid.is_some() {
+        DVec3::Y * LIQUID_JUMP_IMPULSE
+    } else {
+        DVec3::ZERO
+    };
 
     if let Some(steer) = states.mount.steer.take() {
         let velocity = steer.travel(&body, movement, goal_jump, jump_power, friction, velocity);
@@ -844,12 +864,15 @@ fn think(
     }
 
     if let Some(flight) = vex_flight {
+        // Its head turns to what a look goal picked, else with its body.
+        let eyes = body.height * VEX_LOOK_HEIGHT_RATIO;
         let mut head_yaw = rotation.head_yaw;
-        look.tick(feet + DVec3::Y * body.height, flight.yaw, &mut head_yaw);
+        let pitch = look.tick(feet, eyes, flight.yaw, &mut head_yaw, rotation.pitch);
+        effects.pitch = Some(pitch);
         return Some(Output {
             yaw: flight.yaw,
             head_yaw,
-            velocity: flight.velocity,
+            velocity: flight.velocity + lift,
             swimming: false,
             effects,
         });
@@ -961,7 +984,7 @@ fn think(
         return Some(Output {
             yaw,
             head_yaw,
-            velocity: flight.velocity,
+            velocity: flight.velocity + lift,
             swimming: false,
             effects,
         });
@@ -991,7 +1014,8 @@ fn think(
         };
         let (yaw, velocity) = flight::steer(&body, movement, motion);
         let mut head_yaw = rotation.head_yaw;
-        look.tick(feet + DVec3::Y * body.height, yaw, &mut head_yaw);
+        let pitch = look.tick(feet, eyes, yaw, &mut head_yaw, rotation.pitch);
+        effects.pitch = Some(pitch);
         let (yaw, head_yaw) = soar::settled(mob, rotation.yaw, yaw, head_yaw);
         return Some(Output {
             yaw,
@@ -1046,7 +1070,7 @@ fn think(
             effects.flags.push((actor_flags::MOVING, moving));
         }
         let mut head_yaw = rotation.head_yaw;
-        look.tick(feet + DVec3::Y * body.height, stroke.yaw, &mut head_yaw);
+        let _ = look.tick(feet, eyes, stroke.yaw, &mut head_yaw, 0.0);
         // A leap out of the water (`dolphin`).
         let velocity = effects.leap.take().unwrap_or(stroke.velocity);
         return Some(Output {
@@ -1087,7 +1111,8 @@ fn think(
         _ => (goal_jump || move_jump, jump_power),
     };
     let mut head_yaw = rotation.head_yaw;
-    look.tick(feet + DVec3::Y * body.height, yaw, &mut head_yaw);
+    let pitch = look.tick(feet, eyes, yaw, &mut head_yaw, rotation.pitch);
+    effects.pitch = Some(pitch);
     let swimming = movement.swimming(&body);
     if amphibious {
         let pitch = if swimming { movement.swim_pitch } else { 0.0 };
@@ -1314,7 +1339,7 @@ fn apply(world: &mut World, entity: Entity, output: Output, deferred: &mut Defer
         super::interaction::interact::broadcast_actor_event(
             world,
             entity,
-            jolyne::valentine::types::EnumsActorEvent::EatGrass,
+            EnumsActorEvent::EatGrass,
             0,
         );
     }
@@ -1684,6 +1709,8 @@ pub struct Pusher {
     pushable: bool,
     /// Players kick it instead (`ball`).
     ball: bool,
+    /// No ball pushes it now ([`SteadyUnderway`]).
+    steady: bool,
 }
 
 /// System: actors near each other push each other apart, as BDS does once
@@ -1710,6 +1737,7 @@ pub fn push_mobs(
             &PhysicsBody,
             Option<&Pushable>,
             Has<BallPresets>,
+            (Has<SteadyUnderway>, Has<Driven>),
             &mut Velocity,
         ),
         (
@@ -1726,13 +1754,14 @@ pub fn push_mobs(
     mut impulses: Local<Vec<DVec3>>,
 ) {
     pushers.clear();
-    for (entity, position, body, pushable, ball, _) in &mobs {
+    for (entity, position, body, pushable, ball, (steady, driven), _) in &mobs {
         pushers.push(Pusher {
             entity: Some(entity),
             aabb: Aabb::from_feet(position.0, body.width, body.height),
             centre: position.0,
             pushable: pushable.is_some_and(|p| p.by_entity),
             ball,
+            steady: steady && driven,
         });
     }
     for position in &players {
@@ -1743,6 +1772,7 @@ pub fn push_mobs(
             centre: feet,
             pushable: true,
             ball: false,
+            steady: false,
         });
     }
     if pushers.len() < 2 {
@@ -1769,8 +1799,10 @@ pub fn push_mobs(
             let Some(push) = push_impulse(other.centre, pusher.centre) else {
                 continue;
             };
-            impulses[j] += push;
-            if pusher.pushable {
+            if !(other.steady && pusher.ball) {
+                impulses[j] += push;
+            }
+            if pusher.pushable && !(pusher.steady && other.ball) {
                 impulses[i] -= push;
             }
         }
@@ -1779,7 +1811,7 @@ pub fn push_mobs(
         if let Some(entity) = pusher.entity
             && pusher.pushable
             && *impulse != DVec3::ZERO
-            && let Ok((_, _, _, _, _, mut velocity)) = mobs.get_mut(entity)
+            && let Ok((.., mut velocity)) = mobs.get_mut(entity)
         {
             velocity.0 += *impulse;
         }

@@ -16,7 +16,9 @@ use glam::DVec3;
 
 use super::{GameEvent, Vibration, Vibrations, emit, now};
 use crate::entity::PLAYER_EYE_HEIGHT;
-use crate::entity::components::{GameMode, OnGround, PhysicsBody, Player, PlayerInput, Position};
+use crate::entity::components::{
+    GameMode, OnGround, PhysicsBody, Player, PlayerInput, PlayerState, Position,
+};
 use crate::entity::mob::MobKind;
 use crate::entity::mob::components::vibration::MovementSounds;
 use crate::entity::mob::constants::{PLAYER_BOX_HEIGHT, PLAYER_BOX_WIDTH};
@@ -27,6 +29,8 @@ use crate::entity::systems::physics::living_liquid;
 use crate::registry::block::LiquidKind;
 use crate::registry::collision::Aabb;
 
+/// Ticks between two times a gliding player is heard (Java Edition's).
+const GLIDE_TICKS: u64 = 10;
 /// Blocks between two steps.
 const STRIDE: f64 = 1.0 / 0.6;
 /// An actor that moved farther than this in a tick was put there.
@@ -40,6 +44,7 @@ pub(crate) struct Mover {
     feet: DVec3,
     size: (f64, f64),
     on_ground: bool,
+    glides: bool,
     sounds: MovementSounds,
 }
 
@@ -79,6 +84,9 @@ impl Course {
         if mover.on_ground && !self.on_ground && !in_water && self.top > mover.feet.y {
             heard.push(GameEvent::HitGround);
         }
+        if mover.glides && tick.is_multiple_of(GLIDE_TICKS) {
+            heard.push(GameEvent::Glide);
+        }
         next.walked += if mover.on_ground && !in_water {
             moved.with_y(0.0).length()
         } else {
@@ -111,6 +119,7 @@ type MovingPlayer = (
     &'static Position,
     &'static PlayerInput,
     Option<&'static GameMode>,
+    Option<&'static PlayerState>,
 );
 type OnFoot<Kind, Gone> = (With<Kind>, Without<Gone>, Without<Riding>);
 
@@ -133,6 +142,7 @@ pub(crate) fn emit_movement(
                 feet: position.0,
                 size: (body.width, body.height),
                 on_ground: on_ground.0,
+                glides: false,
                 sounds: sounds.copied().unwrap_or_default(),
             })
             .filter(|mover| mover.feet.is_finite() && !ears.is_silent(mover.feet)),
@@ -140,12 +150,13 @@ pub(crate) fn emit_movement(
     movers.extend(
         players
             .iter(world)
-            .filter(|(_, _, _, mode)| mode.is_none_or(GameMode::has_collision))
-            .map(|(actor, position, input, _)| Mover {
+            .filter(|(_, _, _, mode, _)| mode.is_none_or(GameMode::has_collision))
+            .map(|(actor, position, input, _, state)| Mover {
                 actor,
                 feet: position.0 - DVec3::Y * PLAYER_EYE_HEIGHT,
                 size: (PLAYER_BOX_WIDTH, PLAYER_BOX_HEIGHT),
                 on_ground: input.on_ground,
+                glides: state.is_some_and(|state| state.gliding),
                 sounds: MovementSounds::default(),
             })
             .filter(|mover| mover.feet.is_finite() && !ears.is_silent(mover.feet)),

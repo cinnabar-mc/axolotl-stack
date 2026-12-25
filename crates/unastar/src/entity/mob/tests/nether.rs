@@ -742,12 +742,15 @@ fn piglins_celebrate_a_hunted_hoglin() {
     a.ticks(3);
     assert!(sounds(&a.packets(), "celebrate") > 0);
     for piglin in [hunter, friend] {
-        assert!(flag(&mut a, piglin, actor_flags::CELEBRATING));
+        let claps = flag(&mut a, piglin, actor_flags::CELEBRATING);
+        let dances = flag(&mut a, piglin, actor_flags::CELEBRATING_SPECIAL);
+        assert!(claps != dances, "{claps} {dances}");
         a.world().get_mut::<Celebrating>(piglin).unwrap().until_tick = 0;
     }
     a.ticks(1);
     for piglin in [hunter, friend] {
         assert!(!flag(&mut a, piglin, actor_flags::CELEBRATING));
+        assert!(!flag(&mut a, piglin, actor_flags::CELEBRATING_SPECIAL));
     }
 }
 

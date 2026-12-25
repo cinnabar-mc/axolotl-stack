@@ -290,14 +290,6 @@ pub(super) fn compile_tempt(
         items: matchers(&b.items, items)?,
         on_start: event(b.on_tempt_start)?,
         on_end: event(b.on_tempt_end)?,
-        // Seconds, as `panic_sound`'s: the strider's are 2 to 5.
-        cry: b.tempt_sound.sound_name().map(|sound| Cry {
-            sound: Arc::from(sound),
-            ticks: (
-                (b.sound_interval.min * constants::TICKS_PER_SECOND) as i32,
-                (b.sound_interval.max * constants::TICKS_PER_SECOND) as i32,
-            ),
-        }),
         within_radius: if b.within_radius > 0.0 {
             b.within_radius
         } else {
@@ -311,6 +303,14 @@ pub(super) fn compile_tempt(
         } else {
             b.stop_distance
         },
+        // Ticks: the published text says so of this goal and `float_tempt`, where that
+        // of every other `sound_interval` with a unit says seconds, and the wild cat's
+        // 0 to 100 fits Java Edition's, which begs every 100 ticks. The strider's 2 to 5
+        // is then many calls a second: BDS is to be asked (`minecraft:strider/behavior.tempt`).
+        cry: b.tempt_sound.sound_name().map(|sound| Cry {
+            sound: Arc::from(sound),
+            ticks: (b.sound_interval.min as i32, b.sound_interval.max as i32),
+        }),
     })
 }
 

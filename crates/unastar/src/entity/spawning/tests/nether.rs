@@ -316,3 +316,23 @@ fn a_fortress_spawns_its_own_in_its_pieces() {
         }
     }
 }
+
+/// The magma cube's two rules: in the wastes at a tenth of the zombified piglins'
+/// weight, one to four at a time, and many in the basalt deltas, two to five.
+#[test]
+fn magma_cubes_spawn_in_the_wastes_and_the_deltas() {
+    for (seed, biome, sizes) in [
+        (91, "minecraft:hell", 1..=4),
+        (92, "minecraft:basalt_deltas", 1..=5),
+    ] {
+        let mut server = cave(biome, NETHERRACK, 0, seed);
+        let found = herds(&mut server, 12_000, 1, &["magma_cube"]);
+        let cubes: Vec<usize> = found
+            .iter()
+            .filter(|(kind, _)| kind == "magma_cube")
+            .map(|(_, size)| *size)
+            .collect();
+        assert!(!cubes.is_empty(), "none in {biome}");
+        assert!(cubes.iter().all(|size| sizes.contains(size)), "{cubes:?}");
+    }
+}

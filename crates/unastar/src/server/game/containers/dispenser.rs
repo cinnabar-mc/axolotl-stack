@@ -28,6 +28,7 @@ mod acts;
 use super::super::item_use::fish_bucket;
 use super::super::items::world_stack;
 use super::super::liquids::Poured;
+use super::super::vibration::GameEvent;
 use super::super::{durability, explosion, item_use, liquids};
 use super::{
     BlockContainers, container_mut, crafter, insert_into, kind_at, load, refresh_viewers, save,
@@ -442,6 +443,7 @@ fn act(world: &mut World, shot: &Shot, stack: &ItemStack) -> Fired {
         }
         item if is_shulker_box(item) => {
             if shulker::dispense(world, stack, shot.front, shot.step) {
+                heard(world, shot, GameEvent::BlockPlace);
                 Used::one_of(stack).into()
             } else {
                 Fired::Failed
@@ -493,12 +495,18 @@ fn empty_bucket(world: &mut World, shot: &Shot, liquid: Option<LiquidKind>) -> F
     if !emptied {
         return Fired::Popped;
     }
+    heard(world, shot, GameEvent::FluidPlace);
     Used {
         click: Some(EMPTIED),
         fizzed,
         ..Used::leaving(bucket)
     }
     .into()
+}
+
+/// What a dispenser does to the block in front is heard there, by nobody.
+fn heard(world: &mut World, shot: &Shot, event: GameEvent) {
+    crate::server::game::vibration::at_block(world, shot.front, event, None);
 }
 
 /// Empty a fish bucket into the block in front: its water and its mob, which
@@ -514,6 +522,7 @@ fn empty_fish_bucket(world: &mut World, shot: &Shot, stack: &ItemStack) -> Fired
     let Some((_, poured)) = fish_bucket::pour(world, stack, &[shot.front]) else {
         return Fired::Popped;
     };
+    heard(world, shot, GameEvent::FluidPlace);
     Used {
         click: Some(EMPTIED),
         fizzed: poured == Poured::Evaporated,
@@ -542,6 +551,7 @@ fn fill_bucket(world: &mut World, shot: &Shot, stack: &ItemStack) -> Fired {
             None => return Fired::Popped,
         }
     };
+    heard(world, shot, GameEvent::FluidPickup);
     let filled = world_stack(world, filled, 1).unwrap_or_else(ItemStack::empty);
     let (rest, extra) = if stack.count == 1 {
         (filled, ItemStack::empty())
@@ -590,6 +600,7 @@ fn light(world: &mut World, shot: &Shot, stack: &ItemStack) -> Fired {
             return Fired::Failed;
         };
         super::super::blocks::set_block(world, front, fire, false);
+        heard(world, shot, GameEvent::BlockPlace);
     }
     let rng = &mut world.get_resource_or_init::<EntityRandom>().0;
     let worn = durability::wear(stack, 1, rng);

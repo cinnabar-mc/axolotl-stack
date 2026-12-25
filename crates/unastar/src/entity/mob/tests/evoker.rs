@@ -19,6 +19,7 @@ use crate::entity::mob::components::color::{ActorColor, color_of, set_color};
 use crate::entity::mob::components::{
     AvoidMobTypeGoal, DamageOverTime, RandomStrollGoal, SummonEntityGoal, Timer,
 };
+use crate::entity::{evocation_fang, guardian_ghost};
 use crate::world::rules::{Difficulty, GameRules};
 
 const VEX: &str = "minecraft:vex";
@@ -251,6 +252,63 @@ fn a_fangs_add_actor_matches_the_native_summon() {
     assert_eq!(ours.attributes_list, native.attributes_list);
     assert_eq!(ours.velocity, native.velocity);
     assert_eq!(ours.rotation, native.rotation);
+}
+
+/// `/summon`: a fang nobody casts has BDS's actor data as it is, and stands for
+/// the ten ticks it stood on BDS.
+#[test]
+fn a_summoned_fang_leaves_after_ten_ticks_as_on_bds() {
+    let mut a = floor(365, Difficulty::Normal, GameMode::Creative);
+    let stood = heights("evocation_fang");
+    let fang = evocation_fang::summon(a.world(), GROUND, 0.0);
+    assert_eq!(data(&mut a, fang, ids::DATA_LIFETIME_TICKS), Some(-1));
+    for stands in &stood[1..] {
+        a.ticks(1);
+        assert_eq!(a.world().get_entity(fang).is_ok(), stands.is_some());
+    }
+}
+
+/// The heights BDS's summoned `actor` had, tick by tick.
+fn heights(actor: &str) -> Vec<Option<f64>> {
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../testdata/bds-1.26.51-ghost-and-fang.json"
+    ))
+    .unwrap();
+    serde_json::from_value(fixture[actor].clone()).unwrap()
+}
+
+/// The ghost of an elder guardian: BDS's `AddActor`, and half a block up a tick.
+#[test]
+fn a_summoned_ghost_looks_and_rises_as_on_bds() {
+    let native = native(include_bytes!(
+        "../../../../../bds-extractor/captures/1.26.51/operator/summons/elder_guardian_ghost.bin"
+    ));
+    let mut a = floor(366, Difficulty::Normal, GameMode::Creative);
+    let ghost = guardian_ghost::spawn(a.world(), GROUND, 0.0);
+    let world = a.world();
+    let ours = guardian_ghost::add_actor_packet(
+        1,
+        GROUND,
+        world.get::<Rotation>(ghost).unwrap(),
+        world.get::<EntityMetadata>(ghost).unwrap(),
+    );
+    assert_eq!(ours.actor_type, native.actor_type);
+    assert_eq!(ours.actor_data, native.actor_data);
+    assert_eq!(ours.attributes_list, native.attributes_list);
+    assert_eq!(ours.velocity, native.velocity);
+    for height in heights("elder_guardian_ghost").into_iter().flatten() {
+        a.ticks(1);
+        let feet = a.world().get::<Position>(ghost).expect("the ghost").0;
+        assert_eq!(feet - GROUND, DVec3::Y * (height - 20.0));
+    }
+    let added = a.packets().iter().any(|packet| {
+        matches!(packet, McpePacketData::AddActorPacket(add)
+            if &*add.actor_type == guardian_ghost::IDENTIFIER)
+    });
+    assert!(added, "nobody saw it");
+    a.world().get_mut::<Position>(ghost).unwrap().0.y = 400.0;
+    a.ticks(2);
+    assert!(a.world().get_entity(ghost).is_err(), "it rises for ever");
 }
 
 /// The vexes: three beside the evoker five seconds into the cast, its own
