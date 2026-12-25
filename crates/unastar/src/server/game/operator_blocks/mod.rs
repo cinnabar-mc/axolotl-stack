@@ -393,9 +393,9 @@ pub(crate) fn stored(world: &mut World, pos: IVec3, command: &str, delay: i32) {
     copied(world, pos);
 }
 
-/// A tick begins, before the first chunk's turn.
-pub(super) fn begin(world: &mut World) {
-    runner::begin(world);
+/// A tick begins, before the first turn of `chunks`.
+pub(super) fn begin(world: &mut World, chunks: &[super::chunk_work::Column]) {
+    runner::begin(world, chunks);
 }
 
 /// The stored commands of `chunk` that are due run, in its turn.

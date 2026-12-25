@@ -4,11 +4,13 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use jolyne::valentine::McpePacketData;
+
 use super::machines::{Offset, Scene, cases};
 use super::*;
 use crate::command::Operator;
 use crate::command::exec::{Kicked, ServerSettings, StopRequested};
-use crate::entity::components::Position;
+use crate::entity::components::{PlayerSession, Position};
 use crate::entity::player_life::Dead;
 use crate::entity::systems::BlockSource;
 use crate::protection::Protection;
@@ -16,9 +18,10 @@ use crate::registry::BlockRegistry;
 use crate::registry::block::StateValue;
 use crate::server::game::blocks::set_block;
 use crate::server::game::operator_blocks::stored;
+use crate::server::game::types::block_network_ids;
 use crate::server::game::{containers, world_stack};
 use crate::world::chunk::Chunk;
-use crate::world::ecs::ChunkPosition;
+use crate::world::ecs::{ChunkPosition, ChunkViewers};
 
 const FLOOR: i32 = 69;
 
@@ -276,4 +279,69 @@ fn a_command_stops_nothing_in_the_middle_of_a_turn() {
         assert!(world.get::<Operator>(player).is_none(), "{command}");
         assert!(hopper_moved(world), "{command}");
     }
+}
+
+/// Water flows into a cell in the turn of its chunk, and a command block of a later chunk
+/// clears the cell in the same tick: who watches is told of the air last, not of the
+/// water that was held back until all chunks were done.
+#[test]
+fn water_a_command_took_away_is_not_told_after_it() {
+    let mut scene = Scene::new(1);
+    let world = scene.world();
+    load(world, (1, 0));
+    for x in 3..=8 {
+        put(world, [x, -1, 8], state("netherrack", &[]));
+    }
+    // It watches and is no player: without one the chunks have their turns by x.
+    let (tx, mut rx) = tokio::sync::mpsc::channel(4096);
+    let viewer = world
+        .spawn(PlayerSession::new(1, "viewer".into(), None, None, tx))
+        .id();
+    let mut viewers = ChunkViewers::default();
+    viewers.insert(viewer);
+    let chunk = world.resource::<ChunkManager>().get_by_coords(0, 0);
+    world.entity_mut(chunk.unwrap()).insert(viewers);
+    let cell = at([6, 0, 8]);
+    let [x, y, z] = cell.to_array();
+    stored(
+        world,
+        at([20, 0, 8]),
+        &format!("setblock {x} {y} {z} air"),
+        0,
+    );
+    scene.settle();
+    while rx.try_recv().is_ok() {}
+    put(scene.world(), [5, 0, 8], state("water", &[]));
+
+    let mut told = 0;
+    for tick in 0..18 {
+        scene.tick();
+        let world = scene.world();
+        let is = block_network_ids(world).to_wire(world.block_at(cell).unwrap());
+        let mut last = None;
+        while let Ok(packet) = rx.try_recv() {
+            match packet.data {
+                McpePacketData::UpdateBlockPacket(update) => {
+                    let p = &update.block_position;
+                    if update.layer == 0 && [p.x, p.y, p.z] == cell.to_array() {
+                        last = Some(update.block_runtime_id);
+                    }
+                }
+                McpePacketData::UpdateSubChunkBlocksPacket(batch) => {
+                    for block in &batch.blocks_changed.blocks_changed_standards {
+                        let p = &block.pos;
+                        if [p.x, p.y, p.z] == cell.to_array() {
+                            last = Some(block.runtime_id);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        if let Some(last) = last {
+            assert_eq!(last, is, "tick {tick}");
+            told += 1;
+        }
+    }
+    assert!(told > 0, "the water came and was taken away");
 }

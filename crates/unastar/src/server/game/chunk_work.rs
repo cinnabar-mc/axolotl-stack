@@ -428,7 +428,7 @@ pub(crate) fn tick_chunks(world: &mut World) {
     let chunks = order.order().to_vec();
     let random_ticks = random_ticks::begin(world);
     let hoppers_move = redstone::hopper_tick(world);
-    operator_blocks::begin(world);
+    operator_blocks::begin(world, &chunks);
     let mut containers = containers::ticking_by_chunk(world);
     let mut campfires = campfire::cooking_by_chunk(world);
     liquids::hold(world);
