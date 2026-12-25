@@ -726,7 +726,11 @@ pub(crate) fn push_actors(world: &mut World) {
         };
         let aabb = aabb.offset(out);
         let push = way(&aabb, &pushes);
-        let moved = move_aabb(&*world, aabb, push, 0.0, false).moved;
+        let around = WithoutHeads {
+            world,
+            pushes: &pushes,
+        };
+        let moved = move_aabb(&around, aabb, push, 0.0, false).moved;
         if let Some(mut position) = world.get_mut::<Position>(actor) {
             position.0 += out + moved;
         }
@@ -738,6 +742,40 @@ pub(crate) fn push_actors(world: &mut World) {
                 .insert(OnGround(false))
                 .remove::<Stuck>();
         }
+    }
+}
+
+/// The world as what `pushes` push meets it. The block of a head is at its place from the
+/// first tick of the move on, but the head is still on its way: it pushes, and is in
+/// nobody's way.
+struct WithoutHeads<'a> {
+    world: &'a World,
+    pushes: &'a [ActorPush],
+}
+
+impl BlockSource for WithoutHeads<'_> {
+    fn block_at(&self, pos: IVec3) -> Option<u32> {
+        use crate::registry::collision::Aabb;
+        let state = self.world.block_at(pos)?;
+        let blocks = self.world.registry();
+        let head = blocks.is(state, BlockId::PISTON_ARM_COLLISION)
+            || blocks.is(state, BlockId::STICKY_PISTON_ARM_COLLISION);
+        if head {
+            let corner = pos.as_dvec3();
+            let cell = Aabb::new(corner, corner + 1.0);
+            if super::piston_actors::touched(&cell, self.pushes) {
+                return Some(*crate::world::chunk::blocks::AIR);
+            }
+        }
+        Some(state)
+    }
+
+    fn registry(&self) -> &BlockRegistry {
+        self.world.registry()
+    }
+
+    fn build_range(&self) -> std::ops::Range<i32> {
+        BlockSource::build_range(self.world)
     }
 }
 
