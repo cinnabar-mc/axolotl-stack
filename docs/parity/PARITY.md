@@ -15,7 +15,7 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | Domain | Rows | Missing | Partial | Done | Verified | N/A | Done+verified | Checked | Checked % |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | [Entities](#entities): actor rows (summon and replication) | 137 | 0 | 2 | 60 | 71 | 4 | 98.5% | 71 | 53.4% |
-| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 0 | 11 | 3479 | 447 | 145 | 99.7% | 447 | 11.4% |
+| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 0 | 11 | 3477 | 449 | 145 | 99.7% | 449 | 11.4% |
 | [Blocks](#blocks) | 1477 | 0 | 7 | 562 | 741 | 167 | 99.5% | 741 | 56.6% |
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 0 | 0 | 453 | 1718 | 176 | 100.0% | 1943 | 89.5% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 419 | 1657 | 0 | 100.0% | 2069 | 99.7% |
@@ -133,7 +133,7 @@ Sub-rows by facet, most incomplete first (30 of 371):
 | interact | 32 | 0 | 1 | 29 | 1 | 1 | 96.8% | 1 | 3.2% |
 | navigation.generic | 14 | 0 | 1 | 13 | 0 | 0 | 92.9% | 0 | 0.0% |
 | physics | 125 | 0 | 1 | 99 | 22 | 3 | 99.2% | 22 | 18.0% |
-| pushable_by_block | 117 | 0 | 1 | 113 | 1 | 2 | 99.1% | 1 | 0.9% |
+| pushable_by_block | 117 | 0 | 1 | 111 | 3 | 2 | 99.1% | 3 | 2.6% |
 | rideable | 36 | 0 | 1 | 32 | 2 | 1 | 97.1% | 2 | 5.7% |
 | spawn_rules | 59 | 0 | 1 | 58 | 0 | 0 | 98.3% | 0 | 0.0% |
 | addrider | 6 | 0 | 0 | 6 | 0 | 0 | 100.0% | 0 | 0.0% |
@@ -241,6 +241,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a cub trusts the players who fed its two parents (Minecraft Wiki); nobody else is ever trusted: `minecraft:fox/trust`
 - a cure gives traders within 16 blocks nearby_cured_discount of minor gossip: `minecraft:villager_v2/economy_trade_table`
 - a curse sends its actor event alone, from which the client draws the ghost and plays its sound: `minecraft:elder_guardian_ghost`
+- a cushion a piston breaks leaves its item: `minecraft:cushion`
 - a dead or spectating owner is not followed: `minecraft:cat/behavior.follow_owner`, `minecraft:parrot/behavior.follow_owner`, `minecraft:wolf/behavior.follow_owner`
 - a double chest counts twice among the ten: `minecraft:copper_golem/behavior.transport_items`
 - a driven mount walks up a whole block (Minecraft Wiki; Mojang's note on the component says half a block): `minecraft:donkey/input_ground_controlled`, `minecraft:horse/input_ground_controlled`, `minecraft:mule/input_ground_controlled`, `minecraft:skeleton_horse/input_ground_controlled`, `minecraft:zombie_horse/input_ground_controlled`
@@ -319,6 +320,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a pet's kill gives its victim's experience: its hit counts like its owner's, for 100 ticks: `minecraft:wolf/is_tamed`
 - a pig whose saddle was sheared off drops nothing: BDS restores nothing when a component group goes (measured on a test pack, not on a pig): `minecraft:pig/loot`
 - a piglin hurt while it admires keeps the item and trades nothing: `minecraft:piglin/admire_item`
+- a piston's head that comes from above sends it ahead, as one from the side does, and it does not jump into a cell that is taken: `minecraft:shulker`
 - a place is remembered for 100 ticks (Java Edition): `minecraft:warden/behavior.investigate_suspicious_location`
 - a player is in bad standing at -15 and below: `minecraft:iron_golem/behavior.defend_village_target`
 - a player is saved by UUID in TrustedPlayerUUIDs, a tag of ours; TrustedPlayersAmount and TrustedPlayer<n> of a BDS record are kept and trust nobody here (decision 0082): `minecraft:fox/trust`
@@ -832,10 +834,9 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - target_dist (0.3) changes nothing: `minecraft:ocelot/behavior.leap_at_target`
 - target_distance is measured to a player's eyes (it explains no weakness potion in 18 throws from 3 blocks): `minecraft:witch/shooter`
 - ten random places within 10 blocks sideways and 3 up or down, at most every 20 ticks: the search of behavior.flee_sun: `minecraft:fox/behavior.find_cover`
-- that BDS moves a projectile by the rule it moves mobs, items and armour stands by, instead of breaking it: `minecraft:eye_of_ender_signal/pushable_by_block`, `minecraft:fireworks_rocket/pushable_by_block`, `minecraft:arrow/pushable_by_block`, `minecraft:breeze_wind_charge_projectile/pushable_by_block`, `minecraft:dragon_fireball/pushable_by_block`, `minecraft:egg/pushable_by_block`, `minecraft:ender_pearl/pushable_by_block`, `minecraft:fireball/pushable_by_block`, `minecraft:fishing_hook/pushable_by_block`, `minecraft:lingering_potion/pushable_by_block`, `minecraft:llama_spit/pushable_by_block`, `minecraft:small_fireball/pushable_by_block` and 7 more
+- that BDS moves a projectile by the rule it moves mobs, items and armour stands by, instead of breaking it: `minecraft:eye_of_ender_signal/pushable_by_block`, `minecraft:fireworks_rocket/pushable_by_block`, `minecraft:breeze_wind_charge_projectile/pushable_by_block`, `minecraft:dragon_fireball/pushable_by_block`, `minecraft:egg/pushable_by_block`, `minecraft:ender_pearl/pushable_by_block`, `minecraft:fireball/pushable_by_block`, `minecraft:fishing_hook/pushable_by_block`, `minecraft:lingering_potion/pushable_by_block`, `minecraft:llama_spit/pushable_by_block`, `minecraft:small_fireball/pushable_by_block`, `minecraft:snowball/pushable_by_block` and 5 more
 - that a player can open the chest under a sitting cat, which then gets up: `minecraft:cat/behavior.ocelot_sit_on_block`
 - that a spawn egg reads the pair a mob has with its own kind, the only use of it for a mob that does not bear young by mating: `minecraft:glow_squid/offspring`, `minecraft:squid/offspring`, `minecraft:dolphin/offspring`, `minecraft:frog/offspring`, `minecraft:mule/offspring`, `minecraft:skeleton_horse/offspring`, `minecraft:sniffer/offspring`, `minecraft:turtle/offspring`, `minecraft:zombie_horse/offspring`
-- that one stuck in a block comes loose when it is pushed and falls, and that one in a wall opposite the piston is pressed an eighth of a block into it: `minecraft:arrow/pushable_by_block`, `minecraft:thrown_trident/pushable_by_block`
 - that the egg used on a frog makes the tadpole its offspring pair names: `minecraft:frog/spawn_egg_interaction`
 - the 1.2 times its own velocity a leap adds is fitted to one leap: `minecraft:spider/behavior.leap_at_target`
 - the 15 job site blocks and their professions (Minecraft Wiki): `minecraft:villager_v2/dweller`
@@ -2227,6 +2228,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - Raid Omen has no level, as the player definition gives it none: `mobs.raids`
 - SetActorLink: one per ride and client, the first rider as riding, the others as passengers, immediate never set; an AddActor lists the links to its riders and to its mount: `mobs.riding`
 - `tile.bed.notValid` comes between the search at the lost bed and the one at the world spawn: `player.death_respawn`
+- a bat or an NPC that a piston brushes is never squeezed up or down, and what sticks in a block leaves it level: `world.pistons`
 - a bed marked occupied with nobody in it is freed by the next click: `player.sleeping`
 - a bite lasts 20 to 40 ticks: `player.fishing`
 - a blast leaves a block that a piston is moving, which lands with what it holds: `world.explosions`
@@ -2299,7 +2301,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a patrol follows the pack's spawn rule; its clock runs while somebody plays, and it takes the first of 10 random columns in the ring that suits: `mobs.patrols_and_phantoms`
 - a percentage that gives no whole number of players is rounded up: `player.sleeping`
 - a photo name over 256 characters and a player id over 64 are refused; BDS's limits are not measured: `player.books`
-- a piston pushes an actor no farther than the blocks in its way let it: `world.pistons`
+- a piston pushes a mob no farther than the blocks in its way let it: `world.pistons`
 - a piston pushes and pulls a block without minecraft:movable: `platform.addons`
 - a place joins from 52 blocks above or below the bounds, as far as a new village keeps away there (sideways both are measured): `mobs.villages`
 - a player BDS saved is known by its unique id only until it joins with that id: `mobs.villages`
