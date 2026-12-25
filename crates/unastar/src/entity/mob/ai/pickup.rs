@@ -159,7 +159,8 @@ impl GoalContext<'_> {
             .world
             .get::<PickupDelay>(item)
             .is_some_and(|delay| delay.0 == 0);
-        (ready && self.wants(goal, stack)).then_some((position, stack))
+        let others = super::share::leaves_to_others(self.world, self.entity, item);
+        (ready && !others && self.wants(goal, stack)).then_some((position, stack))
     }
 
     fn fetch_candidates(&mut self, goal: &PickupItemsGoal) {

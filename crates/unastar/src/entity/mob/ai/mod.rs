@@ -18,9 +18,12 @@ mod break_door;
 pub(crate) mod carry;
 mod climb;
 mod control;
+mod courtship;
 pub(crate) mod crossbow;
+mod defend;
 mod eat_block;
 mod effect_aura;
+mod farm;
 mod flee_sun;
 pub mod fly;
 mod go_home;
@@ -47,6 +50,7 @@ mod ram;
 mod ranged;
 pub mod roost;
 pub mod sensing;
+mod share;
 pub mod silverfish;
 mod skip;
 pub(crate) mod spell;
@@ -211,6 +215,12 @@ struct Deferred {
     hands: Vec<(Entity, HandWork)>,
     /// Villagers lying down and getting up.
     beds: Vec<(Entity, super::village::bed::BedWork)>,
+    /// Villagers finding a mate and having children.
+    loves: Vec<(Entity, super::village::love::LoveWork)>,
+    /// Food thrown to others.
+    shares: Vec<(Entity, share::ShareWork)>,
+    /// Work on fields and at composters.
+    farms: Vec<(Entity, crate::server::game::farming::FarmWork)>,
 }
 
 type BrainQuery = (Entity, Ref<'static, DefinitionState>, Has<Dead>);
@@ -354,6 +364,15 @@ pub fn tick_mob_ai(
     }
     for (entity, work) in deferred.beds.drain(..) {
         super::village::bed::finish(world, entity, work);
+    }
+    for (entity, work) in deferred.loves.drain(..) {
+        super::village::love::finish(world, entity, work);
+    }
+    for (entity, work) in deferred.shares.drain(..) {
+        share::finish(world, entity, work);
+    }
+    for (entity, work) in deferred.farms.drain(..) {
+        crate::server::game::farming::finish(world, entity, work);
     }
     for change in deferred.target_changes.drain(..) {
         fire_target_trigger(world, change);
@@ -1015,6 +1034,20 @@ fn apply(world: &mut World, entity: Entity, output: Output, deferred: &mut Defer
     if let Some(work) = effects.bed {
         deferred.beds.push((entity, work));
     }
+    if effects.worked {
+        let now = world.resource::<TickCounter>().current;
+        let worked = super::village::census::LastWorked(now);
+        world.entity_mut(entity).insert(worked);
+    }
+    deferred
+        .loves
+        .extend(effects.love.map(|work| (entity, work)));
+    deferred
+        .shares
+        .extend(effects.share.map(|work| (entity, work)));
+    deferred
+        .farms
+        .extend(effects.farm.map(|work| (entity, work)));
     if effects.swell_hiss
         && let Some(head) = super::life::anger::head(world, entity)
     {

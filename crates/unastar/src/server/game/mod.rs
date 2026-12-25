@@ -27,6 +27,7 @@ pub mod effects;
 pub mod elytra;
 pub(crate) mod explosion;
 mod falling;
+pub(crate) mod farming;
 pub(crate) mod fire;
 mod flower_pots;
 mod golems;

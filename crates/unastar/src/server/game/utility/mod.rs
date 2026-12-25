@@ -53,6 +53,7 @@ use crate::world::ecs::{BlockChanged, ChunkData, world_to_chunk_coords, world_to
 
 pub(crate) use banner::dress as dress_banner;
 pub(crate) use bell::ring_powered as ring_powered_bell;
+pub(crate) use composter::{empty_composter, fill_composter};
 pub(crate) use lectern::turn_page;
 pub(crate) use note_block::play as play_note_block;
 

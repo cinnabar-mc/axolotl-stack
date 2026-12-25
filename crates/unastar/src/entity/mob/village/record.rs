@@ -4,6 +4,7 @@
 //! | Tag | Type | Meaning |
 //! |---|---|---|
 //! | `UnastarBed`, `UnastarJobSite`, `UnastarBell` | List of three Int | the blocks it claims |
+//! | `Willing` | Byte | it wants children; BDS's own tag |
 //! | `UnastarSettled` | Byte | it has lived in a village |
 //! | `UnastarStandings` | List of Compound | what its village thinks of players: `Player` (String, a UUID), `Standing` and `Changes` (Int) |
 //!
@@ -17,6 +18,7 @@ use bevy_ecs::prelude::*;
 use glam::IVec3;
 use zuri_nbt::{NBTTag, tag};
 
+use super::love::Willing;
 use super::poi::Claims;
 use super::settlement::{Member, Role, Villages, enrol};
 use super::standing::{MAX_STANDINGS, Standing};
@@ -27,6 +29,7 @@ use crate::entity::mob::persistence::ActorDecodeError;
 const BED: &str = "UnastarBed";
 const JOB_SITE: &str = "UnastarJobSite";
 const BELL: &str = "UnastarBell";
+const WILLING: &str = "Willing";
 const SETTLED: &str = "UnastarSettled";
 const STANDINGS: &str = "UnastarStandings";
 const PLAYER: &str = "Player";
@@ -36,6 +39,9 @@ const CHANGES: &str = "Changes";
 /// The tags of a villager `mob`.
 pub fn save(world: &World, mob: Entity) -> Vec<(&'static str, NBTTag)> {
     let mut out = claims(world, mob);
+    if world.get::<Willing>(mob).is_some() {
+        out.push((WILLING, NBTTag::Byte(tag::Byte(1))));
+    }
     if world.get::<Settled>(mob).is_some() {
         out.push((SETTLED, NBTTag::Byte(tag::Byte(1))));
     }
@@ -151,6 +157,9 @@ pub fn restore(
     };
     if claims != Claims::default() {
         world.entity_mut(mob).insert(claims);
+    }
+    if matches!(fields.get(WILLING), Some(NBTTag::Byte(willing)) if willing.0 != 0) {
+        world.entity_mut(mob).insert(Willing);
     }
     if !fields.contains_key(SETTLED) {
         return Ok(());

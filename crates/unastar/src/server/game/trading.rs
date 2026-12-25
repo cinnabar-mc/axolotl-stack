@@ -44,6 +44,7 @@ use crate::entity::mob::events::MobFacts;
 use crate::entity::mob::net::sound::{body_centre, play_level_sound};
 use crate::entity::mob::state::{Dead, LastHurt, Persistent};
 use crate::entity::mob::trade::{self, Cost, Customer, Trades, record};
+use crate::entity::mob::village::love::Willing;
 use crate::entity::mob::village::standing;
 use crate::entity::xp_orb::spawn_experience;
 use crate::item::ItemStack;
@@ -53,6 +54,9 @@ pub(crate) const TRADE_WINDOW: u8 = 15;
 /// Experience of one trade, and what a new tier adds.
 const TRADE_EXPERIENCE: std::ops::RangeInclusive<u32> = 3..=6;
 const TIER_EXPERIENCE: u32 = 5;
+/// The first use of an offer makes a villager want children, and of the others
+/// one in this many.
+const WILLING_CHANCE: u32 = 5;
 /// The sounds of a trader that is addressed and one that sold something
 /// (named in the packs' sounds).
 const GREETING: &str = "haggle";
@@ -243,6 +247,10 @@ pub(crate) fn sold(world: &mut World, player: Entity, index: usize, times: u32) 
         return;
     };
     let had_outgrown = trades.outgrown_tier();
+    let first_use = trades
+        .offers
+        .get(index)
+        .is_some_and(|offer| offer.uses == 0);
     trades.sold(index, times);
     let new_tier = !had_outgrown && trades.outgrown_tier();
     let next_tier = trades.tier + 1;
@@ -251,6 +259,10 @@ pub(crate) fn sold(world: &mut World, player: Entity, index: usize, times: u32) 
         .get(index)
         .is_some_and(|offer| offer.reward_exp);
     trade::show_level(&mut trader);
+    let rng = &mut world.resource_mut::<EntityRandom>().0;
+    if first_use || rng.gen_ratio(1, WILLING_CHANCE) {
+        world.entity_mut(mob).insert(Willing);
+    }
     if rewards {
         let rng = &mut world.resource_mut::<EntityRandom>().0;
         let mut experience: u32 = (0..times).map(|_| rng.gen_range(TRADE_EXPERIENCE)).sum();

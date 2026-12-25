@@ -55,6 +55,8 @@ pub enum TargetSource {
     /// `behavior.nearest_prioritized_attackable_target`
     /// (`super::prioritized`).
     Prioritized,
+    /// `behavior.defend_village_target` (`super::defend`).
+    Village,
 }
 
 /// Runtime state of the target goals.
@@ -215,7 +217,7 @@ impl GoalContext<'_> {
     /// (`minecraft:follow_range`, else the native default). The spawn bonus
     /// of the zombie classes is kept but not applied: its effect on the AI
     /// is not measured.
-    fn follow_range(&self) -> f64 {
+    pub(super) fn follow_range(&self) -> f64 {
         if let Some(radius) = self
             .config::<NearestAttackableTargetGoal>()
             .and_then(|goal| goal.within_radius)

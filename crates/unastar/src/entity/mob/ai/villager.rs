@@ -20,6 +20,7 @@
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
+use rand::Rng;
 
 use super::goals::{Goal, GoalContext};
 use super::nearby::PlayerView;
@@ -28,12 +29,17 @@ use crate::entity::mob::components::village::{
     DwellingRestrictionGoal, LookAtTradingPlayerGoal, MingleGoal, SleepGoal, TradeWithPlayerGoal,
     WorkComposterGoal, WorkGoal,
 };
+use crate::entity::mob::components::village_life::{
+    FertilizeFarmGoal, HarvestFarmGoal, MakeLoveGoal, ReceiveLoveGoal, ShareItemsGoal,
+};
 use crate::entity::mob::constants::{
     GO_HOME_LEG, LOOK_AT_PLAYER_HEAD_TURN, MOB_EYE_HEIGHT_RATIO, RAID_HEAD_TURN, TICKS_PER_SECOND,
 };
 use crate::entity::mob::trade::Customer;
 use crate::entity::mob::village::bed::{Asleep, BedWork};
 use crate::entity::mob::village::poi::Claims;
+use crate::entity::mob::village::settlement::{Member, Villages};
+use crate::server::game::farming::FarmWork;
 use crate::world::weather::sky::rains_on;
 
 /// How close to the middle of its bed and its job site a villager goes.
@@ -49,9 +55,6 @@ const NO_WAY_TICKS: u64 = 200;
 const WALK_TICKS: u32 = 1200;
 /// Ticks a villager waits for the bed it lay down in to be its own.
 const LIE_DOWN_TICKS: u32 = 3;
-/// How far from its home a villager strays before it walks back: half the
-/// width of a new village.
-const STRAY_DISTANCE: f64 = 32.0;
 
 /// One errand.
 #[derive(Debug, Default)]
@@ -71,6 +74,15 @@ pub struct VillagerState {
     sleep: Errand,
     work: Errand,
     mingle: Errand,
+    composter: Composter,
+}
+
+/// A farmer's use of its composter in this stretch of work.
+#[derive(Debug, Default)]
+struct Composter {
+    uses: u32,
+    /// The tick of the next one, once drawn.
+    next: Option<u64>,
 }
 
 impl VillagerState {
@@ -108,6 +120,21 @@ pub(super) fn goal_specs(entity: EntityRef<'_>, out: &mut Vec<GoalSpec>) {
         entity
             .get::<DwellingRestrictionGoal>()
             .map(|g| (Goal::ReturnToDwelling, g.base.priority, g.controls)),
+        entity
+            .get::<MakeLoveGoal>()
+            .map(|g| (Goal::MakeLove, g.priority, g.controls)),
+        entity
+            .get::<ReceiveLoveGoal>()
+            .map(|g| (Goal::ReceiveLove, g.priority, g.controls)),
+        entity
+            .get::<ShareItemsGoal>()
+            .map(|g| (Goal::ShareItems, g.base.priority, g.controls)),
+        entity
+            .get::<HarvestFarmGoal>()
+            .map(|g| (Goal::HarvestFarm, g.base.priority, g.controls)),
+        entity
+            .get::<FertilizeFarmGoal>()
+            .map(|g| (Goal::FertilizeFarm, g.base.priority, g.controls)),
     ];
     out.extend(
         goals
@@ -263,6 +290,8 @@ impl GoalContext<'_> {
                     let arrival = work_goal(self.world.entity(self.entity))
                         .and_then(|goal| goal.on_arrival.clone());
                     self.effects.events.extend(arrival);
+                    self.effects.worked = true;
+                    self.states.villager.composter = Composter::default();
                 }
                 _ => {}
             }
@@ -271,11 +300,34 @@ impl GoalContext<'_> {
             *stayed = stayed.saturating_add(1);
         }
         match goal {
-            Goal::Work => self
-                .look
-                .look_at(place.as_dvec3() + DVec3::splat(0.5), RAID_HEAD_TURN),
+            Goal::Work => {
+                self.look
+                    .look_at(place.as_dvec3() + DVec3::splat(0.5), RAID_HEAD_TURN);
+                self.compost(place);
+            }
             Goal::Mingle => self.chat(speed),
             _ => {}
+        }
+    }
+
+    /// `behavior.work_composter`: a farmer at work uses its composter now and
+    /// then.
+    fn compost(&mut self, place: IVec3) {
+        let Some(rules) = self.config::<WorkComposterGoal>().map(|goal| goal.compost) else {
+            return;
+        };
+        let state = &mut self.states.villager.composter;
+        if state.uses >= rules.uses {
+            return;
+        }
+        let (least, most) = rules.interval;
+        let next = *state
+            .next
+            .get_or_insert_with(|| self.tick + self.rng.gen_range(least..=most));
+        if self.tick >= next {
+            state.uses += 1;
+            state.next = None;
+            self.effects.farm = Some(FarmWork::Compost(place));
         }
     }
 
@@ -340,11 +392,21 @@ impl GoalContext<'_> {
 
     // ----- behavior.move_towards_dwelling_restriction -----
 
-    /// The way home of a villager that strayed too far.
+    /// The way home of a mob that left its village: a villager's own place
+    /// there, or the middle of the village.
     fn way_to_dwelling(&self) -> Option<IVec3> {
-        let home = self.config::<Claims>()?.home()?;
-        let way = (middle(home) - self.body.feet).with_y(0.0);
-        (way.length() > STRAY_DISTANCE).then_some(home)
+        let village = self.config::<Member>()?.village;
+        let bounds = self
+            .world
+            .get_resource::<Villages>()?
+            .get(village)?
+            .bounds();
+        let block = self.body.feet.floor().as_ivec3().with_y(bounds.min.y);
+        if bounds.contains(block) {
+            return None;
+        }
+        let place = self.config::<Claims>().and_then(Claims::home);
+        Some(place.unwrap_or(bounds.centre()))
     }
 
     pub(super) fn return_can_start(&mut self) -> bool {

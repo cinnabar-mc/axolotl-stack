@@ -37,6 +37,7 @@
 
 pub mod bed;
 pub mod census;
+pub mod love;
 pub mod poi;
 pub mod record;
 pub mod settlement;
@@ -251,7 +252,7 @@ fn look_around(world: &mut World, mob: Entity, config: &DwellerConfig) -> bool {
     if claims == before && world.resource::<PointsOfInterest>().lacks(claims) {
         // A restored villager whose bed or job site another one held, which
         // has left since.
-        world.entity_mut(mob).insert(claims);
+        set_claims(world, mob, claims);
     }
     if claims != before {
         let founded = set_claims(world, mob, claims);
