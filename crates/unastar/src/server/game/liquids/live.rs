@@ -640,6 +640,16 @@ fn flush(world: &mut World) {
     else {
         return;
     };
+    // While the changes were held a command or the circuit may have put something else
+    // there, and told it: what is there now is sent, never what flowed there before.
+    let batch: Vec<Change> = batch
+        .into_iter()
+        .filter_map(|change| {
+            let layer = u8::try_from(change.layer).ok()?;
+            let state = blocks::together::state_now(world, change.pos, layer)?;
+            Some(Change { state, ..change })
+        })
+        .collect();
     if batch.is_empty() {
         return;
     }
