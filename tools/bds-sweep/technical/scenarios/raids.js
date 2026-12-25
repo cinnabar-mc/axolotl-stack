@@ -75,7 +75,7 @@ export const scenarios = {
     over: (c) => c.over,
     each(c, t) {
       const raiders = tell(c, t);
-      if (!raiders || mode === 'bell' || !c.came) return;
+      if (!raiders || mode === 'bell' || c.came === undefined) return;
       const since = t - c.came;
       // Over for good: no wave for a minute and a quarter.
       if (mode !== 'away' && since > 1500 && !raiders.length) c.over = true;
