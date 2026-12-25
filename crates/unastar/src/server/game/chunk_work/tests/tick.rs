@@ -493,7 +493,9 @@ fn lit_tnt(world: &mut World) -> usize {
 }
 
 /// Who breaks TNT between the update that lights it and the tick it is lit in has the
-/// item, and there is no lit one. The same if something else stands there by then.
+/// item, and there is no lit one: on BDS whoever comes first gets the block, in 249 tries
+/// of that tick never both and never neither (`technical/tnt_race.json`). The same if
+/// something else stands there by then.
 #[test]
 fn tnt_that_went_after_the_update_is_not_lit() {
     let tnt = state("tnt", &[]);
@@ -600,5 +602,59 @@ fn a_piston_in_a_chunk_that_does_not_tick_waits_once() {
         ));
         let redstone = scene.world().resource::<Redstone>();
         assert_eq!(redstone.queued_moves(), [0, 0]);
+    }
+}
+
+/// TNT that nobody breaks is seen lit as many ticks after the power as on BDS
+/// (`technical/tnt_race.json`), be it from a redstone block or a lever: by a script that
+/// looks when a tick begins, a tick after the one the block goes in, and then gives the
+/// power. Power that comes a tick later is a tick nearer to the update.
+#[test]
+fn powered_tnt_is_lit_as_soon_as_on_bds() {
+    let recorded: Value = serde_json::from_str(include_str!(
+        "../../../../../../unastar-data/data/measured/technical/tnt_race.json"
+    ))
+    .unwrap();
+    let recorded = &recorded["who and power"];
+    let lever = |on| {
+        let up = ("lever_direction", StateValue::Str("up_north_south"));
+        state("lever", &[up, ("open_bit", StateValue::Byte(on))])
+    };
+    let block = (state("air", &[]), state("redstone_block", &[]));
+    for (case, (off, on)) in [
+        ("creator, redstone_block", block),
+        ("survivor, redstone_block", block),
+        ("creator, lever", (lever(0), lever(1))),
+        ("survivor, lever", (lever(0), lever(1))),
+    ] {
+        let alone: Vec<(&str, &Value)> = (recorded[case].as_object().unwrap().iter())
+            .filter_map(|(when, seen)| {
+                Some((when.strip_prefix("nobody breaks it, gone after ")?, seen))
+            })
+            .collect();
+        let [(ticks, seen)] = alone[..] else {
+            panic!("{case}: it always takes as long, {alone:?}");
+        };
+        let bds: u64 = ticks.parse().unwrap();
+        assert!(seen["lit TNT"].as_u64() > Some(0), "{case}");
+
+        for late in [0, 1] {
+            let mut scene = on_a_floor(1);
+            put(scene.world(), POWERED, state("tnt", &[]));
+            put(scene.world(), [4, 0, 5], off);
+            scene.settle();
+            for _ in 0..late {
+                scene.tick();
+            }
+            put(scene.world(), [4, 0, 5], on);
+            let mut ticks = 0;
+            while lit_tnt(scene.world()) == 0 {
+                assert!(ticks < 10, "{case}, {late} late");
+                scene.tick();
+                ticks += 1;
+            }
+            assert!(stands(scene.world(), POWERED, "air", None));
+            assert_eq!(ticks, bds - late, "{case}, {late} late");
+        }
     }
 }
