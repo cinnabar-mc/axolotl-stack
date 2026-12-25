@@ -39,7 +39,7 @@ defaults.
 All defaults, including both samples, enable Xbox Live authentication with
 `server.online_mode = true`. Offline mode requires an explicit `false`.
 Unknown keys in the root, server, world (including bounds and generator variants),
-players, spawn-rule, and spawn-location tables are rejected rather than silently
+gameplay, autosave, players, spawn-rule, and spawn-location tables are rejected rather than silently
 ignored. Enumerated values parse strictly: `server.default_gamemode` must be one of
 `survival`, `creative`, `adventure` or `spectator` (lower case), like `difficulty`
 and `block_network_ids`, so a typo is a load error instead of silent survival.
@@ -73,6 +73,11 @@ wins a race decided within one tick (a shared chest slot, a contested block). Wh
 tick are applied by the game tick before the player is saved and despawned; what it
 still had queued beyond that tick's budget is dropped (the count is logged at debug),
 since the client has gone and there is no prediction left to keep in step.
+
+An account plays in one session at a time. A join leases the account before it reads the player's record, and the
+tick loop gives it back once the leaving player is saved and despawned. Until then another login with that account
+is refused with a `Disconnect` (reason `Loggedinotherlocation`), also right after a lost connection
+([decision 0113](../../docs/decisions/0113-lease-an-account-to-one-session.md)).
 
 Queued packets are also bounded in bytes (`network/inbound.rs`,
 [decision 0078](../../docs/decisions/0078-bound-inbound-memory-by-decoded-size.md)). Before a
@@ -136,10 +141,10 @@ A client can seek these out, so they cover about one tick of movement (1.5
 blocks horizontally, 4 vertically) and never pass through a block the
 simulation reproduces; beyond that the copy judges the input:
 - inputs near blocks with movement rules the simulation does not reproduce
-  yet: falling water, flowing lava, beds and powder snow (`MotionTable`, both
+  yet: falling water, flowing lava and powder snow (`MotionTable`, both
   block layers; `Block::confirmed`). Water sources and flowing water, bubble
   columns, ladders, vines and the climbing plants, scaffolding, sweet berry
-  bushes, honey, soul sand, slime, cobwebs, ice and lava sources are judged:
+  bushes, honey, soul sand, slime, beds, cobwebs, ice and lava sources are judged:
   the movement differential (`tools/movement-diff`) matches BDS on them;
 - depth strider near water, swift sneak while sneaking, soul speed near soul
   sand or soil;
@@ -155,18 +160,23 @@ Two more cases are covered:
 - The first input after joining or respawning is trusted when it is within 2
   blocks of the spawn point.
 
-Where the simulation moves the copy by a rule no BDS run confirms
+Where the simulation does not know or not yet follow BDS's rule for a height
 (`Changes::unconfirmed`), the input is judged all the same, but the copy first
 follows the client's height and vertical speed as far as the rules in question
 can take them (`movement::authority::follow`). A client gains nothing by
 repeating a false one: `a_dishonest_swimmer_gains_nothing_by_repeating` and its
 neighbours in `unastar-rules` try 400 inputs each. The cases:
 - a swimmer holding the jump key;
-- a swimmer in the water at the surface, from the input its head leaves it
-  until it sprints no more, stands or dives;
-- a body in a bubble column faster than the BDS runs show (0.638 a tick up,
-  0.674 in the top block, 0.3 down, 0.275 in the top block), in two columns
-  side by side, or in one with neither a column nor air above it.
+- a swimmer that has come up to the surface, until it stops swimming there, and
+  again once its eyes are under: BDS goes by the look two inputs earlier, which
+  the simulation does not know.
+
+Whatever the blocks around it, the copy's position and velocity stay numbers: a
+tick that works out anything else is a bug, logged as an error, and the copy
+keeps its last ones (`movement::step`, `Changes::not_finite`). A player's saved
+record never holds a number that is not finite either, and one that does (saved
+by an older server) loads with a new player's number there, or without a
+position, which puts the player at the spawn point (`PlayerData::mend`).
 
 A situation leaves the trusted list only with a BDS run of the sweep client that
 covers it without corrections. The movement replays in `entity/player_life/tests/` assert
@@ -1088,7 +1098,7 @@ copied on purpose are in `docs/quirks/bds.md`. Known differences from BDS:
 | `/weather` without a duration | Lasts 6000 to 18000 ticks | Not measured |
 | `/setworldspawn` | New players stand in the world spawn block; BDS's `spawnRadius` spread is not applied | Not measured |
 | `/scoreboard` | `belowname` sends no score actor data | Not built |
-| `/tickingarea` | Areas do not keep their chunks loaded or ticking | Chunk loading follows players only |
+| `/tickingarea` | Only areas of the world's own dimension load; preloaded areas load like any other, at once and after what players need, and mobs spawn in an area only near a player | One dimension per world; when BDS loads areas is not measured |
 | `/fill`, `/clone`, `/structure` | One `UpdateBlock` per block instead of `UpdateSubChunkBlocks`; `/clone` copies no block-entity data; `/structure` neither turns block states with the box nor saves block entities or entities | Block update path |
 | `/execute` | `in nether` and `in the_end` answer as BDS does where nothing is loaded for `testfor`, `setblock`, `testforblock`, `fill`, `clone`, `summon` and `if block`; any other command there (and `if blocks`) fails with "not implemented" | One dimension per world |
 | `/replaceitem` | The turtle helmet makes no equip sound; a mob's sounds above its feet, not at its snout | Not measured; no head offset per mob |
@@ -1590,21 +1600,50 @@ it has 24 sections in every dimension, where BDS uses the dimension's bottom and
 height. The column's other records differ from BDS's too: version 41 where BDS
 writes 42, and none of the per-chunk records BDS adds (`0x3f`, `0x40`, `0x41`) or
 deletes (`0x77`) on save. BDS loads unastar's columns either way.
-Loaded columns start clean, while generated or edited columns are saved on
-unload and shutdown. A chunk whose save before unload fails stays loaded, with
+Loaded columns start clean, while generated or edited columns are saved by the
+autosave, on unload and at shutdown. A chunk whose save before unload fails stays loaded, with
 its edits and mobs. Its unload is retried with a per-chunk exponential backoff
 (the grace period doubled per failure in a row, up to 64 times), and one
 rate-limited summary, `N chunks held in memory awaiting save`, is logged when
 the first chunk is held and then every 30 seconds while any stay held. It's a
 warning, or an error from 64 held chunks.
-Shutdown (Ctrl+C or `/stop`) saves every player, then every chunk with something
-to write, then closes the world and player databases so queued writes reach
-disk. If any player or chunk save fails, or a database doesn't close cleanly,
-the process exits with an error naming how many saves failed.
+
+While the server runs, an autosave pass (`src/server/autosave.rs`) starts every
+`autosave.interval_seconds` (60 by default, 0 turns it off; both settings are
+unastar's own, not BDS's). It writes the loaded chunks that changed, then the
+ones with mobs, `autosave.saves_per_tick` (4) per tick. One last tick copies
+every player together with up to 64 chunks that changed meanwhile, so an item
+that moved between a player and a chest is stored once. A mob that gave or took
+an item, or died, counts as a change of its chunk. Then follows the level
+data. The writes run in the background, so slow storage delays the save and not
+the game. Generated chunks nobody touched are written between the passes. A
+crash or a kill loses what changed since the last pass; what a crash can still
+tear apart is listed in [decision 0073](../../docs/decisions/0073-autosave-in-budgeted-passes.md). A write that fails stays in memory and
+is retried on the next pass; each cause is logged once until a pass succeeds.
+`/save hold` first writes what changed, `/save query` lists the files once that
+is done, and nothing changes them until `/save resume`, not even LevelDB's own
+background work, which is suspended meanwhile. Until then chunks with
+changes or mobs don't unload, and generated chunks nobody touched unload
+unsaved; players who leave are saved, to their own database. A
+warning every 5 minutes reminds of a hold, and it ends by itself, with an error
+in the log, once 4096 chunks wait in memory to be written: a copy of the files
+that is still running may then be damaged.
+
+Shutdown (`/stop`, Ctrl+C; SIGTERM and SIGHUP on Unix, the latter unless the
+server runs under `nohup`; Ctrl+Break, closing the console and system shutdown
+on Windows) saves the chunks that changed, then every player, the level data,
+the other chunks with mobs and last the generated chunks nobody touched, then
+closes the world and player databases so queued writes reach
+disk. Windows ends the process a few seconds after the console closes or the
+system shuts down, and `docker stop` after 10 seconds: in a large world that
+can cut off the last of these, which loses the least (decision 0073 says what),
+so prefer `/stop`. If any player or chunk
+save fails, or a database doesn't close cleanly, the process exits with an error
+naming how many saves failed.
 
 Player state is loaded through the configured player provider before StartGame
 and restored before initial inventory, abilities, and attributes are sent.
-Disconnect and shutdown use the same snapshot: position/rotation, dimension,
+The autosave, disconnect and shutdown use the same snapshot: position/rotation, dimension,
 gamemode, main inventory, armour, offhand, cursor, the stacks in an open
 crafting grid or station (given back at the next join), held slot, health, hunger,
 experience and air supply (BDS keeps it across a rejoin; the join packet still
@@ -1627,7 +1666,8 @@ game rules, world spawn, weather, difficulty, and every BDS setting unastar
 does not use, written back as read) and the world database's `scoreboard`,
 `mobevents`, `WorldClocks`, `tickingarea_<uuid>` and `structuretemplate_<name>`
 records (BlazeDB keeps the records in a checked side file). It loads before
-players join and saves at shutdown after the chunks. Like BDS with
+players join and saves in every autosave pass, where a record that did not change is not
+written again, and at shutdown. Like BDS with
 `server.properties`, the configured difficulty applies at every start. Players
 keep their scores through leaving and restarts (their record's `unique_id`),
 and saved mobs through unloading. An unreadable `level.dat`, `scoreboard`,
@@ -1897,8 +1937,10 @@ actor kind. This identity conversion does not translate Java-only payload
 semantics.
 
 LevelDB stores concatenated fixed-little-endian roots under chunk key `0x31`.
-BlazeDB writes format v3 with an explicit metadata length and still reads v1/v2
+BlazeDB writes format v4 with an explicit metadata length and still reads v1/v2
 columns without actors. Flush and close drain queued writes before returning.
+Its `index.dat` has a checksum; one that is empty, damaged or behind the data
+file is completed from `chunks.dat` at the next start.
 Subchunk network responses append the actors belonging to that section;
 request-mode `LevelChunk` biome payloads remain unchanged.
 
@@ -1907,6 +1949,15 @@ authored Bedrock chest/spawner placement through real provider close/reopen,
 negative coordinates, section filtering, stale-data removal and old BlazeDB
 versions. This is metadata retention, not a claim of implemented container
 interaction, loot rolling, mob spawning or interpretation of Java-only fields.
+
+## LevelDB after a full disk
+
+`src/storage/leveldb.rs` holds the world's and the players' LevelDB. After a
+failed write it closes and opens the database again before the next one, once the
+disk has room for that. LevelDB by itself would go on writing where its next start
+does not look, or refuse every write until a restart. Our changes to LevelDB are
+listed in `deps/bleveldb-sys/leveldb/NEWS`, the one to its Rust wrapper in
+`deps/bleveldb/README.md`.
 
 ## LevelDB / BDS SST interoperability
 

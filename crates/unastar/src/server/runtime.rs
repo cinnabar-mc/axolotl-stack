@@ -19,6 +19,7 @@ use crate::network::inbound::{self, InboundBudget, session_inbound};
 use crate::network::{InboundPacket, InboundQueues, NetworkEvent, run_network_loop};
 use crate::plugin::PluginManager;
 use crate::server::connect::{accept_join_sequence, spawn_to_dvec3};
+use crate::server::stop_signal::StopSignals;
 use crate::server::{GameServer, PlayerSpawnData};
 use crate::storage::LevelDBPlayerProvider;
 
@@ -115,6 +116,8 @@ impl UnastarServer {
             .world_mut()
             .resource_mut::<crate::world::ecs::ChunkManager>()
             .set_provider(provider);
+
+        crate::server::autosave::install(server.ecs.world_mut(), config.autosave);
 
         // BDS keeps its server files (allowlist, permissions, identity key)
         // next to the executable; unastar keeps them in its working directory.
@@ -298,6 +301,11 @@ impl UnastarServer {
             .world_mut()
             .insert_resource(crate::command::exec::PlayerLimit(connection_gate.clone()));
 
+        // Before any player can join and before the server is reported ready: a
+        // stop signal nobody listens for would end the process unsaved. Alive
+        // until the shutdown ends (see `StopSignals`).
+        let mut stop_signals = StopSignals::listen()?;
+
         // Spawn accept loop
         spawn_accept_loop(
             listener,
@@ -362,9 +370,6 @@ impl UnastarServer {
         let mut last_tps_log = std::time::Instant::now();
         let mut current_tps: f32 = 20.0;
 
-        // Shutdown signal
-        let mut shutdown = Box::pin(tokio::signal::ctrl_c());
-
         loop {
             tokio::select! {
                 _ = interval.tick() => {
@@ -422,6 +427,8 @@ impl UnastarServer {
                     let events_elapsed = ecs_start.saturating_duration_since(tick_logic_start);
                     let tick_logic_elapsed = tick_logic_start.elapsed();
                     let plugins_elapsed = plugins_end.saturating_duration_since(ecs_end);
+                    // The autosave's copies and the saves of leaving players.
+                    let saving_elapsed = plugins_end.elapsed();
 
                     // Signal all network tasks to flush their buffers
                     let _ = tick_tx.send(());
@@ -450,6 +457,7 @@ impl UnastarServer {
                             total_ms = total_elapsed.as_millis(),
                             network_events_ms = events_elapsed.as_millis(),
                             plugins_ms = plugins_elapsed.as_millis(),
+                            saving_ms = saving_elapsed.as_millis(),
                             slowest_stages_ms = %stages,
                             "SLOW TICK detected"
                         );
@@ -459,8 +467,8 @@ impl UnastarServer {
                         return self.shutdown().await;
                     }
                 }
-                _ = &mut shutdown => {
-                    info!("Shutdown signal received, saving data...");
+                signal = stop_signals.recv() => {
+                    info!(signal, "Shutdown signal received, saving data...");
                     return self.shutdown().await;
                 }
             }
@@ -476,6 +484,7 @@ impl UnastarServer {
         let online = self.server.queue_quit_for_online_players();
         self.plugin_manager.shutdown(self.server.ecs.world_mut());
         info!(players = online, "Plugins unloaded");
+        crate::server::autosave::before_final_save(self.server.ecs.world_mut()).await;
         let result = self.server.save_and_close_storage().await;
         info!(
             players = result.players_saved,
@@ -538,10 +547,10 @@ fn open_world_provider(
 /// One tick of the server loop as far as the network is concerned, in this order:
 /// apply join events, route each session's packets within its per-tick budget, drop
 /// what leaving sessions still had queued, run `game_tick` (which applies the routed
-/// packets), then save and despawn the leaving sessions. Saving after the game tick is
-/// what makes a leaving player's last routed packets part of its saved state. Returns
-/// how many events and packets were taken.
-async fn network_tick(
+/// packets), then the autosave's share of the tick, then save and despawn the leaving
+/// sessions. Saving after the game tick is what makes a leaving player's last routed
+/// packets part of its saved state. Returns how many events and packets were taken.
+pub(super) async fn network_tick(
     server: &mut GameServer,
     event_rx: &mut mpsc::Receiver<NetworkEvent>,
     inbound: &mut InboundQueues,
@@ -607,7 +616,10 @@ async fn network_tick(
     }
     game_tick(server);
     inbound.release_routed();
+    crate::server::autosave::tick(server.ecs.world_mut());
     for (session_id, place) in disconnected {
+        // An older copy still being written must not land after this save.
+        crate::server::autosave::settle_player(server.ecs.world_mut(), session_id).await;
         if save_on_disconnect && server.save_player(session_id).await {
             info!(session_id, "Player data saved on disconnect");
         }
@@ -769,6 +781,7 @@ fn spawn_accept_loop(mut listener: BedrockListener<RaknetListener>, state: Accep
                                 enchanting_seed,
                                 roster_entry,
                                 reservation,
+                                lease,
                             }) => {
                                 let display_name = identity.display_name().to_string();
 
@@ -817,9 +830,11 @@ fn spawn_accept_loop(mut listener: BedrockListener<RaknetListener>, state: Accep
                                 {
                                     return; // Server shutting down
                                 }
-                                // The game loop frees the place when the
-                                // session's Disconnected arrives.
+                                // The game loop frees the place and the
+                                // account when the session's Disconnected
+                                // arrives.
                                 reservation.keep();
+                                lease.keep();
 
                                 run_network_loop(
                                     play_stream,
@@ -973,9 +988,10 @@ mod tests {
 /// The tick loop's handling of joins, packets and leaves, driven through
 /// [`network_tick`] exactly as `run()` drives it.
 #[cfg(test)]
-mod network_tick_tests {
+pub(super) mod network_tick_tests {
     use super::*;
     use crate::network::inbound::{Admitted, SessionBudget, admit, session_inbound};
+    use crate::server::game::roster::OnlineRoster;
     use crate::storage::{PlayerData, PlayerProvider, StorageResult};
     use bytes::BytesMut;
     use jolyne::valentine::types::Vec3;
@@ -1146,7 +1162,7 @@ mod network_tick_tests {
 
     /// Runs `test` on a current-thread runtime on a thread with a large stack (the
     /// server's join packets need it in debug builds).
-    fn on_big_stack<F, Fut>(test: F)
+    pub(in crate::server) fn on_big_stack<F, Fut>(test: F)
     where
         F: FnOnce() -> Fut + Send + 'static,
         Fut: std::future::Future<Output = ()>,
@@ -1191,6 +1207,55 @@ mod network_tick_tests {
                 "the save sees the 64 packets applied this tick and none of the rest"
             );
             assert!(h.inbound.is_empty());
+        });
+    }
+
+    /// The account of a leaving player joins again only after its save is written: a
+    /// record read before that is the old one, and what the player carries doubles.
+    #[test]
+    fn a_leavers_account_stays_taken_until_its_save_is_written() {
+        /// Asks at every save whether the account could join now.
+        struct Asking {
+            roster: OnlineRoster,
+            free: parking_lot::Mutex<Vec<bool>>,
+        }
+
+        #[async_trait::async_trait]
+        impl PlayerProvider for Asking {
+            async fn load(&self, _: uuid::Uuid) -> StorageResult<Option<PlayerData>> {
+                Ok(None)
+            }
+            async fn save(&self, uuid: uuid::Uuid, _: &PlayerData) -> StorageResult<()> {
+                let free = self.roster.lease(u64::MAX, uuid).is_some();
+                self.free.lock().push(free);
+                Ok(())
+            }
+            async fn close(&self) -> StorageResult<()> {
+                Ok(())
+            }
+        }
+
+        on_big_stack(|| async {
+            let mut h = harness();
+            let world = h.server.ecs.world_mut();
+            let roster = world.resource::<OnlineRoster>().clone();
+            let asking = Arc::new(Asking {
+                roster: roster.clone(),
+                free: parking_lot::Mutex::default(),
+            });
+            world.insert_resource(crate::server::game::types::PlayerProviderResource(
+                asking.clone(),
+            ));
+            // The connection task leased the account before it read the record.
+            roster.lease(SESSION, uuid()).expect("free").keep();
+            h.tick().await;
+            assert!(h.joined());
+            assert!(roster.lease(SESSION + 1, uuid()).is_none(), "it plays");
+
+            h.leave();
+            h.tick().await;
+            assert_eq!(*asking.free.lock(), [false]);
+            assert!(roster.lease(SESSION + 1, uuid()).is_some(), "it was saved");
         });
     }
 

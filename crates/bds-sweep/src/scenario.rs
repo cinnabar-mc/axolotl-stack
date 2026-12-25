@@ -23,6 +23,12 @@ use unastar_data::blocks::{self, BlockData, StateValue};
 pub const AREA_MIN: [i32; 3] = [-8, 90, -8];
 pub const AREA_MAX: [i32; 3] = [8, 120, 40];
 
+/// The highest a scenario's area may reach ([`Scenario::top`]).
+pub const TOP_MAX: i32 = 200;
+
+/// Blocks one `/fill` may place.
+const FILL_LIMIT: i32 = 32768;
+
 /// Idle inputs every scenario starts with.
 pub const LEADING_IDLE: u32 = 3;
 
@@ -54,6 +60,16 @@ impl Corpus {
     pub fn get(&self, name: &str) -> Option<&Scenario> {
         self.scenarios.iter().find(|s| s.name == name)
     }
+
+    /// The highest block of any scenario's area: every setup clears up to
+    /// it, so a tall scenario leaves nothing for the next one.
+    pub fn top(&self) -> i32 {
+        self.scenarios
+            .iter()
+            .map(Scenario::area_top)
+            .max()
+            .unwrap_or(AREA_MAX[1])
+    }
 }
 
 /// One scenario.
@@ -75,6 +91,41 @@ pub struct Scenario {
     /// of the setup check, never placed by a command. Placed after `world`.
     #[serde(default)]
     pub formed: Vec<Fill>,
+    /// The highest block of the scenario's area, where it needs more height
+    /// than [`AREA_MAX`] (a tall column, a long fall).
+    #[serde(default)]
+    pub top: Option<i32>,
+    /// Inputs to wait for the placed blocks, where the client's usual number
+    /// is too few (a tall bubble column forms block by block).
+    #[serde(default)]
+    pub settle: Option<u32>,
+    /// Where the client's derived input flags come from, where the answer
+    /// depends on them; else the run's (`--flag-source`).
+    #[serde(default)]
+    pub flags: Option<FlagSource>,
+}
+
+/// How a scenario input's derived flags (`StartSprinting`, `StartJumping`,
+/// the collisions...) are chosen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, clap::ValueEnum)]
+#[serde(rename_all = "snake_case")]
+pub enum FlagSource {
+    /// From the client's own simulation, as a vanilla client derives them
+    /// from its prediction.
+    Simulation,
+    /// From the keys alone, with no simulation: starts and stops on the
+    /// key edges, no collision or swim flags (harness validation: BDS's
+    /// copy must not depend on them).
+    Keys,
+    /// As `keys`, but no sprint is claimed: only the held key shows, so a
+    /// sprint is BDS's own.
+    Held,
+}
+
+impl FlagSource {
+    pub fn from_keys(self) -> bool {
+        self != FlagSource::Simulation
+    }
 }
 
 /// A box of one block, corners inclusive.
@@ -252,6 +303,9 @@ pub enum Effect {
     Levitation,
     /// No movement effect: keeps a player in lava alive.
     FireResistance,
+    /// No movement effect: takes a fall's damage without a death, and shows
+    /// all of it (`minecraft:absorption`, four a level, 16 at most).
+    Absorption,
 }
 
 impl Effect {
@@ -264,6 +318,7 @@ impl Effect {
             Effect::SlowFalling => "slow_falling",
             Effect::Levitation => "levitation",
             Effect::FireResistance => "fire_resistance",
+            Effect::Absorption => "absorption",
         }
     }
 
@@ -274,6 +329,7 @@ impl Effect {
             Effect::Slowness => 2,
             Effect::JumpBoost => 8,
             Effect::FireResistance => 12,
+            Effect::Absorption => 22,
             Effect::Levitation => 24,
             Effect::SlowFalling => 27,
         }
@@ -289,6 +345,11 @@ pub struct Segment {
     /// Forward (W positive) and strafe (A positive), each in -1..=1.
     pub forward: f32,
     pub strafe: f32,
+    /// The `analog_move_vector` and `raw_move_vector` the client sends, as
+    /// `[strafe, forward]`, where they differ from the move vector above
+    /// (to see which one BDS reads).
+    pub analog: Option<[f32; 2]>,
+    pub raw: Option<[f32; 2]>,
     pub jump: bool,
     pub sneak: bool,
     pub sprint: bool,
@@ -315,6 +376,11 @@ pub struct Event {
     /// its `SetActorMotion`.
     #[serde(default)]
     pub velocity: Option<[f32; 3]>,
+    /// Input flags the scripted client adds to the next input, by the names
+    /// its `press` order takes (`startcrawling`): what a client would claim
+    /// that the simulation does not derive.
+    #[serde(default)]
+    pub press: Vec<String>,
 }
 
 /// One tick's input.
@@ -323,11 +389,25 @@ pub struct TickInput {
     pub controls: Controls,
     /// Open the elytra this tick.
     pub glide: bool,
+    /// The analog and the raw move vector, `[strafe, forward]`.
+    pub analog: [f32; 2],
+    pub raw: [f32; 2],
 }
 
 impl Scenario {
+    /// The highest block of the scenario's area.
+    pub fn area_top(&self) -> i32 {
+        self.top.unwrap_or(AREA_MAX[1])
+    }
+
     fn validate(&self) -> Result<()> {
-        let inside = |p: [i32; 3]| (0..3).all(|a| p[a] >= AREA_MIN[a] && p[a] <= AREA_MAX[a]);
+        ensure!(
+            (AREA_MAX[1]..=TOP_MAX).contains(&self.area_top()),
+            "top outside {}..={TOP_MAX}",
+            AREA_MAX[1]
+        );
+        let max = [AREA_MAX[0], self.area_top(), AREA_MAX[2]];
+        let inside = |p: [i32; 3]| (0..3).all(|a| p[a] >= AREA_MIN[a] && p[a] <= max[a]);
         ensure!(
             self.world.iter().all(|fill| fill.layer == 0),
             "a placed fill in the second layer (only formed blocks can be)"
@@ -346,7 +426,10 @@ impl Scenario {
             let volume: i64 = (0..3)
                 .map(|a| i64::from((fill.to[a] - fill.from[a]).abs() + 1))
                 .product();
-            ensure!(volume <= 32768, "fill of {volume} blocks (BDS takes 32768)");
+            ensure!(
+                volume <= i64::from(FILL_LIMIT),
+                "fill of {volume} blocks (BDS takes {FILL_LIMIT})"
+            );
             fill.block.resolve()?;
         }
         ensure!(
@@ -361,6 +444,8 @@ impl Scenario {
             lead.ticks >= LEADING_IDLE
                 && lead.forward == 0.0
                 && lead.strafe == 0.0
+                && lead.analog.is_none()
+                && lead.raw.is_none()
                 && !(lead.jump || lead.sneak || lead.sprint || lead.glide)
                 && lead.turn == 0.0
                 && lead.tilt == 0.0
@@ -376,14 +461,18 @@ impl Scenario {
                 event.after
             );
             ensure!(
-                event.command.is_some() || event.velocity.is_some(),
-                "an event without a command or velocity"
+                event.command.is_some() || event.velocity.is_some() || !event.press.is_empty(),
+                "an event without a command, a velocity or a pressed flag"
             );
         }
         for segment in &self.inputs {
             ensure!(segment.ticks > 0, "empty segment");
             ensure!(
-                (-1.0..=1.0).contains(&segment.forward) && (-1.0..=1.0).contains(&segment.strafe),
+                [segment.strafe, segment.forward]
+                    .into_iter()
+                    .chain(segment.analog.into_iter().flatten())
+                    .chain(segment.raw.into_iter().flatten())
+                    .all(|part| (-1.0..=1.0).contains(&part)),
                 "move vector outside -1..=1"
             );
         }
@@ -418,6 +507,8 @@ impl Scenario {
                         sprint: segment.sprint,
                     },
                     glide,
+                    analog: segment.analog.unwrap_or([segment.strafe, segment.forward]),
+                    raw: segment.raw.unwrap_or([segment.strafe, segment.forward]),
                 });
             }
         }
@@ -438,6 +529,14 @@ impl Scenario {
             .iter()
             .filter(move |e| e.after == tick)
             .filter_map(|e| e.command.as_deref())
+    }
+
+    /// The input flags to add to the input after `tick`.
+    pub fn pressed_after(&self, tick: u32) -> impl Iterator<Item = &str> {
+        self.events
+            .iter()
+            .filter(move |e| e.after == tick)
+            .flat_map(|e| e.press.iter().map(String::as_str))
     }
 
     /// The block state of every position and layer of the scenario's world:
@@ -465,7 +564,9 @@ impl Scenario {
         // for a scenario without blocks.
         let air = blocks::get("minecraft:air").context("air")?.min_state_id;
         placed.entry((AREA_MIN, 0)).or_insert(air);
-        placed.entry((AREA_MAX, 0)).or_insert(air);
+        placed
+            .entry(([AREA_MAX[0], self.area_top(), AREA_MAX[2]], 0))
+            .or_insert(air);
         World::with_blocks(
             placed
                 .into_iter()
@@ -478,15 +579,21 @@ impl Scenario {
     /// effects and equipment, before the teleport to the start. The area is
     /// filled with stone before it is cleared: `/fill` with air leaves the
     /// water a block holds in its second layer (a bubble column's), which
-    /// then flows into the next scenarios.
-    pub fn setup_commands(&self) -> Result<Vec<String>> {
-        let area = |block: &str| {
-            format!(
-                "/fill {} {} {} {} {} {} {block}",
-                AREA_MIN[0], AREA_MIN[1], AREA_MIN[2], AREA_MAX[0], AREA_MAX[1], AREA_MAX[2]
-            )
-        };
-        let mut out = vec![area("stone"), area("air")];
+    /// then flows into the next scenarios. `top` is the highest block to
+    /// clear ([`Corpus::top`]).
+    pub fn setup_commands(&self, top: i32) -> Result<Vec<String>> {
+        let layer = (AREA_MAX[0] - AREA_MIN[0] + 1) * (AREA_MAX[2] - AREA_MIN[2] + 1);
+        let height = FILL_LIMIT / layer;
+        let mut out = Vec::new();
+        for block in ["stone", "air"] {
+            for low in (AREA_MIN[1]..=top).step_by(height as usize) {
+                let high = (low + height - 1).min(top);
+                out.push(format!(
+                    "/fill {} {low} {} {} {high} {} {block}",
+                    AREA_MIN[0], AREA_MIN[2], AREA_MAX[0], AREA_MAX[2]
+                ));
+            }
+        }
         for fill in &self.world {
             let (lo, hi) = corners(fill);
             out.push(format!(
@@ -679,6 +786,63 @@ pub struct ScenarioTrace {
     /// The `minecraft:movement` values BDS sent during the scenario.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub movement_speeds: Vec<Exact<1>>,
+    /// What hurt or healed the player, by the input BDS stamped it with;
+    /// input 0 is the state the scenario started in (BDS only, and only in a
+    /// scenario where it changed).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub harm: BTreeMap<u32, Harm>,
+    /// The pose BDS sent (the box's height and the flags), by the input it
+    /// changed with; input 0 as in `harm`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub poses: BTreeMap<u32, PoseState>,
+}
+
+/// The player's health after an input, and the hurt event with it.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Harm {
+    /// The hurt event's data: the cause (5 for a fall), not the amount.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hurt: Option<i32>,
+    pub health: f32,
+    pub absorption: f32,
+}
+
+impl Default for Harm {
+    /// Unhurt, as a player joins.
+    fn default() -> Self {
+        Self {
+            hurt: None,
+            health: 20.0,
+            absorption: 0.0,
+        }
+    }
+}
+
+/// The pose BDS's actor data gives the player.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PoseState {
+    pub height: f32,
+    pub sneaking: bool,
+    pub sprinting: bool,
+    pub swimming: bool,
+    pub crawling: bool,
+    pub gliding: bool,
+}
+
+impl Default for PoseState {
+    /// Standing, as a player joins.
+    fn default() -> Self {
+        Self {
+            height: 1.8,
+            sneaking: false,
+            sprinting: false,
+            swimming: false,
+            crawling: false,
+            gliding: false,
+        }
+    }
 }
 
 impl ScenarioTrace {
@@ -754,6 +918,11 @@ pub struct HarnessRun {
     /// Each scenario's corrected velocities: equal to the committed run's on
     /// every input both corrected.
     pub velocities: BTreeMap<String, BTreeMap<u32, Exact<3>>>,
+    /// Each scenario's harm and poses, where it has any (not in the digest).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub harm: BTreeMap<String, BTreeMap<u32, Harm>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub poses: BTreeMap<String, BTreeMap<u32, PoseState>>,
     /// Scenarios this run is known to differ in from the committed run,
     /// and why.
     #[serde(default)]

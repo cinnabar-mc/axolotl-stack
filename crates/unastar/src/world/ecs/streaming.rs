@@ -507,6 +507,15 @@ pub enum LoadFailure {
 }
 
 impl LoadFailure {
+    /// Whether the same load may work a moment later: the database was shut or
+    /// the disk failed, as opposed to a column that cannot be read.
+    fn may_pass(&self) -> bool {
+        matches!(
+            self,
+            Self::Storage(StorageError::Database(_) | StorageError::Io(_))
+        )
+    }
+
     /// Logs the failure for an operator.
     pub(crate) fn log(&self, (x, z): (i32, i32), dimension: i32) {
         match self {
@@ -573,7 +582,7 @@ pub enum LoadState {
     /// and is never read from storage meanwhile (storage holds older data).
     Held,
     /// Its load failed; not asked for again while a player still wants it
-    /// (see [`ColumnLoads::forget_unwanted`]).
+    /// (see [`ColumnLoads::forget_unwanted`]), but for [`LOAD_RETRIES`].
     Failed,
 }
 
@@ -590,9 +599,27 @@ pub struct LoadedColumn {
 #[derive(Default)]
 pub struct DrainedLoads {
     pub failed: Vec<(i32, i32)>,
+    /// Columns that failed a while ago, to be asked for again.
+    pub retry: Vec<(i32, i32)>,
     /// Unloaded columns whose write failed, to put back into the world.
     pub held: Vec<HeldColumn>,
     pub reencoded: Vec<((i32, i32), Arc<EncodedColumn>)>,
+}
+
+/// How often a column whose load failed for a passing reason is asked for
+/// again while somebody wants it. A LevelDB is shut for a moment after a failed
+/// write (`storage::leveldb`), and a player who stands still would see a gap
+/// from then on.
+const LOAD_RETRIES: u32 = 3;
+/// Ticks before the first of them; each further one waits twice as long.
+const LOAD_RETRY_TICKS: u64 = 40;
+
+/// The failures of one column in a row.
+#[derive(Debug, Default)]
+struct LoadRetry {
+    failures: u32,
+    /// The [`ColumnLoads::drains`] at which it is asked for again.
+    due: Option<u64>,
 }
 
 /// Columns being read, waiting for generation, or generating.
@@ -612,6 +639,10 @@ pub struct ColumnLoads {
     saves: usize,
     /// Columns whose unload write failed, until the world takes them back.
     held: Vec<HeldColumn>,
+    /// Columns whose last load failed, while somebody wants them.
+    retries: HashMap<(i32, i32), LoadRetry>,
+    /// Calls of [`Self::drain`]: one a tick.
+    drains: u64,
 }
 
 impl Default for ColumnLoads {
@@ -627,6 +658,8 @@ impl Default for ColumnLoads {
             generating: Arc::new(AtomicUsize::new(0)),
             saves: 0,
             held: Vec::new(),
+            retries: HashMap::new(),
+            drains: 0,
         }
     }
 }
@@ -649,6 +682,12 @@ impl ColumnLoads {
         self.saves
     }
 
+    /// Whether no unloaded column is being written or waits, after a failed
+    /// write, to come back into the world.
+    pub fn unloads_settled(&self) -> bool {
+        self.saves == 0 && self.held.is_empty()
+    }
+
     /// Whether every load and save has finished and every loaded column was
     /// taken.
     pub fn is_idle(&self) -> bool {
@@ -662,6 +701,7 @@ impl ColumnLoads {
     /// `dimension`.
     pub fn drain(&mut self, dimension: i32) -> DrainedLoads {
         let mut drained = DrainedLoads::default();
+        self.drains += 1;
         let deferred = std::mem::take(&mut self.deferred);
         let received = std::iter::from_fn(|| self.rx.try_recv().ok()).collect::<Vec<_>>();
         for event in deferred.into_iter().chain(received) {
@@ -673,6 +713,7 @@ impl ColumnLoads {
                     stored,
                 } => {
                     self.finish(pos);
+                    self.retries.remove(&pos);
                     self.state.insert(pos, LoadState::Ready);
                     self.ready.push_back(LoadedColumn {
                         pos,
@@ -683,16 +724,34 @@ impl ColumnLoads {
                 }
                 LoadEvent::Missing(pos) => {
                     self.reads -= 1;
+                    self.retries.remove(&pos);
                     self.state.insert(pos, LoadState::Missing);
                 }
                 LoadEvent::Failed(pos, failure) => {
-                    failure.log(pos, dimension);
+                    let retry = self.retries.entry(pos).or_default();
+                    retry.failures += 1;
+                    // Once for all its retries.
+                    if retry.failures == 1 {
+                        failure.log(pos, dimension);
+                    }
+                    let again = failure.may_pass() && retry.failures <= LOAD_RETRIES;
+                    let wait = LOAD_RETRY_TICKS << (retry.failures - 1).min(LOAD_RETRIES);
+                    retry.due = again.then_some(self.drains + wait);
                     self.finish(pos);
                     self.state.insert(pos, LoadState::Failed);
                     drained.failed.push(pos);
                 }
                 LoadEvent::Saved(pos, result) => self.saved(pos, result),
                 LoadEvent::Reencoded(pos, encoded) => drained.reencoded.push((pos, encoded)),
+            }
+        }
+        for (&pos, retry) in &mut self.retries {
+            if retry.due.is_some_and(|due| due <= self.drains) {
+                retry.due = None;
+                if self.state.get(&pos) == Some(&LoadState::Failed) {
+                    self.state.remove(&pos);
+                    drained.retry.push(pos);
+                }
             }
         }
         drained.held = self.take_held();
@@ -866,6 +925,7 @@ impl ColumnLoads {
         self.state.retain(|&pos, state| {
             !matches!(state, LoadState::Missing | LoadState::Failed) || wanted(pos)
         });
+        self.retries.retain(|&pos, _| wanted(pos));
     }
 
     /// Starts loading `pos`: read from storage when the world has one, else
@@ -1117,7 +1177,7 @@ async fn ready(
 
 /// Runs a background job on the server's runtime, or on a shared private
 /// runtime when the world lives outside any runtime (tools and tests).
-fn spawn_job(
+pub(crate) fn spawn_job(
     runtime: Option<&tokio::runtime::Handle>,
     job: impl Future<Output = ()> + Send + 'static,
 ) {
@@ -1555,6 +1615,41 @@ mod tests {
         assert_eq!(loads.state((2, 2)), Some(LoadState::Failed));
         loads.forget_unwanted(|_| false);
         assert_eq!(loads.state((2, 2)), None);
+    }
+
+    /// A database that is shut for a moment must not leave a gap for good, and
+    /// one that stays shut must not be asked for ever. A column that is there
+    /// and cannot be read stays as it is.
+    #[test]
+    fn a_failed_read_is_tried_again_a_few_times_unless_the_column_is_damaged() {
+        let fail = |loads: &mut ColumnLoads, pos, error| {
+            loads.state.insert(pos, LoadState::Reading);
+            loads.reads += 1;
+            let failed = LoadEvent::Failed(pos, LoadFailure::Storage(error));
+            loads.tx.send(failed).unwrap();
+            assert_eq!(loads.drain(0).failed, [pos]);
+            assert_eq!(loads.state(pos), Some(LoadState::Failed));
+        };
+        let ticks_until_retry =
+            |loads: &mut ColumnLoads| (1..=2000).find(|_| !loads.drain(0).retry.is_empty());
+
+        let mut loads = ColumnLoads::default();
+        for wait in [40, 80, 160] {
+            fail(&mut loads, (1, 1), StorageError::Database("shut".into()));
+            assert_eq!(ticks_until_retry(&mut loads), Some(wait));
+            assert_eq!(loads.state((1, 1)), None, "it can be asked for");
+        }
+        fail(&mut loads, (1, 1), StorageError::Database("shut".into()));
+        assert_eq!(ticks_until_retry(&mut loads), None, "enough");
+
+        // Nobody wants it for a while: it starts over.
+        loads.forget_unwanted(|_| false);
+        fail(&mut loads, (1, 1), StorageError::Database("shut".into()));
+        assert_eq!(ticks_until_retry(&mut loads), Some(40));
+
+        let damaged = StorageError::Deserialization("bad palette".into());
+        fail(&mut loads, (2, 2), damaged);
+        assert_eq!(ticks_until_retry(&mut loads), None);
     }
 
     /// An unload write whose job ends without a result (its task panicked)

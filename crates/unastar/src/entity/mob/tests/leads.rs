@@ -353,6 +353,10 @@ fn break_fence(h: &mut Replay) {
 #[test]
 fn bds_a_lead_leashes_the_cow_and_is_used_up() {
     let (mut h, cow) = pasture();
+    // The recorded cow had stood there for a while; a new one starts to
+    // breathe, and shows the flag for it, in the tick after its first.
+    h.tick();
+    h.drain();
     let id = unique(h.world(), cow);
     let before = long(h.world(), cow, ids::RESERVED_0);
     send(&mut h, 376, Some(cow));
@@ -1118,9 +1122,10 @@ fn every_spawnable_nameable_mob_takes_a_name_and_keeps_it_over_a_reload() {
         assert_eq!(count(&mut h, 0), 0, "{id} used the tag");
         named(&mut h, mob, id);
         let stored = save_and_remove(&mut h);
-        let record = stored.iter().flat_map(|(_, actors)| actors).next();
-        let mob = restore_mob(h.world(), &record.unwrap().nbt)
-            .unwrap_or_else(|error| panic!("{id}: {error}"));
+        let records: Vec<_> = stored.iter().flat_map(|(_, actors)| actors).collect();
+        assert_eq!(records.len(), 1, "{id} alone is there");
+        let mob =
+            restore_mob(h.world(), &records[0].nbt).unwrap_or_else(|error| panic!("{id}: {error}"));
         named(&mut h, mob, id);
         h.world().despawn(mob);
     }

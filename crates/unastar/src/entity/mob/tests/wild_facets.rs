@@ -79,6 +79,8 @@ fn wild_animals_land_and_stroll() {
     for (identifier, _, width, _) in ANIMALS {
         let mut a = quiet_field(40, GameMode::Creative);
         let mob = calm(&mut a, identifier, GROUND + DVec3::Y * 6.0);
+        // The fall costs 3 health, all a rabbit has.
+        a.world().entity_mut(mob).insert(Health::new(100.0));
         a.ticks(60);
         assert_eq!(a.feet(mob).y, SURFACE, "{identifier}");
         assert!(a.world().get::<OnGround>(mob).unwrap().0, "{identifier}");

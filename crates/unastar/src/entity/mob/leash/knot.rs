@@ -22,15 +22,16 @@ use bevy_ecs::world::DeferredWorld;
 use glam::{DVec3, IVec3};
 use jolyne::valentine::types::{ActorRuntimeId, ActorUniqueId, Vec2, Vec3};
 use jolyne::valentine::{AddActorPacket, McpePacket, RemoveActorPacket, actor_data_i_ds as ids};
-use zuri_nbt::{NBTTag, encoding::LittleEndian, tag};
+use zuri_nbt::{NBTTag, tag};
 
 use super::{break_lead, held_by};
 use crate::entity::components::{ActorViewers, PlayerSession, Position, RuntimeId};
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::item_drop::next_actor_id;
 use crate::entity::mob::net::sound::play_level_sound;
-use crate::entity::mob::persistence::MobUniqueId;
+use crate::entity::mob::persistence::{Exchanged, MobUniqueId};
 use crate::entity::send_range::{Candidates, ViewerChanges};
+use crate::item::nbt::write_sorted;
 use crate::registry::BlockRegistry;
 use crate::registry::collision::{Connectable, connectable};
 use crate::server::game::types::BlockRegistryResource;
@@ -116,7 +117,10 @@ pub fn by_runtime_id(world: &World, runtime_id: u64) -> Option<Entity> {
 
 /// Put a knot on the fence at `block`.
 pub fn tie(world: &mut World, block: IVec3) -> Entity {
-    spawn(world, block.as_dvec3() + IN_BLOCK)
+    let knot = spawn(world, block.as_dvec3() + IN_BLOCK);
+    // The mobs on it name it: they are saved together.
+    world.entity_mut(knot).insert(Exchanged);
+    knot
 }
 
 /// Create a knot at `position`, in whatever block that is (`/summon`, a
@@ -273,9 +277,9 @@ pub(in crate::entity::mob) fn encode(world: &World, knot: Entity, unique_id: i64
         .with_list("Motion", floats(&[0.0, 0.0, 0.0]))
         .build();
     let mut out = Vec::new();
-    NBTTag::Compound(fields)
-        .write(&mut out, LittleEndian)
-        .expect("actor NBT lists are homogeneous and write into a Vec");
+    // Sorted, so that a knot that did not change is the same bytes again.
+    write_sorted(&mut out, &fields)
+        .expect("actor NBT lists are homogeneous and its strings are short");
     out
 }
 

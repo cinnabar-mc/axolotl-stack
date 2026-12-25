@@ -86,28 +86,8 @@ pub(super) fn spawn_position_ok(
     tick_range: i32,
     players: &[DVec3],
 ) -> bool {
-    let max = if tick_range >= SPAWN_FULL_TICK_RANGE {
-        if !neighbourhood_ticking(world, feet) {
-            return false;
-        }
-        entry.distance.1
-    } else if tick_range == SPAWN_SHORT_TICK_RANGE {
-        entry.distance.1.min(SPAWN_SHORT_TICK_RANGE_DISTANCE)
-    } else {
-        return false;
-    };
-    let max_sq = if max >= 0 {
-        f64::from(max * max)
-    } else {
-        f64::MAX
-    };
-    let at = feet.as_dvec3();
-    let Some(nearest) = players
-        .iter()
-        .map(|player| player.distance_squared(at))
-        .filter(|&distance| distance < max_sq)
-        .min_by(f64::total_cmp)
-    else {
+    let players = players.iter().copied();
+    let Some(nearest) = nearest_player(world, feet, tick_range, entry.distance.1, players) else {
         return false;
     };
     if nearest < f64::from(entry.distance.0 * entry.distance.0) {
@@ -163,6 +143,34 @@ pub(super) fn spawn_position_ok(
         return false;
     }
     !solid_blocking(world, blocks, feet)
+}
+
+/// The squared distance from `feet` to the nearest player, where a spawn whose
+/// distance filter ends at `max` may happen: a player is near enough for the
+/// chunk tick range, and the chunks around `feet` tick as that range asks.
+pub(super) fn nearest_player(
+    world: &World,
+    feet: IVec3,
+    tick_range: i32,
+    max: i32,
+    players: impl Iterator<Item = DVec3>,
+) -> Option<f64> {
+    let max = match tick_range {
+        SPAWN_FULL_TICK_RANGE.. => max,
+        SPAWN_SHORT_TICK_RANGE => max.min(SPAWN_SHORT_TICK_RANGE_DISTANCE),
+        _ => return None,
+    };
+    let max_sq = if max >= 0 {
+        f64::from(max * max)
+    } else {
+        f64::MAX
+    };
+    let at = feet.as_dvec3();
+    let nearest = players
+        .map(|player| player.distance_squared(at))
+        .filter(|&distance| distance < max_sq)
+        .min_by(f64::total_cmp)?;
+    (tick_range < SPAWN_FULL_TICK_RANGE || neighbourhood_ticking(world, feet)).then_some(nearest)
 }
 
 /// The chunk of `feet` and the 8 around it are loaded and ticking.

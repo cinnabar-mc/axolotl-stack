@@ -43,7 +43,7 @@ use super::events::MobFacts;
 use super::interaction::fire_self_event;
 use super::interaction::interact::broadcast_actor_event;
 use super::net::sound::play_level_sound;
-use super::persistence::{MobUniqueId, unique_id};
+use super::persistence::{MobUniqueId, mark_exchanged, unique_id};
 use super::state::{Dead, Persistent};
 use crate::ecs::TickCounter;
 use crate::entity::components::{GameMode, Health, Player, Position, Velocity};
@@ -153,6 +153,7 @@ pub fn attach(world: &mut World, mob: Entity, holder: Entity) -> bool {
     };
     let fresh = world.get::<Leashed>(mob).is_none();
     hold(world, mob, holder, rules, config.unleash_on_removal);
+    mark_exchanged(world, mob);
     if fresh && let Some(event) = &config.on_leash {
         fire_self_event(world, mob, event, Some(holder));
     }
@@ -185,6 +186,7 @@ pub fn release(world: &mut World, mob: Entity, player: Option<Entity>) {
         return;
     }
     world.entity_mut(mob).remove::<Leashed>();
+    mark_exchanged(world, mob);
     show(world, mob, -1, false);
     let creative =
         player.is_some_and(|player| world.get::<GameMode>(player) == Some(&GameMode::Creative));

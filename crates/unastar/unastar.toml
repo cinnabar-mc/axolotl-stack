@@ -109,6 +109,17 @@ seed = 12345
 # - "bds": exactly what BDS 1.26.51 does, both of the above included.
 block_breaking = "guarded"
 
+[autosave]
+# Seconds between saves of what changed (chunks with their containers and mobs,
+# players, level data) while the server runs. A crash or a kill loses at most
+# the changes since the last save. 0 turns it off: chunks are then saved when
+# they unload, players when they leave, and everything at a clean shutdown.
+interval_seconds = 60
+# Chunks copied for saving per tick (at least 1). The writes run in the
+# background; a higher number finishes a save sooner and costs more tick time.
+# The last tick of a save copies every player and up to 64 chunks at once.
+saves_per_tick = 4
+
 [players]
 # Where Unastar stores per-player files (e.g. last known position).
 data_dir = "playerdata"

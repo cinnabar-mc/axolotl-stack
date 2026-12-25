@@ -28,7 +28,15 @@ pub enum JoinError {
     /// session's save overwrite the real one. The player can retry the join.
     #[error("saved player data is unreadable: {0}")]
     SavedPlayerData(StorageError),
+    /// Another session plays with the account, or was not saved yet after it
+    /// left ([`OnlineRoster::lease`](crate::server::game::roster::OnlineRoster::lease)).
+    #[error("the account is in use by another session")]
+    AccountInUse,
 }
+
+/// Disconnect message for a join with an account that is in use (the client's
+/// `disconnectionScreen.loggedinOtherLocation` text).
+pub const ACCOUNT_IN_USE_MESSAGE: &str = "Logged in from other location";
 
 /// Disconnect message for a join refused over its saved record.
 pub const UNREADABLE_PLAYER_DATA_MESSAGE: &str =
@@ -63,6 +71,8 @@ pub struct AcceptedJoin {
     /// with [`Reservation::keep`](crate::server::game::roster::Reservation::keep)
     /// once it has the player, or drop it to free the place.
     pub reservation: crate::server::game::roster::Reservation,
+    /// The player's account; it goes the way of `reservation`.
+    pub lease: crate::server::game::roster::AccountLease,
 }
 
 /// Performs the complete join sequence for a connecting player.
@@ -72,7 +82,8 @@ pub struct AcceptedJoin {
 /// 2. Authentication
 /// 3. Encryption handshake
 /// 4. Resource pack negotiation
-/// 5. Spawn location resolution
+/// 5. The account's lease (one session at a time), the player's record and
+///    the spawn location
 /// 6. A place in the online roster, then the packets BDS sends before
 ///    `StartGame` (sleeping-player count, the player's own list entry, the
 ///    clock state) and `StartGame`, returning at the client's chunk radius
@@ -80,7 +91,7 @@ pub struct AcceptedJoin {
 ///
 /// A failed step sends the client a reasoned disconnect before returning. A
 /// stored player record that can't be loaded refuses the join (see
-/// [`load_player_data`]).
+/// [`load_player_data`]), and so does an account another session has.
 pub async fn accept_join_sequence(
     world: JoinWorld<'_>,
     server_key: &SecretKey,
@@ -114,7 +125,18 @@ pub async fn accept_join_sequence(
     // 4. Resource packs (from the listener config)
     let start_game_state = reasoned(packs.negotiate_packs()).await?;
 
-    // 5. Resolve spawn before StartGame.
+    // 5. The account first: until the session that has it was saved, its
+    // record is not what the player carries.
+    let Some(lease) = world.roster.lease(session_id, identity.uuid()) else {
+        let _ = start_game_state
+            .disconnect(
+                jolyne::valentine::EnumsConnectionDisconnectFailReason::Loggedinotherlocation,
+                ACCOUNT_IN_USE_MESSAGE,
+            )
+            .await;
+        return Err(JoinError::AccountInUse);
+    };
+    // Then the spawn, before StartGame.
     let uuid = identity.uuid().to_string();
     let mut saved_data = match load_player_data(player_provider, Some(&uuid)).await {
         Ok(saved) => saved,
@@ -253,6 +275,7 @@ pub async fn accept_join_sequence(
         enchanting_seed,
         roster_entry,
         reservation,
+        lease,
     })
 }
 
@@ -261,6 +284,8 @@ pub async fn accept_join_sequence(
 /// `Ok(None)` means first join (no provider, no UUID, or no record). A record
 /// that can't be read, parsed or validated is an error and is left untouched:
 /// joining with defaults instead would let that session's save overwrite it.
+/// Only a number that is not finite is replaced ([`PlayerData::mend`]): the
+/// rest of the record is whole.
 pub async fn load_player_data(
     provider: Option<&dyn PlayerProvider>,
     uuid: Option<&str>,
@@ -272,7 +297,15 @@ pub async fn load_player_data(
         return Ok(None);
     };
     match provider.load(uuid).await? {
-        Some(data) => {
+        Some(mut data) => {
+            let mended = data.mend();
+            if !mended.is_empty() {
+                tracing::error!(
+                    %uuid,
+                    fields = ?mended,
+                    "Saved player data has numbers that are not finite; using a new player's"
+                );
+            }
             data.validate(uuid)?;
             Ok(Some(data))
         }
@@ -330,17 +363,22 @@ pub async fn resolve_spawn_in_world(
         if rule.previous_position {
             if let Some(saved) = saved_data
                 && saved.dimension == world_dimension
+                && let Some([x, y, z]) = saved.place()
             {
                 return SpawnLocation {
-                    x: saved.position[0] as f32,
-                    y: saved.position[1] as f32,
-                    z: saved.position[2] as f32,
+                    x: x as f32,
+                    y: y as f32,
+                    z: z as f32,
                     yaw: saved.rotation[0],
                     pitch: saved.rotation[1],
                 };
             }
+            // A record that lost its position answers for the file too: the
+            // two are saved together.
             if let Some(last) = &last_position
                 && last.dimension == world_dimension
+                && saved_data.is_none_or(|saved| saved.place().is_some())
+                && last.location.is_finite()
             {
                 return last.location;
             }
@@ -531,6 +569,28 @@ mod tests {
             resolve(vec![previous(), fixed(1.0)], &store.0, Some(&in_world)).await,
             33.25
         );
+    }
+
+    /// A record whose position is no number, and the last-position file saved
+    /// with it, place nobody: the player joins at the spawn.
+    #[tokio::test]
+    async fn a_position_that_is_no_number_joins_at_the_spawn() {
+        let store = Store::new("nowhere");
+        let nowhere = saved(f64::NAN, 0);
+        assert_eq!(
+            resolve(vec![previous(), fallback(3.0)], &store.0, Some(&nowhere)).await,
+            3.0
+        );
+        for (x, spawn) in [(f32::NAN, 3.0), (55.0, 55.0)] {
+            let last = PlayerLastPosition {
+                dimension: 0,
+                location: at(x),
+            };
+            store.0.save_last_position(UUID, &last).await.unwrap();
+            let rules = || vec![previous(), fallback(3.0)];
+            assert_eq!(resolve(rules(), &store.0, None).await, spawn);
+            assert_eq!(resolve(rules(), &store.0, Some(&nowhere)).await, 3.0);
+        }
     }
 
     #[tokio::test]
