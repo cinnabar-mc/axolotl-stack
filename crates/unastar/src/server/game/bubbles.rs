@@ -12,7 +12,7 @@ use glam::IVec3;
 
 use super::blocks::write_block;
 use crate::entity::systems::BlockSource;
-use crate::registry::block::{BlockId, LiquidKind, StateValue};
+use crate::registry::block::{BlockEntry, BlockId, LiquidKind, StateValue};
 use crate::world::chunk::blocks::WATER;
 
 /// Which way a column carries: `true` is down.
@@ -61,6 +61,19 @@ pub(crate) fn changed(world: &mut World, pos: IVec3) {
         write_block(world, at, becomes, false);
         at += IVec3::Y;
     }
+}
+
+/// The tick due at `pos`, of a world BDS saved before the bubbles rose: soul sand and
+/// magma wait for it there, and so does each cell of the column. Whether it is one.
+pub(super) fn check(world: &mut World, pos: IVec3, entry: &BlockEntry) -> bool {
+    let is_one = matches!(
+        entry.block_id(),
+        BlockId::SOUL_SAND | BlockId::MAGMA | BlockId::BUBBLE_COLUMN
+    );
+    if is_one {
+        changed(world, pos);
+    }
+    is_one
 }
 
 #[cfg(test)]
