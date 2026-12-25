@@ -91,6 +91,7 @@ pub fn use_on_block(world: &mut World, player: Entity, clicked: IVec3, face: u8)
         "minecraft:honeycomb" => wax(world, &ctx),
         id if is_fire_starter(id) => ignite(world, &ctx),
         "minecraft:bone_meal" => fertilize(world, &ctx),
+        "minecraft:firework_rocket" => launch_rocket(world, &ctx),
         "minecraft:bucket" => fill_bucket(world, &ctx),
         "minecraft:water_bucket" | "minecraft:lava_bucket" | "minecraft:powder_snow_bucket" => {
             empty_bucket(world, &ctx)
@@ -203,6 +204,18 @@ fn use_one(world: &mut World, ctx: &Use) {
     if world.get::<GameMode>(ctx.player) != Some(&GameMode::Creative) {
         set_slot(world, ctx.player, ctx.slot, ctx.stack.grow(-1));
     }
+}
+
+/// Firework rocket: one flies up from the clicked face
+/// (`entity::projectile::firework`).
+fn launch_rocket(world: &mut World, ctx: &Use) -> bool {
+    use crate::entity::projectile::firework::launch_from_block;
+    if !launch_from_block(world, ctx.stack, ctx.clicked, face_offset(ctx.face)) {
+        return false;
+    }
+    use_one(world, ctx);
+    answer(world, ctx);
+    true
 }
 
 /// Hoe: grass, dirt and dirt paths become farmland, coarse dirt and rooted

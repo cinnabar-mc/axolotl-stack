@@ -388,6 +388,55 @@ fn buckets_armour_and_tools_act_or_stay() {
     });
 }
 
+/// A lingering potion, a wind charge and a firework rocket fly as their
+/// actors, with what makes each of them work.
+#[test]
+fn potions_charges_and_rockets_fly_as_their_actors() {
+    use crate::entity::definition::flags::ActorFlags;
+    use crate::entity::mob::MobKind;
+    with_world(GameMode::Survival, |h| {
+        let fired = |h: &mut Harness, item: &str, actor: &str| {
+            loaded(h, "minecraft:dispenser", &[(item, 1)]);
+            fire(h);
+            assert_eq!(count(h, AT, item), 0, "{item}");
+            assert!(our_effects(h).iter().any(|(name, ..)| name == "1002"));
+            let world = h.world();
+            let actor = world
+                .query::<(Entity, &MobKind)>()
+                .iter(world)
+                .find(|(_, kind)| kind.0.identifier.as_ref() == actor)
+                .map(|(shot, _)| shot);
+            actor.unwrap_or_else(|| panic!("{item} did not fly"))
+        };
+        let potion = fired(
+            h,
+            "minecraft:lingering_potion",
+            "minecraft:lingering_potion",
+        );
+        let flags = h.world().get::<ActorFlags>(potion).unwrap();
+        assert!(
+            flags
+                .get(jolyne::valentine::actor_flags::LINGERING)
+                .unwrap()
+        );
+
+        // As fast as from a hand, and not lowered as from one.
+        let charge = fired(
+            h,
+            "minecraft:wind_charge",
+            "minecraft:wind_charge_projectile",
+        );
+        let speed = h.world().get::<Velocity>(charge).unwrap().0;
+        assert!((2.1..2.4).contains(&speed.length()), "{speed}");
+        let at = h.world().get::<Position>(charge).unwrap().0 - AT.as_dvec3();
+        assert!(at.x > 1.15 && at.y > 0.25, "{at}");
+
+        let rocket = fired(h, "minecraft:firework_rocket", "minecraft:fireworks_rocket");
+        let at = h.world().get::<Position>(rocket).unwrap().0 - AT.as_dvec3();
+        assert!((1.1..1.2).contains(&at.x) && at.y >= 0.5, "{at}");
+    });
+}
+
 /// Above and below the world there is nothing to fill, empty or light.
 #[test]
 fn a_dispenser_at_the_edge_of_the_world_spends_nothing_on_nothing() {

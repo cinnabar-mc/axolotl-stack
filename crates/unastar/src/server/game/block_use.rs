@@ -376,6 +376,42 @@ pub(crate) fn used(world: &mut World, player: Entity, pos: IVec3) -> Option<bool
     None
 }
 
+/// A burst of wind from `source` reached `pos`: a door (by its lower half),
+/// trapdoor or fence gate opens or closes, a button is pressed, a lever is
+/// thrown and a lit candle goes out, each as a click does it, except that a
+/// gate never turns. Iron doors and trapdoors stay. Which blocks a burst works
+/// is a public reference (Java Edition's wind charge), not measured on BDS.
+pub(crate) fn blown(world: &mut World, source: Entity, pos: IVec3) {
+    let Some((entry, state)) = entry_at(world, pos) else {
+        return;
+    };
+    let has = |property| entry.state_value(state, property).is_some();
+    if has("in_wall_bit") {
+        let open = byte(&entry, state, "open_bit") == Some(true);
+        let next = with_byte(&entry, state, "open_bit", !open);
+        super::blocks::set_block(world, pos, next, false);
+        let name = if open {
+            "fence_gate.close"
+        } else {
+            "fence_gate.open"
+        };
+        sound(world, pos, name, next);
+        return;
+    }
+    let id = entry.string_id.as_str();
+    let door = has("door_hinge_bit") && byte(&entry, state, "upper_block_bit") != Some(true);
+    let lit_candle = (id.ends_with("candle") || id.ends_with("candle_cake"))
+        && byte(&entry, state, "lit") == Some(true);
+    if door
+        || lit_candle
+        || id.ends_with("trapdoor")
+        || id.ends_with("_button")
+        || entry.block_id() == BlockId::LEVER
+    {
+        used(world, source, pos);
+    }
+}
+
 /// Whether the block at `pos` waits for a tick. Goes through everything that
 /// waits: for rare questions.
 pub(crate) fn is_scheduled(world: &World, pos: IVec3) -> bool {
