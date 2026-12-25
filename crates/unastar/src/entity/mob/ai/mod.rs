@@ -169,6 +169,12 @@ impl MobBrain {
     pub fn fly_mut(&mut self) -> &mut fly::FlyState {
         &mut self.states.fly
     }
+
+    /// Keep a hovering mob from rising to its target (tests).
+    #[cfg(test)]
+    pub fn never_hover(&mut self) {
+        self.states.hover.stay_down();
+    }
 }
 
 /// What a mob's AI does this tick.

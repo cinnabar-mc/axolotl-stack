@@ -328,7 +328,8 @@ fn a_blaze_rises_to_its_target_and_sinks_slowly() {
 
 /// `target_nearby_sensor`, `attack`, `behavior.melee_box_attack`, `on_hurt`:
 /// a blaze stops shooting beside its target and hits it for 6, and shoots
-/// again once the target is away; being hurt changes neither.
+/// again once the target is away; being hurt changes neither. (It is kept from
+/// hovering, whose height is a draw: it begins a chase only from the ground.)
 #[test]
 fn a_blaze_hits_a_target_beside_it() {
     let mut a = quiet(5, Difficulty::Normal, GameMode::Survival);
@@ -337,6 +338,7 @@ fn a_blaze_hits_a_target_beside_it() {
     a.world()
         .entity_mut(blaze)
         .remove::<(RandomStrollGoal, RandomLookAroundGoal)>();
+    a.world().get_mut::<MobBrain>(blaze).unwrap().never_hover();
     let attacks = |a: &mut Arena| {
         let world = a.world();
         (
@@ -453,7 +455,9 @@ fn a_small_fireball_lights_the_ground_unless_griefing_is_off() {
 
 /// `on_hit.definition_event`, `explode` (`causes_fire`, both `mobGriefing`
 /// options): a fireball explodes where it lands, breaking and lighting blocks
-/// only while `mobGriefing` is on.
+/// only while `mobGriefing` is on. (Stone around the block it hits stays and
+/// carries the fire: on open grass it breaks nearly all that fire could stand
+/// on, and one time in five ten fireballs leave none.)
 #[test]
 fn a_fireball_explodes_with_fire_unless_griefing_is_off() {
     for griefing in [true, false] {
@@ -463,6 +467,13 @@ fn a_fireball_explodes_with_fire_unless_griefing_is_off() {
         let mut fires = 0;
         for x in 0..10 {
             let ground = IVec3::new(-20 + 5 * x, 63, 20);
+            for dx in -1..=1 {
+                for dz in -1..=1 {
+                    if (dx, dz) != (0, 0) {
+                        a.set_block(ground + IVec3::new(dx, 0, dz), "minecraft:stone");
+                    }
+                }
+            }
             let from = ground.as_dvec3() + DVec3::new(0.5, 3.0, 0.5);
             let ball = shot(&mut a, FIREBALL, ghast, from, DVec3::NEG_Y * 1.6);
             land(&mut a, ball);

@@ -1543,6 +1543,74 @@ fn stored_diamonds(store: &TestWorld, players: &TestPlayers) -> (u8, u8) {
     (in_chest, diamonds.map(|item| item.count).sum())
 }
 
+/// Has the player's three diamonds in the chest at (18, 20, 1) or in its hand.
+fn put_diamonds(live: &mut Live, in_chest: bool) {
+    let (chest, player) = if in_chest {
+        ("diamond 3", "stone 1")
+    } else {
+        ("stone 1", "diamond 3")
+    };
+    live.run(&format!(
+        "replaceitem block 18 20 1 slot.container 4 {chest}"
+    ));
+    live.run(&format!("replaceitem entity @a slot.hotbar 0 {player}"));
+}
+
+/// The diamonds storage has when a player puts its three into a chest, or takes them
+/// out, and leaves, and the server is killed: at once, or after the next `pass`.
+async fn diamonds_after_a_leave_and_a_kill(into_chest: bool, pass: bool) -> u8 {
+    let store = Arc::new(TestWorld::default());
+    let players = Arc::new(TestPlayers::default());
+    let mut live = Live::new(store.clone());
+    live.world()
+        .insert_resource(PlayerProviderResource(players.clone()));
+    for x in [0, 1] {
+        live.load_chunk(x, 0);
+    }
+    live.join().await;
+    live.set_block(18, "chest");
+    put_diamonds(&mut live, !into_chest);
+    live.pass().await;
+    let before = if into_chest { (0, 3) } else { (3, 0) };
+    assert_eq!(stored_diamonds(&store, &players), before);
+
+    put_diamonds(&mut live, into_chest);
+    live.events
+        .try_send(NetworkEvent::Disconnected {
+            session_id: SESSION,
+            place: None,
+        })
+        .unwrap();
+    live.tick().await;
+    if pass {
+        live.pass().await;
+    }
+    let (chest, player) = stored_diamonds(&store, &players);
+    chest + player
+}
+
+/// The leave saves the player alone, the next pass the chest.
+#[test]
+fn what_a_leaver_put_away_or_took_is_stored_once_after_the_next_pass() {
+    on_big_stack(|| async {
+        for into_chest in [true, false] {
+            let stored = diamonds_after_a_leave_and_a_kill(into_chest, true).await;
+            assert_eq!(stored, 3, "into the chest: {into_chest}");
+        }
+    });
+}
+
+#[test]
+#[ignore = "open: a kill between a leave and the next pass (decision 0073, item-conservation-audit.md)"]
+fn what_a_leaver_put_away_or_took_is_stored_once_after_a_kill_at_once() {
+    on_big_stack(|| async {
+        for into_chest in [true, false] {
+            let stored = diamonds_after_a_leave_and_a_kill(into_chest, false).await;
+            assert_eq!(stored, 3, "into the chest: {into_chest}");
+        }
+    });
+}
+
 /// Players and chunks are copied on different ticks, so an item may move from
 /// one to the other in between.
 #[test]
@@ -1557,21 +1625,10 @@ fn an_item_moved_during_a_pass_is_stored_once() {
         live.join().await;
         live.autosave().saves_per_tick = 1;
         live.set_block(18, "chest");
-        let put = |live: &mut Live, in_chest: bool| {
-            let (chest, player) = if in_chest {
-                ("diamond 3", "stone 1")
-            } else {
-                ("stone 1", "diamond 3")
-            };
-            live.run(&format!(
-                "replaceitem block 18 20 1 slot.container 4 {chest}"
-            ));
-            live.run(&format!("replaceitem entity @a slot.hotbar 0 {player}"));
-        };
         for in_chest in [true, false] {
             let before = if in_chest { (3, 0) } else { (0, 3) };
             for ticks in 0..5 {
-                put(&mut live, in_chest);
+                put_diamonds(&mut live, in_chest);
                 live.pass().await;
                 assert_eq!(stored_diamonds(&store, &players), before);
 
@@ -1582,7 +1639,7 @@ fn an_item_moved_during_a_pass_is_stored_once() {
                 for _ in 0..ticks {
                     live.tick().await;
                 }
-                put(&mut live, !in_chest);
+                put_diamonds(&mut live, !in_chest);
                 live.finish_pass().await;
                 // The move may have come after the pass's closing tick.
                 let (chest, player) = stored_diamonds(&store, &players);

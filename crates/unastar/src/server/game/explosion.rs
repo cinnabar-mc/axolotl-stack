@@ -137,6 +137,8 @@ pub(crate) struct ExplosionBlocks {
     fire: Option<u32>,
     /// TNT's block states (first, last): primed instead of dropped.
     tnt: Option<(u32, u32)>,
+    /// The block a piston moves something as.
+    moving: Option<u32>,
 }
 
 impl ExplosionBlocks {
@@ -148,6 +150,7 @@ impl ExplosionBlocks {
             tnt: registry
                 .get_by_name("minecraft:tnt")
                 .map(|entry| (entry.min_state_id, entry.max_state_id)),
+            moving: registry.default_state_id_by_name("minecraft:moving_block"),
         })
     }
 
@@ -682,6 +685,9 @@ fn fire_can_stand(world: &World, pos: IVec3) -> bool {
 /// other block becomes air and its drops are gathered; then the fire is
 /// set, the gathered stacks and the contents of the broken containers pop
 /// and the block updates of every change run.
+///
+/// Provisional: a block in motion stays and lands with what it holds. What BDS
+/// makes of one is not measured; here its contents were gone without a trace.
 fn break_blocks(
     world: &mut World,
     ids: &ExplosionBlocks,
@@ -694,7 +700,10 @@ fn break_blocks(
     let mut spilled = Vec::new();
     let mut held = Vec::new();
     for &pos in blocks {
-        let Some(state) = world.block_at(pos).filter(|state| *state != ids.air) else {
+        let Some(state) = world
+            .block_at(pos)
+            .filter(|state| *state != ids.air && Some(*state) != ids.moving)
+        else {
             continue;
         };
         // A container closes its windows, leaves its double chest and hands
