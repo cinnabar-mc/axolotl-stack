@@ -174,6 +174,7 @@ send the same text with `tellraw <player> {"rawtext":[{"text":"bds-sweep:..."}]}
 | `bds-sweep:craft RECIPE COUNT TO SLOT...` | Open the inventory, put one item of each hotbar index SLOT in the 2 x 2 grid (first, second, ... cell; `-` leaves one empty), craft the recipe with network id RECIPE once, take the COUNT it makes to hotbar index TO, and close the inventory (three requests of one `ItemStackRequest`: lay the grid, craft, take back what a refused craft left) |
 | `bds-sweep:enchant-put ITEM LAPIS COUNT` | With an enchanting table open, put one item of hotbar index ITEM and COUNT of hotbar index LAPIS in it (0: none) |
 | `bds-sweep:enchant POSITION LAPIS TO [MAX ELSE]` | Ask for offer POSITION (0-2) of the last `PlayerEnchantOptions`, consuming the item and LAPIS lapis (0: the request names none), the result to hotbar index TO; with MAX and ELSE, offer ELSE for ELSE + 1 lapis when POSITION costs more than MAX |
+| `bds-sweep:enchant-take ITEM LAPIS` | Take what is left in the table back to hotbar indices ITEM and LAPIS, before closing it: BDS leaves it in the table otherwise |
 | `bds-sweep:quit` | Close the connection and exit (BDS still keeps the player about 10 s, until its connection times out) |
 | `bds-sweep:stop-sleeping` | `PlayerAction` StopSleeping: leave the bed, as the client's wake-up button does |
 | `bds-sweep:resync` | Send an inventory-mismatch transaction; BDS answers with the whole inventory (how an item a plugin set reaches the client) |

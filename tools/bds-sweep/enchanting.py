@@ -2,7 +2,8 @@
 `effects` job; run it with `--client-capture`. Every item starts with an empty
 inventory, a diamond sword in hotbar slot 0 and, where it says so, five lapis in
 slot 1; the client opens the table, puts the sword (and all the lapis) in, asks
-for one offer and closes the window. The offers and `ItemStackResponse`s are in
+for one offer, takes back what is left in the table (BDS keeps it there when
+the window closes) and closes the window. The offers and `ItemStackResponse`s are in
 the client's capture; the level and inventory at the end come from the server.
 
 - `creative-bare`: no lapis in the table, no levels, each of the three offers.
@@ -35,9 +36,9 @@ def enchanting_items(player: str) -> list[dict]:
                  *([f'replaceitem entity {player} slot.hotbar 1 lapis_lazuli {lapis}'] if lapis else [])]
         x, y, z = TABLE
         orders = [(6, f'use-on {x} {y} {z} 3'), (13, f'enchant-put 0 1 {lapis}'), (21, f'enchant {ask}'),
-                  (29, 'close-inventory ;')]
+                  (28, 'enchant-take 6 7'), (34, 'close-inventory ;')]
         items.append({'key': f'enchanting|{key}', 'mob': None, 'at': None, 'player': [2.5, GROUND, 1.7, 180],
-                      'ticks': 34, 'report': True,
+                      'ticks': 40, 'report': True,
                       'setup': [f'setblock {x} {y} {z} enchanting_table', *(SHELVES if shelves else [])],
                       'actions': [{'t': 0, 'commands': start}] + [
                           {'t': t, 'commands': [order(player, text)]} for t, text in orders],

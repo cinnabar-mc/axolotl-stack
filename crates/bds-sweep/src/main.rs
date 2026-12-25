@@ -56,6 +56,9 @@
 //! * `bds-sweep:enchant-put ITEM LAPIS COUNT`: with an enchanting table open
 //!   (`use-on` it), put one item of hotbar index ITEM in it and COUNT of
 //!   hotbar index LAPIS beside it (0: none);
+//! * `bds-sweep:enchant-take ITEM LAPIS`: take what is left in the table back
+//!   to hotbar indices ITEM and LAPIS (both empty), as a client does before it
+//!   closes the window: BDS leaves it in the table otherwise;
 //! * `bds-sweep:enchant POSITION LAPIS TO [MAX ELSE]`: ask for the offer
 //!   POSITION (0 to 2) of the last `PlayerEnchantOptions`, consuming the item
 //!   and LAPIS lapis (0: the request names none), the result to hotbar index
@@ -356,6 +359,8 @@ enum Order {
     EnchantPut(EnchantPut),
     /// Ask for one of the offers it answered with.
     Enchant(EnchantOrder),
+    /// Take what is left in the table back to these hotbar indices (item, lapis).
+    EnchantTake([u8; 2]),
     /// Hold the movement keys: forward (W +) and strafe (A +), each -1..=1.
     Move {
         forward: f32,
@@ -1015,6 +1020,11 @@ fn parse_order(text: &str) -> Option<Order> {
         }
         "craft" => Some(Order::Craft(CraftOrder::parse(words)?)),
         "enchant" => Some(Order::Enchant(EnchantOrder::parse(words)?)),
+        "enchant-take" => {
+            let values = numbers(words, 2)?;
+            let hotbar = |value: i64| u8::try_from(value).ok().filter(|slot| *slot < 9);
+            Some(Order::EnchantTake([hotbar(values[0])?, hotbar(values[1])?]))
+        }
         "enchant-put" => {
             let values = numbers(words, 3)?;
             let hotbar = |value: i64| u8::try_from(value).ok().filter(|slot| *slot < 9);
@@ -1147,9 +1157,9 @@ struct Player {
     pending_craft: Option<CraftOrder>,
     /// Cost and network id of the offers last shown, in their order.
     offers: Vec<(u8, u32)>,
-    /// Stack network ids of the enchanting table's item and lapis, as the last
-    /// `ItemStackResponse` that named them gave them.
-    enchant_slots: HashMap<u8, i32>,
+    /// Stack network ids and amounts of the enchanting table's item and lapis,
+    /// as the last `ItemStackResponse` that named them gave them.
+    enchant_slots: HashMap<u8, (i32, u8)>,
     /// `CorrectPlayerMovePrediction` packets received.
     corrections: u32,
     /// How server teleports are taken, and one a `Late` client has not
@@ -1782,6 +1792,9 @@ impl Player {
                 })]);
             }
             Order::EnchantPut(put) => return Ok(vec![self.enchant_put_request(put)?]),
+            Order::EnchantTake(to) => {
+                return Ok(self.enchant_take_request(to)?.into_iter().collect());
+            }
             Order::Enchant(order) => {
                 // Without offers there is nothing to ask for: BDS may have
                 // refused the item, which is an answer too.
@@ -2234,6 +2247,47 @@ impl Player {
         Ok(stack_request(id, actions))
     }
 
+    /// `ItemStackRequest`: what the table still holds back to the hotbar;
+    /// nothing when it is empty.
+    fn enchant_take_request(&mut self, to: [u8; 2]) -> Result<Option<McpePacket>> {
+        let mut actions = Vec::new();
+        for (container, slot, to) in [
+            (
+                EnumsContainerEnumName::Enchantinginputcontainer,
+                ENCHANT_INPUT,
+                to[0],
+            ),
+            (
+                EnumsContainerEnumName::Enchantingmaterialcontainer,
+                ENCHANT_MATERIAL,
+                to[1],
+            ),
+        ] {
+            let Some((net_id, amount)) = self.enchant_slots.remove(&slot) else {
+                continue;
+            };
+            if amount == 0 {
+                continue;
+            }
+            actions.push(
+                ItemStackRequestPacketDataRequestDataActionsItem::PlaceActionData(
+                    ItemStackRequestCerealPlaceActionData {
+                        actiontype: EnumsItemStackRequestActionType::Place,
+                        amount,
+                        source: slot_info(container, slot, net_id),
+                        destination: slot_info(EnumsContainerEnumName::Hotbarcontainer, to, 0),
+                    },
+                ),
+            );
+        }
+        if actions.is_empty() {
+            return Ok(None);
+        }
+        let id = self.request_id()?;
+        info!(?to, id, "emptying the enchanting table");
+        Ok(Some(stack_request(id, actions)))
+    }
+
     /// `ItemStackRequest`: the craft an enchant is, its actions in the order of
     /// the captured client's (craft, item, lapis, result).
     fn enchant_request(&mut self, order: EnchantOrder) -> Result<McpePacket> {
@@ -2275,7 +2329,7 @@ impl Player {
             },
         )];
         for (container, slot, amount) in consumed {
-            let stack = self
+            let (stack, _) = self
                 .enchant_slots
                 .get(&slot)
                 .with_context(|| format!("the table's slot {slot} was not answered"))?;
@@ -2902,7 +2956,7 @@ impl Player {
                         }
                         for slot in &container.slots {
                             let id = slot.item_stack_net_id.as_ref().map_or(0, |id| id.id);
-                            self.enchant_slots.insert(slot.slot, id);
+                            self.enchant_slots.insert(slot.slot, (id, slot.amount));
                         }
                     }
                 }
@@ -3720,7 +3774,8 @@ there"
         use ItemStackRequestPacketDataRequestDataActionsItem as Action;
         let mut player = standing_player();
         player.offers = vec![(1, 4770), (3, 4771), (7, 4772)];
-        player.enchant_slots = HashMap::from([(ENCHANT_INPUT, 51), (ENCHANT_MATERIAL, 52)]);
+        player.enchant_slots =
+            HashMap::from([(ENCHANT_INPUT, (51, 1)), (ENCHANT_MATERIAL, (52, 5))]);
         let mut ask = |text: &str| {
             let Some(Order::Enchant(order)) = parse_order(text) else {
                 panic!("an enchant order");
@@ -3762,6 +3817,19 @@ there"
             ask("bds-sweep:enchant 2 3 5 2 0"),
             (4770, vec![(14, 51, 1), (15, 52, 1)])
         );
+        // The enchant used the item and one lapis: four go back.
+        player.enchant_slots =
+            HashMap::from([(ENCHANT_INPUT, (0, 0)), (ENCHANT_MATERIAL, (53, 4))]);
+        let packet = player.enchant_take_request([6, 7]).unwrap().unwrap();
+        let McpePacketData::ItemStackRequestPacket(packet) = packet.data else {
+            panic!("expected an ItemStackRequest");
+        };
+        let [Action::PlaceActionData(back)] = &packet.requests[0].actions[..] else {
+            panic!("one move");
+        };
+        assert_eq!((back.source.slot, back.source.net_id_variant), (15, 53));
+        assert_eq!((back.destination.slot, back.amount), (7, 4));
+        assert!(player.enchant_take_request([6, 7]).unwrap().is_none());
     }
 
     fn decoded_request(packet: &McpePacket) -> ItemStackRequestPacketDataRequestData {
@@ -3886,6 +3954,10 @@ there"
             enchant(2, 3, 5, Some((2, 0)))
         );
         assert_eq!(parse_order("bds-sweep:enchant 3 3 5"), None);
+        assert_eq!(
+            parse_order(&tellraw("enchant-take 6 7")),
+            Some(Order::EnchantTake([6, 7]))
+        );
         assert_eq!(
             parse_order(&tellraw("enchant-put 0 1 5")),
             Some(Order::EnchantPut(EnchantPut {
