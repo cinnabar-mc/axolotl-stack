@@ -78,7 +78,7 @@ where it is), to disconnect, and one input a server tick (corrects everybody who
   12 million inputs, most of them knockbacks heard of late.
 - Good, because the decision left `unastar` for `unastar-rules`, where the attacks and honest players run in
   seconds.
-- Bad, because the limits of enchanted gear and powder snow are guesses (the parity row's `provisional`):
+- Bad, because the limits of leather boots in powder snow are guesses (the parity row's `provisional`):
   one too low corrects honest players, one too high helps a cheat a little.
 - Bad, because a client that is trusted where a knockback reaches it can put it off for a second, once in
   ten: the server cannot tell it from one that hears of it late.
@@ -113,6 +113,11 @@ hostile sequence (`attack.rs`), and honest clients; `movement/pace.rs` those of 
   honest player.
 
 ## More Information
+
+Depth strider, soul speed and swift sneak were trusts of this kind until BDS was recorded with them
+(2026-12-25, `corpus-gear.json`). Now they are simulated and judged. That is the way out of a trust: measure
+it, and take it away. It costs players who hear of a hit late the corrections anyone gets on plain stone,
+which the trust had spared them.
 
 The glitch register is decision 0114's: whether BDS itself takes slightly short positions with a large
 reported velocity is a scenario for it, and changes nothing here.

@@ -171,15 +171,13 @@ What is left between the two is judged like any other input. What each trust add
 |---|---|---|
 | Falling water, flowing lava | 0.014 an input sideways and down | measured (`falling_water_*`, `lava_current_*`; lava pushes 0.0035) |
 | Powder snow at or under the feet, in leather boots | standing on it, 0.2 an input up with the jump key | ours |
-| Swift sneak, sneaking | up to a walk | ours |
-| Depth strider, in water | the speed and drag of a sprint on land | ours |
-| Soul speed, on soul sand and soil | 1.615 times the walk | ours |
 | A crawl space at the copy's feet | nothing | |
-| Only slower than the copy (an item in use, a sprint at 6 food or less) | nothing | |
+| Only slower than the copy (an item in use) | nothing | |
 | The first input after joining or respawning, within 2 blocks of the spawn point | a walk, a jump or a fall from there | ours |
 
-"Ours" is a limit of this server, not a BDS measurement: the harness cannot give a
-player enchanted gear. Near a trust the copy also allows for what a client has not
+"Ours" is a limit of this server, not a BDS measurement. Depth strider, soul speed,
+swift sneak and weaving are simulated, by the rules of the recordings
+(`tools/movement-diff/corpus-gear.json`), and trusted for nothing. Near a trust the copy also allows for what a client has not
 heard of yet: a knockback or a change of effects up to 20 inputs ago. A knockback
 it does not show by then is played on the copy and judged, with nothing trusted for
 20 inputs, and each knockback of the ten seconds after counts at once. While a

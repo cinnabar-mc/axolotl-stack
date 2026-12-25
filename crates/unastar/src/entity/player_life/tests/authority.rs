@@ -563,8 +563,8 @@ fn a_sprint_goes_on_after_trusted_inputs() {
 
 /// A client only slower than the copy's simulation is taken: one eating
 /// while it walks (it scales its move, the copy, which does not model that,
-/// does not), and one holding the sprint key at 6 food (it cannot sprint,
-/// the copy would). Neither is corrected, and the copy ends where it does.
+/// does not). One holding the sprint key at 6 food does not say it sprints, so its
+/// copy does not either. Neither is corrected, and the copy ends where it does.
 #[test]
 fn a_slower_client_is_taken() {
     for (case, forward, sprint_key) in [("eating", 0.2, false), ("hungry", 1.0, true)] {
@@ -593,7 +593,7 @@ fn a_slower_client_is_taken() {
             sent += corrections(h.drain()).len();
         }
         assert_eq!(sent, 0, "{case}");
-        assert!(slowed > 0, "{case}");
+        assert_eq!(slowed > 0, case == "eating", "{case}");
         let [x, y, z] = client.feet;
         let client_feet = DVec3::new(f64::from(x), f64::from(y), f64::from(z));
         assert!(

@@ -131,8 +131,17 @@ The server SHALL take a client's state without judging it where the simulation d
 - **THEN** the flag is ignored and the input is judged and corrected
 
 #### Scenario: Situations the simulation does not cover
-- **WHEN** a standing player sends an input sneaking in swift sneak leggings, next to water in depth strider boots, on soul soil in soul speed boots, under a block at eye height
+- **WHEN** a standing player sends an input next to falling water, on powder snow in leather boots, under a block at eye height
 - **THEN** the input is trusted and no correction is sent
+
+#### Scenario: Enchanted gear and weaving
+- **WHEN** a client reports, input by input, the positions of any BDS trace of `corpus-gear.json`, wearing what the scenario wears when it wears it: depth strider in water, soul speed on soul sand and soil, swift sneak, or under weaving in cobwebs
+- **THEN** each input is judged, not trusted, and no correction is sent, but in powder snow
+- **AND** a client that is hit and stands still in any of them is corrected as on plain stone
+
+#### Scenario: A sprint is what the client says it does
+- **WHEN** a client holds the sprint key or sends `StartSprinting`, and does not send `Sprinting`
+- **THEN** its copy walks, as on BDS
 
 #### Scenario: A riptide spin
 - **WHEN** a client starts a riptide spin twice after one draw of the trident in water
@@ -208,12 +217,12 @@ For every trust but flight the copy SHALL simulate the input and follow the clie
 - **AND** so does one beside a wall that reports a position up to 0.003 blocks inside it
 
 #### Scenario: A knockback ignored where the client is trusted
-- **WHEN** a client in swift sneak leggings, soul speed boots, powder snow, falling water or a crawl space is hit 20 times in 200 inputs and stands still, or shows only the height of each knockback
+- **WHEN** a client in powder snow in leather boots, falling water or a crawl space is hit 20 times in 200 inputs and stands still, or shows only the height of each knockback
 - **THEN** it is corrected, and its copy moves most of the way an honest player's does
 
 #### Scenario: A knockback turned around by the reported velocity
 - **WHEN** the first input after each hit reports an honest position, ground contact and a velocity of 64 blocks a tick towards the attacker, in any of those places
-- **THEN** the hits push the client back as far as one that presses the same keys and reports the truth, but for 5 blocks in 400 inputs
+- **THEN** the hits push the client back as far as one that reports the truth and presses the same keys, or lets go of them for that input, but for 6 blocks in 400 inputs
 
 #### Scenario: A fall into powder snow
 - **WHEN** a client that does not know of the snow falls 10 blocks into it (`powder_snow_10`, input 903)
@@ -232,7 +241,7 @@ For every trust but flight the copy SHALL simulate the input and follow the clie
 - **THEN** the fall hurts it as much as without, as the copy did not glide or came into each tick faster than 0.5 blocks
 
 #### Scenario: A knockback shown late in a fall
-- **WHEN** a client in soul speed boots is hit at the edge of a cliff 15 blocks high and shows it 5 to 19 inputs later, or never
+- **WHEN** a client beside falling water is hit at the edge of a cliff 15 blocks high and shows it 5 to 19 inputs later, or never
 - **THEN** the fall counts for 14 blocks or more
 
 #### Scenario: Throws that add up
