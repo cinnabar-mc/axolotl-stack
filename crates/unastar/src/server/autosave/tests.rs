@@ -1,6 +1,7 @@
 //! The autosave in a running server: every test drives [`network_tick`], the
 //! tick `UnastarServer::run` runs, and drops the server without a shutdown.
 
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -8,14 +9,21 @@ use std::time::{Duration, Instant};
 
 use glam::{DVec3, IVec3};
 use parking_lot::Mutex;
+use rand::rngs::StdRng;
+use rand::seq::SliceRandom;
+use rand::{Rng, SeedableRng};
+use zuri_nbt::NBTTag;
 
 use super::*;
 use crate::command::{CommandOutput, CommandSource, execute};
 use crate::entity::EntityRandom;
-use crate::entity::components::HeldSlot;
+use crate::entity::components::{HeldSlot, Tags};
+use crate::entity::mob::persistence::unload_mob;
+use crate::entity::mob::state::Dead;
 use crate::entity::mob::{SpawnCause, spawn_mob};
 use crate::network::inbound::session_inbound;
 use crate::network::{InboundQueues, NetworkEvent};
+use crate::server::game::types::PlayerProviderResource;
 use crate::server::game::{blocks, command_container_slots};
 use crate::server::runtime::network_tick;
 use crate::server::runtime::network_tick_tests::on_big_stack;
@@ -25,7 +33,12 @@ use crate::storage::{
     LevelDBPlayerProvider, LevelDBWorldProvider, PlayerData, PlayerProvider, StorageError,
     StorageResult, StoredActor,
 };
-use crate::world::ecs::{ChunkLoadConfig, ChunkManagerWorldExt, ChunkPendingUnload};
+use crate::world::Chunk;
+use crate::world::ecs::systems::process_chunk_unloads;
+use crate::world::ecs::{
+    ChunkLoadConfig, ChunkManagerWorldExt, ChunkPendingUnload, PendingActorRestore,
+    restore_held_columns,
+};
 
 const SESSION: SessionId = 5;
 const DEADLINE: Duration = Duration::from_secs(60);
@@ -34,10 +47,33 @@ fn player_uuid() -> Uuid {
     Uuid::from_u128(77)
 }
 
+/// What [`TestWorld`] keeps, as the LevelDB provider lays it out: a chunk
+/// lists the ids of its actors, and an actor has one record however many
+/// chunks list it.
+#[derive(Default)]
+struct Stored {
+    chunks: HashMap<(i32, i32), (Chunk, Vec<i64>)>,
+    records: HashMap<i64, Vec<u8>>,
+}
+
+impl Stored {
+    /// The actors `pos` lists that have a record.
+    fn actors(&self, pos: (i32, i32)) -> Vec<StoredActor> {
+        let ids = self.chunks.get(&pos).map(|(_, ids)| ids.as_slice());
+        ids.unwrap_or_default()
+            .iter()
+            .filter_map(|&unique_id| {
+                let nbt = self.records.get(&unique_id)?.clone();
+                Some(StoredActor { unique_id, nbt })
+            })
+            .collect()
+    }
+}
+
 /// Columns kept in memory, with a storage that can stall and refuse.
 #[derive(Default)]
 struct TestWorld {
-    columns: Mutex<HashMap<(i32, i32), ChunkColumn>>,
+    stored: Mutex<Stored>,
     /// Writes wait while this is set.
     stalled: AtomicBool,
     /// Writes fail while this is set.
@@ -63,24 +99,25 @@ impl TestWorld {
 
     /// The stored block at (x, 20, 1).
     fn block(&self, x: i32) -> Option<u32> {
-        let columns = self.columns.lock();
-        let column = columns.get(&(x.div_euclid(16), 0))?;
-        Some(column.chunk.get_block(x.rem_euclid(16) as u8, 20, 1))
+        let stored = self.stored.lock();
+        let (chunk, _) = stored.chunks.get(&(x.div_euclid(16), 0))?;
+        Some(chunk.get_block(x.rem_euclid(16) as u8, 20, 1))
     }
 
     fn actors(&self, pos: (i32, i32)) -> Vec<StoredActor> {
-        let columns = self.columns.lock();
-        columns
-            .get(&pos)
-            .map(|column| column.actors.clone())
-            .unwrap_or_default()
+        self.stored.lock().actors(pos)
     }
 }
 
 #[async_trait::async_trait]
 impl WorldProvider for TestWorld {
     async fn load_column(&self, pos: ChunkPos, _: i32) -> StorageResult<Option<ChunkColumn>> {
-        Ok(self.columns.lock().get(&(pos.x, pos.z)).cloned())
+        let key = (pos.x, pos.z);
+        let stored = self.stored.lock();
+        Ok(stored.chunks.get(&key).map(|(chunk, _)| ChunkColumn {
+            actors: stored.actors(key),
+            ..ChunkColumn::new(chunk.clone())
+        }))
     }
 
     async fn save_column(&self, pos: ChunkPos, _: i32, column: &ChunkColumn) -> StorageResult<()> {
@@ -94,7 +131,15 @@ impl WorldProvider for TestWorld {
         }
         let refusing = self.refusing.load(Ordering::SeqCst);
         if !refusing {
-            self.columns.lock().insert(key, column.clone());
+            let mut stored = self.stored.lock();
+            for id in &column.removed_actors {
+                stored.records.remove(id);
+            }
+            for actor in &column.actors {
+                stored.records.insert(actor.unique_id, actor.nbt.clone());
+            }
+            let ids = column.actors.iter().map(|actor| actor.unique_id).collect();
+            stored.chunks.insert(key, (column.chunk.clone(), ids));
         }
         self.writing.lock().remove(&key);
         if refusing {
@@ -210,6 +255,41 @@ impl Live {
         self.world().get_or_create_chunk(x, z).expect("chunk loads")
     }
 
+    /// Marks the chunk as changed since it was last saved.
+    fn touch(&mut self, chunk: Entity) {
+        self.world()
+            .get_mut::<ChunkStateFlags>(chunk)
+            .expect("chunk in the world")
+            .mark_dirty();
+    }
+
+    /// Lets the chunk's grace period run out.
+    fn expire(&mut self, chunk: Entity) {
+        self.world()
+            .entity_mut(chunk)
+            .insert(ChunkPendingUnload::new(1));
+    }
+
+    /// Unloads the chunk without ticking the game.
+    fn unload(&mut self, chunk: Entity) {
+        self.expire(chunk);
+        let started = Instant::now();
+        while self.world().get_entity(chunk).is_ok() {
+            assert!(started.elapsed() < DEADLINE, "the chunk never unloads");
+            process_chunk_unloads(self.world());
+        }
+    }
+
+    /// Moves the mob to the middle of the chunk `to`.
+    fn walk(&mut self, mob: Entity, to: (i32, i32)) {
+        self.world().get_mut::<Position>(mob).unwrap().0 = middle(to);
+    }
+
+    fn mobs(&mut self) -> Vec<Entity> {
+        let mut mobs = self.world().query_filtered::<Entity, With<MobKind>>();
+        mobs.iter(self.world()).collect()
+    }
+
     fn is_dirty(&mut self, chunk: Entity) -> bool {
         self.world()
             .get::<ChunkStateFlags>(chunk)
@@ -302,9 +382,20 @@ impl Live {
     }
 
     fn spawn_cow(&mut self) -> Entity {
-        let at = DVec3::new(8.5, 16.0, 8.5);
-        spawn_mob(self.world(), "minecraft:cow", at, 0.0, SpawnCause::Spawned).unwrap()
+        spawn_mob(
+            self.world(),
+            "minecraft:cow",
+            middle((0, 0)),
+            0.0,
+            SpawnCause::Spawned,
+        )
+        .unwrap()
     }
+}
+
+/// On the floor in the middle of a chunk.
+fn middle((x, z): (i32, i32)) -> DVec3 {
+    DVec3::new(f64::from(x * 16) + 8.5, 16.0, f64::from(z * 16) + 8.5)
 }
 
 /// Opens a database whose previous owner was dropped: its last background
@@ -363,34 +454,27 @@ fn a_crash_after_an_autosave_loses_nothing_saved_by_it() {
 }
 
 #[test]
-fn an_edit_during_a_save_is_written_by_the_next_pass() {
+fn an_edit_during_a_save_is_written_after_it() {
     on_big_stack(|| async {
         let store = Arc::new(TestWorld::default());
         let mut live = Live::new(store.clone());
         let chunk = live.load_chunk(0, 0);
-        live.pass().await;
-        let air = live.block(2);
-
         live.set_block(1, "diamond_block");
         store.stall(true);
-        let started = store.started() + 1;
         live.begin_pass().await;
-        live.tick_until("the write starts", |_| store.started() == started)
+        live.tick_until("the write starts", |_| store.started() == 1)
             .await;
         live.set_block(2, "gold_block");
         for _ in 0..40 {
             live.tick().await;
         }
-        assert_eq!(store.started(), started, "one write of the chunk at a time");
+        assert_eq!(store.started(), 1, "one write of the chunk at a time");
+        assert!(live.is_dirty(chunk), "the edit is still to be saved");
         store.stall(false);
         live.finish_pass().await;
+        assert_eq!(store.started(), 2);
         assert_eq!(store.block(1), Some(live.block(1)));
-        assert_eq!(store.block(2), Some(air), "copied before the edit");
-        assert!(live.is_dirty(chunk), "the edit is still to be saved");
-
-        live.pass().await;
         assert_eq!(store.block(2), Some(live.block(2)));
-        assert_ne!(live.block(2), air);
         assert!(!live.is_dirty(chunk));
         assert!(!store.overlapped.load(Ordering::SeqCst));
     });
@@ -514,6 +598,7 @@ fn a_hold_covers_a_change_the_running_pass_missed() {
         let store = Arc::new(TestWorld::default());
         let mut live = Live::new(store.clone());
         live.load_chunk(0, 0);
+        live.set_block(2, "gold_block");
         store.stall(true);
         live.begin_pass().await;
         live.set_block(1, "diamond_block");
@@ -566,8 +651,11 @@ fn a_failed_write_is_logged_once_kept_and_retried() {
         let store = Arc::new(TestWorld::default());
         let mut live = Live::new(store.clone());
         let chunks = [live.load_chunk(0, 0), live.load_chunk(1, 0)];
+        live.set_block(1, "stone");
+        live.set_block(17, "stone");
         live.pass().await;
         let stored = store.block(1);
+        assert!(stored.is_some());
 
         store.refuse(true);
         live.set_block(1, "diamond_block");
@@ -614,7 +702,8 @@ fn a_tick_copies_no_more_than_the_budget() {
             },
         );
         for x in 0..CHUNKS {
-            live.load_chunk(x, 5);
+            let chunk = live.load_chunk(x, 5);
+            live.touch(chunk);
         }
         // No write ends, so the writes in flight count the copies made.
         store.stall(true);
@@ -645,7 +734,10 @@ fn a_leaving_players_last_state_is_what_storage_keeps() {
         let player = live.join().await;
         players.slow.store(true, Ordering::SeqCst);
         live.begin_pass().await;
-        assert!(live.autosave().players.contains(&player_uuid()));
+        live.tick_until("the player is being written", |live| {
+            live.autosave().players.contains(&player_uuid())
+        })
+        .await;
 
         live.world().get_mut::<HeldSlot>(player).unwrap().0 = 5;
         live.events
@@ -678,8 +770,9 @@ fn a_mob_that_crossed_a_border_is_saved_where_it_went_next() {
         let mut autosave = live.autosave();
         autosave.saves_per_tick = 1;
         autosave.pass = Some(Pass {
-            queue: VecDeque::from([Item::Chunk(from), Item::Chunk(other)]),
-            stage: Stage::PlayersAndChunks,
+            queue: VecDeque::from([from, other]),
+            stage: Stage::Chunks,
+            catch_ups: 0,
             hold: false,
             saved: 0,
             failed: 0,
@@ -693,7 +786,7 @@ fn a_mob_that_crossed_a_border_is_saved_where_it_went_next() {
             .queue
             .front()
             .copied();
-        assert_eq!(next, Some(Item::Chunk(to)));
+        assert_eq!(next, Some(to));
         live.finish_pass().await;
         assert!(store.actors((0, 0)).is_empty());
         assert_eq!(store.actors((1, 0)).len(), 1);
@@ -733,7 +826,7 @@ fn only_autosave(world: &mut World) {
 }
 
 /// A chunk's stored mobs come into the world a little after the chunk. Until
-/// then a save would take them for dead and delete their records.
+/// then a save has to store them as they were.
 #[test]
 fn stored_mobs_waiting_to_be_restored_are_not_deleted() {
     on_big_stack(|| async {
@@ -745,20 +838,23 @@ fn stored_mobs_waiting_to_be_restored_are_not_deleted() {
         let stored = store.actors((0, 0));
         assert_eq!(stored.len(), 1);
 
-        live.world().despawn(cow);
+        // As the chunk is when it was just loaded.
+        unload_mob(live.world(), cow);
         live.world()
             .entity_mut(chunk)
             .insert(PendingActorRestore(stored.clone()));
+        live.set_block(1, "diamond_block");
         only_autosave(live.world());
+        assert_eq!(store.block(1), Some(live.block(1)), "a pass skips no edit");
         assert_eq!(store.actors((0, 0)), stored);
 
-        // The save at shutdown brings them into the world first.
         before_final_save(live.world()).await;
         live.server.save_all_chunks().await;
-        let ids = |actors: Vec<StoredActor>| -> Vec<i64> {
-            actors.iter().map(|actor| actor.unique_id).collect()
-        };
-        assert_eq!(ids(store.actors((0, 0))), ids(stored));
+        assert_eq!(store.actors((0, 0)), stored);
+
+        live.unload(chunk);
+        live.load_chunk(0, 0);
+        assert_eq!(live.mobs().len(), 1);
     });
 }
 
@@ -775,7 +871,540 @@ fn water_put_into_a_block_is_saved() {
         let water = *crate::world::chunk::blocks::WATER;
         blocks::store_layer(live.world(), IVec3::new(1, 20, 1), water).expect("loaded chunk");
         only_autosave(live.world());
-        let columns = store.columns.lock();
-        assert_eq!(columns[&(0, 0)].chunk.get_block_layer(1, 20, 1, 1), water);
+        let stored = store.stored.lock();
+        let (chunk, _) = &stored.chunks[&(0, 0)];
+        assert_eq!(chunk.get_block_layer(1, 20, 1, 1), water);
+    });
+}
+
+/// Runs the pass under way to its end without ticking the game.
+fn finish_only_autosave(live: &mut Live) {
+    let started = Instant::now();
+    while live.autosave().pass.is_some() || live.autosave().writes > 0 {
+        assert!(started.elapsed() < DEADLINE, "the pass never ends");
+        tick(live.world());
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+/// The chunk that listed the mob is saved while the mob is in no loaded
+/// chunk, which says nothing about whether it lives.
+#[test]
+fn a_mob_unloaded_with_another_chunk_keeps_its_record() {
+    on_big_stack(|| async {
+        let store = Arc::new(TestWorld::default());
+        let mut live = Live::new(store.clone());
+        let [_, to] = [(0, 0), (1, 0)].map(|(x, z)| live.load_chunk(x, z));
+        let cow = live.spawn_cow();
+        only_autosave(live.world());
+        assert_eq!(store.actors((0, 0)).len(), 1);
+
+        live.walk(cow, (1, 0));
+        live.unload(to);
+        assert!(live.mobs().is_empty());
+        live.world().resource_mut::<ColumnLoads>().wait_for_saves();
+        only_autosave(live.world());
+        assert!(store.actors((0, 0)).is_empty(), "it left that chunk");
+        live.load_chunk(1, 0);
+        let [cow] = live.mobs()[..] else {
+            panic!("the cow is back with its chunk");
+        };
+
+        // Dead is dead, wherever it was listed before.
+        live.world().despawn(cow);
+        only_autosave(live.world());
+        assert!(store.stored.lock().records.is_empty());
+    });
+}
+
+/// Two chunks hold copies of one mob: were both written at once, the older
+/// one could land last.
+#[test]
+fn a_mob_is_written_again_only_after_its_older_copy() {
+    on_big_stack(|| async {
+        let store = Arc::new(TestWorld::default());
+        let mut live = Live::new(store.clone());
+        let [_, to] = [(0, 0), (1, 0)].map(|(x, z)| live.load_chunk(x, z));
+        let cow = live.spawn_cow();
+        store.stall(true);
+        live.autosave().wait = Some(0);
+        tick(live.world());
+        assert!(live.world().get::<SaveInFlight>(cow).is_some());
+
+        live.walk(cow, (1, 0));
+        live.expire(to);
+        for _ in 0..20 {
+            process_chunk_unloads(live.world());
+        }
+        assert!(live.world().get_entity(to).is_ok(), "it waits");
+        store.stall(false);
+        finish_only_autosave(&mut live);
+        assert!(live.world().get::<SaveInFlight>(cow).is_none());
+        live.unload(to);
+        live.load_chunk(1, 0);
+        let [cow] = live.mobs()[..] else {
+            panic!("the cow is back with its chunk");
+        };
+        assert_eq!(live.world().get::<Position>(cow).unwrap().0, middle((1, 0)));
+    });
+}
+
+/// Cows with a name each, on a few chunks, and the names that must survive.
+struct Herd {
+    live: Live,
+    store: Arc<TestWorld>,
+    random: StdRng,
+    alive: BTreeSet<String>,
+    born: usize,
+}
+
+impl Herd {
+    const CHUNKS: [(i32, i32); 4] = [(0, 0), (1, 0), (0, 1), (1, 1)];
+    const MOST: usize = 6;
+
+    fn new(seed: u64) -> Self {
+        let store = Arc::new(TestWorld::default());
+        Self {
+            live: Live::new(store.clone()),
+            store,
+            random: StdRng::seed_from_u64(seed),
+            alive: BTreeSet::new(),
+            born: 0,
+        }
+    }
+
+    fn one_of<T: Copy>(&mut self, of: &[T]) -> Option<T> {
+        of.choose(&mut self.random).copied()
+    }
+
+    /// The chunks that are (not) in the world.
+    fn chunks(&mut self, loaded: bool) -> Vec<(i32, i32)> {
+        let manager = self.live.world().resource::<ChunkManager>();
+        let mut chunks = Self::CHUNKS.to_vec();
+        chunks.retain(|&(x, z)| manager.contains_coords(x, z) == loaded);
+        chunks
+    }
+
+    /// The cows in the world that are not dying.
+    fn cows(&mut self) -> Vec<(String, Entity)> {
+        let world = self.live.world();
+        let mut cows = world.query_filtered::<(Entity, &Tags), (With<MobKind>, Without<Dead>)>();
+        let mut cows: Vec<_> = cows
+            .iter(world)
+            .map(|(cow, tags)| (tags.0[0].clone(), cow))
+            .collect();
+        cows.sort();
+        cows
+    }
+
+    fn random_cow(&mut self) -> Option<(String, Entity)> {
+        let cows = self.cows();
+        cows.choose(&mut self.random).cloned()
+    }
+
+    fn step(&mut self) {
+        let loaded = self.chunks(true);
+        match self.random.gen_range(0..100) {
+            0..15 if self.alive.len() < Self::MOST => {
+                if let Some(at) = self.one_of(&loaded) {
+                    let cow = self.live.spawn_cow();
+                    self.live.walk(cow, at);
+                    let name = format!("cow-{:04}", self.born);
+                    self.born += 1;
+                    let world = self.live.world();
+                    world.entity_mut(cow).insert(Tags(vec![name.clone()]));
+                    self.alive.insert(name);
+                }
+            }
+            0..45 => {
+                if let (Some((_, cow)), Some(to)) = (self.random_cow(), self.one_of(&loaded)) {
+                    self.live.walk(cow, to);
+                }
+            }
+            45..51 => {
+                if let Some((name, cow)) = self.random_cow() {
+                    self.alive.remove(&name);
+                    if self.random.gen_bool(0.5) {
+                        self.live.world().entity_mut(cow).insert(Dead);
+                    } else {
+                        self.live.world().despawn(cow);
+                    }
+                }
+            }
+            51..64 => {
+                let unloaded = self.chunks(false);
+                if let Some((x, z)) = self.one_of(&unloaded) {
+                    // Loading waits for the chunk's write.
+                    self.store.stall(false);
+                    self.live.load_chunk(x, z);
+                }
+            }
+            64..76 => {
+                // Up to two chunks in one tick.
+                for _ in 0..2 {
+                    if let Some((x, z)) = self.one_of(&loaded) {
+                        let chunk = self.live.load_chunk(x, z);
+                        self.live.expire(chunk);
+                    }
+                }
+            }
+            76..82 => {
+                let stall = self.random.gen_bool(0.5);
+                self.store.stall(stall);
+            }
+            82..86 => {
+                let refuse = self.random.gen_bool(0.3);
+                self.store.refuse(refuse);
+            }
+            86..92 => {
+                let mut autosave = self.live.autosave();
+                if autosave.pass.is_none() {
+                    autosave.wait = Some(0);
+                }
+            }
+            _ => std::thread::sleep(Duration::from_millis(2)),
+        }
+        self.tick();
+    }
+
+    /// What a server tick does with chunks and their mobs, without the game:
+    /// cows that walk or starve by themselves would not be in the model.
+    fn tick(&mut self) {
+        let world = self.live.world();
+        let held = world.resource_mut::<ColumnLoads>().drain(0).held;
+        restore_held_columns(world, held);
+        process_chunk_unloads(world);
+        tick(world);
+        let mut dying = world.query_filtered::<Entity, With<Dead>>();
+        let dying: Vec<Entity> = dying.iter(world).collect();
+        for cow in dying {
+            if self.random.gen_bool(0.3) {
+                self.live.world().despawn(cow);
+            }
+        }
+    }
+
+    /// No cow is twice in the world, none came back from the dead, and every
+    /// cow that is not in the world is stored where a load will find it.
+    fn check(&mut self) {
+        let mut missing = self.alive.clone();
+        for (name, _) in self.cows() {
+            assert!(missing.remove(&name), "{name} is dead or here twice");
+        }
+        if !self
+            .live
+            .world()
+            .resource::<ColumnLoads>()
+            .unloads_settled()
+        {
+            return;
+        }
+        for pos in self.chunks(false) {
+            for name in self.stored(pos) {
+                assert!(self.alive.contains(&name), "{name} died but is stored");
+                missing.remove(&name);
+            }
+        }
+        assert!(missing.is_empty(), "lost: {missing:?}");
+    }
+
+    fn stored(&self, pos: (i32, i32)) -> Vec<String> {
+        let name = |actor: StoredActor| {
+            let at = actor.nbt.windows(4).position(|bytes| bytes == b"cow-");
+            let at = at.expect("a cow's name");
+            String::from_utf8(actor.nbt[at..at + 8].to_vec()).unwrap()
+        };
+        self.store.actors(pos).into_iter().map(name).collect()
+    }
+
+    /// Stops the server as `UnastarServer::shutdown` does and starts another
+    /// one on its storage.
+    async fn restart(&mut self) {
+        self.store.stall(false);
+        self.store.refuse(false);
+        before_final_save(self.live.world()).await;
+        let saved = self.live.server.save_all_chunks().await;
+        assert_eq!(saved.failed, 0);
+        let mut stored: Vec<String> = Vec::new();
+        for pos in Self::CHUNKS {
+            stored.extend(self.stored(pos));
+        }
+        stored.sort();
+        assert!(stored.iter().eq(&self.alive), "{stored:?} is stored");
+        self.live = Live::new(self.store.clone());
+    }
+}
+
+/// Mobs walk between chunks and die while chunks unload and load and saves
+/// run, stall and fail. After every step and restart the mobs left are the
+/// ones that did not die.
+#[test]
+fn mobs_survive_every_order_of_walks_saves_and_unloads() {
+    const STEPS: usize = 400;
+    const RESTART_EVERY: usize = 100;
+    let herd = |seed: u64| {
+        move || {
+            on_big_stack(move || async move {
+                let mut herd = Herd::new(seed);
+                for step in 1..=STEPS {
+                    println!("seed {seed}, step {step}: {:?}", herd.alive);
+                    herd.step();
+                    herd.check();
+                    if step % RESTART_EVERY == 0 {
+                        herd.restart().await;
+                    }
+                }
+                for (x, z) in Herd::CHUNKS {
+                    herd.live.load_chunk(x, z);
+                }
+                let names = herd.cows().into_iter().map(|(name, _)| name);
+                assert!(names.eq(herd.alive.clone()));
+                assert!(herd.born > Herd::MOST, "cows were born and died");
+                assert!(!herd.store.overlapped.load(Ordering::SeqCst));
+            });
+        }
+    };
+    let herds: Vec<_> = (0..3).map(|seed| std::thread::spawn(herd(seed))).collect();
+    for herd in herds {
+        herd.join()
+            .expect("a herd was damaged; its output has the seed");
+    }
+}
+
+/// The diamonds storage holds, in the chest at (18, 20, 1) and with the player.
+fn stored_diamonds(store: &TestWorld, players: &TestPlayers) -> (u8, u8) {
+    const DIAMOND: &str = "minecraft:diamond";
+    let stored = store.stored.lock();
+    let (chunk, _) = &stored.chunks[&(1, 0)];
+    let chest = chunk
+        .block_entities()
+        .iter()
+        .find(|actor| actor.position() == [18, 20, 1])
+        .and_then(|actor| actor.bedrock_compound()?.ok())
+        .expect("a stored chest");
+    let mut in_chest = 0;
+    if let Some(NBTTag::List(items)) = chest.0.get("Items") {
+        for item in &items.0 {
+            let NBTTag::Compound(item) = item else {
+                panic!("an item compound");
+            };
+            let name = item.0.get("Name");
+            if matches!(name, Some(NBTTag::String(name)) if name.0 == DIAMOND)
+                && let Some(NBTTag::Byte(count)) = item.0.get("Count")
+            {
+                in_chest += count.0;
+            }
+        }
+    }
+    let records = players.records.lock();
+    let inventory = &records[&player_uuid()].inventory;
+    let diamonds = inventory.iter().filter(|item| item.item_id == DIAMOND);
+    (in_chest, diamonds.map(|item| item.count).sum())
+}
+
+/// Players and chunks are copied on different ticks, so an item may move from
+/// one to the other in between.
+#[test]
+fn an_item_moved_during_a_pass_is_stored_once() {
+    on_big_stack(|| async {
+        let store = Arc::new(TestWorld::default());
+        let players = Arc::new(TestPlayers::default());
+        let mut live = Live::new(store.clone());
+        live.world()
+            .insert_resource(PlayerProviderResource(players.clone()));
+        let chunks = [0, 1, 2].map(|x| live.load_chunk(x, 0));
+        live.join().await;
+        live.autosave().saves_per_tick = 1;
+        live.set_block(18, "chest");
+        let put = |live: &mut Live, in_chest: bool| {
+            let (chest, player) = if in_chest {
+                ("diamond 3", "stone 1")
+            } else {
+                ("stone 1", "diamond 3")
+            };
+            live.run(&format!(
+                "replaceitem block 18 20 1 slot.container 4 {chest}"
+            ));
+            live.run(&format!("replaceitem entity @a slot.hotbar 0 {player}"));
+        };
+        for in_chest in [true, false] {
+            let before = if in_chest { (3, 0) } else { (0, 3) };
+            for ticks in 0..5 {
+                put(&mut live, in_chest);
+                live.pass().await;
+                assert_eq!(stored_diamonds(&store, &players), before);
+
+                for chunk in chunks {
+                    live.touch(chunk);
+                }
+                live.begin_pass().await;
+                for _ in 0..ticks {
+                    live.tick().await;
+                }
+                put(&mut live, !in_chest);
+                live.finish_pass().await;
+                // The move may have come after the pass's closing tick.
+                let (chest, player) = stored_diamonds(&store, &players);
+                assert_eq!(chest + player, 3, "{ticks} ticks into the pass");
+            }
+        }
+    });
+}
+
+/// Chunks that never stop changing neither make one tick copy all of them nor
+/// keep the pass from ending.
+#[test]
+fn the_closing_tick_of_a_pass_is_bounded() {
+    on_big_stack(|| async {
+        const CHUNKS: usize = MAX_CLOSING_CHUNKS + 6;
+        let store = Arc::new(TestWorld::default());
+        let mut live = Live::new(store.clone());
+        let chunks: Vec<Entity> = (0..CHUNKS as i32).map(|x| live.load_chunk(x, 5)).collect();
+        live.autosave().saves_per_tick = MAX_WRITES_IN_FLIGHT;
+        live.autosave().wait = Some(0);
+        let mut most = 0;
+        let started = Instant::now();
+        loop {
+            for &chunk in &chunks {
+                live.touch(chunk);
+            }
+            live.tick().await;
+            // Copied this tick: every chunk was touched before it.
+            let copied = chunks.iter().filter(|&&chunk| !live.is_dirty(chunk));
+            most = most.max(copied.count());
+            if live.autosave().pass.is_none() {
+                break;
+            }
+            assert!(started.elapsed() < DEADLINE, "the pass never ends");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(most, MAX_CLOSING_CHUNKS);
+        assert!(!store.overlapped.load(Ordering::SeqCst));
+    });
+}
+
+/// A view full of freshly generated terrain must not make edits wait.
+#[test]
+fn generated_chunks_nobody_touched_are_saved_after_the_edits() {
+    on_big_stack(|| async {
+        const GENERATED: usize = 60;
+        let store = Arc::new(TestWorld::default());
+        let mut live = Live::new(store.clone());
+        live.autosave().saves_per_tick = 1;
+        for x in 0..GENERATED as i32 {
+            live.load_chunk(x, 5);
+        }
+        live.load_chunk(0, 0);
+        let chunks = |store: &TestWorld| store.stored.lock().chunks.len();
+        live.set_block(1, "diamond_block");
+        live.pass().await;
+        assert_eq!(store.block(1), Some(live.block(1)));
+        assert_eq!(chunks(&store), 1, "the pass is over without the others");
+
+        // They follow until the next pass, which comes on time.
+        live.set_block(1, "gold_block");
+        live.tick_until("the next pass saves the edit", |live| {
+            store.block(1) == Some(live.block(1))
+        })
+        .await;
+        let after_one_interval = chunks(&store);
+        assert!((2..GENERATED).contains(&after_one_interval));
+        live.tick_until("all are saved", |_| chunks(&store) == GENERATED + 1)
+            .await;
+        assert_eq!(store.started(), GENERATED + 2, "each once");
+    });
+}
+
+/// The files are ready to copy only when nothing writes to them any more, and
+/// stay as they are until the resume.
+#[test]
+fn a_hold_waits_for_unload_writes_and_then_stops_them() {
+    on_big_stack(|| async {
+        let store = Arc::new(TestWorld::default());
+        let mut live = Live::new(store.clone());
+        let chunk = live.load_chunk(0, 0);
+        live.set_block(1, "diamond_block");
+        let placed = live.block(1);
+        store.stall(true);
+        live.unload(chunk);
+        live.run("save hold");
+        for _ in 0..40 {
+            live.tick().await;
+        }
+        assert!(
+            !live.console("save query").is_success(),
+            "a write is in flight"
+        );
+        store.stall(false);
+        live.tick_until("the files are ready", |live| {
+            live.console("save query").is_success()
+        })
+        .await;
+        assert_eq!(store.block(1), Some(placed));
+
+        let [clean, edited] = [(0, 0), (1, 0)].map(|(x, z)| live.load_chunk(x, z));
+        live.set_block(17, "gold_block");
+        let placed = live.block(17);
+        let started = store.started();
+        live.expire(clean);
+        live.expire(edited);
+        for _ in 0..40 {
+            live.tick().await;
+        }
+        assert_eq!(store.started(), started, "nothing is written while held");
+        assert!(live.world().get_entity(edited).is_ok());
+        assert!(
+            live.world().get_entity(clean).is_err(),
+            "a chunk that needs no write unloads"
+        );
+        live.run("save resume");
+        live.tick_until("the chunk unloads", |live| {
+            live.world().get_entity(edited).is_err()
+        })
+        .await;
+        live.tick_until("and is written", |_| store.block(17) == Some(placed))
+            .await;
+    });
+}
+
+/// Nobody is told by the world itself that it is not being saved, and memory
+/// is not endless.
+#[test]
+fn a_forgotten_hold_is_reported_and_ends_before_memory_does() {
+    on_big_stack(|| async {
+        let log = Log::default();
+        let writer = log.clone();
+        let _logging = tracing::subscriber::set_default(
+            tracing_subscriber::fmt()
+                .with_ansi(false)
+                .with_max_level(tracing::Level::INFO)
+                .with_writer(move || writer.clone())
+                .finish(),
+        );
+        let store = Arc::new(TestWorld::default());
+        let mut live = Live::new(store.clone());
+        live.autosave().max_waiting = 2;
+        live.run("save hold");
+        live.tick_until("the files are ready", |live| {
+            live.console("save query").is_success()
+        })
+        .await;
+        live.autosave().held_for = HOLD_WARNING_TICKS - 1;
+        live.tick().await;
+        assert_eq!(log.lines_with("`/save hold` is on for 5 minutes"), 1);
+
+        let chunks = [0, 1].map(|x| live.load_chunk(x, 0));
+        for (chunk, x) in chunks.into_iter().zip([1, 17]) {
+            live.set_block(x, "diamond_block");
+            live.expire(chunk);
+            live.tick().await;
+        }
+        live.tick_until("both are written", |_| {
+            store.block(1).is_some() && store.block(17).is_some()
+        })
+        .await;
+        assert_eq!(log.lines_with("`/save hold` ended by itself"), 1);
+        assert!(!live.console("save query").is_success(), "no longer held");
+        assert!(!live.console("save resume").is_success());
     });
 }

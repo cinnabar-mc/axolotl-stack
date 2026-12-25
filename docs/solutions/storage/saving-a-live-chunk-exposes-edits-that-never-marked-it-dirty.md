@@ -19,8 +19,15 @@ that stays loaded, and going on afterwards, broke assumptions that had held by a
   every place that changes the data. Here that was every `ChunkData` mutation outside tests; the liquid layer
   (`blocks::store_layer`) was the one that marked nothing.
 - **Clear the flag with the copy, not when the write ends.** Otherwise an edit made in between is cleared too.
-- **"Actors stored but not in the world" does not always mean dead.** A loaded chunk's mobs are restored within
-  a time budget, so for some ticks they are in neither place. A save then deletes their records.
+- **"Actors stored but not in the world" does not mean dead.** A loaded chunk's mobs are restored within a time
+  budget, so for some ticks they are in neither place. And a mob that walked into another chunk leaves the world
+  when that one unloads, while the chunk that stays still lists it. Both were taken for dead and their records
+  deleted. Record deaths (`ActorIds`) and delete nothing else: a case nobody thought of then leaves a useless
+  record behind, not a lost mob. A test storage that ignores deletions hides all of this.
+- **One record, two writers.** A mob's record is written with whatever chunk it is in, so its older copy can
+  still be in flight when the chunk it walked into is written. Waiting per chunk is not enough.
+- **Sorting work behind other work does not take it off the clock.** Untouched generated chunks at the end of a
+  pass still delay the next one. They have to be outside the pass.
 - **A retry needs the deletions too.** Capturing the level data forgets the records it is about to delete. That
   was harmless while a failed save ended the process.
 - **`flush` does not mean the same in both providers.** On LevelDB it compacts the whole database, and a
@@ -31,6 +38,7 @@ that stays loaded, and going on afterwards, broke assumptions that had held by a
 
 ## Where it lives
 
-`crates/unastar/src/server/autosave.rs`, `crates/unastar/src/server/stop_signal.rs`,
+`crates/unastar/src/server/autosave.rs`, `crates/unastar/src/entity/mob/persistence/mod.rs` (`ActorIds`),
+`crates/unastar/src/server/stop_signal.rs`,
 `crates/unastar/src/storage/provider.rs` (`checkpoint`), `crates/unastar/src/world/level_data.rs`
 (`restore_deletes`).

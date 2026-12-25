@@ -1088,43 +1088,16 @@ impl GameServer {
     }
 
     async fn save_player_record(&self, uuid: uuid::Uuid, data: &PlayerData) -> PlayerSave {
-        let provider = self
-            .ecs
-            .world()
-            .get_resource::<types::PlayerProviderResource>()
-            .map(|r| r.0.clone());
-        let positions = self
-            .ecs
-            .world()
-            .get_resource::<types::PlayerDataStoreResource>()
-            .map(|r| r.0.clone());
-        if provider.is_none() && positions.is_none() {
+        let Some(stores) = types::PlayerStores::of(self.ecs.world()) else {
             return PlayerSave::NoStore;
-        }
-        let mut saved = PlayerSave::Saved;
-        if let Some(provider) = provider
-            && let Err(error) = provider.save(uuid, data).await
-        {
-            warn!(%uuid, %error, "Failed to save player data");
-            saved = PlayerSave::Failed;
-        }
-        if let Some(positions) = positions {
-            let last = crate::config::PlayerLastPosition {
-                dimension: data.dimension,
-                location: crate::config::SpawnLocation {
-                    x: data.position[0] as f32,
-                    y: data.position[1] as f32,
-                    z: data.position[2] as f32,
-                    yaw: data.rotation[0],
-                    pitch: data.rotation[1],
-                },
-            };
-            if let Err(error) = positions.save_last_position(&uuid.to_string(), &last).await {
-                warn!(%uuid, %error, "Failed to save last player position");
-                saved = PlayerSave::Failed;
+        };
+        match stores.save(uuid, data).await {
+            Ok(()) => PlayerSave::Saved,
+            Err(error) => {
+                warn!(%uuid, %error, "Failed to save player data");
+                PlayerSave::Failed
             }
         }
-        saved
     }
 
     /// Gives a spawned player's session the transport's send queue, which

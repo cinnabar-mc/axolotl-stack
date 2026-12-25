@@ -254,7 +254,8 @@ pub struct AutosaveConfig {
     /// Seconds (of 20 ticks) between the end of one save pass and the start
     /// of the next; 0 turns the periodic save off.
     pub interval_seconds: u32,
-    /// Chunks and players copied for saving per tick at most.
+    /// Chunks copied for saving per tick at most, except for the last tick of
+    /// a pass.
     pub saves_per_tick: u32,
 }
 

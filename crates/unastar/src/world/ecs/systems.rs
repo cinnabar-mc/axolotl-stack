@@ -21,7 +21,10 @@ use bevy_ecs::prelude::*;
 use tracing::{debug, error, trace, warn};
 
 use crate::entity::components::{ChunkRadius, Player, PlayerSession, Position};
-use crate::entity::mob::persistence::{restore_actors_of_chunk, snapshot_chunks};
+use crate::entity::mob::persistence::{
+    chunks_awaiting_mob_writes, restore_actors_of_chunk, snapshot_chunks, unload_mob,
+    unsaved_chunks,
+};
 use crate::registry::block::BlockNetworkIds;
 use crate::storage::ChunkColumn;
 use crate::world::ecs::manager::{chunk_entity_components, restore_held_columns};
@@ -313,7 +316,7 @@ fn spawn_column(
     let (mut components, actors) = chunk_entity_components(position, column, stored);
     components.6 = ChunkNetCache::new(encoded);
     let mut spawned = commands.spawn(components);
-    // Stored actors are restored by `restore_chunk_actors`.
+    // Stored actors are restored by `restore_loaded_chunk_actors`.
     if let Some(actors) = actors {
         spawned.insert(actors);
     }
@@ -811,6 +814,15 @@ impl HeldChunkReport {
     }
 }
 
+/// While present, no unloading chunk is written, so that a backup can copy the
+/// world's files (`/save hold`). Chunks with something to write stay loaded
+/// past their grace period; the others unload as usual.
+#[derive(Resource, Debug, Default)]
+pub struct UnloadWritesPaused {
+    /// Expired chunks kept in memory by the pause as of the last tick.
+    pub waiting: usize,
+}
+
 /// Tick time spent unloading expired chunks at most; chunks left over stay
 /// expired and unload on the next ticks.
 const UNLOAD_BUDGET: Duration = Duration::from_millis(4);
@@ -828,21 +840,39 @@ const MAX_SAVES_IN_FLIGHT: usize = 64;
 /// together with the mobs standing in it (when anything changed), and the mobs
 /// and the chunk are removed from the world; the column is not read again
 /// until the write finished. Unloading stops for the tick after
-/// [`UNLOAD_BUDGET`], or while [`MAX_SAVES_IN_FLIGHT`] writes are pending. If a
-/// write fails the column comes back with its edits and mobs (see
+/// [`UNLOAD_BUDGET`], or while [`MAX_SAVES_IN_FLIGHT`] writes are pending;
+/// [`UnloadWritesPaused`] keeps the chunks that need a write. If a write fails
+/// the column comes back with its edits and mobs (see
 /// [`ColumnLoads::take_held`]) and its unload is retried with an exponential
 /// backoff per chunk (see [`ChunkPendingUnload::after_failed_save`]); one
 /// rate-limited summary reports how many chunks are held (see
 /// [`HeldChunkReport`]).
 pub fn process_chunk_unloads(world: &mut World) {
     let started = Instant::now();
-    // A chunk an autosave is writing waits for that write (see `SaveInFlight`).
-    let mut pending =
-        world.query_filtered::<(Entity, &mut ChunkPendingUnload), Without<SaveInFlight>>();
-    let expired: Vec<Entity> = pending
+    // A chunk an autosave is writing, or that a mob it is writing walked
+    // into, waits for that write (see `SaveInFlight`).
+    let awaiting = chunks_awaiting_mob_writes(world);
+    let mut pending = world
+        .query_filtered::<(Entity, &ChunkPosition, &mut ChunkPendingUnload), Without<SaveInFlight>>(
+        );
+    let mut expired: Vec<Entity> = pending
         .iter_mut(world)
-        .filter_map(|(entity, mut grace)| grace.tick().then_some(entity))
+        .filter_map(|(entity, pos, mut grace)| {
+            (grace.tick() && !awaiting.contains(&pos.as_tuple())).then_some(entity)
+        })
         .collect();
+    if world.contains_resource::<UnloadWritesPaused>() {
+        let unsaved: HashSet<Entity> = if expired.is_empty() {
+            HashSet::new()
+        } else {
+            let chunks = unsaved_chunks(world).into_iter();
+            chunks.map(|(chunk, _)| chunk).collect()
+        };
+        let before = expired.len();
+        expired.retain(|chunk| !unsaved.contains(chunk));
+        let waiting = before - expired.len();
+        world.insert_resource(UnloadWritesPaused { waiting });
+    }
     for batch in expired.chunks(UNLOAD_BATCH) {
         if started.elapsed() >= UNLOAD_BUDGET
             || world.resource::<ColumnLoads>().saves_in_flight() >= MAX_SAVES_IN_FLIGHT
@@ -901,7 +931,7 @@ fn unload_expired_chunks(world: &mut World, expired: &[Entity]) {
             });
         }
         for mob in snapshot.mobs {
-            world.despawn(mob);
+            unload_mob(world, mob);
         }
         world
             .resource_mut::<ChunkManager>()

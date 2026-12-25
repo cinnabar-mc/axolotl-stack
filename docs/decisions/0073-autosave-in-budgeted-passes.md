@@ -28,19 +28,36 @@ Chosen option: "passes spread over ticks", because its cost per tick has a fixed
 snapshot and the providers that unloading already uses.
 
 - A pass starts 60 seconds (1200 ticks) after the last one ended: `autosave.interval_seconds`.
-- A tick copies at most 4 chunks and players: `autosave.saves_per_tick`. That is 80 a second, so 1000 changed
-  chunks take about 13 seconds. At most 32 writes run at once.
-- `/save hold` runs a pass of its own before the files count as ready, so a backup holds every change made
-  before the hold.
+- A tick copies at most 4 chunks: `autosave.saves_per_tick`. That is 80 a second, so 1000 changed chunks take
+  about 13 seconds. At most 32 writes run at once.
+- The copying ends with one closing tick: all players, and the chunks that changed since the pass copied them,
+  at most 64. If more changed, the pass copies those within the budget first, up to 8 times.
+- Generated chunks nobody touched are written between passes. 100 players far apart load tens of thousands of
+  them, which take about 17 minutes. Inside a pass they would delay the next one by that long, and a crash
+  loses nothing with them.
+- `/save hold` stops the writes of unloading chunks, waits for the ones in flight and runs a pass of its own
+  before the files count as ready, so a backup holds every change made before the hold and no file changes
+  under it. It ends by itself when 4096 chunks wait in memory to be written.
 
-Neither number comes from a measurement of tick time. They are a starting point to correct with one.
+None of these numbers comes from a measurement. They are a starting point to correct with one.
 
 ### Consequences
 
 - Good, because a crash loses about a minute of play at most, plus the length of the pass.
+- Good, because after a finished pass, players and chunks are stored as of one tick. An item that moved between
+  a player and a chest during the pass is in one of them.
 - Good, because slow or failing storage delays saves and never the tick.
-- Bad, because a pass is not one moment in time. A player and a chest are copied on different ticks, so a
-  crash in the middle of a pass can duplicate or lose an item that moved between them during it.
+- Bad, because that holds only once a pass ended. A crash can still duplicate or lose an item that moved
+  between a player and a chunk since the pass before, in these cases: it comes during a pass, when some of the
+  chunks are newer than the players; the chunk unloaded or the player left since, because both are then saved
+  on their own; or more than 64 chunks kept changing and the closing tick left that chunk out.
+- Bad, because an item a mob picks up is not covered: mobs are copied with their chunk, not in the closing tick.
+- Bad, because a crash can lose a mob that crossed into another chunk, if the chunk it left was written and the
+  one it is in was not yet. Within a pass that is a few ticks. If the first chunk unloads, it lasts until the
+  next pass.
+- Bad, because the closing tick costs more than the others: every player and up to 64 chunks at once.
+- Bad, because a hold keeps chunks with changes in memory, and a forgotten one means that nothing is saved. A
+  warning every 5 minutes says so.
 - Bad, because level data is captured in one tick. Structures are encoded in the background, but copying many
   large ones still costs that tick.
 - Bad, because BlazeDB only appends, so its file grows with every pass that writes. A chunk whose mobs stood

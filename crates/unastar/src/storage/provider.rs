@@ -44,9 +44,10 @@ pub struct ChunkColumn {
     /// Actors whose feet are in this chunk. Saving replaces the chunk's
     /// previous actor list.
     pub actors: Vec<StoredActor>,
-    /// Save only: unique IDs of actors this chunk listed earlier that no longer
-    /// exist anywhere (killed or despawned). Providers that store actor records
-    /// apart from the chunk delete these records.
+    /// Save only: unique IDs of actors this chunk listed earlier that were
+    /// killed or despawned. Providers that store actor records apart from the
+    /// chunk delete these records. An actor that only left the chunk is never
+    /// among them: another chunk's list names the same record.
     pub removed_actors: Vec<i64>,
 }
 

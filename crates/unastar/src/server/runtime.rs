@@ -279,6 +279,11 @@ impl UnastarServer {
             .world_mut()
             .insert_resource(crate::command::exec::PlayerLimit(connection_gate.clone()));
 
+        // Before any player can join and before the server is reported ready: a
+        // stop signal nobody listens for would end the process unsaved. Alive
+        // until the shutdown ends (see `StopSignals`).
+        let mut stop_signals = StopSignals::listen()?;
+
         // Spawn accept loop
         spawn_accept_loop(
             listener,
@@ -337,9 +342,6 @@ impl UnastarServer {
         let mut tps_start = std::time::Instant::now();
         let mut last_tps_log = std::time::Instant::now();
         let mut current_tps: f32 = 20.0;
-
-        // Alive until the shutdown ends (see `StopSignals`).
-        let mut stop_signals = StopSignals::listen()?;
 
         loop {
             tokio::select! {

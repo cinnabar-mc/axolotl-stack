@@ -21,6 +21,9 @@ pub struct StopSignals {
     interrupt: Signal,
     #[cfg(unix)]
     terminate: Signal,
+    /// The terminal closed. `None` when the server was started to outlive it.
+    #[cfg(unix)]
+    hangup: Option<Signal>,
     #[cfg(windows)]
     interrupt: CtrlC,
     #[cfg(windows)]
@@ -37,6 +40,11 @@ impl StopSignals {
         Ok(Self {
             interrupt: signal(SignalKind::interrupt())?,
             terminate: signal(SignalKind::terminate())?,
+            hangup: if hangup_is_ignored() {
+                None
+            } else {
+                Some(signal(SignalKind::hangup())?)
+            },
         })
     }
 
@@ -53,9 +61,17 @@ impl StopSignals {
     /// Waits for the next stop signal and names it.
     #[cfg(unix)]
     pub async fn recv(&mut self) -> &'static str {
+        let hangup = &mut self.hangup;
+        let hangup = async {
+            match hangup {
+                Some(hangup) => hangup.recv().await,
+                None => std::future::pending().await,
+            }
+        };
         tokio::select! {
             _ = self.interrupt.recv() => "ctrl-c",
             _ = self.terminate.recv() => "SIGTERM",
+            _ = hangup => "SIGHUP",
         }
     }
 
@@ -68,5 +84,38 @@ impl StopSignals {
             _ = self.close.recv() => "console close",
             _ = self.shutdown.recv() => "system shutdown",
         }
+    }
+}
+
+/// Whether the process was started with SIGHUP ignored, as `nohup` does:
+/// listening would undo that. Known on Linux only; elsewhere a closed terminal
+/// always stops the server.
+#[cfg(unix)]
+pub fn hangup_is_ignored() -> bool {
+    std::fs::read_to_string("/proc/self/status").is_ok_and(|status| ignores_hangup(&status))
+}
+
+/// Reads the mask of ignored signals (`SigIgn`, hexadecimal, signal 1 in the
+/// lowest bit) from the text of `/proc/<pid>/status`.
+#[cfg(any(unix, test))]
+fn ignores_hangup(status: &str) -> bool {
+    status
+        .lines()
+        .find_map(|line| line.strip_prefix("SigIgn:"))
+        .and_then(|mask| u64::from_str_radix(mask.trim(), 16).ok())
+        .is_some_and(|mask| mask & 1 != 0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ignores_hangup;
+
+    #[test]
+    fn nohup_is_seen_in_the_ignored_signals() {
+        let status = |mask| format!("SigBlk:\t0000000000000001\nSigIgn:\t{mask}\nSigCgt:\t1\n");
+        assert!(ignores_hangup(&status("0000000000001001")));
+        // SIGPIPE, which every Rust program ignores.
+        assert!(!ignores_hangup(&status("0000000000001000")));
+        assert!(!ignores_hangup(""));
     }
 }

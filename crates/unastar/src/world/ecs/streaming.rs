@@ -649,6 +649,12 @@ impl ColumnLoads {
         self.saves
     }
 
+    /// Whether no unloaded column is being written or waits, after a failed
+    /// write, to come back into the world.
+    pub fn unloads_settled(&self) -> bool {
+        self.saves == 0 && self.held.is_empty()
+    }
+
     /// Whether every load and save has finished and every loaded column was
     /// taken.
     pub fn is_idle(&self) -> bool {

@@ -8,11 +8,20 @@ file records how the pieces fit.
   are saved, so a copy never sees half of a tick's changes.
 - **Dirty flag.** Cleared with the copy; a failed write sets it again. Clearing it when the write ends would
   drop an edit made in between.
-- **`SaveInFlight`.** A component on the chunk entity. Unloading skips such a chunk, so there is one writer
-  per column and a failed write always finds its chunk. The existing unload path hands the column back
+- **`SaveInFlight`.** A component on the chunk entity and on the mobs copied with it. Unloading skips such a
+  chunk, and the chunk such a mob is in now, so there is one writer per record and a failed write always
+  finds its chunk. The existing unload path hands the column back
   instead, because its entity is already gone.
-- **Order.** Players and chunks, then level data (saved mobs need their unique ids for the scoreboard),
+- **Which actor records to delete.** `ActorIds` records the mobs that died or despawned, and only those are
+  deleted. Taking every listed mob that is not in the world for dead deletes the ones that were unloaded
+  with another chunk; remembering those instead would delete whatever the list of exceptions misses.
+- **Closing tick.** Players are copied only here, together with the chunks that changed during the pass.
+  Their writes queue behind the limit of 32.
+- **Generated chunks.** `ChunkFlags::UNTOUCHED` tells them from edited ones. They are written between
+  passes: only sorting them behind the edits would still make the next pass wait for all of them.
+- **Order.** Chunks, then players with the chunks changed meanwhile, then level data (saved mobs need their unique ids for the scoreboard),
   then `WorldProvider::checkpoint`. LevelDB needs none, and its `flush` compacts the whole database;
   BlazeDB must write its index, or a restart does not find the new columns.
-- **Hold.** `SaveState::Saving` until a pass that started after the hold ended without a failure, then
-  `SaveState::Held`.
+- **Hold.** `SaveState::Saving` until the unload writes in flight ended and a pass that started after them
+  ended without a failure, then `SaveState::Held`. `UnloadWritesPaused` stops new unload writes until the
+  resume.

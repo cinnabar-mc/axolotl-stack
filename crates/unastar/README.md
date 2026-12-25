@@ -1396,18 +1396,25 @@ warning, or an error from 64 held chunks.
 
 While the server runs, an autosave pass (`src/server/autosave.rs`) starts every
 `autosave.interval_seconds` (60 by default, 0 turns it off; both settings are
-unastar's own, not BDS's). It writes every player, every loaded chunk with
-something to write, then the level data. A tick copies at most
-`autosave.saves_per_tick` chunks and players (4), and the writes run in the
-background, so slow storage delays the save and not the game. A crash or a kill
-loses what changed since the last pass. A write that fails stays in memory and
+unastar's own, not BDS's). It writes the loaded chunks that changed, then the
+ones with mobs, `autosave.saves_per_tick` (4) per tick. One last tick copies
+every player together with up to 64 chunks that changed meanwhile, so an item
+that moved between a player and a chest is stored once. Then follows the level
+data. The writes run in the background, so slow storage delays the save and not
+the game. Generated chunks nobody touched are written between the passes. A
+crash or a kill loses what changed since the last pass; what a crash can still
+tear apart is listed in [decision 0073](../../docs/decisions/0073-autosave-in-budgeted-passes.md). A write that fails stays in memory and
 is retried on the next pass; each cause is logged once until a pass succeeds.
 `/save hold` first writes what changed, `/save query` lists the files once that
-is done, and nothing is autosaved until `/save resume`. Chunks that unload and
-players who leave during a hold are still written.
+is done, and nothing writes to them until `/save resume`. Until then chunks with
+changes don't unload; players who leave are saved, to their own database. A
+warning every 5 minutes reminds of a hold, and it ends by itself, with an error
+in the log, once 4096 chunks wait in memory to be written: a copy of the files
+that is still running may then be damaged.
 
-Shutdown (`/stop`, Ctrl+C, SIGTERM on Unix; Ctrl+Break, closing the console and
-system shutdown on Windows) saves every player, then every chunk with something
+Shutdown (`/stop`, Ctrl+C; SIGTERM and SIGHUP on Unix, the latter unless the
+server runs under `nohup`; Ctrl+Break, closing the console and system shutdown
+on Windows) saves every player, then every chunk with something
 to write, then closes the world and player databases so queued writes reach
 disk. Windows ends the process a few seconds after the console closes or the
 system shuts down, so stop a large world with `/stop`. If any player or chunk
