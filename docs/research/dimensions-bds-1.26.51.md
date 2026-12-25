@@ -119,7 +119,8 @@ hangs on the answer is the player itself, and the two packets do different thing
 - **(e) The old position in every input**: BDS puts the player at the target all the same and corrects the client once.
 - **(f) An acknowledgement without a travel**: nothing, no answer; the player goes on as before.
 - **(g) A loading screen start without a travel: disconnected** within two ticks, `Disconnect` with the reason `UnexpectedPacket` and no
-  message.
+  message. The same happens after a `ChangeDimension` **without** a loading screen id (a respawn after a death in another dimension, Q10)
+  when the client reports a screen for it, without an id: the player is gone a tick later. So the id is the server's permission.
 - **`SubChunkRequest`** naming the old dimension, another one or an unknown one (7): `WrongDimension` for the entry, no more. A column
   the player was not sent: `LevelChunkDoesntExist`.
 
@@ -250,12 +251,33 @@ On a stone floor in open air, the same in each dimension:
 The dispenser's own packets (`LevelEvent` 2000, `block.click`) are the same; the `fizz` comes between them. Ice from a dispenser drops
 as an item everywhere. Open: buckets, cauldrons and ice used or broken by a player.
 
-## Q10: a death in the Nether (part)
+## Q10: death and respawn (`deaths`)
 
-Seen in `travel`: a player with a spawn point in the Overworld suffocates in the Nether. `DeathInfo`; `Respawn` (searching,
-the place of death); the client's `Respawn` (ready) and `PlayerAction` `Respawn`; then `ChangeDimension` with `respawn`
-**false**, **no** loading screen id and the spawn block's corner (10, -60, 10) as its position; one tick later `Respawn`
-(searching, that corner) and `Respawn` (ready, (10.5, -58.38, 10.5)) together; `SetHealth` 20 a tick after those. Two runs.
+`/kill` in the Nether and the End, `keepInventory` on; the client answers each `Respawn` (searching) with `Respawn` (ready) and
+`PlayerAction` `Respawn`. Fixture: `crates/unastar/src/dimension/travel/testdata/bds-deaths.jsonl`.
+
+| Tick | Packets |
+|---|---|
+| T | `ActorEvent` death, `DeathInfo`, `Text` with the death message |
+| T+1 | `Respawn` searching, the place of death |
+| | *client*: `Respawn` ready, `PlayerAction` `Respawn` |
+| T+2 | (spawn point gone: `SetSpawnPosition`, see below) `ChangeDimension`, `PlayerAction` `ChangeDimensionAck` |
+| T+3 | `Respawn` searching with the same position, `Respawn` ready with the real place (eyes) |
+| T+4 | `ActorEvent` spawn alive, `SetHealth` 20 (spawn point gone: `Text`) |
+
+- **`ChangeDimension` has `respawn` false and no loading screen id**: a client that reports a screen for it is disconnected (Q3). Its
+  position is (0, 32767, 0) without a spawn point, else the spawn point's block corner.
+- `doImmediateRespawn` changes none of this: the server sends the same and the client answers sooner.
+
+| Spawn point | Where the player comes back |
+|---|---|
+| none, died in the Nether or the End | near the world spawn, on a block's middle |
+| a bed in the Overworld | where it stood when it clicked the bed: `ChangeDimension` (0, -60, 0), then (0.5, -60, 0.5) |
+| an anchor with 2 or 1 charges | in the Nether where it stood when it clicked the anchor, **without `ChangeDimension`**; an `UpdateBlock` takes one charge a tick later |
+| an anchor with 0 charges, or broken | near the world spawn. `SetSpawnPosition` (player respawn) with dimension 3 and every coordinate -2147483648 clears the spawn point, and a message `tile.respawn_anchor.notValid` follows. An earlier bed does not come back |
+
+`SetSpawnPosition` when an anchor is clicked: dimension 1, the player's block (8, 71, 6), the anchor's block (8, 71, 8). A player's
+saved record names dimensions in `DimensionId`, `SpawnDimension` (3 without a spawn point) and `DeathDimension`.
 
 ## Q17: the Nether of a flat world
 
