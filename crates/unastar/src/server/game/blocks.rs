@@ -76,12 +76,12 @@ pub fn apply_block_actions(world: &mut World) {
         }
         match action {
             BlockAction::AuthInputActions(block_actions) => {
-                if process_auth_input_block_actions(world, entity, &block_actions, true) {
+                if process_auth_input_block_actions(world, entity, &block_actions) {
                     breaking.push(entity);
                 }
             }
             BlockAction::HeldInputActions(block_actions) => {
-                process_auth_input_block_actions(world, entity, &block_actions, false);
+                apply_input_block_actions(world, entity, &block_actions, false);
             }
             BlockAction::BlockClick(use_item) => {
                 handle_block_click(world, entity, &use_item);
@@ -97,9 +97,18 @@ pub fn apply_block_actions(world: &mut World) {
 
 /// One PlayerAuthInput's block actions, then one input of progress for the
 /// player's break (survival breaking as BDS 1.26.51 does it; see
-/// [`advance_breaking`]). One that is not `played` (`movement::InputPace`) adds no
-/// progress, so what it predicts is refused. Whether that input completed the break.
+/// [`advance_breaking`]). Whether that input completed the break.
 fn process_auth_input_block_actions(
+    world: &mut World,
+    player_entity: Entity,
+    block_actions: &[jolyne::valentine::PlayerBlockActionData],
+) -> bool {
+    apply_input_block_actions(world, player_entity, block_actions, true)
+}
+
+/// [`process_auth_input_block_actions`] of an input that may not be `played`
+/// (`movement::InputPace`): that one adds no progress, so what it predicts is refused.
+fn apply_input_block_actions(
     world: &mut World,
     player_entity: Entity,
     block_actions: &[jolyne::valentine::PlayerBlockActionData],
