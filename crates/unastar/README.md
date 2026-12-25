@@ -150,9 +150,16 @@ can take them (`movement::authority::follow`). A client gains nothing by
 repeating a false one: `a_dishonest_swimmer_gains_nothing_by_repeating` and its
 neighbours in `unastar-rules` try 400 inputs each. The cases:
 - a swimmer holding the jump key;
-- a swimmer in the water at the surface that rises at a speed between those
-  BDS runs show holding there (0.096 a tick) and stopping (0.109), looks
-  elsewhere than 20 to 75 degrees up, or goes under again.
+- a swimmer that has come up to the surface, until it stops swimming there, and
+  again once its eyes are under: BDS goes by the look two inputs earlier, which
+  the simulation does not know.
+
+Whatever the blocks around it, the copy's position and velocity stay numbers: a
+tick that works out anything else is a bug, logged as an error, and the copy
+keeps its last ones (`movement::step`, `Changes::not_finite`). A player's saved
+record never holds a number that is not finite either, and one that does (saved
+by an older server) loads with a new player's number there, or without a
+position, which puts the player at the spawn point (`PlayerData::mend`).
 
 A situation leaves the trusted list only with a BDS run of the sweep client that
 covers it without corrections. The movement replays in `entity/player_life/tests/` assert

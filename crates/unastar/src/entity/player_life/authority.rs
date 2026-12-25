@@ -585,6 +585,14 @@ impl PlayerMotion {
     }
 
     fn place(&mut self, eye: DVec3) {
+        // As the copy keeps it: a large `f64` is no `f32`.
+        if !eye.as_vec3().is_finite() {
+            tracing::error!(
+                ?eye,
+                "A player was put at no place; its copy stays where it is"
+            );
+            return;
+        }
         self.body.feet = feet_of(eye);
         self.body.velocity = [0.0; 3];
         self.body.on_ground = true;
@@ -598,7 +606,12 @@ impl PlayerMotion {
 
     /// The server pushed the player (a knockback).
     pub fn pushed(&mut self, velocity: DVec3) {
-        self.push = Some([velocity.x as f32, velocity.y as f32, velocity.z as f32]);
+        let push = velocity.as_vec3();
+        if !push.is_finite() {
+            tracing::error!(?velocity, "A push that is not finite is ignored");
+            return;
+        }
+        self.push = Some(push.to_array());
     }
 
     /// One input, in `situation`. `None` when the input is trusted but
@@ -789,7 +802,18 @@ impl PlayerMotion {
             rise: input.pos_delta.y,
             swimming: !has(Flag::Stopswimming) && (self.body.swimming || has(Flag::Startswimming)),
         };
+        let before = self.body;
         let changes = authority::follow(&mut self.body, &controls, &reported, terrain);
+        if changes.not_finite {
+            tracing::error!(
+                tick = input.client_tick.inputtick,
+                ?before,
+                ?controls,
+                body = ?self.body,
+                "The movement simulation gave no finite position or velocity; \
+                 the player's copy keeps its last one"
+            );
+        }
         let moved = self.body.feet[0] != start[0] || self.body.feet[2] != start[2];
         let height = self.body.pose().height();
         let free = |feet| !authority::inside_blocks(terrain, feet, height);

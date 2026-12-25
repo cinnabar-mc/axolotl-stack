@@ -830,6 +830,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a chunk that is not loaded gives no light: light that came from it or through it goes when it unloads: `world.lighting`
 - a craft doLimitedCrafting refuses answers status 3 (action request not allowed); BDS's status is not measured: `crafting.recipe_book`
 - a monster needs a brightness below 8 and no block light at its feet (confirmed on the 26.30 game build, not re-checked on 1.26.51): `mobs.natural_spawning`
+- a player that lands beside a bed and steps up onto it in the same input bounces as if it met the bed at the start of that input's fall (three quarters of the fall's speed, with the whole input's gravity): what BDS does there is not measured: `player.movement`
 - a player whose body two stacked blocks are set into (a door that closes, blocks that land on it), the lower one within 0.6 of its feet and the other above, is simulated as low as a swimmer while they are there, also with room to jump, so one that jumps standing is corrected; the server's crawl test says such a player does not crawl: `player.movement`
 - a recipe taken with /recipe returns when the main inventory gets more of its item, not while the item is only held or moves between the slots, the cursor, the crafting grid, the armour and the off hand; the chest recipe also returns when a tenth slot fills again or any item arrives while ten are full: `crafting.recipe_book`
 - a sleeping player is hit as the 0.2-block box its viewers are sent, lying on the mattress: `world.explosions`

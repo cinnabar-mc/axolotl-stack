@@ -61,6 +61,10 @@ pub fn process_plugin_actions(
             } => {
                 if let Ok((mut player_pos, rot, rid, session, _)) = players.get_mut(entity) {
                     let new_pos = DVec3::new(pos.0, pos.1, pos.2);
+                    if !new_pos.as_vec3().is_finite() {
+                        warn!(entity=?entity, to=?new_pos, "Plugin teleport to no place ignored");
+                        continue;
+                    }
                     player_pos.0 = new_pos;
                     if let Ok(mut motion) = motions.get_mut(entity) {
                         motion.teleported(new_pos);

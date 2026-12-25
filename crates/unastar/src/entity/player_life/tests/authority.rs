@@ -432,6 +432,27 @@ fn a_trusted_velocity_is_bounded() {
     assert_eq!(velocity, [0.0, 4.0, -4.0]);
 }
 
+/// A teleport or a push that is no number leaves the copy as it was.
+#[test]
+fn a_place_or_push_that_is_no_number_is_ignored() {
+    let mut motion = PlayerMotion::spawned(DVec3::new(0.5, 65.62, 0.5));
+    let good = motion.clone();
+    for broken in [
+        DVec3::NAN,
+        DVec3::new(0.5, f64::INFINITY, 0.5),
+        DVec3::new(f64::NAN, 65.62, 0.5),
+        DVec3::new(0.5, 1.0e300, 0.5),
+    ] {
+        motion.pushed(broken);
+        assert_eq!(motion, good, "pushed {broken}");
+    }
+    motion.placed(DVec3::NAN);
+    assert_eq!(motion.body, good.body);
+    motion.teleported(DVec3::NAN);
+    assert!(motion.body.is_finite());
+    assert_eq!(motion.body.feet, good.body.feet);
+}
+
 /// A client cannot make itself trusted by claiming flight: in a game mode
 /// that cannot fly its `StartFlying` is ignored, and hovering 5 blocks up
 /// is corrected like any other position out of reach.

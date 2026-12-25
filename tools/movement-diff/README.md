@@ -312,5 +312,7 @@ reports exactly BDS's positions, and fails on any correction. Movement the simul
 far wrong, or whose rule it does not follow yet, is marked `Changes::unconfirmed`, with the range of
 heights and velocities the rules in question allow: the server's copy follows its client inside it.
 Every such range needs a test with a client that lies for 400 inputs
-(`crates/unastar-rules/src/movement/tests.rs`). `only_a_swim_after_a_breach_is_unconfirmed` keeps that
-to the scenario that needs it.
+(`crates/unastar-rules/src/movement/tests.rs`). `only_swimmers_at_the_surface_are_unconfirmed` keeps that
+to the scenarios that need it. `a_player_moving_as_bds_measured_is_corrected_only_where_listed` does the
+same for the measured scenarios, also those the simulation is known to get wrong, and names the ones it
+still corrects by the rule that is missing.

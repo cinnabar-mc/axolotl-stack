@@ -135,7 +135,7 @@ The server SHALL take a client's state without judging it where the simulation d
 - **THEN** the input is judged, not trusted
 
 #### Scenario: A swimmer's height the simulation is not sure of
-- **WHEN** a player swims with the jump key held, or at the surface goes under again, looks down or rises at a speed between those that hold there and stop
+- **WHEN** a player swims with the jump key held, or at the surface, whatever its speed and however it turns its look, or goes under again after its swim stopped there
 - **THEN** the copy follows the height and vertical velocity it reports as far as the rules in question can take them, and judges the input as any other
 - **AND** a knockback it refuses is corrected
 
@@ -155,6 +155,7 @@ The server SHALL take a client's state without judging it where the simulation d
 #### Scenario: Movement BDS made itself
 - **WHEN** a client reports, input by input, the positions of any committed BDS trace of the movement corpus
 - **THEN** no correction is sent
+- **AND** of the measured traces only the players of those listed by the rule still missing are corrected, none of them for turning its look while it surfaces
 
 #### Scenario: The movement attribute under effects
 - **WHEN** a player sprints under slowness II
@@ -180,7 +181,24 @@ The server SHALL take a client's state without judging it where the simulation d
 - **WHEN** a client starts sprinting during trusted inputs and keeps sprinting after they end
 - **THEN** the copy follows it exactly, at sprint speed, without a correction
 
-Evidence: crates/unastar/src/entity/player_life/authority.rs (`MotionTable`, `Trust`, `Situation`, `PlayerMotion::input`), crates/unastar/src/server/game/movement.rs (`MAX_AUTH_INPUT_MOVE_DELTA_PER_TICK`, `situation_of`, test `moves_within_the_delta_are_accepted_and_larger_ones_rejected`), crates/unastar/src/entity/player_life/tests/authority.rs (`flight_is_trusted_within_64_blocks`, `a_trusted_velocity_is_bounded`, `a_survival_client_cannot_fly`, `situations_the_simulation_does_not_cover_are_trusted`, `a_slower_client_is_taken`, `a_knockback_must_be_followed`, `near_trusts_do_not_reach_far`, `a_riptide_spin_is_trusted_for_twenty_inputs`, `a_sprint_goes_on_after_trusted_inputs`, `waterlogged_blocks_are_water_and_falling_water_is_trusted`), crates/unastar/src/server/game/attributes.rs (`effect_modifiers_are_listed_as_bds_sends_them`), crates/unastar-rules/src/movement/authority.rs (`follow`), crates/unastar-rules/src/movement/tests.rs (`a_dishonest_swimmer_gains_nothing_by_repeating`, `a_dishonest_rider_gains_nothing_by_repeating`, `a_swimmer_cannot_refuse_a_knockback`), crates/bds-sweep/tests/movement_diff.rs (`unastar_moves_like_bds_in_every_scenario`, `a_player_moving_as_bds_did_is_never_corrected`), crates/unastar/src/entity/player_life/tests/movement.rs (`assert_corrections_like_bds`), [docs/parity/systems.toml](../../../docs/parity/systems.toml) (`player.movement`)
+Evidence: crates/unastar/src/entity/player_life/authority.rs (`MotionTable`, `Trust`, `Situation`, `PlayerMotion::input`), crates/unastar/src/server/game/movement.rs (`MAX_AUTH_INPUT_MOVE_DELTA_PER_TICK`, `situation_of`, test `moves_within_the_delta_are_accepted_and_larger_ones_rejected`), crates/unastar/src/entity/player_life/tests/authority.rs (`flight_is_trusted_within_64_blocks`, `a_trusted_velocity_is_bounded`, `a_survival_client_cannot_fly`, `situations_the_simulation_does_not_cover_are_trusted`, `a_slower_client_is_taken`, `a_knockback_must_be_followed`, `near_trusts_do_not_reach_far`, `a_riptide_spin_is_trusted_for_twenty_inputs`, `a_sprint_goes_on_after_trusted_inputs`, `waterlogged_blocks_are_water_and_falling_water_is_trusted`), crates/unastar/src/server/game/attributes.rs (`effect_modifiers_are_listed_as_bds_sends_them`), crates/unastar-rules/src/movement/authority.rs (`follow`), crates/unastar-rules/src/movement/tests.rs (`a_dishonest_swimmer_gains_nothing_by_repeating`, `a_dishonest_rider_gains_nothing_by_repeating`, `a_swimmer_cannot_refuse_a_knockback`), crates/bds-sweep/tests/movement_diff.rs (`unastar_moves_like_bds_in_every_scenario`, `a_player_moving_as_bds_did_is_never_corrected`, `a_player_moving_as_bds_measured_is_corrected_only_where_listed`), crates/unastar/src/entity/player_life/tests/movement.rs (`assert_corrections_like_bds`), [docs/parity/systems.toml](../../../docs/parity/systems.toml) (`player.movement`)
+
+### Requirement: The copy's position and velocity are always numbers
+Whatever the blocks around a player and whatever it sends, the server's copy SHALL have a finite position and velocity after every simulated input. Where the simulation works out one that is not, the copy MUST keep its last good one and the server MUST log an error; a teleport or push that is not finite is ignored.
+
+#### Scenario: Landing and stepping up onto a bed
+- **WHEN** a player lands beside a bed and steps up onto it in the same input
+- **THEN** its copy stands on the bed at a finite velocity
+
+#### Scenario: Any block and any key
+- **WHEN** a player at any speed presses anything for 25 inputs among blocks that bounce, slow, lift or push it
+- **THEN** the simulation never works out a number that is not finite
+
+#### Scenario: A rule that fails
+- **WHEN** the simulation works out an infinite velocity
+- **THEN** the copy keeps the position and velocity it had, and the input reports the failure
+
+Evidence: crates/unastar-rules/src/movement/mod.rs (`step`, `Changes::not_finite`), crates/unastar-rules/src/movement/tests.rs (`landing_and_stepping_up_onto_a_bed_moves_a_body_to_a_real_place`, `no_block_moves_a_body_to_no_number`, `a_step_that_works_out_no_number_keeps_the_last_good_one`), crates/unastar/src/entity/player_life/authority.rs (`PlayerMotion::input`, `PlayerMotion::pushed`)
 
 ### Requirement: Block interaction requires reach and a building game mode
 Every block break action, click and placement SHALL pass `can_interact`: the player has a game mode that can break blocks (survival or creative), a finite server-tracked position, the target is inside the world height in a loaded chunk, and the nearest point of the target block is within 5 blocks of that position (6 in creative). A failed check MUST change nothing and send an `UpdateBlock` with the server's block; a failed click also resends the neighbour and the inventory.

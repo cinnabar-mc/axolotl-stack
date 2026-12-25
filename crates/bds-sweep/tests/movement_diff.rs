@@ -271,6 +271,130 @@ fn unastar_moves_like_bds_in_the_measured_scenarios() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+/// The measured scenarios whose player, moving as BDS moved it, the server
+/// still corrects, by the rule that is missing.
+const MEASURED_CORRECTIONS: &[(&str, &[&str])] = &[
+    (
+        "the scenario gives the simulation the sprint key alone, or never; the server reads the `Sprinting` flag its client sends too",
+        &[
+            "diagonal_key_only_a_norm",
+            "diagonal_key_only_b_analog_raw_full",
+            "diagonal_key_only_b_raw_full",
+            "diagonal_key_only_c_full",
+            "diagonal_key_only_full_no_analog",
+            "diagonal_key_only_no_analog",
+            "share_start_key_only_all_0",
+            "share_start_key_only_all_1",
+            "share_start_key_only_analog_0",
+            "share_start_key_only_analog_1",
+            "share_start_key_only_move_1",
+            "share_start_key_only_move_no_analog_0",
+            "share_start_key_only_move_no_analog_1",
+            "share_start_key_only_raw_1",
+            "share_start_key_only_slant",
+            "sprint_by_sprinting",
+            "sprint_never_claimed",
+        ],
+    ),
+    (
+        "BDS moves a player by the analog move vector or the direction keys, the server by the move vector",
+        &[
+            "key_left_no_analog",
+            "key_up_down_no_analog",
+            "key_up_left_no_vector",
+            "key_up_no_vector",
+            "move_diagonal_no_analog_slant",
+            "share_keep_analog_0",
+            "share_keep_analog_1",
+            "share_keep_move_1",
+            "share_keep_move_no_analog_0",
+            "share_keep_move_no_analog_1",
+            "share_start_claimed_analog_0",
+            "share_start_claimed_analog_1",
+            "share_start_claimed_move_1",
+            "share_start_claimed_move_no_analog_0",
+            "share_start_claimed_move_no_analog_1",
+            "vector_analog_sideways",
+            "vector_only_analog",
+            "vector_only_analog_claimed",
+        ],
+    ),
+    (
+        "the sneak key does not end a swim",
+        &[
+            "swim_sneak_p0",
+            "swim_sneak_p45",
+            "swim_sneak_p75",
+            "swim_sneak_pm45",
+            "swim_sneak_pm75",
+        ],
+    ),
+    (
+        "slime under water still bounces",
+        &[
+            "column_launch_deep",
+            "column_launch_top",
+            "fall_slime_under_water_2",
+        ],
+    ),
+    (
+        "a sign or an open fence gate stops a current's pull towards the water under it",
+        &[
+            "current_drop_gate",
+            "current_drop_gate_last",
+            "current_drop_sign",
+            "current_drop_sign_last",
+        ],
+    ),
+    (
+        "a crawling player moves 0.0648 a tick and stands up by a rule of its own (this replay judges it; the server trusts a crawl space)",
+        &[
+            "crawl_exit_slow",
+            "crawl_jump",
+            "crawl_sprint_out",
+            "crawl_under_slab",
+            "crawl_walk_out",
+            "tunnel_swim_keys_let_go",
+        ],
+    ),
+];
+
+/// No player who moves as BDS moved it is corrected in the measured scenarios
+/// either, those in [`MEASURED_GAPS`] included, but for the ones listed.
+#[test]
+fn a_player_moving_as_bds_measured_is_corrected_only_where_listed() {
+    let corpus = Corpus::parse(include_str!(
+        "../../../tools/movement-diff/corpus-measure.json"
+    ))
+    .unwrap();
+    let bds: Traces = serde_json::from_str(include_str!(
+        "../testdata/bds-1.26.51-movement-measure.json"
+    ))
+    .unwrap();
+    let listed: Vec<&str> = MEASURED_CORRECTIONS
+        .iter()
+        .flat_map(|(_, names)| *names)
+        .copied()
+        .collect();
+    let mut failures = Vec::new();
+    for scenario in &corpus.scenarios {
+        let name = scenario.name.as_str();
+        let corrected = [false, true]
+            .iter()
+            .find_map(|teleported| first_correction(scenario, &bds.scenarios[name], *teleported));
+        match (corrected, listed.contains(&name)) {
+            (Some((tick, apart)), false) => {
+                failures.push(format!(
+                    "{name}: corrected at tick {tick}, {apart} blocks apart"
+                ));
+            }
+            (None, true) => failures.push(format!("{name}: not corrected now; remove it")),
+            _ => {}
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
 /// A client that moves exactly as BDS's trace of `scenario`, judged against
 /// the server's copy as the server judges its inputs: the first input the
 /// server would correct, with how far apart the two are. `teleported` starts
@@ -306,7 +430,8 @@ fn first_correction(
         let start = copy;
         // What the client reports beside its position: the velocity BDS
         // corrected it to where a correction shows it, else the copy's with
-        // the two moves' difference; and the swim of the simulation.
+        // the two moves' difference; and whether it swims, as BDS's poses show
+        // it, else as the simulation does.
         let mut own = copy;
         step(&mut own, &input.controls, &world);
         let velocity = theirs.velocity.map_or_else(
@@ -324,7 +449,11 @@ fn first_correction(
         let reported = Reported {
             height: claim[1],
             rise: velocity[1],
-            swimming: own.swimming,
+            swimming: trace
+                .poses
+                .range(..=theirs.tick)
+                .next_back()
+                .map_or(own.swimming, |(_, pose)| pose.swimming),
         };
         authority::follow(&mut copy, &input.controls, &reported, &world);
         let apart = [0, 1, 2].map(|axis| claim[axis] - copy.feet[axis]);
@@ -341,11 +470,11 @@ fn first_correction(
     None
 }
 
-/// The simulation leaves a height unconfirmed (so not judged) only in the
-/// scenario of a swimmer that breaks the surface and falls back in until its
-/// eyes are under: every other movement a trace shows is judged.
+/// The simulation leaves a height unconfirmed (so not judged by it alone) only
+/// for a swimmer that has come up to the surface: every other movement a trace
+/// of the corpus shows is judged.
 #[test]
-fn only_a_swim_after_a_breach_is_unconfirmed() {
+fn only_swimmers_at_the_surface_are_unconfirmed() {
     let corpus = Corpus::parse(include_str!("../../../tools/movement-diff/corpus.json")).unwrap();
     let mut found = Vec::new();
     for scenario in &corpus.scenarios {
@@ -361,13 +490,22 @@ fn only_a_swim_after_a_breach_is_unconfirmed() {
                 body.gliding = true;
             }
             let changes = step(&mut body, &input.controls, &world);
-            unconfirmed |= changes.unconfirmed.is_some();
+            if changes.unconfirmed.is_some() {
+                assert!(body.surfaced, "{} input {tick}", scenario.name);
+                unconfirmed = true;
+            }
         }
         if unconfirmed {
             found.push(scenario.name.as_str());
         }
     }
-    assert_eq!(found, ["surface_swim_d2_p70_l20"]);
+    assert!(found.contains(&"surface_swim_d2_p70_l20"), "{found:?}");
+    assert!(
+        found
+            .iter()
+            .all(|name| name.starts_with("surface_swim_") || *name == "water_sprint_swim"),
+        "{found:?}"
+    );
 }
 
 /// The server never corrects a player who moves as BDS moved it, in any

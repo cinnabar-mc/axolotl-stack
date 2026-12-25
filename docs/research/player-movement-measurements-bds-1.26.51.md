@@ -56,12 +56,10 @@ sprint's start with the sprinting flag and the movement attribute at 0.13. A ref
 started does not need the flag any more: `key_up_no_vector` sends it on its first input only and sprints to the end.
 Only a double tap starts without it.
 
-**Ours differs:** a sprint starts and lasts only from 0.8 forward, so a client whose diagonal is normalised to
-0.7071 is simulated walking (0.2159 a tick) from the first diagonal input. The 0.8 came from our own scripted
-client, which claimed a sprint only from there on; `random_14` and `random_a30`, which it was fitted on, have half
-a forward vector. Ours also starts a sprint from the held key alone; the server
-reads `move_vector`, and judges a sprint by the held key or `StartSprinting` where BDS goes by `Sprinting`, which the
-server takes only for an input it trusts.
+**Ours:** a sprint starts and lasts from a diagonal's forward (0.7071) on, as on BDS. It used to need 0.8, which
+came from our own scripted client: it claimed a sprint only from there on, and `random_14` and `random_a30`, which
+the rule was fitted on, have half a forward vector. **Ours differs** in what starts one: the server takes `Sprinting`,
+the held key or `StartSprinting`, each alone, where BDS goes by `Sprinting`; and it reads `move_vector`.
 
 **What the game client sends is not proven.** No capture in this repository has a real client's
 `PlayerAuthInput` with two keys held. All 15,736 committed ones come from scripted clients and none has both
