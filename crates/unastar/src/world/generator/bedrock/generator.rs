@@ -15,6 +15,7 @@ use crate::world::chunk::{Chunk, MIN_Y};
 use crate::world::generator::biome_source;
 use crate::world::generator::pipeline::ChunkCache;
 use crate::world::generator::proto::{DenseBlocks, QUARTS_Y, WORLD_HEIGHT};
+use crate::world::generator::structures::JavaStructures;
 use crate::world::generator::{
     DecorationRegion, Generator, JavaDimension, JavaGenerator, NativeBiome, ProtoChunk,
     QuartBiomes, SpawnPoint, WorldGenRegion,
@@ -25,6 +26,7 @@ use unastar_noise::overworld_biome_source::find_bedrock;
 
 mod known;
 mod locate;
+mod structures;
 
 /// BDS-data-driven surfaces/carvers/features over the shared noise terrain.
 pub struct BedrockGenerator {
@@ -37,17 +39,26 @@ pub struct BedrockGenerator {
     surface_heights: ChunkCache<[i32; 256]>,
     /// The structures that start in a chunk (`known`): a start reaches into many.
     starts: ChunkCache<Vec<known::Start>>,
+    /// The structures BDS builds in code, from version 3 on.
+    built_in_code: Option<JavaStructures>,
 }
 
 impl BedrockGenerator {
     pub fn new(seed: i64) -> Self {
-        Self::with_level_seed(seed, super::level_seed(seed))
+        Self {
+            built_in_code: Some(Self::built_in_code()),
+            ..Self::with_level_seed(seed, super::level_seed(seed))
+        }
     }
 
     /// The generator as `version` of it was (`world::made_by`).
     pub fn of_version(seed: i64, version: u32) -> Self {
         match version {
             1 => Self::with_level_seed(seed, super::mixed_level_seed(seed)),
+            2 => Self {
+                built_in_code: None,
+                ..Self::new(seed)
+            },
             _ => Self::new(seed),
         }
     }
@@ -60,6 +71,7 @@ impl BedrockGenerator {
             noise_heights: ChunkCache::new(128),
             surface_heights: ChunkCache::new(128),
             starts: ChunkCache::new(512),
+            built_in_code: None,
         }
     }
 
@@ -263,6 +275,7 @@ impl Generator for BedrockGenerator {
             }
         }
         let mut world = RegionWorld::new(region);
+        self.place_built_in_code(&mut world, origin);
         self.decorator.structures(
             &mut world,
             origin.x,
@@ -296,6 +309,10 @@ impl Generator for BedrockGenerator {
     }
 
     fn structures_in(&self, pos: ChunkPos) -> Vec<KnownStructure> {
-        self.known_structures(pos)
+        let mut known = self.known_structures(pos);
+        if let Some(structures) = &self.built_in_code {
+            known.extend(structures.known_in(self.core.seed, self, pos));
+        }
+        known
     }
 }

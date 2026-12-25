@@ -38,8 +38,9 @@ use crate::storage::level::records::{GENERATORS_KEY, RecordError};
 use crate::storage::level::{LevelFiles, LevelRecordStore};
 
 /// Goes up when the output of the Bedrock-style generators changes on purpose. 2:
-/// BDS's random starts from the low half of the world seed, not from both.
-pub const BEDROCK_VERSION: u32 = 2;
+/// BDS's random starts from the low half of the world seed, not from both. 3: the
+/// Overworld has the structures BDS builds in code.
+pub const BEDROCK_VERSION: u32 = 3;
 /// The same for the Java-style ones.
 pub const JAVA_VERSION: u32 = 1;
 const FLAT_VERSION: u32 = 1;

@@ -4,6 +4,7 @@ docs/research/verification-backlog.md), on plain BDS with natural worlds:
 
     code_structures.py ask --seed 12345                 # `/locate` for every kind from many points, 2 minutes
     code_structures.py save RUN --nth 0                 # the chunks around one place of each kind in RUN, nobody online
+    code_structures.py save RUN --every village         # smaller squares around all places of one kind in RUN
     code_structures.py people RUN --nth 0               # the same for the kinds with mobs, with a player beside each
     code_structures.py table RUN [RUN ...]              # the answers of `ask` as a fixture
 
@@ -103,8 +104,13 @@ def ask(args: argparse.Namespace) -> None:
 def save(args: argparse.Namespace) -> None:
     people = args.action == 'people'
     known = json.loads((args.run / 'answers.json').read_text(encoding='utf-8'))
-    sites = choose(known['rows'], args.nth, args.only or (WITH_MOBS if people else ''))
-    with dimensions.Session(f'{args.action}-{known["seed"]}-{args.nth}', None, snapshot=True, level_type='DEFAULT', level_seed=known['seed']) as s:
+    if every := getattr(args, 'every', ''):
+        places = sorted({(x, z) for kind, _, _, x, z in known['rows'] if kind == every and x is not None}, key=lambda at: math.hypot(*at))
+        sites = {f'{every} {n}': at for n, at in enumerate(places)}
+    else:
+        sites = choose(known['rows'], args.nth, args.only or (WITH_MOBS if people else ''))
+    radius = lambda kind: getattr(args, 'radius', None) or RADIUS[kind.split()[0]]  # noqa: E731
+    with dimensions.Session(f'{args.action}-{known["seed"]}-{every or args.nth}', None, snapshot=True, level_type='DEFAULT', level_seed=known['seed']) as s:
         # Natural spawning stays on where mobs are asked for: whether it brings those of structures is part of the question.
         s.cmd(*dimensions.QUIET[int(people):], 'gamerule dofiretick false', 'gamerule dodaylightcycle false', 'gamerule doweathercycle false', 'time set noon')
         time.sleep(5)
@@ -118,7 +124,7 @@ def save(args: argparse.Namespace) -> None:
                 time.sleep(10)
                 print(kind, flush=True)
         else:
-            overworld.generate(s, [overworld.around(x, z, RADIUS[kind.split()[0]]) for kind, (x, z) in sites.items()])
+            overworld.generate(s, [overworld.around(x, z, radius(kind)) for kind, (x, z) in sites.items()])
         time.sleep(10)
 
 
@@ -151,6 +157,9 @@ def main() -> int:
         p.add_argument('run', type=Path)
         p.add_argument('--nth', type=int, default=0)
         p.add_argument('--only', default='', help='a regular expression for the kinds')
+        if name == 'save':
+            p.add_argument('--every', default='', help='all places of this kind')
+            p.add_argument('--radius', type=int, help='chunks around each place')
         p.set_defaults(do=save)
     p = sub.add_parser('table')
     p.add_argument('runs', type=Path, nargs='+')

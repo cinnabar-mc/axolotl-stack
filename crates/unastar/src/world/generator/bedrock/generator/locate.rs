@@ -1,6 +1,6 @@
-//! What the Bedrock-style generator knows of places it has not generated. Its
-//! structures are the jigsaw ones of the packs; the others BDS builds in code
-//! are not made, so none of them is found.
+//! What the Bedrock-style generator knows of places it has not generated: the
+//! jigsaw structures of the packs, and of those BDS builds in code the ones that
+//! are made (`structures`).
 
 use unastar_noise::structures::locate::{Candidate, Nearest};
 
@@ -34,7 +34,8 @@ fn sets_with(wanted: u16) -> impl Iterator<Item = &'static StructureSet> {
 
 impl Finder for BedrockGenerator {
     fn makes(&self, name: &str) -> bool {
-        structure(name).is_some_and(|wanted| sets_with(wanted).next().is_some())
+        self.builds_in_code(name)
+            || structure(name).is_some_and(|wanted| sets_with(wanted).next().is_some())
     }
 
     fn nearest_structure(
@@ -43,6 +44,9 @@ impl Finder for BedrockGenerator {
         from: (i32, i32),
         conditions: Conditions<'_>,
     ) -> Option<(i32, i32)> {
+        if self.builds_in_code(name) {
+            return self.nearest_mineshaft(from, conditions);
+        }
         let wanted = structure(name)?;
         let Conditions { accept, go_on } = conditions;
         let seed = self.core.seed;
