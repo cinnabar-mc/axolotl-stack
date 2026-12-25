@@ -831,7 +831,7 @@ whatever stands between them, it is the same.
 
 ## What hurts a player in a fire block (for #313)
 
-[`fire_hurts`: the player stands in the fire, the scripted client decides on every input; **one session so far**, three trials each]
+[`fire_hurts`: the player stands in the fire, the scripted client decides on every input; two sessions, six trials each]
 
 - **No inputs, no hurt**: 100 ticks in the fire without an input cost nothing. The first input afterwards hurts at once (cause 6), the next hurts follow every 10 ticks. So both the fire's touch and the burning are part of the player's input, not of the server's tick.
 - With an input every tick, or two every second tick, 1 every 10 ticks, now with cause 6 (`fire`), now with 7 (`fire_tick`), in runs of several of a kind.
