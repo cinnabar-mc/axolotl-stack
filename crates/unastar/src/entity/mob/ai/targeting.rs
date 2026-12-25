@@ -79,8 +79,8 @@ pub struct TargetStates {
     /// ticks left before it is recomputed.
     reach: i32,
     reach_countdown: i32,
-    /// Per-entry cooldown deadlines (`cooldown`).
-    cooldowns: Vec<(usize, u64)>,
+    /// Per-entry cooldown deadlines (`cooldown`), by tier and entry.
+    cooldowns: Vec<((usize, usize), u64)>,
     /// The tick of the hurt `behavior.hurt_by_target` last retaliated for.
     retaliated_for: Option<u64>,
 }
@@ -209,14 +209,18 @@ impl GoalContext<'_> {
     /// of the zombie classes is kept but not applied: its effect on the AI
     /// is not measured.
     fn follow_range(&self) -> f64 {
-        if let Some(goal) = self.config::<NearestAttackableTargetGoal>() {
-            return f64::from(goal.follow_range);
-        }
-        if let Some(tier) = self
-            .config::<PrioritizedTargetGoal>()
-            .and_then(|goal| goal.tiers.first())
+        if let Some(radius) = self
+            .config::<NearestAttackableTargetGoal>()
+            .and_then(|goal| goal.follow_range)
         {
-            return f64::from(tier.follow_range);
+            return f64::from(radius);
+        }
+        // Every tier has the goal's own radius.
+        if let Some(radius) = self
+            .config::<PrioritizedTargetGoal>()
+            .and_then(|goal| goal.tiers.first()?.follow_range)
+        {
+            return f64::from(radius);
         }
         self.config::<FollowRange>()
             .map_or(f64::from(DEFAULT_FOLLOW_RANGE), |range| {
@@ -363,8 +367,13 @@ impl GoalContext<'_> {
             .any(|&(mob, head)| mob == &*self.archetype.identifier && head == helmet)
     }
 
-    /// The nearest actor the nearest-attackable-target goal may target.
-    fn find_target(&mut self, goal: &NearestAttackableTargetGoal) -> Option<(Entity, usize)> {
+    /// The nearest actor the nearest-attackable-target goal (`tier` of a
+    /// prioritized one, else 0) may target.
+    fn find_target(
+        &mut self,
+        goal: &NearestAttackableTargetGoal,
+        tier: usize,
+    ) -> Option<(Entity, usize)> {
         let range = goal
             .base
             .entries
@@ -405,7 +414,7 @@ impl GoalContext<'_> {
                 .targets
                 .cooldowns
                 .iter()
-                .any(|(i, until)| *i == index && self.tick < *until)
+                .any(|(entry, until)| *entry == (tier, index) && self.tick < *until)
             {
                 continue;
             }
@@ -422,19 +431,24 @@ impl GoalContext<'_> {
 
     /// One acquisition attempt: roll the acquisition probability, find
     /// the nearest valid target and start its entry's cooldown.
-    pub(super) fn select_target(&mut self, goal: &NearestAttackableTargetGoal) -> Option<Entity> {
+    pub(super) fn select_target(
+        &mut self,
+        goal: &NearestAttackableTargetGoal,
+        tier: usize,
+    ) -> Option<Entity> {
         if goal.target_acquisition_probability < 1.0
             && self.rng.r#gen::<f32>() >= goal.target_acquisition_probability
         {
             return None;
         }
-        let (target, index) = self.find_target(goal)?;
+        let (target, index) = self.find_target(goal, tier)?;
         let entry = &goal.base.entries[index];
         let until = self.tick + entry.cooldown_ticks.max(0) as u64;
         let cooldowns = &mut self.states.targets.cooldowns;
-        match cooldowns.iter_mut().find(|(i, _)| *i == index) {
+        let key = (tier, index);
+        match cooldowns.iter_mut().find(|(entry, _)| *entry == key) {
             Some(slot) => slot.1 = until,
-            None => cooldowns.push((index, until)),
+            None => cooldowns.push((key, until)),
         }
         self.states.targets.entry = Some(index);
         Some(target)
@@ -562,7 +576,7 @@ impl GoalContext<'_> {
         if self.admiring() || !self.scan_due(goal) {
             return false;
         }
-        match self.select_target(goal) {
+        match self.select_target(goal, 0) {
             Some(target) => {
                 self.states.targets.staged = Some(target);
                 true
@@ -605,7 +619,7 @@ impl GoalContext<'_> {
         if !goal.reselect_targets {
             return true;
         }
-        if let Some(target) = self.select_target(goal) {
+        if let Some(target) = self.select_target(goal, 0) {
             if Some(target) != self.states.targets.target {
                 self.adopt(&goal.base, self.states.targets.entry);
                 self.set_target(Some(target));

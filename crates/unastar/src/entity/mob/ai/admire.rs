@@ -88,12 +88,15 @@ pub(crate) fn wants(world: &World, mob: Entity, item: &ItemStack, entry: &Sharea
         || (!entry.barter && would_equip(world, mob, item))
 }
 
-/// Whether `mob` takes one of `item` from a player to admire it.
-pub(crate) fn accepts(world: &World, mob: Entity, item: &ItemStack) -> bool {
+/// Whether `mob` takes one of `item` from a player to admire it (`trade`:
+/// only when the item is currency).
+pub(crate) fn accepts(world: &World, mob: Entity, item: &ItemStack, trade: bool) -> bool {
     world
         .get::<ShareablesConfig>(mob)
         .and_then(|shareables| shareables.entry(item.item_id(), item.damage))
-        .is_some_and(|entry| entry.admire && wants(world, mob, item, entry))
+        .is_some_and(|entry| {
+            entry.admire && (entry.barter || !trade) && wants(world, mob, item, entry)
+        })
 }
 
 /// `mob` was given or picked up `item`: it starts admiring it or stores it.

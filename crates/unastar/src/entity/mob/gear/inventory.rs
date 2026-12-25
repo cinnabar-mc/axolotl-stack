@@ -1,8 +1,8 @@
 //! What a mob carries besides what it holds and wears
 //! (`minecraft:inventory`): items its `shareables` entry stores there. They
 //! drop with it when it dies, unless the inventory is `private`, and when a
-//! transformation drops them. The slots are not saved: a mob loaded from
-//! storage carries nothing.
+//! transformation drops them. They are saved with the mob
+//! ([`super::persist`]).
 
 use bevy_ecs::prelude::*;
 
@@ -28,6 +28,19 @@ impl MobInventory {
 
     pub fn size(&self) -> usize {
         self.slots.len()
+    }
+
+    /// Every slot, empty ones included.
+    pub fn slots(&self) -> &[ItemStack] {
+        &self.slots
+    }
+
+    /// Put `stack` in `slot`; `false` when the inventory has no such slot.
+    pub fn set(&mut self, slot: usize, stack: ItemStack) -> bool {
+        self.slots.get_mut(slot).is_some_and(|held| {
+            *held = stack;
+            true
+        })
     }
 
     /// The carried stacks.

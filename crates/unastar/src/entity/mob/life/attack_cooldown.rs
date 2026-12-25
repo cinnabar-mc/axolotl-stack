@@ -1,10 +1,11 @@
 //! `minecraft:attack_cooldown`: the rest a hoglin takes after it fled a
 //! repellent block and a piglin after it spawned or calmed. The component's
-//! presence is what keeps the mob from attacking (its target filters test
-//! it); this ends it: once the drawn time is up the complete event fires,
-//! which removes the group that carries the component. Adding the group
-//! again while it is active does not draw a new time. The time left is not
-//! saved: a mob loaded from storage rests again in full.
+//! presence is what holds the mob back: the hoglin's player entry and the
+//! piglin's hoglin entry test it (`has_component`), and a piglin in it does
+//! not spread its anger. This ends it: once the drawn time is up the complete
+//! event fires, which removes the group that carries the component. Adding
+//! the group again while it is active does not draw a new time. The time left
+//! is not saved: a mob loaded from storage rests again in full.
 
 use bevy_ecs::prelude::*;
 

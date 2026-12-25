@@ -9,15 +9,16 @@
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 use jolyne::valentine::{McpePacketData, actor_data_i_ds as ids, actor_flags};
+use serde_json::json;
 use unastar_data::actor_components::body::ActorDamageCause;
 
-use super::facets::{Arena, SURFACE, block, floor};
+use super::facets::{Arena, SURFACE, arena_of, block, floor};
 use super::hostile::{assert_add_actor_matches, native};
 use crate::ecs::TickCounter;
 use crate::ecs::events::ServerEvent;
 use crate::entity::components::{
     ArmourInventory, BlockScreen, ContainerWindows, GameMode, Health, MainInventory, OffhandSlot,
-    Position, ScreenKind, Velocity,
+    Position, ScreenKind, Tags, Velocity,
 };
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
@@ -25,20 +26,22 @@ use crate::entity::mob::ai::admire::Admiring;
 use crate::entity::mob::ai::barter::roll;
 use crate::entity::mob::combat::HurtTimer;
 use crate::entity::mob::combat::melee::melee_attack;
+use crate::entity::mob::components::prioritized;
 use crate::entity::mob::components::variant::appearance_id;
 use crate::entity::mob::components::{
-    AttackCooldown, EnvironmentSensorConfig, GoHomeGoal, Home, KnockbackPower,
+    AttackCooldown, EnvironmentSensorConfig, GoHomeGoal, Home, KnockbackPower, OnTargetAcquired,
     RandomLookAroundGoal, RandomStrollGoal,
 };
 use crate::entity::mob::gear::inventory::MobInventory;
 use crate::entity::mob::gear::{GearSlot, MobEquipment};
 use crate::entity::mob::life::celebrate::Celebrating;
-use crate::entity::mob::state::{AttackTarget, Dead, InLove, LastHurt};
+use crate::entity::mob::state::{AttackTarget, Dead, InLove, LastHurt, Persistent};
 use crate::entity::mob::*;
 use crate::entity::spawn_item_drop;
 use crate::item::ItemStack;
 use crate::server::game::item_use::ranged::charged;
 use crate::server::game::{commit_block_event, world_stack};
+use crate::world::ChunkManager;
 use crate::world::rules::Difficulty;
 
 const HOGLIN: &str = "minecraft:hoglin";
@@ -75,19 +78,18 @@ fn settle(a: &mut Arena, mob: Entity) {
     )>();
 }
 
-/// A settled piglin with a crossbow (`VARIANT` 0) or a melee weapon (1)
-/// whose first rest from attacking is over.
-fn rested_piglin(a: &mut Arena, variant: i32, feet: DVec3) -> Entity {
-    let mob = loop {
+/// A settled piglin with a crossbow (`VARIANT` 0) or a melee weapon (1), in
+/// the attack cooldown every adult spawns with.
+fn piglin(a: &mut Arena, variant: i32, feet: DVec3) -> Entity {
+    loop {
         let mob = settled(a, PIGLIN, feet);
         let world = a.world();
         if appearance_id(world.get::<EntityMetadata>(mob).unwrap(), ids::VARIANT) == Some(variant) {
-            break mob;
+            assert!(world.get::<AttackCooldown>(mob).is_some());
+            return mob;
         }
         world.despawn(mob);
-    };
-    end_rest(a, mob);
-    mob
+    }
 }
 
 fn end_rest(a: &mut Arena, mob: Entity) {
@@ -350,6 +352,49 @@ fn they_turn_undead_outside_the_nether() {
     }
 }
 
+/// In a world that is the nether (`dimension = 1`) none of them turns.
+#[test]
+fn they_stay_alive_in_the_nether() {
+    let mut a = floor(221, Difficulty::Normal, GameMode::Creative);
+    a.world().resource_mut::<ChunkManager>().set_dimension(1);
+    let mobs = [(HOGLIN, 0.5), (PIGLIN, 4.5), (BRUTE, 8.5)]
+        .map(|(identifier, x)| (identifier, a.adult(identifier, at(x))));
+    for (_, mob) in mobs {
+        a.world().entity_mut(mob).remove::<RandomStrollGoal>();
+    }
+    a.ticks(330);
+    for (identifier, mob) in mobs {
+        assert!(a.world().get_entity(mob).is_ok(), "{identifier}");
+        assert!(!flag(&mut a, mob, actor_flags::SHAKING), "{identifier}");
+    }
+}
+
+/// A piglin that never despawns, as one that took a player's armour does not,
+/// is a zombified piglin that never despawns either, with its tags and the
+/// armour.
+#[test]
+fn a_converted_piglin_keeps_what_it_took_and_stays() {
+    let mut a = floor(222, Difficulty::Normal, GameMode::Creative);
+    let piglin = a.adult(PIGLIN, at(0.5));
+    let helmet = world_stack(a.world(), "minecraft:diamond_helmet", 1).unwrap();
+    let mut mob = a.world().entity_mut(piglin);
+    mob.insert((Persistent, Tags(vec!["mine".into()])));
+    mob.get_mut::<MobEquipment>()
+        .unwrap()
+        .set(GearSlot::Head, helmet, true);
+    let into = "minecraft:zombie_pigman";
+    assert!(until(&mut a, 320, |a| !mobs_of(a, into).is_empty()));
+    let undead = mobs_of(&mut a, into)[0];
+    let world = a.world();
+    assert!(world.get::<Persistent>(undead).is_some());
+    assert_eq!(world.get::<Tags>(undead), Some(&Tags(vec!["mine".into()])));
+    let gear = world.get::<MobEquipment>(undead).unwrap();
+    assert_eq!(
+        gear.get(GearSlot::Head).item_id(),
+        "minecraft:diamond_helmet"
+    );
+}
+
 /// `interact` with `admire` and `barter`, `behavior.admire_item`,
 /// `behavior.barter`: an adult piglin takes one ingot into its off hand, looks
 /// at it for eight seconds, then throws one roll of the barter table.
@@ -383,7 +428,7 @@ fn a_piglin_trades_for_a_gold_ingot_after_eight_seconds() {
 
 /// What a piglin refuses: a baby and a brute any ingot, a piglin hurt in the
 /// last 20 seconds, and a player that holds something else in the hand it
-/// pays from, whatever its off hand shows. A piglin hurt while it admires
+/// pays from, gold or not, whatever its off hand shows. A piglin hurt while it admires
 /// trades nothing.
 #[test]
 fn piglins_refuse_trades_they_should_not_make() {
@@ -422,6 +467,9 @@ fn piglins_refuse_trades_they_should_not_make() {
     a.hold("minecraft:dirt", 5);
     a.interact(piglin);
     assert_eq!(held(&mut a, 0).count, 5, "dirt bought something");
+    a.hold("minecraft:golden_sword", 1);
+    a.interact(piglin);
+    assert_eq!(held(&mut a, 0).count, 1, "it took the sword for nothing");
     assert!(a.world().get::<Admiring>(piglin).is_none());
 }
 
@@ -506,8 +554,8 @@ fn piglins_collect_gold() {
     }
 }
 
-/// `nearest_attackable_target`: a rested piglin leaves a player in one piece
-/// of gold armour alone, until the player breaks gold (`block_sensor`) or
+/// `nearest_attackable_target`: a piglin leaves a player in one piece of gold
+/// armour alone, until the player breaks gold (`block_sensor`) or
 /// opens a chest near it (`has_container_open`).
 #[test]
 fn gold_armour_calms_piglins_until_their_gold_is_touched() {
@@ -521,7 +569,7 @@ fn gold_armour_calms_piglins_until_their_gold_is_touched() {
         a.world()
             .entity_mut(player)
             .insert((armour, ContainerWindows::default()));
-        let piglin = rested_piglin(&mut a, 1, at(0.5));
+        let piglin = piglin(&mut a, 1, at(0.5));
         a.ticks(25);
         assert_eq!(target(&mut a, piglin), None, "gold armour");
         let ore = IVec3::new(8, 64, 0);
@@ -562,33 +610,34 @@ fn gold_armour_calms_piglins_until_their_gold_is_touched() {
     }
 }
 
-/// `attack_cooldown`, `angry`, `behavior.charge_held_item`,
-/// `behavior.ranged_attack`, `shooter`: a piglin that just spawned cannot stay
-/// angry at a player without gold; once rested it loads its crossbow and
-/// shoots, and the crossbow is empty again.
+/// `angry`, `on_target_acquired`, `behavior.charge_held_item`,
+/// `behavior.ranged_attack`, `shooter`: a piglin that just spawned takes a
+/// player without gold for its target once and stays angry at it, attack
+/// cooldown or not; it loads its crossbow and shoots, and the crossbow is
+/// empty again.
 #[test]
-fn a_rested_piglin_loads_its_crossbow_and_shoots() {
+fn a_fresh_piglin_loads_its_crossbow_and_shoots() {
     let mut a = floor(212, Difficulty::Normal, GameMode::Survival);
     a.move_player(at(6.5));
     let player = a.player;
-    let fresh = settled(&mut a, PIGLIN, at(0.5));
-    let mut held_target = 0;
-    for _ in 0..60 {
-        a.ticks(1);
-        held_target += u32::from(target(&mut a, fresh).is_some());
-    }
-    assert!(held_target < 30, "{held_target} of 60 ticks");
-    a.world().despawn(fresh);
-
-    let piglin = rested_piglin(&mut a, 0, at(0.5));
+    let piglin = piglin(&mut a, 0, at(0.5));
     let loaded = |a: &mut Arena| {
         let gear = a.world().get::<MobEquipment>(piglin).unwrap();
         charged(gear.get(GearSlot::Mainhand))
     };
     a.packets();
     assert!(until(&mut a, 40, |a| target(a, piglin) == Some(player)));
-    assert!(until(&mut a, 40, loaded), "never loaded");
-    assert!(mobs_of(&mut a, "minecraft:arrow").is_empty(), "shot empty");
+    for _ in 0..60 {
+        a.ticks(1);
+        assert_eq!(target(&mut a, piglin), Some(player), "it let go");
+        if loaded(&mut a) {
+            break;
+        }
+        assert!(mobs_of(&mut a, "minecraft:arrow").is_empty(), "shot empty");
+    }
+    assert!(loaded(&mut a), "never loaded");
+    assert!(flag(&mut a, piglin, actor_flags::ANGRY));
+    assert!(a.world().get::<AttackCooldown>(piglin).is_some());
     let shot = until(&mut a, 60, |a| !mobs_of(a, "minecraft:arrow").is_empty());
     assert!(shot, "never shot");
     assert!(!loaded(&mut a), "the bolt is gone");
@@ -597,19 +646,28 @@ fn a_rested_piglin_loads_its_crossbow_and_shoots() {
     for sound in ["crossbow.loading.end", "crossbow.shoot"] {
         assert!(sounds(&packets, sound) > 0, "{sound}");
     }
+    assert_eq!(
+        sounds(&packets, "mob.warning"),
+        1,
+        "one target, one warning"
+    );
 }
 
-/// `celebrate_hunt`: a rested melee piglin hunts an adult hoglin down; it and
-/// the piglins around it celebrate, and stop when the time is up.
+/// `attack_cooldown`, `celebrate_hunt`: a melee piglin leaves an adult hoglin
+/// alone until its cooldown is over, then hunts it down; it and the piglins
+/// around it celebrate, and stop when the time is up.
 #[test]
 fn piglins_celebrate_a_hunted_hoglin() {
     let mut a = floor(213, Difficulty::Normal, GameMode::Creative);
-    let hunter = rested_piglin(&mut a, 1, at(0.5));
+    let hunter = piglin(&mut a, 1, at(0.5));
     let friend = settled(&mut a, PIGLIN, at(-6.5));
     // The hoglin would run from two piglins; it stands still instead.
     let hoglin = settled(&mut a, HOGLIN, at(4.5));
     a.world().entity_mut(hoglin).remove::<ai::MobBrain>();
     a.world().get_mut::<Health>(hoglin).unwrap().current = 1.0;
+    a.ticks(30);
+    assert_eq!(target(&mut a, hunter), None, "it hunts while it rests");
+    end_rest(&mut a, hunter);
     let killed = until(&mut a, 250, |a| a.world().get::<Dead>(hoglin).is_some());
     assert!(killed, "the hunt failed");
     a.packets();
@@ -715,23 +773,22 @@ fn cow(a: &mut Arena, feet: DVec3) -> Entity {
     cow
 }
 
-/// `behavior.hurt_by_target`: each adult turns on the cow that hurt it, the
-/// piglin once it is rested.
+/// `behavior.hurt_by_target`: each adult turns on the cow that hurt it and
+/// stays on it, the piglin during its attack cooldown too.
 #[test]
 fn hurt_adults_turn_on_their_attacker() {
     for identifier in [HOGLIN, PIGLIN, BRUTE] {
         let mut a = floor(217, Difficulty::Normal, GameMode::Creative);
-        let mob = if identifier == PIGLIN {
-            rested_piglin(&mut a, 1, at(0.5))
-        } else {
-            settled(&mut a, identifier, at(0.5))
-        };
+        let mob = settled(&mut a, identifier, at(0.5));
         let cow = cow(&mut a, at(4.5));
         a.ticks(5);
         assert_eq!(target(&mut a, mob), None, "{identifier} unprovoked");
         hurt_by(&mut a, mob, cow);
-        a.ticks(5);
-        assert_eq!(target(&mut a, mob), Some(cow), "{identifier}");
+        a.ticks(2);
+        for _ in 0..15 {
+            assert_eq!(target(&mut a, mob), Some(cow), "{identifier}");
+            a.ticks(1);
+        }
     }
 }
 
@@ -770,4 +827,43 @@ fn a_baby_hoglin_follows_an_adult_and_grows_up_on_fungus() {
     a.ticks(3);
     assert!(!flag(&mut a, baby, actor_flags::BABY));
     assert!(events::is_family(a.world(), baby, "hoglin_huntable"));
+}
+
+/// `behavior.nearest_prioritized_attackable_target` with entries like the
+/// witch's: a second priority with a `cooldown`, and no `within_radius`. The
+/// cooldown of the second priority does not hold back the first, and the
+/// target is kept as far as the mob's own `follow_range` (64) and the entry's
+/// `max_dist` allow, not the default 16.
+#[test]
+fn a_priority_cooldown_holds_back_its_own_entry_only() {
+    let mut a = arena_of(223, Difficulty::Normal, GameMode::Creative, 2, |_| None);
+    a.move_player(at(8.5));
+    let player = a.player;
+    let brute = settled(&mut a, BRUTE, at(0.5));
+    let family = |name: &str| json!({"test": "is_family", "subject": "other", "value": name});
+    let body = json!({"priority": 2, "entity_types": [
+        {"filters": family("player"), "max_dist": 30, "priority": 1},
+        {"filters": family("cow"), "max_dist": 30, "priority": 2, "cooldown": 10}
+    ]});
+    let goal = prioritized::compile(serde_json::from_value(body).unwrap()).unwrap();
+    // Without its anger the brute keeps one composition: a new one would
+    // rebuild the goal and forget its cooldowns.
+    a.world()
+        .entity_mut(brute)
+        .remove::<OnTargetAcquired>()
+        .insert(goal);
+    let first = cow(&mut a, at(-4.5));
+    assert!(until(&mut a, 15, |a| target(a, brute) == Some(first)));
+    a.world().despawn(first);
+    cow(&mut a, at(-4.5));
+    a.ticks(30);
+    assert_eq!(target(&mut a, brute), None, "within the cow's cooldown");
+    a.world().entity_mut(player).insert(GameMode::Survival);
+    assert!(until(&mut a, 15, |a| target(a, brute) == Some(player)));
+    let feet = a.feet(brute);
+    a.move_player(feet + DVec3::X * 24.0);
+    for _ in 0..10 {
+        a.ticks(1);
+        assert_eq!(target(&mut a, brute), Some(player), "24 blocks away");
+    }
 }

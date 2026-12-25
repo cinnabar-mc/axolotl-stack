@@ -135,8 +135,33 @@ pub fn spawn_mob_as(
     yaw: f32,
     cause: SpawnCause,
 ) -> Result<Entity, MobSpawnError> {
+    spawn_mob_as_with(world, reference, position, yaw, cause, None)
+}
+
+/// Spawn `reference` as what the mob `from` transforms into: its event sees
+/// `from` as its `other` subject (a baby pig becomes a baby zombified
+/// piglin).
+pub fn spawn_transformed(
+    world: &mut World,
+    reference: &ActorReference,
+    position: DVec3,
+    yaw: f32,
+    from: Entity,
+) -> Result<Entity, MobSpawnError> {
+    let cause = SpawnCause::Transformed;
+    spawn_mob_as_with(world, reference, position, yaw, cause, Some(from))
+}
+
+fn spawn_mob_as_with(
+    world: &mut World,
+    reference: &ActorReference,
+    position: DVec3,
+    yaw: f32,
+    cause: SpawnCause,
+    other: Option<Entity>,
+) -> Result<Entity, MobSpawnError> {
     let Some(name) = &reference.event else {
-        return spawn_mob(world, &reference.identifier, position, yaw, cause);
+        return spawn_mob_with(world, &reference.identifier, position, yaw, cause, other);
     };
     let event = archetype_of(world, &reference.identifier)?
         .events
@@ -152,48 +177,13 @@ pub fn spawn_mob_as(
         yaw,
         SpawnCause::Event,
     )?;
-    if let Err(error) = events::fire_event(world, entity, &event, None) {
+    if let Err(error) = events::fire_event(world, entity, &event, other) {
         world.despawn(entity);
         return Err(error.into());
     }
     apply_pending_definitions(world);
     derive_entity(world, entity);
     Ok(entity)
-}
-
-/// Spawn what `from` transforms into: [`spawn_mob_as`] with
-/// [`SpawnCause::Transformed`], whose `minecraft:entity_transformed` sees
-/// `from` as `other` (the zoglin and the zombie pigman ask it whether to be
-/// babies). An actor without that event (the stray) runs
-/// `minecraft:entity_spawned` instead; provisional: what BDS runs for it is
-/// not measured, and without either it would not attack.
-pub fn spawn_transformed(
-    world: &mut World,
-    reference: &ActorReference,
-    position: DVec3,
-    yaw: f32,
-    from: Entity,
-) -> Result<Entity, MobSpawnError> {
-    if reference.event.is_some() {
-        return spawn_mob_as(world, reference, position, yaw, SpawnCause::Transformed);
-    }
-    let transformed = archetype_of(world, &reference.identifier)?
-        .lifecycle
-        .transformed
-        .is_some();
-    let cause = if transformed {
-        SpawnCause::Transformed
-    } else {
-        SpawnCause::Spawned
-    };
-    spawn_mob_with(
-        world,
-        &reference.identifier,
-        position,
-        yaw,
-        cause,
-        Some(from),
-    )
 }
 
 /// The compiled archetype of a mob entity.
@@ -292,7 +282,12 @@ fn spawn_mob_with(
     let event = match cause {
         SpawnCause::Spawned => archetype.lifecycle.spawned.as_ref(),
         SpawnCause::Born => archetype.lifecycle.born.as_ref(),
-        SpawnCause::Transformed => archetype.lifecycle.transformed.as_ref(),
+        // Provisional: an actor without the transformed event (the stray)
+        // runs its spawn event, or it would have nothing to attack with.
+        SpawnCause::Transformed => {
+            let events = &archetype.lifecycle;
+            events.transformed.as_ref().or(events.spawned.as_ref())
+        }
         SpawnCause::Loaded | SpawnCause::Event => None,
     };
     if let Some(event) = event

@@ -2,7 +2,8 @@
 //! nearest-attackable-target goal ([`super::targeting`]) with its
 //! `entity_types` in tiers of `priority`. A scan takes the nearest valid
 //! target of the lowest-numbered tier that has one; the target is then kept
-//! by that tier's rules.
+//! by that tier's rules. An entry's `cooldown` holds back that entry only:
+//! the witch that has just turned to a raider still turns to a player.
 //!
 //! Not measured: that a lower number wins (Mojang documents the field as
 //! "Priority for this mob type" only), and that a more important target
@@ -20,7 +21,7 @@ impl GoalContext<'_> {
         goal.tiers
             .iter()
             .enumerate()
-            .find_map(|(index, tier)| Some((index, self.select_target(tier)?)))
+            .find_map(|(index, tier)| Some((index, self.select_target(tier, index)?)))
     }
 
     fn held_tier(&self) -> Option<&NearestAttackableTargetGoal> {

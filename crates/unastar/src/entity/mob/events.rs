@@ -33,6 +33,9 @@ use crate::entity::definition::{DefinitionState, GroupChange, queue_group_change
 use crate::entity::systems::BlockSource;
 use crate::world::ecs::{ChunkData, ChunkManager, world_to_chunk_coords, world_to_local_coords};
 
+/// The dimension id of the nether (`unastar.toml` `[world] dimension`).
+const NETHER_DIMENSION: i32 = 1;
+
 /// Bound on nested `trigger` dispatch. Vanilla chains are at most three deep;
 /// a cycle in addon data stops here instead of hanging the tick.
 const MAX_TRIGGER_DEPTH: usize = 16;
@@ -433,8 +436,12 @@ impl FilterContext for MobFacts<'_> {
             }
             BuiltinTest::InBlock => Fact::Matches(self.in_block(entity, test.value.as_str()?)?),
             BuiltinTest::IsUnderground => Fact::Bool(self.underground(entity)?),
-            // unastar runs only the overworld (`command::context::Dimension`).
-            BuiltinTest::InNether => Fact::Bool(false),
+            // A server runs one dimension, the configured one.
+            BuiltinTest::InNether => Fact::Bool(
+                self.world
+                    .get_resource::<ChunkManager>()
+                    .is_some_and(|chunks| chunks.dimension() == NETHER_DIMENSION),
+            ),
             BuiltinTest::HasTarget => Fact::Bool(
                 self.world
                     .get::<super::state::AttackTarget>(entity)

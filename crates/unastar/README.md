@@ -687,9 +687,9 @@ and `src/entity/mob/tests/projectiles.rs` replay each fixture;
 check (physics, strolling, loot, targeting, gear, ...) for each spawnable mob
 that uses it.
 
-Hoglins, piglins and piglin brutes spawn from commands and eggs, not
-naturally: the nether does not exist yet, so each also turns undead 15 seconds
-after it spawns, as the pack has it outside the nether. Their own behaviour
+Hoglins, piglins and piglin brutes spawn from commands and eggs. In the
+overworld each turns undead 15 seconds after it spawns, as the pack has it; a
+world with `dimension = 1` keeps them alive. Their own behaviour
 (barter, guarded gold, fears, the crossbow, going home) is tested in
 `src/entity/mob/tests/nether.rs`; only their summons are compared with BDS, and
 the parity rows list what is still provisional.

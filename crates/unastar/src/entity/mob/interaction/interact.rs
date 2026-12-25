@@ -354,7 +354,8 @@ fn authored_interaction(world: &mut World, player: Entity, target: Entity) -> bo
         other: Some(player),
     };
     // What an admiring row hands over is one of the item the player really
-    // holds, whatever hand its filter looked at.
+    // holds, whatever hand its filter looked at: it must be admirable, and
+    // currency when the row trades.
     let offered = held_item(world, player).map(|held| {
         let mut one = held.clone();
         one.count = 1;
@@ -370,7 +371,7 @@ fn authored_interaction(world: &mut World, player: Entity, target: Entity) -> bo
         if row.admire
             && offered
                 .as_ref()
-                .is_none_or(|item| !admire::accepts(world, target, item))
+                .is_none_or(|item| !admire::accepts(world, target, item, row.barter))
         {
             return false;
         }

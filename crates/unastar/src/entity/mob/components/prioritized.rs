@@ -18,8 +18,6 @@ use crate::entity::definition::{ComponentError, ComponentKindsBuilder, Definitio
 /// Why the body cannot be compiled.
 #[derive(Debug, thiserror::Error)]
 pub enum PrioritizedError {
-    #[error("nearest_prioritized_attackable_target entry cooldown is not implemented")]
-    Cooldown,
     #[error("nearest_prioritized_attackable_target has no entity_types")]
     NoEntries,
     #[error(transparent)]
@@ -44,16 +42,13 @@ pub fn register_component_kinds(
     insert(builder, compile)
 }
 
-fn compile(
+pub(crate) fn compile(
     b: body::BehaviorNearestPrioritizedAttackableTarget,
 ) -> Result<PrioritizedTargetGoal, PrioritizedError> {
     let entries: &[MobDescriptor] = match &b.entity_types {
         EntityTypes::List(list) => list,
         EntityTypes::MobDescriptor(one) => std::slice::from_ref(one),
     };
-    if entries.iter().any(|entry| entry.cooldown > 0) {
-        return Err(PrioritizedError::Cooldown);
-    }
     let mut priorities: Vec<i32> = entries.iter().map(|entry| entry.priority).collect();
     priorities.sort_unstable();
     priorities.dedup();

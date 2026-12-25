@@ -67,6 +67,8 @@ pub struct Interaction {
     /// The mob takes the used item to admire it, and trades for it when its
     /// `shareables` call the item currency.
     pub admire: bool,
+    /// Only currency will do.
+    pub barter: bool,
     /// The row does nothing this long after an actor hurt the mob.
     pub hurt_ticks: u64,
 }
@@ -186,6 +188,7 @@ fn compile_interaction(row: &body::InteractionData) -> Result<Interaction, Inter
             .collect(),
         interact_text: Arc::from(row.interact_text.as_str()),
         admire: row.admire,
+        barter: row.barter,
         hurt_ticks: (row.cooldown_after_being_attacked.max(0.0) * constants::TICKS_PER_SECOND)
             as u64,
     })

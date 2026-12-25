@@ -6,12 +6,12 @@ use glam::DVec3;
 use tracing::warn;
 
 use crate::ecs::resources::TickCounter;
-use crate::entity::components::{Position, Rotation};
+use crate::entity::components::{Position, Rotation, Tags};
 use crate::entity::mob::components::{TransformationConfig, TransformationDue};
 use crate::entity::mob::gear::MobEquipment;
 use crate::entity::mob::gear::inventory::drop_inventory;
 use crate::entity::mob::net::sound::{body_centre, play_level_sound};
-use crate::entity::mob::state::Dead;
+use crate::entity::mob::state::{Dead, Persistent};
 use crate::entity::mob::{MobKind, spawn_transformed};
 
 /// A mob due to transform: itself, its transformation, feet and facing.
@@ -29,10 +29,11 @@ type Transforming<'a> = (
 /// System (exclusive, `EntityLogicSet`): every living mob with a
 /// [`TransformationConfig`] becomes its target `delay_ticks` after it gained
 /// it: the target spawns at its feet with its facing, through the target's
-/// event or `minecraft:entity_transformed` (the old mob is `other`), takes its
-/// equipment when the transformation preserves it, the old mob's inventory
-/// falls when the transformation drops it, the transformation sound plays, and the mob
-/// despawns. A target that cannot be spawned leaves the mob as it is (the
+/// event or `minecraft:entity_transformed` (which sees the old mob, so a baby
+/// can stay one), takes its equipment when the transformation preserves it
+/// and what every mob keeps ([`carry_over`]), the old mob's inventory falls
+/// when the transformation drops it, the transformation sound plays, and the
+/// mob despawns. A target that cannot be spawned leaves the mob as it is (the
 /// transformation is dropped and logged).
 pub fn tick_transformations(
     world: &mut World,
@@ -68,6 +69,7 @@ pub fn tick_transformations(
     for (mob, config, feet, yaw) in due.drain(..) {
         match spawn_transformed(world, &config.into, feet, yaw, mob) {
             Ok(into) => {
+                carry_over(world, mob, into);
                 if config.preserve_equipment
                     && let Some(equipment) = world.get::<MobEquipment>(mob).cloned()
                 {
@@ -90,5 +92,18 @@ pub fn tick_transformations(
                     .remove::<(TransformationConfig, TransformationDue)>();
             }
         }
+    }
+}
+
+/// What `mob` keeps when it becomes `into`, whatever its transformation asks:
+/// that it never despawns (a piglin wearing what a player dropped), and its
+/// `/tag` tags. Provisional: no captured transformation is of a persistent or
+/// a tagged mob.
+fn carry_over(world: &mut World, mob: Entity, into: Entity) {
+    if world.get::<Persistent>(mob).is_some() {
+        world.entity_mut(into).insert(Persistent);
+    }
+    if let Some(tags) = world.get::<Tags>(mob).cloned() {
+        world.entity_mut(into).insert(tags);
     }
 }
