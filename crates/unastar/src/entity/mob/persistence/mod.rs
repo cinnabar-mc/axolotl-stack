@@ -98,7 +98,6 @@ use crate::entity::mob::gear::{MobEquipment, PendingEquip};
 use crate::entity::mob::leash::knot::LeashKnot;
 use crate::entity::mob::state::Dead;
 use crate::entity::painting::{self, Painting};
-use crate::entity::projectile::cloud::AreaEffectCloud;
 use crate::entity::xp_orb::XpOrb;
 use crate::server::game::item_use::fishing::FishingHook;
 use crate::server::game::waits::{self, StoredWaits, Waits};
@@ -210,8 +209,7 @@ type Loose = Or<(
     With<Projectile>,
 )>;
 
-/// The actors a chunk is saved with. A fishing hook goes with its line, and an
-/// area effect cloud has no saved form here yet: it stays in memory.
+/// The actors a chunk is saved with. A fishing hook goes with its line.
 type Savable = (
     Or<(
         With<MobKind>,
@@ -222,7 +220,6 @@ type Savable = (
         With<FallingBlock>,
     )>,
     Without<FishingHook>,
-    Without<AreaEffectCloud>,
 );
 
 /// What became of the actors with a unique ID.

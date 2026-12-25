@@ -49,7 +49,7 @@ use crate::entity::mob::MobKind;
 use crate::entity::mob::ai::set_flag;
 use crate::entity::mob::constants::PROJECTILE_VISIBLE_TICK;
 use crate::entity::mob::net::sound::forget_synced_sounds;
-use crate::entity::projectile::cloud::mark_lingering;
+use crate::entity::projectile::cloud::{self, SavedCloud, mark_lingering};
 use crate::entity::projectile::enchanted::{ArrowEnchants, show_fire};
 use crate::entity::projectile::launch::set_potion;
 use crate::entity::projectile::pearl::Pearl;
@@ -229,6 +229,7 @@ pub(in crate::entity::mob::persistence) fn save(
                 out.push((RUN, long(run.0)));
             }
         }
+        ActorType::AreaEffectCloud => out.extend(cloud::saved(world, projectile)),
         _ => {}
     }
     out
@@ -342,6 +343,7 @@ enum State {
         shot: bool,
     },
     Eye(Option<(f64, Option<ItemStack>)>),
+    Cloud(SavedCloud),
     Plain,
 }
 
@@ -395,6 +397,12 @@ impl State {
                 let goal = fields.float(EYE_GOAL)?;
                 Self::Eye(goal.map(|goal| (f64::from(goal), drops)))
             }
+            ActorType::AreaEffectCloud => Self::Cloud(SavedCloud::read(
+                |name| fields.int(name),
+                fields.short(POTION)?,
+                |name| fields.float(name),
+                fields.byte("AffectOwner")?.map(|affects| affects != 0),
+            )?),
             _ => Self::Plain,
         })
     }
@@ -455,6 +463,7 @@ impl State {
                     eye::restore(world, projectile, goal, drops);
                 }
             }
+            Self::Cloud(cloud) => cloud.apply(world, projectile),
             Self::Plain => {}
         }
     }

@@ -159,7 +159,7 @@ impl GameServer {
         }));
 
         let _ = session.send(McpePacket::from(SetCommandsEnabledPacket {
-            commands_enabled: true,
+            commands_enabled: crate::server::house_rules::cheats_allowed(world),
         }));
         // Ongoing weather comes between SetCommandsEnabled and the adventure
         // settings (2026-11-11 `capture.py --pair` guest joins).
@@ -391,6 +391,9 @@ fn send_inventory(world: &World, entity: Entity, select_slot: bool) {
         shouldselectslot: select_slot,
     }));
 }
+
+/// How the game mode of a player that follows the world's default is stored.
+pub(crate) const FOLLOWS_DEFAULT: u8 = 5;
 
 /// The game mode of its own a stored player has; `None` when it follows the
 /// world's default (stored as 5, the wire's `default`).

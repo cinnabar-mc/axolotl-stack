@@ -176,6 +176,7 @@ pub(super) const PER_DIMENSION: &[&str] = &[
     "BlockContainers",
     "Brushing",
     "BlockSyncs",
+    "Builds",
     "Campfires",
     "Changed",
     "ChunkManager",

@@ -201,6 +201,7 @@ impl GameServer {
             }
             McpePacketData::TextPacket(pk) => {
                 if super::client_packets::limits::take(world, entity, pk.encoded_size())
+                    && !super::commands::refuse_chat(world, entity)
                     && let Some(mut q) = world.get_resource_mut::<ChatPacketQueue>()
                 {
                     q.0.push((entity, session_id, ChatAction::Text(pk)));

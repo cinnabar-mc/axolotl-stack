@@ -248,3 +248,24 @@ take 1.1-1.3 s. unastar completes them in 0.57-0.62 s. BDS stops answering
 this client's sub-chunk requests at radius 8 and more
 (`2026-10-29-bds-reference-r8-incomplete.json`), so larger BDS views and BDS
 flight are not measured.
+
+## What a fair comparison with BDS still takes
+
+The BDS numbers above stop at radius 6, because BDS leaves the sub-chunk requests of the benchmark's client
+unanswered from radius 8 on. Before views of 8 to 16 or a flight are put beside ours:
+
+1. **A client BDS answers.** Record what the real client asks at radius 8, 12 and 16 (`capture.py` between
+   client and BDS: how many sub-chunks a request, how many requests a tick, how far from its own position) and make
+   `load_bench` ask the same. Until then a missing BDS number is a fault of the client.
+2. **Both servers alone on the machine**, one after the other, in turns, five runs each; median and spread. Nothing
+   built or tested meanwhile (native lock).
+3. **The same terrain:** a stored world of BDS, copied for each run and opened by both, so that neither generates.
+   Fresh worlds are a comparison of generators (`tools/worldgen-perf/README.md`).
+4. **The same settings:** compression algorithm, level and threshold, `max-threads`, tick distance 4,
+   encryption on for both, client-side generation off.
+5. **The same end:** the last sub-chunk of the circle the client draws, from the moment the connection opens, and
+   for a flight the share of that circle that is missing, sampled every client tick.
+6. Joins to a restarted BDS failed now and then: count and report them, and repeat the run.
+
+A respawn and a teleport also have to be looked at once with the real client: the time until the world is drawn
+is not in any packet.

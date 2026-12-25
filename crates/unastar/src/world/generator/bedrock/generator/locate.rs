@@ -58,7 +58,7 @@ impl Finder for BedrockGenerator {
             let mut start = |(x, z): (i32, i32)| {
                 let region = |chunk: i32| chunk.div_euclid(set.spacing);
                 let (_, _, mut rng) = set.start_chunk(seed, region(x), region(z));
-                let (index, _) = generate_start(
+                let (index, pieces) = generate_start(
                     Tables::vanilla(),
                     &JIGSAW_STRUCTURES,
                     set,
@@ -70,8 +70,12 @@ impl Finder for BedrockGenerator {
                     MIN_Y,
                     MIN_Y + WORLD_HEIGHT,
                 )?;
+                // BDS names the middle of the first piece, which stands with a corner in
+                // the chunk's: 2 to 4 blocks from it for all 32 camps and trail ruins it
+                // was asked for (`bds_1_26_51_seed_*_camps.json`).
+                let first = pieces.first()?;
                 (index == usize::from(wanted) && accept(ChunkPos::new(x, z)))
-                    .then_some((x * 16, z * 16))
+                    .then(|| first.bbox.center_xz())
             };
             if !nearest.regions((set.spacing, RINGS), &region, &mut start, go_on) {
                 break;
