@@ -32,6 +32,7 @@ use crate::item::ItemStack;
 use crate::registry::block::StateValue;
 use crate::server::game::block_actors;
 use crate::server::game::books::{BookItems, InteractText, MAX_PAGES};
+use crate::server::game::client_packets::permissions::{Ability, may};
 
 const TEMPLATE: &str = "minecraft:lectern";
 const POWERED: &str = "powered_bit";
@@ -133,7 +134,10 @@ pub(super) fn turn_pages(world: &mut World) {
     let mut pages = BTreeMap::new();
     for (player, (pos, page)) in turns {
         let spectates = world.get::<GameMode>(player) == Some(&GameMode::Spectator);
-        if !spectates && reaches(world, player, pos, READING_REACH) {
+        if !spectates
+            && may(world, player, Ability::DoorsAndSwitches)
+            && reaches(world, player, pos, READING_REACH)
+        {
             pages.insert(pos.to_array(), i32::from(page));
         }
     }

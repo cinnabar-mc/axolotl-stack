@@ -17,8 +17,8 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | [Blocks](#blocks) | 1477 | 0 | 255 | 623 | 432 | 167 | 80.5% |
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 68 | 218 | 1099 | 787 | 175 | 86.8% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 2076 | 0 | 0 | 100.0% |
-| [Commands](#commands) | 82 | 1 | 36 | 3 | 41 | 1 | 54.3% |
-| [Protocol](#protocol) | 231 | 88 | 39 | 45 | 43 | 16 | 40.9% |
+| [Commands](#commands) | 82 | 1 | 36 | 7 | 37 | 1 | 54.3% |
+| [Protocol](#protocol) | 231 | 85 | 36 | 53 | 41 | 16 | 43.7% |
 | [World generation](#world-generation) | 1275 | 87 | 406 | 666 | 9 | 107 | 57.8% |
 | [Gameplay systems](#gameplay-systems) | 72 | 14 | 48 | 9 | 1 | 0 | 13.9% |
 
@@ -78,12 +78,12 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 |---|---|---|---:|
 | Commands | lane COMMANDS | 2026-10-29 | 37 |
 
-**Protocol**: 127 open rows free, 0 claimed.
+**Protocol**: 121 open rows free, 0 claimed.
 
 | Free family | Open | Missing | Partial |
 |---|---:|---:|---:|
-| clientbound | 74 | 51 | 23 |
-| bidirectional | 53 | 37 | 16 |
+| clientbound | 73 | 51 | 22 |
+| bidirectional | 48 | 34 | 14 |
 
 Nothing in this domain is claimed.
 
@@ -400,8 +400,8 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 - `minecraft:black_shulker_box`, `minecraft:blue_shulker_box`, `minecraft:brown_shulker_box`, `minecraft:cyan_shulker_box`, `minecraft:gray_shulker_box`, `minecraft:green_shulker_box`, `minecraft:light_blue_shulker_box`, `minecraft:light_gray_shulker_box`, `minecraft:lime_shulker_box`, `minecraft:magenta_shulker_box`, `minecraft:orange_shulker_box`, `minecraft:pink_shulker_box` and 5 more: the box opens whatever is in front of its lid, and the lid pushes nothing; a cauldron does not wash the colour off and a dispenser does not place it
 - `minecraft:acacia_shelf`, `minecraft:bamboo_shelf`, `minecraft:birch_shelf`, `minecraft:cherry_shelf`, `minecraft:crimson_shelf`, `minecraft:dark_oak_shelf`, `minecraft:jungle_shelf`, `minecraft:mangrove_shelf`, `minecraft:oak_shelf`, `minecraft:pale_oak_shelf`, `minecraft:poplar_shelf`, `minecraft:spruce_shelf` and 1 more: no shelf storage or hotbar swap; no redstone
 - `minecraft:anvil`, `minecraft:chipped_anvil`, `minecraft:damaged_anvil`: landing does not damage entities or the anvil
-- `minecraft:bee_nest`, `minecraft:beehive`: no bees: none live in it, make honey, get angry at a harvest or keep the block when it is broken; dispensers do not harvest it; like every block use here it asks for reach and game mode only, not for a clear line or the visitor permission (player.abilities_permissions)
-- `minecraft:campfire`, `minecraft:soul_campfire`: does not crackle (BDS played block.campfire.crackle 16 times in about 610 lit ticks); mobs standing in it are not hurt; water, rain and projectiles do not put it out or light it; /setblock over a filled one loses what it holds (BDS drops nothing from a chest replaced so; not measured for this block); like every block use here it asks for reach and game mode only, not for a clear line or the visitor permission (player.abilities_permissions)
+- `minecraft:bee_nest`, `minecraft:beehive`: no bees: none live in it, make honey, get angry at a harvest or keep the block when it is broken; dispensers do not harvest it; like every block use here it asks for reach, game mode and permission, not for a clear line
+- `minecraft:campfire`, `minecraft:soul_campfire`: does not crackle (BDS played block.campfire.crackle 16 times in about 610 lit ticks); mobs standing in it are not hurt; water, rain and projectiles do not put it out or light it; /setblock over a filled one loses what it holds (BDS drops nothing from a chest replaced so; not measured for this block); like every block use here it asks for reach, game mode and permission, not for a clear line
 - 21 more partial rows with other gaps (see [blocks.toml](blocks.toml))
 
 **liquids**
@@ -696,8 +696,8 @@ One row per command BDS 1.26.51 advertises in `AvailableCommands`: syntax, permi
 | Family | Rows | Missing | Partial | Done | Verified | N/A | Done+verified |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | admin | 7 | 0 | 4 | 1 | 2 | 0 | 42.9% |
-| any | 4 | 0 | 0 | 0 | 4 | 0 | 100.0% |
-| gamedirectors | 60 | 1 | 29 | 1 | 29 | 0 | 50.0% |
+| any | 4 | 0 | 0 | 2 | 2 | 0 | 100.0% |
+| gamedirectors | 60 | 1 | 29 | 3 | 27 | 0 | 50.0% |
 | host | 1 | 0 | 1 | 0 | 0 | 0 | 0.0% |
 | owner | 10 | 0 | 2 | 1 | 6 | 1 | 77.8% |
 
@@ -705,7 +705,7 @@ One row per command BDS 1.26.51 advertises in `AvailableCommands`: syntax, permi
 
 **admin**
 
-- `permission`: visitor is applied as member (no visitor abilities); with an XUID the answer of set is not measured (unastar prints nothing, as BDS does without one)
+- `permission`: with an XUID the answer of set is not measured (unastar prints nothing, as BDS does without one)
 - `place`: nothing is placed: jigsaw structures, jigsaw pools, features and feature rules answer a not-implemented failure
 - `script`: unastar runs no behaviour-pack scripts: diagnostics stopcapture (which writes and names a capture file on BDS) answers a not-implemented failure
 - `wsserver`: no websocket connection is made
@@ -736,7 +736,10 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - /weather rain in a thunderstorm also sends 3004: `weather`
 - a command that gives a player the mode it already plays sends no UpdatePlayerGameType; measured only for survival right after default in a survival world: `gamemode`
 - a mob's chest, leg, foot and offhand pieces sound at the middle of its body or at its feet, as a player's do: `replaceitem`
+- a text over 16 selectors or 8 KiB with the names in is refused with commands.generic.invalidMessage: `title`
 - leather, chain, copper, gold and netherite armour make the vanilla equip sound named after the material (diamond, iron, elytra and shield are measured): `replaceitem`
+- the abilities of a visitor: none of the six a member has: `permission`
+- what a player says takes from its relay budget by its size with the names in, and is refused with commands.generic.too.many.requests when that is spent; over 16 selectors or 8 KiB of text are refused with commands.generic.invalidMessage: `me`, `tell`, `say`
 - which causes worn armour reduces, apart from entity_attack and entity_explosion, and which ones Protection does, apart from melee: `damage`
 - without a duration the weather lasts 6000 to 18000 ticks: `weather`
 
@@ -746,43 +749,62 @@ One row per 1.26.51 packet: inbound packets are handled, outbound packets are se
 
 | Family | Rows | Missing | Partial | Done | Verified | N/A | Done+verified |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| bidirectional | 80 | 37 | 16 | 15 | 6 | 6 | 28.4% |
-| clientbound | 146 | 51 | 23 | 30 | 32 | 10 | 45.6% |
+| bidirectional | 80 | 34 | 14 | 22 | 4 | 6 | 35.1% |
+| clientbound | 146 | 51 | 22 | 31 | 32 | 10 | 46.3% |
 | serverbound | 5 | 0 | 0 | 0 | 5 | 0 | 100.0% |
 
 ### Protocol gaps
 
 **bidirectional**
 
-- `ActorEventPacket`: sent for hurt, death, respawn and mob events; client-sent actor events (eating particles, feeding) are ignored
+- `ActorEventPacket`: sent for hurt, death, respawn and mob events; of the events a client sends only its bites while it eats or drinks reach its viewers, whether BDS passes them on is not measured (BDS itself sends an eating player none)
 - `ActorPickRequestPacket`: a pick with data of a chest boat or chest minecart adds its 27 slots as user data; unastar cannot spawn those actors, so the pick is ignored; the survival reach is not measured (the creative 14 blocks is used)
 - `AnimatePacket`: client swings are relayed to nearby players (other client actions are not, as BDS); the server sends critical hits, waking and the swing of a tool used on a block, but not rowing
 - `BlockActorDataPacket`: sent for containers and jukeboxes (matching the BDS chest and jukebox captures); client edits such as signs are not handled
 - `BookEditPacket`: the attribute and full actor-data resend BDS sends on every use of a book on air is not sent (unastar's player actor data does not match BDS's whole list)
-- 11 more partial rows with other gaps (see [protocol.toml](protocol.toml))
-- missing: `AnvilDamagePacket`, `AutomationClientConnectPacket`, `BossEventPacket`, `ClientCacheStatusPacket`, `ClientCameraAimAssistPacket`, `ClientMovementPredictionSyncPacket`, `CommandBlockUpdatePacket`, `DebugInfoPacket`, `MapCreateLockedCopyPacket`, `MapInfoRequestPacket`, `ModalFormResponsePacket`, `NetworkStackLatencyPacket` and 25 more
+- 9 more partial rows with other gaps (see [protocol.toml](protocol.toml))
+- missing: `AnvilDamagePacket`, `AutomationClientConnectPacket`, `BossEventPacket`, `ClientCacheStatusPacket`, `ClientCameraAimAssistPacket`, `ClientMovementPredictionSyncPacket`, `CommandBlockUpdatePacket`, `DebugInfoPacket`, `MapCreateLockedCopyPacket`, `MapInfoRequestPacket`, `ModalFormResponsePacket`, `NetworkStackLatencyPacket` and 22 more
 
 **clientbound**
 
 - `SetCommandsEnabledPacket`, `SetHealthPacket`: the test compares a hand-built packet with the capture; the value and timing the server sends are not compared
-- `AddPlayerPacket`: sent to the players in send range like BDS (when and to whom are verified) with the feet position, game type and actor data of the BDS player-data capture and the player's abilities (protocol/relay captures); device id, build platform and held item differ from BDS
+- `AddPlayerPacket`: sent to the players in send range like BDS (when and to whom are verified) with the feet position, game type and actor data of the BDS player-data capture, the player's abilities (protocol/relay captures) and its held item (not compared: no capture has one); device id and build platform differ from BDS
 - `BlockEventPacket`: chest lids and note blocks only; pistons and other block events missing
 - `CameraAimAssistPacket`: only /aimassist clear sends it: /aimassist set always answers unsupportedCameraType, because unastar does not learn the camera a client uses, so no aim assist is ever set
 - `CameraInstructionPacket`: no spline is ever played: unastar loads no camera splines from packs, so /camera play_spline always fails (as on BDS without any)
-- 17 more partial rows with other gaps (see [protocol.toml](protocol.toml))
+- 16 more partial rows with other gaps (see [protocol.toml](protocol.toml))
 - missing: `AddBehaviorTreePacket`, `AddPaintingPacket`, `AddVolumeEntityPacket`, `AwardAchievementPacket`, `CameraAimAssistActorPriorityPacket`, `ChangeDimensionPacket`, `ChangeMobPropertyPacket`, `ClientboundAttributeLayerSyncPacket`, `ClientboundCloseFormPacket`, `ClientboundDataDrivenUICloseScreenPacket`, `ClientboundDataDrivenUIReloadPacket`, `ClientboundDataDrivenUIShowScreenPacket` and 39 more
 
 ### Protocol provisional values
 
 Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it and clears the way to `verified`.
 
+- a client that may run /difficulty changes it from its settings screen, any other is sent the difficulty that stays: `SetDifficultyPacket`
+- a client that may run /gamemode changes its own mode from its settings screen, any other is sent the mode it has: `SetPlayerGameTypePacket`
+- a client's bite (event 57) is relayed with the eaten item as data, network id above 16 bits of data value, as public server software does: `ActorEventPacket`
+- a landing sounds from a fall of 0.8 blocks on (the shortest one captured is 0.84): `LevelSoundEventPacket`
+- a list over 64 emotes is dropped: `EmoteListPacket`
 - a player gets at most 16384 answers a tick to copies and to sub-chunks outside its view or the world; the rest is dropped, and of each further request that tick only the first 1024 entries are read: `SubChunkRequestPacket`
+- a player has 40 relayed actions at once and 2 more a tick, one more for every 512 bytes; a faster client is not heard: `ActorEventPacket`, `AnimatePacket`, `EmoteListPacket`, `EmotePacket`, `TextPacket`
+- a player's armour is sent whole after AddPlayer when it wears any, and on every change: `MobArmorEquipmentPacket`
+- a player's off hand is sent when it changes, as slot 1 of window 119 like a mob's: `MobEquipmentPacket`
+- a reported hand is shown once a tick, with what the server holds; no capture has a client reporting one: `MobEquipmentPacket`
+- a skin over 128 KiB is plain in the player lists of a join and follows in this packet: `PlayerSkinPacket`
 - an answer is split at 1024 entries or 128 KiB: `SubChunkRequestPacket`
+- an emote without a UUID, longer than 5 minutes or with more than 256 bytes of texts is dropped, and an XUID in it is the sender's: `EmotePacket`
 - an item that is not a block item (doors, hoppers, cakes, ...) is named by its native name key; measured for the flower pot, the oak sign, five minecarts and the end crystal only: `GuiDataPickItemPacket`
 - at most 16384 first answers a tick; the rest waits: `SubChunkRequestPacket`
+- at most 2 MiB, images at most 4096 a side, 65,536 values in a geometry: over that a change is dropped without an answer, and a player that logs in with such a skin is shown whole in plain grey: `PlayerSkinPacket`
+- creative players may switch flying and spectators may start it; every other request is answered with the abilities the player has (BDS's answer is not measured): `RequestAbilityPacket`
+- everyone else online gets the change, with empty skin names: `PlayerSkinPacket`
+- item data over 2 KiB is not shown to viewers: `MobEquipmentPacket`
+- one change every 10 seconds for each 64 KiB of the skin, the newest; 1 MiB of skins a tick for the server, one receiver after the other: `PlayerSkinPacket`
+- only a player at operator level may send it, not about itself; a refused sender is shown the abilities the target keeps: `RequestPermissionsPacket`
 - standing signs of every wood give their sign item, as the oak one does: `GuiDataPickItemPacket`
+- the custom abilities are the low eight bits in the order of UpdateAbilities: `RequestPermissionsPacket`
 - the last one of a player in a tick counts: `LecternUpdatePacket`
 - the page counts from 0; the total the client sends is ignored: `LecternUpdatePacket`
+- the skin is written as BDS writes a login's (never trusted, no PlayFab id, geometry rewritten): `PlayerSkinPacket`
 
 ## World generation
 
@@ -922,9 +944,9 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 
 - `interface.camera`: the join's camera presets and the /camera, /camerashake and /aimassist answers and instructions match the BDS captures; no camera splines, and aim assist is never applied (the client's camera type is not known)
 - `interface.chat`: plain chat is relayed (cancellable by plugins) and /tell, /me, /say, /tellraw and /list answer like BDS; plain chat formatting is not checked against BDS
-- `interface.player_list`: the player list, classic and persona skins and emotes match BDS; in-game skin changes (PlayerSkinPacket) and the locator bar are not implemented
+- `interface.player_list`: the player list, classic and persona skins and emotes match BDS; skins changed during play are shown and kept, but were not compared with BDS (protocol PlayerSkinPacket); the locator bar is not implemented
 - `interface.scoreboard`: objectives, scores and the sidebar, list and belowname displays answer and reach players as BDS sends them, saved with the world (the scoreboard command row); the scores of actors that die are not measured; Bedrock has no teams
-- `interface.sounds_particles`: block break/place, cracking, container, door-break and some mob sounds and particles; no PlaySound/SpawnParticleEffect, client sounds are not relayed, most actions are silent
+- `interface.sounds_particles`: block break/place, cracking, container, door-break, eating, drinking, throwing, item, landing and equip sounds and some mob sounds and particles; BDS sends no sound for a hurt player or a picked up item in the race and mining captures (clients play those themselves); no capture has a player walk more than a few steps, so whether BDS sends footsteps is not measured; nor is whether a creative player's landing sounds or BDS relays a client's own sounds
 - 1 more partial rows with other gaps (see [systems.toml](systems.toml))
 
 **mobs**
@@ -942,11 +964,11 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 
 - `platform.addons`: actor and item registries accept addon definitions in code; no custom behaviour packs are loaded from disk and custom blocks/recipes are not supported
 - `platform.resource_packs`: jolyne negotiates and serves packs, but unastar always offers an empty pack list (no packs configured or loaded from disk)
-- `platform.server_config`: own config file with operators, max players, difficulty and world settings, and allowlist.json and permissions.json in BDS's format; permissions.json's visitor level acts as member; no server.properties keys like level-seed/tick-distance parity
+- `platform.server_config`: own config file with operators, max players, difficulty and world settings, and allowlist.json and permissions.json in BDS's format; no server.properties keys like level-seed/tick-distance parity
 
 **player**
 
-- `player.abilities_permissions`: abilities follow the game mode; configured operators get operator commands, member/operator command levels answer like BDS and /op, /deop change them until restart (not saved); no visitor or custom permission levels, RequestAbility/RequestPermissions or UpdateAdventureSettings; block uses (containers, doors, stations and the blocks used in place) check reach and game mode, not the visitor permission or a clear line to the block
+- `player.abilities_permissions`: abilities follow the game mode; member and operator answer like BDS, visitor and custom levels are given by /permission set and the player list of the pause screen and enforced for breaking, placing, using blocks, containers, hurting by hand and with projectiles, using items on actors, turning lectern pages, hitting fireballs back and fishing actors in; losing one closes the block's window and sign editor, stops the break and wakes the sleeper; not enforced for the chicks of thrown eggs, experience bottles, fire a water potion puts out or picking items up; no default permission level setting (BDS's default-player-permission-level); custom abilities are not saved; block uses do not ask for a clear line to the block
 - `player.block_breaking`: in creative, a PredictDestroyBlock without a StartDestroyBlock in its input is refused like one on air, which BDS was not seen doing; of the block action types BDS cannot read in an input only CreativeDestroyBlock was measured; this server sends the block changes of a tick after the next inputs' corrections, BDS before them
 - `player.block_placing`: how each block is placed, connects and is supported is in its own row (blocks) and its item's block_placer row (items), which list what is missing; bone meal follows public references
 - `player.combat`: melee against mobs (damage, critical hits, strength and the sprint and knockback pushes worked out as against players) and mob attacks on players with hurt timer, armour and knockback; bows, crossbows and snowballs; hits wear the weapon. Player-versus-player melee matches the BDS PvP sweep (710 trials, three lockstep clients) when the hits are applied in BDS's order: reach 6.7 / 12 between positions, the claimed position within 6, the held item, the pvp rule, immune modes and dead attackers, weapon damage with Sharpness, Strength and Weakness, critical hits (no Blindness or Slow Falling), armour, Protection and Resistance before the hurt window, the excess hit's push and hurt event, the window counted from packet arrival, the sprint and Knockback second push, knockback resistance, the hit particles, last-hurt-by and sound. unastar applies every input of a tick before every attack, with the attacker's state from before its first input, and attacks in arrival order: an attack sent after its own input, different players' attacks in one tick, and the victim moving between two hits of a tick follow BDS only once packets are applied in BDS's order (decision 0045; ignored tests). The victim's velocity is the one its client reported. Shields and totems have rows of their own (items shield/shield, totem_of_undying). A mace smashes after a fall of more than 1.5 blocks (minecraft:mace/weapon). No thrown tridents, strict entity-interaction facing check or crits on climbables, in water or riding (unmeasured)
@@ -976,12 +998,14 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a broken stand drops whole stacks, not random parts: `crafting.brewing`
 - a bubble column's limits of 0.7 up, 1.8 up in its top block and 0.9 down in its top block: never reached in a BDS run (only the 0.3 down is), so past the speeds the runs show the copy follows its client between a limit just above them and none at all, or 1.8 up: `player.movement`
 - a chunk that is not loaded gives no light: light that came from it or through it goes when it unloads: `world.lighting`
+- a client that repeats long messages is not heard until they are paid off (512 bytes a relay, 40 relays a second): `interface.chat`
 - a cobweb, a sweet berry bush, a bubble column, the side of honey, climbing and a teleport end a fall, and a slow-falling player counts none: measured are water and powder snow, and Slow Falling on a cow: `player.damage_sources`
 - a craft doLimitedCrafting refuses answers status 3 (action request not allowed); BDS's status is not measured: `crafting.recipe_book`
 - a current next to a cell without water that would not stop a body follows the water under that cell: no BDS run shows it for a player, and it is judged: `player.movement`
 - a fire's tick comes 30 to 39 ticks after the last, the first one too (Minecraft Wiki; eight recorded lifetimes agree): `world.fire`
 - a hit that absorption takes whole hurt all the same: its sound, its enchantments and the wear of weapon and armour follow, and it costs the victim food, and an arrow is used up instead of bouncing: `player.combat`
 - a hook that gets into deeper water than the capture's three blocks, or is cast under water, comes up to the surface at once, 16 blocks at most: `player.fishing`
+- a landing sounds from a fall of 0.8 blocks on (the shortest one captured is 0.84): `interface.sounds_particles`
 - a level above the highest vanilla one counts as that one: `crafting.enchantments`
 - a look fills a cauldron by one of its six levels with chance 0.05 in rain and 0.1 in snow: `world.weather`
 - a mob's enchanted weapon adds what it adds in a player's hand: `crafting.enchantments`
@@ -992,11 +1016,13 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a recipe taken with /recipe returns when the main inventory gets more of its item, not while the item is only held or moves between the slots, the cursor, the crafting grid, the armour and the off hand; the chest recipe also returns when a tenth slot fills again or any item arrives while ten are full: `crafting.recipe_book`
 - a running brew is saved every 100 ticks, so a reload may take it back by up to 5 seconds: `crafting.brewing`
 - a sleeping player is hit as the 0.2-block box its viewers are sent, lying on the mattress: `world.explosions`
+- a splash potion or tipped arrow of a player that may not hurt someone gives it no effect at all, a good one neither: `player.abilities_permissions`
 - a strike deals 5 damage and sets alight for 8 seconds within 3 blocks and 9 up, and starts up to five fires on normal and hard: `world.weather`
 - a swimmer at the surface steers towards its look, drifts or holds its height: no rule fits the BDS runs yet, so the copy follows its client between them: `player.movement`
 - a swimmer holding the jump key steers and rises 0.04 more: no BDS run has one, so the copy follows its client with or without the steering: `player.movement`
 - a ticking chunk has one column looked at every 16 ticks on average: water freezes and snow settles in block light under 10; ice and snow melt above 11: `world.weather`
 - a ticking chunk is struck once in 100000 ticks at a lightning level over 0.9, only where it rains: `world.weather`
+- a visitor has none of the six member abilities: `player.abilities_permissions`
 - a wait of 100 to 600 ticks before Lure (the four captured waits with Lure III, 80 and three times 20 ticks, fit it better than 100 to 900): `player.fishing`
 - an anvil wears at 5 of 33 uses, the count in the captures: `crafting.anvil`
 - an armour trim is stored as Trim with bare Material and Pattern ids (public format): `crafting.loot_tables`
@@ -1009,6 +1035,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - an offer that costs less than its position is refused below its position in levels: `crafting.enchanting`
 - an offer without enchantments is refused: `crafting.enchanting`
 - another rod in the hand keeps the hook out: `player.fishing`
+- armour and shields put on in the inventory screen sound as with /replaceitem: `interface.sounds_particles`
 - at most 128 fires tick in one server tick (our safety limit): `world.fire`
 - bane of arthropods slows for 20 ticks and a draw below 10 more a level, with slowness IV (Minecraft Wiki): `crafting.enchantments`
 - banner patterns, their items and dye colours follow minecraft.wiki: `crafting.stonecutter_loom_cartography`
@@ -1066,8 +1093,10 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the rod breaks after 384 wear: `player.fishing`
 - the slots take only items that wear or carry enchantments: `crafting.grindstone`
 - thorns answers a melee or projectile hit with 15 % a level for each piece, the strongest of draws of 1 to 5, pushes the attacker and wears a player's piece by 2 (Minecraft Wiki): `crafting.enchantments`
+- using an item on an actor needs the doors-and-switches ability, and a crafting table or another station the open-containers one: `player.abilities_permissions`
 - what a client sends to copy a banner in the grid: the original is not consumed: `crafting.stonecutter_loom_cartography`
 - what a client sends to copy a book in the grid: the original stays and is not consumed, each book and quill makes one copy of the next generation: `player.books`
+- what a player says takes from its relay budget by its size with the names in, and is refused with commands.generic.too.many.requests when that is spent; over 16 selectors or 8 KiB of text are refused with commands.generic.invalidMessage: `interface.chat`
 - while it rains monsters and adjust_for_weather entries judge the light under a sky darkened by 10 (26.30 game build, not re-checked on 1.26.51): `mobs.natural_spawning`
 - wind burst throws the attacker up at 1.2, 1.75 and 2.2 blocks a tick (Minecraft Wiki): `crafting.enchantments`
 - with doTileDrops off a block drops no items either when it pops, is washed away, is broken by an explosion or by a mob, or is snow dug with a shovel (BDS: only a survival player's breaks and the destroy mode of /setblock and /fill are measured): `world.game_rules`

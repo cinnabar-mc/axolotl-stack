@@ -14,6 +14,7 @@ use jolyne::valentine::{
     BorrowedMcpePacket, BorrowedMcpePacketData, McpePacket, McpePacketArgs, McpePacketData,
     McpePacketName,
 };
+use valentine::bedrock::codec::BedrockSized;
 
 impl GameServer {
     /// Route an inbound packet into the appropriate domain queue.
@@ -152,7 +153,9 @@ impl GameServer {
                 }
             }
             McpePacketData::TextPacket(pk) => {
-                if let Some(mut q) = world.get_resource_mut::<ChatPacketQueue>() {
+                if super::client_packets::limits::take(world, entity, pk.encoded_size())
+                    && let Some(mut q) = world.get_resource_mut::<ChatPacketQueue>()
+                {
                     q.0.push((entity, session_id, ChatAction::Text(pk)));
                 }
             }
@@ -234,8 +237,31 @@ impl GameServer {
                 // Intentionally ignored — use PlayerAuthInput instead
             }
             McpePacketData::AnimatePacket(pk) => {
-                crate::server::broadcast::relay_player_swing(world, entity, &pk);
+                if super::client_packets::limits::take(world, entity, pk.encoded_size()) {
+                    crate::server::broadcast::relay_player_swing(world, entity, &pk);
+                }
             }
+            McpePacketData::ActorEventPacket(pk) => {
+                super::client_packets::relay_eating(world, entity, &pk);
+            }
+            McpePacketData::PlayerSkinPacket(pk) => {
+                super::appearance::skin::change_requested(world, entity, *pk);
+            }
+            McpePacketData::RequestAbilityPacket(pk) => {
+                super::client_packets::permissions::ability_requested(world, entity, &pk);
+            }
+            McpePacketData::RequestPermissionsPacket(pk) => {
+                super::client_packets::permissions::permissions_requested(world, entity, &pk);
+            }
+            McpePacketData::SetDifficultyPacket(pk) => {
+                super::client_packets::settings::difficulty_requested(world, entity, &pk);
+            }
+            McpePacketData::SetPlayerGameTypePacket(pk) => {
+                super::client_packets::settings::game_type_requested(world, entity, &pk);
+            }
+            // The server plays the sounds itself; a client's would let it
+            // play any sound anywhere (`client_packets`).
+            McpePacketData::LevelSoundEventPacket(_) => {}
             // Relayed or answered as BDS does (`client_packets`).
             McpePacketData::EmotePacket(pk) => {
                 super::client_packets::relay_emote(world, entity, &pk);

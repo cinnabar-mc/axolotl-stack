@@ -169,8 +169,9 @@ fn emotes_reach_the_other_players_with_the_server_flag_like_bds() {
         );
         for (sent, received) in sent.iter().zip(&received) {
             let emote: EmotePacket = decode(sent);
-            let (world, sender, mut own, mut other) = pair(emote.actor_runtime_id.actor_runtime_id);
-            relay_emote(&world, sender, &emote);
+            let (mut world, sender, mut own, mut other) =
+                pair(emote.actor_runtime_id.actor_runtime_id);
+            relay_emote(&mut world, sender, &emote);
             assert_eq!(
                 sent_payload(&other.try_recv().unwrap()),
                 payload(received),
@@ -196,12 +197,68 @@ fn emote_lists_reach_the_other_players_unchanged_like_bds() {
             panic!("{run}: the host got the emote list");
         };
         let list: EmoteListPacket = decode(sent);
-        let (world, sender, mut own, mut other) = pair(list.runtimeid.actor_runtime_id);
-        relay_emote_list(&world, sender, &list);
+        let (mut world, sender, mut own, mut other) = pair(list.runtimeid.actor_runtime_id);
+        relay_emote_list(&mut world, sender, &list);
         assert_eq!(sent_payload(&other.try_recv().unwrap()), payload(received));
         assert!(own.try_recv().is_err());
         assert_eq!(answers(run, "guest", seq(sent)), Vec::<String>::new());
     }
+}
+
+/// Emotes a client could not have made, or that claim another account, and
+/// lists long enough to matter are not passed on; a client that repeats its
+/// emote is heard no more than its relays allow, then again once they refill.
+#[test]
+fn hostile_emotes_are_bounded() {
+    let emote = EmotePacket {
+        actor_runtime_id: jolyne::valentine::types::ActorRuntimeId {
+            actor_runtime_id: 5,
+        },
+        emote_id: "4c8ae710-df2e-47cd-814d-cc7bf21a3d67".into(),
+        xuid: "someone else".into(),
+        ..Default::default()
+    };
+    let (mut world, sender, _own, mut other) = pair(5);
+    world.insert_resource(crate::ecs::resources::TickCounter::default());
+    relay_emote(&mut world, sender, &emote);
+    let McpePacketData::EmotePacket(relayed) = other.try_recv().unwrap().data else {
+        panic!("an emote");
+    };
+    assert_eq!(&*relayed.xuid, "", "the sender has no XUID");
+
+    let changes: [fn(&mut EmotePacket); 4] = [
+        |emote| emote.emote_id = "x".repeat(1 << 16).into(),
+        |emote| emote.emote_length_ticks = u32::MAX,
+        |emote| emote.platform_id = "x".repeat(1 << 16).into(),
+        |emote| emote.actor_runtime_id.actor_runtime_id = 1000,
+    ];
+    for change in changes {
+        let mut hostile = emote.clone();
+        change(&mut hostile);
+        relay_emote(&mut world, sender, &hostile);
+        assert!(other.try_recv().is_err());
+    }
+    let list = EmoteListPacket {
+        runtimeid: emote.actor_runtime_id.clone(),
+        emotepieceids: vec![uuid::Uuid::nil(); MAX_LISTED_EMOTES + 1],
+    };
+    relay_emote_list(&mut world, sender, &list);
+    assert!(other.try_recv().is_err());
+
+    // One relay is spent above.
+    let flood = |world: &mut World, other: &mut mpsc::Receiver<McpePacket>| {
+        (0..10 * limits::RELAY_BURST)
+            .filter(|_| {
+                relay_emote(world, sender, &emote);
+                other.try_recv().is_ok()
+            })
+            .count() as i64
+    };
+    assert_eq!(flood(&mut world, &mut other), limits::RELAY_BURST - 1);
+    world
+        .resource_mut::<crate::ecs::resources::TickCounter>()
+        .current += 3;
+    assert_eq!(flood(&mut world, &mut other), 3 * limits::RELAY_PER_TICK);
 }
 
 #[test]

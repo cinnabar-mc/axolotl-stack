@@ -40,6 +40,8 @@ use crate::entity::player_life::actor_data::{ExplicitGameMode, PlayerActorData};
 use crate::entity::send_range::{Candidates, ViewerChanges};
 use crate::entity::systems::physics::{BlockSource, collect_block_boxes};
 use crate::registry::collision::Aabb;
+use crate::server::game::appearance::equipment::ShownEquipment;
+use crate::server::game::client_packets::permissions::{GivenAccess, access};
 
 /// One accepted `PlayerAuthInput`, to relay to the player's viewers.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -123,8 +125,9 @@ pub fn sync_player_viewers(
             &Rotation,
             &GameMode,
             Has<ExplicitGameMode>,
-            Has<crate::command::Operator>,
+            (Has<crate::command::Operator>, Option<&GivenAccess>),
             &PlayerActorData,
+            Option<&ShownEquipment>,
             Option<&mut ActorViewers>,
         ),
         With<Player>,
@@ -159,8 +162,9 @@ pub fn sync_player_viewers(
         rotation,
         game_mode,
         explicit_game_mode,
-        operator,
+        (operator, given_access),
         actor_data,
+        equipment,
         viewers,
     ) in &mut players
     {
@@ -198,13 +202,21 @@ pub fn sync_player_viewers(
                 super::broadcast::add_player_game_type(*game_mode, explicit_game_mode),
                 actor_data,
                 *game_mode,
-                operator,
+                access(given_access, operator),
+                equipment.map_or_else(Default::default, |worn| worn.held().clone()),
             ));
+            let worn: Vec<McpePacket> = equipment
+                .into_iter()
+                .flat_map(|worn| worn.after_add_player(runtime_id.0))
+                .collect();
             for viewer in changes.fresh {
                 if let Ok((_, session, _)) = sessions.get(viewer)
                     && session.send(add.clone())
                 {
                     viewers.viewers.push(viewer);
+                    for packet in &worn {
+                        let _ = session.send(packet.clone());
+                    }
                 }
             }
         }

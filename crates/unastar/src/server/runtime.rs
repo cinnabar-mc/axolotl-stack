@@ -535,7 +535,7 @@ async fn network_tick(
                 initial_position,
                 saved_data,
                 enchanting_seed,
-                client_data,
+                roster_entry,
                 chunk_radius,
                 outbound_tx,
                 inbound_rx,
@@ -546,7 +546,7 @@ async fn network_tick(
                 inbound.register(session_id, inbound_rx);
                 let player = spawn_or_reject(
                     server,
-                    client_data,
+                    roster_entry,
                     PlayerSpawnData {
                         session_id,
                         display_name,
@@ -598,7 +598,7 @@ const UNRESTORABLE_PLAYER_MESSAGE: &str = "Unable to restore player inventory.";
 /// player never enters the world, so its stored record is left untouched.
 fn spawn_or_reject(
     server: &mut GameServer,
-    client_data: Option<Box<jolyne::auth::ClientData>>,
+    roster_entry: Option<Box<crate::server::game::roster::RosterEntry>>,
     data: PlayerSpawnData,
 ) -> Option<bevy_ecs::entity::Entity> {
     use jolyne::valentine::{
@@ -626,7 +626,7 @@ fn spawn_or_reject(
         }));
         return None;
     }
-    let error = match server.spawn_player_with_login(data, client_data.as_deref()) {
+    let error = match server.spawn_player_with_entry(data, roster_entry.map(|entry| *entry)) {
         Ok(player) => return Some(player),
         Err(error) => error,
     };
@@ -733,7 +733,7 @@ fn spawn_accept_loop(mut listener: BedrockListener<RaknetListener>, state: Accep
                                 position: initial_position,
                                 saved_data,
                                 enchanting_seed,
-                                client_data,
+                                roster_entry,
                                 reservation,
                             }) => {
                                 let display_name = identity.display_name().to_string();
@@ -772,7 +772,7 @@ fn spawn_accept_loop(mut listener: BedrockListener<RaknetListener>, state: Accep
                                         initial_position: spawn_to_dvec3(&initial_position),
                                         saved_data: saved_data.map(Box::new),
                                         enchanting_seed,
-                                        client_data: Some(Box::new(client_data)),
+                                        roster_entry: Some(Box::new(roster_entry)),
                                         chunk_radius,
                                         outbound_tx: outbound_tx.clone(),
                                         inbound_rx,
@@ -1033,7 +1033,7 @@ mod network_tick_tests {
                 initial_position: glam::DVec3::new(START_X, 17.0, 0.5),
                 saved_data: None,
                 enchanting_seed: 7,
-                client_data: None,
+                roster_entry: None,
                 chunk_radius: 0,
                 outbound_tx,
                 inbound_rx,

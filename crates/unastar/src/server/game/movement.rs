@@ -367,6 +367,9 @@ fn process_auth_input(
         if situation.effects.slow_falling {
             *fall = PlayerFall::default();
         }
+        if fall.fall.landed.is_some() {
+            fall.landed_from = Some(old_pos - DVec3::Y * crate::entity::PLAYER_EYE_HEIGHT);
+        }
     }
     if let Some(mut moves) = moves {
         moves.record(

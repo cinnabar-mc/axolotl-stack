@@ -8,6 +8,7 @@ use bevy_ecs::prelude::*;
 use glam::IVec3;
 use tracing::{debug, trace};
 
+use super::client_packets::permissions::{Ability, may};
 use super::packet_queues::{BlockAction, BlockPacketQueue};
 use crate::ecs::events::{EventBuffer, ServerEvent};
 use crate::entity::components::{BreakingState, PlayerSession, PlayerUuid};
@@ -127,7 +128,7 @@ fn process_auth_input_block_actions(
             debug!(pos = ?position, face, action = ?action_item.player_action_type, "Ignored a block action with no valid face");
             continue;
         }
-        if !can_interact(world, player_entity, position)
+        if !can_mine(world, player_entity, position)
             && !matches!(
                 action_item.player_action_type,
                 EnumsPlayerActionType::Abortdestroyblock | EnumsPlayerActionType::Stopdestroyblock
@@ -582,6 +583,29 @@ fn can_interact(world: &World, entity: Entity, position: (i32, i32, i32)) -> boo
     origin.distance_squared(nearest) <= reach * reach
 }
 
+/// [`can_interact`] for breaking, which the player's permissions must allow.
+fn can_mine(world: &World, player: Entity, position: (i32, i32, i32)) -> bool {
+    can_interact(world, player, position) && may(world, player, Ability::Mine)
+}
+
+/// Ends the break a player is at, for it and everyone who sees the crack.
+pub(crate) fn abandon_break(world: &mut World, player: Entity) {
+    let Some(mut breaking) = world.get_mut::<BreakingState>(player) else {
+        return;
+    };
+    let position = breaking.position;
+    breaking.stop();
+    if let Some(position) = position {
+        broadcast_level_event(
+            world,
+            position,
+            block_corner(position),
+            LEVEL_EVENT_BLOCK_STOP_BREAK,
+            0,
+        );
+    }
+}
+
 /// What `use` does on an interactive block.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum BlockUse {
@@ -681,8 +705,7 @@ pub(crate) fn commit_block_event(world: &mut World, event: &ServerEvent) {
             block_id,
             ..
         } => {
-            if can_interact(world, *entity, *position)
-                && block_at(world, *position) == Some(*block_id)
+            if can_mine(world, *entity, *position) && block_at(world, *position) == Some(*block_id)
             {
                 apply_break_block(world, *entity, position.0, position.1, position.2);
             } else {
@@ -697,11 +720,12 @@ pub(crate) fn commit_block_event(world: &mut World, event: &ServerEvent) {
             face,
             ..
         } => {
-            let upper = if can_interact(world, *entity, *position) {
-                placement_upper(world, *entity, *position, *block_id)
-            } else {
-                None
-            };
+            let upper =
+                if can_interact(world, *entity, *position) && may(world, *entity, Ability::Build) {
+                    placement_upper(world, *entity, *position, *block_id)
+                } else {
+                    None
+                };
             let Some(upper) = upper else {
                 reject_block_event(world, event);
                 return;
@@ -945,7 +969,7 @@ fn break_block(
     let instant = world
         .get::<crate::entity::components::GameMode>(player)
         .is_some_and(|mode| mode.instant_break());
-    if !can_interact(world, player, position) || creative != instant {
+    if !can_mine(world, player, position) || creative != instant {
         correct_block(world, player, position);
         return false;
     }
@@ -1245,7 +1269,17 @@ fn handle_block_click(
             face: data.face,
         });
     }
-    match block_use(world, entity, clicked) {
+    // What the player's permissions do not allow is answered like a click
+    // out of reach.
+    let refuse = |world: &World| {
+        click_corrections(world, entity, clicked_pos, data.face);
+        super::inventory::resync_inventory(world, entity);
+    };
+    let used = block_use(world, entity, clicked);
+    if used.is_some() && !may(world, entity, Ability::OpenContainers) {
+        return refuse(world);
+    }
+    match used {
         Some(BlockUse::Workbench) => {
             super::inventory::open_workbench(world, entity, clicked);
             return;
@@ -1261,7 +1295,9 @@ fn handle_block_click(
         None => {}
     }
     // Signs (and the other blocks a click acts on) answer before placement.
-    if let Some(changed) = interact_with_block(world, entity, clicked_pos, data.face) {
+    if may(world, entity, Ability::DoorsAndSwitches)
+        && let Some(changed) = interact_with_block(world, entity, clicked_pos, data.face)
+    {
         // BDS answers a use with the player's inventory, and a use that
         // changed something also with the click corrections.
         super::inventory::resync_inventory(world, entity);
@@ -1269,6 +1305,9 @@ fn handle_block_click(
             click_corrections(world, entity, clicked_pos, data.face);
         }
         return;
+    }
+    if !may(world, entity, Ability::Build) {
+        return refuse(world);
     }
     // Spawn eggs spawn their mob on the clicked face instead of placing.
     let main_hand_selected = data.hand == jolyne::valentine::EnumsHandSlot::Mainhand

@@ -73,6 +73,7 @@ use crate::entity::{EntityRandom, PLAYER_EYE_HEIGHT, spawn_item_drop};
 use crate::item::ItemStack;
 use crate::registry::block::LiquidKind;
 use crate::registry::collision::Aabb;
+use crate::server::game::client_packets::permissions::may_hurt;
 use crate::server::game::durability::wear_held;
 use crate::server::game::types::ItemRegistryResource;
 use crate::server::game::{LootContext, loot_stacks, player_box};
@@ -403,7 +404,9 @@ fn reel(world: &mut World, owner: Entity, hook: Entity) -> i32 {
     };
     let way = feet + DVec3::Y * CATCH_AIM - at;
     match state.state {
-        HookState::Hooked(target) if world.get_entity(target).is_ok() => {
+        HookState::Hooked(target)
+            if world.get_entity(target).is_ok() && may_hurt(world, owner, target) =>
+        {
             let motion = motion_along(way, ACTOR_LIFT);
             if world.get::<Player>(target).is_some() {
                 push_player(world, target, motion);
@@ -589,7 +592,9 @@ fn fly(
             .iter(world)
             .filter(|(_, position, body)| may_meet(at + half, half.length(), position.0, *body))
             .map(|(actor, ..)| actor)
-            .filter(|actor| *actor != state.owner && *actor != hook),
+            .filter(|actor| *actor != state.owner && *actor != hook)
+            // It flies past what its owner may not hurt.
+            .filter(|actor| may_hurt(world, state.owner, *actor)),
     );
     for _ in 0..MOVES_PER_TICK {
         match next_hit(world, state.age, at, step, scratch) {
