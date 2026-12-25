@@ -6,7 +6,7 @@
 //! `minecraft:stop_sitting` where the definition has them: the camels change
 //! their box and who may push them there, and nothing in the packs fires those
 //! two. Any goal of a better priority that moves the mob (panic, food, a
-//! rider that steers) makes it stand up.
+//! rider that steers) makes it stand up, and so does a target.
 //!
 //! Provisional: that this goal fires the two events, and that a mob sits down
 //! only without a rider.
@@ -71,10 +71,26 @@ pub(super) fn goal_specs(entity: EntityRef<'_>, out: &mut Vec<GoalSpec>) {
 impl GoalContext<'_> {
     /// Whether the mob may sit where and as it is.
     fn seat_is_good(&self, goal: &LookAroundAndSitGoal) -> bool {
-        // One that hunts (a fox) has no time for it.
         self.body.liquid.is_none()
             && self.states.targets.target.is_none()
             && (goal.while_leashed || self.config::<Leashed>().is_none())
+    }
+
+    /// Whether the mob was saved sitting, and its goal has not run since. (The
+    /// flag of one that stands up falls only after its goals ran.)
+    fn sits_since_its_save(&self) -> bool {
+        self.states.sit.next == 0
+            && self.states.sit.looks == 0
+            && is_sitting(self.world, self.entity)
+    }
+
+    /// After the goals had their turn: a mob saved sitting whose goal could not
+    /// go on, or was not asked because a better one runs, stands up instead of
+    /// walking about in the pose.
+    pub(super) fn sit_or_stand_up(&mut self) {
+        if self.config::<LookAroundAndSitGoal>().is_some() && self.sits_since_its_save() {
+            self.sit_stop();
+        }
     }
 
     pub(super) fn sit_can_start(&mut self) -> bool {
@@ -84,10 +100,8 @@ impl GoalContext<'_> {
         if !self.seat_is_good(goal) {
             return false;
         }
-        // One that was saved sitting goes on. (The flag of one that stands up
-        // falls only after its goals ran.)
-        let saved = self.states.sit.next == 0 && is_sitting(self.world, self.entity);
-        saved
+        // One that was saved sitting goes on.
+        self.sits_since_its_save()
             || (self.tick >= self.states.sit.next
                 && self.body.on_ground
                 && riders_of(self.world, self.entity).is_empty()

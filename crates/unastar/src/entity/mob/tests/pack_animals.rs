@@ -319,6 +319,40 @@ fn a_camel_saved_sitting_goes_on_sitting() {
     assert!(up);
 }
 
+/// A camel saved sitting that has better things to do when it loads stands up
+/// at once: one that follows a cactus, and one whose seat is under water.
+#[test]
+fn a_camel_saved_sitting_does_not_walk_about_in_its_seat() {
+    let water = block("minecraft:water");
+    let pond = DVec3::new(11.5, SURFACE, 0.5);
+    for food in [true, false] {
+        let mut a = field(85, GameMode::Creative, 1, |pos| {
+            (pos.y == 64 && pos.x > 6).then_some(water)
+        });
+        a.move_player(FAR);
+        let mob = camel(&mut a, GROUND);
+        sit_down(&mut a, mob);
+        a.ticks(2);
+        let world = a.world();
+        let record = encode_for_tests(world, mob);
+        world.despawn(mob);
+        let mob = restore_mob(world, &record).unwrap();
+        assert!(sits(&mut a, mob), "it loads sitting");
+        if food {
+            a.hold("minecraft:cactus", 1);
+            a.move_player(GROUND + DVec3::X * 5.0);
+        } else {
+            put(&mut a, mob, pond);
+        }
+        a.ticks(4);
+        for _ in 0..20 {
+            assert!(!sits(&mut a, mob), "food {food}: at {}", a.feet(mob));
+            assert!((box_height(&mut a, mob) - 2.375).abs() < 1.0e-6);
+            a.ticks(1);
+        }
+    }
+}
+
 // ----- riding -----
 
 /// The player's client holds these keys (left, ahead) for `ticks` ticks.
