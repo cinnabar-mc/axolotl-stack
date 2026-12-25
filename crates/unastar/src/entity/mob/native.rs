@@ -344,7 +344,11 @@ impl AttackSounds {
     const fn of(class: ActorType) -> Self {
         let shoots = matches!(
             class,
-            ActorType::Blaze | ActorType::Ghast | ActorType::SnowGolem
+            ActorType::Blaze
+                | ActorType::Ghast
+                | ActorType::Llama
+                | ActorType::SnowGolem
+                | ActorType::TraderLlama
         );
         Self {
             shot: if shoots { Some(MOB_SHOOT_SOUND) } else { None },

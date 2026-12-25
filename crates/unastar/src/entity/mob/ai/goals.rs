@@ -119,10 +119,12 @@ pub enum Goal {
     NearestPrioritizedTarget,
     RiseToLiquidLevel,
     MoveToLiquid,
+    LookAroundAndSit,
+    FollowCaravan,
 }
 
 impl Goal {
-    const ALL: [Goal; 68] = [
+    const ALL: [Goal; 70] = [
         Goal::Float,
         Goal::Panic,
         Goal::Breed,
@@ -191,6 +193,8 @@ impl Goal {
         Goal::NearestPrioritizedTarget,
         Goal::RiseToLiquidLevel,
         Goal::MoveToLiquid,
+        Goal::LookAroundAndSit,
+        Goal::FollowCaravan,
     ];
 
     /// Its number is its place in [`Goal::ALL`] (checked below).
@@ -257,8 +261,11 @@ impl Goal {
             Goal::ChargeHeldItem | Goal::SummonEntity | Goal::SendEvent => {
                 GoalControls::MOVE | GoalControls::LOOK
             }
-            // The liquid goals carry their controls (`liquid::goal_specs`).
-            Goal::RiseToLiquidLevel | Goal::MoveToLiquid => GoalControls::NONE,
+            // These carry their controls (`goal_specs` of their modules).
+            Goal::RiseToLiquidLevel
+            | Goal::MoveToLiquid
+            | Goal::LookAroundAndSit
+            | Goal::FollowCaravan => GoalControls::NONE,
         }
     }
 }
@@ -644,6 +651,8 @@ pub fn goal_specs(world: &World, entity: Entity, out: &mut Vec<GoalSpec>) {
     );
     super::swim::goal_specs(entity, out);
     super::liquid::goal_specs(entity, out);
+    super::sit::goal_specs(entity, out);
+    super::caravan::goal_specs(entity, out);
 }
 
 /// A mob's eyes, as the look goals see them.
@@ -696,6 +705,8 @@ pub struct Effects {
     pub teleport: Option<DVec3>,
     /// The leap goal started: the mob's velocity after this tick's travel.
     pub leap: Option<DVec3>,
+    /// The mob joins or leaves a caravan (`super::caravan`).
+    pub caravan: Option<super::caravan::CaravanWork>,
     /// The mob rises or sinks this much toward its level in a liquid, without
     /// gravity (`super::liquid`).
     pub float: Option<f64>,
@@ -798,6 +809,8 @@ pub struct GoalStates {
     pub(super) beg: super::beg::BegState,
     pub(super) ocelot: super::ocelot_attack::OcelotAttackState,
     pub(super) liquid: super::liquid::LiquidState,
+    pub(super) sit: super::sit::SitState,
+    pub(super) caravan: super::caravan::CaravanState,
     /// Ticks the swell goal has run.
     swell_ticks: u32,
     pub(super) skip: super::skip::SkipState,
@@ -1394,6 +1407,8 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::NearestPrioritizedTarget => self.prioritized_can_start(),
             Goal::RiseToLiquidLevel => self.rise_can_run(),
             Goal::MoveToLiquid => self.to_liquid_can_start(),
+            Goal::LookAroundAndSit => self.sit_can_start(),
+            Goal::FollowCaravan => self.caravan_can_start(),
         }
     }
 
@@ -1452,6 +1467,8 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::OcelotAttack => self.ocelot_attack_can_run(),
             Goal::RiseToLiquidLevel => self.rise_can_run(),
             Goal::MoveToLiquid => self.to_liquid_can_continue(),
+            Goal::LookAroundAndSit => self.sit_can_continue(),
+            Goal::FollowCaravan => self.caravan_can_continue(),
             Goal::Tempt => {
                 let Some(goal) = self.config::<TemptGoal>() else {
                     return false;
@@ -1638,6 +1655,8 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::NearestPrioritizedTarget => self.prioritized_start(),
             Goal::RiseToLiquidLevel => {}
             Goal::MoveToLiquid => self.to_liquid_start(),
+            Goal::LookAroundAndSit => self.sit_start(),
+            Goal::FollowCaravan => self.caravan_start(),
         }
     }
 
@@ -1729,6 +1748,8 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::SendEvent => self.send_event_stop(),
             Goal::RiseToLiquidLevel => {}
             Goal::MoveToLiquid => self.to_liquid_stop(),
+            Goal::LookAroundAndSit => self.sit_stop(),
+            Goal::FollowCaravan => self.caravan_stop(),
         }
     }
 
@@ -1771,6 +1792,8 @@ impl GoalCallbacks for GoalContext<'_> {
             | Goal::StayWhileSitting
             | Goal::TeleportToOwner => {}
             Goal::RiseToLiquidLevel => self.rise_tick(),
+            Goal::LookAroundAndSit => self.sit_tick(),
+            Goal::FollowCaravan => self.caravan_tick(),
             Goal::RaidGarden => self.raid_tick(),
             Goal::RamAttack => self.ram_tick(),
             Goal::JumpToBlock => self.jump_tick(),

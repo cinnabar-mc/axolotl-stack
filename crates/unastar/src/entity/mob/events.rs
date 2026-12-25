@@ -98,6 +98,13 @@ impl MobFacts<'_> {
         match subject {
             Subject::Self_ => Some(self.entity),
             Subject::Other => self.other,
+            // A target trigger names its target as `other`, also the one the
+            // mob just dropped.
+            Subject::Target => self
+                .world
+                .get::<super::state::AttackTarget>(self.entity)
+                .map(|target| target.0)
+                .or(self.other),
             _ => None,
         }
     }
@@ -513,11 +520,7 @@ impl FilterContext for MobFacts<'_> {
             }
             // A baby born to a pet has its owner before its tamed groups.
             BuiltinTest::IsTamed => Fact::Bool(super::life::pets::is_tamed(self.world, entity)),
-            BuiltinTest::IsSitting => Fact::Bool(
-                self.world
-                    .get::<super::life::pets::Sitting>(entity)
-                    .is_some(),
-            ),
+            BuiltinTest::IsSitting => Fact::Bool(super::ai::sit::is_sitting(self.world, entity)),
             BuiltinTest::IsOwner => {
                 Fact::Bool(super::life::pets::owns(self.world, entity, self.entity))
             }

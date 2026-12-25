@@ -351,6 +351,22 @@ pub const MOVEMENT_SWAY_AMPLITUDE: f32 = 0.05;
 /// ML `minecraftcomponent_movement.sway`: `sway_frequency` 0.5.
 pub const MOVEMENT_SWAY_FREQUENCY: f32 = 0.5;
 
+// minecraft:dash_action (Mojang form `minecraft_dash_action.form.json`)
+
+/// `can_dash_underwater` false.
+pub const DASH_CAN_DASH_UNDERWATER: bool = false;
+/// `cooldown_time` 1 second.
+pub const DASH_COOLDOWN_TIME: f32 = 1.0;
+/// `horizontal_momentum` and `vertical_momentum` 1.
+pub const DASH_MOMENTUM: f32 = 1.0;
+
+// minecraft:strength (Mojang form `minecraft_strength.form.json`)
+
+/// `max` 5.
+pub const STRENGTH_MAX: i32 = 5;
+/// `value` 1.
+pub const STRENGTH_VALUE: i32 = 1;
+
 // minecraft:movement_sound_distance_offset
 
 /// Mojang form `minecraft_movement_sound_distance_offset.form.json`: `value`

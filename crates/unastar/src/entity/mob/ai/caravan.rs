@@ -1,0 +1,223 @@
+//! `minecraft:behavior.follow_caravan`: llamas walk in a row behind a leashed
+//! one.
+//!
+//! A mob without a lead joins the nearest matching mob that nobody follows
+//! yet and that is leashed itself or walks behind one that is, while the
+//! caravan has room. It follows until the row in front of it loses its lead,
+//! its head or itself. Joining and leaving fire `minecraft:join_caravan` and
+//! `minecraft:leave_caravan` where the definition has them, and `in_caravan`
+//! is true in between: a llama in a row is not angered by a hit.
+//!
+//! A row is a chain of [`CaravanHead`]s that ends at a leashed mob, and only a
+//! mob without a lead and without a head joins one, so no row is a ring. A
+//! walk along it is as long as the caravan may be at most.
+//!
+//! Provisional: how close a follower keeps, when it loses the row, and that a
+//! row forms only behind a lead (Java Edition's rules).
+
+use bevy_ecs::prelude::*;
+use glam::DVec3;
+
+use super::goals::{Goal, GoalContext};
+use super::targeting::Candidate;
+use crate::entity::goal_selector::{GoalKind, GoalSpec};
+use crate::entity::mob::MobKind;
+use crate::entity::mob::components::{FollowCaravanGoal, SelfEvent};
+use crate::entity::mob::events::MobFacts;
+use crate::entity::mob::interaction::fire_self_event;
+use crate::entity::mob::leash::Leashed;
+use crate::entity::mob::state::Dead;
+
+const JOIN: &str = "minecraft:join_caravan";
+const LEAVE: &str = "minecraft:leave_caravan";
+/// Ticks between two looks for a caravan, and between two paths along one.
+const SEARCH_TICKS: u64 = 10;
+/// Blocks a follower stays behind the one before it.
+const GAP: f64 = 2.0;
+/// Blocks behind at which it has lost the caravan.
+const LOST: f64 = 26.0;
+
+/// The mob this one walks behind.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+#[component(storage = "SparseSet")]
+#[relationship(relationship_target = CaravanTail)]
+pub struct CaravanHead(pub Entity);
+
+/// The mob that walks behind this one.
+#[derive(Component, Debug)]
+#[component(storage = "SparseSet")]
+#[relationship_target(relationship = CaravanHead)]
+pub struct CaravanTail(Entity);
+
+/// The mob joined a caravan and has not left it (the `in_caravan` filter). It
+/// outlives a head that vanished until the goal ends.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+#[component(storage = "SparseSet")]
+pub struct InCaravan;
+
+/// What the goal asks for, done after every mob has thought.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CaravanWork {
+    Join(Entity),
+    Leave,
+}
+
+/// Runtime state of the caravan goal.
+#[derive(Debug, Default)]
+pub struct CaravanState {
+    head: Option<Entity>,
+    /// No look and no path before this tick.
+    next: u64,
+}
+
+/// How many mobs walk in the row that ends with `last`, its leashed head
+/// included; `None` when nobody leads it or it is longer than `most`.
+fn row(world: &World, last: Entity, most: usize) -> Option<usize> {
+    let mut at = last;
+    for length in 1..=most {
+        if world.get::<Leashed>(at).is_some() {
+            return Some(length);
+        }
+        at = world.get::<CaravanHead>(at)?.0;
+    }
+    None
+}
+
+/// The goal of this module, if `entity` has it.
+pub(super) fn goal_specs(entity: EntityRef<'_>, out: &mut Vec<GoalSpec>) {
+    out.extend(entity.get::<FollowCaravanGoal>().map(|goal| GoalSpec {
+        id: Goal::FollowCaravan.id(),
+        kind: GoalKind::Normal,
+        priority: goal.base.priority,
+        controls: goal.controls,
+    }));
+}
+
+impl GoalContext<'_> {
+    /// The nearest end of a row with room for one more.
+    fn nearest_row(&self, goal: &FollowCaravanGoal) -> Option<Entity> {
+        let reach = goal
+            .entries
+            .iter()
+            .map(|entry| f64::from(entry.max_dist))
+            .fold(0.0, f64::max);
+        let feet = self.body.feet;
+        self.nearby
+            .mobs_in(self.aabb().inflate(DVec3::splat(reach)))
+            .filter(|mob| {
+                let distance = mob.feet.distance(feet);
+                mob.entity != self.entity
+                    && !mob.dead
+                    && self.world.get::<CaravanTail>(mob.entity).is_none()
+                    && row(self.world, mob.entity, goal.most.saturating_sub(1)).is_some()
+                    && goal.entries.iter().any(|entry| {
+                        distance <= f64::from(entry.max_dist)
+                            && entry.filter.evaluate(&MobFacts {
+                                world: self.world,
+                                entity: self.entity,
+                                other: Some(mob.entity),
+                            })
+                    })
+            })
+            .min_by(|a, b| {
+                a.feet
+                    .distance_squared(feet)
+                    .total_cmp(&b.feet.distance_squared(feet))
+            })
+            .map(|mob| mob.entity)
+    }
+
+    pub(super) fn caravan_can_start(&mut self) -> bool {
+        let Some(goal) = self.config::<FollowCaravanGoal>() else {
+            return false;
+        };
+        if self.tick < self.states.caravan.next
+            || self.config::<Leashed>().is_some()
+            || self.config::<CaravanHead>().is_some()
+        {
+            return false;
+        }
+        self.states.caravan.next = self.tick + SEARCH_TICKS;
+        self.states.caravan.head = self.nearest_row(goal);
+        self.states.caravan.head.is_some()
+    }
+
+    pub(super) fn caravan_start(&mut self) {
+        self.states.caravan.next = self.tick;
+        self.effects.caravan = self.states.caravan.head.map(CaravanWork::Join);
+    }
+
+    pub(super) fn caravan_can_continue(&self) -> bool {
+        let (Some(goal), Some(head)) =
+            (self.config::<FollowCaravanGoal>(), self.states.caravan.head)
+        else {
+            return false;
+        };
+        // Another mob may have taken the place in the tick it was found.
+        self.config::<CaravanHead>() == Some(&CaravanHead(head))
+            && row(self.world, head, goal.most).is_some()
+            && Candidate::of(self.world, head)
+                .is_some_and(|head| head.feet().distance(self.body.feet) <= LOST)
+    }
+
+    pub(super) fn caravan_tick(&mut self) {
+        let Some(goal) = self.config::<FollowCaravanGoal>() else {
+            return;
+        };
+        let Some(head) = self
+            .states
+            .caravan
+            .head
+            .and_then(|head| Candidate::of(self.world, head))
+            .map(|head| head.feet())
+        else {
+            return;
+        };
+        if head.distance(self.body.feet) <= GAP {
+            self.nav.stop(self.movement);
+        } else if self.tick >= self.states.caravan.next {
+            self.states.caravan.next = self.tick + SEARCH_TICKS;
+            self.repath_toward(head, goal.base.speed_multiplier);
+        }
+    }
+
+    pub(super) fn caravan_stop(&mut self) {
+        self.states.caravan.head = None;
+        self.states.caravan.next = self.tick + SEARCH_TICKS;
+        self.nav.stop(self.movement);
+        self.effects.caravan = Some(CaravanWork::Leave);
+    }
+}
+
+/// `mob` joins or leaves a caravan.
+pub(super) fn finish(world: &mut World, mob: Entity, work: CaravanWork) {
+    let event = match work {
+        CaravanWork::Join(head) => {
+            let free = world.get::<CaravanTail>(head).is_none()
+                && world.get_entity(mob).is_ok()
+                && world.get_entity(head).is_ok()
+                && world.get::<Dead>(head).is_none();
+            if !free {
+                return;
+            }
+            world.entity_mut(mob).insert((CaravanHead(head), InCaravan));
+            JOIN
+        }
+        CaravanWork::Leave => {
+            let Ok(mut left) = world.get_entity_mut(mob) else {
+                return;
+            };
+            left.remove::<CaravanHead>();
+            if left.take::<InCaravan>().is_none() {
+                return;
+            }
+            LEAVE
+        }
+    };
+    let defined = world
+        .get::<MobKind>(mob)
+        .is_some_and(|kind| kind.0.events.event(event).is_some());
+    if defined && world.get::<Dead>(mob).is_none() {
+        fire_self_event(world, mob, &SelfEvent(event.into()), None);
+    }
+}

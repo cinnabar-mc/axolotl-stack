@@ -280,7 +280,7 @@ pub fn save(world: &World, mob: Entity) -> Vec<(&'static str, NBTTag)> {
             out.push((OWNER_UUID, NBTTag::String(tag::String(uuid.to_string()))));
         }
     }
-    if world.get::<Sitting>(mob).is_some() {
+    if world.get::<Sitting>(mob).is_some() || ai::sit::sits_over_reload(world, mob) {
         out.push((SITTING, NBTTag::Byte(1u8.into())));
     }
     out
@@ -334,6 +334,8 @@ pub fn restore(
         let mut entity = world.entity_mut(mob);
         entity.insert(Sitting);
         ai::set_flag(&mut entity, actor_flags::SITTING, true);
+    } else if sitting && ai::sit::resumes_sitting(world, mob) {
+        ai::set_flag(&mut world.entity_mut(mob), actor_flags::SITTING, true);
     }
     Ok(())
 }

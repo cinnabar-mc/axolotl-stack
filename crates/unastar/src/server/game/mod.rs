@@ -976,6 +976,8 @@ impl GameServer {
                 .after(despawn_dead)
                 .before(tick_block_breaking),
         );
+        ecs.schedule_mut()
+            .add_systems(crate::entity::riding::dash::end_dash_cooldowns.in_set(EntityLogicSet));
         // Environment sensors, timers, then anger. Their group changes
         // apply at the next tick's definition barrier (`PhysicsSet`), which
         // is when anger that spread this tick starts on its receivers.

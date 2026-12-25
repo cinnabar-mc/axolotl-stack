@@ -15,6 +15,7 @@ mod avoid_block;
 pub(crate) mod barter;
 mod beg;
 mod break_door;
+pub(crate) mod caravan;
 pub(crate) mod carry;
 mod climb;
 mod control;
@@ -48,6 +49,7 @@ mod ranged;
 pub mod roost;
 pub mod sensing;
 pub mod silverfish;
+pub(crate) mod sit;
 mod skip;
 pub(crate) mod spell;
 mod swim;
@@ -201,6 +203,8 @@ struct Deferred {
     events: Vec<(Entity, SelfEvent)>,
     /// Mobs mounting the mob they walked to `(rider, mount)`.
     mounts: Vec<(Entity, Entity)>,
+    /// Mobs that join or leave a caravan.
+    caravans: Vec<(Entity, caravan::CaravanWork)>,
     /// Potions taken in hand and drunk.
     potions: Vec<(Entity, potion::PotionWork)>,
     /// Crossbows being loaded.
@@ -334,6 +338,9 @@ pub fn tick_mob_ai(
     for (rider, mount) in deferred.mounts.drain(..) {
         // Another mob may have taken the seat in this tick.
         let _ = riding::mount(world, rider, mount, riding::Boarding::Asked);
+    }
+    for (entity, work) in deferred.caravans.drain(..) {
+        caravan::finish(world, entity, work);
     }
     for (entity, work) in deferred.potions.drain(..) {
         potion::finish(world, entity, work);
@@ -978,6 +985,9 @@ fn apply(world: &mut World, entity: Entity, output: Output, deferred: &mut Defer
         // At its feet (BDS 1.26.51, the buckets-eggs capture).
         super::net::sound::play_level_sound(world, Some(entity), feet, "flop", -1);
     }
+    deferred
+        .caravans
+        .extend(effects.caravan.map(|work| (entity, work)));
     deferred
         .potions
         .extend(effects.potion.map(|work| (entity, work)));

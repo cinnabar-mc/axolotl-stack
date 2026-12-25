@@ -147,9 +147,11 @@ fn supported_test(test: BuiltinTest, subject: Subject) -> bool {
         | BuiltinTest::IsOwner => subject == Subject::Other,
         // The world's clock and game rules: the same for every subject.
         BuiltinTest::IsDaytime | BuiltinTest::IsGameRule => true,
-        BuiltinTest::IsFamily
-        | BuiltinTest::HasComponent
-        | BuiltinTest::HasEquipment
+        // Also asked of a mob's target (the llamas and their wolf).
+        BuiltinTest::IsFamily | BuiltinTest::HasComponent => {
+            matches!(subject, Subject::Self_ | Subject::Other | Subject::Target)
+        }
+        BuiltinTest::HasEquipment
         | BuiltinTest::HasRangedWeapon
         | BuiltinTest::HasContainerOpen
         | BuiltinTest::EnumProperty
