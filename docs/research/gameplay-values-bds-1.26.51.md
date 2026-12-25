@@ -2,7 +2,9 @@
 
 Measured on 2026-12-24 with `tools/bds-sweep` on the superflat world (slot 2, Endstone 0.11.12, or
 plain BDS where it says so). Each question had a control case in the same run. "Ours" is the code this
-branch started from; nothing in the server was changed here. The jobs are described in the
+branch started from; nothing in the server was changed here. The server was matched to these tables
+afterwards, with tests that replay them; what still differs is in the parity rows: ours hands the items in a
+closed enchanting table back, and names a TNT nobody lit as nobody's. The jobs are described in the
 [harness README](../../tools/bds-sweep/README.md).
 
 ## Infested blocks

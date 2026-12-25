@@ -140,6 +140,7 @@ fn drop_horn(world: &mut World, mob: Entity, feet: DVec3) {
         metadata.set_int(ids::GOAT_HORN_COUNT, horns - 1);
     }
     play(world, mob, Some(HORN_BREAK_SOUND));
+    crate::entity::mob::persistence::mark_exchanged(world, mob);
     crate::entity::spawn_item_drop(world, feet, horn.with_damage(data), None);
 }
 

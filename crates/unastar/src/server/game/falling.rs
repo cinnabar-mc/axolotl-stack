@@ -9,6 +9,12 @@
 //! the vanilla behaviour dragonfly implements in `block.gravityAffected` and
 //! `entity.FallingBlockBehaviour`.
 //!
+//! Concrete powder hardens at its gravity check when water is above or beside
+//! it, and falling through water it stops, as concrete, in the first cell its
+//! middle reaches that has water above or beside it: the surface of a pool, the
+//! second cell of a shaft one block wide (BDS 1.26.51,
+//! `measured/liquids/liquids_powder_sink.json`).
+//!
 //! Scaffolding and spikes carry the flag too but fall by rules of their own
 //! (`block_update::scaffold`, `block_update::spikes`). Anvils and the tips of
 //! hanging spikes hurt what they land on ([`impact`]).
@@ -127,6 +133,8 @@ pub fn process_gravity_checks(world: &mut World) {
         };
         if is_free(world, pos - IVec3::Y) {
             start_falling(world, pos, state, impact);
+        } else {
+            super::liquids::soak_powder(world, pos);
         }
     }
 }
@@ -170,8 +178,29 @@ struct Landing {
     impact: Option<Impact>,
 }
 
-/// Exclusive system: land falling blocks that stopped on the ground.
+/// Falling concrete powder in water that hardens it stops there.
+fn stop_in_water(world: &mut World) {
+    let middle = DVec3::Y * PhysicsBody::FALLING_BLOCK.height / 2.0;
+    let falling: Vec<(Entity, IVec3, u32)> = world
+        .query::<(Entity, &Position, &FallingBlock)>()
+        .iter(world)
+        .map(|(entity, position, block)| {
+            let cell = (position.0 + middle).floor().as_ivec3();
+            (entity, cell, block.state)
+        })
+        .collect();
+    for (entity, cell, state) in falling {
+        if let Some(concrete) = super::liquids::stops_falling(world, cell, state) {
+            world.despawn(entity);
+            set_block(world, cell, concrete, true);
+        }
+    }
+}
+
+/// Exclusive system: land falling blocks that stopped on the ground, or in the
+/// water that hardens them.
 pub fn land_falling_blocks(world: &mut World) {
+    stop_in_water(world);
     let landed: Vec<Landing> = {
         let mut query = world.query::<(
             Entity,

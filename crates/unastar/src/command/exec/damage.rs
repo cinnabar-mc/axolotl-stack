@@ -68,7 +68,7 @@ pub fn run(ctx: &mut CommandContext<'_>, args: DamageArgs) -> CommandResult {
     let mut hurt = Vec::new();
     let mut spared = Vec::new();
     for target in targets {
-        if !can_be_hit(ctx.world, target) {
+        if !can_be_hit(ctx.world, target) || never_suffocates(ctx.world, target, cause) {
             spared.push(target);
             continue;
         }
@@ -116,6 +116,15 @@ fn can_be_hit(world: &World, target: Entity) -> bool {
             .allows_damage();
     }
     world.get::<MobKind>(target).is_some()
+}
+
+/// BDS 1.26.51 fails the command for `suffocation` on a player
+/// (`armor_causes.json`) and on every mob it was tried on, which all breathe
+/// water.
+fn never_suffocates(world: &World, target: Entity, cause: ActorDamageCause) -> bool {
+    cause == ActorDamageCause::Suffocation
+        && (world.get::<Player>(target).is_some()
+            || crate::entity::mob::environment::breath::ignores_suffocation(world, target))
 }
 
 /// A captured `DamageCause` value as the actor damage cause it names.
