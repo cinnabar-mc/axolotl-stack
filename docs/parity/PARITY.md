@@ -1869,10 +1869,10 @@ One row per 1.26.51 packet: inbound packets are handled, outbound packets are se
 
 **clientbound**
 
-- `LegacyTelemetryEventPacket`: no achievement is told: BDS sent 580 for four of the 82 the protocol names, and what earns the others is not recorded; nor is the use of a cauldron (303 events whose content is not understood: contents -8192)
-- `MovementEffectPacket`: sent for the push a firework rocket gives a glide (its lifetime and the player's input tick, as BDS 1.26.51 sends it); the dolphin and geyser boosts are not: neither was recorded, and the server's own simulation would have to know them (systems:player.movement)
-- `TransferPacket`: sent for /transfer only; vanilla also uses it to make players leave a world and rejoin (Mojang's protocol docs), and /reload all does not reload the world here
-- `UpdateAttributesPacket`: BDS also repeats the movement attribute in one update when it refuses a sprint start (seen, not in the committed capture), unastar does not; the repeats of a sprint that ends after a swim, of effects and of the cold are the recorded ones
+- `LegacyTelemetryEventPacket`: no achievement is told: BDS sent 580 for four of the 82 the protocol names, and what earns the others is not recorded; nor is the use of a cauldron (303 events whose content is not understood: contents -8192; session N2)
+- `MovementEffectPacket`: sent for the push a firework rocket gives a glide (its lifetime and the player's input tick, as BDS 1.26.51 sends it); the dolphin and geyser boosts are not: neither is in 1,622 recordings (session N2), and the server's own simulation would have to know them (systems:player.movement)
+- `TransferPacket`: sent for /transfer only; vanilla also uses it to make players leave a world and rejoin (Mojang's protocol docs): whether /reload all does is not recorded (session N2), and here that does not reload the world
+- `UpdateAttributesPacket`: BDS lists the movement once for every time the sprint's modifier goes on or off within an input: once when the client asks for the sprint or its end, twice when the server ends or renews it (a sneak begins or ends, a hop takes the player into or out of the water), three times for every input in which a sprint held in shallow water starts and is ended at once (crates/bds-sweep/testdata/bds-1.26.51-movement-sprint-attributes.json); unastar lists it once, but after a swim, for effects and for the cold. It is built after ordered packets (#307), which moves where the keys of an input are read
 - missing: `AwardAchievementPacket`, `CameraAimAssistActorPriorityPacket`, `SetScoreboardIdentityPacket`
 
 ### Protocol provisional values
