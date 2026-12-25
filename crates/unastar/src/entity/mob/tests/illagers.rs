@@ -33,7 +33,7 @@ use crate::item::enchant::with_enchantments;
 use crate::server::game::blocks::set_block;
 use crate::server::game::item_use::ranged::{CROSSBOW_LOAD_TICKS, charged};
 use crate::server::game::world_stack;
-use crate::world::rules::Difficulty;
+use crate::world::rules::{Difficulty, GameRules};
 
 fn flag(a: &mut Arena, mob: Entity, index: u32) -> bool {
     a.world()
@@ -74,11 +74,13 @@ fn a_vindicator_attacks_with_its_axe_while_angry() {
     assert!(calmed, "still angry without a target");
 }
 
-/// `must_see_forget_duration`: a vindicator forgets whom it has not seen for two
+/// `must_see_forget_duration`: a vindicator forgets whom it has not seen for its 40
 /// seconds, although its target made it angry and so rebuilt its goals.
 #[test]
 fn an_angry_vindicator_forgets_whom_it_cannot_see() {
     let mut a = floor(342, Difficulty::Normal, GameMode::Survival);
+    // Nobody else comes and hurts it in that time.
+    a.world().resource_mut::<GameRules>().do_mob_spawning = false;
     tough_player(&mut a);
     let mob = a.adult(VINDICATOR, GROUND);
     freeze(&mut a, mob);
@@ -96,15 +98,15 @@ fn an_angry_vindicator_forgets_whom_it_cannot_see() {
             );
         }
     }
-    a.ticks(30);
+    a.ticks(780);
     assert!(
         target(&mut a, mob).is_some(),
         "it still knows of the player"
     );
-    a.ticks(20);
+    a.ticks(40);
     assert!(
         target(&mut a, mob).is_none(),
-        "it saw nobody for two seconds"
+        "it saw nobody for 40 seconds"
     );
 }
 
