@@ -407,10 +407,8 @@ fn mobs_sit_as_high_as_on_bds() {
         let row = |what: &str| {
             let rows = case["rows"].as_array().unwrap();
             let only = case["only"][0].as_array();
-            let all = rows.iter().chain(only.into_iter().flatten());
-            all.filter(|row| row[1] == what)
-                .next_back()
-                .map(|row| &row[2])
+            let mut all = rows.iter().chain(only.into_iter().flatten());
+            all.rfind(|row| row[1] == what).map(|row| &row[2])
         };
         // The session found no zombie villager to seat.
         if rider == "zombie_villager" {

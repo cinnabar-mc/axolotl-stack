@@ -12,6 +12,7 @@ use glam::IVec3;
 use rand::Rng;
 
 use super::blocks::{block_at, set_block};
+use super::nature::zones::may_change;
 use super::types::BlockRegistryResource;
 use crate::entity::EntityRandom;
 use crate::entity::components::GameMode;
@@ -21,6 +22,9 @@ use crate::world::chunk::blocks::AIR;
 
 /// Places it tries.
 const TRIES: u32 = 1000;
+/// Places in guarded columns it draws before it stays (ours: each is a look down a
+/// whole column).
+const GUARDED_TRIES: u32 = 64;
 /// How far it goes: less than this across, and up.
 const ACROSS: i32 = 16;
 const UP: i32 = 8;
@@ -33,10 +37,14 @@ fn egg_at(world: &World, pos: IVec3) -> Option<u32> {
     (registry.0.block_id(state) == Some(BlockId::DRAGON_EGG)).then_some(state)
 }
 
-/// A click on the block at `pos`: `None` when it is no egg.
-pub(super) fn used(world: &mut World, pos: IVec3) -> Option<bool> {
+pub(super) fn is_egg(world: &World, pos: IVec3) -> bool {
+    egg_at(world, pos).is_some()
+}
+
+/// `player` clicks the block at `pos`: `None` when it is no egg.
+pub(super) fn used(world: &mut World, player: Entity, pos: IVec3) -> Option<bool> {
     let egg = egg_at(world, pos)?;
-    Some(teleport(world, pos, egg))
+    Some(teleport(world, player, pos, egg))
 }
 
 /// `player` hits the block at `pos`; whether an egg went away.
@@ -44,16 +52,26 @@ pub(super) fn punched(world: &mut World, player: Entity, pos: IVec3) -> bool {
     if world.get::<GameMode>(player) == Some(&GameMode::Creative) {
         return false;
     }
-    egg_at(world, pos).is_some_and(|egg| teleport(world, pos, egg))
+    egg_at(world, pos).is_some_and(|egg| teleport(world, player, pos, egg))
 }
 
-/// Move the `egg` at `from`; whether it found a place.
-fn teleport(world: &mut World, from: IVec3, egg: u32) -> bool {
+/// Move the `egg` at `from`, which `player` touched; whether it found a place. It goes
+/// into no column where the player may not build.
+fn teleport(world: &mut World, player: Entity, from: IVec3, egg: u32) -> bool {
+    let mut guarded = 0;
     let to = (0..TRIES).find_map(|_| {
+        if guarded == GUARDED_TRIES {
+            return None;
+        }
         let rng = &mut world.get_resource_or_init::<EntityRandom>().0;
         let mut far = |most: i32| rng.gen_range(0..most) - rng.gen_range(0..most);
         let to = from + IVec3::new(far(ACROSS), far(UP).max(0), far(ACROSS));
-        (block_at(world, (to.x, to.y, to.z)) == Some(*AIR)).then_some(to)
+        if block_at(world, (to.x, to.y, to.z)) != Some(*AIR) {
+            return None;
+        }
+        let free = may_change(world, player, to);
+        guarded += u32::from(!free);
+        free.then_some(to)
     });
     let Some(to) = to else {
         return false;

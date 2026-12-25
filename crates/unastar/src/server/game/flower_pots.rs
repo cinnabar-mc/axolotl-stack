@@ -66,6 +66,15 @@ pub(crate) const PLANTS: &[&str] = &[
     "minecraft:bamboo",
 ];
 
+/// Whether a flower pot stands at `pos`.
+pub(super) fn is_pot(world: &World, pos: IVec3) -> bool {
+    super::blocks::block_at(world, (pos.x, pos.y, pos.z)).is_some_and(|state| {
+        world
+            .get_resource::<BlockRegistryResource>()
+            .is_some_and(|registry| registry.0.is(state, BlockId::FLOWER_POT))
+    })
+}
+
 /// A click on the block at `pos` with `face`: `None` when it is not a flower
 /// pot, else `Some(false)` (the pot answered; any corrections were sent).
 pub(crate) fn used(world: &mut World, player: Entity, pos: IVec3, face: u8) -> Option<bool> {

@@ -202,6 +202,12 @@ impl MobBrain {
         self.states.searches
     }
 
+    /// The walk searches it got of those (tests).
+    #[cfg(test)]
+    pub fn served(&self) -> u32 {
+        self.states.served
+    }
+
     /// The float control's state (tests).
     #[cfg(test)]
     pub fn fly(&self) -> &fly::FlyState {
@@ -375,6 +381,13 @@ pub fn tick_mob_ai(
         }));
     if scratch.mobs.is_empty() {
         return;
+    }
+    // Who got no path search in the last tick has the first now.
+    let first = world
+        .get_resource::<WalkBudget>()
+        .and_then(WalkBudget::take_first_refused);
+    if let Some(at) = first.and_then(|first| scratch.mobs.iter().position(|mob| mob.0 == first)) {
+        scratch.mobs.rotate_left(at);
     }
     let tick = world.resource::<TickCounter>().current;
     scratch.nearby.rebuild(
@@ -1062,8 +1075,12 @@ fn think(
         yaw = rotation.yaw;
     }
     let (jump, jump_power) = match mob.get::<DynamicJump>() {
-        // A skipping mob only moves while it hops (`skip`).
-        Some(skip) if mob.contains::<SkipMovement>() && body.liquid.is_none() => {
+        // A skipping mob only moves while it hops (`skip`), but climbs as any.
+        Some(skip)
+            if mob.contains::<SkipMovement>()
+                && body.liquid.is_none()
+                && body.climb_speed.is_none() =>
+        {
             let hop = states.skip.control(skip, &body, movement);
             (goal_jump || hop.is_some(), hop.unwrap_or(jump_power))
         }
