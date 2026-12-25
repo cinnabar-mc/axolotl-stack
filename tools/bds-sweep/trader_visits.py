@@ -1,11 +1,11 @@
 """When a world sends its wandering trader, and what its record holds after each look (session M13, "Sent by the world").
 
-    python tools/bds-sweep/trader_visits.py --out FILE [--looks DAYS,COMING,ONLINE,TIMES_...]
+    python tools/bds-sweep/trader_visits.py --out FILE [--looks DAYS,COMING,ONLINE,TIMES_...] [--stay SECONDS] [--near bell|bed|village]
 
 A world looks for a trader once in 24,000 ticks. Its record `schedulerWT` says when (`nextWTSpawnCheckTick`), how many days it counted (`daysSinceLastWTSpawn`) and
 whether one is on its way (`isSpawningWT`). Here every look is a copy of the same flat world with that record written so that the look comes a few seconds after the
 player: BDS starts on it, the player stands at its spawn, the traders are asked for, and the record is read out of the stopped world. A look is one line of FILE:
-its DAYS, COMING and ONLINE, the traders and llamas with their places from the player's, and the record as it is then. FILE grows: a stopped run goes on.
+its DAYS, COMING and ONLINE, how long the player stayed (`--stay`, until one is there) and what stands near it, the traders and llamas with their places from the player's, and the record as it is then. FILE grows: a stopped run goes on.
 """
 
 from __future__ import annotations
@@ -73,7 +73,15 @@ def places(bds: bds_runtime.Bds, kind: str) -> list[list[float]]:
     return [[float(number) for number in found.groups()] for line in bds.history[seen:] if (found := re.search(r'Teleported .+? to (-?[\d.]+), (-?[\d.]+), (-?[\d.]+)', line))]
 
 
-def look(base: Path, world: Path, log: Path, days: int, coming: int, online: int) -> dict:
+NEAR = {
+    '': [],
+    'bell': ['setblock 6 -60 6 bell'],
+    'bed': ['setblock 6 -60 6 bed ["direction"=3,"head_piece_bit"=false]', 'setblock 7 -60 6 bed ["direction"=3,"head_piece_bit"=true]'],
+}
+NEAR['village'] = NEAR['bed'] + ['setblock 9 -60 6 bell', 'summon villager 5 -60 8']
+
+
+def look(base: Path, world: Path, log: Path, days: int, coming: int, online: int, stay: float, near: str) -> dict:
     shutil.rmtree(world, ignore_errors=True)
     shutil.copytree(base, world)
     now = le_nbt.get(level_data.read_level_dat(world / 'level.dat')[1], 'currentTick')[1]
@@ -81,10 +89,18 @@ def look(base: Path, world: Path, log: Path, days: int, coming: int, online: int
     leveldb_append.write(world / 'db', {KEY: le_nbt.write('', written)})
 
     def act(bds: bds_runtime.Bds) -> dict:
+        started, came = time.monotonic(), None
+        for line in NEAR[near]:
+            bds.command(line)
         time.sleep(AHEAD / 20 + 1)
+        while time.monotonic() - started < stay:
+            if places(bds, 'wandering_trader'):
+                came = round(time.monotonic() - started, 1)
+                break
+            time.sleep(1)
         [at] = (places(bds, 'player') or [[0, 0, 0]]) if online else [[0, 0, 0]]
         from_player = lambda kind: [[round(a - b, 2) for a, b in zip(place, at)] for place in places(bds, kind)]  # noqa: E731
-        return {'traders': from_player('wandering_trader'), 'llamas': from_player('trader_llama'), 'at': at}
+        return {**({'stay': stay, 'near': near, 'came after': came} if stay else {}), 'traders': from_player('wandering_trader'), 'llamas': from_player('trader_llama'), 'at': at}
 
     seen = session(world, log, act, bool(online))
     after = record(world)
@@ -97,6 +113,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--looks', default=LOOKS)
+    parser.add_argument('--stay', type=float, default=0)
+    parser.add_argument('--near', choices=NEAR, default='')
     args = parser.parse_args()
     args.out.parent.mkdir(parents=True, exist_ok=True)
     worlds = bds_runtime.SERVER / 'worlds'
@@ -115,8 +133,8 @@ def main() -> None:
         done = [json.loads(line) for line in args.out.read_text(encoding='utf-8').splitlines()] if args.out.exists() else []
         for text in re.split(r'[ _]', args.looks):
             days, coming, online, times = map(int, text.split(','))
-            for _ in range(times - sum((one['days'], one['coming'], one['online']) == (days, coming, online) for one in done)):
-                row = look(base, world, log, days, coming, online)
+            for _ in range(times - sum((one['days'], one['coming'], one['online'], one.get('stay', 0), one.get('near', '')) == (days, coming, online, args.stay, args.near) for one in done)):
+                row = look(base, world, log, days, coming, online, args.stay, args.near)
                 with args.out.open('a', encoding='utf-8') as out:
                     out.write(json.dumps(row) + '\n')
                 print(json.dumps(row), flush=True)

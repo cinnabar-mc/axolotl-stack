@@ -151,6 +151,7 @@ Server program `w8b`: fix/mob-records at 8871a9301 and fix/village-records at 0e
 | pets of ours, in ours after BDS dropped `OwnerUUID` | obey | 4 of 4 |
 | pets of BDS, in ours; pets of ours, on BDS, also after BDS had met the player | (decision 0082: not before the players are taken over) | 0 of 4; 0 of 4: `OwnerNew` keeps our id, which BDS does not know |
 | villages of BDS, in ours, in BDS, in ours; villages of `w7`, the same | 11 beds, 8 and 10 job sites, the village of one, standings | all of it in every step |
+| villages of ours, in BDS, in ours | 11 beds, 9 job sites, the village of one, standing 7, the fletcher's tier, experience and ten offers | all of it, in both steps |
 
 What is left:
 
@@ -161,3 +162,4 @@ What is left:
 - **The 8 animals of chunks without ground are in the game now.** Some still fall out of the world: BDS's ground is missing there, ours makes its own 64 blocks higher, and a sheep that stood at y -60 was at -78.8 a second later. That is the height of the flat world (#332).
 - The rest of the 18 animals of that world go by a rule both servers share: one that spawned by itself is gone at once when the player is more than 128 blocks away. BDS showed it too (0 of 18 left after a player went from x = 0 to 201 in five steps). In a short visit some stay on BDS, because it gets to
   far chunks only after ten seconds or more; ours has them at once.
+- **Ours saves a villager with work without offers** until a player has opened its screen; BDS rolls them when it takes its work, and rolls them for ours when it opens the world. Players see no difference, but whoever reads our record does.

@@ -403,11 +403,12 @@ def village_records() -> None:
                     if abs((info['Z0'] + info['Z1']) / 2 - z) > 40:
                         continue
                     beds = sorted(one['X'] - x for owner in village.get('POI', {}).get('POI', []) for one in owner['instances'] if one.get('Name') == 'villager')
-                    found.append({'west to east': [info['X0'] - x, info['X1'] - x], 'down to up': [info['Y0'] + 60, info['Y1'] + 60], 'north to south': [info['Z0'] - z, info['Z1'] - z], 'claimed beds at': beds})
+                    found.append({'west to east': [info['X0'] - x, info['X1'] - x], 'down to up': [info['Y0'] + 60, info['Y1'] + 60], 'north to south': [info['Z0'] - z, info['Z1'] - z], 'claimed beds at': beds,
+                                  'by villager, in the order of the record': [[[one['Name'], one['X'] - x, one['Z'] - z] for one in owner['instances'] if one.get('Name')] for owner in village.get('POI', {}).get('POI', [])]})
                 table.setdefault(name, []).append(sorted(found, key=lambda one: one['west to east']))
     text = '{\n' + lines('last bed', table) + '\n}\n'
     commit('technical_village_bounds', 'technical/village_bounds.json', text, len(table), sources,
-           'a village of one or two beds, and 1,000 ticks later one more bed with a villager of its own so many blocks east of the first: the villages BDS saved, their bounds and claimed beds as blocks from the head of the first bed; '
+           'a village of one or two beds, and 1,000 ticks later one more bed with a villager of its own so many blocks east of the first: the villages BDS saved, their bounds, claimed beds and each villager\'s places (`villager` is its bed) as blocks from the head of the first bed; '
            'one list a session')
     print(text)
 

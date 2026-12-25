@@ -357,6 +357,8 @@ stands up to 128 blocks away, and never within 900 ticks when it stands 144 or m
 [`village_player`, eleven distances; one of 14 villagers inside that range did not take it]. In a ticking area without a player
 villagers walk, find beds and sleep, but take no job.
 
+**A villager has all its offers as soon as it has its work**, those of every tier, 7 to 10 of them, and before anybody clicks at it (read from the saved records of a village BDS made, `village_world.py native`: 6 of 6 with work that nobody had clicked).
+
 **One evening, night and morning** [`night`, a villager with 14 of 20 health and a bed 6 blocks away, the clock from 11600 on]:
 
 | When | What a viewer is sent |
@@ -382,10 +384,13 @@ tick before. The distance of the eyes was 1.5 to 4.1 blocks, asleep and awake al
 blocks from the only bed joined, and the bounds grew by just enough to hold the new bed (32 west of the first one, 96 east), with no margin beyond it. At 98 and 110 the bed began a village of its own, 65 wide around itself. **At 97 it did
 neither, both times**: one village, and the second bed and its villager in none. A first village of two beds changes nothing at 64 and 65.
 
+**What the bounds are**: the room of 65 by 25 by 65 around the bed of the **first villager in the village's `POI` record**, widened by every other place in it (beds, tables, bells). It fits 77 of 82 villages BDS saved in all sessions; in three more it is the bed of another villager
+of the record, always the village's oldest bed, and in two none. When villagers come, go or claim another bed the first one of the record changes, and the bounds move with it. (Found by the villager session, checked here.)
+
 **A bed two villages could take** [the same fixture; two villages with their first beds at 0 and 110, then more beds 700 ticks apart; two sessions, the same]: they stay two villages, and never become one although their bounds end 10 or 15 blocks from each other. The new bed goes to the village whose
 middle (or first bed: these scenes fit both) is nearer, **not to the one whose edge or nearest bed is nearer**: at 50 to the west one; then at 60 to the east one, although the west one's edge and its bed at 50 were 10 blocks away and the east one's 18 and 50. In the other order the same. At 55, as far
 from both, the west one, which was there first, took it. The bounds grow to hold the bed each time, without a margin.
-With a bed at 97 that is in no village and then one at 48, the two sessions differ: in one the village took the bed at 48 and left the one at 97 out; in the other it ended with the beds at 48 and 97, from 2 to 97, and without its first bed, whose villager had walked off. How the bounds shrink there is open.
+With a bed at 97 that is in no village and then one at 48, the two sessions differ: in one the village took the bed at 48 and left the one at 97 out; in the other it ended with the beds at 48 and 97 and without its first bed, whose villager had walked off. Its bounds were 2 to 97 then: 32 around the bed at 48, now the first, widened by the fletching table at 2 and the bed at 97.
 
 **Children** [`village_children`: two villagers with 12 loaves each in a pen and a village of their own, 5,000 ticks; two sessions]: none with 2 beds, one with 3, two with 4, none without bread. A child costs each parent 3 loaves, and is
 born with nothing. The first came 330 to 940 ticks after the bread. **There is no long rest**: the second came 330 and about 400 ticks after the first, hardly longer than one courting takes. In an earlier session whose four pens BDS had made into two
@@ -397,7 +402,7 @@ villages a couple with 2 beds of its own had a child too: free beds count for th
   the villagers went to work at once. **Without it** the ten villagers were taken in anew by the first village: other beds, no job site (none after 6,000 ticks either; BDS's next start gave them out again, to other villagers than before), and the village of one was deleted, its villager without a home for good. BDS opening its own save keeps all of it.
 - Our ids, the villages' as well as the actors', are taken as they are. Trade tier, experience, offers and professions stay. Our own tags (`Unastar...`) are dropped with BDS's first save.
 - BDS adds what ours leaves out: `last_worked` of who has worked, `RewardPlayersOnFirstFounding`, `PreferredProfession` and some fifty more.
-- BDS moves the bounds as it takes the village over: still 65 by 65 blocks, but 6 blocks further east and 2 to 4 further south than ours had them, and by 3 and 2 more at its next start. By which rule is open: neither the middle of the beds nor that of all claims fits all of them.
+- BDS moves the bounds as it takes the village over: still 65 by 65 blocks, but 6 blocks further east and 2 to 4 further south than ours had them, and by 3 and 2 more at its next start. The rule is the one above: another villager comes first in the record.
 - An actor is stored under another key and ours cannot read about half of the actors BDS saves: see `differences-found.md`.
 
 **How a standing changes by itself** [the same world with eleven invented players in the record, `BDTime` and `GDTime` set before or after now; one look each]

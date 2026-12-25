@@ -9076,11 +9076,11 @@
     {
      "path": "technical/village_bounds.json",
      "rows": 12,
-     "sha256": "f051c6a744dc5b2f08dde165375cf0f4c4d4c87201068f0a80438bb2bfed9cc8"
+     "sha256": "b54a1b2457b7afc25c54bcb2e5379efdcbdd41e375e15c97f51100af943f95d9"
     }
    ],
-   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at d95913ddc67016713fa27b1ec64d01ed112f762d",
-   "method": "a village of one or two beds, and 1,000 ticks later one more bed with a villager of its own so many blocks east of the first: the villages BDS saved, their bounds and claimed beds as blocks from the head of the first bed; one list a session",
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at a4fd6e3e54c97a3c163fbea8a250036da9b38fc0",
+   "method": "a village of one or two beds, and 1,000 ticks later one more bed with a villager of its own so many blocks east of the first: the villages BDS saved, their bounds, claimed beds and each villager's places (`villager` is its bed) as blocks from the head of the first bed; one list a session",
    "source": "bds_sweep",
    "sweeps": [
     {
@@ -9165,7 +9165,7 @@
      "sha256": "f64527c7994a39885c392a4bc127a9782eaad4a0595e19a3cd950998158848e1"
     }
    ],
-   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at d95913ddc67016713fa27b1ec64d01ed112f762d",
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at a4fd6e3e54c97a3c163fbea8a250036da9b38fc0",
    "method": "a player each does one thing to a villager, child or golem of its own; its standing (S of the PLAYERS record) in the village as BDS saved it, one value a session, that long after the first blow, null where the village has no entry for it",
    "source": "bds_sweep",
    "sweeps": [
