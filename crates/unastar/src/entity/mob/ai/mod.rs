@@ -79,6 +79,7 @@ use self::goals::{Effects, Goal, GoalContext, GoalStates, goal_specs};
 use self::nearby::{ItemView, MobView, Nearby, PlayerView};
 use self::path::WalkPolicy;
 use super::MobKind;
+use super::armor_stand::ArmorStand;
 use super::components::swim::{FlockingConfig, SwimMovement};
 use super::components::{
     BasicMovementConfig, DynamicJump, FloatNavigation, GroupSize, HopMovementConfig, JumpConfig,
@@ -1225,7 +1226,8 @@ pub struct Pusher {
 /// [`ENTITY_PUSH_MIN_DISTANCE`] on both axes do not push. Only mob
 /// velocities change: players are moved by their own client. Riders take no
 /// part: their own mount would push them, and they it. Vehicles push by
-/// their own presets (`entity::vehicle::push`).
+/// their own presets (`entity::vehicle::push`), and an armor stand pushes
+/// nobody (provisional).
 #[allow(clippy::type_complexity)]
 pub fn push_mobs(
     mut mobs: Query<
@@ -1241,6 +1243,7 @@ pub fn push_mobs(
             Without<Dead>,
             Without<Riding>,
             Without<Vehicle>,
+            Without<ArmorStand>,
         ),
     >,
     players: Query<&Position, (With<Player>, Without<Riding>)>,

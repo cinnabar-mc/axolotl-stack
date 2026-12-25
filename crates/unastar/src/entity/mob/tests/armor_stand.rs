@@ -506,7 +506,8 @@ fn a_stand_is_saved_with_its_pose_and_its_things() {
 }
 
 /// `minecraft:persistent`: nothing makes a stand despawn, however far its
-/// players are; it has no mind, so a boat does not take it in.
+/// players are; it has no mind, so a boat does not take it in; and it pushes
+/// nobody.
 #[test]
 fn a_stand_stays_where_it_is() {
     let (mut a, stand) = standing(12);
@@ -517,6 +518,14 @@ fn a_stand_stays_where_it_is() {
     assert_eq!(crate::entity::riding::mount_of(a.world(), stand), None);
     assert!(a.feet(stand).distance(AT) < 1e-6);
     a.world().despawn(boat);
+    let cow = a.adult("minecraft:cow", AT - DVec3::X * 0.4);
+    a.world()
+        .entity_mut(cow)
+        .remove::<crate::entity::mob::ai::MobBrain>();
+    let place = a.feet(cow);
+    a.ticks(10);
+    let moved = (a.feet(cow) - place).with_y(0.0).length();
+    assert!(moved < 1e-6, "the cow was pushed {moved}");
     let lever = state(
         "minecraft:lever",
         &[
