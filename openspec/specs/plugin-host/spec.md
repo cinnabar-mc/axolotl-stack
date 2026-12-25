@@ -1,25 +1,25 @@
 # plugin-host Specification
 
 ## Purpose
-Unastar runs gameplay plugins as WebAssembly components under Wasmtime. The contract between host and guest is the `unastar:plugin@0.2.0` WIT world in `crates/unastar-api/wit`; Rust layout and native dynamic-library ABIs never cross the boundary. This capability covers the WIT world, the guest-side Rust API (`unastar_api::Plugin`, `export_plugin!`, `#[unastar_api_macros::plugin]`), and the host in `crates/unastar/src/plugin` (discovery, manifest, instantiation, resource limits, event dispatch, cancellation, default behaviour, trap handling and shutdown). It does not cover how plugins are built or installed, or what each gameplay system does after a plugin allows an event.
+Unastar runs gameplay plugins as WebAssembly components under Wasmtime. The contract between host and guest is the `unastar:plugin@0.3.0` WIT world in `crates/unastar-api/wit`; Rust layout and native dynamic-library ABIs never cross the boundary. This capability covers the WIT world, the guest-side Rust API (`unastar_api::Plugin`, `export_plugin!`, `#[unastar_api_macros::plugin]`), and the host in `crates/unastar/src/plugin` (discovery, manifest, instantiation, resource limits, event dispatch, cancellation, default behaviour, trap handling and shutdown). It does not cover how plugins are built or installed, or what each gameplay system does after a plugin allows an event.
 
 ## Requirements
 
 ### Requirement: WIT world contract
-The plugin API SHALL be the WIT package `unastar:plugin@0.2.0`, world `unastar-plugin`, importing the `types` and `host` interfaces and exporting one typed function per lifecycle hook and game event. Player parameters MUST be `borrow<player>`. Host and guest bindings MUST both be generated from the one WIT directory `crates/unastar-api/wit`, so any change to the world is an API change that MUST bump the package version.
+The plugin API SHALL be the WIT package `unastar:plugin@0.3.0`, world `unastar-plugin`, importing the `types` and `host` interfaces and exporting one typed function per lifecycle hook and game event. Player parameters MUST be `borrow<player>`. Host and guest bindings MUST both be generated from the one WIT directory `crates/unastar-api/wit`, so any change to the world is an API change that MUST bump the package version.
 
 #### Scenario: Exported functions
 - **WHEN** the world is inspected
-- **THEN** it exports exactly `on-load`, `on-unload`, `on-tick(tick-id: u64)`, `on-player-join(player, username)`, `on-player-quit(player)`, `on-player-move(player, old-position, new-position)`, `on-player-jump(player)`, `on-player-toggle-sneak(player, is-sneaking)`, `on-player-toggle-sprint(player, is-sprinting)`, `on-player-held-slot-change(player, old-slot, new-slot)`, `on-player-start-break(player, position, face)`, `on-player-item-use(player)`, `on-player-swing(player)` and `on-timer(timer-id: u64)`
+- **THEN** it exports exactly `on-load`, `on-unload`, `on-tick(tick-id: u64)`, `on-player-join(player, username)`, `on-player-quit(player)`, `on-player-move(player, old-position, new-position)`, `on-player-jump(player)`, `on-player-toggle-sneak(player, is-sneaking)`, `on-player-toggle-sprint(player, is-sprinting)`, `on-player-held-slot-change(player, old-slot, new-slot)`, `on-player-start-break(player, position, face)`, `on-player-item-use(player)`, `on-player-swing(player)`, `on-timer(timer-id: u64)` and `on-form-response(player, form-id: u32, answer: form-answer)`
 - **AND** the cancellable exports `on-player-chat(player, message)`, `on-block-break(player, position, block-id)`, `on-block-place(player, position, block-id)` and `on-player-interact-block(player, position, face)`, each returning `bool`
 
 #### Scenario: Imported host surface
 - **WHEN** the `host` and `types` interfaces are inspected
 - **THEN** `host` provides `get-tick-id`, `get-tps`, `get-player-count`, `get-spawn`, `get-block`, `set-block`, `log` and `list-players`
-- **AND** the `player` resource provides `get-name`, `get-uuid`, `get-position`, `get-rotation`, `get-health`, `get-max-health`, `get-game-mode`, `send-message`, `teleport`, `give-item` and `kick`
+- **AND** the `player` resource provides `get-name`, `get-uuid`, `get-position`, `get-rotation`, `get-health`, `get-max-health`, `get-game-mode`, `send-message`, `teleport`, `give-item`, `kick`, `show-form` and `close-forms`
 
 #### Scenario: Host instantiates a component built against the world
-- **WHEN** the host instantiates a component that imports `unastar:plugin/types@0.2.0` and `unastar:plugin/host@0.2.0` and exports every function of the world
+- **WHEN** the host instantiates a component that imports `unastar:plugin/types@0.3.0` and `unastar:plugin/host@0.3.0` and exports every function of the world
 - **THEN** instantiation succeeds and each export is callable with canonical-ABI arguments
 
 #### Scenario: Single source of bindings
@@ -65,7 +65,7 @@ At startup the host SHALL scan `plugins/` under the server's working directory (
 
 #### Scenario: Subscription names
 - **WHEN** a manifest lists subscriptions
-- **THEN** the accepted snake_case names are `tick`, `player_join`, `player_chat`, `block_break`, `block_place`, `timer`, `player_move`, `player_jump`, `player_toggle_sneak`, `player_toggle_sprint`, `player_quit`, `player_held_slot_change`, `player_start_break`, `player_interact_block`, `player_item_use` and `player_swing`
+- **THEN** the accepted snake_case names are `tick`, `player_join`, `player_chat`, `block_break`, `block_place`, `timer`, `player_move`, `player_jump`, `player_toggle_sneak`, `player_toggle_sprint`, `player_quit`, `player_held_slot_change`, `player_start_break`, `player_interact_block`, `player_item_use`, `player_swing` and `form_response`
 
 #### Scenario: Missing component file
 - **WHEN** a plugin directory contains `plugin.toml` but no `plugin.wasm`
@@ -78,16 +78,16 @@ At startup the host SHALL scan `plugins/` under the server's working directory (
 Evidence: crates/unastar/src/plugin/manager.rs (`load_plugins`, `load_plugin`), crates/unastar/src/plugin/manifest.rs, crates/unastar/src/ecs/events.rs (`EventKind`), crates/unastar/src/server/runtime.rs, crates/example-plugin/plugin.toml
 
 ### Requirement: Strict manifest and API version check
-The manifest parser SHALL reject unknown keys, at the top level and inside `[limits]`, so a misspelt key fails that plugin's load instead of loading with defaults. Before compiling the component the host MUST check `api_version` against `HOST_API_VERSION` (`0.2.0`, the WIT package version) by Cargo's caret rule: it MUST be `MAJOR.MINOR.PATCH` with no suffix, on the same `0.2` line, and not newer than the host. A plugin that fails either check MUST NOT load.
+The manifest parser SHALL reject unknown keys, at the top level and inside `[limits]`, so a misspelt key fails that plugin's load instead of loading with defaults. Before compiling the component the host MUST check `api_version` against `HOST_API_VERSION` (`0.3.0`, the WIT package version) by Cargo's caret rule: it MUST be `MAJOR.MINOR.PATCH` with no suffix, on the same `0.3` line, and not newer than the host. A plugin that fails either check MUST NOT load.
 
 #### Scenario: Misspelt key
 - **WHEN** a `plugin.toml` contains `subscription = ["tick"]` or `[limits] max_memroy = 1`
 - **THEN** parsing fails with an error naming that key and the plugin is not loaded
 
 #### Scenario: Incompatible API version
-- **WHEN** a manifest declares `api_version` `0.1.0`, `0.3.0`, `1.2.0`, `0.2.1`, `0.2` or `0.2.0-beta`
+- **WHEN** a manifest declares `api_version` `0.1.0`, `0.2.0`, `0.4.0`, `1.2.0`, `0.3.1`, `0.3` or `0.3.0-beta`
 - **THEN** the check fails with an error naming the plugin, the version it needs and the version the host provides
-- **AND** `0.2.0` passes
+- **AND** `0.3.0` passes
 
 #### Scenario: Example plugin manifest
 - **WHEN** `crates/example-plugin/plugin.toml` is parsed
@@ -143,6 +143,40 @@ Host imports that change game state (`set-block`, and the player methods `send-m
 - **THEN** no `PluginAction` from that call reaches `ActionQueue`
 
 Evidence: crates/unastar/src/plugin/manager.rs (`HostPlayer` and `host::Host` impls, `tick`, `dispatch_event`, test `trapped_call_actions_are_discarded`), crates/unastar/src/server/game/plugins.rs (`queue_actions`, `process_plugin_actions`), crates/unastar/src/server/game/privilege_tests.rs (`an_operator_a_plugin_kicks_runs_nothing_more`), crates/unastar/src/server/game/blocks.rs (test `plugin_given_block_echo_can_be_placed_and_consumed`)
+
+### Requirement: Plugins show forms
+`player.show-form(form)` SHALL take the JSON of a Bedrock form (`form`, `modal` or `custom_form`, at most 32 KiB) and return the form's id, unique across plugins, or an error that says what is wrong with it. The form is shown after the call, if the call succeeds. A player SHALL have at most 8 forms open; one more closes the oldest. `player.close-forms()` closes every form the player has open, of all plugins.
+
+#### Scenario: A client that never answers
+- **WHEN** a ninth form is shown to a player that answered none
+- **THEN** the ninth is sent and the plugin of the first is told that it was closed
+
+#### Scenario: A form no client could answer
+- **WHEN** `show-form` is called with text that is not one of the three kinds of form
+- **THEN** it returns an error and the player is sent nothing
+
+Evidence: crates/unastar/src/server/game/forms.rs, crates/unastar/src/server/game/forms/tests.rs, crates/unastar/src/plugin/manager.rs (`show_form`)
+
+### Requirement: Form answers are checked
+The host MUST call `on-form-response` exactly once for a form while its player is online, on the plugin that showed it and no other, with `answered` and the JSON, `closed`, or `busy` when the client had another screen open and never showed the form. An answer MUST reach the plugin only when it answers that form: a button it has, a number inside a slider, one of its options, a text of at most 4,096 characters, one value for each line. Any other answer counts as closed.
+
+#### Scenario: A button the form does not have
+- **WHEN** a client answers a form of two buttons with `2`
+- **THEN** the plugin's `on-form-response` is called with `closed`
+
+#### Scenario: The client has its chat open
+- **WHEN** a client refuses a form because the player is in another screen
+- **THEN** the plugin's `on-form-response` is called with `busy`, and it can show the form again
+
+#### Scenario: An answer nobody asked for
+- **WHEN** a client answers a form it does not have open, or answers one twice
+- **THEN** no plugin is called for it
+
+#### Scenario: Only the owner hears
+- **WHEN** plugins A and B both subscribe to `form_response` and a form of A is answered
+- **THEN** A's `on-form-response` is called with the form's id and B's is not
+
+Evidence: crates/unastar/src/server/game/forms.rs, crates/unastar/src/server/game/forms/tests.rs, crates/unastar/src/plugin/manager.rs (`is_delivered_to`, test `an_answered_form_reaches_only_the_plugin_that_showed_it`), docs/decisions/0145-show-forms-as-the-clients-json-and-check-the-answers.md
 
 ### Requirement: Manifest memory limit
 Each plugin store SHALL cap every linear memory at the manifest's `limits.max_memory` bytes (default 67108864), enforced both at memory creation and at growth; exceeding the cap MUST trap rather than fail silently.

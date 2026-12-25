@@ -1080,7 +1080,8 @@ fn a_new_map_is_stored_before_the_chunks_and_players_that_may_hold_it() {
         live.join().await;
 
         start(&mut live, 1);
-        live.touch(chunk);
+        // What somebody changed would wait for a pass.
+        live.grow(33, "stone");
         live.unload(chunk);
         live.tick_until("the chunk is written", |_| {
             store.stored.lock().chunks.contains_key(&(2, 0))

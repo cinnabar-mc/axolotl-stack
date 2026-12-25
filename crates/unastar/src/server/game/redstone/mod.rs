@@ -85,6 +85,10 @@ pub(crate) trait Circuit: BlockSource {
     /// tick ([`Redstone::take_written`]), so dust on a trapdoor the circuit
     /// opens pops a tick later.
     fn write(&mut self, pos: IVec3, state: u32);
+    /// [`Self::write`] for a moved block that comes to rest at `pos`.
+    fn land(&mut self, pos: IVec3, state: u32) {
+        self.write(pos, state);
+    }
     /// The comparator reading of the container at `pos` from its contents
     /// ([`container_reading`]).
     fn container_signal(&mut self, pos: IVec3) -> Option<u8>;

@@ -1,0 +1,33 @@
+{
+ "recorded": "BDS 1.26.51, 2026-12-25: a player that played before, with /spawnpoint at 8 -60 8, joins just after the server started; the world has ticking areas that preload",
+ "packets": [
+  [
+   "SetSpawnPositionPacket",
+   "2b0010771000ffffffff0fffffffff0fffffffff0f"
+  ],
+  [
+   "SetPlayerInventoryOptionsPacket",
+   "b3020a04000000"
+  ],
+  [
+   "SetPlayerFurnaceOptionsPacket",
+   "df0201080000"
+  ],
+  [
+   "SetPlayerFurnaceOptionsPacket",
+   "df0202080000"
+  ],
+  [
+   "SetPlayerFurnaceOptionsPacket",
+   "df0203080000"
+  ],
+  [
+   "TickingAreasLoadStatusPacket",
+   "b30101"
+  ],
+  [
+   "TickingAreasLoadStatusPacket",
+   "b30100"
+  ]
+ ]
+}

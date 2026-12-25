@@ -58,7 +58,7 @@ use crate::registry::entity as actors;
 use crate::server::autosave;
 use crate::server::game;
 use crate::server::game::appearance::skin;
-use crate::server::game::{books, hunger, liquids, maps, redstone, roster, types};
+use crate::server::game::{books, forms, hunger, liquids, maps, redstone, roster, types};
 use crate::server::timer;
 use crate::world::weather::cycle;
 use crate::world::{clock, ecs as chunks, level_data, rules, scoreboard, weather};
@@ -130,6 +130,7 @@ server_wide! {
     persistence::ActorIds,
     saved_flight::ServerRun,
     types::ItemEntityIdCounter,
+    forms::FormIds,
     exchange::LoadingScreens,
     // Who is online, and administration.
     commands::Asker,
@@ -168,6 +169,7 @@ pub(super) const PER_DIMENSION: &[&str] = &[
     "ByItself",
     "BlockContainers",
     "Brushing",
+    "BlockSyncs",
     "Campfires",
     "Changed",
     "ChunkManager",
@@ -182,6 +184,7 @@ pub(super) const PER_DIMENSION: &[&str] = &[
     "Gateways",
     "GravityChecks",
     "HeldChunkReport",
+    "Hisses",
     "Hives",
     "Jukeboxes",
     "Liquids",
@@ -206,6 +209,7 @@ pub(super) const PER_DIMENSION: &[&str] = &[
     "Turns",
     "UnfinishedMoves",
     "Unseen",
+    "Untold",
     "Vibrations",
     "WorldLight",
     // Actors, and what players asked for this tick.

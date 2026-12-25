@@ -13,6 +13,7 @@ use crate::entity::mob::net::sound::play_level_sound;
 use crate::entity::systems::BlockSource;
 use crate::registry::block::BlockId;
 use crate::server::game::block_update::{NEIGHBOURS, world_changed};
+use crate::server::game::blocks::together::{tell, together};
 use crate::server::game::blocks::{break_particles, pop_block, write_block};
 use crate::server::game::liquids::drain;
 use crate::world::chunk::blocks::WATER;
@@ -24,6 +25,11 @@ const MOST: usize = 64;
 
 /// The sponge at `pos` looks for water.
 pub(super) fn check(world: &mut World, pos: IVec3) {
+    // The dry blocks and the wet sponge are one change, told before the sound.
+    together(world, |world| take_up(world, pos));
+}
+
+fn take_up(world: &mut World, pos: IVec3) {
     let emptied = soak(world, pos);
     if emptied.is_empty() {
         return;
@@ -35,6 +41,7 @@ pub(super) fn check(world: &mut World, pos: IVec3) {
     {
         write_block(world, pos, wet, false);
     }
+    tell(world);
     let centre = pos.as_dvec3() + DVec3::splat(0.5);
     play_level_sound(world, None, centre, "sponge.absorb", -1);
     break_particles(world, pos, *WATER);

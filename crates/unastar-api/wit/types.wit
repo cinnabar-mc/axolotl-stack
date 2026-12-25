@@ -1,4 +1,4 @@
-package unastar:plugin@0.2.0;
+package unastar:plugin@0.3.0;
 
 interface types {
     record vec3 {
@@ -31,6 +31,16 @@ interface types {
         count: u8,
     }
 
+    /// What became of a form.
+    variant form-answer {
+        /// The JSON of the answer, checked against the form.
+        answered(string),
+        /// The player closed it, or it was closed for the player.
+        closed,
+        /// The client had another screen open and never showed it: show it again.
+        busy,
+    }
+
     resource player {
         get-name: func() -> string;
         get-uuid: func() -> string;
@@ -43,5 +53,11 @@ interface types {
         teleport: func(position: vec3);
         give-item: func(item-id: string, count: u8);
         kick: func(reason: string);
+        /// Shows a form, given as the JSON a Bedrock client reads (type
+        /// "form", "modal" or "custom_form"), and returns its id. The answer
+        /// comes to on-form-response. An error says what is wrong with the JSON.
+        show-form: func(form: string) -> result<u32, string>;
+        /// Closes every form the player has open.
+        close-forms: func();
     }
 }

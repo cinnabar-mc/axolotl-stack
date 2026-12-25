@@ -671,10 +671,13 @@ impl LitTarget for Live<'_> {
     }
 
     fn raised(&mut self, pos: IVec3) {
+        // Its clients see the block first.
+        super::blocks::together::tell(self.0);
         super::nature::farmland::lift(self.0, pos);
     }
 
     fn house_bees(&mut self, pos: IVec3, bees: usize) {
+        super::blocks::together::tell(self.0);
         super::utility::populate_nest(self.0, pos, bees);
     }
 
@@ -713,7 +716,9 @@ impl Default for TreesLeft {
 /// Give every ticking chunk its random ticks
 /// (exclusive: edits chunks). Runs once per game tick.
 pub(crate) fn tick_random_blocks(world: &mut bevy_ecs::prelude::World) {
-    crate::world::ecs::by_itself(world, give_random_ticks);
+    crate::world::ecs::by_itself(world, |world| {
+        super::blocks::together::together(world, give_random_ticks);
+    });
 }
 
 fn give_random_ticks(world: &mut bevy_ecs::prelude::World) {

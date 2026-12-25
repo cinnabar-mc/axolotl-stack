@@ -854,6 +854,22 @@ impl Chunk {
         true
     }
 
+    /// Undoes [`Self::confine_stored`]: the chunk as storage has it, all heights
+    /// again. Nothing changes when nothing was kept aside.
+    pub fn restore_stored(&mut self) -> Result<(), String> {
+        let Some(outside) = self.outside.take() else {
+            return Ok(());
+        };
+        self.set_block_bounds(MIN_Y..MIN_Y + i32::from(SUBCHUNK_COUNT) * 16);
+        for (y, record) in &outside.sections {
+            self.decode_subchunk(i32::from(*y), record)?;
+        }
+        for entity in outside.block_entities {
+            self.insert_block_entity(entity);
+        }
+        Ok(())
+    }
+
     /// The record of each section this chunk is saved with, `None` for one
     /// of air, which has none.
     pub fn stored_sections(&self) -> impl Iterator<Item = (i8, Option<Vec<u8>>)> + '_ {

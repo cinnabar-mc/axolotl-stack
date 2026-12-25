@@ -14,7 +14,10 @@ use unastar_data::actor_components::body::ActorDamageCause;
 
 use super::facets::{Arena, SURFACE, arena_of, block};
 use super::hostile::{assert_add_actor_matches, native};
-use crate::entity::components::{GameMode, Health, OnGround, Position, Rotation, Velocity};
+use crate::dimension::{ActorRef, OnlinePlayers};
+use crate::entity::components::{
+    GameMode, Health, OnGround, PlayerSession, Position, Rotation, Velocity,
+};
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::ai::MobBrain;
@@ -27,10 +30,12 @@ use crate::entity::mob::events::is_family;
 use crate::entity::mob::state::{AttackTarget, Dead, LastHurt};
 use crate::entity::mob::*;
 use crate::entity::projectile::ProjectileFlight;
+use crate::entity::projectile::pearl::Pearl;
 use crate::entity::systems::BlockSource;
 use crate::entity::xp_orb::XpOrb;
 use crate::server::game::explosion::ExplosionRandom;
 use crate::world::rules::{Difficulty, GameRules};
+use crate::world::scoreboard::PlayerUniqueId;
 
 const WITHER: &str = "minecraft:wither";
 const BREEZE: &str = "minecraft:breeze";
@@ -561,6 +566,14 @@ fn a_bounced_projectile_is_still_its_shooters_and_can_hit_them() {
     let pearl = spawn_mob(world, pearl, from, 0.0, SpawnCause::Spawned).unwrap();
     world.entity_mut(pearl).insert(Velocity(DVec3::NEG_X * 1.6));
     world.get_mut::<ProjectileFlight>(pearl).unwrap().owner = Some(player);
+    // A pearl knows its thrower by unique id, among those online.
+    let thrower = PlayerUniqueId(4711);
+    world.entity_mut(pearl).insert(Pearl::thrown_by(thrower));
+    let actor = ActorRef::of(world, player);
+    let session = world.get::<PlayerSession>(player).unwrap().session_id;
+    world
+        .resource_mut::<OnlinePlayers>()
+        .insert(session, thrower, actor);
     let mut bounced = false;
     let landed = (0..100).any(|_| {
         a.ticks(1);

@@ -39,6 +39,7 @@ pub(crate) mod falling;
 pub(crate) mod farming;
 pub(crate) mod fire;
 mod flower_pots;
+pub mod forms;
 pub(crate) mod golem_statue;
 mod golems;
 pub(crate) mod growth;
@@ -347,6 +348,10 @@ pub(crate) fn player_record(world: &World, entity: Entity) -> Option<(uuid::Uuid
             .get::<TimeSinceRest>(entity)
             .filter(|_| !dead)
             .map_or(0, |rest| rest.0),
+        screens: world
+            .get::<client_packets::screens::ScreenOptions>(entity)
+            .copied()
+            .unwrap_or_default(),
         seen_credits: world.get::<SeenCredits>(entity).is_some(),
         held_slot: world
             .get::<HeldSlot>(entity)
@@ -1253,6 +1258,7 @@ impl GameServer {
                 attributes::sync_player_attributes,
                 crate::entity::player_life::breath::breathe,
                 crate::entity::player_life::actor_data::sync_breath,
+                crate::entity::player_life::submerged::hear_heads,
             )
                 .chain()
                 .in_set(EntityLogicSet)
@@ -1552,6 +1558,8 @@ impl GameServer {
         // What clients did this tick that only modified ones do.
         ecs.schedule_mut()
             .add_systems(crate::protection::violations::settle_violations.in_set(NetworkSendSet));
+        ecs.schedule_mut()
+            .add_systems(join::preload::end_waits.in_set(NetworkSendSet));
         ecs.schedule_mut()
             .add_systems(cleanup_despawned_entities.in_set(CleanupSet));
         ecs.schedule_mut()
@@ -2027,6 +2035,7 @@ impl GameServer {
             })
             .unwrap_or_default();
         let mut air = None;
+        let screens = saved_data.as_ref().map(|saved| saved.screens);
         if let Some(saved) = saved_data {
             rotation = Rotation::new(saved.rotation[0], saved.rotation[1]);
             own_game_mode = join::own_game_mode(saved.game_mode);
@@ -2156,6 +2165,9 @@ impl GameServer {
         });
         let mut player = self.ecs.world_mut().entity_mut(entity);
         player.insert(TimeSinceRest(awake));
+        if let Some(screens) = screens {
+            player.insert(screens);
+        }
         if seen_credits {
             player.insert(SeenCredits);
         }
@@ -2223,6 +2235,7 @@ impl GameServer {
             runtime_id,
         });
         self.send_join_packets(entity);
+        join::preload::joined(self.ecs.world_mut(), entity);
         self.announce_join(entity);
         appearance::skin::owe_large_skins(self.ecs.world_mut(), entity);
         info!(session_id = data.session_id, "Player spawned as ECS entity");

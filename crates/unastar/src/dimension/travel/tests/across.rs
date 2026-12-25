@@ -14,7 +14,7 @@ use crate::entity::mob::interaction::naming::{CustomName, set_custom_name};
 use crate::entity::mob::persistence::{
     self, MobUniqueId, encode_for_tests, restore_actors_of_chunk, unload_mob,
 };
-use crate::entity::mob::{MobKind, MobRegistry};
+use crate::entity::mob::{ActorReference, MobKind, MobRegistry, spawn_mob_as};
 use crate::entity::projectile::launch;
 use crate::entity::projectile::pearl::Pearl;
 use crate::entity::spawn_item_drop;
@@ -128,8 +128,9 @@ fn what_touches_a_portal_goes_when_the_other_side_has_one() {
             set_custom_name(&mut entity, "Bess");
             entity.insert((Tags(vec!["mine".into()]), Rotation::new(90.0, 0.0)));
             entity.get_mut::<Health>().unwrap().current = 7.0;
-            let mut effects = entity.get_mut::<Effects>().unwrap();
+            let mut effects = Effects::default();
             effects.add(EffectType::SPEED, 1, 6000);
+            entity.insert(effects);
             let holder = ScoreHolder::Entity(ActorRef::of(world, cow));
             let mut board = world.resource_mut::<Scoreboard>();
             assert!(board.add_objective("o", "o", "dummy"));
@@ -283,12 +284,18 @@ fn portals_leave_everything_that_is_bound_to_its_dimension() {
             assert!(!may_go(world, actor), "{name}");
             stay.push(name);
         }
+        // A creaking is bound by the group its heart calls it with.
+        let called = ActorReference {
+            identifier: Arc::from("minecraft:creaking"),
+            event: Some(Arc::from("minecraft:entity_spawned_by_creaking_heart")),
+        };
+        let called = spawn_mob_as(world, &called, INSIDE, 0.0, SpawnCause::Spawned).unwrap();
+        assert!(!may_go(world, called), "the creaking of a heart");
         stay.sort();
         stay
     });
     let expected = [
         "arrow",
-        "creaking",
         "dragon_fireball",
         "ender_dragon",
         "fireball",

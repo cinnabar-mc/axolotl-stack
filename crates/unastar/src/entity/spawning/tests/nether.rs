@@ -9,6 +9,7 @@
 use super::*;
 use crate::entity::mob::MobRegistry;
 use crate::entity::mob::ai::MobBrain;
+use crate::entity::mob::components::TeleportConfig;
 use crate::entity::riding::Riding;
 
 const HELL: &str = "minecraft:hell";
@@ -204,17 +205,29 @@ fn only_piglins_and_hoglins_spawn_on_peaceful() {
 #[test]
 fn the_wastes_fill_up_to_their_caps() {
     let (mut server, mut rx) = cave(HELL, NETHERRACK, 0, 75);
-    let (mut most, mut ghasts) = (0, 0);
+    let (mut most, mut ghasts, mut full_for) = (0, 0, 0);
+    let mut places: HashMap<Entity, DVec3> = HashMap::new();
     for _ in 0..1500 {
         tick(&mut server, &mut rx, 1);
         let there = mobs(&mut server);
         most = most.max(there.len());
         let is_ghast = |identifier: &str| identifier == "minecraft:ghast";
         ghasts = ghasts.max(there.iter().filter(|mob| is_ghast(&mob.1)).count());
-        // They stay where they are counted.
-        for (mob, ..) in there {
+        full_for = if there.len() < 16 { 0 } else { full_for + 1 };
+        for (mob, identifier, feet, _) in there {
             let world = server.ecs.world_mut();
-            world.entity_mut(mob).remove::<MobBrain>();
+            // A cave that stayed full makes room for more ghasts, if they came.
+            if full_for == 100 && !is_ghast(&identifier) {
+                world.despawn(mob);
+                continue;
+            }
+            // They stay where they are counted: each chunk counts those within
+            // four of it, and an enderman's teleport or a herd that pushes
+            // itself apart would take some out of the others' sight.
+            let place = *places.entry(mob).or_insert(feet);
+            let mut mob = world.entity_mut(mob);
+            mob.remove::<(MobBrain, TeleportConfig)>();
+            mob.insert(Position(place));
         }
     }
     assert_eq!((most, ghasts), (16, 2));

@@ -340,6 +340,19 @@ pub fn give(
     Some(given)
 }
 
+/// Plays the picture of `effect` over `player`'s screen
+/// (`OnScreenTextureAnimation`). BDS 1.26.51 sends it with Raid Omen, after the
+/// effect, and with Hero of the Village, before it; not with Bad Omen
+/// (`mob/raid/testdata/bds-raid-omens.json`).
+pub(crate) fn show_on_screen(world: &World, player: Entity, effect: EffectType) {
+    if let Some(session) = world.get::<crate::entity::components::PlayerSession>(player) {
+        let picture = jolyne::valentine::OnScreenTextureAnimationPacket {
+            effect_id: u32::from(effect.0),
+        };
+        let _ = session.send(McpePacket::from(picture));
+    }
+}
+
 /// Give `entity` an effect from an item it used (a potion, a food). Instant
 /// health and instant damage act at once and are never listed: the target's
 /// client sees `MobEffect` `Add` with a duration of 1 tick and `Remove` with

@@ -604,7 +604,12 @@ impl Raid {
             .map(|(player, _)| player)
             .collect();
         for player in heroes {
-            let effect = ActiveEffect::new(0, HERO_TICKS);
+            // Without particles, as BDS 1.26.51 gives it.
+            let effect = ActiveEffect {
+                show_particles: false,
+                ..ActiveEffect::new(0, HERO_TICKS)
+            };
+            crate::entity::effects::show_on_screen(world, player, hero);
             crate::entity::effects::give(world, player, hero, effect);
         }
     }

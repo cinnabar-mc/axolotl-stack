@@ -40,6 +40,7 @@ use rand::{Rng, SeedableRng};
 
 use super::block_update::support::{Face, face_covered};
 use super::block_update::{NEIGHBOURS, world_changed};
+use super::blocks::together::together;
 use super::blocks::{set_block, write_block};
 use crate::dimension::portal::PortalWork;
 use crate::dimension::{self, FireRule};
@@ -345,7 +346,7 @@ pub(crate) fn punch(world: &mut World, pos: IVec3, face: i32) {
 
 /// System (exclusive: edits chunks): run the fires whose tick has come.
 pub(crate) fn tick_fires(world: &mut World) {
-    by_itself(world, run_due_fires);
+    by_itself(world, |world| together(world, run_due_fires));
 }
 
 fn run_due_fires(world: &mut World) {

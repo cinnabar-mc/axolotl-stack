@@ -36,6 +36,7 @@ use crate::entity::riding;
 use crate::entity::systems::BlockSource;
 use crate::entity::xp_orb::XpOrb;
 use crate::registry::block::{BlockId, StateValue};
+use crate::server::game::blocks::together::together;
 use crate::server::game::blocks::{replace_block, set_block};
 use crate::server::game::item_use::{held, set_slot};
 use crate::server::game::placement::Horizontal;
@@ -146,10 +147,12 @@ pub(crate) fn used(world: &mut World, player: Entity, pos: IVec3) -> Option<bool
             .registry()
             .get(BlockId::END_PORTAL.0)?
             .default_state_id;
-        for cell in inside(middle) {
-            // What stood in the ring gives back what it held.
-            replace_block(world, cell, portal);
-        }
+        together(world, |world| {
+            for cell in inside(middle) {
+                // What stood in the ring gives back what it held.
+                replace_block(world, cell, portal);
+            }
+        });
         play_level_sound(world, None, over(middle), "block.end_portal.spawn", -1);
     }
     play_level_sound(world, None, over(pos), "block.end_portal_frame.fill", -1);
@@ -199,11 +202,13 @@ pub fn close(world: &mut World) {
         if ring_around(&*world, pos, facing, &HashMap::new()) == Some(middle) {
             continue;
         }
-        for cell in inside(middle) {
-            if is_portal(world, cell) {
-                set_block(world, cell, *AIR, false);
+        together(world, |world| {
+            for cell in inside(middle) {
+                if is_portal(world, cell) {
+                    set_block(world, cell, *AIR, false);
+                }
             }
-        }
+        });
     }
 }
 

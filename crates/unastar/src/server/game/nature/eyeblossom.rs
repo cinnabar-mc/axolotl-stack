@@ -14,6 +14,7 @@ use crate::entity::mob::net::sound::play_level_sound;
 use crate::entity::systems::BlockSource;
 use crate::registry::block::BlockId;
 use crate::server::game::blocks::set_block;
+use crate::server::game::blocks::together::tell;
 use crate::server::game::creaking_heart::is_night;
 use crate::server::game::scheduled::{is_scheduled, schedule};
 
@@ -50,6 +51,7 @@ fn turn(world: &mut World, pos: IVec3, first: bool) {
         return;
     };
     set_block(world, pos, state, false);
+    tell(world);
     let long = if first { "_long" } else { "" };
     play_level_sound(
         world,

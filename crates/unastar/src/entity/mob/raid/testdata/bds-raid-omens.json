@@ -1,0 +1,37 @@
+{
+ "recorded": "BDS 1.26.51, 2026-12-25: a player with Bad Omen enters a village, and the raid is won; every effect and picture it was sent, in order",
+ "packets": [
+  [
+   "MobEffectPacket",
+   "1c010116fe0300010000"
+  ],
+  [
+   "MobEffectPacket",
+   "1c010138000080d30e0000"
+  ],
+  [
+   "MobEffectPacket",
+   "1c0103380000fed20e0000"
+  ],
+  [
+   "MobEffectPacket",
+   "1c0101480001b0090000"
+  ],
+  [
+   "OnScreenTextureAnimationPacket",
+   "820124000000"
+  ],
+  [
+   "MobEffectPacket",
+   "1c0103480001000000"
+  ],
+  [
+   "OnScreenTextureAnimationPacket",
+   "82011d000000"
+  ],
+  [
+   "MobEffectPacket",
+   "1c01013a000080ee050000"
+  ]
+ ]
+}

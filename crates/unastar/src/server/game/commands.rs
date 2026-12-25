@@ -527,10 +527,10 @@ mod tests {
             .ecs
             .world()
             .resource::<crate::entity::mob::MobRegistry>()
-            .unsupported_reason("minecraft:armor_stand")
-            .expect("the armor stand is not spawnable yet")
+            .unsupported_reason("minecraft:cushion")
+            .expect("the cushion is not spawnable yet")
             .to_owned();
-        command(&mut server, player, "/summon armor_stand");
+        command(&mut server, player, "/summon cushion");
         assert!(mob_positions(&mut server).is_empty());
         let outputs = outputs(&mut rx);
         assert_eq!(outputs.len(), 1);

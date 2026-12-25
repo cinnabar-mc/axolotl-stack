@@ -274,7 +274,7 @@ ask = ["^entities:minecraft:(bee|phantom|allay|parrot|bat)(/| \\|)", "bee_nest|b
 id = "M13"
 title = "Villages and their villagers"
 work = 3
-ask = ["villager", "wandering_trader", "iron_golem", "^systems:(mobs\\.villages|crafting\\.trading)", "gossip", "UpdateTrade"]
+ask = ["villager", "wandering_trader", "iron_golem", "^systems:(mobs\\.(villages|raids)|crafting\\.trading)", "gossip", "UpdateTrade"]
 
 [[session]]
 id = "M14"
@@ -318,6 +318,16 @@ work = 1
 ask = ["^commands:"]
 recheck = ["^commands:"]
 gaps = ["^commands:.*not (measured|captured)"]
+
+[[session]]
+id = "N1"
+title = "Packets nobody has triggered"
+work = 3
+ask = [
+  "choice that does not exist", "no recorded client chose", "area with preload loads is told", "waits 200 ticks at most",
+  "whose point a bed set gets",
+]
+gaps = ["^protocol:(SimpleEvent|UpdateClientOptions|ClientMovementPredictionSync|MapCreateLockedCopy)Packet"]
 
 [[session]]
 id = "P1"

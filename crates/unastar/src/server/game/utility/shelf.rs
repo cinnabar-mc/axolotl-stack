@@ -30,7 +30,7 @@ use crate::item::ItemStack;
 use crate::item::user_data::fits;
 use crate::registry::block::{BlockEntry, StateValue};
 use crate::server::game::block_actors;
-use crate::server::game::blocks::write_circuit_block;
+use crate::server::game::blocks::{together, write_circuit_block};
 use crate::server::game::types::{BlockRegistryResource, ItemRegistryResource};
 
 /// The shelf BDS was asked for the actor of a new one.
@@ -346,6 +346,7 @@ pub(crate) fn powered(world: &mut World, pos: IVec3) {
     }
     let all: Vec<IVec3> = before.into_iter().chain([pos]).chain(after).collect();
     join(world, &all);
+    together::tell(world);
     sound(world, centre(pos), ACTIVATE, -1);
 }
 
@@ -364,6 +365,7 @@ fn leave(world: &mut World, pos: IVec3) {
 /// Power is about to leave the shelf at `pos`.
 pub(crate) fn unpowered(world: &mut World, pos: IVec3) {
     leave(world, pos);
+    together::tell(world);
     sound(world, centre(pos), DEACTIVATE, -1);
 }
 
