@@ -2,7 +2,7 @@ use super::super::tests::Dice;
 use super::attack::{Case, Field, Goal, STONE, cases, in_parallel, liquid, size, solid, step_in};
 use super::*;
 use crate::movement::pace::{self, Pace};
-use crate::movement::{Block, step};
+use crate::movement::{Block, pitch_in_range, step, yaw_in_range};
 
 const FLOOR: Field = Field(|[_, y, _]| if y < 0 { STONE } else { Block::AIR });
 
@@ -22,6 +22,9 @@ fn at_rest(feet: [f32; 3]) -> Motion {
     motion.placed(feet);
     motion
 }
+
+/// Nothing anywhere, without end.
+const SKY: Field = Field(|_| Block::AIR);
 
 /// The input of a client that is where the copy will be.
 fn agreeing(motion: &Motion, controls: Controls, field: &Field) -> Input {
@@ -518,6 +521,197 @@ fn a_fall_into_powder_snow_sinks_from_its_top_as_on_bds() {
     let height = outcome.feet[1];
     assert!((height - (-58.60509 - 1.62001)).abs() < 1.0e-4, "{height}");
     assert!((velocity[1] + 0.0784).abs() < 1.0e-6, "{velocity:?}");
+}
+
+/// A copy that glides level at `feet`, at a run's speed.
+fn gliding(feet: [f32; 3]) -> Motion {
+    let mut motion = at_rest(feet);
+    motion.body.on_ground = false;
+    motion.body.gliding = true;
+    motion.body.velocity = [0.0, 0.0, 0.3];
+    motion
+}
+
+/// No pitch gives a glide speed or height: not one no head can have either, at which
+/// the glide's rules dive by the sine and climb by the sign (at -320 in every input
+/// 4.7 blocks a tick after three seconds, and over 20 after four and a half).
+/// The client plays by the rules as they are, with the pitch it sends.
+#[test]
+fn a_pitch_no_head_can_have_carries_no_glide() {
+    let worn = Situation {
+        elytra: Elytra::Fit,
+        ..Situation::default()
+    };
+    let fly = |pitches: &[(f32, u32)]| {
+        let start = [0.5, 100.0, 0.5];
+        let mut motion = gliding(start);
+        let (mut fastest, mut highest) = (0.0f32, 0.0f32);
+        for &(pitch, inputs) in pitches {
+            for _ in 0..inputs {
+                let controls = Controls { pitch, ..walk() };
+                let mut input = agreeing(&motion, controls, &SKY);
+                input.flags.vertical_collision = false;
+                motion.input(&input, &SKY, &worn);
+                fastest = fastest.max(speed(motion.body.velocity));
+                highest = highest.max(motion.body.feet[1] - start[1]);
+            }
+        }
+        (fastest, highest)
+    };
+    // What the best honest dive and climb of as many inputs gets.
+    let (dive, _) = fly(&[(40.0, 140)]);
+    let (_, climb) = fly(&[(40.0, 60), (-40.0, 80)]);
+    assert!(climb <= 0.0, "{climb}");
+    for pitch in [-320.0, 320.0, -200.0, 200.0, -120.0, 120.0, 1000.0, -3.0e38] {
+        let (fastest, _) = fly(&[(pitch, 140)]);
+        assert!(fastest <= dive * 1.2, "{pitch}: {fastest}, honest {dive}");
+        for up in [-40.0, pitch] {
+            let (_, highest) = fly(&[(pitch, 60), (up, 80)]);
+            assert!(highest <= 0.1, "{pitch}, then {up}: {highest} up");
+        }
+    }
+}
+
+/// The angles a head can have stay as they are, to the bit; the others keep the sine
+/// of the pitch, by which BDS steers a swimmer, and the direction of the yaw. What is
+/// no number stays none.
+#[test]
+fn angles_no_head_can_have_are_brought_into_range() {
+    for tenth in -900..=900 {
+        let pitch = tenth as f32 / 10.0;
+        assert_eq!(pitch_in_range(pitch).to_bits(), pitch.to_bits());
+    }
+    for tenth in -3600..=3600 {
+        let yaw = tenth as f32 / 10.0;
+        assert_eq!(yaw_in_range(yaw).to_bits(), yaw.to_bits());
+    }
+    assert_eq!(pitch_in_range(120.0), 60.0);
+    assert_eq!(pitch_in_range(-120.0), -60.0);
+    assert_eq!(pitch_in_range(-320.0), 40.0);
+    assert_eq!(yaw_in_range(-900.0), -180.0);
+    let sine = |degrees: f32| f64::from(degrees).to_radians().sin();
+    for step in -20_000..=20_000 {
+        let angle = step as f32 * 0.5;
+        let (pitch, yaw) = (pitch_in_range(angle), yaw_in_range(angle));
+        assert!((-90.0..=90.0).contains(&pitch), "{angle}: {pitch}");
+        assert!((sine(pitch) - sine(angle)).abs() < 1.0e-6, "{angle}");
+        assert!((-360.0..=360.0).contains(&yaw), "{angle}: {yaw}");
+        assert!((sine(yaw) - sine(angle)).abs() < 1.0e-6, "{angle}");
+    }
+    for huge in [1.0e9, -1.0e9, f32::MAX, f32::MIN] {
+        assert!(pitch_in_range(huge).abs() <= 90.0);
+        assert!(yaw_in_range(huge).abs() <= 180.0);
+    }
+    for none in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+        assert!(pitch_in_range(none).is_nan() && yaw_in_range(none).is_nan());
+    }
+}
+
+/// Counts the blocks read of a field.
+struct Counted<'a> {
+    field: &'a Field,
+    read: std::cell::Cell<usize>,
+}
+
+impl Counted<'_> {
+    fn count(&self, area: &Aabb) {
+        let (min, max) = area.block_range();
+        let blocks: usize = (0..3)
+            .map(|axis| (max[axis] - min[axis] + 1) as usize)
+            .product();
+        self.read.set(self.read.get() + blocks);
+    }
+}
+
+impl Terrain for Counted<'_> {
+    fn collisions(&self, area: &Aabb, out: &mut Vec<Aabb>) {
+        self.count(area);
+        self.field.collisions(area, out);
+    }
+    fn loaded(&self, _: &Aabb) -> bool {
+        true
+    }
+    fn block(&self, pos: [i32; 3]) -> Block {
+        self.read.set(self.read.get() + 1);
+        self.field.block(pos)
+    }
+}
+
+/// However fast a body is, one input of it reads a bounded number of blocks:
+/// walking, sneaking at an edge, falling and gliding, alone and where its client is
+/// trusted.
+#[test]
+fn no_speed_makes_an_input_slow() {
+    let read = |field: &Field, velocity: [f32; 3], sneak: bool, glides: bool, gear| {
+        let mut motion = at_rest([0.5, 0.0, 0.5]);
+        motion.body.velocity = velocity;
+        motion.body.gliding = glides;
+        motion.body.on_ground = !glides;
+        let terrain = Counted {
+            field,
+            read: Default::default(),
+        };
+        let controls = Controls { sneak, ..walk() };
+        let input = Input {
+            feet: [0.5, 0.0, 0.6],
+            velocity: [0.0; 3],
+            controls,
+            flags: Flags::default(),
+        };
+        let situation = Situation {
+            elytra: Elytra::Fit,
+            gear,
+            ..Situation::default()
+        };
+        motion.input(&input, &terrain, &situation);
+        terrain.read.get()
+    };
+    let snowy = Field(|[_, y, _]| match y {
+        ..0 => solid(BlockKind::PowderSnow, 0.6),
+        _ => Block::AIR,
+    });
+    for (field, gear) in [
+        (&SKY, GEAR),
+        (&FLOOR, GEAR),
+        (
+            &snowy,
+            MovementGear {
+                leather_boots: true,
+                ..GEAR
+            },
+        ),
+    ] {
+        for (sneak, glides) in [(false, false), (true, false), (false, true)] {
+            for velocity in [
+                [40.0, 0.0, 40.0],
+                [40.0, -40.0, 40.0],
+                [0.0, 200.0, 0.0],
+                [200.0, 0.0, 0.0],
+                [1.0e9, -1.0e9, 1.0e9],
+                [f32::MAX; 3],
+            ] {
+                let read = read(field, velocity, sneak, glides, gear);
+                assert!(
+                    read < 60_000,
+                    "{velocity:?}, sneaks {sneak}, glides {glides}: {read} blocks"
+                );
+            }
+        }
+    }
+}
+
+/// The way from the copy to a client that has not heard of a hit reads the blocks
+/// along it, not all between the two.
+#[test]
+fn a_long_way_reads_the_blocks_along_it() {
+    let terrain = Counted {
+        field: &SKY,
+        read: Default::default(),
+    };
+    let there = fits_through(&terrain, [0.5, 70.0, 0.5], [60.5, 10.0, -59.5], 1.8);
+    assert!(there);
+    let read = terrain.read.get();
+    assert!(read < 2_000, "{read} blocks");
 }
 
 /// Powder snow carries a player in leather boots and nobody else, whatever it says.

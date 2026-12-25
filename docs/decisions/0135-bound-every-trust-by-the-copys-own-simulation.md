@@ -51,6 +51,12 @@ said it spun, and the copy followed. The server throws and releases tridents its
 copy the velocity (`PlayerMotion::give`), as for a knockback, and judges the client against it. Nothing
 given is faster than 4 blocks a tick, or a throw every ten inputs of a glide adds up to 600 a second.
 
+**A client's angles are ones a head can have.** The rules of a glide are measured from -60 to 60 degrees; at
+a pitch of -320 they dive by the sine, climb by the sign, and give 20 blocks a tick for nothing. BDS neither
+refuses nor clamps a swimmer's pitch of 120 but steers by its sine, so a pitch out of range counts as the one
+from -90 to 90 with the same sine. Clamping it would have corrected that swimmer, and disconnecting is more
+than BDS does. A yaw counts as sent within a turn, as BDS walks by it, and is wrapped past that.
+
 **A player gets the inputs of the time that went by** (`movement::pace`): 20 a second, and up to 100 at
 once for one that was silent, which is as long as a silent connection lives. The time of a tick in which the
 server stood still counts on top, for as many ticks as reading its inputs takes at a quarter of the 64
@@ -65,7 +71,7 @@ where it is), to disconnect, and one input a server tick (corrects everybody who
 
 ### Consequences
 
-- Good, because in a search over 49 places the best mix of lies, hits, teleports, rockets and throws gets
+- Good, because in a search over 51 places the best mix of lies, impossible angles, hits, teleports, rockets and throws gets
   no farther with a trust than an honest player gets there or a client gets without one.
 - Good, because honest players are corrected no earlier than before in any of 1,300 runs in random worlds,
   and less often in made-up play in the 21 places both rules know: 117,729 corrections against 132,526 in

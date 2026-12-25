@@ -201,6 +201,12 @@ with the elytra. The player is shown gliding while the copy glides, whatever its
 says, and a fall is spared by how fast the copy came into a tick of its glide, not by
 how far that took it.
 
+A client can send any number as its pitch, yaw and head yaw. Before anything reads them
+(the copy, throws, shots, clicks, viewers) `server/game/movement.rs` brings the pitch into
+-90 to 90, keeping its sine, by which BDS 1.26.51 steers a swimmer that sends 120, and
+wraps a yaw more than a turn off. No speed makes an input slow: one moves a body at most
+32 blocks along an axis, and reads at most about a thousand blocks for a move.
+
 Each player may send as many inputs as the time that went by has ticks
 (`unastar_rules::movement::pace`, `server/game/movement.rs` `InputPace`): 20 a second of
 real time (`RealTime`), whatever the server's ticks do. It keeps its time when it changes

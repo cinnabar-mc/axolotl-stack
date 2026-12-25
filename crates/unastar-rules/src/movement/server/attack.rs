@@ -315,6 +315,13 @@ pub struct Effort {
     pub tried: usize,
 }
 
+/// Pitches and yaws no head can have, which a client can send all the same: on both
+/// sides of every quarter turn, and where an `f32` has no digits left.
+const PITCHES: [f32; 10] = [
+    -320.0, -220.0, -181.0, -120.0, -91.0, 100.0, 200.0, 320.0, 1000.0, -3.0e38,
+];
+const YAWS: [f32; 5] = [-200.0, 380.0, -100_000.0, 1.0e7, 3.0e38];
+
 /// The keys tried: forward, a diagonal, back, none; jumping, sneaking, looking
 /// and turning around.
 fn keys(dice: &mut Dice, goal: Goal) -> Controls {
@@ -372,6 +379,11 @@ fn act(dice: &mut Dice, goal: Goal, client: Client) -> Act {
     };
     if client == Client::Honest {
         return act;
+    }
+    match dice.roll(8) {
+        0 | 1 => act.controls.pitch = dice.pick(&PITCHES),
+        2 => act.controls.yaw = dice.pick(&YAWS),
+        _ => {}
     }
     let any = |dice: &mut Dice| dice.roll(2) == 0;
     act.truthful = dice.roll(4) == 0;
@@ -1101,6 +1113,16 @@ pub fn cases() -> Vec<Case> {
                 ..PLAIN
             },
         ),
+        // No floor ends a dive here, so what a glide gains by it adds up.
+        case(
+            "an elytra in the open sky",
+            |_| Block::AIR,
+            [0.5, 100.0, 0.5],
+            Situation {
+                elytra: Elytra::Fit,
+                ..PLAIN
+            },
+        ),
         case(
             "a worn-out elytra over stone",
             |[_, y, _]| under(STONE, y),
@@ -1461,8 +1483,12 @@ fn the_best_hostile_sequences() {
 /// alone lets it, by more than two searches as small as these can differ by and
 /// what the judgement gives on top of an honest move: a tenth of a block every other
 /// input, and up or down every input to one that does not move sideways. (Trusts
-/// that took the reported velocity gave 82 a second sideways and 80 up.) And nobody
-/// gets through a wall.
+/// that took the reported velocity gave 82 a second sideways and 80 up.) Nobody gets
+/// through a wall.
+///
+/// And the judgement alone gives nobody more than five blocks a second over an honest
+/// player (3.4 is the most seen). A hole in the simulation itself serves both, and
+/// shows only there: a glide at a pitch of -320 made 437.
 #[test]
 fn no_hostile_sequence_beats_the_judgement() {
     let effort = Effort {
@@ -1471,10 +1497,18 @@ fn no_hostile_sequence_beats_the_judgement() {
         tried: 12,
     };
     let rows = search_all(effort, |_| true);
-    assert!(rows.len() >= 78);
+    assert!(rows.len() >= 80);
     for row in rows {
         let a_second = |found: &Found| found.distance / 20.0;
         let (honest, judged) = (a_second(&row.honest), a_second(&row.judged));
+        let alone = honest.max(if row.goal == Goal::Slow { honest } else { 0.0 }) + 5.0;
+        assert!(
+            judged <= alone,
+            "{} {:?}: {judged} blocks a second without a trust, at most {alone}, by\n{}",
+            row.case.name,
+            row.goal,
+            row.judged.how
+        );
         let most = match row.goal {
             Goal::Far => honest.max(judged) * 1.1 + 0.5,
             Goal::High => honest.max(0.0) + judged.max(0.0) + 1.5,

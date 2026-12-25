@@ -2134,6 +2134,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a blast leaves a block that a piston is moving, which lands with what it holds: `world.explosions`
 - a block is in reach up to 5 blocks from the player's eyes to its nearest point, 6 in creative: where BDS draws the line was not measured: `player.block_placing`
 - a boat or minecart is heard moving like a mob without the tracking component (Java Edition's too): `mobs.game_events`
+- a body moves at most 32 blocks along an axis in one tick, 7 where the move would read more than about 1,000 blocks (jump boost 255 with speed 255): limits of ours, the fastest BDS run moved 2.3: `player.movement`
 - a body whose centre is past the edge of the block it rests on starts from the nearest ground under it: `mobs.pathfinding`
 - a brew ends without a result when its ingredient is taken out or replaced: `crafting.brewing`
 - a broken stand drops whole stacks, not random parts: `crafting.brewing`
@@ -2338,6 +2339,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - using an item on an actor needs the doors-and-switches ability, and a crafting table or another station the open-containers one: `player.abilities_permissions`
 - using or hitting a knot without leading a mob breaks it; a knot whose last mob is gone stays: `mobs.leads`
 - wears with a chance of 5 % and 5 % more for each of those blocks (Java Edition): `world.falling_blocks`
+- what BDS does with a pitch beyond 90 degrees in a glide, a throw or for viewers, and with a yaw or head yaw more than a turn off, is not measured: unastar goes by the pitch from -90 to 90 with the same sine and wraps the yaws: `player.movement`
 - what a client sends to copy a banner in the grid: the original is not consumed: `crafting.stonecutter_loom_cartography`
 - what a client sends to copy a book in the grid: the original stays and is not consumed, each book and quill makes one copy of the next generation: `player.books`
 - what a player drops that dies on a mount falls no lower than from the feet of the mount: `player.death_respawn`

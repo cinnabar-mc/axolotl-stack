@@ -60,6 +60,7 @@ use crate::world::ecs::ChunkData;
 use jolyne::valentine::types::{EnumsPlayerActionType, EnumsPlayerAuthInputPacketPayloadInputData};
 use jolyne::valentine::{CorrectPlayerMovePredictionPacket, McpePacket};
 use unastar_rules::movement::pace::{Pace, TICK};
+use unastar_rules::movement::{pitch_in_range, yaw_in_range};
 
 /// The movement inputs a player may still send ([`Pace`]). Apart from its
 /// [`PlayerMotion`], which starts anew when it gets off a mount.
@@ -191,7 +192,10 @@ pub fn apply_movement(
             motion.end_glide();
         }
     }
-    for (entity, input) in queue.0.drain(..) {
+    for (entity, mut input) in queue.0.drain(..) {
+        if let MovementInput::AuthInput(pk) = &mut input {
+            bring_angles_into_range(pk);
+        }
         match input {
             MovementInput::AuthInput(pk) if sleepers.contains(entity) => {
                 // A sleeper stays in its bed (`player_life::sleep`): its
@@ -609,6 +613,16 @@ fn situation_of(condition: &ConditionItem<'_, '_>, flying: bool) -> Situation {
     }
 }
 
+/// Turn a pitch and yaws no head can have into ones it can ([`pitch_in_range`],
+/// [`yaw_in_range`]), before anything reads them: the server's copy, a riptide's
+/// launch, and the player's [`Rotation`], by which it throws, shoots, clicks and
+/// steers, and which its viewers are told. What is no number stays none.
+fn bring_angles_into_range(pk: &mut jolyne::valentine::PlayerAuthInputPacket) {
+    pk.player_rotation.x = pitch_in_range(pk.player_rotation.x);
+    pk.player_rotation.y = yaw_in_range(pk.player_rotation.y);
+    pk.player_head_rotation = yaw_in_range(pk.player_head_rotation);
+}
+
 /// Whether every value the server takes from a `PlayerAuthInput` (position, rotation,
 /// head yaw, move vector and the velocity a trusted input reports) is finite.
 fn auth_input_is_finite(pk: &jolyne::valentine::PlayerAuthInputPacket) -> bool {
@@ -772,6 +786,28 @@ mod tests {
             0,
             "rejected inputs act on no block"
         );
+    }
+
+    /// What a client sends as its pitch and yaws is any number; the player looks a way
+    /// a head can. A yaw within a turn stays as sent, a head's too, as BDS passes them
+    /// on, and a pitch keeps its sine, as BDS steers a swimmer by it.
+    #[test]
+    fn angles_no_head_can_have_are_brought_into_range() {
+        let (mut world, player) = movement_world();
+        for (sent, looks) in [
+            ([-90.0, 360.0, -210.0], [-90.0, 360.0, -210.0]),
+            ([120.0, 0.0, 0.0], [60.0, 0.0, 0.0]),
+            ([-120.0, 0.0, 0.0], [-60.0, 0.0, 0.0]),
+            ([-320.0, 1000.0, 5000.0], [40.0, -80.0, -40.0]),
+        ] {
+            let [pitch, yaw, head_yaw] = sent;
+            let input = auth_input([0.5, 70.0, 0.5], [pitch, yaw], head_yaw);
+            let (_, rotation) = apply(&mut world, player, input);
+            assert_eq!(rotation, looks, "{sent:?}");
+        }
+        let huge = auth_input([0.5, 70.0, 0.5], [f32::MIN, f32::MAX], 1.0e9);
+        let (_, [pitch, yaw, head_yaw]) = apply(&mut world, player, huge);
+        assert!(pitch.abs() <= 90.0 && yaw.abs() <= 180.0 && head_yaw.abs() <= 180.0);
     }
 
     #[test]

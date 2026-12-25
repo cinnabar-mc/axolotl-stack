@@ -317,14 +317,61 @@ impl Controls {
     /// the yaw as sent (`sprint_turn_jump` differs from BDS with either
     /// wrapped).
     pub fn look_yaw(&self) -> f32 {
-        let yaw = self.yaw % 360.0;
-        if yaw >= 180.0 {
-            yaw - 360.0
-        } else if yaw < -180.0 {
-            yaw + 360.0
-        } else {
-            yaw
+        wrapped(self.yaw)
+    }
+
+    /// The same keys with the angles a server goes by ([`pitch_in_range`],
+    /// [`yaw_in_range`]): a client can send any number.
+    pub fn in_range(self) -> Self {
+        Self {
+            yaw: yaw_in_range(self.yaw),
+            pitch: pitch_in_range(self.pitch),
+            ..self
         }
+    }
+}
+
+/// `degrees` wrapped into -180..180.
+fn wrapped(degrees: f32) -> f32 {
+    let degrees = degrees % 360.0;
+    if degrees >= 180.0 {
+        degrees - 360.0
+    } else if degrees < -180.0 {
+        degrees + 360.0
+    } else {
+        degrees
+    }
+}
+
+/// The pitch a server goes by: `pitch`, or for one no head can have, the one from
+/// -90 to 90 with the same sine (60 for 120, 40 for -320).
+///
+/// BDS 1.26.51 neither refuses nor clamps a pitch of 120 or -120: a swimmer steers
+/// by its sine (`pitch_120_swim`, `pitch_m120_swim`). What it makes of one
+/// elsewhere is not measured. A glide must not go by it as sent: at -320 it dives
+/// by the sine and climbs by the sign, and gains 20 blocks a tick out of nothing.
+pub fn pitch_in_range(pitch: f32) -> f32 {
+    let pitch = wrapped(pitch);
+    if pitch > 90.0 {
+        180.0 - pitch
+    } else if pitch < -90.0 {
+        -180.0 - pitch
+    } else {
+        pitch
+    }
+}
+
+/// The yaw a server goes by, a body's or a head's: as sent up to a whole turn
+/// either way, wrapped past that.
+///
+/// BDS 1.26.51 walks by the yaw as sent (`sprint_turn_jump`, up to 200) and passes a
+/// head's on as sent (-210 to 360); larger ones are not measured. An `f32` has no
+/// digits left for the direction in a large one.
+pub fn yaw_in_range(yaw: f32) -> f32 {
+    if yaw.abs() <= 360.0 {
+        yaw
+    } else {
+        wrapped(yaw)
     }
 }
 
@@ -667,7 +714,9 @@ impl Body {
     /// The space the next move can reach: the box stretched by the velocity
     /// and grown by a block.
     pub fn reach(&self) -> Aabb {
-        self.aabb().expand(self.velocity).inflate([1.0; 3])
+        self.aabb()
+            .expand(cut_short(self.velocity))
+            .inflate([1.0; 3])
     }
 
     /// Whether BDS runs confirmed every block that can act on the next move
@@ -1955,7 +2004,7 @@ fn avoid_edges(body: &mut Body, terrain: &impl Terrain) {
         // Never short enough: [`step`] takes it back.
         return;
     }
-    let [mut dx, _, mut dz] = body.velocity;
+    let [mut dx, _, mut dz] = cut_short(body.velocity);
     while dx != 0.0 && unsupported(dx, 0.0) {
         dx = shorten(dx);
     }
@@ -1968,6 +2017,30 @@ fn avoid_edges(body: &mut Body, terrain: &impl Terrain) {
     }
     body.velocity[0] = dx;
     body.velocity[2] = dz;
+}
+
+/// The farthest a body moves along an axis in one tick.
+const FARTHEST: f32 = 32.0;
+/// The most blocks one tick's move reads.
+const MOST_SWEPT: f32 = 1024.0;
+/// What a move that would read more is held to along each axis: ten blocks a side,
+/// with the up to three the body is in or beside.
+const FARTHEST_ASKEW: f32 = 7.0;
+
+/// `velocity`, cut to a move that reads no more than [`MOST_SWEPT`] blocks: what is
+/// in its way is looked for in the whole box around it, which grows with the cube
+/// of the speed.
+///
+/// A limit of ours, and out of reach: the fastest BDS run moved 2.3 blocks a tick,
+/// jump boost 255 leaps 26 up and speed 255 runs 15. Only the two at once are cut.
+fn cut_short(velocity: [f32; 3]) -> [f32; 3] {
+    let held = |to: f32| velocity.map(|v| v.clamp(-to, to));
+    let straight = held(FARTHEST);
+    if straight.iter().map(|v| v.abs() + 3.0).product::<f32>() <= MOST_SWEPT {
+        straight
+    } else {
+        held(FARTHEST_ASKEW)
+    }
 }
 
 /// Clip `velocity` against `boxes` on y, then x, then z from `bb`; returns
@@ -1993,9 +2066,10 @@ fn clip_all(bb: Aabb, velocity: [f32; 3], boxes: &[Aabb]) -> (Aabb, [f32; 3]) {
 fn move_and_collide(body: &mut Body, terrain: &impl Terrain) {
     let velocity = body.velocity;
     if !finite(velocity) {
-        // Its way would touch every block there is: [`step`] takes it back.
+        // [`step`] takes it back.
         return;
     }
+    let velocity = cut_short(velocity);
     let start = body.aabb();
     let area = start.expand(velocity).inflate([1.0e-3; 3]);
     let mut boxes = collisions(terrain, &area);

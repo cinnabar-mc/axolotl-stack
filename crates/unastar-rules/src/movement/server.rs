@@ -350,31 +350,54 @@ fn kind_near(terrain: &impl Terrain, area: &Aabb, test: impl Fn(BlockKind) -> bo
 }
 
 /// Whether a player's box `height` tall gets from `from` to `to` the way the
-/// simulation moves one: up or down, then along x, then z, or up a step first.
-/// The blocks the simulation does not reproduce are not in its way (a client
-/// moves through them as vanilla); one that is not loaded is, and so is a
-/// block the box starts beside, however far behind it `to` is.
+/// simulation moves one: up or down, then along x, then z, or up a step first
+/// ([`go`]). A block the box starts beside is in its way, however far behind it
+/// `to` is.
 fn fits_through(terrain: &impl Terrain, from: [f32; 3], to: [f32; 3], height: f32) -> bool {
     let start = Aabb::from_feet(from, WIDTH, height);
     let [dx, dy, dz] = offset(from, to);
-    let area = start.expand([dx, dy, dz]).expand([dx, STEP_HEIGHT, dz]);
-    if !terrain.loaded(&area) {
-        return false;
-    }
-    let mut boxes = collisions(terrain, &area.inflate([1.0e-3; 3]));
-    boxes.retain(|b| {
-        let middle = [0, 1, 2].map(|axis| ((b.min[axis] + b.max[axis]) * 0.5).floor() as i32);
-        terrain.confirmed(middle)
-    });
-    let arrives = |bb: &Aabb| {
+    let arrives = |bb: Aabb| {
         let at = bb.feet();
         (0..3).all(|axis| (at[axis] - to[axis]).abs() <= 2.0 * slack(to[axis]))
     };
-    let (straight, _) = clip_all(start, [dx, dy, dz], &boxes);
-    let (up, risen) = clip_all(start, [0.0, STEP_HEIGHT, 0.0], &boxes);
-    let (across, _) = clip_all(up, [dx, 0.0, dz], &boxes);
-    let (down, _) = clip_all(across, [0.0, dy - risen[1], 0.0], &boxes);
-    arrives(&straight) || arrives(&down)
+    let straight = || Some(go(terrain, start, [dx, dy, dz])?.0);
+    let over_a_step = || {
+        let (up, risen) = go(terrain, start, [0.0, STEP_HEIGHT, 0.0])?;
+        let (across, _) = go(terrain, up, [dx, 0.0, dz])?;
+        Some(go(terrain, across, [0.0, dy - risen[1], 0.0])?.0)
+    };
+    straight().is_some_and(arrives) || over_a_step().is_some_and(arrives)
+}
+
+/// Where `bb` ends that goes `by` along y, then x, then z, and how far it came.
+/// The blocks the simulation does not reproduce are not in its way (a client moves
+/// through them as vanilla); `None` if one is that is not loaded.
+///
+/// It reads the blocks along the way alone. The two ends can be far apart (the copy
+/// thrown one way, a client that has not heard of it gone the other), and the box
+/// between them holds a hundred thousand.
+fn go(terrain: &impl Terrain, mut bb: Aabb, by: [f32; 3]) -> Option<(Aabb, [f32; 3])> {
+    let mut came = [0.0; 3];
+    for axis in [1, 0, 2] {
+        if by[axis] == 0.0 {
+            continue;
+        }
+        let mut leg = [0.0; 3];
+        leg[axis] = by[axis];
+        let area = bb.expand(leg);
+        if !terrain.loaded(&area) {
+            return None;
+        }
+        let mut boxes = collisions(terrain, &area.inflate([1.0e-3; 3]));
+        boxes.retain(|b| {
+            let middle = [0, 1, 2].map(|axis| ((b.min[axis] + b.max[axis]) * 0.5).floor() as i32);
+            terrain.confirmed(middle)
+        });
+        let (end, went) = clip_all(bb, leg, &boxes);
+        bb = end;
+        came[axis] = went[axis];
+    }
+    Some((bb, came))
 }
 
 /// Whether a player's box at `feet` stands on something: a block's top right
@@ -613,13 +636,18 @@ impl Motion {
 
     /// One input, in `situation`. The judgement is [`Judgement::Refused`] when
     /// the input is trusted but farther from the copy than the trust reaches:
-    /// it is rejected whole and the copy does not change.
+    /// it is rejected whole and the copy does not change. Its angles count as
+    /// [`Controls::in_range`] has them.
     pub fn input(
         &mut self,
         input: &Input,
         terrain: &impl Terrain,
         situation: &Situation,
     ) -> Outcome {
+        let input = &Input {
+            controls: input.controls.in_range(),
+            ..*input
+        };
         let outcome = self.take(input, terrain, situation);
         // The rocket burns on through inputs that are not simulated.
         self.rocket = self.rocket.saturating_sub(1);

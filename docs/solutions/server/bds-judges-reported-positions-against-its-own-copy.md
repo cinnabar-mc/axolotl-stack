@@ -105,6 +105,16 @@ else. The client being judged cannot see most of what BDS does.
   `null`. Check each input's result in the simulation itself, before anything judges it, and again
   where a record is made. An infinite velocity is worse: a loop over the blocks on its way never ends.
 
+- **Rules hold only for the numbers they were measured with.** The glide matched BDS bit for bit from -60 to
+  60 degrees, and at -320 gave 20 blocks a tick: one line asks for the pitch's sign, the next for its sine.
+  "Finite" is not "possible". Bring what a client sends into range once, before anything reads it, and look
+  at the captures first: BDS steers a swimmer by the sine of 120, so a clamp would have corrected it.
+  The search found the glide and still passed: it compared the attacker with one that has no trust, who
+  used the same hole. Compare with an honest player too.
+- **Do not tell a waiting client by how much it sends.** The time of a server's stall was kept while 48
+  inputs a tick came in. The server reads 64 packets, not inputs, so an honest client with other packets
+  lost it, and counting packets would have paid for junk. A deadline in ticks needs no such sign.
+
 ## Where it lives
 
 `crates/unastar-rules/src/movement/authority.rs`, `crates/unastar/src/entity/player_life/authority.rs`,
