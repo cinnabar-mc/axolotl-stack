@@ -155,7 +155,6 @@ fn eat_mine_and_shoot_over_loopback() {
     config.server.online_mode = false;
     config.server.default_gamemode = unastar::entity::components::GameMode::Survival;
     config.server.max_chunk_radius = 2;
-    config.server.operators = vec![name.into()];
     config.world = unastar::world::WorldConfig::void_spawn_platform(1);
     config.players.data_dir = players;
     config.spawn_rules = vec![SpawnRule {
@@ -173,6 +172,8 @@ fn eat_mine_and_shoot_over_loopback() {
         let mut server = unastar::server::UnastarServer::new(Arc::new(config))
             .await
             .unwrap();
+        let (console, lines) = unastar::server::game::ConsoleCommands::channel();
+        server.set_console(lines);
         let server_task =
             tokio::spawn(async move { server.run().await.map_err(|e| e.to_string()) });
         let address: SocketAddr = format!("127.0.0.1:{port}").parse().unwrap();
@@ -193,6 +194,8 @@ fn eat_mine_and_shoot_over_loopback() {
             .await
             .expect("join in time")
             .expect("join");
+        // For the cow summoned below, many ticks from now.
+        console.send(format!("op {name}")).unwrap();
         let runtime_id = game.start_game.runtime_id.actor_runtime_id;
         send(
             &mut client,

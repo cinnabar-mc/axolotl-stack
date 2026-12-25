@@ -20,9 +20,13 @@
 //! the function as its source that many ticks later (`replace`, the default,
 //! drops earlier schedules of it); `on_area_loaded` queues it until every
 //! chunk of the area is loaded (`commands.schedule.functionQueued`).
+//!
+//! A scheduled function runs with the rights the player who scheduled it has
+//! when it is due ([`CommandSource::resumed`]): not at all once that player
+//! has left or is no operator any more. What BDS does then is not measured.
 
+use crate::command::CommandSource;
 use crate::command::prelude::*;
-use crate::command::{CommandSource, SourceKind};
 use crate::ecs::resources::TickCounter;
 use bevy_ecs::prelude::Resource;
 use std::collections::BTreeMap;
@@ -509,23 +513,6 @@ pub fn run_reload(ctx: &mut CommandContext<'_>, _args: ReloadArgs) -> CommandRes
     success!("commands.reload.success")
 }
 
-/// Caps what `player` queued at the permission it has now: a function an
-/// operator scheduled does not outlive its rights (decision 0111).
-pub(crate) fn cap_scheduled_functions(world: &mut World, player: Entity) {
-    let permission = crate::command::context::player_permission(world, player);
-    let Some(mut schedule) = world.get_resource_mut::<FunctionSchedule>() else {
-        return;
-    };
-    let FunctionSchedule { delayed, on_area } = &mut *schedule;
-    let sources = delayed
-        .iter_mut()
-        .map(|queued| &mut queued.source)
-        .chain(on_area.iter_mut().map(|queued| &mut queued.source));
-    for source in sources.filter(|source| source.kind == SourceKind::Player(player)) {
-        source.permission = source.permission.min(permission);
-    }
-}
-
 /// Runs the scheduled functions that are due (delays that ran out, areas
 /// that finished loading). Called once a tick after the commands.
 pub fn run_due(world: &mut World) {
@@ -561,13 +548,8 @@ pub fn run_due(world: &mut World) {
     });
     world.insert_resource(schedule);
     for (function, source) in due {
-        // Nobody runs commands for a source that is gone (the lang's
-        // `commands.schedule.invalidOrigin`), least of all the server.
-        if let SourceKind::Player(entity) | SourceKind::Actor(entity) = source.kind
-            && world.get_entity(entity).is_err()
-        {
-            continue;
-        }
+        // The rights that queued it may be gone by now, and never grow.
+        let source = source.resumed(world);
         let _ = crate::command::execute(world, source, &format!("function {function}"));
     }
 }
@@ -576,39 +558,6 @@ pub fn run_due(world: &mut World) {
 mod tests {
     use super::*;
     use crate::command::exec::test_support::Harness;
-
-    /// A queued function never runs with more rights than who queued it has
-    /// when it is due: nothing runs for a player who left, and a player who is
-    /// no longer an operator does not run operators' commands.
-    #[test]
-    fn a_queued_function_never_gains_permissions() {
-        use crate::entity::components::Tags;
-        let mut h = Harness::new();
-        let mut registry = FunctionRegistry::default();
-        for name in ["left", "deopped", "stayed"] {
-            // `/tag` needs an operator.
-            registry.insert(name, &format!("tag @a[name=Witness] add {name}"));
-        }
-        h.world().insert_resource(registry);
-        h.world()
-            .get_resource_or_insert_with(TickCounter::default)
-            .current = 100;
-        let witness = h.player("Witness", false);
-        let players = ["left", "deopped", "stayed"].map(|name| {
-            let player = h.player(name, true);
-            let output = h.run(player, &format!("/schedule delay add {name} 5"));
-            assert!(output.is_success(), "{name}: {output:?}");
-            player
-        });
-        h.world().despawn(players[0]);
-        crate::command::execute(h.world(), CommandSource::server(), "deop deopped");
-        h.world().resource_mut::<TickCounter>().current = 105;
-        run_due(h.world());
-        assert_eq!(
-            h.world().get::<Tags>(witness).map(|tags| tags.0.clone()),
-            Some(vec!["stayed".to_owned()])
-        );
-    }
 
     #[test]
     fn functions_run_their_entries_and_schedules_run_them_later() {

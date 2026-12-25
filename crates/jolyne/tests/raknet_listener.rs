@@ -1,5 +1,6 @@
 //! End-to-end over real RakNet loopback: listener admission (`max_players`),
-//! status advertisement and a full client join.
+//! status advertisement, a full client join, and what a server connection that is not
+//! read holds.
 
 #![cfg(all(feature = "server", feature = "client", feature = "raknet"))]
 
@@ -155,4 +156,58 @@ async fn a_new_player_limit_is_advertised() {
     wait_for(";0;1;").await;
     slots.set_max(5);
     wait_for(";0;5;").await;
+}
+
+/// A server connection nobody reads from (a session waiting for room) keeps what its
+/// client sends up to `max_inbound_bytes`; over it the client is disconnected, however
+/// few messages it sent. Many small messages stay readable, in order.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn unread_messages_are_bounded_by_bytes() {
+    use tokio_raknet::protocol::reliability::Reliability;
+    use tokio_raknet::transport::{Message, RaknetListenerConfig};
+    use tokio_raknet::{RaknetListener, RaknetStream};
+
+    const LIMIT: usize = 256 * 1024;
+    let mut listener = RaknetListener::bind_with_config(
+        "127.0.0.1:0".parse().unwrap(),
+        RaknetListenerConfig {
+            max_inbound_bytes: LIMIT,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let address = listener.local_addr();
+    // Always the game batch's ID: others, such as 0xa0 and 0xc0, are RakNet's own.
+    let message = |index: u32, len: usize| {
+        let mut payload = vec![0; len];
+        payload[0] = 0xfe;
+        payload[1..5].copy_from_slice(&index.to_le_bytes());
+        Message::new(payload).reliability(Reliability::ReliableOrdered)
+    };
+
+    let mut client = RaknetStream::connect(address).await.unwrap();
+    let mut server = listener.accept().await.unwrap();
+    for index in 0..300u32 {
+        client.send_encoded(message(index, 200)).await.unwrap();
+    }
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    for index in 0..300u32 {
+        let received = tokio::time::timeout(Duration::from_secs(5), server.recv_message())
+            .await
+            .expect("every message was kept")
+            .expect("the connection is open")
+            .expect("the connection is open");
+        assert_eq!(received.id, 0xfe);
+        assert_eq!(received.payload[..4], index.to_le_bytes());
+    }
+
+    // Read messages no longer count: this one alone is under the limit.
+    client.send_encoded(message(0, 200 * 1024)).await.unwrap();
+    // This one is not, with the first still unread.
+    client.send_encoded(message(0, 200 * 1024)).await.unwrap();
+    let ended = tokio::time::timeout(Duration::from_secs(10), async {
+        while let Some(Ok(_)) = client.recv_message().await {}
+    });
+    ended.await.expect("the client is disconnected");
 }

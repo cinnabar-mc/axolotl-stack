@@ -24,7 +24,7 @@ use jolyne::valentine::{McpePacket, RequestAbilityPacket, RequestPermissionsPack
 
 use super::limits;
 use crate::command::Operator;
-use crate::command::exec::{PermissionLevel, give_level};
+use crate::command::exec::{PermissionLevel, give_level, same_account};
 use crate::entity::components::{GameMode, Player, PlayerSession, PlayerState, RuntimeEntityId};
 use crate::entity::mob::leash;
 use crate::entity::player_life::sleep::{WakeCause, wake};
@@ -155,9 +155,6 @@ pub fn set_access(world: &mut World, player: Entity, access: Access) {
     let before = access_of(world, player);
     write_access(world, player, access);
     let lost = |ability| before.has(ability) && !access.has(ability);
-    if lost(Ability::OperatorCommands) {
-        crate::command::exec::cap_scheduled_functions(world, player);
-    }
     if lost(Ability::OpenContainers) {
         crate::server::game::inventory::close_block_window(world, player);
     }
@@ -251,10 +248,14 @@ fn requested(request: &RequestPermissionsPacket) -> Option<(Access, PermissionLe
 }
 
 /// An operator gives another player a permission level in the player list of
-/// the pause screen. Refused for everyone else, a custom player that may run
-/// operator commands included (it could make itself an operator), for a
-/// player's own level, and for a level or player that does not exist; the
-/// sender is then shown the abilities the target still has.
+/// the pause screen: visitor, member, or custom without operator abilities.
+/// No packet makes an operator, because the command that does (`/op`) is the
+/// console's (decision 0112).
+///
+/// Refused for everyone else, a custom player that may run operator commands
+/// included, for a player's own level in any of its sessions, and for a level
+/// or player that does not exist; the sender is then shown the abilities the
+/// target still has.
 ///
 /// Visitor, member and operator are kept like `/permission set` keeps them;
 /// custom abilities last until the player leaves ([`requested`]).
@@ -270,7 +271,10 @@ pub fn permissions_requested(
         return;
     };
     let operator = access_of(world, sender).level == EnumsPlayerPermissionLevel::Operator;
-    let Some((access, kept)) = requested(request).filter(|_| operator && target != sender) else {
+    let own = same_account(world, sender, target);
+    let Some((access, kept)) = requested(request)
+        .filter(|(access, _)| operator && !own && access.abilities & OPERATOR_ABILITIES == 0)
+    else {
         tracing::debug!(?sender, ?target, "Refused a RequestPermissions");
         show_abilities(world, sender, target);
         return;
