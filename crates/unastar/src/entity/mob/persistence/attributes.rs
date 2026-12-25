@@ -17,15 +17,22 @@ use super::{
 };
 use crate::entity::components::{EffectType, Effects, Health};
 use crate::entity::definition::attributes::{ActorAttributes, WireModifier};
-use crate::entity::definition::components::MovementConfig;
+use crate::entity::definition::components::{MovementConfig, UnderwaterMovementConfig};
 use crate::entity::effects::{absorption, health_boost};
 use crate::entity::mob::MobKind;
 use crate::entity::mob::attributes::{FollowRange, KnockbackResistance};
-use crate::entity::mob::components::AttackConfig;
+use crate::entity::mob::components::{AttackConfig, LavaMovementConfig};
 
 const MOVEMENT: &str = "minecraft:movement";
+const UNDERWATER_MOVEMENT: &str = "minecraft:underwater_movement";
+const LAVA_MOVEMENT: &str = "minecraft:lava_movement";
 const ATTACK_DAMAGE: &str = "minecraft:attack_damage";
 const WARDEN: &str = "minecraft:warden";
+
+/// The speeds of a mob none of whose groups gives it one, on land and in a liquid: BDS
+/// has these for every such record, whatever the mob is when it has its groups.
+const BARE_SPEED: f32 = 0.7;
+const BARE_LIQUID_SPEED: f32 = 0.02;
 
 /// One entry. `defaults` are the bounds it had without what changes them for a while.
 struct Row<'a> {
@@ -171,8 +178,9 @@ pub(super) fn save(world: &World, mob: Entity) -> Vec<tag::Compound> {
                 }
             }
             MOVEMENT => {
-                if let Some(own) = mob.get::<MovementConfig>() {
-                    row.base = own.value;
+                match mob.get::<MovementConfig>() {
+                    Some(own) => row.base = own.value,
+                    None => (row.base, row.current) = (BARE_SPEED, BARE_SPEED),
                 }
                 // Speed and Slowness end with what gave them; the cold stays with the mob.
                 let id = shown.layout().resolve(name);
@@ -181,6 +189,12 @@ pub(super) fn save(world: &World, mob: Entity) -> Vec<tag::Compound> {
                     let lasting = given.iter().filter(|modifier| modifier.serializable);
                     lasting.filter_map(modifier).collect()
                 });
+            }
+            UNDERWATER_MOVEMENT if !mob.contains::<UnderwaterMovementConfig>() => {
+                (row.base, row.current) = (BARE_LIQUID_SPEED, BARE_LIQUID_SPEED);
+            }
+            LAVA_MOVEMENT if !mob.contains::<LavaMovementConfig>() => {
+                (row.base, row.current) = (BARE_LIQUID_SPEED, BARE_LIQUID_SPEED);
             }
             ABSORPTION_ATTRIBUTE => {
                 row.base = 0.0;

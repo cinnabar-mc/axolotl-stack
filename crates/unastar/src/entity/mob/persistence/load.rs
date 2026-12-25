@@ -25,6 +25,7 @@ use crate::entity::mob::components::{
 use crate::entity::mob::interaction::bribe;
 use crate::entity::mob::interaction::naming::show_name;
 use crate::entity::mob::life::ageing::BabyAge;
+use crate::entity::mob::life::anger::Angry;
 use crate::entity::mob::state::{BreedCooldown, InLove, Persistent};
 use crate::entity::mob::{MobKind, MobSpawnError, SpawnCause, derive_entity, spawn_mob};
 use crate::entity::painting;
@@ -591,6 +592,7 @@ fn restore_state(
         .and_then(|at| u64::try_from(at).ok());
     let timer_fired = fields.flag(TIMER_FIRED)?;
     let shorn = fields.flag("Sheared")?;
+    let angry = fields.flag("IsAngry")?;
     let name_shown = fields.flag("CustomNameVisible")?;
     let natural = fields.flag("NaturalSpawn")?;
     let surface = fields.flag("Surface")?;
@@ -759,6 +761,10 @@ fn restore_state(
     super::effects::restore(world, mob, fields.0, absorption.unwrap_or(0.0))?;
     if shorn {
         set_flag(&mut world.entity_mut(mob), actor_flags::SHEARED, true);
+    }
+    // Its anger began again with its groups, and shows only from the next tick on.
+    if angry && world.get::<Angry>(mob).is_some() {
+        set_flag(&mut world.entity_mut(mob), actor_flags::ANGRY, true);
     }
     if natural {
         world.entity_mut(mob).insert(NaturalMob);
