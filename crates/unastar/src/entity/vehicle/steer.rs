@@ -10,12 +10,18 @@
 //!   surface under it takes, so the bound follows its last accepted speed;
 //! - **height**: off the water it falls as the server's own copy does, and on
 //!   dry ground it lies where that copy lies; on the water it stays within a
-//!   wave of where it was and under the surface;
+//!   wave of where it was and under the surface, and wholly under water it
+//!   sinks no faster than that copy;
 //! - **walls**: the box goes the whole way there against every block, first
 //!   across and with the server's fall, then up or down to the height the
 //!   report gives. Blocks that are not loaded are solid;
 //! - **time**: one report a server tick, with [`MAX_CREDIT`] in hand after a
-//!   delay, so sending faster moves nobody faster.
+//!   delay, so sending faster moves nobody faster. A tick in which the server
+//!   moved the boat itself is spent.
+//!
+//! What a report may be off is only ever a distance. Neither the speed the
+//! next bound starts from nor the velocity the server's own step starts from
+//! has any of it, so it does not add up.
 //!
 //! A report outside that moves the boat by the server's own step instead, and
 //! the client is sent where it is. A driver that reports nothing for
@@ -126,8 +132,10 @@ pub(crate) struct Helm {
     silent: u32,
     /// The boat's horizontal speed, at most what the bound allowed it.
     speed: f64,
-    /// The glide of the surface it was on a report ago: a client may still
-    /// be on it.
+    /// The same for a client that feels each surface one report late.
+    late: f64,
+    /// The glide of the surface it was on a report ago, which such a client
+    /// still feels.
     glide: f64,
     /// Row times of the left and right paddle.
     pub row: [f32; 2],
@@ -187,6 +195,10 @@ pub(super) fn take(
         if !boat.has_driver || helm.silent > SILENCE {
             turn.motion = hull.step(blocks, from, Push::default());
             remember(blocks, hull, helm, turn.motion);
+            // Its way in this tick is made: no report makes it again.
+            if turn.motion.feet.with_y(0.0) != from.feet.with_y(0.0) {
+                helm.credit -= 1;
+            }
         } else {
             turn.predicted = true;
         }
@@ -233,6 +245,7 @@ pub(super) fn take(
 /// The judge goes on from where the server put the boat.
 fn remember(blocks: &impl LayeredBlocks, hull: &Hull<'_>, helm: &mut Helm, motion: Motion) {
     helm.speed = motion.velocity.with_y(0.0).length();
+    helm.late = helm.speed;
     helm.glide = hull.medium(blocks, motion.feet, motion.on_ground).glide;
 }
 
@@ -250,22 +263,25 @@ fn judge(
     let way = claimed - from.feet;
     let across = way.with_y(0.0).length();
     let gained = if adrift { 0.0 } else { THRUST };
-    let bound = helm.speed * medium.glide.max(helm.glide) + gained;
+    // Two speeds, as the surfaces count one by one for either client. The
+    // better of the two surfaces each time would be a way to skip the slow
+    // ones of a stair or a mixed road.
+    let speed = helm.speed * medium.glide + gained;
+    let late = helm.late * helm.glide + gained;
     // Written so that a comparison with a value that is no number refuses.
-    let in_bound = across <= bound + SPEED_SLACK;
+    let in_bound = across <= speed.max(late) + SPEED_SLACK;
     if !in_bound {
         return None;
     }
     let by = way.with_y(from.velocity.y);
     let (mut to, moved) = hull.slide(blocks, from, by);
     let beside = (moved - by).with_y(0.0).length();
-    let (low, high) = heights(from, to.feet.y, &medium);
-    let level = (low..=high).contains(&claimed.y);
+    let (low, high) = heights(from, to.feet.y, &medium, hull.height);
+    let level = (low - FALL_SLACK..=high + FALL_SLACK).contains(&claimed.y);
     if beside > WALL_SLACK || !level {
         return None;
     }
-    let falls = from.velocity.y.min(way.y);
-    to.velocity = moved;
+    let falls = from.velocity.y.min(claimed.y.max(low) - from.feet.y);
     // On dry ground its height is the ground's: a client that hovers within
     // the slack would glide as in the air. Elsewhere it goes on to the height
     // it reports, as far as the blocks let it.
@@ -278,24 +294,33 @@ fn judge(
         to.feet = there.feet;
         to.on_ground = there.on_ground || (to.on_ground && went.y <= 0.0);
     }
-    let speed = if to.on_ground { 0.0 } else { falls };
-    to.velocity.y = hull.sink(blocks, to.feet, speed);
-    helm.speed = across.min(bound);
+    // Its speed is what the bound allowed, without the slack: the next bound
+    // and the server's own step both go on from it.
+    let went = moved.with_y(0.0);
+    helm.speed = went.length().min(speed);
+    helm.late = went.length().min(late);
     helm.glide = medium.glide;
+    let falls = if to.on_ground { 0.0 } else { falls };
+    to.velocity = went.clamp_length_max(helm.speed);
+    to.velocity.y = hull.sink(blocks, to.feet, falls);
     Some(to)
 }
 
-/// The heights a boat may report, whose own fall ends at `fallen`.
-fn heights(from: Motion, fallen: f64, medium: &Medium) -> (f64, f64) {
-    let (low, high) = match medium.surface {
-        Some(surface) => {
-            // Never out of the water by its waves, and no lower than a dip.
-            let lifted = (from.feet.y + WAVE).min(surface);
-            (fallen.min(from.feet.y - WAVE), fallen.max(lifted))
-        }
-        None => (fallen, fallen),
+/// The lowest and highest a boat `height` high may be, whose own fall ends at
+/// `fallen`.
+fn heights(from: Motion, fallen: f64, medium: &Medium, height: f64) -> (f64, f64) {
+    let Some(surface) = medium.surface else {
+        return (fallen, fallen);
     };
-    (low - FALL_SLACK, high + FALL_SLACK)
+    // Its waves lift it no higher than the surface, and no wave takes a boat
+    // down that is under water already.
+    let lifted = (from.feet.y + WAVE).min(surface);
+    let dip = if surface - from.feet.y < height {
+        from.feet.y - WAVE
+    } else {
+        fallen
+    };
+    (fallen.min(dip), fallen.max(lifted))
 }
 
 /// Tell `player` where the boat it steers is.
@@ -326,5 +351,86 @@ pub(super) fn send_corrections(world: &World, player: Entity, corrections: &[Cor
             on_ground: motion.on_ground,
             tick: PlayerInputTick { inputtick: *tick },
         }));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use glam::IVec3;
+
+    use super::*;
+    use crate::entity::systems::physics::tests::TestBlocks;
+
+    const HULL: Hull<'static> = Hull {
+        width: 1.4,
+        height: 0.455,
+        buoyant: None,
+        others: &[],
+    };
+
+    fn lying_at(x: f64) -> Motion {
+        Motion {
+            feet: DVec3::new(x, 65.0, 0.5),
+            velocity: DVec3::Y * -0.04,
+            yaw: 0.0,
+            on_ground: true,
+        }
+    }
+
+    /// A road that is ice and stone by turns: a report may feel each surface
+    /// late, but the stone slows it as often as it comes.
+    #[test]
+    fn a_mixed_road_is_no_faster_than_its_surfaces() {
+        let mut blocks = TestBlocks::floor("minecraft:stone", 64);
+        for x in -4..=-1 {
+            for z in -4..=4 {
+                blocks.set(IVec3::new(x, 64, z), "minecraft:ice");
+            }
+        }
+        let [ice, stone] = [lying_at(-2.0), lying_at(2.0)];
+        let mut helm = Helm::default();
+        let mut most = 0.0_f64;
+        for tick in 0..200 {
+            let from = if tick % 2 == 0 { ice } else { stone };
+            // The most of all claims that is taken.
+            let taken = (0..=300_i32).rev().find_map(|cm| {
+                let mut tried = helm;
+                let claim = from.feet + DVec3::Z * f64::from(cm) * 0.01;
+                judge(&blocks, &HULL, from, &mut tried, claim, false).map(|to| (tried, to))
+            });
+            let (after, to) = taken.expect("a boat may stay where it is");
+            helm = after;
+            most = most.max((to.feet - from.feet).length());
+            assert!(to.velocity.with_y(0.0).length() <= helm.speed + 1e-9);
+        }
+        // Ice leaves 0.98 of the speed, stone 0.6, and the paddles give 0.04:
+        // at most 0.193 a tick, and a report may be 0.05 off. Ice alone would
+        // give 2.
+        assert!((0.23..=0.243).contains(&most), "{most}");
+    }
+
+    /// A boat the server moves by itself saves up no time; one at rest does.
+    #[test]
+    fn a_drifting_boat_leaves_its_driver_no_time_in_hand() {
+        let blocks = TestBlocks::floor("minecraft:ice", 64);
+        let empty = Steered {
+            id: 1,
+            offset: 0.0,
+            has_driver: false,
+            adrift: false,
+        };
+        let credit_after = |velocity| {
+            let mut helm = Helm::default();
+            let mut boat = Motion {
+                velocity,
+                ..lying_at(0.0)
+            };
+            for _ in 0..30 {
+                boat = take(&blocks, &HULL, boat, &mut helm, &[], &empty).motion;
+            }
+            helm.credit
+        };
+        assert_eq!(credit_after(DVec3::Z * 0.05), 0);
+        assert_eq!(credit_after(DVec3::ZERO), MAX_CREDIT);
     }
 }
