@@ -637,13 +637,16 @@ impl PlayerMotion {
         // Flight is not simulated, and a client is believed by a little: no input ends
         // through a border block or deeper in one, whatever it is taken for.
         let borders = |chunk| terrain.terrain.borders(chunk);
-        let far = DVec3::new(1.0, 0.0, 1.0) * f64::from(MAX_TRUSTED_MOVE);
+        // Farther than it is believed, a claim leads nowhere (nor does one of no number).
+        let way = DVec3::from_array(offset(before.feet, read.feet).map(f64::from));
+        let way = if way.length_squared() <= f64::from(MAX_TRUSTED_MOVE * MAX_TRUSTED_MOVE) {
+            way
+        } else {
+            DVec3::ZERO
+        };
         let kept = terrain
             .body
-            .filter(|body| {
-                let around = collision::Aabb::new(body.min - far, body.max + far);
-                border::near(borders, &around)
-            })
+            .filter(|body| border::near(borders, &body.expand_towards(way).inflate(DVec3::ONE)))
             .map(|body| (body, self.motion.clone()));
         let mut taken = self.motion.input(&read, &terrain, situation);
         if let Some((body, kept)) = kept {
