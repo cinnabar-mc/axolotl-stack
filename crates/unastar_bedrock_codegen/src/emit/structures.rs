@@ -324,6 +324,18 @@ pub fn emit(em: &mut Emitter<'_>) -> Result<TokenStream> {
         .collect::<Result<Vec<_>>>()?;
     let nether_fossil_count = nether_fossils.len();
 
+    // By name, for what is asked for by it.
+    let connector_names = names.iter().map(|(name, id)| quote!((#name, #id)));
+    let pool_names = data
+        .pool_index
+        .iter()
+        .map(|(name, &i)| {
+            let i = index("worldgen/template_pools", i)?;
+            Ok(quote!((#name, #i)))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let (connector_count, pool_count) = (names.len(), pool_names.len());
+
     let (nt, np, nl, ns, nset) = (
         templates.len(),
         pools.len(),
@@ -339,6 +351,10 @@ pub fn emit(em: &mut Emitter<'_>) -> Result<TokenStream> {
         pub static NETHER_FOSSILS: [u16; #nether_fossil_count] = [#(#nether_fossils),*];
         /// `worldgen/template_pools`.
         pub static TEMPLATE_POOLS: [structures::Pool; #np] = [#(#pools),*];
+        /// The pools by name, sorted, as indices of `TEMPLATE_POOLS`.
+        pub static POOL_NAMES: [(&str, u16); #pool_count] = [#(#pool_names),*];
+        /// The names of connectors, sorted (`Connector::name`).
+        pub static CONNECTOR_NAMES: [(&str, u16); #connector_count] = [#(#connector_names),*];
         /// `worldgen/processors`.
         pub static PROCESSOR_LISTS: [structures::ProcessorList; #nl] = [#(#processors),*];
         /// `worldgen/structures` (jigsaw structures).
