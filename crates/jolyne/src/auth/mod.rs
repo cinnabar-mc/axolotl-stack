@@ -38,13 +38,19 @@ use tracing::{instrument, warn};
 #[cfg(feature = "server")]
 use types::{AuthInfo, AuthenticationType, OpenIdClaims};
 
+/// Longest auth JSON of a login. It holds a few tokens of a kilobyte or two, and
+/// is read before anything about the peer is verified.
+#[cfg(feature = "server")]
+pub const MAX_AUTH_INFO_BYTES: usize = 64 * 1024;
+
 /// Decodes the length-prefixed authentication payload carried by the
 /// Bedrock 26.51 (`1.26.51`, protocol 2193) `LoginPacket.connection_request` field.
 ///
 /// Layout: `[i32 LE len][auth JSON][i32 LE len][client data JWT]`. Negative
-/// lengths, truncation and trailing bytes are rejected with checked arithmetic.
+/// lengths, truncation and trailing bytes are rejected with checked arithmetic,
+/// and so is an auth JSON over [`MAX_AUTH_INFO_BYTES`].
 #[cfg(feature = "server")]
-pub fn decode_login_request(payload: &[u8]) -> Result<(String, String), AuthError> {
+pub fn decode_login_request(payload: &[u8]) -> Result<(&str, &str), AuthError> {
     fn read_i32(payload: &[u8], offset: &mut usize) -> Result<i32, AuthError> {
         let bytes = payload
             .get(*offset..)
@@ -69,6 +75,9 @@ pub fn decode_login_request(payload: &[u8]) -> Result<(String, String), AuthErro
     let mut offset = 0;
     let auth_len = read_i32(payload, &mut offset)?;
     let auth_bytes = read_bytes(payload, &mut offset, auth_len)?;
+    if auth_bytes.len() > MAX_AUTH_INFO_BYTES {
+        return Err(AuthError::PayloadTooLarge(MAX_AUTH_INFO_BYTES));
+    }
     let client_len = read_i32(payload, &mut offset)?;
     let client_bytes = read_bytes(payload, &mut offset, client_len)?;
     if offset != payload.len() {
@@ -77,7 +86,7 @@ pub fn decode_login_request(payload: &[u8]) -> Result<(String, String), AuthErro
 
     let auth_info = std::str::from_utf8(auth_bytes).map_err(|_| AuthError::InvalidUtf8)?;
     let client_data = std::str::from_utf8(client_bytes).map_err(|_| AuthError::InvalidUtf8)?;
-    Ok((auth_info.to_owned(), client_data.to_owned()))
+    Ok((auth_info, client_data))
 }
 
 /// Authenticate the two decoded values from a Bedrock `LoginPacket` request
@@ -87,6 +96,10 @@ pub fn decode_login_request(payload: &[u8]) -> Result<(String, String), AuthErro
 /// `auth_info_json` is the AuthenticationInfo JSON and `client_data_jwt` is
 /// the raw ClientData JWT from `connection_request`. `allow_legacy` admits
 /// Guest/SelfSigned authentication types in offline mode only.
+///
+/// Every JSON of a login is parsed into types that bound what it can grow to, so
+/// besides its two arguments a login takes at most three bytes of memory per
+/// character of client data and 1 MiB (`tests/login_memory.rs`).
 #[cfg(feature = "server")]
 pub async fn authenticate_login(
     auth_info_json: &str,
@@ -148,9 +161,8 @@ pub async fn authenticate_login_with(
             }
             let chain = auth_info
                 .certificate
-                .as_ref()
-                .and_then(legacy::chain_from_value)
-                .or_else(|| auth_info.chain.as_ref().and_then(legacy::chain_from_value))
+                .and_then(legacy::LegacyChain::into_tokens)
+                .or_else(|| auth_info.chain?.into_tokens())
                 .ok_or_else(|| {
                     warn!(?auth_type, "failed to extract chain from auth info");
                     AuthError::MissingCertificate
@@ -197,6 +209,21 @@ mod tests {
         let (auth_info, client_data) = decode_login_request(&request).expect("valid request");
         assert_eq!(auth_info, r#"{"chain":["identity"]}"#);
         assert_eq!(client_data, "client.jwt");
+    }
+
+    /// The auth JSON is bounded, the client data (the skin) is not.
+    #[cfg(feature = "client")]
+    #[test]
+    fn oversized_auth_info_is_refused_before_it_is_parsed() {
+        let at_limit = "x".repeat(MAX_AUTH_INFO_BYTES);
+        let skin = "y".repeat(2 * 1024 * 1024);
+        let request = client::encode_login_request(&at_limit, &skin).unwrap();
+        assert!(decode_login_request(&request).is_ok());
+        let request = client::encode_login_request(&format!("{at_limit}x"), "jwt").unwrap();
+        assert_eq!(
+            decode_login_request(&request).unwrap_err(),
+            AuthError::PayloadTooLarge(MAX_AUTH_INFO_BYTES)
+        );
     }
 
     #[tokio::test]

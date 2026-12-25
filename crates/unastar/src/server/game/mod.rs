@@ -87,6 +87,7 @@ use jolyne::valentine::EnumsGameType;
 use jolyne::valentine::types::{BlockPos, Vec3};
 pub(crate) use loot::{LootContext, LootLevel, biome_tags_at};
 pub(crate) use packet_queues::MovementEvents;
+pub(crate) use plugins::queue_actions;
 use std::sync::Arc;
 use tracing::{error, info, warn};
 

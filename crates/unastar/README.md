@@ -65,19 +65,31 @@ Player storage remains configured separately under `[players]`.
 
 ## Client input limits
 
-Each joined session has its own bounded queue of decoded packets (512 packets), so at
-most `max_players × 512` packets wait for the tick loop. That bound is a packet count,
-not bytes, and about four times the old shared channel's `max_players × 128`. The
+Each joined session has its own bounded queue of decoded packets (512 packets). The
 tick loop applies at most 64 packets per session per tick, oldest first, and leaves
 the rest queued for the next tick, so a legitimate burst is delayed, never dropped
 or reordered. The session that goes first rotates each tick, so no session always
-wins a race decided within one tick (a shared chest slot, a contested block). A network task that finds its own queue full (the client has kept
-sending faster than the budget for several ticks) closes its own connection with a
-`Disconnect` (reason `Kicked`, "Too many packets.") so the player and the operator can
-see why; other sessions' queues are unaffected. When a session leaves, the packets routed in that
+wins a race decided within one tick (a shared chest slot, a contested block). When a session leaves, the packets routed in that
 tick are applied by the game tick before the player is saved and despawned; what it
 still had queued beyond that tick's budget is dropped (the count is logged at debug),
 since the client has gone and there is no prediction left to keep in step.
+
+Queued packets are also bounded in bytes (`network/inbound.rs`,
+[decision 0078](../../docs/decisions/0078-bound-inbound-memory-by-decoded-size.md)). Before a
+packet is decoded, its session is charged the most memory it can decode to (48 bytes per
+wire byte), and the charge is held until the game tick that applied it is over. A session
+has 4 MiB of its own and may take up to 96 MiB of the 256 MiB all sessions share. With RakNet's
+and jolyne's limits and what is kept of the login and of changed skins, that is at most about 120 MiB for a joined
+session, 17 MiB before its login is answered, and `max_players × 22 MiB + 438 MiB` for the
+server. Outbound queues and what a handler allocates are not counted. The limits are constants,
+not settings.
+
+A session whose queue is full or that has no room stops reading; it keeps sending and stays
+connected, so a slow tick delays players instead of disconnecting them. Two things no honest
+client does end the connection with a `Disconnect`: sending 512 packets more than 64 per 50 ms of
+real time (reason `Kicked`, "Too many packets."), and a packet over 2 MiB (reason `Badpacket`,
+"Packet too large."; a split-screen guest's login may be 3.5 MiB, like any batch). A client that keeps sending to a session that does not read is
+dropped by RakNet at 2 MiB or 1,024 messages.
 
 `PlayerAuthInput` is rejected whole (the player stays where it was) when its
 position, rotation, head yaw or move vector is not finite.
@@ -1084,7 +1096,7 @@ copied on purpose are in `docs/quirks/bds.md`. Known differences from BDS:
 | `/aimassist` | `set` always answers that the camera type is unsupported | The client's camera type is not tracked |
 | `/place`, `/locate` | `/place` answers only an unknown structure name; `/locate` finds no structure in flat and void worlds; placing, structure search in generated terrain and biome search answer "not implemented" | No command-driven placement; BDS's search order is not measured |
 | `/script`, `/wsserver`, `/reloadconfig`, `/reloadpacketlimitconfig` | Answer as BDS without script packs; `script diagnostics stopcapture` answers "not implemented"; no websocket connection is made | No script runtime or websocket client |
-| `/dialogue`, `/gametest` | Answer as BDS does for a world without NPC dialogue or GameTests | No NPC dialogue; no behaviour-pack scripts |
+| `/gametest` | Answers as BDS does for a world without GameTests | No behaviour-pack scripts |
 | `/tellraw`, `/titleraw` | A malformed JSON message's syntax error names another token | Unastar parses JSON in one piece |
 | `/help` | Lists the operator listing for the console too | Owner-only usage lines were not captured |
 | Item names in feedback | Flattened block items without their own language key use the title-cased identifier ("Red Wool") | Block names are measured as translation keys only |
@@ -1469,6 +1481,21 @@ mob as its `minecraft:nameable` allows; the name is saved and the mob no longer 
 in creative (`within_reach` in `src/entity/mob/interaction/interact.rs`). The packets are replayed against a BDS 1.26.51 recording
 (`src/entity/mob/tests/leads.rs`); unmeasured rules are listed under `mobs.leads` in
 [docs/parity/systems.toml](../../docs/parity/systems.toml).
+
+### NPCs
+
+`/summon npc` or its spawn egg makes an NPC (`src/entity/mob/npc/`). An operator in creative names it and
+gives it a look, a text and buttons in the client's own screen; dialogue files (`dialogue/*.json`) of the
+world's behaviour packs hold scenes that `/dialogue` shows a player or puts on the NPC. A button's commands
+run as the NPC at the level operators have, with `@initiator` for the player, and a client's answer counts
+once and only for a dialogue it has open. The tests send the packets a hostile client would
+(`src/server/game/privilege_tests/npc.rs`).
+
+### What a player sees of others
+
+Every player's locator bar has the other players on it (`src/server/game/locator.rs`), and a boss sends its
+bar once a second to the players in its `hud_range` (`src/entity/mob/boss/bar.rs`). Both are replayed
+against BDS 1.26.51 recordings.
 
 ### Player-versus-player
 

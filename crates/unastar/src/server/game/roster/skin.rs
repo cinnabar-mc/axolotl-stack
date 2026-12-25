@@ -268,9 +268,9 @@ const MAX_JSON_VALUES: usize = 65_536;
 
 /// How deep a geometry's arrays and objects may nest. The parser, the writer
 /// and the value's drop call themselves once per level, so a client's text
-/// must not choose the depth, or its brackets overflow the stack. A geometry
-/// nests about ten levels; the limit is ours.
-const MAX_JSON_DEPTH: usize = 64;
+/// must not choose the depth, or its brackets overflow the stack. A login with
+/// a deeper one is refused.
+const MAX_JSON_DEPTH: usize = jolyne::auth::client_data::MAX_SKIN_JSON_DEPTH;
 
 fn parse_json(text: &str) -> Option<Json> {
     JsonParser {
@@ -660,9 +660,9 @@ mod tests {
         assert_eq!(names, jolyne::auth::client_data::PERSONA_PIECE_TYPES);
     }
 
-    /// A login's geometry may nest as deep as the client likes (the login
-    /// validator reads it without recursion), and hold as many numbers as fit;
-    /// reading and writing it must neither overflow the stack nor take long.
+    /// Reading and writing a geometry must neither overflow the stack nor take
+    /// long, however deep it nests (a login refuses a deeper one already) and
+    /// however many numbers it holds.
     #[test]
     fn geometry_that_nests_or_goes_on_without_end_is_refused() {
         let nested = |depth: usize| format!("{{\"a\":{}{}}}", "[".repeat(depth), "]".repeat(depth));
