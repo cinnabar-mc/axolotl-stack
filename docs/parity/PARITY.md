@@ -751,6 +751,7 @@ One row per worldgen element (biome, feature, structure, carver, surface rule) p
 
 Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it and clears the way to `verified`.
 
+- auto_rotate is on unless the definition turns it off: inferred, because every shipped feature that must not turn says false: `bedrock/feature/cocoa_age_0_feature`, `bedrock/feature/cocoa_age_1_feature`, `bedrock/feature/cocoa_age_2_feature`
 - positions of one layer are searched x before z (Bedrock Wiki, not measured by us): `bedrock/feature/creaking_heart_search_feature`, `bedrock/feature/potent_sulfur_search_feature`
 - the grid wraps by the remainder with the sign of the dividend, which leaves the west side of the trunk without pods (Bedrock Wiki, not measured by us): `bedrock/feature/scatter_jungle_tree_lower_cocoa_feature`, `bedrock/feature/scatter_jungle_tree_upper_cocoa_feature`
 - with logs on several sides the pod faces the first of south, west, north, east: `bedrock/feature/cocoa_age_0_feature`, `bedrock/feature/cocoa_age_1_feature`, `bedrock/feature/cocoa_age_2_feature`

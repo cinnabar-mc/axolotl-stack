@@ -105,7 +105,10 @@ skips with a message when `UNASTAR_BDS_DIR` is not set. `emit/features_tests.rs`
 authored definitions, and needs no install.
 
 `cargo test -p unastar --features bedrock-worldgen --test bedrock_features` runs every shipped
-feature and every overworld rule, by identifier, on authored terrain with fixed seeds.
+feature and every overworld rule, by identifier, on authored terrain with fixed seeds. A feature may
+only write the blocks its definition names, and each feature it refers to must have placed something
+as its part (`BlockWorld::placed`, which generation ignores). `UNASTAR_BDS_DIR` is the directory that
+holds `bedrock_server.exe`, `definitions/` and `behavior_packs/` (`.../runtime-1.26.51/server`).
 
 `cargo run -p unastar --features bedrock-worldgen --example bedrock_decoration_smoke`
 applies each overworld biome's compiled surface and decoration rules to a shared
@@ -1000,15 +1003,15 @@ full pipeline:
 
 ### Cocoa, bee nests and creaking hearts (2026-12-24)
 
-Four readings of the shipped data were wrong. **None of this has been run against the fixture yet**:
-no metric below, and `worldgen_output_hash_bedrock.json` may need an update for the jungle-edge chunks
-that gain cocoa.
+Four readings of the shipped data were wrong. Of the 68 chunks in the seed-12345 fixture only the ten
+jungle-edge ones (x -128..=-125, z 32..=35) can change, by cocoa pods beside jungle logs: no biome of
+the fixture is a bee habitat or grows pale oaks.
 
 | Definition | We did | Now | Evidence |
 |---|---|---|---|
 | `jungle_tree_with_cocoa_feature` (sequence) | a tree handed on its base, so pods were tried 5 and 4 blocks underground: no tree ever had cocoa | a straight trunk hands on the block above its top log | pod offsets in the data; three pods in the BDS fixture |
 | `fixed_grid` of the cocoa scatters | one x cell, so only the north and south sides | remainder and carry over the whole extent: north, east, south | Bedrock Wiki; not measured by us |
-| `auto_rotate` (absent = on) | read as off: every pod faced south | the pod faces its log | features that must not turn say `false`; BDS placement capture for `direction` |
+| `auto_rotate` (absent = on, inferred) | read as off: every pod faced south | the pod faces its log | features that must not turn say `false`; BDS placement capture for `direction` |
 | `may_attach_to` of nests and hearts | `top` counted as one of the two sides a nest needs, so nests sat at the foot of the trunk; one log beside it was enough for a heart | `top`/`bottom` always required, `min_sides_must_attach` counts the sides, all listed sides by default | Bedrock Wiki; natural hearts are enclosed by logs |
 
 No feature draws more or fewer random numbers because of the cocoa changes, so nothing else in a

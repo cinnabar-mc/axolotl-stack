@@ -135,7 +135,11 @@ impl<'m> Emitter<'m> {
             quote!(#f(ctx, #pos))
         } else {
             let f = format_ident!("{}", rust_name(id));
-            quote!(builtin::#f(ctx, #pos))
+            // JSON features report themselves.
+            quote!(({
+                let output = builtin::#f(ctx, #pos);
+                ctx.report(#id, output)
+            }))
         }
     }
 

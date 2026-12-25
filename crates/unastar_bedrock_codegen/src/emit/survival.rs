@@ -10,6 +10,7 @@ use crate::blocks::{BlockPalette, IdSet, StateValue};
 use crate::error::{Error, Result};
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
+use unastar_rules::plants::soil_plant;
 
 /// What a placed block needs to stay.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,22 +39,6 @@ fn plant_soils() -> &'static BTreeMap<String, Vec<String>> {
     &SOILS.plants
 }
 
-/// The measured plant that stands in for one the sweep left out: its own
-/// family, as the server's block updates pair them
-/// (`crates/unastar/src/server/game/block_update/support.rs`).
-fn measured_as(name: &str) -> &str {
-    match name {
-        "minecraft:fern" | "minecraft:tall_grass" | "minecraft:large_fern" => {
-            "minecraft:short_grass"
-        }
-        "minecraft:sunflower" => "minecraft:dandelion",
-        "minecraft:tall_dry_grass" => "minecraft:short_dry_grass",
-        "minecraft:warped_fungus" => "minecraft:crimson_fungus",
-        "minecraft:warped_roots" => "minecraft:crimson_roots",
-        other => other,
-    }
-}
-
 /// Blocks hanging from a solid ceiling.
 const CEILING_PLANTS: &[&str] = &["minecraft:spore_blossom", "minecraft:hanging_roots"];
 
@@ -70,7 +55,7 @@ pub fn classify(palette: &BlockPalette, origin: &str, id: u32) -> Result<Surviva
         let len = palette.states_of(name).map(Iterator::count).unwrap_or(0) as u32;
         return Ok(Survival::Below(IdSet::from_ids(first..first + len)));
     }
-    if let Some(soils) = plant_soils().get(measured_as(name)) {
+    if let Some(soils) = soil_plant(name).and_then(|plant| plant_soils().get(plant)) {
         let soils: Vec<&str> = soils.iter().map(String::as_str).collect();
         return Ok(Survival::Below(palette.all_states(origin, &soils)?));
     }

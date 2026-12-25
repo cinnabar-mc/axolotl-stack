@@ -3,11 +3,16 @@
 //!
 //! The terrain offers what the definitions ask for (soil, sand, snow, water,
 //! caves, trunks, ores' host rock), so a feature that never places anything
-//! here is one we read wrongly. What a placement should look like is only
-//! asserted where the shipped data or a BDS measurement says so.
+//! here is one we read wrongly. Each feature may only write the blocks its
+//! definition names, read here from the shipped JSON, and every feature it
+//! refers to has to place something as its part. What a placement should look
+//! like is only asserted where the shipped data or a BDS measurement says so.
 #![cfg(feature = "bedrock-worldgen")]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+
+use serde_json::Value;
 
 use unastar::registry::BlockRegistry;
 use unastar::registry::block::StateValue;
@@ -21,10 +26,14 @@ use unastar::world::generator::bedrock::world::{BlockPos, BlockWorld, Ctx, Noise
 use unastar::world::generator::proto::DenseBlocks;
 use unastar::world::generator::region::SLOT_OFFSETS;
 use unastar::world::generator::{DecorationRegion, ProtoChunk, QuartBiomes};
+use unastar_packs::nbt;
+use unastar_packs::packs::{Family, PackStack};
 
 /// Placements tried per feature: chance gates go down to 1 in 80, and only
 /// some of the tried positions suit a feature.
 const FEATURE_ATTEMPTS: u32 = 20_000;
+/// Placements that succeeded after which a part that never ran is given up on.
+const FEATURE_SUCCESSES: u32 = 4_000;
 /// Chunks tried per rule: chance gates go down to 1 in 512.
 const RULE_ATTEMPTS: u32 = 16_384;
 /// Terrain is authored up to here; above is air.
@@ -32,6 +41,14 @@ const TERRAIN_TOP: i32 = 208;
 
 /// Changed cells of one run: position to the block placed there.
 type Changes = BTreeMap<(i32, i32, i32), u32>;
+
+/// A run that changed something.
+#[derive(Debug, PartialEq)]
+struct Run {
+    changes: Changes,
+    /// Every feature that placed something, parts before the whole.
+    placed: Vec<&'static str>,
+}
 
 fn block(name: &str) -> u32 {
     BlockRegistry::vanilla()
@@ -123,26 +140,28 @@ impl Terrain {
             .get_block((x & 15) as u8, y as i16, (z & 15) as u8)
     }
 
-    /// Run `place` on a fresh copy in `biome`: the cells it changed, or `None`
-    /// when it placed nothing.
+    /// Run `place` on a fresh copy in `biome`; `None` when it placed nothing.
     fn run(
         &self,
         biome: u16,
         place: impl FnOnce(&mut InBiome<'_, RegionWorld<'_, DecorationRegion<'_>>>) -> Option<BlockPos>,
-    ) -> Option<Changes> {
+    ) -> Option<Run> {
         let mut region = DecorationRegion::new(
             0,
             ChunkPos::new(0, 0),
             std::array::from_fn(|i| &self.protos[i]),
             &props::STATE_CLASSES,
         );
-        {
+        let placed = {
             let mut world = RegionWorld::new(&mut region);
-            place(&mut InBiome {
+            let mut world = InBiome {
                 world: &mut world,
                 biome,
-            })?;
-        }
+                placed: Vec::new(),
+            };
+            place(&mut world)?;
+            world.placed
+        };
         let writes = region.into_writes();
         let mut changes = Changes::new();
         for (cx, cz) in SLOT_OFFSETS {
@@ -152,15 +171,20 @@ impl Terrain {
                     i32::from(write.y),
                     cz * 16 + i32::from(write.z),
                 );
+                assert!(
+                    [bb::AIR, bb::WATER].contains(&write.secondary),
+                    "{} in the liquid layer",
+                    name(write.secondary)
+                );
                 changes.insert(at, write.block);
             }
         }
         changes.retain(|&(x, y, z), id| self.get(x, y, z) != *id);
-        (!changes.is_empty()).then_some(changes)
+        (!changes.is_empty()).then_some(Run { changes, placed })
     }
 
     /// Place one feature at `pos` with its own random.
-    fn feature(&self, feature: &str, pos: BlockPos, seed: u32) -> Option<Changes> {
+    fn feature(&self, feature: &str, pos: BlockPos, seed: u32) -> Option<Run> {
         self.run(self.biome, |world| {
             let mut rng = BedrockRandom::new(seed);
             let mut ctx = Ctx {
@@ -182,10 +206,11 @@ fn block_at_or_air(block_at: &impl Fn(i32, i32, i32) -> u32, x: i32, y: i32, z: 
     }
 }
 
-/// The world as if one biome covered it.
+/// The world as if one biome covered it, noting which features placed.
 struct InBiome<'a, W> {
     world: &'a mut W,
     biome: u16,
+    placed: Vec<&'static str>,
 }
 
 impl<W: BlockWorld> BlockWorld for InBiome<'_, W> {
@@ -218,6 +243,9 @@ impl<W: BlockWorld> BlockWorld for InBiome<'_, W> {
     }
     fn above_top_solid(&mut self, x: i32, z: i32) -> i32 {
         self.world.above_top_solid(x, z)
+    }
+    fn placed(&mut self, identifier: &'static str) {
+        self.placed.push(identifier);
     }
 }
 
@@ -347,45 +375,389 @@ fn position(terrain: &Terrain, n: u32) -> BlockPos {
     BlockPos::new(x, levels[(n / 4) as usize % levels.len()], z)
 }
 
-/// Two shipped features have zero iterations and so place nothing in BDS either.
-const NEVER_PLACE: [&str; 2] = [
-    "minecraft:noop_undecorated_jungle_tree_feature",
-    "minecraft:scatter_tall_grass_around_tree_feature",
+/// Keys of a shipped definition whose blocks the feature places.
+const OUTPUT_KEYS: [&str; 24] = [
+    "above_root_block",
+    "alternate_inner_layer",
+    "base_block",
+    "body_blocks",
+    "branch_block",
+    "central_block",
+    "decoration_block",
+    "fill_with",
+    "filler",
+    "ground_block",
+    "hanging_block",
+    "head_blocks",
+    "inner_layer",
+    "inner_placements",
+    "leaf_block",
+    "leaf_blocks",
+    "middle_layer",
+    "muddy_root_block",
+    "ore_block",
+    "outer_layer",
+    "places_block",
+    "replace_air_with",
+    "root_block",
+    "trunk_block",
 ];
+/// Keys whose blocks the feature only looks at.
+const CONDITION_KEYS: [&str; 12] = [
+    "allowed_surface_blocks",
+    "block_allowlist",
+    "can_place_on",
+    "can_place_sculk_patch_on",
+    "may_attach_to",
+    "may_grow_on",
+    "may_grow_through",
+    "may_not_attach_to",
+    "may_replace",
+    "mud_block",
+    "replaceable_blocks",
+    "roots_may_grow_through",
+];
+/// Keys that name the features placed as parts.
+const PART_KEYS: [&str; 6] = [
+    "feature_to_place",
+    "feature_to_snap",
+    "features",
+    "log_decoration_feature",
+    "places_feature",
+    "vegetation_feature",
+];
+
+/// What one feature may do.
+#[derive(Default)]
+struct Definition {
+    /// Names of the blocks it writes itself.
+    blocks: BTreeSet<String>,
+    /// Features it places.
+    parts: BTreeSet<String>,
+    /// Zero iterations: it places nothing in BDS either.
+    idle: bool,
+}
+
+/// Every identifier in `value`: `"minecraft:x"`, `{"name": "minecraft:x"}`, or
+/// a (weighted) list of them.
+fn identifiers(value: &Value, out: &mut BTreeSet<String>) {
+    match value {
+        Value::String(text) if text.starts_with("minecraft:") => {
+            out.insert(text.clone());
+        }
+        Value::Array(items) => items.iter().for_each(|item| identifiers(item, out)),
+        Value::Object(map) => match map.get("name").and_then(Value::as_str) {
+            // The one block the 1.26.51 features still name as before the flattening.
+            Some("minecraft:tallgrass") => {
+                let fern = value["states"]["tall_grass_type"] == "fern";
+                let name = if fern { "fern" } else { "short_grass" };
+                out.insert(format!("minecraft:{name}"));
+            }
+            Some(name) => {
+                out.insert(name.to_owned());
+            }
+            None => map.values().for_each(|item| identifiers(item, out)),
+        },
+        _ => {}
+    }
+}
+
+impl Definition {
+    fn read(stack: &PackStack, kind: &str, body: &Value) -> Self {
+        let mut out = Self::default();
+        out.visit(stack, "", body);
+        // What the feature type itself adds to the blocks its definition names.
+        let own: &[&str] = match kind {
+            "minecraft:cave_carver_feature" => &["lava", "grass_block", "mycelium"],
+            "minecraft:fossil_feature" => &["bone_block"],
+            "minecraft:sculk_patch_feature" => {
+                &["sculk", "sculk_vein", "sculk_sensor", "sculk_shrieker"]
+            }
+            "minecraft:vegetation_patch_feature" if body["waterlogged"] == true => &["water"],
+            _ => &[],
+        };
+        out.blocks
+            .extend(own.iter().map(|b| format!("minecraft:{b}")));
+        let scatter = body.get("distribution").unwrap_or(body);
+        out.idle = kind == "minecraft:scatter_feature" && scatter["iterations"] == 0;
+        out
+    }
+
+    fn visit(&mut self, stack: &PackStack, key: &str, value: &Value) {
+        match value {
+            Value::Object(map) => {
+                for (key, value) in map {
+                    match key.as_str() {
+                        "description" => {}
+                        "structure_name" => {
+                            let name = value.as_str().expect("a structure name");
+                            self.blocks.extend(template_blocks(stack, name));
+                        }
+                        k if OUTPUT_KEYS.contains(&k) => identifiers(value, &mut self.blocks),
+                        k if PART_KEYS.contains(&k) => identifiers(value, &mut self.parts),
+                        k if CONDITION_KEYS.contains(&k) => {}
+                        k => self.visit(stack, k, value),
+                    }
+                }
+            }
+            Value::Array(items) => items.iter().for_each(|v| self.visit(stack, key, v)),
+            Value::String(text) => assert!(
+                !text.starts_with("minecraft:"),
+                "is {text} under {key:?} an output or a condition?"
+            ),
+            _ => {}
+        }
+    }
+}
+
+/// Names in the palette of a shipped structure template.
+fn template_blocks(stack: &PackStack, structure: &str) -> BTreeSet<String> {
+    let file = format!("structures/{}.mcstructure", structure.replace(':', "/"));
+    let bytes = stack
+        .layers
+        .iter()
+        .rev()
+        .find_map(|layer| std::fs::read(layer.root.join(&file)).ok())
+        .unwrap_or_else(|| panic!("no {file}"));
+    let root = nbt::read_compound(&file, &bytes, nbt::Encoding::LittleEndian).unwrap();
+    ["structure", "palette", "default", "block_palette"]
+        .iter()
+        .try_fold(&root, |tag, key| tag.get(key))
+        .and_then(nbt::Tag::as_list)
+        .expect("a block palette")
+        .iter()
+        .map(|entry| entry.get("name").and_then(nbt::Tag::as_str).unwrap().into())
+        .collect()
+}
+
+const CORAL_COLOURS: [&str; 5] = ["tube", "brain", "bubble", "fire", "horn"];
+const OAK: &str = "select_oak_tree_feature";
+const OAK_LITTER: &str = "select_oak_tree_with_leaf_litter_feature";
+const FANCY_OAK: &str = "fancy_oak_tree_with_optional_beehive_feature";
+const BIRCH: &str = "select_birch_tree_feature";
+const SPRUCE: &str = "select_spruce_tree_feature";
+const JUNGLE: &str = "select_jungle_tree_feature";
+
+/// The features BDS ships no definition for: what ours write, and the shipped
+/// features they place.
+#[rustfmt::skip]
+const BUILT_INS: [(&str, &[&str], &[&str]); 76] = [
+    ("azalea_root_system_feature", &["dirt_with_roots", "hanging_roots"], &["azalea_tree_feature"]),
+    ("bamboo_feature", &["bamboo"], &[]),
+    ("brown_mushroom_feature", &["brown_mushroom"], &[]),
+    ("cactus_feature", &["cactus", "cactus_flower"], &[]),
+    ("clay_feature", &["clay"], &[]),
+    ("coral_crust_feature", &["{}_coral_block"], &[]),
+    ("coral_feature", &["{}_coral_block", "{}_coral", "{}_coral_fan", "{}_coral_wall_fan", "sea_pickle"], &[]),
+    ("coral_hang_feature", &["{}_coral_wall_fan"], &[]),
+    ("dead_bush_feature", &["deadbush"], &[]),
+    ("desert_well_feature", &["sandstone", "sandstone_slab", "water"], &[]),
+    ("dripleaf_feature", &["small_dripleaf_block"], &[
+        "big_dripleaf_east_feature", "big_dripleaf_north_feature",
+        "big_dripleaf_south_feature", "big_dripleaf_west_feature",
+    ]),
+    ("dripstone_cluster_feature", &["dripstone_block", "pointed_dripstone", "water"], &[]),
+    ("eyeblossom_feature", &["closed_eyeblossom"], &[]),
+    ("firefly_bush_cluster_feature", &["firefly_bush"], &[]),
+    ("firefly_bush_water_cluster_feature", &["firefly_bush"], &[]),
+    ("grass_disc_feature", &["grass_block", "dirt"], &[]),
+    ("gravel_feature", &["gravel"], &[]),
+    ("huge_mushroom_feature", &["brown_mushroom_block", "red_mushroom_block", "mushroom_stem"], &[]),
+    ("ice_patch_feature", &["packed_ice"], &[]),
+    ("ice_spike_feature", &["packed_ice"], &[]),
+    ("kelp_feature", &["kelp"], &[]),
+    ("large_dripstone_feature", &["dripstone_block"], &[]),
+    ("leaf_litter_feature", &["leaf_litter"], &[]),
+    ("legacy:bamboo_jungle_tree_feature", &[], &["fancy_oak_tree_feature", "jungle_bush_feature", "mega_jungle_tree_feature", JUNGLE]),
+    ("legacy:birch_forest_mutated_tree_feature", &[], &["select_super_birch_tree_feature", BIRCH]),
+    ("legacy:birch_forest_tree_feature", &[], &[BIRCH]),
+    ("legacy:extreme_hills_plus_trees_tree_feature", &[], &[SPRUCE, "fancy_oak_tree_feature", OAK]),
+    ("legacy:flower_forest_flower_feature", &[
+        "dandelion", "poppy", "allium", "azure_bluet", "red_tulip", "orange_tulip", "white_tulip",
+        "pink_tulip", "oxeye_daisy", "cornflower", "lily_of_the_valley",
+    ], &[]),
+    ("legacy:flower_forest_foliage_feature", &["lilac", "rose_bush", "peony"], &[]),
+    ("legacy:flower_forest_tree_feature", &[], &[BIRCH, FANCY_OAK, OAK]),
+    ("legacy:forest_foliage_feature", &["lilac", "rose_bush", "peony"], &[]),
+    ("legacy:forest_rock_feature", &["mossy_cobblestone"], &[]),
+    ("legacy:forest_tree_feature", &[], &[
+        "select_birch_tree_with_leaf_litter_feature",
+        "fancy_oak_tree_with_leaf_litter_and_optional_beehive",
+        OAK_LITTER,
+    ]),
+    ("legacy:ice_feature", &["ice", "snow_layer"], &[]),
+    ("legacy:ice_tree_feature", &[], &[SPRUCE]),
+    ("legacy:jungle_edge_tree_feature", &[], &["fancy_oak_tree_feature", "jungle_bush_feature", JUNGLE]),
+    ("legacy:jungle_tree_feature", &[], &["fancy_oak_tree_feature", "jungle_bush_feature", "mega_jungle_tree_feature", JUNGLE]),
+    ("legacy:meadow_trees_feature", &[], &["fancy_oak_tree_with_beehive_feature", "super_birch_tree_with_beehive_feature"]),
+    ("legacy:mega_taiga_tree_feature", &[], &["mega_spruce_tree_feature", "mega_pine_tree_feature", "pine_tree_feature", SPRUCE]),
+    ("legacy:mesa_plateau_stone_tree_feature", &[], &[OAK_LITTER]),
+    ("legacy:overworld_flower_feature", &["dandelion", "poppy"], &[]),
+    ("legacy:plains_flower_feature", &[
+        "dandelion", "poppy", "azure_bluet", "oxeye_daisy", "cornflower", "red_tulip",
+        "orange_tulip", "white_tulip", "pink_tulip",
+    ], &[]),
+    ("legacy:plains_tree_feature", &[], &[FANCY_OAK, OAK]),
+    ("legacy:redwood_taiga_mutated_tree_feature", &[], &["mega_spruce_tree_feature", "pine_tree_feature", SPRUCE]),
+    ("legacy:savanna_mutated_tree_feature", &[], &["savanna_tree_feature", "oak_tree_feature"]),
+    ("legacy:savanna_tree_feature", &[], &["savanna_tree_feature", "oak_tree_feature"]),
+    ("legacy:springs_feature", &["water", "lava"], &[]),
+    ("legacy:swamp_flower_feature", &["blue_orchid"], &[]),
+    ("legacy:swamp_foliage_feature", &[], &["swamp_tree_feature"]),
+    ("legacy:taiga_tree_feature", &[], &["pine_tree_feature", SPRUCE]),
+    ("meadow_flower_feature", &["dandelion", "poppy", "allium", "azure_bluet", "oxeye_daisy", "cornflower"], &[]),
+    ("melon_feature", &["melon_block"], &[]),
+    ("moss_vegetation_feature", &["flowering_azalea", "azalea", "moss_carpet", "short_grass", "tall_grass"], &[]),
+    ("pale_moss_vegetation_feature", &["pale_moss_carpet", "short_grass", "tall_grass"], &[]),
+    ("pickle_feature", &["sea_pickle"], &[]),
+    ("pink_petals_feature", &["pink_petals"], &[]),
+    ("podzol_area_feature", &["podzol"], &[]),
+    ("pointed_dripstone_feature", &["dripstone_block", "pointed_dripstone"], &[]),
+    ("pumpkin_feature", &["pumpkin"], &[]),
+    ("red_mushroom_feature", &["red_mushroom"], &[]),
+    ("reeds_feature", &["reeds"], &[]),
+    ("sand_feature", &["sand"], &[]),
+    ("sea_anemone_feature", &["{}_coral", "{}_coral_fan"], &[]),
+    ("seagrass_feature", &["seagrass"], &[]),
+    ("shorter_seagrass_feature", &["seagrass"], &[]),
+    ("shortest_seagrass_feature", &["seagrass"], &[]),
+    ("sulfur_pool", &["water", "sulfur"], &[]),
+    ("sulfur_spike_cluster_feature", &["sulfur", "sulfur_spike"], &[]),
+    ("sulfur_spike_feature", &["sulfur", "sulfur_spike"], &[]),
+    ("sulfur_spring_trail_to_surface_feature", &["sulfur"], &[]),
+    ("sweet_berry_bush_feature", &["sweet_berry_bush"], &[]),
+    ("taller_seagrass_feature", &["seagrass"], &[]),
+    ("vines_feature", &["vine"], &[]),
+    ("vines_single_face_feature", &["vine"], &[]),
+    ("waterlily_feature", &["waterlily"], &[]),
+    ("wildflowers_feature", &["wildflowers"], &[]),
+];
+
+/// Every compiled feature: the shipped definitions from the install the build
+/// read, and [`BUILT_INS`].
+struct Definitions(BTreeMap<String, Definition>);
+
+impl Definitions {
+    fn load() -> Self {
+        let stack = PackStack::open(Path::new(env!("UNASTAR_BDS_DIR"))).unwrap();
+        let mut all: BTreeMap<String, Definition> = stack
+            .resolve(Family::Features)
+            .unwrap()
+            .into_iter()
+            .map(|(id, doc)| (id, Definition::read(&stack, &doc.kind, &doc.body)))
+            .collect();
+        for (id, blocks, parts) in BUILT_INS {
+            let blocks = blocks.iter().flat_map(|block| {
+                // `{}` stands for each coral colour.
+                let colours = if block.contains("{}") {
+                    &CORAL_COLOURS[..]
+                } else {
+                    &[""][..]
+                };
+                colours
+                    .iter()
+                    .map(move |colour| format!("minecraft:{}", block.replace("{}", colour)))
+            });
+            let definition = Definition {
+                blocks: blocks.collect(),
+                parts: parts.iter().map(|p| format!("minecraft:{p}")).collect(),
+                idle: false,
+            };
+            let shipped = all.insert(format!("minecraft:{id}"), definition);
+            assert!(shipped.is_none(), "{id} has a shipped definition");
+        }
+        assert!(all.keys().eq(generated::FEATURES.iter()));
+        for block in all.values().flat_map(|d| &d.blocks) {
+            assert!(
+                BlockRegistry::vanilla().get_by_name(block).is_some(),
+                "no block {block}"
+            );
+        }
+        Self(all)
+    }
+
+    /// The blocks `feature` and everything it places may write.
+    fn allowed(&self, feature: &str) -> BTreeSet<&str> {
+        let mut blocks = BTreeSet::new();
+        let mut seen = BTreeSet::new();
+        let mut open = vec![feature];
+        while let Some(next) = open.pop() {
+            if seen.insert(next) {
+                let definition = &self.0[next];
+                blocks.extend(definition.blocks.iter().map(String::as_str));
+                open.extend(definition.parts.iter().map(String::as_str));
+            }
+        }
+        blocks
+    }
+}
+
+/// Blocks in `changes` that are not in `allowed`.
+fn stray(changes: &Changes, allowed: &BTreeSet<&str>) -> BTreeSet<&'static str> {
+    changes
+        .values()
+        .map(|id| name(*id))
+        .filter(|block| !allowed.contains(block))
+        .collect()
+}
 
 #[test]
 fn every_shipped_feature_places_blocks() {
     on_a_big_stack(|| {
         let terrains = terrains();
+        let definitions = Definitions::load();
         let mut wrong = Vec::new();
         for feature in generated::FEATURES {
-            let placement = (0..FEATURE_ATTEMPTS).find_map(|n| {
-                terrains.iter().find_map(|terrain| {
+            let definition = &definitions.0[feature];
+            let allowed = definitions.allowed(feature);
+            let mut unseen: BTreeSet<&str> = definition
+                .parts
+                .iter()
+                .map(String::as_str)
+                .filter(|part| !definitions.0[*part].idle)
+                .collect();
+            let mut successes = 0;
+            let mut strays = BTreeSet::new();
+            'attempts: for n in 0..FEATURE_ATTEMPTS {
+                for terrain in &terrains {
                     let pos = position(terrain, n);
-                    let changes = terrain.feature(feature, pos, n)?;
-                    Some((terrain, pos, n, changes))
-                })
-            });
-            if placement.is_some() == NEVER_PLACE.contains(&feature) {
-                wrong.push(feature);
+                    let Some(run) = terrain.feature(feature, pos, n) else {
+                        continue;
+                    };
+                    strays.extend(stray(&run.changes, &allowed));
+                    for part in &run.placed {
+                        unseen.remove(part);
+                    }
+                    if successes == 0 {
+                        println!(
+                            "{feature}: {} blocks in the {} at {pos:?}, seed {n}",
+                            run.changes.len(),
+                            terrain.name
+                        );
+                        assert_eq!(
+                            terrain.feature(feature, pos, n),
+                            Some(run),
+                            "{feature} is not a function of its seed"
+                        );
+                    }
+                    successes += 1;
+                    if unseen.is_empty() || successes == FEATURE_SUCCESSES {
+                        break 'attempts;
+                    }
+                }
             }
-            if let Some((terrain, pos, seed, changes)) = placement {
-                println!(
-                    "{feature}: {} blocks in the {} at {pos:?}, seed {seed}",
-                    changes.len(),
-                    terrain.name
-                );
-                assert_eq!(
-                    terrain.feature(feature, pos, seed),
-                    Some(changes),
-                    "{feature} is not a function of its seed"
-                );
+            if (successes == 0) != definition.idle {
+                wrong.push(format!("{feature}: placed {successes} times"));
+            } else if !unseen.is_empty() && !definition.idle {
+                wrong.push(format!(
+                    "{feature}: in {successes} placements never placed its {unseen:?}"
+                ));
+            }
+            if !strays.is_empty() {
+                wrong.push(format!("{feature}: wrote {strays:?}"));
             }
         }
-        assert!(
-            wrong.is_empty(),
-            "placed nothing, or placed although their data says never: {wrong:#?}"
-        );
+        assert!(wrong.is_empty(), "{wrong:#?}");
     });
 }
 
@@ -393,6 +765,7 @@ fn every_shipped_feature_places_blocks() {
 fn every_overworld_rule_places_its_feature_in_its_biomes() {
     on_a_big_stack(|| {
         let terrains = terrains();
+        let definitions = Definitions::load();
         let mut wrong = Vec::new();
         for rule in &generated::RULES {
             let biomes: Vec<u16> = (0..256u16)
@@ -419,30 +792,40 @@ fn every_overworld_rule_places_its_feature_in_its_biomes() {
                     .iter()
                     .find_map(|t| Some((t, biome, n, run(t, biome, n)?)))
             });
-            let Some((terrain, biome, n, changes)) = placed else {
-                wrong.push(rule.identifier);
+            let Some((terrain, biome, n, first)) = placed else {
+                wrong.push(format!("{} placed nothing", rule.identifier));
                 continue;
             };
             println!(
                 "{}: {} blocks in the {}, chunk seed {n}",
                 rule.identifier,
-                changes.len(),
+                first.changes.len(),
                 terrain.name
             );
-            assert_eq!(run(terrain, biome, n), Some(changes), "{}", rule.identifier);
+            let strays = stray(&first.changes, &definitions.allowed(rule.places));
+            if !strays.is_empty() || !first.placed.contains(&rule.places) {
+                wrong.push(format!(
+                    "{} should place {}, wrote {strays:?}",
+                    rule.identifier, rule.places
+                ));
+            }
+            assert_eq!(run(terrain, biome, n), Some(first), "{}", rule.identifier);
             // The same chunk in a biome outside the rule's filter stays as it was.
             if let Some(other) = (0..256u16).find(|id| !biomes.contains(id)) {
                 assert_eq!(run(terrain, other, n), None, "{}", rule.identifier);
             }
         }
-        assert!(wrong.is_empty(), "rules that placed nothing: {wrong:#?}");
+        assert!(wrong.is_empty(), "{wrong:#?}");
     });
 }
 
 /// Trees grown on the meadow at (8, 64, 8), one per seed.
-fn trees(feature: &'static str, seeds: u32) -> impl Iterator<Item = Changes> {
+fn trees(feature: &str, seeds: u32) -> impl Iterator<Item = Changes> {
     let meadow = meadow();
-    (0..seeds).filter_map(move |seed| meadow.feature(feature, BlockPos::new(8, 64, 8), seed))
+    (0..seeds).filter_map(move |seed| {
+        let run = meadow.feature(feature, BlockPos::new(8, 64, 8), seed)?;
+        Some(run.changes)
+    })
 }
 
 fn cells<'a>(
@@ -483,18 +866,26 @@ fn jungle_trees_carry_cocoa_that_faces_the_trunk() {
     });
 }
 
-/// `beehive_feature` asks for leaves above, a log on one side and air to the
-/// south, where the nest opens.
+/// `beehive_feature` asks for leaves above, a log (for mangroves
+/// `mangrove_roots`, not their logs) on one side and air to the south, where
+/// the nest opens.
 #[test]
 fn bee_nests_hang_under_the_leaves_and_open_south() {
     on_a_big_stack(|| {
-        for feature in [
-            "minecraft:oak_tree_with_beehive_feature",
-            "minecraft:birch_tree_with_beehive_feature",
-            "minecraft:super_birch_tree_with_beehive_feature",
+        for (feature, beside) in [
+            ("oak_tree_with_beehive_feature", "oak_log"),
+            ("fancy_oak_tree_with_beehive_feature", "oak_log"),
+            ("birch_tree_with_beehive_feature", "birch_log"),
+            ("super_birch_tree_with_beehive_feature", "birch_log"),
+            ("cherry_tree_with_beehive_feature", "cherry_log"),
+            ("mangrove_tree_with_beenest_feature", "mangrove_roots"),
+            ("tall_mangrove_tree_with_beenest_feature", "mangrove_roots"),
         ] {
-            let mut nests = 0;
-            for tree in trees(feature, 64) {
+            let feature = format!("minecraft:{feature}");
+            let beside = format!("minecraft:{beside}");
+            let (mut grown, mut nests) = (0, 0);
+            for tree in trees(&feature, 2_000) {
+                grown += 1;
                 let at = |x, y, z| tree.get(&(x, y, z)).map_or("minecraft:air", |id| name(*id));
                 for ((x, y, z), nest) in cells(&tree, "minecraft:bee_nest") {
                     nests += 1;
@@ -502,9 +893,10 @@ fn bee_nests_hang_under_the_leaves_and_open_south() {
                     assert!(at(x, y + 1, z).ends_with("_leaves"), "{}", at(x, y + 1, z));
                     assert_eq!(at(x, y, z + 1), "minecraft:air");
                     let sides = [at(x - 1, y, z), at(x + 1, y, z), at(x, y, z - 1)];
-                    assert!(sides.iter().any(|b| b.ends_with("_log")), "{sides:?}");
+                    assert!(sides.contains(&beside.as_str()), "{feature}: {sides:?}");
                 }
             }
+            println!("{feature}: {nests} nests in {grown} trees");
             assert!(nests > 0, "{feature} never got a nest");
         }
     });

@@ -62,8 +62,9 @@ fn state(model: &Model, name: &str, states: &[(&str, i32)]) -> u32 {
 }
 
 /// Build a program from `model`'s features and run `body` in it. `body` has a
-/// `World` in `world` (air everywhere), `place(&mut world, feature, x, y, z)`
-/// and `world.found(id)`, the sorted positions of a block.
+/// `World` in `world` (air everywhere), `place(&mut world, feature, x, y, z)`,
+/// `world.found(id)`, the sorted positions of a block, and `world.reported`,
+/// the features that placed something.
 fn execute(model: &Model, body: TokenStream) {
     let bedrock = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../unastar/src/world/generator/bedrock")
@@ -94,7 +95,10 @@ fn execute(model: &Model, body: TokenStream) {
         #features
 
         #[derive(Default)]
-        struct World { blocks: std::collections::BTreeMap<(i32, i32, i32), u32> }
+        struct World {
+            blocks: std::collections::BTreeMap<(i32, i32, i32), u32>,
+            reported: Vec<&'static str>,
+        }
         impl World {
             fn put(&mut self, x: i32, y: i32, z: i32, id: u32) { self.blocks.insert((x, y, z), id); }
             fn found(&self, id: u32) -> Vec<(i32, i32, i32)> {
@@ -114,6 +118,7 @@ fn execute(model: &Model, body: TokenStream) {
             fn biome(&self, _: BlockPos) -> u16 { 0 }
             fn heightmap(&mut self, _: i32, _: i32) -> i32 { 0 }
             fn above_top_solid(&mut self, _: i32, _: i32) -> i32 { 0 }
+            fn placed(&mut self, feature: &'static str) { self.reported.push(feature); }
         }
         struct Flat;
         impl NoiseSource for Flat { fn noise(&self, _: f32, _: f32) -> f32 { 0.0 } }
@@ -200,9 +205,11 @@ fn a_required_top_is_not_one_of_the_sides() {
         quote! {
             for y in 0..6 { world.put(0, y, 0, #stone); }
             assert!(!place(&mut world, "test:nest_search", 1, 0, 0), "no canopy, no nest");
+            assert!(world.reported.is_empty());
             world.put(1, 4, 0, #glass);
             assert!(place(&mut world, "test:nest_search", 1, 0, 0));
             assert_eq!(world.found(#gold), [(1, 3, 0)]);
+            assert_eq!(world.reported, ["test:nest", "test:nest_search"]);
             // One side short: the front is closed.
             world.put(1, 3, 0, #stone);
             world.put(1, 3, 1, #stone);

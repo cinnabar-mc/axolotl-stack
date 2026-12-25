@@ -65,9 +65,14 @@ pub fn emit_all(em: &mut Emitter<'_>) -> Result<TokenStream> {
         fns.push(quote! {
             #[doc = #doc]
             #[inline(never)]
-            #[allow(unused_variables)]
             pub fn #name<W: BlockWorld>(ctx: &mut Ctx<'_, W>, pos: BlockPos) -> Option<BlockPos> {
-                #body
+                #[inline(always)]
+                #[allow(unused_variables)]
+                fn place<W: BlockWorld>(ctx: &mut Ctx<'_, W>, pos: BlockPos) -> Option<BlockPos> {
+                    #body
+                }
+                let output = place(ctx, pos);
+                ctx.report(#id, output)
             }
         });
     }

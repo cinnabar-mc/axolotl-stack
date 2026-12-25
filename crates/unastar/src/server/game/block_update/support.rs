@@ -25,6 +25,7 @@ use crate::entity::systems::BlockSource;
 use crate::registry::block::BlockId;
 use crate::registry::block::{BlockEntry, StateValue};
 use crate::registry::collision::block_collision_aabbs;
+use unastar_rules::plants::soil_plant;
 
 /// A side of a block.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -221,43 +222,6 @@ pub(crate) fn multiface_after(
 /// The measured holders of a rail (the floor under it; a sloped rail's
 /// rising side is held the same way).
 const RAIL_HOLDER: &str = "minecraft:rail/down";
-
-/// The plant whose measured soils a plant uses.
-fn soil_plant(id: &str) -> Option<&'static str> {
-    let name = id.strip_prefix("minecraft:")?;
-    Some(match name {
-        "dandelion" | "golden_dandelion" | "poppy" | "blue_orchid" | "allium" | "azure_bluet"
-        | "red_tulip" | "orange_tulip" | "white_tulip" | "pink_tulip" | "oxeye_daisy"
-        | "cornflower" | "lily_of_the_valley" | "sunflower" | "lilac" | "rose_bush" | "peony"
-        | "pitcher_plant" => "minecraft:dandelion",
-        "torchflower" => "minecraft:torchflower",
-        "open_eyeblossom" | "closed_eyeblossom" => "minecraft:closed_eyeblossom",
-        "short_grass" | "fern" | "tall_grass" | "large_fern" => "minecraft:short_grass",
-        "deadbush" => "minecraft:deadbush",
-        "short_dry_grass" | "tall_dry_grass" => "minecraft:short_dry_grass",
-        "bush" => "minecraft:bush",
-        "firefly_bush" => "minecraft:firefly_bush",
-        "azalea" | "flowering_azalea" => "minecraft:azalea",
-        "crimson_fungus" | "warped_fungus" => "minecraft:crimson_fungus",
-        "crimson_roots" | "warped_roots" => "minecraft:crimson_roots",
-        "nether_sprouts" => "minecraft:nether_sprouts",
-        "sweet_berry_bush" => "minecraft:sweet_berry_bush",
-        "wheat" | "carrots" | "potatoes" | "beetroot" | "torchflower_crop" => "minecraft:wheat",
-        "melon_stem" | "pumpkin_stem" => "minecraft:melon_stem",
-        "nether_wart" => "minecraft:nether_wart",
-        "cactus" => "minecraft:cactus",
-        "bamboo" | "bamboo_sapling" => "minecraft:bamboo",
-        "pink_petals" | "wildflowers" => "minecraft:pink_petals",
-        "mangrove_propagule" => "minecraft:mangrove_propagule",
-        "waterlily" => "minecraft:waterlily",
-        "wither_rose" => "minecraft:wither_rose",
-        "red_shrub" => "minecraft:red_shrub",
-        "cactus_flower" => "minecraft:cactus_flower",
-        "frog_spawn" => "minecraft:frog_spawn",
-        _ if name.ends_with("_sapling") => "minecraft:oak_sapling",
-        _ => return None,
-    })
-}
 
 /// What `state` of `entry` needs to stay.
 pub(crate) fn needs(entry: &BlockEntry, state: u32) -> Needs {
