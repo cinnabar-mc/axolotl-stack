@@ -336,7 +336,8 @@ fn a_made_up_box_holds_only_what_a_box_can() {
         let mut items = vec![
             entry(0, 255, "minecraft:stone"),
             entry(1, 1, "minecraft:red_shulker_box"),
-            entry(2, 9, "minecraft:diamond_sword"),
+            // A pack lowered what the item stacks to while the box was carried.
+            entry(2, 64, "minecraft:ender_pearl"),
             entry(3, 1, "addon:gone"),
             entry(200, 1, "minecraft:dirt"),
         ];
@@ -353,7 +354,7 @@ fn a_made_up_box_holds_only_what_a_box_can() {
             held,
             [
                 (0, "minecraft:stone", 64),
-                (2, "minecraft:diamond_sword", 1),
+                (2, "minecraft:ender_pearl", 64),
                 // As of a pack that was taken out: it is kept, and does nothing.
                 (3, "addon:gone", 1),
                 (4, "minecraft:dirt", 1),

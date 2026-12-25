@@ -430,9 +430,11 @@ impl BlockContainer {
     }
 
     /// Fill a new shulker box from the user data of the item it was placed
-    /// from: its `Items` and `display.Name`. A creative client chooses that
-    /// data, so what no box can hold is left out: more entries than slots,
-    /// another shulker box, more items than the item stacks to.
+    /// from: its `Items` and `display.Name`. A box with contents is always the
+    /// server's (no client can make one up, `may_name` in `server::game::inventory`),
+    /// so a stack larger than a pack now lets the item stack to stays whole.
+    /// What no box ever held is left out: more entries than slots, another
+    /// shulker box, more items than any stack has.
     pub fn unpack(&mut self, user: &tag::Compound, items: &ItemRegistry, blocks: &BlockRegistry) {
         if let Some(NBTTag::List(list)) = user.0.get("Items") {
             let entries = list.0.iter().take(self.items.size()).cloned().collect();
@@ -441,8 +443,8 @@ impl BlockContainer {
             for stack in self.items.slots_mut() {
                 if is_shulker_box(stack.item_id()) {
                     *stack = ItemStack::empty();
-                } else if stack.count > stack.max_stack_size() {
-                    stack.count = stack.max_stack_size();
+                } else {
+                    stack.count = stack.count.min(crate::registry::item::LARGEST_STACK);
                 }
             }
         }
