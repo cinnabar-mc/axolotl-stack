@@ -1,6 +1,6 @@
 # The Nether and the End on BDS 1.26.51
 
-Measured on 2026-12-24 on plain BDS (seed 12345) with `tools/bds-sweep/dimensions.py`: its subcommands
+Measured on 2026-12-24 and 25 on plain BDS (seed 12345) with `tools/bds-sweep/dimensions.py`: its subcommands
 name the runs below. Everything is black-box: console answers, what clients were sent, and the worlds BDS
 saved, read from copies with `tools/bds-sweep/saved_world.py`. Raw runs stay on the lane machine. Q1, Q2, ... are
 the questions of [bds-questions.md](../../openspec/changes/dimensions/bds-questions.md).
@@ -63,41 +63,6 @@ void every entry has height map data, and the second map is "all copied", as in 
 The `LevelChunk` payload is those biome sections and one byte 0. A section like the one below it is the single byte `ff` when it holds one
 biome; Nether sections with several biomes are sent in full, all eight.
 
-## Q5: Nether portal frames (`frames`)
-
-One frame per case on the superflat, lit by `/setblock ... fire` unless it says otherwise, and read from
-the saved world a few seconds later.
-
-| Case | BDS |
-|---|---|
-| inner size 2 to 21 wide and 3 to 21 high (2×3, 3×3, 4×5, 2×21, 21×3, 21×21), along x or z | lights |
-| 1×3, 2×2, 3×2, 22×3, 2×22, 22×22 | fire only |
-| corners missing, or of crying obsidian | lights |
-| the whole frame, or one side block, of crying obsidian | fire only |
-| a side block missing, a stone in the top row | fire only |
-| a torch, stone or water in one inner cell | fire only |
-| fire in any inner cell, also in mid-air or in the top row | lights |
-| a dispenser with flint and steel facing the bottom inner cell | lights |
-| in the Nether | lights |
-| in the End | fire only |
-
-The fill has the frame's axis (`portal_axis` `x` for a frame wide along x) and takes the fire's cell too.
-A `portal` block set by a command stays, in a complete frame or in none, until a block beside it changes.
-**What else lights one** (`lights`): flint and steel or a fire charge used by a player on the frame's floor (3 of 3 each, the portal in the same tick as the sound), a dispensed fire charge that
-meets a block behind the frame (3 of 3; one that flew through did nothing), and **lightning where it leaves fire**: 5 of 5 on hard, 0 of 5 on easy, where it leaves none. Soul fire does not stand on obsidian: nothing.
-
-What a change does to a lit 2×3 portal:
-
-| Change | BDS |
-|---|---|
-| a corner removed | the portal stays |
-| a side, top or bottom block removed or replaced by stone or crying obsidian | every portal block goes |
-| one portal block replaced by air or water | every other portal block goes |
-| the middle block of the east column (2×3 along x) replaced by stone | the west column's middle block **stays**, alone (3 of 3); the other four go |
-| the middle block of the west column replaced by stone | every other portal block goes (3 of 3) |
-| water or stone set beside the portal, water flowing against it | it stays |
-| one portal block set again with axis `z` or `unknown` | it stays, mixed |
-
 ## Q3: clients that answer badly (`answers`)
 
 Setup and onlookers of Q1; the client's log was checked for every order. Fixture:
@@ -133,6 +98,41 @@ name, in it `data`, in it the list `PortalRecords`. Each entry holds, in this or
 width), `TpX`, `TpY`, `TpZ` (int, the lowest portal cell on the west or north side), `Xa` and `Za` (byte, 1 for the
 axis). Fixture: `crates/unastar/tests/fixtures/bds_1_26_51_portals.json`. Broken portals leave the list. A `portal` block
 set by a command, alone or in a complete frame, gets no entry.
+
+## Q5: Nether portal frames (`frames`)
+
+One frame per case on the superflat, lit by `/setblock ... fire` unless it says otherwise, and read from
+the saved world a few seconds later.
+
+| Case | BDS |
+|---|---|
+| inner size 2 to 21 wide and 3 to 21 high (2×3, 3×3, 4×5, 2×21, 21×3, 21×21), along x or z | lights |
+| 1×3, 2×2, 3×2, 22×3, 2×22, 22×22 | fire only |
+| corners missing, or of crying obsidian | lights |
+| the whole frame, or one side block, of crying obsidian | fire only |
+| a side block missing, a stone in the top row | fire only |
+| a torch, stone or water in one inner cell | fire only |
+| fire in any inner cell, also in mid-air or in the top row | lights |
+| a dispenser with flint and steel facing the bottom inner cell | lights |
+| in the Nether | lights |
+| in the End | fire only |
+
+The fill has the frame's axis (`portal_axis` `x` for a frame wide along x) and takes the fire's cell too.
+A `portal` block set by a command stays, in a complete frame or in none, until a block beside it changes.
+**What else lights one** (`lights`): flint and steel or a fire charge used by a player on the frame's floor (3 of 3 each, the portal in the same tick as the sound), a dispensed fire charge that
+meets a block behind the frame (3 of 3; one that flew through did nothing), and **lightning where it leaves fire**: 5 of 5 on hard, 0 of 5 on easy, where it leaves none. Soul fire does not stand on obsidian: nothing.
+
+What a change does to a lit 2×3 portal:
+
+| Change | BDS |
+|---|---|
+| a corner removed | the portal stays |
+| a side, top or bottom block removed or replaced by stone or crying obsidian | every portal block goes |
+| one portal block replaced by air or water | every other portal block goes |
+| the middle block of the east column (2×3 along x) replaced by stone | the west column's middle block **stays**, alone (3 of 3); the other four go |
+| the middle block of the west column replaced by stone | every other portal block goes (3 of 3) |
+| water or stone set beside the portal, water flowing against it | it stays |
+| one portal block set again with axis `z` or `unknown` | it stays, mixed |
 
 ## Q5: which portal a player comes out of (`links`, `builds`, `places`)
 
@@ -272,6 +272,19 @@ the bubble column went on carrying the pearl up and down. After the thrower had 
 
 (e) is not a matter of ids: the saved pearl's `OwnerNew` and the player's unique id are the same number before and after the restart.
 
+## Q7b: a pearl and a breeze (`breeze`)
+
+**A pearl a breeze threw back still pulls its thrower.** Thrown at a breeze from 7 blocks away, the thrower moved to (30.5, -60, 30.5) at once:
+
+- The breeze takes no hit; sound `reflect`, and the pearl's motion turns round at half its speed ((0.117, -0.09, -0.743) for one that came in at about 1.5 a tick).
+- **While the breeze stands where it was, the pearl hangs in its edge**, at (8.5, -59.032, 8.1) every time: it does not move, only its motion keeps gaining gravity, and it
+  neither lands nor pulls anybody (12 of 12 with a breeze that cannot move, watched for 4 s).
+- A breeze left its legs let go of it within 4 s in two of seven throws; both pulled the thrower, to (8.4, 7.6) and (8.6, 7.6). The others still hung.
+- With the breeze teleported away after 0.6 s the pearl goes on at once, back towards the thrower's side, lands about 3 blocks from where the breeze stood, and the thrower
+  is pulled to it: 6 of 6, to (7.8 to 8.9, 5.1 to 5.8). Without a breeze the same throw pulls to (8.5, 13.9).
+
+So nothing about its owner changes. The hanging is odd, and is BDS's own: the pearl is caught inside the breeze's box.
+
 ## Q8: water in the Nether (`rules`, `water`, `buckets`)
 
 On a stone floor in open air, the same in each dimension:
@@ -293,6 +306,25 @@ A player in the Nether, in survival: a **water bucket** on stone comes out empty
 click's own block updates; no particle event. In creative the bucket stays full, `fizz` all the same. A **cod bucket** the same, and the cod is there. A **cauldron fills** as elsewhere (`LevelEvent`
 3506). A **wet sponge** placed is dry from the first block update on, with `LevelEvent` 3501 and the plain `place` sound. **Ice** broken with a pickaxe leaves air, in the Overworld water.
 Not measured: ice with Silk Touch (the client never finished that dig).
+
+## Q9: beds and respawn anchors (`beds`)
+
+Clicked with an empty hand, night, easy difficulty; the player 3 blocks away.
+
+| | `respawnBlocksExplode` on | off |
+|---|---|---|
+| bed, Nether and End | explodes | nothing: no text, no spawn point |
+| anchor with 1 charge, End | explodes | nothing |
+
+- **The explosion** is the same for both and in both dimensions: first a bed goes (`LevelEvent` 2021 at the half that was not clicked, both blocks), then `LevelEvent` 2025 with data 5 at the middle of the
+  clicked block, sound `explode` a tick later, air and **fire** in one change, stone dropped as items. The player beside it died, an
+  observer 8.5 blocks away was only hurt. The death text is **`death.attack.explosion.by.bed` for the anchor too**, with the player's name as its only parameter.
+- **An anchor in the Nether** with 1 charge: `SetSpawnPosition` (player respawn, dimension 1, block position the cell the player will stand in, (8, 71, 5), and as the spawn
+  block the anchor, (8, 71, 8)), a grey `tile.respawn_anchor.respawnSet` as a raw text, sound `respawn_anchor.set_spawn`. Clicked again: nothing but the usual block
+  updates; the same for the same anchor with 2, 3 or 4 charges later on. With 0 charges: nothing.
+- **Glowstone** adds a charge at each click up to 4: `UpdateBlock` (flags 2) and `respawn_anchor.charge`. At 4 charges the click does nothing, not
+  even set the spawn point again (it was set already).
+- The player who died in the End came back at the anchor in the Nether, `ChangeDimension` straight to dimension 1, which used one charge (4 to 3).
 
 ## Q10: death and respawn (`deaths`)
 
@@ -322,13 +354,7 @@ Not measured: ice with Silk Touch (the client never finished that dig).
 `SetSpawnPosition` when an anchor is clicked: dimension 1, the player's block (8, 71, 6), the anchor's block (8, 71, 8). A player's
 saved record names dimensions in `DimensionId`, `SpawnDimension` (3 without a spawn point) and `DeathDimension`.
 
-## Q17: the Nether of a flat world
-
-The same as that of a default world with the seed. 200 chunks that both the superflat worlds of `builds` and the default world
-of `terrain` had saved: every biome alike, and no block different but for the portals built there and 13 blocks of lava
-they pushed out.
-
-## Q11: undead by day (`rules`, part)
+## Q11: undead by day and the light filters (`rules`, `filters`)
 
 Summoned in the open at noon in clear weather, normal difficulty: after 40 s and more the zombie, the skeleton and the phantom
 were gone in the Overworld and all three alive in the End. In the Nether skeleton and phantom lived; the zombie was
@@ -360,6 +386,16 @@ A player in the Overworld and one in the Nether get the same packets in the same
 
 Going to the other dimension and back, in rain or in clear weather, brings none of them. There is one clock and one weather for the
 world: `/weather query` and `/time query` answer the same through `/execute in` any dimension.
+
+## Q13: compasses (`compass`)
+
+- **A lodestone clicked with one compass**: the item in the hand turns into another item, `lodestone_compass`, with `trackingHandle` (int) 1 in its data; `PositionTrackingDbServerBroadcast` `Update` with id 1
+  and the compound `dim` int, `id` string `0x00000001`, `pos` list of 3 ints, `status` byte 0, `version` byte 1; a tick later the sound `lodestone_compass.link_compass_to_lodestone` at the block's middle.
+- **With sixteen**: fifteen compasses stay in the slot, one `lodestone_compass` goes to the next free slot. The same lodestone keeps its handle 1, and `Update` is not sent again.
+- **In another dimension nothing is sent**, neither on the way out nor back: the client knows `dim` from the first message.
+- **The lodestone broken**: `Destroy` with the same compound but `status` 2, in the tick of the block's `LevelEvent` 2001. The item keeps its handle. A new lodestone at the same place revives nothing by itself.
+- **The recovery compass** has no packet of its own. A death sets the player's actor data 127 (the block of the death, at the eyes: (8, 72, 8) for feet at 71), 128 (its dimension) and 129 (1);
+  before the first death they are (0, 0, 0), 0 and 0.
 
 ## Q14: lava and fire in the End (`rules`)
 
@@ -400,6 +436,12 @@ Overworld. The same from the console, `as` the player and `in` any dimension:
 - **`/execute in` scales relative coordinates.** At (80.5, -60, 160.5), `execute at @s in nether run tp @s ~ ~130 ~` leads to
   (10.06, 70, 20.06), and back again to (80.5, -60, 160.5). The height is not scaled.
 
+## Q17: the Nether of a flat world
+
+The same as that of a default world with the seed. 200 chunks that both the superflat worlds of `builds` and the default world
+of `terrain` had saved: every biome alike, and no block different but for the portals built there and 13 blocks of lava
+they pushed out.
+
 ## Q18: spawning in the Nether (`spawning`, part)
 
 Normal difficulty, five creative players at once, each in a glass cell in another biome, view distance 6, tick distance 4. Fixture:
@@ -419,7 +461,29 @@ in 307 s of 17 s pieces with every mob removed between them:
 - **Distance** from the player, level: 11 to 44 blocks for those that do not teleport; none was seen farther out.
 - The rates between removals are higher than those left alone: the population limits work in the Nether as well.
 
-Fortresses, portals and the monster cap: see the end of this page.
+Fortresses, portals and the spawn limit follow below.
+
+## Q18: spawning in a fortress and out of portals (`fortress`, `piglins`)
+
+**A fortress** in a soul sand valley (`/locate` says (64, 816)), one creative player in a glass cell on its bricks at (41, 70, 826), normal difficulty: three minutes left alone, then ten times 17 s with every
+mob removed before. The block is the first one under the mob as it appears:
+
+| | On nether brick, left alone / removed | Beside it, left alone / removed |
+|---|---|---|
+| wither skeleton | 5 / 16 | 0 / 3 |
+| blaze | 5 / 16 | 3 / 0 |
+| skeleton | 9 / 19 | 36 / 105 |
+| zombified piglin | 7 / 9 | 2 / 2 |
+| magma cube (with the parts of split ones) | 3 / 9 | 1 / 26 |
+| ghast, enderman, strider | 1 / 0 | 23 / 45 |
+
+So the fortress's own mobs come on its bricks and very nearly only there, next to the biome's. They came in groups of 1 to 3 (wither skeletons, blazes), zombified piglins alone, **all 32 to 42 blocks away** on the level,
+though about 110 of the 510 open brick floor blocks within 44 lay nearer; skeletons, ghasts and endermen of the biome came from 8 blocks on. Not explained: the near floor is a bridge's top at y 69 to 73, most of the far
+one lies at y 66 and 67. The fortress's blaze spawner was 70 blocks away and played no part.
+
+**Zombified piglins out of portals: none.** Sixteen lit portals of 21 x 21 in the Overworld, a player 30 blocks above them, `doMobSpawning` on, daylight: on hard 40 s at `randomTickSpeed` 1000 (about 1.4 million random ticks on
+portal blocks) and 40 s at 1, the same on easy and peaceful at 1000, then every portal put out and lit again 25 times. Farm animals and slimes appeared, not one piglin; all
+sixteen were still lit at the end. So a random tick of a portal block does nothing here. What makes them come on Bedrock, if anything does on BDS, is not known.
 
 ## Q19: dimensions without players (`idle`)
 
@@ -568,84 +632,6 @@ Fixture, the record's bytes and its values at each stage: `crates/unastar/tests/
 
   That is **12000 points** for the first dragon. The tick of `DragonStartDeathAnim` depends on how far it has to fly; the rest is counted from it (153 and 199 ticks).
 
-## Q9: beds and respawn anchors (`beds`)
-
-Clicked with an empty hand, night, easy difficulty; the player 3 blocks away.
-
-| | `respawnBlocksExplode` on | off |
-|---|---|---|
-| bed, Nether and End | explodes | nothing: no text, no spawn point |
-| anchor with 1 charge, End | explodes | nothing |
-
-- **The explosion** is the same for both and in both dimensions: first a bed goes (`LevelEvent` 2021 at the half that was not clicked, both blocks), then `LevelEvent` 2025 with data 5 at the middle of the
-  clicked block, sound `explode` a tick later, air and **fire** in one change, stone dropped as items. The player beside it died, an
-  observer 8.5 blocks away was only hurt. The death text is **`death.attack.explosion.by.bed` for the anchor too**, with the player's name as its only parameter.
-- **An anchor in the Nether** with 1 charge: `SetSpawnPosition` (player respawn, dimension 1, block position the cell the player will stand in, (8, 71, 5), and as the spawn
-  block the anchor, (8, 71, 8)), a grey `tile.respawn_anchor.respawnSet` as a raw text, sound `respawn_anchor.set_spawn`. Clicked again: nothing but the usual block
-  updates; the same for the same anchor with 2, 3 or 4 charges later on. With 0 charges: nothing.
-- **Glowstone** adds a charge at each click up to 4: `UpdateBlock` (flags 2) and `respawn_anchor.charge`. At 4 charges the click does nothing, not
-  even set the spawn point again (it was set already).
-- The player who died in the End came back at the anchor in the Nether, `ChangeDimension` straight to dimension 1, which used one charge (4 to 3).
-
-## Q7b: a pearl and a breeze (`breeze`)
-
-**A pearl a breeze threw back still pulls its thrower.** Thrown at a breeze from 7 blocks away, the thrower moved to (30.5, -60, 30.5) at once:
-
-- The breeze takes no hit; sound `reflect`, and the pearl's motion turns round at half its speed ((0.117, -0.09, -0.743) for one that came in at about 1.5 a tick).
-- **While the breeze stands where it was, the pearl hangs in its edge**, at (8.5, -59.032, 8.1) every time: it does not move, only its motion keeps gaining gravity, and it
-  neither lands nor pulls anybody (12 of 12 with a breeze that cannot move, watched for 4 s).
-- A breeze left its legs let go of it within 4 s in two of seven throws; both pulled the thrower, to (8.4, 7.6) and (8.6, 7.6). The others still hung.
-- With the breeze teleported away after 0.6 s the pearl goes on at once, back towards the thrower's side, lands about 3 blocks from where the breeze stood, and the thrower
-  is pulled to it: 6 of 6, to (7.8 to 8.9, 5.1 to 5.8). Without a breeze the same throw pulls to (8.5, 13.9).
-
-So nothing about its owner changes. The hanging is odd, and is BDS's own: the pearl is caught inside the breeze's box.
-
-## Q23: structures (`locate`)
-
-`/locate structure` asked at y 64, seed 12345, from 137 points: every 250 blocks out to 1,000 and every 500 blocks out to 2,000 from (0, 0). It named **36 fortresses, 51 bastion
-remnants, 92 ruined portals of the Nether and 33 end cities**. Every question with its answer: `crates/unastar/tests/fixtures/bds_1_26_51_seed_12345_structures.json`
-(each answer's own distance checked against its question).
-
-- The answer is a chunk's corner for a fortress ((-480, -864)) and its **middle** for the others ((-1688, -1432) is 8 mod 16 on both axes). The distance is level, cut down to a whole number.
-- **It is not always the nearest one**: for 16, 62, 22 and 62 of the 137 points another of those found was nearer. The list is
-  therefore what the command says, not proof that nothing else stands there.
-- The answer names the place as `is at block -480, (y?), -864 (537 blocks away)`.
-- A structure of another dimension is not looked for: `No valid structure found within a reasonable distance` for a fortress asked for in the Overworld or the End, and
-  for a village or a stronghold in the Nether.
-- `/locate biome` wants the full name: `minecraft:warped_forest` works, `warped_forest` is a syntax error. It does give a height ((32, 127, -672) from (0, 0) in the Nether, 672 blocks away). A biome
-  of another dimension: `Could not find a biome of type minecraft:plains within a reasonable distance`.
-
-## Q23: more generated terrain (for #198)
-
-All with random ticks at 0 and fire not ticking, block states and block entities included, by `dimensions.py terrain` or `regions` and `region_fixture.py`. The same files over whole
-regions lie on the lane machine in `C:/Users/jvigu/bds/runtime-1.26.51/captures/terrain-raw/`, the saved worlds beside that folder.
-
-1. **The Nether, seed 12345, chunks -8..7 x -8..7** (256 chunks): `bds_1_26_51_seed_12345_nether_square.json` holds the 176 that
-   `bds_1_26_51_seed_12345_nether.json` does not; raw `seed_12345_nether_-8_-8_7_7.json` has all 256. No block entity in them and no
-   chunk with a second block layer. One ruined portal stands in it, without a chest, at (28 to 32, 84 to 91, 11 to 16): the one `/locate` names (40, 24), the middle of its chunk. No other structure.
-2. **The Nether, seeds 0 and 1**, the same 16 x 16 chunks: raw `seed_0_nether_-8_-8_7_7.json` and `seed_1_nether_-8_-8_7_7.json`; the 64 chunks -4..3 x -4..3 of each are
-   in the repository, `bds_1_26_51_seed_0_nether.json` and `bds_1_26_51_seed_1_nether.json`. BDS takes a `level-seed` of 0 as 0 (`level.dat` says so). No block entities.
-3. **Positions**: the `/locate` section above.
-4. **Buildings, seed 12345.** The kind of a bastion is told by the loot tables of its chests (`bastion_treasure`, `bastion_hoglin_stable`, `bastion_bridge`; housing has `bastion_other` only). Block
-   entities hold the chests' `LootTable` and `LootTableSeed` and the spawners' settings. In the repository: every chunk with a part of the building and a rim of one, `bds_1_26_51_seed_12345_bastion_<kind>.json`;
-   raw: 12 x 12 chunks, `seed_12345_bastion_<kind>_12x12.json`.
-
-   | | `/locate` says | chunks it stands in | block entities |
-   |---|---|---|---|
-   | treasure | (-312, -424) | -23..-20 x -30..-25 | 9 chests, a magma cube spawner |
-   | hoglin stable | (392, 968) | 22..25 x 57..60 | 10 chests |
-   | bridge | (-360, -1096) | -25..-22 x -70..-67 | 7 chests |
-   | housing | (-552, 24) | -35..-32 x -2..2 | 11 chests |
-
-   | fortress | (288, -240) | 12..24 x -23..-8 | 2 blaze spawners at (267, 70, -276) and (314, 70, -172), 3 chests |
-   | end city with a ship | (1032, 1400) | 60..66 x 85..90 | 8 chests, 2 ender chests, 16 banners; in the ship the brewing stand with two Instant Health II potions, the elytra's frame at (1063, 149, 1394), the dragon head |
-
-   Both reach past the 12 x 12 and 8 x 8 chunks asked for, so they were generated with more round them: `bds_1_26_51_seed_12345_fortress.json` has the 83 chunks with a part of the
-   fortress (raw `seed_12345_fortress_20x20.json`), `bds_1_26_51_seed_12345_end_city.json` 9 x 8 chunks (raw `seed_12345_end_city_14x14.json`). The city's chests hold loot tables and
-   seeds like the bastions'. Of 21 end cities looked at, this one alone showed a dragon head and an elytra; four more showed a brewing stand, so their ships may have been cut off by the 8 x 8 chunks looked at. No mobs are in the files.
-5. **The End, seed 12345**, both areas whole in `bds_1_26_51_seed_12345_end_outer.json`: `chorus`, chunks 68..75 x 10..17 (2,129 chorus plants, 273 flowers, all of them `age` 5), and
-   `islands`, chunks 72..79 x -10..-3, where only 3,828 end stone blocks stand; 53 of the 128 chunks are empty.
-
 ## Q21: the dragon summoned again (`respawn`)
 
 An end crystal on each side of the exit portal, by a player's click, the world being one with the first dragon dead. Tick 0 is the tick after the fourth crystal's `AddActor`.
@@ -694,6 +680,14 @@ projectile, nobody). `ActorEvent` `Hurt` comes in the tick of the blast, the hea
   1920 and so on). Every cloud of a landing is in the same place, on the ground, 8 blocks before the dragon.
 - Landings without anybody near alternated with these; there it shot no arrow back and took off after 102 ticks as above.
 
+## Q21: a bottle in a dragon's cloud (`bottles`)
+
+- **Only a click on a block fills a bottle**: the floor inside the cloud, with the player in it or 9 blocks from its middle (the block 5 from the middle). Used in the air, looking down or level from the middle, the
+  bottle stays empty and BDS answers nothing. A block 7 from the middle, outside the radius of 6, gives nothing.
+- **A fireball's cloud gives twelve**: every bottle counts actor data 99 up by one, at once, and takes 0.5 (data 98) from the radius of 6; with the twelfth the cloud is gone. So the client has to work out the
+  radius itself; it is never sent again. The player gets one `dragon_breath` and loses one bottle in the inventory resent for the click; no sound of its own.
+- With 0.5 a bottle, a breath's cloud (radius 5) should give ten; not tried.
+
 ## Q22: through a gateway (`gateway`)
 
 In the world of `end`, whose first gateway (91, 75, -29) already had its exit and its partner (992, 71, -315).
@@ -713,24 +707,6 @@ In the world of `end`, whose first gateway (91, 75, -29) already had its exit an
 - **An ender pearl** (3 of 3): it does **not** go through. It hits the gateway's side like any block, pulls its thrower to that point ((91.0, 75.25, -28.5), with the usual `LevelEvent` 2013 and 1032), and there the
   gateway takes the thrower a tick later. A pearl a little higher hits the bedrock above the gateway and only pulls.
 
-## Q13: compasses (`compass`)
-
-- **A lodestone clicked with one compass**: the item in the hand turns into another item, `lodestone_compass`, with `trackingHandle` (int) 1 in its data; `PositionTrackingDbServerBroadcast` `Update` with id 1
-  and the compound `dim` int, `id` string `0x00000001`, `pos` list of 3 ints, `status` byte 0, `version` byte 1; a tick later the sound `lodestone_compass.link_compass_to_lodestone` at the block's middle.
-- **With sixteen**: fifteen compasses stay in the slot, one `lodestone_compass` goes to the next free slot. The same lodestone keeps its handle 1, and `Update` is not sent again.
-- **In another dimension nothing is sent**, neither on the way out nor back: the client knows `dim` from the first message.
-- **The lodestone broken**: `Destroy` with the same compound but `status` 2, in the tick of the block's `LevelEvent` 2001. The item keeps its handle. A new lodestone at the same place revives nothing by itself.
-- **The recovery compass** has no packet of its own. A death sets the player's actor data 127 (the block of the death, at the eyes: (8, 72, 8) for feet at 71), 128 (its dimension) and 129 (1);
-  before the first death they are (0, 0, 0), 0 and 0.
-
-## Q21: a bottle in a dragon's cloud (`bottles`)
-
-- **Only a click on a block fills a bottle**: the floor inside the cloud, with the player in it or 9 blocks from its middle (the block 5 from the middle). Used in the air, looking down or level from the middle, the
-  bottle stays empty and BDS answers nothing. A block 7 from the middle, outside the radius of 6, gives nothing.
-- **A fireball's cloud gives twelve**: every bottle counts actor data 99 up by one, at once, and takes 0.5 (data 98) from the radius of 6; with the twelfth the cloud is gone. So the client has to work out the
-  radius itself; it is never sent again. The player gets one `dragon_breath` and loses one bottle in the inventory resent for the click; no sound of its own.
-- With 0.5 a bottle, a breath's cloud (radius 5) should give ten; not tried.
-
 ## Q22: a shulker (`shulker`)
 
 Summoned on a floor in the End, normal difficulty, a player 7 blocks away.
@@ -744,24 +720,48 @@ Summoned on a floor in the End, normal difficulty, a player 7 blocks away.
 - **Colour**: events `minecraft:turn_<colour>`; it is the actor's variant (data 2), 15 for white down to 0 for black (red 1, blue 4, purple 5, lime 10), 16 without a colour.
 - **Drop**: the loot table gave a shell 21 times in 40.
 
-## Q18: spawning in a fortress and out of portals (`fortress`, `piglins`)
+## Q23: structures (`locate`)
 
-**A fortress** in a soul sand valley (`/locate` says (64, 816)), one creative player in a glass cell on its bricks at (41, 70, 826), normal difficulty: three minutes left alone, then ten times 17 s with every
-mob removed before. The block is the first one under the mob as it appears:
+`/locate structure` asked at y 64, seed 12345, from 137 points: every 250 blocks out to 1,000 and every 500 blocks out to 2,000 from (0, 0). It named **36 fortresses, 51 bastion
+remnants, 92 ruined portals of the Nether and 33 end cities**. Every question with its answer: `crates/unastar/tests/fixtures/bds_1_26_51_seed_12345_structures.json`
+(each answer's own distance checked against its question).
 
-| | On nether brick, left alone / removed | Beside it, left alone / removed |
-|---|---|---|
-| wither skeleton | 5 / 16 | 0 / 3 |
-| blaze | 5 / 16 | 3 / 0 |
-| skeleton | 9 / 19 | 36 / 105 |
-| zombified piglin | 7 / 9 | 2 / 2 |
-| magma cube (with the parts of split ones) | 3 / 9 | 1 / 26 |
-| ghast, enderman, strider | 1 / 0 | 23 / 45 |
+- The answer is a chunk's corner for a fortress ((-480, -864)) and its **middle** for the others ((-1688, -1432) is 8 mod 16 on both axes). The distance is level, cut down to a whole number.
+- **It is not always the nearest one**: for 16, 62, 22 and 62 of the 137 points another of those found was nearer. The list is
+  therefore what the command says, not proof that nothing else stands there.
+- The answer names the place as `is at block -480, (y?), -864 (537 blocks away)`.
+- A structure of another dimension is not looked for: `No valid structure found within a reasonable distance` for a fortress asked for in the Overworld or the End, and
+  for a village or a stronghold in the Nether.
+- `/locate biome` wants the full name: `minecraft:warped_forest` works, `warped_forest` is a syntax error. It does give a height ((32, 127, -672) from (0, 0) in the Nether, 672 blocks away). A biome
+  of another dimension: `Could not find a biome of type minecraft:plains within a reasonable distance`.
 
-So the fortress's own mobs come on its bricks and very nearly only there, next to the biome's. They came in groups of 1 to 3 (wither skeletons, blazes), zombified piglins alone, **all 32 to 42 blocks away** on the level,
-though about 110 of the 510 open brick floor blocks within 44 lay nearer; skeletons, ghasts and endermen of the biome came from 8 blocks on. Not explained: the near floor is a bridge's top at y 69 to 73, most of the far
-one lies at y 66 and 67. The fortress's blaze spawner was 70 blocks away and played no part.
+## Q23: more generated terrain (for #198)
 
-**Zombified piglins out of portals: none.** Sixteen lit portals of 21 x 21 in the Overworld, a player 30 blocks above them, `doMobSpawning` on, daylight: on hard 40 s at `randomTickSpeed` 1000 (about 1.4 million random ticks on
-portal blocks) and 40 s at 1, the same on easy and peaceful at 1000, then every portal put out and lit again 25 times. Farm animals and slimes appeared, not one piglin; all
-sixteen were still lit at the end. So a random tick of a portal block does nothing here. What makes them come on Bedrock, if anything does on BDS, is not known.
+All with random ticks at 0 and fire not ticking, block states and block entities included, by `dimensions.py terrain` or `regions` and `region_fixture.py`. The same files over whole
+regions lie on the lane machine in `C:/Users/jvigu/bds/runtime-1.26.51/captures/terrain-raw/`, the saved worlds beside that folder.
+
+1. **The Nether, seed 12345, chunks -8..7 x -8..7** (256 chunks): `bds_1_26_51_seed_12345_nether_square.json` holds the 176 that
+   `bds_1_26_51_seed_12345_nether.json` does not; raw `seed_12345_nether_-8_-8_7_7.json` has all 256. No block entity in them and no
+   chunk with a second block layer. One ruined portal stands in it, without a chest, at (28 to 32, 84 to 91, 11 to 16): the one `/locate` names (40, 24), the middle of its chunk. No other structure.
+2. **The Nether, seeds 0 and 1**, the same 16 x 16 chunks: raw `seed_0_nether_-8_-8_7_7.json` and `seed_1_nether_-8_-8_7_7.json`; the 64 chunks -4..3 x -4..3 of each are
+   in the repository, `bds_1_26_51_seed_0_nether.json` and `bds_1_26_51_seed_1_nether.json`. BDS takes a `level-seed` of 0 as 0 (`level.dat` says so). No block entities.
+3. **Positions**: the `/locate` section above.
+4. **Buildings, seed 12345.** The kind of a bastion is told by the loot tables of its chests (`bastion_treasure`, `bastion_hoglin_stable`, `bastion_bridge`; housing has `bastion_other` only). Block
+   entities hold the chests' `LootTable` and `LootTableSeed` and the spawners' settings. In the repository: every chunk with a part of the building and a rim of one, `bds_1_26_51_seed_12345_bastion_<kind>.json`;
+   raw: 12 x 12 chunks, `seed_12345_bastion_<kind>_12x12.json`.
+
+   | | `/locate` says | chunks it stands in | block entities |
+   |---|---|---|---|
+   | treasure | (-312, -424) | -23..-20 x -30..-25 | 9 chests, a magma cube spawner |
+   | hoglin stable | (392, 968) | 22..25 x 57..60 | 10 chests |
+   | bridge | (-360, -1096) | -25..-22 x -70..-67 | 7 chests |
+   | housing | (-552, 24) | -35..-32 x -2..2 | 11 chests |
+
+   | fortress | (288, -240) | 12..24 x -23..-8 | 2 blaze spawners at (267, 70, -276) and (314, 70, -172), 3 chests |
+   | end city with a ship | (1032, 1400) | 60..66 x 85..90 | 8 chests, 2 ender chests, 16 banners; in the ship the brewing stand with two Instant Health II potions, the elytra's frame at (1063, 149, 1394), the dragon head |
+
+   Both reach past the 12 x 12 and 8 x 8 chunks asked for, so they were generated with more round them: `bds_1_26_51_seed_12345_fortress.json` has the 83 chunks with a part of the
+   fortress (raw `seed_12345_fortress_20x20.json`), `bds_1_26_51_seed_12345_end_city.json` 9 x 8 chunks (raw `seed_12345_end_city_14x14.json`). The city's chests hold loot tables and
+   seeds like the bastions'. Of 21 end cities looked at, this one alone showed a dragon head and an elytra; four more showed a brewing stand, so their ships may have been cut off by the 8 x 8 chunks looked at. No mobs are in the files.
+5. **The End, seed 12345**, both areas whole in `bds_1_26_51_seed_12345_end_outer.json`: `chorus`, chunks 68..75 x 10..17 (2,129 chorus plants, 273 flowers, all of them `age` 5), and
+   `islands`, chunks 72..79 x -10..-3, where only 3,828 end stone blocks stand; 53 of the 128 chunks are empty.

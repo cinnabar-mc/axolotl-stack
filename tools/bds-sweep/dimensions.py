@@ -2314,7 +2314,7 @@ def filters(args: argparse.Namespace) -> None:
 
 def caps(args: argparse.Namespace) -> None:
     """Whether monsters of the Overworld take room from the Nether's (Q18): a
-    player in each, the Overworld empty by day, then with 224 husks, then empty."""
+    player in each, the Overworld empty by day, then with `--husks`, then empty."""
     with Session('caps', args.out, difficulty='normal', gamemode='creative') as s:
         s.cmd('gamerule domobspawning false', 'gamerule commandblockoutput false', 'gamerule dofiretick false', 'gamerule mobgriefing false',
               'gamerule domobloot false', 'gamerule dodaylightcycle false', 'time set noon', 'gamerule maxentitycramming 0')
@@ -2331,14 +2331,15 @@ def caps(args: argparse.Namespace) -> None:
             time.sleep(2)
             s.cmd('kill @e[type=!player]')
             if phase == 'full':
-                s.cmd(*(f'summon husk {-14 + 3 * dx} -60 {14 + 3 * dz}' for dx in range(14) for dz in range(16)))
+                s.cmd(*(f'summon husk {-14 + 3 * dx} -60 {14 + 3 * dz}' for dx in range(14) for dz in range(16) if 16 * dx + dz < args.husks))
                 time.sleep(3)
             s.mark(phase)
             s.cmd('gamerule domobspawning true')
-            time.sleep(75)
+            for _ in range(5):
+                time.sleep(15)
+                names = [s.ask(f'testfor @e[{which}]', r'Found|No targets').string for which in ('type=!player', 'type=husk')]
+                print(phase, 'mobs', *(name.count(',') + 1 if 'Found' in name else 0 for name in names), flush=True)
             s.mark(f'{phase}-end')
-            s.cmd('testfor @e[type=husk]')
-            time.sleep(1)
 
 
 def fortress(args: argparse.Namespace) -> None:
@@ -2787,6 +2788,8 @@ def main() -> int:
             command.add_argument('--old', action='store_true', help='a client that skips refused sub-chunks')
         if run is fortress:
             command.add_argument('--at', type=lambda text: tuple(map(int, text.split(','))), default=(64, 816), help='X,Z of the fortress')
+        if run is caps:
+            command.add_argument('--husks', type=int, default=224, help='at most 224')
         if run is locate:
             command.add_argument('--what', choices=['all', 'others'], default='all')
             command.add_argument('--reach', type=int, default=1000)
