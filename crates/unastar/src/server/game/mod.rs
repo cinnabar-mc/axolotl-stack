@@ -2468,7 +2468,9 @@ mod tests {
     #[test]
     fn the_view_streams_within_the_acknowledged_send_window() {
         use super::packet_queues::{ChunkAction, ChunkPacketQueue};
-        use crate::world::ecs::SendWindow;
+        use crate::world::ecs::{
+            ChunkData, ChunkManagerWorldExt, ChunkNetCache, ColumnLoads, EncodedColumn, SendWindow,
+        };
         use jolyne::valentine::SubChunkRequestPacket;
         use jolyne::valentine::types::{
             DimensionType, SubChunkPacketPayloadSubChunkPosOffset, SubChunkPos,
@@ -2483,6 +2485,23 @@ mod tests {
             },
             ..ServerConfig::default()
         });
+        // The view disk: dx² + dz² <= (radius + 1)². It is there before the
+        // player joins, encoded too: a column waits only three seconds for its
+        // request, and a busy machine may take longer to prepare them all.
+        let in_view = |(x, z): (i32, i32)| x * x + z * z <= (radius + 1) * (radius + 1);
+        let view: Vec<_> = (-radius - 1..=radius + 1)
+            .flat_map(|x| (-radius - 1..=radius + 1).map(move |z| (x, z)))
+            .filter(|&c| in_view(c))
+            .collect();
+        let world = server.ecs.world_mut();
+        let ids = super::types::block_network_ids(world);
+        for &(x, z) in &view {
+            let column = world.get_or_create_chunk(x, z).expect("a flat column");
+            let contents = &world.get::<ChunkData>(column).expect("contents").inner;
+            let encoded = Arc::new(EncodedColumn::encode(contents, ids));
+            world.entity_mut(column).insert(ChunkNetCache::new(encoded));
+        }
+        let view = view.len();
         let (outbound_tx, mut outbound_rx) = tokio::sync::mpsc::channel(4096);
         let player = server
             .spawn_player(PlayerSpawnData {
@@ -2509,20 +2528,25 @@ mod tests {
             columns
         };
 
-        // Ticks until `ticks` in a row sent nothing new, giving the background
-        // loads time; returns what was sent.
+        // Ticks until `ticks` in a row sent nothing new with no column left
+        // loading in the background, however long a busy machine takes for
+        // that; returns what was sent.
         let mut settle = |server: &mut GameServer, ticks: usize| {
+            let started = std::time::Instant::now();
             let mut sent = Vec::new();
             let mut quiet = 0;
-            for _ in 0..2000 {
+            while quiet < ticks || sent.is_empty() {
+                assert!(started.elapsed() < std::time::Duration::from_secs(60));
                 std::thread::sleep(std::time::Duration::from_millis(2));
                 server.tick();
                 let more = columns();
-                quiet = if more.is_empty() { quiet + 1 } else { 0 };
+                let idle = server.ecs.world().resource::<ColumnLoads>().is_idle();
+                quiet = if more.is_empty() && idle {
+                    quiet + 1
+                } else {
+                    0
+                };
                 sent.extend(more);
-                if quiet >= ticks && !sent.is_empty() {
-                    break;
-                }
             }
             sent
         };
@@ -2534,12 +2558,6 @@ mod tests {
             "one window, then nothing more without requests"
         );
 
-        // The view disk: dx² + dz² <= (radius + 1)².
-        let in_view = |(x, z): (i32, i32)| x * x + z * z <= (radius + 1) * (radius + 1);
-        let view = (-radius - 1..=radius + 1)
-            .flat_map(|x| (-radius - 1..=radius + 1).map(move |z| (x, z)))
-            .filter(|&c| in_view(c))
-            .count();
         let mut received: Vec<(i32, i32)> = first.clone();
         let mut unacked = first;
         for _ in 0..100 {
