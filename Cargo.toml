@@ -154,6 +154,8 @@ axolotl-xbl = { path = "crates/axolotl-xbl" }
 unastar_noise = { path = "crates/unastar_noise" }
 unastar-data = { path = "crates/unastar-data" }
 
-# use our patched version that statically links in zlib and snappy.
+# bleveldb-sys: statically links zlib and snappy, and has the changes listed in its leveldb/NEWS.
+# bleveldb: see its README.
 [patch.crates-io]
+bleveldb = { path = "./deps/bleveldb" }
 bleveldb-sys = { path = "./deps/bleveldb-sys" }

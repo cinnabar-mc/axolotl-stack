@@ -340,6 +340,23 @@ unsafe extern "C" {
         limit_key_len: size_t,
     );
 
+    /// Wait for running background work, then keep new work from starting until
+    /// [`leveldb_resume_compaction`]. Until then no file of the database changes
+    /// but the current log, and that only with a write. Such writes never wait;
+    /// [`leveldb_compact_range`] does, until the resume.
+    ///
+    /// # Safety
+    ///
+    /// - `db` must be a valid database handle
+    pub fn leveldb_suspend_compaction(db: *mut leveldb_t);
+
+    /// Undo [`leveldb_suspend_compaction`] and start the work that is due.
+    ///
+    /// # Safety
+    ///
+    /// - `db` must be a valid database handle
+    pub fn leveldb_resume_compaction(db: *mut leveldb_t);
+
     // =========================================================================
     // Management Operations
     // =========================================================================

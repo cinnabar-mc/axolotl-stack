@@ -1,5 +1,6 @@
 //! Server core - ECS-based game server.
 
+pub mod autosave;
 #[cfg(test)]
 mod bds_player_relay;
 pub mod broadcast;
@@ -8,6 +9,7 @@ pub mod connect;
 pub mod game;
 pub mod player_view;
 pub mod runtime;
+pub mod stop_signal;
 pub mod timer;
 #[cfg(test)]
 pub(crate) mod wire_audit;

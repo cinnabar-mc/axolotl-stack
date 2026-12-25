@@ -1802,6 +1802,8 @@ pub(crate) fn store_layer(world: &mut World, pos: IVec3, state: u32) -> Option<E
     let block = data.inner.get_block(x, y, z);
     data.inner.set_block_layers(x, y, z, block, Some(state));
     if let Some(mut flags) = world.get_mut::<crate::world::ecs::ChunkStateFlags>(chunk) {
+        // No `BlockChanged` marks the chunk for saving: the block is the same.
+        flags.mark_dirty();
         flags.mark_needs_rebroadcast();
     }
     Some(chunk)
