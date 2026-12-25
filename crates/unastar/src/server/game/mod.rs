@@ -140,7 +140,7 @@ use crate::entity::components::{
 };
 use crate::entity::dragon::fight::DragonFight;
 use crate::entity::mob::persistence::{
-    Unsaved, assign_unique_ids, mark_saved, snapshot_chunks, unsaved_chunks,
+    Unsaved, assign_unique_ids, mark_saved, snapshot_with, unsaved_chunks,
 };
 use crate::entity::spawning::insomnia::TimeSinceRest;
 use crate::entity::systems::{
@@ -190,6 +190,8 @@ struct ChunksToSave {
     unsaved: Vec<(ActorRef, Unsaved)>,
     /// The ones it copied; nothing changes them meanwhile, so once is enough.
     copied: HashSet<ActorRef>,
+    /// What waits in each dimension, for the same reason asked once.
+    waits: HashMap<Dimension, waits::Waits>,
     counts: SaveCounts,
 }
 
@@ -1694,6 +1696,7 @@ impl GameServer {
     /// terrain, mobs standing in it, or actors stored with it earlier.
     async fn chunks_to_save(&mut self) -> ChunksToSave {
         let mut unsaved = Vec::new();
+        let mut waits = HashMap::new();
         for dimension in dimension::opened(self.ecs.world()) {
             // `within` cannot wait for a write. Nothing else runs meanwhile.
             let Some(back) = dimension::enter(self.ecs.world_mut(), dimension) else {
@@ -1707,13 +1710,16 @@ impl GameServer {
                 self.ecs.world_mut().insert_resource(loads);
                 crate::world::ecs::restore_held_columns(self.ecs.world_mut(), held);
             }
-            let chunks = unsaved_chunks(self.ecs.world_mut()).into_iter();
+            let here = waits::Waits::reckon(self.ecs.world());
+            let chunks = unsaved_chunks(self.ecs.world_mut(), &here).into_iter();
+            waits.insert(dimension, here);
             unsaved.extend(chunks.map(|(chunk, why)| (ActorRef::new(dimension, chunk), why)));
             dimension::enter(self.ecs.world_mut(), back);
         }
         ChunksToSave {
             unsaved,
             copied: HashSet::new(),
+            waits,
             counts: SaveCounts::default(),
         }
     }
@@ -1771,7 +1777,9 @@ impl GameServer {
                         continue;
                     }
                     dimension::within(world, at, |world| {
-                        let copies = snapshot_chunks(world, &there, false);
+                        let none = waits::Waits::default();
+                        let waits = chunks.waits.get(&at).unwrap_or(&none);
+                        let copies = snapshot_with(world, &there, false, waits);
                         crossed.extend(crate::server::autosave::crossed_into(world, &copies));
                         let stored_as = world.resource::<ChunkManager>().dimension();
                         snapshots.extend(copies.into_iter().map(|copy| (at, stored_as, copy)));

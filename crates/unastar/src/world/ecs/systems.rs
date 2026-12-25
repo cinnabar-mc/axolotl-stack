@@ -24,10 +24,11 @@ use tracing::{debug, error, trace, warn};
 use crate::command::exec::TickingAreas;
 use crate::entity::components::{ChunkRadius, Player, PlayerSession, Position};
 use crate::entity::mob::persistence::{
-    Unsaved, chunks_awaiting_mob_writes, restore_some_actors, snapshot_chunks, unload_mob,
+    Unsaved, chunks_awaiting_mob_writes, restore_some_actors, snapshot_with, unload_mob,
     unsaved_chunks,
 };
 use crate::registry::block::BlockNetworkIds;
+use crate::server::game::waits::Waits;
 use crate::storage::ChunkColumn;
 use crate::world::ecs::manager::{chunk_entity_components, restore_held_columns};
 use crate::world::ecs::streaming::{
@@ -929,12 +930,15 @@ pub fn process_chunk_unloads(world: &mut World) {
             (grace.tick() && !awaiting.contains(&pos.as_tuple())).then_some(entity)
         })
         .collect();
+    // Nothing but chunks leaves the world here: one reckoning does for all of them.
+    let mut waits = None;
     let paused = world.contains_resource::<UnloadWritesPaused>();
     if paused {
         let unsaved: HashSet<Entity> = if expired.is_empty() {
             HashSet::new()
         } else {
-            unsaved_chunks(world)
+            let waits = waits.insert(Waits::reckon(world));
+            unsaved_chunks(world, waits)
                 .into_iter()
                 .filter(|&(_, why)| why != Unsaved::Untouched)
                 .map(|(chunk, _)| chunk)
@@ -960,7 +964,8 @@ pub fn process_chunk_unloads(world: &mut World) {
         if paused {
             discard_untouched(world, batch);
         }
-        unload_expired_chunks(world, batch);
+        let waits = waits.get_or_insert_with(|| Waits::reckon(world));
+        unload_expired_chunks(world, batch, waits);
     }
     report_held_chunks(world);
 }
@@ -1006,12 +1011,12 @@ fn report_held_chunks(world: &mut World) {
 
 /// Start writing the chunks whose grace period ran out and remove them (and
 /// their mobs) from the world.
-fn unload_expired_chunks(world: &mut World, expired: &[Entity]) {
+fn unload_expired_chunks(world: &mut World, expired: &[Entity], waits: &Waits) {
     let failed_saves: HashMap<Entity, u32> = expired
         .iter()
         .filter_map(|&chunk| Some((chunk, world.get::<ChunkPendingUnload>(chunk)?.failed_saves)))
         .collect();
-    for snapshot in snapshot_chunks(world, expired, true) {
+    for snapshot in snapshot_with(world, expired, true, waits) {
         let pos = snapshot.pos;
         if let Some(column) = snapshot.column {
             let failed = failed_saves.get(&snapshot.chunk).copied().unwrap_or(0);

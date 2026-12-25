@@ -101,7 +101,7 @@ use crate::entity::painting::{self, Painting};
 use crate::entity::projectile::cloud::AreaEffectCloud;
 use crate::entity::xp_orb::XpOrb;
 use crate::server::game::item_use::fishing::FishingHook;
-use crate::server::game::waits::{self, StoredWaits};
+use crate::server::game::waits::{self, StoredWaits, Waits};
 use crate::storage::{ChunkColumn, StoredActor};
 use crate::world::ChunkPos;
 use crate::world::ecs::{
@@ -459,9 +459,8 @@ pub enum Unsaved {
 
 /// The loaded chunks a save has something to write for. The others can leave
 /// the world without a write.
-pub fn unsaved_chunks(world: &mut World) -> Vec<(Entity, Unsaved)> {
+pub(crate) fn unsaved_chunks(world: &mut World, waits: &Waits) -> Vec<(Entity, Unsaved)> {
     let occupied = occupied_chunks(world);
-    let waiting = waits::chunks(world);
     let mut dying = world.query_filtered::<&MobUniqueId, (With<Dead>, Without<Dragon>)>();
     let mut chunks = world.query::<(
         Entity,
@@ -489,7 +488,8 @@ pub fn unsaved_chunks(world: &mut World) -> Vec<(Entity, Unsaved)> {
                 Unsaved::Actors
             } else if flags.is_dirty() {
                 Unsaved::Untouched
-            } else if stored_waits || !flags.is_untouched() && waiting.contains(&pos.as_tuple()) {
+            } else if stored_waits || !flags.is_untouched() && !waits.of(pos.as_tuple()).is_empty()
+            {
                 Unsaved::Waiting
             } else {
                 return None;
@@ -658,6 +658,20 @@ pub struct ChunkSnapshot {
     /// Every mob and loose actor saved with the chunk ([`home_chunk`]), dying
     /// ones included (those are not written).
     pub mobs: Vec<Entity>,
+    /// Storage has records of what waits in it, or something waits in it: time alone
+    /// makes what is stored old.
+    pub aged: bool,
+    /// Whether `column` has such records ([`StoredWaits`]).
+    pub stores_waits: bool,
+}
+
+/// `chunk` is being written, with records of waits or without.
+pub(crate) fn note_waits(chunk: &mut EntityWorldMut, stores_waits: bool) {
+    if stores_waits {
+        chunk.insert(StoredWaits);
+    } else {
+        chunk.remove::<StoredWaits>();
+    }
 }
 
 /// The record of `actor`; `None` for an item somebody just took.
@@ -678,19 +692,37 @@ fn encode_actor(world: &mut World, actor: Entity, unique_id: i64, ages: Ages) ->
 /// Prepare `chunks` for saving: the mobs standing in each, encoded, plus the
 /// chunk's stored actors that are not in the world: the ones this server does
 /// not run and the ones still to be restored. With `take_terrain` (unloading)
-/// the block data is moved out of the chunk instead of copied.
+/// the block data is moved out of the chunk instead of copied. `waits` is what waits
+/// in the dimension now.
+pub(crate) fn snapshot_with(
+    world: &mut World,
+    chunks: &[Entity],
+    take_terrain: bool,
+    waits: &Waits,
+) -> Vec<ChunkSnapshot> {
+    snapshot(world, chunks, take_terrain, Ages::Fresh, waits)
+}
+
+/// [`snapshot_with`] of what waits now (tests).
+#[cfg(test)]
 pub fn snapshot_chunks(
     world: &mut World,
     chunks: &[Entity],
     take_terrain: bool,
 ) -> Vec<ChunkSnapshot> {
-    snapshot(world, chunks, take_terrain, Ages::Fresh)
+    let waits = Waits::reckon(world);
+    snapshot_with(world, chunks, take_terrain, &waits)
 }
 
-/// [`snapshot_chunks`] of chunks that stay loaded, with the `ages` of what lies
+/// [`snapshot_with`] of chunks that stay loaded, with the `ages` of what lies
 /// there.
-pub fn snapshot_in_passing(world: &mut World, chunks: &[Entity], ages: Ages) -> Vec<ChunkSnapshot> {
-    snapshot(world, chunks, false, ages)
+pub(crate) fn snapshot_in_passing(
+    world: &mut World,
+    chunks: &[Entity],
+    ages: Ages,
+    waits: &Waits,
+) -> Vec<ChunkSnapshot> {
+    snapshot(world, chunks, false, ages, waits)
 }
 
 fn snapshot(
@@ -698,6 +730,7 @@ fn snapshot(
     chunks: &[Entity],
     take_terrain: bool,
     ages: Ages,
+    waits: &Waits,
 ) -> Vec<ChunkSnapshot> {
     let mut index = HashMap::with_capacity(chunks.len());
     for (slot, &chunk) in chunks.iter().enumerate() {
@@ -736,7 +769,6 @@ fn snapshot(
         }
     }
 
-    let mut waits = waits::left(world, &index.keys().copied().collect());
     let mut snapshots = Vec::with_capacity(chunks.len());
     for (&chunk, mobs) in chunks.iter().zip(mobs_by_chunk) {
         let Some(pos) = world
@@ -773,18 +805,12 @@ fn snapshot(
                     .is_some_and(ChunkStateFlags::is_dirty),
             )
         };
-        let waiting = waits.remove(&(pos.x, pos.z)).unwrap_or_default();
+        let waiting = waits.of((pos.x, pos.z));
         let untouched = world
             .get::<ChunkStateFlags>(chunk)
             .is_some_and(ChunkStateFlags::is_untouched);
         let aged = world.get::<StoredWaits>(chunk).is_some() || !untouched && !waiting.is_empty();
         let column = if dirty || aged || !actors.is_empty() || !stored.is_empty() {
-            let mut entity = world.entity_mut(chunk);
-            if waiting.is_empty() {
-                entity.remove::<StoredWaits>();
-            } else {
-                entity.insert(StoredWaits);
-            }
             let terrain = if take_terrain {
                 world
                     .entity_mut(chunk)
@@ -816,6 +842,8 @@ fn snapshot(
             pos,
             column,
             mobs,
+            aged,
+            stores_waits: !waiting.is_empty(),
         });
     }
     snapshots
@@ -830,6 +858,7 @@ pub fn mark_saved(world: &mut World, snapshot: &ChunkSnapshot) {
     let Ok(mut chunk) = world.get_entity_mut(snapshot.chunk) else {
         return;
     };
+    note_waits(&mut chunk, snapshot.stores_waits);
     if let Some(mut store) = chunk.get_mut::<ChunkActorStore>() {
         store.stored.clear();
         store
