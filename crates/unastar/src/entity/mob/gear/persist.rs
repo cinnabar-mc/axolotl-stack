@@ -10,12 +10,12 @@
 //! `{Slot: String, DropChance: Float}`; `canPickupItems` and
 //! `hasSetCanPickupItems` (Bytes) keep the `pickup_based_on_chance` roll.
 //!
-//! What the mob carries (`minecraft:inventory`) is the list `ChestItems`: an
-//! item compound with its `Slot` (Byte) per filled slot, and
-//! `InventoryVersion` (String) beside it. That is the form the Minecraft Wiki
-//! gives for Bedrock actors ("Entity format/Components"); no BDS record of a
-//! mob with an inventory has been read here. Empty slots, which BDS may
-//! write, are read as empty.
+//! What the actor carries (`minecraft:inventory`) is the list `ChestItems`: an
+//! item compound with its `Slot` (Byte) per slot, empty ones included, and
+//! `InventoryVersion` (String) beside it. BDS 1.26.51 puts these two into the
+//! item it gives for picking an empty chest minecart or chest boat with its
+//! data (`actor_pick_items.json`), and the Minecraft Wiki gives the same form
+//! for saved actors ("Entity format/Components"). Missing slots are empty.
 
 use std::collections::HashMap;
 
@@ -93,20 +93,17 @@ fn save_inventory(world: &World, mob: Entity) -> Vec<(&'static str, NBTTag)> {
     let Some(inventory) = world.get::<MobInventory>(mob) else {
         return Vec::new();
     };
-    let carried = (0u8..)
-        .zip(inventory.slots())
-        .filter(|(_, stack)| !stack.is_empty())
-        .map(|(slot, stack)| {
-            let mut item = item_nbt(&GearItem {
-                stack: stack.clone(),
-                picked_up: true,
-            });
-            if let NBTTag::Compound(item) = &mut item {
-                let slot = NBTTag::Byte(tag::Byte(slot));
-                item.0.insert("Slot".to_owned(), slot);
-            }
-            item
+    let carried = (0u8..).zip(inventory.slots()).map(|(slot, stack)| {
+        let mut item = item_nbt(&GearItem {
+            stack: stack.clone(),
+            picked_up: true,
         });
+        if let NBTTag::Compound(item) = &mut item {
+            let slot = NBTTag::Byte(tag::Byte(slot));
+            item.0.insert("Slot".to_owned(), slot);
+        }
+        item
+    });
     vec![
         ("ChestItems", list(carried)),
         ("InventoryVersion", NBTTag::String(INVENTORY_VERSION.into())),

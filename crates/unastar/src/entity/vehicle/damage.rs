@@ -1,7 +1,7 @@
 //! Hits on vehicles. A vehicle has no health: a hit takes [`PER_DAMAGE`] of
 //! its structural integrity a point, it regains one a tick, and at zero it
-//! breaks into its item, together with nothing else of its own. A creative
-//! player breaks it at once and gets no item.
+//! breaks into its item and what it holds. A creative player breaks it at
+//! once and gets no item.
 //!
 //! The integrity at rest (40), the hurt time (0) and the hurt direction (1)
 //! are those of BDS 1.26.51's summons; how a hit changes them follows public
@@ -18,6 +18,7 @@ use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::MobKind;
 use crate::entity::mob::combat::Hit;
 use crate::entity::mob::components::common::SelfEvent;
+use crate::entity::mob::gear::inventory::drop_inventory;
 use crate::entity::mob::life::sensors::fire;
 use crate::entity::riding;
 use crate::entity::spawn_item_drop;
@@ -148,9 +149,13 @@ pub(super) fn prime(world: &mut World, vehicle: Entity) -> bool {
     explosive
 }
 
-/// Break `vehicle`: its riders get off and, with `drops`, its item is left.
+/// Break `vehicle`: its riders get off, what it holds falls out and, with
+/// `drops`, its item is left. Provisional: that a creative player's hit
+/// spills the contents too, as both editions do for a chest block.
 pub(crate) fn shatter(world: &mut World, vehicle: Entity, drops: bool) {
     riding::let_off(world, vehicle);
+    // The slots empty as their items fall, so nothing is there twice.
+    drop_inventory(world, vehicle, false);
     let left = drops
         .then(|| {
             let feet = world.get::<Position>(vehicle)?.0;

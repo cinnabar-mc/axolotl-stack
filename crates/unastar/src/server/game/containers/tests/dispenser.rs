@@ -7,7 +7,7 @@ use serde::Deserialize;
 
 use super::*;
 use crate::entity::EntityRandom;
-use crate::entity::components::{ArmourInventory, Velocity};
+use crate::entity::components::{ArmourInventory, Position, Velocity};
 use crate::entity::projectile::ProjectileConfig;
 use crate::server::game::blocks::{block_at, set_block};
 use crate::server::game::liquids::place_source;
@@ -621,7 +621,10 @@ fn a_dispenser_sets_vehicles_down_or_drops_them() {
     let lying_item = |h: &mut Harness, item: &str| lying(h.world(), item);
     for (item, actor) in [
         ("minecraft:minecart", "minecraft:minecart"),
+        ("minecraft:chest_minecart", "minecraft:chest_minecart"),
+        ("minecraft:hopper_minecart", "minecraft:hopper_minecart"),
         ("minecraft:spruce_boat", "minecraft:boat"),
+        ("minecraft:birch_chest_boat", "minecraft:chest_boat"),
     ] {
         with_world(GameMode::Survival, move |h| {
             loaded(h, "minecraft:dispenser", &[(item, 1)]);
@@ -631,7 +634,7 @@ fn a_dispenser_sets_vehicles_down_or_drops_them() {
             assert_eq!(count(h, AT, item), 0);
         });
         with_world(GameMode::Survival, move |h| {
-            if actor == "minecraft:boat" {
+            if actor.ends_with("boat") {
                 assert!(place_source(
                     h.world(),
                     FRONT,

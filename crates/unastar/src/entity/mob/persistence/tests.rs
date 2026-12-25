@@ -542,7 +542,7 @@ fn a_piglins_inventory_round_trips_through_leveldb_across_a_restart() {
                 _ => None,
             })
             .collect();
-        assert_eq!(slots, [Some(0), Some(7)]);
+        assert_eq!(slots, (0..8).map(Some).collect::<Vec<_>>());
         assert_eq!(save_all_chunks(&mut server), 1);
         carried
     };

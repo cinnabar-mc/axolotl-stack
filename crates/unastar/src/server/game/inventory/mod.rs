@@ -121,7 +121,6 @@ use crate::entity::components::{
     ArmourInventory, ContainerWindows, Experience, GameMode, HeldSlot, Inventory, MainInventory,
     OffhandSlot, PlayerSession, PlayerUi, Position, ScreenKind,
 };
-use crate::entity::mob::components::storage::InventoryScreen;
 use crate::entity::mob::mounts;
 use crate::item::{ItemStack, user_data};
 use crate::registry::ItemRegistry;
@@ -727,7 +726,7 @@ pub(crate) fn close_block_window(world: &mut World, player: Entity) {
         ScreenKind::Workbench => WireContainerType::Workbench.byte(),
         ScreenKind::Block(block) => block.kind.wire_type() as u8,
         ScreenKind::Station(station) => station.kind.window().container_type as u8,
-        ScreenKind::Mount(_) => InventoryScreen::Horse.wire_type() as u8,
+        ScreenKind::Mount(mount) => mount.screen.wire_type() as u8,
     };
     let Some(container_id) = windows.close() else {
         return;

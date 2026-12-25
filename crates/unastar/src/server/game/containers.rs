@@ -2,6 +2,7 @@
 //! trapped chests, barrels, ender chests, furnaces, blast furnaces, smokers
 //! and hoppers; brewing stands ([`brewing`]), shulker boxes ([`shulker`]),
 //! copper chests ([`copper`]), dispensers and droppers ([`dispenser`]).
+//! Hoppers also work with minecarts and boats that carry one ([`actors`]).
 //!
 //! The chunk's block actor NBT stays the source of truth for persistence and
 //! chunk sends: every committed change re-encodes the actor
@@ -53,12 +54,13 @@ use tracing::warn;
 
 use crate::block_entity::{BlockContainer, ContainerKind, Pair, burn_ticks, is_shulker_box};
 use crate::entity::components::{
-    BlockScreen, ContainerWindows, DroppedItem, EnderChestInventory, Experience, Inventory,
-    ItemEntityStack, PlayerSession, Position, RuntimeEntityId, ScreenKind,
+    BlockScreen, ContainerWindows, EnderChestInventory, Experience, Inventory, ItemEntityStack,
+    PlayerSession, RuntimeEntityId, ScreenKind,
 };
 use crate::entity::item_drop::EntityRandom;
 use crate::item::ItemStack;
 use crate::registry::block::StateValue;
+use crate::registry::collision::Aabb;
 use crate::world::block_entity::BlockEntity;
 use crate::world::ecs::{
     ChunkData, ChunkManager, ChunkStateFlags, ChunkViewers, world_to_chunk_coords,
@@ -67,11 +69,13 @@ use crate::world::ecs::{
 
 use super::types::{BlockRegistryResource, ItemRegistryResource, RecipeRegistryResource};
 
+mod actors;
 mod brewing;
 mod copper;
 mod dispenser;
 mod shulker;
 
+pub(crate) use actors::carried_signal;
 pub(super) use brewing::{is_bottle, is_fuel};
 pub(super) use dispenser::triggered;
 pub(super) use shulker::dyed;
@@ -98,6 +102,8 @@ pub struct BlockContainers {
     reaged: Vec<IVec3>,
     /// Dispensers and droppers to fire, by tick.
     firing: BTreeMap<u64, BTreeSet<[i32; 3]>>,
+    /// The actors and items hoppers reach.
+    nearby: actors::Nearby,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -148,13 +154,19 @@ fn state_value(world: &World, pos: IVec3, property: &str) -> Option<StateValue> 
 pub(crate) fn comparator_signal(world: &mut World, pos: IVec3) -> Option<u8> {
     load(world, pos)?;
     let container = world.resource::<BlockContainers>().live.get(&pos)?;
-    Some(crate::server::game::redstone::container_reading(
-        container.items.size(),
-        (0..container.items.size())
-            .filter_map(|slot| container.items.item(slot))
+    Some(reading(&container.items))
+}
+
+/// What a comparator reads from a container that holds `slots`.
+fn reading(slots: &Inventory) -> u8 {
+    crate::server::game::redstone::container_reading(
+        slots.size(),
+        slots
+            .slots()
+            .iter()
             .filter(|stack| !stack.is_empty())
             .map(|stack| (u32::from(stack.count), u32::from(stack.max_stack_size()))),
-    ))
+    )
 }
 
 /// Decode (or create) the actor at `pos` into the cache. `None` when the
@@ -1267,8 +1279,8 @@ pub fn register_chunk_tickers(
     }
 }
 
-/// Exclusive per-tick system: furnaces, hoppers, brewing stands, dispensers,
-/// copper chest halves, viewer upkeep.
+/// Exclusive per-tick system: furnaces, hoppers (those of minecarts too),
+/// brewing stands, dispensers, copper chest halves, viewer upkeep.
 pub fn tick_block_containers(world: &mut World) {
     let tick = {
         let mut containers = world.resource_mut::<BlockContainers>();
@@ -1296,6 +1308,7 @@ pub fn tick_block_containers(world: &mut World) {
             }
         }
     }
+    actors::tick_item_hoppers(world);
     upkeep_viewers(world, tick);
     if tick.is_multiple_of(200) {
         evict_unloaded(world);
@@ -1640,7 +1653,7 @@ fn hopper_push(world: &mut World, pos: IVec3) -> bool {
     let Some((target_kind, mut target_slots)) =
         load(world, target).and_then(|_| view(world, target))
     else {
-        return false;
+        return push_into_actor(world, pos, target);
     };
     let Some(mut hopper) = container(world, pos).map(|c| c.items.clone()) else {
         return false;
@@ -1668,52 +1681,91 @@ fn hopper_push(world: &mut World, pos: IVec3) -> bool {
     false
 }
 
+/// Push one item of the hopper at `pos` into the actor with a container in
+/// the block `target`.
+fn push_into_actor(world: &mut World, pos: IVec3, target: IVec3) -> bool {
+    let Some(mut hopper) = container(world, pos).map(|c| c.items.clone()) else {
+        return false;
+    };
+    for slot in 0..hopper.size() {
+        let stack = hopper.item(slot).unwrap().clone();
+        if stack.is_empty() {
+            continue;
+        }
+        match actors::insert(world, target, &stack) {
+            None => return false,
+            Some(false) => {}
+            Some(true) => {
+                let _ = hopper.set_item(slot, stack.grow(-1));
+                if let Some(mut live) = container_mut(world, pos) {
+                    live.items = hopper;
+                }
+                return true;
+            }
+        }
+    }
+    false
+}
+
 fn hopper_pull(world: &mut World, pos: IVec3) -> bool {
     let above = pos + IVec3::Y;
     let Some(mut hopper) = container(world, pos).map(|c| c.items.clone()) else {
         return false;
     };
-    let size = hopper.size();
-    if let Some((source_kind, mut source)) = load(world, above).and_then(|_| view(world, above)) {
-        for slot in extract_slots(source_kind, &source) {
-            let stack = source.item(slot).unwrap().clone();
-            if stack.is_empty() || !insert_one(&mut hopper, 0..size, &stack) {
-                continue;
-            }
-            let _ = source.set_item(slot, stack.grow(-1));
-            if source_kind.smelter().is_some() && slot == 2 {
-                let reward = (xp_multiplier(&stack) * 100.0) as i32;
-                if let Some(mut furnace) = container_mut(world, above) {
-                    furnace.furnace.stored_xp += reward;
-                }
-            }
-            if let Some(mut live) = container_mut(world, pos) {
-                live.items = hopper;
-            }
-            store_view(world, above, &source);
-            refresh_viewers(world, above, None);
-            return true;
-        }
-        return false;
+    // The block space above the hopper, where items rest on it.
+    let area = Aabb {
+        min: pos.as_dvec3() + DVec3::new(0.0, 0.5, 0.0),
+        max: pos.as_dvec3() + DVec3::new(1.0, 2.0, 1.0),
+    };
+    let pulled = pull_from_container(world, above, &mut hopper, None)
+        .unwrap_or_else(|| pull_items(world, area, &mut hopper));
+    if pulled && let Some(mut live) = container_mut(world, pos) {
+        live.items = hopper;
     }
-    pull_item_entities(world, pos, hopper)
+    pulled
 }
 
-/// Collect dropped items resting in the block space above the hopper.
-fn pull_item_entities(world: &mut World, pos: IVec3, mut hopper: Inventory) -> bool {
-    let min = pos.as_dvec3() + DVec3::new(0.0, 0.5, 0.0);
-    let max = pos.as_dvec3() + DVec3::new(1.0, 2.0, 1.0);
-    let mut query =
-        world.query_filtered::<(Entity, &Position, &ItemEntityStack), With<DroppedItem>>();
-    let candidates: Vec<(Entity, ItemStack)> = query
-        .iter(world)
-        .filter(|(_, position, stack)| {
-            !stack.0.is_empty() && position.0.cmpge(min).all() && position.0.cmplt(max).all()
-        })
-        .map(|(entity, _, stack)| (entity, stack.0.clone()))
-        .collect();
+/// Move one item that fits from the container block at `above`, or the actor
+/// with a container there, into `hopper`, which is the actor `itself`'s:
+/// `None` when there is no container, else whether an item moved.
+fn pull_from_container(
+    world: &mut World,
+    above: IVec3,
+    hopper: &mut Inventory,
+    itself: Option<Entity>,
+) -> Option<bool> {
+    let Some((source_kind, mut source)) = load(world, above).and_then(|_| view(world, above))
+    else {
+        return actors::extract(world, above, hopper, itself);
+    };
+    let size = hopper.size();
+    for slot in extract_slots(source_kind, &source) {
+        let stack = source.item(slot).unwrap().clone();
+        if stack.is_empty() || !insert_one(hopper, 0..size, &stack) {
+            continue;
+        }
+        let _ = source.set_item(slot, stack.grow(-1));
+        if source_kind.smelter().is_some() && slot == 2 {
+            let reward = (xp_multiplier(&stack) * 100.0) as i32;
+            if let Some(mut furnace) = container_mut(world, above) {
+                furnace.furnace.stored_xp += reward;
+            }
+        }
+        store_view(world, above, &source);
+        refresh_viewers(world, above, None);
+        return Some(true);
+    }
+    Some(false)
+}
+
+/// Collect the dropped items in `area` into `hopper`. Returns whether it got
+/// any.
+fn pull_items(world: &mut World, area: Aabb, hopper: &mut Inventory) -> bool {
     let mut changed = false;
-    for (entity, stack) in candidates {
+    for entity in actors::items_in(world, area) {
+        let Some(stack) = actors::lying(world, entity) else {
+            continue;
+        };
         let (added, leftover) = hopper.add_item(stack);
         if added == 0 {
             continue;
@@ -1724,9 +1776,6 @@ fn pull_item_entities(world: &mut World, pos: IVec3, mut hopper: Inventory) -> b
         } else if let Some(mut item) = world.get_mut::<ItemEntityStack>(entity) {
             item.0 = leftover;
         }
-    }
-    if changed && let Some(mut live) = container_mut(world, pos) {
-        live.items = hopper;
     }
     changed
 }

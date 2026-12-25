@@ -268,10 +268,16 @@ fn pop(world: &mut World, shot: &Shot, stack: &ItemStack) {
     play_level_sound(world, None, shot.at, CLICK, data);
 }
 
-/// A dropper's item into the container in front: `None` without one, else
-/// whether it took one item, as a hopper would put it there.
+/// A dropper's item into the container in front, a block's or an actor's:
+/// `None` without one, else whether it took one item, as a hopper would put
+/// it there.
 fn feed(world: &mut World, shot: &Shot, stack: &ItemStack) -> Option<bool> {
-    let kind = load(world, shot.front).filter(|kind| *kind != ContainerKind::EnderChest)?;
+    let Some(kind) = load(world, shot.front) else {
+        return super::actors::insert(world, shot.front, stack);
+    };
+    if kind == ContainerKind::EnderChest {
+        return None;
+    }
     let (_, mut slots) = view(world, shot.front)?;
     let from_above = shot.step == IVec3::NEG_Y;
     let took = insert_range(world, kind, slots.size(), stack, from_above)

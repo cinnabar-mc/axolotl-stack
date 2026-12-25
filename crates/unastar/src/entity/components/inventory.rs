@@ -499,14 +499,16 @@ pub enum ScreenKind {
     Block(BlockScreen),
     /// A station's window (anvil, grindstone, enchanting table, ...).
     Station(StationScreen),
-    /// A mount's saddle, armour and chest (`mob::mounts::screen`).
+    /// What an actor carries: a mount's saddle, armour and chest, or the
+    /// chest of a minecart or boat (`mob::mounts::screen`).
     Mount(MountScreen),
 }
 
-/// The mount a window shows and how many slots it has.
+/// The actor a window shows, as which screen, and how many slots it has.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MountScreen {
     pub mount: Entity,
+    pub screen: crate::entity::mob::components::storage::InventoryScreen,
     pub slots: u8,
 }
 

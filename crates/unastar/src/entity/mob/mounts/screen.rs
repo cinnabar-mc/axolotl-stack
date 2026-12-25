@@ -1,4 +1,5 @@
-//! The window a player sees a mount's slots in.
+//! The window a player sees an actor's slots in: a mount's, or those of a
+//! minecart or boat with a chest.
 //!
 //! The player that rides a tame mount opens it with the inventory key
 //! (`Interact` open-inventory), one standing next to the mount by using it
@@ -7,6 +8,11 @@
 //! every slot of the mount. That, the slot numbers below and the answer to a
 //! misplaced item are those of a public capture of BDS 1.26.51
 //! (JSPrismarine's `ride-horse` and `chest-donkey` exchanges).
+//!
+//! A plain container ([`InventoryScreen::is_plain`]) opens in the same ways
+//! and by any use that does not get the player on, with a `ContainerOpen`
+//! that names the actor. Provisional: BDS's packets for these are not
+//! captured.
 //!
 //! Item stack requests work on a copy of the slots that is written back at
 //! once ([`commit`]), one request after the other, so two players with the
@@ -18,15 +24,17 @@
 use std::collections::BTreeMap;
 
 use bevy_ecs::prelude::*;
+use glam::IVec3;
 use jolyne::valentine::actor_flags;
 use jolyne::valentine::bedrock::codec::Nbt;
-use jolyne::valentine::types::ActorUniqueId;
-use jolyne::valentine::{McpePacket, UpdateEquipPacket};
+use jolyne::valentine::types::{ActorUniqueId, BlockPos};
+use jolyne::valentine::{ContainerOpenPacket, McpePacket, UpdateEquipPacket};
 use unastar_packs::nbt::{Tag, encode_network_fields};
 
 use super::storage;
 use crate::entity::components::{
-    ContainerWindows, GameMode, Inventory, MountScreen, PlayerSession, PlayerState, ScreenKind,
+    ContainerWindows, GameMode, Inventory, MountScreen, PlayerSession, PlayerState, Position,
+    ScreenKind,
 };
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::mob::ai::wire_actor_id;
@@ -45,12 +53,20 @@ use crate::server::game::{close_block_window, send_window};
 /// The `Aux` the equipment slots' items are named with: any data value.
 const ANY_AUX: i16 = i16::MAX;
 
+/// The screen `mount` opens as, if it has one.
+fn screen_of(world: &World, mount: Entity) -> Option<InventoryScreen> {
+    world
+        .get::<InventoryConfig>(mount)
+        .map(|config| config.screen)
+        .filter(|screen| *screen != InventoryScreen::None)
+}
+
 /// Whether `player` may look into `mount` now: the mount has a screen, and
 /// the player rides it or reaches it.
 pub fn may_use(world: &World, player: Entity, mount: Entity) -> bool {
     let Some(config) = world
         .get::<InventoryConfig>(mount)
-        .filter(|config| config.screen == InventoryScreen::Horse)
+        .filter(|config| config.screen != InventoryScreen::None)
     else {
         return false;
     };
@@ -74,6 +90,18 @@ pub fn open_sneaking(world: &mut World, player: Entity, mount: Entity) -> bool {
         && open(world, player, mount)
 }
 
+/// Whether a use of `mount` by `player` that does not get it on, because
+/// there are no seats or no free one, opens a container: a plain one, not a
+/// mount's screen.
+pub fn opens_unridden(world: &World, player: Entity, mount: Entity) -> bool {
+    screen_of(world, mount).is_some_and(InventoryScreen::is_plain) && may_use(world, player, mount)
+}
+
+/// `player` used `mount` and did not get on it: see [`opens_unridden`].
+pub fn open_unridden(world: &mut World, player: Entity, mount: Entity) -> bool {
+    opens_unridden(world, player, mount) && open(world, player, mount)
+}
+
 /// Open `mount`'s screen for `player`. A second window over an open one
 /// crashes the client, so nothing happens then; the request still counts as
 /// answered.
@@ -81,15 +109,15 @@ fn open(world: &mut World, player: Entity, mount: Entity) -> bool {
     if !may_use(world, player, mount) {
         return false;
     }
-    let Some(slots) = contents(world, mount) else {
+    let (Some(kind), Some(slots)) = (screen_of(world, mount), contents(world, mount)) else {
         return false;
     };
     let screen = MountScreen {
         mount,
+        screen: kind,
         slots: slots.size() as u8,
     };
-    let mount_id = wire_actor_id(world, mount);
-    let data = equip_data(world.get::<EquippableConfig>(mount));
+    let opening = opening(world, mount, kind);
     let Some(mut windows) = world.get_mut::<ContainerWindows>(player) else {
         return false;
     };
@@ -98,18 +126,49 @@ fn open(world: &mut World, player: Entity, mount: Entity) -> bool {
     }
     let window = windows.open(ScreenKind::Mount(screen));
     if let Some(session) = world.get::<PlayerSession>(player) {
-        let _ = session.send(McpePacket::from(UpdateEquipPacket {
-            container_id: window,
-            type_: InventoryScreen::Horse.wire_type() as u8,
-            size: 0,
-            entity_unique_id: ActorUniqueId {
-                actor_unique_id: mount_id,
-            },
-            data: Nbt(data),
-        }));
+        let _ = session.send(opening(window));
         send_window(window, &slots, session, block_network_ids(world));
     }
     true
+}
+
+/// The packet that opens `mount`'s screen, by the window it opens as.
+fn opening(
+    world: &World,
+    mount: Entity,
+    screen: InventoryScreen,
+) -> impl FnOnce(u8) -> McpePacket + use<> {
+    let container_type = screen.wire_type() as u8;
+    let mount_id = ActorUniqueId {
+        actor_unique_id: wire_actor_id(world, mount),
+    };
+    let data = equip_data(world.get::<EquippableConfig>(mount));
+    // Provisional: the block the actor is in.
+    let at = world
+        .get::<Position>(mount)
+        .map_or(IVec3::ZERO, |position| position.0.floor().as_ivec3());
+    move |container_id| {
+        if screen.is_plain() {
+            McpePacket::from(ContainerOpenPacket {
+                container_id,
+                container_type,
+                position: BlockPos {
+                    x: at.x,
+                    y: at.y,
+                    z: at.z,
+                },
+                target_actor_id: mount_id,
+            })
+        } else {
+            McpePacket::from(UpdateEquipPacket {
+                container_id,
+                type_: container_type,
+                size: 0,
+                entity_unique_id: mount_id,
+                data: Nbt(data),
+            })
+        }
+    }
 }
 
 /// What the client is told about the equipment slots, as one network NBT
@@ -169,7 +228,8 @@ pub fn window_slots(world: &World, player: Entity, screen: MountScreen) -> Optio
 #[derive(Debug, Clone)]
 pub struct MountSlots {
     equipment: Option<EquippableConfig>,
-    /// The mount carries a chest: its other slots take anything.
+    /// The mount carries a chest, or is a plain container: its other slots
+    /// take anything.
     chested: bool,
 }
 
@@ -183,9 +243,10 @@ impl MountSlots {
     pub fn of(world: &World, mount: Entity) -> Self {
         Self {
             equipment: world.get::<EquippableConfig>(mount).cloned(),
-            chested: world
-                .get::<ActorFlags>(mount)
-                .is_some_and(|flags| flags.get(actor_flags::CHESTED).unwrap_or(false)),
+            chested: screen_of(world, mount).is_some_and(InventoryScreen::is_plain)
+                || world
+                    .get::<ActorFlags>(mount)
+                    .is_some_and(|flags| flags.get(actor_flags::CHESTED).unwrap_or(false)),
         }
     }
 
@@ -207,8 +268,21 @@ impl MountSlots {
 
 /// Write what a request of `player` did back into the mount.
 pub fn commit(world: &mut World, player: Entity, screen: MountScreen, after: &Inventory) {
-    storage::change(world, screen.mount, Some(player), |inventory| {
-        for (slot, stack) in after.slots().iter().enumerate() {
+    store(world, screen.mount, Some(player), after);
+}
+
+/// Every slot of `actor`, if it is a plain container.
+pub fn container_slots(world: &World, actor: Entity) -> Option<Inventory> {
+    let open = world.get::<Dead>(actor).is_none()
+        && screen_of(world, actor).is_some_and(InventoryScreen::is_plain);
+    open.then(|| contents(world, actor)).flatten()
+}
+
+/// Make `slots` what `actor` carries. `by` is a player whose own client
+/// already shows it.
+pub fn store(world: &mut World, actor: Entity, by: Option<Entity>, slots: &Inventory) {
+    storage::change(world, actor, by, |inventory| {
+        for (slot, stack) in slots.slots().iter().enumerate() {
             inventory.set(slot, stack.clone());
         }
     });
