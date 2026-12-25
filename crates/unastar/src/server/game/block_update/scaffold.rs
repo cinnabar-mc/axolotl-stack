@@ -34,9 +34,14 @@ use crate::server::game::block_use::schedule;
 use crate::server::game::blocks::{pop_block, write_block};
 use crate::server::game::falling;
 
-/// Ticks from a change to the check: `support.json` finds a block unchecked one
-/// tick after it was set, and gone two ticks after the stone under it.
+/// Ticks from setting a block to its check: `support.json` finds it unchecked one tick
+/// after it was set.
 pub(crate) const CHECK_TICKS: u64 = 2;
+
+/// Ticks from a change beside it to the check: a column comes down a block a tick, the
+/// first in the tick after its ground went (`technical/event_queue.json`, `kind
+/// scaffolding`).
+const WOKEN_TICKS: u64 = 1;
 
 /// The stability of scaffolding nothing holds.
 pub(crate) const UNHELD: i32 = 7;
@@ -145,7 +150,7 @@ pub(crate) fn changed(world: &mut World, pos: IVec3) {
 fn wake(world: &mut World, pos: IVec3) {
     for offset in NEIGHBOURS {
         if is_scaffold(&*world, pos + offset) {
-            schedule(world, pos + offset, CHECK_TICKS);
+            schedule(world, pos + offset, WOKEN_TICKS);
         }
     }
 }

@@ -1354,7 +1354,7 @@ impl Arena {
         for entity in left {
             world.despawn(entity);
         }
-        world.remove_resource::<super::scheduled::ScheduledBlocks>();
+        world.insert_resource(super::chunk_work::events::BlockEvents::default());
         self.0.clear();
     }
 

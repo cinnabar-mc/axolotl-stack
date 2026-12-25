@@ -9,14 +9,19 @@
 //!   `tickList` a list of `blockState` (as in a palette), `time` (long), `x`, `y`, `z`
 //!   (int). A wait ends when the clock reaches `time`, so what counts is the
 //!   difference; one that is overdue has a `time` before the clock.
-//! - The list is a heap: no entry is due before the one at half its index. One sorted by
-//!   time is one too.
+//! - The list is the array of a heap: no entry is due before the one at half its index.
+//!   Which of two that end in one tick comes first follows from their places, so the order
+//!   is kept as it is.
 //! - A block may be there more than once, and with a state it no longer has.
 //! - 0x33 had liquids, gravel, portals, magma and bubble columns; 0x3a fire, soul sand
 //!   and magma beside water, and kelp, weeping and twisting vines with waits of up to
 //!   45,674 ticks.
+//! - BDS writes all of them: 20,082 in 2 MB for one chunk
+//!   (`docs/research/block-event-queue.md`). We write [`MAX_TICKS`] there, and what waits
+//!   beyond that into a record of ours beside it ([`Rest`]), a few bytes each.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use glam::IVec3;
 use zuri_nbt::NBTTag;
@@ -24,9 +29,10 @@ use zuri_nbt::NBTTag;
 use super::persistent::{read_palette_entry, write_palette_entry};
 use crate::item::nbt::DiskNbt;
 
-/// The most waits read from or written to one record (a safety limit; the longest of
-/// BDS had 11,597).
-pub const MAX_TICKS: usize = 1 << 14;
+/// The most waits read from or written to one record of BDS (a safety limit).
+pub const MAX_TICKS: usize = 1 << 15;
+/// The longest record of ours that is read (a safety limit).
+const MAX_REST: usize = 32 << 20;
 
 /// One wait of a block.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -45,11 +51,71 @@ pub struct PendingTicks {
     pub queued: Vec<PendingTick>,
     /// Record 0x3a.
     pub random: Vec<PendingTick>,
+    /// What the two have no room for.
+    pub rest: Option<Rest>,
+}
+
+/// The waits beyond [`MAX_TICKS`], in a form of the server's own
+/// (`server::game::chunk_work`). It is made when the chunk is written, not in the tick
+/// that saves it.
+#[derive(Clone)]
+pub enum Rest {
+    Stored(Arc<[u8]>),
+    ToStore(Arc<dyn Fn() -> Vec<u8> + Send + Sync>),
+}
+
+impl Rest {
+    pub fn bytes(&self) -> Arc<[u8]> {
+        match self {
+            Self::Stored(bytes) => bytes.clone(),
+            Self::ToStore(make) => make().into(),
+        }
+    }
+}
+
+impl std::fmt::Debug for Rest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Rest")
+    }
+}
+
+impl PartialEq for Rest {
+    fn eq(&self, other: &Self) -> bool {
+        self.bytes() == other.bytes()
+    }
+}
+
+impl Eq for Rest {}
+
+/// A number that tells whether the two records of BDS are those our record was written
+/// beside (FNV-1a).
+fn mark(records: [&[u8]; 2]) -> [u8; 8] {
+    let bytes = records.into_iter().flat_map(|record| {
+        let length = (record.len() as u64).to_le_bytes();
+        length.into_iter().chain(record.iter().copied())
+    });
+    bytes
+        .fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+            (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+        })
+        .to_le_bytes()
+}
+
+/// The record of ours that goes with `records`, those of BDS.
+pub fn encode_rest(rest: &Rest, records: [&[u8]; 2]) -> Vec<u8> {
+    [&mark(records)[..], &rest.bytes()].concat()
+}
+
+/// What our record beside `records` says. `None` when BDS wrote those since: it knows
+/// nothing of ours, and what waited there is over.
+pub fn decode_rest(record: &[u8], records: [&[u8]; 2]) -> Option<Rest> {
+    let (before, rest) = record.split_at_checked(8)?;
+    (before == mark(records) && rest.len() <= MAX_REST).then(|| Rest::Stored(rest.into()))
 }
 
 impl PendingTicks {
     pub fn is_empty(&self) -> bool {
-        self.queued.is_empty() && self.random.is_empty()
+        self.queued.is_empty() && self.random.is_empty() && self.rest.is_none()
     }
 }
 
@@ -67,7 +133,7 @@ const COMPOUND: u8 = 10;
 /// The root's tag and its empty name.
 const ROOT: usize = 3;
 
-/// The record of `ticks`, `None` when nothing waits. They are to be sorted by time.
+/// The record of `ticks`, `None` when nothing waits. They are to be in the order of a heap.
 pub fn encode(ticks: &[PendingTick]) -> Option<Vec<u8>> {
     if ticks.is_empty() {
         return None;
@@ -98,7 +164,7 @@ pub fn encode(ticks: &[PendingTick]) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// The waits in the record `bytes` of the chunk at `x`, `z`, the soonest first. What is
+/// The waits in the record `bytes` of the chunk at `x`, `z`, in their order. What is
 /// no wait of a block of this chunk that the registry knows is left out: nothing but a
 /// tick is lost with it.
 pub fn decode(bytes: &[u8], (x, z): (i32, i32)) -> Result<Vec<PendingTick>, String> {
@@ -115,7 +181,7 @@ pub fn decode(bytes: &[u8], (x, z): (i32, i32)) -> Result<Vec<PendingTick>, Stri
         return Err("no tickList".into());
     };
     let mut known: HashMap<Vec<u8>, Option<u32>> = HashMap::new();
-    let mut ticks: Vec<PendingTick> = list
+    Ok(list
         .0
         .iter()
         .take(MAX_TICKS)
@@ -152,9 +218,7 @@ pub fn decode(bytes: &[u8], (x, z): (i32, i32)) -> Result<Vec<PendingTick>, Stri
                 ticks: time.0.saturating_sub(now),
             })
         })
-        .collect();
-    ticks.sort_by_key(|tick| tick.ticks);
-    Ok(ticks)
+        .collect())
 }
 
 #[cfg(test)]
@@ -183,7 +247,7 @@ mod tests {
     }
 
     /// Every record that BDS saved is read whole, and written as ours it says the same
-    /// again; one whose chunk never ticked and whose waits are in order byte for byte.
+    /// again; one whose chunk never ticked byte for byte, as the order is kept.
     #[test]
     fn records_of_bds_are_read_and_written() {
         let mut alike = 0;
@@ -192,7 +256,9 @@ mod tests {
             let name = record["world"].as_str().unwrap();
             let ticks = decode(&bds, chunk(&record)).unwrap();
             let expected = record["waits"].as_array().unwrap();
-            let ours: Vec<Value> = ticks
+            let mut sorted = ticks.clone();
+            sorted.sort_by_key(|tick| tick.ticks);
+            let ours: Vec<Value> = sorted
                 .iter()
                 .map(|tick| {
                     let block = BlockRegistry::vanilla().get_by_runtime_id(tick.state);
@@ -203,12 +269,30 @@ mod tests {
             assert_eq!(&ours, expected, "{name}");
             let written = encode(&ticks).unwrap();
             assert_eq!(decode(&written, chunk(&record)).unwrap(), ticks, "{name}");
-            if record["sorted"].as_bool().unwrap() {
+            // A clock of 0 is what we write.
+            if bds
+                .windows(16)
+                .any(|bytes| bytes == b"currentTick\0\0\0\0\x09")
+            {
                 assert_eq!(written, bds, "{name}");
                 alike += 1;
             }
         }
         assert!(alike > 0);
+    }
+
+    /// Our record counts only beside the two it was written with.
+    #[test]
+    fn the_rest_goes_with_its_records() {
+        let rest = Rest::ToStore(Arc::new(|| vec![1, 2, 3]));
+        let record = encode_rest(&rest, [b"ab", b"c"]);
+        let read = decode_rest(&record, [b"ab", b"c"]).unwrap();
+        assert_eq!(read, rest);
+        assert_eq!(&*read.bytes(), [1, 2, 3]);
+        for others in [[&b"abc"[..], b""], [b"a", b"bc"], [b"", b""]] {
+            assert_eq!(decode_rest(&record, others), None);
+        }
+        assert_eq!(decode_rest(&record[..7], [b"ab", b"c"]), None);
     }
 
     /// Nothing waits: no record. What belongs to another chunk or is no wait is left

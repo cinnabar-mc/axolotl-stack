@@ -2195,6 +2195,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a camera's own aim assist counts instead of what /aimassist set until the client leaves it: `interface.camera`
 - a cat for every four beds villagers own, at most 5, every cat in the village counted (Minecraft Wiki); it is tried as often as a golem: `mobs.villages`
 - a chest in the way of the portal or of a tower that comes back drops what it holds, not itself: not measured: `mobs.end_fight`
+- a chunk does its hundred fires after its hundred other waits: `world.chunk_ticking`
 - a chunk that is not loaded gives no light: light that came from it or through it goes when it unloads: `world.lighting`
 - a click with anything in hand ties the led mobs to a fence, unless the player sneaks with an item: `mobs.leads`
 - a client that asks for a map in the hand of another player it sees is sent it: `player.maps`
@@ -2384,6 +2385,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - is_brightness reads block light too: `world.lighting`
 - it takes stacks out of the grid too, and crafts only what is advertised for the crafting table: `crafting.recipe_book`
 - items and other players can be hooked, players only with pvp on; both cost the rod 3 like a mob: `player.fishing`
+- lamps that go out, observers, droppers, crafters and copper bulbs are not late behind a backlog: they keep time in the circuit: `world.chunk_ticking`
 - lava and campfires hurt a player that sends no inputs too: that fire does not is measured: `player.damage_sources`
 - lava climbs up to two blocks to light air beside what it ignites (Java Edition's rule): `world.fire`
 - lava sets a player alight for 15 seconds: `player.damage_sources`
@@ -2552,6 +2554,7 @@ Limits and storage rules of our own server, on purpose. BDS is not asked about t
 - a client that repeats long messages is not heard until they are paid off (512 bytes a relay, 40 relays a second): `interface.chat`
 - a destination that does not load in 400 ticks keeps the player where it is: `world.dimensions`
 - a herd of 100, and 1,000,000 for a weight, a rarity and the seconds of a delay in a spawn rule: `platform.addons`
+- a million waiting blocks are kept one by one, further ones packed, up to 4 MB in a chunk and 64 MB in a dimension; beyond that requests are dropped until there is room: `world.chunk_ticking`
 - a player who left within the last save interval is written with the next save, so a crash before it costs that player everything since the save before, up to 60 s plus the length of the save: ours: `world.persistence`
 - a respawn waits for its point's columns, and one that cannot be read sends the player to the world spawn: `player.death_respawn`
 - a running brew is saved every 100 ticks, so a reload may take it back by up to 5 seconds: `crafting.brewing`

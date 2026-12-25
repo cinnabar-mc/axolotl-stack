@@ -21,7 +21,7 @@ use crate::server::game::blocks::{
     commit_block_event, destroy_block, layer_at, set_block, set_block_by_command, write_block,
 };
 use crate::server::game::capture_replay::{FEET, Replay};
-use crate::server::game::scheduled::ScheduledBlocks;
+use crate::server::game::chunk_work::events::BlockEvents;
 use crate::world::chunk::blocks::{AIR, STONE, WATER};
 use crate::world::ecs::ChunkData;
 use crate::world::rules::{Difficulty, GameRules};
@@ -73,7 +73,7 @@ fn clear(h: &mut Replay, cell: IVec3) {
     for entity in left {
         world.despawn(entity);
     }
-    world.remove_resource::<ScheduledBlocks>();
+    world.insert_resource(BlockEvents::default());
 }
 
 fn ticks(h: &mut Replay, count: u64) {
@@ -750,7 +750,8 @@ fn a_leaf_left_tilted_comes_back_up() {
 }
 
 /// A column a hundred blocks long does not become a hundred actors at once, and
-/// a field of scaffolding without its floor leaves 256 items a tick.
+/// a field of scaffolding without its floor comes down with the hundred checks its
+/// chunks do in a tick, of which a block may ask for several.
 #[test]
 fn long_columns_and_large_scaffolds_come_down_over_several_ticks() {
     let mut h = server();
@@ -783,7 +784,16 @@ fn long_columns_and_large_scaffolds_come_down_over_several_ticks() {
         scaffold::changed(h.world(), at);
     }
     ticks(&mut h, scaffold::CHECK_TICKS);
-    assert_eq!(dropped(&mut h, block), 256);
-    ticks(&mut h, 1);
-    assert_eq!(dropped(&mut h, block), 17 * 17);
+    let mut before = 0;
+    let mut took = 0;
+    while before < 17 * 17 {
+        let now = dropped(&mut h, block);
+        // One chunk has 256 of them, three have the other 33.
+        assert!(now - before <= 100 + 33, "{before} to {now}");
+        assert!(took < 40, "{now} came down");
+        before = now;
+        took += 1;
+        h.tick();
+    }
+    assert!(took > 2, "all at once");
 }

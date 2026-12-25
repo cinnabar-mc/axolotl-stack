@@ -12,6 +12,8 @@ scenario. With `--repeat 2` the group is played on two worlds and what differs i
 `fixture` commits two runs of a group as `crates/unastar-data/data/measured/technical/GROUP.json`:
 `rows` are those both runs share, `only` the rows of the one and of the other.
 
+`KEEP_STOPPED=1` keeps the database of a group with `restart` as its first session left it.
+
 The runner waits until 4 GB can still be committed: the machine is shared.
 """
 
@@ -299,6 +301,9 @@ def play(group: str, timeout: float, overrides: dict | None = None, label: str =
                 part = log.with_name(f'{name}-{stamp}-{session}.log')
                 serve(properties, part, more if session == 1 or more.get('back') else {}, until, timeout, f'{name}@{session}' if more.get('back') else name, stamp)
                 gather(cases, part, f'@{session}')
+                if session == 1 and os.environ.get('KEEP_STOPPED'):
+                    # The world as the stop saved it, for `saved_ticks.py`.
+                    shutil.copytree(world / 'db', out / f'{name}-{stamp}-db')
                 # What a group does to the world while the server is down, and what it reads out of it in the end.
                 if hook := more.get('between' if session == 1 else 'after'):
                     cases[f'world@{session}'] = {'rows': [[0, what, value] for what, value in hook(world).items()]}

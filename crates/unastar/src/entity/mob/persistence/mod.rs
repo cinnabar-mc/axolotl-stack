@@ -505,7 +505,10 @@ pub(crate) fn unsaved_chunks(world: &mut World, waits: &Waits) -> Vec<(Entity, U
                 Unsaved::Actors
             } else if flags.is_dirty() {
                 Unsaved::Untouched
-            } else if stored_waits || !flags.is_untouched() && !waits.of(pos.as_tuple()).is_empty()
+            } else if stored_waits
+                || !flags.is_untouched()
+                    && (!waits.of(pos.as_tuple()).is_empty()
+                        || waits::any_events(world, pos.as_tuple()))
             {
                 Unsaved::Waiting
             } else {
@@ -828,7 +831,8 @@ fn snapshot(
         let untouched = world
             .get::<ChunkStateFlags>(chunk)
             .is_some_and(ChunkStateFlags::is_untouched);
-        let aged = world.get::<StoredWaits>(chunk).is_some() || !untouched && !waiting.is_empty();
+        let waits_here = !waiting.is_empty() || waits::any_events(world, (pos.x, pos.z));
+        let aged = world.get::<StoredWaits>(chunk).is_some() || !untouched && waits_here;
         let unused = world.get::<Unused>(chunk).cloned();
         let column = if dirty || aged || !actors.is_empty() || !stored.is_empty() {
             let terrain = if take_terrain {
@@ -840,6 +844,7 @@ fn snapshot(
                 world.get::<ChunkData>(chunk).map(|data| data.inner.clone())
             };
             terrain.map(|mut chunk| {
+                waits::store_events(world, &mut chunk, (pos.x, pos.z));
                 if !waiting.is_empty() || unused.is_some() {
                     waits::store(&mut chunk, waiting, unused.as_ref());
                 }
@@ -863,7 +868,7 @@ fn snapshot(
             column,
             mobs,
             aged,
-            stores_waits: !waiting.is_empty(),
+            stores_waits: waits_here,
         });
     }
     snapshots
