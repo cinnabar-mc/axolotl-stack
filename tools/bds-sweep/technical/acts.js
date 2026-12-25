@@ -5,13 +5,17 @@ import { aim, options, shifts } from './clicks.js';
 
 export { options };
 export const round = (n) => Math.round(n * 1e3) / 1e3;
-export const spawn = (c, kind, x, z, { still = true, event } = {}) => {
-  let one = c.dimension.spawnEntity(`minecraft:${kind}`, c.at([x, 0, z]), event ? { spawnEvent: event } : undefined);
-  // One in twenty or ten is born small: a scene that did not ask for a young one gets a grown one.
-  for (let i = 0; !event && one.hasComponent('minecraft:is_baby') && i < 40; i++) {
+// One in twenty or ten is born small: a scene that did not ask for a young one gets a grown one.
+export const spawnGrown = (c, kind, at) => {
+  let one = c.dimension.spawnEntity(`minecraft:${kind}`, c.at(at));
+  for (let i = 0; one.hasComponent('minecraft:is_baby') && i < 40; i++) {
     one.remove();
-    one = c.dimension.spawnEntity(`minecraft:${kind}`, c.at([x, 0, z]));
+    one = c.dimension.spawnEntity(`minecraft:${kind}`, c.at(at));
   }
+  return one;
+};
+export const spawn = (c, kind, x, z, { still = true, event } = {}) => {
+  const one = event ? c.dimension.spawnEntity(`minecraft:${kind}`, c.at([x, 0, z]), { spawnEvent: event }) : spawnGrown(c, kind, [x, 0, z]);
   if (still) one.addEffect('slowness', 20000, { amplifier: 255, showParticles: false });
   c.mobs.push([`${kind} ${c.mobs.length}`, one]);
   return one;

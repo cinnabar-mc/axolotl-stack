@@ -243,15 +243,12 @@ pub struct SlimeClass {
     pub jump_per_size: f64,
     /// How many smaller copies it leaves, at least and at most.
     pub children: (u32, u32),
-    /// Its name goes to the copies.
-    pub names_children: bool,
 }
 
 /// What the slime does (BDS 1.26.51).
 const SLIME_CLASS: SlimeClass = SlimeClass {
     jump_per_size: 0.0,
     children: (SPLIT_MIN_CHILDREN, SPLIT_MAX_CHILDREN),
-    names_children: false,
 };
 
 /// Which native natural-spawn check an actor class runs.
@@ -401,7 +398,6 @@ impl NativeTraits {
             // (Minecraft Wiki).
             ActorType::SulfurCube => Some(SlimeClass {
                 children: (2, 2),
-                names_children: true,
                 ..SLIME_CLASS
             }),
             _ => None,

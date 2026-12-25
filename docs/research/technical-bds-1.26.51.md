@@ -295,6 +295,16 @@ Observers, dust and repeaters have one: L1, step 3. What the committed circuit s
 (`measured/redstone/`). The five observers there that pulsed early stood across the border of two chunks, by the sweep's layout: what they
 watched changed in the turn of the chunk before theirs, whose clock was a tick behind.
 
+## TNT that is broken as it gets power
+
+[`technical/tnt_race.json`: a block of redstone set, or a lever turned on, beside TNT by a script, and a client in survival or creative that breaks the TNT at nearly the same time; 392 tries in two sessions]
+
+- TNT lights **3 ticks after the power**, always (56 of 56), from either.
+- Broken before that there is the item (survival, 42 of 42) or nothing (creative, 45 of 45), and it no longer lights.
+- In the tick it lights **one of the two happens, never both and never neither** (survival: 31 items, 95 lit; creative: 29 with nothing left, 94 lit): whoever comes first takes the block, the other finds none.
+
+Not tried: a lever pulled by a player, whose packet comes in between the two.
+
 ## R5. Hoppers
 
 All from [`hoppers`], every tick read.
@@ -336,6 +346,20 @@ villagers walk, find beds and sleep, but take no job.
 | the clock reaches 24000 | health 20 at once; box 0.6 by 1.9, flag 76 off; it stands 0.5 up beside the pillow, and drops to the floor in four ticks |
 
 The bed's `occupied_bit` never changes, and no bed position is sent.
+
+**What a village thinks of a player** [`village_standings`: seven players, each with a villager or child of its own in a cell; read from the `PLAYERS` record of the saved village; two sessions, the same]:
+
+- A blow at a grown villager costs 1, at a child 3; a deadly blow costs 2, **at a child too**, and does not count as a blow besides (two blows and a deadly one: -4). It stops at **-30** (14 blows at a child).
+- It **does not fade**: the same after 40 and after 280 seconds.
+- A golem that was summoned is no member of the village: hitting and killing it costs nothing, and it goes for nobody, not even at -30.
+
+**Its bounds** [`village_bounds`: read from the `INFO` record; two sessions, the same]: 65 blocks from west to east and north to south and 25 high around the head of its first bed. **A bed joins up to 64 blocks outside the bounds**: 65, 80 and 96
+blocks from the only bed joined, and the bounds grew by just enough to hold the new bed (32 west of the first one, 96 east), with no margin beyond it. At 98 and 110 the bed began a village of its own, 65 wide around itself. **At 97 it did
+neither, both times**: one village, and the second bed and its villager in none. A first village of two beds changes nothing at 64 and 65.
+
+**Children** [`village_children`: two villagers with 12 loaves each in a pen and a village of their own, 5,000 ticks; two sessions]: none with 2 beds, one with 3, two with 4, none without bread. A child costs each parent 3 loaves, and is
+born with nothing. The first came 330 to 940 ticks after the bread. **There is no long rest**: the second came 330 and about 400 ticks after the first, hardly longer than one courting takes. In an earlier session whose four pens BDS had made into two
+villages a couple with 2 beds of its own had a child too: free beds count for the whole village.
 
 **The trade screen** [`trading`: a fletcher and one customer, twice; `screens` holds every `UpdateTrade` whole, `answers` every
 answer to a request]:
@@ -530,6 +554,48 @@ the same, minecarts, pigs and armor stands stand where they were asked to.
 
 `/kill` leaves the item of every minecart (chest minecarts too) and nothing of a boat or an armor stand.
 
+## The structures saved with a chunk (tag 119)
+
+What the record is and how it is laid out: `dimensions-bds-1.26.51.md`. Whether BDS goes by it was asked by changing it while the server was down [`structure_record`; `mobs/structure_record.json`: two creative
+players in the Nether of seed 12345, one on a plain floor of nether brick 1,200 blocks from any known fortress, one in a real fortress; every mob taken away as it came. The control, the seed and
+the quarters runs back each other up; the records that keep BDS out were played twice].
+
+- **BDS spawns by the record.** The floor without one had 2,200 mobs in 2,400 ticks and not one blaze or wither skeleton; with a fortress's record written onto its chunks 298, and in 6,000 ticks 795.
+- **It goes by the pieces.** Where the record had only the box around the structure nothing of a fortress came (0 against 188 in the same run), and what came stood in the middle column of the piece. The floor may be anything: netherrack 99,
+  nether brick 89. The nearest was 25 blocks away, herds of 2 or 3.
+- **A record that is missing is worked out again from the seed.** Nine deleted records of the real fortress were there again after the next session, with the same bytes. Under another seed (`level.dat`) none of them came
+  back, and those that had been left alone stayed.
+- **So BDS adds fortresses of its own seed to chunks somebody else made**: 6 of 53 saved chunks, 5 of 14 in another place, had one after a session under a seed that puts a fortress there, and its mobs came.
+  Blocks are not touched.
+- **What keeps it from doing that**, in chunks where the other seed has a fortress:
+
+| Given to a saved chunk | After one session | After two |
+|---|---|---|
+| nothing (14 chunks) | 5 and 5 have a fortress | the same |
+| a record that names nothing: version 1, four counts of 0 (13; 53 in another run) | none has one, but 11 and 10 of 13 and 46 of 53 records are deleted | 4 and 4 have a fortress |
+| a name and no box (14) | none has one, 11 and 12 records are deleted | 3 and 4 have a fortress |
+| **a name with one box that is inside out** (11) | all 11 as given, twice | all 11 as given, twice |
+
+  The last one, for any chunk: `0100000001000000 00000000 1200 "minecraft:fortress" 01000000 00000000 010000000100000001000000 000000000000000000000000 00000000 01000000 00000000000000000000000001000000`. BDS has records with such
+  boxes of its own.
+- **In the Overworld** [`structure_seeds.json`: chunks of one seed where another seed has a structure, played two sessions under that one, all of it twice] BDS added its own **trial chambers** (6 of 25 chunks without a record, 8 of the same 25 when played again: it is not the seed alone; 4 of 25 for a
+  fortress in both runs) and none in the 24 with the box inside out. It added nothing for a monument, an outpost, trail ruins, a swamp hut and three abandoned camps, at one place each and 14 to 25 chunks without a record: why not is
+  not known (the biome of the chunk as it is saved may count).
+- **Which kinds have one** [`structure_records.json`: raw records of each, seed 12345; for every kind without one the blocks that show it stands in the saved chunks]:
+
+| Kind | List | Its boxes |
+|---|---|---|
+| `minecraft:fortress` | built in code, kind 0 | the whole and every piece, cut to the chunk |
+| `minecraft:monument` | code, kind 0 | the whole and one piece of the same size, 58 x 58, y 39 to 61 |
+| `minecraft:swamp_hut` | code, kind **-3** | the whole and one piece of the same size (7 x 7 x 9) |
+| `minecraft:pillager_outpost` | code, kind **-3** | the whole, y 63 to 319, and the pieces |
+| `minecraft:desert_pyramid`, `minecraft:jungle_pyramid`, `minecraft:igloo` | code, kind 0 | the whole and one piece of the same size, but the piece where it was built and the whole still at y 64: a jungle pyramid's at 73 to 82 and 64 to 73 |
+| `minecraft:trail_ruins`, `minecraft:trial_chambers`, the abandoned camps | of the packs | the whole and the pieces |
+| **none**: village, mansion, mineshaft, stronghold, ancient city, shipwreck, ocean ruins, buried treasure, ruined portal, bastion remnant, end city | | |
+
+  `/locate` knows the hut, both pyramids and the igloo only as `temple`.
+- When BDS saves a record it did not change, the boxes and the parts come in the reverse order, every time (23 of 23). Compare what a record says, not its bytes.
+
 ## Raids, ravagers and bells (for #204 and #214)
 
 ### The ravager's blow, a shield, the stun and the roar
@@ -627,6 +693,14 @@ Ours: the same in waves, times, places, bell, bar and villagers (`mob/raid/`).
   left.
 
 Ours: the same, but for what makes raiders join, where ours follows the recorded looks (`mob/raid/mod.rs`).
+
+### Who sees the bar, and who is a hero
+
+[`raid_watchers`, `raid_heroes`: five players at a raid of a village whose beds are 11 blocks west of its bell, two sessions each]
+
+- **The bar is sent again every 20 ticks**, whole, as a `BossEvent` that adds it, to every player in reach, and never taken away. **The reach is a box around the village's middle**: 64 blocks to each side (52 east of the bell and 74 west still get it, 56 and 76
+  do not; 52 east and 52 south at once do) and 42 upwards, not 43. A player 100 blocks away never got it, though it killed a raider.
+- **A hero is who killed a raider**, one is enough and it may be 100 blocks away: Hero of the Village I came to the one with the omen, who killed most, and to the far one. Who only hit raiders, or stood beside, got nothing.
 
 ### A bell without a raid
 

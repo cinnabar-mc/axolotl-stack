@@ -145,3 +145,40 @@ Fixture: `crates/unastar-data/data/measured/mobs/census.json` (`technical.py run
 
 Ours: the camels, the frog and the goat are spared by the `damage_modifier` of their `minecraft:damage_sensor` (-4, -5 and -10), the seven horses and llamas by a rule of
 their class (`mob/native.rs`). The fox falls like the others; its five safe blocks of the Minecraft Wiki are not BDS's.
+
+## M2, second part. Saved records, what spawns draw, how often a viewer hears of a mob
+
+`technical.py run records cadence --repeat 2` and `MANY=drawn TIMES=250 ... run records --label records_many --repeat 2`, then `census_tables.py cadence | records | drawn`.
+Tests: `crates/unastar/src/entity/mob/tests/measured_records.rs`.
+
+- **Cadence** (`mobs/cadence.json`): 107 kinds at 20 to 80 blocks, summonable or not. Each follows `floor(min(d, D) / D x M)` with the numbers of its own definition, without exception.
+- **Records** (`mobs/records.json`): 242 actors, tag by tag with NBT types. The groups in `definitions` explain every attribute but these: the warden's follow range is saved as 2048, the greatest
+  there is; a mob without `minecraft:movement` has 0.7; of a range of attack damage the least is saved.
+- **Names we had guessed** are right for homes (`HomePos`, a list of floats, and `HomeDimensionId`), chests (`ChestItems`, `InventoryVersion`), genes, tempers and NPCs. A rider's seat is `linkID`; ours was
+  `LinkID` and refused the record of every ridden mob of a BDS world (mended). `TimeStamp` is the world tick a timer runs out in.
+- **`/summon` makes a mob persistent**, named or not; a script's spawn does not (mended).
+- **Draws** (`mobs/draws.json`): 500 spawns of each of 60 kinds. A drawn health is a real number that is rounded: 15 and 30 come half as often as 16 to 29 (177 of 2,500 for five kinds; mended).
+- What a body wears besides the four armour slots (horse, wolf and nautilus armour, a llama's carpet) is the fifth entry of `Armor`.
+
+## M4. Names, leads and hands on a mob
+
+`technical.py run reach leads hands conversions leftovers kept pounce wither_build touch ... --repeat 2` (`PART=names | leads | ties | eggs | breaks | pairs | lambs run touch`), then
+`census_tables.py touches | hands`. Fixtures: `mobs/touches.json`, `mobs/hands.json`. Tests: `crates/unastar/src/entity/mob/tests/measured_hands.rs`, `server/game/wither/tests.rs`.
+
+- **Reach** is one rule for clicks and blows: from the eye to the actor's feet, 6.7 blocks in survival and 12 in creative, on a rabbit as on a happy ghast, through walls. Its box does not
+  count. Ours had 6 blocks to the box (mended).
+- **Names:** 83 kinds take a renamed tag; the NPC and the cushion do not, an allay takes the tag itself. A mob that turns into another keeps its name, a slime and a magma cube hand it to all they split into
+  (mended), a silverfish loses it in the stone. Command tags are always lost (mended).
+- **Leads:** 42 of 43 kinds are led by a click and 41 of 42 hold a led cow; the sulfur cube only with a block in it. A lead breaks past 12 blocks between the feet, the dolphin's past 10, those of both nautiluses,
+  the zombie horse and the happy ghast past 14, as their definitions say. Taken off in creative mode it drops too (mended).
+- **What stays:** a mob a player named, fed, milked, sheared, dyed, led or tamed is never taken away. One that a script led and let go, or named, is.
+- **Spawn eggs** bring a young one on every kind that has any, a tadpole on a frog; the other kinds ignore theirs.
+- **Food** heals wolves by 5, sniffers and camels by 2, llamas, horses and donkeys by their items' worth; a healthy or a hurt cow is only put in love. Two fed ones have their young 60 ticks later.
+  Frogs and turtles are with eggs instead, sniffers leave one, pandas want bamboo, sitting pets have none.
+- **Lambs** have the dye their parents' dyes mix into (white and black grey, white and red pink, red and yellow orange), else one parent's.
+- **Collars:** anybody dyes a cat's, only its owner a wolf's (mended).
+- **Bones:** 68 wolves took 185, one in three.
+- **Foxes** pounce 4.17 blocks high: the 0.9 of `leap_height` is added to the 0.0784 a standing mob is pressed down with (ours rose 4.9; mended). None of 21 was hurt.
+- **The dead** leave their chest, saddle, armour and carpet. A pig whose saddle came off again leaves nothing at all.
+- **The wither** is built of the T in all twelve ways round, whichever skull is last, of soul sand and soul soil, down to y -64, with only air beside the foot; not on Peaceful, not by `/setblock`. A dispenser puts
+  its skull on a standing T alone. It comes beside the T: 1.5 blocks along x and z from the least corner of the skulls of a standing T, 3.5 and 1.5 for every other, a block lower (ours stood at the foot; mended).
