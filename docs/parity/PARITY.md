@@ -1405,7 +1405,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - set on the floor, a wall or the ceiling by the clicked face, like the measured bell (BDS is clicked on a floor only): `minecraft:grindstone`
 - shakes 10 ticks, tilts 10, lies flat 100 (Java Edition): `minecraft:big_dripleaf`
 - shears work on the first mob in front with loot for them (sheep, mooshroom, snow golem, bogged) as a player would, glowstone charges an anchor and stays at a full one, a carved pumpkin finishes a golem (public references): `minecraft:dispenser`
-- silent unless air is above: `minecraft:noteblock`
 - snowfall adds layers up to the biome's largest snow_accumulation, eight a block: `minecraft:snow_layer`
 - soul fire never ages, spreads or goes out in rain, and fire whose base becomes soul sand or soul soil turns into it at once: `minecraft:soul_fire`
 - spawn eggs spawn their mob, fish and tadpole buckets empty, honeycomb waxes copper, a glass bottle fills at a water source and flint and steel lights a campfire or candle in the block in front; what cannot act pops out: `minecraft:dispenser`
@@ -1438,7 +1437,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the golem in it keeps its name, not its flower: `minecraft:copper_golem_statue`, `minecraft:exposed_copper_golem_statue`, `minecraft:oxidized_copper_golem_statue`, `minecraft:waxed_copper_golem_statue`, `minecraft:waxed_exposed_copper_golem_statue`, `minecraft:waxed_oxidized_copper_golem_statue`, `minecraft:waxed_weathered_copper_golem_statue`, `minecraft:weathered_copper_golem_statue`
 - the hit that takes the item does not begin to break the frame, in creative too: `minecraft:frame`, `minecraft:glow_frame`
 - the huge fungus' shape is Java Edition 1.21.11's (decision 0087): `minecraft:crimson_fungus`, `minecraft:warped_fungus`
-- the instrument of every block below but dirt follows minecraft.wiki: `minecraft:noteblock`
 - the item a banner drops carries Type and its Patterns, and nothing else: `minecraft:standing_banner`, `minecraft:wall_banner`
 - the keys of its actor (item, type, brush_count, brush_direction) are those of public implementations: `minecraft:suspicious_gravel`, `minecraft:suspicious_sand`
 - the middle half of the front takes a click, in thirds, and the whole held stack is swapped; a creative player keeps what it puts on an empty third (public implementations): `minecraft:acacia_shelf`, `minecraft:bamboo_shelf`, `minecraft:birch_shelf`, `minecraft:cherry_shelf`, `minecraft:crimson_shelf`, `minecraft:dark_oak_shelf`, `minecraft:jungle_shelf`, `minecraft:mangrove_shelf`, `minecraft:oak_shelf`, `minecraft:pale_oak_shelf`, `minecraft:poplar_shelf`, `minecraft:spruce_shelf` and 1 more

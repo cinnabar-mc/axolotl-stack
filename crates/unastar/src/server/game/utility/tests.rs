@@ -1271,6 +1271,31 @@ fn a_note_block_has_25_notes_and_plays_when_powered_but_not_under_a_block() {
     assert_eq!(sounds(&arena.0.drain(), "note"), [0i32; 0]);
 }
 
+/// A mob head on top gives its own sound, the same at every note, whatever is
+/// below; a player's head none.
+#[test]
+fn a_note_block_under_a_mob_head_plays_the_mob() {
+    let mut arena = Arena::with("minecraft:noteblock");
+    for (head, instrument) in [
+        ("zombie_head", 20),
+        ("skeleton_skull", 21),
+        ("creeper_head", 22),
+        ("dragon_head", 23),
+        ("wither_skeleton_skull", 24),
+        ("piglin_head", 25),
+    ] {
+        arena.0.set(AT + IVec3::Y, &format!("minecraft:{head}"));
+        arena.0.drain();
+        arena.click(AT, EAST);
+        let played = sounds(&arena.0.drain(), "note");
+        assert_eq!(played, [(instrument << 8) | 9], "{head}");
+    }
+    arena.0.set(AT + IVec3::Y, "minecraft:player_head");
+    arena.0.drain();
+    arena.click(AT, EAST);
+    assert_eq!(sounds(&arena.0.drain(), "note"), [0i32; 0]);
+}
+
 #[test]
 fn tuning_a_note_block_keeps_what_else_its_actor_holds() {
     let mut arena = Arena::with("minecraft:noteblock");

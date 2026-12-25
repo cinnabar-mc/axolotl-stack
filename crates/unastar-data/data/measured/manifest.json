@@ -7559,6 +7559,37 @@
     }
    ]
   },
+  "note_blocks": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "note_blocks.json",
+     "rows": 1481,
+     "sha256": "e81e8fa73ae286492f1611ba11072508140d57a58f4855cf6c525248efa6838e"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 14f0a5d77e42068008b2b6cc05866bbad59f423d",
+   "method": "a note block on every block of the palette, struck by a block of redstone: `under`: the blocks by the instrument, which is the type of the BlockEvent and the data of the level sound `note` over 256; its value and the low byte are the note. `above`: what stands on the note block (over dirt, gold and copper alike), struck by hand, tuned and powered: null is silent, `sound` the low byte of the sound, whatever the note. No particle is sent",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "note_blocks-20261225T195126Z",
+     "items": 1481
+    },
+    {
+     "dir": "note_blocks-20261225T195429Z",
+     "items": 1481
+    },
+    {
+     "dir": "note_blocks_hand-20261225T200728Z",
+     "items": 1481
+    },
+    {
+     "dir": "note_blocks_hand-20261225T200751Z",
+     "items": 1481
+    }
+   ]
+  },
   "pistons": {
    "bds_version": "1.26.51",
    "files": [
