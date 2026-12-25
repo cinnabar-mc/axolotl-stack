@@ -8,6 +8,7 @@ use serde_json::Value;
 use super::*;
 use crate::registry::block::StateValue;
 use crate::server::game::redstone::Redstone;
+use crate::server::game::waits;
 use crate::world::ecs::ChunkData;
 
 /// The corner of the site, in the first of four chunks.
@@ -356,7 +357,9 @@ fn waits_go_on_with_what_was_left() {
         set(&mut live, [3, 0, 3], button);
         let at = SITE + IVec3::new(3, 0, 3);
         crate::server::game::scheduled::schedule(live.world(), at, 20);
+        // Water a command sets stays still until something beside it changes.
         set(&mut live, [20, 0, 15], "water");
+        set(&mut live, [20, 1, 15], "stone");
         let mut done = [0; 2];
         for tick in 1..=30 {
             live.tick().await;
@@ -450,5 +453,147 @@ fn an_unloaded_circuit_is_forgotten() {
         live.load_chunk(0, 0);
         ticks(&mut live, 4).await;
         assert_eq!(parts(&mut live), before + 2);
+    });
+}
+
+/// A backup has what waits as it is, also in a chunk where only time passed; a pass
+/// of the autosave leaves such a chunk alone.
+#[test]
+fn a_hold_writes_what_only_time_changed() {
+    on_big_stack(|| async {
+        let store = Arc::new(TestWorld::default());
+        let mut live = Live::new(store.clone());
+        live.autosave().interval = None;
+        let chunk = live.load_chunk(0, 0);
+        live.run("gamerule randomtickspeed 0");
+        live.set_block(3, r#"stone_button ["button_pressed_bit"=true]"#);
+        let button = IVec3::new(3, 20, 1);
+        crate::server::game::scheduled::schedule(live.world(), button, 400);
+        live.pass().await;
+        let stored = || {
+            let stored = store.stored.lock();
+            let records = waits::records(&stored.chunks[&(0, 0)].0);
+            records
+                .iter()
+                .map(|&(pos, _, ticks)| (pos, ticks))
+                .collect::<Vec<_>>()
+        };
+        let first = stored();
+        assert!(
+            matches!(first[..], [(pos, 300..=400)] if pos == button),
+            "{first:?}"
+        );
+        assert!(!live.is_dirty(chunk));
+        ticks(&mut live, 5).await;
+        live.pass().await;
+        assert_eq!(stored(), first, "no write for the sake of a wait");
+        live.run("save hold");
+        live.tick_until("the files are ready", |live| {
+            live.console("save query").is_success()
+        })
+        .await;
+        let second = stored();
+        assert!(second[0].1 + 5 <= first[0].1, "{second:?} after {first:?}");
+        // Once it is over, the next backup has no record of it.
+        live.run("save resume");
+        ticks(&mut live, 420).await;
+        live.finish_pass().await;
+        live.world()
+            .get_mut::<ChunkStateFlags>(chunk)
+            .unwrap()
+            .clear_dirty();
+        live.run("save hold");
+        live.tick_until("the files are ready", |live| {
+            live.console("save query").is_success()
+        })
+        .await;
+        assert_eq!(stored(), []);
+    });
+}
+
+/// What waits is found once for all chunks of a final save, and once a tick in a pass.
+#[test]
+fn many_chunks_are_saved_with_one_look_at_what_waits() {
+    use crate::server::game::waits::Reckoned;
+    on_big_stack(|| async {
+        let store = Arc::new(TestWorld::default());
+        let mut live = Live::new(store);
+        live.autosave().interval = None;
+        live.world().init_resource::<Reckoned>();
+        let looks = |live: &mut Live| {
+            let reckoned = &live.world().resource::<Reckoned>().0;
+            reckoned.load(Ordering::Relaxed)
+        };
+        let chunks: Vec<Entity> = (0..12).map(|x| live.load_chunk(x, 0)).collect();
+        let edit = |live: &mut Live| {
+            for x in 0..12 {
+                live.set_block(16 * x + 1, "redstone_block");
+                live.set_block(16 * x + 2, "redstone_lamp");
+            }
+            for &chunk in &chunks {
+                live.touch(chunk);
+            }
+        };
+        edit(&mut live);
+        ticks(&mut live, 4).await;
+        live.autosave().saves_per_tick = 3;
+        live.autosave().wait = Some(0);
+        let before = looks(&mut live);
+        let mut busy = 0;
+        while busy == 0 || live.autosave().pass.is_some() {
+            let so_far = looks(&mut live);
+            live.tick().await;
+            assert!(looks(&mut live) <= so_far + 1, "one look a tick");
+            busy += 1;
+            assert!(busy < 10_000, "the pass never ends");
+        }
+        assert!(looks(&mut live) > before);
+        edit(&mut live);
+        before_final_save(live.world()).await;
+        let before = looks(&mut live);
+        let saved = live.server.save_all_chunks().await;
+        assert!(saved.saved >= 12, "{saved:?}");
+        assert_eq!(looks(&mut live), before + 1);
+    });
+}
+
+/// A chunk that is saved in the very tick it loaded keeps what its circuit waited for,
+/// and a bell that is to ring in the next tick rings after the start.
+#[test]
+fn a_stop_right_after_a_start_loses_nothing() {
+    on_big_stack(|| async {
+        let directory = tempfile::tempdir().unwrap();
+        let mut live = open(directory.path()).await;
+        floor(&mut live);
+        ticks(&mut live, 4).await;
+        let west = r#"observer ["minecraft:facing_direction"="west"]"#;
+        let east = r#"observer ["minecraft:facing_direction"="east"]"#;
+        set(&mut live, [5, 0, 5], east);
+        set(&mut live, [6, 0, 5], west);
+        ticks(&mut live, 20).await;
+        // The bell gets its power and waits for the tick after the update.
+        set(&mut live, [10, 0, 5], "bell");
+        ticks(&mut live, 4).await;
+        let rung = bit(&mut live, [10, 0, 5], "toggle_bit");
+        set(&mut live, [9, 0, 5], "redstone_block");
+        let mut waited = 0;
+        while !live.world().resource::<Redstone>().has_bell_waiting() {
+            live.tick().await;
+            waited += 1;
+            assert!(waited < 6, "the bell never waits");
+        }
+        // Three stops without a tick between them.
+        for _ in 0..3 {
+            live = restart(live, directory.path()).await;
+        }
+        let (mut turns, mut on) = (0, false);
+        for _ in 0..30 {
+            live.tick().await;
+            let now = bit(&mut live, [5, 0, 5], "powered_bit");
+            turns += i32::from(now && !on);
+            on = now;
+        }
+        assert!(turns >= 4, "the clock runs on: {turns}");
+        assert_ne!(bit(&mut live, [10, 0, 5], "toggle_bit"), rung);
     });
 }

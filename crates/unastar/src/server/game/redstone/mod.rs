@@ -306,6 +306,11 @@ impl Redstone {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn has_bell_waiting(&self) -> bool {
+        !self.bells.is_empty()
+    }
+
     /// How many blocks take part in circuits.
     #[cfg(test)]
     pub(crate) fn parts(&self) -> usize {
@@ -660,6 +665,9 @@ impl Redstone {
             }
         }
         self.news(world, &mut out);
+        // One that is to ring in the next tick has not heard of its power yet.
+        let bells = self.bells.values().flatten();
+        out.extend(bells.map(|pos| (*pos, Wait::Power, 0)));
         let given = self.comparators.iter().filter(|(_, given)| **given > 0);
         out.extend(given.map(|(pos, given)| (*pos, Wait::Output, u64::from(*given))));
         out
