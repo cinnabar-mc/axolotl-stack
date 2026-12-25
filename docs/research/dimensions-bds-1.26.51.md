@@ -439,3 +439,30 @@ Fixture: `crates/unastar/tests/fixtures/bds_1_26_51_end_fight.json`.
   y 70; the first gateway open; the record `TheEnd` with `DragonKilled` and `PreviouslyKilled` 1.
 - **A gateway pair.** The first gateway had an exit at (992, 62, -315) and a partner stood there, at (992, 71, -315), with its own
   exit back at (96, 57, -26).
+
+## Q21: the dragon (`dragon`, `dragon-far`)
+
+One fight watched for five minutes from 23 to 60 blocks away, normal difficulty; ticks are the player's inputs. Without crystals (see
+below). For the questions of #188:
+
+- **Yaw.** `AddActor`: position (0, 128, 0), yaw 0. From then on the yaw points **against the course**: 180 degrees off, up to about 40 to
+  either side in turns, where it lags behind.
+- **`BossEvent`.** Only `Add`, again every 20 to 21 ticks; **no update when the health changes**: the next `Add` carries it. Its
+  `health_percent` is the health rounded **up** to a whole point, over 200 (197.04 gives 0.99, 194.5 gives 0.975). `ActorEvent` `Hurt` comes in the tick of
+  the hit, `UpdateAttributes` with the health a tick later.
+- **`/damage` on the dragon needs a player as its source**: `Could not apply damage to Ender Dragon` without one, for `entity_attack`.
+- **A perch without anybody near** (five, 100 to 102 ticks): actor flag `SITTING` set on landing (body at y 71.2); 25 or 100 ticks on it finds a
+  target (actor data 6), one tick later `mob.warning` 5 blocks towards it and `mad` at itself, and in the same tick the target and `SITTING`
+  are cleared and it takes off.
+- **A perch with its breath** (one): landing at T; target at T+26; `mob.warning` and `mad` at T+27, then `mad` nearly every tick for 40 ticks;
+  `ActorEvent` `Puke` (data 0) at T+67; the cloud at T+76; the target cleared at T+266, 199 ticks after `Puke`; takeoff after 100 more ticks, as above.
+- **A fireball**: the target is set, a tick later `mob.warning`; 18 to 26 ticks after that `AddActor` of the fireball and `shoot`, the
+  target cleared. The sounds `disappeared` and `reappeared` come with every such shot, as with the enderman's teleport.
+- **Clouds** (`minecraft:area_effect_cloud`, no owner, never moving, their radius never sent again):
+
+| | from a fireball | from the breath |
+|---|---|---|
+| appears | a tick after `LevelEvent` 2002 (data -5675670) at the hit, in the middle of a block | 9 ticks after `Puke`, on the ground 7 to 8 blocks before the dragon |
+| radius (61), lifetime (95) | 6.0, 2400 ticks | 5.0, 200 ticks |
+| colour (8) | -5675670 | 14418159 |
+| particle (63); radius per tick (97), on a bottle (98) | 49; -0.0, -0.5 | the same |
