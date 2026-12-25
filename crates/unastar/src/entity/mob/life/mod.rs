@@ -7,8 +7,9 @@
 //! teleports ([`teleport`]), genes ([`genetics`]), sensing nearby actors
 //! ([`entity_sensor`]), the pause between attacks ([`attack_cooldown`]), the
 //! piglin's guarded blocks ([`block_sensor`]) and hunt celebrations
-//! ([`celebrate`]), what the wild animals save ([`wild_records`]) and who owns
-//! a tamed mob ([`pets`]).
+//! ([`celebrate`]), what the wild animals save ([`wild_records`]), who owns a
+//! tamed mob ([`pets`]), whom a fox trusts ([`trust`]) and what it does when
+//! ([`scheduler`]).
 
 pub mod ageing;
 pub mod anger;
@@ -22,10 +23,12 @@ pub mod genetics;
 pub mod infested;
 pub mod looked_at;
 pub mod pets;
+pub mod scheduler;
 pub mod sensors;
 pub mod spawn_entity;
 pub mod split;
 pub mod teleport;
 pub mod trail;
 pub mod transformation;
+pub mod trust;
 pub mod wild_records;

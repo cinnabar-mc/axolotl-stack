@@ -56,9 +56,13 @@ pub fn register_component_kinds(
     )
 }
 
-/// The piglin and the piglin brute name this table, and the vanilla pack
-/// does not ship it: they drop nothing but what they hold, wear and carry.
-const TABLES_THE_PACK_OMITS: [&str; 1] = ["loot_tables/entities/piglin.json"];
+/// The piglin and the piglin brute name the first table, the fox the second,
+/// and the vanilla pack ships neither: they drop nothing but what they hold,
+/// wear and carry.
+const TABLES_THE_PACK_OMITS: [&str; 2] = [
+    "loot_tables/entities/piglin.json",
+    "loot_tables/entities/fox.json",
+];
 
 fn compile_loot(b: body::Loot) -> Result<Option<LootConfig>, RewardError> {
     let path = b.table.ok_or(RewardError::MissingTable)?;

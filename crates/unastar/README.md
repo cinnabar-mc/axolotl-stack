@@ -812,6 +812,16 @@ carrot are provisional. Their parts are shared: the skip control (`mob::ai::skip
 Horns, alleles, coats and a full rabbit's appetite are saved in the tags of BDS's records
 (`mob::life::wild_records`).
 
+The fox, the panda and the sniffer (`src/entity/mob/tests/{fox,panda,sniffer,wild_facets}.rs`) equal
+their native summons; nothing else of them is captured, so the parity rows list much of what they do
+as provisional. A fox carries one item in its main hand and trusts the players who fed its parents,
+saved by UUID (`mob::life::trust`); a panda's food is in its hand too. A sniffer lays its egg as an
+item, and the placed egg keeps its cracks in the block and its time in memory
+(`server::game::growth::sniffer_egg`): one whose chunk was unloaded waits its current crack out again.
+Shared parts for later mobs: `giveable`, `scheduler`, `is_pregnant` with `breedable`'s
+`causes_pregnancy` and `environment_requirements`, `raid_garden` on plants with berries, and filters
+that ask about a block (`components::block_filter`).
+
 The wolf, the cat and the ocelot follow their definitions; only their summons are
 compared with BDS (`src/entity/mob/tests/{pets,cats}.rs`), as no capture has a
 tamed mob. A tamed mob carries `PetOwner` (`mob::life::pets`), which names the

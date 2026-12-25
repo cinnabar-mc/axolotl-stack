@@ -19,10 +19,12 @@ pub(crate) mod carry;
 mod climb;
 mod control;
 pub(crate) mod crossbow;
+mod dig;
 mod eat_block;
 mod effect_aura;
 mod flee_sun;
 pub mod fly;
+mod fox;
 mod go_home;
 mod goals;
 mod golem;
@@ -30,6 +32,7 @@ mod group;
 pub mod hop;
 mod hover;
 mod jump_to_block;
+pub(crate) mod land;
 mod leap;
 mod leash;
 mod melee;
@@ -37,9 +40,11 @@ mod mount;
 pub(crate) mod nearby;
 mod ocelot_attack;
 mod owner;
+mod panda;
 mod path;
 mod pickup;
 mod potion;
+mod pounce;
 mod prioritized;
 mod raid_garden;
 mod ram;
@@ -207,6 +212,8 @@ struct Deferred {
     spells: Vec<(Entity, spell::SpellWork)>,
     /// Items admired and traded.
     hands: Vec<(Entity, HandWork)>,
+    /// What foxes, pandas and sniffers do to the world.
+    land: Vec<(Entity, land::LandWork)>,
 }
 
 type BrainQuery = (Entity, Ref<'static, DefinitionState>, Has<Dead>);
@@ -326,7 +333,9 @@ pub fn tick_mob_ai(
     for (entity, event) in deferred.events.drain(..) {
         // A dying mob's goals stop without a word.
         if world.get::<Dead>(entity).is_none() {
-            super::events::fire_named(world, entity, &event, None, "goal");
+            // One the mob does not define does nothing: the vanilla sniffer
+            // names `on_searching_start` and defines no such event.
+            super::interaction::fire_self_event(world, entity, &event, None);
         }
     }
     for (rider, mount) in deferred.mounts.drain(..) {
@@ -347,6 +356,9 @@ pub fn tick_mob_ai(
             HandWork::StopAdmiring { finished } => admire::finish(world, entity, finished),
             HandWork::Trade => barter::trade(world, entity),
         }
+    }
+    for (entity, work) in deferred.land.drain(..) {
+        land::finish(world, entity, work);
     }
     for change in deferred.target_changes.drain(..) {
         fire_target_trigger(world, change);
@@ -849,6 +861,7 @@ fn apply(world: &mut World, entity: Entity, output: Output, deferred: &mut Defer
         Some(Some(target)) => {
             mob.insert(AttackTarget(target));
             if previous != Some(target) {
+                mob.remove::<super::state::MeleeAttackedOnce>();
                 deferred.target_changes.push(TargetChange {
                     mob: entity,
                     acquired: Some(target),
@@ -994,6 +1007,9 @@ fn apply(world: &mut World, entity: Entity, output: Output, deferred: &mut Defer
     if let Some(work) = effects.hand {
         deferred.hands.push((entity, work));
     }
+    deferred
+        .land
+        .extend(effects.land.into_iter().map(|work| (entity, work)));
     if effects.swell_hiss
         && let Some(head) = super::life::anger::head(world, entity)
     {
@@ -1020,6 +1036,7 @@ pub(crate) fn provoke(world: &mut World, mob: Entity, target: Entity) -> bool {
     let id = wire_actor_id(world, target);
     let mut entity = world.entity_mut(mob);
     entity.insert(AttackTarget(target));
+    entity.remove::<super::state::MeleeAttackedOnce>();
     if let Some(mut metadata) = entity.get_mut::<EntityMetadata>() {
         metadata.set_long(jolyne::valentine::actor_data_i_ds::TARGET, id);
     }

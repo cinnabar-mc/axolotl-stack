@@ -297,7 +297,28 @@ fn rabbits_goats_and_armadillos_spawn_where_their_rules_say() {
             &[0],
         ),
     ];
-    for (mob, biome, ground, variants) in cases {
+    spawn_where_ruled(&cases);
+}
+
+/// The fox's and the panda's: red foxes in the taiga, arctic ones where snow
+/// lies (their cubs draw no coat), pandas of any personality on the grass of a
+/// jungle, also without bamboo.
+#[test]
+fn foxes_and_pandas_spawn_where_their_rules_say() {
+    let any = [0, 1, 2, 3, 4, 5, 6];
+    let grass = "minecraft:grass_block";
+    spawn_where_ruled(&[
+        ("minecraft:fox", "minecraft:taiga", grass, &[0]),
+        ("minecraft:fox", "minecraft:cold_taiga", grass, &[0, 1]),
+        ("minecraft:panda", "minecraft:bamboo_jungle", grass, &any),
+        ("minecraft:panda", "minecraft:jungle", grass, &any),
+    ]);
+}
+
+/// Each `(mob, biome, ground, variants)`: the mob appears there by itself, as
+/// one of the variants.
+fn spawn_where_ruled(cases: &[(&str, &str, &str, &[i32])]) {
+    for &(mob, biome, ground, variants) in cases {
         let terrain = Terrain {
             ground: crate::registry::BlockRegistry::vanilla()
                 .default_state_id_by_name(ground)

@@ -66,6 +66,39 @@ pub enum VariantInterval {
     Range([i32; 2]),
 }
 
+/// `minecraft:giveable`: items the mob takes from a player's hand.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Giveable {
+    #[serde(deserialize_with = "super::de::one_or_many")]
+    pub triggers: Vec<GiveTrigger>,
+}
+
+/// One set of items of `minecraft:giveable`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GiveTrigger {
+    /// Seconds before the mob takes another item.
+    #[serde(default = "giveable_cooldown")]
+    pub cooldown: f32,
+    #[serde(deserialize_with = "super::de::one_or_many")]
+    pub items: Vec<String>,
+    pub on_give: Option<EventTrigger>,
+}
+
+/// `minecraft:scheduler`: events that follow each other as their filters
+/// begin to pass.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Scheduler {
+    #[serde(default = "scheduler_delay")]
+    pub max_delay_secs: f32,
+    #[serde(default = "scheduler_delay")]
+    pub min_delay_secs: f32,
+    #[serde(deserialize_with = "super::de::one_or_many")]
+    pub scheduled_events: Vec<ActorDefinitionTrigger>,
+}
+
 macro_rules! defaults {
     ($($name:ident -> $ty:ty = $value:expr;)*) => {
         $(fn $name() -> $ty { $value })*
@@ -73,6 +106,8 @@ macro_rules! defaults {
 }
 
 defaults! {
+    giveable_cooldown -> f32 = p::GIVEABLE_COOLDOWN;
+    scheduler_delay -> f32 = p::SCHEDULER_DELAY_SECS;
     explode_allow_underwater -> bool = p::EXPLODE_ALLOW_UNDERWATER;
     explode_breaks_blocks -> bool = p::EXPLODE_BREAKS_BLOCKS;
     explode_causes_fire -> bool = p::EXPLODE_CAUSES_FIRE;
@@ -2273,6 +2308,7 @@ dynamic_bodies!(
     Explode,
     FollowRange,
     Genetics,
+    Giveable,
     GroupSize,
     Healable,
     Health,
@@ -2303,6 +2339,7 @@ dynamic_bodies!(
     PushableByBlock,
     Rideable,
     Scale,
+    Scheduler,
     Shareables,
     Shooter,
     Sittable,

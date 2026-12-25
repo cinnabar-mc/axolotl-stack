@@ -481,6 +481,17 @@ fn spawn_unattached(
         if archetype.native.puffs {
             metadata.set_byte(jolyne::valentine::actor_data_i_ds::PUFFED_STATE, 0);
         }
+        if archetype.native.poses {
+            use jolyne::valentine::actor_data_i_ds as ids;
+            for amount in [
+                ids::SITTING_AMOUNT,
+                ids::SITTING_AMOUNT_PREVIOUS,
+                ids::LAYING_AMOUNT,
+                ids::LAYING_AMOUNT_PREVIOUS,
+            ] {
+                metadata.set_float(amount, 0.0);
+            }
+        }
         if archetype.native.witch.is_some() {
             metadata.set_byte(jolyne::valentine::actor_data_i_ds::USING_ITEM, 0);
         }

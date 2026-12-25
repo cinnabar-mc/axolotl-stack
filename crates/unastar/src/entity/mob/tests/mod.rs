@@ -17,7 +17,8 @@
 //! ([`shooters`]), rain and lightning ([`storm`]),
 //! air, climbing and the blocks that act on mobs ([`environment`]),
 //! the rabbit ([`rabbit`]), the goat ([`goat`]), the armadillo
-//! ([`armadillo`]), the wolf and the rules of every pet ([`pets`]), the cat
+//! ([`armadillo`]), the fox ([`fox`]), panda ([`panda`]) and sniffer
+//! ([`sniffer`]), the wolf and the rules of every pet ([`pets`]), the cat
 //! and the ocelot ([`cats`]),
 //! the raiders ([`raiders`]) and what each does alone: the witch against
 //! BDS sweeps ([`witch`]), the vindicator and pillager ([`illagers`]) and
@@ -41,6 +42,7 @@ mod enderman;
 mod environment;
 mod evoker;
 mod facets;
+mod fox;
 mod goat;
 mod golems;
 mod hostile;
@@ -48,6 +50,7 @@ mod illagers;
 mod interaction;
 mod leads;
 mod nether;
+mod panda;
 mod passive;
 mod pets;
 mod polar_bear;
@@ -59,6 +62,7 @@ mod sensors;
 mod shooters;
 mod silverfish;
 mod slime;
+mod sniffer;
 mod spawn;
 mod spawnable_facets;
 mod spider;
