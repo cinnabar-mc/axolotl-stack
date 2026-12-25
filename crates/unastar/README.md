@@ -264,9 +264,20 @@ the settings screen by players who may run `/difficulty` and `/gamemode`.
 A server that runs the Overworld (`world.dimension = 0`, the default) can run the Nether and the End beside it. Each is an
 ECS world of its own (`src/dimension/`, decision 0102): its blocks, block timers and actors, while the clock, the weather,
 the rules, the scoreboard, permissions and the player list are the server's. A dimension is made when something first
-enters it and sleeps while it has no player and no chunk. Nothing a player does leads there yet: portals and
-`/tp` across are the next steps of the change `openspec/changes/dimensions`. With `world.dimension = 1` or `2` the server
+enters it and sleeps while it has no player and no chunk. With `world.dimension = 1` or `2` the server
 runs that one dimension, as before; any other number is refused.
+
+`[world.nether]` and `[world.the_end]` switch a dimension off (`enabled = false`) or give it a `generator` and `bounds` of
+its own. Without them the two match the Overworld: Java-style terrain has the Java-style Nether and End of its seed, and the
+Nether's bounds are an eighth of the Overworld's.
+
+Players change dimension with `/tp` to an actor there or `/execute in nether run tp`, and come back to the Overworld when they
+die elsewhere (`src/dimension/travel/`). Portals, and mobs and items that travel, are the next steps of the change
+`openspec/changes/dimensions`. A player stays where it is until the column it goes to is loaded, then moves between two
+ticks with everything it has: open windows close and give back what they held, first. Its client is told in the order of
+BDS 1.26.51 and answers with `ChangeDimensionAck`; until then its inputs do not count, and nothing hurts it before the
+acknowledgement or the end of its loading screen. A player that disconnects on the way is saved on the side it is on, and
+joins there again as long as the server runs that dimension and a spawn rule asks for the previous position.
 
 ## World Generation
 
@@ -1099,7 +1110,8 @@ copied on purpose are in `docs/quirks/bds.md`. Known differences from BDS:
 | `/scoreboard` | `belowname` sends no score actor data | Not built |
 | `/tickingarea` | Areas do not keep their chunks loaded or ticking | Chunk loading follows players only |
 | `/fill`, `/clone`, `/structure` | One `UpdateBlock` per block instead of `UpdateSubChunkBlocks`; `/clone` copies no block-entity data; `/structure` neither turns block states with the box nor saves block entities or entities | Block update path |
-| `/execute` | `in nether` and `in the_end` answer as BDS does where nothing is loaded for `testfor`, `setblock`, `testforblock`, `fill`, `clone`, `summon` and `if block`; any other command there (and `if blocks`) fails with "not implemented" | One dimension per world |
+| `/execute` | `in` a dimension the server does not run fails with a literal message | A server can switch the Nether and the End off |
+| `/tp` | A mob or an item sent to another dimension stays, with a literal message | Only players change dimension yet |
 | `/replaceitem` | The turtle helmet makes no equip sound; a mob's sounds above its feet, not at its snout | Not measured; no head offset per mob |
 | `/mobevent`, `/scriptevent` | Switches and events are kept or acknowledged but nothing acts on them | No mob events or behaviour-pack scripts |
 | `/aimassist` | `set` always answers that the camera type is unsupported | The client's camera type is not tracked |
@@ -1607,8 +1619,8 @@ rate-limited summary, `N chunks held in memory awaiting save`, is logged when
 the first chunk is held and then every 30 seconds while any stay held. It's a
 warning, or an error from 64 held chunks.
 Shutdown (Ctrl+C or `/stop`) saves every player, then every chunk with something
-to write, then closes the world and player databases so queued writes reach
-disk. If any player or chunk save fails, or a database doesn't close cleanly,
+to write, in every dimension, then closes the world and player databases so queued
+writes reach disk. If any player or chunk save fails, or a database doesn't close cleanly,
 the process exits with an error naming how many saves failed.
 
 Player state is loaded through the configured player provider before StartGame
@@ -1627,8 +1639,8 @@ data. Contact the server operator.", logs the player's name, XUID and UUID,
 and is left in storage untouched, so no save can overwrite it with first-join
 state; the same happens when its items don't resolve. When `players.save_previous_position` is
 enabled, saves also update the per-player TOML position used by spawn rules.
-Spawn rules retain their ordering and only use saved positions in the current
-dimension.
+Spawn rules retain their ordering, and the player joins in the dimension of its
+saved position; a position in a dimension the server does not run is skipped.
 
 Level data is kept as BDS 1.26.51 keeps it (`src/storage/level/`,
 `src/world/level_data.rs`): `worlds/default/level.dat` (clock, tick count,

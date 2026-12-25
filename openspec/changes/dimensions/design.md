@@ -239,8 +239,9 @@ bounds instead of `LOWEST_SUBCHUNK`. How many sections BDS sends is Q2.
 ### 6. Travel
 
 ```rust
-/// Wants to leave this dimension. One at a time; a second request is ignored.
-#[derive(Component)] pub struct Departing { to: Dimension, arrival: Arrival, since: u64 }
+/// Wants to leave this dimension. One at a time; a second request is refused.
+/// `afterwards` is sent to the player once it has left (the message of the `/tp`).
+#[derive(Component)] pub struct Departing { to: Dimension, arrival: Arrival, since: u64, afterwards: Vec<McpePacket> }
 
 pub enum Arrival {
     At { feet: DVec3, yaw: f32, pitch: f32 },             // /tp, plugins                 lane 2
@@ -251,7 +252,9 @@ pub enum Arrival {
 ```
 
 `travel::begin(world, actor, to, arrival)` is the only way to ask. It refuses a dimension the server does not run, an actor
-that is departing or arriving, and a `dimension_bound` actor. `travel::run`, after all schedules, takes every `Departing`:
+that is departing, a dead one that does not respawn, and until lane 6 whatever is not a player (later a `dimension_bound`
+actor). `travel::run` comes after all schedules and after the plugins, whose events still name the actor in its old world. It
+takes every `Departing`:
 
 1. **Loading.** Inside the target it asks for the columns the arrival needs, with the existing `request_column`. Until
    all are loaded, the actor stays where it is, in its old world, and can walk away, be hurt or leave.
@@ -261,24 +264,29 @@ that is departing or arriving, and a `dimension_bound` actor. `travel::run`, aft
 
 A player:
 
-- `leave_world` is what `despawn_player` does today before the entity goes (dismount, wake up, close windows and give
-  their items back, end sign and book edits, reel in), split out and used by both.
-- `take::<PlayerBundle>()` and `take::<PlayerLifeBundle>()` (new: the components `spawn_player_with_entry` inserts one
-  by one today). Both are taken apart with a pattern **without `..`**, so a new field does not compile until someone
-  says whether it is carried or rebuilt. Optional components (tags, spawn point, burning, effects sent, ...) are a
-  typed list; `a_travelling_player_loses_nothing` compares the archetypes of both sides for a player that has all.
+- `leave_world` ends what ties it to the old world: it dismounts, wakes up, its windows close and give their items back, and
+  it stops breaking and editing. A line it cast, leads it holds and mobs after it find it gone, as when it disconnects.
+- What goes along is one typed list, `Carried` in `travel/player.rs`; what is about the old place is another,
+  `stays_behind`. After both, nothing may be left on the entity: a component on neither list is an error in the log, and a
+  panic where debug assertions are on, which names it. So a new component fails the first test that sends a player that
+  has it. `a_travelling_player_loses_nothing` compares the record and the components of both sides. (Planned were two
+  bundles taken apart without `..`; many components are optional and no bundle has them.)
 - Rebuilt in the target: `Position`, `ChunkLoader`, `LastPublisherState`, `SpatialChunk`, `LastBroadcastPosition`,
   `ActorViewers`, `BreakingState`, `PlayerMotion::spawned`, fall and move state. Everything else is carried.
 - Old viewers get `RemoveActor` from the `ActorViewers` hook that runs today when a player leaves; new ones get
   `AddPlayer` from `sync_player_viewers`. References to the old `Entity` (targets, owners, leads) die as in a despawn.
 
-Then `Arriving { loading_screen: u32, since }`: the player is in the target world, its chunks stream, and until the client
-answers, its movement inputs are dropped, mobs do not target it and nothing hurts it. The change ends with the client's
-`PlayerAction` `ChangeDimensionAck` and `ServerboundLoadingScreen` end. Mojang's protocol documents say that the
-loading screen carries the id `ChangeDimension` gave, and that the acknowledgement also exists from server to client.
-The exact order, and what BDS sends again afterwards, is **Q1**, the first thing to have. `exchange.rs` is written from
-that capture and is the only file it changes. Without it, lane 2 sends the published order and lists it as
-provisional.
+`exchange.rs` tells the clients what BDS tells them, in the same ticks (Q1; replayed from
+`travel/testdata/bds-travel.jsonl`). BDS sends nothing the client knows already, so what was sent to it (attributes, actor
+data, effects, equipment) is carried too. Loading screens are numbered over the whole server.
+
+Then `Arriving`: the player is in the target world and its chunks stream, whatever the client does. Its
+`PlayerAction` `ChangeDimensionAck` ends it. Until then its inputs are dropped, and so, ours, is everything else it does in the
+world. Mobs do not target it and nothing hurts it before the acknowledgement or the `ServerboundLoadingScreen` end that names
+its screen. It may change dimension again before it has answered, and one acknowledgement is enough for both (Q3).
+
+A dead player lies where it died until its client asks to respawn. Then it travels dead (`Arrival::Respawn`) to the Overworld
+and respawns there as always, one tick later. It is saved where it will come back.
 
 Mobs and items (lane 6): a mob travels as its saved record, `encode_mob`, despawn, `restore_mob` with the new
 position and the same unique id. Saving already covers a mob completely, and what it drops (targets, paths) should not
@@ -305,7 +313,7 @@ bundle with their velocity.
 |---|---|---|
 | Standing in a portal, waiting | old world | old dimension and place; the wait starts again |
 | `Departing`, target loading | old world | the same. The requested columns unload after their grace period |
-| Target column unreadable, or not loaded after 400 ticks | old world | `Departing` is dropped, the actor must leave the portal before it may try again; one warning |
+| Target column unreadable, or not loaded after 400 ticks | old world | `Departing` is dropped, the actor must leave the portal before it may try again; one warning; a respawn goes on all the same, because nobody can stay dead |
 | `Arriving`, then the client disconnects | new world | new dimension, at the arrival. A player that joins inside a portal must leave it first (BDS: Q6) |
 | Server stops | as above | as above |
 | Crash | - | the last saved player record: its dimension and place are from one snapshot |
@@ -320,9 +328,10 @@ Ours, unless a question answers them. Each gets a test.
 
 | What | Limit |
 |---|---|
-| `ChangeDimensionAck` or loading-screen end without a travel, a second time, or with another id | ignored, debug log (what BDS does: Q3) |
-| A client that never answers | protection ends 600 ticks after the move; the player then stands there like any other, its inputs still dropped |
-| Travels per player | one at a time; after an arrival the portal must be left first |
+| `ChangeDimensionAck` or loading-screen end without a travel, a second time, or with another id | ignored, as BDS does with the first (Q3) |
+| A loading-screen start without a travel | ignored; BDS disconnects the client (Q3). Copy that once a vanilla client's own screens are recorded: its join shows one that has no id |
+| A client that never answers | as on BDS there is no limit: it stands there unhurt, sees its view and can do nothing. (Planned were 600 ticks; Q3 says nobody gives up) |
+| Travels per player | one at a time while the destination loads; after an arrival the portal must be left first |
 | Columns a travel asks for | at most 25 |
 | Actors moved per tick, all dimensions together | 64, the rest wait; a player always goes first |
 | `SubChunkRequest` naming a dimension the player is not in | answered `WrongDimension`, which Mojang documents for this case, counted like refusals now |

@@ -1,6 +1,6 @@
-//! End to end over loopback RakNet: a client goes to the Nether by a console command,
-//! follows the change of dimension, gets the Nether's terrain, leaves there and joins
-//! again there.
+//! End to end over loopback RakNet: console commands send a client to the Nether, the
+//! End and back, and it gets the terrain of each; then it disconnects on the loading
+//! screen of the Nether and joins again there.
 //!
 //! Exclusive loopback socket run: take the native lock first
 //! (`native-lock.sh acquire items ...`).
@@ -8,6 +8,7 @@
 use std::net::{SocketAddr, UdpSocket};
 use std::path::Path;
 use std::sync::Arc;
+use std::sync::mpsc::Sender;
 use std::time::Duration;
 
 use jolyne::BedrockStream;
@@ -20,8 +21,8 @@ use jolyne::valentine::types::{
     SubChunkPacketPayloadSubChunkPosOffset, SubChunkPos,
 };
 use jolyne::valentine::{
-    McpePacket, McpePacketData, PlayerActionPacket, ServerboundLoadingScreenPacket,
-    StartGamePacket, SubChunkRequestPacket,
+    ChangeDimensionPacket, McpePacket, McpePacketData, PlayerActionPacket,
+    ServerboundLoadingScreenPacket, StartGamePacket, SubChunkRequestPacket,
 };
 use unastar::config::UnastarConfig;
 use unastar::server::game::ConsoleCommands;
@@ -32,7 +33,7 @@ const STACK_SIZE: usize = 64 * 1024 * 1024;
 type Connection = BedrockStream<Play, Client, RakNetTransport>;
 
 #[test]
-fn a_client_goes_to_the_nether_and_joins_again_there() {
+fn a_client_travels_and_joins_again_where_it_left() {
     let directory = tempfile::tempdir().unwrap();
     // The runtime keeps worlds, players and plugins below the working directory.
     std::env::set_current_dir(directory.path()).unwrap();
@@ -73,7 +74,11 @@ fn a_client_goes_to_the_nether_and_joins_again_there() {
                 matches!(packet, McpePacketData::AvailableCommandsPacket(_)).then_some(())
             })
             .await;
-            travel(&mut client, &console).await;
+            for (name, dimension) in [("nether", 1), ("the_end", 2), ("overworld", 0)] {
+                travel(&mut client, &console, name, dimension).await;
+            }
+            // Gone before it has answered.
+            send_to(&mut client, &console, "nether").await;
             client.close().await.unwrap();
 
             // The server has written where the player is once it is gone.
@@ -136,17 +141,26 @@ async fn say(client: &mut Connection, packet: impl Into<McpePacket>) {
     client.send_packet(packet.into()).await.unwrap();
 }
 
-/// To the Nether, as a client goes there.
-async fn travel(client: &mut Connection, console: &std::sync::mpsc::Sender<String>) {
+/// Sends the player to another dimension from the console, until its client is told.
+async fn send_to(
+    client: &mut Connection,
+    console: &Sender<String>,
+    name: &str,
+) -> ChangeDimensionPacket {
     console
-        .send("execute in nether run tp Traveller 1.5 17 2.5".into())
+        .send(format!("execute in {name} run tp Traveller 1.5 17 2.5"))
         .expect("the server reads its console");
-    let change = until(client, |packet| match packet {
+    until(client, |packet| match packet {
         McpePacketData::ChangeDimensionPacket(change) => Some(change.clone()),
         _ => None,
     })
-    .await;
-    assert_eq!(change.dimension_id.value, 1);
+    .await
+}
+
+/// To another dimension, as a client goes there.
+async fn travel(client: &mut Connection, console: &Sender<String>, name: &str, dimension: i32) {
+    let change = send_to(client, console, name).await;
+    assert_eq!(change.dimension_id.value, dimension);
     let to = &change.position;
     assert_eq!((to.x, to.y, to.z), (1.5, 17.0, 2.5));
 
@@ -165,7 +179,7 @@ async fn travel(client: &mut Connection, console: &std::sync::mpsc::Sender<Strin
     .await;
     say(client, screen(Screen::Endloadingscreen)).await;
     // The server is done too, and the column the player stands in is here. All
-    // terrain is the Nether's by now.
+    // terrain is of the new dimension by now.
     let (mut done, mut stands) = (false, false);
     until(client, |packet| {
         match packet {
@@ -173,7 +187,7 @@ async fn travel(client: &mut Connection, console: &std::sync::mpsc::Sender<Strin
                 done |= action.action == EnumsPlayerActionType::Changedimensionack;
             }
             McpePacketData::LevelChunkPacket(chunk) => {
-                assert_eq!(chunk.dimension_id.value, 1);
+                assert_eq!(chunk.dimension_id.value, dimension);
                 let at = &chunk.chunk_position;
                 stands |= (at.x, at.z) == (0, 0);
             }
@@ -182,8 +196,11 @@ async fn travel(client: &mut Connection, console: &std::sync::mpsc::Sender<Strin
         (done && stands).then_some(())
     })
     .await;
-    // Its platform; the same request for the dimension it left is refused.
-    for (dimension, answer) in [(1, Answer::Success), (0, Answer::Wrongdimension)] {
+    // Its platform; the same request for another dimension is refused.
+    for (dimension, answer) in [
+        (dimension, Answer::Success),
+        ((dimension + 2) % 3, Answer::Wrongdimension),
+    ] {
         say(client, platform(dimension)).await;
         let answered = until(client, |packet| match packet {
             McpePacketData::SubChunkPacket(answer) => {
