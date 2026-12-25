@@ -20,7 +20,7 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 2 | 130 | 1251 | 789 | 175 | 93.9% | 789 | 36.3% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 2076 | 0 | 0 | 100.0% | 13 | 0.6% |
 | [Commands](#commands) | 82 | 0 | 19 | 24 | 38 | 1 | 76.5% | 38 | 46.9% |
-| [Protocol](#protocol) | 231 | 22 | 45 | 84 | 44 | 36 | 65.6% | 44 | 22.6% |
+| [Protocol](#protocol) | 231 | 8 | 45 | 98 | 44 | 36 | 72.8% | 44 | 22.6% |
 | [World generation](#world-generation) | 1275 | 29 | 206 | 924 | 9 | 107 | 79.9% | 9 | 0.8% |
 | [Gameplay systems](#gameplay-systems) | 72 | 2 | 53 | 16 | 1 | 0 | 23.6% | 1 | 1.4% |
 
@@ -77,11 +77,11 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 |---|---|---|---:|
 | Commands | lane COMMANDS | 2026-10-29 | 19 |
 
-**Protocol**: 67 open rows free, 0 claimed.
+**Protocol**: 53 open rows free, 0 claimed.
 
 | Free family | Open | Missing | Partial |
 |---|---:|---:|---:|
-| clientbound | 41 | 20 | 21 |
+| clientbound | 27 | 6 | 21 |
 | bidirectional | 26 | 2 | 24 |
 
 Nothing in this domain is claimed.
@@ -1032,7 +1032,7 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 
 **beds**
 
-- `minecraft:bed`: sleeping and the spawn point are player.sleeping and player.death_respawn (partial); a placed bed keeps no colour: it shows and drops white; the LevelEvent (2021) BDS sends before a bed explodes is not sent
+- `minecraft:bed`: sleeping and the spawn point are player.sleeping and player.death_respawn (partial); the LevelEvent (2021) BDS sends before a bed explodes is not sent
 - `minecraft:straw_bed`: no sleeping, spawn point or explosion outside the Overworld; drops the bed when water breaks it, where BDS drops nothing (crates/unastar-data/data/measured/liquids/blocks.json)
 
 **building_blocks**
@@ -1783,7 +1783,7 @@ One row per 1.26.51 packet: inbound packets are handled, outbound packets are se
 | Family | Rows | Missing | Partial | Done | Verified | N/A | Done+verified | Checked | Checked % |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | bidirectional | 80 | 2 | 24 | 36 | 4 | 14 | 60.6% | 4 | 6.1% |
-| clientbound | 146 | 20 | 21 | 48 | 35 | 22 | 66.9% | 35 | 28.2% |
+| clientbound | 146 | 6 | 21 | 62 | 35 | 22 | 78.2% | 35 | 28.2% |
 | serverbound | 5 | 0 | 0 | 0 | 5 | 0 | 100.0% | 5 | 100.0% |
 
 ### Protocol gaps
@@ -1801,12 +1801,12 @@ One row per 1.26.51 packet: inbound packets are handled, outbound packets are se
 **clientbound**
 
 - `AddPlayerPacket`: sent to the players in send range like BDS (when and to whom are verified) with the feet position, game type and actor data of the BDS player-data capture, the player's abilities (protocol/relay captures) and its held item (not compared: no capture has one); device id and build platform differ from BDS
-- `BlockEventPacket`: chest lids and note blocks only; BDS also sends 1 with 0 when a spawner spawns and when an end gateway takes a traveller, and nothing for a piston (docs/research/unsent-packets-bds-1.26.51.md)
 - `CameraAimAssistPacket`: only /aimassist clear sends it: /aimassist set always answers unsupportedCameraType, because unastar does not learn the camera a client uses, so no aim assist is ever set
 - `CameraInstructionPacket`: no spline is ever played: unastar loads no camera splines from packs, so /camera play_spline always fails (as on BDS without any)
 - `CompletedUsingItemPacket`: sent when food is eaten, milk, potions and ominous bottles are drunk and a crossbow finishes loading; the honey bottle and the other consumables are not compared with BDS
+- `ContainerSetDataPacket`: furnace-family and brewing stand values; whether any other container sends values is not measured
 - 16 more partial rows with other gaps (see [protocol.toml](protocol.toml))
-- missing: `AddVolumeEntityPacket`, `AwardAchievementPacket`, `CameraAimAssistActorPriorityPacket`, `ChangeMobPropertyPacket`, `ClientboundDataDrivenUICloseScreenPacket`, `ClientboundDataDrivenUIReloadPacket`, `ClientboundDataDrivenUIShowScreenPacket`, `ClientboundDataStorePacket`, `ClientboundTextureShiftPacket`, `ClientboundUpdateSoundDataPacket`, `FeatureRegistryPacket`, `GraphicsOverrideParameterPacket` and 8 more
+- missing: `AwardAchievementPacket`, `CameraAimAssistActorPriorityPacket`, `ChangeMobPropertyPacket`, `FeatureRegistryPacket`, `RecordStartedPacket`, `SetScoreboardIdentityPacket`
 
 ### Protocol provisional values
 
@@ -1817,6 +1817,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a block with an actor is sent alone when it is made, ahead of its data, where BDS batches it and sends the data after: `UpdateSubChunkBlocksPacket`
 - a boss with a name tag shows that name, one whose component has a name that: `BossEventPacket`
 - a button is named by its place in the whole list of actions, and a look by its variant: `NpcRequestPacket`
+- a change of a script's sound stands in all seven places of the packet, as public server software sends it: `ClientboundUpdateSoundDataPacket`
 - a choice that does not exist changes nothing: `SetPlayerFurnaceOptionsPacket`, `SetPlayerInventoryOptionsPacket`
 - a client that may run /difficulty changes it from its settings screen, any other is sent the difficulty that stays: `SetDifficultyPacket`
 - a client that may run /gamemode changes its own mode from its settings screen, any other is sent the mode it has: `SetPlayerGameTypePacket`
@@ -1837,6 +1838,9 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a refused switch is answered with the crafter's switches as they are: `PlayerToggleCrafterSlotRequestPacket`
 - a reported hand is shown once a tick, with what the server holds; no capture has a client reporting one: `MobEquipmentPacket`
 - a returning player whose point a bed set gets the bed's block too, as when it was set; that join is not recorded: `SetSpawnPositionPacket`
+- a script's circle has its segments where a sphere has them: `PrimitiveShapesPacket`
+- a script's override names a property by its place among all synced properties of the actor: `PlayerUpdateEntityOverridesPacket`
+- a spawner sends its block event once for all the mobs of a turn: `BlockEventPacket`
 - a sub-chunk is one blob with its block actors, sent as an id beside an empty payload and its height maps (Mojang's sub-chunk notes; not recorded): `ClientCacheStatusPacket`
 - a trader's drink sends its event two ticks before its effects (each recorded once): `ActorEventPacket`
 - an NPC's commands run at the level gamedirectors, as the NPC: `NpcRequestPacket`
@@ -1870,11 +1874,14 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - that sneaking, invisible and head- or pumpkin-wearing players are hidden is from Mojang's changelog of Bedrock 1.21.90; that they are hidden with the same packets as spectators is assumed: `LocatorBarPacket`, `PlayerLocationPacket`
 - the answer's fields, and status 2 for a lodestone that is gone, are those of public server software: `PositionTrackingDBServerBroadcastPacket`
 - the bar goes out every 20 ticks; BDS waits a second of real time, 20 or 21 ticks: `BossEventPacket`
+- the chorus fruit cools down for the 20 of its document in ticks, under the category chorusfruit without a namespace, and is not eaten meanwhile: `PlayerStartItemCooldownPacket`
+- the components of a script's volume are written as its definition in a pack has them: `AddVolumeEntityPacket`
 - the custom abilities are the low eight bits in the order of UpdateAbilities: `RequestPermissionsPacket`
 - the first packet of a map lists only its own id as the creation ids: `ClientboundMapItemDataPacket`
 - the icon changes at 128, 230 and 332 blocks (recorded either side: 118.9 and 129.8, 228.7 and 231.3, 304 and 361): `LocatorBarPacket`
 - the last one of a player in a tick counts: `LecternUpdatePacket`
 - the motif names (public server software; the resource pack has the newer ones): `AddPaintingPacket`
+- the name beside an override's number is the one of public server software: `PlayerUpdateEntityOverridesPacket`
 - the omen sounds were recorded once; a player that rejoins with Raid Omen hears its sound again: `LevelSoundEventPacket`
 - the page counts from 0; the total the client sends is ignored: `LecternUpdatePacket`
 - the server closes a screen it sent once a button was pressed: `NpcDialoguePacket`
@@ -1903,7 +1910,9 @@ Limits and storage rules of our own server, on purpose. BDS is not asked about t
 - a player answers once of each kind in a tick: `NpcRequestPacket`
 - a player gets 128 answers a tick about lodestones: `PositionTrackingDBClientRequestPacket`, `PositionTrackingDBServerBroadcastPacket`
 - a player gets at most 16384 answers a tick to copies and to sub-chunks outside its view or the world; the rest is dropped, and of each further request that tick only the first 1024 entries are read: `SubChunkRequestPacket`
+- a player has 256 volumes: `AddVolumeEntityPacket`
 - a player has 40 relayed actions at once and 2 more a tick, one more for every 512 bytes; a faster client is not heard: `ActorEventPacket`, `AnimatePacket`, `EmoteListPacket`, `EmotePacket`, `TextPacket`
+- a player has 64 data stores of 256 properties with 256 paths each; a call changes 256 at most, 32 KB together: `ClientboundDataStorePacket`
 - a skin over 128 KiB is plain in the player lists of a join and follows in this packet: `PlayerSkinPacket`
 - a swing whose source is over 64 bytes is ignored: `AnimatePacket`
 - an answer is split at 1024 entries or 128 KiB: `SubChunkRequestPacket`

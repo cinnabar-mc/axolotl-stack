@@ -15,6 +15,9 @@
 //!   the last one is refused, one 19 inputs after it lands.
 //! - Items of another category, and items without a cooldown (a sword), are
 //!   not held back.
+//!
+//! A food can have a cooldown of its own ([`food_cooldown`]); while it runs the
+//! food is not eaten again.
 
 use std::collections::HashMap;
 
@@ -48,6 +51,20 @@ pub fn cooldown(entry: &ItemEntry) -> Option<Cooldown> {
         // 0.95 s is 18.999998 ticks in f32: round, as BDS sends 19.
         ticks: (component.duration * 20.0).round() as u32,
         attack: component.kind.as_deref() == Some("attack"),
+    })
+}
+
+/// The cooldown a food starts once it is eaten (the chorus fruit): the
+/// `cooldown_type` and the `cooldown_time`, in ticks, of its document.
+/// \[INFERENCE\] The category is the bare type, as public server software sends it.
+pub fn food_cooldown(entry: &ItemEntry) -> Option<Cooldown> {
+    let food = entry.components().food.as_ref()?;
+    let category = food.cooldown_type.clone().filter(|kind| kind != "none")?;
+    let ticks = u32::try_from(food.cooldown_time?).ok()?;
+    (ticks > 0).then_some(Cooldown {
+        category,
+        ticks,
+        attack: false,
     })
 }
 

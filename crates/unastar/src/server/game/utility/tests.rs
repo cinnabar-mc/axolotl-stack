@@ -1128,6 +1128,37 @@ fn a_banner_keeps_its_colour_and_patterns_through_placing_and_breaking() {
     assert_eq!(item_tag(&dropped), item_tag(&woven));
 }
 
+/// Both halves show the colour of the item, and each gives that item back; a bed
+/// nobody gave a colour is red.
+#[test]
+fn a_bed_keeps_its_colour_through_placing_and_breaking() {
+    let head = AT + IVec3::X;
+    for broken in [AT, head] {
+        let mut arena = Arena(Replay::new());
+        let bed = crate::server::game::world_stack(arena.world(), "minecraft:bed", 1).unwrap();
+        arena.hold_stack(bed.with_damage(3));
+        arena.0.drain();
+        arena.click(AT - IVec3::Y, TOP);
+        let sent = arena.0.drain();
+        assert!(actor_sizes(&sent).len() >= 2, "both halves are shown");
+        for half in [AT, head] {
+            let actor = block_actors::read(arena.world(), half).expect("half a bed");
+            assert_eq!(actor.0.get("color"), Some(&block_actors::byte(3)));
+        }
+        arena.break_block(broken);
+        arena.settle();
+        let dropped: Vec<_> = arena
+            .dropped()
+            .into_iter()
+            .map(|(stack, _)| (stack.item_id().to_owned(), stack.damage, stack.count))
+            .collect();
+        assert_eq!(dropped, [("minecraft:bed".to_owned(), 3, 1)]);
+    }
+    let mut arena = Arena(Replay::new());
+    arena.0.set(AT, "minecraft:bed");
+    assert_eq!(bed::colour(arena.world(), AT), Some(14));
+}
+
 #[test]
 fn a_banner_on_a_wall_keeps_its_patterns_and_falls_with_the_wall() {
     let mut arena = Arena(Replay::new());

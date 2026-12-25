@@ -99,6 +99,11 @@ fn may_start(world: &World, player: Entity, entry: &ItemEntry, kind: ConsumeKind
     if kind != ConsumeKind::Food {
         return true;
     }
+    if crate::item::cooldown::food_cooldown(entry)
+        .is_some_and(|cooldown| crate::item::cooldown::cooling(world, player, &cooldown.category))
+    {
+        return false;
+    }
     let always = entry
         .components()
         .food
@@ -251,6 +256,9 @@ pub fn finish(world: &mut World, player: Entity, slot: u8, stack: &ItemStack, ki
                     );
                 }
                 None => {}
+            }
+            if let Some(cooldown) = crate::item::cooldown::food_cooldown(&entry) {
+                crate::item::cooldown::start(world, player, &cooldown);
             }
         }
         (ConsumeKind::Milk, _) => effects::clear_effects(world, player),

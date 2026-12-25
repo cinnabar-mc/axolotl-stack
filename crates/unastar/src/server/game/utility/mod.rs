@@ -24,6 +24,7 @@
 //! tick at most, within what a chunk may send ([`show_changes`]).
 
 mod banner;
+pub(crate) mod bed;
 mod beehive;
 mod bell;
 mod bookshelf;
@@ -344,6 +345,12 @@ pub(crate) fn breaking(world: &mut World, pos: IVec3) -> Broken {
     if let Some(statue) = super::golem_statue::item(world, pos) {
         return Broken {
             own: Some(statue),
+            ..Broken::default()
+        };
+    }
+    if let Some(bed) = bed::item(world, pos) {
+        return Broken {
+            own: Some(bed),
             ..Broken::default()
         };
     }

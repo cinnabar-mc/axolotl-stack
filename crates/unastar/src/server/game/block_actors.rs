@@ -374,6 +374,11 @@ pub(crate) fn placed(
     {
         super::utility::dress_pot(&mut compound, held);
     }
+    if entry.block_id() == BlockId::BED
+        && let Some(held) = held
+    {
+        super::utility::bed::dress(&mut compound, held);
+    }
     super::golem_statue::dress(held, &entry, &mut compound);
     if let Some(stored) = write(world, pos, compound) {
         broadcast(world, pos, &data_packet(pos, &stored), None);
