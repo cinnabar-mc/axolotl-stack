@@ -1,5 +1,5 @@
 """The `surroundings` group (backlog M1): every mob in each surrounding for a minute. `PART=0/6` plays every sixth
-surrounding, `PLACE="in stone"` that one, `ONLY=cow,cod` those mobs, `TIME=noon` for the ones that burn by day."""
+surrounding, `PLACE=in+stone,under+water` those, `ONLY=cow,cod` those mobs, `TIME=noon` for the ones that burn by day."""
 
 import os
 from pathlib import Path
@@ -17,4 +17,4 @@ def extras() -> dict:
     part, parts = map(int, os.environ.get('PART', '0/1').split('/'))
     place = os.environ.get('PLACE')
     more = {'time': os.environ['TIME']} if 'TIME' in os.environ else {}
-    return {'shared': {'kinds': kinds, 'part': part, 'parts': parts, 'places': place.split(',') if place else [], **more}}
+    return {'shared': {'kinds': kinds, 'part': part, 'parts': parts, 'places': place.replace('+', ' ').split(',') if place else [], **more}}

@@ -1,6 +1,6 @@
 """Compact tables out of the runs that answer docs/research/verification-backlog.md, with what our own data says.
 
-    python tools/bds-sweep/backlog_tables.py stack-sizes | clicks | picks | living
+    python tools/bds-sweep/backlog_tables.py stack-sizes | clicks | picks | living | surroundings
 
 Each command takes the last two runs of its group (`technical.py run GROUP --repeat 2`), stops when they differ
 where nothing is random, writes a file under `crates/unastar-data/data/measured/` with its manifest entry and prints
@@ -223,5 +223,41 @@ def living() -> None:
     print(len(table), 'mobs')
 
 
+def surroundings() -> None:
+    """Every mob in every surrounding: what hurts it, from when on, how often, and how it ends."""
+    table: dict[str, dict] = {}
+    sources = []
+    for part in sorted({path.stem.rsplit('-', 1)[0] for path in (bds_runtime.RUNTIME / 'captures' / 'technical').glob('surroundings_*-*.json')}):
+        both_runs = runs(part)
+        sources += both_runs
+        for n, path in enumerate(both_runs):
+            for name, case in json.loads(path.read_text(encoding='utf-8')).items():
+                kind, place = name.split(' ', 1)
+                hurt: dict[str, list] = {}
+                end, last = None, None
+                for tick, what, value in case['rows']:
+                    if what == 'hurt':
+                        hurt.setdefault(value[1], []).append((tick, value[0]))
+                    elif what in ('gone', 'end'):
+                        end = [tick, value] if what == 'gone' else value
+                    elif what == 'state':
+                        last = value
+                said = {'end': end, **({'state': last} if last else {})}
+                for cause, blows in hurt.items():
+                    gaps = sorted(b[0] - a[0] for a, b in zip(blows, blows[1:]))
+                    said[cause] = {'first': blows[0][0] - 2, 'times': len(blows), 'damage': sorted({damage for _, damage in blows}), **({'every': gaps[len(gaps) // 2]} if gaps else {})}
+                table.setdefault(place, {}).setdefault(kind, [None, None])[n] = said
+    # Runs that agree say it once.
+    for mobs in table.values():
+        for kind, (one, two) in mobs.items():
+            mobs[kind] = one if one == two else [one, two]
+    text = '{\n' + ',\n'.join(lines(place, mobs) for place, mobs in sorted(table.items())) + '\n}\n'
+    entries = sum(map(len, table.values()))
+    commit('surroundings', 'surroundings.json', text, entries, sources,
+           'every mob a minute in each surrounding, without a player: by cause the tick of the first hurt, how many, the usual gap and the damage; '
+           'end is [height, health] or [tick, what is there instead]')
+    print(entries, 'cells in', len(table), 'surroundings;', sum(isinstance(v, list) for mobs in table.values() for v in mobs.values()), 'differ between the runs')
+
+
 if __name__ == '__main__':
-    {'stack-sizes': stack_sizes, 'clicks': clicks, 'picks': picks, 'living': living}[sys.argv[1]]()
+    {'stack-sizes': stack_sizes, 'clicks': clicks, 'picks': picks, 'living': living, 'surroundings': surroundings}[sys.argv[1]]()

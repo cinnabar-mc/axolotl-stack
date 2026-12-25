@@ -22,3 +22,30 @@ the slots afterwards. Both runs agree on all. Fixture: `crates/unastar-data/data
 
 36 names give another item than they say (`gives_instead`: `dye` an ink sac, `log` an oak log, `monster_egg` an infested stone, ...).
 `/give` of 65 items that do not stack fills all 36 slots with one each; where the other 29 go was not looked at.
+
+## B2 and B3: written and tried, not played whole
+
+For whoever plays them. The scenes run on plain BDS with `tools/bds-sweep/technical.py run GROUP --repeat 2` and eight scripted players; one pilot of each part
+showed that they work. `backlog_tables.py clicks` makes one compact file of the five click runs.
+
+| Session | Command (environment, group, label) | Length of one run |
+|---|---|---|
+| B2, every block item clicked 17 ways on stone | `run placing --timeout 1000` | 10 min |
+| B2, scenes: rails, slabs, stacking, what gives way, water, chest and door pairs, beds, signs in 15 degree steps, spikes, torches, pots, blocks with a screen | `SITUATIONS=scenes run situations --label scenes` | 2 min |
+| B2, 48 plants and small things on 52 floors; in water; under and beside 40 blocks | `SITUATIONS=holders` / `hangers`, labels `holders`, `hangers` | 4 and 2 min |
+| B2, light 0 to 15 on six soils, in a closed hall | `SITUATIONS=dark`, label `dark` | 1 min |
+| B3, every block by hand and with its diamond tool, ticks and wear | `run breaking --timeout 1800`; `TOOLS=all` for every tool under Haste V | up to 30 min; not tried yet |
+| B3, 185 rare drops 10,000 times each through `/loot insert ... mine` | `run drops_many --timeout 900`; `SAMPLES=100` for a try | not tried yet |
+
+What the pilots of B2 showed, one run each and with screens left open between clicks (the scenes close them now), where ours (`placement.rs`) says otherwise:
+
+| Click | BDS | Ours |
+|---|---|---|
+| a block onto hanging roots, a structure void | goes on top of it | takes its place |
+| a block onto leaf litter, a resin clump, a sculk vein | takes its place | goes on top of it |
+| pointed dripstone, a sulfur spike on the side of a wall, between a floor and a ceiling | stands on the floor at every pitch from -60 to 60 | hangs when the player looks up |
+| a torch under a block with a wall beside the cell | goes to that wall (west before east), or onto the floor | refused |
+| barrier, structure void, jigsaw, end portal frame by a survival player | placed | not looked at |
+| command and chain command blocks, allow, deny, border blocks by a survival player | refused | not looked at |
+
+Fence gates, stairs, slabs, logs and doors came out as ours for four yaws; rails alone lie north to south for every yaw.
