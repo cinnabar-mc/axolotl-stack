@@ -24,9 +24,12 @@
 //!
 //! Several pushers moving one actor: it takes the farthest push.
 //!
-//! A slime block that lands in an actor also flings it: it leaves with a speed
-//! of 1 along the move ([`flung`], `data/measured/mobs/pushed.json`), and
-//! alone moves a vex, which no head does.
+//! Two blocks do otherwise, measured on players (`tools/movement-diff/corpus-moved.json`,
+//! where BDS moves its own copy of the player by the rules above) and, slime, on every
+//! actor (`data/measured/mobs/pushed.json`): **slime** throws what it pushes on at a block
+//! a tick ([`thrown`]), a vex too, which no head moves; and **honey** pushes only out of its
+//! own shape, takes what stands on it half a block along in all, and holds it up meanwhile
+//! ([`Motion::tops`]).
 
 use glam::{DVec3, IVec3};
 
@@ -34,6 +37,19 @@ use crate::registry::collision::Aabb;
 
 /// How close an actor's bottom must be to a carrier's top to stand on it.
 const STANDING: f64 = 1e-4;
+/// How much narrower than a block honey is on each side.
+const HONEY_INSET: f64 = 0.0625;
+
+/// What a moved block does to actors beside what every block does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Touch {
+    Plain,
+    Slime,
+    Honey,
+}
+
+/// A box of a move, and what it is of.
+type Part = (Aabb, Touch);
 
 /// What one piston move does to actors in one tick.
 #[derive(Debug, Clone, PartialEq)]
@@ -41,14 +57,12 @@ pub(crate) struct ActorPush {
     /// The move's direction (a unit axis).
     pub dir: IVec3,
     /// Boxes that push what they overlap out ahead of them.
-    pub pushers: Vec<Aabb>,
+    pub pushers: Vec<Part>,
     /// Boxes that carry what stands on them `carry` (each, or once in all
     /// with `carry_once`).
-    pub carriers: Vec<Aabb>,
+    pub carriers: Vec<Part>,
     pub carry: f64,
     pub carry_once: bool,
-    /// The slime blocks among the pushers, as they land.
-    pub flingers: Vec<Aabb>,
 }
 
 /// One piston move as actors feel it.
@@ -60,9 +74,7 @@ pub(crate) struct Motion {
     /// Where the head ends (an extension).
     pub head: Option<IVec3>,
     /// Where the moved blocks land.
-    pub blocks: Vec<IVec3>,
-    /// Where the slime blocks among them land.
-    pub slime: Vec<IVec3>,
+    pub blocks: Vec<(IVec3, Touch)>,
 }
 
 /// The box of a block landing at `dest` moving along `dir`, `progress` of
@@ -88,30 +100,37 @@ impl Motion {
             _ => return None,
         };
         let progress = if first { 0.5 } else { 1.0 };
-        let mut pushers: Vec<Aabb> = self
+        let mut pushers: Vec<Part> = self
             .head
             .iter()
-            .map(|head| moving_box(*head, self.dir, progress))
+            .map(|head| (moving_box(*head, self.dir, progress), Touch::Plain))
             .collect();
         let mut carriers = Vec::new();
         let sideways = self.dir.y == 0;
         if first {
             if sideways {
-                carriers.extend(self.head.iter().map(|at| moving_box(*at, self.dir, 0.5)));
+                let head = self.head.iter();
+                carriers.extend(head.map(|at| (moving_box(*at, self.dir, 0.5), Touch::Plain)));
                 carriers.extend(
                     self.blocks
                         .iter()
-                        .map(|at| swept_box(*at, self.dir, 0.0, 0.5)),
+                        .map(|(at, touch)| (swept_box(*at, self.dir, 0.0, 0.5), *touch)),
                 );
             }
         } else {
-            pushers.extend(self.blocks.iter().map(|at| moving_box(*at, self.dir, 1.0)));
+            pushers.extend(self.blocks.iter().map(|(at, touch)| {
+                let mut pusher = moving_box(*at, self.dir, 1.0);
+                if *touch == Touch::Honey {
+                    pusher.min += DVec3::new(HONEY_INSET, 0.0, HONEY_INSET);
+                    pusher.max -= DVec3::new(HONEY_INSET, 0.0, HONEY_INSET);
+                }
+                (pusher, *touch)
+            }));
             if sideways {
+                let head = self.head.iter().map(|at| (*at, Touch::Plain));
                 carriers.extend(
-                    self.head
-                        .iter()
-                        .chain(&self.blocks)
-                        .map(|at| swept_box(*at, self.dir, 0.5, 1.0)),
+                    head.chain(self.blocks.iter().copied())
+                        .map(|(at, touch)| (swept_box(at, self.dir, 0.5, 1.0), touch)),
                 );
             }
         }
@@ -127,15 +146,27 @@ impl Motion {
             carriers,
             carry,
             carry_once: !first,
-            flingers: if first {
-                Vec::new()
-            } else {
-                self.slime
-                    .iter()
-                    .map(|at| moving_box(*at, self.dir, 1.0))
-                    .collect()
-            },
         })
+    }
+}
+
+impl Motion {
+    /// What holds up an actor on it after the move's tick `now`: a head on its way up,
+    /// and honey.
+    pub(crate) fn tops(&self, now: u64) -> Vec<Aabb> {
+        let first = match now.checked_sub(self.start) {
+            Some(0) => true,
+            Some(1) => false,
+            _ => return Vec::new(),
+        };
+        let head = self.head.iter().filter(|_| first && self.dir.y > 0);
+        let honey = self
+            .blocks
+            .iter()
+            .filter(|(_, touch)| *touch == Touch::Honey);
+        head.map(|at| moving_box(*at, self.dir, 0.5))
+            .chain(honey.map(|(at, _)| swept_box(*at, self.dir, 0.0, 1.0)))
+            .collect()
     }
 }
 
@@ -159,12 +190,20 @@ fn stands_on(actor: &Aabb, carrier: &Aabb) -> bool {
 /// How far `push` moves an actor with box `actor`.
 fn displacement(actor: &Aabb, push: &ActorPush) -> DVec3 {
     let dir = push.dir.as_dvec3();
-    let under = push
+    let under: Vec<Touch> = push
         .carriers
         .iter()
-        .filter(|carrier| stands_on(actor, carrier))
-        .count();
-    let carried = if push.carry_once { under.min(1) } else { under } as f64 * push.carry;
+        .filter(|(carrier, _)| stands_on(actor, carrier))
+        .map(|(_, touch)| *touch)
+        .collect();
+    let carried = if under.contains(&Touch::Honey) {
+        // Once, in the first of the two ticks.
+        if push.carry_once { 0.0 } else { 0.5 }
+    } else if push.carry_once {
+        under.len().min(1) as f64 * push.carry
+    } else {
+        under.len() as f64 * push.carry
+    };
     // Along `dir`: the actor's back face and each pusher's front face.
     let back = if dir.element_sum() > 0.0 {
         actor.min.dot(dir)
@@ -174,8 +213,8 @@ fn displacement(actor: &Aabb, push: &ActorPush) -> DVec3 {
     let pushed = push
         .pushers
         .iter()
-        .filter(|pusher| overlaps(actor, pusher))
-        .map(|pusher| {
+        .filter(|(pusher, _)| overlaps(actor, pusher))
+        .map(|(pusher, _)| {
             let front = if dir.element_sum() > 0.0 {
                 pusher.max.dot(dir)
             } else {
@@ -195,11 +234,158 @@ pub(crate) fn moved(actor: &Aabb, pushes: &[ActorPush]) -> DVec3 {
     })
 }
 
-/// The way a slime block of `pushes` flings an actor with box `actor`, if one
-/// lands in it.
-pub(crate) fn flung(actor: &Aabb, pushes: &[ActorPush]) -> Option<IVec3> {
-    pushes
-        .iter()
-        .find(|push| push.flingers.iter().any(|slime| overlaps(actor, slime)))
-        .map(|push| push.dir)
+/// How fast slime throws an actor with box `actor` that the moves `pushes` of one tick
+/// push out of it: a block a tick along the move, whatever its speed was.
+pub(crate) fn thrown(actor: &Aabb, pushes: &[ActorPush]) -> DVec3 {
+    let mut total = DVec3::ZERO;
+    let mut speed = DVec3::ZERO;
+    for push in pushes {
+        let aabb = actor.offset(total);
+        let slime = push
+            .pushers
+            .iter()
+            .filter(|(_, touch)| *touch == Touch::Slime);
+        if slime.into_iter().any(|(pusher, _)| overlaps(&aabb, pusher)) {
+            speed = push.dir.as_dvec3();
+        }
+        total += displacement(&aabb, push);
+    }
+    speed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// How far each tick of the move moves a player with its feet at `feet`, and how fast
+    /// slime throws it. The piston stands at z 1 and pushes south, or at y 98 or 99 and
+    /// pushes up.
+    fn pushed(motion: &Motion, mut feet: DVec3) -> Vec<(DVec3, DVec3)> {
+        (0..2)
+            .map(|tick| {
+                let player = Aabb::from_feet(feet, 0.6, 1.8);
+                let pushes: Vec<ActorPush> = motion.push(tick).into_iter().collect();
+                let way = moved(&player, &pushes);
+                feet += way;
+                (way, thrown(&player, &pushes))
+            })
+            .collect()
+    }
+
+    /// The steps BDS 1.26.51 moves a player by (`corpus-moved.json`, `side_*`, `up_*` and
+    /// `carry_honey_*`; what is carried on stone meets the floor, which is not here).
+    #[test]
+    fn players_are_moved_as_recorded() {
+        let south = |cell: i32, block: Option<Touch>| Motion {
+            start: 0,
+            dir: IVec3::Z,
+            head: Some(IVec3::new(0, 100, 2)),
+            blocks: block
+                .map(|touch| (IVec3::new(0, 100, cell), touch))
+                .into_iter()
+                .collect(),
+        };
+        let up = |head: i32, block: Option<Touch>| Motion {
+            start: 0,
+            dir: IVec3::Y,
+            head: Some(IVec3::new(0, head, 3)),
+            blocks: block
+                .map(|touch| (IVec3::new(0, 100, 3), touch))
+                .into_iter()
+                .collect(),
+        };
+        let on_honey = Motion {
+            start: 0,
+            dir: IVec3::Z,
+            head: Some(IVec3::new(0, 99, 3)),
+            blocks: vec![(IVec3::new(0, 99, 4), Touch::Honey)],
+        };
+        let at = |z: f64| DVec3::new(0.5, 100.0, z);
+        let (z, y) = (DVec3::Z, DVec3::Y);
+        for (name, motion, feet, steps, speed) in [
+            (
+                "side_head_in",
+                south(3, None),
+                at(2.5),
+                [z * 0.3, z * 0.5],
+                DVec3::ZERO,
+            ),
+            (
+                "side_head_edge",
+                south(3, None),
+                at(3.2),
+                [z * 0.0, z * 0.1],
+                DVec3::ZERO,
+            ),
+            (
+                "side_stone_in",
+                south(3, Some(Touch::Plain)),
+                at(3.5),
+                [z * 0.0, z * 0.8],
+                DVec3::ZERO,
+            ),
+            (
+                "side_honey_in",
+                south(3, Some(Touch::Honey)),
+                at(3.5),
+                [z * 0.0, z * 0.7375],
+                DVec3::ZERO,
+            ),
+            (
+                "side_honey_edge",
+                south(3, Some(Touch::Honey)),
+                at(4.2),
+                [z * 0.0, z * 0.0375],
+                DVec3::ZERO,
+            ),
+            (
+                "side_slime_in",
+                south(3, Some(Touch::Slime)),
+                at(3.5),
+                [z * 0.0, z * 0.8],
+                z,
+            ),
+            (
+                "side_slime_edge",
+                south(3, Some(Touch::Slime)),
+                at(4.2),
+                [z * 0.0, z * 0.1],
+                z,
+            ),
+            (
+                "up_head",
+                up(100, None),
+                at(3.5),
+                [y * 0.5, y * 0.5],
+                DVec3::ZERO,
+            ),
+            (
+                "up_stone",
+                up(99, Some(Touch::Plain)),
+                at(3.5),
+                [y * 0.0, y],
+                DVec3::ZERO,
+            ),
+            (
+                "up_slime",
+                up(99, Some(Touch::Slime)),
+                at(3.5),
+                [y * 0.0, y],
+                y,
+            ),
+            (
+                "carry_honey",
+                on_honey,
+                at(3.5),
+                [z * 0.5, z * 0.0],
+                DVec3::ZERO,
+            ),
+        ] {
+            let ours = pushed(&motion, feet);
+            for (tick, step) in steps.into_iter().enumerate() {
+                assert!((ours[tick].0 - step).length() < 1e-9, "{name}: {ours:?}");
+            }
+            assert_eq!(ours[1].1, speed, "{name}");
+        }
+    }
 }

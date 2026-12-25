@@ -649,15 +649,12 @@ fn pressers(world: &mut World) -> Vec<Presser> {
     out
 }
 
-/// The speed a slime block gives what it lands in.
-const FLING: f64 = 1.0;
-
 /// Move the actors the circuit's piston moves of this tick push or carry
-/// (`super::piston_actors`). Players move themselves (their client is
-/// authoritative) and are left alone, and so is a body that passes through
-/// blocks: on BDS 1.26.51 no head moves a vex, but a bat like a pig
+/// (`super::piston_actors`), players too: BDS 1.26.51 moves its own copy of one, whatever
+/// its client says (`corpus-moved.json`). A body that passes through blocks is left
+/// alone: on BDS 1.26.51 no head moves a vex, but a bat like a pig
 /// (`pistons/pistons_fliers.json`). A slime block that lands in an actor moves
-/// even that one, and flings each away with a speed of 1
+/// even that one, and throws each on at a block a tick
 /// (`mobs/pushed.json`). A projectile has no body of its own and is
 /// pushed by its collision box when its definition says so
 /// (`minecraft:pushable_by_block`). One that stuck in a block comes loose with
@@ -673,6 +670,7 @@ pub(crate) fn push_actors(world: &mut World) {
     };
     use crate::entity::definition::components::RawCollisionBox;
     use crate::entity::mob::components::Pushable;
+    use crate::entity::player_life::authority::{movable_players, move_player};
     use crate::entity::projectile::Stuck;
     use crate::entity::systems::physics::move_aabb;
     use crate::registry::collision::Aabb;
@@ -683,6 +681,13 @@ pub(crate) fn push_actors(world: &mut World) {
     else {
         return;
     };
+    for (player, aabb) in movable_players(world) {
+        let push = super::piston_actors::moved(&aabb, &pushes);
+        let thrown = super::piston_actors::thrown(&aabb, &pushes);
+        if push != glam::DVec3::ZERO {
+            move_player(world, player, push, thrown);
+        }
+    }
     let mut actors = world.query_filtered::<(Entity, &Position, &PhysicsBody), Without<Player>>();
     let mut boxes: Vec<(Entity, Aabb)> = actors
         .iter(world)
@@ -691,7 +696,7 @@ pub(crate) fn push_actors(world: &mut World) {
             (actor, aabb, body.collides)
         })
         .filter(|(_, aabb, collides)| {
-            *collides || super::piston_actors::flung(aabb, &pushes).is_some()
+            *collides || super::piston_actors::thrown(aabb, &pushes) != glam::DVec3::ZERO
         })
         .map(|(actor, aabb, _)| (actor, aabb))
         .collect();
@@ -719,13 +724,14 @@ pub(crate) fn push_actors(world: &mut World) {
         if let Some(mut position) = world.get_mut::<Position>(actor) {
             position.0 += moved;
         }
-        if let Some(way) = super::piston_actors::flung(&aabb, &pushes)
+        let thrown = super::piston_actors::thrown(&aabb, &pushes);
+        if thrown != glam::DVec3::ZERO
             && world.get::<Stuck>(actor).is_none()
             && let Some(mut velocity) = world.get_mut::<Velocity>(actor)
         {
-            let way = way.as_dvec3();
-            let gained = FLING - velocity.0.dot(way);
-            velocity.0 += way * gained;
+            // Its speed along the push becomes that of the slime, a block a tick.
+            let gained = 1.0 - velocity.0.dot(thrown);
+            velocity.0 += thrown * gained;
         }
         if last && world.get::<Stuck>(actor).is_some() {
             world

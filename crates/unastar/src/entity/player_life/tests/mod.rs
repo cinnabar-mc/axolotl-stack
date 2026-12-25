@@ -402,7 +402,12 @@ impl Harness {
             blocks: &*world,
             table: world.resource::<MotionTable>(),
         };
-        let changes = unastar_rules::movement::step(body, controls, &terrain);
+        let solids = crate::entity::solid::all(world);
+        let among = unastar_rules::movement::Among {
+            terrain: &terrain,
+            solids: &solids,
+        };
+        let changes = unastar_rules::movement::step(body, controls, &among);
         let flags = [
             (controls.forward > 0.0, Flag::Up),
             (controls.jump, Flag::Jumping),
