@@ -561,9 +561,10 @@ mod tests {
         assert_eq!(answer, "Place command succeeded.");
         let cells = (0..32 * 32 * 40).map(|i| (i % 32 - 8, 60 + i / 1024, i / 32 % 32 - 8));
         let built = cells.filter(|&at| block_at(h.world(), at) != Some(*AIR));
-        let lowest = built.clone().map(|at| at.1).min();
+        let built: Vec<(i32, i32, i32)> = built.collect();
+        let lowest = built.iter().map(|at| at.1).min();
         assert_eq!(lowest, Some(79));
-        assert!((100..400).contains(&built.count()));
+        assert!((100..400).contains(&built.len()));
     }
 
     /// A geode digs through nearly anything, but goes round a barrel.
