@@ -2,7 +2,7 @@
 //! player's own game mode and the world's default one.
 //!
 //! They do what `/difficulty` and `/gamemode` do, for the players who may
-//! run those commands; the default is operators' too, and has no command. Anyone else, and a value that does not exist, gets
+//! run those commands and while cheats are allowed; the default is operators' too, and has no command. Anyone else, and a value that does not exist, gets
 //! the value that stays, so its screen shows it again. The answers BDS
 //! 1.26.51 gives to these packets are not measured.
 
@@ -24,7 +24,14 @@ use crate::command::exec::{
 use crate::entity::components::{GameMode, PlayerSession, RuntimeEntityId, input_tick_of};
 use crate::entity::player_life::actor_data::ExplicitGameMode;
 use crate::server::broadcast::add_player_game_type;
+use crate::server::house_rules::cheats_allowed;
 use crate::world::rules::Difficulty;
+
+/// Whether `player` may change such a setting: who may run operator commands, while the
+/// owner allows cheats, as for `/difficulty` and `/gamemode`.
+fn may_set(world: &World, player: Entity) -> bool {
+    may(world, player, Ability::OperatorCommands) && cheats_allowed(world)
+}
 
 pub fn difficulty_requested(world: &mut World, player: Entity, request: &SetDifficultyPacket) {
     if !limits::take(world, player, 0) {
@@ -39,7 +46,7 @@ pub fn difficulty_requested(world: &mut World, player: Entity, request: &SetDiff
     .into_iter()
     .find(|difficulty| difficulty.wire() == request.difficulty);
     match difficulty {
-        Some(difficulty) if may(world, player, Ability::OperatorCommands) => {
+        Some(difficulty) if may_set(world, player) => {
             set_difficulty(world, difficulty);
         }
         _ => {
@@ -57,7 +64,7 @@ pub fn game_type_requested(world: &mut World, player: Entity, request: &SetPlaye
     if !limits::take(world, player, 0) {
         return;
     }
-    if may(world, player, Ability::OperatorCommands) {
+    if may_set(world, player) {
         let mode = match request.player_game_type {
             EnumsGameType::Survival => GameMode::Survival,
             EnumsGameType::Creative => GameMode::Creative,
@@ -92,8 +99,7 @@ pub fn default_game_type_requested(
         DefaultGameType::Spectator => Some(GameMode::Spectator),
         DefaultGameType::Default | DefaultGameType::Unknown(_) => None,
     };
-    let allowed =
-        may(world, player, Ability::OperatorCommands) && world.get::<Kicked>(player).is_none();
+    let allowed = may_set(world, player) && world.get::<Kicked>(player).is_none();
     let changed = mode.filter(|_| allowed);
     if let Some(mode) = changed {
         set_default_game_mode(world, mode);

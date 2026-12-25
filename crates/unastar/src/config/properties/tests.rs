@@ -140,11 +140,12 @@ fn what_opens_the_server_is_warned_of() {
     assert!(load(VOID, "").unwrap().offline_warning(&path).is_none());
     assert!(report("", "online-mode=false").takes("online-mode"));
     let ours = "[server]\nonline_mode = false\nallow_list = false\nmax_players = 3\n\
-                default_player_permission_level = 'member'\n";
+                default_player_permission_level = 'member'\nchat_restriction = 'none'\n";
     let report = report(
         ours,
         "online-mode=true\nallow-list=true\nmax-players=4\n\
-         default-player-permission-level=visitor\ndifficulty=hard\n",
+         default-player-permission-level=visitor\ndifficulty=hard\n\
+         chat-restriction=Disabled\n",
     );
     assert!(!report.takes("online-mode"));
     let lines = report.lines();
@@ -157,6 +158,7 @@ fn what_opens_the_server_is_warned_of() {
     };
     assert!(alarming("`online-mode` does not count"));
     assert!(alarming("`allow-list` does not count"));
+    assert!(alarming("`chat-restriction` does not count"));
     assert!(alarming("`default-player-permission-level` does not count"));
     assert!(!alarming("`max-players` does not count"));
     assert!(!alarming("`difficulty` sets `difficulty` to \"hard\""));
@@ -230,7 +232,7 @@ fn seeds_are_numbers_text_or_drawn() {
 
 #[test]
 fn the_file_bds_ships_loads_and_says_what_has_no_effect() {
-    // Every key there is, with the values of the shipped file that matter.
+    // Every key there is; those the file of BDS 1.26.51 sets have its values.
     let shipped: String = KEYS
         .iter()
         .map(|(key, meaning)| {
@@ -253,11 +255,15 @@ fn the_file_bds_ships_loads_and_says_what_has_no_effect() {
                 ("chat-restriction", _) => "None",
                 (
                     "force-gamemode"
+                    | "allow-cheats"
+                    | "texturepack-required"
+                    | "content-log-console-output-enabled"
                     | "disable-player-interaction"
                     | "disable-persona"
                     | "disable-custom-skins",
                     _,
                 ) => "false",
+                ("client-side-chunk-generation-enabled", _) => "true",
                 (_, Always(only)) => *only,
                 _ => "true",
             };
@@ -266,12 +272,19 @@ fn the_file_bds_ships_loads_and_says_what_has_no_effect() {
         .collect();
     let config = load(VOID, &shipped).unwrap();
     assert_eq!(config.level_seed, Some(LevelSeed::Drawn));
-    // As shipped they forbid nothing, like ours.
-    assert_eq!(config.server_config().house, HouseRules::default());
+    // It forbids cheats, and nothing else ours do not.
+    let house = HouseRules {
+        allow_cheats: false,
+        ..HouseRules::default()
+    };
+    assert_eq!(config.server_config().house, house);
+    assert!(config.server.online_mode && config.server.allow_list);
+    assert!(!config.server.require_resource_packs);
     let report = report(VOID, &shipped);
     assert_eq!(report.unknown, Vec::<String>::new());
     let named = |key: &str| report.without_effect.iter().any(|name| name == key);
     assert!(named("transport") && named("server-portv6"));
+    assert!(named("client-side-chunk-generation-enabled"));
     assert!(!named("force-gamemode") && !named("chat-restriction"));
 }
 

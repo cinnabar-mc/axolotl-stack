@@ -304,7 +304,7 @@ fn a_stored_command_may_run_these_commands_only() {
     let schema = CommandSchema::vanilla();
     let mut may = std::collections::BTreeSet::new();
     for overload in every_overload(&schema) {
-        match crate::command::prepare(&schema, &source, &overload.text) {
+        match crate::command::prepare(bench.world(), &schema, &source, &overload.text) {
             Ok(_) => {
                 may.insert(overload.command.name.as_str());
             }
