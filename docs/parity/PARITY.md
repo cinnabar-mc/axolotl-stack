@@ -15,7 +15,7 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | Domain | Rows | Missing | Partial | Done | Verified | N/A | Done+verified | Checked | Checked % |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | [Entities](#entities): actor rows (summon and replication) | 137 | 2 | 10 | 50 | 71 | 4 | 91.0% | 71 | 53.4% |
-| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 8 | 141 | 3350 | 441 | 142 | 96.2% | 441 | 11.2% |
+| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 8 | 142 | 3349 | 441 | 142 | 96.2% | 441 | 11.2% |
 | [Blocks](#blocks) | 1477 | 0 | 44 | 810 | 456 | 167 | 96.6% | 456 | 34.8% |
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 0 | 12 | 442 | 1718 | 175 | 99.4% | 1943 | 89.5% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 419 | 1657 | 0 | 100.0% | 2069 | 99.7% |
@@ -138,7 +138,7 @@ Sub-rows by facet, most incomplete first (30 of 371):
 | navigation.generic | 14 | 0 | 14 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
 | jump.static | 79 | 0 | 12 | 63 | 2 | 2 | 84.4% | 2 | 2.6% |
 | spawn_rules | 59 | 3 | 8 | 48 | 0 | 0 | 81.4% | 0 | 0.0% |
-| navigation.walk | 66 | 0 | 6 | 57 | 1 | 2 | 90.6% | 1 | 1.6% |
+| navigation.walk | 66 | 0 | 7 | 56 | 1 | 2 | 89.1% | 1 | 1.6% |
 | attack | 48 | 0 | 5 | 41 | 1 | 1 | 89.4% | 1 | 2.1% |
 | flocking | 5 | 0 | 5 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
 | behavior.float | 49 | 0 | 4 | 44 | 0 | 1 | 91.7% | 0 | 0.0% |

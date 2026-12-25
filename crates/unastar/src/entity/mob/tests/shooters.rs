@@ -259,8 +259,8 @@ fn a_ghast_only_flies_where_it_fits() {
 
 /// `follow_range`: a mob whose target goal authors no `within_radius` keeps
 /// its target within its follow range (the blaze's 48, the ghast's, iron
-/// golem's and enderman's 64, the dolphin's 48, the breeze's 32 and the 1,024 of
-/// the bee and the turtle; the piglins' and the ravager's 64 once their own
+/// golem's and enderman's 64, the dolphin's 48, the 1,024 of the bee and the
+/// turtle; the breeze's 32 and the piglins' and the ravager's 64 once their own
 /// radius is gone), one without the component within 16. (BDS
 /// 1.26.51's enderman kept chasing a player 17 to 40 blocks away.)
 #[test]
@@ -288,7 +288,9 @@ fn mobs_keep_their_target_within_their_follow_range() {
             .entity_mut(mob)
             .remove::<(RandomStrollGoal, TeleportConfig)>();
         // These look for targets within a radius of their own, which goes first.
-        if identifier.contains("piglin") || identifier == "minecraft:ravager" {
+        if identifier.contains("piglin")
+            || ["minecraft:breeze", "minecraft:ravager"].contains(&identifier)
+        {
             a.world()
                 .entity_mut(mob)
                 .remove::<(NearestAttackableTargetGoal, PrioritizedTargetGoal)>();

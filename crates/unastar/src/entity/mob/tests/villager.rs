@@ -526,8 +526,8 @@ fn comes_through_the_door(a: &mut Arena, mob: Entity) {
 }
 
 /// `annotation.open_door`: a villager on its way to bed opens the oak door of
-/// the wall between them and closes it behind it; so do a piglin brute, a piglin,
-/// an evoker and a copper golem after a player.
+/// the wall between them and closes it behind it; so do a piglin brute, a piglin
+/// and a copper golem after a player.
 #[test]
 fn mobs_open_a_door_on_their_way_and_close_it_behind_them() {
     let mut a = house(11, GameMode::Creative);
@@ -546,13 +546,8 @@ fn mobs_open_a_door_on_their_way_and_close_it_behind_them() {
     hurt_mob(a.world(), brute, blow);
     comes_through_the_door(&mut a, brute);
 
-    // The other openers, sent after the player as the brute goes. The evoker keeps 8
-    // blocks from players otherwise.
-    for identifier in [
-        "minecraft:piglin",
-        "minecraft:evocation_illager",
-        "minecraft:copper_golem",
-    ] {
+    // The other openers, sent after the player as the brute goes.
+    for identifier in ["minecraft:piglin", "minecraft:copper_golem"] {
         let mut a = house(22, GameMode::Survival);
         tough_player(&mut a);
         a.move_player(DVec3::new(9.5, SURFACE, 0.5));
