@@ -303,7 +303,7 @@ mod tests {
     fn flat(bounds: WorldBounds) -> ColumnSource {
         ColumnSource {
             dimension: 0,
-            pipeline: Arc::new(ChunkPipeline::new(Arc::new(FlatGenerator))),
+            pipeline: Arc::new(ChunkPipeline::new(Arc::new(FlatGenerator::BDS))),
             bounds,
         }
     }
