@@ -532,6 +532,9 @@ fn spawn_unattached(
         if archetype.native.witch.is_some() {
             metadata.set_byte(jolyne::valentine::actor_data_i_ds::USING_ITEM, 0);
         }
+        if archetype.native.rears {
+            mounts::actor_data(&mut metadata);
+        }
         if archetype.native.shell {
             life::shulker::actor_data(&mut metadata, position);
         }

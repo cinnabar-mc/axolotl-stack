@@ -25,9 +25,10 @@ pub mod temper;
 pub mod trap;
 
 use bevy_ecs::prelude::*;
-use jolyne::valentine::actor_flags;
+use jolyne::valentine::{actor_data_i_ds as ids, actor_flags};
 
 use crate::ecs::resources::TickCounter;
+use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::MobKind;
 use crate::entity::mob::ai::set_flag;
 use crate::entity::mob::net::sound;
@@ -35,6 +36,17 @@ use crate::entity::mob::net::sound;
 /// How long a horse stands on its hind legs. Provisional: Java Edition's; a
 /// public BDS 1.26.51 capture only shows the flag cleared "a few ticks later".
 const REAR_TICKS: u64 = 20;
+
+/// The rows only the horse classes' native summons carry beyond the other
+/// living mobs' (the horse, donkey, mule, zombie and skeleton horse of BDS
+/// 1.26.51), all empty. The protocol names these keys after what other actors
+/// keep there; what a horse keeps in them is not known, and nothing here
+/// changes them.
+pub fn actor_data(metadata: &mut EntityMetadata) {
+    metadata.set_long(ids::DISPLAY_TILE_RUNTIME_ID, 0);
+    metadata.set_int(ids::USING_ITEM, 0);
+    metadata.set_string(ids::BASE_RUNTIME_ID, "");
+}
 
 /// The mount rears, or is angry, until this tick.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
